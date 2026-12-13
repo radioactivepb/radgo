@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radui-go/internal/testfont"
@@ -97,4 +98,72 @@ func onBoundary(l *text.Layout, y float64) bool {
 		}
 	}
 	return false
+}
+
+// Issue #103: styled paragraphs are spaced as one rich layout spaces
+// its lines, with the larger line gap of the faces on the two lines
+// that meet, not the base face's gap. Here the bold face has a line
+// gap and the base face none.
+func TestParaLayoutStyledLineGap(t *testing.T) {
+	f := testTheme(t, Light).Body()
+	gapFont, err := testfont.LineGap()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, _ := testfont.Fonts()
+	gapFace := text.NewFace(f.Size, append([]*text.Font{gapFont}, fs.Regular[1:]...)...)
+	if f.Metrics().LineGap != 0 || gapFace.Metrics().LineGap == 0 {
+		t.Fatalf("line gaps %v and %v, want 0 and more", f.Metrics().LineGap, gapFace.Metrics().LineGap)
+	}
+	paras := []string{"plain one", "bold two", "plain three", "plain four", "mixed bold five"}
+	bold := map[int][2]int{1: {0, 8}, 4: {6, 10}}
+	st := &paraStyle{
+		styles: func(i int, para string) []TextStyle {
+			if r, ok := bold[i]; ok {
+				return []TextStyle{{Start: r[0], End: r[1], Bold: true}}
+			}
+			return nil
+		},
+		faceFor: func(bold, italic bool) *text.Face { return gapFace },
+	}
+	// The same text as one rich layout.
+	var spans []text.Span
+	for i, p := range paras {
+		if i > 0 {
+			spans = append(spans, text.Span{Text: "\n", Style: text.Style{Face: f}})
+		}
+		r, ok := bold[i]
+		if !ok {
+			spans = append(spans, text.Span{Text: p, Style: text.Style{Face: f}})
+			continue
+		}
+		for _, sp := range []text.Span{
+			{Text: p[:r[0]], Style: text.Style{Face: f}},
+			{Text: p[r[0]:r[1]], Style: text.Style{Face: gapFace}},
+			{Text: p[r[1]:], Style: text.Style{Face: f}},
+		} {
+			if sp.Text != "" {
+				spans = append(spans, sp)
+			}
+		}
+	}
+	s := strings.Join(paras, "\n")
+	for _, spacing := range []float64{1, 1.5} {
+		o := text.Options{LineSpacing: spacing}
+		want := text.LayoutRich(spans, o)
+		var c paraCache
+		got := c.layout(f, s, o, st)
+		gl := got.Lines()
+		if len(gl) != len(want.Lines) {
+			t.Fatalf("spacing %v: %d lines, want %d", spacing, len(gl), len(want.Lines))
+		}
+		for k, w := range want.Lines {
+			if g := gl[k]; !near(g.Y, w.Y) || g.LineGap != w.LineGap {
+				t.Errorf("spacing %v, line %d: y %v gap %v, want y %v gap %v", spacing, k, g.Y, g.LineGap, w.Y, w.LineGap)
+			}
+		}
+		if !near(got.Height, want.Height) {
+			t.Errorf("spacing %v: height %v, want %v", spacing, got.Height, want.Height)
+		}
+	}
 }

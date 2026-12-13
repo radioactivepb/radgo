@@ -186,3 +186,136 @@ func TestInstanceAdvanceClamped(t *testing.T) {
 		}
 	}
 }
+
+// N3: two Font DICTs selected through FDSelect formats 3 and 4, each
+// with its own local subroutines and its own default vsindex (Noto Sans
+// CJK has 19 Font DICTs).
+func TestCFF2TwoFontDicts(t *testing.T) {
+	for _, format := range []int{3, 4} {
+		c, err := parseCFF2(cff2TwoFD(format), 2, 1000)
+		if err != nil {
+			t.Fatalf("format %d: %v", format, err)
+		}
+		for _, tc := range []struct {
+			g    int
+			sc   []float32
+			want Point
+		}{
+			{0, nil, Point{10, 0}},
+			{0, []float32{1, 0}, Point{12, 0}},
+			{1, nil, Point{20, 0}},
+			{1, []float32{1, 0}, Point{22, 0}},
+			{1, []float32{0.5, 1}, Point{27, 0}},
+		} {
+			var o Outline
+			err := c.load(tc.g, &o, tc.sc)
+			if err != nil || len(o.Segments) == 0 || o.Segments[0].Args[0] != tc.want {
+				t.Errorf("format %d glyph %d at %v: %v, %v; want %v", format, tc.g, tc.sc, o.Segments, err, tc.want)
+			}
+		}
+	}
+}
+
+// cff2TwoFD builds a CFF2 table of two glyphs, both "callsubr 0; 100 0
+// rlineto", where glyph 0 uses Font DICT 0 (vsindex 0, one region; its
+// subr moves to 10 + 2*s0) and glyph 1 uses Font DICT 1 (Private vsindex
+// 1, two regions; its subr moves to 20 + 2*s0 + 6*s1).
+func cff2TwoFD(fdFormat int) []byte {
+	index := func(items [][]byte) []byte {
+		b := app32(nil, len(items))
+		b = append(b, 4)
+		off := 1
+		b = app32(b, off)
+		for _, it := range items {
+			off += len(it)
+			b = app32(b, off)
+		}
+		for _, it := range items {
+			b = append(b, it...)
+		}
+		return b
+	}
+	num := func(v int) []byte { return app32([]byte{29}, v) }
+	var vs []byte
+	vs = app16(vs, 1)
+	vs = app32(vs, 2+4+2+4*2)
+	vs = app16(vs, 2)
+	rl := app16(app16(nil, 1), 2)
+	for _, r := range [][3]int{{0, 16384, 16384}, {0, 8192, 16384}} {
+		for _, v := range r {
+			rl = app16(rl, v)
+		}
+	}
+	ivd0 := app16(app16(app16(app16(nil, 0), 0), 1), 0)
+	ivd1 := app16(app16(app16(app16(app16(nil, 0), 0), 2), 0), 1)
+	vs = app32(vs, 16+len(rl))
+	vs = app32(vs, 16+len(rl)+len(ivd0))
+	vs = append(append(append(vs, rl...), ivd0...), ivd1...)
+
+	glyph := t2prog(-107, byte(10), 100, 0, opRlineto)
+	subrs := [2][]byte{
+		index([][]byte{t2prog(10, 2, 1, opBlend, 0, opRmoveto)}),
+		index([][]byte{t2prog(20, 2, 6, 1, opBlend, 0, opRmoveto)}),
+	}
+	var fdsel []byte
+	switch fdFormat {
+	case 3:
+		fdsel = []byte{3}
+		fdsel = app16(fdsel, 2)
+		fdsel = append(app16(fdsel, 0), 0)
+		fdsel = append(app16(fdsel, 1), 1)
+		fdsel = app16(fdsel, 2)
+	case 4:
+		fdsel = []byte{4}
+		fdsel = app32(fdsel, 2)
+		fdsel = app16(app32(fdsel, 0), 0)
+		fdsel = app16(app32(fdsel, 1), 1)
+		fdsel = app32(fdsel, 2)
+	}
+
+	// Layout: header, top DICT, global subrs, vstore, CharStrings,
+	// FDSelect, FDArray, Private DICT 0, its subrs, Private DICT 1,
+	// its subrs. Every DICT operand is a 5-byte int32, so sizes are
+	// known before offsets.
+	topLen := 4*5 + 1 + 1 + 2 + 2
+	gsubrs := app32(nil, 0)
+	vsOff := 5 + topLen + len(gsubrs)
+	csOff := vsOff + 2 + len(vs)
+	cs := index([][]byte{glyph, glyph})
+	fdsOff := csOff + len(cs)
+	fdaOff := fdsOff + len(fdsel)
+	fdLen := 2*5 + 1
+	fdaLen := len(index([][]byte{make([]byte, fdLen), make([]byte, fdLen)}))
+	privLen := 5 + 1 + 5 + 1 // Subrs, vsindex
+	priv0 := fdaOff + fdaLen
+	priv1 := priv0 + privLen + len(subrs[0])
+	private := func(vsindex int) []byte {
+		return append(append(append(num(privLen), 19), num(vsindex)...), 22)
+	}
+	fd := func(off int) []byte { return append(append(num(privLen), num(off)...), 18) }
+
+	var top []byte
+	top = append(append(top, num(vsOff)...), 24)
+	top = append(append(top, num(csOff)...), 17)
+	top = append(append(top, num(fdaOff)...), 12, 36)
+	top = append(append(top, num(fdsOff)...), 12, 37)
+	if len(top) != topLen {
+		panic("top DICT length")
+	}
+	out := []byte{2, 0, 5, 0, byte(topLen)}
+	out = append(out, top...)
+	out = append(out, gsubrs...)
+	out = app16(out, len(vs))
+	out = append(out, vs...)
+	out = append(out, cs...)
+	out = append(out, fdsel...)
+	out = append(out, index([][]byte{fd(priv0), fd(priv1)})...)
+	out = append(out, private(0)...)
+	out = append(out, subrs[0]...)
+	out = append(out, private(1)...)
+	out = append(out, subrs[1]...)
+	if len(out) != priv1+privLen+len(subrs[1]) {
+		panic("layout")
+	}
+	return out
+}

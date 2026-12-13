@@ -77,16 +77,32 @@ func checkFont(t *testing.T, b []byte) {
 	}
 	n := min(f.NumGlyphs(), 64)
 	checkGlyphs(t, f, n)
-	if axes := f.Axes(); len(axes) > 0 {
-		// The far corner of the design space, and past it.
-		loc := map[string]float64{}
-		for i, a := range axes {
-			loc[a.Tag] = a.Max
-			if i%2 == 1 {
-				loc[a.Tag] = a.Min - 1
+	// Setting up an instance reads fvar, avar, the name table and the
+	// variation stores: it must be capped and quick too.
+	start := time.Now()
+	axes := f.Axes()
+	if len(axes) > maxAxes {
+		t.Fatalf("%d axes", len(axes))
+	}
+	// The far corner of the design space, and past it.
+	loc := map[string]float64{}
+	for i, a := range axes {
+		loc[a.Tag] = a.Max
+		if i%2 == 1 {
+			loc[a.Tag] = a.Min - 1
+		}
+	}
+	inst := f.Instance(loc)
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
+		t.Fatalf("Axes and Instance took %v", d)
+	}
+	if len(axes) > 0 {
+		checkGlyphs(t, inst, n)
+		for g := range n {
+			if adv, _ := inst.GlyphAdvance(GlyphID(g)); adv < 0 || adv > 65535 {
+				t.Fatalf("glyph %d: advance %d", g, adv)
 			}
 		}
-		checkGlyphs(t, f.Instance(loc), n)
 	}
 	if n > 0 {
 		f.Subset([]GlyphID{0, GlyphID(n - 1)})

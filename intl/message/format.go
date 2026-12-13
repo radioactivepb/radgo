@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/errs"
 	"git.radon.win/radon/radlib-go/intl/datetime"
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/number"
@@ -27,10 +28,13 @@ func Positional(values ...any) Args {
 	return a
 }
 
-// FormatError reports an argument that is missing or of the wrong kind.
+// FormatError reports an argument that is missing or of the wrong kind,
+// or whose style or skeleton cannot be used (then Err wraps
+// ErrUnsupported).
 type FormatError struct {
 	Arg string
 	Msg string
+	Err error // the cause, if any; nil for a missing or mistyped argument
 }
 
 // Error implements error.
@@ -38,8 +42,32 @@ func (e *FormatError) Error() string {
 	return "message: argument " + strconv.Quote(e.Arg) + ": " + e.Msg
 }
 
+// Unwrap returns Err.
+func (e *FormatError) Unwrap() error { return e.Err }
+
+// ErrUnsupported is wrapped by the *FormatError for a number or date
+// style or skeleton this package does not support. It matches
+// errors.ErrUnsupported.
+var ErrUnsupported = errs.Unsupported("message: unsupported style")
+
+// styleError is an unsupported style; its text is the detail alone,
+// as FormatError.Msg already names the package and argument.
+type styleError string
+
+func (e styleError) Error() string { return string(e) }
+func (e styleError) Unwrap() error { return ErrUnsupported }
+
+func unsupportedf(format string, a ...any) error { return styleError(fmt.Sprintf(format, a...)) }
+
+// maxCached bounds each of a Formatter's caches of number and date
+// formatters (keyed by style, skeleton and zone); past it, formatters
+// for new keys are made for each use and not kept.
+const maxCached = 256
+
 // Formatter formats messages for one locale. It is safe for concurrent use
-// and caches the number and date formatters it creates.
+// and caches the number and date formatters it creates (up to 256 of
+// each). Format parses its pattern on every call; Parse a pattern once
+// and use FormatMessage to format it many times.
 type Formatter struct {
 	tag     string
 	lenient bool
@@ -51,23 +79,21 @@ type Formatter struct {
 	dts  map[string]*datetime.Formatter
 }
 
-// Option configures a Formatter.
-type Option func(*Formatter)
-
-// Lenient makes a missing or mistyped argument appear in the output as
-// {name} instead of being an error, as ICU does.
-func Lenient() Option { return func(f *Formatter) { f.lenient = true } }
+// Options configure a Formatter. The zero value formats strictly.
+type Options struct {
+	// Lenient makes a missing or mistyped argument appear in the output
+	// as {name} instead of being an error, as ICU does.
+	Lenient bool
+}
 
 // New returns a Formatter for a BCP 47 locale such as "en-US" or "pt-BR".
-func New(tag string, opts ...Option) (*Formatter, error) {
+// It takes its options by value, as the other intl packages' New do.
+func New(tag string, o Options) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
 	}
-	f := &Formatter{tag: t.String(), nums: map[string]*number.Formatter{}, dts: map[string]*datetime.Formatter{}}
-	for _, o := range opts {
-		o(f)
-	}
+	f := &Formatter{tag: t.String(), lenient: o.Lenient, nums: map[string]*number.Formatter{}, dts: map[string]*datetime.Formatter{}}
 	f.card, f.ord = plural.Cardinal(f.tag), plural.Ordinal(f.tag)
 	// Fail early on a locale the number data does not know.
 	if _, err := f.numberFormatter(""); err != nil {
@@ -117,7 +143,9 @@ func (f *Formatter) numberFormatter(style string) (*number.Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.nums[style] = nf
+	if len(f.nums) < maxCached {
+		f.nums[style] = nf
+	}
 	return nf, nil
 }
 
@@ -145,7 +173,9 @@ func (f *Formatter) dateFormatter(kind, style, zone string) (*datetime.Formatter
 	if err != nil {
 		return nil, err
 	}
-	f.dts[key] = df
+	if len(f.dts) < maxCached {
+		f.dts[key] = df
+	}
 	return df, nil
 }
 
@@ -250,7 +280,7 @@ func (s *state) arg(b *strings.Builder, n *argNode) error {
 func (s *state) formatNumber(b *strings.Builder, n *argNode, v any, style string) error {
 	nf, err := s.f.numberFormatter(style)
 	if err != nil {
-		return &FormatError{Arg: n.name, Msg: err.Error()}
+		return &FormatError{Arg: n.name, Msg: err.Error(), Err: err}
 	}
 	d, special, ok := toDecimal(v)
 	if !ok {
@@ -263,7 +293,7 @@ func (s *state) formatNumber(b *strings.Builder, n *argNode, v any, style string
 	}
 	out, err := nf.FormatString(d.String())
 	if err != nil {
-		return &FormatError{Arg: n.name, Msg: err.Error()}
+		return &FormatError{Arg: n.name, Msg: err.Error(), Err: err}
 	}
 	b.WriteString(out)
 	return nil
@@ -285,7 +315,7 @@ func (s *state) formatDate(b *strings.Builder, n *argNode, v any, kind, style st
 	}
 	df, err := s.f.dateFormatter(kind, style, zone)
 	if err != nil {
-		return &FormatError{Arg: n.name, Msg: err.Error()}
+		return &FormatError{Arg: n.name, Msg: err.Error(), Err: err}
 	}
 	b.WriteString(df.Format(t))
 	return nil

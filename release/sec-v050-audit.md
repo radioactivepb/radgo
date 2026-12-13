@@ -738,3 +738,181 @@ Known issues for the v0.5.1 release notes (all Low or accepted, none blocks the 
 5. compress/zstd DecodeDCZ accepts a dictionary of any size (#61, v1.0.0); font/outlinetext: a very large Options.MaxGapEm adds very many spaces (#60, v1.0.0). Both need a hostile caller option, not a hostile file.
 6. media/matroska (by design, Addendum 17): Seek on a file without usable cues scans every cluster header on each call.
 7. Toolchain (#27): built with go1.24.7 the standard library has 60 known vulnerabilities, 43 of them reachable from this module; build with Go 1.26.12 or newer.
+
+## Addendum 20 (2026-12-12): v1.0.0 release range, `v0.5.1..main` (#143)
+
+Security auditor (Fable 5.2), linux/amd64 (4 cores, shared with other jobs, so timings are upper bounds), go1.26.12, on main 20e8908. Range: `git diff v0.5.1..main`, 261 commits, 694 files, +25707/-2801. Nothing was fixed; harnesses were local test files, not committed.
+
+### Verdict
+
+Overall risk: **Medium**. Nothing found is High or Critical, and nothing that the range itself added is worse than Low: the #108 negative-limit convention, the #97 limit sweep, #114 (jose PBES2 budget) and #109 (dbus) read correctly and their fuzz targets ran clean. The two Medium findings are both in code older than v0.5.1:
+
+- **V1** is a default-settings CPU denial of service in the `encoding/cbor` stream `Decoder` on every platform.
+- **V2** is a class of 32-bit integer wraps that crash the process (six confirmed sites). 32-bit became a required target on 2026-12-11 (DECISIONS.md), so these now block the "32-bit must pass for 1.0" gate even though `GOARCH=386 go test -short ./...` is green: the tests do not feed lengths near 2^31.
+
+Recommendation: fix V1 and V2 (or record them as accepted in DECISIONS.md and the release notes) before tagging v1.0.0.
+
+### Findings
+
+#### V1 (Medium): encoding/cbor stream Decoder rescans the whole buffer on every 4 KiB read
+
+- Where: `encoding/cbor/decode.go:995-1026` (`Decoder.next`): each loop reads at most 4096 bytes and then calls `wellFormed(dec.buf, 0, ...)` from offset 0. In v0.5.1 too (e0b54e2).
+- What happens: an item made of many small elements that never completes (an indefinite-length array of one-byte integers) is re-validated from the start after every read, so the work is quadratic in the bytes sent. The default `MaxItemSize` is 64 MiB. The new doc comment mentions the rescanning only for a negative (no-limit) value; it applies at the default too.
+- Measured (amd64, this machine under load): 1 / 2 / 4 / 8 MiB of input take 0.77 / 2.8 / 9.2 / 35 s of CPU before `Decode` returns. At that growth the default 64 MiB limit is about 64 times the 8 MiB figure: roughly 35 to 40 minutes of one core for 64 MiB sent by one peer. `Unmarshal` on a byte slice is not affected.
+- Repro (package `cbor`):
+
+```go
+func TestStreamQuadratic(t *testing.T) {
+	for _, mib := range []int{1, 2, 4, 8} {
+		b := append([]byte{0x9f}, make([]byte, mib<<20)...) // indefinite array of zeros, never closed
+		dec := NewDecoder(bytes.NewReader(b))
+		var v any
+		t0 := time.Now()
+		err := dec.Decode(&v)
+		t.Logf("%d MiB: %v err=%v", mib, time.Since(t0), err)
+	}
+}
+```
+
+- Confidence: high (measured).
+- Suggested fix: do not rescan on every read. Either rescan only when the buffer has doubled since the last attempt (amortised linear), or keep the scan position and nesting state between reads. A linear-growth test with `testutil.CheckGrowth` should accompany it.
+
+#### V2 (Medium on 32-bit targets, none on 64-bit): lengths read from input wrap `int` and panic
+
+A 32-bit length or offset from the input is converted to `int` and added to something before it is compared with `len`. On 386 the sum wraps negative, the check passes, and the slice expression or `make` that follows panics. All six sites are older than v0.5.1. Each test below fails with a panic under `GOARCH=386 go test` and passes on amd64.
+
+| # | Where | Reached by | Panic on 386 |
+|---|---|---|---|
+| a | `net/ntlm/ntlm.go:65` (`secBuf`: `o+l > len(msg)`) | `ParseChallenge` on a 48-byte type-2 message from the server or a proxy | `slice bounds out of range [:-2147483640]` |
+| b | `media/ogg/reader.go:385` and `:394` (`4+vl+4`, `4+l`) | `Comments`, and `parseOpusTags` while a `Reader` reads the comment header | `slice bounds out of range [2147483644:12]` |
+| c | `image/meta/rewrite.go:302` (`p+12+n > len(b)`) | `Strip` and `Rewrite` on a 20-byte PNG | `slice bounds out of range [:-2147483648]` |
+| d | `media/mp4/reader.go:507-511`, `:545-549`, `:556-560` (stz2, stco, co64 counts: no `< 0` check before `make`) | `NewReader` | `makeslice: len out of range` |
+| e | `media/matroska/reader.go:916-933` (`unlace`, Xiph lacing: a size of 255 x 8,421,505 is over 2^31) | a laced block of about 8.4 MB or more (the block limit is 256 MiB) | `slice bounds out of range [:-2147483521]` |
+| f | `font/sfnt/subset.go:562` (`privateRegion`: `off+size > len(d)`) | `Font.Subset` / `SubsetRenumbered` on a CFF font whose Private DICT operands are near 2^31 (shown by calling `privateRegion` directly; no whole font was built) | `slice bounds out of range [:-2]` |
+
+Repros (each in its own package, as an internal test):
+
+```go
+// net/ntlm
+func TestChallenge32(t *testing.T) {
+	msg := make([]byte, 48)
+	copy(msg, signature)
+	binary.LittleEndian.PutUint32(msg[8:], 2)
+	binary.LittleEndian.PutUint16(msg[12:], 16)         // target name length
+	binary.LittleEndian.PutUint32(msg[16:], 0x7FFFFFF8) // target name offset
+	ParseChallenge(msg)
+}
+
+// media/ogg
+func TestVorbisComments32(t *testing.T) {
+	p := append([]byte("OpusTags"), 0xF8, 0xFF, 0xFF, 0x7F, 0, 0, 0, 0, 0, 0, 0, 0)
+	Comments(media.Track{Codec: media.CodecOpus}, p)
+}
+
+// image/meta
+func TestPNG32(t *testing.T) {
+	var out bytes.Buffer
+	Strip(&out, bytes.NewReader([]byte("\x89PNG\r\n\x1a\n\x7f\xff\xff\xf0IHDR0000")))
+}
+
+// media/mp4: set the stco entry count of testdata/small.mp4 to 2^31
+func TestStco32(t *testing.T) {
+	b, _ := os.ReadFile("testdata/small.mp4")
+	i := bytes.Index(b, []byte("stco"))
+	binary.BigEndian.PutUint32(b[i+8:], 0x80000000)
+	NewReader(bytes.NewReader(b))
+}
+
+// media/matroska
+func TestUnlace32(t *testing.T) {
+	p := append([]byte{1}, bytes.Repeat([]byte{0xFF}, 8421505)...)
+	unlace(append(p, 0, 'x'), 1)
+}
+
+// font/sfnt
+func TestPrivateRegion32(t *testing.T) {
+	privateRegion(make([]byte, 64), math.MaxInt32, math.MaxInt32, false)
+}
+```
+
+- Impact: a hostile file, or for (a) a hostile HTTP server or proxy, stops a 32-bit process that does not recover panics. No memory is read or written out of bounds (Go checks the slice), so this is denial of service only. (a) is the most exposed: it needs no file, only a 48-byte reply during NTLM authentication.
+- Confidence: high for a to e (run on 386 under the test binary), medium for f (the check is wrong; the path from a font file was read, not run).
+- Suggested fix: compare without adding, as `sys/dbus`, `text/ocr`, `font/woff` and `cad/dwg` already do: `n < 0 || n > len(b)-p-12`, or compare as `uint64` before converting. Add a `count < 0` check for the three mp4 counts and bound each Xiph size by what is left of the block as it is summed.
+- This is a class, not a list. The sites were found by searching for `int(...Uint32(...))` and for `a+b > len(...)` checks; conversions hidden behind helper types, and sums of more than two values, were only sampled. Two follow-ups are worth more than fixing the six: a sweep of every parser for arithmetic on input lengths before the bounds check, and a 386 fuzz step (Go runs fuzz targets on 386 without coverage guidance; seeds with lengths of 0x7FFFFFF0 to 0xFFFFFFFF in each corpus would have caught all six).
+
+#### V3 (Low): an explicit limit of math.MaxInt64 reads nothing in doc/rtf, doc/odf and doc/epub
+
+- Where: `doc/rtf/rtf.go:62`, `doc/odf/pkg.go:123`, `doc/epub/read.go:241` (`io.LimitReader(r, max+1)`).
+- The negative-means-no-limit change maps a negative value to `math.MaxInt64-1`, which is right, but a caller who writes `MaxSize: math.MaxInt64` gets `max+1` wrapped to a negative count, so the reader returns no bytes and the document is reported as empty or malformed. It fails closed. `web/html` (`readAll`) and `auth/jose` handle this value; these three do not.
+- By reading, not by test. Suggested fix: treat `math.MaxInt64` like a negative value, as `web/html/api.go:61` does.
+
+#### V4 (Informational): sys/dbus header-field edge cases
+
+- `sys/dbus/dbus.go:660-665` (`readFields`): a message that carries header field 9 (UNIX_FDS) twice takes descriptors from the queue twice and keeps only the second set, and a field that fails to decode after field 9 returns the error without closing the descriptors already taken. The `*os.File` finalizers close them at a later garbage collection, and `Read` documents such errors as the end of the connection, so nothing leaks for long. A bus daemon rejects such messages; a peer-to-peer connection does not. By reading.
+- With `Conn.MaxMessage` negative, `Read` allocates the size the 16-byte header claims (up to 128 MiB) before the bytes arrive (`dbus.go:597`). The field is documented as for trusted peers.
+
+#### V5 (Informational): default limits are sized for 64-bit
+
+On 386 a process has 2 to 3 GiB of address space, and running out of memory is fatal, not a recoverable error. Several defaults allow one hostile input to ask for a large part of that: `doc/pdf` 512 MiB per stream, `video/av1` 2^28 pixels (16-bit planes), `web/html` 256 MiB input, `archive/sevenzip` 256 MiB PPMd model, `cad/dwg` 256 MiB file, the animation decoders' 512 MiB of frames. Not measured on 386. Either note in the 1.0 release notes that callers on 32-bit targets should lower the limits for untrusted input, or lower the defaults when `bits.UintSize == 32` (as `compress/ppmd` already refuses models over 1 GiB there).
+
+### Checked and found sound
+
+| Area | Result |
+|---|---|
+| #108 negative limits: auth/jose (`MaxDecompressed`, `MaxPBES2Count`), crypto/pkcs12 (`MaxIterations`, `MaxTotalIterations`, `MaxBags`), encoding/cbor (`MaxDepth` negative is 10,000, `MaxItemSize`), net/httpcache, net/cookiejar, net/altsvc, net/websocket, net/sse, media/ogg, app/update, doc/pdf, doc/internal/opc, cad/dxf, cad/dwg, font/woff, video/av1, image/apng, image/avif | Zero is the default and negative is no limit everywhere read; the no-limit values (`math.MaxInt`, `math.MaxInt64-1`, `noLimit*`) do not wrap in the checks that use them, on 32-bit or 64-bit, apart from V3. |
+| #114 auth/jose PBES2 budget and `MaxRecipients` (`jwe.go:1035-1153`, `:1218-1232`) | The recipient count is refused before any key work; each derivation is charged before it runs, per candidate key; the total defaults to twice the per-derivation cap and cannot wrap; `p2c` is checked against the cap before the budget. `FuzzParseJWE` 20 s clean. |
+| crypto/pkcs12 (`Decode` now refuses extra certificates; `DecodeChain`) | Budget charged for the MAC and every bag before the derivations run; MAC still required by default. `FuzzDecode` 20 s clean. |
+| auth/jwt, auth/webauthn, crypto/blake2b, crypto/minisign | Error sentinels and constructor signatures only; challenge comparison is still constant time; unkeyed blake2b constructors cannot fail. |
+| #109 sys/dbus `MaxMessage`, `TooLargeError`, `DialContext` | Lengths are held as int64 and checked against the 128 MiB protocol limit before use; a skipped message closes its descriptors; an oversized reply fails only its own call. `FuzzRead` and `FuzzReadSkip` 20 s each clean. |
+| #97 sweep: web/html `MaxBytes`, net/sse `MaxEventSize`, net/hpack `DefaultMaxListSize` and `ErrStringTooLarge`, net/qpack, net/punycode `MaxLength`, web/css/cascade `MaxImports`, net/httpcache `ErrNoDir` | Limits are applied before the allocation or the quadratic work they guard; the sse event size counts the joining newlines; an empty `DiskStore.Dir` fails closed in every method. Fuzz (sse, hpack) 20 s each clean. |
+| storage/kv | Closed-database checks, the Windows `LockFileEx` lock and the unlock on a failed `Stat`; meta page validation bounds page size, high-water mark and free-list length. |
+| archive/sevenzip `MaxPPMdMemory`, compress/ppmd | The model size is checked before `ppmd.NewReaderProps` allocates; ppmd refuses models over 1 GiB on 32-bit. `FuzzHeader` 20 s clean. |
+| cad/dwg reader (new, 1,800 lines), cad/dxf OCS | File, object, entity and vertex limits; object framing uses int64 bounds; a work budget stops overlapping objects; text and raw reads are bounded by the bits left. `FuzzRead`, `FuzzReadObject` (dwg) and `FuzzRead` (dxf) 20 s each clean. Read in part, not line by line. |
+| doc/pdf | Type 3 glyph procedures now use the cycle guard of forms; decode-budget refusals are reported; `noLimitStream` fits an int on 32-bit. |
+| font/woff | The 32-bit offset and length checks added in the range are done in uint64 (`within`); `FuzzDecode` 25 s clean. |
+| Secrets | `git log -p v0.5.1..main` searched for private-key headers, AWS, GitHub, GitLab and Slack token shapes, `Authorization:` headers with a value and a literal `RADON_GIT_TOKEN`: none. |
+| Dependencies | go.mod has no requirements and there is no go.sum: standard library only. |
+| CI | `.forgejo/workflows/ci.yml` gained the `GOARCH=386 go test -short` step; nothing else changed. |
+
+### Commands run
+
+- `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` (govulncheck v1.11.0, go1.26.12): "No vulnerabilities found."
+- `go vet ./...`: clean. `GOARCH=386 go vet ./...`: clean.
+- `GOARCH=386 go test -short -count=1 ./...`: 196 packages pass; encoding/cbor failed to build in that run only because a local harness file of this audit was removed while it ran, and passes when run again alone (`GOARCH=386 go test -short -count=1 ./encoding/cbor`).
+- `CGO_ENABLED=1 go test -race -count=1` on auth/jose, auth/jwt, auth/webauthn, crypto/pkcs12, crypto/blake2b, sys/dbus, storage/kv, net/sse, net/hpack, net/qpack, net/punycode, net/websocket, net/httpcache, web/html, web/css/cascade, encoding/cbor: all pass.
+- `go test -run '^$' -fuzz <target> -fuzztime 20s` (25 s for the re-runs), no failures: cad/dwg FuzzRead (44,944 execs) and FuzzReadObject (99,591), cad/dxf FuzzRead (36,432), sys/dbus FuzzRead (620,191) and FuzzReadSkip (661,404), archive/sevenzip FuzzHeader (84,999), crypto/pkcs12 FuzzDecode (730,691), auth/jose FuzzParseJWE (404,881), net/sse FuzzDecoder (353,363), net/hpack FuzzDecode (259,047), text/ocr FuzzLoadNet (648,179), net/websocket FuzzRead (277,979), encoding/cbor FuzzRoundTrip (163,025), font/woff FuzzDecode (16,276), media/ogg FuzzReader (76,207). Two targets ran too few inputs to count as fuzzed: storage/kv FuzzOpen (9 execs in 26 s) and media/mp4 FuzzReader (147).
+
+### Not checked
+
+- Not opened: `internal/sketch` (and its `web` tree), `intl` data tables and formatters beyond intl/message, `script/js`, `cad/cleanup`, `image/vectorize`, `image/docscan`, `font/outlinetext`, `text/ocr` layout (only its model loader was fuzzed), `web/css` other than cascade, `compress` beyond the option and error changes, radui-go.
+- V2 was a pattern search, not a proof: other 32-bit wraps may remain (see the two follow-ups under V2). No fuzzing was run on 386.
+- Windows and macOS code (storage/kv `lock_windows.go`, sys/assoc darwin) was read, not run. `go test -race` was not run on the whole module.
+- Provenance and licensing of new code (cad/dwg `PROVENANCE.md` changed in the range) and whether merges were reviewed before landing were not audited in this pass.
+- Memory and time at the default limits on 386 (V5) were not measured.
+
+## Addendum 21 (2026-12-12): delta pass, `20e8908..main` (a10018e)
+
+Security auditor, linux/amd64 (4 cores), go1.26.12. Range: every non-test Go change in `git diff 20e8908..a10018e` (45 files, +5488/-216): the new Experimental packages sys/mpris, encoding/vcard, encoding/urilist, image/xcursor and text/fuzzy (PRs #130, #131, #134, #135, #137); the sys/dbus Export race fix; image/gfx resampling (#139); unicode/norm Compose (#138); and the fixes #164, #165, #167, #168. Tracking issue: #179.
+
+### Verdict
+
+**TAG.** The pass first rated the range Medium (W1) with six Low findings; all seven were fixed and re-verified by reproducer on 2026-12-12 (failing on a10018e, passing on the fixes): W1 in 2407b97; W2-W7 in b90767d (W5), 5d52626 (W2, W4), f65caef (W2, W6), 30104e0 (W2, W3), 4c294b5 (W7); NOTICE fzf entry in e44a63a. Overall risk after fixes: Low. Addendum 20's V1, V2 a-f and V3 are fixed on main (V1 and V2 by re-running their reproducers, V3 by reading the fix and its tests). Accepted residual: encoding/urilist `FilePath` still returns UNC paths on Windows for ordinary hosts (Experimental; documented, accepted by the lead 2026-12-12).
+
+### Findings
+
+- **W1 (Medium, conditional), image/gfx `resample.go`:** the footprint of a device pixel was the source-space bounding box clamped only to the whole source, so a near-singular transform made each pixel of a thin strip read the whole source (1024² ResampleArea 4.9 s vs 3.5 ms bilinear). Fixed: at most 64 taps per axis; footprints up to 64 are bit-identical (SHA-256 over 800 draws matched).
+- **W2 (Low):** encoding/vcard, encoding/urilist and text/fuzzy treated a negative limit as the default, not "no limit" (DECISIONS.md 2026-12-09); vcard computed `MaxLineLength+2`, which wraps at `math.MaxInt`. Fixed.
+- **W3 (Low), encoding/vcard:** no cap on parameters per property; a 16 MiB card of `A;x;x;…:` lines allocated about 1.5 GiB. Fixed with `Options.MaxParams` (per card, default 10000).
+- **W4 (Low, 32-bit), text/fuzzy `algo.go`:** `n*m` wrapped on 386 with a raised `MaxCandidateBytes` and panicked. Fixed (int64 compare).
+- **W5 (Low), image/xcursor:** with `MaxSide` and `MaxPixels` both negative, `n*4` wrapped and `image.NewRGBA` panicked. Fixed.
+- **W6 (Low, Windows), encoding/urilist:** any file URI host became a UNC path, including device paths (`\\.\pipe\…`); `ParseClipboard`'s doc promised other hosts were skipped. Fixed: device and odd hosts refused, `ParseClipboard` skips non-local hosts; `FilePath` keeps UNC for ordinary hosts with a security note in its doc.
+- **W7 (Low), encoding/vcard:** binary values were written with raw CR/LF, allowing property injection for readers that end lines at CR. Fixed: stripped on write in all versions.
+- **Informational:** xcursor accepts a hotspot equal to the width or height, as libXcursor does (now documented); compress/xz still reads a really large index whole (#174); sys/mpris `OpenUri`, `Raise` and `Quit` run for any session-bus peer, by design; NOTICE now credits fzf (MIT) for text/fuzzy.
+
+### Method
+
+`go vet` (amd64, 386), `go test -race`, `GOARCH=386 go test` on the 22 delta packages; `go test -fuzz` with 2 workers on vcard, urilist, xcursor, a local gfx resampler target, cbor, xz, fuzzy and mpris (30-120 s each, 0.3M-6.9M execs, no failures); govulncheck clean; secret-pattern scan of the range's history: 0 hits.
+
+### Not checked
+
+Windows and macOS behaviour (W6 tested through the unexported mapper on Linux); sys/mpris against a live bus under fuzzing; 386 runs of sys/dbus, image/gfx, doc/* and app/update; test-only files in the range. Follow-up nits (urilist non-ASCII and userinfo hosts, resampler sample placement comment) go to v1.1.

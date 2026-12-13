@@ -83,9 +83,10 @@ func Unmarshal(data []byte, v any) error {
 
 // Decoder reads and decodes a TOML document from an input stream.
 type Decoder struct {
-	r       io.Reader
-	version Version
-	strict  bool
+	r        io.Reader
+	version  Version
+	strict   bool
+	maxBytes int64 // see SetMaxBytes
 }
 
 // NewDecoder returns a decoder that reads from r.
@@ -99,8 +100,10 @@ func (d *Decoder) SetVersion(v Version) *Decoder { d.version = v; return d }
 func (d *Decoder) DisallowUnknownFields() *Decoder { d.strict = true; return d }
 
 // Decode reads the whole input and stores it in the value v points to.
+// Input over the byte limit (SetMaxBytes, DefaultMaxBytes by default)
+// gives an error wrapping ErrTooLarge.
 func (d *Decoder) Decode(v any) error {
-	data, err := io.ReadAll(d.r)
+	data, err := readLimited(d.r, d.maxBytes)
 	if err != nil {
 		return err
 	}

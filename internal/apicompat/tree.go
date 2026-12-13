@@ -200,6 +200,36 @@ func (t *tree) lookup(importPath string) (m module, ok bool, err error) {
 	return r.mod, true, r.err
 }
 
+// majorBase returns module path p without a trailing major-version element
+// "/vN" (N >= 2, digits only, no leading zero), the Go module convention
+// for a major version 2 or later: "example.com/m/v2" is "example.com/m".
+func majorBase(p string) string {
+	i := strings.LastIndex(p, "/v")
+	if i < 0 {
+		return p
+	}
+	n := p[i+2:]
+	if len(n) == 0 || n[0] == '0' || n == "1" {
+		return p
+	}
+	for _, c := range n {
+		if c < '0' || c > '9' {
+			return p
+		}
+	}
+	return p[:i]
+}
+
+// canon returns the canonical import path of a package of the tree's root
+// module: the module's major-version suffix is dropped, so the same package
+// has the same path in a v1 tree and a v2 tree. Other paths are unchanged.
+func (t *tree) canon(importPath string) string {
+	if !hasPathPrefix(importPath, t.Root.Path) {
+		return importPath
+	}
+	return majorBase(t.Root.Path) + importPath[len(t.Root.Path):]
+}
+
 // hasPathPrefix reports whether import path p is prefix or inside it.
 func hasPathPrefix(p, prefix string) bool {
 	return p == prefix || strings.HasPrefix(p, prefix+"/")

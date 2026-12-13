@@ -160,7 +160,11 @@ func (im importer) ImportFrom(path, srcDir string, _ types.ImportMode) (*types.P
 			}
 		}
 	}
-	l := im.w.load(im, path, dir, goVersion, module)
+	cpath := path
+	if ok && m.Path == im.t.Root.Path {
+		cpath = im.t.canon(path)
+	}
+	l := im.w.load(im, cpath, dir, goVersion, module)
 	if l.err != nil {
 		return nil, l.err
 	}
@@ -254,7 +258,7 @@ func loadAPI(w *world, t *tree) (map[string]*pkgAPI, error) {
 	}
 	apis := map[string]*pkgAPI{}
 	for _, rel := range dirs {
-		path := t.Root.Path
+		path := t.canon(t.Root.Path)
 		if rel != "" {
 			path += "/" + rel
 		}

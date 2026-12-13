@@ -24,11 +24,15 @@
 //		if ev.ID == id && ev.Action == "open" { ... }
 //	}
 //
-// A context without a deadline, such as context.Background(), is fine:
-// Send, Withdraw and Capabilities then stop after Options.CallTimeout
-// (DefaultCallTimeout, 25 seconds, unless set) with
-// context.DeadlineExceeded rather than hang on a stuck server. A
-// deadline on the context replaces that bound, longer or shorter.
+// With a context that has no deadline, such as context.Background(), a
+// stuck server makes Send, Withdraw and Capabilities wait without limit,
+// unless Options.CallTimeout is set; the recommended setting is
+//
+//	notify.New(notify.Options{AppName: "Example", CallTimeout: notify.DefaultCallTimeout})
+//
+// Each of them then stops after CallTimeout with context.DeadlineExceeded
+// rather than hang; the bound covers the whole method call. A deadline on
+// the context replaces that bound, longer or shorter.
 //
 // Clicks on the notification's body arrive as the action DefaultAction.
 // Which features show depends on the notification server: some ignore
@@ -153,18 +157,19 @@ type Options struct {
 	DesktopEntry string
 	// Backend forces a backend; empty picks one (see the package doc).
 	Backend Backend
-	// CallTimeout bounds Send, Withdraw and Capabilities when the
-	// context they were given has no deadline, so a call with
+	// CallTimeout, if positive, bounds Send, Withdraw and Capabilities
+	// when the context they were given has no deadline, so a call with
 	// context.Background() cannot hang on a stuck notification server.
-	// It never shortens a deadline the caller set. Zero means
-	// DefaultCallTimeout; a negative value means no default bound. (It
-	// is not Notification.Timeout, which is how long a notification
-	// stays on screen.)
+	// It never shortens or lengthens a deadline the caller set. Zero or
+	// negative means no bound; DefaultCallTimeout is the recommended
+	// value. (It is not Notification.Timeout, which is how long a
+	// notification stays on screen.)
 	CallTimeout time.Duration
 }
 
-// DefaultCallTimeout is the default Options.CallTimeout: 25 seconds, the
-// reply timeout libdbus and GDBus use.
+// DefaultCallTimeout is the recommended Options.CallTimeout: 25 seconds,
+// the reply timeout libdbus and GDBus use. It is not applied unless set,
+// so that zero keeps its old meaning of no bound.
 const DefaultCallTimeout = 25 * time.Second
 
 // Backend names a way of showing notifications.
@@ -262,16 +267,13 @@ func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 	return id, n.b.send(ctx, id, &msg)
 }
 
-// bound returns ctx with the CallTimeout deadline when it has none.
+// bound returns ctx with the CallTimeout deadline when it has none and
+// CallTimeout is positive.
 func (n *Notifier) bound(ctx context.Context) (context.Context, context.CancelFunc) {
-	timeout := n.timeout
-	if timeout == 0 {
-		timeout = DefaultCallTimeout
-	}
-	if _, ok := ctx.Deadline(); ok || timeout < 0 {
+	if _, ok := ctx.Deadline(); ok || n.timeout <= 0 {
 		return ctx, func() {}
 	}
-	return context.WithTimeout(ctx, timeout)
+	return context.WithTimeout(ctx, n.timeout)
 }
 
 // Withdraw removes a notification the program sent.

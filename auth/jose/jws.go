@@ -2,6 +2,7 @@ package jose
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -437,6 +438,17 @@ func (j *JWS) UnverifiedPayload() []byte { return j.payload }
 // return a *Key, a *KeySet, a Go key or []byte.
 type KeyFunc func(h *Header) (any, error)
 
+// KeyFuncContext is a KeyFunc that takes the context of the Verify or
+// Decrypt call, for key lookups that block on the network or disk (a
+// JWKS fetch, for example). VerifyContext and DecryptContext pass their
+// ctx; Verify and Decrypt pass context.Background(). It may return the
+// same kinds of key as a KeyFunc.
+type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
+
+// DefaultMaxSignatures is the most signatures a JWS may have for Verify
+// when VerifyOptions.MaxSignatures is zero.
+const DefaultMaxSignatures = 16
+
 // VerifyOptions control Verify.
 type VerifyOptions struct {
 	// Algorithms lists the accepted "alg" values. Required.
@@ -446,17 +458,45 @@ type VerifyOptions struct {
 	Critical []string
 	// Payload is the detached payload, for a JWS serialized without one.
 	Payload []byte
+	// MaxSignatures caps the number of signatures a JWS may have. Zero
+	// means DefaultMaxSignatures. Verify refuses a JWS with more, before
+	// any key work, with an error wrapping ErrTooLarge: it tries each
+	// signature in turn, and each one can cost a key lookup and a
+	// public-key operation, so a large JSON JWS with thousands of
+	// signatures would otherwise make one Verify do that work thousands
+	// of times. A negative value means no limit, for trusted senders
+	// only. Compact tokens always have one signature.
+	MaxSignatures int
 }
 
 // Verify checks the signatures until one verifies with key, and returns
 // the payload and the signature that verified.
 //
 // key is a *Key, a *KeySet (keys are tried by "kid" when the header has
-// one, else every key whose type fits), a KeyFunc, a public key or a
-// []byte HMAC key.
+// one, else every key whose type fits), a KeyFunc, a KeyFuncContext
+// (called with context.Background()), a public key or a []byte HMAC key.
+//
+// Verify is VerifyContext with context.Background().
 func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error) {
+	return j.VerifyContext(context.Background(), key, opts)
+}
+
+// VerifyContext is Verify with a context. A KeyFuncContext key is called
+// with ctx. ctx is checked before each signature and each candidate key
+// is tried; once it is done, VerifyContext stops and returns an error
+// wrapping ctx.Err(). The signature checks themselves are not
+// interrupted.
+func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) ([]byte, *Signature, error) {
 	if opts == nil || len(opts.Algorithms) == 0 {
 		return nil, nil, errors.New("jose: VerifyOptions.Algorithms is required")
+	}
+	if max := opts.MaxSignatures; max >= 0 {
+		if max == 0 {
+			max = DefaultMaxSignatures
+		}
+		if len(j.Signatures) > max {
+			return nil, nil, fmt.Errorf("%w: JWS has %d signatures, more than %d", ErrTooLarge, len(j.Signatures), max)
+		}
 	}
 	payload := j.payload
 	if opts.Payload != nil {
@@ -470,6 +510,9 @@ func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error) {
 	pj := &JWS{payload: payload, encoded: j.encoded}
 	lastErr := error(ErrVerification)
 	for i := range j.Signatures {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, fmt.Errorf("jose: verify: %w", err)
+		}
 		s := &j.Signatures[i]
 		all, err := mergeHeaders(s.rawProtected, s.rawUnprot)
 		if err != nil {
@@ -493,12 +536,18 @@ func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error) {
 			continue
 		}
 		input, _ := pj.signingInput(s.protectedB64)
-		keys, err := candidateKeys(key, h, func(k any) bool { return sigKeyFits(h.Algorithm, k) })
+		keys, err := candidateKeys(ctx, key, h, func(k any) bool { return sigKeyFits(h.Algorithm, k) })
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, nil, fmt.Errorf("jose: verify: %w", ctxErr)
+			}
 			lastErr = err
 			continue
 		}
 		for _, k := range keys {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, fmt.Errorf("jose: verify: %w", err)
+			}
 			if err := verifyBytes(h.Algorithm, k, input, s.sig); err == nil {
 				return payload, s, nil
 			} else {
@@ -509,13 +558,20 @@ func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error) {
 	return nil, nil, lastErr
 }
 
-// VerifyCompact parses a compact JWS and verifies it in one step.
+// VerifyCompact parses a compact JWS and verifies it in one step. It is
+// VerifyCompactContext with context.Background().
 func VerifyCompact(token string, key any, algorithms ...string) ([]byte, *Header, error) {
+	return VerifyCompactContext(context.Background(), token, key, algorithms...)
+}
+
+// VerifyCompactContext is VerifyCompact with a context, passed to
+// VerifyContext.
+func VerifyCompactContext(ctx context.Context, token string, key any, algorithms ...string) ([]byte, *Header, error) {
 	j, err := parseJWSCompact(strings.TrimSpace(token))
 	if err != nil {
 		return nil, nil, err
 	}
-	p, s, err := j.Verify(key, &VerifyOptions{Algorithms: algorithms})
+	p, s, err := j.VerifyContext(ctx, key, &VerifyOptions{Algorithms: algorithms})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -523,14 +579,38 @@ func VerifyCompact(token string, key any, algorithms ...string) ([]byte, *Header
 }
 
 // candidateKeys expands key into the Go keys to try for header h.
-func candidateKeys(key any, h *Header, fits func(any) bool) ([]any, error) {
-	if f, ok := key.(KeyFunc); ok {
+func candidateKeys(ctx context.Context, key any, h *Header, fits func(any) bool) ([]any, error) {
+	if f, ok := key.(KeyFuncContext); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
+		k, err := f(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		key = k
+	} else if f, ok := key.(func(context.Context, *Header) (any, error)); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
+		k, err := f(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		key = k
+	} else if f, ok := key.(KeyFunc); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
 		k, err := f(h)
 		if err != nil {
 			return nil, err
 		}
 		key = k
 	} else if f, ok := key.(func(*Header) (any, error)); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
 		k, err := f(h)
 		if err != nil {
 			return nil, err
@@ -557,7 +637,7 @@ func candidateKeys(key any, h *Header, fits func(any) bool) ([]any, error) {
 		}
 		return out, nil
 	case KeySet:
-		return candidateKeys(&k, h, fits)
+		return candidateKeys(ctx, &k, h, fits)
 	case *Key:
 		if k == nil {
 			return nil, errors.New("jose: nil key")

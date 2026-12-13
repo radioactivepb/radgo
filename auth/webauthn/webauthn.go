@@ -32,6 +32,7 @@
 package webauthn
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -553,6 +554,11 @@ type AuthenticationResponse struct {
 // that user, or return the user's credential found by handle.
 type CredentialLookup func(credentialID, userHandle []byte) (*Credential, error)
 
+// CredentialLookupContext is a CredentialLookup that takes the context
+// of the FinishLoginContext call, for a lookup that blocks on a database
+// or the network. It has the same contract as CredentialLookup.
+type CredentialLookupContext func(ctx context.Context, credentialID, userHandle []byte) (*Credential, error)
+
 // ErrPossibleClone is returned with the updated credential when the
 // signature counter did not increase, which can mean the authenticator was
 // cloned. Deciding what to do is up to the RP; many log it and carry on,
@@ -595,7 +601,22 @@ var ErrUnknownCredential = errors.New("webauthn: unknown credential")
 // ErrUnknownCredential. An expired session, or one with a zero Expires,
 // gives an error wrapping ErrSessionExpired. The rest is checked by
 // VerifyAssertion.
+//
+// FinishLogin is FinishLoginContext with context.Background().
 func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLookup) (*Credential, error) {
+	var lc CredentialLookupContext
+	if lookup != nil {
+		lc = func(_ context.Context, id, userHandle []byte) (*Credential, error) { return lookup(id, userHandle) }
+	}
+	return rp.FinishLoginContext(context.Background(), s, body, lc)
+}
+
+// FinishLoginContext is FinishLogin with a context, passed to lookup.
+// ctx is checked before lookup is called and again before the assertion
+// is verified; once it is done, FinishLoginContext returns an error
+// wrapping ctx.Err() and no credential, so a lookup that returns late
+// cannot complete a login after its deadline.
+func (rp *RelyingParty) FinishLoginContext(ctx context.Context, s *Session, body []byte, lookup CredentialLookupContext) (*Credential, error) {
 	if s == nil {
 		return nil, errors.New("webauthn: no session")
 	}
@@ -625,7 +646,13 @@ func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLo
 	if lookup == nil {
 		return nil, errors.New("webauthn: no credential lookup")
 	}
-	cred, err := lookup(id, r.Response.UserHandle)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("webauthn: login: %w", err)
+	}
+	cred, err := lookup(ctx, id, r.Response.UserHandle)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("webauthn: login: %w", err)
+	}
 	if err != nil {
 		return nil, err
 	}

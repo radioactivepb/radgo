@@ -50,11 +50,15 @@ type RunOptions struct {
 // RunWith is Run with a context and options. It returns when the app has
 // no windows left (nil, or the app's error), when a Root's Frame fails
 // (that error), or when ctx is done (ctx.Err(); the windows stay open
-// for the caller to close). It watches ctx with context.AfterFunc,
-// which posts a wake-up to the app, and stops that watch before it
-// returns, so nothing it started outlives the call; an Access it started
-// itself is closed too. Calling RunWith again on the same roots (after a
-// cancelled run) is allowed: roots are added to the Access idempotently.
+// for the caller to close). ctx is checked once per loop turn, after
+// the events are handled, so when ctx is done in the turn that closes
+// the last window, RunWith returns ctx.Err(). It watches ctx with
+// context.AfterFunc, which posts a wake-up to the app, and stops that
+// watch before it returns; a wake-up already posted may still be in the
+// app's queue then, and Root.Step ignores it. An Access RunWith started
+// itself is closed, and its opening stopped, before it returns. Calling
+// RunWith again on the same roots (after a cancelled run) is allowed:
+// roots are added to the Access idempotently.
 //
 // Call it on the goroutine that made the app. The loop is Root.Step for
 // every event, routed to the Root of the event's window (popups to
@@ -140,9 +144,12 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 // r's window or one of its popups, or to no window (desktop settings
 // and posted events): a close request for r's window closes it when
 // r.OnClose allows (which also takes r out of its Access), an
-// accessibility request for r is carried out, and everything else goes
-// to Handle. Events for other windows are ignored. It draws nothing and
-// returns nil.
+// accessibility request for r is carried out, radui's own wake-ups are
+// dropped, and everything else goes to Handle. When r's host is a
+// *window.Window, events for other windows are ignored; any other host
+// cannot tell windows apart, so Step hands every event with a window to
+// Handle (a close request then asks no OnClose and closes nothing). It
+// draws nothing and returns nil.
 //
 // With a nil event, Step runs the frame: Frame (due timers and
 // animations, layout, paint) unless r's window has closed, and then,

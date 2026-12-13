@@ -22,6 +22,17 @@ checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
+## v1.2.0
+
+- Native macOS menu bar (#94, `feat/94-macos-menubar`): a `widget.MenuBar` goes into the system menu bar on macOS
+  (the Root syncs it through the new `window.Window.SetMenu`, `MenuItem`, `MenuEvent`) and takes no room in the
+  window; `MenuBar.InWindow` keeps it in the window. The application menu has About, Settings, Services, Hide,
+  Hide Others, Show All and Quit; `MenuItem.Role` (`window.MenuRoleAbout`, `MenuRoleSettings`, `MenuRoleQuit`) moves
+  an app's item there. The standard Edit (Emoji & Symbols) and Window menus stay, merged into the app's own "Edit"
+  and "Window" menus; a "Help" menu gets the help search. Shortcuts become key equivalents (keypad keys excepted);
+  Disabled and Checked follow at the next frame; items run on the UI goroutine. Other platforms unchanged.
+  Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

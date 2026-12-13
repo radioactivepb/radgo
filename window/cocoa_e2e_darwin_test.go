@@ -768,3 +768,91 @@ func TestCocoaDropE2E(t *testing.T) {
 		pump(a, 100*time.Millisecond)
 	})
 }
+
+func TestCocoaMenuE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "radui menu e2e", Width: 320, Height: 240})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		pump(a, 300*time.Millisecond)
+		cmd := func(k Key) Shortcut { return Shortcut{Mods: ModSuper, Key: k} }
+		menus := []MenuItem{{Label: "File", Submenu: []MenuItem{
+			{Label: "New", ID: 1, Shortcut: cmd(KeyN)},
+			{Label: "Off", ID: 2, Shortcut: cmd(KeyD), Disabled: true},
+			{Label: "Wrap", ID: 4, Checked: true},
+			{Label: "Quit", ID: 3, Role: MenuRoleQuit},
+		}}}
+		if !w.SetMenu(menus) {
+			t.Error("SetMenu reported no native menu bar")
+			return
+		}
+		bar := cw.b.nsapp.Send("mainMenu")
+		if n := bar.SendUint("numberOfItems"); n != 4 { // app, File, Edit, Window
+			t.Errorf("%d menus in the bar", n)
+		}
+		file := bar.Send("itemAtIndex:", 1).Send("submenu")
+		if got := file.Send("title").GoString(); got != "File" {
+			t.Errorf("second menu %q", got)
+		}
+		item := func(i int) darwin.ID { return file.Send("itemAtIndex:", i) }
+		if k := item(0).Send("keyEquivalent").GoString(); k != "n" {
+			t.Errorf("New key equivalent %q", k)
+		}
+		if item(1).SendBool("isEnabled") {
+			t.Error("disabled item enabled")
+		}
+		if item(2).SendUint("state") != 1 {
+			t.Error("checked item not on")
+		}
+		file.Send("performActionForItemAtIndex:", 0)
+		if e, ok := find[MenuEvent](pump(a, 200*time.Millisecond)); !ok || e.ID != 1 || e.Window != w {
+			t.Errorf("clicked New: %+v, %v", e, ok)
+		}
+
+		// State changes update the shown items in place.
+		old := item(1)
+		menus[0].Submenu[1].Disabled = false
+		w.SetMenu(menus)
+		if item(1) != old || !item(1).SendBool("isEnabled") {
+			t.Error("enable did not update the item in place")
+		}
+
+		num := int(cw.win.SendUint("windowNumber"))
+		if w.Focused() {
+			postKey(num, true, 0x2D, darwin.FlagCommand, "n") // N
+			postKey(num, false, 0x2D, darwin.FlagCommand, "n")
+			if e, ok := find[MenuEvent](pump(a, 200*time.Millisecond)); !ok || e.ID != 1 {
+				t.Errorf("Command-N: %+v, %v", e, ok)
+			}
+			// The Quit role takes Command-Q: a MenuEvent, no CloseEvent.
+			postKey(num, true, 0x0C, darwin.FlagCommand, "q") // Q
+			postKey(num, false, 0x0C, darwin.FlagCommand, "q")
+			evs := pump(a, 200*time.Millisecond)
+			if e, ok := find[MenuEvent](evs); !ok || e.ID != 3 {
+				t.Errorf("Command-Q: %+v, %v", e, ok)
+			}
+			if _, ok := find[CloseEvent](evs); ok {
+				t.Error("Command-Q with a Quit item closed the window")
+			}
+		} else {
+			t.Log("window did not become key; key equivalents skipped")
+		}
+
+		w.SetMenu(nil)
+		if n := cw.b.nsapp.Send("mainMenu").SendUint("numberOfItems"); n != 3 {
+			t.Errorf("after SetMenu(nil): %d menus", n)
+		}
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}

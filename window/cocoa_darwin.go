@@ -24,7 +24,8 @@ func newBackend(a *App) (backend, error) { return newCocoa(a) }
 //   - pulls events with -[NSApplication nextEventMatchingMask:...] and
 //     translates them before handing them to -sendEvent:;
 //   - polls each window's size, scale and key status after events;
-//   - points the close button and the Quit and Close menu items at an
+//   - points the close button and the menu items that need the app
+//     (Quit, Close and the app's own, menu_darwin.go) at an
 //     NSMutableArray with action addObject:, so a click appends the
 //     sender to the array, which wait inspects;
 //   - shows frames by setting an IOSurface as the content view's layer
@@ -40,10 +41,8 @@ type cocoaBackend struct {
 	nsapp   darwin.ID
 	mode    darwin.ID // NSDefaultRunLoopMode
 	actions darwin.ID // NSMutableArray that action senders are added to
-	menu    darwin.ID
-	quit    darwin.ID // menu items routed to actions
-	closeW  darwin.ID
 	windows []*cocoaWindow
+	menus   menuState // the main menu (menu_darwin.go)
 
 	keys         darwin.KeyTranslator
 	flags        uint64
@@ -77,7 +76,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	}
 	b.actions = darwin.Alloc("NSMutableArray")
 	b.secure = newSecureEventInput()
-	b.buildMenu()
+	b.menus.init(b)
 	// AppKit calls the content view's stub methods (drag and drop, text
 	// from the Character Viewer) from inside nextEventMatchingMask, which
 	// keeps waiting afterwards; posting the wake event ends the wait so
@@ -87,61 +86,6 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	return b, nil
-}
-
-func menuItem(title, action, key string) darwin.ID {
-	var sel darwin.SEL
-	if action != "" {
-		sel = darwin.Sel(action)
-	}
-	return darwin.Class("NSMenuItem").Send("alloc").Send("initWithTitle:action:keyEquivalent:",
-		darwin.String(title), sel, darwin.String(key))
-}
-
-// buildMenu makes the minimal menu bar every Mac app has: the app menu
-// (Hide, Hide Others, Show All, Quit), an Edit menu with Emoji & Symbols,
-// and a Window menu (Minimize, Zoom, Close). Quit and Close become
-// CloseEvents.
-func (b *cocoaBackend) buildMenu() {
-	bar := darwin.Alloc("NSMenu")
-	appItem := darwin.Alloc("NSMenuItem")
-	bar.Send("addItem:", appItem)
-	appMenu := darwin.Alloc("NSMenu")
-	appMenu.Send("addItem:", menuItem("Hide", "hide:", "h"))
-	others := menuItem("Hide Others", "hideOtherApplications:", "h")
-	others.Send("setKeyEquivalentModifierMask:", uint64(darwin.FlagCommand|darwin.FlagOption))
-	appMenu.Send("addItem:", others)
-	appMenu.Send("addItem:", menuItem("Show All", "unhideAllApplications:", ""))
-	appMenu.Send("addItem:", darwin.Class("NSMenuItem").Send("separatorItem"))
-	b.quit = menuItem("Quit", "addObject:", "q")
-	b.quit.Send("setTarget:", b.actions)
-	appMenu.Send("addItem:", b.quit)
-	appItem.Send("setSubmenu:", appMenu)
-
-	// An Edit menu with only Emoji & Symbols (Control-Command-Space). Its
-	// other usual items would turn Command-C and the rest into actions
-	// for AppKit's responder chain, but the app handles those keys itself.
-	editItem := darwin.Alloc("NSMenuItem")
-	bar.Send("addItem:", editItem)
-	editMenu := darwin.Class("NSMenu").Send("alloc").Send("initWithTitle:", darwin.String("Edit"))
-	emoji := menuItem("Emoji & Symbols", "orderFrontCharacterPalette:", " ")
-	emoji.Send("setKeyEquivalentModifierMask:", uint64(darwin.FlagCommand|darwin.FlagControl))
-	emoji.Send("setTarget:", b.nsapp)
-	editMenu.Send("addItem:", emoji)
-	editItem.Send("setSubmenu:", editMenu)
-
-	winItem := darwin.Alloc("NSMenuItem")
-	bar.Send("addItem:", winItem)
-	winMenu := darwin.Class("NSMenu").Send("alloc").Send("initWithTitle:", darwin.String("Window"))
-	winMenu.Send("addItem:", menuItem("Minimize", "performMiniaturize:", "m"))
-	winMenu.Send("addItem:", menuItem("Zoom", "performZoom:", ""))
-	b.closeW = menuItem("Close", "addObject:", "w")
-	b.closeW.Send("setTarget:", b.actions)
-	winMenu.Send("addItem:", b.closeW)
-	winItem.Send("setSubmenu:", winMenu)
-	b.nsapp.Send("setWindowsMenu:", winMenu)
-	b.nsapp.Send("setMainMenu:", bar)
-	b.menu = bar
 }
 
 // wake posts an application-defined event, which ends
@@ -284,26 +228,20 @@ func (b *cocoaBackend) pollState() {
 	n := int(b.actions.SendUint("count"))
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
-		switch sender {
-		case b.quit:
-			for _, cw := range b.windows {
+		if b.menus.chosen(sender) {
+			continue
+		}
+		for _, cw := range b.windows {
+			if sender == cw.closeBtn {
 				b.app.push(CloseEvent{cw.w})
-			}
-		case b.closeW:
-			if b.kbFocus != nil {
-				b.app.push(CloseEvent{b.kbFocus.w})
-			}
-		default:
-			for _, cw := range b.windows {
-				if sender == cw.closeBtn {
-					b.app.push(CloseEvent{cw.w})
-				}
 			}
 		}
 	}
 	if n > 0 {
 		b.actions.Send("removeAllObjects")
 	}
+	// After the senders: a menu built again forgets the old items.
+	b.menus.update()
 }
 
 func (b *cocoaBackend) windowFor(ns darwin.ID) *cocoaWindow {
@@ -335,7 +273,7 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		ownW := b.kbFocus != nil && b.kbFocus.ownCloseKey && b.mods&^(ModCapsLock|ModNumLock) == ModSuper &&
 			macKeys[uint16(ev.SendUint("keyCode"))] == KeyW
 		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
-			if b.menu.SendBool("performKeyEquivalent:", ev) {
+			if b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return
 			}
 		}
@@ -980,6 +918,7 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 
 func (cw *cocoaWindow) close() {
 	b := cw.b
+	b.menus.windowClosed(cw.w)
 	if b.kbFocus == cw {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]

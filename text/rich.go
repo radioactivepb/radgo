@@ -104,8 +104,9 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 	}
 	// spanEnd returns the end of span k in s.
 	spanEnd := func(k int) int { return rl.starts[k] + len(spans[k].Text) }
-	// pieces calls fn for the parts of [a, b) in each span, in order.
-	pieces := func(a, b int, fn func(k, a, b int)) {
+	// pieces calls fn for the parts of [a, b) in each span, in order,
+	// until fn returns false.
+	pieces := func(a, b int, fn func(k, a, b int) bool) {
 		if a >= b {
 			return
 		}
@@ -116,21 +117,78 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 		}
 		for a < b && k >= 0 && k < len(spans) {
 			e := min(spanEnd(k), b)
-			if e > a {
-				fn(k, a, e)
+			if e > a && !fn(k, a, e) {
+				return
 			}
 			a = e
 			k++
 		}
 	}
-	width := func(a, b int) float64 {
+	// shapeWidth is the width of s[a:b], each span's part shaped on its own.
+	shapeWidth := func(a, b int) float64 {
 		w := 0.0
-		pieces(a, b, func(k, a, b int) { w += face(k).Shape(s[a:b], false).Advance })
+		pieces(a, b, func(k, a, b int) bool {
+			w += face(k).Shape(s[a:b], false).Advance
+			return true
+		})
 		return w
 	}
+	// Breaking measures through one measurer per span, which shapes the
+	// span once, left to right and only as far as the queries reach, so
+	// an over-wide word is not reshaped after every break it gets
+	// (radui-go issue #106). Measurers behind the line start are dropped.
+	var meas []*measurer
+	low := 0 // spans before low are behind the line start
+	if o.MaxWidth > 0 {
+		meas = make([]*measurer, len(spans))
+	}
+	measure := func(k int) *measurer {
+		if meas[k] == nil {
+			meas[k] = newMeasurer(face(k), spans[k].Text)
+		}
+		return meas[k]
+	}
+	width := func(a, b int) float64 {
+		w := 0.0
+		pieces(a, b, func(k, a, b int) bool {
+			w += measure(k).width(a-rl.starts[k], b-rl.starts[k])
+			return true
+		})
+		return w
+	}
+	// over reports whether lineW plus the width of s[a:b] is more than
+	// maxW. It measures only about a line of s[a:b]: a part that does not
+	// fit in what is left settles it; the parts before it are summed as
+	// width does.
+	over := func(lineW, maxW float64, a, b int) bool {
+		const slack = 1e-6 // rounding; the exact sum decides close calls
+		w, cut := 0.0, false
+		pieces(a, b, func(k, a, b int) bool {
+			m, o := measure(k), rl.starts[k]
+			if _, all := m.fit(a-o, b-o, maxW-lineW-w+slack); !all {
+				cut = true
+				return false
+			}
+			w += m.width(a-o, b-o)
+			return true
+		})
+		return cut || lineW+w > maxW
+	}
+	// newLine drops the measurements behind a line that starts at p.
+	newLine := func(p int) {
+		if meas == nil {
+			return
+		}
+		for low < len(spans) && spanEnd(low) <= p {
+			meas[low] = nil
+			low++
+		}
+		if low < len(spans) && meas[low] != nil {
+			meas[low].startLine(p - rl.starts[low])
+		}
+	}
 
-	// Line breaking: greedy over break opportunities, measuring each
-	// segment's ink once.
+	// Line breaking: greedy over break opportunities.
 	var lines [][2]int
 	start, lineW := 0, 0.0
 	maxW := o.MaxWidth
@@ -140,17 +198,17 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 		vis := trimNewline(s, pos, end)
 		ink := trimSpace(s, pos, vis)
 		if maxW > 0 {
-			inkW := width(pos, ink)
-			if pos > start && lineW+inkW > maxW && ink > pos {
+			if pos > start && ink > pos && over(lineW, maxW, pos, ink) {
 				lines = append(lines, [2]int{start, pos})
 				start, lineW = pos, 0
+				newLine(start)
 			}
 			// A segment wider than the line breaks between clusters.
-			for pos == start && ink > pos && inkW > maxW {
+			for pos == start && ink > pos && over(0, maxW, pos, ink) {
 				c, w := pos, 0.0
 				for c < ink {
 					n := c + max(1, firstGrapheme(s[c:ink]))
-					gw := width(c, n)
+					gw := shapeWidth(c, n)
 					if w+gw > maxW && c > pos {
 						break
 					}
@@ -162,7 +220,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 				}
 				lines = append(lines, [2]int{start, c})
 				pos, start = c, c
-				inkW = width(pos, ink)
+				newLine(start)
 			}
 			lineW += width(pos, vis)
 		}
@@ -170,6 +228,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 		if seg.Mandatory && (pos < len(s) || trimNewline(s, start, pos) != pos) {
 			lines = append(lines, [2]int{start, pos})
 			start, lineW = pos, 0
+			newLine(start)
 		}
 	}
 	lines = append(lines, [2]int{start, len(s)})
@@ -217,7 +276,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 			for _, br := range runs {
 				rtl := res != nil && br.RTL()
 				var parts []Run
-				pieces(br.Start, br.End, func(k, a, b int) {
+				pieces(br.Start, br.End, func(k, a, b int) bool {
 					f := face(k)
 					metric(f)
 					run := f.shape(s, a, b, rtl, nil)
@@ -236,6 +295,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 						}
 					}
 					parts = append(parts, run)
+					return true
 				})
 				if rtl { // spans in visual order
 					for a, b := 0, len(parts)-1; a < b; a, b = a+1, b-1 {

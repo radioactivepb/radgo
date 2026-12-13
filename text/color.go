@@ -90,8 +90,11 @@ func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool) 
 // glyph's outline as for any other glyph, as the Renderer does; a COLR
 // base glyph's own outline is often empty, and then that draws nothing.
 //
-// It keeps no cache: an app that draws the same glyph often (a
-// terminal's cells) paints it once onto a [gfx.Surface] and draws that.
+// It keeps no cache of the painted glyph: an app that draws the same
+// glyph often (a terminal's cells) paints it once onto a [gfx.Surface]
+// and draws that. Bitmap glyphs are decoded once, though: f keeps its
+// decoded bitmaps, up to 16 MiB of them, and a bitmap of more than
+// 1024 pixels a side draws nothing.
 // f may be used from many goroutines at once; c is for one goroutine at
 // a time.
 func (f *Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool {
@@ -735,9 +738,9 @@ func (p *colorPainter) Image(img fontcolor.Image) bool {
 	if p.dry {
 		return true
 	}
-	src, err := decodePNG(img.Data)
-	if err != nil {
-		return true // a broken bitmap draws nothing
+	src := p.f.bitmap(img.Data, 1)
+	if src == nil {
+		return true // a broken or oversized bitmap draws nothing
 	}
 	e := img.Extents
 	fw, fh := float64(e.Width), -float64(e.Height)
@@ -750,7 +753,7 @@ func (p *colorPainter) Image(img fontcolor.Image) bool {
 	sx := math.Hypot(dev.A, dev.B)
 	sy := math.Hypot(dev.C, dev.D)
 	if k := int(math.Floor(1 / max(sx, sy, 1e-9))); k >= 2 {
-		src = reduce(src, min(k, 64))
+		src = p.f.bitmap(img.Data, min(k, 64))
 	}
 	p.push(m)
 	p.c.DrawImage(src, gfx.Rect{W: float64(img.Width), H: float64(img.Height)})
@@ -758,15 +761,17 @@ func (p *colorPainter) Image(img fontcolor.Image) bool {
 	return true
 }
 
-// decodePNG decodes a PNG into a premultiplied surface.
+// decodePNG decodes a PNG into a premultiplied surface. It refuses one
+// more than maxBitmapSide pixels a side before decoding it.
 func decodePNG(b []byte) (*gfx.Surface, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Width > 4096 || cfg.Height > 4096 {
+	if cfg.Width > maxBitmapSide || cfg.Height > maxBitmapSide {
 		return nil, image.ErrFormat
 	}
+	pngDecodes.Add(1)
 	im, err := png.Decode(bytes.NewReader(b))
 	if err != nil {
 		return nil, err

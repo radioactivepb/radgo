@@ -1,7 +1,9 @@
 package xz
 
 import (
+	"bytes"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"io"
 	"testing"
@@ -45,5 +47,54 @@ func TestSeekableHugeIndex(t *testing.T) {
 	h := &hugeIndexFile{size: 1 << 20}
 	if _, err := NewSeekableReader(h, h.size); err != ErrCorrupt || h.reads != 0 {
 		t.Errorf("small file: %v after reading %d bytes, want ErrCorrupt before reading", err, h.reads)
+	}
+}
+
+// An index is read into memory whole, so its block count is bounded
+// (issue #174): a footer claiming an index too large for DefaultMaxBlocks
+// is refused before any of it is read.
+func TestSeekableIndexOverBlockLimit(t *testing.T) {
+	h := &hugeIndexFile{size: 1 << 40}
+	_, err := NewSeekableReader(h, h.size)
+	if !errors.Is(err, ErrTooLarge) || h.reads != 0 {
+		t.Fatalf("got %v after reading %d bytes, want ErrTooLarge before reading", err, h.reads)
+	}
+}
+
+func TestSeekableMaxBlocks(t *testing.T) {
+	data := bytes.Repeat([]byte("radlib seekable xz block limit "), 400) // 12,400 bytes
+	one, err := Encode(data, &WriterOptions{Level: 0, BlockSize: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewSeekableReader(bytes.NewReader(one), int64(len(one)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := r.Segments()
+	if n != 13 {
+		t.Fatalf("%d blocks, want 13", n)
+	}
+	two := append(append([]byte{}, one...), one...) // two streams, 2n blocks
+	for _, tc := range []struct {
+		file []byte
+		max  int
+		ok   bool
+	}{
+		{one, n, true},
+		{one, n - 1, false},
+		{two, 2 * n, true},
+		{two, 2*n - 1, false}, // the second index read goes over
+		{two, n, false},
+		{two, -1, true},
+		{two, 0, true},
+	} {
+		_, err := NewSeekableReaderOptions(bytes.NewReader(tc.file), int64(len(tc.file)), &SeekableOptions{MaxBlocks: tc.max})
+		if tc.ok && err != nil {
+			t.Errorf("%d bytes, MaxBlocks %d: %v", len(tc.file), tc.max, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%d bytes, MaxBlocks %d: got %v, want ErrTooLarge", len(tc.file), tc.max, err)
+		}
 	}
 }

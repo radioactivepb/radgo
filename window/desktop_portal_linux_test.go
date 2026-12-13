@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -43,6 +44,9 @@ func isolatedBus(t *testing.T) {
 		t.Fatal(err)
 	}
 	daemon := exec.Command("dbus-daemon", "--nofork", "--config-file="+conf)
+	// Killed with the test binary too: a test that hangs until go test's
+	// -timeout panics, and its Cleanup never runs.
+	daemon.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	if err := daemon.Start(); err != nil {
 		t.Fatal(err)
 	}

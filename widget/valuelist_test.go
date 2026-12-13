@@ -279,3 +279,19 @@ func TestListOfCopiesAndItemRange(t *testing.T) {
 		t.Errorf("Item out of range = %q %q", l.Item(4), l.Item(-1))
 	}
 }
+
+// Review N7: the selection already follows the moved rows when
+// ListOf.OnMove runs.
+func TestListOfOnMoveSeesSelection(t *testing.T) {
+	l := NewListOf([]string{"a", "b", "c"}, nil)
+	l.Reorderable = true
+	var sel string
+	l.OnMove = func([]string) { sel, _ = l.SelectedItem() }
+	r, _ := newTestRoot(t, 300, 300, l)
+	l.SelectItem("a")
+	l.Focus()
+	press(r, window.KeyDown, window.ModAlt)
+	if sel != "a" {
+		t.Errorf("SelectedItem inside OnMove = %q, want a", sel)
+	}
+}

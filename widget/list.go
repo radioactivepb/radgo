@@ -69,6 +69,7 @@ type List struct {
 	// exported callbacks so those stay free for the application.
 	activateHook func(i int) bool         // reports whether it handled it
 	moveHook     func(rows []int, to int) // the wrapper reorders its data
+	movedHook    func(rows []int, to int) // runs after the selection follows the move
 
 	selected  map[int]bool
 	cursor    int
@@ -690,6 +691,9 @@ func (l *List) move(rows []int, to int) {
 	}
 	l.cursor, l.anchor = start, start
 	l.ScrollToRow(start)
+	if l.movedHook != nil {
+		l.movedHook(rows, to)
+	}
 	l.Refresh()
 	l.notify()
 }

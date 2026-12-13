@@ -107,8 +107,10 @@ type ListOf[T comparable] struct {
 	// set, before the embedded List's OnActivate.
 	OnActivate func(item T)
 	// OnMove is called with a copy of the items in their new order after
-	// the user moved rows of a Reorderable list, if set, before the
-	// embedded List's OnMove. ListOf has already reordered its items.
+	// the user moved rows of a Reorderable list, if set, after the
+	// embedded List's OnMove. ListOf has already reordered its items and
+	// the selection already follows the moved rows, so SelectedItem
+	// inside OnMove returns the moved item.
 	OnMove func(items []T)
 
 	items []T
@@ -137,6 +139,8 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 	}
 	l.List.moveHook = func(rows []int, to int) {
 		l.items = MoveRows(l.items, rows, to)
+	}
+	l.List.movedHook = func(rows []int, to int) {
 		if l.OnMove != nil {
 			l.OnMove(slices.Clone(l.items))
 		}

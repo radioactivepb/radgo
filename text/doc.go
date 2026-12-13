@@ -36,7 +36,9 @@
 // 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest
 // strike, at any size and position through the canvas transform.
 // Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds
-// gives the box to fit into a cell.
+// gives the box to fit into a cell. Colour paint is clipped to the glyph's
+// box and has a fixed work budget per glyph, so a hostile font cannot
+// stall or exhaust memory; a glyph over budget is drawn as its outline.
 //
 // # Units and concurrency
 //

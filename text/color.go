@@ -67,7 +67,15 @@ func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool) 
 // alias. fg is the colour for palette index 0xFFFF (the text colour).
 //
 // It reports whether it drew a colour description: false, with nothing
-// drawn, when id has none (the caller then fills the outline). It paints
+// drawn, when id has none (the caller then fills the outline). It also
+// reports false, with nothing drawn, for a glyph that would cost more
+// than a fixed budget to paint, as only a hostile font's glyphs do: more
+// than 16 groups (COLR PaintComposite layers) open at once, more than
+// 16 Mi pixels in open groups, or more than 64 Mi pixels filled,
+// clipped and composited in all. The glyph is painted only inside its
+// own bounds (as [Font.ColorGlyphBounds] gives them, plus a pixel), so
+// the budget and the memory follow the glyph's size, not the canvas's.
+// It paints
 // straight onto c with no cache: an app that draws the same glyph often
 // (a terminal's cells) paints it once onto a [gfx.Surface] and draws
 // that. f may be used from many goroutines at once; c is for one
@@ -92,29 +100,135 @@ func ppemOf(size float64) int { return int(math.Ceil(min(size, 1<<20))) }
 // pixels; bigger ones are painted straight onto the canvas.
 const maxColorGlyph = 512
 
+// Budget for painting one colour glyph, in device pixels. radlib bounds
+// the paint walk (64 levels, 16384 edges) but each operation is pixel
+// work here, so a 1 KB COLR table could ask for minutes of CPU and
+// gigabytes of layers (radui-go #77). A glyph over budget draws nothing
+// and reports false, so callers fill its outline instead. Real colour
+// fonts nest a few groups and paint a few hundred layers at most; the
+// work cap is 64 layers covering the whole box of a 1000 px glyph (a
+// clipped fill counts its clip and its fill), and costs at most about
+// 1.2 s even in blend modes. Bigger glyphs with many layers can go
+// over it and fall back to their outline.
+const (
+	colorMaxGroups      = 16      // groups (PaintComposite layers) open at once
+	colorMaxGroupPixels = 1 << 24 // pixels in open groups at once (64 MiB)
+	colorMaxWork        = 1 << 26 // pixels filled, clipped and composited in all
+)
+
 // colorPainter draws a colour glyph's paint operations onto a canvas.
 // Every push saves the canvas state and every pop restores it, so the
 // transform, clip and group stacks nest as HarfBuzz nests them.
+//
+// It also counts the pixel work of each operation against the budget
+// above, from the device bounds of the clip it tracks. With dry set it
+// only counts, touching no canvas, so paintColor can find a glyph over
+// budget before drawing any of it.
 type colorPainter struct {
 	c    gfx.Canvas
 	f    *Font
-	xf   []gfx.Affine // the transform at each level, to fill clips
+	st   []paintLevel
 	out  sfnt.Outline
 	path gfx.Path
 	stop []fontcolor.ColorStop
+
+	dry    bool
+	root   image.Rectangle // device pixels the glyph may paint
+	groups int             // groups open
+	live   int64           // pixels in open groups
+	work   int64           // pixels painted so far
+	over   bool            // the budget is spent
 }
 
-func (p *colorPainter) top() gfx.Affine { return p.xf[len(p.xf)-1] }
+// paintLevel is one push of the painter's stack.
+type paintLevel struct {
+	xf    gfx.Affine      // font units to device pixels
+	box   image.Rectangle // device bounds of the clip
+	group int64           // pixels of the group this push opened, or -1
+}
+
+func (p *colorPainter) top() gfx.Affine { return p.st[len(p.st)-1].xf }
+
+func (p *colorPainter) box() image.Rectangle { return p.st[len(p.st)-1].box }
+
+func area(r image.Rectangle) int64 {
+	if r.Empty() {
+		return 0
+	}
+	return int64(r.Dx()) * int64(r.Dy())
+}
+
+// charge counts n pixels of work.
+func (p *colorPainter) charge(n int64) {
+	p.work += n
+	if p.work > colorMaxWork {
+		p.over = true
+	}
+}
+
+// devBox returns the device bounds of the rectangle (x0, y0)-(x1, y1)
+// in the current user space, within the clip.
+func (p *colorPainter) devBox(x0, y0, x1, y1 float64) image.Rectangle {
+	m := p.top()
+	pts := [4]gfx.Point{m.Apply(gfx.Pt(x0, y0)), m.Apply(gfx.Pt(x1, y0)), m.Apply(gfx.Pt(x0, y1)), m.Apply(gfx.Pt(x1, y1))}
+	bx0, by0, bx1, by1 := pts[0].X, pts[0].Y, pts[0].X, pts[0].Y
+	for _, q := range pts[1:] {
+		bx0, by0 = math.Min(bx0, q.X), math.Min(by0, q.Y)
+		bx1, by1 = math.Max(bx1, q.X), math.Max(by1, q.Y)
+	}
+	r := p.root
+	// Clamped before converting, so huge or NaN coordinates from a
+	// hostile transform stay in range; NaN counts as everything.
+	clamp := func(v float64, lo, hi, nan int) int {
+		switch {
+		case v != v:
+			return nan
+		case v <= float64(lo):
+			return lo
+		case v >= float64(hi):
+			return hi
+		}
+		return int(v)
+	}
+	return image.Rect(
+		clamp(math.Floor(bx0), r.Min.X, r.Max.X, r.Min.X),
+		clamp(math.Floor(by0), r.Min.Y, r.Max.Y, r.Min.Y),
+		clamp(math.Ceil(bx1), r.Min.X, r.Max.X, r.Max.X),
+		clamp(math.Ceil(by1), r.Min.Y, r.Max.Y, r.Max.Y),
+	).Intersect(p.box())
+}
+
+// clipTo narrows the clip bounds of the top level to r and counts the
+// clip mask it costs.
+func (p *colorPainter) clipTo(r image.Rectangle) {
+	l := &p.st[len(p.st)-1]
+	l.box = l.box.Intersect(r)
+	p.charge(area(l.box))
+}
 
 func (p *colorPainter) push(m gfx.Affine) {
-	p.c.Save()
-	p.c.Concat(m)
-	p.xf = append(p.xf, m.Then(p.top()))
+	if !p.dry {
+		p.c.Save()
+		p.c.Concat(m)
+	}
+	p.st = append(p.st, paintLevel{xf: m.Then(p.top()), box: p.box(), group: -1})
 }
 
+// pop undoes the last push, or the last PushGroup, which saved twice.
 func (p *colorPainter) pop() {
-	if len(p.xf) > 1 {
-		p.xf = p.xf[:len(p.xf)-1]
+	if len(p.st) <= 1 {
+		return
+	}
+	l := p.st[len(p.st)-1]
+	p.st = p.st[:len(p.st)-1]
+	if l.group >= 0 {
+		p.groups--
+		p.live -= l.group
+		if !p.dry {
+			p.c.Restore() // the layer
+		}
+	}
+	if !p.dry {
 		p.c.Restore()
 	}
 }
@@ -127,12 +241,14 @@ func (p *colorPainter) PopTransform() { p.pop() }
 
 func (p *colorPainter) ColorGlyph(sfnt.GlyphID) bool { return false }
 
-// outline loads glyph g's outline into p.path, in font units, y up.
-func (p *colorPainter) outline(g sfnt.GlyphID) {
+// outline loads glyph g's outline into p.path, in font units, y up,
+// and returns its device bounds within the clip. Once the budget is
+// spent it loads nothing.
+func (p *colorPainter) outline(g sfnt.GlyphID) image.Rectangle {
 	p.path.Reset()
 	p.out.Segments = p.out.Segments[:0]
-	if p.f.sf.LoadGlyph(g, &p.out) != nil {
-		return
+	if p.over || p.f.sf.LoadGlyph(g, &p.out) != nil {
+		return image.Rectangle{}
 	}
 	pt := func(q sfnt.Point) (float64, float64) { return float64(q.X), float64(q.Y) }
 	open := false
@@ -162,16 +278,28 @@ func (p *colorPainter) outline(g sfnt.GlyphID) {
 	if open {
 		p.path.Close()
 	}
+	if p.path.Empty() {
+		return image.Rectangle{}
+	}
+	// The control points' hull holds the curves.
+	b := p.path.Bounds()
+	return p.devBox(b.X, b.Y, b.X+b.W, b.Y+b.H)
 }
 
 func (p *colorPainter) PushClipGlyph(g sfnt.GlyphID) {
 	p.push(gfx.Identity)
-	p.outline(g)
-	p.c.ClipPath(&p.path)
+	p.clipTo(p.outline(g))
+	if !p.dry {
+		p.c.ClipPath(&p.path)
+	}
 }
 
 func (p *colorPainter) PushClipRect(xmin, ymin, xmax, ymax float32) {
 	p.push(gfx.Identity)
+	p.clipTo(p.devBox(float64(xmin), float64(ymin), float64(xmax), float64(ymax)))
+	if p.dry {
+		return
+	}
 	p.path.Reset()
 	p.path.Rect(gfx.Rect{X: float64(xmin), Y: float64(ymin), W: float64(xmax - xmin), H: float64(ymax - ymin)})
 	p.c.ClipPath(&p.path)
@@ -196,7 +324,13 @@ func (p *colorPainter) clipRect() (gfx.Rect, bool) {
 	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, true
 }
 
+// fill paints the clip. Gradients call it after building their paint,
+// which is cheap next to the pixels; Color calls it with a gfx.Color.
 func (p *colorPainter) fill(paint gfx.Paint) {
+	p.charge(area(p.box()))
+	if p.dry {
+		return
+	}
 	if r, ok := p.clipRect(); ok {
 		p.c.FillRect(r, paint)
 	}
@@ -205,8 +339,10 @@ func (p *colorPainter) fill(paint gfx.Paint) {
 func (p *colorPainter) Color(c stdcolor.NRGBA, _ bool) { p.fill(nrgba(c)) }
 
 func (p *colorPainter) FillGlyph(g sfnt.GlyphID, c stdcolor.NRGBA, _ bool) {
-	p.outline(g)
-	p.c.Fill(&p.path, nrgba(c))
+	p.charge(area(p.outline(g)))
+	if !p.dry {
+		p.c.Fill(&p.path, nrgba(c))
+	}
 }
 
 // stops reads a colour line as gfx stops over [lo, hi], sorted.
@@ -359,8 +495,25 @@ var compositeModes = [...]gfx.BlendMode{
 }
 
 func (p *colorPainter) PushGroup(mode fontcolor.CompositeMode) {
+	// A layer covers the clip; under the modes that clear what they do
+	// not cover, the whole glyph (gfx's unbounded modes).
+	px := area(p.box())
+	switch mode {
+	case fontcolor.CompositeClear, fontcolor.CompositeSrc, fontcolor.CompositeSrcIn,
+		fontcolor.CompositeSrcOut, fontcolor.CompositeDestIn, fontcolor.CompositeDestAtop:
+		px = area(p.root)
+	}
+	p.st = append(p.st, paintLevel{xf: p.top(), box: p.box(), group: px})
+	p.groups++
+	p.live += px
+	p.charge(2 * px) // made, then composited
+	if p.groups > colorMaxGroups || p.live > colorMaxGroupPixels {
+		p.over = true
+	}
+	if p.dry {
+		return
+	}
 	p.c.Save()
-	p.xf = append(p.xf, p.top())
 	switch {
 	case mode == fontcolor.CompositeClear:
 		p.c.SaveLayer(0, gfx.Src) // replaces what is below with nothing
@@ -373,18 +526,17 @@ func (p *colorPainter) PushGroup(mode fontcolor.CompositeMode) {
 	}
 }
 
-func (p *colorPainter) PopGroup(fontcolor.CompositeMode) {
-	if len(p.xf) > 1 {
-		p.c.Restore() // the layer
-		p.pop()
-	}
-}
+func (p *colorPainter) PopGroup(fontcolor.CompositeMode) { p.pop() }
 
 // Image draws a bitmap glyph, reduced by whole factors first when it is
 // much bigger than drawn, so that downscaling does not alias.
 func (p *colorPainter) Image(img fontcolor.Image) bool {
 	if img.Format != "png" || img.Width <= 0 || img.Height <= 0 {
 		return false
+	}
+	p.charge(area(p.box()))
+	if p.dry {
+		return true
 	}
 	src, err := decodePNG(img.Data)
 	if err != nil {
@@ -461,16 +613,56 @@ func reduce(s *gfx.Surface, k int) *gfx.Surface {
 
 // paintColor paints colour glyph id of f with the canvas transform
 // mapping font units, y up, to device pixels. It reports whether the
-// glyph had a colour description.
+// glyph had a colour description that fit the budget; when it reports
+// false nothing was drawn.
+//
+// The paint is clipped to the glyph's bounds plus a pixel, as the
+// Renderer's cache is, so groups and fills are the glyph's size and not
+// the canvas's. A first pass only counts the work; the glyph is painted
+// only if that fits the budget.
 func paintColor(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem float64, fg gfx.Color) bool {
-	p := &colorPainter{c: c, f: f, xf: []gfx.Affine{xf}}
-	c.Save()
-	c.SetTransform(xf)
-	ok := f.col.Paint(id, p, &fontcolor.PaintOptions{
+	opts := &fontcolor.PaintOptions{
 		Foreground: stdcolor.NRGBA{R: fg.R, G: fg.G, B: fg.B, A: fg.A},
 		PPEM:       ppemOf(ppem),
-	})
-	for len(p.xf) > 1 { // unbalanced pushes from a broken font
+	}
+	w, h := c.Size()
+	root := image.Rect(0, 0, w, h)
+	if cc, ok := c.(interface{ Clip() image.Rectangle }); ok {
+		root = root.Intersect(cc.Clip())
+	}
+	p := &colorPainter{c: c, f: f, dry: true, root: root}
+	p.st = append(p.st, paintLevel{xf: xf, box: root, group: -1})
+	ext, bounded := f.col.Extents(id, opts)
+	bounded = bounded && ext.Width > 0 && ext.Height < 0
+	if bounded {
+		// The glyph box (y up in font units) in device pixels.
+		x0, x1 := float64(ext.XBearing), float64(ext.XBearing+ext.Width)
+		y0, y1 := float64(ext.YBearing+ext.Height), float64(ext.YBearing)
+		g := p.devBox(x0, y0, x1, y1)
+		if !g.Empty() {
+			g = g.Inset(-1).Intersect(root)
+		}
+		p.root = g
+		p.st[0].box = g
+	}
+
+	// Count.
+	ok := f.col.Paint(id, p, opts)
+	if !ok || p.over {
+		return false
+	}
+
+	// Paint.
+	*p = colorPainter{c: c, f: f, root: p.root, st: append(p.st[:0], paintLevel{xf: xf, box: p.root, group: -1}), out: p.out, stop: p.stop}
+	c.Save()
+	if bounded {
+		c.SetTransform(gfx.Identity)
+		r := p.root
+		c.ClipRect(gfx.Rect{X: float64(r.Min.X), Y: float64(r.Min.Y), W: float64(r.Dx()), H: float64(r.Dy())})
+	}
+	c.SetTransform(xf)
+	ok = f.col.Paint(id, p, opts)
+	for len(p.st) > 1 { // unbalanced pushes from a broken font
 		p.pop()
 	}
 	c.Restore()
@@ -480,8 +672,9 @@ func paintColor(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 // colorEntry is a cached colour glyph: an image placed at (x, y) device
 // pixels from the pen position.
 type colorEntry struct {
-	img  *gfx.Surface // nil when the glyph draws nothing
-	x, y int
+	img   *gfx.Surface // nil when the glyph draws nothing
+	x, y  int
+	plain bool // over the colour budget: draw the outline instead
 }
 
 // colorGlyph rasterizes a colour glyph at device em size (k.size/64),
@@ -510,8 +703,11 @@ func colorGlyph(k glyphKey, fg gfx.Color) (*colorEntry, bool) {
 	}
 	s := gfx.NewSurface(int(w), int(h))
 	xf := gfx.Affine{A: scale, D: -scale, E: sub - x0, F: -y0}
-	paintColor(s, f, k.id, xf, ppem, fg)
 	e := &colorEntry{x: int(x0), y: int(y0)}
+	if !paintColor(s, f, k.id, xf, ppem, fg) {
+		e.plain = true
+		return e, true
+	}
 	for i := 3; i < len(s.Pix); i += 4 {
 		if s.Pix[i] != 0 {
 			e.img = s

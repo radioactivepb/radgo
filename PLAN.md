@@ -2,6 +2,14 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
+## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
+
+1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).
+2. Then stop. Josh tests both on his real machines. No 1.1 work on radlib or radui starts until his notes arrive.
+3. After his notes, everyone works on 1.1.
+4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
+5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

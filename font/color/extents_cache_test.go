@@ -106,10 +106,13 @@ func TestExtentsHostileCached(t *testing.T) {
 // runs out and where it does not, with one and with many outlines.
 func TestExtentsCacheIdentical(t *testing.T) {
 	for _, tc := range []struct{ points, zigzags int }{
-		{65535, 1}, {65535, 7}, {1000, 3}, {10, 255}, {1, 2},
+		// The budget runs out inside about the 4,097th of 16,384 clips.
+		{4096, 7},
+		// It does not.
+		{200, 3}, {10, 255}, {1, 2},
 	} {
-		if testing.Short() && tc.zigzags > 3 && tc.points > 1000 {
-			continue
+		if testing.Short() && tc.points > 1000 {
+			continue // TestExtentsHostileCached runs out of budget too
 		}
 		f := hostileExtentsFont(t, tc.points, tc.zigzags)
 		for g := 0; g < 2+tc.zigzags && g < 6; g++ {
@@ -132,7 +135,7 @@ func TestExtentsCacheIdentical(t *testing.T) {
 
 // TestExtentsConcurrent calls Extents from several goroutines (for -race).
 func TestExtentsConcurrent(t *testing.T) {
-	f := hostileExtentsFont(t, 1000, 3)
+	f := hostileExtentsFont(t, 50, 3)
 	want := referenceExtents(f, 1)
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {

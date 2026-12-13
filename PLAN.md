@@ -23,6 +23,13 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
 - #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
   (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
+- sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
+  results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
+  `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
+  binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+- #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
+  `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
+  token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
@@ -3966,13 +3973,6 @@ and tightened default limits to be noted here):
 - doc/markdown (#205): a short GFM table row whose padding would take the document over 65,536 padded cells
   (`DefaultMaxPaddedCells`) ends its table and becomes a paragraph; padding had no limit. `Options.MaxPaddedCells`
   raises it; negative means no limit.
-
-## v1.2.0
-
-- sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
-  results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
-  `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
-  binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

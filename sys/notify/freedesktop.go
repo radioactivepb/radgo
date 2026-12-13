@@ -75,7 +75,10 @@ func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend,
 	f := &freedesktop{bus: bus, o: o, emit: emit, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}}
 	// The server is usually started on demand; GetCapabilities starts it
 	// and tells us it works.
-	if _, err := f.capabilities(ctx); err != nil {
+	cctx, cancel := bound(ctx, o.CallTimeout)
+	_, err = f.capabilities(cctx)
+	cancel()
+	if err != nil {
 		bus.Close()
 		return nil, "", ErrUnavailable
 	}
@@ -84,7 +87,9 @@ func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend,
 		"NotificationClosed": f.onClosed,
 		"ActivationToken":    f.onToken,
 	} {
-		stop, err := bus.Subscribe(ctx, dbus.Match{Sender: fdName, Path: fdPath, Iface: fdIface, Member: member}, h)
+		sctx, cancel := bound(ctx, o.CallTimeout)
+		stop, err := bus.Subscribe(sctx, dbus.Match{Sender: fdName, Path: fdPath, Iface: fdIface, Member: member}, h)
+		cancel()
 		if err != nil {
 			bus.Close()
 			return nil, "", err

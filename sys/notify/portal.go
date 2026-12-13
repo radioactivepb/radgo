@@ -27,11 +27,16 @@ func openPortal(ctx context.Context, o Options, emit func(Event)) (backend, Back
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}
-	if _, err := bus.GetProperty(ctx, portalName, portalPath, portalIface, "version"); err != nil {
+	cctx, cancel := bound(ctx, o.CallTimeout)
+	_, err = bus.GetProperty(cctx, portalName, portalPath, portalIface, "version")
+	cancel()
+	if err != nil {
 		bus.Close()
 		return nil, "", ErrUnavailable
 	}
-	stop, err := bus.Subscribe(ctx, dbus.Match{Sender: portalName, Path: portalPath, Iface: portalIface, Member: "ActionInvoked"}, func(m *dbus.Message) {
+	sctx, cancel := bound(ctx, o.CallTimeout)
+	defer cancel()
+	stop, err := bus.Subscribe(sctx, dbus.Match{Sender: portalName, Path: portalPath, Iface: portalIface, Member: "ActionInvoked"}, func(m *dbus.Message) {
 		vs, err := m.Values()
 		if err != nil || len(vs) < 2 {
 			return

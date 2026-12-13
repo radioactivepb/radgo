@@ -278,3 +278,37 @@ func TestTypedSpaceMovesCaret(t *testing.T) {
 		}
 	}
 }
+
+// Down onto a line wrapped where it hangs a space, and a click to the
+// right of that line, put the caret on that line (before the space),
+// not at the start of the line after it (issue #83 review).
+func TestTextAreaWrappedLineEnd(t *testing.T) {
+	area := NewTextArea()
+	r, _ := newTestRoot(t, 140, 300, Column(area).WithPadding(Pad(10)))
+	area.SetText("wwwwww\nhello wwwwwwww")
+	area.Focus()
+	r.Frame()
+	lines := area.ed.lay.Lines()
+	if len(lines) < 3 || area.Text()[lines[1].Start:lines[1].End] != "hello " {
+		t.Fatalf("layout did not wrap after %q", "hello ")
+	}
+	want := lines[1].Start + len("hello")
+	area.Select(len("wwwwww"), len("wwwwww"))
+	r.Frame()
+	above := area.CaretRect()
+	press(r, window.KeyDown, 0)
+	r.Frame()
+	if _, c := area.Selection(); c != want {
+		t.Errorf("Down: caret %d, want %d (before the hung space)", c, want)
+	}
+	if cr := area.CaretRect(); cr.Y != above.Y+above.H {
+		t.Errorf("Down: caret drawn at y %v, want the next line at %v", cr.Y, above.Y+above.H)
+	}
+	area.Select(0, 0)
+	r.Frame()
+	click(r, 125, above.Y+above.H*1.5)
+	r.Frame()
+	if _, c := area.Selection(); c != want {
+		t.Errorf("click right of the wrapped line: caret %d, want %d", c, want)
+	}
+}

@@ -531,6 +531,12 @@ func (l *Layout) Index(x, y float64) int {
 		try(i)
 		i += max(1, firstGrapheme(l.Text[i:lineEnd]))
 	}
-	try(lineEnd)
+	// The end of a line wrapped where it hangs white space is the next
+	// line's start, and Caret draws it there: the nearest place on this
+	// line is before the white space, as the editor's End key puts it
+	// (issue #83 moved endX past that white space).
+	if lineEnd < ln.End || lineEnd == len(l.Text) || trimSpace(l.Text, ln.Start, lineEnd) == lineEnd {
+		try(lineEnd)
+	}
 	return best
 }

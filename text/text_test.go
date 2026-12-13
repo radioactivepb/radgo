@@ -361,3 +361,32 @@ func TestCaretTrailingSpace(t *testing.T) {
 		t.Errorf("rtl: caret after trailing space %v, ink edge %v", x, ink)
 	}
 }
+
+// Hit testing to the right of a line wrapped where it hangs white space
+// stays on that line, before the white space, in both directions: the
+// line's end offset is the next line's start (issue #83 review).
+func TestIndexWrappedTrailingSpace(t *testing.T) {
+	dv, _ := testFonts(t)
+	face := NewFace(16, dv)
+	for _, c := range []struct {
+		s, fit string // fit is a little wider than the first line
+		far    float64
+	}{
+		{"hello world", "hello wo", 1e4},
+		{"hello   world", "hello   wo", 1e4},
+		{"אבג דהו", "אבג ד", -1e4},
+	} {
+		l := face.Layout(c.s, Options{MaxWidth: face.Advance(c.fit)})
+		if len(l.Lines) != 2 {
+			t.Fatalf("%q: %d lines, want 2", c.s, len(l.Lines))
+		}
+		ln := l.Lines[0]
+		got := l.Index(c.far, ln.Y)
+		if got >= ln.End {
+			t.Errorf("%q: Index past the line's end = %d, on the next line (End %d)", c.s, got, ln.End)
+		}
+		if _, top, _ := l.Caret(got); top != ln.Y-ln.Ascent {
+			t.Errorf("%q: caret %d not drawn on the first line", c.s, got)
+		}
+	}
+}

@@ -42,6 +42,30 @@
 // MaxBytes) leaves nothing stored, and the response still says "stored".
 // Store errors are never reported to the caller; a failed Get is a miss.
 //
+// # An HTTP client for an application
+//
+// Most programs that fetch from the web (a feed reader, an API client, a
+// downloader) want net/http's client with this cache and a cookie jar.
+// This is the recipe; it is not a browser loader (web/fetch is the
+// browser's, with page origins, CORS and Referrer-Policy):
+//
+//	client := &http.Client{
+//		Transport: &httpcache.Transport{
+//			Store: &httpcache.DiskStore{Dir: cacheDir}, // e.g. under os.UserCacheDir()
+//		},
+//		Jar:     cookiejar.New(nil), // radlib's net/cookiejar (RFC 6265bis)
+//		Timeout: 30 * time.Second,
+//	}
+//	req, err := http.NewRequestWithContext(ctx, "GET", feedURL, nil)
+//	...
+//	resp, err := client.Do(req)
+//
+// Read each body to the end (or the response is not stored) and close it.
+// Use MemoryStore, or the zero Transport, for a cache that does not
+// outlive the process. To keep cookies across runs, save and load the
+// Jar (see net/cookiejar). The Transport's Base is http.DefaultTransport
+// unless set, so proxy settings from the environment apply.
+//
 // # Cache-Status
 //
 // Every response the Transport returns carries a Cache-Status field

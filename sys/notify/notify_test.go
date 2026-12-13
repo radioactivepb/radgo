@@ -384,7 +384,7 @@ func TestBound(t *testing.T) {
 		{"zero is no bound", context.Background(), 0, 0},
 		{"negative is no bound", context.Background(), -1, 0},
 		{"set", context.Background(), time.Minute, time.Minute},
-		{"recommended", context.Background(), DefaultCallTimeout, DefaultCallTimeout},
+		{"recommended", context.Background(), RecommendedCallTimeout, RecommendedCallTimeout},
 		{"caller's kept", withDeadline, time.Minute, -1},
 		{"caller's kept, zero", withDeadline, 0, -1},
 	} {

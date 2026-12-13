@@ -3959,7 +3959,7 @@ and tightened default limits to be noted here):
   (`DefaultMaxPaddedCells`) ends its table and becomes a paragraph; padding had no limit. `Options.MaxPaddedCells`
   raises it; negative means no limit.
 
-For v1.2.0:
+## v1.2.0
 
 - sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
   results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,

@@ -9,6 +9,9 @@
 // result, small ones included, is returned through a hidden pointer
 // passed as the first argument (add it with Ptr); the callee pops it,
 // which the trampoline allows for.
+//
+// C runs with the x87 precision the Go runtime sets (53-bit, as under
+// real cgo), and a long double result is rounded to a double in F[0].
 
 package ffi
 
@@ -27,7 +30,7 @@ type Frame struct {
 	nstack  uintptr           // 4
 	stack   [maxStack]uintptr // 8
 	R0, R1  uintptr           // 136, 140: EAX, EDX
-	F       [4]float64        // 144: st0 in F[0]; the rest stay 0
+	F       [4]float64        // 144: st0 in F[0] (0 if none); F[1:] untouched
 	errnoFn uintptr           // 176: __errno_location
 	errno   int32             // 180: errno after the call
 

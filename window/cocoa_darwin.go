@@ -985,8 +985,10 @@ func (cw *cocoaWindow) close() {
 		b.keysDown = b.keysDown[:0]
 	}
 	if cw.text != nil && cw.text.Password {
-		// Give the user back the input source the password field
-		// switched away from (#61), while the view still exists.
+		// Lift the Roman-only limit while the view still exists, and
+		// give the user back the input source the password field
+		// switched away from (#61) if this is the key window; a window
+		// closed in the background only forgets it (romanInputOnly).
 		cw.romanInputOnly(false)
 	}
 	cw.text = nil

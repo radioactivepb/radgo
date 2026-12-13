@@ -12,6 +12,9 @@ import (
 // sbix or CBDT bitmap, or for COLR glyphs from the clip box or else the
 // painted area. It returns false for glyphs without colour data; use the
 // outline's bounds for those.
+//
+// The extents of COLR glyphs without a clip box, and the outline bounds
+// they are computed from, are cached in f, at most one entry per glyph.
 func (f *Font) Extents(g sfnt.GlyphID, opt *PaintOptions) (Extents, bool) {
 	if opt == nil {
 		opt = &PaintOptions{}

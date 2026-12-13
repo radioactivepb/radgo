@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 
@@ -302,14 +303,17 @@ func (z *inflater) inflate(p []byte, limit int64) ([]byte, error) {
 		return nil, zlibError(err)
 	}
 	// Grow by doubling, never past limit+1, so a 64 MiB result does not
-	// allocate several times that on the way.
-	out := make([]byte, 0, min(limit+1, int64(4*len(p)+512)))
+	// allocate several times that on the way. The bound is computed so it
+	// neither overflows when limit is "no limit" (math.MaxInt64 on 64-bit)
+	// nor exceeds what an int can hold on 32-bit.
+	bound := min(limit, math.MaxInt-1) + 1
+	out := make([]byte, 0, min(bound, 4*int64(len(p))+512))
 	for {
 		if len(out) == cap(out) {
-			if int64(len(out)) > limit {
+			if int64(len(out)) >= bound { // past limit, or all an int can hold
 				return nil, wrapf(ErrTooLarge, "zlib data inflates past %d bytes", limit)
 			}
-			out = append(make([]byte, 0, min(2*int64(cap(out)), limit+1)), out...)
+			out = append(make([]byte, 0, min(2*int64(cap(out)), bound)), out...)
 		}
 		n, err := z.zr.Read(out[len(out):cap(out)])
 		out = out[:len(out)+n]

@@ -11,9 +11,9 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
 
 **1.1 status (2026-12-13, engineer-release for the lead):** Josh's notes arrived and 1.1 is under way (Josh, 2026-12-13
-9:20 AM CT: ship 1.1 today, fully stable). Waves 1 and 2 are merged (main cbc99a7). Open on milestone v1.1.0: #205
-(doc/markdown table cap, being fixed), #185 (windows/amd64 app/build step, needs Josh's Windows run) and #50
-(real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
+9:20 AM CT: ship 1.1 today, fully stable). Waves 1 and 2, #205 (doc/markdown table padding cap) and the API-review
+renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0: #185 (windows/amd64 app/build step,
+needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
 needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
@@ -3955,7 +3955,9 @@ and tightened default limits to be noted here):
 - font/sfnt (#89): Parse and ReadInfo accept CFF2 fonts; Subset and doc/pdf LoadFont/AddFont refuse them with
   `ErrUnsupported`.
 - sys/keyring, sys/notify (#196): no change by default; `CallTimeout` is opt-in.
-- TODO (#205): add the doc/markdown table-cap line when the fix merges.
+- doc/markdown (#205): a short GFM table row whose padding would take the document over 65,536 padded cells
+  (`DefaultMaxPaddedCells`) ends its table and becomes a paragraph; padding had no limit. `Options.MaxPaddedCells`
+  raises it; negative means no limit.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

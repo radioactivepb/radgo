@@ -535,3 +535,37 @@ func TestCodeEditorCRLF(t *testing.T) {
 		t.Errorf("delete over CRLF: %q", got)
 	}
 }
+
+// Scrolling a CodeEditor matches a full repaint: vertical scrolls copy
+// the text and gutter, sideways ones repaint (the gutter stays put).
+func TestCodeEditorScrollRepaint(t *testing.T) {
+	for _, scale := range []float64{1, 1.5} {
+		ah := newAgedHost(500, 300, 1)
+		ah.scale = scale
+		r := NewRoot(copyHost{ah}, testTheme(t, Light))
+		c := NewCodeEditor()
+		c.SetText(bigCode(400) + strings.Repeat("w", 300))
+		c.SetStyler(&copyStyler{})
+		r.SetContent(Padded(Pad(8), c))
+		c.Focus()
+		c.Select(100, 140)
+		frame := func(what string) {
+			t.Helper()
+			if err := r.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			want := gfx.NewSurface(ah.shown.W, ah.shown.H)
+			r.Paint(want)
+			if n, at := diffPixels(ah.shown, want); n > 0 {
+				t.Fatalf("scale %v, %s: %d pixels differ from a full repaint, first at %s", scale, what, n, at)
+			}
+		}
+		frame("start")
+		for i, d := range []gfx.Point{{Y: 13}, {Y: 40}, {X: 30}, {Y: -9}, {X: -12, Y: 7}, {Y: 300}} {
+			c.s.scrollBy(d, false)
+			frame(fmt.Sprint("scroll ", i))
+		}
+		typeText(r, "x")
+		frame("typing")
+	}
+}

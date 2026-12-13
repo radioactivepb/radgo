@@ -218,14 +218,20 @@ var checkPeer = func(c *net.UnixConn) error { return peercred.Check(c, false) }
 // could type text into the app. On Linux the peer's user comes from
 // SO_PEERCRED; when it can't be read the address is refused (fail
 // closed). Where SO_PEERCRED is not supported a file-system socket is
-// allowed, since only Linux has abstract names and a socket file is
-// guarded by its directory, and an abstract one is refused.
+// allowed and an abstract one is refused. Only Linux has abstract names.
+// A current IBus puts its socket file in a per-user directory
+// (~/.cache/ibus) that other users can't write to; an older one
+// (unix:tmpdir=/tmp) on a BSD leaves it in /tmp, mode 1777, where
+// another user could create the name while no daemon runs. That case is
+// allowed, since the peer's user can't be read there.
 //
 // The check is made on a connection of its own, just before
 // dbus.DialContext, because radlib's dbus.Conn does not expose its
 // socket. A daemon that dies and is replaced by another user's process
 // in the moment between the two connections is not caught; closing that
-// window needs a peer-credential call on dbus.Conn in radlib.
+// window needs a peer-credential call on dbus.Conn in radlib (radlib-go
+// #199), after which this check should be made on the D-Bus connection
+// itself.
 func checkDaemonUser(ctx context.Context, addr string) error {
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", addr)

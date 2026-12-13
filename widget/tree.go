@@ -25,11 +25,6 @@ type Tree[N comparable] struct {
 	Children    func(N) []N
 	HasChildren func(N) bool
 	RowLabel    func(N) string
-	// Label names a node, like RowLabel, and wins when set.
-	//
-	// Deprecated: use RowLabel. This field hides Base.Label, the tree's
-	// own accessible name (reach that with SetLabel or WidgetBase().Label).
-	Label func(N) string
 	// OnExpand, if set, is called when a node is expanded or collapsed,
 	// by the user or by SetExpanded.
 	OnExpand func(n N, expanded bool)
@@ -62,12 +57,9 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	return t
 }
 
-// rowLabel names a node by Label (deprecated) or RowLabel.
+// rowLabel names a node by RowLabel.
 func (t *Tree[N]) rowLabel(n N) string {
-	switch {
-	case t.Label != nil:
-		return t.Label(n)
-	case t.RowLabel != nil:
+	if t.RowLabel != nil {
 		return t.RowLabel(n)
 	}
 	return ""

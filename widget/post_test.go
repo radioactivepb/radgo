@@ -81,8 +81,4 @@ func TestTreeRowLabelAndAccessName(t *testing.T) {
 	if find(tree, a11y.RoleTree, "Files") == nil || find(tree, a11y.RoleTreeItem, "row a") == nil {
 		t.Fatalf("names:\n%s", dump(tree))
 	}
-	tr.Label = func(n string) string { return "old " + n } // deprecated field still wins
-	if tr.rowLabel("a") != "old a" {
-		t.Error("deprecated Label ignored")
-	}
 }

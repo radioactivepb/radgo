@@ -1,8 +1,8 @@
 package dom
 
 import (
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
 )
 
 // Namespace URIs.

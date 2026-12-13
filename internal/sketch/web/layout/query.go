@@ -1,6 +1,6 @@
 package layout
 
-import "git.radon.win/radon/radlib-go/web/css"
+import "git.radon.win/radon/radlib-go/v2/web/css"
 
 // All query methods work on the fragment tree of the last successful
 // Layout. Points and rects are in document coordinates (CSS px, origin

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/altsvc"
+	"git.radon.win/radon/radlib-go/v2/net/altsvc"
 )
 
 func TestRequestFields(t *testing.T) {

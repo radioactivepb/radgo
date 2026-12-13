@@ -15,11 +15,11 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/compress/bcj"
-	"git.radon.win/radon/radlib-go/compress/bzip2"
-	"git.radon.win/radon/radlib-go/compress/lzma"
-	"git.radon.win/radon/radlib-go/compress/ppmd"
-	"git.radon.win/radon/radlib-go/internal/lzmaopt"
+	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
+	"git.radon.win/radon/radlib-go/v2/internal/lzmaopt"
 )
 
 // Method is a compression method for Writer.

@@ -34,7 +34,7 @@ import (
 	"strings"
 	"unicode"
 
-	"git.radon.win/radon/radlib-go/unicode/norm"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
 	"github.com/junegunn/fzf/src/algo"
 	"github.com/junegunn/fzf/src/util"
 )

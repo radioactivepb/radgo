@@ -6,8 +6,8 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/ogg"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/ogg"
 )
 
 // Read the packets of an Ogg Opus file.

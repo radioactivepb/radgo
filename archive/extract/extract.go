@@ -34,11 +34,11 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/archive/sevenzip"
-	"git.radon.win/radon/radlib-go/archive/zipx"
-	"git.radon.win/radon/radlib-go/compress/lz4"
-	"git.radon.win/radon/radlib-go/compress/xz"
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
+	"git.radon.win/radon/radlib-go/v2/compress/lz4"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 // Default limits, used when Options.MaxBytes or Options.MaxFiles is zero

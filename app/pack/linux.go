@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/archive/squashfs"
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
 // DesktopEntry returns the app's desktop entry, named ID + ".desktop" when

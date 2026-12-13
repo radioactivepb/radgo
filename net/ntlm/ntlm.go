@@ -21,7 +21,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/crypto/md4"
+	"git.radon.win/radon/radlib-go/v2/crypto/md4"
 )
 
 // Negotiate flags.

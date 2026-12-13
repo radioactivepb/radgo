@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // Noise and halftone-like checkerboards trace to tens of thousands of

@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // circlePieces traces a circle of radius r about the origin as n lines,

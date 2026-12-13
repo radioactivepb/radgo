@@ -5,8 +5,8 @@ import (
 	"image"
 	"io"
 
-	"git.radon.win/radon/radlib-go/image/icc"
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/image/icc"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 const sketch = "bmp: API sketch, not implemented"

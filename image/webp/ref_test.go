@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
 )
 
 // TestReference compares decoded pixels with dumps made by libwebp (through

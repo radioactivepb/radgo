@@ -10,11 +10,11 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
-	_ "git.radon.win/radon/radlib-go/image/webp"
-	"git.radon.win/radon/radlib-go/net/dataurl"
-	"git.radon.win/radon/radlib-go/net/url"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	_ "git.radon.win/radon/radlib-go/v2/image/webp"
+	"git.radon.win/radon/radlib-go/v2/net/dataurl"
+	"git.radon.win/radon/radlib-go/v2/net/url"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
 )
 
 // Limits on what an <image> may reference.

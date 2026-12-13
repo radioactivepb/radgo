@@ -6,7 +6,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/vcard"
+	"git.radon.win/radon/radlib-go/v2/encoding/vcard"
 )
 
 // Read a phonebook as a phone sends it over Bluetooth PBAP (vCard 2.1).

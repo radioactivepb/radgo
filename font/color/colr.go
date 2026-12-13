@@ -3,7 +3,7 @@ package color
 import (
 	"math"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // colrTable is the COLR table.

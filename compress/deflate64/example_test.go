@@ -5,7 +5,7 @@ import (
 	"compress/flate"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/compress/deflate64"
+	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
 )
 
 // Deflate64 extends DEFLATE, so a plain DEFLATE stream without

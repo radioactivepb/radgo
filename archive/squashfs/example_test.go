@@ -4,7 +4,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/archive/squashfs"
+	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
 )
 
 func ExampleWriteDir() {

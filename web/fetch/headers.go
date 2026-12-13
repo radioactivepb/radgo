@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/mimesniff"
+	"git.radon.win/radon/radlib-go/v2/net/mimesniff"
 )
 
 // Header rules of the Fetch Standard (2.2.2 "Headers" and 2.2.1

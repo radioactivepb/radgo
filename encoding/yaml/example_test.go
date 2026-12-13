@@ -3,7 +3,7 @@ package yaml_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/yaml"
+	"git.radon.win/radon/radlib-go/v2/encoding/yaml"
 )
 
 func Example() {

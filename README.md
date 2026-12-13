@@ -4,7 +4,7 @@ A general-purpose Go library written from scratch. Every package depends on
 the Go standard library and on other radlib-go packages, and on nothing else.
 
 ```
-go get git.radon.win/radon/radlib-go
+go get git.radon.win/radon/radlib-go/v2
 ```
 
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
@@ -521,7 +521,7 @@ that mirrors HarfBuzz's `hb_paint_funcs_t`; the renderer supplies the
 drawing:
 
 ```go
-import fontcolor "git.radon.win/radon/radlib-go/font/color"
+import fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
 
 cf := fontcolor.New(sf) // keep it with the sfnt.Font
 if cf.IsColorGlyph(g) {

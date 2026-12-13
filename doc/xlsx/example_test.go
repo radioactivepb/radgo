@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/doc/xlsx"
+	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
 )
 
 // Write a small workbook and read it back.

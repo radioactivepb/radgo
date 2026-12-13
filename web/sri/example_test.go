@@ -3,7 +3,7 @@ package sri_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/sri"
+	"git.radon.win/radon/radlib-go/v2/web/sri"
 )
 
 func Example() {

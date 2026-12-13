@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 // Markdown converts the document to GitHub Flavored Markdown: headings,

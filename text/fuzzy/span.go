@@ -3,7 +3,7 @@ package fuzzy
 import (
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 // Span is a byte range [Start, End) of a candidate, for highlighting.

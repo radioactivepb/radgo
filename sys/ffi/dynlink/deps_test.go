@@ -12,7 +12,7 @@ import (
 // allowedImporters may link dynlink: the shim itself and its own test
 // programs. GPU packages join this list when they exist.
 var allowedImporters = []string{
-	"git.radon.win/radon/radlib-go/sys/ffi/dynlink",
+	"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink",
 }
 
 // TestOnlyGPUImportersLinkDynlink checks with go list -deps that no other
@@ -34,7 +34,7 @@ func TestOnlyGPUImportersLinkDynlink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	const shim = "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+	const shim = "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 	n := 0
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		pkg, deps, _ := strings.Cut(line, " ")

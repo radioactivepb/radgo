@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func sample() *drawing.Drawing {

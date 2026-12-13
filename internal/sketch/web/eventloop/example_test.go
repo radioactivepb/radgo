@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/web/eventloop"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/web/eventloop"
 )
 
 // page is a stand-in for browser glue over a web/dom document.

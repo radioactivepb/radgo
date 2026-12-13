@@ -30,11 +30,11 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
-	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
-	_ "git.radon.win/radon/radlib-go/intl/list" // sets icuhook.NewList
-	"git.radon.win/radon/radlib-go/intl/locale"
-	"git.radon.win/radon/radlib-go/intl/number"
+	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/v2/intl/internal/icuhook"
+	_ "git.radon.win/radon/radlib-go/v2/intl/list" // sets icuhook.NewList
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/number"
 )
 
 //go:generate go run gen.go -cldr /tmp/cldr

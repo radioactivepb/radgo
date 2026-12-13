@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
 )
 
 // TestReference compares composited frames with dumps from Pillow, set

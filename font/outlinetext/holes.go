@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // Junk rejection. A plotted page holds many filled shapes that are not

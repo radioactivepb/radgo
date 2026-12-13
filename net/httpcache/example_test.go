@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"os"
 
-	"git.radon.win/radon/radlib-go/net/cookiejar"
-	"git.radon.win/radon/radlib-go/net/httpcache"
+	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
+	"git.radon.win/radon/radlib-go/v2/net/httpcache"
 )
 
 // A caching http.RoundTripper (RFC 9111): the second request is answered

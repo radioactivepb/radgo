@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/doc/internal/opc"
+	"git.radon.win/radon/radlib-go/v2/doc/internal/opc"
 )
 
 // ErrFormat reports a file that is not a readable DOCX document.

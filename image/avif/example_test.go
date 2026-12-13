@@ -6,7 +6,7 @@ import (
 	"image"
 	"os"
 
-	_ "git.radon.win/radon/radlib-go/image/avif" // registers "avif" with image.Decode
+	_ "git.radon.win/radon/radlib-go/v2/image/avif" // registers "avif" with image.Decode
 )
 
 func Example() {

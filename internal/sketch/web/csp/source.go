@@ -1,7 +1,7 @@
 package csp
 
 import (
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 // ExprKind is the grammar a source expression matched.

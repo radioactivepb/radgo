@@ -12,10 +12,10 @@
 // Use it for monospaced cell grids: terminal emulators, TUIs, aligning
 // columns in command-line output, truncating a prompt to fit. Widths are in
 // terminal cells (columns), not pixels: for proportional fonts measure the
-// shaped glyphs instead (see [git.radon.win/radon/radlib-go/font/shape]).
+// shaped glyphs instead (see [git.radon.win/radon/radlib-go/v2/font/shape]).
 // To decide where a long line may wrap use
-// [git.radon.win/radon/radlib-go/unicode/linebreak]; to move a cursor by
-// whole characters use [git.radon.win/radon/radlib-go/unicode/segment].
+// [git.radon.win/radon/radlib-go/v2/unicode/linebreak]; to move a cursor by
+// whole characters use [git.radon.win/radon/radlib-go/v2/unicode/segment].
 //
 // Which function to call depends on what the other side counts. Use
 // [String] when the terminal clusters graphemes (mode 2027) or when you
@@ -52,8 +52,8 @@
 package width
 
 import (
-	"git.radon.win/radon/radlib-go/internal/utf8g"
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/internal/utf8g"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 // Text is the input type of [Cluster], [String] and [Runes]: a string or
@@ -183,7 +183,7 @@ func Cluster[T Text](c T) int {
 
 // String returns the width of s in terminal cells measured in grapheme
 // clusters: the sum of [Cluster] over the clusters of s as
-// [git.radon.win/radon/radlib-go/unicode/segment.Graphemes] splits them. It
+// [git.radon.win/radon/radlib-go/v2/unicode/segment.Graphemes] splits them. It
 // does not interpret controls: a tab or newline counts 0, not a move.
 func String[T Text](s T) int {
 	w := 0

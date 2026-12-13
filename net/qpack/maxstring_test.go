@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/net/hpack"
+	"git.radon.win/radon/radlib-go/v2/net/hpack"
 )
 
 // TestMaxStringDefault: maxString zero means hpack.DefaultMaxString

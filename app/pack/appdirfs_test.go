@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/archive/squashfs"
+	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
 )
 
 // TestAppDirFSModes builds an image from an AppDir whose disk modes are

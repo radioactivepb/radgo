@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/app/pack"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
 )
 
 // DefaultAppTargets returns the platforms [Builder.App] builds for when

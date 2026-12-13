@@ -42,7 +42,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 // App identifies the program being registered.

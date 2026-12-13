@@ -1,8 +1,8 @@
 package layout
 
 import (
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 // NodeID is a node's identity: non-zero, unique within the process for

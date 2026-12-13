@@ -3,7 +3,7 @@ package atom_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/atom"
+	"git.radon.win/radon/radlib-go/v2/text/atom"
 )
 
 // Atoms turn repeated strings (tag names, scope names, keys) into small

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 // Default limits used when the matching Options field is zero. A

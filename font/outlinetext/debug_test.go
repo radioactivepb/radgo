@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // TestDebugWriterRace checks that Options.Debug, a plain bytes.Buffer

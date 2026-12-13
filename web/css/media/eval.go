@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // Env describes the device and user preferences that media queries

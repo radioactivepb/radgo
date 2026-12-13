@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 )
 
 // TestCommand checks how an App becomes a command line: Exec wins over the

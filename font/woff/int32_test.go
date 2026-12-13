@@ -8,7 +8,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/compress/brotli"
+	"git.radon.win/radon/radlib-go/v2/compress/brotli"
 )
 
 // Hostile WOFF and WOFF2 fields of 2^31 and over. With a 32-bit int

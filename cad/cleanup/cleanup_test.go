@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 func circlePts(c drawing.Point, r float64, n int, a0, sweep float64) []drawing.Point {

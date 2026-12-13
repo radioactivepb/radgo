@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/text/spell"
+	"git.radon.win/radon/radlib-go/v2/text/spell"
 )
 
 func Example() {

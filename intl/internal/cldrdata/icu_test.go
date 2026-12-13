@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
 )
 
 // TestICULocalesIssue107 checks the V8 locale sets built from data/icu.txt

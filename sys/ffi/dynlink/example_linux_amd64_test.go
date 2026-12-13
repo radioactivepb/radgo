@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/sys/ffi/dynlink" // gives sys/ffi a loader
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink" // gives sys/ffi a loader
 )
 
 // Load libc and call strlen. Pointers go in with Frame.Ptr (or written as

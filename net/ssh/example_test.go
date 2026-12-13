@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/net/ssh"
+	"git.radon.win/radon/radlib-go/v2/net/ssh"
 )
 
 // Run a command on a server, with the user's agent keys and their

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
-	"git.radon.win/radon/radlib-go/internal/sketch/web/wpt"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt"
 )
 
 // errSyntax stands in for a package's own sentinel error.

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/net/dataurl"
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/selector"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/net/dataurl"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 // knownDiffs lists case/element/property results that differ from

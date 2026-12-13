@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // Timestamps are kept in each track's time base (Track.Timescale ticks

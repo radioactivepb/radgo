@@ -6,7 +6,7 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // readAllErr opens b with opt and reads every packet, returning the

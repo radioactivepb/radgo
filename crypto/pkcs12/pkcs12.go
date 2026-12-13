@@ -45,8 +45,8 @@ import (
 	"math"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/crypto/pkcs8"
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/crypto/pkcs8"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 // ErrIncorrectPassword is returned when the MAC does not verify or a bag

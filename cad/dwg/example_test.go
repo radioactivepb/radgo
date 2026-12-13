@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/cad/dwg"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/dwg"
 )
 
 func Example() {

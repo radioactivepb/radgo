@@ -3,7 +3,7 @@ package keyring
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // TestMain cuts the tests off from the user's desktop session: no

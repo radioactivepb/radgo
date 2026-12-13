@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/autostart"
+	"git.radon.win/radon/radlib-go/v2/sys/autostart"
 )
 
 // A "Start at login" checkbox.

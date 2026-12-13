@@ -24,8 +24,8 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
-	intllocale "git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/internal/icuhook"
+	intllocale "git.radon.win/radon/radlib-go/v2/intl/locale"
 )
 
 func init() {

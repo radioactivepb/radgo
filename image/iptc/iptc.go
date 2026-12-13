@@ -28,7 +28,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 // A Tag names a data set: its record and number, written "2:25".

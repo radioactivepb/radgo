@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/archive/extract"
+	"git.radon.win/radon/radlib-go/v2/archive/extract"
 )
 
 // File detects the format and unpacks into a directory; an entry that

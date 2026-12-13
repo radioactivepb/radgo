@@ -1,6 +1,6 @@
 package layout
 
-import "git.radon.win/radon/radlib-go/internal/sketch/web/layout/internal/fontset"
+import "git.radon.win/radon/radlib-go/v2/internal/sketch/web/layout/internal/fontset"
 
 // FragmentKind is what a [Fragment] represents.
 type FragmentKind uint8

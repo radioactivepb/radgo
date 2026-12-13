@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/crypto/pkcs12"
+	"git.radon.win/radon/radlib-go/v2/crypto/pkcs12"
 )
 
 // DecodeChain reads a .p12/.pfx bundle: the private key, its certificate

@@ -34,10 +34,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
-	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
-	"git.radon.win/radon/radlib-go/intl/locale"
-	"git.radon.win/radon/radlib-go/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/v2/intl/internal/icuhook"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
 )
 
 //go:generate go run gen.go -cldr /tmp/cldr

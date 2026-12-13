@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
 )
 
 // Rules are shared through the package cache, so they expose nothing a

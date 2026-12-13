@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/net/cookiejar"
+	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
 )
 
 // A Jar is an http.CookieJar following RFC 6265bis (SameSite, prefixes,

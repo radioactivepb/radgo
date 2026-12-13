@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/encoding/jsonpatch"
-	"git.radon.win/radon/radlib-go/internal/sketch/encoding/jsonpointer"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonpatch"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonpointer"
 )
 
 // The sketch's examples are compiled, not run: the functions are not

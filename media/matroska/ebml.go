@@ -66,8 +66,8 @@ import (
 	"io"
 	"math"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // Element IDs used by this package (RFC 9559).

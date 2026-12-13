@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/doc/docx"
+	"git.radon.win/radon/radlib-go/v2/doc/docx"
 )
 
 // sample.odt and sample.fodt are LibreOffice 24.2 conversions of a DOCX

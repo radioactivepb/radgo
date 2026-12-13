@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/web/css/selector"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func xa(t *testing.T) selector.Element {

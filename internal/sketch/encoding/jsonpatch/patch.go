@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/encoding/jsonpointer"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonpointer"
 )
 
 // errUnimplemented is returned by the sketch's stubs. It wraps

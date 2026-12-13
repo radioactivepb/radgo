@@ -14,7 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // makeTree builds a directory covering the cases the writer handles.

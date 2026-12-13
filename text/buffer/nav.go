@@ -1,8 +1,8 @@
 package buffer
 
 import (
-	"git.radon.win/radon/radlib-go/unicode/segment"
-	"git.radon.win/radon/radlib-go/unicode/width"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/width"
 )
 
 // The cursor-movement helpers work within a line and step over a line

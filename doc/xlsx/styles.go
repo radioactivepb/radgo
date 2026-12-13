@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/doc/internal/opc"
+	"git.radon.win/radon/radlib-go/v2/doc/internal/opc"
 )
 
 // styleTable collects the distinct styles of a workbook.

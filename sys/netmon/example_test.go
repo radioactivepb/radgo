@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/netmon"
+	"git.radon.win/radon/radlib-go/v2/sys/netmon"
 )
 
 // Pause syncing while offline and skip big downloads on metered links.

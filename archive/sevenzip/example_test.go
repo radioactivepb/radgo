@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/archive/sevenzip"
+	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
 )
 
 func Example() {

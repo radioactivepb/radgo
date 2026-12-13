@@ -6,7 +6,7 @@ import (
 	"iter"
 	"time"
 
-	"git.radon.win/radon/radlib-go/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
 )
 
 // ErrNoFetcher is the load error of a url() source in a Set without a

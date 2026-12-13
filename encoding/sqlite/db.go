@@ -10,7 +10,7 @@ import (
 	"os"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 // Error is returned for files that are not valid SQLite databases. It

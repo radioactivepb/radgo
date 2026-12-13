@@ -6,7 +6,7 @@ import (
 	"log"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/auth/oauth2"
+	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
 )
 
 // A web server signs users in with the authorization code grant and PKCE.

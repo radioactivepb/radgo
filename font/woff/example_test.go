@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/font/woff"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/woff"
 )
 
 // Web fonts come as WOFF or WOFF2; Decode gives back the TrueType or

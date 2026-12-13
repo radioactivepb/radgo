@@ -21,8 +21,8 @@ import (
 	"hash/crc64"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/bcj"
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 // Errors returned by the reader.

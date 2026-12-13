@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/fts"
+	"git.radon.win/radon/radlib-go/v2/text/fts"
 )
 
 func Example() {

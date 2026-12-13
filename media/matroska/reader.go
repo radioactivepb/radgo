@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/internal/pktdur"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/internal/pktdur"
 )
 
 // Default limits on what a Reader loads into memory, used when the

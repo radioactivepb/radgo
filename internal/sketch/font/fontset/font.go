@@ -1,9 +1,9 @@
 package fontset
 
 import (
-	fontcolor "git.radon.win/radon/radlib-go/font/color"
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/font/shape"
+	fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
 )
 
 // Font is a loaded, parsed font file face, ready to shape and paint. You

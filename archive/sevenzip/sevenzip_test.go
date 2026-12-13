@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // testdata/*.7z were made by 7-Zip 23 from testdata/src with each method

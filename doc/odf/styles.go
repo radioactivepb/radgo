@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/doc/docx"
+	"git.radon.win/radon/radlib-go/v2/doc/docx"
 )
 
 // style is a paragraph or text style.

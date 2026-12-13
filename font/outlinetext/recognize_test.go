@@ -6,7 +6,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // outline lays out s with the bundled font and returns each glyph's rings as

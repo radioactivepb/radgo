@@ -7,8 +7,8 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/net/qpack"
-	"git.radon.win/radon/radlib-go/net/quic"
+	"git.radon.win/radon/radlib-go/v2/net/qpack"
+	"git.radon.win/radon/radlib-go/v2/net/quic"
 )
 
 // refFrame splits one frame off b with quic.ReadVarint, independently of

@@ -3,7 +3,7 @@ package csp
 import (
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 // ResourceKind is the kind of a violation's resource.

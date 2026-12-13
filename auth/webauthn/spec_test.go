@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/crypto/cose"
+	"git.radon.win/radon/radlib-go/v2/crypto/cose"
 )
 
 type specCase struct {

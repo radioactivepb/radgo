@@ -3,8 +3,8 @@ package pack_test
 import (
 	"log"
 
-	"git.radon.win/radon/radlib-go/app/pack"
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
 func Example() {

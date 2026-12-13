@@ -3,7 +3,7 @@ package list_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/list"
+	"git.radon.win/radon/radlib-go/v2/intl/list"
 )
 
 // New fixes a locale and options like Intl.ListFormat; Format then joins

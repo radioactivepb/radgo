@@ -8,7 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // Writer multiplexes tracks into a Matroska or WebM file.

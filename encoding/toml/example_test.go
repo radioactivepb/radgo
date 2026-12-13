@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
 )
 
 type Config struct {

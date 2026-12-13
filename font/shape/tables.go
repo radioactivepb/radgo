@@ -2,7 +2,7 @@
 
 package shape
 
-import "git.radon.win/radon/radlib-go/internal/rtable"
+import "git.radon.win/radon/radlib-go/v2/internal/rtable"
 
 var genCatTable = &rtable.Table8{
 	Top: "\x00\x00\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x05\x00\x05\x00\x05\x00\x05\x00\x06\x00\x05\x00\x05\x00\x07\x00\x08\x00\x09" +

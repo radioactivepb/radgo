@@ -5,8 +5,8 @@ import (
 	"net"
 	"os"
 
-	"git.radon.win/radon/radlib-go/net/sftp"
-	"git.radon.win/radon/radlib-go/net/ssh"
+	"git.radon.win/radon/radlib-go/v2/net/sftp"
+	"git.radon.win/radon/radlib-go/v2/net/ssh"
 )
 
 // SFTP runs over an SSH session's "sftp" subsystem (or any byte stream).

@@ -10,7 +10,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/text/regex"
+	"git.radon.win/radon/radlib-go/v2/text/regex"
 )
 
 // ErrNoGrammar is returned by Registry.Grammar for a scope name that was

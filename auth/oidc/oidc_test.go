@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/auth/jose"
-	"git.radon.win/radon/radlib-go/auth/oauth2"
+	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
 )
 
 // OpenID Connect Core 1.0 appendix A.3 and A.4.

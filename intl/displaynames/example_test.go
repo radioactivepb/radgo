@@ -3,7 +3,7 @@ package displaynames_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/displaynames"
+	"git.radon.win/radon/radlib-go/v2/intl/displaynames"
 )
 
 func Example() {

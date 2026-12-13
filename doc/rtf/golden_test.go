@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/doc/docx"
+	"git.radon.win/radon/radlib-go/v2/doc/docx"
 )
 
 var update = flag.Bool("update", false, "rewrite the testdata/*.md goldens")

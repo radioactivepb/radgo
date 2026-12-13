@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/doc/docx"
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 func read(t *testing.T, s string) *docx.Document {

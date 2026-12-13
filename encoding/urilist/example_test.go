@@ -8,7 +8,7 @@ package urilist_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/urilist"
+	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
 )
 
 func Example() {

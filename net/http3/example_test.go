@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/net/http3"
+	"git.radon.win/radon/radlib-go/v2/net/http3"
 )
 
 // A Transport speaks HTTP/3 only.

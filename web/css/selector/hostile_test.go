@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 // "li:has(~ li ~ li)" rescanned the siblings before the anchor for every

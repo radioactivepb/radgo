@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/mdns"
+	"git.radon.win/radon/radlib-go/v2/net/mdns"
 )
 
 // Publish a random name for a local address, then resolve it as a peer on

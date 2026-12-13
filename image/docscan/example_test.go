@@ -5,7 +5,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/image/docscan"
+	"git.radon.win/radon/radlib-go/v2/image/docscan"
 )
 
 // A light sheet with one dark line, lying on a dark table.

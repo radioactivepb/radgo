@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/auth/jose"
+	"git.radon.win/radon/radlib-go/v2/auth/jose"
 )
 
 // RFC 7519 section 3.1, signed with the RFC 7515 appendix A.1 key.

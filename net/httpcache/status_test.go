@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // statusHandler serves a cacheable ETag'd body with the given Cache-Status

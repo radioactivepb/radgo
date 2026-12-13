@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/webp"
+	"git.radon.win/radon/radlib-go/v2/image/webp"
 )
 
 // Unlike golang.org/x/image/webp, this decodes lossless, alpha and

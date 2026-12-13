@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/ntlm"
+	"git.radon.win/radon/radlib-go/v2/net/ntlm"
 )
 
 // The NTLM handshake over HTTP: send Negotiate in an Authorization

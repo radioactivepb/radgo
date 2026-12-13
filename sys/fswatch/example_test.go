@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/fswatch"
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
 )
 
 func Example() {

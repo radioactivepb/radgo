@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"time"
 
-	"git.radon.win/radon/radlib-go/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
 )
 
 // A Compositor turns stored frames (which may be partial and use

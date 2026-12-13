@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/altsvc"
-	"git.radon.win/radon/radlib-go/net/quic"
+	"git.radon.win/radon/radlib-go/v2/net/altsvc"
+	"git.radon.win/radon/radlib-go/v2/net/quic"
 )
 
 // Transport is an http.RoundTripper that sends requests over HTTP/3, so

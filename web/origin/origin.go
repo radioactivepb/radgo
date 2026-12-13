@@ -132,8 +132,8 @@ import (
 	"errors"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/psl"
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/psl"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 // Limits on untrusted input.

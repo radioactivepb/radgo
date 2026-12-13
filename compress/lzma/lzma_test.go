@@ -12,8 +12,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"git.radon.win/radon/radlib-go/internal/lzmaopt"
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/lzmaopt"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 func rawFor(t *testing.T, f string) []byte {

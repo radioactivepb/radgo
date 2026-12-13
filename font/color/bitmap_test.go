@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // buildFont wraps tables in a minimal sfnt with numGlyphs glyphs and no

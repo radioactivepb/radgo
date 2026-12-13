@@ -3,10 +3,10 @@ package cascade_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/css/selector"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func Example() {

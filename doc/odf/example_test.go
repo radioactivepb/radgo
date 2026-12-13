@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/doc/odf"
+	"git.radon.win/radon/radlib-go/v2/doc/odf"
 )
 
 func ExampleReadTextFile() {

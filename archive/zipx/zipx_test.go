@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 func readAll(t *testing.T, z *zip.Reader, password string) map[string][]byte {

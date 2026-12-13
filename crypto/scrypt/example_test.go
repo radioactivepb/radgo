@@ -3,7 +3,7 @@ package scrypt_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/scrypt"
+	"git.radon.win/radon/radlib-go/v2/crypto/scrypt"
 )
 
 func ExampleKey() {

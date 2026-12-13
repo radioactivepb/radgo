@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/auth/jose"
+	"git.radon.win/radon/radlib-go/v2/auth/jose"
 )
 
 // fuzzKey is the RFC 7515 appendix A.1 HMAC key, as in TestRFC7519Example.

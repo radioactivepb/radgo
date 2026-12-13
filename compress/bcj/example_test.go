@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/bcj"
+	"git.radon.win/radon/radlib-go/v2/compress/bcj"
 )
 
 // A branch filter rewrites relative call targets in machine code as

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/font/fontconfig"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/font/fontconfig"
 )
 
 // ErrNoFonts reports a Library that found no usable installed font.

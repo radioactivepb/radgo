@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/rtp"
+	"git.radon.win/radon/radlib-go/v2/net/rtp"
 )
 
 // Packetize a VP8 frame, deliver the packets out of order, and rebuild the

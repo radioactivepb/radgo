@@ -5,7 +5,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // unstairPasses is the staircase pass as it was before issue #89: whole

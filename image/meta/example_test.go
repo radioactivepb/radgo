@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/meta"
-	"git.radon.win/radon/radlib-go/image/xmp"
+	"git.radon.win/radon/radlib-go/v2/image/meta"
+	"git.radon.win/radon/radlib-go/v2/image/xmp"
 )
 
 func ExampleRead() {

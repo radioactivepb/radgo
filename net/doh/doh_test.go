@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/dnsmsg"
+	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
 )
 
 // answer builds a response to query q with the given resource records,

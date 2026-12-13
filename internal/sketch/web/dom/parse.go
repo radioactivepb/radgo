@@ -3,7 +3,7 @@ package dom
 import (
 	"io"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 // ParseOptions configure HTML parsing into a [Document].

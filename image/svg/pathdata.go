@@ -4,7 +4,7 @@ import (
 	"math"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // ParsePathData parses SVG path data (the d attribute). As SVG

@@ -3,8 +3,8 @@ package hyphen_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/hyphen"
-	"git.radon.win/radon/radlib-go/text/hyphen/patterns"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
 )
 
 func Example() {

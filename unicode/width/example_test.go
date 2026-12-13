@@ -3,7 +3,7 @@ package width_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/width"
+	"git.radon.win/radon/radlib-go/v2/unicode/width"
 )
 
 // Measure text for a terminal: ASCII is 1 cell, CJK is 2, combining marks

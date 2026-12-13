@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/mp4"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/mp4"
 )
 
 // List the tracks of an MP4 file and count its samples.

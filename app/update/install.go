@@ -16,10 +16,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/archive/extract"
-	"git.radon.win/radon/radlib-go/compress/bsdiff"
-	"git.radon.win/radon/radlib-go/compress/xz"
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/archive/extract"
+	"git.radon.win/radon/radlib-go/v2/compress/bsdiff"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 // Install downloads, verifies and applies the release: Download followed

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // maxWPTFailures is the number of WPT parsing cases known to disagree.

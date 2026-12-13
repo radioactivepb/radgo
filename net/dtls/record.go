@@ -9,7 +9,7 @@ import (
 	"errors"
 	"hash"
 
-	"git.radon.win/radon/radlib-go/crypto/chacha20poly1305"
+	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
 )
 
 // Content types.

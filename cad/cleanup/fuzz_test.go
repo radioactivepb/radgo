@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // fuzzFloats reads the fuzz input as float64 values. Every other value is

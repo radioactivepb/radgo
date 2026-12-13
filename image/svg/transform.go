@@ -4,8 +4,8 @@ import (
 	"math"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // ParseTransform parses an SVG transform attribute ("translate(10 20)

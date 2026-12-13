@@ -30,8 +30,8 @@ import (
 	"math"
 	"math/big"
 
-	"git.radon.win/radon/radlib-go/encoding/cbor"
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 // Algorithm identifiers (IANA COSE Algorithms registry).

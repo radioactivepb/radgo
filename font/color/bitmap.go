@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // Bitmap glyphs: CBDT/CBLC and sbix, as HarfBuzz paints them (PNG only).

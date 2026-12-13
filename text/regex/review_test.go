@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // With u or v, a lastIndex in the middle of a surrogate pair means the

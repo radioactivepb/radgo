@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // A List is a selector list: "a, b > c". It matches an element when any

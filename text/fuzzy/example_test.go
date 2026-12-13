@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/text/fuzzy"
+	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
 )
 
 func Example() {

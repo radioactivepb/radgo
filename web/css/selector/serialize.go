@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // String serializes the list as CSSOM selectorText does: "a > b, .c".

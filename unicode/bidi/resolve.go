@@ -1,6 +1,6 @@
 package bidi
 
-import "git.radon.win/radon/radlib-go/internal/utf8g"
+import "git.radon.win/radon/radlib-go/v2/internal/utf8g"
 
 // Result holds the resolved levels of a text, one per code point, and the
 // byte offset of each code point. Create one with [Resolve]. The zero

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
 func linuxApp(t *testing.T, dir, exe string) *App {

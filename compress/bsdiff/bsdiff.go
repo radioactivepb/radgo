@@ -29,8 +29,8 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/bzip2"
-	"git.radon.win/radon/radlib-go/compress/internal/sais"
+	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radlib-go/v2/compress/internal/sais"
 )
 
 const magic = "BSDIFF40"

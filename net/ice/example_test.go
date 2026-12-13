@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/ice"
+	"git.radon.win/radon/radlib-go/v2/net/ice"
 )
 
 // Connect two agents in one process. In a real application each side runs

@@ -4,8 +4,8 @@
 // the layer, linetype and text style tables they refer to.
 //
 // Use it to build a drawing in memory and hand it to a writer, such as
-// [git.radon.win/radon/radlib-go/cad/dxf.Write], or to inspect what
-// [git.radon.win/radon/radlib-go/cad/dxf.Read] returns. It is plain data
+// [git.radon.win/radon/radlib-go/v2/cad/dxf.Write], or to inspect what
+// [git.radon.win/radon/radlib-go/v2/cad/dxf.Read] returns. It is plain data
 // with a few helpers. It does not render, measure, transform or validate
 // geometry, and it does not read or write files. Do not use it as a
 // general vector graphics model. To draw pictures on screen or into an

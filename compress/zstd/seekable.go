@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/internal/seekable"
-	"git.radon.win/radon/radlib-go/hash/xxhash"
+	"git.radon.win/radon/radlib-go/v2/compress/internal/seekable"
+	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
 )
 
 // The seekable format (zstd's contrib/seekable_format) is a series of

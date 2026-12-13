@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // Issue #164 (release/sec-v050-audit.md Addendum 20, V1): the stream

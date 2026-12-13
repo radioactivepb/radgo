@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 // Sentinel errors. Functions say which of them they can return; the

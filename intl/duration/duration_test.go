@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/intl/number"
+	"git.radon.win/radon/radlib-go/v2/intl/number"
 )
 
 type nodeCase struct {

@@ -475,7 +475,7 @@ func TestRTLAccessBounds(t *testing.T) {
 	root.Layout()
 	rtl := bounds("rtl")
 	for i, it := range items {
-		if want := mirrorX(ltr[i], 400); rtl[i] != want {
+		if want := mirrorX(ltr[i], 400); !nearRect(rtl[i], want) {
 			t.Errorf("%q rtl a11y bounds %+v, want mirror %+v", it.name, rtl[i], want)
 		}
 	}

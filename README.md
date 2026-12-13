@@ -776,9 +776,22 @@ RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window ./widget
 ```
 
 `a11y` has a hermetic D-Bus test against a fake registry, and
-`TestPyatspi`, which runs the real at-spi bus launcher and registry and
-reads the app through libatspi as Orca does (it needs at-spi2-core and
-python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi).
+`TestPyatspi`, which runs the real AT-SPI registry and reads the app
+through libatspi as Orca does (it needs at-spi2-core and
+python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi; it
+skips when no registry can be started).
+
+Tests never reach the desktop session. Every package whose tests can
+reach D-Bus runs them under `internal/testutil.IsolatedMain` (no
+session or system bus, display, accessibility bus or IBus daemon of the
+user's; `RADUI_E2E` keeps `DISPLAY` and `WAYLAND_DISPLAY` for the
+end-to-end tests), and tests that need a bus start a private one with
+`testutil.StartBus`, which activates no services. A guard test in
+`internal/testutil` checks both.
+
+Widget, app and example tests use the fonts bundled in
+`internal/testfont` (subsets of Inter and DejaVu), never the
+machine's, so sizes, positions and pixels are the same everywhere.
 
 The `gfx/pdfcanvas` text tests skip when the machine lacks a font they
 need (any system font, or a fallback font for CJK or Hebrew). Set
@@ -816,8 +829,9 @@ after a while and `Poll` waits forever. Setting `CSD_PNG=out.png` or
 `TEXT_PNG=out.png` makes the decoration and text tests write what they
 drew.
 
-The two bundled test fonts in `text/testdata` are small subsets of DejaVu
-Sans and Inter, with their licences beside them.
+The bundled test fonts in `text/testdata` and `internal/testfont/testdata`
+are small subsets of DejaVu Sans and Inter, with their licences beside
+them.
 
 ## Regenerating data
 

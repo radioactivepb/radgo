@@ -3,6 +3,7 @@
 package a11y
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,38 +23,19 @@ import (
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testutil"
 )
 
-// privateBus starts a dbus-daemon and points both the session and the
-// accessibility bus at it.
+// privateBus starts a private bus for the test (testutil.StartBus: no
+// service is ever activated on it, and the rest of the desktop session
+// is cut off) and points both the session and the accessibility bus at
+// it.
 func privateBus(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "bus")
-	d := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	// Keep anything the daemon or the services it starts write (dconf
-	// cache, ...) out of the real home directory.
-	d.Env = append(os.Environ(), "HOME="+dir, "XDG_CACHE_HOME="+filepath.Join(dir, "cache"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"))
-	if err := d.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Process.Kill(); d.Wait() })
-	addr := "unix:path=" + sock
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	addr := os.Getenv(testutil.SessionBusEnv)
 	t.Setenv("AT_SPI_BUS_ADDRESS", addr)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return addr
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	return addr
 }
 
 // client is a test-side bus connection that collects signals.
@@ -320,46 +302,100 @@ func fmtArgs(vs []any) string {
 	return strings.Join(parts, " ")
 }
 
-// TestPyatspi checks the adapter against the real AT-SPI stack: the
-// at-spi bus launcher and registry, and libatspi through pyatspi, the
-// way Orca sees an app. It needs at-spi2-core and python3-pyatspi.
+// registryPaths are where distributions install the AT-SPI registry
+// daemon.
+var registryPaths = []string{
+	"/usr/libexec/at-spi2-registryd",
+	"/usr/lib/at-spi2-core/at-spi2-registryd",
+	"/usr/lib/at-spi2/at-spi2-registryd",
+}
+
+// TestPyatspi checks the adapter against the real AT-SPI registry and
+// libatspi through pyatspi, the way Orca sees an app. It needs
+// at-spi2-core and python3-pyatspi.
+//
+// Everything runs on one private bus that activates nothing: the test
+// starts the registry itself and answers org.a11y.Bus.GetAddress in
+// place of at-spi-bus-launcher. The launcher was used before (#87): it
+// starts an accessibility bus of its own, which on Fedora is dbus-broker
+// and activates the registry through the user's systemd, so the
+// registry ran in the real session and the test could not register
+// with it. The test skips when no registry can be started.
 func TestPyatspi(t *testing.T) {
-	launcher := "/usr/libexec/at-spi-bus-launcher"
 	py := os.Getenv("RADUI_PYATSPI") // a python with pyatspi
 	if py == "" {
 		py = "python3"
 	}
-	if _, err := os.Stat(launcher); err != nil {
-		t.Skip("no at-spi-bus-launcher")
+	registryd := ""
+	for _, p := range registryPaths {
+		if _, err := os.Stat(p); err == nil {
+			registryd = p
+			break
+		}
+	}
+	if registryd == "" {
+		t.Skip("no at-spi2-registryd")
 	}
 	if exec.Command(py, "-c", "import pyatspi").Run() != nil {
 		t.Skip("no pyatspi (set RADUI_PYATSPI to a python that has it)")
 	}
-	privateBus(t)
-	os.Unsetenv("AT_SPI_BUS_ADDRESS")
+	addr := privateBus(t)
 	t.Setenv("RADUI_A11Y", "1")
-	home := t.TempDir() // the launcher keeps its socket under ~/.cache
+	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_RUNTIME_DIR", home)
-	l := exec.Command(launcher, "--launch-immediately")
-	l.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // to stop the bus and registry it starts too
-	if err := l.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { syscall.Kill(-l.Process.Pid, syscall.SIGKILL); l.Wait() })
-	var a *Adapter
-	reqs := make(chan Request, 16)
-	for i := 0; a == nil; i++ {
-		a, _ = Open(context.Background(), &Options{AppName: "pyatspi test", OnRequest: func(r Request) { reqs <- r }})
-		if i == 100 {
-			t.Fatal("couldn't register with the AT-SPI registry")
+	// The adapter finds the accessibility bus as on a desktop, by asking
+	// org.a11y.Bus on the session bus; the registry and pyatspi are told
+	// it with AT_SPI_BUS_ADDRESS.
+	os.Unsetenv("AT_SPI_BUS_ADDRESS")
+	childEnv := append(os.Environ(), "AT_SPI_BUS_ADDRESS="+addr)
+	owned := make(chan struct{})
+	var ownedOnce sync.Once
+	launcher := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		switch {
+		case m.Type == dbus.Signal && m.Member == "NameOwnerChanged":
+			if vs, _ := m.Values(); len(vs) == 3 && vs[0] == "org.a11y.atspi.Registry" && vs[2] != "" {
+				ownedOnce.Do(func() { close(owned) })
+			}
+		case m.Type == dbus.MethodCall && m.Member == "GetAddress":
+			c.ReplyValues(m, "s", addr)
+		case m.Type == dbus.MethodCall:
+			c.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
 		}
-		time.Sleep(50 * time.Millisecond)
+	})
+	launcher.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+		"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.a11y.atspi.Registry'")
+	launcher.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.Bus", uint32(4))
+
+	reg := exec.Command(registryd)
+	reg.Env = childEnv
+	reg.Dir = home
+	var stderr bytes.Buffer
+	reg.Stderr = &stderr
+	reg.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // to stop anything it starts too
+	if err := reg.Start(); err != nil {
+		t.Skipf("no AT-SPI registry: %v", err)
+	}
+	exited := make(chan struct{})
+	go func() { reg.Wait(); close(exited) }()
+	t.Cleanup(func() { syscall.Kill(-reg.Process.Pid, syscall.SIGKILL); <-exited })
+	// Wait until the registry owns its name or exits; no clock.
+	select {
+	case <-owned:
+	case <-exited:
+		t.Skipf("no AT-SPI registry reachable: %s exited: %s", registryd, stderr.String())
+	}
+
+	reqs := make(chan Request, 16)
+	a, err := Open(context.Background(), &Options{AppName: "pyatspi test", OnRequest: func(r Request) { reqs <- r }})
+	if err != nil {
+		t.Fatalf("couldn't register with the AT-SPI registry: %v", err)
 	}
 	defer a.Close()
 	a.Update(1, sampleTree("OK", "héllo wörld", 2))
 
-	out, err := exec.Command(py, "testdata/pyatspi_check.py").CombinedOutput()
+	check := exec.Command(py, "testdata/pyatspi_check.py")
+	check.Env = childEnv
+	out, err := check.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

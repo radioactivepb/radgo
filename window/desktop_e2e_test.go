@@ -4,13 +4,12 @@ package window
 
 import (
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radui-go/internal/testutil"
 )
 
 // TestDesktopE2E runs the app against a fake desktop portal on a private
@@ -21,23 +20,13 @@ func TestDesktopE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY (Wayland) or DISPLAY (X11)")
 	}
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
+	// A private bus that activates nothing (#102): with the stock
+	// session configuration a call the fake did not answer could start
+	// the machine's real xdg-desktop-portal on it.
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	bus, err := dbus.Dial()
+	if err != nil {
 		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	var bus *dbus.Conn
-	for i := 0; bus == nil; i++ {
-		bus, _ = dbus.Dial()
-		if i == 100 {
-			t.Fatal("no bus")
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 	defer bus.Close()
 	bus.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", false, "org.freedesktop.portal.Desktop", uint32(4))

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -23,7 +24,7 @@ func (h *host) SetCursor(window.Cursor)   {}
 // TestGallery builds the gallery offscreen, switches through the tabs
 // and themes, and writes PNGs to $RADUI_SNAP when set.
 func TestGallery(t *testing.T) {
-	th, err := widget.NewTheme(widget.Light)
+	th, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -55,7 +56,7 @@ func TestGallery(t *testing.T) {
 
 // TestGalleryTokens renders the gallery restyled by design tokens.
 func TestGalleryTokens(t *testing.T) {
-	th, err := widget.NewTheme(widget.Light)
+	th, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}

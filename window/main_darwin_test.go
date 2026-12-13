@@ -5,6 +5,8 @@ package window
 import (
 	"os"
 	"testing"
+
+	"git.radon.win/radon/radui-go/internal/testutil"
 )
 
 // AppKit only works on the main thread, but go test runs each test on its
@@ -15,7 +17,8 @@ var mainQueue = make(chan func())
 
 func TestMain(m *testing.M) {
 	done := make(chan int)
-	go func() { done <- m.Run() }()
+	// Isolated from the desktop session like every package (#102).
+	go func() { done <- testutil.IsolatedRun(m) }()
 	for {
 		select {
 		case f := <-mainQueue:

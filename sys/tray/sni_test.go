@@ -270,3 +270,54 @@ func TestNewCanceledContext(t *testing.T) {
 		t.Error("New with a canceled context succeeded")
 	}
 }
+
+// TestNewStuckWatcher checks that New with a context that has no
+// deadline stops on a watcher that accepts the registration but never
+// replies, and that a deadline on ctx replaces the default bound.
+func TestNewStuckWatcher(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) }) // runs before bus.Close
+	bus.Export(watcherPath, watcherIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"RegisterStatusNotifierItem": {In: "s", Call: func(*dbus.Message, []any) ([]any, error) {
+			<-release
+			return nil, nil
+		}},
+	}})
+	if _, err := bus.RequestName(context.Background(), watcherName, dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+
+	// A deadline on ctx replaces the default bound, so a short one ends
+	// New quickly.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if tr, err := New(ctx, &Options{ID: "x"}); err == nil {
+		tr.Close()
+		t.Fatal("New with a short deadline on a stuck watcher succeeded")
+	}
+
+	// No deadline: the default bound ends it. The limit only keeps a
+	// regression from hanging the run.
+	done := make(chan error, 1)
+	go func() {
+		tr, err := New(context.Background(), &Options{ID: "x"})
+		if err == nil {
+			tr.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("New on a stuck watcher succeeded")
+		}
+	case <-time.After(testutil.Scale(defaultSetupTimeout + 25*time.Second)):
+		t.Fatal("New(Background) still blocked on a stuck watcher")
+	}
+}

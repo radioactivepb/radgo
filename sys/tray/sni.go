@@ -26,6 +26,10 @@ const (
 	watcherIface = "org.kde.StatusNotifierWatcher"
 )
 
+// defaultSetupTimeout is how long New waits for the session bus and the
+// watcher when its context has no deadline.
+const defaultSetupTimeout = 5 * time.Second
+
 var instances atomic.Uint32
 
 // Tray is an item in the system tray. Its methods may be called from any
@@ -56,10 +60,20 @@ type node struct {
 // New shows an item in the tray. A nil o means all defaults. New keeps
 // a copy of *o; changing it afterwards has no effect. ctx bounds the
 // registration calls on the session bus; cancel it or give it a
-// deadline to stop a missing or stuck watcher from blocking New.
+// deadline to stop a missing or stuck watcher from blocking New. When
+// ctx has no deadline, such as context.Background(), New still stops
+// after 5 seconds, as dbus.DialContext does with
+// its default, so a watcher that accepts the registration but never
+// replies cannot hang it; a deadline on ctx replaces that bound,
+// longer or shorter. The bound covers the whole of New.
 func New(ctx context.Context, o *Options) (*Tray, error) {
 	if o == nil {
 		o = &Options{}
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, defaultSetupTimeout)
+		defer cancel()
 	}
 	bus, err := dbus.SessionClient()
 	if err != nil {

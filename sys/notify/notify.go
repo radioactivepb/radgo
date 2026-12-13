@@ -25,14 +25,18 @@
 //	}
 //
 // With a context that has no deadline, such as context.Background(), a
-// stuck server makes Send, Withdraw and Capabilities wait without limit,
-// unless Options.CallTimeout is set; the recommended setting is
+// stuck server makes New, Send, Withdraw and Capabilities wait without
+// limit, unless Options.CallTimeout is set; the recommended setting is
 //
 //	notify.New(ctx, &notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
 //
-// Each of them then stops after CallTimeout with context.DeadlineExceeded
-// rather than hang; the bound covers the whole method call. A deadline on
-// the context replaces that bound, longer or shorter.
+// Send, Withdraw and Capabilities then stop after CallTimeout with
+// context.DeadlineExceeded rather than hang; the bound covers the whole
+// method call. New bounds each setup request to the server separately
+// (so a stuck portal does not use up the time the freedesktop fallback
+// needs), and reports a server that does not answer in time as
+// ErrUnavailable. A deadline on the context replaces the bound, longer
+// or shorter.
 //
 // Clicks on the notification's body arrive as the action DefaultAction.
 // Which features show depends on the notification server: some ignore
@@ -157,8 +161,9 @@ type Options struct {
 	DesktopEntry string
 	// Backend forces a backend; empty picks one (see the package doc).
 	Backend Backend
-	// CallTimeout, if positive, bounds Send, Withdraw and Capabilities
-	// when the context they were given has no deadline, so a call with
+	// CallTimeout, if positive, bounds New's setup requests (each one
+	// separately) and Send, Withdraw and Capabilities when the context
+	// they were given has no deadline, so a call with
 	// context.Background() cannot hang on a stuck notification server.
 	// It never shortens or lengthens a deadline the caller set. Zero or
 	// negative means no bound; RecommendedCallTimeout is the recommended
@@ -211,7 +216,11 @@ type Notifier struct {
 // New connects to the platform's notification service. A nil o means
 // all defaults. ctx bounds the connection and setup calls (not later
 // Send calls); cancel it or give it a deadline to stop a stuck
-// notification server from blocking New.
+// notification server from blocking New. When ctx has no deadline and
+// o.CallTimeout is positive, each setup request is bounded by
+// CallTimeout, as in keyring.Open; with a zero CallTimeout and no
+// deadline, a stuck server blocks New. The macOS backend does no
+// waiting I/O and ignores ctx.
 func New(ctx context.Context, o *Options) (*Notifier, error) {
 	if o == nil {
 		o = &Options{}
@@ -276,10 +285,16 @@ func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 // bound returns ctx with the CallTimeout deadline when it has none and
 // CallTimeout is positive.
 func (n *Notifier) bound(ctx context.Context) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok || n.timeout <= 0 {
+	return bound(ctx, n.timeout)
+}
+
+// bound returns ctx with the timeout deadline when ctx has none and
+// timeout is positive.
+func bound(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok || timeout <= 0 {
 		return ctx, func() {}
 	}
-	return context.WithTimeout(ctx, n.timeout)
+	return context.WithTimeout(ctx, timeout)
 }
 
 // Withdraw removes a notification the program sent.

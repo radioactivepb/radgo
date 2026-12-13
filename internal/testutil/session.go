@@ -191,6 +191,7 @@ func StartBus(tb testing.TB, env string) string {
 	// services, but if one were started it would find no session.
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "XDG_RUNTIME_DIR=" + rt}
 	cmd.Dir = dir
+	dieWithParent(cmd)
 	err = cmd.Start()
 	w.Close()
 	if err != nil {

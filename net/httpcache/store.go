@@ -197,6 +197,13 @@ func (s *MemoryStore) Delete(key string) error {
 	return nil
 }
 
+// clear drops every entry.
+func (s *MemoryStore) clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.items, s.lru, s.size = nil, nil, 0
+}
+
 func (s *MemoryStore) deleteLocked(key string) {
 	if el, ok := s.items[key]; ok {
 		s.size -= el.Value.(*memEntry).size

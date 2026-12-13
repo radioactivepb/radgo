@@ -211,6 +211,9 @@ func filePath(uri string, win, unc bool) (string, error) {
 	if strings.ContainsRune(p, 0) {
 		return "", notFile
 	}
+	if u.User != nil { // file://server@evil/share must not become \\evil\share
+		return "", notFile
+	}
 	local := u.Host == "" || strings.EqualFold(u.Host, "localhost")
 	if !win {
 		if !local {
@@ -237,14 +240,15 @@ func filePath(uri string, win, unc bool) (string, error) {
 // uncHost reports whether h can stand as the server name of a UNC path
 // without changing what kind of path it is: not "." or "?" (\\.\ and
 // \\?\ are device paths), not only dots, and with none of the
-// characters Windows does not allow in names, nor ':' (a port, or an
-// IPv6 literal, which UNC paths spell differently), '[', ']' or '%'.
+// characters Windows does not allow in names, no byte of 0x80 or more (invalid
+// UTF-8, or lookalikes of ".", "/" and "?"), nor ':' (a port, or an
+// IPv6 literal, which UNC paths spell differently), '[', ']', '%' or '@' (userinfo).
 func uncHost(h string) bool {
 	if strings.Trim(h, ".") == "" {
 		return false
 	}
 	for i := 0; i < len(h); i++ {
-		if c := h[i]; c < 0x20 || c == 0x7f || strings.IndexByte(`\/:*?"<>|[]%`, c) >= 0 {
+		if c := h[i]; c < 0x20 || c >= 0x80 || c == 0x7f || strings.IndexByte(`\/:*?"<>|[]%@`, c) >= 0 {
 			return false
 		}
 	}

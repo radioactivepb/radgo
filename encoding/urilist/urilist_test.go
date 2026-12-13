@@ -123,12 +123,14 @@ func TestWindowsHosts(t *testing.T) {
 	for _, u := range []string{
 		"file://./C:/x", "file://../C:/x", "file://..../x", "file://a:445/share/x",
 		"file://[::1]/share/x", "file://a*b/share/x",
+		"file://server@evil/share/x", "file://u:p@evil/share/x", "file://s\xffrv/share/x",
+		"file://a\uff0eb/share/x", "file://a\u3002b/share/x", "file://a\uff1fb/share/x",
 	} {
 		if p, err := filePath(u, true, true); !errors.Is(err, ErrNotFile) {
 			t.Errorf("filePath(%q) = %q, %v; want ErrNotFile", u, p, err)
 		}
 	}
-	for _, p := range []string{`\\.\C:\x`, `\\?\C:\x`, `\\?\UNC\s\x`, `\\..\x`, `\\a:1\x`} {
+	for _, p := range []string{`\\.\C:\x`, `\\?\C:\x`, `\\?\UNC\s\x`, `\\..\x`, `\\a:1\x`, "\\\\s\xffrv\\x", "\\\\a\uff0eb\\x", `\\a@b\x`} {
 		if u, err := fileURI(p, true); !errors.Is(err, ErrNotFile) {
 			t.Errorf("fileURI(%q) = %q, %v; want ErrNotFile", p, u, err)
 		}

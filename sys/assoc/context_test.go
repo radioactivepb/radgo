@@ -50,7 +50,7 @@ func TestRegisterContextRefresh(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("RegisterContext: %v, want context.DeadlineExceeded", err)
 	}
-	if d := time.Since(start); d > testutil.ScaleMax(10*time.Second, 15*time.Second) /* below the 20 s refresh timeout */ {
+	if d := time.Since(start); d > testutil.ScaleMax(10*time.Second, 15*time.Second) { // below the 20 s refresh timeout
 		t.Errorf("took %v", d)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local/share/applications/org.example.App.desktop")); err != nil {

@@ -17,7 +17,8 @@
 // offered.
 //
 // File URIs follow RFC 8089: an absolute path, percent-encoded, with an
-// empty host. "localhost" is accepted as the host when reading. On
+// empty host. "localhost" is accepted as the host when reading; a host
+// with userinfo ("user@host") is refused. On
 // Windows, drive paths become "file:///C:/dir/file" and UNC paths
 // "file://server/share/file".
 //
@@ -184,7 +185,8 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 // FilePath returns the local path a file URI names, unescaped. The
 // scheme is matched without regard to case. It returns an error wrapping
 // ErrNotFile for another scheme, a host other than empty or "localhost",
-// or a path that is not absolute. On Windows a host that can name an
+// a URI with userinfo ("user@host"), or a path that is not absolute. On
+// Windows a host that can name an
 // SMB server gives a UNC path ("file://server/share/f" is
 // \\server\share\f); hosts that would make another kind of path, such
 // as "." and "?" (device paths), a port or an IPv6 literal, are refused.

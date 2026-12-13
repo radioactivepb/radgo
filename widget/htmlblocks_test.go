@@ -3,6 +3,7 @@ package widget
 import (
 	"fmt"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -303,4 +304,40 @@ func FuzzHTMLBlocks(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestHTMLBlocksMergeLinear checks that merging many text nodes of one
+// style into one span costs memory in proportion to the text, not its
+// square: separators that end a text node without changing the style
+// (an empty element, a comment, a plain span) used to copy the whole
+// span on every merge (#91 re-review B2).
+func TestHTMLBlocksMergeLinear(t *testing.T) {
+	const n = 200000
+	for _, tc := range []struct {
+		name, unit string
+		text       int // bytes of text in unit
+	}{
+		{"empty element", "a<i></i>", 1},
+		{"comment", "a<!---->", 1},
+		{"span", "a<span>a</span>", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := html.ParseString("<p>" + strings.Repeat(tc.unit, n) + "</p>")
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			bs := HTMLBlocks(doc, nil)
+			runtime.ReadMemStats(&after)
+			want := tc.text * n
+			if len(bs) != 1 || len(bs[0].Spans) != 1 || len(bs[0].Spans[0].Text) != want {
+				t.Fatalf("got %d blocks, want 1 paragraph of one %d-byte span", len(bs), want)
+			}
+			// The quadratic merge allocated gigabytes here; the linear
+			// one allocates a few small strings per node.
+			const limit = 32 << 20
+			if got := after.TotalAlloc - before.TotalAlloc; got > limit {
+				t.Errorf("HTMLBlocks allocated %d MiB for %d bytes of input, want at most %d MiB",
+					got>>20, len(tc.unit)*n, limit>>20)
+			}
+		})
+	}
 }

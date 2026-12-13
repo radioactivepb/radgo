@@ -247,7 +247,7 @@ func TestNewAppRoot(t *testing.T) {
 // RunApp returns the window system's error, or ctx's, without calling
 // build.
 func TestRunAppErrors(t *testing.T) {
-	if err := RunApp(context.Background(), nil, nil); !errors.Is(err, ErrNilBuild) {
+	if err := RunApp(context.Background(), nil, nil); !errors.Is(err, errNilBuild) {
 		t.Errorf("nil build: %v", err)
 	}
 	build := func(*Root) Widget { t.Error("build called"); return nil }

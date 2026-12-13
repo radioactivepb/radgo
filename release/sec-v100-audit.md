@@ -14,7 +14,7 @@ afterwards, not committed.
 
 ## Verdict
 
-**TAG WITH KNOWN ISSUES. Overall risk: Medium.**
+**TAG WITH KNOWN ISSUES. Overall risk: Low** (updated 2026-12-13: T1, the one Medium finding, is fixed, see its addendum; what remains is four Low findings, #78-#81, plus radlib-go #182).
 
 Nothing found is High or Critical. There is no memory-safety problem, no crash on
 malformed input, no secret in the history and no path from a password field to an
@@ -112,6 +112,23 @@ func TestHostileNest(t *testing.T) {
   The CPU case is the same with base glyph 1 = PaintColrLayers(64 layers), each of
   them PaintColrLayers(255 layers) of one PaintComposite(PaintGlyph solid,
   PaintGlyph solid).
+
+**Addendum, 2026-12-13: T1 fixed on `fix/77-colr-budget` (14de5f4, fa54e13, 5a99430), merged to main as 26c00ee, radui-go #77. Status: closed. Residual: radlib-go #182 (Low).**
+
+The COLR painter now counts each colour glyph's work in a first pass that draws nothing, and paints only a glyph that fits the budget, on a surface of the glyph's own size that is drawn onto the canvas once. A glyph over budget draws nothing, `DrawColorGlyph` reports false, and the Renderer fills the glyph's outline instead. Budget per glyph (unexported constants in `text/color.go`): 16 groups open at once; 16 Mi pixels (64 MiB) in the glyph's surface and open groups; 256 Ki outline segments loaded, each outline once per paint; 64 Mi units of work, weighted for rows, operations, outline edges, gradient tables, colour line stops (1024 a stop, charged before the line is read), gradient pixels and blend modes.
+
+Re-checked by the auditor at 5a99430 with independent reproducers (linux/amd64, 4 cores):
+
+- The audit's fonts: 60 nested composites on 3840x2160 (was 3.8 GiB) are rejected in under 1 ms with nothing allocated; 16,320 composites on 1920x1080 (was 39 to 65 s) are rejected in 2.4 ms at 1000 px and painted in 24 ms at 16 px.
+- Review round 1 (B1, canvas width; B2, outline reloaded per layer): 86 to 102 s and 27 s down to 0.3 to 4 ms.
+- Review round 2 (S1, colour line stops): 16 gradients of 65,535 unsorted stops, 1.8 to 2.0 s down to a rejection in about 50 ms.
+- Worst glyphs that fit the budget: 0.15 to 0.42 s (flat fills of a long thin glyph, hue blends, a 26,000-point outline), 0.10 to 0.12 s for colour line stops. Memory: at most 64 MiB for the glyph's surface and groups.
+- A glyph that would need a surface over 16 Mi pixels (a glyph with no usable bounds on a canvas over 4096 x 4096) is rejected before anything is allocated; checked on real 8192x8192 and 4096x4097 surfaces (1 KiB allocated, canvas untouched).
+- `FuzzColorPaint`, 60 s, 1.09 M execs, clean; `go test -race ./...` and the 386 run pass; no API change.
+
+Residual (Low, radlib-go #182, planned for v1.1.0): for a colour glyph with no clip box, radlib's `font/color` `Extents` walks the whole paint to find its bounds, loading up to 16 Mi outline segments. A hostile font can make that cost 0.4 to 0.8 s and about 220 MiB of short-lived memory per uncached glyph, before radui's budget applies. It is bounded and not fixable in radui without a radlib API change. The exposure condition is the same as T1's: the app must load an untrusted font.
+
+Accepted behaviour changes: a colour glyph is blended with the canvas as one image (as the cached path always did); clearing COLR blend modes clear only the glyph's box; a very large or very complex real colour glyph can go over the budget and is then drawn as its outline, which for a COLR base glyph may be empty.
 
 ### T2 (Low): text: bitmap colour glyphs decode a PNG of up to 4096x4096 on every uncached draw
 

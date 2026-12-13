@@ -168,3 +168,21 @@ func TestDocumentSheetsContext(t *testing.T) {
 		t.Errorf("DocumentSheets = %d sheets", n)
 	}
 }
+
+func TestDocumentSheetsContextKeepsLoaded(t *testing.T) {
+	doc := html.ParseString(`<link rel=stylesheet href=a.css><link rel=stylesheet href=b.css>`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var loaded int
+	sheets, err := DocumentSheetsContext(ctx, doc, "https://x.test/", func(_ context.Context, u string) (*Sheet, error) {
+		loaded++
+		cancel() // done during a call that still succeeds
+		return NewSheet("", Author), nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(sheets) != 1 || loaded != 1 {
+		t.Errorf("got %d sheets after %d loads, want the one that loaded and no more", len(sheets), loaded)
+	}
+}

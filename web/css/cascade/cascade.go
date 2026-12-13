@@ -43,11 +43,15 @@ type Cascade struct {
 	// the Cascade compiles an added sheet: in [Cascade.Load], or else on
 	// the first Style (or other query) after Add, with the Cascade's
 	// lock held. ImportLoader, which can be cancelled, is preferred for
-	// loaders that wait on the network.
+	// loaders that wait on the network. When Load is used, Loader and
+	// ImportLoader may be called from several goroutines at once (several
+	// Loads, or a Load alongside a compile started by Style); they must
+	// be safe for concurrent use.
 	Loader Loader
 	// ImportLoader, if set, is used instead of Loader. [Cascade.Load]
 	// passes it its context; compiles started by Style or another query
-	// pass context.Background().
+	// pass context.Background(). It must be safe for concurrent use, as
+	// described for Loader.
 	ImportLoader ContextLoader
 	// MaxImports bounds the @import rules loaded for one added sheet,
 	// counting nested imports; the rest are ignored. Zero means
@@ -136,7 +140,7 @@ func (c *Cascade) Sheets() []*Sheet {
 
 // Update tells the cascade that a sheet's fields or rules changed, or,
 // with no arguments, that something every sheet depends on did (the
-// Loader, the Supports hook).
+// Loader, the ImportLoader, the Supports hook).
 func (c *Cascade) Update(sheets ...*Sheet) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

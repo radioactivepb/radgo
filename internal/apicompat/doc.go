@@ -106,6 +106,16 @@
 // "Stable:" or "Experimental:" (API.md, "Stability and experimental
 // packages"; radlib #97). It runs with go test, not with this command.
 //
+// # Major version module paths
+//
+// A module whose path gains a major-version suffix (example.com/m to
+// example.com/m/v2) is compared package for package: a trailing "/vN"
+// (N >= 2) is dropped from the root module's path on both sides, for
+// reported package paths and for named types in signatures alike, so
+// example.com/m/web/sri at v1.1.0 is the package example.com/m/v2/web/sri.
+// Reports show the path without the suffix. Only the module being checked
+// is treated this way; required modules keep their paths.
+//
 // # Allowlist
 //
 // api-breaks.txt at the module root lists deliberate breaks, one per line,
@@ -114,7 +124,9 @@
 //	PACKAGE: IDENTIFIER: CHANGE — VERSION — REASON
 //
 // PACKAGE is the import path below the module root ("." for the root
-// package). IDENTIFIER is the exported name, Type.Method or Type.Field for
+// package). It never contains the module path or its major-version suffix:
+// "web/sri", not "git.radon.win/radon/radlib-go/v2/web/sri", so a line
+// written for v1 keeps matching in v2. IDENTIFIER is the exported name, Type.Method or Type.Field for
 // a member, "-" for a removed package; several may be joined with " and "
 // or ", ". The separators are ": " twice, then " — " (em dash with spaces);
 // VERSION looks like v0.5.0. Blank lines and lines starting with "#" are

@@ -1,6 +1,7 @@
 package tray_test
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -11,7 +12,7 @@ import (
 // submenu and Quit.
 func Example() {
 	quit := make(chan struct{})
-	t, err := tray.New(&tray.Options{
+	t, err := tray.New(context.Background(), &tray.Options{
 		ID:         "org.example.App",
 		Title:      "Example",
 		Icon:       "applications-internet",

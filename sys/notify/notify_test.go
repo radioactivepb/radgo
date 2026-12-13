@@ -95,7 +95,7 @@ func next(t *testing.T, n *Notifier) Event {
 func TestFreedesktop(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)
-	n, err := New(&Options{AppName: "Test", DesktopEntry: "org.example.Test"})
+	n, err := New(context.Background(), &Options{AppName: "Test", DesktopEntry: "org.example.Test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestPortal(t *testing.T) {
 	})
 	bus.RequestName(context.Background(), portalName, dbus.NameFlagDoNotQueue)
 
-	n, err := New(&Options{AppName: "Test", Backend: Portal})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Portal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestPortal(t *testing.T) {
 
 func TestNoServer(t *testing.T) {
 	startBus(t)
-	if _, err := New(&Options{AppName: "x"}); err != ErrUnavailable {
+	if _, err := New(context.Background(), &Options{AppName: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestEmptyReplies(t *testing.T) {
 	}
 	emptyCaps.Store(true)
 	try("New", func() error {
-		n, err := New(&Options{AppName: "x", Backend: Freedesktop})
+		n, err := New(context.Background(), &Options{AppName: "x", Backend: Freedesktop})
 		if err == nil {
 			n.Close()
 		}
@@ -273,7 +273,7 @@ func TestEmptyReplies(t *testing.T) {
 func TestShortTimeout(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)
-	n, err := New(&Options{AppName: "Test", Backend: Freedesktop})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestShortTimeout(t *testing.T) {
 func TestIconPathEscaped(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)
-	n, err := New(&Options{AppName: "Test", Backend: Freedesktop})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestCallTimeout(t *testing.T) {
 	// caller's deadline replaces it. (Whether the nanosecond bound itself
 	// wins is a race with the reply, so the hung server below checks
 	// the bound instead.)
-	n, err := New(&Options{AppName: "Test", Backend: Freedesktop, CallTimeout: time.Nanosecond})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop, CallTimeout: time.Nanosecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestCallTimeout(t *testing.T) {
 
 	// A server that never answers, with an ordinary CallTimeout.
 	hang.Store(true)
-	n2, err := New(&Options{AppName: "Test", Backend: Freedesktop, CallTimeout: 50 * time.Millisecond})
+	n2, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop, CallTimeout: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,5 +406,31 @@ func TestBound(t *testing.T) {
 				t.Errorf("%s: deadline %v (%v), want %v from now", c.name, dl, ok, c.want)
 			}
 		}
+	}
+}
+
+// TestNilOptions checks that New(ctx, nil) means all defaults.
+func TestNilOptions(t *testing.T) {
+	startBus(t)
+	if _, err := New(context.Background(), nil); err != ErrUnavailable {
+		t.Errorf("no server: got %v", err)
+	}
+	newFakeServer(t)
+	n, err := New(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Close()
+}
+
+// TestNewCanceledContext checks that ctx bounds New's setup calls.
+func TestNewCanceledContext(t *testing.T) {
+	startBus(t)
+	newFakeServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if n, err := New(ctx, &Options{Backend: Freedesktop}); err == nil {
+		n.Close()
+		t.Error("New with a canceled context succeeded")
 	}
 }

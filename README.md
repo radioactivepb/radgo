@@ -253,7 +253,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 |---|---|
 | `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
 | `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 18 properties and set operations. `CompileOniguruma` takes Oniguruma syntax (TextMate grammars, Ruby): atomic groups, possessive quantifiers, `\G`, `\g<name>` subexpression calls, POSIX brackets, nested classes. |
-| `text/atom` | String interning: names become small integers that compare with `==`. |
+| `text/intern` | String interning: names become small integers that compare with `==`. |
 | `text/buffer` | Editor text buffer: a persistent piece tree with O(log n) edits, undo/redo with groups and typing merge, multi-cursor `Apply`, marks that follow edits, change watchers with line deltas, O(1) snapshots for background readers, line/column and UTF-16 positions, grapheme and word cursor movement. |
 | `text/fuzzy` | (**experimental**) Fuzzy matching and ranking for pickers, command palettes, file finders and address bars: fzf v0.65.0's scoring (its v2 table algorithm, the greedy fallback, exact terms, the three schemes and its tie-breaks), smart case and smart accent folding, top-K `Rank`/`RankFunc`, byte-offset positions and grapheme-aligned highlight spans, `Pattern.Refines` for search as you type. Not yet: extended search syntax and `WithinDistance`. |
 | `text/fts` | Full-text search index for application search (notes, mail, documents): named fields, add/replace/remove by ID, a forgiving search-box query syntax (phrases, OR, exclusion, prefixes, typo-tolerant words, field filters), search-as-you-type, BM25 ranking with field weights, highlights and snippets, save/load with a checksum. Case, accent and width insensitive; CJK indexed per character; pluggable tokenizer. |
@@ -890,12 +890,12 @@ if errors.Is(err, instance.ErrRunning) {
 }
 
 // Notifications with a button.
-n, _ := notify.New(&notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
+n, _ := notify.New(ctx, &notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
 id, _ := n.Send(ctx, notify.Notification{Title: "Done", Body: "report.pdf is ready",
 	Actions: []notify.Action{{ID: "open", Label: "Open"}}})
 
 // A tray icon.
-t, _ := tray.New(&tray.Options{ID: "org.example.App", Icon: "mail-unread", Tooltip: "Example",
+t, _ := tray.New(ctx, &tray.Options{ID: "org.example.App", Icon: "mail-unread", Tooltip: "Example",
 	Menu: []*tray.MenuItem{{Label: "Quit", OnClick: quit}}})
 
 // A global shortcut, deep links, start at login.
@@ -1216,7 +1216,7 @@ How each area was verified beyond its unit tests:
 | `font/sysfont` | Directory discovery and a scan of a test font directory; a system scan only checks that a default sans font is found where fonts are installed. |
 | `text/highlight/grammars`, `text/highlight/themes` | Every bundled grammar tokenizes a sample line to the scope it must contain (the vscode-textmate comparison is in the `text/highlight` row); every theme loads, by name and title, and styles a keyword differently from plain text; very deep nesting is bounded. |
 | `text/hyphen/patterns` | All 77 bundled languages open; language tag matching; known hyphenations (en-US, en-GB, de, fr; nb is only opened). The engine is checked against libhyphen in the `text/hyphen` row. |
-| `text/atom`, `unicode/width` | Unit tests. `text/atom`: the table and concurrent use. `unicode/width`: runes, emoji properties, clusters and strings as listed cases, fuzzed; the widths were not compared with another implementation. |
+| `text/intern`, `unicode/width` | Unit tests. `text/intern`: the table and concurrent use. `unicode/width`: runes, emoji properties, clusters and strings as listed cases, fuzzed; the widths were not compared with another implementation. |
 | `sys/portal`, `sys/memfd` | `sys/portal` against a fake portal on a private `dbus-daemon` (settings, file chooser, OpenURI, Inhibit, unavailable; skipped without dbus-daemon), not against xdg-desktop-portal itself. `sys/memfd`: create, share and resize on Linux. |
 | `sys/ffi`, `sys/objc` | Live calls (integers, floats, struct returns, stack arguments, error paths, stub layout and use as a method, Objective-C basics and a no-op block) that run only on macOS; the `sys/ffi` ones were run on macOS 27 on arm64, and the `sys/objc` ones have not yet been run on a Mac. Neither runs in this Linux environment. |
 | `font/outlinetext` | Recognition of text laid out from the bundled font (rotated, symbols, touching pairs), the context deadline, 1,000 squares read as nothing in milliseconds (`BenchmarkSquares1000`), the scorer against the v0.3.1 reference code, fuzzed. 2,000 random filled polygons read as at most 150 runs (`TestJunkShapes`; about 1,100 with the shape checks off), and short wiring labels (L1, CR4, #14...) read at 0° and 90° in Liberation Sans and, when installed, FreeSans (`TestShortLabels`). Text drawn in FreeSans, FreeSans Bold and DejaVu Sans gives at least as many exact lines and right characters with the fill prefilter, and with the hole and solidity checks, as without them (`OUTLINETEXT_CROSSFONT=1`; counts only, not each reading or size). Measured on one plotted wiring diagram against its AutoCAD drawing (see the package doc). Experimental. |

@@ -316,9 +316,13 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 	}
 	for {
 		b.dndIdle()
+		b.imeResume()
 		t := timeout
 		if timeout > 0 {
 			t = max(time.Until(deadline), 0)
+		}
+		if len(b.app.queue) > 0 {
+			t = 0 // keys the input method held went local
 		}
 		if next, ok := b.nextReady(); ok {
 			if until := max(time.Until(next), 0); t < 0 || until < t {
@@ -1155,9 +1159,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				b.kbFocus = ww
 				ww.w.focused = true
 				b.app.push(FocusEvent{ww.w, true})
-				if imeUsable(ww) {
-					b.imeUpdate(ww) // the context follows the focus back
-				}
+				b.imeFocusIn(ww) // the context follows the focus back
 			}
 		case x11.EvFocusOut:
 			fe := x11.DecodeFocus(ev)

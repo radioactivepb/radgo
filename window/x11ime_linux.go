@@ -51,7 +51,6 @@ type x11IMEKey struct {
 	kc              uint8
 	state           uint16
 	pressed, repeat bool
-	lost            bool // the focus left while it was out: its answer is dropped
 }
 
 // x11IMEStarting is one connection attempt, shared with the goroutine
@@ -68,9 +67,11 @@ type x11IMEState struct {
 	start *x11IMEStarting // an attempt in progress
 	tried time.Time       // when the last attempt started
 
-	// want is the window whose focused field should have the context:
-	// the last one enabled with a non-password spec. win is the window
-	// that has the context's focus (FocusIn sent), or nil.
+	// want is the window whose field should have the context: the last
+	// one enabled with a non-password spec. win is the window that has
+	// the context's focus (FocusIn sent), or nil: want once it, or its
+	// top-level for a popup, has the X keyboard focus (#47 comment 6544
+	// S2).
 	want, win *x11Window
 	// dropUntil is the stale signal rule (design note 5.6): signals read
 	// before the answer to this FocusOut are dropped.
@@ -79,7 +80,12 @@ type x11IMEState struct {
 	cursorOK  bool     // cursor was sent to win
 
 	// One key is out at a time (key, answered by keyTok); later keys
-	// wait in queue, unsent, in order.
+	// wait in queue, unsent, in order. A key is also held while the app
+	// has events it has not handled yet (the app's queue is not empty),
+	// and offered when the app is back in wait: a key in front of it may
+	// move the focus, and the EnableTextInput or DisableTextInput the
+	// app makes in answer must be in effect before the key is offered
+	// (#47 comment 6544 B1).
 	key    *x11IMEKey
 	keyTok ibus.Token
 	queue  []x11IMEKey
@@ -94,6 +100,7 @@ type x11IMEState struct {
 	dirty  bool
 	// What the last IMEEvent showed, so a connection that ends can clear
 	// it (#47 comment 6532 S6) and unchanged states are not pushed.
+	// shownCursor is -1 when nothing is shown, as in the IMEEvent.
 	shown       string
 	shownCursor int
 
@@ -125,6 +132,11 @@ func (b *x11Backend) imeUpdate(ww *x11Window) {
 		return
 	}
 	if usable {
+		if !b.imeHasFocus(ww) {
+			// Not the window with the keyboard focus: the context stays
+			// where it is, and follows when ww gets the focus (FocusIn).
+			return
+		}
 		if m.win != ww {
 			if m.win != nil {
 				b.imeUnfocus(true)
@@ -143,6 +155,32 @@ func (b *x11Backend) imeUpdate(ww *x11Window) {
 			// what it shows itself.
 			b.app.push(IMEEvent{Window: ww.w, CursorBegin: -1, CursorEnd: -1})
 		}
+	}
+}
+
+// imeHasFocus reports whether ww has the X keyboard focus: it is the
+// focused top-level, or a popup of it (keys of a popup come to its
+// top-level, which has the focus).
+func (b *x11Backend) imeHasFocus(ww *x11Window) bool {
+	return ww != nil && b.kbFocus != nil && imeTop(ww) == b.kbFocus
+}
+
+// imeTop is the top-level of a popup, or ww itself.
+func imeTop(ww *x11Window) *x11Window {
+	if ww.pop != nil {
+		return ww.pop.top
+	}
+	return ww
+}
+
+// imeFocusIn runs when ww gets the X keyboard focus: the context goes to
+// the window that wants it if that is ww or one of its popups, else to
+// ww's own field.
+func (b *x11Backend) imeFocusIn(ww *x11Window) {
+	if w := b.ime.want; imeUsable(w) && imeTop(w) == ww {
+		b.imeUpdate(w)
+	} else if imeUsable(ww) {
+		b.imeUpdate(ww)
 	}
 }
 
@@ -185,6 +223,7 @@ func (b *x11Backend) imeFocus(ww *x11Window) {
 	m := &b.ime
 	m.conn.FocusIn()
 	m.win, m.cursorOK = ww, false
+	m.shown, m.shownCursor = "", -1
 }
 
 // imeUnfocus takes the focus from the context, with Reset first when
@@ -202,7 +241,7 @@ func (b *x11Backend) imeUnfocus(reset bool) {
 	m.win, m.cursorOK = nil, false
 	m.pre, m.preCursor, m.preVisible = "", 0, false
 	m.commit, m.dirty = "", false
-	m.shown, m.shownCursor = "", 0
+	m.shown, m.shownCursor = "", -1
 }
 
 // imeCursor sends the caret of ww's field in root pixels, when it
@@ -234,12 +273,12 @@ func (b *x11Backend) imeCursor(ww *x11Window) {
 }
 
 // imeKey offers a key to the input method, or queues it behind the key
-// that is out. It reports whether it took the key; if not, the key takes
-// the local path now.
+// that is out, or while the app has events to handle. It reports
+// whether it took the key; if not, the key takes the local path now.
 func (b *x11Backend) imeKey(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) bool {
 	m := &b.ime
 	k := x11IMEKey{ww: ww, kc: kc, state: state, pressed: pressed, repeat: repeat}
-	if m.key != nil || len(m.queue) > 0 {
+	if m.conn != nil && (m.key != nil || len(m.queue) > 0 || len(b.app.queue) > 0) {
 		m.queue = append(m.queue, k)
 		return true
 	}
@@ -253,7 +292,9 @@ func (b *x11Backend) imeKey(ww *x11Window, kc uint8, state uint16, pressed, repe
 // section 6).
 func (b *x11Backend) imeOffer(k x11IMEKey) bool {
 	m := &b.ime
-	if m.conn == nil || m.win != k.ww || !imeUsable(k.ww) {
+	if m.conn == nil || m.win == nil || imeTop(m.win) != k.ww || !imeUsable(m.win) {
+		// Keys come to the window with the X focus: a popup's field
+		// takes those of its top-level (#47 comment 6544 S3).
 		return false
 	}
 	state := uint32(k.state)
@@ -272,11 +313,12 @@ func (b *x11Backend) imeOffer(k x11IMEKey) bool {
 	return true
 }
 
-// imeNext sends the keys that waited, in order, until one is out; those
-// that may not be sent take the local path.
+// imeNext sends the keys that waited, in order, until one is out or the
+// app has events to handle; those that may not be sent take the local
+// path. With no connection every key waiting goes local at once.
 func (b *x11Backend) imeNext() {
 	m := &b.ime
-	for m.key == nil && len(m.queue) > 0 {
+	for m.key == nil && len(m.queue) > 0 && (m.conn == nil || len(b.app.queue) == 0) {
 		k := m.queue[0]
 		m.queue = m.queue[1:]
 		if !b.imeOffer(k) {
@@ -285,6 +327,15 @@ func (b *x11Backend) imeNext() {
 	}
 	if len(m.queue) == 0 {
 		m.queue = nil
+	}
+}
+
+// imeResume runs at the top of wait, when the app has handled the events
+// it was given: the keys held for the app's turn are offered now (#47
+// comment 6544 B1). The caller does not block while the app has events.
+func (b *x11Backend) imeResume() {
+	if m := &b.ime; m.key == nil && len(m.queue) > 0 && len(b.app.queue) == 0 {
+		b.imeNext()
 	}
 }
 
@@ -297,18 +348,26 @@ func (b *x11Backend) imeLocal(k x11IMEKey) {
 }
 
 // imeFocusOut runs when ww loses the X keyboard focus, before the
-// releases of the keys still down are reported. The context loses the
-// focus too (no Reset: the field keeps its composition). Keys waiting
-// are reported now, in order, as they were typed while ww had the
-// focus; the key that is out is lost, or typed, as a click that moves
-// the focus would (design note 5.4, N5).
+// releases of the keys still down and the FocusEvent are reported. The
+// signals read so far are pushed, and a composition still shown is
+// committed into the field, as GTK does with IBus (#47 comment 6544 S1,
+// lead decision); the context then loses the focus (no Reset), and what
+// the daemon commits at FocusOut is dropped by the stale signal rule.
+// Keys waiting are reported now, in order, as they were typed while ww
+// had the focus; the key that is out is forgotten, its answer and
+// signals dropped, as a click that moves the focus would (design note
+// 5.4, N5), so the next window's keys do not wait for it (6544 N2).
 func (b *x11Backend) imeFocusOut(ww *x11Window) {
 	m := &b.ime
-	if m.conn != nil && m.win != nil && (m.win == ww || m.win.pop != nil && m.win.pop.top == ww) {
+	if m.conn != nil && m.win != nil && imeTop(m.win) == ww {
+		b.imeFlush()
+		if m.shown != "" {
+			b.app.push(IMEEvent{Window: m.win.w, Commit: m.shown, CursorBegin: -1, CursorEnd: -1})
+		}
 		b.imeUnfocus(false)
 	}
-	if m.key != nil {
-		m.key.lost = true
+	if m.key != nil && m.key.ww == ww {
+		m.key = nil
 	}
 	q := m.queue
 	m.queue = nil
@@ -327,7 +386,7 @@ func (b *x11Backend) imeClosed(ww *x11Window) {
 		b.imeUnfocus(true)
 	}
 	if m.key != nil && m.key.ww == ww {
-		m.key.lost = true
+		m.key = nil // its answer is dropped
 	}
 	m.queue = slices.DeleteFunc(m.queue, func(k x11IMEKey) bool { return k.ww == ww })
 }
@@ -345,8 +404,8 @@ func (b *x11Backend) imePump() {
 			m.start = nil
 			if c != nil {
 				m.conn = c
-				if imeUsable(m.want) {
-					b.imeFocus(m.want)
+				if b.kbFocus != nil {
+					b.imeFocusIn(b.kbFocus)
 				}
 			}
 		}
@@ -388,7 +447,6 @@ func (b *x11Backend) imeEvent(ev ibus.Event) {
 			m.key = nil
 			handled := ev.Handled && ev.Err == nil
 			switch {
-			case k.lost:
 			case !handled:
 				b.imeLocal(k)
 			case !k.pressed && slices.Contains(b.keysDown, k.kc):
@@ -457,12 +515,10 @@ func (b *x11Backend) imeDown() {
 	m.conn.Close()
 	m.conn, m.win, m.cursorOK, m.dropUntil = nil, nil, false, 0
 	m.pre, m.preCursor, m.preVisible = "", 0, false
-	m.commit, m.dirty, m.shown, m.shownCursor = "", false, "", 0
+	m.commit, m.dirty, m.shown, m.shownCursor = "", false, "", -1
 	if k := m.key; k != nil {
 		m.key = nil
-		if !k.lost {
-			b.imeLocal(*k)
-		}
+		b.imeLocal(*k)
 	}
 	b.imeNext() // with no connection, every key waiting goes local
 }
@@ -473,12 +529,22 @@ func (b *x11Backend) imeDown() {
 // it is built from the keysym, as a KeyEvent with Code the evdev keycode
 // IBus gives (X keycode minus 8, as for typed keys) and a TextEvent
 // under the shortcut rule of typed keys, with no keysDown change and no
-// Compose (design note 5.4, review 6519 S3).
+// Compose (design note 5.4, review 6519 S3). Key is the unshifted keysym
+// of the keycode, as for typed keys, when the keycode types the
+// forwarded keysym; else it comes from the keysym itself (6544 N5).
+// It goes to the window keys come to: a popup's top-level.
 func (b *x11Backend) imeForward(ww *x11Window, ev ibus.Event) {
 	state := uint16(ev.State)
 	pressed := ev.State&ibus.ReleaseMask == 0
 	mods := b.keys.mods(state)
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(ev.Keyval), Code: ev.Keycode, Pressed: pressed, Mods: mods})
+	base := ev.Keyval
+	if ev.Keycode != 0 && ev.Keycode <= 255-8 {
+		if kc := uint8(ev.Keycode + 8); b.keys.lookup(kc, state) == ev.Keyval {
+			base = b.keys.base(kc, state)
+		}
+	}
+	ww = imeTop(ww)
+	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: ev.Keycode, Pressed: pressed, Mods: mods})
 	if !pressed || xkb.IsModifier(ev.Keyval) || mods&(ModCtrl|ModAlt|ModSuper) != 0 {
 		return
 	}

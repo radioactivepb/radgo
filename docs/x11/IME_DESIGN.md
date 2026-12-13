@@ -7,7 +7,8 @@ method. Slice 1 (`internal/ibus` and its fake daemon) is on main (dd5aa89); slic
 Authors: engineer-senior (Fable 5.2), 2026-12-12, first version (comment 6462);
 engineer-senior (Opus 5.5), 2026-12-12, revised for the review in comment 6519 (the
 finding each change answers is named in brackets, for example [B1]); engineer-senior
-(Opus 5.5), 2026-12-13, slice 2 and review 6532's S4 to S6 and N4 (marked [6532 S4]).
+(Opus 5.5), 2026-12-13, slice 2 and review 6532's S4 to S6 and N4 (marked [6532 S4]),
+then review 6544's B1, S1 to S3, N1 to N3 and N5 (marked [6544 B1]).
 
 ## 1. Goal
 
@@ -224,6 +225,16 @@ route, and would have needed a radlib release.
   release (which today's `keysDown` handling drops, since it saw no press).
 - One key is outstanding at a time. Later keys of that window wait in a FIFO, unsent,
   so keys and text keep their order. Pointer events are not held.
+- A key is also held, unsent, while the app has events it has not handled yet: when
+  handling an answer pushed anything (the key's local path, an `IMEEvent`, a forwarded
+  key), and when a key comes in the same batch of X events as something pushed before
+  it (a click, a `FocusEvent`). It is offered when the app is back in `wait`, at its
+  top, before it blocks (and `wait` does not block while that leaves events for the
+  app). So every `EnableTextInput` and `DisableTextInput` the app made in answer to
+  the key in front is in effect: rollover typing of Tab or Return into the next key
+  (Tab down, p down, Tab up, p up, with a password field enabled on Tab) never sends
+  the password key [6544 B1]. With no connection, waiting keys run the local path at
+  once.
 - "Handled": no `KeyEvent`, no `TextEvent`. "Not handled": the key runs through the
   existing `x11Backend.key` path, Compose included.
 - `ForwardKeyEvent(keyval, keycode, state)` is not "the key". It is how engines send a
@@ -235,7 +246,9 @@ route, and would have needed a radlib release.
   `KeyEvent.Code` holds on X11, the X keycode minus 8; a release when the mask says
   so), and for a press a `TextEvent` from the keysym's rune under the same shortcut
   rule as typed keys, with no `keysDown` change. A forwarded key is never offered to
-  the daemon again.
+  the daemon again. `Key` is the unshifted keysym of the forwarded keycode, as for
+  typed keys, when that keycode types the forwarded keysym (a forwarded `!` with
+  Shift is `Key1`); otherwise it comes from the keysym itself [6544 N5].
 - Timeout: 500 ms from the moment the key is handed to the client (which sends it at
   once unless the socket is blocked, itself a hung daemon). Then that key and every
   queued key take the local path, and the client has already closed the connection, so
@@ -253,11 +266,24 @@ route, and would have needed a radlib release.
 - A release the daemon takes whose press the app saw (the press was not handled, or
   came before the field was enabled) still runs the local path, so the app never keeps
   a key down.
-- When the window loses the X keyboard focus, the context gets `FocusOut` (no `Reset`:
-  the field keeps showing its composition, and `widget.Root` commits it at the next
-  focus change), the keys waiting run the local path at once, in order, before the
-  releases of the keys still down, and the key that is out is lost. The context gets
-  `FocusIn` again when the window gets the focus back with its field enabled.
+- When the window loses the X keyboard focus, the signals read so far are pushed and
+  a composition still shown is committed into the field (an `IMEEvent` with `Commit`
+  the shown text and no preedit, before the `FocusEvent`), as GTK does with IBus; then
+  the context gets `FocusOut` (no `Reset`), and the daemon's own commit at `FocusOut`
+  is dropped by section 5.6, so nothing is doubled. Before, the field kept the
+  preedit while the daemon had ended it, and the next composition replaced it
+  unseen [6544 S1, lead decision]. The keys waiting run the local path at once, in
+  order, before the releases of the keys still down, and the key that is out is
+  forgotten at once (its answer and signals are dropped), so the next window's keys do
+  not wait for it [6544 N2].
+- The context's focus follows the X keyboard focus: `EnableTextInput` on a window
+  without it records the field and sends nothing (no `FocusIn`, no caret, and the
+  focused window keeps the context); the context goes to it at its `FocusIn` [6544 S2].
+- Keys are reported for the window with the X focus, which for a popup is its
+  top-level (a grabbing popup's keyboard grab has owner events). A field enabled in a
+  popup therefore takes the keys of its top-level; its `IMEEvent`s go to the popup,
+  and keys it does not take and forwarded keys go to the top-level, where the local
+  path reports them [6544 S3].
 
 ### 5.5 Composition [S4, N2]
 
@@ -273,7 +299,9 @@ route, and would have needed a radlib release.
   when no key is outstanding, become one `IMEEvent`, which is what one `done` is on
   Wayland. A commit followed by a new preedit in one batch is one event, as on Wayland.
   A batch that changes nothing the app sees pushes no event. A hidden or empty preedit
-  goes out with `CursorBegin` and `CursorEnd` -1.
+  goes out with `CursorBegin` and `CursorEnd` -1, and at each `FocusIn` the glue starts
+  from that state, so the empty preedit daemons send at focus in pushes nothing
+  [6544 N1].
 - `ClientCommitPreedit` (a context property) is left unset: with it set, both IBus and
   Fcitx5 send `UpdatePreeditTextWithMode(vubu)` instead of `UpdatePreeditText`, which
   this client does not decode.
@@ -317,6 +345,11 @@ key outstanding (the answer goes to the window that got the key, or is dropped).
   connection with `ErrGone` on any bus, so a client on a `dbus-daemon` it did not
   recognise as the session bus (no `NameOwnerChanged` match) still learns that the
   daemon left at its next call [6532 S5].
+- A daemon that connects but whose engine hangs costs the whole limit on one key every
+  5 s: the connection ends at the first key's timeout, the next `EnableTextInput` after
+  5 s connects again, and the next key waits out the limit again before it is typed
+  raw. A retry time that grows after each timeout would be better; it is left for later
+  [6544 N3].
 - A process stopped and resumed (SIGSTOP, a debugger) can find its timer run before the
   reader has taken an answer already in the socket; the connection is then closed for
   nothing, and the next `EnableTextInput` (at most every 5 s) connects again [6532 N4].
@@ -332,7 +365,8 @@ The macOS and Windows rule: with `TextInputSpec.Password` the input method is ke
   focus if there's keyevent"), so one key sent after `FocusOut` would bring the engine
   back into the password field [S5].
 - Keys queued unsent when a password spec arrives take the local path and are never
-  sent (section 5.4).
+  sent (section 5.4), and a key is not offered until the app has handled the key in
+  front of it, so a password spec made in answer to that key is in effect [6544 B1].
 - A password spec sends `Reset` and `FocusOut`. A composition carried in is dropped and
   the app gets an empty `IMEEvent`, as on macOS. Signals are dropped while it is set.
 - Surrounding text is never sent for a password field.

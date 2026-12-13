@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/internal/ibus"
 	"git.radon.win/radon/radui-go/internal/ibus/ibustest"
 	"git.radon.win/radon/radui-go/internal/x11"
@@ -29,6 +30,11 @@ func TestX11IMEE2E(t *testing.T) {
 	t.Run("stale", x11IMEStale)
 	t.Run("timeout", x11IMETimeout)
 	t.Run("daemon-dies", x11IMEDaemonDies)
+	t.Run("focus-loss", x11IMEFocusLoss)
+	t.Run("unfocused", x11IMEUnfocused)
+	t.Run("popup", x11IMEPopup)
+	t.Run("empty-preedit", x11IMEEmptyPreedit)
+	t.Run("forward-shifted", x11IMEForwardShifted)
 }
 
 // imeRig is a focused window with the fake daemon's address set, before
@@ -356,6 +362,62 @@ func x11IMEPassword(t *testing.T) {
 			t.Fatalf("a key queued before the password field was sent: %q", r.calls(n))
 		}
 	}
+
+	// Rollover typing (#47 comment 6544 B1): Tab down, p down, Tab up,
+	// p up, and the app answers the Tab with a password field. p must
+	// not reach the daemon, whether the engine would take it or not,
+	// and it is typed into the password field.
+	r.rollover(false)
+	r.rollover(true)
+}
+
+// rollover types Tab and p rolled over (Tab down, p down, Tab up, p up)
+// into an enabled field; the app enables a password field when it sees
+// the Tab press. With takeP the engine would compose p.
+func (r *imeRig) rollover(takeP bool) {
+	t := r.t
+	t.Helper()
+	r.onPress(map[uint32]func(*ibustest.Context) bool{
+		'p': func(ctx *ibustest.Context) bool {
+			if !takeP {
+				return false
+			}
+			ctx.Preedit("ぷ", 1, true)
+			return true
+		},
+	})
+	r.enable(TextInputSpec{CaretH: 16})
+	r.settle(50 * time.Millisecond)
+	n := len(r.d.Calls())
+	r.evs = nil
+	tab, p := x11FindKey(r.xb, 0xff09), x11FindKey(r.xb, 'p')
+	if tab == 0 || p == 0 {
+		t.Fatal("no keycode for Tab or p")
+	}
+	r.ctl.FakeInput(x11.EvKeyPress, tab, 0, 0)
+	r.ctl.FakeInput(x11.EvKeyPress, p, 0, 0)
+	r.ctl.FakeInput(x11.EvKeyRelease, tab, 0, 0)
+	r.ctl.FakeInput(x11.EvKeyRelease, p, 0, 0)
+	r.ctl.Sync()
+	r.until("text p", func(e Event) bool {
+		if k, ok := e.(KeyEvent); ok && k.Key == KeyTab && k.Pressed {
+			r.w.EnableTextInput(TextInputSpec{CaretH: 16, Password: true})
+		}
+		te, ok := e.(TextEvent)
+		return ok && te.Text == "p"
+	})
+	r.settle(100 * time.Millisecond)
+	for _, c := range r.calls(n) {
+		if strings.HasPrefix(c, "ProcessKeyEvent[112 ") {
+			t.Fatalf("takeP %v: a password key reached the daemon: %q", takeP, r.calls(n))
+		}
+	}
+	if got := textEvents(r.evs); !slices.Equal(got, []string{"p"}) {
+		t.Fatalf("takeP %v: text %q, want p", takeP, got)
+	}
+	if ies := imeEvents(r.evs); len(ies) != 0 {
+		t.Fatalf("takeP %v: IMEEvents %+v", takeP, ies)
+	}
 }
 
 // x11IMEStale is the stale signal rule (design note 5.6): an engine in
@@ -453,4 +515,200 @@ func x11IMEDaemonDies(t *testing.T) {
 	}
 	r.tap('z')
 	r.until("text z", func(e Event) bool { te, ok := e.(TextEvent); return ok && te.Text == "z" })
+}
+
+// focusOther moves the X focus to the root window and waits for the
+// window's FocusEvent.
+func (r *imeRig) focusOther() {
+	r.t.Helper()
+	r.ctl.SetInputFocus(r.ctl.Screen().Root)
+	r.ctl.Sync()
+	r.until("focus out", func(e Event) bool { f, ok := e.(FocusEvent); return ok && !f.Focused })
+}
+
+func (r *imeRig) focusBack() {
+	r.t.Helper()
+	r.ctl.SetInputFocus(uint32(r.w.Native()))
+	r.ctl.Sync()
+	r.until("focus in", func(e Event) bool { f, ok := e.(FocusEvent); return ok && f.Focused })
+}
+
+// x11IMEFocusLoss: a composition shown when the window loses the X focus
+// is committed into the field before the FocusEvent, as GTK does with
+// IBus (#47 comment 6544 S1, lead decision), and the daemon's own commit
+// at FocusOut is dropped. A key that was out is forgotten at once (N2).
+func x11IMEFocusLoss(t *testing.T) {
+	r := newIMERig(t)
+	composing(r)
+	composed := false
+	r.d.OnCall(func(ctx *ibustest.Context, member string) {
+		if member == "FocusOut" && composed {
+			composed = false
+			ctx.Commit("かな")
+		}
+	})
+	r.enable(TextInputSpec{CaretH: 16})
+	r.tapIME('n')
+	r.seen("preedit", isPreedit("かな"))
+	composed = true
+	// A key the daemon is slow to answer is out when the focus goes.
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	r.onPress(map[uint32]func(*ibustest.Context) bool{
+		'q': func(*ibustest.Context) bool { <-release; return false },
+		'n': func(ctx *ibustest.Context) bool { ctx.Preedit("かな", 2, true); return true },
+	})
+	n := len(r.d.Calls())
+	r.tap('q')
+	r.waitCall(n, "ProcessKeyEvent[113 ")
+	r.evs = nil
+	r.focusOther()
+	if r.xb.ime.key != nil {
+		t.Error("the key that was out is still waited for after the focus left")
+	}
+	var order []string
+	for _, e := range r.evs {
+		switch e := e.(type) {
+		case IMEEvent:
+			order = append(order, fmt.Sprintf("ime %q %q %d", e.Commit, e.Preedit, e.CursorBegin))
+		case FocusEvent:
+			order = append(order, fmt.Sprint("focus ", e.Focused))
+		}
+	}
+	if want := []string{`ime "かな" "" -1`, "focus false"}; !slices.Equal(order, want) {
+		t.Fatalf("events at focus loss %q, want %q", order, want)
+	}
+	close(release)
+	r.settle(200 * time.Millisecond)
+	if ies := imeEvents(r.evs); len(ies) != 1 {
+		t.Fatalf("the daemon's commit at FocusOut reached the app: %s", fmtEvents(r.evs))
+	}
+	if got := textEvents(r.evs); len(got) != 0 {
+		t.Fatalf("the key that was out was typed: %q", got)
+	}
+	// Back in the window, the next composition starts afresh.
+	n = len(r.d.Calls())
+	r.focusBack()
+	r.waitCall(n, "FocusIn")
+	r.evs = nil
+	r.tap('n')
+	r.until("preedit after the focus came back", isPreedit("かな"))
+}
+
+// x11IMEUnfocused: EnableTextInput on a window without the keyboard
+// focus sends nothing to the daemon; the context follows when the window
+// gets the focus (#47 comment 6544 S2).
+func x11IMEUnfocused(t *testing.T) {
+	r := newIMERig(t)
+	r.enable(TextInputSpec{CaretH: 16})
+	r.focusOther()
+	r.settle(50 * time.Millisecond)
+	n := len(r.d.Calls())
+	r.w.EnableTextInput(TextInputSpec{CaretX: 40, CaretH: 16})
+	r.settle(100 * time.Millisecond)
+	if cs := r.calls(n); len(cs) != 0 {
+		t.Fatalf("calls for a window without the focus: %q", cs)
+	}
+	r.focusBack()
+	r.waitCall(n, "FocusIn")
+	r.waitCall(n, "SetCursorLocation[140 100 1 16]")
+}
+
+// x11IMEPopup: a text field in a popup gets the input method, with the
+// keys that come to its top-level (#47 comment 6544 S3), for a plain
+// popup and for a grabbing one.
+func x11IMEPopup(t *testing.T) {
+	r := newIMERig(t)
+	composing(r)
+	for _, grab := range []bool{false, true} {
+		if grab {
+			// A grab needs a recent press.
+			r.ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+			r.ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+			r.ctl.Sync()
+			r.settle(50 * time.Millisecond)
+		}
+		p, err := r.w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 20}, Width: 100, Height: 80, Grab: grab})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if grab {
+			r.ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+			r.ctl.Sync()
+			if !r.xb.kbGrab {
+				t.Fatal("no keyboard grab")
+			}
+		}
+		r.settle(50 * time.Millisecond)
+		n := len(r.d.Calls())
+		p.EnableTextInput(TextInputSpec{CaretX: 5, CaretH: 16})
+		r.waitCall(n, "FocusIn")
+		r.evs = nil
+		r.tap('n')
+		ie := r.until("preedit in the popup", isPreedit("かな")).(IMEEvent)
+		if ie.Window != p {
+			t.Fatalf("grab %v: preedit for %v, want the popup", grab, ie.Window)
+		}
+		r.tap('k')
+		ie = r.until("commit in the popup", func(e Event) bool { ie, ok := e.(IMEEvent); return ok && ie.Commit != "" }).(IMEEvent)
+		if ie.Window != p || ie.Commit != "仮名" {
+			t.Fatalf("grab %v: commit %+v", grab, ie)
+		}
+		if got := textEvents(r.evs); len(got) != 0 {
+			t.Fatalf("grab %v: keys typed locally: %q", grab, got)
+		}
+		n = len(r.d.Calls())
+		p.Close()
+		r.waitCall(n, "FocusOut")
+		r.settle(50 * time.Millisecond)
+	}
+}
+
+// x11IMEEmptyPreedit: daemons send an empty, hidden preedit at focus in;
+// it changes nothing and pushes no IMEEvent (#47 comment 6544 N1).
+func x11IMEEmptyPreedit(t *testing.T) {
+	r := newIMERig(t)
+	r.d.OnCall(func(ctx *ibustest.Context, member string) {
+		if member == "FocusIn" {
+			ctx.Preedit("", 0, false)
+		}
+	})
+	r.enable(TextInputSpec{CaretH: 16})
+	r.settle(200 * time.Millisecond)
+	if ies := imeEvents(r.evs); len(ies) != 0 {
+		t.Fatalf("IMEEvents for an empty preedit: %+v", ies)
+	}
+}
+
+// x11IMEForwardShifted: a key the engine forwards with Shift takes Key
+// from the unshifted keysym, as typed keys do (#47 comment 6544 N5).
+func x11IMEForwardShifted(t *testing.T) {
+	r := newIMERig(t)
+	one, a := x11FindKey(r.xb, '1'), x11FindKey(r.xb, 'a')
+	r.onPress(map[uint32]func(*ibustest.Context) bool{
+		'm': func(ctx *ibustest.Context) bool { ctx.Forward('!', uint32(one)-8, 1); return true },
+		'j': func(ctx *ibustest.Context) bool { ctx.Forward('A', uint32(a)-8, 1); return true },
+	})
+	r.enable(TextInputSpec{CaretH: 16})
+	r.tap('m')
+	r.tap('j')
+	r.until("text A", func(e Event) bool { te, ok := e.(TextEvent); return ok && te.Text == "A" })
+	var keys []Key
+	for _, e := range r.evs {
+		if k, ok := e.(KeyEvent); ok && k.Pressed {
+			keys = append(keys, k.Key)
+		}
+	}
+	if !slices.Equal(keys, []Key{Key1, KeyA}) {
+		t.Fatalf("forwarded keys %v, want [Key1 KeyA]", keys)
+	}
+	if got := textEvents(r.evs); !slices.Equal(got, []string{"!", "A"}) {
+		t.Fatalf("text %q, want ! A", got)
+	}
 }

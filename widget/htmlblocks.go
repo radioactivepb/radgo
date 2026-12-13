@@ -113,7 +113,13 @@ type htmlConv struct {
 	under   int     // <u> and <ins> depth
 	mono    int     // <code> and the like
 	heading bool    // inside a heading: blocks and images are inline
-	spans   []Span  // the paragraph being collected
+	spans   []Span  // the paragraph being collected, but for its last span
+	// The last span of the paragraph, if any (cur), is built in curText
+	// so that merging text into it costs only the new text; its Text is
+	// set when the next span starts or the paragraph is taken.
+	cur     Span
+	curText []byte
+	hasCur  bool
 	para    *html.Node
 }
 
@@ -303,7 +309,7 @@ func (c *htmlConv) text(s string) {
 // line or after another space.
 func (c *htmlConv) add(t string) {
 	if strings.HasPrefix(t, " ") {
-		if k := len(c.spans); k == 0 || strings.HasSuffix(c.spans[k-1].Text, " ") || strings.HasSuffix(c.spans[k-1].Text, "\n") {
+		if k := len(c.curText); !c.hasCur || k > 0 && (c.curText[k-1] == ' ' || c.curText[k-1] == '\n') {
 			t = t[1:]
 		}
 	}
@@ -329,26 +335,37 @@ func (c *htmlConv) addSpan(sp Span) {
 	}
 	if sp.Text == "\n" {
 		// A line break drops the space before it.
-		if k := len(c.spans); k > 0 {
-			c.spans[k-1].Text = strings.TrimRight(c.spans[k-1].Text, " ")
+		for k := len(c.curText); k > 0 && c.curText[k-1] == ' '; k-- {
+			c.curText = c.curText[:k-1]
 		}
 	}
-	if k := len(c.spans); k > 0 {
-		p, q := c.spans[k-1], sp
-		p.Text, q.Text = "", ""
-		if spanLooksSame(p, q) {
-			c.spans[k-1].Text += sp.Text
-			return
-		}
+	if c.hasCur && spanLooksSame(c.cur, sp) {
+		c.curText = append(c.curText, sp.Text...)
+		return
 	}
 	if c.spansLeft <= 0 {
 		c.stopped = true
 		return
 	}
 	c.spansLeft--
-	c.spans = append(c.spans, sp)
+	c.endSpan()
+	c.cur, c.hasCur = sp, true
+	c.cur.Text = ""
+	c.curText = append(c.curText[:0], sp.Text...)
 }
 
+// endSpan moves the span being built, if any, to the paragraph's spans.
+func (c *htmlConv) endSpan() {
+	if !c.hasCur {
+		return
+	}
+	c.cur.Text = string(c.curText)
+	c.spans = append(c.spans, c.cur)
+	c.cur, c.hasCur = Span{}, false
+	c.curText = c.curText[:0]
+}
+
+// spanLooksSame reports whether a and b differ only in their Text.
 func spanLooksSame(a, b Span) bool {
 	return a.Style == b.Style && a.Size == b.Size && a.Scale == b.Scale && a.Color == b.Color &&
 		a.Muted == b.Muted && a.Background == b.Background && a.Underline == b.Underline &&
@@ -372,6 +389,7 @@ func trimUTF8(s string, n int) string {
 // take returns the collected spans, trimmed, and starts a new
 // paragraph; nil if they hold only spaces.
 func (c *htmlConv) take() []Span {
+	c.endSpan()
 	spans := c.spans
 	c.spans = nil
 	for len(spans) > 0 {

@@ -135,6 +135,13 @@ func TestWindowsHosts(t *testing.T) {
 			t.Errorf("fileURI(%q) = %q, %v; want ErrNotFile", p, u, err)
 		}
 	}
+	// Userinfo is outside RFC 8089's file-auth on every system, so it is
+	// refused on the Unix path too.
+	for _, u := range []string{"file://u@localhost/x", "file://u@/x"} {
+		if p, err := filePath(u, false, true); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePath(%q, unix) = %q, %v; want ErrNotFile", u, p, err)
+		}
+	}
 	// A real server name is a UNC path for FilePath, but not for the
 	// clipboard mapper, on any system.
 	if p, err := filePath("file://server/share/x", true, true); err != nil || p != `\\server\share\x` {

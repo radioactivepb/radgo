@@ -21,12 +21,21 @@ type inputSourceMemo struct {
 func (m *inputSourceMemo) limit(current string) { m.saved = current }
 
 // lift forgets the recorded source and returns it when it should be
-// selected again: one was recorded and the system did not leave it
-// selected (it switched to a Roman source when the limit went on).
-func (m *inputSourceMemo) lift(current string) (restore string, ok bool) {
+// selected again: one was recorded, the system did not leave it selected
+// (it switched to a Roman source when the limit went on), and focused
+// is set.
+//
+// focused says the window is the key window of the active app. The
+// selected input source is shared by every window (and, with the default
+// setting, every app), so a window without the keyboard must not select
+// one: the user may have picked another source in the window or app
+// they moved to since (a background window closed by the app, or a
+// password field left by clicking another window). Then the recorded
+// source is only forgotten.
+func (m *inputSourceMemo) lift(current string, focused bool) (restore string, ok bool) {
 	saved := m.saved
 	m.saved = ""
-	if saved == "" || saved == current {
+	if !focused || saved == "" || saved == current {
 		return "", false
 	}
 	return saved, true

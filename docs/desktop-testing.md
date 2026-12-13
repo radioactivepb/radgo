@@ -275,6 +275,9 @@ get the app's PID with `pgrep widgets-mac`.
     Command-Q, and check again.
 
 If anything looks wrong, run it again with `RADUI_COCOA_DEBUG=1` and send the log.
+The log holds the text typed into ordinary fields (through the keyboard, input methods,
+the Character Viewer and dictation); text in password fields is shown only as a length.
+Type test text only while it runs, and read the log before you send it.
 
 ## 6. Windows 10 and 11
 

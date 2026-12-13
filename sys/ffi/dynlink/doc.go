@@ -40,6 +40,12 @@
 //     support. A Go release without a verified entry in versions.go fails
 //     the version test, and Go 1.28 or later fails to compile, unless
 //     built with -tags ffi_unverified_go (used by rc-check.sh).
+//   - On 386 the binary needs the i386 loader /lib/ld-linux.so.2 (Debian/
+//     Ubuntu: libc6:i386), and -buildmode=pie does not link with
+//     CGO_ENABLED=0 (Go needs external linking for a 386 PIE); the
+//     default exe mode works. The package's own 386 tests build only with
+//     -tags dynlink386; internal/run386 runs them, or skips with a reason
+//     when the loader is missing.
 //   - Callbacks from C into Go are not supported.
 //   - Signals that land on threads C created (driver threads) are
 //     handled through the runtime's extra M, as with cgo; nothing masks

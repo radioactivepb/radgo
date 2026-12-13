@@ -6,7 +6,8 @@
 #
 # Run it from anywhere in radlib-go on linux/amd64 with lavapipe installed
 # (Debian/Ubuntu: mesa-vulkan-drivers) and, for the linux/386 checks,
-# 32-bit glibc (Debian/Ubuntu: libc6-i386 or gcc-multilib). The
+# 32-bit glibc with /lib/ld-linux.so.2 (Debian/Ubuntu: dpkg
+# --add-architecture i386 && apt-get install libc6:i386). The
 # toolchain is fetched through GOTOOLCHAIN. Do it when each Go RC lands (about two months before the
 # release) and before adding a release to Verified in versions.go. The
 # ffi_unverified_go tag lifts the version guard for this run only.
@@ -31,7 +32,8 @@ st=0; go run ./sys/ffi/dynlink/internal/vkprobe/vkdemo || st=$?
 if [ -e /lib/ld-linux.so.2 ]; then
 	echo "== fake cgo, linux/386 (32-bit glibc found)"
 	GOARCH=386 go vet ./sys/ffi/... || fail=1
-	GOARCH=386 go test -count=1 ./sys/ffi/... >/dev/null || fail=1
+	GOARCH=386 go vet -tags dynlink386 ./sys/ffi/dynlink/ || fail=1
+	GOARCH=386 go test -count=1 -tags dynlink386 ./sys/ffi/... || fail=1
 else
 	echo "warning: no 32-bit glibc (/lib/ld-linux.so.2); the linux/386 checks skip"
 fi

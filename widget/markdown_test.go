@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -192,5 +193,48 @@ func TestMarkdownViewReuse(t *testing.T) {
 	v.SetBlocks(bs)
 	if v.Children()[0] == after[0] {
 		t.Error("in-place change kept the old widget")
+	}
+}
+
+// TestMarkdownMergeLinear checks that merging many inline nodes of one
+// style into one span costs memory in proportion to the text, not its
+// square: each merge used to copy the whole span so far (#111).
+func TestMarkdownMergeLinear(t *testing.T) {
+	const n = 200000
+	for _, tc := range []struct {
+		name, unit string
+		want       int // bytes of the paragraph's one span
+	}{
+		// "a" and a space per line; the last line ending is not text.
+		{"soft breaks", "a\n", 2*n - 1},
+		// "a" and "\n" per line; the last backslash is literal.
+		{"hard breaks", "a\\\n", 2 * n},
+		{"same links", "[a](u)", n},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Repeat(tc.unit, n)
+			doc := markdown.Parse([]byte(src), nil)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			bs := MarkdownBlocks(doc)
+			runtime.ReadMemStats(&after)
+			want := tc.want
+			if len(bs) != 1 || len(bs[0].Spans) != 1 || len(bs[0].Spans[0].Text) != want {
+				var spans, got int
+				if len(bs) > 0 {
+					spans = len(bs[0].Spans)
+					if spans > 0 {
+						got = len(bs[0].Spans[0].Text)
+					}
+				}
+				t.Fatalf("got %d blocks, first with %d spans, first span %d bytes; want 1 paragraph of one %d-byte span", len(bs), spans, got, want)
+			}
+			// The quadratic merge allocated gigabytes here; the linear
+			// one allocates a few small strings per node.
+			const limit = 32 << 20
+			if got := after.TotalAlloc - before.TotalAlloc; got > limit {
+				t.Errorf("MarkdownBlocks allocated %d MiB, want at most %d MiB", got>>20, limit>>20)
+			}
+		})
 	}
 }

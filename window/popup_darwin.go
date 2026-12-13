@@ -76,9 +76,13 @@ func (cw *cocoaWindow) place(o PopupOptions) {
 		screen = gfx.Rect{X: vf.Origin.X - cr.Origin.X, Y: topY - (vf.Origin.Y + vf.Size.H), W: vf.Size.W, H: vf.Size.H}
 	}
 	m := float64(o.Margin)
-	x, y := PlacePopup(o.Anchor, o.Side, float64(o.Width), float64(o.Height), screen)
+	// A popup larger than the screen is cut to it, as Wayland's resize
+	// adjustment does; the ResizeEvent from sync reports the smaller
+	// size, and menus scroll (issue #56).
+	pw, ph := min(float64(o.Width), math.Floor(screen.W)), min(float64(o.Height), math.Floor(screen.H))
+	x, y := PlacePopup(o.Anchor, o.Side, pw, ph, screen)
 	x, y = math.Round(x-m), math.Round(y-m)
-	fw, fh := float64(o.Width)+2*m, float64(o.Height)+2*m
+	fw, fh := pw+2*m, ph+2*m
 	cw.win.Send("setFrame:display:", darwin.Rect{
 		Origin: darwin.Point{X: cr.Origin.X + x, Y: topY - y - fh},
 		Size:   darwin.Size{W: fw, H: fh},

@@ -28,6 +28,20 @@
 //	s := gfx.NewSurface(320, 40)
 //	text.NewRenderer().DrawLayout(s, l, 10, 10, gfx.RGB(0, 0, 0))
 //
+// # Colour glyphs
+//
+// Colour fonts (emoji) draw through the Renderer like any text. An app
+// that places glyphs itself, such as a terminal drawing its own cells,
+// paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and
+// 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest
+// strike, at any size and position through the canvas transform.
+// Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds
+// gives the box to fit into a cell. A colour glyph is painted on a
+// surface of its own size and has a fixed work budget, so a hostile font
+// cannot stall or exhaust memory on any canvas. A glyph over budget (a
+// very large and complex real one can be) is not painted:
+// DrawColorGlyph reports it and the Renderer fills its outline.
+//
 // # Units and concurrency
 //
 // Face sizes and every measurement (advances, metrics, layout positions)

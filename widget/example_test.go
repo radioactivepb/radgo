@@ -71,6 +71,42 @@ func ExampleRoot_ShowToast() {
 	_ = show
 }
 
+// A dialog whose buttons close it themselves: no variable declared
+// before the buttons. Save keeps the dialog open while the name is
+// empty; Cancel and Escape close it.
+func ExampleDialog_AddButton() {
+	var root *widget.Root // the window's root
+	rename := func(name string) {}
+	show := func() {
+		field := widget.NewTextField("Name")
+		d := widget.NewDialog("Rename", field)
+		d.AddCancelButton("", nil)
+		d.AddButton("Save", widget.ButtonPrimary, func() bool {
+			if field.Text() == "" {
+				return false // keep the dialog open
+			}
+			rename(field.Text())
+			return true
+		})
+		root.ShowDialog(d)
+		root.SetFocus(field)
+	}
+	_ = show
+}
+
+// A View menu's "Use the desktop's colours" item, and the light and
+// dark items that turn it off and choose a scheme.
+func ExampleRoot_SetFollowSystem() {
+	var root *widget.Root // the window's root
+	// Turning it on applies the desktop's look at once.
+	followDesktop := func() { root.SetFollowSystem(true) }
+	choose := func(s widget.Scheme) {
+		root.SetFollowSystem(false) // or the desktop's next change undoes the choice
+		root.SetTheme(root.Theme().WithScheme(s))
+	}
+	_, _ = followDesktop, choose
+}
+
 // Any function with the Icon signature is an icon: here a filled dot,
 // used for an "unsaved changes" marker.
 func ExampleIcon() {
@@ -252,4 +288,21 @@ func ExampleMatchStyler() {
 		ed.Restyle()
 	}
 	_ = widget.Column(find, widget.Grow(ed, 1))
+}
+
+// A code editor: edits go to its text buffer, which is also the cheap
+// way to read a large text back (Pos, Line, WriteTo).
+func ExampleNewCodeEditor() {
+	code := widget.NewCodeEditor()
+	code.UseTabs = true
+	code.SetText("func main() {\n\tprintln(\"hi\")\n}\n")
+	code.OnSelect = func(start, end int) {
+		p := code.Buffer().Pos(end)
+		fmt.Printf("Ln %d, Col %d\n", p.Line+1, p.Col+1)
+	}
+	code.Select(15, 15)
+	fmt.Println(code.Buffer().LineCount(), string(code.Buffer().Line(1)))
+	// Output:
+	// Ln 2, Col 2
+	// 4 	println("hi")
 }

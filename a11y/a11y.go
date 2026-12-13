@@ -34,23 +34,39 @@
 // presses. Other nodes' Expand and Collapse are not offered on macOS.
 // The disclosure command is untested on a Mac with VoiceOver (issue #9).
 //
+// # Opening and the context
+//
+// Open(ctx, opt) bounds only the opening with ctx, not the Adapter's
+// life. On Linux, opening dials the session bus, asks it for the
+// accessibility bus (which the desktop may take seconds to start),
+// dials that and registers the application; on macOS it only loads the
+// Objective-C runtime. If ctx is done before Open finishes, Open stops
+// waiting, undoes what it did (unregisters and closes the connections
+// it made) and returns an error wrapping ctx.Err(), so errors.Is(err,
+// context.Canceled) or errors.Is(err, context.DeadlineExceeded) holds;
+// that error never wraps ErrUnsupported, which keeps meaning "no
+// service here". A ctx already done makes every platform's Open return
+// that error at once, before doing anything. Once Open has returned an
+// Adapter, ctx no longer matters: cancelling it later does not close
+// the Adapter, which lives until Close.
+//
 // # When to use it
 //
-// Apps built with package widget need nothing from here: widget.Run
-// opens the adapter and keeps it up to date. Use a11y directly when the
+// Most apps never call Open: widget.Run, or widget.Access for an app's
+// own loop, connects and keeps the trees current. Use a11y directly when the
 // app draws its own interface with package window and gfx, and must
 // describe that interface to screen readers itself. It does not draw or
 // read input.
 //
 // # Quick start
 //
-//	ad, err := a11y.Open(a11y.Options{AppName: "Sketch", OnRequest: func(r a11y.Request) {
+//	ad, err := a11y.Open(ctx, &a11y.Options{AppName: "Sketch", OnRequest: func(r a11y.Request) {
 //		app.Post(myRequest{r}) // handle it on the UI goroutine
 //	},
 //		Native: nativeOf, // macOS only: func(win uint32) uintptr giving the window's NSView
 //	})
 //	if err != nil {
-//		return // ErrUnsupported or no accessibility bus: carry on without
+//		return // ErrUnsupported, no accessibility bus, or ctx done: carry on without
 //	}
 //	defer ad.Close()
 //	ad.Update(1, &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{
@@ -65,7 +81,12 @@
 package a11y
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime/debug"
 
 	"git.radon.win/radon/radui-go/gfx"
 )
@@ -301,25 +322,99 @@ type Request struct {
 	Start, End int
 }
 
-// Options configures Open.
+// Options configures Open. A nil *Options means the zero Options; Open
+// copies *Options, so the caller may change or reuse it afterwards.
 //
-// On Linux the zero Options work, with an empty application name and
-// requests dropped. On macOS Open fails with an error wrapping
-// ErrUnsupported unless Native is set.
+// On Linux the zero Options work, with requests dropped. On macOS Open
+// fails with an error wrapping ErrUnsupported unless Native is set.
 type Options struct {
-	// AppName is the application's name for screen readers; Toolkit and
-	// Version describe the toolkit.
+	// AppName is the application's name as assistive technologies show
+	// it. Empty means the base name of os.Args[0].
 	AppName string
-	Toolkit string // default "radui"
+	// Toolkit and Version describe the toolkit. Empty Toolkit means
+	// "radui"; empty Version means the radui-go module version from
+	// debug.ReadBuildInfo, or "" when unknown.
+	Toolkit string
 	Version string
-	// OnRequest receives requests, on the adapter's goroutine.
+	// OnRequest receives requests (press, set text, focus...). It runs
+	// on the adapter's goroutine on Linux and on the main thread on
+	// macOS; forward to the UI goroutine (window.App.Post). Nil drops
+	// requests.
+	//
+	// On every platform, OnRequest and OnActive must not call the
+	// adapter's Close or Remove, and must not block waiting for the
+	// goroutine that calls Close or Remove: on some platforms those
+	// wait for a callback that is running, so either would deadlock.
+	// This is a portability rule; the Linux adapter tolerates Remove
+	// from a callback today, but a portable app must not rely on it.
+	// Hand the request to the UI goroutine and return, for example
+	// with window.App.Post, which does not block.
 	OnRequest func(Request)
-	// OnActive, if set, is called (on the adapter's goroutine) when
-	// assistive technologies start or stop listening.
+	// OnActive, if set, is called when assistive technologies start or
+	// stop listening. On Linux it runs on one of the adapter's
+	// goroutines, which may not be the one OnRequest runs on, and may
+	// run at the same time as OnRequest; on macOS it runs on the main
+	// thread, from inside Active. The rule for OnRequest applies: do
+	// not call Close or Remove from it, and do not block waiting for
+	// the goroutine that calls them.
 	OnActive func(active bool)
 	// Native returns the platform's handle for window win, as
 	// window.Window.Native does, or 0 if there is none. macOS needs it
 	// (the adapter attaches each window's elements to its NSView); it
-	// is ignored elsewhere. Called from Update, on its goroutine.
+	// is ignored elsewhere. On macOS it is called from Update, Remove
+	// and Close, on the goroutine that calls them (the main thread).
 	Native func(win uint32) uintptr
+}
+
+// resolve returns a copy of *opt (the zero Options when opt is nil) with
+// the empty fields that have defaults filled in.
+func resolve(opt *Options) Options {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	if o.AppName == "" && len(os.Args) > 0 {
+		o.AppName = filepath.Base(os.Args[0])
+	}
+	if o.Toolkit == "" {
+		o.Toolkit = "radui"
+	}
+	if o.Version == "" {
+		o.Version = moduleVersion()
+	}
+	return o
+}
+
+// modulePath is the module whose version Options.Version defaults to.
+const modulePath = "git.radon.win/radon/radui-go"
+
+// moduleVersion returns radui-go's version from the build information,
+// or "" when it is unknown (a development build, or no build info).
+func moduleVersion() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	v := ""
+	if bi.Main.Path == modulePath {
+		v = bi.Main.Version
+	}
+	for _, d := range bi.Deps {
+		if d.Path == modulePath {
+			v = d.Version
+			if d.Replace != nil {
+				v = d.Replace.Version
+			}
+		}
+	}
+	if v == "(devel)" {
+		return ""
+	}
+	return v
+}
+
+// cancelled is Open's error when ctx is done before it finishes. It
+// wraps ctx.Err(), never ErrUnsupported.
+func cancelled(ctx context.Context) error {
+	return fmt.Errorf("a11y: open: %w", ctx.Err())
 }

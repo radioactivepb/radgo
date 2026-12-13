@@ -3,6 +3,7 @@
 package a11y
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -107,6 +108,11 @@ func (k *conn) read() {
 }
 
 func (k *conn) call(dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	return k.callCtx(context.Background(), dest, path, iface, member, sig, args...)
+}
+
+// callCtx is call that also gives up, with ctx.Err(), when ctx is done.
+func (k *conn) callCtx(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
 	ch := make(chan *dbus.Message, 1)
 	k.mu.Lock()
 	serial, err := k.c.CallValues(dest, path, iface, member, sig, false, args...)
@@ -125,12 +131,35 @@ func (k *conn) call(dest, path, iface, member, sig string, args ...any) ([]any, 
 			return nil, fmt.Errorf("a11y: %s.%s: %s", iface, member, m.ErrorName)
 		}
 		return m.Values()
-	case <-time.After(5 * time.Second):
+	case <-ctx.Done():
+		k.mu.Lock()
+		delete(k.replies, serial)
+		k.mu.Unlock()
+		return nil, ctx.Err()
+	case <-time.After(callTimeout):
 		k.mu.Lock()
 		delete(k.replies, serial)
 		k.mu.Unlock()
 		return nil, fmt.Errorf("a11y: %s.%s timed out", iface, member)
 	}
+}
+
+// callTimeout bounds the wait for each method call's reply. It is a
+// variable so tests can raise it.
+var callTimeout = 5 * time.Second
+
+// dialTimeout bounds each bus dial (connect and handshake together),
+// as radlib's dbus.DialAddr does when the context has no deadline.
+const dialTimeout = 2 * time.Second
+
+// dial connects to the bus at network, addr and says Hello, giving up
+// when ctx is done or after dialTimeout. The connection and its reader
+// are closed before it returns on failure; radlib's context watch may
+// still be finishing for a moment after.
+func dial(ctx context.Context, network, addr string) (*dbus.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	return dbus.DialContext(ctx, network, addr)
 }
 
 func (k *conn) close() {
@@ -143,60 +172,100 @@ func (k *conn) close() {
 // It fails with an error wrapping ErrUnsupported (test with errors.Is)
 // when there is no D-Bus session bus, no AT-SPI bus address, or the
 // registry refuses the application; the text after it says which. Carry
-// on without accessibility then. Open may take a while while the desktop
-// starts the accessibility service, and may run on any goroutine. The
-// adapter runs its own goroutines until Close; callbacks in o (OnRequest,
-// OnActive) run on them. o is copied; zero fields mean the defaults
-// listed in Options. The environment variable RADUI_A11Y forces
-// Active on (see the package doc).
-func Open(o Options) (*Adapter, error) {
-	if o.Toolkit == "" {
-		o.Toolkit = "radui"
+// on without accessibility then. Open may take a while as the desktop
+// starts the accessibility service, and may run on any goroutine.
+//
+// ctx bounds the opening only (see "Opening and the context" in the
+// package doc). When ctx is done before Open finishes, Open stops
+// waiting on the bus, unregisters the application if the registry had
+// already taken it, closes the connections it opened (their reader
+// goroutines end before Open returns, and a bus dial under way is
+// interrupted) and returns an error wrapping ctx.Err() and not
+// ErrUnsupported; nothing Open started outlives it, except that
+// radlib's watch on ctx during a dial may finish a moment later.
+// Cancelling ctx
+// after Open returned has no effect.
+//
+// The adapter runs its own goroutines until Close, one reading each
+// bus. Callbacks in opt run on them: OnRequest on the accessibility
+// bus's reader, OnActive on that one or on the session bus's reader,
+// so OnActive may run at the same time as OnRequest. A nil opt means
+// the zero Options; *opt is copied, and its zero fields mean the
+// defaults listed in Options. The environment variable RADUI_A11Y
+// forces Active on (see the package doc).
+func Open(ctx context.Context, opt *Options) (*Adapter, error) {
+	if ctx.Err() != nil {
+		return nil, cancelled(ctx)
 	}
-	a := &Adapter{o: o, windows: map[uint32]*window{}}
-	sc, err := dbus.Dial()
+	a := &Adapter{o: resolve(opt), windows: map[uint32]*window{}}
+	// fail undoes what was done so far (close is the teardown) and
+	// returns err, or the context's error when ctx is done: a failure
+	// caused by giving up is not "no service".
+	fail := func(close func(), err error) (*Adapter, error) {
+		if close != nil {
+			close()
+		}
+		// A socket deadline taken from ctx's deadline can fire
+		// before ctx's own timer marks it done; once the deadline has
+		// passed, wait for ctx so the error is ctx's, not "no
+		// service".
+		if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+			<-ctx.Done()
+		}
+		if ctx.Err() != nil {
+			return nil, cancelled(ctx)
+		}
+		return nil, err
+	}
+	network, address, err := dbus.SessionBusAddress()
+	var sc *dbus.Conn
+	if err == nil {
+		sc, err = dial(ctx, network, address)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+		return fail(nil, fmt.Errorf("%w: %v", ErrUnsupported, err))
 	}
 	a.session = newConn(sc, a.sessionMessage)
 	addr := os.Getenv("AT_SPI_BUS_ADDRESS")
 	if addr == "" {
-		vs, err := a.session.call("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "")
+		vs, err := a.session.callCtx(ctx, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "")
 		if err != nil || len(vs) != 1 {
-			a.session.close()
-			return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+			return fail(a.session.close, fmt.Errorf("%w: %v", ErrUnsupported, err))
 		}
 		addr, _ = vs[0].(string)
 	}
-	network, address, err := dbus.ParseAddress(addr)
+	network, address, err = dbus.ParseAddress(addr)
 	if err == nil {
 		var bc *dbus.Conn
-		if bc, err = dbus.DialAddr(network, address); err == nil {
+		if bc, err = dial(ctx, network, address); err == nil {
 			a.bus = newConn(bc, a.serve)
 		}
 	}
 	if err != nil {
-		a.session.close()
-		return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+		return fail(a.session.close, fmt.Errorf("%w: %v", ErrUnsupported, err))
 	}
-	vs, err := a.bus.call("org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Embed", "(so)",
+	vs, err := a.bus.callCtx(ctx, "org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Embed", "(so)",
 		[]any{a.bus.c.Name, rootPath})
 	if err != nil || len(vs) != 1 {
-		a.Close()
-		return nil, fmt.Errorf("%w: registering: %v", ErrUnsupported, err)
+		// Close also unembeds, in case the registry took the
+		// application before ctx was done.
+		return fail(a.Close, fmt.Errorf("%w: registering: %v", ErrUnsupported, err))
 	}
 	a.desktop, _ = vs[0].([]any)
 	if len(a.desktop) != 2 {
 		a.desktop = nullRef()
 	}
 	// Assistive technologies set org.a11y.Status; follow it.
-	a.session.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+	a.session.callCtx(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
 		"type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/a11y/bus'")
 	on := forcedActive()
 	for _, p := range []string{"IsEnabled", "ScreenReaderEnabled"} {
-		if vs, err := a.session.call("org.a11y.Bus", "/org/a11y/bus", ifProps, "Get", "ss", "org.a11y.Status", p); err == nil && len(vs) == 1 && vs[0] == true {
+		if vs, err := a.session.callCtx(ctx, "org.a11y.Bus", "/org/a11y/bus", ifProps, "Get", "ss", "org.a11y.Status", p); err == nil && len(vs) == 1 && vs[0] == true {
 			on = true
 		}
+	}
+	if ctx.Err() != nil {
+		return fail(a.Close, nil)
 	}
 	a.status.Store(on)
 	return a, nil
@@ -235,8 +304,9 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 // Close unregisters the application and closes its bus connections.
 // Only the first call does anything; later and concurrent calls return
 // once it is done. Do not call it from OnRequest or OnActive, which run
-// on the bus goroutine that Close waits for. Do not use the adapter
-// afterwards.
+// on the bus goroutine that Close waits for, and do not block those
+// callbacks waiting for the goroutine that calls Close (see
+// Options.OnRequest). Do not use the adapter afterwards.
 func (a *Adapter) Close() {
 	a.closeOnce.Do(func() {
 		if a.bus != nil {
@@ -307,6 +377,9 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 
 // Remove forgets window win and, while assistive technologies listen,
 // tells them the window is gone. A win that is not known is ignored.
+// Do not call it from OnRequest or OnActive: this adapter tolerates
+// that, but others wait in Remove for a running callback, so portable
+// apps must not (see Options.OnRequest).
 func (a *Adapter) Remove(win uint32) {
 	a.mu.Lock()
 	w := a.windows[win]

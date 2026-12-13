@@ -55,6 +55,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	l := NewList(0, nil)
 	t.List = *l
 	t.List.s.owner = &t.Base
+	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
 	t.List.s.onScroll = t.List.syncRows
 	t.PaintRow = t.paintRow
 	t.flatten()

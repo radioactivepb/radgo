@@ -1,6 +1,7 @@
 package a11y_test
 
 import (
+	"context"
 	"fmt"
 
 	"git.radon.win/radon/radui-go/a11y"
@@ -11,7 +12,7 @@ import (
 // its window as a Tree of Nodes and hands each new version to the
 // adapter; screen readers query it over AT-SPI.
 func Example() {
-	ad, err := a11y.Open(a11y.Options{
+	ad, err := a11y.Open(context.Background(), &a11y.Options{
 		AppName: "Sketch",
 		OnRequest: func(r a11y.Request) {
 			fmt.Println("assistive technology asked for", r.Kind, "on", r.Node)

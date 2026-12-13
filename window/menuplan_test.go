@@ -294,3 +294,122 @@ func TestSetMenuUnsupported(t *testing.T) {
 }
 
 type noMenuBackend struct{ backend }
+
+func TestPlanMenuBarRoles(t *testing.T) {
+	// A localised app marks its Edit, Window and Help menus by role: they
+	// get the standard items, and no English Edit or Window menu is added.
+	// "Edit" titled menus without the role are left alone once a menu has it.
+	menus := []MenuItem{
+		{Label: "Ablage", Submenu: []MenuItem{{Label: "Neu", ID: 1}}},
+		{Label: "Bearbeiten", Role: MenuRoleEdit, Submenu: []MenuItem{{Label: "Widerrufen", ID: 2}}},
+		{Label: "Edit", Submenu: []MenuItem{{Label: "Other", ID: 3}}},
+		{Label: "Fenster", Role: MenuRoleWindow, Submenu: []MenuItem{{Label: "Leiste", ID: 4}}},
+		{Label: "Hilfe", Role: MenuRoleHelp, Submenu: []MenuItem{{Label: "Handbuch", ID: 5, Role: MenuRoleHelp}}},
+	}
+	got := planMenuBar("X", menus)
+	checkPlan(t, got[1:], `
+Ablage
+  Neu app#1
+Bearbeiten
+  Widerrufen app#2
+  ---
+  Emoji & Symbols [" " ⌃⌘] emoji
+Edit
+  Other app#3
+Fenster (windows)
+  Minimize ["m" ⌘] minimize
+  Zoom zoom
+  Close ["w" ⌘] close
+  ---
+  Leiste app#4
+Hilfe (help)
+  Handbuch app#5
+`)
+
+	// Without roles the English titles are the fallback; a role on one
+	// menu doesn't stop the title match for another kind.
+	menus = []MenuItem{
+		{Label: "File", Submenu: []MenuItem{{Label: "New", ID: 1}}},
+		{Label: "Hilfe", Role: MenuRoleHelp, Submenu: []MenuItem{{Label: "Handbuch", ID: 2}}},
+		{Label: " edit ", Submenu: []MenuItem{{Label: "Undo", ID: 3}}},
+	}
+	checkPlan(t, planMenuBar("X", menus)[1:], `
+File
+  New app#1
+Window (windows)
+  Minimize ["m" ⌘] minimize
+  Zoom zoom
+  Close ["w" ⌘] close
+Hilfe (help)
+  Handbuch app#2
+ edit 
+  Undo app#3
+  ---
+  Emoji & Symbols [" " ⌃⌘] emoji
+`)
+}
+
+func TestPlanMenuBarAppOwned(t *testing.T) {
+	// Every app menu and item is marked, so menu_darwin.go turns off
+	// auto-enabling for menus that hold only submenu parents too.
+	menus := []MenuItem{{Label: "File", Submenu: []MenuItem{
+		{Label: "Recent", Disabled: true, Submenu: []MenuItem{{Label: "a", ID: 1}}},
+	}}}
+	bar := planMenuBar("X", menus)
+	file := bar[1]
+	if !file.app || !file.sub[0].app || !file.sub[0].disabled || !file.sub[0].sub[0].app {
+		t.Errorf("app marks: %+v", file)
+	}
+	for _, it := range bar[0].sub {
+		if it.app {
+			t.Errorf("standard item %q marked as the app's", it.title)
+		}
+	}
+}
+
+func TestAppKey(t *testing.T) {
+	cmd := func(k Key) Shortcut { return Shortcut{Mods: ModSuper, Key: k} }
+	menus := []MenuItem{
+		{Label: "File", Submenu: []MenuItem{
+			{Label: "Settings…", ID: 1, Role: MenuRoleSettings}, // gets Command-Comma from the plan
+			{Label: "Quit", ID: 2, Role: MenuRoleQuit},          // gets Command-Q from the plan
+		}},
+		{Label: "Edit", Submenu: []MenuItem{
+			{Label: "Undo", ID: 3, Shortcut: cmd(KeyZ)},
+			{Label: "Redo", ID: 4, Shortcut: Shortcut{Mods: ModSuper | ModShift, Key: KeyZ}},
+			{Label: "Copy", ID: 5, Shortcut: cmd(KeyC), Disabled: true},
+			{Label: "More", Submenu: []MenuItem{{Label: "Bang", ID: 6, Shortcut: Shortcut{Mods: ModSuper | ModShift, Key: Key1}}}},
+			{Label: "Pad", ID: 7, Shortcut: cmd(KeyKPAdd)},
+		}},
+	}
+	plan := planMenuBar("X", menus)
+	tests := []struct {
+		name  string
+		key   Key
+		mods  Mods
+		chars string
+		flags uint64
+		want  bool
+	}{
+		{"Command-Z", KeyZ, ModSuper, "z", nsCommand, true},
+		{"Command-Z with Caps Lock", KeyZ, ModSuper | ModCapsLock, "z", nsCommand | 1<<16, true},
+		{"Shift-Command-Z", KeyZ, ModSuper | ModShift, "Z", nsCommand | nsShift, true},
+		{"disabled Command-C", KeyC, ModSuper, "c", nsCommand, true},
+		{"Shift-Command-1 by key", Key1, ModSuper | ModShift, "!", nsCommand | nsShift, true},
+		{"layout: chars match, key differs", KeyY, ModSuper, "z", nsCommand, true},
+		{"Option-Command-Z", KeyZ, ModSuper | ModAlt, "z", nsCommand | nsOption, false},
+		{"Command-X", KeyX, ModSuper, "x", nsCommand, false},
+		{"plan's Command-Comma", KeyComma, ModSuper, ",", nsCommand, false},
+		{"plan's Command-Q", KeyQ, ModSuper, "q", nsCommand, false},
+		{"standard Command-H", KeyH, ModSuper, "h", nsCommand, false},
+		{"keypad item has no key equivalent", KeyKPAdd, ModSuper, "+", nsCommand, false},
+	}
+	for _, tt := range tests {
+		if got := appKey(plan, tt.key, tt.mods, tt.chars, tt.flags); got != tt.want {
+			t.Errorf("%s: appKey = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if appKey(planMenuBar("X", nil), KeyQ, ModSuper, "q", nsCommand) {
+		t.Error("standard Quit counted as an app key")
+	}
+}

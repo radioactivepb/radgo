@@ -11,10 +11,14 @@ type MenuItem struct {
 	// ID is reported in the MenuEvent sent when the item is chosen. The
 	// caller picks the numbers; give each item its own.
 	ID int
-	// Shortcut is the item's key equivalent, shown beside it and, on
-	// macOS, chosen by its keys when they are held with Command. The zero
-	// Shortcut is none. Shortcuts the platform's menus can't show (keypad
-	// keys) are left off.
+	// Shortcut is the item's key equivalent, shown beside it. Pressing
+	// its keys does not choose the item: they arrive as a KeyEvent like
+	// any other key, so the focused part of the window sees them first
+	// (Command-C in a text field copies even when an Edit menu item has
+	// Command-C), and the app runs the item when nothing else used them
+	// (Shortcut.Match; widget.MenuBar does this). The zero Shortcut is
+	// none. Shortcuts the platform's menus can't show (keypad keys) are
+	// left off.
 	Shortcut Shortcut
 	// Disabled items are shown greyed and can't be chosen.
 	Disabled bool
@@ -34,9 +38,21 @@ type MenuItem struct {
 // for. On macOS the items with a role move to the application menu (the
 // one named after the app): MenuRoleAbout replaces the standard "About"
 // item, MenuRoleSettings items go below it (the first gets Command-Comma
-// when it has no Shortcut), and MenuRoleQuit replaces the standard Quit item's
-// action, so Command-Q reports the item's ID instead of closing every
-// window. Where menus are drawn in the window, roles change nothing.
+// when it has no Shortcut), and MenuRoleQuit replaces the standard Quit
+// item, so choosing it reports the item's ID instead of closing every
+// window. A Settings or Quit item without a Shortcut gets Command-Comma
+// or Command-Q, and those keys choose it like a click (a MenuEvent);
+// a Shortcut of the app's own is a KeyEvent, as everywhere.
+//
+// MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top-level items
+// (the menus themselves) and mark the app's Edit, Window and Help menus
+// whatever their titles, so a localised "Bearbeiten" menu gets the
+// standard Edit items instead of a second, English "Edit" menu beside
+// it. Menus with none of these roles are recognised by their English
+// titles "Edit", "Window" and "Help" as a fallback; a role wins over a
+// title. On items inside a menu these three roles change nothing.
+//
+// Where menus are drawn in the window, roles change nothing.
 type MenuRole uint8
 
 // The menu roles; see MenuRole.
@@ -45,6 +61,9 @@ const (
 	MenuRoleAbout
 	MenuRoleSettings
 	MenuRoleQuit
+	MenuRoleEdit   // top level: the app's Edit menu
+	MenuRoleWindow // top level: the app's Window menu
+	MenuRoleHelp   // top level: the app's Help menu
 )
 
 // MenuEvent reports that the user chose the item with ID from the menus
@@ -62,28 +81,36 @@ func (e MenuEvent) Target() *Window { return e.Window }
 // system's menu bar.
 type menuBackend interface {
 	// setMenu sets the menus of w (nil for none) and reports whether
-	// the system shows them.
+	// the system has a native menu bar.
 	setMenu(w *Window, menus []MenuItem) bool
 }
 
 // SetMenu makes menus the window's native menus and reports whether the
-// platform shows them; it returns false, and does nothing, where it has
-// no native menu bar (everywhere but macOS for now). Each top-level item
-// is a menu: its Label is the title and its Submenu the items. Choosing
-// an item sends a MenuEvent with its ID.
+// platform has a native menu bar; it returns false, and does nothing,
+// where it has none (everywhere but macOS for now). A true result does
+// not mean the menus are showing right now: on macOS another window's
+// may be. Each top-level item is a menu: its Label is the title (give
+// each a non-empty, distinct title; an empty one makes an invisible
+// menu) and its Submenu the items. Choosing an item with the mouse sends
+// a MenuEvent with its ID; its Shortcut arrives as a KeyEvent (see
+// MenuItem.Shortcut).
 //
 // On macOS the menus go into the system menu bar while the window (or a
 // popup of it) is the key window, after the application menu (About,
 // Settings, Services, Hide, Hide Others, Show All and Quit) and with
-// the standard Edit and Window menus kept: a menu titled "Edit" gets the
-// Emoji & Symbols item, one titled "Window" the Minimize, Zoom and Close
-// items and the window list, and one titled "Help" the help search; when
-// there is no "Edit" or "Window" menu the standard one is added (Edit
-// after the first menu, Window before "Help" or at the end). A standard
-// item whose key equivalent one of menus' items also uses gives the key
-// up to that item. When another window is key the menus stay until a
-// window with menus of its own takes over; nil or empty menus give the
-// window none, and closing it removes them.
+// the standard Edit and Window menus kept: the Edit menu (MenuRoleEdit,
+// else the menu titled "Edit") gets the Emoji & Symbols item, the Window
+// menu (MenuRoleWindow or "Window") the Minimize, Zoom and Close items
+// and the window list, and the Help menu (MenuRoleHelp or "Help") the
+// help search; when there is no Edit or Window menu the standard one is
+// added (Edit after the first menu, Window before Help or at the end). A
+// standard item whose key equivalent one of menus' items also uses gives
+// the key up to that item. The standard items' and menus' titles are
+// English for now. When another window is key the menus stay until a
+// window with menus of its own takes over, and while no window is key
+// the bar shows those of a window that has some; nil or empty menus give
+// the window none, and closing it removes them. While a native file
+// dialog is open the app's items (and Quit and Close) are disabled.
 //
 // Call SetMenu again to change the menus, also to enable, disable,
 // check or uncheck items: when only those (and labels) change, the

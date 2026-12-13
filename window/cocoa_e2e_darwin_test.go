@@ -827,22 +827,52 @@ func TestCocoaMenuE2E(t *testing.T) {
 			t.Error("enable did not update the item in place")
 		}
 
+		// A native file dialog disables the app's items, Quit and Close
+		// included, and gives them back their own state afterwards.
+		cw.b.menus.setModal(true)
+		appMenu := bar.Send("itemAtIndex:", 0).Send("submenu")
+		quit := appMenu.Send("itemAtIndex:", appMenu.SendUint("numberOfItems")-1)
+		if item(0).SendBool("isEnabled") || quit.SendBool("isEnabled") {
+			t.Error("modal: app item or Quit still enabled")
+		}
+		menus[0].Submenu[1].Disabled = true
+		w.SetMenu(menus)
+		cw.b.menus.setModal(false)
+		if !item(0).SendBool("isEnabled") || item(1).SendBool("isEnabled") || !quit.SendBool("isEnabled") {
+			t.Error("after modal: states not restored")
+		}
+
 		num := int(cw.win.SendUint("windowNumber"))
 		if w.Focused() {
+			// The app items' key equivalents are only shown: the keys
+			// arrive as KeyEvents, so a focused widget sees them first
+			// (issue #94 review, finding 1), and choose nothing.
 			postKey(num, true, 0x2D, darwin.FlagCommand, "n") // N
 			postKey(num, false, 0x2D, darwin.FlagCommand, "n")
-			if e, ok := find[MenuEvent](pump(a, 200*time.Millisecond)); !ok || e.ID != 1 {
-				t.Errorf("Command-N: %+v, %v", e, ok)
+			evs := pump(a, 200*time.Millisecond)
+			if e, ok := find[MenuEvent](evs); ok {
+				t.Errorf("Command-N chose the menu item: %+v", e)
 			}
-			// The Quit role takes Command-Q: a MenuEvent, no CloseEvent.
+			if k, ok := find[KeyEvent](evs); !ok || k.Key != KeyN || !k.Pressed || k.Mods&^ModCapsLock != ModSuper {
+				t.Errorf("Command-N: key event %+v, %v", k, ok)
+			}
+			// The Quit role item has no Shortcut, so it gets Command-Q,
+			// which chooses it natively: a MenuEvent, no CloseEvent.
 			postKey(num, true, 0x0C, darwin.FlagCommand, "q") // Q
 			postKey(num, false, 0x0C, darwin.FlagCommand, "q")
-			evs := pump(a, 200*time.Millisecond)
+			evs = pump(a, 200*time.Millisecond)
 			if e, ok := find[MenuEvent](evs); !ok || e.ID != 3 {
 				t.Errorf("Command-Q: %+v, %v", e, ok)
 			}
 			if _, ok := find[CloseEvent](evs); ok {
 				t.Error("Command-Q with a Quit item closed the window")
+			}
+			// A standard item's key equivalent still works natively:
+			// Command-W (no app item has it) closes through the menu.
+			postKey(num, true, 0x0D, darwin.FlagCommand, "w")
+			postKey(num, false, 0x0D, darwin.FlagCommand, "w")
+			if c, ok := find[CloseEvent](pump(a, 200*time.Millisecond)); !ok || c.Window != w {
+				t.Errorf("Command-W: close event %v", ok)
 			}
 		} else {
 			t.Log("window did not become key; key equivalents skipped")

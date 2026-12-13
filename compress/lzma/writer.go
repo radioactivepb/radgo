@@ -5,7 +5,15 @@ import (
 	"errors"
 	"io"
 	"math/bits"
+	"strconv"
 )
+
+// maxDict32 is the largest dictionary the encoder accepts on 32-bit
+// platforms. The encoder needs about 9 times the dictionary size, so 32 MiB
+// is about 300 MiB, which still fits the 2 GiB address space of windows/386
+// with room to spare; 64 MiB (level 9) needs about 580 MiB in a single
+// 512 MiB block, which can fail with "out of memory" (#186).
+const maxDict32 = 32 << 20
 
 // WriterOptions configure the encoders. The zero value means level 6.
 type WriterOptions struct {
@@ -17,7 +25,10 @@ type WriterOptions struct {
 	// under 4 KiB are raised to 4 KiB; over 1 GiB is an error. The
 	// encoder needs about 9 times this much memory, plus up to about
 	// 5 MiB of hash tables and buffers (10 to 12 times in all for the 1
-	// to 4 MiB dictionaries of levels 1 to 4).
+	// to 4 MiB dictionaries of levels 1 to 4). On 32-bit platforms the
+	// level's dictionary is limited to 32 MiB (level 9 uses 32 MiB there
+	// instead of 64 MiB) and an explicit DictSize over 32 MiB is an error
+	// rather than an out-of-memory crash.
 	DictSize uint32
 	// LC, LP and PB override the literal context bits (default 3), literal
 	// position bits (0) and position bits (2) when SetLCLPPB is true. For
@@ -47,8 +58,14 @@ func (o *WriterOptions) resolve() (Props, levelParams, error) {
 	if opt.SetLCLPPB {
 		p.LC, p.LP, p.PB = opt.LC, opt.LP, opt.PB
 	}
+	if strconv.IntSize == 32 && p.DictSize > maxDict32 {
+		p.DictSize = maxDict32
+	}
 	if opt.DictSize != 0 {
 		p.DictSize = opt.DictSize
+		if strconv.IntSize == 32 && p.DictSize > maxDict32 {
+			return Props{}, levelParams{}, errors.New("lzma: dictionary larger than 32 MiB on a 32-bit platform")
+		}
 	}
 	if p.DictSize < 4096 {
 		p.DictSize = 4096

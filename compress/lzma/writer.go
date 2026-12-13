@@ -5,15 +5,13 @@ import (
 	"errors"
 	"io"
 	"math/bits"
-	"strconv"
+
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
 )
 
 // maxDict32 is the largest dictionary the encoder accepts on 32-bit
-// platforms. The encoder needs about 9 times the dictionary size, so 32 MiB
-// is about 300 MiB, which still fits the 2 GiB address space of windows/386
-// with room to spare; 64 MiB (level 9) needs about 580 MiB in a single
-// 512 MiB block, which can fail with "out of memory" (#186).
-const maxDict32 = 32 << 20
+// platforms (see lzmaopt.MaxDict32).
+const maxDict32 = lzmaopt.MaxDict32
 
 // WriterOptions configure the encoders. The zero value means level 6.
 type WriterOptions struct {
@@ -41,42 +39,20 @@ type WriterOptions struct {
 	Size int64
 }
 
-func (o *WriterOptions) resolve() (Props, levelParams, error) {
+func (o *WriterOptions) resolve(lzma2 bool) (Props, levelParams, error) {
 	var opt WriterOptions
 	if o != nil {
 		opt = *o
 	}
-	lvl := opt.Level
-	if lvl == 0 {
-		lvl = 6
+	r, err := lzmaopt.Resolve(lzmaopt.Options{
+		Level: opt.Level, DictSize: opt.DictSize,
+		LC: opt.LC, LP: opt.LP, PB: opt.PB, SetLCLPPB: opt.SetLCLPPB,
+		LZMA2: lzma2,
+	})
+	if err != nil {
+		return Props{}, levelParams{}, err
 	}
-	if lvl < 1 || lvl > 9 {
-		return Props{}, levelParams{}, errors.New("lzma: level must be 1 to 9")
-	}
-	lp := levels[lvl]
-	p := Props{LC: 3, LP: 0, PB: 2, DictSize: lp.dict}
-	if opt.SetLCLPPB {
-		p.LC, p.LP, p.PB = opt.LC, opt.LP, opt.PB
-	}
-	if strconv.IntSize == 32 && p.DictSize > maxDict32 {
-		p.DictSize = maxDict32
-	}
-	if opt.DictSize != 0 {
-		p.DictSize = opt.DictSize
-		if strconv.IntSize == 32 && p.DictSize > maxDict32 {
-			return Props{}, levelParams{}, errors.New("lzma: dictionary larger than 32 MiB on a 32-bit platform")
-		}
-	}
-	if p.DictSize < 4096 {
-		p.DictSize = 4096
-	}
-	if p.DictSize > 1<<30 {
-		return Props{}, levelParams{}, errors.New("lzma: dictionary larger than 1 GiB")
-	}
-	if !p.valid() {
-		return Props{}, levelParams{}, ErrProps
-	}
-	return p, lp, nil
+	return Props{LC: r.LC, LP: r.LP, PB: r.PB, DictSize: r.DictSize}, levels[r.Level], nil
 }
 
 // Writer compresses to LZMA or LZMA2.
@@ -99,12 +75,9 @@ type Writer struct {
 var errClosed = errors.New("lzma: writer is closed")
 
 func newWriter(w io.Writer, o *WriterOptions, lzma2 bool) (*Writer, error) {
-	p, lp, err := o.resolve()
+	p, lp, err := o.resolve(lzma2)
 	if err != nil {
 		return nil, err
-	}
-	if lzma2 && p.LC+p.LP > 4 {
-		return nil, ErrProps
 	}
 	z := &Writer{w: w, lzma2: lzma2, size: -1}
 	hashBits := uint(bits.Len32(p.DictSize)) - 1

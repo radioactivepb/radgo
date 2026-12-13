@@ -12,6 +12,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
 	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
@@ -275,16 +276,26 @@ func FuzzRoundTrip(f *testing.F) {
 }
 
 func TestDictLimit32(t *testing.T) {
-	_, _, err := (&WriterOptions{DictSize: 64 << 20}).resolve()
+	_, _, err := (&WriterOptions{DictSize: 64 << 20}).resolve(false)
 	if strconv.IntSize == 32 {
 		if err == nil {
 			t.Fatal("64 MiB dictionary accepted on 32-bit")
 		}
-		p, _, err := (&WriterOptions{Level: 9}).resolve()
+		p, _, err := (&WriterOptions{Level: 9}).resolve(false)
 		if err != nil || p.DictSize != maxDict32 {
 			t.Fatalf("level 9 on 32-bit: %v %d", err, p.DictSize)
 		}
 	} else if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The options check in internal/lzmaopt carries its own copy of the level
+// dictionary sizes; it must agree with the encoder's level table.
+func TestLevelDictMatchesLzmaopt(t *testing.T) {
+	for i := 1; i <= 9; i++ {
+		if levels[i].dict != lzmaopt.LevelDict[i] {
+			t.Errorf("level %d: dict %d here, %d in lzmaopt", i, levels[i].dict, lzmaopt.LevelDict[i])
+		}
 	}
 }

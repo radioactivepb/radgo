@@ -2,11 +2,6 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
-## v1.2.0
-
-- auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries per recipient, like Verify (#206).
-- auth/oidc: RemoteKeySet runs one JWKS fetch at a time without holding its lock; waiters honour their own ctx, and a fetch cancelled by its caller's ctx no longer starts the MinRefresh back-off (#207).
-
 ## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
 
 1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).
@@ -35,6 +30,12 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- #206 auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries
+  per recipient, like Verify. Behaviour change: Decrypt of a token without kid against a KeySet with more than 16
+  fitting keys now fails with ErrTooLarge.
+- #207 auth/oidc: RemoteKeySet runs one JWKS fetch at a time, detached from the caller's ctx (bounded by Client.Timeout
+  or new `DefaultFetchTimeout`, 30 s); callers wait only until their ctx is done. An expired cache is served at once
+  while it refreshes in the background (behaviour change: before, the caller waited for the refresh).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

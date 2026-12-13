@@ -13,6 +13,8 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 6. **Docs:** this file is for halted work plus this short section. TASKS.md is retired.
 7. **Lead handoff at about 350K tokens of context** (Josh, 2026-12-10). Keep this file current during a sprint, not only at handoff.
 
+**Current state (2026-12-12 ~11 PM CT, 1.0 lead): both 1.0s are out. Work is paused.** radlib-go v1.0.0 is on e7df09a and radui-go v1.0.0 on e1c8bd8 (release page created, milestone v1.0.0 closed, #7/#9 and the six unapproved RadTerm PRs #66 #41 #44 #46 #42 #45 plus issues #36/#64 moved to v1.1.0). Per Josh's plan (PLAN.md "Plan after 1.0"), no 1.1 work on radlib or radui starts until his real-machine testing notes arrive; then 1.1, a team-built sample app, and 2.0 API milestones from his feedback. Open follow-ups when work resumes: radui #78-#81 (security Low), radlib #182 (font/color Extents cost), the six RadTerm PRs (review comments posted; #42 goes to a new Experimental package), radui desk/* Windows branches (waiting on Josh's Windows test). Security report: release/sec-v100-audit.md.
+
 Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.1, v1.0.0, v1.1.0), [radui-go](https://git.radon.win/radon/radui-go/milestones) (v0.5.1, v1.0.0, v1.1.0). Tags (v0.5.1, v1.0.0) need Josh's explicit yes. Josh wants radlib and radui 1.0 together; the plan is in `release/v1.0.0-plan.md` (same file in both repos).
 
 **State (project lead, 2026-12-12 about 10 AM CT):** CI freeze lifted (Josh, 9:29 AM CT) after main went green. Keep `-race` jobs to one or two per runner host, and batch merges into one push so runs don't stack.

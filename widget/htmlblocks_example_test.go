@@ -1,0 +1,33 @@
+package widget_test
+
+import (
+	"fmt"
+	"image"
+	"net/url"
+
+	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radui-go/widget"
+)
+
+// HTMLBlocks shows a feed item's HTML; pictures load in the background
+// and appear when they arrive.
+func ExampleHTMLBlocks() {
+	base, _ := url.Parse("https://example.com/posts/1")
+	doc := html.ParseString(`<h2>News</h2><p>Read <a href="/more">more</a>.</p><img src="pic.jpg" alt="A picture">`)
+	view := widget.NewDocView()
+	view.OnLink = func(target any) { fmt.Println("open", target) }
+	view.LoadImageAsync = func(src any, done func(image.Image)) {
+		go func() {
+			// Fetch src (a string) here, then hand over the picture, or
+			// nil to keep the alternative text.
+			done(nil)
+		}()
+	}
+	view.SetBlocks(widget.HTMLBlocks(doc, &widget.HTMLOptions{Base: base}))
+	for _, b := range view.Blocks() {
+		if b.Kind == widget.BlockImage {
+			fmt.Println("image", b.Image)
+		}
+	}
+	// Output: image https://example.com/posts/pic.jpg
+}

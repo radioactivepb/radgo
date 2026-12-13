@@ -344,7 +344,8 @@ func HasVar(vs []css.Value) bool {
 // parse time: a CSS-wide keyword, a value containing var() (checked
 // after substitution), any value for a custom property (--*), or a
 // value matching the property's grammar. Unknown properties are
-// invalid.
+// invalid, and so is a value whose match runs out of the
+// [DefaultMaxSteps] budget.
 func (r *Registry) Valid(name string, vs []css.Value) bool {
 	if strings.HasPrefix(name, "--") {
 		return true

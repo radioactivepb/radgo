@@ -15,6 +15,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -31,7 +32,21 @@ import (
 const appID = "win.radon.Notes"
 
 // trayPollEvery is how often the tray's clicks are collected.
-const trayPollEvery = 50 * time.Millisecond
+const trayPollEvery = 100 * time.Millisecond
+
+// pollRepeatedly calls poll every d using after (Root.After's shape: it
+// schedules fn once and returns a cancel func) and re-arms after each
+// call. The returned stop cancels the timer pending at that moment.
+func pollRepeatedly(after func(time.Duration, func()) func(), d time.Duration, poll func()) (stop func()) {
+	var cancel func()
+	var tick func()
+	tick = func() {
+		poll()
+		cancel = after(d, tick)
+	}
+	cancel = after(d, tick)
+	return func() { cancel() }
+}
 
 func main() {
 	dir := flag.String("dir", "", "notes folder (default from settings, else Documents/Notes)")
@@ -142,17 +157,14 @@ func main() {
 		})
 		if err == nil {
 			defer t.Close()
-			// Menu clicks reach OnClick only through Poll (macOS); it
-			// is a no-op elsewhere. Poll from a repeating timer on the
-			// UI goroutine and stop it when the window closes.
-			var stopPoll func()
-			var tick func()
-			tick = func() {
-				t.Poll()
-				stopPoll = root.After(trayPollEvery, tick)
+			// Menu clicks reach OnClick only through Poll, and only on
+			// macOS (it is a no-op elsewhere, so no timer there). Poll
+			// from a repeating timer on the UI goroutine; it is
+			// cancelled when Run returns.
+			if runtime.GOOS == "darwin" {
+				stop := pollRepeatedly(root.After, trayPollEvery, t.Poll)
+				defer stop()
 			}
-			stopPoll = root.After(trayPollEvery, tick)
-			defer func() { stopPoll() }()
 		}
 	}
 

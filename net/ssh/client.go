@@ -384,7 +384,8 @@ type Channel struct {
 	stdout     []byte
 	stderr     []byte
 	eof        bool
-	closed     bool
+	closed     bool // CLOSE sent to the peer
+	userClosed bool // Close was called: Read and Wait stop waiting
 	exitStatus int
 	exitSet    bool
 	exitSignal string
@@ -578,6 +579,9 @@ func (c *Client) OpenSession() (*Channel, error) {
 // OpenSessionContext is OpenSession with a context that can abort the
 // wait for the server's reply. If ctx ends first it returns ctx.Err(),
 // and a channel the server opens afterwards is closed again at once.
+// Sending the open request is a blocking write that ctx does not
+// interrupt: on a connection stuck writing, OpenSessionContext can
+// outlast ctx.
 func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error) {
 	c.mu.Lock()
 	if c.err != nil {
@@ -636,6 +640,9 @@ func (ch *Channel) Exec(cmd string) error { return ch.ExecContext(context.Backgr
 // ExecContext is Exec with a context that can abort the wait for the
 // server's reply. If ctx ends first, the command may or may not have
 // started, so ExecContext closes the channel and returns ctx.Err().
+// Sending the request, and the CHANNEL_CLOSE after a cancel, are
+// blocking writes that ctx does not interrupt: on a connection stuck
+// writing, ExecContext can outlast ctx.
 func (ch *Channel) ExecContext(ctx context.Context, cmd string) error {
 	return ch.request(ctx, "exec", buf(nil).str(cmd))
 }
@@ -698,8 +705,11 @@ func (ch *Channel) read(ctx context.Context, p []byte, stderr bool) (int, error)
 	if stderr {
 		src = &ch.stderr
 	}
-	if err := ch.waitCtx(ctx, func() bool { return len(*src) > 0 || ch.eof || ch.err != nil }); err != nil {
+	if err := ch.waitCtx(ctx, func() bool { return len(*src) > 0 || ch.eof || ch.err != nil || ch.userClosed }); err != nil {
 		return 0, err
+	}
+	if ch.userClosed {
+		return 0, net.ErrClosed
 	}
 	if len(*src) == 0 {
 		if ch.eof {
@@ -758,9 +768,15 @@ func (ch *Channel) CloseWrite() error {
 	return ch.c.t.write(buf{msgChannelEOF}.u32(ch.remote))
 }
 
-// Close closes the channel.
+// Close closes the channel. It wakes any Read, Stderr read or Wait
+// blocked on the channel at once, without waiting for the peer to answer:
+// from then on Read returns net.ErrClosed, and Wait returns the exit
+// status if one has arrived, else -1 and net.ErrClosed. The CLOSE message
+// itself is a blocking write to the connection.
 func (ch *Channel) Close() error {
 	ch.mu.Lock()
+	ch.userClosed = true
+	ch.cond.Broadcast()
 	if ch.closed {
 		ch.mu.Unlock()
 		return nil
@@ -772,7 +788,7 @@ func (ch *Channel) Close() error {
 }
 
 // Wait waits for the channel to close and returns the exit status (-1 if
-// none was sent).
+// none was sent). A Close from this side ends the wait (see Close).
 func (ch *Channel) Wait() (int, error) {
 	return ch.WaitContext(context.Background())
 }
@@ -782,13 +798,16 @@ func (ch *Channel) Wait() (int, error) {
 func (ch *Channel) WaitContext(ctx context.Context) (int, error) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
-	if err := ch.waitCtx(ctx, func() bool { return ch.eof || ch.err != nil }); err != nil {
+	if err := ch.waitCtx(ctx, func() bool { return ch.eof || ch.err != nil || ch.userClosed }); err != nil {
 		return -1, err
 	}
 	if err := ch.waitCtx(ctx, func() bool { return ch.exitSet || ch.err != nil || ch.closed }); err != nil {
 		return -1, err
 	}
 	if !ch.exitSet {
+		if ch.err == nil && ch.userClosed {
+			return -1, net.ErrClosed
+		}
 		return -1, ch.err
 	}
 	return ch.exitStatus, nil

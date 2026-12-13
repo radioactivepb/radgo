@@ -29,7 +29,8 @@ type Font struct {
 	shapeOnce sync.Once
 	shaper    *shape.Font // OpenType shaping plans, made on first use
 
-	col *fontcolor.Font // colour glyphs, nil for a font without any
+	col     *fontcolor.Font // colour glyphs, nil for a font without any
+	bitmaps bitmapCache     // decoded bitmap colour glyphs
 }
 
 // shapeFont returns the font's shaper.

@@ -63,7 +63,7 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 	old := c.m
 	next := make(map[string]paraEntry, len(old)+1)
 	pl := &paraLayout{Text: s}
-	gap, spacing := f.Metrics().LineGap, o.LineSpacing
+	spacing := o.LineSpacing
 	if spacing <= 0 {
 		spacing = 1
 	}
@@ -101,14 +101,17 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 		if n := len(pl.paras); n > 0 {
 			// Space the paragraphs as one layout spaces its lines: the
 			// previous paragraph's last baseline, then its descent, the
-			// face's line gap and this one's ascent, times the line
-			// spacing. Stacking paragraph heights instead lost the line
-			// gap (and the spacing) between paragraphs, so fonts with a
-			// line gap, such as macOS's, put every paragraph after the
-			// first too high (#82).
+			// larger line gap of the two lines' faces and this one's
+			// ascent, times the line spacing. Stacking paragraph heights
+			// instead lost the line gap (and the spacing) between
+			// paragraphs, so fonts with a line gap, such as macOS's, put
+			// every paragraph after the first too high (#82); taking the
+			// base face's gap for styled lines spaced them unlike one
+			// rich layout (#103).
 			prev := pl.paras[n-1]
 			last := prev.lay.Lines[len(prev.lay.Lines)-1]
 			first := lay.Lines[0]
+			gap := max(last.LineGap, first.LineGap)
 			y = prev.y + last.Y + (last.Descent+gap+first.Ascent)*spacing - first.Y
 		}
 		pl.paras = append(pl.paras, paraBox{paraEntry: e, start: start, y: y})

@@ -45,8 +45,12 @@ type Line struct {
 	Y               float64 // baseline, from the top of the layout
 	Width           float64 // advance width without trailing white space
 	Ascent, Descent float64
-	Start, End      int  // byte range of the line in Layout.Text, line separator included
-	RTL             bool // the paragraph is right to left
+	// LineGap is the extra space the line's faces ask for between
+	// lines (the largest Metrics.LineGap among them). The gap between
+	// two lines is the larger of their LineGaps, before Options.LineSpacing.
+	LineGap    float64
+	Start, End int  // byte range of the line in Layout.Text, line separator included
+	RTL        bool // the paragraph is right to left
 }
 
 // Layout is text broken into lines and shaped, ready to draw or measure.
@@ -96,7 +100,7 @@ func (f *Face) Layout(s string, o Options) *Layout {
 	y := 0.0
 	pi := 0 // paragraph of the current line; lines and paragraphs both run forward
 	for i, se := range lines {
-		ln := Line{Start: se[0], End: se[1], Ascent: m.Ascent, Descent: m.Descent}
+		ln := Line{Start: se[0], End: se[1], Ascent: m.Ascent, Descent: m.Descent, LineGap: m.LineGap}
 		for pi+1 < len(paras) && se[0] >= paras[pi].End {
 			pi++
 		}

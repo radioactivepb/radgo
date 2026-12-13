@@ -262,6 +262,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 			y += (prev.Descent + max(gap, prevGap) + ln.Ascent) * spacing
 		}
 		prevGap = gap
+		ln.LineGap = gap
 		ln.Y = y
 		l.Width = max(l.Width, ln.Width)
 		l.Lines = append(l.Lines, ln)

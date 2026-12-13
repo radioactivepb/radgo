@@ -1113,6 +1113,7 @@ GOARCH=386 go test -short ./...
 ```
 
 Everything is checked on linux/amd64, tested with `GOARCH=386 go test -short`, and vetted for arm64 and darwin. 32-bit and 64-bit targets are supported.
+The 386 tests of `sys/ffi/dynlink` need 32-bit glibc with `/lib/ld-linux.so.2` (Debian/Ubuntu: `dpkg --add-architecture i386 && apt-get install libc6:i386`); without it they skip with that message.
 `-race` needs cgo and is not used.
 
 How each area was verified beyond its unit tests:

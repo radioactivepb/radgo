@@ -4,6 +4,8 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 
 ## Start here
 
+**Released (2026-12-13, 2:10 PM CT, Josh's yes): radlib v1.1.0 (460f64b) and radui v1.1.0 (8d8d2b4, requires radlib v1.1.0), release pages made, v1.1.0 milestones closed.** Open leftovers moved: Josh's machine checks (radlib #185 #50; radui #61 #81 #109 #85) to new milestone v1.1.1 (radlib 48, radui 49); app/RadTerm PRs, radui #64 #36 to v1.2.0. Next: v1.1.1 from Josh's runs of /mnt/project-files/testing/v1.1-needs-josh-testing.md, then v1.2.0. The block below is the pre-tag state.
+
 **Current state (2026-12-13 afternoon, after the wave 2, #205 and API-review merges; docs batch by engineer-release).** Josh (9:20 AM CT): ship 1.1 today, fully stable; do everything that doesn't need him and keep one list of his real-machine checks. Scope (Josh-approved): bug fixes and small additive API on v1.1.0 (radlib milestone 11, radui 14); big features on v1.2.0 (radlib 44, radui 45); breaking items on v2.0.0 (radlib 42, radui 43). Standing (Josh, 2026-12-13): one real-machine run per OS on his machines (MacBook Air M-series, Windows 11 ARM Lenovo 83ED, Fedora 45 KDE Plasma Wayland x86-64) counts for that OS; GNOME and X11 are never tested by him.
 
 - **Tags out:** radlib v1.0.1 (98e23be) and radui v1.0.1 (7f61578).

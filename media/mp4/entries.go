@@ -147,10 +147,14 @@ func parseStsd(t *media.Track, p []byte) error {
 		t.Color.FullRange = c[10]&0x80 != 0
 	}
 	if pa := find(cs, "pasp"); len(pa) >= 8 && t.Width > 0 {
-		h := int(binary.BigEndian.Uint32(pa))
-		v := int(binary.BigEndian.Uint32(pa[4:]))
+		h := int64(binary.BigEndian.Uint32(pa))
+		v := int64(binary.BigEndian.Uint32(pa[4:]))
 		if h > 0 && v > 0 && h != v {
-			t.DisplayWidth = t.Width * h / v
+			// Width is at most 65535 and h below 2^32, so the product
+			// fits an int64; the result is clamped to what an int holds
+			// on 32-bit platforms, and kept at least 1 since 0 means
+			// "same as Width".
+			t.DisplayWidth = int(min(max(int64(t.Width)*h/v, 1), math.MaxInt32))
 			t.DisplayHeight = t.Height
 		}
 	}

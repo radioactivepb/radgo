@@ -6,8 +6,8 @@ import (
 	"errors"
 
 	"git.radon.win/radon/radlib-go/sys/memfd"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 // Screen captures the first output through zwlr_screencopy_manager_v1,

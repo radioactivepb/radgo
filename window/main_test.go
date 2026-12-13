@@ -5,7 +5,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/internal/testutil"
+	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
 
 // TestMain cuts the tests off from the desktop session (#102): no

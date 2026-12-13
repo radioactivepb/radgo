@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/ffi"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )
 
 // The macOS end-to-end tests open real windows. They need a logged-in

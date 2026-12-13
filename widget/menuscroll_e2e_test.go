@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // TestTallMenuE2E opens a 40-item menu near the bottom of a fullscreen

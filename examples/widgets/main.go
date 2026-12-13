@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {

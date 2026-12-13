@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/gfx/pdfcanvas"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx/pdfcanvas"
 )
 
 // Anything that draws on a gfx.Canvas can draw a PDF page: paths stay

@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/internal/wltest"
-	"git.radon.win/radon/radui-go/platform/wayland"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/wltest"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // TestPopupMenusE2E drives menus shown in popup windows with a virtual

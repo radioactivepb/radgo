@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unsafe"
 
-	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )
 
 // Drag and drop on macOS. The content view (see ime_darwin.go) also

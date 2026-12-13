@@ -7,7 +7,7 @@ import (
 	"unicode/utf16"
 
 	"git.radon.win/radon/radlib-go/sys/ffi"
-	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )
 
 // Input methods on macOS talk to an NSTextInputClient: the view that has

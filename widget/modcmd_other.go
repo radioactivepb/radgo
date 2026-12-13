@@ -2,7 +2,7 @@
 
 package widget
 
-import "git.radon.win/radon/radui-go/window"
+import "git.radon.win/radon/radui-go/v2/window"
 
 // ModCommand is the platform's primary shortcut modifier: Command on
 // macOS, Control elsewhere.

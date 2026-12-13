@@ -4,8 +4,8 @@ import (
 	"math"
 
 	"git.radon.win/radon/radlib-go/image/colorspace"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // Tokens are the design decisions a Theme is made from: a few seed

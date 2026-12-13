@@ -4,8 +4,8 @@
 package testtheme
 
 import (
-	"git.radon.win/radon/radui-go/internal/testfont"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/internal/testfont"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 // New is widget.NewTheme with the bundled test fonts instead of the

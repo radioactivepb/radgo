@@ -5,7 +5,7 @@ package wayland_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 // List the compositor's globals. Most programs use the window package,

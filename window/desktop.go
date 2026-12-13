@@ -3,7 +3,7 @@ package window
 import (
 	"errors"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // ColorScheme is the desktop's light or dark preference.

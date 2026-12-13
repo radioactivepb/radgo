@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
-	"git.radon.win/radon/radui-go/internal/ibus/ibustest"
+	"git.radon.win/radon/radui-go/v2/internal/ibus/ibustest"
 )
 
 // TestDaemonOtherUser is audit finding I1 (#80): an IBus address whose

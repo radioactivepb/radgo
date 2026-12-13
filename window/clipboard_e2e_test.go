@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/internal/wltest"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/wltest"
 )
 
 // TestClipboardE2E needs a wlroots compositor with a seat and virtual

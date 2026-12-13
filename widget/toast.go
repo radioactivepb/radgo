@@ -3,8 +3,8 @@ package widget
 import (
 	"time"
 
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Toast is a short, non-blocking message shown at the bottom of the

@@ -8,8 +8,8 @@ import (
 	"git.radon.win/radon/radlib-go/encoding/toml"
 
 	"git.radon.win/radon/radlib-go/image/colorspace"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func TestTokensDefault(t *testing.T) {

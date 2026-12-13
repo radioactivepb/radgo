@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
-	"git.radon.win/radon/radui-go/internal/peercred"
+	"git.radon.win/radon/radui-go/v2/internal/peercred"
 )
 
 // Capability bits for SetCapabilities (ibus src/ibustypes.h).

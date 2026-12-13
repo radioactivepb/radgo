@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
-	"git.radon.win/radon/radui-go/internal/testutil"
+	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
 
 // heldPortal is a fake xdg-desktop-portal that does not answer Settings

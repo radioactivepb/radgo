@@ -45,7 +45,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
 )
 
 // Table is a compiled set of sequences.

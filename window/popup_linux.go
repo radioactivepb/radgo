@@ -5,8 +5,8 @@ package window
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 // Wayland popups are xdg_popup surfaces. Their buffers hold the margin

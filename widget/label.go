@@ -1,8 +1,8 @@
 package widget
 
 import (
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // Label shows text: one line by default, wrapped when Wrap is set. The

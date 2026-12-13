@@ -7,8 +7,8 @@ import (
 	"os"
 	"strconv"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/internal/x11"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/x11"
 )
 
 // X11 popups are override-redirect windows, which the window manager

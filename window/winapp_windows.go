@@ -5,7 +5,7 @@ package window
 import (
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // winApp and winWin are the App's and Window's handles on the Windows

@@ -1,8 +1,8 @@
 package widget
 
 import (
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // SplitView shows two widgets side by side (Horizontal) or one above the

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 // InputMethod is a fake input method (zwp_input_method_v2) on its own

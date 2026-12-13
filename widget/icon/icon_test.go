@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
 )
 
 // TestIconsDraw checks that every icon draws inside its square and

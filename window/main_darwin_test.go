@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radui-go/internal/testutil"
+	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
 
 // AppKit only works on the main thread, but go test runs each test on its

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
 )
 
 func sym(name string) uint32 { return xkb.KeysymFromName(name) }

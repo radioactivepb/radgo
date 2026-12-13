@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Open a window, draw into its framebuffer and handle events. This is

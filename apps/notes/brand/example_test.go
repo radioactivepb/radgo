@@ -3,7 +3,7 @@ package brand_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/apps/notes/brand"
+	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
 )
 
 // Icon draws the app icon at the size a tray or window needs.

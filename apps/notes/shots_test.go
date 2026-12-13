@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/text/spell"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // shotNote is the note shown in the README screenshots.

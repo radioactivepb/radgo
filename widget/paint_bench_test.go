@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // BenchmarkRootPaint times a full repaint of a busy window.

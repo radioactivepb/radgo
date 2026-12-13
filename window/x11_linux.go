@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/memfd"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/internal/x11"
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
-	"git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/x11"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
 )
 
 // The X11 backend, used where there is no Wayland compositor. The window

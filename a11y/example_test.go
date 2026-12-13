@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Custom drawing code (not widget, which does this for you) describes

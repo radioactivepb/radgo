@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Accessible widgets describe themselves to assistive technologies.

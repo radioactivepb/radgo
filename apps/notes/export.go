@@ -8,11 +8,11 @@ import (
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
 	"git.radon.win/radon/radlib-go/text/highlight/themes"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
-	"git.radon.win/radon/radui-go/widget/pdfexport"
-	"git.radon.win/radon/radui-go/widget/syntax"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
+	"git.radon.win/radon/radui-go/v2/widget/syntax"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // chooseExport asks where to save the open note as PDF, then exports.

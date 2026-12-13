@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radui-go/internal/peercred"
+	"git.radon.win/radon/radui-go/v2/internal/peercred"
 )
 
 // ErrClosed is returned once the connection is closed or lost.

@@ -88,7 +88,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // ErrUnsupported is returned by Open where there is no accessibility
@@ -378,7 +378,7 @@ func resolve(opt *Options) Options {
 }
 
 // modulePath is the module whose version Options.Version defaults to.
-const modulePath = "git.radon.win/radon/radui-go"
+const modulePath = "git.radon.win/radon/radui-go/v2"
 
 // moduleVersion returns radui-go's version from the build information,
 // or "" when it is unknown (a development build, or no build info).

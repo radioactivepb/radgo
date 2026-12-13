@@ -6,7 +6,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/unicode/bidi"
 	"git.radon.win/radon/radlib-go/unicode/linebreak"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Style is how a span of rich text looks.

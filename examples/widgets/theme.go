@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/encoding/toml"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 // look is the gallery's current theme choice: a scheme and the design

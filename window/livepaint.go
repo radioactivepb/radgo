@@ -1,6 +1,6 @@
 package window
 
-import "git.radon.win/radon/radui-go/gfx"
+import "git.radon.win/radon/radui-go/v2/gfx"
 
 // uncovered returns the parts of a cw by ch window that a fw by fh frame
 // drawn at its top left leaves bare, as {left, top, right, bottom}: a

@@ -3,7 +3,7 @@ package widget
 import (
 	"image"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Fit says how an Image fills its rectangle.

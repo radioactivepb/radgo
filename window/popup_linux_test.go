@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // TestAnchorRect checks the xdg_positioner anchor rectangle: always at

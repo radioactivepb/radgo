@@ -23,9 +23,9 @@ import (
 	"git.radon.win/radon/radlib-go/sys/fswatch"
 	"git.radon.win/radon/radlib-go/sys/notify"
 	"git.radon.win/radon/radlib-go/sys/tray"
-	"git.radon.win/radon/radui-go/apps/notes/brand"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // appID names the app to the desktop and to later launches.

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // ErrUnsupported is returned on platforms without a backend.

@@ -249,7 +249,10 @@ func TestTabsRTL(t *testing.T) {
 		if n.Role != a11y.RoleTab || !rectContains(n.Bounds, paint) {
 			t.Errorf("rtl tab %d a11y bounds %+v do not contain painted %+v", i, n.Bounds, paint)
 		}
-		if want := tabs.tabHitRect(i); n.Bounds != want {
+		want := tabs.tabHitRect(i)
+		want.X += org.X
+		want.Y += org.Y
+		if n.Bounds != want {
 			t.Errorf("rtl tab %d a11y bounds %+v, want hit rect %+v", i, n.Bounds, want)
 		}
 		c := n.Bounds

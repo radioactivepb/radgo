@@ -22,6 +22,10 @@ checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
+## v1.2.0
+
+- Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -888,10 +892,9 @@ Wine + Xvfb for screenshots -> IME, popups, desktop -> file dialogs
 also needs a Windows sys/portal stand-in before it builds for Windows.
 
 ### Later
-- Mirror layouts (rows, forms, tabs) for right-to-left locales: core on
-  feat/27-rtl-layout (Direction, Root/Base.SetDirection, Flex, Grid/Form,
-  Stack, Padding, Label alignment, Tabs, Toolbar and radio arrows); the
-  remaining widgets are listed on issue #27.
+- Mirror layouts (rows, forms, tabs) for right-to-left locales: core
+  merged (59fe84d); second slice on feat/27-rtl-mirroring (see v1.2.0);
+  List/Table/Tree, Slider, Calendar and toasts are still listed on #27.
 - Other platforms if wanted.
 
 ## Reviewer notes: v0.2.2 (2026-12-08, US Central time)

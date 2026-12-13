@@ -264,6 +264,8 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 		}
 		if len(paras) > 0 && (se[0] < paras[pi].End || se[0] == len(s) && se[0] > 0) {
 			ln.RTL = paras[pi].Level&1 == 1
+		} else if s == "" && o.Dir == bidi.RightToLeft {
+			ln.RTL = true // empty text has no paragraph; the forced direction still holds
 		}
 		vis := trimNewline(s, se[0], se[1])
 		ink := trimSpace(s, se[0], vis)

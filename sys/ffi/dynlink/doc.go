@@ -6,7 +6,7 @@
 //
 // EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications.
 //
-// Status: experimental, linux/amd64. Accepted by the lead PM on
+// Status: experimental, linux/amd64 and linux/386. Accepted by the lead PM on
 // 2026-12-08 on four conditions (radlib PLAN.md, Browser readiness 7):
 // it lives only inside sys/ffi; a cgo variant exists; Go versions are
 // pinned; only GPU binaries are affected.
@@ -30,7 +30,9 @@
 // What linking it means:
 //
 //   - The binary is dynamically linked against glibc (glibc 2.34 or later,
-//     where dlopen is in libc.so.6). musl is not supported in v1.
+//     where dlopen is in libc.so.6). musl is not supported in v1. On 386
+//     the libc functions with more than one symbol version are bound to
+//     their current versions (libc_linux_386.go).
 //   - No -race for GPU binaries in v1: the race detector needs cgo on
 //     Linux. sys/ffi itself can be race-tested with CGO_ENABLED=1.
 //   - Go versions are pinned: the shim depends on runtime internals that

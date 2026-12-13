@@ -61,6 +61,13 @@ type App struct {
 	windows []*Window
 	queue   []Event
 	closed  bool
+	// pushed counts the events queued for the app, and handled those of
+	// them the app has dealt with: an event counts as handled when the
+	// app comes back to Poll after it was given it, so all it did in
+	// answer, drawing included, is done. The X11 input method glue holds
+	// a key until the app has handled the events queued before it (#47
+	// comment 6585 B1 and S1).
+	pushed, handled uint64
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
@@ -138,6 +145,9 @@ func (a *App) Poll() iter.Seq[Event] {
 // timeout waits indefinitely and zero never waits.
 func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 	a.takePosted()
+	// The app is back: what it was given before is handled, and what
+	// is still queued is not.
+	a.handled = a.pushed - uint64(len(a.queue))
 	if a.err == nil && !a.closed && len(a.queue) == 0 && !a.frameDue() {
 		if err := a.be.wait(timeout); err != nil && a.err == nil {
 			a.err = err
@@ -172,7 +182,10 @@ func (a *App) frameDue() bool {
 	return false
 }
 
-func (a *App) push(e Event) { a.queue = append(a.queue, e) }
+func (a *App) push(e Event) {
+	a.queue = append(a.queue, e)
+	a.pushed++
+}
 
 // SetClipboard puts text on the system clipboard.
 func (a *App) SetClipboard(text string) {

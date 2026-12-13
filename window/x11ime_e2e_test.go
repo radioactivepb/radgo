@@ -35,6 +35,9 @@ func TestX11IMEE2E(t *testing.T) {
 	t.Run("popup", x11IMEPopup)
 	t.Run("empty-preedit", x11IMEEmptyPreedit)
 	t.Run("forward-shifted", x11IMEForwardShifted)
+	t.Run("posting", x11IMEPosting)
+	t.Run("order", x11IMEOrder)
+	t.Run("draw", x11IMEDraw)
 }
 
 // imeRig is a focused window with the fake daemon's address set, before
@@ -668,6 +671,53 @@ func x11IMEPopup(t *testing.T) {
 		r.waitCall(n, "FocusOut")
 		r.settle(50 * time.Millisecond)
 	}
+
+	// A password field in the top-level while a popup holds the context
+	// (#47 comment 6585 S2): the last spec set says where the user
+	// types, so the key is not sent, whatever the engine would do.
+	r.onPress(map[uint32]func(*ibustest.Context) bool{
+		'n': func(ctx *ibustest.Context) bool { ctx.Preedit("かな", 2, true); return true },
+		'p': func(ctx *ibustest.Context) bool { ctx.Preedit("ぷ", 1, true); return true },
+	})
+	p, err := r.w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 20}, Width: 100, Height: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.settle(50 * time.Millisecond)
+	n := len(r.d.Calls())
+	p.EnableTextInput(TextInputSpec{CaretX: 5, CaretH: 16})
+	r.waitCall(n, "FocusIn")
+	r.w.EnableTextInput(TextInputSpec{CaretH: 16, Password: true})
+	r.evs = nil
+	r.tap('p')
+	r.until("text p", func(e Event) bool { te, ok := e.(TextEvent); return ok && te.Text == "p" })
+	r.settle(100 * time.Millisecond)
+	if cs := r.calls(n); hasKey(cs) {
+		t.Fatalf("a password key of the top-level reached the daemon: %q", cs)
+	}
+	if ies := imeEvents(r.evs); len(ies) != 0 {
+		t.Fatalf("IMEEvents for a password key: %+v", ies)
+	}
+	// With the password field gone the popup's field composes again,
+	// and when the top-level's own field takes the context the popup's
+	// composition is cleared (6585 N3).
+	r.w.DisableTextInput()
+	r.tap('n')
+	if ie := r.until("preedit in the popup", isPreedit("かな")).(IMEEvent); ie.Window != p {
+		t.Fatalf("preedit for %v, want the popup", ie.Window)
+	}
+	r.evs = nil
+	n = len(r.d.Calls())
+	r.w.EnableTextInput(TextInputSpec{CaretH: 16})
+	ie := r.until("cleared preedit in the popup", isPreedit("")).(IMEEvent)
+	if ie.Window != p || ie.Commit != "" {
+		t.Fatalf("event for the popup's old composition: %+v", ie)
+	}
+	r.waitCall(n, "FocusIn")
+	r.tap('n')
+	if ie := r.until("preedit in the top-level", isPreedit("かな")).(IMEEvent); ie.Window != r.w {
+		t.Fatalf("preedit for %v, want the top-level", ie.Window)
+	}
 }
 
 // x11IMEEmptyPreedit: daemons send an empty, hidden preedit at focus in;
@@ -710,5 +760,192 @@ func x11IMEForwardShifted(t *testing.T) {
 	}
 	if got := textEvents(r.evs); !slices.Equal(got, []string{"!", "A"}) {
 		t.Fatalf("text %q, want ! A", got)
+	}
+}
+
+// imeTick is an event the app posts to itself.
+type imeTick struct{}
+
+func (imeTick) Target() *Window { return nil }
+
+// x11IMEPosting: an app that always has an event waiting, because it
+// posts one to itself from each one it handles, still gets its keys
+// promptly, with no field and with one (#47 comment 6585 B1).
+func x11IMEPosting(t *testing.T) {
+	r := newIMERig(t)
+	composing(r)
+	r.enable(TextInputSpec{CaretH: 16}) // the connection is up
+	for _, field := range []bool{false, true} {
+		if field {
+			r.w.EnableTextInput(TextInputSpec{CaretH: 16})
+		} else {
+			r.w.DisableTextInput()
+		}
+		r.settle(50 * time.Millisecond)
+		r.evs = nil
+		// x is not taken by the engine; n starts a composition.
+		r.tap('x')
+		if field {
+			r.tap('n')
+		}
+		r.a.Post(imeTick{})
+		done := func(e Event) bool {
+			if field {
+				return isPreedit("かな")(e)
+			}
+			k, ok := e.(KeyEvent)
+			return ok && k.Key == KeyX && !k.Pressed
+		}
+		turns, ok := 0, false
+		for end := time.Now().Add(2 * time.Second); !ok && time.Now().Before(end); turns++ {
+			for e := range r.a.PollTimeout(10 * time.Millisecond) {
+				if _, tick := e.(imeTick); tick {
+					r.a.Post(imeTick{})
+					continue
+				}
+				r.evs = append(r.evs, e)
+				ok = ok || done(e)
+			}
+		}
+		for range r.a.PollTimeout(0) { // the last tick
+		}
+		if !ok {
+			t.Fatalf("field %v: keys held for %d loop turns of a self-posting app (%d waiting); events: %s",
+				field, turns, len(r.xb.ime.queue), fmtEvents(r.evs))
+		}
+		if got := textEvents(r.evs); !slices.Equal(got, []string{"x"}) {
+			t.Fatalf("field %v: text %q, want x", field, got)
+		}
+	}
+	// A loop inside a handler (a modal loop) gets its keys too: the
+	// event whose handler runs it counts as handled once the app polls
+	// again.
+	r.evs = nil
+	r.a.Post(imeTick{})
+	for e := range r.a.PollTimeout(time.Second) {
+		if _, tick := e.(imeTick); tick {
+			r.tap('k')
+			r.until("commit in a nested loop", func(e Event) bool { ie, ok := e.(IMEEvent); return ok && ie.Commit == "仮名" })
+		}
+	}
+}
+
+// x11IMEOrder: with a connection and no field, a key and a click that
+// come together are reported in the order they happened (#47 comment
+// 6585 B1): a key that could not be offered is not held.
+func x11IMEOrder(t *testing.T) {
+	r := newIMERig(t)
+	r.enable(TextInputSpec{CaretH: 16}) // the connection is up
+	r.w.DisableTextInput()
+	a := x11FindKey(r.xb, 'a')
+	if a == 0 {
+		t.Fatal("no keycode for a")
+	}
+	r.ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+	r.ctl.Sync()
+	r.settle(50 * time.Millisecond)
+	for i := range 10 {
+		r.evs = nil
+		// The pointer moves first, so the app has an event waiting
+		// when the key is read.
+		r.ctl.FakeInput(x11.EvMotionNotify, 0, int16(151+i), 150)
+		r.ctl.FakeInput(x11.EvKeyPress, a, 0, 0)
+		r.ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+		r.ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+		r.ctl.FakeInput(x11.EvKeyRelease, a, 0, 0)
+		r.ctl.Sync()
+		r.until("release of a", func(e Event) bool { k, ok := e.(KeyEvent); return ok && k.Key == KeyA && !k.Pressed })
+		r.seen("button release", func(e Event) bool { b, ok := e.(ButtonEvent); return ok && !b.Pressed })
+		var got []string
+		for _, e := range r.evs {
+			switch e := e.(type) {
+			case KeyEvent:
+				got = append(got, fmt.Sprint("key ", e.Pressed))
+			case TextEvent:
+				got = append(got, "text "+e.Text)
+			case ButtonEvent:
+				got = append(got, fmt.Sprint("button ", e.Pressed))
+			}
+		}
+		want := []string{"key true", "text a", "button true", "button false", "key false"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("round %d: order %q, want %q", i, got, want)
+		}
+	}
+}
+
+// x11IMEDraw: an app that knows the caret only after layout draws
+// before it calls EnableTextInput, and Framebuffer and Present read X
+// events. A key read while the app draws in answer to a Tab is held
+// until the app is back in Poll, so the password field the app enables
+// after drawing is in effect (#47 comment 6585 S1). The app draws in
+// the Tab's handler, or after its loop over the events.
+func x11IMEDraw(t *testing.T) {
+	r := newIMERig(t)
+	r.onPress(map[uint32]func(*ibustest.Context) bool{
+		'p': func(ctx *ibustest.Context) bool { ctx.Preedit("ぷ", 1, true); return true },
+	})
+	tab, p := x11FindKey(r.xb, 0xff09), x11FindKey(r.xb, 'p')
+	if tab == 0 || p == 0 {
+		t.Fatal("no keycode for Tab or p")
+	}
+	for _, inHandler := range []bool{true, false} {
+		r.enable(TextInputSpec{CaretH: 16})
+		r.settle(50 * time.Millisecond)
+		n := len(r.d.Calls())
+		r.evs = nil
+		// The app's answer to Tab: p is rolled over meanwhile, and is
+		// read while the frames are drawn.
+		toPassword := func() {
+			r.ctl.FakeInput(x11.EvKeyPress, p, 0, 0)
+			r.ctl.FakeInput(x11.EvKeyRelease, tab, 0, 0)
+			r.ctl.FakeInput(x11.EvKeyRelease, p, 0, 0)
+			r.ctl.Sync()
+			read := func() bool { return r.xb.ime.key != nil || len(r.xb.ime.queue) > 0 }
+			for i := 0; i < 200 && (i < 2 || !read()); i++ {
+				r.w.Framebuffer().Clear(gfx.RGB(uint8(i), 0, 0))
+				r.w.Present()
+			}
+			if !read() && r.xb.shm != nil {
+				// Without MIT-SHM drawing reads no events, and p is
+				// read at the next Poll, after the password field.
+				t.Fatalf("in handler %v: p was not read while drawing", inHandler)
+			}
+			r.w.EnableTextInput(TextInputSpec{CaretH: 16, Password: true})
+		}
+		r.ctl.FakeInput(x11.EvKeyPress, tab, 0, 0)
+		r.ctl.Sync()
+		ok := false
+		for end := time.Now().Add(5 * time.Second); !ok && time.Now().Before(end); {
+			sawTab := false
+			for e := range r.a.PollTimeout(10 * time.Millisecond) {
+				r.evs = append(r.evs, e)
+				if k, isKey := e.(KeyEvent); isKey && k.Key == KeyTab && k.Pressed {
+					if inHandler {
+						toPassword()
+					} else {
+						sawTab = true
+					}
+				}
+				if te, isText := e.(TextEvent); isText && te.Text == "p" {
+					ok = true
+				}
+			}
+			if sawTab {
+				toPassword()
+			}
+		}
+		r.settle(100 * time.Millisecond)
+		for _, c := range r.calls(n) {
+			if strings.HasPrefix(c, "ProcessKeyEvent[112 ") {
+				t.Fatalf("in handler %v: a password key reached the daemon: %q", inHandler, r.calls(n))
+			}
+		}
+		if got := textEvents(r.evs); !ok || !slices.Equal(got, []string{"p"}) {
+			t.Fatalf("in handler %v: text %q, want p; events: %s", inHandler, got, fmtEvents(r.evs))
+		}
+		if ies := imeEvents(r.evs); len(ies) != 0 {
+			t.Fatalf("in handler %v: IMEEvents %+v", inHandler, ies)
+		}
 	}
 }

@@ -51,6 +51,9 @@ type x11IMEKey struct {
 	kc              uint8
 	state           uint16
 	pressed, repeat bool
+	// after is App.pushed when the key was held: the events the app
+	// must have handled before the key is offered.
+	after uint64
 }
 
 // x11IMEStarting is one connection attempt, shared with the goroutine
@@ -80,12 +83,14 @@ type x11IMEState struct {
 	cursorOK  bool     // cursor was sent to win
 
 	// One key is out at a time (key, answered by keyTok); later keys
-	// wait in queue, unsent, in order. A key is also held while the app
-	// has events it has not handled yet (the app's queue is not empty),
-	// and offered when the app is back in wait: a key in front of it may
-	// move the focus, and the EnableTextInput or DisableTextInput the
-	// app makes in answer must be in effect before the key is offered
-	// (#47 comment 6544 B1).
+	// wait in queue, unsent, in order. A key that could be offered is
+	// also held until the app has handled the events pushed before it
+	// (App.handled has reached the key's after), and offered when the
+	// app is back in wait: an event in front of it may move the focus,
+	// and the EnableTextInput or DisableTextInput the app makes in
+	// answer must be in effect before the key is offered (#47 comment
+	// 6544 B1). Events pushed after the key do not hold it, so an app
+	// that always has events waiting still gets its keys (6585 B1).
 	key    *x11IMEKey
 	keyTok ibus.Token
 	queue  []x11IMEKey
@@ -138,8 +143,15 @@ func (b *x11Backend) imeUpdate(ww *x11Window) {
 			return
 		}
 		if m.win != ww {
-			if m.win != nil {
+			if old := m.win; old != nil {
+				// The context moves between a top-level and its popup:
+				// the old field's composition is reset, so it is
+				// cleared there too (#47 comment 6585 N3).
+				shown := m.shown != ""
 				b.imeUnfocus(true)
+				if shown && old.tiSpec != nil {
+					b.app.push(IMEEvent{Window: old.w, CursorBegin: -1, CursorEnd: -1})
+				}
 			}
 			b.imeFocus(ww)
 		}
@@ -273,16 +285,37 @@ func (b *x11Backend) imeCursor(ww *x11Window) {
 }
 
 // imeKey offers a key to the input method, or queues it behind the key
-// that is out, or while the app has events to handle. It reports
-// whether it took the key; if not, the key takes the local path now.
+// that is out or waiting, or until the app has handled the events
+// pushed before it. It reports whether it took the key; if not, the key
+// takes the local path now. A key that could not be offered now is not
+// held when no key is out or waiting: it goes local at once, in the
+// order typed, and that can never send a password key (#47 comment 6585
+// B1).
 func (b *x11Backend) imeKey(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) bool {
 	m := &b.ime
-	k := x11IMEKey{ww: ww, kc: kc, state: state, pressed: pressed, repeat: repeat}
-	if m.conn != nil && (m.key != nil || len(m.queue) > 0 || len(b.app.queue) > 0) {
+	k := x11IMEKey{ww: ww, kc: kc, state: state, pressed: pressed, repeat: repeat, after: b.app.pushed}
+	if m.conn == nil {
+		return false
+	}
+	if m.key != nil || len(m.queue) > 0 || b.imeCan(k) && b.app.handled < k.after {
 		m.queue = append(m.queue, k)
 		return true
 	}
 	return b.imeOffer(k)
+}
+
+// imeCan reports whether k may be sent now: the context is with a
+// usable field of the window k came to, or of a popup of it (keys come
+// to the window with the X focus, so a popup's field takes those of its
+// top-level, #47 comment 6544 S3), and that window has not set a
+// password field since (the last spec set says where the user types,
+// 6585 S2).
+func (b *x11Backend) imeCan(k x11IMEKey) bool {
+	m := &b.ime
+	if m.conn == nil || m.win == nil || imeTop(m.win) != k.ww || !imeUsable(m.win) {
+		return false
+	}
+	return k.ww.tiSpec == nil || !k.ww.tiSpec.Password
 }
 
 // imeOffer sends k when its window's field has the context, and reports
@@ -292,9 +325,7 @@ func (b *x11Backend) imeKey(ww *x11Window, kc uint8, state uint16, pressed, repe
 // section 6).
 func (b *x11Backend) imeOffer(k x11IMEKey) bool {
 	m := &b.ime
-	if m.conn == nil || m.win == nil || imeTop(m.win) != k.ww || !imeUsable(m.win) {
-		// Keys come to the window with the X focus: a popup's field
-		// takes those of its top-level (#47 comment 6544 S3).
+	if !b.imeCan(k) {
 		return false
 	}
 	state := uint32(k.state)
@@ -314,15 +345,20 @@ func (b *x11Backend) imeOffer(k x11IMEKey) bool {
 }
 
 // imeNext sends the keys that waited, in order, until one is out or the
-// app has events to handle; those that may not be sent take the local
-// path. With no connection every key waiting goes local at once.
+// first of them must wait for the app; those that may not be sent take
+// the local path. With no connection every key waiting goes local at
+// once.
 func (b *x11Backend) imeNext() {
 	m := &b.ime
-	for m.key == nil && len(m.queue) > 0 && (m.conn == nil || len(b.app.queue) == 0) {
+	for m.key == nil && len(m.queue) > 0 {
 		k := m.queue[0]
+		if b.imeCan(k) && b.app.handled < k.after {
+			break // the app has events from before k to handle first
+		}
 		m.queue = m.queue[1:]
 		if !b.imeOffer(k) {
 			b.imeLocal(k)
+			b.imeAfter()
 		}
 	}
 	if len(m.queue) == 0 {
@@ -330,11 +366,21 @@ func (b *x11Backend) imeNext() {
 	}
 }
 
-// imeResume runs at the top of wait, when the app has handled the events
-// it was given: the keys held for the app's turn are offered now (#47
-// comment 6544 B1). The caller does not block while the app has events.
+// imeAfter makes the keys waiting wait for the events pushed so far:
+// what the key in front of them did (a local key, an IMEEvent, a
+// forwarded key) must be handled before the next one is offered.
+func (b *x11Backend) imeAfter() {
+	for i := range b.ime.queue {
+		b.ime.queue[i].after = b.app.pushed
+	}
+}
+
+// imeResume runs at the top of wait, when the app is back from handling
+// the events it was given: the keys held for the app's turn are offered
+// now (#47 comment 6544 B1). The caller does not block while the app
+// has events.
 func (b *x11Backend) imeResume() {
-	if m := &b.ime; m.key == nil && len(m.queue) > 0 && len(b.app.queue) == 0 {
+	if m := &b.ime; m.key == nil && len(m.queue) > 0 {
 		b.imeNext()
 	}
 }
@@ -453,6 +499,7 @@ func (b *x11Backend) imeEvent(ev ibus.Event) {
 				// The app saw this key's press: it gets the release.
 				b.imeLocal(k)
 			}
+			b.imeAfter()
 			b.imeNext()
 		}
 		return

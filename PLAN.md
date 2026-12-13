@@ -36,6 +36,12 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
   snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
   costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
+- Superscript and subscript text (#29, `feat/29-superscript`): `text.Style.Position` (`text.Superscript`,
+  `text.Subscript`) and `widget.Span.Position`. The span is shaped smaller and raised or lowered, with size and
+  offset from the primary font's OS/2 superscript/subscript fields (each checked for plausibility) or synthesized
+  (0.65 em size, 0.35 em up, 0.15 em down). A line grows to hold the moved text; carets, hit testing, selection,
+  backgrounds and underlines follow. Markdown footnote references use it. The OpenType `sups`/`subs` features are
+  not used: none of the test fonts has them, so that path could not be checked, and fonts often cover only digits.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
@@ -256,7 +262,7 @@ radlib-go PLAN.md, "Outstanding work". Tags need Josh's yes.
   "Windows backend".
 - **Widgets, "Later":** mirrored layouts for right-to-left locales, a code
   editor widget on radlib text/buffer (huge files, multiple cursors),
-  superscript in text layout (footnote refs), other platforms if wanted.
+  other platforms if wanted. (Superscript in text layout: v1.2.0, #29.)
 - **v0.1-era snags:** see "Notes app: known snags".
 
 ## Josh's review list (2026-12-08 10:51 PM CST; checked against main)
@@ -628,8 +634,8 @@ Widgets (cloud thread), in order:
 - [x] `text.LayoutRich`, `RichText`, theme italics.
 - [x] Markdown view on radlib-go `doc/markdown`: `DocView` (Blocks,
   hooks, source mapping), `MarkdownBlocks`, `MarkdownView` (task boxes
-  edit the source). Footnote references are small text on the
-  baseline (no superscript in text layout yet); raw HTML shows as code.
+  edit the source). Footnote references are superscript (v1.2.0,
+  #29); raw HTML shows as code.
 - [x] Reorderable lists (`List.Reorderable`, `OnMove`, `MoveRows`).
 - [x] Common widgets for the notes app: `widget/icon` (43 line icons),
   `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,
@@ -683,9 +689,9 @@ Widgets (cloud thread), in order:
   under headless Weston); the aarch64 one is built, not run.
 - Tabs after other text advance by TabWidth spaces instead of snapping
   to tab stops; leading tabs (indentation) line up.
-- `[[Wiki links]]` are not Markdown and show as typed; footnote
-  references are small text on the baseline (no superscript yet); raw
-  HTML shows as code.
+- `[[Wiki links]]` are not Markdown and show as typed (footnote
+  references are superscript since v1.2.0, #29); raw HTML shows as
+  code.
 - Search snippets run a heading into the next paragraph (fts.Snippet
   joins lines with spaces).
 - The editor context menu (spelling fixes, Cut/Copy/Paste) is tested

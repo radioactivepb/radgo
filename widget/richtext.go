@@ -30,6 +30,10 @@ type Span struct {
 	// Background fills behind the text (inline code, highlights).
 	Background               gfx.Color
 	Underline, Strikethrough bool
+	// Position sets the span as superscript or subscript: smaller and
+	// raised or lowered (text.Style.Position). Zero keeps it on the
+	// baseline.
+	Position text.Position
 	// Link, if not nil, makes the span a link: drawn in the accent
 	// colour and underlined, with a hand cursor, and passed to
 	// RichText.OnLink when clicked.
@@ -150,7 +154,7 @@ func (t *RichText) layoutFor(w float64) *text.RichLayout {
 	for i := range t.spans {
 		s := &t.spans[i]
 		st := text.Style{Face: spanFace(th, s), Color: s.Color, Background: s.Background,
-			Underline: s.Underline, Strikethrough: s.Strikethrough, Data: s.Link}
+			Underline: s.Underline, Strikethrough: s.Strikethrough, Position: s.Position, Data: s.Link}
 		if st.Color.A == 0 {
 			switch {
 			case s.Link != nil:

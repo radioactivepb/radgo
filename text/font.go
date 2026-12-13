@@ -17,6 +17,7 @@ type Font struct {
 	upem    float64
 	family  string
 	metrics sfnt.Metrics
+	script  scriptMetrics // superscript and subscript geometry
 
 	// Printable ASCII is most of what UI text shapes, so its glyphs,
 	// advances and kerning pairs are looked up once rather than through
@@ -138,6 +139,7 @@ func newFont(sf *sfnt.Font) *Font {
 		fam = sf.Name(sfnt.NameFamily)
 	}
 	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
+	f.script = newScriptMetrics(sf.Table("OS/2"), upem)
 	if c := fontcolor.New(sf); c.HasBitmaps() {
 		f.col = c
 	} else if _, ok := c.HasCOLR(); ok {

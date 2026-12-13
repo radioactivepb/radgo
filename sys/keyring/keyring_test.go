@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,57 +35,14 @@ import (
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
-// startBus starts a private dbus-daemon. Its configuration names no
-// service directories: the stock session configuration would start an
-// installed gnome-keyring when a test asks for a missing service.
+// startBus runs a private session bus for the test and returns its
+// address. It starts no services: the stock session configuration would
+// start an installed gnome-keyring when a test asks for a missing
+// service (#187).
 func startBus(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	// Not t.TempDir: subtest names put '=' in the path, which a D-Bus
-	// address would need escaped.
-	dir, err := os.MkdirTemp("", "keyring")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "bus")
-	conf := filepath.Join(dir, "bus.conf")
-	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:path=`+sock+`</listen>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	daemon := exec.Command("dbus-daemon", "--config-file="+conf, "--nofork")
-	daemon.Stderr = &stderr
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	addr := "unix:path=" + sock
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return addr
-		}
-		if i == 100 {
-			t.Fatalf("dbus-daemon didn't come up: %s", stderr.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	return os.Getenv(testutil.SessionBusEnv)
 }
 
 const (

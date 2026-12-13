@@ -343,14 +343,18 @@ type Options struct {
 	// with window.App.Post, which does not block.
 	OnRequest func(Request)
 	// OnActive, if set, is called when assistive technologies start or
-	// stop listening, on the same goroutine as OnRequest. The rule for
-	// OnRequest applies: do not call Close or Remove from it, and do
-	// not block waiting for the goroutine that calls them.
+	// stop listening. On Linux it runs on one of the adapter's
+	// goroutines, which may not be the one OnRequest runs on, and may
+	// run at the same time as OnRequest; on macOS it runs on the main
+	// thread, from inside Active. The rule for OnRequest applies: do
+	// not call Close or Remove from it, and do not block waiting for
+	// the goroutine that calls them.
 	OnActive func(active bool)
 	// Native returns the platform's handle for window win, as
 	// window.Window.Native does, or 0 if there is none. macOS needs it
 	// (the adapter attaches each window's elements to its NSView); it
-	// is ignored elsewhere. Called from Update, on its goroutine.
+	// is ignored elsewhere. On macOS it is called from Update, Remove
+	// and Close, on the goroutine that calls them (the main thread).
 	Native func(win uint32) uintptr
 }
 

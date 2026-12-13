@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -859,6 +860,117 @@ func TestOpenCancelAfterOpen(t *testing.T) {
 	if got := cl.prop(a.bus.c.Name, rootPath, ifAcc, "Name"); got != filepath.Base(os.Args[0]) {
 		t.Errorf("default AppName = %v, want %q", got, filepath.Base(os.Args[0]))
 	}
+}
+
+// silentBus listens on a unix socket in a test directory and never
+// answers, so a bus dial to it waits in the handshake. Each accepted
+// connection is sent on the returned channel and closed at the end of
+// the test.
+func silentBus(t *testing.T) (addr string, accepted <-chan *net.UnixConn) {
+	t.Helper()
+	sock := filepath.Join(t.TempDir(), "silent")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan *net.UnixConn, 4)
+	done := make(chan struct{})
+	var mu sync.Mutex
+	var conns []net.Conn
+	go func() {
+		defer close(done)
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+			ch <- c.(*net.UnixConn)
+		}
+	}()
+	t.Cleanup(func() {
+		l.Close()
+		<-done
+		mu.Lock()
+		for _, c := range conns {
+			c.Close()
+		}
+		mu.Unlock()
+	})
+	return "unix:path=" + sock, ch
+}
+
+// TestOpenCancelWhileDialing cancels ctx while Open waits in a bus
+// handshake: Open must return the context's error and leave no
+// goroutine behind, for the session bus and for the accessibility bus.
+func TestOpenCancelWhileDialing(t *testing.T) {
+	for _, which := range []string{"session", "accessibility"} {
+		t.Run(which, func(t *testing.T) {
+			addr, accepted := silentBus(t)
+			if which == "session" {
+				t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+			} else {
+				privateBus(t)
+				t.Setenv("AT_SPI_BUS_ADDRESS", addr)
+			}
+			base := runtime.NumGoroutine()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			server := make(chan *net.UnixConn, 1)
+			go func() {
+				c := <-accepted // Open is in the handshake now
+				server <- c
+				cancel()
+			}()
+			a, err := Open(ctx, nil)
+			if a != nil {
+				a.Close()
+				t.Fatal("got an adapter")
+			}
+			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnsupported) {
+				t.Fatalf("err = %v, want context.Canceled and not ErrUnsupported", err)
+			}
+			// The dial must have been interrupted, not left to finish in
+			// the background: its socket is closed by the time Open
+			// returns.
+			if !peerClosed(t, <-server) {
+				t.Error("the bus dial's socket is still open after Open returned")
+			}
+			waitGoroutines(t, base)
+		})
+	}
+}
+
+// peerClosed reports whether the other end of c has closed, reading
+// what is queued without waiting.
+func peerClosed(t *testing.T, c *net.UnixConn) bool {
+	t.Helper()
+	rc, err := c.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	buf := make([]byte, 4096)
+	err = rc.Read(func(fd uintptr) bool {
+		for {
+			n, _, err := syscall.Recvfrom(int(fd), buf, syscall.MSG_DONTWAIT)
+			switch {
+			case err == syscall.EINTR:
+				continue
+			case err != nil: // EAGAIN: nothing queued, still open
+				return true
+			case n == 0:
+				closed = true
+				return true
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return closed
 }
 
 // waitGoroutines waits up to a few seconds for the goroutine count to

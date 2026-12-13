@@ -144,36 +144,16 @@ func (k *conn) callCtx(ctx context.Context, dest, path, iface, member, sig strin
 	}
 }
 
-// dialCtx runs dial, giving up when ctx is done first. A dial that is
-// given up on finishes in the background (radlib's dbus bounds the dial
-// and the handshake at about 2 seconds each) and its connection is then
-// closed; dialCtx does not wait for it.
-func dialCtx(ctx context.Context, dial func() (*dbus.Conn, error)) (*dbus.Conn, error) {
-	type result struct {
-		c   *dbus.Conn
-		err error
-	}
-	ch := make(chan result) // unbuffered: a send succeeds only if dialCtx takes it
-	go func() {
-		c, err := dial()
-		select {
-		case ch <- result{c, err}:
-		case <-ctx.Done():
-			if c != nil {
-				c.Close()
-			}
-		}
-	}()
-	select {
-	case r := <-ch:
-		if r.err == nil && ctx.Err() != nil {
-			r.c.Close()
-			return nil, ctx.Err()
-		}
-		return r.c, r.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+// dialTimeout bounds each bus dial (connect and handshake together),
+// as radlib's dbus.DialAddr does when the context has no deadline.
+const dialTimeout = 2 * time.Second
+
+// dial connects to the bus at network, addr and says Hello, giving up
+// when ctx is done or after dialTimeout. Nothing it starts outlives it.
+func dial(ctx context.Context, network, addr string) (*dbus.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	return dbus.DialContext(ctx, network, addr)
 }
 
 func (k *conn) close() {
@@ -193,17 +173,18 @@ func (k *conn) close() {
 // package doc). When ctx is done before Open finishes, Open stops
 // waiting on the bus, unregisters the application if the registry had
 // already taken it, closes the connections it opened (their reader
-// goroutines end before Open returns) and returns an error wrapping
-// ctx.Err() and not ErrUnsupported. The one thing that may outlive
-// such a return is a bus dial or handshake still under way: it ends
-// within about 4 seconds and its connection is closed then. Cancelling
-// ctx after Open returned has no effect.
+// goroutines end before Open returns, and a bus dial under way is
+// interrupted) and returns an error wrapping ctx.Err() and not
+// ErrUnsupported; nothing Open started outlives it. Cancelling ctx
+// after Open returned has no effect.
 //
-// The adapter runs its own goroutines until Close; callbacks in opt
-// (OnRequest, OnActive) run on them. A nil opt means the zero Options;
-// *opt is copied, and its zero fields mean the defaults listed in
-// Options. The environment variable RADUI_A11Y forces Active on (see
-// the package doc).
+// The adapter runs its own goroutines until Close, one reading each
+// bus. Callbacks in opt run on them: OnRequest on the accessibility
+// bus's reader, OnActive on that one or on the session bus's reader,
+// so OnActive may run at the same time as OnRequest. A nil opt means
+// the zero Options; *opt is copied, and its zero fields mean the
+// defaults listed in Options. The environment variable RADUI_A11Y
+// forces Active on (see the package doc).
 func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if ctx.Err() != nil {
 		return nil, cancelled(ctx)
@@ -221,7 +202,11 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		}
 		return nil, err
 	}
-	sc, err := dialCtx(ctx, dbus.Dial)
+	network, address, err := dbus.SessionBusAddress()
+	var sc *dbus.Conn
+	if err == nil {
+		sc, err = dial(ctx, network, address)
+	}
 	if err != nil {
 		return fail(nil, fmt.Errorf("%w: %v", ErrUnsupported, err))
 	}
@@ -234,10 +219,10 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		}
 		addr, _ = vs[0].(string)
 	}
-	network, address, err := dbus.ParseAddress(addr)
+	network, address, err = dbus.ParseAddress(addr)
 	if err == nil {
 		var bc *dbus.Conn
-		if bc, err = dialCtx(ctx, func() (*dbus.Conn, error) { return dbus.DialAddr(network, address) }); err == nil {
+		if bc, err = dial(ctx, network, address); err == nil {
 			a.bus = newConn(bc, a.serve)
 		}
 	}

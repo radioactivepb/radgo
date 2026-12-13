@@ -67,6 +67,10 @@ func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error {
 // send no further requests on the object afterwards. The object is
 // dropped even when the write fails, since the connection is then broken.
 // Unlike Send, it must be called on the goroutine that dispatches.
+//
+// Objects whose events carry file descriptors are not supported yet: a
+// late event of that kind leaves its descriptors queued on the
+// connection, where a later fd-carrying event may take them.
 func (p *Proxy) SendDestructor(opcode uint16, build func(e *Encoder)) error {
 	err := p.Send(opcode, build)
 	if p.id >= serverIDBase {

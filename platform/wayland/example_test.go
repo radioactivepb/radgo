@@ -32,25 +32,23 @@ func Example() {
 	}
 }
 
-// TokenManager binds a protocol this package has no bindings for,
-// here xdg_activation_v1, with the raw layer.
-type TokenManager struct{ wayland.Proxy }
+// IdleNotifier binds a protocol this package has no bindings for,
+// here ext_idle_notifier_v1 (ext-idle-notify-v1), with the raw layer.
+type IdleNotifier struct{ wayland.Proxy }
 
-// Dispatch handles the manager's events; it has none.
-func (*TokenManager) Dispatch(uint16, *wayland.Decoder) error { return nil }
+// Dispatch handles the notifier's events; it has none.
+func (*IdleNotifier) Dispatch(uint16, *wayland.Decoder) error { return nil }
 
-// Token is xdg_activation_token_v1.
-type Token struct {
+// IdleNotification is ext_idle_notification_v1.
+type IdleNotification struct {
 	wayland.Proxy
-	OnDone func(token string)
+	OnIdle func(idle bool)
 }
 
-// Dispatch handles the token's events: 0 is done(token).
-func (t *Token) Dispatch(op uint16, d *wayland.Decoder) error {
-	if op == 0 {
-		if s := d.String(); d.Err == nil && t.OnDone != nil {
-			t.OnDone(s)
-		}
+// Dispatch handles the notification's events: 0 is idled, 1 is resumed.
+func (n *IdleNotification) Dispatch(op uint16, _ *wayland.Decoder) error {
+	if n.OnIdle != nil && op <= 1 {
+		n.OnIdle(op == 0)
 	}
 	return nil
 }
@@ -72,23 +70,31 @@ func ExampleProxy_SendDestructor() {
 	if err := d.Conn().Roundtrip(); err != nil {
 		panic(err)
 	}
-	g, ok := reg.Find("xdg_activation_v1")
-	if !ok {
+	gn, ok := reg.Find("ext_idle_notifier_v1")
+	gs, ok2 := reg.Find("wl_seat")
+	if !ok || !ok2 {
 		return
 	}
-	m := &TokenManager{}
-	if err := reg.Bind(g, 1, &m.Proxy, m); err != nil {
+	seat := &wayland.Seat{}
+	if err := reg.Bind(gs, 1, &seat.Proxy, seat); err != nil {
 		panic(err)
 	}
-	tok := &Token{OnDone: func(s string) { fmt.Println("token", s) }}
-	m.NewChild(&tok.Proxy, tok)                                           // version 1, like m
-	m.Send(1, func(e *wayland.Encoder) { e.Uint(tok.ID()) })              // get_activation_token
-	tok.Send(1, func(e *wayland.Encoder) { e.String("org.example.App") }) // set_app_id
-	tok.Send(3, nil)                                                      // commit
+	m := &IdleNotifier{}
+	if err := reg.Bind(gn, 1, &m.Proxy, m); err != nil {
+		panic(err)
+	}
+	n := &IdleNotification{OnIdle: func(idle bool) { fmt.Println("idle", idle) }}
+	m.NewChild(&n.Proxy, n) // version 1, like m
+	// get_idle_notification(id, timeout, seat)
+	m.Send(1, func(e *wayland.Encoder) {
+		e.Uint(n.ID())
+		e.Uint(60000) // timeout in milliseconds
+		e.Uint(seat.ID())
+	})
 	if err := d.Conn().Roundtrip(); err != nil {
 		panic(err)
 	}
-	tok.SendDestructor(4, nil) // destroy
+	n.SendDestructor(0, nil) // destroy; an idled or resumed already sent is dropped
 }
 
 // A string argument marked allow-null="true" is sent as null with

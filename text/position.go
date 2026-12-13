@@ -5,7 +5,8 @@ import (
 	"math"
 )
 
-// Position raises or lowers a span of rich text off the baseline.
+// Position raises or lowers a span of rich text off the baseline. Values
+// other than the constants below mean Baseline.
 type Position uint8
 
 // Positions for Style.Position.

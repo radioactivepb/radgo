@@ -542,7 +542,10 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
        `Xft.dpi: 192`, restart the app): the candidate window is still at the caret.
     b. Type `nihon` (do not commit) and press Tab to the next field, or click it.
        Expected: `にほん` is committed once in the first field, never twice and never in
-       the second field.
+       the second field. Do this with every engine you have (Anthy or Mozc, Hangul,
+       Libpinyin, and Fcitx5 with Mozc), and each time look at the second field after
+       the Tab: it must still be empty. An engine that commits late, after the focus has
+       moved, would put the text there a second time.
     c. With the input method in Japanese mode and no text field focused (click a
        button), use the app's keyboard shortcuts: menu shortcuts, then Primary+Q last.
        Expected: they work as with the input method off, no candidate window appears,
@@ -556,6 +559,17 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
        -d`). Expected: typing keeps working (plain letters at once), and composition
        comes back after the next click into a field. If a composition was shown when
        the daemon went away, it disappears from the field.
+    g. In **Text field** type `nihon` (do not commit), switch to another app
+       (Alt+Tab, or click its window), switch back, click into the field and type
+       `ka`. Expected: `にほん` was committed into the field when you left (it stays,
+       not underlined), and `か` starts a new composition after it. Before the fix
+       for #47 comment 6544 S1 the first composition vanished at the next key.
+    h. In the widgets app (`examples/widgets`, Text page), Japanese mode on: type a
+       name in **Your name**, then press Tab and type `pass` at once, quickly, letting
+       the keys overlap as fast typists do. Expected: the name field has the name (its
+       composition committed), the Password field shows four dots, no composition
+       appears in the Password field and no candidate window opens for it. Try it a few
+       times.
 
     If the preedit shows in the input method's own small window instead of the field,
     check that "embed preedit text" (IBus Preferences > Advanced, or the Fcitx5 setting

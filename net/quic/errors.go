@@ -108,6 +108,10 @@ func (handshakeTimeout) Error() string { return "quic: handshake timeout" }
 // Is makes ErrHandshakeTimeout match context.DeadlineExceeded too.
 func (handshakeTimeout) Is(target error) bool { return target == context.DeadlineExceeded }
 
+// ErrNilTLSConfig is returned by Dial when its tlsConf argument is nil.
+// Dial closes pc before returning it, as on every other error.
+var ErrNilTLSConfig = errors.New("quic: Dial with a nil tls.Config")
+
 // ErrVersionNegotiation means the server does not support QUIC version 1.
 var ErrVersionNegotiation = errors.New("quic: server does not support QUIC version 1")
 

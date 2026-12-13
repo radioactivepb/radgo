@@ -526,10 +526,47 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     A log that ends in `no daemon` means the framework did not answer the IBus protocol:
     say which one, since that decides whether slice 5 (Fcitx5's own protocol) is needed.
 
+102. Input methods in the app, IBus and Fcitx5 (issue #47, IME slice 2; numbered after
+    the probe, check 101). Best on a real X11 login: GNOME on Xorg with IBus and Mozc,
+    Anthy or Libpinyin, then Plasma (X11) with Fcitx5 and Mozc. Where the Fedora edition
+    has no X11 login, run the app with `RADUI_BACKEND=x11` from the Wayland session
+    instead and say so in the report (the candidate window may then sit off the caret,
+    since XWayland and the compositor place it). Set up the input method as in check 101
+    A and B, start the app as above and, before each part, note the framework and version
+    (`ibus version` or `fcitx5 --version`).
+
+    a. Run check 13 in **Text field**. Expected: while you type `nihon` the uncommitted
+       text is underlined in the field (not in a separate box), the candidate window sits
+       at the caret, and Enter commits `日本`. Move the window and type again: the
+       candidate window follows the caret. Then at scale 2 (`xrdb -merge` with
+       `Xft.dpi: 192`, restart the app): the candidate window is still at the caret.
+    b. Type `nihon` (do not commit) and press Tab to the next field, or click it.
+       Expected: `にほん` is committed once in the first field, never twice and never in
+       the second field.
+    c. With the input method in Japanese mode and no text field focused (click a
+       button), use the app's keyboard shortcuts: menu shortcuts, then Primary+Q last.
+       Expected: they work as with the input method off, no candidate window appears,
+       and Primary+Q quits.
+    d. In the password field type `abc` with the input method in Japanese mode.
+       Expected: three dots, no composition and no candidate window.
+    e. Run check 12 (accents, dead keys, the Compose key if you have one) once with the
+       input method off and once on (Japanese mode, typing in Latin input mode if the
+       engine has one). Expected: the same text both times.
+    f. With the app open and a field focused, run `ibus restart` (Fcitx5: `fcitx5 -r
+       -d`). Expected: typing keeps working (plain letters at once), and composition
+       comes back after the next click into a field. If a composition was shown when
+       the daemon went away, it disappears from the field.
+
+    If the preedit shows in the input method's own small window instead of the field,
+    check that "embed preedit text" (IBus Preferences > Advanced, or the Fcitx5 setting
+    of the same name) is on; with it off that is expected, not a bug. Report on #47 with
+    the framework, version and session type (`echo $XDG_SESSION_TYPE`).
+
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:
 
-- IME (check 13) does not work yet: no composition, no candidate window.
+- Frameworks that only offer XIM (uim, SCIM, Hime, gcin, nimf, kinput2) are not
+  supported on X11: dead keys and Compose work, composition does not.
 
 91. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
     `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.
@@ -548,7 +585,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
 | Mac password fields (checks 77–89) | #61 |
-| X11 (checks 72–75, 90, 91, 99, 100) | #47 |
+| X11 (checks 72–75, 90, 91, 99–102) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

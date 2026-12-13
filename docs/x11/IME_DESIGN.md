@@ -2,11 +2,12 @@
 
 Status: EXPERIMENTAL. Direction decided by Josh (issue #47, comment 6490): IBus over
 D-Bus through radlib-go `sys/dbus`, no XIM, password fields kept away from the input
-method. Slice 1 (`internal/ibus` and its fake daemon) is built on `desk/x11-ibus-1`;
-slices 2 to 5 are not.
+method. Slice 1 (`internal/ibus` and its fake daemon) is on main (dd5aa89); slice 2
+(`window/x11ime_linux.go`) is built on `desk/x11-ibus-2`; slices 3 to 5 are not.
 Authors: engineer-senior (Fable 5.2), 2026-12-12, first version (comment 6462);
 engineer-senior (Opus 5.5), 2026-12-12, revised for the review in comment 6519 (the
-finding each change answers is named in brackets, for example [B1]).
+finding each change answers is named in brackets, for example [B1]); engineer-senior
+(Opus 5.5), 2026-12-13, slice 2 and review 6532's S4 to S6 and N4 (marked [6532 S4]).
 
 ## 1. Goal
 
@@ -230,7 +231,8 @@ route, and would have needed a radlib release.
   with no release. It goes through a keysym path, not `x11Backend.key(kc, state)` (which
   looks the keysym up from the keycode, and whose `keysDown` list would keep a forwarded
   press with no release and mark the next real press as a repeat): a `KeyEvent` from
-  the keyval (Code from keycode + 8 when keycode is not 0; a release when the mask says
+  the keyval (Code is the forwarded keycode, which is already the evdev code that
+  `KeyEvent.Code` holds on X11, the X keycode minus 8; a release when the mask says
   so), and for a press a `TextEvent` from the keysym's rune under the same shortcut
   rule as typed keys, with no `keysDown` change. A forwarded key is never offered to
   the daemon again.
@@ -245,6 +247,17 @@ route, and would have needed a radlib release.
 - Accepted: a pointer click that moves the focus while a key is outstanding loses that
   key (handled, its signals dropped by section 5.6) or types it into the new field (not
   handled). It needs a click within the daemon's answer time [N5].
+- Whether a key may be sent is decided when it is sent, not when it was queued, so the
+  rule above needs no extra state: a key that waited while its field was disabled or
+  became a password field is not eligible when its turn comes.
+- A release the daemon takes whose press the app saw (the press was not handled, or
+  came before the field was enabled) still runs the local path, so the app never keeps
+  a key down.
+- When the window loses the X keyboard focus, the context gets `FocusOut` (no `Reset`:
+  the field keeps showing its composition, and `widget.Root` commits it at the next
+  focus change), the keys waiting run the local path at once, in order, before the
+  releases of the keys still down, and the key that is out is lost. The context gets
+  `FocusIn` again when the window gets the focus back with its field enabled.
 
 ### 5.5 Composition [S4, N2]
 
@@ -259,13 +272,18 @@ route, and would have needed a radlib release.
 - Batching: the signals up to a key's answer, or the signals of one drain of the inbox
   when no key is outstanding, become one `IMEEvent`, which is what one `done` is on
   Wayland. A commit followed by a new preedit in one batch is one event, as on Wayland.
+  A batch that changes nothing the app sees pushes no event. A hidden or empty preedit
+  goes out with `CursorBegin` and `CursorEnd` -1.
 - `ClientCommitPreedit` (a context property) is left unset: with it set, both IBus and
   Fcitx5 send `UpdatePreeditTextWithMode(vubu)` instead of `UpdatePreeditText`, which
   this client does not decode.
 - Text attributes are ignored: the widget underlines the whole preedit, as on Wayland.
 - Each `EnableTextInput` sends `SetCursorLocation` with the caret in root pixels, and
   so does every `topMoved` of the focused window, since a moved window leaves the old
-  root position stale [N2].
+  root position stale [N2]. As built, the glue sends it after each batch of X events
+  (once the window's root position has been read again) and only when the rectangle
+  changed, and the client keeps only the newest unsent one, so a burst of moves or
+  `EnableTextInput` calls cannot fill the writer's queue [6532 S4].
 
 ### 5.6 The stale signal rule (slice 2) [S1, B1]
 
@@ -287,6 +305,21 @@ on a later `EnableTextInput`, at most every 5 s); daemon floods (the inbox limit
 malformed signals (wrong signature, not an `IBusText`, invalid UTF-8, over 16 KiB:
 dropped); preedit cursor past the end (clamped); window closed or focus moved with a
 key outstanding (the answer goes to the window that got the key, or is dropped).
+
+- When the connection ends for any reason (timeout, the daemon gone, an overflow), the
+  glue drops the kept preedit and, if the field showed one, pushes an empty `IMEEvent`,
+  as the password rule does, so no composition stays drawn with nobody to end it
+  [6532 S6]. This is the one place the 500 ms limit costs the user something visible: a
+  first key into a cold engine (Mozc starting its server, a pinyin engine loading its
+  tables) can take longer, and that letter is then typed raw. The number is a variable
+  in the glue (`x11IMEKeyTimeout`), to be set from check 101's cold runs.
+- An error answer named `ServiceUnknown`, `NameHasNoOwner` or `UnknownObject` ends the
+  connection with `ErrGone` on any bus, so a client on a `dbus-daemon` it did not
+  recognise as the session bus (no `NameOwnerChanged` match) still learns that the
+  daemon left at its next call [6532 S5].
+- A process stopped and resumed (SIGSTOP, a debugger) can find its timer run before the
+  reader has taken an answer already in the socket; the connection is then closed for
+  nothing, and the next `EnableTextInput` (at most every 5 s) connects again [6532 N4].
 
 ## 6. Password fields
 
@@ -366,6 +399,16 @@ No real input method server is needed in the suite.
   committed once). X11-only cases: a key not handled gives `KeyEvent` then `TextEvent`;
   a forwarded BackSpace with keycode 0 and no release; Compose still works; shortcuts
   with no field focused never reach the fake; the fake dies mid-key.
+  As built in slice 2, `TestX11IMEE2E` has five cases: `compose` (preedit with its
+  cursor in bytes, commit, a key not handled, a forwarded BackSpace, the caret at scale 1
+  and 2 and after a move, no call for an unchanged spec), `password` (the fake sees
+  `Reset` and `FocusOut` and no key, the composition carried in is cleared, no key with
+  text input off, keys queued behind a slow key when the field becomes a password field
+  are never sent), `stale` (Tab from a composing field with an engine that commits on
+  `Reset` and `FocusOut`), `timeout` (keys behind a key with no answer go local in
+  order, then a reconnect) and `daemon-dies` (mid-preedit: the preedit is cleared and
+  keys go local). Compose is not exercised separately: its path is today's, unchanged,
+  and every key the daemon does not take runs it.
 - A real `ibus-daemon` under Xvfb needs only a session bus and a display, but it is not
   a gate: the result depends on installed engines and it is not in the worker image.
   Real daemons are covered by checks 101 and 102.
@@ -407,14 +450,17 @@ One review sitting each. Slice 1 has no effect on apps; 3 and 4 are independent.
    ordered inbox, the writer, the limits and timeouts, unit and fake-daemon tests. Ends
    with check 101 on a real IBus and a real Fcitx5. If Fcitx5 fails, stop and decide on
    slice 5 before slice 2.
-2. `window/x11ime_linux.go`: lazy connect, focus, caret (also on `topMoved`), key FIFO
-   and timeout, the forwarded key path, kept preedit and batching, the stale signal rule
-   [S1], the password rule (IME never ships without it), `RADUI_X11_NOIME`,
-   `TestX11IMEE2E`, the `window` package doc, check 102, the gap line, a DECISIONS.md
-   line. It is the large slice: if it passes about 800 lines with tests, the password
-   rule and its tests go in a commit of their own so they can be read alone [N6].
-3. Hardening: daemon loss and reconnect every 5 s at most, broken-daemon e2e tests in
-   the style of `x11dnd_broken_e2e_test.go`.
+2. Built on `desk/x11-ibus-2`. `window/x11ime_linux.go`: lazy connect, focus, caret
+   (also on `topMoved`), key FIFO and timeout, the forwarded key path, kept preedit and
+   batching, the stale signal rule [S1], the password rule (IME never ships without it),
+   `RADUI_X11_NOIME`, `TestX11IMEE2E`, the `window` package doc, check 102, the gap
+   line, a DECISIONS.md line; with review 6532's S4, S5, S6 and nits in `internal/ibus`.
+   The reconnect at most every 5 s is in it too (a few lines, needed once the timeout
+   closes the connection). The password rule is not a separate commit [N6]: it is
+   `imeUsable` and its callers (`imeUpdate`, `imeOffer`), about twenty lines, and the
+   `password` case of `TestX11IMEE2E`, which can be read alone.
+3. Hardening: broken-daemon e2e tests in the style of `x11dnd_broken_e2e_test.go`
+   (hangs in each call, a daemon that restarts, floods).
 4. Surrounding text: set `CapSurroundingText` (1<<5); answer `RequireSurroundingText`
    (no arguments) by sending `SetSurroundingText(v text, u cursor, u anchor)` (an
    `IBusText`, positions in characters), and map `DeleteSurroundingText(i

@@ -279,7 +279,7 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 
 | Package | What it does |
 |---|---|
-| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
+| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (CFF2 variable fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
 | `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
 | `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
@@ -1043,8 +1043,12 @@ package stops and returns an error instead.
 
 ## Known gaps
 
-- `font/sfnt`: no CFF2 outlines, no font variations. WOFF and WOFF2 are
-  unwrapped with `font/woff`.
+- `font/sfnt`: font variations only for CFF2 fonts (`Font.Instance`: CFF2
+  outlines and HVAR advances); TrueType variable fonts (`gvar`) draw their
+  default instance, and MVAR metrics, side bearings and kerning do not
+  vary; a font that declares more than 64 axes is treated as not
+  variable. CFF2 fonts cannot be subset, so `doc/pdf` cannot embed them. WOFF
+  and WOFF2 are unwrapped with `font/woff`.
 - `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
@@ -1137,7 +1141,7 @@ How each area was verified beyond its unit tests:
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
-| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. Subsets (both kinds) keep outlines and advances of the chosen glyphs identical and load in fontTools (`FONTTOOLS_PYTHON`); subsetting fuzzed. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. Subsets (both kinds) keep outlines and advances of the chosen glyphs identical and load in fontTools (`FONTTOOLS_PYTHON`); subsetting fuzzed. CFF2: every glyph of Noto Sans CJK JP (65,535 glyphs, converted to CFF2 by fontTools) matches its CFF original; a fontTools-built variable font matches HarfBuzz and fontTools at 8 weights, outlines and HVAR advances. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
 | `image/exif`, `image/jpegmeta` | Orientation transforms against the pixel order Pillow's `exif_transpose` gives on a 3x2 image; progressive, CMYK and JFIF files written by Pillow 13.0.0; an ICC profile split over three APP2 segments, in and out of order, and inconsistent chunk sets refused. Hostile EXIF (self-pointing IFDs, shared values, pointer floods) and JPEG headers (65535 x 65535) stay within their limits. Fuzzed. |

@@ -66,6 +66,24 @@ func TestScanTestdata(t *testing.T) {
 	}
 }
 
+// A variable font with CFF2 outlines, which is how Fedora installs Noto
+// Sans CJK (NotoSansCJK-VF.ttc), is found.
+// Before radui-go #89 sfnt refused CFF2 and Scan skipped such fonts.
+func TestScanCFF2(t *testing.T) {
+	dir := t.TempDir()
+	b, err := os.ReadFile("../sfnt/testdata/cff2-vf.otf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vf.otf"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fonts := Scan(dir)
+	if len(fonts) != 1 || fonts[0].Family != "Test CFF2 VF" || !fonts[0].CFF || fonts[0].Style.Weight != 100 {
+		t.Fatalf("Scan = %+v", fonts)
+	}
+}
+
 // TestSystem logs what the real system has; it only checks that a scan
 // finds a default sans font when any fonts are installed.
 func TestSystem(t *testing.T) {

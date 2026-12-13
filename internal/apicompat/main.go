@@ -148,7 +148,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail(fmt.Errorf("new tree %s: %v", newLabel, err))
 	}
 	if oldT.Root.Path != newT.Root.Path {
-		logf("module path changed: %s -> %s; packages are compared by path", oldT.Root.Path, newT.Root.Path)
+		if majorBase(oldT.Root.Path) == majorBase(newT.Root.Path) {
+			logf("module path changed: %s -> %s; packages are compared with the major-version suffix dropped", oldT.Root.Path, newT.Root.Path)
+		} else {
+			logf("module path changed: %s -> %s; packages are compared by path", oldT.Root.Path, newT.Root.Path)
+		}
 	}
 
 	ap, mustExist := *allowPath, true
@@ -263,7 +267,7 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 	}
 	wg.Wait()
 
-	rep := &Report{Module: newT.Root.Path, Old: oldT.Label, New: newT.Label}
+	rep := &Report{Module: majorBase(newT.Root.Path), Old: oldT.Label, New: newT.Label}
 	var perPlat [][]Change
 	experimental := map[string]bool{}
 	for i, r := range results {
@@ -281,7 +285,7 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 		c := &rep.Changes[i]
 		var e, hint *allowEntry
 		if !c.Compatible {
-			e, hint = matchAllow(allow, newT.Root.Path, c)
+			e, hint = matchAllow(allow, majorBase(newT.Root.Path), c)
 		}
 		if hint != nil {
 			c.BehaviourLine = hint.Line

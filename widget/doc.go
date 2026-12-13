@@ -22,6 +22,18 @@
 //	))
 //	widget.Run(app, root)
 //
+// RunApp does those steps in one call for the common one-window app,
+// and returns their first error:
+//
+//	err := widget.RunApp(ctx, &widget.AppOptions{
+//		Window: window.Options{Title: "hello"},
+//	}, func(root *widget.Root) widget.Widget {
+//		return widget.Column(
+//			widget.NewLabel("Hello"),
+//			widget.NewButton("Quit", root.Close),
+//		)
+//	})
+//
 // Widgets embed Base, which holds the tree links, the widget's rectangle
 // and its layout hints, and supplies defaults for the Widget methods. A
 // custom widget embeds Base and overrides what it needs: Measure and
@@ -46,6 +58,21 @@
 // container around it, moves the focus to the nearest ancestor that
 // can take it (a Tabs whose page was hidden), or clears it.
 //
+// Input methods: a TextField or TextArea that is composing (an
+// underlined preedit from an input method) when it loses the focus or
+// leaves the tree keeps the composed text, as a native control does: it
+// is committed into that field and the input method is reset. Inside an
+// event handler (an OnClick, OnChange or OnEvent called from
+// Root.Handle) the commit and its OnChange arrive when the handler
+// returns, not inside it, so right after b.Focus() the old field's Text
+// does not include the composed text yet. Outside an event (a timer, a
+// Post) they arrive before the call that moved the focus or changed the
+// tree returns. A List row that scrolls out of view while its field
+// holds the focus is never rebound to another row in the same pass: it
+// loses the focus and its composition goes to the row it showed. An app
+// that runs a nested event loop inside a handler gets no commit until
+// the handler returns.
+//
 // Nothing in the package is global: two Roots, or two apps, never share
 // state.
 //
@@ -62,17 +89,44 @@
 // Padding.Left act as the start side), labels align to the right, and
 // Left and Right in Tabs, Toolbars and radio groups follow what is on
 // screen. Tab keeps moving focus in tree order, which is reading order.
+// The menu bar's titles start at the right, menus hang from the right
+// edge of their title and submenus open to the left (a Layer's Side is
+// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
+// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox
+// and ProgressBar are mirrored too. Scroll bars are at the left, and a
+// ScrollView that scrolls sideways starts at the content's right edge.
+// TextField and TextArea put their start, caret and placeholder at the
+// right; text with no letters (numbers, an empty field) is laid out
+// right to left there. Pictures and icons move with the layout but are
+// never flipped. Not mirrored yet: List, Table and Tree rows, Slider,
+// Calendar, toasts and tooltips placed by hand.
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
+//
+// # The event loop
+//
+// widget.Run(app, root) is the whole loop: it handles events, draws
+// frames, sleeps until the next timer or animation, and connects to the
+// platform's accessibility service in the background. RunWith takes a
+// context and options (an existing Access, no accessibility, an OnTick
+// hook); it returns ctx.Err() when the context is done, leaving the
+// windows open. An app that must own its loop (to multiplex its own
+// channels, or embed radui in another loop) calls Root.Step for each
+// event and Root.Step(nil) once after each poll, sleeping until
+// Root.Deadline, and makes its roots accessible with StartAccess (or
+// OpenAccess, which waits) and Access.Add; whoever makes an Access
+// closes it. Everything here runs on the UI goroutine, the one that
+// created the window.App.
 //
 // # Threading
 //
 // Widgets, Roots and Themes are not safe for concurrent use. Create,
 // read and change them only on the UI goroutine: the one that polls the
 // window's App, which is the goroutine running Run (or your own loop of
-// Root.Handle and Root.Frame). On macOS that is the main goroutine, since
+// Root.Step). On macOS that is the main goroutine, since
 // window.NewApp must be called from main; on Windows it is the goroutine
-// that called window.NewApp, which NewApp locks to its OS thread.
+// that called window.NewApp. NewApp does not lock that goroutine to an OS
+// thread: the windows live on a UI thread of their own.
 //
 // Every callback the package makes runs on that goroutine, from Handle
 // or Frame: the On... fields, hooks such as List.Text or DocView.Custom,
@@ -83,8 +137,8 @@
 // callback), hand work back with Root.Post, which runs a function on the
 // UI goroutine at the Root's next Frame and wakes the loop, or post an
 // event of your own with window.App.Post, which reaches Root.OnEvent.
-// These two are the only calls that are safe from other goroutines. Run
-// itself forwards assistive technologies' requests to the UI goroutine.
+// These two, and Access.Err, are the only calls that are safe from other
+// goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
 // Slow work (loading a file, highlighting a large document) belongs on
 // another goroutine, with the result posted back: while a callback runs,
 // the window does not repaint.
@@ -115,8 +169,10 @@
 //
 // # Errors
 //
-// Few calls return errors. NewTheme fails when no UI font is installed.
-// Root.Frame, and so Run, return the error of presenting a frame; with a
+// Few calls return errors. NewTheme fails when no UI font is installed
+// (MustTheme panics then).
+// Root.Frame, and so Root.Step(nil), Run and RunWith, return the error
+// of presenting a frame; with a
 // window.Window host that error is fatal (the connection to the display
 // is gone) and window.App.Err reports it too. Run otherwise returns the
 // app's error once it stops. File dialogs answer through

@@ -1,6 +1,11 @@
 // Package window opens native windows and delivers their input events
 // through one API on every supported platform (Wayland on Linux, macOS,
-// and experimentally Windows). Apps never import the platform packages.
+// and experimentally Windows). Linux sessions without a Wayland
+// compositor fall back to X11 when DISPLAY is set, where input methods
+// are IBus or Fcitx5 over D-Bus (password fields keep them out; XIM-only
+// frameworks are not supported), drag and drop is XDND, and popups show
+// their shadow margin only under a compositing manager.
+// Apps never import the platform packages.
 //
 // Use it when the app draws its own content into a framebuffer: a
 // canvas, a game, a terminal, a custom renderer. For buttons, text fields,
@@ -55,8 +60,9 @@
 // phase 4 lists what the macOS backend does and doesn't do yet.
 //
 // The Windows backend is experimental and has had little time on real
-// Windows. NewApp locks its goroutine to the OS thread, since Windows
-// delivers a window's messages to the thread that created it. Windows,
+// Windows. Each App's windows live on an OS thread of their own, which
+// runs only while the app's goroutine waits for it, so the app keeps
+// drawing while the user resizes or moves a window. Windows,
 // keyboard and text input, the mouse and wheel, per-monitor DPI,
 // cursors, the clipboard, maximize, minimize and fullscreen, the
 // desktop's dark mode and accent colour, and file dialogs work. Not yet:
@@ -64,7 +70,6 @@
 // tooltips inside the window), drag and drop (StartDrag reports false
 // and nothing is dropped), inline input method composition (the input
 // method shows its own composition window and commits arrive as
-// TextEvents), a primary selection (it is kept inside the app), and
-// drawing during a live resize or move. PLAN.md "Windows backend" has
-// the details.
+// TextEvents), and a primary selection (it is kept inside the app).
+// PLAN.md "Windows backend" has the details.
 package window

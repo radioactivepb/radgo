@@ -2,6 +2,7 @@ package text
 
 import (
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -166,8 +167,21 @@ func (f *Face) tabWidth() float64 {
 	return 4
 }
 
+// shapedBytes counts the bytes handed to Face.shape while countShaped is
+// set, so tests can check that layout does linear work (radui-go issue
+// #106). Production code never sets countShaped, so shape only reads
+// a flag that never changes. Tests that read deltas of shapedBytes
+// must not run in parallel with other layout in this package.
+var (
+	countShaped atomic.Bool
+	shapedBytes atomic.Int64
+)
+
 // shape shapes s[start:end], appending glyphs to buf.
 func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
+	if countShaped.Load() {
+		shapedBytes.Add(int64(max(end-start, 0)))
+	}
 	if cap(buf) < end-start {
 		buf = make([]Glyph, 0, end-start) // usually at most one glyph per byte
 	}
@@ -326,7 +340,10 @@ func presentation(g string, base rune) int {
 	if segment.IsExtendedPictographic(base) && strings.ContainsRune(g, 0x200D) {
 		return 1
 	}
-	for _, r := range g[utf8.RuneLen(base):] {
+	// The decoded size, not utf8.RuneLen(base): an invalid byte decodes
+	// to U+FFFD, whose encoding is longer (radui-go issue #110).
+	_, n := utf8.DecodeRuneInString(g)
+	for _, r := range g[n:] {
 		if r >= 0x1F3FB && r <= 0x1F3FF { // skin tone modifiers
 			return 1
 		}

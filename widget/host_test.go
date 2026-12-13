@@ -3,11 +3,10 @@ package widget
 import (
 	"image/png"
 	"os"
-	"sync"
 	"testing"
 
 	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/internal/testfont"
 	"git.radon.win/radon/radui-go/window"
 )
 
@@ -37,30 +36,16 @@ func (h *testHost) Framebuffer() *gfx.Surface {
 	return h.fb
 }
 
-var (
-	themeOnce  sync.Once
-	themeFonts [5][]*text.Font
-	themeErr   error
-)
-
+// testTheme returns a theme with the bundled test fonts
+// (internal/testfont), never the machine's: expected sizes, positions
+// and pixels must not change with the fonts installed (#87).
 func testTheme(t testing.TB, s Scheme) *Theme {
-	themeOnce.Do(func() {
-		cat := text.ScanFonts()
-		var err error
-		if themeFonts[0], err = cat.UI(400); err != nil {
-			themeErr = err
-			return
-		}
-		themeFonts[1], _ = cat.UI(700)
-		themeFonts[2], _ = cat.Monospace(400)
-		themeFonts[3], _ = cat.UIItalic(400)
-		themeFonts[4], _ = cat.UIItalic(700)
-	})
-	if themeErr != nil {
-		t.Skip("no fonts:", themeErr)
+	fs, err := testfont.Fonts()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return NewThemeFonts(s, themeFonts[0], themeFonts[1], themeFonts[2]).
-		WithFonts(Italic, themeFonts[3]).WithFonts(BoldItalic, themeFonts[4])
+	return NewThemeFonts(s, fs.Regular, fs.Bold, fs.Mono).
+		WithFonts(Italic, fs.Italic).WithFonts(BoldItalic, fs.BoldItalic)
 }
 
 func newTestRoot(t testing.TB, w, h int, content Widget) (*Root, *testHost) {

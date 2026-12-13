@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"testing"
+	"unsafe"
 
 	"git.radon.win/radon/radui-go/gfx"
 )
@@ -61,7 +62,7 @@ func TestBitmapDecodedOnce(t *testing.T) {
 // The cache keeps at most its byte bound, dropping the least recently
 // used bitmaps first.
 func TestBitmapCacheBound(t *testing.T) {
-	c := bitmapCache{max: 3 * 40 * 40 * 4}
+	c := bitmapCache{max: 3 * itemBytes(gfx.NewSurface(40, 40))}
 	bufs := make([][]byte, 10)
 	for i := range bufs {
 		bufs[i] = make([]byte, 8)
@@ -84,6 +85,41 @@ func TestBitmapCacheBound(t *testing.T) {
 	c.put(bitmapKey{data: &bufs[9][0], n: 8, k: 2}, gfx.NewSurface(80, 80))
 	if c.bytes > c.max || len(c.m) != 3 {
 		t.Errorf("oversized bitmap: %d bytes, %d entries", c.bytes, len(c.m))
+	}
+}
+
+// Review of #78 (B1): tiny bitmaps and failed decodes were charged only
+// their pixels (4 bytes for 1x1, 64 for nil), so a default cache held
+// millions of entries, about 2 GiB in real memory. Each entry is now
+// charged a fixed overhead too, which bounds the entry count.
+func TestBitmapCacheEntryOverhead(t *testing.T) {
+	if bitmapEntryOverhead < int(unsafe.Sizeof(gfx.Surface{}))+200 {
+		t.Errorf("overhead %d is below the Surface struct (%d) plus the map and list costs",
+			bitmapEntryOverhead, unsafe.Sizeof(gfx.Surface{}))
+	}
+	limit := maxBitmapCache / bitmapEntryOverhead
+	n := 2 * limit
+	if testing.Short() {
+		n = limit + 100
+	}
+	for _, tc := range []struct {
+		name string
+		s    func() *gfx.Surface
+	}{
+		{"1x1", func() *gfx.Surface { return gfx.NewSurface(1, 1) }},
+		{"nil", func() *gfx.Surface { return nil }},
+	} {
+		var c bitmapCache
+		data := make([]byte, n)
+		for i := range n {
+			c.put(bitmapKey{data: &data[i], n: 1, k: 1}, tc.s())
+		}
+		if len(c.m) > limit || c.ll.Len() > limit {
+			t.Errorf("%s: %d entries, want at most %d", tc.name, len(c.m), limit)
+		}
+		if c.bytes > maxBitmapCache {
+			t.Errorf("%s: %d bytes, bound %d", tc.name, c.bytes, maxBitmapCache)
+		}
 	}
 }
 

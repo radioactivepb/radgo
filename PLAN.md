@@ -35,6 +35,12 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- #206 auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries
+  per recipient, like Verify. Behaviour change: Decrypt of a token without kid against a KeySet with more than 16
+  fitting keys now fails with ErrTooLarge.
+- #207 auth/oidc: RemoteKeySet runs one JWKS fetch at a time, detached from the caller's ctx (bounded by Client.Timeout
+  or new `DefaultFetchTimeout`, 30 s); callers wait only until their ctx is done. An expired cache is served at once
+  while it refreshes in the background (behaviour change: before, the caller waited for the refresh).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

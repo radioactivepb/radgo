@@ -75,13 +75,17 @@ func (d Display) Local() bool {
 	return d.Host == "" && d.Protocol != "tcp" && d.Protocol != "inet" && d.Protocol != "inet6"
 }
 
+// socketDir is where local X servers put their sockets. Tests change it.
+var socketDir = "/tmp/.X11-unix"
+
 // SocketPaths returns the unix socket addresses to try, in order: the
-// file system socket, then the Linux abstract one.
+// file system socket, then the Linux abstract one. DialDisplay uses the
+// abstract one only when its peer is this user or root (see DialDisplay).
 func (d Display) SocketPaths() []string {
 	if d.Path != "" {
 		return []string{d.Path}
 	}
-	p := fmt.Sprintf("/tmp/.X11-unix/X%d", d.Number)
+	p := fmt.Sprintf("%s/X%d", socketDir, d.Number)
 	return []string{p, "@" + p}
 }
 

@@ -23,12 +23,21 @@
 // destination are on different file systems, or when it merges into an
 // existing folder, it copies and then removes the source.
 //
-// What is copied: regular files with their permission bits and
+// What Copy copies: regular files with their permission bits and
 // modification time, and folders. Symbolic links to files are followed
 // and the target's content is copied; symbolic links to folders are
 // skipped, so link loops cannot make a copy endless. Sockets, devices and
 // named pipes are skipped. Ownership, extended attributes, ACLs and
-// sparse regions are not copied.
+// sparse regions are not copied. When Move has to copy, it recreates
+// symbolic links as links instead, and refuses (ErrNotMovable) a source
+// holding a socket, named pipe or device, so removing the source never
+// loses anything.
+//
+// Each file is written to a temporary file in the destination folder
+// and renamed into place, so replacing a file keeps the old one until
+// the new one is complete. A destination that is the source itself
+// (through a linked folder or a hard link) is treated as the source's
+// own folder, and ErrIntoItself is checked on the resolved paths too.
 //
 // Cancelling the context stops the operation between chunks (at most
 // Options.BufferSize bytes) and removes the partly written file. Files
@@ -110,6 +119,11 @@ type Options struct {
 // folder or lies inside one.
 var ErrIntoItself = errors.New("fileop: cannot copy or move a folder into itself")
 
+// ErrNotMovable is returned by Move when a source has to be copied to
+// another file system and holds a socket, named pipe or device. Nothing
+// is copied or removed for that source.
+var ErrNotMovable = errors.New("fileop: cannot move a special file to another file system")
+
 // rename is os.Rename; tests replace it to simulate EXDEV.
 var rename = os.Rename
 
@@ -126,7 +140,8 @@ func Copy(ctx context.Context, srcs []string, destDir string, opt *Options) erro
 
 // Move moves each source into the folder destDir, which must exist. It
 // renames where it can and otherwise copies and then removes the source.
-// Errors and callbacks are as for Copy.
+// Errors and callbacks are as for Copy; in addition it returns an error
+// wrapping ErrNotMovable as described in the package doc.
 func Move(ctx context.Context, srcs []string, destDir string, opt *Options) error {
 	return run(ctx, true, srcs, destDir, opt)
 }
@@ -160,11 +175,12 @@ func Remove(ctx context.Context, paths []string, opt *Options) error {
 }
 
 type op struct {
-	move bool
-	opt  Options
-	prog Progress
-	all  map[bool]Resolution // isDir -> remembered answer
-	buf  []byte
+	move      bool
+	keepLinks bool // recreate symbolic links instead of following them
+	opt       Options
+	prog      Progress
+	all       map[bool]Resolution // isDir -> remembered answer
+	buf       []byte
 }
 
 func run(ctx context.Context, move bool, srcs []string, destDir string, opt *Options) error {
@@ -179,13 +195,23 @@ func run(ctx context.Context, move bool, srcs []string, destDir string, opt *Opt
 	if err != nil {
 		return err
 	}
+	realDest, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return err
+	}
 	abs := make([]string, 0, len(srcs))
 	for _, s := range srcs {
 		a, err := filepath.Abs(s)
 		if err != nil {
 			return err
 		}
-		if dest == a || within(dest, a) {
+		// Compare resolved paths too, so a link to the source (or to a
+		// folder inside it) cannot make the copy recurse into itself.
+		realSrc, err := filepath.EvalSymlinks(a)
+		if err != nil {
+			return err
+		}
+		if dest == a || within(dest, a) || realDest == realSrc || within(realDest, realSrc) {
 			return fmt.Errorf("fileop: %s: %w", a, ErrIntoItself)
 		}
 		abs = append(abs, a)
@@ -217,6 +243,11 @@ func (o *op) one(ctx context.Context, src, destDir string) error {
 	}
 	dst := filepath.Join(destDir, filepath.Base(src))
 	sameDir := filepath.Dir(src) == destDir
+	if d, err := os.Stat(dst); err == nil && os.SameFile(info, d) {
+		// The destination is the source itself, reached through a
+		// linked folder or a hard link: never copy a file onto itself.
+		sameDir = true
+	}
 
 	switch {
 	case sameDir && o.move:
@@ -263,12 +294,36 @@ func (o *op) one(ctx context.Context, src, destDir string) error {
 				return err
 			}
 		}
-		if err := o.copyTree(ctx, src, dst); err != nil {
+		// Copy, then remove the source. Links are recreated rather than
+		// followed, and a tree holding anything that cannot be copied
+		// is refused up front, so nothing is lost with the source.
+		if err := checkMovable(src); err != nil {
+			return err
+		}
+		o.keepLinks = true
+		err := o.copyTree(ctx, src, dst)
+		o.keepLinks = false
+		if err != nil {
 			return err
 		}
 		return os.RemoveAll(src)
 	}
 	return o.copyTree(ctx, src, dst)
+}
+
+// checkMovable returns an error wrapping ErrNotMovable if the tree at
+// src holds a socket, named pipe or device, which a copy cannot carry.
+func checkMovable(src string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		t := d.Type()
+		if t&fs.ModeSymlink == 0 && !t.IsDir() && !t.IsRegular() {
+			return fmt.Errorf("fileop: %s: %w", p, ErrNotMovable)
+		}
+		return nil
+	})
 }
 
 func (o *op) resolve(dst string, isDir bool) Resolution {
@@ -310,6 +365,9 @@ func (o *op) copyTree(ctx context.Context, src, dst string) error {
 			return err
 		}
 		target := filepath.Join(dst, rel)
+		if o.keepLinks && d.Type()&fs.ModeSymlink != 0 {
+			return o.copyLink(p, target)
+		}
 		info, err := os.Stat(p) // follow links to files
 		if err != nil {
 			return err
@@ -336,21 +394,20 @@ func (o *op) copyFile(ctx context.Context, src, dst string, info fs.FileInfo) (e
 		return err
 	}
 	defer in.Close()
-	if d, err := os.Lstat(dst); err == nil && d.Mode()&fs.ModeSymlink != 0 {
-		if err := os.Remove(dst); err != nil { // don't write through a link
-			return err
-		}
-	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm()|0o200)
+	// Write a temporary file next to dst and rename it into place, so a
+	// failure or cancel leaves any existing dst as it was, and a link at
+	// dst is replaced rather than written through.
+	out, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".fileop-*")
 	if err != nil {
 		return err
 	}
+	tmp := out.Name()
 	defer func() {
-		if cerr := out.Close(); err == nil {
-			err = cerr
+		if out != nil {
+			out.Close()
 		}
 		if err != nil {
-			os.Remove(dst) // never leave half a file behind
+			os.Remove(tmp) // never leave half a file behind
 		}
 	}()
 
@@ -376,9 +433,44 @@ func (o *op) copyFile(ctx context.Context, src, dst string, info fs.FileInfo) (e
 			return rerr
 		}
 	}
+	err = out.Close()
+	out = nil
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, info.Mode().Perm()|0o200); err != nil {
+		return err
+	}
+	_ = os.Chtimes(tmp, info.ModTime(), info.ModTime())
+	if err := os.Rename(tmp, dst); err != nil {
+		return err
+	}
 	o.prog.FilesDone++
 	o.report()
-	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
+	return nil
+}
+
+// copyLink recreates the symbolic link src at dst, replacing a file or
+// link already there.
+func (o *op) copyLink(src, dst string) error {
+	target, err := os.Readlink(src)
+	if err != nil {
+		return err
+	}
+	if d, err := os.Lstat(dst); err == nil && !d.IsDir() {
+		if err := os.Remove(dst); err != nil {
+			return err
+		}
+	}
+	if err := os.Symlink(target, dst); err != nil {
+		return err
+	}
+	if info, err := os.Stat(src); err == nil && info.Mode().IsRegular() {
+		o.prog.FilesDone++
+		o.prog.BytesDone += info.Size()
+		o.prog.Name = filepath.Base(src)
+		o.report()
+	}
 	return nil
 }
 

@@ -12,9 +12,9 @@ import (
 )
 
 // X11 popups are override-redirect windows, which the window manager
-// leaves alone, placed by PlacePopup against the RandR monitor under the
-// anchor (the root window when there is no RandR 1.5), in the root
-// coordinates of the top-level window's content.
+// leaves alone, placed by PlacePopup against the monitor under the
+// anchor (x11monitor_linux.go: RandR monitors, else the root window), in
+// the root coordinates of the top-level window's content.
 //
 // Under a compositing manager (one owns _NET_WM_CM_Sn) and with a
 // depth-32 visual, a popup is an ARGB window covering its margin too, so
@@ -130,12 +130,14 @@ func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend,
 	if err := c.CreateGC(gc, id); err != nil {
 		return nil, err
 	}
+	b.selectXI(id)
+	b.dndAware(id)
 	if at := b.popupAtoms(); at.ok {
 		typ := at.popupMenu
 		switch {
 		case o.Passive:
 			typ = at.tooltip
-		case o.Side == PopupBelow && o.Anchor.W > 0 && pw.pop == nil:
+		case o.Side.below() && o.Anchor.W > 0 && pw.pop == nil:
 			typ = at.dropdownMenu // under a button of the window, such as a menu bar's or a dropdown's
 		}
 		c.ChangeProperty32(id, at.windowType, x11.AtomAtom, typ)
@@ -187,8 +189,7 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	mon := b.monitorAt(int(ax), int(ay))
 	screen := gfx.Rect{X: (mon.X - float64(ox)) / s, Y: (mon.Y - float64(oy)) / s, W: mon.W / s, H: mon.H / s}
 	m := float64(o.Margin)
-	lx, ly := PlacePopup(anchor, o.Side, float64(o.Width), float64(o.Height), screen)
-	lx, ly = math.Round(lx-m), math.Round(ly-m)
+	lx, ly := x11PopupPos(anchor, o.Side, float64(o.Width), float64(o.Height), screen, m)
 	w.width, w.height = o.Width+2*o.Margin, o.Height+2*o.Margin
 	w.setPosition(int(lx), int(ly))
 	fw, fh := w.FramebufferSize()
@@ -201,35 +202,42 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	return ox + int(math.Round(lx*s)) + off, oy + int(math.Round(ly*s)) + off
 }
 
+// x11PopupPos returns the window position, in logical units, of a popup
+// of content size w by h with a margin m around it. The empty axes of a
+// point anchor are rounded first, so PlacePopup returns whole numbers
+// (away from slides) and Above and Left, which subtract the popup size
+// from the point, round a negative half as axisSpan does on Wayland.
+// The spans of a rect anchor are widened outward, as anchorRect does.
+func x11PopupPos(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect, m float64) (x, y float64) {
+	anchor.X, anchor.W = x11AnchorAxis(anchor.X, anchor.W)
+	anchor.Y, anchor.H = x11AnchorAxis(anchor.Y, anchor.H)
+	x, y = PlacePopup(anchor, side, w, h, screen)
+	return popupOrigin(x, m), popupOrigin(y, m)
+}
+
+// x11AnchorAxis snaps one anchor axis as axisSpan does on Wayland: a
+// point is rounded, a span is widened outward (floor the start, ceil
+// the end), so a rect with fractional edges lands on the same unit.
+func x11AnchorAxis(pos, size float64) (float64, float64) {
+	if size <= 0 {
+		return math.Round(pos), size
+	}
+	lo := math.Floor(pos)
+	return lo, math.Ceil(pos+size) - lo
+}
+
+// popupOrigin returns the window position, in logical units, of a popup
+// whose content is placed at v with a margin m around it. v is rounded
+// before the margin is subtracted, as axisSpan rounds a point on
+// Wayland: rounding v-m would round a negative half away from zero and
+// land one unit before Wayland (v=0.5, m=4).
+func popupOrigin(v, m float64) float64 { return math.Round(v) - m }
+
 // clipRect clips r to c; an r outside c becomes a point on c's edge.
 func clipRect(r, c gfx.Rect) gfx.Rect {
 	x0, y0 := max(c.X, min(r.X, c.X+c.W)), max(c.Y, min(r.Y, c.Y+c.H))
 	x1, y1 := max(x0, min(r.X+r.W, c.X+c.W)), max(y0, min(r.Y+r.H, c.Y+c.H))
 	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
-}
-
-// monitorAt returns the RandR monitor holding the root point (x, y), or
-// the nearest one, or the whole root window.
-func (b *x11Backend) monitorAt(x, y int) gfx.Rect {
-	root := gfx.Rect{W: float64(b.scr.WidthPx), H: float64(b.scr.HeightPx)}
-	if b.noRandR {
-		return root
-	}
-	ms, err := b.c.Monitors()
-	if err != nil || len(ms) == 0 {
-		b.noRandR = true
-		return root
-	}
-	best, bestD := root, math.MaxFloat64
-	for _, m := range ms {
-		r := gfx.Rect{X: float64(m.X), Y: float64(m.Y), W: float64(m.W), H: float64(m.H)}
-		dx := max(r.X-float64(x), 0, float64(x)-(r.X+r.W-1))
-		dy := max(r.Y-float64(y), 0, float64(y)-(r.Y+r.H-1))
-		if d := dx*dx + dy*dy; d < bestD {
-			best, bestD = r, d
-		}
-	}
-	return best
 }
 
 func (ww *x11Window) reposition(o PopupOptions) bool {
@@ -257,10 +265,11 @@ func (ww *x11Window) reposition(o PopupOptions) bool {
 
 // takeGrab grabs the pointer and the keyboard for a popup.
 func (b *x11Backend) takeGrab(ww *x11Window) {
-	const mask = x11.ButtonPressMask | x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask
-	st, err := b.c.GrabPointer(ww.id, mask)
-	b.ptrGrab = err == nil && st == x11.GrabSuccess
-	st, err = b.c.GrabKeyboard(ww.id)
+	b.ptrGrab = b.grabPointer(ww.id)
+	if b.ptrGrab {
+		b.dnd.pressGrabbed = true // a held button's implicit grab is over
+	}
+	st, err := b.c.GrabKeyboard(ww.id)
 	b.kbGrab = err == nil && st == x11.GrabSuccess
 	b.grabber = nil
 	if b.ptrGrab || b.kbGrab {
@@ -281,7 +290,7 @@ func (b *x11Backend) releaseGrab(ww *x11Window) {
 		}
 	}
 	if b.ptrGrab {
-		b.c.UngrabPointer()
+		b.ungrabPointer()
 	}
 	if b.kbGrab {
 		b.c.UngrabKeyboard()
@@ -362,6 +371,11 @@ func (ww *x11Window) topMoved() {
 		return
 	}
 	x, y, err := b.c.TranslateCoordinates(ww.id, b.scr.Root, 0, 0)
+	if err == nil {
+		// findMonitor, at the end of this batch, can use this position.
+		ww.rootX, ww.rootY, ww.rootFresh = int(x), int(y), true
+		ww.geomDirty = true // so updateMonitors uses and clears rootFresh
+	}
 	if err == nil && (int(x) != ww.orgX || int(y) != ww.orgY) {
 		b.dismissAll(ww)
 	}

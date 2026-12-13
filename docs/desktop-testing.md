@@ -30,6 +30,8 @@ GOOS=linux   GOARCH=amd64 go build -o ~/radui-smoke/desktop-smoke-linux   ./exam
 # For the VoiceOver checks (issues #19, #21) and the Mac a11y tests (#7, #9):
 GOOS=darwin GOARCH=arm64 go build  -o ~/radui-smoke/widgets-mac       ./examples/widgets
 GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/a11y-mac.test    ./a11y
+# For the Mac password field checks (issue #61):
+GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/window-mac.test  ./window
 ```
 
 For a Windows on ARM PC, use `GOARCH=arm64` and name it `desktop-smoke-arm64.exe`. For an
@@ -110,6 +112,12 @@ add.
    Expected: one `shortcut/menu:` line per press, with the right name, except Primary+O
    and Primary+Shift+S: they log `file dialog (open files) shown` and
    `file dialog (save) shown` (Open lets you pick several files), then `cancelled`.
+   The dialog should appear within about a second (issue #90). If it is slow on
+   Linux, run the app again with `RADUI_PORTAL_DEBUG=1` in the environment and
+   note the times it prints (`parent ... after`, `request sent after`,
+   `answered after`); then try once more with `RADUI_PORTAL_NOPARENT=1` as well,
+   which leaves the parent window out of the request, and say whether the
+   dialog is still slow.
 9. Open each menu (File, Edit, Window) with the mouse. Expected: shortcuts shown in the
    platform's form: `⌘S`, `⇧⌘S` on macOS; `Ctrl+S`, `Ctrl+Shift+S` elsewhere.
 10. File > Recent > **second.txt** (click the submenu item). Expected: log
@@ -169,7 +177,9 @@ add.
     desktop has one) while the app runs. Expected: the app follows within a second;
     `appearance:` and `theme changed:` lines in the log; "Desktop says" matches.
 27. **Dark**, **Light**, then **Follow desktop**. Expected: the app switches by hand,
-    then goes back to the desktop's choice on the next desktop change.
+    and Follow desktop at once goes back to what the desktop says (light or dark and
+    its accent; a `theme changed:` line when that differs), then keeps following
+    desktop changes (issue #83).
 28. **Show a toast**. Expected: a toast appears and goes away by itself.
 29. Scroll down to Documents, then close document tabs with their × and with Primary+W. When none is left, Primary+W
     once more. Expected: each close is logged, and the last Primary+W closes the window
@@ -213,6 +223,61 @@ Run all of section 4 with `~/desktop-smoke-mac`, then:
     `RADUI_E2E=1 ~/a11y-mac.test -test.run 'TestTwoAdaptersFocus|TestTreeRowDisclose|TestNSAccessibility' -test.v`
     Windows flash open and closed. Expected: `PASS` for each. Paste the output.
 39. `sw_vers` and the Mac model (Apple menu > About This Mac) go in the report.
+
+**Password fields** (issue #61). A password field keeps the input method out, as a
+native NSSecureTextField does: no composition, only Roman (ABC/U.S.-style) input
+sources while it has focus, and secure keyboard entry (other apps can't read the keys)
+only while it has focus and the app is in front. Add Japanese (Romaji) or Pinyin -
+Simplified in System Settings > Keyboard > Input Sources, also Korean 2-Set and Russian
+for checks 85 and 86, and show the input menu in the menu bar. Use `~/widgets-mac`
+(its Password field is on the first tab). "The ioreg check" means running
+`ioreg -l -w 0 | grep -i SecureInput` in Terminal and reading `kCGSSessionSecureInputPID`;
+get the app's PID with `pgrep widgets-mac`.
+
+77. In Terminal: `RADUI_E2E=1 ~/window-mac.test -test.run 'TestCocoa(Password|IME)E2E' -test.v`.
+    Keep Terminal in front of other apps while it runs. Expected: `PASS` for both, with no
+    "window did not become key" skip.
+78. Start `~/widgets-mac`, switch to Japanese or Pinyin, click a normal text field and
+    type `nihon` (or `nihao`). Expected: an underlined composition and a candidate window;
+    Return commits it.
+79. Click the Password field and type `nihon`. Expected: five dots, no underline, no
+    candidate window. The input menu switches to a Roman source (ABC/U.S.).
+80. Still in the Password field: in Terminal run `sleep 6; ioreg -l -w 0 | grep -i SecureInput`,
+    and within the 6 seconds click back into the widgets app's Password field. Expected,
+    when it prints: `kCGSSessionSecureInputPID` is the widgets app's PID. Type a key: it
+    still types.
+81. Command-Tab to another app and type there, then do the ioreg check. Expected: no PID
+    for the widgets app, and Terminal's Secure Keyboard Entry warning doesn't name it.
+82. Command-Tab back. Expected: the Password field has focus and secure input is on again
+    (check 80's sleep trick). Click a normal field: secure input goes off, the input menu
+    goes back to Japanese or Pinyin, and `nihon` composes again.
+83. Start composing `nihon` in a normal field (candidate window open), then press Tab or
+    click into the Password field. Expected: the composition is committed into the
+    normal field as it was shown (the underlined text stays there, no longer underlined),
+    the candidate window closes, and the Password field stays empty (no dots).
+84. Optional: in the Password field press Option-E then E. Expected: `é` is typed (one
+    dot), as in a native password field on a Roman layout.
+85. Check 83 with Korean 2-Set: type `gks` in a normal field (한 underlined), then click
+    the Password field. Expected: 한 is committed into the normal field and the
+    Password field stays empty (no dots).
+86. Switch to the Russian layout and click the Password field. Expected (by decision, as
+    NSSecureTextField and Firefox do): the input menu switches to ABC and Russian can't be
+    chosen while the field has focus, so non-Latin layouts can't type passwords there.
+    Note whether a native password field (the unlock prompt in System Settings) does the
+    same.
+87. Focus the Password field, press Command-O (the Open dialog), Command-Tab to Terminal
+    and do the ioreg check. Expected: no PID for the widgets app. Cancel the dialog and
+    click the Password field: secure input comes back (check 80's sleep trick).
+88. Focus the Password field, press Command-H, do the ioreg check. Expected: no PID for
+    the widgets app.
+89. With the Password field focused, close the window (Command-W or the red button), do
+    the ioreg check: no PID for the app. Start it again, focus the Password field, press
+    Command-Q, and check again.
+
+If anything looks wrong, run it again with `RADUI_COCOA_DEBUG=1` and send the log.
+The log holds the text typed into ordinary fields (through the keyboard, input methods,
+the Character Viewer and dictation); text in password fields is shown only as a length.
+Type test text only while it runs, and read the log before you send it.
 
 ## 6. Windows 10 and 11
 
@@ -323,7 +388,8 @@ IME (#50), Windows 11 with the Microsoft Japanese IME and Microsoft Pinyin, in
     field gets `abc` as dots, with no composition, no candidate list and no IME window.
     Tab back to a normal field: composition works again. Click from a composing field
     into the password field: the composition is committed in the old field and the
-    password field gets nothing.
+    password field gets nothing. (The same on macOS: the composition is committed into
+    the old field and the password field stays empty: see check 83.)
 
 ## 8. Linux Wayland: GNOME and KDE
 
@@ -349,8 +415,15 @@ Plasma Wayland session.
 
 ## 9. Linux X11
 
+**Status: untested on real machines, by decision (Josh, 2026-12-12).** The X11 backend
+is covered only by the automated tests in radlib-go and radui-go (fake X server unit
+tests and the Xvfb end-to-end tests, run with `RADUI_E2E=1`; the IBus parts against a
+fake daemon on a private dbus-daemon). Nobody is asked to run the checks in this
+section (72 to 75, 90, 91 and 99 to 102); they stay here for anyone who later has an
+X11 session. Release notes list X11 as untested.
+
 Linux uses Wayland first and falls back to X11 when only `DISPLAY` is set (issue #47,
-slices 1 and 2). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
+slices 1 to 4). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
 without logging out, run under XWayland with `RADUI_BACKEND=x11` (a test switch that
 forces the X11 backend; apps do not need it):
 
@@ -372,15 +445,165 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     tooltips are separate windows that may extend past the window's edge, flip near the
     screen edge, scroll if taller than the screen, and close when you click outside the
     app or press Esc. Expected: the same as on Wayland.
+90. Scrolling and cursors (check 32; numbered after the Mac checks 77–89): scroll the
+    event log with a touchpad (two fingers) and with a mouse wheel, also while a menu is
+    open. Expected: the touchpad scrolls smoothly in small steps, one wheel notch scrolls
+    one step, never two; a wheel with high-resolution scrolling may scroll in smaller
+    steps. Then open a menu in another app, scroll a few notches inside that menu, move
+    the pointer over the radui window, click, and scroll one notch: the log moves one
+    step, not a jump for the notches scrolled in the other app's menu. Hover a text field, a link
+    and a resize edge: the pointer becomes an I-beam, a hand and a double arrow (the X
+    core cursor shapes, not the desktop's cursor theme: that is #35). Note the X server
+    (`xdpyinfo | grep -i 'vendor string'`) and whether `xinput list` shows your touchpad.
+99. Monitors and refresh rate (numbered after the Windows checks 92–98): best with two monitors, one of
+    them faster than 60 Hz (`xrandr | grep '\*'` shows each monitor's rate, the one with
+    `*`). Drag the window from one monitor to the other and back, scrolling the event log
+    and hovering buttons on each. Expected: scrolling and hover feedback are as smooth as
+    other apps on the fast monitor (not held to 60 Hz) and normal on the other. Open a
+    dropdown near the bottom edge of each monitor, also with the window across the gap
+    between them: the menu flips or shifts to stay on the monitor under it, not on the
+    other one. Unplug or turn off a monitor (or `xrandr --output NAME --off`) with the app
+    open: nothing breaks and menus still open on the remaining monitor. The scale stays
+    the one from `Xft.dpi` on every monitor (X11 has no per-monitor scale). Note
+    `xrandr --listmonitors` in the report.
+100. Drag and drop, XDND (check 25; numbered after the RandR check 99): run check 25
+    with a file manager (Files/Nautilus, Dolphin, Thunar, Nemo or Caja: one or several
+    files) and with text selected in Firefox or Chromium and in a text editor (gedit,
+    Kate or Mousepad), onto the drop zone and onto a text field. Expected: the zone
+    highlights only while the pointer is over it, exactly under the pointer (also at a
+    scale other than 1: set `Xft.dpi` to 192 with `xrdb -merge`, or use the desktop's
+    scale setting, and restart the app), the log shows `dropped text/uri-list` with
+    `file://` URIs and `dropped text/plain;charset=utf-8` (or `UTF8_STRING`) with the
+    text, and the file manager and editor keep their files and text (a copy). Drag over
+    the zone and away again without dropping, and press Esc during a drag: nothing is
+    dropped. Drop the file on a text field: its path is inserted. If the build has a drag
+    source (the widgets example's "Drag text out" once `desk/win-dnd` is on `main`),
+    drag text out into the editor and a browser text box, drop it on the desktop or
+    nowhere, and press Esc during a drag. Expected: the text arrives where it is
+    dropped; nothing happens for the desktop, nowhere and Esc; the app works normally
+    afterwards (clicks and hover). Note the file manager and browser versions.
+101. Input method probe, IBus and Fcitx5 (issue #47, IME slice 1; numbered after the
+    XDND check 100). This is not the app: it is a small test program that talks to the
+    session's input method the way the X11 backend will, and logs every message. It
+    only uses D-Bus, so it runs from any desktop session where the input method runs,
+    Wayland or X11 (recent Fedora GNOME and KDE editions may not offer an X11 session,
+    and that is fine). It needs a Japanese input method and a terminal. Build it on the
+    Fedora machine from main (section 1's exports first):
+
+    ```sh
+    cd ~/src/radui-go && git fetch origin && git checkout main && git pull
+    go test -c -o ~/radui-smoke/ibus-probe.test ./internal/ibus
+    ```
+
+    **A. IBus.** Install an engine if needed (`sudo dnf install ibus-mozc` or
+    `ibus-anthy`), add it in Settings > Keyboard > Input Sources (Japanese (Mozc) or
+    Japanese (Anthy)), switch to it with Super+Space and set Hiragana mode (the top bar
+    shows あ). Then:
+
+    ```sh
+    { ibus version
+      echo $XDG_SESSION_TYPE $DISPLAY $WAYLAND_DISPLAY $XMODIFIERS
+      RADUI_IBUS_PROBE=1 ~/radui-smoke/ibus-probe.test -test.run TestProbe -test.v
+    } 2>&1 | tee ~/ibus-probe-ibus.log
+    ```
+
+    Expected: the run ends with `PASS`; the `connected` line names an input context;
+    the `SUMMARY` line shows preedits that grow to `にほん` and a commit of `日本` (or the
+    engine's first candidate for にほん); the slowest answer is under 500ms. A candidate
+    window may flash near the top left of the screen: that is expected.
+
+    Then the cold run: `ibus restart`, switch the engine on again (Super+Space), and
+    run the same block right away, saving to `~/ibus-probe-ibus-cold.log`. The first
+    key into an engine that has just started can be slow, and that slowest answer
+    decides the 500ms limit.
+
+    **B. Fcitx5.** Best on Plasma (X11) with Fcitx5 as the input method. On GNOME on
+    Xorg instead: `sudo dnf install fcitx5 fcitx5-mozc fcitx5-configtool`, then
+    `ibus exit; fcitx5 -r -d` (if GNOME starts IBus again, note it and use Plasma). In
+    `fcitx5-configtool` add Mozc (untick "Only Show Current Language"). A new Fcitx5
+    context starts with the input method off, so the probe presses Ctrl+Space first:
+
+    ```sh
+    { fcitx5 --version
+      echo $XDG_SESSION_TYPE $DISPLAY $WAYLAND_DISPLAY $XMODIFIERS
+      RADUI_IBUS_PROBE=1 RADUI_IBUS_KEYS="C-space n i h o n space Return" \
+        ~/radui-smoke/ibus-probe.test -test.run TestProbe -test.v
+    } 2>&1 | tee ~/ibus-probe-fcitx5.log
+    ```
+
+    Expected: as for IBus. If Ctrl+Space is not your Fcitx5 trigger, put your trigger
+    first instead (`C-` is Ctrl, `S-` is Shift). Then the cold run: `fcitx5 -r -d`,
+    and run the same block right away, saving to `~/ibus-probe-fcitx5-cold.log`.
+    Afterwards, log out and in to give GNOME its IBus back (or `pkill fcitx5;
+    ibus-daemon -drx`, which under GNOME brings its own panel).
+
+    Attach all four logs to issue #47, whether they pass or not. The machine id is left
+    out of them, but the `target:` line holds the daemon's socket path, which contains
+    your home directory and so your user name, and a guid; you may redact that line.
+    The rest holds only bus names, the typed keys and the input method's answers.
+    A log that ends in `no daemon` means the framework did not answer the IBus protocol:
+    say which one, since that decides whether slice 5 (Fcitx5's own protocol) is needed.
+
+102. Input methods in the app, IBus and Fcitx5 (issue #47, IME slice 2; numbered after
+    the probe, check 101). Best on a real X11 login: GNOME on Xorg with IBus and Mozc,
+    Anthy or Libpinyin, then Plasma (X11) with Fcitx5 and Mozc. Where the Fedora edition
+    has no X11 login, run the app with `RADUI_BACKEND=x11` from the Wayland session
+    instead and say so in the report (the candidate window may then sit off the caret,
+    since XWayland and the compositor place it). Set up the input method as in check 101
+    A and B, start the app as above and, before each part, note the framework and version
+    (`ibus version` or `fcitx5 --version`).
+
+    a. Run check 13 in **Text field**. Expected: while you type `nihon` the uncommitted
+       text is underlined in the field (not in a separate box), the candidate window sits
+       at the caret, and Enter commits `日本`. Move the window and type again: the
+       candidate window follows the caret. Then at scale 2 (`xrdb -merge` with
+       `Xft.dpi: 192`, restart the app): the candidate window is still at the caret.
+    b. Type `nihon` (do not commit) and press Tab to the next field, or click it.
+       Expected: `にほん` is committed once in the first field, never twice and never in
+       the second field. Do this with every engine you have (Anthy or Mozc, Hangul,
+       Libpinyin, and Fcitx5 with Mozc), and each time look at the second field after
+       the Tab: it must still be empty. An engine that commits late, after the focus has
+       moved, would put the text there a second time.
+    c. With the input method in Japanese mode and no text field focused (click a
+       button), use the app's keyboard shortcuts: menu shortcuts, then Primary+Q last.
+       Expected: they work as with the input method off, no candidate window appears,
+       and Primary+Q quits.
+    d. In the password field type `abc` with the input method in Japanese mode.
+       Expected: three dots, no composition and no candidate window.
+    e. Run check 12 (accents, dead keys, the Compose key if you have one) once with the
+       input method off and once on (Japanese mode, typing in Latin input mode if the
+       engine has one). Expected: the same text both times.
+    f. With the app open and a field focused, run `ibus restart` (Fcitx5: `fcitx5 -r
+       -d`). Expected: typing keeps working (plain letters at once), and composition
+       comes back after the next click into a field. If a composition was shown when
+       the daemon went away, it disappears from the field.
+    g. In **Text field** type `nihon` (do not commit), switch to another app
+       (Alt+Tab, or click its window), switch back, click into the field and type
+       `ka`. Expected: `にほん` was committed into the field when you left (it stays,
+       not underlined), and `か` starts a new composition after it. Before the fix
+       for #47 comment 6544 S1 the first composition vanished at the next key.
+    h. In the widgets app (`examples/widgets`, Text page), Japanese mode on: type a
+       name in **Your name**, then press Tab and type `pass` at once, quickly, letting
+       the keys overlap as fast typists do. Expected: the name field has the name (its
+       composition committed), the Password field shows four dots, no composition
+       appears in the Password field and no candidate window opens for it. Try it a few
+       times.
+
+    If the preedit shows in the input method's own small window instead of the field,
+    check that "embed preedit text" (IBus Preferences > Advanced, or the Fcitx5 setting
+    of the same name) is on; with it off that is expected, not a bug. Report on #47 with
+    the framework, version and session type (`echo $XDG_SESSION_TYPE`).
 
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:
 
-- IME (check 13) does not work yet: no composition, no candidate window.
-- Drag and drop (check 25) does nothing.
-- Scrolling is not smooth (no XInput2 yet): the wheel and touchpad scroll in steps (check 32).
+- Frameworks that only offer XIM (uim, SCIM, Hime, gcin, nimf, kinput2) are not
+  supported on X11: dead keys and Compose work, composition does not.
+- A session with no window manager gets no input method on X11: the window never gets
+  the keyboard focus event the input method follows (#47 comment 6585 N1). Keys, dead
+  keys and Compose work.
 
-76. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
+91. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
     `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.
 
 ## 10. How to report
@@ -396,7 +619,8 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 67, 68) | #20 |
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
-| X11 (checks 72–76) | #47 |
+| Mac password fields (checks 77–89) | #61 |
+| X11 (checks 72–75, 90, 91, 99–102; untested by decision, optional) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

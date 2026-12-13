@@ -30,6 +30,7 @@ const (
 	opFreeCursor             = 95
 	opQueryExtension         = 98
 	opGetKeyboardMapping     = 101
+	opGetKeyboardControl     = 103
 	opGetModifierMapping     = 119
 )
 
@@ -56,6 +57,7 @@ const (
 	EnterWindowMask      = 1 << 4
 	LeaveWindowMask      = 1 << 5
 	PointerMotionMask    = 1 << 6
+	KeymapStateMask      = 1 << 14
 	ExposureMask         = 1 << 15
 	StructureNotifyMask  = 1 << 17
 	SubstructureNotify   = 1 << 19
@@ -412,15 +414,15 @@ func (c *Conn) CreatePixmap(id, drawable uint32, depth uint8, w, h uint16) error
 	return err
 }
 
-// OpenFont opens a core font (used here only for "cursor").
+// OpenFont opens a core font (used here only for "cursor"), and waits to
+// learn whether the server has it.
 func (c *Conn) OpenFont(id uint32, name string) error {
 	var e enc
 	e.u32(id)
 	e.u16(uint16(len(name)))
 	e.u16(0)
 	e.bytes([]byte(name))
-	_, err := c.send(opOpenFont, 0, e)
-	return err
+	return c.checked(c.send(opOpenFont, 0, e))
 }
 
 // CreateGlyphCursor makes a cursor from the cursor font: black glyph ch,
@@ -530,6 +532,37 @@ func (c *Conn) GetKeyboardMapping() (*KeyboardMapping, error) {
 		km.Syms[i] = le.Uint32(r[32+4*i:])
 	}
 	return km, nil
+}
+
+// KeyboardControl is the part of the core keyboard control state that
+// the backend's tests read.
+type KeyboardControl struct {
+	GlobalAutoRepeat bool
+	AutoRepeats      [32]byte // bit kc%8 of byte kc/8: key code kc repeats
+}
+
+// Repeats reports whether the server auto-repeats key code kc.
+func (k KeyboardControl) Repeats(kc uint8) bool {
+	return k.GlobalAutoRepeat && k.AutoRepeats[kc/8]&(1<<(kc%8)) != 0
+}
+
+// GetKeyboardControl reads the keyboard's auto-repeat settings.
+func (c *Conn) GetKeyboardControl() (KeyboardControl, error) {
+	var k KeyboardControl
+	ck, err := c.sendReply(opGetKeyboardControl, 0, nil)
+	if err != nil {
+		return k, err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return k, err
+	}
+	if len(r) < 52 {
+		return k, errors.New("x11: short GetKeyboardControl reply")
+	}
+	k.GlobalAutoRepeat = r[1] == 1
+	copy(k.AutoRepeats[:], r[20:52])
+	return k, nil
 }
 
 // GetModifierMapping returns, for each of the eight modifiers (Shift,

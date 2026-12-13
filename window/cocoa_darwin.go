@@ -24,7 +24,8 @@ func newBackend(a *App) (backend, error) { return newCocoa(a) }
 //   - pulls events with -[NSApplication nextEventMatchingMask:...] and
 //     translates them before handing them to -sendEvent:;
 //   - polls each window's size, scale and key status after events;
-//   - points the close button and the Quit and Close menu items at an
+//   - points the close button and the menu items that need the app
+//     (Quit, Close and the app's own, menu_darwin.go) at an
 //     NSMutableArray with action addObject:, so a click appends the
 //     sender to the array, which wait inspects;
 //   - shows frames by setting an IOSurface as the content view's layer
@@ -40,10 +41,8 @@ type cocoaBackend struct {
 	nsapp   darwin.ID
 	mode    darwin.ID // NSDefaultRunLoopMode
 	actions darwin.ID // NSMutableArray that action senders are added to
-	menu    darwin.ID
-	quit    darwin.ID // menu items routed to actions
-	closeW  darwin.ID
 	windows []*cocoaWindow
+	menus   menuState // the main menu (menu_darwin.go)
 
 	keys         darwin.KeyTranslator
 	flags        uint64
@@ -54,8 +53,9 @@ type cocoaBackend struct {
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
-	lastMouse    darwin.ID // retained: the last press or drag, for StartDrag
-	wakeEv       darwin.ID // retained: the wake event the stub posts
+	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
+	wakeEv       darwin.ID   // retained: the wake event the stub posts
+	secure       secureInput // secure event input for password fields (ime_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -75,7 +75,8 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 		b.mode = darwin.String("kCFRunLoopDefaultMode").Retain()
 	}
 	b.actions = darwin.Alloc("NSMutableArray")
-	b.buildMenu()
+	b.secure = newSecureEventInput()
+	b.menus.init(b)
 	// AppKit calls the content view's stub methods (drag and drop, text
 	// from the Character Viewer) from inside nextEventMatchingMask, which
 	// keeps waiting afterwards; posting the wake event ends the wait so
@@ -85,61 +86,6 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	return b, nil
-}
-
-func menuItem(title, action, key string) darwin.ID {
-	var sel darwin.SEL
-	if action != "" {
-		sel = darwin.Sel(action)
-	}
-	return darwin.Class("NSMenuItem").Send("alloc").Send("initWithTitle:action:keyEquivalent:",
-		darwin.String(title), sel, darwin.String(key))
-}
-
-// buildMenu makes the minimal menu bar every Mac app has: the app menu
-// (Hide, Hide Others, Show All, Quit), an Edit menu with Emoji & Symbols,
-// and a Window menu (Minimize, Zoom, Close). Quit and Close become
-// CloseEvents.
-func (b *cocoaBackend) buildMenu() {
-	bar := darwin.Alloc("NSMenu")
-	appItem := darwin.Alloc("NSMenuItem")
-	bar.Send("addItem:", appItem)
-	appMenu := darwin.Alloc("NSMenu")
-	appMenu.Send("addItem:", menuItem("Hide", "hide:", "h"))
-	others := menuItem("Hide Others", "hideOtherApplications:", "h")
-	others.Send("setKeyEquivalentModifierMask:", uint64(darwin.FlagCommand|darwin.FlagOption))
-	appMenu.Send("addItem:", others)
-	appMenu.Send("addItem:", menuItem("Show All", "unhideAllApplications:", ""))
-	appMenu.Send("addItem:", darwin.Class("NSMenuItem").Send("separatorItem"))
-	b.quit = menuItem("Quit", "addObject:", "q")
-	b.quit.Send("setTarget:", b.actions)
-	appMenu.Send("addItem:", b.quit)
-	appItem.Send("setSubmenu:", appMenu)
-
-	// An Edit menu with only Emoji & Symbols (Control-Command-Space). Its
-	// other usual items would turn Command-C and the rest into actions
-	// for AppKit's responder chain, but the app handles those keys itself.
-	editItem := darwin.Alloc("NSMenuItem")
-	bar.Send("addItem:", editItem)
-	editMenu := darwin.Class("NSMenu").Send("alloc").Send("initWithTitle:", darwin.String("Edit"))
-	emoji := menuItem("Emoji & Symbols", "orderFrontCharacterPalette:", " ")
-	emoji.Send("setKeyEquivalentModifierMask:", uint64(darwin.FlagCommand|darwin.FlagControl))
-	emoji.Send("setTarget:", b.nsapp)
-	editMenu.Send("addItem:", emoji)
-	editItem.Send("setSubmenu:", editMenu)
-
-	winItem := darwin.Alloc("NSMenuItem")
-	bar.Send("addItem:", winItem)
-	winMenu := darwin.Class("NSMenu").Send("alloc").Send("initWithTitle:", darwin.String("Window"))
-	winMenu.Send("addItem:", menuItem("Minimize", "performMiniaturize:", "m"))
-	winMenu.Send("addItem:", menuItem("Zoom", "performZoom:", ""))
-	b.closeW = menuItem("Close", "addObject:", "w")
-	b.closeW.Send("setTarget:", b.actions)
-	winMenu.Send("addItem:", b.closeW)
-	winItem.Send("setSubmenu:", winMenu)
-	b.nsapp.Send("setWindowsMenu:", winMenu)
-	b.nsapp.Send("setMainMenu:", bar)
-	b.menu = bar
 }
 
 // wake posts an application-defined event, which ends
@@ -160,6 +106,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 }
 
 func (b *cocoaBackend) close() {
+	b.secure.set(false)
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -169,6 +116,7 @@ func (b *cocoaBackend) close() {
 		b.lastMouse.Release()
 		b.lastMouse = 0
 	}
+	b.menus.close()
 	b.actions.Release()
 }
 
@@ -275,31 +223,26 @@ func (b *cocoaBackend) pollState() {
 			b.app.push(FocusEvent{key.w, true})
 		}
 	}
+	b.updateSecureInput()
 	b.checkGrab()
 	b.drainStub()
 	n := int(b.actions.SendUint("count"))
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
-		switch sender {
-		case b.quit:
-			for _, cw := range b.windows {
+		if b.menus.chosen(sender) {
+			continue
+		}
+		for _, cw := range b.windows {
+			if sender == cw.closeBtn {
 				b.app.push(CloseEvent{cw.w})
-			}
-		case b.closeW:
-			if b.kbFocus != nil {
-				b.app.push(CloseEvent{b.kbFocus.w})
-			}
-		default:
-			for _, cw := range b.windows {
-				if sender == cw.closeBtn {
-					b.app.push(CloseEvent{cw.w})
-				}
 			}
 		}
 	}
 	if n > 0 {
 		b.actions.Send("removeAllObjects")
 	}
+	// After the senders: a menu built again forgets the old items.
+	b.menus.update()
 }
 
 func (b *cocoaBackend) windowFor(ns darwin.ID) *cocoaWindow {
@@ -330,8 +273,20 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		// their menu meanings.
 		ownW := b.kbFocus != nil && b.kbFocus.ownCloseKey && b.mods&^(ModCapsLock|ModNumLock) == ModSuper &&
 			macKeys[uint16(ev.SendUint("keyCode"))] == KeyW
+		// Command keys go to the menu bar first, for the standard
+		// items (Hide, Quit, Minimize, Emoji & Symbols), except the app
+		// items' key equivalents: those are only shown there and arrive
+		// as KeyEvents, so the focused widget sees Command-C before an
+		// Edit menu's Copy item does (MenuItem.Shortcut). Without a key
+		// window there is no one to deliver them to, so the menu keeps
+		// them.
 		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
-			if b.menu.SendBool("performKeyEquivalent:", ev) {
+			appKey := false
+			if b.kbFocus != nil {
+				code := uint16(ev.SendUint("keyCode"))
+				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
+			}
+			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return
 			}
 		}
@@ -340,7 +295,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		}
 		code := uint16(ev.SendUint("keyCode"))
 		repeat := typ == evKeyDown && ev.SendBool("isARepeat")
-		if typ == evKeyDown && cw.text != nil && b.flags&darwin.FlagCommand == 0 {
+		// Password fields bypass the input method (as NSSecureTextField
+		// does): the press is typed with the keyboard layout below.
+		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 {
 			// The input method sees the press first. While it composes,
 			// the press is its own and the app gets IMEEvents instead.
 			composing, typed := b.imeKeyDown(cw, ev)
@@ -555,6 +512,9 @@ type cocoaWindow struct {
 
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
+	// sourceMemo is the input source to select again when a password
+	// field's Roman-only limit is lifted (romanInputOnly).
+	sourceMemo inputSourceMemo
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -971,10 +931,20 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 
 func (cw *cocoaWindow) close() {
 	b := cw.b
+	b.menus.windowClosed(cw.w)
 	if b.kbFocus == cw {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]
 	}
+	if cw.text != nil && cw.text.Password {
+		// Lift the Roman-only limit while the view still exists, and
+		// give the user back the input source the password field
+		// switched away from (#61) if this is the key window; a window
+		// closed in the background only forgets it (romanInputOnly).
+		cw.romanInputOnly(false)
+	}
+	cw.text = nil
+	b.updateSecureInput()
 	if cw.cur != nil {
 		cw.cur.Unlock()
 		cw.cur = nil

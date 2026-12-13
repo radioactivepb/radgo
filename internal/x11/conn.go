@@ -9,6 +9,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radui-go/internal/peercred"
 )
 
 // ErrClosed is returned once the connection is closed or lost.
@@ -93,8 +95,11 @@ type Conn struct {
 	AsyncErrors int
 	LastAsync   *Error
 
-	exts     map[string]Extension
-	closeOne sync.Once
+	exts map[string]Extension
+	// shapeInput: SHAPE 1.1 or later (input shapes) is there: 0 not
+	// asked yet, 1 yes, -1 no (ClearInputShape).
+	shapeInput int8
+	closeOne   sync.Once
 }
 
 // Extension is a QueryExtension answer.
@@ -108,6 +113,30 @@ func Dial() (*Conn, error) { return DialDisplay(os.Getenv("DISPLAY")) }
 
 // DialDisplay connects to the named display and authenticates with the
 // MIT-MAGIC-COOKIE-1 from the user's Xauthority file, if there is one.
+//
+// The cookie opens the user's X server, so it is sent only where the
+// display says the server is (security audit finding X1, issue #79):
+//
+//   - A local display (":N", "unix:N") connects to the file-system
+//     socket /tmp/.X11-unix/XN. If that fails, the Linux abstract socket
+//     of the same name is tried, but only kept when its peer runs as
+//     this user or as root (SO_PEERCRED): any local user can bind an
+//     abstract name the real server doesn't hold. Unlike Xlib and xcb,
+//     a local display never falls back to TCP on localhost, where any
+//     local user can listen on port 6000+N.
+//   - TCP is used only when the display names a host ("host:N",
+//     "localhost:N") or the tcp protocol ("tcp/localhost:N"). For a
+//     loopback host the FamilyLocal cookie is sent, as Xlib does.
+//
+// The file-system socket's peer is not checked. /tmp/.X11-unix is mode
+// 1777, but with its sticky bit another user can only create XN while
+// no server holds it, so a squatter gets the cookie of a display that is
+// no longer running. A uid check there would refuse X servers that work
+// today: the user's server seen from `sudo -u` another user or from a
+// container whose user differs from the host's, and a root Xorg seen
+// from inside a user namespace (Flatpak), where it shows as the overflow
+// uid. The abstract socket is checked because its name stays open to
+// anyone whenever the server listens only on the file.
 func DialDisplay(name string) (*Conn, error) {
 	d, err := ParseDisplay(name)
 	if err != nil {
@@ -115,14 +144,7 @@ func DialDisplay(name string) (*Conn, error) {
 	}
 	var nc net.Conn
 	if d.Local() {
-		for _, p := range d.SocketPaths() {
-			if nc, err = net.DialTimeout("unix", p, 5*time.Second); err == nil {
-				break
-			}
-		}
-		if nc == nil && d.Protocol == "" {
-			nc, err = net.DialTimeout("tcp", d.TCPAddr(), 5*time.Second)
-		}
+		nc, err = dialLocal(d)
 	} else {
 		nc, err = net.DialTimeout("tcp", d.TCPAddr(), 5*time.Second)
 	}
@@ -136,6 +158,42 @@ func DialDisplay(name string) (*Conn, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// checkAbstractPeer decides whether the server behind an abstract socket
+// may be sent the cookie: it must run as this user or as root. Tests
+// replace it.
+var checkAbstractPeer = func(c *net.UnixConn) error { return peercred.Check(c, true) }
+
+// dialLocal connects to a local display's unix socket (see DialDisplay).
+// It never uses TCP.
+func dialLocal(d Display) (net.Conn, error) {
+	var errs []error
+	for _, p := range d.SocketPaths() {
+		nc, err := net.DialTimeout("unix", p, 5*time.Second)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if p[0] == '@' {
+			uc, _ := nc.(*net.UnixConn)
+			if uc == nil {
+				err = errors.New("not a unix connection")
+			} else {
+				err = checkAbstractPeer(uc)
+			}
+			if err != nil {
+				nc.Close()
+				errs = append(errs, fmt.Errorf("abstract socket %s refused: %w", p, err))
+				continue
+			}
+		}
+		return nc, nil
+	}
+	if d.Protocol == "" {
+		errs = append(errs, errors.New("a local display is not tried over TCP; name the host (localhost:N or tcp/localhost:N) to use TCP"))
+	}
+	return nil, errors.Join(errs...)
 }
 
 // newConn does the setup handshake on nc and starts the reader.
@@ -599,8 +657,10 @@ var ErrTimeout = errors.New("x11: timed out waiting for an event")
 // reading more from the server until f says stop or the deadline
 // passes (ErrTimeout). Events f takes leave the queue; the others stay,
 // in order, for Events. f may send requests but must not wait for
-// replies or events. An event f did not take is offered again by the
-// next WaitEvent.
+// replies or events. A request f sends may still run a Sync (every 64k
+// requests); that is safe, because a reply wait only appends to c.events
+// and WaitEvent reads the slice again after each call to f. An event f
+// did not take is offered again by the next WaitEvent.
 func (c *Conn) WaitEvent(deadline time.Time, f func(ev []byte) (take, stop bool)) error {
 	i := 0
 	for {

@@ -200,7 +200,7 @@ This section is a merge gate: reviewers reject a branch whose public API is undo
 
 ## Stability and experimental packages
 
-For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
+A gap in an API is acceptable; incorrect behaviour is not.
 
 - A package is **stable** when its behaviour has been checked against a
   reference (a specification's test suite, another implementation, or
@@ -217,22 +217,23 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
   change or be removed without the deprecation steps below, and other
   packages here must not depend on one for anything they document as
   working.
+- No experimental package is inside the v1 compatibility promise (Josh, 2026-12-11, radlib #33; the same rule as radlib-go). Experimental packages may change in any release; they graduate one at a time in a minor release by dropping their `Experimental:` line, and the release notes name them. Every other public package is stable: from v1.0.0 it changes only in compatible ways until v2. Commands (`apps/notes`, `examples/`) and `internal/` are not API.
 - What a package does not support is listed in its doc. Unsupported
   input returns an error or is documented as skipped; it is never
   silently handled wrongly.
 
 ## Compatibility and deprecation
 
-The repositories are before v1, but callers' code must keep compiling
-and behaving the same:
+From v1.0.0, callers' code must keep compiling and behaving the same
+for every stable package until v2:
 
 - Add rather than change. A new field, method, function or optional
   interface is fine; a changed signature, a removed identifier or a new
   meaning for an old one is not.
 - To replace an API, add the new one and mark the old one with a
   paragraph `// Deprecated: use X instead.` in its doc comment. It
-  keeps working until v1 at least; the README and PLAN mention the move.
+  keeps working until v2 at least; the release notes mention the move.
 - Bug fixes may change behaviour that was wrong; note visible ones in
-  PLAN.md. Defaults that look different (a colour, a size) change only
+  the release notes. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.
 - Zero values and nil options keep their meaning forever.

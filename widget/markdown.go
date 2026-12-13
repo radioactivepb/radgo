@@ -137,18 +137,29 @@ func (s *mdStyle) span(t string) Span {
 func mdSpans(n *markdown.Node) []Span {
 	var st mdStyle
 	var out []Span
-	add := func(sp Span) {
-		// Merge with the previous span when the style is the same.
-		if k := len(out); k > 0 {
-			p := out[k-1]
-			q := sp
-			p.Text, q.Text = "", ""
-			if p == q {
-				out[k-1].Text += sp.Text
-				return
-			}
+	// The last span (cur) is built in curText so that merging text into
+	// it costs only the new text; its Text is set when a span of another
+	// style starts or the inlines end (#111).
+	var cur Span
+	var curText []byte
+	hasCur := false
+	endSpan := func() {
+		if hasCur {
+			cur.Text = string(curText)
+			out = append(out, cur)
 		}
-		out = append(out, sp)
+	}
+	add := func(sp Span) {
+		t := sp.Text
+		sp.Text = ""
+		// Merge with the previous span when the style is the same.
+		if hasCur && cur == sp {
+			curText = append(curText, t...)
+			return
+		}
+		endSpan()
+		cur, hasCur = sp, true
+		curText = append(curText[:0], t...)
 	}
 	for c := n.FirstChild; c != nil; c = c.Next {
 		c.Walk(func(x *markdown.Node, entering bool) bool {
@@ -196,13 +207,14 @@ func mdSpans(n *markdown.Node) []Span {
 			case markdown.FootnoteReference:
 				if entering {
 					sp := st.span(strconv.Itoa(x.Index))
-					sp.Scale, sp.Link = 0.75, "footnote:"+x.Label
+					sp.Position, sp.Link = text.Superscript, "footnote:"+x.Label
 					add(sp)
 				}
 			}
 			return true
 		})
 	}
+	endSpan()
 	return out
 }
 

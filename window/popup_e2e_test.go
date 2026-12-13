@@ -102,7 +102,7 @@ func TestPopupE2E(t *testing.T) {
 // rectangle (issue #55). Run like TestPopupE2E.
 func TestPopupPointAnchorE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
-		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY")
+		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY or DISPLAY")
 	}
 	a := NewApp()
 	if a.Err() != nil {
@@ -136,8 +136,10 @@ func TestPopupPointAnchorE2E(t *testing.T) {
 		}
 		x, y := p.Position()
 		t.Logf("anchor %v: popup at %d,%d", anchor, x, y)
-		if anchor == (gfx.Rect{X: 120, Y: 80}) && (x != 120 || y != 81) {
-			t.Errorf("point popup at %d,%d, want 120,81", x, y)
+		// Every backend puts a PopupBelow popup's top left on the
+		// point; Wayland's 1x1 anchor grows upward (issue #70).
+		if anchor == (gfx.Rect{X: 120, Y: 80}) && (x != 120 || y != 80) {
+			t.Errorf("point popup at %d,%d, want 120,80", x, y)
 		}
 		p.Close()
 		for range a.PollTimeout(20 * time.Millisecond) {

@@ -43,9 +43,14 @@
 // javascript:, vbscript:, file: and non-image data: URLs. Parsing is linear
 // in practice: cmark's pathological inputs (deep nesting, unclosed
 // brackets, long backtick runs, many references) each parse in well under
-// a second, and nesting depth is limited only by memory. The empty cells
-// added to pad short table rows are bounded per document
-// (Options.MaxPaddedCells, DefaultMaxPaddedCells); past the bound a short
+// a second. The nodes of one document are bounded (Options.MaxNodes,
+// DefaultMaxNodes, 524,288): hostile input can make about one node per
+// byte at roughly 350-450 bytes each, so past the bound Parse keeps the
+// rest of the source as plain text instead of parsing it, which bounds
+// nesting depth too. Other parsing costs are linear in the input, so a
+// caller should still cap the size of untrusted input. The empty cells
+// added to pad short table rows are bounded per document as well
+// (Options.MaxPaddedCells, DefaultMaxPaddedCells); past that bound a short
 // row ends its table and starts a paragraph instead.
 //
 // # Status

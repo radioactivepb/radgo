@@ -292,8 +292,12 @@ func TestTextFieldRTL(t *testing.T) {
 	if c, wr := empty.CaretRect(), empty.WindowRect(); c.X < wr.X+wr.W/2 {
 		t.Errorf("rtl empty caret at %v, want it in the right half of %+v", c.X, wr)
 	}
-	if !num.ed.layout(Inf).Lines()[0].RTL || !empty.ed.layout(Inf).Lines()[0].RTL {
-		t.Error("rtl numbers or empty text not laid out right to left")
+	if !empty.ed.layout(Inf).Lines()[0].RTL {
+		t.Error("rtl empty text not laid out right to left")
+	}
+	// Numbers keep their order: a field holds values (HTML dir=auto).
+	if num.ed.layout(Inf).Lines()[0].RTL {
+		t.Error("rtl numbers laid out right to left")
 	}
 	if latin.ed.layout(Inf).Lines()[0].RTL {
 		t.Error("rtl latin text laid out right to left")
@@ -465,5 +469,69 @@ func TestExpanderRTL(t *testing.T) {
 	press(r, window.KeyRight, 0)
 	if x.Expanded() {
 		t.Error("rtl Right did not close the expander")
+	}
+}
+
+// TestNeutralTextRTL checks that a field's text with no letters, such
+// as a SpinBox value or space-separated digit groups, keeps its order
+// in a right-to-left layout, while a TextArea's number line takes the
+// document's direction.
+func TestNeutralTextRTL(t *testing.T) {
+	sp := NewSpinBox(-10, 10, -5, 1, nil)
+	groups := NewTextField("")
+	groups.SetText("12 34")
+	area := NewTextArea()
+	area.SetText("12 34")
+	r, _ := newTestRoot(t, 300, 300, Column(sp, groups, area))
+	r.SetDirection(DirRTL)
+	r.Layout()
+	if got := sp.field.Text(); got != "-5" {
+		t.Fatalf("spin text %q", got)
+	}
+	// In visual order left to right: every caret stop is right of the
+	// one before, so '-' is drawn left of '5' and "12" left of "34".
+	for _, f := range []*TextField{sp.field, groups} {
+		l := f.ed.layout(Inf)
+		if l.Lines()[0].RTL {
+			t.Errorf("rtl %q laid out right to left", f.Text())
+		}
+		prev := math.Inf(-1)
+		for i := 0; i <= len(f.Text()); i++ {
+			x, _, _ := l.Caret(i)
+			if x <= prev {
+				t.Errorf("rtl %q: caret %d at %v, not right of %v (reordered)", f.Text(), i, x, prev)
+			}
+			prev = x
+		}
+		// Still aligned at the field's right edge.
+		x, in := fieldOrigin(f)
+		if end := x + l.Width; math.Abs(end-(in.X+in.W-2)) > 1e-9 {
+			t.Errorf("rtl %q ends at %v, want %v", f.Text(), end, in.X+in.W-2)
+		}
+	}
+	if !area.ed.layout(area.textWidth()).Lines()[0].RTL {
+		t.Error("rtl text area number line not laid out right to left")
+	}
+}
+
+func TestHasStrongIsolates(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		want bool
+	}{
+		{"", false},
+		{"12 34", false},
+		{"-5", false},
+		{"a", true},
+		{"\u05e9", true},
+		{"\u2066abc\u2069", false},             // LRI abc PDI: skipped (P2)
+		{"\u2067\u2066a\u2069\u2069 1", false}, // nested
+		{"\u2068abc\u2069 x", true},            // strong after the isolate
+		{"\u2069a", true},                      // unmatched PDI
+		{"\u2066abc", false},                   // unclosed isolate runs to the end
+	} {
+		if got := hasStrong(c.s); got != c.want {
+			t.Errorf("hasStrong(%q) = %v, want %v", c.s, got, c.want)
+		}
 	}
 }

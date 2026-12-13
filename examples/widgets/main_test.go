@@ -118,9 +118,17 @@ func TestGalleryRTL(t *testing.T) {
 			t.Fatal(err)
 		}
 		if dir := os.Getenv("RADUI_SNAP"); dir != "" {
-			f, _ := os.Create(dir + "/gallery-rtl-" + strings.ToLower(tabs.Title(i)) + ".png")
-			png.Encode(f, h.fb)
-			f.Close()
+			f, err := os.Create(dir + "/gallery-rtl-" + strings.ToLower(tabs.Title(i)) + ".png")
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = png.Encode(f, h.fb)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	// The menu bar starts at the right.

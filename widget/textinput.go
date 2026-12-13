@@ -16,10 +16,12 @@ import (
 // usable.
 //
 // In a right-to-left layout (Base.Direction) the field's start is its
-// right edge: text and placeholder align right, an empty field has its
-// caret at the right, and text with no letters to take a direction
-// from (numbers, an empty field) is laid out right to left. Text with
-// letters keeps the direction of its first one, as everywhere.
+// right edge: text and placeholder align right and an empty field has
+// its caret at the right. Text takes its direction from its first
+// letter (a strong character, Unicode bidi rules P2 and P3); text with
+// none, such as "-5", "12 34" or a phone number, stays left to right,
+// as HTML's dir=auto does, so a SpinBox value keeps its sign at the
+// left.
 type TextField struct {
 	Base
 	ed          editor
@@ -280,6 +282,9 @@ func (f *TextField) Event(e Event) bool {
 // on (as it does left to right), and paragraphs with no letters to take
 // a direction from (empty lines, numbers) are laid out right to left,
 // so the caret on an empty line and the placeholder are at the right.
+// Such a paragraph shows space-separated groups in right-to-left order:
+// "12 34" reads "34 12", as in Qt's QTextEdit and an HTML textarea
+// with dir=rtl. Unlike TextField, which keeps them left to right.
 // Without wrapping (SetWrap(false)) lines still start at the left and
 // scroll from there, as code does.
 type TextArea struct {

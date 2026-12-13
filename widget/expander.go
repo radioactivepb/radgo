@@ -10,8 +10,8 @@ import (
 // clicking the title, as in settings pages and sidebars ("Tags",
 // "Recent"). The header takes focus; Space or Enter toggles it, Right
 // opens and Left closes it (the other way round in a right-to-left
-// layout, where the chevron is at the right and points left). It is a vertical Flex of the header and the
-// content.
+// layout, where the chevron is at the right and points left). It is a
+// vertical Flex of the header and the content.
 //
 // Make one with NewExpander; the zero Expander is not usable.
 type Expander struct {

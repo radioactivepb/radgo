@@ -45,25 +45,70 @@ type paraCache struct {
 	face *text.Face
 	o    text.Options
 	m    map[string]paraEntry
-	// neutralRTL lays out right to left the paragraphs that have no
-	// strong character to take a direction from (empty lines, numbers):
-	// an editor in a right-to-left layout puts their caret and text at
-	// the right. Other paragraphs take their direction from their text.
-	neutralRTL bool
-	cacheRTL   bool // neutralRTL when m was filled
+	// neutral says which paragraphs with no strong character to take
+	// a direction from are laid out right to left, for an editor in a
+	// right-to-left layout. Other paragraphs take their direction from
+	// their text (first strong character, rule P2).
+	neutral    neutralDir
+	cacheNeutr neutralDir // neutral when m was filled
+}
+
+// neutralDir is the direction of paragraphs with no strong character.
+type neutralDir uint8
+
+const (
+	// neutralLTR lays them out left to right, as bidi.Auto does (rule
+	// P3 with a left-to-right default).
+	neutralLTR neutralDir = iota
+	// neutralRTLEmpty lays out only empty paragraphs right to left, so
+	// their caret is at the right; numbers and other text with no
+	// letters stay left to right ("-5", "12 34"), as HTML's dir=auto
+	// does. For one-line fields, which mostly hold values.
+	neutralRTLEmpty
+	// neutralRTLAll lays out every such paragraph right to left (empty
+	// lines, numbers), as Qt's QTextEdit does in a right-to-left
+	// document. For running text (TextArea).
+	neutralRTLAll
+)
+
+// rtl reports whether paragraph para, laid out with direction Auto,
+// is laid out right to left instead of by bidi.Auto's default.
+func (d neutralDir) rtl(para string) bool {
+	switch d {
+	case neutralRTLEmpty:
+		return para == ""
+	case neutralRTLAll:
+		return !hasStrong(para)
+	}
+	return false
 }
 
 // hasStrong reports whether s has a strongly directional character
 // (bidi class L, R or AL), which an Auto paragraph takes its direction
-// from.
+// from. As rule P2 says, characters between an isolate initiator (LRI,
+// RLI, FSI) and its matching PDI do not count.
 func hasStrong(s string) bool {
+	depth := 0
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		i += n
 		if r < 0x80 {
-			if r|0x20 >= 'a' && r|0x20 <= 'z' {
+			if depth == 0 && r|0x20 >= 'a' && r|0x20 <= 'z' {
 				return true
 			}
+			continue
+		}
+		switch r {
+		case '\u2066', '\u2067', '\u2068': // LRI, RLI, FSI
+			depth++
+			continue
+		case '\u2069': // PDI
+			if depth > 0 {
+				depth--
+			}
+			continue
+		}
+		if depth > 0 {
 			continue
 		}
 		switch bidi.LookupClass(r) {
@@ -86,8 +131,8 @@ type paraStyle struct {
 // dropped when the face or options change, and paragraphs not in s are
 // forgotten. st, if not nil, styles the paragraphs.
 func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle) *paraLayout {
-	if c.face != f || c.o != o || c.cacheRTL != c.neutralRTL {
-		c.face, c.o, c.m, c.cacheRTL = f, o, nil, c.neutralRTL
+	if c.face != f || c.o != o || c.cacheNeutr != c.neutral {
+		c.face, c.o, c.m, c.cacheNeutr = f, o, nil, c.neutral
 	}
 	old := c.m
 	next := make(map[string]paraEntry, len(old)+1)
@@ -116,7 +161,7 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 			e, ok = old[key]
 			if !ok {
 				po := o
-				if c.neutralRTL && po.Dir == bidi.Auto && !hasStrong(para) {
+				if po.Dir == bidi.Auto && c.neutral.rtl(para) {
 					po.Dir = bidi.RightToLeft
 				}
 				if len(styles) > 0 {

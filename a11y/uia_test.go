@@ -554,11 +554,14 @@ func FuzzUIAWords386(f *testing.F) {
 // so a new role cannot be forgotten (12.1 item 4, for the part slice 2
 // owns).
 func TestUIARolePatterns(t *testing.T) {
-	if len(rolePatterns) != int(RoleToolBar)+1 {
-		t.Errorf("rolePatterns has %d rows, roles go to %d", len(rolePatterns), RoleToolBar)
+	if len(rolePatterns) != int(RoleTerminal)+1 {
+		t.Errorf("rolePatterns has %d rows, roles go to %d", len(rolePatterns), RoleTerminal)
 	}
-	if s := ifacesOf(RoleToolBar+1, false); s != setOf(uiSimple, uiFragment) {
+	if s := ifacesOf(RoleTerminal+1, false); s != setOf(uiSimple, uiFragment) {
 		t.Errorf("unknown role serves %b, want Simple and Fragment only", s)
+	}
+	if ifacesOf(RoleTerminal, false) != ifacesOf(RoleTextArea, false) {
+		t.Errorf("terminal serves %b, want the text area's %b", ifacesOf(RoleTerminal, false), ifacesOf(RoleTextArea, false))
 	}
 	if s := ifacesOf(RolePassword, false); s.has(uiText) || !s.has(uiValue) {
 		t.Errorf("password serves %b: want Value and never Text", s)

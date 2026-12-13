@@ -59,3 +59,48 @@ func TestCharsetReaderXML(t *testing.T) {
 		t.Errorf("unknown label: %v", err)
 	}
 }
+
+// The decoded-text buffer is reused between chunks; it used to be
+// reallocated for every 4 KiB chunk once drained.
+func TestNewReaderReusesBuffer(t *testing.T) {
+	src := strings.Repeat("reuse the output buffer ", 1<<13) // 192 KiB, 48 chunks
+	p := make([]byte, 1000)
+	allocs := testing.AllocsPerRun(5, func() {
+		r := Lookup("windows-1252").NewReader(strings.NewReader(src))
+		total := 0
+		for {
+			n, err := r.Read(p)
+			total += n
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if total != len(src) {
+			t.Fatalf("read %d bytes, want %d", total, len(src))
+		}
+	})
+	if allocs > 16 {
+		t.Errorf("%v allocations reading 48 chunks, want a few", allocs)
+	}
+}
+
+// zeroReader returns (0, nil) forever.
+type zeroReader struct{ calls int }
+
+func (z *zeroReader) Read([]byte) (int, error) { z.calls++; return 0, nil }
+
+// A source that never makes progress gives io.ErrNoProgress, as bufio does,
+// instead of a Read that never returns.
+func TestNewReaderNoProgress(t *testing.T) {
+	src := &zeroReader{}
+	n, err := Lookup("utf-8").NewReader(src).Read(make([]byte, 10))
+	if n != 0 || err != io.ErrNoProgress {
+		t.Fatalf("Read = %d, %v; want 0, io.ErrNoProgress", n, err)
+	}
+	if src.calls > 200 {
+		t.Errorf("%d reads of the source before giving up", src.calls)
+	}
+}

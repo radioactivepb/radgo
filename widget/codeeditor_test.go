@@ -395,7 +395,7 @@ func TestCodeEditorLargeFile(t *testing.T) {
 	if !c.row(last).lazy {
 		t.Error("the last line is not shown plain before idle styling reaches it")
 	}
-	for i := 0; i < 2*n/lazyLookahead+10 && c.row(last).lazy; i++ {
+	for i := 0; i < 2*n/lazyIdleStep+10 && c.row(last).lazy; i++ {
 		now = now.Add(10 * time.Millisecond)
 		frame()
 	}
@@ -533,6 +533,46 @@ func TestCodeEditorCRLF(t *testing.T) {
 	press(r, window.KeyDelete, 0)
 	if got := c.Text(); got != "abcd" {
 		t.Errorf("delete over CRLF: %q", got)
+	}
+	// Typed, input-method and pasted text with line breaks takes the
+	// file's CRLF, whatever breaks it came with.
+	c.SetText("a\r\nb\r\n")
+	c.Select(1, 1)
+	typeText(r, "x\ny")
+	if got := c.Text(); got != "ax\r\ny\r\nb\r\n" {
+		t.Errorf("typed: %q", got)
+	}
+	c.IME(window.IMEEvent{Commit: "p\nq", CursorBegin: -1, CursorEnd: -1})
+	if got := c.Text(); got != "ax\r\nyp\r\nq\r\nb\r\n" {
+		t.Errorf("IME commit: %q", got)
+	}
+	r.SetClipboard("3\r4\n5")
+	press(r, window.KeyV, ModCommand)
+	if got := c.Text(); got != "ax\r\nyp\r\nq3\r\n4\r\n5\r\nb\r\n" {
+		t.Errorf("paste: %q", got)
+	}
+	// An LF file gets LF for a lone CR.
+	c.SetText("a\nb")
+	c.Select(1, 1)
+	typeText(r, "1\r2")
+	if got := c.Text(); got != "a1\n2\nb" {
+		t.Errorf("lone CR in an LF file: %q", got)
+	}
+}
+
+// Deleting a selection is an undo step of its own: a Backspace after
+// it does not merge into it.
+func TestCodeEditorUndoSelectionDelete(t *testing.T) {
+	c, r, _ := newTestCode(t, "abcdef")
+	c.Select(2, 4)
+	press(r, window.KeyBackspace, 0)
+	press(r, window.KeyBackspace, 0)
+	if got := c.Text(); got != "aef" {
+		t.Fatalf("backspace: %q", got)
+	}
+	press(r, window.KeyZ, ModCommand)
+	if got := c.Text(); got != "abef" {
+		t.Errorf("one undo: %q", got)
 	}
 }
 

@@ -3,6 +3,7 @@
 package a11y
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"slices"
@@ -90,11 +91,22 @@ var boolType = map[bool]string{true: "B", false: "c"}[runtime.GOARCH == "arm64"]
 // Open returns an adapter. It does not touch AppKit, so it may run on
 // any goroutine; see the package documentation for the rest.
 //
-// It fails with an error wrapping ErrUnsupported when o.Native is nil
-// (the adapter needs each window's NSView), and with the runtime
-// loader's error when the Objective-C runtime cannot be loaded. The
-// callbacks in o run on the main thread, while the window package polls.
-func Open(o Options) (*Adapter, error) {
+// On macOS opening does not wait on anything, so ctx is only checked
+// once: when it is already done, Open returns an error wrapping
+// ctx.Err() (and not ErrUnsupported) without doing anything. Cancelling
+// ctx after Open returned has no effect.
+//
+// It fails with an error wrapping ErrUnsupported when opt is nil or
+// opt.Native is nil (the adapter needs each window's NSView), and with
+// the runtime loader's error when the Objective-C runtime cannot be
+// loaded. *opt is copied, and its zero fields mean the defaults listed
+// in Options. The callbacks in opt run on the main thread, while the
+// window package polls.
+func Open(ctx context.Context, opt *Options) (*Adapter, error) {
+	if ctx.Err() != nil {
+		return nil, cancelled(ctx)
+	}
+	o := resolve(opt)
 	if o.Native == nil {
 		return nil, fmt.Errorf("a11y: Options.Native is needed on macOS: %w", ErrUnsupported)
 	}

@@ -12,7 +12,5 @@
 # to this one (CI does the same):
 #   go run ./internal/apicompat -dir ../radui-go -only-breaks
 # It must report 0 failing before a release is tagged.
-#
-# Planned for v1.0.0 and not made yet, so not listed: a11y.Open(ctx,
-# *Options) (issue #5). The branch that makes it adds its line here, e.g.
-#   a11y: Open: takes (ctx, *Options) instead of (Options) — v1.0.0 — ctx first and pointer Options per API.md (issue #5)
+
+a11y: Open: takes (ctx, *Options) instead of (Options) — v1.0.0 — ctx first and pointer Options per API.md; Josh approved 2026-12-11 (issue #5)

@@ -3,6 +3,7 @@
 package a11y_test
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func TestNSAccessibility(t *testing.T) {
 		}
 		pump(app, 200*time.Millisecond)
 		var reqs []a11y.Request
-		ad, err := a11y.Open(a11y.Options{
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
 			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
 			Native:    func(uint32) uintptr { return w.Native() },
 		})
@@ -215,7 +216,7 @@ func TestTwoAdaptersFocus(t *testing.T) {
 				return
 			}
 			views[i] = darwin.ID(w.Native())
-			ads[i], err = a11y.Open(a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+			ads[i], err = a11y.Open(context.Background(), &a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
 			if err != nil {
 				t.Error(err)
 				return
@@ -275,7 +276,7 @@ func TestCloseReleasesViews(t *testing.T) {
 		pump(app, 200*time.Millisecond)
 		pool := darwin.PoolPush()
 		defer darwin.PoolPop(pool)
-		ad, err := a11y.Open(a11y.Options{Native: func(win uint32) uintptr { return wins[win].Native() }})
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(win uint32) uintptr { return wins[win].Native() }})
 		if err != nil {
 			t.Error(err)
 			return
@@ -339,7 +340,7 @@ func TestTreeRowDisclose(t *testing.T) {
 		defer w.Close()
 		pump(app, 200*time.Millisecond)
 		var reqs []a11y.Request
-		ad, err := a11y.Open(a11y.Options{
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
 			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
 			Native:    func(uint32) uintptr { return w.Native() },
 		})

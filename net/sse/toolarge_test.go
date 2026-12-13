@@ -81,3 +81,64 @@ func TestClientTooLargeProgress(t *testing.T) {
 		})
 	}
 }
+
+// TestClientTooLargeNoIDs: on a stream with no event IDs, a connection
+// that delivered events before an oversized one counts as progress, so
+// Stream does not give up; the delay still backs off.
+func TestClientTooLargeNoIDs(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var conns atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := conns.Add(1)
+		if n > 8 {
+			cancel()
+			<-r.Context().Done() // the client hangs up; no response to race with
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < 10; i++ {
+			fmt.Fprintf(w, "data: %d-%d\n\n", n, i)
+		}
+		io.WriteString(w, manyLines(3))
+	}))
+	defer srv.Close()
+	var delays []time.Duration
+	events := 0
+	c := &Client{HTTPClient: srv.Client(), MaxEventSize: 2000, Retry: time.Microsecond,
+		OnReconnect: func(_ error, d time.Duration) { delays = append(delays, d) }}
+	err := c.Stream(ctx, srv.URL, func(Event) error { events++; return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Stream gave up with %v after %d connections, %d events", err, conns.Load(), events)
+	}
+	if events != 80 {
+		t.Errorf("%d events, want 80", events)
+	}
+	// Back-off keeps doubling (capped at 64x) though the give-up count resets.
+	for i, d := range delays[:min(len(delays), 7)] {
+		if want := time.Microsecond << min(i+1, 6); d != want {
+			t.Fatalf("delays %v: delay %d is %v, want %v", delays, i, d, want)
+		}
+	}
+}
+
+// TestClientTooLargeNoIDsNoEvents: a stream with no IDs whose connections
+// deliver nothing before the oversized event still gives up.
+func TestClientTooLargeNoIDsNoEvents(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var conns atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conns.Add(1) > 20 {
+			cancel()
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, manyLines(3))
+	}))
+	defer srv.Close()
+	c := &Client{HTTPClient: srv.Client(), MaxEventSize: 2000, Retry: time.Microsecond}
+	err := c.Stream(ctx, srv.URL, func(Event) error { return nil })
+	if !errors.Is(err, ErrTooLarge) || conns.Load() != 4 {
+		t.Fatalf("Stream returned %v after %d connections, want ErrTooLarge after 4", err, conns.Load())
+	}
+}

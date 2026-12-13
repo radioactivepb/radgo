@@ -41,12 +41,22 @@ type Client struct {
 	MaxEventSize int
 	// MaxTooLargeRetries bounds how many times in a row Stream reconnects
 	// after a connection that ended with ErrTooLarge (a line or event
-	// over the limits above) while making no progress, that is, without
-	// a new last event ID. A server that resends the same oversized event
-	// on every connection would otherwise be reconnected to forever.
-	// Each such retry also doubles the delay (up to 64 times the retry
-	// delay). Zero means DefaultMaxTooLargeRetries. A negative value means
-	// no limit (the delay still backs off).
+	// over the limits above) while making no progress. A server that
+	// resends the same oversized event on every connection would
+	// otherwise be reconnected to forever. Zero means
+	// DefaultMaxTooLargeRetries. A negative value means no limit.
+	//
+	// A connection makes progress when it moves the last event ID. On a
+	// stream that carries no event IDs (LastEventID is "" before and
+	// after the connection) a connection that delivered at least one
+	// event to fn also counts as progress, because Stream cannot tell
+	// fresh events from a replayed prefix there; such a stream never
+	// gives up while each connection delivers something.
+	//
+	// Every connection in a row that ends with ErrTooLarge doubles the
+	// reconnect delay (up to 64 times the retry delay), progress or not,
+	// unless it moved the last event ID; a connection that ends any
+	// other way resets the delay.
 	MaxTooLargeRetries int
 }
 
@@ -77,8 +87,8 @@ func (e *ResponseError) Error() string {
 // body lead to a reconnect after the retry delay, with Last-Event-ID set
 // when an ID is known. Stream returns ctx.Err(), fn's error, a
 // *ResponseError, or, after more than MaxTooLargeRetries connections in a
-// row end with an oversized line or event and no new event ID, that
-// error (which matches ErrTooLarge).
+// row end with an oversized line or event and make no progress (see
+// MaxTooLargeRetries), that error (which matches ErrTooLarge).
 func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) error {
 	hc := c.HTTPClient
 	if hc == nil {
@@ -93,9 +103,11 @@ func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) e
 		maxTooLarge = DefaultMaxTooLargeRetries
 	}
 	tooLarge := 0 // connections in a row ended by ErrTooLarge, no progress
+	backoff := 0  // connections in a row ended by ErrTooLarge, no new ID
 	for {
 		startID := c.LastEventID
-		err, permanent := c.once(ctx, hc, url, fn, &retry)
+		delivered := 0
+		err, permanent := c.once(ctx, hc, url, fn, &retry, &delivered)
 		if permanent {
 			return err
 		}
@@ -105,13 +117,21 @@ func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) e
 		delay := retry
 		switch {
 		case !errors.Is(err, ErrTooLarge) || c.LastEventID != startID:
-			tooLarge = 0
+			tooLarge, backoff = 0, 0
 		default:
-			tooLarge++
-			if maxTooLarge > 0 && tooLarge > maxTooLarge {
-				return err
+			backoff++
+			if startID == "" && c.LastEventID == "" && delivered > 0 {
+				// No IDs on this stream: delivering events is the only
+				// progress we can see. Don't give up, but keep backing
+				// off, as a replayed prefix looks the same.
+				tooLarge = 0
+			} else {
+				tooLarge++
+				if maxTooLarge > 0 && tooLarge > maxTooLarge {
+					return err
+				}
 			}
-			delay = retry << min(tooLarge, 6)
+			delay = retry << min(backoff, 6)
 			if delay < retry { // overflow
 				delay = retry
 			}
@@ -130,8 +150,8 @@ func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) e
 }
 
 // once runs one connection. permanent reports an error that must not
-// lead to a reconnect.
-func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(Event) error, retry *time.Duration) (err error, permanent bool) {
+// lead to a reconnect. *delivered counts the events passed to fn.
+func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(Event) error, retry *time.Duration, delivered *int) (err error, permanent bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err, true
@@ -173,6 +193,7 @@ func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(
 			}
 			return err, false
 		}
+		*delivered++
 		if err := fn(ev); err != nil {
 			return err, true
 		}

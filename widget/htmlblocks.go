@@ -1,0 +1,557 @@
+package widget
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// Limits of HTMLBlocks, used when the HTMLOptions field is zero.
+const (
+	// DefaultHTMLMaxDepth is how many elements deep HTMLBlocks reads;
+	// deeper content is dropped.
+	DefaultHTMLMaxDepth = 64
+	// DefaultHTMLMaxText is how many bytes of text HTMLBlocks keeps;
+	// conversion stops there.
+	DefaultHTMLMaxText = 1 << 20
+	// DefaultHTMLMaxBlocks is how many Blocks (counting nested ones)
+	// HTMLBlocks makes; conversion stops there.
+	DefaultHTMLMaxBlocks = 10000
+)
+
+// HTMLOptions adjusts HTMLBlocks; nil or the zero value means the
+// defaults.
+type HTMLOptions struct {
+	// Base resolves relative link and image addresses. With no Base
+	// they are kept as written.
+	Base *url.URL
+	// MaxDepth, MaxText (bytes) and MaxBlocks bound the work and the
+	// result; zero means DefaultHTMLMaxDepth, DefaultHTMLMaxText or
+	// DefaultHTMLMaxBlocks. Past a limit the rest is dropped.
+	MaxDepth, MaxText, MaxBlocks int
+}
+
+// HTMLBlocks converts HTML parsed by radlib-go's web/html (a document,
+// an element or a fragment's parent) into Blocks for a DocView, for
+// showing web content such as feed items. It keeps a small, safe
+// subset: paragraphs and other block containers, headings h1 to h6,
+// bulleted and numbered lists, block quotes, preformatted code (its
+// language from a "language-" class), rules, images, links, bold,
+// italic, strikethrough, underline and inline code. Whitespace is
+// collapsed as a browser would and <br> breaks the line. Scripts,
+// styles, forms, embedded frames and objects, SVG and MathML are
+// dropped; other elements show their text.
+//
+// Links carry their address (a string) as the span's Link and images
+// their address as the BlockImage's Image, both resolved against
+// o.Base; only http, https and relative addresses (and mailto for
+// links) are kept, so javascript: and data: addresses never reach the
+// application. An image inside text ends the paragraph and goes on its
+// own, with the link around it, if any, as its Block.Link; images in
+// headings show their alternative text. HTMLBlocks
+// fetches nothing: DocView.LoadImage or LoadImageAsync decides what to
+// load. Each block's Data is the element it came from, if any.
+//
+// The result is bounded by o's limits, so hostile input cannot make it
+// huge; the parser bounds the tree itself (html.Parser).
+func HTMLBlocks(n *html.Node, o *HTMLOptions) []Block {
+	if n == nil {
+		return nil
+	}
+	c := &htmlConv{maxDepth: DefaultHTMLMaxDepth, textLeft: DefaultHTMLMaxText, blocksLeft: DefaultHTMLMaxBlocks}
+	if o != nil {
+		c.base = o.Base
+		if o.MaxDepth > 0 {
+			c.maxDepth = o.MaxDepth
+		}
+		if o.MaxText > 0 {
+			c.textLeft = o.MaxText
+		}
+		if o.MaxBlocks > 0 {
+			c.blocksLeft = o.MaxBlocks
+		}
+	}
+	var out []Block
+	if n.Type == html.ElementNode || n.Type == html.TextNode {
+		c.node(n, 0, &out)
+	} else {
+		c.walk(n, 0, &out)
+	}
+	c.flush(&out, nil)
+	return out
+}
+
+// htmlConv carries the state of one HTMLBlocks call.
+type htmlConv struct {
+	base       *url.URL
+	maxDepth   int
+	textLeft   int
+	blocksLeft int
+	stopped    bool // a limit was reached
+
+	st      mdStyle // the inline style in effect
+	under   int     // <u> and <ins> depth
+	mono    int     // <code> and the like
+	heading bool    // inside a heading: blocks and images are inline
+	spans   []Span  // the paragraph being collected
+	para    *html.Node
+}
+
+// htmlSkip are elements whose content is never shown.
+var htmlSkip = map[string]bool{
+	"head": true, "title": true, "script": true, "style": true, "template": true, "noscript": true,
+	"iframe": true, "frame": true, "frameset": true, "object": true, "embed": true, "applet": true,
+	"form": true, "input": true, "button": true, "select": true, "textarea": true, "option": true,
+	"canvas": true, "audio": true, "video": true, "map": true, "dialog": true,
+	"meta": true, "link": true, "base": true, "param": true, "source": true, "track": true,
+}
+
+// htmlBlock are elements that start and end a paragraph and hold
+// blocks, flattened into the surrounding run of blocks.
+var htmlBlock = map[string]bool{
+	"html": true, "body": true, "p": true, "div": true, "section": true, "article": true, "main": true,
+	"header": true, "footer": true, "aside": true, "nav": true, "figure": true, "figcaption": true,
+	"address": true, "details": true, "summary": true, "center": true, "dl": true, "dt": true, "dd": true,
+	"table": true, "caption": true, "thead": true, "tbody": true, "tfoot": true, "tr": true,
+	"td": true, "th": true, "fieldset": true, "legend": true, "hgroup": true, "search": true,
+}
+
+// block counts one more block against the limit.
+func (c *htmlConv) block() bool {
+	if c.blocksLeft <= 0 {
+		c.stopped = true
+		return false
+	}
+	c.blocksLeft--
+	return true
+}
+
+// walk converts the children of n.
+func (c *htmlConv) walk(n *html.Node, depth int, out *[]Block) {
+	for x := n.FirstChild; x != nil && !c.stopped; x = x.NextSibling {
+		c.node(x, depth, out)
+	}
+}
+
+// node converts n, adding inline content to the paragraph being
+// collected and blocks to out.
+func (c *htmlConv) node(x *html.Node, depth int, out *[]Block) {
+	switch x.Type {
+	case html.TextNode:
+		c.text(x.Data)
+		return
+	case html.ElementNode:
+	default:
+		return
+	}
+	if depth >= c.maxDepth || x.Namespace != html.HTMLNS && x.Namespace != "" || htmlSkip[x.Data] {
+		return
+	}
+	d := depth + 1
+	name := x.Data
+	if c.heading {
+		switch name {
+		case "br":
+			c.add("\n")
+		case "img":
+			if alt := strings.TrimSpace(htmlAttr(x, "alt")); alt != "" {
+				sp := c.span(alt)
+				sp.Muted = true
+				c.addSpan(sp)
+			}
+		default:
+			if htmlBlock[name] || name == "li" || name == "pre" {
+				c.add(" ")
+			}
+			c.inline(x, d, out)
+		}
+		return
+	}
+	if htmlBlock[name] {
+		c.flush(out, nil)
+		c.walk(x, d, out)
+		c.flush(out, x)
+		return
+	}
+	switch name {
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		c.flush(out, nil)
+		c.heading = true
+		c.walk(x, d, out)
+		c.heading = false
+		spans := c.take()
+		if len(spans) > 0 && c.block() {
+			*out = append(*out, Block{Kind: BlockHeading, Level: int(name[1] - '0'), Spans: spans, Data: x})
+		}
+	case "ul", "ol", "menu", "dir":
+		c.flush(out, nil)
+		c.list(x, d, out)
+	case "blockquote":
+		c.flush(out, nil)
+		if !c.block() {
+			return
+		}
+		kids := c.sub(x, d)
+		if len(kids) > 0 {
+			*out = append(*out, Block{Kind: BlockQuote, Children: kids, Data: x})
+		}
+	case "li":
+		// An item outside a list: show its content as a paragraph.
+		c.flush(out, nil)
+		c.walk(x, d, out)
+		c.flush(out, x)
+	case "pre", "listing", "xmp", "plaintext":
+		c.flush(out, nil)
+		c.pre(x, d, out)
+	case "hr":
+		c.flush(out, nil)
+		if c.block() {
+			*out = append(*out, Block{Kind: BlockRule, Data: x})
+		}
+	case "img":
+		c.image(x, out)
+	case "br":
+		c.add("\n")
+	default:
+		c.inline(x, d, out)
+	}
+}
+
+// inline converts an inline element's content in its style.
+func (c *htmlConv) inline(x *html.Node, d int, out *[]Block) {
+	st := c.st
+	under, mono := c.under, c.mono
+	switch x.Data {
+	case "b", "strong":
+		c.st.bold++
+	case "i", "em", "cite", "dfn", "var":
+		c.st.italic++
+	case "s", "strike", "del":
+		c.st.strike++
+	case "u", "ins":
+		c.under++
+	case "code", "kbd", "samp", "tt":
+		c.mono++
+	case "a":
+		link := ""
+		if h, ok := c.ref(htmlAttr(x, "href"), true); ok {
+			link = h
+		}
+		c.st.link = append(c.st.link[:len(c.st.link):len(c.st.link)], link)
+	}
+	c.walk(x, d, out)
+	c.st, c.under, c.mono = st, under, mono
+}
+
+// span returns a span of t in the current style.
+func (c *htmlConv) span(t string) Span {
+	sp := c.st.span(t)
+	if l, ok := sp.Link.(string); ok && l == "" {
+		sp.Link = nil
+	}
+	sp.Underline = c.under > 0
+	if c.mono > 0 {
+		sp.Style = Mono
+		sp.Background = gfx.RGBA(128, 128, 128, 40)
+	}
+	return sp
+}
+
+// text adds a text node's content, its whitespace collapsed.
+func (c *htmlConv) text(s string) {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		switch r {
+		case ' ', '\t', '\n', '\r', '\f':
+			space = true
+			continue
+		}
+		if space {
+			b.WriteByte(' ')
+			space = false
+		}
+		b.WriteRune(r)
+	}
+	if space {
+		b.WriteByte(' ')
+	}
+	c.add(b.String())
+}
+
+// add adds t in the current style, dropping a space at the start of a
+// line or after another space.
+func (c *htmlConv) add(t string) {
+	if strings.HasPrefix(t, " ") {
+		if k := len(c.spans); k == 0 || strings.HasSuffix(c.spans[k-1].Text, " ") || strings.HasSuffix(c.spans[k-1].Text, "\n") {
+			t = t[1:]
+		}
+	}
+	if t == "" {
+		return
+	}
+	c.addSpan(c.span(t))
+}
+
+// addSpan adds sp to the paragraph, merging it with the last span when
+// they look the same, within the text limit.
+func (c *htmlConv) addSpan(sp Span) {
+	if c.stopped {
+		return
+	}
+	if len(sp.Text) > c.textLeft {
+		sp.Text = trimUTF8(sp.Text, c.textLeft)
+		c.stopped = true
+	}
+	c.textLeft -= len(sp.Text)
+	if sp.Text == "" {
+		return
+	}
+	if sp.Text == "\n" {
+		// A line break drops the space before it.
+		if k := len(c.spans); k > 0 {
+			c.spans[k-1].Text = strings.TrimRight(c.spans[k-1].Text, " ")
+		}
+	}
+	if k := len(c.spans); k > 0 {
+		p, q := c.spans[k-1], sp
+		p.Text, q.Text = "", ""
+		if spanLooksSame(p, q) {
+			c.spans[k-1].Text += sp.Text
+			return
+		}
+	}
+	c.spans = append(c.spans, sp)
+}
+
+func spanLooksSame(a, b Span) bool {
+	return a.Style == b.Style && a.Size == b.Size && a.Scale == b.Scale && a.Color == b.Color &&
+		a.Muted == b.Muted && a.Background == b.Background && a.Underline == b.Underline &&
+		a.Strikethrough == b.Strikethrough && a.Link == b.Link
+}
+
+// trimUTF8 cuts s to at most n bytes without splitting a character.
+func trimUTF8(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}
+
+// take returns the collected spans, trimmed, and starts a new
+// paragraph; nil if they hold only spaces.
+func (c *htmlConv) take() []Span {
+	spans := c.spans
+	c.spans = nil
+	for len(spans) > 0 {
+		k := len(spans) - 1
+		spans[k].Text = strings.TrimRight(spans[k].Text, " \n")
+		if spans[k].Text != "" {
+			break
+		}
+		spans = spans[:k]
+	}
+	for len(spans) > 0 {
+		spans[0].Text = strings.TrimLeft(spans[0].Text, " \n")
+		if spans[0].Text != "" {
+			break
+		}
+		spans = spans[1:]
+	}
+	return spans
+}
+
+// flush ends the paragraph being collected, adding it to out; from is
+// the element it came from, if it was one.
+func (c *htmlConv) flush(out *[]Block, from *html.Node) {
+	spans := c.take()
+	if len(spans) == 0 {
+		return
+	}
+	if !c.block() {
+		return
+	}
+	b := Block{Kind: BlockParagraph, Spans: spans}
+	if from != nil {
+		b.Data = from
+	}
+	*out = append(*out, b)
+}
+
+// sub converts x's children into a separate run of blocks.
+func (c *htmlConv) sub(x *html.Node, d int) []Block {
+	var kids []Block
+	c.walk(x, d, &kids)
+	c.flush(&kids, nil)
+	return kids
+}
+
+// list converts a ul or ol.
+func (c *htmlConv) list(x *html.Node, d int, out *[]Block) {
+	if !c.block() {
+		return
+	}
+	b := Block{Kind: BlockList, Ordered: x.Data == "ol", Start: 1, Tight: true, Data: x}
+	if s, err := strconv.Atoi(strings.TrimSpace(htmlAttr(x, "start"))); err == nil && b.Ordered {
+		b.Start = max(-1e6, min(s, 1e6))
+	}
+	for y := x.FirstChild; y != nil && !c.stopped; y = y.NextSibling {
+		if y.Type == html.TextNode && strings.TrimSpace(y.Data) == "" {
+			continue
+		}
+		if y.Type != html.ElementNode && y.Type != html.TextNode {
+			continue
+		}
+		if !c.block() {
+			break
+		}
+		it := Block{Kind: BlockItem}
+		if y.Type == html.ElementNode && y.Data == "li" {
+			it.Data = y
+			if d < c.maxDepth {
+				it.Children = c.sub(y, d+1)
+			}
+		} else {
+			// Stray content between items gets an item of its own.
+			var kids []Block
+			c.node(y, d, &kids)
+			c.flush(&kids, nil)
+			it.Children = kids
+		}
+		b.Children = append(b.Children, it)
+	}
+	if len(b.Children) > 0 {
+		*out = append(*out, b)
+	}
+}
+
+// pre converts preformatted text into a code block.
+func (c *htmlConv) pre(x *html.Node, d int, out *[]Block) {
+	var sb strings.Builder
+	lang := langOf(x)
+	var walk func(n *html.Node, depth int)
+	walk = func(n *html.Node, depth int) {
+		for y := n.FirstChild; y != nil; y = y.NextSibling {
+			switch y.Type {
+			case html.TextNode:
+				sb.WriteString(y.Data)
+			case html.ElementNode:
+				if y.Data == "br" {
+					sb.WriteByte('\n')
+				} else if depth < c.maxDepth && !htmlSkip[y.Data] && (y.Namespace == html.HTMLNS || y.Namespace == "") {
+					if lang == "" && y.Data == "code" {
+						lang = langOf(y)
+					}
+					walk(y, depth+1)
+				}
+			}
+			if sb.Len() > c.textLeft {
+				return
+			}
+		}
+	}
+	walk(x, d)
+	code := sb.String()
+	if len(code) > c.textLeft {
+		code = trimUTF8(code, c.textLeft)
+		c.stopped = true
+	}
+	c.textLeft -= len(code)
+	if code == "" || !c.block() {
+		return
+	}
+	*out = append(*out, Block{Kind: BlockCode, Code: code, Lang: lang, Data: x})
+}
+
+// langOf returns the language named by a "language-x" or "lang-x"
+// class.
+func langOf(x *html.Node) string {
+	for _, f := range strings.Fields(htmlAttr(x, "class")) {
+		for _, p := range []string{"language-", "lang-"} {
+			if l, ok := strings.CutPrefix(f, p); ok && l != "" {
+				return l
+			}
+		}
+	}
+	return ""
+}
+
+// image adds an image block, ending the paragraph around it. An image
+// with no usable address shows its alternative text inline.
+func (c *htmlConv) image(x *html.Node, out *[]Block) {
+	alt := strings.TrimSpace(htmlAttr(x, "alt"))
+	if len(alt) > c.textLeft {
+		alt = trimUTF8(alt, c.textLeft)
+	}
+	src, ok := c.ref(htmlAttr(x, "src"), false)
+	if !ok {
+		if alt != "" {
+			sp := c.span(alt)
+			sp.Muted = true
+			c.addSpan(sp)
+		}
+		return
+	}
+	c.textLeft -= len(alt)
+	c.flush(out, nil)
+	if !c.block() {
+		return
+	}
+	b := Block{Kind: BlockImage, Image: src, Data: x}
+	if k := len(c.st.link); k > 0 && c.st.link[k-1] != "" {
+		b.Link = c.st.link[k-1]
+	}
+	if alt != "" {
+		b.Spans = []Span{{Text: alt}}
+	}
+	*out = append(*out, b)
+}
+
+// ref resolves an address against the base, keeping only http, https,
+// relative ones and, for links, mailto.
+func (c *htmlConv) ref(s string, link bool) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 8192 {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	if c.base != nil {
+		u = c.base.ResolveReference(u)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+	case "mailto":
+		if !link {
+			return "", false
+		}
+	case "":
+		if u.Opaque != "" {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	return u.String(), true
+}
+
+// htmlAttr returns the value of x's attribute key, or "".
+func htmlAttr(x *html.Node, key string) string {
+	for _, a := range x.Attr {
+		if a.Key == key && a.Namespace == "" {
+			return a.Val
+		}
+	}
+	return ""
+}

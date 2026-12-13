@@ -36,6 +36,10 @@ type uiThread struct {
 
 	// App goroutine only.
 	stopped bool
+
+	// clean is set by stop's call once its f has returned: the backend
+	// has torn its window-system state down on this thread.
+	clean bool
 }
 
 type uiReq struct {
@@ -76,10 +80,24 @@ func newUIThread() *uiThread {
 	return t
 }
 
-// run is the UI thread's top level. The thread stays locked: it ends
-// with the goroutine, together with any window state it still holds.
+// run is the UI thread's top level.
+//
+// When stop's call has torn the backend down (clean), the thread is
+// unlocked and goes back to the scheduler, so the goroutine never ends
+// locked. A goroutine that exits locked makes the runtime terminate its
+// OS thread, and that is the only place in radui where that happens; on
+// windows/386 under the x86 emulation of Windows 11 on ARM the test
+// binary of this package died with 0xc0000409 (fail-fast) and no output
+// (issue #85), which this avoids. If the teardown panicked, the thread
+// stays locked and ends with the goroutine, together with whatever
+// window state it still holds.
 func (t *uiThread) run() {
 	runtime.LockOSThread()
+	defer func() {
+		if t.clean {
+			runtime.UnlockOSThread()
+		}
+	}()
 	for !t.quit {
 		r := <-t.reqs
 		if r.f != nil {
@@ -170,5 +188,6 @@ func (t *uiThread) stop(f func()) {
 	t.call(func() {
 		t.quit = true
 		f()
+		t.clean = true
 	})
 }

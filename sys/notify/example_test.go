@@ -10,7 +10,7 @@ import (
 
 // Show a notification with a button and wait for the user's answer.
 func Example() {
-	n, err := notify.New(&notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
+	n, err := notify.New(context.Background(), &notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func Example() {
 
 // Update a progress notification in place by sending with the same ID.
 func ExampleNotifier_Send_replace() {
-	n, err := notify.New(&notify.Options{AppName: "Example"})
+	n, err := notify.New(context.Background(), &notify.Options{AppName: "Example"})
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -63,7 +63,7 @@ func TestSNI(t *testing.T) {
 	clicks := make(chan string, 8)
 	toggles := make(chan bool, 8)
 	activated := make(chan bool, 1)
-	tr, err := New(&Options{
+	tr, err := New(context.Background(), &Options{
 		ID: "org.example.Test", Title: "Test", Icon: "mail-unread", Image: img, Tooltip: "tip",
 		OnActivate: func() { activated <- true },
 		Menu: []*MenuItem{
@@ -180,7 +180,7 @@ func TestSNI(t *testing.T) {
 func TestReregister(t *testing.T) {
 	startBus(t)
 	host, reg := startWatcher(t)
-	tr, err := New(&Options{ID: "x", Icon: "y"})
+	tr, err := New(context.Background(), &Options{ID: "x", Icon: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestReregister(t *testing.T) {
 
 func TestNoWatcher(t *testing.T) {
 	startBus(t)
-	if _, err := New(&Options{ID: "x"}); err != ErrUnavailable {
+	if _, err := New(context.Background(), &Options{ID: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
 	}
 }
@@ -230,5 +230,43 @@ func TestGroupPropertiesBounded(t *testing.T) {
 		if _, ok := f[1].(map[string]any)["icon-data"].([]byte); ok != (f[0] == int32(1)) {
 			t.Errorf("item %v: icon-data %v", f[0], ok)
 		}
+	}
+}
+
+// TestNilOptionsAndCopy checks that New(ctx, nil) means all defaults and
+// that New keeps its own copy of *o.
+func TestNilOptionsAndCopy(t *testing.T) {
+	startBus(t)
+	if _, err := New(context.Background(), nil); err != ErrUnavailable {
+		t.Errorf("no watcher: got %v", err)
+	}
+	_, reg := startWatcher(t)
+	tr, err := New(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.Close()
+	recv(t, reg)
+	o := &Options{ID: "x", Tooltip: "before"}
+	tr, err = New(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	o.Tooltip = "after"
+	if tr.o.Tooltip != "before" {
+		t.Errorf("tooltip %q: New did not copy *o", tr.o.Tooltip)
+	}
+}
+
+// TestNewCanceledContext checks that ctx bounds New's setup calls.
+func TestNewCanceledContext(t *testing.T) {
+	startBus(t)
+	startWatcher(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if tr, err := New(ctx, &Options{ID: "x"}); err == nil {
+		tr.Close()
+		t.Error("New with a canceled context succeeded")
 	}
 }

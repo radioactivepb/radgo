@@ -12,7 +12,7 @@
 //
 // Basic use:
 //
-//	n, err := notify.New(&notify.Options{AppName: "Example"})
+//	n, err := notify.New(ctx, &notify.Options{AppName: "Example"})
 //	if err != nil { ... }
 //	defer n.Close()
 //	id, err := n.Send(ctx, notify.Notification{
@@ -28,7 +28,7 @@
 // stuck server makes Send, Withdraw and Capabilities wait without limit,
 // unless Options.CallTimeout is set; the recommended setting is
 //
-//	notify.New(&notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
+//	notify.New(ctx, &notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
 //
 // Each of them then stops after CallTimeout with context.DeadlineExceeded
 // rather than hang; the bound covers the whole method call. A deadline on
@@ -209,13 +209,15 @@ type Notifier struct {
 }
 
 // New connects to the platform's notification service. A nil o means
-// all defaults.
-func New(o *Options) (*Notifier, error) {
+// all defaults. ctx bounds the connection and setup calls (not later
+// Send calls); cancel it or give it a deadline to stop a stuck
+// notification server from blocking New.
+func New(ctx context.Context, o *Options) (*Notifier, error) {
 	if o == nil {
 		o = &Options{}
 	}
 	n := &Notifier{events: make(chan Event, 64), timeout: o.CallTimeout}
-	b, kind, err := open(*o, n.emit)
+	b, kind, err := open(ctx, *o, n.emit)
 	if err != nil {
 		return nil, err
 	}

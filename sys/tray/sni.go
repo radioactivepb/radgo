@@ -54,8 +54,10 @@ type node struct {
 }
 
 // New shows an item in the tray. A nil o means all defaults. New keeps
-// a copy of *o; changing it afterwards has no effect.
-func New(o *Options) (*Tray, error) {
+// a copy of *o; changing it afterwards has no effect. ctx bounds the
+// registration calls on the session bus; cancel it or give it a
+// deadline to stop a missing or stuck watcher from blocking New.
+func New(ctx context.Context, o *Options) (*Tray, error) {
 	if o == nil {
 		o = &Options{}
 	}
@@ -70,8 +72,6 @@ func New(o *Options) (*Tray, error) {
 	bus.Export(itemPath, itemIface, t.itemInterface())
 	bus.Export(menuPath, menuIface, t.menuInterface())
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	t.name = fmt.Sprintf("org.kde.StatusNotifierItem-%d-%d", os.Getpid(), instances.Add(1))
 	if _, err := bus.RequestName(ctx, t.name, dbus.NameFlagDoNotQueue); err != nil {
 		bus.Close()

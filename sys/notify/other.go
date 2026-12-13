@@ -2,4 +2,8 @@
 
 package notify
 
-func open(Options, func(Event)) (backend, Backend, error) { return nil, "", ErrUnavailable }
+import "context"
+
+func open(context.Context, Options, func(Event)) (backend, Backend, error) {
+	return nil, "", ErrUnavailable
+}

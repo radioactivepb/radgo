@@ -7,7 +7,6 @@ import (
 	"context"
 	"image/png"
 	"strings"
-	"time"
 
 	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
@@ -23,13 +22,11 @@ type portalBackend struct {
 	stop func()
 }
 
-func openPortal(o Options, emit func(Event)) (backend, Backend, error) {
+func openPortal(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
 	bus, err := dbus.SessionClient()
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	if _, err := bus.GetProperty(ctx, portalName, portalPath, portalIface, "version"); err != nil {
 		bus.Close()
 		return nil, "", ErrUnavailable

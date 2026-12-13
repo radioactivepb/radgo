@@ -4,6 +4,7 @@ package tray
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/png"
@@ -25,7 +26,10 @@ type Tray struct {
 }
 
 // New adds a status item to the menu bar. A nil o means all defaults.
-func New(o *Options) (*Tray, error) {
+// New keeps a copy of *o; changing it afterwards has no effect. ctx is
+// accepted for symmetry with the other platforms; creating the item
+// does no waiting I/O.
+func New(_ context.Context, o *Options) (*Tray, error) {
 	if o == nil {
 		o = &Options{}
 	}

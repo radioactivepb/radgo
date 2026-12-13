@@ -7,5 +7,6 @@
 # Breaks listed here are against v1.0.1 (the latest tag; apicompat
 # compares against it when no -old is given). Breaks shipped in v0.5.0,
 # v0.5.1 and v1.0.0 are in their release notes and this file's git history.
-sys/notify: New: takes *Options instead of Options (nil means all defaults) — v2.0.0 — API.md constructors take *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
-sys/tray: New: takes *Options instead of Options (nil means all defaults) — v2.0.0 — API.md constructors take *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
+sys/notify: New: takes (context.Context, *Options) instead of (Options) (nil options mean all defaults; ctx bounds the D-Bus setup calls) — v2.0.0 — API.md constructors take ctx first and *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
+sys/tray: New: takes (context.Context, *Options) instead of (Options) (nil options mean all defaults; ctx bounds the D-Bus registration calls) — v2.0.0 — API.md constructors take ctx first and *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
+text/atom: -: package removed, renamed to text/intern (same API; import "git.radon.win/radon/radlib-go/v2/text/intern") — v2.0.0 — the name suggested the Atom feed format (RFC 4287), not string interning (issue #195)

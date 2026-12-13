@@ -273,3 +273,40 @@ func TestPlacePopup(t *testing.T) {
 		}
 	}
 }
+
+// modalDesktop answers a file dialog before fileDialog returns, as the
+// Windows (and macOS) backend does: the dialog runs modally inside the
+// call and its answer is queued on the way out.
+type modalDesktop struct{ a *App }
+
+func (d modalDesktop) appearance() AppearanceEvent { return AppearanceEvent{} }
+func (d modalDesktop) fileDialog(w *Window, id int, _ FileDialog) {
+	d.a.push(FileDialogEvent{Window: w, ID: id, Filter: -1, Err: ErrDialogCancelled})
+}
+func (d modalDesktop) windowClosed(*Window) {}
+func (d modalDesktop) close()               {}
+
+// The answer of a modal dialog (Cancel included) is returned by the
+// next Poll without waiting for anything else to happen (#86).
+func TestFileDialogModalAnswerNoWait(t *testing.T) {
+	a, fb := newFakeApp()
+	a.desk = modalDesktop{a}
+	w, _ := a.NewWindow(Options{})
+	for range a.PollTimeout(0) { // the first frame
+	}
+	id := w.ShowFileDialog(FileDialog{Mode: OpenFile})
+	before := len(fb.waits)
+	var got []Event
+	for ev := range a.Poll() { // the fake records the timeout of each wait
+		got = append(got, ev)
+	}
+	if len(fb.waits) != before+1 || fb.waits[before] != 0 {
+		t.Errorf("Poll waited %v with the answer queued", fb.waits[before:])
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %+v, want the dialog's answer", got)
+	}
+	if e, ok := got[0].(FileDialogEvent); !ok || e.ID != id || e.Err != ErrDialogCancelled || e.Target() != w {
+		t.Errorf("got %+v", got[0])
+	}
+}

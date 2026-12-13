@@ -694,8 +694,10 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 		fdSelect = d[fs[0] : fs[0]+l]
 		if order != nil {
 			re := []byte{0}
+			format, sel := int(fdSelect[0]), data(fdSelect[1:])
+			sorted := fdSelectSorted(format, sel)
 			for _, g := range order {
-				re = append(re, byte(max(0, fdSelectLookup(int(fdSelect[0]), data(fdSelect[1:]), g))))
+				re = append(re, byte(max(0, fdSelectLookup(format, sel, g, sorted))))
 			}
 			fdSelect = re
 		}

@@ -22,9 +22,15 @@ func openEntry(p string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	const share = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
 	h, err := syscall.CreateFile(u, syscall.GENERIC_READ|syscall.FILE_WRITE_ATTRIBUTES,
-		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
-		nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		share, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err == syscall.ERROR_ACCESS_DENIED {
+		// A file the user may only read (a read-only attribute or ACL):
+		// serve it as os.Open would; touch then cannot set its time.
+		h, err = syscall.CreateFile(u, syscall.GENERIC_READ,
+			share, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	}
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: p, Err: err}
 	}

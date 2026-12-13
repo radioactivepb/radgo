@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/unicode/bidi"
-	"git.radon.win/radon/radlib-go/unicode/linebreak"
 	"git.radon.win/radon/radui-go/gfx"
 )
 
@@ -188,90 +187,33 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 		}
 	}
 
-	// Line breaking: greedy over break opportunities.
-	var lines [][2]int
-	start, lineW := 0, 0.0
-	maxW := o.MaxWidth
-	pos := 0
-	for seg := range linebreak.Segments(s) {
-		end := pos + len(seg.Text)
-		vis := trimNewline(s, pos, end)
-		ink := trimSpace(s, pos, vis)
-		if maxW > 0 {
-			if pos > start && ink > pos && over(lineW, maxW, pos, ink) {
-				lines = append(lines, [2]int{start, pos})
-				start, lineW = pos, 0
-				newLine(start)
-			}
-			// A segment wider than the line breaks between clusters.
-			for pos == start && ink > pos && over(0, maxW, pos, ink) {
-				c, w := pos, 0.0
-				for c < ink {
-					n := c + max(1, firstGrapheme(s[c:ink]))
-					gw := shapeWidth(c, n)
-					if w+gw > maxW && c > pos {
-						break
-					}
-					w += gw
-					c = n
-				}
-				if c >= ink {
-					break
-				}
-				lines = append(lines, [2]int{start, c})
-				pos, start = c, c
-				newLine(start)
-			}
-			lineW += width(pos, vis)
-		}
-		pos = end
-		if seg.Mandatory && (pos < len(s) || trimNewline(s, start, pos) != pos) {
-			lines = append(lines, [2]int{start, pos})
-			start, lineW = pos, 0
-			newLine(start)
-		}
-	}
-	lines = append(lines, [2]int{start, len(s)})
-
-	var res *bidi.Result
+	res := resolve(s, o.Dir)
 	var paras []bidi.Paragraph
-	if o.Dir == bidi.RightToLeft || !belowHebrew(s) {
-		res = bidi.Resolve(s, o.Dir)
+	if res != nil {
 		paras = res.Paragraphs()
 	}
-	spacing := o.LineSpacing
-	if spacing <= 0 {
-		spacing = 1
-	}
-	y, prevGap := 0.0, 0.0
-	pi := 0
-	for i, se := range lines {
-		ln := Line{Start: se[0], End: se[1]}
-		gap := 0.0
+	// shapeLine shapes line [start, end) as it is drawn: in its bidi
+	// runs, each cut where the spans change face.
+	shapeLine := func(start, end int) shapedLine {
+		ln := shapedLine{Line: Line{Start: start, End: end}}
 		// The line is as tall as the faces of the spans it holds (an
 		// empty line takes the face at its start).
 		metric := func(f *Face) {
 			m := f.Metrics()
-			ln.Ascent, ln.Descent, gap = max(ln.Ascent, m.Ascent), max(ln.Descent, m.Descent), max(gap, m.LineGap)
+			ln.Ascent, ln.Descent, ln.LineGap = max(ln.Ascent, m.Ascent), max(ln.Descent, m.Descent), max(ln.LineGap, m.LineGap)
 		}
-		if k := rl.SpanOf(min(se[0], max(len(s)-1, 0))); k >= 0 {
+		if k := rl.SpanOf(min(start, max(len(s)-1, 0))); k >= 0 {
 			metric(face(k))
 		} else {
 			metric(base)
 		}
-		for pi+1 < len(paras) && se[0] >= paras[pi].End {
-			pi++
-		}
-		if len(paras) > 0 && (se[0] < paras[pi].End || se[0] == len(s) && se[0] > 0) {
-			ln.RTL = paras[pi].Level&1 == 1
-		}
-		vis := trimNewline(s, se[0], se[1])
-		ink := trimSpace(s, se[0], vis)
-		x, trailing := 0.0, 0.0
-		if vis > se[0] {
-			runs := []bidi.Run{{Start: se[0], End: vis}}
+		vis := trimNewline(s, start, end)
+		ink := trimSpace(s, start, vis)
+		x := 0.0
+		if vis > start {
+			runs := []bidi.Run{{Start: start, End: vis}}
 			if res != nil {
-				runs = res.VisualRuns(se[0], vis)
+				runs = res.VisualRuns(start, vis)
 			}
 			for _, br := range runs {
 				rtl := res != nil && br.RTL()
@@ -281,13 +223,11 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 					metric(f)
 					run := f.shape(s, a, b, rtl, nil)
 					run.Span = k
-					for _, g := range run.Glyphs {
-						if g.Cluster >= ink {
-							trailing += g.Advance
-						}
-					}
 					var lastFont *Font
 					for _, g := range run.Glyphs {
+						if g.Cluster >= ink {
+							ln.trailing += g.Advance
+						}
 						if g.Font != lastFont {
 							lastFont = g.Font
 							fm := f.fontMetrics(g.Font)
@@ -309,10 +249,60 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 				}
 			}
 		}
-		ln.Width = x - trailing
+		ln.Width = x - ln.trailing
+		return ln
+	}
+
+	// Line breaking: greedy over break opportunities, see wrap.
+	maxW := o.MaxWidth
+	slack := 0.0 // half an em of the largest face
+	for k := range spans {
+		slack = max(slack, face(k).Size/2)
+	}
+	lineW := 0.0 // estimated width of the line up to the segment being placed
+	lines := wrap(s, maxW, wrapper{
+		over:  func(start, pos, ink int, w float64) bool { return over(lineW, w, pos, ink) },
+		slack: slack,
+		forced: func(pos, ink int) int {
+			c, w := pos, 0.0
+			for c < ink {
+				n := c + max(1, firstGrapheme(s[c:ink]))
+				gw := shapeWidth(c, n)
+				if w+gw > maxW && c > pos {
+					break
+				}
+				w += gw
+				c = n
+			}
+			return c
+		},
+		advance: func(pos, vis int) { lineW += width(pos, vis) },
+		newLine: func(p int) {
+			lineW = 0
+			newLine(p)
+		},
+		shape: shapeLine,
+	})
+
+	spacing := o.LineSpacing
+	if spacing <= 0 {
+		spacing = 1
+	}
+	y, prevGap := 0.0, 0.0
+	pi := 0
+	for i, sl := range lines {
+		ln := sl.Line
+		se := [2]int{ln.Start, ln.End}
+		gap := ln.LineGap
+		for pi+1 < len(paras) && se[0] >= paras[pi].End {
+			pi++
+		}
+		if len(paras) > 0 && (se[0] < paras[pi].End || se[0] == len(s) && se[0] > 0) {
+			ln.RTL = paras[pi].Level&1 == 1
+		}
 		if ln.RTL {
 			for k := range ln.Runs {
-				ln.Runs[k].X -= trailing
+				ln.Runs[k].X -= sl.trailing
 			}
 		}
 		if i == 0 {
@@ -322,7 +312,6 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 			y += (prev.Descent + max(gap, prevGap) + ln.Ascent) * spacing
 		}
 		prevGap = gap
-		ln.LineGap = gap
 		ln.Y = y
 		l.Width = max(l.Width, ln.Width)
 		l.Lines = append(l.Lines, ln)

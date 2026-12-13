@@ -123,14 +123,23 @@ func TestWindowsHosts(t *testing.T) {
 	for _, u := range []string{
 		"file://./C:/x", "file://../C:/x", "file://..../x", "file://a:445/share/x",
 		"file://[::1]/share/x", "file://a*b/share/x",
+		"file://server@evil/share/x", "file://u:p@evil/share/x", "file://s\xffrv/share/x",
+		"file://a\uff0eb/share/x", "file://a\u3002b/share/x", "file://a\uff1fb/share/x",
 	} {
 		if p, err := filePath(u, true, true); !errors.Is(err, ErrNotFile) {
 			t.Errorf("filePath(%q) = %q, %v; want ErrNotFile", u, p, err)
 		}
 	}
-	for _, p := range []string{`\\.\C:\x`, `\\?\C:\x`, `\\?\UNC\s\x`, `\\..\x`, `\\a:1\x`} {
+	for _, p := range []string{`\\.\C:\x`, `\\?\C:\x`, `\\?\UNC\s\x`, `\\..\x`, `\\a:1\x`, "\\\\s\xffrv\\x", "\\\\a\uff0eb\\x", `\\a@b\x`} {
 		if u, err := fileURI(p, true); !errors.Is(err, ErrNotFile) {
 			t.Errorf("fileURI(%q) = %q, %v; want ErrNotFile", p, u, err)
+		}
+	}
+	// Userinfo is outside RFC 8089's file-auth on every system, so it is
+	// refused on the Unix path too.
+	for _, u := range []string{"file://u@localhost/x", "file://u@/x"} {
+		if p, err := filePath(u, false, true); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePath(%q, unix) = %q, %v; want ErrNotFile", u, p, err)
 		}
 	}
 	// A real server name is a UNC path for FilePath, but not for the
@@ -168,7 +177,11 @@ func TestNegativeMaxURIs(t *testing.T) {
 }
 
 func TestClipboardRoundTrip(t *testing.T) {
-	f := Files{Paths: []string{"/home/me/iCloud Drive/My Doc.pdf", "/tmp/x#1.txt"}, Cut: true}
+	paths, prefix := []string{"/home/me/iCloud Drive/My Doc.pdf", "/tmp/x#1.txt"}, "cut\nfile:///home/me/iCloud%20Drive/"
+	if windows {
+		paths, prefix = []string{`C:\Users\me\iCloud Drive\My Doc.pdf`, `C:\tmp\x#1.txt`}, "cut\nfile:///C:/Users/me/iCloud%20Drive/"
+	}
+	f := Files{Paths: paths, Cut: true}
 	list, err := f.URIList()
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +190,7 @@ func TestClipboardRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(gnome), "cut\nfile:///home/me/iCloud%20Drive/") || strings.HasSuffix(string(gnome), "\n") {
+	if !strings.HasPrefix(string(gnome), prefix) || strings.HasSuffix(string(gnome), "\n") {
 		t.Fatalf("gnome payload %q", gnome)
 	}
 	for name, got := range map[string]func() (Files, error){

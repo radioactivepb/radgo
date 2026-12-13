@@ -74,7 +74,7 @@ func TestDialContextDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error %v does not wrap context.DeadlineExceeded", err)
 	}
-	if d := time.Since(start); d > testutil.Scale(time.Second) {
+	if d := time.Since(start); d > testutil.ScaleMax(time.Second, 1500*time.Millisecond) { // below the 2 s default
 		t.Errorf("took %v", d)
 	}
 }

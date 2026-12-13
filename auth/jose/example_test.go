@@ -1,12 +1,14 @@
 package jose_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log"
+	"time"
 
 	"git.radon.win/radon/radlib-go/auth/jose"
 )
@@ -100,4 +102,31 @@ func ExampleParseKeySet() {
 	// 1 usable, 1 skipped
 	// urn:ietf:params:oauth:jwk-thumbprint:sha-256:oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U
 	// true
+}
+
+func ExampleVerifyCompactContext() {
+	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, _ := jose.NewKey(priv)
+	key.KeyID = "k1"
+	token, err := jose.SignCompact([]byte("hi"), jose.ES256, key, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// A key lookup that may block (a JWKS fetch, a database) takes the
+	// context of the call, so a deadline bounds it.
+	lookup := jose.KeyFuncContext(func(ctx context.Context, h *jose.Header) (any, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return &jose.KeySet{Keys: []*jose.Key{key.Public()}}, nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	payload, _, err := jose.VerifyCompactContext(ctx, token, lookup, jose.ES256)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(payload))
+	// Output: hi
 }

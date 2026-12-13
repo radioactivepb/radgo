@@ -30,8 +30,41 @@ func newTest(t *testing.T, dir string, args ...string) (*Builder, *bytes.Buffer)
 	if args == nil {
 		args = []string{}
 	}
-	b := New(&Options{Dir: dir, Args: args, Stdout: &out, Stderr: io.Discard})
+	// Commands' error output is kept and shown if the test fails, so a
+	// failing go command says why (#185: "go test ./...: exit status 1" on
+	// Windows amd64 came with nothing else).
+	stderr := &syncBuffer{}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("build stdout:\n%s\nbuild stderr:\n%s", out.String(), stderr.String())
+		}
+	})
+	b := New(&Options{Dir: dir, Args: args, Stdout: &out, Stderr: stderr})
 	return b, &out
+}
+
+// syncBuffer is a bytes.Buffer that steps running at once can share.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Len()
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 func TestOrderAndParallel(t *testing.T) {

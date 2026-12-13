@@ -272,7 +272,13 @@ func (p *resamplePainter) span2D(s *Surface, x, y int, cov []uint8) {
 				// checkerboard) alias against. The shift is at least
 				// -off, so it stays at or after the footprint's first
 				// pixel; clamping keeps the last cell's sample inside
-				// the image.
+				// the image. Over whole cycles of rows the samples average
+				// the cell's centre, and a partial last cycle leaves them a
+				// little left of it (under 1% of the footprint); the last
+				// cell, which may be shorter or longer than the others, can
+				// sample past the footprint's end or leave its tail
+				// unsampled. That is accepted for the sake of the
+				// anti-aliasing.
 				row := src.Pix[(y0+t*ys)*src.Stride:][:src.W*4]
 				xb := x0 + t%xs - (xs-1)/2
 				for i, wx := range p.xw {

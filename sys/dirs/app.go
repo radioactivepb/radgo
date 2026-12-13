@@ -11,8 +11,32 @@ type App struct {
 
 // App returns the directories of the named application. On macOS a reverse
 // domain name ("com.example.Tool") is the convention; elsewhere a short
-// lower-case name.
+// lower-case name. AppID picks between the two, so a cross-platform
+// program need not check the OS itself.
+//
+// The directories are only named, not created: call Ensure (or
+// EnsurePrivate, for RuntimeDir) on one before writing in it.
 func (d *Dirs) App(name string) App { return App{d, name} }
+
+// AppID returns the directories of an application known by both
+// conventions App describes: reverseDNS ("com.example.Tool") on macOS,
+// short ("tool") on every other system. If the chosen name is empty the
+// other is used, so a program with only one name still gets a
+// directory. If both are empty, every directory of the App is "", as
+// for App("").
+//
+//	app := dirs.Default().AppID("com.example.Tool", "tool")
+//	dir, err := dirs.Ensure(app.DataDir())
+func (d *Dirs) AppID(reverseDNS, short string) App {
+	name := short
+	if d.goos == "darwin" {
+		name = reverseDNS
+	}
+	if name == "" {
+		name = reverseDNS + short
+	}
+	return d.App(name)
+}
 
 func (a App) sub(base string) string {
 	if base == "" || a.name == "" {

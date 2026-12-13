@@ -60,6 +60,16 @@ func Scale(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * TimeScale())
 }
 
+// ScaleMax returns Scale(d), but never more than limit. Use it for a
+// bound that guards a library timeout: with a plain Scale the bound can
+// grow past the timeout under -race or on 386, and the test then passes
+// even when the code under test waits for the whole timeout. The limit
+// also wins over RADLIB_TEST_TIME_SCALE, so a bound set this way cannot be
+// relaxed on a very slow machine; that is intended.
+func ScaleMax(d, limit time.Duration) time.Duration {
+	return min(Scale(d), limit)
+}
+
 // maxRetryTime stops measure from adding runs to a rejected measurement
 // once it has run this long, so that a real regression fails after a
 // minute or so rather than after many runs of slow code.

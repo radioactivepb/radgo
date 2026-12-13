@@ -122,7 +122,7 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 		return ErrNoGlyph
 	}
 	if f.cff != nil {
-		return f.cff.load(int(g), o)
+		return f.cff.load(int(g), o, f.cffScalars)
 	}
 	if f.glyf == nil {
 		return nil

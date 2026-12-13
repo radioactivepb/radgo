@@ -16,6 +16,12 @@ renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0
 needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
 needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
+## v1.2.0 (milestone v1.2.0)
+
+- #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
+  OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
+  confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

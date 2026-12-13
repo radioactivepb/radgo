@@ -2,7 +2,9 @@ package ssh
 
 import (
 	"context"
+	"errors"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -97,4 +99,81 @@ func TestOpenSessionConnFailureForgetsChannel(t *testing.T) {
 	if n := numChans(c); n != 0 {
 		t.Fatalf("%d channels left in c.chans after a connection failure", n)
 	}
+}
+
+// waitChans waits until c tracks n channels, failing the test if that
+// does not happen within stuck (the client loop handles packets
+// asynchronously; this is a hang detector, not a timing assertion).
+func waitChans(t *testing.T, c *Client, n int) {
+	t.Helper()
+	deadline := time.Now().Add(stuck)
+	for numChans(c) != n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d channels in c.chans, want %d", numChans(c), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestOpenFailureAfterConfirmFails (#204 review): an OPEN_FAILURE for a
+// channel that is already confirmed is a protocol violation that fails
+// the connection; it must not silently drop the live channel.
+func TestOpenFailureAfterConfirmFails(t *testing.T) {
+	c, s := newFakeClient(t)
+	ch := openChannel(t, c, s, 1<<20)
+	s.send(t, buf{msgChannelOpenFailure}.u32(ch.local).u32(1).str("late").str(""))
+	done := make(chan error, 1)
+	go func() {
+		_, err := ch.Read(make([]byte, 8))
+		done <- err
+	}()
+	err := recv(t, done, "Read after OPEN_FAILURE")
+	if err == nil || !strings.Contains(err.Error(), "open failure after confirmation") {
+		t.Fatalf("Read: %v, want the protocol error", err)
+	}
+	if _, err := c.OpenSession(); err == nil {
+		t.Fatal("OpenSession succeeded on a failed connection")
+	}
+}
+
+// TestOpenSessionCancelForgets (#204 review): after a cancelled open, a
+// late OPEN_FAILURE removes the channel, and so does the peer's CLOSE
+// after a late confirmation.
+func TestOpenSessionCancelForgets(t *testing.T) {
+	c, s := newFakeClient(t)
+	cancelled := func() uint32 {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.OpenSessionContext(ctx)
+			done <- err
+		}()
+		p := s.next(t, msgChannelOpen)
+		cancel()
+		if err := recv(t, done, "OpenSessionContext"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v, want context.Canceled", err)
+		}
+		r := &rd{b: p[1:]}
+		r.str()
+		return r.u32()
+	}
+
+	// Late OPEN_FAILURE.
+	local := cancelled()
+	if n := numChans(c); n != 1 {
+		t.Fatalf("%d channels after a cancelled open, want 1", n)
+	}
+	s.send(t, buf{msgChannelOpenFailure}.u32(local).u32(2).str("connect failed").str(""))
+	waitChans(t, c, 0)
+
+	// Late confirmation, our CLOSE, then the peer's CLOSE.
+	local = cancelled()
+	s.send(t, buf{msgChannelOpenConfirm}.u32(local).u32(9).u32(1<<20).u32(1<<15))
+	s.next(t, msgChannelClose)
+	if n := numChans(c); n != 1 {
+		t.Fatalf("%d channels before the peer's CLOSE, want 1", n)
+	}
+	s.send(t, buf{msgChannelClose}.u32(local))
+	waitChans(t, c, 0)
 }

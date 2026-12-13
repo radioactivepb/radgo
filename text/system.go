@@ -29,7 +29,7 @@ func SystemFonts(weight int) ([]*Font, error) {
 // again.
 type Catalog struct {
 	all    []sysfont.Font
-	opened map[string]*Font            // by path#index, and @weight for variable fonts
+	opened map[string]*Font            // by path#index, and @weight for CFF2 variable fonts
 	parsed map[string]*sfnt.Font       // by path#index
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
 }
@@ -91,10 +91,21 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	}
 	key := base
 	var at map[string]float64
-	for _, a := range sf.Axes() {
-		if a.Tag == "wght" && float64(weight) != a.Default {
-			key += "@" + strconv.Itoa(weight)
-			at = map[string]float64{"wght": float64(weight)}
+	// Only CFF2 outlines vary with Instance (radlib draws a TrueType
+	// variable font, gvar, at its default), so other fonts with a wght
+	// axis are opened once, not once per weight with identical copies
+	// (#105). The weight is clamped to the axis first, so weights past
+	// its ends share the instance at the end.
+	if sf.IsCFF() {
+		for _, a := range sf.Axes() {
+			if a.Tag != "wght" {
+				continue
+			}
+			w := max(a.Min, min(a.Max, float64(weight)))
+			if w != a.Default {
+				key += "@" + strconv.FormatFloat(w, 'g', -1, 64)
+				at = map[string]float64{"wght": w}
+			}
 		}
 	}
 	if f := c.opened[key]; f != nil {

@@ -22,15 +22,18 @@
 // Calls never block the caller. Each is handed to one writer goroutine
 // through a bounded queue and returns a Token at once; its answer comes
 // later as a Reply event with that Token. A full queue, a full inbox,
-// too many unanswered calls or a call unanswered for longer than
-// Options.CallTimeout ends the connection, with a Closed event as the
-// last event. Connect is bounded by its context; Start runs it on a
+// too many unanswered calls, a call unanswered for longer than
+// Options.CallTimeout or an answer saying the daemon is gone
+// (ServiceUnknown, NameHasNoOwner, UnknownObject) ends the connection,
+// with a Closed event as the last event. SetCursorLocation calls not yet
+// sent are coalesced into the newest one. Connect is bounded by its context; Start runs it on a
 // goroutine of its own.
 //
 // # Status
 //
-// Experimental, internal. Slice 1 of the design: no caller in package
-// window yet. Checked against a fake daemon on a private dbus-daemon
-// (package ibustest); the run against a real IBus and Fcitx5 is check
-// 101 of docs/desktop-testing.md.
+// Experimental, internal. Used by the X11 backend of package window
+// (window/x11ime_linux.go, slice 2 of the design). Checked against a
+// fake daemon on a private dbus-daemon (package ibustest); the runs
+// against a real IBus and Fcitx5 are checks 101 and 102 of
+// docs/desktop-testing.md.
 package ibus

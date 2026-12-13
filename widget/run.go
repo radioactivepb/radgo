@@ -1,11 +1,9 @@
 package widget
 
 import (
-	"os"
-	"path/filepath"
+	"context"
+	"iter"
 	"time"
-
-	"git.radon.win/radon/radui-go/a11y"
 
 	"git.radon.win/radon/radui-go/window"
 )
@@ -23,45 +21,87 @@ import (
 // window is closed, the app's error (window.App.Err) when it failed, or
 // the first error a Root's Frame returned.
 //
-// Run is a convenience; an app that needs its own loop can do the same
-// with Root.Handle, Root.Frame and Root.Deadline.
+// Run is RunWith(context.Background(), app, nil, roots...). An app that
+// needs its own loop can do the same with Root.Step, Root.Deadline and
+// an Access.
 func Run(app *window.App, roots ...*Root) error {
+	return RunWith(context.Background(), app, nil, roots...)
+}
+
+// RunOptions configures RunWith. A nil *RunOptions and the zero value
+// are what Run does.
+type RunOptions struct {
+	// Access is the accessibility connection to use. Nil means RunWith
+	// starts one in the background (StartAccess with nil options) and
+	// closes it when it returns; set NoAccess to run without one.
+	// RunWith adds its roots to a given Access (adding twice is
+	// harmless) and does not close it. To name the app, StartAccess
+	// with AccessOptions.AppName and pass the result here.
+	Access *Access
+	// NoAccess turns accessibility off when Access is nil.
+	NoAccess bool
+	// OnTick, if set, is called on the UI goroutine once per loop turn,
+	// after events are handled and before frames are drawn. Use it for
+	// work polled from outside (a channel, a file watcher); for timed
+	// work use Root.After.
+	OnTick func()
+}
+
+// RunWith is Run with a context and options. It returns when the app has
+// no windows left (nil, or the app's error), when a Root's Frame fails
+// (that error), or when ctx is done (ctx.Err(); the windows stay open
+// for the caller to close). ctx is checked once per loop turn, after
+// the events are handled, so when ctx is done in the turn that closes
+// the last window, RunWith returns ctx.Err(). It watches ctx with
+// context.AfterFunc, which posts a wake-up to the app, and stops that
+// watch before it returns; a wake-up already posted may still be in the
+// app's queue then, and Root.Step ignores it. An Access RunWith started
+// itself is closed, and its opening stopped, before it returns. Calling
+// RunWith again on the same roots (after a cancelled run) is allowed:
+// roots are added to the Access idempotently.
+//
+// Call it on the goroutine that made the app. The loop is Root.Step for
+// every event, routed to the Root of the event's window (popups to
+// their toplevel's Root, events for no window to every Root; a close
+// request for a window no Root owns closes it), then OnTick, then
+// Step(nil) for every Root, sleeping until the earliest Root.Deadline.
+func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error {
+	return runLoop(ctx, app, opt, roots)
+}
+
+// loopApp is what the loop uses of *window.App; tests replace it.
+type loopApp interface {
+	Running() bool
+	PollTimeout(timeout time.Duration) iter.Seq[window.Event]
+	Post(window.Event)
+	Err() error
+}
+
+func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) error {
+	if opt == nil {
+		opt = &RunOptions{}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	acc := opt.Access
+	if acc == nil && !opt.NoAccess {
+		// Connect in the background, since the bus may take a while to
+		// start the service; ctx bounds that opening too.
+		acc = startAccess(ctx, app.Post, nil)
+		defer acc.Close()
+	}
 	byWin := map[*window.Window]*Root{}
-	for i, r := range roots {
+	for _, r := range roots {
 		if w, ok := r.host.(*window.Window); ok {
 			byWin[w] = r
 		}
-		r.accessWin = uint32(i + 1)
+		if acc != nil {
+			acc.Add(r)
+		}
 	}
-	// Accessibility: connect in the background, since the bus may take
-	// a while to start the service, and describe the windows only while
-	// assistive technologies listen.
-	var adapter *a11y.Adapter
-	sent := make([]uint64, len(roots))
-	removed := make([]bool, len(roots))
-	go func() {
-		ad, err := a11y.Open(a11y.Options{
-			AppName:   filepath.Base(os.Args[0]),
-			OnRequest: func(r a11y.Request) { app.Post(accessRequest{r}) },
-			OnActive:  func(bool) { app.Post(accessRefresh{}) },
-			Native: func(win uint32) uintptr {
-				if i := int(win) - 1; i >= 0 && i < len(roots) {
-					if w, ok := roots[i].host.(*window.Window); ok {
-						return w.Native()
-					}
-				}
-				return 0
-			},
-		})
-		if err == nil {
-			app.Post(accessReady{ad})
-		}
-	}()
-	defer func() {
-		if adapter != nil {
-			adapter.Close()
-		}
-	}()
+	stop := context.AfterFunc(ctx, func() { app.Post(wakeEvent{}) })
+	defer stop()
 	for app.Running() {
 		timeout := time.Duration(-1)
 		for _, r := range roots {
@@ -70,87 +110,114 @@ func Run(app *window.App, roots ...*Root) error {
 			}
 		}
 		for ev := range app.PollTimeout(timeout) {
-			switch e := ev.(type) {
-			case accessReady:
-				adapter = e.a
-				continue
-			case accessRefresh:
-				clear(sent)
-				continue
-			case accessRequest:
-				for _, r := range roots {
-					if r.accessWin == e.r.Window {
-						r.HandleAccess(e.r)
-					}
-				}
-				continue
-			}
 			w := ev.Target()
 			if w == nil {
 				// Settings and the app's own posted events concern
 				// every window.
 				for _, r := range roots {
-					r.Handle(ev)
+					r.Step(ev)
 				}
 				continue
 			}
-			r := byWin[w.Toplevel()] // popups belong to their window's root
-			if _, ok := ev.(window.CloseEvent); ok && w.Parent() == nil {
-				if r == nil || r.OnClose == nil || r.OnClose() {
-					w.Close()
-				}
-				continue
+			if r := byWin[w.Toplevel()]; r != nil { // popups belong to their window's root
+				r.Step(ev)
+			} else if _, ok := ev.(window.CloseEvent); ok && w.Parent() == nil {
+				w.Close() // a window no root owns
 			}
-			if r != nil {
-				r.Handle(ev)
-			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if opt.OnTick != nil {
+			opt.OnTick()
 		}
 		for _, r := range roots {
-			if w, ok := r.host.(*window.Window); ok && w.Closed() {
-				continue
-			}
-			if err := r.Frame(); err != nil {
+			if err := r.Step(nil); err != nil {
 				return err
-			}
-		}
-		if adapter != nil && adapter.Active() {
-			for i, r := range roots {
-				w, _ := r.host.(*window.Window)
-				switch {
-				case w != nil && w.Closed():
-					if !removed[i] {
-						adapter.Remove(r.accessWin)
-						removed[i] = true
-					}
-				case r.accessStamp() != sent[i]:
-					title := ""
-					if w != nil {
-						title = w.Title()
-					}
-					adapter.Update(r.accessWin, r.AccessTree(title))
-					sent[i] = r.accessStamp()
-				}
 			}
 		}
 	}
 	return app.Err()
 }
 
-// Events Run posts to itself from the accessibility adapter.
-type (
-	accessReady   struct{ a *a11y.Adapter }
-	accessRefresh struct{}
-	accessRequest struct{ r a11y.Request }
-)
-
-// Target returns nil: the event belongs to no window.
-func (accessReady) Target() *window.Window { return nil }
-
-// Target returns nil: the event belongs to no window.
-func (accessRefresh) Target() *window.Window { return nil }
-
-// Target returns nil: the event belongs to no window.
-func (accessRequest) Target() *window.Window { return nil }
+// Step advances r. With an event, it only handles ev, if ev belongs to
+// r's window or one of its popups, or to no window (desktop settings
+// and posted events): a close request for r's window closes it when
+// r.OnClose allows (which also takes r out of its Access), an
+// accessibility request for r is carried out, radui's own wake-ups are
+// dropped, and everything else goes to Handle. When r's host is a
+// *window.Window, events for other windows are ignored; any other host
+// cannot tell windows apart, so Step hands every event with a window to
+// Handle (a close request then asks no OnClose and closes nothing). It
+// draws nothing and returns nil.
+//
+// With a nil event, Step runs the frame: Frame (due timers and
+// animations, layout, paint) unless r's window has closed, and then,
+// when r was added to an Access and an assistive technology listens,
+// sends r's tree if it changed. It returns Frame's error. Call it once
+// after each poll, so a burst of events costs one frame.
+//
+// Step is for loops that serve one root per window; call it on the UI
+// goroutine. Sleep until r.Deadline() between polls, or timers and
+// animations stall. This is the loop Run runs, for one root:
+//
+//	acc := widget.StartAccess(ctx, app, nil)
+//	defer acc.Close()
+//	acc.Add(root)
+//	for app.Running() {
+//		for ev := range app.PollTimeout(root.Deadline()) {
+//			root.Step(ev) // handle only
+//		}
+//		if err := root.Step(nil); err != nil { // the frame
+//			return err
+//		}
+//	}
+//	return app.Err()
+func (r *Root) Step(ev window.Event) error {
+	if ev == nil {
+		w, _ := r.host.(*window.Window)
+		if w == nil || !w.Closed() {
+			if err := r.Frame(); err != nil {
+				return err
+			}
+		}
+		if r.acc != nil {
+			r.acc.sync(r)
+		}
+		return nil
+	}
+	switch e := ev.(type) {
+	case wakeEvent, accessReady:
+		return nil // only wakes the loop; Step(nil) does the work
+	case accessRefresh:
+		if e.a == r.acc {
+			r.accSent = 0 // someone new listens: send the whole tree
+		}
+		return nil
+	case accessRequest:
+		if e.a == r.acc && r.acc != nil && e.r.Window == r.accessWin {
+			r.HandleAccess(e.r)
+		}
+		return nil
+	}
+	if t := ev.Target(); t != nil {
+		w, ok := r.host.(*window.Window)
+		if ok && t.Toplevel() != w {
+			return nil // another window's
+		}
+		if _, isClose := ev.(window.CloseEvent); isClose && ok && t == w {
+			if r.OnClose == nil || r.OnClose() {
+				w.Close()
+				if r.acc != nil {
+					r.acc.remove(r)
+				}
+			}
+			return nil
+		}
+	}
+	r.Handle(ev)
+	return nil
+}
 
 // A window is a full host.
 var (

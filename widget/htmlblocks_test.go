@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"runtime"
@@ -102,7 +103,7 @@ func TestHTMLBlocks(t *testing.T) {
 		{`<a href="https://y.org/"><img src="//cdn.y.org/i.jpg"></a>`, `IMG[https://cdn.y.org/i.jpg]->https://y.org/()`},
 		{`<table><tr><td>a</td><td>b</td></tr></table>`, `P("a")P("b")`},
 	} {
-		got := blocksString(HTMLBlocks(html.ParseString(tc.in), &HTMLOptions{Base: base}))
+		got := blocksString(mustHTMLBlocks(t, html.ParseString(tc.in), &HTMLOptions{Base: base}))
 		if got != tc.want {
 			t.Errorf("%s\n got %s\nwant %s", tc.in, got, tc.want)
 		}
@@ -110,34 +111,55 @@ func TestHTMLBlocks(t *testing.T) {
 }
 
 func TestHTMLBlocksNoBase(t *testing.T) {
-	got := blocksString(HTMLBlocks(html.ParseString(`<p><a href="../a">x</a><img src="b.png"></p>`), nil))
+	got := blocksString(mustHTMLBlocks(t, html.ParseString(`<p><a href="../a">x</a><img src="b.png"></p>`), nil))
 	if want := `P("x"->../a)IMG[b.png]()`; got != want {
 		t.Errorf("got %s", got)
 	}
-	if HTMLBlocks(nil, nil) != nil {
+	if bs, err := HTMLBlocks(nil, nil); bs != nil || err != nil {
 		t.Error("nil node")
 	}
 	frag := html.ParseFragment("<b>x</b> y", nil)
-	if got := blocksString(HTMLBlocks(frag[0], nil)); got != `P(*"x")` {
+	if got := blocksString(mustHTMLBlocks(t, frag[0], nil)); got != `P(*"x")` {
 		t.Errorf("element: %s", got)
 	}
 }
 
+// mustHTMLBlocks is HTMLBlocks for input that no limit cuts short.
+func mustHTMLBlocks(t testing.TB, n *html.Node, o *HTMLOptions) []Block {
+	t.Helper()
+	bs, err := HTMLBlocks(n, o)
+	if err != nil {
+		t.Fatalf("HTMLBlocks: %v", err)
+	}
+	return bs
+}
+
+// cutHTMLBlocks is HTMLBlocks for input that the limit named limit
+// cuts short: the error must wrap ErrTooLarge and name it.
+func cutHTMLBlocks(t testing.TB, n *html.Node, o *HTMLOptions, limit string) []Block {
+	t.Helper()
+	bs, err := HTMLBlocks(n, o)
+	if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), limit+" limit") {
+		t.Errorf("HTMLBlocks error %v, want ErrTooLarge naming the %s limit", err, limit)
+	}
+	return bs
+}
+
 func TestHTMLBlocksLimits(t *testing.T) {
 	deep := strings.Repeat("<div>", 200) + "deep" + strings.Repeat("</div>", 200) + "<p>after</p>"
-	if got := blocksString(HTMLBlocks(html.ParseString(deep), &HTMLOptions{MaxDepth: 20})); got != `P("after")` {
+	if got := blocksString(cutHTMLBlocks(t, html.ParseString(deep), &HTMLOptions{MaxDepth: 20}, "depth")); got != `P("after")` {
 		t.Errorf("depth: %s", got)
 	}
 	long := "<p>" + strings.Repeat("é", 1000) + "</p><p>next</p>"
-	bs := HTMLBlocks(html.ParseString(long), &HTMLOptions{MaxText: 101})
+	bs := cutHTMLBlocks(t, html.ParseString(long), &HTMLOptions{MaxText: 101}, "text")
 	if len(bs) != 1 || len(bs[0].Spans[0].Text) != 100 {
 		t.Errorf("text limit: %d blocks", len(bs))
 	}
 	many := strings.Repeat("<p>x</p><hr>", 1000)
-	if n := len(HTMLBlocks(html.ParseString(many), &HTMLOptions{MaxBlocks: 50})); n != 50 {
+	if n := len(cutHTMLBlocks(t, html.ParseString(many), &HTMLOptions{MaxBlocks: 50}, "block")); n != 50 {
 		t.Errorf("block limit: %d", n)
 	}
-	nested := strings.Repeat("<ul><li>", 300)
+	nested := strings.Repeat("<ul><li>", 300) + "x"
 	count := 0
 	var walk func([]Block)
 	walk = func(bs []Block) {
@@ -146,15 +168,56 @@ func TestHTMLBlocksLimits(t *testing.T) {
 			walk(b.Children)
 		}
 	}
-	walk(HTMLBlocks(html.ParseString(nested), nil))
+	walk(cutHTMLBlocks(t, html.ParseString(nested), nil, "depth"))
 	if count > 2*DefaultHTMLMaxDepth {
 		t.Errorf("nested lists: %d blocks", count)
+	}
+	deepPre := "<pre>a" + strings.Repeat("<span>", 30) + "b" + "</pre>"
+	if got := cutHTMLBlocks(t, html.ParseString(deepPre), &HTMLOptions{MaxDepth: 10}, "depth"); len(got) != 1 || got[0].Code != "a" {
+		t.Errorf("pre depth: %s", blocksString(got))
+	}
+	img := `<p><img src="a.png" alt="` + strings.Repeat("x", 50) + `"></p>`
+	if got := cutHTMLBlocks(t, html.ParseString(img), &HTMLOptions{MaxText: 10}, "text"); len(got) != 1 || got[0].Spans[0].Text != "xxxxxxxxxx" {
+		t.Errorf("alt text: %s", blocksString(got))
+	}
+}
+
+// TestHTMLBlocksLimitsNone: input within the limits gives no error,
+// even exactly at a limit, and a negative limit means no limit (#S3 of
+// the v1.1.0 API review).
+func TestHTMLBlocksLimitsNone(t *testing.T) {
+	exact := "<p>" + strings.Repeat("x", 100) + "</p><hr>"
+	if bs := mustHTMLBlocks(t, html.ParseString(exact), &HTMLOptions{MaxText: 100, MaxBlocks: 2, MaxSpans: 1}); len(bs) != 2 {
+		t.Errorf("at the limits: %s", blocksString(bs))
+	}
+	// Skipped elements past the depth limit are not content.
+	// (html, body, div, div: the script is at depth 4.)
+	skipped := "<div><div><script>x</script><!-- c --></div></div><p>y</p>"
+	mustHTMLBlocks(t, html.ParseString(skipped), &HTMLOptions{MaxDepth: 4})
+	cutHTMLBlocks(t, html.ParseString("<div><div><b>x</b></div></div>"), &HTMLOptions{MaxDepth: 4}, "depth")
+
+	deep := strings.Repeat("<div>", 200) + "deep" + strings.Repeat("</div>", 200)
+	if got := blocksString(mustHTMLBlocks(t, html.ParseString(deep), &HTMLOptions{MaxDepth: -1})); got != `P("deep")` {
+		t.Errorf("no depth limit: %s", got)
+	}
+	long := "<p>" + strings.Repeat("x", 3*DefaultHTMLMaxText/2) + "</p>"
+	if bs := mustHTMLBlocks(t, html.ParseString(long), &HTMLOptions{MaxText: -1}); len(bs) != 1 || len(bs[0].Spans[0].Text) != 3*DefaultHTMLMaxText/2 {
+		t.Errorf("no text limit: %d blocks", len(bs))
+	}
+	cutHTMLBlocks(t, html.ParseString(long), &HTMLOptions{MaxText: 0}, "text") // zero is the default
+	many := strings.Repeat("<hr>", DefaultHTMLMaxBlocks+10)
+	if n := len(mustHTMLBlocks(t, html.ParseString(many), &HTMLOptions{MaxBlocks: -5})); n != DefaultHTMLMaxBlocks+10 {
+		t.Errorf("no block limit: %d", n)
+	}
+	spans := "<p>" + strings.Repeat("<b>x</b>y", 200) + "</p>"
+	if bs := mustHTMLBlocks(t, html.ParseString(spans), &HTMLOptions{MaxSpans: -1}); len(bs[0].Spans) != 400 {
+		t.Errorf("no span limit: %d spans", len(bs[0].Spans))
 	}
 }
 
 // TestHTMLBlocksInDocView shows converted HTML, links reaching OnLink.
 func TestHTMLBlocksInDocView(t *testing.T) {
-	d := NewDocView(HTMLBlocks(html.ParseString(`<h1>Hi</h1><p>see <a href="https://x.org/">this</a></p><ul><li>one</ul>`), nil)...)
+	d := NewDocView(mustHTMLBlocks(t, html.ParseString(`<h1>Hi</h1><p>see <a href="https://x.org/">this</a></p><ul><li>one</ul>`), nil)...)
 	var got []any
 	d.OnLink = func(x any) { got = append(got, x) }
 	_, _ = newTestRoot(t, 300, 300, d)
@@ -223,12 +286,12 @@ func TestHTMLBlocksUnsafeURLs(t *testing.T) {
 					walk(b.Children)
 				}
 			}
-			walk(HTMLBlocks(html.ParseString(in), o))
+			walk(mustHTMLBlocks(t, html.ParseString(in), o))
 		}
 	}
 	// Backslashes are path characters, not a host.
 	for _, s := range []string{`\\evil.com/x`, `/\evil.com/x`} {
-		bs := HTMLBlocks(html.ParseString(`<p><a href="`+s+`">l</a></p>`), &HTMLOptions{Base: base})
+		bs := mustHTMLBlocks(t, html.ParseString(`<p><a href="`+s+`">l</a></p>`), &HTMLOptions{Base: base})
 		l, _ := bs[0].Spans[0].Link.(string)
 		u, err := url.Parse(l)
 		if err != nil || u.Host != "example.com" {
@@ -245,7 +308,7 @@ func TestHTMLBlocksSpanLimit(t *testing.T) {
 		}
 		return n
 	}
-	bs := HTMLBlocks(html.ParseString(in), &HTMLOptions{MaxSpans: 100})
+	bs := cutHTMLBlocks(t, html.ParseString(in), &HTMLOptions{MaxSpans: 100}, "span")
 	if n := count(bs); n != 100 || len(bs) != 1 {
 		t.Errorf("span limit: %d spans in %d blocks", n, len(bs))
 	}
@@ -253,7 +316,7 @@ func TestHTMLBlocksSpanLimit(t *testing.T) {
 		return
 	}
 	in = "<p>" + strings.Repeat("<b>x</b>y", DefaultHTMLMaxSpans) + "</p>"
-	if n := count(HTMLBlocks(html.ParseString(in), nil)); n != DefaultHTMLMaxSpans {
+	if n := count(cutHTMLBlocks(t, html.ParseString(in), nil, "span")); n != DefaultHTMLMaxSpans {
 		t.Errorf("default span limit: %d spans", n)
 	}
 }
@@ -271,7 +334,10 @@ func FuzzHTMLBlocks(f *testing.F) {
 			{MaxText: 4096, MaxBlocks: 200, MaxDepth: 16},
 			{MaxText: 4096, MaxBlocks: 200, MaxDepth: 16, Base: base},
 		} {
-			bs := HTMLBlocks(html.ParseString(s), o)
+			bs, err := HTMLBlocks(html.ParseString(s), o)
+			if err != nil && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("error %v does not wrap ErrTooLarge", err)
+			}
 			n := 0
 			var walk func([]Block)
 			walk = func(bs []Block) {
@@ -325,7 +391,7 @@ func TestHTMLBlocksMergeLinear(t *testing.T) {
 			doc := html.ParseString("<p>" + strings.Repeat(tc.unit, n) + "</p>")
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			bs := HTMLBlocks(doc, nil)
+			bs := mustHTMLBlocks(t, doc, nil)
 			runtime.ReadMemStats(&after)
 			want := tc.text * n
 			if len(bs) != 1 || len(bs[0].Spans) != 1 || len(bs[0].Spans[0].Text) != want {
@@ -339,5 +405,101 @@ func TestHTMLBlocksMergeLinear(t *testing.T) {
 					got>>20, len(tc.unit)*n, limit>>20)
 			}
 		})
+	}
+}
+
+// TestHTMLBlocksDeepTree: a tree deeper than the parser would make
+// (built by hand, or by a Parser with no depth limit) does not
+// overflow the stack even with MaxDepth < 0; the depth is cut at
+// htmlDepthCeiling and reported (N1 of the fix/v110-api-names review).
+func TestHTMLBlocksDeepTree(t *testing.T) {
+	const n = 1 << 20
+	root := &html.Node{Type: html.DocumentNode}
+	p := root
+	for range n {
+		d := &html.Node{Type: html.ElementNode, Data: "div", Namespace: html.HTMLNS}
+		p.AppendChild(d)
+		p = d
+	}
+	p.AppendChild(&html.Node{Type: html.TextNode, Data: "bottom"})
+	root.AppendChild(&html.Node{Type: html.TextNode, Data: "after"})
+	for _, md := range []int{-1, n + 10} {
+		bs := cutHTMLBlocks(t, root, &HTMLOptions{MaxDepth: md}, "depth")
+		if got := blocksString(bs); got != `P("after")` {
+			t.Errorf("MaxDepth %d: %s", md, got)
+		}
+	}
+	// Within the ceiling, a negative MaxDepth still means no limit.
+	root = &html.Node{Type: html.DocumentNode}
+	p = root
+	for range 4095 {
+		d := &html.Node{Type: html.ElementNode, Data: "div", Namespace: html.HTMLNS}
+		p.AppendChild(d)
+		p = d
+	}
+	p.AppendChild(&html.Node{Type: html.TextNode, Data: "bottom"})
+	if got := blocksString(mustHTMLBlocks(t, root, &HTMLOptions{MaxDepth: -1})); got != `P("bottom")` {
+		t.Errorf("at the ceiling: %s", got)
+	}
+}
+
+// TestHTMLBlocksNoFalseTruncation: nothing past a limit but empty or
+// blank elements is not reported as truncation (N2 of the
+// fix/v110-api-names review).
+func TestHTMLBlocksNoFalseTruncation(t *testing.T) {
+	ok := []struct {
+		src string
+		o   HTMLOptions
+		out string
+	}{
+		// html, body, div, div: the inner element is at depth 4.
+		{"<div><div><span></span></div></div><p>y</p>", HTMLOptions{MaxDepth: 4}, `P("y")`},
+		{"<div><div><b> \n </b></div></div><p>y</p>", HTMLOptions{MaxDepth: 4}, `P("y")`},
+		{"<div><div><br><img></div></div><p>y</p>", HTMLOptions{MaxDepth: 4}, `P("y")`},
+		{"<div><ul><li> </li></ul></div><p>y</p>", HTMLOptions{MaxDepth: 4}, `UL(LI())P("y")`},
+		{"<div><ul><li><i></i></li></ul></div><p>y</p>", HTMLOptions{MaxDepth: 4}, `UL(LI())P("y")`},
+		{"<div><pre>a<b><i></i></b></pre></div>", HTMLOptions{MaxDepth: 4}, `CODE[]"a"`},
+		{"<p>x</p><ul></ul>", HTMLOptions{MaxBlocks: 1}, `P("x")`},
+		{"<p>x</p><ul> <li> </li> </ul>", HTMLOptions{MaxBlocks: 1}, `P("x")`},
+		{"<p>x</p><blockquote></blockquote>", HTMLOptions{MaxBlocks: 1}, `P("x")`},
+		{"<p>x</p><blockquote> <p> </p> </blockquote>", HTMLOptions{MaxBlocks: 1}, `P("x")`},
+		{"<ul><li>a</li><li></li></ul>", HTMLOptions{MaxBlocks: 3}, `UL(LI(P("a")))`},
+		// An empty list or quote does not use up the block budget.
+		{"<ul></ul><blockquote></blockquote><p>x</p>", HTMLOptions{MaxBlocks: 1}, `P("x")`},
+		// Spaces past the text or span limit are not content.
+		{"<p>abc </p>", HTMLOptions{MaxText: 3}, `P("abc")`},
+		{"<p>abc<br></p>", HTMLOptions{MaxText: 3}, `P("abc")`},
+		{"<p><b>a</b> </p>", HTMLOptions{MaxSpans: 1}, `P(*"a")`},
+	}
+	for _, c := range ok {
+		got, err := HTMLBlocks(html.ParseString(c.src), &c.o)
+		if err != nil {
+			t.Errorf("%q %+v: %v", c.src, c.o, err)
+		}
+		if s := blocksString(got); s != c.out {
+			t.Errorf("%q %+v: got %s, want %s", c.src, c.o, s, c.out)
+		}
+	}
+	// Real content past a limit is still reported.
+	cut := []struct {
+		src   string
+		o     HTMLOptions
+		limit string
+	}{
+		{"<div><div><span><i>x</i></span></div></div>", HTMLOptions{MaxDepth: 4}, "depth"},
+		{`<div><div><img src="a.png"></div></div>`, HTMLOptions{MaxDepth: 4}, "depth"},
+		{`<div><div><span><img alt="a"></span></div></div>`, HTMLOptions{MaxDepth: 4}, "depth"},
+		{"<div><div><span><hr></span></div></div>", HTMLOptions{MaxDepth: 4}, "depth"},
+		{"<div><ul><li> x </li></ul></div>", HTMLOptions{MaxDepth: 4}, "depth"},
+		{"<div><pre>a<b> </b></pre></div>", HTMLOptions{MaxDepth: 4}, "depth"},
+		{"<div><pre>a<b><br></b>c</pre></div>", HTMLOptions{MaxDepth: 4}, "depth"},
+		{"<p>x</p><ul><li>y</li></ul>", HTMLOptions{MaxBlocks: 1}, "block"},
+		{"<p>x</p><blockquote>y</blockquote>", HTMLOptions{MaxBlocks: 1}, "block"},
+		{"<ul><li>a</li><li>b</li></ul>", HTMLOptions{MaxBlocks: 3}, "block"},
+		{"<p>abc d</p>", HTMLOptions{MaxText: 3}, "text"},
+		{"<p><b>a</b> c</p>", HTMLOptions{MaxSpans: 1}, "span"},
+	}
+	for _, c := range cut {
+		t.Run(c.src, func(t *testing.T) { cutHTMLBlocks(t, html.ParseString(c.src), &c.o, c.limit) })
 	}
 }

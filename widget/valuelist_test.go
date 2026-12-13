@@ -21,8 +21,8 @@ func TestDropdownOf(t *testing.T) {
 	d := NewDropdownOf(opts, time.Hour, func(v time.Duration) { got = append(got, v) })
 	opts[0].Label = "changed" // copied
 	r, _ := newTestRoot(t, 300, 300, Column(d).WithAlign(AlignStart))
-	if d.Selected() != time.Hour || !d.HasSelection() || d.Dropdown.Selected() != 1 {
-		t.Fatalf("Selected = %v (index %d), want 1h", d.Selected(), d.Dropdown.Selected())
+	if v, ok := d.SelectedItem(); v != time.Hour || !ok || d.Selected() != 1 {
+		t.Fatalf("SelectedItem = %v %v (index %d), want 1h", v, ok, d.Selected())
 	}
 	if n := find(r.AccessTree("w"), a11y.RoleComboBox, "Every hour"); n == nil {
 		t.Fatalf("no combo box named by the chosen label\n%s", dump(r.AccessTree("w")))
@@ -40,35 +40,41 @@ func TestDropdownOf(t *testing.T) {
 		press(r, window.KeyDown, 0)
 	}
 	press(r, window.KeyEnter, 0)
-	if !slices.Equal(got, []time.Duration{24 * time.Hour}) || d.Selected() != 24*time.Hour {
-		t.Fatalf("OnChange got %v, Selected %v; want [24h]", got, d.Selected())
+	if v, _ := d.SelectedItem(); !slices.Equal(got, []time.Duration{24 * time.Hour}) || v != 24*time.Hour {
+		t.Fatalf("OnChange got %v, SelectedItem %v; want [24h]", got, v)
 	}
 	r.Frame()
 	if n := find(r.AccessTree("w"), a11y.RoleComboBox, "Every day"); n == nil {
 		t.Fatalf("accessible name not updated\n%s", dump(r.AccessTree("w")))
 	}
 
-	if !d.SetSelected(15*time.Minute) || d.Selected() != 15*time.Minute || d.Text() != "Every 15 minutes" {
-		t.Errorf("SetSelected(15m): Selected %v, text %q", d.Selected(), d.Text())
+	if !d.SelectItem(15*time.Minute) || d.Text() != "Every 15 minutes" {
+		t.Errorf("SelectItem(15m): text %q", d.Text())
 	}
-	if d.SetSelected(time.Second) || d.HasSelection() || d.Selected() != 0 || d.Text() != "" {
-		t.Errorf("SetSelected(unknown): has %v, Selected %v, text %q", d.HasSelection(), d.Selected(), d.Text())
+	if v, ok := d.SelectedItem(); v != 15*time.Minute || !ok {
+		t.Errorf("after SelectItem(15m): SelectedItem %v %v", v, ok)
+	}
+	if d.SelectItem(time.Second) || d.Text() != "" || d.Selected() != -1 {
+		t.Errorf("SelectItem(unknown): text %q, index %d", d.Text(), d.Selected())
+	}
+	if v, ok := d.SelectedItem(); v != 0 || ok {
+		t.Errorf("after SelectItem(unknown): SelectedItem %v %v", v, ok)
 	}
 	if len(got) != 1 {
-		t.Errorf("SetSelected called OnChange: %v", got)
+		t.Errorf("SelectItem called OnChange: %v", got)
 	}
-	// The index API still works on the same widget.
+	// The index API still works on the same widget, unshadowed.
 	d.Select(2)
-	if d.Selected() != 24*time.Hour {
-		t.Errorf("Select(2): Selected %v", d.Selected())
+	if v, _ := d.SelectedItem(); v != 24*time.Hour || d.Selected() != 2 {
+		t.Errorf("Select(2): SelectedItem %v, Selected %d", v, d.Selected())
 	}
 }
 
 // A sel no option has leaves the dropdown without a selection.
 func TestDropdownOfUnknownSel(t *testing.T) {
 	d := NewDropdownOf([]Choice[string]{{"A", "a"}}, "z", nil)
-	if d.HasSelection() || d.Selected() != "" || d.Text() != "" {
-		t.Errorf("has %v, Selected %q, text %q", d.HasSelection(), d.Selected(), d.Text())
+	if v, ok := d.SelectedItem(); ok || v != "" || d.Text() != "" {
+		t.Errorf("SelectedItem %q %v, text %q", v, ok, d.Text())
 	}
 }
 

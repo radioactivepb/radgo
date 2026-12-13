@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"testing"
@@ -179,7 +181,7 @@ func docImages(d *DocView) []*Image {
 func TestDocViewLoadImageAsync(t *testing.T) {
 	d := NewDocView()
 	dones := map[any]func(image.Image){}
-	d.LoadImageAsync = func(src any, done func(image.Image)) { dones[src] = done }
+	d.LoadImageAsync = func(_ context.Context, src any, done func(image.Image)) { dones[src] = done }
 	d.SetBlocks([]Block{
 		{Kind: BlockParagraph, Spans: []Span{Plain("before")}},
 		{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("first picture")}},
@@ -220,7 +222,7 @@ func TestDocViewLoadImageAsync(t *testing.T) {
 
 func TestDocViewLoadImageAsyncBeforeAttach(t *testing.T) {
 	d := NewDocView()
-	d.LoadImageAsync = func(src any, done func(image.Image)) { done(testPicture()) }
+	d.LoadImageAsync = func(_ context.Context, src any, done func(image.Image)) { done(testPicture()) }
 	d.SetBlocks([]Block{{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("pic")}}})
 	r, _ := newTestRoot(t, 300, 400, d)
 	r.Frame()
@@ -232,7 +234,7 @@ func TestDocViewLoadImageAsyncBeforeAttach(t *testing.T) {
 func TestDocViewLoadImageAsyncReplaced(t *testing.T) {
 	d := NewDocView()
 	var done func(image.Image)
-	d.LoadImageAsync = func(src any, f func(image.Image)) { done = f }
+	d.LoadImageAsync = func(_ context.Context, src any, f func(image.Image)) { done = f }
 	d.SetBlocks([]Block{{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("pic")}}})
 	r, _ := newTestRoot(t, 300, 400, d)
 	old, oldSlot := done, d.Children()[0].(*docImageSlot)
@@ -253,6 +255,86 @@ func TestDocViewLoadImageAsyncReplaced(t *testing.T) {
 	d.Rebuild()
 	if n := len(docImages(d)); n != 1 {
 		t.Fatalf("LoadImage: %d images", n)
+	}
+}
+
+// TestDocViewLoadImageAsyncCancel: a load's context is cancelled when
+// its block leaves the document (replaced or removed by SetBlocks, or
+// rebuilt), and when done has been called; a block SetBlocks keeps
+// keeps its load, and taking the view out of its window cancels
+// nothing.
+func TestDocViewLoadImageAsyncCancel(t *testing.T) {
+	d := NewDocView()
+	ctxs := map[any]context.Context{}
+	dones := map[any]func(image.Image){}
+	d.LoadImageAsync = func(ctx context.Context, src any, done func(image.Image)) {
+		ctxs[src], dones[src] = ctx, done
+	}
+	pic := func(src string) Block {
+		return Block{Kind: BlockImage, Image: src, Spans: []Span{Plain(src)}}
+	}
+	quoted := func(src string) Block { // an image nested in a quote
+		return Block{Kind: BlockQuote, Children: []Block{pic(src)}}
+	}
+	live := func(src string) bool { return ctxs[src].Err() == nil }
+
+	d.SetBlocks([]Block{pic("a"), quoted("b"), pic("c"), pic("d")})
+	r, _ := newTestRoot(t, 300, 400, d)
+	for _, s := range []string{"a", "b", "c", "d"} {
+		if !live(s) {
+			t.Fatalf("%s cancelled before anything changed", s)
+		}
+	}
+	// "a" and "d" are kept, "b" (nested) is replaced, "c" is removed.
+	d.SetBlocks([]Block{pic("a"), quoted("b2"), pic("d")})
+	if !live("a") || !live("d") || !live("b2") {
+		t.Errorf("kept loads cancelled: a %v d %v b2 %v", ctxs["a"].Err(), ctxs["d"].Err(), ctxs["b2"].Err())
+	}
+	if !errors.Is(ctxs["b"].Err(), context.Canceled) || !errors.Is(ctxs["c"].Err(), context.Canceled) {
+		t.Errorf("dropped loads not cancelled: b %v c %v", ctxs["b"].Err(), ctxs["c"].Err())
+	}
+	// A dropped load's done is ignored.
+	dones["b"](testPicture())
+	r.Frame()
+	if n := len(docImages(d)); n != 0 {
+		t.Errorf("dropped load shown: %d images", n)
+	}
+
+	// done cancels its own context, and the picture is still shown.
+	dones["a"](testPicture())
+	if ctxs["a"].Err() == nil {
+		t.Error("done did not release the context")
+	}
+	r.Frame()
+	if n := len(docImages(d)); n != 1 {
+		t.Errorf("after done: %d images", n)
+	}
+
+	// Out of the window: nothing is cancelled, and the picture comes
+	// when the view is shown again.
+	r.SetContent(NewLabel("elsewhere"))
+	if !live("d") {
+		t.Error("detaching the view cancelled a load")
+	}
+	dones["d"](testPicture())
+	r.SetContent(d)
+	r.Frame()
+	if n := len(docImages(d)); n != 2 {
+		t.Errorf("after coming back: %d images", n)
+	}
+
+	// Rebuild replaces every block; SetBlocks(nil) drops them all.
+	old := ctxs["b2"]
+	d.Rebuild()
+	if !errors.Is(old.Err(), context.Canceled) {
+		t.Error("Rebuild did not cancel the old load")
+	}
+	if !live("b2") { // Rebuild asked again for b2
+		t.Error("Rebuild's new load cancelled")
+	}
+	d.SetBlocks(nil)
+	if live("b2") {
+		t.Error("SetBlocks(nil) did not cancel")
 	}
 }
 
@@ -316,7 +398,7 @@ func TestDocViewImageLinkNoPicture(t *testing.T) {
 	for _, async := range []bool{false, true} {
 		d := NewDocView()
 		if async {
-			d.LoadImageAsync = func(any, func(image.Image)) {} // never answers
+			d.LoadImageAsync = func(context.Context, any, func(image.Image)) {} // never answers
 		}
 		var links []any
 		d.OnLink = func(x any) { links = append(links, x) }
@@ -340,7 +422,7 @@ func TestDocViewImageLinkNoPicture(t *testing.T) {
 // TestHTMLBlocksLinkedImageNoLoader: <a><img></a> from HTMLBlocks stays
 // followable in a DocView with no image loader.
 func TestHTMLBlocksLinkedImageNoLoader(t *testing.T) {
-	d := NewDocView(HTMLBlocks(html.ParseString(`<a href="https://x.org/"><img src="y.png" alt="z"></a>`), nil)...)
+	d := NewDocView(mustHTMLBlocks(t, html.ParseString(`<a href="https://x.org/"><img src="y.png" alt="z"></a>`), nil)...)
 	var links []any
 	d.OnLink = func(x any) { links = append(links, x) }
 	r, _ := newTestRoot(t, 300, 300, d)
@@ -359,7 +441,7 @@ func TestHTMLBlocksLinkedImageNoLoader(t *testing.T) {
 func TestDocViewLoadImageAsyncOldSlice(t *testing.T) {
 	d := NewDocView()
 	var done func(image.Image)
-	d.LoadImageAsync = func(src any, f func(image.Image)) { done = f }
+	d.LoadImageAsync = func(_ context.Context, src any, f func(image.Image)) { done = f }
 	var links []any
 	d.OnLink = func(x any) { links = append(links, x) }
 	a := []Block{{Kind: BlockImage, Image: "a.png", Link: "https://x.org/", Spans: []Span{Plain("pic")}}}

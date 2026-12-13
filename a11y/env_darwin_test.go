@@ -2,7 +2,10 @@
 
 package a11y
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // Open reads RADUI_A11Y without touching AppKit; a stub Native is enough.
 func TestOpenRADUIA11YEnvDarwin(t *testing.T) {
@@ -12,7 +15,7 @@ func TestOpenRADUIA11YEnvDarwin(t *testing.T) {
 	}{{"true", true}, {"1", true}, {"0", false}, {"", false}, {"yes", false}} {
 		t.Run("env="+tc.env, func(t *testing.T) {
 			t.Setenv("RADUI_A11Y", tc.env)
-			a, err := Open(Options{Native: func(uint32) uintptr { return 0 }})
+			a, err := Open(context.Background(), &Options{Native: func(uint32) uintptr { return 0 }})
 			if err != nil {
 				t.Skip("cannot load AppKit:", err)
 			}

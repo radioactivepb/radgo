@@ -11,9 +11,10 @@ const DefaultDialogWidth = 560
 
 // Dialog is a modal panel above the window's content: a title, a body
 // and a row of buttons. Make one with NewDialog (the zero Dialog has no
-// content) and show it with Root.ShowDialog. Its buttons do not close
-// it: their OnClick calls Close. Root.Alert, Confirm and Prompt build
-// and show common dialogs that do.
+// content) and show it with Root.ShowDialog. The buttons given to
+// NewDialog do not close it: their OnClick calls Close. Buttons added
+// with AddButton and AddCancelButton close it themselves. Root.Alert,
+// Confirm and Prompt build and show common dialogs.
 type Dialog struct {
 	Base
 	layer *Layer
@@ -28,6 +29,7 @@ type Dialog struct {
 	// shrinks to fit a smaller window.
 	MaxWidth float64
 	title    string
+	row      *Flex // the button row
 }
 
 // NewDialog builds a dialog. Buttons are placed right-aligned in the
@@ -36,6 +38,7 @@ func NewDialog(title string, body Widget, buttons ...*Button) *Dialog {
 	d := &Dialog{title: title}
 	h := NewHeading(title)
 	row := Row(append([]Widget{NewSpacer()}, toWidgets(buttons)...)...)
+	d.row = row
 	col := Column(h, body, row).WithPadding(Pad(20)).WithGap(16)
 	d.SetChildren(col)
 	for _, b := range buttons {
@@ -52,6 +55,56 @@ func toWidgets[W Widget](ws []W) []Widget {
 		out[i] = w
 	}
 	return out
+}
+
+// AddButton adds a button of the given kind and label after the
+// dialog's other buttons and returns it. A click calls fn and then
+// closes the dialog when fn returns true; a nil fn just closes it, so
+// fn can return false to keep the dialog open (say, while a field is
+// invalid). fn runs while the dialog is still showing; it may show
+// another dialog and return true, and this one closes beneath it. When
+// kind is ButtonPrimary and the dialog has no Default yet, the button
+// becomes the Default that Enter clicks. It may be called before or
+// after ShowDialog. d must come from NewDialog: on the zero Dialog,
+// which has no button row, the button is returned but not added.
+func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button {
+	b := NewButton(label, func() {
+		if fn == nil || fn() {
+			d.Close()
+		}
+	})
+	b.Kind = kind
+	if d.row == nil {
+		return b // the zero Dialog: nowhere to put it
+	}
+	if kind == ButtonPrimary && d.Default == nil {
+		d.Default = b
+	}
+	d.row.Add(b)
+	return b
+}
+
+// AddCancelButton adds a button labelled label ("" means "Cancel") after
+// the dialog's other buttons and returns it. A click closes the dialog
+// and then calls fn, if set. When OnCancel is nil, it becomes the
+// button's click, so Escape cancels the same way. d must come from
+// NewDialog; on the zero Dialog the button is returned but not added,
+// and OnCancel is left alone.
+func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
+	if label == "" {
+		label = "Cancel"
+	}
+	b := d.AddButton(label, ButtonNormal, func() bool {
+		d.Close()
+		if fn != nil {
+			fn()
+		}
+		return false // closed already, before fn, so fn may show another dialog
+	})
+	if d.OnCancel == nil && d.row != nil {
+		d.OnCancel = b.Click
+	}
+	return b
 }
 
 // Close removes the dialog and gives the keyboard focus back to the
@@ -199,13 +252,16 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 
 // Dropdown shows the chosen option and opens a menu of all options when
 // clicked (or with Space, Enter, or Alt+Down). Make one with
-// NewDropdown.
+// NewDropdown. In a right-to-left layout (Base.Direction) the choice is
+// at the right and the arrow at the left.
 type Dropdown struct {
 	Button
 	options  []string
 	sel      int
 	OnChange func(index int) // the user picked another option, if set
 	menuOpen bool            // its menu is showing
+	// changeHook is told of a pick before OnChange (DropdownOf).
+	changeHook func(index int)
 }
 
 // NewDropdown returns a dropdown with option sel chosen; a sel outside
@@ -244,6 +300,9 @@ func (d *Dropdown) open() {
 		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() {
 			if i != d.sel {
 				d.Select(i)
+				if d.changeHook != nil {
+					d.changeHook(i)
+				}
 				if d.OnChange != nil {
 					d.OnChange(i)
 				}
@@ -284,8 +343,14 @@ func (d *Dropdown) Paint(p *Painter) {
 	if d.Disabled() {
 		col = th.TextDisabled
 	}
-	p.DrawText(th.Body(), d.text, th.Padding, (d.rect.H-th.Body().Metrics().LineHeight())/2, col)
-	p.Chevron(d.rect.W-th.Padding-3, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
+	y := (d.rect.H - th.Body().Metrics().LineHeight()) / 2
+	tx, cx := th.Padding, d.rect.W-th.Padding-3
+	if d.rtl() {
+		// The choice at the right (the start), the arrow at the left.
+		tx, cx = d.rect.W-th.Padding-th.Body().Advance(d.text), th.Padding+3
+	}
+	p.DrawText(th.Body(), d.text, tx, y, col)
+	p.Chevron(cx, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
 }
 
 // Event handles an input event for the Dropdown and reports whether it used it (Widget).

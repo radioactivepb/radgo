@@ -5,8 +5,8 @@ import (
 	"compress/gzip"
 	"fmt"
 	"testing"
-	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/intl/locale"
 )
 
@@ -59,22 +59,26 @@ func TestResolveManyVariants(t *testing.T) {
 		lines += fmt.Sprintf("x%03d\tk\tv\n", i)
 	}
 	s := testStore(t, lines)
-	b := []byte("en-US")
-	for i := 0; i < 256000; i++ {
-		b = fmt.Appendf(b, "-v%06d", i)
+	mk := func(n int) locale.Tag {
+		b := []byte("en-US")
+		for i := 0; i < n; i++ {
+			b = fmt.Appendf(b, "-v%06d", i)
+		}
+		tag, err := locale.Parse(string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tag.Canonical()
 	}
-	tag, err := locale.Parse(string(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tag = tag.Canonical()
-	start := time.Now()
-	if got := s.Resolve(tag); got != "en-US" {
+	if got := s.Resolve(mk(256000)); got != "en-US" {
 		t.Errorf("Resolve = %q, want en-US", got)
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("Resolve of 256,000 variants took %v", d)
-	}
+	// Trying and hashing every truncation of the base name was quadratic
+	// in its length (d62ba4b); check the growth, not the time.
+	testutil.CheckGrowth(t, 32000, 256000, 1.6, func(n int) func() {
+		tag := mk(n)
+		return func() { s.Resolve(tag) }
+	})
 }
 
 // TestFallbackIssue102: a tag Resolve maps only to root becomes

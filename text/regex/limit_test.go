@@ -184,6 +184,13 @@ func TestDefaultLimitCountsScans(t *testing.T) {
 	in := utf16.Encode([]rune(strings.Repeat("a", 8000)))
 	run := func(pattern string) func() {
 		re := MustCompile(pattern, "")
+		if testutil.RaceEnabled {
+			// A quarter of the default budget, set explicitly: scans are
+			// charged the same way, and the six to eighteen full-budget
+			// runs took 49 s under -race (#143).
+			a, s := re.limits(len(in))
+			re.BacktrackLimit, re.SearchLimit = a/4, s/4
+		}
 		return func() {
 			if _, err := re.ExecUTF16(in, 0); !errors.Is(err, ErrBacktrackLimit) {
 				t.Fatalf("%s on 8,000 a: err = %v, want ErrBacktrackLimit", pattern, err)

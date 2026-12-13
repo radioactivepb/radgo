@@ -11,32 +11,40 @@ import (
 const obuSequenceHeader = 1
 
 var (
-	errUnsupported = errs.Unsupported("av1: unsupported feature")
-	errInvalid     = errors.New("av1: invalid bitstream")
+	// ErrInvalid is wrapped by the errors Decode returns for a malformed
+	// or truncated bitstream.
+	ErrInvalid = errors.New("av1: invalid bitstream")
+	// ErrUnsupported is wrapped by the errors Decode returns for valid
+	// streams that use a feature this decoder lacks. It matches
+	// errors.ErrUnsupported.
+	ErrUnsupported = errs.Unsupported("av1: unsupported feature")
+	// ErrTooLarge is wrapped by the error Decode returns for a frame over
+	// Decoder.MaxPixels.
+	ErrTooLarge = errors.New("av1: frame exceeds the pixel limit")
 )
 
 func invalid(format string, args ...any) error {
-	return fmt.Errorf("av1: invalid bitstream: "+format, args...)
+	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, args...)...)
 }
 
 // SequenceHeader holds the fields of a sequence header OBU.
 type SequenceHeader struct {
-	Profile          int
-	StillPicture     bool
-	ReducedStillPict bool
-	MaxWidth         int
-	MaxHeight        int
+	Profile             int
+	StillPicture        bool
+	ReducedStillPicture bool
+	MaxWidth            int
+	MaxHeight           int
 
-	BitDepth             int
-	Monochrome           bool
-	SubsamplingX         int
-	SubsamplingY         int
-	ColorPrimaries       int
-	TransferCharacteris  int
-	MatrixCoefficients   int
-	FullRange            bool
-	ChromaSamplePosition int
-	FilmGrainPresent     bool
+	BitDepth                int
+	Monochrome              bool
+	SubsamplingX            int
+	SubsamplingY            int
+	ColorPrimaries          int
+	TransferCharacteristics int
+	MatrixCoefficients      int
+	FullRange               bool
+	ChromaSamplePosition    int
+	FilmGrainPresent        bool
 
 	timingInfoPresent        bool
 	decoderModelInfoPresent  bool
@@ -88,11 +96,11 @@ func (s *SequenceHeader) parse(r *bitReader) error {
 		return invalid("seq_profile %d", s.Profile)
 	}
 	s.StillPicture = r.flag()
-	s.ReducedStillPict = r.flag()
-	if s.ReducedStillPict && !s.StillPicture {
+	s.ReducedStillPicture = r.flag()
+	if s.ReducedStillPicture && !s.StillPicture {
 		return invalid("reduced_still_picture_header without still_picture")
 	}
-	if s.ReducedStillPict {
+	if s.ReducedStillPicture {
 		s.operatingPoints = 1
 		r.f(5) // seq_level_idx[0]
 	} else {
@@ -142,7 +150,7 @@ func (s *SequenceHeader) parse(r *bitReader) error {
 	s.frameHeightBits = r.f(4) + 1
 	s.MaxWidth = r.f(s.frameWidthBits) + 1
 	s.MaxHeight = r.f(s.frameHeightBits) + 1
-	if !s.ReducedStillPict {
+	if !s.ReducedStillPicture {
 		s.frameIDNumbersPresent = r.flag()
 	}
 	if s.frameIDNumbersPresent {
@@ -152,7 +160,7 @@ func (s *SequenceHeader) parse(r *bitReader) error {
 	s.use128 = r.flag()
 	s.enableFilterIntra = r.flag()
 	s.enableIntraEdgeFilter = r.flag()
-	if s.ReducedStillPict {
+	if s.ReducedStillPicture {
 		s.forceScreenContentTools = selectScreenContentTools
 		s.forceIntegerMv = selectIntegerMv
 	} else {
@@ -214,11 +222,11 @@ func (s *SequenceHeader) colorConfig(r *bitReader) {
 		s.numPlanes = 1
 	}
 	s.ColorPrimaries = cpUnspecified
-	s.TransferCharacteris = tcUnspecified
+	s.TransferCharacteristics = tcUnspecified
 	s.MatrixCoefficients = mcUnspecified
 	if r.flag() { // color_description_present_flag
 		s.ColorPrimaries = r.f(8)
-		s.TransferCharacteris = r.f(8)
+		s.TransferCharacteristics = r.f(8)
 		s.MatrixCoefficients = r.f(8)
 	}
 	if s.Monochrome {
@@ -226,7 +234,7 @@ func (s *SequenceHeader) colorConfig(r *bitReader) {
 		s.SubsamplingX, s.SubsamplingY = 1, 1
 		s.ChromaSamplePosition = cspUnknown
 		return
-	} else if s.ColorPrimaries == cpBt709 && s.TransferCharacteris == tcSrgb && s.MatrixCoefficients == mcIdentity {
+	} else if s.ColorPrimaries == cpBt709 && s.TransferCharacteristics == tcSrgb && s.MatrixCoefficients == mcIdentity {
 		s.FullRange = true
 	} else {
 		s.FullRange = r.flag()
@@ -391,7 +399,7 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 		idLen = s.additionalFrameIDLen + s.deltaFrameIDLen + 1
 	}
 	const allFrames = 1<<numRefFrames - 1
-	if s.ReducedStillPict {
+	if s.ReducedStillPicture {
 		h.showExistingFrame = false
 		h.frameType = keyFrame
 		h.frameIsIntra = true
@@ -485,7 +493,7 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 	}
 	if h.frameType == switchFrame {
 		h.frameSizeOverride = true
-	} else if s.ReducedStillPict {
+	} else if s.ReducedStillPicture {
 		h.frameSizeOverride = false
 	} else {
 		h.frameSizeOverride = r.flag()
@@ -598,7 +606,7 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 			}
 		}
 	}
-	if s.ReducedStillPict || h.disableCdfUpdate {
+	if s.ReducedStillPicture || h.disableCdfUpdate {
 		h.disableFrameEndCdf = true
 	} else {
 		h.disableFrameEndCdf = r.flag()
@@ -862,9 +870,9 @@ func (d *Decoder) superresParams(r *bitReader) {
 	h.frameWidth = (h.upscaledWidth*superresNum + h.superresDenom/2) / h.superresDenom
 }
 
-// defaultMaxPixels bounds the frame area when Decoder.MaxPixels is zero,
+// DefaultMaxPixels bounds the frame area when Decoder.MaxPixels is zero,
 // protecting against huge allocations from hostile headers.
-const defaultMaxPixels = 1 << 28
+const DefaultMaxPixels = 1 << 28
 
 // noLimitPixels bounds the frame area when Decoder.MaxPixels is negative:
 // the most pixels whose padded 16-bit planes an int can count. On 64-bit
@@ -879,12 +887,12 @@ func (d *Decoder) computeImageSize() error {
 	maxPix := d.MaxPixels
 	switch {
 	case maxPix == 0:
-		maxPix = defaultMaxPixels
+		maxPix = DefaultMaxPixels
 	case maxPix < 0:
 		maxPix = noLimitPixels
 	}
 	if int64(h.upscaledWidth)*int64(h.frameHeight) > int64(maxPix) {
-		return fmt.Errorf("av1: frame %dx%d exceeds the pixel limit", h.upscaledWidth, h.frameHeight)
+		return fmt.Errorf("%w: %dx%d", ErrTooLarge, h.upscaledWidth, h.frameHeight)
 	}
 	h.miCols = 2 * ((h.frameWidth + 7) >> 3)
 	h.miRows = 2 * ((h.frameHeight + 7) >> 3)

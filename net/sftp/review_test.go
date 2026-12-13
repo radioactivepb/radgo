@@ -7,6 +7,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // evilServer answers INIT, then hands every request to reply.
@@ -69,7 +71,7 @@ func TestDownloadBadData(t *testing.T) {
 			if out.Len() > 100_000 {
 				t.Errorf("%s: wrote %d bytes for a 100000 byte range", name, out.Len())
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatalf("%s DATA: download did not finish", name)
 		}
 	}

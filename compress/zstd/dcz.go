@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"math/bits"
 )
 
@@ -73,7 +74,9 @@ func EncodeDCZ(src, dict []byte, level int) ([]byte, error) {
 }
 
 // DecodeDCZ decompresses a dcz response body, checking that dict is the
-// dictionary it names.
+// dictionary it names. Input without a dcz header fails with an error
+// wrapping [ErrFormat], and a dict whose SHA-256 does not match the
+// header with one wrapping [ErrDictMissing].
 //
 // A dictionary over [DCZMaxDict] (128 MiB) fails with [ErrDictTooLarge]
 // before it is hashed: no dcz encoder may use a window that reaches past
@@ -82,13 +85,13 @@ func EncodeDCZ(src, dict []byte, level int) ([]byte, error) {
 func DecodeDCZ(src, dict []byte) ([]byte, error) {
 	h, ok := ParseDCZHeader(src)
 	if !ok {
-		return nil, errors.New("zstd: not a dcz stream")
+		return nil, fmt.Errorf("%w: not a dcz stream", ErrFormat)
 	}
 	if len(dict) > DCZMaxDict {
 		return nil, ErrDictTooLarge
 	}
 	if h != sha256.Sum256(dict) {
-		return nil, errors.New("zstd: dcz stream needs a different dictionary")
+		return nil, fmt.Errorf("%w: dcz stream needs a different dictionary", ErrDictMissing)
 	}
 	return DecodeDict(src[40:], RawDict(dict))
 }

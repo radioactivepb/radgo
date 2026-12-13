@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // startBus runs a private session bus for the test and points
@@ -21,7 +23,12 @@ func startBus(t *testing.T) string {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")
 	}
-	sock := filepath.Join(t.TempDir(), "bus")
+	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
+	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
+	// the test's own directory (#172).
+	rt := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", rt)
+	sock := filepath.Join(rt, "bus")
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
 	if err := daemon.Start(); err != nil {
 		t.Fatal(err)
@@ -128,7 +135,7 @@ func TestDialRejected(t *testing.T) {
 				c.Close()
 				t.Error("DialAddr succeeded")
 			}
-			if d := time.Since(start); d > 3*time.Second {
+			if d := time.Since(start); d > testutil.Scale(3*time.Second) {
 				t.Errorf("took %v", d)
 			}
 		})
@@ -275,7 +282,7 @@ func TestDrainAndClose(t *testing.T) {
 	c.Close()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("Drain didn't end with the connection")
 	}
 	if _, err := c.Call("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetId", "", nil, false); err == nil {

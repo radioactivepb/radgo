@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -146,7 +147,7 @@ func newFake(t *testing.T, setup func(*fakeService)) *fakeService {
 	go f.serve(owned)
 	select {
 	case <-owned:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("fake service never owned its name")
 	}
 	t.Cleanup(func() { bus.Close() })

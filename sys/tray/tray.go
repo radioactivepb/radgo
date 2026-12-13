@@ -7,7 +7,7 @@
 // desktops and GNOME with the AppIndicator extension show. On macOS it
 // creates an NSStatusItem.
 //
-//	t, err := tray.New(tray.Options{
+//	t, err := tray.New(&tray.Options{
 //		ID:      "org.example.App",
 //		Title:   "Example",
 //		Icon:    "mail-unread",     // icon theme name (Linux)

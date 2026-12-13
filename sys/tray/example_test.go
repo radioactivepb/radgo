@@ -11,7 +11,7 @@ import (
 // submenu and Quit.
 func Example() {
 	quit := make(chan struct{})
-	t, err := tray.New(tray.Options{
+	t, err := tray.New(&tray.Options{
 		ID:         "org.example.App",
 		Title:      "Example",
 		Icon:       "applications-internet",

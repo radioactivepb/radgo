@@ -53,13 +53,17 @@ type node struct {
 	png      []byte // item.Image encoded once, for icon-data
 }
 
-// New shows an item in the tray.
-func New(o Options) (*Tray, error) {
+// New shows an item in the tray. A nil o means all defaults. New keeps
+// a copy of *o; changing it afterwards has no effect.
+func New(o *Options) (*Tray, error) {
+	if o == nil {
+		o = &Options{}
+	}
 	bus, err := dbus.SessionClient()
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	t := &Tray{bus: bus, o: o}
+	t := &Tray{bus: bus, o: *o}
 	t.pixmap = pixmapOf(o.Image)
 	t.attnPix = pixmapOf(o.AttentionImage)
 	t.buildMenu(o.Menu)

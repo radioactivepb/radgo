@@ -8,7 +8,7 @@ import "image"
 type Tray struct{}
 
 // New returns ErrUnavailable.
-func New(Options) (*Tray, error) { return nil, ErrUnavailable }
+func New(*Options) (*Tray, error) { return nil, ErrUnavailable }
 
 func (*Tray) Close() error                     { return nil }
 func (*Tray) Poll()                            {}

@@ -15,10 +15,12 @@ func ExampleNewDropdownOf() {
 		{Label: "Every hour", Value: time.Hour},
 		{Label: "Every day", Value: 24 * time.Hour},
 	}, time.Hour, func(d time.Duration) { fmt.Println("refresh every", d) })
-	fmt.Println(refresh.Text(), refresh.Selected())
+	d, _ := refresh.SelectedItem()
+	fmt.Println(refresh.Text(), d)
 
-	refresh.SetSelected(24 * time.Hour) // does not call OnChange
-	fmt.Println(refresh.Text(), refresh.Selected())
+	refresh.SelectItem(24 * time.Hour) // does not call OnChange
+	d, _ = refresh.SelectedItem()
+	fmt.Println(refresh.Text(), d)
 
 	type feed struct{ Title, URL string }
 	feeds := widget.NewListOf([]feed{

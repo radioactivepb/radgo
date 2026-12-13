@@ -12,17 +12,17 @@ import (
 // can never be found by value.
 type Choice[T comparable] struct {
 	Label string // shown in the dropdown and its menu
-	Value T      // what Selected returns when this option is chosen
+	Value T      // what SelectedItem returns when this option is chosen
 }
 
 // DropdownOf is a Dropdown whose options carry values, so the
 // application reads and sets the choice by value instead of keeping its
 // own slices of labels and values side by side. It is a Dropdown in
 // every other way (keyboard, menu, accessibility: a combo box named by
-// the chosen option's label). Selected, SetSelected and OnChange work
-// in values; the embedded Dropdown's index forms (d.Dropdown.Selected,
-// Select and d.Dropdown.OnChange, which is also called, with the index)
-// still work. T has the same run-time limits as for Choice. Make one
+// the chosen option's label). SelectedItem, SelectItem and OnChange
+// work in values, with the same names as ListOf's; the embedded
+// Dropdown's index forms (Selected, Select and d.Dropdown.OnChange,
+// which is also called, with the index) still work. T has the same run-time limits as for Choice. Make one
 // with NewDropdownOf.
 type DropdownOf[T comparable] struct {
 	*Dropdown
@@ -64,27 +64,21 @@ func (d *DropdownOf[T]) indexOf(v T) int {
 // Options returns a copy of the dropdown's options.
 func (d *DropdownOf[T]) Options() []Choice[T] { return slices.Clone(d.options) }
 
-// Selected returns the chosen option's value, or the zero T when no
-// option is chosen (see HasSelection).
-func (d *DropdownOf[T]) Selected() T {
+// SelectedItem returns the chosen option's value and true, or the zero
+// T and false when no option is chosen. The bool tells a chosen zero
+// value from none.
+func (d *DropdownOf[T]) SelectedItem() (T, bool) {
 	if i := d.Dropdown.Selected(); i >= 0 && i < len(d.options) {
-		return d.options[i].Value
+		return d.options[i].Value, true
 	}
 	var zero T
-	return zero
+	return zero, false
 }
 
-// HasSelection reports whether an option is chosen, telling a chosen
-// zero value from none.
-func (d *DropdownOf[T]) HasSelection() bool {
-	i := d.Dropdown.Selected()
-	return i >= 0 && i < len(d.options)
-}
-
-// SetSelected chooses the first option whose Value is v, without
+// SelectItem chooses the first option whose Value is v, without
 // calling OnChange, and reports whether there was one. When there is
 // none the dropdown shows no text and has no selection.
-func (d *DropdownOf[T]) SetSelected(v T) bool {
+func (d *DropdownOf[T]) SelectItem(v T) bool {
 	i := d.indexOf(v)
 	d.Select(i)
 	return i >= 0

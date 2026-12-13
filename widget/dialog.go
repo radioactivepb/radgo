@@ -206,6 +206,8 @@ type Dropdown struct {
 	sel      int
 	OnChange func(index int) // the user picked another option, if set
 	menuOpen bool            // its menu is showing
+	// changeHook is told of a pick before OnChange (DropdownOf).
+	changeHook func(index int)
 }
 
 // NewDropdown returns a dropdown with option sel chosen; a sel outside
@@ -244,6 +246,9 @@ func (d *Dropdown) open() {
 		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() {
 			if i != d.sel {
 				d.Select(i)
+				if d.changeHook != nil {
+					d.changeHook(i)
+				}
 				if d.OnChange != nil {
 					d.OnChange(i)
 				}

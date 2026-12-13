@@ -394,10 +394,13 @@ rich text and links, quotes, bulleted, numbered and task lists, code
 blocks, tables, rules, images and footnotes. Ticking a task box edits
 the source and reports it through `OnEdit`. It is a `DocView`, which
 renders any markup converted to `Block`s, with hooks for loading images
-(`LoadImage`, or `LoadImageAsync` to fetch them in the background),
+(`LoadImage`, or `LoadImageAsync` to fetch them in the background,
+with a context that is cancelled when the image's block goes away),
 colouring code (`Highlight`) and replacing the widget for any block
 (`Custom`). `HTMLBlocks` converts HTML parsed by `radlib-go/web/html`
-(a safe, bounded subset, such as a feed item) into `Block`s.
+(a safe, bounded subset, such as a feed item) into `Block`s; when one
+of its limits cuts the content short it also returns an error wrapping
+`widget.ErrTooLarge`, with the blocks converted so far.
 `SourceBlock`, `SourceRect`, `BlockAt` and `SourceAt` map between source
 offsets and the view; with `TextArea`'s `TextRect`, `TextAt`, `ScrollTo`
 and the `OnScroll` hooks on `TextArea` and `ScrollView` they keep an

@@ -4,9 +4,47 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"testing"
+	"time"
 )
+
+// stuck bounds how long a test waits for something that should happen
+// almost at once, so that a regression fails instead of hanging until the
+// go test timeout. It is a hang detector, not a timing assertion.
+const stuck = 30 * time.Second
+
+// recv receives from c, failing the test if nothing comes within stuck.
+func recv[T any](t *testing.T, c <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-c:
+		return v
+	case <-time.After(stuck):
+		t.Fatalf("%s: nothing after %v", what, stuck)
+		panic("unreachable")
+	}
+}
+
+// errNotify is a context whose Err reports to blocked the first time it
+// returns nil. Channel.waitCtx checks Err under ch.mu just before
+// cond.Wait, so once blocked fires, a cancel can only wake the waiter
+// through the context.AfterFunc callback.
+type errNotify struct {
+	context.Context
+	blocked chan struct{}
+	once    bool
+}
+
+func (c *errNotify) Err() error {
+	err := c.Context.Err()
+	if err == nil && !c.once {
+		c.once = true
+		close(c.blocked)
+	}
+	return err
+}
 
 // fakeServer is the server end of an authenticated, unencrypted
 // connection: it reads every packet the client sends (net.Pipe writes
@@ -26,13 +64,20 @@ func (s *fakeServer) send(t *testing.T, p []byte) {
 // next returns the next packet of type typ, skipping others.
 func (s *fakeServer) next(t *testing.T, typ byte) []byte {
 	t.Helper()
-	for p := range s.got {
-		if p[0] == typ {
-			return p
+	timeout := time.After(stuck)
+	for {
+		select {
+		case p, ok := <-s.got:
+			if !ok {
+				t.Fatalf("connection ended before message %d", typ)
+			}
+			if p[0] == typ {
+				return p
+			}
+		case <-timeout:
+			t.Fatalf("no message %d after %v", typ, stuck)
 		}
 	}
-	t.Fatalf("connection ended before message %d", typ)
-	return nil
 }
 
 func newFakeClient(t *testing.T) (*Client, *fakeServer) {
@@ -74,7 +119,7 @@ func openChannel(t *testing.T, c *Client, s *fakeServer, win uint32) *Channel {
 	r.str()
 	local := r.u32()
 	s.send(t, buf{msgChannelOpenConfirm}.u32(local).u32(100+local).u32(win).u32(1<<15))
-	got := <-done
+	got := recv(t, done, "OpenSessionContext")
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -94,7 +139,7 @@ func TestOpenSessionContextCancel(t *testing.T) {
 	}()
 	p := s.next(t, msgChannelOpen)
 	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if err := recv(t, done, "OpenSessionContext"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want context.Canceled", err)
 	}
 	r := &rd{b: p[1:]}
@@ -125,15 +170,18 @@ func TestChannelContextCancel(t *testing.T) {
 		t.Fatalf("WaitContext: (%d, %v)", st, err)
 	}
 
-	// Waiting, then cancelled.
+	// Waiting, then cancelled: cancel only once ReadContext is past its
+	// ctx check and about to wait, so the AfterFunc wakeup is what ends it.
 	ctx, cancel = context.WithCancel(context.Background())
+	nctx := &errNotify{Context: ctx, blocked: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := ch.ReadContext(ctx, make([]byte, 8))
+		_, err := ch.ReadContext(nctx, make([]byte, 8))
 		done <- err
 	}()
+	recv(t, nctx.blocked, "ReadContext blocking")
 	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if err := recv(t, done, "blocked ReadContext"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("blocked ReadContext: %v", err)
 	}
 
@@ -150,7 +198,7 @@ func TestChannelContextCancel(t *testing.T) {
 	}()
 	s.next(t, msgChannelRequest)
 	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if err := recv(t, done, "ExecContext"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ExecContext: %v", err)
 	}
 	s.next(t, msgChannelClose)
@@ -162,11 +210,15 @@ func TestNewClientContextCancel(t *testing.T) {
 	cl, sv := net.Pipe()
 	defer cl.Close()
 	defer sv.Close()
+	heard := make(chan struct{})
 	go func() { // read the client's version line and say nothing
 		b := make([]byte, 256)
-		for {
+		for first := true; ; first = false {
 			if _, err := sv.Read(b); err != nil {
 				return
+			}
+			if first {
+				close(heard)
 			}
 		}
 	}()
@@ -177,8 +229,11 @@ func TestNewClientContextCancel(t *testing.T) {
 		_, err := NewClientContext(ctx, cl, "x:22", cfg)
 		done <- err
 	}()
+	// Cancel only once the handshake has started, so the cancel has to
+	// reach it through the deadline that the AfterFunc sets.
+	recv(t, heard, "client version line")
 	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if err := recv(t, done, "NewClientContext"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("NewClientContext: %v", err)
 	}
 	if _, err := Dial(context.Background(), "tcp", "127.0.0.1:1", nil); err == nil {
@@ -210,7 +265,62 @@ func TestDialContextCancel(t *testing.T) {
 		}
 	}()
 	cfg := &ClientConfig{HostKeyCallback: func(string, net.Addr, PublicKey) error { return nil }}
-	if _, err := Dial(ctx, "tcp", l.Addr().String(), cfg); !errors.Is(err, context.Canceled) {
+	done := make(chan error, 1)
+	go func() {
+		_, err := Dial(ctx, "tcp", l.Addr().String(), cfg)
+		done <- err
+	}()
+	if err := recv(t, done, "Dial"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Dial: %v", err)
+	}
+}
+
+// TestChannelCloseWakes (review S2): Close wakes a Read, a Stderr read
+// and a Wait blocked on the channel without waiting for the peer's
+// CHANNEL_CLOSE, which this fake server never sends.
+func TestChannelCloseWakes(t *testing.T) {
+	c, s := newFakeClient(t)
+	ch := openChannel(t, c, s, 1<<20)
+	type res struct {
+		what string
+		err  error
+	}
+	done := make(chan res, 3)
+	var blocked []chan struct{}
+	start := func(what string, f func(context.Context) error) {
+		ctx := &errNotify{Context: context.Background(), blocked: make(chan struct{})}
+		blocked = append(blocked, ctx.blocked)
+		go func() { done <- res{what, f(ctx)} }()
+	}
+	start("Read", func(ctx context.Context) error {
+		_, err := ch.ReadContext(ctx, make([]byte, 8))
+		return err
+	})
+	start("Wait", func(ctx context.Context) error {
+		_, err := ch.WaitContext(ctx)
+		return err
+	})
+	for _, b := range blocked {
+		recv(t, b, "waiter blocking")
+	}
+	go func() { // no Context variant: before or after Close, it must end
+		_, err := ch.Stderr().Read(make([]byte, 8))
+		done <- res{"Stderr", err}
+	}()
+	if err := ch.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.next(t, msgChannelClose)
+	for range 3 {
+		r := recv(t, done, "waiter after Close")
+		if !errors.Is(r.err, net.ErrClosed) {
+			t.Errorf("%s after Close: %v, want net.ErrClosed", r.what, r.err)
+		}
+	}
+	if _, err := ch.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("Read after Close: %v", err)
+	}
+	if _, err := ch.Write([]byte("x")); err != io.ErrClosedPipe {
+		t.Errorf("Write after Close: %v", err)
 	}
 }

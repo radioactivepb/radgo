@@ -2,6 +2,7 @@ package dirs_test
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"git.radon.win/radon/radlib-go/sys/dirs"
 )
@@ -13,13 +14,13 @@ func Example() {
 	env := map[string]string{"XDG_CONFIG_HOME": "/home/ann/.cfg"}
 	d := dirs.New("linux", func(k string) string { return env[k] }, "/home/ann", nil, 1000)
 	app := d.App("notes")
-	fmt.Println(app.ConfigFile("settings.toml"))
-	fmt.Println(app.DataDir())
-	fmt.Println(app.CacheDir())
-	fmt.Println(d.User(dirs.Documents)) // home, as xdg-user-dir says, without a user-dirs.dirs
+	fmt.Println(filepath.ToSlash(app.ConfigFile("settings.toml")))
+	fmt.Println(filepath.ToSlash(app.DataDir()))
+	fmt.Println(filepath.ToSlash(app.CacheDir()))
+	fmt.Println(filepath.ToSlash(d.User(dirs.Documents))) // home, as xdg-user-dir says, without a user-dirs.dirs
 
 	mac := dirs.New("darwin", func(string) string { return "" }, "/Users/ann", nil, 501)
-	fmt.Println(mac.App("notes").ConfigDir())
+	fmt.Println(filepath.ToSlash(mac.App("notes").ConfigDir()))
 	// Output:
 	// /home/ann/.cfg/notes/settings.toml
 	// /home/ann/.local/share/notes

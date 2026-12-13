@@ -187,7 +187,7 @@ func TestCloseWithIdlePeer(t *testing.T) {
 	go func() { inst.Close(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(testutil.Scale(3 * time.Second)):
+	case <-time.After(testutil.ScaleMax(3*time.Second, 20*time.Second)): // below the 30 s serve deadline
 		t.Fatal("Close waits for idle peers")
 	}
 	if inst2, err := Lock("org.example.Idle", o); err != nil {

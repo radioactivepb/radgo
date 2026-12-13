@@ -38,23 +38,24 @@ const (
 // negative value means no limit.
 type Options struct {
 	// MaxLineLength is the longest logical line in bytes, after
-	// unfolding. Zero means DefaultMaxLineLength.
+	// unfolding. Zero means DefaultMaxLineLength, negative no limit.
 	MaxLineLength int
 	// MaxCardSize is the most bytes of unfolded lines per card. Zero
-	// means DefaultMaxCardSize.
+	// means DefaultMaxCardSize, negative no limit.
 	MaxCardSize int
 	// MaxProperties is the most properties per card. Zero means
-	// DefaultMaxProperties.
+	// DefaultMaxProperties, negative no limit.
 	MaxProperties int
 	// MaxParams is the most parameters per card, counting those of all
 	// its properties: each non-empty ';'-separated field after the
-	// property name counts once. Zero means DefaultMaxParams.
+	// property name counts once. Zero means DefaultMaxParams, negative no
+	// limit.
 	MaxParams int
 	// MaxCards is the most cards Parse accepts; the Decoder does not use
-	// it. Zero means DefaultMaxCards.
+	// it. Zero means DefaultMaxCards, negative no limit.
 	MaxCards int
 	// MaxDepth is how many BEGIN:VCARD lines may be open at once, the
-	// outer card included. Zero means DefaultMaxDepth.
+	// outer card included. Zero means DefaultMaxDepth, negative no limit.
 	MaxDepth int
 }
 

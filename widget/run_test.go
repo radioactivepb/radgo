@@ -493,3 +493,71 @@ func TestRunWithFrameError(t *testing.T) {
 		t.Errorf("runLoop = %v, want the Present error", err)
 	}
 }
+
+// TestHandleDropsInternalEvents checks that radui's own events never
+// reach OnEvent, also when an app's loop calls Handle instead of Step.
+func TestHandleDropsInternalEvents(t *testing.T) {
+	r, _ := newTestRoot(t, 100, 50, NewLabel("x"))
+	var seen []window.Event
+	r.OnEvent = func(e window.Event) { seen = append(seen, e) }
+	acc := &Access{}
+	for _, ev := range []window.Event{
+		wakeEvent{},
+		accessReady{acc},
+		accessRefresh{acc},
+		accessRequest{acc, a11y.Request{Window: 1, Node: 1, Kind: a11y.DoAction, Action: a11y.Click}},
+		stepEvent{},
+	} {
+		r.Handle(ev)
+	}
+	if len(seen) != 1 || seen[0] != (stepEvent{}) {
+		t.Errorf("OnEvent saw %v, want only stepEvent", seen)
+	}
+}
+
+// TestNilAccess checks that the nil *Access OpenAccess returns on
+// failure can be used: Add, Close and Err do nothing.
+func TestNilAccess(t *testing.T) {
+	useAdapter(t, func(context.Context, *a11y.Options) (accessAdapter, error) { return nil, a11y.ErrUnsupported })
+	acc, err := openAccess(context.Background(), newFakeApp().Post, nil)
+	if acc != nil || err == nil {
+		t.Fatalf("openAccess = %v, %v; want nil and an error", acc, err)
+	}
+	r, _ := newTestRoot(t, 50, 50, NewLabel("x"))
+	acc.Add(r)
+	if r.acc != nil {
+		t.Error("nil Access added the root")
+	}
+	if err := acc.Err(); err != nil {
+		t.Errorf("nil Access Err = %v, want nil", err)
+	}
+	acc.Close()
+	acc.Close()
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStepNonWindowHost checks Step on a root whose host is not a
+// *window.Window: it cannot tell windows apart, so events with a window
+// go to Handle, and a close request asks no OnClose and closes nothing.
+func TestStepNonWindowHost(t *testing.T) {
+	r, _ := newTestRoot(t, 100, 50, NewLabel("x"))
+	var seen []window.Event
+	r.OnEvent = func(e window.Event) { seen = append(seen, e) }
+	asked := 0
+	r.OnClose = func() bool { asked++; return true }
+	a, b := &window.Window{}, &window.Window{}
+	r.Step(window.FileDialogEvent{Window: a, ID: 1})
+	r.Step(window.FileDialogEvent{Window: b, ID: 2})
+	if len(seen) != 2 {
+		t.Errorf("OnEvent saw %v, want both windows' events", seen)
+	}
+	r.Step(window.CloseEvent{Window: a})
+	if asked != 0 || a.Closed() {
+		t.Errorf("close request: OnClose asked %d times, closed %v; want 0, false", asked, a.Closed())
+	}
+	if len(seen) != 2 {
+		t.Errorf("close request reached OnEvent: %v", seen)
+	}
+}

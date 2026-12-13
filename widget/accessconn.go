@@ -20,6 +20,9 @@ import (
 // close an Access it was given). Use it on the UI goroutine, the one
 // that polls the app; only Err may be called from any goroutine. The
 // adapter's own callbacks never call into Access: they only post events.
+//
+// A nil *Access, which OpenAccess returns when it fails, is an Access
+// without accessibility: Add and Close do nothing and Err returns nil.
 type Access struct {
 	post func(window.Event)
 
@@ -67,9 +70,16 @@ var openAdapter = func(ctx context.Context, o *a11y.Options) (accessAdapter, err
 
 // OpenAccess opens the accessibility adapter for app and waits until it
 // is ready. ctx bounds the opening only; the Access lives until Close.
-// On failure it returns nil and a11y.Open's error: one wrapping
-// a11y.ErrUnsupported where no service runs, or one wrapping ctx.Err()
-// when ctx was done first. Call it on the UI goroutine.
+// On failure the result is nil, with a11y.Open's error: one wrapping
+// a11y.ErrUnsupported where no service runs (always on Windows for
+// now), or one wrapping ctx.Err() when ctx was done first. The nil
+// Access may still be used (see Access), but as RunOptions.Access it
+// means "start one"; set RunOptions.NoAccess to run without.
+//
+// Call it on the UI goroutine. It blocks that goroutine while the
+// desktop starts its accessibility service, which can take seconds, so
+// give ctx a deadline (a couple of seconds), or use StartAccess, which
+// does not wait.
 func OpenAccess(ctx context.Context, app *window.App, opt *AccessOptions) (*Access, error) {
 	return openAccess(ctx, app.Post, opt)
 }
@@ -147,8 +157,14 @@ func (a *Access) adapterOptions(opt *AccessOptions) *a11y.Options {
 }
 
 // Err reports why the adapter could not be opened: nil while opening or
-// once open, else a11y.Open's error. Any goroutine may call it.
+// once open, else a11y.Open's error. When Close stopped an opening
+// still under way, that error wraps context.Canceled. On a nil *Access
+// it returns nil (OpenAccess has already returned the error). Any
+// goroutine may call it.
 func (a *Access) Err() error {
+	if a == nil {
+		return nil
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.err
@@ -156,10 +172,12 @@ func (a *Access) Err() error {
 
 // Add makes r accessible. Adding a root that is already in a is
 // harmless; a root in another Access moves to a. A root leaves its
-// Access by itself when its window closes (Root.Step and Run see to
-// that). After Close, Add does nothing.
+// Access by itself when its window closes: at once when Root.Step
+// closes it on a close request, else (the app closed the window
+// itself) at the root's next Step(nil), which Run calls every turn.
+// After Close, and on a nil *Access, Add does nothing.
 func (a *Access) Add(r *Root) {
-	if a.isClosed() || r.acc == a {
+	if a == nil || a.isClosed() || r.acc == a {
 		return
 	}
 	if r.acc != nil {
@@ -172,8 +190,12 @@ func (a *Access) Add(r *Root) {
 
 // Close cancels an opening still under way and waits for it to stop,
 // then removes every root and unregisters the application. Call it on
-// the UI goroutine; calling it again does nothing.
+// the UI goroutine; calling it again, or on a nil *Access, does
+// nothing.
 func (a *Access) Close() {
+	if a == nil {
+		return
+	}
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()

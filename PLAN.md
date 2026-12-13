@@ -21,6 +21,8 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
   OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+- #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
+  (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

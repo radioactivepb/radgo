@@ -13,18 +13,52 @@ import (
 	"git.radon.win/radon/radlib-go/media/internal/pktdur"
 )
 
-// Limits on what the reader loads into memory.
+// Default limits on what a Reader loads into memory, used when the
+// matching ReaderOptions field is zero. DefaultMaxTracks and
+// DefaultMaxCues are the other two.
 const (
-	maxHeaderElement = 64 << 20  // Tracks, Info, Cues, CodecPrivate
-	maxBlock         = 256 << 20 // one block
+	// DefaultMaxHeader bounds one Info, Tracks, SeekHead or Cues
+	// element, and the CodecPrivate of all tracks together, in bytes.
+	DefaultMaxHeader = 64 << 20
+	// DefaultMaxPacket bounds one SimpleBlock or BlockGroup as stored,
+	// in bytes.
+	DefaultMaxPacket = 256 << 20
+	// DefaultMaxDecoded bounds the decoded (inflated) frames of one
+	// block, in bytes.
+	DefaultMaxDecoded = 64 << 20
 )
+
+// ReaderOptions bounds what a Reader loads into memory. A nil
+// *ReaderOptions or a zero field means the default; a negative field
+// means no limit (as far as an int can count on the platform), for
+// trusted input only. Going over a limit gives an error wrapping
+// ErrTooLarge, which also matches media.ErrTooLarge; the package
+// documentation says which limit fails what.
+type ReaderOptions struct {
+	MaxHeader  int64 // bytes; zero means DefaultMaxHeader
+	MaxPacket  int64 // bytes; zero means DefaultMaxPacket
+	MaxDecoded int64 // bytes; zero means DefaultMaxDecoded
+	MaxTracks  int   // TrackEntry elements; zero means DefaultMaxTracks
+	MaxCues    int   // cue entries; zero means DefaultMaxCues
+}
+
+// limit resolves an option: zero is def, negative is no limit.
+func limit[T int | int64](v, def T) T {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return T(math.MaxInt)
+	}
+	return v
+}
 
 // DefaultMaxTracks is the most TrackEntry elements NewReader accepts,
 // counted across every Tracks element of the file, including entries it
 // skips (no track number, or a repeated one). More is ErrTooLarge. Real
 // files have a few dozen tracks at most; the cap keeps a small file from
-// making the reader build millions of tracks. It is the only value until
-// ReaderOptions exist.
+// making the reader build millions of tracks. ReaderOptions.MaxTracks
+// overrides it.
 const DefaultMaxTracks = 1024
 
 // DefaultMaxCues is the most cue entries (CueTrackPositions with a
@@ -33,18 +67,17 @@ const DefaultMaxTracks = 1024
 // before the first Cluster; Cues read later (by ReadPacket or Seek) that
 // pass the cap are dropped instead, and Seek scans the clusters, which
 // may be slow on a large file. 2M entries take 48 MiB; a cue on every
-// frame of a 60 fps video is 9.7 hours. It is the only value until
-// ReaderOptions exist.
+// frame of a 60 fps video is 9.7 hours. ReaderOptions.MaxCues overrides
+// it.
 const DefaultMaxCues = 1 << 21
 
 // maxDecoded bounds the decoded (inflated) frames of one block,
 // maxPrivateTotal the CodecPrivate (decoded, or as stored when it is not
-// encoded) of all tracks together, and maxCues the cue entries;
-// variables so tests can lower them. 64 MiB each; once ReaderOptions
-// exist a caller may raise maxDecoded to at most 256 MiB.
+// encoded) of all tracks together, and maxCues the cue entries, when
+// ReaderOptions leave them zero; variables so tests can lower them.
 var (
-	maxDecoded      int64 = 64 << 20
-	maxPrivateTotal int64 = 64 << 20
+	maxDecoded      int64 = DefaultMaxDecoded
+	maxPrivateTotal int64 = DefaultMaxHeader
 	maxCues               = DefaultMaxCues
 )
 
@@ -85,6 +118,10 @@ type Reader struct {
 	cpBudget     int64    // CodecPrivate bytes still allowed
 	cueSorts     int      // times the cues were sorted (tests)
 	hasCuesCalls int      // times hasCues ran (tests)
+
+	// Resolved ReaderOptions.
+	maxHeader, maxPrivate, maxBlock, maxDecoded int64
+	maxTracks, maxCues                          int
 }
 
 type trackInfo struct {
@@ -106,7 +143,26 @@ type cue struct {
 // NewReader parses the file header and track list of r. Seeking needs r
 // to be an io.ReadSeeker; without one, Reader still reads live streams.
 func NewReader(r io.Reader) (*Reader, error) {
-	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, cpBudget: maxPrivateTotal}
+	return NewReaderOptions(r, nil)
+}
+
+// NewReaderOptions is NewReader with limits on what the Reader loads
+// into memory; nil means the defaults, as for NewReader. The limits
+// apply from the first element.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
+	var o ReaderOptions
+	if opt != nil {
+		o = *opt
+	}
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1,
+		maxHeader:  limit(o.MaxHeader, DefaultMaxHeader),
+		maxPrivate: limit(o.MaxHeader, maxPrivateTotal),
+		maxBlock:   limit(o.MaxPacket, DefaultMaxPacket),
+		maxDecoded: limit(o.MaxDecoded, maxDecoded),
+		maxTracks:  limit(o.MaxTracks, DefaultMaxTracks),
+		maxCues:    limit(o.MaxCues, maxCues),
+	}
+	rd.cpBudget = rd.maxPrivate
 	er := rd.er
 	e, err := er.Next()
 	if err != nil {
@@ -169,7 +225,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		}
 		switch e.ID {
 		case idInfo, idTracks, idSeekHead, idCues:
-			p, err := er.Payload(e, maxHeaderElement)
+			p, err := er.Payload(e, rd.maxHeader)
 			if err != nil {
 				return nil, err
 			}
@@ -272,8 +328,8 @@ func (rd *Reader) parseTracks(p []byte) error {
 		if id != idTrackEntry {
 			return nil
 		}
-		if rd.entries >= DefaultMaxTracks {
-			return wrapf(ErrTooLarge, "more than %d tracks", DefaultMaxTracks)
+		if rd.entries >= rd.maxTracks {
+			return wrapf(ErrTooLarge, "more than %d tracks", rd.maxTracks)
 		}
 		rd.entries++
 		t := media.Track{Default: true, Language: "eng"}
@@ -353,7 +409,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			// budget.
 			cp, err := decodeContent(&rd.inf, t.CodecPrivate, ti.enc.private, rd.cpBudget)
 			if err == nil && int64(len(cp)) > rd.cpBudget {
-				err = privateTooLarge()
+				err = rd.privateTooLarge()
 			}
 			if err != nil {
 				// Charge the inflating done before the failure too, so
@@ -367,7 +423,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 		} else if len(t.CodecPrivate) > 0 && ti.err == nil {
 			// Stored CodecPrivate is retained too: same budget.
 			if n := int64(len(t.CodecPrivate)); n > rd.cpBudget {
-				ti.err = wrapf(privateTooLarge(), "CodecPrivate")
+				ti.err = wrapf(rd.privateTooLarge(), "CodecPrivate")
 			} else {
 				rd.cpBudget -= n
 				t.CodecPrivate = append([]byte(nil), t.CodecPrivate...)
@@ -608,7 +664,7 @@ func aacConfig(rate, ch int) []byte {
 }
 
 // parseCues adds the cue entries of the Cues payload p to rd.cues,
-// unsorted (see sortCues). Past maxCues entries in all it drops every
+// unsorted (see sortCues). Past rd.maxCues entries in all it drops every
 // cue and returns ErrTooLarge; damaged cues are otherwise ignored, as
 // they are only a seek index.
 func (rd *Reader) parseCues(p []byte) error {
@@ -637,8 +693,8 @@ func (rd *Reader) parseCues(p []byte) error {
 					return nil
 				})
 				if c.pos >= 0 {
-					if len(rd.cues) >= maxCues {
-						return wrapf(ErrTooLarge, "more than %d cues", maxCues)
+					if len(rd.cues) >= rd.maxCues {
+						return wrapf(ErrTooLarge, "more than %d cues", rd.maxCues)
 					}
 					rd.cues = append(rd.cues, c)
 				}
@@ -767,13 +823,13 @@ func (rd *Reader) step() error {
 		rd.clusterTS = int64(readUint(p))
 		return nil
 	case idSimpleBlock:
-		p, err := er.Payload(e, maxBlock)
+		p, err := er.Payload(e, rd.maxBlock)
 		if err != nil {
 			return eofOK(err)
 		}
 		return rd.block(p, e.Offset, true, -1, 0, false)
 	case idBlockGroup:
-		p, err := er.Payload(e, maxBlock)
+		p, err := er.Payload(e, rd.maxBlock)
 		if err != nil {
 			return eofOK(err)
 		}
@@ -811,8 +867,8 @@ func (rd *Reader) step() error {
 	if e.Size < 0 {
 		return ErrFormat
 	}
-	if e.ID == idCues && !rd.cuesRead && e.Size <= maxHeaderElement {
-		p, err := er.Payload(e, maxHeaderElement)
+	if e.ID == idCues && !rd.cuesRead && e.Size <= rd.maxHeader {
+		p, err := er.Payload(e, rd.maxHeader)
 		if err != nil {
 			return eofOK(err)
 		}
@@ -858,7 +914,7 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		return nil
 	}
 	if len(ti.enc.frame) > 0 {
-		budget := maxDecoded
+		budget := rd.maxDecoded
 		for i, f := range frames {
 			d, err := decodeContent(&rd.inf, f, ti.enc.frame, budget)
 			if err != nil {
@@ -866,7 +922,7 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 			}
 			budget -= int64(len(d))
 			if budget < 0 {
-				return &TrackError{Track: t.ID, Err: wrapf(ErrTooLarge, "decoded block larger than %d bytes", maxDecoded)}
+				return &TrackError{Track: t.ID, Err: wrapf(ErrTooLarge, "decoded block larger than %d bytes", rd.maxDecoded)}
 			}
 			frames[i] = d
 		}
@@ -1116,7 +1172,7 @@ func (rd *Reader) loadCues() {
 	if err != nil || e.ID != idCues {
 		return
 	}
-	p, err := er.Payload(e, maxHeaderElement)
+	p, err := er.Payload(e, rd.maxHeader)
 	if err != nil {
 		return
 	}

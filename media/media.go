@@ -13,6 +13,7 @@
 package media
 
 import (
+	"errors"
 	"time"
 
 	"git.radon.win/radon/radlib-go/internal/errs"
@@ -161,6 +162,12 @@ type Muxer interface {
 // ErrUnsupported is returned for valid files that use a feature the
 // package does not implement.
 var ErrUnsupported = errs.Unsupported("media: unsupported feature")
+
+// ErrTooLarge is matched (through errors.Is) by every container reader's
+// limit error: matroska.ErrTooLarge, mp4.ErrTooLarge and ogg.ErrTooLarge
+// wrap it, so one check covers any Demuxer. The containers'
+// NewReaderOptions set the limits.
+var ErrTooLarge = errors.New("media: too large")
 
 // ToDuration converts ticks in the given time base to a time.Duration,
 // without overflow for any timestamp that fits a Duration.

@@ -68,9 +68,9 @@ func pkgError(err error) error {
 }
 
 // privateTooLarge is the error for a track whose CodecPrivate would
-// take all tracks' CodecPrivate past maxPrivateTotal.
-func privateTooLarge() error {
-	return wrapf(ErrTooLarge, "all tracks together over %d bytes", maxPrivateTotal)
+// take all tracks' CodecPrivate past the limit.
+func (rd *Reader) privateTooLarge() error {
+	return wrapf(ErrTooLarge, "all tracks together over %d bytes", rd.maxPrivate)
 }
 
 // Unwrap returns e.Err.

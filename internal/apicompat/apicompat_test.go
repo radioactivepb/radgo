@@ -425,3 +425,35 @@ func copyFile(t *testing.T, src, dst string) {
 		t.Fatal(err)
 	}
 }
+
+// TestMajorPath checks a module that moved from example.com/mj to
+// example.com/mj/v2: packages match across the path change, and a type of a
+// sibling package named in a signature is the same type on both sides.
+func TestMajorPath(t *testing.T) {
+	r := checkDirs(t, "major", "")
+	diffLines(t, summarize(r), []string{
+		"sub Gone removed break",
+		". Change signature break",
+	})
+	if r.Module != "example.com/mj" {
+		t.Errorf("Module = %q, want the path without the major suffix", r.Module)
+	}
+}
+
+func TestMajorBase(t *testing.T) {
+	for in, want := range map[string]string{
+		"a.com/m":     "a.com/m",
+		"a.com/m/v2":  "a.com/m",
+		"a.com/m/v10": "a.com/m",
+		"a.com/m/v1":  "a.com/m/v1",
+		"a.com/m/v0":  "a.com/m/v0",
+		"a.com/m/v02": "a.com/m/v02",
+		"a.com/m/v2x": "a.com/m/v2x",
+		"a.com/m/vx":  "a.com/m/vx",
+		"a.com/v2/m":  "a.com/v2/m",
+	} {
+		if got := majorBase(in); got != want {
+			t.Errorf("majorBase(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

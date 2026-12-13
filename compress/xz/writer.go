@@ -9,6 +9,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/compress/bcj"
 	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
 )
 
 // WriterOptions configure a Writer. The zero value gives level 6 with a
@@ -60,7 +61,10 @@ func (c *countWriter) Write(p []byte) (int, error) {
 
 var errClosed = errors.New("xz: writer is closed")
 
-// NewWriter writes the stream header to w and returns a Writer.
+// NewWriter writes the stream header to w and returns a Writer. Invalid
+// options, such as a Level out of range or a DictSize over 1 GiB (over
+// 32 MiB on 32-bit platforms), fail here, before anything is written or
+// an encoder is allocated.
 func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error) {
 	z := &Writer{cw: &countWriter{w: w}}
 	if opt != nil {
@@ -85,6 +89,11 @@ func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error) {
 		}
 	}
 	z.lopt = lzma.WriterOptions{Level: z.opt.Level, DictSize: z.opt.DictSize}
+	// Check the LZMA2 options now, without building an encoder, rather
+	// than at the first Write (#197).
+	if _, err := lzmaopt.Resolve(lzmaopt.Options{Level: z.lopt.Level, DictSize: z.lopt.DictSize, LZMA2: true}); err != nil {
+		return nil, err
+	}
 	h := append([]byte{}, headerMagic...)
 	h = append(h, 0, byte(z.chk))
 	h = binary.LittleEndian.AppendUint32(h, crc32.ChecksumIEEE(h[6:8]))

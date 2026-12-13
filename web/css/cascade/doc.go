@@ -23,7 +23,7 @@
 //     element's writing-mode and direction and cascaded together with
 //     them;
 //   - @media, @supports (declarations, selector(), at-rule()), @import
-//     through a [Loader], @namespace, and CSS Nesting;
+//     through a [Loader] or [LoaderContext], @namespace, and CSS Nesting;
 //   - pseudo-elements.
 //
 // Selectors come from web/css/selector, media queries from
@@ -46,6 +46,15 @@
 // default styles (with the presentational hints CSS can express, and
 // the quirks mode sheet), [DocumentSheets] collects a document's <style>
 // and <link> sheets, and [Cascade.StyleDocument] styles every element.
+//
+// When sheets come from the network, use the cancellable forms:
+// [DocumentSheetsContext], and [Cascade.ImportLoader] with
+// [Cascade.Load] after Add, so that @import fetches honour a deadline
+// and Style never waits on them:
+//
+//	c.ImportLoader = fetchSheet // func(ctx, url) (*cascade.Sheet, error)
+//	c.Add(sheets...)
+//	if err := c.Load(ctx); err != nil { ... }
 //
 // # Computed values
 //

@@ -12,7 +12,8 @@ import (
 // change: the other glyphs are kept as empty outlines, so text encoded
 // with the original glyph IDs still works. Glyph 0 (.notdef), the
 // components of composite glyphs and the base and accent glyphs of CFF
-// seac glyphs are always kept.
+// seac glyphs are always kept. A CFF2 font cannot be subset yet: Subset
+// and SubsetRenumbered return an error wrapping ErrUnsupported.
 //
 // The result keeps the tables that rendering needs (outlines, metrics and
 // hinting programs, plus OS/2, post and name) and drops character maps,
@@ -126,6 +127,8 @@ func (f *Font) subset(keep []bool, order []int) ([]byte, error) {
 		}
 	}
 	switch {
+	case f.cff != nil && f.cff.v2:
+		return nil, fmt.Errorf("%w: subsetting CFF2 outlines", ErrUnsupported)
 	case f.glyf != nil:
 		var glyf, loca []byte
 		if order != nil {
@@ -691,8 +694,10 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 		fdSelect = d[fs[0] : fs[0]+l]
 		if order != nil {
 			re := []byte{0}
+			format, sel := int(fdSelect[0]), data(fdSelect[1:])
+			sorted := fdSelectSorted(format, sel)
 			for _, g := range order {
-				re = append(re, byte(max(0, fdSelectLookup(int(fdSelect[0]), data(fdSelect[1:]), g))))
+				re = append(re, byte(max(0, fdSelectLookup(format, sel, g, sorted))))
 			}
 			fdSelect = re
 		}

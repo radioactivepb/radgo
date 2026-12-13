@@ -19,7 +19,10 @@ func TestReferenceArchives(t *testing.T) {
 	filepath.Walk("testdata/src", func(p string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() {
 			b, _ := os.ReadFile(p)
-			want[filepath.ToSlash(strings.TrimPrefix(p, "testdata/src/"))] = b
+			// Rel, not TrimPrefix(p, "testdata/src/"): on Windows p has
+			// backslashes, and every name kept its prefix (#185).
+			rel, _ := filepath.Rel(filepath.Join("testdata", "src"), p)
+			want[filepath.ToSlash(rel)] = b
 		}
 		return nil
 	})

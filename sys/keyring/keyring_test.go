@@ -24,69 +24,26 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
-// startBus starts a private dbus-daemon. Its configuration names no
-// service directories: the stock session configuration would start an
-// installed gnome-keyring when a test asks for a missing service.
+// startBus runs a private session bus for the test and returns its
+// address. It starts no services: the stock session configuration would
+// start an installed gnome-keyring when a test asks for a missing
+// service (#187).
 func startBus(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	// Not t.TempDir: subtest names put '=' in the path, which a D-Bus
-	// address would need escaped.
-	dir, err := os.MkdirTemp("", "keyring")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "bus")
-	conf := filepath.Join(dir, "bus.conf")
-	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:path=`+sock+`</listen>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	daemon := exec.Command("dbus-daemon", "--config-file="+conf, "--nofork")
-	daemon.Stderr = &stderr
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	addr := "unix:path=" + sock
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return addr
-		}
-		if i == 100 {
-			t.Fatalf("dbus-daemon didn't come up: %s", stderr.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	return os.Getenv(testutil.SessionBusEnv)
 }
 
 const (
@@ -98,6 +55,7 @@ type fakeItem struct {
 	label  string
 	attrs  map[string]string
 	secret []byte
+	ctype  string // content type the client declared
 	mod    uint64
 	locked bool
 }
@@ -109,15 +67,18 @@ type fakeService struct {
 
 	mu sync.Mutex
 	// Behaviour.
-	noDH         bool // OpenSession with DH answers NotSupported
-	badPub       bool // DH answer is a degenerate public key
-	noAlias      bool // ReadAlias finds nothing until CreateCollection
-	dismiss      bool // prompts are dismissed
-	hang         bool // prompts never complete
-	spoof        bool // another client sends a forged Completed first
-	badPad       bool // GetSecret returns bad padding
-	wrongSession bool // GetSecret returns another session's secret
-	locked       bool // the collection is locked
+	lastType     string        // content type of the last secret received
+	noDH         bool          // OpenSession with DH answers NotSupported
+	badPub       bool          // DH answer is a degenerate public key
+	noAlias      bool          // ReadAlias finds nothing until CreateCollection
+	dismiss      bool          // prompts are dismissed
+	hang         bool          // prompts never complete
+	spoof        bool          // another client sends a forged Completed first
+	badPad       bool          // GetSecret returns bad padding
+	wrongSession bool          // GetSecret returns another session's secret
+	locked       bool          // the collection is locked
+	silent       string        // Iface.Member of a call never answered
+	promptDelay  time.Duration // prompts complete after this long
 
 	// State.
 	key      []byte // nil for plain sessions
@@ -188,7 +149,9 @@ func (f *fakeService) serve(owned chan bool) {
 		}
 		f.mu.Lock()
 		f.calls = append(f.calls, m.Iface+"."+m.Member)
-		f.handle(m, vs)
+		if f.silent != m.Iface+"."+m.Member {
+			f.handle(m, vs)
+		}
 		f.mu.Unlock()
 	}
 }
@@ -281,6 +244,15 @@ func (f *fakeService) handle(m *dbus.Message, vs []any) {
 				f.mu.Unlock()
 				f.bus.EmitValues(path, ifPrompt, "Completed", "bv", dismissed, res)
 			}()
+		case f.promptDelay > 0:
+			path := m.Path
+			go func() {
+				time.Sleep(f.promptDelay)
+				f.mu.Lock()
+				dismissed, res := act()
+				f.mu.Unlock()
+				f.bus.EmitValues(path, ifPrompt, "Completed", "bv", dismissed, res)
+			}()
 		default:
 			dismissed, res := act()
 			f.bus.EmitValues(m.Path, ifPrompt, "Completed", "bv", dismissed, res)
@@ -317,7 +289,7 @@ func (f *fakeService) handle(m *dbus.Message, vs []any) {
 			path = fmt.Sprintf("%s/i%d", fakeColl, f.next)
 		}
 		f.next++
-		f.items[path] = &fakeItem{label: props[ifItem+".Label"].(string), attrs: attrs, secret: secret, mod: uint64(f.next)}
+		f.items[path] = &fakeItem{label: props[ifItem+".Label"].(string), attrs: attrs, secret: secret, ctype: f.lastType, mod: uint64(f.next)}
 		f.bus.ReplyValues(m, "oo", path, "/")
 	case ifCollection + ".SearchItems":
 		want := vs[0].(map[string]any)
@@ -374,7 +346,7 @@ func (f *fakeService) handle(m *dbus.Message, vs []any) {
 				cipher.NewCBCEncrypter(block, params).CryptBlocks(value, value)
 			}
 		}
-		f.bus.ReplyValues(m, "(oayays)", []any{session, params, value, "text/plain"})
+		f.bus.ReplyValues(m, "(oayays)", []any{session, params, value, it.ctype})
 	case ifItem + ".Delete":
 		if it := f.items[m.Path]; it == nil {
 			f.bus.ReplyError(m, "org.freedesktop.Secret.Error.NoSuchObject")
@@ -397,17 +369,29 @@ func (f *fakeService) open(st []any) ([]byte, error) {
 	if st[0] != fakeSession {
 		return nil, fmt.Errorf("secret for session %v", st[0])
 	}
-	if st[3] != "text/plain" {
-		return nil, fmt.Errorf("content type %v", st[3])
+	ct := st[3]
+	if ct != "text/plain" && ct != "application/octet-stream" {
+		return nil, fmt.Errorf("content type %v", ct)
 	}
 	params, value := st[1].([]byte), st[2].([]byte)
+	var secret []byte
 	if f.key == nil {
 		if len(params) != 0 {
 			return nil, errors.New("plain secret with parameters")
 		}
-		return value, nil
+		secret = value
+	} else {
+		var err error
+		if secret, err = decrypt(f.key, params, value); err != nil {
+			return nil, err
+		}
 	}
-	return decrypt(f.key, params, value)
+	// KWallet's check: text must be valid UTF-8.
+	if ct == "text/plain" && !utf8.Valid(secret) {
+		return nil, errors.New("Secret value contains invalid UTF-8 sequences but content_type declares text encoding; use application/octet-stream for binary data")
+	}
+	f.lastType = ct.(string)
+	return secret, nil
 }
 
 // openBus opens the Secret Service on the test bus. It is not Open, which
@@ -484,6 +468,44 @@ func TestFakeRoundTrip(t *testing.T) {
 			}
 			if err := kr.SetPassword(ctx, "svc", "ada", "x"); !errors.Is(err, ErrClosed) {
 				t.Errorf("after Close: %v", err)
+			}
+		})
+	}
+}
+
+// TestFakeBinary stores secrets that are not valid UTF-8 (KWallet refuses
+// those declared as text) and reads them back unchanged.
+func TestFakeBinary(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		t.Run(fmt.Sprint("plain=", plain), func(t *testing.T) {
+			f := newFake(t, nil)
+			ctx := testCtx(t)
+			kr := openFake(t, &Options{plainOnly: plain})
+			cases := []struct {
+				secret []byte
+				ctype  string
+			}{
+				{[]byte{}, "text/plain"},
+				{[]byte("h\u00e9llo"), "text/plain"},
+				{[]byte{0xff}, "application/octet-stream"},
+				{[]byte{1, 0, 0xff, 0xfe, 'a'}, "application/octet-stream"},
+				{bytes.Repeat([]byte{0xc3}, 33), "application/octet-stream"},
+			}
+			for i, c := range cases {
+				attrs := map[string]string{"service": "bin", "n": fmt.Sprint(i)}
+				if err := kr.Set(ctx, "bin", attrs, c.secret); err != nil {
+					t.Fatalf("Set %d: %v", i, err)
+				}
+				f.mu.Lock()
+				got := f.lastType
+				f.mu.Unlock()
+				if got != c.ctype {
+					t.Errorf("case %d: content type %q, want %q", i, got, c.ctype)
+				}
+				back, err := kr.Get(ctx, attrs)
+				if err != nil || !bytes.Equal(back, c.secret) {
+					t.Errorf("Get %d: %x, %v", i, back, err)
+				}
 			}
 		})
 	}
@@ -693,5 +715,105 @@ func TestFakeConcurrent(t *testing.T) {
 	}
 	if slices.Sort(users); len(users) != 16 {
 		t.Fatalf("users %v", users)
+	}
+}
+
+// TestCallTimeout checks Options.CallTimeout (#196): a call whose
+// context has no deadline is bounded by it, so a service that never
+// answers gives DeadlineExceeded instead of hanging.
+func TestCallTimeout(t *testing.T) {
+	newFake(t, func(f *fakeService) { f.silent = ifCollection + ".SearchItems" })
+	kr := openFake(t, &Options{CallTimeout: 50 * time.Millisecond})
+	if _, err := kr.GetPassword(context.Background(), "svc", "ada"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// TestCallTimeoutCallerDeadline checks that a deadline the caller set
+// replaces CallTimeout: with a CallTimeout too short for any round trip,
+// calls under the caller's own deadline still succeed. (Whether the
+// nanosecond bound wins without a deadline is a race with the reply, so
+// TestCallTimeout checks the bound with a service that never answers.)
+func TestCallTimeoutCallerDeadline(t *testing.T) {
+	newFake(t, nil)
+	kr := openFake(t, &Options{CallTimeout: time.Nanosecond})
+	ctx := testCtx(t)
+	if err := kr.SetPassword(ctx, "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if pw, err := kr.GetPassword(ctx, "svc", "ada"); err != nil || pw != "pw" {
+		t.Fatalf("got %q, %v", pw, err)
+	}
+}
+
+// TestBound checks which deadline bound gives a call, without waiting.
+func TestBound(t *testing.T) {
+	far := time.Now().Add(time.Hour)
+	withDeadline, cancel := context.WithDeadline(context.Background(), far)
+	defer cancel()
+	for _, c := range []struct {
+		name    string
+		ctx     context.Context
+		timeout time.Duration
+		want    time.Duration // 0: no deadline; -1: the caller's
+	}{
+		{"zero is no bound", context.Background(), 0, 0},
+		{"negative is no bound", context.Background(), -1, 0},
+		{"set", context.Background(), time.Minute, time.Minute},
+		{"recommended", context.Background(), RecommendedCallTimeout, RecommendedCallTimeout},
+		{"caller's kept", withDeadline, time.Minute, -1},
+		{"caller's kept, zero", withDeadline, 0, -1},
+	} {
+		before := time.Now()
+		ctx, cancel := bound(c.ctx, c.timeout)
+		dl, ok := ctx.Deadline()
+		cancel()
+		switch {
+		case c.want == 0:
+			if ok {
+				t.Errorf("%s: deadline %v", c.name, dl)
+			}
+		case c.want < 0:
+			if !dl.Equal(far) {
+				t.Errorf("%s: deadline %v, want %v", c.name, dl, far)
+			}
+		default:
+			if !ok || dl.Before(before.Add(c.want)) || dl.After(time.Now().Add(c.want)) {
+				t.Errorf("%s: deadline %v (%v), want %v from now", c.name, dl, ok, c.want)
+			}
+		}
+	}
+}
+
+// TestCallTimeoutPromptExempt checks that CallTimeout does not bound the
+// wait for the user at a prompt (#196): a create prompt that completes
+// well after CallTimeout still succeeds under context.Background(). It
+// would fail if the bound moved from each request to the whole method.
+func TestCallTimeoutPromptExempt(t *testing.T) {
+	timeout := testutil.Scale(250 * time.Millisecond)
+	newFake(t, func(f *fakeService) { f.noAlias, f.promptDelay = true, 3*timeout })
+	kr := openFake(t, &Options{CallTimeout: timeout})
+	start := time.Now()
+	if err := kr.SetPassword(context.Background(), "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 3*timeout {
+		t.Fatalf("returned after %v, before the prompt completed", d)
+	}
+	if pw, err := kr.GetPassword(testCtx(t), "svc", "ada"); err != nil || pw != "pw" {
+		t.Fatalf("got %q, %v", pw, err)
+	}
+}
+
+// TestNilOptionsNoBound checks that nil options keep their meaning (#196,
+// API.md): no CallTimeout is applied, so a context without a deadline
+// stays without one.
+func TestNilOptionsNoBound(t *testing.T) {
+	newFake(t, nil)
+	kr := openFake(t, nil)
+	ctx, cancel := bound(context.Background(), kr.opts.CallTimeout)
+	defer cancel()
+	if dl, ok := ctx.Deadline(); ok {
+		t.Fatalf("nil options gave a deadline %v", dl)
 	}
 }

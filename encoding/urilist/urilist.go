@@ -17,7 +17,8 @@
 // offered.
 //
 // File URIs follow RFC 8089: an absolute path, percent-encoded, with an
-// empty host. "localhost" is accepted as the host when reading. On
+// empty host. "localhost" is accepted as the host when reading; a host
+// with userinfo ("user@host") is refused. On
 // Windows, drive paths become "file:///C:/dir/file" and UNC paths
 // "file://server/share/file".
 //
@@ -184,7 +185,8 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 // FilePath returns the local path a file URI names, unescaped. The
 // scheme is matched without regard to case. It returns an error wrapping
 // ErrNotFile for another scheme, a host other than empty or "localhost",
-// or a path that is not absolute. On Windows a host that can name an
+// a URI with userinfo ("user@host"), or a path that is not absolute. On
+// Windows a host that can name an
 // SMB server gives a UNC path ("file://server/share/f" is
 // \\server\share\f); hosts that would make another kind of path, such
 // as "." and "?" (device paths), a port or an IPv6 literal, are refused.
@@ -209,6 +211,9 @@ func filePath(uri string, win, unc bool) (string, error) {
 	}
 	p := u.Path
 	if strings.ContainsRune(p, 0) {
+		return "", notFile
+	}
+	if u.User != nil { // file://server@evil/share must not become \\evil\share
 		return "", notFile
 	}
 	local := u.Host == "" || strings.EqualFold(u.Host, "localhost")
@@ -237,14 +242,15 @@ func filePath(uri string, win, unc bool) (string, error) {
 // uncHost reports whether h can stand as the server name of a UNC path
 // without changing what kind of path it is: not "." or "?" (\\.\ and
 // \\?\ are device paths), not only dots, and with none of the
-// characters Windows does not allow in names, nor ':' (a port, or an
-// IPv6 literal, which UNC paths spell differently), '[', ']' or '%'.
+// characters Windows does not allow in names, no byte of 0x80 or more (invalid
+// UTF-8, or lookalikes of ".", "/" and "?"), nor ':' (a port, or an
+// IPv6 literal, which UNC paths spell differently), '[', ']', '%' or '@' (userinfo).
 func uncHost(h string) bool {
 	if strings.Trim(h, ".") == "" {
 		return false
 	}
 	for i := 0; i < len(h); i++ {
-		if c := h[i]; c < 0x20 || c == 0x7f || strings.IndexByte(`\/:*?"<>|[]%`, c) >= 0 {
+		if c := h[i]; c < 0x20 || c >= 0x80 || c == 0x7f || strings.IndexByte(`\/:*?"<>|[]%@`, c) >= 0 {
 			return false
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"math"
@@ -59,13 +61,59 @@ type blockLoc struct {
 	check     Check
 }
 
+// DefaultMaxBlocks is the most blocks, over all streams, that
+// NewSeekableReader accepts (1,048,576), and that NewSeekableReaderOptions
+// accepts when ReaderOptions.MaxBlocks is zero. It allows a file of
+// 1 TiB in 1 MiB blocks; the index of that many blocks takes at most about
+// 100 MiB of memory while it is read and kept. The same number bounds the
+// streams of the file (a stream holds at least one block in any real
+// file), so the work of opening a file is linear in the limit.
+const DefaultMaxBlocks = 1 << 20
+
+// ErrTooLarge is returned, wrapped, by NewSeekableReader and
+// NewSeekableReaderOptions for a file whose indexes list more blocks, or
+// that holds more streams, than the limit allows (DefaultMaxBlocks,
+// ReaderOptions.MaxBlocks).
+var ErrTooLarge = errors.New("xz: index too large")
+
+// ReaderOptions holds limits for reading xz files. Today only
+// NewSeekableReaderOptions takes it; the name matches zstd.ReaderOptions
+// so that later reader limits can join it. The zero value gives the
+// defaults.
+type ReaderOptions struct {
+	// MaxBlocks is the most blocks, counted over every stream of the
+	// file, that NewSeekableReaderOptions accepts. Their indexes are
+	// read into memory whole; a larger count fails with an error wrapping ErrTooLarge
+	// before the index is read. The file may also hold at most
+	// MaxBlocks streams. Zero means DefaultMaxBlocks; negative
+	// means no limit other than the file size (and, on 32-bit, the
+	// address space).
+	MaxBlocks int
+}
+
 // NewSeekableReader reads the indexes of every stream in the size bytes of
 // ra. It reads only the stream headers, footers and indexes; blocks are
 // decoded on demand. The returned reader implements io.ReaderAt and
-// io.ReadSeeker.
+// io.ReadSeeker. A file of more than DefaultMaxBlocks blocks fails with an
+// error wrapping ErrTooLarge; NewSeekableReaderOptions sets another limit.
 func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
+	return NewSeekableReaderOptions(ra, size, nil)
+}
+
+// NewSeekableReaderOptions is NewSeekableReader with the limits in opt; a
+// nil opt is the zero ReaderOptions.
+func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error) {
+	maxBlocks := int64(DefaultMaxBlocks)
+	if opt != nil && opt.MaxBlocks != 0 {
+		maxBlocks = int64(opt.MaxBlocks)
+	}
+	if maxBlocks < 0 {
+		maxBlocks = math.MaxInt64
+	}
 	var segs []seekable.Segment
 	var locs []blockLoc
+	var nblocks int64  // records in the indexes read so far
+	var nstreams int64 // streams found so far
 	pos := size
 	for pos > 0 {
 		if pos < 24 {
@@ -85,20 +133,35 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 		if crc32.ChecksumIEEE(f[4:10]) != binary.LittleEndian.Uint32(f[:]) || f[8] != 0 || f[9] > 0x0F {
 			return nil, ErrCorrupt
 		}
+		// A stream with no blocks is 32 bytes, so streams are limited
+		// like blocks: a file cannot list more streams than blocks
+		// allowed. Every stream of a real file holds at least one block,
+		// so this refuses only padding made of empty streams.
+		if nstreams++; nstreams > maxBlocks {
+			return nil, tooManyStreams(maxBlocks)
+		}
 		chk := Check(f[9])
 		indexSize := (int64(binary.LittleEndian.Uint32(f[4:])) + 1) * 4
 		indexStart := pos - 12 - indexSize
 		if indexStart < 12 {
 			return nil, ErrCorrupt
 		}
+		left := maxBlocks - nblocks
+		if indexSize > maxIndexSize(left) {
+			return nil, tooManyBlocks(maxBlocks)
+		}
 		idx, err := readIndex(ra, indexStart, indexSize)
 		if err != nil {
 			return nil, err
 		}
-		recs, err := parseIndex(idx)
+		recs, err := parseIndex(idx, left)
 		if err != nil {
+			if err == errTooManyRecords {
+				return nil, tooManyBlocks(maxBlocks)
+			}
 			return nil, err
 		}
+		nblocks += int64(len(recs))
 		var blocks int64
 		for _, r := range recs {
 			blocks += (r.unpadded + 3) &^ 3
@@ -120,21 +183,24 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 		if crc32.ChecksumIEEE(h[6:8]) != binary.LittleEndian.Uint32(h[8:]) || h[6] != f[8] || h[7] != f[9] {
 			return nil, ErrCorrupt
 		}
-		var ss []seekable.Segment
-		var ls []blockLoc
-		off := start + 12
-		for _, r := range recs {
+		// Streams are found last to first. Append this stream's blocks
+		// last to first too and reverse the whole list once at the end:
+		// prepending each stream would copy every block found so far,
+		// once per stream, which is quadratic on hostile input.
+		off := indexStart
+		for i := len(recs) - 1; i >= 0; i-- {
+			r := recs[i]
 			padded := (r.unpadded + 3) &^ 3
+			off -= padded
 			if r.uncompressed > 0 {
-				ss = append(ss, seekable.Segment{Off: off, Len: padded, UncLen: r.uncompressed})
-				ls = append(ls, blockLoc{off: off, size: padded, check: chk})
+				segs = append(segs, seekable.Segment{Off: off, Len: padded, UncLen: r.uncompressed})
+				locs = append(locs, blockLoc{off: off, size: padded, check: chk})
 			}
-			off += padded
 		}
-		segs = append(ss, segs...)
-		locs = append(ls, locs...)
 		pos = start
 	}
+	slices.Reverse(segs)
+	slices.Reverse(locs)
 	var unc int64
 	for i := range segs {
 		segs[i].UncOff = unc
@@ -151,6 +217,28 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 	}
 	return &SeekableReader{r: r}, nil
 }
+
+// maxIndexSize returns the largest index, in bytes, that can list n
+// records: the indicator and record count, two VLIs of at most 9 bytes per
+// record, padding and the CRC32.
+func maxIndexSize(n int64) int64 {
+	if n > (math.MaxInt64-32)/18 {
+		return math.MaxInt64
+	}
+	return 1 + 9 + 18*n + 3 + 4
+}
+
+func tooManyBlocks(max int64) error {
+	return fmt.Errorf("xz: file has more than %d blocks: %w", max, ErrTooLarge)
+}
+
+func tooManyStreams(max int64) error {
+	return fmt.Errorf("xz: file has more than %d streams: %w", max, ErrTooLarge)
+}
+
+// errTooManyRecords is parseIndex's report of an index over its record
+// limit.
+var errTooManyRecords = errors.New("xz: too many index records")
 
 // readIndex reads the n-byte index at off. The footer can claim up to
 // 2^34 bytes; the caller has checked that they fit in the file, and the
@@ -174,8 +262,10 @@ func readIndex(ra io.ReaderAt, off, n int64) ([]byte, error) {
 	return b, nil
 }
 
-// parseIndex parses a complete index, including its CRC32.
-func parseIndex(b []byte) ([]record, error) {
+// parseIndex parses a complete index, including its CRC32. An index of
+// more than max records gives errTooManyRecords before the records are
+// allocated.
+func parseIndex(b []byte, max int64) ([]record, error) {
 	if len(b) < 8 || b[0] != 0 {
 		return nil, ErrCorrupt
 	}
@@ -187,6 +277,9 @@ func parseIndex(b []byte) ([]record, error) {
 	n, k, err := readVLI(p)
 	if err != nil || n > uint64(len(p))/2 {
 		return nil, ErrCorrupt
+	}
+	if n > uint64(max) {
+		return nil, errTooManyRecords
 	}
 	p = p[k:]
 	recs := make([]record, n)

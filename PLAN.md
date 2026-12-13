@@ -2,6 +2,35 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
+## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
+
+1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).
+2. Then stop. Josh tests both on his real machines. No 1.1 work on radlib or radui starts until his notes arrive.
+3. After his notes, everyone works on 1.1.
+4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
+5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
+
+**1.1 status (2026-12-13, engineer-release for the lead):** Josh's notes arrived and 1.1 is under way (Josh, 2026-12-13
+9:20 AM CT: ship 1.1 today, fully stable). Waves 1 and 2, #205 (doc/markdown table padding cap) and the API-review
+renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0: #185 (windows/amd64 app/build step,
+needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
+needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
+
+## v1.2.0 (milestone v1.2.0)
+
+- #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
+  OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
+  confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+- #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
+  (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
+- sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
+  results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
+  `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
+  binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+- #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
+  `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
+  token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -3918,6 +3947,32 @@ Add a line here when a merge changes what a caller sees; the next release's note
 after v1.0.0: the lines for changes after v0.5.1 moved to `release/v1.0.0-notes.md` (2026-12-12), and the older
 lines had already shipped in `release/v0.5.0-notes.md` and `release/v0.5.1-notes.md`. Changes that merge after the
 v1.0.0 tag go here for v1.1.0.
+
+For v1.1.0 (folded into the draft `release/v1.1.0-notes.md` on 2026-12-13; API.md asks for visible behaviour changes
+and tightened default limits to be noted here):
+
+- encoding/toml (#160): `Decoder.Decode` refuses input over 32 MiB (`DefaultMaxBytes`, error wraps `ErrTooLarge`);
+  it had no limit. `SetMaxBytes(-1)` for none. Parse and Unmarshal stay unlimited.
+- compress/xz (#174): `NewSeekableReader` refuses more than 1,048,576 blocks or streams (`DefaultMaxBlocks`, error
+  wraps `ErrTooLarge`); it had no limit. `NewSeekableReaderOptions` with `MaxBlocks` higher or negative for more.
+- auth/jose (#159): `JWS.Verify` refuses a JSON JWS with more than 16 signatures (`DefaultMaxSignatures`, error
+  wraps `ErrTooLarge`). `VerifyOptions.MaxSignatures` raises it; negative means no limit.
+- net/ssh (#151): `Channel.Close` is local and wakes a blocked Read, Stderr read or Wait at once with
+  `net.ErrClosed`; after it Read returns `net.ErrClosed` (buffered data included) and Wait returns -1 and
+  `net.ErrClosed` unless an exit status already arrived. Call Wait before Close to get the status.
+- net/sse (#157): `Client.Stream` gives up after more than `MaxTooLargeRetries` (default 3) connections in a row that
+  end with `ErrTooLarge` and make no progress (no new event ID and, for a stream without IDs, no event delivered); it
+  reconnected forever before. A stream without IDs that delivers events never gives up. Negative means no limit.
+- net/httpcache (#150): after `Transport.Close`, `RoundTrip` returns `ErrClosed`.
+- app/build (#185): `Archive` sets file modes by role (0755 for the binary and executable files, 0644 otherwise), not
+  from disk.
+- compress/lzma (#186, 32-bit only): level 9 uses a 32 MiB dictionary; DictSize over 32 MiB is an error.
+- font/sfnt (#89): Parse and ReadInfo accept CFF2 fonts; Subset and doc/pdf LoadFont/AddFont refuse them with
+  `ErrUnsupported`.
+- sys/keyring, sys/notify (#196): no change by default; `CallTimeout` is opt-in.
+- doc/markdown (#205): a short GFM table row whose padding would take the document over 65,536 padded cells
+  (`DefaultMaxPaddedCells`) ends its table and becomes a paragraph; padding had no limit. `Options.MaxPaddedCells`
+  raises it; negative means no limit.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

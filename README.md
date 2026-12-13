@@ -147,7 +147,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/websocket` | WebSocket client and server (RFC 6455) with permessage-deflate (RFC 7692). `Dialer` handshakes over any `net/http` transport; `Upgrader` upgrades requests in any `net/http` handler (origin check, subprotocol choice, compression with or without context takeover). |
 | `net/sse` | Server-Sent Events: the `text/event-stream` parser exactly as the HTML Standard specifies, an EventSource-style `Client` that reconnects with `Last-Event-ID` and the server's retry delay, and a `Writer` for handlers. |
 | `net/cookiejar` | RFC 6265bis cookie jar: SameSite, `__Secure-`/`__Host-` prefixes, partitioned cookies (CHIPS), eviction limits, save and load. Implements `http.CookieJar`. |
-| `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
+| `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. Its package doc has the HTTP client recipe for applications (with `net/cookiejar`). |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
@@ -186,7 +186,7 @@ crawlers, sanitizers and tools that read web pages.
 | `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
 | `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
-| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. |
+| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. For an HTTP client use `net/http` with `net/httpcache` and `net/cookiejar` (recipe in the `net/httpcache` package doc). |
 
 ### intl
 
@@ -279,7 +279,7 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 
 | Package | What it does |
 |---|---|
-| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
+| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (CFF2 variable fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
 | `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
 | `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
@@ -358,8 +358,8 @@ containers or into the codecs works the same for every format.
 | `sys/dirs` | All | Standard directories: the whole XDG Base Directory specification (config, data, state, cache, runtime, the XDG_*_DIRS search lists, rules for invalid values), user folders from `user-dirs.dirs` (Desktop, Documents, Downloads, ...), macOS and Windows equivalents, and per-application helpers that add the name and search the lists (`FindConfig`). Only what the standard library lacks; `os.UserConfigDir` and `os.UserCacheDir` agree with it. |
 | `sys/fswatch` | Unix, others by polling | Watches files and directories for create, write, remove, rename and chmod. inotify on Linux (exact events, rename pairs, overflow reported); on macOS and the BSDs kqueue wakes a listing comparison, which also runs on a timer as the polling backend anywhere. Recursive watches. The kqueue backend is tested on macOS; on the BSDs it only compiles. |
 | `sys/keyring` | Unix, macOS | Secret Service client (GNOME Keyring, KWallet, KeePassXC): store, find and delete secrets by attributes, with `SetPassword`/`GetPassword` compatible with go-keyring and Python keyring. Secrets cross the bus encrypted (dh-ietf1024-sha256-aes128-cbc-pkcs7, plain only as libsecret's fallback or never with `RequireEncryption`); unlock and create prompts with dismissal and context timeouts; prompt results are accepted only from the service. On macOS, `Open` uses the login Keychain's generic passwords through Security.framework over `sys/ffi` (attributes limited to service and username; tested on macOS 27). No Windows backend. |
-| `sys/ffi` | macOS, Linux amd64 (Linux experimental, needs `sys/ffi/dynlink`) | **Experimental.** Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining or copying object arguments) for Go to read later, optionally calling a notify function such as one that posts an event to wake an AppKit loop; that covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
-| `sys/ffi/dynlink` | Linux amd64 | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Dynamic loader hook so `sys/ffi` can call C on Linux (for libvulkan.so.1); import it from GPU binaries only. |
+| `sys/ffi` | macOS, Linux amd64 and 386 (Linux experimental, needs `sys/ffi/dynlink`) | **Experimental.** Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining or copying object arguments) for Go to read later, optionally calling a notify function such as one that posts an event to wake an AppKit loop; that covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
+| `sys/ffi/dynlink` | Linux amd64 and 386 | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Dynamic loader hook so `sys/ffi` can call C on Linux (for libvulkan.so.1); import it from GPU binaries only. |
 | `sys/objc` | macOS | **Experimental.** Objective-C on top of `sys/ffi`: classes, selectors, `Send` with typed results (integers, BOOL, doubles, NSPoint/NSSize/NSRect), NSString/NSData/NSURL/NSArray helpers, autorelease pools, frameworks opened by name, C functions and globals (`CallFunc`, `Global`). Callback-free patterns: `Collector` (an NSMutableArray as the target or observer, `addObject:` as the selector, drained by the program) and `NoopBlock` for APIs that insist on a completion block. |
 | `sys/notify` | Linux/BSD, macOS | **Experimental.** Desktop notifications: title, body, icon or image, buttons, urgency, timeout, sound, category, replacing and withdrawing by ID, and an `Events` channel of clicks (with Wayland activation tokens) and closes. freedesktop.org Notifications (KDE, GNOME, dunst, mako), the Notification portal in Flatpak/Snap, UserNotifications in a macOS app bundle and AppleScript otherwise. |
 | `sys/tray` | Linux/BSD, macOS | **Experimental.** System tray icon with a menu: StatusNotifierItem with a com.canonical.dbusmenu menu (submenus, checkboxes and radio groups that toggle themselves, icons, disabled and hidden items), theme icons or images, tooltip, attention state, activate/secondary/scroll callbacks, re-registration when the panel restarts; NSStatusItem on macOS (callbacks through `Poll` on the main thread). |
@@ -1011,6 +1011,16 @@ package stops and returns an error instead.
   a header claiming a 4 GiB dictionary allocates nothing up front.
   **`compress/snappy`** rejects blocks whose header claims more than 22
   times their input (the format's maximum expansion) before allocating.
+  **`compress/xz`**'s `NewSeekableReader` refuses files whose indexes list
+  more than `DefaultMaxBlocks` (1,048,576) blocks, or that hold more than
+  that many streams, with `ErrTooLarge` before reading the index
+  (`NewSeekableReaderOptions` sets another limit; negative means none).
+  Before v1.1.0 there was no limit.
+- **`encoding/toml`**'s `Decoder.Decode` reads at most `DefaultMaxBytes`
+  (32 MiB) and refuses longer input with `ErrTooLarge`
+  (`Decoder.SetMaxBytes` sets another limit; negative means none). Before
+  v1.1.0 it read without limit. `Parse` and `Unmarshal` take a byte slice
+  the caller already holds and are not limited.
 - **`crypto/pkcs12`** requires a MAC (`ErrNoMAC`; `DecodeOptions.AllowNoMAC`
   opts out) and refuses key derivations over 10,000,000 iterations each or
   2,000,000 for the whole file, and files with over 1024 bags
@@ -1044,8 +1054,12 @@ package stops and returns an error instead.
 
 ## Known gaps
 
-- `font/sfnt`: no CFF2 outlines, no font variations. WOFF and WOFF2 are
-  unwrapped with `font/woff`.
+- `font/sfnt`: font variations only for CFF2 fonts (`Font.Instance`: CFF2
+  outlines and HVAR advances); TrueType variable fonts (`gvar`) draw their
+  default instance, and MVAR metrics, side bearings and kerning do not
+  vary; a font that declares more than 64 axes is treated as not
+  variable. CFF2 fonts cannot be subset, so `doc/pdf` cannot embed them. WOFF
+  and WOFF2 are unwrapped with `font/woff`.
 - `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
@@ -1100,6 +1114,7 @@ GOARCH=386 go test -short ./...
 ```
 
 Everything is checked on linux/amd64, tested with `GOARCH=386 go test -short`, and vetted for arm64 and darwin. 32-bit and 64-bit targets are supported.
+The 386 tests of `sys/ffi/dynlink` need 32-bit glibc with `/lib/ld-linux.so.2` (Debian/Ubuntu: `dpkg --add-architecture i386 && apt-get install libc6:i386`); without it they skip with that message.
 `-race` needs cgo and is not used.
 
 How each area was verified beyond its unit tests:
@@ -1138,7 +1153,7 @@ How each area was verified beyond its unit tests:
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
-| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. Subsets (both kinds) keep outlines and advances of the chosen glyphs identical and load in fontTools (`FONTTOOLS_PYTHON`); subsetting fuzzed. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. Subsets (both kinds) keep outlines and advances of the chosen glyphs identical and load in fontTools (`FONTTOOLS_PYTHON`); subsetting fuzzed. CFF2: every glyph of Noto Sans CJK JP (65,535 glyphs, converted to CFF2 by fontTools) matches its CFF original; a fontTools-built variable font matches HarfBuzz and fontTools at 8 weights, outlines and HVAR advances. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
 | `image/exif`, `image/jpegmeta` | Orientation transforms against the pixel order Pillow's `exif_transpose` gives on a 3x2 image; progressive, CMYK and JFIF files written by Pillow 13.0.0; an ICC profile split over three APP2 segments, in and out of order, and inconsistent chunk sets refused. Hostile EXIF (self-pointing IFDs, shared values, pointer floods) and JPEG headers (65535 x 65535) stay within their limits. Fuzzed. |

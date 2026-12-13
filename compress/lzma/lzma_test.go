@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
 
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
 	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
@@ -80,6 +82,12 @@ func corpus() map[string][]byte {
 func TestRoundTrip(t *testing.T) {
 	for name, data := range corpus() {
 		opts := []WriterOptions{{Level: 1}, {}, {Level: 9}, {Level: 3, DictSize: 4096}, {SetLCLPPB: true, LC: 0, LP: 2, PB: 0}}
+		if strconv.IntSize == 32 || testing.Short() {
+			// Level 9 asks for a 64 MiB dictionary, about 580 MiB of encoder
+			// memory: too much for a 32-bit address space (#186) and slow
+			// to allocate under -short. Same code paths with 8 MiB.
+			opts[2] = WriterOptions{Level: 9, DictSize: 8 << 20}
+		}
 		if testutil.RaceEnabled && len(data) > 1<<20 {
 			// Under -race the 3 MiB inputs at levels above 1 took over 6 of
 			// this package's 7 minutes (#143), so they run only at the
@@ -265,4 +273,29 @@ func FuzzRoundTrip(f *testing.F) {
 			t.Fatalf("level %d lzma2 %v: %v", opt.Level, two, err)
 		}
 	})
+}
+
+func TestDictLimit32(t *testing.T) {
+	_, _, err := (&WriterOptions{DictSize: 64 << 20}).resolve(false)
+	if strconv.IntSize == 32 {
+		if err == nil {
+			t.Fatal("64 MiB dictionary accepted on 32-bit")
+		}
+		p, _, err := (&WriterOptions{Level: 9}).resolve(false)
+		if err != nil || p.DictSize != maxDict32 {
+			t.Fatalf("level 9 on 32-bit: %v %d", err, p.DictSize)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The options check in internal/lzmaopt carries its own copy of the level
+// dictionary sizes; it must agree with the encoder's level table.
+func TestLevelDictMatchesLzmaopt(t *testing.T) {
+	for i := 1; i <= 9; i++ {
+		if levels[i].dict != lzmaopt.LevelDict[i] {
+			t.Errorf("level %d: dict %d here, %d in lzmaopt", i, levels[i].dict, lzmaopt.LevelDict[i])
+		}
+	}
 }

@@ -79,6 +79,9 @@ func TestWinRTOutParamsOnHeap(t *testing.T) {
 		return
 	}
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go")
+	if runtime.GOOS == "windows" {
+		gobin += ".exe"
+	}
 	if _, err := os.Stat(gobin); err != nil {
 		t.Skip("go tool not found:", err)
 	}

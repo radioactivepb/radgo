@@ -412,7 +412,11 @@ type ArchiveOptions struct {
 	// run.
 	Version string
 	// Files are added next to the binary (README, LICENSE), relative to
-	// the project root; they are inputs of the step.
+	// the project root; they are inputs of the step. In the archive the
+	// binary always has mode 0755; a file here has 0755 if it is
+	// executable on disk or starts with "#!" (a script), and 0644
+	// otherwise, so archives built on Windows, which has no executable
+	// bit, come out the same.
 	Files []string
 	// ModTime fixes every file time in the archives. Zero means
 	// [Builder.SourceDate].
@@ -450,7 +454,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 			for _, f := range o.Files {
 				files = append(files, r.Path(f))
 			}
-			return writeArchive(path(t), base(t), files, mtime)
+			return writeArchive(path(t), base(t), files, 1, mtime)
 		})
 	})
 	s.DependOn(exe).Key(appKey(o)).Inputs(o.Files...)
@@ -462,8 +466,9 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 }
 
 // writeArchive writes files (flat, by base name) under folder into a
-// zip or tar.gz at out, chosen by its extension.
-func writeArchive(out, folder string, files []string, mtime time.Time) error {
+// zip or tar.gz at out, chosen by its extension. The first nexec files are
+// programs; see archiveMode for the modes.
+func writeArchive(out, folder string, files []string, nexec int, mtime time.Time) error {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return err
 	}
@@ -472,16 +477,17 @@ func writeArchive(out, folder string, files []string, mtime time.Time) error {
 		return err
 	}
 	defer os.Remove(f.Name()) // no-op after the rename
-	var add func(name string, fi os.FileInfo, r io.Reader) error
+	var add func(name string, fi os.FileInfo, mode os.FileMode, r io.Reader) error
 	var finish func() error
 	if filepath.Ext(out) == ".zip" {
 		zw := zip.NewWriter(f)
-		add = func(name string, fi os.FileInfo, r io.Reader) error {
+		add = func(name string, fi os.FileInfo, mode os.FileMode, r io.Reader) error {
 			h, err := zip.FileInfoHeader(fi)
 			if err != nil {
 				return err
 			}
 			h.Name, h.Method = name, zip.Deflate
+			h.SetMode(mode)
 			if !mtime.IsZero() {
 				h.Modified = mtime
 			}
@@ -495,12 +501,13 @@ func writeArchive(out, folder string, files []string, mtime time.Time) error {
 	} else {
 		gz := gzip.NewWriter(f)
 		tw := tar.NewWriter(gz)
-		add = func(name string, fi os.FileInfo, r io.Reader) error {
+		add = func(name string, fi os.FileInfo, mode os.FileMode, r io.Reader) error {
 			h, err := tar.FileInfoHeader(fi, "")
 			if err != nil {
 				return err
 			}
 			h.Name, h.Format = name, tar.FormatPAX
+			h.Mode = int64(mode)
 			h.Uid, h.Gid, h.Uname, h.Gname = 0, 0, "", ""
 			h.AccessTime, h.ChangeTime = time.Time{}, time.Time{}
 			if !mtime.IsZero() {
@@ -514,7 +521,7 @@ func writeArchive(out, folder string, files []string, mtime time.Time) error {
 		}
 		finish = func() error { return errors.Join(tw.Close(), gz.Close()) }
 	}
-	for _, p := range files {
+	for i, p := range files {
 		if err := func() error {
 			in, err := os.Open(p)
 			if err != nil {
@@ -528,7 +535,11 @@ func writeArchive(out, folder string, files []string, mtime time.Time) error {
 			if !fi.Mode().IsRegular() {
 				return fmt.Errorf("archive: %s is not a regular file", p)
 			}
-			return add(folder+"/"+filepath.Base(p), fi, in)
+			mode, err := archiveMode(in, fi, i < nexec)
+			if err != nil {
+				return err
+			}
+			return add(folder+"/"+filepath.Base(p), fi, mode, in)
 		}(); err != nil {
 			f.Close()
 			return err
@@ -545,4 +556,26 @@ func writeArchive(out, folder string, files []string, mtime time.Time) error {
 		err = os.Rename(f.Name(), out)
 	}
 	return err
+}
+
+// archiveMode is the mode a file gets in an archive: 0755 for a program
+// (exe) or a file that is executable on disk or starts with "#!", 0644 for
+// anything else. It does not take the mode from disk as it is, because on
+// Windows no file has an executable bit (os.Stat gives 0666), so a Linux
+// or macOS binary archived there would not run once unpacked (#185), and
+// on other systems the umask would leak into the archive. f is left at its
+// start.
+func archiveMode(f *os.File, fi os.FileInfo, exe bool) (os.FileMode, error) {
+	if exe || fi.Mode().Perm()&0o111 != 0 {
+		return 0o755, nil
+	}
+	var magic [2]byte
+	n, _ := io.ReadFull(f, magic[:])
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	if n == 2 && string(magic[:]) == "#!" {
+		return 0o755, nil
+	}
+	return 0o644, nil
 }

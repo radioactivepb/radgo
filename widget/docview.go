@@ -319,7 +319,8 @@ func blockSame(a, b *Block) bool {
 		x, y := &a.Spans[i], &b.Spans[i]
 		if x.Text != y.Text || x.Style != y.Style || x.Size != y.Size || x.Scale != y.Scale ||
 			x.Color != y.Color || x.Muted != y.Muted || x.Background != y.Background ||
-			x.Underline != y.Underline || x.Strikethrough != y.Strikethrough || !anySame(x.Link, y.Link) {
+			x.Underline != y.Underline || x.Strikethrough != y.Strikethrough || x.Position != y.Position ||
+			!anySame(x.Link, y.Link) {
 			return false
 		}
 	}

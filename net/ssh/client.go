@@ -83,6 +83,12 @@ func (e *AuthError) Error() string {
 }
 
 // Client is an authenticated SSH connection.
+//
+// A Client fails as a whole on the first connection error, read or
+// write. After a failed write it closes the connection itself, since the
+// stream can no longer be trusted. Pending opens, requests, reads, writes
+// and waits on any of its channels then return the error, and every
+// later call returns an error without writing.
 type Client struct {
 	t        *transport
 	mu       sync.Mutex
@@ -178,10 +184,15 @@ func (c *Client) Info() HandshakeInfo { return c.t.info }
 // HostKey returns the server's host key blob.
 func (c *Client) HostKey() []byte { return c.t.hostKey }
 
-// Close closes the connection.
+// Close closes the connection. If a write had already failed, the
+// Client closed the connection itself (see Client) and Close returns nil.
 func (c *Client) Close() error {
 	c.t.write(buf{msgDisconnect}.u32(11).str("bye").str(""))
-	return c.t.conn.Close()
+	err := c.t.conn.Close()
+	if err != nil && errors.Is(err, net.ErrClosed) && c.t.writeErr() != nil {
+		return nil
+	}
+	return err
 }
 
 func (c *Client) authenticate() error {
@@ -427,6 +438,11 @@ func (c *Client) loop() {
 		if err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
+			}
+			if werr := c.t.writeErr(); werr != nil {
+				// A failed write closed the connection: report the
+				// cause, not the read error that followed.
+				err = werr
 			}
 			c.fail(err)
 			return

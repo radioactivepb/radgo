@@ -1,7 +1,5 @@
 package x11
 
-import "errors"
-
 // Requests and extensions for popup windows: placement (coordinates and
 // monitors), grabs, and input shapes.
 
@@ -102,89 +100,31 @@ func (c *Conn) UngrabPointer() error { return c.oneID(opUngrabPointer, 0) }
 // UngrabKeyboard releases a keyboard grab.
 func (c *Conn) UngrabKeyboard() error { return c.oneID(opUngrabKeyboard, 0) }
 
-// Monitor is a RandR monitor in root window coordinates.
-type Monitor struct {
-	X, Y    int16
-	W, H    uint16
-	Primary bool
-}
-
-// Monitors returns the RandR 1.5 monitors of the screen. It returns an
-// error when the server has no RandR 1.5.
-func (c *Conn) Monitors() ([]Monitor, error) {
-	x, err := c.QueryExtension("RANDR")
-	if err != nil {
-		return nil, err
-	}
-	if !x.Present {
-		return nil, errors.New("x11: no RandR")
-	}
-	var e enc
-	e.u32(1)
-	e.u32(5)
-	ck, err := c.sendReply(x.MajorOpcode, 0, e) // RRQueryVersion
-	if err != nil {
-		return nil, err
-	}
-	r, err := c.reply(ck)
-	if err != nil {
-		return nil, err
-	}
-	if major, minor := le.Uint32(r[8:]), le.Uint32(r[12:]); major < 1 || (major == 1 && minor < 5) {
-		return nil, errors.New("x11: RandR older than 1.5")
-	}
-	e = e[:0]
-	e.u32(c.Screen().Root)
-	e.u8(1) // active monitors only
-	e.pad(3)
-	ck, err = c.sendReply(x.MajorOpcode, 42, e) // RRGetMonitors
-	if err != nil {
-		return nil, err
-	}
-	if r, err = c.reply(ck); err != nil {
-		return nil, err
-	}
-	return parseMonitors(r)
-}
-
-func parseMonitors(r []byte) ([]Monitor, error) {
-	n := le.Uint32(r[12:])
-	var out []Monitor
-	b := r[32:]
-	for i := uint32(0); i < n; i++ {
-		if len(b) < 24 {
-			return nil, errors.New("x11: short RRGetMonitors reply")
-		}
-		outs := int(le.Uint16(b[6:]))
-		m := Monitor{X: int16(le.Uint16(b[8:])), Y: int16(le.Uint16(b[10:])),
-			W: le.Uint16(b[12:]), H: le.Uint16(b[14:]), Primary: b[4] != 0}
-		out = append(out, m)
-		if len(b) < 24+4*outs {
-			return nil, errors.New("x11: short RRGetMonitors reply")
-		}
-		b = b[24+4*outs:]
-	}
-	return out, nil
-}
-
 // ClearInputShape makes win's input region empty with the SHAPE
 // extension (1.1 or later), so pointer input falls through it. It
 // reports whether the server could do it.
+//
+// The version is asked once per connection; a failed query is asked
+// again next time.
 func (c *Conn) ClearInputShape(win uint32) bool {
 	x, err := c.QueryExtension("SHAPE")
-	if err != nil || !x.Present {
+	if err != nil || !x.Present || c.shapeInput < 0 {
 		return false
 	}
-	ck, err := c.sendReply(x.MajorOpcode, 0, nil) // ShapeQueryVersion
-	if err != nil {
-		return false
-	}
-	r, err := c.reply(ck)
-	if err != nil {
-		return false
-	}
-	if major, minor := le.Uint16(r[8:]), le.Uint16(r[10:]); major < 1 || (major == 1 && minor < 1) {
-		return false
+	if c.shapeInput == 0 {
+		ck, err := c.sendReply(x.MajorOpcode, 0, nil) // ShapeQueryVersion
+		if err != nil {
+			return false
+		}
+		r, err := c.reply(ck)
+		if err != nil {
+			return false
+		}
+		c.shapeInput = 1
+		if major, minor := le.Uint16(r[8:]), le.Uint16(r[10:]); major < 1 || (major == 1 && minor < 1) {
+			c.shapeInput = -1
+			return false
+		}
 	}
 	var e enc
 	e.u8(0) // ShapeSet

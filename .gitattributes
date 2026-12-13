@@ -1,0 +1,52 @@
+# Keep every checkout byte-identical on all platforms (Git for Windows with
+# core.autocrlf=true would otherwise rewrite testdata, goldens and sources).
+* text=auto eol=lf
+
+# Known binary formats (explicit, so detection never guesses).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.tif binary
+*.tiff binary
+*.ico binary
+*.icc binary
+*.pdf binary
+*.gz binary
+*.zst binary
+*.xz binary
+*.bz2 binary
+*.br binary
+*.lz4 binary
+*.lzma binary
+*.lzma2 binary
+*.sz binary
+*.snappy binary
+*.deflate64 binary
+*.ppmd binary
+*.7z binary
+*.zip binary
+*.raw binary
+*.bin binary
+*.dat binary
+*.obu binary
+*.db binary
+*.db-wal binary
+*.db-shm binary
+*.ttf binary
+*.otf binary
+*.ttc binary
+*.woff binary
+*.woff2 binary
+*.p12 binary
+*.xlsx binary
+*.docx binary
+*.odt binary
+*.ods binary
+*.epub binary
+*.webm binary
+*.mp4 binary
+*.ogg binary
+*.opus binary

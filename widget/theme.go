@@ -142,7 +142,9 @@ const (
 // NewTheme loads the system UI fonts (regular, bold and monospace) and
 // returns a theme with the given colors. Loading scans the font
 // directories, so make one theme and share it between Roots; switch
-// schemes with WithScheme, which keeps the fonts.
+// schemes with WithScheme, which keeps the fonts. s is the theme's
+// scheme; a Root following the desktop (Root.FollowSystem, on by
+// default) replaces it whenever the desktop states a preference.
 //
 // The error is text.Catalog.UI's: no regular UI font could be found or
 // parsed. A missing bold, italic or monospace font is not an error; the
@@ -165,6 +167,22 @@ func NewTheme(s Scheme) (*Theme, error) {
 	t.italic, _ = cat.UIItalic(400)
 	t.boldItalic, _ = cat.UIItalic(700)
 	return t, nil
+}
+
+// MustTheme is NewTheme for the built-in Light and Dark schemes, for
+// apps that cannot run without their UI font anyway: it returns the
+// theme and panics with NewTheme's error when no UI font could be found
+// or parsed. Use NewTheme to handle that error (for example, to fall back
+// to fonts of the app's own with NewThemeFonts).
+func MustTheme(s Scheme) *Theme {
+	return mustTheme(NewTheme(s))
+}
+
+func mustTheme(t *Theme, err error) *Theme {
+	if err != nil {
+		panic(err)
+	}
+	return t
 }
 
 // NewThemeFonts returns a theme using the given font fallback lists.

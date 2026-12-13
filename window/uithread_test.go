@@ -257,3 +257,30 @@ func TestEdgeColor(t *testing.T) {
 		t.Errorf("edgeColor(no pixels) = %#x", got)
 	}
 }
+
+// A UI thread whose teardown ran is unlocked before its goroutine ends,
+// so the runtime never has to terminate a locked thread (#85); one whose
+// teardown panicked stays locked and ends with its goroutine.
+func TestUIThreadStopClean(t *testing.T) {
+	f := newFakeWS()
+	f.t.stop(func() {})
+	if !f.t.clean {
+		t.Error("clean not set after a teardown that returned")
+	}
+
+	g := newFakeWS()
+	func() {
+		defer func() {
+			if v := recover(); v != "teardown" {
+				t.Errorf("recovered %v, want the teardown's panic", v)
+			}
+		}()
+		g.t.stop(func() { panic("teardown") })
+	}()
+	if g.t.clean {
+		t.Error("clean set after a teardown that panicked")
+	}
+	if !g.t.stopped {
+		t.Error("not stopped after a teardown that panicked")
+	}
+}

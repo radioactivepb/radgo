@@ -111,7 +111,8 @@ type winBackend struct {
 	closed   bool
 
 	ui    *uiThread
-	modal int // windows inside a size/move modal loop
+	modal int  // windows inside a size/move modal loop
+	com   bool // the UI thread holds a COM apartment (comInit)
 }
 
 type keyDown struct {
@@ -166,6 +167,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("window: message window: %w", err)
 	}
+	b.com = comInit() // for the file dialogs (#86); failure only makes them slower
 	b.msgWin = h
 	return b, nil
 }
@@ -194,6 +196,10 @@ func (b *winBackend) close() {
 		b.windows[0].close()
 	}
 	win32.DestroyWindow(b.msgWin)
+	if b.com {
+		b.com = false
+		comUninit()
+	}
 }
 
 // pump runs on the UI thread for the app's wait (b.ui.wait): it drains

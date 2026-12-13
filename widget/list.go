@@ -35,6 +35,9 @@ type RowState struct {
 // application moves its rows (MoveRows does it for a slice), and the
 // list selects the rows at their new place.
 //
+// In a right-to-left layout (Base.Direction) the scroll bar is at the
+// left, but rows are not mirrored yet (#27).
+//
 // Make one with NewList; the zero List is not usable.
 type List struct {
 	Base
@@ -49,6 +52,7 @@ type List struct {
 	PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
 	// Row, if set, returns the widget for row i. reuse is a widget made
 	// earlier for another row (or nil): update and return it to recycle.
+	// The row that holds the keyboard focus is never passed as reuse.
 	Row func(i int, reuse Widget) Widget
 	// Multi allows selecting several rows.
 	Multi bool
@@ -63,6 +67,12 @@ type List struct {
 	// first row) to Count() (after the last), in indices from before
 	// the move. Apply it with MoveRows.
 	OnMove func(rows []int, to int)
+
+	// Unexported hooks for wrappers such as ListOf, called before the
+	// exported callbacks so those stay free for the application.
+	activateHook func(i int) bool         // reports whether it handled it
+	moveHook     func(rows []int, to int) // the wrapper reorders its data
+	movedHook    func(rows []int, to int) // runs after the selection follows the move
 
 	selected  map[int]bool
 	cursor    int
@@ -109,6 +119,11 @@ func (l *List) SetCount(n int) {
 		}
 	}
 	l.cursor = min(l.cursor, max(0, l.count-1))
+	// Keep the scroll content in step so ScrollToRow before the next
+	// layout reveals against the new height (Arrange sets it again).
+	// After a shrink the offset may sit past the new maximum until then;
+	// Arrange re-clamps it, and every setOffset clamps too.
+	l.s.content.H = float64(l.count) * l.rowH()
 	l.Refresh()
 }
 
@@ -206,14 +221,46 @@ func (l *List) visible() (first, last int) {
 	return
 }
 
+// takeSpare returns a spare row widget for Row to rebind, or nil. It
+// never returns the row that holds the keyboard focus (a row that just
+// left the visible range in this pass, not yet detached): rebinding it
+// would leave the focus, and the composition of an input method, on a
+// field that now shows another row (#62 review 6157 S2). That row stays
+// spare, so it is detached like any row that leaves; the Root then
+// moves the focus to the list (or clears it when the list can't take it)
+// and ends the composition, and its commit goes to the row the field was
+// bound to.
+func (l *List) takeSpare() Widget {
+	for k := len(l.spare) - 1; k >= 0; k-- {
+		w := l.spare[k]
+		if l.root.focusWithin(w) {
+			continue
+		}
+		l.spare = append(l.spare[:k], l.spare[k+1:]...)
+		return w
+	}
+	return nil
+}
+
 // syncRows builds, recycles and places row widgets for the visible rows.
 func (l *List) syncRows() {
 	if l.Row == nil {
 		return
 	}
+	// A row dropped while its field is composing queues a commit (see
+	// Root.endComposition). Outside an event or layout pass it is
+	// delivered when this call returns, before a later call can bind
+	// the spare field to another row.
+	r := l.root
+	r.hold()
+	defer r.release()
 	first, last := l.visible()
+	focusRow := -1 // the row that holds the focus and scrolls out
 	for i, w := range l.rows {
 		if i < first || i >= last {
+			if r != nil && r.focusWithin(w) {
+				focusRow = i
+			}
 			delete(l.rows, i)
 			l.spare = append(l.spare, w)
 		}
@@ -223,15 +270,20 @@ func (l *List) syncRows() {
 	for i := first; i < last; i++ {
 		w, ok := l.rows[i]
 		if !ok {
-			var reuse Widget
-			if n := len(l.spare); n > 0 {
-				reuse = l.spare[n-1]
-				l.spare = l.spare[:n-1]
-			}
-			w = l.Row(i, reuse)
+			w = l.Row(i, l.takeSpare())
 			l.rows[i] = w
 		}
 		kids = append(kids, w)
+	}
+	// The row that holds the focus has scrolled out of view (takeSpare
+	// kept it unbound): the list takes the focus, so its arrow keys
+	// keep working, and its cursor goes to that row. The composition is
+	// committed into the row's field first (setFocus queues it). The
+	// outer widget takes it (a Tree embeds the List), and no ancestor
+	// scrolls: the user scrolled the list, not them.
+	if me := l.self; focusRow >= 0 && me != nil && canFocus(me, r) {
+		l.cursor, l.anchor = focusRow, focusRow
+		r.setFocusReveal(me, false)
 	}
 	changed := len(kids) != len(l.children)
 	for k := 0; !changed && k < len(kids); k++ {
@@ -417,8 +469,8 @@ func (l *List) Event(e Event) bool {
 			if (e.Button == window.ButtonLeft || !l.selected[i]) && !deferPick {
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 			}
-			if e.Clicks == 2 && e.Button == window.ButtonLeft && l.OnActivate != nil {
-				l.OnActivate(i)
+			if e.Clicks == 2 && e.Button == window.ButtonLeft {
+				l.activate(i)
 			}
 			return true
 		case PointerUp:
@@ -480,8 +532,7 @@ func (l *List) Event(e Event) bool {
 			}
 			return false
 		case window.KeyEnter, window.KeyKPEnter:
-			if l.OnActivate != nil && l.cursor < l.count {
-				l.OnActivate(l.cursor)
+			if l.cursor < l.count && l.activate(l.cursor) {
 				return true
 			}
 			return false
@@ -600,6 +651,20 @@ func (l *List) moveSelection(down bool) {
 	l.move(rows, to)
 }
 
+// activate calls the activate hook and OnActivate for row i and
+// reports whether either handled it.
+func (l *List) activate(i int) bool {
+	handled := false
+	if l.activateHook != nil {
+		handled = l.activateHook(i)
+	}
+	if l.OnActivate != nil {
+		l.OnActivate(i)
+		handled = true
+	}
+	return handled
+}
+
 // move reports a move to the application and selects the rows at their
 // new place.
 func (l *List) move(rows []int, to int) {
@@ -609,6 +674,9 @@ func (l *List) move(rows []int, to int) {
 	// A gap inside or at the edges of a contiguous block moves nothing.
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {
 		return
+	}
+	if l.moveHook != nil {
+		l.moveHook(rows, to)
 	}
 	if l.OnMove != nil {
 		l.OnMove(rows, to)
@@ -626,6 +694,9 @@ func (l *List) move(rows []int, to int) {
 	}
 	l.cursor, l.anchor = start, start
 	l.ScrollToRow(start)
+	if l.movedHook != nil {
+		l.movedHook(rows, to)
+	}
 	l.Refresh()
 	l.notify()
 }

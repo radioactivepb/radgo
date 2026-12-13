@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,9 @@ type selServer struct {
 	trickle      uint32
 	trickleDelay time.Duration
 	convTime     uint32 // the time of the last ConvertSelection
+	// children maps a window to its child under any point, for
+	// TranslateCoordinates (xdnd_test.go).
+	children map[uint32]uint32
 }
 
 func (f *selServer) atom(name string) uint32 {
@@ -92,6 +96,22 @@ func (f *selServer) serve(req []byte, seq uint16, w io.Writer) {
 		le.PutUint32(r[8:], f.atom(string(req[8:8+n])))
 		w.Write(r)
 	case opGetInputFocus:
+		w.Write(r)
+	case opGetAtomName:
+		a := le.Uint32(req[4:])
+		for name, x := range f.atoms {
+			if x == a {
+				le.PutUint16(r[8:], uint16(len(name)))
+				le.PutUint32(r[4:], uint32((len(name)+3)/4))
+				r = append(r, name...)
+				r = append(r, make([]byte, pad4(len(name)))...)
+				break
+			}
+		}
+		w.Write(r)
+	case opTranslateCoordinates:
+		r[1] = 1 // same screen
+		le.PutUint32(r[8:], f.children[le.Uint32(req[8:])])
 		w.Write(r)
 	case opChangeProperty:
 		win, prop, typ, format := le.Uint32(req[4:]), le.Uint32(req[8:]), le.Uint32(req[12:]), req[16]
@@ -564,6 +584,48 @@ func TestSelectionIncrRetry(t *testing.T) {
 	}
 }
 
+// TestSelectionIncrAbandonedSmall: a small request (TARGETS) on the
+// window and property of an abandoned INCR transfer ends that transfer,
+// so deleting the TARGETS answer gets no stale chunk written onto it.
+func TestSelectionIncrAbandonedSmall(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("y", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	const requestor, prop = 0x600001, 0x77
+	clip, utf, targets := f.A("CLIPBOARD"), f.A("UTF8_STRING"), f.A("TARGETS")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, prop))
+	s.Handle(propertyNotify(0, requestor, prop, 0, true)) // first chunk sent, then abandoned
+	f.requests(t, s)
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, targets, prop))
+	var answer uint32
+	var unselected bool
+	for _, r := range f.requests(t, s) {
+		switch r[0] {
+		case opChangeProperty:
+			answer = le.Uint32(r[12:])
+		case opChangeWindowAttributes:
+			unselected = le.Uint32(r[4:]) == requestor && le.Uint32(r[12:]) == 0
+		}
+	}
+	if answer != AtomAtom {
+		t.Fatalf("TARGETS answered with type %d", answer)
+	}
+	if len(s.out) != 0 || !unselected {
+		t.Errorf("old transfer still open: %d transfers, events unselected %v", len(s.out), unselected)
+	}
+	// The requestor reads and deletes the TARGETS answer.
+	if s.Handle(propertyNotify(0, requestor, prop, 0, true)) {
+		t.Error("delete of the TARGETS answer taken as a transfer step")
+	}
+	for _, r := range f.requests(t, s) {
+		if r[0] == opChangeProperty {
+			t.Fatalf("stale chunk of %d bytes written", le.Uint32(r[20:]))
+		}
+	}
+}
+
 // TestSelectionIncrGhost: an owner that announces a new value after every
 // delete but leaves none must not keep Get waiting.
 func TestSelectionIncrGhost(t *testing.T) {
@@ -631,6 +693,18 @@ func TestSelectionNotifyMatch(t *testing.T) {
 	if got, err := s.Get(false); err != nil || got != "fresh" {
 		t.Fatalf("Get = %q %v", got, err)
 	}
+
+	// An owner that answers with CurrentTime (0), against the ICCCM, is
+	// still heard; the answer must match on target and property.
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("UTF8_STRING"), Format: 8, Value: []byte("time 0")}
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, f.atom("STRING"), prop))
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, target, f.atom("OTHER")))
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, target, prop))
+	})
+	if got, err := s.Get(false); err != nil || got != "time 0" {
+		t.Fatalf("Get with a time-0 answer = %q %v", got, err)
+	}
 }
 
 func TestSelectionInvalidUTF8(t *testing.T) {
@@ -640,4 +714,335 @@ func TestSelectionInvalidUTF8(t *testing.T) {
 	if got, err := s.Get(false); err != nil || got != "a\uFFFDb" {
 		t.Fatalf("Get = %q %v", got, err)
 	}
+}
+
+// masks returns the event masks set by ChangeWindowAttributes requests
+// in rs, as window, mask pairs.
+func masks(rs [][]byte) [][2]uint32 {
+	var out [][2]uint32
+	for _, r := range rs {
+		if r[0] == opChangeWindowAttributes && le.Uint32(r[8:])&CWEventMask != 0 {
+			out = append(out, [2]uint32{le.Uint32(r[4:]), le.Uint32(r[12:])})
+		}
+	}
+	return out
+}
+
+// TestSelectionRefusesRoot: a request naming a root window as requestor
+// is refused, so the mask the backend set there for Xft.dpi stays (#69).
+func TestSelectionRefusesRoot(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	root := s.c.Screen().Root
+	s.Watch(root, PropertyChangeMask)
+	clip, utf, targets := f.A("CLIPBOARD"), f.A("UTF8_STRING"), f.A("TARGETS")
+	const prop = 0x77
+	for _, text := range []string{strings.Repeat("x", 2500), "short"} {
+		if err := s.Set(false, text); err != nil {
+			t.Fatal(err)
+		}
+		f.requests(t, s)
+		for _, target := range []uint32{utf, targets} {
+			s.Handle(event(EvSelectionRequest, 0, 0, s.win, root, clip, target, prop))
+			s.Handle(propertyNotify(0, root, prop, 0, true))
+		}
+		for _, r := range f.requests(t, s) {
+			switch r[0] {
+			case opChangeWindowAttributes, opChangeProperty:
+				t.Errorf("%d bytes: request %d on the root window", len(text), r[0])
+			case opSendEvent:
+				if p := le.Uint32(r[12+20:]); p != 0 {
+					t.Errorf("%d bytes: notify property %d, want None", len(text), p)
+				}
+			}
+		}
+		if len(s.out) != 0 {
+			t.Fatalf("%d bytes: transfer started to the root window", len(text))
+		}
+	}
+}
+
+// TestSelectionWatchedMask: a transfer to a window whose mask the rest
+// of the client relies on never sets that mask to 0. With
+// PropertyChangeMask already in it the mask is not touched; without, it
+// gains PropertyChangeMask and gets its own mask back at the end.
+func TestSelectionWatchedMask(t *testing.T) {
+	const prop = 0x77
+	for _, tc := range []struct {
+		name       string
+		mask       uint32
+		start, end [][2]uint32
+	}{
+		{"property change", PropertyChangeMask | StructureNotifyMask, nil, nil},
+		{"other events", StructureNotifyMask, [][2]uint32{{0x600001, StructureNotifyMask | PropertyChangeMask}}, [][2]uint32{{0x600001, StructureNotifyMask}}},
+		{"not watched", 0, [][2]uint32{{0x600001, PropertyChangeMask}}, [][2]uint32{{0x600001, 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, s := newSelServer(t)
+			s.Chunk = 1000
+			const win = 0x600001
+			if tc.mask != 0 {
+				s.Watch(win, tc.mask)
+			}
+			if err := s.Set(false, strings.Repeat("x", 2500)); err != nil {
+				t.Fatal(err)
+			}
+			f.requests(t, s)
+			clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+			s.Handle(event(EvSelectionRequest, 0, 0, s.win, win, clip, utf, prop))
+			if got := masks(f.requests(t, s)); !slices.Equal(got, tc.start) {
+				t.Errorf("start: masks %x, want %x", got, tc.start)
+			}
+			for range 4 { // three chunks and the empty end
+				s.Handle(propertyNotify(0, win, prop, 0, true))
+			}
+			if len(s.out) != 0 {
+				t.Fatal("transfer still running")
+			}
+			if got := masks(f.requests(t, s)); !slices.Equal(got, tc.end) {
+				t.Errorf("end: masks %x, want %x", got, tc.end)
+			}
+		})
+	}
+}
+
+// TestSelectionRefusedEndsTransfer: a refused request (unsupported
+// target) on the window and property of a running transfer ends it, so
+// a later delete there gets no stale chunk (#69 N2).
+func TestSelectionRefusedEndsTransfer(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("y", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	const requestor, prop = 0x600001, 0x77
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, prop))
+	s.Handle(propertyNotify(0, requestor, prop, 0, true)) // first chunk sent
+	f.requests(t, s)
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, f.A("image/png"), prop))
+	if len(s.out) != 0 {
+		t.Fatalf("%d transfers after the refused request", len(s.out))
+	}
+	if got := masks(f.requests(t, s)); !slices.Equal(got, [][2]uint32{{requestor, 0}}) {
+		t.Errorf("masks %x, want the requestor's cleared", got)
+	}
+	if s.Handle(propertyNotify(0, requestor, prop, 0, true)) {
+		t.Error("delete taken as a transfer step")
+	}
+	for _, r := range f.requests(t, s) {
+		if r[0] == opChangeProperty {
+			t.Fatalf("stale chunk of %d bytes written", le.Uint32(r[20:]))
+		}
+	}
+}
+
+// TestSelectionOutgoingCap: at most maxOutgoing INCR transfers run at
+// once; a new one ends the one that has gone longest without progress
+// (#69 N3).
+func TestSelectionOutgoingCap(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("y", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	const requestor = 0x600001
+	for i := range maxOutgoing {
+		s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, uint32(0x100+i)))
+	}
+	// Every transfer but the first makes progress, so the first is the
+	// most stalled.
+	for i := 1; i < maxOutgoing; i++ {
+		s.Handle(propertyNotify(0, requestor, uint32(0x100+i), 0, true))
+	}
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, 0x200))
+	if len(s.out) != maxOutgoing {
+		t.Fatalf("%d transfers, want %d", len(s.out), maxOutgoing)
+	}
+	if s.outgoing(requestor, 0x100) != nil {
+		t.Error("the most stalled transfer is still running")
+	}
+	if s.outgoing(requestor, 0x200) == nil {
+		t.Error("the new transfer did not start")
+	}
+	for _, m := range masks(f.requests(t, s)) {
+		if m[1] == 0 {
+			t.Error("requestor mask cleared while its other transfers run")
+		}
+	}
+}
+
+// TestSelectionCapFairness: a burst of requests from one window ends
+// only that window's transfers, never another app's paste that is
+// making progress (#69 review 6067 S1). The burst window's mask is set
+// once, not once per transfer (N2).
+func TestSelectionCapFairness(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	text := strings.Repeat("0123456789", 1000) // ten chunks
+	if err := s.Set(false, text); err != nil {
+		t.Fatal(err)
+	}
+	f.requests(t, s)
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	const legit, flood, prop = 0x600001, 0x700001, 0x77
+	var got []byte
+	step := func() {
+		t.Helper()
+		if !s.Handle(propertyNotify(0, legit, prop, 0, true)) {
+			t.Fatal("the legitimate transfer was ended")
+		}
+		for _, r := range f.requests(t, s) {
+			if r[0] == opChangeProperty && le.Uint32(r[4:]) == legit {
+				got = append(got, r[24:24+le.Uint32(r[20:])]...)
+			}
+		}
+	}
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, legit, clip, utf, prop))
+	f.requests(t, s) // the INCR marker
+	for range 5 {
+		step()
+	}
+	for i := range 2 * maxOutgoing {
+		s.Handle(event(EvSelectionRequest, 0, 0, s.win, flood, clip, utf, uint32(0x100+i)))
+	}
+	if len(s.out) != maxOutgoing {
+		t.Fatalf("%d transfers, want %d", len(s.out), maxOutgoing)
+	}
+	if s.outgoing(flood, 0x100+2*maxOutgoing-1) == nil {
+		t.Error("the newest request did not start")
+	}
+	if got := masks(f.requests(t, s)); !slices.Equal(got, [][2]uint32{{flood, PropertyChangeMask}}) {
+		t.Errorf("burst masks %x, want one for the flooding window", got)
+	}
+	for len(got) < len(text) {
+		step()
+	}
+	step() // the empty end
+	if string(got) != text {
+		t.Fatalf("pasted %d bytes, want %d", len(got), len(text))
+	}
+}
+
+// TestSelectionWatchAgain: a Watch call during a transfer with a mask
+// that lacks PropertyChangeMask adds it back, and the end of the
+// transfer restores the new mask (#69 review 6067 N1).
+func TestSelectionWatchAgain(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	const win, prop = 0x600001, 0x77
+	s.Watch(win, StructureNotifyMask)
+	if err := s.Set(false, strings.Repeat("x", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, win, clip, utf, prop))
+	f.requests(t, s)
+	s.Watch(win, ExposureMask)
+	if got, want := masks(f.requests(t, s)), [][2]uint32{{win, ExposureMask | PropertyChangeMask}}; !slices.Equal(got, want) {
+		t.Errorf("watch: masks %x, want %x", got, want)
+	}
+	for range 4 {
+		s.Handle(propertyNotify(0, win, prop, 0, true))
+	}
+	if got, want := masks(f.requests(t, s)), [][2]uint32{{win, ExposureMask}}; !slices.Equal(got, want) {
+		t.Errorf("end: masks %x, want %x", got, want)
+	}
+}
+
+// TestSelectionGetOneDeadline: an owner that answers each step just in
+// time (a refusal of UTF8_STRING, then INCR for STRING, then a byte
+// per step) is cut off at Limit from the start of Get, not at Timeout
+// per target plus Limit from the start of the INCR transfer (#60 item
+// 6).
+func TestSelectionGetOneDeadline(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Limit = 2 * s.Timeout
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	delay := s.Timeout * 3 / 4
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		time.Sleep(delay)
+		if target != AtomString {
+			w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, 0))
+			return
+		}
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("INCR"), Format: 32, Value: []byte{0, 0, 1, 0}}
+		f.trickle = prop
+		f.trickleDelay = s.Timeout / 3
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, prop))
+	})
+	incrBounded(t, s, s.Limit+s.Timeout/2)
+}
+
+// TestSelectionPump: while Get waits for an owner that never answers,
+// events other than selection business go to Pump; those it takes leave
+// the queue, the others stay for the app, in order.
+func TestSelectionPump(t *testing.T) {
+	f, s := newSelServer(t)
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		w.Write(event(EvKeyPress, seq))
+		w.Write(event(EvExpose, seq, 0x400009))
+		w.Write(event(EvSelectionClear, seq, 0, 0x123, f.atom("CLIPBOARD"))) // Handle's
+		w.Write(event(EvButtonPress, seq))
+	})
+	var pumped []uint8
+	s.Pump = func(ev []byte) bool {
+		pumped = append(pumped, Code(ev))
+		return Code(ev) == EvExpose
+	}
+	start := time.Now()
+	if _, err := s.Get(false); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("Get: %v, want ErrTimeout", err)
+	}
+	if d := time.Since(start); d > s.Timeout+s.Timeout/2 {
+		t.Errorf("Get took %v with Timeout %v", d, s.Timeout)
+	}
+	if !slices.Contains(pumped, EvExpose) || slices.Contains(pumped, EvSelectionClear) {
+		t.Errorf("pumped %v: want the Expose, and not the SelectionClear", pumped)
+	}
+	var left []uint8
+	for _, ev := range s.c.Events() {
+		left = append(left, Code(ev))
+	}
+	if !slices.Equal(left, []uint8{EvKeyPress, EvButtonPress}) {
+		t.Errorf("left queued %v, want KeyPress, ButtonPress", left)
+	}
+}
+
+// TestSelectionSharedText: answers and INCR transfers share the owned
+// text's bytes instead of copying it for each request (#60 item 5).
+func TestSelectionSharedText(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("ü", 1500)); err != nil {
+		t.Fatal(err)
+	}
+	clip, utf, mime := f.A("CLIPBOARD"), f.A("UTF8_STRING"), f.A("text/plain;charset=utf-8")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600001, clip, utf, 0x77))
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600002, clip, mime, 0x77))
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600003, clip, AtomString, 0x77))
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600004, clip, AtomString, 0x77))
+	if len(s.out) != 4 {
+		t.Fatalf("%d transfers, want 4", len(s.out))
+	}
+	own := &s.own[0]
+	if &s.out[0].data[0] != &own.data[0] || &s.out[1].data[0] != &own.data[0] {
+		t.Error("UTF-8 transfers copied the text")
+	}
+	if &s.out[2].data[0] != &s.out[3].data[0] || &s.out[2].data[0] != &own.latin1[0] {
+		t.Error("STRING transfers did not share one Latin-1 copy")
+	}
+	if string(s.out[2].data) != strings.Repeat("\xfc", 1500) {
+		t.Error("wrong Latin-1 text")
+	}
+	// A new Set leaves running transfers with the old text.
+	if err := s.Set(false, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if string(s.out[0].data) != strings.Repeat("ü", 1500) {
+		t.Error("running transfer changed by Set")
+	}
+	f.requests(t, s)
 }

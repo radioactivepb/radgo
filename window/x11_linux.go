@@ -27,13 +27,14 @@ import (
 // server is local and supports it (SHM 1.2, AttachFd), and with core
 // PutImage requests otherwise. The clipboard and primary selection are
 // ICCCM selections (internal/x11.Selections); popups are
-// override-redirect windows (x11popup_linux.go). Not yet done on X11:
-// input methods, drag and drop.
-
-// x11FrameInterval paces frames when nothing better is known: X11 core
-// has no frame callback, so a window becomes ready again this long after
-// its last frame was presented, once the server has taken the pixels.
-const x11FrameInterval = time.Second / 60
+// override-redirect windows (x11popup_linux.go); pointer buttons, motion
+// and smooth scrolling come from XInput 2 when the server has it
+// (x11input_linux.go). X11 core has no frame callback, so a window
+// becomes ready again one refresh period of its monitor after its last
+// frame was presented, once the server has taken the pixels
+// (x11monitor_linux.go). Drag and drop is XDND (x11dnd_linux.go). Input
+// methods are IBus over D-Bus, which also reaches Fcitx5
+// (x11ime_linux.go).
 
 type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
@@ -46,10 +47,15 @@ type x11Backend struct {
 	c      *x11.Conn
 	scr    *x11.Screen
 	visual x11.Visual
-	cmap   uint32 // colormap for a non-default visual, or 0
-	shm    *x11.Shm
+	cmap   uint32   // colormap for a non-default visual, or 0
+	shm    *x11.Shm // nil once MIT-SHM is off for new buffers
 	atoms  x11Atoms
 	scale  float64 // from Xft.dpi
+
+	// shmDone is MIT-SHM's ShmCompletion event code, or 0 when the
+	// extension was never used. It stays set after b.shm goes nil, since
+	// buffers attached before then keep sending ShmPutImage.
+	shmDone uint8
 
 	windows map[uint32]*x11Window
 
@@ -63,27 +69,46 @@ type x11Backend struct {
 
 	// Pointer.
 	ptrFocus *x11Window
+	// xi is XInput 2.1 or later, for smooth scrolling; nil without it,
+	// and then the wheel is buttons 4 to 7 (x11input_linux.go).
+	xi      *x11.XInput
+	xiPtr   uint16 // the client pointer, which popups grab by default
+	xiPress uint16 // the master of the latest XI2 button press, or 0
+	xiGrab  uint16 // the master grabbed for a popup
+	scroll  x11.Scroller
+	// xiQuery is xi.QueryDevice; tests replace it, since Xvfb's devices
+	// have no scroll valuators.
+	xiQuery func(id uint16) ([]x11.DeviceInfo, error)
 
-	cursorFont uint32
-	cursors    map[Cursor]uint32
+	cursorFont     uint32
+	cursorFontName string // "cursor"; tests set a missing one
+	noCursorFont   bool   // OpenFont of the cursor font failed
+	cursors        map[Cursor]uint32
 
 	// Popups, in the order they were opened.
 	popups   []*x11Window
 	patoms   x11PopupAtoms
 	argbCmap uint32
-	noRandR  bool
 	grabber  *x11Window // the popup holding the grab
 	ptrGrab  bool       // it holds the pointer
 	kbGrab   bool       // it holds the keyboard
 
+	// Monitors (x11monitor_linux.go). rr is nil without RandR 1.2;
+	// monitors is never empty; rootW and rootH are the root window's
+	// size; monDirty means the monitors must be read again.
+	rr           *x11.RandR
+	monitors     []x11.Monitor
+	rootW, rootH int
+	monDirty     bool
+
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.
-	sel     *x11.Selections
-	clip    [2]string
-	hasClip [2]bool
-	// clipOwner is the selection's owner when the app fell back to
-	// keeping clip itself; another owner since then makes it stale.
-	clipOwner [2]uint32
+	sel  *x11.Selections
+	clip x11Clip
+	// dnd is XDND drag and drop (x11dnd_linux.go); off without sel.
+	dnd x11Dnd
+	// ime is the input method connection and its state (x11ime_linux.go).
+	ime x11IMEState
 }
 
 type x11Window struct {
@@ -95,6 +120,18 @@ type x11Window struct {
 	pop   *x11Popup // nil for a top-level window
 	// orgX and orgY are the window's root position, as last seen.
 	orgX, orgY int
+	// rootX and rootY are a top-level's root position as read in the
+	// batch of its last ConfigureNotify, and mon the monitor it is on;
+	// geomDirty means it was configured since (x11monitor_linux.go).
+	rootX, rootY int
+	mon          x11.Monitor
+	geomDirty    bool
+	// rootFresh means topMoved has just read rootX and rootY, so the
+	// next findMonitor need not ask the server again. It is always used
+	// by the updateMonitors at the end of the same dispatch. The read is
+	// at least as new as every event in the batch, because the server
+	// answers requests in order.
+	rootFresh bool
 
 	pxW, pxH   int // window size in device pixels
 	minW, minH int // logical
@@ -118,6 +155,8 @@ type x11Window struct {
 	maximized bool
 	fullscr   bool
 	hidden    bool
+
+	tiSpec *TextInputSpec // the focused field, from EnableTextInput
 }
 
 type x11Buffer struct {
@@ -144,7 +183,7 @@ func newX11(a *App) (*x11Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, scale: 1}
+	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, cursorFontName: "cursor", scale: 1}
 	if err := b.init(); err != nil {
 		c.Close()
 		return nil, err
@@ -195,6 +234,9 @@ func (b *x11Backend) init() error {
 	if os.Getenv("RADUI_X11_NOSHM") != "" {
 		b.shm = nil
 	}
+	if b.shm != nil {
+		b.shmDone = b.shm.CompletionCode()
+	}
 	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
 		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
 		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID")
@@ -209,14 +251,23 @@ func (b *x11Backend) init() error {
 	if t, err := compose.Load(); err == nil {
 		b.compose = t.NewState()
 	}
-	// Xft.dpi lives on the root window; watch it for changes.
-	if err := c.ChangeWindowAttributes(b.scr.Root, x11.Values{{Bit: x11.CWEventMask, Val: x11.PropertyChangeMask}}); err != nil {
+	// Xft.dpi lives on the root window; watch it for changes, and the
+	// root's size and RRSetMonitor (a root ConfigureNotify) for the
+	// monitors.
+	const rootMask = x11.PropertyChangeMask | x11.StructureNotifyMask
+	if err := c.ChangeWindowAttributes(b.scr.Root, x11.Values{{Bit: x11.CWEventMask, Val: rootMask}}); err != nil {
 		return err
 	}
 	b.scale = b.readScale()
+	b.initRandR()
+	b.initXI()
 	if sel, err := x11.NewSelections(c); err == nil {
+		// A transfer to the root window must not touch the mask above.
+		sel.Watch(b.scr.Root, rootMask)
+		sel.Pump = b.pumpWaiting
 		b.sel = sel
 	}
+	b.initDnd()
 	return c.Sync()
 }
 
@@ -264,11 +315,21 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 		deadline = time.Now().Add(timeout)
 	}
 	for {
+		b.dndIdle()
+		b.imeResume()
 		t := timeout
 		if timeout > 0 {
 			t = max(time.Until(deadline), 0)
 		}
+		if len(b.app.queue) > 0 {
+			t = 0 // keys the input method held went local
+		}
 		if next, ok := b.nextReady(); ok {
+			if until := max(time.Until(next), 0); t < 0 || until < t {
+				t = until
+			}
+		}
+		if next, ok := b.dndDeadline(); ok {
 			if until := max(time.Until(next), 0); t < 0 || until < t {
 				t = until
 			}
@@ -277,6 +338,10 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 			return err
 		}
 		b.dispatch(b.c.Events())
+		b.imePump()
+		// After the dispatch: when the wait ran out, the timeout above
+		// was 0 and the source's messages queued meanwhile were read.
+		b.dropExpired()
 		b.pace()
 		b.app.takePosted()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
@@ -308,7 +373,7 @@ func (b *x11Backend) pace() {
 		b.sel.Expire(now)
 	}
 	for _, ww := range b.windows {
-		if buf := ww.buf; buf != nil && buf.busy && buf.checkIdle(b.c) {
+		if buf := ww.buf; buf != nil && buf.busy && ww.checkIdle() {
 			ww.flushExposed()
 		}
 		if !ww.frameWait {
@@ -335,6 +400,7 @@ func max64t(a, b time.Time) time.Time {
 func (b *x11Backend) wake() { b.c.Wake() }
 
 func (b *x11Backend) close() {
+	b.imeClose()
 	for _, cur := range b.cursors {
 		b.c.FreeCursor(cur)
 	}
@@ -348,42 +414,96 @@ func (b *x11Backend) close() {
 	b.c.Close()
 }
 
+// selections returns b.sel as an x11Selection, or nil without one.
+func (b *x11Backend) selections() x11Selection {
+	if b.sel == nil {
+		return nil
+	}
+	return b.sel
+}
+
 // setClipboard takes the clipboard or the primary selection; like the
 // Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
-	i := 0
-	if primary {
-		i = 1
-	}
-	if b.sel != nil && b.sel.Set(primary, text) == nil {
-		b.clip[i], b.hasClip[i] = "", false
-		return
-	}
-	b.clip[i], b.hasClip[i], b.clipOwner[i] = text, true, 0
-	if b.sel != nil {
-		b.clipOwner[i], _ = b.sel.Owner(primary)
-	}
+	b.clip.set(b.selections(), primary, text)
 }
 
-// clipboard returns the app's own text, or reads another app's, waiting
-// for it for at most a couple of seconds per step.
+// clipboard returns the app's own text, or reads another app's.
 func (b *x11Backend) clipboard(primary bool) (string, bool) {
+	return b.clip.get(b.selections(), primary)
+}
+
+// x11Selection is the part of *x11.Selections the clipboard uses.
+type x11Selection interface {
+	Set(primary bool, text string) error
+	Get(primary bool) (string, error)
+	Owner(primary bool) (uint32, error)
+	Window() uint32
+}
+
+// x11Clip keeps the clipboard (index 0) and primary selection (1) text
+// inside the app when this client could not take the selection.
+type x11Clip struct {
+	text [2]string
+	has  [2]bool
+	// owner is the selection's owner when the app fell back to keeping
+	// text itself (0, or our own selection window); another owner
+	// since then makes it stale.
+	owner [2]uint32
+}
+
+func (c *x11Clip) set(sel x11Selection, primary bool, text string) {
 	i := 0
 	if primary {
 		i = 1
 	}
-	if b.sel == nil {
-		return b.clip[i], b.hasClip[i]
-	}
-	if b.hasClip[i] {
-		// The text kept in the app holds until another client takes
-		// the selection.
-		if owner, err := b.sel.Owner(primary); err != nil || owner == b.clipOwner[i] {
-			return b.clip[i], true
+	c.text[i], c.has[i], c.owner[i] = "", false, 0
+	if sel != nil {
+		if sel.Set(primary, text) == nil {
+			return
 		}
-		b.clip[i], b.hasClip[i] = "", false
+		// Set failed. With another client owning the selection, the
+		// user's copy goes nowhere: reading the clipboard reads that
+		// owner, as every other app does. Keep the text only when
+		// nobody else owns it (or the owner can't be asked).
+		owner, err := sel.Owner(primary)
+		if err == nil && owner != 0 && owner != sel.Window() {
+			return
+		}
+		if err == nil {
+			c.owner[i] = owner
+		}
 	}
-	text, err := b.sel.Get(primary)
+	c.text[i], c.has[i] = text, true
+}
+
+// get returns the app's own text, or reads another app's. Reading
+// blocks the caller (x11.Selections.Get): at most Selections.Limit
+// (10 s) in all, reached only by an owner that keeps answering, and
+// Selections.Timeout (2 s) after the owner's last answer, so an owner
+// that never answers costs 2 s. Meanwhile the backend keeps answering
+// _NET_WM_PING, repainting exposed areas from the last frame and
+// serving other clients' selection requests (pumpWaiting); input and
+// other events wait for the next Poll.
+func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
+	i := 0
+	if primary {
+		i = 1
+	}
+	if sel == nil {
+		return c.text[i], c.has[i]
+	}
+	if c.has[i] {
+		// The text kept in the app holds until another client takes
+		// the selection. Our own selection window counts as no other
+		// client: when the owner query failed in set, c.owner is 0 even
+		// though we may still own the selection with older text.
+		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] || owner == sel.Window() {
+			return c.text[i], true
+		}
+		c.text[i], c.has[i] = "", false
+	}
+	text, err := sel.Get(primary)
 	return text, err == nil
 }
 
@@ -409,7 +529,8 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		{Bit: x11.CWBitGravity, Val: 1}, // NorthWest: keep the pixels on resize
 		{Bit: x11.CWEventMask, Val: x11.KeyPressMask | x11.KeyReleaseMask | x11.ButtonPressMask |
 			x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask |
-			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask},
+			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask |
+			x11.KeymapStateMask},
 	}
 	if b.cmap != 0 {
 		vals = append(vals, struct{ Bit, Val uint32 }{x11.CWColormap, b.cmap})
@@ -421,6 +542,8 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err := c.CreateGC(gc, id); err != nil {
 		return nil, err
 	}
+	b.selectXI(id)
+	b.dndAware(id)
 	ww.setTitle(o.Title)
 	class := o.AppID
 	if class == "" {
@@ -440,6 +563,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		return nil, err
 	}
 	b.windows[id] = ww
+	ww.findMonitor()
 	w.frameReady = true
 	fw, fh := w.FramebufferSize()
 	b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
@@ -567,7 +691,7 @@ func (ww *x11Window) framebuffer() (*gfx.Surface, error) {
 
 // waitIdle waits until the server has read the shared buffer.
 func (ww *x11Window) waitIdle() error {
-	for ww.buf != nil && ww.buf.busy && !ww.buf.checkIdle(ww.b.c) {
+	for !ww.checkIdle() {
 		if err := ww.b.c.Wait(time.Second); err != nil {
 			return err
 		}
@@ -578,11 +702,32 @@ func (ww *x11Window) waitIdle() error {
 
 // checkIdle clears busy once the server is past the last put, and
 // reports whether the buffer is idle.
-func (buf *x11Buffer) checkIdle(c *x11.Conn) bool {
-	if buf.busy && c.Done(buf.idle) {
-		buf.busy = false
+//
+// A put the server refused sends an error and no completion event, so
+// its pixels never reached the window and the next present must send
+// the whole buffer (#73). The completion event comes before the fence's
+// reply, so once the fence is done the event, if any, has been read; it
+// may still be queued, though, so queued events are dispatched first
+// (#58 N1), and only a put still busy after that counts as failed.
+func (ww *x11Window) checkIdle() bool {
+	buf := ww.buf
+	if buf == nil || !buf.busy {
+		return true
 	}
-	return !buf.busy
+	c := ww.b.c
+	if !c.Done(buf.idle) {
+		return false
+	}
+	if c.Pending() {
+		ww.b.dispatch(c.Events())
+	}
+	if buf.busy {
+		buf.busy = false
+		if ww.buf == buf {
+			ww.full = true
+		}
+	}
+	return true
 }
 
 // setIdle marks the buffer idle on its completion event.
@@ -683,7 +828,7 @@ func (ww *x11Window) present(damage []gfx.Rect) error {
 		}
 	}
 	ww.fence, ww.fenceDone, ww.frameWait = f, false, true
-	ww.readyAt = time.Now().Add(x11FrameInterval)
+	ww.readyAt = time.Now().Add(ww.frameInterval())
 	return ww.b.c.Flush()
 }
 
@@ -805,7 +950,10 @@ func (ww *x11Window) setCursor(c Cursor) {
 	ww.b.applyCursor(ww)
 }
 
-// The glyphs of the core "cursor" font for each Cursor.
+// The glyphs of the core "cursor" font for each Cursor: the XC_ names
+// of X11/cursorfont.h are in x11cursor_linux_test.go. CursorNotAllowed is
+// XC_circle, the font having no crossed circle. Cursor themes (Xcursor)
+// are issue #35.
 var x11CursorGlyphs = [...]uint16{
 	CursorDefault: 68, CursorText: 152, CursorPointer: 60, CursorCrosshair: 34,
 	CursorMove: 52, CursorWait: 150, CursorNotAllowed: 24, CursorResizeEW: 108,
@@ -824,11 +972,11 @@ func (b *x11Backend) applyCursor(ww *x11Window) {
 // makeCursor makes a cursor from the core cursor font, or an empty one
 // for CursorHidden. 0 (the parent's cursor) is the fallback.
 func (b *x11Backend) makeCursor(c Cursor) uint32 {
-	id, err := b.c.NewID()
-	if err != nil {
-		return 0
-	}
 	if c == CursorHidden {
+		id, err := b.c.NewID()
+		if err != nil {
+			return 0
+		}
 		pix, err1 := b.c.NewID()
 		gc, err2 := b.c.NewID()
 		if err1 != nil || err2 != nil {
@@ -842,7 +990,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		b.c.FreePixmap(pix)
 		return id
 	}
-	if int(c) >= len(x11CursorGlyphs) {
+	if int(c) >= len(x11CursorGlyphs) || b.noCursorFont {
 		return 0
 	}
 	if b.cursorFont == 0 {
@@ -850,19 +998,24 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		if err != nil {
 			return 0
 		}
-		b.c.OpenFont(f, "cursor")
+		// Without the font (a server with no core fonts) every glyph
+		// cursor would be a BadFont error: keep the parent's cursor, and
+		// do not ask again.
+		if b.c.OpenFont(f, b.cursorFontName) != nil {
+			b.noCursorFont = true
+			return 0
+		}
 		b.cursorFont = f
+	}
+	id, err := b.c.NewID()
+	if err != nil {
+		return 0
 	}
 	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
 	return id
 }
 
-func (ww *x11Window) pending() bool            { return ww.frameWait }
-func (ww *x11Window) acceptDrop(string)        {}
-func (ww *x11Window) textInput(*TextInputSpec) {}
-func (ww *x11Window) startDrag(map[string][]byte) bool {
-	return false
-}
+func (ww *x11Window) pending() bool { return ww.frameWait }
 
 // exportHandle names the window to the desktop portal.
 func (ww *x11Window) exportHandle() string { return "x11:" + strconv.FormatUint(uint64(ww.id), 16) }
@@ -887,24 +1040,28 @@ func (ww *x11Window) close() {
 	b.c.FreeGC(ww.gc)
 	b.c.DestroyWindow(ww.id)
 	delete(b.windows, ww.id)
+	b.dndClosed(ww)
+	b.imeClosed(ww)
 	b.c.Sync()
 }
 
 // --- events ---
 
 func (b *x11Backend) dispatch(evs [][]byte) {
+	defer b.updateMonitors()
+	defer b.dragUpdate() // once per batch, for the latest pointer position
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
 		if b.sel != nil && b.sel.Handle(ev) {
 			continue
 		}
-		if b.shm != nil && code == b.shm.CompletionCode() {
-			sc := x11.DecodeShmCompletion(ev)
-			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
-				ww.buf.setIdle(b.c)
-				ww.flushExposed()
-			}
+		if b.shmDone != 0 && code == b.shmDone {
+			b.shmCompletion(ev)
+			continue
+		}
+		if code == x11.EvKeymapNotify { // it has no window field
+			b.escKeymap(x11.DecodeKeymap(ev))
 			continue
 		}
 		if code == x11.EvMappingNotify {
@@ -920,12 +1077,18 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 		}
+		if b.xiEvent(ev) || b.monitorEvent(ev) || b.dndMessage(ev) {
+			continue
+		}
 		ww := b.windows[x11.EventWindow(ev)]
 		if ww == nil {
 			continue
 		}
-		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify && b.skipPointer(ww, code, x11.DecodeInput(ev)) {
-			continue
+		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify {
+			ie := x11.DecodeInput(ev)
+			if b.dndPointer(ww, code, ie) || b.skipPointer(ww, code, ie) {
+				continue
+			}
 		}
 		switch code {
 		case x11.EvKeyPress, x11.EvKeyRelease:
@@ -961,6 +1124,11 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ww.inside = true
 			b.ptrFocus = ww
 			b.applyCursor(ww)
+			// The pointer was elsewhere, or another client's grab (a
+			// menu of another app) had its events: the scroll valuators
+			// moved without us. Whatever the mode, since the app's own
+			// grab transitions were dropped by skipPointer above.
+			b.xiBaselines()
 			x, y := ww.pos(ie)
 			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
 		case x11.EvLeaveNotify:
@@ -980,6 +1148,8 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 					b.ptrFocus = nil
 				}
 			}
+		case x11.EvUnmapNotify:
+			b.dndUnmapped(ww)
 		case x11.EvFocusIn:
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
@@ -989,6 +1159,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				b.kbFocus = ww
 				ww.w.focused = true
 				b.app.push(FocusEvent{ww.w, true})
+				b.imeFocusIn(ww) // the context follows the focus back
 			}
 		case x11.EvFocusOut:
 			fe := x11.DecodeFocus(ev)
@@ -996,8 +1167,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 			if b.kbFocus == ww {
+				b.imeFocusOut(ww)
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
-					b.key(ww, kc, b.state, false, false)
+					b.keyLocal(ww, kc, b.state, false, false)
 				}
 				b.keysDown = b.keysDown[:0]
 				b.compose.Reset()
@@ -1007,18 +1179,14 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				b.dismissGrabbing() // the app lost the keyboard
 			}
 		case x11.EvExpose:
-			xe := x11.DecodeExpose(ev)
-			r := x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)}
-			if p := ww.pop; p != nil {
-				r.x, r.y = r.x+p.offX, r.y+p.offY
-			}
-			ww.expose(r)
+			ww.exposeEvent(ev)
 		case x11.EvConfigureNotify:
 			if ww.pop != nil {
 				continue // the app sizes its popups
 			}
 			ce := x11.DecodeConfigure(ev)
 			ww.resized(int(ce.W), int(ce.H))
+			ww.geomDirty = true
 			ww.topMoved()
 		case x11.EvPropertyNotify:
 			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState {
@@ -1033,11 +1201,75 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			case b.atoms.wmDeleteWindow:
 				b.app.push(CloseEvent{ww.w})
 			case b.atoms.netWMPing:
-				reply := x11.ClientMessage(b.scr.Root, cm.Type, cm.Data[:]...)
-				b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
+				b.pong(cm)
 			}
 		}
 	}
+}
+
+// shmCompletion handles MIT-SHM's completion event: the server is done
+// reading a buffer, so exposed areas waiting for it can be put back.
+func (b *x11Backend) shmCompletion(ev []byte) {
+	sc := x11.DecodeShmCompletion(ev)
+	if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
+		ww.buf.setIdle(b.c)
+		ww.flushExposed()
+	}
+}
+
+// exposeEvent puts back the area an Expose event names.
+func (ww *x11Window) exposeEvent(ev []byte) {
+	xe := x11.DecodeExpose(ev)
+	r := x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)}
+	if p := ww.pop; p != nil {
+		r.x, r.y = r.x+p.offX, r.y+p.offY
+	}
+	ww.expose(r)
+}
+
+// pong answers the window manager's _NET_WM_PING.
+func (b *x11Backend) pong(cm x11.ClientMessageEvent) {
+	reply := x11.ClientMessage(b.scr.Root, cm.Type, cm.Data[:]...)
+	b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
+}
+
+// pumpWaiting handles, while a clipboard Set or Get or the read of a
+// drop waits for another client (x11.Selections.Pump), the events that
+// keep the app looking alive and that need nothing from the app: Expose
+// (the last frame is put back from the buffer), MIT-SHM completions
+// (which let a deferred Expose through) and _NET_WM_PING (without an
+// answer the window manager marks the window as not responding). It
+// reports whether it took ev.
+//
+// It runs on the app's goroutine, inside App.Clipboard,
+// PrimarySelection, SetClipboard or SetPrimarySelection, possibly
+// between the app's Framebuffer and Present, and inside dispatch (a
+// Poll or Wait) while dropDrop reads a drop's data: it only sends
+// requests (no replies are awaited, as Conn.WaitEvent requires), pushes
+// no events, runs no app code and never reaches the selections again.
+// Everything else (input, ConfigureNotify, focus, properties, RandR)
+// stays queued in order and is dispatched by the next Poll, so the
+// app's view of its windows does not change under it while it waits.
+func (b *x11Backend) pumpWaiting(ev []byte) bool {
+	code := x11.Code(ev)
+	if b.shmDone != 0 && code == b.shmDone {
+		b.shmCompletion(ev)
+		return true
+	}
+	switch code {
+	case x11.EvExpose:
+		if ww := b.windows[x11.EventWindow(ev)]; ww != nil {
+			ww.exposeEvent(ev)
+			return true
+		}
+	case x11.EvClientMessage:
+		cm := x11.DecodeClientMessage(ev)
+		if b.windows[cm.Window] != nil && cm.Type == b.atoms.wmProtocols && cm.Format == 32 && cm.Data[0] == b.atoms.netWMPing {
+			b.pong(cm)
+			return true
+		}
+	}
+	return false
 }
 
 // resized handles a new window size in device pixels.
@@ -1068,19 +1300,7 @@ func (b *x11Backend) setScale(s float64) {
 	for _, ww := range b.windows {
 		wins = append(wins, ww)
 	}
-	depth := func(ww *x11Window) int {
-		d := 0
-		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
-			d++
-		}
-		return d
-	}
-	slices.SortFunc(wins, func(a, b *x11Window) int {
-		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.id, b.id)
-	})
+	x11ParentsFirst(wins)
 	for _, ww := range wins {
 		w := ww.w
 		w.scale = s
@@ -1095,6 +1315,26 @@ func (b *x11Backend) setScale(s float64) {
 		w.frameReady = true
 		ww.sendSizeHints()
 	}
+}
+
+// x11ParentsFirst sorts windows so that each popup comes after its
+// parent: by popup depth (top-levels first), then by id for a stable
+// order. Ids rise with creation today, so they would put parents first
+// too; depth keeps the order right whatever way ids are given out.
+func x11ParentsFirst(wins []*x11Window) {
+	depth := func(ww *x11Window) int {
+		d := 0
+		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
+			d++
+		}
+		return d
+	}
+	slices.SortFunc(wins, func(a, b *x11Window) int {
+		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
 }
 
 func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
@@ -1148,6 +1388,7 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	}
 	if pressed {
 		ww.held = append(ww.held, btn)
+		b.dndPress(ww, ie)
 	} else {
 		found := false
 		for i, h := range ww.held {
@@ -1217,8 +1458,33 @@ func (b *x11Backend) routeRelease(from *x11Window, ie x11.InputEvent, btn Button
 	}
 }
 
-// key reports a key and, for presses, the text it types.
+// key reports a key and, for presses, the text it types: through the
+// input method when the window's field has one (x11ime_linux.go), else
+// at once with keyLocal.
 func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
+	if d := b.dnd.out; pressed && d != nil && !d.released && b.keys.base(kc, state) == 0xff1b {
+		b.dragCancel() // Escape ends the app's drag; the key is not reported
+		b.dnd.escKey = kc
+		return
+	}
+	if kc == b.dnd.escKey && kc != 0 {
+		// That Escape's auto-repeat presses and its release are not
+		// reported either (the press never got into keysDown, so a
+		// repeat would look like a new press).
+		if !pressed {
+			b.dnd.escKey = 0
+		}
+		return
+	}
+	if b.imeKey(ww, kc, state, pressed, repeat) {
+		return
+	}
+	b.keyLocal(ww, kc, state, pressed, repeat)
+}
+
+// keyLocal reports a key through the core keymap and Compose: the path
+// of every key with no input method, and of keys it does not take.
+func (b *x11Backend) keyLocal(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
 	if !repeat {
 		down := false
 		for i, k := range b.keysDown {

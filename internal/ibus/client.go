@@ -25,7 +25,8 @@ const (
 // The other state bits are the X modifier bits.
 const ReleaseMask = 1 << 30
 
-// Limits. Reaching any of them ends the connection.
+// Limits. Reaching queueLen, maxPending or maxInbox ends the connection. A message
+// over 64 KiB or a text over MaxText is dropped and the connection stays.
 const (
 	queueLen   = 64       // calls waiting for the writer
 	maxPending = 256      // calls sent and not answered

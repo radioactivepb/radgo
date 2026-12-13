@@ -890,12 +890,12 @@ if errors.Is(err, instance.ErrRunning) {
 }
 
 // Notifications with a button.
-n, _ := notify.New(notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
+n, _ := notify.New(&notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
 id, _ := n.Send(ctx, notify.Notification{Title: "Done", Body: "report.pdf is ready",
 	Actions: []notify.Action{{ID: "open", Label: "Open"}}})
 
 // A tray icon.
-t, _ := tray.New(tray.Options{ID: "org.example.App", Icon: "mail-unread", Tooltip: "Example",
+t, _ := tray.New(&tray.Options{ID: "org.example.App", Icon: "mail-unread", Tooltip: "Example",
 	Menu: []*tray.MenuItem{{Label: "Quit", OnClick: quit}}})
 
 // A global shortcut, deep links, start at login.

@@ -63,7 +63,7 @@ func TestSNI(t *testing.T) {
 	clicks := make(chan string, 8)
 	toggles := make(chan bool, 8)
 	activated := make(chan bool, 1)
-	tr, err := New(Options{
+	tr, err := New(&Options{
 		ID: "org.example.Test", Title: "Test", Icon: "mail-unread", Image: img, Tooltip: "tip",
 		OnActivate: func() { activated <- true },
 		Menu: []*MenuItem{
@@ -180,7 +180,7 @@ func TestSNI(t *testing.T) {
 func TestReregister(t *testing.T) {
 	startBus(t)
 	host, reg := startWatcher(t)
-	tr, err := New(Options{ID: "x", Icon: "y"})
+	tr, err := New(&Options{ID: "x", Icon: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestReregister(t *testing.T) {
 
 func TestNoWatcher(t *testing.T) {
 	startBus(t)
-	if _, err := New(Options{ID: "x"}); err != ErrUnavailable {
+	if _, err := New(&Options{ID: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
 	}
 }

@@ -10,6 +10,12 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
 5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
 
+**1.1 status (2026-12-13, engineer-release for the lead):** Josh's notes arrived and 1.1 is under way (Josh, 2026-12-13
+9:20 AM CT: ship 1.1 today, fully stable). Waves 1 and 2 are merged (main cbc99a7). Open on milestone v1.1.0: #205
+(doc/markdown table cap, being fixed), #185 (windows/amd64 app/build step, needs Josh's Windows run) and #50
+(real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
+needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -3926,6 +3932,30 @@ Add a line here when a merge changes what a caller sees; the next release's note
 after v1.0.0: the lines for changes after v0.5.1 moved to `release/v1.0.0-notes.md` (2026-12-12), and the older
 lines had already shipped in `release/v0.5.0-notes.md` and `release/v0.5.1-notes.md`. Changes that merge after the
 v1.0.0 tag go here for v1.1.0.
+
+For v1.1.0 (folded into the draft `release/v1.1.0-notes.md` on 2026-12-13; API.md asks for visible behaviour changes
+and tightened default limits to be noted here):
+
+- encoding/toml (#160): `Decoder.Decode` refuses input over 32 MiB (`DefaultMaxBytes`, error wraps `ErrTooLarge`);
+  it had no limit. `SetMaxBytes(-1)` for none. Parse and Unmarshal stay unlimited.
+- compress/xz (#174): `NewSeekableReader` refuses more than 1,048,576 blocks or streams (`DefaultMaxBlocks`, error
+  wraps `ErrTooLarge`); it had no limit. `NewSeekableReaderOptions` with `MaxBlocks` higher or negative for more.
+- auth/jose (#159): `JWS.Verify` refuses a JSON JWS with more than 16 signatures (`DefaultMaxSignatures`, error
+  wraps `ErrTooLarge`). `VerifyOptions.MaxSignatures` raises it; negative means no limit.
+- net/ssh (#151): `Channel.Close` is local and wakes a blocked Read, Stderr read or Wait at once with
+  `net.ErrClosed`; after it Read returns `net.ErrClosed` (buffered data included) and Wait returns -1 and
+  `net.ErrClosed` unless an exit status already arrived. Call Wait before Close to get the status.
+- net/sse (#157): `Client.Stream` gives up after more than `MaxTooLargeRetries` (default 3) connections in a row that
+  end with `ErrTooLarge` and make no progress (no new event ID and, for a stream without IDs, no event delivered); it
+  reconnected forever before. A stream without IDs that delivers events never gives up. Negative means no limit.
+- net/httpcache (#150): after `Transport.Close`, `RoundTrip` returns `ErrClosed`.
+- app/build (#185): `Archive` sets file modes by role (0755 for the binary and executable files, 0644 otherwise), not
+  from disk.
+- compress/lzma (#186, 32-bit only): level 9 uses a 32 MiB dictionary; DictSize over 32 MiB is an error.
+- font/sfnt (#89): Parse and ReadInfo accept CFF2 fonts; Subset and doc/pdf LoadFont/AddFont refuse them with
+  `ErrUnsupported`.
+- sys/keyring, sys/notify (#196): no change by default; `CallTimeout` is opt-in.
+- TODO (#205): add the doc/markdown table-cap line when the fix merges.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

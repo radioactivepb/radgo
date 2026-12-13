@@ -21,6 +21,11 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
   OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+- #208 net/ssh: the first transport write error fails the whole Client and closes the conn; pending and later calls
+  return that error (a server *DisconnectError read first is kept). Behaviour changes: any write error fails the
+  Client, including a timeout from the caller's own conn deadline; a second Close (or Close after the Client closed
+  the conn) returns nil instead of "use of closed network connection"; NewClient/NewClientContext may close the
+  caller's conn on a failed handshake or auth write (closing it again is safe). Branch fix/208-ssh-write-fail.
 - #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
   (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
 - sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct

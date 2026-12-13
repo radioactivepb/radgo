@@ -159,3 +159,85 @@ func TestOpenSessionWriteFailureFailsClient(t *testing.T) {
 	waitFailed(t, c, s)
 	checkFailFast(t, c, fc, ch)
 }
+
+// TestWriteFailureKeepsDisconnectError (#208 review): when the server's
+// DISCONNECT is read after a write already failed, the Client reports
+// the *DisconnectError, not the write error.
+func TestWriteFailureKeepsDisconnectError(t *testing.T) {
+	c, s, _ := newFailClient(t)
+	// A write failed (for example EPIPE on a background write racing the
+	// server's close) but the DISCONNECT is still buffered for the reader.
+	c.t.werrMu.Lock()
+	c.t.werr = errTestWrite
+	c.t.werrMu.Unlock()
+	s.send(t, buf{msgDisconnect}.u32(11).str("going away").str(""))
+	s.conn.Close()
+	recv(t, c.done, "client loop")
+	c.mu.Lock()
+	err := c.err
+	c.mu.Unlock()
+	var de *DisconnectError
+	if !errors.As(err, &de) || de.Reason != 11 || de.Message != "going away" {
+		t.Fatalf("Client.err = %v, want *DisconnectError reason 11", err)
+	}
+	if _, err := c.OpenSession(); !errors.As(err, &de) {
+		t.Fatalf("OpenSession after DISCONNECT: err = %v, want *DisconnectError", err)
+	}
+}
+
+// newTCPFailClient is newFailClient over a TCP loopback conn, whose
+// second Close reports net.ErrClosed (net.Pipe's returns nil).
+func newTCPFailClient(t *testing.T) (*Client, *failConn) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("no TCP loopback: %v", err)
+	}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		sv, _ := ln.Accept()
+		accepted <- sv
+	}()
+	cl, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cl.Close() })
+	sv := recv(t, accepted, "accept")
+	if sv == nil {
+		t.Fatal("accept failed")
+	}
+	t.Cleanup(func() { sv.Close() })
+	fc := &failConn{Conn: cl}
+	c := &Client{t: &transport{conn: fc, br: bufio.NewReader(fc), rc: plainCipher{}, wc: plainCipher{}},
+		chans: map[uint32]*Channel{}, done: make(chan struct{}), globalCh: make(chan []byte, 1)}
+	go c.loop()
+	return c, fc
+}
+
+// TestCloseAfterWriteFailureTCP (#208 review): after a failed write closed
+// a real TCP conn, Close returns nil, not "use of closed network
+// connection".
+func TestCloseAfterWriteFailureTCP(t *testing.T) {
+	c, fc := newTCPFailClient(t)
+	fc.fail.Store(true)
+	wantWriteErr(t, "write", c.t.write([]byte{msgIgnore}))
+	recv(t, c.done, "client loop")
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close after write failure: %v", err)
+	}
+}
+
+// TestCloseTwiceTCP (#208 review): a second Close on a real TCP conn
+// returns nil.
+func TestCloseTwiceTCP(t *testing.T) {
+	c, _ := newTCPFailClient(t)
+	if err := c.Close(); err != nil {
+		t.Fatalf("first Close: %v", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	recv(t, c.done, "client loop")
+}

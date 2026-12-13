@@ -87,7 +87,9 @@ func (t *transport) writeLocked(p []byte) error {
 	t.wseq++
 	if err != nil {
 		t.werrMu.Lock()
-		t.werr = err
+		if t.werr == nil {
+			t.werr = err
+		}
 		t.werrMu.Unlock()
 		t.conn.Close()
 	}

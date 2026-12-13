@@ -136,7 +136,8 @@ const CacheStatusName = "radlib"
 type Transport struct {
 	// Base sends requests to the network. Default http.DefaultTransport.
 	Base http.RoundTripper
-	// Store holds entries. Default a 64 MiB MemoryStore.
+	// Store holds entries. Default a 64 MiB MemoryStore. Close closes a
+	// Store that is an io.Closer (see Close before sharing one).
 	Store Store
 	// MaxEntryBytes is the largest body stored, in bytes. Zero means the
 	// default, 8 MiB. A larger response is passed through without being
@@ -258,6 +259,11 @@ var ErrClosed = errors.New("httpcache: Transport closed")
 // so a DiskStore keeps its entries for the next run. Close is safe to
 // call more than once and concurrently with RoundTrip; later calls return
 // nil.
+//
+// Do not share a Store that has a Close method between Transports:
+// closing one Transport closes the Store under the others. To share one,
+// wrap it in a Store without a Close method and close it yourself after
+// the last Transport.
 func (t *Transport) Close() error {
 	t.init()
 	t.closeMu.Lock()

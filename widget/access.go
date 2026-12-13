@@ -866,6 +866,9 @@ func (m *menu) AccessRequest(key int, r a11y.Request) bool {
 
 // Access describes the MenuBar to assistive technology (Accessible).
 func (b *MenuBar) Access(c *AccessContext) {
+	if b.native {
+		return // the system menu bar is described by the system
+	}
 	c.Node.Role = a11y.RoleMenuBar
 	for i, title := range b.titles {
 		var x0, x1 float64
@@ -887,6 +890,9 @@ func (b *MenuBar) Access(c *AccessContext) {
 
 // AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessActor).
 func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
+	if b.native {
+		return false
+	}
 	if key >= 0 && key < len(b.titles) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
 		b.openMenu(key)
 		return true

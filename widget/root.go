@@ -298,6 +298,8 @@ type Root struct {
 	dropTarget Widget
 	dropMime   string
 
+	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
+
 	// OnKey sees key events no widget consumed. Return true to stop
 	// the default handling (menu bar shortcuts, then Tab moves focus,
 	// Escape dismisses a layer).
@@ -857,6 +859,9 @@ func (r *Root) forget(w Widget) {
 			break
 		}
 	}
+	if b, ok := w.(*MenuBar); ok {
+		r.removeMenuBar(b)
+	}
 }
 
 func (r *Root) hiddenChanged(w Widget) {
@@ -1336,6 +1341,7 @@ func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.syncMenu()
 	pending := r.host.FramePending()
 	if !pending {
 		r.runAnims(now)
@@ -1712,6 +1718,10 @@ func (r *Root) Handle(ev window.Event) {
 		r.following = r.FollowSystem
 		if r.FollowSystem {
 			r.followAppearance(e)
+		}
+	case window.MenuEvent:
+		if !r.menuChosen(e) && r.OnEvent != nil {
+			r.OnEvent(e)
 		}
 	case window.FileDialogEvent:
 		if done := r.dialogs[e.ID]; done != nil {

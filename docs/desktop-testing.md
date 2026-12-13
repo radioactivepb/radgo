@@ -581,6 +581,9 @@ not failures:
 
 - Frameworks that only offer XIM (uim, SCIM, Hime, gcin, nimf, kinput2) are not
   supported on X11: dead keys and Compose work, composition does not.
+- A session with no window manager gets no input method on X11: the window never gets
+  the keyboard focus event the input method follows (#47 comment 6585 N1). Keys, dead
+  keys and Compose work.
 
 91. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
     `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.

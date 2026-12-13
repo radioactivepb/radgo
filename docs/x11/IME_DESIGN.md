@@ -8,7 +8,8 @@ Authors: engineer-senior (Fable 5.2), 2026-12-12, first version (comment 6462);
 engineer-senior (Opus 5.5), 2026-12-12, revised for the review in comment 6519 (the
 finding each change answers is named in brackets, for example [B1]); engineer-senior
 (Opus 5.5), 2026-12-13, slice 2 and review 6532's S4 to S6 and N4 (marked [6532 S4]),
-then review 6544's B1, S1 to S3, N1 to N3 and N5 (marked [6544 B1]).
+then review 6544's B1, S1 to S3, N1 to N3 and N5 (marked [6544 B1]); engineer-senior
+(Fable 5.2), 2026-12-13, review 6585's B1, S1, S2, N1 and N3 (marked [6585 B1]).
 
 ## 1. Goal
 
@@ -225,16 +226,30 @@ route, and would have needed a radlib release.
   release (which today's `keysDown` handling drops, since it saw no press).
 - One key is outstanding at a time. Later keys of that window wait in a FIFO, unsent,
   so keys and text keep their order. Pointer events are not held.
-- A key is also held, unsent, while the app has events it has not handled yet: when
-  handling an answer pushed anything (the key's local path, an `IMEEvent`, a forwarded
-  key), and when a key comes in the same batch of X events as something pushed before
-  it (a click, a `FocusEvent`). It is offered when the app is back in `wait`, at its
-  top, before it blocks (and `wait` does not block while that leaves events for the
-  app). So every `EnableTextInput` and `DisableTextInput` the app made in answer to
-  the key in front is in effect: rollover typing of Tab or Return into the next key
-  (Tab down, p down, Tab up, p up, with a password field enabled on Tab) never sends
-  the password key [6544 B1]. With no connection, waiting keys run the local path at
-  once.
+- A key that could be offered is also held, unsent, until the app has handled the
+  events pushed before it: when handling an answer pushed anything (the key's local
+  path, an `IMEEvent`, a forwarded key), and when a key is read after something
+  pushed before it (a click, a `FocusEvent`). It is offered when the app is back in
+  `wait`, at its top, before it blocks. So every `EnableTextInput` and
+  `DisableTextInput` the app made in answer to the key in front is in effect:
+  rollover typing of Tab or Return into the next key (Tab down, p down, Tab up, p up,
+  with a password field enabled on Tab) never sends the password key [6544 B1]. With
+  no connection, waiting keys run the local path at once.
+- "Handled" is counted, not read off the app's queue: `App` counts the events pushed
+  and the events handled, a held key records the pushed count, and it is offered once
+  the handled count has reached it. An event counts as handled when the app comes
+  back to `Poll` after it was given it. So events that come after the key (an app
+  that posts an event to itself from every turn of its loop, a terminal with
+  streaming output) do not hold it [6585 B1], and a key read while the app draws in
+  answer to an event (`Framebuffer` and `Present` read X events) waits until the app
+  is done with that event, whether it draws in its handler or after its loop over the
+  events, so a password field enabled after drawing is in effect [6585 S1]. A loop
+  run inside a handler gets its keys too: polling again counts the events given
+  before as handled.
+- A key that could not be offered now (no field, a password field, the context
+  elsewhere) is held only behind a key that is out or waiting. Otherwise it runs the
+  local path at once, in the order it was typed among the other events; that can
+  never send a password key [6585 B1].
 - "Handled": no `KeyEvent`, no `TextEvent`. "Not handled": the key runs through the
   existing `x11Backend.key` path, Compose included.
 - `ForwardKeyEvent(keyval, keycode, state)` is not "the key". It is how engines send a
@@ -283,7 +298,14 @@ route, and would have needed a radlib release.
   top-level (a grabbing popup's keyboard grab has owner events). A field enabled in a
   popup therefore takes the keys of its top-level; its `IMEEvent`s go to the popup,
   and keys it does not take and forwarded keys go to the top-level, where the local
-  path reports them [6544 S3].
+  path reports them [6544 S3]. A password field set on the top-level while its popup
+  holds the context keeps the keys from the daemon all the same: the last spec set
+  says where the user types [6585 S2]. When the context moves between a top-level's
+  field and its popup's, the old field's composition is reset and it gets an empty
+  `IMEEvent` [6585 N3].
+- With no window manager the X focus is PointerRoot and a window gets no `FocusIn`,
+  so the context never goes to it and its keys are typed raw: a session with no
+  window manager gets no input method [6585 N1].
 
 ### 5.5 Composition [S4, N2]
 
@@ -366,7 +388,10 @@ The macOS and Windows rule: with `TextInputSpec.Password` the input method is ke
   back into the password field [S5].
 - Keys queued unsent when a password spec arrives take the local path and are never
   sent (section 5.4), and a key is not offered until the app has handled the key in
-  front of it, so a password spec made in answer to that key is in effect [6544 B1].
+  front of it, so a password spec made in answer to that key is in effect [6544 B1],
+  also when the app draws before it sets the spec [6585 S1]. A password spec on the
+  top-level also keeps its keys from a popup's field that holds the context
+  [6585 S2].
 - A password spec sends `Reset` and `FocusOut`. A composition carried in is dropped and
   the app gets an empty `IMEEvent`, as on macOS. Signals are dropped while it is set.
 - Surrounding text is never sent for a password field.

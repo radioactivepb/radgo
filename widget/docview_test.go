@@ -247,3 +247,34 @@ func TestDocViewLoadImageAsyncReplaced(t *testing.T) {
 		t.Fatalf("LoadImage: %d images", n)
 	}
 }
+
+func TestDocViewImageLink(t *testing.T) {
+	d := NewDocView()
+	d.LoadImage = func(src any) image.Image { return testPicture() }
+	var links []any
+	d.OnLink = func(x any) { links = append(links, x) }
+	d.SetBlocks([]Block{
+		{Kind: BlockImage, Image: "a.png", Link: "https://x.org/", Spans: []Span{Plain("linked")}},
+		{Kind: BlockImage, Image: "b.png", Spans: []Span{Plain("plain")}},
+	})
+	r, _ := newTestRoot(t, 300, 300, d)
+	tr := r.AccessTree("doc")
+	if find(tr, a11y.RoleLink, "linked") == nil || find(tr, a11y.RoleImage, "plain") == nil {
+		t.Fatalf("access tree:\n%s", dump(tr))
+	}
+	w := d.Children()[0].WidgetBase().WindowRect()
+	click(r, w.X+w.W/2, w.Y+w.H/2)
+	w = d.Children()[1].WidgetBase().WindowRect()
+	click(r, w.X+w.W/2, w.Y+w.H/2)
+	if len(links) != 1 || links[0] != "https://x.org/" {
+		t.Errorf("links: %v", links)
+	}
+	// A changed Link is a different block: SetBlocks rebuilds it.
+	old := d.Children()[0]
+	bs := append([]Block(nil), d.Blocks()...)
+	bs[0].Link = "https://y.org/"
+	d.SetBlocks(bs)
+	if d.Children()[0] == old {
+		t.Error("block with a new Link kept its widget")
+	}
+}

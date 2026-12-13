@@ -20,18 +20,24 @@ const (
 	// DefaultHTMLMaxBlocks is how many Blocks (counting nested ones)
 	// HTMLBlocks makes; conversion stops there.
 	DefaultHTMLMaxBlocks = 10000
+	// DefaultHTMLMaxSpans is how many text spans (runs of one style)
+	// HTMLBlocks makes in all; conversion stops there. It bounds the
+	// result when the text changes style every few bytes.
+	DefaultHTMLMaxSpans = 1 << 16
 )
 
 // HTMLOptions adjusts HTMLBlocks; nil or the zero value means the
 // defaults.
 type HTMLOptions struct {
 	// Base resolves relative link and image addresses. With no Base
-	// they are kept as written.
+	// they are kept as written, network-path ones ("//host/x", which
+	// name another host) included.
 	Base *url.URL
-	// MaxDepth, MaxText (bytes) and MaxBlocks bound the work and the
-	// result; zero means DefaultHTMLMaxDepth, DefaultHTMLMaxText or
-	// DefaultHTMLMaxBlocks. Past a limit the rest is dropped.
-	MaxDepth, MaxText, MaxBlocks int
+	// MaxDepth, MaxText (bytes), MaxBlocks and MaxSpans bound the work
+	// and the result; zero means DefaultHTMLMaxDepth,
+	// DefaultHTMLMaxText, DefaultHTMLMaxBlocks or DefaultHTMLMaxSpans.
+	// Past a limit the rest is dropped.
+	MaxDepth, MaxText, MaxBlocks, MaxSpans int
 }
 
 // HTMLBlocks converts HTML parsed by radlib-go's web/html (a document,
@@ -47,9 +53,15 @@ type HTMLOptions struct {
 //
 // Links carry their address (a string) as the span's Link and images
 // their address as the BlockImage's Image, both resolved against
-// o.Base; only http, https and relative addresses (and mailto for
-// links) are kept, so javascript: and data: addresses never reach the
-// application. An image inside text ends the paragraph and goes on its
+// o.Base; only http and https addresses with a host, relative
+// addresses and, for links, mailto are kept, so javascript:, data: and
+// file: addresses never reach the application. Without o.Base,
+// relative addresses are kept as written, and that includes
+// network-path references such as "//other.example/x", which point at
+// another host: an application must resolve them against its own base
+// before it opens or fetches them. Image addresses may point at any
+// host (a tracking pixel, say); the loader decides whether to fetch
+// them. An image inside text ends the paragraph and goes on its
 // own, with the link around it, if any, as its Block.Link; images in
 // headings show their alternative text. HTMLBlocks
 // fetches nothing: DocView.LoadImage or LoadImageAsync decides what to
@@ -61,7 +73,8 @@ func HTMLBlocks(n *html.Node, o *HTMLOptions) []Block {
 	if n == nil {
 		return nil
 	}
-	c := &htmlConv{maxDepth: DefaultHTMLMaxDepth, textLeft: DefaultHTMLMaxText, blocksLeft: DefaultHTMLMaxBlocks}
+	c := &htmlConv{maxDepth: DefaultHTMLMaxDepth, textLeft: DefaultHTMLMaxText, blocksLeft: DefaultHTMLMaxBlocks,
+		spansLeft: DefaultHTMLMaxSpans}
 	if o != nil {
 		c.base = o.Base
 		if o.MaxDepth > 0 {
@@ -72,6 +85,9 @@ func HTMLBlocks(n *html.Node, o *HTMLOptions) []Block {
 		}
 		if o.MaxBlocks > 0 {
 			c.blocksLeft = o.MaxBlocks
+		}
+		if o.MaxSpans > 0 {
+			c.spansLeft = o.MaxSpans
 		}
 	}
 	var out []Block
@@ -90,6 +106,7 @@ type htmlConv struct {
 	maxDepth   int
 	textLeft   int
 	blocksLeft int
+	spansLeft  int
 	stopped    bool // a limit was reached
 
 	st      mdStyle // the inline style in effect
@@ -324,6 +341,11 @@ func (c *htmlConv) addSpan(sp Span) {
 			return
 		}
 	}
+	if c.spansLeft <= 0 {
+		c.stopped = true
+		return
+	}
+	c.spansLeft--
 	c.spans = append(c.spans, sp)
 }
 
@@ -516,8 +538,8 @@ func (c *htmlConv) image(x *html.Node, out *[]Block) {
 	*out = append(*out, b)
 }
 
-// ref resolves an address against the base, keeping only http, https,
-// relative ones and, for links, mailto.
+// ref resolves an address against the base, keeping only http and
+// https with a host, relative ones and, for links, mailto.
 func (c *htmlConv) ref(s string, link bool) (string, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" || len(s) > 8192 {
@@ -532,6 +554,9 @@ func (c *htmlConv) ref(s string, link bool) (string, bool) {
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
+		if u.Host == "" || u.Opaque != "" {
+			return "", false // "http:javascript:x", "https:evil.com"
+		}
 	case "mailto":
 		if !link {
 			return "", false

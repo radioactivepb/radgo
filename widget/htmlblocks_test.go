@@ -169,35 +169,138 @@ func TestHTMLBlocksInDocView(t *testing.T) {
 	}
 }
 
+// safeRef reports whether s is an address HTMLBlocks may hand out:
+// relative (no scheme, not opaque), http or https with a host, or, for
+// links, mailto.
+func safeRef(s string, link bool) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Opaque != "" && u.Scheme != "mailto" {
+		return false
+	}
+	switch u.Scheme {
+	case "":
+		return true
+	case "http", "https":
+		return u.Host != ""
+	case "mailto":
+		return link
+	}
+	return false
+}
+
+// TestHTMLBlocksUnsafeURLs: none of these get through as a link or an
+// image address, with or without a Base.
+func TestHTMLBlocksUnsafeURLs(t *testing.T) {
+	base, _ := url.Parse("https://example.com/blog/post.html")
+	for _, bad := range []string{
+		"javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "DATA:image/png;base64,AAAA",
+		"vbscript:msgbox(1)", "VBScript:msgbox(1)", "file:///etc/passwd",
+		" javascript:alert(1)", "\tjavascript:alert(1)", "\x01javascript:alert(1)",
+		"\u00a0javascript:alert(1)", "\u200bjavascript:alert(1)",
+		"java\tscript:alert(1)", "java\nscript:alert(1)", "javascript\x00:alert(1)",
+		"jav%61script:alert(1)", "jav&#x61;script:alert(1)", "&#106;avascript:alert(1)",
+		"javascript&colon;alert(1)", "&#x6A&#x61vascript:alert(1)",
+		"http:javascript:alert(1)", "https:evil.com", "http:", "https:///x",
+	} {
+		in := `<p><a href="` + bad + `">l</a><img src="` + bad + `" alt="i"></p>` +
+			`<p><a href="` + bad + `"><img src="https://ok.org/p.png"></a></p>`
+		for _, o := range []*HTMLOptions{nil, {Base: base}} {
+			var walk func([]Block)
+			walk = func(bs []Block) {
+				for _, b := range bs {
+					if b.Kind == BlockImage && b.Image != "https://ok.org/p.png" {
+						t.Errorf("%q (base %v): image %v", bad, o != nil, b.Image)
+					}
+					if b.Link != nil {
+						t.Errorf("%q (base %v): image link %v", bad, o != nil, b.Link)
+					}
+					for _, sp := range b.Spans {
+						if sp.Link != nil {
+							t.Errorf("%q (base %v): link %v", bad, o != nil, sp.Link)
+						}
+					}
+					walk(b.Children)
+				}
+			}
+			walk(HTMLBlocks(html.ParseString(in), o))
+		}
+	}
+	// Backslashes are path characters, not a host.
+	for _, s := range []string{`\\evil.com/x`, `/\evil.com/x`} {
+		bs := HTMLBlocks(html.ParseString(`<p><a href="`+s+`">l</a></p>`), &HTMLOptions{Base: base})
+		l, _ := bs[0].Spans[0].Link.(string)
+		u, err := url.Parse(l)
+		if err != nil || u.Host != "example.com" {
+			t.Errorf("%s -> %q", s, l)
+		}
+	}
+}
+
+func TestHTMLBlocksSpanLimit(t *testing.T) {
+	in := "<p>" + strings.Repeat("<b>x</b>y", 1000) + "</p><p>next</p>"
+	count := func(bs []Block) (n int) {
+		for _, b := range bs {
+			n += len(b.Spans)
+		}
+		return n
+	}
+	bs := HTMLBlocks(html.ParseString(in), &HTMLOptions{MaxSpans: 100})
+	if n := count(bs); n != 100 || len(bs) != 1 {
+		t.Errorf("span limit: %d spans in %d blocks", n, len(bs))
+	}
+	if testing.Short() {
+		return
+	}
+	in = "<p>" + strings.Repeat("<b>x</b>y", DefaultHTMLMaxSpans) + "</p>"
+	if n := count(HTMLBlocks(html.ParseString(in), nil)); n != DefaultHTMLMaxSpans {
+		t.Errorf("default span limit: %d spans", n)
+	}
+}
+
 func FuzzHTMLBlocks(f *testing.F) {
 	f.Add(`<p>a <b>b</b><img src=x alt=y></p><ul><li>c<pre>d</pre></ul>`)
 	f.Add(`<h1><img src=x alt=y><div>z</div></h1><blockquote>q</blockquote>`)
+	f.Add(`<a href="http:javascript:x"><img src="https:evil.com"></a><a href=mailto:a@b.c>m</a>`)
 	f.Fuzz(func(t *testing.T, s string) {
 		if len(s) > 1<<14 {
 			return
 		}
-		bs := HTMLBlocks(html.ParseString(s), &HTMLOptions{MaxText: 4096, MaxBlocks: 200, MaxDepth: 16})
-		n := 0
-		var walk func([]Block)
-		walk = func(bs []Block) {
-			for _, b := range bs {
-				n++
-				if b.Kind == BlockImage {
-					if s, _ := b.Image.(string); strings.HasPrefix(strings.ToLower(s), "javascript:") {
-						t.Fatalf("unsafe image %q", s)
+		base, _ := url.Parse("https://example.com/a/")
+		for _, o := range []*HTMLOptions{
+			{MaxText: 4096, MaxBlocks: 200, MaxDepth: 16},
+			{MaxText: 4096, MaxBlocks: 200, MaxDepth: 16, Base: base},
+		} {
+			bs := HTMLBlocks(html.ParseString(s), o)
+			n := 0
+			var walk func([]Block)
+			walk = func(bs []Block) {
+				for _, b := range bs {
+					n++
+					if b.Kind == BlockImage {
+						if s, ok := b.Image.(string); !ok || !safeRef(s, false) {
+							t.Fatalf("unsafe image %q", b.Image)
+						}
 					}
-				}
-				for _, sp := range b.Spans {
-					if l, ok := sp.Link.(string); ok && strings.Contains(strings.ToLower(l), "script:") && !strings.HasPrefix(l, "http") {
-						t.Fatalf("unsafe link %q", l)
+					if b.Link != nil {
+						if l, ok := b.Link.(string); !ok || !safeRef(l, true) {
+							t.Fatalf("unsafe image link %q", b.Link)
+						}
 					}
+					for _, sp := range b.Spans {
+						if sp.Link == nil {
+							continue
+						}
+						if l, ok := sp.Link.(string); !ok || !safeRef(l, true) {
+							t.Fatalf("unsafe link %q", sp.Link)
+						}
+					}
+					walk(b.Children)
 				}
-				walk(b.Children)
 			}
-		}
-		walk(bs)
-		if n > 200 {
-			t.Fatalf("%d blocks", n)
+			walk(bs)
+			if n > 200 {
+				t.Fatalf("%d blocks", n)
+			}
 		}
 	})
 }

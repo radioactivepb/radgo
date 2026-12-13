@@ -326,3 +326,28 @@ func TestWindowsKnownFolders(t *testing.T) {
 		}
 	}
 }
+
+// TestAppID checks that AppID takes the reverse domain name on macOS and
+// the short name elsewhere, falling back to whichever is given.
+func TestAppID(t *testing.T) {
+	for _, c := range []struct {
+		goos, rdns, short, want string
+	}{
+		{"darwin", "com.example.Tool", "tool", "com.example.Tool"},
+		{"linux", "com.example.Tool", "tool", "tool"},
+		{"windows", "com.example.Tool", "tool", "tool"},
+		{"freebsd", "com.example.Tool", "tool", "tool"},
+		{"darwin", "", "tool", "tool"},
+		{"linux", "com.example.Tool", "", "com.example.Tool"},
+		{"linux", "", "", ""},
+	} {
+		d := New(c.goos, env(nil), "/home/ada", nil, 1000)
+		got, want := d.AppID(c.rdns, c.short).DataDir(), d.App(c.want).DataDir()
+		if got != want {
+			t.Errorf("%s AppID(%q, %q).DataDir() = %q, want %q", c.goos, c.rdns, c.short, got, want)
+		}
+		if c.want == "" && got != "" {
+			t.Errorf("%s: no name gave %q", c.goos, got)
+		}
+	}
+}

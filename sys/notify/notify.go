@@ -24,6 +24,16 @@
 //		if ev.ID == id && ev.Action == "open" { ... }
 //	}
 //
+// With a context that has no deadline, such as context.Background(), a
+// stuck server makes Send, Withdraw and Capabilities wait without limit,
+// unless Options.CallTimeout is set; the recommended setting is
+//
+//	notify.New(notify.Options{AppName: "Example", CallTimeout: notify.DefaultCallTimeout})
+//
+// Each of them then stops after CallTimeout with context.DeadlineExceeded
+// rather than hang; the bound covers the whole method call. A deadline on
+// the context replaces that bound, longer or shorter.
+//
 // Clicks on the notification's body arrive as the action DefaultAction.
 // Which features show depends on the notification server: some ignore
 // actions, images, sounds or urgency, and Capabilities lists what the
@@ -147,7 +157,20 @@ type Options struct {
 	DesktopEntry string
 	// Backend forces a backend; empty picks one (see the package doc).
 	Backend Backend
+	// CallTimeout, if positive, bounds Send, Withdraw and Capabilities
+	// when the context they were given has no deadline, so a call with
+	// context.Background() cannot hang on a stuck notification server.
+	// It never shortens or lengthens a deadline the caller set. Zero or
+	// negative means no bound; DefaultCallTimeout is the recommended
+	// value. (It is not Notification.Timeout, which is how long a
+	// notification stays on screen.)
+	CallTimeout time.Duration
 }
+
+// DefaultCallTimeout is the recommended Options.CallTimeout: 25 seconds,
+// the reply timeout libdbus and GDBus use. It is not applied unless set,
+// so that zero keeps its old meaning of no bound.
+const DefaultCallTimeout = 25 * time.Second
 
 // Backend names a way of showing notifications.
 type Backend string
@@ -176,17 +199,18 @@ type backend interface {
 // Notifier sends notifications and reports what the user does with
 // them. It is safe for use by several goroutines.
 type Notifier struct {
-	b      backend
-	kind   Backend
-	events chan Event
-	next   atomic.Uint64
-	mu     sync.Mutex
-	closed bool
+	b       backend
+	kind    Backend
+	timeout time.Duration // Options.CallTimeout
+	events  chan Event
+	next    atomic.Uint64
+	mu      sync.Mutex
+	closed  bool
 }
 
 // New connects to the platform's notification service.
 func New(o Options) (*Notifier, error) {
-	n := &Notifier{events: make(chan Event, 64)}
+	n := &Notifier{events: make(chan Event, 64), timeout: o.CallTimeout}
 	b, kind, err := open(o, n.emit)
 	if err != nil {
 		return nil, err
@@ -238,11 +262,24 @@ func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 	if id == "" {
 		id = "n" + strconv.FormatUint(n.next.Add(1), 10)
 	}
+	ctx, cancel := n.bound(ctx)
+	defer cancel()
 	return id, n.b.send(ctx, id, &msg)
+}
+
+// bound returns ctx with the CallTimeout deadline when it has none and
+// CallTimeout is positive.
+func (n *Notifier) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok || n.timeout <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, n.timeout)
 }
 
 // Withdraw removes a notification the program sent.
 func (n *Notifier) Withdraw(ctx context.Context, id string) error {
+	ctx, cancel := n.bound(ctx)
+	defer cancel()
 	return n.b.withdraw(ctx, id)
 }
 
@@ -251,6 +288,8 @@ func (n *Notifier) Withdraw(ctx context.Context, id string) error {
 // "persistence", "sound" and others. The portal and macOS report a fixed
 // list.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error) {
+	ctx, cancel := n.bound(ctx)
+	defer cancel()
 	return n.b.capabilities(ctx)
 }
 

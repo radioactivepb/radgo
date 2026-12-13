@@ -28,3 +28,16 @@ func Example() {
 	// /home/ann
 	// /Users/ann/Library/Application Support/notes
 }
+
+// AppID names an app by the convention of each system: a reverse domain
+// name on macOS, a short name elsewhere. Ensure creates a directory
+// before use; here the paths are only printed.
+func ExampleDirs_AppID() {
+	for _, goos := range []string{"linux", "darwin"} {
+		d := dirs.New(goos, func(string) string { return "" }, "/home/ann", nil, 1000)
+		fmt.Println(filepath.ToSlash(d.AppID("com.example.Notes", "notes").DataDir()))
+	}
+	// Output:
+	// /home/ann/.local/share/notes
+	// /home/ann/Library/Application Support/com.example.Notes
+}

@@ -28,6 +28,22 @@
 // to, and the context bounds how long to wait for the user. A dismissed
 // prompt gives ErrDismissed.
 //
+// # Timeouts
+//
+// A deadline on the context a method is given bounds the whole method.
+// With a context that has no deadline, such as
+// context.Background(), a stuck service makes a method wait without
+// limit, unless Options.CallTimeout is set; the recommended setting is
+//
+//	keyring.Open(ctx, &keyring.Options{CallTimeout: keyring.DefaultCallTimeout})
+//
+// CallTimeout then bounds each request to the service, and a stuck
+// service gives context.DeadlineExceeded instead of hanging. The bound is
+// per request: one Get or Set makes several requests, so a slow but live
+// service can make a method take several times CallTimeout. A deadline on
+// the context replaces CallTimeout, longer or shorter. The wait for the
+// user at a prompt is bounded only by the context.
+//
 // # macOS
 //
 // On macOS, Open uses the login Keychain's generic passwords through
@@ -99,6 +115,11 @@ func (e *Error) Error() string {
 	return "keyring: " + e.Name
 }
 
+// DefaultCallTimeout is the recommended Options.CallTimeout: 25 seconds,
+// the reply timeout libdbus and GDBus (and so libsecret) use. It is not
+// applied unless set, so that zero keeps its old meaning of no bound.
+const DefaultCallTimeout = 25 * time.Second
+
 // Options configure Open.
 type Options struct {
 	// Collection is the alias of the collection to use; "" means
@@ -110,6 +131,17 @@ type Options struct {
 	Window string
 	// RequireEncryption refuses services that only offer plain sessions.
 	RequireEncryption bool
+	// CallTimeout, if positive, bounds each request to the service when
+	// the context a method was given has no deadline, so a call with
+	// context.Background() cannot hang on a stuck service. The bound is
+	// per request, not per method: a method that makes several requests
+	// can take longer. It never shortens or lengthens a deadline the
+	// caller set, and it does not bound the wait for the user to answer
+	// an unlock or create prompt, which only the caller's context does.
+	// Zero or negative means no bound; DefaultCallTimeout is the
+	// recommended value. It has no effect on the macOS Keychain, whose
+	// calls do not take a context.
+	CallTimeout time.Duration
 
 	plainOnly bool // tests: ask for a plain session
 }
@@ -328,7 +360,18 @@ func (k *Keyring) read() {
 	}
 }
 
+// bound returns ctx with the CallTimeout deadline when it has none and
+// timeout is positive.
+func bound(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok || timeout <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
 func (k *Keyring) call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	ctx, cancel := bound(ctx, k.opts.CallTimeout)
+	defer cancel()
 	ch := make(chan *dbus.Message, 1)
 	k.mu.Lock()
 	if k.err != nil {

@@ -23,7 +23,9 @@ import (
 // window with the keyboard composes text.
 //
 // RADUI_COCOA_DEBUG=1 prints each recorded call to stderr, for checking
-// what a particular input method or drag source sends.
+// what a particular input method or drag source sends. It logs the text
+// typed or composed in ordinary fields; in a password field only the
+// text's length is printed (imeDebugText).
 
 var cocoaDebug = os.Getenv("RADUI_COCOA_DEBUG") != ""
 
@@ -156,20 +158,43 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 // allowed source and back when the limit goes. This also shuts out
 // non-Latin keyboard layouts (Russian, Greek, Hebrew), as in
 // NSSecureTextField and Firefox; kept on purpose (DECISIONS.md, #61).
+//
+// Lifting the limit doesn't by itself select the source the user had
+// before (check 82 on a real Mac, #61), so the source selected when the
+// limit goes on is remembered and selected again when it is lifted, as
+// NSSecureTextField does. That is only done while the window is the key
+// window of the active app (inputSourceMemo.lift): the source is global,
+// and a window without the keyboard would override a source the user
+// has picked elsewhere since.
+//
+// It runs in an autorelease pool of its own: the strings it makes are
+// autoreleased, and it is reached from EnableTextInput, DisableTextInput
+// and Close, which app code may call outside the run loop's pool.
 func (cw *cocoaWindow) romanInputOnly(on bool) {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
 	ctx := cw.view.Send("inputContext")
 	if ctx == 0 {
 		return
 	}
-	var locales darwin.ID
-	if on {
-		roman := darwin.Global("NSAllRomanInputSourcesLocaleIdentifier")
-		if roman == 0 {
-			return
+	if !on {
+		ctx.Send("setAllowedInputSourceLocales:", darwin.ID(0))
+		cur := ctx.Send("selectedKeyboardInputSource").GoString()
+		focused := cw.win.SendBool("isKeyWindow") && cw.b.nsapp.SendBool("isActive")
+		if src, ok := cw.sourceMemo.lift(cur, focused); ok {
+			ctx.Send("setSelectedKeyboardInputSource:", darwin.String(src))
+			if cocoaDebug {
+				println("radui: input source restored:", src, "was", cur)
+			}
 		}
-		locales = darwin.Class("NSArray").Send("arrayWithObject:", roman)
+		return
 	}
-	ctx.Send("setAllowedInputSourceLocales:", locales)
+	roman := darwin.Global("NSAllRomanInputSourcesLocaleIdentifier")
+	if roman == 0 {
+		return
+	}
+	cw.sourceMemo.limit(ctx.Send("selectedKeyboardInputSource").GoString())
+	ctx.Send("setAllowedInputSourceLocales:", darwin.Class("NSArray").Send("arrayWithObject:", roman))
 }
 
 // newSecureEventInput returns the secure event input switch: Carbon's
@@ -255,6 +280,13 @@ func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool
 // drainStub handles the calls the content views recorded outside a key
 // press: drag and drop, and text from the Character Viewer, a click in a
 // candidate window or dictation.
+//
+// Each call is handled for the window whose view received it, with that
+// window's text input spec, not for the key window: the key window may
+// have changed since the call was recorded, and a call recorded in a
+// password field must not be printed by RADUI_COCOA_DEBUG (#81) or typed
+// with another window's spec. Calls for a window that is gone or has no
+// text input are dropped.
 func (b *cocoaBackend) drainStub() {
 	calls, _ := darwin.Recorded()
 	calls = darwin.Dispatch(calls)
@@ -262,16 +294,22 @@ func (b *cocoaBackend) drainStub() {
 		return
 	}
 	calls = b.splitDnD(calls)
-	if len(calls) == 0 {
-		return
-	}
-	cw := b.kbFocus
-	if cw == nil || cw.text == nil {
-		releaseCallObjects(calls)
-		return
-	}
-	if _, typed := b.imeCalls(cw, calls); typed != "" && printable(typed) {
-		b.app.push(TextEvent{cw.w, typed})
+	for len(calls) > 0 {
+		// The run of consecutive calls received by one view.
+		n := 1
+		for n < len(calls) && calls[n].Self == calls[0].Self {
+			n++
+		}
+		run := calls[:n]
+		calls = calls[n:]
+		cw := b.windowForView(run[0].Self)
+		if cw == nil || cw.text == nil {
+			releaseCallObjects(run)
+			continue
+		}
+		if _, typed := b.imeCalls(cw, run); typed != "" && printable(typed) {
+			b.app.push(TextEvent{cw.w, typed})
+		}
 	}
 }
 
@@ -309,16 +347,18 @@ func releaseCallObjects(calls []darwin.Call) {
 // for the caller to send as a TextEvent; anything else is composition,
 // sent as one IMEEvent.
 func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing bool, typed string) {
+	password := cw.text != nil && cw.text.Password
 	if cocoaDebug {
 		for _, c := range calls {
 			txt := ""
 			if isTextCall(c.Sel) {
-				txt = c.Arg(2).Text() + " (" + c.Arg(2).Send("className").GoString() + ")"
+				// A call received by another view (dropped below) is
+				// hidden too: its window's spec is not known here.
+				txt = imeDebugText(c.Arg(2).Text(), c.Arg(2).Send("className").GoString(), password || c.Self != cw.view)
 			}
 			println("radui ime:", darwin.SelName(c.Sel), txt, c.Ints[3], c.Ints[4])
 		}
 	}
-	password := cw.text != nil && cw.text.Password
 	wasMarked := cw.marked != ""
 	var commit string
 	marked, markedChanged := cw.marked, false

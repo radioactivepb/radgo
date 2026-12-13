@@ -90,7 +90,19 @@ jobs:
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
           done
+      - name: 32-bit glibc (sys/ffi/dynlink's 386 tests need /lib/ld-linux.so.2)
+        # libc6:i386 (multiarch) installs /lib/ld-linux.so.2; libc6-i386 does
+        # not on every release (Ubuntu 24.04's has only /usr/lib32/ld-linux.so.2).
+        run: |
+          set -e
+          dpkg --add-architecture i386
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null
+          test -e /lib/ld-linux.so.2
       - name: go test -short (linux/386; 32-bit is required for 1.0)
+        # Without the variable a missing loader skips the dynlink tests.
+        env:
+          RADLIB_REQUIRE_386_GLIBC: "1"
         run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./...
       - name: apicompat (against the last v* tag)
         run: go run ./internal/apicompat -only-breaks

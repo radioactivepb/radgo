@@ -137,7 +137,7 @@ func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend,
 		switch {
 		case o.Passive:
 			typ = at.tooltip
-		case o.Side == PopupBelow && o.Anchor.W > 0 && pw.pop == nil:
+		case o.Side.below() && o.Anchor.W > 0 && pw.pop == nil:
 			typ = at.dropdownMenu // under a button of the window, such as a menu bar's or a dropdown's
 		}
 		c.ChangeProperty32(id, at.windowType, x11.AtomAtom, typ)

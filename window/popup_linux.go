@@ -116,6 +116,10 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	switch o.Side {
 	case PopupAbove:
 		anchor, gravity = wayland.AnchorTopLeft, wayland.AnchorTopRight
+	case PopupBelowAlignRight:
+		anchor, gravity = wayland.AnchorBottomRight, wayland.AnchorBottomLeft
+	case PopupAboveAlignRight:
+		anchor, gravity = wayland.AnchorTopRight, wayland.AnchorTopLeft
 	case PopupRight:
 		anchor, gravity = wayland.AnchorTopRight, wayland.AnchorBottomRight
 		adjust = wayland.AdjustFlipX | wayland.AdjustSlideX | wayland.AdjustSlideY
@@ -155,12 +159,15 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 // the popup by one unit at any parent edge it attaches past (Below at
 // y=0, Above at y=gh, Right at x=0, Left at x=gw), and so does the cross
 // axis at the far edge (Below and Above at x=gw, Right and Left at y=gh).
+// PopupBelowAlignRight and PopupAboveAlignRight line up the popup's
+// right edge with the point, so their empty x axis grows to the left,
+// as Right's does.
 func anchorRect(a gfx.Rect, side PopupSide, ox, oy, gw, gh int) (x, y, w, h int32) {
 	gw, gh = max(gw, 1), max(gh, 1)
 	xl, xh := axisSpan(a.X, a.W, ox)
 	yl, yh := axisSpan(a.Y, a.H, oy)
-	x0, x1 := anchorSpan(xl, xh, gw, side == PopupRight)
-	y0, y1 := anchorSpan(yl, yh, gh, side == PopupBelow)
+	x0, x1 := anchorSpan(xl, xh, gw, side == PopupRight || side.alignRight())
+	y0, y1 := anchorSpan(yl, yh, gh, side.below())
 	return int32(x0), int32(y0), int32(x1 - x0), int32(y1 - y0)
 }
 

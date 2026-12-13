@@ -8,6 +8,13 @@
 // on the session bus (unique sender names, signals by match rule), not
 // like ibus-daemon's own bus, where signals carry the fixed sender
 // org.freedesktop.IBus; see docs/x11/IME_DESIGN.md section 8.
+//
+// The fake broadcasts its signals (no destination), so every connection
+// with a matching rule sees them. StartBus points DBUS_SESSION_BUS_ADDRESS
+// at the test bus, so a client connected through it takes the
+// session-bus branch (senders checked, NameOwnerChanged watched). To run
+// the branch for ibus-daemon's own bus, set DBUS_SESSION_BUS_ADDRESS to
+// something else before connecting, as ibus's TestNonSessionBus does.
 package ibustest
 
 import (

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // D-Bus names of the IBus protocol, from ibus src/ibusshare.h and
@@ -51,14 +52,25 @@ var realEnv = env{
 	},
 }
 
+// readLimited reads at most maxAddrFile bytes of a regular file. It
+// opens with O_NONBLOCK and refuses anything else, so an
+// IBUS_ADDRESS_FILE that names a FIFO or a device cannot block the
+// connecting goroutine for ever (#47 comment 6532 N3).
 func readLimited(p string) ([]byte, error) {
-	f, err := os.Open(p)
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil {
+		return nil, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
 	return io.ReadAll(io.LimitReader(f, maxAddrFile))
 }
+
+var errNotRegular = errors.New("ibus: not a regular file")
 
 // Targets lists where to look for a daemon, in order: IBUS_ADDRESS, or
 // else the address file (see AddressFile); then the portal name on the
@@ -92,7 +104,8 @@ func targets(e env) []Target {
 // WAYLAND_DISPLAY set host is "unix" and display is WAYLAND_DISPLAY,
 // and otherwise both come from DISPLAY ("host:display.screen", the
 // screen cut off, host "unix" when empty). The machine id is the first
-// of /var/lib/dbus/machine-id and /etc/machine-id that can be read.
+// of /var/lib/dbus/machine-id and /etc/machine-id that can be read, else
+// the literal "machine-id", as in libibus.
 func AddressFile() string { return addressFile(realEnv) }
 
 func addressFile(e env) string {
@@ -108,10 +121,12 @@ func addressFile(e env) string {
 		cfg = filepath.Join(home, ".config")
 	}
 	id := machineID(e)
-	if id == "" {
-		return ""
-	}
 	host, num := "unix", "0"
+	// libibus takes a WAYLAND_DISPLAY that is set but empty as the
+	// Wayland form (a name ending in "-unix-"); here it counts as unset,
+	// which is what a test run with WAYLAND_DISPLAY= under Xvfb wants.
+	// No daemon writes the "-unix-" name, so nothing is lost (#47
+	// comment 6532 N5).
 	if w := e.getenv("WAYLAND_DISPLAY"); w != "" {
 		num = w
 	} else if d := e.getenv("DISPLAY"); d != "" {
@@ -134,6 +149,10 @@ func addressFile(e env) string {
 	return filepath.Join(cfg, "ibus", "bus", name)
 }
 
+// machineID is libibus's ibus_get_local_machine_id: the first of
+// /var/lib/dbus/machine-id and /etc/machine-id that can be read, or the
+// literal "machine-id" when neither can, which is the name the daemon
+// then writes too (#47 comment 6532 N2).
 func machineID(e env) string {
 	for _, p := range []string{"/var/lib/dbus/machine-id", "/etc/machine-id"} {
 		b, err := e.readFile(p)
@@ -144,7 +163,7 @@ func machineID(e env) string {
 			return id
 		}
 	}
-	return ""
+	return "machine-id"
 }
 
 // parseAddressFile returns the IBUS_ADDRESS value of an address file.

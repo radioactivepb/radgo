@@ -142,6 +142,14 @@ type Client struct {
 	inbox   []Event
 	timer   *time.Timer
 	armed   bool
+	// cursor is the newest SetCursorLocation not yet sent: while one
+	// waits for the writer, a later one replaces its rectangle instead
+	// of queueing another call (#47 comment 6532 S4).
+	cursor struct {
+		queued     bool
+		tok        Token
+		x, y, w, h int32
+	}
 }
 
 type pendingCall struct {
@@ -153,6 +161,8 @@ type outCall struct {
 	token       Token
 	member, sig string
 	args        []any
+	cursor      bool          // SetCursorLocation: the arguments are c.cursor's when sent
+	answer      *dbus.Message // not a call: answer this method call with UnknownMethod
 }
 
 // Start runs Connect on a goroutine of its own, bounded by limit
@@ -396,9 +406,23 @@ func (c *Client) FocusOut() (Token, error) { return c.call("FocusOut", "") }
 func (c *Client) Reset() (Token, error) { return c.call("Reset", "") }
 
 // SetCursorLocation tells the daemon where the caret is, in root
-// window pixels, for its candidate window.
+// window pixels, for its candidate window. Calls are coalesced: while
+// one is still waiting to be sent, a later one replaces its rectangle
+// and returns its Token, so any number of calls in a row (a window
+// dragged while the app was busy) cannot fill the queue.
 func (c *Client) SetCursorLocation(x, y, w, h int32) (Token, error) {
-	return c.call("SetCursorLocation", "iiii", x, y, w, h)
+	c.mu.Lock()
+	if c.err == nil && c.cursor.queued {
+		c.cursor.x, c.cursor.y, c.cursor.w, c.cursor.h = x, y, w, h
+		tok := c.cursor.tok
+		c.mu.Unlock()
+		return tok, nil
+	}
+	c.mu.Unlock()
+	return c.callOut(outCall{member: "SetCursorLocation", sig: "iiii", cursor: true}, func(tok Token) {
+		c.cursor.queued, c.cursor.tok = true, tok
+		c.cursor.x, c.cursor.y, c.cursor.w, c.cursor.h = x, y, w, h
+	})
 }
 
 // SetCapabilities replaces the capability bits.
@@ -437,6 +461,12 @@ func (c *Client) Close() error {
 }
 
 func (c *Client) call(member, sig string, args ...any) (Token, error) {
+	return c.callOut(outCall{member: member, sig: sig, args: args}, nil)
+}
+
+// callOut queues oc with a new Token. queued, if set, runs under c.mu
+// once oc is in the queue.
+func (c *Client) callOut(oc outCall, queued func(Token)) (Token, error) {
 	c.mu.Lock()
 	if c.err != nil {
 		err := c.err
@@ -450,14 +480,18 @@ func (c *Client) call(member, sig string, args ...any) (Token, error) {
 	}
 	c.next++
 	tok := c.next
+	oc.token = tok
 	select {
-	case c.out <- outCall{tok, member, sig, args}:
+	case c.out <- oc:
 	default:
 		c.mu.Unlock()
 		c.fail(ErrOverflow)
 		return 0, ErrOverflow
 	}
-	c.pending[tok] = pendingCall{member, time.Now()}
+	if queued != nil {
+		queued(tok)
+	}
+	c.pending[tok] = pendingCall{oc.member, time.Now()}
 	if !c.armed {
 		c.armed = true
 		c.timer.Reset(c.timeout)
@@ -551,6 +585,19 @@ func (c *Client) write() {
 				c.mu.Unlock()
 				return
 			}
+			if oc.answer != nil {
+				c.mu.Unlock()
+				if err := c.conn.ReplyError(oc.answer, unknownMethod); err != nil {
+					c.fail(fmt.Errorf("ibus: send: %w", err))
+					return
+				}
+				continue
+			}
+			if oc.cursor {
+				cur := &c.cursor
+				oc.args = []any{cur.x, cur.y, cur.w, cur.h}
+				cur.queued = false
+			}
 			c.writing = true
 			c.mu.Unlock()
 			serial, err := c.conn.CallValues(c.dest, c.path, contextIface, oc.member, oc.sig, false, oc.args...)
@@ -599,8 +646,9 @@ func (c *Client) read() {
 			c.reply(m, nil)
 		case dbus.Signal:
 			c.signal(m)
+		case dbus.MethodCall:
+			c.answerCall(m)
 		}
-		// Method calls to us are not answered: the client exports nothing.
 	}
 }
 
@@ -632,9 +680,48 @@ func (c *Client) match(serial uint32) (Token, string) {
 	}
 }
 
+// unknownMethod is the error a method call to the client is answered
+// with: it exports nothing.
+const unknownMethod = "org.freedesktop.DBus.Error.UnknownMethod"
+
+// answerCall answers a method call from another connection (a Ping to
+// the client's unique name on the session bus) with UnknownMethod, so
+// its caller does not wait out its whole timeout (#47 comment 6532 N1).
+// The answer goes through the writer; with the queue full it is not
+// sent, which costs the caller only its wait.
+func (c *Client) answerCall(m *dbus.Message) {
+	if m.Flags&dbus.FlagNoReply != 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return
+	}
+	select {
+	case c.out <- outCall{answer: m}:
+	default:
+	}
+}
+
+// goneErrors are the error answers that mean the daemon, or the input
+// context, is no longer there. Any of them ends the connection with
+// ErrGone, whatever the bus: on a dbus-daemon the client does not
+// recognise as the session bus it would otherwise never learn that the
+// daemon left (#47 comment 6532 S5).
+var goneErrors = map[string]bool{
+	"org.freedesktop.DBus.Error.ServiceUnknown": true,
+	"org.freedesktop.DBus.Error.NameHasNoOwner": true,
+	"org.freedesktop.DBus.Error.UnknownObject":  true,
+}
+
 func (c *Client) reply(m *dbus.Message, tooLarge error) {
 	tok, method := c.match(m.ReplySerial)
 	if tok == 0 {
+		return
+	}
+	if tooLarge == nil && m.Type == dbus.Error && goneErrors[m.ErrorName] {
+		c.fail(ErrGone)
 		return
 	}
 	ev := Event{Kind: Reply, Token: tok, Method: method}

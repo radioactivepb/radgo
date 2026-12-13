@@ -137,6 +137,7 @@ func (a *App) Post(e Event) {
 func (a *App) takePosted() {
 	a.pmu.Lock()
 	a.queue = append(a.queue, a.posted...)
+	a.pushed += uint64(len(a.posted))
 	a.posted = nil
 	a.pmu.Unlock()
 }

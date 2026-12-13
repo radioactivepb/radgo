@@ -108,7 +108,7 @@ func TestMaxCues(t *testing.T) {
 			})
 		}
 	})
-	var r Reader
+	r := Reader{maxCues: maxCues}
 	if err := r.parseCues(w.Buf); !errors.Is(err, ErrTooLarge) || r.cues != nil {
 		t.Errorf("5000 positions in one CuePoint: %v, %d cues kept", err, len(r.cues))
 	}
@@ -248,7 +248,7 @@ func TestCuePointMalformedChild(t *testing.T) {
 			}
 		})
 	}
-	var r Reader
+	r := Reader{maxCues: DefaultMaxCues}
 	if err := r.parseCues(w.Buf); err != nil {
 		t.Fatalf("parseCues: %v", err)
 	}

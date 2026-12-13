@@ -108,7 +108,7 @@ func TestFormatTable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f, err := New(tt.locale)
+			f, err := New(tt.locale, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +145,7 @@ func TestStyleErrors(t *testing.T) {
 		{"{d, date, nonsense}", "nonsense"},
 		{"{d, time, nonsense}", "nonsense"},
 	}
-	f, _ := New("en")
+	f, _ := New("en", Options{})
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
 			_, err := f.Format(tt.pattern, Args{"n": 1, "d": tableTime})
@@ -162,11 +162,11 @@ func TestStyleErrors(t *testing.T) {
 // TestFormatErrorsAndLenient checks the argument errors, the strict and
 // lenient behaviour, and the Locale and MustParse accessors.
 func TestFormatErrorsAndLenient(t *testing.T) {
-	strict, _ := New("en-US")
+	strict, _ := New("en-US", Options{})
 	if strict.Locale() != "en-US" {
 		t.Errorf("Locale = %q", strict.Locale())
 	}
-	lenient, _ := New("en", Lenient())
+	lenient, _ := New("en", Options{Lenient: true})
 	tests := []struct {
 		name    string
 		pattern string

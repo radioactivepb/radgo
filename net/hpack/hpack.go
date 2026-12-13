@@ -178,7 +178,8 @@ func AppendString(dst []byte, first, hbit byte, n uint, s string) []byte {
 // ReadString reads a string literal with an n-bit length prefix; hbit is the
 // Huffman flag in the first byte. maxLen bounds the literal's encoded
 // length in bytes (a Huffman-coded string decodes to at most 1.6 times
-// that); zero or negative means no limit.
+// that); zero or negative means no limit. A longer literal gives an error
+// wrapping ErrStringTooLarge.
 func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error) {
 	if len(p) == 0 {
 		return "", p, ErrTruncated
@@ -192,7 +193,7 @@ func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error)
 		return "", p, ErrTruncated
 	}
 	if maxLen > 0 && l > uint64(maxLen) {
-		return "", p, fmt.Errorf("hpack: string of %d bytes exceeds limit", l)
+		return "", p, fmt.Errorf("hpack: string of %d bytes exceeds limit: %w", l, ErrStringTooLarge)
 	}
 	raw := p[:l]
 	p = p[l:]
@@ -205,6 +206,7 @@ func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error)
 
 // Encoder writes header blocks. It never inserts into the dynamic table, so
 // blocks can be decoded in any order; it only refers to the static table.
+// An Encoder is for one goroutine at a time.
 type Encoder struct {
 	pendingSize int // -1 when no size update is due
 }
@@ -255,6 +257,8 @@ func (e *Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte 
 }
 
 // Decoder decodes header blocks and keeps the dynamic table between them.
+// A Decoder is for one goroutine at a time; set its fields before the
+// first Decode.
 type Decoder struct {
 	dyn     []HeaderField // newest first
 	size    int
@@ -266,20 +270,43 @@ type Decoder struct {
 	// own length. A longer literal makes Decode fail.
 	MaxString int
 	// MaxListSize bounds the decoded list, counted as in RFC 7541 4.1
-	// (name + value + 32 per field). Zero or negative means no limit. Past
-	// it, Decode keeps decoding so the dynamic table stays in sync, drops
-	// the rest of the fields and returns ErrListTooLarge with the fields it
-	// kept.
+	// (name + value + 32 per field), in bytes. Zero means
+	// DefaultMaxListSize; a negative value means no limit, for trusted
+	// peers only: a small block of references to one large table entry
+	// then decodes to a list many times its size. Past the limit, Decode
+	// keeps decoding so the dynamic table stays in sync, drops the rest
+	// of the fields and returns ErrListTooLarge with the fields it kept.
 	MaxListSize int
 }
+
+// DefaultMaxListSize is the decoded header list limit, in bytes counted
+// as in RFC 7541 4.1, used when Decoder.MaxListSize is zero (1 MiB, Go's
+// net/http default for header bytes).
+const DefaultMaxListSize = 1 << 20
+
+// ErrTooLarge is matched (errors.Is) by every limit error of the
+// package: ErrStringTooLarge and ErrListTooLarge. Check it to handle any
+// hpack limit; check those to tell them apart.
+var ErrTooLarge = errors.New("hpack: too large")
+
+// ErrStringTooLarge is wrapped by the error ReadString and Decode return
+// for a string literal longer than their limit. It matches ErrTooLarge.
+var ErrStringTooLarge error = tooLarge("hpack: string too large")
 
 // DefaultMaxString is the string literal limit, in bytes, used when
 // Decoder.MaxString is zero (16 MiB).
 const DefaultMaxString = 16 << 20
 
 // ErrListTooLarge is returned by Decode when a block decodes to more than
-// MaxListSize. The decoder is still usable.
-var ErrListTooLarge = errors.New("hpack: header list too large")
+// MaxListSize. The decoder is still usable. It matches ErrTooLarge.
+var ErrListTooLarge error = tooLarge("hpack: header list too large")
+
+// tooLarge is a limit error that matches ErrTooLarge. Its values are
+// comparable, so err == ErrListTooLarge still holds.
+type tooLarge string
+
+func (e tooLarge) Error() string { return string(e) }
+func (tooLarge) Unwrap() error   { return ErrTooLarge }
 
 // NewDecoder returns a Decoder whose table may grow to maxSize bytes.
 func NewDecoder(maxSize int) *Decoder {
@@ -321,6 +348,10 @@ func (d *Decoder) Decode(p []byte) ([]HeaderField, error) {
 		maxStr = DefaultMaxString
 	}
 	// A negative maxStr means no limit: ReadString checks only maxLen > 0.
+	maxList := d.MaxListSize
+	if maxList == 0 {
+		maxList = DefaultMaxListSize
+	}
 	var out []HeaderField
 	listSize, over := 0, false
 	emit := func(f HeaderField) {
@@ -328,7 +359,7 @@ func (d *Decoder) Decode(p []byte) ([]HeaderField, error) {
 			return
 		}
 		listSize += f.Size()
-		if d.MaxListSize > 0 && listSize > d.MaxListSize {
+		if maxList > 0 && listSize > maxList {
 			over = true
 			return
 		}

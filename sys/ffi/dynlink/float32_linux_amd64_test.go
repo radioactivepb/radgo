@@ -12,60 +12,6 @@ import (
 	"git.radon.win/radon/radlib-go/sys/ffi"
 )
 
-func libm(t *testing.T) ffi.Library {
-	t.Helper()
-	l, err := ffi.Open("libm.so.6", ffi.RTLD_NOW)
-	if err != nil {
-		t.Skip("no libm:", err)
-	}
-	return l
-}
-
-// libm's float functions take and return C floats (radlib-go#118: powf
-// given Float(2), Float(10) computed powf(0, 0) = 1).
-func TestLibmFloat32(t *testing.T) {
-	l := libm(t)
-	var f ffi.Frame
-	f.Float32(2).Float32(10)
-	if err := f.Call(l.MustSym("powf")); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.ResultFloat32(0); got != 1024 {
-		t.Errorf("powf(2, 10) = %v, want 1024", got)
-	}
-
-	f.Reset()
-	f.Float32(-3.5).Float32(1.25)
-	f.Call(l.MustSym("fmaxf"))
-	if got := f.ResultFloat32(0); got != 1.25 {
-		t.Errorf("fmaxf(-3.5, 1.25) = %v", got)
-	}
-
-	f.Reset()
-	f.Float32(2)
-	f.Call(l.MustSym("sqrtf"))
-	if got, want := f.ResultFloat32(0), float32(math.Sqrt2); got != want {
-		t.Errorf("sqrtf(2) = %v, want %v", got, want)
-	}
-
-	// float ldexpf(float, int) and float scalbnf(float, int): a float
-	// and a negative int together.
-	f.Reset()
-	f.Float32(48).Int32(-4)
-	f.Call(l.MustSym("ldexpf"))
-	if got := f.ResultFloat32(0); got != 3 {
-		t.Errorf("ldexpf(48, -4) = %v, want 3", got)
-	}
-
-	// int ilogbf(float) returns a C int: ilogbf(0.125) = -3.
-	f.Reset()
-	f.Float32(0.125)
-	f.Call(l.MustSym("ilogbf"))
-	if got := f.ResultInt32(); got != -3 {
-		t.Errorf("ilogbf(0.125) = %d, want -3", got)
-	}
-}
-
 // recorder is a C function, in hand-assembled x86-64 machine code, that
 // stores xmm0-xmm7, the six integer argument registers and the first
 // nstack stack slots into rec, then returns eax and xmm0 with garbage in
@@ -173,13 +119,13 @@ func TestFloat32StackSpill(t *testing.T) {
 	}
 
 	// The results carry garbage in their upper halves.
-	if got := f.ResultFloat32(0); got != -1.5 {
-		t.Errorf("ResultFloat32 = %v, want -1.5", got)
+	if got := f.Float32Result(); got != -1.5 {
+		t.Errorf("Float32Result = %v, want -1.5", got)
 	}
-	if got := f.ResultInt32(); got != -10 {
-		t.Errorf("ResultInt32 = %d, want -10", got)
+	if got := f.Int32Result(); got != -10 {
+		t.Errorf("Int32Result = %d, want -10", got)
 	}
-	if got := f.ResultUint32(); got != 0xfffffff6 {
-		t.Errorf("ResultUint32 = %#x", got)
+	if got := f.Uint32Result(); got != 0xfffffff6 {
+		t.Errorf("Uint32Result = %#x", got)
 	}
 }

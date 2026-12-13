@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 type server struct {
@@ -288,7 +290,7 @@ func TestDeepNesting(t *testing.T) {
 	if _, err := Parse([]byte(b.String())); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > testutil.Scale(5*time.Second) {
 		t.Errorf("long dotted keys took %v", d)
 	}
 }

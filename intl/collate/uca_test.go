@@ -3,22 +3,23 @@ package collate
 import (
 	"bufio"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// ucaTestDir holds CollationTest_CLDR_*.txt (fetch.sh downloads them;
-// they are too large to keep in the repository).
-func ucaTestDir() string {
-	if d := os.Getenv("UCA_TEST_DIR"); d != "" {
-		return d
-	}
-	return "/tmp/uca"
-}
-
+// UCA_TEST_DIR names a directory with CollationTest_CLDR_*.txt
+// (./fetch.sh DIR downloads them; they are too large to keep in the
+// repository). Without it the conformance tests skip: they never fall
+// back to a fixed shared path such as /tmp/uca, which another user or
+// an earlier run may have filled (#172).
 func runCollationTest(t *testing.T, name string, s settings) {
-	f, err := os.Open(ucaTestDir() + "/" + name)
+	dir := os.Getenv("UCA_TEST_DIR")
+	if dir == "" {
+		t.Skip("set UCA_TEST_DIR to a directory fetched by fetch.sh")
+	}
+	f, err := os.Open(filepath.Join(dir, name))
 	if err != nil {
 		t.Skip(err)
 	}

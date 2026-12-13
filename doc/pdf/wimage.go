@@ -11,7 +11,8 @@ import (
 
 // Image is an image stored in a PDF being written, ready to be drawn on
 // any of its pages with Canvas.DrawImage. Draw it as often as you like:
-// it is stored once.
+// it is stored once. An Image belongs to its Writer and is used from the
+// Writer's goroutine.
 type Image struct {
 	w             *Writer
 	index         int

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/net/stun"
 )
 
@@ -284,7 +285,7 @@ func TestDisconnect(t *testing.T) {
 	a.OnStateChange(func(s State) { states <- s })
 	connectBoth(t, a, b, true, false)
 	b.Close()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(testutil.Scale(5 * time.Second))
 	for {
 		select {
 		case s := <-states:

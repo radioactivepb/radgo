@@ -305,12 +305,12 @@ func TestCharstringOverflow(t *testing.T) {
 	var o Outline
 	for g := 1; g <= 2; g++ {
 		o.Segments = o.Segments[:0]
-		if err := c.load(g, &o); !errors.Is(err, ErrMalformed) || len(o.Segments) != 0 {
+		if err := c.load(g, &o, nil); !errors.Is(err, ErrMalformed) || len(o.Segments) != 0 {
 			t.Errorf("glyph %d: err %v, %d segments", g, err, len(o.Segments))
 		}
 	}
 	o.Segments = o.Segments[:0]
-	if err := c.load(3, &o); err != nil || len(o.Segments) != 2 {
+	if err := c.load(3, &o, nil); err != nil || len(o.Segments) != 2 {
 		t.Errorf("finite glyph: err %v, %v", err, o.Segments)
 	}
 }

@@ -12,6 +12,9 @@ import (
 // sbix or CBDT bitmap, or for COLR glyphs from the clip box or else the
 // painted area. It returns false for glyphs without colour data; use the
 // outline's bounds for those.
+//
+// The extents of COLR glyphs without a clip box, and the outline bounds
+// they are computed from, are cached in f, at most one entry per glyph.
 func (f *Font) Extents(g sfnt.GlyphID, opt *PaintOptions) (Extents, bool) {
 	if opt == nil {
 		opt = &PaintOptions{}
@@ -25,12 +28,86 @@ func (f *Font) Extents(g sfnt.GlyphID, opt *PaintOptions) (Extents, bool) {
 	if e, ok := f.colr.clipBox(uint32(g)); ok {
 		return e, true
 	}
-	var x extentsPainter
-	x.init(f.sf)
-	if !f.paintGlyphCtx(uint32(g), &x, &PaintOptions{}, true, &x.budget) {
-		return Extents{}, false
+	f.extMu.Lock()
+	c, ok := f.extents[uint32(g)]
+	f.extMu.Unlock()
+	if ok {
+		return c.ext, c.ok
 	}
-	return x.groups[len(x.groups)-1].ext.glyphExtents(), true
+	var x extentsPainter
+	x.init(f)
+	c.ok = f.paintGlyphCtx(uint32(g), &x, &PaintOptions{}, true, &x.budget)
+	if c.ok {
+		c.ext = x.groups[len(x.groups)-1].ext.glyphExtents()
+	}
+	f.extMu.Lock()
+	if f.extents == nil {
+		f.extents = make(map[uint32]colrExtents)
+	}
+	f.extents[uint32(g)] = c
+	f.extMu.Unlock()
+	return c.ext, c.ok
+}
+
+// colrExtents is a cached result of Extents for a COLR glyph without a
+// clip box. It does not depend on PaintOptions: the paint graph is
+// walked with the defaults.
+type colrExtents struct {
+	ext Extents
+	ok  bool
+}
+
+// outlineBounds caches what extentsPainter takes from a glyph's outline:
+// the bounds of all its points and the number of segments, which is what
+// reading them costs the budget. loaded is false when the outline could
+// not be loaded.
+type outlineBounds struct {
+	ext    extents
+	segs   int64
+	loaded bool
+}
+
+// outlineBounds returns the cached bounds of glyph g's outline, loading
+// it once per font. Without the cache a paint graph that clips to one
+// glyph of 65,535 points thousands of times read the outline each time,
+// up to the 16 Mi segment budget, on every Extents call (#182).
+func (f *Font) outlineBounds(g sfnt.GlyphID, o *sfnt.Outline) outlineBounds {
+	f.extMu.Lock()
+	b, ok := f.outlines[g]
+	f.extMu.Unlock()
+	if ok {
+		return b
+	}
+	b = outlineBounds{ext: voidExtents}
+	if f.sf != nil && f.sf.LoadGlyph(g, o) == nil {
+		b.loaded = true
+		b.segs = int64(len(o.Segments))
+		f.segsWalked.Add(b.segs)
+		for _, s := range o.Segments {
+			addSegment(&b.ext, s)
+		}
+	}
+	f.extMu.Lock()
+	if f.outlines == nil {
+		f.outlines = make(map[sfnt.GlyphID]outlineBounds)
+	}
+	f.outlines[g] = b
+	f.extMu.Unlock()
+	return b
+}
+
+// addSegment adds the points of s, control points included, to e.
+func addSegment(e *extents, s sfnt.Segment) {
+	n := 1
+	switch s.Op {
+	case sfnt.QuadTo:
+		n = 2
+	case sfnt.CubicTo:
+		n = 3
+	}
+	for _, p := range s.Args[:n] {
+		e.addPoint(p.X, p.Y)
+	}
 }
 
 // boundedPainter is hb_paint_bounded: it finds whether a paint graph
@@ -237,7 +314,7 @@ func (a affine) transformExtents(e extents) extents {
 // extentsPainter is hb_paint_extents: it computes the area a paint graph
 // covers.
 type extentsPainter struct {
-	sf         *sfnt.Font
+	f          *Font
 	transforms []affine
 	clips      []bounds
 	groups     []bounds
@@ -245,8 +322,8 @@ type extentsPainter struct {
 	outline    sfnt.Outline
 }
 
-func (x *extentsPainter) init(sf *sfnt.Font) {
-	x.sf = sf
+func (x *extentsPainter) init(f *Font) {
+	x.f = f
 	x.transforms = []affine{{1, 0, 0, 1, 0, 0}}
 	x.clips = []bounds{{status: unbounded}}
 	x.groups = []bounds{{status: emptyBounds, ext: voidExtents}}
@@ -277,22 +354,25 @@ func (x *extentsPainter) pushClip(e extents) {
 
 func (x *extentsPainter) PushClipGlyph(g sfnt.GlyphID) {
 	e := voidExtents
-	if x.budget >= 0 && x.sf != nil && x.sf.LoadGlyph(g, &x.outline) == nil {
-		for _, s := range x.outline.Segments {
-			x.budget--
-			if x.budget < 0 {
-				break
+	if x.budget >= 0 && x.f != nil {
+		b := x.f.outlineBounds(g, &x.outline)
+		switch {
+		case !b.loaded:
+		case b.segs <= x.budget:
+			// The whole outline fits the budget: its cached bounds.
+			e = b.ext
+			x.budget -= b.segs
+		default:
+			// The budget runs out inside this outline: only its first
+			// segments count, as when every clip read the outline. This
+			// happens at most once per walk, as the budget is then spent.
+			x.f.segsWalked.Add(x.budget)
+			if x.f.sf.LoadGlyph(g, &x.outline) == nil {
+				for _, s := range x.outline.Segments[:x.budget] {
+					addSegment(&e, s)
+				}
 			}
-			n := 1
-			switch s.Op {
-			case sfnt.QuadTo:
-				n = 2
-			case sfnt.CubicTo:
-				n = 3
-			}
-			for _, p := range s.Args[:n] {
-				e.addPoint(p.X, p.Y)
-			}
+			x.budget = -1
 		}
 	}
 	x.pushClip(e)

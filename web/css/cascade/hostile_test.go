@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/web/css"
 	"git.radon.win/radon/radlib-go/web/html"
 )
@@ -69,8 +70,8 @@ func TestHostileVar(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			el, alloc := styleAll(t, tc.sheet, tc.doc)
-			if el > 5*time.Second {
-				t.Errorf("took %v", el)
+			if limit := testutil.Scale(5 * time.Second); el > limit {
+				t.Errorf("took %v, want at most %v", el, limit)
 			}
 			if alloc > tc.alloc {
 				t.Errorf("allocated %d MB (limit %d MB)", alloc>>20, tc.alloc>>20)

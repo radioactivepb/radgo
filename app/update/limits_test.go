@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 )
@@ -21,5 +22,17 @@ func TestMaxManifestNegativeUnlimited(t *testing.T) {
 		if (err == nil) != tc.ok || r != nil {
 			t.Errorf("MaxManifest %d: %v, %v", tc.max, r, err)
 		}
+	}
+}
+
+// TestMaxManifestMaxInt64 is from the #165 pattern sweep (Addendum 20, V3
+// class): MaxManifest math.MaxInt64 made the read limit MaxManifest+1
+// wrap negative, so no manifest could be read. It now means no limit.
+func TestMaxManifestMaxInt64(t *testing.T) {
+	f := setup(t, []byte("x"))
+	f.publish(t, &Manifest{Version: "v1.0.0", Notes: strings.Repeat("n", 1<<20)})
+	f.u.MaxManifest = math.MaxInt64
+	if r, err := f.u.Check(context.Background()); err != nil || r != nil {
+		t.Errorf("MaxManifest MaxInt64: %v, %v", r, err)
 	}
 }

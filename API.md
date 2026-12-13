@@ -202,7 +202,7 @@ This section is a merge gate: reviewers reject a branch whose public API is undo
 - Default `go test ./...` is hermetic: no network, no services, no
   installed tools required. Interop tests are gated by environment
   variables and skip otherwise.
-- Check `GOOS=darwin`, `GOOS=windows` and linux/arm64 builds before
+- Check `GOOS=darwin`, `GOOS=windows`, linux/arm64 and `GOARCH=386` builds before
   pushing; never use cgo.
 
 ## Stability and experimental packages

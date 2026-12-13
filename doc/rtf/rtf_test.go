@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/doc/docx"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func read(t *testing.T, s string) *docx.Document {
@@ -372,8 +373,8 @@ func TestManyRuns(t *testing.T) {
 	b.WriteString(`\par}`)
 	start := time.Now()
 	d := read(t, b.String())
-	if el := time.Since(start); el > 5*time.Second {
-		t.Errorf("took %v", el)
+	if el, limit := time.Since(start), testutil.Scale(5*time.Second); el > limit {
+		t.Errorf("took %v, want at most %v", el, limit)
 	}
 	if got := len(text(paras(d)[0])); got != 200000 {
 		t.Errorf("%d characters", got)

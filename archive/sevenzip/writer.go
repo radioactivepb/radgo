@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radlib-go/compress/bzip2"
 	"git.radon.win/radon/radlib-go/compress/lzma"
 	"git.radon.win/radon/radlib-go/compress/ppmd"
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
 )
 
 // Method is a compression method for Writer.
@@ -385,19 +386,25 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 	o := &z.opt
 	switch o.Method {
 	case LZMA2, LZMA:
+		if check {
+			// Without building an encoder, which would allocate about
+			// 9 times the dictionary (#197).
+			_, err := lzmaopt.Resolve(lzmaopt.Options{Level: o.Level, DictSize: o.DictSize, LZMA2: o.Method == LZMA2})
+			return nil, err
+		}
 		lo := &lzma.WriterOptions{Level: o.Level, DictSize: o.DictSize}
 		if o.Method == LZMA2 {
 			lw, err := lzma.NewWriter2(w, lo)
-			if err != nil || check {
-				return lw, err
+			if err != nil {
+				return nil, err
 			}
 			d := lw.Props().DictSize
 			z.cur.coders = append(z.cur.coders, wcoder{id: []byte{0x21}, props: []byte{lzma.DictSize2Byte(d)}})
 			return lw, nil
 		}
 		lw, err := lzma.NewRawWriter(w, lo, false)
-		if err != nil || check {
-			return lw, err
+		if err != nil {
+			return nil, err
 		}
 		p := lw.Props()
 		props := make([]byte, 5)

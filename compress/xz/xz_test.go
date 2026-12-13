@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -188,4 +189,24 @@ func riscvLike(n int) []byte {
 		}
 	}
 	return b
+}
+
+// Bad LZMA2 options fail in NewWriter, not at the first Write (#197).
+func TestNewWriterChecksOptions(t *testing.T) {
+	bad := []WriterOptions{{Level: 10}, {Level: -1}, {DictSize: 1<<30 + 1}}
+	if strconv.IntSize == 32 {
+		bad = append(bad, WriterOptions{DictSize: 64 << 20})
+	}
+	for _, opt := range bad {
+		var buf bytes.Buffer
+		if _, err := NewWriter(&buf, &opt); err == nil {
+			t.Errorf("%+v: no error from NewWriter", opt)
+		}
+		if buf.Len() != 0 {
+			t.Errorf("%+v: wrote %d bytes before failing", opt, buf.Len())
+		}
+	}
+	if _, err := NewWriter(io.Discard, &WriterOptions{Level: 9, DictSize: 4096}); err != nil {
+		t.Errorf("good options: %v", err)
+	}
 }

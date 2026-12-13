@@ -2,6 +2,35 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
+## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
+
+1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).
+2. Then stop. Josh tests both on his real machines. No 1.1 work on radlib or radui starts until his notes arrive.
+3. After his notes, everyone works on 1.1.
+4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
+5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
+
+**1.1 status (2026-12-13, engineer-release for the lead):** Josh's notes arrived and 1.1 is under way (Josh, 2026-12-13
+9:20 AM CT: ship 1.1 today, fully stable). Waves 1 and 2, #205 (doc/markdown table padding cap) and the API-review
+renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0: #185 (windows/amd64 app/build step,
+needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
+needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
+
+## v1.2.0 (milestone v1.2.0)
+
+- #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
+  OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
+  confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+- #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
+  (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
+- sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
+  results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
+  `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
+  binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+- #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
+  `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
+  token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -3501,7 +3530,7 @@ browser parts live in "Browser readiness".
 - doc/email: RFC 5322 and MIME parse and build (multipart, encoded words, attachments). M.
 
 **Text**
-- text/fuzzy: fuzzy matching and ranking for pickers (radlux fold-in). S.
+- text/fuzzy: fuzzy matching and ranking for pickers (radlux fold-in). S. Core done (experimental); left: extended syntax, `WithinDistance`.
 - text/diff: Myers and patience diff, unified patches, apply. M.
 - text/calc: expression evaluator with units and big decimals (radlux fold-in). M.
 - text/glob: gitignore and doublestar path matching. S.
@@ -3912,59 +3941,38 @@ Estimates from memory, unverified:
   - every B estimate;
   - the Go 1.29 RC dates.
 
-## Release notes pending (branch consolidation, 2026-12-09)
+## Release notes pending
 
-Behaviour changes that landed on main while the open branches were merged. Fold these into the next release notes. Kept by the reviewer; add a line when a merge changes what a caller sees.
+Add a line here when a merge changes what a caller sees; the next release's notes are assembled from it. Empty
+after v1.0.0: the lines for changes after v0.5.1 moved to `release/v1.0.0-notes.md` (2026-12-12), and the older
+lines had already shipped in `release/v0.5.0-notes.md` and `release/v0.5.1-notes.md`. Changes that merge after the
+v1.0.0 tag go here for v1.1.0.
 
-- archive/sevenzip: `DefaultMaxFiles` lowered to 262,144; one shared header memory budget; at most 32 coders per folder; `ErrTooManyEntries`. See DECISIONS.md, 2026-12-09.
-- unicode/bidi: "\r\n" is one paragraph separator (was two); the zero `Result` behaves like `Resolve("")`.
-- doc/markdown: a footnote that refers to itself no longer overflows the stack.
-- media/matroska: zlib and header-stripping ContentEncodings are decoded; tracks with other encodings return a `*TrackError` instead of encoded bytes; `Reader.TrackErr` is new.
-- compress/zstd: offset code 31 and dictionary repeat offsets of 2 GiB or more are refused on 32-bit platforms (was a panic).
-- doc/pdf: `Page.Contents`, `Chars`, `Text` and `Reader.Text` now return partial content with an error (wrapping `ErrTooLarge`) instead of silently dropping over-budget streams; `Reader.Text` continues past incomplete pages and joins their errors. See #16.
-- archive/squashfs: `Write` returns an error for a name over 256 bytes or a symlink target over 4,096 bytes, and follows a symlinked root.
-- text/regex: characters scanned by repeats and back references count against `BacktrackLimit` and `SearchLimit`; a negative lastIndex is treated as 0.
-- intl/number: `PluralOperand` of NaN or an infinity returns "NaN" or "Infinity" (was "0"); `FormatString` refuses "_" in 0x/0o/0b strings and formats values beyond float64 as infinity.
-- intl/plural: `ParseOperands` refuses malformed numbers such as "e5" and ".5e1".
-- image/webp: `MaxPixels` also bounds the total area of the frames `DecodeAll` returns; an animation frame takes its size from its bitstream; ALPH pre-processing values over 1 are refused.
-- web/html: `Parser.MaxDepth` (default 512) bounds the stack of open elements; start tags past it are ignored.
-- web/css/cascade: var() substitution is bounded per element.
-- net/doh: responses longer than 65,535 bytes are refused.
-- net/quic: a RESET_STREAM final size past the stream limit is FLOW_CONTROL_ERROR; queued RETIRE_CONNECTION_ID frames are bounded.
-- auth/oidc: exp, iat and auth_time outside years 1 to 9999 are refused.
-- crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
-- encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
-- net/ssh: the null cipher reads back an empty payload.
-- text/regex: every instruction the matcher runs, literal characters compared and capture slots cleared or saved count against `BacktrackLimit` and `SearchLimit` (a step is now a backtrack, a loop iteration, 4 instructions, 8 characters or 16 slots), so a match may stop with `ErrBacktrackLimit` sooner than before, and callers that set tight custom `BacktrackLimit` or `SearchLimit` values will see `ErrBacktrackLimit` more often; new `Regexp.ResultLimit`, `DefaultResultLimit` and `DefaultMaxResultPerUnit`: `FindAllStringSubmatchIndex` stops, silently, before its result passes 4 Mi ints plus, per input code unit, the ints of one match up to 256 by default (patterns with up to 127 groups are never cut short; loop `ExecUTF16` for a result that is known complete); compiling deeply nested alternations and lookarounds takes linear time, but the first-set memo is still quadratic in memory for right-nested alternations of distinct characters, capped by the nesting limit at about 43 MiB and 75 ms (security R5, R6, R7).
-- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows, masks, in every blend mode). Under an unbounded mode (Src, SrcIn, SrcOut, DstIn, DstAtop) `DrawShadow`, and `DrawMask` placed too far out to touch the surface, now clear the clip as `Fill` does instead of drawing nothing. Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
-- image/webp, image/apng, image/gifanim (#30, security F2/F5): `DefaultMaxPixels` lowered from 2^28 to 2^26 (8192 x 8192 still fits) and now bounds the canvas and each frame; new `Decoder.MaxTotalBytes` and `DefaultMaxTotalBytes` (512 MiB at 4 bytes per pixel) bound all frames `DecodeAll` holds together, checked before any pixel is decoded (a 780-byte WebP no longer holds 1 GiB). A caller that sets only `MaxPixels` keeps the old total (frame areas within `MaxPixels`). Over the budget webp and gifanim return `ErrTooLarge` (new in webp, apng, gifanim; gifanim's is the same value as `ErrTooBig`); apng falls back to the default image as for a malformed animation. Files over 8192 x 8192 now need `MaxPixels` set.
-- image/gfx (#56): empty and transparent shapes follow one rule in `Fill`, `DrawMask` and `DrawShadow`, in every blend mode: a shape with no geometry (nil or empty path, a path of moves only, a nil mask or one with no width or no height) draws nothing; any other shape is composed even when it paints nothing visible, so the unbounded modes clear the clip. Changed: `DrawMask` with `H == 0` (or a negative size) no longer clears the clip under an unbounded mode (it did, while `W == 0` did not), and `DrawShadow` with a transparent colour now clears it (it drew nothing) as `Fill` with a transparent colour does.
-- font/outlinetext (#60): one gap between characters adds at most 32 spaces; `New` refuses a NaN option with the new `ErrBadOption`.
-- font/outlinetext (#68): `Options.MaxGapEm` is documented as only able to lower the gap that splits a run: line grouping already splits at about 0.65 em between capitals (less between lower-case letters), so larger values, the default of 1 included, have no effect. Behaviour is unchanged.
-- image/apng (#58): `DecodeAll` returns `ErrTooLarge` (was: the default image with `Info.Animated` false) when a well-formed animation's frames together exceed `MaxTotalBytes`, as webp and gifanim do; malformed animation chunks still give the default image. `Decode` decodes only the first frame (it decoded every frame), so it no longer fails or falls back on later frames and an animation over `MaxTotalBytes` still decodes.
-- doc/pdf (#59): `Chars`, `Text` and `Reader.Text` also return an error (wrapping `ErrTooLarge` or `ErrDecodeBudget`) with the partial result when a form XObject or Type 3 glyph procedure is left out for a size or decode-budget limit; before, the content was dropped silently.
-- compress/zstd (#61): `DecodeDCZ` refuses a dictionary over `DCZMaxDict` (128 MiB) with `ErrDictTooLarge`, as `EncodeDCZ` does, before hashing it.
-- archive/sevenzip (#69): `File.Open` (and `NewReader`, for a PPMd-packed header) refuses a PPMd coder whose model memory is over the new `ReaderOptions.MaxPPMdMemory` (default `DefaultMaxPPMdMemory`, 256 MiB; negative means the format limit) with an error wrapping `ErrTooLarge`, before the model is allocated (a few-KB archive could allocate almost 4 GiB). Archives made with `-m0=PPMd:mem=` over 256m need the option. archive/extract gets the default. archive/zipx needs no limit: its PPMd header cannot ask for more than 256 MiB.
-- text/ocr (#74, Windows): WinRT out-parameters are kept on the heap for the call, so a goroutine stack move can no longer make Windows write results into freed stack memory (sporadic "no OCR language installed", nil-pointer panics or memory corruption). Not yet run on a real Windows machine.
-- text/ocr (#73, RadTrace): new `FindText(ctx, img, *Options) ([]Block, error)` finds text blocks and lines, horizontal and vertical (`Block`, `LineBox`, `Direction`), without reading them, to crop for any `Engine`. New `Options.MaxWork` (default `DefaultMaxWork`, 2^26 comparisons) bounds line finding in `FindText` and `Builtin.Recognize`, which return the new `ErrWorkBudget` past it; line finding no longer scans every shape on a column (a column of 12,500 characters: 452 ms before, 3.5 ms after) and checks ctx. Experimental; synthetic images only.
-- doc/pdf (#34, API break): UnsupportedFilterError is returned as *UnsupportedFilterError; use errors.As with a *UnsupportedFilterError target.
-- compress/brotli (#35, API break): `NewReader` returns `*Reader` (still an `io.ReadCloser`) instead of `io.ReadCloser`. Code that stores the result in an `io.Reader` or `io.ReadCloser` compiles unchanged. The decoder goroutine is now documented: read the stream to the end or call `Close`.
-- compress/bzip2 (#36, API break): `NewWriter(w, opt *WriterOptions)` and `Encode(src, opt *WriterOptions) ([]byte, error)` take the new `WriterOptions{Level}` (nil or a zero Level means level 9) instead of a level int, and `Encode` returns an error. Replace `NewWriter(w, 9)` with `NewWriter(w, nil)` and `NewWriter(w, n)` with `NewWriter(w, &bzip2.WriterOptions{Level: n})`.
-- compress/ppmd (#37, API break): `NewWriter`, `Encode`, `NewWriterI` and `EncodeI` take `*WriterOptions` / `*WriterIOptions` (nil means level 5) instead of values; add `&` or pass nil. `WriterI`'s exported `Order`, `MemSize` and `Restore` fields are replaced by `WriterI.Params() (order, memSize, restore)`. The package doc now says readers allocate the model memory up front and that callers must bound memSize for untrusted streams.
-- compress/xz, compress/zstd (#38, API break): `SeekableReader` no longer exposes its embedded internal field `Reader`; its methods (`Read`, `ReadAt`, `Seek`, `Close`, `Size`, `Segments`) keep their signatures, are now documented and have pointer receivers. Only code that names `.Reader` or holds a `SeekableReader` by value (not the `*SeekableReader` that `NewSeekableReader` returns) breaks.
-- auth/jose (#39, API break): `jose.Encrypt` takes `*EncryptOptions`, like `Sign` and `Decrypt`; a nil opts is an error. At a call site add `&`.
-- crypto/blake2b (#40, API break): `New256` and `New512` take a key and return an error, matching x/crypto: `New256(key []byte) (hash.Hash, error)`. Pass a nil key for the plain hash; the error is non-nil only for a key over 64 bytes.
-- crypto/pkcs12 (#41, API break): `Decode` returns `(key, cert, err)` like x/crypto and fails with an error wrapping the new `ErrExtraCertificates` when the file holds other certificates (the CA chain) instead of dropping them; use the new `DecodeChain` for such files (it returns what `Decode` returned before).
-- encoding/sqlite (#42, API break): OpenFile takes *Options (nil = defaults), like Open; a WAL given in the options replaces the -wal lookup. A WAL given without a positive WALSize is an error in Open and OpenFile (it was ignored).
-- sys/dbus (#43, API break): Conn.Close returns an error, so *Conn implements io.Closer.
-- sys/portal (#44, API break): Inhibit flags have type InhibitFlags.
-- intl/collate (#45, API break): DefaultLocale is a constant; the fallback locale can no longer be changed globally.
-- media/ogg, net/sse (#103): a zero or negative `Reader.MaxPacket`, `Writer.PageSize`, `Writer.PageDuration` or `Decoder.SetMaxLineLength` now means the default (new constants `DefaultMaxPacket`, `DefaultPageSize`, `DefaultPageDuration`, `DefaultMaxLineLength`). Before, zero refused every non-empty packet or line, or wrote a page per packet; for a page per packet set `PageSize` to 1. #108 then made a negative `Reader.MaxPacket` or `SetMaxLineLength` mean no limit; release/v1.0.0-plan.md has the combined v0.5.1 to v1.0.0 line.
-- net/rtp (#105): a zero or negative `JitterBuffer.MinDelay` or `MaxDelay` now means the default (new constants `DefaultJitterMinDelay` 20 ms, `DefaultJitterMaxDelay` 400 ms). Before, a MaxDelay of zero or less made the target delay zero or negative, so late packets were skipped at once; a MinDelay of zero or less left only the built-in 10 ms floor.
-- net/hpack (#106): `Decoder.MaxString` is documented: zero means the new constant `DefaultMaxString` (16 MiB) and a negative value means no limit, per the 2026-12-09 ~10:40 AM CT rule in DECISIONS.md. No behaviour change.
-- media/ogg (fix/ogg-writer-continued, from the #108 review): `Writer` now sets the continued flag on the page that carries the rest of a packet when that page is written by a later `WritePacket` or by `Close`. Before, such a tail page (fewer than 255 segments and under `PageSize`) went out unflagged and the Reader returned only the tail: one 65,125-byte packet read back as 100 bytes, an 8 MiB packet as 383. Files written before the fix that hold packets of 65,025 bytes or more may be damaged this way; ffprobe still reads them because libavformat ignores the flag. Output without such split packets is byte-identical.
-- storage/kv (#111): after `DB.Close` every method of the DB and of its transactions, buckets and cursors returns `ErrClosed` (read transactions answered from cached pages, or failed with os "file already closed"); `ErrLocked` no longer says "another process"; solaris and aix build, without a file lock. release/v1.0.0-plan.md has the full line.
-- font/woff, font/color (fix/woff-386-panic, from #108 comment 2500; security): on 32-bit platforms (GOARCH=386, arm), `woff.Decode`, `DecodeOptions` and `DecodeMetadata` no longer panic on a hostile WOFF or WOFF2 file whose 32-bit offsets, lengths or point counts read as negative ints; they return `ErrCorrupt` or `ErrTooLarge` as 64-bit builds do. `color.New` no longer panics on a CPAL table whose color record offset is 2^31 or more, and `Font.PNG` (CBDT) no longer panics on an image length of 2^31 or more. 64-bit builds are unaffected.
+For v1.1.0 (folded into the draft `release/v1.1.0-notes.md` on 2026-12-13; API.md asks for visible behaviour changes
+and tightened default limits to be noted here):
+
+- encoding/toml (#160): `Decoder.Decode` refuses input over 32 MiB (`DefaultMaxBytes`, error wraps `ErrTooLarge`);
+  it had no limit. `SetMaxBytes(-1)` for none. Parse and Unmarshal stay unlimited.
+- compress/xz (#174): `NewSeekableReader` refuses more than 1,048,576 blocks or streams (`DefaultMaxBlocks`, error
+  wraps `ErrTooLarge`); it had no limit. `NewSeekableReaderOptions` with `MaxBlocks` higher or negative for more.
+- auth/jose (#159): `JWS.Verify` refuses a JSON JWS with more than 16 signatures (`DefaultMaxSignatures`, error
+  wraps `ErrTooLarge`). `VerifyOptions.MaxSignatures` raises it; negative means no limit.
+- net/ssh (#151): `Channel.Close` is local and wakes a blocked Read, Stderr read or Wait at once with
+  `net.ErrClosed`; after it Read returns `net.ErrClosed` (buffered data included) and Wait returns -1 and
+  `net.ErrClosed` unless an exit status already arrived. Call Wait before Close to get the status.
+- net/sse (#157): `Client.Stream` gives up after more than `MaxTooLargeRetries` (default 3) connections in a row that
+  end with `ErrTooLarge` and make no progress (no new event ID and, for a stream without IDs, no event delivered); it
+  reconnected forever before. A stream without IDs that delivers events never gives up. Negative means no limit.
+- net/httpcache (#150): after `Transport.Close`, `RoundTrip` returns `ErrClosed`.
+- app/build (#185): `Archive` sets file modes by role (0755 for the binary and executable files, 0644 otherwise), not
+  from disk.
+- compress/lzma (#186, 32-bit only): level 9 uses a 32 MiB dictionary; DictSize over 32 MiB is an error.
+- font/sfnt (#89): Parse and ReadInfo accept CFF2 fonts; Subset and doc/pdf LoadFont/AddFont refuse them with
+  `ErrUnsupported`.
+- sys/keyring, sys/notify (#196): no change by default; `CallTimeout` is opt-in.
+- doc/markdown (#205): a short GFM table row whose padding would take the document over 65,536 padded cells
+  (`DefaultMaxPaddedCells`) ends its table and becomes a paragraph; padding had no limit. `Options.MaxPaddedCells`
+  raises it; negative means no limit.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

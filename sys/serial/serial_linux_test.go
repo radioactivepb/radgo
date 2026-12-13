@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // openPty returns the master side of a new pseudo-terminal and the path of
@@ -86,7 +88,7 @@ func TestReadTimeout(t *testing.T) {
 	if n != 0 || !errors.Is(err, ErrTimeout) || !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
-	if el := time.Since(start); el < 40*time.Millisecond || el > 2*time.Second {
+	if el := time.Since(start); el < 40*time.Millisecond || el > testutil.Scale(2*time.Second) {
 		t.Fatalf("timeout took %v", el)
 	}
 }
@@ -111,7 +113,7 @@ func TestCloseUnblocksRead(t *testing.T) {
 		if !errors.Is(err, os.ErrClosed) {
 			t.Fatalf("read after close: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.Scale(2 * time.Second)):
 		t.Fatal("Read still blocked after Close")
 	}
 	if err := p.Close(); err == nil {

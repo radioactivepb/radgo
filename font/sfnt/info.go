@@ -3,6 +3,8 @@ package sfnt
 import (
 	"fmt"
 	"io"
+	"io/fs"
+	"slices"
 )
 
 // Info describes a font without loading its glyphs.
@@ -26,7 +28,7 @@ var infoTables = map[uint32]int64{
 	tag("maxp"): 6,
 	tag("hhea"): 36,
 	tag("CFF "): 0,
-	tag("CFF2"): 0,
+	tag("CFF2"): 1, // the major version
 	tag("glyf"): 0,
 	tag("loca"): 0,
 	tag("CBLC"): 0,
@@ -40,8 +42,9 @@ var infoTables = map[uint32]int64{
 // headers of a few others. It also returns the number of fonts in the
 // file. This is much cheaper than Parse for scanning many fonts. It
 // refuses what Parse refuses for missing or unsupported tables, such as a
-// CFF2-only font, so that a font it accepts can be opened (a font whose
-// glyph data is corrupt can still fail Parse).
+// CFF2 table of another major version, so that a font it accepts can be
+// opened (a font whose glyph data is corrupt can still fail Parse). If r
+// has a Size() int64 method, its result is taken as the file size.
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 	f, n, end, err := readDirectory(r, i, infoTables)
 	if err != nil {
@@ -127,10 +130,18 @@ func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int
 		return nil, n, 0, err
 	}
 	f := &Font{tables: make(map[uint32]data, 8)}
+	size := readerSize(r)
+	seen := make(map[uint32]struct{}, nt)
 	var end int64 // the furthest table offset
 	for k := 0; k < nt; k++ {
 		rec := 16 * k
 		t := dir.u32(rec)
+		// A tag may appear once (the directory is sorted by tag); Parse
+		// refuses repeats too.
+		if _, dup := seen[t]; dup {
+			return nil, n, 0, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
+		}
+		seen[t] = struct{}{}
 		toff, tlen := int64(dir.u32(rec+8)), int64(dir.u32(rec+12))
 		end = max(end, toff)
 		// Read the wanted tables (for ReadInfo, those Info comes from
@@ -140,7 +151,7 @@ func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int
 		if !ok {
 			continue
 		}
-		td, err := readTable(r, toff, min(tlen, limit))
+		td, err := readTable(r, toff, min(tlen, limit), size)
 		if err != nil {
 			return nil, n, 0, fmt.Errorf("%w: table %q", ErrMalformed, tagString(t))
 		}
@@ -150,20 +161,72 @@ func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int
 }
 
 // readTable reads up to n bytes at off: a table that runs past the end of
-// the file is cut short, as Parse does.
-func readTable(r io.ReaderAt, off, n int64) (data, error) {
+// the file is cut short, as Parse does. size is the file size, or -1 if
+// it is not known; either way no more is allocated than the file holds
+// (plus one chunk when the size is not known), whatever n the directory
+// claims.
+func readTable(r io.ReaderAt, off, n, size int64) (data, error) {
 	if n < 0 || off < 0 || n > 1<<30 {
 		return nil, ErrMalformed
 	}
-	b := make([]byte, n)
-	m, err := r.ReadAt(b, off)
-	if err == io.EOF {
-		return b[:m], nil
+	if size >= 0 {
+		// off and n are below 2^32 and 2^30 here, so nothing overflows
+		// an int64; the result is at most 2^30 and fits an int on
+		// 32-bit too.
+		if off >= size {
+			return data{}, nil
+		}
+		n = min(n, size-off)
+		b := make([]byte, n)
+		m, err := r.ReadAt(b, off)
+		if err == io.EOF {
+			return b[:m], nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return b, nil
 	}
-	if err != nil {
-		return nil, err
+	// Size unknown: read in chunks, so a claimed length the file does
+	// not hold costs one chunk.
+	const chunk = 64 << 10
+	var b []byte
+	for int64(len(b)) < n {
+		k := int(min(n-int64(len(b)), chunk))
+		b = slices.Grow(b, k)
+		m, err := r.ReadAt(b[len(b):len(b)+k], off+int64(len(b)))
+		b = b[:len(b)+m]
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if m == 0 {
+			// A reader that breaks the io.ReaderAt contract by
+			// returning 0, nil would otherwise loop forever.
+			break
+		}
+	}
+	if b == nil {
+		b = []byte{}
 	}
 	return b, nil
+}
+
+// readerSize returns the size of r's data when r reports it (as
+// bytes.Reader, strings.Reader, io.SectionReader and a regular *os.File
+// do), or -1.
+func readerSize(r io.ReaderAt) int64 {
+	switch v := r.(type) {
+	case interface{ Size() int64 }:
+		return v.Size()
+	case interface{ Stat() (fs.FileInfo, error) }:
+		if fi, err := v.Stat(); err == nil && fi.Mode().IsRegular() {
+			return fi.Size()
+		}
+	}
+	return -1
 }
 
 func readAt(r io.ReaderAt, off int64, n int) (data, error) {

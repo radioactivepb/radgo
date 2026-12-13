@@ -12,9 +12,7 @@ import (
 // checks the state and size it reports back. It runs under headless
 // Weston or sway with RADUI_E2E=1.
 func TestStateE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" {
-		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY")
-	}
+	needWaylandE2E(t, "headless Weston or sway")
 	a := NewApp()
 	if a.Err() != nil {
 		t.Fatal(a.Err())

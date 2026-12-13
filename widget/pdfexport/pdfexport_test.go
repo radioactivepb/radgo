@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
+	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/widget"
 )
 
@@ -26,7 +27,7 @@ func longMarkdown() string {
 }
 
 func TestWriteMarkdown(t *testing.T) {
-	th, err := widget.NewTheme(widget.Light)
+	th, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -72,7 +73,7 @@ func TestWriteMarkdown(t *testing.T) {
 }
 
 func TestPageBreaksAvoidLines(t *testing.T) {
-	th, err := widget.NewTheme(widget.Light)
+	th, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}

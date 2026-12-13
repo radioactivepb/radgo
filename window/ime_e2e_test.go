@@ -3,7 +3,6 @@
 package window
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -13,9 +12,7 @@ import (
 // TestIMEE2E drives text-input-v3 through a fake input method on a
 // wlroots compositor (see TestClipboardE2E for the setup).
 func TestIMEE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" {
-		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY to a sway headless session")
-	}
+	needWaylandE2E(t, "a sway headless session")
 	im, err := wltest.NewInputMethod()
 	if err != nil {
 		t.Skip(err)

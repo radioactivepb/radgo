@@ -2,17 +2,22 @@ package text
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
+	"git.radon.win/radon/radlib-go/font/sfnt"
 	"git.radon.win/radon/radlib-go/font/sysfont"
 )
 
 // SystemFonts loads the platform's default sans-serif UI font closest to
 // weight (400 regular, 700 bold), followed by installed fallback fonts
-// with wide coverage, ready for NewFace. It scans the font directories on
-// every call, so call it once and keep the result. It returns an error
-// when no fonts are installed or none can be parsed.
+// with wide coverage, ready for NewFace. A variable font with CFF2
+// outlines (such as Noto Sans CJK as Fedora installs it) is drawn at
+// weight; other variable fonts draw their default instance. It scans the
+// font directories on every call, so call it once and keep the result. It
+// returns an error when no fonts are installed or none can be parsed.
 func SystemFonts(weight int) ([]*Font, error) {
 	return ScanFonts().UI(weight)
 }
@@ -24,13 +29,16 @@ func SystemFonts(weight int) ([]*Font, error) {
 // again.
 type Catalog struct {
 	all    []sysfont.Font
-	opened map[string]*Font
+	opened map[string]*Font            // by path#index, and @weight for CFF2 variable fonts
+	parsed map[string]*sfnt.Font       // by path#index
+	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
 }
 
 // ScanFonts scans the platform font directories and returns the Catalog.
 // It does not fail where there are no fonts; the load methods then do.
 func ScanFonts() *Catalog {
-	return &Catalog{all: sysfont.Scan(), opened: map[string]*Font{}}
+	return &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
+		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
 }
 
 // UI returns the default sans-serif UI font closest to weight, then
@@ -56,16 +64,67 @@ func (c *Catalog) Monospace(weight int) ([]*Font, error) {
 	return c.load(append(sysfont.Monospace(), "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"), weight)
 }
 
-func (c *Catalog) open(path string, i int) (*Font, error) {
-	key := path + "#" + strconv.Itoa(i)
+// open returns font i of the file at path, at weight when it is a
+// variable font with a weight axis. Fonts of one collection share the
+// file's bytes (a CJK collection is tens of megabytes), and a font is
+// opened once per weight it is drawn at.
+func (c *Catalog) open(path string, i, weight int) (*Font, error) {
+	base := path + "#" + strconv.Itoa(i)
+	sf := c.parsed[base]
+	if sf == nil {
+		col := c.files[path]
+		if col == nil {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			if col, err = sfnt.ParseCollection(b); err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			c.files[path] = col
+		}
+		var err error
+		if sf, err = col.Font(i); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		c.parsed[base] = sf
+	}
+	key := base
+	var at map[string]float64
+	// Only CFF2 outlines vary with Instance (radlib draws a TrueType
+	// variable font, gvar, at its default), so other fonts with a wght
+	// axis are opened once, not once per weight with identical copies
+	// (#105). IsCFF is also true of CFF1, which radlib never varies; a
+	// CFF1 font with an fvar axis is malformed, and at worst gets
+	// identical copies per weight. The weight is clamped to the axis
+	// first, so weights past its ends share the instance at the end.
+	//
+	// TODO(radlib-go#162): this gate copies radlib's current limit.
+	// When radlib's Instance varies gvar (TrueType) outlines, widen it
+	// to every font with a wght axis, or TrueType variable fonts stay
+	// at their default weight; TestCatalogWeightOnlyWhereItVaries must
+	// change with it.
+	if sf.IsCFF() {
+		for _, a := range sf.Axes() {
+			if a.Tag != "wght" {
+				continue
+			}
+			w := max(a.Min, min(a.Max, float64(weight)))
+			if w != a.Default {
+				key += "@" + strconv.FormatFloat(w, 'g', -1, 64)
+				at = map[string]float64{"wght": w}
+			}
+		}
+	}
 	if f := c.opened[key]; f != nil {
 		return f, nil
 	}
-	f, err := Open(path, i)
-	if err == nil {
-		c.opened[key] = f
+	if at != nil {
+		sf = sf.Instance(at)
 	}
-	return f, err
+	f := newFont(sf)
+	c.opened[key] = f
+	return f, nil
 }
 
 func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
@@ -89,7 +148,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 				return
 			}
 		}
-		fo, err := c.open(f.Path, f.Index)
+		fo, err := c.open(f.Path, f.Index, weight)
 		if err != nil {
 			return
 		}

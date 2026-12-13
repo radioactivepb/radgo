@@ -112,6 +112,12 @@ add.
    Expected: one `shortcut/menu:` line per press, with the right name, except Primary+O
    and Primary+Shift+S: they log `file dialog (open files) shown` and
    `file dialog (save) shown` (Open lets you pick several files), then `cancelled`.
+   The dialog should appear within about a second (issue #90). If it is slow on
+   Linux, run the app again with `RADUI_PORTAL_DEBUG=1` in the environment and
+   note the times it prints (`parent ... after`, `request sent after`,
+   `answered after`); then try once more with `RADUI_PORTAL_NOPARENT=1` as well,
+   which leaves the parent window out of the request, and say whether the
+   dialog is still slow.
 9. Open each menu (File, Edit, Window) with the mouse. Expected: shortcuts shown in the
    platform's form: `⌘S`, `⇧⌘S` on macOS; `Ctrl+S`, `Ctrl+Shift+S` elsewhere.
 10. File > Recent > **second.txt** (click the submenu item). Expected: log

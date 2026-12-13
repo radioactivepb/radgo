@@ -30,6 +30,10 @@ const DefaultCodeUndoLimit = 10000
 // lines further on show plain until idle-time styling reaches them.
 const lazyLookahead = 300
 
+// lazyIdleStep is how many lines a LazyStyler styles in one idle step,
+// a few milliseconds, so typing during catch-up does not stall.
+const lazyIdleStep = 100
+
 // LazyStyler is a TextStyler that styles lines in order and remembers
 // what it has done, such as widget/syntax's Highlighter. A CodeEditor
 // asks it how far it has got: lines far past that show plain at first
@@ -65,14 +69,17 @@ type LazyStyler interface {
 // Colouring comes from a TextStyler (SetStyler), usually widget/syntax's
 // Highlighter over radlib-go's text/highlight. A styler that is also a
 // LazyStyler, as that Highlighter is, is asked only for the lines in
-// view and styles the rest of the file between frames.
+// view and styles the lines up to them between frames. The Highlighter
+// keeps its own copy of the text, fed by the editor's changes, so a
+// highlighted file is held in memory twice.
 //
 // Not supported: code folding, a minimap, language-server features
 // (completion, diagnostics, go to definition), multiple cursors, soft
 // wrapping, and right-to-left lines beyond what the text layout does on
-// its own (each line is laid out left to right). Lines are laid out
-// whole, so a very long line (minified code of megabytes) is slow to lay
-// out once, when it first comes into view.
+// its own (each line is laid out left to right). Lines are laid out and
+// drawn whole, so on a very long line (minified code of megabytes) each
+// keystroke and caret move inside it costs time in proportion to the
+// line's length, about a second for a 2 MB line (radui-go issue #114).
 //
 // Offsets in the API are byte offsets into the UTF-8 text. Use a
 // CodeEditor from the UI goroutine. Make one with NewCodeEditor; the
@@ -80,7 +87,9 @@ type LazyStyler interface {
 type CodeEditor struct {
 	Base
 	// TabWidth is the distance between tab stops, in columns, and the
-	// width of one indent level. Zero means DefaultCodeTabWidth.
+	// width of one indent level. Zero means DefaultCodeTabWidth. Call
+	// Invalidate after changing it, or HideLineNumbers or
+	// HideCurrentLine, on a CodeEditor already shown.
 	TabWidth int
 	// UseTabs makes Tab and automatic indentation insert tab characters
 	// instead of TabWidth spaces.
@@ -210,7 +219,8 @@ func (c *CodeEditor) SetText(s string) {
 
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, as a program's edit: the caret and selection stay where they
-// were, moved by the change when they come after it. OnChange is called.
+// were, moved by the change when they are at or after start. OnChange is
+// called.
 func (c *CodeEditor) Replace(start, end int, s string) {
 	start, end = c.clampOff(min(start, end)), c.clampOff(max(start, end))
 	c.buf.Seal()
@@ -547,10 +557,14 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	case a == b:
 		c.buf.InsertString(a, s)
 	case s == "":
-		if c.hasSelection() {
+		sel := c.hasSelection()
+		if sel {
 			c.buf.Seal()
 		}
 		c.buf.Delete(a, b-a)
+		if sel {
+			c.buf.Seal() // a Backspace after it is a step of its own
+		}
 	default:
 		c.buf.ReplaceString(a, b-a, s)
 	}
@@ -569,13 +583,24 @@ func (c *CodeEditor) paste(s string) {
 	if s == "" || c.readOnly {
 		return
 	}
+	c.buf.Seal()
+	c.insert(c.lineBreaks(s))
+	c.buf.Seal()
+}
+
+// lineBreaks returns s with its line breaks (CRLF, LF or a lone CR)
+// turned into the document's own (newline), so that pasted, typed and
+// input-method text keeps a CRLF file CRLF.
+func (c *CodeEditor) lineBreaks(s string) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
 	if nl := c.newline(); nl != "\n" {
 		s = strings.ReplaceAll(s, "\n", nl)
 	}
-	c.buf.Seal()
-	c.insert(s)
-	c.buf.Seal()
+	return s
 }
 
 func (c *CodeEditor) publishPrimary() {
@@ -1263,7 +1288,7 @@ func (c *CodeEditor) styleLater() {
 			return
 		}
 		c.flush()
-		done := ls.Advance(lazyLookahead)
+		done := ls.Advance(lazyIdleStep)
 		last := c.lineAtY(c.rect.H)
 		if ls.StyledLines()+lazyLookahead > last || done {
 			c.Invalidate() // the plain rows in view get their styles
@@ -1314,7 +1339,7 @@ func (c *CodeEditor) event(e Event) bool {
 		if s == "\n" || s == "\r" || s == "\r\n" {
 			c.enter()
 		} else {
-			c.insert(strings.ReplaceAll(s, "\r\n", "\n"))
+			c.insert(c.lineBreaks(s))
 		}
 		c.sync(true)
 		return true
@@ -1632,7 +1657,7 @@ func (c *CodeEditor) IME(e window.IMEEvent) {
 		c.replace(from, to, "")
 	}
 	if e.Commit != "" {
-		c.insert(e.Commit)
+		c.insert(c.lineBreaks(e.Commit))
 	}
 	c.preedit = e.Preedit
 	c.preeditCursor = len(e.Preedit)

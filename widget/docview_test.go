@@ -153,3 +153,97 @@ func TestDocViewSourceBlock(t *testing.T) {
 		t.Error("a blank line between blocks belongs to a block")
 	}
 }
+
+func testPicture() image.Image {
+	m := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	for i := range m.Pix {
+		m.Pix[i] = 200
+	}
+	return m
+}
+
+// docImages returns the Image widgets in d.
+func docImages(d *DocView) []*Image {
+	var ims []*Image
+	Walk(d, func(w Widget) bool {
+		if im, ok := w.(*Image); ok {
+			ims = append(ims, im)
+		}
+		return true
+	})
+	return ims
+}
+
+func TestDocViewLoadImageAsync(t *testing.T) {
+	d := NewDocView()
+	dones := map[any]func(image.Image){}
+	d.LoadImageAsync = func(src any, done func(image.Image)) { dones[src] = done }
+	d.SetBlocks([]Block{
+		{Kind: BlockParagraph, Spans: []Span{Plain("before")}},
+		{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("first picture")}},
+		{Kind: BlockImage, Image: "b.png", Spans: []Span{Plain("second picture")}},
+	})
+	r, _ := newTestRoot(t, 300, 400, d)
+	if len(dones) != 2 || len(docImages(d)) != 0 {
+		t.Fatalf("loader calls %d, images %d", len(dones), len(docImages(d)))
+	}
+	para := d.Children()[0]
+
+	ch := make(chan struct{})
+	go func() { dones["a.png"](testPicture()); close(ch) }()
+	<-ch
+	if len(docImages(d)) != 0 {
+		t.Fatal("picture shown before the frame")
+	}
+	r.Frame()
+	ims := docImages(d)
+	if len(ims) != 1 || ims[0].Label != "first picture" {
+		t.Fatalf("after frame: %d images", len(ims))
+	}
+	if d.Children()[0] != para {
+		t.Error("the paragraph was rebuilt")
+	}
+	if find(r.AccessTree("doc"), a11y.RoleImage, "first picture") == nil {
+		t.Error("no image node")
+	}
+	// nil keeps the alternative text; later calls are ignored.
+	dones["b.png"](nil)
+	dones["b.png"](testPicture())
+	dones["a.png"](nil)
+	r.Frame()
+	if n := len(docImages(d)); n != 1 {
+		t.Errorf("after nil and repeated calls: %d images", n)
+	}
+}
+
+func TestDocViewLoadImageAsyncBeforeAttach(t *testing.T) {
+	d := NewDocView()
+	d.LoadImageAsync = func(src any, done func(image.Image)) { done(testPicture()) }
+	d.SetBlocks([]Block{{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("pic")}}})
+	r, _ := newTestRoot(t, 300, 400, d)
+	r.Frame()
+	if n := len(docImages(d)); n != 1 {
+		t.Fatalf("%d images", n)
+	}
+}
+
+func TestDocViewLoadImageAsyncReplaced(t *testing.T) {
+	d := NewDocView()
+	var done func(image.Image)
+	d.LoadImageAsync = func(src any, f func(image.Image)) { done = f }
+	d.SetBlocks([]Block{{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("pic")}}})
+	r, _ := newTestRoot(t, 300, 400, d)
+	old := done
+	d.SetBlocks([]Block{{Kind: BlockImage, Image: "b.png", Spans: []Span{Plain("other")}}})
+	old(testPicture())
+	r.Frame()
+	if n := len(docImages(d)); n != 0 {
+		t.Fatalf("stale picture shown: %d images", n)
+	}
+	// The sync loader still wins when it answers.
+	d.LoadImage = func(src any) image.Image { return testPicture() }
+	d.Rebuild()
+	if n := len(docImages(d)); n != 1 {
+		t.Fatalf("LoadImage: %d images", n)
+	}
+}

@@ -36,7 +36,11 @@
 // Verify likewise refuses a JWS with more signatures than
 // VerifyOptions.MaxSignatures (DefaultMaxSignatures when zero), before any
 // key work, since each signature it tries can cost a key lookup and a
-// public-key operation. Over-limit errors wrap ErrTooLarge.
+// public-key operation. For each signature it tries at most
+// VerifyOptions.MaxCandidateKeys keys from a key set
+// (DefaultMaxCandidateKeys when zero), which matters for a header with no
+// "kid", where every key of the right type is a candidate. Over-limit
+// errors wrap ErrTooLarge.
 //
 // # Contexts
 //

@@ -6,10 +6,12 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -379,5 +381,64 @@ func TestVerifyRejectsOutOfRangeDates(t *testing.T) {
 	}
 	if _, err := v.Verify(ctx, f.token(t, f.key, map[string]any{"exp": int64(253402300799)})); err != nil {
 		t.Fatalf("exp in year 9999: %v", err)
+	}
+}
+
+// TestVerifyCancelStopsKeyFetch is issue #200: Verify passes its ctx to
+// the JWKS fetch, so cancelling it ends a fetch the provider never
+// answers.
+func TestVerifyCancelStopsKeyFetch(t *testing.T) {
+	entered := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(entered) })
+		<-r.Context().Done() // never answers
+	}))
+	t.Cleanup(srv.Close)
+	issuer := "https://op.example"
+	key := newKey("k1")
+	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
+	tok := f.token(t, key, nil)
+	v := &Verifier{Issuer: issuer, ClientID: "client", Algorithms: []string{jose.ES256}, Keys: NewRemoteKeySet(srv.URL, srv.Client())}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-entered
+		cancel()
+	}()
+	idt, err := v.Verify(ctx, tok)
+	if !errors.Is(err, context.Canceled) || idt != nil {
+		t.Fatalf("Verify = %v, %v; want an error wrapping context.Canceled", idt, err)
+	}
+}
+
+// TestVerifyNoKidCapsCandidateKeys is issue #200: a token without a kid
+// is checked against every ES256 key in the set, at most
+// jose.DefaultMaxCandidateKeys of them.
+func TestVerifyNoKidCapsCandidateKeys(t *testing.T) {
+	issuer := "https://op.example"
+	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
+	set := func(n int) (*jose.KeySet, *jose.Key) {
+		s := &jose.KeySet{}
+		var last *jose.Key
+		for i := 0; i < n; i++ {
+			last = newKey("")
+			s.Keys = append(s.Keys, last.Public())
+		}
+		return s, last
+	}
+	verifier := func(s *jose.KeySet) *Verifier {
+		return &Verifier{Issuer: issuer, ClientID: "client", Algorithms: []string{jose.ES256}, Keys: StaticKeySet(s)}
+	}
+	ctx := context.Background()
+
+	s, last := set(jose.DefaultMaxCandidateKeys)
+	if _, err := verifier(s).Verify(ctx, f.token(t, last, nil)); err != nil {
+		t.Fatalf("%d keys, no kid: %v", jose.DefaultMaxCandidateKeys, err)
+	}
+	s, last = set(jose.DefaultMaxCandidateKeys + 1)
+	_, err := verifier(s).Verify(ctx, f.token(t, last, nil))
+	if !errors.Is(err, jose.ErrTooLarge) || !strings.Contains(err.Error(), "no \"kid\"") {
+		t.Fatalf("%d keys, no kid: err = %v, want jose.ErrTooLarge", jose.DefaultMaxCandidateKeys+1, err)
 	}
 }

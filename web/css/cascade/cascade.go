@@ -52,7 +52,7 @@ type Cascade struct {
 	// passes it its context; compiles started by Style or another query
 	// pass context.Background(). It must be safe for concurrent use, as
 	// described for Loader.
-	ImportLoader ContextLoader
+	ImportLoader LoaderContext
 	// MaxImports bounds the @import rules loaded for one added sheet,
 	// counting nested imports; the rest are ignored. Zero means
 	// DefaultMaxImports; a negative value means no limit, for trusted

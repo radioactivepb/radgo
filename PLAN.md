@@ -21,6 +21,21 @@ renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0
 needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
 needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
+## v1.2.0 (milestone v1.2.0)
+
+- #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
+  OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
+  confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+- #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
+  (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
+- sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
+  results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
+  `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
+  binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+- #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
+  `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
+  token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

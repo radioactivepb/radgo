@@ -229,7 +229,11 @@ type Root struct {
 	}
 
 	pressLayers int // layers open when the buttons went down
-	shifts      []shift
+	// pressWin is the popup the buttons went down on, nil for the
+	// window itself. A popup that closes while they are held never
+	// gets their release (issue #88), so closing it ends the press.
+	pressWin popupWindow
+	shifts   []shift
 
 	timers  []*timer
 	timerID int
@@ -1591,7 +1595,7 @@ func (r *Root) Handle(ev window.Event) {
 		r.pointerMoved(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Kind)
 	case window.ButtonEvent:
 		r.mods = e.Mods
-		r.button(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
+		r.buttonOn(from, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
 	case window.ScrollEvent:
 		r.mods = e.Mods
 		r.scroll(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
@@ -1864,6 +1868,39 @@ func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
 	}
 }
 
+// buttonOn is button for a press or release that arrived on layer
+// from's popup (nil: on the window itself).
+func (r *Root) buttonOn(from *Layer, p gfx.Point, btn window.Button, pressed bool) {
+	if pressed && r.buttons == 0 {
+		r.pressWin = nil
+		if from != nil {
+			r.pressWin = from.win
+		}
+	}
+	r.button(p, btn, pressed)
+}
+
+// popupClosed ends the press when w is the popup the buttons went down
+// on. The window system sends the release to the surface the press went
+// to, and that surface is gone: KWin, for one, does not move the pointer
+// focus while a button is held and drops the release, and the backends
+// drop events for closed popups too. Without this the Root would count
+// the button as held for good, keep the next press's capture after its
+// release, and send every later click to that one widget (issue #88).
+func (r *Root) popupClosed(w popupWindow) {
+	if w == nil || w != r.pressWin || r.buttons == 0 {
+		return
+	}
+	r.pressWin = nil
+	r.buttons = 0
+	if c := r.capture; c != nil {
+		r.capture = nil
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+	}
+}
+
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	r.pointer = p
 	r.hideTooltip()
@@ -1918,7 +1955,9 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 				}
 			}
 		}
-		if got != nil {
+		// A press that closed the popup it went down on (popupClosed)
+		// is over: its release will not come.
+		if got != nil && r.buttons > 0 {
 			r.capture = got
 			got.WidgetBase().pressed = true
 			got.WidgetBase().Invalidate()

@@ -109,11 +109,13 @@ func (r *Root) popupParent(l *Layer) (parent popupWindow, topGrab bool) {
 func (r *Root) layoutPopup(l *Layer, s Size) bool {
 	w, h := int(math.Ceil(s.W)), int(math.Ceil(s.H))
 	if l.win != nil && l.win.Closed() {
+		r.popupClosed(l.win)
 		l.win = nil
 	}
 	if l.win != nil && (w != l.pw || h != l.ph) {
 		if !l.win.Reposition(l.anchor(), l.Side, w, h) {
 			l.win.Close()
+			r.popupClosed(l.win)
 			l.win = nil
 		}
 		l.pw, l.ph = w, h
@@ -159,9 +161,11 @@ func (r *Root) closePopup(l *Layer) {
 		}
 		if x.win != nil && !x.win.Closed() && isChildWindow(x.win, l.win) {
 			x.win.Close()
+			r.popupClosed(x.win)
 		}
 	}
 	l.win.Close()
+	r.popupClosed(l.win)
 	l.win, l.focused = nil, false
 }
 

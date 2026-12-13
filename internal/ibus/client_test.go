@@ -534,3 +534,109 @@ func TestCloseAddsNoEvent(t *testing.T) {
 		t.Errorf("second Close: %v", err)
 	}
 }
+
+// TestCursorLocationCoalesced is #47 comment 6532 S4: a loop of
+// SetCursorLocation against a daemon that answers at once used to stop at
+// call 66 with ErrOverflow, because the caller filled the writer's queue
+// faster than it was emptied. Unsent calls are now coalesced, and the
+// daemon ends up with the last rectangle.
+func TestCursorLocationCoalesced(t *testing.T) {
+	h := newHarness(t, Options{CallTimeout: 5 * time.Second}, ibustest.Options{}, nil)
+	const n = 5000
+	for i := range n {
+		if _, err := h.c.SetCursorLocation(int32(i), 1, 2, 3); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	tok, err := h.c.FocusIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := h.until(hasReply(tok))
+	for _, e := range evs {
+		if e.Kind != Reply || e.Err != nil {
+			t.Fatalf("event %+v", e)
+		}
+	}
+	var last []any
+	sent := 0
+	for _, c := range h.d.Calls() {
+		if c.Member == "SetCursorLocation" {
+			last, sent = c.Args, sent+1
+		}
+	}
+	if fmt.Sprint(last) != fmt.Sprint([]any{int32(n - 1), int32(1), int32(2), int32(3)}) {
+		t.Fatalf("last SetCursorLocation %v", last)
+	}
+	t.Logf("%d calls, %d sent", n, sent)
+}
+
+// TestNonSessionBus runs the branch for ibus-daemon's own bus: the
+// address is not the session bus, so senders are not checked and no
+// NameOwnerChanged match is made (#47 comment 6532 S5, N7). When the
+// daemon leaves, the next call's ServiceUnknown answer ends the
+// connection with ErrGone; it used to give a Reply with that error for
+// ever.
+func TestNonSessionBus(t *testing.T) {
+	h := newHarness(t, Options{}, ibustest.Options{}, func(addr string) Target {
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/radui-ibus-test")
+		return Target{Addr: addr, From: "test"}
+	})
+	if h.c.Owner() != "" || h.c.session {
+		t.Fatalf("owner %q, session %v: the session-bus branch ran", h.c.Owner(), h.c.session)
+	}
+	h.d.OnKey(func(ctx *ibustest.Context, _, _, _ uint32) bool { ctx.Commit("x"); return true })
+	tok, _ := h.c.ProcessKey('a', 30, 0)
+	evs := h.until(hasReply(tok))
+	if len(evs) != 2 || evs[0].Kind != Commit || evs[0].Text != "x" || !evs[1].Handled {
+		t.Fatalf("events %+v", evs)
+	}
+	h.d.Close()
+	// No NameOwnerChanged on this branch: the connection stays up until
+	// a call is answered by the bus instead of the daemon.
+	tok, err := h.c.ProcessKey('b', 48, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs = h.until(hasKind(Closed))
+	if last := evs[len(evs)-1]; !errors.Is(last.Err, ErrGone) {
+		t.Fatalf("events %+v, want Closed with ErrGone", evs)
+	}
+	for _, e := range evs {
+		if e.Kind == Reply && e.Token == tok {
+			t.Fatalf("the ServiceUnknown answer came out as a Reply: %+v", e)
+		}
+	}
+}
+
+// TestCallToClientAnswered is #47 comment 6532 N1: a method call to the
+// client's own name is answered with UnknownMethod at once instead of
+// leaving its caller to wait out its timeout.
+func TestCallToClientAnswered(t *testing.T) {
+	h := newHarness(t, Options{}, ibustest.Options{}, nil)
+	calls := h.d.Calls()
+	if len(calls) == 0 || calls[0].Sender == "" {
+		t.Fatalf("calls %+v", calls)
+	}
+	network, a, err := dbus.ParseAddress(h.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := dbus.DialAddr(network, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := dbus.NewClient(conn)
+	defer other.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err = other.Call(ctx, calls[0].Sender, "/", "org.freedesktop.DBus.Peer", "Ping", "")
+	var ce *dbus.CallError
+	if !errors.As(err, &ce) || ce.Name != unknownMethod {
+		t.Fatalf("Ping answered %v after %v, want %s", err, time.Since(start), unknownMethod)
+	}
+	if h.c.Err() != nil {
+		t.Fatalf("client ended: %v", h.c.Err())
+	}
+}

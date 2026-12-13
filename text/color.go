@@ -20,10 +20,73 @@ import (
 // IsColor reports whether the font has colour glyphs.
 func (f *Font) IsColor() bool { return f.col != nil }
 
+// IsColorGlyph reports whether glyph id has a colour description: a
+// COLR version 0 or 1 paint, or an sbix or CBDT bitmap. Such glyphs are
+// drawn with [Font.DrawColorGlyph]; others are plain outlines.
+func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool { return f.isColorGlyph(id) }
+
 // isColorGlyph reports whether glyph id is drawn in colour.
 func (f *Font) isColorGlyph(id sfnt.GlyphID) bool {
 	return f.col != nil && f.col.IsColorGlyph(id)
 }
+
+// ColorGlyphBounds returns the box colour glyph id covers when drawn with
+// an em size of size by [Font.DrawColorGlyph], relative to the pen on the
+// baseline, y down, in the same units as size. The box is the font's
+// own: the bitmap's extents, or the COLR clip box, or else the painted
+// area, as HarfBuzz's hb_font_get_glyph_extents gives it. An app that
+// fits a glyph into a cell scales size by the cell over this box.
+//
+// size also picks the bitmap strike (the smallest at least size pixels
+// per em), so call it with the device size when the canvas is scaled.
+// It returns false when id has no colour description or no bounds.
+func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool) {
+	if !f.isColorGlyph(id) || !(size > 0) || math.IsInf(size, 0) {
+		return gfx.Rect{}, false
+	}
+	ext, ok := f.col.Extents(id, &fontcolor.PaintOptions{PPEM: ppemOf(size)})
+	if !ok || ext.Width <= 0 || ext.Height >= 0 {
+		return gfx.Rect{}, false
+	}
+	k := size / f.upem
+	return gfx.Rect{
+		X: float64(ext.XBearing) * k,
+		Y: -float64(ext.YBearing) * k,
+		W: float64(ext.Width) * k,
+		H: -float64(ext.Height) * k,
+	}, true
+}
+
+// DrawColorGlyph paints colour glyph id of f onto c with an em size of
+// size and the pen at (x, y) on the baseline, all in c's user space: the
+// canvas's current transform (scale, rotation, clip) applies, as it does
+// for [Renderer.DrawRun]. COLR version 0 and 1 glyphs are painted with
+// gfx paths, gradients and layers, so they stay sharp at any size;
+// sbix and CBDT bitmaps take the smallest strike at least the device
+// size (else the largest) and are scaled, reduced by whole factors first so that shrinking does not
+// alias. fg is the colour for palette index 0xFFFF (the text colour).
+//
+// It reports whether it drew a colour description: false, with nothing
+// drawn, when id has none (the caller then fills the outline). It paints
+// straight onto c with no cache: an app that draws the same glyph often
+// (a terminal's cells) paints it once onto a [gfx.Surface] and draws
+// that. f may be used from many goroutines at once; c is for one
+// goroutine at a time.
+func (f *Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool {
+	if !f.isColorGlyph(id) {
+		return false
+	}
+	if !(size > 0) || math.IsInf(size, 0) {
+		return true
+	}
+	m := c.Transform()
+	k := size / f.upem
+	xf := gfx.Affine{A: k, D: -k, E: x, F: y}.Then(m)
+	return paintColor(c, f, id, xf, size*math.Hypot(m.A, m.B), fg)
+}
+
+// ppemOf is the bitmap strike size for an em of size pixels.
+func ppemOf(size float64) int { return int(math.Ceil(min(size, 1<<20))) }
 
 // maxColorGlyph caps the side of a cached colour glyph, in device
 // pixels; bigger ones are painted straight onto the canvas.
@@ -405,7 +468,7 @@ func paintColor(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 	c.SetTransform(xf)
 	ok := f.col.Paint(id, p, &fontcolor.PaintOptions{
 		Foreground: stdcolor.NRGBA{R: fg.R, G: fg.G, B: fg.B, A: fg.A},
-		PPEM:       int(math.Ceil(ppem)),
+		PPEM:       ppemOf(ppem),
 	})
 	for len(p.xf) > 1 { // unbalanced pushes from a broken font
 		p.pop()
@@ -429,7 +492,7 @@ func colorGlyph(k glyphKey, fg gfx.Color) (*colorEntry, bool) {
 	ppem := float64(k.size) / 64
 	scale := ppem / f.upem
 	sub := float64(k.sub) / 4
-	ext, ok := f.col.Extents(k.id, &fontcolor.PaintOptions{PPEM: int(math.Ceil(ppem))})
+	ext, ok := f.col.Extents(k.id, &fontcolor.PaintOptions{PPEM: ppemOf(ppem)})
 	var x0, y0, x1, y1 float64
 	if ok && ext.Width > 0 && ext.Height < 0 {
 		x0 = math.Floor(float64(ext.XBearing)*scale+sub) - 1

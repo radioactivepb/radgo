@@ -1242,4 +1242,6 @@ radlib release has it, stripCanvas and stripAlign can go.
 
 ## Release notes pending
 
-- platform/wayland: Experimental bindings for xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and org_kde_kwin_blur (#34). Wire-tested against the protocol XML; not yet run from radui against a compositor.
+Additions and behaviour changes on main since the last release. Fold these into the next release notes; add a line when a merge changes what a caller sees.
+
+- platform/wayland: raw-layer helpers for bindings defined outside the package: `Proxy.SendDestructor` (drops events that arrive after a destructor request, frees the id on delete_id), `Proxy.NewChild` (registers a child object with its parent's version), `Encoder.NullString` (allow-null string arguments). radui #31, #32, #33.

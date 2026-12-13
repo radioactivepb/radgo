@@ -1,6 +1,8 @@
 package widget_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"net/url"
@@ -16,14 +18,22 @@ func ExampleHTMLBlocks() {
 	doc := html.ParseString(`<h2>News</h2><p>Read <a href="/more">more</a>.</p><img src="pic.jpg" alt="A picture">`)
 	view := widget.NewDocView()
 	view.OnLink = func(target any) { fmt.Println("open", target) }
-	view.LoadImageAsync = func(src any, done func(image.Image)) {
+	view.LoadImageAsync = func(ctx context.Context, src any, done func(image.Image)) {
 		go func() {
-			// Fetch src (a string) here, then hand over the picture, or
-			// nil to keep the alternative text.
+			// Fetch src (a string) here with ctx, which is cancelled if
+			// the block goes away first (http.NewRequestWithContext),
+			// then hand over the picture, or nil to keep the
+			// alternative text.
 			done(nil)
 		}()
 	}
-	view.SetBlocks(widget.HTMLBlocks(doc, &widget.HTMLOptions{Base: base}))
+	blocks, err := widget.HTMLBlocks(doc, &widget.HTMLOptions{Base: base})
+	if errors.Is(err, widget.ErrTooLarge) {
+		// The blocks so far are still shown; say the article was cut short.
+		blocks = append(blocks, widget.Block{Kind: widget.BlockParagraph,
+			Spans: []widget.Span{{Text: "(Article cut short.)", Muted: true}}})
+	}
+	view.SetBlocks(blocks)
 	for _, b := range view.Blocks() {
 		if b.Kind == widget.BlockImage {
 			fmt.Println("image", b.Image)

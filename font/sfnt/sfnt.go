@@ -110,6 +110,7 @@ type Font struct {
 	cff                   *cffFont
 	kern                  data
 	gpos                  *gposKern
+	hvarVS                *varStore // the HVAR table's store, or nil; shared by instances
 
 	// A variable font's instance (see Instance); all nil for the
 	// default one.
@@ -279,6 +280,9 @@ func (f *Font) parseTables() error {
 			return err
 		}
 		f.cff = c
+		// Parsed once here rather than on every Instance call (#198);
+		// only CFF2 instances vary advances.
+		f.hvarVS = f.hvarStore()
 	} else if f.tables[tag("glyf")] != nil && f.tables[tag("loca")] != nil {
 		f.glyf, f.loca = f.tables[tag("glyf")], f.tables[tag("loca")]
 	}

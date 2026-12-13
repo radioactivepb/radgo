@@ -67,17 +67,18 @@ type fakeService struct {
 
 	mu sync.Mutex
 	// Behaviour.
-	lastType     string // content type of the last secret received
-	noDH         bool   // OpenSession with DH answers NotSupported
-	badPub       bool   // DH answer is a degenerate public key
-	noAlias      bool   // ReadAlias finds nothing until CreateCollection
-	dismiss      bool   // prompts are dismissed
-	hang         bool   // prompts never complete
-	spoof        bool   // another client sends a forged Completed first
-	badPad       bool   // GetSecret returns bad padding
-	wrongSession bool   // GetSecret returns another session's secret
-	locked       bool   // the collection is locked
-	silent       string // Iface.Member of a call never answered
+	lastType     string        // content type of the last secret received
+	noDH         bool          // OpenSession with DH answers NotSupported
+	badPub       bool          // DH answer is a degenerate public key
+	noAlias      bool          // ReadAlias finds nothing until CreateCollection
+	dismiss      bool          // prompts are dismissed
+	hang         bool          // prompts never complete
+	spoof        bool          // another client sends a forged Completed first
+	badPad       bool          // GetSecret returns bad padding
+	wrongSession bool          // GetSecret returns another session's secret
+	locked       bool          // the collection is locked
+	silent       string        // Iface.Member of a call never answered
+	promptDelay  time.Duration // prompts complete after this long
 
 	// State.
 	key      []byte // nil for plain sessions
@@ -238,6 +239,15 @@ func (f *fakeService) handle(m *dbus.Message, vs []any) {
 			path := m.Path
 			go func() {
 				time.Sleep(200 * time.Millisecond)
+				f.mu.Lock()
+				dismissed, res := act()
+				f.mu.Unlock()
+				f.bus.EmitValues(path, ifPrompt, "Completed", "bv", dismissed, res)
+			}()
+		case f.promptDelay > 0:
+			path := m.Path
+			go func() {
+				time.Sleep(f.promptDelay)
 				f.mu.Lock()
 				dismissed, res := act()
 				f.mu.Unlock()
@@ -749,10 +759,12 @@ func TestBound(t *testing.T) {
 		timeout time.Duration
 		want    time.Duration // 0: no deadline; -1: the caller's
 	}{
-		{"default", context.Background(), 0, DefaultCallTimeout},
+		{"zero is no bound", context.Background(), 0, 0},
+		{"negative is no bound", context.Background(), -1, 0},
 		{"set", context.Background(), time.Minute, time.Minute},
-		{"none", context.Background(), -1, 0},
+		{"recommended", context.Background(), DefaultCallTimeout, DefaultCallTimeout},
 		{"caller's kept", withDeadline, time.Minute, -1},
+		{"caller's kept, zero", withDeadline, 0, -1},
 	} {
 		before := time.Now()
 		ctx, cancel := bound(c.ctx, c.timeout)
@@ -772,5 +784,38 @@ func TestBound(t *testing.T) {
 				t.Errorf("%s: deadline %v (%v), want %v from now", c.name, dl, ok, c.want)
 			}
 		}
+	}
+}
+
+// TestCallTimeoutPromptExempt checks that CallTimeout does not bound the
+// wait for the user at a prompt (#196): a create prompt that completes
+// well after CallTimeout still succeeds under context.Background(). It
+// would fail if the bound moved from each request to the whole method.
+func TestCallTimeoutPromptExempt(t *testing.T) {
+	timeout := testutil.Scale(250 * time.Millisecond)
+	newFake(t, func(f *fakeService) { f.noAlias, f.promptDelay = true, 3*timeout })
+	kr := openFake(t, &Options{CallTimeout: timeout})
+	start := time.Now()
+	if err := kr.SetPassword(context.Background(), "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 3*timeout {
+		t.Fatalf("returned after %v, before the prompt completed", d)
+	}
+	if pw, err := kr.GetPassword(testCtx(t), "svc", "ada"); err != nil || pw != "pw" {
+		t.Fatalf("got %q, %v", pw, err)
+	}
+}
+
+// TestNilOptionsNoBound checks that nil options keep their meaning (#196,
+// API.md): no CallTimeout is applied, so a context without a deadline
+// stays without one.
+func TestNilOptionsNoBound(t *testing.T) {
+	newFake(t, nil)
+	kr := openFake(t, nil)
+	ctx, cancel := bound(context.Background(), kr.opts.CallTimeout)
+	defer cancel()
+	if dl, ok := ctx.Deadline(); ok {
+		t.Fatalf("nil options gave a deadline %v", dl)
 	}
 }

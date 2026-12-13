@@ -5,9 +5,11 @@ import (
 	"image/color"
 	"testing"
 
+	"git.radon.win/radon/radlib-go/web/html"
 	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
 )
 
 func sampleDoc() []Block {
@@ -233,12 +235,18 @@ func TestDocViewLoadImageAsyncReplaced(t *testing.T) {
 	d.LoadImageAsync = func(src any, f func(image.Image)) { done = f }
 	d.SetBlocks([]Block{{Kind: BlockImage, Image: "a.png", Spans: []Span{Plain("pic")}}})
 	r, _ := newTestRoot(t, 300, 400, d)
-	old := done
+	old, oldSlot := done, d.Children()[0].(*docImageSlot)
 	d.SetBlocks([]Block{{Kind: BlockImage, Image: "b.png", Spans: []Span{Plain("other")}}})
 	old(testPicture())
 	r.Frame()
 	if n := len(docImages(d)); n != 0 {
 		t.Fatalf("stale picture shown: %d images", n)
+	}
+	// The detached slot itself must not take the picture either.
+	for _, c := range oldSlot.Children() {
+		if _, ok := c.(*Image); ok {
+			t.Fatal("the replaced slot took the picture")
+		}
 	}
 	// The sync loader still wins when it answers.
 	d.LoadImage = func(src any) image.Image { return testPicture() }
@@ -276,5 +284,138 @@ func TestDocViewImageLink(t *testing.T) {
 	d.SetBlocks(bs)
 	if d.Children()[0] == old {
 		t.Error("block with a new Link kept its widget")
+	}
+}
+
+// clickLinks clicks the middle of every link area of the RichTexts in d.
+func clickLinks(r *Root, d *DocView) int {
+	n := 0
+	Walk(d, func(w Widget) bool {
+		if rt, ok := w.(*RichText); ok {
+			o := rt.WindowRect()
+			for _, l := range rt.Links() {
+				click(r, o.X+l.Rect.X+l.Rect.W/2, o.Y+l.Rect.Y+l.Rect.H/2)
+				n++
+			}
+		}
+		return true
+	})
+	return n
+}
+
+// TestDocViewImageLinkNoPicture: a linked image whose picture is not
+// shown (no loader, or one still loading) keeps its link on the
+// alternative text, or on a stand-in when there is none.
+func TestDocViewImageLinkNoPicture(t *testing.T) {
+	blocks := []Block{
+		{Kind: BlockImage, Image: "a.png", Link: "https://x.org/", Spans: []Span{Plain("Read more")}},
+		{Kind: BlockImage, Image: "b.png", Link: "https://z.org/"},
+		{Kind: BlockImage, Image: "c.png", Link: 7},
+		{Kind: BlockImage, Image: "d.png", Spans: []Span{Plain("plain")}},
+	}
+	for _, async := range []bool{false, true} {
+		d := NewDocView()
+		if async {
+			d.LoadImageAsync = func(any, func(image.Image)) {} // never answers
+		}
+		var links []any
+		d.OnLink = func(x any) { links = append(links, x) }
+		d.SetBlocks(blocks)
+		r, _ := newTestRoot(t, 400, 400, d)
+		tr := r.AccessTree("doc")
+		for _, name := range []string{"Read more", "https://z.org/", "image"} {
+			if find(tr, a11y.RoleLink, name) == nil {
+				t.Errorf("async %v: no link node %q:\n%s", async, name, dump(tr))
+			}
+		}
+		if n := clickLinks(r, d); n != 3 {
+			t.Errorf("async %v: %d link areas", async, n)
+		}
+		if len(links) != 3 || links[0] != "https://x.org/" || links[1] != "https://z.org/" || links[2] != 7 {
+			t.Errorf("async %v: links %v", async, links)
+		}
+	}
+}
+
+// TestHTMLBlocksLinkedImageNoLoader: <a><img></a> from HTMLBlocks stays
+// followable in a DocView with no image loader.
+func TestHTMLBlocksLinkedImageNoLoader(t *testing.T) {
+	d := NewDocView(HTMLBlocks(html.ParseString(`<a href="https://x.org/"><img src="y.png" alt="z"></a>`), nil)...)
+	var links []any
+	d.OnLink = func(x any) { links = append(links, x) }
+	r, _ := newTestRoot(t, 300, 300, d)
+	if find(r.AccessTree("doc"), a11y.RoleLink, "z") == nil {
+		t.Errorf("no link node:\n%s", dump(r.AccessTree("doc")))
+	}
+	clickLinks(r, d)
+	if len(links) != 1 || links[0] != "https://x.org/" {
+		t.Errorf("links: %v", links)
+	}
+}
+
+// TestDocViewLoadImageAsyncOldSlice: the picture takes its alternative
+// text and link from the blocks as they were when it was asked for,
+// even when the caller reuses the slice it handed to SetBlocks before.
+func TestDocViewLoadImageAsyncOldSlice(t *testing.T) {
+	d := NewDocView()
+	var done func(image.Image)
+	d.LoadImageAsync = func(src any, f func(image.Image)) { done = f }
+	var links []any
+	d.OnLink = func(x any) { links = append(links, x) }
+	a := []Block{{Kind: BlockImage, Image: "a.png", Link: "https://x.org/", Spans: []Span{Plain("pic")}}}
+	b := append([]Block(nil), a...)
+	d.SetBlocks(a)
+	r, _ := newTestRoot(t, 300, 300, d)
+	d.SetBlocks(b) // the same blocks: the slot is kept
+	// The caller reuses a for its next document.
+	a[0].Spans = []Span{Plain("stale")}
+	a[0].Link = "https://stale.org/"
+	done(testPicture())
+	r.Frame()
+	tr := r.AccessTree("doc")
+	if find(tr, a11y.RoleLink, "pic") == nil {
+		t.Fatalf("access tree:\n%s", dump(tr))
+	}
+	var im *docLinkImage
+	Walk(d, func(w Widget) bool {
+		if x, ok := w.(*docLinkImage); ok {
+			im = x
+		}
+		return true
+	})
+	w := im.WindowRect()
+	click(r, w.X+w.W/2, w.Y+w.H/2)
+	if len(links) != 1 || links[0] != "https://x.org/" {
+		t.Errorf("links: %v", links)
+	}
+}
+
+// TestDocViewImageLinkKeyboard: a linked picture takes the focus and
+// follows its link on Enter, keypad Enter or Space; with no
+// alternative text it is named by its address.
+func TestDocViewImageLinkKeyboard(t *testing.T) {
+	d := NewDocView()
+	d.LoadImage = func(src any) image.Image { return testPicture() }
+	var links []any
+	d.OnLink = func(x any) { links = append(links, x) }
+	d.SetBlocks([]Block{{Kind: BlockImage, Image: "a.png", Link: "https://x.org/"}})
+	r, _ := newTestRoot(t, 300, 300, d)
+	im, ok := d.Children()[0].(*docLinkImage)
+	if !ok {
+		t.Fatalf("child is %T", d.Children()[0])
+	}
+	if find(r.AccessTree("doc"), a11y.RoleLink, "https://x.org/") == nil {
+		t.Errorf("unnamed link:\n%s", dump(r.AccessTree("doc")))
+	}
+	press(r, window.KeyTab, 0)
+	if r.Focus() != Widget(im) {
+		t.Fatalf("focus on %T", r.Focus())
+	}
+	for _, k := range []window.Key{window.KeyEnter, window.KeyKPEnter, window.KeySpace} {
+		press(r, k, 0)
+	}
+	press(r, window.KeyA, 0)
+	if len(links) != 3 {
+		t.Errorf("links: %v", links)
 	}
 }

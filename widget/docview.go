@@ -63,8 +63,12 @@ type Block struct {
 	// Image is an image block's source, passed to DocView.LoadImage.
 	Image any
 	// Link, if not nil, makes an image block a link: clicking the
-	// picture passes Link to DocView.OnLink, as a link span does. Other
-	// kinds ignore it.
+	// picture, or pressing Enter or Space on it, passes Link to
+	// DocView.OnLink, as a link span does. While the picture is not
+	// shown (no loader, a loader that answered nil, or one still
+	// loading), the alternative text is the link; with no alternative
+	// text, the link address (when Link is a string) or "image" stands
+	// in for it. Other kinds ignore it.
 	Link any
 	// Source and SourceEnd are the block's byte range in the text it
 	// came from, for keeping an editor and its preview in step
@@ -427,39 +431,71 @@ func (d *DocView) buildDefault(b *Block) Widget {
 	case BlockTable:
 		return d.table(b)
 	case BlockImage:
+		alt := joinSpans(b.Spans)
 		if d.LoadImage != nil {
 			if img := d.LoadImage(b.Image); img != nil {
-				return d.imageWidget(b, img)
+				return d.imageWidget(alt, b.Link, img)
 			}
 		}
-		spans := make([]Span, len(b.Spans))
-		for i, s := range b.Spans {
-			s.Muted = true
-			if s.Style == Regular {
-				s.Style = Italic
-			}
-			spans[i] = s
-		}
-		alt := d.rich(spans)
+		w := d.rich(altSpans(b.Spans, b.Link))
 		if d.LoadImageAsync == nil {
-			return alt
+			return w
 		}
-		return d.asyncImage(b, alt)
+		return d.asyncImage(b.Image, alt, b.Link, w)
 	}
 	return nil
 }
 
-// imageWidget shows img for the image block b, labelled with its
-// alternative text, as a link when b has one.
-func (d *DocView) imageWidget(b *Block, img image.Image) Widget {
-	var alt string
-	for _, s := range b.Spans {
-		alt += s.Text
+// joinSpans joins the text of spans.
+func joinSpans(spans []Span) string {
+	var b strings.Builder
+	for _, s := range spans {
+		b.WriteString(s.Text)
 	}
-	if b.Link != nil {
-		im := &docLinkImage{d: d, link: b.Link}
+	return b.String()
+}
+
+// altSpans returns the alternative text of an image block, shown while
+// its picture is not: muted italics, each span a link to link when it
+// has none of its own. A linked image with no alternative text gets one
+// span (the address, or "image") so the link can still be followed.
+func altSpans(spans []Span, link any) []Span {
+	out := make([]Span, len(spans), max(len(spans), 1))
+	for i, s := range spans {
+		s.Muted = true
+		if s.Style == Regular {
+			s.Style = Italic
+		}
+		if s.Link == nil {
+			s.Link = link
+		}
+		out[i] = s
+	}
+	if link != nil && strings.TrimSpace(joinSpans(spans)) == "" {
+		out = append(out[:0], Span{Text: linkName(link), Style: Italic, Muted: true, Link: link})
+	}
+	return out
+}
+
+// linkName names a link that has no text: its address when it is a
+// string, otherwise "image".
+func linkName(link any) string {
+	if s, ok := link.(string); ok && strings.TrimSpace(s) != "" {
+		return s
+	}
+	return "image"
+}
+
+// imageWidget shows img, labelled with its alternative text alt, as a
+// link to link when that is not nil.
+func (d *DocView) imageWidget(alt string, link any, img image.Image) Widget {
+	if link != nil {
+		im := &docLinkImage{d: d, link: link}
 		im.SetImage(img)
 		im.AlignSelf = AlignStart
+		if strings.TrimSpace(alt) == "" {
+			alt = linkName(link)
+		}
 		im.Label = alt
 		return im
 	}
@@ -473,30 +509,64 @@ func (d *DocView) imageWidget(b *Block, img image.Image) Widget {
 // on it, or the accessible click action, goes to DocView.OnLink.
 type docLinkImage struct {
 	Image
-	d     *DocView
-	link  any
-	press bool
+	d       *DocView
+	link    any
+	press   bool
+	keyDown bool // Enter or Space went down on the picture
 }
 
 // Cursor is the hand, as over a link span.
 func (im *docLinkImage) Cursor() window.Cursor { return window.CursorPointer }
 
-// Event follows the link on a left click released over the picture.
-func (im *docLinkImage) Event(e Event) bool {
-	pe, ok := e.(*PointerEvent)
-	if !ok || pe.Button != window.ButtonLeft {
-		return false
+// Attached makes the picture focusable, so the link can be followed
+// from the keyboard.
+func (im *docLinkImage) Attached() { im.SetFocusable(true) }
+
+// Overflows reports true: the focus ring is drawn past the bounds.
+func (im *docLinkImage) Overflows() bool { return true }
+
+// Paint draws the picture and, when focused, the focus ring.
+func (im *docLinkImage) Paint(p *Painter) {
+	im.Image.Paint(p)
+	if im.Focused() && im.Root().WindowFocused() {
+		p.FocusRing(im.Bounds(), p.Theme.Radius)
 	}
-	switch pe.Kind {
-	case PointerDown:
-		im.press = true
-		return true
-	case PointerUp:
-		if im.press && contains(im.Bounds(), pe.Pos) {
+}
+
+// Event follows the link on a left click released over the picture,
+// or on Enter or Space released after being pressed on it.
+func (im *docLinkImage) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if e.Button != window.ButtonLeft {
+			return false
+		}
+		switch e.Kind {
+		case PointerDown:
+			im.press = true
+			return true
+		case PointerUp:
+			if im.press && contains(im.Bounds(), e.Pos) {
+				im.follow()
+			}
+			im.press = false
+			return true
+		}
+	case *KeyEvent:
+		if e.Key != window.KeySpace && e.Key != window.KeyEnter && e.Key != window.KeyKPEnter {
+			return false
+		}
+		if e.Pressed && !e.Repeat {
+			im.keyDown = true
+		} else if !e.Pressed && im.keyDown {
+			im.keyDown = false
 			im.follow()
 		}
-		im.press = false
 		return true
+	case *FocusEvent:
+		if !e.Focused {
+			im.keyDown = false
+		}
 	}
 	return false
 }
@@ -507,7 +577,8 @@ func (im *docLinkImage) follow() {
 	}
 }
 
-// Access describes the picture as a link named by its alternative text.
+// Access describes the picture as a link, named by its alternative text
+// or, with none, by its address.
 func (im *docLinkImage) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleLink
 	c.Node.Actions = []a11y.Action{a11y.Click}
@@ -522,13 +593,15 @@ func (im *docLinkImage) AccessRequest(key int, r a11y.Request) bool {
 	return true
 }
 
-// asyncImage returns a slot showing alt and asks LoadImageAsync for the
-// picture, which replaces alt in the slot when it comes.
-func (d *DocView) asyncImage(b *Block, alt Widget) Widget {
-	s := &docImageSlot{d: d, block: b}
+// asyncImage returns a slot showing w (the alternative text) and asks
+// LoadImageAsync for the picture of src, which replaces w in the slot
+// when it comes. alt and link are kept for the picture; the slot keeps
+// no *Block, as SetBlocks may hand out a new slice.
+func (d *DocView) asyncImage(src any, alt string, link any, w Widget) Widget {
+	s := &docImageSlot{d: d, alt: alt, link: link}
 	s.Axis = Vertical
-	s.SetChildren(alt)
-	d.LoadImageAsync(b.Image, s.done)
+	s.SetChildren(w)
+	d.LoadImageAsync(src, s.done)
 	return s
 }
 
@@ -536,8 +609,9 @@ func (d *DocView) asyncImage(b *Block, alt Widget) Widget {
 // alternative text until the picture comes, then the picture.
 type docImageSlot struct {
 	Flex
-	d     *DocView
-	block *Block // for the alternative text; read on the UI goroutine only
+	d    *DocView
+	alt  string // the picture's accessible name; read on the UI goroutine only
+	link any    // the block's Link; read on the UI goroutine only
 
 	mu      sync.Mutex
 	root    *Root // where to post the picture; set on the UI goroutine
@@ -588,7 +662,7 @@ func (s *docImageSlot) apply() {
 	if applied || img == nil {
 		return
 	}
-	s.SetChildren(s.d.imageWidget(s.block, img))
+	s.SetChildren(s.d.imageWidget(s.alt, s.link, img))
 }
 
 // expandTabs replaces tabs with spaces to the next multiple of four

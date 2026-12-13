@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
@@ -22,8 +23,12 @@ import (
 	"git.radon.win/radon/radlib-go/image/exif"
 )
 
-// ErrFormat reports data that is not a JPEG stream.
+// ErrFormat reports data that is not a JPEG stream. A stream that ends
+// before its first scan gives an error matching both ErrFormat and
+// io.ErrUnexpectedEOF.
 var ErrFormat = errors.New("jpegmeta: invalid JPEG")
+
+var errTruncated = fmt.Errorf("%w: %w", ErrFormat, io.ErrUnexpectedEOF)
 
 // ErrTooLarge reports an image whose frame header declares more pixels than
 // Decode is allowed to allocate.
@@ -52,9 +57,9 @@ type Info struct {
 	AdobeTransform  int    // 0 none (RGB/CMYK), 1 YCbCr, 2 YCCK; valid when Adobe
 	ICC             []byte // complete profile, nil when absent or its chunks are inconsistent
 	EXIF            []byte // TIFF structure without the "Exif\0\0" header
-	XMP             []byte
-	Orientation     int // EXIF orientation 1-8, 1 when absent
-	MaxSegmentBytes int // largest marker segment seen, for callers that police size
+	XMP             []byte // the standard XMP packet; extended XMP (over 64 KB, in several segments) is not joined
+	Orientation     int    // EXIF orientation 1-8, 1 when absent
+	MaxSegmentBytes int    // largest marker segment seen, for callers that police size
 }
 
 const (
@@ -81,7 +86,7 @@ func Parse(r io.Reader) (*Info, error) {
 		// next marker, skipping fill bytes
 		c, err := br.ReadByte()
 		if err != nil {
-			return finish(info, icc, iccCount, iccBad, io.ErrUnexpectedEOF)
+			return finish(info, icc, iccCount, iccBad, errTruncated)
 		}
 		if c != 0xFF {
 			return finish(info, icc, iccCount, iccBad, ErrFormat)
@@ -89,7 +94,7 @@ func Parse(r io.Reader) (*Info, error) {
 		m := byte(0xFF)
 		for m == 0xFF {
 			if m, err = br.ReadByte(); err != nil {
-				return finish(info, icc, iccCount, iccBad, io.ErrUnexpectedEOF)
+				return finish(info, icc, iccCount, iccBad, errTruncated)
 			}
 		}
 		if m == 0x01 || (m >= 0xD0 && m <= 0xD7) || m == 0x00 {
@@ -100,7 +105,7 @@ func Parse(r io.Reader) (*Info, error) {
 		}
 		var lb [2]byte
 		if _, err := io.ReadFull(r, lb[:]); err != nil {
-			return finish(info, icc, iccCount, iccBad, io.ErrUnexpectedEOF)
+			return finish(info, icc, iccCount, iccBad, errTruncated)
 		}
 		n := int(lb[0])<<8 | int(lb[1]) - 2
 		if n < 0 {
@@ -117,7 +122,7 @@ func Parse(r io.Reader) (*Info, error) {
 		}
 		seg := make([]byte, n)
 		if _, err := io.ReadFull(r, seg); err != nil {
-			return finish(info, icc, iccCount, iccBad, io.ErrUnexpectedEOF)
+			return finish(info, icc, iccCount, iccBad, errTruncated)
 		}
 		switch {
 		case m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC:
@@ -191,17 +196,44 @@ func finish(info *Info, icc [][]byte, count int, bad bool, err error) (*Info, er
 // Decode reads a whole JPEG, returning the image from image/jpeg (as
 // stored, not rotated: pass Info.Orientation to exif.Orient for display)
 // and its metadata. It refuses images of more than DefaultMaxPixels with
-// ErrTooLarge (the Info is returned with it). It reads all of r into
-// memory; wrap r in an io.LimitReader to bound that.
+// ErrTooLarge. It reads all of r into memory; wrap r in an io.LimitReader
+// to bound that. It is (&Decoder{}).Decode.
+//
+// Errors: Parse's errors (no Info), and with a non-nil Info, ErrTooLarge
+// or image/jpeg's jpeg.FormatError or jpeg.UnsupportedError for a stream
+// whose metadata parsed but whose image data image/jpeg cannot decode
+// (12-bit, arithmetic-coded and lossless JPEGs among them).
 func Decode(r io.Reader) (image.Image, *Info, error) {
-	return DecodeMax(r, DefaultMaxPixels)
+	return new(Decoder).Decode(r)
 }
 
 // DecodeMax is Decode with a limit of maxPixels (width times height of the
 // frame header) in place of DefaultMaxPixels. maxPixels of zero or less
 // means DefaultMaxPixels.
+//
+// Deprecated: use Decoder.Decode, as for the other image decoders.
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) {
 	if maxPixels <= 0 {
+		maxPixels = DefaultMaxPixels
+	}
+	return (&Decoder{MaxPixels: maxPixels}).Decode(r)
+}
+
+// Decoder holds decoding options. The zero value is ready to use, and a
+// Decoder may be used by several goroutines at once.
+type Decoder struct {
+	// MaxPixels bounds width*height of the frame header, which decides
+	// what image/jpeg allocates before it reads any data. The limit is
+	// inclusive. Zero means DefaultMaxPixels. A negative value means no
+	// limit, for trusted input only: a 40-byte file can then ask for
+	// gigabytes.
+	MaxPixels int
+}
+
+// Decode is the package-level Decode with d's limit.
+func (d *Decoder) Decode(r io.Reader) (image.Image, *Info, error) {
+	maxPixels := int64(d.MaxPixels)
+	if maxPixels == 0 {
 		maxPixels = DefaultMaxPixels
 	}
 	b, err := io.ReadAll(r)
@@ -212,7 +244,7 @@ func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if int64(info.Width)*int64(info.Height) > int64(maxPixels) {
+	if maxPixels > 0 && int64(info.Width)*int64(info.Height) > maxPixels {
 		return nil, info, ErrTooLarge
 	}
 	img, err := jpeg.Decode(bytes.NewReader(b))

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
@@ -146,13 +147,24 @@ func (k *Keyring) Set(ctx context.Context, label string, attrs map[string]string
 // encode makes the (oayays) secret struct.
 func (k *Keyring) encode(secret []byte) ([]any, error) {
 	if k.key == nil {
-		return []any{k.session, []byte{}, append([]byte{}, secret...), "text/plain"}, nil
+		return []any{k.session, []byte{}, append([]byte{}, secret...), contentType(secret)}, nil
 	}
 	iv, ct, err := encrypt(k.key, secret)
 	if err != nil {
 		return nil, err
 	}
-	return []any{k.session, iv, ct, "text/plain"}, nil
+	return []any{k.session, iv, ct, contentType(secret)}, nil
+}
+
+// contentType is the Secret Service content type for secret: "text/plain"
+// (what libsecret sends for passwords) when it is valid UTF-8, otherwise
+// "application/octet-stream". KWallet rejects non-UTF-8 bytes declared as
+// text; GNOME Keyring accepts both.
+func contentType(secret []byte) string {
+	if utf8.Valid(secret) {
+		return "text/plain"
+	}
+	return "application/octet-stream"
 }
 
 // decode reads a (oayays) secret struct.

@@ -2,6 +2,16 @@
 // the version OpenSSH implements, over any byte stream such as an SSH
 // "sftp" subsystem channel.
 //
+// # Context variants
+//
+// Every blocking Client method has a Context variant (StatContext,
+// DownloadContext and so on) whose ctx bounds the wait for the server's
+// reply; the plain method uses context.Background(). When ctx ends first
+// the method returns ctx.Err() and the request is abandoned, not
+// cancelled: the server may still carry it out, and its reply is dropped
+// when it arrives. A write to the underlying stream that is blocked is
+// not interrupted; close the stream (or Client) for that.
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and
@@ -9,10 +19,12 @@
 package sftp
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"sync"
 )
 
@@ -84,6 +96,21 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("sftp: status %d", e.Code)
 }
 
+// Is reports whether the status matches target: StatusNoSuchFile matches
+// fs.ErrNotExist, StatusPermissionDenied fs.ErrPermission and
+// StatusOpUnsupported errors.ErrUnsupported.
+func (e *StatusError) Is(target error) bool {
+	switch e.Code {
+	case StatusNoSuchFile:
+		return target == fs.ErrNotExist
+	case StatusPermissionDenied:
+		return target == fs.ErrPermission
+	case StatusOpUnsupported:
+		return target == errors.ErrUnsupported
+	}
+	return false
+}
+
 // Attribute flags.
 const (
 	AttrSize        = 0x1
@@ -117,7 +144,9 @@ type DirEntry struct {
 	Attrs    Attrs
 }
 
-// Client is an SFTP session.
+// Client is an SFTP session. Its methods may be called from several
+// goroutines at once (requests are pipelined); Close fails every pending
+// request. Version and Ext are set by NewClient and are read-only.
 type Client struct {
 	rw      io.ReadWriteCloser
 	wmu     sync.Mutex
@@ -127,6 +156,31 @@ type Client struct {
 	err     error
 	Version uint32
 	Ext     map[string]string
+}
+
+// NewClientContext is NewClient with a context that bounds the
+// INIT/VERSION exchange. If ctx ends first, NewClientContext closes rw
+// and returns ctx.Err().
+func NewClientContext(ctx context.Context, rw io.ReadWriteCloser) (*Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		c   *Client
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		c, err := NewClient(rw)
+		done <- result{c, err}
+	}()
+	select {
+	case r := <-done:
+		return r.c, r.err
+	case <-ctx.Done():
+		rw.Close() // ends NewClient, or the Client's loop if it won the race
+		return nil, ctx.Err()
+	}
 }
 
 // NewClient performs the INIT/VERSION exchange.
@@ -236,8 +290,16 @@ func (c *Client) start(typ byte, body []byte) (chan []byte, error) {
 	return ch, nil
 }
 
-func (c *Client) wait(ch chan []byte) ([]byte, error) {
-	p, ok := <-ch
+// wait waits for the reply on ch or for ctx to end. A reply that comes
+// after ctx ended is dropped when it arrives (ch has room for it).
+func (c *Client) wait(ctx context.Context, ch chan []byte) ([]byte, error) {
+	var p []byte
+	var ok bool
+	select {
+	case p, ok = <-ch:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	if !ok {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -246,12 +308,15 @@ func (c *Client) wait(ch chan []byte) ([]byte, error) {
 	return p, nil
 }
 
-func (c *Client) call(typ byte, body []byte) ([]byte, error) {
+func (c *Client) call(ctx context.Context, typ byte, body []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ch, err := c.start(typ, body)
 	if err != nil {
 		return nil, err
 	}
-	return c.wait(ch)
+	return c.wait(ctx, ch)
 }
 
 func statusErr(p []byte) error {
@@ -283,8 +348,8 @@ func expect(p []byte, typ byte) (*rd, error) {
 	return &rd{b: p[5:]}, nil
 }
 
-func (c *Client) statusCall(typ byte, body []byte) error {
-	p, err := c.call(typ, body)
+func (c *Client) statusCall(ctx context.Context, typ byte, body []byte) error {
+	p, err := c.call(ctx, typ, body)
 	if err != nil {
 		return err
 	}
@@ -342,8 +407,8 @@ func readAttrs(r *rd) Attrs {
 	return a
 }
 
-func (c *Client) attrsCall(typ byte, body []byte) (*Attrs, error) {
-	p, err := c.call(typ, body)
+func (c *Client) attrsCall(ctx context.Context, typ byte, body []byte) (*Attrs, error) {
+	p, err := c.call(ctx, typ, body)
 	if err != nil {
 		return nil, err
 	}
@@ -356,21 +421,42 @@ func (c *Client) attrsCall(typ byte, body []byte) (*Attrs, error) {
 }
 
 // Stat follows symlinks.
-func (c *Client) Stat(p string) (*Attrs, error) { return c.attrsCall(fxpStat, str(nil, p)) }
+func (c *Client) Stat(p string) (*Attrs, error) { return c.StatContext(context.Background(), p) }
+
+// StatContext is Stat with a context (see "Context variants" in the
+// package documentation).
+func (c *Client) StatContext(ctx context.Context, p string) (*Attrs, error) {
+	return c.attrsCall(ctx, fxpStat, str(nil, p))
+}
 
 // Lstat does not follow symlinks.
-func (c *Client) Lstat(p string) (*Attrs, error) { return c.attrsCall(fxpLstat, str(nil, p)) }
+func (c *Client) Lstat(p string) (*Attrs, error) { return c.LstatContext(context.Background(), p) }
+
+// LstatContext is Lstat with a context.
+func (c *Client) LstatContext(ctx context.Context, p string) (*Attrs, error) {
+	return c.attrsCall(ctx, fxpLstat, str(nil, p))
+}
 
 // Fstat stats an open handle.
-func (c *Client) Fstat(h string) (*Attrs, error) { return c.attrsCall(fxpFstat, str(nil, h)) }
+func (c *Client) Fstat(h string) (*Attrs, error) { return c.FstatContext(context.Background(), h) }
+
+// FstatContext is Fstat with a context.
+func (c *Client) FstatContext(ctx context.Context, h string) (*Attrs, error) {
+	return c.attrsCall(ctx, fxpFstat, str(nil, h))
+}
 
 // SetStat changes attributes.
 func (c *Client) SetStat(p string, a *Attrs) error {
-	return c.statusCall(fxpSetstat, a.marshal(str(nil, p)))
+	return c.SetStatContext(context.Background(), p, a)
 }
 
-func (c *Client) nameCall(typ byte, body []byte) (string, error) {
-	p, err := c.call(typ, body)
+// SetStatContext is SetStat with a context.
+func (c *Client) SetStatContext(ctx context.Context, p string, a *Attrs) error {
+	return c.statusCall(ctx, fxpSetstat, a.marshal(str(nil, p)))
+}
+
+func (c *Client) nameCall(ctx context.Context, typ byte, body []byte) (string, error) {
+	p, err := c.call(ctx, typ, body)
 	if err != nil {
 		return "", err
 	}
@@ -386,22 +472,43 @@ func (c *Client) nameCall(typ byte, body []byte) (string, error) {
 }
 
 // RealPath canonicalises a path ("." is the home directory).
-func (c *Client) RealPath(p string) (string, error) { return c.nameCall(fxpRealpath, str(nil, p)) }
+func (c *Client) RealPath(p string) (string, error) {
+	return c.RealPathContext(context.Background(), p)
+}
+
+// RealPathContext is RealPath with a context.
+func (c *Client) RealPathContext(ctx context.Context, p string) (string, error) {
+	return c.nameCall(ctx, fxpRealpath, str(nil, p))
+}
 
 // ReadLink reads a symlink.
-func (c *Client) ReadLink(p string) (string, error) { return c.nameCall(fxpReadlink, str(nil, p)) }
+func (c *Client) ReadLink(p string) (string, error) {
+	return c.ReadLinkContext(context.Background(), p)
+}
+
+// ReadLinkContext is ReadLink with a context.
+func (c *Client) ReadLinkContext(ctx context.Context, p string) (string, error) {
+	return c.nameCall(ctx, fxpReadlink, str(nil, p))
+}
 
 // Open opens a file and returns its handle.
 func (c *Client) Open(p string, flags uint32, a *Attrs) (string, error) {
+	return c.OpenContext(context.Background(), p, flags, a)
+}
+
+// OpenContext is Open with a context. If ctx ends before the reply, a
+// handle the server opens is not closed: the server holds it until the
+// session ends.
+func (c *Client) OpenContext(ctx context.Context, p string, flags uint32, a *Attrs) (string, error) {
 	if a == nil {
 		a = &Attrs{}
 	}
 	body := binary.BigEndian.AppendUint32(str(nil, p), flags)
-	return c.handleCall(fxpOpen, a.marshal(body))
+	return c.handleCall(ctx, fxpOpen, a.marshal(body))
 }
 
-func (c *Client) handleCall(typ byte, body []byte) (string, error) {
-	p, err := c.call(typ, body)
+func (c *Client) handleCall(ctx context.Context, typ byte, body []byte) (string, error) {
+	p, err := c.call(ctx, typ, body)
 	if err != nil {
 		return "", err
 	}
@@ -414,14 +521,30 @@ func (c *Client) handleCall(typ byte, body []byte) (string, error) {
 }
 
 // OpenDir opens a directory for ReadDir.
-func (c *Client) OpenDir(p string) (string, error) { return c.handleCall(fxpOpendir, str(nil, p)) }
+func (c *Client) OpenDir(p string) (string, error) { return c.OpenDirContext(context.Background(), p) }
+
+// OpenDirContext is OpenDir with a context; as with OpenContext, a handle
+// opened after ctx ended is not closed.
+func (c *Client) OpenDirContext(ctx context.Context, p string) (string, error) {
+	return c.handleCall(ctx, fxpOpendir, str(nil, p))
+}
 
 // CloseHandle closes a file or directory handle.
-func (c *Client) CloseHandle(h string) error { return c.statusCall(fxpClose, str(nil, h)) }
+func (c *Client) CloseHandle(h string) error { return c.CloseHandleContext(context.Background(), h) }
+
+// CloseHandleContext is CloseHandle with a context.
+func (c *Client) CloseHandleContext(ctx context.Context, h string) error {
+	return c.statusCall(ctx, fxpClose, str(nil, h))
+}
 
 // ReadDir returns the next batch of entries, or io.EOF.
 func (c *Client) ReadDir(h string) ([]DirEntry, error) {
-	p, err := c.call(fxpReaddir, str(nil, h))
+	return c.ReadDirContext(context.Background(), h)
+}
+
+// ReadDirContext is ReadDir with a context.
+func (c *Client) ReadDirContext(ctx context.Context, h string) ([]DirEntry, error) {
+	p, err := c.call(ctx, fxpReaddir, str(nil, h))
 	if err != nil {
 		return nil, err
 	}
@@ -440,31 +563,61 @@ func (c *Client) ReadDir(h string) ([]DirEntry, error) {
 }
 
 // Remove deletes a file.
-func (c *Client) Remove(p string) error { return c.statusCall(fxpRemove, str(nil, p)) }
+func (c *Client) Remove(p string) error { return c.RemoveContext(context.Background(), p) }
+
+// RemoveContext is Remove with a context.
+func (c *Client) RemoveContext(ctx context.Context, p string) error {
+	return c.statusCall(ctx, fxpRemove, str(nil, p))
+}
 
 // Mkdir creates a directory.
 func (c *Client) Mkdir(p string, perm uint32) error {
+	return c.MkdirContext(context.Background(), p, perm)
+}
+
+// MkdirContext is Mkdir with a context.
+func (c *Client) MkdirContext(ctx context.Context, p string, perm uint32) error {
 	a := Attrs{Flags: AttrPermissions, Perm: perm}
-	return c.statusCall(fxpMkdir, a.marshal(str(nil, p)))
+	return c.statusCall(ctx, fxpMkdir, a.marshal(str(nil, p)))
 }
 
 // Rmdir removes a directory.
-func (c *Client) Rmdir(p string) error { return c.statusCall(fxpRmdir, str(nil, p)) }
+func (c *Client) Rmdir(p string) error { return c.RmdirContext(context.Background(), p) }
+
+// RmdirContext is Rmdir with a context.
+func (c *Client) RmdirContext(ctx context.Context, p string) error {
+	return c.statusCall(ctx, fxpRmdir, str(nil, p))
+}
 
 // Rename renames a file.
 func (c *Client) Rename(from, to string) error {
-	return c.statusCall(fxpRename, str(str(nil, from), to))
+	return c.RenameContext(context.Background(), from, to)
+}
+
+// RenameContext is Rename with a context.
+func (c *Client) RenameContext(ctx context.Context, from, to string) error {
+	return c.statusCall(ctx, fxpRename, str(str(nil, from), to))
 }
 
 // Symlink creates link pointing at target. Arguments go in OpenSSH's
 // (reversed from the draft) order.
 func (c *Client) Symlink(target, link string) error {
-	return c.statusCall(fxpSymlink, str(str(nil, target), link))
+	return c.SymlinkContext(context.Background(), target, link)
+}
+
+// SymlinkContext is Symlink with a context.
+func (c *Client) SymlinkContext(ctx context.Context, target, link string) error {
+	return c.statusCall(ctx, fxpSymlink, str(str(nil, target), link))
 }
 
 // Extended sends an extended request and returns the reply body.
 func (c *Client) Extended(name string, body []byte) ([]byte, error) {
-	p, err := c.call(fxpExtended, append(str(nil, name), body...))
+	return c.ExtendedContext(context.Background(), name, body)
+}
+
+// ExtendedContext is Extended with a context.
+func (c *Client) ExtendedContext(ctx context.Context, name string, body []byte) ([]byte, error) {
+	p, err := c.call(ctx, fxpExtended, append(str(nil, name), body...))
 	if err != nil {
 		return nil, err
 	}
@@ -476,11 +629,19 @@ func (c *Client) Extended(name string, body []byte) ([]byte, error) {
 
 // ReadAt reads up to n bytes at off; io.EOF at end of file.
 func (c *Client) ReadAt(h string, off uint64, n uint32) ([]byte, error) {
+	return c.ReadAtContext(context.Background(), h, off, n)
+}
+
+// ReadAtContext is ReadAt with a context.
+func (c *Client) ReadAtContext(ctx context.Context, h string, off uint64, n uint32) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ch, err := c.startRead(h, off, n)
 	if err != nil {
 		return nil, err
 	}
-	return c.finishRead(ch)
+	return c.finishRead(ctx, ch)
 }
 
 func (c *Client) startRead(h string, off uint64, n uint32) (chan []byte, error) {
@@ -488,8 +649,8 @@ func (c *Client) startRead(h string, off uint64, n uint32) (chan []byte, error) 
 	return c.start(fxpRead, binary.BigEndian.AppendUint32(body, n))
 }
 
-func (c *Client) finishRead(ch chan []byte) ([]byte, error) {
-	p, err := c.wait(ch)
+func (c *Client) finishRead(ctx context.Context, ch chan []byte) ([]byte, error) {
+	p, err := c.wait(ctx, ch)
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +668,16 @@ const chunk = 32 << 10
 // reads in flight. limit < 0 means to the end of the file. It returns the
 // number of bytes written.
 func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64, error) {
+	return c.DownloadContext(context.Background(), h, off, limit, w)
+}
+
+// DownloadContext is Download with a context. If ctx ends first it
+// returns the bytes written so far and ctx.Err(); the replies to reads
+// still in flight are dropped as they arrive.
+func (c *Client) DownloadContext(ctx context.Context, h string, off uint64, limit int64, w io.Writer) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	type req struct {
 		off uint64
 		n   uint32
@@ -538,7 +709,7 @@ func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64
 	for len(q) > 0 {
 		r := q[0]
 		q = q[1:]
-		d, err := c.finishRead(r.ch)
+		d, err := c.finishRead(ctx, r.ch)
 		if err == io.EOF || (err == nil && eof) {
 			// Nothing is written past the first EOF, even if a later
 			// read (of a file that is growing) returns data.
@@ -550,13 +721,13 @@ func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64
 		}
 		if err != nil {
 			for _, o := range q {
-				c.wait(o.ch)
+				c.wait(ctx, o.ch)
 			}
 			return written, err
 		}
 		if _, err := w.Write(d); err != nil {
 			for _, o := range q {
-				c.wait(o.ch)
+				c.wait(ctx, o.ch)
 			}
 			return written, err
 		}
@@ -565,7 +736,7 @@ func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64
 			// Short read: fetch the rest of this chunk before continuing.
 			// Drop outstanding reads, which may now be out of order.
 			for _, o := range q {
-				c.wait(o.ch)
+				c.wait(ctx, o.ch)
 			}
 			q = nil
 			next = r.off + uint64(len(d))
@@ -579,12 +750,19 @@ func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64
 
 // Upload writes r to the file behind h starting at off, pipelining writes.
 func (c *Client) Upload(h string, off uint64, r io.Reader) (int64, error) {
+	return c.UploadContext(context.Background(), h, off, r)
+}
+
+// UploadContext is Upload with a context. If ctx ends first it returns
+// ctx.Err() and the number of bytes sent so far, some of which the server
+// may not have written; a Read on r that is blocked is not interrupted.
+func (c *Client) UploadContext(ctx context.Context, h string, off uint64, r io.Reader) (int64, error) {
 	var q []chan []byte
 	var total int64
 	buf := make([]byte, chunk)
 	flush := func(all bool) error {
 		for len(q) > 0 && (all || len(q) >= 16) {
-			p, err := c.wait(q[0])
+			p, err := c.wait(ctx, q[0])
 			q = q[1:]
 			if err != nil {
 				return err
@@ -599,6 +777,9 @@ func (c *Client) Upload(h string, off uint64, r io.Reader) (int64, error) {
 		return nil
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
 		n, rerr := io.ReadFull(r, buf)
 		if n > 0 {
 			body := binary.BigEndian.AppendUint64(str(nil, h), off)

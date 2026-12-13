@@ -1,0 +1,222 @@
+package xcursor
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// MaxInheritDepth is how many levels of index.theme Inherits a lookup
+// follows below the theme it starts from.
+const MaxInheritDepth = 16
+
+// maxIndexSize bounds how much of an index.theme file is read.
+const maxIndexSize = 64 << 10
+
+// DefaultSize is the cursor size used when XCURSOR_SIZE is unset or
+// invalid, in pixels at scale 1.
+const DefaultSize = 24
+
+// DefaultTheme returns the user's cursor theme and size: XCURSOR_THEME
+// (else "default") and XCURSOR_SIZE (else DefaultSize; values outside 1
+// to DefaultMaxSide also give DefaultSize). The size is in pixels at
+// scale 1; multiply by the output scale before File.Best.
+func DefaultTheme() (name string, size int) {
+	name = os.Getenv("XCURSOR_THEME")
+	if name == "" {
+		name = "default"
+	}
+	size = DefaultSize
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("XCURSOR_SIZE"))); err == nil && v > 0 && v <= DefaultMaxSide {
+		size = v
+	}
+	return name, size
+}
+
+// SearchPath returns the directories that hold cursor themes, in lookup
+// order. XCURSOR_PATH, a colon-separated list, replaces the whole list
+// when set. Otherwise it is $XDG_DATA_HOME/icons (default
+// ~/.local/share/icons), ~/.icons, icons under each of $XDG_DATA_DIRS
+// (default /usr/local/share and /usr/share), and /usr/share/pixmaps. A
+// leading "~" is replaced by $HOME; entries that would need an unset HOME
+// are left out.
+func SearchPath() []string {
+	home := os.Getenv("HOME")
+	expand := func(p string) string {
+		if p == "~" || strings.HasPrefix(p, "~/") {
+			if home == "" {
+				return ""
+			}
+			return home + p[1:]
+		}
+		return p
+	}
+	var out []string
+	add := func(p string) {
+		if p = expand(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if xp := os.Getenv("XCURSOR_PATH"); xp != "" {
+		for _, p := range strings.Split(xp, ":") {
+			add(p)
+		}
+		return out
+	}
+	if dh := os.Getenv("XDG_DATA_HOME"); dh != "" {
+		add(filepath.Join(dh, "icons"))
+	} else {
+		add("~/.local/share/icons")
+	}
+	add("~/.icons")
+	dd := os.Getenv("XDG_DATA_DIRS")
+	if dd == "" {
+		dd = "/usr/local/share:/usr/share"
+	}
+	for _, d := range strings.Split(dd, ":") {
+		if d != "" {
+			add(filepath.Join(d, "icons"))
+		}
+	}
+	add("/usr/share/pixmaps")
+	return out
+}
+
+// Theme finds cursors in an installed theme. The zero value looks in the
+// "default" theme on SearchPath. A Theme does no I/O until Find or Load
+// and caches nothing, so it sees themes installed while it is in use. It
+// is safe for concurrent use if its fields are not changed.
+type Theme struct {
+	// Name is the theme's directory name, such as "Adwaita"; "" means
+	// "default".
+	Name string
+	// Path lists the directories that hold themes; nil means SearchPath().
+	Path []string
+	// Options holds the limits for Load; nil means the defaults.
+	Options *Options
+}
+
+// Find returns the path of the cursor file called name. It looks for
+// <dir>/<theme>/cursors/<name> in each directory of the path, then in
+// the themes the first <dir>/<theme>/index.theme found inherits from,
+// depth first in the order listed, then the same way from the "default"
+// theme. A theme already visited is skipped, so Inherits cycles end. It
+// returns an error wrapping ErrNotFound when no theme has the cursor.
+func (t *Theme) Find(name string) (string, error) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return "", fmt.Errorf("%w: bad cursor name %q", ErrNotFound, name)
+	}
+	path := t.Path
+	if path == nil {
+		path = SearchPath()
+	}
+	theme := t.Name
+	if theme == "" {
+		theme = "default"
+	}
+	seen := map[string]bool{}
+	if p, ok := find(path, theme, name, seen, 0); ok {
+		return p, nil
+	}
+	if p, ok := find(path, "default", name, seen, 0); ok {
+		return p, nil
+	}
+	return "", fmt.Errorf("%w: %q in theme %q", ErrNotFound, name, theme)
+}
+
+// Load finds the cursor called name (see Find) and decodes it with the
+// Theme's Options.
+func (t *Theme) Load(name string) (*File, error) {
+	p, err := t.Find(name)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, fmt.Errorf("xcursor: %w", err)
+	}
+	defer f.Close()
+	c, err := Decode(f, t.Options)
+	if err != nil {
+		return nil, fmt.Errorf("xcursor: %s: %w", p, err)
+	}
+	return c, nil
+}
+
+func validThemeName(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00")
+}
+
+func find(path []string, theme, name string, seen map[string]bool, depth int) (string, bool) {
+	if !validThemeName(theme) || seen[theme] || depth > MaxInheritDepth {
+		return "", false
+	}
+	seen[theme] = true
+	for _, dir := range path {
+		if dir == "" {
+			continue
+		}
+		p := filepath.Join(dir, theme, "cursors", name)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return p, true
+		}
+	}
+	for _, parent := range inherits(path, theme) {
+		if p, ok := find(path, parent, name, seen, depth+1); ok {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// inherits reads the Inherits key of the first index.theme of theme on
+// the path.
+func inherits(path []string, theme string) []string {
+	for _, dir := range path {
+		if dir == "" {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, theme, "index.theme"))
+		if err != nil {
+			continue // missing or unreadable: try the next directory
+		}
+		v := parseInherits(io.LimitReader(f, maxIndexSize))
+		f.Close()
+		return v
+	}
+	return nil
+}
+
+// parseInherits returns the theme names in the Inherits key of the
+// [Icon Theme] group, split at commas and semicolons.
+func parseInherits(r io.Reader) []string {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 4096), maxIndexSize)
+	group := ""
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			group = line[1 : len(line)-1]
+			continue
+		}
+		if group != "Icon Theme" {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != "Inherits" {
+			continue
+		}
+		var out []string
+		for _, s := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ';' }) {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}

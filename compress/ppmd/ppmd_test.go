@@ -6,6 +6,8 @@ import (
 	"math/rand"
 	"os"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // testdata/o8m64k.ppmd is the packed stream of a 7-Zip 23.01 archive made
@@ -45,11 +47,19 @@ func TestDecode7Zip(t *testing.T) {
 }
 
 func testInputs() map[string][]byte {
+	nRandom, nSkew := 100000, 200000
+	if testutil.RaceEnabled {
+		// PPMd costs about 8 µs a byte under -race whatever the order,
+		// and TestRoundTrip and TestSmallMemoryI took 140 s there at
+		// full size (#143). These sizes still overflow the small models
+		// many times over.
+		nRandom, nSkew = 30000, 60000
+	}
 	rng := rand.New(rand.NewSource(1))
-	random := make([]byte, 100000)
+	random := make([]byte, nRandom)
 	rng.Read(random)
 	text, _ := os.ReadFile("testdata/in.txt")
-	skew := make([]byte, 200000)
+	skew := make([]byte, nSkew)
 	for i := range skew {
 		skew[i] = byte(rng.ExpFloat64() * 8)
 	}

@@ -46,10 +46,14 @@ type Frame struct {
 	FullRange               bool
 	ChromaSamplePosition    int
 
-	// Color holds the same colour description (ITU-T H.273 code points,
-	// with 2 meaning unspecified as in the sequence header) and BitDepth
-	// in the form media.Track.Color uses, so a frame can be compared
-	// with, or converted using, its container track's colour.
+	// Color holds the same colour description (ITU-T H.273 code points)
+	// and BitDepth in the form media.Track.Color uses, so a frame can be
+	// compared with, or converted using, its container track's colour.
+	// As in media.ColorInfo, zero means unspecified: the sequence
+	// header's 2 (unspecified) for primaries, transfer or matrix is
+	// reported here as 0. A Matrix of 0 is therefore either unspecified
+	// or Identity (H.273 code point 0, as used for sRGB); the fields above
+	// keep the exact code points.
 	Color media.ColorInfo
 
 	FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
@@ -511,9 +515,9 @@ func (d *Decoder) output(pic *picture, w, h, rw, rh, frameType int, existing boo
 		FrameType:               frameType,
 		Existing:                existing,
 		Color: media.ColorInfo{
-			Primaries: s.ColorPrimaries,
-			Transfer:  s.TransferCharacteristics,
-			Matrix:    s.MatrixCoefficients,
+			Primaries: unspecifiedZero(s.ColorPrimaries),
+			Transfer:  unspecifiedZero(s.TransferCharacteristics),
+			Matrix:    unspecifiedZero(s.MatrixCoefficients),
 			FullRange: s.FullRange,
 			BitDepth:  pic.bitDepth,
 		},
@@ -542,3 +546,12 @@ func copyPlane(p *planeBuf, w, h int) []uint16 {
 }
 
 var errNoFrame = errors.New("av1: no frame decoded")
+
+// unspecifiedZero maps the H.273 "unspecified" code point (2, the same
+// for primaries, transfer and matrix) to 0, media.ColorInfo's unspecified.
+func unspecifiedZero(v int) int {
+	if v == cpUnspecified {
+		return 0
+	}
+	return v
+}

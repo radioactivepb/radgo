@@ -50,7 +50,8 @@ func TestExportedErrors(t *testing.T) {
 }
 
 // TestFrameColor (issue #155): every decoded frame carries the sequence
-// header's colour description in Frame.Color, as media.ColorInfo.
+// header's colour description in Frame.Color, as media.ColorInfo, with
+// H.273 unspecified (2) reported as media.ColorInfo's unspecified (0).
 func TestFrameColor(t *testing.T) {
 	for _, name := range []string{"clip-aom10i.obu", "clip-aomgray.obu", "clip-rav1e.obu"} {
 		data, err := os.ReadFile("testdata/" + name)
@@ -63,12 +64,17 @@ func TestFrameColor(t *testing.T) {
 			t.Fatalf("%s: %d frames, %v", name, len(frames), err)
 		}
 		s := d.seq
-		want := media.ColorInfo{Primaries: s.ColorPrimaries, Transfer: s.TransferCharacteristics, Matrix: s.MatrixCoefficients, FullRange: s.FullRange, BitDepth: s.BitDepth}
+		// The clips leave every value unspecified (2 in the header), so
+		// Color must equal a track with no colour description.
+		if s.ColorPrimaries != 2 || s.TransferCharacteristics != 2 || s.MatrixCoefficients != 2 {
+			t.Fatalf("%s: clip now has a colour description; update the test", name)
+		}
+		want := media.ColorInfo{FullRange: s.FullRange, BitDepth: s.BitDepth}
 		for i, f := range frames {
 			if f.Color != want {
 				t.Fatalf("%s frame %d: Color %+v, want %+v", name, i, f.Color, want)
 			}
-			if f.Color.Primaries != f.ColorPrimaries || f.Color.Transfer != f.TransferCharacteristics || f.Color.Matrix != f.MatrixCoefficients || f.Color.FullRange != f.FullRange || f.Color.BitDepth != f.BitDepth {
+			if f.ColorPrimaries != 2 || f.TransferCharacteristics != 2 || f.MatrixCoefficients != 2 || f.Color.FullRange != f.FullRange || f.Color.BitDepth != f.BitDepth {
 				t.Fatalf("%s frame %d: Color %+v differs from the other fields", name, i, f.Color)
 			}
 		}
@@ -102,5 +108,16 @@ func TestFrameColorDescribed(t *testing.T) {
 	want := media.ColorInfo{Primaries: 1, Transfer: 13, Matrix: 1, FullRange: true, BitDepth: 8}
 	if got := d.out[0].Color; got != want {
 		t.Fatalf("Color %+v, want %+v", got, want)
+	}
+	// Only the values left unspecified (2) become 0; Identity (0) stays.
+	d.seq.ColorPrimaries, d.seq.TransferCharacteristics, d.seq.MatrixCoefficients, d.seq.FullRange = 1, 2, 0, false
+	d.out = nil
+	d.output(r.frame, r.upscaledWidth, r.frameHeight, r.renderWidth, r.renderHeight, KeyFrame, false, filmGrainParams{})
+	want = media.ColorInfo{Primaries: 1, BitDepth: 8}
+	if got := d.out[0].Color; got != want {
+		t.Fatalf("partly described: Color %+v, want %+v", got, want)
+	}
+	if f := d.out[0]; f.ColorPrimaries != 1 || f.TransferCharacteristics != 2 || f.MatrixCoefficients != 0 {
+		t.Fatalf("raw code points %d/%d/%d changed", f.ColorPrimaries, f.TransferCharacteristics, f.MatrixCoefficients)
 	}
 }

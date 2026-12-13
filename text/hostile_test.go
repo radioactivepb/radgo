@@ -155,6 +155,18 @@ func sweep(n int) []byte {
 	return out
 }
 
+// linear is PaintLinearGradient across the em with n stops, out of
+// order.
+func linear(n int) []byte {
+	out := []byte{4, 0, 0, 16, 0, 0, 0, 0, 3, 0xE8, 0, 0, 0, 0, 3, 0xE8} // (0, 0) to (1000, 0), (0, 1000)
+	out = append(out, 0, byte(n>>8), byte(n))                            // ColorLine: pad, n stops
+	for i := range n {
+		o := (i * 7919 % n) * 16384 / n
+		out = append(out, byte(o>>8), byte(o), 0, byte(i&1), 0x40, 0)
+	}
+	return out
+}
+
 // composite is PaintComposite(source, SrcOver, backdrop).
 func composite(src, backdrop []byte) []byte { return compositeMode(src, backdrop, 3) }
 
@@ -664,6 +676,9 @@ func TestColorHostileWork(t *testing.T) {
 		{"gradients on a 2 px glyph", func() *Font {
 			return hostileFont(t, hostileGrid(64, 255, glyphPaint(1, sweep(3))))
 		}, 2},
+		{"16 linear gradients of 65535 stops out of order", func() *Font {
+			return hostileFont(t, hostileGrid(1, 16, glyphPaint(1, linear(65535))))
+		}, 2},
 		{"a 26000 point outline squeezed to nothing", func() *Font {
 			root, layers := grid(64, 255, glyphSolid(1))
 			return zigzagFont(t, colrClip(map[uint16][]byte{1: scaled(16, 16, root)}, layers, emClip), 1, 26000, false)
@@ -748,6 +763,25 @@ func TestColorRealFonts(t *testing.T) {
 	}
 	if n == 0 {
 		t.Error("no colour glyph has bounds")
+	}
+}
+
+// TestColorUnboundedNothing checks that a colour glyph that paints
+// nothing, and so has no bounds, is not costed as a surface the size of
+// the canvas: on a canvas of 64 Mi pixels it reports true and draws
+// nothing.
+func TestColorUnboundedNothing(t *testing.T) {
+	f := hostileFont(t, colrV1(map[uint16][]byte{1: colrLayers(0, 0)}, nil))
+	if _, bounded := f.colorExtents(1, 16); bounded {
+		t.Fatal("the glyph has bounds")
+	}
+	s := &hugeCanvas{countCanvas: countCanvas{Surface: gfx.NewSurface(64, 64)}, w: 8192, h: 8192}
+	ok, p := paintStats(s, f, 16, 10, 20)
+	if !ok || p.drew || !s.untouched() {
+		t.Errorf("painted %v, drew %v, work %d, %d images", ok, p.drew, p.work, s.images)
+	}
+	if !f.DrawColorGlyph(s, 1, 16, 10, 20, gfx.RGB(0, 0, 0)) || !s.untouched() {
+		t.Error("DrawColorGlyph: not true with nothing drawn")
 	}
 }
 

@@ -15,7 +15,9 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
 
 **1.1 status (2026-12-13, engineer-release for the lead):** 1.1 is under way (Josh, 2026-12-13 9:20 AM CT). Waves 1
-and 2 are merged (main 13299e8). Open on milestone v1.1.0: #61, #81, #109 (fixed on main, waiting for Josh's Mac
+and 2 are merged (main 13299e8); the API-review changes (branch fix/v110-api-names: DropdownOf SelectedItem/SelectItem,
+HTMLBlocks error and limits, LoadImageAsync ctx, AppOptions.AccessOptions) are reviewed and about to merge. Open on
+milestone v1.1.0: #61, #81, #109 (fixed on main, waiting for Josh's Mac
 checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and #66) and the other RadTerm PRs (#41,
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.

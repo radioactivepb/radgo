@@ -8,8 +8,10 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
 )
 
 // BlockKind is the kind of a Block.
@@ -60,6 +62,10 @@ type Block struct {
 	Align      []text.Align
 	// Image is an image block's source, passed to DocView.LoadImage.
 	Image any
+	// Link, if not nil, makes an image block a link: clicking the
+	// picture passes Link to DocView.OnLink, as a link span does. Other
+	// kinds ignore it.
+	Link any
 	// Source and SourceEnd are the block's byte range in the text it
 	// came from, for keeping an editor and its preview in step
 	// (DocView.SourceRect, SourceAt). They may be left zero.
@@ -304,7 +310,7 @@ func blockSame(a, b *Block) bool {
 			}
 		}
 	}
-	return anySame(a.Image, b.Image)
+	return anySame(a.Image, b.Image) && anySame(a.Link, b.Link)
 }
 
 func anySame(a, b any) bool {
@@ -423,7 +429,7 @@ func (d *DocView) buildDefault(b *Block) Widget {
 	case BlockImage:
 		if d.LoadImage != nil {
 			if img := d.LoadImage(b.Image); img != nil {
-				return imageWidget(b, img)
+				return d.imageWidget(b, img)
 			}
 		}
 		spans := make([]Span, len(b.Spans))
@@ -444,22 +450,82 @@ func (d *DocView) buildDefault(b *Block) Widget {
 }
 
 // imageWidget shows img for the image block b, labelled with its
-// alternative text.
-func imageWidget(b *Block, img image.Image) *Image {
-	im := NewImage(img)
-	im.AlignSelf = AlignStart
+// alternative text, as a link when b has one.
+func (d *DocView) imageWidget(b *Block, img image.Image) Widget {
 	var alt string
 	for _, s := range b.Spans {
 		alt += s.Text
 	}
+	if b.Link != nil {
+		im := &docLinkImage{d: d, link: b.Link}
+		im.SetImage(img)
+		im.AlignSelf = AlignStart
+		im.Label = alt
+		return im
+	}
+	im := NewImage(img)
+	im.AlignSelf = AlignStart
 	im.Label = alt
 	return im
+}
+
+// docLinkImage is the picture of an image block with a Link: a click
+// on it, or the accessible click action, goes to DocView.OnLink.
+type docLinkImage struct {
+	Image
+	d     *DocView
+	link  any
+	press bool
+}
+
+// Cursor is the hand, as over a link span.
+func (im *docLinkImage) Cursor() window.Cursor { return window.CursorPointer }
+
+// Event follows the link on a left click released over the picture.
+func (im *docLinkImage) Event(e Event) bool {
+	pe, ok := e.(*PointerEvent)
+	if !ok || pe.Button != window.ButtonLeft {
+		return false
+	}
+	switch pe.Kind {
+	case PointerDown:
+		im.press = true
+		return true
+	case PointerUp:
+		if im.press && contains(im.Bounds(), pe.Pos) {
+			im.follow()
+		}
+		im.press = false
+		return true
+	}
+	return false
+}
+
+func (im *docLinkImage) follow() {
+	if im.d.OnLink != nil {
+		im.d.OnLink(im.link)
+	}
+}
+
+// Access describes the picture as a link named by its alternative text.
+func (im *docLinkImage) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleLink
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// AccessRequest follows the link for the click action.
+func (im *docLinkImage) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || r.Kind != a11y.DoAction || r.Action != a11y.Click {
+		return false
+	}
+	im.follow()
+	return true
 }
 
 // asyncImage returns a slot showing alt and asks LoadImageAsync for the
 // picture, which replaces alt in the slot when it comes.
 func (d *DocView) asyncImage(b *Block, alt Widget) Widget {
-	s := &docImageSlot{block: b}
+	s := &docImageSlot{d: d, block: b}
 	s.Axis = Vertical
 	s.SetChildren(alt)
 	d.LoadImageAsync(b.Image, s.done)
@@ -470,6 +536,7 @@ func (d *DocView) asyncImage(b *Block, alt Widget) Widget {
 // alternative text until the picture comes, then the picture.
 type docImageSlot struct {
 	Flex
+	d     *DocView
 	block *Block // for the alternative text; read on the UI goroutine only
 
 	mu      sync.Mutex
@@ -521,7 +588,7 @@ func (s *docImageSlot) apply() {
 	if applied || img == nil {
 		return
 	}
-	s.SetChildren(imageWidget(s.block, img))
+	s.SetChildren(s.d.imageWidget(s.block, img))
 }
 
 // expandTabs replaces tabs with spaces to the next multiple of four

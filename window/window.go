@@ -409,6 +409,13 @@ func (w *Window) StartDrag(data map[string][]byte) bool {
 // EnableTextInput turns on input method support for the window while it
 // has keyboard focus and describes the focused field; call it again
 // when the caret or text changes. IMEEvents follow.
+//
+// With spec.Password set, macOS, Windows and X11 keep the input method
+// out (keys are typed with the keyboard layout and never reach it);
+// Wayland marks the field sensitive and leaves it to the compositor. On
+// X11 the input method is IBus or Fcitx5, reached over D-Bus the first
+// time a field is enabled; until then, and with neither running, keys
+// take the keyboard layout, dead keys and Compose.
 func (w *Window) EnableTextInput(spec TextInputSpec) {
 	if !w.closed {
 		w.be.textInput(&spec)

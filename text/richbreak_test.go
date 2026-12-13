@@ -23,7 +23,9 @@ import (
 // Arabic item and loses the "-x" kern; the old breaker shaped each
 // stretch on its own. Face.Layout's measurer has measured that way since
 // it replaced its own old breaker (TestBreakLinesMatchesOld's corpus has
-// no such text); that is left for a separate issue. The flags are only
+// no such text). That is accepted (issue #112): the lines are drawn in
+// that same item, so the new breaks are the ones that fit what is drawn,
+// which TestRTLBreaksFitDrawnWidth checks. The flags are only
 // in the exact corpus, so the tolerance cannot hide a flag case.
 //
 // Only the test fonts are compared. In them, Arabic joining forms have

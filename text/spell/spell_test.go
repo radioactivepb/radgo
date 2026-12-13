@@ -2,6 +2,7 @@ package spell
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -217,21 +218,21 @@ func FuzzSuggest(f *testing.F) {
 
 func TestFind(t *testing.T) {
 	aff, dic, err := FindIn("mini", "nonexistent", "testdata")
-	if err != nil || aff != "testdata/mini.aff" || dic != "testdata/mini.dic" {
+	if err != nil || aff != filepath.Join("testdata", "mini.aff") || dic != filepath.Join("testdata", "mini.dic") {
 		t.Errorf("FindIn = %q %q %v", aff, dic, err)
 	}
 	if _, _, err := FindIn("xx_XX", "testdata"); err != ErrNotFound {
 		t.Errorf("err = %v", err)
 	}
 	t.Setenv("DICPATH", "testdata")
-	if aff, _, err := Find("mini"); err != nil || aff != "testdata/mini.aff" {
+	if aff, _, err := Find("mini"); err != nil || aff != filepath.Join("testdata", "mini.aff") {
 		t.Errorf("Find with DICPATH = %q %v", aff, err)
 	}
 	if !slices.Contains(Languages(), "mini8") {
 		t.Errorf("Languages = %q", Languages())
 	}
 	home, _ := os.UserHomeDir()
-	if p := SearchPath(); !slices.Contains(p, home+"/Library/Spelling") || !slices.Contains(p, "/Library/Spelling") {
+	if p := SearchPath(); !slices.Contains(p, filepath.Join(home, "Library", "Spelling")) || !slices.Contains(p, "/Library/Spelling") {
 		t.Errorf("SearchPath lacks the macOS folders: %q", p)
 	}
 }

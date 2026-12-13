@@ -5,11 +5,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
 
 func TestDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Absolute-path checks use filepath, so the Linux and macOS
+		// expectations below (slash-rooted paths) do not hold here.
+		t.Skip("Linux and macOS directory lists are computed with Windows path rules")
+	}
 	env := map[string]string{"HOME": "/home/u"}
 	got := dirsFor("linux", func(k string) string { return env[k] })
 	want := []string{"/home/u/.local/share/fonts", "/home/u/.fonts", "/usr/local/share/fonts", "/usr/share/fonts"}

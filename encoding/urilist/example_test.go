@@ -1,3 +1,8 @@
+//go:build !windows
+
+// The examples show Unix paths; on Windows the same calls give drive-letter
+// paths (see TestWindowsMapping).
+
 package urilist_test
 
 import (

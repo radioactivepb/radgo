@@ -88,7 +88,10 @@ func (e *AuthError) Error() string {
 // write. After a failed write it closes the connection itself, since the
 // stream can no longer be trusted. Pending opens, requests, reads, writes
 // and waits on any of its channels then return the error, and every
-// later call returns an error without writing.
+// later call returns an error without writing. Any write error counts,
+// including a timeout from a deadline the caller set on its own conn.
+// The error reported is the write error, unless the server's
+// *DisconnectError arrived first, which is then kept.
 type Client struct {
 	t        *transport
 	mu       sync.Mutex
@@ -125,6 +128,9 @@ func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client
 // deadline has then been moved into the past, and the caller still owns
 // conn and should close it, as after any NewClient error. ctx does not
 // apply to the Client once it is returned.
+//
+// If a handshake or authentication write fails (including one cut short
+// when ctx ends), conn may already be closed; closing it again is safe.
 func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
 	if err := checkConfig(cfg); err != nil {
 		return nil, err
@@ -157,6 +163,9 @@ func checkConfig(cfg *ClientConfig) error {
 // NewClient performs the handshake and authentication over conn. addr is
 // the host name used for host key checking. cfg and its HostKeyCallback
 // are required; without them NewClient returns an error before any I/O.
+// On any other error the caller still owns conn and should close it;
+// after a failed write NewClient has already closed it, and closing it
+// again is safe.
 func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
 	if err := checkConfig(cfg); err != nil {
 		return nil, err
@@ -184,8 +193,11 @@ func (c *Client) Info() HandshakeInfo { return c.t.info }
 // HostKey returns the server's host key blob.
 func (c *Client) HostKey() []byte { return c.t.hostKey }
 
-// Close closes the connection. If a write had already failed, the
-// Client closed the connection itself (see Client) and Close returns nil.
+// Close sends DISCONNECT and closes the connection. It returns nil when
+// the connection was already closed: by an earlier Close, or by the
+// Client itself after a failed write or a read error (see Client). This
+// relies on conn reporting net.ErrClosed when closed twice, as the
+// standard library's conns do; another error from conn.Close is returned.
 func (c *Client) Close() error {
 	c.t.write(buf{msgDisconnect}.u32(11).str("bye").str(""))
 	err := c.t.conn.Close()
@@ -439,9 +451,12 @@ func (c *Client) loop() {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
-			if werr := c.t.writeErr(); werr != nil {
+			var de *DisconnectError
+			if werr := c.t.writeErr(); werr != nil && !errors.As(err, &de) {
 				// A failed write closed the connection: report the
-				// cause, not the read error that followed.
+				// cause, not the read error that followed. A server
+				// DISCONNECT read before that is kept, since it says
+				// why the connection ended.
 				err = werr
 			}
 			c.fail(err)

@@ -3,6 +3,7 @@ package httpcache
 import (
 	"bytes"
 	"container/list"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -325,7 +326,7 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 		return nil, nil, ErrNoDir
 	}
 	p := s.path(key)
-	f, err := os.Open(p)
+	f, err := openEntry(p)
 	if err != nil {
 		return nil, nil, ErrNotFound
 	}
@@ -344,8 +345,7 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 		s.Delete(key)
 		return nil, nil, ErrNotFound
 	}
-	now := time.Now()
-	os.Chtimes(p, now, now) // LRU by mtime
+	touch(f, p, time.Now()) // LRU by mtime
 	return m, f, nil
 }
 
@@ -397,10 +397,43 @@ func (s *DiskStore) write(p string, m *Meta, body io.Reader) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := os.Rename(tmp.Name(), p); err != nil {
+	if err := replaceFile(tmp.Name(), p); err != nil {
 		return 0, err
 	}
 	return int64(len(hdr)) + n, nil
+}
+
+// renameFile is os.Rename; tests replace it to act as Windows does.
+var renameFile = os.Rename
+
+// replaceFile renames tmp to p, replacing p. On Windows a rename cannot
+// replace a file that is open, and p is open whenever a body from Get is
+// being read (a revalidation calls UpdateMeta while it holds one). An open
+// file can still be renamed itself there, because openEntry shares delete
+// access, so then p is first moved aside to a .tmp- name and removed after
+// tmp takes its place. A file removed while still open on Windows may keep
+// its .tmp- name until closed; the size scan and eviction treat it as a
+// leftover temporary file.
+func replaceFile(tmp, p string) error {
+	err := renameFile(tmp, p)
+	if err == nil {
+		return nil
+	}
+	if _, serr := os.Lstat(p); serr != nil {
+		return err // nothing to move aside: the error is about something else
+	}
+	var r [8]byte
+	rand.Read(r[:])
+	aside := filepath.Join(filepath.Dir(p), ".tmp-old-"+hex.EncodeToString(r[:]))
+	if renameFile(p, aside) != nil {
+		return err
+	}
+	if err := renameFile(tmp, p); err != nil {
+		renameFile(aside, p)
+		return err
+	}
+	os.Remove(aside)
+	return nil
 }
 
 func fileSize(p string) int64 {
@@ -444,7 +477,7 @@ func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
 	defer s.mu.Unlock()
 	s.scanLocked()
 	p := s.path(key)
-	f, err := os.Open(p)
+	f, err := openEntry(p)
 	if err != nil {
 		return ErrNotFound
 	}

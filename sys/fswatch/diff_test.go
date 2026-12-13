@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix || windows
 
 package fswatch
 
@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// TestDiff needs real file identities, which only unix has (see
-// fileid_other.go), so it does not build elsewhere.
+// TestDiff needs real file identities, which only unix and Windows have
+// (see fileid_other.go), so it does not build elsewhere.
 func TestDiff(t *testing.T) {
 	id := func(n uint64) fileID { return fileID{1, n} }
 	old := map[string]entry{

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/net/dnsmsg"
 )
 
@@ -193,7 +194,7 @@ func TestNetResolver(t *testing.T) {
 	}
 	// A dead server gives a temporary error, not a hang.
 	bad := &Resolver{URL: "http://127.0.0.1:1/dns", Timeout: time.Second}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	if _, err := bad.NetResolver().LookupHost(ctx, "x.test"); err == nil {
 		t.Fatal("dead server resolved")

@@ -5,10 +5,13 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
 )
 
 // BlockKind is the kind of a Block.
@@ -59,6 +62,14 @@ type Block struct {
 	Align      []text.Align
 	// Image is an image block's source, passed to DocView.LoadImage.
 	Image any
+	// Link, if not nil, makes an image block a link: clicking the
+	// picture, or pressing Enter or Space on it, passes Link to
+	// DocView.OnLink, as a link span does. While the picture is not
+	// shown (no loader, a loader that answered nil, or one still
+	// loading), the alternative text is the link; with no alternative
+	// text, the link address (when Link is a string) or "image" stands
+	// in for it. Other kinds ignore it.
+	Link any
 	// Source and SourceEnd are the block's byte range in the text it
 	// came from, for keeping an editor and its preview in step
 	// (DocView.SourceRect, SourceAt). They may be left zero.
@@ -87,6 +98,22 @@ type DocView struct {
 	// LoadImage returns the picture for an image block's source; nil, or
 	// a nil result, shows the alternative text instead.
 	LoadImage func(src any) image.Image
+	// LoadImageAsync, if set, loads pictures in the background. For an
+	// image block that LoadImage does not answer (LoadImage is nil or
+	// returns nil), the view shows the alternative text and calls
+	// LoadImageAsync on the UI goroutine with the source and a done
+	// function. The loader must not block: it starts the work (in a
+	// goroutine, say) and calls done once with the picture, or with nil
+	// to keep the alternative text. done may be called from any
+	// goroutine, also before LoadImageAsync returns; calls after the
+	// first are ignored. The picture replaces the alternative text at
+	// the root's next frame, through Root.Post, without rebuilding any
+	// other block, so selections and layout elsewhere are kept. A
+	// picture that arrives after its block was replaced or removed is
+	// dropped, and a picture that arrives before the view is in a
+	// window is shown once it is. Rebuild calls the loader again for
+	// every image, so a loader should cache what it fetched.
+	LoadImageAsync func(src any, done func(image.Image))
 	// Highlight, if set, colours a code block: it returns the code as
 	// spans (Mono style is applied to spans without a style).
 	Highlight func(code, lang string) []Span
@@ -287,7 +314,7 @@ func blockSame(a, b *Block) bool {
 			}
 		}
 	}
-	return anySame(a.Image, b.Image)
+	return anySame(a.Image, b.Image) && anySame(a.Link, b.Link)
 }
 
 func anySame(a, b any) bool {
@@ -404,29 +431,238 @@ func (d *DocView) buildDefault(b *Block) Widget {
 	case BlockTable:
 		return d.table(b)
 	case BlockImage:
+		alt := joinSpans(b.Spans)
 		if d.LoadImage != nil {
 			if img := d.LoadImage(b.Image); img != nil {
-				im := NewImage(img)
-				im.AlignSelf = AlignStart
-				var alt string
-				for _, s := range b.Spans {
-					alt += s.Text
-				}
-				im.Label = alt
-				return im
+				return d.imageWidget(alt, b.Link, img)
 			}
 		}
-		spans := make([]Span, len(b.Spans))
-		for i, s := range b.Spans {
-			s.Muted = true
-			if s.Style == Regular {
-				s.Style = Italic
-			}
-			spans[i] = s
+		w := d.rich(altSpans(b.Spans, b.Link))
+		if d.LoadImageAsync == nil {
+			return w
 		}
-		return d.rich(spans)
+		return d.asyncImage(b.Image, alt, b.Link, w)
 	}
 	return nil
+}
+
+// joinSpans joins the text of spans.
+func joinSpans(spans []Span) string {
+	var b strings.Builder
+	for _, s := range spans {
+		b.WriteString(s.Text)
+	}
+	return b.String()
+}
+
+// altSpans returns the alternative text of an image block, shown while
+// its picture is not: muted italics, each span a link to link when it
+// has none of its own. A linked image with no alternative text gets one
+// span (the address, or "image") so the link can still be followed.
+func altSpans(spans []Span, link any) []Span {
+	out := make([]Span, len(spans), max(len(spans), 1))
+	for i, s := range spans {
+		s.Muted = true
+		if s.Style == Regular {
+			s.Style = Italic
+		}
+		if s.Link == nil {
+			s.Link = link
+		}
+		out[i] = s
+	}
+	if link != nil && strings.TrimSpace(joinSpans(spans)) == "" {
+		out = append(out[:0], Span{Text: linkName(link), Style: Italic, Muted: true, Link: link})
+	}
+	return out
+}
+
+// linkName names a link that has no text: its address when it is a
+// string, otherwise "image".
+func linkName(link any) string {
+	if s, ok := link.(string); ok && strings.TrimSpace(s) != "" {
+		return s
+	}
+	return "image"
+}
+
+// imageWidget shows img, labelled with its alternative text alt, as a
+// link to link when that is not nil.
+func (d *DocView) imageWidget(alt string, link any, img image.Image) Widget {
+	if link != nil {
+		im := &docLinkImage{d: d, link: link}
+		im.SetImage(img)
+		im.AlignSelf = AlignStart
+		if strings.TrimSpace(alt) == "" {
+			alt = linkName(link)
+		}
+		im.Label = alt
+		return im
+	}
+	im := NewImage(img)
+	im.AlignSelf = AlignStart
+	im.Label = alt
+	return im
+}
+
+// docLinkImage is the picture of an image block with a Link: a click
+// on it, or the accessible click action, goes to DocView.OnLink.
+type docLinkImage struct {
+	Image
+	d       *DocView
+	link    any
+	press   bool
+	keyDown bool // Enter or Space went down on the picture
+}
+
+// Cursor is the hand, as over a link span.
+func (im *docLinkImage) Cursor() window.Cursor { return window.CursorPointer }
+
+// Attached makes the picture focusable, so the link can be followed
+// from the keyboard.
+func (im *docLinkImage) Attached() { im.SetFocusable(true) }
+
+// Overflows reports true: the focus ring is drawn past the bounds.
+func (im *docLinkImage) Overflows() bool { return true }
+
+// Paint draws the picture and, when focused, the focus ring.
+func (im *docLinkImage) Paint(p *Painter) {
+	im.Image.Paint(p)
+	if im.Focused() && im.Root().WindowFocused() {
+		p.FocusRing(im.Bounds(), p.Theme.Radius)
+	}
+}
+
+// Event follows the link on a left click released over the picture,
+// or on Enter or Space released after being pressed on it.
+func (im *docLinkImage) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if e.Button != window.ButtonLeft {
+			return false
+		}
+		switch e.Kind {
+		case PointerDown:
+			im.press = true
+			return true
+		case PointerUp:
+			if im.press && contains(im.Bounds(), e.Pos) {
+				im.follow()
+			}
+			im.press = false
+			return true
+		}
+	case *KeyEvent:
+		if e.Key != window.KeySpace && e.Key != window.KeyEnter && e.Key != window.KeyKPEnter {
+			return false
+		}
+		if e.Pressed && !e.Repeat {
+			im.keyDown = true
+		} else if !e.Pressed && im.keyDown {
+			im.keyDown = false
+			im.follow()
+		}
+		return true
+	case *FocusEvent:
+		if !e.Focused {
+			im.keyDown = false
+		}
+	}
+	return false
+}
+
+func (im *docLinkImage) follow() {
+	if im.d.OnLink != nil {
+		im.d.OnLink(im.link)
+	}
+}
+
+// Access describes the picture as a link, named by its alternative text
+// or, with none, by its address.
+func (im *docLinkImage) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleLink
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// AccessRequest follows the link for the click action.
+func (im *docLinkImage) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || r.Kind != a11y.DoAction || r.Action != a11y.Click {
+		return false
+	}
+	im.follow()
+	return true
+}
+
+// asyncImage returns a slot showing w (the alternative text) and asks
+// LoadImageAsync for the picture of src, which replaces w in the slot
+// when it comes. alt and link are kept for the picture; the slot keeps
+// no *Block, as SetBlocks may hand out a new slice.
+func (d *DocView) asyncImage(src any, alt string, link any, w Widget) Widget {
+	s := &docImageSlot{d: d, alt: alt, link: link}
+	s.Axis = Vertical
+	s.SetChildren(w)
+	d.LoadImageAsync(src, s.done)
+	return s
+}
+
+// docImageSlot holds an image block loaded by LoadImageAsync: the
+// alternative text until the picture comes, then the picture.
+type docImageSlot struct {
+	Flex
+	d    *DocView
+	alt  string // the picture's accessible name; read on the UI goroutine only
+	link any    // the block's Link; read on the UI goroutine only
+
+	mu      sync.Mutex
+	root    *Root // where to post the picture; set on the UI goroutine
+	called  bool  // done was called
+	img     image.Image
+	applied bool // the picture was shown, or there was none
+}
+
+// done takes the loader's answer, from any goroutine, and posts it to
+// the UI goroutine if the slot is in a window; otherwise Attached
+// posts it.
+func (s *docImageSlot) done(img image.Image) {
+	s.mu.Lock()
+	if s.called {
+		s.mu.Unlock()
+		return
+	}
+	s.called, s.img = true, img
+	r := s.root
+	s.mu.Unlock()
+	if r != nil && img != nil {
+		r.Post(s.apply)
+	}
+}
+
+// Attached records the root to post to and posts an answer that came
+// before the slot was in a window.
+func (s *docImageSlot) Attached() {
+	r := s.Root()
+	s.mu.Lock()
+	s.root = r
+	pending := s.called && s.img != nil && !s.applied
+	s.mu.Unlock()
+	if pending && r != nil {
+		r.Post(s.apply)
+	}
+}
+
+// apply shows the picture; it runs on the UI goroutine.
+func (s *docImageSlot) apply() {
+	if s.Root() == nil {
+		return // replaced or removed since; Attached posts again if it comes back
+	}
+	s.mu.Lock()
+	img, applied := s.img, s.applied
+	s.applied = true
+	s.mu.Unlock()
+	if applied || img == nil {
+		return
+	}
+	s.SetChildren(s.d.imageWidget(s.alt, s.link, img))
 }
 
 // expandTabs replaces tabs with spaces to the next multiple of four

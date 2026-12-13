@@ -1046,7 +1046,8 @@ package stops and returns an error instead.
 - `font/sfnt`: font variations only for CFF2 fonts (`Font.Instance`: CFF2
   outlines and HVAR advances); TrueType variable fonts (`gvar`) draw their
   default instance, and MVAR metrics, side bearings and kerning do not
-  vary. CFF2 fonts cannot be subset, so `doc/pdf` cannot embed them. WOFF
+  vary; a font that declares more than 64 axes is treated as not
+  variable. CFF2 fonts cannot be subset, so `doc/pdf` cannot embed them. WOFF
   and WOFF2 are unwrapped with `font/woff`.
 - `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are

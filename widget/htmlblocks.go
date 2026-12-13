@@ -262,6 +262,10 @@ func (c *htmlConv) hasContent(x *html.Node, inPre bool) bool {
 			if !it.pre {
 				return true
 			}
+		case "br":
+			if it.pre {
+				return true // pre() writes it as a newline
+			}
 		}
 		pre := it.pre
 		switch n.Data {

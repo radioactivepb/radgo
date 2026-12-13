@@ -123,7 +123,7 @@ func (f *Font) Instance(loc map[string]float64) *Font {
 	if f.cff.vstore != nil {
 		g.cffScalars = f.cff.vstore.regionScalars(coords)
 	}
-	if h := f.hvarStore(); h != nil {
+	if h := f.hvarVS; h != nil {
 		g.hvar, g.hvarScalars = h, h.regionScalars(coords)
 	}
 	return &g

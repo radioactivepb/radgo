@@ -135,6 +135,7 @@ func parseCFF2(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		if c.fdSelect == nil || c.fdFormat != 0 && c.fdFormat != 3 && c.fdFormat != 4 {
 			return nil, fmt.Errorf("%w: FDSelect format %d", ErrUnsupported, c.fdFormat)
 		}
+		c.fdSorted = fdSelectSorted(int(c.fdFormat), c.fdSelect)
 	} else if fda.count > 1 {
 		return nil, fmt.Errorf("%w: CFF2 FDSelect", ErrMissing)
 	}
@@ -146,7 +147,7 @@ func (c *cffFont) fdIndex(g int) int {
 	if c.v2 && c.fdSelect == nil {
 		return 0
 	}
-	return fdSelectLookup(int(c.fdFormat), c.fdSelect, g)
+	return fdSelectLookup(int(c.fdFormat), c.fdSelect, g, c.fdSorted)
 }
 
 // defaultVsindex returns the vsindex glyph g starts with: its Private

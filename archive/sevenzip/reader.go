@@ -68,7 +68,11 @@ func (f *File) Mode() fs.FileMode {
 	return m
 }
 
-// Reader reads a 7z archive.
+// Reader reads a 7z archive. A Reader and its Files are for use by one
+// goroutine at a time: File.Open shares the Reader's decoder for the
+// folder read last, so read or close one file before opening the next
+// (open a second Reader on the same io.ReaderAt to read files in
+// parallel).
 type Reader struct {
 	File []*File
 
@@ -643,7 +647,8 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 
 // Open returns a reader for the file's contents. It verifies the CRC at
 // the end. Reading the files of a solid archive in order is fast; other
-// orders decode the folder from its start each time.
+// orders decode the folder from its start each time. The reader shares
+// the Reader's folder decoder: finish with it before the next Open.
 func (f *File) Open() (io.ReadCloser, error) {
 	if f.folder < 0 {
 		return io.NopCloser(bytes.NewReader(nil)), nil

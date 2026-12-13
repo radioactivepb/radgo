@@ -16,7 +16,12 @@ import (
 
 func loadTestFont(t testing.TB) *Font {
 	t.Helper()
-	bs, err := os.ReadFile("testdata/dejavu-shape.ttf")
+	return loadFontFile(t, "testdata/dejavu-shape.ttf")
+}
+
+func loadFontFile(t testing.TB, name string) *Font {
+	t.Helper()
+	bs, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +45,20 @@ func formatGlyphs(gs []Glyph) string {
 
 // TestGolden compares against HarfBuzz output recorded by testdata/gen.py.
 func TestGolden(t *testing.T) {
-	f := loadTestFont(t)
-	fh, err := os.Open("testdata/shape.golden.txt")
+	runGolden(t, loadTestFont(t), "testdata/shape.golden.txt")
+}
+
+// TestGoldenCalt compares code ligatures (JetBrains Mono's calt: chained
+// contextual substitutions over spacer glyphs, as Fira Code-style fonts
+// do for "->", "!=" and "===") against HarfBuzz output recorded by
+// testdata/gencalt.py.
+func TestGoldenCalt(t *testing.T) {
+	runGolden(t, loadFontFile(t, "testdata/jbmono-calt.ttf"), "testdata/calt.golden.txt")
+}
+
+func runGolden(t *testing.T, f *Font, golden string) {
+	t.Helper()
+	fh, err := os.Open(golden)
 	if err != nil {
 		t.Fatal(err)
 	}

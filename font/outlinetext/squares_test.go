@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // squares returns n filled squares in a row, as a plotted grid or
@@ -36,8 +37,8 @@ func TestSquares(t *testing.T) {
 	for _, r := range runs {
 		t.Errorf("squares read as %q", r.Text())
 	}
-	if d > 3*time.Second && !testing.Short() {
-		t.Errorf("1,000 squares took %v", d)
+	if limit := testutil.Scale(3 * time.Second); d > limit && !testing.Short() {
+		t.Errorf("1,000 squares took %v, want at most %v", d, limit)
 	}
 	t.Logf("1,000 squares: %v", d)
 }

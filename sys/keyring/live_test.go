@@ -30,11 +30,20 @@ func TestLive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer kr.Close()
+			t.Cleanup(func() { kr.Close() }) // runs after the Delete cleanup below
 			if kr.Encrypted() == plain {
 				t.Fatalf("encrypted = %v", kr.Encrypted())
 			}
 			svc := fmt.Sprintf("radlib-test-%v-%d", plain, time.Now().UnixNano())
+			// Registered before the first Set so a failure part-way leaves
+			// nothing behind. It uses its own context: ctx may be done.
+			t.Cleanup(func() {
+				cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer ccancel()
+				if _, err := kr.Delete(cctx, map[string]string{"service": svc}); err != nil {
+					t.Errorf("cleanup Delete: %v", err)
+				}
+			})
 			// Every length around the AES block size, and binary content.
 			for n := 0; n <= 70; n++ {
 				secret := bytes.Repeat([]byte{byte(n), 0, 0xff}, n)[:n]

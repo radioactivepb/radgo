@@ -7,37 +7,20 @@ import (
 	"io"
 	"math"
 	"net"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
-// startBus runs a private session bus for the test and points
-// DBUS_SESSION_BUS_ADDRESS at it.
+// startBus runs a private session bus for the test, one that starts no
+// services, and points DBUS_SESSION_BUS_ADDRESS at it. It returns the
+// socket's path.
 func startBus(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := Dial(); err == nil {
-			c.Close()
-			return sock
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	return testutil.StartBus(t, testutil.SessionBusEnv)
 }
 
 // readUntil reads c's messages until one satisfies ok.
@@ -128,7 +111,7 @@ func TestDialRejected(t *testing.T) {
 				c.Close()
 				t.Error("DialAddr succeeded")
 			}
-			if d := time.Since(start); d > 3*time.Second {
+			if d := time.Since(start); d > testutil.Scale(3*time.Second) {
 				t.Errorf("took %v", d)
 			}
 		})
@@ -275,7 +258,7 @@ func TestDrainAndClose(t *testing.T) {
 	c.Close()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("Drain didn't end with the connection")
 	}
 	if _, err := c.Call("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetId", "", nil, false); err == nil {

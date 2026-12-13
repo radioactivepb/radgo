@@ -2,6 +2,7 @@ package sfnt_test
 
 import (
 	"fmt"
+	"math"
 	"os"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
@@ -28,4 +29,35 @@ func Example() {
 	// Output:
 	// DejaVu Sans 2048
 	// true 1401 true
+}
+
+func ExampleFont_Instance() {
+	b, err := os.ReadFile("testdata/cff2-vf.otf")
+	if err != nil {
+		panic(err)
+	}
+	f, err := sfnt.Parse(b)
+	if err != nil {
+		panic(err)
+	}
+	for _, a := range f.Axes() {
+		fmt.Printf("%s %q: %v to %v, default %v\n", a.Tag, a.Name, a.Min, a.Max, a.Default)
+	}
+
+	// The bold instance; f itself still draws the default (Thin).
+	bold := f.Instance(map[string]float64{"wght": 700})
+	g := f.GlyphIndex('A')
+	thinAdv, _ := f.GlyphAdvance(g)
+	boldAdv, _ := bold.GlyphAdvance(g)
+	var thin, heavy sfnt.Outline
+	if err := f.LoadGlyph(g, &thin); err != nil {
+		panic(err)
+	}
+	if err := bold.LoadGlyph(g, &heavy); err != nil {
+		panic(err)
+	}
+	fmt.Println(thinAdv, boldAdv, math.Abs(heavy.Area()) > math.Abs(thin.Area()))
+	// Output:
+	// wght "Weight": 100 to 900, default 100
+	// 600 660 true
 }

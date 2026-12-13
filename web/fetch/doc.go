@@ -8,6 +8,11 @@
 // cookies through net/cookiejar with SameSite and partition context, and
 // the HTTP cache through net/httpcache.
 //
+// Looking for an HTTP client? This is not one. Use net/http with
+// [git.radon.win/radon/radlib-go/net/httpcache] and
+// [git.radon.win/radon/radlib-go/net/cookiejar]; the httpcache package
+// documentation has the recipe ("An HTTP client for an application").
+//
 // EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and
 // their small helpers (NewUrgency, Tainting.Escalate, Referrer.Header),
 // the header rules (ParseAllowList, ParseMaxAge, IsBadPort) and Client exist;
@@ -29,7 +34,8 @@
 //
 // Do not use it as a general HTTP client. A program that calls an API, a
 // crawler or a downloader wants net/http (with net/cookiejar and
-// net/httpcache if needed): it has no page origin, so CORS, tainting and
+// net/httpcache if needed, as net/httpcache's package documentation
+// shows): it has no page origin, so CORS, tainting and
 // Referrer-Policy would only get in its way. The loader will not be an
 // http.RoundTripper for the same reason; net/http sits below the
 // [Network] seam.

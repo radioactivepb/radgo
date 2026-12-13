@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // cvTCPProxy accepts TURN-over-TCP clients and forwards their messages
@@ -163,7 +165,7 @@ func TestAllocateErrors(t *testing.T) {
 	if _, err := Allocate(ctx, Config{Server: silent.LocalAddr().String(), Username: "u", Password: "p"}); err == nil {
 		t.Error("allocation against a silent server succeeded")
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > testutil.ScaleMax(5*time.Second, 20*time.Second) { // below the ~39.5 s STUN retry total
 		t.Errorf("silent server held Allocate for %v", d)
 	}
 }

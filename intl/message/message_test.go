@@ -8,7 +8,7 @@ import (
 )
 
 func TestFormat(t *testing.T) {
-	f, err := New("en")
+	f, err := New("en", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestFormat(t *testing.T) {
 		t.Errorf("2.5 as integer: %q", got)
 	}
 	// German uses its own separators and plural rules.
-	de, _ := New("de")
+	de, _ := New("de", Options{})
 	if got, _ := de.Format("{n, number}", Args{"n": 1234.5}); got != "1.234,5" {
 		t.Errorf("de: %q", got)
 	}
@@ -63,11 +63,11 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%q: %T", bad, err)
 		}
 	}
-	f, _ := New("en")
+	f, _ := New("en", Options{})
 	if _, err := f.Format("{x}", nil); err == nil {
 		t.Error("missing argument accepted")
 	}
-	l, _ := New("en", Lenient())
+	l, _ := New("en", Options{Lenient: true})
 	if got, _ := l.Format("a {x} b", nil); got != "a {x} b" {
 		t.Errorf("lenient: %q", got)
 	}
@@ -171,7 +171,7 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		fm, _ := New("en", Lenient())
+		fm, _ := New("en", Options{Lenient: true})
 		fm.FormatMessage(m, Args{"a": 3, "n": 1.5, "d": time.Unix(0, 0)})
 	})
 }

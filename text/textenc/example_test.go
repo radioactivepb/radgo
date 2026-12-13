@@ -1,7 +1,9 @@
 package textenc_test
 
 import (
+	"encoding/xml"
 	"fmt"
+	"strings"
 
 	"git.radon.win/radon/radlib-go/text/textenc"
 )
@@ -40,4 +42,18 @@ func ExampleDecoder_Err() {
 		}
 	}
 	// Output: "café ok ": textenc: malformed input
+}
+
+// Reading XML in a legacy encoding: CharsetReader fits
+// encoding/xml.Decoder.CharsetReader.
+func ExampleCharsetReader() {
+	doc := "<?xml version=\"1.0\" encoding=\"windows-1252\"?><title>caf\xe9 \x80</title>"
+	dec := xml.NewDecoder(strings.NewReader(doc))
+	dec.CharsetReader = textenc.CharsetReader
+	var title string
+	if err := dec.Decode(&title); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(title)
+	// Output: café €
 }

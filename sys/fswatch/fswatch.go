@@ -4,7 +4,10 @@
 // the BSDs it uses kqueue to learn that something changed and compares
 // directory listings to learn what. Anywhere else, and wherever inotify does
 // not work (some network file systems), polling does the same comparison on
-// a timer; Options.PollInterval selects it.
+// a timer; Options.PollInterval selects it. Windows is one of the "anywhere
+// else": its native backend polls every 500 ms. There, file permissions are
+// only the read-only attribute, so a Chmod event is reported only when that
+// changes.
 //
 //	w, err := fswatch.New(nil)
 //	if err != nil { ... }

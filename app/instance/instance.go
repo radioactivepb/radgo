@@ -146,7 +146,9 @@ func paths(id string, o *Options) (lock, sock string, err error) {
 		}
 	}
 	name := id
-	if len(filepath.Join(dir, name+".sock")) > maxSockPath || filepath.Base(name) != name {
+	// 100, not maxSockPath: the names v1.0 chose must stay the same, so
+	// that launches of older and newer builds still find each other.
+	if len(filepath.Join(dir, name+".sock")) > 100 || filepath.Base(name) != name {
 		sum := sha256.Sum256([]byte(id))
 		name = "instance-" + hex.EncodeToString(sum[:12])
 	}

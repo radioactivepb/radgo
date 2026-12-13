@@ -20,7 +20,7 @@ import (
 )
 
 func TestLockAndCall(t *testing.T) {
-	o := &Options{Dir: t.TempDir()}
+	o := &Options{Dir: testDir(t)}
 	inst, err := Lock("org.example.Test", o)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestLockAndCall(t *testing.T) {
 }
 
 func TestLongID(t *testing.T) {
-	o := &Options{Dir: t.TempDir()}
+	o := &Options{Dir: testDir(t)}
 	id := strings.Repeat("x", 200) + "/../y"
 	inst, err := Lock(id, o)
 	if err != nil {
@@ -69,7 +69,7 @@ func TestLongID(t *testing.T) {
 }
 
 func TestNoReply(t *testing.T) {
-	o := &Options{Dir: t.TempDir()}
+	o := &Options{Dir: testDir(t)}
 	inst, err := Lock("noreply", o)
 	if err != nil {
 		t.Fatal(err)
@@ -104,8 +104,8 @@ func TestStartProcesses(t *testing.T) {
 		os.Exit(1)
 	}
 	// The helper's working directory is reported by os.Getwd, which resolves
-	// links: on macOS t.TempDir is under /var, a link to /private/var.
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	// links: on macOS /var and /tmp are links into /private.
+	dir, err := filepath.EvalSymlinks(testDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestUnsafeFallbackDirRefused(t *testing.T) {
 // A local peer that connects and sends nothing held Close (and with it
 // the lock) for the 30 second connection deadline.
 func TestCloseWithIdlePeer(t *testing.T) {
-	o := &Options{Dir: t.TempDir()}
+	o := &Options{Dir: testDir(t)}
 	inst, err := Lock("org.example.Idle", o)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestCloseWithIdlePeer(t *testing.T) {
 // A frame header that announces 16 MiB must not allocate 16 MiB before
 // any of it arrives.
 func TestFrameAllocatesAsItArrives(t *testing.T) {
-	o := &Options{Dir: t.TempDir()}
+	o := &Options{Dir: testDir(t)}
 	inst, err := Lock("org.example.Alloc", o)
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestFrameAllocatesAsItArrives(t *testing.T) {
 // saw both the reply and done ready and could pick the empty reply.
 func TestReplyBeforeClose(t *testing.T) {
 	for i := 0; i < 300; i++ {
-		o := &Options{Dir: t.TempDir()}
+		o := &Options{Dir: testDir(t)}
 		inst, err := Lock("org.example.Late", o)
 		if err != nil {
 			t.Fatal(err)
@@ -311,4 +311,22 @@ func TestLongDirFallsBackToShortDir(t *testing.T) {
 	if _, err := Lock("org.example.LongDir", o); !errors.Is(err, ErrRunning) {
 		t.Fatalf("second Lock: %v", err)
 	}
+}
+
+// testDir returns a directory for a test's lock and socket. On macOS
+// t.TempDir is under the long TMPDIR, so the socket path would not fit and
+// Lock would fall back to the user's real /tmp/runtime-<uid>, leaving lock
+// files there (#183). A short directory in /tmp keeps each test to itself.
+func testDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if len(dir) <= 60 {
+		return dir
+	}
+	short, err := os.MkdirTemp("/tmp", "inst")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(short) })
+	return short
 }

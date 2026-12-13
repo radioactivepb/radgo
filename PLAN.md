@@ -30,10 +30,11 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   display. Gutter, current-line highlight, Tab/Shift+Tab (selected lines together, one undo step), auto-indent with an
   extra level after `{ ( [`, soft-tab Backspace, smart Home, CRLF kept, selection/clipboard/primary/drop/IME/a11y as
   TextArea. `widget.LazyStyler` (`StyledLines`, `Advance`; `syntax.Highlighter` implements it) lets the editor style
-  only up to the lines in view and the rest between frames. Not in scope: folding, minimap, LSP, multiple cursors
+  only up to the lines in view, catching up to them between frames. Not in scope: folding, minimap, LSP, multiple cursors
   (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
-  highlighter keeps its own text copy (share the buffer later), a multi-megabyte single line is laid out whole, the
-  a11y node carries the whole text.
+  highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
+  snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
+  costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

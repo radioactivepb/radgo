@@ -7,7 +7,8 @@
 // keeps a text/buffer copy of the text and a text/highlight Highlighter
 // over it, so an edit re-tokenizes only the lines it affects. It is also
 // a widget.LazyStyler, so a CodeEditor tokenizes only up to the lines in
-// view and does the rest between frames.
+// view, catching up between frames. The copy is its own, not the
+// editor's buffer, so the text is held in memory twice.
 //
 // Grammars for common languages come with radlib-go's
 // text/highlight/grammars, and VS Code's and other themes with

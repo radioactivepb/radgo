@@ -35,7 +35,7 @@
 // context.Background(), a stuck service makes a method wait without
 // limit, unless Options.CallTimeout is set; the recommended setting is
 //
-//	keyring.Open(ctx, &keyring.Options{CallTimeout: keyring.DefaultCallTimeout})
+//	keyring.Open(ctx, &keyring.Options{CallTimeout: keyring.RecommendedCallTimeout})
 //
 // CallTimeout then bounds each request to the service, and a stuck
 // service gives context.DeadlineExceeded instead of hanging. The bound is
@@ -115,10 +115,10 @@ func (e *Error) Error() string {
 	return "keyring: " + e.Name
 }
 
-// DefaultCallTimeout is the recommended Options.CallTimeout: 25 seconds,
+// RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds,
 // the reply timeout libdbus and GDBus (and so libsecret) use. It is not
 // applied unless set, so that zero keeps its old meaning of no bound.
-const DefaultCallTimeout = 25 * time.Second
+const RecommendedCallTimeout = 25 * time.Second
 
 // Options configure Open.
 type Options struct {
@@ -138,7 +138,7 @@ type Options struct {
 	// can take longer. It never shortens or lengthens a deadline the
 	// caller set, and it does not bound the wait for the user to answer
 	// an unlock or create prompt, which only the caller's context does.
-	// Zero or negative means no bound; DefaultCallTimeout is the
+	// Zero or negative means no bound; RecommendedCallTimeout is the
 	// recommended value. It has no effect on the macOS Keychain, whose
 	// calls do not take a context.
 	CallTimeout time.Duration

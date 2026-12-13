@@ -72,12 +72,12 @@ func NewSheet(src string, origin Origin) *Sheet {
 // rule's media. Return an error to skip the import.
 type Loader func(url string) (*Sheet, error)
 
-// A ContextLoader is a [Loader] that can be cancelled: it fetches the
+// A LoaderContext is a [Loader] that can be cancelled: it fetches the
 // style sheet that an @import rule (or, for [DocumentSheetsContext], a
 // <link rel=stylesheet>) names, and should return promptly with an
 // error once ctx is done. The url and the returned sheet are treated
 // as for Loader.
-type ContextLoader func(ctx context.Context, url string) (*Sheet, error)
+type LoaderContext func(ctx context.Context, url string) (*Sheet, error)
 
 // maxImportDepth bounds chains of @import.
 const maxImportDepth = 16

@@ -90,7 +90,7 @@ func TestSeekableMaxBlocks(t *testing.T) {
 		{two, -1, true},
 		{two, 0, true},
 	} {
-		_, err := NewSeekableReaderOptions(bytes.NewReader(tc.file), int64(len(tc.file)), &SeekableOptions{MaxBlocks: tc.max})
+		_, err := NewSeekableReaderOptions(bytes.NewReader(tc.file), int64(len(tc.file)), &ReaderOptions{MaxBlocks: tc.max})
 		if tc.ok && err != nil {
 			t.Errorf("%d bytes, MaxBlocks %d: %v", len(tc.file), tc.max, err)
 		}
@@ -148,7 +148,7 @@ func TestSeekableMaxStreams(t *testing.T) {
 		{4, -1, true},
 	} {
 		file := bytes.Repeat(empty, tc.streams)
-		_, err := NewSeekableReaderOptions(bytes.NewReader(file), int64(len(file)), &SeekableOptions{MaxBlocks: tc.max})
+		_, err := NewSeekableReaderOptions(bytes.NewReader(file), int64(len(file)), &ReaderOptions{MaxBlocks: tc.max})
 		if tc.ok && err != nil {
 			t.Errorf("%d streams, MaxBlocks %d: %v", tc.streams, tc.max, err)
 		}

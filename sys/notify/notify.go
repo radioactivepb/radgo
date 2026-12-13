@@ -28,7 +28,7 @@
 // stuck server makes Send, Withdraw and Capabilities wait without limit,
 // unless Options.CallTimeout is set; the recommended setting is
 //
-//	notify.New(notify.Options{AppName: "Example", CallTimeout: notify.DefaultCallTimeout})
+//	notify.New(notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
 //
 // Each of them then stops after CallTimeout with context.DeadlineExceeded
 // rather than hang; the bound covers the whole method call. A deadline on
@@ -161,16 +161,16 @@ type Options struct {
 	// when the context they were given has no deadline, so a call with
 	// context.Background() cannot hang on a stuck notification server.
 	// It never shortens or lengthens a deadline the caller set. Zero or
-	// negative means no bound; DefaultCallTimeout is the recommended
+	// negative means no bound; RecommendedCallTimeout is the recommended
 	// value. (It is not Notification.Timeout, which is how long a
 	// notification stays on screen.)
 	CallTimeout time.Duration
 }
 
-// DefaultCallTimeout is the recommended Options.CallTimeout: 25 seconds,
+// RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds,
 // the reply timeout libdbus and GDBus use. It is not applied unless set,
 // so that zero keeps its old meaning of no bound.
-const DefaultCallTimeout = 25 * time.Second
+const RecommendedCallTimeout = 25 * time.Second
 
 // Backend names a way of showing notifications.
 type Backend string

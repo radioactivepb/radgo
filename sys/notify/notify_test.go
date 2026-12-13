@@ -381,10 +381,12 @@ func TestBound(t *testing.T) {
 		timeout time.Duration
 		want    time.Duration // 0: no deadline; -1: the caller's
 	}{
-		{"default", context.Background(), 0, DefaultCallTimeout},
+		{"zero is no bound", context.Background(), 0, 0},
+		{"negative is no bound", context.Background(), -1, 0},
 		{"set", context.Background(), time.Minute, time.Minute},
-		{"none", context.Background(), -1, 0},
+		{"recommended", context.Background(), DefaultCallTimeout, DefaultCallTimeout},
 		{"caller's kept", withDeadline, time.Minute, -1},
+		{"caller's kept, zero", withDeadline, 0, -1},
 	} {
 		before := time.Now()
 		ctx, cancel := (&Notifier{timeout: c.timeout}).bound(c.ctx)

@@ -63,10 +63,12 @@ It is built on radui-go and radlib-go, in pure Go.`,
 		},
 	})
 	// Notes ships for the default targets only, but radui-go itself is
-	// still vetted for 32-bit Linux, so int size and alignment mistakes
-	// show up in check (and so before release, which depends on it).
-	vet386 := b.Vet("vet-386", &build.VetOptions{Targets: build.MustTargets("linux/386")}).
-		Describe("go vet for linux/386")
+	// still vetted for 32-bit Linux and Windows, so int size, alignment
+	// and 32-bit-only Win32 mistakes show up in check (and so before
+	// release, which depends on it). Vet builds the packages for each
+	// target first, so this is also the windows/386 build check (#85).
+	vet386 := b.Vet("vet-386", &build.VetOptions{Targets: build.MustTargets("linux/386", "windows/386")}).
+		Describe("go vet for linux/386 and windows/386")
 	st.Check.DependOn(vet386)
 	b.Main()
 }

@@ -801,12 +801,25 @@ func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
 // technology (Accessible).
 func (m *menu) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleMenu
+	top, vh := m.view()
 	for i, it := range m.items {
 		var y0, y1 float64
 		if i+1 < len(m.rowY) {
 			y0, y1 = m.rowY[i], m.rowY[i+1]
 		}
+		// A scrolling menu shows its rows only between the arrow bands:
+		// report the part of a row shown there, and a row scrolled
+		// wholly out of it as offscreen (issue #56).
+		hidden := false
+		if v0, v1 := max(y0, top), min(y1, top+vh); m.scrolling && v1 > v0 {
+			y0, y1 = v0, v1
+		} else if m.scrolling {
+			hidden = true
+		}
 		n := c.Virtual(i, gfx.Rect{Y: y0, W: m.rect.W, H: y1 - y0})
+		if hidden {
+			n.States |= a11y.Offscreen
+		}
 		switch {
 		case it.Separator:
 			n.Role = a11y.RoleSeparator
@@ -853,6 +866,9 @@ func (m *menu) AccessRequest(key int, r a11y.Request) bool {
 
 // Access describes the MenuBar to assistive technology (Accessible).
 func (b *MenuBar) Access(c *AccessContext) {
+	if b.native {
+		return // the system menu bar is described by the system
+	}
 	c.Node.Role = a11y.RoleMenuBar
 	for i, title := range b.titles {
 		var x0, x1 float64
@@ -861,7 +877,11 @@ func (b *MenuBar) Access(c *AccessContext) {
 		} else if i < len(b.x) {
 			x0, x1 = b.x[i], b.rect.W
 		}
-		n := c.Virtual(i, gfx.Rect{X: x0, W: x1 - x0, H: b.rect.H})
+		tr := gfx.Rect{X: x0, W: x1 - x0, H: b.rect.H}
+		if b.rtl() {
+			tr = mirrorX(tr, b.rect.W)
+		}
+		n := c.Virtual(i, tr)
 		n.Role = a11y.RoleMenuItem
 		n.Name = title
 		n.States |= a11y.HasPopup | a11y.Expandable
@@ -874,6 +894,9 @@ func (b *MenuBar) Access(c *AccessContext) {
 
 // AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessActor).
 func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
+	if b.native {
+		return false
+	}
 	if key >= 0 && key < len(b.titles) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
 		b.openMenu(key)
 		return true

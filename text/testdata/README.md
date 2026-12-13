@@ -17,3 +17,8 @@ layout feature:
   radlib-go's `font/color/testdata/gen.py` (COLR v0 and v1 with every
   paint type; sbix PNG strikes). `color/*.png` are HarfBuzz's renderings
   of them (`hb-view`, cairo), from `color.sh`.
+- `cjk-vf.ttc`: a collection of two copies of radlib-go's
+  `font/sfnt/testdata/cff2-vf.otf` (a CFF2 variable font made from
+  scratch for tests, mapping A, B and U+65E5), renamed "Noto Sans CJK JP"
+  and "Noto Sans CJK KR" to stand in for Fedora's `NotoSansCJK-VF.ttc`
+  (issue #89). Made by `cjk-vf.py`.

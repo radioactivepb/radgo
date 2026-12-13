@@ -194,22 +194,58 @@ func (d *DataDevice) Release() error {
 }
 
 // DataOffer is wl_data_offer: data another client (or this one) offers.
+//
+// Its events update the fields and then call the matching handler, if
+// set. The first mime types arrive right after DataDevice.OnDataOffer, so
+// set OnOffer there to see every one; during a drag more types, and
+// action changes, may follow at any time. Handlers run on the goroutine
+// that dispatches.
 type DataOffer struct {
 	Proxy
-	Mimes         []string
-	SourceActions uint32
-	Action        uint32
+	Mimes         []string // mime types offered so far, in order
+	SourceActions uint32   // DnD actions the source supports (Dnd*), v3
+	Action        uint32   // DnD action the compositor chose (Dnd*), v3
+	// OnOffer is called for each mime type announced, after it is
+	// appended to Mimes.
+	OnOffer func(mime string)
+	// OnSourceActions is called when the source's supported actions
+	// change, after SourceActions is set (v3).
+	OnSourceActions func(actions uint32)
+	// OnAction is called when the compositor chooses an action (one of
+	// DndNone, DndCopy, DndMove, DndAsk), after Action is set (v3).
+	OnAction func(action uint32)
 }
 
 // Dispatch decodes event op for the DataOffer (Object).
 func (o *DataOffer) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
-		o.Mimes = append(o.Mimes, m.String())
+		mime := m.String()
+		if m.Err != nil {
+			return nil
+		}
+		o.Mimes = append(o.Mimes, mime)
+		if o.OnOffer != nil {
+			o.OnOffer(mime)
+		}
 	case 1:
-		o.SourceActions = m.Uint()
+		a := m.Uint()
+		if m.Err != nil {
+			return nil
+		}
+		o.SourceActions = a
+		if o.OnSourceActions != nil {
+			o.OnSourceActions(a)
+		}
 	case 2:
-		o.Action = m.Uint()
+		a := m.Uint()
+		if m.Err != nil {
+			return nil
+		}
+		o.Action = a
+		if o.OnAction != nil {
+			o.OnAction(a)
+		}
 	}
 	return nil
 }

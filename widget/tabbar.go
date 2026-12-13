@@ -15,6 +15,11 @@ import (
 // do not fit. Clicking the close button or middle-clicking a tab calls
 // OnClose; the application removes the tab (or asks first).
 //
+// In a right-to-left layout (Base.Direction) the bar is the mirror
+// image: the first tab is at the right, each tab's icon and title at
+// its right and close button at its left, and Left and Right follow
+// that order. Icons are drawn as given, not flipped.
+//
 // Make one with NewTabBar; the zero TabBar is not usable.
 type TabBar struct {
 	Base
@@ -239,14 +244,26 @@ func (t *TabBar) reveal(i int) {
 }
 
 // tabRect is tab i's rectangle in local coordinates.
-func (t *TabBar) tabRect(i int) gfx.Rect {
+func (t *TabBar) tabRect(i int) gfx.Rect { return t.mirror(t.ltrTabRect(i)) }
+
+// ltrTabRect is tab i's rectangle in a left-to-right bar.
+func (t *TabBar) ltrTabRect(i int) gfx.Rect {
 	return gfx.Rect{X: t.tabX[i] - t.scroll, W: t.tabX[i+1] - t.tabX[i], H: t.rect.H}
 }
 
+// mirror places a rectangle laid out left to right in the bar's
+// direction.
+func (t *TabBar) mirror(r gfx.Rect) gfx.Rect {
+	if t.rtl() {
+		return mirrorX(r, t.rect.W)
+	}
+	return r
+}
+
 func (t *TabBar) closeRect(i int) gfx.Rect {
-	r := t.tabRect(i)
+	r := t.ltrTabRect(i)
 	s := 18.0
-	return gfx.Rect{X: r.X + r.W - s - 6, Y: (r.H - s) / 2, W: s, H: s}
+	return t.mirror(gfx.Rect{X: r.X + r.W - s - 6, Y: (r.H - s) / 2, W: s, H: s})
 }
 
 func (t *TabBar) tabAt(p gfx.Point) (i int, onClose bool) {
@@ -273,7 +290,8 @@ func (t *TabBar) Paint(p *Painter) {
 		if i+1 >= len(t.tabX) {
 			break
 		}
-		tr := t.tabRect(i)
+		lr := t.ltrTabRect(i) // the parts are placed left to right, then mirrored
+		tr := t.mirror(lr)
 		if tr.X+tr.W < 0 || tr.X > r.W {
 			continue
 		}
@@ -290,20 +308,20 @@ func (t *TabBar) Paint(p *Painter) {
 			col = th.Text
 		default:
 			if i+1 != t.sel {
-				p.Fill(gfx.Rect{X: tr.X + tr.W - 1, Y: tr.H * 0.25, W: 1, H: tr.H * 0.5}, th.Border)
+				p.Fill(t.mirror(gfx.Rect{X: lr.X + lr.W - 1, Y: lr.H * 0.25, W: 1, H: lr.H * 0.5}), th.Border)
 			}
 		}
-		x := tr.X + th.Padding
+		x := lr.X + th.Padding
 		if ic := t.tabs[i].icon; ic != nil {
-			ic(p, gfx.Rect{X: x, Y: (tr.H - 16) / 2, W: 16, H: 16}, col)
+			ic(p, t.mirror(gfx.Rect{X: x, Y: (tr.H - 16) / 2, W: 16, H: 16}), col)
 			x += 22
 		}
-		avail := tr.X + tr.W - x - th.Padding*0.5 - t.closeW()
+		avail := lr.X + lr.W - x - th.Padding*0.5 - t.closeW()
 		lay := t.layout(i)
 		if lay.Width > avail {
 			lay = th.Body().Layout(t.tabs[i].title, text.Options{MaxWidth: max(1, avail), Truncate: true})
 		}
-		p.DrawLayout(lay, x, (tr.H-lay.Height)/2, col)
+		p.DrawLayout(lay, t.mirror(gfx.Rect{X: x, W: lay.Width}).X, (tr.H-lay.Height)/2, col)
 		if !t.NoClose {
 			cr := t.closeRect(i)
 			switch {
@@ -316,7 +334,7 @@ func (t *TabBar) Paint(p *Painter) {
 				closeIcon(p, cr.Inset(3), col)
 			}
 		} else if t.tabs[i].modified {
-			p.FillCircle(tr.X+tr.W-10, tr.H/2, 3.5, col)
+			p.FillCircle(t.mirror(gfx.Rect{X: lr.X + lr.W - 10}).X, tr.H/2, 3.5, col)
 		}
 		if i == t.sel && t.focused && t.Root().WindowFocused() {
 			p.FocusRing(tr.Inset(3), th.Radius)
@@ -364,6 +382,9 @@ func (t *TabBar) Event(e Event) bool {
 			d := e.Scroll.Y
 			if e.Scroll.X != 0 {
 				d = e.Scroll.X
+				if t.rtl() {
+					d = -d // sideways scrolling is physical; the offset runs from the right
+				}
 			}
 			if n := len(t.tabX); n > 0 && t.tabX[n-1] > t.rect.W {
 				t.scroll = clamp(t.scroll+d*40, 0, t.tabX[n-1]-t.rect.W)
@@ -376,10 +397,10 @@ func (t *TabBar) Event(e Event) bool {
 			return false
 		}
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
-		switch {
-		case m == 0 && e.Key == window.KeyRight:
+		switch k := t.visualKey(e.Key); {
+		case m == 0 && k == window.KeyRight:
 			t.pick(min(t.sel+1, len(t.tabs)-1))
-		case m == 0 && e.Key == window.KeyLeft:
+		case m == 0 && k == window.KeyLeft:
 			t.pick(max(t.sel-1, 0))
 		case m == 0 && e.Key == window.KeyHome:
 			t.pick(0)

@@ -6,6 +6,54 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 
 **Status (2026-12-09, 2:42 PM CT, Josh):** no release work for now, so v0.5.0 release prep is on hold; the version match with the other library still stands. Keep TASKS.md, DECISIONS.md and this file current so handoff is easy, and remove done or stale items as they merge. This team reviews and merges the open branches of both teams, except the ones handed to the other team (see DECISIONS.md, 2:42 PM CT). The senior's API sketches for tasks 21, 22 and 23 are at 9bf475f, ce9e316 and cab8bc4 and wait for the reviewer.
 
+## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
+
+1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).
+2. Then stop. Josh tests both on his real machines. No 1.1 work on radlib or radui starts until his notes arrive.
+3. After his notes, everyone works on 1.1.
+4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
+5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
+
+**1.1 status (2026-12-13, engineer-release for the lead):** 1.1 is under way (Josh, 2026-12-13 9:20 AM CT). Waves 1
+and 2 are merged (main 13299e8); the API-review changes (branch fix/v110-api-names: DropdownOf SelectedItem/SelectItem,
+HTMLBlocks error and limits, LoadImageAsync ctx, AppOptions.AccessOptions) are reviewed and about to merge. Open on
+milestone v1.1.0: #61, #81, #109 (fixed on main, waiting for Josh's Mac
+checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and #66) and the other RadTerm PRs (#41,
+#42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
+Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
+
+## v1.2.0
+
+- Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+- Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
+  marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
+  time in the mono face, cached by content and only for the lines in view; tabs are expanded to real tab stops for
+  display. Gutter, current-line highlight, Tab/Shift+Tab (selected lines together, one undo step), auto-indent with an
+  extra level after `{ ( [`, soft-tab Backspace, smart Home, CRLF kept, selection/clipboard/primary/drop/IME/a11y as
+  TextArea. `widget.LazyStyler` (`StyledLines`, `Advance`; `syntax.Highlighter` implements it) lets the editor style
+  only up to the lines in view, catching up to them between frames. Not in scope: folding, minimap, LSP, multiple cursors
+  (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
+  highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
+  snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
+  costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
+- Superscript and subscript text (#29, `feat/29-superscript`): `text.Style.Position` (`text.Superscript`,
+  `text.Subscript`) and `widget.Span.Position`. The span is shaped smaller and raised or lowered, with size and
+  offset from the primary font's OS/2 superscript/subscript fields (each checked for plausibility) or synthesized
+  (0.65 em size, 0.35 em up, 0.15 em down). A line grows to hold the moved text; carets, hit testing, selection,
+  backgrounds and underlines follow. Markdown footnote references use it. The OpenType `sups`/`subs` features are
+  not used: none of the test fonts has them, so that path could not be checked, and fonts often cover only digits.
+- Native macOS menu bar (#94, `feat/94-macos-menubar`): a `widget.MenuBar` goes into the system menu bar on macOS
+  (the Root syncs it through the new `window.Window.SetMenu`, `MenuItem`, `MenuEvent`) and takes no room in the
+  window; `MenuBar.InWindow` keeps it in the window. The application menu has About, Settings, Services, Hide,
+  Hide Others, Show All and Quit; `MenuItem.Role` (`window.MenuRoleAbout`, `MenuRoleSettings`, `MenuRoleQuit`) moves
+  an app's item there. The standard Edit (Emoji & Symbols) and Window menus stay, merged into the app's own Edit
+  and Window menus (`MenuBar.AddRoleMenu` with `window.MenuRoleEdit`/`Window`/`Help`, else the English titles); the
+  Help menu gets the help search. Shortcuts are shown as key equivalents (keypad keys excepted) but reach the focused
+  widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
+  items run on the UI goroutine. Other platforms unchanged.
+  Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+- Wayland raw layer for outside bindings (#31, #32, #33; PR #41, `takeover/41-wayland-ext-proxy`): `Proxy.SendDestructor` (destructor request; later events to the object are dropped, id freed on delete_id; events carrying fds not supported yet), `Proxy.NewChild` (registers a child with its parent's version), `Encoder.NullString` (allow-null strings).
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -225,7 +273,7 @@ radlib-go PLAN.md, "Outstanding work". Tags need Josh's yes.
   "Windows backend".
 - **Widgets, "Later":** mirrored layouts for right-to-left locales, a code
   editor widget on radlib text/buffer (huge files, multiple cursors),
-  superscript in text layout (footnote refs), other platforms if wanted.
+  other platforms if wanted. (Superscript in text layout: v1.2.0, #29.)
 - **v0.1-era snags:** see "Notes app: known snags".
 
 ## Josh's review list (2026-12-08 10:51 PM CST; checked against main)
@@ -597,8 +645,8 @@ Widgets (cloud thread), in order:
 - [x] `text.LayoutRich`, `RichText`, theme italics.
 - [x] Markdown view on radlib-go `doc/markdown`: `DocView` (Blocks,
   hooks, source mapping), `MarkdownBlocks`, `MarkdownView` (task boxes
-  edit the source). Footnote references are small text on the
-  baseline (no superscript in text layout yet); raw HTML shows as code.
+  edit the source). Footnote references are superscript (v1.2.0,
+  #29); raw HTML shows as code.
 - [x] Reorderable lists (`List.Reorderable`, `OnMove`, `MoveRows`).
 - [x] Common widgets for the notes app: `widget/icon` (43 line icons),
   `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,
@@ -640,9 +688,10 @@ Widgets (cloud thread), in order:
 
 ### Notes app: known snags
 
-- Never run on macOS (test Mac offline): the .app is built but untested,
-  and sys/tray needs tray.Poll called from widget.Run (Mac thread item
-  0 below).
+- Never run on macOS (test Mac offline): the .app is built but untested.
+  sys/tray needs tray.Poll on macOS; widget.Run does not call it (and
+  will not, radlib-go #189): apps/notes polls from a Root.After timer
+  every 100 ms on macOS (#109, merged 2026-12-13, not run on a Mac).
 - The Flatpak has not been built for real: the cloud sandbox cannot
   reach dl.flathub.org. The manifest parses (flatpak-builder
   --show-manifest), and its desktop entry and metainfo validate. Inside
@@ -651,9 +700,9 @@ Widgets (cloud thread), in order:
   under headless Weston); the aarch64 one is built, not run.
 - Tabs after other text advance by TabWidth spaces instead of snapping
   to tab stops; leading tabs (indentation) line up.
-- `[[Wiki links]]` are not Markdown and show as typed; footnote
-  references are small text on the baseline (no superscript yet); raw
-  HTML shows as code.
+- `[[Wiki links]]` are not Markdown and show as typed (footnote
+  references are superscript since v1.2.0, #29); raw HTML shows as
+  code.
 - Search snippets run a heading into the next paragraph (fts.Snippet
   joins lines with spaces).
 - The editor context menu (spelling fixes, Cut/Copy/Paste) is tested
@@ -727,13 +776,14 @@ Polish (step 4, cloud thread):
 
 Mac thread:
 
-0. (Logged 2026-12-08 for when the test Mac is back.) sys/tray on macOS
-   runs its callbacks from tray.Poll, which the event loop must call on
-   the main thread; widget.Run does not call it yet, so a tray menu in
-   apps/notes does nothing on macOS. Wire it in (a hook in widget.Run or
-   window.App's darwin poll, without radui importing sys/tray on other
-   platforms) and check the notes app's tray, notifications (needs the
-   .app bundle from apps/notes/pack) and single-instance handoff there.
+0. (Logged 2026-12-08; updated 2026-12-13.) sys/tray on macOS runs its
+   callbacks from tray.Poll, which must be called on the main thread.
+   radui does not call it and widget.Run will not (decided 2026-12-13,
+   radlib-go #189, DECISIONS.md): an app calls it from a repeating
+   Root.After timer, whose callbacks run on the UI goroutine (the main
+   thread on macOS). apps/notes does so on macOS (#109). Still to check
+   on a Mac: the notes app's tray, notifications (needs the .app bundle
+   from apps/notes/pack) and single-instance handoff.
 
 1. Accessibility on macOS: written 2026-12-08 (`a11y/nsax_darwin.go`).
    NSAccessibilityElement per exposed node under the content view
@@ -783,7 +833,12 @@ surrogates, mouse/capture/leave/X buttons/wheel, per-monitor DPI v2 with
 WM_DPICHANGED, min/max size, maximize/minimize/fullscreen, cursors,
 clipboard, DIB-section present with damage, dark title bar and
 appearance/accent from the registry, file dialogs (comdlg32, modal),
-`Window.Native` = HWND.
+`Window.Native` = HWND. Live resize and move (#48, branch
+desk/win-live-resize): the windows run on a UI thread of their own
+(window/uithread.go) that hands control back and forth with the app's
+goroutine, so during Windows' size/move modal loop a timer and WM_SIZE
+answer the app's Poll and the app draws from inside the loop; not yet
+run on real Windows.
 
 Next, in order:
 1. Josh runs `examples/widgets` on real Windows (GOOS=windows go build
@@ -808,7 +863,8 @@ Design notes (from the first pass; popups and IME not built yet):
 - One process-wide window class and one NewCallback wndproc (callbacks
   are never freed), dispatching through an HWND table; windows created
   mid-CreateWindowEx are found by an id passed as lpParam
-  (WM_NCCREATE). NewApp locks its goroutine to the OS thread.
+  (WM_NCCREATE). NewApp does not lock its goroutine to an OS thread; the
+  windows live on a UI thread of their own (window/uithread.go).
 - wait: PeekMessage/TranslateMessage/DispatchMessage drain, then
   MsgWaitForMultipleObjectsEx(QS_ALLINPUT, MWMO_INPUTAVAILABLE) bounded
   by the timeout and frame timers; wake = PostMessage to a
@@ -852,9 +908,9 @@ Design notes (from the first pass; popups and IME not built yet):
 - Desktop: appearance from HKCU ...\Themes\Personalize
   AppsUseLightTheme, accent from DWM, refresh on WM_SETTINGCHANGE
   "ImmersiveColorSet"; dark title bar via DWMWA_USE_IMMERSIVE_DARK_MODE.
-- Known limit (same as macOS): no redraw during the modal move/resize
-  loop; WM_PAINT re-blits the last frame. Live resize would need the
-  message pump on its own thread.
+- Live resize and move: the message pump runs on its own UI thread, so
+  the app keeps drawing during the modal move/resize loop (macOS still
+  does not). Not yet run on real Windows.
 
 Order: finish sys/win32 (+ struct size tests, Example) -> window
 backend (window, loop, input, DPI, clipboard, cursor, present) ->
@@ -864,10 +920,9 @@ Wine + Xvfb for screenshots -> IME, popups, desktop -> file dialogs
 also needs a Windows sys/portal stand-in before it builds for Windows.
 
 ### Later
-- Mirror layouts (rows, forms, tabs) for right-to-left locales: core on
-  feat/27-rtl-layout (Direction, Root/Base.SetDirection, Flex, Grid/Form,
-  Stack, Padding, Label alignment, Tabs, Toolbar and radio arrows); the
-  remaining widgets are listed on issue #27.
+- Mirror layouts (rows, forms, tabs) for right-to-left locales: core
+  merged (59fe84d); second slice on feat/27-rtl-mirroring (see v1.2.0);
+  List/Table/Tree, Slider, Calendar and toasts are still listed on #27.
 - Other platforms if wanted.
 
 ## Reviewer notes: v0.2.2 (2026-12-08, US Central time)
@@ -1242,6 +1297,19 @@ radlib release has it, stripCanvas and stripAlign can go.
 
 ## Release notes pending
 
-Additions and behaviour changes on main since the last release. Fold these into the next release notes; add a line when a merge changes what a caller sees.
+Additions and behaviour changes on main to fold into the next release notes. Add a line when a merge changes what a caller sees.
 
-- platform/wayland: raw-layer helpers for bindings defined outside the package: `Proxy.SendDestructor` (drops events that arrive after a destructor request, frees the id on delete_id), `Proxy.NewChild` (registers a child object with its parent's version), `Encoder.NullString` (allow-null string arguments). radui #31, #32, #33.
+For v1.1.0 (folded into the draft `release/v1.1.0-notes.md` on 2026-12-13; API.md asks for visible behaviour changes
+to be noted here):
+
+- Linux X11 (#79): `DISPLAY=:N` and `unix:N` never fall back to TCP; use `DISPLAY=localhost:N` for TCP. The abstract
+  socket is used only when its peer is the same user or root (a rootful Xorg seen from Flatpak or a user namespace is
+  refused there; the file-system socket still works).
+- Linux IBus (#80): an IBus daemon running as another user is refused; the input method is then off.
+- macOS (#61): the saved input source is restored on leaving a password field only when the window is key and the app
+  active.
+- text (#78): bitmap colour glyph PNGs over 1024 px a side (was 4096) are refused and draw nothing.
+- text (#106): line breaks next to right-to-left text may move by fractions of a pixel (#112).
+- Requirement: radui v1.1.0 requires radlib-go v1.1.0 (re-pin go.mod before the tag).
+
+- text (#37), additions: `Font.IsColorGlyph`, `Font.ColorGlyphBounds` and `Font.DrawColorGlyph` paint one colour glyph (COLR v0/v1, sbix/CBDT bitmaps) onto any `gfx.Canvas` at a given em size and pen position, with the foreground colour for palette index 0xFFFF, for apps that rasterize their own glyphs (RadTerm). The Renderer now paints uncached colour glyphs through the same function; its output is unchanged.

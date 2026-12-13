@@ -7,7 +7,10 @@ import (
 
 // SplitView shows two widgets side by side (Horizontal) or one above the
 // other (Vertical) with a divider between them that can be dragged, or
-// moved with the arrow keys once focused.
+// moved with the arrow keys once focused. In a right-to-left layout
+// (Base.Direction) a Horizontal split is the mirror image: the first
+// pane is at the right, Ratio is measured from the right edge, and Left
+// and Right move the divider on screen as they do left to right.
 //
 // Make one with NewSplitView; the zero SplitView has no panes.
 type SplitView struct {
@@ -84,7 +87,7 @@ func (s *SplitView) barPos() float64 {
 func (s *SplitView) barRect() gfx.Rect {
 	p := s.barPos()
 	if s.Axis == Horizontal {
-		return gfx.Rect{X: p, W: splitBar, H: s.rect.H}
+		return s.mirror(gfx.Rect{X: p, W: splitBar, H: s.rect.H})
 	}
 	return gfx.Rect{Y: p, W: s.rect.W, H: splitBar}
 }
@@ -103,13 +106,22 @@ func (s *SplitView) Measure(c Constraints) Size {
 func (s *SplitView) Arrange() {
 	p := s.barPos()
 	if s.Axis == Horizontal {
-		s.first.WidgetBase().SetRect(gfx.Rect{W: p, H: s.rect.H})
-		s.second.WidgetBase().SetRect(gfx.Rect{X: p + splitBar, W: max(0, s.rect.W-p-splitBar), H: s.rect.H})
+		s.first.WidgetBase().SetRect(s.mirror(gfx.Rect{W: p, H: s.rect.H}))
+		s.second.WidgetBase().SetRect(s.mirror(gfx.Rect{X: p + splitBar, W: max(0, s.rect.W-p-splitBar), H: s.rect.H}))
 	} else {
 		s.first.WidgetBase().SetRect(gfx.Rect{W: s.rect.W, H: p})
 		s.second.WidgetBase().SetRect(gfx.Rect{Y: p + splitBar, W: s.rect.W, H: max(0, s.rect.H-p-splitBar)})
 	}
 	s.handle.SetRect(s.barRect())
+}
+
+// mirror places a rectangle of a Horizontal split laid out left to
+// right in the split's direction.
+func (s *SplitView) mirror(r gfx.Rect) gfx.Rect {
+	if s.Axis == Horizontal && s.rtl() {
+		return mirrorX(r, s.rect.W)
+	}
+	return r
 }
 
 // Paint draws the divider, highlighted while hovered or dragged.
@@ -146,8 +158,13 @@ func (h *splitHandle) Cursor() window.Cursor {
 	return window.CursorResizeNS
 }
 
+// along returns p's position along the axis, from the first pane's
+// side: from the right in a right-to-left Horizontal split.
 func (s *SplitView) along(p gfx.Point) float64 {
 	if s.Axis == Horizontal {
+		if s.rtl() {
+			return s.rect.W - p.X
+		}
 		return p.X
 	}
 	return p.Y
@@ -219,7 +236,11 @@ func (h *splitHandle) Event(e Event) bool {
 		if s.Axis == Vertical {
 			back, fwd = window.KeyUp, window.KeyDown
 		}
-		switch e.Key {
+		k := e.Key
+		if s.Axis == Horizontal {
+			k = h.visualKey(k) // Left moves the divider left on screen
+		}
+		switch k {
 		case back:
 			s.moveTo(s.barPos() - step)
 		case fwd:

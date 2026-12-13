@@ -25,6 +25,17 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 ## v1.2.0
 
 - Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+- Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
+  marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
+  time in the mono face, cached by content and only for the lines in view; tabs are expanded to real tab stops for
+  display. Gutter, current-line highlight, Tab/Shift+Tab (selected lines together, one undo step), auto-indent with an
+  extra level after `{ ( [`, soft-tab Backspace, smart Home, CRLF kept, selection/clipboard/primary/drop/IME/a11y as
+  TextArea. `widget.LazyStyler` (`StyledLines`, `Advance`; `syntax.Highlighter` implements it) lets the editor style
+  only up to the lines in view, catching up to them between frames. Not in scope: folding, minimap, LSP, multiple cursors
+  (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
+  highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
+  snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
+  costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

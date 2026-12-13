@@ -218,3 +218,70 @@ func TestReattach(t *testing.T) {
 		t.Errorf("line 0 scopes %q", h.ScopesAt(0, 0))
 	}
 }
+
+// TestCodeEditorHighlight edits a CodeEditor with a Highlighter on it:
+// the highlighter's copy follows typing, undo and direct buffer edits,
+// a block comment opened by typing colours the lines after it, and
+// lazy styling reaches the end of a large file.
+func TestCodeEditorHighlight(t *testing.T) {
+	reg, th := setup(t)
+	g, _ := reg.Grammar("source.toy")
+	theme, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	c := widget.NewCodeEditor()
+	c.SetText("let a\nplain\nlet b\n")
+	hl := New(g, th)
+	c.SetStyler(hl)
+	h := &host{fb: gfx.NewSurface(400, 300)}
+	r := widget.NewRoot(h, theme)
+	r.SetContent(c)
+	r.Layout()
+	c.Focus()
+	r.Paint(h.fb)
+
+	if s, ok := styleOf(hl.StyleLine(2, "let b"), "let b", "let"); !ok || s.Color != gfx.RGB(0, 0, 255) {
+		t.Fatalf("keyword before the edit: %+v %v", s, ok)
+	}
+	c.Select(6, 6) // start of "plain"
+	r.Handle(window.TextEvent{Text: "/"})
+	r.Handle(window.TextEvent{Text: "*"})
+	r.Paint(h.fb)
+	if got := hl.buf.String(); got != c.Text() {
+		t.Fatalf("highlighter has %q, editor %q", got, c.Text())
+	}
+	if s, ok := styleOf(hl.StyleLine(2, "let b"), "let b", "let"); !ok || !s.Italic {
+		t.Errorf("line after an opened block comment: %+v %v", s, ok)
+	}
+	c.Undo()
+	if got := hl.buf.String(); got != "let a\nplain\nlet b\n" {
+		t.Fatalf("highlighter after undo: %q", got)
+	}
+	if s, ok := styleOf(hl.StyleLine(2, "let b"), "let b", "let"); !ok || s.Italic {
+		t.Errorf("keyword after undo: %+v %v", s, ok)
+	}
+	c.Buffer().InsertString(0, "# ")
+	r.Paint(h.fb)
+	if got := hl.buf.String(); got != c.Text() {
+		t.Fatalf("highlighter after a buffer edit: %q", got)
+	}
+
+	// A large file: only about the lines in view are tokenized at
+	// first, and Advance reaches the end.
+	var b strings.Builder
+	for i := 0; i < 5000; i++ {
+		b.WriteString("let x = \"s\" # c\n")
+	}
+	c.SetText(b.String())
+	r.Paint(h.fb)
+	if n := hl.StyledLines(); n == 0 || n > 400 {
+		t.Errorf("styled %d lines after opening, want about the lines in view", n)
+	}
+	for !hl.Advance(1000) {
+	}
+	if hl.StyledLines() != 5001 {
+		t.Errorf("styled %d lines after Advance", hl.StyledLines())
+	}
+	var _ widget.LazyStyler = hl
+}

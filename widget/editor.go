@@ -896,8 +896,13 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 		}
 	}
 	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
-		// The newline itself: a sliver at the line end.
-		p.Fill(gfx.Rect{X: x + ln.X + ln.Width, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
+		// The newline itself: a sliver at the line end, past any
+		// trailing white space (issue #83).
+		end := ln.X + ln.Width
+		if !ln.RTL {
+			end, _, _ = ed.lay.Caret(ln.End - 1)
+		}
+		p.Fill(gfx.Rect{X: x + end, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
 	}
 }
 

@@ -58,7 +58,9 @@ type nativeItem struct {
 	separator bool
 	special   menuSpecial // of the submenu
 	sub       []nativeItem
-	hasSub    bool // the item opens a submenu (sub may be empty: Services)
+	hasSub    bool     // the item opens a submenu (sub may be empty: Services)
+	app       bool     // the app's item or menu (its enabled state is the app's)
+	sc        Shortcut // the app's Shortcut, for actApp (see appKey)
 }
 
 // sameShape reports whether a and b differ at most in titles and in
@@ -70,8 +72,8 @@ func sameShape(a, b []nativeItem) bool {
 	}
 	for i := range a {
 		x, y := a[i], b[i]
-		if x.key != y.key || x.mask != y.mask || x.act != y.act || x.id != y.id ||
-			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub ||
+		if x.key != y.key || x.mask != y.mask || x.act != y.act || x.id != y.id || x.sc != y.sc ||
+			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub || x.app != y.app ||
 			!sameShape(x.sub, y.sub) {
 			return false
 		}
@@ -207,19 +209,35 @@ func planMenuBar(appName string, menus []MenuItem) []nativeItem {
 		std("Zoom", actZoom, "", 0),
 		std("Close", actClose, "w", nsCommand),
 	}
+	// The Edit, Window and Help menus: the first with the role, else
+	// (for apps that set no role) the first with the English title.
 	edit, window, help := -1, -1, -1
 	for i, m := range appMenus {
-		switch t := strings.TrimSpace(m.Label); {
-		case strings.EqualFold(t, "Edit") && edit < 0:
+		switch {
+		case m.Role == MenuRoleEdit && edit < 0:
 			edit = i
-		case strings.EqualFold(t, "Window") && window < 0:
+		case m.Role == MenuRoleWindow && window < 0:
 			window = i
-		case strings.EqualFold(t, "Help") && help < 0:
+		case m.Role == MenuRoleHelp && help < 0:
 			help = i
 		}
 	}
+	byTitle := func(at *int, title string) {
+		if *at >= 0 {
+			return
+		}
+		for i, m := range appMenus {
+			if i != edit && i != window && i != help && strings.EqualFold(strings.TrimSpace(m.Label), title) {
+				*at = i
+				return
+			}
+		}
+	}
+	byTitle(&edit, "Edit")
+	byTitle(&window, "Window")
+	byTitle(&help, "Help")
 	for i, m := range appMenus {
-		top := nativeItem{title: m.Label, hasSub: true, sub: appItems(m.Submenu)}
+		top := nativeItem{title: m.Label, hasSub: true, sub: appItems(m.Submenu), app: true}
 		switch i {
 		case edit:
 			top.sub = append(top.sub, sep, emoji)
@@ -259,15 +277,47 @@ func appItem(it MenuItem) nativeItem {
 	if it.Separator {
 		return nativeItem{separator: true}
 	}
-	n := nativeItem{title: it.Label, disabled: it.Disabled, checked: it.Checked}
+	n := nativeItem{title: it.Label, disabled: it.Disabled, checked: it.Checked, app: true}
 	if len(it.Submenu) > 0 {
 		n.hasSub = true
 		n.sub = appItems(it.Submenu)
 		return n
 	}
 	n.act, n.id = actApp, it.ID
-	n.key, n.mask, _ = keyEquivalent(it.Shortcut)
+	if k, m, ok := keyEquivalent(it.Shortcut); ok {
+		n.key, n.mask, n.sc = k, m, it.Shortcut
+	}
 	return n
+}
+
+// appKey reports whether a key press is one of plan's app items' key
+// equivalents. Such presses must not go to NSMenu's performKeyEquivalent:,
+// which would choose the item before the focused widget saw the key;
+// they are delivered as KeyEvents instead (see MenuItem.Shortcut). The
+// press matches when key and mods match the item's Shortcut, as the app
+// will match it, or when chars (the event's charactersIgnoringModifiers)
+// and the NSEventModifierFlags in flags match its key equivalent, as
+// NSMenu would match it (other layouts, where the two can differ).
+// Disabled items count too: their keys belong to the app either way.
+// Key equivalents the plan added itself don't count.
+func appKey(plan []nativeItem, key Key, mods Mods, chars string, flags uint64) bool {
+	ev := KeyEvent{Key: key, Mods: mods, Pressed: true}
+	mask := flags & (nsShift | nsControl | nsOption | nsCommand)
+	for i := range plan {
+		it := &plan[i]
+		// sc is zero where the plan gave the item its key equivalent
+		// (Settings' Command-Comma, Quit's Command-Q): the app doesn't
+		// know those keys, so the menu chooses the item.
+		if it.act == actApp && it.sc != (Shortcut{}) {
+			if it.sc.Match(ev) || (chars != "" && it.mask == mask && strings.ToLower(chars) == it.key) {
+				return true
+			}
+		}
+		if appKey(it.sub, key, mods, chars, flags) {
+			return true
+		}
+	}
+	return false
 }
 
 // tidySeparators drops separators at the start and end of items and
@@ -325,7 +375,10 @@ func keyEquivalent(sc Shortcut) (key string, mask uint64, ok bool) {
 		case KeyTab:
 			r = '\t'
 		case KeyBackspace:
-			r = 0x08 // NSBackspaceCharacter, shown as ⌫
+			// NSBackspaceCharacter, shown as ⌫. The Mac Delete key
+			// types 0x7F, so NSMenu would never match this; the key
+			// reaches the app as a KeyEvent anyway (appKey).
+			r = 0x08
 		case KeyDelete:
 			r = 0xF728 // NSDeleteFunctionKey
 		case KeyInsert:

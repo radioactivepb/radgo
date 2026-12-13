@@ -72,7 +72,7 @@ func (m *menuState) windowClosed(w *Window) {
 
 // update shows the menus of the key window, if it has some, or keeps
 // showing the current owner's while that is open, else those of any
-// window with menus, else none.
+// window with menus (also while no window is key), else none.
 func (m *menuState) update() {
 	owner := m.owner
 	if kf := m.b.kbFocus; kf != nil {
@@ -80,7 +80,7 @@ func (m *menuState) update() {
 			owner = k
 		}
 	}
-	if owner != nil && m.byWin[owner] == nil {
+	if owner == nil || m.byWin[owner] == nil {
 		owner = nil
 		for _, cw := range m.b.windows {
 			if m.byWin[cw.w] != nil {
@@ -125,6 +125,55 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 	return true
 }
 
+// appKey reports whether the key press ev (with key and mods as the
+// backend translated them) is one of the shown app items' key
+// equivalents, which handle delivers as a KeyEvent instead of letting
+// the menu choose the item (see appKey in menuplan.go).
+func (m *menuState) appKey(ev darwin.ID, key Key, mods Mods, flags uint64) bool {
+	if m.owner == nil {
+		return false
+	}
+	return appKey(m.plan, key, mods, ev.Send("charactersIgnoringModifiers").GoString(), flags)
+}
+
+// setModal disables the items that need the app (its own, Quit and
+// Close) while a native modal panel runs (on), and gives them their
+// planned state back afterwards. AppKit can't do it: the menus holding
+// app items don't auto-enable, and the actions array answers every
+// action, so a click or key equivalent during the panel would be queued
+// and acted on after it.
+func (m *menuState) setModal(on bool) {
+	i := 0
+	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
+		switch it.act {
+		case actApp, actQuit, actClose:
+			ni.Send("setEnabled:", !on && !it.disabled)
+		}
+	})
+}
+
+// walk calls f for each item of plan and its NSMenuItem, depth first,
+// as fill recorded them in m.items; i walks m.items.
+func (m *menuState) walk(plan []nativeItem, i *int, f func(it *nativeItem, ni darwin.ID)) {
+	for k := range plan {
+		ni := m.items[*i]
+		*i++
+		f(&plan[k], ni)
+		m.walk(plan[k].sub, i, f)
+	}
+}
+
+// close takes the bar down (App.Close).
+func (m *menuState) close() {
+	if m.bar == 0 {
+		return
+	}
+	m.b.nsapp.Send("setHelpMenu:", darwin.ID(0))
+	m.b.nsapp.Send("setMainMenu:", darwin.ID(0))
+	m.bar.Release()
+	m.bar, m.plan, m.items, m.acts = 0, nil, nil, nil
+}
+
 // show makes plan the main menu. When only titles and the enabled and
 // checked states differ from the bar shown, it changes those on the
 // shown items, so a menu the user has open stays open; otherwise it
@@ -152,9 +201,10 @@ func (m *menuState) show(plan []nativeItem) {
 // fill adds items to menu, recording each NSMenuItem in m.items.
 func (m *menuState) fill(menu darwin.ID, items []nativeItem) {
 	for _, it := range items {
-		if it.act == actApp {
+		if it.app {
 			// AppKit would enable every item whose target answers its
-			// action, as the actions array always does.
+			// action, as the actions array always does, and might
+			// enable a submenu parent the app disabled.
 			menu.Send("setAutoenablesItems:", false)
 			break
 		}

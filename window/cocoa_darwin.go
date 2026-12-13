@@ -116,6 +116,7 @@ func (b *cocoaBackend) close() {
 		b.lastMouse.Release()
 		b.lastMouse = 0
 	}
+	b.menus.close()
 	b.actions.Release()
 }
 
@@ -272,8 +273,20 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		// their menu meanings.
 		ownW := b.kbFocus != nil && b.kbFocus.ownCloseKey && b.mods&^(ModCapsLock|ModNumLock) == ModSuper &&
 			macKeys[uint16(ev.SendUint("keyCode"))] == KeyW
+		// Command keys go to the menu bar first, for the standard
+		// items (Hide, Quit, Minimize, Emoji & Symbols), except the app
+		// items' key equivalents: those are only shown there and arrive
+		// as KeyEvents, so the focused widget sees Command-C before an
+		// Edit menu's Copy item does (MenuItem.Shortcut). Without a key
+		// window there is no one to deliver them to, so the menu keeps
+		// them.
 		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
-			if b.menus.bar.SendBool("performKeyEquivalent:", ev) {
+			appKey := false
+			if b.kbFocus != nil {
+				code := uint16(ev.SendUint("keyCode"))
+				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
+			}
+			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return
 			}
 		}

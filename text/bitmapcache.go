@@ -24,6 +24,14 @@ const (
 	// maxBitmapCache is the most bytes of decoded bitmaps one Font
 	// keeps. The least recently used are dropped first.
 	maxBitmapCache = 16 << 20
+	// bitmapEntryOverhead is what the cache charges for one entry on
+	// top of its pixels: the map slot, list element, bitmapItem and
+	// gfx.Surface struct cost about 550 bytes on 64-bit (measured in
+	// review of #78), rounded up here. Without it a hostile font's
+	// tiny bitmaps or failed decodes, each charged a few bytes, could
+	// grow the cache to gigabytes. With it the cache holds at most
+	// maxBitmapCache/bitmapEntryOverhead (16384) entries.
+	bitmapEntryOverhead = 1024
 )
 
 // pngDecodes counts PNG decodes, for tests.
@@ -53,11 +61,14 @@ type bitmapCache struct {
 	m     map[bitmapKey]*list.Element
 }
 
+// itemBytes is what the cache charges for s: its pixels plus the fixed
+// per-entry overhead. A failed decode (nil) is remembered too, so it is
+// not retried, and costs the overhead alone.
 func itemBytes(s *gfx.Surface) int {
 	if s == nil {
-		return 64 // a failed decode is remembered too, so it is not retried
+		return bitmapEntryOverhead
 	}
-	return len(s.Pix)
+	return len(s.Pix) + bitmapEntryOverhead
 }
 
 // get returns the cached bitmap for k and whether there was one.
@@ -76,6 +87,8 @@ func (c *bitmapCache) get(k bitmapKey) (*gfx.Surface, bool) {
 // within the byte bound. A bitmap bigger than the whole bound is not
 // kept.
 func (c *bitmapCache) put(k bitmapKey, s *gfx.Surface) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	limit := c.max
 	if limit <= 0 {
 		limit = maxBitmapCache
@@ -84,8 +97,6 @@ func (c *bitmapCache) put(k bitmapKey, s *gfx.Surface) {
 	if n > limit {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.m == nil {
 		c.m = map[bitmapKey]*list.Element{}
 	}

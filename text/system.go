@@ -94,8 +94,16 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	// Only CFF2 outlines vary with Instance (radlib draws a TrueType
 	// variable font, gvar, at its default), so other fonts with a wght
 	// axis are opened once, not once per weight with identical copies
-	// (#105). The weight is clamped to the axis first, so weights past
-	// its ends share the instance at the end.
+	// (#105). IsCFF is also true of CFF1, which radlib never varies; a
+	// CFF1 font with an fvar axis is malformed, and at worst gets
+	// identical copies per weight. The weight is clamped to the axis
+	// first, so weights past its ends share the instance at the end.
+	//
+	// TODO(radlib-go#162): this gate copies radlib's current limit.
+	// When radlib's Instance varies gvar (TrueType) outlines, widen it
+	// to every font with a wght axis, or TrueType variable fonts stay
+	// at their default weight; TestCatalogWeightOnlyWhereItVaries must
+	// change with it.
 	if sf.IsCFF() {
 		for _, a := range sf.Axes() {
 			if a.Tag != "wght" {

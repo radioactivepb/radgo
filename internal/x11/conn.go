@@ -127,6 +127,16 @@ func Dial() (*Conn, error) { return DialDisplay(os.Getenv("DISPLAY")) }
 //   - TCP is used only when the display names a host ("host:N",
 //     "localhost:N") or the tcp protocol ("tcp/localhost:N"). For a
 //     loopback host the FamilyLocal cookie is sent, as Xlib does.
+//
+// The file-system socket's peer is not checked. /tmp/.X11-unix is mode
+// 1777, but with its sticky bit another user can only create XN while
+// no server holds it, so a squatter gets the cookie of a display that is
+// no longer running. A uid check there would refuse X servers that work
+// today: the user's server seen from `sudo -u` another user or from a
+// container whose user differs from the host's, and a root Xorg seen
+// from inside a user namespace (Flatpak), where it shows as the overflow
+// uid. The abstract socket is checked because its name stays open to
+// anyone whenever the server listens only on the file.
 func DialDisplay(name string) (*Conn, error) {
 	d, err := ParseDisplay(name)
 	if err != nil {

@@ -52,6 +52,9 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+- Wayland fd leak fix (#64, PR #66, `takeover/66-zombie-fds`): events still on their way to a destroyed object
+  have their file descriptors taken and closed (DataSource/PrimarySource send, Keyboard keymap), so the next
+  fd-carrying event gets its own fd and a pasting client sees end of file. No API change.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

@@ -66,7 +66,9 @@ func TestDestroyedSourceTakesItsFd(t *testing.T) {
 			batch := msg(srcID, tc.sendOp, e.buf)
 			batch = append(batch, msg(kb.ID(), 0, order.AppendUint32(order.AppendUint32(nil, 1), 4))...)
 			var p [2]int
-			if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {
+			// Pipe, not Pipe2: this file builds on every unix, and
+			// darwin has no pipe2.
+			if err := syscall.Pipe(p[:]); err != nil {
 				t.Fatal(err)
 			}
 			defer syscall.Close(p[0])

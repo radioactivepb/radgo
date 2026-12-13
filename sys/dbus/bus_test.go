@@ -7,7 +7,6 @@ import (
 	"io"
 	"math"
 	"net"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,35 +15,12 @@ import (
 	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
-// startBus runs a private session bus for the test and points
-// DBUS_SESSION_BUS_ADDRESS at it.
+// startBus runs a private session bus for the test, one that starts no
+// services, and points DBUS_SESSION_BUS_ADDRESS at it. It returns the
+// socket's path.
 func startBus(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
-	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
-	// the test's own directory (#172).
-	rt := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", rt)
-	sock := filepath.Join(rt, "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := Dial(); err == nil {
-			c.Close()
-			return sock
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	return testutil.StartBus(t, testutil.SessionBusEnv)
 }
 
 // readUntil reads c's messages until one satisfies ok.

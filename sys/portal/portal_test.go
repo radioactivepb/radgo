@@ -5,8 +5,6 @@ package portal
 import (
 	"context"
 	"errors"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -18,33 +16,11 @@ import (
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
+// startBus runs a private session bus for the test, one that starts no
+// services (#187), and points DBUS_SESSION_BUS_ADDRESS at it.
 func startBus(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
-	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
-	// the test's own directory (#172).
-	rt := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", rt)
-	sock := filepath.Join(rt, "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
 }
 
 // fakePortal implements enough of xdg-desktop-portal for the tests.

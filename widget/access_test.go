@@ -704,3 +704,23 @@ func TestAccessSpinLabelNoGroup(t *testing.T) {
 		}
 	}
 }
+
+// Issue #97: a Tree's accessible name comes from Base.Label, not from a
+// node-naming field.
+func TestAccessTreeName(t *testing.T) {
+	tr := NewTree([]string{"a"}, func(string) []string { return nil }, func(n string) string { return "node " + n })
+	tr.Label = "Feeds"
+	r, _ := newTestRoot(t, 300, 200, tr)
+	acc := r.AccessTree("Demo")
+	n := find(acc, a11y.RoleTree, "Feeds")
+	if n == nil {
+		t.Fatalf("no tree named Feeds\n%s", dump(acc))
+	}
+	if row := find(acc, a11y.RoleTreeItem, "node a"); row == nil {
+		t.Errorf("row not named by RowLabel\n%s", dump(acc))
+	}
+	tr.SetLabel("Subscriptions")
+	if find(r.AccessTree("Demo"), a11y.RoleTree, "Subscriptions") == nil {
+		t.Error("SetLabel did not rename the tree")
+	}
+}

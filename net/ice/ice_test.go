@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
-	"git.radon.win/radon/radlib-go/net/stun"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/net/stun"
 )
 
 func TestParseCandidate(t *testing.T) {

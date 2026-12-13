@@ -32,7 +32,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // Font holds the colour tables of one font. It is safe for concurrent

@@ -6,7 +6,7 @@ import (
 	"io"
 	"math/bits"
 
-	"git.radon.win/radon/radlib-go/internal/lzmaopt"
+	"git.radon.win/radon/radlib-go/v2/internal/lzmaopt"
 )
 
 // maxDict32 is the largest dictionary the encoder accepts on 32-bit

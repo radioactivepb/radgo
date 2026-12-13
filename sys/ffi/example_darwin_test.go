@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 // Call a C function in a system library without cgo.

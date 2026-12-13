@@ -5,7 +5,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 )
 
 // Write a launcher that opens example: links and .ex files.

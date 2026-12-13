@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/bloburl"
+	"git.radon.win/radon/radlib-go/v2/net/bloburl"
 )
 
 // A Store hands out blob: URLs (as URL.createObjectURL does) and resolves

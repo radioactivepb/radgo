@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/sys/dirs"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
 )
 
 // An app's files go in the platform's places: XDG on Linux, Library on

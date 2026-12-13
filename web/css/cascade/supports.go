@@ -4,9 +4,9 @@ import (
 	"errors"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/property"
-	"git.radon.win/radon/radlib-go/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/property"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
 )
 
 // errSupports reports an @supports condition that does not parse.

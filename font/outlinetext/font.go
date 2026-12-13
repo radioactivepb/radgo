@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // Liberation Sans is metric-compatible with Arial, the usual CAD TrueType

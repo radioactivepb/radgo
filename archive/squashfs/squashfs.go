@@ -36,7 +36,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 // Compression selects the compressor.

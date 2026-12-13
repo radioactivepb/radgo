@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // Draw a filled circle with a gradient and a dashed outline, then read a

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 // html5lib-tests encoding/*.dat: the prescan must find the expected

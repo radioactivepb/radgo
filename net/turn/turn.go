@@ -31,8 +31,8 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/deadline"
-	"git.radon.win/radon/radlib-go/net/stun"
+	"git.radon.win/radon/radlib-go/v2/internal/deadline"
+	"git.radon.win/radon/radlib-go/v2/net/stun"
 )
 
 // Config describes a TURN server and credentials.

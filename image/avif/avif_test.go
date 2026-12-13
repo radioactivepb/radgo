@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/image/exif"
+	"git.radon.win/radon/radlib-go/v2/image/exif"
 )
 
 // goldenSum hashes what DecodeAll (animations) or DecodeImage (stills)

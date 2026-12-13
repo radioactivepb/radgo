@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // Sentinels (ODA spec, 16 bytes each).

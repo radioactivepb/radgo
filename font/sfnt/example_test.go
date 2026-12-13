@@ -5,7 +5,7 @@ import (
 	"math"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 func Example() {

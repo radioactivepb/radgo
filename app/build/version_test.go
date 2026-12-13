@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/app/pack"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
 )
 
 // A malformed SOURCE_DATE_EPOCH fails Run even when only Archive uses

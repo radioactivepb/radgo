@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 func TestParsePathData(t *testing.T) {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/cad/internal/arcsweep"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/internal/arcsweep"
 )
 
 // rad converts degrees to radians in [0, 2π). DWG stores arc and text

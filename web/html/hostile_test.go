@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // Hostile-input tests: each input is sized so that a quadratic algorithm

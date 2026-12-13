@@ -3,7 +3,7 @@ package sysfont_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/font/sysfont"
+	"git.radon.win/radon/radlib-go/v2/font/sysfont"
 )
 
 // Find the installed sans-serif font closest to bold upright, the way a

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // A FIFO, or a symlink to an endless device, put where the staged file

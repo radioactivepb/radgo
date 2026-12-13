@@ -3,7 +3,7 @@ package qpack_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/qpack"
+	"git.radon.win/radon/radlib-go/v2/net/qpack"
 )
 
 // Field sections for HTTP/3 HEADERS frames, using the static table only.

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // TestReaderDuration (issue #148): Reader.Duration is the Info duration.

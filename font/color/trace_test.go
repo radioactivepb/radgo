@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // tracePainter prints paint calls in the format of HarfBuzz's

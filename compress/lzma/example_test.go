@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 // NewWriter and NewReader use the .lzma ("LZMA alone") format, with its

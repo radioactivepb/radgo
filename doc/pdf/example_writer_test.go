@@ -9,9 +9,9 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/font/shape"
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
 )
 
 // readBack opens a written PDF and prints its pages' text.

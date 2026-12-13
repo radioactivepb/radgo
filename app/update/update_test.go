@@ -19,8 +19,8 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/compress/zstd"
-	"git.radon.win/radon/radlib-go/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
 )
 
 type server struct {

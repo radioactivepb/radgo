@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/text/diff"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/text/diff"
 )
 
 // The examples have no Output comments while the package is a sketch;

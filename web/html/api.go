@@ -5,7 +5,7 @@ import (
 	"io"
 	"math"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 // Parser holds parsing options. The zero value parses like a browser with

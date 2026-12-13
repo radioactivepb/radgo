@@ -16,7 +16,7 @@ import (
 	"os"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 // ErrNoVulkan means the loader or a usable driver is missing.

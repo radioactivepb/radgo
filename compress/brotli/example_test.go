@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/brotli"
+	"git.radon.win/radon/radlib-go/v2/compress/brotli"
 )
 
 func Example() {

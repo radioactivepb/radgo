@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/text/highlight/grammars"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
 )
 
 func benchFile(b *testing.B, file, lang string) {

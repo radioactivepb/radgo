@@ -3,7 +3,7 @@ package dataurl_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/dataurl"
+	"git.radon.win/radon/radlib-go/v2/net/dataurl"
 )
 
 // Parse follows the Fetch Standard's data: URL processor.

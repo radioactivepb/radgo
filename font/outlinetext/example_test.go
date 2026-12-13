@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/font/outlinetext"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/font/outlinetext"
 )
 
 // A plotted "L" made of two filled bars, as a PDF plot draws it, reads

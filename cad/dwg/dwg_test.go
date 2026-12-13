@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // sample is the drawing cad/dxf's tests use, with polyline widths.

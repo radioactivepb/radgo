@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/tray"
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
 )
 
 // A tray icon with a menu: a plain item, a checkbox, a radio group in a

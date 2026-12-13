@@ -13,8 +13,8 @@ import (
 	"errors"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/mimesniff"
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/mimesniff"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 // ErrInvalid is returned for input that is not a valid data: URL.

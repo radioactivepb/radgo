@@ -3,7 +3,7 @@ package property
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // An Expander splits a shorthand value into values for its longhands,

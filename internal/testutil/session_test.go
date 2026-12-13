@@ -16,8 +16,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 func TestIsolateSession(t *testing.T) {
@@ -196,7 +196,7 @@ func TestMakeRemovable(t *testing.T) {
 // from the import lines of every file, whatever its build tags.
 func TestDesktopTestsIsolated(t *testing.T) {
 	root := moduleRoot(t)
-	const mod = "git.radon.win/radon/radlib-go/"
+	const mod = "git.radon.win/radon/radlib-go/v2/"
 	type pkg struct {
 		imports  []string // module packages, as directories relative to root
 		tImports []string // the same, imported by the tests

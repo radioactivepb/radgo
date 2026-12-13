@@ -3,7 +3,7 @@ package linebreak_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/linebreak"
+	"git.radon.win/radon/radlib-go/v2/unicode/linebreak"
 )
 
 // Split text into the pieces a line may end after; a line wrapper fits as

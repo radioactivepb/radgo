@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/portal"
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
 )
 
 // Ask the desktop for the user's colour scheme and let them pick a file,

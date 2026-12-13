@@ -27,8 +27,8 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed

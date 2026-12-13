@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // TestGolden checks the engine against libhyphen's output (testdata/*.golden,

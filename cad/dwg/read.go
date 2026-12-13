@@ -12,8 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 // Default limits for [Read].

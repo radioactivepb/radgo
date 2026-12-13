@@ -3,7 +3,7 @@ package dnsmsg_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/dnsmsg"
+	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
 )
 
 // Query builds a wire-format question; Parse reads the answer (from DoH,

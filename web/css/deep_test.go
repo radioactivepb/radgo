@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // TestDeepNesting checks that deeply nested input parses in linear time:

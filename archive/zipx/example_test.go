@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/archive/zipx"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
 )
 
 // Write a Zstandard entry and an AES-256 encrypted one, then read both

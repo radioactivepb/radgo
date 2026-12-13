@@ -11,7 +11,7 @@ package qpack
 import (
 	"errors"
 
-	"git.radon.win/radon/radlib-go/net/hpack"
+	"git.radon.win/radon/radlib-go/v2/net/hpack"
 )
 
 // HeaderField is a name/value pair.

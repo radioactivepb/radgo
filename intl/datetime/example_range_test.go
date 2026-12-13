@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/intl/datetime"
+	"git.radon.win/radon/radlib-go/v2/intl/datetime"
 )
 
 // A range collapses what the two dates share.

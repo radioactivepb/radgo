@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
 )
 
 // icuTxt lists the locales ICU ships and which of them hold listPattern

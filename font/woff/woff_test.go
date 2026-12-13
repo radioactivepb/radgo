@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // testdata/sub.ttf is a subset of DejaVu Sans (free licence) with simple

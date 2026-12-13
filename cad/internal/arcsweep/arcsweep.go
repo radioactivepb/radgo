@@ -8,7 +8,7 @@
 // sliver to a whole turn. [Classify] then checks that the angles as
 // stored still describe that sweep.
 //
-// [drawing.Arc]: git.radon.win/radon/radlib-go/cad/drawing.Arc
+// [drawing.Arc]: git.radon.win/radon/radlib-go/v2/cad/drawing.Arc
 package arcsweep
 
 import "math"

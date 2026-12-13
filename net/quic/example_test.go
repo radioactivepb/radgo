@@ -7,7 +7,7 @@ import (
 	"io"
 	"net"
 
-	"git.radon.win/radon/radlib-go/net/quic"
+	"git.radon.win/radon/radlib-go/v2/net/quic"
 )
 
 // Open a QUIC connection and a bidirectional stream. Most programs use

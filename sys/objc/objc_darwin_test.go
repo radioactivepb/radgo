@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 func TestBasics(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // Structural errors wrap ErrFormat, and an unknown DocType wraps

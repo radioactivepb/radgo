@@ -1,6 +1,6 @@
 package dwg
 
-import "git.radon.win/radon/radlib-go/cad/drawing"
+import "git.radon.win/radon/radlib-go/v2/cad/drawing"
 
 // Lineweight codes.
 //

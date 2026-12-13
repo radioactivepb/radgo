@@ -4,7 +4,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/unicode/norm"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
 )
 
 // charClass is fzf's character class of a candidate rune.

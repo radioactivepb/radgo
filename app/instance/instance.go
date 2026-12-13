@@ -52,7 +52,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/dirs"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
 )
 
 // Errors.

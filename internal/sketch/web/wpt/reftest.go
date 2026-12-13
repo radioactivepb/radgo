@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"net"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // DefaultViewport is the WPT reftest viewport, 800 by 600 CSS pixels.

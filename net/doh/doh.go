@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/dnsmsg"
-	rurl "git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
+	rurl "git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 // Well-known resolvers.

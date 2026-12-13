@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/net/httpencoding"
-	"git.radon.win/radon/radlib-go/net/httpcache"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/net/httpencoding"
+	"git.radon.win/radon/radlib-go/v2/net/httpcache"
 )
 
 // A client that decodes gzip, deflate, br and zstd above a cache that

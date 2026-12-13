@@ -27,8 +27,8 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radlib-go/image/anim"
-	"git.radon.win/radon/radlib-go/video/av1"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radlib-go/v2/video/av1"
 )
 
 // DefaultMaxPixels bounds an image's area when Decoder.MaxPixels is zero:

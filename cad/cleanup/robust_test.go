@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func pt(x, y float64) drawing.Point { return drawing.Point{X: x, Y: y} }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/app/pack"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
 )
 
 func TestSecureURL(t *testing.T) {

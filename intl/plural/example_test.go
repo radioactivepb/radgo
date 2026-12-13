@@ -3,7 +3,7 @@ package plural_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
 )
 
 // Cardinal and Ordinal return the CLDR rules of a locale; SelectString

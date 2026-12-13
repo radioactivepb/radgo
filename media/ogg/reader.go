@@ -7,8 +7,8 @@ import (
 	"io"
 	"time"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/internal/pktdur"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/internal/pktdur"
 )
 
 // Reader demultiplexes an Ogg file. It implements media.Demuxer, and

@@ -10,7 +10,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/auth/jose"
+	"git.radon.win/radon/radlib-go/v2/auth/jose"
 )
 
 func Example_signAndVerify() {

@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode"
 
-	"git.radon.win/radon/radlib-go/doc/internal/opc"
+	"git.radon.win/radon/radlib-go/v2/doc/internal/opc"
 )
 
 const (

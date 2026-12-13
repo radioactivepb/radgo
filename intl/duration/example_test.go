@@ -3,7 +3,7 @@ package duration_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/duration"
+	"git.radon.win/radon/radlib-go/v2/intl/duration"
 )
 
 // A duration in the default (short) style.

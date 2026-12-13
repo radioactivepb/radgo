@@ -6,7 +6,7 @@ import (
 	"sort"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // The reference rasteriser and scorer below are the v0.3.1 code, kept to

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/web/wpt/server"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/server"
 )
 
 // A test that needs cross-origin requests gets a Target and points its

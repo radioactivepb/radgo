@@ -3,7 +3,7 @@ package themes
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
 )
 
 func TestAll(t *testing.T) {

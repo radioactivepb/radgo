@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // Painter receives a colour glyph as drawing operations, in the order and

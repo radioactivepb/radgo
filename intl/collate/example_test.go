@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/intl/collate"
+	"git.radon.win/radon/radlib-go/v2/intl/collate"
 )
 
 // New builds a Collator for a locale; Compare orders strings the way that

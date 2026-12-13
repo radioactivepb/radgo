@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 // Sentinel errors. Every error this package returns matches one of them

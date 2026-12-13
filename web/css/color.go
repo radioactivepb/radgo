@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/image/colorspace"
+	"git.radon.win/radon/radlib-go/v2/image/colorspace"
 )
 
 // A Color is an absolute color (CSS Color 4): three components in a

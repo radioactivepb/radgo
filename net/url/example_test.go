@@ -3,7 +3,7 @@ package url_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 // Parse follows the WHATWG URL Standard, as browsers do, unlike the

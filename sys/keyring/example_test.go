@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/keyring"
+	"git.radon.win/radon/radlib-go/v2/sys/keyring"
 )
 
 // Store and read a password in the desktop keyring (the Secret Service

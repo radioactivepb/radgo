@@ -19,8 +19,8 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/app/pack"
-	"git.radon.win/radon/radlib-go/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
 )
 
 // module writes a tiny main module into a temporary directory.

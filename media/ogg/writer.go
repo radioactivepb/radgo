@@ -7,7 +7,7 @@ import (
 	"io"
 	"math/rand/v2"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // Writer multiplexes tracks into an Ogg file. It implements media.Muxer

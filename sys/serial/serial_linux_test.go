@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // openPty returns the master side of a new pseudo-terminal and the path of

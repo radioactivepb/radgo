@@ -1,9 +1,9 @@
 package layout
 
 import (
-	"git.radon.win/radon/radlib-go/internal/sketch/web/layout/internal/fontset"
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/web/layout/internal/fontset"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
 )
 
 // Env is what computed values depend on beyond the cascade: the

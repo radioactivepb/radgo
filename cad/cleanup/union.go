@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // DefaultMaxUnionEdges is the most edges [UnionRings] works on; larger

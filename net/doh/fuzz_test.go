@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/dnsmsg"
+	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

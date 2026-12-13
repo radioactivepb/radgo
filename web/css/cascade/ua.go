@@ -4,7 +4,7 @@ import (
 	"embed"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 //go:embed ua/*.css

@@ -3,7 +3,7 @@ package svg
 import (
 	"image"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // A Document is a parsed and resolved SVG image: a tree of groups,

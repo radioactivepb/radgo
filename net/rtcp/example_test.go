@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/rtcp"
+	"git.radon.win/radon/radlib-go/v2/net/rtcp"
 )
 
 // A receiver tracks a stream, requests lost packets and reports reception

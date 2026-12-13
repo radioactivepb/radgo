@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 func num32(v uint32) []byte {

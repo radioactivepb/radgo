@@ -22,7 +22,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/unicode/norm"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
 )
 
 func main() {

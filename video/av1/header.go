@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
 const obuSequenceHeader = 1

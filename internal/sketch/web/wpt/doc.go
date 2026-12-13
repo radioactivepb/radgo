@@ -25,7 +25,7 @@
 //
 //  1. Import the WPT files (needs a WPT checkout and its MANIFEST.json):
 //
-//     go run git.radon.win/radon/radlib-go/internal/sketch/web/wpt/cmd/wptimport \
+//     go run git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/cmd/wptimport \
 //     -wpt ~/src/wpt -manifest ~/src/wpt/MANIFEST.json \
 //     -out testdata/wpt url/resources url/url-constructor.any.js
 //

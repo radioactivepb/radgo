@@ -16,9 +16,9 @@ import (
 	"hash/crc32"
 	"io"
 
-	bzenc "git.radon.win/radon/radlib-go/compress/bzip2"
-	"git.radon.win/radon/radlib-go/compress/xz"
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	bzenc "git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 func newFlate(r io.Reader) io.ReadCloser { return flate.NewReader(r) }

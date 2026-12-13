@@ -5,7 +5,7 @@ package portal
 import (
 	"context"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 // InhibitFlags says what Inhibit keeps from happening: a combination of

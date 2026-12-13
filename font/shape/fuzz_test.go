@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // Table-level fuzz targets: the input replaces one layout table of the

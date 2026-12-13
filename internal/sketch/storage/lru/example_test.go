@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/storage/lru"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/storage/lru"
 )
 
 // The examples have no Output lines while the package is a sketch; they

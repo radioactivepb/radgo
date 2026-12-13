@@ -3,7 +3,7 @@ package outlinetext
 import (
 	"math"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // The prefilter rejects a template for a cluster before either is

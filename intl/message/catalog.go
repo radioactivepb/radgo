@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
 )
 
 // ErrNotFound is returned when no locale of a Printer has the message.

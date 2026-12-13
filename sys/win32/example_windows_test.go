@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/win32"
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
 )
 
 // A window with its own message loop. The window procedure ends the

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/font/shape"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
 )
 
 // systemFont loads a font file the tests use when it is installed.

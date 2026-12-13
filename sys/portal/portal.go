@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 const (

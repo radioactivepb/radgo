@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/image/iptc"
-	_ "git.radon.win/radon/radlib-go/image/webp"
-	"git.radon.win/radon/radlib-go/image/xmp"
+	"git.radon.win/radon/radlib-go/v2/image/iptc"
+	_ "git.radon.win/radon/radlib-go/v2/image/webp"
+	"git.radon.win/radon/radlib-go/v2/image/xmp"
 )
 
 func read(t *testing.T, name string) (*Metadata, []byte) {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 // benchDoc returns a style sheet of about 3,000 rules and a document of

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // relocate appends new data for the object with handle h and a new

@@ -15,7 +15,7 @@
 // Normalization is not case folding: "A" and "a" stay different (fold case
 // with [strings.ToLower] or a collator first). It is not enough to secure
 // identifiers either: for IDNA host names use
-// [git.radon.win/radon/radlib-go/net/idna], which normalizes as part of its
+// [git.radon.win/radon/radlib-go/v2/net/idna], which normalizes as part of its
 // own mapping.
 //
 // # Quick start

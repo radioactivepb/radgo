@@ -4,7 +4,7 @@ import (
 	"image"
 	"math"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // Rasterize renders the document into a new w by h surface, scaling

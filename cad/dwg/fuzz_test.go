@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 // fuzzSource turns fuzz input into values; it returns zeros when the

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/font/fontconfig"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/font/fontconfig"
 )
 
 // Find what "serif" means for Japanese text on this machine. No Output

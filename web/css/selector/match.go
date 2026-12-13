@@ -3,7 +3,7 @@ package selector
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // Element is the document tree as the matcher sees it. Implement it to

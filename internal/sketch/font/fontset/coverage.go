@@ -1,6 +1,6 @@
 package fontset
 
-import "git.radon.win/radon/radlib-go/font/sfnt"
+import "git.radon.win/radon/radlib-go/v2/font/sfnt"
 
 // Coverage is the set of code points a font's character map supports. It
 // is built once per font file and face index, from the cmap's ranges, and

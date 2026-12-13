@@ -3,9 +3,9 @@ package svg
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/css/property"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/css/property"
 )
 
 // uaSheet is the SVG 2 user agent style sheet (appendix D), plus the

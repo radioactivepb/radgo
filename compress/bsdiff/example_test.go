@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/compress/bsdiff"
+	"git.radon.win/radon/radlib-go/v2/compress/bsdiff"
 )
 
 func Example() {

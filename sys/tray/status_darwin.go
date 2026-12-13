@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/sys/objc"
+	"git.radon.win/radon/radlib-go/v2/sys/objc"
 )
 
 // Tray is a status item in the macOS menu bar. New, the setters and Poll

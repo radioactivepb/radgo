@@ -10,9 +10,9 @@
 // code points and many bytes.
 //
 // Do not use it to find where lines may wrap: that is
-// [git.radon.win/radon/radlib-go/unicode/linebreak]. For the display width
+// [git.radon.win/radon/radlib-go/v2/unicode/linebreak]. For the display width
 // of a cluster in terminal columns use
-// [git.radon.win/radon/radlib-go/unicode/width]. Word segments here are
+// [git.radon.win/radon/radlib-go/v2/unicode/width]. Word segments here are
 // the Unicode default rules: no dictionary, so Thai, Lao, Khmer, Chinese
 // and Japanese text is not split into words; each ideograph, and each Thai
 // grapheme cluster, is its own segment.
@@ -67,7 +67,7 @@ import (
 	"iter"
 	"unicode"
 
-	"git.radon.win/radon/radlib-go/internal/utf8g"
+	"git.radon.win/radon/radlib-go/v2/internal/utf8g"
 )
 
 // Text is the input type of the functions here: a string or a byte slice

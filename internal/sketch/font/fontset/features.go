@@ -1,8 +1,8 @@
 package fontset
 
 import (
-	"git.radon.win/radon/radlib-go/font/shape"
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 // FeatureSetting is one entry of font-feature-settings (property or

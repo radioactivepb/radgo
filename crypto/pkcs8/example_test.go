@@ -5,7 +5,7 @@ import (
 	"encoding/pem"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/pkcs8"
+	"git.radon.win/radon/radlib-go/v2/crypto/pkcs8"
 )
 
 // Made with: openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -passout pass:s3cret

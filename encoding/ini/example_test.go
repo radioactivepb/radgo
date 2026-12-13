@@ -3,7 +3,7 @@ package ini_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/ini"
+	"git.radon.win/radon/radlib-go/v2/encoding/ini"
 )
 
 const conf = `; global keys come before any section

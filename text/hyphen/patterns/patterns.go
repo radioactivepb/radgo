@@ -35,7 +35,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/text/hyphen"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen"
 )
 
 //go:embed data/*.tex.gz

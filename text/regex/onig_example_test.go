@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/text/regex"
+	"git.radon.win/radon/radlib-go/v2/text/regex"
 )
 
 func ExampleCompileOniguruma() {

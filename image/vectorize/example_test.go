@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/image/vectorize"
+	"git.radon.win/radon/radlib-go/v2/image/vectorize"
 )
 
 // Trace a single horizontal stroke, three pixels thick.

@@ -6,7 +6,7 @@ import (
 	"io"
 	"math/bits"
 
-	"git.radon.win/radon/radlib-go/hash/xxhash"
+	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
 )
 
 // DictOptions configures BuildDict.

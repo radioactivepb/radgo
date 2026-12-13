@@ -6,7 +6,7 @@ import (
 	"net"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/turn"
+	"git.radon.win/radon/radlib-go/v2/net/turn"
 )
 
 // Allocate a relayed address and send a datagram to a peer through it.

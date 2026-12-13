@@ -6,7 +6,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/unicode/norm"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
 )
 
 // The rule parser is a port of ICU's CollationRuleParser (LDML

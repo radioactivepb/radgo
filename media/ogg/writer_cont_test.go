@@ -7,7 +7,7 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 // contPacket returns packet i of n bytes: an Opus CELT 20 ms TOC byte

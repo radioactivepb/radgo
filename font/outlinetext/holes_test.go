@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/internal/testutil"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // bridge joins every counter of rings to the ring around it with a

@@ -9,8 +9,8 @@
 // the HTTP cache through net/httpcache.
 //
 // Looking for an HTTP client? This is not one. Use net/http with
-// [git.radon.win/radon/radlib-go/net/httpcache] and
-// [git.radon.win/radon/radlib-go/net/cookiejar]; the httpcache package
+// [git.radon.win/radon/radlib-go/v2/net/httpcache] and
+// [git.radon.win/radon/radlib-go/v2/net/cookiejar]; the httpcache package
 // documentation has the recipe ("An HTTP client for an application").
 //
 // EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and
@@ -20,7 +20,7 @@
 // this package cannot load anything yet. Do not use it in applications.
 //
 // Origins, sites and how they compare come from
-// [git.radon.win/radon/radlib-go/web/origin], whose package documentation
+// [git.radon.win/radon/radlib-go/v2/web/origin], whose package documentation
 // is the canonical explanation of those terms; this package only uses
 // them.
 //

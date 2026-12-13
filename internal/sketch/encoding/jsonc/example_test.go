@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/encoding/jsonc"
+	"git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonc"
 )
 
 // Settings mirrors a few VS Code settings.

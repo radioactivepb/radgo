@@ -372,11 +372,11 @@ renders any markup converted to `Block`s, with hooks for loading images
 (`LoadImage`, or `LoadImageAsync` to fetch them in the background),
 colouring code (`Highlight`) and replacing the widget for any block
 (`Custom`). `HTMLBlocks` converts HTML parsed by `radlib-go/web/html`
-(a safe, bounded subset, such as a feed item) into `Block`s. `SourceBlock`, `SourceRect`, `BlockAt` and
-`SourceAt` map between source offsets and the view; with `TextArea`'s
-`TextRect`, `TextAt`, `ScrollTo` and the `OnScroll` hooks on `TextArea`
-and `ScrollView` they keep an editor and its preview scrolled in step
-(`apps/notes` does this):
+(a safe, bounded subset, such as a feed item) into `Block`s.
+`SourceBlock`, `SourceRect`, `BlockAt` and `SourceAt` map between source
+offsets and the view; with `TextArea`'s `TextRect`, `TextAt`, `ScrollTo`
+and the `OnScroll` hooks on `TextArea` and `ScrollView` they keep an
+editor and its preview scrolled in step (`apps/notes` does this):
 
 ```go
 preview := widget.NewMarkdownView(note)

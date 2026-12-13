@@ -507,11 +507,9 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 	case msgChannelOpenFailure:
 		code := r.u32()
 		ch.openErr = fmt.Errorf("ssh: channel open failed (%d): %s", code, r.str())
-		if ch.abandoned {
-			ch.c.mu.Lock()
-			delete(ch.c.chans, ch.local)
-			ch.c.mu.Unlock()
-		}
+		// The channel never existed on the server: nothing more will
+		// arrive for it, whether or not OpenSessionContext still waits.
+		ch.c.forget(ch.local)
 	case msgChannelWindowAdjust:
 		if n := r.u32(); n > ^uint32(0)-ch.rwin {
 			ch.rwin = ^uint32(0)
@@ -546,9 +544,7 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 			ch.closed = true
 			ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
 		}
-		ch.c.mu.Lock()
-		delete(ch.c.chans, ch.local)
-		ch.c.mu.Unlock()
+		ch.c.forget(ch.local)
 	case msgChannelRequest:
 		name := r.str()
 		want := r.bool()
@@ -595,18 +591,37 @@ func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error) {
 	c.chans[ch.local] = ch
 	c.mu.Unlock()
 	if err := c.t.write(buf{msgChannelOpen}.str("session").u32(ch.local).u32(chanWindow).u32(chanMaxPacket)); err != nil {
+		// The write failed, so the transport is broken; drop the channel
+		// rather than leave it for a reply that cannot come.
+		c.forget(ch.local)
 		return nil, err
 	}
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	if err := ch.waitCtx(ctx, func() bool { return ch.opened || ch.openErr != nil || ch.err != nil }); err != nil {
+		// Stay in c.chans: a late OPEN_CONFIRMATION must be answered with
+		// CHANNEL_CLOSE (and the channel forgotten on the peer's CLOSE),
+		// a late OPEN_FAILURE forgets it at once.
 		ch.abandoned = true
 		return nil, err
 	}
 	if ch.openErr != nil {
 		return nil, ch.openErr
 	}
-	return ch, ch.err
+	if ch.err != nil {
+		// The connection failed: no caller will ever hold this channel.
+		c.forget(ch.local)
+		return nil, ch.err
+	}
+	return ch, nil
+}
+
+// forget removes channel id from c.chans. It may be called with a
+// Channel's mu held (lock order: ch.mu, then c.mu).
+func (c *Client) forget(id uint32) {
+	c.mu.Lock()
+	delete(c.chans, id)
+	c.mu.Unlock()
 }
 
 func (ch *Channel) request(ctx context.Context, name string, payload []byte) error {

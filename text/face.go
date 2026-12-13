@@ -167,13 +167,21 @@ func (f *Face) tabWidth() float64 {
 	return 4
 }
 
-// shapedBytes counts the bytes handed to Face.shape, so tests can check
-// that layout does linear work (radui-go issue #106).
-var shapedBytes atomic.Int64
+// shapedBytes counts the bytes handed to Face.shape while countShaped is
+// set, so tests can check that layout does linear work (radui-go issue
+// #106). Production code never sets countShaped, so shape only reads
+// a flag that never changes. Tests that read deltas of shapedBytes
+// must not run in parallel with other layout in this package.
+var (
+	countShaped atomic.Bool
+	shapedBytes atomic.Int64
+)
 
 // shape shapes s[start:end], appending glyphs to buf.
 func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
-	shapedBytes.Add(int64(max(end-start, 0)))
+	if countShaped.Load() {
+		shapedBytes.Add(int64(max(end-start, 0)))
+	}
 	if cap(buf) < end-start {
 		buf = make([]Glyph, 0, end-start) // usually at most one glyph per byte
 	}

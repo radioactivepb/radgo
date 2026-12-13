@@ -2,6 +2,11 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
+## v1.2.0
+
+- auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries per recipient, like Verify (#206).
+- auth/oidc: RemoteKeySet runs one JWKS fetch at a time without holding its lock; waiters honour their own ctx, and a fetch cancelled by its caller's ctx no longer starts the MinRefresh back-off (#207).
+
 ## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
 
 1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).

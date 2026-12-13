@@ -229,3 +229,86 @@ func TestTextAreaTab(t *testing.T) {
 		t.Fatalf("empty indent inserted: %q", a.Text())
 	}
 }
+
+// A space or tab typed at the end of a line moves the caret at once, in
+// the text field and the text area, and the frame draws it there; before
+// issue #83's fix the caret stayed at the end of the ink until the next
+// other character.
+func TestTypedSpaceMovesCaret(t *testing.T) {
+	area := NewTextArea()
+	field := NewTextField("")
+	for _, w := range []interface {
+		Widget
+		CaretRect() gfx.Rect
+		Focus()
+	}{field, area} {
+		r, host := newTestRoot(t, 400, 200, Column(w).WithPadding(Pad(10)))
+		now := time.Unix(1e9, 0)
+		r.clock = func() time.Time { return now } // the caret never blinks off
+		w.Focus()
+		r.Frame()
+		typeText(r, "ab")
+		r.Frame()
+		steps := []func(){
+			func() { typeText(r, " ") },
+			func() { typeText(r, " ") },
+			func() { typeText(r, "\t") },
+		}
+		if w == Widget(area) {
+			steps = append(steps,
+				func() { press(r, window.KeyTab, 0) }, // the area's Tab inserts a tab
+				func() { press(r, window.KeyEnter, 0) },
+				func() { typeText(r, " ") })
+		}
+		prev := w.CaretRect()
+		for k, step := range steps {
+			step()
+			r.Frame()
+			cr := w.CaretRect()
+			if cr.Y == prev.Y && cr.X <= prev.X+1 {
+				t.Errorf("%T step %d: caret at x %v, was %v", w, k, cr.X, prev.X)
+			}
+			// The frame shows the caret where it now is.
+			fb := host.Framebuffer()
+			bg := fb.At(int(cr.X+3), int(cr.Y+cr.H/2))
+			if got := fb.At(int(cr.X), int(cr.Y+cr.H/2)); got == bg {
+				t.Errorf("%T step %d: no caret drawn at x %v", w, k, cr.X)
+			}
+			prev = cr
+		}
+	}
+}
+
+// Down onto a line wrapped where it hangs a space, and a click to the
+// right of that line, put the caret on that line (before the space),
+// not at the start of the line after it (issue #83 review).
+func TestTextAreaWrappedLineEnd(t *testing.T) {
+	area := NewTextArea()
+	r, _ := newTestRoot(t, 140, 300, Column(area).WithPadding(Pad(10)))
+	area.SetText("wwwwww\nhello wwwwwwww")
+	area.Focus()
+	r.Frame()
+	lines := area.ed.lay.Lines()
+	if len(lines) < 3 || area.Text()[lines[1].Start:lines[1].End] != "hello " {
+		t.Fatalf("layout did not wrap after %q", "hello ")
+	}
+	want := lines[1].Start + len("hello")
+	area.Select(len("wwwwww"), len("wwwwww"))
+	r.Frame()
+	above := area.CaretRect()
+	press(r, window.KeyDown, 0)
+	r.Frame()
+	if _, c := area.Selection(); c != want {
+		t.Errorf("Down: caret %d, want %d (before the hung space)", c, want)
+	}
+	if cr := area.CaretRect(); cr.Y != above.Y+above.H {
+		t.Errorf("Down: caret drawn at y %v, want the next line at %v", cr.Y, above.Y+above.H)
+	}
+	area.Select(0, 0)
+	r.Frame()
+	click(r, 125, above.Y+above.H*1.5)
+	r.Frame()
+	if _, c := area.Selection(); c != want {
+		t.Errorf("click right of the wrapped line: caret %d, want %d", c, want)
+	}
+}

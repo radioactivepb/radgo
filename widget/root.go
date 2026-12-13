@@ -164,13 +164,18 @@ type Root struct {
 	// FollowSystem makes the root switch between the built-in light and
 	// dark palettes, and take the desktop's accent colour, as the
 	// desktop's appearance settings say (window.AppearanceEvent). It is
-	// on by default; turn it off to choose the theme yourself.
+	// on by default; turn it off to choose the theme yourself. Turning
+	// it back on applies the desktop's current settings at the next
+	// Frame, not only at the desktop's next change.
 	FollowSystem bool
 	// KeepAccent keeps the theme's own accent colour while following the
 	// system: only light and dark follow the desktop. Set it when the
 	// accent is part of the app's brand or the user chose it.
 	KeepAccent bool
-	sysAccent  bool      // the theme's accent is the desktop's
+	sysAccent  bool                   // the theme's accent is the desktop's
+	following  bool                   // FollowSystem as the root last acted on it
+	look       window.AppearanceEvent // the latest the root was handed
+	hasLook    bool
 	sysColor   gfx.Color // the desktop accent the root applied
 	ownAccent  gfx.Color // the app's accent token from before
 	// OnThemeChange, if set, is called after the theme changed, by
@@ -305,7 +310,7 @@ type Root struct {
 // nil. FollowSystem and NativePopups start on.
 func NewRoot(h Host, t *Theme) *Root {
 	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, mainFocus: true,
-		FollowSystem: true, NativePopups: true}
+		FollowSystem: true, following: true, NativePopups: true}
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 	}
@@ -1243,6 +1248,7 @@ func arrangeTree(w Widget) {
 // the Root is still usable; Run stops at the first such error.
 func (r *Root) Frame() error {
 	r.flushCommits()
+	r.syncFollow()
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
@@ -1618,6 +1624,8 @@ func (r *Root) Handle(ev window.Event) {
 			c.IME(e)
 		}
 	case window.AppearanceEvent:
+		r.look, r.hasLook = e, true
+		r.following = r.FollowSystem
 		if r.FollowSystem {
 			r.followAppearance(e)
 		}
@@ -1634,6 +1642,30 @@ func (r *Root) Handle(ev window.Event) {
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
+	}
+}
+
+// syncFollow applies the desktop's current appearance when FollowSystem
+// was turned back on since the root last looked (issue #83): the latest
+// AppearanceEvent the root was handed, else what the window's App
+// knows. Without either nothing is known yet, and the desktop's first
+// event applies it.
+func (r *Root) syncFollow() {
+	if r.FollowSystem == r.following {
+		return
+	}
+	r.following = r.FollowSystem
+	if !r.FollowSystem {
+		return
+	}
+	look, ok := r.look, r.hasLook
+	if !ok {
+		if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
+			look, ok = w.App().Appearance(), true
+		}
+	}
+	if ok {
+		r.followAppearance(look)
 	}
 }
 

@@ -113,7 +113,10 @@ type Track struct {
 
 // ColorInfo is the colour description stored by the container
 // (MP4 colr nclx, Matroska Colour), using the ITU-T H.273 code points.
-// Zero values mean unspecified.
+// Zero values mean unspecified. Readers report the code points a file
+// stores, so a stored 2 (H.273 "unspecified") is also unspecified;
+// decoders such as video/av1 report it as 0 so a frame's colour equals
+// that of a track with no colour description.
 type ColorInfo struct {
 	Primaries, Transfer, Matrix int
 	FullRange                   bool

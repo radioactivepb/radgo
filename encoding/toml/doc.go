@@ -24,8 +24,10 @@
 // allows 999 arrays and "a = {b = {...}}" 998 inline tables), and Marshal
 // returns an *EncodeError for values nested past its own bound, such as a
 // cycle.
-// Input size is not limited; callers reading untrusted input should limit
-// it.
+// Decoder.Decode reads at most DefaultMaxBytes (32 MiB) unless
+// Decoder.SetMaxBytes says otherwise; longer input gives an error wrapping
+// ErrTooLarge. Parse and Unmarshal take a slice the caller already holds
+// and do not limit its size.
 //
 // # Status
 //

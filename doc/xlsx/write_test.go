@@ -127,6 +127,10 @@ func TestWriteLibreOffice(t *testing.T) {
 	os.WriteFile(in, sampleWorkbook(t), 0o644)
 	cmd := exec.Command("soffice", "--headless", "-env:UserInstallation=file://"+dir+"/lo", "--convert-to",
 		"csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true", "--outdir", dir, in)
+	// LibreOffice's GLib side makes $XDG_RUNTIME_DIR/dconf and may write
+	// to the home, cache and config folders: keep all of it in dir (#172).
+	cmd.Env = append(os.Environ(), "HOME="+dir+"/home", "XDG_RUNTIME_DIR="+dir,
+		"XDG_CACHE_HOME="+dir+"/cache", "XDG_CONFIG_HOME="+dir+"/config", "XDG_DATA_HOME="+dir+"/data")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("soffice: %v\n%s", err, out)
 	}

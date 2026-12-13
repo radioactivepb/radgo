@@ -13,6 +13,9 @@ import (
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func TestLinux(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("computes another OS's slash-separated paths with filepath, which uses backslashes on Windows")
+	}
 	d := New("linux", env(nil), "/home/ada", nil, 1000)
 	for name, got := range map[string]string{
 		"config": d.ConfigHome(), "data": d.DataHome(), "state": d.StateHome(),
@@ -62,6 +65,9 @@ func TestLinux(t *testing.T) {
 }
 
 func TestDarwinIgnoresXDG(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("computes another OS's slash-separated paths with filepath, which uses backslashes on Windows")
+	}
 	d := New("darwin", env(map[string]string{"XDG_CONFIG_HOME": "/should/not/be/used"}), "/Users/ada", nil, 501)
 	if d.ConfigHome() != "/Users/ada/Library/Application Support" || d.CacheHome() != "/Users/ada/Library/Caches" ||
 		d.LogHome() != "/Users/ada/Library/Logs" || d.StateHome() != "/Users/ada/Library/Application Support" {
@@ -121,6 +127,9 @@ func TestWindows(t *testing.T) {
 }
 
 func TestNoHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("computes another OS's slash-separated paths with filepath, which uses backslashes on Windows")
+	}
 	d := New("linux", env(nil), "", nil, 0)
 	if d.ConfigHome() != "" || d.App("x").ConfigFile("y") != "" || d.User(Documents) != "" {
 		t.Error("paths invented without a home directory")
@@ -143,6 +152,9 @@ func TestNoHome(t *testing.T) {
 }
 
 func TestUserDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("computes another OS's slash-separated paths with filepath, which uses backslashes on Windows")
+	}
 	file := `# This file is written by xdg-user-dirs-update
 XDG_DESKTOP_DIR="$HOME/Skrivbord"
 XDG_DOWNLOAD_DIR="${HOME}/Hämtningar"   # comment
@@ -202,14 +214,14 @@ func TestFindAndEnsure(t *testing.T) {
 		t.Fatal(err)
 	} else {
 		os.WriteFile(filepath.Join(dir, "c.toml"), nil, 0o644)
-		if st, _ := os.Stat(dir); st.Mode().Perm() != 0o700 {
+		if st, _ := os.Stat(dir); runtime.GOOS != "windows" && st.Mode().Perm() != 0o700 {
 			t.Errorf("mode %v", st.Mode().Perm())
 		}
 	}
 	if p, ok := app.FindConfig("c.toml"); !ok || p != filepath.Join(home, ".config", "tool", "c.toml") {
 		t.Errorf("user file takes precedence: %q %v", p, ok)
 	}
-	if got := app.ConfigPaths("c.toml"); len(got) != 2 || !strings.HasSuffix(got[0], ".config/tool/c.toml") {
+	if got := app.ConfigPaths("c.toml"); len(got) != 2 || !strings.HasSuffix(filepath.ToSlash(got[0]), ".config/tool/c.toml") {
 		t.Errorf("%v", got)
 	}
 	if _, err := Ensure(""); err == nil {
@@ -311,6 +323,31 @@ func TestWindowsKnownFolders(t *testing.T) {
 	} {
 		if got := d.User(f); got != want {
 			t.Errorf("User(%s) = %q, want %q", f, got, want)
+		}
+	}
+}
+
+// TestAppID checks that AppID takes the reverse domain name on macOS and
+// the short name elsewhere, falling back to whichever is given.
+func TestAppID(t *testing.T) {
+	for _, c := range []struct {
+		goos, rdns, short, want string
+	}{
+		{"darwin", "com.example.Tool", "tool", "com.example.Tool"},
+		{"linux", "com.example.Tool", "tool", "tool"},
+		{"windows", "com.example.Tool", "tool", "tool"},
+		{"freebsd", "com.example.Tool", "tool", "tool"},
+		{"darwin", "", "tool", "tool"},
+		{"linux", "com.example.Tool", "", "com.example.Tool"},
+		{"linux", "", "", ""},
+	} {
+		d := New(c.goos, env(nil), "/home/ada", nil, 1000)
+		got, want := d.AppID(c.rdns, c.short).DataDir(), d.App(c.want).DataDir()
+		if got != want {
+			t.Errorf("%s AppID(%q, %q).DataDir() = %q, want %q", c.goos, c.rdns, c.short, got, want)
+		}
+		if c.want == "" && got != "" {
+			t.Errorf("%s: no name gave %q", c.goos, got)
 		}
 	}
 }

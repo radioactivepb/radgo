@@ -5,7 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 
+	"git.radon.win/radon/radlib-go/net/cookiejar"
 	"git.radon.win/radon/radlib-go/net/httpcache"
 )
 
@@ -66,4 +69,50 @@ func ExampleCutCacheStatus() {
 	// radlib; fwd=miss; stored
 	// radlib; fwd=miss; stored true
 	// OriginCache; hit
+}
+
+// The HTTP client most applications want: net/http with a disk cache and
+// a cookie jar. The second request is answered from the cache and the
+// cookie the server set is sent back.
+func Example_client() {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if _, err := r.Cookie("session"); err != nil {
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "1"})
+		}
+		w.Header().Set("Cache-Control", "max-age=60")
+		io.WriteString(w, "<rss/>")
+	}))
+	defer srv.Close()
+
+	dir, err := os.MkdirTemp("", "httpcache-example")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+
+	client := &http.Client{
+		Transport: &httpcache.Transport{Store: &httpcache.DiskStore{Dir: dir}},
+		Jar:       cookiejar.New(nil),
+	}
+	get := func(path string) {
+		resp, err := client.Get(srv.URL + path)
+		if err != nil {
+			panic(err)
+		}
+		b, _ := io.ReadAll(resp.Body) // read to the end so it is stored
+		resp.Body.Close()
+		fmt.Println(string(b), resp.Header.Get("Cache-Status"))
+	}
+	get("/feed")
+	get("/feed")
+	get("/other")
+	u, _ := url.Parse(srv.URL)
+	fmt.Println("cookies:", len(client.Jar.Cookies(u)), "server hits:", hits)
+	// Output:
+	// <rss/> radlib; fwd=miss; stored
+	// <rss/> radlib; hit
+	// <rss/> radlib; fwd=miss; stored
+	// cookies: 1 server hits: 2
 }

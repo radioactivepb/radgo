@@ -324,11 +324,19 @@ func TestDeriveKey(t *testing.T) {
 // key and signs with it.
 func cvAgent(t *testing.T, signer Signer, refuse bool) string {
 	t.Helper()
+	// Not t.TempDir: its path holds the test name and can pass the
+	// 104-byte limit of a socket path (macOS). The directory is removed
+	// when the test ends, also when it fails, and a failed removal fails
+	// the test instead of leaving the directory behind silently (#172).
 	dir, err := os.MkdirTemp("", "ag")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("removing the agent directory: %v", err)
+		}
+	})
 	sock := filepath.Join(dir, "a")
 	l, err := net.Listen("unix", sock)
 	if err != nil {

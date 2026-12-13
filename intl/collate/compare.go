@@ -6,7 +6,11 @@ import (
 	"git.radon.win/radon/radlib-go/unicode/norm"
 )
 
-// Strength is the number of levels compared.
+// Strength is the number of levels compared. It names the UCA levels for
+// reference only: no function of this package takes a Strength, and
+// Options selects the levels with Intl.Collator's Sensitivity strings
+// ("base" is Primary, "accent" Secondary, "case" Primary with the case
+// level, "variant" Tertiary).
 type Strength int
 
 // The comparison strengths (UCA levels).
@@ -19,7 +23,9 @@ const (
 )
 
 // CaseFirst selects whether upper or lower case sorts first at the
-// tertiary level (or the case level, when it is on).
+// tertiary level (or the case level, when it is on). It is for reference
+// only: no function of this package takes a CaseFirst; set
+// Options.CaseFirst to "upper", "lower" or "false" instead.
 type CaseFirst int
 
 // The caseFirst values.

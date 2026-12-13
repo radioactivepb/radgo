@@ -51,7 +51,7 @@ func TestCross7ZipZips(t *testing.T) {
 			cmd := exec.Command(exe, append(args, arc, ".")...)
 			cmd.Dir = src
 			if out, err := cmd.CombinedOutput(); err != nil {
-				if strings.Contains(string(out), "E_INVALIDARG") || strings.Contains(string(out), "E_NOTIMPL") || strings.Contains(string(out), "Unsupported") {
+				if strings.Contains(string(out), "E_INVALIDARG") || strings.Contains(string(out), "E_NOTIMPL") || strings.Contains(string(out), "Unsupported") || strings.Contains(string(out), "Not implemented") {
 					t.Logf("%s: this 7-Zip does not write it", name)
 					break
 				}
@@ -110,6 +110,10 @@ func TestCross7ZipZips(t *testing.T) {
 				args = append(args, "-p"+pw)
 			}
 			out, err := exec.Command(exe, args...).CombinedOutput()
+			if err != nil && (bytes.Contains(out, []byte("Not implemented")) || bytes.Contains(out, []byte("Unsupported Method"))) {
+				t.Logf("method %d (password %q): this 7-Zip does not read it", method, pw)
+				continue
+			}
 			if err != nil || !bytes.Contains(out, []byte("Everything is Ok")) {
 				t.Errorf("7z t of method %d (password %q): %v\n%s", method, pw, err, out)
 			}

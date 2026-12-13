@@ -13,6 +13,7 @@
 package media
 
 import (
+	"errors"
 	"time"
 
 	"git.radon.win/radon/radlib-go/internal/errs"
@@ -112,7 +113,10 @@ type Track struct {
 
 // ColorInfo is the colour description stored by the container
 // (MP4 colr nclx, Matroska Colour), using the ITU-T H.273 code points.
-// Zero values mean unspecified.
+// Zero values mean unspecified. Readers report the code points a file
+// stores, so a stored 2 (H.273 "unspecified") is also unspecified;
+// decoders such as video/av1 report it as 0 so a frame's colour equals
+// that of a track with no colour description.
 type ColorInfo struct {
 	Primaries, Transfer, Matrix int
 	FullRange                   bool
@@ -161,6 +165,12 @@ type Muxer interface {
 // ErrUnsupported is returned for valid files that use a feature the
 // package does not implement.
 var ErrUnsupported = errs.Unsupported("media: unsupported feature")
+
+// ErrTooLarge is matched (through errors.Is) by every container reader's
+// limit error: matroska.ErrTooLarge, mp4.ErrTooLarge and ogg.ErrTooLarge
+// wrap it, so one check covers any Demuxer. The containers'
+// NewReaderOptions set the limits.
+var ErrTooLarge = errors.New("media: too large")
 
 // ToDuration converts ticks in the given time base to a time.Duration,
 // without overflow for any timestamp that fits a Duration.

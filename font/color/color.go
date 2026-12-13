@@ -29,6 +29,8 @@ package color
 
 import (
 	stdcolor "image/color"
+	"sync"
+	"sync/atomic"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
 )
@@ -44,6 +46,14 @@ type Font struct {
 	cblc data
 	cbdt data
 	sbix sbixTable
+
+	// Caches for Extents (#182): COLR extents of glyphs without a clip
+	// box, and the point bounds of the outlines they clip to. Both are
+	// keyed by glyph ID, so they hold at most 65536 entries each.
+	extMu      sync.Mutex
+	extents    map[uint32]colrExtents
+	outlines   map[sfnt.GlyphID]outlineBounds
+	segsWalked atomic.Int64 // outline segments read by Extents; test hook
 }
 
 // New reads the colour tables of f. Missing or malformed tables are

@@ -2,6 +2,7 @@ package sse
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -12,7 +13,8 @@ import (
 
 // Client is an EventSource: it opens an event stream and keeps it open,
 // reconnecting after network errors as the HTML Standard describes. The
-// zero value is usable.
+// zero value is usable. Stream updates LastEventID, so a Client runs one
+// Stream at a time; set its other fields before the first Stream.
 type Client struct {
 	// HTTPClient sends the requests. Default http.DefaultClient. Redirects
 	// are followed as the client's CheckRedirect allows.
@@ -33,7 +35,34 @@ type Client struct {
 	// servers only: a server can then make the client buffer one line
 	// until memory runs out.
 	MaxLineLength int
+	// MaxEventSize bounds one event's data, in bytes (see
+	// Decoder.SetMaxEventSize). Zero means DefaultMaxEventSize. A
+	// negative value means no limit, for trusted servers only.
+	MaxEventSize int
+	// MaxTooLargeRetries bounds how many times in a row Stream reconnects
+	// after a connection that ended with ErrTooLarge (a line or event
+	// over the limits above) while making no progress. A server that
+	// resends the same oversized event on every connection would
+	// otherwise be reconnected to forever. Zero means
+	// DefaultMaxTooLargeRetries. A negative value means no limit.
+	//
+	// A connection makes progress when it moves the last event ID. On a
+	// stream that carries no event IDs (LastEventID is "" before and
+	// after the connection) a connection that delivered at least one
+	// event to fn also counts as progress, because Stream cannot tell
+	// fresh events from a replayed prefix there; such a stream never
+	// gives up while each connection delivers something.
+	//
+	// Every connection in a row that ends with ErrTooLarge doubles the
+	// reconnect delay (up to 64 times the retry delay), progress or not,
+	// unless it moved the last event ID; a connection that ends any
+	// other way resets the delay.
+	MaxTooLargeRetries int
 }
+
+// DefaultMaxTooLargeRetries is the default for
+// Client.MaxTooLargeRetries.
+const DefaultMaxTooLargeRetries = 3
 
 // ResponseError is returned when the server answers with something other
 // than a 200 text/event-stream response. Per the spec this ends the
@@ -56,8 +85,10 @@ func (e *ResponseError) Error() string {
 // fn returns an error, or the server ends the stream with a non-200 or
 // non-event-stream response. Network errors and the end of a response
 // body lead to a reconnect after the retry delay, with Last-Event-ID set
-// when an ID is known. Stream returns ctx.Err(), fn's error, or a
-// *ResponseError.
+// when an ID is known. Stream returns ctx.Err(), fn's error, a
+// *ResponseError, or, after more than MaxTooLargeRetries connections in a
+// row end with an oversized line or event and make no progress (see
+// MaxTooLargeRetries), that error (which matches ErrTooLarge).
 func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) error {
 	hc := c.HTTPClient
 	if hc == nil {
@@ -67,18 +98,48 @@ func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) e
 	if retry <= 0 {
 		retry = 3 * time.Second
 	}
+	maxTooLarge := c.MaxTooLargeRetries
+	if maxTooLarge == 0 {
+		maxTooLarge = DefaultMaxTooLargeRetries
+	}
+	tooLarge := 0 // connections in a row ended by ErrTooLarge, no progress
+	backoff := 0  // connections in a row ended by ErrTooLarge, no new ID
 	for {
-		err, permanent := c.once(ctx, hc, url, fn, &retry)
+		startID := c.LastEventID
+		delivered := 0
+		err, permanent := c.once(ctx, hc, url, fn, &retry, &delivered)
 		if permanent {
 			return err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if c.OnReconnect != nil {
-			c.OnReconnect(err, retry)
+		delay := retry
+		switch {
+		case !errors.Is(err, ErrTooLarge) || c.LastEventID != startID:
+			tooLarge, backoff = 0, 0
+		default:
+			backoff++
+			if startID == "" && c.LastEventID == "" && delivered > 0 {
+				// No IDs on this stream: delivering events is the only
+				// progress we can see. Don't give up, but keep backing
+				// off, as a replayed prefix looks the same.
+				tooLarge = 0
+			} else {
+				tooLarge++
+				if maxTooLarge > 0 && tooLarge > maxTooLarge {
+					return err
+				}
+			}
+			delay = retry << min(backoff, 6)
+			if delay < retry { // overflow
+				delay = retry
+			}
 		}
-		t := time.NewTimer(retry)
+		if c.OnReconnect != nil {
+			c.OnReconnect(err, delay)
+		}
+		t := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -89,8 +150,8 @@ func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) e
 }
 
 // once runs one connection. permanent reports an error that must not
-// lead to a reconnect.
-func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(Event) error, retry *time.Duration) (err error, permanent bool) {
+// lead to a reconnect. *delivered counts the events passed to fn.
+func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(Event) error, retry *time.Duration, delivered *int) (err error, permanent bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err, true
@@ -118,6 +179,7 @@ func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(
 	}
 	d := NewDecoder(resp.Body)
 	d.SetMaxLineLength(c.MaxLineLength)
+	d.SetMaxEventSize(c.MaxEventSize)
 	d.SetLastEventID(c.LastEventID)
 	for {
 		ev, err := d.Next()
@@ -131,6 +193,7 @@ func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(
 			}
 			return err, false
 		}
+		*delivered++
 		if err := fn(ev); err != nil {
 			return err, true
 		}

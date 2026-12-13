@@ -52,6 +52,9 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+- `a11y.RoleTerminal` (#36, PR #45, `takeover/45-role-terminal`): a terminal emulator's screen as one node with a
+  Text. AT-SPI terminal (60); macOS AXTextArea (no terminal role; unverified on a Mac); UIA Edit with Value
+  (read-only) and Text, like RoleTextArea. Appended after RoleToolBar, so existing Role values are unchanged.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

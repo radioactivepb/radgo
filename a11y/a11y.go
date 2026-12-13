@@ -155,8 +155,10 @@ const (
 	// app exposes it), one line per row, with the caret at the cursor.
 	// Set Focusable and Multiline, and Editable when typing goes to it.
 	// AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
-	// expose. macOS: AXTextArea, as Terminal.app exposes its screen.
-	// Windows has no a11y backend yet (Open returns ErrUnsupported).
+	// expose. macOS: AXTextArea (NSAccessibility has no terminal role),
+	// as Terminal.app exposes its screen. Windows (UIA): Edit with the
+	// Value (read-only) and Text patterns, like RoleTextArea (UIA has no
+	// terminal control type).
 	RoleTerminal
 )
 

@@ -1,6 +1,7 @@
 package a11y
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestTerminalRole(t *testing.T) {
 		}
 	})
 	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
-	a, err := Open(Options{AppName: "term"})
+	a, err := Open(context.Background(), &Options{AppName: "term"})
 	if err != nil {
 		t.Fatal(err)
 	}

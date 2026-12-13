@@ -3,6 +3,7 @@ package sfnt
 import (
 	"fmt"
 	"math"
+	"sort"
 	"sync"
 )
 
@@ -14,6 +15,7 @@ type cffFont struct {
 	fdSubrs     []cffIndex // CID fonts: local subrs per Font DICT
 	fdSelect    data
 	fdFormat    uint8
+	fdSorted    bool // fdSelect's ranges are in order: binary search applies
 	numGlyphs   int
 	scale       float32 // FontMatrix scale to font units; 0 means 1
 	cid         bool    // CID-keyed
@@ -300,6 +302,7 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		if c.fdFormat != 0 && c.fdFormat != 3 {
 			return nil, fmt.Errorf("%w: FDSelect format %d", ErrUnsupported, c.fdFormat)
 		}
+		c.fdSorted = fdSelectSorted(int(c.fdFormat), c.fdSelect)
 	} else if c.subrs, err = privateSubrs(top); err != nil {
 		return nil, err
 	}
@@ -444,31 +447,87 @@ func charsetLookup(cs data, g int) int {
 	return g
 }
 
-// fdSelectLookup returns a glyph's Font DICT index from an FDSelect in
-// format 0, 3 or (CFF2) 4 (fdsel without its format byte), or -1.
-func fdSelectLookup(format int, fdsel data, g int) int {
+// fdSelectRanges returns the layout of an FDSelect in format 3 or 4
+// (fdsel without its format byte): the number of ranges the lookup
+// reads, where the first range record starts, the record size, and the
+// size of a glyph ID. ok is false for other formats.
+func fdSelectRanges(format int, fdsel data) (n, start, rec, gidSize int, ok bool) {
 	switch format {
-	case 0:
+	case 3:
+		return int(fdsel.u16(0)), 2, 3, 2, true
+	case 4: // CFF2: 32-bit range count and glyph IDs, 16-bit FD indexes
+		n = int(fdsel.u32(0))
+		// Only ranges whose record and the next range's first glyph
+		// are inside the data count.
+		if len(fdsel) < 14 {
+			return 0, 4, 6, 4, true
+		}
+		return min(n, (len(fdsel)-14)/6+1), 4, 6, 4, true
+	}
+	return 0, 0, 0, 0, false
+}
+
+// rangeFirst returns the first glyph of range i (i == n is the sentinel).
+func rangeFirst(fdsel data, start, rec, gidSize, i int) int {
+	if gidSize == 4 {
+		return int(fdsel.u32(start + rec*i))
+	}
+	return int(fdsel.u16(start + rec*i))
+}
+
+// rangeFD returns the Font DICT index of range i.
+func rangeFD(fdsel data, start, rec, gidSize, i int) int {
+	if gidSize == 4 {
+		return int(fdsel.u16(start + rec*i + 4))
+	}
+	return int(fdsel.u8(start + rec*i + 2))
+}
+
+// fdSelectSorted reports whether the ranges of an FDSelect in format 3
+// or 4, the sentinel included, start at glyphs in non-decreasing order,
+// as the CFF and CFF2 specifications require. Then a binary search
+// finds the same range as a scan from the start; a font that breaks the
+// rule is scanned.
+func fdSelectSorted(format int, fdsel data) bool {
+	n, start, rec, gs, ok := fdSelectRanges(format, fdsel)
+	if !ok {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if rangeFirst(fdsel, start, rec, gs, i) > rangeFirst(fdsel, start, rec, gs, i+1) {
+			return false
+		}
+	}
+	return true
+}
+
+// fdSelectLookup returns a glyph's Font DICT index from an FDSelect in
+// format 0, 3 or (CFF2) 4 (fdsel without its format byte), or -1: the
+// first range that holds g. sorted is fdSelectSorted's result.
+func fdSelectLookup(format int, fdsel data, g int, sorted bool) int {
+	if format == 0 {
 		if g < len(fdsel) {
 			return int(fdsel[g])
 		}
-	case 3:
-		n := int(fdsel.u16(0))
-		for i := 0; i < n; i++ {
-			first := int(fdsel.u16(2 + 3*i))
-			next := int(fdsel.u16(2 + 3*(i+1)))
-			if g >= first && g < next {
-				return int(fdsel.u8(4 + 3*i))
-			}
+		return -1
+	}
+	n, start, rec, gs, ok := fdSelectRanges(format, fdsel)
+	if !ok {
+		return -1
+	}
+	if sorted {
+		// The range holding g, if any, is the last one starting at or
+		// before g (#198: format 4 has up to 65,535 ranges, and this
+		// runs twice per LoadGlyph).
+		i := sort.Search(n, func(i int) bool { return rangeFirst(fdsel, start, rec, gs, i) > g }) - 1
+		if i >= 0 && g < rangeFirst(fdsel, start, rec, gs, i+1) {
+			return rangeFD(fdsel, start, rec, gs, i)
 		}
-	case 4: // CFF2: 32-bit range count and glyph IDs, 16-bit FD indexes
-		n := int(fdsel.u32(0))
-		for i := 0; i < n && 4+6*i+10 <= len(fdsel); i++ {
-			first := int(fdsel.u32(4 + 6*i))
-			next := int(fdsel.u32(4 + 6*(i+1)))
-			if g >= first && g < next {
-				return int(fdsel.u16(8 + 6*i))
-			}
+		return -1
+	}
+	for i := 0; i < n; i++ {
+		if g >= rangeFirst(fdsel, start, rec, gs, i) && g < rangeFirst(fdsel, start, rec, gs, i+1) {
+			return rangeFD(fdsel, start, rec, gs, i)
 		}
 	}
 	return -1

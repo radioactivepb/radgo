@@ -30,6 +30,10 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- #209 doc/markdown: `Options.MaxNodes` (default `DefaultMaxNodes` = 524,288; negative = no limit) bounds the nodes
+  of one document. Past it Parse keeps the rest as plain text (a block cut: one final paragraph; an inline cut: the
+  rest of the block); Parse has no error result. Hostile input at the default: about 200 MB, was 350-500 B per input
+  byte. Also: GFM `www.` autolinks were quadratic in a text of many of them. Branch fix/209-markdown-node-budget.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

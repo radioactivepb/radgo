@@ -464,6 +464,67 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     nowhere, and press Esc during a drag. Expected: the text arrives where it is
     dropped; nothing happens for the desktop, nowhere and Esc; the app works normally
     afterwards (clicks and hover). Note the file manager and browser versions.
+101. Input method probe, IBus and Fcitx5 (issue #47, IME slice 1; numbered after the
+    XDND check 100). This is not the app: it is a small test program that talks to the
+    session's input method the way the X11 backend will, and logs every message. It
+    only uses D-Bus, so it runs from any desktop session where the input method runs,
+    Wayland or X11 (recent Fedora GNOME and KDE editions may not offer an X11 session,
+    and that is fine). It needs a Japanese input method and a terminal. Build it on the
+    Fedora machine from main (section 1's exports first):
+
+    ```sh
+    cd ~/src/radui-go && git fetch origin && git checkout main && git pull
+    go test -c -o ~/radui-smoke/ibus-probe.test ./internal/ibus
+    ```
+
+    **A. IBus.** Install an engine if needed (`sudo dnf install ibus-mozc` or
+    `ibus-anthy`), add it in Settings > Keyboard > Input Sources (Japanese (Mozc) or
+    Japanese (Anthy)), switch to it with Super+Space and set Hiragana mode (the top bar
+    shows あ). Then:
+
+    ```sh
+    { ibus version
+      echo $XDG_SESSION_TYPE $DISPLAY $WAYLAND_DISPLAY $XMODIFIERS
+      RADUI_IBUS_PROBE=1 ~/radui-smoke/ibus-probe.test -test.run TestProbe -test.v
+    } 2>&1 | tee ~/ibus-probe-ibus.log
+    ```
+
+    Expected: the run ends with `PASS`; the `connected` line names an input context;
+    the `SUMMARY` line shows preedits that grow to `にほん` and a commit of `日本` (or the
+    engine's first candidate for にほん); the slowest answer is under 500ms. A candidate
+    window may flash near the top left of the screen: that is expected.
+
+    Then the cold run: `ibus restart`, switch the engine on again (Super+Space), and
+    run the same block right away, saving to `~/ibus-probe-ibus-cold.log`. The first
+    key into an engine that has just started can be slow, and that slowest answer
+    decides the 500ms limit.
+
+    **B. Fcitx5.** Best on Plasma (X11) with Fcitx5 as the input method. On GNOME on
+    Xorg instead: `sudo dnf install fcitx5 fcitx5-mozc fcitx5-configtool`, then
+    `ibus exit; fcitx5 -r -d` (if GNOME starts IBus again, note it and use Plasma). In
+    `fcitx5-configtool` add Mozc (untick "Only Show Current Language"). A new Fcitx5
+    context starts with the input method off, so the probe presses Ctrl+Space first:
+
+    ```sh
+    { fcitx5 --version
+      echo $XDG_SESSION_TYPE $DISPLAY $WAYLAND_DISPLAY $XMODIFIERS
+      RADUI_IBUS_PROBE=1 RADUI_IBUS_KEYS="C-space n i h o n space Return" \
+        ~/radui-smoke/ibus-probe.test -test.run TestProbe -test.v
+    } 2>&1 | tee ~/ibus-probe-fcitx5.log
+    ```
+
+    Expected: as for IBus. If Ctrl+Space is not your Fcitx5 trigger, put your trigger
+    first instead (`C-` is Ctrl, `S-` is Shift). Then the cold run: `fcitx5 -r -d`,
+    and run the same block right away, saving to `~/ibus-probe-fcitx5-cold.log`.
+    Afterwards, log out and in to give GNOME its IBus back (or `pkill fcitx5;
+    ibus-daemon -drx`, which under GNOME brings its own panel).
+
+    Attach all four logs to issue #47, whether they pass or not. The machine id is left
+    out of them, but the `target:` line holds the daemon's socket path, which contains
+    your home directory and so your user name, and a guid; you may redact that line.
+    The rest holds only bus names, the typed keys and the input method's answers.
+    A log that ends in `no daemon` means the framework did not answer the IBus protocol:
+    say which one, since that decides whether slice 5 (Fcitx5's own protocol) is needed.
 
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:

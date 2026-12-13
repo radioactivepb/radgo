@@ -340,7 +340,10 @@ func presentation(g string, base rune) int {
 	if segment.IsExtendedPictographic(base) && strings.ContainsRune(g, 0x200D) {
 		return 1
 	}
-	for _, r := range g[utf8.RuneLen(base):] {
+	// The decoded size, not utf8.RuneLen(base): an invalid byte decodes
+	// to U+FFFD, whose encoding is longer (radui-go issue #110).
+	_, n := utf8.DecodeRuneInString(g)
+	for _, r := range g[n:] {
 		if r >= 0x1F3FB && r <= 0x1F3FF { // skin tone modifiers
 			return 1
 		}

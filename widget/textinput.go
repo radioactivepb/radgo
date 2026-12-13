@@ -14,6 +14,12 @@ import (
 // and redo, word movement (Ctrl or Option), and IME composition. Make
 // one with NewTextField or NewPasswordField; the zero TextField is not
 // usable.
+//
+// In a right-to-left layout (Base.Direction) the field's start is its
+// right edge: text and placeholder align right, an empty field has its
+// caret at the right, and text with no letters to take a direction
+// from (numbers, an empty field) is laid out right to left. Text with
+// letters keeps the direction of its first one, as everywhere.
 type TextField struct {
 	Base
 	ed          editor
@@ -35,8 +41,8 @@ type TextField struct {
 	OnKey   func(*KeyEvent) bool
 	scrollX float64
 
-	leftPad    float64              // room kept free on the left (search icon)
-	rightPad   float64              // room kept free on the right (spin box arrows)
+	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
+	rightPad   float64              // room kept free at the end (spin box arrows)
 	changeHook func(string)         // told of every edit after OnChange (search field)
 	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
@@ -143,13 +149,36 @@ func (f *TextField) Overflows() bool { return true }
 
 func (f *TextField) inner() gfx.Rect {
 	t := f.Theme()
-	return gfx.Rect{X: t.Padding*0.8 + f.leftPad, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.leftPad-f.rightPad), H: f.rect.H}
+	left := f.leftPad
+	if f.rtl() {
+		left = f.rightPad
+	}
+	return gfx.Rect{X: t.Padding*0.8 + left, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.leftPad-f.rightPad), H: f.rect.H}
 }
 
+// textOrigin returns where the layout's top left goes. Right to left,
+// text narrower than the field sits at its right edge, with room for
+// the caret, so the start of the field is on the right.
 func (f *TextField) textOrigin() (float64, float64) {
 	in := f.inner()
 	l := f.ed.layout(Inf)
-	return in.X - f.scrollX, (f.rect.H - l.Height) / 2
+	x := in.X - f.scrollX
+	if f.rtl() {
+		x += max(0, in.W-2-f.extent(l))
+	}
+	return x, (f.rect.H - l.Height) / 2
+}
+
+// extent is how far right the one-line layout l reaches: its ink, or a
+// caret past trailing spaces.
+func (f *TextField) extent(l *paraLayout) float64 {
+	e := l.Width
+	if n := len(l.Text); n > 0 {
+		a, _, _ := l.Caret(0)
+		b, _, _ := l.Caret(n)
+		e = max(e, a, b)
+	}
+	return e
 }
 
 // reveal scrolls the text so the caret is visible.
@@ -245,6 +274,14 @@ func (f *TextField) Event(e Event) bool {
 
 // TextArea is a multi-line, wrapping text editor with a vertical scroll
 // bar. Make one with NewTextArea; the zero TextArea is not usable.
+//
+// In a right-to-left layout (Base.Direction) the scroll bar is at the
+// left, each wrapped paragraph aligns to the side its own text starts
+// on (as it does left to right), and paragraphs with no letters to take
+// a direction from (empty lines, numbers) are laid out right to left,
+// so the caret on an empty line and the placeholder are at the right.
+// Without wrapping (SetWrap(false)) lines still start at the left and
+// scroll from there, as code does.
 type TextArea struct {
 	Base
 	ed          editor
@@ -529,7 +566,11 @@ func (a *TextArea) textWidth() float64 {
 }
 
 func (a *TextArea) textOrigin() (float64, float64) {
-	return a.pad() - a.s.off.X, a.pad() - a.s.off.Y
+	x := a.pad() - a.s.off.X
+	if a.rtl() && !a.noWrap {
+		x += barWide // the scroll bar is at the left
+	}
+	return x, a.pad() - a.s.off.Y
 }
 
 // sync lays the text out at the current width, updates the scroll range

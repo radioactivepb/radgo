@@ -15,7 +15,8 @@ type MenuItem struct {
 	// Label is the item's text. Action, if set, runs when the item is
 	// chosen; Disabled items are drawn muted and cannot be chosen.
 	Label string
-	// Shortcut is shown at the right, e.g. "Primary+S". In a MenuBar it
+	// Shortcut is shown at the right (the left in a right-to-left
+	// layout), e.g. "Primary+S". In a MenuBar it
 	// also binds the key: a press no widget or Root.OnKey used runs
 	// Action (see MenuBar.Shortcut). Context menus only show it.
 	//
@@ -293,6 +294,16 @@ func (m *menu) Paint(p *Painter) {
 		defer p.Restore()
 		p.Clip(gfx.Rect{Y: top, W: r.W, H: vh})
 	}
+	// Right to left, the row is the mirror image: the check mark or icon
+	// and the label at the right, the shortcut and submenu arrow at the
+	// left. The icon itself is not mirrored.
+	rtl := m.rtl()
+	mx := func(x gfx.Rect) gfx.Rect {
+		if rtl {
+			return mirrorX(x, r.W)
+		}
+		return x
+	}
 	for i, it := range m.items {
 		if i+1 >= len(m.rowY) || i >= len(m.lays) {
 			break
@@ -313,21 +324,27 @@ func (m *menu) Paint(p *Painter) {
 			col = th.AccentText
 		}
 		if it.Checked != nil && *it.Checked {
-			p.Check(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}, 1.8, col)
+			p.Check(mx(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}), 1.8, col)
 		} else if it.Icon != nil {
-			it.Icon(p, gfx.Rect{X: row.X + 5, Y: row.Y + (row.H-16)/2, W: 16, H: 16}, col)
+			it.Icon(p, mx(gfx.Rect{X: row.X + 5, Y: row.Y + (row.H-16)/2, W: 16, H: 16}), col)
 		}
 		l := m.lays[i]
-		p.DrawLayout(l, row.X+28, row.Y+(row.H-l.Height)/2, col)
+		lr := mx(gfx.Rect{X: row.X + 28, W: l.Width})
+		p.DrawLayout(l, lr.X, row.Y+(row.H-l.Height)/2, col)
 		if k := m.keys[i]; k != nil {
 			kc := th.TextMuted
 			if i == m.hover && !it.Disabled {
 				kc = col
 			}
-			p.DrawLayout(k, row.X+row.W-k.Width-th.Padding, row.Y+(row.H-k.Height)/2, kc)
+			kr := mx(gfx.Rect{X: row.X + row.W - k.Width - th.Padding, W: k.Width})
+			p.DrawLayout(k, kr.X, row.Y+(row.H-k.Height)/2, kc)
 		}
 		if it.Submenu != nil {
-			p.Chevron(row.X+row.W-10, row.Y+row.H/2, 8, 0, 1.5, col)
+			cr, dir := mx(gfx.Rect{X: row.X + row.W - 10}), 0
+			if rtl {
+				dir = 2 // the submenu opens to the left
+			}
+			p.Chevron(cr.X, row.Y+row.H/2, 8, dir, 1.5, col)
 		}
 	}
 }
@@ -382,8 +399,12 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		wr := m.WindowRect()
 		c := &menu{items: it.Submenu, hover: -1, parent: m, onDone: m.onDone}
 		// Beside the item, overlapping the menu by its padding so the
-		// first item lines up with this one.
+		// first item lines up with this one. Right to left the layer
+		// mirrors PopupRight and the submenu opens to the left.
 		row := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
+		if m.rtl() {
+			row.X += 4
+		}
 		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
 		m.child = c
 		m.Root().Push(c.layer)
@@ -516,7 +537,9 @@ func (m *menu) Event(e Event) bool {
 		if !e.Pressed {
 			return true
 		}
-		switch e.Key {
+		// Right to left, submenus open to the left, so Left opens one
+		// and Right goes back, as in the menu bar's mirrored order.
+		switch m.visualKey(e.Key) {
 		case window.KeyDown:
 			m.move(1)
 		case window.KeyUp:
@@ -629,7 +652,10 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 	return m.onDone
 }
 
-// MenuBar is a row of menu titles, each opening a menu.
+// MenuBar is a row of menu titles, each opening a menu. In a
+// right-to-left layout (Base.Direction) the titles run from the right
+// edge, each menu hangs from the right edge of its title, submenus open
+// to the left, and Left and Right move along the titles in that order.
 //
 // Make one with NewMenuBar; the zero MenuBar is not usable.
 type MenuBar struct {
@@ -686,7 +712,8 @@ func (b *MenuBar) Paint(p *Painter) {
 		if i+1 >= len(b.x) {
 			break
 		}
-		r := gfx.Rect{X: b.x[i], Y: 2, W: b.x[i+1] - b.x[i], H: b.rect.H - 5}
+		r := b.titleRect(i)
+		r.Y, r.H = 2, b.rect.H-5
 		if i == b.open {
 			p.FillRound(r, th.Radius, th.ControlPress)
 		} else if i == b.hover {
@@ -696,9 +723,19 @@ func (b *MenuBar) Paint(p *Painter) {
 	}
 }
 
+// titleRect returns title i's rectangle, full height, in the bar's
+// coordinates. Right to left the titles run from the right edge.
+func (b *MenuBar) titleRect(i int) gfx.Rect {
+	r := gfx.Rect{X: b.x[i], W: b.x[i+1] - b.x[i], H: b.rect.H}
+	if b.rtl() {
+		r = mirrorX(r, b.rect.W)
+	}
+	return r
+}
+
 func (b *MenuBar) titleAt(p gfx.Point) int {
 	for i := 0; i+1 < len(b.x); i++ {
-		if p.X >= b.x[i] && p.X < b.x[i+1] && p.Y >= 0 && p.Y < b.rect.H {
+		if r := b.titleRect(i); p.X >= r.X && p.X < r.X+r.W && p.Y >= 0 && p.Y < b.rect.H {
 			return i
 		}
 	}
@@ -717,7 +754,8 @@ func (b *MenuBar) openMenu(i int) {
 		return
 	}
 	wr := b.WindowRect()
-	title := gfx.Rect{X: wr.X + b.x[i], Y: wr.Y, W: b.x[i+1] - b.x[i], H: wr.H - 1}
+	tr := b.titleRect(i)
+	title := gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}
 	b.close = b.Root().popupMenu(b, b.menus[i], title, window.PopupBelow, func() {
 		if b.open == i {
 			b.open = -1

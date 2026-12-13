@@ -3,7 +3,9 @@ package widget
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 
+	"git.radon.win/radon/radlib-go/unicode/bidi"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 )
@@ -43,6 +45,33 @@ type paraCache struct {
 	face *text.Face
 	o    text.Options
 	m    map[string]paraEntry
+	// neutralRTL lays out right to left the paragraphs that have no
+	// strong character to take a direction from (empty lines, numbers):
+	// an editor in a right-to-left layout puts their caret and text at
+	// the right. Other paragraphs take their direction from their text.
+	neutralRTL bool
+	cacheRTL   bool // neutralRTL when m was filled
+}
+
+// hasStrong reports whether s has a strongly directional character
+// (bidi class L, R or AL), which an Auto paragraph takes its direction
+// from.
+func hasStrong(s string) bool {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		if r < 0x80 {
+			if r|0x20 >= 'a' && r|0x20 <= 'z' {
+				return true
+			}
+			continue
+		}
+		switch bidi.LookupClass(r) {
+		case bidi.L, bidi.R, bidi.AL:
+			return true
+		}
+	}
+	return false
 }
 
 // paraStyle styles paragraphs for paraCache.layout: styles returns the
@@ -57,8 +86,8 @@ type paraStyle struct {
 // dropped when the face or options change, and paragraphs not in s are
 // forgotten. st, if not nil, styles the paragraphs.
 func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle) *paraLayout {
-	if c.face != f || c.o != o {
-		c.face, c.o, c.m = f, o, nil
+	if c.face != f || c.o != o || c.cacheRTL != c.neutralRTL {
+		c.face, c.o, c.m, c.cacheRTL = f, o, nil, c.neutralRTL
 	}
 	old := c.m
 	next := make(map[string]paraEntry, len(old)+1)
@@ -86,12 +115,16 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 		if !ok {
 			e, ok = old[key]
 			if !ok {
+				po := o
+				if c.neutralRTL && po.Dir == bidi.Auto && !hasStrong(para) {
+					po.Dir = bidi.RightToLeft
+				}
 				if len(styles) > 0 {
 					spans, marks := styledSpans(para, styles, f, st.faceFor)
-					e.rich = text.LayoutRich(spans, o)
+					e.rich = text.LayoutRich(spans, po)
 					e.lay, e.marks = e.rich.Layout, marks
 				} else {
-					e.lay = f.Layout(para, o)
+					e.lay = f.Layout(para, po)
 				}
 			}
 			next[key] = e

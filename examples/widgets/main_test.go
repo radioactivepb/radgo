@@ -89,3 +89,55 @@ func TestGalleryTokens(t *testing.T) {
 		}
 	}
 }
+
+// TestGalleryRTL renders every tab of the gallery mirrored, as -dir rtl
+// shows it, and writes PNGs to $RADUI_SNAP when set.
+func TestGalleryRTL(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	h := &host{fb: gfx.NewSurface(820, 600)}
+	root := widget.NewRoot(h, th)
+	root.SetDirection(widget.DirRTL)
+	root.SetContent(build(root, th))
+	var tabs *widget.Tabs
+	var bar *widget.MenuBar
+	widget.Walk(root.Content(), func(w widget.Widget) bool {
+		switch x := w.(type) {
+		case *widget.Tabs:
+			tabs = x
+		case *widget.MenuBar:
+			bar = x
+		}
+		return true
+	})
+	for i := 0; i < tabs.Len(); i++ {
+		tabs.Select(i)
+		if err := root.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if dir := os.Getenv("RADUI_SNAP"); dir != "" {
+			f, _ := os.Create(dir + "/gallery-rtl-" + strings.ToLower(tabs.Title(i)) + ".png")
+			png.Encode(f, h.fb)
+			f.Close()
+		}
+	}
+	// The menu bar starts at the right.
+	if r := bar.WindowRect(); r.W < 400 {
+		t.Fatalf("menu bar %+v", r)
+	}
+	tree := root.AccessTree("gallery")
+	file, help := -1.0, -1.0
+	for _, n := range tree.Nodes {
+		switch n.Name {
+		case "File":
+			file = n.Bounds.X
+		case "Help":
+			help = n.Bounds.X
+		}
+	}
+	if file < help || file < 700 {
+		t.Errorf("rtl menu titles: File at x %v, Help at x %v; want File at the right", file, help)
+	}
+}

@@ -45,6 +45,16 @@ var widthShapes = []struct {
 	}},
 }
 
+// wideSmall returns the smaller width CheckGrowth compiles: 4,000, or
+// 2,000 under -race, where the two tests below took 50 s (#143). The
+// larger width is 8 times it either way.
+func wideSmall() int {
+	if testutil.RaceEnabled {
+		return 2000
+	}
+	return 4000
+}
+
 // Compiling is linear in the width of a sequence or alternation (security
 // R8: 100,000 distinct optional characters took 70 s and 77 GiB, 100,000
 // distinct alternatives 11.5 s and 38.7 GiB, because the growing first
@@ -52,7 +62,7 @@ var widthShapes = []struct {
 func TestWideCompileScales(t *testing.T) {
 	for _, shape := range widthShapes {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, 4000, 32000, 1.6, func(n int) func() {
+			testutil.CheckGrowth(t, wideSmall(), 8*wideSmall(), 1.6, func(n int) func() {
 				pat := shape.pat(n)
 				return func() {
 					if _, err := Compile(pat, "u"); err != nil {
@@ -67,7 +77,7 @@ func TestWideCompileScales(t *testing.T) {
 func TestWideCompileScalesOniguruma(t *testing.T) {
 	for _, shape := range widthShapes {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, 4000, 32000, 1.6, func(n int) func() {
+			testutil.CheckGrowth(t, wideSmall(), 8*wideSmall(), 1.6, func(n int) func() {
 				pat := shape.pat(n)
 				return func() {
 					if _, err := CompileOniguruma(pat, OnigOptions{}); err != nil {

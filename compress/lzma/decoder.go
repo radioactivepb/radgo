@@ -16,12 +16,14 @@ package lzma
 import (
 	"errors"
 	"io"
+
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
 )
 
 // Errors returned by the decoders.
 var (
 	ErrCorrupt = errors.New("lzma: corrupt data")
-	ErrProps   = errors.New("lzma: invalid properties")
+	ErrProps   = lzmaopt.ErrProps // "lzma: invalid properties"
 )
 
 const (

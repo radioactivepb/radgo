@@ -18,3 +18,17 @@ func TestUnsupported(t *testing.T) {
 		t.Fatal("plain error must not match")
 	}
 }
+
+func TestKind(t *testing.T) {
+	parent := errors.New("p: too large")
+	e := Kind("x: too large", parent)
+	if e.Error() != "x: too large" {
+		t.Fatalf("text %q", e.Error())
+	}
+	if !errors.Is(fmt.Errorf("y: %w", e), parent) || !errors.Is(e, e) {
+		t.Fatal("does not match its parent or itself")
+	}
+	if errors.Is(parent, e) || errors.Is(Kind("x: too large", parent), e) {
+		t.Fatal("matches the wrong error")
+	}
+}

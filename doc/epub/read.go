@@ -30,9 +30,9 @@ var (
 // Options configure reading.
 type Options struct {
 	// MaxItemSize limits the decompressed size of each item read, in
-	// bytes; 0 means 256 MiB. A negative value means no limit, for
-	// trusted files only: a zip entry of a few KiB can then decompress to
-	// more bytes than memory holds.
+	// bytes; 0 means 256 MiB. A negative value or math.MaxInt64 means no
+	// limit, for trusted files only: a zip entry of a few KiB can then
+	// decompress to more bytes than memory holds.
 	MaxItemSize int64
 }
 
@@ -513,7 +513,7 @@ func maxItemSize(o *Options) int64 {
 	switch {
 	case o.MaxItemSize == 0:
 		return 256 << 20
-	case o.MaxItemSize < 0:
+	case o.MaxItemSize < 0, o.MaxItemSize == math.MaxInt64: // MaxInt64: +1 would wrap
 		return math.MaxInt64 - 1 // no limit
 	}
 	return o.MaxItemSize

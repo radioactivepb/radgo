@@ -4,38 +4,20 @@ package hotkey
 
 import (
 	"context"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
+// startBus runs a private session bus for the test, one that starts no
+// services (#187), and points DBUS_SESSION_BUS_ADDRESS at it.
 func startBus(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
 }
 
 const (
@@ -152,7 +134,7 @@ func TestPortal(t *testing.T) {
 			if ev.ID != want.ID || ev.Pressed != want.Pressed || ev.ActivationToken != want.ActivationToken {
 				t.Errorf("event %d: %+v", i, ev)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatal("no event")
 		}
 	}
@@ -162,7 +144,7 @@ func TestPortal(t *testing.T) {
 		if s != f.getSession() {
 			t.Error(s)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("session not closed")
 	}
 	if _, ok := <-m.Events(); ok {

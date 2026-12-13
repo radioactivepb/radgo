@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // scanWithin runs Scan with a deadline: a FIFO or a link loop must not
@@ -20,7 +22,7 @@ func scanWithin(t *testing.T, dirs ...string) []Font {
 	select {
 	case fonts := <-done:
 		return fonts
-	case <-time.After(20 * time.Second):
+	case <-time.After(testutil.Scale(20 * time.Second)):
 		t.Fatal("Scan hangs")
 		return nil
 	}
@@ -91,7 +93,7 @@ func TestReadFileFIFO(t *testing.T) {
 		if len(fonts) != 0 {
 			t.Errorf("read %d fonts from a FIFO", len(fonts))
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		// Unblock the open so the test binary can exit.
 		if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
 			w.Close()

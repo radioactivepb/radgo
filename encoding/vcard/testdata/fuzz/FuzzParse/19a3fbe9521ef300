@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("BEGIN:VCARD\n0;0\"\":\nVERSION:4.0\nEND:VCARD")

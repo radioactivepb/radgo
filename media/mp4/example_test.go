@@ -2,6 +2,7 @@ package mp4_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -55,4 +56,17 @@ func ExampleWriter() {
 	r, _ := mp4.NewReader(bytes.NewReader(out.Bytes()))
 	fmt.Println(r.Tracks()[0].Codec, r.Brand)
 	// Output: opus iso6
+}
+
+// Open a file with tighter limits than the defaults. A limit error
+// matches media.ErrTooLarge, whichever container reported it.
+func ExampleNewReaderOptions() {
+	f, err := os.Open("testdata/small.mp4")
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	_, err = mp4.NewReaderOptions(f, &mp4.ReaderOptions{MaxHeader: 1 << 10})
+	fmt.Println(errors.Is(err, media.ErrTooLarge))
+	// Output: true
 }

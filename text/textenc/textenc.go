@@ -11,6 +11,9 @@
 //	out = d.Decode(out, chunk, false)
 //	if err := d.Err(); err != nil { ... }
 //
+//	r := enc.NewReader(body) // an io.Reader of UTF-8
+//	xmlDec.CharsetReader = textenc.CharsetReader
+//
 // Encoding values are immutable and safe for concurrent use; a Decoder
 // is for one goroutine at a time.
 //

@@ -972,7 +972,7 @@ type Decoder struct {
 	// MaxItemSize bounds the bytes buffered for one item. Zero means
 	// 64 MiB. A negative value means no limit, for trusted input only: a
 	// hostile stream can then make the Decoder buffer an item until
-	// memory runs out, rescanning the buffer each time more arrives.
+	// memory runs out.
 	MaxItemSize int
 }
 
@@ -1000,9 +1000,13 @@ func (dec *Decoder) next() ([]byte, error) {
 	case max < 0:
 		max = math.MaxInt
 	}
+	// The scanner keeps its place between reads, so each byte is checked
+	// once however the item arrives (issue #164). dec.buf only grows
+	// until an item is returned, so its offsets stay valid.
+	s := scanner{maxDepth: dec.opts.maxDepth()}
 	for {
 		if len(dec.buf) > 0 {
-			end, err := wellFormed(dec.buf, 0, 0, dec.opts.maxDepth())
+			end, err := s.scan(dec.buf)
 			if err == nil {
 				item := append([]byte(nil), dec.buf[:end]...)
 				dec.buf = dec.buf[end:]

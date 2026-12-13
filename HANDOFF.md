@@ -4,6 +4,14 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 
 ## Start here
 
+**Current state (2026-12-13 ~2:30 AM CT, 1.1 lead): paused for the night by Josh.** Josh finished real-machine testing on all three OSes (reports in project files `testing/`: mac-, win-arm- and fedora-kde-test-report-2026-12-13.md). He said start 1.1 at 1:51 AM CT, then at 2:19 AM CT: once 1.1 vs 2.0 issues and milestones are sorted, stop all work until he says resume. Everything is filed: v1.1.0 (radlib milestone 11, radui 14) holds every real-machine bug, the additive radfeed sample-app findings, and the API-feel items; v2.0.0 (radlib 42, radui 43) holds the three breaking ones (radlib #192, #195, radui #97). Standing (Josh, 2026-12-13): one real-machine run per OS on his machines counts for that OS; other architectures and desktops are assumed to behave the same; his Linux desktop is KDE Plasma Wayland and GNOME is not tested.
+
+**First 1.1 fixes, pushed but not reviewed or merged (resume here):** each needs a reviewer (Opus), the gates, `git merge --no-ff`, branch deletion, then Josh's real-machine retest.
+- radui `fix/88-tab-click` 2e6936d (#88): a press that closes its own popup (menu shadow margin over the menu bar) loses the button release on KWin; Root kept `buttons=1` and the next widget kept capture for good. Fix resets buttons and capture when the pressed popup closes. Retest: click File, click File again low on the bar, click Edit, then an item or button.
+- radlib `fix/187-test-isolation` ccd5558 (#187): sys/* test buses used the stock session.conf and activated the user's real services (portal, document portal FUSE, KDE shortcut). New internal/testutil StartBus/IsolateSession/IsolatedMain/MakeRemovable plus a guard test; squashfs cleanup fixed. Same bug in radui is #102. The worker left a `rtest` user and /home/rtest in the cloud container (harmless, container only).
+- radui `fix/83-text-theme` 78cbaf2 (#83): the caret at the end of a line now goes past trailing spaces and tabs (text/layout.go endX), and Follow desktop reapplies the latest appearance at the next frame. Docs check 27 updated.
+- radlib `fix/188-keyring-content-type` 9d1e88a (#188): non-UTF-8 secrets are sent as application/octet-stream; the fake rejects them like KWallet does; TestLive cleans up on failure.
+
 **Tracking work (Josh, 2026-12-10; every lead, now and later; full text in DECISIONS.md "Tracking work"):**
 1. **Issues are for bugs and fixes.** File every known bug as an issue. Teams on other repos open issues here when they hit bugs in radlib or radui. Check for new issues at session start and regularly, investigate, fix, and put each one on a milestone.
 2. **Milestones are for future work.** Each release or goal is a milestone, with its features and goals listed under it. Milestones are how progress is measured.
@@ -73,7 +81,7 @@ Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.
 
 ## Halted work
 
-None. Every parked branch from 2026-12-10 has merged.
+Paused 2026-12-13 ~2:30 AM CT by Josh. Four 1.1 fix branches are pushed and unmerged (see Start here). No other work is in flight.
 
 ## Git access (read first)
 

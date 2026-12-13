@@ -35,3 +35,10 @@ gaps. This file records the choices behind it (2026-12-09).
   and compatible addition plus an allowlist; testdata/dep checks a
   constraint from a required module (the radui-go case); TestRun builds a
   git repository from the fixture and checks exit codes. No network.
+- Major version module paths (2026-12-13): the root module's trailing /vN
+  (N >= 2) is stripped from the path each package is type-checked under
+  (tree.canon), so every downstream comparison (package keys, typeKey,
+  allowlist matching, reports) sees one path for a package in v1 and v2.
+  Allowlist PACKAGE is module-relative, so v2 lines are written exactly
+  like v1 lines (`web/sri: Foo: removed ...`), never with the module path
+  or /v2. testdata/major is the module pair.

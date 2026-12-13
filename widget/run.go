@@ -207,10 +207,7 @@ func (r *Root) Step(ev window.Event) error {
 		}
 		if _, isClose := ev.(window.CloseEvent); isClose && ok && t == w {
 			if r.OnClose == nil || r.OnClose() {
-				w.Close()
-				if r.acc != nil {
-					r.acc.remove(r)
-				}
+				r.closeHost()
 			}
 			return nil
 		}

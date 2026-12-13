@@ -166,7 +166,16 @@ type Root struct {
 	// desktop's appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself. Turning
 	// it back on applies the desktop's current settings at the next
-	// Frame, not only at the desktop's next change.
+	// Frame, not only at the desktop's next change; SetFollowSystem
+	// applies them at once.
+	//
+	// While it is on, the desktop wins over the app: whenever the
+	// desktop states a light or dark preference, it replaces the scheme
+	// of the theme given to NewRoot or SetTheme (the Scheme passed to
+	// NewTheme is then only the look until the desktop answers, and
+	// where it states no preference). To show a scheme of the app's or
+	// the user's choosing, turn FollowSystem off and SetTheme;
+	// turning it off keeps the theme as it is.
 	FollowSystem bool
 	// KeepAccent keeps the theme's own accent colour while following the
 	// system: only light and dark follow the desktop. Set it when the
@@ -307,7 +316,9 @@ type Root struct {
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be
-// nil. FollowSystem and NativePopups start on.
+// nil. FollowSystem and NativePopups start on, so t's Scheme holds only
+// until the desktop states a light or dark preference (see
+// FollowSystem); call SetFollowSystem(false) to keep it.
 func NewRoot(h Host, t *Theme) *Root {
 	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, mainFocus: true,
 		FollowSystem: true, following: true, NativePopups: true}
@@ -315,6 +326,79 @@ func NewRoot(h Host, t *Theme) *Root {
 		r.newPopup = windowPopups
 	}
 	return r
+}
+
+// SetFollowSystem turns FollowSystem on or off. Turning it on applies
+// the desktop's current appearance at once (the latest
+// window.AppearanceEvent the Root was handed, else the window App's
+// Appearance), so Theme returns the desktop's look when it returns and
+// OnThemeChange has been called if the theme changed. This holds when
+// FollowSystem was on already, too: a theme set with SetTheme since
+// gives way to the desktop's. Turning it off keeps the current theme;
+// call SetTheme after it to choose one. See FollowSystem for how the
+// desktop's scheme and the theme's combine.
+func (r *Root) SetFollowSystem(on bool) {
+	r.FollowSystem = on
+	if on {
+		r.following = false // apply again even if already on
+	}
+	r.syncFollow()
+}
+
+// Window returns the window the Root draws into, or nil when its Host
+// is not a *window.Window (an offscreen host). Window().App() is the
+// app it belongs to.
+func (r *Root) Window() *window.Window {
+	w, _ := r.host.(*window.Window)
+	return w
+}
+
+// Close asks to close the Root's window, as the window's close button
+// does: OnClose is asked first, and when it is nil or returns true the
+// window closes and the Root leaves its Access. Run returns once the
+// last window has closed, so in a one-window app Close is Quit. To
+// close without asking OnClose, call Window().Close(): a "Discard"
+// button in a dialog that OnClose shows to confirm must do that, as
+// Close would ask OnClose, and show the dialog, again:
+//
+//	root.OnClose = func() bool {
+//		if !unsaved {
+//			return true
+//		}
+//		d := widget.NewDialog("Unsaved changes", widget.NewLabel("Discard them?"))
+//		d.AddCancelButton("", nil)
+//		d.AddButton("Discard", widget.ButtonDanger, func() bool {
+//			root.Window().Close() // not root.Close
+//			return true
+//		})
+//		root.ShowDialog(d)
+//		return false // the dialog decides
+//	}
+//
+// On a Host that is not a *window.Window, Close calls the Host's Close
+// method, if it has one, when OnClose allows, and asks OnClose on every
+// call. On a window, Close does nothing once the window is closed.
+// Call it on the UI goroutine, from a callback such as a button's or a
+// menu item's.
+func (r *Root) Close() {
+	if w := r.Window(); w != nil && w.Closed() {
+		return
+	}
+	if r.OnClose != nil && !r.OnClose() {
+		return
+	}
+	r.closeHost()
+}
+
+// closeHost closes the Root's window (or a Host with a Close method)
+// and takes the Root out of its Access.
+func (r *Root) closeHost() {
+	if c, ok := r.host.(interface{ Close() }); ok {
+		c.Close()
+	}
+	if r.acc != nil {
+		r.acc.remove(r)
+	}
 }
 
 // Host returns the Host the Root was made with: the window, or an

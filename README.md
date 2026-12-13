@@ -255,6 +255,24 @@ root.SetContent(widget.Column(
 widget.Run(app, root) // or drive Root.Handle and Root.Frame from your own loop
 ```
 
+For one window, `widget.RunApp` does the same startup in one call and
+returns the first error; `build` gets the `Root`, so a Quit button can
+call `root.Close`:
+
+```go
+err := widget.RunApp(ctx, &widget.AppOptions{
+	Window: window.Options{Title: "hello", Width: 400, Height: 200},
+}, func(root *widget.Root) widget.Widget {
+	return widget.Column(
+		widget.NewLabel("Hello"),
+		widget.NewButton("Quit", root.Close), // asks OnClose first
+	).WithPadding(widget.Pad(16))
+})
+```
+
+`widget.MustTheme(widget.Dark)` is `NewTheme` for apps that cannot run
+without the system UI font: it panics with the error instead.
+
 A `Root` binds a widget tree to a window: it lays out, paints only when
 something changed (and then only the damaged part of the window, using
 the framebuffer's age), routes input (focus, hover, pointer capture, Tab
@@ -272,7 +290,14 @@ rules.
 `Root.FollowSystem` (on by default) switches the theme between light and
 dark and takes the accent colour as the desktop's settings change;
 turning it back on after choosing a theme by hand applies the desktop's
-current settings at the next frame.
+current settings at the next frame, and `Root.SetFollowSystem(true)`
+applies them at once. While it is on, the desktop's light or dark
+preference wins over the scheme given to `NewTheme`; to keep a scheme
+of your own, `SetFollowSystem(false)` (or `AppOptions.NoFollowSystem`) and
+`SetTheme`.
+`Dialog.AddButton` and `Dialog.AddCancelButton` add buttons that close
+the dialog themselves (Cancel also on Escape), so a dialog needs no
+variable declared before its buttons.
 `Theme.ScrimBlur` (off by default) blurs the window behind modal
 dialogs; the blurred backdrop is cached while the dialog is open, so
 typing in the dialog does not blur again.

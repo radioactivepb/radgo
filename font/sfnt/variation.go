@@ -15,12 +15,28 @@ type Axis struct {
 	Name    string  // the axis's name from the name table, "" when absent
 }
 
+// maxAxes caps the axes of a variable font: real fonts have fewer than
+// 20, and fvar may declare 65,535. A font with more is treated as not
+// variable, so that Axes and Instance stay linear in the file size.
+const maxAxes = 64
+
 // Axes returns the variation axes of a variable font, in fvar order, or
-// nil for a font that is not variable.
+// nil for a font that is not variable. A font that declares more than 64
+// axes is treated as not variable.
 func (f *Font) Axes() []Axis {
+	out := f.axes()
+	for i := range out {
+		out[i].Name = f.Name(f.axisNameID(i))
+	}
+	return out
+}
+
+// axes reads the fvar axis records without their names (Axes adds
+// them), so that Instance does not scan the name table.
+func (f *Font) axes() []Axis {
 	fv := f.tables[tag("fvar")]
 	n, size, off := int(fv.u16(8)), int(fv.u16(10)), int(fv.u16(4))
-	if len(fv) < 16 || size < 20 || n == 0 {
+	if len(fv) < 16 || size < 20 || n == 0 || n > maxAxes {
 		return nil
 	}
 	var out []Axis
@@ -35,7 +51,6 @@ func (f *Font) Axes() []Axis {
 			Default: fixed(r.u32(8)),
 			Max:     fixed(r.u32(12)),
 			Hidden:  r.u16(16)&1 != 0,
-			Name:    f.Name(NameID(r.u16(18))),
 		}
 		// The specification requires Min <= Default <= Max; clamp a
 		// font that breaks it, as FreeType does, so that normalizing
@@ -45,6 +60,12 @@ func (f *Font) Axes() []Axis {
 		out = append(out, a)
 	}
 	return out
+}
+
+// axisNameID returns the name ID of fvar axis i, which axes has read.
+func (f *Font) axisNameID(i int) NameID {
+	fv := f.tables[tag("fvar")]
+	return NameID(fv.u16(int(fv.u16(4)) + i*int(fv.u16(10)) + 18))
 }
 
 func fixed(v uint32) float64 { return float64(int32(v)) / 65536 }
@@ -57,13 +78,15 @@ func fixed(v uint32) float64 { return float64(int32(v)) / 65536 }
 // Instance varies the outlines of CFF2 fonts and, through the HVAR
 // table, their advance widths. Metrics variations (MVAR), side bearings
 // and kerning keep the default instance's values, as do Style, Metrics
-// and the names. TrueType outline variations (gvar) are not supported:
-// for such a font, as for one that is not variable or a tag it has no
-// axis for, the result draws the default instance, advances included.
+// and the names. TrueType outline variations (gvar) are not supported
+// yet (a later version may vary them): for such a font, as for one that
+// is not variable or a tag it has no axis for, the result draws the
+// default instance, advances included. A Font does not report the axis
+// values it draws at.
 func (f *Font) Instance(loc map[string]float64) *Font {
 	g := *f
-	g.coords, g.cffScalars, g.hvar, g.hvarScalars = nil, nil, nil, nil
-	axes := f.Axes()
+	g.cffScalars, g.hvar, g.hvarScalars = nil, nil, nil
+	axes := f.axes()
 	if len(axes) == 0 {
 		return &g
 	}
@@ -97,7 +120,6 @@ func (f *Font) Instance(loc map[string]float64) *Font {
 		// its advances match its outlines.
 		return &g
 	}
-	g.coords = coords
 	if f.cff.vstore != nil {
 		g.cffScalars = f.cff.vstore.regionScalars(coords)
 	}
@@ -175,8 +197,13 @@ func parseVarStore(d data) (*varStore, error) {
 	v := &varStore{d: d}
 	rl := d.from(int(d.u32(2)))
 	v.axisCount, v.regionCount = int(rl.u16(0)), int(rl.u16(2))
+	// Compare before multiplying: 6*axisCount*regionCount reaches 2.6e10
+	// and wraps on 32-bit platforms.
+	if len(rl) < 4 || v.regionCount > 0 && (v.axisCount == 0 || v.regionCount > (len(rl)-4)/(6*v.axisCount)) {
+		return nil, fmt.Errorf("%w: VariationRegionList", ErrMalformed)
+	}
 	v.regions = rl.slice(4, 6*v.axisCount*v.regionCount)
-	if rl == nil || v.regions == nil {
+	if v.regions == nil {
 		return nil, fmt.Errorf("%w: VariationRegionList", ErrMalformed)
 	}
 	n := int(d.u16(6))

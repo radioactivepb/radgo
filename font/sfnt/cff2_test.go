@@ -179,7 +179,7 @@ func TestCFF2Axes(t *testing.T) {
 	if fmt.Sprint(o0.Segments) != fmt.Sprint(o1.Segments) {
 		t.Error("unknown axis or NaN moved the outline")
 	}
-	if f.coords != nil {
+	if f.cffScalars != nil || f.hvarScalars != nil {
 		t.Error("Instance changed its receiver")
 	}
 }

@@ -252,3 +252,73 @@ func TestVerifyContextCancelledBeforeKey(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+// TestVerifyMaxCandidateKeys is issue #200: with a *KeySet key and a
+// header that has no "kid", every key of the right type is a candidate,
+// so Verify caps how many it tries for one signature.
+func TestVerifyMaxCandidateKeys(t *testing.T) {
+	set := func(n int) (*KeySet, []byte) {
+		s := &KeySet{}
+		for i := 0; i < n; i++ {
+			k, err := NewKey(bytes.Repeat([]byte{byte(i + 1)}, 32))
+			if err != nil {
+				t.Fatal(err)
+			}
+			k.KeyID = fmt.Sprint("k", i)
+			s.Keys = append(s.Keys, k)
+		}
+		return s, s.Keys[n-1].Key.([]byte)
+	}
+	over, lastKey := set(DefaultMaxCandidateKeys + 1)
+	noKid, err := SignCompact([]byte("hi"), HS256, lastKey, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withKid, err := SignCompact([]byte("hi"), HS256, lastKey, &Header{KeyID: fmt.Sprint("k", DefaultMaxCandidateKeys)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = VerifyCompact(noKid, over, HS256)
+	if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), "MaxCandidateKeys") {
+		t.Fatalf("no kid, %d keys: err = %v, want ErrTooLarge naming MaxCandidateKeys", DefaultMaxCandidateKeys+1, err)
+	}
+	// The same set through a key function is capped too.
+	kf := KeyFunc(func(*Header) (any, error) { return over, nil })
+	if _, _, err := VerifyCompact(noKid, kf, HS256); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("key function returning the set: err = %v, want ErrTooLarge", err)
+	}
+	// A kid narrows the candidates to one.
+	if _, _, err := VerifyCompact(withKid, over, HS256); err != nil {
+		t.Fatalf("with kid: %v", err)
+	}
+	j, err := ParseJWS([]byte(noKid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		max int
+		ok  bool
+	}{
+		{0, false},
+		{DefaultMaxCandidateKeys, false},
+		{DefaultMaxCandidateKeys + 1, true},
+		{-1, true},
+	} {
+		_, _, err := j.Verify(over, &VerifyOptions{Algorithms: []string{HS256}, MaxCandidateKeys: tc.max})
+		if tc.ok && err != nil {
+			t.Errorf("MaxCandidateKeys %d: %v", tc.max, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrTooLarge) {
+			t.Errorf("MaxCandidateKeys %d: err = %v, want ErrTooLarge", tc.max, err)
+		}
+	}
+	// At the default cap the keys are tried and the last one verifies.
+	atCap, last := set(DefaultMaxCandidateKeys)
+	tok, err := SignCompact([]byte("hi"), HS256, last, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := VerifyCompact(tok, atCap, HS256); err != nil {
+		t.Fatalf("%d keys, no kid: %v", DefaultMaxCandidateKeys, err)
+	}
+}

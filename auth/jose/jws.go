@@ -449,6 +449,10 @@ type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
 // when VerifyOptions.MaxSignatures is zero.
 const DefaultMaxSignatures = 16
 
+// DefaultMaxCandidateKeys is the most keys Verify tries for one signature
+// when VerifyOptions.MaxCandidateKeys is zero.
+const DefaultMaxCandidateKeys = 16
+
 // VerifyOptions control Verify.
 type VerifyOptions struct {
 	// Algorithms lists the accepted "alg" values. Required.
@@ -467,13 +471,24 @@ type VerifyOptions struct {
 	// of times. A negative value means no limit, for trusted senders
 	// only. Compact tokens always have one signature.
 	MaxSignatures int
+	// MaxCandidateKeys caps the number of keys Verify tries for one
+	// signature. Zero means DefaultMaxCandidateKeys. A *KeySet key (given
+	// directly or returned by a key function) yields every key whose type
+	// fits the "alg" when the header has no "kid", or every key with that
+	// "kid" otherwise; each one costs a public-key operation, so a large
+	// set and a token without a "kid" would otherwise multiply the work.
+	// When more keys fit, that signature fails, before any of them is
+	// tried, with an error wrapping ErrTooLarge; give tokens a "kid" or
+	// raise the limit. A negative value means no limit.
+	MaxCandidateKeys int
 }
 
 // Verify checks the signatures until one verifies with key, and returns
 // the payload and the signature that verified.
 //
 // key is a *Key, a *KeySet (keys are tried by "kid" when the header has
-// one, else every key whose type fits), a KeyFunc, a KeyFuncContext
+// one, else every key whose type fits; at most
+// VerifyOptions.MaxCandidateKeys of them), a KeyFunc, a KeyFuncContext
 // (called with context.Background()), a public key or a []byte HMAC key.
 //
 // Verify is VerifyContext with context.Background().
@@ -543,6 +558,19 @@ func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) (
 			}
 			lastErr = err
 			continue
+		}
+		if max := opts.MaxCandidateKeys; max >= 0 {
+			if max == 0 {
+				max = DefaultMaxCandidateKeys
+			}
+			if len(keys) > max {
+				what := "no \"kid\""
+				if h.KeyID != "" {
+					what = fmt.Sprintf("\"kid\" %q", h.KeyID)
+				}
+				lastErr = fmt.Errorf("%w: %d keys fit %s for a signature with %s, more than %d (VerifyOptions.MaxCandidateKeys)", ErrTooLarge, len(keys), h.Algorithm, what, max)
+				continue
+			}
 		}
 		for _, k := range keys {
 			if err := ctx.Err(); err != nil {

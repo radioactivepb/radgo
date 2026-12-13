@@ -165,9 +165,10 @@ func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error) {
 }
 
 // keyFunc resolves keys for one verification, refetching once for an
-// unknown kid.
-func (r *RemoteKeySet) keyFunc(ctx context.Context) jose.KeyFunc {
-	return func(h *jose.Header) (any, error) {
+// unknown kid. ctx is the one passed to jose's VerifyContext, so a
+// cancelled Verify stops a slow JWKS fetch.
+func (r *RemoteKeySet) keyFunc() jose.KeyFuncContext {
+	return func(ctx context.Context, h *jose.Header) (any, error) {
 		set, err := r.KeySet(ctx)
 		if err != nil {
 			return nil, err
@@ -339,6 +340,13 @@ func unix(name string, f float64) (time.Time, error) {
 // issued-in-the-future and MaxAge checks allow Leeway (one minute when
 // zero). The nonce is not checked here: call IDToken.CheckNonce.
 //
+// ctx is passed to the JWKS fetch; once it is done, Verify stops and
+// returns an error wrapping ctx.Err(). A token with no "kid" is checked
+// against every key of its algorithm's type in the set, at most
+// jose.DefaultMaxCandidateKeys of them; with more, Verify fails with an
+// error wrapping jose.ErrTooLarge (OpenID Connect Core section 10.1
+// requires a "kid" when the set has several keys).
+//
 // Every failure returns a non-nil error and a nil token. Verify is safe
 // for concurrent use as long as the Verifier's fields are not changed.
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error) {
@@ -365,7 +373,7 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	if err != nil {
 		return nil, fmt.Errorf("oidc: %w", err)
 	}
-	payload, sig, err := j.Verify(v.Keys.keyFunc(ctx), &jose.VerifyOptions{Algorithms: algs})
+	payload, sig, err := j.VerifyContext(ctx, v.Keys.keyFunc(), &jose.VerifyOptions{Algorithms: algs})
 	if err != nil {
 		return nil, fmt.Errorf("oidc: %w", err)
 	}

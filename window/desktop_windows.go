@@ -101,7 +101,11 @@ func (d *winDesktop) windowClosed(*Window) {}
 func (d *winDesktop) close()               {}
 
 // fileDialog runs the common dialog modally on the UI thread; it pumps
-// messages for the app's windows until the user answers.
+// messages for the app's windows until the user answers. The answer is
+// queued before ShowFileDialog returns, so the app's next Poll returns
+// it without waiting. The UI thread is a COM apartment (comInit), so
+// the dialog returns as soon as it closes instead of first tearing down
+// an apartment of its own (#86).
 func (d *winDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	var owner win32.HWND
 	if h, ok := w.be.(winWin); ok {

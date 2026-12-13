@@ -31,6 +31,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
@@ -98,6 +99,7 @@ type fakeItem struct {
 	label  string
 	attrs  map[string]string
 	secret []byte
+	ctype  string // content type the client declared
 	mod    uint64
 	locked bool
 }
@@ -109,15 +111,16 @@ type fakeService struct {
 
 	mu sync.Mutex
 	// Behaviour.
-	noDH         bool // OpenSession with DH answers NotSupported
-	badPub       bool // DH answer is a degenerate public key
-	noAlias      bool // ReadAlias finds nothing until CreateCollection
-	dismiss      bool // prompts are dismissed
-	hang         bool // prompts never complete
-	spoof        bool // another client sends a forged Completed first
-	badPad       bool // GetSecret returns bad padding
-	wrongSession bool // GetSecret returns another session's secret
-	locked       bool // the collection is locked
+	lastType     string // content type of the last secret received
+	noDH         bool   // OpenSession with DH answers NotSupported
+	badPub       bool   // DH answer is a degenerate public key
+	noAlias      bool   // ReadAlias finds nothing until CreateCollection
+	dismiss      bool   // prompts are dismissed
+	hang         bool   // prompts never complete
+	spoof        bool   // another client sends a forged Completed first
+	badPad       bool   // GetSecret returns bad padding
+	wrongSession bool   // GetSecret returns another session's secret
+	locked       bool   // the collection is locked
 
 	// State.
 	key      []byte // nil for plain sessions
@@ -317,7 +320,7 @@ func (f *fakeService) handle(m *dbus.Message, vs []any) {
 			path = fmt.Sprintf("%s/i%d", fakeColl, f.next)
 		}
 		f.next++
-		f.items[path] = &fakeItem{label: props[ifItem+".Label"].(string), attrs: attrs, secret: secret, mod: uint64(f.next)}
+		f.items[path] = &fakeItem{label: props[ifItem+".Label"].(string), attrs: attrs, secret: secret, ctype: f.lastType, mod: uint64(f.next)}
 		f.bus.ReplyValues(m, "oo", path, "/")
 	case ifCollection + ".SearchItems":
 		want := vs[0].(map[string]any)
@@ -374,7 +377,7 @@ func (f *fakeService) handle(m *dbus.Message, vs []any) {
 				cipher.NewCBCEncrypter(block, params).CryptBlocks(value, value)
 			}
 		}
-		f.bus.ReplyValues(m, "(oayays)", []any{session, params, value, "text/plain"})
+		f.bus.ReplyValues(m, "(oayays)", []any{session, params, value, it.ctype})
 	case ifItem + ".Delete":
 		if it := f.items[m.Path]; it == nil {
 			f.bus.ReplyError(m, "org.freedesktop.Secret.Error.NoSuchObject")
@@ -397,17 +400,29 @@ func (f *fakeService) open(st []any) ([]byte, error) {
 	if st[0] != fakeSession {
 		return nil, fmt.Errorf("secret for session %v", st[0])
 	}
-	if st[3] != "text/plain" {
-		return nil, fmt.Errorf("content type %v", st[3])
+	ct := st[3]
+	if ct != "text/plain" && ct != "application/octet-stream" {
+		return nil, fmt.Errorf("content type %v", ct)
 	}
 	params, value := st[1].([]byte), st[2].([]byte)
+	var secret []byte
 	if f.key == nil {
 		if len(params) != 0 {
 			return nil, errors.New("plain secret with parameters")
 		}
-		return value, nil
+		secret = value
+	} else {
+		var err error
+		if secret, err = decrypt(f.key, params, value); err != nil {
+			return nil, err
+		}
 	}
-	return decrypt(f.key, params, value)
+	// KWallet's check: text must be valid UTF-8.
+	if ct == "text/plain" && !utf8.Valid(secret) {
+		return nil, errors.New("Secret value contains invalid UTF-8 sequences but content_type declares text encoding; use application/octet-stream for binary data")
+	}
+	f.lastType = ct.(string)
+	return secret, nil
 }
 
 // openBus opens the Secret Service on the test bus. It is not Open, which
@@ -484,6 +499,44 @@ func TestFakeRoundTrip(t *testing.T) {
 			}
 			if err := kr.SetPassword(ctx, "svc", "ada", "x"); !errors.Is(err, ErrClosed) {
 				t.Errorf("after Close: %v", err)
+			}
+		})
+	}
+}
+
+// TestFakeBinary stores secrets that are not valid UTF-8 (KWallet refuses
+// those declared as text) and reads them back unchanged.
+func TestFakeBinary(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		t.Run(fmt.Sprint("plain=", plain), func(t *testing.T) {
+			f := newFake(t, nil)
+			ctx := testCtx(t)
+			kr := openFake(t, &Options{plainOnly: plain})
+			cases := []struct {
+				secret []byte
+				ctype  string
+			}{
+				{[]byte{}, "text/plain"},
+				{[]byte("h\u00e9llo"), "text/plain"},
+				{[]byte{0xff}, "application/octet-stream"},
+				{[]byte{1, 0, 0xff, 0xfe, 'a'}, "application/octet-stream"},
+				{bytes.Repeat([]byte{0xc3}, 33), "application/octet-stream"},
+			}
+			for i, c := range cases {
+				attrs := map[string]string{"service": "bin", "n": fmt.Sprint(i)}
+				if err := kr.Set(ctx, "bin", attrs, c.secret); err != nil {
+					t.Fatalf("Set %d: %v", i, err)
+				}
+				f.mu.Lock()
+				got := f.lastType
+				f.mu.Unlock()
+				if got != c.ctype {
+					t.Errorf("case %d: content type %q, want %q", i, got, c.ctype)
+				}
+				back, err := kr.Get(ctx, attrs)
+				if err != nil || !bytes.Equal(back, c.secret) {
+					t.Errorf("Get %d: %x, %v", i, back, err)
+				}
 			}
 		})
 	}

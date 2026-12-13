@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -87,6 +88,22 @@ type DocView struct {
 	// LoadImage returns the picture for an image block's source; nil, or
 	// a nil result, shows the alternative text instead.
 	LoadImage func(src any) image.Image
+	// LoadImageAsync, if set, loads pictures in the background. For an
+	// image block that LoadImage does not answer (LoadImage is nil or
+	// returns nil), the view shows the alternative text and calls
+	// LoadImageAsync on the UI goroutine with the source and a done
+	// function. The loader must not block: it starts the work (in a
+	// goroutine, say) and calls done once with the picture, or with nil
+	// to keep the alternative text. done may be called from any
+	// goroutine, also before LoadImageAsync returns; calls after the
+	// first are ignored. The picture replaces the alternative text at
+	// the root's next frame, through Root.Post, without rebuilding any
+	// other block, so selections and layout elsewhere are kept. A
+	// picture that arrives after its block was replaced or removed is
+	// dropped, and a picture that arrives before the view is in a
+	// window is shown once it is. Rebuild calls the loader again for
+	// every image, so a loader should cache what it fetched.
+	LoadImageAsync func(src any, done func(image.Image))
 	// Highlight, if set, colours a code block: it returns the code as
 	// spans (Mono style is applied to spans without a style).
 	Highlight func(code, lang string) []Span
@@ -406,14 +423,7 @@ func (d *DocView) buildDefault(b *Block) Widget {
 	case BlockImage:
 		if d.LoadImage != nil {
 			if img := d.LoadImage(b.Image); img != nil {
-				im := NewImage(img)
-				im.AlignSelf = AlignStart
-				var alt string
-				for _, s := range b.Spans {
-					alt += s.Text
-				}
-				im.Label = alt
-				return im
+				return imageWidget(b, img)
 			}
 		}
 		spans := make([]Span, len(b.Spans))
@@ -424,9 +434,94 @@ func (d *DocView) buildDefault(b *Block) Widget {
 			}
 			spans[i] = s
 		}
-		return d.rich(spans)
+		alt := d.rich(spans)
+		if d.LoadImageAsync == nil {
+			return alt
+		}
+		return d.asyncImage(b, alt)
 	}
 	return nil
+}
+
+// imageWidget shows img for the image block b, labelled with its
+// alternative text.
+func imageWidget(b *Block, img image.Image) *Image {
+	im := NewImage(img)
+	im.AlignSelf = AlignStart
+	var alt string
+	for _, s := range b.Spans {
+		alt += s.Text
+	}
+	im.Label = alt
+	return im
+}
+
+// asyncImage returns a slot showing alt and asks LoadImageAsync for the
+// picture, which replaces alt in the slot when it comes.
+func (d *DocView) asyncImage(b *Block, alt Widget) Widget {
+	s := &docImageSlot{block: b}
+	s.Axis = Vertical
+	s.SetChildren(alt)
+	d.LoadImageAsync(b.Image, s.done)
+	return s
+}
+
+// docImageSlot holds an image block loaded by LoadImageAsync: the
+// alternative text until the picture comes, then the picture.
+type docImageSlot struct {
+	Flex
+	block *Block // for the alternative text; read on the UI goroutine only
+
+	mu      sync.Mutex
+	root    *Root // where to post the picture; set on the UI goroutine
+	called  bool  // done was called
+	img     image.Image
+	applied bool // the picture was shown, or there was none
+}
+
+// done takes the loader's answer, from any goroutine, and posts it to
+// the UI goroutine if the slot is in a window; otherwise Attached
+// posts it.
+func (s *docImageSlot) done(img image.Image) {
+	s.mu.Lock()
+	if s.called {
+		s.mu.Unlock()
+		return
+	}
+	s.called, s.img = true, img
+	r := s.root
+	s.mu.Unlock()
+	if r != nil && img != nil {
+		r.Post(s.apply)
+	}
+}
+
+// Attached records the root to post to and posts an answer that came
+// before the slot was in a window.
+func (s *docImageSlot) Attached() {
+	r := s.Root()
+	s.mu.Lock()
+	s.root = r
+	pending := s.called && s.img != nil && !s.applied
+	s.mu.Unlock()
+	if pending && r != nil {
+		r.Post(s.apply)
+	}
+}
+
+// apply shows the picture; it runs on the UI goroutine.
+func (s *docImageSlot) apply() {
+	if s.Root() == nil {
+		return // replaced or removed since; Attached posts again if it comes back
+	}
+	s.mu.Lock()
+	img, applied := s.img, s.applied
+	s.applied = true
+	s.mu.Unlock()
+	if applied || img == nil {
+		return
+	}
+	s.SetChildren(imageWidget(s.block, img))
 }
 
 // expandTabs replaces tabs with spaces to the next multiple of four

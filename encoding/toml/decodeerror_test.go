@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -107,4 +108,54 @@ func TestDecodeErrorPosition(t *testing.T) {
 	}
 	// DecodeError stays comparable.
 	_ = *de == DecodeError{}
+}
+
+var errSharedDecode = &DecodeError{Msg: "shared"}
+
+type sharedUnmarshaler struct{}
+
+func (sharedUnmarshaler) UnmarshalTOML(any) error { return errSharedDecode }
+
+// An Unmarshaler that returns the same *DecodeError every time must get the
+// position of each value it was given, and the value itself stays as it was.
+func TestDecodeErrorUnmarshalerShared(t *testing.T) {
+	type doc struct{ A, B sharedUnmarshaler }
+	check := func(src string, line, col int) error {
+		err := Unmarshal([]byte(src), &doc{})
+		var de *DecodeError
+		if !errors.As(err, &de) {
+			return fmt.Errorf("%q: err = %v, want *DecodeError", src, err)
+		}
+		if de.Line != line || de.Column != col || de.Msg != "shared" {
+			return fmt.Errorf("%q: got line %d, column %d, msg %q; want %d, %d", src, de.Line, de.Column, de.Msg, line, col)
+		}
+		return nil
+	}
+	if err := check("\n\nA = 1\n", 3, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := check("B = 1\n", 1, 5); err != nil {
+		t.Fatal(err)
+	}
+	if errSharedDecode.Line != 0 || errSharedDecode.Column != 0 || errSharedDecode.path != nil {
+		t.Fatalf("shared error changed: %+v", *errSharedDecode)
+	}
+	// Concurrent decodes must not race on it (run with -race).
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			src, line := strings.Repeat("\n", i)+"A = 1\n", i+1
+			errs <- check(src, line, 5)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
 }

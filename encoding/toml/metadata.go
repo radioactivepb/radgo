@@ -1,9 +1,6 @@
 package toml
 
-import (
-	"io"
-	"slices"
-)
+import "slices"
 
 // Key is a key that a document defines, with where it is defined.
 type Key struct {
@@ -42,19 +39,33 @@ type Metadata struct {
 // arrays). A header appears once per header, so a table of an array of
 // tables appears once per element, and so do the keys in it. Tables named
 // only by a longer header ("a" in "[a.b]") are not listed.
-func (m *Metadata) Keys() []Key { return slices.Clone(m.keys) }
+func (m *Metadata) Keys() []Key {
+	if m == nil {
+		return nil
+	}
+	return slices.Clone(m.keys)
+}
 
 // Undecoded returns the keys of Keys that were not decoded, in document
 // order: keys that matched no struct field, and every key inside them.
 // The keys of a map, and everything decoded into an interface value or by
 // an Unmarshaler, count as decoded. It is empty when every key was
 // decoded.
-func (m *Metadata) Undecoded() []Key { return slices.Clone(m.undecoded) }
+func (m *Metadata) Undecoded() []Key {
+	if m == nil {
+		return nil
+	}
+	return slices.Clone(m.undecoded)
+}
 
 // IsDefined reports whether the document defines the key with these parts,
 // or a key inside it. Like Key.Path, the parts have no array indices. With
-// no parts it reports whether the document defines any key.
+// no parts it reports whether the document defines any key. A zero or nil
+// Metadata defines no key.
 func (m *Metadata) IsDefined(path ...string) bool {
+	if m == nil || m.root == nil {
+		return false
+	}
 	p := m.root
 	for _, s := range path {
 		if p = p.kids[s]; p == nil {
@@ -66,9 +77,10 @@ func (m *Metadata) IsDefined(path ...string) bool {
 
 // DecodeMetadata is Decode that also reports which keys the document
 // defines and which of them were decoded. Unknown keys are not an error
-// unless DisallowUnknownFields is set. On error the Metadata is nil.
+// unless DisallowUnknownFields is set. Input is limited as for Decode
+// (SetMaxBytes). On error the Metadata is nil.
 func (d *Decoder) DecodeMetadata(v any) (*Metadata, error) {
-	data, err := io.ReadAll(d.r)
+	data, err := readLimited(d.r, d.maxBytes)
 	if err != nil {
 		return nil, err
 	}

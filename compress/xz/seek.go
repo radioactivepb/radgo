@@ -63,7 +63,7 @@ type blockLoc struct {
 
 // DefaultMaxBlocks is the most blocks, over all streams, that
 // NewSeekableReader accepts (1,048,576), and that NewSeekableReaderOptions
-// accepts when SeekableOptions.MaxBlocks is zero. It allows a file of
+// accepts when ReaderOptions.MaxBlocks is zero. It allows a file of
 // 1 TiB in 1 MiB blocks; the index of that many blocks takes at most about
 // 100 MiB of memory while it is read and kept. The same number bounds the
 // streams of the file (a stream holds at least one block in any real
@@ -73,15 +73,17 @@ const DefaultMaxBlocks = 1 << 20
 // ErrTooLarge is returned, wrapped, by NewSeekableReader and
 // NewSeekableReaderOptions for a file whose indexes list more blocks, or
 // that holds more streams, than the limit allows (DefaultMaxBlocks,
-// SeekableOptions.MaxBlocks).
+// ReaderOptions.MaxBlocks).
 var ErrTooLarge = errors.New("xz: index too large")
 
-// SeekableOptions holds options for NewSeekableReaderOptions. The zero
-// value gives the defaults.
-type SeekableOptions struct {
+// ReaderOptions holds limits for reading xz files. Today only
+// NewSeekableReaderOptions takes it; the name matches zstd.ReaderOptions
+// so that later reader limits can join it. The zero value gives the
+// defaults.
+type ReaderOptions struct {
 	// MaxBlocks is the most blocks, counted over every stream of the
-	// file, that the reader accepts. Their indexes are read into memory
-	// whole; a larger count fails with an error wrapping ErrTooLarge
+	// file, that NewSeekableReaderOptions accepts. Their indexes are
+	// read into memory whole; a larger count fails with an error wrapping ErrTooLarge
 	// before the index is read. The file may also hold at most
 	// MaxBlocks streams. Zero means DefaultMaxBlocks; negative
 	// means no limit other than the file size (and, on 32-bit, the
@@ -99,8 +101,8 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 }
 
 // NewSeekableReaderOptions is NewSeekableReader with the limits in opt; a
-// nil opt is the zero SeekableOptions.
-func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *SeekableOptions) (*SeekableReader, error) {
+// nil opt is the zero ReaderOptions.
+func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error) {
 	maxBlocks := int64(DefaultMaxBlocks)
 	if opt != nil && opt.MaxBlocks != 0 {
 		maxBlocks = int64(opt.MaxBlocks)

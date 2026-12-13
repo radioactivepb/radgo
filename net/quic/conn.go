@@ -168,8 +168,8 @@ type Conn struct {
 
 // Dial performs a QUIC handshake over pc, a connected UDP socket, and
 // returns once the handshake is complete. tlsConf must set ServerName (or
-// InsecureSkipVerify) and NextProtos; a nil tlsConf or pc is an error
-// (ErrNilTLSConfig), not a panic.
+// InsecureSkipVerify) and NextProtos. A nil pc or a nil tlsConf makes
+// Dial return a descriptive error instead of panicking.
 //
 // Dial takes ownership of pc: the returned Conn closes it, and Dial
 // closes it itself when it returns an error. If ctx's deadline passes
@@ -182,7 +182,7 @@ func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*
 	}
 	if tlsConf == nil {
 		pc.Close()
-		return nil, ErrNilTLSConfig
+		return nil, errNilTLSConfig
 	}
 	c := &Conn{pc: pc, handshakeCh: make(chan struct{}), closed: make(chan struct{}),
 		wake: make(chan struct{}, 1), rcv: make(chan []byte, 128), loopDone: make(chan struct{}),

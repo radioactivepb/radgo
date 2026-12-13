@@ -23,7 +23,23 @@ type Options struct {
 	Smart         bool // curly quotes, en and em dashes, ellipses
 	SafeHTML      bool // HTML: drop raw HTML and javascript:/vbscript:/file:/data: links (data: images of common types stay)
 	HardBreaks    bool // HTML: render soft line breaks as <br />
+
+	// MaxPaddedCells bounds the empty cells Parse adds to pad short
+	// table rows to their table's column count, summed over the whole
+	// document. Zero means DefaultMaxPaddedCells; a negative value means
+	// no limit. A row whose padding would go over the bound ends its
+	// table and starts a paragraph instead, similar to cmark-gfm's
+	// per-table limit (which is per table and overshoots by one row); cells
+	// written in the source are not counted, so tables without short
+	// rows are never affected.
+	MaxPaddedCells int
 }
+
+// DefaultMaxPaddedCells is the default for Options.MaxPaddedCells. Without
+// a bound a 12 KB table of 2000 columns and 2000 one-cell rows would
+// grow into 4 million cell nodes; 65536 padded cells cost about 28 MB at
+// most and are far more than real documents use.
+const DefaultMaxPaddedCells = 1 << 16
 
 // CommonMark is plain CommonMark 0.31.2 with no extensions.
 var CommonMark = Options{}
@@ -56,6 +72,7 @@ type blockParser struct {
 	refs               map[string]linkRef
 	footnotes          map[string]*Node
 	tableStarted       bool
+	padded, maxPadded  int // empty table cells added so far, and the bound
 	// notBreak remembers, per marker ('*', '-', '_'), the offset in the
 	// current line of a byte that rules out a thematic break of that
 	// marker starting anywhere before it (0 means none found yet). It
@@ -131,6 +148,14 @@ func Parse(src []byte, opt *Options) *Node {
 		src = out
 	}
 	p := &blockParser{opt: o, src: src, refs: map[string]linkRef{}, footnotes: map[string]*Node{}}
+	switch {
+	case o.MaxPaddedCells < 0:
+		p.maxPadded = math.MaxInt
+	case o.MaxPaddedCells == 0:
+		p.maxPadded = DefaultMaxPaddedCells
+	default:
+		p.maxPadded = o.MaxPaddedCells
+	}
 	p.doc = &Node{Kind: Document, open: true, Line: 1}
 	p.tip = p.doc
 	p.lastMatched = p.doc

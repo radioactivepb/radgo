@@ -23,7 +23,9 @@ import (
 // window with the keyboard composes text.
 //
 // RADUI_COCOA_DEBUG=1 prints each recorded call to stderr, for checking
-// what a particular input method or drag source sends.
+// what a particular input method or drag source sends. It logs the text
+// typed or composed in ordinary fields; in a password field only the
+// text's length is printed (imeDebugText).
 
 var cocoaDebug = os.Getenv("RADUI_COCOA_DEBUG") != ""
 
@@ -156,20 +158,33 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 // allowed source and back when the limit goes. This also shuts out
 // non-Latin keyboard layouts (Russian, Greek, Hebrew), as in
 // NSSecureTextField and Firefox; kept on purpose (DECISIONS.md, #61).
+//
+// Lifting the limit doesn't by itself select the source the user had
+// before (check 82 on a real Mac, #61), so the source selected when the
+// limit goes on is remembered and selected again when it is lifted, as
+// NSSecureTextField does.
 func (cw *cocoaWindow) romanInputOnly(on bool) {
 	ctx := cw.view.Send("inputContext")
 	if ctx == 0 {
 		return
 	}
-	var locales darwin.ID
-	if on {
-		roman := darwin.Global("NSAllRomanInputSourcesLocaleIdentifier")
-		if roman == 0 {
-			return
+	if !on {
+		ctx.Send("setAllowedInputSourceLocales:", darwin.ID(0))
+		cur := ctx.Send("selectedKeyboardInputSource").GoString()
+		if src, ok := cw.sourceMemo.lift(cur); ok {
+			ctx.Send("setSelectedKeyboardInputSource:", darwin.String(src))
+			if cocoaDebug {
+				println("radui: input source restored:", src, "was", cur)
+			}
 		}
-		locales = darwin.Class("NSArray").Send("arrayWithObject:", roman)
+		return
 	}
-	ctx.Send("setAllowedInputSourceLocales:", locales)
+	roman := darwin.Global("NSAllRomanInputSourcesLocaleIdentifier")
+	if roman == 0 {
+		return
+	}
+	cw.sourceMemo.limit(ctx.Send("selectedKeyboardInputSource").GoString())
+	ctx.Send("setAllowedInputSourceLocales:", darwin.Class("NSArray").Send("arrayWithObject:", roman))
 }
 
 // newSecureEventInput returns the secure event input switch: Carbon's
@@ -309,16 +324,16 @@ func releaseCallObjects(calls []darwin.Call) {
 // for the caller to send as a TextEvent; anything else is composition,
 // sent as one IMEEvent.
 func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing bool, typed string) {
+	password := cw.text != nil && cw.text.Password
 	if cocoaDebug {
 		for _, c := range calls {
 			txt := ""
 			if isTextCall(c.Sel) {
-				txt = c.Arg(2).Text() + " (" + c.Arg(2).Send("className").GoString() + ")"
+				txt = imeDebugText(c.Arg(2).Text(), c.Arg(2).Send("className").GoString(), password)
 			}
 			println("radui ime:", darwin.SelName(c.Sel), txt, c.Ints[3], c.Ints[4])
 		}
 	}
-	password := cw.text != nil && cw.text.Password
 	wasMarked := cw.marked != ""
 	var commit string
 	marked, markedChanged := cw.marked, false

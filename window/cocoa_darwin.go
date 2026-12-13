@@ -561,6 +561,9 @@ type cocoaWindow struct {
 
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
+	// sourceMemo is the input source to select again when a password
+	// field's Roman-only limit is lifted (romanInputOnly).
+	sourceMemo inputSourceMemo
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -980,6 +983,11 @@ func (cw *cocoaWindow) close() {
 	if b.kbFocus == cw {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]
+	}
+	if cw.text != nil && cw.text.Password {
+		// Give the user back the input source the password field
+		// switched away from (#61), while the view still exists.
+		cw.romanInputOnly(false)
 	}
 	cw.text = nil
 	b.updateSecureInput()

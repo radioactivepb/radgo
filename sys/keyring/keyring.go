@@ -28,6 +28,15 @@
 // to, and the context bounds how long to wait for the user. A dismissed
 // prompt gives ErrDismissed.
 //
+// # Timeouts
+//
+// A context without a deadline, such as context.Background(), is fine
+// for quick lookups: each request to the service is then bounded by
+// Options.CallTimeout (DefaultCallTimeout, 25 seconds, unless set), and
+// a stuck service gives context.DeadlineExceeded instead of hanging. A
+// deadline on the context replaces that bound, longer or shorter. The
+// wait for the user at a prompt is bounded only by the context.
+//
 // # macOS
 //
 // On macOS, Open uses the login Keychain's generic passwords through
@@ -99,6 +108,10 @@ func (e *Error) Error() string {
 	return "keyring: " + e.Name
 }
 
+// DefaultCallTimeout is the default Options.CallTimeout: 25 seconds, the
+// reply timeout libdbus and GDBus (and so libsecret) use.
+const DefaultCallTimeout = 25 * time.Second
+
 // Options configure Open.
 type Options struct {
 	// Collection is the alias of the collection to use; "" means
@@ -110,6 +123,15 @@ type Options struct {
 	Window string
 	// RequireEncryption refuses services that only offer plain sessions.
 	RequireEncryption bool
+	// CallTimeout bounds each request to the service when the context a
+	// method was given has no deadline, so a call with
+	// context.Background() cannot hang on a stuck service. It never
+	// shortens a deadline the caller set, and it does not bound the wait
+	// for the user to answer an unlock or create prompt, which only the
+	// caller's context does. Zero means DefaultCallTimeout; a negative
+	// value means no default bound. It has no effect on the macOS
+	// Keychain, whose calls do not take a context.
+	CallTimeout time.Duration
 
 	plainOnly bool // tests: ask for a plain session
 }
@@ -328,7 +350,20 @@ func (k *Keyring) read() {
 	}
 }
 
+// bound returns ctx with the CallTimeout deadline when it has none.
+func bound(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout == 0 {
+		timeout = DefaultCallTimeout
+	}
+	if _, ok := ctx.Deadline(); ok || timeout < 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
 func (k *Keyring) call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	ctx, cancel := bound(ctx, k.opts.CallTimeout)
+	defer cancel()
 	ch := make(chan *dbus.Message, 1)
 	k.mu.Lock()
 	if k.err != nil {

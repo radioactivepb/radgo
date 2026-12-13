@@ -77,6 +77,7 @@ type fakeService struct {
 	badPad       bool   // GetSecret returns bad padding
 	wrongSession bool   // GetSecret returns another session's secret
 	locked       bool   // the collection is locked
+	silent       string // Iface.Member of a call never answered
 
 	// State.
 	key      []byte // nil for plain sessions
@@ -147,7 +148,9 @@ func (f *fakeService) serve(owned chan bool) {
 		}
 		f.mu.Lock()
 		f.calls = append(f.calls, m.Iface+"."+m.Member)
-		f.handle(m, vs)
+		if f.silent != m.Iface+"."+m.Member {
+			f.handle(m, vs)
+		}
 		f.mu.Unlock()
 	}
 }
@@ -702,5 +705,72 @@ func TestFakeConcurrent(t *testing.T) {
 	}
 	if slices.Sort(users); len(users) != 16 {
 		t.Fatalf("users %v", users)
+	}
+}
+
+// TestCallTimeout checks Options.CallTimeout (#196): a call whose
+// context has no deadline is bounded by it, so a service that never
+// answers gives DeadlineExceeded instead of hanging.
+func TestCallTimeout(t *testing.T) {
+	newFake(t, func(f *fakeService) { f.silent = ifCollection + ".SearchItems" })
+	kr := openFake(t, &Options{CallTimeout: 50 * time.Millisecond})
+	if _, err := kr.GetPassword(context.Background(), "svc", "ada"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// TestCallTimeoutCallerDeadline checks that a deadline the caller set
+// replaces CallTimeout: with a CallTimeout too short for any round trip,
+// calls under the caller's own deadline still succeed.
+func TestCallTimeoutCallerDeadline(t *testing.T) {
+	newFake(t, nil)
+	kr := openFake(t, &Options{CallTimeout: time.Nanosecond})
+	ctx := testCtx(t)
+	if err := kr.SetPassword(ctx, "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if pw, err := kr.GetPassword(ctx, "svc", "ada"); err != nil || pw != "pw" {
+		t.Fatalf("got %q, %v", pw, err)
+	}
+	// Without a deadline the nanosecond bound applies.
+	if _, err := kr.GetPassword(context.Background(), "svc", "ada"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("no deadline: got %v", err)
+	}
+}
+
+// TestBound checks which deadline bound gives a call, without waiting.
+func TestBound(t *testing.T) {
+	far := time.Now().Add(time.Hour)
+	withDeadline, cancel := context.WithDeadline(context.Background(), far)
+	defer cancel()
+	for _, c := range []struct {
+		name    string
+		ctx     context.Context
+		timeout time.Duration
+		want    time.Duration // 0: no deadline; -1: the caller's
+	}{
+		{"default", context.Background(), 0, DefaultCallTimeout},
+		{"set", context.Background(), time.Minute, time.Minute},
+		{"none", context.Background(), -1, 0},
+		{"caller's kept", withDeadline, time.Minute, -1},
+	} {
+		before := time.Now()
+		ctx, cancel := bound(c.ctx, c.timeout)
+		dl, ok := ctx.Deadline()
+		cancel()
+		switch {
+		case c.want == 0:
+			if ok {
+				t.Errorf("%s: deadline %v", c.name, dl)
+			}
+		case c.want < 0:
+			if !dl.Equal(far) {
+				t.Errorf("%s: deadline %v, want %v", c.name, dl, far)
+			}
+		default:
+			if !ok || dl.Before(before.Add(c.want)) || dl.After(time.Now().Add(c.want)) {
+				t.Errorf("%s: deadline %v (%v), want %v from now", c.name, dl, ok, c.want)
+			}
+		}
 	}
 }

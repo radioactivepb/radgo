@@ -194,6 +194,7 @@ func TestDeepTree(t *testing.T) {
 	root, leaf := deepTree(depth)
 	// Each recursive level took well over 100 bytes of stack; allow
 	// far less than depth*100 so recursion cannot pass.
+	// SetMaxStack is process-wide: this test must not be made t.Parallel.
 	old := debug.SetMaxStack(4 << 20)
 	defer debug.SetMaxStack(old)
 
@@ -251,5 +252,67 @@ func TestDeepTree(t *testing.T) {
 	cur.AppendChild(&Node{Type: TextNode, Data: "deep"})
 	if got := plain.Text(); got != "deep" {
 		t.Errorf("Text = %q, want deep", got)
+	}
+}
+
+// TestDescendantsMutating compares Descendants and All with the
+// recursive reference when the callback changes the tree.
+func TestDescendantsMutating(t *testing.T) {
+	const src = `<div id=r><p id=a><b id=a1>x</b><i id=a2>y</i></p><p id=b><u id=b1>z</u></p><p id=c><s id=c1>w</s></p><span id=d>t</span></div>`
+	byID := func(root *Node, id string) *Node {
+		return root.Find(func(n *Node) bool { v, _ := n.Attrib("id"); return v == id })
+	}
+	ops := map[string]func(root, cur *Node){
+		"remove current": func(_, cur *Node) { cur.Remove() },
+		"remove next sibling": func(_, cur *Node) {
+			if cur.NextSibling != nil {
+				cur.NextSibling.Remove()
+			}
+		},
+		"move later": func(root, cur *Node) {
+			if v, _ := cur.Attrib("id"); v == "a" {
+				m := byID(root, "b1")
+				m.Remove()
+				byID(root, "d").AppendChild(m)
+			}
+		},
+		"unwrap": func(_, cur *Node) {
+			if v, _ := cur.Attrib("id"); v == "b" {
+				par := cur.Parent
+				for cur.FirstChild != nil {
+					c := cur.FirstChild
+					cur.RemoveChild(c)
+					par.InsertBefore(c, cur)
+				}
+				cur.Remove()
+			}
+		},
+	}
+	trace := func(root *Node, op func(root, cur *Node), walk func(*Node, func(*Node) bool)) string {
+		var b strings.Builder
+		walk(root, func(n *Node) bool {
+			if n.Type == ElementNode {
+				v, _ := n.Attrib("id")
+				b.WriteString(v + " ")
+			}
+			op(root, n)
+			return true
+		})
+		return b.String() + "| " + OuterHTML(root)
+	}
+	for name, op := range ops {
+		want := trace(ParseString(src), op, refDescendants)
+		got := trace(ParseString(src), op, (*Node).Descendants)
+		if got != want {
+			t.Errorf("%s: Descendants\n got %s\nwant %s", name, got, want)
+		}
+		all := trace(ParseString(src), op, func(n *Node, fn func(*Node) bool) {
+			for d := range n.All() {
+				fn(d)
+			}
+		})
+		if all != want {
+			t.Errorf("%s: All\n got %s\nwant %s", name, all, want)
+		}
 	}
 }

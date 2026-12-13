@@ -242,8 +242,9 @@ func (n *Node) Clone(deep bool) *Node {
 
 // Descendants calls fn for every descendant of n in tree order. It does
 // not enter template contents. If fn returns false, the node's children
-// are skipped. fn may detach the node it is given; the walk then goes
-// on with that node's next sibling as it was before the call. Use
+// are skipped. fn may detach the node it is given; its children are
+// still visited (unless fn returns false), then the walk goes on with
+// its next sibling as it was before the call. Use
 // [Node.Find] or [Node.All] to stop early.
 func (n *Node) Descendants(fn func(*Node) bool) {
 	n.walk(func(c *Node) (bool, bool) { return fn(c), false })
@@ -267,7 +268,9 @@ func (n *Node) Find(match func(*Node) bool) *Node {
 // All returns an iterator over the descendants of n (not n itself) in
 // tree order, as [Node.Descendants] visits them; breaking out of the
 // loop stops the walk. It does not enter template contents. The loop
-// body may detach the node it is given, as with Descendants.
+// body may detach the node it is given: its children are still visited,
+// then the walk goes on with its next sibling as it was before the
+// call.
 //
 //	for d := range doc.All() {
 //		if d.IsHTML("body") {

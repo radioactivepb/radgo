@@ -101,8 +101,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
 		for _, g := range run.Glyphs {
-			if g.Font.isColorGlyph(g.ID) {
-				g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg)
+			if g.Font.isColorGlyph(g.ID) && g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
 				continue
 			}
 			r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
@@ -130,10 +129,19 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		if g.Font.isColorGlyph(g.ID) {
 			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24}
 			e := r.entry(k, fg)
-			if e.col == nil {
-				// Too big to cache: paint it in place.
-				g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg)
-			} else if img := e.col.img; img != nil {
+			switch {
+			case e.col == nil:
+				// Too big to cache: paint it in place, or its outline
+				// if it is over the colour budget.
+				if !g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
+					r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
+				}
+			case e.col.plain:
+				if e.mask != nil {
+					c.DrawMask(e.mask, int(px), int(py), paint)
+				}
+			case e.col.img != nil:
+				img := e.col.img
 				c.Save()
 				c.SetTransform(gfx.Identity)
 				c.DrawImage(img, gfx.Rect{X: px + float64(e.col.x), Y: py + float64(e.col.y), W: float64(img.W), H: float64(img.H)})
@@ -162,6 +170,11 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 			return ent
 		}
 		ent.col = col
+		if col.plain { // over the colour budget: the outline's mask
+			scale := float64(k.size) / 64 / k.font.upem
+			r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
+			ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+		}
 	} else {
 		scale := float64(k.size) / 64 / k.font.upem
 		r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)

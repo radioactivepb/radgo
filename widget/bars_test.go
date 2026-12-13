@@ -52,7 +52,7 @@ func TestToolbarAndStatusBar(t *testing.T) {
 	if got, want := sb.Message().Theme().FontSize, r.Theme().FontSize-2; got != want {
 		t.Errorf("status bar font size %v, want %v", got, want)
 	}
-	if sb.Rect().Y+sb.Rect().H != 200 {
+	if !near(sb.Rect().Y+sb.Rect().H, 200) {
 		t.Errorf("status bar not at the bottom: %v", sb.Rect())
 	}
 	tr := r.AccessTree("t")

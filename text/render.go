@@ -114,17 +114,18 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	}
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
-		px, py := math.Floor(p.X), math.Round(p.Y)
+		qx, qy := snapUnit(p.X), snapUnit(p.Y)
+		px, py := math.Floor(qx), math.Floor(qy+0.5)
 		var sub uint8
 		if size <= subpixelMax*64 {
-			q := math.Round((p.X - px) * 4)
+			q := math.Floor((qx-px)*4 + 0.5)
 			if q == 4 {
 				px++
 				q = 0
 			}
 			sub = uint8(q)
 		} else {
-			px = math.Round(p.X)
+			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
 			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24}
@@ -155,6 +156,17 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		}
 	}
 }
+
+// snapUnit rounds a device coordinate to 1/256 pixel before it is split
+// into a whole pixel and a subpixel offset. Without it a position that
+// is mathematically a tie (y.5 for the baseline, a quarter-pixel step
+// for x) falls either way with the last bits of float error, which
+// depend on the order the offsets were added in: the same text could
+// land a pixel apart at two scroll positions a whole number of pixels
+// apart, so a scrolled copy of it no longer matched a repaint (#87).
+// Ties then round up (floor of v+0.5), the same on both sides of zero,
+// so moving text by whole pixels moves its pixels by exactly as much.
+func snapUnit(v float64) float64 { return math.Round(v*256) / 256 }
 
 // entry returns the cached glyph for k, rasterizing it on a miss. A
 // colour glyph too big to cache comes back with col nil.

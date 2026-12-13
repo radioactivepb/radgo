@@ -12,6 +12,7 @@ import (
 	"git.radon.win/radon/radlib-go/doc/pdf"
 	"git.radon.win/radon/radlib-go/encoding/toml"
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -179,7 +180,7 @@ func (h *host) SetCursor(window.Cursor)   {}
 
 func newTestApp(t *testing.T, files map[string]string) (*App, string) {
 	t.Helper()
-	th, err := widget.NewTheme(widget.Light)
+	th, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -773,15 +774,15 @@ func TestMenuShortcutsPrimary(t *testing.T) {
 	if !press(b, window.KeyTab, window.ModCtrl) || press(b, window.KeyTab, window.ModSuper) {
 		t.Error("tab cycling must stay on Control")
 	}
+	// The labels are the platform's (macOS: symbols such as ⌃⇧⇥ and
+	// ⌃⇞, #82); window's tests check those, so take them from String.
+	label := func(s string) string { return window.MustParseShortcut(s).String() }
 	md := shortcutsMarkdown()
 	for _, want := range []string{
-		window.MustParseShortcut("Primary+Shift+N").String() + " | New folder",
-		"Ctrl+Shift+Tab, Ctrl+Page Up",
-		window.MustParseShortcut("Primary+\\").String() + " | Show or hide",
+		label("Primary+Shift+N") + " | New folder",
+		label("Ctrl+Shift+Tab") + ", " + label("Ctrl+Page Up") + " | Previous tab",
+		label("Primary+\\") + " | Show or hide",
 	} {
-		if window.ModPrimary == window.ModSuper {
-			want = strings.ReplaceAll(want, "Ctrl+Shift+Tab, Ctrl+Page Up", "⌃⇧Tab, ⌃Page Up")
-		}
 		if !strings.Contains(md, want) {
 			t.Errorf("shortcuts list lacks %q:\n%s", want, md)
 		}

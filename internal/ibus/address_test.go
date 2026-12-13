@@ -37,7 +37,7 @@ func TestAddressFile(t *testing.T) {
 		{"wayland wins", map[string]string{"HOME": "/h", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, id, "/h/.config/ibus/bus/abc123-unix-wayland-0"},
 		{"xdg config", map[string]string{"HOME": "/h", "XDG_CONFIG_HOME": "/c", "DISPLAY": ":0"}, id, "/c/ibus/bus/abc123-unix-0"},
 		{"dbus machine id first", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, both, "/h/.config/ibus/bus/first-unix-0"},
-		{"no machine id", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, nil, ""},
+		{"no machine id", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, nil, "/h/.config/ibus/bus/machine-id-unix-0"},
 		{"no home", map[string]string{"DISPLAY": ":0"}, id, ""},
 		{"socket path display", map[string]string{"HOME": "/h", "DISPLAY": "/tmp/x/sock"}, id, ""},
 	} {

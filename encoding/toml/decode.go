@@ -25,6 +25,12 @@ const (
 
 // Unmarshaler is implemented by types that decode themselves from a TOML
 // value. The value is one of the types Parse returns.
+//
+// An error from UnmarshalTOML is reported as a *DecodeError at the value's
+// position. A *DecodeError it returns keeps its Key and Msg; if its Line is
+// zero, the decoder returns a copy with Line and Column set and never
+// changes the returned value itself, so match it with errors.As rather
+// than by pointer.
 type Unmarshaler interface {
 	UnmarshalTOML(v any) error
 }
@@ -301,9 +307,13 @@ func wrapErr(path []string, err error) error {
 	}
 	if de, ok := err.(*DecodeError); ok {
 		// From an Unmarshaler: its Key is its own, but its position is
-		// that of the value it was given.
+		// that of the value it was given. Fill it in on a copy: the
+		// Unmarshaler may return the same value every time (a package
+		// variable), and other decodes may be using it concurrently.
 		if de.Line == 0 && de.path == nil {
-			de.path = &path
+			c := *de
+			c.path = &path
+			return &c
 		}
 		return err
 	}

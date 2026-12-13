@@ -148,3 +148,28 @@ func TestZeroKey(t *testing.T) {
 		t.Error("zero Key has a path")
 	}
 }
+
+func TestMetadataZero(t *testing.T) {
+	var zero Metadata
+	var nilMD *Metadata
+	for _, m := range []*Metadata{&zero, nilMD} {
+		if m.IsDefined() || m.IsDefined("a") || m.IsDefined("a", "b") {
+			t.Errorf("%v: IsDefined true", m)
+		}
+		if len(m.Keys()) != 0 || len(m.Undecoded()) != 0 {
+			t.Errorf("%v: has keys", m)
+		}
+	}
+}
+
+func TestDecodeMetadataMaxBytes(t *testing.T) {
+	var v map[string]any
+	_, err := NewDecoder(strings.NewReader("a = 1\nb = 2\n")).SetMaxBytes(4).DecodeMetadata(&v)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	md, err := NewDecoder(strings.NewReader("a = 1\n")).SetMaxBytes(6).DecodeMetadata(&v)
+	if err != nil || !md.IsDefined("a") {
+		t.Fatalf("at the limit: %v, %v", md, err)
+	}
+}

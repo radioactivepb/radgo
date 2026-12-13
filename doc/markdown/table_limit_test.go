@@ -66,6 +66,9 @@ func TestTablePaddingBounded(t *testing.T) {
 // stay in the table, the first row that does not ends it and starts a
 // paragraph, the budget is shared by every table in the document, and
 // rows with all their cells are never counted.
+const tbl1 = "<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n<th>c</th>\n</tr>\n</thead>\n<tbody>\n" +
+	"<tr>\n<td>x</td>\n<td></td>\n<td></td>\n</tr>\n</tbody>\n</table>\n"
+
 func TestTablePaddingLimit(t *testing.T) {
 	opt := GFM
 	opt.MaxPaddedCells = 4
@@ -92,5 +95,26 @@ func TestTablePaddingLimit(t *testing.T) {
 	doc := Parse([]byte(src), &opt)
 	if n := countKind(doc, TableRow); n != 9 {
 		t.Errorf("default limit: %d table rows, want 9", n)
+	}
+
+	// A negative value means no limit: all 2000 rows stay in the table.
+	opt.MaxPaddedCells = -1
+	doc = Parse(paddingBomb(50, 2000), &opt)
+	if n := countKind(doc, TableRow); n != 2001 {
+		t.Errorf("negative limit: %d table rows, want 2001", n)
+	}
+
+	// In a blockquote and a list item the over-budget row becomes a
+	// paragraph inside the container.
+	opt.MaxPaddedCells = 2
+	for _, c := range []struct{ name, src, want string }{
+		{"blockquote", "> | a | b | c |\n> |---|---|---|\n> | x |\n> | y |\n> more\n",
+			"<blockquote>\n" + tbl1 + "<p>| y |\nmore</p>\n</blockquote>\n"},
+		{"list", "- | a | b | c |\n  |---|---|---|\n  | x |\n  | y |\n- next\n",
+			"<ul>\n<li>\n" + tbl1 + "| y |</li>\n<li>next</li>\n</ul>\n"},
+	} {
+		if got := string(ToHTML([]byte(c.src), &opt)); got != c.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", c.name, got, c.want)
+		}
 	}
 }

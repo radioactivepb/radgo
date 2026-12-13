@@ -42,6 +42,16 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   (0.65 em size, 0.35 em up, 0.15 em down). A line grows to hold the moved text; carets, hit testing, selection,
   backgrounds and underlines follow. Markdown footnote references use it. The OpenType `sups`/`subs` features are
   not used: none of the test fonts has them, so that path could not be checked, and fonts often cover only digits.
+- Native macOS menu bar (#94, `feat/94-macos-menubar`): a `widget.MenuBar` goes into the system menu bar on macOS
+  (the Root syncs it through the new `window.Window.SetMenu`, `MenuItem`, `MenuEvent`) and takes no room in the
+  window; `MenuBar.InWindow` keeps it in the window. The application menu has About, Settings, Services, Hide,
+  Hide Others, Show All and Quit; `MenuItem.Role` (`window.MenuRoleAbout`, `MenuRoleSettings`, `MenuRoleQuit`) moves
+  an app's item there. The standard Edit (Emoji & Symbols) and Window menus stay, merged into the app's own Edit
+  and Window menus (`MenuBar.AddRoleMenu` with `window.MenuRoleEdit`/`Window`/`Help`, else the English titles); the
+  Help menu gets the help search. Shortcuts are shown as key equivalents (keypad keys excepted) but reach the focused
+  widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
+  items run on the UI goroutine. Other platforms unchanged.
+  Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

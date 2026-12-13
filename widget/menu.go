@@ -38,6 +38,11 @@ type MenuItem struct {
 	Separator bool
 	// Submenu opens to the side.
 	Submenu []*MenuItem
+	// Role marks an item the platform keeps a place for. In a MenuBar
+	// shown in the macOS menu bar (see MenuBar), items with a role move
+	// to the application menu: About, Settings and Quit items (see
+	// window.MenuRole). In menus drawn in the window it changes nothing.
+	Role window.MenuRole
 }
 
 // Sep returns a separator item.
@@ -657,16 +662,41 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 // edge, each menu hangs from the right edge of its title, submenus open
 // to the left, and Left and Right move along the titles in that order.
 //
+// On macOS the menus go into the system menu bar instead (the native
+// menu bar), after the application menu, while the bar's window is the
+// key window, and the bar takes no room in the window and draws nothing.
+// The Root keeps the native menus in step with the items: a change to
+// Label, Disabled, Checked, Shortcut, Role or the menus' items shows at
+// the next frame. Chosen items run their Action on the UI goroutine, as
+// in the window; items with a window.MenuRole move to the application
+// menu (put Settings… there with window.MenuRoleSettings), and the
+// standard items whose keys the app's items use give them up (see
+// window.Window.SetMenu). Shortcuts are shown the Mac way (Command-S for
+// "Primary+S") and work from the keyboard as in the window: the focused
+// widget and Root.OnKey see the keys first, so Command-C in a text field
+// copies even when an Edit menu item has "Primary+C". Mark a translated
+// Edit, Window or Help menu with AddRoleMenu. Icons are not shown.
+// While a modal layer (a dialog) is open the app's native items are
+// disabled, as menu bar shortcuts are. Only the first such bar of a Root
+// that is shown and is not InWindow goes native; the others stay in the
+// window. Elsewhere, and with InWindow, the bar is drawn in the window.
+//
 // Make one with NewMenuBar; the zero MenuBar is not usable.
 type MenuBar struct {
 	Base
+	// InWindow keeps the bar in the window on macOS too, instead of
+	// moving its menus into the system menu bar.
+	InWindow bool
+
 	titles []string
+	roles  []window.MenuRole // of each menu, for the native menu bar
 	menus  [][]*MenuItem
 	lays   []*text.Layout
 	x      []float64
 	open   int
 	hover  int
 	close  func()
+	native bool // the menus are in the system menu bar (Root.syncMenu)
 }
 
 // NewMenuBar returns an empty menu bar.
@@ -674,7 +704,19 @@ func NewMenuBar() *MenuBar { return &MenuBar{open: -1, hover: -1} }
 
 // AddMenu appends a menu and returns b.
 func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
+	return b.AddRoleMenu(window.MenuRoleNone, title, items...)
+}
+
+// AddRoleMenu appends a menu with a role and returns b. The role
+// (window.MenuRoleEdit, MenuRoleWindow or MenuRoleHelp) tells the macOS
+// menu bar which menu is the app's Edit, Window or Help menu whatever
+// its title, so a translated "Bearbeiten" menu gets the standard Edit
+// items; without one, menus titled "Edit", "Window" and "Help" are
+// taken to be those (see window.MenuRole). In the window the role
+// changes nothing.
+func (b *MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...*MenuItem) *MenuBar {
 	b.titles = append(b.titles, title)
+	b.roles = append(b.roles, role)
 	b.menus = append(b.menus, items)
 	b.lays = nil
 	b.Relayout()
@@ -684,8 +726,35 @@ func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
 // ThemeChanged drops the cached title layouts.
 func (b *MenuBar) ThemeChanged() { b.lays = nil }
 
-// Measure returns the size the MenuBar wants within c (Widget).
+// Attached makes the bar known to its Root, which shows it in the
+// system menu bar where there is one (Attacher).
+func (b *MenuBar) Attached() {
+	if r := b.Root(); r != nil {
+		r.addMenuBar(b)
+	}
+}
+
+// setNative moves the bar into the system menu bar (on) or back into
+// the window.
+func (b *MenuBar) setNative(on bool) {
+	if b.native == on {
+		return
+	}
+	if on && b.open >= 0 {
+		b.openMenu(-1)
+	}
+	b.native = on
+	b.hover = -1
+	b.Relayout()
+}
+
+// Measure returns the size the MenuBar wants within c (Widget): none
+// while its menus are in the system menu bar.
 func (b *MenuBar) Measure(c Constraints) Size {
+	if b.native {
+		b.x = b.x[:0]
+		return c.Clamp(Size{})
+	}
 	th := b.Theme()
 	if len(b.lays) != len(b.titles) {
 		b.lays = b.lays[:0]
@@ -705,6 +774,9 @@ func (b *MenuBar) Measure(c Constraints) Size {
 
 // Paint draws the MenuBar (Widget).
 func (b *MenuBar) Paint(p *Painter) {
+	if b.native {
+		return
+	}
 	th := p.Theme
 	p.Fill(b.Bounds(), th.Window)
 	p.Fill(gfx.Rect{Y: b.rect.H - 1, W: b.rect.W, H: 1}, th.Border)
@@ -768,7 +840,7 @@ func (b *MenuBar) openMenu(i int) {
 // Event handles an input event for the MenuBar and reports whether it used it (Widget).
 func (b *MenuBar) Event(e Event) bool {
 	pe, ok := e.(*PointerEvent)
-	if !ok {
+	if !ok || b.native {
 		return false
 	}
 	switch pe.Kind {

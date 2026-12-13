@@ -3967,6 +3967,13 @@ and tightened default limits to be noted here):
   (`DefaultMaxPaddedCells`) ends its table and becomes a paragraph; padding had no limit. `Options.MaxPaddedCells`
   raises it; negative means no limit.
 
+## v1.2.0
+
+- sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
+  results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
+  `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
+  binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 
 Goal: drawing a shape with clip C gives, inside C, exactly the pixels the

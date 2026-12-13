@@ -9,12 +9,14 @@ package ssh
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ClientConfig configures a client connection.
@@ -91,15 +93,67 @@ type Client struct {
 	globalCh chan []byte
 }
 
+// Dial connects to addr on the named network (such as "tcp") and calls
+// NewClientContext with addr as the host name for host key checking.
+// ctx bounds the connection and the handshake and authentication, not the
+// Client afterwards. On error the connection is closed.
+func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client, error) {
+	if err := checkConfig(cfg); err != nil {
+		return nil, err
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	c, err := NewClientContext(ctx, conn, addr, cfg)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// NewClientContext is NewClient with a context that bounds the handshake
+// and authentication. If ctx ends first it returns ctx.Err(); conn's
+// deadline has then been moved into the past, and the caller still owns
+// conn and should close it, as after any NewClient error. ctx does not
+// apply to the Client once it is returned.
+func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
+	if err := checkConfig(cfg); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	c, err := NewClient(conn, addr, cfg)
+	if !stop() {
+		// ctx ended during the handshake (or just after it).
+		if c != nil {
+			c.Close()
+		}
+		return nil, ctx.Err()
+	}
+	return c, err
+}
+
+func checkConfig(cfg *ClientConfig) error {
+	if cfg == nil {
+		return errors.New("ssh: nil ClientConfig")
+	}
+	if cfg.HostKeyCallback == nil {
+		return errors.New("ssh: ClientConfig.HostKeyCallback is required")
+	}
+	return nil
+}
+
 // NewClient performs the handshake and authentication over conn. addr is
 // the host name used for host key checking. cfg and its HostKeyCallback
 // are required; without them NewClient returns an error before any I/O.
 func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
-	if cfg == nil {
-		return nil, errors.New("ssh: nil ClientConfig")
-	}
-	if cfg.HostKeyCallback == nil {
-		return nil, errors.New("ssh: ClientConfig.HostKeyCallback is required")
+	if err := checkConfig(cfg); err != nil {
+		return nil, err
 	}
 	t := &transport{conn: conn, br: bufio.NewReaderSize(conn, 64<<10), cfg: cfg, host: addr, remote: conn.RemoteAddr()}
 	if err := t.handshake(); err != nil {
@@ -338,6 +392,7 @@ type Channel struct {
 	opened     bool
 	replies    chan bool
 	err        error
+	abandoned  bool // OpenSessionContext gave up waiting for the open reply
 }
 
 func (c *Client) fail(err error) {
@@ -443,9 +498,19 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 			return errors.New("ssh: malformed channel open confirmation")
 		}
 		ch.opened = true
+		if ch.abandoned && !ch.closed {
+			// Nobody holds this channel: close it again at once.
+			ch.closed = true
+			ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
+		}
 	case msgChannelOpenFailure:
 		code := r.u32()
 		ch.openErr = fmt.Errorf("ssh: channel open failed (%d): %s", code, r.str())
+		if ch.abandoned {
+			ch.c.mu.Lock()
+			delete(ch.c.chans, ch.local)
+			ch.c.mu.Unlock()
+		}
 	case msgChannelWindowAdjust:
 		if n := r.u32(); n > ^uint32(0)-ch.rwin {
 			ch.rwin = ^uint32(0)
@@ -507,6 +572,13 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 
 // OpenSession opens a "session" channel.
 func (c *Client) OpenSession() (*Channel, error) {
+	return c.OpenSessionContext(context.Background())
+}
+
+// OpenSessionContext is OpenSession with a context that can abort the
+// wait for the server's reply. If ctx ends first it returns ctx.Err(),
+// and a channel the server opens afterwards is closed again at once.
+func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error) {
 	c.mu.Lock()
 	if c.err != nil {
 		err := c.err
@@ -523,8 +595,9 @@ func (c *Client) OpenSession() (*Channel, error) {
 	}
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
-	for !ch.opened && ch.openErr == nil && ch.err == nil {
-		ch.cond.Wait()
+	if err := ch.waitCtx(ctx, func() bool { return ch.opened || ch.openErr != nil || ch.err != nil }); err != nil {
+		ch.abandoned = true
+		return nil, err
 	}
 	if ch.openErr != nil {
 		return nil, ch.openErr
@@ -532,11 +605,19 @@ func (c *Client) OpenSession() (*Channel, error) {
 	return ch, ch.err
 }
 
-func (ch *Channel) request(name string, payload []byte) error {
+func (ch *Channel) request(ctx context.Context, name string, payload []byte) error {
 	if err := ch.c.t.write(append(buf{msgChannelRequest}.u32(ch.remote).str(name).bool(true), payload...)); err != nil {
 		return err
 	}
-	ok := <-ch.replies
+	var ok bool
+	select {
+	case ok = <-ch.replies:
+	case <-ctx.Done():
+		// The request may or may not have started: the channel is in an
+		// unknown state, so close it.
+		ch.Close()
+		return ctx.Err()
+	}
 	if !ok {
 		ch.mu.Lock()
 		err := ch.err
@@ -550,30 +631,75 @@ func (ch *Channel) request(name string, payload []byte) error {
 }
 
 // Exec starts a command.
-func (ch *Channel) Exec(cmd string) error { return ch.request("exec", buf(nil).str(cmd)) }
+func (ch *Channel) Exec(cmd string) error { return ch.ExecContext(context.Background(), cmd) }
+
+// ExecContext is Exec with a context that can abort the wait for the
+// server's reply. If ctx ends first, the command may or may not have
+// started, so ExecContext closes the channel and returns ctx.Err().
+func (ch *Channel) ExecContext(ctx context.Context, cmd string) error {
+	return ch.request(ctx, "exec", buf(nil).str(cmd))
+}
 
 // Subsystem starts a subsystem such as "sftp".
-func (ch *Channel) Subsystem(name string) error { return ch.request("subsystem", buf(nil).str(name)) }
+func (ch *Channel) Subsystem(name string) error {
+	return ch.SubsystemContext(context.Background(), name)
+}
+
+// SubsystemContext is Subsystem with a context that can abort the wait
+// for the server's reply. If ctx ends first, SubsystemContext closes the
+// channel and returns ctx.Err(), as ExecContext does.
+func (ch *Channel) SubsystemContext(ctx context.Context, name string) error {
+	return ch.request(ctx, "subsystem", buf(nil).str(name))
+}
 
 // Read reads stdout.
-func (ch *Channel) Read(p []byte) (int, error) { return ch.read(p, false) }
+func (ch *Channel) Read(p []byte) (int, error) { return ch.read(context.Background(), p, false) }
+
+// ReadContext is Read with a context that can abort the wait for data.
+// If ctx ends first it returns 0 and ctx.Err(); no data is lost.
+func (ch *Channel) ReadContext(ctx context.Context, p []byte) (int, error) {
+	return ch.read(ctx, p, false)
+}
+
+// waitCtx waits on ch.cond until done reports true or ctx ends, and then
+// returns ctx.Err() if done is still false. ch.mu is held.
+func (ch *Channel) waitCtx(ctx context.Context, done func() bool) error {
+	if done() {
+		return nil
+	}
+	if ctx.Done() != nil {
+		stop := context.AfterFunc(ctx, func() {
+			ch.mu.Lock()
+			ch.cond.Broadcast()
+			ch.mu.Unlock()
+		})
+		defer stop()
+	}
+	for !done() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ch.cond.Wait()
+	}
+	return nil
+}
 
 // Stderr returns a reader for the extended (stderr) stream.
 func (ch *Channel) Stderr() io.Reader { return stderrReader{ch} }
 
 type stderrReader struct{ ch *Channel }
 
-func (s stderrReader) Read(p []byte) (int, error) { return s.ch.read(p, true) }
+func (s stderrReader) Read(p []byte) (int, error) { return s.ch.read(context.Background(), p, true) }
 
-func (ch *Channel) read(p []byte, stderr bool) (int, error) {
+func (ch *Channel) read(ctx context.Context, p []byte, stderr bool) (int, error) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	src := &ch.stdout
 	if stderr {
 		src = &ch.stderr
 	}
-	for len(*src) == 0 && !ch.eof && ch.err == nil {
-		ch.cond.Wait()
+	if err := ch.waitCtx(ctx, func() bool { return len(*src) > 0 || ch.eof || ch.err != nil }); err != nil {
+		return 0, err
 	}
 	if len(*src) == 0 {
 		if ch.eof {
@@ -592,11 +718,20 @@ func (ch *Channel) read(p []byte, stderr bool) (int, error) {
 
 // Write sends data on the channel, respecting the peer's window.
 func (ch *Channel) Write(p []byte) (int, error) {
+	return ch.WriteContext(context.Background(), p)
+}
+
+// WriteContext is Write with a context that can abort the wait for the
+// peer's window. If ctx ends first it returns the number of bytes sent
+// and ctx.Err(). A packet already being written to the connection is not
+// interrupted.
+func (ch *Channel) WriteContext(ctx context.Context, p []byte) (int, error) {
 	n := 0
 	for len(p) > 0 {
 		ch.mu.Lock()
-		for ch.rwin == 0 && ch.err == nil && !ch.closed {
-			ch.cond.Wait()
+		if err := ch.waitCtx(ctx, func() bool { return ch.rwin > 0 || ch.err != nil || ch.closed }); err != nil {
+			ch.mu.Unlock()
+			return n, err
 		}
 		if ch.err != nil || ch.closed {
 			err := ch.err
@@ -639,13 +774,19 @@ func (ch *Channel) Close() error {
 // Wait waits for the channel to close and returns the exit status (-1 if
 // none was sent).
 func (ch *Channel) Wait() (int, error) {
+	return ch.WaitContext(context.Background())
+}
+
+// WaitContext is Wait with a context that can abort the wait. If ctx
+// ends first it returns -1 and ctx.Err(); the channel stays open.
+func (ch *Channel) WaitContext(ctx context.Context) (int, error) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
-	for !ch.eof && ch.err == nil {
-		ch.cond.Wait()
+	if err := ch.waitCtx(ctx, func() bool { return ch.eof || ch.err != nil }); err != nil {
+		return -1, err
 	}
-	for !ch.exitSet && ch.err == nil && !ch.closed {
-		ch.cond.Wait()
+	if err := ch.waitCtx(ctx, func() bool { return ch.exitSet || ch.err != nil || ch.closed }); err != nil {
+		return -1, err
 	}
 	if !ch.exitSet {
 		return -1, ch.err

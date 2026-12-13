@@ -82,9 +82,9 @@ func TestFDSelectSearchMatchesScan(t *testing.T) {
 				sortedSeen++
 			}
 			for g := -1; g < 100; g++ {
-				want := fdSelectLookup(format, tc.sel, g, false)
+				want := oldFDSelectLookup(format, tc.sel, g)
 				if got := fdSelectLookup(format, tc.sel, g, sorted); got != want {
-					t.Fatalf("%s format %d %x glyph %d: %d, scan gives %d", tc.name, format, tc.sel, g, got, want)
+					t.Fatalf("%s format %d %x glyph %d: %d, old code gives %d", tc.name, format, tc.sel, g, got, want)
 				}
 			}
 		}
@@ -163,5 +163,97 @@ func BenchmarkFDSelect4(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		fdSelectLookup(4, sel, (i*7919)%(3*n), sorted)
+	}
+}
+
+// oldFDSelectLookup is fdSelectLookup as it was before #198, verbatim: a
+// linear scan with the original bounds. The tests compare against it.
+func oldFDSelectLookup(format int, fdsel data, g int) int {
+	switch format {
+	case 0:
+		if g < len(fdsel) {
+			return int(fdsel[g])
+		}
+	case 3:
+		n := int(fdsel.u16(0))
+		for i := 0; i < n; i++ {
+			first := int(fdsel.u16(2 + 3*i))
+			next := int(fdsel.u16(2 + 3*(i+1)))
+			if g >= first && g < next {
+				return int(fdsel.u8(4 + 3*i))
+			}
+		}
+	case 4: // CFF2: 32-bit range count and glyph IDs, 16-bit FD indexes
+		n := int(fdsel.u32(0))
+		for i := 0; i < n && 4+6*i+10 <= len(fdsel); i++ {
+			first := int(fdsel.u32(4 + 6*i))
+			next := int(fdsel.u32(4 + 6*(i+1)))
+			if g >= first && g < next {
+				return int(fdsel.u16(8 + 6*i))
+			}
+		}
+	}
+	return -1
+}
+
+// TestFDSelectRawBytesMatchOld compares fdSelectLookup with the old code
+// on random raw bytes, short and long, with small and huge range counts,
+// so that the bounds on truncated data are checked, not only well-formed
+// FDSelects.
+func TestFDSelectRawBytesMatchOld(t *testing.T) {
+	rng := rand.New(rand.NewSource(198))
+	iters := 10000
+	if testing.Short() {
+		iters = 2000
+	}
+	gs := []int{-1, 0, 1, 2, 3, 5, 8, 13, 100, 255, 256, 65535, 1 << 20, 1<<31 - 1}
+	for it := 0; it < iters; it++ {
+		sel := make([]byte, rng.Intn(40))
+		for i := range sel {
+			if rng.Intn(3) == 0 {
+				sel[i] = byte(rng.Intn(256))
+			} else {
+				sel[i] = byte(rng.Intn(4))
+			}
+		}
+		if len(sel) >= 4 && it%3 == 0 {
+			binary.BigEndian.PutUint32(sel, uint32(rng.Intn(8)))
+			if it%9 == 0 {
+				binary.BigEndian.PutUint32(sel, 0xFFFFFFFF)
+			}
+		}
+		for _, format := range []int{3, 4} {
+			sorted := fdSelectSorted(format, sel)
+			for _, g := range gs {
+				want := oldFDSelectLookup(format, sel, g)
+				if got := fdSelectLookup(format, sel, g, sorted); got != want {
+					t.Fatalf("format %d %x glyph %d: %d, old code gives %d", format, sel, g, got, want)
+				}
+				if got := fdSelectLookup(format, sel, g, false); got != want {
+					t.Fatalf("format %d %x glyph %d: scan %d, old code gives %d", format, sel, g, got, want)
+				}
+			}
+		}
+	}
+}
+
+// TestFDSelectFormat4RangeCount pins the number of format 4 ranges
+// fdSelectRanges reads to what the old loop condition
+// (4+6i+10 <= len) allowed, for every length. Lookups alone cannot tell
+// a bound that is too large: the extra range reads zeros and never
+// matches.
+func TestFDSelectFormat4RangeCount(t *testing.T) {
+	for _, count := range []uint32{0, 1, 2, 3, 7, 0xFFFF, 0x7FFFFFFF, 0xFFFFFFFF} {
+		for l := 4; l < 80; l++ {
+			sel := make([]byte, l)
+			binary.BigEndian.PutUint32(sel, count)
+			want := 0
+			for i := 0; i < int(count) && 4+6*i+10 <= l; i++ {
+				want++
+			}
+			if n, _, _, _, _ := fdSelectRanges(4, sel); max(n, 0) != want { // n < 0 on 386, the loop does not run
+				t.Errorf("count %d len %d: %d ranges, old loop reads %d", count, l, n, want)
+			}
+		}
 	}
 }

@@ -133,6 +133,59 @@ func TestExtentsCacheIdentical(t *testing.T) {
 	}
 }
 
+// TestExtentsPainterBudget (S1) compares extentsPainter with the uncached
+// painter clip by clip, with the budget set around the outline size, so a
+// partial read or a missing budget charge changes a clip or the budget.
+func TestExtentsPainterBudget(t *testing.T) {
+	f := hostileExtentsFont(t, 300, 3)
+	var o sfnt.Outline
+	if err := f.sf.LoadGlyph(2, &o); err != nil {
+		t.Fatal(err)
+	}
+	n := int64(len(o.Segments))
+	budgets := []int64{0, 1, 2, 150, n - 1, n, n + 1, n + 2, 2*n - 1, 2 * n, 2*n + 1, 400, 1000}
+	for _, budget := range budgets {
+		for _, seq := range [][]sfnt.GlyphID{{2}, {2, 3}, {3, 2, 4}, {4, 4, 4, 4}} {
+			var a extentsPainter
+			a.init(f)
+			a.budget = budget
+			var b uncachedPainter
+			b.init(nil)
+			b.sf = f.sf
+			b.budget = budget
+			for i, g := range seq {
+				a.PushClipGlyph(g)
+				b.PushClipGlyph(g)
+				if a.budget != b.budget {
+					t.Fatalf("budget %d seq %v step %d: budget %d, want %d", budget, seq, i, a.budget, b.budget)
+				}
+				if ac, bc := a.clips[len(a.clips)-1], b.clips[len(b.clips)-1]; ac != bc {
+					t.Fatalf("budget %d seq %v step %d: clip %v, want %v", budget, seq, i, ac, bc)
+				}
+			}
+		}
+	}
+}
+
+// TestExtentsResultCached (N1): a second Extents call is answered from
+// the result cache and reads no outline segments, even when the first
+// call ran out of budget (which re-reads a partial prefix).
+func TestExtentsResultCached(t *testing.T) {
+	f := hostileExtentsFont(t, 65535, 1) // the budget runs out
+	first, ok1 := f.Extents(1, nil)
+	n := f.segsWalked.Load()
+	if n == 0 {
+		t.Fatal("first call read no segments")
+	}
+	second, ok2 := f.Extents(1, nil)
+	if first != second || ok1 != ok2 {
+		t.Errorf("second call %v %v, first %v %v", second, ok2, first, ok1)
+	}
+	if m := f.segsWalked.Load(); m != n {
+		t.Errorf("second call read %d segments, want 0", m-n)
+	}
+}
+
 // TestExtentsConcurrent calls Extents from several goroutines (for -race).
 func TestExtentsConcurrent(t *testing.T) {
 	f := hostileExtentsFont(t, 50, 3)

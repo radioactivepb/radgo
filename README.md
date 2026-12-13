@@ -10,7 +10,7 @@ take as much as it needs: only the rasterizer (headless), a window with a
 framebuffer, text on top of both, or the widgets.
 
 Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
-wlroots desktops. macOS support is **experimental**: it ran on macOS 27
+wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, but later changes
 have not been run on a Mac yet, and its accessibility adapter
 (NSAccessibility) is tested in-process only, never with VoiceOver.
@@ -82,16 +82,18 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
+**Stable and experimental.** `platform/darwin` is the only Experimental package: it is outside the v1 compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](API.md), "Stability and experimental packages"). Every other package is **Stable**: from v1.0.0 it changes only in compatible ways until v2. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+
 | Package | Status | What it is |
 |---|---|---|
 | `gfx` | Working | Aliases of radlib-go's `image/gfx` (radui's rasterizer, moved there so other radlib packages can draw), so the two packages share one set of types. CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
-| `window` | Working on Wayland and macOS; Windows experimental | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
-| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
+| `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
+| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
-| `widget/syntax` | Working | Syntax highlighting for `TextArea` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
+| `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
@@ -253,6 +255,24 @@ root.SetContent(widget.Column(
 widget.Run(app, root) // or drive Root.Handle and Root.Frame from your own loop
 ```
 
+For one window, `widget.RunApp` does the same startup in one call and
+returns the first error; `build` gets the `Root`, so a Quit button can
+call `root.Close`:
+
+```go
+err := widget.RunApp(ctx, &widget.AppOptions{
+	Window: window.Options{Title: "hello", Width: 400, Height: 200},
+}, func(root *widget.Root) widget.Widget {
+	return widget.Column(
+		widget.NewLabel("Hello"),
+		widget.NewButton("Quit", root.Close), // asks OnClose first
+	).WithPadding(widget.Pad(16))
+})
+```
+
+`widget.MustTheme(widget.Dark)` is `NewTheme` for apps that cannot run
+without the system UI font: it panics with the error instead.
+
 A `Root` binds a widget tree to a window: it lays out, paints only when
 something changed (and then only the damaged part of the window, using
 the framebuffer's age), routes input (focus, hover, pointer capture, Tab
@@ -268,7 +288,16 @@ Control-S elsewhere, and the menu shows it the platform's way ("⌘S",
 and `Shortcut.Match` give apps that bind keys without a menu the same
 rules.
 `Root.FollowSystem` (on by default) switches the theme between light and
-dark and takes the accent colour as the desktop's settings change.
+dark and takes the accent colour as the desktop's settings change;
+turning it back on after choosing a theme by hand applies the desktop's
+current settings at the next frame, and `Root.SetFollowSystem(true)`
+applies them at once. While it is on, the desktop's light or dark
+preference wins over the scheme given to `NewTheme`; to keep a scheme
+of your own, `SetFollowSystem(false)` (or `AppOptions.NoFollowSystem`) and
+`SetTheme`.
+`Dialog.AddButton` and `Dialog.AddCancelButton` add buttons that close
+the dialog themselves (Cancel also on Escape), so a dialog needs no
+variable declared before its buttons.
 `Theme.ScrimBlur` (off by default) blurs the window behind modal
 dialogs; the blurred backdrop is cached while the dialog is open, so
 typing in the dialog does not blur again.
@@ -365,12 +394,17 @@ rich text and links, quotes, bulleted, numbered and task lists, code
 blocks, tables, rules, images and footnotes. Ticking a task box edits
 the source and reports it through `OnEdit`. It is a `DocView`, which
 renders any markup converted to `Block`s, with hooks for loading images
-(`LoadImage`), colouring code (`Highlight`) and replacing the widget for
-any block (`Custom`). `SourceBlock`, `SourceRect`, `BlockAt` and
-`SourceAt` map between source offsets and the view; with `TextArea`'s
-`TextRect`, `TextAt`, `ScrollTo` and the `OnScroll` hooks on `TextArea`
-and `ScrollView` they keep an editor and its preview scrolled in step
-(`apps/notes` does this):
+(`LoadImage`, or `LoadImageAsync` to fetch them in the background,
+with a context that is cancelled when the image's block goes away),
+colouring code (`Highlight`) and replacing the widget for any block
+(`Custom`). `HTMLBlocks` converts HTML parsed by `radlib-go/web/html`
+(a safe, bounded subset, such as a feed item) into `Block`s; when one
+of its limits cuts the content short it also returns an error wrapping
+`widget.ErrTooLarge`, with the blocks converted so far.
+`SourceBlock`, `SourceRect`, `BlockAt` and `SourceAt` map between source
+offsets and the view; with `TextArea`'s `TextRect`, `TextAt`, `ScrollTo`
+and the `OnScroll` hooks on `TextArea` and `ScrollView` they keep an
+editor and its preview scrolled in step (`apps/notes` does this):
 
 ```go
 preview := widget.NewMarkdownView(note)
@@ -398,6 +432,24 @@ editor.SetStyler(widget.CombineStylers(hl, sc))
 editor.ContextMenu = func() []*widget.MenuItem { return append(sc.Menu(editor, saveWord), editor.EditMenu()...) }
 preview.Highlight = syntax.CodeBlocks(nil, themes.ForMode(dark))
 root.OnThemeChange = func(t *widget.Theme) { /* switch the syntax theme */ }
+```
+
+For source code, `CodeEditor` keeps its text in a `radlib-go/text/buffer`
+piece table and lays out only the lines in view, so files of a hundred
+thousand lines open and scroll at once. It has a line-number gutter,
+monospace tab stops, Tab/Shift+Tab indenting, Enter that keeps the
+indentation, undo, selection, the clipboard and input methods. A
+`syntax.Highlighter` is a `LazyStyler`: the editor has it tokenize only
+up to the lines in view, catching up between frames; it keeps its own
+copy of the text. Folding, a minimap, language-server features and
+multiple cursors are not part of it.
+
+```go
+code := widget.NewCodeEditor()
+code.UseTabs = true
+code.SetText(src)
+code.SetStyler(syntax.New(grammars.ForFile("main.go", ""), themes.ForMode(dark)))
+code.OnChange = func() { dirty = true } // code.Buffer().WriteTo(f) to save
 ```
 
 An `Icon` is any `func(p *Painter, r gfx.Rect, c gfx.Color)`, so the
@@ -650,6 +702,7 @@ go run ./examples/demo                 # window, events and drawing
 go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
+go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is
@@ -679,6 +732,7 @@ useful under a headless compositor.
   (NSAccessibility) is experimental: tested in-process, never run with
   VoiceOver (see Accessibility below). Content is not redrawn during a
   live resize or window move.
+- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by Josh's decision (DECISIONS.md 2026-12-12). Keys come from the core keyboard mapping (keys with mixed levels can map wrong); only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
@@ -686,8 +740,9 @@ useful under a headless compositor.
   `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
   window), there is no drag and drop, the input method shows its own
   composition window instead of inline preedit, there is no primary
-  selection outside the app and no accessibility, and content is not
-  redrawn during a live resize or move. PLAN.md "Windows backend" has
+  selection outside the app and no accessibility. Content is redrawn during a live resize or move
+  (the windows run on their own UI thread); this has not yet been run on
+  real Windows. PLAN.md "Windows backend" has
   the plan.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
@@ -769,9 +824,22 @@ RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window ./widget
 ```
 
 `a11y` has a hermetic D-Bus test against a fake registry, and
-`TestPyatspi`, which runs the real at-spi bus launcher and registry and
-reads the app through libatspi as Orca does (it needs at-spi2-core and
-python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi).
+`TestPyatspi`, which runs the real AT-SPI registry and reads the app
+through libatspi as Orca does (it needs at-spi2-core and
+python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi; it
+skips when no registry can be started).
+
+Tests never reach the desktop session. Every package whose tests can
+reach D-Bus runs them under `internal/testutil.IsolatedMain` (no
+session or system bus, display, accessibility bus or IBus daemon of the
+user's; `RADUI_E2E` keeps `DISPLAY` and `WAYLAND_DISPLAY` for the
+end-to-end tests), and tests that need a bus start a private one with
+`testutil.StartBus`, which activates no services. A guard test in
+`internal/testutil` checks both.
+
+Widget, app and example tests use the fonts bundled in
+`internal/testfont` (subsets of Inter and DejaVu), never the
+machine's, so sizes, positions and pixels are the same everywhere.
 
 The `gfx/pdfcanvas` text tests skip when the machine lacks a font they
 need (any system font, or a fallback font for CJK or Hebrew). Set
@@ -792,7 +860,7 @@ repaint.
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Glyph ids, clusters, advances and mark offsets match HarfBuzz for Latin ligatures, Arabic joining and lam-alef, pointed Hebrew and stacked marks (`testdata/shape.py`); carets step evenly through ligatures. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
-| `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. On macOS 27 (`RADUI_E2E=1`), frames through IOSurface layer contents, synthesized keys and text, Command-W, mouse, the close button, title, resize, the clipboard (saved and restored), appearance, nested popups, an aborted open panel, input method calls (marked text, commits, the caret rectangle) and a drop through a stand-in NSDraggingInfo; `RADUI_E2E_DIALOG=1` adds a save panel a person accepts. Typing with dead keys and the Character Viewer, and real drags, were checked by hand. |
+| `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. On macOS 27 (`RADUI_E2E=1`), frames through IOSurface layer contents, synthesized keys and text, Command-W, mouse, the close button, title, resize, the clipboard (saved and restored), appearance, nested popups, an aborted open panel, input method calls (marked text, commits, the caret rectangle) and a drop through a stand-in NSDraggingInfo; `RADUI_E2E_DIALOG=1` adds a save panel a person accepts. Typing with dead keys and the Character Viewer, and real drags, were checked by hand. X11: a fake X server (internal/x11/x11test) and, with `RADUI_E2E=1 DISPLAY=…`, Xvfb end to end; IBus against a fake daemon. |
 | `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. Partial repaints match a full repaint pixel for pixel with one, two and three rotating buffers at scales 1, 1.25, 1.5, 1.75 and 2, for scripted steps and for random changes and random regions, and on screen under sway. |
 | `a11y` | A fake AT-SPI registry on a private bus (every interface, events for each kind of change), and the real at-spi2 registry read through pyatspi. The widget gallery was walked and driven with pyatspi too. |
 
@@ -809,8 +877,9 @@ after a while and `Poll` waits forever. Setting `CSD_PNG=out.png` or
 `TEXT_PNG=out.png` makes the decoration and text tests write what they
 drew.
 
-The two bundled test fonts in `text/testdata` are small subsets of DejaVu
-Sans and Inter, with their licences beside them.
+The bundled test fonts in `text/testdata` and `internal/testfont/testdata`
+are small subsets of DejaVu Sans and Inter, with their licences beside
+them.
 
 ## Regenerating data
 

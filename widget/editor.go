@@ -27,6 +27,10 @@ type editor struct {
 	// IME composition shown at the caret, not yet part of the text.
 	preedit       string
 	preeditCursor int
+	// held is the preedit Root took when the composition ended (see
+	// holdPreedit), until Root delivers it as a commit. Replacing the
+	// text (SetText) clears it, so the commit is dropped.
+	held string
 
 	undo, redo []edit
 	coalesce   time.Time // typing within a moment merges into one undo step
@@ -41,6 +45,7 @@ type editor struct {
 	pcache  paraCache
 	layText string
 	layW    float64
+	layRTL  bool // laid out for a right-to-left owner
 	layOK   bool
 
 	blinkOn   bool
@@ -162,8 +167,20 @@ func (ed *editor) face() *text.Face {
 // one line).
 func (ed *editor) layout(w float64) *paraLayout {
 	s := ed.displayText()
-	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w {
+	rtl := ed.owner.rtl()
+	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w && ed.layRTL == rtl {
 		return ed.lay
+	}
+	ed.pcache.neutral = neutralLTR
+	if rtl {
+		// A field holds one value, often a number ("-5", a phone
+		// number): keep text with no letters left to right, as HTML's
+		// dir=auto does. A text area is running text whose number or
+		// empty lines belong to the right-to-left document.
+		ed.pcache.neutral = neutralRTLEmpty
+		if ed.multiline {
+			ed.pcache.neutral = neutralRTLAll
+		}
 	}
 	o := text.Options{Align: text.AlignLeft}
 	if ed.multiline && w < Inf {
@@ -171,7 +188,7 @@ func (ed *editor) layout(w float64) *paraLayout {
 		o.Align = text.AlignStart // right-to-left paragraphs sit at the right
 	}
 	ed.lay = ed.pcache.layout(ed.face(), s, o, ed.paraStyle())
-	ed.layText, ed.layW, ed.layOK = s, w, true
+	ed.layText, ed.layW, ed.layOK, ed.layRTL = s, w, true, rtl
 	return ed.lay
 }
 
@@ -343,7 +360,7 @@ func (ed *editor) setText(s string) {
 	ed.textChanged(0, old, s)
 	ed.caret, ed.anchor = len(s), len(s)
 	ed.undo, ed.redo = nil, nil
-	ed.preedit = ""
+	ed.preedit, ed.held = "", ""
 	ed.changed()
 }
 
@@ -687,7 +704,7 @@ func (ed *editor) typed(s string) bool {
 	if !ed.multiline && strings.ContainsAny(s, "\r\n") {
 		return false
 	}
-	ed.preedit = ""
+	ed.preedit, ed.held = "", ""
 	ed.insert(s, kindType)
 	return true
 }
@@ -798,7 +815,11 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 	}
 	if ed.text == "" && ed.preedit == "" && placeholder != "" {
 		pl := ed.face().Layout(placeholder, text.Options{Align: text.AlignLeft})
-		p.DrawLayout(pl, x, y, t.TextMuted)
+		px := x
+		if ed.owner.rtl() && (!ed.multiline || ed.layW < Inf) { // not an unwrapped TextArea, which starts at the left
+			px = x + l.Width - pl.Width // at the start, the right
+		}
+		p.DrawLayout(pl, px, y, t.TextMuted)
 	} else {
 		l.draw(p, x, y, col, top, bottom)
 	}
@@ -892,8 +913,13 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 		}
 	}
 	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
-		// The newline itself: a sliver at the line end.
-		p.Fill(gfx.Rect{X: x + ln.X + ln.Width, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
+		// The newline itself: a sliver at the line end, past any
+		// trailing white space (issue #83).
+		end := ln.X + ln.Width
+		if !ln.RTL {
+			end, _, _ = ed.lay.Caret(ln.End - 1)
+		}
+		p.Fill(gfx.Rect{X: x + end, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
 	}
 }
 
@@ -978,4 +1004,30 @@ func (ed *editor) tabKey(outdent bool) {
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
 	}
+}
+
+// holdPreedit returns the preedit the editor shows and remembers it as
+// held, for Root.endComposition. The preedit stays on screen. With no
+// preedit shown it keeps the held one: a TextField clears its preedit
+// when it loses the focus, so a second focus loss in the same event
+// must not forget the commit still queued from the first (#62 review
+// 6157 S1).
+func (ed *editor) holdPreedit() string {
+	if ed.preedit != "" {
+		ed.held = ed.preedit
+	}
+	return ed.preedit
+}
+
+// heldIs reports whether pre is still the held preedit, and forgets it
+// if so. It is false once the text was replaced (SetText: a List row
+// bound to another row, a form cleared) or the user typed since the
+// composition ended: the field no longer shows that composition, so
+// committing it would insert text the user does not see there.
+func (ed *editor) heldIs(pre string) bool {
+	if pre == "" || ed.held != pre {
+		return false
+	}
+	ed.held = ""
+	return true
 }

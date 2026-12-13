@@ -21,13 +21,12 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radui-go/internal/testutil"
 )
 
 const (
@@ -38,37 +37,19 @@ const (
 	contextIface = "org.freedesktop.IBus.InputContext"
 )
 
-// StartBus starts a dbus-daemon on a socket in a t.TempDir and returns
-// its address. It skips the test when dbus-daemon is not installed. The
-// daemon is killed when the test ends; nothing is left behind.
-// DBUS_SESSION_BUS_ADDRESS is pointed at it, so the portal path finds it.
+// StartBus starts a private bus for the test (testutil.StartBus) and
+// returns its address. DBUS_SESSION_BUS_ADDRESS is pointed at it, so
+// the portal path finds it, and the rest of the session is cut off
+// (testutil.IsolateSession). It skips the test when dbus-daemon is not
+// installed. The bus activates no services: with the stock session
+// configuration, a call to org.freedesktop.IBus after the fake had gone
+// started the machine's real ibus-daemon on the test bus (#87,
+// TestNonSessionBus). The daemon is stopped when the test ends; nothing
+// is left behind.
 func StartBus(t testing.TB) string {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "bus")
-	d := exec.Command("dbus-daemon", "--session", "--nofork", "--nopidfile", "--address=unix:path="+sock)
-	// Anything the daemon writes stays in dir.
-	d.Env = append(os.Environ(), "HOME="+dir, "XDG_CACHE_HOME="+filepath.Join(dir, "cache"),
-		"XDG_CONFIG_HOME="+filepath.Join(dir, "config"), "XDG_DATA_HOME="+filepath.Join(dir, "data"))
-	if err := d.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Process.Kill(); d.Wait() })
-	addr := "unix:path=" + sock
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
-	for i := 0; ; i++ {
-		if c, err := dbus.DialAddr("unix", sock); err == nil {
-			c.Close()
-			return addr
-		}
-		if i == 250 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	return os.Getenv(testutil.SessionBusEnv)
 }
 
 // Call is one method call the fake received.

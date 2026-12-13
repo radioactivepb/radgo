@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"runtime"
 	"sync"
 	"time"
 	"unicode/utf16"
@@ -18,9 +17,23 @@ import (
 
 // The Windows backend: one process-wide window class whose window
 // procedure (a syscall.NewCallback, which can't be freed) dispatches to
-// the window registered for each HWND. NewApp locks its goroutine to the
-// OS thread, since Windows delivers a window's messages on the thread
-// that created it.
+// the window registered for each HWND.
+//
+// Threads: each App's windows live on a UI thread of their own (see
+// uiThread), not on the app's goroutine. Windows delivers a window's
+// messages on the thread that created it, and every Win32 call the
+// backend makes runs there: the App's methods reach it through winApp
+// and winWin, which hand each call to the UI thread and wait for it, so
+// the app's goroutine and the UI thread never run at the same time.
+// This is what lets the app draw during a live resize or move: Windows
+// then runs its own modal loop inside DispatchMessage, on the UI thread.
+// WM_ENTERSIZEMOVE starts a timer; on each WM_TIMER and WM_SIZE in that
+// loop, when the app is waiting in Poll and has events or a frame due,
+// the UI thread answers the wait (modalTick) and serves the app's calls
+// (Framebuffer, Present) from inside the window procedure until the app
+// polls again, then returns to the modal loop. WM_EXITSIZEMOVE stops
+// the timer. WM_PAINT shows the last frame and fills any part of the
+// window it doesn't cover with the colour of the frame's corner.
 //
 // Frames are drawn into a top-down 32-bit DIB section per window (the
 // same premultiplied BGRA layout as gfx.Surface, so the Surface aliases
@@ -28,20 +41,27 @@ import (
 // only when given. Present paces frames with a timer at the monitor's
 // refresh rate.
 //
-// Known limits: while the user drags a window edge or the title bar,
-// Windows runs its own modal loop inside DispatchMessage, so the app
-// does not draw until the mouse is released (WM_PAINT shows the last
-// frame). Popups are not native windows yet (NewPopup returns
-// ErrNoPopups, so widget draws menus inside the window), input methods
-// use the system's default composition window, and drag and drop is not
-// supported.
+// Known limits: during a live resize the app draws at the modal loop's
+// timer rate (the monitor's refresh rate, at most about 100 Hz), and the
+// app's code runs while Windows is inside the drag, so an app that takes
+// long over a frame makes the drag stutter. Other modal loops (the
+// system menu, window menus) still stop drawing until they end. Popups
+// are not native windows yet (NewPopup returns ErrNoPopups, so widget
+// draws menus inside the window), input methods use the system's
+// default composition window, and drag and drop is not supported.
 
-func newBackend(a *App) (backend, error) { return newWin32(a) }
+func newBackend(a *App) (backend, error) {
+	b, err := newWin32(a)
+	if err != nil {
+		return nil, err
+	}
+	return winApp{b}, nil
+}
 
 const (
 	className  = "RaduiWindow"
 	msgWake    = win32.WM_APP + 1
-	frameTimer = 1
+	modalTimer = 1 // drives the app during a live resize or move
 )
 
 var (
@@ -89,6 +109,10 @@ type winBackend struct {
 	keysDown []keyDown
 	surr     uint16 // pending high surrogate of WM_CHAR
 	closed   bool
+
+	ui    *uiThread
+	modal int  // windows inside a size/move modal loop
+	com   bool // the UI thread holds a COM apartment (comInit)
 }
 
 type keyDown struct {
@@ -99,8 +123,20 @@ type keyDown struct {
 // msgWindow handles the message-only window's messages.
 type msgWindow struct{ b *winBackend }
 
+// newWin32 starts the UI thread and makes the backend on it.
 func newWin32(a *App) (*winBackend, error) {
-	runtime.LockOSThread()
+	ui := newUIThread()
+	var b *winBackend
+	var err error
+	ui.call(func() { b, err = setupWin32(a, ui) })
+	if err != nil {
+		ui.stop(func() {})
+		return nil, err
+	}
+	return b, nil
+}
+
+func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	procOnce.Do(func() {
 		// Per-monitor DPI (v2 scales the non-client area too); failure
 		// means an older Windows or a manifest that already chose.
@@ -123,13 +159,15 @@ func newWin32(a *App) (*winBackend, error) {
 	if procErr != nil {
 		return nil, procErr
 	}
-	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}}
+	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}, ui: ui}
+	ui.pump = b.pump
 	creating = &msgWindow{b}
 	h, err := win32.CreateWindowEx(0, className, "", 0, 0, 0, 0, 0, win32.HWND(win32.HWND_MESSAGE), 0, b.inst, 0)
 	creating = nil
 	if err != nil {
 		return nil, fmt.Errorf("window: message window: %w", err)
 	}
+	b.com = comInit() // for the file dialogs (#86); failure only makes them slower
 	b.msgWin = h
 	return b, nil
 }
@@ -137,6 +175,7 @@ func newWin32(a *App) (*winBackend, error) {
 func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	switch msg {
 	case msgWake:
+		m.b.modalTick() // App.Post during a live resize
 		return 0, true
 	case win32.WM_SETTINGCHANGE:
 		if m.b.desk != nil {
@@ -157,58 +196,75 @@ func (b *winBackend) close() {
 		b.windows[0].close()
 	}
 	win32.DestroyWindow(b.msgWin)
+	if b.com {
+		b.com = false
+		comUninit()
+	}
 }
 
-// wait drains the thread's message queue, then waits for more messages,
-// the timeout or the next frame a window waits for.
-func (b *winBackend) wait(timeout time.Duration) error {
-	var deadline time.Time
-	if timeout > 0 {
-		deadline = time.Now().Add(timeout)
-	}
+// pump runs on the UI thread for the app's wait (b.ui.wait): it drains
+// the thread's message queue, then waits for more messages, the wait's
+// timeout or the next frame a window waits for. A modal loop inside
+// DispatchMessage may answer the wait and take a newer one (modalTick);
+// pump then goes on for that one.
+func (b *winBackend) pump() error {
 	var m win32.Msg
 	for {
-		for win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
+		for !b.ui.quit && win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
 			if m.Message == win32.WM_QUIT {
 				continue
 			}
 			win32.TranslateMessage(&m)
 			win32.DispatchMessage(&m)
 		}
-		b.app.takePosted() // App.Post's wake-up only ends the wait if the events are queued
-		now := time.Now()
-		next := time.Duration(-1)
-		for _, ww := range b.windows {
-			if !ww.frameWait {
-				continue
-			}
-			if !now.Before(ww.nextFrame) {
-				ww.frameWait = false
-				ww.w.frameReady = true
-			} else if d := ww.nextFrame.Sub(now); next < 0 || d < next {
-				next = d
-			}
-		}
-		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+		if b.ui.quit {
 			return nil
 		}
-		limit := timeout
-		if timeout > 0 {
-			limit = time.Until(deadline)
-			if limit <= 0 {
-				return nil
-			}
-		}
-		if next >= 0 && (limit < 0 || next < limit) {
-			limit = next
+		next, ok := b.ready()
+		if ok {
+			return nil
 		}
 		ms := uint32(win32.INFINITE)
-		if limit >= 0 {
-			ms = uint32(min(limit.Milliseconds()+1, math.MaxInt32))
+		if next >= 0 {
+			ms = uint32(min(next.Milliseconds()+1, math.MaxInt32))
 		}
 		if _, err := win32.MsgWaitForMultipleObjectsEx(nil, ms, win32.QS_ALLINPUT, win32.MWMO_INPUTAVAILABLE); err != nil {
 			return fmt.Errorf("window: wait: %w", err)
 		}
+	}
+}
+
+// ready marks the windows whose next frame is due and reports whether
+// the app's wait should be answered now; if not, next is how long until
+// it should be at the latest (negative: no limit).
+func (b *winBackend) ready() (next time.Duration, ok bool) {
+	b.app.takePosted() // App.Post's wake-up only ends the wait if the events are queued
+	now := time.Now()
+	next = b.ui.wait.left(now)
+	for _, ww := range b.windows {
+		if !ww.frameWait {
+			continue
+		}
+		if !now.Before(ww.nextFrame) {
+			ww.frameWait = false
+			ww.w.frameReady = true
+		} else if d := ww.nextFrame.Sub(now); next < 0 || d < next {
+			next = d
+		}
+	}
+	ok = b.ui.wait.expired(now) || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0
+	return next, ok
+}
+
+// modalTick runs on the UI thread inside a size/move modal loop: when
+// the app is waiting and its wait is ready, it lets the app run until it
+// polls again (uiThread.yield).
+func (b *winBackend) modalTick() {
+	if b.modal == 0 || !b.ui.waiting {
+		return
+	}
+	if _, ok := b.ready(); ok {
+		b.ui.yield()
 	}
 }
 
@@ -243,9 +299,10 @@ type winWindow struct {
 	savedStyle uint32
 	savedPlace win32.WindowPlacement
 	destroyed  bool
+	sizeMove   bool // inside a size/move modal loop
 }
 
-func (b *winBackend) newWindow(w *Window, o Options) (windowBackend, error) {
+func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, interval: time.Second / 60}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
@@ -329,6 +386,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		b.app.push(CloseEvent{w})
 		return 0, true
 	case win32.WM_DESTROY:
+		ww.endSizeMove()
 		ww.destroyed = true
 		return 0, true
 	case win32.WM_ERASEBKGND:
@@ -336,15 +394,30 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 	case win32.WM_PAINT:
 		var ps win32.PaintStruct
 		dc := win32.BeginPaint(h, &ps)
-		if ww.presented && ww.memDC != 0 {
-			win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
-		}
+		ww.paint(dc)
 		win32.EndPaint(h, &ps)
 		w.frameReady = true
 		return 0, true
 	case win32.WM_SIZE:
 		ww.sync()
+		b.modalTick() // so the app draws the new size before it is painted
 		return 0, true
+	case win32.WM_ENTERSIZEMOVE:
+		if !ww.sizeMove {
+			ww.sizeMove = true
+			b.modal++
+			ms := uint32(max(ww.interval.Milliseconds(), 1))
+			_ = win32.SetTimer(h, modalTimer, ms) // without it the app draws only on WM_SIZE
+		}
+		return 0, true
+	case win32.WM_EXITSIZEMOVE:
+		ww.endSizeMove()
+		return 0, true
+	case win32.WM_TIMER:
+		if wp == modalTimer {
+			b.modalTick()
+			return 0, true
+		}
 	case win32.WM_GETMINMAXINFO:
 		ww.minMax(win32.FromLParam[win32.MinMaxInfo](lp))
 		return 0, true
@@ -467,6 +540,41 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		}
 	}
 	return 0, false
+}
+
+func (ww *winWindow) endSizeMove() {
+	if ww.sizeMove {
+		ww.sizeMove = false
+		ww.b.modal--
+		_ = win32.KillTimer(ww.hwnd, modalTimer)
+	}
+}
+
+// paint shows the last frame presented, for WM_PAINT. Where the window
+// is larger than that frame (it grew and the app has not drawn the new
+// size yet), the rest is filled with the colour of the frame's bottom
+// right pixel rather than left black.
+func (ww *winWindow) paint(dc win32.HDC) {
+	if !ww.presented || ww.memDC == 0 || ww.surf == nil {
+		return
+	}
+	win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
+	rc, err := win32.GetClientRect(ww.hwnd)
+	if err != nil {
+		return
+	}
+	rs := uncovered(ww.fbW, ww.fbH, int(rc.Width()), int(rc.Height()))
+	if len(rs) == 0 {
+		return
+	}
+	brush, err := win32.CreateSolidBrush(edgeColor(ww.surf))
+	if err != nil {
+		return
+	}
+	for _, r := range rs {
+		fillRect(dc, &win32.Rect{Left: int32(r[0]), Top: int32(r[1]), Right: int32(r[2]), Bottom: int32(r[3])}, brush)
+	}
+	win32.DeleteObject(win32.HGDIOBJ(brush))
 }
 
 func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {

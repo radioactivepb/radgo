@@ -15,6 +15,10 @@ var (
 
 // KeysymFromRune returns the keysym for a character: the Latin-1 or legacy
 // keysym when one exists, otherwise the Unicode keysym 0x01000000+r.
+// Legacy keysyms whose character keysymdef.h calls approximate (Rune still
+// maps them) are never returned, as in libxkbcommon's xkb_utf32_to_keysym:
+// KeysymFromRune('─') is 0x9f1 (horizlinescan5), not 0x8a3, and
+// KeysymFromRune('•') is 0x1002022, not 0xae6.
 func KeysymFromRune(r rune) uint32 {
 	if (r >= 0x20 && r <= 0x7e) || (r >= 0xa0 && r <= 0xff) {
 		return uint32(r)
@@ -22,6 +26,9 @@ func KeysymFromRune(r rune) uint32 {
 	runeKeysymOnce.Do(func() {
 		m := make(map[rune]uint32, len(keysymRune))
 		for k, v := range keysymRune {
+			if keysymApprox[k] {
+				continue
+			}
 			if old, ok := m[v]; !ok || k < old {
 				m[v] = k
 			}

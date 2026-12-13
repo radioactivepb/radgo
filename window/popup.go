@@ -22,7 +22,47 @@ const (
 	PopupRight
 	// PopupLeft puts it left of the anchor, top edges lined up.
 	PopupLeft
+	// PopupBelowAlignRight puts it under the anchor with their right
+	// edges lined up: PopupBelow for a right-to-left layout, such as a
+	// menu bar's menu in an Arabic or Hebrew window. It flips above.
+	PopupBelowAlignRight
+	// PopupAboveAlignRight puts it over the anchor, right edges lined
+	// up. It flips below.
+	PopupAboveAlignRight
 )
+
+// Mirror returns the side a popup takes in a right-to-left layout:
+// Right and Left swap, and Below and Above line up right edges instead
+// of left ones (and back).
+func (s PopupSide) Mirror() PopupSide {
+	switch s {
+	case PopupBelow:
+		return PopupBelowAlignRight
+	case PopupAbove:
+		return PopupAboveAlignRight
+	case PopupRight:
+		return PopupLeft
+	case PopupLeft:
+		return PopupRight
+	case PopupBelowAlignRight:
+		return PopupBelow
+	case PopupAboveAlignRight:
+		return PopupAbove
+	}
+	return s
+}
+
+// vertical reports whether the popup opens below or above its anchor.
+func (s PopupSide) vertical() bool {
+	return s == PopupBelow || s == PopupAbove || s == PopupBelowAlignRight || s == PopupAboveAlignRight
+}
+
+// below reports whether the popup opens below its anchor.
+func (s PopupSide) below() bool { return s == PopupBelow || s == PopupBelowAlignRight }
+
+// alignRight reports whether the popup lines up with the anchor's right
+// edge (or, for PopupLeft, attaches to its left edge from the right).
+func (s PopupSide) alignRight() bool { return s == PopupBelowAlignRight || s == PopupAboveAlignRight }
 
 // PopupOptions place a popup window. All coordinates are logical units
 // in the content area of the popup's top-level window, also for popups
@@ -145,11 +185,14 @@ func (e MoveEvent) Target() *Window { return e.Window }
 func PlacePopup(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect) (x, y float64) {
 	sx0, sy0, sx1, sy1 := screen.X, screen.Y, screen.X+screen.W, screen.Y+screen.H
 	switch side {
-	case PopupBelow, PopupAbove:
+	case PopupBelow, PopupAbove, PopupBelowAlignRight, PopupAboveAlignRight:
 		x = anchor.X
+		if side.alignRight() {
+			x = anchor.X + anchor.W - w
+		}
 		below, above := anchor.Y+anchor.H, anchor.Y-h
 		y = below
-		if side == PopupAbove {
+		if !side.below() {
 			y = above
 		}
 		if y < sy0 || y+h > sy1 { // flip if the other side fits

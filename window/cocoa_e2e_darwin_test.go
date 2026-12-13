@@ -512,6 +512,138 @@ func TestCocoaIMEE2E(t *testing.T) {
 	})
 }
 
+// TestCocoaPasswordE2E checks that a Password spec keeps the input
+// method out (issue #61): marked text is ignored, keys are typed with the
+// layout, the context allows only Roman sources, and secure event input
+// is held only while the field has the keyboard.
+func TestCocoaPasswordE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "password", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(255, 255, 255, 255))
+		w.Present()
+		pump(a, 300*time.Millisecond)
+		if !w.Focused() {
+			t.Log("window did not become key; skipping")
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		b := cw.b
+		secureOn := func() bool { return ffi.Call(darwin.Func("IsSecureEventInputEnabled"))&0xff != 0 }
+		pw := TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16, Password: true}
+
+		// A composition carried into the password field is dropped.
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("にほ"), uint64(2), uint64(0), uint64(nsNotFound), uint64(0))
+		pump(a, 100*time.Millisecond)
+		w.EnableTextInput(pw)
+		if cw.view.SendBool("hasMarkedText") {
+			t.Error("marked text survived the switch to a password field")
+		}
+		if im, ok := find[IMEEvent](pump(a, 100*time.Millisecond)); !ok || im.Preedit != "" || im.Commit != "" {
+			t.Errorf("switch to password: IME event %+v, %v", im, ok)
+		}
+		if !b.secure.on || !secureOn() {
+			t.Errorf("secure input: held %v, system %v; want both on", b.secure.on, secureOn())
+		}
+		locales := cw.view.Send("inputContext").Send("allowedInputSourceLocales")
+		if locales == 0 || locales.SendUint("count") != 1 {
+			t.Errorf("allowed input source locales %v", locales)
+		}
+
+		// Typing gives KeyEvent and TextEvent without the input method.
+		num := int(cw.win.SendUint("windowNumber"))
+		postKey(num, true, 0, 0, "a")
+		postKey(num, false, 0, 0, "a")
+		evs := pump(a, 200*time.Millisecond)
+		if te, ok := find[TextEvent](evs); !ok || te.Text != "a" {
+			t.Errorf("password key: text %+v, %v (events %v)", te, ok, evs)
+		}
+		// An input method's marked text is ignored; inserted text is typed.
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("x"), uint64(1), uint64(0), uint64(nsNotFound), uint64(0))
+		evs = pump(a, 100*time.Millisecond)
+		if im, ok := find[IMEEvent](evs); ok {
+			t.Errorf("marked text in a password field sent %+v", im)
+		}
+		if cw.view.SendBool("hasMarkedText") {
+			t.Error("hasMarkedText is YES in a password field")
+		}
+		cw.view.Send("insertText:replacementRange:", darwin.String("b"), uint64(nsNotFound), uint64(0))
+		if te, ok := find[TextEvent](pump(a, 100*time.Millisecond)); !ok || te.Text != "b" {
+			t.Errorf("inserted text: %+v, %v", te, ok)
+		}
+
+		// Caret updates resend the spec without a second Enable.
+		pw.CaretX = 20
+		w.EnableTextInput(pw)
+		// A plain spec releases secure input and the locale limit.
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		if b.secure.on {
+			t.Error("secure input held after the spec lost Password")
+		}
+		if l := cw.view.Send("inputContext").Send("allowedInputSourceLocales"); l != 0 {
+			t.Errorf("allowed input source locales still %v", l)
+		}
+		// Leaving the password field selects the input source the user
+		// had before it (#61, desktop-testing check 82). Needs a
+		// non-Roman input method (Japanese, Pinyin) in Input Sources;
+		// without one there is nothing to restore and this is skipped.
+		ictx := cw.view.Send("inputContext")
+		orig := ictx.Send("selectedKeyboardInputSource").GoString()
+		im := ""
+		if srcs := ictx.Send("keyboardInputSources"); srcs != 0 {
+			for i := uint64(0); i < srcs.SendUint("count"); i++ {
+				if id := srcs.Send("objectAtIndex:", i).GoString(); strings.Contains(id, ".inputmethod.") {
+					im = id
+					break
+				}
+			}
+		}
+		if im == "" {
+			t.Log("no input method in Input Sources; source restore not checked")
+		} else {
+			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(im))
+			pump(a, 100*time.Millisecond)
+			w.EnableTextInput(pw)
+			pump(a, 100*time.Millisecond)
+			inPw := ictx.Send("selectedKeyboardInputSource").GoString()
+			if inPw == im {
+				t.Errorf("password field kept input method %s selected", im)
+			}
+			w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+			pump(a, 100*time.Millisecond)
+			if got := ictx.Send("selectedKeyboardInputSource").GoString(); got != im {
+				t.Errorf("after the password field: input source %s, want %s back (in the field: %s)", got, im, inPw)
+			}
+			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(orig))
+		}
+		w.EnableTextInput(pw)
+		w.DisableTextInput()
+		if b.secure.on {
+			t.Error("secure input held after DisableTextInput")
+		}
+		w.EnableTextInput(pw)
+		w.Close()
+		if b.secure.on {
+			t.Error("secure input held after the window closed")
+		}
+		pump(a, 100*time.Millisecond)
+		if secureOn() {
+			t.Log("IsSecureEventInputEnabled still reports on: another process may hold it")
+		}
+	})
+}
+
 // TestCocoaDropE2E drives the content view's NSDraggingDestination
 // methods with a stand-in for AppKit's NSDraggingInfo, as AppKit does
 // during a drag from another app.
@@ -632,6 +764,124 @@ func TestCocoaDropE2E(t *testing.T) {
 			t.Errorf("leave: %+v, %v", lv, ok)
 		}
 		drag.Release()
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}
+
+func TestCocoaMenuE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "radui menu e2e", Width: 320, Height: 240})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		pump(a, 300*time.Millisecond)
+		cmd := func(k Key) Shortcut { return Shortcut{Mods: ModSuper, Key: k} }
+		menus := []MenuItem{{Label: "File", Submenu: []MenuItem{
+			{Label: "New", ID: 1, Shortcut: cmd(KeyN)},
+			{Label: "Off", ID: 2, Shortcut: cmd(KeyD), Disabled: true},
+			{Label: "Wrap", ID: 4, Checked: true},
+			{Label: "Quit", ID: 3, Role: MenuRoleQuit},
+		}}}
+		if !w.SetMenu(menus) {
+			t.Error("SetMenu reported no native menu bar")
+			return
+		}
+		bar := cw.b.nsapp.Send("mainMenu")
+		if n := bar.SendUint("numberOfItems"); n != 4 { // app, File, Edit, Window
+			t.Errorf("%d menus in the bar", n)
+		}
+		file := bar.Send("itemAtIndex:", 1).Send("submenu")
+		if got := file.Send("title").GoString(); got != "File" {
+			t.Errorf("second menu %q", got)
+		}
+		item := func(i int) darwin.ID { return file.Send("itemAtIndex:", i) }
+		if k := item(0).Send("keyEquivalent").GoString(); k != "n" {
+			t.Errorf("New key equivalent %q", k)
+		}
+		if item(1).SendBool("isEnabled") {
+			t.Error("disabled item enabled")
+		}
+		if item(2).SendUint("state") != 1 {
+			t.Error("checked item not on")
+		}
+		file.Send("performActionForItemAtIndex:", 0)
+		if e, ok := find[MenuEvent](pump(a, 200*time.Millisecond)); !ok || e.ID != 1 || e.Window != w {
+			t.Errorf("clicked New: %+v, %v", e, ok)
+		}
+
+		// State changes update the shown items in place.
+		old := item(1)
+		menus[0].Submenu[1].Disabled = false
+		w.SetMenu(menus)
+		if item(1) != old || !item(1).SendBool("isEnabled") {
+			t.Error("enable did not update the item in place")
+		}
+
+		// A native file dialog disables the app's items, Quit and Close
+		// included, and gives them back their own state afterwards.
+		cw.b.menus.setModal(true)
+		appMenu := bar.Send("itemAtIndex:", 0).Send("submenu")
+		quit := appMenu.Send("itemAtIndex:", appMenu.SendUint("numberOfItems")-1)
+		if item(0).SendBool("isEnabled") || quit.SendBool("isEnabled") {
+			t.Error("modal: app item or Quit still enabled")
+		}
+		menus[0].Submenu[1].Disabled = true
+		w.SetMenu(menus)
+		cw.b.menus.setModal(false)
+		if !item(0).SendBool("isEnabled") || item(1).SendBool("isEnabled") || !quit.SendBool("isEnabled") {
+			t.Error("after modal: states not restored")
+		}
+
+		num := int(cw.win.SendUint("windowNumber"))
+		if w.Focused() {
+			// The app items' key equivalents are only shown: the keys
+			// arrive as KeyEvents, so a focused widget sees them first
+			// (issue #94 review, finding 1), and choose nothing.
+			postKey(num, true, 0x2D, darwin.FlagCommand, "n") // N
+			postKey(num, false, 0x2D, darwin.FlagCommand, "n")
+			evs := pump(a, 200*time.Millisecond)
+			if e, ok := find[MenuEvent](evs); ok {
+				t.Errorf("Command-N chose the menu item: %+v", e)
+			}
+			if k, ok := find[KeyEvent](evs); !ok || k.Key != KeyN || !k.Pressed || k.Mods&^ModCapsLock != ModSuper {
+				t.Errorf("Command-N: key event %+v, %v", k, ok)
+			}
+			// The Quit role item has no Shortcut, so it gets Command-Q,
+			// which chooses it natively: a MenuEvent, no CloseEvent.
+			postKey(num, true, 0x0C, darwin.FlagCommand, "q") // Q
+			postKey(num, false, 0x0C, darwin.FlagCommand, "q")
+			evs = pump(a, 200*time.Millisecond)
+			if e, ok := find[MenuEvent](evs); !ok || e.ID != 3 {
+				t.Errorf("Command-Q: %+v, %v", e, ok)
+			}
+			if _, ok := find[CloseEvent](evs); ok {
+				t.Error("Command-Q with a Quit item closed the window")
+			}
+			// A standard item's key equivalent still works natively:
+			// Command-W (no app item has it) closes through the menu.
+			postKey(num, true, 0x0D, darwin.FlagCommand, "w")
+			postKey(num, false, 0x0D, darwin.FlagCommand, "w")
+			if c, ok := find[CloseEvent](pump(a, 200*time.Millisecond)); !ok || c.Window != w {
+				t.Errorf("Command-W: close event %v", ok)
+			}
+		} else {
+			t.Log("window did not become key; key equivalents skipped")
+		}
+
+		w.SetMenu(nil)
+		if n := cw.b.nsapp.Send("mainMenu").SendUint("numberOfItems"); n != 3 {
+			t.Errorf("after SetMenu(nil): %d menus", n)
+		}
 		w.Close()
 		pump(a, 100*time.Millisecond)
 	})

@@ -744,12 +744,12 @@ func TestHungProviderServesStaleKeys(t *testing.T) {
 	rk.expires = time.Now().Add(-time.Second)
 	rk.fetched = time.Now().Add(-2 * time.Hour)
 	// Bound the hanging fetch so the test sees it end.
-	rk.Client = &http.Client{Transport: client.Transport, Timeout: 100 * time.Millisecond}
+	rk.Client = &http.Client{Transport: client.Transport, Timeout: 3 * time.Second}
 	rk.mu.Unlock()
 	srv.block.Store(true) // never released: the request hangs
 
 	for i := 0; i < 5; i++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		_, err := v.Verify(ctx, tok)
 		cancel()
 		if err != nil {

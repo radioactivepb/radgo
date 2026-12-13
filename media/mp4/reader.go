@@ -4,19 +4,44 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"time"
 
 	"git.radon.win/radon/radlib-go/media"
 )
 
-// Limits on what the reader loads into memory.
+// Default limits on what a Reader loads into memory, used when the
+// matching ReaderOptions field is zero.
 const (
-	maxMoov    = 256 << 20
-	maxMoof    = 64 << 20
-	maxSample  = 256 << 20
-	maxSamples = 1 << 26 // per track
+	DefaultMaxHeader   = 256 << 20 // bytes of the moov box
+	DefaultMaxFragment = 64 << 20  // bytes of one moof box
+	DefaultMaxPacket   = 256 << 20 // bytes of one sample
+	DefaultMaxSamples  = 1 << 26   // samples in one track
 )
+
+// ReaderOptions bounds what a Reader loads into memory. A nil
+// *ReaderOptions or a zero field means the default; a negative field
+// means no limit (as far as an int can count on the platform), for
+// trusted input only. Going over a limit gives an error wrapping
+// ErrTooLarge, which also matches media.ErrTooLarge.
+type ReaderOptions struct {
+	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
+	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
+	MaxPacket   int64 // bytes of one sample; zero means DefaultMaxPacket
+	MaxSamples  int   // samples in one track; zero means DefaultMaxSamples
+}
+
+// limit resolves an option: zero is def, negative is no limit.
+func limit[T int | int64](v, def T) T {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return T(math.MaxInt)
+	}
+	return v
+}
 
 // Reader demultiplexes an MP4 file.
 type Reader struct {
@@ -38,6 +63,9 @@ type Reader struct {
 	scanDone   bool
 	moofStart  int64
 	pending    []sampleRef // streaming: samples of the current fragment
+
+	maxMoov, maxMoof, maxSample int64 // resolved ReaderOptions
+	maxSamples                  int
 }
 
 type trackState struct {
@@ -52,6 +80,7 @@ type trackState struct {
 	defDesc, defDur, defSize, defFlags uint32
 	fragDTS                            int64 // decode time at the end of the last fragment
 	codec                              string
+	maxSamples                         int // per track; zero means DefaultMaxSamples
 }
 
 type sample struct {
@@ -73,7 +102,23 @@ type sampleRef struct {
 // and Seek works; with a plain io.Reader the file must be fragmented or
 // have its moov first.
 func NewReader(r io.Reader) (*Reader, error) {
-	rd := &Reader{r: r, size: -1, byID: map[uint32]*trackState{}}
+	return NewReaderOptions(r, nil)
+}
+
+// NewReaderOptions is NewReader with limits on what the Reader loads
+// into memory; nil means the defaults, as for NewReader. The limits
+// apply from the first box.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
+	var o ReaderOptions
+	if opt != nil {
+		o = *opt
+	}
+	rd := &Reader{r: r, size: -1, byID: map[uint32]*trackState{},
+		maxMoov:    limit(o.MaxHeader, DefaultMaxHeader),
+		maxMoof:    limit(o.MaxFragment, DefaultMaxFragment),
+		maxSample:  limit(o.MaxPacket, DefaultMaxPacket),
+		maxSamples: limit(o.MaxSamples, DefaultMaxSamples),
+	}
 	if rs, ok := r.(io.ReadSeeker); ok {
 		if cur, err := rs.Seek(0, io.SeekCurrent); err == nil && cur == 0 {
 			rd.rs = rs
@@ -110,7 +155,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 				}
 			}
 		case "moov":
-			p, err := rd.payload(b, maxMoov)
+			p, err := rd.payload(b, rd.maxMoov)
 			if err != nil {
 				return nil, err
 			}
@@ -310,7 +355,7 @@ func (rd *Reader) parseMoov(p []byte) error {
 func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 	cs, _ := children(p)
 	t := &media.Track{Default: true}
-	ts := &trackState{}
+	ts := &trackState{maxSamples: rd.maxSamples}
 	if tk := find(cs, "tkhd"); tk != nil {
 		r := bits{b: tk}
 		v, flags := r.fullBox()
@@ -474,6 +519,14 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 	}
 }
 
+// sampleCap is the most samples the track may hold.
+func (ts *trackState) sampleCap() int {
+	if ts.maxSamples == 0 {
+		return DefaultMaxSamples
+	}
+	return ts.maxSamples
+}
+
 // parseStbl expands the sample tables.
 func (ts *trackState) parseStbl(ss []child, limit int) error {
 	// Sample sizes.
@@ -485,7 +538,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r.fullBox()
 		fixed = r.u32()
 		count = int(r.u32())
-		if count > maxSamples || count < 0 {
+		if count > ts.sampleCap() || count < 0 {
 			return ErrTooLarge
 		}
 		if fixed > 0 && count > limit {
@@ -505,7 +558,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r.fullBox()
 		field := r.u32() & 0xff
 		count = int(r.u32())
-		if count < 0 || count > maxSamples || (field != 4 && field != 8 && field != 16) || int64(r.left())*8 < int64(count)*int64(field) {
+		if count < 0 || count > ts.sampleCap() || (field != 4 && field != 8 && field != 16) || int64(r.left())*8 < int64(count)*int64(field) {
 			return ErrFormat
 		}
 		sizes = make([]uint32, count)
@@ -659,7 +712,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 // has at least one byte in the file.
 func (rd *Reader) sampleLimit() int {
 	if rd.size >= 0 {
-		return int(min(rd.size, maxSamples))
+		return int(min(rd.size, int64(rd.maxSamples)))
 	}
 	return 1 << 22
 }
@@ -676,7 +729,7 @@ func (rd *Reader) loadAllFragments() error {
 			return err
 		}
 		if b.typ == "moof" {
-			p, err := rd.payload(b, maxMoof)
+			p, err := rd.payload(b, rd.maxMoof)
 			if err != nil {
 				if err == io.ErrUnexpectedEOF {
 					return nil
@@ -752,7 +805,7 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 			r := bits{b: tc.data}
 			v, tf := r.fullBox()
 			n := int(r.u32())
-			if len(ts.samples)+n > maxSamples {
+			if n > ts.sampleCap()-len(ts.samples) {
 				return ErrTooLarge
 			}
 			if tf&1 != 0 {
@@ -846,7 +899,7 @@ func (rd *Reader) ReadPacket() (media.Packet, error) {
 		ref := rd.samples[rd.next]
 		rd.next++
 		s := ref.t.samples[ref.i]
-		if s.size > maxSample {
+		if int64(s.size) > rd.maxSample {
 			return media.Packet{}, ErrTooLarge
 		}
 		if rd.size >= 0 && s.off+int64(s.size) > rd.size {
@@ -895,7 +948,7 @@ func (rd *Reader) readStream() (media.Packet, error) {
 			if err := rd.skipTo(s.off); err != nil {
 				return media.Packet{}, eofOK(err)
 			}
-			if s.size > maxSample {
+			if int64(s.size) > rd.maxSample {
 				return media.Packet{}, ErrTooLarge
 			}
 			data := make([]byte, s.size)
@@ -935,7 +988,7 @@ func (rd *Reader) readStream() (media.Packet, error) {
 }
 
 func (rd *Reader) streamMoof(b box) error {
-	p, err := rd.payload(b, maxMoof)
+	p, err := rd.payload(b, rd.maxMoof)
 	if err != nil {
 		return err
 	}

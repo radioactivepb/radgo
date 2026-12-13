@@ -17,6 +17,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/media"
 )
 
 // Header type flags.
@@ -38,7 +41,7 @@ var (
 	ErrFormat  = errors.New("ogg: malformed page")
 	// ErrTooLarge is wrapped by the error for a packet over
 	// Reader.MaxPacket.
-	ErrTooLarge = errors.New("ogg: packet too large")
+	ErrTooLarge = errs.Kind("ogg: packet too large", media.ErrTooLarge)
 )
 
 // Page is one Ogg page.

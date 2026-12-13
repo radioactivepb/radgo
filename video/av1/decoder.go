@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+
+	"git.radon.win/radon/radlib-go/media"
 )
 
 // Frame is one decoded, shown frame. Samples are stored in uint16 for every
@@ -43,6 +45,16 @@ type Frame struct {
 	MatrixCoefficients      int
 	FullRange               bool
 	ChromaSamplePosition    int
+
+	// Color holds the same colour description (ITU-T H.273 code points)
+	// and BitDepth in the form media.Track.Color uses, so a frame can be
+	// compared with, or converted using, its container track's colour.
+	// As in media.ColorInfo, zero means unspecified: the sequence
+	// header's 2 (unspecified) for primaries, transfer or matrix is
+	// reported here as 0. A Matrix of 0 is therefore either unspecified
+	// or Identity (H.273 code point 0, as used for sRGB); the fields above
+	// keep the exact code points.
+	Color media.ColorInfo
 
 	FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
 	Existing  bool // output by show_existing_frame
@@ -502,6 +514,13 @@ func (d *Decoder) output(pic *picture, w, h, rw, rh, frameType int, existing boo
 		ChromaSamplePosition:    s.ChromaSamplePosition,
 		FrameType:               frameType,
 		Existing:                existing,
+		Color: media.ColorInfo{
+			Primaries: unspecifiedZero(s.ColorPrimaries),
+			Transfer:  unspecifiedZero(s.TransferCharacteristics),
+			Matrix:    unspecifiedZero(s.MatrixCoefficients),
+			FullRange: s.FullRange,
+			BitDepth:  pic.bitDepth,
+		},
 	}
 	f.YStride = w
 	f.Y = copyPlane(&pic.planes[0], w, h)
@@ -527,3 +546,12 @@ func copyPlane(p *planeBuf, w, h int) []uint16 {
 }
 
 var errNoFrame = errors.New("av1: no frame decoded")
+
+// unspecifiedZero maps the H.273 "unspecified" code point (2, the same
+// for primaries, transfer and matrix) to 0, media.ColorInfo's unspecified.
+func unspecifiedZero(v int) int {
+	if v == cpUnspecified {
+		return 0
+	}
+	return v
+}

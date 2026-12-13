@@ -645,9 +645,11 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 // in the window; items with a window.MenuRole move to the application
 // menu (put Settings… there with window.MenuRoleSettings), and the
 // standard items whose keys the app's items use give them up (see
-// window.Window.SetMenu). Shortcuts are shown and bound the Mac way
-// (Command-S for "Primary+S"); one that can't be a native key equivalent
-// still works from the keyboard as in the window. Icons are not shown.
+// window.Window.SetMenu). Shortcuts are shown the Mac way (Command-S for
+// "Primary+S") and work from the keyboard as in the window: the focused
+// widget and Root.OnKey see the keys first, so Command-C in a text field
+// copies even when an Edit menu item has "Primary+C". Mark a translated
+// Edit, Window or Help menu with AddRoleMenu. Icons are not shown.
 // While a modal layer (a dialog) is open the app's native items are
 // disabled, as menu bar shortcuts are. Only the first such bar of a Root
 // that is shown and is not InWindow goes native; the others stay in the
@@ -661,6 +663,7 @@ type MenuBar struct {
 	InWindow bool
 
 	titles []string
+	roles  []window.MenuRole // of each menu, for the native menu bar
 	menus  [][]*MenuItem
 	lays   []*text.Layout
 	x      []float64
@@ -675,7 +678,19 @@ func NewMenuBar() *MenuBar { return &MenuBar{open: -1, hover: -1} }
 
 // AddMenu appends a menu and returns b.
 func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
+	return b.AddRoleMenu(window.MenuRoleNone, title, items...)
+}
+
+// AddRoleMenu appends a menu with a role and returns b. The role
+// (window.MenuRoleEdit, MenuRoleWindow or MenuRoleHelp) tells the macOS
+// menu bar which menu is the app's Edit, Window or Help menu whatever
+// its title, so a translated "Bearbeiten" menu gets the standard Edit
+// items; without one, menus titled "Edit", "Window" and "Help" are
+// taken to be those (see window.MenuRole). In the window the role
+// changes nothing.
+func (b *MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...*MenuItem) *MenuBar {
 	b.titles = append(b.titles, title)
+	b.roles = append(b.roles, role)
 	b.menus = append(b.menus, items)
 	b.lays = nil
 	b.Relayout()

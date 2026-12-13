@@ -17,11 +17,12 @@ type menuHost interface {
 // nativeMenuState is the Root's bookkeeping for the MenuBar shown in
 // the system menu bar.
 type nativeMenuState struct {
-	bars   []*MenuBar        // attached menu bars, in attach order
-	bar    *MenuBar          // the one shown natively, or nil
-	sent   []window.MenuItem // what the host was given last
-	ids    []*MenuItem       // the items by MenuEvent ID - 1
-	noHost bool              // the host has no native menu bar
+	bars   []*MenuBar                 // attached menu bars, in attach order
+	bar    *MenuBar                   // the one shown natively, or nil
+	sent   []window.MenuItem          // what the host was given last
+	ids    []*MenuItem                // the items by MenuEvent ID - 1
+	noHost bool                       // the host has no native menu bar
+	scs    map[string]window.Shortcut // parsed MenuItem.Shortcut strings (shortcut)
 }
 
 func (r *Root) addMenuBar(b *MenuBar) {
@@ -67,6 +68,9 @@ func (r *Root) nativeCandidate() (bar *MenuBar, disabled bool) {
 // they changed since it last did, and moves bars between the window and
 // the system menu bar. Frame calls it, so changes to the items made in
 // event handlers, timers and posted functions show at the next frame.
+// While nothing changed it only compares the items with what it sent,
+// without allocating: Frame runs for every input event and animation
+// frame.
 func (r *Root) syncMenu() {
 	m := &r.menus
 	h, ok := r.host.(menuHost)
@@ -85,7 +89,11 @@ func (r *Root) syncMenu() {
 		}
 		return
 	}
-	desc, ids := nativeMenus(bar.titles, bar.menus, disabled || r.modalOpen())
+	off := disabled || r.modalOpen()
+	if bar == m.bar && m.sent != nil && m.same(bar, off) {
+		return
+	}
+	desc, ids := nativeMenus(bar.titles, bar.roles, bar.menus, off, m.shortcut)
 	m.ids = ids
 	if bar == m.bar && reflect.DeepEqual(desc, m.sent) {
 		return
@@ -110,6 +118,99 @@ func (r *Root) syncMenu() {
 	m.sent = desc
 }
 
+// maxShortcutCache bounds nativeMenuState.scs; an app that keeps making
+// new shortcut strings only costs a parse each.
+const maxShortcutCache = 256
+
+// shortcut returns s parsed, the zero Shortcut for none or a bad one,
+// from a cache: the same strings are parsed again and again.
+func (m *nativeMenuState) shortcut(s string) window.Shortcut {
+	if s == "" {
+		return window.Shortcut{}
+	}
+	if sc, ok := m.scs[s]; ok {
+		return sc
+	}
+	sc, err := window.ParseShortcut(s)
+	if err != nil {
+		sc = window.Shortcut{}
+	}
+	if m.scs == nil || len(m.scs) >= maxShortcutCache {
+		m.scs = map[string]window.Shortcut{}
+	}
+	m.scs[s] = sc
+	return sc
+}
+
+// same reports whether nativeMenus would describe bar's menus (with
+// every item disabled when off) as m.sent, with the same items behind
+// the IDs in m.ids, without building the description.
+func (m *nativeMenuState) same(bar *MenuBar, off bool) bool {
+	n, ids := 0, 0
+	for i, title := range bar.titles {
+		if i >= len(bar.menus) {
+			break
+		}
+		if n >= len(m.sent) {
+			return false
+		}
+		top := &m.sent[n]
+		n++
+		var role window.MenuRole
+		if i < len(bar.roles) {
+			role = bar.roles[i]
+		}
+		if top.Label != title || top.Role != role || top.ID != 0 || top.Disabled || top.Checked ||
+			top.Separator || top.Shortcut != (window.Shortcut{}) {
+			return false
+		}
+		if !m.sameItems(bar.menus[i], top.Submenu, off, &ids) {
+			return false
+		}
+	}
+	return n == len(m.sent) && ids == len(m.ids)
+}
+
+// sameItems is same for one menu's items; id counts the IDs so far
+// (nativeMenus numbers them depth first across the whole bar, so it
+// continues from the menus before).
+func (m *nativeMenuState) sameItems(items []*MenuItem, sent []window.MenuItem, off bool, id *int) bool {
+	k := 0
+	for _, it := range items {
+		if it == nil {
+			continue
+		}
+		if k >= len(sent) {
+			return false
+		}
+		n := &sent[k]
+		k++
+		if it.Separator {
+			if !n.Separator {
+				return false
+			}
+			continue
+		}
+		if n.Separator || n.Label != it.Label || n.Disabled != (it.Disabled || off) || n.Role != it.Role {
+			return false
+		}
+		if len(it.Submenu) > 0 {
+			if n.ID != 0 || !m.sameItems(it.Submenu, n.Submenu, off, id) {
+				return false
+			}
+			continue
+		}
+		if len(n.Submenu) != 0 || *id >= len(m.ids) || m.ids[*id] != it {
+			return false
+		}
+		*id++
+		if n.ID != *id || n.Checked != (it.Checked != nil && *it.Checked) || n.Shortcut != m.shortcut(it.Shortcut) {
+			return false
+		}
+	}
+	return k == len(sent)
+}
+
 // menuChosen runs the action of the native menu item e names and
 // reports whether e was for the Root's native menus.
 func (r *Root) menuChosen(e window.MenuEvent) bool {
@@ -129,10 +230,12 @@ func (r *Root) menuChosen(e window.MenuEvent) bool {
 	return true
 }
 
-// nativeMenus describes a menu bar's menus (titles[i] opening menus[i])
-// as native menus. Every item that can be chosen gets the next MenuEvent
-// ID, from 1; ids[ID-1] is the item. off disables every item.
-func nativeMenus(titles []string, menus [][]*MenuItem, off bool) (desc []window.MenuItem, ids []*MenuItem) {
+// nativeMenus describes a menu bar's menus (titles[i] opening menus[i],
+// with roles[i] if there is one) as native menus. Every item that can be
+// chosen gets the next MenuEvent ID, from 1; ids[ID-1] is the item. off
+// disables every item. parse turns Shortcut strings into Shortcuts.
+func nativeMenus(titles []string, roles []window.MenuRole, menus [][]*MenuItem, off bool,
+	parse func(string) window.Shortcut) (desc []window.MenuItem, ids []*MenuItem) {
 	var conv func(items []*MenuItem) []window.MenuItem
 	conv = func(items []*MenuItem) []window.MenuItem {
 		var out []window.MenuItem
@@ -153,9 +256,7 @@ func nativeMenus(titles []string, menus [][]*MenuItem, off bool) (desc []window.
 			ids = append(ids, it)
 			n.ID = len(ids)
 			n.Checked = it.Checked != nil && *it.Checked
-			if sc, err := window.ParseShortcut(it.Shortcut); err == nil {
-				n.Shortcut = sc
-			}
+			n.Shortcut = parse(it.Shortcut)
 			out = append(out, n)
 		}
 		return out
@@ -164,7 +265,11 @@ func nativeMenus(titles []string, menus [][]*MenuItem, off bool) (desc []window.
 		if i >= len(menus) {
 			break
 		}
-		desc = append(desc, window.MenuItem{Label: title, Submenu: conv(menus[i])})
+		top := window.MenuItem{Label: title, Submenu: conv(menus[i])}
+		if i < len(roles) {
+			top.Role = roles[i]
+		}
+		desc = append(desc, top)
 	}
 	return desc, ids
 }

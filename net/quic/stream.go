@@ -188,6 +188,17 @@ func (s *Stream) ReadContext(ctx context.Context, p []byte) (int, error) {
 
 // Write queues data for sending, blocking while too much is unacknowledged.
 func (s *Stream) Write(p []byte) (int, error) {
+	return s.WriteContext(context.Background(), p)
+}
+
+// WriteContext is Write with a context that can abort the wait for
+// send buffer room (while flow control or unacknowledged data hold the
+// buffer full). It returns the number of bytes queued before ctx was done
+// and ctx.Err(); those bytes stay queued and are still sent. A ctx that is
+// already done does not stop a write that needs no wait, as with
+// ReadContext. Cancelling the wait does not reset the stream; call
+// CancelWrite for that.
+func (s *Stream) WriteContext(ctx context.Context, p []byte) (int, error) {
 	if !s.send {
 		return 0, errors.New("quic: write on receive-only stream")
 	}
@@ -213,6 +224,8 @@ func (s *Stream) Write(p []byte) (int, error) {
 			select {
 			case <-s.wnotify:
 			case <-c.closed:
+			case <-ctx.Done():
+				return n, ctx.Err()
 			}
 			continue
 		}

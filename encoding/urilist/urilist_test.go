@@ -168,7 +168,11 @@ func TestNegativeMaxURIs(t *testing.T) {
 }
 
 func TestClipboardRoundTrip(t *testing.T) {
-	f := Files{Paths: []string{"/home/me/iCloud Drive/My Doc.pdf", "/tmp/x#1.txt"}, Cut: true}
+	paths, prefix := []string{"/home/me/iCloud Drive/My Doc.pdf", "/tmp/x#1.txt"}, "cut\nfile:///home/me/iCloud%20Drive/"
+	if windows {
+		paths, prefix = []string{`C:\Users\me\iCloud Drive\My Doc.pdf`, `C:\tmp\x#1.txt`}, "cut\nfile:///C:/Users/me/iCloud%20Drive/"
+	}
+	f := Files{Paths: paths, Cut: true}
 	list, err := f.URIList()
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +181,7 @@ func TestClipboardRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(gnome), "cut\nfile:///home/me/iCloud%20Drive/") || strings.HasSuffix(string(gnome), "\n") {
+	if !strings.HasPrefix(string(gnome), prefix) || strings.HasSuffix(string(gnome), "\n") {
 		t.Fatalf("gnome payload %q", gnome)
 	}
 	for name, got := range map[string]func() (Files, error){

@@ -2,6 +2,7 @@ package text
 
 import (
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -166,8 +167,13 @@ func (f *Face) tabWidth() float64 {
 	return 4
 }
 
+// shapedBytes counts the bytes handed to Face.shape, so tests can check
+// that layout does linear work (radui-go issue #106).
+var shapedBytes atomic.Int64
+
 // shape shapes s[start:end], appending glyphs to buf.
 func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
+	shapedBytes.Add(int64(max(end-start, 0)))
 	if cap(buf) < end-start {
 		buf = make([]Glyph, 0, end-start) // usually at most one glyph per byte
 	}

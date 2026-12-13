@@ -1,10 +1,16 @@
 package widget
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
-// Option is one choice of a DropdownOf: the text shown for it and the
-// value it stands for.
-type Option[T comparable] struct {
+// Choice is one option of a DropdownOf: the text shown for it and the
+// value it stands for. T's values must be comparable at run time too: a
+// T of interface type (such as any) holding a slice, map or func panics
+// when compared. Values that are not equal to themselves (a float NaN)
+// can never be found by value.
+type Choice[T comparable] struct {
 	Label string // shown in the dropdown and its menu
 	Value T      // what Selected returns when this option is chosen
 }
@@ -13,33 +19,36 @@ type Option[T comparable] struct {
 // application reads and sets the choice by value instead of keeping its
 // own slices of labels and values side by side. It is a Dropdown in
 // every other way (keyboard, menu, accessibility: a combo box named by
-// the chosen option's label), and the embedded Dropdown's index methods
-// still work. Make one with NewDropdownOf.
+// the chosen option's label). Selected, SetSelected and OnChange work
+// in values; the embedded Dropdown's index forms (d.Dropdown.Selected,
+// Select and d.Dropdown.OnChange, which is also called, with the index)
+// still work. T has the same run-time limits as for Choice. Make one
+// with NewDropdownOf.
 type DropdownOf[T comparable] struct {
 	*Dropdown
 	// OnChange is called with the new value when the user picks another
-	// option, if set. It replaces the embedded Dropdown's OnChange,
-	// which DropdownOf uses itself: do not set d.Dropdown.OnChange.
+	// option, if set, before the embedded Dropdown's OnChange.
 	OnChange func(value T)
 
-	options []Option[T]
+	options []Choice[T]
 }
 
 // NewDropdownOf returns a dropdown of options with the option whose
 // Value is sel chosen (the first such option). A sel that no option has
 // shows no text until the user picks one, as an out-of-range index does
 // for NewDropdown. options is copied.
-func NewDropdownOf[T comparable](options []Option[T], sel T, onChange func(T)) *DropdownOf[T] {
-	d := &DropdownOf[T]{OnChange: onChange, options: append([]Option[T](nil), options...)}
+func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *DropdownOf[T] {
+	d := &DropdownOf[T]{OnChange: onChange, options: slices.Clone(options)}
 	labels := make([]string, len(d.options))
 	for i, o := range d.options {
 		labels[i] = o.Label
 	}
-	d.Dropdown = NewDropdown(labels, d.indexOf(sel), func(i int) {
+	d.Dropdown = NewDropdown(labels, d.indexOf(sel), nil)
+	d.Dropdown.changeHook = func(i int) {
 		if d.OnChange != nil && i >= 0 && i < len(d.options) {
 			d.OnChange(d.options[i].Value)
 		}
-	})
+	}
 	return d
 }
 
@@ -52,9 +61,8 @@ func (d *DropdownOf[T]) indexOf(v T) int {
 	return -1
 }
 
-// Options returns the dropdown's options. The slice is the dropdown's
-// own: do not modify it.
-func (d *DropdownOf[T]) Options() []Option[T] { return d.options }
+// Options returns a copy of the dropdown's options.
+func (d *DropdownOf[T]) Options() []Choice[T] { return slices.Clone(d.options) }
 
 // Selected returns the chosen option's value, or the zero T when no
 // option is chosen (see HasSelection).
@@ -86,19 +94,21 @@ func (d *DropdownOf[T]) SetSelected(v T) bool {
 // selection is read and set as items, not indices. It owns its items,
 // so a reorderable ListOf moves them itself. It is a List in every
 // other way (virtualized rows, keyboard, Multi, PaintRow and Row, which
-// still get row indices: use Item), and the embedded List's index
-// methods still work. Make one with NewListOf.
+// still get row indices: use Item). SelectedItem, SelectedItems,
+// SelectItem, OnActivate and OnMove work in items; the embedded List's
+// index forms (Selected, SelectedIndex, Select, l.List.OnActivate and
+// l.List.OnMove, which are also called, with indices) still work.
+// Change the rows only with SetItems: SetCount and Text belong to
+// ListOf. T has the same run-time limits as for Choice. Make one with
+// NewListOf.
 type ListOf[T comparable] struct {
 	*List
 	// OnActivate is called with the item on a double click or Enter, if
-	// set. It replaces the embedded List's OnActivate, which ListOf uses
-	// itself: do not set l.List.OnActivate.
+	// set, before the embedded List's OnActivate.
 	OnActivate func(item T)
-	// OnMove is called with the items in their new order after the user
-	// moved rows of a Reorderable list, if set. ListOf has already
-	// reordered its items, and Items returns the same slice. It replaces
-	// the embedded List's OnMove, which ListOf uses itself: do not set
-	// l.List.OnMove.
+	// OnMove is called with a copy of the items in their new order after
+	// the user moved rows of a Reorderable list, if set, before the
+	// embedded List's OnMove. ListOf has already reordered its items.
 	OnMove func(items []T)
 
 	items []T
@@ -111,67 +121,119 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 	if label == nil {
 		label = func(v T) string { return fmt.Sprint(v) }
 	}
-	l := &ListOf[T]{items: append([]T(nil), items...), label: label}
+	l := &ListOf[T]{items: slices.Clone(items), label: label}
 	l.List = NewList(len(l.items), func(i int) string {
 		if i < 0 || i >= len(l.items) {
 			return ""
 		}
 		return l.label(l.items[i])
 	})
-	l.List.OnActivate = func(i int) {
-		if l.OnActivate != nil && i >= 0 && i < len(l.items) {
-			l.OnActivate(l.items[i])
+	l.List.activateHook = func(i int) bool {
+		if l.OnActivate == nil || i < 0 || i >= len(l.items) {
+			return false
 		}
+		l.OnActivate(l.items[i])
+		return true
 	}
-	l.List.OnMove = func(rows []int, to int) {
+	l.List.moveHook = func(rows []int, to int) {
 		l.items = MoveRows(l.items, rows, to)
 		if l.OnMove != nil {
-			l.OnMove(l.items)
+			l.OnMove(slices.Clone(l.items))
 		}
 	}
 	return l
 }
 
-// Items returns the list's items in row order. The slice is the list's
-// own: do not modify it; use SetItems.
-func (l *ListOf[T]) Items() []T { return l.items }
+// Items returns a copy of the list's items in row order.
+func (l *ListOf[T]) Items() []T { return slices.Clone(l.items) }
 
-// Item returns the item on row i, which must be in range.
-func (l *ListOf[T]) Item(i int) T { return l.items[i] }
+// Item returns the item on row i, or the zero T when i is not one of
+// the items' rows (out of range, or the rows were changed with SetCount
+// instead of SetItems).
+func (l *ListOf[T]) Item(i int) T {
+	if i < 0 || i >= len(l.items) {
+		var zero T
+		return zero
+	}
+	return l.items[i]
+}
 
 // SetItems replaces the items (items is copied) and redraws the rows.
+// It is the way to change a ListOf's rows: the embedded List's SetCount
+// and Text belong to ListOf, and changing them leaves the rows out of
+// step with the items.
+//
 // The selection is kept by value: items that were selected stay
 // selected wherever they now are, and selected items that are gone are
-// dropped, without calling OnSelect. The cursor stays on its item if it
-// is still there.
+// dropped, without calling OnSelect. Equal items are told apart by
+// occurrence: if the k-th item equal to v was selected, the k-th item
+// equal to v in the new items is selected, if there is one. The cursor
+// stays on its item the same way, or else goes to the first item equal
+// to it, the first selected row, or row 0. So SetItems(l.Items())
+// changes nothing, and a list without Multi never ends up with more than
+// one selected row. Values that are not equal to themselves (a float
+// NaN) never match, so they lose their selection.
 func (l *ListOf[T]) SetItems(items []T) {
-	sel := make(map[T]bool, len(l.List.selected))
+	type occ struct {
+		v T
+		k int // the k-th item equal to v, from 0
+	}
+	// Where each old row stands among its equals.
+	old := make([]occ, len(l.items))
+	seen := make(map[T]int, len(l.items))
+	for i, v := range l.items {
+		old[i] = occ{v, seen[v]}
+		seen[v]++
+	}
+	at := func(i int) (occ, bool) {
+		if i >= 0 && i < len(old) {
+			return old[i], true
+		}
+		return occ{}, false
+	}
+	sel := make(map[occ]bool, len(l.List.selected))
 	for i := range l.List.selected {
-		if i < len(l.items) {
-			sel[l.items[i]] = true
+		if o, ok := at(i); ok {
+			sel[o] = true
 		}
 	}
-	var cur T
-	hasCur := l.List.cursor >= 0 && l.List.cursor < len(l.items)
-	if hasCur {
-		cur = l.items[l.List.cursor]
-	}
+	cur, hasCur := at(l.List.cursor)
+	anc, hasAnc := at(l.List.anchor)
+
 	l.items = append([]T(nil), items...)
 	clear(l.List.selected)
-	cursor, anchor := -1, -1
+	clear(seen)
+	cursor, anchor, firstCur, firstSel := -1, -1, -1, -1
 	for i, v := range l.items {
-		if sel[v] {
+		o := occ{v, seen[v]}
+		seen[v]++
+		if sel[o] && (l.Multi || firstSel < 0) {
 			l.List.selected[i] = true
-			if anchor < 0 {
-				anchor = i
+			if firstSel < 0 {
+				firstSel = i
 			}
 		}
-		if hasCur && cursor < 0 && v == cur {
-			cursor = i
+		if hasCur && v == cur.v {
+			if firstCur < 0 {
+				firstCur = i
+			}
+			if o.k == cur.k {
+				cursor = i
+			}
+		}
+		if hasAnc && o == anc {
+			anchor = i
 		}
 	}
-	if cursor < 0 {
-		cursor = max(anchor, 0)
+	switch {
+	case cursor >= 0:
+	case firstCur >= 0:
+		cursor = firstCur
+	default:
+		cursor = max(firstSel, 0)
+	}
+	if anchor < 0 {
+		anchor = firstSel
 	}
 	if anchor < 0 {
 		anchor = cursor

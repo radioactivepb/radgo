@@ -12,7 +12,7 @@ import (
 // A DropdownOf is chosen and read by value; the keyboard and the
 // accessible name work as for a Dropdown.
 func TestDropdownOf(t *testing.T) {
-	opts := []Option[time.Duration]{
+	opts := []Choice[time.Duration]{
 		{"Every 15 minutes", 15 * time.Minute},
 		{"Every hour", time.Hour},
 		{"Every day", 24 * time.Hour},
@@ -66,7 +66,7 @@ func TestDropdownOf(t *testing.T) {
 
 // A sel no option has leaves the dropdown without a selection.
 func TestDropdownOfUnknownSel(t *testing.T) {
-	d := NewDropdownOf([]Option[string]{{"A", "a"}}, "z", nil)
+	d := NewDropdownOf([]Choice[string]{{"A", "a"}}, "z", nil)
 	if d.HasSelection() || d.Selected() != "" || d.Text() != "" {
 		t.Errorf("has %v, Selected %q, text %q", d.HasSelection(), d.Selected(), d.Text())
 	}
@@ -165,5 +165,117 @@ func TestListOfReorder(t *testing.T) {
 	}
 	if f, _ := l.SelectedItem(); f != "a" {
 		t.Errorf("selected %q after the move, want a", f)
+	}
+}
+
+// Review B1: SetItems on a list without Multi keeps one selected row
+// even when the selected value now appears twice.
+func TestListOfSetItemsSingleSelectDuplicates(t *testing.T) {
+	l := NewListOf([]string{"a", "b"}, nil)
+	l.SelectItem("a")
+	l.SetItems([]string{"a", "x", "a"})
+	if got := l.Selected(); !slices.Equal(got, []int{0}) || l.List.cursor != 0 {
+		t.Fatalf("selected %v cursor %d, want [0] and 0", got, l.List.cursor)
+	}
+	// The second "a" was selected: it maps to the second "a".
+	l.Select(2)
+	l.SetItems([]string{"x", "a", "y", "a"})
+	if got := l.Selected(); !slices.Equal(got, []int{3}) || l.List.cursor != 3 {
+		t.Fatalf("selected %v cursor %d, want [3] and 3", got, l.List.cursor)
+	}
+	// No second "a" any more: the selection is dropped, the cursor goes
+	// to the first "a".
+	l.SetItems([]string{"a", "x"})
+	if got := l.Selected(); len(got) != 0 || l.List.cursor != 0 {
+		t.Fatalf("selected %v cursor %d, want [] and 0", got, l.List.cursor)
+	}
+}
+
+// Review B2: SetItems(l.Items()) changes nothing, with repeated values,
+// with and without Multi.
+func TestListOfSetItemsSameItemsNoOp(t *testing.T) {
+	l := NewListOf([]string{"a", "a", "b"}, nil)
+	l.Select(1)
+	l.SetItems(l.Items())
+	if got := l.Selected(); !slices.Equal(got, []int{1}) || l.List.cursor != 1 || l.List.anchor != 1 {
+		t.Fatalf("selected %v cursor %d anchor %d, want [1] 1 1", got, l.List.cursor, l.List.anchor)
+	}
+
+	type item struct{ Name string }
+	m := NewListOf([]item{{"x"}, {"y"}, {"x"}, {"y"}, {"x"}}, nil)
+	m.Multi = true
+	m.List.selected[2] = true
+	m.List.selected[3] = true
+	m.List.cursor, m.List.anchor = 4, 2
+	m.SetItems(m.Items())
+	if got := m.Selected(); !slices.Equal(got, []int{2, 3}) || m.List.cursor != 4 || m.List.anchor != 2 {
+		t.Fatalf("multi: selected %v cursor %d anchor %d, want [2 3] 4 2", got, m.List.cursor, m.List.anchor)
+	}
+}
+
+// Review S1: the embedded List's and Dropdown's exported callbacks stay
+// free for the application and are called too, with indices.
+func TestValueListsInnerCallbacks(t *testing.T) {
+	l := NewListOf([]string{"a", "b", "c"}, nil)
+	l.Reorderable = true
+	var moves [][]string
+	var inner []int
+	var activated []string
+	var innerAct []int
+	l.OnMove = func(items []string) { moves = append(moves, items) }
+	l.List.OnMove = func(rows []int, to int) { inner = append(inner, rows[0], to) }
+	l.OnActivate = func(s string) { activated = append(activated, s) }
+	l.List.OnActivate = func(i int) { innerAct = append(innerAct, i) }
+	r, _ := newTestRoot(t, 300, 300, l)
+	l.SelectItem("a")
+	l.Focus()
+	press(r, window.KeyDown, window.ModAlt)
+	if !slices.Equal(l.Items(), []string{"b", "a", "c"}) || len(moves) != 1 || !slices.Equal(inner, []int{0, 2}) {
+		t.Fatalf("items %v, OnMove %v, List.OnMove %v", l.Items(), moves, inner)
+	}
+	if f, _ := l.SelectedItem(); f != "a" {
+		t.Errorf("selected %q after the move, want a", f)
+	}
+	press(r, window.KeyEnter, 0)
+	if !slices.Equal(activated, []string{"a"}) || !slices.Equal(innerAct, []int{1}) {
+		t.Errorf("OnActivate %v, List.OnActivate %v", activated, innerAct)
+	}
+
+	var vals []string
+	var idx []int
+	d := NewDropdownOf([]Choice[string]{{"A", "a"}, {"B", "b"}}, "a", func(v string) { vals = append(vals, v) })
+	d.Dropdown.OnChange = func(i int) { idx = append(idx, i) }
+	r2, _ := newTestRoot(t, 300, 300, Column(d).WithAlign(AlignStart))
+	d.Focus()
+	press(r2, window.KeySpace, 0)
+	press(r2, window.KeyDown, 0)
+	press(r2, window.KeyDown, 0)
+	press(r2, window.KeyEnter, 0)
+	if !slices.Equal(vals, []string{"b"}) || !slices.Equal(idx, []int{1}) {
+		t.Errorf("OnChange %v, Dropdown.OnChange %v", vals, idx)
+	}
+}
+
+// Items and OnMove hand out copies; Item does not panic when the rows
+// were changed behind ListOf's back.
+func TestListOfCopiesAndItemRange(t *testing.T) {
+	l := NewListOf([]string{"a", "b", "c"}, nil)
+	l.Reorderable = true
+	got := l.Items()
+	got[0] = "z"
+	if l.Item(0) != "a" {
+		t.Fatalf("Items aliased the list: Item(0) = %q", l.Item(0))
+	}
+	var moved []string
+	l.OnMove = func(items []string) { moved = items }
+	l.Select(0)
+	l.moveSelection(true)
+	moved[0] = "z"
+	if l.Item(0) != "b" {
+		t.Errorf("OnMove aliased the list: Item(0) = %q", l.Item(0))
+	}
+	l.SetCount(5)
+	if l.Item(4) != "" || l.Item(-1) != "" {
+		t.Errorf("Item out of range = %q %q", l.Item(4), l.Item(-1))
 	}
 }

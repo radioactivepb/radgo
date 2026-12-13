@@ -10,7 +10,7 @@ import (
 // A settings dropdown and a list read and set by value, with no
 // parallel slices of labels and values.
 func ExampleNewDropdownOf() {
-	refresh := widget.NewDropdownOf([]widget.Option[time.Duration]{
+	refresh := widget.NewDropdownOf([]widget.Choice[time.Duration]{
 		{Label: "Every 15 minutes", Value: 15 * time.Minute},
 		{Label: "Every hour", Value: time.Hour},
 		{Label: "Every day", Value: 24 * time.Hour},

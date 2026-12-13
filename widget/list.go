@@ -65,6 +65,11 @@ type List struct {
 	// the move. Apply it with MoveRows.
 	OnMove func(rows []int, to int)
 
+	// Unexported hooks for wrappers such as ListOf, called before the
+	// exported callbacks so those stay free for the application.
+	activateHook func(i int) bool         // reports whether it handled it
+	moveHook     func(rows []int, to int) // the wrapper reorders its data
+
 	selected  map[int]bool
 	cursor    int
 	anchor    int
@@ -460,8 +465,8 @@ func (l *List) Event(e Event) bool {
 			if (e.Button == window.ButtonLeft || !l.selected[i]) && !deferPick {
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 			}
-			if e.Clicks == 2 && e.Button == window.ButtonLeft && l.OnActivate != nil {
-				l.OnActivate(i)
+			if e.Clicks == 2 && e.Button == window.ButtonLeft {
+				l.activate(i)
 			}
 			return true
 		case PointerUp:
@@ -523,8 +528,7 @@ func (l *List) Event(e Event) bool {
 			}
 			return false
 		case window.KeyEnter, window.KeyKPEnter:
-			if l.OnActivate != nil && l.cursor < l.count {
-				l.OnActivate(l.cursor)
+			if l.cursor < l.count && l.activate(l.cursor) {
 				return true
 			}
 			return false
@@ -643,6 +647,20 @@ func (l *List) moveSelection(down bool) {
 	l.move(rows, to)
 }
 
+// activate calls the activate hook and OnActivate for row i and
+// reports whether either handled it.
+func (l *List) activate(i int) bool {
+	handled := false
+	if l.activateHook != nil {
+		handled = l.activateHook(i)
+	}
+	if l.OnActivate != nil {
+		l.OnActivate(i)
+		handled = true
+	}
+	return handled
+}
+
 // move reports a move to the application and selects the rows at their
 // new place.
 func (l *List) move(rows []int, to int) {
@@ -652,6 +670,9 @@ func (l *List) move(rows []int, to int) {
 	// A gap inside or at the edges of a contiguous block moves nothing.
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {
 		return
+	}
+	if l.moveHook != nil {
+		l.moveHook(rows, to)
 	}
 	if l.OnMove != nil {
 		l.OnMove(rows, to)

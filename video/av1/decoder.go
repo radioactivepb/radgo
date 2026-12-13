@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+
+	"git.radon.win/radon/radlib-go/media"
 )
 
 // Frame is one decoded, shown frame. Samples are stored in uint16 for every
@@ -43,6 +45,12 @@ type Frame struct {
 	MatrixCoefficients      int
 	FullRange               bool
 	ChromaSamplePosition    int
+
+	// Color holds the same colour description (ITU-T H.273 code points,
+	// with 2 meaning unspecified as in the sequence header) and BitDepth
+	// in the form media.Track.Color uses, so a frame can be compared
+	// with, or converted using, its container track's colour.
+	Color media.ColorInfo
 
 	FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
 	Existing  bool // output by show_existing_frame
@@ -502,6 +510,13 @@ func (d *Decoder) output(pic *picture, w, h, rw, rh, frameType int, existing boo
 		ChromaSamplePosition:    s.ChromaSamplePosition,
 		FrameType:               frameType,
 		Existing:                existing,
+		Color: media.ColorInfo{
+			Primaries: s.ColorPrimaries,
+			Transfer:  s.TransferCharacteristics,
+			Matrix:    s.MatrixCoefficients,
+			FullRange: s.FullRange,
+			BitDepth:  pic.bitDepth,
+		},
 	}
 	f.YStride = w
 	f.Y = copyPlane(&pic.planes[0], w, h)

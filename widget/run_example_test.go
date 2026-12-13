@@ -12,6 +12,32 @@ import (
 	"git.radon.win/radon/radui-go/window"
 )
 
+// RunApp opens one window and runs it: the whole startup in one call.
+// The Root it passes to build closes the window from a button, and
+// shows a dialog whose buttons close it themselves.
+func ExampleRunApp() {
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Hello", Width: 400, Height: 200},
+	}, func(root *widget.Root) widget.Widget {
+		name := widget.NewTextField("Your name")
+		greet := func() {
+			d := widget.NewDialog("Hello", widget.NewLabel("Hello, "+name.Text()))
+			d.AddButton("OK", widget.ButtonPrimary, nil)
+			root.ShowDialog(d)
+		}
+		return widget.Column(
+			name,
+			widget.Row(
+				widget.NewPrimaryButton("Greet", greet),
+				widget.NewButton("Quit", root.Close),
+			),
+		).WithPadding(widget.Pad(16))
+	})
+	if err != nil {
+		log.Print(err) // no display, or no UI font
+	}
+}
+
 // RunWith stops when its context is done, here on Ctrl-C, and leaves
 // the window open for the caller to close.
 func ExampleRunWith() {

@@ -23,7 +23,7 @@
 //     element's writing-mode and direction and cascaded together with
 //     them;
 //   - @media, @supports (declarations, selector(), at-rule()), @import
-//     through a [Loader] or [ContextLoader], @namespace, and CSS Nesting;
+//     through a [Loader] or [LoaderContext], @namespace, and CSS Nesting;
 //   - pseudo-elements.
 //
 // Selectors come from web/css/selector, media queries from

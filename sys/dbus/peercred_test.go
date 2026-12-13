@@ -41,7 +41,7 @@ func checkPeerUID(t *testing.T, c *Conn) {
 	t.Helper()
 	uid, err := c.PeerUID()
 	if runtime.GOOS != "linux" {
-		if !errors.Is(err, errors.ErrUnsupported) || uid != -1 {
+		if !errors.Is(err, errors.ErrUnsupported) || err == ErrNotUnixSocket || uid != -1 {
 			t.Fatalf("PeerUID on %s = %d, %v; want -1, ErrUnsupported", runtime.GOOS, uid, err)
 		}
 		return
@@ -61,8 +61,12 @@ func TestPeerUIDListener(t *testing.T) {
 func TestPeerUIDClosed(t *testing.T) {
 	c := &Conn{conn: unixPair(t), fds: &fdQueue{}}
 	c.Close()
-	if uid, err := c.PeerUID(); err == nil || uid != -1 {
+	uid, err := c.PeerUID()
+	if err == nil || uid != -1 {
 		t.Fatalf("PeerUID after Close = %d, %v; want -1 and an error", uid, err)
+	}
+	if runtime.GOOS == "linux" && !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("PeerUID after Close: %v; want net.ErrClosed", err)
 	}
 }
 
@@ -70,9 +74,40 @@ func TestPeerUIDNotUnix(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
-	if uid, err := (&Conn{conn: a}).PeerUID(); !errors.Is(err, errors.ErrUnsupported) || uid != -1 {
-		t.Fatalf("PeerUID on a pipe = %d, %v; want -1, ErrUnsupported", uid, err)
+	// Not ErrUnsupported, on any system: a caller that lets ErrUnsupported
+	// through must still refuse a peer it cannot identify (a tcp: bus).
+	uid, err := (&Conn{conn: a}).PeerUID()
+	if err != ErrNotUnixSocket || errors.Is(err, errors.ErrUnsupported) || uid != -1 {
+		t.Fatalf("PeerUID on a pipe = %d, %v; want -1, ErrNotUnixSocket", uid, err)
 	}
+	tc := tcpConn(t)
+	if uid, err := (&Conn{conn: tc}).PeerUID(); err != ErrNotUnixSocket || uid != -1 {
+		t.Fatalf("PeerUID on TCP = %d, %v; want -1, ErrNotUnixSocket", uid, err)
+	}
+}
+
+// tcpConn returns a client connection to a loopback TCP listener.
+func tcpConn(t *testing.T) net.Conn {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("tcp listener:", err)
+	}
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := l.Accept()
+		accepted <- c
+	}()
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	if s := <-accepted; s != nil {
+		t.Cleanup(func() { s.Close() })
+	}
+	return c
 }
 
 // Through a real (private, test-only) bus daemon: the uid of the daemon,

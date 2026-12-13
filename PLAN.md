@@ -19,7 +19,7 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 ## v1.2.0 (milestone v1.2.0)
 
 - #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
-  (Linux; errors.ErrUnsupported elsewhere). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
+  (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

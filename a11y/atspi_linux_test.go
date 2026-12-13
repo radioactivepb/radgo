@@ -781,32 +781,28 @@ func silentRegistry(t *testing.T) <-chan []any {
 }
 
 // TestOpenCancelWhileRegistering cancels ctx while Open waits for the
-// registry: Open must return promptly with the context's error (not
-// ErrUnsupported), unregister, and leave no goroutine behind.
+// registry: Open must return with the context's error (not
+// ErrUnsupported), unregister, and leave no goroutine behind. The call
+// timeout is raised out of reach, so only the cancel can end the wait.
 func TestOpenCancelWhileRegistering(t *testing.T) {
 	privateBus(t)
 	unembed := silentRegistry(t)
+	old := callTimeout
+	callTimeout = 24 * time.Hour
+	t.Cleanup(func() { callTimeout = old })
 	base := runtime.NumGoroutine()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, cancel)
-	start := time.Now()
 	a, err := Open(ctx, nil)
 	if a != nil {
 		a.Close()
 		t.Fatal("got an adapter")
 	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("Open took %v after cancel; the 5 s call timeout should not apply", took)
-	}
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err = %v, want context.Canceled and not ErrUnsupported", err)
 	}
-	select {
-	case <-unembed:
-	case <-time.After(5 * time.Second):
-		t.Error("no Unembed after a cancelled registration")
-	}
+	<-unembed
 	waitGoroutines(t, base)
 }
 
@@ -864,8 +860,8 @@ func TestOpenCancelAfterOpen(t *testing.T) {
 
 // silentBus listens on a unix socket in a test directory and never
 // answers, so a bus dial to it waits in the handshake. Each accepted
-// connection is sent on the returned channel and closed at the end of
-// the test.
+// connection is offered on the returned channel (the test need not take
+// it) and closed at the end of the test.
 func silentBus(t *testing.T) (addr string, accepted <-chan *net.UnixConn) {
 	t.Helper()
 	sock := filepath.Join(t.TempDir(), "silent")
@@ -874,6 +870,7 @@ func silentBus(t *testing.T) (addr string, accepted <-chan *net.UnixConn) {
 		t.Fatal(err)
 	}
 	ch := make(chan *net.UnixConn, 4)
+	stop := make(chan struct{})
 	done := make(chan struct{})
 	var mu sync.Mutex
 	var conns []net.Conn
@@ -887,10 +884,15 @@ func silentBus(t *testing.T) (addr string, accepted <-chan *net.UnixConn) {
 			mu.Lock()
 			conns = append(conns, c)
 			mu.Unlock()
-			ch <- c.(*net.UnixConn)
+			select {
+			case ch <- c.(*net.UnixConn):
+			case <-stop:
+				return
+			}
 		}
 	}()
 	t.Cleanup(func() {
+		close(stop)
 		l.Close()
 		<-done
 		mu.Lock()
@@ -943,6 +945,32 @@ func TestOpenCancelWhileDialing(t *testing.T) {
 	}
 }
 
+// TestOpenDeadlineWhileDialing gives Open short deadlines that expire
+// in a bus handshake. The socket's deadline is ctx's and can fire just
+// before ctx records it; Open must still return ctx's error, never
+// ErrUnsupported.
+func TestOpenDeadlineWhileDialing(t *testing.T) {
+	addr, _ := silentBus(t) // accepted conns are not taken; silentBus copes
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	n := 200
+	if testing.Short() {
+		n = 50
+	}
+	for i := range n {
+		d := time.Duration(1+i%5) * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), d)
+		a, err := Open(ctx, nil)
+		cancel()
+		if a != nil {
+			a.Close()
+			t.Fatal("got an adapter")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrUnsupported) {
+			t.Fatalf("try %d (deadline %v): err = %v, want context.DeadlineExceeded and not ErrUnsupported", i, d, err)
+		}
+	}
+}
+
 // peerClosed reports whether the other end of c has closed, reading
 // what is queued without waiting.
 func peerClosed(t *testing.T, c *net.UnixConn) bool {
@@ -973,19 +1001,12 @@ func peerClosed(t *testing.T, c *net.UnixConn) bool {
 	return closed
 }
 
-// waitGoroutines waits up to a few seconds for the goroutine count to
-// fall back to base.
+// waitGoroutines waits for the goroutine count to fall back to base.
+// It has no time limit of its own: a leak hangs the test until go
+// test's -timeout, whose dump shows the goroutines left.
 func waitGoroutines(t *testing.T, base int) {
 	t.Helper()
-	for i := 0; ; i++ {
-		n := runtime.NumGoroutine()
-		if n <= base {
-			return
-		}
-		if i == 200 {
-			t.Errorf("%d goroutines left, want at most %d", n, base)
-			return
-		}
+	for runtime.NumGoroutine() > base {
 		time.Sleep(10 * time.Millisecond)
 	}
 }

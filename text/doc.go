@@ -28,6 +28,16 @@
 //	s := gfx.NewSurface(320, 40)
 //	text.NewRenderer().DrawLayout(s, l, 10, 10, gfx.RGB(0, 0, 0))
 //
+// # Colour glyphs
+//
+// Colour fonts (emoji) draw through the Renderer like any text. An app
+// that places glyphs itself, such as a terminal drawing its own cells,
+// paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and
+// 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest
+// strike, at any size and position through the canvas transform.
+// Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds
+// gives the box to fit into a cell.
+//
 // # Units and concurrency
 //
 // Face sizes and every measurement (advances, metrics, layout positions)

@@ -505,6 +505,12 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 			ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
 		}
 	case msgChannelOpenFailure:
+		if ch.opened {
+			// Forgetting a confirmed channel would silence it for its
+			// holder; the server broke the protocol, so fail the
+			// connection as for a duplicate confirmation.
+			return errors.New("ssh: channel open failure after confirmation")
+		}
 		code := r.u32()
 		ch.openErr = fmt.Errorf("ssh: channel open failed (%d): %s", code, r.str())
 		// The channel never existed on the server: nothing more will

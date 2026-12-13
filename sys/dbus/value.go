@@ -40,9 +40,18 @@ type Variant struct {
 	Value any
 }
 
-// maxDepth bounds nesting of arrays, structs and variants together, as
-// the specification's limits of 32 arrays and 32 structs do.
-const maxDepth = 64
+// MaxDepth is the most containers (arrays, dict entries, structs and
+// variants, counted together) that a signature or value may nest, as
+// the specification's limits of 32 arrays and 32 structs bound it.
+// A value whose leaves sit inside MaxDepth containers is accepted; one
+// more level is refused with an error, when encoding (Msg.Value) and
+// when decoding (Decoder.Value, Message.Values) alike, so a peer cannot
+// recurse the decoder without bound through nested variants.
+const MaxDepth = 64
+
+// maxDepth is MaxDepth, under the name the code used before it was
+// exported.
+const maxDepth = MaxDepth
 
 var errSig = errors.New("dbus: bad signature")
 

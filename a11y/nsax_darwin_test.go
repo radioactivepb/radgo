@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testutil"
 	"git.radon.win/radon/radui-go/platform/darwin"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -20,7 +21,8 @@ var mainQueue = make(chan func())
 
 func TestMain(m *testing.M) {
 	done := make(chan int)
-	go func() { done <- m.Run() }()
+	// Isolated from the desktop session like every package (#102).
+	go func() { done <- testutil.IsolatedRun(m) }()
 	for {
 		select {
 		case f := <-mainQueue:

@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radlib-go/text/highlight/grammars"
 	"git.radon.win/radon/radlib-go/text/highlight/themes"
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -95,7 +96,7 @@ func TestTextAreaStyled(t *testing.T) {
 	ta := widget.NewTextArea()
 	ta.SetText("let a = \"b\"\n# c\n")
 	ta.SetStyler(New(g, th))
-	theme, err := widget.NewTheme(widget.Light)
+	theme, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}

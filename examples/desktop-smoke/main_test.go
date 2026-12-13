@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -25,7 +26,7 @@ func (h *host) SetCursor(window.Cursor)   {}
 // light and dark (PNGs in $RADUI_SNAP when set), and checks that every
 // control the user can operate has an accessible name.
 func TestSmokeOffscreen(t *testing.T) {
-	th, err := widget.NewTheme(widget.Light)
+	th, err := testtheme.New(widget.Light)
 	if err != nil {
 		t.Skip(err)
 	}

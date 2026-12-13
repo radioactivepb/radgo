@@ -26,15 +26,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/media"
 )
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
-// data, ErrTooLarge for data over the reader's fixed limits: a moov box
-// over 256 MiB, a moof box over 64 MiB, a sample over 256 MiB, or more
-// than 2^26 samples in one track.
+// data, ErrTooLarge for data over the reader's limits (ReaderOptions; by
+// default a moov box over 256 MiB, a moof box over 64 MiB, a sample over
+// 256 MiB, or more than 2^26 samples in one track). ErrTooLarge matches
+// media.ErrTooLarge.
 var (
 	ErrFormat   = errors.New("mp4: malformed file")
-	ErrTooLarge = errors.New("mp4: box too large")
+	ErrTooLarge = errs.Kind("mp4: box too large", media.ErrTooLarge)
 )
 
 // box is a parsed box header.

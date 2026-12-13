@@ -478,7 +478,7 @@ the orphaned feat/scan branch (not merged; Josh decides keep or delete).
 | net/psl | Public Suffix List | test_psl.txt |
 | net/mimesniff | WHATWG MIME Sniffing | WPT MIME type tests |
 | text/textenc | WHATWG Encoding (all 40) | index round trips, spec vectors |
-| text/atom | string interning | unit tests |
+| text/intern | string interning | unit tests |
 | text/regex | ECMA-262 RegExp + Annex B | unit tests; differential tests vs V8 and JavaScriptCore |
 | image/webp | WebP container, VP8, VP8L, ALPH, ANIM | bit-exact vs libwebp 1.6.0 on libwebp-test-data + generated files |
 | image/anim | animation model + compositor | unit tests; WebP animations vs libwebp |
@@ -1511,7 +1511,7 @@ tests); doc/pdf, markdown, epub; intl/*; unicode/*; net/cookiejar,
 httpcache, doh, dnsmsg, hpack, qpack, altsvc, ntlm, punycode, dataurl;
 image/gfx (cairo goldens), colorspace, anim (through apng, gif, webp).
 Small utilities with unit tests only, where no outside reference
-applies: text/atom, net/bloburl, sys/memfd, media, font/sysfont,
+applies: text/intern, net/bloburl, sys/memfd, media, font/sysfont,
 highlight themes and grammars data, hyphen patterns data.
 README gap: closed 2026-12-08, "Testing" rows added for these and the
 other packages without one (rows say only what the tests check; app/update,
@@ -2911,7 +2911,7 @@ Open, not fixed:
 Scope: fuzz targets for parsers of untrusted input that had none:
 auth/jwt, auth/oidc, crypto/cose, doc/internal/opc, archive/extract,
 archive/zipx. Branch au/fuzz-formats (rebased on f57c1b2). Cut short by
-the RadTrace release: text/atom and media/internal/pktdur were not
+the RadTrace release: text/intern and media/internal/pktdur were not
 started. Earlier notes (jwt ba875af, oidc 39715ea claim names) were
 already fixed; not redone.
 
@@ -2961,7 +2961,7 @@ protected header intact; opc relationship targets are always clean part
 names; zipx size and CRC checks catch one-byte changes, including AES.
 
 Open (not fixed):
-- text/atom, media/internal/pktdur: not fuzzed (release cut).
+- text/intern, media/internal/pktdur: not fuzzed (release cut).
 - crypto/cose has no COSE_Encrypt; nothing to fuzz there.
 - archive/zipx: a PPMd entry allocates the model size its 2-byte header
   asks (up to 256 MiB, as 7-Zip; pages are touched lazily). A caller
@@ -3579,7 +3579,7 @@ Effort goes to used packages first (lead PM, 2026-12-08). Recompute with
 - **Unused (57):** app/update, auth/{jwt,oidc,webauthn}, compress/snappy, crypto/{ocsp,pkcs12}, doc/{epub,odf,rtf,xlsx},
   encoding/{ini,sqlite,yaml}, font/woff, image/{apng,avif,gifanim,icc,meta,qr,sixel,svg}, intl/{collate,displaynames,duration,message,reltime},
   media/{matroska,mp4,ogg}, net/{bloburl,cookiejar,doh,dtls,http3,httpcache,ice,ntlm,rtcp,rtp,sftp,srtp,sse,ssh,websocket},
-  script/js/ast, storage/kv, sys/{autostart,hotkey,idle,keyring,netmon,power}, text/{atom,hyphen/patterns}, web/sri.
+  script/js/ast, storage/kv, sys/{autostart,hotkey,idle,keyring,netmon,power}, text/{intern,hyphen/patterns}, web/sri.
 
 ## Audit: unicode and intl (2026-12-08 4:55 PM CST, branch au/unicode-intl)
 

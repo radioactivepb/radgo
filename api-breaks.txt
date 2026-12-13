@@ -7,3 +7,4 @@
 # Breaks listed here are against v1.0.1 (the latest tag; apicompat
 # compares against it when no -old is given). Breaks shipped in v0.5.0,
 # v0.5.1 and v1.0.0 are in their release notes and this file's git history.
+text/atom: -: package removed, renamed to text/intern (same API; import "git.radon.win/radon/radlib-go/v2/text/intern") — v2.0.0 — the name suggested the Atom feed format (RFC 4287), not string interning (issue #195)

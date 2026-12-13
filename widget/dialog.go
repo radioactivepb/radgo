@@ -11,9 +11,10 @@ const DefaultDialogWidth = 560
 
 // Dialog is a modal panel above the window's content: a title, a body
 // and a row of buttons. Make one with NewDialog (the zero Dialog has no
-// content) and show it with Root.ShowDialog. Its buttons do not close
-// it: their OnClick calls Close. Root.Alert, Confirm and Prompt build
-// and show common dialogs that do.
+// content) and show it with Root.ShowDialog. The buttons given to
+// NewDialog do not close it: their OnClick calls Close. Buttons added
+// with AddButton and AddCancelButton close it themselves. Root.Alert,
+// Confirm and Prompt build and show common dialogs.
 type Dialog struct {
 	Base
 	layer *Layer
@@ -60,9 +61,12 @@ func toWidgets[W Widget](ws []W) []Widget {
 // dialog's other buttons and returns it. A click calls fn and then
 // closes the dialog when fn returns true; a nil fn just closes it, so
 // fn can return false to keep the dialog open (say, while a field is
-// invalid). fn runs while the dialog is still showing. When kind is ButtonPrimary and the dialog has no Default
-// yet, the button becomes the Default that Enter clicks. It may be
-// called before or after ShowDialog. d must come from NewDialog.
+// invalid). fn runs while the dialog is still showing; it may show
+// another dialog and return true, and this one closes beneath it. When
+// kind is ButtonPrimary and the dialog has no Default yet, the button
+// becomes the Default that Enter clicks. It may be called before or
+// after ShowDialog. d must come from NewDialog: on the zero Dialog,
+// which has no button row, the button is returned but not added.
 func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button {
 	b := NewButton(label, func() {
 		if fn == nil || fn() {
@@ -70,6 +74,9 @@ func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Butto
 		}
 	})
 	b.Kind = kind
+	if d.row == nil {
+		return b // the zero Dialog: nowhere to put it
+	}
 	if kind == ButtonPrimary && d.Default == nil {
 		d.Default = b
 	}
@@ -81,7 +88,8 @@ func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Butto
 // the dialog's other buttons and returns it. A click closes the dialog
 // and then calls fn, if set. When OnCancel is nil, it becomes the
 // button's click, so Escape cancels the same way. d must come from
-// NewDialog.
+// NewDialog; on the zero Dialog the button is returned but not added,
+// and OnCancel is left alone.
 func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
 	if label == "" {
 		label = "Cancel"
@@ -93,7 +101,7 @@ func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
 		}
 		return false // closed already, before fn, so fn may show another dialog
 	})
-	if d.OnCancel == nil {
+	if d.OnCancel == nil && d.row != nil {
 		d.OnCancel = b.Click
 	}
 	return b

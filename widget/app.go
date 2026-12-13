@@ -2,9 +2,13 @@ package widget
 
 import (
 	"context"
+	"errors"
 
 	"git.radon.win/radon/radui-go/window"
 )
+
+// ErrNilBuild is RunApp's error for a nil build function.
+var ErrNilBuild = errors.New("widget: RunApp: nil build")
 
 // AppOptions configures RunApp. A nil *AppOptions and the zero value
 // mean a 640x480 window with no title, the system UI fonts in the Light
@@ -15,15 +19,15 @@ type AppOptions struct {
 	// mean window.Options' defaults.
 	Window window.Options
 	// Scheme is the scheme of the theme RunApp makes when Theme is nil.
-	// Zero means Light. While the Root follows the desktop (KeepScheme
-	// false), the desktop's preference replaces it once the desktop
+	// Zero means Light. While the Root follows the desktop
+	// (NoFollowSystem false), the desktop's preference replaces it once the desktop
 	// states one; see Root.FollowSystem.
 	Scheme Scheme
-	// KeepScheme turns Root.FollowSystem off, so the theme keeps Scheme
-	// (or Theme's scheme) and its own accent whatever the desktop says.
-	// False means follow the desktop. The app can change this later
-	// with Root.SetFollowSystem.
-	KeepScheme bool
+	// NoFollowSystem turns Root.FollowSystem off, so the theme keeps
+	// Scheme (or Theme's scheme), its own accent and the rest whatever
+	// the desktop says. False means follow the desktop. The app can
+	// change this later with Root.SetFollowSystem.
+	NoFollowSystem bool
 	// Theme is the theme to use. Nil means NewTheme(Scheme), whose
 	// error RunApp returns.
 	Theme *Theme
@@ -45,7 +49,8 @@ type AppOptions struct {
 // with the new Root; it may set Root fields such as OnClose and
 // OnThemeChange, keep the Root for later (Root.Close, Root.ShowDialog,
 // Root.SetFollowSystem), and return the content (nil leaves the window
-// empty). build must not be nil.
+// empty). A nil build makes RunApp return ErrNilBuild before it
+// connects to the window system.
 //
 // RunApp returns nil once the window has closed, ctx.Err() when ctx is
 // done first, and otherwise the first error of: connecting to the
@@ -58,6 +63,9 @@ type AppOptions struct {
 // use those steps directly: window.NewApp, NewTheme, App.NewWindow,
 // NewRoot and Run or RunWith.
 func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) error {
+	if build == nil {
+		return ErrNilBuild
+	}
 	if opt == nil {
 		opt = &AppOptions{}
 	}
@@ -90,7 +98,7 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 // says, and the content build returns.
 func newAppRoot(h Host, th *Theme, opt *AppOptions, build func(*Root) Widget) *Root {
 	r := NewRoot(h, th)
-	if opt.KeepScheme {
+	if opt.NoFollowSystem {
 		r.SetFollowSystem(false)
 	}
 	r.SetContent(build(r))

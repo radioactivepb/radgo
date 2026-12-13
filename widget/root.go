@@ -332,11 +332,16 @@ func NewRoot(h Host, t *Theme) *Root {
 // the desktop's current appearance at once (the latest
 // window.AppearanceEvent the Root was handed, else the window App's
 // Appearance), so Theme returns the desktop's look when it returns and
-// OnThemeChange has been called if the theme changed. Turning it off
-// keeps the current theme; call SetTheme after it to choose one. See
-// FollowSystem for how the desktop's scheme and the theme's combine.
+// OnThemeChange has been called if the theme changed. This holds when
+// FollowSystem was on already, too: a theme set with SetTheme since
+// gives way to the desktop's. Turning it off keeps the current theme;
+// call SetTheme after it to choose one. See FollowSystem for how the
+// desktop's scheme and the theme's combine.
 func (r *Root) SetFollowSystem(on bool) {
 	r.FollowSystem = on
+	if on {
+		r.following = false // apply again even if already on
+	}
 	r.syncFollow()
 }
 
@@ -352,11 +357,29 @@ func (r *Root) Window() *window.Window {
 // does: OnClose is asked first, and when it is nil or returns true the
 // window closes and the Root leaves its Access. Run returns once the
 // last window has closed, so in a one-window app Close is Quit. To
-// close without asking OnClose, call Window().Close(). On a Host that
-// is not a *window.Window, Close calls the Host's Close method, if it
-// has one, when OnClose allows. Close does nothing once the window is
-// closed. Call it on the UI goroutine, from a callback such as a
-// button's or a menu item's.
+// close without asking OnClose, call Window().Close(): a "Discard"
+// button in a dialog that OnClose shows to confirm must do that, as
+// Close would ask OnClose, and show the dialog, again:
+//
+//	root.OnClose = func() bool {
+//		if !unsaved {
+//			return true
+//		}
+//		d := widget.NewDialog("Unsaved changes", widget.NewLabel("Discard them?"))
+//		d.AddCancelButton("", nil)
+//		d.AddButton("Discard", widget.ButtonDanger, func() bool {
+//			root.Window().Close() // not root.Close
+//			return true
+//		})
+//		root.ShowDialog(d)
+//		return false // the dialog decides
+//	}
+//
+// On a Host that is not a *window.Window, Close calls the Host's Close
+// method, if it has one, when OnClose allows, and asks OnClose on every
+// call. On a window, Close does nothing once the window is closed.
+// Call it on the UI goroutine, from a callback such as a button's or a
+// menu item's.
 func (r *Root) Close() {
 	if w := r.Window(); w != nil && w.Closed() {
 		return

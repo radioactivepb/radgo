@@ -23,6 +23,7 @@ func ExampleRunApp() {
 		greet := func() {
 			d := widget.NewDialog("Hello", widget.NewLabel("Hello, "+name.Text()))
 			d.AddButton("OK", widget.ButtonPrimary, nil)
+			d.OnCancel = d.Close // Escape closes it too
 			root.ShowDialog(d)
 		}
 		return widget.Column(

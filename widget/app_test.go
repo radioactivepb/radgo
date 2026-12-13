@@ -93,6 +93,18 @@ func TestDialogAddCancelButton(t *testing.T) {
 	}
 }
 
+// AddButton and AddCancelButton on the zero Dialog return a button and
+// do not panic (review N5).
+func TestDialogAddButtonZero(t *testing.T) {
+	var d Dialog
+	if b := d.AddButton("OK", ButtonPrimary, nil); b == nil || d.Default != nil {
+		t.Errorf("AddButton: %v, Default %v", b, d.Default)
+	}
+	if b := d.AddCancelButton("", nil); b == nil || d.OnCancel != nil {
+		t.Errorf("AddCancelButton: %v, OnCancel set %v", b, d.OnCancel != nil)
+	}
+}
+
 // closeHost is an offscreen host with a Close method.
 type closeHost struct {
 	*testHost
@@ -163,6 +175,22 @@ func TestSetFollowSystem(t *testing.T) {
 	}
 }
 
+// SetFollowSystem(true) applies the desktop's look even when
+// FollowSystem is already on and the app called SetTheme meanwhile
+// (review B1 on issue #101).
+func TestSetFollowSystemAgain(t *testing.T) {
+	r, _ := newTestRoot(t, 200, 100, NewLabel("x"))
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark})
+	r.SetTheme(testTheme(t, Light))
+	if !r.FollowSystem || r.Theme().Scheme != Light {
+		t.Fatalf("setup: FollowSystem %v, scheme %v", r.FollowSystem, r.Theme().Scheme)
+	}
+	r.SetFollowSystem(true)
+	if r.Theme().Scheme != Dark {
+		t.Fatalf("SetFollowSystem(true) while on: scheme %v, want Dark", r.Theme().Scheme)
+	}
+}
+
 func TestMustTheme(t *testing.T) {
 	th := testTheme(t, Dark)
 	if got := mustTheme(th, nil); got != th {
@@ -193,13 +221,13 @@ func TestMustTheme(t *testing.T) {
 	}()
 }
 
-// newAppRoot sets FollowSystem from KeepScheme and the content from
+// newAppRoot sets FollowSystem from NoFollowSystem and the content from
 // build, which gets the Root (issue #100).
 func TestNewAppRoot(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		lbl := NewLabel("x")
 		var got *Root
-		r := newAppRoot(newTestHost(100, 100), testTheme(t, Dark), &AppOptions{KeepScheme: keep}, func(r *Root) Widget {
+		r := newAppRoot(newTestHost(100, 100), testTheme(t, Dark), &AppOptions{NoFollowSystem: keep}, func(r *Root) Widget {
 			got = r
 			return lbl
 		})
@@ -219,6 +247,9 @@ func TestNewAppRoot(t *testing.T) {
 // RunApp returns the window system's error, or ctx's, without calling
 // build.
 func TestRunAppErrors(t *testing.T) {
+	if err := RunApp(context.Background(), nil, nil); !errors.Is(err, ErrNilBuild) {
+		t.Errorf("nil build: %v", err)
+	}
 	build := func(*Root) Widget { t.Error("build called"); return nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

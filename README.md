@@ -293,7 +293,7 @@ turning it back on after choosing a theme by hand applies the desktop's
 current settings at the next frame, and `Root.SetFollowSystem(true)`
 applies them at once. While it is on, the desktop's light or dark
 preference wins over the scheme given to `NewTheme`; to keep a scheme
-of your own, `SetFollowSystem(false)` (or `AppOptions.KeepScheme`) and
+of your own, `SetFollowSystem(false)` (or `AppOptions.NoFollowSystem`) and
 `SetTheme`.
 `Dialog.AddButton` and `Dialog.AddCancelButton` add buttons that close
 the dialog themselves (Cancel also on Escape), so a dialog needs no

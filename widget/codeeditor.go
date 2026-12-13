@@ -1,0 +1,1735 @@
+package widget
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/unicode/bidi"
+	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/unicode/width"
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// DefaultCodeTabWidth is the tab width of a CodeEditor whose TabWidth is
+// zero, in columns.
+const DefaultCodeTabWidth = 4
+
+// DefaultCodeUndoLimit is the number of undo steps a new CodeEditor
+// keeps (its buffer's UndoLimit).
+const DefaultCodeUndoLimit = 10000
+
+// lazyLookahead is how many lines past a LazyStyler's styled lines a
+// CodeEditor styles while painting, about 20 ms of TextMate tokenizing;
+// lines further on show plain until idle-time styling reaches them.
+const lazyLookahead = 300
+
+// LazyStyler is a TextStyler that styles lines in order and remembers
+// what it has done, such as widget/syntax's Highlighter. A CodeEditor
+// asks it how far it has got: lines far past that show plain at first
+// and are styled a slice at a time between frames, so jumping to the
+// end of a large file does not stall the UI. Its methods are called on
+// the UI goroutine.
+type LazyStyler interface {
+	TextStyler
+	// StyledLines returns how many leading lines are styled already:
+	// StyleLine is quick for them.
+	StyledLines() int
+	// Advance styles up to n more lines and reports whether every line
+	// is now styled.
+	Advance(n int) bool
+}
+
+// CodeEditor is a text editor for source code, backed by radlib-go's
+// text/buffer, a piece table, so edits cost the same in a large file as
+// in a small one. It lays out one line at a time in the theme's
+// monospace font, and only the lines in view: opening or scrolling a
+// file of a hundred thousand lines does not lay out the rest.
+//
+// It has a line-number gutter, a highlight on the caret's line, tab
+// stops every TabWidth columns, Tab and Shift+Tab to indent and outdent
+// (lines of a selection together), Enter that keeps the line's
+// indentation (one level more after an opening bracket), Backspace that
+// removes a whole indent level of spaces, Home that goes to the first
+// non-blank character and then to the line start, undo and redo,
+// selection, the clipboard, the primary selection, drag and drop of
+// text, input methods and a context menu, as TextArea has. Lines do not
+// wrap; long lines scroll sideways.
+//
+// Colouring comes from a TextStyler (SetStyler), usually widget/syntax's
+// Highlighter over radlib-go's text/highlight. A styler that is also a
+// LazyStyler, as that Highlighter is, is asked only for the lines in
+// view and styles the rest of the file between frames.
+//
+// Not supported: code folding, a minimap, language-server features
+// (completion, diagnostics, go to definition), multiple cursors, soft
+// wrapping, and right-to-left lines beyond what the text layout does on
+// its own (each line is laid out left to right). Lines are laid out
+// whole, so a very long line (minified code of megabytes) is slow to lay
+// out once, when it first comes into view.
+//
+// Offsets in the API are byte offsets into the UTF-8 text. Use a
+// CodeEditor from the UI goroutine. Make one with NewCodeEditor; the
+// zero CodeEditor is not usable.
+type CodeEditor struct {
+	Base
+	// TabWidth is the distance between tab stops, in columns, and the
+	// width of one indent level. Zero means DefaultCodeTabWidth.
+	TabWidth int
+	// UseTabs makes Tab and automatic indentation insert tab characters
+	// instead of TabWidth spaces.
+	UseTabs bool
+	// HideLineNumbers hides the line-number gutter.
+	HideLineNumbers bool
+	// HideCurrentLine turns off the highlight on the caret's line.
+	HideCurrentLine bool
+	// NoAutoIndent makes Enter insert a bare line break, without the
+	// current line's indentation.
+	NoAutoIndent bool
+	// Lines is the preferred height in lines; zero means 20.
+	Lines int
+	// OnChange, if set, is called after every change to the text made
+	// through the editor: typing, editing keys, the methods of
+	// CodeEditor, undo and redo. Edits made directly on Buffer are not
+	// reported. It gets no text, as copying a large file for every
+	// keystroke would be slow: call Text or Buffer().Snapshot() when
+	// needed.
+	OnChange func()
+	// OnSelect, if set, is called when the caret or selection moves,
+	// with the selection's byte range (start equals end for a bare
+	// caret). Use Buffer().Pos(start) for a line and column.
+	OnSelect func(start, end int)
+	// OnScroll, if set, is called with the new offset whenever the text
+	// scrolls.
+	OnScroll func(offset gfx.Point)
+
+	buf           *buffer.Buffer
+	caret, anchor *buffer.Mark
+	pending       []buffer.Change
+	styler        TextStyler
+	readOnly      bool
+
+	s         scrollState
+	lastOffX  float64
+	preferCol int
+	hasPrefer bool
+
+	preedit       string
+	preeditCursor int
+	held          string
+
+	blinkOn   bool
+	blinkStop func()
+	dragUnit  int
+	dragWord  [2]int
+	tabEsc    bool
+	lastSel   [2]int
+
+	// Line layouts: rows holds the lines that are current (no edit or
+	// restyle since they were laid out); pool holds the rest by content,
+	// so a line that only moved (lines inserted above it) is reused.
+	rows     map[int]*codeRow
+	pool     map[string]*codeRow
+	rowFace  *text.Face
+	rowTab   int
+	digits   [10]*text.Layout
+	maxCols  int // widest line seen, in columns (grows until SetText)
+	idleStop func()
+}
+
+// codeRow is one line laid out for display.
+type codeRow struct {
+	key   string
+	lay   *text.Layout
+	rich  *text.RichLayout
+	marks []wavyMark
+	// tabs maps the source line to the displayed one, where each tab
+	// is expanded to spaces up to the next tab stop: a tab at source
+	// byte src is followed by extra more display bytes than source.
+	tabs []codeTab
+	// shift is the length of the preedit shown at byte at of the source
+	// line (the composing line only).
+	at, shift int
+	lazy      bool // shown plain until a LazyStyler reaches it
+}
+
+type codeTab struct{ src, extra int }
+
+// NewCodeEditor returns an empty code editor.
+func NewCodeEditor() *CodeEditor {
+	c := &CodeEditor{}
+	c.buf = buffer.NewString("")
+	c.buf.UndoLimit = DefaultCodeUndoLimit
+	c.buf.MergeTyping = true
+	c.caret = c.buf.NewMark(0, buffer.After)
+	c.anchor = c.buf.NewMark(0, buffer.After)
+	c.buf.Watch(c.watch)
+	c.ContextMenu = c.EditMenu
+	c.s.owner = &c.Base
+	c.s.v, c.s.h = true, true
+	c.s.area = c.scrollArea
+	c.s.onScroll = func() {
+		if c.OnScroll != nil {
+			c.OnScroll(c.s.off)
+		}
+	}
+	c.SetFocusable(true)
+	return c
+}
+
+// Buffer returns the text buffer. Reading it is the cheap way to get at
+// a large text (Snapshot, Line, Pos, WriteTo). Edits made on it show in
+// the editor and join its undo history; OnChange is not called for
+// them. Use it from the UI goroutine. The editor sets MergeTyping and
+// UndoLimit (DefaultCodeUndoLimit); changing UndoLimit is fine.
+func (c *CodeEditor) Buffer() *buffer.Buffer { return c.buf }
+
+// Text returns the text. For a large text, Buffer().Snapshot() avoids
+// the copy.
+func (c *CodeEditor) Text() string { return c.buf.String() }
+
+// SetText replaces the text, puts the caret at the start, scrolls to the
+// top and clears the undo history. OnChange is called.
+func (c *CodeEditor) SetText(s string) {
+	c.preedit, c.held = "", ""
+	c.maxCols = 0 // flush measures the new text
+	c.buf.SetText([]byte(s))
+	c.buf.ClearHistory()
+	c.caret.Set(0)
+	c.anchor.Set(0)
+	c.flush()
+	c.ScrollTo(gfx.Point{})
+	c.edited()
+}
+
+// Replace replaces bytes [start, end) of the text with s as one undo
+// step, as a program's edit: the caret and selection stay where they
+// were, moved by the change when they come after it. OnChange is called.
+func (c *CodeEditor) Replace(start, end int, s string) {
+	start, end = c.clampOff(min(start, end)), c.clampOff(max(start, end))
+	c.buf.Seal()
+	c.buf.ReplaceString(start, end-start, s)
+	c.buf.Seal()
+	c.edited()
+	c.sync(false)
+}
+
+// SelectedText returns the selected text.
+func (c *CodeEditor) SelectedText() string {
+	a, b := c.Selection()
+	return string(c.buf.Slice(a, b))
+}
+
+// Selection returns the selected byte range; start equals end for a bare
+// caret.
+func (c *CodeEditor) Selection() (start, end int) {
+	a, b := c.anchor.Offset(), c.caret.Offset()
+	return min(a, b), max(a, b)
+}
+
+// Select sets the selection: anchor is the fixed end, caret the end
+// that moves. Both are byte offsets, moved back to a character boundary.
+// It scrolls the caret into view.
+func (c *CodeEditor) Select(anchor, caret int) {
+	c.flush()
+	c.anchor.Set(c.snapOff(anchor))
+	c.caret.Set(c.snapOff(caret))
+	c.hasPrefer = false
+	c.buf.Seal()
+	c.sync(true)
+}
+
+// SelectAll selects the whole text.
+func (c *CodeEditor) SelectAll() {
+	c.anchor.Set(0)
+	c.caret.Set(c.buf.Len())
+	c.publishPrimary()
+	c.Invalidate()
+	c.selMoved()
+}
+
+// SetReadOnly stops edits but allows selecting and copying.
+func (c *CodeEditor) SetReadOnly(ro bool) { c.readOnly = ro; c.Invalidate() }
+
+// ReadOnly reports whether edits are stopped (see SetReadOnly).
+func (c *CodeEditor) ReadOnly() bool { return c.readOnly }
+
+// CanUndo reports whether there is an edit to undo.
+func (c *CodeEditor) CanUndo() bool { return !c.readOnly && c.buf.CanUndo() }
+
+// CanRedo reports whether there is an undone edit to redo.
+func (c *CodeEditor) CanRedo() bool { return !c.readOnly && c.buf.CanRedo() }
+
+// Undo undoes the last edit, as Ctrl+Z does, and puts the caret where
+// it was made. OnChange is called.
+func (c *CodeEditor) Undo() { c.undo(false) }
+
+// Redo redoes the last undone edit, as Ctrl+Shift+Z does.
+func (c *CodeEditor) Redo() { c.undo(true) }
+
+func (c *CodeEditor) undo(redo bool) {
+	if c.readOnly {
+		return
+	}
+	var ch []buffer.Change
+	if redo {
+		ch = c.buf.Redo()
+	} else {
+		ch = c.buf.Undo()
+	}
+	if len(ch) == 0 {
+		return
+	}
+	last := ch[len(ch)-1]
+	c.caret.Set(last.Off + last.Inserted)
+	c.anchor.Set(last.Off + last.Inserted)
+	c.edited()
+	c.sync(true)
+}
+
+// Cut moves the selection to the clipboard, as Ctrl+X does. It needs
+// the editor to be in a Root.
+func (c *CodeEditor) Cut() {
+	r := c.root
+	if r == nil || c.readOnly || !c.hasSelection() {
+		return
+	}
+	r.SetClipboard(c.SelectedText())
+	c.insert("")
+	c.sync(true)
+}
+
+// Copy puts the selection on the clipboard, as Ctrl+C does.
+func (c *CodeEditor) Copy() {
+	if r := c.root; r != nil && c.hasSelection() {
+		r.SetClipboard(c.SelectedText())
+	}
+}
+
+// Paste inserts the clipboard's text at the caret, as Ctrl+V does.
+func (c *CodeEditor) Paste() {
+	if r := c.root; r != nil && !c.readOnly {
+		c.paste(r.Clipboard())
+		c.sync(true)
+	}
+}
+
+// SetStyler sets the styler that colours the text, or nil for plain
+// text. It is told the current text at once: with ResetText if it is a
+// TextResetter, else as inserted at 0. A LazyStyler is asked only for
+// the lines in view.
+func (c *CodeEditor) SetStyler(s TextStyler) {
+	c.flush()
+	c.styler = s
+	if s != nil {
+		resetText(s, c.buf.String())
+	}
+	c.Restyle()
+}
+
+// Styler returns the styler set with SetStyler.
+func (c *CodeEditor) Styler() TextStyler { return c.styler }
+
+// Restyle asks the styler for the lines' styles again, after they
+// changed without an edit (the colour theme changed, say).
+func (c *CodeEditor) Restyle() {
+	c.flush()
+	c.dropRows(0)
+	c.Invalidate()
+}
+
+// Offset returns how far the text is scrolled, in logical pixels.
+func (c *CodeEditor) Offset() gfx.Point { return c.s.off }
+
+// ScrollTo scrolls the text to p, in logical pixels, immediately
+// (clamped to the text and rounded to the nearest device pixel).
+func (c *CodeEditor) ScrollTo(p gfx.Point) {
+	c.sync(false)
+	c.s.target = p
+	c.s.setOffset(p)
+}
+
+// LineHeight returns the height of a line in logical pixels, or 0 before
+// the editor has a theme.
+func (c *CodeEditor) LineHeight() float64 {
+	if c.Theme() == nil {
+		return 0
+	}
+	return c.lineH()
+}
+
+// ThemeChanged drops the cached line layouts (ThemeChanger).
+func (c *CodeEditor) ThemeChanged() {
+	c.rows, c.pool, c.rowFace = nil, nil, nil
+	c.digits = [10]*text.Layout{}
+}
+
+// --- text helpers ---
+
+func (c *CodeEditor) tabWidth() int {
+	if c.TabWidth > 0 {
+		return c.TabWidth
+	}
+	return DefaultCodeTabWidth
+}
+
+// indentUnit is one level of indentation.
+func (c *CodeEditor) indentUnit() string {
+	if c.UseTabs {
+		return "\t"
+	}
+	return strings.Repeat(" ", c.tabWidth())
+}
+
+// newline is the line break the text uses: "\r\n" when its first line
+// ends with one, else "\n".
+func (c *CodeEditor) newline() string {
+	if c.buf.LineCount() > 1 && c.buf.LineEnd(0)+2 == c.buf.LineStart(1) {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+func (c *CodeEditor) clampOff(i int) int { return max(0, min(i, c.buf.Len())) }
+
+// snapOff clamps i and moves it back to the start of the grapheme
+// cluster holding it.
+func (c *CodeEditor) snapOff(i int) int {
+	i = c.clampOff(i)
+	if i == 0 || i == c.buf.Len() {
+		return i
+	}
+	ls := c.buf.LineStart(c.buf.LineOf(i))
+	if i <= ls {
+		return i
+	}
+	if le := c.buf.LineEnd(c.buf.LineOf(i)); i > le {
+		return le // inside "\r\n"
+	}
+	line := string(c.buf.Slice(ls, i+min(32, c.buf.Len()-i)))
+	p := 0
+	for p < i-ls {
+		n := segment.FirstGrapheme(line[p:])
+		if n == 0 || p+n > i-ls {
+			break
+		}
+		p += n
+	}
+	return ls + p
+}
+
+func (c *CodeEditor) hasSelection() bool { return c.caret.Offset() != c.anchor.Offset() }
+
+// lineText returns line i's content without its line break.
+func (c *CodeEditor) lineText(i int) string { return string(c.buf.Line(i)) }
+
+// columns counts the display columns of s, tabs going to the next stop.
+func columns(s string, tw int) int {
+	col := 0
+	for len(s) > 0 {
+		n := segment.FirstGrapheme(s)
+		if n == 0 {
+			break
+		}
+		if s[0] == '\t' {
+			col += tw - col%tw
+		} else {
+			col += width.String(s[:n])
+		}
+		s = s[n:]
+	}
+	return col
+}
+
+// measureCols widens maxCols for the lines of text, which is whole
+// lines of the text separated by '\n'. It reads the text in one pass:
+// looking each line up in the buffer would cost a search per line.
+func (c *CodeEditor) measureCols(text string) {
+	tw := c.tabWidth()
+	for len(text) > 0 {
+		line := text
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			line, text = text[:i], text[i+1:]
+		} else {
+			text = ""
+		}
+		// A line has no more columns than bytes, tabs aside.
+		if len(line)*tw > c.maxCols {
+			c.maxCols = max(c.maxCols, columns(line, tw))
+		}
+	}
+}
+
+// --- change tracking ---
+
+// watch records a change to the buffer, whoever made it.
+func (c *CodeEditor) watch(ch buffer.Change) {
+	c.pending = append(c.pending, ch)
+	c.Invalidate()
+}
+
+// flush brings the styler, the line layouts and the width up to date
+// with the changes since the last flush. It reports whether there were
+// any.
+func (c *CodeEditor) flush() bool {
+	if len(c.pending) == 0 {
+		return false
+	}
+	// Join the changes into one: bytes [lo, hi) of the text now replace
+	// bytes [lo, hi-delta) of the text at the last flush. Each change is
+	// relative to the text after the ones before it.
+	lo, hi, delta := -1, 0, 0
+	for _, ch := range c.pending {
+		if lo < 0 {
+			lo, hi = ch.Off, ch.Off+ch.Inserted
+		} else {
+			end := max(hi, ch.Off+ch.Removed)
+			lo = min(lo, ch.Off)
+			hi = end + ch.Inserted - ch.Removed
+		}
+		delta += ch.Inserted - ch.Removed
+	}
+	c.pending = c.pending[:0]
+	lo, hi = c.clampOff(lo), c.clampOff(hi)
+	if c.styler != nil {
+		c.styler.TextChanged(lo, hi-delta, string(c.buf.Slice(lo, hi)))
+	}
+	first := c.buf.LineOf(lo)
+	c.dropRows(first)
+	snap := c.buf.Snapshot()
+	c.measureCols(string(snap.Slice(snap.LineStart(first), snap.LineEndFull(snap.LineOf(hi)))))
+	return true
+}
+
+// edited finishes an edit made through the editor.
+func (c *CodeEditor) edited() {
+	c.flush()
+	c.hasPrefer = false
+	c.Invalidate()
+	c.resetBlink()
+	if c.OnChange != nil {
+		c.OnChange()
+	}
+}
+
+// dropRows moves the layouts of lines from on to the pool.
+func (c *CodeEditor) dropRows(from int) {
+	for i, r := range c.rows {
+		if i >= from {
+			if c.pool == nil {
+				c.pool = map[string]*codeRow{}
+			}
+			if !r.lazy && r.shift == 0 {
+				c.pool[r.key] = r
+			}
+			delete(c.rows, i)
+		}
+	}
+}
+
+// --- editing ---
+
+// replace replaces [a, b) with s and leaves a bare caret after it.
+func (c *CodeEditor) replace(a, b int, s string) {
+	if c.readOnly || (a == b && s == "") {
+		return
+	}
+	// Insert and Delete let the buffer merge a run of typing or
+	// deleting into one undo step (MergeTyping); a replacement is a step
+	// of its own.
+	switch {
+	case a == b:
+		c.buf.InsertString(a, s)
+	case s == "":
+		if c.hasSelection() {
+			c.buf.Seal()
+		}
+		c.buf.Delete(a, b-a)
+	default:
+		c.buf.ReplaceString(a, b-a, s)
+	}
+	c.caret.Set(a + len(s))
+	c.anchor.Set(a + len(s))
+	c.edited()
+}
+
+// insert replaces the selection with s.
+func (c *CodeEditor) insert(s string) {
+	a, b := c.Selection()
+	c.replace(a, b, s)
+}
+
+func (c *CodeEditor) paste(s string) {
+	if s == "" || c.readOnly {
+		return
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if nl := c.newline(); nl != "\n" {
+		s = strings.ReplaceAll(s, "\n", nl)
+	}
+	c.buf.Seal()
+	c.insert(s)
+	c.buf.Seal()
+}
+
+func (c *CodeEditor) publishPrimary() {
+	if c.hasSelection() && c.root != nil {
+		c.root.SetPrimarySelection(c.SelectedText())
+	}
+}
+
+// leading returns the white space a line starts with.
+func leading(s string) string { return s[:len(s)-len(strings.TrimLeft(s, " \t"))] }
+
+// enter breaks the line at the caret, keeping the indentation.
+func (c *CodeEditor) enter() {
+	nl := c.newline()
+	if c.NoAutoIndent {
+		c.buf.Seal()
+		c.insert(nl)
+		return
+	}
+	a, b := c.Selection()
+	ln := c.buf.LineOf(a)
+	ls := c.buf.LineStart(ln)
+	line := c.lineText(ln)
+	before := line[:min(a-ls, len(line))]
+	ind := leading(line)
+	if len(ind) > len(before) {
+		ind = before // the caret is inside the indentation
+	}
+	s := nl + ind
+	caretAt := len(s)
+	// One level more after an opening bracket; with its closer right
+	// after the caret, the closer goes on a line of its own.
+	if t := strings.TrimRight(before, " \t"); t != "" && strings.ContainsRune("{([", rune(t[len(t)-1])) {
+		s += c.indentUnit()
+		caretAt = len(s)
+		le := c.buf.LineEnd(c.buf.LineOf(b))
+		after := string(c.buf.Slice(b, le))
+		if r := strings.TrimLeft(after, " \t"); r != "" && r[0] == closer(t[len(t)-1]) {
+			s += nl + ind
+		}
+	}
+	c.buf.Seal()
+	c.replace(a, b, s)
+	c.caret.Set(a + caretAt)
+	c.anchor.Set(a + caretAt)
+	c.buf.Seal()
+}
+
+func closer(open byte) byte {
+	switch open {
+	case '{':
+		return '}'
+	case '(':
+		return ')'
+	}
+	return ']'
+}
+
+// tab handles Tab (out false) and Shift+Tab (out true).
+func (c *CodeEditor) tab(out bool) {
+	a, b := c.Selection()
+	la, lb := c.buf.LineOf(a), c.buf.LineOf(b)
+	if lb > la && b == c.buf.LineStart(lb) {
+		lb-- // a selection ending at a line start leaves that line out
+	}
+	if !out && la == lb && !(a != b && a == c.buf.LineStart(la) && b == c.buf.LineEnd(la)) {
+		s := "\t"
+		if !c.UseTabs {
+			tw := c.tabWidth()
+			col := columns(string(c.buf.Slice(c.buf.LineStart(la), a)), tw)
+			s = strings.Repeat(" ", tw-col%tw)
+		}
+		c.buf.Seal()
+		c.insert(s)
+		c.buf.Seal()
+		return
+	}
+	var edits []buffer.Edit
+	unit := c.indentUnit()
+	for ln := la; ln <= lb; ln++ {
+		st := c.buf.LineStart(ln)
+		line := c.lineText(ln)
+		if !out {
+			if line != "" {
+				edits = append(edits, buffer.Edit{Off: st, Text: []byte(unit)})
+			}
+			continue
+		}
+		n := 0
+		switch {
+		case strings.HasPrefix(line, "\t"):
+			n = 1
+		default:
+			for n < len(line) && n < c.tabWidth() && line[n] == ' ' {
+				n++
+			}
+			if n < len(line) && n < c.tabWidth() && line[n] == '\t' {
+				n++
+			}
+		}
+		if n > 0 {
+			edits = append(edits, buffer.Edit{Off: st, Len: n})
+		}
+	}
+	if len(edits) == 0 || c.readOnly {
+		return
+	}
+	wasSel := a != b
+	c.buf.Seal()
+	if err := c.buf.Apply(edits); err != nil {
+		return
+	}
+	c.buf.Seal()
+	if wasSel {
+		// Keep the edited lines selected, whole.
+		c.anchor.Set(c.buf.LineStart(la))
+		c.caret.Set(c.buf.LineEnd(lb))
+	}
+	c.edited()
+}
+
+// backspace deletes before the caret: a whole indent level of spaces in
+// the indentation, the last code point of a cluster elsewhere.
+func (c *CodeEditor) backspace(word bool) {
+	if c.hasSelection() {
+		c.insert("")
+		return
+	}
+	p := c.caret.Offset()
+	if p == 0 {
+		return
+	}
+	from := c.buf.PrevGrapheme(p)
+	ls := c.buf.LineStart(c.buf.LineOf(p))
+	before := string(c.buf.Slice(ls, p))
+	switch {
+	case word:
+		from = c.buf.PrevWord(p)
+	case p > ls && strings.TrimLeft(before, " ") == "" && !c.UseTabs:
+		tw := c.tabWidth()
+		n := len(before) % tw
+		if n == 0 {
+			n = tw
+		}
+		from = p - n
+	case p-from > 1 && string(c.buf.Slice(from, p)) != "\r\n":
+		// Backspace takes back the last code point typed, not a whole
+		// cluster: "e" + combining accent loses the accent.
+		_, sz := c.buf.Snapshot().RuneBefore(p)
+		from = p - sz
+	}
+	c.replace(from, p, "")
+}
+
+// --- movement ---
+
+func (c *CodeEditor) move(to int, extend bool) {
+	to = c.clampOff(to)
+	c.buf.Seal()
+	if c.caret.Offset() == to && (extend || c.anchor.Offset() == to) {
+		return
+	}
+	c.caret.Set(to)
+	if !extend {
+		c.anchor.Set(to)
+	}
+	c.Invalidate()
+	c.resetBlink()
+}
+
+// vertical moves the caret n lines down (up when negative), keeping
+// the column it started from.
+func (c *CodeEditor) vertical(n int, extend bool) {
+	p := c.caret.Offset()
+	tw := c.tabWidth()
+	snap := c.buf.Snapshot()
+	if !c.hasPrefer {
+		c.preferCol, c.hasPrefer = snap.Column(p, tw), true
+	}
+	ln := c.buf.LineOf(p) + n
+	col := c.preferCol
+	switch {
+	case ln < 0:
+		c.move(0, extend)
+	case ln >= c.buf.LineCount():
+		c.move(c.buf.Len(), extend)
+	default:
+		c.move(snap.OffsetAtColumn(ln, col, tw), extend)
+	}
+	c.preferCol, c.hasPrefer = col, true
+}
+
+// home goes to the first non-blank character of the line, or to the
+// line start when already there.
+func (c *CodeEditor) home(extend bool) {
+	p := c.caret.Offset()
+	ls := c.buf.LineStart(c.buf.LineOf(p))
+	first := ls + len(leading(c.lineText(c.buf.LineOf(p))))
+	if p == first {
+		first = ls
+	}
+	c.move(first, extend)
+}
+
+// --- blinking caret ---
+
+func (c *CodeEditor) resetBlink() {
+	c.blinkOn = true
+	if c.blinkStop != nil {
+		c.blinkStop()
+		c.blinkStop = nil
+	}
+	r := c.root
+	if r == nil || !c.focused {
+		return
+	}
+	var tick func()
+	tick = func() {
+		if !c.focused || c.root != r {
+			c.blinkStop = nil
+			return
+		}
+		c.blinkOn = !c.blinkOn
+		c.Invalidate()
+		c.blinkStop = r.After(530*time.Millisecond, tick)
+	}
+	c.blinkStop = r.After(530*time.Millisecond, tick)
+}
+
+// --- geometry ---
+
+func (c *CodeEditor) face() *text.Face { return c.Theme().Face(Mono, 0) }
+
+func (c *CodeEditor) lineH() float64 { return math.Ceil(c.face().Metrics().LineHeight()) }
+
+func (c *CodeEditor) cellW() float64 { return c.face().Advance("0") }
+
+func (c *CodeEditor) pad() float64 { return c.Theme().Padding * 0.5 }
+
+// gutterW is the width of the line-number gutter, border included.
+func (c *CodeEditor) gutterW() float64 {
+	if c.HideLineNumbers {
+		return 1
+	}
+	d := max(3, len(strconv.Itoa(c.buf.LineCount())))
+	return 1 + math.Ceil(float64(d+2)*c.cellW())
+}
+
+// textLeft is where the text starts, in the editor's coordinates,
+// before scrolling.
+func (c *CodeEditor) textLeft() float64 { return c.gutterW() + math.Ceil(c.cellW()*0.6) }
+
+// origin returns the top left of line 0's layout in the editor's
+// coordinates as scrolled.
+func (c *CodeEditor) origin() (float64, float64) {
+	return c.textLeft() - c.s.off.X, c.pad() - c.s.off.Y
+}
+
+// scrollArea is the part that moves rigidly when the text scrolls: all
+// of the inside for a vertical scroll, nothing for a sideways one (the
+// gutter stays put).
+func (c *CodeEditor) scrollArea() gfx.Rect {
+	if c.s.off.X != c.lastOffX {
+		c.lastOffX = c.s.off.X
+		return gfx.Rect{}
+	}
+	return fieldScrollArea(&c.Base)
+}
+
+// lineAtY returns the line at height y of the editor's coordinates.
+func (c *CodeEditor) lineAtY(y float64) int {
+	_, oy := c.origin()
+	ln := int(math.Floor((y - oy) / c.lineH()))
+	return max(0, min(ln, c.buf.LineCount()-1))
+}
+
+// Measure returns the size the CodeEditor wants within c (Widget).
+func (c *CodeEditor) Measure(cs Constraints) Size {
+	n := c.Lines
+	if n <= 0 {
+		n = 20
+	}
+	return cs.Clamp(Size{max(cs.MinW, 400), float64(n)*c.lineH() + 2*c.pad()})
+}
+
+// Arrange places the CodeEditor's children in its bounds (Widget).
+func (c *CodeEditor) Arrange() { c.sync(false) }
+
+// Cursor returns the pointer shape over the CodeEditor (Cursorer).
+func (c *CodeEditor) Cursor() window.Cursor {
+	if c.s.hoverBar != 0 || c.s.dragBar != 0 {
+		return window.CursorDefault
+	}
+	return window.CursorText
+}
+
+// Overflows reports that the CodeEditor draws outside its rectangle
+// (its focus ring) (Overflower).
+func (c *CodeEditor) Overflows() bool { return true }
+
+// sync updates the scroll range and, if reveal is set, scrolls the caret
+// into view.
+func (c *CodeEditor) sync(reveal bool) {
+	c.flush()
+	if c.Theme() == nil || c.rect.Empty() {
+		c.selMoved()
+		return
+	}
+	lh, pad := c.lineH(), c.pad()
+	c.scrollRange()
+	if reveal {
+		p := c.caret.Offset()
+		ln := c.buf.LineOf(p)
+		x := c.caretX(ln, p)
+		m := 2 * c.cellW()
+		c.s.reveal(gfx.Rect{X: x - m, Y: float64(ln) * lh, W: 2*m + c.textLeft() + barWide, H: lh + 2*pad + barWide})
+	}
+	c.Invalidate()
+	c.selMoved()
+}
+
+// scrollRange sets the scrolled view's size and the text's.
+func (c *CodeEditor) scrollRange() {
+	c.s.view = Size{c.rect.W, c.rect.H}
+	c.s.content = Size{
+		W: c.textLeft() + float64(c.maxCols+2)*c.cellW() + barWide,
+		H: float64(c.buf.LineCount())*c.lineH() + 2*c.pad() + barWide,
+	}
+	c.s.clampNow()
+}
+
+func (c *CodeEditor) selMoved() {
+	if c.OnSelect == nil {
+		return
+	}
+	s, e := c.Selection()
+	if [2]int{s, e} != c.lastSel {
+		c.lastSel = [2]int{s, e}
+		c.OnSelect(s, e)
+	}
+}
+
+// --- line layout ---
+
+// row returns line i laid out, from the cache when it is current.
+func (c *CodeEditor) row(i int) *codeRow {
+	f := c.face()
+	if f != c.rowFace || c.tabWidth() != c.rowTab {
+		c.rows, c.pool, c.rowFace, c.rowTab = nil, nil, f, c.tabWidth()
+	}
+	composing := c.preedit != "" && i == c.buf.LineOf(c.caret.Offset())
+	if r, ok := c.rows[i]; ok && !composing {
+		return r
+	}
+	src := c.lineText(i)
+	at, shift := 0, 0
+	if composing {
+		at = c.caret.Offset() - c.buf.LineStart(i)
+		shift = len(c.preedit)
+		src = src[:at] + c.preedit + src[at:]
+	}
+	var styles []TextStyle
+	lazy := false
+	if c.styler != nil && !composing {
+		if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
+			lazy = true
+		} else {
+			styles = c.styler.StyleLine(i, src)
+		}
+	}
+	disp, tabs := codeExpandTabs(src, c.tabWidth())
+	key := disp
+	if len(styles) > 0 {
+		styles = mapStyles(styles, tabs)
+		key = styleKey(disp, styles)
+	}
+	r := c.pool[key]
+	if r == nil || composing {
+		r = &codeRow{key: key, tabs: tabs}
+		o := text.Options{Align: text.AlignLeft, Dir: bidi.LeftToRight}
+		if len(styles) > 0 {
+			spans, marks := styledSpans(disp, styles, f, func(bool, bool) *text.Face { return f })
+			r.rich = text.LayoutRich(spans, o)
+			r.lay, r.marks = r.rich.Layout, marks
+		} else {
+			r.lay = f.Layout(disp, o)
+		}
+	}
+	r.at, r.shift, r.lazy = at, shift, lazy
+	if composing {
+		return r
+	}
+	if lazy {
+		// Not current (its styles are to come), but kept for the
+		// frames until they do.
+		if c.pool == nil {
+			c.pool = map[string]*codeRow{}
+		}
+		c.pool[key] = r
+		return r
+	}
+	delete(c.pool, key)
+	if c.rows == nil {
+		c.rows = map[int]*codeRow{}
+	}
+	c.rows[i] = r
+	return r
+}
+
+// codeExpandTabs replaces each tab in s with spaces up to the next tab
+// stop.
+func codeExpandTabs(s string, tw int) (string, []codeTab) {
+	if strings.IndexByte(s, '\t') < 0 {
+		return s, nil
+	}
+	var b strings.Builder
+	var tabs []codeTab
+	col := 0
+	for i := 0; i < len(s); {
+		n := segment.FirstGrapheme(s[i:])
+		if n == 0 {
+			n = 1
+		}
+		if s[i] == '\t' {
+			k := tw - col%tw
+			b.WriteString(strings.Repeat(" ", k))
+			tabs = append(tabs, codeTab{src: i, extra: k - 1})
+			col += k
+		} else {
+			b.WriteString(s[i : i+n])
+			col += width.String(s[i : i+n])
+		}
+		i += n
+	}
+	return b.String(), tabs
+}
+
+// toDisp maps a byte offset of the (composed) source line to the
+// displayed line.
+func (r *codeRow) toDisp(i int) int {
+	d := i
+	for _, t := range r.tabs {
+		if t.src < i {
+			d += t.extra
+		}
+	}
+	return d
+}
+
+// fromDisp maps a displayed offset back to the source line; an offset
+// inside a tab's spaces goes to the nearer edge of the tab.
+func (r *codeRow) fromDisp(d int) int {
+	shift := 0
+	for _, t := range r.tabs {
+		ds := t.src + shift // the tab's first display byte
+		if d <= ds {
+			break
+		}
+		if d <= ds+t.extra+1 {
+			if d-ds <= (t.extra+1)/2 {
+				return t.src
+			}
+			return t.src + 1
+		}
+		shift += t.extra
+	}
+	return d - shift
+}
+
+// mapStyles moves styles of a source line onto its displayed line.
+func mapStyles(st []TextStyle, tabs []codeTab) []TextStyle {
+	if len(tabs) == 0 {
+		return st
+	}
+	r := codeRow{tabs: tabs}
+	out := make([]TextStyle, len(st))
+	for k, s := range st {
+		s.Start, s.End = r.toDisp(s.Start), r.toDisp(s.End)
+		out[k] = s
+	}
+	return out
+}
+
+// srcToDisp maps a text offset in line ln to the line's display offset.
+func (c *CodeEditor) srcToDisp(r *codeRow, ln, off int) int {
+	i := off - c.buf.LineStart(ln)
+	i = max(0, min(i, c.buf.LineEnd(ln)-c.buf.LineStart(ln)))
+	if r.shift > 0 && i > r.at {
+		i += r.shift
+	}
+	return r.toDisp(i)
+}
+
+// caretX returns the x of offset off in line ln, in layout coordinates.
+func (c *CodeEditor) caretX(ln, off int) float64 {
+	r := c.row(ln)
+	x, _, _ := r.lay.Caret(c.srcToDisp(r, ln, off))
+	return x
+}
+
+// offsetAt returns the text offset nearest the point p of the editor's
+// coordinates.
+func (c *CodeEditor) offsetAt(p gfx.Point) int {
+	ln := c.lineAtY(p.Y)
+	r := c.row(ln)
+	ox, _ := c.origin()
+	d := r.lay.Index(p.X-ox, c.lineH()/2)
+	i := r.fromDisp(d)
+	if r.shift > 0 && i > r.at {
+		i = max(r.at, i-r.shift)
+	}
+	return c.snapOff(c.buf.LineStart(ln) + i)
+}
+
+// --- painting ---
+
+// Paint draws the CodeEditor (Widget).
+func (c *CodeEditor) Paint(p *Painter) {
+	c.flush()
+	c.scrollRange() // the fields (TabWidth, HideLineNumbers) may have changed
+	t := p.Theme
+	r := c.Bounds()
+	bg, border := t.Field, t.BorderStrong
+	focused := c.focused && c.root != nil && c.root.WindowFocused()
+	if c.Disabled() {
+		bg, border = Mix(t.Field, t.Window, 0.6), t.Border
+	} else if focused {
+		border = t.Accent
+	}
+	p.FillRound(r, t.Radius, bg)
+	inner := r.Inset(1)
+	p.Save()
+	p.Clip(inner)
+
+	lh := c.lineH()
+	ox, oy := c.origin()
+	first := c.lineAtY(0)
+	last := c.lineAtY(r.H)
+	gw := c.gutterW()
+	caret := c.caret.Offset()
+	caretLine := c.buf.LineOf(caret)
+	sa, sb := c.Selection()
+	col := t.Text
+	if c.Disabled() {
+		col = t.TextDisabled
+	}
+
+	// Gutter.
+	if !c.HideLineNumbers {
+		p.Fill(gfx.Rect{X: 0, Y: 0, W: gw - 1, H: r.H}, Mix(t.Field, t.Window, 0.5))
+		p.Fill(gfx.Rect{X: gw - 1, Y: 0, W: 1, H: r.H}, t.Border)
+	}
+	// Text, clipped clear of the gutter.
+	p.Save()
+	p.Clip(gfx.Rect{X: gw, Y: inner.Y, W: max(0, inner.X+inner.W-gw), H: inner.H})
+	lazyShown := false
+	sel := t.Selection
+	if !focused {
+		sel = t.SelectionInactive
+		if sel.A == 0 {
+			sel = Mix(t.Selection, t.Field, 0.45)
+		}
+	}
+	for ln := first; ln <= last; ln++ {
+		y := oy + float64(ln)*lh
+		row := c.row(ln)
+		lazyShown = lazyShown || row.lazy
+		if ln == caretLine && !c.HideCurrentLine && sa == sb {
+			p.Fill(gfx.Rect{X: gw, Y: y, W: r.W - gw, H: lh}, t.Text.WithAlpha(14))
+		}
+		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
+		if a, b := max(sa, ls), min(sb, le); sa != sb && a <= b && sa <= le && sb >= ls {
+			x0, _, _ := row.lay.Caret(c.srcToDisp(row, ln, a))
+			x1, _, _ := row.lay.Caret(c.srcToDisp(row, ln, b))
+			if sb > le && ln < c.buf.LineCount()-1 {
+				x1 += c.cellW() * 0.6 // the line break
+			}
+			if x1 > x0 {
+				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
+			}
+		}
+		ty := y + (lh-row.lay.Height)/2
+		if row.rich != nil {
+			p.Text.DrawRich(p.Canvas, row.rich, ox, ty, col)
+			c.drawMarks(p, row, ox, ty)
+		} else {
+			p.DrawLayout(row.lay, ox, ty, col)
+		}
+		if ln == caretLine && c.preedit != "" {
+			x0, _, _ := row.lay.Caret(row.toDisp(row.at))
+			x1, _, _ := row.lay.Caret(row.toDisp(row.at + row.shift))
+			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
+		}
+	}
+	if focused && c.blinkOn && !c.readOnly {
+		row := c.row(caretLine)
+		d := c.srcToDisp(row, caretLine, caret)
+		if c.preedit != "" {
+			d = row.toDisp(row.at + min(c.preeditCursor, row.shift))
+		}
+		cx, _, _ := row.lay.Caret(d)
+		p.Fill(gfx.Rect{X: ox + cx - 0.5, Y: oy + float64(caretLine)*lh, W: 1.5, H: lh}, t.Text)
+	}
+	p.Restore()
+
+	// Line numbers, right-aligned, drawn digit by digit from cached
+	// layouts.
+	if !c.HideLineNumbers {
+		cw := c.cellW()
+		for ln := first; ln <= last; ln++ {
+			nc := t.TextMuted
+			if ln == caretLine {
+				nc = t.Text
+			}
+			s := strconv.Itoa(ln + 1)
+			x := gw - 1 - cw - float64(len(s))*cw
+			y := oy + float64(ln)*lh
+			for k := 0; k < len(s); k++ {
+				d := c.digit(s[k] - '0')
+				p.DrawLayout(d, x+float64(k)*cw, y+(lh-d.Height)/2, nc)
+			}
+		}
+	}
+	p.Restore()
+	p.StrokeRound(r, t.Radius, t.BorderWidth, border)
+	if focused {
+		p.StrokeRound(r, t.Radius, t.FocusWidth, t.Accent.WithAlpha(110))
+	}
+	c.s.paintBars(p)
+	c.trimRows(first, last)
+	if lazyShown {
+		c.styleLater()
+	}
+}
+
+func (c *CodeEditor) digit(d byte) *text.Layout {
+	if c.digits[d] == nil {
+		c.digits[d] = c.face().Layout(string('0'+rune(d)), text.Options{Align: text.AlignLeft})
+	}
+	return c.digits[d]
+}
+
+// drawMarks draws a row's wavy underlines.
+func (c *CodeEditor) drawMarks(p *Painter, r *codeRow, x, y float64) {
+	if len(r.marks) == 0 {
+		return
+	}
+	pl := &paraLayout{paras: []paraBox{{paraEntry: paraEntry{lay: r.lay, rich: r.rich, marks: r.marks}}}}
+	pl.drawWavy(p, x, y, 0)
+}
+
+// trimRows keeps the cache to about the lines in view, so a long
+// scroll does not keep every line it passed.
+func (c *CodeEditor) trimRows(first, last int) {
+	n := last - first + 1
+	if len(c.rows) > 4*n+64 {
+		for i := range c.rows {
+			if i < first-n || i > last+n {
+				delete(c.rows, i)
+			}
+		}
+	}
+	if len(c.pool) > 2*n+64 {
+		c.pool = nil
+	}
+}
+
+// styleLater styles lines between frames until the lines in view are
+// styled, for a LazyStyler.
+func (c *CodeEditor) styleLater() {
+	r := c.root
+	if c.idleStop != nil || r == nil {
+		return
+	}
+	var step func()
+	step = func() {
+		c.idleStop = nil
+		ls, ok := c.styler.(LazyStyler)
+		if !ok || c.root != r {
+			return
+		}
+		c.flush()
+		done := ls.Advance(lazyLookahead)
+		last := c.lineAtY(c.rect.H)
+		if ls.StyledLines()+lazyLookahead > last || done {
+			c.Invalidate() // the plain rows in view get their styles
+			return
+		}
+		c.idleStop = r.After(time.Millisecond, step)
+	}
+	c.idleStop = r.After(time.Millisecond, step)
+}
+
+// --- input ---
+
+// Event handles an input event for the CodeEditor and reports whether
+// it used it (Widget).
+func (c *CodeEditor) Event(e Event) bool {
+	c.flush()
+	used := c.event(e)
+	c.selMoved()
+	return used
+}
+
+func (c *CodeEditor) event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if c.s.event(e) {
+			return true
+		}
+		if e.Kind == PointerScroll || c.Theme() == nil {
+			return false
+		}
+		if c.pointer(e) {
+			if e.Kind != PointerUp {
+				c.sync(true)
+			}
+			return true
+		}
+	case *KeyEvent:
+		if c.key(e) {
+			c.sync(true)
+			return true
+		}
+	case *TextEvent:
+		if c.readOnly || e.Text == "" {
+			return false
+		}
+		c.preedit, c.held = "", ""
+		s := e.Text
+		if s == "\n" || s == "\r" || s == "\r\n" {
+			c.enter()
+		} else {
+			c.insert(strings.ReplaceAll(s, "\r\n", "\n"))
+		}
+		c.sync(true)
+		return true
+	case *FocusEvent:
+		c.resetBlink()
+	}
+	return false
+}
+
+func (c *CodeEditor) key(e *KeyEvent) bool {
+	if !e.Pressed {
+		return false
+	}
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	shift := m.Has(window.ModShift)
+	m &^= window.ModShift
+	word := m == ModWord
+	esc := c.tabEsc
+	c.tabEsc = e.Key == window.KeyEscape
+	p := c.caret.Offset()
+	switch {
+	case e.Key == window.KeyTab && m == 0 && !esc:
+		if c.readOnly {
+			return false
+		}
+		c.tab(shift)
+	case e.Key == window.KeyLeft && (m == 0 || word || (macKeys && m == window.ModSuper)):
+		switch {
+		case macKeys && m == window.ModSuper:
+			c.home(shift)
+		case word:
+			c.move(c.buf.PrevWord(p), shift)
+		case c.hasSelection() && !shift:
+			a, _ := c.Selection()
+			c.move(a, false)
+		default:
+			c.move(c.buf.PrevGrapheme(p), shift)
+		}
+	case e.Key == window.KeyRight && (m == 0 || word || (macKeys && m == window.ModSuper)):
+		switch {
+		case macKeys && m == window.ModSuper:
+			c.move(c.buf.LineEnd(c.buf.LineOf(p)), shift)
+		case word:
+			c.move(c.buf.NextWord(p), shift)
+		case c.hasSelection() && !shift:
+			_, b := c.Selection()
+			c.move(b, false)
+		default:
+			n := c.buf.NextGrapheme(p)
+			if ln := c.buf.LineOf(p); p == c.buf.LineEnd(ln) && ln+1 < c.buf.LineCount() {
+				n = c.buf.LineStart(ln + 1) // over "\r\n" in one step
+			}
+			c.move(n, shift)
+		}
+	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && m == 0:
+		n := 1
+		if e.Key == window.KeyUp {
+			n = -1
+		}
+		c.vertical(n, shift)
+	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && macKeys && m == window.ModSuper,
+		(e.Key == window.KeyHome || e.Key == window.KeyEnd) && m == ModCommand:
+		if e.Key == window.KeyUp || e.Key == window.KeyHome {
+			c.move(0, shift)
+		} else {
+			c.move(c.buf.Len(), shift)
+		}
+	case (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) && m == 0:
+		n := max(1, int(c.rect.H/c.lineH())-1)
+		if e.Key == window.KeyPageUp {
+			n = -n
+		}
+		c.vertical(n, shift)
+		c.s.reveal(gfx.Rect{X: c.s.off.X, Y: c.s.off.Y + float64(n)*c.lineH(), W: 1, H: c.rect.H})
+	case e.Key == window.KeyHome && m == 0:
+		c.home(shift)
+	case e.Key == window.KeyEnd && m == 0:
+		c.move(c.buf.LineEnd(c.buf.LineOf(p)), shift)
+	case e.Key == window.KeyBackspace && (m == 0 || word):
+		if c.readOnly {
+			return true
+		}
+		c.backspace(word)
+	case e.Key == window.KeyDelete && (m == 0 || word):
+		if c.readOnly {
+			return true
+		}
+		if c.hasSelection() {
+			c.insert("")
+		} else if p < c.buf.Len() {
+			to := c.buf.NextGrapheme(p)
+			if word {
+				to = c.buf.NextWord(p)
+			} else if ln := c.buf.LineOf(p); p == c.buf.LineEnd(ln) && ln+1 < c.buf.LineCount() {
+				to = c.buf.LineStart(ln + 1)
+			}
+			c.replace(p, to, "")
+		}
+	case e.Key == window.KeyA && m == ModCommand:
+		c.SelectAll()
+		return true
+	case e.Key == window.KeyC && m == ModCommand, e.Key == window.KeyInsert && m == window.ModCtrl:
+		c.Copy()
+	case e.Key == window.KeyX && m == ModCommand:
+		c.Cut()
+	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
+		if c.root != nil {
+			c.paste(c.root.Clipboard())
+		}
+	case e.Key == window.KeyZ && m == ModCommand:
+		c.undo(shift)
+	case e.Key == window.KeyY && m == ModCommand && !macKeys:
+		c.undo(true)
+	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0:
+		if c.readOnly {
+			return true
+		}
+		c.enter()
+	default:
+		return false
+	}
+	switch e.Key {
+	case window.KeyUp, window.KeyDown, window.KeyPageUp, window.KeyPageDown:
+	default:
+		c.hasPrefer = false
+	}
+	if shift {
+		c.publishPrimary()
+	}
+	return true
+}
+
+// pointer handles a press, drag or release.
+func (c *CodeEditor) pointer(e *PointerEvent) bool {
+	at := func() int { return c.offsetAt(e.Pos) }
+	switch e.Kind {
+	case PointerDown:
+		if e.Pos.X < c.gutterW() && !c.HideLineNumbers && e.Button == window.ButtonLeft {
+			// A click on a line number selects the line.
+			ln := c.lineAtY(e.Pos.Y)
+			end := c.buf.LineStart(min(ln+1, c.buf.LineCount()-1))
+			if ln+1 >= c.buf.LineCount() {
+				end = c.buf.Len()
+			}
+			c.buf.Seal()
+			c.anchor.Set(c.buf.LineStart(ln))
+			c.caret.Set(end)
+			c.dragUnit, c.dragWord = 3, [2]int{c.buf.LineStart(ln), end}
+			c.hasPrefer = false
+			c.publishPrimary()
+			c.Invalidate()
+			return true
+		}
+		if e.Button == window.ButtonRight {
+			i := at()
+			if a, b := c.Selection(); i < a || i > b || a == b {
+				c.move(i, false)
+			}
+			return false
+		}
+		if e.Button != window.ButtonLeft {
+			return e.Button == window.ButtonMiddle
+		}
+		i := at()
+		switch {
+		case e.Clicks == 2:
+			a, b := c.buf.Snapshot().WordAt(i)
+			c.dragWord, c.dragUnit = [2]int{a, b}, 2
+			c.anchor.Set(a)
+			c.caret.Set(b)
+		case e.Clicks >= 3:
+			a, b := c.lineBounds(i)
+			c.dragWord, c.dragUnit = [2]int{a, b}, 3
+			c.anchor.Set(a)
+			c.caret.Set(b)
+		default:
+			c.dragUnit = 1
+			c.move(i, e.Mods.Has(window.ModShift))
+		}
+		c.buf.Seal()
+		c.hasPrefer = false
+		c.Invalidate()
+		c.resetBlink()
+		return true
+	case PointerMove:
+		if !c.pressed || c.dragUnit == 0 {
+			return false
+		}
+		i := at()
+		switch c.dragUnit {
+		case 2, 3:
+			a, b := c.buf.Snapshot().WordAt(i)
+			if c.dragUnit == 3 {
+				a, b = c.lineBounds(i)
+			}
+			if i < c.dragWord[0] {
+				c.anchor.Set(c.dragWord[1])
+				c.caret.Set(a)
+			} else {
+				c.anchor.Set(c.dragWord[0])
+				c.caret.Set(max(b, c.dragWord[1]))
+			}
+			c.Invalidate()
+		default:
+			c.move(i, true)
+		}
+		return true
+	case PointerUp:
+		if e.Button == window.ButtonMiddle && c.root != nil && !c.readOnly {
+			c.move(at(), false)
+			c.paste(c.root.PrimarySelection())
+		}
+		c.dragUnit = 0
+		c.publishPrimary()
+		return true
+	}
+	return false
+}
+
+// lineBounds returns line i's start and the start of the next line (or
+// the end of the text): a whole line, its break included.
+func (c *CodeEditor) lineBounds(i int) (int, int) {
+	ln := c.buf.LineOf(i)
+	if ln+1 < c.buf.LineCount() {
+		return c.buf.LineStart(ln), c.buf.LineStart(ln + 1)
+	}
+	return c.buf.LineStart(ln), c.buf.Len()
+}
+
+// EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All, as the
+// editor's context menu shows by default. Set Base.ContextMenu to a
+// function that adds items of its own to these.
+func (c *CodeEditor) EditMenu() []*MenuItem {
+	sel := c.hasSelection()
+	ro := c.readOnly
+	r := c.root
+	after := func(f func()) func() { return func() { f(); c.sync(true) } }
+	return []*MenuItem{
+		{Label: "Undo", Shortcut: "Primary+Z", Disabled: !c.CanUndo(), Action: after(c.Undo)},
+		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: !c.CanRedo(), Action: after(c.Redo)},
+		Sep(),
+		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: after(c.Cut)},
+		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: c.Copy},
+		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: after(c.Paste)},
+		Sep(),
+		{Label: "Select All", Shortcut: "Primary+A", Action: c.SelectAll},
+	}
+}
+
+// AcceptDrop takes dropped text, or files as their paths.
+func (c *CodeEditor) AcceptDrop(mimes []string, _ gfx.Point) string {
+	if c.readOnly {
+		return ""
+	}
+	return acceptText(mimes)
+}
+
+// Drop inserts dropped text where it was dropped. Dropped files insert
+// their paths, one per line.
+func (c *CodeEditor) Drop(mime string, data []byte, pos gfx.Point) {
+	c.flush()
+	c.move(c.offsetAt(pos), false)
+	c.paste(dropText(mime, data, "\n"))
+	c.Focus()
+	c.sync(true)
+}
+
+// --- input methods ---
+
+// CaretRect returns the caret in window coordinates.
+func (c *CodeEditor) CaretRect() gfx.Rect {
+	if c.Theme() == nil {
+		return gfx.Rect{}
+	}
+	c.flush()
+	p := c.caret.Offset()
+	ln := c.buf.LineOf(p)
+	ox, oy := c.origin()
+	w := c.WindowRect()
+	return gfx.Rect{X: w.X + ox + c.caretX(ln, p), Y: w.Y + oy + float64(ln)*c.lineH(), W: 1, H: c.lineH()}
+}
+
+// TextInputSpec describes the editor to the input method. The
+// surrounding text is the caret's line, as offsets into the whole text
+// would make the input method copy a large file for every keystroke.
+func (c *CodeEditor) TextInputSpec() window.TextInputSpec {
+	cr := c.CaretRect()
+	sp := window.TextInputSpec{CaretX: cr.X, CaretY: cr.Y, CaretW: max(1, cr.W), CaretH: cr.H, Multiline: true}
+	ln := c.buf.LineOf(c.caret.Offset())
+	ls := c.buf.LineStart(ln)
+	le := c.buf.LineEnd(ln)
+	a, b := c.anchor.Offset(), c.caret.Offset()
+	if a >= ls && a <= le {
+		sp.Surrounding, sp.Cursor, sp.Anchor = c.lineText(ln), b-ls, a-ls
+	}
+	return sp
+}
+
+// IME applies an input method update.
+func (c *CodeEditor) IME(e window.IMEEvent) {
+	c.flush()
+	if c.readOnly {
+		return
+	}
+	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
+		a, b := c.Selection()
+		snap := c.buf.Snapshot()
+		from, to := c.clampOff(a-e.DeleteBefore), c.clampOff(b+e.DeleteAfter)
+		for from > 0 && from < snap.Len() && !utf8.RuneStart(snap.ByteAt(from)) {
+			from--
+		}
+		for to < snap.Len() && !utf8.RuneStart(snap.ByteAt(to)) {
+			to++
+		}
+		c.replace(from, to, "")
+	}
+	if e.Commit != "" {
+		c.insert(e.Commit)
+	}
+	c.preedit = e.Preedit
+	c.preeditCursor = len(e.Preedit)
+	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
+		c.preeditCursor = e.CursorBegin
+	}
+	c.Invalidate()
+	c.resetBlink()
+	c.sync(true)
+}
+
+// holdPreedit and commitHeld are the two halves of Root.endComposition
+// (preediter); see TextField.
+func (c *CodeEditor) holdPreedit() string {
+	if c.preedit != "" {
+		c.held = c.preedit
+	}
+	return c.preedit
+}
+
+func (c *CodeEditor) commitHeld(pre string) {
+	if pre == "" || c.held != pre {
+		return
+	}
+	c.held = ""
+	c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+}
+
+// --- accessibility ---
+
+// Access describes the CodeEditor to assistive technology as a
+// multi-line text (Accessible). Line geometry is given for the lines in
+// view.
+func (c *CodeEditor) Access(ac *AccessContext) {
+	c.flush()
+	n := ac.Node
+	n.Role = a11y.RoleTextArea
+	a, b := c.Selection()
+	n.Text = &a11y.Text{Value: c.buf.String(), Caret: c.caret.Offset(), SelStart: a, SelEnd: b}
+	if c.readOnly {
+		n.States |= a11y.ReadOnly
+	} else {
+		n.States |= a11y.Editable
+	}
+	n.States |= a11y.Multiline
+	if c.Theme() == nil || c.rect.Empty() {
+		return
+	}
+	wr := c.WindowRect()
+	ox, oy := c.origin()
+	lh := c.lineH()
+	for ln := c.lineAtY(0); ln <= c.lineAtY(c.rect.H); ln++ {
+		r := c.row(ln)
+		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
+		var xs []float64
+		for i := 0; i <= le-ls; i++ {
+			x, _, _ := r.lay.Caret(r.toDisp(i))
+			xs = append(xs, wr.X+ox+x)
+		}
+		n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
+			Start: ls, End: le, X: xs,
+			Bounds: gfx.Rect{X: wr.X + ox, Y: wr.Y + oy + float64(ln)*lh, W: r.lay.Width, H: lh},
+		})
+	}
+}
+
+// AccessRequest carries out an assistive technology request on part key
+// of the CodeEditor (AccessActor).
+func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || c.Disabled() {
+		return false
+	}
+	c.flush()
+	clampB := func(i int) int {
+		i = c.clampOff(i)
+		for i > 0 && i < c.buf.Len() && !utf8.RuneStart(c.buf.ByteAt(i)) {
+			i--
+		}
+		return i
+	}
+	switch r.Kind {
+	case a11y.SetSelection:
+		c.anchor.Set(clampB(r.Start))
+		c.caret.Set(clampB(r.End))
+		c.sync(true)
+		return true
+	}
+	if c.readOnly {
+		return true
+	}
+	switch r.Kind {
+	case a11y.SetText:
+		c.replace(0, c.buf.Len(), r.Str)
+	case a11y.InsertText:
+		p := clampB(r.Start)
+		c.replace(p, p, r.Str)
+	case a11y.DeleteText:
+		a, b := clampB(r.Start), clampB(r.End)
+		c.replace(min(a, b), max(a, b), "")
+	default:
+		return false
+	}
+	c.sync(true)
+	return true
+}

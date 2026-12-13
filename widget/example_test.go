@@ -289,3 +289,20 @@ func ExampleMatchStyler() {
 	}
 	_ = widget.Column(find, widget.Grow(ed, 1))
 }
+
+// A code editor: edits go to its text buffer, which is also the cheap
+// way to read a large text back (Pos, Line, WriteTo).
+func ExampleNewCodeEditor() {
+	code := widget.NewCodeEditor()
+	code.UseTabs = true
+	code.SetText("func main() {\n\tprintln(\"hi\")\n}\n")
+	code.OnSelect = func(start, end int) {
+		p := code.Buffer().Pos(end)
+		fmt.Printf("Ln %d, Col %d\n", p.Line+1, p.Col+1)
+	}
+	code.Select(15, 15)
+	fmt.Println(code.Buffer().LineCount(), string(code.Buffer().Line(1)))
+	// Output:
+	// Ln 2, Col 2
+	// 4 	println("hi")
+}

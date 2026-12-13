@@ -14,6 +14,14 @@ import (
 // Kerning inside the stretch is included and kerning across its ends is
 // not, exactly as if s[a:b] were shaped on its own. Contextual effects
 // that reach across a break are left to the final shaping of each line.
+//
+// One difference from shaping s[a:b] on its own: the stretch is shaped
+// in the context of the whole of s. So after a forced break inside a
+// word, the rest of the word is measured in its contextual forms (Arabic
+// medial rather than initial forms, say), as the final shaping of the
+// line will draw it; the breaker before radui-go issue #106 measured it
+// as a word of its own. With fonts whose joining forms differ in
+// advance, break positions can differ from that breaker's.
 type measurer struct {
 	f    *Face
 	s    string
@@ -107,6 +115,18 @@ func (m *measurer) index(b int) int {
 	return max(i, m.head)
 }
 
+// at is index(b), and reports whether b is a cluster boundary of s. In
+// rich text the caller's offsets are boundaries of the whole paragraph,
+// which are not always boundaries of one span's text: a flag whose two
+// regional indicators are in different spans shifts the pairing of the
+// indicators after it. Callers then measure the stretch on its own
+// instead of rounding it out to the clusters here; that is rare and
+// costs about a line of shaping.
+func (m *measurer) at(b int) (int, bool) {
+	i := m.index(b)
+	return i, m.off[i] == b
+}
+
 // startLine drops what is before byte offset b, the new line start.
 func (m *measurer) startLine(b int) {
 	m.head = m.index(b)
@@ -123,11 +143,24 @@ func (m *measurer) startLine(b int) {
 // s[a:c] is no wider than w, or a when not even the first cluster fits;
 // all reports whether c == limit. It shapes only about w past a.
 func (m *measurer) fit(a, limit int, w float64) (c int, all bool) {
-	ia := m.index(a)
+	ia, ok := m.at(a)
+	if !ok {
+		// Not a boundary of s (see at): measure s[a:limit] on its own.
+		// The result is then a boundary of s[a:limit].
+		c, all = newMeasurer(m.f, m.s[a:limit]).fit(0, limit-a, w)
+		return a + c, all
+	}
 	x0 := m.xs[ia]
 	for m.off[len(m.off)-1] < limit && m.xe[len(m.xe)-1]-x0 <= w && m.more() {
 	}
-	il := m.index(limit)
+	// The last boundary at or before limit, shaping no further: past
+	// where the loop stopped, everything is wider than w.
+	il := ia + sort.SearchInts(m.off[ia:], limit+1) - 1
+	if m.off[il] != limit && m.off[len(m.off)-1] >= limit {
+		// limit is inside a cluster of s (see at).
+		c, all = newMeasurer(m.f, m.s[a:limit]).fit(0, limit-a, w)
+		return a + c, all
+	}
 	// The boundaries in (ia, il] whose stretch fits form a prefix, up to
 	// zero-width oddities; binary search for its end.
 	n := sort.Search(il-ia, func(k int) bool { return m.xe[ia+1+k]-x0 > w })
@@ -141,6 +174,10 @@ func (m *measurer) width(a, b int) float64 {
 	if b <= a {
 		return 0
 	}
-	ia := m.index(a)
-	return m.xe[m.index(b)] - m.xs[ia]
+	ia, oka := m.at(a)
+	ib, okb := m.at(b)
+	if !oka || !okb { // see at
+		return m.f.Shape(m.s[a:b], false).Advance
+	}
+	return m.xe[ib] - m.xs[ia]
 }

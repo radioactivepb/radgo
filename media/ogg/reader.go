@@ -88,14 +88,15 @@ func NewReader(r io.Reader) (*Reader, error) {
 }
 
 // ReaderOptions bounds what a Reader loads into memory. A nil
-// *ReaderOptions or a zero field means the default. Going over a limit
-// gives an error wrapping ErrTooLarge, which also matches
-// media.ErrTooLarge.
+// *ReaderOptions or a zero field means the default; a negative field
+// means no limit, for trusted input only. Going over a limit gives an
+// error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
 type ReaderOptions struct {
 	// MaxPacket bounds the size of one packet, stream headers included,
 	// in bytes; it becomes Reader.MaxPacket. Zero means DefaultMaxPacket;
 	// a negative value means no limit, for trusted input only (see
-	// Reader.MaxPacket).
+	// Reader.MaxPacket). It is an int, not an int64 as in matroska and
+	// mp4, because Reader.MaxPacket is an int.
 	MaxPacket int
 }
 

@@ -19,7 +19,7 @@ import (
 // other types, alternate style sheets and disabled links are skipped;
 // media attributes become the sheets' Media.
 func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
-	var cl ContextLoader
+	var cl LoaderContext
 	if load != nil {
 		cl = func(_ context.Context, u string) (*Sheet, error) { return load(u) }
 	}
@@ -34,7 +34,7 @@ func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
 // load succeeded is kept even if ctx became done during that call.
 // Errors from load itself are not returned: as in
 // DocumentSheets, a link that fails to load is skipped.
-func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load ContextLoader) ([]*Sheet, error) {
+func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load LoaderContext) ([]*Sheet, error) {
 	var out []*Sheet
 	baseSet := false
 	var cerr error

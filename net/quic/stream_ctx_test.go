@@ -42,13 +42,13 @@ func TestWriteContextCancel(t *testing.T) {
 	}
 }
 
-// TestDialNilTLSConfig: Dial with a nil tlsConf returns ErrNilTLSConfig
+// TestDialNilTLSConfig: Dial with a nil tlsConf returns errNilTLSConfig
 // and closes pc instead of panicking (#158).
 func TestDialNilTLSConfig(t *testing.T) {
 	pc := silentPeer(t)
 	c, err := Dial(context.Background(), pc, nil, nil)
-	if c != nil || err != ErrNilTLSConfig {
-		t.Fatalf("got (%v, %v), want ErrNilTLSConfig", c, err)
+	if c != nil || err != errNilTLSConfig {
+		t.Fatalf("got (%v, %v), want errNilTLSConfig", c, err)
 	}
 	if _, err := pc.Write([]byte{0}); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("pc still open after a failed Dial: %v", err)

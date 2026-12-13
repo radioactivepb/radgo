@@ -340,15 +340,15 @@ func TestCallTimeout(t *testing.T) {
 		t.Fatal("name", r, err)
 	}
 
-	// A nanosecond is too short for any round trip, so the bound shows.
+	// A nanosecond CallTimeout would cut off any call it bounded; the
+	// caller's deadline replaces it. (Whether the nanosecond bound itself
+	// wins is a race with the reply, so the hung server below checks
+	// the bound instead.)
 	n, err := New(Options{AppName: "Test", Backend: Freedesktop, CallTimeout: time.Nanosecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer n.Close()
-	if _, err := n.Send(context.Background(), Notification{Title: "x"}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("no deadline: got %v", err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(10*time.Second))
 	defer cancel()
 	if _, err := n.Send(ctx, Notification{Title: "x"}); err != nil {

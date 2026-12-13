@@ -731,7 +731,9 @@ func TestCallTimeout(t *testing.T) {
 
 // TestCallTimeoutCallerDeadline checks that a deadline the caller set
 // replaces CallTimeout: with a CallTimeout too short for any round trip,
-// calls under the caller's own deadline still succeed.
+// calls under the caller's own deadline still succeed. (Whether the
+// nanosecond bound wins without a deadline is a race with the reply, so
+// TestCallTimeout checks the bound with a service that never answers.)
 func TestCallTimeoutCallerDeadline(t *testing.T) {
 	newFake(t, nil)
 	kr := openFake(t, &Options{CallTimeout: time.Nanosecond})
@@ -741,10 +743,6 @@ func TestCallTimeoutCallerDeadline(t *testing.T) {
 	}
 	if pw, err := kr.GetPassword(ctx, "svc", "ada"); err != nil || pw != "pw" {
 		t.Fatalf("got %q, %v", pw, err)
-	}
-	// Without a deadline the nanosecond bound applies.
-	if _, err := kr.GetPassword(context.Background(), "svc", "ada"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("no deadline: got %v", err)
 	}
 }
 

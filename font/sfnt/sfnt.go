@@ -5,7 +5,10 @@
 //
 // Coordinates are in font units (see UnitsPerEm) with y pointing up, as in
 // the font file. WOFF and WOFF2 must be unwrapped to plain sfnt bytes first.
-// CFF2 (variable OpenType) outlines and font variations are not supported.
+// CFF2 outlines of variable OpenType fonts are drawn at the default
+// instance, or at the axis values given to Font.Instance, which also
+// varies advance widths (HVAR); TrueType outline variations (gvar) are
+// not supported, so a variable TrueType font draws its default instance.
 //
 // # Status
 //
@@ -16,6 +19,7 @@ package sfnt
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"git.radon.win/radon/radlib-go/internal/errs"
 )
@@ -106,6 +110,13 @@ type Font struct {
 	cff                   *cffFont
 	kern                  data
 	gpos                  *gposKern
+
+	// A variable font's instance (see Instance); all nil for the
+	// default one.
+	coords      []float32 // normalized axis coordinates
+	cffScalars  []float32 // CFF2 variation region scalars
+	hvar        *varStore // HVAR advance deltas
+	hvarScalars []float32
 }
 
 // Collection is a TrueType/OpenType collection (.ttc or .otc).
@@ -221,7 +232,9 @@ func (f *Font) usable() error {
 	switch {
 	case f.tables[tag("CFF ")] != nil:
 	case f.tables[tag("CFF2")] != nil:
-		return fmt.Errorf("%w: CFF2 outlines", ErrUnsupported)
+		if v := f.tables[tag("CFF2")].u8(0); v != 2 {
+			return fmt.Errorf("%w: CFF2 version %d", ErrUnsupported, v)
+		}
 	case f.tables[tag("glyf")] != nil && f.tables[tag("loca")] != nil:
 	case !f.hasBitmaps():
 		return fmt.Errorf("%w: glyf/loca or CFF", ErrMissing)
@@ -257,6 +270,12 @@ func (f *Font) parseTables() error {
 
 	if cff := f.tables[tag("CFF ")]; cff != nil {
 		c, err := parseCFF(cff, f.numGlyphs, f.unitsPerEm)
+		if err != nil {
+			return err
+		}
+		f.cff = c
+	} else if cff2 := f.tables[tag("CFF2")]; cff2 != nil {
+		c, err := parseCFF2(cff2, f.numGlyphs, f.unitsPerEm)
 		if err != nil {
 			return err
 		}
@@ -311,8 +330,8 @@ func (f *Font) hasBitmaps() bool {
 	return false
 }
 
-// IsCFF reports whether outlines are cubic CFF charstrings rather than
-// quadratic glyf contours.
+// IsCFF reports whether outlines are cubic CFF or CFF2 charstrings rather
+// than quadratic glyf contours.
 func (f *Font) IsCFF() bool { return f.cff != nil }
 
 // Metrics are font-wide vertical metrics in font units. Descent is
@@ -372,17 +391,24 @@ func (f *Font) Style() Style {
 }
 
 // GlyphAdvance returns the horizontal advance width and left side bearing
-// of a glyph.
+// of a glyph. In an instance of a variable font (see Instance) the
+// advance includes the HVAR deltas; the side bearing is the default
+// instance's.
 func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 	i := int(g)
 	if i >= f.numGlyphs || f.numHMetrics == 0 {
 		return 0, 0
 	}
 	if i < f.numHMetrics {
-		return int(f.hmtx.u16(4 * i)), int(f.hmtx.i16(4*i + 2))
+		advance, lsb = int(f.hmtx.u16(4*i)), int(f.hmtx.i16(4*i+2))
+	} else {
+		advance = int(f.hmtx.u16(4 * (f.numHMetrics - 1)))
+		lsb = int(f.hmtx.i16(4*f.numHMetrics + 2*(i-f.numHMetrics)))
 	}
-	adv := int(f.hmtx.u16(4 * (f.numHMetrics - 1)))
-	return adv, int(f.hmtx.i16(4*f.numHMetrics + 2*(i-f.numHMetrics)))
+	if d := f.advanceDelta(i); d != 0 {
+		advance = max(0, int(math.Round(float64(advance)+float64(d))))
+	}
+	return advance, lsb
 }
 
 // GlyphIndex returns the glyph for a character, or 0 if the font lacks it.

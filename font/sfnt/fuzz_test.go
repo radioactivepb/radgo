@@ -43,6 +43,9 @@ func fuzzTable(f *testing.F, table string, seeds ...string) {
 		}
 	}
 	_, isCFF := base["CFF "]
+	if _, ok := base["CFF2"]; ok {
+		isCFF = true
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		tables := map[string][]byte{}
 		for k, v := range base {
@@ -72,8 +75,28 @@ func checkFont(t *testing.T, b []byte) {
 			t.Fatalf("GlyphIndex(%U) = %d of %d glyphs", r, g, f.NumGlyphs())
 		}
 	}
-	var o Outline
 	n := min(f.NumGlyphs(), 64)
+	checkGlyphs(t, f, n)
+	if axes := f.Axes(); len(axes) > 0 {
+		// The far corner of the design space, and past it.
+		loc := map[string]float64{}
+		for i, a := range axes {
+			loc[a.Tag] = a.Max
+			if i%2 == 1 {
+				loc[a.Tag] = a.Min - 1
+			}
+		}
+		checkGlyphs(t, f.Instance(loc), n)
+	}
+	if n > 0 {
+		f.Subset([]GlyphID{0, GlyphID(n - 1)})
+		f.SubsetRenumbered([]GlyphID{0, GlyphID(n / 2)})
+	}
+}
+
+// checkGlyphs loads the first n glyphs of f and checks their outlines.
+func checkGlyphs(t *testing.T, f *Font, n int) {
+	var o Outline
 	for g := range n {
 		start := time.Now()
 		if err := f.LoadGlyph(GlyphID(g), &o); err != nil && len(o.Segments) != 0 {
@@ -98,10 +121,6 @@ func checkFont(t *testing.T, b []byte) {
 		f.Kern(GlyphID(g), GlyphID(n-1-g))
 		f.GlyphCID(GlyphID(g))
 	}
-	if n > 0 {
-		f.Subset([]GlyphID{0, GlyphID(n - 1)})
-		f.SubsetRenumbered([]GlyphID{0, GlyphID(n / 2)})
-	}
 }
 
 func FuzzCmap(f *testing.F) { fuzzTable(f, "cmap", "dejavu-subset.ttf", "inter-subset.otf") }
@@ -109,6 +128,16 @@ func FuzzCmap(f *testing.F) { fuzzTable(f, "cmap", "dejavu-subset.ttf", "inter-s
 func FuzzGlyf(f *testing.F) { fuzzTable(f, "glyf", "dejavu-subset.ttf") }
 
 func FuzzLoca(f *testing.F) { fuzzTable(f, "loca", "dejavu-subset.ttf") }
+
+// FuzzCFF2 and the variation tables: the seeds are the variable
+// cff2-vf.otf and the static cantarell-cff2.otf.
+func FuzzCFF2(f *testing.F) { fuzzTable(f, "CFF2", "cff2-vf.otf", "cantarell-cff2.otf") }
+
+func FuzzFvar(f *testing.F) { fuzzTable(f, "fvar", "cff2-vf.otf") }
+
+func FuzzAvar(f *testing.F) { fuzzTable(f, "avar", "cff2-vf.otf") }
+
+func FuzzHVAR(f *testing.F) { fuzzTable(f, "HVAR", "cff2-vf.otf") }
 
 func FuzzCFF(f *testing.F) {
 	fuzzTable(f, "CFF ", "cantarell-subset.otf", "inter-subset.otf", "seac.otf")

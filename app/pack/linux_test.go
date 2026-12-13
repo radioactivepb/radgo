@@ -156,6 +156,9 @@ func TestAppImageLayout(t *testing.T) {
 	if err != nil {
 		t.Skip("unsquashfs not installed")
 	}
+	if err := exec.Command(us, "-version").Run(); err != nil {
+		t.Skipf("unsquashfs does not run: %v", err)
+	}
 	x := filepath.Join(dir, "x")
 	if b, err := exec.Command(us, "-no-progress", "-d", x, "-o", strconv.FormatInt(rtSize.Size(), 10), out).CombinedOutput(); err != nil {
 		t.Fatalf("unsquashfs: %v\n%s", err, b)

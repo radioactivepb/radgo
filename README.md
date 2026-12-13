@@ -1010,6 +1010,16 @@ package stops and returns an error instead.
   a header claiming a 4 GiB dictionary allocates nothing up front.
   **`compress/snappy`** rejects blocks whose header claims more than 22
   times their input (the format's maximum expansion) before allocating.
+  **`compress/xz`**'s `NewSeekableReader` refuses files whose indexes list
+  more than `DefaultMaxBlocks` (1,048,576) blocks, or that hold more than
+  that many streams, with `ErrTooLarge` before reading the index
+  (`NewSeekableReaderOptions` sets another limit; negative means none).
+  Before v1.1.0 there was no limit.
+- **`encoding/toml`**'s `Decoder.Decode` reads at most `DefaultMaxBytes`
+  (32 MiB) and refuses longer input with `ErrTooLarge`
+  (`Decoder.SetMaxBytes` sets another limit; negative means none). Before
+  v1.1.0 it read without limit. `Parse` and `Unmarshal` take a byte slice
+  the caller already holds and are not limited.
 - **`crypto/pkcs12`** requires a MAC (`ErrNoMAC`; `DecodeOptions.AllowNoMAC`
   opts out) and refuses key derivations over 10,000,000 iterations each or
   2,000,000 for the whole file, and files with over 1024 bags

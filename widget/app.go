@@ -7,8 +7,10 @@ import (
 	"git.radon.win/radon/radui-go/window"
 )
 
-// ErrNilBuild is RunApp's error for a nil build function.
-var ErrNilBuild = errors.New("widget: RunApp: nil build")
+// errNilBuild is RunApp's error for a nil build function. It is not
+// exported: a nil build is a programmer error, not a condition callers
+// branch on.
+var errNilBuild = errors.New("widget: RunApp: nil build")
 
 // AppOptions configures RunApp. A nil *AppOptions and the zero value
 // mean a 640x480 window with no title, the system UI fonts in the Light
@@ -31,9 +33,9 @@ type AppOptions struct {
 	// Theme is the theme to use. Nil means NewTheme(Scheme), whose
 	// error RunApp returns.
 	Theme *Theme
-	// Access names the app to assistive technologies. Nil means the
-	// defaults (the base name of os.Args[0]).
-	Access *AccessOptions
+	// AccessOptions names the app to assistive technologies. Nil means
+	// the defaults (the base name of os.Args[0]).
+	AccessOptions *AccessOptions
 	// OnTick is RunOptions.OnTick: called on the UI goroutine once per
 	// loop turn. Nil means none.
 	OnTick func()
@@ -49,8 +51,8 @@ type AppOptions struct {
 // with the new Root; it may set Root fields such as OnClose and
 // OnThemeChange, keep the Root for later (Root.Close, Root.ShowDialog,
 // Root.SetFollowSystem), and return the content (nil leaves the window
-// empty). A nil build makes RunApp return ErrNilBuild before it
-// connects to the window system.
+// empty). A nil build makes RunApp return an error before it connects
+// to the window system.
 //
 // RunApp returns nil once the window has closed, ctx.Err() when ctx is
 // done first, and otherwise the first error of: connecting to the
@@ -64,7 +66,7 @@ type AppOptions struct {
 // NewRoot and Run or RunWith.
 func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) error {
 	if build == nil {
-		return ErrNilBuild
+		return errNilBuild
 	}
 	if opt == nil {
 		opt = &AppOptions{}
@@ -89,7 +91,7 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 		return err
 	}
 	root := newAppRoot(w, th, opt, build)
-	acc := StartAccess(ctx, app, opt.Access)
+	acc := StartAccess(ctx, app, opt.AccessOptions)
 	defer acc.Close()
 	return RunWith(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, root)
 }

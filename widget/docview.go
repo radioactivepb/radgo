@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"context"
 	"image"
 	"reflect"
 	"strconv"
@@ -101,19 +102,28 @@ type DocView struct {
 	// LoadImageAsync, if set, loads pictures in the background. For an
 	// image block that LoadImage does not answer (LoadImage is nil or
 	// returns nil), the view shows the alternative text and calls
-	// LoadImageAsync on the UI goroutine with the source and a done
-	// function. The loader must not block: it starts the work (in a
-	// goroutine, say) and calls done once with the picture, or with nil
-	// to keep the alternative text. done may be called from any
-	// goroutine, also before LoadImageAsync returns; calls after the
+	// LoadImageAsync on the UI goroutine with a context, the source and
+	// a done function. The loader must not block: it starts the work
+	// (in a goroutine, say) and calls done once with the picture, or
+	// with nil to keep the alternative text. done may be called from
+	// any goroutine, also before LoadImageAsync returns; calls after the
 	// first are ignored. The picture replaces the alternative text at
 	// the root's next frame, through Root.Post, without rebuilding any
 	// other block, so selections and layout elsewhere are kept. A
-	// picture that arrives after its block was replaced or removed is
-	// dropped, and a picture that arrives before the view is in a
-	// window is shown once it is. Rebuild calls the loader again for
-	// every image, so a loader should cache what it fetched.
-	LoadImageAsync func(src any, done func(image.Image))
+	// picture that arrives before the view is in a window is shown once
+	// it is. Rebuild calls the loader again for every image, so a loader
+	// should cache what it fetched.
+	//
+	// ctx is cancelled when the image block's widget leaves the
+	// document: when SetBlocks or Rebuild replaces or removes the block
+	// (SetBlocks keeps the widget, and the load, of a block equal to
+	// the one shown before). A loader should then stop fetching; done
+	// may still be called and is ignored. Taking the view out of its
+	// window does not cancel, as the view may be shown again and the
+	// picture is shown when it is: to stop every load of a view that is
+	// thrown away, call SetBlocks(nil). ctx is also cancelled once done
+	// has been called, to release it.
+	LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
 	// Highlight, if set, colours a code block: it returns the code as
 	// spans (Mono style is applied to spans without a style).
 	Highlight func(code, lang string) []Span
@@ -127,11 +137,12 @@ type DocView struct {
 	taskEdit func(item *Block, checked bool)
 
 	blocks []Block
-	top    []docTop    // one per top-level block
-	heads  TypeScale   // the type scale headings were built with
-	built  []*docBuilt // every block with a widget, outermost first
-	kinds  []BlockKind // the kinds of the children, for spacing
-	cur    []*docBuilt // collects d.built while building one block
+	top    []docTop        // one per top-level block
+	heads  TypeScale       // the type scale headings were built with
+	built  []*docBuilt     // every block with a widget, outermost first
+	kinds  []BlockKind     // the kinds of the children, for spacing
+	cur    []*docBuilt     // collects d.built while building one block
+	slots  []*docImageSlot // collects docTop.slots while building one block
 }
 
 // docBuilt ties a block to its widget. Widgets that act on their block
@@ -148,6 +159,7 @@ type docTop struct {
 	b     *Block
 	w     Widget
 	built []*docBuilt
+	slots []*docImageSlot // the async images in w, cancelled when w is dropped
 }
 
 // NewDocView returns a view of blocks.
@@ -222,15 +234,32 @@ func (d *DocView) Rebuild() {
 }
 
 func (d *DocView) buildTop(b *Block) docTop {
-	d.cur = nil
+	d.cur, d.slots = nil, nil
 	w := d.build(b)
-	t := docTop{b: b, w: w, built: d.cur}
-	d.cur = nil
+	t := docTop{b: b, w: w, built: d.cur, slots: d.slots}
+	d.cur, d.slots = nil, nil
 	return t
 }
 
-// finish shows the top-level widgets of top.
+// finish shows the top-level widgets of top, cancelling the image
+// loads of old widgets that top does not keep.
 func (d *DocView) finish(top []docTop) {
+	var keep map[*docImageSlot]bool
+	for _, t := range d.top {
+		for _, s := range t.slots {
+			if keep == nil {
+				keep = map[*docImageSlot]bool{}
+				for _, nt := range top {
+					for _, ns := range nt.slots {
+						keep[ns] = true
+					}
+				}
+			}
+			if !keep[s] {
+				s.drop()
+			}
+		}
+	}
 	d.top = top
 	d.built = d.built[:0]
 	kids := make([]Widget, 0, len(top))
@@ -598,10 +627,12 @@ func (im *docLinkImage) AccessRequest(key int, r a11y.Request) bool {
 // when it comes. alt and link are kept for the picture; the slot keeps
 // no *Block, as SetBlocks may hand out a new slice.
 func (d *DocView) asyncImage(src any, alt string, link any, w Widget) Widget {
-	s := &docImageSlot{d: d, alt: alt, link: link}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &docImageSlot{d: d, alt: alt, link: link, cancel: cancel}
 	s.Axis = Vertical
 	s.SetChildren(w)
-	d.LoadImageAsync(src, s.done)
+	d.slots = append(d.slots, s)
+	d.LoadImageAsync(ctx, src, s.done)
 	return s
 }
 
@@ -609,15 +640,26 @@ func (d *DocView) asyncImage(src any, alt string, link any, w Widget) Widget {
 // alternative text until the picture comes, then the picture.
 type docImageSlot struct {
 	Flex
-	d    *DocView
-	alt  string // the picture's accessible name; read on the UI goroutine only
-	link any    // the block's Link; read on the UI goroutine only
+	d      *DocView
+	alt    string             // the picture's accessible name; read on the UI goroutine only
+	link   any                // the block's Link; read on the UI goroutine only
+	cancel context.CancelFunc // cancels the loader's context; safe from any goroutine
 
 	mu      sync.Mutex
 	root    *Root // where to post the picture; set on the UI goroutine
 	called  bool  // done was called
 	img     image.Image
 	applied bool // the picture was shown, or there was none
+	dropped bool // the slot left the document; done is ignored
+}
+
+// drop cancels the slot's load when it leaves the document; a later
+// done is ignored.
+func (s *docImageSlot) drop() {
+	s.mu.Lock()
+	s.dropped = true
+	s.mu.Unlock()
+	s.cancel()
 }
 
 // done takes the loader's answer, from any goroutine, and posts it to
@@ -625,13 +667,14 @@ type docImageSlot struct {
 // posts it.
 func (s *docImageSlot) done(img image.Image) {
 	s.mu.Lock()
-	if s.called {
+	if s.called || s.dropped {
 		s.mu.Unlock()
 		return
 	}
 	s.called, s.img = true, img
 	r := s.root
 	s.mu.Unlock()
+	s.cancel()
 	if r != nil && img != nil {
 		r.Post(s.apply)
 	}

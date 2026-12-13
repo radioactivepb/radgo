@@ -16,12 +16,15 @@ import "unicode/utf8"
 //	}
 //
 // The zero value is the start of text. A GraphemeState is a small value:
-// copy it, store it, compare it with ==. Fed the code points of a string
+// copy it, store it, compare it with ==. Its bit layout is unspecified
+// and may change with [UnicodeVersion]: only the zero value,
+// [GraphemePlain] and values returned by Next are meaningful, so do not
+// build, inspect or persist other values. Fed the code points of a string
 // in order, Next reports a boundary before exactly the code points at
 // which [FirstGrapheme] and [Graphemes] start a cluster, for every rule
 // (GB3 to GB13, GB9c conjuncts, GB11 emoji ZWJ sequences, GB12 and GB13
 // regional indicator pairs) and the same [UnicodeVersion].
-type GraphemeState uint8
+type GraphemeState uint32
 
 // The bits of a GraphemeState.
 const (
@@ -36,7 +39,9 @@ const (
 // ASCII letter, digit or punctuation mark: one that only an Extend,
 // ZWJ or SpacingMark code point continues. From GraphemePlain, Next
 // reports a boundary before every code point of Grapheme_Cluster_Break
-// Other, so a caller can skip Next for plain text while the state stays
+// Other. In particular, for every printable ASCII r (U+0020 to U+007E),
+// GraphemePlain.Next(r) returns (GraphemePlain, true), so a caller can
+// skip Next for a run of printable ASCII while the state is
 // GraphemePlain.
 const GraphemePlain = GraphemeState(gOther + 1)
 

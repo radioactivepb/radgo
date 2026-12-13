@@ -39,11 +39,35 @@ func stringBreaks(s string) []int {
 	return out
 }
 
+// TestGraphemeStateConformance carries one state across each whole
+// GraphemeBreakTest line (never resetting at a boundary) and checks the
+// boundaries against the line's expected ones and against the string API
+// (FirstGrapheme and Graphemes) on the same line.
 func TestGraphemeStateConformance(t *testing.T) {
-	runBreakTests(t, "GraphemeBreakTest", func(s string) int {
-		b := stateBreaks(s)
-		return b[0]
-	})
+	cases := loadBreakTests(t, "GraphemeBreakTest")
+	if len(cases) == 0 {
+		t.Fatal("no GraphemeBreakTest cases")
+	}
+	fails := 0
+	for _, c := range cases {
+		got := stateBreaks(c.text)
+		var iter []int
+		pos := 0
+		for g := range Graphemes(c.text) {
+			pos += len(g)
+			iter = append(iter, pos)
+		}
+		if !equal(got, c.breaks) || !equal(got, stringBreaks(c.text)) || !equal(got, iter) {
+			fails++
+			if fails <= 20 {
+				t.Errorf("%s: GraphemeState %v, want %v (FirstGrapheme %v, Graphemes %v)",
+					c.line, got, c.breaks, stringBreaks(c.text), iter)
+			}
+		}
+	}
+	if fails > 0 {
+		t.Errorf("%d of %d cases failed", fails, len(cases))
+	}
 }
 
 // TestGraphemeStateMatchesString checks GraphemeState against the string

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -209,5 +210,45 @@ func TestDecryptContext(t *testing.T) {
 	}), opts)
 	if !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Fatalf("mid-call cancel: err = %v, calls = %d", err, calls)
+	}
+}
+
+// TestNilKeyFuncs: a typed nil key function is a "nil key" error, not a
+// nil dereference.
+func TestNilKeyFuncs(t *testing.T) {
+	tok, err := SignCompact([]byte("hi"), HS256, bytes.Repeat([]byte{7}, 32), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, k := range map[string]any{
+		"KeyFuncContext": KeyFuncContext(nil),
+		"KeyFunc":        KeyFunc(nil),
+		"ctx literal":    (func(context.Context, *Header) (any, error))(nil),
+		"func literal":   (func(*Header) (any, error))(nil),
+	} {
+		_, _, err := VerifyCompact(tok, k, HS256)
+		if err == nil || !strings.Contains(err.Error(), "nil key") {
+			t.Errorf("%s: err = %v, want nil key error", name, err)
+		}
+	}
+}
+
+// TestVerifyContextCancelledBeforeKey pins the ctx check before each
+// candidate key: the key function cancels and then returns the correct key,
+// which must not complete the verification.
+func TestVerifyContextCancelledBeforeKey(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	tok, err := SignCompact([]byte("hi"), HS256, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, _, err = VerifyCompactContext(ctx, tok, KeyFuncContext(func(context.Context, *Header) (any, error) {
+		cancel()
+		return key, nil
+	}), HS256)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }

@@ -224,7 +224,9 @@ type Parser struct {
 	// missing (ErrMissingClaim).
 	Required []string
 
-	// DecryptionKey enables encrypted (JWE) tokens.
+	// DecryptionKey enables encrypted (JWE) tokens. It is the recipient's
+	// key: a *jose.Key, *jose.KeySet, jose.KeyFunc, jose.KeyFuncContext,
+	// private key, []byte symmetric key or password.
 	DecryptionKey any
 	// KeyAlgorithms and ContentEncryption list the accepted JWE algorithms.
 	KeyAlgorithms     []string

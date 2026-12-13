@@ -179,7 +179,8 @@ func (s *Slider) keyStep() float64 {
 }
 
 // ProgressBar shows how much of a task is done. The zero ProgressBar
-// is usable and shows 0.
+// is usable and shows 0. In a right-to-left layout (Base.Direction) it
+// fills from the right.
 type ProgressBar struct {
 	Base
 	value float64 // 0..1, or negative for indeterminate
@@ -250,14 +251,21 @@ func (b *ProgressBar) Paint(p *Painter) {
 	r := b.Bounds()
 	r.Y, r.H = (r.H-6)/2, 6
 	p.FillRound(r, 3, t.Border)
+	// Right to left the bar fills from the right.
+	mx := func(g gfx.Rect) gfx.Rect {
+		if b.rtl() {
+			return mirrorX(g, r.X*2+r.W)
+		}
+		return g
+	}
 	if b.value >= 0 {
-		p.FillRound(gfx.Rect{X: r.X, Y: r.Y, W: r.W * b.value, H: r.H}, 3, t.Accent)
+		p.FillRound(mx(gfx.Rect{X: r.X, Y: r.Y, W: r.W * b.value, H: r.H}), 3, t.Accent)
 		return
 	}
 	w := r.W * 0.3
 	x := -w + b.phase*(r.W+w)
 	seg := gfx.Rect{X: max(x, 0), Y: r.Y, W: min(x+w, r.W) - max(x, 0), H: r.H}
-	p.FillRound(seg, 3, t.Accent)
+	p.FillRound(mx(seg), 3, t.Accent)
 }
 
 // Separator is a thin line between groups of widgets. The zero

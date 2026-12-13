@@ -103,6 +103,11 @@ type Layer struct {
 	// side of it the layer goes. Where there is no room the layer flips
 	// to the other side, then slides to stay on screen (or inside the
 	// window, without a popup). A zero Anchor means the point Pos.
+	// In a right-to-left layer (its Widget's Direction, which it
+	// inherits from Owner) Side is mirrored (window.PopupSide.Mirror):
+	// PopupRight opens to the left, so submenus open toward the end of
+	// the row, and PopupBelow lines up right edges, so a menu bar's menu
+	// hangs from the right of its title.
 	Anchor gfx.Rect
 	Side   window.PopupSide
 	// Pos is the layer's top left in window coordinates when Anchor is
@@ -134,13 +139,14 @@ type Layer struct {
 	passive bool
 
 	// Shown in a popup window:
-	native  bool        // asked for one
-	win     popupWindow // the popup, once open
-	grab    bool        // it grabbed the pointer and keyboard
-	origin  gfx.Point   // its top left, margin included, in window coordinates
-	pw, ph  int         // its requested content size
-	pdirty  bool        // its content needs painting
-	focused bool        // it has the keyboard
+	native  bool             // asked for one
+	win     popupWindow      // the popup, once open
+	grab    bool             // it grabbed the pointer and keyboard
+	origin  gfx.Point        // its top left, margin included, in window coordinates
+	pw, ph  int              // its requested content size
+	pside   window.PopupSide // the side it was placed on
+	pdirty  bool             // its content needs painting
+	focused bool             // it has the keyboard
 
 	// prevFocus is the focused widget when the layer was pushed; Pop
 	// gives the keyboard back to it if the layer took it. Popping a
@@ -1297,7 +1303,7 @@ func (r *Root) Layout() {
 		} else if l.Center {
 			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
 		} else {
-			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.Side, s.W, s.H, gfx.Rect{W: full.W, H: full.H})
+			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
 		}
 		pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
 		pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))

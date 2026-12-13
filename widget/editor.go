@@ -45,6 +45,7 @@ type editor struct {
 	pcache  paraCache
 	layText string
 	layW    float64
+	layRTL  bool // laid out for a right-to-left owner
 	layOK   bool
 
 	blinkOn   bool
@@ -166,8 +167,20 @@ func (ed *editor) face() *text.Face {
 // one line).
 func (ed *editor) layout(w float64) *paraLayout {
 	s := ed.displayText()
-	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w {
+	rtl := ed.owner.rtl()
+	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w && ed.layRTL == rtl {
 		return ed.lay
+	}
+	ed.pcache.neutral = neutralLTR
+	if rtl {
+		// A field holds one value, often a number ("-5", a phone
+		// number): keep text with no letters left to right, as HTML's
+		// dir=auto does. A text area is running text whose number or
+		// empty lines belong to the right-to-left document.
+		ed.pcache.neutral = neutralRTLEmpty
+		if ed.multiline {
+			ed.pcache.neutral = neutralRTLAll
+		}
 	}
 	o := text.Options{Align: text.AlignLeft}
 	if ed.multiline && w < Inf {
@@ -175,7 +188,7 @@ func (ed *editor) layout(w float64) *paraLayout {
 		o.Align = text.AlignStart // right-to-left paragraphs sit at the right
 	}
 	ed.lay = ed.pcache.layout(ed.face(), s, o, ed.paraStyle())
-	ed.layText, ed.layW, ed.layOK = s, w, true
+	ed.layText, ed.layW, ed.layOK, ed.layRTL = s, w, true, rtl
 	return ed.lay
 }
 
@@ -802,7 +815,11 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 	}
 	if ed.text == "" && ed.preedit == "" && placeholder != "" {
 		pl := ed.face().Layout(placeholder, text.Options{Align: text.AlignLeft})
-		p.DrawLayout(pl, x, y, t.TextMuted)
+		px := x
+		if ed.owner.rtl() && (!ed.multiline || ed.layW < Inf) { // not an unwrapped TextArea, which starts at the left
+			px = x + l.Width - pl.Width // at the start, the right
+		}
+		p.DrawLayout(pl, px, y, t.TextMuted)
 	} else {
 		l.draw(p, x, y, col, top, bottom)
 	}

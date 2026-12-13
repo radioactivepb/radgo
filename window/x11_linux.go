@@ -32,8 +32,9 @@ import (
 // (x11input_linux.go). X11 core has no frame callback, so a window
 // becomes ready again one refresh period of its monitor after its last
 // frame was presented, once the server has taken the pixels
-// (x11monitor_linux.go). Drag and drop is XDND (x11dnd_linux.go). Not
-// yet done on X11: input methods.
+// (x11monitor_linux.go). Drag and drop is XDND (x11dnd_linux.go). Input
+// methods are IBus over D-Bus, which also reaches Fcitx5
+// (x11ime_linux.go).
 
 type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
@@ -106,6 +107,8 @@ type x11Backend struct {
 	clip x11Clip
 	// dnd is XDND drag and drop (x11dnd_linux.go); off without sel.
 	dnd x11Dnd
+	// ime is the input method connection and its state (x11ime_linux.go).
+	ime x11IMEState
 }
 
 type x11Window struct {
@@ -152,6 +155,8 @@ type x11Window struct {
 	maximized bool
 	fullscr   bool
 	hidden    bool
+
+	tiSpec *TextInputSpec // the focused field, from EnableTextInput
 }
 
 type x11Buffer struct {
@@ -329,6 +334,7 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 			return err
 		}
 		b.dispatch(b.c.Events())
+		b.imePump()
 		// After the dispatch: when the wait ran out, the timeout above
 		// was 0 and the source's messages queued meanwhile were read.
 		b.dropExpired()
@@ -390,6 +396,7 @@ func max64t(a, b time.Time) time.Time {
 func (b *x11Backend) wake() { b.c.Wake() }
 
 func (b *x11Backend) close() {
+	b.imeClose()
 	for _, cur := range b.cursors {
 		b.c.FreeCursor(cur)
 	}
@@ -1004,8 +1011,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 	return id
 }
 
-func (ww *x11Window) pending() bool            { return ww.frameWait }
-func (ww *x11Window) textInput(*TextInputSpec) {}
+func (ww *x11Window) pending() bool { return ww.frameWait }
 
 // exportHandle names the window to the desktop portal.
 func (ww *x11Window) exportHandle() string { return "x11:" + strconv.FormatUint(uint64(ww.id), 16) }
@@ -1031,6 +1037,7 @@ func (ww *x11Window) close() {
 	b.c.DestroyWindow(ww.id)
 	delete(b.windows, ww.id)
 	b.dndClosed(ww)
+	b.imeClosed(ww)
 	b.c.Sync()
 }
 
@@ -1148,6 +1155,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				b.kbFocus = ww
 				ww.w.focused = true
 				b.app.push(FocusEvent{ww.w, true})
+				if imeUsable(ww) {
+					b.imeUpdate(ww) // the context follows the focus back
+				}
 			}
 		case x11.EvFocusOut:
 			fe := x11.DecodeFocus(ev)
@@ -1155,8 +1165,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 			if b.kbFocus == ww {
+				b.imeFocusOut(ww)
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
-					b.key(ww, kc, b.state, false, false)
+					b.keyLocal(ww, kc, b.state, false, false)
 				}
 				b.keysDown = b.keysDown[:0]
 				b.compose.Reset()
@@ -1445,7 +1456,9 @@ func (b *x11Backend) routeRelease(from *x11Window, ie x11.InputEvent, btn Button
 	}
 }
 
-// key reports a key and, for presses, the text it types.
+// key reports a key and, for presses, the text it types: through the
+// input method when the window's field has one (x11ime_linux.go), else
+// at once with keyLocal.
 func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
 	if d := b.dnd.out; pressed && d != nil && !d.released && b.keys.base(kc, state) == 0xff1b {
 		b.dragCancel() // Escape ends the app's drag; the key is not reported
@@ -1461,6 +1474,15 @@ func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat 
 		}
 		return
 	}
+	if b.imeKey(ww, kc, state, pressed, repeat) {
+		return
+	}
+	b.keyLocal(ww, kc, state, pressed, repeat)
+}
+
+// keyLocal reports a key through the core keymap and Compose: the path
+// of every key with no input method, and of keys it does not take.
+func (b *x11Backend) keyLocal(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
 	if !repeat {
 		down := false
 		for i, k := range b.keysDown {

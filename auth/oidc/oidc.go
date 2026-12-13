@@ -137,10 +137,24 @@ type RemoteKeySet struct {
 	// (default one hour).
 	MaxAge time.Duration
 
-	mu      sync.Mutex
-	set     *jose.KeySet
-	fetched time.Time
-	expires time.Time
+	mu       sync.Mutex
+	set      *jose.KeySet
+	fetched  time.Time // end of the last fetch that counts for MinRefresh
+	expires  time.Time
+	fetching *keyFetch // the fetch in flight, or nil
+}
+
+// keyFetch is one JWKS fetch. Callers that need keys while it runs wait
+// for done (or for their own ctx) instead of starting another one.
+type keyFetch struct {
+	done chan struct{} // closed when set and err are final
+	set  *jose.KeySet
+	err  error
+	// cancelled reports that the fetch ended because the ctx of the
+	// caller running it was done; it says nothing about the provider,
+	// so waiters with a live ctx try again themselves.
+	cancelled bool
+	waiters   int // callers waiting on done; guarded by RemoteKeySet.mu, read by tests
 }
 
 // NewRemoteKeySet returns a key set backed by a JWKS URL.
@@ -155,18 +169,22 @@ func StaticKeySet(set *jose.KeySet) *RemoteKeySet {
 
 // KeySet returns the cached keys, fetching them if the cache is empty or
 // stale.
+//
+// At most one fetch runs at a time; a caller that needs keys while one
+// is in flight waits for it, but only until its own ctx is done, and then
+// returns an error wrapping ctx.Err(). A fetch that ends because the ctx
+// of the caller running it was done does not count as an attempt: it
+// neither starts the MinRefresh back-off nor keeps stale keys for
+// longer, and callers waiting on it with a live ctx fetch again.
 func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.set != nil && time.Now().Before(r.expires) {
-		return r.set, nil
-	}
-	return r.fetchLocked(ctx)
+	return r.load(ctx, func() bool {
+		return r.set != nil && time.Now().Before(r.expires)
+	})
 }
 
 // keyFunc resolves keys for one verification, refetching once for an
 // unknown kid. ctx is the one passed to jose's VerifyContext, so a
-// cancelled Verify stops a slow JWKS fetch.
+// cancelled Verify stops a slow JWKS fetch, or stops waiting for one.
 func (r *RemoteKeySet) keyFunc() jose.KeyFuncContext {
 	return func(ctx context.Context, h *jose.Header) (any, error) {
 		set, err := r.KeySet(ctx)
@@ -176,70 +194,137 @@ func (r *RemoteKeySet) keyFunc() jose.KeyFuncContext {
 		if h.KeyID == "" || len(set.LookupKeyID(h.KeyID)) > 0 {
 			return set, nil
 		}
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		min := r.MinRefresh
-		if min == 0 {
-			min = time.Minute
-		}
-		if time.Since(r.fetched) < min {
-			return r.set, nil
-		}
-		return r.fetchLocked(ctx)
+		return r.load(ctx, func() bool {
+			if r.fetching != nil {
+				return false // join it: it may bring the new key
+			}
+			min := r.MinRefresh
+			if min == 0 {
+				min = time.Minute
+			}
+			return r.set != nil && time.Since(r.fetched) < min
+		})
 	}
 }
 
-func (r *RemoteKeySet) fetchLocked(ctx context.Context) (*jose.KeySet, error) {
-	if r.URL == "" {
-		if r.set != nil {
-			return r.set, nil
+// load returns r.set when cached (called with r.mu held) reports true,
+// and otherwise fetches, joining a fetch already in flight.
+func (r *RemoteKeySet) load(ctx context.Context, cached func() bool) (*jose.KeySet, error) {
+	for {
+		r.mu.Lock()
+		if cached() {
+			set := r.set
+			r.mu.Unlock()
+			return set, nil
 		}
-		return nil, errors.New("oidc: no JWKS URL")
+		if r.URL == "" {
+			set := r.set
+			r.mu.Unlock()
+			if set == nil {
+				return nil, errors.New("oidc: no JWKS URL")
+			}
+			return set, nil
+		}
+		if f := r.fetching; f != nil {
+			f.waiters++
+			r.mu.Unlock()
+			select {
+			case <-f.done:
+				if f.cancelled {
+					continue // its caller gave up; try again with our ctx
+				}
+				return f.set, f.err
+			case <-ctx.Done():
+				return nil, fmt.Errorf("oidc: waiting for JWKS fetch: %w", ctx.Err())
+			}
+		}
+		f := &keyFetch{done: make(chan struct{})}
+		r.fetching = f
+		r.mu.Unlock()
+		r.fetch(ctx, f)
+		return f.set, f.err
 	}
+}
+
+// fetch runs f with ctx, without holding r.mu, then records the result
+// and wakes the callers waiting on f.
+func (r *RemoteKeySet) fetch(ctx context.Context, f *keyFetch) {
+	var (
+		set      *jose.KeySet
+		age      time.Duration
+		err      error
+		finished bool
+	)
+	defer func() {
+		now := time.Now()
+		r.mu.Lock()
+		r.fetching = nil
+		switch {
+		case !finished:
+			// download panicked: let the waiters try again.
+			f.cancelled = true
+			f.err = errors.New("oidc: JWKS fetch panicked")
+		case err == nil:
+			r.set, r.fetched, r.expires = set, now, now.Add(age)
+			f.set = set
+		case ctx.Err() != nil:
+			// Our caller gave up; this says nothing about the provider.
+			f.cancelled = true
+			f.err = fmt.Errorf("oidc: fetching JWKS: %w", ctx.Err())
+		default:
+			// The attempt counts for MinRefresh, and a failed refresh
+			// keeps the old keys for another MinRefresh. Otherwise, while
+			// the provider is unreachable, every token (or every forged
+			// token with an unknown kid) would start a new request.
+			r.fetched = now
+			if r.set == nil {
+				f.err = err
+				break
+			}
+			min := r.MinRefresh
+			if min <= 0 {
+				min = time.Minute
+			}
+			if until := now.Add(min); until.After(r.expires) && until.After(now) {
+				r.expires = until
+			}
+			f.set = r.set // keep serving the old keys
+		}
+		r.mu.Unlock()
+		close(f.done)
+	}()
+	set, age, err = r.download(ctx)
+	finished = true
+}
+
+// download fetches and parses the JWKS and returns it with its cache
+// lifetime. It touches no cached state.
+func (r *RemoteKeySet) download(ctx context.Context) (*jose.KeySet, time.Duration, error) {
 	client := r.Client
 	if client == nil {
 		client = http.DefaultClient
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", r.URL, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req.Header.Set("Accept", "application/jwk-set+json, application/json")
-	// The attempt counts for MinRefresh whether or not it succeeds, and a
-	// failed refresh keeps the old keys for another MinRefresh. Otherwise,
-	// while the provider is unreachable, every token (or every forged token
-	// with an unknown kid) would wait on a new request under the lock.
-	r.fetched = time.Now()
-	stale := func(err error) (*jose.KeySet, error) {
-		if r.set == nil {
-			return nil, err
-		}
-		min := r.MinRefresh
-		if min <= 0 {
-			min = time.Minute
-		}
-		if until := r.fetched.Add(min); until.After(r.expires) && until.After(r.fetched) {
-			r.expires = until
-		}
-		return r.set, nil // keep serving the old keys
-	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return stale(fmt.Errorf("oidc: fetching JWKS: %w", err))
+		return nil, 0, fmt.Errorf("oidc: fetching JWKS: %w", err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return stale(fmt.Errorf("oidc: fetching JWKS: %w", err))
+		return nil, 0, fmt.Errorf("oidc: fetching JWKS: %w", err)
 	}
 	if resp.StatusCode != 200 {
-		return stale(fmt.Errorf("oidc: JWKS: HTTP %d", resp.StatusCode))
+		return nil, 0, fmt.Errorf("oidc: JWKS: HTTP %d", resp.StatusCode)
 	}
 	set, _, err := jose.ParseKeySet(body)
 	if err != nil {
-		return stale(fmt.Errorf("oidc: JWKS: %w", err))
+		return nil, 0, fmt.Errorf("oidc: JWKS: %w", err)
 	}
-	r.set = set
 	age := r.MaxAge
 	if age == 0 {
 		age = time.Hour
@@ -255,8 +340,7 @@ func (r *RemoteKeySet) fetchLocked(ctx context.Context) (*jose.KeySet, error) {
 	if age < time.Minute {
 		age = time.Minute
 	}
-	r.expires = r.fetched.Add(age)
-	return set, nil
+	return set, age, nil
 }
 
 // Verifier validates ID tokens.
@@ -340,8 +424,9 @@ func unix(name string, f float64) (time.Time, error) {
 // issued-in-the-future and MaxAge checks allow Leeway (one minute when
 // zero). The nonce is not checked here: call IDToken.CheckNonce.
 //
-// ctx is passed to the JWKS fetch; once it is done, Verify stops and
-// returns an error wrapping ctx.Err(). A token with no "kid" is checked
+// ctx is passed to the JWKS fetch; once it is done, Verify stops (also
+// when it is waiting for a fetch another caller started) and returns an
+// error wrapping ctx.Err(). A token with no "kid" is checked
 // against every key of its algorithm's type in the set, at most
 // jose.DefaultMaxCandidateKeys of them; with more, Verify fails with an
 // error wrapping jose.ErrTooLarge (OpenID Connect Core section 10.1

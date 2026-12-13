@@ -14,6 +14,8 @@ import (
 // Kerning inside the stretch is included and kerning across its ends is
 // not, exactly as if s[a:b] were shaped on its own. Contextual effects
 // that reach across a break are left to the final shaping of each line.
+// Lines are drawn in bidi runs, which can cut what is measured here in
+// one piece, so these widths are only wrap's estimate (issue #112).
 //
 // One difference from shaping s[a:b] on its own: the stretch is shaped
 // in the context of the whole of s. So after a forced break inside a

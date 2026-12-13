@@ -33,6 +33,12 @@ const (
 	DefaultHTMLMaxSpans = 1 << 16
 )
 
+// htmlDepthCeiling is the most elements deep HTMLBlocks reads whatever
+// HTMLOptions.MaxDepth says, so that a hand-built or unbounded tree
+// cannot overflow the stack (the conversion recurses a few small frames
+// per level). It is well above html.DefaultMaxDepth.
+const htmlDepthCeiling = 1 << 12
+
 // HTMLOptions adjusts HTMLBlocks; nil or the zero value means the
 // defaults.
 type HTMLOptions struct {
@@ -43,10 +49,13 @@ type HTMLOptions struct {
 	// MaxDepth, MaxText (bytes), MaxBlocks and MaxSpans bound the work
 	// and the result; zero means DefaultHTMLMaxDepth,
 	// DefaultHTMLMaxText, DefaultHTMLMaxBlocks or DefaultHTMLMaxSpans,
-	// and a negative value means no limit (the depth is then bounded
-	// only by the parser's own limit, html.Parser). Past a limit the
-	// rest is dropped and HTMLBlocks returns an error wrapping
-	// ErrTooLarge with the blocks made so far.
+	// and a negative value means no limit. The depth has a hard
+	// ceiling of 4096 (1<<12) elements all the same, which a negative
+	// or larger MaxDepth cannot lift, because the conversion recurses:
+	// a tree built by hand or by an html.Parser with no depth limit can
+	// be deeper than the stack allows. Past a limit the rest is dropped
+	// and HTMLBlocks returns an error wrapping ErrTooLarge with the
+	// blocks made so far.
 	MaxDepth, MaxText, MaxBlocks, MaxSpans int
 }
 
@@ -79,7 +88,8 @@ type HTMLOptions struct {
 //
 // The result is bounded by o's limits, so hostile input cannot make it
 // huge; the parser bounds the tree itself (html.Parser). When a limit
-// cut the result short, HTMLBlocks returns the blocks converted up to
+// cut the result short (dropped text, an image or a rule; only blank
+// or empty elements past a limit do not count), HTMLBlocks returns the blocks converted up to
 // that point, ready to show, and an error wrapping ErrTooLarge that
 // names the first limit reached, so an application can say that the
 // content was cut short. The error is nil otherwise; it is the only
@@ -92,7 +102,7 @@ func HTMLBlocks(n *html.Node, o *HTMLOptions) ([]Block, error) {
 		spansLeft: DefaultHTMLMaxSpans}
 	if o != nil {
 		c.base = o.Base
-		c.maxDepth = htmlLimit(o.MaxDepth, DefaultHTMLMaxDepth)
+		c.maxDepth = min(htmlLimit(o.MaxDepth, DefaultHTMLMaxDepth), htmlDepthCeiling)
 		c.textLeft = htmlLimit(o.MaxText, DefaultHTMLMaxText)
 		c.blocksLeft = htmlLimit(o.MaxBlocks, DefaultHTMLMaxBlocks)
 		c.spansLeft = htmlLimit(o.MaxSpans, DefaultHTMLMaxSpans)
@@ -189,6 +199,82 @@ func (c *htmlConv) block() bool {
 	return true
 }
 
+// blockFor counts one more block, for x, against the limit; past the
+// limit it stops the conversion only if x holds content, so that an
+// empty element at the limit is not reported as truncation.
+func (c *htmlConv) blockFor(x *html.Node) bool {
+	if c.blocksLeft <= 0 {
+		if c.cut != "" || c.hasContent(x, false) {
+			c.stop("block")
+		}
+		return false
+	}
+	c.blocksLeft--
+	return true
+}
+
+// depthCut records that the depth limit dropped x, if x holds content;
+// inPre is whether x is inside preformatted text.
+func (c *htmlConv) depthCut(x *html.Node, inPre bool) {
+	if c.cut == "" && c.hasContent(x, inPre) {
+		c.truncated("depth")
+	}
+}
+
+// hasContent reports whether converting x would show something: text
+// other than spaces (any text inside preformatted text), an image with
+// an address or alternative text, or a rule. It walks x's subtree
+// without recursing, so it is safe at any depth; it is only called on
+// subtrees the conversion then skips, so the whole conversion stays
+// linear in the size of the tree.
+func (c *htmlConv) hasContent(x *html.Node, inPre bool) bool {
+	type item struct {
+		n   *html.Node
+		pre bool
+	}
+	stack := []item{{x, inPre}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		n := it.n
+		switch n.Type {
+		case html.TextNode:
+			if it.pre && n.Data != "" || strings.TrimSpace(n.Data) != "" {
+				return true
+			}
+			continue
+		case html.ElementNode:
+		default:
+			continue
+		}
+		if n.Namespace != html.HTMLNS && n.Namespace != "" || htmlSkip[n.Data] {
+			continue
+		}
+		switch n.Data {
+		case "img":
+			if strings.TrimSpace(htmlAttr(n, "alt")) != "" {
+				return true
+			}
+			if _, ok := c.ref(htmlAttr(n, "src"), false); ok && !it.pre {
+				return true
+			}
+		case "hr":
+			if !it.pre {
+				return true
+			}
+		}
+		pre := it.pre
+		switch n.Data {
+		case "pre", "listing", "xmp", "plaintext":
+			pre = true
+		}
+		for y := n.FirstChild; y != nil; y = y.NextSibling {
+			stack = append(stack, item{y, pre})
+		}
+	}
+	return false
+}
+
 // walk converts the children of n.
 func (c *htmlConv) walk(n *html.Node, depth int, out *[]Block) {
 	for x := n.FirstChild; x != nil && !c.stopped; x = x.NextSibling {
@@ -211,7 +297,7 @@ func (c *htmlConv) node(x *html.Node, depth int, out *[]Block) {
 		return
 	}
 	if depth >= c.maxDepth {
-		c.truncated("depth")
+		c.depthCut(x, false)
 		return
 	}
 	d := depth + 1
@@ -255,12 +341,14 @@ func (c *htmlConv) node(x *html.Node, depth int, out *[]Block) {
 		c.list(x, d, out)
 	case "blockquote":
 		c.flush(out, nil)
-		if !c.block() {
+		if !c.blockFor(x) {
 			return
 		}
 		kids := c.sub(x, d)
 		if len(kids) > 0 {
 			*out = append(*out, Block{Kind: BlockQuote, Children: kids, Data: x})
+		} else {
+			c.blocksLeft++ // nothing to show: give the block back
 		}
 	case "li":
 		// An item outside a list: show its content as a paragraph.
@@ -367,8 +455,13 @@ func (c *htmlConv) addSpan(sp Span) {
 		return
 	}
 	if len(sp.Text) > c.textLeft {
-		sp.Text = trimUTF8(sp.Text, c.textLeft)
-		c.stop("text")
+		kept := trimUTF8(sp.Text, c.textLeft)
+		if strings.TrimSpace(sp.Text[len(kept):]) != "" {
+			c.stop("text")
+		}
+		// Spaces past the limit lose nothing: go on, so that text
+		// after them is reported if it is dropped.
+		sp.Text = kept
 	}
 	c.textLeft -= len(sp.Text)
 	if sp.Text == "" {
@@ -385,6 +478,13 @@ func (c *htmlConv) addSpan(sp Span) {
 		return
 	}
 	if c.spansLeft <= 0 {
+		if strings.TrimSpace(sp.Text) == "" {
+			// Spaces lose nothing in the last span's style.
+			if c.hasCur {
+				c.curText = append(c.curText, sp.Text...)
+			}
+			return
+		}
 		c.stop("span")
 		return
 	}
@@ -478,7 +578,7 @@ func (c *htmlConv) sub(x *html.Node, d int) []Block {
 
 // list converts a ul or ol.
 func (c *htmlConv) list(x *html.Node, d int, out *[]Block) {
-	if !c.block() {
+	if !c.blockFor(x) {
 		return
 	}
 	b := Block{Kind: BlockList, Ordered: x.Data == "ol", Start: 1, Tight: true, Data: x}
@@ -492,16 +592,19 @@ func (c *htmlConv) list(x *html.Node, d int, out *[]Block) {
 		if y.Type != html.ElementNode && y.Type != html.TextNode {
 			continue
 		}
-		if !c.block() {
-			break
+		if !c.blockFor(y) {
+			if c.stopped {
+				break
+			}
+			continue // an empty item past the block limit
 		}
 		it := Block{Kind: BlockItem}
 		if y.Type == html.ElementNode && y.Data == "li" {
 			it.Data = y
 			if d < c.maxDepth {
 				it.Children = c.sub(y, d+1)
-			} else if y.FirstChild != nil {
-				c.truncated("depth")
+			} else {
+				c.depthCut(y, false)
 			}
 		} else {
 			// Stray content between items gets an item of its own.
@@ -514,6 +617,8 @@ func (c *htmlConv) list(x *html.Node, d int, out *[]Block) {
 	}
 	if len(b.Children) > 0 {
 		*out = append(*out, b)
+	} else {
+		c.blocksLeft++ // nothing to show: give the block back
 	}
 }
 
@@ -532,7 +637,7 @@ func (c *htmlConv) pre(x *html.Node, d int, out *[]Block) {
 					sb.WriteByte('\n')
 				} else if !htmlSkip[y.Data] && (y.Namespace == html.HTMLNS || y.Namespace == "") {
 					if depth >= c.maxDepth {
-						c.truncated("depth")
+						c.depthCut(y, true)
 						break
 					}
 					if lang == "" && y.Data == "code" {

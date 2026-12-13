@@ -21,6 +21,13 @@ type Style struct {
 	Background gfx.Color
 	// Underline and Strikethrough draw lines in the text colour.
 	Underline, Strikethrough bool
+	// Position raises the span as superscript or lowers it as subscript,
+	// in a smaller size; the zero value keeps it on the baseline. Size
+	// and offset come from the face's primary font (its OS/2 superscript
+	// and subscript metrics) or are synthesized when the font gives
+	// none. A line holding a raised or lowered span grows, if needed, so
+	// that the span fits.
+	Position Position
 	// Data is the application's own, such as a link's destination. Hit
 	// tests return the span so it can be read back.
 	Data any
@@ -41,7 +48,9 @@ type RichLayout struct {
 	*Layout
 	// Spans are the spans given to LayoutRich.
 	Spans  []Span
-	starts []int // byte offset of each span in Text
+	starts []int     // byte offset of each span in Text
+	faces  []*Face   // face each span is shaped with (Position applied)
+	rises  []float64 // baseline rise of each span, logical pixels
 }
 
 // SpanOf returns the index of the span holding byte offset i of Text,
@@ -79,7 +88,8 @@ func (l *RichLayout) SpanAt(x, y float64) int {
 // tall as their tallest face. Truncate is ignored.
 func LayoutRich(spans []Span, o Options) *RichLayout {
 	var b strings.Builder
-	rl := &RichLayout{Spans: spans, starts: make([]int, len(spans))}
+	rl := &RichLayout{Spans: spans, starts: make([]int, len(spans)),
+		faces: make([]*Face, len(spans)), rises: make([]float64, len(spans))}
 	var base *Face
 	for i, sp := range spans {
 		rl.starts[i] = b.Len()
@@ -88,14 +98,27 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 			base = sp.Style.Face
 		}
 	}
+	for i, sp := range spans {
+		f := sp.Style.Face
+		if f == nil {
+			f = base
+		}
+		rl.faces[i], rl.rises[i] = positioned(f, sp.Style.Position)
+	}
 	s := b.String()
 	l := &Layout{Text: s, face: base}
 	rl.Layout = l
 	face := func(k int) *Face {
-		if k >= 0 && k < len(spans) && spans[k].Style.Face != nil {
-			return spans[k].Style.Face
+		if k >= 0 && k < len(spans) {
+			return rl.faces[k]
 		}
 		return base
+	}
+	rise := func(k int) float64 {
+		if k >= 0 && k < len(spans) {
+			return rl.rises[k]
+		}
+		return 0
 	}
 	if base == nil {
 		l.Lines = []Line{{}}
@@ -197,15 +220,16 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 	shapeLine := func(start, end int) shapedLine {
 		ln := shapedLine{Line: Line{Start: start, End: end}}
 		// The line is as tall as the faces of the spans it holds (an
-		// empty line takes the face at its start).
-		metric := func(f *Face) {
+		// empty line takes the face at its start), with raised and
+		// lowered spans moved by their rise.
+		metric := func(f *Face, rise float64) {
 			m := f.Metrics()
-			ln.Ascent, ln.Descent, ln.LineGap = max(ln.Ascent, m.Ascent), max(ln.Descent, m.Descent), max(ln.LineGap, m.LineGap)
+			ln.Ascent, ln.Descent, ln.LineGap = max(ln.Ascent, m.Ascent+rise), max(ln.Descent, m.Descent-rise), max(ln.LineGap, m.LineGap)
 		}
 		if k := rl.SpanOf(min(start, max(len(s)-1, 0))); k >= 0 {
-			metric(face(k))
+			metric(face(k), rise(k))
 		} else {
-			metric(base)
+			metric(base, 0)
 		}
 		vis := trimNewline(s, start, end)
 		ink := trimSpace(s, start, vis)
@@ -219,10 +243,15 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 				rtl := res != nil && br.RTL()
 				var parts []Run
 				pieces(br.Start, br.End, func(k, a, b int) bool {
-					f := face(k)
-					metric(f)
+					f, up := face(k), rise(k)
+					metric(f, up)
 					run := f.shape(s, a, b, rtl, nil)
 					run.Span = k
+					if up != 0 {
+						for g := range run.Glyphs {
+							run.Glyphs[g].Y -= up
+						}
+					}
 					var lastFont *Font
 					for _, g := range run.Glyphs {
 						if g.Cluster >= ink {
@@ -231,7 +260,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 						if g.Font != lastFont {
 							lastFont = g.Font
 							fm := f.fontMetrics(g.Font)
-							ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
+							ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent+up), max(ln.Descent, fm.Descent-up)
 						}
 					}
 					parts = append(parts, run)
@@ -346,7 +375,8 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 
 // DrawRich draws a rich layout with its top left at (x, y): span
 // backgrounds, then the text, then underlines and strikethroughs. Spans
-// without a colour use paint.
+// without a colour use paint. Backgrounds and lines of superscript and
+// subscript spans follow the raised or lowered text.
 func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint) {
 	style := func(run Run) *Style {
 		if run.Span >= 0 && run.Span < len(l.Spans) {
@@ -354,16 +384,20 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 		}
 		return &Style{}
 	}
+	// spanFace returns the face a run was shaped with and its rise.
+	spanFace := func(run Run) (*Face, float64) {
+		if run.Span >= 0 && run.Span < len(l.faces) && l.faces[run.Span] != nil {
+			return l.faces[run.Span], l.rises[run.Span]
+		}
+		return l.face, 0
+	}
 	for _, ln := range l.Lines {
 		for _, run := range ln.Runs {
 			if st := style(run); st.Background.A > 0 {
-				f := st.Face
-				if f == nil {
-					f = l.face
-				}
+				f, up := spanFace(run)
 				m := f.Metrics()
 				pad := m.Ascent * 0.12
-				c.FillRect(gfx.Rect{X: x + ln.X + run.X - pad, Y: y + ln.Y - m.Ascent - pad/2, W: run.Advance + 2*pad, H: m.Ascent + m.Descent + pad}, st.Background)
+				c.FillRect(gfx.Rect{X: x + ln.X + run.X - pad, Y: y + ln.Y - up - m.Ascent - pad/2, W: run.Advance + 2*pad, H: m.Ascent + m.Descent + pad}, st.Background)
 			}
 		}
 	}
@@ -377,6 +411,8 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 			rx, by := x+ln.X+run.X, y+ln.Y
 			r.drawRun(c, run, l.Text, rx, by, p)
 			if st.Underline || st.Strikethrough {
+				_, up := spanFace(run)
+				by -= up // the run's own baseline
 				thick := max(1, run.Size/14)
 				if st.Underline {
 					c.FillRect(gfx.Rect{X: rx, Y: by + run.Size*0.12, W: run.Advance, H: thick}, p)

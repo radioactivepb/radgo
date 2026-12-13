@@ -35,6 +35,10 @@ func TestReaderOptions(t *testing.T) {
 	cues := buildManyCues(1, 50, false)
 	bomb := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 0, nil)}},
 		[]testBlock{{1, 0, deflate(t, make([]byte, 1001))}})
+	// MaxHeader also bounds the decoded CodecPrivate of all tracks: 3000
+	// bytes that deflate to a few dozen fail the track, not NewReader.
+	priv := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: deflate(t, make([]byte, 3000)), encodings: compression(0, 2, 0, nil)}}, nil)
+	noLimits := &ReaderOptions{MaxHeader: -1, MaxPacket: -1, MaxDecoded: -1, MaxTracks: -1, MaxCues: -1}
 	for _, c := range []struct {
 		name     string
 		b        []byte
@@ -43,7 +47,12 @@ func TestReaderOptions(t *testing.T) {
 	}{
 		{"nil", small, nil, false},
 		{"zero", small, &ReaderOptions{}, false},
-		{"no limits", small, &ReaderOptions{MaxHeader: -1, MaxPacket: -1, MaxDecoded: -1, MaxTracks: -1, MaxCues: -1}, false},
+		{"no limits", small, noLimits, false},
+		// Compressed content with no limit: limit+1 must not overflow.
+		{"no limits zlib frames", bomb, noLimits, false},
+		{"no limits zlib private", priv, noLimits, false},
+		{"decoded no limit", bomb, &ReaderOptions{MaxDecoded: -1}, false},
+		{"header no limit", priv, &ReaderOptions{MaxHeader: -1}, false},
 		{"header", small, &ReaderOptions{MaxHeader: 50}, true},
 		{"packet", small, &ReaderOptions{MaxPacket: 20}, true},
 		{"tracks default", tracks, nil, true},
@@ -66,13 +75,10 @@ func TestReaderOptions(t *testing.T) {
 			t.Errorf("%s: %v, want ErrTooLarge matching media.ErrTooLarge", c.name, err)
 		}
 	}
-	// MaxHeader also bounds the decoded CodecPrivate of all tracks: 3000
-	// bytes that deflate to a few dozen fail the track, not NewReader.
-	priv := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: deflate(t, make([]byte, 3000)), encodings: compression(0, 2, 0, nil)}}, nil)
 	for _, c := range []struct {
 		max      int64
 		tooLarge bool
-	}{{2999, true}, {3000, false}} {
+	}{{2999, true}, {3000, false}, {-1, false}} {
 		r, err := NewReaderOptions(bytes.NewReader(priv), &ReaderOptions{MaxHeader: c.max})
 		if err != nil {
 			t.Fatal(err)

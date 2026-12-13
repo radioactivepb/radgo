@@ -3,66 +3,14 @@
 package window
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radui-go/internal/testutil"
 )
-
-// isolatedBus starts a private dbus-daemon with no service directories,
-// so nothing on it can activate a real service, and points the session
-// bus at it. Its socket and runtime files stay in the test's directory.
-func isolatedBus(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	dir := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-	sock := filepath.Join(dir, "bus")
-	conf := filepath.Join(dir, "bus.conf")
-	err := os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:path=`+sock+`</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	daemon := exec.Command("dbus-daemon", "--nofork", "--config-file="+conf)
-	// Killed with the test binary too: a test that hangs until go test's
-	// -timeout panics, and its Cleanup never runs.
-	daemon.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return
-		}
-		if i == 250 {
-			t.Fatal("dbus-daemon did not come up")
-		}
-		time.Sleep(20 * time.Millisecond) // waiting for the daemon, not a bound on the code under test
-	}
-}
 
 // heldPortal is a fake xdg-desktop-portal that does not answer Settings
 // reads until told to, as a slow portal backend would not, and answers
@@ -199,7 +147,7 @@ func nextPosted(a *App, woke chan struct{}, ok func(Event) bool) Event {
 // never left this process while the read was held, so the test hung
 // until go test's -timeout.
 func TestFileDialogDoesNotWaitForSettings(t *testing.T) {
-	isolatedBus(t)
+	testutil.StartBus(t, testutil.SessionBusEnv)
 	h := newHeldPortal(t)
 	defer h.release()
 	old := settingsTimeout

@@ -1,6 +1,8 @@
 package cascade
 
 import (
+	"context"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -17,11 +19,26 @@ import (
 // other types, alternate style sheets and disabled links are skipped;
 // media attributes become the sheets' Media.
 func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
+	var cl ContextLoader
+	if load != nil {
+		cl = func(_ context.Context, u string) (*Sheet, error) { return load(u) }
+	}
+	out, _ := DocumentSheetsContext(context.Background(), doc, base, cl)
+	return out
+}
+
+// DocumentSheetsContext is [DocumentSheets] with a loader that can be
+// cancelled: load is passed ctx. If ctx is done before every linked
+// sheet is loaded, it returns the sheets found so far and an error
+// wrapping ctx.Err(). Errors from load itself are not returned: as in
+// DocumentSheets, a link that fails to load is skipped.
+func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load ContextLoader) ([]*Sheet, error) {
 	var out []*Sheet
 	baseSet := false
+	var cerr error
 	doc.Descendants(func(n *html.Node) bool {
-		if n.Type != html.ElementNode || n.Namespace != html.HTMLNS {
-			return true
+		if cerr != nil || n.Type != html.ElementNode || n.Namespace != html.HTMLNS {
+			return cerr == nil
 		}
 		switch n.Data {
 		case "base":
@@ -52,7 +69,15 @@ func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
 				return true
 			}
 			u := resolve(base, strings.TrimSpace(href))
-			s, err := load(u)
+			if err := ctx.Err(); err != nil {
+				cerr = err
+				return false
+			}
+			s, err := load(ctx, u)
+			if err := ctx.Err(); err != nil {
+				cerr = err
+				return false
+			}
 			if err != nil || s == nil {
 				return true
 			}
@@ -67,7 +92,10 @@ func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
 		}
 		return true
 	})
-	return out
+	if cerr != nil {
+		return out, fmt.Errorf("cascade: document sheets: %w", cerr)
+	}
+	return out, nil
 }
 
 // StyleDocument computes the style of every element of an HTML

@@ -1,7 +1,9 @@
 package cascade
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -36,11 +38,17 @@ type Cascade struct {
 	// quirks mode and the hook for dynamic pseudo-classes (:hover,
 	// :focus). Its Scope is ignored.
 	Context selector.Context
-	// Loader fetches the sheets that @import rules name. When nil,
-	// @import rules are ignored. It is called while the Cascade compiles
-	// an added sheet, on the first Style (or other query) after Add, with
-	// the Cascade's lock held.
+	// Loader fetches the sheets that @import rules name. When nil (and
+	// ImportLoader is nil), @import rules are ignored. It is called while
+	// the Cascade compiles an added sheet: in [Cascade.Load], or else on
+	// the first Style (or other query) after Add, with the Cascade's
+	// lock held. ImportLoader, which can be cancelled, is preferred for
+	// loaders that wait on the network.
 	Loader Loader
+	// ImportLoader, if set, is used instead of Loader. [Cascade.Load]
+	// passes it its context; compiles started by Style or another query
+	// pass context.Background().
+	ImportLoader ContextLoader
 	// MaxImports bounds the @import rules loaded for one added sheet,
 	// counting nested imports; the rest are ignored. Zero means
 	// DefaultMaxImports; a negative value means no limit, for trusted
@@ -74,6 +82,7 @@ type sheetState struct {
 	s     *Sheet
 	nodes []*node
 	done  bool
+	gen   int // bumped by Update, so Load does not install a stale compile
 }
 
 // New returns a cascade that knows the properties of r, or of
@@ -134,11 +143,13 @@ func (c *Cascade) Update(sheets ...*Sheet) {
 	for _, st := range c.sheets {
 		if len(sheets) == 0 {
 			st.done = false
+			st.gen++
 			continue
 		}
 		for _, s := range sheets {
 			if st.s == s {
 				st.done = false
+				st.gen++
 			}
 		}
 	}
@@ -348,6 +359,47 @@ type AtRule struct {
 	order int
 }
 
+// Load compiles every sheet added since the last compile, fetching
+// the sheets their @import rules name through ImportLoader (with ctx)
+// or Loader. Call it after Add (or Update) and before Style, so that
+// Style does not wait on loaders: Style compiles any sheet still
+// uncompiled itself. The Cascade's lock is not held while loading.
+//
+// If ctx is done before every sheet is compiled, Load returns an error
+// wrapping ctx.Err(); the sheets it did not finish stay uncompiled and
+// are compiled on the next Load or, without cancellation, on the next
+// Style. Load is safe to call from several goroutines.
+func (c *Cascade) Load(ctx context.Context) error {
+	type pending struct {
+		st  *sheetState
+		gen int
+	}
+	c.mu.Lock()
+	var todo []pending
+	for _, st := range c.sheets {
+		if !st.done {
+			todo = append(todo, pending{st, st.gen})
+		}
+	}
+	c.mu.Unlock()
+	for _, p := range todo {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("cascade: load: %w", err)
+		}
+		nodes, ok := c.compileSheet(ctx, p.st.s)
+		if !ok {
+			return fmt.Errorf("cascade: load: %w", ctx.Err())
+		}
+		c.mu.Lock()
+		if !p.st.done && p.st.gen == p.gen {
+			p.st.nodes, p.st.done = nodes, true
+			c.idx = nil
+		}
+		c.mu.Unlock()
+	}
+	return nil
+}
+
 // index returns the current index, building it if needed.
 func (c *Cascade) index() *index {
 	c.mu.Lock()
@@ -362,7 +414,7 @@ func (c *Cascade) index() *index {
 	}
 	for _, st := range c.sheets {
 		if !st.done {
-			st.nodes = c.compileSheet(st.s)
+			st.nodes, _ = c.compileSheet(context.Background(), st.s)
 			st.done = true
 		}
 		s := st.s

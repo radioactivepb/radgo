@@ -581,24 +581,36 @@ func VerifyCompactContext(ctx context.Context, token string, key any, algorithms
 // candidateKeys expands key into the Go keys to try for header h.
 func candidateKeys(ctx context.Context, key any, h *Header, fits func(any) bool) ([]any, error) {
 	if f, ok := key.(KeyFuncContext); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
 		k, err := f(ctx, h)
 		if err != nil {
 			return nil, err
 		}
 		key = k
 	} else if f, ok := key.(func(context.Context, *Header) (any, error)); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
 		k, err := f(ctx, h)
 		if err != nil {
 			return nil, err
 		}
 		key = k
 	} else if f, ok := key.(KeyFunc); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
 		k, err := f(h)
 		if err != nil {
 			return nil, err
 		}
 		key = k
 	} else if f, ok := key.(func(*Header) (any, error)); ok {
+		if f == nil {
+			return nil, errors.New("jose: nil key")
+		}
 		k, err := f(h)
 		if err != nil {
 			return nil, err

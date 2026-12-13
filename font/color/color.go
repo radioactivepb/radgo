@@ -53,7 +53,7 @@ type Font struct {
 	extMu      sync.Mutex
 	extents    map[uint32]colrExtents
 	outlines   map[sfnt.GlyphID]outlineBounds
-	segsWalked atomic.Int64 // outline segments read by Extents; for tests
+	segsWalked atomic.Int64 // outline segments read by Extents; test hook
 }
 
 // New reads the colour tables of f. Missing or malformed tables are

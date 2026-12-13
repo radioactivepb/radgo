@@ -27,6 +27,9 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
   `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
   binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+- #118 sys/ffi (Experimental, PR #129): `Frame.Float32` and `Float32Result` on darwin too (darwin/arm64 packs
+  4-byte stack arguments two to a slot), plus `Frame.Int32`, `Uint32`, `Int32Result` and `Uint32Result` on every
+  backend. Darwin is built and vetted only (not run on a Mac). Branch takeover/129-ffi-float32.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.

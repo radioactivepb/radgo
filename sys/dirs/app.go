@@ -22,7 +22,8 @@ func (d *Dirs) App(name string) App { return App{d, name} }
 // conventions App describes: reverseDNS ("com.example.Tool") on macOS,
 // short ("tool") on every other system. If the chosen name is empty the
 // other is used, so a program with only one name still gets a
-// directory.
+// directory. If both are empty, every directory of the App is "", as
+// for App("").
 //
 //	app := dirs.Default().AppID("com.example.Tool", "tool")
 //	dir, err := dirs.Ensure(app.DataDir())

@@ -34,12 +34,14 @@ type uiThread struct {
 	wait    uiWait // the outstanding wait, when waiting
 	quit    bool   // set by stop's call: the UI thread ends
 
+	// clean is set by stop's call once its f has returned: the backend
+	// has torn its window-system state down on this thread. Written and
+	// read on the UI thread (run's defer); the app reads it only after
+	// stop has returned.
+	clean bool
+
 	// App goroutine only.
 	stopped bool
-
-	// clean is set by stop's call once its f has returned: the backend
-	// has torn its window-system state down on this thread.
-	clean bool
 }
 
 type uiReq struct {

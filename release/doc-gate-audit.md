@@ -216,7 +216,7 @@ The Missing and Misnamed columns are the checker's output after the fixes; the r
 | sys/serial | 39 | yes | yes | 0 | 0 | 3 | yes |
 | sys/tray | 22 | yes | yes | 0 | 0 | 1 | yes |
 | sys/win32 | 532 | yes | yes | 0 | 12 | 2 | yes |
-| text/atom | 10 | yes | yes | 0 | 0 | 1 | yes |
+| text/intern | 10 | yes | yes | 0 | 0 | 1 | yes |
 | text/buffer | 102 | yes | no | 0 | 0 | 9 | yes |
 | text/diff | 95 | yes | yes | 0 | 0 | 7 | yes |
 | text/fts | 28 | yes | no | 0 | 0 | 6 | yes |

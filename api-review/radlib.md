@@ -589,7 +589,7 @@ Compared with the standard library's encoding/json, all six keep `Marshal(v) ([]
 
 | Package | Verdict | Notes |
 |---|---|---|
-| text/atom | keep | Small and documented: concurrent-safe `Table`, zero `Atom` = none, a zero `Table` works lazily (atom.go:69-72). Could say outright that the zero Table is usable. |
+| text/intern | keep | Small and documented: concurrent-safe `Table`, zero `Atom` = none, a zero `Table` works lazily (atom.go:69-72). Could say outright that the zero Table is usable. |
 | text/buffer | keep | A model package: its zero value is documented, the concurrency section covers Buffer and Snapshot, panics are documented as programmer errors, and units (byte offsets, UTF-16 columns) are spelled out. |
 | text/fts | keep | `New(*Options)` with nil = defaults (fts.New is the API.md example), `ErrFormat`, a concurrency contract, and a validated `ReadFrom`. Gaps: the doc doesn't say the zero `Index` is unusable ("use New"; index.go:64-65 builds the maps). `Add` panics past `MaxFields`, which is fine because it is documented. |
 | text/highlight | keep | `Registry`, `Theme` and `State` concurrency documented, `Highlighter` tied to its buffer's goroutine, `DefaultMaxLineLength` and `MaxLineLength` follow API.md, and the regex bounds are set (rule.go:304-305). The `NewRegistry()` zero value is undocumented. |

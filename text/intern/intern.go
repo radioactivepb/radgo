@@ -1,7 +1,8 @@
-// Package atom interns strings as small integers. Parsers use it to turn
-// names (tags, attributes, properties, identifiers) into Atoms that compare
-// with == and index arrays, with no allocation when a name is already
-// known.
+// Package intern interns strings as small integers. It is not the Atom
+// feed format (RFC 4287); it was named text/atom before v2.0.0. Parsers use
+// it to turn names (tags, attributes, properties, identifiers) into Atoms
+// that compare with == and index arrays, with no allocation when a name is
+// already known.
 //
 // A Table can be seeded with a fixed list of names so that their atoms are
 // stable constants (see NewTable), and grows as new names are interned.
@@ -12,7 +13,7 @@
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and
 // experimental packages").
-package atom
+package intern
 
 import "sync"
 

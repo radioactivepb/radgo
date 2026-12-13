@@ -113,7 +113,6 @@ type Font struct {
 
 	// A variable font's instance (see Instance); all nil for the
 	// default one.
-	coords      []float32 // normalized axis coordinates
 	cffScalars  []float32 // CFF2 variation region scalars
 	hvar        *varStore // HVAR advance deltas
 	hvarScalars []float32
@@ -392,8 +391,8 @@ func (f *Font) Style() Style {
 
 // GlyphAdvance returns the horizontal advance width and left side bearing
 // of a glyph. In an instance of a variable font (see Instance) the
-// advance includes the HVAR deltas; the side bearing is the default
-// instance's.
+// advance includes the HVAR deltas, clamped to 0..65535 as an hmtx
+// advance is; the side bearing is the default instance's.
 func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 	i := int(g)
 	if i >= f.numGlyphs || f.numHMetrics == 0 {
@@ -406,7 +405,9 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 		lsb = int(f.hmtx.i16(4*f.numHMetrics + 2*(i-f.numHMetrics)))
 	}
 	if d := f.advanceDelta(i); d != 0 {
-		advance = max(0, int(math.Round(float64(advance)+float64(d))))
+		// Clamp in floating point, before converting, so that every
+		// platform agrees and the advance stays 16-bit as in hmtx.
+		advance = int(math.Round(max(0, min(65535, float64(advance)+float64(d)))))
 	}
 	return advance, lsb
 }

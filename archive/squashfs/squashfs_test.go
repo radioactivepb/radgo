@@ -13,6 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // makeTree builds a directory covering the cases the writer handles.
@@ -52,6 +54,9 @@ func unsquash(t *testing.T, img string, offset int64) string {
 		t.Skip("unsquashfs not installed")
 	}
 	out := filepath.Join(t.TempDir(), "x")
+	// unsquashfs gives directories their stored modes, read-only ones
+	// included (fstest.MapFS's implied directories are 0555).
+	testutil.MakeRemovable(t, out)
 	args := []string{"-no-progress", "-no-xattrs", "-d", out}
 	if offset > 0 {
 		args = append(args, "-o", strconv.FormatInt(offset, 10))

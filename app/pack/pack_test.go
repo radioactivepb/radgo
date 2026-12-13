@@ -148,7 +148,8 @@ func TestBundle(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if st, _ := os.Stat(filepath.Join(c, "MacOS/notes")); st.Mode().Perm() != 0o755 {
+	// Windows files have no executable bit (#185): Bundle documents that.
+	if st, _ := os.Stat(filepath.Join(c, "MacOS/notes")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 		t.Error("executable not executable")
 	}
 	raw, _ := os.ReadFile(filepath.Join(c, "Info.plist"))
@@ -174,7 +175,9 @@ func TestBundle(t *testing.T) {
 		t.Errorf("leftovers %v", ents)
 	}
 	// Python's plistlib reads it too.
-	if py, err := exec.LookPath("python3"); err == nil {
+	// (Skipped when Python is missing or is the Windows Store alias that
+	// exists but does not run.)
+	if py, err := exec.LookPath("python3"); err == nil && exec.Command(py, "-I", "-c", "import plistlib").Run() == nil {
 		cmd := exec.Command(py, "-c", "import plistlib,sys; d=plistlib.load(open(sys.argv[1],'rb')); assert d['CFBundleURLTypes'][0]['CFBundleURLSchemes']==['notes']", filepath.Join(c, "Info.plist"))
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("plistlib: %v %s", err, b)

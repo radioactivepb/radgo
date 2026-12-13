@@ -54,3 +54,19 @@ func ExampleDecomposition() {
 	// [U+0066 U+0069] true
 	// 230 0
 }
+
+// Compose joins a combining mark to the character before it, one step of
+// composition, as a terminal does when a mark arrives after its base.
+func ExampleCompose() {
+	c, ok := norm.Compose('e', 0x0301) // e + COMBINING ACUTE ACCENT
+	fmt.Printf("%U %v\n", c, ok)
+	lv, _ := norm.Compose(0x1100, 0x1161) // Hangul jamo G + A
+	lvt, _ := norm.Compose(lv, 0x11A8)    // + trailing G
+	fmt.Printf("%c %c\n", lv, lvt)
+	_, ok = norm.Compose(0x0915, 0x093C) // U+0958 is excluded from NFC
+	fmt.Println(ok)
+	// Output:
+	// U+00E9 true
+	// 가 각
+	// false
+}

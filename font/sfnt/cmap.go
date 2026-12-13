@@ -97,9 +97,11 @@ func (c cmapTable) lookupCode(r uint32) GlyphID {
 			case r > end:
 				lo = m + 1
 			default:
-				id := s.u32(g + 8)
+				// In 64 bits so that a start glyph near 2^32 cannot
+				// wrap to a small ID.
+				id := uint64(s.u32(g + 8))
 				if c.format == 12 {
-					id += r - start
+					id += uint64(r - start)
 				}
 				if id > 0xffff { // glyph IDs are 16 bits; don't wrap
 					return 0

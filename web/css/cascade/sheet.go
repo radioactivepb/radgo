@@ -1,6 +1,7 @@
 package cascade
 
 import (
+	"context"
 	"net/url"
 	"strings"
 
@@ -71,8 +72,19 @@ func NewSheet(src string, origin Origin) *Sheet {
 // rule's media. Return an error to skip the import.
 type Loader func(url string) (*Sheet, error)
 
+// A LoaderContext is a [Loader] that can be cancelled: it fetches the
+// style sheet that an @import rule (or, for [DocumentSheetsContext], a
+// <link rel=stylesheet>) names, and should return promptly with an
+// error once ctx is done. The url and the returned sheet are treated
+// as for Loader.
+type LoaderContext func(ctx context.Context, url string) (*Sheet, error)
+
 // maxImportDepth bounds chains of @import.
 const maxImportDepth = 16
+
+// DefaultMaxImports is the limit on @import rules loaded for one added
+// sheet when Cascade.MaxImports is zero.
+const DefaultMaxImports = 1000
 
 // nodeKind tells compiled rules apart.
 type nodeKind uint8
@@ -122,21 +134,39 @@ type decl struct {
 
 // compiler compiles a sheet's rules.
 type compiler struct {
+	ctx        context.Context
 	c          *Cascade
 	reg        *property.Registry
 	namespaces map[string]string
 	defaultNS  string
 	depth      int
 	seen       []string // import chain, for cycle detection
+	imports    int      // imports left to load; negative: no limit
 }
 
-// compileSheet compiles a sheet's rules into nodes.
-func (c *Cascade) compileSheet(s *Sheet) []*node {
-	k := &compiler{c: c, reg: c.reg}
+// compileSheet compiles a sheet's rules into nodes. ok is false when
+// ctx was done before the compile finished, so imports may be missing.
+func (c *Cascade) compileSheet(ctx context.Context, s *Sheet) (nodes []*node, ok bool) {
+	k := &compiler{ctx: ctx, c: c, reg: c.reg, imports: c.MaxImports}
+	if k.imports == 0 {
+		k.imports = DefaultMaxImports
+	}
 	if s.URL != "" {
 		k.seen = []string{s.URL}
 	}
-	return k.sheet(s, s, s.URL)
+	nodes = k.sheet(s, s, s.URL)
+	return nodes, ctx.Err() == nil
+}
+
+// load fetches an imported sheet through ImportLoader or Loader.
+func (k *compiler) load(abs string) (*Sheet, error) {
+	if err := k.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if k.c.ImportLoader != nil {
+		return k.c.ImportLoader(k.ctx, abs)
+	}
+	return k.c.Loader(abs)
 }
 
 // sheet compiles top-level rules. src is the sheet whose rules these
@@ -187,7 +217,7 @@ func (k *compiler) sheet(src, owner *Sheet, base string) []*node {
 // importRule compiles @import url layer? supports()? media?.
 func (k *compiler) importRule(r *css.Rule, owner *Sheet, base string) *node {
 	vs := trim(r.Prelude)
-	if len(vs) == 0 || k.c.Loader == nil || k.depth >= maxImportDepth {
+	if len(vs) == 0 || k.c.Loader == nil && k.c.ImportLoader == nil || k.depth >= maxImportDepth {
 		return nil
 	}
 	var href string
@@ -241,7 +271,13 @@ func (k *compiler) importRule(r *css.Rule, owner *Sheet, base string) *node {
 			return nil
 		}
 	}
-	imp, err := k.c.Loader(abs)
+	if k.imports == 0 {
+		return nil
+	}
+	if k.imports > 0 {
+		k.imports--
+	}
+	imp, err := k.load(abs)
 	if err != nil || imp == nil {
 		return nil
 	}

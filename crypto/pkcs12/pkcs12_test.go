@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func TestRC2Vectors(t *testing.T) {
@@ -323,7 +325,7 @@ func TestDecodeTotalBudget(t *testing.T) {
 	if _, _, err := Decode(data, "pw"); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("Decode: got %v, want ErrTooLarge", err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testutil.Scale(time.Second) {
 		t.Errorf("Decode ran key derivations before refusing (%v)", d)
 	}
 

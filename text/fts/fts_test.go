@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func terms(s string) []string {
@@ -345,7 +347,7 @@ func TestLongFuzzyWord(t *testing.T) {
 	if hits := ix.Search(q, nil); len(hits) != 0 {
 		t.Fatalf("%d hits", len(hits))
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Fatalf("took %v", d)
 	}
 	if hits := ix.Search(ParseQuery("w1234~"), &SearchOptions{Limit: 100}); len(hits) < 10 {
@@ -383,7 +385,7 @@ func TestRepeatedQueryWords(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		ix.Search(ParseQuery(strings.Repeat("common rare~ ", 250)), nil)
 	}
-	if el := time.Since(start); el > 5*time.Second {
+	if el := time.Since(start); el > testutil.Scale(5*time.Second) {
 		t.Errorf("repeated words took %v", el)
 	}
 }

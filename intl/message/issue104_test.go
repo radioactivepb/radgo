@@ -19,7 +19,7 @@ func TestUnknownLocaleIssue104(t *testing.T) {
 		{"jbo", 1, "1 files, 1th"},
 		{"en", 3, "3 files, 3rd"},
 	} {
-		f, err := New(c.tag)
+		f, err := New(c.tag, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

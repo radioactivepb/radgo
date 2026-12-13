@@ -204,7 +204,8 @@ func (t *Tray) buildMenu(items []*MenuItem, next *int) objc.ID {
 }
 
 // Poll runs the callbacks for clicks since the last call. Call it from
-// the main thread's event loop.
+// the main thread's event loop, regularly: nothing else calls it, and
+// until it runs, clicks wait in a queue (see the package doc).
 func (t *Tray) Poll() {
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)

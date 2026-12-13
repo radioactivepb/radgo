@@ -42,7 +42,8 @@ func (r *Reader) RectOf(o Object) (Rect, bool) {
 	return Rect{min(v[0], v[2]), min(v[1], v[3]), max(v[0], v[2]), max(v[1], v[3])}, true
 }
 
-// Page is one page of a document.
+// Page is one page of a document. Its methods are safe for concurrent use
+// when its Reader's are; its exported fields are read-only.
 type Page struct {
 	Dict      Dict // the page dictionary as stored, without inherited keys
 	Ref       Ref  // the page object; zero when the page is a direct object
@@ -171,6 +172,10 @@ func (r *Reader) Page(i int) (*Page, error) {
 }
 
 // Pages returns every page in order.
+//
+// The slice is the Reader's own: do not modify it. Like NumPages it
+// leaves out pages that could not be loaded; Page reports why for an
+// index past the end.
 func (r *Reader) Pages() []*Page {
 	r.loadPages()
 	return r.pages

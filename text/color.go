@@ -85,10 +85,10 @@ func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool) 
 // budget, and so can a real glyph that is both very large and very
 // complex: a glyph 1000 pixels a side may cover its whole box sixty
 // times in flat colour, or a dozen times through clips and gradients,
-// and one over 4096 pixels a side is never painted. The caller then
-// fills the glyph's outline as for any other glyph, as the Renderer
-// does; a COLR base glyph's own outline is often empty, and then that
-// draws nothing.
+// and one of more than 16 Mi pixels (4096 x 4096) is never painted,
+// nor one with a colour line of 65535 stops. The caller then fills the
+// glyph's outline as for any other glyph, as the Renderer does; a COLR
+// base glyph's own outline is often empty, and then that draws nothing.
 //
 // It keeps no cache: an app that draws the same glyph often (a
 // terminal's cells) paints it once onto a [gfx.Surface] and draws that.
@@ -140,7 +140,8 @@ const (
 	colorEdgeWork     = 32   // an edge of a flattened outline, or a segment loaded
 	colorCrossWork    = 2    // a row or column an edge crosses
 	colorGradientWork = 8192 // a gradient's colour table
-	colorSweepWork    = 256  // a stop of a sweep gradient, which is resampled
+	colorStopWork     = 1024 // a stop of a colour line, read, sorted and copied
+	colorSweepWork    = 256  // a stop of a sweep gradient, again, for resampling it
 	colorLinearWork   = 2    // a pixel of a linear gradient
 	colorRadialWork   = 4    // a pixel of a radial gradient
 	colorConicWork    = 6    // a pixel of a sweep gradient
@@ -183,7 +184,8 @@ type colorPainter struct {
 	tol  float64         // the canvas's flattening tolerance
 
 	groups int   // groups open
-	live   int64 // pixels in the glyph's surface and open groups
+	live   int64 // pixels in the open groups
+	peak   int64 // the most pixels in open groups at once
 	work   int64 // units of work so far
 	segs   int64 // outline segments loaded
 	over   bool  // the budget is spent
@@ -503,8 +505,15 @@ func (p *colorPainter) FillGlyph(g sfnt.GlyphID, c stdcolor.NRGBA, _ bool) {
 	}
 }
 
-// stops reads a colour line as gfx stops over [lo, hi], sorted.
+// stops reads a colour line as gfx stops over [lo, hi], sorted. The
+// stops are charged before the line is read and sorted, as a font can
+// give every gradient 65535 stops in any order; once the counting pass
+// is over budget it reads none, and its callers then paint nothing.
 func (p *colorPainter) stops(cl *fontcolor.ColorLine) (stops []gfx.Stop, lo, hi float64, spread gfx.Spread) {
+	p.charge(colorStopWork * int64(cl.Len()))
+	if p.dry && p.over {
+		return nil, 0, 0, 0
+	}
 	p.stop = cl.Stops(p.stop[:0])
 	// Sorts the stops and rescales them to 0..1.
 	l, h := fontcolor.NormalizeColorLine(p.stop)
@@ -587,6 +596,8 @@ func (p *colorPainter) SweepGradient(cl *fontcolor.ColorLine, cx, cy, start, end
 		p.fill(stops[len(stops)-1].Color, 1)
 		return
 	}
+	// On top of colorStopWork, which stops charged: the line is
+	// resampled at 257 angles.
 	p.charge(colorSweepWork * int64(len(stops)))
 	if p.dry {
 		p.gradient(nil, colorConicWork)
@@ -677,6 +688,7 @@ func (p *colorPainter) PushGroup(mode fontcolor.CompositeMode) {
 	p.st = append(p.st, paintLevel{xf: p.top(), box: p.box(), group: px})
 	p.groups++
 	p.live += px
+	p.peak = max(p.peak, p.live)
 	// Made, then composited: plainly for SrcOver, pixel by pixel in
 	// floating point for the rest.
 	weight := int64(colorBlendWork)
@@ -852,14 +864,6 @@ func colorPaint(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 		p.root = root
 		p.st[0].box = root
 	}
-	if !direct {
-		// The glyph's own surface: made, then drawn onto c.
-		p.live = area(root)
-		p.charge(2 * p.live)
-		if p.live > colorMaxGroupPixels {
-			p.over = true
-		}
-	}
 
 	// Count.
 	ok := f.col.Paint(id, p, opts)
@@ -868,6 +872,20 @@ func colorPaint(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 	}
 	if !p.drew {
 		return true, p
+	}
+	if !direct {
+		// The glyph's own surface, made and then drawn onto c, which
+		// is there under every group. It is costed only now that the
+		// glyph is known to draw: without bounds from radlib it is the
+		// whole of c's clip.
+		s := area(root)
+		p.charge(2 * s)
+		if s+p.peak > colorMaxGroupPixels {
+			p.over = true
+		}
+		if p.over {
+			return false, p
+		}
 	}
 
 	// Paint.

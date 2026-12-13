@@ -30,6 +30,9 @@ import (
 // appID names the app to the desktop and to later launches.
 const appID = "win.radon.Notes"
 
+// trayPollEvery is how often the tray's clicks are collected.
+const trayPollEvery = 50 * time.Millisecond
+
 func main() {
 	dir := flag.String("dir", "", "notes folder (default from settings, else Documents/Notes)")
 	flag.Parse()
@@ -139,6 +142,17 @@ func main() {
 		})
 		if err == nil {
 			defer t.Close()
+			// Menu clicks reach OnClick only through Poll (macOS); it
+			// is a no-op elsewhere. Poll from a repeating timer on the
+			// UI goroutine and stop it when the window closes.
+			var stopPoll func()
+			var tick func()
+			tick = func() {
+				t.Poll()
+				stopPoll = root.After(trayPollEvery, tick)
+			}
+			stopPoll = root.After(trayPollEvery, tick)
+			defer func() { stopPoll() }()
 		}
 	}
 

@@ -270,7 +270,9 @@ Control-S elsewhere, and the menu shows it the platform's way ("⌘S",
 and `Shortcut.Match` give apps that bind keys without a menu the same
 rules.
 `Root.FollowSystem` (on by default) switches the theme between light and
-dark and takes the accent colour as the desktop's settings change.
+dark and takes the accent colour as the desktop's settings change;
+turning it back on after choosing a theme by hand applies the desktop's
+current settings at the next frame.
 `Theme.ScrimBlur` (off by default) blurs the window behind modal
 dialogs; the blurred backdrop is cached while the dialog is open, so
 typing in the dialog does not blur again.

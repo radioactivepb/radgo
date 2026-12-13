@@ -398,12 +398,27 @@ func (l *Layout) LineEnd(k int) int {
 	return trimNewline(l.Text, ln.Start, ln.End)
 }
 
-// endX is where the caret goes at the end of the line.
+// endX is where the caret goes at the end of the line's text: past its
+// trailing white space, which Width leaves out (so alignment places
+// the ink) but which a caret after a typed space or tab must step over
+// (radui-go issue #83). Trailing space hangs off the line's end: to the
+// right of a left-to-right line, to the left of a right-to-left one.
 func (ln *Line) endX() float64 {
-	if ln.RTL {
+	if len(ln.Runs) == 0 {
 		return ln.X
 	}
-	return ln.X + ln.Width
+	if ln.RTL {
+		x := ln.Runs[0].X
+		for _, r := range ln.Runs[1:] {
+			x = min(x, r.X)
+		}
+		return ln.X + min(x, 0)
+	}
+	x := 0.0
+	for _, r := range ln.Runs {
+		x = max(x, r.X+r.Advance)
+	}
+	return ln.X + max(x, ln.Width)
 }
 
 // carets returns the caret position before each byte offset of the
@@ -516,6 +531,12 @@ func (l *Layout) Index(x, y float64) int {
 		try(i)
 		i += max(1, firstGrapheme(l.Text[i:lineEnd]))
 	}
-	try(lineEnd)
+	// The end of a line wrapped where it hangs white space is the next
+	// line's start, and Caret draws it there: the nearest place on this
+	// line is before the white space, as the editor's End key puts it
+	// (issue #83 moved endX past that white space).
+	if lineEnd < ln.End || lineEnd == len(l.Text) || trimSpace(l.Text, ln.Start, lineEnd) == lineEnd {
+		try(lineEnd)
+	}
 	return best
 }

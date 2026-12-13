@@ -284,3 +284,58 @@ func TestWithTokensClampsSizes(t *testing.T) {
 		t.Errorf("infinite ratio changed the type scale")
 	}
 }
+
+// Turning FollowSystem back on after a theme chosen by hand applies the
+// desktop's current appearance at the next Frame, not only at the
+// desktop's next change (issue #83).
+func TestFollowSystemReapplies(t *testing.T) {
+	host := newTestHost(200, 100)
+	r := NewRoot(host, testTheme(t, Light))
+	r.SetContent(NewLabel("x"))
+	r.Frame()
+	desk := gfx.RGB(200, 40, 120)
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark, Accent: desk, HasAccent: true})
+	r.Frame()
+	if r.Theme().Scheme != Dark || r.Theme().Accent != desk {
+		t.Fatalf("following: %v %v", r.Theme().Scheme, r.Theme().Accent)
+	}
+	changes := 0
+	r.OnThemeChange = func(*Theme) { changes++ }
+
+	// Dark, then Light by hand, as desktop-smoke's buttons do.
+	for _, s := range []Scheme{Dark, Light} {
+		r.FollowSystem = false
+		r.SetTheme(testTheme(t, s))
+		r.Frame()
+	}
+	if r.Theme().Scheme != Light || r.Theme().Accent == desk {
+		t.Fatalf("by hand: %v %v", r.Theme().Scheme, r.Theme().Accent)
+	}
+	changes = 0
+	r.FollowSystem = true
+	r.Frame()
+	if r.Theme().Scheme != Dark || r.Theme().Accent != desk {
+		t.Errorf("Follow desktop kept the hand-picked theme: %v %v", r.Theme().Scheme, r.Theme().Accent)
+	}
+	if changes != 1 {
+		t.Errorf("OnThemeChange called %d times, want 1", changes)
+	}
+	// It keeps following, and another Frame does not apply it again.
+	r.Frame()
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferLight})
+	if r.Theme().Scheme != Light || r.Theme().Accent != LightPalette.Accent || changes != 2 {
+		t.Errorf("after the next desktop change: %v %v (%d changes)", r.Theme().Scheme, r.Theme().Accent, changes)
+	}
+
+	// A desktop change seen while off is the one applied when turned on.
+	r.FollowSystem = false
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark})
+	if r.Theme().Scheme != Light {
+		t.Fatal("followed while off")
+	}
+	r.FollowSystem = true
+	r.Frame()
+	if r.Theme().Scheme != Dark {
+		t.Errorf("change made while off not applied: %v", r.Theme().Scheme)
+	}
+}

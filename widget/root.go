@@ -270,7 +270,9 @@ type Root struct {
 	accRemoved  []uint64
 	accVanished []Widget
 	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
-	accessWin   uint32   // this root's window number for the accessibility adapter
+	acc         *Access  // the Access the root was added to, or nil
+	accessWin   uint32   // this root's window number in acc
+	accSent     uint64   // accessStamp of the tree last sent to acc, 0 for none
 	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
 	lastRects   region   // what the last frame repainted
 
@@ -286,7 +288,9 @@ type Root struct {
 	// false to keep it open. Nil closes.
 	OnClose func() bool
 	// OnEvent receives the events the root has no use for, such as the
-	// app's own events sent with window.App.Post.
+	// app's own events sent with window.App.Post. radui's own internal
+	// events (the loop's wake-ups and the accessibility events an
+	// Access posts) never reach it.
 	OnEvent func(window.Event)
 
 	locale *locale.Tag // nil until asked: the environment's
@@ -1035,7 +1039,8 @@ func (r *Root) Post(fn func()) {
 	}
 }
 
-// wakeEvent only wakes the event loop; Run then calls Frame.
+// wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
+// frame.
 type wakeEvent struct{}
 
 // Target returns nil: a wake event belongs to no window.
@@ -1509,8 +1514,10 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 
 // --- input ---
 
-// Handle feeds a window event to the tree. Events for other windows are
-// ignored.
+// Handle feeds a window event to the tree. When the root's host is a
+// *window.Window, events for other windows (not its popups) are
+// ignored; any other host cannot tell windows apart, so it gets every
+// event.
 //
 // If a field that was composing with an input method loses the focus
 // while the event is handled (a click, Tab, or a Focus or SetFocus call
@@ -1617,6 +1624,8 @@ func (r *Root) Handle(ev window.Event) {
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)
 		}
+	case wakeEvent, accessReady, accessRefresh, accessRequest:
+		// radui's own events: Step acts on them, the app never sees them.
 	default:
 		if r.OnEvent != nil {
 			r.OnEvent(ev)

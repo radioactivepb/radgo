@@ -3,13 +3,17 @@
 package a11y
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -125,7 +129,7 @@ func TestAdapter(t *testing.T) {
 	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
 
 	reqs := make(chan Request, 16)
-	a, err := Open(Options{AppName: "test app", Version: "1.0", OnRequest: func(r Request) { reqs <- r }})
+	a, err := Open(context.Background(), &Options{AppName: "test app", Version: "1.0", OnRequest: func(r Request) { reqs <- r }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +350,7 @@ func TestPyatspi(t *testing.T) {
 	var a *Adapter
 	reqs := make(chan Request, 16)
 	for i := 0; a == nil; i++ {
-		a, _ = Open(Options{AppName: "pyatspi test", OnRequest: func(r Request) { reqs <- r }})
+		a, _ = Open(context.Background(), &Options{AppName: "pyatspi test", OnRequest: func(r Request) { reqs <- r }})
 		if i == 100 {
 			t.Fatal("couldn't register with the AT-SPI registry")
 		}
@@ -539,7 +543,7 @@ func TestCloseTwice(t *testing.T) {
 	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
 	const n = 32
 	for _, concurrent := range []bool{false, true} {
-		a, err := Open(Options{AppName: "test app"})
+		a, err := Open(context.Background(), &Options{AppName: "test app"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -594,7 +598,7 @@ func TestConcurrentServe(t *testing.T) {
 		}
 	})
 	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
-	a, err := Open(Options{AppName: "test app", OnRequest: func(Request) {}})
+	a, err := Open(context.Background(), &Options{AppName: "test app", OnRequest: func(Request) {}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -671,7 +675,7 @@ func TestOpenRADUIA11YEnv(t *testing.T) {
 	}{{"true", true}, {"1", true}, {"0", false}, {"", false}, {"yes", false}} {
 		t.Run("env="+tc.env, func(t *testing.T) {
 			t.Setenv("RADUI_A11Y", tc.env)
-			a, err := Open(Options{AppName: "env test"})
+			a, err := Open(context.Background(), &Options{AppName: "env test"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -717,7 +721,7 @@ func TestNotificationShowing(t *testing.T) {
 		}
 	})
 	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
-	a, err := Open(Options{AppName: "toast"})
+	a, err := Open(context.Background(), &Options{AppName: "toast"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -753,5 +757,256 @@ func TestNotificationShowing(t *testing.T) {
 	}
 	if v := cl.call(app, nodePath(1, 5), ifAcc, "GetRoleName", "")[0]; v != "notification" {
 		t.Errorf("toast role name %v", v)
+	}
+}
+
+// silentRegistry claims the registry's name on the private bus and never
+// answers Embed, so Open waits there until its context is done. It
+// reports each Unembed on the returned channel.
+func silentRegistry(t *testing.T) <-chan []any {
+	unembed := make(chan []any, 4)
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		switch m.Member {
+		case "Embed":
+			// no reply
+		case "Unembed":
+			vs, _ := m.Values()
+			unembed <- vs
+		default:
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	return unembed
+}
+
+// TestOpenCancelWhileRegistering cancels ctx while Open waits for the
+// registry: Open must return with the context's error (not
+// ErrUnsupported), unregister, and leave no goroutine behind. The call
+// timeout is raised out of reach, so only the cancel can end the wait.
+func TestOpenCancelWhileRegistering(t *testing.T) {
+	privateBus(t)
+	unembed := silentRegistry(t)
+	old := callTimeout
+	callTimeout = 24 * time.Hour
+	t.Cleanup(func() { callTimeout = old })
+	base := runtime.NumGoroutine()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	a, err := Open(ctx, nil)
+	if a != nil {
+		a.Close()
+		t.Fatal("got an adapter")
+	}
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want context.Canceled and not ErrUnsupported", err)
+	}
+	<-unembed
+	waitGoroutines(t, base)
+}
+
+func TestOpenDeadline(t *testing.T) {
+	privateBus(t)
+	silentRegistry(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	_, err := Open(ctx, &Options{AppName: "deadline"})
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded and not ErrUnsupported", err)
+	}
+}
+
+// TestOpenNoServiceIsUnsupported checks that with a live ctx a bus with
+// no accessibility service still gives ErrUnsupported.
+func TestOpenNoServiceIsUnsupported(t *testing.T) {
+	privateBus(t)
+	t.Setenv("AT_SPI_BUS_ADDRESS", "")
+	_, err := Open(context.Background(), nil)
+	if !errors.Is(err, ErrUnsupported) || errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+}
+
+// TestOpenCancelAfterOpen checks that ctx bounds the opening only: once
+// Open returned, cancelling ctx leaves the Adapter working.
+func TestOpenCancelAfterOpen(t *testing.T) {
+	privateBus(t)
+	t.Setenv("RADUI_A11Y", "1")
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else if m.Member != "Unembed" {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	ctx, cancel := context.WithCancel(context.Background())
+	a, err := Open(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	cancel()
+	a.Update(1, sampleTree("OK", "", 2))
+	cl := newClient(t, nil)
+	if got := cl.prop(a.bus.c.Name, nodePath(1, 2), ifAcc, "Name"); got != "OK" {
+		t.Errorf("Name after cancel = %v, want OK", got)
+	}
+	if got := cl.prop(a.bus.c.Name, rootPath, ifAcc, "Name"); got != filepath.Base(os.Args[0]) {
+		t.Errorf("default AppName = %v, want %q", got, filepath.Base(os.Args[0]))
+	}
+}
+
+// silentBus listens on a unix socket in a test directory and never
+// answers, so a bus dial to it waits in the handshake. Each accepted
+// connection is offered on the returned channel (the test need not take
+// it) and closed at the end of the test.
+func silentBus(t *testing.T) (addr string, accepted <-chan *net.UnixConn) {
+	t.Helper()
+	sock := filepath.Join(t.TempDir(), "silent")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan *net.UnixConn, 4)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	var mu sync.Mutex
+	var conns []net.Conn
+	go func() {
+		defer close(done)
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+			select {
+			case ch <- c.(*net.UnixConn):
+			case <-stop:
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stop)
+		l.Close()
+		<-done
+		mu.Lock()
+		for _, c := range conns {
+			c.Close()
+		}
+		mu.Unlock()
+	})
+	return "unix:path=" + sock, ch
+}
+
+// TestOpenCancelWhileDialing cancels ctx while Open waits in a bus
+// handshake: Open must return the context's error and leave no
+// goroutine behind, for the session bus and for the accessibility bus.
+func TestOpenCancelWhileDialing(t *testing.T) {
+	for _, which := range []string{"session", "accessibility"} {
+		t.Run(which, func(t *testing.T) {
+			addr, accepted := silentBus(t)
+			if which == "session" {
+				t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+			} else {
+				privateBus(t)
+				t.Setenv("AT_SPI_BUS_ADDRESS", addr)
+			}
+			base := runtime.NumGoroutine()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			server := make(chan *net.UnixConn, 1)
+			go func() {
+				c := <-accepted // Open is in the handshake now
+				server <- c
+				cancel()
+			}()
+			a, err := Open(ctx, nil)
+			if a != nil {
+				a.Close()
+				t.Fatal("got an adapter")
+			}
+			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnsupported) {
+				t.Fatalf("err = %v, want context.Canceled and not ErrUnsupported", err)
+			}
+			// The dial must have been interrupted, not left to finish in
+			// the background: its socket is closed by the time Open
+			// returns.
+			if !peerClosed(t, <-server) {
+				t.Error("the bus dial's socket is still open after Open returned")
+			}
+			waitGoroutines(t, base)
+		})
+	}
+}
+
+// TestOpenDeadlineWhileDialing gives Open short deadlines that expire
+// in a bus handshake. The socket's deadline is ctx's and can fire just
+// before ctx records it; Open must still return ctx's error, never
+// ErrUnsupported.
+func TestOpenDeadlineWhileDialing(t *testing.T) {
+	addr, _ := silentBus(t) // accepted conns are not taken; silentBus copes
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	n := 200
+	if testing.Short() {
+		n = 50
+	}
+	for i := range n {
+		d := time.Duration(1+i%5) * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), d)
+		a, err := Open(ctx, nil)
+		cancel()
+		if a != nil {
+			a.Close()
+			t.Fatal("got an adapter")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrUnsupported) {
+			t.Fatalf("try %d (deadline %v): err = %v, want context.DeadlineExceeded and not ErrUnsupported", i, d, err)
+		}
+	}
+}
+
+// peerClosed reports whether the other end of c has closed, reading
+// what is queued without waiting.
+func peerClosed(t *testing.T, c *net.UnixConn) bool {
+	t.Helper()
+	rc, err := c.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	buf := make([]byte, 4096)
+	err = rc.Read(func(fd uintptr) bool {
+		for {
+			n, _, err := syscall.Recvfrom(int(fd), buf, syscall.MSG_DONTWAIT)
+			switch {
+			case err == syscall.EINTR:
+				continue
+			case err != nil: // EAGAIN: nothing queued, still open
+				return true
+			case n == 0:
+				closed = true
+				return true
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return closed
+}
+
+// waitGoroutines waits for the goroutine count to fall back to base.
+// It has no time limit of its own: a leak hangs the test until go
+// test's -timeout, whose dump shows the goroutines left.
+func waitGoroutines(t *testing.T, base int) {
+	t.Helper()
+	for runtime.NumGoroutine() > base {
+		time.Sleep(10 * time.Millisecond)
 	}
 }

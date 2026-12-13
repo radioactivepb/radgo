@@ -1,5 +1,11 @@
-> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
-> Chosen: a11y.Open(ctx, *Options) (PM 2026-12-09); build paused.
+> BUILT on branch feat/5-a11y-open-ctx (issue #5; Josh approved 2026-12-11). The godoc is
+> authoritative; this file is the design record. Differences from the sketch below, decided at
+> build time: `Access.Close` must run on the UI goroutine (the macOS adapter's Close touches
+> AppKit), so only `Access.Err` may be called from any goroutine; `Close` waits for an opening
+> still under way. `Root.Step`, `Root.Handle` and `Run` no longer pass radui's private events
+> (the loop's wake-up and the Access events) to `OnEvent`. Both departures were reviewed and
+> accepted (engineer-reviewer Fable, 2026-12-13). A failed `OpenAccess` returns a nil `*Access`,
+> on which `Add`, `Close` and `Err` do nothing.
 
 # API sketch: `a11y.Open(ctx, *Options)`, `widget.RunWith`, `Root.Step`
 

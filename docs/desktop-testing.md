@@ -404,6 +404,13 @@ Plasma Wayland session.
 
 ## 9. Linux X11
 
+**Status: untested on real machines, by decision (Josh, 2026-12-12).** The X11 backend
+is covered only by the automated tests in radlib-go and radui-go (fake X server unit
+tests and the Xvfb end-to-end tests, run with `RADUI_E2E=1`; the IBus parts against a
+fake daemon on a private dbus-daemon). Nobody is asked to run the checks in this
+section (72 to 75, 90, 91 and 99 to 102); they stay here for anyone who later has an
+X11 session. Release notes list X11 as untested.
+
 Linux uses Wayland first and falls back to X11 when only `DISPLAY` is set (issue #47,
 slices 1 to 4). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
 without logging out, run under XWayland with `RADUI_BACKEND=x11` (a test switch that
@@ -602,7 +609,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
 | Mac password fields (checks 77–89) | #61 |
-| X11 (checks 72–75, 90, 91, 99–102) | #47 |
+| X11 (checks 72–75, 90, 91, 99–102; untested by decision, optional) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

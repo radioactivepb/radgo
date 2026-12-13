@@ -594,6 +594,39 @@ func TestCocoaPasswordE2E(t *testing.T) {
 		if l := cw.view.Send("inputContext").Send("allowedInputSourceLocales"); l != 0 {
 			t.Errorf("allowed input source locales still %v", l)
 		}
+		// Leaving the password field selects the input source the user
+		// had before it (#61, desktop-testing check 82). Needs a
+		// non-Roman input method (Japanese, Pinyin) in Input Sources;
+		// without one there is nothing to restore and this is skipped.
+		ictx := cw.view.Send("inputContext")
+		orig := ictx.Send("selectedKeyboardInputSource").GoString()
+		im := ""
+		if srcs := ictx.Send("keyboardInputSources"); srcs != 0 {
+			for i := uint64(0); i < srcs.SendUint("count"); i++ {
+				if id := srcs.Send("objectAtIndex:", i).GoString(); strings.Contains(id, ".inputmethod.") {
+					im = id
+					break
+				}
+			}
+		}
+		if im == "" {
+			t.Log("no input method in Input Sources; source restore not checked")
+		} else {
+			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(im))
+			pump(a, 100*time.Millisecond)
+			w.EnableTextInput(pw)
+			pump(a, 100*time.Millisecond)
+			inPw := ictx.Send("selectedKeyboardInputSource").GoString()
+			if inPw == im {
+				t.Errorf("password field kept input method %s selected", im)
+			}
+			w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+			pump(a, 100*time.Millisecond)
+			if got := ictx.Send("selectedKeyboardInputSource").GoString(); got != im {
+				t.Errorf("after the password field: input source %s, want %s back (in the field: %s)", got, im, inPw)
+			}
+			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(orig))
+		}
 		w.EnableTextInput(pw)
 		w.DisableTextInput()
 		if b.secure.on {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radui-go/internal/peercred"
 )
 
 // Capability bits for SetCapabilities (ibus src/ibustypes.h).
@@ -199,6 +201,55 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 	return nil, fmt.Errorf("ibus: no daemon: %w", errors.Join(errs...))
 }
 
+// ErrNotUser is returned (wrapped) by Connect and ConnectTarget when the
+// process behind an IBus address runs as another user.
+var ErrNotUser = peercred.ErrNotUser
+
+// checkPeer decides whether the process behind an IBus socket may be
+// talked to. Tests replace it.
+var checkPeer = func(c *net.UnixConn) error { return peercred.Check(c, false) }
+
+// checkDaemonUser refuses an IBus address (from IBUS_ADDRESS or the
+// address file, not the session bus) whose socket is held by a process
+// of another user (security audit finding I1, issue #80). An old IBus
+// listens on an abstract socket, whose name any local user can bind once
+// the daemon has died and before a new one rewrites the address file;
+// that process would get every key typed into a non-password field and
+// could type text into the app. On Linux the peer's user comes from
+// SO_PEERCRED; when it can't be read the address is refused (fail
+// closed). Where SO_PEERCRED is not supported a file-system socket is
+// allowed and an abstract one is refused. Only Linux has abstract names.
+// A current IBus puts its socket file in a per-user directory
+// (~/.cache/ibus) that other users can't write to; an older one
+// (unix:tmpdir=/tmp) on a BSD leaves it in /tmp, mode 1777, where
+// another user could create the name while no daemon runs. That case is
+// allowed, since the peer's user can't be read there.
+//
+// The check is made on a connection of its own, just before
+// dbus.DialContext, because radlib's dbus.Conn does not expose its
+// socket. A daemon that dies and is replaced by another user's process
+// in the moment between the two connections is not caught; closing that
+// window needs a peer-credential call on dbus.Conn in radlib (radlib-go
+// #199), after which this check should be made on the D-Bus connection
+// itself.
+func checkDaemonUser(ctx context.Context, addr string) error {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "unix", addr)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	uc, _ := c.(*net.UnixConn)
+	if uc == nil {
+		return fmt.Errorf("ibus: %s is not a unix socket", addr)
+	}
+	err = checkPeer(uc)
+	if err == nil || errors.Is(err, errors.ErrUnsupported) && !strings.HasPrefix(addr, "@") {
+		return nil
+	}
+	return fmt.Errorf("ibus: refusing the daemon at %s: %w", addr, err)
+}
+
 // ConnectTarget is Connect for one target.
 func ConnectTarget(ctx context.Context, t Target, opts Options) (*Client, error) {
 	return connectTarget(ctx, t, opts, realEnv)
@@ -219,6 +270,11 @@ func connectTarget(ctx context.Context, t Target, opts Options, e env) (*Client,
 	if !session {
 		if sn, sa, err := dbus.SessionBusAddress(); err == nil && sn == network && sa == addr {
 			session = true // Fcitx5 writes the session bus into the address file
+		}
+	}
+	if network == "unix" && !session {
+		if err := checkDaemonUser(ctx, addr); err != nil {
+			return nil, err
 		}
 	}
 	conn, err := dbus.DialContext(ctx, network, addr)

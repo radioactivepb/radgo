@@ -14,6 +14,14 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
 5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
 
+**1.1 status (2026-12-13, engineer-release for the lead):** 1.1 is under way (Josh, 2026-12-13 9:20 AM CT). Waves 1
+and 2 are merged (main 13299e8); the API-review changes (branch fix/v110-api-names: DropdownOf SelectedItem/SelectItem,
+HTMLBlocks error and limits, LoadImageAsync ctx, AppOptions.AccessOptions) are reviewed and about to merge. Open on
+milestone v1.1.0: #61, #81, #109 (fixed on main, waiting for Josh's Mac
+checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and #66) and the other RadTerm PRs (#41,
+#42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
+Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -648,9 +656,10 @@ Widgets (cloud thread), in order:
 
 ### Notes app: known snags
 
-- Never run on macOS (test Mac offline): the .app is built but untested,
-  and sys/tray needs tray.Poll called from widget.Run (Mac thread item
-  0 below).
+- Never run on macOS (test Mac offline): the .app is built but untested.
+  sys/tray needs tray.Poll on macOS; widget.Run does not call it (and
+  will not, radlib-go #189): apps/notes polls from a Root.After timer
+  every 100 ms on macOS (#109, merged 2026-12-13, not run on a Mac).
 - The Flatpak has not been built for real: the cloud sandbox cannot
   reach dl.flathub.org. The manifest parses (flatpak-builder
   --show-manifest), and its desktop entry and metainfo validate. Inside
@@ -735,13 +744,14 @@ Polish (step 4, cloud thread):
 
 Mac thread:
 
-0. (Logged 2026-12-08 for when the test Mac is back.) sys/tray on macOS
-   runs its callbacks from tray.Poll, which the event loop must call on
-   the main thread; widget.Run does not call it yet, so a tray menu in
-   apps/notes does nothing on macOS. Wire it in (a hook in widget.Run or
-   window.App's darwin poll, without radui importing sys/tray on other
-   platforms) and check the notes app's tray, notifications (needs the
-   .app bundle from apps/notes/pack) and single-instance handoff there.
+0. (Logged 2026-12-08; updated 2026-12-13.) sys/tray on macOS runs its
+   callbacks from tray.Poll, which must be called on the main thread.
+   radui does not call it and widget.Run will not (decided 2026-12-13,
+   radlib-go #189, DECISIONS.md): an app calls it from a repeating
+   Root.After timer, whose callbacks run on the UI goroutine (the main
+   thread on macOS). apps/notes does so on macOS (#109). Still to check
+   on a Mac: the notes app's tray, notifications (needs the .app bundle
+   from apps/notes/pack) and single-instance handoff.
 
 1. Accessibility on macOS: written 2026-12-08 (`a11y/nsax_darwin.go`).
    NSAccessibilityElement per exposed node under the content view
@@ -1257,5 +1267,18 @@ radlib release has it, stripCanvas and stripAlign can go.
 ## Release notes pending
 
 Additions and behaviour changes on main to fold into the next release notes. Add a line when a merge changes what a caller sees.
+
+For v1.1.0 (folded into the draft `release/v1.1.0-notes.md` on 2026-12-13; API.md asks for visible behaviour changes
+to be noted here):
+
+- Linux X11 (#79): `DISPLAY=:N` and `unix:N` never fall back to TCP; use `DISPLAY=localhost:N` for TCP. The abstract
+  socket is used only when its peer is the same user or root (a rootful Xorg seen from Flatpak or a user namespace is
+  refused there; the file-system socket still works).
+- Linux IBus (#80): an IBus daemon running as another user is refused; the input method is then off.
+- macOS (#61): the saved input source is restored on leaving a password field only when the window is key and the app
+  active.
+- text (#78): bitmap colour glyph PNGs over 1024 px a side (was 4096) are refused and draw nothing.
+- text (#106): line breaks next to right-to-left text may move by fractions of a pixel (#112).
+- Requirement: radui v1.1.0 requires radlib-go v1.1.0 (re-pin go.mod before the tag).
 
 - text (#37), additions: `Font.IsColorGlyph`, `Font.ColorGlyphBounds` and `Font.DrawColorGlyph` paint one colour glyph (COLR v0/v1, sbix/CBDT bitmaps) onto any `gfx.Canvas` at a given em size and pen position, with the foreground colour for palette index 0xFFFF, for apps that rasterize their own glyphs (RadTerm). The Renderer now paints uncached colour glyphs through the same function; its output is unchanged.

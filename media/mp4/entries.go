@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	mbits "math/bits"
 
 	"git.radon.win/radon/radlib-go/media"
 )
@@ -352,9 +353,10 @@ func writeStsd(w *buf, t media.Track) error {
 					})
 				}
 				if t.DisplayWidth > 0 && t.DisplayHeight > 0 && t.Width > 0 && t.Height > 0 {
+					h, v := paspRatio(t.DisplayWidth, t.DisplayHeight, t.Width, t.Height)
 					w.box("pasp", func(w *buf) {
-						w.u32(uint32(t.DisplayWidth * t.Height))
-						w.u32(uint32(t.Width * t.DisplayHeight))
+						w.u32(h)
+						w.u32(v)
 					})
 				}
 			})
@@ -452,4 +454,58 @@ func esds(oti uint8, dsi []byte) []byte {
 	es = append(es, desc(4, dc)...)
 	es = append(es, desc(6, []byte{2})...)
 	return desc(3, es)
+}
+
+// paspRatio returns the pasp hSpacing:vSpacing for a picture of w x h
+// pixels shown at dw x dh, all positive: (dw*h):(w*dh), reduced by their
+// common factors and, if either term still does not fit 32 bits, shifted
+// right until both do, keeping each at least 1. The products are formed
+// in 128 bits, so no input truncates silently.
+func paspRatio(dw, dh, w, h int) (hs, vs uint32) {
+	a1, b1 := uint64(dw), uint64(w)
+	a2, b2 := uint64(h), uint64(dh)
+	reduce := func(a, b *uint64) {
+		g := gcd(*a, *b)
+		*a /= g
+		*b /= g
+	}
+	reduce(&a1, &b1)
+	reduce(&a2, &b2)
+	reduce(&a1, &b2)
+	reduce(&a2, &b1)
+	nh, nl := mbits.Mul64(a1, a2)
+	dh128, dl := mbits.Mul64(b1, b2)
+	n := max(len128(nh, nl), len128(dh128, dl))
+	if n > 32 {
+		s := uint(n - 32)
+		nl = shr128(nh, nl, s)
+		dl = shr128(dh128, dl, s)
+	}
+	return uint32(max(nl, 1)), uint32(max(dl, 1))
+}
+
+func gcd(a, b uint64) uint64 {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
+}
+
+// len128 is the bit length of the 128-bit value hi:lo.
+func len128(hi, lo uint64) int {
+	if hi != 0 {
+		return 64 + mbits.Len64(hi)
+	}
+	return mbits.Len64(lo)
+}
+
+// shr128 returns the low 64 bits of hi:lo shifted right by s (s < 128).
+func shr128(hi, lo uint64, s uint) uint64 {
+	if s >= 64 {
+		return hi >> (s - 64)
+	}
+	if s == 0 {
+		return lo
+	}
+	return lo>>s | hi<<(64-s)
 }

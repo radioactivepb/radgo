@@ -35,6 +35,12 @@ type Reader struct {
 	// DefaultMaxPacket and reads the stream headers under that limit, so
 	// a change applies only to later packets.
 	MaxPacket int
+	// Duration is the length of the longest track NewReader found, from
+	// the last granule position of each stream (Track.Duration), or 0
+	// when unknown: r is not an io.ReadSeeker, or no stream's last page
+	// was found in the final 4 MiB. Tracks of a chained file that start
+	// after NewReader returns are not counted.
+	Duration time.Duration
 }
 
 // DefaultMaxPacket is the packet size limit, in bytes, used when
@@ -108,6 +114,9 @@ func NewReader(r io.Reader) (*Reader, error) {
 	}
 	if rd.rs != nil {
 		rd.findDurations()
+		for _, t := range rd.tracks {
+			rd.Duration = max(rd.Duration, media.ToDuration(t.Duration, t.Timescale))
+		}
 	}
 	return rd, nil
 }

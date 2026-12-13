@@ -54,6 +54,10 @@ type Reader struct {
 	DocType               string
 	Title                 string
 	MuxingApp, WritingApp string
+	// Duration is the segment's length from its Info element, or 0 when
+	// the file does not say (live streams, some muxers). It is the same
+	// length every Track.Duration holds, as a time.Duration.
+	Duration time.Duration
 
 	tracks   []media.Track
 	tinfo    map[uint64]*trackInfo
@@ -247,10 +251,17 @@ func (rd *Reader) timebase() {
 	} else {
 		rd.ticks, rd.mult = 1000000000, rd.tsScale
 	}
+	// The duration in ns must fit an int64 (and a time.Duration): with a
+	// large TimestampScale, duration*mult could overflow even under the
+	// 1e15 tick bound.
+	ok := rd.duration > 0 && rd.duration < 1e15 && rd.duration*float64(rd.tsScale) < math.MaxInt64/2
+	if ok {
+		rd.Duration = time.Duration(rd.duration * float64(rd.tsScale))
+	}
 	for i := range rd.tracks {
 		t := &rd.tracks[i]
 		t.Timescale = rd.ticks
-		if rd.duration > 0 && !math.IsInf(rd.duration, 0) && rd.duration < 1e15 {
+		if ok {
 			t.Duration = int64(rd.duration * float64(rd.mult))
 		}
 	}

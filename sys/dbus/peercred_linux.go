@@ -12,7 +12,7 @@ import (
 func peerUID(c net.Conn) (int, error) {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {
-		return -1, errPeerNotUnix
+		return -1, ErrNotUnixSocket
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {

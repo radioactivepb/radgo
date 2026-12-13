@@ -65,12 +65,15 @@ type blockLoc struct {
 // NewSeekableReader accepts (1,048,576), and that NewSeekableReaderOptions
 // accepts when SeekableOptions.MaxBlocks is zero. It allows a file of
 // 1 TiB in 1 MiB blocks; the index of that many blocks takes at most about
-// 100 MiB of memory while it is read and kept.
+// 100 MiB of memory while it is read and kept. The same number bounds the
+// streams of the file (a stream holds at least one block in any real
+// file), so the work of opening a file is linear in the limit.
 const DefaultMaxBlocks = 1 << 20
 
 // ErrTooLarge is returned, wrapped, by NewSeekableReader and
-// NewSeekableReaderOptions for a file whose indexes list more blocks than
-// the limit allows (DefaultMaxBlocks, SeekableOptions.MaxBlocks).
+// NewSeekableReaderOptions for a file whose indexes list more blocks, or
+// that holds more streams, than the limit allows (DefaultMaxBlocks,
+// SeekableOptions.MaxBlocks).
 var ErrTooLarge = errors.New("xz: index too large")
 
 // SeekableOptions holds options for NewSeekableReaderOptions. The zero
@@ -79,7 +82,8 @@ type SeekableOptions struct {
 	// MaxBlocks is the most blocks, counted over every stream of the
 	// file, that the reader accepts. Their indexes are read into memory
 	// whole; a larger count fails with an error wrapping ErrTooLarge
-	// before the index is read. Zero means DefaultMaxBlocks; negative
+	// before the index is read. The file may also hold at most
+	// MaxBlocks streams. Zero means DefaultMaxBlocks; negative
 	// means no limit other than the file size (and, on 32-bit, the
 	// address space).
 	MaxBlocks int
@@ -106,7 +110,8 @@ func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *SeekableOptions) 
 	}
 	var segs []seekable.Segment
 	var locs []blockLoc
-	var nblocks int64 // records in the indexes read so far
+	var nblocks int64  // records in the indexes read so far
+	var nstreams int64 // streams found so far
 	pos := size
 	for pos > 0 {
 		if pos < 24 {
@@ -125,6 +130,13 @@ func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *SeekableOptions) 
 		}
 		if crc32.ChecksumIEEE(f[4:10]) != binary.LittleEndian.Uint32(f[:]) || f[8] != 0 || f[9] > 0x0F {
 			return nil, ErrCorrupt
+		}
+		// A stream with no blocks is 32 bytes, so streams are limited
+		// like blocks: a file cannot list more streams than blocks
+		// allowed. Every stream of a real file holds at least one block,
+		// so this refuses only padding made of empty streams.
+		if nstreams++; nstreams > maxBlocks {
+			return nil, tooManyStreams(maxBlocks)
 		}
 		chk := Check(f[9])
 		indexSize := (int64(binary.LittleEndian.Uint32(f[4:])) + 1) * 4
@@ -169,21 +181,24 @@ func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *SeekableOptions) 
 		if crc32.ChecksumIEEE(h[6:8]) != binary.LittleEndian.Uint32(h[8:]) || h[6] != f[8] || h[7] != f[9] {
 			return nil, ErrCorrupt
 		}
-		var ss []seekable.Segment
-		var ls []blockLoc
-		off := start + 12
-		for _, r := range recs {
+		// Streams are found last to first. Append this stream's blocks
+		// last to first too and reverse the whole list once at the end:
+		// prepending each stream would copy every block found so far,
+		// once per stream, which is quadratic on hostile input.
+		off := indexStart
+		for i := len(recs) - 1; i >= 0; i-- {
+			r := recs[i]
 			padded := (r.unpadded + 3) &^ 3
+			off -= padded
 			if r.uncompressed > 0 {
-				ss = append(ss, seekable.Segment{Off: off, Len: padded, UncLen: r.uncompressed})
-				ls = append(ls, blockLoc{off: off, size: padded, check: chk})
+				segs = append(segs, seekable.Segment{Off: off, Len: padded, UncLen: r.uncompressed})
+				locs = append(locs, blockLoc{off: off, size: padded, check: chk})
 			}
-			off += padded
 		}
-		segs = append(ss, segs...)
-		locs = append(ls, locs...)
 		pos = start
 	}
+	slices.Reverse(segs)
+	slices.Reverse(locs)
 	var unc int64
 	for i := range segs {
 		segs[i].UncOff = unc
@@ -213,6 +228,10 @@ func maxIndexSize(n int64) int64 {
 
 func tooManyBlocks(max int64) error {
 	return fmt.Errorf("xz: file has more than %d blocks: %w", max, ErrTooLarge)
+}
+
+func tooManyStreams(max int64) error {
+	return fmt.Errorf("xz: file has more than %d streams: %w", max, ErrTooLarge)
 }
 
 // errTooManyRecords is parseIndex's report of an index over its record

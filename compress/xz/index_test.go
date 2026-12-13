@@ -6,6 +6,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"io"
+	"runtime"
 	"testing"
 )
 
@@ -97,4 +98,99 @@ func TestSeekableMaxBlocks(t *testing.T) {
 			t.Errorf("%d bytes, MaxBlocks %d: got %v, want ErrTooLarge", len(tc.file), tc.max, err)
 		}
 	}
+}
+
+// Many empty streams before a stream of many blocks used to cost one copy
+// of every block found so far per stream (the list was prepended to), so
+// opening was quadratic in a hostile file. The bytes allocated while
+// opening now grow with the file, not with streams times blocks.
+func TestSeekableManyStreamsLinear(t *testing.T) {
+	empty, err := Encode(nil, &WriterOptions{Level: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, data := repeatBlockStream(t, []byte("0123456789"), 2000)
+	const streams = 20000
+	file := append(bytes.Repeat(empty, streams), blocks...)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	r, err := NewSeekableReader(bytes.NewReader(file), int64(len(file)))
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Segments() != 2000 {
+		t.Fatalf("%d segments, want 2000", r.Segments())
+	}
+	got, err := io.ReadAll(r)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("read %d bytes, %v; want the %d input bytes", len(got), err, len(data))
+	}
+	// Prepending allocated about streams*blocks*72 bytes (2.9 GB here).
+	if n := after.TotalAlloc - before.TotalAlloc; n > 64<<20 {
+		t.Errorf("opening allocated %d bytes, want at most 64 MiB", n)
+	}
+}
+
+// Empty streams count against MaxBlocks too, so 32-byte streams cannot
+// make opening a file arbitrarily slow.
+func TestSeekableMaxStreams(t *testing.T) {
+	empty, err := Encode(nil, &WriterOptions{Level: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		streams, max int
+		ok           bool
+	}{
+		{3, 3, true},
+		{4, 3, false},
+		{4, -1, true},
+	} {
+		file := bytes.Repeat(empty, tc.streams)
+		_, err := NewSeekableReaderOptions(bytes.NewReader(file), int64(len(file)), &SeekableOptions{MaxBlocks: tc.max})
+		if tc.ok && err != nil {
+			t.Errorf("%d streams, MaxBlocks %d: %v", tc.streams, tc.max, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%d streams, MaxBlocks %d: got %v, want ErrTooLarge", tc.streams, tc.max, err)
+		}
+	}
+}
+
+// repeatBlockStream returns one xz stream of n blocks that each hold unit,
+// and the n units it decodes to. It is built from one encoded block, as
+// encoding thousands of blocks one by one is slow.
+func repeatBlockStream(t *testing.T, unit []byte, n int) (file, data []byte) {
+	one, err := Encode(unit, &WriterOptions{Level: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := one[len(one)-12:]
+	indexSize := (int(binary.LittleEndian.Uint32(f[4:])) + 1) * 4
+	indexStart := len(one) - 12 - indexSize
+	recs, err := parseIndex(one[indexStart:len(one)-12], 1)
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("index of the one-block stream: %v", err)
+	}
+	file = append(file, one[:12]...) // stream header
+	block := one[12:indexStart]
+	idx := appendVLI([]byte{0}, uint64(n))
+	for range n {
+		file = append(file, block...)
+		data = append(data, unit...)
+		idx = appendVLI(idx, uint64(recs[0].unpadded))
+		idx = appendVLI(idx, uint64(recs[0].uncompressed))
+	}
+	for len(idx)%4 != 0 {
+		idx = append(idx, 0)
+	}
+	idx = binary.LittleEndian.AppendUint32(idx, crc32.ChecksumIEEE(idx))
+	foot := make([]byte, 4, 12)
+	foot = binary.LittleEndian.AppendUint32(foot, uint32(len(idx)/4-1))
+	foot = append(foot, f[8], f[9])
+	binary.LittleEndian.PutUint32(foot, crc32.ChecksumIEEE(foot[4:10]))
+	foot = append(foot, footerMagic...)
+	file = append(append(file, idx...), foot...)
+	return file, data
 }

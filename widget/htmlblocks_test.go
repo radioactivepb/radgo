@@ -492,6 +492,7 @@ func TestHTMLBlocksNoFalseTruncation(t *testing.T) {
 		{"<div><div><span><hr></span></div></div>", HTMLOptions{MaxDepth: 4}, "depth"},
 		{"<div><ul><li> x </li></ul></div>", HTMLOptions{MaxDepth: 4}, "depth"},
 		{"<div><pre>a<b> </b></pre></div>", HTMLOptions{MaxDepth: 4}, "depth"},
+		{"<div><pre>a<b><br></b>c</pre></div>", HTMLOptions{MaxDepth: 4}, "depth"},
 		{"<p>x</p><ul><li>y</li></ul>", HTMLOptions{MaxBlocks: 1}, "block"},
 		{"<p>x</p><blockquote>y</blockquote>", HTMLOptions{MaxBlocks: 1}, "block"},
 		{"<ul><li>a</li><li>b</li></ul>", HTMLOptions{MaxBlocks: 3}, "block"},

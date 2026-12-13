@@ -144,10 +144,11 @@ review reproduced a reply overtaking an earlier signal 1985 times in 2000. So
   unanswered call. When it runs out the client closes the connection itself, so no late
   answer or signal can arrive for a key that already went the local way [S5], and the
   inbox ends with a `Closed` event.
-- Limits, each of which ends the connection with a `Closed` event: 64 calls waiting for
-  the writer, 256 calls unanswered, 1024 events not yet taken, 64 KiB per message (a
-  larger message is skipped by `Conn`; a reply that is too large answers its call with
-  an error), 16 KiB of text per preedit or commit (a longer one is dropped [N4]).
+- Limits. Three end the connection with a `Closed` event: 64 calls waiting for the
+  writer, 256 calls unanswered, 1024 events not yet taken. Two do not: a message over
+  64 KiB is skipped by `Conn` and the connection stays (a reply that is too large
+  answers its call with an error), and a preedit or commit text over 16 KiB is dropped
+  and the connection stays [N4].
 - Nothing else reads or writes the connection: no second reader, no `Subscribe`.
 
 The ordering test of section 8 fails when replies are delivered apart from signals.

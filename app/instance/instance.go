@@ -47,6 +47,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -117,7 +119,8 @@ type Instance struct {
 }
 
 // paths returns the lock and socket paths for id. Socket paths are
-// limited to about 100 bytes, so long IDs are hashed.
+// limited to about 100 bytes, so long IDs are hashed, and if the directory
+// is too long as well, the files move to a short private directory.
 func paths(id string, o *Options) (lock, sock string, err error) {
 	if id == "" {
 		return "", "", errors.New("instance: empty ID")
@@ -143,11 +146,46 @@ func paths(id string, o *Options) (lock, sock string, err error) {
 		}
 	}
 	name := id
-	if len(filepath.Join(dir, name+".sock")) > 100 || filepath.Base(name) != name {
+	if len(filepath.Join(dir, name+".sock")) > maxSockPath || filepath.Base(name) != name {
 		sum := sha256.Sum256([]byte(id))
 		name = "instance-" + hex.EncodeToString(sum[:12])
 	}
+	if len(filepath.Join(dir, name+".sock")) > maxSockPath && runtime.GOOS != "windows" {
+		// The directory itself is too long (on macOS TMPDIR is
+		// /var/folders/xx/<28 characters>/T/, and a test or app may add
+		// more). Move both files to a short directory that only this
+		// user can use. The name also covers dir, so two different
+		// directories (or two users' Options) never share a lock.
+		sum := sha256.Sum256([]byte(dir + "\x00" + id))
+		name = "i-" + hex.EncodeToString(sum[:10])
+		short := shortDir()
+		if short == "" {
+			return "", "", errors.New("instance: socket path too long and no short directory")
+		}
+		// EnsurePrivate creates it with mode 0700 and refuses a
+		// directory another user made first (the name is predictable).
+		short, err = dirs.EnsurePrivate(short)
+		if err != nil {
+			return "", "", fmt.Errorf("instance: no safe short runtime directory: %w", err)
+		}
+		dir = short
+		if len(filepath.Join(dir, name+".sock")) > maxSockPath {
+			return "", "", fmt.Errorf("instance: socket path %q is longer than the %d bytes sockets allow", filepath.Join(dir, name+".sock"), maxSockPath)
+		}
+	}
 	return filepath.Join(dir, name+".lock"), filepath.Join(dir, name+".sock"), nil
+}
+
+// maxSockPath is the longest socket path we use. sun_path holds 104 bytes
+// on macOS and the BSDs and 108 on Linux, including the final NUL, so 103
+// is safe everywhere.
+const maxSockPath = 103
+
+// shortDir returns the private directory used when the usual one makes
+// the socket path too long: /tmp/runtime-<uid>, the same directory
+// dirs.TempRuntimeDir gives when TMPDIR is unset. A variable for tests.
+var shortDir = func() string {
+	return "/tmp/runtime-" + strconv.Itoa(os.Getuid())
 }
 
 // Lock makes this process the instance for id, or returns ErrRunning.

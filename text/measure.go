@@ -134,3 +134,13 @@ func (m *measurer) fit(a, limit int, w float64) (c int, all bool) {
 	c = m.off[ia+n]
 	return c, c >= limit
 }
+
+// width returns the width of s[a:b], a and b cluster boundaries at or
+// after the line start, shaping as far as b.
+func (m *measurer) width(a, b int) float64 {
+	if b <= a {
+		return 0
+	}
+	ia := m.index(a)
+	return m.xe[m.index(b)] - m.xs[ia]
+}

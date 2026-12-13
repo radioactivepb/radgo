@@ -43,7 +43,10 @@
 // javascript:, vbscript:, file: and non-image data: URLs. Parsing is linear
 // in practice: cmark's pathological inputs (deep nesting, unclosed
 // brackets, long backtick runs, many references) each parse in well under
-// a second, and nesting depth is limited only by memory.
+// a second, and nesting depth is limited only by memory. The empty cells
+// added to pad short table rows are bounded per document
+// (Options.MaxPaddedCells, DefaultMaxPaddedCells); past the bound a short
+// row ends its table and starts a paragraph instead.
 //
 // # Status
 //

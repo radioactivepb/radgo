@@ -115,7 +115,7 @@ func FuzzParse(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
-		for _, o := range []*Options{&CommonMark, &GFM, {Smart: true, SafeHTML: true, HardBreaks: true}} {
+		for _, o := range []*Options{&CommonMark, &GFM, {Smart: true, SafeHTML: true, HardBreaks: true}, {Tables: true, MaxPaddedCells: 1}} {
 			doc := Parse(src, o)
 			checkTree(t, src, doc)
 			var b strings.Builder

@@ -191,9 +191,7 @@ func shortcutsMarkdown() string {
 // showShortcuts lists the keyboard shortcuts in a dialog.
 func (a *App) showShortcuts() {
 	view := widget.NewMarkdownView(shortcutsMarkdown())
-	var d *widget.Dialog
-	ok := widget.NewButton("Close", func() { d.Close() })
-	ok.Kind = widget.ButtonPrimary
-	d = widget.NewDialog("Keyboard Shortcuts", view, ok)
+	d := widget.NewDialog("Keyboard Shortcuts", view)
+	d.AddButton("Close", widget.ButtonPrimary, nil)
 	a.root.ShowDialog(d)
 }

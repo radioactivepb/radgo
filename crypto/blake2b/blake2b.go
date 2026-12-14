@@ -99,6 +99,27 @@ func New256(key []byte) (hash.Hash, error) {
 	return New(Size256, key)
 }
 
+// New384 returns a BLAKE2b-384 hash, keyed with key if it is not empty
+// (a MAC). A nil key gives the plain hash. It returns an error only if
+// key is longer than MaxKey bytes. The signature matches
+// golang.org/x/crypto/blake2b.
+func New384(key []byte) (hash.Hash, error) {
+	return New(Size384, key)
+}
+
+// Sum384 returns the BLAKE2b-384 digest of data.
+func Sum384(data []byte) [Size384]byte {
+	var d digest
+	d.size = Size384
+	d.Reset()
+	d.Write(data)
+	var out [Size]byte
+	d.finish(out[:])
+	var r [Size384]byte
+	copy(r[:], out[:])
+	return r
+}
+
 // Sum512 returns the BLAKE2b-512 digest of data.
 func Sum512(data []byte) [Size]byte {
 	var d digest

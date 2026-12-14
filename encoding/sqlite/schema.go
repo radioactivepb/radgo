@@ -85,7 +85,7 @@ func (db *DB) loadSchema() error {
 		return true
 	})
 	if err != nil {
-		return fmt.Errorf("reading the schema: %w", err)
+		return fmt.Errorf("sqlite: reading the schema: %w", err)
 	}
 	db.tables["sqlite_schema"] = st
 	db.tables["sqlite_master"] = st
@@ -209,7 +209,7 @@ func (db *DB) Table(name string) (*Table, error) {
 	if t := db.tables[strings.ToLower(name)]; t != nil {
 		return t, nil
 	}
-	return nil, fmt.Errorf("sqlite: no table %q", name)
+	return nil, fmt.Errorf("%w: no table %q", ErrNotFound, name)
 }
 
 // Indexes returns the indexes of a table, in schema order.
@@ -228,7 +228,7 @@ func (db *DB) Index(name string) (*Index, error) {
 	if ix := db.indexes[strings.ToLower(name)]; ix != nil {
 		return ix, nil
 	}
-	return nil, fmt.Errorf("sqlite: no index %q", name)
+	return nil, fmt.Errorf("%w: no index %q", ErrNotFound, name)
 }
 
 // Column returns the position of the named column (case-insensitively), or -1.
@@ -244,7 +244,7 @@ func (t *Table) check() error {
 		return t.err
 	}
 	if t.Virtual {
-		return fmt.Errorf("sqlite: table %q is virtual and has no pages", t.Name)
+		return fmt.Errorf("%w: table %q is virtual and has no pages", ErrUnsupported, t.Name)
 	}
 	return nil
 }
@@ -296,7 +296,7 @@ func (t *Table) Get(rowid int64) (Row, bool, error) {
 		return Row{}, false, err
 	}
 	if t.WithoutRowid {
-		return Row{}, false, fmt.Errorf("sqlite: Get does not support WITHOUT ROWID table %q", t.Name)
+		return Row{}, false, fmt.Errorf("%w: Get on WITHOUT ROWID table %q", ErrUnsupported, t.Name)
 	}
 	p, ok, err := t.db.seekRowid(t.root, rowid)
 	if err != nil || !ok {

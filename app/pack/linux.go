@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -306,7 +308,9 @@ type AppImageOptions struct {
 // AppImage builds a single-file AppImage at out: the runtime followed by
 // a SquashFS image of the AppDir. The program must not need shared
 // libraries the target systems lack (a CGO_ENABLED=0 Go build needs
-// none).
+// none). Modes inside the image are fixed (0755 for the program and
+// directories, 0644 for the rest) wherever it is built; on Windows the
+// AppImage file itself still needs chmod +x on Linux, as a download does.
 func (a *App) AppImage(out string, opt *AppImageOptions) error {
 	if opt == nil || opt.Runtime == "" {
 		return errors.New("pack: AppImage needs AppImageOptions.Runtime")
@@ -331,7 +335,7 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 	}
 	_, err = f.Write(rt)
 	if err == nil {
-		err = squashfs.WriteDir(f, root, &squashfs.Options{Compression: opt.Compression, ModTime: opt.ModTime})
+		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, &squashfs.Options{Compression: opt.Compression, ModTime: opt.ModTime})
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -473,3 +477,68 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 	p := filepath.Join(dir, a.ID+".json")
 	return p, writeFile(p, append(b, '\n'), 0o644)
 }
+
+// appDirFS is an AppDir written by App.AppDir, as squashfs.Write reads it
+// for the image. It reports the modes the package gives its files (0755
+// for directories and the program in usr/bin, 0644 for the rest, 0777 for
+// symbolic links) rather than the ones on disk, and symbolic link targets
+// with forward slashes. On Windows the disk has neither: os.Stat reports
+// 0666 for every file, so the program in an AppImage built there would
+// not run, and os.Symlink stores "usr/bin/notes" as "usr\bin\notes", a
+// target that does not exist on Linux (#185). Elsewhere the disk already
+// holds these modes and targets, so the image is the same.
+type appDirFS struct {
+	fs.FS
+	dir string
+}
+
+func (d appDirFS) Stat(name string) (fs.FileInfo, error) {
+	fi, err := fs.Stat(d.FS, name)
+	if err != nil {
+		return nil, err
+	}
+	return packInfo{fi, packMode(name, fi.Mode())}, nil
+}
+
+func (d appDirFS) Lstat(name string) (fs.FileInfo, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrInvalid}
+	}
+	fi, err := os.Lstat(filepath.Join(d.dir, filepath.FromSlash(name)))
+	if err != nil {
+		return nil, err
+	}
+	return packInfo{fi, packMode(name, fi.Mode())}, nil
+}
+
+func (d appDirFS) ReadLink(name string) (string, error) {
+	if !fs.ValidPath(name) {
+		return "", &fs.PathError{Op: "readlink", Path: name, Err: fs.ErrInvalid}
+	}
+	t, err := os.Readlink(filepath.Join(d.dir, filepath.FromSlash(name)))
+	return filepath.ToSlash(t), err
+}
+
+// packMode is the mode the AppDir entry name (slash-separated, relative to
+// the AppDir) gets in the image, given its type in m.
+func packMode(name string, m fs.FileMode) fs.FileMode {
+	switch {
+	case m&fs.ModeSymlink != 0:
+		return fs.ModeSymlink | 0o777
+	case m.IsDir():
+		return fs.ModeDir | 0o755
+	case m.IsRegular() && path.Dir(name) == "usr/bin":
+		return 0o755
+	case m.IsRegular():
+		return 0o644
+	}
+	return m
+}
+
+// packInfo is a FileInfo with its mode replaced.
+type packInfo struct {
+	fs.FileInfo
+	mode fs.FileMode
+}
+
+func (i packInfo) Mode() fs.FileMode { return i.mode }

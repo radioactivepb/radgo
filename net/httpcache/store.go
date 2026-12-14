@@ -3,6 +3,7 @@ package httpcache
 import (
 	"bytes"
 	"container/list"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -196,6 +197,13 @@ func (s *MemoryStore) Delete(key string) error {
 	return nil
 }
 
+// clear drops every entry.
+func (s *MemoryStore) clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.items, s.lru, s.size = nil, nil, 0
+}
+
 func (s *MemoryStore) deleteLocked(key string) {
 	if el, ok := s.items[key]; ok {
 		s.size -= el.Value.(*memEntry).size
@@ -213,8 +221,8 @@ func (s *MemoryStore) deleteLocked(key string) {
 // symbolic link, Put writes through it, but the size scan and eviction do
 // not follow it, so those entries are neither counted nor evicted.
 //
-// The zero value is ready to use and stores in the current directory;
-// set Dir to choose another. It is safe for concurrent use
+// Dir must be set: with an empty Dir every method returns ErrNoDir (a
+// Transport then caches nothing). It is safe for concurrent use
 // by the goroutines of one process and must not be copied after first
 // use. It takes no lock on the directory, so only one process may use a
 // directory at a time: two would miscount its size and may evict each
@@ -223,8 +231,8 @@ func (s *MemoryStore) deleteLocked(key string) {
 type DiskStore struct {
 	// Dir is the directory that holds the entries. It and its
 	// subdirectories are created on demand with mode 0700 (before umask);
-	// an existing Dir keeps its mode. An empty Dir means the current
-	// directory (as resolved at each call).
+	// an existing Dir keeps its mode. It must not be empty; use "." for
+	// the current directory.
 	Dir string
 	// MaxBytes bounds the store's files, in bytes. Zero means the default,
 	// 256 MiB, applied at first use. A negative value means no limit (set
@@ -246,13 +254,8 @@ type DiskStore struct {
 
 const diskMagic = "RLHC1\n"
 
-// root is the directory to scan: Dir, or "." when Dir is empty.
-func (s *DiskStore) root() string {
-	if s.Dir == "" {
-		return "."
-	}
-	return s.Dir
-}
+// ErrNoDir is returned by every DiskStore method when Dir is empty.
+var ErrNoDir = errors.New("httpcache: DiskStore.Dir is empty")
 
 func (s *DiskStore) path(key string) string {
 	h := sha256.Sum256([]byte(key))
@@ -283,7 +286,7 @@ func (s *DiskStore) scanLocked() {
 // Symbolic links are not followed. Nothing else under the directory is
 // visited past its first level.
 func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
-	root := s.root()
+	root := s.Dir
 	subs, err := os.ReadDir(root)
 	if err != nil {
 		return
@@ -326,8 +329,11 @@ func isLowerHex(s string) bool {
 
 // Get implements Store.
 func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
+	if s.Dir == "" {
+		return nil, nil, ErrNoDir
+	}
 	p := s.path(key)
-	f, err := os.Open(p)
+	f, err := openEntry(p)
 	if err != nil {
 		return nil, nil, ErrNotFound
 	}
@@ -346,8 +352,7 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 		s.Delete(key)
 		return nil, nil, ErrNotFound
 	}
-	now := time.Now()
-	os.Chtimes(p, now, now) // LRU by mtime
+	touch(f, p, time.Now()) // LRU by mtime
 	return m, f, nil
 }
 
@@ -399,10 +404,43 @@ func (s *DiskStore) write(p string, m *Meta, body io.Reader) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := os.Rename(tmp.Name(), p); err != nil {
+	if err := replaceFile(tmp.Name(), p); err != nil {
 		return 0, err
 	}
 	return int64(len(hdr)) + n, nil
+}
+
+// renameFile is os.Rename; tests replace it to act as Windows does.
+var renameFile = os.Rename
+
+// replaceFile renames tmp to p, replacing p. On Windows a rename cannot
+// replace a file that is open, and p is open whenever a body from Get is
+// being read (a revalidation calls UpdateMeta while it holds one). An open
+// file can still be renamed itself there, because openEntry shares delete
+// access, so then p is first moved aside to a .tmp- name and removed after
+// tmp takes its place. A file removed while still open on Windows may keep
+// its .tmp- name until closed; the size scan and eviction treat it as a
+// leftover temporary file.
+func replaceFile(tmp, p string) error {
+	err := renameFile(tmp, p)
+	if err == nil {
+		return nil
+	}
+	if _, serr := os.Lstat(p); serr != nil {
+		return err // nothing to move aside: the error is about something else
+	}
+	var r [8]byte
+	rand.Read(r[:])
+	aside := filepath.Join(filepath.Dir(p), ".tmp-old-"+hex.EncodeToString(r[:]))
+	if renameFile(p, aside) != nil {
+		return err
+	}
+	if err := renameFile(tmp, p); err != nil {
+		renameFile(aside, p)
+		return err
+	}
+	os.Remove(aside)
+	return nil
 }
 
 func fileSize(p string) int64 {
@@ -414,6 +452,9 @@ func fileSize(p string) int64 {
 
 // Put implements Store.
 func (s *DiskStore) Put(key string, m *Meta, body []byte) error {
+	if s.Dir == "" {
+		return ErrNoDir
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scanLocked()
@@ -436,11 +477,14 @@ func (s *DiskStore) Put(key string, m *Meta, body []byte) error {
 
 // UpdateMeta implements Store.
 func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
+	if s.Dir == "" {
+		return ErrNoDir
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scanLocked()
 	p := s.path(key)
-	f, err := os.Open(p)
+	f, err := openEntry(p)
 	if err != nil {
 		return ErrNotFound
 	}
@@ -459,6 +503,9 @@ func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
 
 // Delete implements Store.
 func (s *DiskStore) Delete(key string) error {
+	if s.Dir == "" {
+		return ErrNoDir
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scanLocked()

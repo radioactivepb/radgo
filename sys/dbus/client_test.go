@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func client(t *testing.T) *Client {
@@ -26,7 +28,7 @@ func client(t *testing.T) *Client {
 
 func TestClient(t *testing.T) {
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	srv, cli := client(t), client(t)
 
@@ -125,7 +127,7 @@ func TestClient(t *testing.T) {
 		if s != "hello" {
 			t.Errorf("signal %q", s)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no signal")
 	}
 	pc := make(chan map[string]any, 1)
@@ -139,7 +141,7 @@ func TestClient(t *testing.T) {
 		if m["Volume"] != int32(3) {
 			t.Errorf("PropertiesChanged %v", m)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no PropertiesChanged")
 	}
 	stop()
@@ -152,7 +154,7 @@ func TestClient(t *testing.T) {
 
 func TestClientFiles(t *testing.T) {
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	srv, cli := client(t), client(t)
 	if !srv.Conn().CanPassFiles() {
@@ -203,7 +205,7 @@ func TestClientFiles(t *testing.T) {
 // send a method return with any reply serial.
 func TestReplySpoof(t *testing.T) {
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	srv, cli := client(t), client(t)
 	release := make(chan struct{})
@@ -389,7 +391,7 @@ func TestCallWriteDoesNotStallReader(t *testing.T) {
 	go peer.Emit("/", "test.Iface", "Tick", "", nil)
 	select {
 	case <-got:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.Scale(3 * time.Second)):
 		t.Fatal("a blocked write kept the reader from delivering a signal")
 	}
 }
@@ -431,7 +433,7 @@ func TestUnreferencedFilesClosed(t *testing.T) {
 	}
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	cli := client(t)
 	if !cli.Conn().CanPassFiles() {
@@ -495,4 +497,29 @@ func TestUnreferencedFilesClosed(t *testing.T) {
 	if after := open(); after > before+2 {
 		t.Fatalf("%d descriptors open before, %d after", before, after)
 	}
+}
+
+// TestExportWhileServing changes a path's interfaces while calls on it
+// are served; run with -race (the served path's map was read unlocked).
+func TestExportWhileServing(t *testing.T) {
+	startBus(t)
+	srv, cli := client(t), client(t)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
+	defer cancel()
+	ping := &Interface{Methods: map[string]Method{"Ping": {Call: func(*Message, []any) ([]any, error) { return nil, nil }}}}
+	srv.Export("/obj", "a.A", ping)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			srv.Export("/obj", "b.B", ping)
+			srv.Export("/obj", "b.B", nil)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		if _, err := cli.Call(ctx, srv.Name(), "/obj", "org.freedesktop.DBus.Introspectable", "Introspect", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-done
 }

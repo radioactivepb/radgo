@@ -1,0 +1,294 @@
+test/foo-bar.json
+src/FooBar
+internal/README.tar.gz
+src/user_controller.rs
+src/FooBar.json
+web/static/FooBar.rs
+internal/fuzzy.json
+src/fzf.md
+pkg/scoreMatrix.tar.gz
+src/fzf.tar.gz
+web/static/foo_bar.rs
+src/fuzzy.txt
+docs/index.txt
+app/models/fooBar.tar.gz
+docs/fuzzy.txt
+internal/fzf.tar.gz
+pkg/README.md
+app/models/v2Engine.md
+vendor/github.com/foo/foo_bar.tar.gz
+pkg/UserController
+web/static/Makefile.js
+lib/util/fzf.toml
+test/httpClient.rs
+cmd/v2Engine.rs
+internal/fzf.py
+app/models/UserController.js
+lib/util/httpClient.tar.gz
+internal/fooBar
+web/static/config.js
+cmd/UserController.json
+src/x11_input.md
+app/models/fzf.js
+test/v2Engine.js
+vendor/github.com/foo/UserController.tar.gz
+lib/util/FooBar.md
+docs/UserController.md
+src/base64.py
+vendor/github.com/foo/x11_input.toml
+docs/v2Engine.json
+test/main.toml
+test/config.tar.gz
+internal/UserController.go
+pkg/Makefile.py
+cmd/base64.rs
+web/static/readme.toml
+internal/config.toml
+web/static/fuzzy.py
+cmd/index
+test/x11_input.json
+pkg/foo-bar.md
+cmd/foo-bar.rs
+pkg/main.toml
+vendor/github.com/foo/config.py
+docs/main.txt
+web/static/fuzzy.js
+vendor/github.com/foo/fzf.js
+cmd/v2Engine
+vendor/github.com/foo/scoreMatrix.go
+lib/util/Makefile
+web/static/readme.json
+web/static/fooBar.toml
+internal/Config.toml
+cmd/fooBar.js
+vendor/github.com/foo/foo_bar.md
+src/fzf.txt
+app/models/fooBar.js
+vendor/github.com/foo/main.md
+pkg/matcher.json
+cmd/scoreMatrix.py
+test/matcher.js
+lib/util/fooBar.md
+lib/util/utils.toml
+lib/util/httpClient.md
+docs/UserController.txt
+app/models/main.rs
+app/models/README.txt
+app/models/main
+docs/scoreMatrix.md
+docs/user_controller.js
+cmd/README.rs
+app/models/fuzzy
+test/scoreMatrix.rs
+vendor/github.com/foo/Makefile.rs
+pkg/readme.rs
+pkg/user_controller.toml
+test/base64.go
+src/Parser.toml
+docs/Config.tar.gz
+test/utils.js
+test/FooBar.rs
+internal/parser.toml
+pkg/http_client.rs
+lib/util/matcher.tar.gz
+src/UserController.js
+internal/x11_input.md
+web/static/v2Engine.rs
+lib/util/config.json
+test/FooBar.json
+lib/util/readme.md
+cmd/config.txt
+src/foo-bar.tar.gz
+lib/util/scoreMatrix.txt
+vendor/github.com/foo/matcher.toml
+test/foo-bar
+app/models/foo-bar.go
+src/base64.md
+app/models/base64.txt
+FooBar.go
+src/foo_bar.go
+readme.md
+git commit -m wip
+git push origin main
+go test ./...
+git pull
+git checkout -b feature/fuzzy
+git log --oneline
+docker compose up -d
+kubectl get pods -n kube-system
+ls -la /usr/local/bin
+cd ~/projects/radlib-go
+make install
+sudo dnf install gtk4 gtk4-layer-shell
+Firefox Web Browser
+Konsole
+Dolphin
+System Settings
+KDE Connect
+LibreOffice Writer
+Visual Studio Code
+GNOME Calculator
+Calculator
+calc
+Thunderbird Mail
+Spectacle
+Kate
+KWrite
+Okular
+Gwenview
+https://example.com/search?q=fuzzy+finder
+https://git.example.org/radon/radlux/issues/3
+http://localhost:8080/api/v1/users
+https://en.wikipedia.org/wiki/Approximate_string_matching
+Approximate string matching - Wikipedia
+The Go Programming Language
+fzf: a command-line fuzzy finder
+x /b
+x .b
+x foo y
+x foo_bar
+a_foo bar
+x.foo foo
+Configuración global
+   leading spaces
+trailing spaces   
+	Tabbed	line
+CamelCaseWordsHere
+snake_case_words_here
+kebab-case-words-here
+ALLCAPS_CONSTANT
+MixedUPPERandLower
+abc123def456
+v1.2.3-rc.1
+2026-12-11T23:34:04Z
+user@example.com
+path\to\windows\file.exe
+C:\Program Files\App\app.exe
+a/b/c/d/e/f/g/h
+aaaaaaaaaaaaaaaaaaaaaaaab
+abababababababababab
+fuzzyfinder
+fuzzy-finder
+fuzzy-blurry-finder
+fo-bar
+foob-r
+foobar
+foo-bar
+out-of-bound
+to-go
+ongoing
+FFF
+f
+ff
+fff ff f
+café
+cafe
+Café crème
+naïve résumé
+Ångström
+Łódź
+Øresund
+Đorđe
+Straße
+STRASSE
+ﬁnance
+ｆｕｌｌｗｉｄｔｈ
+Ελληνικά
+Москва
+東京都
+日本語のテキスト
+emoji 🎉 party
+👍🏽 thumbs
+Zürich Hauptbahnhof
+São Paulo
+Crème brûlée recipe
+résumé.pdf
+/home/josh/Документы/отчёт.odt
+über/straße/größe.txt
+ΣΊΣΥΦΟΣ σίσυφος
+İstanbul
+ǅemal
+ﬀ ligature
+x_1
+x__y
+_private
+__init__.py
+a.b.c
+a::b::c
+a;b;c
+a|b|c
+a,b,c
+a:b:c
+one two three four five six
+the quick brown fox jumps over the lazy dog
+Lorem ipsum dolor sit amet
+$HOME/.config/radlux/config.toml
+~/.local/share/applications/win.radon.RadLux.desktop
+/usr/share/applications/org.kde.konsole.desktop
+radlux --install --autostart
+radlux --quit
+--gapplication-service
+échap
+Éclair
+ÉCLAIR
+eclair
+v2nameURL
+id-JSON-string
+JSON-int-set
+to.int.JSON
+JSONJSON
+string_Parse_string
+userParse
+settoJSONResponse
+set name get set
+get.URL.set.server
+JSON to Response JSON
+api-to-URL-api
+URL id request request
+server_to_request
+server-user-string-api
+http user
+from set
+v2_int
+request-JSON-server-name
+from.get
+request.get.server
+JSON_set_v2
+set_http
+string-int-int
+user-api-xml
+http_string
+URLhttpget
+setURLset
+get-v2-request
+user_JSON_id_user
+set-id-server
+string-http-JSON-name
+v2get
+JSON v2 JSON id
+to to
+int_handle_JSON_to
+name_URL_from
+v2v2int
+Parse URL
+set to
+to http id http
+name-request
+v2_v2_JSON
+v2-server
+get handle
+JSONidJSON
+http set
+get.get.server.id
+URL.name.URL.string
+string-from-Response
+Parse.user.int.from
+request.from.JSON.api
+int_int_int_xml
+get-user
+handleResponse
+get JSON id http
+from.JSON
+to set
+int_int_id
+from v2

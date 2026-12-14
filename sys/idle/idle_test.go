@@ -4,38 +4,26 @@ package idle
 
 import (
 	"context"
-	"os/exec"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
+// startBus runs a private bus for the test, one that starts no services
+// (#187), points env at it and returns a client on it.
 func startBus(t *testing.T, env string) *dbus.Client {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
+	sock := testutil.StartBus(t, env)
+	c, err := dbus.DialAddr("unix", sock)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv(env, "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.DialAddr("unix", sock); err == nil {
-			bus := dbus.NewClient(c)
-			t.Cleanup(func() { bus.Close() })
-			return bus
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	bus := dbus.NewClient(c)
+	t.Cleanup(func() { bus.Close() })
+	return bus
 }
 
 func TestScreenSaver(t *testing.T) {
@@ -47,7 +35,7 @@ func TestScreenSaver(t *testing.T) {
 		"GetSessionIdleTime": {Out: "u", Call: func(*dbus.Message, []any) ([]any, error) { return []any{idleSecs.Load()}, nil }},
 		"GetActive":          {Out: "b", Call: func(*dbus.Message, []any) ([]any, error) { return []any{active.Load()}, nil }},
 	}})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(20*time.Second, 80*time.Second))
 	defer cancel()
 	ss.RequestName(ctx, ssName, dbus.NameFlagDoNotQueue)
 	idleSecs.Store(42)
@@ -70,7 +58,7 @@ func TestScreenSaver(t *testing.T) {
 			if ev.Idle != want.Idle || ev.Locked != want.Locked {
 				t.Errorf("event %+v, want %+v", ev, want)
 			}
-		case <-time.After(8 * time.Second):
+		case <-time.After(testutil.Scale(8 * time.Second)):
 			t.Fatalf("no event, want %+v", want)
 		}
 	}

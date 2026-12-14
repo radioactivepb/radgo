@@ -51,7 +51,7 @@ func ExampleNewFont_variable() {
 		panic(err)
 	}
 	for _, w := range []float64{400, 900} {
-		f := shape.NewFont(sf.Instance(sfnt.Variation{Tag: "wght", Value: w}))
+		f := shape.NewFont(sf.Instance(map[string]float64{"wght": w}))
 		width := 0
 		for _, g := range shape.ShapeString(f, "AVATAR", nil) {
 			width += int(g.XAdvance)

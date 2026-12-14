@@ -33,6 +33,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"time"
 
 	"git.radon.win/radon/radlib-go/compress/zstd"
@@ -107,8 +108,11 @@ type dirFS struct {
 	dir string
 }
 
+// ReadLink returns the target with forward slashes: on Windows os.Symlink
+// stores "a/b" as "a\b", which would name nothing in a Unix image.
 func (d dirFS) ReadLink(name string) (string, error) {
-	return os.Readlink(path.Join(d.dir, name))
+	t, err := os.Readlink(path.Join(d.dir, name))
+	return filepath.ToSlash(t), err
 }
 
 func (d dirFS) Lstat(name string) (fs.FileInfo, error) {
@@ -117,7 +121,10 @@ func (d dirFS) Lstat(name string) (fs.FileInfo, error) {
 
 // WriteDir writes an image of the directory dir, symlinks included, to w,
 // as Write does. Symlinks inside dir are stored as links; dir itself may
-// be a symlink to a directory and is followed.
+// be a symlink to a directory and is followed. Modes come from the disk:
+// on Windows, which has no Unix permissions, that is 0666 (0444 if
+// read-only) for every file, so nothing in the image is executable; to
+// choose modes, call Write with an fs.FS whose Stat and Lstat report them.
 func WriteDir(w io.WriteSeeker, dir string, opt *Options) error {
 	return Write(w, dirFS{os.DirFS(dir), dir}, opt)
 }

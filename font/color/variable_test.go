@@ -72,7 +72,7 @@ func checkVariableGolden(t *testing.T, golden, dir string) int {
 			}
 			fonts[head[1]] = sf
 		}
-		var vs []sfnt.Variation
+		vs := map[string]float64{}
 		if head[3] != "-" {
 			for _, kv := range strings.Split(head[3], ",") {
 				tag, val, _ := strings.Cut(kv, ":")
@@ -80,10 +80,10 @@ func checkVariableGolden(t *testing.T, golden, dir string) int {
 				if err != nil {
 					t.Fatal(err)
 				}
-				vs = append(vs, sfnt.Variation{Tag: tag, Value: x})
+				vs[tag] = x
 			}
 		}
-		f := New(sf.Instance(vs...))
+		f := New(sf.Instance(vs))
 		g, _ := strconv.Atoi(head[5])
 		name := head[1] + " " + head[3] + " glyph " + head[5]
 		opt := &PaintOptions{Foreground: stdcolor.NRGBA{A: 255}}
@@ -116,7 +116,7 @@ func FuzzVariableCOLR(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	inst := sf.Instance(sfnt.Variation{Tag: "wght", Value: 650}, sfnt.Variation{Tag: "wdth", Value: 60})
+	inst := sf.Instance(map[string]float64{"wght": 650, "wdth": 60})
 	f.Add(sf.Table("COLR"))
 	f.Fuzz(func(t *testing.T, colr []byte) {
 		font := New(inst)

@@ -29,6 +29,7 @@ package jwt
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -167,7 +168,8 @@ func Sign(claims any, alg string, key any, opts *SignOptions) (string, error) {
 }
 
 // EncryptOptions describe the outer JWE of a nested (signed, then
-// encrypted) JWT.
+// encrypted) JWT. Every field is required, so SignAndEncrypt takes it by
+// value: it is a group of parameters, not optional settings.
 type EncryptOptions struct {
 	Algorithm  string // key management "alg", such as RSA-OAEP-256
 	Encryption string // content encryption "enc", such as A256GCM
@@ -194,7 +196,7 @@ type Parser struct {
 	// Algorithms lists the accepted signature algorithms. Required.
 	Algorithms []string
 	// Key verifies signatures: a *jose.Key, *jose.KeySet, jose.KeyFunc,
-	// public key or []byte HMAC secret.
+	// jose.KeyFuncContext, public key or []byte HMAC secret.
 	Key any
 
 	// Issuer, when set, must equal "iss".
@@ -207,8 +209,8 @@ type Parser struct {
 	// or without the "application/" prefix).
 	Type string
 
-	// Leeway is the allowed clock skew for exp, nbf and iat. RFC 8725 does
-	// not fix a value; a minute is common.
+	// Leeway is the allowed clock skew for exp, nbf and iat. Zero allows
+	// no skew. RFC 8725 does not fix a value; a minute is common.
 	Leeway time.Duration
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
@@ -222,7 +224,9 @@ type Parser struct {
 	// missing (ErrMissingClaim).
 	Required []string
 
-	// DecryptionKey enables encrypted (JWE) tokens.
+	// DecryptionKey enables encrypted (JWE) tokens. It is the recipient's
+	// key: a *jose.Key, *jose.KeySet, jose.KeyFunc, jose.KeyFuncContext,
+	// private key, []byte symmetric key or password.
 	DecryptionKey any
 	// KeyAlgorithms and ContentEncryption list the accepted JWE algorithms.
 	KeyAlgorithms     []string
@@ -248,7 +252,28 @@ type Token struct {
 
 // Parse verifies token, checks its claims and, when dst is not nil,
 // unmarshals the claims into dst.
+//
+// A signature or authentication tag that does not verify gives an error
+// matching jose.ErrVerification; a claim that fails a check, one of the
+// Err values of this package (ErrExpired, ErrAudience and the others);
+// a token over a jose limit, jose.ErrTooLarge. Other errors (a malformed
+// token, an algorithm not in Algorithms) have no sentinel. A Key that is
+// a jose.KeyFunc runs inside Parse with no context: bound its own I/O,
+// or use a jose.KeyFuncContext with ParseContext.
+// A Parser may be used by several goroutines at once if none changes it
+// and its Key (a KeyFunc, for example) is safe for concurrent use.
+//
+// Parse is ParseContext with context.Background().
 func (p *Parser) Parse(token string, dst any) (*Token, error) {
+	return p.ParseContext(context.Background(), token, dst)
+}
+
+// ParseContext is Parse with a context. A Key or DecryptionKey that is a
+// jose.KeyFuncContext is called with ctx, so a key lookup that blocks (a
+// JWKS fetch, for example) honours its cancellation and deadline. Once
+// ctx is done, ParseContext stops and returns an error wrapping
+// ctx.Err().
+func (p *Parser) ParseContext(ctx context.Context, token string, dst any) (*Token, error) {
 	if len(p.Algorithms) == 0 {
 		return nil, errors.New("jwt: Parser.Algorithms is required")
 	}
@@ -260,7 +285,7 @@ func (p *Parser) Parse(token string, dst any) (*Token, error) {
 		if p.Key == nil {
 			return nil, errors.New("jwt: Parser.Key is required")
 		}
-		pl, h, err := jose.VerifyCompact(token, p.Key, p.Algorithms...)
+		pl, h, err := jose.VerifyCompactContext(ctx, token, p.Key, p.Algorithms...)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +294,7 @@ func (p *Parser) Parse(token string, dst any) (*Token, error) {
 		if p.DecryptionKey == nil || len(p.KeyAlgorithms) == 0 {
 			return nil, errors.New("jwt: encrypted token, but Parser has no DecryptionKey and KeyAlgorithms")
 		}
-		pt, eh, err := jose.DecryptCompact(token, p.DecryptionKey, &jose.DecryptOptions{
+		pt, eh, err := jose.DecryptCompactContext(ctx, token, p.DecryptionKey, &jose.DecryptOptions{
 			KeyAlgorithms:     p.KeyAlgorithms,
 			ContentEncryption: p.ContentEncryption,
 		})
@@ -281,7 +306,7 @@ func (p *Parser) Parse(token string, dst any) (*Token, error) {
 			if p.Key == nil {
 				return nil, errors.New("jwt: Parser.Key is required for nested tokens")
 			}
-			pl, h, err := jose.VerifyCompact(string(pt), p.Key, p.Algorithms...)
+			pl, h, err := jose.VerifyCompactContext(ctx, string(pt), p.Key, p.Algorithms...)
 			if err != nil {
 				return nil, err
 			}

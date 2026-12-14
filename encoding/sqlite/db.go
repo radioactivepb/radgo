@@ -9,13 +9,33 @@ import (
 	"math"
 	"os"
 	"sync"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
-// Error is returned for files that are not valid SQLite databases.
+// Error is returned for files that are not valid SQLite databases. It
+// matches ErrFormat.
 type Error struct{ Msg string }
 
 // Error returns the error message.
 func (e *Error) Error() string { return "sqlite: " + e.Msg }
+
+// Unwrap returns ErrFormat, so errors.Is(err, ErrFormat) holds for every
+// *Error.
+func (e *Error) Unwrap() error { return ErrFormat }
+
+var (
+	// ErrFormat is matched by every *Error: the file is not a valid
+	// SQLite database.
+	ErrFormat = errors.New("sqlite: not a valid database")
+	// ErrNotFound is wrapped by DB.Table and DB.Index for a name the
+	// schema does not have.
+	ErrNotFound = errors.New("sqlite: not found")
+	// ErrUnsupported is wrapped for what this reader cannot do: Get on a
+	// WITHOUT ROWID table, and reading a virtual table. It matches
+	// errors.ErrUnsupported.
+	ErrUnsupported = errs.Unsupported("sqlite: unsupported")
+)
 
 func corrupt(format string, a ...any) error {
 	return &Error{fmt.Sprintf(format, a...)}

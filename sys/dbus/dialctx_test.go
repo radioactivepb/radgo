@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // silentServer accepts connections and reads the AUTH line, then never
@@ -52,7 +54,7 @@ func TestDialContextCancel(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error %v does not wrap context.Canceled", err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testutil.Scale(time.Second) {
 		t.Errorf("took %v", d)
 	}
 }
@@ -72,7 +74,7 @@ func TestDialContextDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error %v does not wrap context.DeadlineExceeded", err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testutil.ScaleMax(time.Second, 1500*time.Millisecond) { // below the 2 s default
 		t.Errorf("took %v", d)
 	}
 }
@@ -93,7 +95,7 @@ func TestDialContextDone(t *testing.T) {
 // working after the dial's context is cancelled.
 func TestDialContextBus(t *testing.T) {
 	sock := startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	c, err := DialContext(ctx, "unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +110,7 @@ func TestDialContextBus(t *testing.T) {
 	}
 	defer bus.Close()
 	cancel()
-	call, ccancel := context.WithTimeout(context.Background(), 5*time.Second)
+	call, ccancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer ccancel()
 	if _, err := bus.Call(call, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetId", ""); err != nil {
 		t.Errorf("call after the dial context ended: %v", err)

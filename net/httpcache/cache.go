@@ -30,6 +30,8 @@
 // do not change them afterwards; RoundTrip may then be called from many
 // goroutines at once. To choose a Fetch cache mode for one request, pass
 // its context through WithMode; to keep sites apart, through WithPartition.
+// Call Close when done with a Transport to stop its background
+// revalidations and release its default store.
 // Each response says how it was answered in its Cache-Status field: read
 // it with CacheStatusMember(resp.Header, CacheStatusName), which gives,
 // for example, "radlib; hit" or "radlib; fwd=miss; stored".
@@ -41,6 +43,30 @@
 // (MemoryStore and DiskStore refuse entries over an eighth of their
 // MaxBytes) leaves nothing stored, and the response still says "stored".
 // Store errors are never reported to the caller; a failed Get is a miss.
+//
+// # An HTTP client for an application
+//
+// Most programs that fetch from the web (a feed reader, an API client, a
+// downloader) want net/http's client with this cache and a cookie jar.
+// This is the recipe; it is not a browser loader (web/fetch is the
+// browser's, with page origins, CORS and Referrer-Policy):
+//
+//	client := &http.Client{
+//		Transport: &httpcache.Transport{
+//			Store: &httpcache.DiskStore{Dir: cacheDir}, // e.g. under os.UserCacheDir()
+//		},
+//		Jar:     cookiejar.New(nil), // radlib's net/cookiejar (RFC 6265bis)
+//		Timeout: 30 * time.Second,
+//	}
+//	req, err := http.NewRequestWithContext(ctx, "GET", feedURL, nil)
+//	...
+//	resp, err := client.Do(req)
+//
+// Read each body to the end (or the response is not stored) and close it.
+// Use MemoryStore, or the zero Transport, for a cache that does not
+// outlive the process. To keep cookies across runs, save and load the
+// Jar (see net/cookiejar). The Transport's Base is http.DefaultTransport
+// unless set, so proxy settings from the environment apply.
 //
 // # Cache-Status
 //
@@ -134,7 +160,8 @@ const CacheStatusName = "radlib"
 type Transport struct {
 	// Base sends requests to the network. Default http.DefaultTransport.
 	Base http.RoundTripper
-	// Store holds entries. Default a 64 MiB MemoryStore.
+	// Store holds entries. Default a 64 MiB MemoryStore. Close closes a
+	// Store that is an io.Closer (see Close before sharing one).
 	Store Store
 	// MaxEntryBytes is the largest body stored, in bytes. Zero means the
 	// default, 8 MiB. A larger response is passed through without being
@@ -158,6 +185,16 @@ type Transport struct {
 
 	once     sync.Once
 	inflight sync.Map // background revalidations by key
+
+	// closeMu guards closed and bg.Add: Store writes and new background
+	// revalidations hold it for reading, Close for writing, so none
+	// start after Close has set closed.
+	closeMu  sync.RWMutex
+	closed   bool
+	bg       sync.WaitGroup
+	bgCtx    context.Context
+	bgCancel context.CancelFunc
+	ownStore *MemoryStore // the default Store, if init made it
 }
 
 func (t *Transport) init() {
@@ -166,8 +203,10 @@ func (t *Transport) init() {
 			t.Base = http.DefaultTransport
 		}
 		if t.Store == nil {
-			t.Store = &MemoryStore{}
+			t.ownStore = &MemoryStore{}
+			t.Store = t.ownStore
 		}
+		t.bgCtx, t.bgCancel = context.WithCancel(context.Background())
 		switch {
 		case t.MaxEntryBytes == 0:
 			t.MaxEntryBytes = 8 << 20
@@ -230,6 +269,72 @@ func PartitionKey(p string, u *url.URL) string {
 // HTTP cache would answer 504).
 var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 
+// ErrClosed is returned by RoundTrip after Close.
+var ErrClosed = errors.New("httpcache: Transport closed")
+
+// Close shuts the Transport down. It cancels background
+// (stale-while-revalidate) revalidations and waits for them to return,
+// stops all later writes to the Store (a response body still being read
+// is no longer stored), calls CloseIdleConnections, empties the default
+// MemoryStore if the Transport made one, and closes Store if it has a
+// Close method (io.Closer), returning that error. After Close, RoundTrip
+// returns ErrClosed; RoundTrip calls already running finish, reading the
+// Store but not writing to it. A Store set by the caller is not emptied,
+// so a DiskStore keeps its entries for the next run. Close is safe to
+// call more than once and concurrently with RoundTrip; later calls return
+// nil.
+//
+// Do not share a Store that has a Close method between Transports:
+// closing one Transport closes the Store under the others. To share one,
+// wrap it in a Store without a Close method and close it yourself after
+// the last Transport.
+func (t *Transport) Close() error {
+	t.init()
+	t.closeMu.Lock()
+	if t.closed {
+		t.closeMu.Unlock()
+		return nil
+	}
+	t.closed = true
+	t.bgCancel()
+	t.closeMu.Unlock()
+	t.bg.Wait()
+	t.CloseIdleConnections()
+	if t.ownStore != nil {
+		t.ownStore.clear()
+	}
+	if c, ok := t.Store.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
+}
+
+// isClosed reports whether Close has been called.
+func (t *Transport) isClosed() bool {
+	t.closeMu.RLock()
+	defer t.closeMu.RUnlock()
+	return t.closed
+}
+
+// write runs f, a Store write, unless the Transport is closed.
+func (t *Transport) write(f func()) {
+	t.closeMu.RLock()
+	defer t.closeMu.RUnlock()
+	if !t.closed {
+		f()
+	}
+}
+
+// CloseIdleConnections calls Base's CloseIdleConnections method, if it
+// has one, so that http.Client.CloseIdleConnections reaches the network
+// transport through the cache.
+func (t *Transport) CloseIdleConnections() {
+	t.init()
+	if c, ok := t.Base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // RoundTrip implements http.RoundTripper. It answers req from the Store
 // when it may, and otherwise sends it, or a conditional request built from
 // it, with Base.
@@ -267,6 +372,12 @@ var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 // its Body is read to the end.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.init()
+	if t.isClosed() {
+		if req.Body != nil {
+			req.Body.Close() // RoundTrip must close it, even on error
+		}
+		return nil, ErrClosed
+	}
 	mode := modeOf(req)
 	partition := partitionOf(req)
 	key := PartitionKey(partition, req.URL)
@@ -369,11 +480,11 @@ func safeMethod(m string) bool {
 // invalidate removes entries for the target URI and for same-origin
 // Location and Content-Location (RFC 9111 4.4).
 func (t *Transport) invalidate(partition string, u *url.URL, resp *http.Response) {
-	t.Store.Delete(PartitionKey(partition, u))
+	t.write(func() { t.Store.Delete(PartitionKey(partition, u)) })
 	for _, h := range []string{"Location", "Content-Location"} {
 		if v := resp.Header.Get(h); v != "" {
 			if lu, err := u.Parse(v); err == nil && lu.Scheme == u.Scheme && lu.Host == u.Host {
-				t.Store.Delete(PartitionKey(partition, lu))
+				t.write(func() { t.Store.Delete(PartitionKey(partition, lu)) })
 			}
 		}
 	}
@@ -585,7 +696,7 @@ func (b *teeBody) Read(p []byte) (int, error) {
 	if err == io.EOF && !b.done && !b.over {
 		b.done = true
 		b.meta.BodySize = int64(b.buf.Len())
-		b.t.Store.Put(b.key, b.meta, b.buf.Bytes())
+		b.t.write(func() { b.t.Store.Put(b.key, b.meta, b.buf.Bytes()) })
 	}
 	return n, err
 }
@@ -638,7 +749,7 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	if resp.StatusCode != http.StatusNotModified {
 		body.Close()
 		if !t.storable(req, resp) {
-			t.Store.Delete(key)
+			t.write(func() { t.Store.Delete(key) })
 			setStatus(resp, "fwd=stale")
 			return resp, nil
 		}
@@ -661,7 +772,7 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	}
 	nm := updateHeaders(m, resp.Header)
 	nm.RequestTime, nm.ResponseTime = reqTime, respTime
-	t.Store.UpdateMeta(key, nm)
+	t.write(func() { t.Store.UpdateMeta(key, nm) })
 	return t.serve(req, nm, body, t.currentAge(nm, t.Now()), "fwd=stale; fwd-status=304"), nil
 }
 
@@ -705,14 +816,23 @@ func updateHeaders(m *Meta, h http.Header) *Meta {
 }
 
 func (t *Transport) backgroundRevalidate(req *http.Request, key string, m *Meta) {
+	t.closeMu.RLock()
+	defer t.closeMu.RUnlock()
+	if t.closed {
+		return
+	}
 	if _, busy := t.inflight.LoadOrStore(key, true); busy {
 		return
 	}
+	t.bg.Add(1)
 	r := req.Clone(context.WithoutCancel(req.Context()))
 	go func() {
+		defer t.bg.Done()
 		defer t.inflight.Delete(key)
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
+		stop := context.AfterFunc(t.bgCtx, cancel) // Close cancels it
+		defer stop()
 		r = r.WithContext(ctx)
 		_, body, err := t.Store.Get(key)
 		if err != nil {

@@ -14,7 +14,7 @@
 // # Variable fonts
 //
 // To shape an instance of a variable font, pass the instance to NewFont:
-// NewFont(sf.Instance(sfnt.Variation{Tag: "wght", Value: 700})). One Font
+// NewFont(sf.Instance(map[string]float64{"wght": 700})). One Font
 // serves one instance. Advances then come from HVAR (or the gvar phantom
 // points), GPOS values and anchors get the deltas of their VariationIndex
 // tables from GDEF's item variation store, glyph extents come from the

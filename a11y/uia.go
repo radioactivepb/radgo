@@ -286,6 +286,7 @@ var rolePatterns = [...]ifaceSet{
 	RoleSpinButton:    setOf(uiRangeValue),
 	RoleSplitPane:     setOf(uiRangeValue),
 	RoleToolBar:       0,
+	RoleTerminal:      setOf(uiValue, uiText), // Edit, Value read-only, like RoleTextArea
 }
 
 // ifacesOf is the fixed interface set of an element of role r: Simple and

@@ -36,8 +36,14 @@ func (p *Proxy) ID() uint32 { return p.id }
 // created them.
 func (p *Proxy) Version() uint32 { return p.ver }
 
-// newChild registers a new object created by a request on p.
-func (p *Proxy) newChild(c *Proxy, obj Object) {
+// NewChild registers obj, a new object that a request on p creates, on
+// p's connection and gives it p's version, as the protocol does for
+// objects made by a request. c is normally the Proxy embedded in obj.
+// Bindings for protocols this package does not cover use it in place of
+// Conn.Register for objects passed as a new_id argument, so that
+// c.Version() reflects the version the object speaks. Call it before
+// sending the request that creates the object.
+func (p *Proxy) NewChild(c *Proxy, obj Object) {
 	p.conn.Register(c, obj)
 	c.ver = p.ver
 }
@@ -50,26 +56,85 @@ func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error {
 	return p.conn.send(p.id, opcode, build)
 }
 
-// destroy sends a destructor request. Events still on their way to the
-// object, sent before the server saw the request, are dropped, so the
-// handlers never act on an object that is gone.
-func (p *Proxy) destroy(opcode uint16) error {
-	err := p.Send(opcode, nil)
-	if p.conn != nil && p.id < serverIDBase {
-		p.conn.objects[p.id] = zombie{p.id}
+// SendDestructor writes a destructor request for the object, as Send
+// does, and then stops events for it: events the compositor sent before
+// it saw the request are dropped instead of reaching the object's
+// Dispatch. A client-created object's id is freed for reuse once the
+// compositor confirms it with wl_display.delete_id; a server-created
+// object (one that arrived as a new_id in an event) is forgotten at once.
+// Bindings for protocols this package does not cover use it for requests
+// the protocol marks type="destructor". Call it once per object, and
+// send no further requests on the object afterwards. The object is
+// dropped even when the write fails, since the connection is then broken.
+// Unlike Send, it must be called on the goroutine that dispatches.
+//
+// File descriptors carried by late events for a client-created object
+// are taken off the connection and closed (see zombie); for a
+// server-created object they are not yet, so outside bindings whose
+// server-created objects receive fd-carrying events are not supported.
+func (p *Proxy) SendDestructor(opcode uint16, build func(e *Encoder)) error {
+	err := p.Send(opcode, build)
+	if p.id >= serverIDBase {
+		p.conn.dropServer(p.id)
+	} else {
+		p.conn.objects[p.id] = newZombie(p.id, p.conn.objects[p.id])
 	}
 	return err
 }
 
+// destroy sends a destructor request with no arguments.
+func (p *Proxy) destroy(opcode uint16) error { return p.SendDestructor(opcode, nil) }
+
 // serverIDBase is the first id of the range the server allocates.
 const serverIDBase = 0xff000000
 
+// fdEventer is implemented by objects that have events carrying file
+// descriptors. eventFDs reports how many fd arguments event opcode
+// carries (0 for events with none and for unknown opcodes). It must
+// match the object's Dispatch, and must not depend on the object's state,
+// since it is also asked after the object is destroyed.
+type fdEventer interface {
+	eventFDs(opcode uint16) int
+}
+
 // zombie stands in for a destroyed object until delete_id frees its id.
-type zombie struct{ id uint32 }
+// It drops the object's events, but takes the file descriptors they
+// carry and closes them. Fds arrive on the socket separately from the
+// message bytes, in order, and every fd-carrying event claims its own
+// from the front of the queue; an event that left its fds there would
+// hand them to the next event that carries one, for example a keymap
+// getting a clipboard pipe.
+type zombie struct {
+	id  uint32
+	fds fdEventer // the destroyed object's fd signature, or nil
+}
+
+// newZombie returns the zombie for obj, which had the given id.
+func newZombie(id uint32, obj Object) zombie {
+	z := zombie{id: id}
+	if f, ok := obj.(fdEventer); ok {
+		z.fds = f
+	}
+	return z
+}
 
 func (z zombie) ID() uint32 { return z.id }
 
-func (zombie) Dispatch(uint16, *Decoder) error { return nil }
+// Dispatch takes and closes the event's file descriptors and drops the
+// rest of it.
+func (z zombie) Dispatch(op uint16, d *Decoder) error {
+	if z.fds == nil {
+		return nil
+	}
+	for n := z.fds.eventFDs(op); n > 0; n-- {
+		fd := d.FD()
+		if d.Err != nil {
+			break // Conn reports it: the fd stream is out of step
+		}
+		closeFD(fd)
+	}
+	return nil
+}
 
 // Conn is a connection to a Wayland compositor. It is not safe for
 // concurrent use except for Send, which serializes writers.
@@ -157,7 +222,9 @@ func NewConn(uc *net.UnixConn) *Display {
 }
 
 // Register assigns the next free id to p and records obj as its event
-// handler. obj is normally the struct that embeds p.
+// handler. obj is normally the struct that embeds p. It leaves p's
+// version at 0; use Registry.Bind for globals and Proxy.NewChild for
+// objects a request creates, which set it.
 func (c *Conn) Register(p *Proxy, obj Object) {
 	var id uint32
 	if n := len(c.freeIDs); n > 0 {

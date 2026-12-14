@@ -337,3 +337,19 @@ func TestExchangeTooLong(t *testing.T) {
 		}
 	}
 }
+
+// LookupIP of an internationalized name must match the answers, which are
+// for the A-label that was sent (bug hunt 2 C3).
+func TestLookupIPIDN(t *testing.T) {
+	s := newServer(t)
+	r := &Resolver{URL: s.URL, Client: s.Client()}
+	for _, h := range []string{"xn--bcher-kva.test", "bücher.test", "Bücher.test."} {
+		ips, err := r.LookupIP(context.Background(), h)
+		if err != nil || len(ips) != 2 {
+			t.Errorf("LookupIP(%q) = %v, %v; want the AAAA and A answers", h, ips, err)
+		}
+	}
+	if _, err := r.LookupIP(context.Background(), "a­%b.test"); err == nil {
+		t.Error("invalid name accepted")
+	}
+}

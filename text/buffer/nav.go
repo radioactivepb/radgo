@@ -2,6 +2,7 @@ package buffer
 
 import (
 	"bytes"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/unicode/segment"
 	"git.radon.win/radon/radlib-go/unicode/width"
@@ -233,11 +234,25 @@ func (s Snapshot) WordAt(off int) (start, end int) {
 // it, and does not segment ASCII. f must not keep g.
 func (s Snapshot) clusters(start, end int, f func(g []byte, run bool) bool) {
 	var carry []byte // the start of a cluster that may go on in the next chunk
+	need := 0        // carry is segmented again once it is this long
 	feed := func(ch []byte, last bool) bool {
 		buf := ch
 		if len(carry) > 0 {
 			carry = append(carry, ch...)
-			buf = carry
+			if len(carry) < need && !last {
+				// A cluster longer than a chunk (thousands of combining
+				// marks): wait for twice the text before looking again,
+				// so a hostile cluster costs linear time, not quadratic.
+				return true
+			}
+			buf, need = carry, 0
+		}
+		// A cluster boundary depends on the rune after it, so a
+		// cluster that reaches a rune cut short by the chunk's end
+		// may go on in the next chunk.
+		k := len(buf)
+		if !last {
+			k -= partialTail(buf)
 		}
 		i := 0
 		for i < len(buf) {
@@ -261,7 +276,8 @@ func (s Snapshot) clusters(start, end int, f func(g []byte, run bool) bool) {
 				continue
 			}
 			n := segment.FirstGrapheme(buf[i:])
-			if i+n >= len(buf) && !last {
+			if i+n >= k && !last {
+				need = 2 * n
 				break // the cluster may go on in the next chunk
 			}
 			if !f(buf[i:i+n], false) {
@@ -284,6 +300,20 @@ func (s Snapshot) clusters(start, end int, f func(g []byte, run bool) bool) {
 	if len(carry) > 0 {
 		feed(nil, true)
 	}
+}
+
+// partialTail returns the length of the UTF-8 sequence cut short at
+// the end of b, or 0.
+func partialTail(b []byte) int {
+	for k := 1; k < utf8.UTFMax && k <= len(b); k++ {
+		if utf8.RuneStart(b[len(b)-k]) {
+			if utf8.FullRune(b[len(b)-k:]) {
+				return 0
+			}
+			return k
+		}
+	}
+	return 0
 }
 
 // cellWidth is the display width of cluster g at column col, as Column

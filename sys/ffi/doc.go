@@ -55,7 +55,14 @@
 // # Linux
 //
 // EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in
-// applications.
+// applications. The conditions it is built and tested under are listed
+// in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64
+// and linux/386, glibc 2.34 or later, the Go releases in
+// dynlink.Verified. It has been live-tested only on linux/amd64 with Mesa's
+// software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU
+// hardware.
+// Other Linux architectures have no backend yet (linux/arm64:
+// radlib-go#120).
 //
 // On Linux (amd64 and 386) the package has the darwin API plus
 // Frame.Errno, Int64 and Int64Result, which pass and read 64-bit
@@ -87,8 +94,11 @@
 // (Float32, Int32, Uint32 and their results): those are live-tested on
 // linux/amd64 and linux/386 only; on darwin they are built and vetted,
 // and the darwin/arm64 stack packing is checked only at frame level.
-// The Linux backend (linux/amd64 and linux/386) is experimental and has
-// no live tests of its own beyond sys/ffi/dynlink's, which call glibc's
-// libc and libm on both.
+// The Linux backend (linux/amd64 and linux/386) is experimental and is
+// live-tested by sys/ffi/dynlink's tests: glibc's libc and libm on both;
+// on linux/amd64 also a hand-assembled register recorder, Vulkan on
+// lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform,
+// pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and
+// real cgo. These need the libraries installed and skip without them.
 // On other systems the package is empty, so nothing runs there.
 package ffi

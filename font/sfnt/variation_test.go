@@ -77,7 +77,7 @@ func TestAxesCapped(t *testing.T) {
 	if ax := f.Axes(); ax != nil {
 		t.Errorf("Axes of a 65,535-axis font = %d axes, want nil", len(ax))
 	}
-	if g := f.Instance(map[string]float64{"wght": 900}); g.cffScalars != nil || g.hvar != nil {
+	if g := f.Instance(map[string]float64{"wght": 900}); g.inst != nil {
 		t.Error("Instance of a 65,535-axis font is not the default instance")
 	}
 
@@ -85,7 +85,7 @@ func TestAxesCapped(t *testing.T) {
 	if ax := f.Axes(); len(ax) != maxAxes || ax[0].Tag != "wght" || ax[maxAxes-1].Max != 900 {
 		t.Errorf("Axes of a %d-axis font = %d axes", maxAxes, len(f.Axes()))
 	}
-	if g := f.Instance(map[string]float64{"wght": 900}); g.cffScalars == nil {
+	if g := f.Instance(map[string]float64{"wght": 900}); g.inst == nil || g.inst.cff == nil {
 		t.Errorf("Instance of a %d-axis font is the default instance", maxAxes)
 	}
 }
@@ -144,9 +144,9 @@ func TestVarStoreRegionCountOverflow(t *testing.T) {
 	}
 }
 
-// hvarTable wraps an ItemVariationStore in an HVAR table without index
+// hvarBytes wraps an ItemVariationStore in an HVAR table without index
 // maps (glyph g is item g of the first ItemVariationData).
-func hvarTable(store []byte) []byte {
+func hvarBytes(store []byte) []byte {
 	var h []byte
 	h = app16(h, 1)
 	h = app16(h, 0)
@@ -175,7 +175,7 @@ func TestInstanceAdvanceClamped(t *testing.T) {
 		store := varStoreBytes(1, 1, 6, tc.long, tc.d)
 		// The region: start 0, peak 1, end 1 on wght.
 		store[18], store[20] = 0x40, 0x40
-		f := variedFont(t, map[string][]byte{"HVAR": hvarTable(store)})
+		f := variedFont(t, map[string][]byte{"HVAR": hvarBytes(store)})
 		base, _ := f.GlyphAdvance(0)
 		want := tc.want
 		if tc.d == 25 {
@@ -318,4 +318,105 @@ func cff2TwoFD(fdFormat int) []byte {
 		panic("layout")
 	}
 	return out
+}
+
+// wghtStore returns an ItemVariationStore of one region, peaking at 1 on
+// wght, whose item (0, 0) has the delta 2*d there.
+func wghtStore(long bool, d int32) []byte {
+	store := varStoreBytes(1, 1, 6, long, d)
+	store[18], store[20] = 0x40, 0x40 // start 0, peak 1, end 1
+	return store
+}
+
+// Review finding 3 of PR #162: MVAR, HVAR and phantom-point deltas can
+// sum past 2^31; varied metrics are clamped to the 16-bit range of the
+// table they vary, on every platform (this matters on GOARCH=386).
+func TestVariedMetricsClamped(t *testing.T) {
+	tables := fontTables(t, "notosansmono-vf-subset.ttf")
+	for _, tc := range []struct {
+		d    int32
+		want int
+	}{{0x7FFFFFFF, 32767}, {-0x80000000, -32768}} {
+		var mvar []byte
+		mvar = app16(mvar, 1)
+		mvar = app16(mvar, 0)
+		mvar = app16(mvar, 0)
+		mvar = app16(mvar, 8) // record size
+		mvar = app16(mvar, 1) // one record
+		mvar = app16(mvar, 20)
+		mvar = append(mvar, "hasc"...)
+		mvar = app32(mvar, 0) // item (0, 0)
+		tables["MVAR"] = append(mvar, wghtStore(true, tc.d)...)
+
+		var hvar []byte
+		hvar = app16(hvar, 1)
+		hvar = app16(hvar, 0)
+		hvar = app32(hvar, 20)
+		hvar = app32(hvar, 0)
+		hvar = app32(hvar, 20+len(wghtStore(true, 0))) // lsb map
+		hvar = app32(hvar, 0)
+		hvar = append(hvar, wghtStore(true, tc.d)...)
+		hvar = append(hvar, 0, 0) // format 0, 1-byte entries of 1 inner bit
+		hvar = app16(hvar, 1)
+		hvar = append(hvar, 0) // every glyph: item (0, 0)
+		tables["HVAR"] = hvar
+
+		f, err := Parse(assemble(tables, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.Instance(map[string]float64{"wght": 900})
+		if m := in.Metrics(); m.Ascent != tc.want {
+			t.Errorf("delta 2*%d: ascent %d, want %d", tc.d, m.Ascent, tc.want)
+		}
+		adv, lsb := in.GlyphAdvance(0) // glyph 0 is item (0, 0) without an advance map
+		wantAdv := 65535
+		if tc.d < 0 {
+			wantAdv = 0
+		}
+		if adv != wantAdv || lsb != tc.want || in.AdvanceWidth(0) != wantAdv {
+			t.Errorf("delta 2*%d: advance %d, lsb %d; want %d, %d", tc.d, adv, lsb, wantAdv, tc.want)
+		}
+	}
+}
+
+// Review finding 5 of PR #162: Style at an instance reports the wght,
+// ital and slnt axes. The test font's wdth axis is renamed to each of
+// ital and slnt.
+func TestInstanceStyle(t *testing.T) {
+	for _, tc := range []struct {
+		tag        string
+		loc        map[string]float64
+		weight     int
+		italic     bool
+		angle      float64
+		defaultIns bool
+	}{
+		{"wdth", map[string]float64{"wght": 700}, 700, false, 0, false},
+		{"wdth", map[string]float64{"wght": 400}, 400, false, 0, true},
+		{"ital", map[string]float64{"ital": 80}, 400, true, 0, false},
+		{"ital", map[string]float64{"wght": 300}, 300, true, 0, false}, // ital stays at its default, 100
+		{"slnt", map[string]float64{"slnt": 70, "wght": 900}, 900, true, 70, false},
+	} {
+		tables := fontTables(t, "notosansmono-vf-subset.ttf")
+		fv := append([]byte(nil), tables["fvar"]...)
+		off := int(data(fv).u16(4)) + 20 // axis 1
+		if string(fv[off:off+4]) != "wdth" {
+			t.Fatalf("axis 1 is %q", fv[off:off+4])
+		}
+		copy(fv[off:], tc.tag)
+		tables["fvar"] = fv
+		f, err := Parse(assemble(tables, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.Instance(tc.loc)
+		want := Style{Weight: tc.weight, Italic: tc.italic, ItalicAngle: tc.angle, FixedPitch: f.Style().FixedPitch}
+		if tc.defaultIns {
+			want = f.Style()
+		}
+		if got := in.Style(); got != want {
+			t.Errorf("%s %v: %+v, want %+v", tc.tag, tc.loc, got, want)
+		}
+	}
 }

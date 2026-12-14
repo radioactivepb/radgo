@@ -25,23 +25,59 @@ const (
 
 // Unmarshaler is implemented by types that decode themselves from a TOML
 // value. The value is one of the types Parse returns.
+//
+// An error from UnmarshalTOML is reported as a *DecodeError at the value's
+// position. A *DecodeError it returns keeps its Key and Msg; if its Line is
+// zero, the decoder returns a copy with Line and Column set and never
+// changes the returned value itself. The copy unwraps to the original, so
+// errors.Is(err, original) holds, but err == original does not.
 type Unmarshaler interface {
 	UnmarshalTOML(v any) error
 }
 
 // DecodeError reports a TOML value that does not fit the Go value it is
 // decoded into.
+//
+// To find Line and Column, a failing Unmarshal or Decode parses the input
+// a second time; a successful one parses it once.
 type DecodeError struct {
-	Key string // dotted key of the value
+	Key string // dotted key of the value; array elements add their index
+
+	// Line and Column give the start of the value (the header, for a
+	// table), 1-based, Column in bytes, as in ParseError. They are zero
+	// when the error is not about a value of the document.
+	Line, Column int
+
 	Msg string
+
+	path *[]string    // the value's path, for locating it (a pointer keeps DecodeError comparable)
+	orig *DecodeError // the Unmarshaler's own error this is a positioned copy of, or nil
+}
+
+// Unwrap returns the *DecodeError an Unmarshaler returned when e is the
+// decoder's positioned copy of it, and nil otherwise.
+func (e *DecodeError) Unwrap() error {
+	if e == nil || e.orig == nil {
+		return nil // a plain nil, not a nil *DecodeError in an error
+	}
+	return e.orig
 }
 
 // Error returns the error message.
 func (e *DecodeError) Error() string {
-	if e.Key == "" {
-		return "toml: " + e.Msg
+	s := "toml: "
+	if e.Line > 0 {
+		s += "line " + strconv.Itoa(e.Line) + ", column " + strconv.Itoa(e.Column) + ": "
 	}
-	return "toml: " + e.Key + ": " + e.Msg
+	if e.Key != "" {
+		s += e.Key + ": "
+	}
+	return s + e.Msg
+}
+
+// decodeErr returns a *DecodeError for the value at path.
+func decodeErr(path []string, msg string) *DecodeError {
+	return &DecodeError{Key: keyPath(path), Msg: msg, path: &path}
 }
 
 // Parse parses a TOML 1.1 document into a map. Values are string, int64,
@@ -55,7 +91,7 @@ func Parse(data []byte) (map[string]any, error) { return parse(data, true) }
 // Decoding follows encoding/json: struct fields match keys by the "toml"
 // tag name, then by exact field name, then case-insensitively; a tag of
 // "-" skips a field; embedded structs are flattened; unknown keys are
-// ignored. Integers decode into any integer or float type that holds them
+// ignored (Decoder.DecodeMetadata lists them). Integers decode into any integer or float type that holds them
 // exactly; offset date-times into time.Time; local date-times and dates
 // also decode into time.Time in time.Local. Strings decode into types that
 // implement encoding.TextUnmarshaler, and into time.Duration through
@@ -98,15 +134,19 @@ func (d *Decoder) decode(data []byte, v any) error {
 	if err != nil {
 		return err
 	}
-	rv := reflect.ValueOf(v)
-	if rv.Kind() != reflect.Pointer || rv.IsNil() {
-		return &DecodeError{Msg: fmt.Sprintf("Unmarshal needs a non-nil pointer, got %T", v)}
+	err = (&decodeState{strict: d.strict}).root(m, v)
+	if de, ok := err.(*DecodeError); ok && de != nil && de.path != nil && de.Line == 0 {
+		// Parse again, recording positions, only to locate the error.
+		if _, rec, perr := parseRec(data, d.version == V1_1, true); perr == nil {
+			rec.locate(de)
+		}
 	}
-	return (&decodeState{strict: d.strict}).value(nil, m, rv.Elem())
+	return err
 }
 
 type decodeState struct {
 	strict bool
+	rec    *recorder // set when collecting Metadata
 }
 
 var (
@@ -145,10 +185,11 @@ func typeName(v any) string {
 }
 
 func (d *decodeState) mismatch(path []string, v any, t reflect.Type) error {
-	return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("cannot decode %s into Go value of type %s", typeName(v), t)}
+	return decodeErr(path, fmt.Sprintf("cannot decode %s into Go value of type %s", typeName(v), t))
 }
 
 func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
+	d.mark(path, markNode)
 	// Allocate pointers and look for decoding interfaces on the way down.
 	for {
 		if rv.Kind() == reflect.Interface && !rv.IsNil() && rv.NumMethod() == 0 {
@@ -161,6 +202,7 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 		if rv.CanAddr() {
 			pv := rv.Addr()
 			if pv.Type().Implements(unmarshalType) {
+				d.mark(path, markTree)
 				return wrapErr(path, pv.Interface().(Unmarshaler).UnmarshalTOML(v))
 			}
 			if s, ok := v.(string); ok && pv.Type().Implements(textUnmType) {
@@ -210,6 +252,7 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 		if rv.NumMethod() != 0 {
 			return d.mismatch(path, v, t)
 		}
+		d.mark(path, markTree)
 		rv.Set(reflect.ValueOf(v))
 		return nil
 	}
@@ -229,18 +272,18 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 		switch rv.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 			if rv.OverflowInt(x) {
-				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%d overflows %s", x, t)}
+				return decodeErr(path, fmt.Sprintf("%d overflows %s", x, t))
 			}
 			rv.SetInt(x)
 		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 			if x < 0 || rv.OverflowUint(uint64(x)) {
-				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%d overflows %s", x, t)}
+				return decodeErr(path, fmt.Sprintf("%d overflows %s", x, t))
 			}
 			rv.SetUint(uint64(x))
 		case reflect.Float32, reflect.Float64:
 			f := float64(x)
 			if int64(f) != x || f == math.Exp2(63) || rv.OverflowFloat(f) {
-				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%d is not exact in %s", x, t)}
+				return decodeErr(path, fmt.Sprintf("%d is not exact in %s", x, t))
 			}
 			rv.SetFloat(f)
 		default:
@@ -250,7 +293,7 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 		switch rv.Kind() {
 		case reflect.Float32, reflect.Float64:
 			if rv.OverflowFloat(x) {
-				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%g overflows %s", x, t)}
+				return decodeErr(path, fmt.Sprintf("%g overflows %s", x, t))
 			}
 			rv.SetFloat(x)
 		default:
@@ -275,10 +318,22 @@ func wrapErr(path []string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if _, ok := err.(*DecodeError); ok {
+	if de, ok := err.(*DecodeError); ok {
+		// From an Unmarshaler: its Key is its own, but its position is
+		// that of the value it was given. Fill it in on a copy: the
+		// Unmarshaler may return the same value every time (a package
+		// variable), and other decodes may be using it concurrently.
+		// The copy unwraps to it, so errors.Is still matches. A nil
+		// *DecodeError (a typed nil) is returned unchanged, as before.
+		if de != nil && de.Line == 0 && de.path == nil {
+			c := *de
+			c.path = &path
+			c.orig = de
+			return &c
+		}
 		return err
 	}
-	return &DecodeError{Key: keyPath(path), Msg: err.Error()}
+	return decodeErr(path, err.Error())
 }
 
 func extend(path []string, k string) []string {
@@ -297,7 +352,7 @@ func (d *decodeState) array(path []string, a []any, rv reflect.Value) error {
 		rv.Set(s)
 	case reflect.Array:
 		if len(a) != rv.Len() {
-			return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("array of %d elements does not fit %s", len(a), rv.Type())}
+			return decodeErr(path, fmt.Sprintf("array of %d elements does not fit %s", len(a), rv.Type()))
 		}
 		for i, x := range a {
 			if err := d.value(extend(path, strconv.Itoa(i)), x, rv.Index(i)); err != nil {
@@ -320,7 +375,7 @@ func (d *decodeState) table(path []string, m map[string]any, rv reflect.Value) e
 		for k, x := range m {
 			kv := reflect.New(t.Key()).Elem()
 			if err := setMapKey(kv, k); err != nil {
-				return &DecodeError{Key: keyPath(extend(path, k)), Msg: err.Error()}
+				return decodeErr(extend(path, k), err.Error())
 			}
 			ev := reflect.New(t.Elem()).Elem()
 			if old := rv.MapIndex(kv); old.IsValid() {
@@ -337,13 +392,13 @@ func (d *decodeState) table(path []string, m map[string]any, rv reflect.Value) e
 			f := fs.lookup(k)
 			if f == nil {
 				if d.strict {
-					return &DecodeError{Key: keyPath(extend(path, k)), Msg: "unknown field"}
+					return decodeErr(extend(path, k), "unknown field")
 				}
 				continue
 			}
 			fv, err := fieldByIndex(rv, f.index)
 			if err != nil {
-				return &DecodeError{Key: keyPath(extend(path, k)), Msg: err.Error()}
+				return decodeErr(extend(path, k), err.Error())
 			}
 			if err := d.value(extend(path, k), x, fv); err != nil {
 				return err

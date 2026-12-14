@@ -1,7 +1,9 @@
 package toml_test
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"git.radon.win/radon/radlib-go/encoding/toml"
@@ -65,4 +67,57 @@ func ExampleMarshal() {
 	//
 	// [owner]
 	// email = "dev@example.org"
+}
+
+// Report keys that match no field, keep the rest, and check which keys
+// the file set.
+func ExampleDecoder_DecodeMetadata() {
+	doc := `
+title = "app"
+
+[colors]
+foreground = "#ffffff"
+backgrond = "#000000"
+
+[[server]]
+host = "alpha"
+prot = 8001
+`
+	var c struct {
+		Title  string
+		Colors struct {
+			Foreground string
+			Background string
+		}
+		Servers []struct {
+			Host string
+			Port int
+		} `toml:"server"`
+	}
+	md, err := toml.NewDecoder(strings.NewReader(doc)).DecodeMetadata(&c)
+	if err != nil {
+		panic(err)
+	}
+	for _, k := range md.Undecoded() {
+		fmt.Printf("line %d: unknown key %s\n", k.Line, k)
+	}
+	fmt.Println(c.Title, c.Servers[0].Host)
+	fmt.Println(md.IsDefined("colors", "foreground"), md.IsDefined("colors", "cursor"))
+	// Output:
+	// line 6: unknown key colors.backgrond
+	// line 10: unknown key server.prot
+	// app alpha
+	// true false
+}
+
+func ExampleDecodeError() {
+	err := toml.Unmarshal([]byte("[[server]]\nhost = \"alpha\"\nport = \"80\""), new(Config))
+	var de *toml.DecodeError
+	if errors.As(err, &de) {
+		fmt.Println(de.Key, de.Line, de.Column)
+		fmt.Println(err)
+	}
+	// Output:
+	// server.0.port 3 8
+	// toml: line 3, column 8: server.0.port: cannot decode string into Go value of type int
 }

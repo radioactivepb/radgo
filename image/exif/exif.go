@@ -3,6 +3,14 @@
 // Orientation tag to an image, as browsers do for image-orientation:
 // from-image.
 //
+// # Quick start
+//
+//	d, err := exif.Parse(info.EXIF) // from jpegmeta.Parse
+//	if err != nil {
+//		return err
+//	}
+//	img = exif.Orient(img, d.Orientation())
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

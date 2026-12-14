@@ -11,6 +11,13 @@
 // and cookie prefixes, keeps partitioned cookies apart, lets callers list
 // and delete cookies, and can be saved and loaded.
 //
+// # Quick start
+//
+//	jar := cookiejar.New(nil)
+//	u, _ := url.Parse("https://example.com/")
+//	jar.SetCookieHeaders(u, []string{"id=7; Path=/; Secure"}, cookiejar.Context{})
+//	fmt.Println(jar.CookieHeader(u, cookiejar.Context{})) // id=7
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

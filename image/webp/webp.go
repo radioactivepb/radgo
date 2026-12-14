@@ -6,6 +6,15 @@
 // standard image package, so image.Decode handles "webp" once this package
 // is imported.
 //
+// # Quick start
+//
+//	var d webp.Decoder
+//	img, info, err := d.DecodeImage(data)
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(img.Bounds(), info.Lossless)
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

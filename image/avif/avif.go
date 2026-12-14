@@ -13,6 +13,16 @@
 // transforms (sato), image overlays (iovl), the YCgCo-Re/Ro and
 // constant-luminance matrices, and AV2.
 //
+// # Quick start
+//
+//	import _ "git.radon.win/radon/radlib-go/image/avif" // registers "avif"
+//
+//	img, format, err := image.Decode(f)
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(format, img.Bounds())
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

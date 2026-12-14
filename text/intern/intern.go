@@ -9,6 +9,13 @@
 // For canonical strings without integer ids, the standard library's
 // unique package is the simpler choice.
 //
+// # Quick start
+//
+//	t := atom.NewTable("div", "span")
+//	div := t.Lookup("div")     // fixed atom, stable across runs
+//	x := t.Intern("my-widget") // grows the table
+//	fmt.Println(t.String(x))   // my-widget
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

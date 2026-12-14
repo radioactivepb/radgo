@@ -5,6 +5,13 @@
 // hash.Hash64 or hash.Hash, and produce big-endian Sum output like the
 // standard library's hashes.
 //
+// # Quick start
+//
+//	sum := xxhash.Sum64(data, 0)
+//	h := xxhash.New64(0) // hash.Hash64, for data in pieces
+//	h.Write(chunk)
+//	h.Sum64() == sum     // true once all the bytes are written
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

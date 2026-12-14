@@ -5,6 +5,14 @@
 // the Adobe APP14 color transform. Pixel decoding is left to image/jpeg,
 // which handles baseline and progressive Huffman JPEGs.
 //
+// # Quick start
+//
+//	img, info, err := jpegmeta.Decode(f) // f is an open *os.File
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(info.Orientation, info.Progressive, img.Bounds())
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

@@ -1,6 +1,16 @@
 // Package ocsp parses and verifies OCSP responses (RFC 6960), such as the
 // ones a TLS server staples to its handshake.
 //
+// # Quick start
+//
+//	resp, err := ocsp.ParseResponseForCert(der, leaf, issuer)
+//	if err != nil {
+//		return err
+//	}
+//	if resp.Status == ocsp.Good {
+//		// the certificate is not revoked
+//	}
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

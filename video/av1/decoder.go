@@ -11,6 +11,15 @@
 // AVIF, and returns the frames they show. Annex B streams need their
 // length fields removed first.
 //
+// # Quick start
+//
+//	var d av1.Decoder
+//	frames, err := d.Decode(packet) // one temporal unit, or more
+//	if err != nil { ... }
+//	for _, f := range frames {
+//		// f.Width, f.Height, and the samples in f.Y, f.U, f.V
+//	}
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

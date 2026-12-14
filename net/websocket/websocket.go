@@ -7,6 +7,14 @@
 // A Conn supports one concurrent reader and any number of concurrent
 // writers. Pings are answered automatically while reading.
 //
+// # Quick start
+//
+//	c, _, err := websocket.Dial(ctx, "wss://example.com/chat")
+//	if err != nil { ... }
+//	defer c.CloseNow()
+//	c.WriteMessage(websocket.Text, []byte("hello"))
+//	typ, msg, err := c.ReadMessage()
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

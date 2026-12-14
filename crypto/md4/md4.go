@@ -1,6 +1,13 @@
 // Package md4 implements MD4 (RFC 1320). MD4 is broken; it exists here only
 // for protocols that still require it, such as NTLM.
 //
+// # Quick start
+//
+//	sum := md4.Sum(data)           // one call
+//	h := md4.New()                 // or stream data in pieces
+//	h.Write(chunk)
+//	digest := h.Sum(nil)
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

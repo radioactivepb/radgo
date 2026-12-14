@@ -16,6 +16,14 @@
 // a raw dictionary, as `zstd --patch-from` makes) is much faster to
 // create; bsdiff patches are usually smaller.
 //
+// # Quick start
+//
+//	patch, err := bsdiff.Diff(oldBin, newBin)
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	got, err := bsdiff.Patch(oldBin, patch) // got equals newBin
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

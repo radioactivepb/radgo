@@ -14,6 +14,17 @@
 // image/webp and image/gifanim do) and a caller can tell it from a still
 // PNG.
 //
+// # Quick start
+//
+//	a, _, err := apng.Decoder{}.DecodeAll(data)
+//	if err != nil {
+//		return err
+//	}
+//	c := anim.NewCompositor(a)
+//	for canvas, d, ok := c.Next(); ok; canvas, d, ok = c.Next() {
+//		show(canvas, d)
+//	}
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

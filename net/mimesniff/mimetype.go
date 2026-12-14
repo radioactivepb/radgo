@@ -2,6 +2,13 @@
 // and serializing MIME types, and determining the computed MIME type of a
 // resource from its supplied Content-Type and its first bytes.
 //
+// # Quick start
+//
+//	body := []byte("<!DOCTYPE html><p>hi")
+//	fmt.Println(mimesniff.Sniff(body, "", mimesniff.Options{})) // text/html
+//	m, _ := mimesniff.ParseMIMEType("Text/HTML; Charset=UTF-8")
+//	fmt.Println(m.Essence(), m.IsHTML()) // text/html true
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

@@ -7,6 +7,13 @@
 // IDNA hosts and so on), and the result always reserializes to the same
 // string.
 //
+// # Quick start
+//
+//	u, err := url.Parse("https://user@example.com:443/a/./b?q=1#top")
+//	fmt.Println(u.Href())     // https://user@example.com/a/b?q=1#top
+//	fmt.Println(u.Hostname()) // example.com
+//	d, err := u.Resolve("../c")
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

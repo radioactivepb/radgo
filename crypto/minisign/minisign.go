@@ -16,6 +16,13 @@
 //	sig, _ := minisign.Sign(priv, data, "version 1.2.0")
 //	comment, err := priv.Public().Verify(data, sig)
 //
+// # Quick start
+//
+//	priv, err := minisign.GenerateKey(nil) // once, offline
+//	pub := priv.Public()                   // ship pub.String() in the app
+//	sig, err := minisign.Sign(priv, file, "app 1.4.0")
+//	comment, err := pub.Verify(file, sig)
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

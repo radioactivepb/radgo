@@ -30,6 +30,15 @@
 // paint graph is walked with HarfBuzz's limits on depth, edges, cycles and
 // total work, and nothing in this package panics on malformed data.
 //
+// # Quick start
+//
+//	f, err := sfnt.Parse(data)
+//	if err != nil {
+//		return err
+//	}
+//	cf := color.New(f)
+//	cf.Paint(glyph, painter, nil) // painter implements color.Painter
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

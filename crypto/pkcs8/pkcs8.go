@@ -2,6 +2,15 @@
 // "ENCRYPTED PRIVATE KEY" (PBES2 with PBKDF2 and AES-CBC or 3DES-CBC) and
 // legacy OpenSSL PEM encryption (Proc-Type: 4,ENCRYPTED).
 //
+// # Quick start
+//
+//	blk, _ := pem.Decode(data)
+//	plain, err := pkcs8.DecryptPEM(blk, password)
+//	if err != nil {
+//		return err
+//	}
+//	key, err := x509.ParsePKCS8PrivateKey(plain.Bytes)
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

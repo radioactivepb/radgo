@@ -5,6 +5,14 @@
 // plus 128·r·p; N = 1<<15, r = 8, p = 1 (32 MiB) is the usual interactive
 // choice, and minisign keys use N = 1<<20 (1 GiB).
 //
+// # Quick start
+//
+//	// salt must be random and stored next to the derived key
+//	key, err := scrypt.Key(password, salt, 1<<15, 8, 1, 32)
+//	if err != nil {
+//		return err
+//	}
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

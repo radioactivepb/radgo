@@ -4,7 +4,8 @@ import "bytes"
 
 type cell struct {
 	text []byte
-	src  int // source offset of text[0]
+	src  int    // source offset of text[0]
+	m    []span // text offset -> source offset (more than one span after "\\|")
 }
 
 // splitRow splits a table row on unescaped pipes. A leading and a
@@ -33,6 +34,12 @@ func splitRow(line []byte, src int) (cells []cell, pipes bool) {
 	}
 	start := i
 	var cur []byte
+	// esc holds, for each "|" in cur that came from "\\|", its cur
+	// offset and the source offset of its backslash. A cell's content map gets
+	// two spans per escape: the "|" maps to the backslash and the byte
+	// after it to the byte after the "|", so a range over the "|" covers
+	// "\\|" and later offsets are not one byte early (radlib-go #223).
+	var esc []span
 	flush := func(at int) {
 		t := cur
 		lead := 0
@@ -40,12 +47,27 @@ func splitRow(line []byte, src int) (cells []cell, pipes bool) {
 			lead++
 		}
 		t = bytes.TrimRight(t[lead:], " \t")
-		cells = append(cells, cell{append([]byte(nil), t...), src + start + lead})
-		cur = cur[:0]
+		c := cell{text: append([]byte(nil), t...), src: src + start + lead}
+		c.m = []span{{0, c.src}}
+		add := func(s span) {
+			if last := &c.m[len(c.m)-1]; last.at == s.at {
+				*last = s
+				return
+			}
+			c.m = append(c.m, s)
+		}
+		for _, e := range esc {
+			at := e.at - lead // lead is spaces, so e.at >= lead
+			add(span{at, e.src})
+			add(span{at + 1, e.src + 2})
+		}
+		cells = append(cells, c)
+		cur, esc = cur[:0], esc[:0]
 	}
 	for i < end {
 		c := line[i]
 		if c == '\\' && i+1 < end && line[i+1] == '|' {
+			esc = append(esc, span{len(cur), src + i})
 			cur = append(cur, '|')
 			i += 2
 			continue
@@ -149,8 +171,9 @@ func (p *blockParser) tableRow(cells []cell, n int, aligns []Align, start, line 
 		c := &Node{Kind: TableCell, Line: line, Align: aligns[i : i+1]}
 		if i < len(cells) {
 			c.content = cells[i].text
-			c.contentMap = []span{{0, cells[i].src}}
-			c.Start, c.End = cells[i].src, cells[i].src+len(cells[i].text)
+			c.contentMap = cells[i].m
+			c.Start = cells[i].src
+			c.End = mapOffset(c.contentMap, len(cells[i].text))
 		} else {
 			c.Start, c.End = row.Start, row.Start
 		}
@@ -168,6 +191,7 @@ func (p *blockParser) addTableRow(t *Node) {
 			// Over the padding budget: the table ends here and the
 			// line starts a paragraph, so a hostile table of many
 			// columns and short rows stays linear in the input.
+			p.padCut = true
 			p.addChild(Paragraph, p.offset)
 			p.advanceNextNonspace()
 			p.addLine()

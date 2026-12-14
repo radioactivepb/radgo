@@ -39,7 +39,8 @@ import (
 type Config struct {
 	// Server is host:port. The default port is 3478 (5349 for TLS).
 	Server string
-	// Network is "udp" (default), "tcp" or "tls".
+	// Network is "udp" (default), "tcp" or "tls". "udp4" and "udp6" are
+	// also accepted and restrict the address family of the server lookup and socket.
 	Network string
 	// TLSConfig is used for "tls". ServerName defaults to Server's host.
 	TLSConfig *tls.Config
@@ -51,9 +52,11 @@ type Config struct {
 	// (usually 10 minutes).
 	Lifetime time.Duration
 	// PacketConn, if set, is used instead of dialing for "udp". The relay
-	// owns its reads from then on.
+	// owns its reads from then on and Relay.Close closes it.
 	PacketConn net.PacketConn
-	// Conn, if set, is used instead of dialing for "tcp" and "tls".
+	// Conn, if set, is used instead of dialing for "tcp" and "tls". It is
+	// used as is (no TLS handshake is added, even for "tls") and Relay.Close
+	// closes it.
 	Conn net.Conn
 }
 
@@ -630,7 +633,10 @@ func (r *Relay) WriteTo(p []byte, addr net.Addr) (int, error) {
 	return len(p), r.send(msg)
 }
 
-// ReadFrom reads the next packet a peer sent to the relayed address.
+// ReadFrom reads the next packet a peer sent to the relayed address. If p is
+// shorter than the packet the rest is discarded. The relay queues up to 256
+// received packets; when the queue is full, new ones are dropped, as a UDP
+// socket would.
 func (r *Relay) ReadFrom(p []byte) (int, net.Addr, error) {
 	select {
 	case pk := <-r.in:
@@ -665,8 +671,8 @@ func (r *Relay) SetReadDeadline(t time.Time) error { r.rd.Set(t); return nil }
 // SetWriteDeadline sets the write deadline (it bounds permission setup).
 func (r *Relay) SetWriteDeadline(t time.Time) error { r.wd.Set(t); return nil }
 
-// Close deletes the allocation (Refresh with lifetime 0) and closes the
-// connection to the server.
+// Close deletes the allocation (Refresh with lifetime 0, waiting at most 2
+// seconds for the answer) and closes the connection to the server.
 func (r *Relay) Close() error {
 	r.mu.Lock()
 	if r.closed {

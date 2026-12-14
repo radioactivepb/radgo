@@ -164,6 +164,9 @@ func Open(path string, mode int) (Library, error) {
 	}
 	p := CString(path)
 	var f Frame
+	// dlerror is per thread: keep the dlopen and the dlerror on one.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := f.Ptr(unsafe.Pointer(&p[0])).Int(uintptr(mode)).Call(dl.Dlopen); err != nil {
 		return 0, err
 	}
@@ -183,6 +186,9 @@ func (l Library) Sym(name string) (uintptr, error) {
 	}
 	p := CString(name)
 	var f Frame
+	// dlerror is per thread: keep the dlsym and the dlerror on one.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := f.Int(uintptr(l)).Ptr(unsafe.Pointer(&p[0])).Call(dl.Dlsym); err != nil {
 		return 0, err
 	}

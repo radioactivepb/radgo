@@ -102,9 +102,10 @@ func linkEnd(s string) int {
 // budget ran out. It loops rather than recursing on the text after each
 // link, so a text of many links does not grow the stack.
 func autolinkText(t *Node, bp *blockParser) bool {
+	m := bp.litMapOf(t)
 	for t != nil {
 		var ok bool
-		if t, ok = autolinkFirst(t, bp); !ok {
+		if t, ok = autolinkFirst(t, m, bp); !ok {
 			return false
 		}
 	}
@@ -112,8 +113,9 @@ func autolinkText(t *Node, bp *blockParser) bool {
 }
 
 // autolinkFirst links the first autolink in t and returns the Text after
-// it (nil if none); ok is false if the node budget ran out.
-func autolinkFirst(t *Node, bp *blockParser) (rest *Node, ok bool) {
+// it (nil if none); ok is false if the node budget ran out. m maps t's
+// Literal to the source; on return it maps the returned Text's.
+func autolinkFirst(t *Node, m *litMap, bp *blockParser) (rest *Node, ok bool) {
 	s := t.Literal
 	for i := 0; i < len(s); i++ {
 		var linkLen int
@@ -194,17 +196,22 @@ func autolinkFirst(t *Node, bp *blockParser) (rest *Node, ok bool) {
 		// Split the text node around the link.
 		before, link, after := s[:start], s[start:start+linkLen], s[start+linkLen:]
 		if !bp.take(2 + b2i(after != "")) {
+			bp.cut = true
 			return nil, false
 		}
-		ln := &Node{Kind: Link, Destination: dest, Start: t.Start + start, End: t.Start + start + linkLen, Line: t.Line}
+		// Offsets in the Literal are not source offsets once entities,
+		// escapes or Smart punctuation changed its length (#212).
+		beforeEnd := m.src(start, true)
+		ln := &Node{Kind: Link, Destination: dest, Start: m.src(start, false), End: m.src(start+linkLen, true), Line: t.Line}
 		ln.AppendChild(&Node{Kind: Text, Literal: link, Start: ln.Start, End: ln.End, Line: t.Line})
 		t.InsertAfter(ln)
 		if after != "" {
-			rest = &Node{Kind: Text, Literal: after, Start: ln.End, End: t.End, Line: t.Line}
+			rest = &Node{Kind: Text, Literal: after, Start: m.src(start+linkLen, false), End: t.End, Line: t.Line}
 			ln.InsertAfter(rest)
 		}
+		m.base += start + linkLen
 		t.Literal = before
-		t.End = t.Start + start
+		t.End = beforeEnd
 		if before == "" {
 			t.Unlink()
 		}

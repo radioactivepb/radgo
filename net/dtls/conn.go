@@ -84,11 +84,13 @@ type Config struct {
 	// VerifyPeerCertificate, if set, is called after normal verification
 	// (or instead of it with InsecureSkipVerify) with the peer's raw chain.
 	VerifyPeerCertificate func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error
-	// CipherSuites lists acceptable suites in preference order; nil uses
-	// all supported suites (AES-128-GCM first).
+	// CipherSuites lists acceptable suites in preference order; nil or
+	// empty uses all supported suites (AES-128-GCM first). IDs this package
+	// does not support are dropped, so a list with none left cannot
+	// negotiate.
 	CipherSuites []uint16
 	// CurvePreferences lists ECDHE groups in preference order; nil means
-	// X25519, P-256, P-384.
+	// X25519, P-256, P-384. Other groups in the list are ignored.
 	CurvePreferences []tls.CurveID
 	// SRTPProtectionProfiles enables use_srtp with these profiles in
 	// preference order.

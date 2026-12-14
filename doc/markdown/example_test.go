@@ -1,6 +1,7 @@
 package markdown_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -92,4 +93,19 @@ func ExampleRenderHTML() {
 	markdown.RenderHTML(os.Stdout, doc, nil)
 	// Output:
 	// <p>Go to <a href="/out?u=https://example.com">https://example.com</a>.</p>
+}
+
+func ExampleParseErr() {
+	// ParseErr tells a caller that a limit cut the document; the tree
+	// is still safe to render.
+	opt := markdown.GFM
+	opt.MaxNodes = 8
+	doc, err := markdown.ParseErr([]byte("*a* **b** [c](d) e\n"), &opt)
+	if errors.Is(err, markdown.ErrTooLarge) {
+		fmt.Println("shown in part:", err)
+	}
+	markdown.RenderHTML(os.Stdout, doc, &opt)
+	// Output:
+	// shown in part: markdown: document too large: more than 8 nodes (Options.MaxNodes)
+	// <p><em>a</em> **b** [c](d) e</p>
 }

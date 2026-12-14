@@ -362,8 +362,9 @@ type Metrics struct {
 // values when the font asks for them (USE_TYPO_METRICS), otherwise hhea.
 // At an instance of a variable font the MVAR deltas for the ascender,
 // descender, line gap, cap height and x-height are added, as HarfBuzz
-// adds them, each clamped to -32768..32767 as in the tables; Bounds
-// stays the default instance's head table box.
+// adds them (the x-height and cap height whenever OS/2 is version 2 or
+// later, even from a default of 0), each clamped to -32768..32767 as in
+// the tables; Bounds stays the default instance's head table box.
 func (f *Font) Metrics() Metrics {
 	m := Metrics{
 		Ascent:  int(f.hhea.i16(4)),
@@ -386,10 +387,8 @@ func (f *Font) Metrics() Metrics {
 		add(&m.Ascent, "hasc")
 		add(&m.Descent, "hdsc")
 		add(&m.LineGap, "hlgp")
-		if m.XHeight != 0 {
+		if len(f.os2) >= 90 && f.os2.u16(0) >= 2 { // as HarfBuzz, even from a default of 0
 			add(&m.XHeight, "xhgt")
-		}
-		if m.CapHeight != 0 {
 			add(&m.CapHeight, "cpht")
 		}
 	}

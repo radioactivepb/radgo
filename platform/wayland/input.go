@@ -347,6 +347,14 @@ func (k *Keyboard) Dispatch(op uint16, m *Decoder) error {
 	return nil
 }
 
+// eventFDs: keymap (0) carries an fd.
+func (*Keyboard) eventFDs(op uint16) int {
+	if op == 0 {
+		return 1
+	}
+	return 0
+}
+
 // Release destroys the keyboard object (v3+).
 func (k *Keyboard) Release() error {
 	if k.ver < 3 {

@@ -55,6 +55,9 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   items run on the UI goroutine. Other platforms unchanged.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
 - Wayland raw layer for outside bindings (#31, #32, #33; PR #41, `takeover/41-wayland-ext-proxy`): `Proxy.SendDestructor` (destructor request; later events to the object are dropped, id freed on delete_id; events carrying fds not supported yet), `Proxy.NewChild` (registers a child with its parent's version), `Encoder.NullString` (allow-null strings).
+- Wayland fd leak fix (#64, PR #66, `takeover/66-zombie-fds`): events still on their way to a destroyed object
+  have their file descriptors taken and closed (DataSource/PrimarySource send, Keyboard keymap), so the next
+  fd-carrying event gets its own fd and a pasting client sees end of file. No API change.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

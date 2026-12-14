@@ -25,11 +25,17 @@ type TableColumn struct {
 // set, over virtualized rows of cells. Selection, keyboard handling and
 // activation are the List's (Table.List).
 //
+// In a right-to-left layout (Base.Direction) the columns run from the
+// right, cells and titles take AlignStart as the right edge, the sort
+// arrow sits at a header's left and a column is resized by its left
+// edge.
+//
 // Make one with NewTable; the zero Table has no rows.
 type Table struct {
 	Base
-	// Columns are the columns, left to right. The table writes a
-	// column's Width when the user resizes it.
+	// Columns are the columns in reading order: left to right, or right
+	// to left in a right-to-left layout. The table writes a column's
+	// Width when the user resizes it.
 	Columns []TableColumn
 	// Cell returns the text of a cell. It must be set.
 	Cell func(row, col int) string
@@ -48,6 +54,7 @@ type Table struct {
 	dragW   float64
 	cursor  window.Cursor
 	cells   map[[2]int]*text.Layout
+	cellRTL bool // the direction cells was laid out for
 }
 
 // NewTable returns a table of rows rows.
@@ -152,7 +159,8 @@ func (t *Table) Arrange() {
 	t.list.SetRect(gfx.Rect{Y: h, W: t.rect.W, H: max(0, t.rect.H-h)})
 }
 
-// colX returns the left edge of column i, in table coordinates.
+// colX returns the start edge of column i as laid out left to right, in
+// table coordinates; colRect and mirror place it on screen.
 func (t *Table) colX(i int) float64 {
 	x := 1.0
 	for k := 0; k < i && k < len(t.widths); k++ {
@@ -161,10 +169,33 @@ func (t *Table) colX(i int) float64 {
 	return x
 }
 
-// edgeAt returns the column whose right edge is near x, or -1.
+// mirror returns r, laid out left to right in table coordinates, where
+// it is on screen: reflected in a right-to-left table.
+func (t *Table) mirror(r gfx.Rect) gfx.Rect {
+	if t.rtl() {
+		return mirrorX(r, t.rect.W)
+	}
+	return r
+}
+
+// colRect returns column i's rectangle on screen, h high.
+func (t *Table) colRect(i int, h float64) gfx.Rect {
+	return t.mirror(gfx.Rect{X: t.colX(i), W: t.widths[i], H: h})
+}
+
+// endX returns the x of column i's end edge on screen: its right edge,
+// or its left edge right to left.
+func (t *Table) endX(i int) float64 {
+	if t.rtl() {
+		return t.rect.W - t.colX(i+1)
+	}
+	return t.colX(i + 1)
+}
+
+// edgeAt returns the column whose end edge is near x, or -1.
 func (t *Table) edgeAt(x float64) int {
 	for i := range t.widths {
-		if math.Abs(t.colX(i+1)-x) <= 4 {
+		if math.Abs(t.endX(i)-x) <= 4 {
 			return i
 		}
 	}
@@ -174,7 +205,7 @@ func (t *Table) edgeAt(x float64) int {
 // colAt returns the column at x, or -1.
 func (t *Table) colAt(x float64) int {
 	for i := range t.widths {
-		if x >= t.colX(i) && x < t.colX(i+1) {
+		if c := t.colRect(i, 1); x >= c.X && x < c.X+c.W {
 			return i
 		}
 	}
@@ -196,24 +227,29 @@ func (t *Table) Paint(p *Painter) {
 		if i >= len(t.widths) {
 			break
 		}
+		// Laid out left to right, then mirrored right to left.
 		x, w := t.colX(i), t.widths[i]
 		if i == t.hover && t.OnSort != nil && t.drag < 0 {
-			p.Fill(gfx.Rect{X: x, W: w, H: h}, th.Hover)
+			p.Fill(t.mirror(gfx.Rect{X: x, W: w, H: h}), th.Hover)
 		}
 		right := th.Padding
 		if i == t.sortCol {
 			right += 12
 			cx := x + w - th.Padding - 4
+			if t.rtl() {
+				cx = t.rect.W - cx
+			}
 			dir := 1 // down: descending
 			if t.sortAsc {
 				dir = 3
 			}
 			p.Chevron(cx, h/2, 8, dir, 1.5, th.TextMuted)
 		}
-		lay := face.Layout(c.Title, text.Options{MaxWidth: max(1, w-th.Padding-right), Truncate: true, Align: c.Align})
-		p.DrawLayout(lay, x+th.Padding, (h-lay.Height)/2, th.TextMuted)
+		box := t.mirror(gfx.Rect{X: x + th.Padding, W: max(1, w-th.Padding-right)})
+		lay := face.Layout(c.Title, text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(c.Align)})
+		p.DrawLayout(lay, box.X, (h-lay.Height)/2, th.TextMuted)
 		if i < len(t.Columns)-1 {
-			p.Fill(gfx.Rect{X: x + w - 1, Y: 6, W: 1, H: h - 12}, th.Border)
+			p.Fill(t.mirror(gfx.Rect{X: x + w - 1, Y: 6, W: 1, H: h - 12}), th.Border)
 		}
 	}
 	p.Fill(gfx.Rect{Y: h - 1, W: t.rect.W, H: 1}, th.Border)
@@ -237,8 +273,8 @@ func (t *Table) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 			continue
 		}
 		p.Save()
-		p.Clip(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H})
-		p.DrawLayout(lay, x+th.Padding, r.Y+(r.H-lay.Height)/2, col)
+		p.Clip(t.mirror(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H}))
+		p.DrawLayout(lay, t.mirror(gfx.Rect{X: x + th.Padding, W: max(1, w-2*th.Padding)}).X, r.Y+(r.H-lay.Height)/2, col)
 		p.Restore()
 	}
 }
@@ -247,14 +283,14 @@ func (t *Table) cellLayout(face *text.Face, row, col int, w float64) *text.Layou
 	if t.Cell == nil {
 		return nil
 	}
-	if t.cells == nil || len(t.cells) > 2048 {
-		t.cells = map[[2]int]*text.Layout{}
+	if rtl := t.rtl(); t.cells == nil || len(t.cells) > 2048 || rtl != t.cellRTL {
+		t.cells, t.cellRTL = map[[2]int]*text.Layout{}, rtl
 	}
 	k := [2]int{row, col}
 	if l := t.cells[k]; l != nil {
 		return l
 	}
-	l := face.Layout(t.Cell(row, col), text.Options{MaxWidth: max(1, w), Truncate: true, Align: t.Columns[col].Align})
+	l := face.Layout(t.Cell(row, col), text.Options{MaxWidth: max(1, w), Truncate: true, Align: t.visualAlign(t.Columns[col].Align)})
 	t.cells[k] = l
 	return l
 }
@@ -277,7 +313,11 @@ func (t *Table) Event(e Event) bool {
 	switch pe.Kind {
 	case PointerMove, PointerEnter:
 		if t.drag >= 0 {
-			w := max(t.Columns[t.drag].minW(), t.dragW+pe.Pos.X-t.dragX)
+			d := pe.Pos.X - t.dragX
+			if t.rtl() {
+				d = -d // the end edge is the left one
+			}
+			w := max(t.Columns[t.drag].minW(), t.dragW+d)
 			if w != t.Columns[t.drag].Width {
 				t.Columns[t.drag].Width = w
 				t.Relayout()
@@ -311,7 +351,7 @@ func (t *Table) Event(e Event) bool {
 		}
 		if i := t.edgeAt(pe.Pos.X); i >= 0 {
 			t.drag, t.dragX, t.dragW = i, pe.Pos.X, t.widths[i]
-			// Columns left of it keep their widths while it changes.
+			// Columns before it keep their widths while it changes.
 			for k := 0; k < i; k++ {
 				t.Columns[k].Width = t.widths[k]
 			}

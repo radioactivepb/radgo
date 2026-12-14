@@ -1586,6 +1586,14 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 		p.Theme = b.Theme()
 		defer func() { p.Theme = saved }()
 	}
+	if b.dir != DirInherit || b.parent == nil {
+		// A direction of its own, or the top of a layer (which
+		// inherits from its owner or the Root); others inherit the
+		// direction being painted.
+		saved := p.dir
+		p.dir = b.Direction()
+		defer func() { p.dir = saved }()
+	}
 	p.Translate(b.rect.X, b.rect.Y)
 	local := gfx.Rect{X: clip.X - b.rect.X, Y: clip.Y - b.rect.Y, W: clip.W, H: clip.H}
 	w.Paint(p)

@@ -22,7 +22,7 @@ func (w *WmBase) Destroy() error { return w.destroy(0) }
 // GetXdgSurface assigns the xdg_surface role to s.
 func (w *WmBase) GetXdgSurface(s *Surface) (*XdgSurface, error) {
 	x := &XdgSurface{}
-	w.newChild(&x.Proxy, x)
+	w.NewChild(&x.Proxy, x)
 	return x, w.Send(2, func(e *Encoder) { e.Uint(x.id); e.Uint(s.id) })
 }
 
@@ -51,7 +51,7 @@ func (x *XdgSurface) Destroy() error { return x.destroy(0) }
 // GetToplevel gives the surface the toplevel role.
 func (x *XdgSurface) GetToplevel() (*Toplevel, error) {
 	t := &Toplevel{}
-	x.newChild(&t.Proxy, t)
+	x.NewChild(&t.Proxy, t)
 	return t, x.Send(1, func(e *Encoder) { e.Uint(t.id) })
 }
 

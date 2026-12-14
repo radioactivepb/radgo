@@ -14,6 +14,10 @@ import (
 // Keyboard: as List, plus Right expands (or moves to the first child)
 // and Left collapses (or moves to the parent).
 //
+// In a right-to-left layout (Base.Direction) rows are indented from the
+// right, the expander arrow of a closed node points left, and Left
+// expands while Right collapses.
+//
 // Make one with NewTree; the zero Tree is not usable. Children must be
 // set.
 type Tree[N comparable] struct {
@@ -175,31 +179,44 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 // Attached builds the rows once a theme is known.
 func (t *Tree[N]) Attached() { t.flatten() }
 
+// paintRow draws row i, laid out left to right from the indent and
+// mirrored within r in a right-to-left tree.
 func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	th := p.Theme
 	row := t.flat[i]
+	rtl := t.rtl()
+	m := func(g gfx.Rect) gfx.Rect {
+		if rtl {
+			g.X = 2*r.X + r.W - g.X - g.W
+		}
+		return g
+	}
 	x := th.Padding*0.5 + float64(row.depth)*t.indent
 	col := th.Text
 	if st.Selected {
 		col = th.SelectionText
 	}
 	if row.kids {
-		dir := 0
+		dir, cx := 0, r.X+x+7 // closed: toward the end
+		if rtl {
+			dir, cx = 2, 2*r.X+r.W-cx
+		}
 		if t.expanded[row.node] {
 			dir = 1
 		}
-		p.Chevron(r.X+x+7, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
+		p.Chevron(cx, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
 	}
 	x += 18
 	if t.Icon != nil {
 		if ic := t.Icon(row.node); ic != nil {
 			is := min(16, r.H-6)
-			ic(p, gfx.Rect{X: r.X + x, Y: r.Y + (r.H-is)/2, W: is, H: is}, Mix(col, th.Field, 0.15))
+			ic(p, m(gfx.Rect{X: r.X + x, Y: r.Y + (r.H-is)/2, W: is, H: is}), Mix(col, th.Field, 0.15))
 			x += is + 6
 		}
 	}
-	lay := th.Body().Layout(t.rowLabel(row.node), text.Options{MaxWidth: max(1, r.W-x-4), Truncate: true})
-	p.DrawLayout(lay, r.X+x, r.Y+(r.H-lay.Height)/2, col)
+	box := m(gfx.Rect{X: r.X + x, W: max(1, r.W-x-4)})
+	lay := th.Body().Layout(t.rowLabel(row.node), text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(text.AlignStart)})
+	p.DrawLayout(lay, box.X, r.Y+(r.H-lay.Height)/2, col)
 }
 
 // Event handles an input event for the Tree and reports whether it used it (Widget).
@@ -210,7 +227,11 @@ func (t *Tree[N]) Event(e Event) bool {
 			if i := t.rowAt(e.Pos); i >= 0 {
 				row := t.flat[i]
 				x0 := t.Theme().Padding*0.5 + float64(row.depth)*t.indent
-				if row.kids && (e.Clicks == 2 || (e.Pos.X >= x0 && e.Pos.X < x0+18)) {
+				px := e.Pos.X
+				if t.rtl() {
+					px = t.rect.W - px // the arrow, mirrored
+				}
+				if row.kids && (e.Clicks == 2 || (px >= x0 && px < x0+18)) {
 					if e.Clicks != 2 {
 						t.List.Event(e) // select it too
 					}
@@ -222,7 +243,7 @@ func (t *Tree[N]) Event(e Event) bool {
 	case *KeyEvent:
 		if e.Pressed && t.cursor < len(t.flat) && !commandMods(e) {
 			row := t.flat[t.cursor]
-			switch e.Key {
+			switch t.visualKey(e.Key) {
 			case window.KeyRight:
 				if row.kids && !t.expanded[row.node] {
 					t.SetExpanded(row.node, true)

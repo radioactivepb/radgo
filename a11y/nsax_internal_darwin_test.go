@@ -79,3 +79,18 @@ func TestAXSpinButtonValue(t *testing.T) {
 		t.Errorf("text field value: %+v", f)
 	}
 }
+
+// A terminal is a text area, as Terminal.app exposes its screen, with
+// its text as the value.
+func TestAXTerminal(t *testing.T) {
+	screen := "$ ls\nfile\n$ "
+	n := &Node{Role: RoleTerminal, Name: "Terminal", States: Focusable | Editable | Multiline,
+		Text: &Text{Value: screen, Caret: len(screen)}}
+	p := propsOf(n, parentBox)
+	if p.role != "AXTextArea" || p.subrole != "" {
+		t.Errorf("role %q subrole %q, want AXTextArea", p.role, p.subrole)
+	}
+	if p.valueKind != valString || p.str != screen || !p.text || p.chars != uint64(len(screen)) || p.line != 2 {
+		t.Errorf("text: %+v", p)
+	}
+}

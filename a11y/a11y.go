@@ -150,6 +150,16 @@ const (
 	RoleSpinButton   // a number field with step buttons
 	RoleSplitPane    // the divider between two resizable panes
 	RoleToolBar      //
+	// RoleTerminal is a terminal emulator's screen: one node whose Text
+	// holds the text it shows (the visible rows, and scrollback if the
+	// app exposes it), one line per row, with the caret at the cursor.
+	// Set Focusable and Multiline, and Editable when typing goes to it.
+	// AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
+	// expose. macOS: AXTextArea (NSAccessibility has no terminal role),
+	// as Terminal.app exposes its screen. Windows (UIA): Edit with the
+	// Value (read-only) and Text patterns, like RoleTextArea (UIA has no
+	// terminal control type).
+	RoleTerminal
 )
 
 // State is a set of state flags.

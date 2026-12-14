@@ -2,8 +2,11 @@ package pdfexport
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"image"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -115,4 +118,76 @@ func TestPageBreaksAvoidLines(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// TestInlineImage: a picture inside a paragraph is exported as an image
+// in the text's flow, and the words around it are still text.
+func TestInlineImage(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	view := widget.NewMarkdownView("")
+	view.LoadImage = func(any) image.Image {
+		m := image.NewRGBA(image.Rect(0, 0, 12, 12))
+		for i := range m.Pix {
+			m.Pix[i] = 0xff
+		}
+		return m
+	}
+	view.SetMarkdown("Before ![dot](dot.png) after.")
+	var buf bytes.Buffer
+	if err := Write(&buf, view, &Options{Theme: th}); err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`/Subtype\s*/Image\b`).Match(buf.Bytes()) {
+		t.Error("no image in the PDF")
+	}
+	rd, err := pdf.Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	txt, err := rd.Pages()[0].Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(txt, "Before") || !strings.Contains(txt, "after.") {
+		t.Errorf("page text %q", txt)
+	}
+}
+
+// TestInlineImageAsyncKeepsLink: a paragraph whose inline image is
+// loaded by LoadImageAsync is still a *widget.RichText in the tree, so
+// its link becomes a PDF link annotation, whether the picture has come
+// or not (#108 review).
+func TestInlineImageAsyncKeepsLink(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, answer := range []bool{false, true} {
+		view := widget.NewMarkdownView("")
+		view.LoadImageAsync = func(_ context.Context, _ any, done func(image.Image)) {
+			if answer {
+				done(image.NewRGBA(image.Rect(0, 0, 12, 12)))
+			}
+		}
+		view.SetMarkdown("See [the site](https://example.com/x) and ![dot](dot.png) after.")
+		found := false
+		widget.Walk(view, func(w widget.Widget) bool {
+			_, ok := w.(*widget.RichText)
+			found = found || ok
+			return !found
+		})
+		if !found {
+			t.Fatalf("answer=%v: the paragraph is not a *widget.RichText", answer)
+		}
+		var buf bytes.Buffer
+		if err := Write(&buf, view, &Options{Theme: th}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), "https://example.com/x") {
+			t.Errorf("answer=%v: link annotation missing", answer)
+		}
+	}
 }

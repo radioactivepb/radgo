@@ -11,6 +11,12 @@ import (
 // Slider picks a number in [Min, Max] by dragging a knob along a track,
 // or with the arrow keys, Page Up/Down, Home and End. Make one with
 // NewSlider; a Slider literal is not focusable.
+//
+// In a right-to-left layout (Base.Direction) Min is at the right, as
+// GTK, Qt, Windows, Material and Apple's guidelines all do, and Left
+// raises the value; Up and Page Up always raise it. Pin a slider that
+// stands for time going by, such as a media position, to DirLTR with
+// SetDirection: those are not mirrored on any platform.
 type Slider struct {
 	Base
 	// Min and Max are the ends of the range (Max may be below Min).
@@ -79,7 +85,13 @@ func (s *Slider) frac() float64 {
 	return (s.value - s.Min) / (s.Max - s.Min)
 }
 
-func (s *Slider) knobX() float64 { return knobR + s.frac()*(s.rect.W-2*knobR) }
+func (s *Slider) knobX() float64 {
+	x := knobR + s.frac()*(s.rect.W-2*knobR)
+	if s.rtl() {
+		return s.rect.W - x
+	}
+	return x
+}
 
 // Overflows reports that the Slider draws outside its rectangle (Overflower).
 func (s *Slider) Overflows() bool { return true }
@@ -95,7 +107,11 @@ func (s *Slider) Paint(p *Painter) {
 		accent = Mix(t.Accent, t.Window, 0.55)
 	}
 	kx := s.knobX()
-	p.FillRound(gfx.Rect{X: track.X, Y: track.Y, W: kx - track.X, H: 4}, 2, accent)
+	fill := gfx.Rect{X: track.X, Y: track.Y, W: kx - track.X, H: 4} // from Min to the knob
+	if s.rtl() {
+		fill = gfx.Rect{X: kx, Y: track.Y, W: track.X + track.W - kx, H: 4}
+	}
+	p.FillRound(fill, 2, accent)
 	p.FillCircle(kx, cy+1, knobR, t.Shadow.WithAlpha(t.Shadow.A/2))
 	p.FillCircle(kx, cy, knobR, t.Control)
 	p.StrokeCircle(kx, cy, knobR, 1, t.BorderStrong)
@@ -112,7 +128,11 @@ func (s *Slider) valueAt(x float64) float64 {
 	if w <= 0 {
 		return s.Min
 	}
-	return s.Min + clamp((x-knobR)/w, 0, 1)*(s.Max-s.Min)
+	f := clamp((x-knobR)/w, 0, 1)
+	if s.rtl() {
+		f = 1 - f
+	}
+	return s.Min + f*(s.Max-s.Min)
 }
 
 // Event handles an input event for the Slider and reports whether it used it (Widget).
@@ -150,7 +170,7 @@ func (s *Slider) Event(e Event) bool {
 			return false
 		}
 		st := s.keyStep()
-		switch e.Key {
+		switch s.visualKey(e.Key) {
 		case window.KeyRight, window.KeyUp:
 			s.change(s.value + st)
 		case window.KeyLeft, window.KeyDown:

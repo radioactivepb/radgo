@@ -510,3 +510,101 @@ func TestNewStuckServer(t *testing.T) {
 	}
 	n.Close()
 }
+
+// stuckFreedesktop serves GetCapabilities but never replies until the
+// test ends.
+func stuckFreedesktop(t *testing.T) {
+	t.Helper()
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release); bus.Close() }) // release runs first
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Out: "as", Call: func(*dbus.Message, []any) ([]any, error) {
+			<-release
+			return []any{[]string{"body"}}, nil
+		}},
+	}})
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+}
+
+func workingPortal(t *testing.T) {
+	t.Helper()
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	bus.Export(portalPath, portalIface, &dbus.Interface{
+		Methods: map[string]dbus.Method{
+			"AddNotification": {In: "sa{sv}", Call: func(*dbus.Message, []any) ([]any, error) { return nil, nil }},
+		},
+		Props: map[string]dbus.Prop{"version": {Sig: "u", Get: func() any { return uint32(2) }}},
+	})
+	if r, err := bus.RequestName(context.Background(), portalName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+}
+
+// TestNewSetupBoundPerAttempt checks that with a zero CallTimeout and no
+// deadline, a stuck freedesktop server costs one short setup bound (not
+// DefaultCallTimeout) before the portal fallback gets its own (V1).
+func TestNewSetupBoundPerAttempt(t *testing.T) {
+	startBus(t)
+	stuckFreedesktop(t)
+	workingPortal(t)
+	old := setupTimeout
+	setupTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { setupTimeout = old })
+	start := time.Now()
+	n, err := New(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	if n.Backend() != Portal {
+		t.Errorf("backend %v, want portal", n.Backend())
+	}
+	if d := time.Since(start); d > DefaultCallTimeout {
+		t.Errorf("New took %v, more than DefaultCallTimeout", d)
+	}
+}
+
+// TestNewDeadlineCoversFallback checks that a ctx deadline covers all of
+// New, so a stuck first backend leaves the fallback nothing.
+func TestNewDeadlineCoversFallback(t *testing.T) {
+	startBus(t)
+	stuckFreedesktop(t)
+	workingPortal(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	n, err := New(ctx, nil)
+	if err == nil {
+		n.Close()
+		t.Fatal("New succeeded past its ctx deadline")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err %v, want it to wrap DeadlineExceeded", err)
+	}
+}
+
+// TestNewCanceledContextErr checks that New returns ctx.Err() wrapped, as
+// tray.New does (V3).
+func TestNewCanceledContextErr(t *testing.T) {
+	startBus(t)
+	newFakeServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	n, err := New(ctx, nil)
+	if err == nil {
+		n.Close()
+		t.Fatal("New with a canceled context succeeded")
+	}
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnavailable) {
+		t.Errorf("err %v, want context.Canceled and not ErrUnavailable", err)
+	}
+}

@@ -62,10 +62,11 @@ type node struct {
 // registration calls on the session bus; cancel it or give it a
 // deadline to stop a missing or stuck watcher from blocking New. When
 // ctx has no deadline, such as context.Background(), New still stops
-// after 5 seconds, as dbus.DialContext does with
-// its default, so a watcher that accepts the registration but never
+// after 5 seconds, so a watcher that accepts the registration but never
 // replies cannot hang it; a deadline on ctx replaces that bound,
-// longer or shorter. The bound covers the whole of New.
+// longer or shorter. The bound covers the whole of New, including the
+// dial of the session bus, which ctx also cancels. If ctx is canceled or
+// expires, New returns an error wrapping ctx.Err(), not ErrUnavailable.
 func New(ctx context.Context, o *Options) (*Tray, error) {
 	if o == nil {
 		o = &Options{}
@@ -75,8 +76,14 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 		ctx, cancel = context.WithTimeout(ctx, defaultSetupTimeout)
 		defer cancel()
 	}
-	bus, err := dbus.SessionClient()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("tray: %w", err)
+	}
+	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("tray: %w", cerr)
+		}
 		return nil, ErrUnavailable
 	}
 	t := &Tray{bus: bus, o: *o}

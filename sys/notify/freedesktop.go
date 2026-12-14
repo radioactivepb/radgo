@@ -21,26 +21,33 @@ const (
 	fdIface = "org.freedesktop.Notifications"
 )
 
+// open tries the backends; see New for the bounds. Each attempt gets its
+// own ctx from attempt.
 func open(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
+	try := func(f func(context.Context, Options, func(Event)) (backend, Backend, error)) (backend, Backend, error) {
+		actx, cancel := attempt(ctx, o)
+		defer cancel()
+		return f(actx, o, emit)
+	}
 	switch o.Backend {
 	case Freedesktop:
-		return openFreedesktop(ctx, o, emit)
+		return try(openFreedesktop)
 	case Portal:
-		return openPortal(ctx, o, emit)
+		return try(openPortal)
 	case "":
 	default:
 		return nil, "", ErrUnavailable
 	}
 	if sandboxed() {
-		if b, kind, err := openPortal(ctx, o, emit); err == nil {
+		if b, kind, err := try(openPortal); err == nil {
 			return b, kind, nil
 		}
 	}
-	b, kind, err := openFreedesktop(ctx, o, emit)
+	b, kind, err := try(openFreedesktop)
 	if err == nil {
 		return b, kind, nil
 	}
-	if b, kind, err2 := openPortal(ctx, o, emit); err2 == nil {
+	if b, kind, err2 := try(openPortal); err2 == nil {
 		return b, kind, nil
 	}
 	return nil, "", err
@@ -68,7 +75,7 @@ type freedesktop struct {
 }
 
 func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
-	bus, err := dbus.SessionClient()
+	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}

@@ -3,6 +3,7 @@ package varstore
 import (
 	"encoding/binary"
 	"errors"
+	"sync"
 	"testing"
 )
 
@@ -184,6 +185,9 @@ func TestParseHostile(t *testing.T) {
 		{"data count past end", hdr(8, 0xFFFF, 0, 0, 0, 0), ErrMalformed},
 		{"data offset past end", hdr(8, 1, 0xFF, 0xFF, 0xFF, 0xF0, 0, 0, 0, 0), ErrMalformed},
 		{"data offset negative on 386", hdr(8, 1, 0x80, 0, 0, 0, 0, 0, 0, 0), ErrMalformed},
+		// No data count: HarfBuzz's minimum store is 8 bytes.
+		{"6 bytes", hdr(0, 0)[:6], ErrMalformed},
+		{"7 bytes", hdr(0, 0)[:7], ErrMalformed},
 	} {
 		if _, err := Parse(tc.b); !errors.Is(err, tc.want) {
 			t.Errorf("%s: err %v, want %v", tc.name, err, tc.want)
@@ -280,5 +284,168 @@ func TestInstanceMemo(t *testing.T) {
 	var nilIn *Instance
 	if NewInstance(nil, nil) != nil || nilIn.DeltaIndex(0) != 0 {
 		t.Error("a nil Instance has deltas")
+	}
+}
+
+// aliasStore builds the review's hostile store (PR #163 review, finding
+// 1): n data offsets, one region (peak +1), and item data naming that
+// region k times with one row of deltas 1 but claiming rows items. With
+// overlap, the n offsets step one byte apart through a run of 0xFF bytes
+// (every count 65,535) instead of all pointing at the same item.
+func aliasStore(n, k, rows int, overlap bool) []byte {
+	be := binary.BigEndian
+	regionOff := 8 + 4*n
+	dataOff := regionOff + 10
+	b := be.AppendUint16(nil, 1)
+	b = be.AppendUint32(b, uint32(regionOff))
+	b = be.AppendUint16(b, uint16(n))
+	for i := range n {
+		off := dataOff
+		if overlap {
+			off += i
+		}
+		b = be.AppendUint32(b, uint32(off))
+	}
+	b = be.AppendUint16(b, 1) // axes
+	b = be.AppendUint16(b, 1) // regions
+	b = be.AppendUint16(b, 0)
+	b = be.AppendUint16(b, 0x4000)
+	b = be.AppendUint16(b, 0x4000)
+	if overlap {
+		// Enough 0xFF bytes for one 65,535-region long row per offset.
+		run := make([]byte, n+6+2*65535+4*0x7FFF+2*(65535-0x7FFF))
+		for i := range run {
+			run[i] = 0xFF
+		}
+		return append(b, run...)
+	}
+	b = be.AppendUint16(b, uint16(rows))
+	b = be.AppendUint16(b, 0) // no words
+	b = be.AppendUint16(b, uint16(k))
+	for range k {
+		b = be.AppendUint16(b, 0)
+	}
+	for range k {
+		b = append(b, 1)
+	}
+	return b
+}
+
+// TestInstanceAliasedItems checks the review's stores: 65,535 data
+// offsets that all name one 65,535-region item (5.7 s of work before the
+// fix) or that overlap in a run of 0xFF bytes cost far more than
+// HarfBuzz's sanitizer allows, so the Instance has no deltas; a store
+// within the budget computes each remembered row once, and the work is
+// counted, not timed.
+func TestInstanceAliasedItems(t *testing.T) {
+	for _, overlap := range []bool{false, true} {
+		b := aliasStore(65535, 65535, 1, overlap)
+		s, err := Parse(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.cost <= budgetPerByte*len(b) {
+			t.Fatalf("overlap %v: cost %d within budget %d", overlap, s.cost, budgetPerByte*len(b))
+		}
+		in := NewInstance(s, []int16{0x4000})
+		if in != nil {
+			t.Fatalf("overlap %v: store over budget has an Instance", overlap)
+		}
+		for outer := range 65535 {
+			if d := in.Delta(outer, 0); d != 0 {
+				t.Fatalf("overlap %v: delta %v", overlap, d)
+			}
+		}
+	}
+
+	// 64 offsets naming one 65,535-region item fit in the budget (each is
+	// charged): every outer is computed once, however often and from
+	// however many goroutines it is asked for.
+	b := aliasStore(64, 65535, 1, false)
+	s, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := NewInstance(s, []int16{0x4000})
+	if in == nil {
+		t.Fatal("store within budget has no Instance")
+	}
+	budget := in.budget
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 4 {
+				for outer := range 64 {
+					if d := in.Delta(outer, 0); d != 65535 {
+						t.Errorf("outer %d: delta %v", outer, d)
+						return
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if in.computed != 64 || len(in.memo) != 64 || budget-in.budget != 64*65535 {
+		t.Errorf("%d computations, %d remembered, %d steps; want 64, 64, %d", in.computed, len(in.memo), budget-in.budget, 64*65535)
+	}
+}
+
+// TestInstanceAbsentRows checks the review's 475-byte store (PR #163
+// review, finding 2): 64 offsets naming one 65-region item that claims
+// 65,535 rows but holds one. Before the fix every (outer, inner) was
+// remembered, 4,194,240 entries; now only rows that exist are.
+func TestInstanceAbsentRows(t *testing.T) {
+	b := aliasStore(64, memoRegions+1, 65535, false)
+	if len(b) != 475 {
+		t.Fatalf("store of %d bytes, want the review's 475", len(b))
+	}
+	s, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := NewInstance(s, []int16{0x4000})
+	inners := 65536
+	if testing.Short() {
+		inners = 1024
+	}
+	for outer := range 64 {
+		for inner := range inners {
+			want := float32(0)
+			if inner == 0 {
+				want = memoRegions + 1
+			}
+			if d := in.Delta(outer, inner); d != want {
+				t.Fatalf("(%d, %d): delta %v, want %v", outer, inner, d, want)
+			}
+		}
+	}
+	if in.computed != 64 || len(in.memo) != 64 {
+		t.Errorf("%d computations, %d remembered; want 64", in.computed, len(in.memo))
+	}
+}
+
+// TestInstanceBudgetSpent checks the documented behaviour once an
+// Instance's own budget is spent: many-region items not yet computed
+// have no delta and are not remembered, and remembered ones keep theirs.
+func TestInstanceBudgetSpent(t *testing.T) {
+	s, err := Parse(aliasStore(2, 65535, 1, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := NewInstance(s, []int16{0x4000})
+	if d := in.Delta(0, 0); d != 65535 {
+		t.Fatalf("delta %v", d)
+	}
+	in.budget = 65534
+	if d := in.Delta(1, 0); d != 0 {
+		t.Errorf("delta %v after the budget is spent, want 0", d)
+	}
+	if d := in.Delta(0, 0); d != 65535 {
+		t.Errorf("remembered delta %v, want 65535", d)
+	}
+	if in.computed != 1 || len(in.memo) != 1 || in.budget != 0 {
+		t.Errorf("%d computations, %d remembered, budget %d; want 1, 1, 0", in.computed, len(in.memo), in.budget)
 	}
 }

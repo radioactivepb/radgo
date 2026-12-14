@@ -85,6 +85,8 @@ type Store struct {
 	regionCount int
 	regions     data   // regionCount records of axisCount (start, peak, end)
 	items       []data // each ItemVariationData
+	size        int    // bytes from the store's start to the end of its table
+	cost        int    // what HarfBuzz's sanitizer charges the store; see Instance
 }
 
 // Parse parses an ItemVariationStore that starts at b[0]. The error
@@ -112,14 +114,65 @@ func Parse(b []byte) (*Store, error) {
 		return nil, fmt.Errorf("%w: ItemVariationData", ErrMalformed)
 	}
 	v.items = make([]data, n)
+	v.size = len(d)
+	v.cost = 8 + 4*n + 4 + len(v.regions)
 	for i := range v.items {
 		it := d.from(int(d.u32(8 + 4*i)))
 		if len(it) < 6 {
 			return nil, fmt.Errorf("%w: ItemVariationData", ErrMalformed)
 		}
 		v.items[i] = it
+		if c := itemCost(it); c > maxCost-v.cost { // compare first: int is 32-bit on 386
+			v.cost = maxCost
+		} else {
+			v.cost += c
+		}
 	}
 	return v, nil
+}
+
+// maxCost caps Store.cost, so that the sum cannot overflow int on
+// 32-bit platforms; it is HarfBuzz's HB_SANITIZE_MAX_OPS_MAX.
+const maxCost = 0x3FFFFFFF
+
+// itemCost is the bytes of ItemVariationData it that HarfBuzz's
+// sanitizer charges (VarData::sanitize: header, region indexes, rows),
+// counting only the rows that are present: at least the region steps
+// needed to compute every delta it holds once. Each item is charged
+// however many offsets point at it, as HarfBuzz does.
+func itemCost(it data) int {
+	k := int(it.u16(4))
+	c := 6 + min(2*k, len(it)-6)
+	if n := rowCount(it, k); n > 0 {
+		c += n * rowSize(it, k)
+	}
+	return c
+}
+
+// rowSize is the size of a row of ItemVariationData it, which names k
+// regions; 0 when the word count is invalid.
+func rowSize(it data, k int) int {
+	words := int(it.u16(2))
+	long := words&0x8000 != 0
+	words &= 0x7FFF
+	if words > k {
+		return 0
+	}
+	if long {
+		return 4*words + 2*(k-words)
+	}
+	return 2*words + (k - words)
+}
+
+// rowCount is the number of rows of ItemVariationData it (which names k
+// regions) that are both claimed by its item count and present in the
+// data; 0 when its rows cannot be read.
+func rowCount(it data, k int) int {
+	size := rowSize(it, k)
+	if k <= 0 || size == 0 || len(it) < 6+2*k {
+		return 0
+	}
+	return min(int(it.u16(0)), (len(it)-6-2*k)/size)
 }
 
 // NumRegions returns the number of variation regions, the length of the
@@ -256,29 +309,60 @@ func (v *Store) DeltaIndex(idx uint32, sc []float32) float32 {
 // from every glyph and paint.
 const memoRegions = 64
 
-// Instance is a Store evaluated at one instance's region scalars. It
-// remembers the deltas of items with more than memoRegions regions, so
-// that, however often they are asked for, the work of computing them is
-// bounded by the store's size: each such row holds at least that many
-// bytes, and so is the memo's memory. Smaller items cost at most
-// memoRegions steps each. It is safe
-// for concurrent use. A nil *Instance has no deltas.
+// Work limits of an Instance, in region steps (one multiply-add), as
+// HarfBuzz's sanitizer limits its work (hb-sanitize.hh, HarfBuzz 15.0.0:
+// HB_SANITIZE_MAX_OPS_FACTOR, _MIN): 64 per byte from the store's start
+// to the end of its table, at least 16,384.
+const (
+	budgetPerByte = 64
+	minBudget     = 16384
+)
+
+// Instance is a Store evaluated at one instance's region scalars. It is
+// safe for concurrent use. A nil *Instance has no deltas.
+//
+// Hostile stores: an item with more than memoRegions regions has its
+// delta computed once per row and remembered; smaller items cost at most
+// memoRegions steps a delta. The work of the remembered computations is
+// bounded by a budget of 64 region steps per store byte (at least
+// 16,384), and so is the memo (one entry per computation, each at least
+// memoRegions+1 steps):
+//
+//   - A store whose items, charged as HarfBuzz's sanitizer charges them
+//     (header, region indexes and present rows, once per data offset even
+//     when several offsets point at the same bytes), exceed the budget has
+//     no deltas at all: NewInstance returns nil. HarfBuzz rejects such a
+//     store when it sanitizes the table, and then varies nothing either.
+//     Since a row of k regions holds at least k bytes, a store within the
+//     budget cannot ask for more remembered work than the budget.
+//   - Each remembered computation is also charged to the Instance's own
+//     budget as it is done; should that ever be spent, the many-region
+//     items not yet computed have no delta (0), as a missing item does.
+//
+// Rows an item claims but does not hold have no delta and are not
+// remembered.
 type Instance struct {
 	s  *Store
 	sc []float32
 
 	mu       sync.Mutex
 	memo     map[uint32]float32
-	computed int // memoized items computed; for tests
+	budget   int // region steps left for remembered computations
+	computed int // remembered computations done; for tests
 }
 
 // NewInstance returns s evaluated at the normalized coordinates coords
-// (as Scalars takes them), or nil when s is nil.
+// (as Scalars takes them). It returns nil, an Instance with no deltas,
+// when s is nil or costs more than the work budget (see Instance).
 func NewInstance(s *Store, coords []int16) *Instance {
 	if s == nil {
 		return nil
 	}
-	return &Instance{s: s, sc: s.Scalars(coords)}
+	budget := min(max(budgetPerByte*min(s.size, maxCost/budgetPerByte), minBudget), maxCost)
+	if s.cost > budget {
+		return nil
+	}
+	return &Instance{s: s, sc: s.Scalars(coords), budget: budget}
 }
 
 // Delta returns the delta of item (outer, inner), as Store.Delta does.
@@ -286,10 +370,12 @@ func (in *Instance) Delta(outer, inner int) float32 {
 	if in == nil {
 		return 0
 	}
-	// Only items that exist are remembered, so the memo holds at most one
-	// entry per row of the store.
-	if _, k := in.s.DataRegions(outer); k <= memoRegions || inner < 0 || inner >= int(in.s.items[outer].u16(0)) {
+	_, k := in.s.DataRegions(outer)
+	if k <= memoRegions {
 		return in.s.Delta(outer, inner, in.sc)
+	}
+	if inner < 0 || inner >= rowCount(in.s.items[outer], k) {
+		return 0 // a row that is not there: no delta, not remembered
 	}
 	// outer and inner are below 65,536: both counts are 16-bit.
 	key := uint32(outer)<<16 | uint32(inner)
@@ -298,6 +384,11 @@ func (in *Instance) Delta(outer, inner int) float32 {
 	if d, ok := in.memo[key]; ok {
 		return d
 	}
+	if k > in.budget {
+		in.budget = 0
+		return 0
+	}
+	in.budget -= k
 	if in.memo == nil {
 		in.memo = map[uint32]float32{}
 	}

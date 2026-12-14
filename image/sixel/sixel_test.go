@@ -103,3 +103,25 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+func TestDecodeRepeatColumnOverflow(t *testing.T) {
+	// On 32-bit platforms the column used to overflow int and panic.
+	data := "#1~" + strings.Repeat("!9999999?", 300) + "~"
+	img := Decode([]byte(data), 0)
+	if img == nil || img.Bounds().Dx() <= 0 {
+		t.Fatalf("got %v", img)
+	}
+}
+
+func TestHLSOutOfRangeClamped(t *testing.T) {
+	for _, c := range [][3]int{{0, 1000, 0}, {0, 50, 1000}, {120, 100, 100}, {0, 200, 50}, {0, -50, 50}} {
+		r, g, b := hls(c[0], c[1], c[2])
+		r2, g2, b2 := hls(c[0], min(max(c[1], 0), 100), min(max(c[2], 0), 100))
+		if r != r2 || g != g2 || b != b2 {
+			t.Errorf("hls%v = %d %d %d, want clamped %d %d %d", c, r, g, b, r2, g2, b2)
+		}
+	}
+	if r, g, b := hls(0, 1000, 0); r != 255 || g != 255 || b != 255 {
+		t.Errorf("lum 1000 = %d %d %d", r, g, b)
+	}
+}

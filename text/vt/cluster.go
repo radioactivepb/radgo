@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/unicode/norm"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
 )
 
 // A cell holds one rune, or a grapheme cluster: a base character followed

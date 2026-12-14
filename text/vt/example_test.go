@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/text/vt"
+	"git.radon.win/radon/radlib-go/v2/text/vt"
 )
 
 // Feed a screen what a program writes and read back its first line.

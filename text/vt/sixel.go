@@ -3,7 +3,7 @@ package vt
 import (
 	"bytes"
 
-	"git.radon.win/radon/radlib-go/image/sixel"
+	"git.radon.win/radon/radlib-go/v2/image/sixel"
 )
 
 // dcs handles a DCS string: DECRQSS (DCS $ q) and sixel (final 'q').

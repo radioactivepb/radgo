@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	uw "git.radon.win/radon/radlib-go/unicode/width"
+	uw "git.radon.win/radon/radlib-go/v2/unicode/width"
 )
 
 const (

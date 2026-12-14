@@ -525,6 +525,11 @@ func TestCloseWithPartiallyReadMessage(t *testing.T) {
 	if !errors.As(err, &ce) || ce.Code != 1000 {
 		t.Fatalf("rerr %v", err)
 	}
+	// Close discarded the rest of the message: the reader must not report
+	// a clean end of message.
+	if _, err := r.Read(make([]byte, 1)); err != ErrClosed {
+		t.Fatalf("Read after Close cut the message: %v, want ErrClosed", err)
+	}
 }
 
 // Close from another goroutine while ReadMessage is in the middle of a

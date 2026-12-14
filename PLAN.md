@@ -57,8 +57,17 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   byte. Also: GFM `www.` autolinks were quadratic in a text of many of them. Branch fix/209-markdown-node-budget.
 - #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or
   phantom-point advances, MVAR metrics, avar 2, Style from wght/ital/slnt; new `Font.AdvanceWidth` and
-  `Font.NormalizedCoords`. Behaviour change: CFF2 instances now vary Metrics and Style too; doc/pdf `AddFont` refuses a
-  non-default instance (ErrUnsupported). Branch takeover/162-sfnt-variations (PR #162).
+  `Font.NormalizedCoords`. Branch takeover/162-sfnt-variations (PR #162). Behaviour changes against v1.1:
+  - a TrueType font's `Instance` used to draw and measure as the default instance; it now varies outlines, advances
+    and side bearings;
+  - CFF2 instances get the new coordinate pipeline (float32 normalization, HarfBuzz segment-map rules, avar 2 deltas,
+    avar applied even when its axis count differs from fvar's), so their outlines and advances can move slightly,
+    and they now vary Metrics and Style too;
+  - `GlyphAdvance`'s lsb varies at an instance (HVAR lsb map, or the TrueType outline's xMin, which costs a glyph
+    load); `AdvanceWidth` gives the advance alone;
+  - a region axis with coordinate 0 and an invalid (start, peak, end) now scales by 0, as in HarfBuzz (was 1);
+  - a glyf outline whose points overflow float32 (nested 2x2 transforms) is now ErrMalformed, as CFF already was;
+  - doc/pdf `AddFont` refuses a non-default instance (ErrUnsupported).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

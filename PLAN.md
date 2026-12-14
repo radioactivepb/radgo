@@ -27,6 +27,11 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.
 - platform/wayland wl_touch (#30, PR #44 from RadTerm): `Seat.GetTouch` and `Touch` (down, up, motion, frame, cancel; v6 shape and orientation); `Touch.Release` drops events still on their way; a short event calls no handler. Wire-tested only; package window does not use touch yet.
 - Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+- Right-to-left mirroring, third slice (#27, branch feat/27-rtl-slice3): List rows, Table columns (resize by the left edge, sort arrow left), Tree indent/arrow/keys, Slider (Min at the right, Left raises), Calendar/DatePicker follow the layout direction instead of the locale, toasts pinned by test; new `widget.DirectionalIcon`, `Painter.Direction`, `icon.Back`/`icon.Forward`, and `icon.Undo`/`icon.Redo` mirror in RTL. LTR output byte-identical to main.
+  Behaviour change (release notes; Josh asked to confirm): Calendar and DatePicker now mirror by layout direction,
+  not by locale (since v1.0.0 an ar/he locale mirrored the grid in an LTR layout; an en Calendar in an RTL layout
+  now mirrors). To keep the old look: `root.SetDirection(widget.LocaleDirection(root.Locale()))`. `icon.Undo`/`Redo`
+  now swap in RTL layouts (v1.1 said icons are never flipped).
 - Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
   marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
   time in the mono face, cached by content and only for the lines in view; tabs are expanded to real tab stops for
@@ -61,6 +66,20 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   Help menu gets the help search. Shortcuts are shown as key equivalents (keypad keys excepted) but reach the focused
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
+- Inline images (#108, remainder of #92, `feat/108-inline-images`): `text.Style.Inline` (`text.Inline` box: Width,
+  Height, Descent) lays a span out as one U+FFFC character (`text.ObjectReplacement`) of the box's width: neutral for
+  bidi, break opportunity on both sides, never split, the line grows to hold it; `RichLayout.InlineRect` and
+  `SpanStart`. `widget.Span.Image` (`widget.InlineImage`: Image, Src, Width, Height, Descent) shows a picture in a
+  RichText on the baseline, scaled down to the paragraph's width; carets, hit tests and selection treat it as one
+  character, copying gives its alternative text (the span's Text), screen readers get an image node (or a link node
+  when linked). Markdown `![alt](src)` inside text becomes such a span; DocView loads it through `LoadImage` /
+  `LoadImageAsync` (nothing is fetched by default; without a loader the alternative text links to src, as before).
+  PDF export draws the pictures. Not done: HTMLBlocks still breaks a paragraph at `<img>`. A picture is shown at
+  most `widget.MaxInlineImageSide` (8192 px) on a side; `Descent` is clamped to [-Height, Height].
+  Behaviour change (release notes): `MarkdownBlocks` gives an inline image span no `Muted` style and no `Link` of its
+  own (v1.1: muted alt text linked to the image); its `Link` is the link around the image, if any, so
+  `[![a](i.png)](href)` now links to href. DocView still links alt text to the image while no picture is shown; apps
+  building their own RichText from `MarkdownBlocks` get unlinked alt text unless they set a loader.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
 - Wayland cursor images (#35; PR #46, `takeover/46-xcursor`), Linux: `NewShmImage` copies an `*image.RGBA` into a wl_shm buffer of its own; `Pointer.SetCursorImage` shows it as the cursor with buffer scale and hotspot (refuses a size not a multiple of the scale). With radlib `image/xcursor` this is the XCursor theme fallback for compositors without cursor-shape-v1. Wire-tested only.
 - AT-SPI and IBus peer-uid checks (#107, #80 follow-up, `fix/107-atspi-peer-uid`): the accessibility bus is refused
@@ -944,7 +963,8 @@ also needs a Windows sys/portal stand-in before it builds for Windows.
 ### Later
 - Mirror layouts (rows, forms, tabs) for right-to-left locales: core
   merged (59fe84d); second slice on feat/27-rtl-mirroring (see v1.2.0);
-  List/Table/Tree, Slider, Calendar and toasts are still listed on #27.
+  List/Table/Tree, Slider, Calendar and toasts in the third slice
+  (feat/27-rtl-slice3); sign placement by locale is still open on #27.
 - Other platforms if wanted.
 
 ## Reviewer notes: v0.2.2 (2026-12-08, US Central time)

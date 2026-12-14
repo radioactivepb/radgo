@@ -96,33 +96,41 @@ type DocView struct {
 	OnLink func(target any)
 	// OnTask is called when the user ticks or unticks a task item's box.
 	OnTask func(item *Block, checked bool)
-	// LoadImage returns the picture for an image block's source; nil, or
-	// a nil result, shows the alternative text instead.
+	// LoadImage returns the picture for an image block's source, or for
+	// the Src of an inline image (Span.Image) that has no picture yet;
+	// nil, or a nil result, shows the alternative text instead. An
+	// inline image's alternative text links to its Src when the span
+	// has no Link of its own, so the picture can still be opened.
+	// Each paragraph keeps its own full-size copy of an inline picture,
+	// so return pictures near the size they are shown at.
 	LoadImage func(src any) image.Image
 	// LoadImageAsync, if set, loads pictures in the background. For an
-	// image block that LoadImage does not answer (LoadImage is nil or
-	// returns nil), the view shows the alternative text and calls
-	// LoadImageAsync on the UI goroutine with a context, the source and
-	// a done function. The loader must not block: it starts the work
-	// (in a goroutine, say) and calls done once with the picture, or
-	// with nil to keep the alternative text. done may be called from
-	// any goroutine, also before LoadImageAsync returns; calls after the
-	// first are ignored. The picture replaces the alternative text at
-	// the root's next frame, through Root.Post, without rebuilding any
-	// other block, so selections and layout elsewhere are kept. A
-	// picture that arrives before the view is in a window is shown once
-	// it is. Rebuild calls the loader again for every image, so a loader
+	// image block or inline image that LoadImage does not answer
+	// (LoadImage is nil or returns nil), the view shows the alternative
+	// text and calls LoadImageAsync on the UI goroutine with a context,
+	// the source and a done function. The loader must not block: it
+	// starts the work (in a goroutine, say) and calls done once with
+	// the picture, or with nil to keep the alternative text. done may be
+	// called from any goroutine, also before LoadImageAsync returns;
+	// calls after the first are ignored. The picture replaces the
+	// alternative text at the root's next frame, through Root.Post,
+	// without rebuilding any other block, so selections and layout
+	// elsewhere are kept (an inline picture lays out its own paragraph
+	// again and clears that paragraph's selection). A picture that
+	// arrives before the view is in a window is shown once it is.
+	// Rebuild calls the loader again for every image, so a loader
 	// should cache what it fetched.
 	//
-	// ctx is cancelled when the image block's widget leaves the
-	// document: when SetBlocks or Rebuild replaces or removes the block
-	// (SetBlocks keeps the widget, and the load, of a block equal to
-	// the one shown before). A loader should then stop fetching; done
-	// may still be called and is ignored. Taking the view out of its
-	// window does not cancel, as the view may be shown again and the
-	// picture is shown when it is: to stop every load of a view that is
-	// thrown away, call SetBlocks(nil). ctx is also cancelled once done
-	// has been called, to release it.
+	// ctx is cancelled when the image block's widget, or the paragraph
+	// holding the inline image, leaves the document: when SetBlocks or
+	// Rebuild replaces or removes the block (SetBlocks keeps the widget,
+	// and the load, of a block equal to the one shown before). A loader
+	// should then stop fetching; done may still be called and is
+	// ignored. Taking the view out of its window does not cancel, as
+	// the view may be shown again and the picture is shown when it is:
+	// to stop every load of a view that is thrown away, call
+	// SetBlocks(nil). ctx is also cancelled once done has been called,
+	// to release it.
 	LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
 	// Highlight, if set, colours a code block: it returns the code as
 	// spans (Mono style is applied to spans without a style).
@@ -137,12 +145,12 @@ type DocView struct {
 	taskEdit func(item *Block, checked bool)
 
 	blocks []Block
-	top    []docTop        // one per top-level block
-	heads  TypeScale       // the type scale headings were built with
-	built  []*docBuilt     // every block with a widget, outermost first
-	kinds  []BlockKind     // the kinds of the children, for spacing
-	cur    []*docBuilt     // collects d.built while building one block
-	slots  []*docImageSlot // collects docTop.slots while building one block
+	top    []docTop    // one per top-level block
+	heads  TypeScale   // the type scale headings were built with
+	built  []*docBuilt // every block with a widget, outermost first
+	kinds  []BlockKind // the kinds of the children, for spacing
+	cur    []*docBuilt // collects d.built while building one block
+	slots  []*docLoad  // collects docTop.slots while building one block
 }
 
 // docBuilt ties a block to its widget. Widgets that act on their block
@@ -159,7 +167,7 @@ type docTop struct {
 	b     *Block
 	w     Widget
 	built []*docBuilt
-	slots []*docImageSlot // the async images in w, cancelled when w is dropped
+	slots []*docLoad // the async images in w, cancelled when w is dropped
 }
 
 // NewDocView returns a view of blocks.
@@ -244,11 +252,11 @@ func (d *DocView) buildTop(b *Block) docTop {
 // finish shows the top-level widgets of top, cancelling the image
 // loads of old widgets that top does not keep.
 func (d *DocView) finish(top []docTop) {
-	var keep map[*docImageSlot]bool
+	var keep map[*docLoad]bool
 	for _, t := range d.top {
 		for _, s := range t.slots {
 			if keep == nil {
-				keep = map[*docImageSlot]bool{}
+				keep = map[*docLoad]bool{}
 				for _, nt := range top {
 					for _, ns := range nt.slots {
 						keep[ns] = true
@@ -320,7 +328,7 @@ func blockSame(a, b *Block) bool {
 		if x.Text != y.Text || x.Style != y.Style || x.Size != y.Size || x.Scale != y.Scale ||
 			x.Color != y.Color || x.Muted != y.Muted || x.Background != y.Background ||
 			x.Underline != y.Underline || x.Strikethrough != y.Strikethrough || x.Position != y.Position ||
-			!anySame(x.Link, y.Link) {
+			!anySame(x.Link, y.Link) || !inlineSame(x.Image, y.Image) {
 			return false
 		}
 	}
@@ -347,6 +355,15 @@ func blockSame(a, b *Block) bool {
 	return anySame(a.Image, b.Image) && anySame(a.Link, b.Link)
 }
 
+// inlineSame reports whether two inline images show the same thing.
+func inlineSame(a, b *InlineImage) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Width == b.Width && a.Height == b.Height && a.Descent == b.Descent &&
+		anySame(a.Src, b.Src) && anySame(a.Image, b.Image)
+}
+
 func anySame(a, b any) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -370,13 +387,94 @@ func pairBlocks(a, b *Block, m map[*Block]*Block) {
 
 func (d *DocView) rich(spans []Span) *RichText {
 	t := NewRichText(spans...)
+	d.setupRich(t)
+	return t
+}
+
+func (d *DocView) setupRich(t *RichText) {
 	t.Selectable = true
 	t.OnLink = func(target any) {
 		if d.OnLink != nil {
 			d.OnLink(target)
 		}
 	}
+}
+
+// para returns a paragraph of spans whose inline images are loaded
+// through LoadImage and LoadImageAsync.
+func (d *DocView) para(spans []Span) *RichText {
+	spans, waiting := d.inlineImages(spans)
+	t := d.rich(spans)
+	var loads []*docLoad
+	for _, i := range waiting {
+		orig := spans[i]
+		spans[i].Link = waitingLink(orig.Link, orig.Image.Src) // the alternative text until the picture comes
+		loads = append(loads, d.startLoad(orig.Image.Src, func() bool { return t.Root() != nil }, func(img image.Image) {
+			im := *orig.Image
+			im.Image = img
+			sp := orig
+			sp.Image = &im
+			t.spans[i] = sp
+			t.SetSpans(t.spans...) // the text changed: the selection goes
+		}))
+	}
+	// The paragraph stays a plain *RichText in the tree, so exporters
+	// and apps that look for one (pdfexport's links and page breaks)
+	// find it; the hook posts pictures that came before it was in a
+	// window.
+	t.onAttach = func() {
+		for _, l := range loads {
+			l.attached(t.Root())
+		}
+	}
 	return t
+}
+
+// waitingLink is the link of an inline image's alternative text while
+// its picture is not shown: the span's own link, or else the picture's
+// address, so the picture can still be opened.
+func waitingLink(link, src any) any {
+	if link == nil {
+		return src
+	}
+	return link
+}
+
+// inlineImages resolves the inline images of spans through LoadImage.
+// It returns spans itself when there are none to resolve, otherwise a
+// copy, and the indexes of the images still waiting for a picture that
+// LoadImageAsync should load. An image with no picture shows its
+// alternative text, linked to its address when it has no link of its
+// own.
+func (d *DocView) inlineImages(spans []Span) ([]Span, []int) {
+	var out []Span
+	var waiting []int
+	for i := range spans {
+		s := &spans[i]
+		if s.Image == nil || s.Image.Image != nil || s.Image.Src == nil {
+			continue
+		}
+		if out == nil {
+			out = append([]Span(nil), spans...)
+		}
+		if d.LoadImage != nil {
+			if img := d.LoadImage(s.Image.Src); img != nil {
+				im := *s.Image
+				im.Image = img
+				out[i].Image = &im
+				continue
+			}
+		}
+		if d.LoadImageAsync != nil {
+			waiting = append(waiting, i)
+		} else {
+			out[i].Link = waitingLink(s.Link, s.Image.Src)
+		}
+	}
+	if out == nil {
+		return spans, nil
+	}
+	return out, waiting
 }
 
 // typeScale returns the theme's type scale, or the default before the
@@ -391,7 +489,7 @@ func (d *DocView) typeScale() TypeScale {
 func (d *DocView) buildDefault(b *Block) Widget {
 	switch b.Kind {
 	case BlockParagraph:
-		return d.rich(b.Spans)
+		return d.para(b.Spans)
 	case BlockHeading:
 		lv := min(max(b.Level, 1), 6)
 		d.heads = d.typeScale()
@@ -414,7 +512,7 @@ func (d *DocView) buildDefault(b *Block) Widget {
 			}
 			spans[i] = s
 		}
-		t := d.rich(spans)
+		t := d.para(spans)
 		t.HeadingLevel = lv
 		if lv <= 2 {
 			return newDocBox(docUnderline, t)
@@ -628,85 +726,108 @@ func (im *docLinkImage) AccessRequest(key int, r a11y.Request) bool {
 // when it comes. alt and link are kept for the picture; the slot keeps
 // no *Block, as SetBlocks may hand out a new slice.
 func (d *DocView) asyncImage(src any, alt string, link any, w Widget) Widget {
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &docImageSlot{d: d, alt: alt, link: link, cancel: cancel}
+	s := &docImageSlot{d: d, alt: alt, link: link}
 	s.Axis = Vertical
 	s.SetChildren(w)
-	d.slots = append(d.slots, s)
-	d.LoadImageAsync(ctx, src, s.done)
+	s.load = d.startLoad(src, func() bool { return s.Root() != nil }, func(img image.Image) {
+		s.SetChildren(s.d.imageWidget(s.alt, s.link, img))
+	})
 	return s
+}
+
+// startLoad asks LoadImageAsync for the picture of src and returns the
+// load, which the block being built owns: it is cancelled when that
+// block's widget leaves the document. inWindow and show run on the UI
+// goroutine: show puts the picture in place once inWindow reports the
+// widget is in a window.
+func (d *DocView) startLoad(src any, inWindow func() bool, show func(image.Image)) *docLoad {
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &docLoad{cancel: cancel, inWindow: inWindow, show: show}
+	d.slots = append(d.slots, l)
+	d.LoadImageAsync(ctx, src, l.done)
+	return l
 }
 
 // docImageSlot holds an image block loaded by LoadImageAsync: the
 // alternative text until the picture comes, then the picture.
 type docImageSlot struct {
 	Flex
-	d      *DocView
-	alt    string             // the picture's accessible name; read on the UI goroutine only
-	link   any                // the block's Link; read on the UI goroutine only
-	cancel context.CancelFunc // cancels the loader's context; safe from any goroutine
+	d    *DocView
+	alt  string // the picture's accessible name; read on the UI goroutine only
+	link any    // the block's Link; read on the UI goroutine only
+	load *docLoad
+}
+
+// Attached posts a picture that came before the slot was in a window.
+func (s *docImageSlot) Attached() { s.load.attached(s.Root()) }
+
+// docLoad is one picture being loaded by LoadImageAsync, for an image
+// block or an inline image.
+type docLoad struct {
+	cancel   context.CancelFunc // cancels the loader's context; safe from any goroutine
+	inWindow func() bool        // UI goroutine: the widget showing the picture is in a window
+	show     func(image.Image)  // UI goroutine: puts the picture in place
 
 	mu      sync.Mutex
 	root    *Root // where to post the picture; set on the UI goroutine
 	called  bool  // done was called
 	img     image.Image
 	applied bool // the picture was shown, or there was none
-	dropped bool // the slot left the document; done is ignored
+	dropped bool // the widget left the document; done is ignored
 }
 
-// drop cancels the slot's load when it leaves the document; a later
+// drop cancels the load when its widget leaves the document; a later
 // done is ignored.
-func (s *docImageSlot) drop() {
-	s.mu.Lock()
-	s.dropped = true
-	s.mu.Unlock()
-	s.cancel()
+func (l *docLoad) drop() {
+	l.mu.Lock()
+	l.dropped = true
+	l.mu.Unlock()
+	l.cancel()
 }
 
 // done takes the loader's answer, from any goroutine, and posts it to
-// the UI goroutine if the slot is in a window; otherwise Attached
+// the UI goroutine if the widget is in a window; otherwise attached
 // posts it.
-func (s *docImageSlot) done(img image.Image) {
-	s.mu.Lock()
-	if s.called || s.dropped {
-		s.mu.Unlock()
+func (l *docLoad) done(img image.Image) {
+	l.mu.Lock()
+	if l.called || l.dropped {
+		l.mu.Unlock()
 		return
 	}
-	s.called, s.img = true, img
-	r := s.root
-	s.mu.Unlock()
-	s.cancel()
+	l.called, l.img = true, img
+	r := l.root
+	l.mu.Unlock()
+	l.cancel()
 	if r != nil && img != nil {
-		r.Post(s.apply)
+		r.Post(l.apply)
 	}
 }
 
-// Attached records the root to post to and posts an answer that came
-// before the slot was in a window.
-func (s *docImageSlot) Attached() {
-	r := s.Root()
-	s.mu.Lock()
-	s.root = r
-	pending := s.called && s.img != nil && !s.applied
-	s.mu.Unlock()
+// attached records the root to post to and posts an answer that came
+// before the widget was in a window. It runs on the UI goroutine.
+func (l *docLoad) attached(r *Root) {
+	l.mu.Lock()
+	l.root = r
+	pending := l.called && l.img != nil && !l.applied
+	l.mu.Unlock()
 	if pending && r != nil {
-		r.Post(s.apply)
+		r.Post(l.apply)
 	}
 }
 
 // apply shows the picture; it runs on the UI goroutine.
-func (s *docImageSlot) apply() {
-	if s.Root() == nil {
-		return // replaced or removed since; Attached posts again if it comes back
+func (l *docLoad) apply() {
+	if !l.inWindow() {
+		return // replaced or removed since; attached posts again if it comes back
 	}
-	s.mu.Lock()
-	img, applied := s.img, s.applied
-	s.applied = true
-	s.mu.Unlock()
+	l.mu.Lock()
+	img, applied := l.img, l.applied
+	l.applied = true
+	l.mu.Unlock()
 	if applied || img == nil {
 		return
 	}
-	s.SetChildren(s.d.imageWidget(s.alt, s.link, img))
+	l.show(img)
 }
 
 // expandTabs replaces tabs with spaces to the next multiple of four
@@ -855,7 +976,7 @@ func (d *DocView) table(b *Block) Widget {
 				}
 				spans = sp
 			}
-			t := d.rich(spans)
+			t := d.para(spans)
 			if ci < len(b.Align) {
 				t.Align = b.Align[ci]
 			}

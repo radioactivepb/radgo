@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/intl/plural"
 ```
 
-Package plural selects CLDR plural categories \(UTS \#35 Part 3 "Language Plural Rules"\), cardinal and ordinal, from a number's decimal form, and resolves plural ranges. Data is CLDR 48.2.
+Package plural selects CLDR plural categories (UTS \#35 Part 3 "Language Plural Rules"), cardinal and ordinal, from a number's decimal form, and resolves plural ranges. Data is CLDR 48.2.
 
-A locale CLDR has no plural rules for \("zz", "und", "agq"\) uses en's rules, as Intl.PluralRules resolves it to en\-US; so does a string that is not a locale. Which locales have rules goes by cardinal rules: one with cardinal rules and no ordinal ones \("haw"\) gets root's ordinals, which select Other for every number, as in Intl.PluralRules.
+A locale CLDR has no plural rules for ("zz", "und", "agq") uses en's rules, as Intl.PluralRules resolves it to en\-US; so does a string that is not a locale. Which locales have rules goes by cardinal rules: one with cardinal rules and no ordinal ones ("haw") gets root's ordinals, which select Other for every number, as in Intl.PluralRules.
 
 ### Quick start
 
@@ -22,12 +22,12 @@ for _, n := range []string{"1", "2", "5"} {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Cardinal and Ordinal return the CLDR rules of a locale; SelectString picks the category of a number written in decimal form \(trailing zeros count, so "1.0" is not "one" in English\).
+Cardinal and Ordinal return the CLDR rules of a locale; SelectString picks the category of a number written in decimal form (trailing zeros count, so "1.0" is not "one" in English).
 
 ```go
 package main
@@ -79,19 +79,19 @@ en ordinal 21 one
 
 - [Variables](<#variables>)
 - [type Category](<#Category>)
-  - [func ParseCategory\(s string\) \(Category, bool\)](<#ParseCategory>)
-  - [func Range\(locale string, start, end Category\) Category](<#Range>)
-  - [func \(c Category\) String\(\) string](<#Category.String>)
+  - [func ParseCategory(s string) (Category, bool)](<#ParseCategory>)
+  - [func Range(locale string, start, end Category) Category](<#Range>)
+  - [func (c Category) String() string](<#Category.String>)
 - [type Operands](<#Operands>)
-  - [func FromInt\(n int64\) Operands](<#FromInt>)
-  - [func ParseOperands\(s string\) \(Operands, error\)](<#ParseOperands>)
+  - [func FromInt(n int64) Operands](<#FromInt>)
+  - [func ParseOperands(s string) (Operands, error)](<#ParseOperands>)
 - [type Rules](<#Rules>)
-  - [func Cardinal\(locale string\) \*Rules](<#Cardinal>)
-  - [func Ordinal\(locale string\) \*Rules](<#Ordinal>)
-  - [func \(r \*Rules\) Categories\(\) \[\]Category](<#Rules.Categories>)
-  - [func \(r \*Rules\) Sample\(c Category\) string](<#Rules.Sample>)
-  - [func \(r \*Rules\) Select\(o Operands\) Category](<#Rules.Select>)
-  - [func \(r \*Rules\) SelectString\(s string\) Category](<#Rules.SelectString>)
+  - [func Cardinal(locale string) \*Rules](<#Cardinal>)
+  - [func Ordinal(locale string) \*Rules](<#Ordinal>)
+  - [func (r \*Rules) Categories() []Category](<#Rules.Categories>)
+  - [func (r \*Rules) Sample(c Category) string](<#Rules.Sample>)
+  - [func (r \*Rules) Select(o Operands) Category](<#Rules.Select>)
+  - [func (r \*Rules) SelectString(s string) Category](<#Rules.SelectString>)
 
 
 ## Variables
@@ -147,21 +147,21 @@ ParseCategory parses "zero", "one", ... "other".
 func Range(locale string, start, end Category) Category
 ```
 
-Range returns the category of a range whose ends have categories start and end \(CLDR pluralRanges\), as Intl.PluralRules.selectRange does. A pair the data does not list gives Other, as in ICU. A locale with no CLDR cardinal rules uses en's ranges, as in Cardinal.
+Range returns the category of a range whose ends have categories start and end (CLDR pluralRanges), as Intl.PluralRules.selectRange does. A pair the data does not list gives Other, as in ICU. A locale with no CLDR cardinal rules uses en's ranges, as in Cardinal.
 
 <a name="Category.String"></a>
-### func \(Category\) String
+### func (Category) String
 
 ```go
 func (c Category) String() string
 ```
 
-String returns the CLDR name of the category \("one", "other", ...\).
+String returns the CLDR name of the category ("one", "other", ...).
 
 <a name="Operands"></a>
 ## type Operands
 
-Operands are the plural operands of a decimal number \(UTS \#35 Part 3, section 5.1.1\).
+Operands are the plural operands of a decimal number (UTS \#35 Part 3, section 5.1.1).
 
 ```go
 type Operands struct {
@@ -195,7 +195,7 @@ FromInt returns the operands of an integer.
 func ParseOperands(s string) (Operands, error)
 ```
 
-ParseOperands reads a decimal string such as "1", "\-1.50", "1.2c3" or "1e6" \(c and e give the compact exponent and shift the digits, as in CLDR samples\). One leading sign is allowed and ignored. The integer part must have a digit and the exponent must be 0 to 30 in plain digits; anything else gives ErrNumber.
+ParseOperands reads a decimal string such as "1", "\-1.50", "1.2c3" or "1e6" (c and e give the compact exponent and shift the digits, as in CLDR samples). One leading sign is allowed and ignored. The integer part must have a digit and the exponent must be 0 to 30 in plain digits; anything else gives ErrNumber.
 
 <a name="Rules"></a>
 ## type Rules
@@ -215,7 +215,7 @@ type Rules struct {
 func Cardinal(locale string) *Rules
 ```
 
-Cardinal returns the cardinal rules \("1 file, 2 files"\) for a locale base name such as "en" or "pt\-PT". A locale with no CLDR plural rules \("zz", "und", "agq"\) gets en's, as Intl.PluralRules resolves it to en\-US.
+Cardinal returns the cardinal rules ("1 file, 2 files") for a locale base name such as "en" or "pt\-PT". A locale with no CLDR plural rules ("zz", "und", "agq") gets en's, as Intl.PluralRules resolves it to en\-US.
 
 <a name="Ordinal"></a>
 ### func Ordinal
@@ -224,19 +224,19 @@ Cardinal returns the cardinal rules \("1 file, 2 files"\) for a locale base name
 func Ordinal(locale string) *Rules
 ```
 
-Ordinal returns the ordinal rules \("1st, 2nd"\) for a locale. A locale with no CLDR cardinal rules gets en's ordinals, as in Cardinal; one with cardinal rules but no ordinal ones \(haw\) gets root's, which are "other" only, as in Intl.PluralRules.
+Ordinal returns the ordinal rules ("1st, 2nd") for a locale. A locale with no CLDR cardinal rules gets en's ordinals, as in Cardinal; one with cardinal rules but no ordinal ones (haw) gets root's, which are "other" only, as in Intl.PluralRules.
 
 <a name="Rules.Categories"></a>
-### func \(\*Rules\) Categories
+### func (\*Rules) Categories
 
 ```go
 func (r *Rules) Categories() []Category
 ```
 
-Categories returns the categories the locale uses, in CLDR order \(zero, one, two, few, many, other\).
+Categories returns the categories the locale uses, in CLDR order (zero, one, two, few, many, other).
 
 <a name="Rules.Sample"></a>
-### func \(\*Rules\) Sample
+### func (\*Rules) Sample
 
 ```go
 func (r *Rules) Sample(c Category) string
@@ -245,7 +245,7 @@ func (r *Rules) Sample(c Category) string
 Sample returns CLDR's sample string for category c, such as "@integer 1" or "@integer 0, 2\~16, 100, 1000, … @decimal 0.0\~1.5, …", or "" when the rules have no samples for c.
 
 <a name="Rules.Select"></a>
-### func \(\*Rules\) Select
+### func (\*Rules) Select
 
 ```go
 func (r *Rules) Select(o Operands) Category
@@ -287,7 +287,7 @@ func main() {
 </details>
 
 <a name="Rules.SelectString"></a>
-### func \(\*Rules\) SelectString
+### func (\*Rules) SelectString
 
 ```go
 func (r *Rules) SelectString(s string) Category

@@ -8,17 +8,17 @@ import "git.radon.win/radon/radlib-go/encoding/toml"
 
 Package toml reads and writes TOML 1.1 and 1.0 documents.
 
-Parse returns a document as nested map\[string\]any; Unmarshal and Marshal map documents to Go values with "toml" struct tags, in the manner of encoding/json. Offset date\-times are time.Time; local date\-times, dates and times are LocalDateTime, LocalDate and LocalTime.
+Parse returns a document as nested map[string]any; Unmarshal and Marshal map documents to Go values with "toml" struct tags, in the manner of encoding/json. Offset date\-times are time.Time; local date\-times, dates and times are LocalDateTime, LocalDate and LocalTime.
 
 Decoder.DecodeMetadata also reports the keys a document defines, with their lines and columns, and which of them matched no field, so a program can warn about unknown keys in a config file and keep going. A \*DecodeError gives the line and column of the value that did not fit.
 
-The decoder accepts TOML 1.1 by default; Decoder.SetVersion\(V1\_0\) makes it reject the 1.1 additions. The encoder writes output that is valid in both versions. The parser passes every test of toml\-lang/toml\-test for both versions \(testdata/toml\-test.tar.gz\), and encoding each valid test document and parsing it again gives the same values.
+The decoder accepts TOML 1.1 by default; Decoder.SetVersion(V1\_0) makes it reject the 1.1 additions. The encoder writes output that is valid in both versions. The parser passes every test of toml\-lang/toml\-test for both versions (testdata/toml\-test.tar.gz), and encoding each valid test document and parsing it again gives the same values.
 
-Nesting is bounded so that hostile input cannot exhaust the stack: on the path from the document root to any value, each table\-header or dotted\-key part, array and inline table is one level, except that a key inside an inline table shares its level with the array or inline table it holds. More than 1000 levels is a \*ParseError \(so "a = \[\[...\]\]" allows 999 arrays and "a = \{b = \{...\}\}" 998 inline tables\), and Marshal returns an \*EncodeError for values nested past its own bound, such as a cycle. Decoder.Decode reads at most DefaultMaxBytes \(32 MiB\) unless Decoder.SetMaxBytes says otherwise; longer input gives an error wrapping ErrTooLarge. Parse and Unmarshal take a slice the caller already holds and do not limit its size.
+Nesting is bounded so that hostile input cannot exhaust the stack: on the path from the document root to any value, each table\-header or dotted\-key part, array and inline table is one level, except that a key inside an inline table shares its level with the array or inline table it holds. More than 1000 levels is a \*ParseError (so "a = [[...]]" allows 999 arrays and "a = \{b = \{...\}\}" 998 inline tables), and Marshal returns an \*EncodeError for values nested past its own bound, such as a cycle. Decoder.Decode reads at most DefaultMaxBytes (32 MiB) unless Decoder.SetMaxBytes says otherwise; longer input gives an error wrapping ErrTooLarge. Parse and Unmarshal take a slice the caller already holds and do not limit its size.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -86,55 +86,55 @@ TOML example 1m30s Tom 1979 2 beta
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Marshal\(v any\) \(\[\]byte, error\)](<#Marshal>)
-- [func Parse\(data \[\]byte\) \(map\[string\]any, error\)](<#Parse>)
-- [func Unmarshal\(data \[\]byte, v any\) error](<#Unmarshal>)
+- [func Marshal(v any) ([]byte, error)](<#Marshal>)
+- [func Parse(data []byte) (map[string]any, error)](<#Parse>)
+- [func Unmarshal(data []byte, v any) error](<#Unmarshal>)
 - [type DecodeError](<#DecodeError>)
-  - [func \(e \*DecodeError\) Error\(\) string](<#DecodeError.Error>)
-  - [func \(e \*DecodeError\) Unwrap\(\) error](<#DecodeError.Unwrap>)
+  - [func (e \*DecodeError) Error() string](<#DecodeError.Error>)
+  - [func (e \*DecodeError) Unwrap() error](<#DecodeError.Unwrap>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder\(r io.Reader\) \*Decoder](<#NewDecoder>)
-  - [func \(d \*Decoder\) Decode\(v any\) error](<#Decoder.Decode>)
-  - [func \(d \*Decoder\) DecodeMetadata\(v any\) \(\*Metadata, error\)](<#Decoder.DecodeMetadata>)
-  - [func \(d \*Decoder\) DisallowUnknownFields\(\) \*Decoder](<#Decoder.DisallowUnknownFields>)
-  - [func \(d \*Decoder\) SetMaxBytes\(n int64\) \*Decoder](<#Decoder.SetMaxBytes>)
-  - [func \(d \*Decoder\) SetVersion\(v Version\) \*Decoder](<#Decoder.SetVersion>)
+  - [func NewDecoder(r io.Reader) \*Decoder](<#NewDecoder>)
+  - [func (d \*Decoder) Decode(v any) error](<#Decoder.Decode>)
+  - [func (d \*Decoder) DecodeMetadata(v any) (\*Metadata, error)](<#Decoder.DecodeMetadata>)
+  - [func (d \*Decoder) DisallowUnknownFields() \*Decoder](<#Decoder.DisallowUnknownFields>)
+  - [func (d \*Decoder) SetMaxBytes(n int64) \*Decoder](<#Decoder.SetMaxBytes>)
+  - [func (d \*Decoder) SetVersion(v Version) \*Decoder](<#Decoder.SetVersion>)
 - [type EncodeError](<#EncodeError>)
-  - [func \(e \*EncodeError\) Error\(\) string](<#EncodeError.Error>)
+  - [func (e \*EncodeError) Error() string](<#EncodeError.Error>)
 - [type Encoder](<#Encoder>)
-  - [func NewEncoder\(w io.Writer\) \*Encoder](<#NewEncoder>)
-  - [func \(enc \*Encoder\) Encode\(v any\) error](<#Encoder.Encode>)
+  - [func NewEncoder(w io.Writer) \*Encoder](<#NewEncoder>)
+  - [func (enc \*Encoder) Encode(v any) error](<#Encoder.Encode>)
 - [type Key](<#Key>)
-  - [func \(k Key\) Path\(\) \[\]string](<#Key.Path>)
-  - [func \(k Key\) String\(\) string](<#Key.String>)
+  - [func (k Key) Path() []string](<#Key.Path>)
+  - [func (k Key) String() string](<#Key.String>)
 - [type LocalDate](<#LocalDate>)
-  - [func \(d LocalDate\) In\(loc \*time.Location\) time.Time](<#LocalDate.In>)
-  - [func \(d LocalDate\) MarshalText\(\) \(\[\]byte, error\)](<#LocalDate.MarshalText>)
-  - [func \(d LocalDate\) String\(\) string](<#LocalDate.String>)
-  - [func \(d \*LocalDate\) UnmarshalText\(b \[\]byte\) error](<#LocalDate.UnmarshalText>)
+  - [func (d LocalDate) In(loc \*time.Location) time.Time](<#LocalDate.In>)
+  - [func (d LocalDate) MarshalText() ([]byte, error)](<#LocalDate.MarshalText>)
+  - [func (d LocalDate) String() string](<#LocalDate.String>)
+  - [func (d \*LocalDate) UnmarshalText(b []byte) error](<#LocalDate.UnmarshalText>)
 - [type LocalDateTime](<#LocalDateTime>)
-  - [func \(dt LocalDateTime\) In\(loc \*time.Location\) time.Time](<#LocalDateTime.In>)
-  - [func \(dt LocalDateTime\) MarshalText\(\) \(\[\]byte, error\)](<#LocalDateTime.MarshalText>)
-  - [func \(dt LocalDateTime\) String\(\) string](<#LocalDateTime.String>)
-  - [func \(dt \*LocalDateTime\) UnmarshalText\(b \[\]byte\) error](<#LocalDateTime.UnmarshalText>)
+  - [func (dt LocalDateTime) In(loc \*time.Location) time.Time](<#LocalDateTime.In>)
+  - [func (dt LocalDateTime) MarshalText() ([]byte, error)](<#LocalDateTime.MarshalText>)
+  - [func (dt LocalDateTime) String() string](<#LocalDateTime.String>)
+  - [func (dt \*LocalDateTime) UnmarshalText(b []byte) error](<#LocalDateTime.UnmarshalText>)
 - [type LocalTime](<#LocalTime>)
-  - [func \(t LocalTime\) MarshalText\(\) \(\[\]byte, error\)](<#LocalTime.MarshalText>)
-  - [func \(t LocalTime\) String\(\) string](<#LocalTime.String>)
-  - [func \(t \*LocalTime\) UnmarshalText\(b \[\]byte\) error](<#LocalTime.UnmarshalText>)
+  - [func (t LocalTime) MarshalText() ([]byte, error)](<#LocalTime.MarshalText>)
+  - [func (t LocalTime) String() string](<#LocalTime.String>)
+  - [func (t \*LocalTime) UnmarshalText(b []byte) error](<#LocalTime.UnmarshalText>)
 - [type Marshaler](<#Marshaler>)
 - [type Metadata](<#Metadata>)
-  - [func \(m \*Metadata\) IsDefined\(path ...string\) bool](<#Metadata.IsDefined>)
-  - [func \(m \*Metadata\) Keys\(\) \[\]Key](<#Metadata.Keys>)
-  - [func \(m \*Metadata\) Undecoded\(\) \[\]Key](<#Metadata.Undecoded>)
+  - [func (m \*Metadata) IsDefined(path ...string) bool](<#Metadata.IsDefined>)
+  - [func (m \*Metadata) Keys() []Key](<#Metadata.Keys>)
+  - [func (m \*Metadata) Undecoded() []Key](<#Metadata.Undecoded>)
 - [type ParseError](<#ParseError>)
-  - [func \(e \*ParseError\) Error\(\) string](<#ParseError.Error>)
+  - [func (e \*ParseError) Error() string](<#ParseError.Error>)
 - [type Unmarshaler](<#Unmarshaler>)
 - [type Version](<#Version>)
 
 
 ## Constants
 
-<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the input limit, in bytes, of a Decoder whose SetMaxBytes was not called or was given zero \(32 MiB\). TOML is a configuration format; real documents are far smaller.
+<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the input limit, in bytes, of a Decoder whose SetMaxBytes was not called or was given zero (32 MiB). TOML is a configuration format; real documents are far smaller.
 
 ```go
 const DefaultMaxBytes = 32 << 20
@@ -142,7 +142,7 @@ const DefaultMaxBytes = 32 << 20
 
 ## Variables
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, by Decoder.Decode when the input is longer than the decoder's byte limit \(see Decoder.SetMaxBytes\).
+<a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, by Decoder.Decode when the input is longer than the decoder's byte limit (see Decoder.SetMaxBytes).
 
 ```go
 var ErrTooLarge = errors.New("toml: input too large")
@@ -157,7 +157,7 @@ func Marshal(v any) ([]byte, error)
 
 Marshal returns the TOML encoding of v, which must be a struct, a map with string\-like keys, or a pointer to one.
 
-Struct fields use the "toml" tag like encoding/json: a name, "\-" to skip, and the options omitempty, omitzero and inline \(write a table field as an inline table\). Nil pointers, nil interfaces and nil map values are left out, since TOML has no null. Map keys are sorted. Simple values come first in each table, then sub\-tables, then arrays of tables \(slices whose elements are all tables\). time.Time encodes as an offset date\-time, time.Duration as an integer of nanoseconds, and types implementing encoding.TextMarshaler as strings. The output is valid TOML 1.0 and 1.1.
+Struct fields use the "toml" tag like encoding/json: a name, "\-" to skip, and the options omitempty, omitzero and inline (write a table field as an inline table). Nil pointers, nil interfaces and nil map values are left out, since TOML has no null. Map keys are sorted. Simple values come first in each table, then sub\-tables, then arrays of tables (slices whose elements are all tables). time.Time encodes as an offset date\-time, time.Duration as an integer of nanoseconds, and types implementing encoding.TextMarshaler as strings. The output is valid TOML 1.0 and 1.1.
 
 <details><summary>Example</summary>
 <p>
@@ -210,7 +210,7 @@ email = "dev@example.org"
 func Parse(data []byte) (map[string]any, error)
 ```
 
-Parse parses a TOML 1.1 document into a map. Values are string, int64, float64, bool, time.Time \(offset date\-times\), LocalDateTime, LocalDate, LocalTime, \[\]any and map\[string\]any.
+Parse parses a TOML 1.1 document into a map. Values are string, int64, float64, bool, time.Time (offset date\-times), LocalDateTime, LocalDate, LocalTime, []any and map[string]any.
 
 <a name="Unmarshal"></a>
 ## func Unmarshal
@@ -221,7 +221,7 @@ func Unmarshal(data []byte, v any) error
 
 Unmarshal parses TOML 1.1 data and stores the result in the value v points to.
 
-Decoding follows encoding/json: struct fields match keys by the "toml" tag name, then by exact field name, then case\-insensitively; a tag of "\-" skips a field; embedded structs are flattened; unknown keys are ignored \(Decoder.DecodeMetadata lists them\). Integers decode into any integer or float type that holds them exactly; offset date\-times into time.Time; local date\-times and dates also decode into time.Time in time.Local. Strings decode into types that implement encoding.TextUnmarshaler, and into time.Duration through time.ParseDuration. Types implementing Unmarshaler get the raw value.
+Decoding follows encoding/json: struct fields match keys by the "toml" tag name, then by exact field name, then case\-insensitively; a tag of "\-" skips a field; embedded structs are flattened; unknown keys are ignored (Decoder.DecodeMetadata lists them). Integers decode into any integer or float type that holds them exactly; offset date\-times into time.Time; local date\-times and dates also decode into time.Time in time.Local. Strings decode into types that implement encoding.TextUnmarshaler, and into time.Duration through time.ParseDuration. Types implementing Unmarshaler get the raw value.
 
 <a name="DecodeError"></a>
 ## type DecodeError
@@ -294,7 +294,7 @@ toml: line 3, column 8: server.0.port: cannot decode string into Go value of typ
 </details>
 
 <a name="DecodeError.Error"></a>
-### func \(\*DecodeError\) Error
+### func (\*DecodeError) Error
 
 ```go
 func (e *DecodeError) Error() string
@@ -303,7 +303,7 @@ func (e *DecodeError) Error() string
 Error returns the error message.
 
 <a name="DecodeError.Unwrap"></a>
-### func \(\*DecodeError\) Unwrap
+### func (\*DecodeError) Unwrap
 
 ```go
 func (e *DecodeError) Unwrap() error
@@ -332,22 +332,22 @@ func NewDecoder(r io.Reader) *Decoder
 NewDecoder returns a decoder that reads from r.
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode(v any) error
 ```
 
-Decode reads the whole input and stores it in the value v points to. Input over the byte limit \(SetMaxBytes, DefaultMaxBytes by default\) gives an error wrapping ErrTooLarge.
+Decode reads the whole input and stores it in the value v points to. Input over the byte limit (SetMaxBytes, DefaultMaxBytes by default) gives an error wrapping ErrTooLarge.
 
 <a name="Decoder.DecodeMetadata"></a>
-### func \(\*Decoder\) DecodeMetadata
+### func (\*Decoder) DecodeMetadata
 
 ```go
 func (d *Decoder) DecodeMetadata(v any) (*Metadata, error)
 ```
 
-DecodeMetadata is Decode that also reports which keys the document defines and which of them were decoded. Unknown keys are not an error unless DisallowUnknownFields is set. Input is limited as for Decode \(SetMaxBytes\). On error the Metadata is nil.
+DecodeMetadata is Decode that also reports which keys the document defines and which of them were decoded. Unknown keys are not an error unless DisallowUnknownFields is set. Input is limited as for Decode (SetMaxBytes). On error the Metadata is nil.
 
 <details><summary>Example</summary>
 <p>
@@ -412,7 +412,7 @@ true false
 </details>
 
 <a name="Decoder.DisallowUnknownFields"></a>
-### func \(\*Decoder\) DisallowUnknownFields
+### func (\*Decoder) DisallowUnknownFields
 
 ```go
 func (d *Decoder) DisallowUnknownFields() *Decoder
@@ -421,7 +421,7 @@ func (d *Decoder) DisallowUnknownFields() *Decoder
 DisallowUnknownFields makes Decode fail on keys that match no struct field.
 
 <a name="Decoder.SetMaxBytes"></a>
-### func \(\*Decoder\) SetMaxBytes
+### func (\*Decoder) SetMaxBytes
 
 ```go
 func (d *Decoder) SetMaxBytes(n int64) *Decoder
@@ -430,13 +430,13 @@ func (d *Decoder) SetMaxBytes(n int64) *Decoder
 SetMaxBytes sets the most bytes Decode reads from its reader. Longer input fails with an error wrapping ErrTooLarge, after reading at most n\+1 bytes. Zero means DefaultMaxBytes; a negative value or math.MaxInt64 means no limit. Parse and Unmarshal take a slice the caller already holds and are not limited.
 
 <a name="Decoder.SetVersion"></a>
-### func \(\*Decoder\) SetVersion
+### func (\*Decoder) SetVersion
 
 ```go
 func (d *Decoder) SetVersion(v Version) *Decoder
 ```
 
-SetVersion selects the TOML version to accept \(V1\_1 by default\).
+SetVersion selects the TOML version to accept (V1\_1 by default).
 
 <a name="EncodeError"></a>
 ## type EncodeError
@@ -451,7 +451,7 @@ type EncodeError struct {
 ```
 
 <a name="EncodeError.Error"></a>
-### func \(\*EncodeError\) Error
+### func (\*EncodeError) Error
 
 ```go
 func (e *EncodeError) Error() string
@@ -480,7 +480,7 @@ func NewEncoder(w io.Writer) *Encoder
 NewEncoder returns an encoder that writes to w.
 
 <a name="Encoder.Encode"></a>
-### func \(\*Encoder\) Encode
+### func (\*Encoder) Encode
 
 ```go
 func (enc *Encoder) Encode(v any) error
@@ -503,16 +503,16 @@ type Key struct {
 ```
 
 <a name="Key.Path"></a>
-### func \(Key\) Path
+### func (Key) Path
 
 ```go
 func (k Key) Path() []string
 ```
 
-Path returns the key's parts from the document root, such as \["server", "port"\] for "port" under "\[server\]". Array elements add no part: a key in every table of an array of tables has the same path each time.
+Path returns the key's parts from the document root, such as ["server", "port"] for "port" under "[server]". Array elements add no part: a key in every table of an array of tables has the same path each time.
 
 <a name="Key.String"></a>
-### func \(Key\) String
+### func (Key) String
 
 ```go
 func (k Key) String() string
@@ -534,7 +534,7 @@ type LocalDate struct {
 ```
 
 <a name="LocalDate.In"></a>
-### func \(LocalDate\) In
+### func (LocalDate) In
 
 ```go
 func (d LocalDate) In(loc *time.Location) time.Time
@@ -543,7 +543,7 @@ func (d LocalDate) In(loc *time.Location) time.Time
 In returns the time.Time for d at midnight in loc.
 
 <a name="LocalDate.MarshalText"></a>
-### func \(LocalDate\) MarshalText
+### func (LocalDate) MarshalText
 
 ```go
 func (d LocalDate) MarshalText() ([]byte, error)
@@ -552,7 +552,7 @@ func (d LocalDate) MarshalText() ([]byte, error)
 MarshalText implements encoding.TextMarshaler.
 
 <a name="LocalDate.String"></a>
-### func \(LocalDate\) String
+### func (LocalDate) String
 
 ```go
 func (d LocalDate) String() string
@@ -561,7 +561,7 @@ func (d LocalDate) String() string
 String formats d as YYYY\-MM\-DD.
 
 <a name="LocalDate.UnmarshalText"></a>
-### func \(\*LocalDate\) UnmarshalText
+### func (\*LocalDate) UnmarshalText
 
 ```go
 func (d *LocalDate) UnmarshalText(b []byte) error
@@ -582,7 +582,7 @@ type LocalDateTime struct {
 ```
 
 <a name="LocalDateTime.In"></a>
-### func \(LocalDateTime\) In
+### func (LocalDateTime) In
 
 ```go
 func (dt LocalDateTime) In(loc *time.Location) time.Time
@@ -591,7 +591,7 @@ func (dt LocalDateTime) In(loc *time.Location) time.Time
 In returns the time.Time for dt in loc.
 
 <a name="LocalDateTime.MarshalText"></a>
-### func \(LocalDateTime\) MarshalText
+### func (LocalDateTime) MarshalText
 
 ```go
 func (dt LocalDateTime) MarshalText() ([]byte, error)
@@ -600,16 +600,16 @@ func (dt LocalDateTime) MarshalText() ([]byte, error)
 MarshalText implements encoding.TextMarshaler.
 
 <a name="LocalDateTime.String"></a>
-### func \(LocalDateTime\) String
+### func (LocalDateTime) String
 
 ```go
 func (dt LocalDateTime) String() string
 ```
 
-String formats dt as YYYY\-MM\-DDTHH:MM:SS\[.fraction\].
+String formats dt as YYYY\-MM\-DDTHH:MM:SS[.fraction].
 
 <a name="LocalDateTime.UnmarshalText"></a>
-### func \(\*LocalDateTime\) UnmarshalText
+### func (\*LocalDateTime) UnmarshalText
 
 ```go
 func (dt *LocalDateTime) UnmarshalText(b []byte) error
@@ -632,7 +632,7 @@ type LocalTime struct {
 ```
 
 <a name="LocalTime.MarshalText"></a>
-### func \(LocalTime\) MarshalText
+### func (LocalTime) MarshalText
 
 ```go
 func (t LocalTime) MarshalText() ([]byte, error)
@@ -641,7 +641,7 @@ func (t LocalTime) MarshalText() ([]byte, error)
 MarshalText implements encoding.TextMarshaler.
 
 <a name="LocalTime.String"></a>
-### func \(LocalTime\) String
+### func (LocalTime) String
 
 ```go
 func (t LocalTime) String() string
@@ -650,7 +650,7 @@ func (t LocalTime) String() string
 String formats t as HH:MM:SS with as many fractional digits as needed.
 
 <a name="LocalTime.UnmarshalText"></a>
-### func \(\*LocalTime\) UnmarshalText
+### func (\*LocalTime) UnmarshalText
 
 ```go
 func (t *LocalTime) UnmarshalText(b []byte) error
@@ -661,7 +661,7 @@ UnmarshalText implements encoding.TextUnmarshaler.
 <a name="Marshaler"></a>
 ## type Marshaler
 
-Marshaler is implemented by types that encode themselves as a TOML value. MarshalTOML returns a value that is then encoded in its place, such as a string or a map\[string\]any.
+Marshaler is implemented by types that encode themselves as a TOML value. MarshalTOML returns a value that is then encoded in its place, such as a string or a map[string]any.
 
 ```go
 type Marshaler interface {
@@ -681,7 +681,7 @@ type Metadata struct {
 ```
 
 <a name="Metadata.IsDefined"></a>
-### func \(\*Metadata\) IsDefined
+### func (\*Metadata) IsDefined
 
 ```go
 func (m *Metadata) IsDefined(path ...string) bool
@@ -690,16 +690,16 @@ func (m *Metadata) IsDefined(path ...string) bool
 IsDefined reports whether the document defines the key with these parts, or a key inside it. Like Key.Path, the parts have no array indices. With no parts it reports whether the document defines any key. A zero or nil Metadata defines no key.
 
 <a name="Metadata.Keys"></a>
-### func \(\*Metadata\) Keys
+### func (\*Metadata) Keys
 
 ```go
 func (m *Metadata) Keys() []Key
 ```
 
-Keys returns every key the document defines, in document order: table and array\-of\-tables headers, each part of a dotted key the first time it appears, and the keys set in tables and inline tables \(also those in arrays\). A header appears once per header, so a table of an array of tables appears once per element, and so do the keys in it. Tables named only by a longer header \("a" in "\[a.b\]"\) are not listed.
+Keys returns every key the document defines, in document order: table and array\-of\-tables headers, each part of a dotted key the first time it appears, and the keys set in tables and inline tables (also those in arrays). A header appears once per header, so a table of an array of tables appears once per element, and so do the keys in it. Tables named only by a longer header ("a" in "[a.b]") are not listed.
 
 <a name="Metadata.Undecoded"></a>
-### func \(\*Metadata\) Undecoded
+### func (\*Metadata) Undecoded
 
 ```go
 func (m *Metadata) Undecoded() []Key
@@ -721,7 +721,7 @@ type ParseError struct {
 ```
 
 <a name="ParseError.Error"></a>
-### func \(\*ParseError\) Error
+### func (\*ParseError) Error
 
 ```go
 func (e *ParseError) Error() string
@@ -734,7 +734,7 @@ Error returns the error message.
 
 Unmarshaler is implemented by types that decode themselves from a TOML value. The value is one of the types Parse returns.
 
-An error from UnmarshalTOML is reported as a \*DecodeError at the value's position. A \*DecodeError it returns keeps its Key and Msg; if its Line is zero, the decoder returns a copy with Line and Column set and never changes the returned value itself. The copy unwraps to the original, so errors.Is\(err, original\) holds, but err == original does not.
+An error from UnmarshalTOML is reported as a \*DecodeError at the value's position. A \*DecodeError it returns keeps its Key and Msg; if its Line is zero, the decoder returns a copy with Line and Column set and never changes the returned value itself. The copy unwraps to the original, so errors.Is(err, original) holds, but err == original does not.
 
 ```go
 type Unmarshaler interface {

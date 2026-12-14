@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/unicode/bidi"
 ```
 
-Package bidi implements the Unicode Bidirectional Algorithm \(UAX \#9\): it resolves embedding levels for mixed left\-to\-right and right\-to\-left text and reorders lines for display.
+Package bidi implements the Unicode Bidirectional Algorithm (UAX \#9): it resolves embedding levels for mixed left\-to\-right and right\-to\-left text and reorders lines for display.
 
 Use it when you draw text that may contain Hebrew, Arabic or other right\-to\-left scripts and need to know which way each piece runs and in what order the pieces appear on a line. It does not shape glyphs, choose fonts or break lines: break lines with [git.radon.win/radon/radlib\\\-go/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radlib-go/unicode/linebreak/>), shape each visual run with [git.radon.win/radon/radlib\\\-go/font/shape](<https://pkg.go.dev/git.radon.win/radon/radlib-go/font/shape/>), and pass each line's byte range to [Result.VisualRuns](<#Result.VisualRuns>). For left\-to\-right\-only text there is nothing to do; [Result.IsMixed](<#Result.IsMixed>) tells you cheaply.
 
@@ -30,12 +30,12 @@ for _, p := range res.Paragraphs() {
 
 ### Units
 
-[Resolve](<#Resolve>) accepts a string or \[\]byte of UTF\-8. Two kinds of index are used, and each method says which it takes:
+[Resolve](<#Resolve>) accepts a string or []byte of UTF\-8. Two kinds of index are used, and each method says which it takes:
 
-- byte offsets into the text: \[Paragraph.Start\], \[Paragraph.End\], \[Run.Start\], \[Run.End\], [Result.Offset](<#Result.Offset>) results and the arguments of [Result.VisualRuns](<#Result.VisualRuns>);
-- code point indices \(0 to [Result.Len](<#Result.Len>)\): the arguments of [Result.Level](<#Result.Level>), [Result.Offset](<#Result.Offset>) and [Result.LineLevels](<#Result.LineLevels>).
+- byte offsets into the text: [Paragraph.Start], [Paragraph.End], [Run.Start], [Run.End], [Result.Offset](<#Result.Offset>) results and the arguments of [Result.VisualRuns](<#Result.VisualRuns>);
+- code point indices (0 to [Result.Len](<#Result.Len>)): the arguments of [Result.Level](<#Result.Level>), [Result.Offset](<#Result.Offset>) and [Result.LineLevels](<#Result.LineLevels>).
 
-Invalid UTF\-8 is not an error: each invalid byte counts as one code point of class [ON](<#L>) \(other neutral\), as U\+FFFD would.
+Invalid UTF\-8 is not an error: each invalid byte counts as one code point of class [ON](<#L>) (other neutral), as U\+FFFD would.
 
 ### Concurrency and ownership
 
@@ -43,11 +43,11 @@ Invalid UTF\-8 is not an error: each invalid byte counts as one code point of cl
 
 ### Conformance
 
-The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) \(gen.go\). The tests run the full BidiTest.txt \(770,241 cases\) and BidiCharacterTest.txt \(91,707 cases\) of that version with no failures. Rules L3 \(combining marks\) and L4 \(mirroring\) are left to the caller: [Mirror](<#Mirror>) gives the glyph to use for L4.
+The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) (gen.go). The tests run the full BidiTest.txt (770,241 cases) and BidiCharacterTest.txt (91,707 cases) of that version with no failures. Rules L3 (combining marks) and L4 (mirroring) are left to the caller: [Mirror](<#Mirror>) gives the glyph to use for L4.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -90,23 +90,23 @@ paragraph level 0
 ## Index
 
 - [Constants](<#constants>)
-- [func Mirror\(r rune\) \(rune, bool\)](<#Mirror>)
+- [func Mirror(r rune) (rune, bool)](<#Mirror>)
 - [type Class](<#Class>)
-  - [func LookupClass\(r rune\) Class](<#LookupClass>)
-  - [func \(c Class\) String\(\) string](<#Class.String>)
+  - [func LookupClass(r rune) Class](<#LookupClass>)
+  - [func (c Class) String() string](<#Class.String>)
 - [type Direction](<#Direction>)
 - [type Paragraph](<#Paragraph>)
 - [type Result](<#Result>)
-  - [func Resolve\[T Text\]\(s T, dir Direction\) \*Result](<#Resolve>)
-  - [func \(r \*Result\) IsMixed\(\) bool](<#Result.IsMixed>)
-  - [func \(r \*Result\) Len\(\) int](<#Result.Len>)
-  - [func \(r \*Result\) Level\(i int\) uint8](<#Result.Level>)
-  - [func \(r \*Result\) LineLevels\(first, end int\) \(levels \[\]uint8, order \[\]int\)](<#Result.LineLevels>)
-  - [func \(r \*Result\) Offset\(i int\) int](<#Result.Offset>)
-  - [func \(r \*Result\) Paragraphs\(\) \[\]Paragraph](<#Result.Paragraphs>)
-  - [func \(r \*Result\) VisualRuns\(start, end int\) \[\]Run](<#Result.VisualRuns>)
+  - [func Resolve[T Text](s T, dir Direction) \*Result](<#Resolve>)
+  - [func (r \*Result) IsMixed() bool](<#Result.IsMixed>)
+  - [func (r \*Result) Len() int](<#Result.Len>)
+  - [func (r \*Result) Level(i int) uint8](<#Result.Level>)
+  - [func (r \*Result) LineLevels(first, end int) (levels []uint8, order []int)](<#Result.LineLevels>)
+  - [func (r \*Result) Offset(i int) int](<#Result.Offset>)
+  - [func (r \*Result) Paragraphs() []Paragraph](<#Result.Paragraphs>)
+  - [func (r \*Result) VisualRuns(start, end int) []Run](<#Result.VisualRuns>)
 - [type Run](<#Run>)
-  - [func \(r Run\) RTL\(\) bool](<#Run.RTL>)
+  - [func (r Run) RTL() bool](<#Run.RTL>)
 - [type Text](<#Text>)
 
 
@@ -125,7 +125,7 @@ const UnicodeVersion = "18.0.0"
 func Mirror(r rune) (rune, bool)
 ```
 
-Mirror returns the Bidi\_Mirroring\_Glyph of r: the character to display in place of r at an odd \(right\-to\-left\) level, such as '\)' for '\(' \(rule L4\). It returns 0, false when r has no mirroring glyph or is not a valid code point. It is safe for concurrent use.
+Mirror returns the Bidi\_Mirroring\_Glyph of r: the character to display in place of r at an odd (right\-to\-left) level, such as ')' for '(' (rule L4). It returns 0, false when r has no mirroring glyph or is not a valid code point. It is safe for concurrent use.
 
 <details><summary>Example</summary>
 <p>
@@ -162,13 +162,13 @@ false
 <a name="Class"></a>
 ## type Class
 
-Class is a Bidi\_Class property value \(UAX \#9, Table 4\). The zero value is [L](<#L>).
+Class is a Bidi\_Class property value (UAX \#9, Table 4). The zero value is [L](<#L>).
 
 ```go
 type Class uint8
 ```
 
-<a name="L"></a>Bidi\_Class values, in table order \(see gen.go\). The names are the short property value aliases of the Unicode Character Database.
+<a name="L"></a>Bidi\_Class values, in table order (see gen.go). The names are the short property value aliases of the Unicode Character Database.
 
 ```go
 const (
@@ -205,7 +205,7 @@ const (
 func LookupClass(r rune) Class
 ```
 
-LookupClass returns the Bidi\_Class of r. Unassigned code points take the DerivedBidiClass.txt default for their range: R, AL, ET or BN in some ranges \(for example R in the Hebrew block, AL in the Arabic and Thaana blocks, ET in the currency symbols block, BN for noncharacters and unassigned default ignorables\), L otherwise. It is safe for concurrent use.
+LookupClass returns the Bidi\_Class of r. Unassigned code points take the DerivedBidiClass.txt default for their range: R, AL, ET or BN in some ranges (for example R in the Hebrew block, AL in the Arabic and Thaana blocks, ET in the currency symbols block, BN for noncharacters and unassigned default ignorables), L otherwise. It is safe for concurrent use.
 
 <details><summary>Example</summary>
 <p>
@@ -236,13 +236,13 @@ L R EN AL
 </details>
 
 <a name="Class.String"></a>
-### func \(Class\) String
+### func (Class) String
 
 ```go
 func (c Class) String() string
 ```
 
-String returns the short alias of c, such as "L" or "NSM", or "Class\(?\)" for a value outside the constants above.
+String returns the short alias of c, such as "L" or "NSM", or "Class(?)" for a value outside the constants above.
 
 <a name="Direction"></a>
 ## type Direction
@@ -291,7 +291,7 @@ type Paragraph struct {
 <a name="Result"></a>
 ## type Result
 
-Result holds the resolved levels of a text, one per code point, and the byte offset of each code point. Create one with [Resolve](<#Resolve>). The zero Result is equivalent to Resolve\(""\): its Len is 0, it has no paragraphs, and Offset\(0\) is 0. A Result is read\-only and safe for concurrent use.
+Result holds the resolved levels of a text, one per code point, and the byte offset of each code point. Create one with [Resolve](<#Resolve>). The zero Result is equivalent to Resolve(""): its Len is 0, it has no paragraphs, and Offset(0) is 0. A Result is read\-only and safe for concurrent use.
 
 ```go
 type Result struct {
@@ -306,7 +306,7 @@ type Result struct {
 func Resolve[T Text](s T, dir Direction) *Result
 ```
 
-Resolve computes embedding levels for s, which is UTF\-8 text \(invalid bytes count as one code point each, class [ON](<#L>)\). Each paragraph \(ended by a paragraph separator of class [B](<#L>): LF, CR, U\+001C to U\+001E, NEL \(U\+0085\) or U\+2029\) is resolved separately with base direction dir. The pair "\\r\\n" is one separator \(one newline function, Unicode section 5.8\), not two. It never fails; empty s gives a Result with no paragraphs. s is not retained. Time and memory are linear in len\(s\).
+Resolve computes embedding levels for s, which is UTF\-8 text (invalid bytes count as one code point each, class [ON](<#L>)). Each paragraph (ended by a paragraph separator of class [B](<#L>): LF, CR, U\+001C to U\+001E, NEL (U\+0085) or U\+2029) is resolved separately with base direction dir. The pair "\\r\\n" is one separator (one newline function, Unicode section 5.8), not two. It never fails; empty s gives a Result with no paragraphs. s is not retained. Time and memory are linear in len(s).
 
 <details><summary>Example (Right To Left)</summary>
 <p>
@@ -342,42 +342,42 @@ func main() {
 </details>
 
 <a name="Result.IsMixed"></a>
-### func \(\*Result\) IsMixed
+### func (\*Result) IsMixed
 
 ```go
 func (r *Result) IsMixed() bool
 ```
 
-IsMixed reports whether any code point has a level other than 0. When it is false every paragraph is plain left\-to\-right text that displays in logical order and needs no reordering. When it is true the text may need reordering \(an even level above 0 alone, as from an embedding, does not change the order\).
+IsMixed reports whether any code point has a level other than 0. When it is false every paragraph is plain left\-to\-right text that displays in logical order and needs no reordering. When it is true the text may need reordering (an even level above 0 alone, as from an embedding, does not change the order).
 
 <a name="Result.Len"></a>
-### func \(\*Result\) Len
+### func (\*Result) Len
 
 ```go
 func (r *Result) Len() int
 ```
 
-Len returns the number of code points in the text \(invalid UTF\-8 bytes count one each\).
+Len returns the number of code points in the text (invalid UTF\-8 bytes count one each).
 
 <a name="Result.Level"></a>
-### func \(\*Result\) Level
+### func (\*Result) Level
 
 ```go
 func (r *Result) Level(i int) uint8
 ```
 
-Level returns the resolved embedding level of code point i, for 0 \<= i \< Len\(\), before the line\-based adjustments of rule L1. It panics for other i. Characters removed by rule X9 \(embedding controls and [BN](<#L>)\) report the level of the character before them, or the paragraph level when they start the paragraph. For display use [Result.VisualRuns](<#Result.VisualRuns>) or [Result.LineLevels](<#Result.LineLevels>) instead, which apply L1.
+Level returns the resolved embedding level of code point i, for 0 \<= i \< Len(), before the line\-based adjustments of rule L1. It panics for other i. Characters removed by rule X9 (embedding controls and [BN](<#L>)) report the level of the character before them, or the paragraph level when they start the paragraph. For display use [Result.VisualRuns](<#Result.VisualRuns>) or [Result.LineLevels](<#Result.LineLevels>) instead, which apply L1.
 
 <a name="Result.LineLevels"></a>
-### func \(\*Result\) LineLevels
+### func (\*Result) LineLevels
 
 ```go
 func (r *Result) LineLevels(first, end int) (levels []uint8, order []int)
 ```
 
-LineLevels returns the levels of code points \[first, end\) of the paragraph containing first, after rule L1, and their visual order after rule L2. first and end are code point indices \(see [Result.Offset](<#Result.Offset>) to map them to bytes\). levels\[k\] is the level of code point first\+k; order lists indices relative to first, leftmost displayed first, so code point first\+order\[0\] is drawn at the left. first is clamped to 0, and end to the end of the paragraph; an empty or out\-of\-range line gives nil results. Both slices are newly allocated and have the same length.
+LineLevels returns the levels of code points [first, end) of the paragraph containing first, after rule L1, and their visual order after rule L2. first and end are code point indices (see [Result.Offset](<#Result.Offset>) to map them to bytes). levels[k] is the level of code point first\+k; order lists indices relative to first, leftmost displayed first, so code point first\+order[0] is drawn at the left. first is clamped to 0, and end to the end of the paragraph; an empty or out\-of\-range line gives nil results. Both slices are newly allocated and have the same length.
 
-Use it instead of [Result.VisualRuns](<#Result.VisualRuns>) when you lay out per code point \(for example to place a caret\).
+Use it instead of [Result.VisualRuns](<#Result.VisualRuns>) when you lay out per code point (for example to place a caret).
 
 <details><summary>Example</summary>
 <p>
@@ -410,36 +410,36 @@ func main() {
 </details>
 
 <a name="Result.Offset"></a>
-### func \(\*Result\) Offset
+### func (\*Result) Offset
 
 ```go
 func (r *Result) Offset(i int) int
 ```
 
-Offset returns the byte offset of code point i, for 0 \<= i \<= Len\(\); Offset\(Len\(\)\) is the length of the text. It panics for i outside \[0, Len\(\)\]. The zero Result is equivalent to Resolve\(""\), so its Offset\(0\) is 0.
+Offset returns the byte offset of code point i, for 0 \<= i \<= Len(); Offset(Len()) is the length of the text. It panics for i outside [0, Len()]. The zero Result is equivalent to Resolve(""), so its Offset(0) is 0.
 
 <a name="Result.Paragraphs"></a>
-### func \(\*Result\) Paragraphs
+### func (\*Result) Paragraphs
 
 ```go
 func (r *Result) Paragraphs() []Paragraph
 ```
 
-Paragraphs returns the paragraphs of the text in order \(none for empty text\). The slice is shared with r; do not modify it.
+Paragraphs returns the paragraphs of the text in order (none for empty text). The slice is shared with r; do not modify it.
 
 <a name="Result.VisualRuns"></a>
-### func \(\*Result\) VisualRuns
+### func (\*Result) VisualRuns
 
 ```go
 func (r *Result) VisualRuns(start, end int) []Run
 ```
 
-VisualRuns returns the runs of the line occupying bytes \[start, end\) in visual \(left\-to\-right display\) order, applying rules L1 and L2. Offsets inside a code point are rounded up to the next code point boundary; offsets past the text are clamped. A line may not span paragraphs; a line that does is clipped to the paragraph containing start. It returns nil for an empty line. Text in odd\-level runs is displayed reversed, with mirrored glyphs \(see [Run.RTL](<#Run.RTL>) and [Mirror](<#Mirror>)\). Adjacent code points of the same level are merged into one run. The returned slice is newly allocated.
+VisualRuns returns the runs of the line occupying bytes [start, end) in visual (left\-to\-right display) order, applying rules L1 and L2. Offsets inside a code point are rounded up to the next code point boundary; offsets past the text are clamped. A line may not span paragraphs; a line that does is clipped to the paragraph containing start. It returns nil for an empty line. Text in odd\-level runs is displayed reversed, with mirrored glyphs (see [Run.RTL](<#Run.RTL>) and [Mirror](<#Mirror>)). Adjacent code points of the same level are merged into one run. The returned slice is newly allocated.
 
 <a name="Run"></a>
 ## type Run
 
-Run is a maximal run of text at one embedding level, as returned in visual order by [Result.VisualRuns](<#Result.VisualRuns>). Its bytes are contiguous in the original \(logical\) text.
+Run is a maximal run of text at one embedding level, as returned in visual order by [Result.VisualRuns](<#Result.VisualRuns>). Its bytes are contiguous in the original (logical) text.
 
 ```go
 type Run struct {
@@ -453,18 +453,18 @@ type Run struct {
 ```
 
 <a name="Run.RTL"></a>
-### func \(Run\) RTL
+### func (Run) RTL
 
 ```go
 func (r Run) RTL() bool
 ```
 
-RTL reports whether the run is displayed right to left \(its level is odd\): draw its code points in reverse order, mirrored with [Mirror](<#Mirror>).
+RTL reports whether the run is displayed right to left (its level is odd): draw its code points in reverse order, mirrored with [Mirror](<#Mirror>).
 
 <a name="Text"></a>
 ## type Text
 
-Text is the input type of [Resolve](<#Resolve>): a string or a byte slice holding UTF\-8 text \(any type whose underlying type is string or \[\]byte\).
+Text is the input type of [Resolve](<#Resolve>): a string or a byte slice holding UTF\-8 text (any type whose underlying type is string or []byte).
 
 ```go
 type Text = utf8g.Text

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/text/fuzzy"
 
 Package fuzzy finds and ranks the strings that match what a person is typing, the way pickers, command palettes, file finders and address\-bar completion do: typing "fbr" finds "FooBar.go" and "src/foo\_bar.go", the best matches come first, and the matched characters can be highlighted.
 
-A candidate matches when the pattern's characters appear in it in order, not necessarily next to each other \(the pattern is a subsequence of the candidate\). Each match gets a score: characters that start a word, start a camelCase hump, follow a path separator or continue a run of matched characters earn more, and skipped characters cost a little. The scoring is that of fzf, the command\-line fuzzy finder \(its "version 2" algorithm, release v0.65.0\), so results sort the way fzf users expect.
+A candidate matches when the pattern's characters appear in it in order, not necessarily next to each other (the pattern is a subsequence of the candidate). Each match gets a score: characters that start a word, start a camelCase hump, follow a path separator or continue a run of matched characters earn more, and skipped characters cost a little. The scoring is that of fzf, the command\-line fuzzy finder (its "version 2" algorithm, release v0.65.0), so results sort the way fzf users expect.
 
 ### Quick start
 
@@ -29,13 +29,13 @@ for _, h := range hits {
 // 66 src/foo_bar.go [{4 5} {8 9} {10 11}]
 ```
 
-"readme.md" does not match: it has no f. Score 68 for "FooBar.go" is 36 for the F \(16 for any match, plus 2 × 10 because it starts the text and is the first pattern character\), minus 4 for skipping "oo", 23 for the B \(16 \+ 7 for a camelCase hump\), minus 3 for skipping "a", and 16 for the r. Positions are byte offsets; spans are byte ranges to highlight.
+"readme.md" does not match: it has no f. Score 68 for "FooBar.go" is 36 for the F (16 for any match, plus 2 × 10 because it starts the text and is the first pattern character), minus 4 for skipping "oo", 23 for the B (16 \+ 7 for a camelCase hump), minus 3 for skipping "a", and 16 for the r. Positions are byte offsets; spans are byte ranges to highlight.
 
 ### When to use something else
 
-- A literal search \(the text contains exactly what was typed\) needs no scoring: use strings.Contains, strings.HasPrefix or strings.EqualFold.
+- A literal search (the text contains exactly what was typed) needs no scoring: use strings.Contains, strings.HasPrefix or strings.EqualFold.
 - Searching documents by words, with relevance ranking over large texts and typo\-tolerant words, is text/fts. This package scores short strings one by one and keeps no index.
-- There is no index here: every Rank call looks at every candidate. That is fast for thousands to tens of thousands of short strings per keystroke; for 100,000 or more, narrow the list first \(by prefix, recency or an index of your own\), or filter the previous hits when Pattern.Refines allows. The cost grows with candidate length times pattern length, up to MaxCells per candidate and fuzzy term: 20,000 candidates of 1,000 bytes against a 100\-rune pattern take seconds, not milliseconds. Use RankContext to stop a ranking that is no longer wanted.
+- There is no index here: every Rank call looks at every candidate. That is fast for thousands to tens of thousands of short strings per keystroke; for 100,000 or more, narrow the list first (by prefix, recency or an index of your own), or filter the previous hits when Pattern.Refines allows. The cost grows with candidate length times pattern length, up to MaxCells per candidate and fuzzy term: 20,000 candidates of 1,000 bytes against a 100\-rune pattern take seconds, not milliseconds. Use RankContext to stop a ranking that is no longer wanted.
 - Spelling suggestions for misspelled words come from text/spell.
 - Patterns with alternatives, character classes or captures are regular expressions: text/regex or the standard regexp.
 
@@ -49,35 +49,35 @@ Pattern.Match, Matcher or Rank:
 
 Options:
 
-- Scheme: SchemeDefault for names, commands and titles; SchemePath for file paths \(it prefers matches in the file name\); SchemeHistory for history lists already in recency order.
-- Case: CaseSmart \(default\) ignores case until the user types an upper\-case letter. CaseIgnore or CaseRespect force one way.
-- Diacritics: DiacriticsSmart \(default\) lets "cafe" match "café" until the user types an accent. DiacriticsFold always folds, DiacriticsRespect never does.
-- Extended: for a search box that should accept several words and operators \("^src .go$ \!test"\); see Options.Extended for the syntax. Leave it off when spaces are part of what people type.
+- Scheme: SchemeDefault for names, commands and titles; SchemePath for file paths (it prefers matches in the file name); SchemeHistory for history lists already in recency order.
+- Case: CaseSmart (default) ignores case until the user types an upper\-case letter. CaseIgnore or CaseRespect force one way.
+- Diacritics: DiacriticsSmart (default) lets "cafe" match "café" until the user types an accent. DiacriticsFold always folds, DiacriticsRespect never does.
+- Extended: for a search box that should accept several words and operators ("^src .go\$ \!test"); see Options.Extended for the syntax. Leave it off when spaces are part of what people type.
 
 ### Scoring
 
-The score of a fuzzy term is computed as follows \(all values are those of SchemeDefault; Scheme lists the others\).
+The score of a fuzzy term is computed as follows (all values are those of SchemeDefault; Scheme lists the others).
 
-Every candidate rune has a class: white space, delimiter \(see Scheme\), other non\-word \(punctuation, symbols\), lower\-case letter, upper\-case letter, other letter \(such as CJK\), or number. Classes come from the original rune, so camelCase is seen even when case is ignored. The rune before the candidate counts as white space \(as a delimiter under SchemePath\). A rune's bonus depends on its class and the previous rune's class:
+Every candidate rune has a class: white space, delimiter (see Scheme), other non\-word (punctuation, symbols), lower\-case letter, upper\-case letter, other letter (such as CJK), or number. Classes come from the original rune, so camelCase is seen even when case is ignored. The rune before the candidate counts as white space (as a delimiter under SchemePath). A rune's bonus depends on its class and the previous rune's class:
 
-- a delimiter, letter or number after white space: 10; after a delimiter: 9; after other non\-word: 8 \(word starts\);
-- otherwise, upper after lower, or number after non\-number: 7 \(camelCase and letter\-to\-digit humps\);
-- otherwise a non\-word or delimiter rune: 8 \(so "." after a space earns 8, not 10: "x .b" scores 56 for ".b" where "x /b" scores 62 for "/b"\); a white\-space rune: 10;
+- a delimiter, letter or number after white space: 10; after a delimiter: 9; after other non\-word: 8 (word starts);
+- otherwise, upper after lower, or number after non\-number: 7 (camelCase and letter\-to\-digit humps);
+- otherwise a non\-word or delimiter rune: 8 (so "." after a space earns 8, not 10: "x .b" scores 56 for ".b" where "x /b" scores 62 for "/b"); a white\-space rune: 10;
 - otherwise 0.
 
 A matched rune scores 16 plus its bonus; the first pattern rune's bonus counts twice. In a run of consecutively matched runes, a rune's bonus is raised to at least 4 and at least the bonus of the run's first rune, except that a rune whose own bonus is 8 or more and larger than the first rune's starts a new run. Between matched runes, the first skipped rune costs 3 and each further one 1.
 
-The best alignment is found by a table \(dynamic programming\) over pattern runes × candidate runes: a cell holds the best score with the pattern rune matched at or before that candidate rune, never below 0, and the length of the consecutive run that led there. If continuing a run would score less than skipping, the run's raised bonus is not used. The table keeps one run length per cell, so this is fzf's heuristic and not an exhaustive search. Among equally good ends the earliest wins. Runes before the first and after the last match cost nothing.
+The best alignment is found by a table (dynamic programming) over pattern runes × candidate runes: a cell holds the best score with the pattern rune matched at or before that candidate rune, never below 0, and the length of the consecutive run that led there. If continuing a run would score less than skipping, the run's raised bonus is not used. The table keeps one run length per cell, so this is fzf's heuristic and not an exhaustive search. Among equally good ends the earliest wins. Runes before the first and after the last match cost nothing.
 
-When the table would be too large \(Options.MaxCells\) the greedy algorithm is used instead: find the first occurrence of the pattern as a subsequence, then shrink it from the end backwards, and score that window with the rules above. It finds a match exactly when the table does, but may score and place it differently.
+When the table would be too large (Options.MaxCells) the greedy algorithm is used instead: find the first occurrence of the pattern as a subsequence, then shrink it from the end backwards, and score that window with the rules above. It finds a match exactly when the table does, but may score and place it differently.
 
-The search direction follows fzf: when the effective tie\-breaks put ByEnd or ByPathname before ByBegin \(SchemePath's default does\), ties go to the latest end instead of the earliest, the greedy algorithm searches from the end, and an exact term takes the last occurrence that qualifies. With ByChunk or ByPathname, the match start used for tie\-breaking is that of the traced alignment rather than the first occurrence of the first rune. Match and MatchPositions use the Pattern's tie\-breaks \(Options.Tiebreak or the scheme's\); Rank uses RankOptions.Tiebreak when given, so its scores can then differ from Match's.
+The search direction follows fzf: when the effective tie\-breaks put ByEnd or ByPathname before ByBegin (SchemePath's default does), ties go to the latest end instead of the earliest, the greedy algorithm searches from the end, and an exact term takes the last occurrence that qualifies. With ByChunk or ByPathname, the match start used for tie\-breaking is that of the traced alignment rather than the first occurrence of the first rune. Match and MatchPositions use the Pattern's tie\-breaks (Options.Tiebreak or the scheme's); Rank uses RankOptions.Tiebreak when given, so its scores can then differ from Match's.
 
-Other term kinds \(Options.Extended, not implemented yet: see Status; this is the planned scoring\) score as follows. An exact term takes the first occurrence whose first rune's bonus is 8 or more, or failing that the earliest occurrence with the highest first\-rune bonus \(at the very start of the candidate that bonus is 10, or 8 under SchemePath and SchemeHistory\), and scores it with the rules above. Prefix and suffix terms score their matched text the same way. An equal term scores 26m\+10 for m runes \(24m\+8 under SchemePath and SchemeHistory\). A boundary term of m runes scores 16m \+ w\(m\+1\) \+ b, where w is the white\-space word\-start bonus \(10, or 8 under SchemePath and SchemeHistory\) and b its first rune's bonus, lowered by b−7 if the rune after the match is "\_", or by b−6 if the rune before is "\_" \(and by 1 more if the rune after is "\_" too\); so "foo" scores 98 in "x foo y", 95 in "x foo\_bar" and 94 in "a\_foo bar" \(in SchemeDefault\). A negated term scores 0. A term set joined by "|" tries its alternatives in order: the first non\-negated alternative that matches ends the group with its score; a negated alternative that holds satisfies the group with score 0 but later alternatives are still tried and the first that matches adds its score. The pattern's score is the sum over its groups, clamped to 0..65535.
+Other term kinds (Options.Extended, not implemented yet: see Status; this is the planned scoring) score as follows. An exact term takes the first occurrence whose first rune's bonus is 8 or more, or failing that the earliest occurrence with the highest first\-rune bonus (at the very start of the candidate that bonus is 10, or 8 under SchemePath and SchemeHistory), and scores it with the rules above. Prefix and suffix terms score their matched text the same way. An equal term scores 26m\+10 for m runes (24m\+8 under SchemePath and SchemeHistory). A boundary term of m runes scores 16m \+ w(m\+1) \+ b, where w is the white\-space word\-start bonus (10, or 8 under SchemePath and SchemeHistory) and b its first rune's bonus, lowered by b−7 if the rune after the match is "\_", or by b−6 if the rune before is "\_" (and by 1 more if the rune after is "\_" too); so "foo" scores 98 in "x foo y", 95 in "x foo\_bar" and 94 in "a\_foo bar" (in SchemeDefault). A negated term scores 0. A term set joined by "|" tries its alternatives in order: the first non\-negated alternative that matches ends the group with its score; a negated alternative that holds satisfies the group with score 0 but later alternatives are still tried and the first that matches adds its score. The pattern's score is the sum over its groups, clamped to 0..65535.
 
 ### Text
 
-Candidates and patterns are UTF\-8 strings. Matching compares runes \(Unicode code points\) after case and diacritic folding \(see Case and Diacritics\); one candidate rune may fold to several \("ß" to "ss"\) or, for a combining accent, to none. Invalid UTF\-8 bytes match only the same bytes. Positions are byte offsets of the start of original runes, and AppendSpans widens them to whole user\-perceived characters for display.
+Candidates and patterns are UTF\-8 strings. Matching compares runes (Unicode code points) after case and diacritic folding (see Case and Diacritics); one candidate rune may fold to several ("ß" to "ss") or, for a combining accent, to none. Invalid UTF\-8 bytes match only the same bytes. Positions are byte offsets of the start of original runes, and AppendSpans widens them to whole user\-perceived characters for display.
 
 ### Limits
 
@@ -89,7 +89,7 @@ Compile, AppendSpans and WithinDistance are safe for concurrent use, as are all 
 
 ### Status
 
-Experimental: the core is implemented and checked against fzf v0.65.0 \(plain fuzzy and exact patterns, the three schemes, case and diacritic modes, Rank and its tie\-breaks, positions and spans\). Not implemented yet: Options.Extended \(Compile returns an error matching errors.ErrUnsupported\) and WithinDistance \(returns such an error\). Differences from fzf are listed in DESIGN.md.
+Experimental: the core is implemented and checked against fzf v0.65.0 (plain fuzzy and exact patterns, the three schemes, case and diacritic modes, Rank and its tie\-breaks, positions and spans). Not implemented yet: Options.Extended (Compile returns an error matching errors.ErrUnsupported) and WithinDistance (returns such an error). Differences from fzf are listed in DESIGN.md.
 
 <details><summary>Example</summary>
 <p>
@@ -140,41 +140,41 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func WithinDistance\(a, b string, k int, transpositions bool\) \(bool, error\)](<#WithinDistance>)
+- [func WithinDistance(a, b string, k int, transpositions bool) (bool, error)](<#WithinDistance>)
 - [type Case](<#Case>)
 - [type Diacritics](<#Diacritics>)
 - [type Hit](<#Hit>)
 - [type LimitError](<#LimitError>)
-  - [func \(e \*LimitError\) Error\(\) string](<#LimitError.Error>)
-  - [func \(e \*LimitError\) Unwrap\(\) error](<#LimitError.Unwrap>)
+  - [func (e \*LimitError) Error() string](<#LimitError.Error>)
+  - [func (e \*LimitError) Unwrap() error](<#LimitError.Unwrap>)
 - [type Matcher](<#Matcher>)
-  - [func \(m \*Matcher\) Match\(candidate string\) \(Result, bool\)](<#Matcher.Match>)
-  - [func \(m \*Matcher\) MatchPositions\(candidate string, pos \[\]int\) \(r Result, out \[\]int, ok bool\)](<#Matcher.MatchPositions>)
-  - [func \(m \*Matcher\) Pattern\(\) \*Pattern](<#Matcher.Pattern>)
-  - [func \(m \*Matcher\) Rank\(candidates \[\]string, opt \*RankOptions\) \(\[\]Hit, error\)](<#Matcher.Rank>)
-  - [func \(m \*Matcher\) RankContext\(ctx context.Context, candidates \[\]string, opt \*RankOptions\) \(\[\]Hit, error\)](<#Matcher.RankContext>)
-  - [func \(m \*Matcher\) RankFunc\(n int, candidate func\(i int\) string, opt \*RankOptions\) \(\[\]Hit, error\)](<#Matcher.RankFunc>)
-  - [func \(m \*Matcher\) RankFuncContext\(ctx context.Context, n int, candidate func\(i int\) string, opt \*RankOptions\) \(\[\]Hit, error\)](<#Matcher.RankFuncContext>)
-  - [func \(m \*Matcher\) Reset\(p \*Pattern\)](<#Matcher.Reset>)
+  - [func (m \*Matcher) Match(candidate string) (Result, bool)](<#Matcher.Match>)
+  - [func (m \*Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool)](<#Matcher.MatchPositions>)
+  - [func (m \*Matcher) Pattern() \*Pattern](<#Matcher.Pattern>)
+  - [func (m \*Matcher) Rank(candidates []string, opt \*RankOptions) ([]Hit, error)](<#Matcher.Rank>)
+  - [func (m \*Matcher) RankContext(ctx context.Context, candidates []string, opt \*RankOptions) ([]Hit, error)](<#Matcher.RankContext>)
+  - [func (m \*Matcher) RankFunc(n int, candidate func(i int) string, opt \*RankOptions) ([]Hit, error)](<#Matcher.RankFunc>)
+  - [func (m \*Matcher) RankFuncContext(ctx context.Context, n int, candidate func(i int) string, opt \*RankOptions) ([]Hit, error)](<#Matcher.RankFuncContext>)
+  - [func (m \*Matcher) Reset(p \*Pattern)](<#Matcher.Reset>)
 - [type Options](<#Options>)
 - [type Pattern](<#Pattern>)
-  - [func Compile\(pattern string, opt \*Options\) \(\*Pattern, error\)](<#Compile>)
-  - [func \(p \*Pattern\) Empty\(\) bool](<#Pattern.Empty>)
-  - [func \(p \*Pattern\) Match\(candidate string\) \(Result, bool\)](<#Pattern.Match>)
-  - [func \(p \*Pattern\) NewMatcher\(\) \*Matcher](<#Pattern.NewMatcher>)
-  - [func \(p \*Pattern\) Refines\(prev \*Pattern\) bool](<#Pattern.Refines>)
-  - [func \(p \*Pattern\) String\(\) string](<#Pattern.String>)
+  - [func Compile(pattern string, opt \*Options) (\*Pattern, error)](<#Compile>)
+  - [func (p \*Pattern) Empty() bool](<#Pattern.Empty>)
+  - [func (p \*Pattern) Match(candidate string) (Result, bool)](<#Pattern.Match>)
+  - [func (p \*Pattern) NewMatcher() \*Matcher](<#Pattern.NewMatcher>)
+  - [func (p \*Pattern) Refines(prev \*Pattern) bool](<#Pattern.Refines>)
+  - [func (p \*Pattern) String() string](<#Pattern.String>)
 - [type RankOptions](<#RankOptions>)
 - [type Result](<#Result>)
 - [type Scheme](<#Scheme>)
 - [type Span](<#Span>)
-  - [func AppendSpans\(dst \[\]Span, s string, pos \[\]int\) \[\]Span](<#AppendSpans>)
+  - [func AppendSpans(dst []Span, s string, pos []int) []Span](<#AppendSpans>)
 - [type Tiebreak](<#Tiebreak>)
 
 
 ## Constants
 
-<a name="DefaultMaxPatternRunes"></a>Limits used when the corresponding [Options](<#Options>) field is zero \(or negative\). They are safe for untrusted input and generous for real pickers.
+<a name="DefaultMaxPatternRunes"></a>Limits used when the corresponding [Options](<#Options>) field is zero (or negative). They are safe for untrusted input and generous for real pickers.
 
 ```go
 const (
@@ -198,7 +198,7 @@ const (
 )
 ```
 
-<a name="DefaultMaxDistanceCells"></a>DefaultMaxDistanceCells bounds WithinDistance's work: it fails with ErrTooLarge when its band of \(2k\+1\) cells per rune of the shorter argument would exceed this many cells \(16 Mi, about 30 ms\).
+<a name="DefaultMaxDistanceCells"></a>DefaultMaxDistanceCells bounds WithinDistance's work: it fails with ErrTooLarge when its band of (2k\+1) cells per rune of the shorter argument would exceed this many cells (16 Mi, about 30 ms).
 
 ```go
 const DefaultMaxDistanceCells = 16 << 20
@@ -206,7 +206,7 @@ const DefaultMaxDistanceCells = 16 << 20
 
 ## Variables
 
-<a name="ErrInvalidOption"></a>ErrInvalidOption means an Options field holds a value that is not one of its documented constants \(for example Case\(7\)\), or that Options.Tiebreak breaks the rules given there. Compile returns it.
+<a name="ErrInvalidOption"></a>ErrInvalidOption means an Options field holds a value that is not one of its documented constants (for example Case(7)), or that Options.Tiebreak breaks the rules given there. Compile returns it.
 
 ```go
 var ErrInvalidOption = errors.New("fuzzy: invalid option")
@@ -225,11 +225,11 @@ var ErrTooLarge = errors.New("fuzzy: input too large")
 func WithinDistance(a, b string, k int, transpositions bool) (bool, error)
 ```
 
-WithinDistance reports whether a can be turned into b with at most k single\-rune insertions, deletions and substitutions \(the Levenshtein distance\), and, when transpositions is true, also swaps of two adjacent runes, each part of the text edited at most once \(the optimal string alignment distance; text/fts uses the same for its "word\~" queries\). It is meant for typo tolerance on short words, such as accepting "recieve" for "receive".
+WithinDistance reports whether a can be turned into b with at most k single\-rune insertions, deletions and substitutions (the Levenshtein distance), and, when transpositions is true, also swaps of two adjacent runes, each part of the text edited at most once (the optimal string alignment distance; text/fts uses the same for its "word\~" queries). It is meant for typo tolerance on short words, such as accepting "recieve" for "receive".
 
 Runes are compared exactly: no case or diacritic folding and no normalization, so normalize both arguments first if needed. Invalid UTF\-8 bytes count as one rune each.
 
-It answers at once when the rune lengths differ by more than k \(false\) or when k is at least the longer length \(true\), and otherwise works on a diagonal band of the table in O\(k × min\(len\)\) time and O\(k\) memory. A negative k returns false. When the band would exceed DefaultMaxDistanceCells it returns false and a \*LimitError wrapping ErrTooLarge. It is safe for concurrent use and retains nothing.
+It answers at once when the rune lengths differ by more than k (false) or when k is at least the longer length (true), and otherwise works on a diagonal band of the table in O(k × min(len)) time and O(k) memory. A negative k returns false. When the band would exceed DefaultMaxDistanceCells it returns false and a \*LimitError wrapping ErrTooLarge. It is safe for concurrent use and retains nothing.
 
 Not implemented yet: it returns false and an error matching errors.ErrUnsupported.
 
@@ -307,7 +307,7 @@ type Hit struct {
 <a name="LimitError"></a>
 ## type LimitError
 
-LimitError reports which limit an input exceeded. It wraps ErrTooLarge, so errors.Is\(err, ErrTooLarge\) is true.
+LimitError reports which limit an input exceeded. It wraps ErrTooLarge, so errors.Is(err, ErrTooLarge) is true.
 
 ```go
 type LimitError struct {
@@ -318,16 +318,16 @@ type LimitError struct {
 ```
 
 <a name="LimitError.Error"></a>
-### func \(\*LimitError\) Error
+### func (\*LimitError) Error
 
 ```go
 func (e *LimitError) Error() string
 ```
 
-Error returns "fuzzy: \<Limit\> exceeded \(\<Got\> \> \<Max\>\)".
+Error returns "fuzzy: \<Limit\> exceeded (\<Got\> \> \<Max\>)".
 
 <a name="LimitError.Unwrap"></a>
-### func \(\*LimitError\) Unwrap
+### func (\*LimitError) Unwrap
 
 ```go
 func (e *LimitError) Unwrap() error
@@ -338,9 +338,9 @@ Unwrap returns ErrTooLarge.
 <a name="Matcher"></a>
 ## type Matcher
 
-Matcher matches a Pattern against many candidates, reusing scratch buffers \(the folded candidate, its byte\-offset map and the score table\) so that, once warmed up, a match usually allocates nothing \(decompositions of the first few thousand distinct non\-ASCII runes are cached\). Create one with Pattern.NewMatcher; the zero Matcher is not usable. A Matcher must be used by one goroutine at a time; to match in parallel, give each goroutine its own Matcher for the same Pattern.
+Matcher matches a Pattern against many candidates, reusing scratch buffers (the folded candidate, its byte\-offset map and the score table) so that, once warmed up, a match usually allocates nothing (decompositions of the first few thousand distinct non\-ASCII runes are cached). Create one with Pattern.NewMatcher; the zero Matcher is not usable. A Matcher must be used by one goroutine at a time; to match in parallel, give each goroutine its own Matcher for the same Pattern.
 
-Work per candidate is linear in the searched candidate per term, plus at most min\(Σ m·n, terms × MaxCells\) score cells, where m is a fuzzy term's rune count and n the candidate's. The candidate is folded once per distinct \(case, diacritics\) mode among the terms, at most four times. Memory is bounded by the limits: at most about 50 × MaxCandidateBytes \+ 4 × MaxCells bytes \(about 3.6 MB with the defaults\), kept until the Matcher is garbage collected. A negative MaxCandidateBytes or MaxCells lifts that bound.
+Work per candidate is linear in the searched candidate per term, plus at most min(Σ m·n, terms × MaxCells) score cells, where m is a fuzzy term's rune count and n the candidate's. The candidate is folded once per distinct (case, diacritics) mode among the terms, at most four times. Memory is bounded by the limits: at most about 50 × MaxCandidateBytes \+ 4 × MaxCells bytes (about 3.6 MB with the defaults), kept until the Matcher is garbage collected. A negative MaxCandidateBytes or MaxCells lifts that bound.
 
 ```go
 type Matcher struct {
@@ -349,7 +349,7 @@ type Matcher struct {
 ```
 
 <a name="Matcher.Match"></a>
-### func \(\*Matcher\) Match
+### func (\*Matcher) Match
 
 ```go
 func (m *Matcher) Match(candidate string) (Result, bool)
@@ -358,18 +358,18 @@ func (m *Matcher) Match(candidate string) (Result, bool)
 Match reports whether candidate matches and its Result. It computes no positions, which is the fast path for ranking. candidate is not retained.
 
 <a name="Matcher.MatchPositions"></a>
-### func \(\*Matcher\) MatchPositions
+### func (\*Matcher) MatchPositions
 
 ```go
 func (m *Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool)
 ```
 
-MatchPositions is Match that also reports which characters matched, for highlighting. On a match it appends to pos the byte offsets in candidate of the start of each matched rune, in increasing order and without duplicates, and returns the extended slice, which may share pos's backing array. Several pattern runes folding to one candidate rune \("ss" matching "ß"\) give one offset. Negated terms add no positions; exact, prefix, suffix, equal and boundary terms add every rune of their matched text. On no match it returns pos unchanged, with ok false. candidate is not retained.
+MatchPositions is Match that also reports which characters matched, for highlighting. On a match it appends to pos the byte offsets in candidate of the start of each matched rune, in increasing order and without duplicates, and returns the extended slice, which may share pos's backing array. Several pattern runes folding to one candidate rune ("ss" matching "ß") give one offset. Negated terms add no positions; exact, prefix, suffix, equal and boundary terms add every rune of their matched text. On no match it returns pos unchanged, with ok false. candidate is not retained.
 
 The positions are those of the alignment the score came from: for a fuzzy term, the table is traced back from the earliest best\-scoring end, preferring to continue a consecutive run when two choices score the same.
 
 <a name="Matcher.Pattern"></a>
-### func \(\*Matcher\) Pattern
+### func (\*Matcher) Pattern
 
 ```go
 func (m *Matcher) Pattern() *Pattern
@@ -378,36 +378,36 @@ func (m *Matcher) Pattern() *Pattern
 Pattern returns the Pattern m currently matches.
 
 <a name="Matcher.Rank"></a>
-### func \(\*Matcher\) Rank
+### func (\*Matcher) Rank
 
 ```go
 func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error)
 ```
 
-Rank matches every candidate and returns the matches best first: higher Score, then the tie\-breaks, then lower index. For tie\-breaks, a fuzzy term's match starts at the first occurrence of its first rune \(as in fzf, where positions are not computed while ranking\) unless ByChunk or ByPathname is used, when it starts at the traced alignment as in fzf; an exact or anchored term's starts at its matched text. The tie\-breaks also choose the search direction \(see "Scoring" in the package doc\). An empty pattern, or one with only negated terms, ranks matches in input order. For a truncated candidate \(Result.Truncated\), lengths are counted over the searched part only.
+Rank matches every candidate and returns the matches best first: higher Score, then the tie\-breaks, then lower index. For tie\-breaks, a fuzzy term's match starts at the first occurrence of its first rune (as in fzf, where positions are not computed while ranking) unless ByChunk or ByPathname is used, when it starts at the traced alignment as in fzf; an exact or anchored term's starts at its matched text. The tie\-breaks also choose the search direction (see "Scoring" in the package doc). An empty pattern, or one with only negated terms, ranks matches in input order. For a truncated candidate (Result.Truncated), lengths are counted over the searched part only.
 
-The result is a new slice; candidates are not retained. The only errors wrap ErrInvalidOption \(a bad RankOptions.Tiebreak\); on error the hits are nil.
+The result is a new slice; candidates are not retained. The only errors wrap ErrInvalidOption (a bad RankOptions.Tiebreak); on error the hits are nil.
 
 <a name="Matcher.RankContext"></a>
-### func \(\*Matcher\) RankContext
+### func (\*Matcher) RankContext
 
 ```go
 func (m *Matcher) RankContext(ctx context.Context, candidates []string, opt *RankOptions) ([]Hit, error)
 ```
 
-RankContext is Rank that stops early when ctx is done, returning nil hits and ctx.Err\(\). Ranking long candidates against a long pattern can take seconds \(each candidate may cost a full score table of up to MaxCells cells\), so a UI that ranks as the user types should use it and cancel the previous call on each keystroke. ctx is checked before the first candidate and then about every 256 candidates or 64 KiB of candidate text, whichever comes first.
+RankContext is Rank that stops early when ctx is done, returning nil hits and ctx.Err(). Ranking long candidates against a long pattern can take seconds (each candidate may cost a full score table of up to MaxCells cells), so a UI that ranks as the user types should use it and cancel the previous call on each keystroke. ctx is checked before the first candidate and then about every 256 candidates or 64 KiB of candidate text, whichever comes first.
 
 <a name="Matcher.RankFunc"></a>
-### func \(\*Matcher\) RankFunc
+### func (\*Matcher) RankFunc
 
 ```go
 func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error)
 ```
 
-RankFunc is Rank over n candidates supplied by a function, for candidates kept in another structure \(history entries, menu items\). candidate is called once for each index from 0 to n\-1, in order, on the calling goroutine; its result is not retained. It panics if candidate is nil and n \> 0; n ≤ 0 returns no hits.
+RankFunc is Rank over n candidates supplied by a function, for candidates kept in another structure (history entries, menu items). candidate is called once for each index from 0 to n\-1, in order, on the calling goroutine; its result is not retained. It panics if candidate is nil and n \> 0; n ≤ 0 returns no hits.
 
 <a name="Matcher.RankFuncContext"></a>
-### func \(\*Matcher\) RankFuncContext
+### func (\*Matcher) RankFuncContext
 
 ```go
 func (m *Matcher) RankFuncContext(ctx context.Context, n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error)
@@ -416,7 +416,7 @@ func (m *Matcher) RankFuncContext(ctx context.Context, n int, candidate func(i i
 RankFuncContext is RankFunc that stops early when ctx is done, as RankContext does. candidate is not called again once ctx is seen to be done.
 
 <a name="Matcher.Reset"></a>
-### func \(\*Matcher\) Reset
+### func (\*Matcher) Reset
 
 ```go
 func (m *Matcher) Reset(p *Pattern)
@@ -545,30 +545,30 @@ func Compile(pattern string, opt *Options) (*Pattern, error)
 
 Compile parses pattern and prepares it for matching. opt may be nil for the defaults; Compile copies it and keeps nothing that refers to it.
 
-Errors: a \*LimitError wrapping ErrTooLarge when pattern has more than MaxPatternRunes runes \(checked before any normalization, so a huge pattern costs no folding work\) or more than MaxTerms terms; an error wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme value or a Tiebreak list that breaks its rules. The pattern text itself never causes an error: every string is a valid pattern, and invalid UTF\-8 bytes match only the same bytes.
+Errors: a \*LimitError wrapping ErrTooLarge when pattern has more than MaxPatternRunes runes (checked before any normalization, so a huge pattern costs no folding work) or more than MaxTerms terms; an error wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme value or a Tiebreak list that breaks its rules. The pattern text itself never causes an error: every string is a valid pattern, and invalid UTF\-8 bytes match only the same bytes.
 
 Not implemented yet: with Options.Extended set, Compile returns an error matching errors.ErrUnsupported.
 
 <a name="Pattern.Empty"></a>
-### func \(\*Pattern\) Empty
+### func (\*Pattern) Empty
 
 ```go
 func (p *Pattern) Empty() bool
 ```
 
-Empty reports whether the pattern has no terms: it is empty, or \(with Extended\) only spaces and dropped operators. An empty pattern matches every candidate with score 0 and no positions, and Rank returns candidates in input order.
+Empty reports whether the pattern has no terms: it is empty, or (with Extended) only spaces and dropped operators. An empty pattern matches every candidate with score 0 and no positions, and Rank returns candidates in input order.
 
 <a name="Pattern.Match"></a>
-### func \(\*Pattern\) Match
+### func (\*Pattern) Match
 
 ```go
 func (p *Pattern) Match(candidate string) (Result, bool)
 ```
 
-Match reports whether candidate matches p and with what score. It uses an internal pool of Matchers, so it is safe for concurrent use, but in a loop over many candidates a Matcher \(or Rank\) is faster. candidate is not retained.
+Match reports whether candidate matches p and with what score. It uses an internal pool of Matchers, so it is safe for concurrent use, but in a loop over many candidates a Matcher (or Rank) is faster. candidate is not retained.
 
 <a name="Pattern.NewMatcher"></a>
-### func \(\*Pattern\) NewMatcher
+### func (\*Pattern) NewMatcher
 
 ```go
 func (p *Pattern) NewMatcher() *Matcher
@@ -577,7 +577,7 @@ func (p *Pattern) NewMatcher() *Matcher
 NewMatcher returns a new Matcher for p. It panics if p is nil.
 
 <a name="Pattern.Refines"></a>
-### func \(\*Pattern\) Refines
+### func (\*Pattern) Refines
 
 ```go
 func (p *Pattern) Refines(prev *Pattern) bool
@@ -643,7 +643,7 @@ func main() {
 </details>
 
 <a name="Pattern.String"></a>
-### func \(\*Pattern\) String
+### func (\*Pattern) String
 
 ```go
 func (p *Pattern) String() string
@@ -737,7 +737,7 @@ const (
 <a name="Span"></a>
 ## type Span
 
-Span is a byte range \[Start, End\) of a candidate, for highlighting. The zero Span is empty.
+Span is a byte range [Start, End) of a candidate, for highlighting. The zero Span is empty.
 
 ```go
 type Span struct {
@@ -752,7 +752,7 @@ type Span struct {
 func AppendSpans(dst []Span, s string, pos []int) []Span
 ```
 
-AppendSpans appends to dst the byte ranges of s covered by the positions pos \(as returned by Matcher.MatchPositions for s\), and returns the extended slice, which may share dst's backing array. Each position is widened to the whole grapheme cluster \(user\-perceived character, as defined by Unicode UAX \#29\) containing it, so a highlight never splits an emoji sequence or a letter from its accents, and touching or overlapping ranges are merged. The appended spans are increasing and non\-overlapping.
+AppendSpans appends to dst the byte ranges of s covered by the positions pos (as returned by Matcher.MatchPositions for s), and returns the extended slice, which may share dst's backing array. Each position is widened to the whole grapheme cluster (user\-perceived character, as defined by Unicode UAX \#29) containing it, so a highlight never splits an emoji sequence or a letter from its accents, and touching or overlapping ranges are merged. The appended spans are increasing and non\-overlapping.
 
 Positions outside s, not at the start of a rune, or not greater than the previous position are skipped. Neither s nor pos is retained or modified. It is safe for concurrent use.
 

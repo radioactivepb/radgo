@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/text/regex"
 ```
 
-Package regex implements ECMAScript \(JavaScript\) regular expressions: the RegExp pattern syntax and matching semantics of ECMA\-262, including Annex B web\-compatibility syntax, named groups \(with duplicates in different alternatives\), lookbehind, modifiers such as \(?i:...\), the u and v flags with Unicode 18 property escapes, set operations, \\q\{\} string literals and the emoji properties of strings \(\\p\{RGI\_Emoji\}\).
+Package regex implements ECMAScript (JavaScript) regular expressions: the RegExp pattern syntax and matching semantics of ECMA\-262, including Annex B web\-compatibility syntax, named groups (with duplicates in different alternatives), lookbehind, modifiers such as (?i:...), the u and v flags with Unicode 18 property escapes, set operations, \\q\{\} string literals and the emoji properties of strings (\\p\{RGI\_Emoji\}).
 
-Matching is backtracking, as JavaScript requires \(backreferences and lookaround are supported\); it is not linear\-time like the standard library's regexp. Input and pattern are UTF\-16, as in a JavaScript engine; the \*String helpers accept UTF\-8 and convert offsets.
+Matching is backtracking, as JavaScript requires (backreferences and lookaround are supported); it is not linear\-time like the standard library's regexp. Input and pattern are UTF\-16, as in a JavaScript engine; the \*String helpers accept UTF\-8 and convert offsets.
 
-Patterns and inputs may be hostile. Matching is bounded by default: a Regexp's BacktrackLimit and SearchLimit default to work budgets that grow with the input \(see DefaultBacktrackLimit and DefaultSearchLimit\), so a catastrophic pattern such as \(a\+\)\+$ stops with ErrBacktrackLimit instead of running for exponential time; set both limits to a negative value to turn the budgets off, as a JavaScript engine must. Every instruction the matcher runs counts against them, so a step costs about the same time whatever the pattern, even one with tens of thousands of groups. FindAllStringSubmatchIndex also bounds the size of its result by default \(ResultLimit\), since every match holds two ints for each group.
+Patterns and inputs may be hostile. Matching is bounded by default: a Regexp's BacktrackLimit and SearchLimit default to work budgets that grow with the input (see DefaultBacktrackLimit and DefaultSearchLimit), so a catastrophic pattern such as (a\+)\+\$ stops with ErrBacktrackLimit instead of running for exponential time; set both limits to a negative value to turn the budgets off, as a JavaScript engine must. Every instruction the matcher runs counts against them, so a step costs about the same time whatever the pattern, even one with tens of thousands of groups. FindAllStringSubmatchIndex also bounds the size of its result by default (ResultLimit), since every match holds two ints for each group.
 
-Only ExecUTF16 and AppendExecUTF16 report a stopped match, as ErrBacktrackLimit or ErrStackLimit. The \*String helpers \(MatchString, FindString..., FindAllStringSubmatchIndex\) report it as no match, so a hostile pattern or input can turn a match into a silent non\-match: do not use them as an allow or deny filter on untrusted data \(a deny list that matches nothing lets everything through\); use ExecUTF16 and treat an error as a failure.
+Only ExecUTF16 and AppendExecUTF16 report a stopped match, as ErrBacktrackLimit or ErrStackLimit. The \*String helpers (MatchString, FindString..., FindAllStringSubmatchIndex) report it as no match, so a hostile pattern or input can turn a match into a silent non\-match: do not use them as an allow or deny filter on untrusted data (a deny list that matches nothing lets everything through); use ExecUTF16 and treat an error as a failure.
 
 Matching runs on a bytecode machine with an explicit backtrack stack on the heap, so it never recurses; a match that needs more backtracking state than ErrStackLimit describes fails with it, and a pattern that is nested too deeply or is too large is a SyntaxError. A pattern with more than DefaultMaxCaptureGroups capture groups or DefaultMaxBackreferences backreferences is a SyntaxError that wraps ErrTooLarge. Compiling is linear in the number of groups and backreferences, named or not.
 
@@ -20,50 +20,50 @@ CompileOniguruma accepts Oniguruma's syntax instead, as TextMate grammars and Ru
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Flags](<#Flags>)
-  - [func ParseFlags\(s string\) \(Flags, error\)](<#ParseFlags>)
-  - [func \(f Flags\) String\(\) string](<#Flags.String>)
+  - [func ParseFlags(s string) (Flags, error)](<#ParseFlags>)
+  - [func (f Flags) String() string](<#Flags.String>)
 - [type Match](<#Match>)
-  - [func \(m \*Match\) End\(\) int](<#Match.End>)
-  - [func \(m \*Match\) Group\(k int\) \(int, int\)](<#Match.Group>)
-  - [func \(m \*Match\) Index\(\) int](<#Match.Index>)
-  - [func \(m \*Match\) Named\(name string\) \(int, int\)](<#Match.Named>)
+  - [func (m \*Match) End() int](<#Match.End>)
+  - [func (m \*Match) Group(k int) (int, int)](<#Match.Group>)
+  - [func (m \*Match) Index() int](<#Match.Index>)
+  - [func (m \*Match) Named(name string) (int, int)](<#Match.Named>)
 - [type OnigOptions](<#OnigOptions>)
 - [type Regexp](<#Regexp>)
-  - [func Compile\(pattern, flags string\) \(\*Regexp, error\)](<#Compile>)
-  - [func CompileOniguruma\(pattern string, opts OnigOptions\) \(\*Regexp, error\)](<#CompileOniguruma>)
-  - [func CompileUTF16\(pattern \[\]uint16, flags string\) \(\*Regexp, error\)](<#CompileUTF16>)
-  - [func MustCompile\(pattern, flags string\) \*Regexp](<#MustCompile>)
-  - [func MustCompileOniguruma\(pattern string\) \*Regexp](<#MustCompileOniguruma>)
-  - [func \(re \*Regexp\) AppendExecUTF16\(dst \[\]int, input \[\]uint16, lastIndex int\) \(\[\]int, error\)](<#Regexp.AppendExecUTF16>)
-  - [func \(re \*Regexp\) ExecUTF16\(input \[\]uint16, lastIndex int\) \(\*Match, error\)](<#Regexp.ExecUTF16>)
-  - [func \(re \*Regexp\) FindAllStringSubmatchIndex\(s string, n int\) \[\]\[\]int](<#Regexp.FindAllStringSubmatchIndex>)
-  - [func \(re \*Regexp\) FindStringIndex\(s string\) \[\]int](<#Regexp.FindStringIndex>)
-  - [func \(re \*Regexp\) FindStringSubmatch\(s string\) \[\]string](<#Regexp.FindStringSubmatch>)
-  - [func \(re \*Regexp\) FindStringSubmatchIndex\(s string\) \[\]int](<#Regexp.FindStringSubmatchIndex>)
-  - [func \(re \*Regexp\) Flags\(\) Flags](<#Regexp.Flags>)
-  - [func \(re \*Regexp\) GroupNames\(\) \[\]string](<#Regexp.GroupNames>)
-  - [func \(re \*Regexp\) MatchString\(s string\) bool](<#Regexp.MatchString>)
-  - [func \(re \*Regexp\) NumGroups\(\) int](<#Regexp.NumGroups>)
-  - [func \(re \*Regexp\) Source\(\) string](<#Regexp.Source>)
+  - [func Compile(pattern, flags string) (\*Regexp, error)](<#Compile>)
+  - [func CompileOniguruma(pattern string, opts OnigOptions) (\*Regexp, error)](<#CompileOniguruma>)
+  - [func CompileUTF16(pattern []uint16, flags string) (\*Regexp, error)](<#CompileUTF16>)
+  - [func MustCompile(pattern, flags string) \*Regexp](<#MustCompile>)
+  - [func MustCompileOniguruma(pattern string) \*Regexp](<#MustCompileOniguruma>)
+  - [func (re \*Regexp) AppendExecUTF16(dst []int, input []uint16, lastIndex int) ([]int, error)](<#Regexp.AppendExecUTF16>)
+  - [func (re \*Regexp) ExecUTF16(input []uint16, lastIndex int) (\*Match, error)](<#Regexp.ExecUTF16>)
+  - [func (re \*Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int](<#Regexp.FindAllStringSubmatchIndex>)
+  - [func (re \*Regexp) FindStringIndex(s string) []int](<#Regexp.FindStringIndex>)
+  - [func (re \*Regexp) FindStringSubmatch(s string) []string](<#Regexp.FindStringSubmatch>)
+  - [func (re \*Regexp) FindStringSubmatchIndex(s string) []int](<#Regexp.FindStringSubmatchIndex>)
+  - [func (re \*Regexp) Flags() Flags](<#Regexp.Flags>)
+  - [func (re \*Regexp) GroupNames() []string](<#Regexp.GroupNames>)
+  - [func (re \*Regexp) MatchString(s string) bool](<#Regexp.MatchString>)
+  - [func (re \*Regexp) NumGroups() int](<#Regexp.NumGroups>)
+  - [func (re \*Regexp) Source() string](<#Regexp.Source>)
 - [type SyntaxError](<#SyntaxError>)
-  - [func \(e \*SyntaxError\) Error\(\) string](<#SyntaxError.Error>)
-  - [func \(e \*SyntaxError\) Unwrap\(\) error](<#SyntaxError.Unwrap>)
+  - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
+  - [func (e \*SyntaxError) Unwrap() error](<#SyntaxError.Unwrap>)
 
 
 ## Constants
 
-<a name="DefaultBacktrackLimit"></a>The default work budgets, in steps \(see Regexp.BacktrackLimit\). A zero limit means the constant here plus k steps per code unit of input, where k is the compiled pattern's size in instructions clamped to \[64, 1024\], so the time of a match grows at most linearly with the input instead of exponentially, and a larger pattern, which does more work per character, gets a larger allowance.
+<a name="DefaultBacktrackLimit"></a>The default work budgets, in steps (see Regexp.BacktrackLimit). A zero limit means the constant here plus k steps per code unit of input, where k is the compiled pattern's size in instructions clamped to [64, 1024], so the time of a match grows at most linearly with the input instead of exponentially, and a larger pattern, which does more work per character, gets a larger allowance.
 
-In the worst case the matcher runs 17 to 35 million steps a second \(measured on one x86\-64 server core in 2026, patterns with 65,536 groups included now that every instruction and capture slot counts, and input outside ASCII now that a character test there is charged for its cost: a call, plus a binary search over a large class\), so a hostile pattern and input can take up to about 1 s plus 60 s per MB of input for one search with a pattern of 1024 instructions or more, and about 1 s plus 4 s per MB with a pattern under 64 instructions. A caller that needs a tighter bound sets the limits.
+In the worst case the matcher runs 17 to 35 million steps a second (measured on one x86\-64 server core in 2026, patterns with 65,536 groups included now that every instruction and capture slot counts, and input outside ASCII now that a character test there is charged for its cost: a call, plus a binary search over a large class), so a hostile pattern and input can take up to about 1 s plus 60 s per MB of input for one search with a pattern of 1024 instructions or more, and about 1 s plus 4 s per MB with a pattern under 64 instructions. A caller that needs a tighter bound sets the limits.
 
-The budgets were chosen against this package's tests and 114,579 searches of the 15,105 patterns in the npm tm\-grammars TextMate grammars \(checked against vscode\-oniguruma\): the most work any of those took was 3,753 steps for one attempt and 26,332 for one search, under 1/1000 of their budgets. Those figures were measured before instructions, literal characters and capture slots counted as work; with them, the most work for one attempt in this repository's text/highlight tests is about 5,100 steps, 0.12% of DefaultBacktrackLimit. The largest legitimate work in the tests, 20,000 iterations of a lookahead with 300 groups, takes 21.8 million steps, 88% of its budget; a lazy loop over 4 million characters, a repeated group over a million and a million\-way alternation use at most 40%.
+The budgets were chosen against this package's tests and 114,579 searches of the 15,105 patterns in the npm tm\-grammars TextMate grammars (checked against vscode\-oniguruma): the most work any of those took was 3,753 steps for one attempt and 26,332 for one search, under 1/1000 of their budgets. Those figures were measured before instructions, literal characters and capture slots counted as work; with them, the most work for one attempt in this repository's text/highlight tests is about 5,100 steps, 0.12% of DefaultBacktrackLimit. The largest legitimate work in the tests, 20,000 iterations of a lookahead with 300 groups, takes 21.8 million steps, 88% of its budget; a lazy loop over 4 million characters, a repeated group over a million and a million\-way alternation use at most 40%.
 
 ```go
 const (
@@ -72,9 +72,9 @@ const (
 )
 ```
 
-<a name="DefaultResultLimit"></a>The default Regexp.ResultLimit is DefaultResultLimit ints plus, for each code unit of input, the ints of one match \(2\*\(NumGroups\(\)\+1\)\) up to DefaultMaxResultPerUnit.
+<a name="DefaultResultLimit"></a>The default Regexp.ResultLimit is DefaultResultLimit ints plus, for each code unit of input, the ints of one match (2\*(NumGroups()\+1)) up to DefaultMaxResultPerUnit.
 
-DefaultResultLimit \(32 MiB on 64\-bit platforms\) is what any pattern may return on a short input. DefaultMaxResultPerUnit \(2 KiB per code unit on 64\-bit\) is the most the result may grow per code unit beyond it: it holds a match at every code unit of a pattern with up to 127 groups, more than lexers and TextMate grammars use \(a 40\-group lexer alternation over 1 MB with a match every 4 bytes returns all 250,000 matches, 164 MB\), while a|\(b\)|\(b\)|... with 65,536 groups over 500 bytes \(security R5: 503 MiB before the limit\) gets a limit of 33 MiB and keeps 32 matches, 32 MiB.
+DefaultResultLimit (32 MiB on 64\-bit platforms) is what any pattern may return on a short input. DefaultMaxResultPerUnit (2 KiB per code unit on 64\-bit) is the most the result may grow per code unit beyond it: it holds a match at every code unit of a pattern with up to 127 groups, more than lexers and TextMate grammars use (a 40\-group lexer alternation over 1 MB with a match every 4 bytes returns all 250,000 matches, 164 MB), while a|(b)|(b)|... with 65,536 groups over 500 bytes (security R5: 503 MiB before the limit) gets a limit of 33 MiB and keeps 32 matches, 32 MiB.
 
 ```go
 const (
@@ -83,7 +83,7 @@ const (
 )
 ```
 
-<a name="DefaultMaxCaptureGroups"></a>The most capture groups and backreferences a pattern may have, for Compile, CompileUTF16 and CompileOniguruma; past either, compiling fails with a \*SyntaxError that wraps ErrTooLarge. Every group costs memory in each match, so the group limit is V8's \(1\<\<16\), which no real pattern comes near; the backreference limit is the same. They are fixed for now: the compile functions take no option to change them.
+<a name="DefaultMaxCaptureGroups"></a>The most capture groups and backreferences a pattern may have, for Compile, CompileUTF16 and CompileOniguruma; past either, compiling fails with a \*SyntaxError that wraps ErrTooLarge. Every group costs memory in each match, so the group limit is V8's (1\<\<16), which no real pattern comes near; the backreference limit is the same. They are fixed for now: the compile functions take no option to change them.
 
 ```go
 const (
@@ -106,13 +106,13 @@ const UnicodeVersion = "18.0.0"
 var ErrBacktrackLimit = errors.New("regex: backtracking limit exceeded")
 ```
 
-<a name="ErrOnigUnsupported"></a>ErrOnigUnsupported is wrapped by the error CompileOniguruma returns for Oniguruma syntax this package does not implement: \\K, absent operators \(?\~...\), conditionals \(?\(cond\)...\) and backreferences with a nest level \(\\k\<n\+level\>\).
+<a name="ErrOnigUnsupported"></a>ErrOnigUnsupported is wrapped by the error CompileOniguruma returns for Oniguruma syntax this package does not implement: \\K, absent operators (?\~...), conditionals (?(cond)...) and backreferences with a nest level (\\k\<n\+level\>).
 
 ```go
 var ErrOnigUnsupported = errors.New("regex: unsupported Oniguruma syntax")
 ```
 
-<a name="ErrStackLimit"></a>ErrStackLimit is returned when a match needs more backtracking state than the matcher allows \(16 million entries, 256 MB\), for example \(?:a|b\)\* over several million characters, or when the input is longer than 2^31\-2 code units.
+<a name="ErrStackLimit"></a>ErrStackLimit is returned when a match needs more backtracking state than the matcher allows (16 million entries, 256 MB), for example (?:a|b)\* over several million characters, or when the input is longer than 2^31\-2 code units.
 
 ```go
 var ErrStackLimit = errors.New("regex: match nests too deeply")
@@ -152,13 +152,13 @@ func ParseFlags(s string) (Flags, error)
 ParseFlags parses a flags string such as "gimsuy".
 
 <a name="Flags.String"></a>
-### func \(Flags\) String
+### func (Flags) String
 
 ```go
 func (f Flags) String() string
 ```
 
-String returns the flags in canonical order \("dgimsuvy"\).
+String returns the flags in canonical order ("dgimsuvy").
 
 <a name="Match"></a>
 ## type Match
@@ -175,16 +175,16 @@ type Match struct {
 ```
 
 <a name="Match.End"></a>
-### func \(\*Match\) End
+### func (\*Match) End
 
 ```go
 func (m *Match) End() int
 ```
 
-End returns the end of the match \(the new lastIndex for g and y\).
+End returns the end of the match (the new lastIndex for g and y).
 
 <a name="Match.Group"></a>
-### func \(\*Match\) Group
+### func (\*Match) Group
 
 ```go
 func (m *Match) Group(k int) (int, int)
@@ -193,7 +193,7 @@ func (m *Match) Group(k int) (int, int)
 Group returns the start and end of group k, or \-1, \-1.
 
 <a name="Match.Index"></a>
-### func \(\*Match\) Index
+### func (\*Match) Index
 
 ```go
 func (m *Match) Index() int
@@ -202,7 +202,7 @@ func (m *Match) Index() int
 Index returns the start of the match.
 
 <a name="Match.Named"></a>
-### func \(\*Match\) Named
+### func (\*Match) Named
 
 ```go
 func (m *Match) Named(name string) (int, int)
@@ -301,20 +301,20 @@ Compile compiles a pattern given as UTF\-8 with a flags string.
 func CompileOniguruma(pattern string, opts OnigOptions) (*Regexp, error)
 ```
 
-CompileOniguruma compiles a pattern written in Oniguruma's default syntax, the regular expressions of TextMate grammars \(as vscode\-oniguruma runs them\) and of Ruby.
+CompileOniguruma compiles a pattern written in Oniguruma's default syntax, the regular expressions of TextMate grammars (as vscode\-oniguruma runs them) and of Ruby.
 
 The result is an ordinary Regexp with the g and u flags: ExecUTF16 searches from lastIndex, and \\G matches exactly there. Compared with the ECMAScript syntax of Compile:
 
-- ^ and $ match at every line start and end; '\\n' is the only line terminator, and '.' matches anything but '\\n'.
-- \\A, \\z and \\Z \(end, or before a final '\\n'\) anchor to the input; \\G anchors to the search start.
-- Atomic groups \(?\>...\), possessive quantifiers \(\*\+ \+\+ ?\+\), nested quantifiers \(a\{2\}\+\), and \{,n\}.
-- \\w, \\d, \\s, \\b and the POSIX brackets \(\[\[:alpha:\]\], \[\[:^space:\]\]\) are Unicode\-aware; \\h is a hex digit.
-- Classes nest \(\[a\-z\[0\-9\]\]\) and intersect \(\[a\-z&&\[^aeiou\]\]\).
-- Inline options \(?imx\-imx\) apply to the end of the enclosing group, including later alternatives; \(?m\) is dot\-all.
-- \\p\{...\} takes POSIX class names, general categories, scripts and binary properties, loosely matched \(\\p\{greek\}, \\p\{^Alpha\}\).
-- Named groups may share names, and unnamed groups still capture when named ones exist \(ONIG\_OPTION\_CAPTURE\_GROUP, as TextMate grammars use\). A backreference to a group that did not take part in the match fails, and captures inside a repetition keep the value of the last iteration that set them.
-- Subexpression calls \(\\g\<name\>, \\g\<1\>, \\g\<\-1\>, \\g\<0\>\) are expanded when compiling, recursion included, to a nesting depth of 20.
-- Escaped punctuation is literal, and unbalanced '\]' and '\}' and a '\{' that does not start a quantifier are literal characters.
+- ^ and \$ match at every line start and end; '\\n' is the only line terminator, and '.' matches anything but '\\n'.
+- \\A, \\z and \\Z (end, or before a final '\\n') anchor to the input; \\G anchors to the search start.
+- Atomic groups (?\>...), possessive quantifiers (\*\+ \+\+ ?\+), nested quantifiers (a\{2\}\+), and \{,n\}.
+- \\w, \\d, \\s, \\b and the POSIX brackets ([[:alpha:]], [[:^space:]]) are Unicode\-aware; \\h is a hex digit.
+- Classes nest ([a\-z[0\-9]]) and intersect ([a\-z&&[^aeiou]]).
+- Inline options (?imx\-imx) apply to the end of the enclosing group, including later alternatives; (?m) is dot\-all.
+- \\p\{...\} takes POSIX class names, general categories, scripts and binary properties, loosely matched (\\p\{greek\}, \\p\{^Alpha\}).
+- Named groups may share names, and unnamed groups still capture when named ones exist (ONIG\_OPTION\_CAPTURE\_GROUP, as TextMate grammars use). A backreference to a group that did not take part in the match fails, and captures inside a repetition keep the value of the last iteration that set them.
+- Subexpression calls (\\g\<name\>, \\g\<1\>, \\g\<\-1\>, \\g\<0\>) are expanded when compiling, recursion included, to a nesting depth of 20.
+- Escaped punctuation is literal, and unbalanced ']' and '\}' and a '\{' that does not start a quantifier are literal characters.
 
 Case\-insensitive matching uses simple case folding.
 
@@ -386,13 +386,13 @@ func MustCompileOniguruma(pattern string) *Regexp
 MustCompileOniguruma is CompileOniguruma with default options that panics on error.
 
 <a name="Regexp.AppendExecUTF16"></a>
-### func \(\*Regexp\) AppendExecUTF16
+### func (\*Regexp) AppendExecUTF16
 
 ```go
 func (re *Regexp) AppendExecUTF16(dst []int, input []uint16, lastIndex int) ([]int, error)
 ```
 
-AppendExecUTF16 is ExecUTF16 that appends the match to dst instead of allocating a Match: on a match it appends the start and end pairs of group 0 and each capturing group, 2\*\(NumGroups\(\)\+1\) ints laid out as Match.Groups, and returns the extended slice. With no match, or with an error, it returns dst unchanged. It neither keeps input nor dst; with a dst of enough capacity, such as the previous result resliced to \[:0\], it does not allocate:
+AppendExecUTF16 is ExecUTF16 that appends the match to dst instead of allocating a Match: on a match it appends the start and end pairs of group 0 and each capturing group, 2\*(NumGroups()\+1) ints laid out as Match.Groups, and returns the extended slice. With no match, or with an error, it returns dst unchanged. It neither keeps input nor dst; with a dst of enough capacity, such as the previous result resliced to [:0], it does not allocate:
 
 ```
 var groups []int
@@ -453,7 +453,7 @@ c 3
 </details>
 
 <a name="Regexp.ExecUTF16"></a>
-### func \(\*Regexp\) ExecUTF16
+### func (\*Regexp) ExecUTF16
 
 ```go
 func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error)
@@ -461,23 +461,23 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error)
 
 ExecUTF16 runs the expression on input as RegExpBuiltinExec does: matching starts at lastIndex when the g or y flag is set and at 0 otherwise, and with y only a match starting at lastIndex counts. It returns nil when there is no match.
 
-The work is bounded by BacktrackLimit and SearchLimit \(or their defaults\); past them ExecUTF16 returns ErrBacktrackLimit and no match. The Match holds 2\*\(NumGroups\(\)\+1\) ints, 1 MB for a pattern with 65,536 groups; FindStringIndex and MatchString copy only the span of the whole match. Every other matching method runs through the same matcher and has the same bounds, but only ExecUTF16 and AppendExecUTF16 report the error.
+The work is bounded by BacktrackLimit and SearchLimit (or their defaults); past them ExecUTF16 returns ErrBacktrackLimit and no match. The Match holds 2\*(NumGroups()\+1) ints, 1 MB for a pattern with 65,536 groups; FindStringIndex and MatchString copy only the span of the whole match. Every other matching method runs through the same matcher and has the same bounds, but only ExecUTF16 and AppendExecUTF16 report the error.
 
 To match without allocating, use AppendExecUTF16.
 
 <a name="Regexp.FindAllStringSubmatchIndex"></a>
-### func \(\*Regexp\) FindAllStringSubmatchIndex
+### func (\*Regexp) FindAllStringSubmatchIndex
 
 ```go
 func (re *Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int
 ```
 
-FindAllStringSubmatchIndex returns the first n matches, or every match if n is negative, as String.prototype.matchAll would find them \(empty matches advance by one character\). Each is a slice of byte offsets as FindStringSubmatchIndex returns.
+FindAllStringSubmatchIndex returns the first n matches, or every match if n is negative, as String.prototype.matchAll would find them (empty matches advance by one character). Each is a slice of byte offsets as FindStringSubmatchIndex returns.
 
-All the searches together share one SearchLimit budget, so the whole call is bounded as one ExecUTF16 call is, and the matches together hold at most ResultLimit ints. When a limit stops it, it returns the matches found before that, without an error: the caller cannot tell a cut result from a complete one. A positive ResultLimit smaller than one match \(2\*\(NumGroups\(\)\+1\) ints\) returns nil. Where the complete result matters, call ExecUTF16 in a loop \(the pattern needs the g or y flag\), passing each match's end as the next lastIndex and stepping past empty matches: it holds one match at a time, so no ResultLimit applies, and it reports ErrBacktrackLimit when a work limit stops it. Each call then has its own SearchLimit budget.
+All the searches together share one SearchLimit budget, so the whole call is bounded as one ExecUTF16 call is, and the matches together hold at most ResultLimit ints. When a limit stops it, it returns the matches found before that, without an error: the caller cannot tell a cut result from a complete one. A positive ResultLimit smaller than one match (2\*(NumGroups()\+1) ints) returns nil. Where the complete result matters, call ExecUTF16 in a loop (the pattern needs the g or y flag), passing each match's end as the next lastIndex and stepping past empty matches: it holds one match at a time, so no ResultLimit applies, and it reports ErrBacktrackLimit when a work limit stops it. Each call then has its own SearchLimit budget.
 
 <a name="Regexp.FindStringIndex"></a>
-### func \(\*Regexp\) FindStringIndex
+### func (\*Regexp) FindStringIndex
 
 ```go
 func (re *Regexp) FindStringIndex(s string) []int
@@ -486,27 +486,27 @@ func (re *Regexp) FindStringIndex(s string) []int
 FindStringIndex returns the byte span of the first match, or nil. A match stopped by a limit is reported as nil; see FindStringSubmatchIndex.
 
 <a name="Regexp.FindStringSubmatch"></a>
-### func \(\*Regexp\) FindStringSubmatch
+### func (\*Regexp) FindStringSubmatch
 
 ```go
 func (re *Regexp) FindStringSubmatch(s string) []string
 ```
 
-FindStringSubmatch returns the text of the first match and its groups \("" for groups that did not participate\), or nil. A match stopped by a limit is reported as nil; see FindStringSubmatchIndex.
+FindStringSubmatch returns the text of the first match and its groups ("" for groups that did not participate), or nil. A match stopped by a limit is reported as nil; see FindStringSubmatchIndex.
 
 <a name="Regexp.FindStringSubmatchIndex"></a>
-### func \(\*Regexp\) FindStringSubmatchIndex
+### func (\*Regexp) FindStringSubmatchIndex
 
 ```go
 func (re *Regexp) FindStringSubmatchIndex(s string) []int
 ```
 
-FindStringSubmatchIndex returns byte offsets of the first match in s and its groups \(\-1 for groups that did not participate\), or nil. The g and y flags are ignored except that y anchors the match at the start.
+FindStringSubmatchIndex returns byte offsets of the first match in s and its groups (\-1 for groups that did not participate), or nil. The g and y flags are ignored except that y anchors the match at the start.
 
-Like the other \*String helpers it reports a match that ran into BacktrackLimit, SearchLimit \(including their defaults\) or the stack limit as no match, silently. That makes it unsafe as an allow or deny filter on untrusted patterns or input; use ExecUTF16, which returns the error, where the difference matters.
+Like the other \*String helpers it reports a match that ran into BacktrackLimit, SearchLimit (including their defaults) or the stack limit as no match, silently. That makes it unsafe as an allow or deny filter on untrusted patterns or input; use ExecUTF16, which returns the error, where the difference matters.
 
 <a name="Regexp.Flags"></a>
-### func \(\*Regexp\) Flags
+### func (\*Regexp) Flags
 
 ```go
 func (re *Regexp) Flags() Flags
@@ -515,16 +515,16 @@ func (re *Regexp) Flags() Flags
 Flags returns the flags the expression was compiled with.
 
 <a name="Regexp.GroupNames"></a>
-### func \(\*Regexp\) GroupNames
+### func (\*Regexp) GroupNames
 
 ```go
 func (re *Regexp) GroupNames() []string
 ```
 
-GroupNames returns the name of each capturing group \(index 0 is group 1\), with "" for unnamed groups. Duplicate names appear more than once.
+GroupNames returns the name of each capturing group (index 0 is group 1), with "" for unnamed groups. Duplicate names appear more than once.
 
 <a name="Regexp.MatchString"></a>
-### func \(\*Regexp\) MatchString
+### func (\*Regexp) MatchString
 
 ```go
 func (re *Regexp) MatchString(s string) bool
@@ -533,7 +533,7 @@ func (re *Regexp) MatchString(s string) bool
 MatchString reports whether s contains a match. A match stopped by a limit is reported as false, silently, so MatchString is unsafe as an allow or deny filter on untrusted patterns or input; use ExecUTF16 and treat its error as a failure.
 
 <a name="Regexp.NumGroups"></a>
-### func \(\*Regexp\) NumGroups
+### func (\*Regexp) NumGroups
 
 ```go
 func (re *Regexp) NumGroups() int
@@ -542,13 +542,13 @@ func (re *Regexp) NumGroups() int
 NumGroups returns the number of capturing groups.
 
 <a name="Regexp.Source"></a>
-### func \(\*Regexp\) Source
+### func (\*Regexp) Source
 
 ```go
 func (re *Regexp) Source() string
 ```
 
-Source returns the pattern as UTF\-8 \(lone surrogates become U\+FFFD\).
+Source returns the pattern as UTF\-8 (lone surrogates become U\+FFFD).
 
 <a name="SyntaxError"></a>
 ## type SyntaxError
@@ -564,7 +564,7 @@ type SyntaxError struct {
 ```
 
 <a name="SyntaxError.Error"></a>
-### func \(\*SyntaxError\) Error
+### func (\*SyntaxError) Error
 
 ```go
 func (e *SyntaxError) Error() string
@@ -573,7 +573,7 @@ func (e *SyntaxError) Error() string
 Error returns the error message.
 
 <a name="SyntaxError.Unwrap"></a>
-### func \(\*SyntaxError\) Unwrap
+### func (\*SyntaxError) Unwrap
 
 ```go
 func (e *SyntaxError) Unwrap() error

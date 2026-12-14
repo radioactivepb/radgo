@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/text/highlight/grammars"
 
 Package grammars bundles TextMate grammars for common languages, ready to use with text/highlight: Markdown, Go, JSON, JavaScript, JSX, TypeScript, TSX, Python, Rust, shell, YAML, TOML, HTML, CSS, C and diff.
 
-The grammars are the ones VS Code ships \(MIT\) and, for YAML and TOML, the TextMate bundles \(a permissive license\); data/SOURCES.md names each upstream file and data/LICENSE.\* hold the licenses. They are embedded compressed and parsed only when first used.
+The grammars are the ones VS Code ships (MIT) and, for YAML and TOML, the TextMate bundles (a permissive license); data/SOURCES.md names each upstream file and data/LICENSE.\* hold the licenses. They are embedded compressed and parsed only when first used.
 
 The simplest use is through the shared registry:
 
@@ -22,7 +22,7 @@ Markdown highlighting covers fenced code in every bundled language. To add gramm
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -59,18 +59,18 @@ func main() {
 
 ## Index
 
-- [func Default\(\) \*highlight.Registry](<#Default>)
-- [func FenceLanguage\(info string\) string](<#FenceLanguage>)
-- [func ForFile\(name, firstLine string\) \*highlight.Grammar](<#ForFile>)
-- [func Grammar\(name string\) \*highlight.Grammar](<#Grammar>)
-- [func New\(\) \*highlight.Registry](<#New>)
-- [func Register\(r \*highlight.Registry\) error](<#Register>)
-- [func Source\(l Language\) \(\[\]byte, error\)](<#Source>)
+- [func Default() \*highlight.Registry](<#Default>)
+- [func FenceLanguage(info string) string](<#FenceLanguage>)
+- [func ForFile(name, firstLine string) \*highlight.Grammar](<#ForFile>)
+- [func Grammar(name string) \*highlight.Grammar](<#Grammar>)
+- [func New() \*highlight.Registry](<#New>)
+- [func Register(r \*highlight.Registry) error](<#Register>)
+- [func Source(l Language) ([]byte, error)](<#Source>)
 - [type Language](<#Language>)
-  - [func LanguageForFile\(name string\) \(Language, bool\)](<#LanguageForFile>)
-  - [func LanguageForFirstLine\(line string\) \(Language, bool\)](<#LanguageForFirstLine>)
-  - [func Languages\(\) \[\]Language](<#Languages>)
-  - [func Lookup\(name string\) \(Language, bool\)](<#Lookup>)
+  - [func LanguageForFile(name string) (Language, bool)](<#LanguageForFile>)
+  - [func LanguageForFirstLine(line string) (Language, bool)](<#LanguageForFirstLine>)
+  - [func Languages() []Language](<#Languages>)
+  - [func Lookup(name string) (Language, bool)](<#Lookup>)
 
 
 <a name="Default"></a>
@@ -128,7 +128,7 @@ Rust source.rust true
 func ForFile(name, firstLine string) *highlight.Grammar
 ```
 
-ForFile returns the bundled grammar for a file from the shared registry: by name \(see LanguageForFile\) or, failing that, by its first line \("\#\!/bin/sh"; see LanguageForFirstLine; pass "" to skip\). It returns nil if none fits.
+ForFile returns the bundled grammar for a file from the shared registry: by name (see LanguageForFile) or, failing that, by its first line ("\#\!/bin/sh"; see LanguageForFirstLine; pass "" to skip). It returns nil if none fits.
 
 <a name="Grammar"></a>
 ## func Grammar
@@ -137,7 +137,7 @@ ForFile returns the bundled grammar for a file from the shared registry: by name
 func Grammar(name string) *highlight.Grammar
 ```
 
-Grammar returns the bundled grammar for a language name, title or alias \(see Lookup\) from the shared registry, or nil.
+Grammar returns the bundled grammar for a language name, title or alias (see Lookup) from the shared registry, or nil.
 
 <a name="New"></a>
 ## func New
@@ -187,7 +187,7 @@ source.tsx
 func Register(r *highlight.Registry) error
 ```
 
-Register adds every bundled grammar to r, with its file extensions and names \(Registry.AddFileTypes\), so r.ForFile finds them too.
+Register adds every bundled grammar to r, with its file extensions and names (Registry.AddFileTypes), so r.ForFile finds them too.
 
 <a name="Source"></a>
 ## func Source
@@ -196,7 +196,7 @@ Register adds every bundled grammar to r, with its file extensions and names \(R
 func Source(l Language) ([]byte, error)
 ```
 
-Source returns the grammar's JSON \(.tmLanguage.json\) source, for registries of your own or to derive a modified grammar.
+Source returns the grammar's JSON (.tmLanguage.json) source, for registries of your own or to derive a modified grammar.
 
 <a name="Language"></a>
 ## type Language
@@ -221,7 +221,7 @@ type Language struct {
 func LanguageForFile(name string) (Language, bool)
 ```
 
-LanguageForFile finds the language of a file by its name \(a path is fine\): whole names such as "Makefile" first, then the extension, ignoring case.
+LanguageForFile finds the language of a file by its name (a path is fine): whole names such as "Makefile" first, then the extension, ignoring case.
 
 <details><summary>Example</summary>
 <p>

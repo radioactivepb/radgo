@@ -8,9 +8,9 @@ import "git.radon.win/radon/radlib-go/intl/number"
 
 Package number formats numbers for a locale as ECMA\-402 Intl.NumberFormat does, from CLDR 48.2 data: decimal, percent, currency and unit styles; standard, scientific, engineering and compact notation; every rounding and sign option; and formatToParts.
 
-Values may be float64 \(formatted from their shortest round\-trip decimal, as JavaScript does\), integers, big.Int or exact decimal strings. Output was checked against Node 22 \(ICU 78.3, CLDR 48.2\).
+Values may be float64 (formatted from their shortest round\-trip decimal, as JavaScript does), integers, big.Int or exact decimal strings. Output was checked against Node 22 (ICU 78.3, CLDR 48.2).
 
-A locale is available only when ICU ships it and has number data \(NumberElements\) for it, as V8 decides for Intl.NumberFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale \(en\-US in Node with no LANG set\): one CLDR does not know \("zz\-QQ", "und"\), one ICU does not ship \("jbo", "la"\), and one ICU ships without number data \("lag", "za"\). A partial match \("fr\-QQ", or "az\-Arab", which ICU does not ship, for "az"\) uses its language's data and keeps its own tag.
+A locale is available only when ICU ships it and has number data (NumberElements) for it, as V8 decides for Intl.NumberFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale (en\-US in Node with no LANG set): one CLDR does not know ("zz\-QQ", "und"), one ICU does not ship ("jbo", "la"), and one ICU ships without number data ("lag", "za"). A partial match ("fr\-QQ", or "az\-Arab", which ICU does not ship, for "az") uses its language's data and keeps its own tag.
 
 ### Quick start
 
@@ -21,7 +21,7 @@ fmt.Println(f.Format(1234.5)) // 1.234,50 €
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -71,24 +71,24 @@ en-IN €12,34,567.89
 ## Index
 
 - [Variables](<#variables>)
-- [func CurrencyDigits\(code string\) int](<#CurrencyDigits>)
-- [func Int\(n int\) \*int](<#Int>)
-- [func IsNumberingSystem\(nu string\) bool](<#IsNumberingSystem>)
+- [func CurrencyDigits(code string) int](<#CurrencyDigits>)
+- [func Int(n int) \*int](<#Int>)
+- [func IsNumberingSystem(nu string) bool](<#IsNumberingSystem>)
 - [type Formatter](<#Formatter>)
-  - [func New\(tag string, o Options\) \(\*Formatter, error\)](<#New>)
-  - [func \(f \*Formatter\) Format\(v float64\) string](<#Formatter.Format>)
-  - [func \(f \*Formatter\) FormatBig\(v \*big.Int\) string](<#Formatter.FormatBig>)
-  - [func \(f \*Formatter\) FormatInt\(v int64\) string](<#Formatter.FormatInt>)
-  - [func \(f \*Formatter\) FormatRange\(x, y float64\) \(string, error\)](<#Formatter.FormatRange>)
-  - [func \(f \*Formatter\) FormatRangeBig\(x, y \*big.Int\) string](<#Formatter.FormatRangeBig>)
-  - [func \(f \*Formatter\) FormatRangeString\(x, y string\) \(string, error\)](<#Formatter.FormatRangeString>)
-  - [func \(f \*Formatter\) FormatRangeStringToParts\(x, y string\) \(\[\]RangePart, error\)](<#Formatter.FormatRangeStringToParts>)
-  - [func \(f \*Formatter\) FormatRangeToParts\(x, y float64\) \(\[\]RangePart, error\)](<#Formatter.FormatRangeToParts>)
-  - [func \(f \*Formatter\) FormatString\(s string\) \(string, error\)](<#Formatter.FormatString>)
-  - [func \(f \*Formatter\) FormatStringToParts\(s string\) \(\[\]Part, error\)](<#Formatter.FormatStringToParts>)
-  - [func \(f \*Formatter\) FormatToParts\(v float64\) \[\]Part](<#Formatter.FormatToParts>)
-  - [func \(f \*Formatter\) PluralOperand\(v float64\) string](<#Formatter.PluralOperand>)
-  - [func \(f \*Formatter\) Resolved\(\) Resolved](<#Formatter.Resolved>)
+  - [func New(tag string, o Options) (\*Formatter, error)](<#New>)
+  - [func (f \*Formatter) Format(v float64) string](<#Formatter.Format>)
+  - [func (f \*Formatter) FormatBig(v \*big.Int) string](<#Formatter.FormatBig>)
+  - [func (f \*Formatter) FormatInt(v int64) string](<#Formatter.FormatInt>)
+  - [func (f \*Formatter) FormatRange(x, y float64) (string, error)](<#Formatter.FormatRange>)
+  - [func (f \*Formatter) FormatRangeBig(x, y \*big.Int) string](<#Formatter.FormatRangeBig>)
+  - [func (f \*Formatter) FormatRangeString(x, y string) (string, error)](<#Formatter.FormatRangeString>)
+  - [func (f \*Formatter) FormatRangeStringToParts(x, y string) ([]RangePart, error)](<#Formatter.FormatRangeStringToParts>)
+  - [func (f \*Formatter) FormatRangeToParts(x, y float64) ([]RangePart, error)](<#Formatter.FormatRangeToParts>)
+  - [func (f \*Formatter) FormatString(s string) (string, error)](<#Formatter.FormatString>)
+  - [func (f \*Formatter) FormatStringToParts(s string) ([]Part, error)](<#Formatter.FormatStringToParts>)
+  - [func (f \*Formatter) FormatToParts(v float64) []Part](<#Formatter.FormatToParts>)
+  - [func (f \*Formatter) PluralOperand(v float64) string](<#Formatter.PluralOperand>)
+  - [func (f \*Formatter) Resolved() Resolved](<#Formatter.Resolved>)
 - [type Options](<#Options>)
 - [type Part](<#Part>)
 - [type RangePart](<#RangePart>)
@@ -117,7 +117,7 @@ var ErrRangeNaN = errors.New("number: range end is NaN")
 func CurrencyDigits(code string) int
 ```
 
-CurrencyDigits returns the number of minor\-unit digits of an ISO 4217 currency \(2 when CLDR has no entry\).
+CurrencyDigits returns the number of minor\-unit digits of an ISO 4217 currency (2 when CLDR has no entry).
 
 <a name="Int"></a>
 ## func Int
@@ -135,7 +135,7 @@ Int returns a pointer to n, for the digit options.
 func IsNumberingSystem(nu string) bool
 ```
 
-IsNumberingSystem reports whether nu is a CLDR numeric numbering system \(one with a digit string, such as "latn", "arab", "thai"\).
+IsNumberingSystem reports whether nu is a CLDR numeric numbering system (one with a digit string, such as "latn", "arab", "thai").
 
 <a name="Formatter"></a>
 ## type Formatter
@@ -158,7 +158,7 @@ func New(tag string, o Options) (*Formatter, error)
 New returns a Formatter for a BCP 47 locale tag. The tag's \-u\-nu\- keyword selects the numbering system unless Options.NumberingSystem is set.
 
 <a name="Formatter.Format"></a>
-### func \(\*Formatter\) Format
+### func (\*Formatter) Format
 
 ```go
 func (f *Formatter) Format(v float64) string
@@ -167,7 +167,7 @@ func (f *Formatter) Format(v float64) string
 Format formats a float64.
 
 <a name="Formatter.FormatBig"></a>
-### func \(\*Formatter\) FormatBig
+### func (\*Formatter) FormatBig
 
 ```go
 func (f *Formatter) FormatBig(v *big.Int) string
@@ -176,7 +176,7 @@ func (f *Formatter) FormatBig(v *big.Int) string
 FormatBig formats a big integer exactly.
 
 <a name="Formatter.FormatInt"></a>
-### func \(\*Formatter\) FormatInt
+### func (\*Formatter) FormatInt
 
 ```go
 func (f *Formatter) FormatInt(v int64) string
@@ -185,13 +185,13 @@ func (f *Formatter) FormatInt(v int64) string
 FormatInt formats an integer exactly.
 
 <a name="Formatter.FormatRange"></a>
-### func \(\*Formatter\) FormatRange
+### func (\*Formatter) FormatRange
 
 ```go
 func (f *Formatter) FormatRange(x, y float64) (string, error)
 ```
 
-FormatRange formats the range from x to y as Intl.NumberFormat.prototype.formatRange does \("3–5", "$3.00 – $5.00", "1–5 km"\). Numbers that format the same are shown once with the approximately sign \("\~5"\). x may be greater than y.
+FormatRange formats the range from x to y as Intl.NumberFormat.prototype.formatRange does ("3–5", "\$3.00 – \$5.00", "1–5 km"). Numbers that format the same are shown once with the approximately sign ("\~5"). x may be greater than y.
 
 <details><summary>Example</summary>
 <p>
@@ -230,7 +230,7 @@ $3.00 – $5.00 <nil>
 </details>
 
 <a name="Formatter.FormatRangeBig"></a>
-### func \(\*Formatter\) FormatRangeBig
+### func (\*Formatter) FormatRangeBig
 
 ```go
 func (f *Formatter) FormatRangeBig(x, y *big.Int) string
@@ -239,7 +239,7 @@ func (f *Formatter) FormatRangeBig(x, y *big.Int) string
 FormatRangeBig formats a range of big integers exactly.
 
 <a name="Formatter.FormatRangeString"></a>
-### func \(\*Formatter\) FormatRangeString
+### func (\*Formatter) FormatRangeString
 
 ```go
 func (f *Formatter) FormatRangeString(x, y string) (string, error)
@@ -248,7 +248,7 @@ func (f *Formatter) FormatRangeString(x, y string) (string, error)
 FormatRangeString formats a range of decimal strings exactly, as formatRange does for string arguments.
 
 <a name="Formatter.FormatRangeStringToParts"></a>
-### func \(\*Formatter\) FormatRangeStringToParts
+### func (\*Formatter) FormatRangeStringToParts
 
 ```go
 func (f *Formatter) FormatRangeStringToParts(x, y string) ([]RangePart, error)
@@ -257,7 +257,7 @@ func (f *Formatter) FormatRangeStringToParts(x, y string) ([]RangePart, error)
 FormatRangeStringToParts is FormatRangeString returning typed parts.
 
 <a name="Formatter.FormatRangeToParts"></a>
-### func \(\*Formatter\) FormatRangeToParts
+### func (\*Formatter) FormatRangeToParts
 
 ```go
 func (f *Formatter) FormatRangeToParts(x, y float64) ([]RangePart, error)
@@ -266,16 +266,16 @@ func (f *Formatter) FormatRangeToParts(x, y float64) ([]RangePart, error)
 FormatRangeToParts is FormatRange returning typed parts.
 
 <a name="Formatter.FormatString"></a>
-### func \(\*Formatter\) FormatString
+### func (\*Formatter) FormatString
 
 ```go
 func (f *Formatter) FormatString(s string) (string, error)
 ```
 
-FormatString formats a decimal string exactly \("123.4500000000000001", "\-1e30", "Infinity", "0x1F"\), as Intl.NumberFormat does for strings. Values beyond the float64 range, decimal or 0x/0o/0b, format as infinity, and a zero with any exponent as zero. A nonzero value below 1e\-100000 formats as the rounding gives it when the Formatter rounds to fraction digits in standard or compact notation, and is an error otherwise, as its exact output could be that many digits long. A string that is not a number gives an error.
+FormatString formats a decimal string exactly ("123.4500000000000001", "\-1e30", "Infinity", "0x1F"), as Intl.NumberFormat does for strings. Values beyond the float64 range, decimal or 0x/0o/0b, format as infinity, and a zero with any exponent as zero. A nonzero value below 1e\-100000 formats as the rounding gives it when the Formatter rounds to fraction digits in standard or compact notation, and is an error otherwise, as its exact output could be that many digits long. A string that is not a number gives an error.
 
 <a name="Formatter.FormatStringToParts"></a>
-### func \(\*Formatter\) FormatStringToParts
+### func (\*Formatter) FormatStringToParts
 
 ```go
 func (f *Formatter) FormatStringToParts(s string) ([]Part, error)
@@ -284,7 +284,7 @@ func (f *Formatter) FormatStringToParts(s string) ([]Part, error)
 FormatStringToParts is FormatString returning typed parts.
 
 <a name="Formatter.FormatToParts"></a>
-### func \(\*Formatter\) FormatToParts
+### func (\*Formatter) FormatToParts
 
 ```go
 func (f *Formatter) FormatToParts(v float64) []Part
@@ -293,16 +293,16 @@ func (f *Formatter) FormatToParts(v float64) []Part
 FormatToParts formats a float64 into typed parts.
 
 <a name="Formatter.PluralOperand"></a>
-### func \(\*Formatter\) PluralOperand
+### func (\*Formatter) PluralOperand
 
 ```go
 func (f *Formatter) PluralOperand(v float64) string
 ```
 
-PluralOperand returns v rounded as the formatter shows it, as a plain decimal with ASCII digits and shown trailing zeros \("1.50"\), which is what plural rules select on \(Intl.PluralRules with the same digit options\). Compact and scientific notation give the scaled number. The sign is dropped. NaN gives "NaN" and infinities "Infinity", which plural.Rules.SelectString maps to Other, as Intl.PluralRules does for numbers that are not finite.
+PluralOperand returns v rounded as the formatter shows it, as a plain decimal with ASCII digits and shown trailing zeros ("1.50"), which is what plural rules select on (Intl.PluralRules with the same digit options). Compact and scientific notation give the scaled number. The sign is dropped. NaN gives "NaN" and infinities "Infinity", which plural.Rules.SelectString maps to Other, as Intl.PluralRules does for numbers that are not finite.
 
 <a name="Formatter.Resolved"></a>
-### func \(\*Formatter\) Resolved
+### func (\*Formatter) Resolved
 
 ```go
 func (f *Formatter) Resolved() Resolved
@@ -369,7 +369,7 @@ type Part struct {
 <a name="RangePart"></a>
 ## type RangePart
 
-RangePart is a part of a formatted range. Source is "startRange" or "endRange" for text that belongs to one of the two numbers and "shared" for text that belongs to both \(the range separator, and affixes or units written once for both\).
+RangePart is a part of a formatted range. Source is "startRange" or "endRange" for text that belongs to one of the two numbers and "shared" for text that belongs to both (the range separator, and affixes or units written once for both).
 
 ```go
 type RangePart struct {
@@ -380,7 +380,7 @@ type RangePart struct {
 <a name="Resolved"></a>
 ## type Resolved
 
-Resolved holds the options a Formatter uses after defaults and validation, like resolvedOptions\(\) in JavaScript. Digit fields that do not apply are \-1. Locale is "en\-US" for a locale that is not available \(see the package doc\).
+Resolved holds the options a Formatter uses after defaults and validation, like resolvedOptions() in JavaScript. Digit fields that do not apply are \-1. Locale is "en\-US" for a locale that is not available (see the package doc).
 
 ```go
 type Resolved struct {

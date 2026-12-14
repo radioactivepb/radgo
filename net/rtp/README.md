@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/rtp"
 ```
 
-Package rtp implements RTP packets \(RFC 3550\) with header extensions \(RFC 8285\), payload formats for Opus \(RFC 7587\), VP8 \(RFC 7741\) and H.264 \(RFC 6184\), retransmission packets \(RFC 4588\), and the receive side helpers real\-time media needs: sequence number unwrapping, a jitter buffer and a sample builder that turns packets back into frames.
+Package rtp implements RTP packets (RFC 3550) with header extensions (RFC 8285), payload formats for Opus (RFC 7587), VP8 (RFC 7741) and H.264 (RFC 6184), retransmission packets (RFC 4588), and the receive side helpers real\-time media needs: sequence number unwrapping, a jitter buffer and a sample builder that turns packets back into frames.
 
 Sending: a Packetizer splits encoded frames into packets:
 
@@ -27,7 +27,7 @@ RTCP lives in net/rtcp and SRTP in net/srtp.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Not yet checked against another implementation beyond one recorded Chrome packet.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Not yet checked against another implementation beyond one recorded Chrome packet.
 
 <details><summary>Example</summary>
 <p>
@@ -73,68 +73,68 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func IsRTCP\(b \[\]byte\) bool](<#IsRTCP>)
-- [func SeqDiff\(a, b uint16\) int](<#SeqDiff>)
-- [func SeqLess\(a, b uint16\) bool](<#SeqLess>)
-- [func SplitAnnexB\(b \[\]byte\) \[\]\[\]byte](<#SplitAnnexB>)
+- [func IsRTCP(b []byte) bool](<#IsRTCP>)
+- [func SeqDiff(a, b uint16) int](<#SeqDiff>)
+- [func SeqLess(a, b uint16) bool](<#SeqLess>)
+- [func SplitAnnexB(b []byte) [][]byte](<#SplitAnnexB>)
 - [type Depacketizer](<#Depacketizer>)
 - [type Extension](<#Extension>)
 - [type H264Depacketizer](<#H264Depacketizer>)
-  - [func \(d \*H264Depacketizer\) Depacketize\(p \[\]byte\) \(\[\]byte, error\)](<#H264Depacketizer.Depacketize>)
-  - [func \(d \*H264Depacketizer\) IsPartitionHead\(p \[\]byte\) bool](<#H264Depacketizer.IsPartitionHead>)
-  - [func \(d \*H264Depacketizer\) IsPartitionTail\(marker bool, \_ \[\]byte\) bool](<#H264Depacketizer.IsPartitionTail>)
+  - [func (d \*H264Depacketizer) Depacketize(p []byte) ([]byte, error)](<#H264Depacketizer.Depacketize>)
+  - [func (d \*H264Depacketizer) IsPartitionHead(p []byte) bool](<#H264Depacketizer.IsPartitionHead>)
+  - [func (d \*H264Depacketizer) IsPartitionTail(marker bool, \_ []byte) bool](<#H264Depacketizer.IsPartitionTail>)
 - [type H264Payloader](<#H264Payloader>)
-  - [func \(h \*H264Payloader\) Payload\(mtu int, frame \[\]byte\) \[\]\[\]byte](<#H264Payloader.Payload>)
+  - [func (h \*H264Payloader) Payload(mtu int, frame []byte) [][]byte](<#H264Payloader.Payload>)
 - [type Header](<#Header>)
-  - [func \(h \*Header\) AppendMarshal\(b \[\]byte\) \(\[\]byte, error\)](<#Header.AppendMarshal>)
-  - [func \(h \*Header\) DelExtension\(id uint8\)](<#Header.DelExtension>)
-  - [func \(h \*Header\) GetExtension\(id uint8\) \(\[\]byte, bool\)](<#Header.GetExtension>)
-  - [func \(h \*Header\) MarshalSize\(\) int](<#Header.MarshalSize>)
-  - [func \(h \*Header\) SetExtension\(id uint8, payload \[\]byte\) error](<#Header.SetExtension>)
+  - [func (h \*Header) AppendMarshal(b []byte) ([]byte, error)](<#Header.AppendMarshal>)
+  - [func (h \*Header) DelExtension(id uint8)](<#Header.DelExtension>)
+  - [func (h \*Header) GetExtension(id uint8) ([]byte, bool)](<#Header.GetExtension>)
+  - [func (h \*Header) MarshalSize() int](<#Header.MarshalSize>)
+  - [func (h \*Header) SetExtension(id uint8, payload []byte) error](<#Header.SetExtension>)
 - [type JitterBuffer](<#JitterBuffer>)
-  - [func NewJitterBuffer\(clockRate uint32\) \*JitterBuffer](<#NewJitterBuffer>)
-  - [func \(j \*JitterBuffer\) Delay\(\) time.Duration](<#JitterBuffer.Delay>)
-  - [func \(j \*JitterBuffer\) Jitter\(\) time.Duration](<#JitterBuffer.Jitter>)
-  - [func \(j \*JitterBuffer\) Len\(\) int](<#JitterBuffer.Len>)
-  - [func \(j \*JitterBuffer\) Pop\(now time.Time\) \*Packet](<#JitterBuffer.Pop>)
-  - [func \(j \*JitterBuffer\) Push\(p \*Packet, arrival time.Time\)](<#JitterBuffer.Push>)
+  - [func NewJitterBuffer(clockRate uint32) \*JitterBuffer](<#NewJitterBuffer>)
+  - [func (j \*JitterBuffer) Delay() time.Duration](<#JitterBuffer.Delay>)
+  - [func (j \*JitterBuffer) Jitter() time.Duration](<#JitterBuffer.Jitter>)
+  - [func (j \*JitterBuffer) Len() int](<#JitterBuffer.Len>)
+  - [func (j \*JitterBuffer) Pop(now time.Time) \*Packet](<#JitterBuffer.Pop>)
+  - [func (j \*JitterBuffer) Push(p \*Packet, arrival time.Time)](<#JitterBuffer.Push>)
 - [type OpusDepacketizer](<#OpusDepacketizer>)
-  - [func \(OpusDepacketizer\) Depacketize\(p \[\]byte\) \(\[\]byte, error\)](<#OpusDepacketizer.Depacketize>)
-  - [func \(OpusDepacketizer\) IsPartitionHead\(\[\]byte\) bool](<#OpusDepacketizer.IsPartitionHead>)
-  - [func \(OpusDepacketizer\) IsPartitionTail\(bool, \[\]byte\) bool](<#OpusDepacketizer.IsPartitionTail>)
+  - [func (OpusDepacketizer) Depacketize(p []byte) ([]byte, error)](<#OpusDepacketizer.Depacketize>)
+  - [func (OpusDepacketizer) IsPartitionHead([]byte) bool](<#OpusDepacketizer.IsPartitionHead>)
+  - [func (OpusDepacketizer) IsPartitionTail(bool, []byte) bool](<#OpusDepacketizer.IsPartitionTail>)
 - [type OpusPayloader](<#OpusPayloader>)
-  - [func \(OpusPayloader\) Payload\(mtu int, frame \[\]byte\) \[\]\[\]byte](<#OpusPayloader.Payload>)
+  - [func (OpusPayloader) Payload(mtu int, frame []byte) [][]byte](<#OpusPayloader.Payload>)
 - [type Packet](<#Packet>)
-  - [func RTXDecode\(r \*Packet, ssrc uint32, pt uint8\) \(\*Packet, error\)](<#RTXDecode>)
-  - [func RTXEncode\(p \*Packet, rtxSSRC uint32, rtxPT uint8, rtxSeq uint16\) \*Packet](<#RTXEncode>)
-  - [func \(p \*Packet\) AppendMarshal\(b \[\]byte\) \(\[\]byte, error\)](<#Packet.AppendMarshal>)
-  - [func \(p \*Packet\) Clone\(\) \*Packet](<#Packet.Clone>)
-  - [func \(p \*Packet\) Marshal\(\) \[\]byte](<#Packet.Marshal>)
-  - [func \(p \*Packet\) MarshalSize\(\) int](<#Packet.MarshalSize>)
-  - [func \(p \*Packet\) String\(\) string](<#Packet.String>)
-  - [func \(p \*Packet\) Unmarshal\(b \[\]byte\) error](<#Packet.Unmarshal>)
+  - [func RTXDecode(r \*Packet, ssrc uint32, pt uint8) (\*Packet, error)](<#RTXDecode>)
+  - [func RTXEncode(p \*Packet, rtxSSRC uint32, rtxPT uint8, rtxSeq uint16) \*Packet](<#RTXEncode>)
+  - [func (p \*Packet) AppendMarshal(b []byte) ([]byte, error)](<#Packet.AppendMarshal>)
+  - [func (p \*Packet) Clone() \*Packet](<#Packet.Clone>)
+  - [func (p \*Packet) Marshal() []byte](<#Packet.Marshal>)
+  - [func (p \*Packet) MarshalSize() int](<#Packet.MarshalSize>)
+  - [func (p \*Packet) String() string](<#Packet.String>)
+  - [func (p \*Packet) Unmarshal(b []byte) error](<#Packet.Unmarshal>)
 - [type Packetizer](<#Packetizer>)
-  - [func NewPacketizer\(mtu int, pt uint8, ssrc uint32, p Payloader, clockRate uint32\) \*Packetizer](<#NewPacketizer>)
-  - [func \(z \*Packetizer\) Packetize\(frame \[\]byte, samples uint32\) \[\]\*Packet](<#Packetizer.Packetize>)
+  - [func NewPacketizer(mtu int, pt uint8, ssrc uint32, p Payloader, clockRate uint32) \*Packetizer](<#NewPacketizer>)
+  - [func (z \*Packetizer) Packetize(frame []byte, samples uint32) []\*Packet](<#Packetizer.Packetize>)
 - [type Payloader](<#Payloader>)
 - [type Sample](<#Sample>)
 - [type SampleBuilder](<#SampleBuilder>)
-  - [func NewSampleBuilder\(d Depacketizer, clockRate uint32, maxDelay time.Duration\) \*SampleBuilder](<#NewSampleBuilder>)
-  - [func \(s \*SampleBuilder\) Pop\(\) \*Sample](<#SampleBuilder.Pop>)
-  - [func \(s \*SampleBuilder\) Push\(p \*Packet\)](<#SampleBuilder.Push>)
+  - [func NewSampleBuilder(d Depacketizer, clockRate uint32, maxDelay time.Duration) \*SampleBuilder](<#NewSampleBuilder>)
+  - [func (s \*SampleBuilder) Pop() \*Sample](<#SampleBuilder.Pop>)
+  - [func (s \*SampleBuilder) Push(p \*Packet)](<#SampleBuilder.Push>)
 - [type Unwrapper](<#Unwrapper>)
-  - [func \(u \*Unwrapper\) Unwrap\(seq uint16\) int64](<#Unwrapper.Unwrap>)
+  - [func (u \*Unwrapper) Unwrap(seq uint16) int64](<#Unwrapper.Unwrap>)
 - [type VP8Depacketizer](<#VP8Depacketizer>)
-  - [func \(d \*VP8Depacketizer\) Depacketize\(p \[\]byte\) \(\[\]byte, error\)](<#VP8Depacketizer.Depacketize>)
-  - [func \(d \*VP8Depacketizer\) IsPartitionHead\(p \[\]byte\) bool](<#VP8Depacketizer.IsPartitionHead>)
-  - [func \(d \*VP8Depacketizer\) IsPartitionTail\(marker bool, \_ \[\]byte\) bool](<#VP8Depacketizer.IsPartitionTail>)
+  - [func (d \*VP8Depacketizer) Depacketize(p []byte) ([]byte, error)](<#VP8Depacketizer.Depacketize>)
+  - [func (d \*VP8Depacketizer) IsPartitionHead(p []byte) bool](<#VP8Depacketizer.IsPartitionHead>)
+  - [func (d \*VP8Depacketizer) IsPartitionTail(marker bool, \_ []byte) bool](<#VP8Depacketizer.IsPartitionTail>)
 - [type VP8Payloader](<#VP8Payloader>)
-  - [func \(v \*VP8Payloader\) Payload\(mtu int, frame \[\]byte\) \[\]\[\]byte](<#VP8Payloader.Payload>)
+  - [func (v \*VP8Payloader) Payload(mtu int, frame []byte) [][]byte](<#VP8Payloader.Payload>)
 
 
 ## Constants
 
-<a name="ProfileOneByte"></a>Extension profiles \(RFC 8285\).
+<a name="ProfileOneByte"></a>Extension profiles (RFC 8285).
 
 ```go
 const (
@@ -183,7 +183,7 @@ var ErrBadPayload = errors.New("rtp: malformed payload")
 func IsRTCP(b []byte) bool
 ```
 
-IsRTCP reports whether a packet multiplexed with RTP \(RFC 5761\) is RTCP: the version is 2 and the second byte is an RTCP packet type from 192 to 223 \(an RTP payload type of 64 to 95 with the marker bit set\).
+IsRTCP reports whether a packet multiplexed with RTP (RFC 5761) is RTCP: the version is 2 and the second byte is an RTCP packet type from 192 to 223 (an RTP payload type of 64 to 95 with the marker bit set).
 
 <a name="SeqDiff"></a>
 ## func SeqDiff
@@ -253,16 +253,16 @@ type H264Depacketizer struct {
 ```
 
 <a name="H264Depacketizer.Depacketize"></a>
-### func \(\*H264Depacketizer\) Depacketize
+### func (\*H264Depacketizer) Depacketize
 
 ```go
 func (d *H264Depacketizer) Depacketize(p []byte) ([]byte, error)
 ```
 
-Depacketize returns Annex B data for the payload \(nil while an FU\-A is incomplete\).
+Depacketize returns Annex B data for the payload (nil while an FU\-A is incomplete).
 
 <a name="H264Depacketizer.IsPartitionHead"></a>
-### func \(\*H264Depacketizer\) IsPartitionHead
+### func (\*H264Depacketizer) IsPartitionHead
 
 ```go
 func (d *H264Depacketizer) IsPartitionHead(p []byte) bool
@@ -271,18 +271,18 @@ func (d *H264Depacketizer) IsPartitionHead(p []byte) bool
 IsPartitionHead reports whether p starts a NAL unit.
 
 <a name="H264Depacketizer.IsPartitionTail"></a>
-### func \(\*H264Depacketizer\) IsPartitionTail
+### func (\*H264Depacketizer) IsPartitionTail
 
 ```go
 func (d *H264Depacketizer) IsPartitionTail(marker bool, _ []byte) bool
 ```
 
-IsPartitionTail is the marker bit \(end of access unit\).
+IsPartitionTail is the marker bit (end of access unit).
 
 <a name="H264Payloader"></a>
 ## type H264Payloader
 
-H264Payloader implements RFC 6184 packetization mode 1: single NAL unit packets, STAP\-A aggregation of small NAL units and FU\-A fragmentation. Frames are Annex B byte streams \(start\-code separated NAL units\).
+H264Payloader implements RFC 6184 packetization mode 1: single NAL unit packets, STAP\-A aggregation of small NAL units and FU\-A fragmentation. Frames are Annex B byte streams (start\-code separated NAL units).
 
 ```go
 type H264Payloader struct {
@@ -292,7 +292,7 @@ type H264Payloader struct {
 ```
 
 <a name="H264Payloader.Payload"></a>
-### func \(\*H264Payloader\) Payload
+### func (\*H264Payloader) Payload
 
 ```go
 func (h *H264Payloader) Payload(mtu int, frame []byte) [][]byte
@@ -326,7 +326,7 @@ type Header struct {
 ```
 
 <a name="Header.AppendMarshal"></a>
-### func \(\*Header\) AppendMarshal
+### func (\*Header) AppendMarshal
 
 ```go
 func (h *Header) AppendMarshal(b []byte) ([]byte, error)
@@ -335,7 +335,7 @@ func (h *Header) AppendMarshal(b []byte) ([]byte, error)
 AppendMarshal appends the encoded header to b.
 
 <a name="Header.DelExtension"></a>
-### func \(\*Header\) DelExtension
+### func (\*Header) DelExtension
 
 ```go
 func (h *Header) DelExtension(id uint8)
@@ -344,7 +344,7 @@ func (h *Header) DelExtension(id uint8)
 DelExtension removes extension id.
 
 <a name="Header.GetExtension"></a>
-### func \(\*Header\) GetExtension
+### func (\*Header) GetExtension
 
 ```go
 func (h *Header) GetExtension(id uint8) ([]byte, bool)
@@ -353,7 +353,7 @@ func (h *Header) GetExtension(id uint8) ([]byte, bool)
 GetExtension returns the payload of extension id.
 
 <a name="Header.MarshalSize"></a>
-### func \(\*Header\) MarshalSize
+### func (\*Header) MarshalSize
 
 ```go
 func (h *Header) MarshalSize() int
@@ -362,7 +362,7 @@ func (h *Header) MarshalSize() int
 MarshalSize returns the encoded size of the header.
 
 <a name="Header.SetExtension"></a>
-### func \(\*Header\) SetExtension
+### func (\*Header) SetExtension
 
 ```go
 func (h *Header) SetExtension(id uint8, payload []byte) error
@@ -373,7 +373,7 @@ SetExtension adds or replaces extension id. The profile is chosen when marshalli
 <a name="JitterBuffer"></a>
 ## type JitterBuffer
 
-JitterBuffer smooths network jitter for real\-time playout. Packets are released in order once they have waited the target delay, which adapts to the measured interarrival jitter \(RFC 3550 section A.8\) between MinDelay and MaxDelay. Missing packets are skipped when their playout time passes. A zero or negative MinDelay or MaxDelay means the default \(DefaultJitterMinDelay, DefaultJitterMaxDelay\); if MinDelay is above MaxDelay, MaxDelay wins.
+JitterBuffer smooths network jitter for real\-time playout. Packets are released in order once they have waited the target delay, which adapts to the measured interarrival jitter (RFC 3550 section A.8) between MinDelay and MaxDelay. Missing packets are skipped when their playout time passes. A zero or negative MinDelay or MaxDelay means the default (DefaultJitterMinDelay, DefaultJitterMaxDelay); if MinDelay is above MaxDelay, MaxDelay wins.
 
 It suits audio, where a late frame is better skipped than waited for; use SampleBuilder for video.
 
@@ -402,7 +402,7 @@ func NewJitterBuffer(clockRate uint32) *JitterBuffer
 NewJitterBuffer returns a jitter buffer for a stream with the given RTP clock rate.
 
 <a name="JitterBuffer.Delay"></a>
-### func \(\*JitterBuffer\) Delay
+### func (\*JitterBuffer) Delay
 
 ```go
 func (j *JitterBuffer) Delay() time.Duration
@@ -411,7 +411,7 @@ func (j *JitterBuffer) Delay() time.Duration
 Delay returns the current target delay.
 
 <a name="JitterBuffer.Jitter"></a>
-### func \(\*JitterBuffer\) Jitter
+### func (\*JitterBuffer) Jitter
 
 ```go
 func (j *JitterBuffer) Jitter() time.Duration
@@ -420,7 +420,7 @@ func (j *JitterBuffer) Jitter() time.Duration
 Jitter returns the interarrival jitter estimate.
 
 <a name="JitterBuffer.Len"></a>
-### func \(\*JitterBuffer\) Len
+### func (\*JitterBuffer) Len
 
 ```go
 func (j *JitterBuffer) Len() int
@@ -429,7 +429,7 @@ func (j *JitterBuffer) Len() int
 Len returns the number of buffered packets.
 
 <a name="JitterBuffer.Pop"></a>
-### func \(\*JitterBuffer\) Pop
+### func (\*JitterBuffer) Pop
 
 ```go
 func (j *JitterBuffer) Pop(now time.Time) *Packet
@@ -438,7 +438,7 @@ func (j *JitterBuffer) Pop(now time.Time) *Packet
 Pop returns the next packet whose playout time has come, or nil. Call it from the playout loop.
 
 <a name="JitterBuffer.Push"></a>
-### func \(\*JitterBuffer\) Push
+### func (\*JitterBuffer) Push
 
 ```go
 func (j *JitterBuffer) Push(p *Packet, arrival time.Time)
@@ -456,7 +456,7 @@ type OpusDepacketizer struct{}
 ```
 
 <a name="OpusDepacketizer.Depacketize"></a>
-### func \(OpusDepacketizer\) Depacketize
+### func (OpusDepacketizer) Depacketize
 
 ```go
 func (OpusDepacketizer) Depacketize(p []byte) ([]byte, error)
@@ -465,7 +465,7 @@ func (OpusDepacketizer) Depacketize(p []byte) ([]byte, error)
 Depacketize returns the payload unchanged.
 
 <a name="OpusDepacketizer.IsPartitionHead"></a>
-### func \(OpusDepacketizer\) IsPartitionHead
+### func (OpusDepacketizer) IsPartitionHead
 
 ```go
 func (OpusDepacketizer) IsPartitionHead([]byte) bool
@@ -474,7 +474,7 @@ func (OpusDepacketizer) IsPartitionHead([]byte) bool
 IsPartitionHead is always true for Opus.
 
 <a name="OpusDepacketizer.IsPartitionTail"></a>
-### func \(OpusDepacketizer\) IsPartitionTail
+### func (OpusDepacketizer) IsPartitionTail
 
 ```go
 func (OpusDepacketizer) IsPartitionTail(bool, []byte) bool
@@ -485,14 +485,14 @@ IsPartitionTail is always true for Opus.
 <a name="OpusPayloader"></a>
 ## type OpusPayloader
 
-OpusPayloader carries one Opus packet per RTP packet \(RFC 7587\).
+OpusPayloader carries one Opus packet per RTP packet (RFC 7587).
 
 ```go
 type OpusPayloader struct{}
 ```
 
 <a name="OpusPayloader.Payload"></a>
-### func \(OpusPayloader\) Payload
+### func (OpusPayloader) Payload
 
 ```go
 func (OpusPayloader) Payload(mtu int, frame []byte) [][]byte
@@ -571,7 +571,7 @@ func main() {
 </details>
 
 <a name="Packet.AppendMarshal"></a>
-### func \(\*Packet\) AppendMarshal
+### func (\*Packet) AppendMarshal
 
 ```go
 func (p *Packet) AppendMarshal(b []byte) ([]byte, error)
@@ -580,7 +580,7 @@ func (p *Packet) AppendMarshal(b []byte) ([]byte, error)
 AppendMarshal appends the encoded packet to b.
 
 <a name="Packet.Clone"></a>
-### func \(\*Packet\) Clone
+### func (\*Packet) Clone
 
 ```go
 func (p *Packet) Clone() *Packet
@@ -589,16 +589,16 @@ func (p *Packet) Clone() *Packet
 Clone returns a deep copy of p.
 
 <a name="Packet.Marshal"></a>
-### func \(\*Packet\) Marshal
+### func (\*Packet) Marshal
 
 ```go
 func (p *Packet) Marshal() []byte
 ```
 
-Marshal returns the encoded packet. It panics if AppendMarshal would return an error \(for example an invalid extension ID or Padding set with PaddingSize 0\); use AppendMarshal when the packet comes from outside.
+Marshal returns the encoded packet. It panics if AppendMarshal would return an error (for example an invalid extension ID or Padding set with PaddingSize 0); use AppendMarshal when the packet comes from outside.
 
 <a name="Packet.MarshalSize"></a>
-### func \(\*Packet\) MarshalSize
+### func (\*Packet) MarshalSize
 
 ```go
 func (p *Packet) MarshalSize() int
@@ -607,7 +607,7 @@ func (p *Packet) MarshalSize() int
 MarshalSize returns the encoded size of the packet.
 
 <a name="Packet.String"></a>
-### func \(\*Packet\) String
+### func (\*Packet) String
 
 ```go
 func (p *Packet) String() string
@@ -616,7 +616,7 @@ func (p *Packet) String() string
 String returns the Packet as readable text.
 
 <a name="Packet.Unmarshal"></a>
-### func \(\*Packet\) Unmarshal
+### func (\*Packet) Unmarshal
 
 ```go
 func (p *Packet) Unmarshal(b []byte) error
@@ -658,7 +658,7 @@ func NewPacketizer(mtu int, pt uint8, ssrc uint32, p Payloader, clockRate uint32
 NewPacketizer returns a packetizer whose packets fit mtu bytes: the payload size limit is mtu minus the 12\-byte header and the size of the header extensions in Extensions, if any. Sequence and Timestamp start at random values.
 
 <a name="Packetizer.Packetize"></a>
-### func \(\*Packetizer\) Packetize
+### func (\*Packetizer) Packetize
 
 ```go
 func (z *Packetizer) Packetize(frame []byte, samples uint32) []*Packet
@@ -703,7 +703,7 @@ type Sample struct {
 <a name="SampleBuilder"></a>
 ## type SampleBuilder
 
-SampleBuilder reorders RTP packets of one stream and assembles them into frames. Packets are held until a frame is complete; a gap that persists for longer than maxDelay \(measured in RTP time against the newest packet\) is given up on, and the incomplete frame is dropped.
+SampleBuilder reorders RTP packets of one stream and assembles them into frames. Packets are held until a frame is complete; a gap that persists for longer than maxDelay (measured in RTP time against the newest packet) is given up on, and the incomplete frame is dropped.
 
 Push takes ownership of the packet: do not reuse its buffers.
 
@@ -720,10 +720,10 @@ type SampleBuilder struct {
 func NewSampleBuilder(d Depacketizer, clockRate uint32, maxDelay time.Duration) *SampleBuilder
 ```
 
-NewSampleBuilder returns a builder for a stream with the given clock rate \(for example 90000 for video, 48000 for Opus\). A zero or negative maxDelay means 200 ms.
+NewSampleBuilder returns a builder for a stream with the given clock rate (for example 90000 for video, 48000 for Opus). A zero or negative maxDelay means 200 ms.
 
 <a name="SampleBuilder.Pop"></a>
-### func \(\*SampleBuilder\) Pop
+### func (\*SampleBuilder) Pop
 
 ```go
 func (s *SampleBuilder) Pop() *Sample
@@ -732,7 +732,7 @@ func (s *SampleBuilder) Pop() *Sample
 Pop returns the next complete sample, or nil if none is ready.
 
 <a name="SampleBuilder.Push"></a>
-### func \(\*SampleBuilder\) Push
+### func (\*SampleBuilder) Push
 
 ```go
 func (s *SampleBuilder) Push(p *Packet)
@@ -752,7 +752,7 @@ type Unwrapper struct {
 ```
 
 <a name="Unwrapper.Unwrap"></a>
-### func \(\*Unwrapper\) Unwrap
+### func (\*Unwrapper) Unwrap
 
 ```go
 func (u *Unwrapper) Unwrap(seq uint16) int64
@@ -775,7 +775,7 @@ type VP8Depacketizer struct {
 ```
 
 <a name="VP8Depacketizer.Depacketize"></a>
-### func \(\*VP8Depacketizer\) Depacketize
+### func (\*VP8Depacketizer) Depacketize
 
 ```go
 func (d *VP8Depacketizer) Depacketize(p []byte) ([]byte, error)
@@ -784,7 +784,7 @@ func (d *VP8Depacketizer) Depacketize(p []byte) ([]byte, error)
 Depacketize strips the payload descriptor.
 
 <a name="VP8Depacketizer.IsPartitionHead"></a>
-### func \(\*VP8Depacketizer\) IsPartitionHead
+### func (\*VP8Depacketizer) IsPartitionHead
 
 ```go
 func (d *VP8Depacketizer) IsPartitionHead(p []byte) bool
@@ -793,7 +793,7 @@ func (d *VP8Depacketizer) IsPartitionHead(p []byte) bool
 IsPartitionHead reports S=1 with partition index 0.
 
 <a name="VP8Depacketizer.IsPartitionTail"></a>
-### func \(\*VP8Depacketizer\) IsPartitionTail
+### func (\*VP8Depacketizer) IsPartitionTail
 
 ```go
 func (d *VP8Depacketizer) IsPartitionTail(marker bool, _ []byte) bool
@@ -813,7 +813,7 @@ type VP8Payloader struct {
 ```
 
 <a name="VP8Payloader.Payload"></a>
-### func \(\*VP8Payloader\) Payload
+### func (\*VP8Payloader) Payload
 
 ```go
 func (v *VP8Payloader) Payload(mtu int, frame []byte) [][]byte

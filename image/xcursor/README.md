@@ -26,11 +26,11 @@ Drawing the image is up to the caller: on Wayland, radui\-go's platform/wayland 
 
 ### Limits
 
-Files come from the user's disk and are treated as untrusted. Decode checks every offset and length, and bounds image sides \(DefaultMaxSide\), image count \(DefaultMaxImages\), total decoded pixels \(DefaultMaxPixels\) and file size \(DefaultMaxFileSize\); going over one returns an error wrapping ErrTooLarge. Options set other limits: zero means the default and a negative value means no limit. Theme lookups follow at most MaxInheritDepth levels of Inherits and skip cycles.
+Files come from the user's disk and are treated as untrusted. Decode checks every offset and length, and bounds image sides (DefaultMaxSide), image count (DefaultMaxImages), total decoded pixels (DefaultMaxPixels) and file size (DefaultMaxFileSize); going over one returns an error wrapping ErrTooLarge. Options set other limits: zero means the default and a negative value means no limit. Theme lookups follow at most MaxInheritDepth levels of Inherits and skip cycles.
 
 ### Status
 
-Experimental: new in this release. Decode was compared with libXcursor 1.2 \(XcursorFilenameLoadImages\) and Theme with XcursorLibraryPath and XcursorLibraryLoadImages over the Adwaita theme; animated cursors from other themes and odd index.theme files have not been compared.
+Experimental: new in this release. Decode was compared with libXcursor 1.2 (XcursorFilenameLoadImages) and Theme with XcursorLibraryPath and XcursorLibraryLoadImages over the Adwaita theme; animated cursors from other themes and odd index.theme files have not been compared.
 
 <details><summary>Example</summary>
 <p>
@@ -66,17 +66,17 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func DefaultTheme\(\) \(name string, size int\)](<#DefaultTheme>)
-- [func SearchPath\(\) \[\]string](<#SearchPath>)
+- [func DefaultTheme() (name string, size int)](<#DefaultTheme>)
+- [func SearchPath() []string](<#SearchPath>)
 - [type File](<#File>)
-  - [func Decode\(r io.Reader, opts \*Options\) \(\*File, error\)](<#Decode>)
-  - [func \(f \*File\) Best\(size int\) \[\]Image](<#File.Best>)
-  - [func \(f \*File\) Sizes\(\) \[\]int](<#File.Sizes>)
+  - [func Decode(r io.Reader, opts \*Options) (\*File, error)](<#Decode>)
+  - [func (f \*File) Best(size int) []Image](<#File.Best>)
+  - [func (f \*File) Sizes() []int](<#File.Sizes>)
 - [type Image](<#Image>)
 - [type Options](<#Options>)
 - [type Theme](<#Theme>)
-  - [func \(t \*Theme\) Find\(name string\) \(string, error\)](<#Theme.Find>)
-  - [func \(t \*Theme\) Load\(name string\) \(\*File, error\)](<#Theme.Load>)
+  - [func (t \*Theme) Find(name string) (string, error)](<#Theme.Find>)
+  - [func (t \*Theme) Load(name string) (\*File, error)](<#Theme.Load>)
 
 
 ## Constants
@@ -134,7 +134,7 @@ var (
 func DefaultTheme() (name string, size int)
 ```
 
-DefaultTheme returns the user's cursor theme and size: XCURSOR\_THEME \(else "default"\) and XCURSOR\_SIZE \(else DefaultSize; values outside 1 to DefaultMaxSide also give DefaultSize\). The size is in pixels at scale 1; multiply by the output scale before File.Best.
+DefaultTheme returns the user's cursor theme and size: XCURSOR\_THEME (else "default") and XCURSOR\_SIZE (else DefaultSize; values outside 1 to DefaultMaxSide also give DefaultSize). The size is in pixels at scale 1; multiply by the output scale before File.Best.
 
 <a name="SearchPath"></a>
 ## func SearchPath
@@ -143,7 +143,7 @@ DefaultTheme returns the user's cursor theme and size: XCURSOR\_THEME \(else "de
 func SearchPath() []string
 ```
 
-SearchPath returns the directories that hold cursor themes, in lookup order. XCURSOR\_PATH, a colon\-separated list, replaces the whole list when set. Otherwise it is $XDG\_DATA\_HOME/icons \(default \~/.local/share/icons\), \~/.icons, icons under each of $XDG\_DATA\_DIRS \(default /usr/local/share and /usr/share\), and /usr/share/pixmaps. A leading "\~" is replaced by $HOME; entries that would need an unset HOME are left out.
+SearchPath returns the directories that hold cursor themes, in lookup order. XCURSOR\_PATH, a colon\-separated list, replaces the whole list when set. Otherwise it is \$XDG\_DATA\_HOME/icons (default \~/.local/share/icons), \~/.icons, icons under each of \$XDG\_DATA\_DIRS (default /usr/local/share and /usr/share), and /usr/share/pixmaps. A leading "\~" is replaced by \$HOME; entries that would need an unset HOME are left out.
 
 <a name="File"></a>
 ## type File
@@ -165,7 +165,7 @@ type File struct {
 func Decode(r io.Reader, opts *Options) (*File, error)
 ```
 
-Decode reads an XCursor file from r, reading at most opts.MaxFileSize bytes. Comment chunks and chunks of unknown type are skipped. It returns an error wrapping ErrFormat for a malformed file \(bad magic, an offset or length outside the file, an empty image, a hotspot past its image \(x over the width or y over the height; a hotspot on the right or bottom edge is accepted, as libXcursor accepts it\), or a chunk header that does not match its TOC entry\) and ErrTooLarge for one over a limit; a file with no images is not an error.
+Decode reads an XCursor file from r, reading at most opts.MaxFileSize bytes. Comment chunks and chunks of unknown type are skipped. It returns an error wrapping ErrFormat for a malformed file (bad magic, an offset or length outside the file, an empty image, a hotspot past its image (x over the width or y over the height; a hotspot on the right or bottom edge is accepted, as libXcursor accepts it), or a chunk header that does not match its TOC entry) and ErrTooLarge for one over a limit; a file with no images is not an error.
 
 Colour channels above their pixel's alpha, which premultiplied data cannot hold, are lowered to the alpha.
 
@@ -219,7 +219,7 @@ func main() {
 </details>
 
 <a name="File.Best"></a>
-### func \(\*File\) Best
+### func (\*File) Best
 
 ```go
 func (f *File) Best(size int) []Image
@@ -228,7 +228,7 @@ func (f *File) Best(size int) []Image
 Best returns the images, in order, of the nominal size closest to size: one image for a still cursor, the frames for an animated one. Between equally close sizes it takes the one that comes first in the file, as libXcursor does. It returns nil for a file with no images. The slice shares f.Images' images; it is newly allocated.
 
 <a name="File.Sizes"></a>
-### func \(\*File\) Sizes
+### func (\*File) Sizes
 
 ```go
 func (f *File) Sizes() []int
@@ -292,7 +292,7 @@ type Theme struct {
 ```
 
 <a name="Theme.Find"></a>
-### func \(\*Theme\) Find
+### func (\*Theme) Find
 
 ```go
 func (t *Theme) Find(name string) (string, error)
@@ -301,12 +301,12 @@ func (t *Theme) Find(name string) (string, error)
 Find returns the path of the cursor file called name. It looks for \<dir\>/\<theme\>/cursors/\<name\> in each directory of the path, then in the themes the first \<dir\>/\<theme\>/index.theme found inherits from, depth first in the order listed, then the same way from the "default" theme. A theme already visited is skipped, so Inherits cycles end. It returns an error wrapping ErrNotFound when no theme has the cursor.
 
 <a name="Theme.Load"></a>
-### func \(\*Theme\) Load
+### func (\*Theme) Load
 
 ```go
 func (t *Theme) Load(name string) (*File, error)
 ```
 
-Load finds the cursor called name \(see Find\) and decodes it with the Theme's Options.
+Load finds the cursor called name (see Find) and decodes it with the Theme's Options.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

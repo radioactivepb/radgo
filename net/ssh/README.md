@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/net/ssh"
 ```
 
-Package ssh is an SSH\-2 client \(RFC 4251\-4254\) with the algorithms current OpenSSH servers use, built only on the standard library.
+Package ssh is an SSH\-2 client (RFC 4251\-4254) with the algorithms current OpenSSH servers use, built only on the standard library.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -76,66 +76,66 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func FingerprintMD5\(k PublicKey\) string](<#FingerprintMD5>)
-- [func FingerprintSHA256\(k PublicKey\) string](<#FingerprintSHA256>)
-- [func KnownHostsLine\(host string, port int, key PublicKey\) string](<#KnownHostsLine>)
-- [func MarshalAuthorizedKey\(k PublicKey\) string](<#MarshalAuthorizedKey>)
+- [func FingerprintMD5(k PublicKey) string](<#FingerprintMD5>)
+- [func FingerprintSHA256(k PublicKey) string](<#FingerprintSHA256>)
+- [func KnownHostsLine(host string, port int, key PublicKey) string](<#KnownHostsLine>)
+- [func MarshalAuthorizedKey(k PublicKey) string](<#MarshalAuthorizedKey>)
 - [type Agent](<#Agent>)
-  - [func DialAgent\(sock string\) \(\*Agent, error\)](<#DialAgent>)
-  - [func \(a \*Agent\) Close\(\) error](<#Agent.Close>)
-  - [func \(a \*Agent\) Signers\(\) \(\[\]Signer, error\)](<#Agent.Signers>)
+  - [func DialAgent(sock string) (\*Agent, error)](<#DialAgent>)
+  - [func (a \*Agent) Close() error](<#Agent.Close>)
+  - [func (a \*Agent) Signers() ([]Signer, error)](<#Agent.Signers>)
 - [type AuthError](<#AuthError>)
-  - [func \(e \*AuthError\) Error\(\) string](<#AuthError.Error>)
+  - [func (e \*AuthError) Error() string](<#AuthError.Error>)
 - [type AuthMethod](<#AuthMethod>)
-  - [func KeyboardInteractive\(f KeyboardInteractiveChallenge\) AuthMethod](<#KeyboardInteractive>)
-  - [func Password\(p string\) AuthMethod](<#Password>)
-  - [func PublicKeys\(s ...Signer\) AuthMethod](<#PublicKeys>)
-  - [func PublicKeysCallback\(f func\(\) \(\[\]Signer, error\)\) AuthMethod](<#PublicKeysCallback>)
+  - [func KeyboardInteractive(f KeyboardInteractiveChallenge) AuthMethod](<#KeyboardInteractive>)
+  - [func Password(p string) AuthMethod](<#Password>)
+  - [func PublicKeys(s ...Signer) AuthMethod](<#PublicKeys>)
+  - [func PublicKeysCallback(f func() ([]Signer, error)) AuthMethod](<#PublicKeysCallback>)
 - [type Channel](<#Channel>)
-  - [func \(ch \*Channel\) Close\(\) error](<#Channel.Close>)
-  - [func \(ch \*Channel\) CloseWrite\(\) error](<#Channel.CloseWrite>)
-  - [func \(ch \*Channel\) Exec\(cmd string\) error](<#Channel.Exec>)
-  - [func \(ch \*Channel\) ExecContext\(ctx context.Context, cmd string\) error](<#Channel.ExecContext>)
-  - [func \(ch \*Channel\) Read\(p \[\]byte\) \(int, error\)](<#Channel.Read>)
-  - [func \(ch \*Channel\) ReadContext\(ctx context.Context, p \[\]byte\) \(int, error\)](<#Channel.ReadContext>)
-  - [func \(ch \*Channel\) Stderr\(\) io.Reader](<#Channel.Stderr>)
-  - [func \(ch \*Channel\) Subsystem\(name string\) error](<#Channel.Subsystem>)
-  - [func \(ch \*Channel\) SubsystemContext\(ctx context.Context, name string\) error](<#Channel.SubsystemContext>)
-  - [func \(ch \*Channel\) Wait\(\) \(int, error\)](<#Channel.Wait>)
-  - [func \(ch \*Channel\) WaitContext\(ctx context.Context\) \(int, error\)](<#Channel.WaitContext>)
-  - [func \(ch \*Channel\) Write\(p \[\]byte\) \(int, error\)](<#Channel.Write>)
-  - [func \(ch \*Channel\) WriteContext\(ctx context.Context, p \[\]byte\) \(int, error\)](<#Channel.WriteContext>)
+  - [func (ch \*Channel) Close() error](<#Channel.Close>)
+  - [func (ch \*Channel) CloseWrite() error](<#Channel.CloseWrite>)
+  - [func (ch \*Channel) Exec(cmd string) error](<#Channel.Exec>)
+  - [func (ch \*Channel) ExecContext(ctx context.Context, cmd string) error](<#Channel.ExecContext>)
+  - [func (ch \*Channel) Read(p []byte) (int, error)](<#Channel.Read>)
+  - [func (ch \*Channel) ReadContext(ctx context.Context, p []byte) (int, error)](<#Channel.ReadContext>)
+  - [func (ch \*Channel) Stderr() io.Reader](<#Channel.Stderr>)
+  - [func (ch \*Channel) Subsystem(name string) error](<#Channel.Subsystem>)
+  - [func (ch \*Channel) SubsystemContext(ctx context.Context, name string) error](<#Channel.SubsystemContext>)
+  - [func (ch \*Channel) Wait() (int, error)](<#Channel.Wait>)
+  - [func (ch \*Channel) WaitContext(ctx context.Context) (int, error)](<#Channel.WaitContext>)
+  - [func (ch \*Channel) Write(p []byte) (int, error)](<#Channel.Write>)
+  - [func (ch \*Channel) WriteContext(ctx context.Context, p []byte) (int, error)](<#Channel.WriteContext>)
 - [type Client](<#Client>)
-  - [func Dial\(ctx context.Context, network, addr string, cfg \*ClientConfig\) \(\*Client, error\)](<#Dial>)
-  - [func NewClient\(conn net.Conn, addr string, cfg \*ClientConfig\) \(\*Client, error\)](<#NewClient>)
-  - [func NewClientContext\(ctx context.Context, conn net.Conn, addr string, cfg \*ClientConfig\) \(\*Client, error\)](<#NewClientContext>)
-  - [func \(c \*Client\) Close\(\) error](<#Client.Close>)
-  - [func \(c \*Client\) HostKey\(\) \[\]byte](<#Client.HostKey>)
-  - [func \(c \*Client\) Info\(\) HandshakeInfo](<#Client.Info>)
-  - [func \(c \*Client\) OpenSession\(\) \(\*Channel, error\)](<#Client.OpenSession>)
-  - [func \(c \*Client\) OpenSessionContext\(ctx context.Context\) \(\*Channel, error\)](<#Client.OpenSessionContext>)
+  - [func Dial(ctx context.Context, network, addr string, cfg \*ClientConfig) (\*Client, error)](<#Dial>)
+  - [func NewClient(conn net.Conn, addr string, cfg \*ClientConfig) (\*Client, error)](<#NewClient>)
+  - [func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg \*ClientConfig) (\*Client, error)](<#NewClientContext>)
+  - [func (c \*Client) Close() error](<#Client.Close>)
+  - [func (c \*Client) HostKey() []byte](<#Client.HostKey>)
+  - [func (c \*Client) Info() HandshakeInfo](<#Client.Info>)
+  - [func (c \*Client) OpenSession() (\*Channel, error)](<#Client.OpenSession>)
+  - [func (c \*Client) OpenSessionContext(ctx context.Context) (\*Channel, error)](<#Client.OpenSessionContext>)
 - [type ClientConfig](<#ClientConfig>)
 - [type DisconnectError](<#DisconnectError>)
-  - [func \(e \*DisconnectError\) Error\(\) string](<#DisconnectError.Error>)
+  - [func (e \*DisconnectError) Error() string](<#DisconnectError.Error>)
 - [type HandshakeInfo](<#HandshakeInfo>)
 - [type KeyMismatchError](<#KeyMismatchError>)
-  - [func \(e \*KeyMismatchError\) Error\(\) string](<#KeyMismatchError.Error>)
+  - [func (e \*KeyMismatchError) Error() string](<#KeyMismatchError.Error>)
 - [type KeyUnknownError](<#KeyUnknownError>)
-  - [func \(e \*KeyUnknownError\) Error\(\) string](<#KeyUnknownError.Error>)
+  - [func (e \*KeyUnknownError) Error() string](<#KeyUnknownError.Error>)
 - [type KeyboardInteractiveChallenge](<#KeyboardInteractiveChallenge>)
 - [type KnownHosts](<#KnownHosts>)
-  - [func LoadKnownHosts\(files ...string\) \(\*KnownHosts, error\)](<#LoadKnownHosts>)
-  - [func \(k \*KnownHosts\) Algorithms\(host string, port int\) \[\]string](<#KnownHosts.Algorithms>)
-  - [func \(k \*KnownHosts\) Check\(host string, port int, key PublicKey\) error](<#KnownHosts.Check>)
-  - [func \(k \*KnownHosts\) HostKeyCallback\(\) func\(hostname string, remote net.Addr, key PublicKey\) error](<#KnownHosts.HostKeyCallback>)
-  - [func \(k \*KnownHosts\) Keys\(host string, port int\) \[\]PublicKey](<#KnownHosts.Keys>)
+  - [func LoadKnownHosts(files ...string) (\*KnownHosts, error)](<#LoadKnownHosts>)
+  - [func (k \*KnownHosts) Algorithms(host string, port int) []string](<#KnownHosts.Algorithms>)
+  - [func (k \*KnownHosts) Check(host string, port int, key PublicKey) error](<#KnownHosts.Check>)
+  - [func (k \*KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, key PublicKey) error](<#KnownHosts.HostKeyCallback>)
+  - [func (k \*KnownHosts) Keys(host string, port int) []PublicKey](<#KnownHosts.Keys>)
 - [type PublicKey](<#PublicKey>)
-  - [func NewPublicKey\(k crypto.PublicKey\) \(PublicKey, error\)](<#NewPublicKey>)
-  - [func ParseAuthorizedKey\(line string\) \(PublicKey, error\)](<#ParseAuthorizedKey>)
-  - [func ParsePublicKey\(blob \[\]byte\) \(PublicKey, error\)](<#ParsePublicKey>)
+  - [func NewPublicKey(k crypto.PublicKey) (PublicKey, error)](<#NewPublicKey>)
+  - [func ParseAuthorizedKey(line string) (PublicKey, error)](<#ParseAuthorizedKey>)
+  - [func ParsePublicKey(blob []byte) (PublicKey, error)](<#ParsePublicKey>)
 - [type Signer](<#Signer>)
-  - [func NewSigner\(k crypto.Signer\) \(Signer, error\)](<#NewSigner>)
-  - [func ParsePrivateKey\(data, passphrase \[\]byte\) \(Signer, error\)](<#ParsePrivateKey>)
+  - [func NewSigner(k crypto.Signer) (Signer, error)](<#NewSigner>)
+  - [func ParsePrivateKey(data, passphrase []byte) (Signer, error)](<#ParsePrivateKey>)
 
 
 ## Variables
@@ -181,7 +181,7 @@ FingerprintMD5 is the 32 hex digit MD5 fingerprint used by curl's \-\-hostpubmd5
 func FingerprintSHA256(k PublicKey) string
 ```
 
-FingerprintSHA256 is the OpenSSH "SHA256:..." fingerprint body \(base64, no padding\).
+FingerprintSHA256 is the OpenSSH "SHA256:..." fingerprint body (base64, no padding).
 
 <details><summary>Example</summary>
 <p>
@@ -257,10 +257,10 @@ type Agent struct {
 func DialAgent(sock string) (*Agent, error)
 ```
 
-DialAgent connects to the agent socket \(usually $SSH\_AUTH\_SOCK\).
+DialAgent connects to the agent socket (usually \$SSH\_AUTH\_SOCK).
 
 <a name="Agent.Close"></a>
-### func \(\*Agent\) Close
+### func (\*Agent) Close
 
 ```go
 func (a *Agent) Close() error
@@ -269,7 +269,7 @@ func (a *Agent) Close() error
 Close closes the agent connection.
 
 <a name="Agent.Signers"></a>
-### func \(\*Agent\) Signers
+### func (\*Agent) Signers
 
 ```go
 func (a *Agent) Signers() ([]Signer, error)
@@ -290,7 +290,7 @@ type AuthError struct {
 ```
 
 <a name="AuthError.Error"></a>
-### func \(\*AuthError\) Error
+### func (\*AuthError) Error
 
 ```go
 func (e *AuthError) Error() string
@@ -343,7 +343,7 @@ PublicKeys authenticates with private keys.
 func PublicKeysCallback(f func() ([]Signer, error)) AuthMethod
 ```
 
-PublicKeysCallback authenticates with keys obtained lazily \(e.g. from an agent\).
+PublicKeysCallback authenticates with keys obtained lazily (e.g. from an agent).
 
 <a name="Channel"></a>
 ## type Channel
@@ -357,7 +357,7 @@ type Channel struct {
 ```
 
 <a name="Channel.Close"></a>
-### func \(\*Channel\) Close
+### func (\*Channel) Close
 
 ```go
 func (ch *Channel) Close() error
@@ -366,7 +366,7 @@ func (ch *Channel) Close() error
 Close closes the channel. It wakes any Read, Stderr read or Wait blocked on the channel at once, without waiting for the peer to answer: from then on Read returns net.ErrClosed, and Wait returns the exit status if one has arrived, else \-1 and net.ErrClosed. The CLOSE message itself is a blocking write to the connection.
 
 <a name="Channel.CloseWrite"></a>
-### func \(\*Channel\) CloseWrite
+### func (\*Channel) CloseWrite
 
 ```go
 func (ch *Channel) CloseWrite() error
@@ -375,7 +375,7 @@ func (ch *Channel) CloseWrite() error
 CloseWrite sends EOF.
 
 <a name="Channel.Exec"></a>
-### func \(\*Channel\) Exec
+### func (\*Channel) Exec
 
 ```go
 func (ch *Channel) Exec(cmd string) error
@@ -384,16 +384,16 @@ func (ch *Channel) Exec(cmd string) error
 Exec starts a command.
 
 <a name="Channel.ExecContext"></a>
-### func \(\*Channel\) ExecContext
+### func (\*Channel) ExecContext
 
 ```go
 func (ch *Channel) ExecContext(ctx context.Context, cmd string) error
 ```
 
-ExecContext is Exec with a context that can abort the wait for the server's reply. If ctx ends first, the command may or may not have started, so ExecContext closes the channel and returns ctx.Err\(\). Sending the request, and the CHANNEL\_CLOSE after a cancel, are blocking writes that ctx does not interrupt: on a connection stuck writing, ExecContext can outlast ctx.
+ExecContext is Exec with a context that can abort the wait for the server's reply. If ctx ends first, the command may or may not have started, so ExecContext closes the channel and returns ctx.Err(). Sending the request, and the CHANNEL\_CLOSE after a cancel, are blocking writes that ctx does not interrupt: on a connection stuck writing, ExecContext can outlast ctx.
 
 <a name="Channel.Read"></a>
-### func \(\*Channel\) Read
+### func (\*Channel) Read
 
 ```go
 func (ch *Channel) Read(p []byte) (int, error)
@@ -402,25 +402,25 @@ func (ch *Channel) Read(p []byte) (int, error)
 Read reads stdout.
 
 <a name="Channel.ReadContext"></a>
-### func \(\*Channel\) ReadContext
+### func (\*Channel) ReadContext
 
 ```go
 func (ch *Channel) ReadContext(ctx context.Context, p []byte) (int, error)
 ```
 
-ReadContext is Read with a context that can abort the wait for data. If ctx ends first it returns 0 and ctx.Err\(\); no data is lost.
+ReadContext is Read with a context that can abort the wait for data. If ctx ends first it returns 0 and ctx.Err(); no data is lost.
 
 <a name="Channel.Stderr"></a>
-### func \(\*Channel\) Stderr
+### func (\*Channel) Stderr
 
 ```go
 func (ch *Channel) Stderr() io.Reader
 ```
 
-Stderr returns a reader for the extended \(stderr\) stream.
+Stderr returns a reader for the extended (stderr) stream.
 
 <a name="Channel.Subsystem"></a>
-### func \(\*Channel\) Subsystem
+### func (\*Channel) Subsystem
 
 ```go
 func (ch *Channel) Subsystem(name string) error
@@ -429,34 +429,34 @@ func (ch *Channel) Subsystem(name string) error
 Subsystem starts a subsystem such as "sftp".
 
 <a name="Channel.SubsystemContext"></a>
-### func \(\*Channel\) SubsystemContext
+### func (\*Channel) SubsystemContext
 
 ```go
 func (ch *Channel) SubsystemContext(ctx context.Context, name string) error
 ```
 
-SubsystemContext is Subsystem with a context that can abort the wait for the server's reply. If ctx ends first, SubsystemContext closes the channel and returns ctx.Err\(\), as ExecContext does.
+SubsystemContext is Subsystem with a context that can abort the wait for the server's reply. If ctx ends first, SubsystemContext closes the channel and returns ctx.Err(), as ExecContext does.
 
 <a name="Channel.Wait"></a>
-### func \(\*Channel\) Wait
+### func (\*Channel) Wait
 
 ```go
 func (ch *Channel) Wait() (int, error)
 ```
 
-Wait waits for the channel to close and returns the exit status \(\-1 if none was sent\). A Close from this side ends the wait \(see Close\).
+Wait waits for the channel to close and returns the exit status (\-1 if none was sent). A Close from this side ends the wait (see Close).
 
 <a name="Channel.WaitContext"></a>
-### func \(\*Channel\) WaitContext
+### func (\*Channel) WaitContext
 
 ```go
 func (ch *Channel) WaitContext(ctx context.Context) (int, error)
 ```
 
-WaitContext is Wait with a context that can abort the wait. If ctx ends first it returns \-1 and ctx.Err\(\); the channel stays open.
+WaitContext is Wait with a context that can abort the wait. If ctx ends first it returns \-1 and ctx.Err(); the channel stays open.
 
 <a name="Channel.Write"></a>
-### func \(\*Channel\) Write
+### func (\*Channel) Write
 
 ```go
 func (ch *Channel) Write(p []byte) (int, error)
@@ -465,13 +465,13 @@ func (ch *Channel) Write(p []byte) (int, error)
 Write sends data on the channel, respecting the peer's window.
 
 <a name="Channel.WriteContext"></a>
-### func \(\*Channel\) WriteContext
+### func (\*Channel) WriteContext
 
 ```go
 func (ch *Channel) WriteContext(ctx context.Context, p []byte) (int, error)
 ```
 
-WriteContext is Write with a context that can abort the wait for the peer's window. If ctx ends first it returns the number of bytes sent and ctx.Err\(\). A packet already being written to the connection is not interrupted.
+WriteContext is Write with a context that can abort the wait for the peer's window. If ctx ends first it returns the number of bytes sent and ctx.Err(). A packet already being written to the connection is not interrupted.
 
 <a name="Client"></a>
 ## type Client
@@ -493,7 +493,7 @@ type Client struct {
 func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client, error)
 ```
 
-Dial connects to addr on the named network \(such as "tcp"\) and calls NewClientContext with addr as the host name for host key checking. ctx bounds the connection and the handshake and authentication, not the Client afterwards. On error the connection is closed.
+Dial connects to addr on the named network (such as "tcp") and calls NewClientContext with addr as the host name for host key checking. ctx bounds the connection and the handshake and authentication, not the Client afterwards. On error the connection is closed.
 
 <a name="NewClient"></a>
 ### func NewClient
@@ -511,21 +511,21 @@ NewClient performs the handshake and authentication over conn. addr is the host 
 func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg *ClientConfig) (*Client, error)
 ```
 
-NewClientContext is NewClient with a context that bounds the handshake and authentication. If ctx ends first it returns ctx.Err\(\); conn's deadline has then been moved into the past, and the caller still owns conn and should close it, as after any NewClient error. ctx does not apply to the Client once it is returned.
+NewClientContext is NewClient with a context that bounds the handshake and authentication. If ctx ends first it returns ctx.Err(); conn's deadline has then been moved into the past, and the caller still owns conn and should close it, as after any NewClient error. ctx does not apply to the Client once it is returned.
 
-If a handshake or authentication write fails \(including one cut short when ctx ends\), conn may already be closed; closing it again is safe.
+If a handshake or authentication write fails (including one cut short when ctx ends), conn may already be closed; closing it again is safe.
 
 <a name="Client.Close"></a>
-### func \(\*Client\) Close
+### func (\*Client) Close
 
 ```go
 func (c *Client) Close() error
 ```
 
-Close sends DISCONNECT and closes the connection. It returns nil when the connection was already closed: by an earlier Close, or by the Client itself after a failed write or a read error \(see Client\). This relies on conn reporting net.ErrClosed when closed twice, as the standard library's conns do; another error from conn.Close is returned.
+Close sends DISCONNECT and closes the connection. It returns nil when the connection was already closed: by an earlier Close, or by the Client itself after a failed write or a read error (see Client). This relies on conn reporting net.ErrClosed when closed twice, as the standard library's conns do; another error from conn.Close is returned.
 
 <a name="Client.HostKey"></a>
-### func \(\*Client\) HostKey
+### func (\*Client) HostKey
 
 ```go
 func (c *Client) HostKey() []byte
@@ -534,7 +534,7 @@ func (c *Client) HostKey() []byte
 HostKey returns the server's host key blob.
 
 <a name="Client.Info"></a>
-### func \(\*Client\) Info
+### func (\*Client) Info
 
 ```go
 func (c *Client) Info() HandshakeInfo
@@ -543,7 +543,7 @@ func (c *Client) Info() HandshakeInfo
 Info returns the negotiated algorithms.
 
 <a name="Client.OpenSession"></a>
-### func \(\*Client\) OpenSession
+### func (\*Client) OpenSession
 
 ```go
 func (c *Client) OpenSession() (*Channel, error)
@@ -552,13 +552,13 @@ func (c *Client) OpenSession() (*Channel, error)
 OpenSession opens a "session" channel.
 
 <a name="Client.OpenSessionContext"></a>
-### func \(\*Client\) OpenSessionContext
+### func (\*Client) OpenSessionContext
 
 ```go
 func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error)
 ```
 
-OpenSessionContext is OpenSession with a context that can abort the wait for the server's reply. If ctx ends first it returns ctx.Err\(\), and a channel the server opens afterwards is closed again at once. Sending the open request is a blocking write that ctx does not interrupt: on a connection stuck writing, OpenSessionContext can outlast ctx.
+OpenSessionContext is OpenSession with a context that can abort the wait for the server's reply. If ctx ends first it returns ctx.Err(), and a channel the server opens afterwards is closed again at once. Sending the open request is a blocking write that ctx does not interrupt: on a connection stuck writing, OpenSessionContext can outlast ctx.
 
 <a name="ClientConfig"></a>
 ## type ClientConfig
@@ -596,7 +596,7 @@ type DisconnectError struct {
 ```
 
 <a name="DisconnectError.Error"></a>
-### func \(\*DisconnectError\) Error
+### func (\*DisconnectError) Error
 
 ```go
 func (e *DisconnectError) Error() string
@@ -630,7 +630,7 @@ type KeyMismatchError struct {
 ```
 
 <a name="KeyMismatchError.Error"></a>
-### func \(\*KeyMismatchError\) Error
+### func (\*KeyMismatchError) Error
 
 ```go
 func (e *KeyMismatchError) Error() string
@@ -648,7 +648,7 @@ type KeyUnknownError struct{ Host string }
 ```
 
 <a name="KeyUnknownError.Error"></a>
-### func \(\*KeyUnknownError\) Error
+### func (\*KeyUnknownError) Error
 
 ```go
 func (e *KeyUnknownError) Error() string
@@ -686,7 +686,7 @@ func LoadKnownHosts(files ...string) (*KnownHosts, error)
 LoadKnownHosts reads known\_hosts files; missing files are skipped.
 
 <a name="KnownHosts.Algorithms"></a>
-### func \(\*KnownHosts\) Algorithms
+### func (\*KnownHosts) Algorithms
 
 ```go
 func (k *KnownHosts) Algorithms(host string, port int) []string
@@ -695,7 +695,7 @@ func (k *KnownHosts) Algorithms(host string, port int) []string
 Algorithms returns host key algorithms to prefer for host:port so that the server picks a key type that is recorded.
 
 <a name="KnownHosts.Check"></a>
-### func \(\*KnownHosts\) Check
+### func (\*KnownHosts) Check
 
 ```go
 func (k *KnownHosts) Check(host string, port int, key PublicKey) error
@@ -704,7 +704,7 @@ func (k *KnownHosts) Check(host string, port int, key PublicKey) error
 Check verifies key for host:port.
 
 <a name="KnownHosts.HostKeyCallback"></a>
-### func \(\*KnownHosts\) HostKeyCallback
+### func (\*KnownHosts) HostKeyCallback
 
 ```go
 func (k *KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, key PublicKey) error
@@ -713,7 +713,7 @@ func (k *KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, ke
 HostKeyCallback returns a ClientConfig.HostKeyCallback that checks the server's key with Check. The hostname it receives is NewClient's addr: "host:port", or a bare host for port 22.
 
 <a name="KnownHosts.Keys"></a>
-### func \(\*KnownHosts\) Keys
+### func (\*KnownHosts) Keys
 
 ```go
 func (k *KnownHosts) Keys(host string, port int) []PublicKey
@@ -753,7 +753,7 @@ NewPublicKey wraps an ed25519, ECDSA or RSA public key.
 func ParseAuthorizedKey(line string) (PublicKey, error)
 ```
 
-ParseAuthorizedKey parses a "type base64 \[comment\]" line.
+ParseAuthorizedKey parses a "type base64 [comment]" line.
 
 <a name="ParsePublicKey"></a>
 ### func ParsePublicKey

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/dbus"
 ```
 
-Package dbus is a small D\-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system \(see Decoder.Value for the Go types each D\-Bus type maps to\). It is meant for the jobs desktop programs need \(notifications, portals, tray icons, BlueZ, UPower, accessibility\) without a large library.
+Package dbus is a small D\-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D\-Bus type maps to). It is meant for the jobs desktop programs need (notifications, portals, tray icons, BlueZ, UPower, accessibility) without a large library.
 
 Most programs use a Client, which owns a connection and runs a reader goroutine:
 
@@ -19,97 +19,97 @@ bus.Export("/my/object", "my.Interface", &dbus.Interface{...})
 
 Errors from the other side come back as \*CallError; NoService reports whether the service or method is missing. Conn is the lower layer: one connection whose messages the caller reads itself with Read, building bodies by hand with Msg and reading them with Decoder.
 
-File descriptors \(type h\) pass over Unix sockets as \*os.File values.
+File descriptors (type h) pass over Unix sockets as \*os.File values.
 
 Conn.PeerUID, which checks that a bus belongs to the current user, works on Linux only; elsewhere it returns an error matching errors.ErrUnsupported.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func NoService\(err error\) bool](<#NoService>)
-- [func ParseAddress\(a string\) \(network, addr string, err error\)](<#ParseAddress>)
-- [func SessionBusAddress\(\) \(network, addr string, err error\)](<#SessionBusAddress>)
-- [func SignatureOf\(v any\) \(string, error\)](<#SignatureOf>)
-- [func SystemBusAddress\(\) \(network, addr string, err error\)](<#SystemBusAddress>)
+- [func NoService(err error) bool](<#NoService>)
+- [func ParseAddress(a string) (network, addr string, err error)](<#ParseAddress>)
+- [func SessionBusAddress() (network, addr string, err error)](<#SessionBusAddress>)
+- [func SignatureOf(v any) (string, error)](<#SignatureOf>)
+- [func SystemBusAddress() (network, addr string, err error)](<#SystemBusAddress>)
 - [type CallError](<#CallError>)
-  - [func \(e \*CallError\) Error\(\) string](<#CallError.Error>)
+  - [func (e \*CallError) Error() string](<#CallError.Error>)
 - [type Client](<#Client>)
-  - [func NewClient\(conn \*Conn\) \*Client](<#NewClient>)
-  - [func SessionClient\(\) \(\*Client, error\)](<#SessionClient>)
-  - [func SessionClientContext\(ctx context.Context\) \(\*Client, error\)](<#SessionClientContext>)
-  - [func SystemClient\(\) \(\*Client, error\)](<#SystemClient>)
-  - [func SystemClientContext\(ctx context.Context\) \(\*Client, error\)](<#SystemClientContext>)
-  - [func \(c \*Client\) Call\(ctx context.Context, dest, path, iface, member, sig string, args ...any\) \(\[\]any, error\)](<#Client.Call>)
-  - [func \(c \*Client\) CallNoReply\(dest, path, iface, member, sig string, args ...any\) error](<#Client.CallNoReply>)
-  - [func \(c \*Client\) Close\(\) error](<#Client.Close>)
-  - [func \(c \*Client\) Conn\(\) \*Conn](<#Client.Conn>)
-  - [func \(c \*Client\) Done\(\) \<\-chan struct\{\}](<#Client.Done>)
-  - [func \(c \*Client\) Emit\(path, iface, member, sig string, args ...any\) error](<#Client.Emit>)
-  - [func \(c \*Client\) EmitPropertiesChanged\(path, iface string, changed map\[string\]any, invalidated \[\]string\) error](<#Client.EmitPropertiesChanged>)
-  - [func \(c \*Client\) Export\(path, name string, iface \*Interface\)](<#Client.Export>)
-  - [func \(c \*Client\) GetAllProperties\(ctx context.Context, dest, path, iface string\) \(map\[string\]any, error\)](<#Client.GetAllProperties>)
-  - [func \(c \*Client\) GetProperty\(ctx context.Context, dest, path, iface, prop string\) \(any, error\)](<#Client.GetProperty>)
-  - [func \(c \*Client\) Name\(\) string](<#Client.Name>)
-  - [func \(c \*Client\) NameHasOwner\(ctx context.Context, name string\) \(bool, error\)](<#Client.NameHasOwner>)
-  - [func \(c \*Client\) ReleaseName\(ctx context.Context, name string\) error](<#Client.ReleaseName>)
-  - [func \(c \*Client\) RequestName\(ctx context.Context, name string, flags uint32\) \(uint32, error\)](<#Client.RequestName>)
-  - [func \(c \*Client\) SetProperty\(ctx context.Context, dest, path, iface, prop string, v any\) error](<#Client.SetProperty>)
-  - [func \(c \*Client\) Subscribe\(ctx context.Context, m Match, f func\(\*Message\)\) \(cancel func\(\), err error\)](<#Client.Subscribe>)
+  - [func NewClient(conn \*Conn) \*Client](<#NewClient>)
+  - [func SessionClient() (\*Client, error)](<#SessionClient>)
+  - [func SessionClientContext(ctx context.Context) (\*Client, error)](<#SessionClientContext>)
+  - [func SystemClient() (\*Client, error)](<#SystemClient>)
+  - [func SystemClientContext(ctx context.Context) (\*Client, error)](<#SystemClientContext>)
+  - [func (c \*Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error)](<#Client.Call>)
+  - [func (c \*Client) CallNoReply(dest, path, iface, member, sig string, args ...any) error](<#Client.CallNoReply>)
+  - [func (c \*Client) Close() error](<#Client.Close>)
+  - [func (c \*Client) Conn() \*Conn](<#Client.Conn>)
+  - [func (c \*Client) Done() \<\-chan struct\{\}](<#Client.Done>)
+  - [func (c \*Client) Emit(path, iface, member, sig string, args ...any) error](<#Client.Emit>)
+  - [func (c \*Client) EmitPropertiesChanged(path, iface string, changed map[string]any, invalidated []string) error](<#Client.EmitPropertiesChanged>)
+  - [func (c \*Client) Export(path, name string, iface \*Interface)](<#Client.Export>)
+  - [func (c \*Client) GetAllProperties(ctx context.Context, dest, path, iface string) (map[string]any, error)](<#Client.GetAllProperties>)
+  - [func (c \*Client) GetProperty(ctx context.Context, dest, path, iface, prop string) (any, error)](<#Client.GetProperty>)
+  - [func (c \*Client) Name() string](<#Client.Name>)
+  - [func (c \*Client) NameHasOwner(ctx context.Context, name string) (bool, error)](<#Client.NameHasOwner>)
+  - [func (c \*Client) ReleaseName(ctx context.Context, name string) error](<#Client.ReleaseName>)
+  - [func (c \*Client) RequestName(ctx context.Context, name string, flags uint32) (uint32, error)](<#Client.RequestName>)
+  - [func (c \*Client) SetProperty(ctx context.Context, dest, path, iface, prop string, v any) error](<#Client.SetProperty>)
+  - [func (c \*Client) Subscribe(ctx context.Context, m Match, f func(\*Message)) (cancel func(), err error)](<#Client.Subscribe>)
 - [type Conn](<#Conn>)
-  - [func Dial\(\) \(\*Conn, error\)](<#Dial>)
-  - [func DialAddr\(network, addr string\) \(\*Conn, error\)](<#DialAddr>)
-  - [func DialContext\(ctx context.Context, network, addr string\) \(\*Conn, error\)](<#DialContext>)
-  - [func DialSystem\(\) \(\*Conn, error\)](<#DialSystem>)
-  - [func \(c \*Conn\) AddMatch\(rule string\) error](<#Conn.AddMatch>)
-  - [func \(c \*Conn\) Call\(dest, path, iface, member, sig string, body func\(\*Msg\), noReply bool\) \(uint32, error\)](<#Conn.Call>)
-  - [func \(c \*Conn\) CallValues\(dest, path, iface, member, sig string, noReply bool, args ...any\) \(uint32, error\)](<#Conn.CallValues>)
-  - [func \(c \*Conn\) CanPassFiles\(\) bool](<#Conn.CanPassFiles>)
-  - [func \(c \*Conn\) Close\(\) error](<#Conn.Close>)
-  - [func \(c \*Conn\) Drain\(\)](<#Conn.Drain>)
-  - [func \(c \*Conn\) Emit\(path, iface, member, sig string, body func\(\*Msg\)\) error](<#Conn.Emit>)
-  - [func \(c \*Conn\) EmitValues\(path, iface, member, sig string, args ...any\) error](<#Conn.EmitValues>)
-  - [func \(c \*Conn\) PeerUID\(\) \(int, error\)](<#Conn.PeerUID>)
-  - [func \(c \*Conn\) Read\(\) \(\*Message, error\)](<#Conn.Read>)
-  - [func \(c \*Conn\) Reply\(m \*Message, sig string, body func\(\*Msg\)\) error](<#Conn.Reply>)
-  - [func \(c \*Conn\) ReplyError\(m \*Message, name string\) error](<#Conn.ReplyError>)
-  - [func \(c \*Conn\) ReplyErrorMessage\(m \*Message, name, msg string\) error](<#Conn.ReplyErrorMessage>)
-  - [func \(c \*Conn\) ReplyValues\(m \*Message, sig string, args ...any\) error](<#Conn.ReplyValues>)
+  - [func Dial() (\*Conn, error)](<#Dial>)
+  - [func DialAddr(network, addr string) (\*Conn, error)](<#DialAddr>)
+  - [func DialContext(ctx context.Context, network, addr string) (\*Conn, error)](<#DialContext>)
+  - [func DialSystem() (\*Conn, error)](<#DialSystem>)
+  - [func (c \*Conn) AddMatch(rule string) error](<#Conn.AddMatch>)
+  - [func (c \*Conn) Call(dest, path, iface, member, sig string, body func(\*Msg), noReply bool) (uint32, error)](<#Conn.Call>)
+  - [func (c \*Conn) CallValues(dest, path, iface, member, sig string, noReply bool, args ...any) (uint32, error)](<#Conn.CallValues>)
+  - [func (c \*Conn) CanPassFiles() bool](<#Conn.CanPassFiles>)
+  - [func (c \*Conn) Close() error](<#Conn.Close>)
+  - [func (c \*Conn) Drain()](<#Conn.Drain>)
+  - [func (c \*Conn) Emit(path, iface, member, sig string, body func(\*Msg)) error](<#Conn.Emit>)
+  - [func (c \*Conn) EmitValues(path, iface, member, sig string, args ...any) error](<#Conn.EmitValues>)
+  - [func (c \*Conn) PeerUID() (int, error)](<#Conn.PeerUID>)
+  - [func (c \*Conn) Read() (\*Message, error)](<#Conn.Read>)
+  - [func (c \*Conn) Reply(m \*Message, sig string, body func(\*Msg)) error](<#Conn.Reply>)
+  - [func (c \*Conn) ReplyError(m \*Message, name string) error](<#Conn.ReplyError>)
+  - [func (c \*Conn) ReplyErrorMessage(m \*Message, name, msg string) error](<#Conn.ReplyErrorMessage>)
+  - [func (c \*Conn) ReplyValues(m \*Message, sig string, args ...any) error](<#Conn.ReplyValues>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) Align\(n int\)](<#Decoder.Align>)
-  - [func \(d \*Decoder\) F64\(\) float64](<#Decoder.F64>)
-  - [func \(d \*Decoder\) Sig\(\) string](<#Decoder.Sig>)
-  - [func \(d \*Decoder\) Str\(\) string](<#Decoder.Str>)
-  - [func \(d \*Decoder\) U16\(\) uint16](<#Decoder.U16>)
-  - [func \(d \*Decoder\) U32\(\) uint32](<#Decoder.U32>)
-  - [func \(d \*Decoder\) U64\(\) uint64](<#Decoder.U64>)
-  - [func \(d \*Decoder\) Value\(sig string\) \(any, error\)](<#Decoder.Value>)
-  - [func \(d \*Decoder\) Variant\(\) \(any, error\)](<#Decoder.Variant>)
+  - [func (d \*Decoder) Align(n int)](<#Decoder.Align>)
+  - [func (d \*Decoder) F64() float64](<#Decoder.F64>)
+  - [func (d \*Decoder) Sig() string](<#Decoder.Sig>)
+  - [func (d \*Decoder) Str() string](<#Decoder.Str>)
+  - [func (d \*Decoder) U16() uint16](<#Decoder.U16>)
+  - [func (d \*Decoder) U32() uint32](<#Decoder.U32>)
+  - [func (d \*Decoder) U64() uint64](<#Decoder.U64>)
+  - [func (d \*Decoder) Value(sig string) (any, error)](<#Decoder.Value>)
+  - [func (d \*Decoder) Variant() (any, error)](<#Decoder.Variant>)
 - [type Interface](<#Interface>)
 - [type Match](<#Match>)
 - [type Message](<#Message>)
-  - [func \(m \*Message\) Decoder\(\) \*Decoder](<#Message.Decoder>)
-  - [func \(m \*Message\) Values\(\) \(\[\]any, error\)](<#Message.Values>)
+  - [func (m \*Message) Decoder() \*Decoder](<#Message.Decoder>)
+  - [func (m \*Message) Values() ([]any, error)](<#Message.Values>)
 - [type Method](<#Method>)
 - [type Msg](<#Msg>)
-  - [func \(m \*Msg\) Align\(n int\)](<#Msg.Align>)
-  - [func \(m \*Msg\) Array\(elemAlign int, f func\(\)\)](<#Msg.Array>)
-  - [func \(m \*Msg\) Byte\(v byte\)](<#Msg.Byte>)
-  - [func \(m \*Msg\) Sig\(s string\)](<#Msg.Sig>)
-  - [func \(m \*Msg\) Str\(s string\)](<#Msg.Str>)
-  - [func \(m \*Msg\) U16\(v uint16\)](<#Msg.U16>)
-  - [func \(m \*Msg\) U32\(v uint32\)](<#Msg.U32>)
-  - [func \(m \*Msg\) U64\(v uint64\)](<#Msg.U64>)
-  - [func \(m \*Msg\) Value\(sig string, v any\) error](<#Msg.Value>)
-  - [func \(m \*Msg\) Values\(sig string, vs ...any\) error](<#Msg.Values>)
+  - [func (m \*Msg) Align(n int)](<#Msg.Align>)
+  - [func (m \*Msg) Array(elemAlign int, f func())](<#Msg.Array>)
+  - [func (m \*Msg) Byte(v byte)](<#Msg.Byte>)
+  - [func (m \*Msg) Sig(s string)](<#Msg.Sig>)
+  - [func (m \*Msg) Str(s string)](<#Msg.Str>)
+  - [func (m \*Msg) U16(v uint16)](<#Msg.U16>)
+  - [func (m \*Msg) U32(v uint32)](<#Msg.U32>)
+  - [func (m \*Msg) U64(v uint64)](<#Msg.U64>)
+  - [func (m \*Msg) Value(sig string, v any) error](<#Msg.Value>)
+  - [func (m \*Msg) Values(sig string, vs ...any) error](<#Msg.Values>)
 - [type Prop](<#Prop>)
 - [type TooLargeError](<#TooLargeError>)
-  - [func \(e \*TooLargeError\) Error\(\) string](<#TooLargeError.Error>)
-  - [func \(e \*TooLargeError\) Unwrap\(\) error](<#TooLargeError.Unwrap>)
+  - [func (e \*TooLargeError) Error() string](<#TooLargeError.Error>)
+  - [func (e \*TooLargeError) Unwrap() error](<#TooLargeError.Unwrap>)
 - [type Variant](<#Variant>)
 
 
@@ -176,7 +176,7 @@ const (
 const FlagNoReply = 1
 ```
 
-<a name="MaxDepth"></a>MaxDepth is the most containers a signature or value may nest: arrays \(an array of dict entries counts once\), structs and variants, counted together. It is the specification's total of 64; its separate limits of 32 arrays and 32 structs are not checked. A value whose leaves sit inside MaxDepth containers is accepted; one more level is refused with an error, when encoding \(Msg.Value\) and when decoding \(Decoder.Value, Message.Values\) alike, so a peer cannot recurse the decoder without bound through nested variants.
+<a name="MaxDepth"></a>MaxDepth is the most containers a signature or value may nest: arrays (an array of dict entries counts once), structs and variants, counted together. It is the specification's total of 64; its separate limits of 32 arrays and 32 structs are not checked. A value whose leaves sit inside MaxDepth containers is accepted; one more level is refused with an error, when encoding (Msg.Value) and when decoding (Decoder.Value, Message.Values) alike, so a peer cannot recurse the decoder without bound through nested variants.
 
 ```go
 const MaxDepth = 64
@@ -193,13 +193,13 @@ var (
 )
 ```
 
-<a name="ErrNotUnixSocket"></a>ErrNotUnixSocket is returned by Conn.PeerUID, on every system, when the connection is not a Unix socket \(for example a tcp: bus address\). It does not match errors.ErrUnsupported: such a peer can be anyone, so a caller that lets errors.ErrUnsupported through \(to keep working on systems without peer credentials\) still refuses it.
+<a name="ErrNotUnixSocket"></a>ErrNotUnixSocket is returned by Conn.PeerUID, on every system, when the connection is not a Unix socket (for example a tcp: bus address). It does not match errors.ErrUnsupported: such a peer can be anyone, so a caller that lets errors.ErrUnsupported through (to keep working on systems without peer credentials) still refuses it.
 
 ```go
 var ErrNotUnixSocket = errors.New("dbus: peer credentials need a Unix socket")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error Read returns for a message over Conn.MaxMessage \(a \*TooLargeError\), and so by the error a Client call returns when its reply is over that limit.
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error Read returns for a message over Conn.MaxMessage (a \*TooLargeError), and so by the error a Client call returns when its reply is over that limit.
 
 ```go
 var ErrTooLarge = errors.New("dbus: message too large")
@@ -221,7 +221,7 @@ NoService reports whether err says the destination doesn't exist or doesn't impl
 func ParseAddress(a string) (network, addr string, err error)
 ```
 
-ParseAddress reads a D\-Bus server address \(unix:path=... or unix:abstract=...\) into something net.Dial takes.
+ParseAddress reads a D\-Bus server address (unix:path=... or unix:abstract=...) into something net.Dial takes.
 
 <a name="SessionBusAddress"></a>
 ## func SessionBusAddress
@@ -239,7 +239,7 @@ SessionBusAddress returns where the session bus listens.
 func SignatureOf(v any) (string, error)
 ```
 
-SignatureOf returns the D\-Bus type of a Go value, for writing it in a variant: the reverse of the table above, with int as i, \[\]any as av and map\[string\]any as a\{sv\}.
+SignatureOf returns the D\-Bus type of a Go value, for writing it in a variant: the reverse of the table above, with int as i, []any as av and map[string]any as a\{sv\}.
 
 <a name="SystemBusAddress"></a>
 ## func SystemBusAddress
@@ -260,7 +260,7 @@ type CallError struct{ Name, Message string }
 ```
 
 <a name="CallError.Error"></a>
-### func \(\*CallError\) Error
+### func (\*CallError) Error
 
 ```go
 func (e *CallError) Error() string
@@ -271,7 +271,7 @@ Error returns the error message.
 <a name="Client"></a>
 ## type Client
 
-Client is a D\-Bus connection with a reader goroutine that matches replies to calls, delivers signals to subscribers and serves calls on exported objects. It serves calls from any number of goroutines. Signal and method handlers run one at a time, in order, on a goroutine of their own, and may make calls. While 64 MiB of messages wait for slow handlers, further calls get a LimitsExceeded error and further signals are dropped. A message over the Conn's MaxMessage \(1 MiB by default\) is skipped: a call it answers fails with an error wrapping ErrTooLarge, and a method call is answered with a LimitsExceeded error.
+Client is a D\-Bus connection with a reader goroutine that matches replies to calls, delivers signals to subscribers and serves calls on exported objects. It serves calls from any number of goroutines. Signal and method handlers run one at a time, in order, on a goroutine of their own, and may make calls. While 64 MiB of messages wait for slow handlers, further calls get a LimitsExceeded error and further signals are dropped. A message over the Conn's MaxMessage (1 MiB by default) is skipped: a call it answers fails with an error wrapping ErrTooLarge, and a method call is answered with a LimitsExceeded error.
 
 ```go
 type Client struct {
@@ -325,7 +325,7 @@ func SystemClientContext(ctx context.Context) (*Client, error)
 SystemClientContext connects to the system bus. ctx bounds only the connect and handshake, as for DialContext.
 
 <a name="Client.Call"></a>
-### func \(\*Client\) Call
+### func (\*Client) Call
 
 ```go
 func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error)
@@ -333,7 +333,7 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 
 Call calls a method and waits for its reply's values. An error reply is returned as a \*CallError.
 
-A reply is taken only from the connection called \(or an error from the bus\) when dest is a unique name \(":1.42"\) or the bus itself, or a well\-known name a subscription's Match.Sender follows \(from its owner\). The bus does not say who owns other well\-known names, so a reply to a call to one is taken from any connection; when it matters that the answer comes from the name's owner, subscribe with the name as Sender, or call the unique name GetNameOwner returns.
+A reply is taken only from the connection called (or an error from the bus) when dest is a unique name (":1.42") or the bus itself, or a well\-known name a subscription's Match.Sender follows (from its owner). The bus does not say who owns other well\-known names, so a reply to a call to one is taken from any connection; when it matters that the answer comes from the name's owner, subscribe with the name as Sender, or call the unique name GetNameOwner returns.
 
 <details><summary>Example</summary>
 <p>
@@ -372,7 +372,7 @@ func main() {
 </details>
 
 <a name="Client.CallNoReply"></a>
-### func \(\*Client\) CallNoReply
+### func (\*Client) CallNoReply
 
 ```go
 func (c *Client) CallNoReply(dest, path, iface, member, sig string, args ...any) error
@@ -381,16 +381,16 @@ func (c *Client) CallNoReply(dest, path, iface, member, sig string, args ...any)
 CallNoReply sends a method call that wants no reply.
 
 <a name="Client.Close"></a>
-### func \(\*Client\) Close
+### func (\*Client) Close
 
 ```go
 func (c *Client) Close() error
 ```
 
-Close closes the connection; calls in progress return ErrClosed. It waits for the reader to stop, then returns the error from closing the connection \(Conn.Close\), nil if it closed cleanly. The connection is closed only once: later calls wait the same way and return the same result.
+Close closes the connection; calls in progress return ErrClosed. It waits for the reader to stop, then returns the error from closing the connection (Conn.Close), nil if it closed cleanly. The connection is closed only once: later calls wait the same way and return the same result.
 
 <a name="Client.Conn"></a>
-### func \(\*Client\) Conn
+### func (\*Client) Conn
 
 ```go
 func (c *Client) Conn() *Conn
@@ -399,7 +399,7 @@ func (c *Client) Conn() *Conn
 Conn returns the underlying connection, for sending with Msg\-built bodies. Do not read from it.
 
 <a name="Client.Done"></a>
-### func \(\*Client\) Done
+### func (\*Client) Done
 
 ```go
 func (c *Client) Done() <-chan struct{}
@@ -408,7 +408,7 @@ func (c *Client) Done() <-chan struct{}
 Done is closed when the connection ends.
 
 <a name="Client.Emit"></a>
-### func \(\*Client\) Emit
+### func (\*Client) Emit
 
 ```go
 func (c *Client) Emit(path, iface, member, sig string, args ...any) error
@@ -417,7 +417,7 @@ func (c *Client) Emit(path, iface, member, sig string, args ...any) error
 Emit sends a signal.
 
 <a name="Client.EmitPropertiesChanged"></a>
-### func \(\*Client\) EmitPropertiesChanged
+### func (\*Client) EmitPropertiesChanged
 
 ```go
 func (c *Client) EmitPropertiesChanged(path, iface string, changed map[string]any, invalidated []string) error
@@ -426,7 +426,7 @@ func (c *Client) EmitPropertiesChanged(path, iface string, changed map[string]an
 EmitPropertiesChanged sends org.freedesktop.DBus.Properties PropertiesChanged for the exported interface at path.
 
 <a name="Client.Export"></a>
-### func \(\*Client\) Export
+### func (\*Client) Export
 
 ```go
 func (c *Client) Export(path, name string, iface *Interface)
@@ -478,7 +478,7 @@ func main() {
 </details>
 
 <a name="Client.GetAllProperties"></a>
-### func \(\*Client\) GetAllProperties
+### func (\*Client) GetAllProperties
 
 ```go
 func (c *Client) GetAllProperties(ctx context.Context, dest, path, iface string) (map[string]any, error)
@@ -487,7 +487,7 @@ func (c *Client) GetAllProperties(ctx context.Context, dest, path, iface string)
 GetAllProperties reads all of an interface's properties.
 
 <a name="Client.GetProperty"></a>
-### func \(\*Client\) GetProperty
+### func (\*Client) GetProperty
 
 ```go
 func (c *Client) GetProperty(ctx context.Context, dest, path, iface, prop string) (any, error)
@@ -496,7 +496,7 @@ func (c *Client) GetProperty(ctx context.Context, dest, path, iface, prop string
 GetProperty reads a property through org.freedesktop.DBus.Properties.
 
 <a name="Client.Name"></a>
-### func \(\*Client\) Name
+### func (\*Client) Name
 
 ```go
 func (c *Client) Name() string
@@ -505,7 +505,7 @@ func (c *Client) Name() string
 Name returns the connection's unique bus name.
 
 <a name="Client.NameHasOwner"></a>
-### func \(\*Client\) NameHasOwner
+### func (\*Client) NameHasOwner
 
 ```go
 func (c *Client) NameHasOwner(ctx context.Context, name string) (bool, error)
@@ -514,7 +514,7 @@ func (c *Client) NameHasOwner(ctx context.Context, name string) (bool, error)
 NameHasOwner reports whether a name has an owner on the bus.
 
 <a name="Client.ReleaseName"></a>
-### func \(\*Client\) ReleaseName
+### func (\*Client) ReleaseName
 
 ```go
 func (c *Client) ReleaseName(ctx context.Context, name string) error
@@ -523,16 +523,16 @@ func (c *Client) ReleaseName(ctx context.Context, name string) error
 ReleaseName gives up a well\-known name.
 
 <a name="Client.RequestName"></a>
-### func \(\*Client\) RequestName
+### func (\*Client) RequestName
 
 ```go
 func (c *Client) RequestName(ctx context.Context, name string, flags uint32) (uint32, error)
 ```
 
-RequestName asks the bus for a well\-known name and returns the bus's answer \(NameReply...\).
+RequestName asks the bus for a well\-known name and returns the bus's answer (NameReply...).
 
 <a name="Client.SetProperty"></a>
-### func \(\*Client\) SetProperty
+### func (\*Client) SetProperty
 
 ```go
 func (c *Client) SetProperty(ctx context.Context, dest, path, iface, prop string, v any) error
@@ -541,7 +541,7 @@ func (c *Client) SetProperty(ctx context.Context, dest, path, iface, prop string
 SetProperty writes a property. v is sent as a variant: wrap it in a Variant when its Go type doesn't imply the property's D\-Bus type.
 
 <a name="Client.Subscribe"></a>
-### func \(\*Client\) Subscribe
+### func (\*Client) Subscribe
 
 ```go
 func (c *Client) Subscribe(ctx context.Context, m Match, f func(*Message)) (cancel func(), err error)
@@ -619,7 +619,7 @@ type Conn struct {
 func Dial() (*Conn, error)
 ```
 
-Dial connects to the session bus and says Hello. The caller must keep reading \(Read, or Drain\) so the bus never finds it not reading.
+Dial connects to the session bus and says Hello. The caller must keep reading (Read, or Drain) so the bus never finds it not reading.
 
 <a name="DialAddr"></a>
 ### func DialAddr
@@ -628,7 +628,7 @@ Dial connects to the session bus and says Hello. The caller must keep reading \(
 func DialAddr(network, addr string) (*Conn, error)
 ```
 
-DialAddr connects to the bus at addr \(see ParseAddress\) and says Hello. Connecting and the handshake together are bounded by 2 seconds; use DialContext to choose the bound or to cancel.
+DialAddr connects to the bus at addr (see ParseAddress) and says Hello. Connecting and the handshake together are bounded by 2 seconds; use DialContext to choose the bound or to cancel.
 
 <a name="DialContext"></a>
 ### func DialContext
@@ -637,7 +637,7 @@ DialAddr connects to the bus at addr \(see ParseAddress\) and says Hello. Connec
 func DialContext(ctx context.Context, network, addr string) (*Conn, error)
 ```
 
-DialContext connects to the bus at addr \(see ParseAddress\) and says Hello. ctx bounds connecting and the handshake: when it is cancelled or its deadline passes, DialContext returns an error wrapping ctx.Err\(\). If ctx has no deadline, the 2 second default of DialAddr applies. Once DialContext returns, ctx no longer affects the connection.
+DialContext connects to the bus at addr (see ParseAddress) and says Hello. ctx bounds connecting and the handshake: when it is cancelled or its deadline passes, DialContext returns an error wrapping ctx.Err(). If ctx has no deadline, the 2 second default of DialAddr applies. Once DialContext returns, ctx no longer affects the connection.
 
 <a name="DialSystem"></a>
 ### func DialSystem
@@ -649,7 +649,7 @@ func DialSystem() (*Conn, error)
 DialSystem connects to the system bus and says Hello.
 
 <a name="Conn.AddMatch"></a>
-### func \(\*Conn\) AddMatch
+### func (\*Conn) AddMatch
 
 ```go
 func (c *Conn) AddMatch(rule string) error
@@ -658,16 +658,16 @@ func (c *Conn) AddMatch(rule string) error
 AddMatch asks the bus for the signals that match rule.
 
 <a name="Conn.Call"></a>
-### func \(\*Conn\) Call
+### func (\*Conn) Call
 
 ```go
 func (c *Conn) Call(dest, path, iface, member, sig string, body func(*Msg), noReply bool) (uint32, error)
 ```
 
-Call sends a method call with the body sig, written by body \(aligned as if it started at offset 0, which it does since the header ends on an 8\-byte boundary\). It returns the call's serial, to match its reply.
+Call sends a method call with the body sig, written by body (aligned as if it started at offset 0, which it does since the header ends on an 8\-byte boundary). It returns the call's serial, to match its reply.
 
 <a name="Conn.CallValues"></a>
-### func \(\*Conn\) CallValues
+### func (\*Conn) CallValues
 
 ```go
 func (c *Conn) CallValues(dest, path, iface, member, sig string, noReply bool, args ...any) (uint32, error)
@@ -676,7 +676,7 @@ func (c *Conn) CallValues(dest, path, iface, member, sig string, noReply bool, a
 CallValues is Call with the body given as values of sig.
 
 <a name="Conn.CanPassFiles"></a>
-### func \(\*Conn\) CanPassFiles
+### func (\*Conn) CanPassFiles
 
 ```go
 func (c *Conn) CanPassFiles() bool
@@ -685,7 +685,7 @@ func (c *Conn) CanPassFiles() bool
 CanPassFiles reports whether the bus agreed to pass file descriptors.
 
 <a name="Conn.Close"></a>
-### func \(\*Conn\) Close
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close() error
@@ -694,7 +694,7 @@ func (c *Conn) Close() error
 Close closes the connection and any received file descriptors not yet given to a message. It returns the error from closing the socket. \*Conn is an io.Closer.
 
 <a name="Conn.Drain"></a>
-### func \(\*Conn\) Drain
+### func (\*Conn) Drain
 
 ```go
 func (c *Conn) Drain()
@@ -703,7 +703,7 @@ func (c *Conn) Drain()
 Drain reads and drops everything the bus sends, until the connection closes. For connections that only send.
 
 <a name="Conn.Emit"></a>
-### func \(\*Conn\) Emit
+### func (\*Conn) Emit
 
 ```go
 func (c *Conn) Emit(path, iface, member, sig string, body func(*Msg)) error
@@ -712,7 +712,7 @@ func (c *Conn) Emit(path, iface, member, sig string, body func(*Msg)) error
 Emit sends a signal.
 
 <a name="Conn.EmitValues"></a>
-### func \(\*Conn\) EmitValues
+### func (\*Conn) EmitValues
 
 ```go
 func (c *Conn) EmitValues(path, iface, member, sig string, args ...any) error
@@ -721,15 +721,15 @@ func (c *Conn) EmitValues(path, iface, member, sig string, args ...any) error
 EmitValues is Emit with the body given as values of sig.
 
 <a name="Conn.PeerUID"></a>
-### func \(\*Conn\) PeerUID
+### func (\*Conn) PeerUID
 
 ```go
 func (c *Conn) PeerUID() (int, error)
 ```
 
-PeerUID returns the user ID of the process at the other end of the connection, as the kernel recorded it when the connection was made \(SO\_PEERCRED\): for a bus, the user the bus daemon runs as. Compare it with os.Getuid\(\) \(not with a constant: on 32\-bit systems both wrap uids of 2^31 and above the same way\) to make sure a bus named by an environment variable or an address file belongs to the current user before trusting it.
+PeerUID returns the user ID of the process at the other end of the connection, as the kernel recorded it when the connection was made (SO\_PEERCRED): for a bus, the user the bus daemon runs as. Compare it with os.Getuid() (not with a constant: on 32\-bit systems both wrap uids of 2^31 and above the same way) to make sure a bus named by an environment variable or an address file belongs to the current user before trusting it.
 
-Check the raw connection before making a Client from it, and close it on any doubt \(fail closed\):
+Check the raw connection before making a Client from it, and close it on any doubt (fail closed):
 
 ```
 c, err := dbus.DialContext(ctx, network, addr)
@@ -743,28 +743,28 @@ if uid, err := c.PeerUID(); err != nil || uid != os.Getuid() {
 bus := dbus.NewClient(c) // only now
 ```
 
-The answer is about the socket c already uses, so nothing can swap the peer between the check and later calls. By the time PeerUID can be called the handshake has run: the AUTH EXTERNAL line \(which carries the caller's uid\) and Hello have been sent, and nothing else. Check before NewClient, which starts answering the peer's Ping, GetMachineId and Introspect calls at once, and before any other call. client.Conn\(\).PeerUID\(\) also works on an existing Client, but only after that window. SessionClient and SystemClient dial addresses from the environment and a fixed system path, which the process already trusts.
+The answer is about the socket c already uses, so nothing can swap the peer between the check and later calls. By the time PeerUID can be called the handshake has run: the AUTH EXTERNAL line (which carries the caller's uid) and Hello have been sent, and nothing else. Check before NewClient, which starts answering the peer's Ping, GetMachineId and Introspect calls at once, and before any other call. client.Conn().PeerUID() also works on an existing Client, but only after that window. SessionClient and SystemClient dial addresses from the environment and a fixed system path, which the process already trusts.
 
-Errors \(on any error the uid is \-1; check the error, not just the uid, since os.Getuid also returns \-1 on Windows\):
+Errors (on any error the uid is \-1; check the error, not just the uid, since os.Getuid also returns \-1 on Windows):
 
 - ErrNotUnixSocket: the connection is not a Unix socket, on any system.
 - an error matching errors.ErrUnsupported: a Unix socket on a system other than Linux, where peer credentials cannot be read.
 - an error matching net.ErrClosed: the connection was closed.
 - any other error from the getsockopt call, prefixed "dbus: peer credentials:".
 
-A caller that tolerates errors.ErrUnsupported \(to keep working outside Linux\) still refuses ErrNotUnixSocket and every other error.
+A caller that tolerates errors.ErrUnsupported (to keep working outside Linux) still refuses ErrNotUnixSocket and every other error.
 
 <a name="Conn.Read"></a>
-### func \(\*Conn\) Read
+### func (\*Conn) Read
 
 ```go
 func (c *Conn) Read() (*Message, error)
 ```
 
-Read reads the next message. A message whose body or header fields are over Conn.MaxMessage \(1 MiB by default\) is read and dropped, and Read returns a \*TooLargeError; the connection can still be read. Treat any other error, such as a message over the protocol's own limit of 128 MiB or a malformed one, as the end of the connection, as Client does.
+Read reads the next message. A message whose body or header fields are over Conn.MaxMessage (1 MiB by default) is read and dropped, and Read returns a \*TooLargeError; the connection can still be read. Treat any other error, such as a message over the protocol's own limit of 128 MiB or a malformed one, as the end of the connection, as Client does.
 
 <a name="Conn.Reply"></a>
-### func \(\*Conn\) Reply
+### func (\*Conn) Reply
 
 ```go
 func (c *Conn) Reply(m *Message, sig string, body func(*Msg)) error
@@ -773,7 +773,7 @@ func (c *Conn) Reply(m *Message, sig string, body func(*Msg)) error
 Reply answers the method call m.
 
 <a name="Conn.ReplyError"></a>
-### func \(\*Conn\) ReplyError
+### func (\*Conn) ReplyError
 
 ```go
 func (c *Conn) ReplyError(m *Message, name string) error
@@ -782,7 +782,7 @@ func (c *Conn) ReplyError(m *Message, name string) error
 ReplyError answers the method call m with the error name.
 
 <a name="Conn.ReplyErrorMessage"></a>
-### func \(\*Conn\) ReplyErrorMessage
+### func (\*Conn) ReplyErrorMessage
 
 ```go
 func (c *Conn) ReplyErrorMessage(m *Message, name, msg string) error
@@ -791,7 +791,7 @@ func (c *Conn) ReplyErrorMessage(m *Message, name, msg string) error
 ReplyErrorMessage answers the method call m with the error name and a human\-readable message.
 
 <a name="Conn.ReplyValues"></a>
-### func \(\*Conn\) ReplyValues
+### func (\*Conn) ReplyValues
 
 ```go
 func (c *Conn) ReplyValues(m *Message, sig string, args ...any) error
@@ -812,16 +812,16 @@ type Decoder struct {
 ```
 
 <a name="Decoder.Align"></a>
-### func \(\*Decoder\) Align
+### func (\*Decoder) Align
 
 ```go
 func (d *Decoder) Align(n int)
 ```
 
-Align skips to a multiple of n, as before a struct \(8\).
+Align skips to a multiple of n, as before a struct (8).
 
 <a name="Decoder.F64"></a>
-### func \(\*Decoder\) F64
+### func (\*Decoder) F64
 
 ```go
 func (d *Decoder) F64() float64
@@ -830,7 +830,7 @@ func (d *Decoder) F64() float64
 F64 reads a double.
 
 <a name="Decoder.Sig"></a>
-### func \(\*Decoder\) Sig
+### func (\*Decoder) Sig
 
 ```go
 func (d *Decoder) Sig() string
@@ -839,7 +839,7 @@ func (d *Decoder) Sig() string
 Sig reads a signature.
 
 <a name="Decoder.Str"></a>
-### func \(\*Decoder\) Str
+### func (\*Decoder) Str
 
 ```go
 func (d *Decoder) Str() string
@@ -848,7 +848,7 @@ func (d *Decoder) Str() string
 Str reads a string or object path.
 
 <a name="Decoder.U16"></a>
-### func \(\*Decoder\) U16
+### func (\*Decoder) U16
 
 ```go
 func (d *Decoder) U16() uint16
@@ -857,7 +857,7 @@ func (d *Decoder) U16() uint16
 U16 reads a uint16.
 
 <a name="Decoder.U32"></a>
-### func \(\*Decoder\) U32
+### func (\*Decoder) U32
 
 ```go
 func (d *Decoder) U32() uint32
@@ -866,7 +866,7 @@ func (d *Decoder) U32() uint32
 U32 reads a uint32.
 
 <a name="Decoder.U64"></a>
-### func \(\*Decoder\) U64
+### func (\*Decoder) U64
 
 ```go
 func (d *Decoder) U64() uint64
@@ -875,7 +875,7 @@ func (d *Decoder) U64() uint64
 U64 reads a uint64.
 
 <a name="Decoder.Value"></a>
-### func \(\*Decoder\) Value
+### func (\*Decoder) Value
 
 ```go
 func (d *Decoder) Value(sig string) (any, error)
@@ -884,7 +884,7 @@ func (d *Decoder) Value(sig string) (any, error)
 Value reads one value of the single complete type sig, as the Go types listed above.
 
 <a name="Decoder.Variant"></a>
-### func \(\*Decoder\) Variant
+### func (\*Decoder) Variant
 
 ```go
 func (d *Decoder) Variant() (any, error)
@@ -942,7 +942,7 @@ type Message struct {
 ```
 
 <a name="Message.Decoder"></a>
-### func \(\*Message\) Decoder
+### func (\*Message) Decoder
 
 ```go
 func (m *Message) Decoder() *Decoder
@@ -951,7 +951,7 @@ func (m *Message) Decoder() *Decoder
 Decoder reads a message body.
 
 <a name="Message.Values"></a>
-### func \(\*Message\) Values
+### func (\*Message) Values
 
 ```go
 func (m *Message) Values() ([]any, error)
@@ -962,7 +962,7 @@ Values reads the message's whole body according to its signature.
 <a name="Method"></a>
 ## type Method
 
-Method handles a call of an exported method. It gets the call's arguments \(decoded with the call's own signature\) and returns its results, which must match the method's Out signature. An error that is a \*CallError is sent with its name; any other error becomes org.freedesktop.DBus.Error.Failed. Files among the results \(type h\) are closed once the reply is sent; files among the arguments belong to the handler \(descriptors that came with the call but that no argument refers to are closed before it runs, as are those of a reply Call returns\). The Client closes the files of any message it hands to no one: a call no handler takes, a reply nobody waits for, a signal no subscription matches.
+Method handles a call of an exported method. It gets the call's arguments (decoded with the call's own signature) and returns its results, which must match the method's Out signature. An error that is a \*CallError is sent with its name; any other error becomes org.freedesktop.DBus.Error.Failed. Files among the results (type h) are closed once the reply is sent; files among the arguments belong to the handler (descriptors that came with the call but that no argument refers to are closed before it runs, as are those of a reply Call returns). The Client closes the files of any message it hands to no one: a call no handler takes, a reply nobody waits for, a signal no subscription matches.
 
 ```go
 type Method struct {
@@ -983,7 +983,7 @@ type Msg struct {
 ```
 
 <a name="Msg.Align"></a>
-### func \(\*Msg\) Align
+### func (\*Msg) Align
 
 ```go
 func (m *Msg) Align(n int)
@@ -992,7 +992,7 @@ func (m *Msg) Align(n int)
 Align pads to a multiple of n.
 
 <a name="Msg.Array"></a>
-### func \(\*Msg\) Array
+### func (\*Msg) Array
 
 ```go
 func (m *Msg) Array(elemAlign int, f func())
@@ -1001,7 +1001,7 @@ func (m *Msg) Array(elemAlign int, f func())
 Array appends an array whose elements align to elemAlign, filled by f.
 
 <a name="Msg.Byte"></a>
-### func \(\*Msg\) Byte
+### func (\*Msg) Byte
 
 ```go
 func (m *Msg) Byte(v byte)
@@ -1010,7 +1010,7 @@ func (m *Msg) Byte(v byte)
 Byte appends a byte.
 
 <a name="Msg.Sig"></a>
-### func \(\*Msg\) Sig
+### func (\*Msg) Sig
 
 ```go
 func (m *Msg) Sig(s string)
@@ -1019,43 +1019,43 @@ func (m *Msg) Sig(s string)
 Sig appends a signature.
 
 <a name="Msg.Str"></a>
-### func \(\*Msg\) Str
+### func (\*Msg) Str
 
 ```go
 func (m *Msg) Str(s string)
 ```
 
-Str appends a string \(or object path\).
+Str appends a string (or object path).
 
 <a name="Msg.U16"></a>
-### func \(\*Msg\) U16
+### func (\*Msg) U16
 
 ```go
 func (m *Msg) U16(v uint16)
 ```
 
-U16 appends a uint16 \(or an int16\).
+U16 appends a uint16 (or an int16).
 
 <a name="Msg.U32"></a>
-### func \(\*Msg\) U32
+### func (\*Msg) U32
 
 ```go
 func (m *Msg) U32(v uint32)
 ```
 
-U32 appends a uint32 \(or, with the same bits, an int32\).
+U32 appends a uint32 (or, with the same bits, an int32).
 
 <a name="Msg.U64"></a>
-### func \(\*Msg\) U64
+### func (\*Msg) U64
 
 ```go
 func (m *Msg) U64(v uint64)
 ```
 
-U64 appends a uint64 \(or the bits of a double\).
+U64 appends a uint64 (or the bits of a double).
 
 <a name="Msg.Value"></a>
-### func \(\*Msg\) Value
+### func (\*Msg) Value
 
 ```go
 func (m *Msg) Value(sig string, v any) error
@@ -1064,7 +1064,7 @@ func (m *Msg) Value(sig string, v any) error
 Value appends v as the single complete type sig, from the Go types listed above.
 
 <a name="Msg.Values"></a>
-### func \(\*Msg\) Values
+### func (\*Msg) Values
 
 ```go
 func (m *Msg) Values(sig string, vs ...any) error
@@ -1104,7 +1104,7 @@ type TooLargeError struct {
 ```
 
 <a name="TooLargeError.Error"></a>
-### func \(\*TooLargeError\) Error
+### func (\*TooLargeError) Error
 
 ```go
 func (e *TooLargeError) Error() string
@@ -1113,7 +1113,7 @@ func (e *TooLargeError) Error() string
 
 
 <a name="TooLargeError.Unwrap"></a>
-### func \(\*TooLargeError\) Unwrap
+### func (\*TooLargeError) Unwrap
 
 ```go
 func (e *TooLargeError) Unwrap() error
@@ -1124,7 +1124,7 @@ func (e *TooLargeError) Unwrap() error
 <a name="Variant"></a>
 ## type Variant
 
-Variant is a value together with its D\-Bus type, for encoding a variant whose type the Go value doesn't settle, such as an empty \[\]any.
+Variant is a value together with its D\-Bus type, for encoding a variant whose type the Go value doesn't settle, such as an empty []any.
 
 ```go
 type Variant struct {

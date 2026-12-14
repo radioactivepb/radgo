@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/punycode"
 ```
 
-Package punycode implements Punycode \(RFC 3492\), the encoding used for internationalized domain name labels.
+Package punycode implements Punycode (RFC 3492), the encoding used for internationalized domain name labels.
 
 ```
 enc, err := punycode.Encode("münchen") // "mnchen-3ya"
@@ -17,12 +17,12 @@ Encoding and decoding take time quadratic in a label's length, so labels are lim
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Punycode is the label encoding inside "xn\-\-" domain labels \(see net/idna and net/url for whole domains\).
+Punycode is the label encoding inside "xn\-\-" domain labels (see net/idna and net/url for whole domains).
 
 ```go
 package main
@@ -53,16 +53,16 @@ mnchen-3ya münchen
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(s string\) \(string, error\)](<#Decode>)
-- [func Encode\(s string\) \(string, error\)](<#Encode>)
+- [func Decode(s string) (string, error)](<#Decode>)
+- [func Encode(s string) (string, error)](<#Encode>)
 - [type Options](<#Options>)
-  - [func \(o Options\) Decode\(s string\) \(string, error\)](<#Options.Decode>)
-  - [func \(o Options\) Encode\(s string\) \(string, error\)](<#Options.Encode>)
+  - [func (o Options) Decode(s string) (string, error)](<#Options.Decode>)
+  - [func (o Options) Encode(s string) (string, error)](<#Options.Encode>)
 
 
 ## Constants
 
-<a name="DefaultMaxLength"></a>DefaultMaxLength is the most code points Encode accepts and Decode produces, used when Options.MaxLength is zero. A DNS label is at most 63 bytes; the limit leaves room for longer non\-DNS uses \(UTS \#46 with VerifyDNSLength off\) while keeping the quadratic work small.
+<a name="DefaultMaxLength"></a>DefaultMaxLength is the most code points Encode accepts and Decode produces, used when Options.MaxLength is zero. A DNS label is at most 63 bytes; the limit leaves room for longer non\-DNS uses (UTS \#46 with VerifyDNSLength off) while keeping the quadratic work small.
 
 ```go
 const DefaultMaxLength = 4096
@@ -82,7 +82,7 @@ var ErrInvalid = errors.New("punycode: invalid input")
 var ErrOverflow = errors.New("punycode: overflow")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned when Encode's input or Decode's output has more code points than the limit \(DefaultMaxLength unless Options sets one\).
+<a name="ErrTooLarge"></a>ErrTooLarge is returned when Encode's input or Decode's output has more code points than the limit (DefaultMaxLength unless Options sets one).
 
 ```go
 var ErrTooLarge = errors.New("punycode: input too large")
@@ -95,7 +95,7 @@ var ErrTooLarge = errors.New("punycode: input too large")
 func Decode(s string) (string, error)
 ```
 
-Decode decodes a Punycode string \(without any "xn\-\-" prefix\), with the default limits. Output over DefaultMaxLength code points gives ErrTooLarge.
+Decode decodes a Punycode string (without any "xn\-\-" prefix), with the default limits. Output over DefaultMaxLength code points gives ErrTooLarge.
 
 <a name="Encode"></a>
 ## func Encode
@@ -104,7 +104,7 @@ Decode decodes a Punycode string \(without any "xn\-\-" prefix\), with the defau
 func Encode(s string) (string, error)
 ```
 
-Encode returns the Punycode encoding of s \(without any "xn\-\-" prefix\), with the default limits. Input over DefaultMaxLength code points gives ErrTooLarge.
+Encode returns the Punycode encoding of s (without any "xn\-\-" prefix), with the default limits. Input over DefaultMaxLength code points gives ErrTooLarge.
 
 <a name="Options"></a>
 ## type Options
@@ -126,22 +126,22 @@ type Options struct {
 ```
 
 <a name="Options.Decode"></a>
-### func \(Options\) Decode
+### func (Options) Decode
 
 ```go
 func (o Options) Decode(s string) (string, error)
 ```
 
-Decode decodes a Punycode string \(without any "xn\-\-" prefix\). Output over o's MaxLength code points gives ErrTooLarge.
+Decode decodes a Punycode string (without any "xn\-\-" prefix). Output over o's MaxLength code points gives ErrTooLarge.
 
 <a name="Options.Encode"></a>
-### func \(Options\) Encode
+### func (Options) Encode
 
 ```go
 func (o Options) Encode(s string) (string, error)
 ```
 
-Encode returns the Punycode encoding of s \(without any "xn\-\-" prefix\). Input over o's MaxLength code points gives ErrTooLarge.
+Encode returns the Punycode encoding of s (without any "xn\-\-" prefix). Input over o's MaxLength code points gives ErrTooLarge.
 
 <details><summary>Example</summary>
 <p>

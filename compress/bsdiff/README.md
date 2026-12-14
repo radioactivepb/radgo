@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/compress/bsdiff"
 ```
 
-Package bsdiff creates and applies binary patches in the BSDIFF40 format of Colin Percival's bsdiff 4, as written by bsdiff\(1\) and read by bspatch\(1\).
+Package bsdiff creates and applies binary patches in the BSDIFF40 format of Colin Percival's bsdiff 4, as written by bsdiff(1) and read by bspatch(1).
 
 A patch is small when the new file is a modest edit of the old one, such as a rebuilt executable after a code change: matching regions are stored as byte differences, which are mostly zeros and compress well. Besides its two inputs, Diff needs live heap of about 12 times the old file's size when the new file is about as large, and up to about 19 times at peak with the default GOGC. Of that, 4 bytes per old byte are a suffix array of it, and the rest is the differences and their compression. Diff refuses an old file of 2^31\-1 bytes or more. Patch needs the old and new files in memory.
 
-For large inputs a Zstandard patch \(compress/zstd with the old file as a raw dictionary, as \`zstd \-\-patch\-from\` makes\) is much faster to create; bsdiff patches are usually smaller.
+For large inputs a Zstandard patch (compress/zstd with the old file as a raw dictionary, as \`zstd \-\-patch\-from\` makes) is much faster to create; bsdiff patches are usually smaller.
 
 ### Quick start
 
@@ -24,7 +24,7 @@ got, err := bsdiff.Patch(oldBin, patch) // got equals newBin
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -69,10 +69,10 @@ true true
 ## Index
 
 - [Variables](<#variables>)
-- [func Diff\(old, new \[\]byte\) \(\[\]byte, error\)](<#Diff>)
-- [func DiffTo\(w io.Writer, old, new \[\]byte\) error](<#DiffTo>)
-- [func NewSize\(patch \[\]byte\) \(int64, error\)](<#NewSize>)
-- [func Patch\(old, patch \[\]byte\) \(\[\]byte, error\)](<#Patch>)
+- [func Diff(old, new []byte) ([]byte, error)](<#Diff>)
+- [func DiffTo(w io.Writer, old, new []byte) error](<#DiffTo>)
+- [func NewSize(patch []byte) (int64, error)](<#NewSize>)
+- [func Patch(old, patch []byte) ([]byte, error)](<#Patch>)
 
 
 ## Variables

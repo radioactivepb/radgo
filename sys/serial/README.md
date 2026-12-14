@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/serial"
 ```
 
-Package serial opens serial ports \(RS\-232, USB serial adapters, RS\-485 converters\) and lists the ones a machine has.
+Package serial opens serial ports (RS\-232, USB serial adapters, RS\-485 converters) and lists the ones a machine has.
 
 A Port is an io.ReadWriteCloser with the settings a serial line needs: baud rate, data bits, parity and stop bits, hardware flow control, the DTR and RTS output lines, the CTS, DSR, RI and DCD input lines, a read timeout, break, and flushing and draining the driver's buffers.
 
@@ -29,11 +29,11 @@ Ports lists the port names that Open accepts: "COM3" on Windows, "/dev/ttyUSB0" 
 
 ### Platforms
 
-Linux \(386, amd64, arm, arm64, riscv64, loong64, s390x\) uses termios ioctls on the device, read through the runtime's poller so that read timeouts and Close need no extra goroutine. macOS does the same with its own ioctl numbers; baud rates outside the standard list are set with IOSSIOSPEED. Windows uses the Win32 communications API \(DCB, COMMTIMEOUTS\) with overlapped I/O, so Close interrupts a blocked Read. Other systems return ErrUnsupported from Open and Ports.
+Linux (386, amd64, arm, arm64, riscv64, loong64, s390x) uses termios ioctls on the device, read through the runtime's poller so that read timeouts and Close need no extra goroutine. macOS does the same with its own ioctl numbers; baud rates outside the standard list are set with IOSSIOSPEED. Windows uses the Win32 communications API (DCB, COMMTIMEOUTS) with overlapped I/O, so Close interrupts a blocked Read. Other systems return ErrUnsupported from Open and Ports.
 
-Open asks for exclusive use of the port \(TIOCEXCL on Unix; Windows ports are always exclusive\).
+Open asks for exclusive use of the port (TIOCEXCL on Unix; Windows ports are always exclusive).
 
-Ports lists /sys/class/tty devices that have a driver \(skipping legacy 8250 UARTs whose type is unknown, as setserial does\) on Linux, /dev/cu.\* on macOS, and HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM on Windows.
+Ports lists /sys/class/tty devices that have a driver (skipping legacy 8250 UARTs whose type is unknown, as setserial does) on Linux, /dev/cu.\* on macOS, and HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM on Windows.
 
 ### Concurrency
 
@@ -41,34 +41,34 @@ A Port is safe for concurrent use: one goroutine may Read while another Writes o
 
 ### Status
 
-Experimental: the Linux backend is tested against pseudo\-terminals, which accept but do not act on baud rate, parity and modem lines. The Windows backend has run against real hardware \(a USB RS\-232 adapter talking to a drive at 4800 baud, 7E1\). The macOS backend compiles and is written to its platform documentation but has not yet run on a Mac.
+Experimental: the Linux backend is tested against pseudo\-terminals, which accept but do not act on baud rate, parity and modem lines. The Windows backend has run against real hardware (a USB RS\-232 adapter talking to a drive at 4800 baud, 7E1). The macOS backend compiles and is written to its platform documentation but has not yet run on a Mac.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Ports\(\) \(\[\]string, error\)](<#Ports>)
+- [func Ports() ([]string, error)](<#Ports>)
 - [type Line](<#Line>)
 - [type ModemStatus](<#ModemStatus>)
 - [type Options](<#Options>)
 - [type Parity](<#Parity>)
-  - [func \(p Parity\) String\(\) string](<#Parity.String>)
+  - [func (p Parity) String() string](<#Parity.String>)
 - [type Port](<#Port>)
-  - [func Open\(name string, opt \*Options\) \(\*Port, error\)](<#Open>)
-  - [func \(p \*Port\) Break\(d time.Duration\) error](<#Port.Break>)
-  - [func \(p \*Port\) Close\(\) error](<#Port.Close>)
-  - [func \(p \*Port\) Drain\(\) error](<#Port.Drain>)
-  - [func \(p \*Port\) ModemStatus\(\) \(ModemStatus, error\)](<#Port.ModemStatus>)
-  - [func \(p \*Port\) Name\(\) string](<#Port.Name>)
-  - [func \(p \*Port\) Options\(\) Options](<#Port.Options>)
-  - [func \(p \*Port\) Read\(b \[\]byte\) \(int, error\)](<#Port.Read>)
-  - [func \(p \*Port\) ResetInputBuffer\(\) error](<#Port.ResetInputBuffer>)
-  - [func \(p \*Port\) ResetOutputBuffer\(\) error](<#Port.ResetOutputBuffer>)
-  - [func \(p \*Port\) SetDTR\(on bool\) error](<#Port.SetDTR>)
-  - [func \(p \*Port\) SetOptions\(opt \*Options\) error](<#Port.SetOptions>)
-  - [func \(p \*Port\) SetRTS\(on bool\) error](<#Port.SetRTS>)
-  - [func \(p \*Port\) SetReadTimeout\(d time.Duration\) error](<#Port.SetReadTimeout>)
-  - [func \(p \*Port\) Write\(b \[\]byte\) \(int, error\)](<#Port.Write>)
+  - [func Open(name string, opt \*Options) (\*Port, error)](<#Open>)
+  - [func (p \*Port) Break(d time.Duration) error](<#Port.Break>)
+  - [func (p \*Port) Close() error](<#Port.Close>)
+  - [func (p \*Port) Drain() error](<#Port.Drain>)
+  - [func (p \*Port) ModemStatus() (ModemStatus, error)](<#Port.ModemStatus>)
+  - [func (p \*Port) Name() string](<#Port.Name>)
+  - [func (p \*Port) Options() Options](<#Port.Options>)
+  - [func (p \*Port) Read(b []byte) (int, error)](<#Port.Read>)
+  - [func (p \*Port) ResetInputBuffer() error](<#Port.ResetInputBuffer>)
+  - [func (p \*Port) ResetOutputBuffer() error](<#Port.ResetOutputBuffer>)
+  - [func (p \*Port) SetDTR(on bool) error](<#Port.SetDTR>)
+  - [func (p \*Port) SetOptions(opt \*Options) error](<#Port.SetOptions>)
+  - [func (p \*Port) SetRTS(on bool) error](<#Port.SetRTS>)
+  - [func (p \*Port) SetReadTimeout(d time.Duration) error](<#Port.SetReadTimeout>)
+  - [func (p \*Port) Write(b []byte) (int, error)](<#Port.Write>)
 - [type StopBits](<#StopBits>)
 
 
@@ -153,7 +153,7 @@ func main() {
 <a name="Line"></a>
 ## type Line
 
-Line is the state an output line \(DTR or RTS\) is put in when the port opens. The zero value is LineOn, as most drivers and programs do.
+Line is the state an output line (DTR or RTS) is put in when the port opens. The zero value is LineOn, as most drivers and programs do.
 
 ```go
 type Line int
@@ -228,7 +228,7 @@ const (
 ```
 
 <a name="Parity.String"></a>
-### func \(Parity\) String
+### func (Parity) String
 
 ```go
 func (p Parity) String() string
@@ -254,9 +254,9 @@ type Port struct {
 func Open(name string, opt *Options) (*Port, error)
 ```
 
-Open opens the named port with the given settings; nil means the zero Options. The name is one that Ports returns, or any device path or COM name the system accepts \("COM12" and \`\\\\.\\COM12\` both work on Windows\). Open copies opt.
+Open opens the named port with the given settings; nil means the zero Options. The name is one that Ports returns, or any device path or COM name the system accepts ("COM12" and \`\\\\.\\COM12\` both work on Windows). Open copies opt.
 
-Errors match ErrInvalidOptions, ErrUnsupported, or the operating system's error \(such as fs.ErrNotExist or fs.ErrPermission, or a busy port\) wrapped with the port name.
+Errors match ErrInvalidOptions, ErrUnsupported, or the operating system's error (such as fs.ErrNotExist or fs.ErrPermission, or a busy port) wrapped with the port name.
 
 <details><summary>Example</summary>
 <p>
@@ -303,7 +303,7 @@ func main() {
 </details>
 
 <a name="Port.Break"></a>
-### func \(\*Port\) Break
+### func (\*Port) Break
 
 ```go
 func (p *Port) Break(d time.Duration) error
@@ -312,7 +312,7 @@ func (p *Port) Break(d time.Duration) error
 Break holds the line in the break state for d, then releases it.
 
 <a name="Port.Close"></a>
-### func \(\*Port\) Close
+### func (\*Port) Close
 
 ```go
 func (p *Port) Close() error
@@ -321,7 +321,7 @@ func (p *Port) Close() error
 Close closes the port. A Read blocked on another goroutine returns an error matching os.ErrClosed, and so does every method called after Close, a second Close included.
 
 <a name="Port.Drain"></a>
-### func \(\*Port\) Drain
+### func (\*Port) Drain
 
 ```go
 func (p *Port) Drain() error
@@ -329,10 +329,10 @@ func (p *Port) Drain() error
 
 Drain waits until everything written has been transmitted. Some USB adapters report this as soon as the bytes reach the adapter.
 
-On Windows Drain gives up with an error matching ErrDrainStalled when the output queue has not shrunk for about a second, and Close ends a Drain in progress within a few milliseconds. On Linux and macOS Drain is tcdrain, which has no limit, and Close waits for it: with hardware flow control and CTS held off that can be forever. A signal does not end it early: Drain retries the call when it is interrupted \(EINTR\). After the device goes away, Drain on Linux fails with an error matching syscall.EIO, as Write does.
+On Windows Drain gives up with an error matching ErrDrainStalled when the output queue has not shrunk for about a second, and Close ends a Drain in progress within a few milliseconds. On Linux and macOS Drain is tcdrain, which has no limit, and Close waits for it: with hardware flow control and CTS held off that can be forever. A signal does not end it early: Drain retries the call when it is interrupted (EINTR). After the device goes away, Drain on Linux fails with an error matching syscall.EIO, as Write does.
 
 <a name="Port.ModemStatus"></a>
-### func \(\*Port\) ModemStatus
+### func (\*Port) ModemStatus
 
 ```go
 func (p *Port) ModemStatus() (ModemStatus, error)
@@ -341,7 +341,7 @@ func (p *Port) ModemStatus() (ModemStatus, error)
 ModemStatus reads the input lines.
 
 <a name="Port.Name"></a>
-### func \(\*Port\) Name
+### func (\*Port) Name
 
 ```go
 func (p *Port) Name() string
@@ -350,7 +350,7 @@ func (p *Port) Name() string
 Name returns the name the port was opened with.
 
 <a name="Port.Options"></a>
-### func \(\*Port\) Options
+### func (\*Port) Options
 
 ```go
 func (p *Port) Options() Options
@@ -359,18 +359,18 @@ func (p *Port) Options() Options
 Options returns the port's current settings.
 
 <a name="Port.Read"></a>
-### func \(\*Port\) Read
+### func (\*Port) Read
 
 ```go
 func (p *Port) Read(b []byte) (int, error)
 ```
 
-Read reads up to len\(b\) bytes. It waits for the first byte for at most the read timeout, returning 0 and ErrTimeout if none came, and returns an error matching os.ErrClosed after Close.
+Read reads up to len(b) bytes. It waits for the first byte for at most the read timeout, returning 0 and ErrTimeout if none came, and returns an error matching os.ErrClosed after Close.
 
-When the device goes away \(a USB adapter unplugged\), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost when the driver reports the abort, a missing device or a failed device \(ERROR\_OPERATION\_ABORTED, ERROR\_DEVICE\_NOT\_CONNECTED, ERROR\_GEN\_FAILURE, ERROR\_BAD\_COMMAND\), or the driver's own error otherwise, such as ERROR\_ACCESS\_DENIED from some drivers. Either way, Close the port and Open it again.
+When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost when the driver reports the abort, a missing device or a failed device (ERROR\_OPERATION\_ABORTED, ERROR\_DEVICE\_NOT\_CONNECTED, ERROR\_GEN\_FAILURE, ERROR\_BAD\_COMMAND), or the driver's own error otherwise, such as ERROR\_ACCESS\_DENIED from some drivers. Either way, Close the port and Open it again.
 
 <a name="Port.ResetInputBuffer"></a>
-### func \(\*Port\) ResetInputBuffer
+### func (\*Port) ResetInputBuffer
 
 ```go
 func (p *Port) ResetInputBuffer() error
@@ -379,7 +379,7 @@ func (p *Port) ResetInputBuffer() error
 ResetInputBuffer discards bytes received but not yet read.
 
 <a name="Port.ResetOutputBuffer"></a>
-### func \(\*Port\) ResetOutputBuffer
+### func (\*Port) ResetOutputBuffer
 
 ```go
 func (p *Port) ResetOutputBuffer() error
@@ -388,31 +388,31 @@ func (p *Port) ResetOutputBuffer() error
 ResetOutputBuffer discards bytes written but not yet transmitted. On Windows a Write in progress on another goroutine then returns early with the count it sent and an error that is neither ErrPortLost nor os.ErrClosed: the port stays usable.
 
 <a name="Port.SetDTR"></a>
-### func \(\*Port\) SetDTR
+### func (\*Port) SetDTR
 
 ```go
 func (p *Port) SetDTR(on bool) error
 ```
 
-SetDTR asserts \(true\) or clears \(false\) the DTR line.
+SetDTR asserts (true) or clears (false) the DTR line.
 
 <a name="Port.SetOptions"></a>
-### func \(\*Port\) SetOptions
+### func (\*Port) SetOptions
 
 ```go
 func (p *Port) SetOptions(opt *Options) error
 ```
 
-SetOptions changes the line settings of an open port \(baud rate, framing, flow control\). The DTR and RTS fields are ignored: use SetDTR and SetRTS. ReadTimeout is applied as SetReadTimeout would. Nil means the zero Options.
+SetOptions changes the line settings of an open port (baud rate, framing, flow control). The DTR and RTS fields are ignored: use SetDTR and SetRTS. ReadTimeout is applied as SetReadTimeout would. Nil means the zero Options.
 
 <a name="Port.SetRTS"></a>
-### func \(\*Port\) SetRTS
+### func (\*Port) SetRTS
 
 ```go
 func (p *Port) SetRTS(on bool) error
 ```
 
-SetRTS asserts \(true\) or clears \(false\) the RTS line.
+SetRTS asserts (true) or clears (false) the RTS line.
 
 <details><summary>Example</summary>
 <p>
@@ -445,7 +445,7 @@ func main() {
 </details>
 
 <a name="Port.SetReadTimeout"></a>
-### func \(\*Port\) SetReadTimeout
+### func (\*Port) SetReadTimeout
 
 ```go
 func (p *Port) SetReadTimeout(d time.Duration) error
@@ -454,7 +454,7 @@ func (p *Port) SetReadTimeout(d time.Duration) error
 SetReadTimeout sets how long Read waits for the first byte before it returns ErrTimeout. Zero or less means Read waits until data arrives or the port is closed. Once a byte has arrived, Read returns what is buffered without waiting for more.
 
 <a name="Port.Write"></a>
-### func \(\*Port\) Write
+### func (\*Port) Write
 
 ```go
 func (p *Port) Write(b []byte) (int, error)
@@ -462,7 +462,7 @@ func (p *Port) Write(b []byte) (int, error)
 
 Write writes b to the port. It returns once the driver has accepted all of b; use Drain to wait until the bytes have been sent.
 
-After the device goes away, Write on Linux fails with an error matching syscall.EIO \(the tty has hung up; macOS should do the same but has not been run\), and on Windows with one matching ErrPortLost or the driver's own error, as Read describes. Close the port and Open it again.
+After the device goes away, Write on Linux fails with an error matching syscall.EIO (the tty has hung up; macOS should do the same but has not been run), and on Windows with one matching ErrPortLost or the driver's own error, as Read describes. Close the port and Open it again.
 
 <a name="StopBits"></a>
 ## type StopBits

@@ -8,9 +8,9 @@ import "git.radon.win/radon/radlib-go/crypto/minisign"
 
 Package minisign signs and verifies files in the format of Frank Denis's minisign tool, which signify, rsign2, Tauri's updater and many release pipelines also use.
 
-Keys are Ed25519. Signatures are "prehashed" \(Ed25519 over the BLAKE2b\-512 of the file, minisign's default since 0.10\), so large files can be signed and verified as a stream; legacy signatures over the whole file are still verified. Each signature also carries a trusted comment, signed along with it, that Verify returns.
+Keys are Ed25519. Signatures are "prehashed" (Ed25519 over the BLAKE2b\-512 of the file, minisign's default since 0.10), so large files can be signed and verified as a stream; legacy signatures over the whole file are still verified. Each signature also carries a trusted comment, signed along with it, that Verify returns.
 
-Key files are interchangeable with the minisign CLI: a public key file or its one\-line form \(minisign \-P\), and secret keys either unencrypted \(minisign \-W\) or protected by a password \(scrypt, minisign's default\).
+Key files are interchangeable with the minisign CLI: a public key file or its one\-line form (minisign \-P), and secret keys either unencrypted (minisign \-W) or protected by a password (scrypt, minisign's default).
 
 ```
 priv, _ := minisign.GenerateKey(nil)
@@ -29,7 +29,7 @@ comment, err := pub.Verify(file, sig)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -79,24 +79,24 @@ app 1.4.0 <nil>
 ## Index
 
 - [Variables](<#variables>)
-- [func Sign\(k \*PrivateKey, message \[\]byte, trustedComment string\) \(\[\]byte, error\)](<#Sign>)
-- [func SignReader\(k \*PrivateKey, r io.Reader, trustedComment string\) \(\[\]byte, error\)](<#SignReader>)
+- [func Sign(k \*PrivateKey, message []byte, trustedComment string) ([]byte, error)](<#Sign>)
+- [func SignReader(k \*PrivateKey, r io.Reader, trustedComment string) ([]byte, error)](<#SignReader>)
 - [type KeyID](<#KeyID>)
-  - [func \(id KeyID\) String\(\) string](<#KeyID.String>)
+  - [func (id KeyID) String() string](<#KeyID.String>)
 - [type PrivateKey](<#PrivateKey>)
-  - [func GenerateKey\(r io.Reader\) \(\*PrivateKey, error\)](<#GenerateKey>)
-  - [func ParsePrivateKey\(data, password \[\]byte\) \(\*PrivateKey, error\)](<#ParsePrivateKey>)
-  - [func \(k \*PrivateKey\) Marshal\(password \[\]byte\) \(\[\]byte, error\)](<#PrivateKey.Marshal>)
-  - [func \(k \*PrivateKey\) Public\(\) \*PublicKey](<#PrivateKey.Public>)
+  - [func GenerateKey(r io.Reader) (\*PrivateKey, error)](<#GenerateKey>)
+  - [func ParsePrivateKey(data, password []byte) (\*PrivateKey, error)](<#ParsePrivateKey>)
+  - [func (k \*PrivateKey) Marshal(password []byte) ([]byte, error)](<#PrivateKey.Marshal>)
+  - [func (k \*PrivateKey) Public() \*PublicKey](<#PrivateKey.Public>)
 - [type PublicKey](<#PublicKey>)
-  - [func ParsePublicKey\(text string\) \(\*PublicKey, error\)](<#ParsePublicKey>)
-  - [func \(k \*PublicKey\) Marshal\(\) \[\]byte](<#PublicKey.Marshal>)
-  - [func \(k \*PublicKey\) String\(\) string](<#PublicKey.String>)
-  - [func \(k \*PublicKey\) Verify\(message, sig \[\]byte\) \(trustedComment string, err error\)](<#PublicKey.Verify>)
-  - [func \(k \*PublicKey\) VerifyReader\(r io.Reader, sig \[\]byte\) \(trustedComment string, err error\)](<#PublicKey.VerifyReader>)
+  - [func ParsePublicKey(text string) (\*PublicKey, error)](<#ParsePublicKey>)
+  - [func (k \*PublicKey) Marshal() []byte](<#PublicKey.Marshal>)
+  - [func (k \*PublicKey) String() string](<#PublicKey.String>)
+  - [func (k \*PublicKey) Verify(message, sig []byte) (trustedComment string, err error)](<#PublicKey.Verify>)
+  - [func (k \*PublicKey) VerifyReader(r io.Reader, sig []byte) (trustedComment string, err error)](<#PublicKey.VerifyReader>)
 - [type Signature](<#Signature>)
-  - [func ParseSignature\(data \[\]byte\) \(\*Signature, error\)](<#ParseSignature>)
-  - [func \(s \*Signature\) Marshal\(\) \[\]byte](<#Signature.Marshal>)
+  - [func ParseSignature(data []byte) (\*Signature, error)](<#ParseSignature>)
+  - [func (s \*Signature) Marshal() []byte](<#Signature.Marshal>)
 
 
 ## Variables
@@ -140,7 +140,7 @@ type KeyID [8]byte
 ```
 
 <a name="KeyID.String"></a>
-### func \(KeyID\) String
+### func (KeyID) String
 
 ```go
 func (id KeyID) String() string
@@ -181,16 +181,16 @@ ParsePrivateKey reads a secret key file. password is needed only if the key is e
 Decrypting runs scrypt with the cost the file names: minisign's own keys take 1 GiB of memory and a few seconds, and a file asking for more than 1 GiB or 16 times the time is refused. Parse only key files you trust that far.
 
 <a name="PrivateKey.Marshal"></a>
-### func \(\*PrivateKey\) Marshal
+### func (\*PrivateKey) Marshal
 
 ```go
 func (k *PrivateKey) Marshal(password []byte) ([]byte, error)
 ```
 
-Marshal returns the contents of a secret key file. With a password the key is encrypted as minisign does \(scrypt with 1 GiB of memory, so this takes a few seconds\); with none it is stored in the clear, like minisign \-W.
+Marshal returns the contents of a secret key file. With a password the key is encrypted as minisign does (scrypt with 1 GiB of memory, so this takes a few seconds); with none it is stored in the clear, like minisign \-W.
 
 <a name="PrivateKey.Public"></a>
-### func \(\*PrivateKey\) Public
+### func (\*PrivateKey) Public
 
 ```go
 func (k *PrivateKey) Public() *PublicKey
@@ -220,7 +220,7 @@ func ParsePublicKey(text string) (*PublicKey, error)
 ParsePublicKey reads a public key file, or the bare base64 line.
 
 <a name="PublicKey.Marshal"></a>
-### func \(\*PublicKey\) Marshal
+### func (\*PublicKey) Marshal
 
 ```go
 func (k *PublicKey) Marshal() []byte
@@ -229,7 +229,7 @@ func (k *PublicKey) Marshal() []byte
 Marshal returns the contents of a public key file.
 
 <a name="PublicKey.String"></a>
-### func \(\*PublicKey\) String
+### func (\*PublicKey) String
 
 ```go
 func (k *PublicKey) String() string
@@ -238,7 +238,7 @@ func (k *PublicKey) String() string
 String returns the key's one\-line base64 form, as minisign \-P takes it.
 
 <a name="PublicKey.Verify"></a>
-### func \(\*PublicKey\) Verify
+### func (\*PublicKey) Verify
 
 ```go
 func (k *PublicKey) Verify(message, sig []byte) (trustedComment string, err error)
@@ -289,7 +289,7 @@ tampered: true
 </details>
 
 <a name="PublicKey.VerifyReader"></a>
-### func \(\*PublicKey\) VerifyReader
+### func (\*PublicKey) VerifyReader
 
 ```go
 func (k *PublicKey) VerifyReader(r io.Reader, sig []byte) (trustedComment string, err error)
@@ -319,10 +319,10 @@ type Signature struct {
 func ParseSignature(data []byte) (*Signature, error)
 ```
 
-ParseSignature reads a signature file \(.minisig\).
+ParseSignature reads a signature file (.minisig).
 
 <a name="Signature.Marshal"></a>
-### func \(\*Signature\) Marshal
+### func (\*Signature) Marshal
 
 ```go
 func (s *Signature) Marshal() []byte

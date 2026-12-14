@@ -6,71 +6,71 @@
 import "git.radon.win/radon/radlib-go/media/matroska"
 ```
 
-Package matroska reads and writes Matroska \(.mkv, .mka\) and WebM files.
+Package matroska reads and writes Matroska (.mkv, .mka) and WebM files.
 
-Reader implements media.Demuxer and media.Seeker: it parses the track list and segment info, then returns the frames of SimpleBlocks and BlockGroups \(with Xiph, EBML and fixed\-size lacing and DiscardPadding\) in file order. Seeking uses the Cues when the file has them and scans cluster headers otherwise. Live streams with unknown\-size segments and clusters are supported.
+Reader implements media.Demuxer and media.Seeker: it parses the track list and segment info, then returns the frames of SimpleBlocks and BlockGroups (with Xiph, EBML and fixed\-size lacing and DiscardPadding) in file order. Seeking uses the Cues when the file has them and scans cluster headers otherwise. Live streams with unknown\-size segments and clusters are supported.
 
-ContentEncodings: header stripping and zlib compression are undone, for frames and for CodecPrivate. bzlib and lzo1x compression and encryption \(ContentEncryption, including WebM encryption\) are not supported: NewReader still succeeds and lists the track, so the other tracks stay readable, but ReadPacket returns a \*TrackError wrapping media.ErrUnsupported in place of each of the track's blocks, and Reader.TrackErr reports it up front. Encoded bytes are never returned as frames.
+ContentEncodings: header stripping and zlib compression are undone, for frames and for CodecPrivate. bzlib and lzo1x compression and encryption (ContentEncryption, including WebM encryption) are not supported: NewReader still succeeds and lists the track, so the other tracks stay readable, but ReadPacket returns a \*TrackError wrapping media.ErrUnsupported in place of each of the track's blocks, and Reader.TrackErr reports it up front. Encoded bytes are never returned as frames.
 
-The limits below are the defaults; NewReaderOptions changes them \(ReaderOptions\), and every limit error matches media.ErrTooLarge as well as ErrTooLarge.
+The limits below are the defaults; NewReaderOptions changes them (ReaderOptions), and every limit error matches media.ErrTooLarge as well as ErrTooLarge.
 
-NewReader accepts at most DefaultMaxTracks \(1024\) TrackEntry elements, counted across all Tracks elements; more fails NewReader with ErrTooLarge. The reader keeps at most DefaultMaxCues \(2,097,152\) cue entries, counted across all Cues elements: more fails NewReader with ErrTooLarge when the Cues come before the first Cluster; Cues met later \(by ReadPacket or Seek\) are dropped instead, and Seek scans the clusters. CodecPrivate, decoded or as stored, is limited to 64 MiB across all tracks \(see below\).
+NewReader accepts at most DefaultMaxTracks (1024) TrackEntry elements, counted across all Tracks elements; more fails NewReader with ErrTooLarge. The reader keeps at most DefaultMaxCues (2,097,152) cue entries, counted across all Cues elements: more fails NewReader with ErrTooLarge when the Cues come before the first Cluster; Cues met later (by ReadPacket or Seek) are dropped instead, and Seek scans the clusters. CodecPrivate, decoded or as stored, is limited to 64 MiB across all tracks (see below).
 
 Limits on ContentEncodings, so that a small file cannot take much memory or time:
 
-- at most 8 ContentEncoding elements per track \(more is ErrFormat\);
-- at most one zlib compression per scope, and no header stripping undone before it \(either is media.ErrUnsupported: a prefix that feeds zlib would be inflated again for every frame\);
-- a header\-stripping prefix, consecutive ones merged, of at most 256 bytes, and at most 64 MiB of CodecPrivate across all tracks, counted decoded, or as stored for tracks without encodings \(over either, the track fails with a \*TrackError wrapping ErrTooLarge and a nil CodecPrivate\);
-- at most 64 MiB of decoded frames per block \(over it, that block is replaced by a \*TrackError wrapping ErrTooLarge\).
+- at most 8 ContentEncoding elements per track (more is ErrFormat);
+- at most one zlib compression per scope, and no header stripping undone before it (either is media.ErrUnsupported: a prefix that feeds zlib would be inflated again for every frame);
+- a header\-stripping prefix, consecutive ones merged, of at most 256 bytes, and at most 64 MiB of CodecPrivate across all tracks, counted decoded, or as stored for tracks without encodings (over either, the track fails with a \*TrackError wrapping ErrTooLarge and a nil CodecPrivate);
+- at most 64 MiB of decoded frames per block (over it, that block is replaced by a \*TrackError wrapping ErrTooLarge).
 
-Writer implements media.Muxer. It writes a WebM file when every track uses a WebM codec \(VP8, VP9, AV1, Opus, Vorbis, WebVTT\) and a Matroska file otherwise. Given an io.WriteSeeker it writes a seekable file with Cues, a SeekHead and the duration; given a plain io.Writer it writes a live stream \(unknown segment size, no Cues\) that can be played while it is written.
+Writer implements media.Muxer. It writes a WebM file when every track uses a WebM codec (VP8, VP9, AV1, Opus, Vorbis, WebVTT) and a Matroska file otherwise. Given an io.WriteSeeker it writes a seekable file with Cues, a SeekHead and the duration; given a plain io.Writer it writes a live stream (unknown segment size, no Cues) that can be played while it is written.
 
-The EBML layer \(ElementReader, ElementWriter\) is exported for other EBML\-based formats.
+The EBML layer (ElementReader, ElementWriter) is exported for other EBML\-based formats.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Element](<#Element>)
-  - [func \(e Element\) End\(\) int64](<#Element.End>)
+  - [func (e Element) End() int64](<#Element.End>)
 - [type ElementReader](<#ElementReader>)
-  - [func NewElementReader\(r io.Reader\) \*ElementReader](<#NewElementReader>)
-  - [func \(er \*ElementReader\) Next\(\) \(Element, error\)](<#ElementReader.Next>)
-  - [func \(er \*ElementReader\) Payload\(e Element, limit int64\) \(\[\]byte, error\)](<#ElementReader.Payload>)
-  - [func \(er \*ElementReader\) Pos\(\) int64](<#ElementReader.Pos>)
-  - [func \(er \*ElementReader\) ReadFull\(p \[\]byte\) error](<#ElementReader.ReadFull>)
-  - [func \(er \*ElementReader\) SeekTo\(off int64\) error](<#ElementReader.SeekTo>)
-  - [func \(er \*ElementReader\) Seekable\(\) bool](<#ElementReader.Seekable>)
-  - [func \(er \*ElementReader\) Skip\(n int64\) error](<#ElementReader.Skip>)
+  - [func NewElementReader(r io.Reader) \*ElementReader](<#NewElementReader>)
+  - [func (er \*ElementReader) Next() (Element, error)](<#ElementReader.Next>)
+  - [func (er \*ElementReader) Payload(e Element, limit int64) ([]byte, error)](<#ElementReader.Payload>)
+  - [func (er \*ElementReader) Pos() int64](<#ElementReader.Pos>)
+  - [func (er \*ElementReader) ReadFull(p []byte) error](<#ElementReader.ReadFull>)
+  - [func (er \*ElementReader) SeekTo(off int64) error](<#ElementReader.SeekTo>)
+  - [func (er \*ElementReader) Seekable() bool](<#ElementReader.Seekable>)
+  - [func (er \*ElementReader) Skip(n int64) error](<#ElementReader.Skip>)
 - [type ElementWriter](<#ElementWriter>)
-  - [func \(w \*ElementWriter\) Bytes\(id uint32, p \[\]byte\)](<#ElementWriter.Bytes>)
-  - [func \(w \*ElementWriter\) Float\(id uint32, v float64\)](<#ElementWriter.Float>)
-  - [func \(w \*ElementWriter\) Int\(id uint32, v int64\)](<#ElementWriter.Int>)
-  - [func \(w \*ElementWriter\) Master\(id uint32, body func\(w \*ElementWriter\)\)](<#ElementWriter.Master>)
-  - [func \(w \*ElementWriter\) String\(id uint32, s string\)](<#ElementWriter.String>)
-  - [func \(w \*ElementWriter\) Uint\(id uint32, v uint64\)](<#ElementWriter.Uint>)
-  - [func \(w \*ElementWriter\) Void\(n int\)](<#ElementWriter.Void>)
+  - [func (w \*ElementWriter) Bytes(id uint32, p []byte)](<#ElementWriter.Bytes>)
+  - [func (w \*ElementWriter) Float(id uint32, v float64)](<#ElementWriter.Float>)
+  - [func (w \*ElementWriter) Int(id uint32, v int64)](<#ElementWriter.Int>)
+  - [func (w \*ElementWriter) Master(id uint32, body func(w \*ElementWriter))](<#ElementWriter.Master>)
+  - [func (w \*ElementWriter) String(id uint32, s string)](<#ElementWriter.String>)
+  - [func (w \*ElementWriter) Uint(id uint32, v uint64)](<#ElementWriter.Uint>)
+  - [func (w \*ElementWriter) Void(n int)](<#ElementWriter.Void>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \(\*Reader, error\)](<#NewReader>)
-  - [func NewReaderOptions\(r io.Reader, opt \*ReaderOptions\) \(\*Reader, error\)](<#NewReaderOptions>)
-  - [func \(rd \*Reader\) ReadPacket\(\) \(media.Packet, error\)](<#Reader.ReadPacket>)
-  - [func \(rd \*Reader\) Seek\(track int, t time.Duration\) error](<#Reader.Seek>)
-  - [func \(rd \*Reader\) TrackErr\(id int\) error](<#Reader.TrackErr>)
-  - [func \(rd \*Reader\) Tracks\(\) \[\]media.Track](<#Reader.Tracks>)
+  - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
+  - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
+  - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
+  - [func (rd \*Reader) TrackErr(id int) error](<#Reader.TrackErr>)
+  - [func (rd \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type TrackError](<#TrackError>)
-  - [func \(e \*TrackError\) Error\(\) string](<#TrackError.Error>)
-  - [func \(e \*TrackError\) Unwrap\(\) error](<#TrackError.Unwrap>)
+  - [func (e \*TrackError) Error() string](<#TrackError.Error>)
+  - [func (e \*TrackError) Unwrap() error](<#TrackError.Unwrap>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer\) \*Writer](<#NewWriter>)
-  - [func \(w \*Writer\) AddTrack\(t media.Track\) \(int, error\)](<#Writer.AddTrack>)
-  - [func \(w \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(w \*Writer\) Flush\(\) error](<#Writer.Flush>)
-  - [func \(w \*Writer\) WritePacket\(p media.Packet\) error](<#Writer.WritePacket>)
+  - [func NewWriter(w io.Writer) \*Writer](<#NewWriter>)
+  - [func (w \*Writer) AddTrack(t media.Track) (int, error)](<#Writer.AddTrack>)
+  - [func (w \*Writer) Close() error](<#Writer.Close>)
+  - [func (w \*Writer) Flush() error](<#Writer.Flush>)
+  - [func (w \*Writer) WritePacket(p media.Packet) error](<#Writer.WritePacket>)
 
 
 ## Constants
@@ -91,19 +91,19 @@ const (
 )
 ```
 
-<a name="DefaultMaxCues"></a>DefaultMaxCues is the most cue entries \(CueTrackPositions with a cluster position\) the reader keeps, counted across every Cues element of the file. More fails NewReader with ErrTooLarge when the Cues come before the first Cluster; Cues read later \(by ReadPacket or Seek\) that pass the cap are dropped instead, and Seek scans the clusters, which may be slow on a large file. 2M entries take 48 MiB; a cue on every frame of a 60 fps video is 9.7 hours. ReaderOptions.MaxCues overrides it.
+<a name="DefaultMaxCues"></a>DefaultMaxCues is the most cue entries (CueTrackPositions with a cluster position) the reader keeps, counted across every Cues element of the file. More fails NewReader with ErrTooLarge when the Cues come before the first Cluster; Cues read later (by ReadPacket or Seek) that pass the cap are dropped instead, and Seek scans the clusters, which may be slow on a large file. 2M entries take 48 MiB; a cue on every frame of a 60 fps video is 9.7 hours. ReaderOptions.MaxCues overrides it.
 
 ```go
 const DefaultMaxCues = 1 << 21
 ```
 
-<a name="DefaultMaxTracks"></a>DefaultMaxTracks is the most TrackEntry elements NewReader accepts, counted across every Tracks element of the file, including entries it skips \(no track number, or a repeated one\). More is ErrTooLarge. Real files have a few dozen tracks at most; the cap keeps a small file from making the reader build millions of tracks. ReaderOptions.MaxTracks overrides it.
+<a name="DefaultMaxTracks"></a>DefaultMaxTracks is the most TrackEntry elements NewReader accepts, counted across every Tracks element of the file, including entries it skips (no track number, or a repeated one). More is ErrTooLarge. Real files have a few dozen tracks at most; the cap keeps a small file from making the reader build millions of tracks. ReaderOptions.MaxTracks overrides it.
 
 ```go
 const DefaultMaxTracks = 1024
 ```
 
-<a name="UnknownSize"></a>UnknownSize is the size of an element whose length was not known when it was written \(live streams\).
+<a name="UnknownSize"></a>UnknownSize is the size of an element whose length was not known when it was written (live streams).
 
 ```go
 const UnknownSize = -1
@@ -111,7 +111,7 @@ const UnknownSize = -1
 
 ## Variables
 
-<a name="ErrFormat"></a>Errors the reader returns \(possibly wrapped\): ErrFormat for malformed data, ErrTooLarge \(which matches media.ErrTooLarge\) for anything over one of the reader's limits, by default \(see ReaderOptions\) for example an element over its size limit \(4 KiB for the EBML header, 64 MiB for an Info, Tracks, SeekHead or Cues element, 256 MiB for a SimpleBlock or BlockGroup\), more than DefaultMaxTracks tracks or DefaultMaxCues cues, a header\-stripping prefix over 256 bytes, decoded frames over 64 MiB per block or CodecPrivate over 64 MiB in total \(the message ends in "element too large"\). Both can also arrive inside a \*TrackError, for one block or for every block of a track that failed when its header was parsed.
+<a name="ErrFormat"></a>Errors the reader returns (possibly wrapped): ErrFormat for malformed data, ErrTooLarge (which matches media.ErrTooLarge) for anything over one of the reader's limits, by default (see ReaderOptions) for example an element over its size limit (4 KiB for the EBML header, 64 MiB for an Info, Tracks, SeekHead or Cues element, 256 MiB for a SimpleBlock or BlockGroup), more than DefaultMaxTracks tracks or DefaultMaxCues cues, a header\-stripping prefix over 256 bytes, decoded frames over 64 MiB per block or CodecPrivate over 64 MiB in total (the message ends in "element too large"). Both can also arrive inside a \*TrackError, for one block or for every block of a track that failed when its header was parsed.
 
 ```go
 var (
@@ -135,7 +135,7 @@ type Element struct {
 ```
 
 <a name="Element.End"></a>
-### func \(Element\) End
+### func (Element) End
 
 ```go
 func (e Element) End() int64
@@ -164,7 +164,7 @@ func NewElementReader(r io.Reader) *ElementReader
 NewElementReader returns a reader for r. If r is an io.ReadSeeker, Seek and long skips use it.
 
 <a name="ElementReader.Next"></a>
-### func \(\*ElementReader\) Next
+### func (\*ElementReader) Next
 
 ```go
 func (er *ElementReader) Next() (Element, error)
@@ -173,7 +173,7 @@ func (er *ElementReader) Next() (Element, error)
 Next reads the next element header.
 
 <a name="ElementReader.Payload"></a>
-### func \(\*ElementReader\) Payload
+### func (\*ElementReader) Payload
 
 ```go
 func (er *ElementReader) Payload(e Element, limit int64) ([]byte, error)
@@ -182,7 +182,7 @@ func (er *ElementReader) Payload(e Element, limit int64) ([]byte, error)
 Payload reads an element's payload, refusing sizes above limit.
 
 <a name="ElementReader.Pos"></a>
-### func \(\*ElementReader\) Pos
+### func (\*ElementReader) Pos
 
 ```go
 func (er *ElementReader) Pos() int64
@@ -191,16 +191,16 @@ func (er *ElementReader) Pos() int64
 Pos returns the offset of the next byte.
 
 <a name="ElementReader.ReadFull"></a>
-### func \(\*ElementReader\) ReadFull
+### func (\*ElementReader) ReadFull
 
 ```go
 func (er *ElementReader) ReadFull(p []byte) error
 ```
 
-ReadFull reads exactly len\(p\) bytes.
+ReadFull reads exactly len(p) bytes.
 
 <a name="ElementReader.SeekTo"></a>
-### func \(\*ElementReader\) SeekTo
+### func (\*ElementReader) SeekTo
 
 ```go
 func (er *ElementReader) SeekTo(off int64) error
@@ -209,7 +209,7 @@ func (er *ElementReader) SeekTo(off int64) error
 SeekTo moves to an absolute offset.
 
 <a name="ElementReader.Seekable"></a>
-### func \(\*ElementReader\) Seekable
+### func (\*ElementReader) Seekable
 
 ```go
 func (er *ElementReader) Seekable() bool
@@ -218,7 +218,7 @@ func (er *ElementReader) Seekable() bool
 Seekable reports whether the underlying reader can seek.
 
 <a name="ElementReader.Skip"></a>
-### func \(\*ElementReader\) Skip
+### func (\*ElementReader) Skip
 
 ```go
 func (er *ElementReader) Skip(n int64) error
@@ -238,7 +238,7 @@ type ElementWriter struct {
 ```
 
 <a name="ElementWriter.Bytes"></a>
-### func \(\*ElementWriter\) Bytes
+### func (\*ElementWriter) Bytes
 
 ```go
 func (w *ElementWriter) Bytes(id uint32, p []byte)
@@ -247,7 +247,7 @@ func (w *ElementWriter) Bytes(id uint32, p []byte)
 Bytes appends a binary element.
 
 <a name="ElementWriter.Float"></a>
-### func \(\*ElementWriter\) Float
+### func (\*ElementWriter) Float
 
 ```go
 func (w *ElementWriter) Float(id uint32, v float64)
@@ -256,7 +256,7 @@ func (w *ElementWriter) Float(id uint32, v float64)
 Float appends an 8\-byte float element.
 
 <a name="ElementWriter.Int"></a>
-### func \(\*ElementWriter\) Int
+### func (\*ElementWriter) Int
 
 ```go
 func (w *ElementWriter) Int(id uint32, v int64)
@@ -265,7 +265,7 @@ func (w *ElementWriter) Int(id uint32, v int64)
 Int appends a signed integer element.
 
 <a name="ElementWriter.Master"></a>
-### func \(\*ElementWriter\) Master
+### func (\*ElementWriter) Master
 
 ```go
 func (w *ElementWriter) Master(id uint32, body func(w *ElementWriter))
@@ -274,7 +274,7 @@ func (w *ElementWriter) Master(id uint32, body func(w *ElementWriter))
 Master appends a master element with the given children.
 
 <a name="ElementWriter.String"></a>
-### func \(\*ElementWriter\) String
+### func (\*ElementWriter) String
 
 ```go
 func (w *ElementWriter) String(id uint32, s string)
@@ -283,7 +283,7 @@ func (w *ElementWriter) String(id uint32, s string)
 String appends a string element.
 
 <a name="ElementWriter.Uint"></a>
-### func \(\*ElementWriter\) Uint
+### func (\*ElementWriter) Uint
 
 ```go
 func (w *ElementWriter) Uint(id uint32, v uint64)
@@ -292,13 +292,13 @@ func (w *ElementWriter) Uint(id uint32, v uint64)
 Uint appends an unsigned integer element in the fewest bytes.
 
 <a name="ElementWriter.Void"></a>
-### func \(\*ElementWriter\) Void
+### func (\*ElementWriter) Void
 
 ```go
 func (w *ElementWriter) Void(n int)
 ```
 
-Void appends a Void element occupying exactly n bytes \(n \>= 2\).
+Void appends a Void element occupying exactly n bytes (n \>= 2).
 
 <a name="Reader"></a>
 ## type Reader
@@ -392,7 +392,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 NewReaderOptions is NewReader with limits on what the Reader loads into memory; nil means the defaults, as for NewReader. The limits apply from the first element.
 
 <a name="Reader.ReadPacket"></a>
-### func \(\*Reader\) ReadPacket
+### func (\*Reader) ReadPacket
 
 ```go
 func (rd *Reader) ReadPacket() (media.Packet, error)
@@ -400,16 +400,16 @@ func (rd *Reader) ReadPacket() (media.Packet, error)
 
 ReadPacket returns the next frame, or io.EOF after the last one.
 
-Frames of tracks with ContentEncodings are returned decoded: header stripping \(ContentCompAlgo 3\) and zlib \(ContentCompAlgo 0\) are undone, highest ContentEncodingOrder first, and a block's inflated frames are limited to 64 MiB. For a block that cannot be decoded ReadPacket returns a \*TrackError instead of the block's frames: every block of a track that failed when its header was parsed \(an unsupported encoding such as bzlib, lzo1x or any encryption including WebM's, wrapping media.ErrUnsupported; malformed ContentEncodings, wrapping ErrFormat; a header\-stripping prefix over 256 bytes or the CodecPrivate budget, wrapping ErrTooLarge; see TrackErr\), and single blocks whose zlib data is damaged \(ErrFormat\) or inflates past 64 MiB \(ErrTooLarge\). Compressed or encrypted bytes are never returned as frames. After a \*TrackError the Reader stays usable: the next call continues with the next block, so other tracks can still be read. Any other error ends the stream.
+Frames of tracks with ContentEncodings are returned decoded: header stripping (ContentCompAlgo 3) and zlib (ContentCompAlgo 0) are undone, highest ContentEncodingOrder first, and a block's inflated frames are limited to 64 MiB. For a block that cannot be decoded ReadPacket returns a \*TrackError instead of the block's frames: every block of a track that failed when its header was parsed (an unsupported encoding such as bzlib, lzo1x or any encryption including WebM's, wrapping media.ErrUnsupported; malformed ContentEncodings, wrapping ErrFormat; a header\-stripping prefix over 256 bytes or the CodecPrivate budget, wrapping ErrTooLarge; see TrackErr), and single blocks whose zlib data is damaged (ErrFormat) or inflates past 64 MiB (ErrTooLarge). Compressed or encrypted bytes are never returned as frames. After a \*TrackError the Reader stays usable: the next call continues with the next block, so other tracks can still be read. Any other error ends the stream.
 
 <a name="Reader.Seek"></a>
-### func \(\*Reader\) Seek
+### func (\*Reader) Seek
 
 ```go
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last key frame at or before t on the given track \(0: the first video track, else the first track\), found through the Cues or, without them, by scanning cluster headers. For tracks with a seek pre\-roll \(Opus\), t is moved back by it first. The next packet is that key frame \(packets of other tracks stored after it follow\); callers that need an exact position decode from there and drop frames before t.
+Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. For tracks with a seek pre\-roll (Opus), t is moved back by it first. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
 
 <details><summary>Example</summary>
 <p>
@@ -448,27 +448,27 @@ true 2s
 </details>
 
 <a name="Reader.TrackErr"></a>
-### func \(\*Reader\) TrackErr
+### func (\*Reader) TrackErr
 
 ```go
 func (rd *Reader) TrackErr(id int) error
 ```
 
-TrackErr returns the \*TrackError that ReadPacket returns in place of every block of the track with the given Track.ID, or nil when the track's ContentEncodings are supported \(or it has none\) or there is no such track. It wraps media.ErrUnsupported for bzlib or lzo1x compression, encryption, scope\-4 encodings, unknown compression algorithms, ContentEncodingType values other than 0 and 1, more than one zlib compression in one scope \(nested zlib\), and a header\-stripping prefix undone before the zlib step of its scope. It wraps ErrTooLarge when the track's decoded CodecPrivate would take the total over the 64 MiB shared by all tracks, or when its header\-stripping prefix \(consecutive ones merged\) is longer than 256 bytes. It wraps ErrFormat for a malformed ContentEncodings element, a repeated one, more than 8 ContentEncoding elements, duplicate ContentEncodingOrder values, an invalid ContentEncodingScope, or a damaged CodecPrivate. Damage found later in single frames is only reported by ReadPacket.
+TrackErr returns the \*TrackError that ReadPacket returns in place of every block of the track with the given Track.ID, or nil when the track's ContentEncodings are supported (or it has none) or there is no such track. It wraps media.ErrUnsupported for bzlib or lzo1x compression, encryption, scope\-4 encodings, unknown compression algorithms, ContentEncodingType values other than 0 and 1, more than one zlib compression in one scope (nested zlib), and a header\-stripping prefix undone before the zlib step of its scope. It wraps ErrTooLarge when the track's decoded CodecPrivate would take the total over the 64 MiB shared by all tracks, or when its header\-stripping prefix (consecutive ones merged) is longer than 256 bytes. It wraps ErrFormat for a malformed ContentEncodings element, a repeated one, more than 8 ContentEncoding elements, duplicate ContentEncodingOrder values, an invalid ContentEncodingScope, or a damaged CodecPrivate. Damage found later in single frames is only reported by ReadPacket.
 
 <a name="Reader.Tracks"></a>
-### func \(\*Reader\) Tracks
+### func (\*Reader) Tracks
 
 ```go
 func (rd *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the file's tracks. Timestamps are in units of Track.Timescale \(1000 per second for the usual TimestampScale\). CodecDelay is converted to samples at the track's sample rate and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded \(ContentEncodings with scope 2 undone\); it is nil for every track whose TrackErr is non\-nil, whatever the encodings' scope.
+Tracks returns the file's tracks. Timestamps are in units of Track.Timescale (1000 per second for the usual TimestampScale). CodecDelay is converted to samples at the track's sample rate and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded (ContentEncodings with scope 2 undone); it is nil for every track whose TrackErr is non\-nil, whatever the encodings' scope.
 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit \(as far as an int can count on the platform\), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge; the package documentation says which limit fails what.
+ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit (as far as an int can count on the platform), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge; the package documentation says which limit fails what.
 
 ```go
 type ReaderOptions struct {
@@ -483,7 +483,7 @@ type ReaderOptions struct {
 <a name="TrackError"></a>
 ## type TrackError
 
-TrackError is returned by Reader.ReadPacket in place of the frames of one block of a track that cannot be decoded, and by Reader.TrackErr. Err wraps media.ErrUnsupported when the track uses a ContentEncoding this package does not implement \(bzlib or lzo1x compression, encryption, an encoding of another encoding, more than one zlib compression for frames or for CodecPrivate, header stripping undone before zlib\), ErrFormat when the encodings or the encoded data are malformed, and ErrTooLarge when a block's frames inflate past 64 MiB, the CodecPrivate of all tracks \(decoded, or as stored when not encoded\) would pass 64 MiB, or a header\-stripping prefix is longer than 256 bytes. errors.Is sees through a \*TrackError to Err.
+TrackError is returned by Reader.ReadPacket in place of the frames of one block of a track that cannot be decoded, and by Reader.TrackErr. Err wraps media.ErrUnsupported when the track uses a ContentEncoding this package does not implement (bzlib or lzo1x compression, encryption, an encoding of another encoding, more than one zlib compression for frames or for CodecPrivate, header stripping undone before zlib), ErrFormat when the encodings or the encoded data are malformed, and ErrTooLarge when a block's frames inflate past 64 MiB, the CodecPrivate of all tracks (decoded, or as stored when not encoded) would pass 64 MiB, or a header\-stripping prefix is longer than 256 bytes. errors.Is sees through a \*TrackError to Err.
 
 A TrackError does not end the stream: the block is dropped, and the next ReadPacket continues with the next block, so callers that only need other tracks can skip errors whose Track they do not use.
 
@@ -495,7 +495,7 @@ type TrackError struct {
 ```
 
 <a name="TrackError.Error"></a>
-### func \(\*TrackError\) Error
+### func (\*TrackError) Error
 
 ```go
 func (e *TrackError) Error() string
@@ -504,7 +504,7 @@ func (e *TrackError) Error() string
 Error returns the message of the wrapped error with the track ID added, prefixed "matroska: track N: ".
 
 <a name="TrackError.Unwrap"></a>
-### func \(\*TrackError\) Unwrap
+### func (\*TrackError) Unwrap
 
 ```go
 func (e *TrackError) Unwrap() error
@@ -517,7 +517,7 @@ Unwrap returns e.Err.
 
 Writer multiplexes tracks into a Matroska or WebM file.
 
-Packet timestamps are in each track's Timescale \(Track.Timescale; 0 means 1000, milliseconds\). Packets should be written in roughly increasing PTS order across tracks; a new cluster starts at a video key frame once the current one holds ClusterDuration, and always before a block's offset would leave the 16\-bit range.
+Packet timestamps are in each track's Timescale (Track.Timescale; 0 means 1000, milliseconds). Packets should be written in roughly increasing PTS order across tracks; a new cluster starts at a video key frame once the current one holds ClusterDuration, and always before a block's offset would leave the 16\-bit range.
 
 ```go
 type Writer struct {
@@ -591,10 +591,10 @@ webm 2
 func NewWriter(w io.Writer) *Writer
 ```
 
-NewWriter returns a Writer for w. With an io.WriteSeeker it writes a complete file \(Cues, SeekHead, duration\) on Close; otherwise a live stream.
+NewWriter returns a Writer for w. With an io.WriteSeeker it writes a complete file (Cues, SeekHead, duration) on Close; otherwise a live stream.
 
 <a name="Writer.AddTrack"></a>
-### func \(\*Writer\) AddTrack
+### func (\*Writer) AddTrack
 
 ```go
 func (w *Writer) AddTrack(t media.Track) (int, error)
@@ -603,7 +603,7 @@ func (w *Writer) AddTrack(t media.Track) (int, error)
 AddTrack adds a track and returns the number packets must use. The codec's setup data goes in CodecPrivate, as media.Track describes; Opus tracks without one get an OpusHead built from Channels and CodecDelay.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (w *Writer) Close() error
@@ -612,7 +612,7 @@ func (w *Writer) Close() error
 Close writes the last cluster and, for seekable output, the Cues, the SeekHead, the duration and the segment size.
 
 <a name="Writer.Flush"></a>
-### func \(\*Writer\) Flush
+### func (\*Writer) Flush
 
 ```go
 func (w *Writer) Flush() error
@@ -621,7 +621,7 @@ func (w *Writer) Flush() error
 Flush writes the current cluster, so a live stream's reader sees every packet written so far. It ends the cluster early.
 
 <a name="Writer.WritePacket"></a>
-### func \(\*Writer\) WritePacket
+### func (\*Writer) WritePacket
 
 ```go
 func (w *Writer) WritePacket(p media.Packet) error

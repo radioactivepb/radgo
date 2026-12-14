@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/image/exif"
 ```
 
-Package exif reads EXIF metadata \(the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk\) and applies the Orientation tag to an image, as browsers do for image\-orientation: from\-image.
+Package exif reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image\-orientation: from\-image.
 
 ### Quick start
 
@@ -20,12 +20,12 @@ img = exif.Orient(img, d.Orientation())
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-EXIF usually comes from a JPEG \(jpegmeta\), AVIF, WebP or PNG file.
+EXIF usually comes from a JPEG (jpegmeta), AVIF, WebP or PNG file.
 
 ```go
 package main
@@ -74,14 +74,14 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Orient\(img image.Image, o int\) image.Image](<#Orient>)
+- [func Orient(img image.Image, o int) image.Image](<#Orient>)
 - [type Data](<#Data>)
-  - [func Parse\(b \[\]byte\) \(\*Data, error\)](<#Parse>)
-  - [func \(d \*Data\) Find\(ifd IFD, id uint16\) \*Tag](<#Data.Find>)
-  - [func \(d \*Data\) Orientation\(\) int](<#Data.Orientation>)
+  - [func Parse(b []byte) (\*Data, error)](<#Parse>)
+  - [func (d \*Data) Find(ifd IFD, id uint16) \*Tag](<#Data.Find>)
+  - [func (d \*Data) Orientation() int](<#Data.Orientation>)
 - [type IFD](<#IFD>)
 - [type Tag](<#Tag>)
-  - [func \(t \*Tag\) Float\(\) \(float64, bool\)](<#Tag.Float>)
+  - [func (t \*Tag) Float() (float64, bool)](<#Tag.Float>)
 
 
 ## Constants
@@ -117,7 +117,7 @@ var ErrFormat = errors.New("exif: invalid data")
 func Orient(img image.Image, o int) image.Image
 ```
 
-Orient returns img transformed for an EXIF orientation \(1\-8\), so that it displays upright. Orientation 1, or an invalid value, returns img.
+Orient returns img transformed for an EXIF orientation (1\-8), so that it displays upright. Orientation 1, or an invalid value, returns img.
 
 <details><summary>Example</summary>
 <p>
@@ -174,10 +174,10 @@ type Data struct {
 func Parse(b []byte) (*Data, error)
 ```
 
-Parse reads a TIFF structure. A leading "Exif\\0\\0" \(as in JPEG APP1\) is skipped.
+Parse reads a TIFF structure. A leading "Exif\\0\\0" (as in JPEG APP1) is skipped.
 
 <a name="Data.Find"></a>
-### func \(\*Data\) Find
+### func (\*Data) Find
 
 ```go
 func (d *Data) Find(ifd IFD, id uint16) *Tag
@@ -186,13 +186,13 @@ func (d *Data) Find(ifd IFD, id uint16) *Tag
 Find returns the first tag with the given ID in the given IFD.
 
 <a name="Data.Orientation"></a>
-### func \(\*Data\) Orientation
+### func (\*Data) Orientation
 
 ```go
 func (d *Data) Orientation() int
 ```
 
-Orientation returns the IFD0 Orientation \(1\-8\), or 1 when it is absent or invalid.
+Orientation returns the IFD0 Orientation (1\-8), or 1 when it is absent or invalid.
 
 <a name="IFD"></a>
 ## type IFD
@@ -203,7 +203,7 @@ IFD names the directory a tag came from.
 type IFD uint8
 ```
 
-<a name="IFD0"></a>The directories of an Exif block: IFD0 \(the main image\), IFD1 \(the thumbnail\), and the Exif, GPS and interoperability sub\-IFDs.
+<a name="IFD0"></a>The directories of an Exif block: IFD0 (the main image), IFD1 (the thumbnail), and the Exif, GPS and interoperability sub\-IFDs.
 
 ```go
 const (
@@ -218,7 +218,7 @@ const (
 <a name="Tag"></a>
 ## type Tag
 
-Tag is one directory entry. Values are decoded from the TIFF types: integers \(BYTE, SHORT, LONG and their signed forms\) into Ints, RATIONAL and SRATIONAL into Rats as numerator/denominator pairs, ASCII into Str \(without the terminating NUL\), and the rest \(UNDEFINED, FLOAT, DOUBLE\) kept in Raw. BYTE values are in both Ints and Raw.
+Tag is one directory entry. Values are decoded from the TIFF types: integers (BYTE, SHORT, LONG and their signed forms) into Ints, RATIONAL and SRATIONAL into Rats as numerator/denominator pairs, ASCII into Str (without the terminating NUL), and the rest (UNDEFINED, FLOAT, DOUBLE) kept in Raw. BYTE values are in both Ints and Raw.
 
 Raw is not a copy: it aliases the slice given to Parse, so it keeps that buffer alive and changes if the caller changes the buffer. Copy it to keep it independently. Ints, Rats and Str are owned by the Tag.
 
@@ -236,7 +236,7 @@ type Tag struct {
 ```
 
 <a name="Tag.Float"></a>
-### func \(\*Tag\) Float
+### func (\*Tag) Float
 
 ```go
 func (t *Tag) Float() (float64, bool)

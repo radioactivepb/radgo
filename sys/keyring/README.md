@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/keyring"
 ```
 
-Package keyring stores secrets in the desktop's keyring through the freedesktop.org Secret Service API \(GNOME Keyring, KWallet, KeePassXC and others\), over D\-Bus.
+Package keyring stores secrets in the desktop's keyring through the freedesktop.org Secret Service API (GNOME Keyring, KWallet, KeePassXC and others), over D\-Bus.
 
 ```
 kr, err := keyring.Open(ctx, nil)
@@ -20,13 +20,13 @@ Items are found by attributes, string pairs that are not secret. SetPassword and
 
 ### Security
 
-Secrets cross the bus encrypted when the service supports it \(every common one does\): Open negotiates "dh\-ietf1024\-sha256\-aes128\-cbc\-pkcs7" and, like libsecret, falls back to the "plain" algorithm only if the service refuses it. Set Options.RequireEncryption to refuse plain sessions. The bus is local and only processes of the same user can read it, so plain sessions expose secrets to nothing that could not already read the keyring through the same API.
+Secrets cross the bus encrypted when the service supports it (every common one does): Open negotiates "dh\-ietf1024\-sha256\-aes128\-cbc\-pkcs7" and, like libsecret, falls back to the "plain" algorithm only if the service refuses it. Set Options.RequireEncryption to refuse plain sessions. The bus is local and only processes of the same user can read it, so plain sessions expose secrets to nothing that could not already read the keyring through the same API.
 
 A locked collection or item is unlocked when needed, which may show the desktop's password prompt; Options.Window names the window to attach it to, and the context bounds how long to wait for the user. A dismissed prompt gives ErrDismissed.
 
 ### Timeouts
 
-A deadline on the context a method is given bounds the whole method. With a context that has no deadline, such as context.Background\(\), a stuck service makes a method wait without limit, unless Options.CallTimeout is set; the recommended setting is
+A deadline on the context a method is given bounds the whole method. With a context that has no deadline, such as context.Background(), a stuck service makes a method wait without limit, unless Options.CallTimeout is set; the recommended setting is
 
 ```
 keyring.Open(ctx, &keyring.Options{CallTimeout: keyring.RecommendedCallTimeout})
@@ -36,18 +36,18 @@ CallTimeout then bounds each request to the service, and a stuck service gives c
 
 ### macOS
 
-On macOS, Open uses the login Keychain's generic passwords through Security.framework instead \(called without cgo through sys/ffi; Options are ignored, and OpenAddr still reaches a Secret Service\). The Keychain has fixed attributes, so only "service" and "username" can be used, Set needs "service", and Item.Path is empty. The Keychain itself asks the user when an application not on an item's access list reads it; cancelling gives ErrDismissed. Tested on macOS 27 \(arm64\) against the login keychain.
+On macOS, Open uses the login Keychain's generic passwords through Security.framework instead (called without cgo through sys/ffi; Options are ignored, and OpenAddr still reaches a Secret Service). The Keychain has fixed attributes, so only "service" and "username" can be used, Set needs "service", and Item.Path is empty. The Keychain itself asks the user when an application not on an item's access list reads it; cancelling gives ErrDismissed. Tested on macOS 27 (arm64) against the login keychain.
 
 Elsewhere, Open returns ErrUnavailable where there is no Secret Service.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Store and read a password in the desktop keyring \(the Secret Service on Linux, the Keychain on macOS\).
+Store and read a password in the desktop keyring (the Secret Service on Linux, the Keychain on macOS).
 
 ```go
 package main
@@ -85,27 +85,27 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
 - [type Item](<#Item>)
 - [type Keyring](<#Keyring>)
-  - [func Open\(ctx context.Context, o \*Options\) \(\*Keyring, error\)](<#Open>)
-  - [func OpenAddr\(ctx context.Context, address string, o \*Options\) \(\*Keyring, error\)](<#OpenAddr>)
-  - [func \(k \*Keyring\) Close\(\) error](<#Keyring.Close>)
-  - [func \(k \*Keyring\) Delete\(ctx context.Context, attrs map\[string\]string\) \(int, error\)](<#Keyring.Delete>)
-  - [func \(k \*Keyring\) DeletePassword\(ctx context.Context, service, user string\) error](<#Keyring.DeletePassword>)
-  - [func \(k \*Keyring\) Encrypted\(\) bool](<#Keyring.Encrypted>)
-  - [func \(k \*Keyring\) Get\(ctx context.Context, attrs map\[string\]string\) \(\[\]byte, error\)](<#Keyring.Get>)
-  - [func \(k \*Keyring\) GetPassword\(ctx context.Context, service, user string\) \(string, error\)](<#Keyring.GetPassword>)
-  - [func \(k \*Keyring\) Search\(ctx context.Context, attrs map\[string\]string\) \(\[\]Item, error\)](<#Keyring.Search>)
-  - [func \(k \*Keyring\) Secret\(ctx context.Context, it Item\) \(\[\]byte, error\)](<#Keyring.Secret>)
-  - [func \(k \*Keyring\) Set\(ctx context.Context, label string, attrs map\[string\]string, secret \[\]byte\) error](<#Keyring.Set>)
-  - [func \(k \*Keyring\) SetPassword\(ctx context.Context, service, user, password string\) error](<#Keyring.SetPassword>)
+  - [func Open(ctx context.Context, o \*Options) (\*Keyring, error)](<#Open>)
+  - [func OpenAddr(ctx context.Context, address string, o \*Options) (\*Keyring, error)](<#OpenAddr>)
+  - [func (k \*Keyring) Close() error](<#Keyring.Close>)
+  - [func (k \*Keyring) Delete(ctx context.Context, attrs map[string]string) (int, error)](<#Keyring.Delete>)
+  - [func (k \*Keyring) DeletePassword(ctx context.Context, service, user string) error](<#Keyring.DeletePassword>)
+  - [func (k \*Keyring) Encrypted() bool](<#Keyring.Encrypted>)
+  - [func (k \*Keyring) Get(ctx context.Context, attrs map[string]string) ([]byte, error)](<#Keyring.Get>)
+  - [func (k \*Keyring) GetPassword(ctx context.Context, service, user string) (string, error)](<#Keyring.GetPassword>)
+  - [func (k \*Keyring) Search(ctx context.Context, attrs map[string]string) ([]Item, error)](<#Keyring.Search>)
+  - [func (k \*Keyring) Secret(ctx context.Context, it Item) ([]byte, error)](<#Keyring.Secret>)
+  - [func (k \*Keyring) Set(ctx context.Context, label string, attrs map[string]string, secret []byte) error](<#Keyring.Set>)
+  - [func (k \*Keyring) SetPassword(ctx context.Context, service, user, password string) error](<#Keyring.SetPassword>)
 - [type Options](<#Options>)
 
 
 ## Constants
 
-<a name="RecommendedCallTimeout"></a>RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds, the reply timeout libdbus and GDBus \(and so libsecret\) use. It is not applied unless set, so that zero keeps its old meaning of no bound.
+<a name="RecommendedCallTimeout"></a>RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds, the reply timeout libdbus and GDBus (and so libsecret) use. It is not applied unless set, so that zero keeps its old meaning of no bound.
 
 ```go
 const RecommendedCallTimeout = 25 * time.Second
@@ -144,7 +144,7 @@ type Error struct {
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -198,7 +198,7 @@ func OpenAddr(ctx context.Context, address string, o *Options) (*Keyring, error)
 OpenAddr is Open on the bus at a D\-Bus address such as "unix:path=/run/user/1000/bus".
 
 <a name="Keyring.Close"></a>
-### func \(\*Keyring\) Close
+### func (\*Keyring) Close
 
 ```go
 func (k *Keyring) Close() error
@@ -207,7 +207,7 @@ func (k *Keyring) Close() error
 Close ends the session and the connection.
 
 <a name="Keyring.Delete"></a>
-### func \(\*Keyring\) Delete
+### func (\*Keyring) Delete
 
 ```go
 func (k *Keyring) Delete(ctx context.Context, attrs map[string]string) (int, error)
@@ -216,7 +216,7 @@ func (k *Keyring) Delete(ctx context.Context, attrs map[string]string) (int, err
 Delete removes every item with attrs and returns how many it removed. An empty attrs map is refused rather than deleting the whole collection.
 
 <a name="Keyring.DeletePassword"></a>
-### func \(\*Keyring\) DeletePassword
+### func (\*Keyring) DeletePassword
 
 ```go
 func (k *Keyring) DeletePassword(ctx context.Context, service, user string) error
@@ -225,7 +225,7 @@ func (k *Keyring) DeletePassword(ctx context.Context, service, user string) erro
 DeletePassword removes the password for a service and user name.
 
 <a name="Keyring.Encrypted"></a>
-### func \(\*Keyring\) Encrypted
+### func (\*Keyring) Encrypted
 
 ```go
 func (k *Keyring) Encrypted() bool
@@ -234,7 +234,7 @@ func (k *Keyring) Encrypted() bool
 Encrypted reports whether secrets cross the bus encrypted. It is true for the macOS Keychain, which is called in\-process.
 
 <a name="Keyring.Get"></a>
-### func \(\*Keyring\) Get
+### func (\*Keyring) Get
 
 ```go
 func (k *Keyring) Get(ctx context.Context, attrs map[string]string) ([]byte, error)
@@ -243,7 +243,7 @@ func (k *Keyring) Get(ctx context.Context, attrs map[string]string) ([]byte, err
 Get returns the secret of the first item with attrs, unlocking it if needed. When several items match, the most recently modified wins.
 
 <a name="Keyring.GetPassword"></a>
-### func \(\*Keyring\) GetPassword
+### func (\*Keyring) GetPassword
 
 ```go
 func (k *Keyring) GetPassword(ctx context.Context, service, user string) (string, error)
@@ -252,16 +252,16 @@ func (k *Keyring) GetPassword(ctx context.Context, service, user string) (string
 GetPassword returns the password stored for a service and user name.
 
 <a name="Keyring.Search"></a>
-### func \(\*Keyring\) Search
+### func (\*Keyring) Search
 
 ```go
 func (k *Keyring) Search(ctx context.Context, attrs map[string]string) ([]Item, error)
 ```
 
-Search lists the items with attrs \(all items for an empty map\).
+Search lists the items with attrs (all items for an empty map).
 
 <a name="Keyring.Secret"></a>
-### func \(\*Keyring\) Secret
+### func (\*Keyring) Secret
 
 ```go
 func (k *Keyring) Secret(ctx context.Context, it Item) ([]byte, error)
@@ -270,7 +270,7 @@ func (k *Keyring) Secret(ctx context.Context, it Item) ([]byte, error)
 Secret returns an item's secret, unlocking the item if needed.
 
 <a name="Keyring.Set"></a>
-### func \(\*Keyring\) Set
+### func (\*Keyring) Set
 
 ```go
 func (k *Keyring) Set(ctx context.Context, label string, attrs map[string]string, secret []byte) error
@@ -279,7 +279,7 @@ func (k *Keyring) Set(ctx context.Context, label string, attrs map[string]string
 Set stores a secret under attrs in the collection, replacing an item with the same attributes.
 
 <a name="Keyring.SetPassword"></a>
-### func \(\*Keyring\) SetPassword
+### func (\*Keyring) SetPassword
 
 ```go
 func (k *Keyring) SetPassword(ctx context.Context, service, user, password string) error

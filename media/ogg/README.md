@@ -6,45 +6,45 @@
 import "git.radon.win/radon/radlib-go/media/ogg"
 ```
 
-Package ogg reads and writes Ogg files \(RFC 3533\) with the Opus \(RFC 7845\), Vorbis, FLAC and Theora mappings.
+Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings.
 
-The page layer \(Page, PageReader, PageWriter\) works with any Ogg stream; Reader and Writer add packets, codec headers and timestamps on top and implement media.Demuxer and media.Muxer.
+The page layer (Page, PageReader, PageWriter) works with any Ogg stream; Reader and Writer add packets, codec headers and timestamps on top and implement media.Demuxer and media.Muxer.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Comments\(t media.Track, commentHeader \[\]byte\) \[\]string](<#Comments>)
-- [func OpusPacketSamples\(p \[\]byte\) int64](<#OpusPacketSamples>)
-- [func XiphLace\(pkts \[\]\[\]byte\) \[\]byte](<#XiphLace>)
-- [func XiphUnlace\(b \[\]byte\) \(\[\]\[\]byte, error\)](<#XiphUnlace>)
+- [func Comments(t media.Track, commentHeader []byte) []string](<#Comments>)
+- [func OpusPacketSamples(p []byte) int64](<#OpusPacketSamples>)
+- [func XiphLace(pkts [][]byte) []byte](<#XiphLace>)
+- [func XiphUnlace(b []byte) ([][]byte, error)](<#XiphUnlace>)
 - [type Page](<#Page>)
-  - [func \(p \*Page\) Packets\(\) \(parts \[\]\[\]byte, lastComplete bool\)](<#Page.Packets>)
+  - [func (p \*Page) Packets() (parts [][]byte, lastComplete bool)](<#Page.Packets>)
 - [type PageReader](<#PageReader>)
-  - [func NewPageReader\(r io.Reader\) \*PageReader](<#NewPageReader>)
-  - [func \(pr \*PageReader\) Pos\(\) int64](<#PageReader.Pos>)
-  - [func \(pr \*PageReader\) ReadPage\(\) \(\*Page, error\)](<#PageReader.ReadPage>)
-  - [func \(pr \*PageReader\) Reset\(r io.Reader, pos int64\)](<#PageReader.Reset>)
+  - [func NewPageReader(r io.Reader) \*PageReader](<#NewPageReader>)
+  - [func (pr \*PageReader) Pos() int64](<#PageReader.Pos>)
+  - [func (pr \*PageReader) ReadPage() (\*Page, error)](<#PageReader.ReadPage>)
+  - [func (pr \*PageReader) Reset(r io.Reader, pos int64)](<#PageReader.Reset>)
 - [type PageWriter](<#PageWriter>)
-  - [func NewPageWriter\(w io.Writer\) \*PageWriter](<#NewPageWriter>)
-  - [func \(pw \*PageWriter\) WritePage\(p \*Page\) error](<#PageWriter.WritePage>)
+  - [func NewPageWriter(w io.Writer) \*PageWriter](<#NewPageWriter>)
+  - [func (pw \*PageWriter) WritePage(p \*Page) error](<#PageWriter.WritePage>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \(\*Reader, error\)](<#NewReader>)
-  - [func NewReaderOptions\(r io.Reader, opt \*ReaderOptions\) \(\*Reader, error\)](<#NewReaderOptions>)
-  - [func \(rd \*Reader\) ReadPacket\(\) \(media.Packet, error\)](<#Reader.ReadPacket>)
-  - [func \(rd \*Reader\) Seek\(track int, t time.Duration\) error](<#Reader.Seek>)
-  - [func \(rd \*Reader\) Serial\(track int\) uint32](<#Reader.Serial>)
-  - [func \(rd \*Reader\) Tracks\(\) \[\]media.Track](<#Reader.Tracks>)
+  - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
+  - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
+  - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
+  - [func (rd \*Reader) Serial(track int) uint32](<#Reader.Serial>)
+  - [func (rd \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer\) \*Writer](<#NewWriter>)
-  - [func \(w \*Writer\) AddTrack\(t media.Track\) \(int, error\)](<#Writer.AddTrack>)
-  - [func \(w \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(w \*Writer\) WritePacket\(p media.Packet\) error](<#Writer.WritePacket>)
+  - [func NewWriter(w io.Writer) \*Writer](<#NewWriter>)
+  - [func (w \*Writer) AddTrack(t media.Track) (int, error)](<#Writer.AddTrack>)
+  - [func (w \*Writer) Close() error](<#Writer.Close>)
+  - [func (w \*Writer) WritePacket(p media.Packet) error](<#Writer.WritePacket>)
 
 
 ## Constants
@@ -59,7 +59,7 @@ const (
 )
 ```
 
-<a name="DefaultPageDuration"></a>Defaults for Writer.PageDuration \(in seconds\) and Writer.PageSize \(in bytes\), used when the field is zero or negative.
+<a name="DefaultPageDuration"></a>Defaults for Writer.PageDuration (in seconds) and Writer.PageSize (in bytes), used when the field is zero or negative.
 
 ```go
 const (
@@ -68,7 +68,7 @@ const (
 )
 ```
 
-<a name="DefaultMaxPacket"></a>DefaultMaxPacket is the packet size limit, in bytes, used when Reader.MaxPacket is zero \(16 MiB\).
+<a name="DefaultMaxPacket"></a>DefaultMaxPacket is the packet size limit, in bytes, used when Reader.MaxPacket is zero (16 MiB).
 
 ```go
 const DefaultMaxPacket = 16 << 20
@@ -102,7 +102,7 @@ var (
 func Comments(t media.Track, commentHeader []byte) []string
 ```
 
-Comments returns the Vorbis comments \(KEY=value\) of an Opus or Vorbis track, parsed from commentHeader, the track's comment header packet \(for Opus "OpusTags", for Vorbis the second header\). It returns nil for other codecs or a header of the wrong kind.
+Comments returns the Vorbis comments (KEY=value) of an Opus or Vorbis track, parsed from commentHeader, the track's comment header packet (for Opus "OpusTags", for Vorbis the second header). It returns nil for other codecs or a header of the wrong kind.
 
 <a name="OpusPacketSamples"></a>
 ## func OpusPacketSamples
@@ -111,7 +111,7 @@ Comments returns the Vorbis comments \(KEY=value\) of an Opus or Vorbis track, p
 func OpusPacketSamples(p []byte) int64
 ```
 
-OpusPacketSamples returns the number of 48 kHz samples in an Opus packet \(RFC 6716 section 3.1\), or \-1 if the packet is malformed.
+OpusPacketSamples returns the number of 48 kHz samples in an Opus packet (RFC 6716 section 3.1), or \-1 if the packet is malformed.
 
 <a name="XiphLace"></a>
 ## func XiphLace
@@ -120,7 +120,7 @@ OpusPacketSamples returns the number of 48 kHz samples in an Opus packet \(RFC 6
 func XiphLace(pkts [][]byte) []byte
 ```
 
-XiphLace joins packets with Xiph lacing \(as in Matroska's CodecPrivate for Vorbis and Theora\): a count byte, the sizes of all but the last packet in 255\-runs, then the packets.
+XiphLace joins packets with Xiph lacing (as in Matroska's CodecPrivate for Vorbis and Theora): a count byte, the sizes of all but the last packet in 255\-runs, then the packets.
 
 <a name="XiphUnlace"></a>
 ## func XiphUnlace
@@ -151,13 +151,13 @@ type Page struct {
 ```
 
 <a name="Page.Packets"></a>
-### func \(\*Page\) Packets
+### func (\*Page) Packets
 
 ```go
 func (p *Page) Packets() (parts [][]byte, lastComplete bool)
 ```
 
-Packets splits the page body by its lacing table. The last element is incomplete \(continued on the next page\) when the final lacing value is 255; lastComplete reports whether it ended on this page.
+Packets splits the page body by its lacing table. The last element is incomplete (continued on the next page) when the final lacing value is 255; lastComplete reports whether it ended on this page.
 
 <a name="PageReader"></a>
 ## type PageReader
@@ -185,7 +185,7 @@ func NewPageReader(r io.Reader) *PageReader
 NewPageReader returns a PageReader that reads from r.
 
 <a name="PageReader.Pos"></a>
-### func \(\*PageReader\) Pos
+### func (\*PageReader) Pos
 
 ```go
 func (pr *PageReader) Pos() int64
@@ -194,7 +194,7 @@ func (pr *PageReader) Pos() int64
 Pos returns the offset of the next byte to be read.
 
 <a name="PageReader.ReadPage"></a>
-### func \(\*PageReader\) ReadPage
+### func (\*PageReader) ReadPage
 
 ```go
 func (pr *PageReader) ReadPage() (*Page, error)
@@ -203,7 +203,7 @@ func (pr *PageReader) ReadPage() (*Page, error)
 ReadPage returns the next page. The returned Data and Segments are valid until the next call.
 
 <a name="PageReader.Reset"></a>
-### func \(\*PageReader\) Reset
+### func (\*PageReader) Reset
 
 ```go
 func (pr *PageReader) Reset(r io.Reader, pos int64)
@@ -235,20 +235,20 @@ func NewPageWriter(w io.Writer) *PageWriter
 NewPageWriter returns a PageWriter that writes to w.
 
 <a name="PageWriter.WritePage"></a>
-### func \(\*PageWriter\) WritePage
+### func (\*PageWriter) WritePage
 
 ```go
 func (pw *PageWriter) WritePage(p *Page) error
 ```
 
-WritePage writes p, computing its checksum. len\(p.Segments\) must be at most 255 and the lacing values must add up to len\(p.Data\).
+WritePage writes p, computing its checksum. len(p.Segments) must be at most 255 and the lacing values must add up to len(p.Data).
 
 <a name="Reader"></a>
 ## type Reader
 
 Reader demultiplexes an Ogg file. It implements media.Demuxer, and media.Seeker when created from an io.ReadSeeker.
 
-Tracks are found from the beginning\-of\-stream pages. Chained files \(a new group of streams after the previous ones end, as written by internet radio\) add tracks as they appear; Tracks returns the ones seen so far.
+Tracks are found from the beginning\-of\-stream pages. Chained files (a new group of streams after the previous ones end, as written by internet radio) add tracks as they appear; Tracks returns the ones seen so far.
 
 ```go
 type Reader struct {
@@ -346,7 +346,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 NewReaderOptions is NewReader with limits on what the Reader loads into memory; nil means the defaults, as for NewReader. The limits apply from the first page.
 
 <a name="Reader.ReadPacket"></a>
-### func \(\*Reader\) ReadPacket
+### func (\*Reader) ReadPacket
 
 ```go
 func (rd *Reader) ReadPacket() (media.Packet, error)
@@ -355,16 +355,16 @@ func (rd *Reader) ReadPacket() (media.Packet, error)
 ReadPacket returns the next data packet. Header packets are not returned; they are in the tracks' CodecPrivate.
 
 <a name="Reader.Seek"></a>
-### func \(\*Reader\) Seek
+### func (\*Reader) Seek
 
 ```go
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek positions the reader so that the next packet of the given track \(0 means the first audio or video track\) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. Other tracks resume at their next page.
+Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. Other tracks resume at their next page.
 
 <a name="Reader.Serial"></a>
-### func \(\*Reader\) Serial
+### func (\*Reader) Serial
 
 ```go
 func (rd *Reader) Serial(track int) uint32
@@ -373,7 +373,7 @@ func (rd *Reader) Serial(track int) uint32
 Serial returns the Ogg serial number of a track.
 
 <a name="Reader.Tracks"></a>
-### func \(\*Reader\) Tracks
+### func (\*Reader) Tracks
 
 ```go
 func (rd *Reader) Tracks() []media.Track
@@ -402,7 +402,7 @@ type ReaderOptions struct {
 
 Writer multiplexes tracks into an Ogg file. It implements media.Muxer for Opus, Vorbis, FLAC and Theora tracks.
 
-Packet timestamps must be in the track's granule units: 48 kHz samples for Opus \(including pre\-skip, so the first packet has PTS 0\), the sample rate for Vorbis and FLAC, frames for Theora \(Timescale is the frame rate numerator and Duration multiples of the denominator are not needed: PTS counts frames\). Each packet's end time \(PTS \+ Duration\) is its granule position; Duration may be 0 for Opus, whose packets carry their length.
+Packet timestamps must be in the track's granule units: 48 kHz samples for Opus (including pre\-skip, so the first packet has PTS 0), the sample rate for Vorbis and FLAC, frames for Theora (Timescale is the frame rate numerator and Duration multiples of the denominator are not needed: PTS counts frames). Each packet's end time (PTS \+ Duration) is its granule position; Duration may be 0 for Opus, whose packets carry their length.
 
 ```go
 type Writer struct {
@@ -472,16 +472,16 @@ func NewWriter(w io.Writer) *Writer
 NewWriter returns a Writer that writes to w.
 
 <a name="Writer.AddTrack"></a>
-### func \(\*Writer\) AddTrack
+### func (\*Writer) AddTrack
 
 ```go
 func (w *Writer) AddTrack(t media.Track) (int, error)
 ```
 
-AddTrack adds a track. For Opus, CodecPrivate may hold an OpusHead packet; otherwise one is built from Channels \(1 or 2\), SampleRate and CodecDelay \(pre\-skip, default 312\). Vorbis and Theora need their three Xiph\-laced headers and FLAC its "fLaC" header in CodecPrivate.
+AddTrack adds a track. For Opus, CodecPrivate may hold an OpusHead packet; otherwise one is built from Channels (1 or 2), SampleRate and CodecDelay (pre\-skip, default 312). Vorbis and Theora need their three Xiph\-laced headers and FLAC its "fLaC" header in CodecPrivate.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (w *Writer) Close() error
@@ -490,7 +490,7 @@ func (w *Writer) Close() error
 Close writes the remaining pages, marking the end of every stream.
 
 <a name="Writer.WritePacket"></a>
-### func \(\*Writer\) WritePacket
+### func (\*Writer) WritePacket
 
 ```go
 func (w *Writer) WritePacket(p media.Packet) error

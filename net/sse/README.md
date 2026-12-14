@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/net/sse"
 ```
 
-Package sse implements Server\-Sent Events: the text/event\-stream format and the EventSource processing model from the WHATWG HTML Standard \(section 9.2\).
+Package sse implements Server\-Sent Events: the text/event\-stream format and the EventSource processing model from the WHATWG HTML Standard (section 9.2).
 
 There are three parts:
 
-- Decoder parses an event stream from any io.Reader, following the spec's parsing rules exactly \(BOM, CR/LF/CRLF line ends, field rules, the last event ID, and discarding a trailing incomplete event\).
+- Decoder parses an event stream from any io.Reader, following the spec's parsing rules exactly (BOM, CR/LF/CRLF line ends, field rules, the last event ID, and discarding a trailing incomplete event).
 - Client is an EventSource: it connects over net/http, delivers events, and reconnects after network errors with Last\-Event\-ID and the server's retry delay.
 - Writer sends events from an http.Handler, flushing each one.
 
@@ -39,42 +39,42 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func AppendEvent\(b \[\]byte, ev Event\) \(\[\]byte, error\)](<#AppendEvent>)
-- [func NewWriter\(w http.ResponseWriter\) \(\*Writer, error\)](<#NewWriter>)
+- [func AppendEvent(b []byte, ev Event) ([]byte, error)](<#AppendEvent>)
+- [func NewWriter(w http.ResponseWriter) (\*Writer, error)](<#NewWriter>)
 - [type Client](<#Client>)
-  - [func \(c \*Client\) Stream\(ctx context.Context, url string, fn func\(Event\) error\) error](<#Client.Stream>)
+  - [func (c \*Client) Stream(ctx context.Context, url string, fn func(Event) error) error](<#Client.Stream>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder\(r io.Reader\) \*Decoder](<#NewDecoder>)
-  - [func \(d \*Decoder\) LastEventID\(\) string](<#Decoder.LastEventID>)
-  - [func \(d \*Decoder\) Next\(\) \(Event, error\)](<#Decoder.Next>)
-  - [func \(d \*Decoder\) Retry\(\) time.Duration](<#Decoder.Retry>)
-  - [func \(d \*Decoder\) SetLastEventID\(id string\)](<#Decoder.SetLastEventID>)
-  - [func \(d \*Decoder\) SetMaxEventSize\(n int\)](<#Decoder.SetMaxEventSize>)
-  - [func \(d \*Decoder\) SetMaxLineLength\(n int\)](<#Decoder.SetMaxLineLength>)
+  - [func NewDecoder(r io.Reader) \*Decoder](<#NewDecoder>)
+  - [func (d \*Decoder) LastEventID() string](<#Decoder.LastEventID>)
+  - [func (d \*Decoder) Next() (Event, error)](<#Decoder.Next>)
+  - [func (d \*Decoder) Retry() time.Duration](<#Decoder.Retry>)
+  - [func (d \*Decoder) SetLastEventID(id string)](<#Decoder.SetLastEventID>)
+  - [func (d \*Decoder) SetMaxEventSize(n int)](<#Decoder.SetMaxEventSize>)
+  - [func (d \*Decoder) SetMaxLineLength(n int)](<#Decoder.SetMaxLineLength>)
 - [type Event](<#Event>)
 - [type ResponseError](<#ResponseError>)
-  - [func \(e \*ResponseError\) Error\(\) string](<#ResponseError.Error>)
+  - [func (e \*ResponseError) Error() string](<#ResponseError.Error>)
 - [type Writer](<#Writer>)
-  - [func NewStreamWriter\(w io.Writer\) \*Writer](<#NewStreamWriter>)
-  - [func \(w \*Writer\) Comment\(text string\) error](<#Writer.Comment>)
-  - [func \(w \*Writer\) Send\(ev Event\) error](<#Writer.Send>)
+  - [func NewStreamWriter(w io.Writer) \*Writer](<#NewStreamWriter>)
+  - [func (w \*Writer) Comment(text string) error](<#Writer.Comment>)
+  - [func (w \*Writer) Send(ev Event) error](<#Writer.Send>)
 
 
 ## Constants
 
-<a name="DefaultMaxEventSize"></a>DefaultMaxEventSize is the limit, in bytes, on one event's data of a new Decoder and of SetMaxEventSize\(0\) \(16 MiB\).
+<a name="DefaultMaxEventSize"></a>DefaultMaxEventSize is the limit, in bytes, on one event's data of a new Decoder and of SetMaxEventSize(0) (16 MiB).
 
 ```go
 const DefaultMaxEventSize = 16 << 20
 ```
 
-<a name="DefaultMaxLineLength"></a>DefaultMaxLineLength is the line length limit, in bytes, of a new Decoder and of SetMaxLineLength\(0\) \(1 MiB\).
+<a name="DefaultMaxLineLength"></a>DefaultMaxLineLength is the line length limit, in bytes, of a new Decoder and of SetMaxLineLength(0) (1 MiB).
 
 ```go
 const DefaultMaxLineLength = 1 << 20
@@ -100,7 +100,7 @@ var ErrInvalidField = errors.New("sse: event type or ID contains a line break or
 var ErrLineTooLong error = lineTooLong{}
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned when an event's data exceeds the decoder's limit \(see SetMaxEventSize\). ErrLineTooLong also matches it.
+<a name="ErrTooLarge"></a>ErrTooLarge is returned when an event's data exceeds the decoder's limit (see SetMaxEventSize). ErrLineTooLong also matches it.
 
 ```go
 var ErrTooLarge = errors.New("sse: event too large")
@@ -113,7 +113,7 @@ var ErrTooLarge = errors.New("sse: event too large")
 func AppendEvent(b []byte, ev Event) ([]byte, error)
 ```
 
-AppendEvent appends the wire form of ev to b. Data is split into one data line per line of text \(CRLF, CR and LF all count as line breaks\), so the receiver reconstructs it with "\\n" separators.
+AppendEvent appends the wire form of ev to b. Data is split into one data line per line of text (CRLF, CR and LF all count as line breaks), so the receiver reconstructs it with "\\n" separators.
 
 <a name="NewWriter"></a>
 ## func NewWriter
@@ -122,7 +122,7 @@ AppendEvent appends the wire form of ev to b. Data is split into one data line p
 func NewWriter(w http.ResponseWriter) (*Writer, error)
 ```
 
-NewWriter starts an event stream on w: it sets Content\-Type: text/event\-stream and Cache\-Control: no\-cache, writes the 200 status and flushes. It fails if w cannot flush \(some middleware hides http.Flusher\).
+NewWriter starts an event stream on w: it sets Content\-Type: text/event\-stream and Cache\-Control: no\-cache, writes the 200 status and flushes. It fails if w cannot flush (some middleware hides http.Flusher).
 
 <a name="Client"></a>
 ## type Client
@@ -177,13 +177,13 @@ type Client struct {
 ```
 
 <a name="Client.Stream"></a>
-### func \(\*Client\) Stream
+### func (\*Client) Stream
 
 ```go
 func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) error
 ```
 
-Stream connects to url and calls fn for each event until ctx is done, fn returns an error, or the server ends the stream with a non\-200 or non\-event\-stream response. Network errors and the end of a response body lead to a reconnect after the retry delay, with Last\-Event\-ID set when an ID is known. Stream returns ctx.Err\(\), fn's error, a \*ResponseError, or, after more than MaxTooLargeRetries connections in a row end with an oversized line or event and make no progress \(see MaxTooLargeRetries\), that error \(which matches ErrTooLarge\).
+Stream connects to url and calls fn for each event until ctx is done, fn returns an error, or the server ends the stream with a non\-200 or non\-event\-stream response. Network errors and the end of a response body lead to a reconnect after the retry delay, with Last\-Event\-ID set when an ID is known. Stream returns ctx.Err(), fn's error, a \*ResponseError, or, after more than MaxTooLargeRetries connections in a row end with an oversized line or event and make no progress (see MaxTooLargeRetries), that error (which matches ErrTooLarge).
 
 <a name="Decoder"></a>
 ## type Decoder
@@ -244,7 +244,7 @@ func NewDecoder(r io.Reader) *Decoder
 NewDecoder returns a decoder reading from r.
 
 <a name="Decoder.LastEventID"></a>
-### func \(\*Decoder\) LastEventID
+### func (\*Decoder) LastEventID
 
 ```go
 func (d *Decoder) LastEventID() string
@@ -253,7 +253,7 @@ func (d *Decoder) LastEventID() string
 LastEventID returns the last event ID string of the stream so far.
 
 <a name="Decoder.Next"></a>
-### func \(\*Decoder\) Next
+### func (\*Decoder) Next
 
 ```go
 func (d *Decoder) Next() (Event, error)
@@ -262,7 +262,7 @@ func (d *Decoder) Next() (Event, error)
 Next returns the next event. It returns io.EOF at the end of the stream; an event still being read at that point is dropped.
 
 <a name="Decoder.Retry"></a>
-### func \(\*Decoder\) Retry
+### func (\*Decoder) Retry
 
 ```go
 func (d *Decoder) Retry() time.Duration
@@ -271,7 +271,7 @@ func (d *Decoder) Retry() time.Duration
 Retry returns the most recent reconnection time the stream set, or 0.
 
 <a name="Decoder.SetLastEventID"></a>
-### func \(\*Decoder\) SetLastEventID
+### func (\*Decoder) SetLastEventID
 
 ```go
 func (d *Decoder) SetLastEventID(id string)
@@ -280,7 +280,7 @@ func (d *Decoder) SetLastEventID(id string)
 SetLastEventID sets the initial last event ID, as a reconnecting client does with the ID it sent in Last\-Event\-ID.
 
 <a name="Decoder.SetMaxEventSize"></a>
-### func \(\*Decoder\) SetMaxEventSize
+### func (\*Decoder) SetMaxEventSize
 
 ```go
 func (d *Decoder) SetMaxEventSize(n int)
@@ -289,7 +289,7 @@ func (d *Decoder) SetMaxEventSize(n int)
 SetMaxEventSize bounds one event's data, in bytes, counting the newlines that join its data lines. More is ErrTooLarge, so a hostile server cannot grow one event without limit through many short lines. Zero means DefaultMaxEventSize. A negative value means no limit, for trusted servers only.
 
 <a name="Decoder.SetMaxLineLength"></a>
-### func \(\*Decoder\) SetMaxLineLength
+### func (\*Decoder) SetMaxLineLength
 
 ```go
 func (d *Decoder) SetMaxLineLength(n int)
@@ -332,7 +332,7 @@ type ResponseError struct {
 ```
 
 <a name="ResponseError.Error"></a>
-### func \(\*ResponseError\) Error
+### func (\*ResponseError) Error
 
 ```go
 func (e *ResponseError) Error() string
@@ -414,7 +414,7 @@ func NewStreamWriter(w io.Writer) *Writer
 NewStreamWriter returns a Writer over any io.Writer, flushing nothing. Use it to produce event\-stream text outside net/http.
 
 <a name="Writer.Comment"></a>
-### func \(\*Writer\) Comment
+### func (\*Writer) Comment
 
 ```go
 func (w *Writer) Comment(text string) error
@@ -423,7 +423,7 @@ func (w *Writer) Comment(text string) error
 Comment writes a comment line, which clients ignore. Sending one every 15 to 30 seconds keeps idle connections from being closed by proxies.
 
 <a name="Writer.Send"></a>
-### func \(\*Writer\) Send
+### func (\*Writer) Send
 
 ```go
 func (w *Writer) Send(ev Event) error

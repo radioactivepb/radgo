@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/net/quic"
 ```
 
-Package quic is a QUIC version 1 client \(RFC 9000, 9001, 9002\) built on the standard library's crypto/tls QUIC support.
+Package quic is a QUIC version 1 client (RFC 9000, 9001, 9002) built on the standard library's crypto/tls QUIC support.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -60,43 +60,43 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func AppendVarint\(b \[\]byte, v uint64\) \[\]byte](<#AppendVarint>)
-- [func Dial\(ctx context.Context, pc net.Conn, tlsConf \*tls.Config, cfg \*Config\) \(\*Conn, error\)](<#Dial>)
-- [func ReadVarint\(p \[\]byte\) \(uint64, int, error\)](<#ReadVarint>)
-- [func VarintLen\(v uint64\) int](<#VarintLen>)
+- [func AppendVarint(b []byte, v uint64) []byte](<#AppendVarint>)
+- [func Dial(ctx context.Context, pc net.Conn, tlsConf \*tls.Config, cfg \*Config) (\*Conn, error)](<#Dial>)
+- [func ReadVarint(p []byte) (uint64, int, error)](<#ReadVarint>)
+- [func VarintLen(v uint64) int](<#VarintLen>)
 - [type ApplicationError](<#ApplicationError>)
-  - [func \(e \*ApplicationError\) Error\(\) string](<#ApplicationError.Error>)
+  - [func (e \*ApplicationError) Error() string](<#ApplicationError.Error>)
 - [type Config](<#Config>)
 - [type Conn](<#Conn>)
-  - [func \(c \*Conn\) AcceptUniStream\(ctx context.Context\) \(\*Stream, error\)](<#Conn.AcceptUniStream>)
-  - [func \(c \*Conn\) Close\(\) error](<#Conn.Close>)
-  - [func \(c \*Conn\) CloseWithError\(code uint64, reason string\) error](<#Conn.CloseWithError>)
-  - [func \(c \*Conn\) ConnectionState\(\) tls.ConnectionState](<#Conn.ConnectionState>)
-  - [func \(c \*Conn\) Done\(\) \<\-chan struct\{\}](<#Conn.Done>)
-  - [func \(c \*Conn\) Err\(\) error](<#Conn.Err>)
-  - [func \(c \*Conn\) LocalAddr\(\) net.Addr](<#Conn.LocalAddr>)
-  - [func \(c \*Conn\) OpenStream\(ctx context.Context\) \(\*Stream, error\)](<#Conn.OpenStream>)
-  - [func \(c \*Conn\) OpenUniStream\(ctx context.Context\) \(\*Stream, error\)](<#Conn.OpenUniStream>)
-  - [func \(c \*Conn\) RemoteAddr\(\) net.Addr](<#Conn.RemoteAddr>)
+  - [func (c \*Conn) AcceptUniStream(ctx context.Context) (\*Stream, error)](<#Conn.AcceptUniStream>)
+  - [func (c \*Conn) Close() error](<#Conn.Close>)
+  - [func (c \*Conn) CloseWithError(code uint64, reason string) error](<#Conn.CloseWithError>)
+  - [func (c \*Conn) ConnectionState() tls.ConnectionState](<#Conn.ConnectionState>)
+  - [func (c \*Conn) Done() \<\-chan struct\{\}](<#Conn.Done>)
+  - [func (c \*Conn) Err() error](<#Conn.Err>)
+  - [func (c \*Conn) LocalAddr() net.Addr](<#Conn.LocalAddr>)
+  - [func (c \*Conn) OpenStream(ctx context.Context) (\*Stream, error)](<#Conn.OpenStream>)
+  - [func (c \*Conn) OpenUniStream(ctx context.Context) (\*Stream, error)](<#Conn.OpenUniStream>)
+  - [func (c \*Conn) RemoteAddr() net.Addr](<#Conn.RemoteAddr>)
 - [type Stream](<#Stream>)
-  - [func \(s \*Stream\) CancelRead\(code uint64\)](<#Stream.CancelRead>)
-  - [func \(s \*Stream\) CancelWrite\(code uint64\)](<#Stream.CancelWrite>)
-  - [func \(s \*Stream\) Close\(\) error](<#Stream.Close>)
-  - [func \(s \*Stream\) Read\(p \[\]byte\) \(int, error\)](<#Stream.Read>)
-  - [func \(s \*Stream\) ReadContext\(ctx context.Context, p \[\]byte\) \(int, error\)](<#Stream.ReadContext>)
-  - [func \(s \*Stream\) StreamID\(\) uint64](<#Stream.StreamID>)
-  - [func \(s \*Stream\) Write\(p \[\]byte\) \(int, error\)](<#Stream.Write>)
-  - [func \(s \*Stream\) WriteContext\(ctx context.Context, p \[\]byte\) \(int, error\)](<#Stream.WriteContext>)
+  - [func (s \*Stream) CancelRead(code uint64)](<#Stream.CancelRead>)
+  - [func (s \*Stream) CancelWrite(code uint64)](<#Stream.CancelWrite>)
+  - [func (s \*Stream) Close() error](<#Stream.Close>)
+  - [func (s \*Stream) Read(p []byte) (int, error)](<#Stream.Read>)
+  - [func (s \*Stream) ReadContext(ctx context.Context, p []byte) (int, error)](<#Stream.ReadContext>)
+  - [func (s \*Stream) StreamID() uint64](<#Stream.StreamID>)
+  - [func (s \*Stream) Write(p []byte) (int, error)](<#Stream.Write>)
+  - [func (s \*Stream) WriteContext(ctx context.Context, p []byte) (int, error)](<#Stream.WriteContext>)
 - [type StreamError](<#StreamError>)
-  - [func \(e \*StreamError\) Error\(\) string](<#StreamError.Error>)
+  - [func (e \*StreamError) Error() string](<#StreamError.Error>)
 - [type TransportError](<#TransportError>)
-  - [func \(e \*TransportError\) Error\(\) string](<#TransportError.Error>)
-  - [func \(e \*TransportError\) Unwrap\(\) error](<#TransportError.Unwrap>)
+  - [func (e \*TransportError) Error() string](<#TransportError.Error>)
+  - [func (e \*TransportError) Unwrap() error](<#TransportError.Unwrap>)
 
 
 ## Constants
 
-<a name="NoError"></a>Transport error codes \(RFC 9000 20.1\).
+<a name="NoError"></a>Transport error codes (RFC 9000 20.1).
 
 ```go
 const (
@@ -129,7 +129,7 @@ const MaxVarint = 1<<62 - 1
 
 ## Variables
 
-<a name="ErrHandshakeTimeout"></a>ErrHandshakeTimeout means the handshake did not complete in time. Dial returns it itself when ctx's deadline passes first, so err == ErrHandshakeTimeout holds; errors.Is\(err, context.DeadlineExceeded\) also holds for it.
+<a name="ErrHandshakeTimeout"></a>ErrHandshakeTimeout means the handshake did not complete in time. Dial returns it itself when ctx's deadline passes first, so err == ErrHandshakeTimeout holds; errors.Is(err, context.DeadlineExceeded) also holds for it.
 
 ```go
 var ErrHandshakeTimeout error = handshakeTimeout{}
@@ -160,12 +160,12 @@ var ErrVersionNegotiation = errors.New("quic: server does not support QUIC versi
 func AppendVarint(b []byte, v uint64) []byte
 ```
 
-AppendVarint appends v in QUIC variable\-length encoding \(RFC 9000 16\).
+AppendVarint appends v in QUIC variable\-length encoding (RFC 9000 16).
 
 <details><summary>Example</summary>
 <p>
 
-Variable\-length integers \(RFC 9000 section 16\).
+Variable\-length integers (RFC 9000 section 16).
 
 ```go
 package main
@@ -199,7 +199,7 @@ func main() {
 func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*Conn, error)
 ```
 
-Dial performs a QUIC handshake over pc, a connected UDP socket, and returns once the handshake is complete. tlsConf must set ServerName \(or InsecureSkipVerify\) and NextProtos. A nil pc or a nil tlsConf makes Dial return a descriptive error instead of panicking.
+Dial performs a QUIC handshake over pc, a connected UDP socket, and returns once the handshake is complete. tlsConf must set ServerName (or InsecureSkipVerify) and NextProtos. A nil pc or a nil tlsConf makes Dial return a descriptive error instead of panicking.
 
 Dial takes ownership of pc: the returned Conn closes it, and Dial closes it itself when it returns an error. If ctx's deadline passes first, the error is ErrHandshakeTimeout, which also matches context.DeadlineExceeded; if ctx is cancelled, it matches context.Canceled.
 
@@ -235,7 +235,7 @@ type ApplicationError struct {
 ```
 
 <a name="ApplicationError.Error"></a>
-### func \(\*ApplicationError\) Error
+### func (\*ApplicationError) Error
 
 ```go
 func (e *ApplicationError) Error() string
@@ -266,7 +266,7 @@ type Config struct {
 <a name="Conn"></a>
 ## type Conn
 
-Conn is a client QUIC connection. Its methods are safe for concurrent use; each Stream follows its own rules \(see Stream\).
+Conn is a client QUIC connection. Its methods are safe for concurrent use; each Stream follows its own rules (see Stream).
 
 ```go
 type Conn struct {
@@ -275,7 +275,7 @@ type Conn struct {
 ```
 
 <a name="Conn.AcceptUniStream"></a>
-### func \(\*Conn\) AcceptUniStream
+### func (\*Conn) AcceptUniStream
 
 ```go
 func (c *Conn) AcceptUniStream(ctx context.Context) (*Stream, error)
@@ -284,16 +284,16 @@ func (c *Conn) AcceptUniStream(ctx context.Context) (*Stream, error)
 AcceptUniStream waits for the peer to open a unidirectional stream.
 
 <a name="Conn.Close"></a>
-### func \(\*Conn\) Close
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close() error
 ```
 
-Close closes the connection with no error \(CloseWithError\(NoError, ""\)\). It makes Conn an io.Closer.
+Close closes the connection with no error (CloseWithError(NoError, "")). It makes Conn an io.Closer.
 
 <a name="Conn.CloseWithError"></a>
-### func \(\*Conn\) CloseWithError
+### func (\*Conn) CloseWithError
 
 ```go
 func (c *Conn) CloseWithError(code uint64, reason string) error
@@ -302,7 +302,7 @@ func (c *Conn) CloseWithError(code uint64, reason string) error
 CloseWithError closes the connection with an application error code.
 
 <a name="Conn.ConnectionState"></a>
-### func \(\*Conn\) ConnectionState
+### func (\*Conn) ConnectionState
 
 ```go
 func (c *Conn) ConnectionState() tls.ConnectionState
@@ -311,7 +311,7 @@ func (c *Conn) ConnectionState() tls.ConnectionState
 ConnectionState returns the TLS state.
 
 <a name="Conn.Done"></a>
-### func \(\*Conn\) Done
+### func (\*Conn) Done
 
 ```go
 func (c *Conn) Done() <-chan struct{}
@@ -320,7 +320,7 @@ func (c *Conn) Done() <-chan struct{}
 Done is closed when the connection is closed.
 
 <a name="Conn.Err"></a>
-### func \(\*Conn\) Err
+### func (\*Conn) Err
 
 ```go
 func (c *Conn) Err() error
@@ -329,7 +329,7 @@ func (c *Conn) Err() error
 Err returns why the connection closed, or nil.
 
 <a name="Conn.LocalAddr"></a>
-### func \(\*Conn\) LocalAddr
+### func (\*Conn) LocalAddr
 
 ```go
 func (c *Conn) LocalAddr() net.Addr
@@ -338,7 +338,7 @@ func (c *Conn) LocalAddr() net.Addr
 LocalAddr returns the local UDP address.
 
 <a name="Conn.OpenStream"></a>
-### func \(\*Conn\) OpenStream
+### func (\*Conn) OpenStream
 
 ```go
 func (c *Conn) OpenStream(ctx context.Context) (*Stream, error)
@@ -347,7 +347,7 @@ func (c *Conn) OpenStream(ctx context.Context) (*Stream, error)
 OpenStream opens a bidirectional stream, waiting for stream credit.
 
 <a name="Conn.OpenUniStream"></a>
-### func \(\*Conn\) OpenUniStream
+### func (\*Conn) OpenUniStream
 
 ```go
 func (c *Conn) OpenUniStream(ctx context.Context) (*Stream, error)
@@ -356,7 +356,7 @@ func (c *Conn) OpenUniStream(ctx context.Context) (*Stream, error)
 OpenUniStream opens a unidirectional stream, waiting for stream credit.
 
 <a name="Conn.RemoteAddr"></a>
-### func \(\*Conn\) RemoteAddr
+### func (\*Conn) RemoteAddr
 
 ```go
 func (c *Conn) RemoteAddr() net.Addr
@@ -376,7 +376,7 @@ type Stream struct {
 ```
 
 <a name="Stream.CancelRead"></a>
-### func \(\*Stream\) CancelRead
+### func (\*Stream) CancelRead
 
 ```go
 func (s *Stream) CancelRead(code uint64)
@@ -385,7 +385,7 @@ func (s *Stream) CancelRead(code uint64)
 CancelRead aborts the receive side with STOP\_SENDING.
 
 <a name="Stream.CancelWrite"></a>
-### func \(\*Stream\) CancelWrite
+### func (\*Stream) CancelWrite
 
 ```go
 func (s *Stream) CancelWrite(code uint64)
@@ -394,7 +394,7 @@ func (s *Stream) CancelWrite(code uint64)
 CancelWrite aborts the send side with RESET\_STREAM.
 
 <a name="Stream.Close"></a>
-### func \(\*Stream\) Close
+### func (\*Stream) Close
 
 ```go
 func (s *Stream) Close() error
@@ -403,7 +403,7 @@ func (s *Stream) Close() error
 Close ends the send side of the stream with a FIN.
 
 <a name="Stream.Read"></a>
-### func \(\*Stream\) Read
+### func (\*Stream) Read
 
 ```go
 func (s *Stream) Read(p []byte) (int, error)
@@ -412,7 +412,7 @@ func (s *Stream) Read(p []byte) (int, error)
 Read reads stream data. It returns io.EOF after the peer's FIN.
 
 <a name="Stream.ReadContext"></a>
-### func \(\*Stream\) ReadContext
+### func (\*Stream) ReadContext
 
 ```go
 func (s *Stream) ReadContext(ctx context.Context, p []byte) (int, error)
@@ -421,7 +421,7 @@ func (s *Stream) ReadContext(ctx context.Context, p []byte) (int, error)
 ReadContext is Read with a context that can abort the wait.
 
 <a name="Stream.StreamID"></a>
-### func \(\*Stream\) StreamID
+### func (\*Stream) StreamID
 
 ```go
 func (s *Stream) StreamID() uint64
@@ -430,7 +430,7 @@ func (s *Stream) StreamID() uint64
 StreamID returns the stream's ID.
 
 <a name="Stream.Write"></a>
-### func \(\*Stream\) Write
+### func (\*Stream) Write
 
 ```go
 func (s *Stream) Write(p []byte) (int, error)
@@ -439,13 +439,13 @@ func (s *Stream) Write(p []byte) (int, error)
 Write queues data for sending, blocking while too much is unacknowledged.
 
 <a name="Stream.WriteContext"></a>
-### func \(\*Stream\) WriteContext
+### func (\*Stream) WriteContext
 
 ```go
 func (s *Stream) WriteContext(ctx context.Context, p []byte) (int, error)
 ```
 
-WriteContext is Write with a context that can abort the wait for send buffer room \(while flow control or unacknowledged data hold the buffer full\). It returns the number of bytes queued before ctx was done and ctx.Err\(\); those bytes stay queued and are still sent. A ctx that is already done does not stop a write that needs no wait, as with ReadContext. Cancelling the wait does not reset the stream; call CancelWrite for that.
+WriteContext is Write with a context that can abort the wait for send buffer room (while flow control or unacknowledged data hold the buffer full). It returns the number of bytes queued before ctx was done and ctx.Err(); those bytes stay queued and are still sent. A ctx that is already done does not stop a write that needs no wait, as with ReadContext. Cancelling the wait does not reset the stream; call CancelWrite for that.
 
 <a name="StreamError"></a>
 ## type StreamError
@@ -461,7 +461,7 @@ type StreamError struct {
 ```
 
 <a name="StreamError.Error"></a>
-### func \(\*StreamError\) Error
+### func (\*StreamError) Error
 
 ```go
 func (e *StreamError) Error() string
@@ -484,7 +484,7 @@ type TransportError struct {
 ```
 
 <a name="TransportError.Error"></a>
-### func \(\*TransportError\) Error
+### func (\*TransportError) Error
 
 ```go
 func (e *TransportError) Error() string
@@ -493,7 +493,7 @@ func (e *TransportError) Error() string
 Error returns the error message.
 
 <a name="TransportError.Unwrap"></a>
-### func \(\*TransportError\) Unwrap
+### func (\*TransportError) Unwrap
 
 ```go
 func (e *TransportError) Unwrap() error

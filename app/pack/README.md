@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/app/pack"
 ```
 
-Package pack builds distributable application packages from Go programs: macOS .app bundles \(with Info.plist, icons, URL schemes and document types\), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. It runs on any OS, so one CI machine can build every package.
+Package pack builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. It runs on any OS, so one CI machine can build every package.
 
 One App value describes the program for all of them.
 
@@ -25,11 +25,11 @@ app := &pack.App{
 bundle, err := app.Bundle("dist") // dist/Notes.app
 ```
 
-Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them with Universal first. The Go linker ad\-hoc signs darwin binaries, which is enough to run them locally; distributing outside the App Store also needs a Developer ID signature and notarization \(codesign and notarytool, on a Mac\), done after Bundle.
+Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them with Universal first. The Go linker ad\-hoc signs darwin binaries, which is enough to run them locally; distributing outside the App Store also needs a Developer ID signature and notarization (codesign and notarytool, on a Mac), done after Bundle.
 
 The URL schemes and document types written here are what sys/assoc reads at run time on macOS.
 
-Linux. AppImage writes a single\-file AppImage: the AppImage type 2 runtime \(downloaded once from https://github.com/AppImage/type2-runtime/releases\) followed by a SquashFS image \(archive/squashfs\) of an AppDir with the program, desktop entry, icons, metainfo and MIME types:
+Linux. AppImage writes a single\-file AppImage: the AppImage type 2 runtime (downloaded once from https://github.com/AppImage/type2-runtime/releases) followed by a SquashFS image (archive/squashfs) of an AppDir with the program, desktop entry, icons, metainfo and MIME types:
 
 ```
 err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
@@ -38,11 +38,11 @@ err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
 })
 ```
 
-Flatpak writes a flatpak\-builder manifest and the files it installs, for a prebuilt binary; flatpak\-builder then builds, installs or exports it. AppImages update themselves with app/update \(or AppImageUpdate, through UpdateInfo\); Flatpaks update through Flatpak.
+Flatpak writes a flatpak\-builder manifest and the files it installs, for a prebuilt binary; flatpak\-builder then builds, installs or exports it. AppImages update themselves with app/update (or AppImageUpdate, through UpdateInfo); Flatpaks update through Flatpak.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -91,23 +91,23 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func ICNS\(pngs ...\[\]byte\) \(\[\]byte, error\)](<#ICNS>)
-- [func Universal\(out string, thin ...string\) error](<#Universal>)
+- [func ICNS(pngs ...[]byte) ([]byte, error)](<#ICNS>)
+- [func Universal(out string, thin ...string) error](<#Universal>)
 - [type App](<#App>)
-  - [func \(a \*App\) AppDir\(dir, exe string\) \(string, error\)](<#App.AppDir>)
-  - [func \(a \*App\) AppImage\(out string, opt \*AppImageOptions\) error](<#App.AppImage>)
-  - [func \(a \*App\) Bundle\(dir string\) \(string, error\)](<#App.Bundle>)
-  - [func \(a \*App\) DesktopEntry\(exe string\) \*desktopentry.Entry](<#App.DesktopEntry>)
-  - [func \(a \*App\) Flatpak\(dir string, opt \*FlatpakOptions\) \(string, error\)](<#App.Flatpak>)
-  - [func \(a \*App\) InfoPlist\(\) map\[string\]any](<#App.InfoPlist>)
-  - [func \(a \*App\) Metainfo\(exe string\) \[\]byte](<#App.Metainfo>)
+  - [func (a \*App) AppDir(dir, exe string) (string, error)](<#App.AppDir>)
+  - [func (a \*App) AppImage(out string, opt \*AppImageOptions) error](<#App.AppImage>)
+  - [func (a \*App) Bundle(dir string) (string, error)](<#App.Bundle>)
+  - [func (a \*App) DesktopEntry(exe string) \*desktopentry.Entry](<#App.DesktopEntry>)
+  - [func (a \*App) Flatpak(dir string, opt \*FlatpakOptions) (string, error)](<#App.Flatpak>)
+  - [func (a \*App) InfoPlist() map[string]any](<#App.InfoPlist>)
+  - [func (a \*App) Metainfo(exe string) []byte](<#App.Metainfo>)
 - [type AppImageOptions](<#AppImageOptions>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 
 
 ## Variables
 
-<a name="FlatpakPermissions"></a>FlatpakPermissions are the default sandbox permissions: Wayland with an X11 fallback, GPU access, and the tray watcher \(sys/tray\). Notifications, file dialogs, global shortcuts and the like go through portals and need none.
+<a name="FlatpakPermissions"></a>FlatpakPermissions are the default sandbox permissions: Wayland with an X11 fallback, GPU access, and the tray watcher (sys/tray). Notifications, file dialogs, global shortcuts and the like go through portals and need none.
 
 ```go
 var FlatpakPermissions = []string{
@@ -126,7 +126,7 @@ var FlatpakPermissions = []string{
 func ICNS(pngs ...[]byte) ([]byte, error)
 ```
 
-ICNS packs PNG images into an Apple icon \(.icns\) file. Each PNG must be square, 16, 32, 64, 128, 256, 512 or 1024 pixels; a size used by both a 1x and a 2x slot \(32 is 16@2x, and so on\) fills both.
+ICNS packs PNG images into an Apple icon (.icns) file. Each PNG must be square, 16, 32, 64, 128, 256, 512 or 1024 pixels; a size used by both a 1x and a 2x slot (32 is 16@2x, and so on) fills both.
 
 <a name="Universal"></a>
 ## func Universal
@@ -135,7 +135,7 @@ ICNS packs PNG images into an Apple icon \(.icns\) file. Each PNG must be square
 func Universal(out string, thin ...string) error
 ```
 
-Universal merges thin Mach\-O executables for different architectures \(typically GOARCH=amd64 and arm64 builds\) into one universal binary at out, as lipo \-create does. Each slice keeps its own code signature.
+Universal merges thin Mach\-O executables for different architectures (typically GOARCH=amd64 and arm64 builds) into one universal binary at out, as lipo \-create does. Each slice keeps its own code signature.
 
 <a name="App"></a>
 ## type App
@@ -193,22 +193,22 @@ type App struct {
 ```
 
 <a name="App.AppDir"></a>
-### func \(\*App\) AppDir
+### func (\*App) AppDir
 
 ```go
 func (a *App) AppDir(dir, exe string) (string, error)
 ```
 
-AppDir writes an AppDir \(the unpacked form of an AppImage\) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr.
+AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr.
 
 <a name="App.AppImage"></a>
-### func \(\*App\) AppImage
+### func (\*App) AppImage
 
 ```go
 func (a *App) AppImage(out string, opt *AppImageOptions) error
 ```
 
-AppImage builds a single\-file AppImage at out: the runtime followed by a SquashFS image of the AppDir. The program must not need shared libraries the target systems lack \(a CGO\_ENABLED=0 Go build needs none\). Modes inside the image are fixed \(0755 for the program and directories, 0644 for the rest\) wherever it is built; on Windows the AppImage file itself still needs chmod \+x on Linux, as a download does.
+AppImage builds a single\-file AppImage at out: the runtime followed by a SquashFS image of the AppDir. The program must not need shared libraries the target systems lack (a CGO\_ENABLED=0 Go build needs none). Modes inside the image are fixed (0755 for the program and directories, 0644 for the rest) wherever it is built; on Windows the AppImage file itself still needs chmod \+x on Linux, as a download does.
 
 <details><summary>Example</summary>
 <p>
@@ -254,7 +254,7 @@ func main() {
 </details>
 
 <a name="App.Bundle"></a>
-### func \(\*App\) Bundle
+### func (\*App) Bundle
 
 ```go
 func (a *App) Bundle(dir string) (string, error)
@@ -263,7 +263,7 @@ func (a *App) Bundle(dir string) (string, error)
 Bundle writes Name.app into dir, replacing an existing one, and returns its path. On Windows, whose files have no executable bit, the program in the bundle is not executable once the folder is copied to a Mac; build bundles on macOS or Linux, or set the mode when archiving the folder.
 
 <a name="App.DesktopEntry"></a>
-### func \(\*App\) DesktopEntry
+### func (\*App) DesktopEntry
 
 ```go
 func (a *App) DesktopEntry(exe string) *desktopentry.Entry
@@ -272,7 +272,7 @@ func (a *App) DesktopEntry(exe string) *desktopentry.Entry
 DesktopEntry returns the app's desktop entry, named ID \+ ".desktop" when installed. exe is the command it runs.
 
 <a name="App.Flatpak"></a>
-### func \(\*App\) Flatpak
+### func (\*App) Flatpak
 
 ```go
 func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error)
@@ -287,7 +287,7 @@ flatpak-builder --user --install --force-clean build dir/ID.json
 or export to a repository for Flathub or a bundle with flatpak build\-bundle.
 
 <a name="App.InfoPlist"></a>
-### func \(\*App\) InfoPlist
+### func (\*App) InfoPlist
 
 ```go
 func (a *App) InfoPlist() map[string]any
@@ -296,7 +296,7 @@ func (a *App) InfoPlist() map[string]any
 InfoPlist returns the Info.plist keys Bundle writes.
 
 <a name="App.Metainfo"></a>
-### func \(\*App\) Metainfo
+### func (\*App) Metainfo
 
 ```go
 func (a *App) Metainfo(exe string) []byte

@@ -6,12 +6,12 @@
 import "git.radon.win/radon/radlib-go/image/gifanim"
 ```
 
-Package gifanim decodes animated GIFs into the shared animation model \(image/anim\) with the leniency browsers show. Frame pixels are decoded by the standard library's image/gif; this package walks the block structure itself so that one bad or truncated frame does not lose the whole file.
+Package gifanim decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. Frame pixels are decoded by the standard library's image/gif; this package walks the block structure itself so that one bad or truncated frame does not lose the whole file.
 
 Differences from calling gif.DecodeAll directly, all matching Chrome and Firefox:
 
-- a truncated file keeps every complete frame, and a frame cut short keeps the pixels it has \(the rest is transparent\);
-- frames that reach past the logical screen are clipped; a first frame larger than the screen \(or any first frame of a GIF87a\) sets the screen size; zero\-size frames cover the screen;
+- a truncated file keeps every complete frame, and a frame cut short keeps the pixels it has (the rest is transparent);
+- frames that reach past the logical screen are clipped; a first frame larger than the screen (or any first frame of a GIF87a) sets the screen size; zero\-size frames cover the screen;
 - LZW streams with extra data, pixel indexes past the palette and frames with no color table are drawn the way Firefox draws them;
 - disposal 4 means "restore previous", and disposal to background clears to transparent rather than to the background color;
 - the NETSCAPE2.0 loop count n means n\+1 plays, and no loop extension means one play.
@@ -29,7 +29,7 @@ c := anim.NewCompositor(a) // render each frame as a viewer shows it
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -74,23 +74,23 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) Decode\(b \[\]byte\) \(\*image.NRGBA, \*Info, error\)](<#Decoder.Decode>)
-  - [func \(d \*Decoder\) DecodeAll\(b \[\]byte\) \(\*anim.Animation, \*Info, error\)](<#Decoder.DecodeAll>)
+  - [func (d \*Decoder) Decode(b []byte) (\*image.NRGBA, \*Info, error)](<#Decoder.Decode>)
+  - [func (d \*Decoder) DecodeAll(b []byte) (\*anim.Animation, \*Info, error)](<#Decoder.DecodeAll>)
 - [type Info](<#Info>)
-  - [func Decode\(b \[\]byte\) \(\*image.NRGBA, \*Info, error\)](<#Decode>)
-  - [func DecodeAll\(b \[\]byte\) \(\*anim.Animation, \*Info, error\)](<#DecodeAll>)
-  - [func Parse\(b \[\]byte\) \(\*Info, error\)](<#Parse>)
+  - [func Decode(b []byte) (\*image.NRGBA, \*Info, error)](<#Decode>)
+  - [func DecodeAll(b []byte) (\*anim.Animation, \*Info, error)](<#DecodeAll>)
+  - [func Parse(b []byte) (\*Info, error)](<#Parse>)
 
 
 ## Constants
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the canvas and every frame. It applies when Decoder.MaxPixels is zero: 2^26 pixels \(8192 x 8192 fits\), 256 MiB as NRGBA.
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the canvas and every frame. It applies when Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
 
 ```go
 const DefaultMaxPixels = 1 << 26
 ```
 
-<a name="DefaultMaxTotalBytes"></a>DefaultMaxTotalBytes bounds the decoded bytes of the canvas plus all frames DecodeAll returns \(4 bytes per pixel, NRGBA\) when a Decoder sets neither MaxTotalBytes nor MaxPixels: 512 MiB. LZW codes a canvas\-sized frame of one colour in a few hundred bytes.
+<a name="DefaultMaxTotalBytes"></a>DefaultMaxTotalBytes bounds the decoded bytes of the canvas plus all frames DecodeAll returns (4 bytes per pixel, NRGBA) when a Decoder sets neither MaxTotalBytes nor MaxPixels: 512 MiB. LZW codes a canvas\-sized frame of one colour in a few hundred bytes.
 
 ```go
 const DefaultMaxTotalBytes = 1 << 29
@@ -145,16 +145,16 @@ type Decoder struct {
 ```
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode(b []byte) (*image.NRGBA, *Info, error)
 ```
 
-Decode is the package\-level Decode with d's limits. It decodes every frame \(so MaxTotalBytes applies\) and returns the first composited.
+Decode is the package\-level Decode with d's limits. It decodes every frame (so MaxTotalBytes applies) and returns the first composited.
 
 <a name="Decoder.DecodeAll"></a>
-### func \(\*Decoder\) DecodeAll
+### func (\*Decoder) DecodeAll
 
 ```go
 func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error)

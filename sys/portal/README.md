@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/portal"
 ```
 
-Package portal is a client for the XDG desktop portal \(org.freedesktop.portal.Desktop on the session bus\), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings \(dark mode, accent colour, contrast\), opening URIs in the user's preferred application, and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
+Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
 
 Connect once and share the Portal:
 
@@ -20,16 +20,16 @@ defer p.Close()
 
 A Portal serves calls from any number of goroutines. Calls that show UI block until the user answers, or until their context ends, which closes the dialog.
 
-The package exists only on Unix; on other systems it is empty. Guard its use with a build constraint \(//go:build unix\).
+The package exists only on Unix; on other systems it is empty. Guard its use with a build constraint (//go:build unix).
 
 ### Status
 
-Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls \(OpenFile, OpenFolder, SaveFile\), OpenURI, Inhibit and the unavailable case. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
+Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, Inhibit and the unavailable case. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
 
 <details><summary>Example</summary>
 <p>
 
-Ask the desktop for the user's colour scheme and let them pick a file, through the XDG desktop portal \(works inside Flatpak\).
+Ask the desktop for the user's colour scheme and let them pick a file, through the XDG desktop portal (works inside Flatpak).
 
 ```go
 package main
@@ -74,48 +74,48 @@ func main() {
 - [Variables](<#variables>)
 - [type BackgroundOptions](<#BackgroundOptions>)
 - [type ColorScheme](<#ColorScheme>)
-  - [func \(c ColorScheme\) String\(\) string](<#ColorScheme.String>)
+  - [func (c ColorScheme) String() string](<#ColorScheme.String>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
-  - [func \(e \*Error\) Is\(target error\) bool](<#Error.Is>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
+  - [func (e \*Error) Is(target error) bool](<#Error.Is>)
 - [type FileOptions](<#FileOptions>)
 - [type FileResult](<#FileResult>)
 - [type Filter](<#Filter>)
 - [type GlobalShortcuts](<#GlobalShortcuts>)
-  - [func \(g \*GlobalShortcuts\) Bind\(ctx context.Context, parent string, shortcuts \[\]Shortcut\) \(\[\]Shortcut, error\)](<#GlobalShortcuts.Bind>)
-  - [func \(g \*GlobalShortcuts\) Configure\(ctx context.Context, parent string\) error](<#GlobalShortcuts.Configure>)
-  - [func \(g \*GlobalShortcuts\) Events\(\) \<\-chan ShortcutEvent](<#GlobalShortcuts.Events>)
-  - [func \(g \*GlobalShortcuts\) List\(ctx context.Context\) \(\[\]Shortcut, error\)](<#GlobalShortcuts.List>)
+  - [func (g \*GlobalShortcuts) Bind(ctx context.Context, parent string, shortcuts []Shortcut) ([]Shortcut, error)](<#GlobalShortcuts.Bind>)
+  - [func (g \*GlobalShortcuts) Configure(ctx context.Context, parent string) error](<#GlobalShortcuts.Configure>)
+  - [func (g \*GlobalShortcuts) Events() \<\-chan ShortcutEvent](<#GlobalShortcuts.Events>)
+  - [func (g \*GlobalShortcuts) List(ctx context.Context) ([]Shortcut, error)](<#GlobalShortcuts.List>)
 - [type InhibitFlags](<#InhibitFlags>)
 - [type NetworkStatus](<#NetworkStatus>)
 - [type Portal](<#Portal>)
-  - [func Open\(\) \(\*Portal, error\)](<#Open>)
-  - [func OpenContext\(ctx context.Context\) \(\*Portal, error\)](<#OpenContext>)
-  - [func \(p \*Portal\) AccentColor\(ctx context.Context\) \(r, g, b float64, ok bool, err error\)](<#Portal.AccentColor>)
-  - [func \(p \*Portal\) Bus\(\) \*dbus.Client](<#Portal.Bus>)
-  - [func \(p \*Portal\) CanReach\(ctx context.Context, host string, port uint32\) \(bool, error\)](<#Portal.CanReach>)
-  - [func \(p \*Portal\) Close\(\) error](<#Portal.Close>)
-  - [func \(p \*Portal\) ColorScheme\(ctx context.Context\) \(ColorScheme, error\)](<#Portal.ColorScheme>)
-  - [func \(p \*Portal\) GlobalShortcuts\(ctx context.Context\) \(\*GlobalShortcuts, error\)](<#Portal.GlobalShortcuts>)
-  - [func \(p \*Portal\) HighContrast\(ctx context.Context\) \(bool, error\)](<#Portal.HighContrast>)
-  - [func \(p \*Portal\) Inhibit\(ctx context.Context, parent string, flags InhibitFlags, reason string\) \(release func\(\), err error\)](<#Portal.Inhibit>)
-  - [func \(p \*Portal\) NetworkStatus\(ctx context.Context\) \(NetworkStatus, error\)](<#Portal.NetworkStatus>)
-  - [func \(p \*Portal\) OpenFile\(ctx context.Context, o FileOptions, multiple bool\) \(\*FileResult, error\)](<#Portal.OpenFile>)
-  - [func \(p \*Portal\) OpenFolder\(ctx context.Context, o FileOptions\) \(\*FileResult, error\)](<#Portal.OpenFolder>)
-  - [func \(p \*Portal\) OpenLocalFile\(ctx context.Context, parent string, f \*os.File, ask bool\) error](<#Portal.OpenLocalFile>)
-  - [func \(p \*Portal\) OpenURI\(ctx context.Context, parent, uri string, ask bool\) error](<#Portal.OpenURI>)
-  - [func \(p \*Portal\) PowerSaver\(ctx context.Context\) \(bool, error\)](<#Portal.PowerSaver>)
-  - [func \(p \*Portal\) RequestBackground\(ctx context.Context, o BackgroundOptions\) \(background, autostart bool, err error\)](<#Portal.RequestBackground>)
-  - [func \(p \*Portal\) SaveFile\(ctx context.Context, o FileOptions, name, file string\) \(\*FileResult, error\)](<#Portal.SaveFile>)
-  - [func \(p \*Portal\) SetBackgroundStatus\(ctx context.Context, message string\) error](<#Portal.SetBackgroundStatus>)
-  - [func \(p \*Portal\) Setting\(ctx context.Context, namespace, key string\) \(any, error\)](<#Portal.Setting>)
-  - [func \(p \*Portal\) Version\(ctx context.Context, iface string\) \(uint32, error\)](<#Portal.Version>)
-  - [func \(p \*Portal\) Watch\(f func\(namespace, key string, value any\)\) \(stop func\(\)\)](<#Portal.Watch>)
-  - [func \(p \*Portal\) WatchColorScheme\(f func\(ColorScheme\)\) \(stop func\(\)\)](<#Portal.WatchColorScheme>)
-  - [func \(p \*Portal\) WatchNetwork\(f func\(\)\) \(stop func\(\), err error\)](<#Portal.WatchNetwork>)
-  - [func \(p \*Portal\) WatchPowerSaver\(f func\(on bool\)\) \(stop func\(\), err error\)](<#Portal.WatchPowerSaver>)
+  - [func Open() (\*Portal, error)](<#Open>)
+  - [func OpenContext(ctx context.Context) (\*Portal, error)](<#OpenContext>)
+  - [func (p \*Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err error)](<#Portal.AccentColor>)
+  - [func (p \*Portal) Bus() \*dbus.Client](<#Portal.Bus>)
+  - [func (p \*Portal) CanReach(ctx context.Context, host string, port uint32) (bool, error)](<#Portal.CanReach>)
+  - [func (p \*Portal) Close() error](<#Portal.Close>)
+  - [func (p \*Portal) ColorScheme(ctx context.Context) (ColorScheme, error)](<#Portal.ColorScheme>)
+  - [func (p \*Portal) GlobalShortcuts(ctx context.Context) (\*GlobalShortcuts, error)](<#Portal.GlobalShortcuts>)
+  - [func (p \*Portal) HighContrast(ctx context.Context) (bool, error)](<#Portal.HighContrast>)
+  - [func (p \*Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)](<#Portal.Inhibit>)
+  - [func (p \*Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)](<#Portal.NetworkStatus>)
+  - [func (p \*Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (\*FileResult, error)](<#Portal.OpenFile>)
+  - [func (p \*Portal) OpenFolder(ctx context.Context, o FileOptions) (\*FileResult, error)](<#Portal.OpenFolder>)
+  - [func (p \*Portal) OpenLocalFile(ctx context.Context, parent string, f \*os.File, ask bool) error](<#Portal.OpenLocalFile>)
+  - [func (p \*Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) error](<#Portal.OpenURI>)
+  - [func (p \*Portal) PowerSaver(ctx context.Context) (bool, error)](<#Portal.PowerSaver>)
+  - [func (p \*Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error)](<#Portal.RequestBackground>)
+  - [func (p \*Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (\*FileResult, error)](<#Portal.SaveFile>)
+  - [func (p \*Portal) SetBackgroundStatus(ctx context.Context, message string) error](<#Portal.SetBackgroundStatus>)
+  - [func (p \*Portal) Setting(ctx context.Context, namespace, key string) (any, error)](<#Portal.Setting>)
+  - [func (p \*Portal) Version(ctx context.Context, iface string) (uint32, error)](<#Portal.Version>)
+  - [func (p \*Portal) Watch(f func(namespace, key string, value any)) (stop func())](<#Portal.Watch>)
+  - [func (p \*Portal) WatchColorScheme(f func(ColorScheme)) (stop func())](<#Portal.WatchColorScheme>)
+  - [func (p \*Portal) WatchNetwork(f func()) (stop func(), err error)](<#Portal.WatchNetwork>)
+  - [func (p \*Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error)](<#Portal.WatchPowerSaver>)
 - [type Session](<#Session>)
-  - [func \(s \*Session\) Close\(\) error](<#Session.Close>)
+  - [func (s \*Session) Close() error](<#Session.Close>)
 - [type Shortcut](<#Shortcut>)
 - [type ShortcutEvent](<#ShortcutEvent>)
 
@@ -179,7 +179,7 @@ const (
 ```
 
 <a name="ColorScheme.String"></a>
-### func \(ColorScheme\) String
+### func (ColorScheme) String
 
 ```go
 func (c ColorScheme) String() string
@@ -197,7 +197,7 @@ type Error struct{ Name, Message string }
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -206,7 +206,7 @@ func (e *Error) Error() string
 Error returns the error message.
 
 <a name="Error.Is"></a>
-### func \(\*Error\) Is
+### func (\*Error) Is
 
 ```go
 func (e *Error) Is(target error) bool
@@ -259,7 +259,7 @@ type FileResult struct {
 <a name="Filter"></a>
 ## type Filter
 
-Filter is a named file type for a file dialog; a file matches when it matches any of the glob patterns \(such as "\*.png", case\-sensitive\) or MIME types \(such as "image/png" or "image/\*"\).
+Filter is a named file type for a file dialog; a file matches when it matches any of the glob patterns (such as "\*.png", case\-sensitive) or MIME types (such as "image/png" or "image/\*").
 
 ```go
 type Filter struct {
@@ -282,7 +282,7 @@ type GlobalShortcuts struct {
 ```
 
 <a name="GlobalShortcuts.Bind"></a>
-### func \(\*GlobalShortcuts\) Bind
+### func (\*GlobalShortcuts) Bind
 
 ```go
 func (g *GlobalShortcuts) Bind(ctx context.Context, parent string, shortcuts []Shortcut) ([]Shortcut, error)
@@ -291,16 +291,16 @@ func (g *GlobalShortcuts) Bind(ctx context.Context, parent string, shortcuts []S
 Bind asks for the shortcuts. The desktop may show a dialog where the user confirms or changes the keys; the result lists what was bound. parent identifies the program's window, as FileOptions.Parent does.
 
 <a name="GlobalShortcuts.Configure"></a>
-### func \(\*GlobalShortcuts\) Configure
+### func (\*GlobalShortcuts) Configure
 
 ```go
 func (g *GlobalShortcuts) Configure(ctx context.Context, parent string) error
 ```
 
-Configure opens the desktop's settings for the session's shortcuts \(GlobalShortcuts version 2\).
+Configure opens the desktop's settings for the session's shortcuts (GlobalShortcuts version 2).
 
 <a name="GlobalShortcuts.Events"></a>
-### func \(\*GlobalShortcuts\) Events
+### func (\*GlobalShortcuts) Events
 
 ```go
 func (g *GlobalShortcuts) Events() <-chan ShortcutEvent
@@ -309,7 +309,7 @@ func (g *GlobalShortcuts) Events() <-chan ShortcutEvent
 Events delivers presses and releases of bound shortcuts. Events are dropped while its 32\-entry buffer is full.
 
 <a name="GlobalShortcuts.List"></a>
-### func \(\*GlobalShortcuts\) List
+### func (\*GlobalShortcuts) List
 
 ```go
 func (g *GlobalShortcuts) List(ctx context.Context) ([]Shortcut, error)
@@ -370,7 +370,7 @@ type Portal struct {
 func Open() (*Portal, error)
 ```
 
-Open connects to the session bus. It is OpenContext with context.Background\(\): connecting is bounded by dbus's 2 second default.
+Open connects to the session bus. It is OpenContext with context.Background(): connecting is bounded by dbus's 2 second default.
 
 <a name="OpenContext"></a>
 ### func OpenContext
@@ -379,10 +379,10 @@ Open connects to the session bus. It is OpenContext with context.Background\(\):
 func OpenContext(ctx context.Context) (*Portal, error)
 ```
 
-OpenContext connects to the session bus and subscribes to the portal's signals. ctx bounds only this setup, not the Portal's later use. If the bus cannot be reached the error wraps both ErrUnavailable and the D\-Bus error \(and ctx.Err\(\) when ctx ended\), so errors.Is and errors.As work on either.
+OpenContext connects to the session bus and subscribes to the portal's signals. ctx bounds only this setup, not the Portal's later use. If the bus cannot be reached the error wraps both ErrUnavailable and the D\-Bus error (and ctx.Err() when ctx ended), so errors.Is and errors.As work on either.
 
 <a name="Portal.AccentColor"></a>
-### func \(\*Portal\) AccentColor
+### func (\*Portal) AccentColor
 
 ```go
 func (p *Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err error)
@@ -391,7 +391,7 @@ func (p *Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err
 AccentColor returns the user's accent colour, with components from 0 to 1; ok is false when the user hasn't chosen one.
 
 <a name="Portal.Bus"></a>
-### func \(\*Portal\) Bus
+### func (\*Portal) Bus
 
 ```go
 func (p *Portal) Bus() *dbus.Client
@@ -400,7 +400,7 @@ func (p *Portal) Bus() *dbus.Client
 Bus returns the portal's D\-Bus connection, for interfaces this package doesn't wrap.
 
 <a name="Portal.CanReach"></a>
-### func \(\*Portal\) CanReach
+### func (\*Portal) CanReach
 
 ```go
 func (p *Portal) CanReach(ctx context.Context, host string, port uint32) (bool, error)
@@ -409,7 +409,7 @@ func (p *Portal) CanReach(ctx context.Context, host string, port uint32) (bool, 
 CanReach reports whether host:port looks reachable without making a connection.
 
 <a name="Portal.Close"></a>
-### func \(\*Portal\) Close
+### func (\*Portal) Close
 
 ```go
 func (p *Portal) Close() error
@@ -418,7 +418,7 @@ func (p *Portal) Close() error
 Close closes the connection; calls in progress return ErrClosed.
 
 <a name="Portal.ColorScheme"></a>
-### func \(\*Portal\) ColorScheme
+### func (\*Portal) ColorScheme
 
 ```go
 func (p *Portal) ColorScheme(ctx context.Context) (ColorScheme, error)
@@ -427,7 +427,7 @@ func (p *Portal) ColorScheme(ctx context.Context) (ColorScheme, error)
 ColorScheme returns the user's color scheme preference.
 
 <a name="Portal.GlobalShortcuts"></a>
-### func \(\*Portal\) GlobalShortcuts
+### func (\*Portal) GlobalShortcuts
 
 ```go
 func (p *Portal) GlobalShortcuts(ctx context.Context) (*GlobalShortcuts, error)
@@ -436,7 +436,7 @@ func (p *Portal) GlobalShortcuts(ctx context.Context) (*GlobalShortcuts, error)
 GlobalShortcuts starts a global shortcuts session. Bind then asks for the shortcuts; Events reports them.
 
 <a name="Portal.HighContrast"></a>
-### func \(\*Portal\) HighContrast
+### func (\*Portal) HighContrast
 
 ```go
 func (p *Portal) HighContrast(ctx context.Context) (bool, error)
@@ -445,16 +445,16 @@ func (p *Portal) HighContrast(ctx context.Context) (bool, error)
 HighContrast reports whether the user asked for higher contrast.
 
 <a name="Portal.Inhibit"></a>
-### func \(\*Portal\) Inhibit
+### func (\*Portal) Inhibit
 
 ```go
 func (p *Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)
 ```
 
-Inhibit keeps the session from logging out, switching user, suspending or going idle \(a combination of the Inhibit flags\) until release is called. reason is shown to the user.
+Inhibit keeps the session from logging out, switching user, suspending or going idle (a combination of the Inhibit flags) until release is called. reason is shown to the user.
 
 <a name="Portal.NetworkStatus"></a>
-### func \(\*Portal\) NetworkStatus
+### func (\*Portal) NetworkStatus
 
 ```go
 func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)
@@ -463,7 +463,7 @@ func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)
 NetworkStatus returns the network's state.
 
 <a name="Portal.OpenFile"></a>
-### func \(\*Portal\) OpenFile
+### func (\*Portal) OpenFile
 
 ```go
 func (p *Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (*FileResult, error)
@@ -472,16 +472,16 @@ func (p *Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (*F
 OpenFile asks the user to choose a file to open; with multiple, one or more files.
 
 <a name="Portal.OpenFolder"></a>
-### func \(\*Portal\) OpenFolder
+### func (\*Portal) OpenFolder
 
 ```go
 func (p *Portal) OpenFolder(ctx context.Context, o FileOptions) (*FileResult, error)
 ```
 
-OpenFolder asks the user to choose a folder \(FileChooser version 3\).
+OpenFolder asks the user to choose a folder (FileChooser version 3).
 
 <a name="Portal.OpenLocalFile"></a>
-### func \(\*Portal\) OpenLocalFile
+### func (\*Portal) OpenLocalFile
 
 ```go
 func (p *Portal) OpenLocalFile(ctx context.Context, parent string, f *os.File, ask bool) error
@@ -490,61 +490,61 @@ func (p *Portal) OpenLocalFile(ctx context.Context, parent string, f *os.File, a
 OpenLocalFile opens a local file in the user's preferred application for its type, passing the open file rather than its path so it works from inside a sandbox. With ask, the user picks the application.
 
 <a name="Portal.OpenURI"></a>
-### func \(\*Portal\) OpenURI
+### func (\*Portal) OpenURI
 
 ```go
 func (p *Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) error
 ```
 
-OpenURI opens uri \(http, https, mailto and other schemes; not file\) in the user's preferred application. parent identifies the window, as FileOptions.Parent does. With ask, the user picks the application.
+OpenURI opens uri (http, https, mailto and other schemes; not file) in the user's preferred application. parent identifies the window, as FileOptions.Parent does. With ask, the user picks the application.
 
 <a name="Portal.PowerSaver"></a>
-### func \(\*Portal\) PowerSaver
+### func (\*Portal) PowerSaver
 
 ```go
 func (p *Portal) PowerSaver(ctx context.Context) (bool, error)
 ```
 
-PowerSaver reports whether the system's power saver \(low power\) mode is on.
+PowerSaver reports whether the system's power saver (low power) mode is on.
 
 <a name="Portal.RequestBackground"></a>
-### func \(\*Portal\) RequestBackground
+### func (\*Portal) RequestBackground
 
 ```go
 func (p *Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error)
 ```
 
-RequestBackground asks to keep running in the background, and optionally to start at login, through the Background portal \(used by sandboxed programs; the desktop may ask the user\). It returns what was granted.
+RequestBackground asks to keep running in the background, and optionally to start at login, through the Background portal (used by sandboxed programs; the desktop may ask the user). It returns what was granted.
 
 <a name="Portal.SaveFile"></a>
-### func \(\*Portal\) SaveFile
+### func (\*Portal) SaveFile
 
 ```go
 func (p *Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (*FileResult, error)
 ```
 
-SaveFile asks the user where to save a file. name is the suggested file name; file, if set, is an existing file being saved again \("Save As"\), which also sets the starting folder.
+SaveFile asks the user where to save a file. name is the suggested file name; file, if set, is an existing file being saved again ("Save As"), which also sets the starting folder.
 
 <a name="Portal.SetBackgroundStatus"></a>
-### func \(\*Portal\) SetBackgroundStatus
+### func (\*Portal) SetBackgroundStatus
 
 ```go
 func (p *Portal) SetBackgroundStatus(ctx context.Context, message string) error
 ```
 
-SetBackgroundStatus sets the short status message the desktop shows for the program while it runs in the background \(Background version 2\).
+SetBackgroundStatus sets the short status message the desktop shows for the program while it runs in the background (Background version 2).
 
 <a name="Portal.Setting"></a>
-### func \(\*Portal\) Setting
+### func (\*Portal) Setting
 
 ```go
 func (p *Portal) Setting(ctx context.Context, namespace, key string) (any, error)
 ```
 
-Setting reads one setting, such as \("org.freedesktop.appearance", "color\-scheme"\), as the Go types of dbus.Decoder.Value.
+Setting reads one setting, such as ("org.freedesktop.appearance", "color\-scheme"), as the Go types of dbus.Decoder.Value.
 
 <a name="Portal.Version"></a>
-### func \(\*Portal\) Version
+### func (\*Portal) Version
 
 ```go
 func (p *Portal) Version(ctx context.Context, iface string) (uint32, error)
@@ -553,7 +553,7 @@ func (p *Portal) Version(ctx context.Context, iface string) (uint32, error)
 Version returns the version of a portal interface, such as "org.freedesktop.portal.GlobalShortcuts", or an error matching ErrUnavailable when the portal lacks it.
 
 <a name="Portal.Watch"></a>
-### func \(\*Portal\) Watch
+### func (\*Portal) Watch
 
 ```go
 func (p *Portal) Watch(f func(namespace, key string, value any)) (stop func())
@@ -562,7 +562,7 @@ func (p *Portal) Watch(f func(namespace, key string, value any)) (stop func())
 Watch calls f whenever a setting changes. Calls come one at a time on a goroutine of the portal's own; f may call the portal but should not block for long. The returned function stops watching.
 
 <a name="Portal.WatchColorScheme"></a>
-### func \(\*Portal\) WatchColorScheme
+### func (\*Portal) WatchColorScheme
 
 ```go
 func (p *Portal) WatchColorScheme(f func(ColorScheme)) (stop func())
@@ -571,7 +571,7 @@ func (p *Portal) WatchColorScheme(f func(ColorScheme)) (stop func())
 WatchColorScheme calls f with the new scheme whenever it changes.
 
 <a name="Portal.WatchNetwork"></a>
-### func \(\*Portal\) WatchNetwork
+### func (\*Portal) WatchNetwork
 
 ```go
 func (p *Portal) WatchNetwork(f func()) (stop func(), err error)
@@ -580,7 +580,7 @@ func (p *Portal) WatchNetwork(f func()) (stop func(), err error)
 WatchNetwork calls f whenever the network changes; the returned function stops watching.
 
 <a name="Portal.WatchPowerSaver"></a>
-### func \(\*Portal\) WatchPowerSaver
+### func (\*Portal) WatchPowerSaver
 
 ```go
 func (p *Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error)
@@ -601,7 +601,7 @@ type Session struct {
 ```
 
 <a name="Session.Close"></a>
-### func \(\*Session\) Close
+### func (\*Session) Close
 
 ```go
 func (s *Session) Close() error
@@ -612,7 +612,7 @@ Close ends the session.
 <a name="Shortcut"></a>
 ## type Shortcut
 
-Shortcut is a global shortcut a program asks for. The user \(or the desktop\) decides the actual key: PreferredTrigger is only a suggestion, in the XDG shortcuts format \("CTRL\+ALT\+n", "LOGO\+space"\).
+Shortcut is a global shortcut a program asks for. The user (or the desktop) decides the actual key: PreferredTrigger is only a suggestion, in the XDG shortcuts format ("CTRL\+ALT\+n", "LOGO\+space").
 
 ```go
 type Shortcut struct {

@@ -6,33 +6,33 @@
 import "git.radon.win/radon/radlib-go/media/mp4"
 ```
 
-Package mp4 reads and writes MP4 files \(ISO/IEC 14496\-12 ISOBMFF and 14496\-14\), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions.
+Package mp4 reads and writes MP4 files (ISO/IEC 14496\-12 ISOBMFF and 14496\-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions.
 
-Reader implements media.Demuxer and media.Seeker. It reads progressive files \(moov before or after mdat\) and fragmented ones \(moof/mdat pairs, also from a plain io.Reader as a live stream\), applies the edit list, and returns samples in file order. Codec setup records are returned in the form media.Track documents: avcC, hvcC, av1C and vpcC payloads, the AAC AudioSpecificConfig from esds, an OpusHead rebuilt from dOps, and a "fLaC" header rebuilt from dfLa.
+Reader implements media.Demuxer and media.Seeker. It reads progressive files (moov before or after mdat) and fragmented ones (moof/mdat pairs, also from a plain io.Reader as a live stream), applies the edit list, and returns samples in file order. Codec setup records are returned in the form media.Track documents: avcC, hvcC, av1C and vpcC payloads, the AAC AudioSpecificConfig from esds, an OpusHead rebuilt from dOps, and a "fLaC" header rebuilt from dfLa.
 
-Writer implements media.Muxer. Given an io.WriteSeeker it writes a progressive file \(mdat, then moov\); with Fragmented set, or given a plain io.Writer, it writes a fragmented file whose fragments can be sent as they are produced.
+Writer implements media.Muxer. Given an io.WriteSeeker it writes a progressive file (mdat, then moov); with Fragmented set, or given a plain io.Writer, it writes a fragmented file whose fragments can be sent as they are produced.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \(\*Reader, error\)](<#NewReader>)
-  - [func NewReaderOptions\(r io.Reader, opt \*ReaderOptions\) \(\*Reader, error\)](<#NewReaderOptions>)
-  - [func \(rd \*Reader\) ReadPacket\(\) \(media.Packet, error\)](<#Reader.ReadPacket>)
-  - [func \(rd \*Reader\) Seek\(track int, t time.Duration\) error](<#Reader.Seek>)
-  - [func \(rd \*Reader\) Tracks\(\) \[\]media.Track](<#Reader.Tracks>)
+  - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
+  - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
+  - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
+  - [func (rd \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer\) \*Writer](<#NewWriter>)
-  - [func \(w \*Writer\) AddTrack\(t media.Track\) \(int, error\)](<#Writer.AddTrack>)
-  - [func \(w \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(w \*Writer\) Flush\(\) error](<#Writer.Flush>)
-  - [func \(w \*Writer\) WritePacket\(p media.Packet\) error](<#Writer.WritePacket>)
+  - [func NewWriter(w io.Writer) \*Writer](<#NewWriter>)
+  - [func (w \*Writer) AddTrack(t media.Track) (int, error)](<#Writer.AddTrack>)
+  - [func (w \*Writer) Close() error](<#Writer.Close>)
+  - [func (w \*Writer) Flush() error](<#Writer.Flush>)
+  - [func (w \*Writer) WritePacket(p media.Packet) error](<#Writer.WritePacket>)
 
 
 ## Constants
@@ -50,7 +50,7 @@ const (
 
 ## Variables
 
-<a name="ErrFormat"></a>Errors the reader returns \(possibly wrapped\): ErrFormat for malformed data, ErrTooLarge for data over the reader's limits \(ReaderOptions; by default a moov box over 256 MiB, a moof box over 64 MiB, a sample over 256 MiB, or more than 2^26 samples in one track\). ErrTooLarge matches media.ErrTooLarge.
+<a name="ErrFormat"></a>Errors the reader returns (possibly wrapped): ErrFormat for malformed data, ErrTooLarge for data over the reader's limits (ReaderOptions; by default a moov box over 256 MiB, a moof box over 64 MiB, a sample over 256 MiB, or more than 2^26 samples in one track). ErrTooLarge matches media.ErrTooLarge.
 
 ```go
 var (
@@ -135,7 +135,7 @@ func main() {
 func NewReader(r io.Reader) (*Reader, error)
 ```
 
-NewReader parses the file's moov \(and, if the file is fragmented, its first fragment\). With an io.ReadSeeker the moov may follow the mdat and Seek works; with a plain io.Reader the file must be fragmented or have its moov first.
+NewReader parses the file's moov (and, if the file is fragmented, its first fragment). With an io.ReadSeeker the moov may follow the mdat and Seek works; with a plain io.Reader the file must be fragmented or have its moov first.
 
 <a name="NewReaderOptions"></a>
 ### func NewReaderOptions
@@ -184,7 +184,7 @@ true
 </details>
 
 <a name="Reader.ReadPacket"></a>
-### func \(\*Reader\) ReadPacket
+### func (\*Reader) ReadPacket
 
 ```go
 func (rd *Reader) ReadPacket() (media.Packet, error)
@@ -193,27 +193,27 @@ func (rd *Reader) ReadPacket() (media.Packet, error)
 ReadPacket returns the next sample in file order.
 
 <a name="Reader.Seek"></a>
-### func \(\*Reader\) Seek
+### func (\*Reader) Seek
 
 ```go
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last sync sample at or before t on the given track \(0: the first video track, else the first track\). For audio t is presentation time, so the edit list offset is added. The next packet is that sample; packets of other tracks stored after it follow.
+Seek moves to the last sync sample at or before t on the given track (0: the first video track, else the first track). For audio t is presentation time, so the edit list offset is added. The next packet is that sample; packets of other tracks stored after it follow.
 
 <a name="Reader.Tracks"></a>
-### func \(\*Reader\) Tracks
+### func (\*Reader) Tracks
 
 ```go
 func (rd *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the tracks, in moov order. Timestamps are in each track's media timescale. For audio, CodecDelay holds the edit list's start offset \(encoder priming\) in samples and timestamps are not shifted; for video the edit list's offset is subtracted, so the first shown frame is at time 0.
+Tracks returns the tracks, in moov order. Timestamps are in each track's media timescale. For audio, CodecDelay holds the edit list's start offset (encoder priming) in samples and timestamps are not shifted; for video the edit list's offset is subtracted, so the first shown frame is at time 0.
 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit \(as far as an int can count on the platform\), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
+ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit (as far as an int can count on the platform), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
 
 ```go
 type ReaderOptions struct {
@@ -229,7 +229,7 @@ type ReaderOptions struct {
 
 Writer multiplexes tracks into an MP4 file.
 
-Packet timestamps are in each track's Timescale \(Track.Timescale; 0 means the sample rate for audio and 90000 for video\). Packets of one track must arrive in decode order. If a video track's packets carry only presentation times \(DTS equal to PTS, as Matroska gives them\) with reordering, decode times are rebuilt from the sorted presentation times. For audio, CodecDelay becomes an edit list that hides the encoder's priming samples.
+Packet timestamps are in each track's Timescale (Track.Timescale; 0 means the sample rate for audio and 90000 for video). Packets of one track must arrive in decode order. If a video track's packets carry only presentation times (DTS equal to PTS, as Matroska gives them) with reordering, decode times are rebuilt from the sorted presentation times. For audio, CodecDelay becomes an edit list that hides the encoder's priming samples.
 
 ```go
 type Writer struct {
@@ -295,16 +295,16 @@ func NewWriter(w io.Writer) *Writer
 NewWriter returns a Writer for w.
 
 <a name="Writer.AddTrack"></a>
-### func \(\*Writer\) AddTrack
+### func (\*Writer) AddTrack
 
 ```go
 func (w *Writer) AddTrack(t media.Track) (int, error)
 ```
 
-AddTrack adds a track and returns the ID packets must use. Codec setup data goes in CodecPrivate as media.Track describes \(avcC, hvcC, av1C, AudioSpecificConfig, OpusHead, "fLaC" header\). Opus tracks without one get an OpusHead built from Channels and CodecDelay.
+AddTrack adds a track and returns the ID packets must use. Codec setup data goes in CodecPrivate as media.Track describes (avcC, hvcC, av1C, AudioSpecificConfig, OpusHead, "fLaC" header). Opus tracks without one get an OpusHead built from Channels and CodecDelay.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (w *Writer) Close() error
@@ -313,16 +313,16 @@ func (w *Writer) Close() error
 Close finishes the file: for progressive output it writes the moov; for fragmented output it writes the last fragment.
 
 <a name="Writer.Flush"></a>
-### func \(\*Writer\) Flush
+### func (\*Writer) Flush
 
 ```go
 func (w *Writer) Flush() error
 ```
 
-Flush ends the current fragment and writes it \(fragmented output\).
+Flush ends the current fragment and writes it (fragmented output).
 
 <a name="Writer.WritePacket"></a>
-### func \(\*Writer\) WritePacket
+### func (\*Writer) WritePacket
 
 ```go
 func (w *Writer) WritePacket(p media.Packet) error

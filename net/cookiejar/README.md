@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/cookiejar"
 ```
 
-Package cookiejar is a cookie store following RFC 6265bis \(the current revision of HTTP State Management\): Set\-Cookie parsing, the storage model with Secure/\_\_Secure\-/\_\_Host\- rules, SameSite enforcement, partitioned cookies \(CHIPS\), eviction limits, and saving to disk.
+Package cookiejar is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set\-Cookie parsing, the storage model with Secure/\_\_Secure\-/\_\_Host\- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk.
 
 It implements net/http.CookieJar for ordinary clients. A browser calls SetCookieHeaders and CookieHeader instead, passing a Context that says whether the request is same\-site, a top\-level navigation, and so on.
 
@@ -23,12 +23,12 @@ fmt.Println(jar.CookieHeader(u, cookiejar.Context{})) // id=7
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-A Jar is an http.CookieJar following RFC 6265bis \(SameSite, prefixes, the public suffix list\) that can be saved and loaded.
+A Jar is an http.CookieJar following RFC 6265bis (SameSite, prefixes, the public suffix list) that can be saved and loaded.
 
 ```go
 package main
@@ -74,29 +74,29 @@ theme=dark
 
 ## Index
 
-- [func ParseCookieDate\(s string\) \(time.Time, bool\)](<#ParseCookieDate>)
-- [func Serialize\(cs \[\]Cookie\) string](<#Serialize>)
+- [func ParseCookieDate(s string) (time.Time, bool)](<#ParseCookieDate>)
+- [func Serialize(cs []Cookie) string](<#Serialize>)
 - [type Context](<#Context>)
 - [type Cookie](<#Cookie>)
 - [type Jar](<#Jar>)
-  - [func New\(opt \*Options\) \*Jar](<#New>)
-  - [func \(j \*Jar\) All\(\) \[\]Cookie](<#Jar.All>)
-  - [func \(j \*Jar\) CookieHeader\(u \*url.URL, ctx Context\) string](<#Jar.CookieHeader>)
-  - [func \(j \*Jar\) Cookies\(u \*url.URL\) \[\]\*http.Cookie](<#Jar.Cookies>)
-  - [func \(j \*Jar\) Delete\(match func\(Cookie\) bool\) int](<#Jar.Delete>)
-  - [func \(j \*Jar\) DeleteSite\(host string\) int](<#Jar.DeleteSite>)
-  - [func \(j \*Jar\) EndSession\(\) int](<#Jar.EndSession>)
-  - [func \(j \*Jar\) Load\(r io.Reader\) error](<#Jar.Load>)
-  - [func \(j \*Jar\) Lookup\(u \*url.URL, ctx Context\) \[\]Cookie](<#Jar.Lookup>)
-  - [func \(j \*Jar\) Save\(w io.Writer\) error](<#Jar.Save>)
-  - [func \(j \*Jar\) SetCookieHeaders\(u \*url.URL, values \[\]string, ctx Context\)](<#Jar.SetCookieHeaders>)
-  - [func \(j \*Jar\) SetCookieString\(u \*url.URL, value string, ctx Context\)](<#Jar.SetCookieString>)
-  - [func \(j \*Jar\) SetCookies\(u \*url.URL, cookies \[\]\*http.Cookie\)](<#Jar.SetCookies>)
+  - [func New(opt \*Options) \*Jar](<#New>)
+  - [func (j \*Jar) All() []Cookie](<#Jar.All>)
+  - [func (j \*Jar) CookieHeader(u \*url.URL, ctx Context) string](<#Jar.CookieHeader>)
+  - [func (j \*Jar) Cookies(u \*url.URL) []\*http.Cookie](<#Jar.Cookies>)
+  - [func (j \*Jar) Delete(match func(Cookie) bool) int](<#Jar.Delete>)
+  - [func (j \*Jar) DeleteSite(host string) int](<#Jar.DeleteSite>)
+  - [func (j \*Jar) EndSession() int](<#Jar.EndSession>)
+  - [func (j \*Jar) Load(r io.Reader) error](<#Jar.Load>)
+  - [func (j \*Jar) Lookup(u \*url.URL, ctx Context) []Cookie](<#Jar.Lookup>)
+  - [func (j \*Jar) Save(w io.Writer) error](<#Jar.Save>)
+  - [func (j \*Jar) SetCookieHeaders(u \*url.URL, values []string, ctx Context)](<#Jar.SetCookieHeaders>)
+  - [func (j \*Jar) SetCookieString(u \*url.URL, value string, ctx Context)](<#Jar.SetCookieString>)
+  - [func (j \*Jar) SetCookies(u \*url.URL, cookies []\*http.Cookie)](<#Jar.SetCookies>)
 - [type Options](<#Options>)
 - [type SameSite](<#SameSite>)
-  - [func \(s SameSite\) String\(\) string](<#SameSite.String>)
+  - [func (s SameSite) String() string](<#SameSite.String>)
 - [type SetCookie](<#SetCookie>)
-  - [func ParseSetCookie\(v string\) \(sc SetCookie, ok bool\)](<#ParseSetCookie>)
+  - [func ParseSetCookie(v string) (sc SetCookie, ok bool)](<#ParseSetCookie>)
 
 
 <a name="ParseCookieDate"></a>
@@ -106,7 +106,7 @@ theme=dark
 func ParseCookieDate(s string) (time.Time, bool)
 ```
 
-ParseCookieDate implements the cookie date algorithm \(RFC 6265bis 5.1.1\).
+ParseCookieDate implements the cookie date algorithm (RFC 6265bis 5.1.1).
 
 <a name="Serialize"></a>
 ## func Serialize
@@ -191,7 +191,7 @@ func New(opt *Options) *Jar
 New returns an empty Jar. opt may be nil.
 
 <a name="Jar.All"></a>
-### func \(\*Jar\) All
+### func (\*Jar) All
 
 ```go
 func (j *Jar) All() []Cookie
@@ -200,7 +200,7 @@ func (j *Jar) All() []Cookie
 All returns every stored, unexpired cookie, sorted by domain, path and name.
 
 <a name="Jar.CookieHeader"></a>
-### func \(\*Jar\) CookieHeader
+### func (\*Jar) CookieHeader
 
 ```go
 func (j *Jar) CookieHeader(u *url.URL, ctx Context) string
@@ -209,7 +209,7 @@ func (j *Jar) CookieHeader(u *url.URL, ctx Context) string
 CookieHeader returns the Cookie field value for a request to u, or "".
 
 <a name="Jar.Cookies"></a>
-### func \(\*Jar\) Cookies
+### func (\*Jar) Cookies
 
 ```go
 func (j *Jar) Cookies(u *url.URL) []*http.Cookie
@@ -218,7 +218,7 @@ func (j *Jar) Cookies(u *url.URL) []*http.Cookie
 Cookies implements http.CookieJar for a same\-site, top\-level request. net/http quotes values containing spaces or commas when it writes them, and drops nameless cookies; use CookieHeader to get the exact field.
 
 <a name="Jar.Delete"></a>
-### func \(\*Jar\) Delete
+### func (\*Jar) Delete
 
 ```go
 func (j *Jar) Delete(match func(Cookie) bool) int
@@ -227,7 +227,7 @@ func (j *Jar) Delete(match func(Cookie) bool) int
 Delete removes the cookies for which match returns true and reports how many were removed.
 
 <a name="Jar.DeleteSite"></a>
-### func \(\*Jar\) DeleteSite
+### func (\*Jar) DeleteSite
 
 ```go
 func (j *Jar) DeleteSite(host string) int
@@ -236,16 +236,16 @@ func (j *Jar) DeleteSite(host string) int
 DeleteSite removes every cookie whose domain belongs to the registrable domain of host, including partitioned cookies keyed by that site.
 
 <a name="Jar.EndSession"></a>
-### func \(\*Jar\) EndSession
+### func (\*Jar) EndSession
 
 ```go
 func (j *Jar) EndSession() int
 ```
 
-EndSession removes session \(non\-persistent\) cookies, as when the browser exits.
+EndSession removes session (non\-persistent) cookies, as when the browser exits.
 
 <a name="Jar.Load"></a>
-### func \(\*Jar\) Load
+### func (\*Jar) Load
 
 ```go
 func (j *Jar) Load(r io.Reader) error
@@ -254,16 +254,16 @@ func (j *Jar) Load(r io.Reader) error
 Load adds cookies saved by Save. Expired and malformed entries are skipped.
 
 <a name="Jar.Lookup"></a>
-### func \(\*Jar\) Lookup
+### func (\*Jar) Lookup
 
 ```go
 func (j *Jar) Lookup(u *url.URL, ctx Context) []Cookie
 ```
 
-Lookup returns the cookies to send with a request to u, in the order they belong in the Cookie header \(longest path first, then oldest\), and updates their access times.
+Lookup returns the cookies to send with a request to u, in the order they belong in the Cookie header (longest path first, then oldest), and updates their access times.
 
 <a name="Jar.Save"></a>
-### func \(\*Jar\) Save
+### func (\*Jar) Save
 
 ```go
 func (j *Jar) Save(w io.Writer) error
@@ -274,7 +274,7 @@ Save writes the persistent cookies as JSON.
 <details><summary>Example</summary>
 <p>
 
-Save writes the jar to a writer and Load restores it, so cookies can survive a restart of the program. Only persistent cookies \(those with Max\-Age or Expires\) are saved; session cookies are not.
+Save writes the jar to a writer and Load restores it, so cookies can survive a restart of the program. Only persistent cookies (those with Max\-Age or Expires) are saved; session cookies are not.
 
 ```go
 package main
@@ -314,7 +314,7 @@ lang=en
 </details>
 
 <a name="Jar.SetCookieHeaders"></a>
-### func \(\*Jar\) SetCookieHeaders
+### func (\*Jar) SetCookieHeaders
 
 ```go
 func (j *Jar) SetCookieHeaders(u *url.URL, values []string, ctx Context)
@@ -323,16 +323,16 @@ func (j *Jar) SetCookieHeaders(u *url.URL, values []string, ctx Context)
 SetCookieHeaders stores the cookies from Set\-Cookie field values received for u.
 
 <a name="Jar.SetCookieString"></a>
-### func \(\*Jar\) SetCookieString
+### func (\*Jar) SetCookieString
 
 ```go
 func (j *Jar) SetCookieString(u *url.URL, value string, ctx Context)
 ```
 
-SetCookieString stores a cookie written through a non\-HTTP API such as document.cookie \(ctx.API is forced on\).
+SetCookieString stores a cookie written through a non\-HTTP API such as document.cookie (ctx.API is forced on).
 
 <a name="Jar.SetCookies"></a>
-### func \(\*Jar\) SetCookies
+### func (\*Jar) SetCookies
 
 ```go
 func (j *Jar) SetCookies(u *url.URL, cookies []*http.Cookie)
@@ -391,7 +391,7 @@ const (
 ```
 
 <a name="SameSite.String"></a>
-### func \(SameSite\) String
+### func (SameSite) String
 
 ```go
 func (s SameSite) String() string
@@ -402,7 +402,7 @@ String returns the SameSite as readable text.
 <a name="SetCookie"></a>
 ## type SetCookie
 
-SetCookie is a parsed Set\-Cookie field value \(RFC 6265bis 5.6\). Each attribute keeps its last occurrence, as the storage model wants.
+SetCookie is a parsed Set\-Cookie field value (RFC 6265bis 5.6). Each attribute keeps its last occurrence, as the storage model wants.
 
 ```go
 type SetCookie struct {

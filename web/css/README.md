@@ -6,118 +6,118 @@
 import "git.radon.win/radon/radlib-go/web/css"
 ```
 
-Package css parses CSS following CSS Syntax Module Level 3 \(Editor's Draft, December 2026\), including CSS Nesting: blocks mix declarations and nested rules, and declarations that follow a nested rule are kept in order as NestedDeclarations rules.
+Package css parses CSS following CSS Syntax Module Level 3 (Editor's Draft, December 2026), including CSS Nesting: blocks mix declarations and nested rules, and declarations that follow a nested rule are kept in order as NestedDeclarations rules.
 
-The parser checks syntax only. It returns generic [Rule](<#Rule>) and [Declaration](<#Declaration>) values whose preludes and values are lists of component values \([Value](<#Value>): tokens, functions and simple blocks\), exactly as the specification's parsing algorithms produce them. Interpreting them \(selectors, properties, media queries, at\-rule grammars\) is left to the caller or to higher\-level packages built on this one.
+The parser checks syntax only. It returns generic [Rule](<#Rule>) and [Declaration](<#Declaration>) values whose preludes and values are lists of component values ([Value](<#Value>): tokens, functions and simple blocks), exactly as the specification's parsing algorithms produce them. Interpreting them (selectors, properties, media queries, at\-rule grammars) is left to the caller or to higher\-level packages built on this one.
 
 Entry points mirror the specification's:
 
-- [ParseStylesheet](<#ParseStylesheet>) and [ParseStylesheetBytes](<#ParseStylesheetBytes>) for whole stylesheets \(the latter applies the specification's encoding rules\);
-- [ParseRule](<#ParseRule>) for one rule, as CSSOM insertRule\(\) does;
+- [ParseStylesheet](<#ParseStylesheet>) and [ParseStylesheetBytes](<#ParseStylesheetBytes>) for whole stylesheets (the latter applies the specification's encoding rules);
+- [ParseRule](<#ParseRule>) for one rule, as CSSOM insertRule() does;
 - [ParseDeclarations](<#ParseDeclarations>) for a style attribute;
 - [ParseBlockContents](<#ParseBlockContents>) for the inside of a \{\}\-block;
 - [ParseDeclaration](<#ParseDeclaration>), [ParseComponentValue](<#ParseComponentValue>), [ParseComponentValues](<#ParseComponentValues>) and [ParseCommaList](<#ParseCommaList>) for smaller pieces;
 - [Tokenizer](<#Tokenizer>) and [Tokenize](<#Tokenize>) for raw tokens.
 
-[Serialize](<#Serialize>) turns component values back into text that parses to the same values, and [SerializeIdent](<#SerializeIdent>), [SerializeString](<#SerializeString>) and [SerializeURL](<#SerializeURL>) escape single items as CSSOM does. [ParseAnB](<#ParseAnB>) reads the An\+B microsyntax of :nth\-child\(\).
+[Serialize](<#Serialize>) turns component values back into text that parses to the same values, and [SerializeIdent](<#SerializeIdent>), [SerializeString](<#SerializeString>) and [SerializeURL](<#SerializeURL>) escape single items as CSSOM does. [ParseAnB](<#ParseAnB>) reads the An\+B microsyntax of :nth\-child().
 
 ### Values
 
-[ParseMath](<#ParseMath>) parses calc\(\) and the other math functions of CSS Values 4 \(min, max, clamp, round, mod, rem, trigonometry, pow, sqrt, hypot, log, exp, abs, sign\); [Math.Eval](<#Math.Eval>) computes them with typed arithmetic, given a [MathEnv](<#MathEnv>) for percentages, relative lengths and keywords, and [Math.Serialize](<#Math.Serialize>) gives their simplified specified form.
+[ParseMath](<#ParseMath>) parses calc() and the other math functions of CSS Values 4 (min, max, clamp, round, mod, rem, trigonometry, pow, sqrt, hypot, log, exp, abs, sign); [Math.Eval](<#Math.Eval>) computes them with typed arithmetic, given a [MathEnv](<#MathEnv>) for percentages, relative lengths and keywords, and [Math.Serialize](<#Math.Serialize>) gives their simplified specified form.
 
-[ParseColor](<#ParseColor>) parses every \<color\> of CSS Color 4 and 5: hex, named and system colors, rgb\(\), hsl\(\), hwb\(\), lab\(\), lch\(\), oklab\(\), oklch\(\), color\(\) in all predefined spaces, "none" components, color\-mix\(\), relative colors, light\-dark\(\) and contrast\-color\(\). A [ColorValue](<#ColorValue>) keeps context\-dependent forms and resolves them against a [ColorContext](<#ColorContext>); the resulting [Color](<#Color>) converts between spaces, mixes \([Mix](<#Mix>)\), maps into a gamut with the CSS gamut mapping algorithm, and implements image/color.Color. Specified and computed serializations match Chrome's, checked on 8,381 inputs.
+[ParseColor](<#ParseColor>) parses every \<color\> of CSS Color 4 and 5: hex, named and system colors, rgb(), hsl(), hwb(), lab(), lch(), oklab(), oklch(), color() in all predefined spaces, "none" components, color\-mix(), relative colors, light\-dark() and contrast\-color(). A [ColorValue](<#ColorValue>) keeps context\-dependent forms and resolves them against a [ColorContext](<#ColorContext>); the resulting [Color](<#Color>) converts between spaces, mixes ([Mix](<#Mix>)), maps into a gamut with the CSS gamut mapping algorithm, and implements image/color.Color. Specified and computed serializations match Chrome's, checked on 8,381 inputs.
 
-Rules and declarations keep byte offsets into the preprocessed source \(Pos fields\), and custom property declarations keep their original text, which CSS preserves as written.
+Rules and declarations keep byte offsets into the preprocessed source (Pos fields), and custom property declarations keep their original text, which CSS preserves as written.
 
 ### Conformance
 
-The parser passes the css\-parsing\-tests suite \(testdata/parsing\). That suite mostly follows the 2021 Candidate Recommendation; the few cases whose expected results come from algorithms the specification has since replaced are listed in the tests with the reason. Inputs of any size parse in linear time, and functions and blocks nested deeper than [MaxNesting](<#MaxNesting>) are kept as plain tokens.
+The parser passes the css\-parsing\-tests suite (testdata/parsing). That suite mostly follows the 2021 Candidate Recommendation; the few cases whose expected results come from algorithms the specification has since replaced are listed in the tests with the reason. Inputs of any size parse in linear time, and functions and blocks nested deeper than [MaxNesting](<#MaxNesting>) are kept as plain tokens.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func DecodeStylesheet\(b \[\]byte, protocolEncoding, environmentEncoding string\) \(string, \*textenc.Encoding\)](<#DecodeStylesheet>)
-- [func EscapeIdent\(s string\) string](<#EscapeIdent>)
-- [func FormatNumber\(f float64\) string](<#FormatNumber>)
-- [func IsMathFunction\(v Value\) bool](<#IsMathFunction>)
-- [func ParseAnB\(vs \[\]Value\) \(a, b int, ok bool\)](<#ParseAnB>)
-- [func ParseBlock\(block \[\]Value\) \(\[\]Declaration, \[\]\*Rule\)](<#ParseBlock>)
-- [func ParseBlockContents\(src string\) \(\[\]Declaration, \[\]\*Rule\)](<#ParseBlockContents>)
-- [func ParseCommaList\(src string\) \[\]\[\]Value](<#ParseCommaList>)
-- [func Preprocess\(s string\) string](<#Preprocess>)
-- [func Serialize\(vs \[\]Value\) string](<#Serialize>)
-- [func SerializeIdent\(s string\) string](<#SerializeIdent>)
-- [func SerializeString\(s string\) string](<#SerializeString>)
-- [func SerializeURL\(s string\) string](<#SerializeURL>)
-- [func SplitCommas\(vs \[\]Value\) \[\]\[\]Value](<#SplitCommas>)
+- [func DecodeStylesheet(b []byte, protocolEncoding, environmentEncoding string) (string, \*textenc.Encoding)](<#DecodeStylesheet>)
+- [func EscapeIdent(s string) string](<#EscapeIdent>)
+- [func FormatNumber(f float64) string](<#FormatNumber>)
+- [func IsMathFunction(v Value) bool](<#IsMathFunction>)
+- [func ParseAnB(vs []Value) (a, b int, ok bool)](<#ParseAnB>)
+- [func ParseBlock(block []Value) ([]Declaration, []\*Rule)](<#ParseBlock>)
+- [func ParseBlockContents(src string) ([]Declaration, []\*Rule)](<#ParseBlockContents>)
+- [func ParseCommaList(src string) [][]Value](<#ParseCommaList>)
+- [func Preprocess(s string) string](<#Preprocess>)
+- [func Serialize(vs []Value) string](<#Serialize>)
+- [func SerializeIdent(s string) string](<#SerializeIdent>)
+- [func SerializeString(s string) string](<#SerializeString>)
+- [func SerializeURL(s string) string](<#SerializeURL>)
+- [func SplitCommas(vs []Value) [][]Value](<#SplitCommas>)
 - [type Color](<#Color>)
-  - [func Mix\(a, b Color, t float64, space ColorSpace, hue HueInterpolation\) Color](<#Mix>)
-  - [func NewColor\(space ColorSpace, c0, c1, c2, alpha float64\) Color](<#NewColor>)
-  - [func RGB8\(r, g, b, a uint8\) Color](<#RGB8>)
-  - [func SystemColor\(name string, dark bool\) Color](<#SystemColor>)
-  - [func \(c Color\) Convert\(to ColorSpace\) Color](<#Color.Convert>)
-  - [func \(c Color\) InGamut\(space ColorSpace\) bool](<#Color.InGamut>)
-  - [func \(c Color\) Missing\(i int\) bool](<#Color.Missing>)
-  - [func \(c Color\) RGBA\(\) \(r, g, b, a uint32\)](<#Color.RGBA>)
-  - [func \(c Color\) SRGB\(\) \(r, g, b, a float64\)](<#Color.SRGB>)
-  - [func \(c Color\) String\(\) string](<#Color.String>)
-  - [func \(c Color\) ToGamut\(space ColorSpace\) Color](<#Color.ToGamut>)
+  - [func Mix(a, b Color, t float64, space ColorSpace, hue HueInterpolation) Color](<#Mix>)
+  - [func NewColor(space ColorSpace, c0, c1, c2, alpha float64) Color](<#NewColor>)
+  - [func RGB8(r, g, b, a uint8) Color](<#RGB8>)
+  - [func SystemColor(name string, dark bool) Color](<#SystemColor>)
+  - [func (c Color) Convert(to ColorSpace) Color](<#Color.Convert>)
+  - [func (c Color) InGamut(space ColorSpace) bool](<#Color.InGamut>)
+  - [func (c Color) Missing(i int) bool](<#Color.Missing>)
+  - [func (c Color) RGBA() (r, g, b, a uint32)](<#Color.RGBA>)
+  - [func (c Color) SRGB() (r, g, b, a float64)](<#Color.SRGB>)
+  - [func (c Color) String() string](<#Color.String>)
+  - [func (c Color) ToGamut(space ColorSpace) Color](<#Color.ToGamut>)
 - [type ColorContext](<#ColorContext>)
 - [type ColorSpace](<#ColorSpace>)
-  - [func ParseColorSpace\(name string\) \(ColorSpace, bool\)](<#ParseColorSpace>)
-  - [func \(s ColorSpace\) String\(\) string](<#ColorSpace.String>)
+  - [func ParseColorSpace(name string) (ColorSpace, bool)](<#ParseColorSpace>)
+  - [func (s ColorSpace) String() string](<#ColorSpace.String>)
 - [type ColorValue](<#ColorValue>)
-  - [func ParseColor\(v Value\) \(\*ColorValue, error\)](<#ParseColor>)
-  - [func ParseColorString\(s string\) \(\*ColorValue, error\)](<#ParseColorString>)
-  - [func \(cv \*ColorValue\) Absolute\(\) \(Color, bool\)](<#ColorValue.Absolute>)
-  - [func \(cv \*ColorValue\) Resolve\(ctx \*ColorContext\) Color](<#ColorValue.Resolve>)
-  - [func \(cv \*ColorValue\) String\(\) string](<#ColorValue.String>)
+  - [func ParseColor(v Value) (\*ColorValue, error)](<#ParseColor>)
+  - [func ParseColorString(s string) (\*ColorValue, error)](<#ParseColorString>)
+  - [func (cv \*ColorValue) Absolute() (Color, bool)](<#ColorValue.Absolute>)
+  - [func (cv \*ColorValue) Resolve(ctx \*ColorContext) Color](<#ColorValue.Resolve>)
+  - [func (cv \*ColorValue) String() string](<#ColorValue.String>)
 - [type Declaration](<#Declaration>)
-  - [func ParseDeclaration\(src string\) \(Declaration, error\)](<#ParseDeclaration>)
-  - [func ParseDeclarations\(src string\) \[\]Declaration](<#ParseDeclarations>)
-  - [func \(d Declaration\) IsCustomProperty\(\) bool](<#Declaration.IsCustomProperty>)
+  - [func ParseDeclaration(src string) (Declaration, error)](<#ParseDeclaration>)
+  - [func ParseDeclarations(src string) []Declaration](<#ParseDeclarations>)
+  - [func (d Declaration) IsCustomProperty() bool](<#Declaration.IsCustomProperty>)
 - [type HueInterpolation](<#HueInterpolation>)
-  - [func \(h HueInterpolation\) String\(\) string](<#HueInterpolation.String>)
+  - [func (h HueInterpolation) String() string](<#HueInterpolation.String>)
 - [type Math](<#Math>)
-  - [func ParseMath\(v Value\) \(\*Math, error\)](<#ParseMath>)
-  - [func \(m \*Math\) Eval\(env \*MathEnv\) \(Quantity, error\)](<#Math.Eval>)
-  - [func \(m \*Math\) Serialize\(\) string](<#Math.Serialize>)
-  - [func \(m \*Math\) String\(\) string](<#Math.String>)
+  - [func ParseMath(v Value) (\*Math, error)](<#ParseMath>)
+  - [func (m \*Math) Eval(env \*MathEnv) (Quantity, error)](<#Math.Eval>)
+  - [func (m \*Math) Serialize() string](<#Math.Serialize>)
+  - [func (m \*Math) String() string](<#Math.String>)
 - [type MathEnv](<#MathEnv>)
 - [type Quantity](<#Quantity>)
-  - [func \(q Quantity\) Canonical\(\) \(Quantity, bool\)](<#Quantity.Canonical>)
-  - [func \(q Quantity\) String\(\) string](<#Quantity.String>)
+  - [func (q Quantity) Canonical() (Quantity, bool)](<#Quantity.Canonical>)
+  - [func (q Quantity) String() string](<#Quantity.String>)
 - [type Rule](<#Rule>)
-  - [func ParseRule\(src string\) \(\*Rule, error\)](<#ParseRule>)
-  - [func ParseStylesheet\(src string\) \[\]\*Rule](<#ParseStylesheet>)
-  - [func ParseStylesheetBytes\(b \[\]byte, protocolEncoding, environmentEncoding string\) \(\[\]\*Rule, \*textenc.Encoding\)](<#ParseStylesheetBytes>)
+  - [func ParseRule(src string) (\*Rule, error)](<#ParseRule>)
+  - [func ParseStylesheet(src string) []\*Rule](<#ParseStylesheet>)
+  - [func ParseStylesheetBytes(b []byte, protocolEncoding, environmentEncoding string) ([]\*Rule, \*textenc.Encoding)](<#ParseStylesheetBytes>)
 - [type RuleKind](<#RuleKind>)
-  - [func \(k RuleKind\) String\(\) string](<#RuleKind.String>)
+  - [func (k RuleKind) String() string](<#RuleKind.String>)
 - [type Token](<#Token>)
-  - [func Tokenize\(s string\) \[\]Token](<#Tokenize>)
-  - [func \(t Token\) IsDelim\(c rune\) bool](<#Token.IsDelim>)
-  - [func \(t Token\) IsIdent\(name string\) bool](<#Token.IsIdent>)
-  - [func \(t Token\) String\(\) string](<#Token.String>)
+  - [func Tokenize(s string) []Token](<#Tokenize>)
+  - [func (t Token) IsDelim(c rune) bool](<#Token.IsDelim>)
+  - [func (t Token) IsIdent(name string) bool](<#Token.IsIdent>)
+  - [func (t Token) String() string](<#Token.String>)
 - [type TokenType](<#TokenType>)
-  - [func \(t TokenType\) String\(\) string](<#TokenType.String>)
+  - [func (t TokenType) String() string](<#TokenType.String>)
 - [type Tokenizer](<#Tokenizer>)
-  - [func NewTokenizer\(s string\) \*Tokenizer](<#NewTokenizer>)
-  - [func \(z \*Tokenizer\) Next\(\) Token](<#Tokenizer.Next>)
-  - [func \(z \*Tokenizer\) Source\(\) string](<#Tokenizer.Source>)
+  - [func NewTokenizer(s string) \*Tokenizer](<#NewTokenizer>)
+  - [func (z \*Tokenizer) Next() Token](<#Tokenizer.Next>)
+  - [func (z \*Tokenizer) Source() string](<#Tokenizer.Source>)
 - [type UnitKind](<#UnitKind>)
-  - [func KindOf\(unit string\) UnitKind](<#KindOf>)
+  - [func KindOf(unit string) UnitKind](<#KindOf>)
 - [type Value](<#Value>)
-  - [func ParseComponentValue\(src string\) \(Value, error\)](<#ParseComponentValue>)
-  - [func ParseComponentValues\(src string\) \[\]Value](<#ParseComponentValues>)
-  - [func TrimWhitespace\(vs \[\]Value\) \[\]Value](<#TrimWhitespace>)
-  - [func \(v Value\) IsBlock\(open TokenType\) bool](<#Value.IsBlock>)
-  - [func \(v Value\) IsFunction\(name string\) bool](<#Value.IsFunction>)
-  - [func \(v Value\) String\(\) string](<#Value.String>)
+  - [func ParseComponentValue(src string) (Value, error)](<#ParseComponentValue>)
+  - [func ParseComponentValues(src string) []Value](<#ParseComponentValues>)
+  - [func TrimWhitespace(vs []Value) []Value](<#TrimWhitespace>)
+  - [func (v Value) IsBlock(open TokenType) bool](<#Value.IsBlock>)
+  - [func (v Value) IsFunction(name string) bool](<#Value.IsFunction>)
+  - [func (v Value) String() string](<#Value.String>)
 
 
 ## Constants
@@ -175,7 +175,7 @@ var Transparent = Color{Space: SRGB, /* contains filtered or unexported fields *
 func DecodeStylesheet(b []byte, protocolEncoding, environmentEncoding string) (string, *textenc.Encoding)
 ```
 
-DecodeStylesheet decodes a stylesheet's bytes \(CSS Syntax 3.2\). A byte order mark wins; otherwise the fallback is the protocol encoding label \(such as a Content\-Type charset\), then an exact \`@charset "label";\` at the very start, then the environment encoding label \(the referring document's encoding\), then UTF\-8. Empty or unknown labels are ignored. It returns the text and the encoding used.
+DecodeStylesheet decodes a stylesheet's bytes (CSS Syntax 3.2). A byte order mark wins; otherwise the fallback is the protocol encoding label (such as a Content\-Type charset), then an exact \`@charset "label";\` at the very start, then the environment encoding label (the referring document's encoding), then UTF\-8. Empty or unknown labels are ignored. It returns the text and the encoding used.
 
 <a name="EscapeIdent"></a>
 ## func EscapeIdent
@@ -184,7 +184,7 @@ DecodeStylesheet decodes a stylesheet's bytes \(CSS Syntax 3.2\). A byte order m
 func EscapeIdent(s string) string
 ```
 
-EscapeIdent is SerializeIdent that also escapes the non\-ASCII code points that CSS Syntax 3 no longer counts as identifier code points \(U\+00A0, U\+2028 and so on\), so that the result always tokenizes back to one identifier. Use it to write CSS text that must round\-trip.
+EscapeIdent is SerializeIdent that also escapes the non\-ASCII code points that CSS Syntax 3 no longer counts as identifier code points (U\+00A0, U\+2028 and so on), so that the result always tokenizes back to one identifier. Use it to write CSS text that must round\-trip.
 
 <a name="FormatNumber"></a>
 ## func FormatNumber
@@ -193,7 +193,7 @@ EscapeIdent is SerializeIdent that also escapes the non\-ASCII code points that 
 func FormatNumber(f float64) string
 ```
 
-FormatNumber formats a number the way browsers serialize CSS numbers: six significant digits, trailing zeros dropped, and an exponent when the magnitude rounds to 1e6 or more or rounds to under 1e\-4 \("0.5", "123457", "1.23457e\+08", "1e\-07"\), like C's %.6g. Negative zero prints as "0".
+FormatNumber formats a number the way browsers serialize CSS numbers: six significant digits, trailing zeros dropped, and an exponent when the magnitude rounds to 1e6 or more or rounds to under 1e\-4 ("0.5", "123457", "1.23457e\+08", "1e\-07"), like C's %.6g. Negative zero prints as "0".
 
 <a name="IsMathFunction"></a>
 ## func IsMathFunction
@@ -202,7 +202,7 @@ FormatNumber formats a number the way browsers serialize CSS numbers: six signif
 func IsMathFunction(v Value) bool
 ```
 
-IsMathFunction reports whether v is a math function \(calc\(\) and its relatives\), whose value [ParseMath](<#ParseMath>) can compute.
+IsMathFunction reports whether v is a math function (calc() and its relatives), whose value [ParseMath](<#ParseMath>) can compute.
 
 <a name="ParseAnB"></a>
 ## func ParseAnB
@@ -211,7 +211,7 @@ IsMathFunction reports whether v is a math function \(calc\(\) and its relatives
 func ParseAnB(vs []Value) (a, b int, ok bool)
 ```
 
-ParseAnB parses the An\+B microsyntax \(CSS Syntax 6\), as used by :nth\-child\(\): "odd", "even", "3", "\-n\+2", "2n\- 1". It returns the step A and offset B, or ok false if vs is not valid An\+B. Surrounding whitespace is allowed. Values beyond the int32 range are clamped.
+ParseAnB parses the An\+B microsyntax (CSS Syntax 6), as used by :nth\-child(): "odd", "even", "3", "\-n\+2", "2n\- 1". It returns the step A and offset B, or ok false if vs is not valid An\+B. Surrounding whitespace is allowed. Values beyond the int32 range are clamped.
 
 <details><summary>Example</summary>
 <p>
@@ -258,7 +258,7 @@ ParseBlock parses already\-grouped component values, such as a rule's raw Block,
 func ParseBlockContents(src string) ([]Declaration, []*Rule)
 ```
 
-ParseBlockContents parses text as the inside of a \{\}\-block, where declarations and nested rules mix \(CSS Nesting\). It returns the leading declarations and the rules that follow, with later declarations wrapped in NestedDeclarations rules.
+ParseBlockContents parses text as the inside of a \{\}\-block, where declarations and nested rules mix (CSS Nesting). It returns the leading declarations and the rules that follow, with later declarations wrapped in NestedDeclarations rules.
 
 <a name="ParseCommaList"></a>
 ## func ParseCommaList
@@ -267,7 +267,7 @@ ParseBlockContents parses text as the inside of a \{\}\-block, where declaration
 func ParseCommaList(src string) [][]Value
 ```
 
-ParseCommaList parses text into comma\-separated groups of component values \("parse a comma\-separated list of component values"\).
+ParseCommaList parses text into comma\-separated groups of component values ("parse a comma\-separated list of component values").
 
 <a name="Preprocess"></a>
 ## func Preprocess
@@ -276,7 +276,7 @@ ParseCommaList parses text into comma\-separated groups of component values \("p
 func Preprocess(s string) string
 ```
 
-Preprocess applies the input preprocessing of CSS Syntax 3.3 to s: CR LF, CR and FF become LF, and NUL becomes U\+FFFD. Invalid UTF\-8 is replaced as the WHATWG UTF\-8 decoder would. s is returned unchanged \(without copying\) when nothing needs replacing.
+Preprocess applies the input preprocessing of CSS Syntax 3.3 to s: CR LF, CR and FF become LF, and NUL becomes U\+FFFD. Invalid UTF\-8 is replaced as the WHATWG UTF\-8 decoder would. s is returned unchanged (without copying) when nothing needs replacing.
 
 <a name="Serialize"></a>
 ## func Serialize
@@ -285,7 +285,7 @@ Preprocess applies the input preprocessing of CSS Syntax 3.3 to s: CR LF, CR and
 func Serialize(vs []Value) string
 ```
 
-Serialize returns CSS text for a list of component values that parses back to the same values \(CSS Syntax 9\): an empty comment is inserted between tokens that would otherwise run together, such as two idents.
+Serialize returns CSS text for a list of component values that parses back to the same values (CSS Syntax 9): an empty comment is inserted between tokens that would otherwise run together, such as two idents.
 
 <a name="SerializeIdent"></a>
 ## func SerializeIdent
@@ -294,7 +294,7 @@ Serialize returns CSS text for a list of component values that parses back to th
 func SerializeIdent(s string) string
 ```
 
-SerializeIdent escapes s as a CSS identifier \(CSSOM "serialize an identifier", the same as CSS.escape\(\) in browsers\). Like browsers it leaves all non\-ASCII code points unescaped, even the few that CSS Syntax no longer accepts in identifiers; [Serialize](<#Serialize>) escapes those so that its output always parses back.
+SerializeIdent escapes s as a CSS identifier (CSSOM "serialize an identifier", the same as CSS.escape() in browsers). Like browsers it leaves all non\-ASCII code points unescaped, even the few that CSS Syntax no longer accepts in identifiers; [Serialize](<#Serialize>) escapes those so that its output always parses back.
 
 <details><summary>Example</summary>
 <p>
@@ -331,7 +331,7 @@ func main() {
 func SerializeString(s string) string
 ```
 
-SerializeString quotes s as a CSS string with double quotes \(CSSOM "serialize a string"\).
+SerializeString quotes s as a CSS string with double quotes (CSSOM "serialize a string").
 
 <a name="SerializeURL"></a>
 ## func SerializeURL
@@ -340,7 +340,7 @@ SerializeString quotes s as a CSS string with double quotes \(CSSOM "serialize a
 func SerializeURL(s string) string
 ```
 
-SerializeURL returns s as url\("..."\), the CSSOM serialization of a URL.
+SerializeURL returns s as url("..."), the CSSOM serialization of a URL.
 
 <a name="SplitCommas"></a>
 ## func SplitCommas
@@ -354,9 +354,9 @@ SplitCommas splits a list of component values at its top\-level commas. The grou
 <a name="Color"></a>
 ## type Color
 
-A Color is an absolute color \(CSS Color 4\): three components in a color space plus alpha. A NaN component or alpha is missing \(written "none"\); conversions treat it as zero, and mixing takes the other color's value instead.
+A Color is an absolute color (CSS Color 4): three components in a color space plus alpha. A NaN component or alpha is missing (written "none"); conversions treat it as zero, and mixing takes the other color's value instead.
 
-Colors written in the legacy sRGB forms \(hex, named colors, rgb\(\), hsl\(\) and hwb\(\)\) serialize as rgb\(\) or rgba\(\) with 8\-bit channels, as browsers do. Every other color keeps full precision and serializes in its own space.
+Colors written in the legacy sRGB forms (hex, named colors, rgb(), hsl() and hwb()) serialize as rgb() or rgba() with 8\-bit channels, as browsers do. Every other color keeps full precision and serializes in its own space.
 
 ```go
 type Color struct {
@@ -374,7 +374,7 @@ type Color struct {
 func Mix(a, b Color, t float64, space ColorSpace, hue HueInterpolation) Color
 ```
 
-Mix interpolates between colors a and b in a color space \(CSS Color 4, 12\): t is the fraction of b, from 0 to 1. Missing components take the other color's value, alpha is premultiplied, and hue follows the given method. HSL and HWB results come back as sRGB, since those are forms of it; legacy\-ness is not kept.
+Mix interpolates between colors a and b in a color space (CSS Color 4, 12): t is the fraction of b, from 0 to 1. Missing components take the other color's value, alpha is premultiplied, and hue follows the given method. HSL and HWB results come back as sRGB, since those are forms of it; legacy\-ness is not kept.
 
 <a name="NewColor"></a>
 ### func NewColor
@@ -401,37 +401,37 @@ RGB8 returns an opaque legacy sRGB color from 8\-bit channels, the form hex colo
 func SystemColor(name string, dark bool) Color
 ```
 
-SystemColor returns the built\-in value of a system color such as "canvas" or "buttontext" \(lowercase\) for the light or dark color scheme. Unknown names give transparent black.
+SystemColor returns the built\-in value of a system color such as "canvas" or "buttontext" (lowercase) for the light or dark color scheme. Unknown names give transparent black.
 
 <a name="Color.Convert"></a>
-### func \(Color\) Convert
+### func (Color) Convert
 
 ```go
 func (c Color) Convert(to ColorSpace) Color
 ```
 
-Convert returns c in another color space. Missing components count as zero; a hue that is powerless in the result \(an achromatic color\) is missing.
+Convert returns c in another color space. Missing components count as zero; a hue that is powerless in the result (an achromatic color) is missing.
 
 <a name="Color.InGamut"></a>
-### func \(Color\) InGamut
+### func (Color) InGamut
 
 ```go
 func (c Color) InGamut(space ColorSpace) bool
 ```
 
-InGamut reports whether c lies within the gamut of an RGB space \(sRGB\-based spaces, display\-p3, a98\-rgb, prophoto\-rgb, rec2020\); other spaces have no gamut and always report true.
+InGamut reports whether c lies within the gamut of an RGB space (sRGB\-based spaces, display\-p3, a98\-rgb, prophoto\-rgb, rec2020); other spaces have no gamut and always report true.
 
 <a name="Color.Missing"></a>
-### func \(Color\) Missing
+### func (Color) Missing
 
 ```go
 func (c Color) Missing(i int) bool
 ```
 
-Missing reports whether component i \(0\-2, or 3 for alpha\) is missing.
+Missing reports whether component i (0\-2, or 3 for alpha) is missing.
 
 <a name="Color.RGBA"></a>
-### func \(Color\) RGBA
+### func (Color) RGBA
 
 ```go
 func (c Color) RGBA() (r, g, b, a uint32)
@@ -440,31 +440,31 @@ func (c Color) RGBA() (r, g, b, a uint32)
 RGBA implements image/color.Color: alpha\-premultiplied 16\-bit sRGB, gamut\-mapped.
 
 <a name="Color.SRGB"></a>
-### func \(Color\) SRGB
+### func (Color) SRGB
 
 ```go
 func (c Color) SRGB() (r, g, b, a float64)
 ```
 
-SRGB returns c as sRGB components in \[0, 1\], gamut\-mapped, with missing components as zero and straight \(not premultiplied\) alpha.
+SRGB returns c as sRGB components in [0, 1], gamut\-mapped, with missing components as zero and straight (not premultiplied) alpha.
 
 <a name="Color.String"></a>
-### func \(Color\) String
+### func (Color) String
 
 ```go
 func (c Color) String() string
 ```
 
-String serializes c as a computed color \(CSS Color 4, 15\): rgb\(\) or rgba\(\) for legacy sRGB, hsl\(\) or hwb\(\) when they keep a missing component, lab\(\), lch\(\), oklab\(\) or oklch\(\) for those spaces and color\(\) for the rest.
+String serializes c as a computed color (CSS Color 4, 15): rgb() or rgba() for legacy sRGB, hsl() or hwb() when they keep a missing component, lab(), lch(), oklab() or oklch() for those spaces and color() for the rest.
 
 <a name="Color.ToGamut"></a>
-### func \(Color\) ToGamut
+### func (Color) ToGamut
 
 ```go
 func (c Color) ToGamut(space ColorSpace) Color
 ```
 
-ToGamut maps c into the gamut of an RGB space with the CSS gamut mapping algorithm \(CSS Color 4, 13.2\): it lowers OKLCh chroma until the clipped color is within a just\-noticeable difference. The result is in space. Spaces without a gamut return c converted.
+ToGamut maps c into the gamut of an RGB space with the CSS gamut mapping algorithm (CSS Color 4, 13.2): it lowers OKLCh chroma until the clipped color is within a just\-noticeable difference. The result is in space. Spaces without a gamut return c converted.
 
 <details><summary>Example</summary>
 <p>
@@ -516,7 +516,7 @@ type ColorContext struct {
 <a name="ColorSpace"></a>
 ## type ColorSpace
 
-ColorSpace names a color space of CSS Color 4: the predefined RGB and XYZ spaces of color\(\), the Lab family, and HSL and HWB \(forms of sRGB\).
+ColorSpace names a color space of CSS Color 4: the predefined RGB and XYZ spaces of color(), the Lab family, and HSL and HWB (forms of sRGB).
 
 ```go
 type ColorSpace uint8
@@ -554,18 +554,18 @@ func ParseColorSpace(name string) (ColorSpace, bool)
 ParseColorSpace looks up a color space by its CSS name, ASCII case\-insensitively. "xyz" is an alias of "xyz\-d65".
 
 <a name="ColorSpace.String"></a>
-### func \(ColorSpace\) String
+### func (ColorSpace) String
 
 ```go
 func (s ColorSpace) String() string
 ```
 
-String returns the space's CSS name \("display\-p3", "oklch"\).
+String returns the space's CSS name ("display\-p3", "oklch").
 
 <a name="ColorValue"></a>
 ## type ColorValue
 
-A ColorValue is a parsed \<color\>, which may depend on its context: currentcolor, system colors, light\-dark\(\), and color\-mix\(\), relative colors and contrast\-color\(\) over those. Resolve computes the color.
+A ColorValue is a parsed \<color\>, which may depend on its context: currentcolor, system colors, light\-dark(), and color\-mix(), relative colors and contrast\-color() over those. Resolve computes the color.
 
 ```go
 type ColorValue struct {
@@ -580,7 +580,7 @@ type ColorValue struct {
 func ParseColor(v Value) (*ColorValue, error)
 ```
 
-ParseColor parses one component value as a \<color\>: hex colors, named and system colors, transparent, currentcolor, rgb\(\), rgba\(\), hsl\(\), hsla\(\), hwb\(\), lab\(\), lch\(\), oklab\(\), oklch\(\), color\(\) with every predefined space, color\-mix\(\), light\-dark\(\), contrast\-color\(\), and the relative color syntax \("rgb\(from red r g calc\(b \+ 20\)\)"\). Math functions may appear in components.
+ParseColor parses one component value as a \<color\>: hex colors, named and system colors, transparent, currentcolor, rgb(), rgba(), hsl(), hsla(), hwb(), lab(), lch(), oklab(), oklch(), color() with every predefined space, color\-mix(), light\-dark(), contrast\-color(), and the relative color syntax ("rgb(from red r g calc(b \+ 20))"). Math functions may appear in components.
 
 <a name="ParseColorString"></a>
 ### func ParseColorString
@@ -627,7 +627,7 @@ oklch(0.651722 0.166734 19.7511)
 </details>
 
 <a name="ColorValue.Absolute"></a>
-### func \(\*ColorValue\) Absolute
+### func (\*ColorValue) Absolute
 
 ```go
 func (cv *ColorValue) Absolute() (Color, bool)
@@ -636,22 +636,22 @@ func (cv *ColorValue) Absolute() (Color, bool)
 Absolute returns the color when it needs no context.
 
 <a name="ColorValue.Resolve"></a>
-### func \(\*ColorValue\) Resolve
+### func (\*ColorValue) Resolve
 
 ```go
 func (cv *ColorValue) Resolve(ctx *ColorContext) Color
 ```
 
-Resolve computes the color in a context \(nil means currentcolor is black, the light color scheme and the default system colors\).
+Resolve computes the color in a context (nil means currentcolor is black, the light color scheme and the default system colors).
 
 <a name="ColorValue.String"></a>
-### func \(\*ColorValue\) String
+### func (\*ColorValue) String
 
 ```go
 func (cv *ColorValue) String() string
 ```
 
-String serializes the color as specified \(CSS Color 4, 15\): named and system colors keep their keyword, functions that depend on context keep their form, and everything else serializes as its computed color.
+String serializes the color as specified (CSS Color 4, 15): named and system colors keep their keyword, functions that depend on context keep their form, and everything else serializes as its computed color.
 
 <a name="Declaration"></a>
 ## type Declaration
@@ -684,7 +684,7 @@ type Declaration struct {
 func ParseDeclaration(src string) (Declaration, error)
 ```
 
-ParseDeclaration parses a single declaration \("parse a declaration"\), as @supports conditions do. It returns ErrEmpty for blank input, ErrInvalid when no declaration could be parsed and ErrExtraInput when something follows it.
+ParseDeclaration parses a single declaration ("parse a declaration"), as @supports conditions do. It returns ErrEmpty for blank input, ErrInvalid when no declaration could be parsed and ErrExtraInput when something follows it.
 
 <a name="ParseDeclarations"></a>
 ### func ParseDeclarations
@@ -693,7 +693,7 @@ ParseDeclaration parses a single declaration \("parse a declaration"\), as @supp
 func ParseDeclarations(src string) []Declaration
 ```
 
-ParseDeclarations parses a list of declarations, such as the contents of an HTML style attribute \("parse a list of declarations"\). At\-rules and invalid declarations are skipped.
+ParseDeclarations parses a list of declarations, such as the contents of an HTML style attribute ("parse a list of declarations"). At\-rules and invalid declarations are skipped.
 
 <details><summary>Example</summary>
 <p>
@@ -728,7 +728,7 @@ width: calc(100% - 2px)
 </details>
 
 <a name="Declaration.IsCustomProperty"></a>
-### func \(Declaration\) IsCustomProperty
+### func (Declaration) IsCustomProperty
 
 ```go
 func (d Declaration) IsCustomProperty() bool
@@ -739,7 +739,7 @@ IsCustomProperty reports whether d declares a custom property: its name starts w
 <a name="HueInterpolation"></a>
 ## type HueInterpolation
 
-HueInterpolation is a hue interpolation method of color\-mix\(\) and gradients \(CSS Color 4, 12.4\).
+HueInterpolation is a hue interpolation method of color\-mix() and gradients (CSS Color 4, 12.4).
 
 ```go
 type HueInterpolation uint8
@@ -757,7 +757,7 @@ const (
 ```
 
 <a name="HueInterpolation.String"></a>
-### func \(HueInterpolation\) String
+### func (HueInterpolation) String
 
 ```go
 func (h HueInterpolation) String() string
@@ -768,7 +768,7 @@ String returns the CSS keyword, such as "shorter".
 <a name="Math"></a>
 ## type Math
 
-A Math is a parsed math function such as calc\(\), min\(\) or round\(\).
+A Math is a parsed math function such as calc(), min() or round().
 
 ```go
 type Math struct {
@@ -825,25 +825,25 @@ func main() {
 </details>
 
 <a name="Math.Eval"></a>
-### func \(\*Math\) Eval
+### func (\*Math) Eval
 
 ```go
 func (m *Math) Eval(env *MathEnv) (Quantity, error)
 ```
 
-Eval computes the value of m. The result is in a canonical unit \(px, deg, s, hz, dppx, fr, % or a plain number\). It fails with [ErrUnresolved](<#ErrMathSyntax>) when m needs context env does not give, and with [ErrMathType](<#ErrMathSyntax>) when its types do not combine.
+Eval computes the value of m. The result is in a canonical unit (px, deg, s, hz, dppx, fr, % or a plain number). It fails with [ErrUnresolved](<#ErrMathSyntax>) when m needs context env does not give, and with [ErrMathType](<#ErrMathSyntax>) when its types do not combine.
 
 <a name="Math.Serialize"></a>
-### func \(\*Math\) Serialize
+### func (\*Math) Serialize
 
 ```go
 func (m *Math) Serialize() string
 ```
 
-Serialize returns the specified form of m \(CSS Values 10.12\): the calculation simplified \(constants folded, like units combined, and operands sorted: numbers, percentages, dimensions by unit, then the rest\) and wrapped in calc\(\) unless it is a single math function.
+Serialize returns the specified form of m (CSS Values 10.12): the calculation simplified (constants folded, like units combined, and operands sorted: numbers, percentages, dimensions by unit, then the rest) and wrapped in calc() unless it is a single math function.
 
 <a name="Math.String"></a>
-### func \(\*Math\) String
+### func (\*Math) String
 
 ```go
 func (m *Math) String() string
@@ -875,7 +875,7 @@ type MathEnv struct {
 <a name="Quantity"></a>
 ## type Quantity
 
-A Quantity is a CSS numeric value: a number \(Unit ""\), a percentage \(Unit "%"\) or a dimension with its unit in lowercase \("px", "deg"\).
+A Quantity is a CSS numeric value: a number (Unit ""), a percentage (Unit "%") or a dimension with its unit in lowercase ("px", "deg").
 
 ```go
 type Quantity struct {
@@ -885,16 +885,16 @@ type Quantity struct {
 ```
 
 <a name="Quantity.Canonical"></a>
-### func \(Quantity\) Canonical
+### func (Quantity) Canonical
 
 ```go
 func (q Quantity) Canonical() (Quantity, bool)
 ```
 
-Canonical converts q to its kind's canonical unit \(px, deg, s, hz, dppx\) when that needs no context. It reports false for relative lengths and unknown units.
+Canonical converts q to its kind's canonical unit (px, deg, s, hz, dppx) when that needs no context. It reports false for relative lengths and unknown units.
 
 <a name="Quantity.String"></a>
-### func \(Quantity\) String
+### func (Quantity) String
 
 ```go
 func (q Quantity) String() string
@@ -905,7 +905,7 @@ String serializes q as CSSOM does: "10px", "50%", "1.5".
 <a name="Rule"></a>
 ## type Rule
 
-A Rule is a parsed CSS rule \(CSS Syntax 5.1\). The parser checks only syntax: it keeps unknown at\-rules, unknown properties and preludes that are not valid selectors, leaving their interpretation to the caller.
+A Rule is a parsed CSS rule (CSS Syntax 5.1). The parser checks only syntax: it keeps unknown at\-rules, unknown properties and preludes that are not valid selectors, leaving their interpretation to the caller.
 
 ```go
 type Rule struct {
@@ -936,7 +936,7 @@ type Rule struct {
 func ParseRule(src string) (*Rule, error)
 ```
 
-ParseRule parses a single rule \("parse a rule"\), as insertRule\(\) does. It returns [ErrEmpty](<#ErrEmpty>) for blank input, [ErrInvalid](<#ErrEmpty>) when no rule could be parsed and [ErrExtraInput](<#ErrEmpty>) when something follows the rule.
+ParseRule parses a single rule ("parse a rule"), as insertRule() does. It returns [ErrEmpty](<#ErrEmpty>) for blank input, [ErrInvalid](<#ErrEmpty>) when no rule could be parsed and [ErrExtraInput](<#ErrEmpty>) when something follows the rule.
 
 <a name="ParseStylesheet"></a>
 ### func ParseStylesheet
@@ -945,7 +945,7 @@ ParseRule parses a single rule \("parse a rule"\), as insertRule\(\) does. It re
 func ParseStylesheet(src string) []*Rule
 ```
 
-ParseStylesheet parses a stylesheet from text \("parse a stylesheet", CSS Syntax 5.4.3\). It never fails: invalid parts are dropped as the specification's error recovery requires.
+ParseStylesheet parses a stylesheet from text ("parse a stylesheet", CSS Syntax 5.4.3). It never fails: invalid parts are dropped as the specification's error recovery requires.
 
 <details><summary>Example</summary>
 <p>
@@ -1033,7 +1033,7 @@ const (
 ```
 
 <a name="RuleKind.String"></a>
-### func \(RuleKind\) String
+### func (RuleKind) String
 
 ```go
 func (k RuleKind) String() string
@@ -1088,7 +1088,7 @@ type Token struct {
 func Tokenize(s string) []Token
 ```
 
-Tokenize returns all tokens of s \(without the final EOF\).
+Tokenize returns all tokens of s (without the final EOF).
 
 <details><summary>Example</summary>
 <p>
@@ -1128,7 +1128,7 @@ dimension "10px"
 </details>
 
 <a name="Token.IsDelim"></a>
-### func \(Token\) IsDelim
+### func (Token) IsDelim
 
 ```go
 func (t Token) IsDelim(c rune) bool
@@ -1137,7 +1137,7 @@ func (t Token) IsDelim(c rune) bool
 IsDelim reports whether t is the Delim token c.
 
 <a name="Token.IsIdent"></a>
-### func \(Token\) IsIdent
+### func (Token) IsIdent
 
 ```go
 func (t Token) IsIdent(name string) bool
@@ -1146,13 +1146,13 @@ func (t Token) IsIdent(name string) bool
 IsIdent reports whether t is an Ident whose value is an ASCII case\-insensitive match for name.
 
 <a name="Token.String"></a>
-### func \(Token\) String
+### func (Token) String
 
 ```go
 func (t Token) String() string
 ```
 
-String returns the CSS text of t alone; an opening token gives just its bracket \("\{", "\(", "\["\) or "name\(" for a function token.
+String returns the CSS text of t alone; an opening token gives just its bracket ("\{", "(", "[") or "name(" for a function token.
 
 <a name="TokenType"></a>
 ## type TokenType
@@ -1197,13 +1197,13 @@ const (
 ```
 
 <a name="TokenType.String"></a>
-### func \(TokenType\) String
+### func (TokenType) String
 
 ```go
 func (t TokenType) String() string
 ```
 
-String returns the token type's name as the CSS Syntax specification writes it, without angle brackets \("ident", "at\-keyword", "\{"\).
+String returns the token type's name as the CSS Syntax specification writes it, without angle brackets ("ident", "at\-keyword", "\{").
 
 <a name="Tokenizer"></a>
 ## type Tokenizer
@@ -1228,10 +1228,10 @@ type Tokenizer struct {
 func NewTokenizer(s string) *Tokenizer
 ```
 
-NewTokenizer returns a tokenizer for s. The text is preprocessed first \(CSS Syntax 3.3\): CR, FF and CR LF become LF, and NUL, surrogates and invalid UTF\-8 become U\+FFFD.
+NewTokenizer returns a tokenizer for s. The text is preprocessed first (CSS Syntax 3.3): CR, FF and CR LF become LF, and NUL, surrogates and invalid UTF\-8 become U\+FFFD.
 
 <a name="Tokenizer.Next"></a>
-### func \(\*Tokenizer\) Next
+### func (\*Tokenizer) Next
 
 ```go
 func (z *Tokenizer) Next() Token
@@ -1240,7 +1240,7 @@ func (z *Tokenizer) Next() Token
 Next returns the next token; at the end of input it returns a token of type EOF.
 
 <a name="Tokenizer.Source"></a>
-### func \(\*Tokenizer\) Source
+### func (\*Tokenizer) Source
 
 ```go
 func (z *Tokenizer) Source() string
@@ -1257,7 +1257,7 @@ UnitKind classifies units by the quantity they measure.
 type UnitKind uint8
 ```
 
-<a name="UnknownUnit"></a>Unit kinds. Relative lengths \(em, vw, ...\) are LengthUnit too; they need context to convert to px.
+<a name="UnknownUnit"></a>Unit kinds. Relative lengths (em, vw, ...) are LengthUnit too; they need context to convert to px.
 
 ```go
 const (
@@ -1303,7 +1303,7 @@ type Value struct {
 func ParseComponentValue(src string) (Value, error)
 ```
 
-ParseComponentValue parses exactly one component value, surrounded by optional whitespace \("parse a component value"\). It returns ErrEmpty for blank input and ErrExtraInput when more than one value follows.
+ParseComponentValue parses exactly one component value, surrounded by optional whitespace ("parse a component value"). It returns ErrEmpty for blank input and ErrExtraInput when more than one value follows.
 
 <a name="ParseComponentValues"></a>
 ### func ParseComponentValues
@@ -1312,7 +1312,7 @@ ParseComponentValue parses exactly one component value, surrounded by optional w
 func ParseComponentValues(src string) []Value
 ```
 
-ParseComponentValues parses text into a list of component values \("parse a list of component values"\), as for a selector, a media query list or a presentational attribute.
+ParseComponentValues parses text into a list of component values ("parse a list of component values"), as for a selector, a media query list or a presentational attribute.
 
 <a name="TrimWhitespace"></a>
 ### func TrimWhitespace
@@ -1324,16 +1324,16 @@ func TrimWhitespace(vs []Value) []Value
 TrimWhitespace returns vs without leading and trailing whitespace tokens.
 
 <a name="Value.IsBlock"></a>
-### func \(Value\) IsBlock
+### func (Value) IsBlock
 
 ```go
 func (v Value) IsBlock(open TokenType) bool
 ```
 
-IsBlock reports whether v is a simple block opened by the given token type \([LeftBrace](<#EOF>), [LeftBracket](<#EOF>) or [LeftParen](<#EOF>)\).
+IsBlock reports whether v is a simple block opened by the given token type ([LeftBrace](<#EOF>), [LeftBracket](<#EOF>) or [LeftParen](<#EOF>)).
 
 <a name="Value.IsFunction"></a>
-### func \(Value\) IsFunction
+### func (Value) IsFunction
 
 ```go
 func (v Value) IsFunction(name string) bool
@@ -1342,7 +1342,7 @@ func (v Value) IsFunction(name string) bool
 IsFunction reports whether v is a function whose name is an ASCII case\-insensitive match for name.
 
 <a name="Value.String"></a>
-### func \(Value\) String
+### func (Value) String
 
 ```go
 func (v Value) String() string

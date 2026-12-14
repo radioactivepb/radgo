@@ -8,16 +8,16 @@ import "git.radon.win/radon/radlib-go/doc/pdf"
 
 Package pdf reads and writes PDF files. It reads their objects, pages, metadata and text, and writes new documents with text, vector graphics, images, links and outlines.
 
-Use it to pull text, metadata, page geometry or raw page content out of existing PDFs \(including encrypted and damaged ones\), or to generate new PDFs from Go. Do not use it to:
+Use it to pull text, metadata, page geometry or raw page content out of existing PDFs (including encrypted and damaged ones), or to generate new PDFs from Go. Do not use it to:
 
 - render pages to pixels: there is no rasterizer yet; run an external renderer such as pdftoppm.
-- get vector geometry \(paths, colours\) out of pages: there is no public interpreter. Decode the page with Page.Contents, split it with ParseContent and interpret the operators yourself.
-- decode embedded images: Reader.ReadStream stops at DCT, JPX and JBIG2 \(ErrImageFilter\); take Reader.RawStream and decode it with image/jpeg or another decoder.
+- get vector geometry (paths, colours) out of pages: there is no public interpreter. Decode the page with Page.Contents, split it with ParseContent and interpret the operators yourself.
+- decode embedded images: Reader.ReadStream stops at DCT, JPX and JBIG2 (ErrImageFilter); take Reader.RawStream and decode it with image/jpeg or another decoder.
 - edit or append to an existing file: Writer only writes new documents.
 
 ### Quick start
 
-OpenFile \(or Open, for any io.ReaderAt\) reads the cross\-reference data and returns a Reader; objects are loaded lazily and cached. A Reader is safe for concurrent use, so pages can be processed in parallel.
+OpenFile (or Open, for any io.ReaderAt) reads the cross\-reference data and returns a Reader; objects are loaded lazily and cached. A Reader is safe for concurrent use, so pages can be processed in parallel.
 
 ```
 r, err := pdf.OpenFile("report.pdf", nil) // or &pdf.Options{Password: "..."}
@@ -44,11 +44,11 @@ The package Example runs this code on a test file. ExamplePage\_Contents and Exa
 
 ### Units and coordinates
 
-Reading uses two coordinate systems. Page boxes \(Page.MediaBox, Page.CropBox, Rect, Reader.RectOf\) and content streams are in PDF user space: units of 1/72 inch times Page.UserUnit, with y growing upwards from the bottom\-left corner. Char boxes are in display space: points from the top\-left corner of the visible page after /Rotate, with y growing downwards. The Writer's Canvas also uses top\-left points with y down. Angles \(Canvas.Rotate\) are in radians.
+Reading uses two coordinate systems. Page boxes (Page.MediaBox, Page.CropBox, Rect, Reader.RectOf) and content streams are in PDF user space: units of 1/72 inch times Page.UserUnit, with y growing upwards from the bottom\-left corner. Char boxes are in display space: points from the top\-left corner of the visible page after /Rotate, with y growing downwards. The Writer's Canvas also uses top\-left points with y down. Angles (Canvas.Rotate) are in radians.
 
 ### Ownership
 
-Objects returned by a Reader \(Resolve, Object, Trailer, Catalog, Info, Page.Dict, Page.Resources, Stream.Dict\) are shared with its cache and with other callers: treat them as read\-only. Byte slices from ReadStream, RawStream and Page.Contents are the caller's, except for streams held in memory \(inline images from ParseContent\), whose data may be returned as is.
+Objects returned by a Reader (Resolve, Object, Trailer, Catalog, Info, Page.Dict, Page.Resources, Stream.Dict) are shared with its cache and with other callers: treat them as read\-only. Byte slices from ReadStream, RawStream and Page.Contents are the caller's, except for streams held in memory (inline images from ParseContent), whose data may be returned as is.
 
 ### Objects
 
@@ -56,15 +56,15 @@ PDF objects are plain Go values: nil, bool, int64, float64, Name, String, Array,
 
 ### What it reads
 
-- Cross\-reference tables and streams, object streams, hybrid files and incremental updates. Files with broken or missing cross\-reference data are repaired by scanning for objects, as other viewers do \(Reader.Repaired\).
-- Encryption with the standard security handler: RC4 40 to 128 bit, AES\-128 and AES\-256 \(revisions 2 to 6\), with the user or owner password. Public\-key security is not supported.
-- Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF predictors. CCITTFaxDecode is not implemented \(\*UnsupportedFilterError\). DCT \(JPEG\), JPX and JBIG2 streams are images; ReadStream reports them with ErrImageFilter.
-- Page trees with inherited attributes \(Resources, MediaBox, CropBox and Rotate\), page boxes, rotation and UserUnit; annotation appearances \(for Page.Chars and Page.Text\).
-- Fonts for text: simple fonts with standard, built\-in or custom encodings and the Adobe Glyph List, Type 0 fonts with Identity and embedded CMaps, the predefined CJK CMaps \(decoded through their byte encodings\), ToUnicode CMaps and /ActualText.
+- Cross\-reference tables and streams, object streams, hybrid files and incremental updates. Files with broken or missing cross\-reference data are repaired by scanning for objects, as other viewers do (Reader.Repaired).
+- Encryption with the standard security handler: RC4 40 to 128 bit, AES\-128 and AES\-256 (revisions 2 to 6), with the user or owner password. Public\-key security is not supported.
+- Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF predictors. CCITTFaxDecode is not implemented (\*UnsupportedFilterError). DCT (JPEG), JPX and JBIG2 streams are images; ReadStream reports them with ErrImageFilter.
+- Page trees with inherited attributes (Resources, MediaBox, CropBox and Rotate), page boxes, rotation and UserUnit; annotation appearances (for Page.Chars and Page.Text).
+- Fonts for text: simple fonts with standard, built\-in or custom encodings and the Adobe Glyph List, Type 0 fonts with Identity and embedded CMaps, the predefined CJK CMaps (decoded through their byte encodings), ToUnicode CMaps and /ActualText.
 
 ### Text
 
-Page.Chars returns every character with its box, font and size, in the order the page draws them. Page.Text and LayoutText put characters into reading order: words, lines \(right\-to\-left scripts converted to logical order\), then blocks found by cutting the page at wide gaps, which separates columns and paragraphs. Ligatures are expanded, words broken with a hyphen at a line end are joined, and characters drawn twice in the same place \(fake bold\) are kept once. The result is close to poppler's pdftotext.
+Page.Chars returns every character with its box, font and size, in the order the page draws them. Page.Text and LayoutText put characters into reading order: words, lines (right\-to\-left scripts converted to logical order), then blocks found by cutting the page at wide gaps, which separates columns and paragraphs. Ligatures are expanded, words broken with a hyphen at a line end are joined, and characters drawn twice in the same place (fake bold) are kept once. The result is close to poppler's pdftotext.
 
 ### Writing
 
@@ -78,23 +78,23 @@ page.Text(font, 12, 72, 72, "Hello")
 err = w.Close()
 ```
 
-A Canvas draws paths \(MoveTo, LineTo, CurveTo, Rect, RoundedRect, Ellipse, then Fill, Stroke or Clip\) in any color.Color, with alpha, line styles and transforms bracketed by Save and Restore. DrawImage draws images added with Writer.Image \(pixels, compressed losslessly, with alpha\) or Writer.JPEG \(the file as is\). Link and LinkTo make areas link to a URI or to a Dest in the document, and Writer.AddOutline builds the bookmark tree viewers show beside the pages.
+A Canvas draws paths (MoveTo, LineTo, CurveTo, Rect, RoundedRect, Ellipse, then Fill, Stroke or Clip) in any color.Color, with alpha, line styles and transforms bracketed by Save and Restore. DrawImage draws images added with Writer.Image (pixels, compressed losslessly, with alpha) or Writer.JPEG (the file as is). Link and LinkTo make areas link to a URI or to a Dest in the document, and Writer.AddOutline builds the bookmark tree viewers show beside the pages.
 
-Text uses either the 12 standard Latin fonts, which viewers supply \(Windows\-1252 characters only\), or TrueType and OpenType fonts \(CFF included\), which are embedded as subsets holding only the glyphs drawn, with a ToUnicode map so the text can be searched and copied. Canvas.Text maps characters through the font with kerning; for complex scripts and ligatures, shape with font/shape and draw with Canvas.Glyphs and ShapedGlyphs. Font.Width, Ascent, Descent and LineHeight measure text for layout.
+Text uses either the 12 standard Latin fonts, which viewers supply (Windows\-1252 characters only), or TrueType and OpenType fonts (CFF included), which are embedded as subsets holding only the glyphs drawn, with a ToUnicode map so the text can be searched and copied. Canvas.Text maps characters through the font with kerning; for complex scripts and ligatures, shape with font/shape and draw with Canvas.Glyphs and ShapedGlyphs. Font.Width, Ascent, Descent and LineHeight measure text for layout.
 
-Pages stay open until Close, so a table of contents or page\-count footers can be drawn last; Canvas.Finish writes a page out early in long documents. Not written \(yet\): encryption, forms, tagged PDF and PDF/A conformance \(an XMP packet can be supplied in WriterOptions\).
+Pages stay open until Close, so a table of contents or page\-count footers can be drawn last; Canvas.Finish writes a page out early in long documents. Not written (yet): encryption, forms, tagged PDF and PDF/A conformance (an XMP packet can be supplied in WriterOptions).
 
 ### Hostile files
 
-Malformed input gives an error or a best\-effort result, never a panic. Nesting depth, operator counts, reference chains and form recursion are bounded, and so is decoding: each stream and each page's total by Options.MaxStreamSize, and what one pass over the whole document decodes by Options.MaxDecodeTotal \(pages and streams read again are not charged again, so long\-lived Readers do not run out\). Content left out for these limits or the operator and nesting caps, whether a page's content streams or the form XObjects and Type 3 glyph procedures it draws, is reported: Page.Contents, Chars and Text return what they read with an error wrapping ErrTooLarge \(or ErrDecodeBudget, which wraps it\).
+Malformed input gives an error or a best\-effort result, never a panic. Nesting depth, operator counts, reference chains and form recursion are bounded, and so is decoding: each stream and each page's total by Options.MaxStreamSize, and what one pass over the whole document decodes by Options.MaxDecodeTotal (pages and streams read again are not charged again, so long\-lived Readers do not run out). Content left out for these limits or the operator and nesting caps, whether a page's content streams or the form XObjects and Type 3 glyph procedures it draws, is reported: Page.Contents, Chars and Text return what they read with an error wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it).
 
 ### Third\\\-party data
 
-The encoding, glyph list and standard\-font width tables derive from pdf.js \(Apache\-2.0\), the Adobe Core 14 AFM files \(MustRead notice\) and the Adobe Glyph List \(BSD\-3\-Clause\). Their notices are in the NOTICE file at the repository root; keep it with binaries that include this package.
+The encoding, glyph list and standard\-font width tables derive from pdf.js (Apache\-2.0), the Adobe Core 14 AFM files (MustRead notice) and the Adobe Glyph List (BSD\-3\-Clause). Their notices are in the NOTICE file at the repository root; keep it with binaries that include this package.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -149,139 +149,139 @@ Quarterly report
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Format\(o Object\) string](<#Format>)
-- [func Int\(o Object\) \(int64, bool\)](<#Int>)
-- [func LayoutText\(chars \[\]Char\) string](<#LayoutText>)
-- [func Num\(o Object\) \(float64, bool\)](<#Num>)
-- [func TextString\(o Object\) string](<#TextString>)
+- [func Format(o Object) string](<#Format>)
+- [func Int(o Object) (int64, bool)](<#Int>)
+- [func LayoutText(chars []Char) string](<#LayoutText>)
+- [func Num(o Object) (float64, bool)](<#Num>)
+- [func TextString(o Object) string](<#TextString>)
 - [type Array](<#Array>)
 - [type Canvas](<#Canvas>)
-  - [func \(c \*Canvas\) Clip\(\)](<#Canvas.Clip>)
-  - [func \(c \*Canvas\) ClipEvenOdd\(\)](<#Canvas.ClipEvenOdd>)
-  - [func \(c \*Canvas\) ClosePath\(\)](<#Canvas.ClosePath>)
-  - [func \(c \*Canvas\) CurveTo\(x1, y1, x2, y2, x3, y3 float64\)](<#Canvas.CurveTo>)
-  - [func \(c \*Canvas\) DrawImage\(img \*Image, x, y, w, h float64\)](<#Canvas.DrawImage>)
-  - [func \(c \*Canvas\) Ellipse\(cx, cy, rx, ry float64\)](<#Canvas.Ellipse>)
-  - [func \(c \*Canvas\) Fill\(\)](<#Canvas.Fill>)
-  - [func \(c \*Canvas\) FillEvenOdd\(\)](<#Canvas.FillEvenOdd>)
-  - [func \(c \*Canvas\) FillStroke\(\)](<#Canvas.FillStroke>)
-  - [func \(c \*Canvas\) Finish\(\)](<#Canvas.Finish>)
-  - [func \(c \*Canvas\) Glyphs\(f \*Font, size, x, y float64, glyphs \[\]Glyph\) float64](<#Canvas.Glyphs>)
-  - [func \(c \*Canvas\) LineTo\(x, y float64\)](<#Canvas.LineTo>)
-  - [func \(c \*Canvas\) Link\(x, y, w, h float64, uri string\)](<#Canvas.Link>)
-  - [func \(c \*Canvas\) LinkTo\(x, y, w, h float64, dest Dest\)](<#Canvas.LinkTo>)
-  - [func \(c \*Canvas\) MoveTo\(x, y float64\)](<#Canvas.MoveTo>)
-  - [func \(c \*Canvas\) PageIndex\(\) int](<#Canvas.PageIndex>)
-  - [func \(c \*Canvas\) Rect\(x, y, w, h float64\)](<#Canvas.Rect>)
-  - [func \(c \*Canvas\) Restore\(\)](<#Canvas.Restore>)
-  - [func \(c \*Canvas\) Rotate\(rad float64\)](<#Canvas.Rotate>)
-  - [func \(c \*Canvas\) RoundedRect\(x, y, w, h, r float64\)](<#Canvas.RoundedRect>)
-  - [func \(c \*Canvas\) Save\(\)](<#Canvas.Save>)
-  - [func \(c \*Canvas\) Scale\(sx, sy float64\)](<#Canvas.Scale>)
-  - [func \(c \*Canvas\) SetDash\(phase float64, pattern ...float64\)](<#Canvas.SetDash>)
-  - [func \(c \*Canvas\) SetFillColor\(col color.Color\)](<#Canvas.SetFillColor>)
-  - [func \(c \*Canvas\) SetLineCap\(cap LineCap\)](<#Canvas.SetLineCap>)
-  - [func \(c \*Canvas\) SetLineJoin\(j LineJoin\)](<#Canvas.SetLineJoin>)
-  - [func \(c \*Canvas\) SetLineWidth\(w float64\)](<#Canvas.SetLineWidth>)
-  - [func \(c \*Canvas\) SetMiterLimit\(m float64\)](<#Canvas.SetMiterLimit>)
-  - [func \(c \*Canvas\) SetStrokeColor\(col color.Color\)](<#Canvas.SetStrokeColor>)
-  - [func \(c \*Canvas\) Size\(\) Size](<#Canvas.Size>)
-  - [func \(c \*Canvas\) Stroke\(\)](<#Canvas.Stroke>)
-  - [func \(c \*Canvas\) Text\(f \*Font, size, x, y float64, s string\) float64](<#Canvas.Text>)
-  - [func \(c \*Canvas\) Transform\(m Matrix\)](<#Canvas.Transform>)
-  - [func \(c \*Canvas\) Translate\(x, y float64\)](<#Canvas.Translate>)
+  - [func (c \*Canvas) Clip()](<#Canvas.Clip>)
+  - [func (c \*Canvas) ClipEvenOdd()](<#Canvas.ClipEvenOdd>)
+  - [func (c \*Canvas) ClosePath()](<#Canvas.ClosePath>)
+  - [func (c \*Canvas) CurveTo(x1, y1, x2, y2, x3, y3 float64)](<#Canvas.CurveTo>)
+  - [func (c \*Canvas) DrawImage(img \*Image, x, y, w, h float64)](<#Canvas.DrawImage>)
+  - [func (c \*Canvas) Ellipse(cx, cy, rx, ry float64)](<#Canvas.Ellipse>)
+  - [func (c \*Canvas) Fill()](<#Canvas.Fill>)
+  - [func (c \*Canvas) FillEvenOdd()](<#Canvas.FillEvenOdd>)
+  - [func (c \*Canvas) FillStroke()](<#Canvas.FillStroke>)
+  - [func (c \*Canvas) Finish()](<#Canvas.Finish>)
+  - [func (c \*Canvas) Glyphs(f \*Font, size, x, y float64, glyphs []Glyph) float64](<#Canvas.Glyphs>)
+  - [func (c \*Canvas) LineTo(x, y float64)](<#Canvas.LineTo>)
+  - [func (c \*Canvas) Link(x, y, w, h float64, uri string)](<#Canvas.Link>)
+  - [func (c \*Canvas) LinkTo(x, y, w, h float64, dest Dest)](<#Canvas.LinkTo>)
+  - [func (c \*Canvas) MoveTo(x, y float64)](<#Canvas.MoveTo>)
+  - [func (c \*Canvas) PageIndex() int](<#Canvas.PageIndex>)
+  - [func (c \*Canvas) Rect(x, y, w, h float64)](<#Canvas.Rect>)
+  - [func (c \*Canvas) Restore()](<#Canvas.Restore>)
+  - [func (c \*Canvas) Rotate(rad float64)](<#Canvas.Rotate>)
+  - [func (c \*Canvas) RoundedRect(x, y, w, h, r float64)](<#Canvas.RoundedRect>)
+  - [func (c \*Canvas) Save()](<#Canvas.Save>)
+  - [func (c \*Canvas) Scale(sx, sy float64)](<#Canvas.Scale>)
+  - [func (c \*Canvas) SetDash(phase float64, pattern ...float64)](<#Canvas.SetDash>)
+  - [func (c \*Canvas) SetFillColor(col color.Color)](<#Canvas.SetFillColor>)
+  - [func (c \*Canvas) SetLineCap(cap LineCap)](<#Canvas.SetLineCap>)
+  - [func (c \*Canvas) SetLineJoin(j LineJoin)](<#Canvas.SetLineJoin>)
+  - [func (c \*Canvas) SetLineWidth(w float64)](<#Canvas.SetLineWidth>)
+  - [func (c \*Canvas) SetMiterLimit(m float64)](<#Canvas.SetMiterLimit>)
+  - [func (c \*Canvas) SetStrokeColor(col color.Color)](<#Canvas.SetStrokeColor>)
+  - [func (c \*Canvas) Size() Size](<#Canvas.Size>)
+  - [func (c \*Canvas) Stroke()](<#Canvas.Stroke>)
+  - [func (c \*Canvas) Text(f \*Font, size, x, y float64, s string) float64](<#Canvas.Text>)
+  - [func (c \*Canvas) Transform(m Matrix)](<#Canvas.Transform>)
+  - [func (c \*Canvas) Translate(x, y float64)](<#Canvas.Translate>)
 - [type Char](<#Char>)
 - [type Dest](<#Dest>)
 - [type Dict](<#Dict>)
-  - [func \(d Dict\) Type\(\) Name](<#Dict.Type>)
+  - [func (d Dict) Type() Name](<#Dict.Type>)
 - [type Font](<#Font>)
-  - [func \(f \*Font\) Ascent\(size float64\) float64](<#Font.Ascent>)
-  - [func \(f \*Font\) Descent\(size float64\) float64](<#Font.Descent>)
-  - [func \(f \*Font\) LineHeight\(size float64\) float64](<#Font.LineHeight>)
-  - [func \(f \*Font\) Standard\(\) bool](<#Font.Standard>)
-  - [func \(f \*Font\) Width\(s string, size float64\) float64](<#Font.Width>)
+  - [func (f \*Font) Ascent(size float64) float64](<#Font.Ascent>)
+  - [func (f \*Font) Descent(size float64) float64](<#Font.Descent>)
+  - [func (f \*Font) LineHeight(size float64) float64](<#Font.LineHeight>)
+  - [func (f \*Font) Standard() bool](<#Font.Standard>)
+  - [func (f \*Font) Width(s string, size float64) float64](<#Font.Width>)
 - [type Glyph](<#Glyph>)
-  - [func ShapedGlyphs\(text string, gs \[\]shape.Glyph\) \[\]Glyph](<#ShapedGlyphs>)
+  - [func ShapedGlyphs(text string, gs []shape.Glyph) []Glyph](<#ShapedGlyphs>)
 - [type Image](<#Image>)
-  - [func \(m \*Image\) Height\(\) int](<#Image.Height>)
-  - [func \(m \*Image\) Width\(\) int](<#Image.Width>)
+  - [func (m \*Image) Height() int](<#Image.Height>)
+  - [func (m \*Image) Width() int](<#Image.Width>)
 - [type Info](<#Info>)
 - [type LineCap](<#LineCap>)
 - [type LineJoin](<#LineJoin>)
 - [type Matrix](<#Matrix>)
-  - [func \(m Matrix\) Apply\(x, y float64\) \(float64, float64\)](<#Matrix.Apply>)
-  - [func \(m Matrix\) ApplyVector\(x, y float64\) \(float64, float64\)](<#Matrix.ApplyVector>)
-  - [func \(m Matrix\) Invert\(\) Matrix](<#Matrix.Invert>)
-  - [func \(m Matrix\) Mul\(n Matrix\) Matrix](<#Matrix.Mul>)
+  - [func (m Matrix) Apply(x, y float64) (float64, float64)](<#Matrix.Apply>)
+  - [func (m Matrix) ApplyVector(x, y float64) (float64, float64)](<#Matrix.ApplyVector>)
+  - [func (m Matrix) Invert() Matrix](<#Matrix.Invert>)
+  - [func (m Matrix) Mul(n Matrix) Matrix](<#Matrix.Mul>)
 - [type Name](<#Name>)
 - [type Object](<#Object>)
 - [type Op](<#Op>)
-  - [func ParseContent\(data \[\]byte\) \[\]Op](<#ParseContent>)
+  - [func ParseContent(data []byte) []Op](<#ParseContent>)
 - [type Options](<#Options>)
 - [type OutlineItem](<#OutlineItem>)
-  - [func \(o \*OutlineItem\) Add\(title string, dest Dest\) \*OutlineItem](<#OutlineItem.Add>)
+  - [func (o \*OutlineItem) Add(title string, dest Dest) \*OutlineItem](<#OutlineItem.Add>)
 - [type Page](<#Page>)
-  - [func \(p \*Page\) Chars\(\) \(\[\]Char, error\)](<#Page.Chars>)
-  - [func \(p \*Page\) Contents\(\) \(\[\]byte, error\)](<#Page.Contents>)
-  - [func \(p \*Page\) Reader\(\) \*Reader](<#Page.Reader>)
-  - [func \(p \*Page\) Size\(\) \(w, h float64\)](<#Page.Size>)
-  - [func \(p \*Page\) Text\(\) \(string, error\)](<#Page.Text>)
+  - [func (p \*Page) Chars() ([]Char, error)](<#Page.Chars>)
+  - [func (p \*Page) Contents() ([]byte, error)](<#Page.Contents>)
+  - [func (p \*Page) Reader() \*Reader](<#Page.Reader>)
+  - [func (p \*Page) Size() (w, h float64)](<#Page.Size>)
+  - [func (p \*Page) Text() (string, error)](<#Page.Text>)
 - [type Perm](<#Perm>)
 - [type Reader](<#Reader>)
-  - [func Open\(ra io.ReaderAt, size int64, opt \*Options\) \(\*Reader, error\)](<#Open>)
-  - [func OpenFile\(name string, opt \*Options\) \(\*Reader, error\)](<#OpenFile>)
-  - [func \(r \*Reader\) Catalog\(\) Dict](<#Reader.Catalog>)
-  - [func \(r \*Reader\) Close\(\) error](<#Reader.Close>)
-  - [func \(r \*Reader\) Encrypted\(\) bool](<#Reader.Encrypted>)
-  - [func \(r \*Reader\) Info\(\) Dict](<#Reader.Info>)
-  - [func \(r \*Reader\) NumPages\(\) int](<#Reader.NumPages>)
-  - [func \(r \*Reader\) Object\(ref Ref\) Object](<#Reader.Object>)
-  - [func \(r \*Reader\) ObjectErr\(ref Ref\) \(Object, error\)](<#Reader.ObjectErr>)
-  - [func \(r \*Reader\) Objects\(\) \[\]uint32](<#Reader.Objects>)
-  - [func \(r \*Reader\) OwnerAuthenticated\(\) bool](<#Reader.OwnerAuthenticated>)
-  - [func \(r \*Reader\) Page\(i int\) \(\*Page, error\)](<#Reader.Page>)
-  - [func \(r \*Reader\) PageIndex\(ref Ref\) int](<#Reader.PageIndex>)
-  - [func \(r \*Reader\) Pages\(\) \[\]\*Page](<#Reader.Pages>)
-  - [func \(r \*Reader\) Permissions\(\) Perm](<#Reader.Permissions>)
-  - [func \(r \*Reader\) RawStream\(s \*Stream\) \(\[\]byte, error\)](<#Reader.RawStream>)
-  - [func \(r \*Reader\) ReadStream\(s \*Stream\) \(\[\]byte, error\)](<#Reader.ReadStream>)
-  - [func \(r \*Reader\) RectOf\(o Object\) \(Rect, bool\)](<#Reader.RectOf>)
-  - [func \(r \*Reader\) Repaired\(\) bool](<#Reader.Repaired>)
-  - [func \(r \*Reader\) Resolve\(o Object\) Object](<#Reader.Resolve>)
-  - [func \(r \*Reader\) ResolveErr\(o Object\) \(Object, error\)](<#Reader.ResolveErr>)
-  - [func \(r \*Reader\) Text\(\) \(string, error\)](<#Reader.Text>)
-  - [func \(r \*Reader\) Trailer\(\) Dict](<#Reader.Trailer>)
-  - [func \(r \*Reader\) Updates\(\) int](<#Reader.Updates>)
-  - [func \(r \*Reader\) Version\(\) string](<#Reader.Version>)
+  - [func Open(ra io.ReaderAt, size int64, opt \*Options) (\*Reader, error)](<#Open>)
+  - [func OpenFile(name string, opt \*Options) (\*Reader, error)](<#OpenFile>)
+  - [func (r \*Reader) Catalog() Dict](<#Reader.Catalog>)
+  - [func (r \*Reader) Close() error](<#Reader.Close>)
+  - [func (r \*Reader) Encrypted() bool](<#Reader.Encrypted>)
+  - [func (r \*Reader) Info() Dict](<#Reader.Info>)
+  - [func (r \*Reader) NumPages() int](<#Reader.NumPages>)
+  - [func (r \*Reader) Object(ref Ref) Object](<#Reader.Object>)
+  - [func (r \*Reader) ObjectErr(ref Ref) (Object, error)](<#Reader.ObjectErr>)
+  - [func (r \*Reader) Objects() []uint32](<#Reader.Objects>)
+  - [func (r \*Reader) OwnerAuthenticated() bool](<#Reader.OwnerAuthenticated>)
+  - [func (r \*Reader) Page(i int) (\*Page, error)](<#Reader.Page>)
+  - [func (r \*Reader) PageIndex(ref Ref) int](<#Reader.PageIndex>)
+  - [func (r \*Reader) Pages() []\*Page](<#Reader.Pages>)
+  - [func (r \*Reader) Permissions() Perm](<#Reader.Permissions>)
+  - [func (r \*Reader) RawStream(s \*Stream) ([]byte, error)](<#Reader.RawStream>)
+  - [func (r \*Reader) ReadStream(s \*Stream) ([]byte, error)](<#Reader.ReadStream>)
+  - [func (r \*Reader) RectOf(o Object) (Rect, bool)](<#Reader.RectOf>)
+  - [func (r \*Reader) Repaired() bool](<#Reader.Repaired>)
+  - [func (r \*Reader) Resolve(o Object) Object](<#Reader.Resolve>)
+  - [func (r \*Reader) ResolveErr(o Object) (Object, error)](<#Reader.ResolveErr>)
+  - [func (r \*Reader) Text() (string, error)](<#Reader.Text>)
+  - [func (r \*Reader) Trailer() Dict](<#Reader.Trailer>)
+  - [func (r \*Reader) Updates() int](<#Reader.Updates>)
+  - [func (r \*Reader) Version() string](<#Reader.Version>)
 - [type Rect](<#Rect>)
-  - [func \(r Rect\) Dx\(\) float64](<#Rect.Dx>)
-  - [func \(r Rect\) Dy\(\) float64](<#Rect.Dy>)
+  - [func (r Rect) Dx() float64](<#Rect.Dx>)
+  - [func (r Rect) Dy() float64](<#Rect.Dy>)
 - [type Ref](<#Ref>)
-  - [func \(r Ref\) String\(\) string](<#Ref.String>)
+  - [func (r Ref) String() string](<#Ref.String>)
 - [type Size](<#Size>)
-  - [func \(s Size\) Landscape\(\) Size](<#Size.Landscape>)
+  - [func (s Size) Landscape() Size](<#Size.Landscape>)
 - [type StandardFont](<#StandardFont>)
 - [type Stream](<#Stream>)
 - [type String](<#String>)
 - [type UnsupportedFilterError](<#UnsupportedFilterError>)
-  - [func \(e \*UnsupportedFilterError\) Error\(\) string](<#UnsupportedFilterError.Error>)
+  - [func (e \*UnsupportedFilterError) Error() string](<#UnsupportedFilterError.Error>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \*Writer](<#NewWriter>)
-  - [func \(w \*Writer\) AddFont\(sf \*sfnt.Font\) \(\*Font, error\)](<#Writer.AddFont>)
-  - [func \(w \*Writer\) AddOutline\(title string, dest Dest\) \*OutlineItem](<#Writer.AddOutline>)
-  - [func \(w \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(w \*Writer\) Image\(img image.Image\) \(\*Image, error\)](<#Writer.Image>)
-  - [func \(w \*Writer\) JPEG\(data \[\]byte\) \(\*Image, error\)](<#Writer.JPEG>)
-  - [func \(w \*Writer\) LoadFont\(data \[\]byte\) \(\*Font, error\)](<#Writer.LoadFont>)
-  - [func \(w \*Writer\) NewPage\(size Size\) \*Canvas](<#Writer.NewPage>)
-  - [func \(w \*Writer\) PageCount\(\) int](<#Writer.PageCount>)
-  - [func \(w \*Writer\) StandardFont\(name StandardFont\) \*Font](<#Writer.StandardFont>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) \*Writer](<#NewWriter>)
+  - [func (w \*Writer) AddFont(sf \*sfnt.Font) (\*Font, error)](<#Writer.AddFont>)
+  - [func (w \*Writer) AddOutline(title string, dest Dest) \*OutlineItem](<#Writer.AddOutline>)
+  - [func (w \*Writer) Close() error](<#Writer.Close>)
+  - [func (w \*Writer) Image(img image.Image) (\*Image, error)](<#Writer.Image>)
+  - [func (w \*Writer) JPEG(data []byte) (\*Image, error)](<#Writer.JPEG>)
+  - [func (w \*Writer) LoadFont(data []byte) (\*Font, error)](<#Writer.LoadFont>)
+  - [func (w \*Writer) NewPage(size Size) \*Canvas](<#Writer.NewPage>)
+  - [func (w \*Writer) PageCount() int](<#Writer.PageCount>)
+  - [func (w \*Writer) StandardFont(name StandardFont) \*Font](<#Writer.StandardFont>)
 - [type WriterOptions](<#WriterOptions>)
 
 
 ## Constants
 
-<a name="DefaultMaxStreamSize"></a>Default limits, used when the Options field is zero \(or the Options pointer is nil\).
+<a name="DefaultMaxStreamSize"></a>Default limits, used when the Options field is zero (or the Options pointer is nil).
 
 ```go
 const (
@@ -316,7 +316,7 @@ var ErrClosed = errors.New("pdf: writer closed")
 var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLarge)
 ```
 
-<a name="ErrImageFilter"></a>ErrImageFilter is returned by ReadStream for streams whose last filter produces an encoded image \(DCTDecode, JPXDecode, JBIG2Decode\) rather than samples. Reader.RawStream returns their data as stored, for an image decoder such as image/jpeg.
+<a name="ErrImageFilter"></a>ErrImageFilter is returned by ReadStream for streams whose last filter produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather than samples. Reader.RawStream returns their data as stored, for an image decoder such as image/jpeg.
 
 ```go
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
@@ -340,7 +340,7 @@ var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
 var ErrPassword = errors.New("pdf: wrong password")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize, when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps \(see Page.Chars\). ErrDecodeBudget wraps it.
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize, when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
 
 ```go
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
@@ -352,7 +352,7 @@ var ErrTooLarge = errors.New("pdf: decoded stream too large")
 var ErrUnsupportedJPEG = errors.New("pdf: unsupported JPEG variant")
 ```
 
-<a name="ErrUnsupportedSecurity"></a>ErrUnsupportedSecurity is returned by Open for encryption it cannot handle \(public\-key security and third\-party handlers\).
+<a name="ErrUnsupportedSecurity"></a>ErrUnsupportedSecurity is returned by Open for encryption it cannot handle (public\-key security and third\-party handlers).
 
 ```go
 var ErrUnsupportedSecurity = errors.New("pdf: unsupported security handler")
@@ -389,7 +389,7 @@ Int converts an int64, or a float64 holding an integer, to int64.
 func LayoutText(chars []Char) string
 ```
 
-LayoutText orders characters into reading\-order text. It groups them into words and lines, then splits the page into blocks at wide whitespace \(columns, paragraph gaps\) by recursive XY cuts.
+LayoutText orders characters into reading\-order text. It groups them into words and lines, then splits the page into blocks at wide whitespace (columns, paragraph gaps) by recursive XY cuts.
 
 <a name="Num"></a>
 ## func Num
@@ -407,7 +407,7 @@ Num converts an int64 or float64 to float64.
 func TextString(o Object) string
 ```
 
-TextString decodes a PDF text string: UTF\-16BE with a byte order mark, UTF\-8 with a BOM \(PDF 2.0\), or PDFDocEncoding. Other objects give "".
+TextString decodes a PDF text string: UTF\-16BE with a byte order mark, UTF\-8 with a BOM (PDF 2.0), or PDFDocEncoding. Other objects give "".
 
 <a name="Array"></a>
 ## type Array
@@ -430,16 +430,16 @@ type Canvas struct {
 ```
 
 <a name="Canvas.Clip"></a>
-### func \(\*Canvas\) Clip
+### func (\*Canvas) Clip
 
 ```go
 func (c *Canvas) Clip()
 ```
 
-Clip intersects the clipping region with the path \(nonzero rule\) and clears the path. Bracket it with Save and Restore.
+Clip intersects the clipping region with the path (nonzero rule) and clears the path. Bracket it with Save and Restore.
 
 <a name="Canvas.ClipEvenOdd"></a>
-### func \(\*Canvas\) ClipEvenOdd
+### func (\*Canvas) ClipEvenOdd
 
 ```go
 func (c *Canvas) ClipEvenOdd()
@@ -448,7 +448,7 @@ func (c *Canvas) ClipEvenOdd()
 ClipEvenOdd is Clip with the even\-odd rule.
 
 <a name="Canvas.ClosePath"></a>
-### func \(\*Canvas\) ClosePath
+### func (\*Canvas) ClosePath
 
 ```go
 func (c *Canvas) ClosePath()
@@ -457,7 +457,7 @@ func (c *Canvas) ClosePath()
 ClosePath closes the current subpath.
 
 <a name="Canvas.CurveTo"></a>
-### func \(\*Canvas\) CurveTo
+### func (\*Canvas) CurveTo
 
 ```go
 func (c *Canvas) CurveTo(x1, y1, x2, y2, x3, y3 float64)
@@ -466,25 +466,25 @@ func (c *Canvas) CurveTo(x1, y1, x2, y2, x3, y3 float64)
 CurveTo adds a cubic Bézier segment.
 
 <a name="Canvas.DrawImage"></a>
-### func \(\*Canvas\) DrawImage
+### func (\*Canvas) DrawImage
 
 ```go
 func (c *Canvas) DrawImage(img *Image, x, y, w, h float64)
 ```
 
-DrawImage draws an image into the rectangle with top\-left corner \(x, y\).
+DrawImage draws an image into the rectangle with top\-left corner (x, y).
 
 <a name="Canvas.Ellipse"></a>
-### func \(\*Canvas\) Ellipse
+### func (\*Canvas) Ellipse
 
 ```go
 func (c *Canvas) Ellipse(cx, cy, rx, ry float64)
 ```
 
-Ellipse adds an ellipse centred at \(cx, cy\); Ellipse\(cx, cy, r, r\) is a circle.
+Ellipse adds an ellipse centred at (cx, cy); Ellipse(cx, cy, r, r) is a circle.
 
 <a name="Canvas.Fill"></a>
-### func \(\*Canvas\) Fill
+### func (\*Canvas) Fill
 
 ```go
 func (c *Canvas) Fill()
@@ -493,7 +493,7 @@ func (c *Canvas) Fill()
 Fill fills the path with the nonzero winding rule and clears it.
 
 <a name="Canvas.FillEvenOdd"></a>
-### func \(\*Canvas\) FillEvenOdd
+### func (\*Canvas) FillEvenOdd
 
 ```go
 func (c *Canvas) FillEvenOdd()
@@ -502,7 +502,7 @@ func (c *Canvas) FillEvenOdd()
 FillEvenOdd fills the path with the even\-odd rule.
 
 <a name="Canvas.FillStroke"></a>
-### func \(\*Canvas\) FillStroke
+### func (\*Canvas) FillStroke
 
 ```go
 func (c *Canvas) FillStroke()
@@ -511,7 +511,7 @@ func (c *Canvas) FillStroke()
 FillStroke fills, then strokes the path.
 
 <a name="Canvas.Finish"></a>
-### func \(\*Canvas\) Finish
+### func (\*Canvas) Finish
 
 ```go
 func (c *Canvas) Finish()
@@ -520,18 +520,18 @@ func (c *Canvas) Finish()
 Finish writes the page's drawing out now, to save memory in long documents; drawing on the page afterwards does nothing. Links on the page and links and outline entries that lead to it still work. Pages that are not finished are written at Close.
 
 <a name="Canvas.Glyphs"></a>
-### func \(\*Canvas\) Glyphs
+### func (\*Canvas) Glyphs
 
 ```go
 func (c *Canvas) Glyphs(f *Font, size, x, y float64, glyphs []Glyph) float64
 ```
 
-Glyphs draws positioned glyphs of an embedded font with the pen starting at \(x, y\) on the baseline, and returns the advance width in points.
+Glyphs draws positioned glyphs of an embedded font with the pen starting at (x, y) on the baseline, and returns the advance width in points.
 
 <details><summary>Example</summary>
 <p>
 
-Shape text with font/shape \(ligatures, marks, complex scripts\) and draw the glyphs; ShapedGlyphs keeps the text for copying and search.
+Shape text with font/shape (ligatures, marks, complex scripts) and draw the glyphs; ShapedGlyphs keeps the text for copying and search.
 
 ```go
 package main
@@ -593,7 +593,7 @@ page 1: "fit offer"
 </details>
 
 <a name="Canvas.LineTo"></a>
-### func \(\*Canvas\) LineTo
+### func (\*Canvas) LineTo
 
 ```go
 func (c *Canvas) LineTo(x, y float64)
@@ -602,7 +602,7 @@ func (c *Canvas) LineTo(x, y float64)
 LineTo adds a straight segment.
 
 <a name="Canvas.Link"></a>
-### func \(\*Canvas\) Link
+### func (\*Canvas) Link
 
 ```go
 func (c *Canvas) Link(x, y, w, h float64, uri string)
@@ -611,7 +611,7 @@ func (c *Canvas) Link(x, y, w, h float64, uri string)
 Link makes the rectangle a link to a URI.
 
 <a name="Canvas.LinkTo"></a>
-### func \(\*Canvas\) LinkTo
+### func (\*Canvas) LinkTo
 
 ```go
 func (c *Canvas) LinkTo(x, y, w, h float64, dest Dest)
@@ -620,7 +620,7 @@ func (c *Canvas) LinkTo(x, y, w, h float64, dest Dest)
 LinkTo makes the rectangle a link to a place in the document.
 
 <a name="Canvas.MoveTo"></a>
-### func \(\*Canvas\) MoveTo
+### func (\*Canvas) MoveTo
 
 ```go
 func (c *Canvas) MoveTo(x, y float64)
@@ -629,7 +629,7 @@ func (c *Canvas) MoveTo(x, y float64)
 MoveTo starts a new subpath.
 
 <a name="Canvas.PageIndex"></a>
-### func \(\*Canvas\) PageIndex
+### func (\*Canvas) PageIndex
 
 ```go
 func (c *Canvas) PageIndex() int
@@ -638,7 +638,7 @@ func (c *Canvas) PageIndex() int
 PageIndex returns the page's position in the document, from 0.
 
 <a name="Canvas.Rect"></a>
-### func \(\*Canvas\) Rect
+### func (\*Canvas) Rect
 
 ```go
 func (c *Canvas) Rect(x, y, w, h float64)
@@ -647,7 +647,7 @@ func (c *Canvas) Rect(x, y, w, h float64)
 Rect adds a rectangle.
 
 <a name="Canvas.Restore"></a>
-### func \(\*Canvas\) Restore
+### func (\*Canvas) Restore
 
 ```go
 func (c *Canvas) Restore()
@@ -656,16 +656,16 @@ func (c *Canvas) Restore()
 Restore pops the graphics state pushed by the matching Save.
 
 <a name="Canvas.Rotate"></a>
-### func \(\*Canvas\) Rotate
+### func (\*Canvas) Rotate
 
 ```go
 func (c *Canvas) Rotate(rad float64)
 ```
 
-Rotate turns the axes clockwise by the angle in radians \(clockwise because y points down\).
+Rotate turns the axes clockwise by the angle in radians (clockwise because y points down).
 
 <a name="Canvas.RoundedRect"></a>
-### func \(\*Canvas\) RoundedRect
+### func (\*Canvas) RoundedRect
 
 ```go
 func (c *Canvas) RoundedRect(x, y, w, h, r float64)
@@ -674,7 +674,7 @@ func (c *Canvas) RoundedRect(x, y, w, h, r float64)
 RoundedRect adds a rectangle with corners of radius r.
 
 <a name="Canvas.Save"></a>
-### func \(\*Canvas\) Save
+### func (\*Canvas) Save
 
 ```go
 func (c *Canvas) Save()
@@ -683,7 +683,7 @@ func (c *Canvas) Save()
 Save pushes the graphics state: colours, line style, transform, clip.
 
 <a name="Canvas.Scale"></a>
-### func \(\*Canvas\) Scale
+### func (\*Canvas) Scale
 
 ```go
 func (c *Canvas) Scale(sx, sy float64)
@@ -692,7 +692,7 @@ func (c *Canvas) Scale(sx, sy float64)
 Scale scales the axes.
 
 <a name="Canvas.SetDash"></a>
-### func \(\*Canvas\) SetDash
+### func (\*Canvas) SetDash
 
 ```go
 func (c *Canvas) SetDash(phase float64, pattern ...float64)
@@ -701,7 +701,7 @@ func (c *Canvas) SetDash(phase float64, pattern ...float64)
 SetDash sets a dash pattern of alternating on and off lengths; none gives solid lines.
 
 <a name="Canvas.SetFillColor"></a>
-### func \(\*Canvas\) SetFillColor
+### func (\*Canvas) SetFillColor
 
 ```go
 func (c *Canvas) SetFillColor(col color.Color)
@@ -710,7 +710,7 @@ func (c *Canvas) SetFillColor(col color.Color)
 SetFillColor sets the colour that Fill and text use. A translucent colour paints with its alpha.
 
 <a name="Canvas.SetLineCap"></a>
-### func \(\*Canvas\) SetLineCap
+### func (\*Canvas) SetLineCap
 
 ```go
 func (c *Canvas) SetLineCap(cap LineCap)
@@ -719,7 +719,7 @@ func (c *Canvas) SetLineCap(cap LineCap)
 SetLineCap sets the stroke end style.
 
 <a name="Canvas.SetLineJoin"></a>
-### func \(\*Canvas\) SetLineJoin
+### func (\*Canvas) SetLineJoin
 
 ```go
 func (c *Canvas) SetLineJoin(j LineJoin)
@@ -728,7 +728,7 @@ func (c *Canvas) SetLineJoin(j LineJoin)
 SetLineJoin sets the stroke corner style.
 
 <a name="Canvas.SetLineWidth"></a>
-### func \(\*Canvas\) SetLineWidth
+### func (\*Canvas) SetLineWidth
 
 ```go
 func (c *Canvas) SetLineWidth(w float64)
@@ -737,7 +737,7 @@ func (c *Canvas) SetLineWidth(w float64)
 SetLineWidth sets the stroke width in points.
 
 <a name="Canvas.SetMiterLimit"></a>
-### func \(\*Canvas\) SetMiterLimit
+### func (\*Canvas) SetMiterLimit
 
 ```go
 func (c *Canvas) SetMiterLimit(m float64)
@@ -746,7 +746,7 @@ func (c *Canvas) SetMiterLimit(m float64)
 SetMiterLimit sets the miter limit.
 
 <a name="Canvas.SetStrokeColor"></a>
-### func \(\*Canvas\) SetStrokeColor
+### func (\*Canvas) SetStrokeColor
 
 ```go
 func (c *Canvas) SetStrokeColor(col color.Color)
@@ -755,7 +755,7 @@ func (c *Canvas) SetStrokeColor(col color.Color)
 SetStrokeColor sets the colour that Stroke uses.
 
 <a name="Canvas.Size"></a>
-### func \(\*Canvas\) Size
+### func (\*Canvas) Size
 
 ```go
 func (c *Canvas) Size() Size
@@ -764,7 +764,7 @@ func (c *Canvas) Size() Size
 Size returns the page size.
 
 <a name="Canvas.Stroke"></a>
-### func \(\*Canvas\) Stroke
+### func (\*Canvas) Stroke
 
 ```go
 func (c *Canvas) Stroke()
@@ -773,25 +773,25 @@ func (c *Canvas) Stroke()
 Stroke strokes the path.
 
 <a name="Canvas.Text"></a>
-### func \(\*Canvas\) Text
+### func (\*Canvas) Text
 
 ```go
 func (c *Canvas) Text(f *Font, size, x, y float64, s string) float64
 ```
 
-Text draws s with its baseline starting at \(x, y\) and returns the advance width in points. Embedded fonts map characters through their cmap with kerning; for scripts that need shaping, use Glyphs with font/shape. Standard fonts draw characters outside Windows\-1252 as "?".
+Text draws s with its baseline starting at (x, y) and returns the advance width in points. Embedded fonts map characters through their cmap with kerning; for scripts that need shaping, use Glyphs with font/shape. Standard fonts draw characters outside Windows\-1252 as "?".
 
 <a name="Canvas.Transform"></a>
-### func \(\*Canvas\) Transform
+### func (\*Canvas) Transform
 
 ```go
 func (c *Canvas) Transform(m Matrix)
 ```
 
-Transform multiplies the current transform by m \(a, b, c, d, e, f as in x' = a\*x \+ c\*y \+ e, y' = b\*x \+ d\*y \+ f\).
+Transform multiplies the current transform by m (a, b, c, d, e, f as in x' = a\*x \+ c\*y \+ e, y' = b\*x \+ d\*y \+ f).
 
 <a name="Canvas.Translate"></a>
-### func \(\*Canvas\) Translate
+### func (\*Canvas) Translate
 
 ```go
 func (c *Canvas) Translate(x, y float64)
@@ -802,7 +802,7 @@ Translate moves the origin.
 <a name="Char"></a>
 ## type Char
 
-Char is one character of text on a page, positioned in display space: points from the top\-left corner of the visible page \(the CropBox, after /Rotate\), y growing downwards.
+Char is one character of text on a page, positioned in display space: points from the top\-left corner of the visible page (the CropBox, after /Rotate), y growing downwards.
 
 ```go
 type Char struct {
@@ -838,7 +838,7 @@ type Dict map[Name]Object
 ```
 
 <a name="Dict.Type"></a>
-### func \(Dict\) Type
+### func (Dict) Type
 
 ```go
 func (d Dict) Type() Name
@@ -858,7 +858,7 @@ type Font struct {
 ```
 
 <a name="Font.Ascent"></a>
-### func \(\*Font\) Ascent
+### func (\*Font) Ascent
 
 ```go
 func (f *Font) Ascent(size float64) float64
@@ -867,16 +867,16 @@ func (f *Font) Ascent(size float64) float64
 Ascent returns the height above the baseline, in points, at a size.
 
 <a name="Font.Descent"></a>
-### func \(\*Font\) Descent
+### func (\*Font) Descent
 
 ```go
 func (f *Font) Descent(size float64) float64
 ```
 
-Descent returns the depth below the baseline, in points \(positive\).
+Descent returns the depth below the baseline, in points (positive).
 
 <a name="Font.LineHeight"></a>
-### func \(\*Font\) LineHeight
+### func (\*Font) LineHeight
 
 ```go
 func (f *Font) LineHeight(size float64) float64
@@ -885,7 +885,7 @@ func (f *Font) LineHeight(size float64) float64
 LineHeight returns the font's recommended distance between baselines, in points.
 
 <a name="Font.Standard"></a>
-### func \(\*Font\) Standard
+### func (\*Font) Standard
 
 ```go
 func (f *Font) Standard() bool
@@ -894,18 +894,18 @@ func (f *Font) Standard() bool
 Standard reports whether f is one of the standard fonts.
 
 <a name="Font.Width"></a>
-### func \(\*Font\) Width
+### func (\*Font) Width
 
 ```go
 func (f *Font) Width(s string, size float64) float64
 ```
 
-Width returns the advance width of s in points at a size, as Text draws it \(with kerning for embedded fonts\).
+Width returns the advance width of s in points at a size, as Text draws it (with kerning for embedded fonts).
 
 <a name="Glyph"></a>
 ## type Glyph
 
-Glyph is one positioned glyph of shaped text, as font/shape produces \(see ShapedGlyphs\).
+Glyph is one positioned glyph of shaped text, as font/shape produces (see ShapedGlyphs).
 
 ```go
 type Glyph struct {
@@ -942,7 +942,7 @@ type Image struct {
 ```
 
 <a name="Image.Height"></a>
-### func \(\*Image\) Height
+### func (\*Image) Height
 
 ```go
 func (m *Image) Height() int
@@ -951,7 +951,7 @@ func (m *Image) Height() int
 Height returns the image's height in pixels.
 
 <a name="Image.Width"></a>
-### func \(\*Image\) Width
+### func (\*Image) Width
 
 ```go
 func (m *Image) Width() int
@@ -1014,14 +1014,14 @@ const (
 <a name="Matrix"></a>
 ## type Matrix
 
-Matrix is an affine transform \[a b c d e f\], mapping \(x, y\) to \(a\*x \+ c\*y \+ e, b\*x \+ d\*y \+ f\) as in PDF.
+Matrix is an affine transform [a b c d e f], mapping (x, y) to (a\*x \+ c\*y \+ e, b\*x \+ d\*y \+ f) as in PDF.
 
 ```go
 type Matrix [6]float64
 ```
 
 <a name="Matrix.Apply"></a>
-### func \(Matrix\) Apply
+### func (Matrix) Apply
 
 ```go
 func (m Matrix) Apply(x, y float64) (float64, float64)
@@ -1030,7 +1030,7 @@ func (m Matrix) Apply(x, y float64) (float64, float64)
 Apply transforms a point.
 
 <a name="Matrix.ApplyVector"></a>
-### func \(Matrix\) ApplyVector
+### func (Matrix) ApplyVector
 
 ```go
 func (m Matrix) ApplyVector(x, y float64) (float64, float64)
@@ -1039,7 +1039,7 @@ func (m Matrix) ApplyVector(x, y float64) (float64, float64)
 ApplyVector transforms a vector, ignoring translation.
 
 <a name="Matrix.Invert"></a>
-### func \(Matrix\) Invert
+### func (Matrix) Invert
 
 ```go
 func (m Matrix) Invert() Matrix
@@ -1048,13 +1048,13 @@ func (m Matrix) Invert() Matrix
 Invert returns the inverse, or the identity when m is singular.
 
 <a name="Matrix.Mul"></a>
-### func \(Matrix\) Mul
+### func (Matrix) Mul
 
 ```go
 func (m Matrix) Mul(n Matrix) Matrix
 ```
 
-Mul returns m followed by n \(m × n in PDF's row\-vector notation\).
+Mul returns m followed by n (m × n in PDF's row\-vector notation).
 
 <a name="Name"></a>
 ## type Name
@@ -1068,7 +1068,7 @@ type Name string
 <a name="Object"></a>
 ## type Object
 
-Object is a PDF object: nil \(null\), bool, int64, float64, Name, String, Array, Dict, \*Stream or Ref.
+Object is a PDF object: nil (null), bool, int64, float64, Name, String, Array, Dict, \*Stream or Ref.
 
 ```go
 type Object any
@@ -1077,7 +1077,7 @@ type Object any
 <a name="Op"></a>
 ## type Op
 
-Op is one operator of a content stream with its operands. An inline image \(BI ... ID ... EI\) is one Op named "BI" whose only operand is a \*Stream holding the image dictionary, with abbreviations expanded, and its data.
+Op is one operator of a content stream with its operands. An inline image (BI ... ID ... EI) is one Op named "BI" whose only operand is a \*Stream holding the image dictionary, with abbreviations expanded, and its data.
 
 ```go
 type Op struct {
@@ -1098,7 +1098,7 @@ ParseContent splits a content stream into operators. Syntax errors are skipped t
 <a name="Options"></a>
 ## type Options
 
-Options configure Open and OpenFile. The zero value \(or a nil \*Options\) opens unencrypted files and files whose user password is empty, with the default limits below.
+Options configure Open and OpenFile. The zero value (or a nil \*Options) opens unencrypted files and files whose user password is empty, with the default limits below.
 
 ```go
 type Options struct {
@@ -1144,7 +1144,7 @@ type Options struct {
 <a name="OutlineItem"></a>
 ## type OutlineItem
 
-OutlineItem is an entry in a document's outline \(the bookmarks a viewer shows beside the pages\), usually one per heading. Make top\-level entries with Writer.AddOutline and nested ones with Add. An OutlineItem belongs to its Writer and is used from the Writer's goroutine.
+OutlineItem is an entry in a document's outline (the bookmarks a viewer shows beside the pages), usually one per heading. Make top\-level entries with Writer.AddOutline and nested ones with Add. An OutlineItem belongs to its Writer and is used from the Writer's goroutine.
 
 ```go
 type OutlineItem struct {
@@ -1160,7 +1160,7 @@ type OutlineItem struct {
 ```
 
 <a name="OutlineItem.Add"></a>
-### func \(\*OutlineItem\) Add
+### func (\*OutlineItem) Add
 
 ```go
 func (o *OutlineItem) Add(title string, dest Dest) *OutlineItem
@@ -1188,13 +1188,13 @@ type Page struct {
 ```
 
 <a name="Page.Chars"></a>
-### func \(\*Page\) Chars
+### func (\*Page) Chars
 
 ```go
 func (p *Page) Chars() ([]Char, error)
 ```
 
-Chars returns the page's characters in content\-stream order. When the page's content is incomplete \(see Page.Contents\), Chars returns the characters of the content it read together with the error. The same holds when a form XObject or Type 3 glyph procedure the page draws is left out for a limit: past Options.MaxStreamSize decoded for the page's forms and glyph procedures in all, a stream over MaxStreamSize, or a spent Options.MaxDecodeTotal; the error then wraps ErrTooLarge or ErrDecodeBudget. The interpreter's own caps are reported the same way, wrapping ErrTooLarge: 50,000,000 operators a page \(forms and glyph procedures counted each time they are drawn\), forms and glyph procedures nested more than 32 deep, and Type 3 glyphs shown from more than 8 levels deep. Forms and procedures that fail for other reasons \(corrupt data, or a form or glyph procedure that draws itself\) are skipped without an error.
+Chars returns the page's characters in content\-stream order. When the page's content is incomplete (see Page.Contents), Chars returns the characters of the content it read together with the error. The same holds when a form XObject or Type 3 glyph procedure the page draws is left out for a limit: past Options.MaxStreamSize decoded for the page's forms and glyph procedures in all, a stream over MaxStreamSize, or a spent Options.MaxDecodeTotal; the error then wraps ErrTooLarge or ErrDecodeBudget. The interpreter's own caps are reported the same way, wrapping ErrTooLarge: 50,000,000 operators a page (forms and glyph procedures counted each time they are drawn), forms and glyph procedures nested more than 32 deep, and Type 3 glyphs shown from more than 8 levels deep. Forms and procedures that fail for other reasons (corrupt data, or a form or glyph procedure that draws itself) are skipped without an error.
 
 <details><summary>Example</summary>
 <p>
@@ -1238,7 +1238,7 @@ func main() {
 </details>
 
 <a name="Page.Contents"></a>
-### func \(\*Page\) Contents
+### func (\*Page) Contents
 
 ```go
 func (p *Page) Contents() ([]byte, error)
@@ -1246,7 +1246,7 @@ func (p *Page) Contents() ([]byte, error)
 
 Contents returns the page's content streams, decoded and joined.
 
-When a stream cannot be read, or the joined streams would pass a total of Options.MaxStreamSize, that stream \(and, past the total, every later one\) is left out and Contents returns the streams it did read together with a non\-nil error. The error wraps the first failure, so errors.Is\(err, ErrTooLarge\) reports a page cut short by the limit. A non\-nil error with non\-empty content means the content is incomplete; callers that want best\-effort output may use it, others should fail.
+When a stream cannot be read, or the joined streams would pass a total of Options.MaxStreamSize, that stream (and, past the total, every later one) is left out and Contents returns the streams it did read together with a non\-nil error. The error wraps the first failure, so errors.Is(err, ErrTooLarge) reports a page cut short by the limit. A non\-nil error with non\-empty content means the content is incomplete; callers that want best\-effort output may use it, others should fail.
 
 <details><summary>Example</summary>
 <p>
@@ -1316,7 +1316,7 @@ F1=BAAAAA+Carlito-Regular F2=CAAAAA+Caladea-Regular F3=DAAAAA+Caladea-Bold F4=EA
 </details>
 
 <a name="Page.Reader"></a>
-### func \(\*Page\) Reader
+### func (\*Page) Reader
 
 ```go
 func (p *Page) Reader() *Reader
@@ -1325,33 +1325,33 @@ func (p *Page) Reader() *Reader
 Reader returns the Reader the page belongs to.
 
 <a name="Page.Size"></a>
-### func \(\*Page\) Size
+### func (\*Page) Size
 
 ```go
 func (p *Page) Size() (w, h float64)
 ```
 
-Size returns the displayed page size in points \(1/72 inch\), after CropBox, Rotate and UserUnit are applied.
+Size returns the displayed page size in points (1/72 inch), after CropBox, Rotate and UserUnit are applied.
 
 <a name="Page.Text"></a>
-### func \(\*Page\) Text
+### func (\*Page) Text
 
 ```go
 func (p *Page) Text() (string, error)
 ```
 
-Text returns the page's text in reading order: words joined by spaces, lines by newlines and blocks \(paragraphs, columns\) by blank lines. When the page's content is incomplete \(see Page.Contents and Page.Chars\), Text returns the text of the content it read together with the error.
+Text returns the page's text in reading order: words joined by spaces, lines by newlines and blocks (paragraphs, columns) by blank lines. When the page's content is incomplete (see Page.Contents and Page.Chars), Text returns the text of the content it read together with the error.
 
 <a name="Perm"></a>
 ## type Perm
 
-Perm is the permission bit field \(/P\) of an encrypted file. A reader is expected, not forced, to honour it.
+Perm is the permission bit field (/P) of an encrypted file. A reader is expected, not forced, to honour it.
 
 ```go
 type Perm uint32
 ```
 
-<a name="PermPrint"></a>Permission bits, numbered as in the PDF specification \(bit 3 is 1\<\<2\).
+<a name="PermPrint"></a>Permission bits, numbered as in the PDF specification (bit 3 is 1\<\<2).
 
 ```go
 const (
@@ -1369,7 +1369,7 @@ const (
 <a name="Reader"></a>
 ## type Reader
 
-Reader reads a PDF file. Its methods are safe for concurrent use, and so are those of the Pages it returns; decoding runs outside the Reader's lock, so pages and streams can be read in parallel. Objects it returns are shared \(see the package doc's Ownership section\): do not modify them. The zero Reader is not usable; get one from Open or OpenFile.
+Reader reads a PDF file. Its methods are safe for concurrent use, and so are those of the Pages it returns; decoding runs outside the Reader's lock, so pages and streams can be read in parallel. Objects it returns are shared (see the package doc's Ownership section): do not modify them. The zero Reader is not usable; get one from Open or OpenFile.
 
 ```go
 type Reader struct {
@@ -1397,7 +1397,7 @@ Errors: ErrPassword when the file is encrypted and neither the empty user passwo
 func OpenFile(name string, opt *Options) (*Reader, error)
 ```
 
-OpenFile opens the named file and calls Open on it. Close the Reader when done: it keeps the file open, since objects load lazily. Errors are those of os.Open \(an \*fs.PathError\) and of Open.
+OpenFile opens the named file and calls Open on it. Close the Reader when done: it keeps the file open, since objects load lazily. Errors are those of os.Open (an \*fs.PathError) and of Open.
 
 <details><summary>Example (Password)</summary>
 <p>
@@ -1434,16 +1434,16 @@ true Secret title
 </details>
 
 <a name="Reader.Catalog"></a>
-### func \(\*Reader\) Catalog
+### func (\*Reader) Catalog
 
 ```go
 func (r *Reader) Catalog() Dict
 ```
 
-Catalog returns the document catalog \(/Root\), resolved. It is nil only for a Reader whose catalog cannot be loaded, which Open normally rejects. The Dict is shared: do not modify it.
+Catalog returns the document catalog (/Root), resolved. It is nil only for a Reader whose catalog cannot be loaded, which Open normally rejects. The Dict is shared: do not modify it.
 
 <a name="Reader.Close"></a>
-### func \(\*Reader\) Close
+### func (\*Reader) Close
 
 ```go
 func (r *Reader) Close() error
@@ -1452,7 +1452,7 @@ func (r *Reader) Close() error
 Close closes the file opened by OpenFile and returns its error; calling it twice returns the file's "already closed" error. It does nothing and returns nil for a Reader made by Open, whose io.ReaderAt the caller closes. Do not use the Reader, or its Pages and Streams, after Close.
 
 <a name="Reader.Encrypted"></a>
-### func \(\*Reader\) Encrypted
+### func (\*Reader) Encrypted
 
 ```go
 func (r *Reader) Encrypted() bool
@@ -1461,16 +1461,16 @@ func (r *Reader) Encrypted() bool
 Encrypted reports whether the file is encrypted. Strings and streams returned by the Reader are already decrypted.
 
 <a name="Reader.Info"></a>
-### func \(\*Reader\) Info
+### func (\*Reader) Info
 
 ```go
 func (r *Reader) Info() Dict
 ```
 
-Info returns the document information dictionary \(/Info in the trailer\), resolved, or nil when there is none. Its values may be indirect: pass them through Resolve and TextString. The Dict is shared: do not modify it.
+Info returns the document information dictionary (/Info in the trailer), resolved, or nil when there is none. Its values may be indirect: pass them through Resolve and TextString. The Dict is shared: do not modify it.
 
 <a name="Reader.NumPages"></a>
-### func \(\*Reader\) NumPages
+### func (\*Reader) NumPages
 
 ```go
 func (r *Reader) NumPages() int
@@ -1479,34 +1479,34 @@ func (r *Reader) NumPages() int
 NumPages returns the number of pages. When Options.MaxDecodeTotal is spent while the page tree is read, pages that could not be loaded are left out; Page then reports an error wrapping [ErrDecodeBudget](<#ErrDecodeBudget>) for an index past the end, and Reader.Text returns it.
 
 <a name="Reader.Object"></a>
-### func \(\*Reader\) Object
+### func (\*Reader) Object
 
 ```go
 func (r *Reader) Object(ref Ref) Object
 ```
 
-Object returns the object with the given object number, or nil when it is missing, free or cannot be parsed, or when it cannot be loaded because Options.MaxDecodeTotal is spent \([ErrDecodeBudget](<#ErrDecodeBudget>)\); that nil is not cached, nor is anything loaded while another object it needed was refused, so the object may load later; use ObjectErr to tell the two apart. The generation number in ref is ignored. Unlike Resolve, a stored object that is itself a Ref is returned without following it. The result is cached and shared: do not modify it.
+Object returns the object with the given object number, or nil when it is missing, free or cannot be parsed, or when it cannot be loaded because Options.MaxDecodeTotal is spent ([ErrDecodeBudget](<#ErrDecodeBudget>)); that nil is not cached, nor is anything loaded while another object it needed was refused, so the object may load later; use ObjectErr to tell the two apart. The generation number in ref is ignored. Unlike Resolve, a stored object that is itself a Ref is returned without following it. The result is cached and shared: do not modify it.
 
 <a name="Reader.ObjectErr"></a>
-### func \(\*Reader\) ObjectErr
+### func (\*Reader) ObjectErr
 
 ```go
 func (r *Reader) ObjectErr(ref Ref) (Object, error)
 ```
 
-ObjectErr is Object with an error. The error is nil unless the object could not be loaded for a reason other than the file's content; today that is only Options.MaxDecodeTotal being spent \(an error wrapping [ErrDecodeBudget](<#ErrDecodeBudget>)\). A missing or free object gives nil and no error.
+ObjectErr is Object with an error. The error is nil unless the object could not be loaded for a reason other than the file's content; today that is only Options.MaxDecodeTotal being spent (an error wrapping [ErrDecodeBudget](<#ErrDecodeBudget>)). A missing or free object gives nil and no error.
 
 <a name="Reader.Objects"></a>
-### func \(\*Reader\) Objects
+### func (\*Reader) Objects
 
 ```go
 func (r *Reader) Objects() []uint32
 ```
 
-Objects returns the numbers of all objects in the cross\-reference table that are in use, in increasing order. Some of them may fail to load \(Object returns nil\). The slice is newly allocated.
+Objects returns the numbers of all objects in the cross\-reference table that are in use, in increasing order. Some of them may fail to load (Object returns nil). The slice is newly allocated.
 
 <a name="Reader.OwnerAuthenticated"></a>
-### func \(\*Reader\) OwnerAuthenticated
+### func (\*Reader) OwnerAuthenticated
 
 ```go
 func (r *Reader) OwnerAuthenticated() bool
@@ -1515,7 +1515,7 @@ func (r *Reader) OwnerAuthenticated() bool
 OwnerAuthenticated reports whether an encrypted file was opened with its owner password.
 
 <a name="Reader.Page"></a>
-### func \(\*Reader\) Page
+### func (\*Reader) Page
 
 ```go
 func (r *Reader) Page(i int) (*Page, error)
@@ -1524,7 +1524,7 @@ func (r *Reader) Page(i int) (*Page, error)
 Page returns page i, counting from 0.
 
 <a name="Reader.PageIndex"></a>
-### func \(\*Reader\) PageIndex
+### func (\*Reader) PageIndex
 
 ```go
 func (r *Reader) PageIndex(ref Ref) int
@@ -1533,7 +1533,7 @@ func (r *Reader) PageIndex(ref Ref) int
 PageIndex returns the index of the page object ref, or \-1. Links and outline destinations name pages this way.
 
 <a name="Reader.Pages"></a>
-### func \(\*Reader\) Pages
+### func (\*Reader) Pages
 
 ```go
 func (r *Reader) Pages() []*Page
@@ -1544,7 +1544,7 @@ Pages returns every page in order.
 The slice is the Reader's own: do not modify it. Like NumPages it leaves out pages that could not be loaded; Page reports why for an index past the end.
 
 <a name="Reader.Permissions"></a>
-### func \(\*Reader\) Permissions
+### func (\*Reader) Permissions
 
 ```go
 func (r *Reader) Permissions() Perm
@@ -1553,7 +1553,7 @@ func (r *Reader) Permissions() Perm
 Permissions returns the permission bits of an encrypted file. An unencrypted file, or one opened with the owner password, has them all.
 
 <a name="Reader.RawStream"></a>
-### func \(\*Reader\) RawStream
+### func (\*Reader) RawStream
 
 ```go
 func (r *Reader) RawStream(s *Stream) ([]byte, error)
@@ -1562,7 +1562,7 @@ func (r *Reader) RawStream(s *Stream) ([]byte, error)
 RawStream returns the stream data as stored in the file: decrypted, but with no filter applied.
 
 <a name="Reader.ReadStream"></a>
-### func \(\*Reader\) ReadStream
+### func (\*Reader) ReadStream
 
 ```go
 func (r *Reader) ReadStream(s *Stream) ([]byte, error)
@@ -1573,7 +1573,7 @@ ReadStream returns the stream data with every filter applied.
 <details><summary>Example</summary>
 <p>
 
-Decode a stream object: here the ToUnicode CMap of a page's font. ReadStream applies every filter; streams that hold encoded images \(JPEG and the like\) give ErrImageFilter, and RawStream returns their bytes for an image decoder.
+Decode a stream object: here the ToUnicode CMap of a page's font. ReadStream applies every filter; streams that hold encoded images (JPEG and the like) give ErrImageFilter, and RawStream returns their bytes for an image decoder.
 
 ```go
 package main
@@ -1624,7 +1624,7 @@ FlateDecode true
 </details>
 
 <a name="Reader.RectOf"></a>
-### func \(\*Reader\) RectOf
+### func (\*Reader) RectOf
 
 ```go
 func (r *Reader) RectOf(o Object) (Rect, bool)
@@ -1633,7 +1633,7 @@ func (r *Reader) RectOf(o Object) (Rect, bool)
 RectOf converts a four\-number PDF array into a Rect. It reports false when o is not such an array.
 
 <a name="Reader.Repaired"></a>
-### func \(\*Reader\) Repaired
+### func (\*Reader) Repaired
 
 ```go
 func (r *Reader) Repaired() bool
@@ -1642,47 +1642,47 @@ func (r *Reader) Repaired() bool
 Repaired reports whether the cross\-reference data was broken and the object table was rebuilt by scanning the file.
 
 <a name="Reader.Resolve"></a>
-### func \(\*Reader\) Resolve
+### func (\*Reader) Resolve
 
 ```go
 func (r *Reader) Resolve(o Object) Object
 ```
 
-Resolve follows indirect references until it reaches a direct object and returns it; an o that is not a Ref is returned as is. A missing, free or broken object, a reference cycle, or a chain longer than 32 resolves to nil, as does an object that cannot be loaded because Options.MaxDecodeTotal is spent \([ErrDecodeBudget](<#ErrDecodeBudget>)\); that nil is not cached, nor is anything loaded while another object it needed was refused. Use ResolveErr to tell the two apart. Only o itself is resolved: Arrays and Dicts may still hold Refs. The result is cached and shared: do not modify it.
+Resolve follows indirect references until it reaches a direct object and returns it; an o that is not a Ref is returned as is. A missing, free or broken object, a reference cycle, or a chain longer than 32 resolves to nil, as does an object that cannot be loaded because Options.MaxDecodeTotal is spent ([ErrDecodeBudget](<#ErrDecodeBudget>)); that nil is not cached, nor is anything loaded while another object it needed was refused. Use ResolveErr to tell the two apart. Only o itself is resolved: Arrays and Dicts may still hold Refs. The result is cached and shared: do not modify it.
 
 <a name="Reader.ResolveErr"></a>
-### func \(\*Reader\) ResolveErr
+### func (\*Reader) ResolveErr
 
 ```go
 func (r *Reader) ResolveErr(o Object) (Object, error)
 ```
 
-ResolveErr is Resolve with an error. The error is nil unless the object could not be loaded for a reason other than the file's content; today that is only Options.MaxDecodeTotal being spent \(an error wrapping [ErrDecodeBudget](<#ErrDecodeBudget>)\). A missing or free object gives nil and no error.
+ResolveErr is Resolve with an error. The error is nil unless the object could not be loaded for a reason other than the file's content; today that is only Options.MaxDecodeTotal being spent (an error wrapping [ErrDecodeBudget](<#ErrDecodeBudget>)). A missing or free object gives nil and no error.
 
 <a name="Reader.Text"></a>
-### func \(\*Reader\) Text
+### func (\*Reader) Text
 
 ```go
 func (r *Reader) Text() (string, error)
 ```
 
-Text returns the text of every page, each page ending with a form feed \(as pdftotext writes it\). A page cut short contributes its partial text and Text goes on to the next page. The returned error joins \(errors.Join\) the error of each incomplete page, so errors.Is\(err, ErrTooLarge\) reports any page cut short by a limit; it is nil when every page was read in full. Page numbers in the errors are Page.Index, counted from 0.
+Text returns the text of every page, each page ending with a form feed (as pdftotext writes it). A page cut short contributes its partial text and Text goes on to the next page. The returned error joins (errors.Join) the error of each incomplete page, so errors.Is(err, ErrTooLarge) reports any page cut short by a limit; it is nil when every page was read in full. Page numbers in the errors are Page.Index, counted from 0.
 
-Text stops early when a page fails with ErrDecodeBudget: the decode budget \(Options.MaxDecodeTotal\) covers the whole document and is spent, so no later page can succeed. It returns the text read so far, and the pages after that one are not read. A page that fails with another ErrTooLarge \(its own streams were too large\) does not stop Text.
+Text stops early when a page fails with ErrDecodeBudget: the decode budget (Options.MaxDecodeTotal) covers the whole document and is spent, so no later page can succeed. It returns the text read so far, and the pages after that one are not read. A page that fails with another ErrTooLarge (its own streams were too large) does not stop Text.
 
-The error stays bounded: it holds the first 16 page errors, then one final error "pdf: N more pages incomplete" counting the rest. When pages were left out of the page tree because the budget was spent \(see NumPages\), that error is joined to it too.
+The error stays bounded: it holds the first 16 page errors, then one final error "pdf: N more pages incomplete" counting the rest. When pages were left out of the page tree because the budget was spent (see NumPages), that error is joined to it too.
 
 <a name="Reader.Trailer"></a>
-### func \(\*Reader\) Trailer
+### func (\*Reader) Trailer
 
 ```go
 func (r *Reader) Trailer() Dict
 ```
 
-Trailer returns the trailer dictionary \(for cross\-reference streams, the stream's dictionary\), merged across incremental updates: the newest value of each key wins. The Dict is the Reader's own: do not modify it.
+Trailer returns the trailer dictionary (for cross\-reference streams, the stream's dictionary), merged across incremental updates: the newest value of each key wins. The Dict is the Reader's own: do not modify it.
 
 <a name="Reader.Updates"></a>
-### func \(\*Reader\) Updates
+### func (\*Reader) Updates
 
 ```go
 func (r *Reader) Updates() int
@@ -1691,7 +1691,7 @@ func (r *Reader) Updates() int
 Updates returns the number of cross\-reference sections read, which is the number of revisions: 1 for a file without incremental updates.
 
 <a name="Reader.Version"></a>
-### func \(\*Reader\) Version
+### func (\*Reader) Version
 
 ```go
 func (r *Reader) Version() string
@@ -1709,7 +1709,7 @@ type Rect struct{ X0, Y0, X1, Y1 float64 }
 ```
 
 <a name="Rect.Dx"></a>
-### func \(Rect\) Dx
+### func (Rect) Dx
 
 ```go
 func (r Rect) Dx() float64
@@ -1718,7 +1718,7 @@ func (r Rect) Dx() float64
 Dx returns the width.
 
 <a name="Rect.Dy"></a>
-### func \(Rect\) Dy
+### func (Rect) Dy
 
 ```go
 func (r Rect) Dy() float64
@@ -1739,7 +1739,7 @@ type Ref struct {
 ```
 
 <a name="Ref.String"></a>
-### func \(Ref\) String
+### func (Ref) String
 
 ```go
 func (r Ref) String() string
@@ -1750,14 +1750,14 @@ String returns the Ref as readable text.
 <a name="Size"></a>
 ## type Size
 
-Size is a page size in points \(1/72 inch\).
+Size is a page size in points (1/72 inch).
 
 ```go
 type Size struct{ Width, Height float64 }
 ```
 
 <a name="Size.Landscape"></a>
-### func \(Size\) Landscape
+### func (Size) Landscape
 
 ```go
 func (s Size) Landscape() Size
@@ -1768,7 +1768,7 @@ Landscape returns the size turned sideways.
 <a name="StandardFont"></a>
 ## type StandardFont
 
-StandardFont names one of the fonts every PDF viewer has: they need no embedding but cover only Western European text \(Windows\-1252\).
+StandardFont names one of the fonts every PDF viewer has: they need no embedding but cover only Western European text (Windows\-1252).
 
 ```go
 type StandardFont string
@@ -1796,7 +1796,7 @@ const (
 <a name="Stream"></a>
 ## type Stream
 
-Stream is a stream object. Its data is read from the file on demand by Reader.ReadStream \(decoded\) or Reader.RawStream \(as stored\).
+Stream is a stream object. Its data is read from the file on demand by Reader.ReadStream (decoded) or Reader.RawStream (as stored).
 
 ```go
 type Stream struct {
@@ -1809,7 +1809,7 @@ type Stream struct {
 <a name="String"></a>
 ## type String
 
-String is a PDF string object: raw bytes, already decrypted. Use TextString to decode a text string \(PDFDocEncoding or UTF\-16\).
+String is a PDF string object: raw bytes, already decrypted. Use TextString to decode a text string (PDFDocEncoding or UTF\-16).
 
 ```go
 type String string
@@ -1825,7 +1825,7 @@ type UnsupportedFilterError struct{ Filter Name }
 ```
 
 <a name="UnsupportedFilterError.Error"></a>
-### func \(\*UnsupportedFilterError\) Error
+### func (\*UnsupportedFilterError) Error
 
 ```go
 func (e *UnsupportedFilterError) Error() string
@@ -1836,7 +1836,7 @@ Error returns the error message.
 <a name="Writer"></a>
 ## type Writer
 
-Writer writes a PDF file. Make pages with NewPage and draw on them in any order: every page stays open for drawing and links until Close, so a table of contents or "page 3 of 7" footers can be added last. Pages are written out at Close \(or earlier with Canvas.Finish\), images when they are added, and fonts, outlines and the cross\-reference table at Close. A Writer is not safe for concurrent use.
+Writer writes a PDF file. Make pages with NewPage and draw on them in any order: every page stays open for drawing and links until Close, so a table of contents or "page 3 of 7" footers can be added last. Pages are written out at Close (or earlier with Canvas.Finish), images when they are added, and fonts, outlines and the cross\-reference table at Close. A Writer is not safe for concurrent use.
 
 Coordinates on pages are in points from the top\-left corner, with y growing downward, as in most UI toolkits.
 
@@ -1918,16 +1918,16 @@ page 1: "Quarterly report\n\nSee example.com"
 </details>
 
 <a name="Writer.AddFont"></a>
-### func \(\*Writer\) AddFont
+### func (\*Writer) AddFont
 
 ```go
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error)
 ```
 
-AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. A variable font's instance other than the default one \(see sfnt.Font.Instance\) cannot be embedded yet, because sfnt's subsets hold the default instance's outlines: the error wraps errors.ErrUnsupported.
+AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. A variable font's instance other than the default one (see sfnt.Font.Instance) cannot be embedded yet, because sfnt's subsets hold the default instance's outlines: the error wraps errors.ErrUnsupported.
 
 <a name="Writer.AddOutline"></a>
-### func \(\*Writer\) AddOutline
+### func (\*Writer) AddOutline
 
 ```go
 func (w *Writer) AddOutline(title string, dest Dest) *OutlineItem
@@ -1938,7 +1938,7 @@ AddOutline adds a top\-level outline entry. Entries appear in the order they are
 <details><summary>Example</summary>
 <p>
 
-Build a nested outline \(bookmarks\) for headings.
+Build a nested outline (bookmarks) for headings.
 
 ```go
 package main
@@ -1978,7 +1978,7 @@ Introduction 3
 </details>
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (w *Writer) Close() error
@@ -1987,7 +1987,7 @@ func (w *Writer) Close() error
 Close finishes the document: the last page, fonts, images, outline and the file trailer. It does not close the underlying writer.
 
 <a name="Writer.Image"></a>
-### func \(\*Writer\) Image
+### func (\*Writer) Image
 
 ```go
 func (w *Writer) Image(img image.Image) (*Image, error)
@@ -2043,22 +2043,22 @@ func main() {
 </details>
 
 <a name="Writer.JPEG"></a>
-### func \(\*Writer\) JPEG
+### func (\*Writer) JPEG
 
 ```go
 func (w *Writer) JPEG(data []byte) (*Image, error)
 ```
 
-JPEG stores a JPEG file as is \(the PDF DCTDecode filter\), which keeps it small and lossless with respect to the file. Its embedded ICC profile, if any, becomes the image's color space. The EXIF orientation is not applied, as PDF viewers ignore it; rotate with the canvas if you need to.
+JPEG stores a JPEG file as is (the PDF DCTDecode filter), which keeps it small and lossless with respect to the file. Its embedded ICC profile, if any, becomes the image's color space. The EXIF orientation is not applied, as PDF viewers ignore it; rotate with the canvas if you need to.
 
 <a name="Writer.LoadFont"></a>
-### func \(\*Writer\) LoadFont
+### func (\*Writer) LoadFont
 
 ```go
 func (w *Writer) LoadFont(data []byte) (*Font, error)
 ```
 
-LoadFont loads a TrueType or OpenType font \(the first font of a collection\) for embedding. Only the glyphs drawn are embedded. A font with CFF2 outlines \(a variable OpenType font\) cannot be embedded yet: the error wraps errors.ErrUnsupported.
+LoadFont loads a TrueType or OpenType font (the first font of a collection) for embedding. Only the glyphs drawn are embedded. A font with CFF2 outlines (a variable OpenType font) cannot be embedded yet: the error wraps errors.ErrUnsupported.
 
 <details><summary>Example</summary>
 <p>
@@ -2120,7 +2120,7 @@ page 1: "Straße für Ølpris: €42"
 </details>
 
 <a name="Writer.NewPage"></a>
-### func \(\*Writer\) NewPage
+### func (\*Writer) NewPage
 
 ```go
 func (w *Writer) NewPage(size Size) *Canvas
@@ -2187,7 +2187,7 @@ page 3: "Chapter 3\n\nPage 3 of 3"
 </details>
 
 <a name="Writer.PageCount"></a>
-### func \(\*Writer\) PageCount
+### func (\*Writer) PageCount
 
 ```go
 func (w *Writer) PageCount() int
@@ -2196,7 +2196,7 @@ func (w *Writer) PageCount() int
 PageCount returns the number of pages so far.
 
 <a name="Writer.StandardFont"></a>
-### func \(\*Writer\) StandardFont
+### func (\*Writer) StandardFont
 
 ```go
 func (w *Writer) StandardFont(name StandardFont) *Font

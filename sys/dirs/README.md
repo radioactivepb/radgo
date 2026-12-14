@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/sys/dirs"
 
 Package dirs finds the standard places for an application's files and the user's own folders.
 
-The standard library has os.UserHomeDir, os.UserConfigDir and os.UserCacheDir. This package adds the rest of the XDG Base Directory specification \(data, state, runtime directories, the search paths in XDG\_CONFIG\_DIRS and XDG\_DATA\_DIRS\), the user's Desktop, Documents, Downloads and other folders \(xdg\-user\-dirs\), the macOS and Windows equivalents, and helpers that put an application's name on the end and search the lists.
+The standard library has os.UserHomeDir, os.UserConfigDir and os.UserCacheDir. This package adds the rest of the XDG Base Directory specification (data, state, runtime directories, the search paths in XDG\_CONFIG\_DIRS and XDG\_DATA\_DIRS), the user's Desktop, Documents, Downloads and other folders (xdg\-user\-dirs), the macOS and Windows equivalents, and helpers that put an application's name on the end and search the lists.
 
 ```
 d := dirs.Default()
@@ -22,18 +22,18 @@ downloads := d.User(dirs.Downloads)
 
 On Linux and the other Unixes the specification's rules apply: an environment variable that is empty or not an absolute path is ignored, the defaults are \~/.config, \~/.local/share, \~/.local/state and \~/.cache, and the search lists default to /etc/xdg and /usr/local/share:/usr/share.
 
-On macOS the XDG variables are ignored, as os.UserConfigDir does, and the folders under \~/Library are used: Application Support for configuration, data and state, Caches for caches, Logs for logs. On Windows, %AppData% holds configuration and data, %LocalAppData% state and caches, and Default asks the shell for the user folders \(SHGetKnownFolderPath\); a Dirs made with New takes them to be under the home directory.
+On macOS the XDG variables are ignored, as os.UserConfigDir does, and the folders under \~/Library are used: Application Support for configuration, data and state, Caches for caches, Logs for logs. On Windows, %AppData% holds configuration and data, %LocalAppData% state and caches, and Default asks the shell for the user folders (SHGetKnownFolderPath); a Dirs made with New takes them to be under the home directory.
 
-Nothing here touches the disk except reading user\-dirs.dirs; directories are not created. Use Ensure \(permissions 0700, as the specification asks\) when an application needs one to exist.
+Nothing here touches the disk except reading user\-dirs.dirs; directories are not created. Use Ensure (permissions 0700, as the specification asks) when an application needs one to exist.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-An app's files go in the platform's places: XDG on Linux, Library on macOS. Default\(\) describes the running system; New describes another, here a Linux user with XDG\_CONFIG\_HOME set.
+An app's files go in the platform's places: XDG on Linux, Library on macOS. Default() describes the running system; New describes another, here a Linux user with XDG\_CONFIG\_HOME set.
 
 ```go
 package main
@@ -75,40 +75,40 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Ensure\(dir string\) \(string, error\)](<#Ensure>)
-- [func EnsurePrivate\(dir string\) \(string, error\)](<#EnsurePrivate>)
+- [func Ensure(dir string) (string, error)](<#Ensure>)
+- [func EnsurePrivate(dir string) (string, error)](<#EnsurePrivate>)
 - [type App](<#App>)
-  - [func \(a App\) CacheDir\(\) string](<#App.CacheDir>)
-  - [func \(a App\) CacheFile\(name string\) string](<#App.CacheFile>)
-  - [func \(a App\) ConfigDir\(\) string](<#App.ConfigDir>)
-  - [func \(a App\) ConfigFile\(name string\) string](<#App.ConfigFile>)
-  - [func \(a App\) ConfigPaths\(name string\) \[\]string](<#App.ConfigPaths>)
-  - [func \(a App\) DataDir\(\) string](<#App.DataDir>)
-  - [func \(a App\) DataFile\(name string\) string](<#App.DataFile>)
-  - [func \(a App\) DataPaths\(name string\) \[\]string](<#App.DataPaths>)
-  - [func \(a App\) FindConfig\(name string\) \(string, bool\)](<#App.FindConfig>)
-  - [func \(a App\) FindData\(name string\) \(string, bool\)](<#App.FindData>)
-  - [func \(a App\) LogDir\(\) string](<#App.LogDir>)
-  - [func \(a App\) RuntimeDir\(\) string](<#App.RuntimeDir>)
-  - [func \(a App\) StateDir\(\) string](<#App.StateDir>)
-  - [func \(a App\) StateFile\(name string\) string](<#App.StateFile>)
+  - [func (a App) CacheDir() string](<#App.CacheDir>)
+  - [func (a App) CacheFile(name string) string](<#App.CacheFile>)
+  - [func (a App) ConfigDir() string](<#App.ConfigDir>)
+  - [func (a App) ConfigFile(name string) string](<#App.ConfigFile>)
+  - [func (a App) ConfigPaths(name string) []string](<#App.ConfigPaths>)
+  - [func (a App) DataDir() string](<#App.DataDir>)
+  - [func (a App) DataFile(name string) string](<#App.DataFile>)
+  - [func (a App) DataPaths(name string) []string](<#App.DataPaths>)
+  - [func (a App) FindConfig(name string) (string, bool)](<#App.FindConfig>)
+  - [func (a App) FindData(name string) (string, bool)](<#App.FindData>)
+  - [func (a App) LogDir() string](<#App.LogDir>)
+  - [func (a App) RuntimeDir() string](<#App.RuntimeDir>)
+  - [func (a App) StateDir() string](<#App.StateDir>)
+  - [func (a App) StateFile(name string) string](<#App.StateFile>)
 - [type Dirs](<#Dirs>)
-  - [func Default\(\) \*Dirs](<#Default>)
-  - [func New\(goos string, getenv func\(string\) string, home string, read func\(string\) \(\[\]byte, error\), uid int\) \*Dirs](<#New>)
-  - [func \(d \*Dirs\) App\(name string\) App](<#Dirs.App>)
-  - [func \(d \*Dirs\) AppID\(reverseDNS, short string\) App](<#Dirs.AppID>)
-  - [func \(d \*Dirs\) BinHome\(\) string](<#Dirs.BinHome>)
-  - [func \(d \*Dirs\) CacheHome\(\) string](<#Dirs.CacheHome>)
-  - [func \(d \*Dirs\) ConfigDirs\(\) \[\]string](<#Dirs.ConfigDirs>)
-  - [func \(d \*Dirs\) ConfigHome\(\) string](<#Dirs.ConfigHome>)
-  - [func \(d \*Dirs\) DataDirs\(\) \[\]string](<#Dirs.DataDirs>)
-  - [func \(d \*Dirs\) DataHome\(\) string](<#Dirs.DataHome>)
-  - [func \(d \*Dirs\) Home\(\) string](<#Dirs.Home>)
-  - [func \(d \*Dirs\) LogHome\(\) string](<#Dirs.LogHome>)
-  - [func \(d \*Dirs\) RuntimeDir\(\) \(dir string, ok bool\)](<#Dirs.RuntimeDir>)
-  - [func \(d \*Dirs\) StateHome\(\) string](<#Dirs.StateHome>)
-  - [func \(d \*Dirs\) TempRuntimeDir\(app string\) string](<#Dirs.TempRuntimeDir>)
-  - [func \(d \*Dirs\) User\(f Folder\) string](<#Dirs.User>)
+  - [func Default() \*Dirs](<#Default>)
+  - [func New(goos string, getenv func(string) string, home string, read func(string) ([]byte, error), uid int) \*Dirs](<#New>)
+  - [func (d \*Dirs) App(name string) App](<#Dirs.App>)
+  - [func (d \*Dirs) AppID(reverseDNS, short string) App](<#Dirs.AppID>)
+  - [func (d \*Dirs) BinHome() string](<#Dirs.BinHome>)
+  - [func (d \*Dirs) CacheHome() string](<#Dirs.CacheHome>)
+  - [func (d \*Dirs) ConfigDirs() []string](<#Dirs.ConfigDirs>)
+  - [func (d \*Dirs) ConfigHome() string](<#Dirs.ConfigHome>)
+  - [func (d \*Dirs) DataDirs() []string](<#Dirs.DataDirs>)
+  - [func (d \*Dirs) DataHome() string](<#Dirs.DataHome>)
+  - [func (d \*Dirs) Home() string](<#Dirs.Home>)
+  - [func (d \*Dirs) LogHome() string](<#Dirs.LogHome>)
+  - [func (d \*Dirs) RuntimeDir() (dir string, ok bool)](<#Dirs.RuntimeDir>)
+  - [func (d \*Dirs) StateHome() string](<#Dirs.StateHome>)
+  - [func (d \*Dirs) TempRuntimeDir(app string) string](<#Dirs.TempRuntimeDir>)
+  - [func (d \*Dirs) User(f Folder) string](<#Dirs.User>)
 - [type Folder](<#Folder>)
 
 
@@ -136,7 +136,7 @@ Ensure creates dir and its parents with mode 0700 and returns it. It does not ch
 func EnsurePrivate(dir string) (string, error)
 ```
 
-EnsurePrivate creates dir and its parents with mode 0700, like Ensure, and then checks that it really is private: on Unix dir must be a directory \(not a symbolic link\) owned by this user with no access for anyone else, and every directory above it must belong to this user or root and not be writable by others unless it is sticky.
+EnsurePrivate creates dir and its parents with mode 0700, like Ensure, and then checks that it really is private: on Unix dir must be a directory (not a symbolic link) owned by this user with no access for anyone else, and every directory above it must belong to this user or root and not be writable by others unless it is sticky.
 
 Use it for anything under a shared temporary directory, such as TempRuntimeDir. There the name is predictable, so another local user can create it first; Ensure would then hand back a directory that user controls, and a socket or lock file made in it could be read, replaced or pointed at one of your own files.
 
@@ -152,7 +152,7 @@ type App struct {
 ```
 
 <a name="App.CacheDir"></a>
-### func \(App\) CacheDir
+### func (App) CacheDir
 
 ```go
 func (a App) CacheDir() string
@@ -161,7 +161,7 @@ func (a App) CacheDir() string
 CacheDir is the application's own cache directory.
 
 <a name="App.CacheFile"></a>
-### func \(App\) CacheFile
+### func (App) CacheFile
 
 ```go
 func (a App) CacheFile(name string) string
@@ -170,7 +170,7 @@ func (a App) CacheFile(name string) string
 CacheFile is the path of a file in CacheDir.
 
 <a name="App.ConfigDir"></a>
-### func \(App\) ConfigDir
+### func (App) ConfigDir
 
 ```go
 func (a App) ConfigDir() string
@@ -179,7 +179,7 @@ func (a App) ConfigDir() string
 ConfigDir is the application's own configuration directory.
 
 <a name="App.ConfigFile"></a>
-### func \(App\) ConfigFile
+### func (App) ConfigFile
 
 ```go
 func (a App) ConfigFile(name string) string
@@ -188,7 +188,7 @@ func (a App) ConfigFile(name string) string
 ConfigFile is the path of a file in ConfigDir.
 
 <a name="App.ConfigPaths"></a>
-### func \(App\) ConfigPaths
+### func (App) ConfigPaths
 
 ```go
 func (a App) ConfigPaths(name string) []string
@@ -197,7 +197,7 @@ func (a App) ConfigPaths(name string) []string
 ConfigPaths lists where a configuration file may be, most important first: the user's directory, then the system\-wide ones.
 
 <a name="App.DataDir"></a>
-### func \(App\) DataDir
+### func (App) DataDir
 
 ```go
 func (a App) DataDir() string
@@ -206,7 +206,7 @@ func (a App) DataDir() string
 DataDir is the application's own data directory.
 
 <a name="App.DataFile"></a>
-### func \(App\) DataFile
+### func (App) DataFile
 
 ```go
 func (a App) DataFile(name string) string
@@ -215,7 +215,7 @@ func (a App) DataFile(name string) string
 DataFile is the path of a file in DataDir.
 
 <a name="App.DataPaths"></a>
-### func \(App\) DataPaths
+### func (App) DataPaths
 
 ```go
 func (a App) DataPaths(name string) []string
@@ -224,7 +224,7 @@ func (a App) DataPaths(name string) []string
 DataPaths lists where a data file may be, most important first.
 
 <a name="App.FindConfig"></a>
-### func \(App\) FindConfig
+### func (App) FindConfig
 
 ```go
 func (a App) FindConfig(name string) (string, bool)
@@ -233,7 +233,7 @@ func (a App) FindConfig(name string) (string, bool)
 FindConfig returns the first existing file among ConfigPaths.
 
 <a name="App.FindData"></a>
-### func \(App\) FindData
+### func (App) FindData
 
 ```go
 func (a App) FindData(name string) (string, bool)
@@ -242,7 +242,7 @@ func (a App) FindData(name string) (string, bool)
 FindData returns the first existing file among DataPaths.
 
 <a name="App.LogDir"></a>
-### func \(App\) LogDir
+### func (App) LogDir
 
 ```go
 func (a App) LogDir() string
@@ -251,7 +251,7 @@ func (a App) LogDir() string
 LogDir is the application's own log directory.
 
 <a name="App.RuntimeDir"></a>
-### func \(App\) RuntimeDir
+### func (App) RuntimeDir
 
 ```go
 func (a App) RuntimeDir() string
@@ -260,7 +260,7 @@ func (a App) RuntimeDir() string
 RuntimeDir is the application's runtime directory: inside XDG\_RUNTIME\_DIR when there is one, else the fallback in the temporary directory. Create it with EnsurePrivate, which refuses a fallback another user made first.
 
 <a name="App.StateDir"></a>
-### func \(App\) StateDir
+### func (App) StateDir
 
 ```go
 func (a App) StateDir() string
@@ -269,7 +269,7 @@ func (a App) StateDir() string
 StateDir is the application's own state directory.
 
 <a name="App.StateFile"></a>
-### func \(App\) StateFile
+### func (App) StateFile
 
 ```go
 func (a App) StateFile(name string) string
@@ -295,7 +295,7 @@ type Dirs struct {
 func Default() *Dirs
 ```
 
-Default describes the running process: its operating system, environment and home directory. On Windows it also asks the shell where the user's folders are \(see User\).
+Default describes the running process: its operating system, environment and home directory. On Windows it also asks the shell where the user's folders are (see User).
 
 <a name="New"></a>
 ### func New
@@ -304,27 +304,27 @@ Default describes the running process: its operating system, environment and hom
 func New(goos string, getenv func(string) string, home string, read func(string) ([]byte, error), uid int) *Dirs
 ```
 
-New describes a chosen environment, for tests and for programs that act on behalf of another user. goos is a runtime.GOOS value; getenv looks up environment variables; read reads user\-dirs.dirs \(it may be nil, meaning no such file\).
+New describes a chosen environment, for tests and for programs that act on behalf of another user. goos is a runtime.GOOS value; getenv looks up environment variables; read reads user\-dirs.dirs (it may be nil, meaning no such file).
 
 <a name="Dirs.App"></a>
-### func \(\*Dirs\) App
+### func (\*Dirs) App
 
 ```go
 func (d *Dirs) App(name string) App
 ```
 
-App returns the directories of the named application. On macOS a reverse domain name \("com.example.Tool"\) is the convention; elsewhere a short lower\-case name. AppID picks between the two, so a cross\-platform program need not check the OS itself.
+App returns the directories of the named application. On macOS a reverse domain name ("com.example.Tool") is the convention; elsewhere a short lower\-case name. AppID picks between the two, so a cross\-platform program need not check the OS itself.
 
-The directories are only named, not created: call Ensure \(or EnsurePrivate, for RuntimeDir\) on one before writing in it.
+The directories are only named, not created: call Ensure (or EnsurePrivate, for RuntimeDir) on one before writing in it.
 
 <a name="Dirs.AppID"></a>
-### func \(\*Dirs\) AppID
+### func (\*Dirs) AppID
 
 ```go
 func (d *Dirs) AppID(reverseDNS, short string) App
 ```
 
-AppID returns the directories of an application known by both conventions App describes: reverseDNS \("com.example.Tool"\) on macOS, short \("tool"\) on every other system. If the chosen name is empty the other is used, so a program with only one name still gets a directory. If both are empty, every directory of the App is "", as for App\(""\).
+AppID returns the directories of an application known by both conventions App describes: reverseDNS ("com.example.Tool") on macOS, short ("tool") on every other system. If the chosen name is empty the other is used, so a program with only one name still gets a directory. If both are empty, every directory of the App is "", as for App("").
 
 ```
 app := dirs.Default().AppID("com.example.Tool", "tool")
@@ -365,16 +365,16 @@ func main() {
 </details>
 
 <a name="Dirs.BinHome"></a>
-### func \(\*Dirs\) BinHome
+### func (\*Dirs) BinHome
 
 ```go
 func (d *Dirs) BinHome() string
 ```
 
-BinHome is where the user's own executables go \(\~/.local/bin\).
+BinHome is where the user's own executables go (\~/.local/bin).
 
 <a name="Dirs.CacheHome"></a>
-### func \(\*Dirs\) CacheHome
+### func (\*Dirs) CacheHome
 
 ```go
 func (d *Dirs) CacheHome() string
@@ -383,7 +383,7 @@ func (d *Dirs) CacheHome() string
 CacheHome is where non\-essential cached data goes.
 
 <a name="Dirs.ConfigDirs"></a>
-### func \(\*Dirs\) ConfigDirs
+### func (\*Dirs) ConfigDirs
 
 ```go
 func (d *Dirs) ConfigDirs() []string
@@ -392,7 +392,7 @@ func (d *Dirs) ConfigDirs() []string
 ConfigDirs is the list of directories searched for configuration after ConfigHome, most important first.
 
 <a name="Dirs.ConfigHome"></a>
-### func \(\*Dirs\) ConfigHome
+### func (\*Dirs) ConfigHome
 
 ```go
 func (d *Dirs) ConfigHome() string
@@ -401,7 +401,7 @@ func (d *Dirs) ConfigHome() string
 ConfigHome is where the user's configuration files go.
 
 <a name="Dirs.DataDirs"></a>
-### func \(\*Dirs\) DataDirs
+### func (\*Dirs) DataDirs
 
 ```go
 func (d *Dirs) DataDirs() []string
@@ -410,7 +410,7 @@ func (d *Dirs) DataDirs() []string
 DataDirs is the list of directories searched for data after DataHome, most important first.
 
 <a name="Dirs.DataHome"></a>
-### func \(\*Dirs\) DataHome
+### func (\*Dirs) DataHome
 
 ```go
 func (d *Dirs) DataHome() string
@@ -419,7 +419,7 @@ func (d *Dirs) DataHome() string
 DataHome is where the user's application data goes.
 
 <a name="Dirs.Home"></a>
-### func \(\*Dirs\) Home
+### func (\*Dirs) Home
 
 ```go
 func (d *Dirs) Home() string
@@ -428,7 +428,7 @@ func (d *Dirs) Home() string
 Home returns the home directory, or "" if it is unknown or not an absolute path.
 
 <a name="Dirs.LogHome"></a>
-### func \(\*Dirs\) LogHome
+### func (\*Dirs) LogHome
 
 ```go
 func (d *Dirs) LogHome() string
@@ -437,7 +437,7 @@ func (d *Dirs) LogHome() string
 LogHome is where log files go: \~/Library/Logs on macOS, the state directory elsewhere.
 
 <a name="Dirs.RuntimeDir"></a>
-### func \(\*Dirs\) RuntimeDir
+### func (\*Dirs) RuntimeDir
 
 ```go
 func (d *Dirs) RuntimeDir() (dir string, ok bool)
@@ -446,31 +446,31 @@ func (d *Dirs) RuntimeDir() (dir string, ok bool)
 RuntimeDir is where sockets and other short\-lived files go: XDG\_RUNTIME\_DIR on Unix. ok is false when there is none; the specification suggests then falling back to a private directory in the temporary directory, which is what TempRuntimeDir names.
 
 <a name="Dirs.StateHome"></a>
-### func \(\*Dirs\) StateHome
+### func (\*Dirs) StateHome
 
 ```go
 func (d *Dirs) StateHome() string
 ```
 
-StateHome is where state that should persist but is not worth backing up goes \(logs, history, undo files\).
+StateHome is where state that should persist but is not worth backing up goes (logs, history, undo files).
 
 <a name="Dirs.TempRuntimeDir"></a>
-### func \(\*Dirs\) TempRuntimeDir
+### func (\*Dirs) TempRuntimeDir
 
 ```go
 func (d *Dirs) TempRuntimeDir(app string) string
 ```
 
-TempRuntimeDir returns the fallback for a missing runtime directory: a directory named for the user in the system's temporary directory. The caller must create it with mode 0700 and check that it is owned by the user: EnsurePrivate does both. On Windows it is in the user's own temporary directory \(%TMP%, %TEMP%, or AppData\\Local\\Temp\), or "" if that is unknown. Releases before this change \(v0.4.0 and earlier\) used \\tmp\\runtime\-\<uid\> there, so a program built with an older version and one built with a newer one use different directories: during an upgrade the two don't see each other's sockets or locks \(app/instance would not find a running instance of the other version, once it supports Windows\).
+TempRuntimeDir returns the fallback for a missing runtime directory: a directory named for the user in the system's temporary directory. The caller must create it with mode 0700 and check that it is owned by the user: EnsurePrivate does both. On Windows it is in the user's own temporary directory (%TMP%, %TEMP%, or AppData\\Local\\Temp), or "" if that is unknown. Releases before this change (v0.4.0 and earlier) used \\tmp\\runtime\-\<uid\> there, so a program built with an older version and one built with a newer one use different directories: during an upgrade the two don't see each other's sockets or locks (app/instance would not find a running instance of the other version, once it supports Windows).
 
 <a name="Dirs.User"></a>
-### func \(\*Dirs\) User
+### func (\*Dirs) User
 
 ```go
 func (d *Dirs) User(f Folder) string
 ```
 
-User returns the path of one of the user's folders. On Linux it reads user\-dirs.dirs from ConfigHome, as xdg\-user\-dir does; a folder the file does not name, or names as the home directory itself \(how a disabled folder is written\), is the home directory, except that the Desktop defaults to \~/Desktop. On macOS the folders have fixed names under the home directory \(Movies for Videos\). On Windows, Default's Dirs asks the shell, which knows where a folder was moved \(by OneDrive's folder backup, Group Policy or the user\); without that answer the folder is taken to be under the home directory. Folders the system has no equivalent of \(Templates, and Public on Windows\) return "".
+User returns the path of one of the user's folders. On Linux it reads user\-dirs.dirs from ConfigHome, as xdg\-user\-dir does; a folder the file does not name, or names as the home directory itself (how a disabled folder is written), is the home directory, except that the Desktop defaults to \~/Desktop. On macOS the folders have fixed names under the home directory (Movies for Videos). On Windows, Default's Dirs asks the shell, which knows where a folder was moved (by OneDrive's folder backup, Group Policy or the user); without that answer the folder is taken to be under the home directory. Folders the system has no equivalent of (Templates, and Public on Windows) return "".
 
 <a name="Folder"></a>
 ## type Folder
@@ -481,7 +481,7 @@ Folder is one of the user's well\-known folders.
 type Folder string
 ```
 
-<a name="Desktop"></a>The well\-known folders \(XDG user directories on Linux, the standard folders on macOS\).
+<a name="Desktop"></a>The well\-known folders (XDG user directories on Linux, the standard folders on macOS).
 
 ```go
 const (

@@ -10,8 +10,8 @@ Package hyphen finds the places where words may be hyphenated, using Liang's pat
 
 Two kinds of dictionaries load:
 
-- LibreOffice/libhyphen dictionaries \(hyph\_en\_US.dic and so on\), which Linux distributions install under /usr/share/hyphen. These support everything libhyphen does: 8\-bit encodings, compound word levels \(NEXTLEVEL\), letter minimums and non\-standard breaks that change letters, such as the pre\-1996 German "Schiffahrt", which breaks as "Schiff\-" and "fahrt". Parse, Open and OpenLang read them; Find and Languages look for installed ones.
-- TeX patterns \(the hyph\-utf8 files of TeX Live, or patterns and exceptions as text\), read by ParseTeX and ParsePatterns. The patterns subpackage bundles 77 languages of these, so programs can hyphenate without relying on installed dictionaries \(macOS ships none\).
+- LibreOffice/libhyphen dictionaries (hyph\_en\_US.dic and so on), which Linux distributions install under /usr/share/hyphen. These support everything libhyphen does: 8\-bit encodings, compound word levels (NEXTLEVEL), letter minimums and non\-standard breaks that change letters, such as the pre\-1996 German "Schiffahrt", which breaks as "Schiff\-" and "fahrt". Parse, Open and OpenLang read them; Find and Languages look for installed ones.
+- TeX patterns (the hyph\-utf8 files of TeX Live, or patterns and exceptions as text), read by ParseTeX and ParsePatterns. The patterns subpackage bundles 77 languages of these, so programs can hyphenate without relying on installed dictionaries (macOS ships none).
 
 Then:
 
@@ -30,7 +30,7 @@ The libhyphen engine is a port of libhyphen 2.8 and gives the same results on it
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -74,25 +74,25 @@ as-so-ciate
 ## Index
 
 - [Variables](<#variables>)
-- [func Find\(lang string\) \(string, error\)](<#Find>)
-- [func FindIn\(lang string, dirs ...string\) \(string, error\)](<#FindIn>)
-- [func Languages\(\) \[\]string](<#Languages>)
-- [func SearchPath\(\) \[\]string](<#SearchPath>)
+- [func Find(lang string) (string, error)](<#Find>)
+- [func FindIn(lang string, dirs ...string) (string, error)](<#FindIn>)
+- [func Languages() []string](<#Languages>)
+- [func SearchPath() []string](<#SearchPath>)
 - [type Break](<#Break>)
-  - [func \(b Break\) Standard\(\) bool](<#Break.Standard>)
+  - [func (b Break) Standard() bool](<#Break.Standard>)
 - [type Dict](<#Dict>)
-  - [func Open\(path string\) \(\*Dict, error\)](<#Open>)
-  - [func OpenLang\(lang string\) \(\*Dict, error\)](<#OpenLang>)
-  - [func Parse\(data \[\]byte\) \(\*Dict, error\)](<#Parse>)
-  - [func ParsePatterns\(patterns, exceptions string, left, right int\) \(\*Dict, error\)](<#ParsePatterns>)
-  - [func ParseTeX\(data \[\]byte\) \(\*Dict, error\)](<#ParseTeX>)
-  - [func \(d \*Dict\) Encoding\(\) string](<#Dict.Encoding>)
-  - [func \(d \*Dict\) Hyphenate\(word string\) \[\]Break](<#Dict.Hyphenate>)
-  - [func \(d \*Dict\) Hyphenated\(word, hyphen string\) string](<#Dict.Hyphenated>)
-  - [func \(d \*Dict\) Min\(\) \(left, right int\)](<#Dict.Min>)
-  - [func \(d \*Dict\) Points\(word string\) \[\]int](<#Dict.Points>)
-  - [func \(d \*Dict\) Warnings\(\) \[\]string](<#Dict.Warnings>)
-  - [func \(d \*Dict\) WithMin\(left, right int\) \*Dict](<#Dict.WithMin>)
+  - [func Open(path string) (\*Dict, error)](<#Open>)
+  - [func OpenLang(lang string) (\*Dict, error)](<#OpenLang>)
+  - [func Parse(data []byte) (\*Dict, error)](<#Parse>)
+  - [func ParsePatterns(patterns, exceptions string, left, right int) (\*Dict, error)](<#ParsePatterns>)
+  - [func ParseTeX(data []byte) (\*Dict, error)](<#ParseTeX>)
+  - [func (d \*Dict) Encoding() string](<#Dict.Encoding>)
+  - [func (d \*Dict) Hyphenate(word string) []Break](<#Dict.Hyphenate>)
+  - [func (d \*Dict) Hyphenated(word, hyphen string) string](<#Dict.Hyphenated>)
+  - [func (d \*Dict) Min() (left, right int)](<#Dict.Min>)
+  - [func (d \*Dict) Points(word string) []int](<#Dict.Points>)
+  - [func (d \*Dict) Warnings() []string](<#Dict.Warnings>)
+  - [func (d \*Dict) WithMin(left, right int) \*Dict](<#Dict.WithMin>)
 
 
 ## Variables
@@ -116,7 +116,7 @@ var ErrNotFound = errors.New("hyphen: dictionary not found")
 func Find(lang string) (string, error)
 ```
 
-Find looks for the hyphenation dictionary of a language \("en\_US"; "en\-US" works too\) in SearchPath and returns its path. If there is none for the region, a dictionary for the bare language \("hyph\_de.dic"\) or any region of it is used.
+Find looks for the hyphenation dictionary of a language ("en\_US"; "en\-US" works too) in SearchPath and returns its path. If there is none for the region, a dictionary for the bare language ("hyph\_de.dic") or any region of it is used.
 
 <a name="FindIn"></a>
 ## func FindIn
@@ -134,7 +134,7 @@ FindIn is Find over the given directories only, for dictionaries an application 
 func Languages() []string
 ```
 
-Languages lists the hyphenation dictionaries installed in SearchPath, by name \("en\_US"\), without duplicates.
+Languages lists the hyphenation dictionaries installed in SearchPath, by name ("en\_US"), without duplicates.
 
 <a name="SearchPath"></a>
 ## func SearchPath
@@ -143,14 +143,14 @@ Languages lists the hyphenation dictionaries installed in SearchPath, by name \(
 func SearchPath() []string
 ```
 
-SearchPath returns the directories Find searches for LibreOffice hyphenation dictionaries \(hyph\_\*.dic\), in order: the entries of $HYPHPATH, the per\-user folder \($XDG\_DATA\_HOME/hyphen\), the system folders of Linux distributions and Homebrew, and the dictionaries inside LibreOffice installations, including LibreOffice.app on macOS. Use FindIn or Open for other locations, and the patterns package for dictionaries that do not depend on what is installed.
+SearchPath returns the directories Find searches for LibreOffice hyphenation dictionaries (hyph\_\*.dic), in order: the entries of \$HYPHPATH, the per\-user folder (\$XDG\_DATA\_HOME/hyphen), the system folders of Linux distributions and Homebrew, and the dictionaries inside LibreOffice installations, including LibreOffice.app on macOS. Use FindIn or Open for other locations, and the patterns package for dictionaries that do not depend on what is installed.
 
 <a name="Break"></a>
 ## type Break
 
-A Break is a place where a word may be hyphenated. Offset is the byte offset in the word where the line breaks; the first line ends with word\[:Offset\] and a hyphen, the second starts with word\[Offset:\].
+A Break is a place where a word may be hyphenated. Offset is the byte offset in the word where the line breaks; the first line ends with word[:Offset] and a hyphen, the second starts with word[Offset:].
 
-For non\-standard hyphenation \(German "Schiffahrt" before the 1996 reform becomes "Schiff\-" and "fahrt"\), the letters word\[Start:End\] are replaced: the first line ends with word\[:Start\]\+Before and a hyphen, the second starts with After\+word\[End:\]. For ordinary breaks Start and End equal Offset and Before and After are empty.
+For non\-standard hyphenation (German "Schiffahrt" before the 1996 reform becomes "Schiff\-" and "fahrt"), the letters word[Start:End] are replaced: the first line ends with word[:Start]\+Before and a hyphen, the second starts with After\+word[End:]. For ordinary breaks Start and End equal Offset and Before and After are empty.
 
 ```go
 type Break struct {
@@ -161,7 +161,7 @@ type Break struct {
 ```
 
 <a name="Break.Standard"></a>
-### func \(Break\) Standard
+### func (Break) Standard
 
 ```go
 func (b Break) Standard() bool
@@ -187,7 +187,7 @@ type Dict struct {
 func Open(path string) (*Dict, error)
 ```
 
-Open reads a hyphenation file: a TeX pattern file \(.tex, or any file with a \\patterns group\) or a libhyphen dictionary. In TeX files, "\\input name" lines are followed to files in the same directory, as hyph\-nb.tex does for the Norwegian patterns.
+Open reads a hyphenation file: a TeX pattern file (.tex, or any file with a \\patterns group) or a libhyphen dictionary. In TeX files, "\\input name" lines are followed to files in the same directory, as hyph\-nb.tex does for the Norwegian patterns.
 
 <a name="OpenLang"></a>
 ### func OpenLang
@@ -235,7 +235,7 @@ func main() {
 func Parse(data []byte) (*Dict, error)
 ```
 
-Parse reads a hyphenation dictionary in libhyphen's format: the hyph\_\*.dic files of LibreOffice, OpenOffice and Firefox \(an encoding name on the first line, then patterns, optional LEFTHYPHENMIN, RIGHTHYPHENMIN, COMPOUNDLEFTHYPHENMIN, COMPOUNDRIGHTHYPHENMIN, NOHYPHEN and NEXTLEVEL lines, and non\-standard patterns such as "c1k/k=k,1,1"\).
+Parse reads a hyphenation dictionary in libhyphen's format: the hyph\_\*.dic files of LibreOffice, OpenOffice and Firefox (an encoding name on the first line, then patterns, optional LEFTHYPHENMIN, RIGHTHYPHENMIN, COMPOUNDLEFTHYPHENMIN, COMPOUNDRIGHTHYPHENMIN, NOHYPHEN and NEXTLEVEL lines, and non\-standard patterns such as "c1k/k=k,1,1").
 
 <a name="ParsePatterns"></a>
 ### func ParsePatterns
@@ -244,7 +244,7 @@ Parse reads a hyphenation dictionary in libhyphen's format: the hyph\_\*.dic fil
 func ParsePatterns(patterns, exceptions string, left, right int) (*Dict, error)
 ```
 
-ParsePatterns builds a dictionary from Liang patterns \("a1b", ".ab4c"\) and exceptions \("hy\-phen\-ation"\), each separated by white space, as in the .pat.txt and .hyp.txt files of hyph\-utf8, with the given letter minimums \(0 means 2\). Unlike libhyphen dictionaries, the patterns need no preprocessing: every matching pattern counts, as in TeX. With no patterns, only the exceptions hyphenate \(hyph\-ar.tex and others have an empty \\patterns group: those languages are not hyphenated\).
+ParsePatterns builds a dictionary from Liang patterns ("a1b", ".ab4c") and exceptions ("hy\-phen\-ation"), each separated by white space, as in the .pat.txt and .hyp.txt files of hyph\-utf8, with the given letter minimums (0 means 2). Unlike libhyphen dictionaries, the patterns need no preprocessing: every matching pattern counts, as in TeX. With no patterns, only the exceptions hyphenate (hyph\-ar.tex and others have an empty \\patterns group: those languages are not hyphenated).
 
 <details><summary>Example</summary>
 <p>
@@ -287,10 +287,10 @@ ta-ble
 func ParseTeX(data []byte) (*Dict, error)
 ```
 
-ParseTeX reads TeX hyphenation patterns: a \\patterns\{...\} group and an optional \\hyphenation\{...\} group of exceptions \("as\-so\-ciate"\), as in the hyph\-utf8 files of TeX Live \(hyph\-en\-us.tex and so on\). The letter minimums come from the file's "hyphenmins" header when it has one, else TeX's defaults \(2 and 3\).
+ParseTeX reads TeX hyphenation patterns: a \\patterns\{...\} group and an optional \\hyphenation\{...\} group of exceptions ("as\-so\-ciate"), as in the hyph\-utf8 files of TeX Live (hyph\-en\-us.tex and so on). The letter minimums come from the file's "hyphenmins" header when it has one, else TeX's defaults (2 and 3).
 
 <a name="Dict.Encoding"></a>
-### func \(\*Dict\) Encoding
+### func (\*Dict) Encoding
 
 ```go
 func (d *Dict) Encoding() string
@@ -299,7 +299,7 @@ func (d *Dict) Encoding() string
 Encoding returns the character set of the dictionary file, such as "UTF\-8" or "ISO8859\-1". Words are always passed as UTF\-8.
 
 <a name="Dict.Hyphenate"></a>
-### func \(\*Dict\) Hyphenate
+### func (\*Dict) Hyphenate
 
 ```go
 func (d *Dict) Hyphenate(word string) []Break
@@ -348,16 +348,16 @@ Zuk-ker
 </details>
 
 <a name="Dict.Hyphenated"></a>
-### func \(\*Dict\) Hyphenated
+### func (\*Dict) Hyphenated
 
 ```go
 func (d *Dict) Hyphenated(word, hyphen string) string
 ```
 
-Hyphenated returns word with hyphen inserted at every break, such as "hy\-phen\-ation" for hyphen "\-", or with soft hyphens \(U\+00AD\) for text that a browser or layout engine breaks itself. Non\-standard breaks are written as replaced \("Schiff\-fahrt"\).
+Hyphenated returns word with hyphen inserted at every break, such as "hy\-phen\-ation" for hyphen "\-", or with soft hyphens (U\+00AD) for text that a browser or layout engine breaks itself. Non\-standard breaks are written as replaced ("Schiff\-fahrt").
 
 <a name="Dict.Min"></a>
-### func \(\*Dict\) Min
+### func (\*Dict) Min
 
 ```go
 func (d *Dict) Min() (left, right int)
@@ -366,7 +366,7 @@ func (d *Dict) Min() (left, right int)
 Min returns the smallest number of letters kept before the first and after the last hyphen of a word.
 
 <a name="Dict.Points"></a>
-### func \(\*Dict\) Points
+### func (\*Dict) Points
 
 ```go
 func (d *Dict) Points(word string) []int
@@ -375,16 +375,16 @@ func (d *Dict) Points(word string) []int
 Points returns the byte offsets of the breaks of word.
 
 <a name="Dict.Warnings"></a>
-### func \(\*Dict\) Warnings
+### func (\*Dict) Warnings
 
 ```go
 func (d *Dict) Warnings() []string
 ```
 
-Warnings returns problems found while loading, such as pattern lines too long for libhyphen \(which skips them too\).
+Warnings returns problems found while loading, such as pattern lines too long for libhyphen (which skips them too).
 
 <a name="Dict.WithMin"></a>
-### func \(\*Dict\) WithMin
+### func (\*Dict) WithMin
 
 ```go
 func (d *Dict) WithMin(left, right int) *Dict

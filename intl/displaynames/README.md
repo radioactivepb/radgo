@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/intl/displaynames"
 ```
 
-Package displaynames returns localized names of languages, regions, scripts, currencies, calendars and date\-time fields as ECMA\-402 Intl.DisplayNames does in V8 \(Node, Chrome\): ICU's LocaleDisplayNames name composition \("Chinese \(Traditional, Hong Kong SAR China\)"\), its dialect names \("Canadian French"\), short forms and substitution, over CLDR 48.2 data.
+Package displaynames returns localized names of languages, regions, scripts, currencies, calendars and date\-time fields as ECMA\-402 Intl.DisplayNames does in V8 (Node, Chrome): ICU's LocaleDisplayNames name composition ("Chinese (Traditional, Hong Kong SAR China)"), its dialect names ("Canadian French"), short forms and substitution, over CLDR 48.2 data.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -46,16 +46,16 @@ Japan
 
 - [Variables](<#variables>)
 - [type DisplayNames](<#DisplayNames>)
-  - [func New\(tag string, o Options\) \(\*DisplayNames, error\)](<#New>)
-  - [func \(d \*DisplayNames\) Of\(code string\) \(name string, ok bool, err error\)](<#DisplayNames.Of>)
-  - [func \(d \*DisplayNames\) Resolved\(\) Resolved](<#DisplayNames.Resolved>)
+  - [func New(tag string, o Options) (\*DisplayNames, error)](<#New>)
+  - [func (d \*DisplayNames) Of(code string) (name string, ok bool, err error)](<#DisplayNames.Of>)
+  - [func (d \*DisplayNames) Resolved() Resolved](<#DisplayNames.Resolved>)
 - [type Options](<#Options>)
 - [type Resolved](<#Resolved>)
 
 
 ## Variables
 
-<a name="ErrCode"></a>ErrCode reports a code that is not valid for the type \(a RangeError in ECMAScript\).
+<a name="ErrCode"></a>ErrCode reports a code that is not valid for the type (a RangeError in ECMAScript).
 
 ```go
 var ErrCode = errors.New("displaynames: invalid code")
@@ -88,13 +88,13 @@ func New(tag string, o Options) (*DisplayNames, error)
 New returns a DisplayNames for a BCP 47 locale tag.
 
 <a name="DisplayNames.Of"></a>
-### func \(\*DisplayNames\) Of
+### func (\*DisplayNames) Of
 
 ```go
 func (d *DisplayNames) Of(code string) (name string, ok bool, err error)
 ```
 
-Of returns the name for code. ok is false where ECMAScript returns undefined \(fallback "none" and no name\). A code that is not valid for the type gives ErrCode.
+Of returns the name for code. ok is false where ECMAScript returns undefined (fallback "none" and no name). A code that is not valid for the type gives ErrCode.
 
 <details><summary>Example</summary>
 <p>
@@ -130,7 +130,7 @@ false
 </details>
 
 <a name="DisplayNames.Resolved"></a>
-### func \(\*DisplayNames\) Resolved
+### func (\*DisplayNames) Resolved
 
 ```go
 func (d *DisplayNames) Resolved() Resolved
@@ -155,7 +155,7 @@ type Options struct {
 <details><summary>Example (Language Display)</summary>
 <p>
 
-Dialect handling gives "Canadian French" rather than "French \(Canada\)".
+Dialect handling gives "Canadian French" rather than "French (Canada)".
 
 ```go
 package main
@@ -188,7 +188,7 @@ French (Canada)
 <a name="Resolved"></a>
 ## type Resolved
 
-Resolved reports the options in effect, as resolvedOptions\(\) does.
+Resolved reports the options in effect, as resolvedOptions() does.
 
 ```go
 type Resolved struct {

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/sys/autostart"
 
 Package autostart starts a program when the user logs in.
 
-On Linux it writes an XDG autostart entry \(\~/.config/autostart/\<id\>.desktop\) or, inside a Flatpak or Snap sandbox, asks the Background portal, which may ask the user. On macOS it installs a launchd agent \(\~/Library/LaunchAgents/\<id\>.plist\) that runs at login.
+On Linux it writes an XDG autostart entry (\~/.config/autostart/\<id\>.desktop) or, inside a Flatpak or Snap sandbox, asks the Background portal, which may ask the user. On macOS it installs a launchd agent (\~/Library/LaunchAgents/\<id\>.plist) that runs at login.
 
 ```
 err := autostart.Enable(ctx, autostart.App{
@@ -22,7 +22,7 @@ err = autostart.Disable(ctx, "org.example.App")
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -68,9 +68,9 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Disable\(ctx context.Context, id string\) error](<#Disable>)
-- [func Enable\(ctx context.Context, a App\) error](<#Enable>)
-- [func Enabled\(id string\) \(bool, error\)](<#Enabled>)
+- [func Disable(ctx context.Context, id string) error](<#Disable>)
+- [func Enable(ctx context.Context, a App) error](<#Enable>)
+- [func Enabled(id string) (bool, error)](<#Enabled>)
 - [type App](<#App>)
 
 
@@ -89,7 +89,7 @@ var ErrUnsupported = errs.Unsupported("autostart: not supported on this system")
 func Disable(ctx context.Context, id string) error
 ```
 
-Disable stops starting the program at login. An entry installed for all users \(in /etc/xdg/autostart\) is hidden for this user.
+Disable stops starting the program at login. An entry installed for all users (in /etc/xdg/autostart) is hidden for this user.
 
 <a name="Enable"></a>
 ## func Enable

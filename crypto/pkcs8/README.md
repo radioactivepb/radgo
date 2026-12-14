@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/crypto/pkcs8"
 ```
 
-Package pkcs8 decrypts password\-protected private keys: PKCS\#8 "ENCRYPTED PRIVATE KEY" \(PBES2 with PBKDF2 and AES\-CBC or 3DES\-CBC\) and legacy OpenSSL PEM encryption \(Proc\-Type: 4,ENCRYPTED\).
+Package pkcs8 decrypts password\-protected private keys: PKCS\#8 "ENCRYPTED PRIVATE KEY" (PBES2 with PBKDF2 and AES\-CBC or 3DES\-CBC) and legacy OpenSSL PEM encryption (Proc\-Type: 4,ENCRYPTED).
 
 ### Quick start
 
@@ -21,12 +21,12 @@ key, err := x509.ParsePKCS8PrivateKey(plain.Bytes)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-DecryptPEM turns an encrypted key block \(PKCS \#8 or legacy OpenSSL PEM\) into a plain one that crypto/x509 can parse.
+DecryptPEM turns an encrypted key block (PKCS \#8 or legacy OpenSSL PEM) into a plain one that crypto/x509 can parse.
 
 ```go
 package main
@@ -76,9 +76,9 @@ PRIVATE KEY *ecdsa.PrivateKey <nil>
 ## Index
 
 - [Variables](<#variables>)
-- [func DecryptPEM\(b \*pem.Block, password \[\]byte\) \(\*pem.Block, error\)](<#DecryptPEM>)
-- [func DecryptPKCS8\(der, password \[\]byte\) \(\[\]byte, error\)](<#DecryptPKCS8>)
-- [func IsEncrypted\(b \*pem.Block\) bool](<#IsEncrypted>)
+- [func DecryptPEM(b \*pem.Block, password []byte) (\*pem.Block, error)](<#DecryptPEM>)
+- [func DecryptPKCS8(der, password []byte) ([]byte, error)](<#DecryptPKCS8>)
+- [func IsEncrypted(b \*pem.Block) bool](<#IsEncrypted>)
 
 
 ## Variables
@@ -96,7 +96,7 @@ var ErrIncorrectPassword = errors.New("pkcs8: decryption failed (wrong password?
 func DecryptPEM(b *pem.Block, password []byte) (*pem.Block, error)
 ```
 
-DecryptPEM decrypts an encrypted PEM block, returning a plain block of type "PRIVATE KEY" \(for PKCS\#8\) or the original type \(legacy\).
+DecryptPEM decrypts an encrypted PEM block, returning a plain block of type "PRIVATE KEY" (for PKCS\#8) or the original type (legacy).
 
 <a name="DecryptPKCS8"></a>
 ## func DecryptPKCS8

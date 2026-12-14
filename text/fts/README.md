@@ -32,7 +32,7 @@ app*  aple~          a prefix, a typo
 title:apple          a word in one field
 ```
 
-and never fails: every string is some query. For a search box that updates while the user types, Query.PrefixLast makes the word being typed match as a prefix. Index.Search returns hits ranked by BM25, with exactly the scores of SQLite FTS5's bm25\(\) for the same tokenization, and SearchOptions.Weights can make title matches count more than body matches.
+and never fails: every string is some query. For a search box that updates while the user types, Query.PrefixLast makes the word being typed match as a prefix. Index.Search returns hits ranked by BM25, with exactly the scores of SQLite FTS5's bm25() for the same tokenization, and SearchOptions.Weights can make title matches count more than body matches.
 
 ### Showing results
 
@@ -44,7 +44,7 @@ Index.WriteTo and Index.ReadFrom save and load the index, with a checksum; a cor
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -87,30 +87,30 @@ tart
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func AccentTokenizer\(text string, emit func\(Token\)\)](<#AccentTokenizer>)
-- [func DefaultTokenizer\(text string, emit func\(Token\)\)](<#DefaultTokenizer>)
+- [func AccentTokenizer(text string, emit func(Token))](<#AccentTokenizer>)
+- [func DefaultTokenizer(text string, emit func(Token))](<#DefaultTokenizer>)
 - [type Field](<#Field>)
 - [type Hit](<#Hit>)
 - [type Index](<#Index>)
-  - [func New\(opt \*Options\) \*Index](<#New>)
-  - [func \(ix \*Index\) Add\(id string, fields ...Field\)](<#Index.Add>)
-  - [func \(ix \*Index\) Count\(q \*Query\) int](<#Index.Count>)
-  - [func \(ix \*Index\) Fields\(\) \[\]string](<#Index.Fields>)
-  - [func \(ix \*Index\) Has\(id string\) bool](<#Index.Has>)
-  - [func \(ix \*Index\) Highlight\(q \*Query, field, text string\) \[\]Span](<#Index.Highlight>)
-  - [func \(ix \*Index\) Len\(\) int](<#Index.Len>)
-  - [func \(ix \*Index\) ReadFrom\(r io.Reader\) \(int64, error\)](<#Index.ReadFrom>)
-  - [func \(ix \*Index\) Remove\(id string\) bool](<#Index.Remove>)
-  - [func \(ix \*Index\) Search\(q \*Query, opt \*SearchOptions\) \[\]Hit](<#Index.Search>)
-  - [func \(ix \*Index\) WriteTo\(w io.Writer\) \(int64, error\)](<#Index.WriteTo>)
+  - [func New(opt \*Options) \*Index](<#New>)
+  - [func (ix \*Index) Add(id string, fields ...Field)](<#Index.Add>)
+  - [func (ix \*Index) Count(q \*Query) int](<#Index.Count>)
+  - [func (ix \*Index) Fields() []string](<#Index.Fields>)
+  - [func (ix \*Index) Has(id string) bool](<#Index.Has>)
+  - [func (ix \*Index) Highlight(q \*Query, field, text string) []Span](<#Index.Highlight>)
+  - [func (ix \*Index) Len() int](<#Index.Len>)
+  - [func (ix \*Index) ReadFrom(r io.Reader) (int64, error)](<#Index.ReadFrom>)
+  - [func (ix \*Index) Remove(id string) bool](<#Index.Remove>)
+  - [func (ix \*Index) Search(q \*Query, opt \*SearchOptions) []Hit](<#Index.Search>)
+  - [func (ix \*Index) WriteTo(w io.Writer) (int64, error)](<#Index.WriteTo>)
 - [type Options](<#Options>)
 - [type Query](<#Query>)
-  - [func ParseQuery\(s string\) \*Query](<#ParseQuery>)
-  - [func \(q \*Query\) PrefixLast\(query string\) \*Query](<#Query.PrefixLast>)
-  - [func \(q \*Query\) String\(\) string](<#Query.String>)
+  - [func ParseQuery(s string) \*Query](<#ParseQuery>)
+  - [func (q \*Query) PrefixLast(query string) \*Query](<#Query.PrefixLast>)
+  - [func (q \*Query) String() string](<#Query.String>)
 - [type SearchOptions](<#SearchOptions>)
 - [type Span](<#Span>)
-  - [func Snippet\(text string, spans \[\]Span, maxLen int\) \(string, \[\]Span\)](<#Snippet>)
+  - [func Snippet(text string, spans []Span, maxLen int) (string, []Span)](<#Snippet>)
 - [type Token](<#Token>)
 - [type Tokenizer](<#Tokenizer>)
 
@@ -147,7 +147,7 @@ AccentTokenizer is DefaultTokenizer without diacritic folding: "café" and "cafe
 func DefaultTokenizer(text string, emit func(Token))
 ```
 
-DefaultTokenizer splits text into runs of letters, digits and marks, so punctuation, symbols and spaces separate words \("don't" is "don" "t", "snake\_case" is "snake" "case"\). Han, Hiragana, Katakana and Hangul syllables become one token per character, so text without spaces is searched by phrase. Terms are lower\-cased with full case folding of ß and final sigma, compatibility\-normalized \(NFKC: "ﬁ" is "fi", full\-width letters are ASCII\), and stripped of diacritics on Latin, Greek and Cyrillic letters \("Café" is "cafe"\).
+DefaultTokenizer splits text into runs of letters, digits and marks, so punctuation, symbols and spaces separate words ("don't" is "don" "t", "snake\_case" is "snake" "case"). Han, Hiragana, Katakana and Hangul syllables become one token per character, so text without spaces is searched by phrase. Terms are lower\-cased with full case folding of ß and final sigma, compatibility\-normalized (NFKC: "ﬁ" is "fi", full\-width letters are ASCII), and stripped of diacritics on Latin, Greek and Cyrillic letters ("Café" is "cafe").
 
 <a name="Field"></a>
 ## type Field
@@ -196,7 +196,7 @@ func New(opt *Options) *Index
 New returns an empty index.
 
 <a name="Index.Add"></a>
-### func \(\*Index\) Add
+### func (\*Index) Add
 
 ```go
 func (ix *Index) Add(id string, fields ...Field)
@@ -205,7 +205,7 @@ func (ix *Index) Add(id string, fields ...Field)
 Add indexes a document, replacing any document with the same ID. Fields with the same name are indexed as one field, in order. Add panics if the index would hold more than MaxFields field names.
 
 <a name="Index.Count"></a>
-### func \(\*Index\) Count
+### func (\*Index) Count
 
 ```go
 func (ix *Index) Count(q *Query) int
@@ -214,7 +214,7 @@ func (ix *Index) Count(q *Query) int
 Count returns how many documents match q.
 
 <a name="Index.Fields"></a>
-### func \(\*Index\) Fields
+### func (\*Index) Fields
 
 ```go
 func (ix *Index) Fields() []string
@@ -223,7 +223,7 @@ func (ix *Index) Fields() []string
 Fields returns the field names seen so far, in order of first use.
 
 <a name="Index.Has"></a>
-### func \(\*Index\) Has
+### func (\*Index) Has
 
 ```go
 func (ix *Index) Has(id string) bool
@@ -232,7 +232,7 @@ func (ix *Index) Has(id string) bool
 Has reports whether a document with the ID is in the index.
 
 <a name="Index.Highlight"></a>
-### func \(\*Index\) Highlight
+### func (\*Index) Highlight
 
 ```go
 func (ix *Index) Highlight(q *Query, field, text string) []Span
@@ -276,7 +276,7 @@ func main() {
 </details>
 
 <a name="Index.Len"></a>
-### func \(\*Index\) Len
+### func (\*Index) Len
 
 ```go
 func (ix *Index) Len() int
@@ -285,7 +285,7 @@ func (ix *Index) Len() int
 Len returns the number of documents in the index.
 
 <a name="Index.ReadFrom"></a>
-### func \(\*Index\) ReadFrom
+### func (\*Index) ReadFrom
 
 ```go
 func (ix *Index) ReadFrom(r io.Reader) (int64, error)
@@ -294,7 +294,7 @@ func (ix *Index) ReadFrom(r io.Reader) (int64, error)
 ReadFrom replaces the index's contents with an index saved by WriteTo. On error the index is left unchanged.
 
 <a name="Index.Remove"></a>
-### func \(\*Index\) Remove
+### func (\*Index) Remove
 
 ```go
 func (ix *Index) Remove(id string) bool
@@ -303,16 +303,16 @@ func (ix *Index) Remove(id string) bool
 Remove deletes a document and reports whether it was there.
 
 <a name="Index.Search"></a>
-### func \(\*Index\) Search
+### func (\*Index) Search
 
 ```go
 func (ix *Index) Search(q *Query, opt *SearchOptions) []Hit
 ```
 
-Search returns the documents that match q, best first. Ranking is Okapi BM25 computed as SQLite FTS5's bm25\(\) does: every word or phrase of the query adds its inverse document frequency times a saturating function of how often it occurs in the document \(weighted by field\), normalized by document length. Ties keep the order documents were added in.
+Search returns the documents that match q, best first. Ranking is Okapi BM25 computed as SQLite FTS5's bm25() does: every word or phrase of the query adds its inverse document frequency times a saturating function of how often it occurs in the document (weighted by field), normalized by document length. Ties keep the order documents were added in.
 
 <a name="Index.WriteTo"></a>
-### func \(\*Index\) WriteTo
+### func (\*Index) WriteTo
 
 ```go
 func (ix *Index) WriteTo(w io.Writer) (int64, error)
@@ -403,7 +403,7 @@ aple~, aple~2     words within one (or two) edits: typos
 title:apple       the word in the title field; also title:"apple pie"
 ```
 
-Words are normalized by the index's Tokenizer, so case and accents do not matter with DefaultTokenizer, and a word that tokenizes to several terms \("don't", "東京"\) is matched as a phrase. A query of only excluded words matches every other document. A field name the index has never seen is read as ordinary text.
+Words are normalized by the index's Tokenizer, so case and accents do not matter with DefaultTokenizer, and a word that tokenizes to several terms ("don't", "東京") is matched as a phrase. A query of only excluded words matches every other document. A field name the index has never seen is read as ordinary text.
 
 <details><summary>Example</summary>
 <p>
@@ -443,7 +443,7 @@ cofee~           1
 </details>
 
 <a name="Query.PrefixLast"></a>
-### func \(\*Query\) PrefixLast
+### func (\*Query) PrefixLast
 
 ```go
 func (q *Query) PrefixLast(query string) *Query
@@ -486,7 +486,7 @@ func main() {
 </details>
 
 <a name="Query.String"></a>
-### func \(\*Query\) String
+### func (\*Query) String
 
 ```go
 func (q *Query) String() string
@@ -529,7 +529,7 @@ type Span struct{ Start, End int }
 func Snippet(text string, spans []Span, maxLen int) (string, []Span)
 ```
 
-Snippet cuts an excerpt of about maxLen bytes from text around the densest group of spans \(from Highlight\), for a result list. It cuts at spaces where it can, marks cut ends with "…", and turns line breaks and tabs into spaces. The returned spans locate the highlights within the excerpt. With no spans, the excerpt is the start of text.
+Snippet cuts an excerpt of about maxLen bytes from text around the densest group of spans (from Highlight), for a result list. It cuts at spaces where it can, marks cut ends with "…", and turns line breaks and tabs into spaces. The returned spans locate the highlights within the excerpt. With no spans, the excerpt is the start of text.
 
 <details><summary>Example</summary>
 <p>

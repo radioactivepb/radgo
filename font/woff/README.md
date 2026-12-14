@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/font/woff"
 ```
 
-Package woff unwraps WOFF 1.0 and WOFF 2.0 web fonts into plain sfnt \(TrueType/OpenType\) bytes that font/sfnt can parse.
+Package woff unwraps WOFF 1.0 and WOFF 2.0 web fonts into plain sfnt (TrueType/OpenType) bytes that font/sfnt can parse.
 
-WOFF 1.0 tables are zlib streams \(compress/zlib\). WOFF 2.0 uses Brotli \(radlib\-go compress/brotli\) and the glyf/loca and hmtx transforms, which Decode reverses the way the reference decoder \(google/woff2\) does, so the rebuilt glyf, loca and hmtx tables are byte\-for\-byte what it produces. Font collections \(ttcf flavor\) come back as a TrueType collection.
+WOFF 1.0 tables are zlib streams (compress/zlib). WOFF 2.0 uses Brotli (radlib\-go compress/brotli) and the glyf/loca and hmtx transforms, which Decode reverses the way the reference decoder (google/woff2) does, so the rebuilt glyf, loca and hmtx tables are byte\-for\-byte what it produces. Font collections (ttcf flavor) come back as a TrueType collection.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -59,11 +59,11 @@ true <nil>
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(b \[\]byte, maxSize int\) \(\[\]byte, error\)](<#Decode>)
-- [func IsWOFF\(b \[\]byte\) bool](<#IsWOFF>)
+- [func Decode(b []byte, maxSize int) ([]byte, error)](<#Decode>)
+- [func IsWOFF(b []byte) bool](<#IsWOFF>)
 - [type Metadata](<#Metadata>)
-  - [func DecodeMetadata\(b \[\]byte, maxSize int\) \(\[\]byte, \*Metadata, error\)](<#DecodeMetadata>)
-  - [func DecodeOptions\(b \[\]byte, opt \*Options\) \(\[\]byte, \*Metadata, error\)](<#DecodeOptions>)
+  - [func DecodeMetadata(b []byte, maxSize int) ([]byte, \*Metadata, error)](<#DecodeMetadata>)
+  - [func DecodeOptions(b []byte, opt \*Options) ([]byte, \*Metadata, error)](<#DecodeOptions>)
 - [type Options](<#Options>)
 
 
@@ -103,7 +103,7 @@ var (
 func Decode(b []byte, maxSize int) ([]byte, error)
 ```
 
-Decode returns the sfnt bytes of a WOFF or WOFF2 font, refusing output larger than maxSize \(DefaultMaxSize if maxSize is zero, no limit if it is negative, as for Options.MaxSize\). It is the short form of DecodeOptions; its errors are the same.
+Decode returns the sfnt bytes of a WOFF or WOFF2 font, refusing output larger than maxSize (DefaultMaxSize if maxSize is zero, no limit if it is negative, as for Options.MaxSize). It is the short form of DecodeOptions; its errors are the same.
 
 <a name="IsWOFF"></a>
 ## func IsWOFF
@@ -117,7 +117,7 @@ IsWOFF reports whether b starts with a WOFF or WOFF2 signature.
 <a name="Metadata"></a>
 ## type Metadata
 
-Metadata holds the optional extended metadata \(decompressed XML\) and private data blocks.
+Metadata holds the optional extended metadata (decompressed XML) and private data blocks.
 
 ```go
 type Metadata struct {
@@ -147,9 +147,9 @@ Deprecated: use DecodeOptions.
 func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error)
 ```
 
-DecodeOptions returns the sfnt bytes of a WOFF or WOFF2 font and its metadata blocks \(nil when it has none\). opt may be nil for the defaults.
+DecodeOptions returns the sfnt bytes of a WOFF or WOFF2 font and its metadata blocks (nil when it has none). opt may be nil for the defaults.
 
-The errors are the package's sentinels, returned as they are: ErrFormat when b is not WOFF or WOFF2, ErrTooLarge when the font would decode to more than Options.MaxSize bytes, and ErrCorrupt for anything else malformed \(including metadata declared larger than MaxSize, and a WOFF2 font declaring over 100 times its file size, as google/woff2 refuses\).
+The errors are the package's sentinels, returned as they are: ErrFormat when b is not WOFF or WOFF2, ErrTooLarge when the font would decode to more than Options.MaxSize bytes, and ErrCorrupt for anything else malformed (including metadata declared larger than MaxSize, and a WOFF2 font declaring over 100 times its file size, as google/woff2 refuses).
 
 <details><summary>Example</summary>
 <p>

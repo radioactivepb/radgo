@@ -8,11 +8,11 @@ import "git.radon.win/radon/radlib-go/text/buffer"
 
 Package buffer is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving.
 
-The text is a piece table kept in a balanced tree. Inserted text goes into an append\-only area and the tree records which runs of the original and inserted text make up the document, so an edit costs O\(log n\) whatever the file size, and loading a file copies nothing. The tree is persistent: an edit builds a few new nodes and shares the rest, so the old version stays intact. That makes Buffer.Snapshot O\(1\) and lets every undo step keep a whole earlier version for almost no memory.
+The text is a piece table kept in a balanced tree. Inserted text goes into an append\-only area and the tree records which runs of the original and inserted text make up the document, so an edit costs O(log n) whatever the file size, and loading a file copies nothing. The tree is persistent: an edit builds a few new nodes and shares the rest, so the old version stays intact. That makes Buffer.Snapshot O(1) and lets every undo step keep a whole earlier version for almost no memory.
 
 ### Edits and undo
 
-Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup and EndGroup \(or Group\) join several edits into one step, and Apply makes a list of non\-overlapping edits, such as one per cursor, as one step. With MergeTyping set, runs of typing or Backspace fold into one step until Seal is called. Undo and Redo return the changes they made, so an editor can put the cursor at the last one.
+Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup and EndGroup (or Group) join several edits into one step, and Apply makes a list of non\-overlapping edits, such as one per cursor, as one step. With MergeTyping set, runs of typing or Backspace fold into one step until Seal is called. Undo and Redo return the changes they made, so an editor can put the cursor at the last one.
 
 ### Positions
 
@@ -30,7 +30,7 @@ A Buffer is for one goroutine. A Snapshot is immutable and can be read from any 
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -75,99 +75,99 @@ func main() {
 - [Variables](<#variables>)
 - [type Bias](<#Bias>)
 - [type Buffer](<#Buffer>)
-  - [func New\(text \[\]byte\) \*Buffer](<#New>)
-  - [func NewFromReader\(r io.Reader\) \(\*Buffer, error\)](<#NewFromReader>)
-  - [func NewString\(s string\) \*Buffer](<#NewString>)
-  - [func \(b \*Buffer\) Apply\(edits \[\]Edit\) error](<#Buffer.Apply>)
-  - [func \(b \*Buffer\) BeginGroup\(\)](<#Buffer.BeginGroup>)
-  - [func \(b \*Buffer\) ByteAt\(off int\) byte](<#Buffer.ByteAt>)
-  - [func \(b \*Buffer\) Bytes\(\) \[\]byte](<#Buffer.Bytes>)
-  - [func \(b \*Buffer\) CanRedo\(\) bool](<#Buffer.CanRedo>)
-  - [func \(b \*Buffer\) CanUndo\(\) bool](<#Buffer.CanUndo>)
-  - [func \(b \*Buffer\) ClearHistory\(\)](<#Buffer.ClearHistory>)
-  - [func \(b \*Buffer\) Delete\(off, n int\)](<#Buffer.Delete>)
-  - [func \(b \*Buffer\) EndGroup\(\)](<#Buffer.EndGroup>)
-  - [func \(b \*Buffer\) Group\(f func\(\)\)](<#Buffer.Group>)
-  - [func \(b \*Buffer\) Index\(sep \[\]byte, from int\) int](<#Buffer.Index>)
-  - [func \(b \*Buffer\) Insert\(off int, text \[\]byte\)](<#Buffer.Insert>)
-  - [func \(b \*Buffer\) InsertString\(off int, s string\)](<#Buffer.InsertString>)
-  - [func \(b \*Buffer\) Len\(\) int](<#Buffer.Len>)
-  - [func \(b \*Buffer\) Line\(line int\) \[\]byte](<#Buffer.Line>)
-  - [func \(b \*Buffer\) LineCount\(\) int](<#Buffer.LineCount>)
-  - [func \(b \*Buffer\) LineEnd\(line int\) int](<#Buffer.LineEnd>)
-  - [func \(b \*Buffer\) LineOf\(off int\) int](<#Buffer.LineOf>)
-  - [func \(b \*Buffer\) LineStart\(line int\) int](<#Buffer.LineStart>)
-  - [func \(b \*Buffer\) NewMark\(off int, bias Bias\) \*Mark](<#Buffer.NewMark>)
-  - [func \(b \*Buffer\) NewReader\(off int\) \*Reader](<#Buffer.NewReader>)
-  - [func \(b \*Buffer\) NextGrapheme\(off int\) int](<#Buffer.NextGrapheme>)
-  - [func \(b \*Buffer\) NextWord\(off int\) int](<#Buffer.NextWord>)
-  - [func \(b \*Buffer\) Offset\(p Pos\) int](<#Buffer.Offset>)
-  - [func \(b \*Buffer\) Pos\(off int\) Pos](<#Buffer.Pos>)
-  - [func \(b \*Buffer\) PrevGrapheme\(off int\) int](<#Buffer.PrevGrapheme>)
-  - [func \(b \*Buffer\) PrevWord\(off int\) int](<#Buffer.PrevWord>)
-  - [func \(b \*Buffer\) ReadAt\(p \[\]byte, off int64\) \(int, error\)](<#Buffer.ReadAt>)
-  - [func \(b \*Buffer\) Redo\(\) \[\]Change](<#Buffer.Redo>)
-  - [func \(b \*Buffer\) Replace\(off, n int, text \[\]byte\)](<#Buffer.Replace>)
-  - [func \(b \*Buffer\) ReplaceString\(off, n int, s string\)](<#Buffer.ReplaceString>)
-  - [func \(b \*Buffer\) RuneAt\(off int\) \(rune, int\)](<#Buffer.RuneAt>)
-  - [func \(b \*Buffer\) Seal\(\)](<#Buffer.Seal>)
-  - [func \(b \*Buffer\) SetText\(text \[\]byte\)](<#Buffer.SetText>)
-  - [func \(b \*Buffer\) Slice\(start, end int\) \[\]byte](<#Buffer.Slice>)
-  - [func \(b \*Buffer\) Snapshot\(\) Snapshot](<#Buffer.Snapshot>)
-  - [func \(b \*Buffer\) String\(\) string](<#Buffer.String>)
-  - [func \(b \*Buffer\) Undo\(\) \[\]Change](<#Buffer.Undo>)
-  - [func \(b \*Buffer\) Version\(\) uint64](<#Buffer.Version>)
-  - [func \(b \*Buffer\) Watch\(f func\(Change\)\) \(cancel func\(\)\)](<#Buffer.Watch>)
-  - [func \(b \*Buffer\) WriteTo\(w io.Writer\) \(int64, error\)](<#Buffer.WriteTo>)
+  - [func New(text []byte) \*Buffer](<#New>)
+  - [func NewFromReader(r io.Reader) (\*Buffer, error)](<#NewFromReader>)
+  - [func NewString(s string) \*Buffer](<#NewString>)
+  - [func (b \*Buffer) Apply(edits []Edit) error](<#Buffer.Apply>)
+  - [func (b \*Buffer) BeginGroup()](<#Buffer.BeginGroup>)
+  - [func (b \*Buffer) ByteAt(off int) byte](<#Buffer.ByteAt>)
+  - [func (b \*Buffer) Bytes() []byte](<#Buffer.Bytes>)
+  - [func (b \*Buffer) CanRedo() bool](<#Buffer.CanRedo>)
+  - [func (b \*Buffer) CanUndo() bool](<#Buffer.CanUndo>)
+  - [func (b \*Buffer) ClearHistory()](<#Buffer.ClearHistory>)
+  - [func (b \*Buffer) Delete(off, n int)](<#Buffer.Delete>)
+  - [func (b \*Buffer) EndGroup()](<#Buffer.EndGroup>)
+  - [func (b \*Buffer) Group(f func())](<#Buffer.Group>)
+  - [func (b \*Buffer) Index(sep []byte, from int) int](<#Buffer.Index>)
+  - [func (b \*Buffer) Insert(off int, text []byte)](<#Buffer.Insert>)
+  - [func (b \*Buffer) InsertString(off int, s string)](<#Buffer.InsertString>)
+  - [func (b \*Buffer) Len() int](<#Buffer.Len>)
+  - [func (b \*Buffer) Line(line int) []byte](<#Buffer.Line>)
+  - [func (b \*Buffer) LineCount() int](<#Buffer.LineCount>)
+  - [func (b \*Buffer) LineEnd(line int) int](<#Buffer.LineEnd>)
+  - [func (b \*Buffer) LineOf(off int) int](<#Buffer.LineOf>)
+  - [func (b \*Buffer) LineStart(line int) int](<#Buffer.LineStart>)
+  - [func (b \*Buffer) NewMark(off int, bias Bias) \*Mark](<#Buffer.NewMark>)
+  - [func (b \*Buffer) NewReader(off int) \*Reader](<#Buffer.NewReader>)
+  - [func (b \*Buffer) NextGrapheme(off int) int](<#Buffer.NextGrapheme>)
+  - [func (b \*Buffer) NextWord(off int) int](<#Buffer.NextWord>)
+  - [func (b \*Buffer) Offset(p Pos) int](<#Buffer.Offset>)
+  - [func (b \*Buffer) Pos(off int) Pos](<#Buffer.Pos>)
+  - [func (b \*Buffer) PrevGrapheme(off int) int](<#Buffer.PrevGrapheme>)
+  - [func (b \*Buffer) PrevWord(off int) int](<#Buffer.PrevWord>)
+  - [func (b \*Buffer) ReadAt(p []byte, off int64) (int, error)](<#Buffer.ReadAt>)
+  - [func (b \*Buffer) Redo() []Change](<#Buffer.Redo>)
+  - [func (b \*Buffer) Replace(off, n int, text []byte)](<#Buffer.Replace>)
+  - [func (b \*Buffer) ReplaceString(off, n int, s string)](<#Buffer.ReplaceString>)
+  - [func (b \*Buffer) RuneAt(off int) (rune, int)](<#Buffer.RuneAt>)
+  - [func (b \*Buffer) Seal()](<#Buffer.Seal>)
+  - [func (b \*Buffer) SetText(text []byte)](<#Buffer.SetText>)
+  - [func (b \*Buffer) Slice(start, end int) []byte](<#Buffer.Slice>)
+  - [func (b \*Buffer) Snapshot() Snapshot](<#Buffer.Snapshot>)
+  - [func (b \*Buffer) String() string](<#Buffer.String>)
+  - [func (b \*Buffer) Undo() []Change](<#Buffer.Undo>)
+  - [func (b \*Buffer) Version() uint64](<#Buffer.Version>)
+  - [func (b \*Buffer) Watch(f func(Change)) (cancel func())](<#Buffer.Watch>)
+  - [func (b \*Buffer) WriteTo(w io.Writer) (int64, error)](<#Buffer.WriteTo>)
 - [type Change](<#Change>)
 - [type Edit](<#Edit>)
 - [type Mark](<#Mark>)
-  - [func \(m \*Mark\) Bias\(\) Bias](<#Mark.Bias>)
-  - [func \(m \*Mark\) Offset\(\) int](<#Mark.Offset>)
-  - [func \(m \*Mark\) Pos\(\) Pos](<#Mark.Pos>)
-  - [func \(m \*Mark\) Remove\(\)](<#Mark.Remove>)
-  - [func \(m \*Mark\) Set\(off int\)](<#Mark.Set>)
+  - [func (m \*Mark) Bias() Bias](<#Mark.Bias>)
+  - [func (m \*Mark) Offset() int](<#Mark.Offset>)
+  - [func (m \*Mark) Pos() Pos](<#Mark.Pos>)
+  - [func (m \*Mark) Remove()](<#Mark.Remove>)
+  - [func (m \*Mark) Set(off int)](<#Mark.Set>)
 - [type Pos](<#Pos>)
 - [type Reader](<#Reader>)
-  - [func \(r \*Reader\) Offset\(\) int](<#Reader.Offset>)
-  - [func \(r \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
-  - [func \(r \*Reader\) ReadByte\(\) \(byte, error\)](<#Reader.ReadByte>)
-  - [func \(r \*Reader\) ReadRune\(\) \(rune, int, error\)](<#Reader.ReadRune>)
-  - [func \(r \*Reader\) Seek\(offset int64, whence int\) \(int64, error\)](<#Reader.Seek>)
+  - [func (r \*Reader) Offset() int](<#Reader.Offset>)
+  - [func (r \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (r \*Reader) ReadByte() (byte, error)](<#Reader.ReadByte>)
+  - [func (r \*Reader) ReadRune() (rune, int, error)](<#Reader.ReadRune>)
+  - [func (r \*Reader) Seek(offset int64, whence int) (int64, error)](<#Reader.Seek>)
 - [type Snapshot](<#Snapshot>)
-  - [func \(s Snapshot\) ByteAt\(off int\) byte](<#Snapshot.ByteAt>)
-  - [func \(s Snapshot\) Bytes\(\) \[\]byte](<#Snapshot.Bytes>)
-  - [func \(s Snapshot\) Chunks\(start, end int\) iter.Seq\[\[\]byte\]](<#Snapshot.Chunks>)
-  - [func \(s Snapshot\) ChunksBackward\(start, end int\) iter.Seq\[\[\]byte\]](<#Snapshot.ChunksBackward>)
-  - [func \(s Snapshot\) Column\(off, tabWidth int\) int](<#Snapshot.Column>)
-  - [func \(s Snapshot\) Index\(sep \[\]byte, from int\) int](<#Snapshot.Index>)
-  - [func \(s Snapshot\) LastIndex\(sep \[\]byte, before int\) int](<#Snapshot.LastIndex>)
-  - [func \(s Snapshot\) Len\(\) int](<#Snapshot.Len>)
-  - [func \(s Snapshot\) Line\(line int\) \[\]byte](<#Snapshot.Line>)
-  - [func \(s Snapshot\) LineCount\(\) int](<#Snapshot.LineCount>)
-  - [func \(s Snapshot\) LineEnd\(line int\) int](<#Snapshot.LineEnd>)
-  - [func \(s Snapshot\) LineEndFull\(line int\) int](<#Snapshot.LineEndFull>)
-  - [func \(s Snapshot\) LineOf\(off int\) int](<#Snapshot.LineOf>)
-  - [func \(s Snapshot\) LineStart\(line int\) int](<#Snapshot.LineStart>)
-  - [func \(s Snapshot\) LinesIn\(first, last int\) iter.Seq2\[int, \[\]byte\]](<#Snapshot.LinesIn>)
-  - [func \(s Snapshot\) NewReader\(off int\) \*Reader](<#Snapshot.NewReader>)
-  - [func \(s Snapshot\) NextGrapheme\(off int\) int](<#Snapshot.NextGrapheme>)
-  - [func \(s Snapshot\) NextWord\(off int\) int](<#Snapshot.NextWord>)
-  - [func \(s Snapshot\) Offset\(p Pos\) int](<#Snapshot.Offset>)
-  - [func \(s Snapshot\) OffsetAtColumn\(line, col, tabWidth int\) int](<#Snapshot.OffsetAtColumn>)
-  - [func \(s Snapshot\) OffsetUnits\(p Pos, u Unit\) int](<#Snapshot.OffsetUnits>)
-  - [func \(s Snapshot\) Pos\(off int\) Pos](<#Snapshot.Pos>)
-  - [func \(s Snapshot\) PosUnits\(off int, u Unit\) Pos](<#Snapshot.PosUnits>)
-  - [func \(s Snapshot\) PrevGrapheme\(off int\) int](<#Snapshot.PrevGrapheme>)
-  - [func \(s Snapshot\) PrevWord\(off int\) int](<#Snapshot.PrevWord>)
-  - [func \(s Snapshot\) ReadAt\(p \[\]byte, off int64\) \(int, error\)](<#Snapshot.ReadAt>)
-  - [func \(s Snapshot\) RuneAt\(off int\) \(rune, int\)](<#Snapshot.RuneAt>)
-  - [func \(s Snapshot\) RuneBefore\(off int\) \(rune, int\)](<#Snapshot.RuneBefore>)
-  - [func \(s Snapshot\) Slice\(start, end int\) \[\]byte](<#Snapshot.Slice>)
-  - [func \(s Snapshot\) String\(\) string](<#Snapshot.String>)
-  - [func \(s Snapshot\) Version\(\) uint64](<#Snapshot.Version>)
-  - [func \(s Snapshot\) WordAt\(off int\) \(start, end int\)](<#Snapshot.WordAt>)
-  - [func \(s Snapshot\) WriteTo\(w io.Writer\) \(int64, error\)](<#Snapshot.WriteTo>)
+  - [func (s Snapshot) ByteAt(off int) byte](<#Snapshot.ByteAt>)
+  - [func (s Snapshot) Bytes() []byte](<#Snapshot.Bytes>)
+  - [func (s Snapshot) Chunks(start, end int) iter.Seq[[]byte]](<#Snapshot.Chunks>)
+  - [func (s Snapshot) ChunksBackward(start, end int) iter.Seq[[]byte]](<#Snapshot.ChunksBackward>)
+  - [func (s Snapshot) Column(off, tabWidth int) int](<#Snapshot.Column>)
+  - [func (s Snapshot) Index(sep []byte, from int) int](<#Snapshot.Index>)
+  - [func (s Snapshot) LastIndex(sep []byte, before int) int](<#Snapshot.LastIndex>)
+  - [func (s Snapshot) Len() int](<#Snapshot.Len>)
+  - [func (s Snapshot) Line(line int) []byte](<#Snapshot.Line>)
+  - [func (s Snapshot) LineCount() int](<#Snapshot.LineCount>)
+  - [func (s Snapshot) LineEnd(line int) int](<#Snapshot.LineEnd>)
+  - [func (s Snapshot) LineEndFull(line int) int](<#Snapshot.LineEndFull>)
+  - [func (s Snapshot) LineOf(off int) int](<#Snapshot.LineOf>)
+  - [func (s Snapshot) LineStart(line int) int](<#Snapshot.LineStart>)
+  - [func (s Snapshot) LinesIn(first, last int) iter.Seq2[int, []byte]](<#Snapshot.LinesIn>)
+  - [func (s Snapshot) NewReader(off int) \*Reader](<#Snapshot.NewReader>)
+  - [func (s Snapshot) NextGrapheme(off int) int](<#Snapshot.NextGrapheme>)
+  - [func (s Snapshot) NextWord(off int) int](<#Snapshot.NextWord>)
+  - [func (s Snapshot) Offset(p Pos) int](<#Snapshot.Offset>)
+  - [func (s Snapshot) OffsetAtColumn(line, col, tabWidth int) int](<#Snapshot.OffsetAtColumn>)
+  - [func (s Snapshot) OffsetUnits(p Pos, u Unit) int](<#Snapshot.OffsetUnits>)
+  - [func (s Snapshot) Pos(off int) Pos](<#Snapshot.Pos>)
+  - [func (s Snapshot) PosUnits(off int, u Unit) Pos](<#Snapshot.PosUnits>)
+  - [func (s Snapshot) PrevGrapheme(off int) int](<#Snapshot.PrevGrapheme>)
+  - [func (s Snapshot) PrevWord(off int) int](<#Snapshot.PrevWord>)
+  - [func (s Snapshot) ReadAt(p []byte, off int64) (int, error)](<#Snapshot.ReadAt>)
+  - [func (s Snapshot) RuneAt(off int) (rune, int)](<#Snapshot.RuneAt>)
+  - [func (s Snapshot) RuneBefore(off int) (rune, int)](<#Snapshot.RuneBefore>)
+  - [func (s Snapshot) Slice(start, end int) []byte](<#Snapshot.Slice>)
+  - [func (s Snapshot) String() string](<#Snapshot.String>)
+  - [func (s Snapshot) Version() uint64](<#Snapshot.Version>)
+  - [func (s Snapshot) WordAt(off int) (start, end int)](<#Snapshot.WordAt>)
+  - [func (s Snapshot) WriteTo(w io.Writer) (int64, error)](<#Snapshot.WriteTo>)
 - [type Unit](<#Unit>)
 
 
@@ -209,7 +209,7 @@ const (
 
 A Buffer is editable text with undo and redo.
 
-Edits cost O\(log n\) time and memory in the number of pieces, whatever the size of the text. Old states share memory with new ones, which makes Snapshot and every undo step cheap.
+Edits cost O(log n) time and memory in the number of pieces, whatever the size of the text. Old states share memory with new ones, which makes Snapshot and every undo step cheap.
 
 The zero Buffer is empty and ready to use. A Buffer must not be used from several goroutines at once; hand other goroutines a Snapshot instead.
 
@@ -299,7 +299,7 @@ func NewString(s string) *Buffer
 NewString returns a buffer holding s.
 
 <a name="Buffer.Apply"></a>
-### func \(\*Buffer\) Apply
+### func (\*Buffer) Apply
 
 ```go
 func (b *Buffer) Apply(edits []Edit) error
@@ -343,7 +343,7 @@ let b = 2
 </details>
 
 <a name="Buffer.BeginGroup"></a>
-### func \(\*Buffer\) BeginGroup
+### func (\*Buffer) BeginGroup
 
 ```go
 func (b *Buffer) BeginGroup()
@@ -352,7 +352,7 @@ func (b *Buffer) BeginGroup()
 BeginGroup starts a group: every edit until the matching EndGroup forms one undo step. Groups nest; only the outermost one makes a step.
 
 <a name="Buffer.ByteAt"></a>
-### func \(\*Buffer\) ByteAt
+### func (\*Buffer) ByteAt
 
 ```go
 func (b *Buffer) ByteAt(off int) byte
@@ -361,7 +361,7 @@ func (b *Buffer) ByteAt(off int) byte
 ByteAt returns the byte at off. It panics if off is out of range.
 
 <a name="Buffer.Bytes"></a>
-### func \(\*Buffer\) Bytes
+### func (\*Buffer) Bytes
 
 ```go
 func (b *Buffer) Bytes() []byte
@@ -370,7 +370,7 @@ func (b *Buffer) Bytes() []byte
 Bytes returns a copy of the text.
 
 <a name="Buffer.CanRedo"></a>
-### func \(\*Buffer\) CanRedo
+### func (\*Buffer) CanRedo
 
 ```go
 func (b *Buffer) CanRedo() bool
@@ -379,7 +379,7 @@ func (b *Buffer) CanRedo() bool
 CanRedo reports whether there is a step to redo.
 
 <a name="Buffer.CanUndo"></a>
-### func \(\*Buffer\) CanUndo
+### func (\*Buffer) CanUndo
 
 ```go
 func (b *Buffer) CanUndo() bool
@@ -388,7 +388,7 @@ func (b *Buffer) CanUndo() bool
 CanUndo reports whether there is a step to undo.
 
 <a name="Buffer.ClearHistory"></a>
-### func \(\*Buffer\) ClearHistory
+### func (\*Buffer) ClearHistory
 
 ```go
 func (b *Buffer) ClearHistory()
@@ -397,7 +397,7 @@ func (b *Buffer) ClearHistory()
 ClearHistory forgets every undo and redo step.
 
 <a name="Buffer.Delete"></a>
-### func \(\*Buffer\) Delete
+### func (\*Buffer) Delete
 
 ```go
 func (b *Buffer) Delete(off, n int)
@@ -406,7 +406,7 @@ func (b *Buffer) Delete(off, n int)
 Delete removes n bytes at off.
 
 <a name="Buffer.EndGroup"></a>
-### func \(\*Buffer\) EndGroup
+### func (\*Buffer) EndGroup
 
 ```go
 func (b *Buffer) EndGroup()
@@ -415,7 +415,7 @@ func (b *Buffer) EndGroup()
 EndGroup ends the group started by the matching BeginGroup. It panics if no group is open.
 
 <a name="Buffer.Group"></a>
-### func \(\*Buffer\) Group
+### func (\*Buffer) Group
 
 ```go
 func (b *Buffer) Group(f func())
@@ -424,7 +424,7 @@ func (b *Buffer) Group(f func())
 Group runs f with a group open, so its edits form one undo step.
 
 <a name="Buffer.Index"></a>
-### func \(\*Buffer\) Index
+### func (\*Buffer) Index
 
 ```go
 func (b *Buffer) Index(sep []byte, from int) int
@@ -433,7 +433,7 @@ func (b *Buffer) Index(sep []byte, from int) int
 Index returns the offset of the first sep at or after from, or \-1.
 
 <a name="Buffer.Insert"></a>
-### func \(\*Buffer\) Insert
+### func (\*Buffer) Insert
 
 ```go
 func (b *Buffer) Insert(off int, text []byte)
@@ -442,7 +442,7 @@ func (b *Buffer) Insert(off int, text []byte)
 Insert inserts text at off.
 
 <a name="Buffer.InsertString"></a>
-### func \(\*Buffer\) InsertString
+### func (\*Buffer) InsertString
 
 ```go
 func (b *Buffer) InsertString(off int, s string)
@@ -451,7 +451,7 @@ func (b *Buffer) InsertString(off int, s string)
 InsertString inserts s at off.
 
 <a name="Buffer.Len"></a>
-### func \(\*Buffer\) Len
+### func (\*Buffer) Len
 
 ```go
 func (b *Buffer) Len() int
@@ -460,7 +460,7 @@ func (b *Buffer) Len() int
 Len returns the length of the text in bytes.
 
 <a name="Buffer.Line"></a>
-### func \(\*Buffer\) Line
+### func (\*Buffer) Line
 
 ```go
 func (b *Buffer) Line(line int) []byte
@@ -469,7 +469,7 @@ func (b *Buffer) Line(line int) []byte
 Line returns a copy of line's content without its terminator.
 
 <a name="Buffer.LineCount"></a>
-### func \(\*Buffer\) LineCount
+### func (\*Buffer) LineCount
 
 ```go
 func (b *Buffer) LineCount() int
@@ -478,7 +478,7 @@ func (b *Buffer) LineCount() int
 LineCount returns the number of lines; see Snapshot.LineCount.
 
 <a name="Buffer.LineEnd"></a>
-### func \(\*Buffer\) LineEnd
+### func (\*Buffer) LineEnd
 
 ```go
 func (b *Buffer) LineEnd(line int) int
@@ -487,7 +487,7 @@ func (b *Buffer) LineEnd(line int) int
 LineEnd returns the offset where line's content ends; see Snapshot.LineEnd.
 
 <a name="Buffer.LineOf"></a>
-### func \(\*Buffer\) LineOf
+### func (\*Buffer) LineOf
 
 ```go
 func (b *Buffer) LineOf(off int) int
@@ -496,7 +496,7 @@ func (b *Buffer) LineOf(off int) int
 LineOf returns the line that holds off.
 
 <a name="Buffer.LineStart"></a>
-### func \(\*Buffer\) LineStart
+### func (\*Buffer) LineStart
 
 ```go
 func (b *Buffer) LineStart(line int) int
@@ -505,13 +505,13 @@ func (b *Buffer) LineStart(line int) int
 LineStart returns the offset where line starts.
 
 <a name="Buffer.NewMark"></a>
-### func \(\*Buffer\) NewMark
+### func (\*Buffer) NewMark
 
 ```go
 func (b *Buffer) NewMark(off int, bias Bias) *Mark
 ```
 
-NewMark returns a mark at off \(clamped to the text\) with the given bias.
+NewMark returns a mark at off (clamped to the text) with the given bias.
 
 <details><summary>Example</summary>
 <p>
@@ -546,7 +546,7 @@ func main() {
 </details>
 
 <a name="Buffer.NewReader"></a>
-### func \(\*Buffer\) NewReader
+### func (\*Buffer) NewReader
 
 ```go
 func (b *Buffer) NewReader(off int) *Reader
@@ -555,25 +555,25 @@ func (b *Buffer) NewReader(off int) *Reader
 NewReader returns a reader of the current text from off; see Snapshot.NewReader. Later edits do not affect it.
 
 <a name="Buffer.NextGrapheme"></a>
-### func \(\*Buffer\) NextGrapheme
+### func (\*Buffer) NextGrapheme
 
 ```go
 func (b *Buffer) NextGrapheme(off int) int
 ```
 
-NextGrapheme is b.Snapshot\(\).NextGrapheme\(off\).
+NextGrapheme is b.Snapshot().NextGrapheme(off).
 
 <a name="Buffer.NextWord"></a>
-### func \(\*Buffer\) NextWord
+### func (\*Buffer) NextWord
 
 ```go
 func (b *Buffer) NextWord(off int) int
 ```
 
-NextWord is b.Snapshot\(\).NextWord\(off\).
+NextWord is b.Snapshot().NextWord(off).
 
 <a name="Buffer.Offset"></a>
-### func \(\*Buffer\) Offset
+### func (\*Buffer) Offset
 
 ```go
 func (b *Buffer) Offset(p Pos) int
@@ -582,7 +582,7 @@ func (b *Buffer) Offset(p Pos) int
 Offset returns the offset of a line and byte column; see Snapshot.Offset.
 
 <a name="Buffer.Pos"></a>
-### func \(\*Buffer\) Pos
+### func (\*Buffer) Pos
 
 ```go
 func (b *Buffer) Pos(off int) Pos
@@ -591,25 +591,25 @@ func (b *Buffer) Pos(off int) Pos
 Pos returns the line and byte column of off.
 
 <a name="Buffer.PrevGrapheme"></a>
-### func \(\*Buffer\) PrevGrapheme
+### func (\*Buffer) PrevGrapheme
 
 ```go
 func (b *Buffer) PrevGrapheme(off int) int
 ```
 
-PrevGrapheme is b.Snapshot\(\).PrevGrapheme\(off\).
+PrevGrapheme is b.Snapshot().PrevGrapheme(off).
 
 <a name="Buffer.PrevWord"></a>
-### func \(\*Buffer\) PrevWord
+### func (\*Buffer) PrevWord
 
 ```go
 func (b *Buffer) PrevWord(off int) int
 ```
 
-PrevWord is b.Snapshot\(\).PrevWord\(off\).
+PrevWord is b.Snapshot().PrevWord(off).
 
 <a name="Buffer.ReadAt"></a>
-### func \(\*Buffer\) ReadAt
+### func (\*Buffer) ReadAt
 
 ```go
 func (b *Buffer) ReadAt(p []byte, off int64) (int, error)
@@ -618,7 +618,7 @@ func (b *Buffer) ReadAt(p []byte, off int64) (int, error)
 ReadAt implements io.ReaderAt.
 
 <a name="Buffer.Redo"></a>
-### func \(\*Buffer\) Redo
+### func (\*Buffer) Redo
 
 ```go
 func (b *Buffer) Redo() []Change
@@ -627,7 +627,7 @@ func (b *Buffer) Redo() []Change
 Redo makes the last undone step again and returns its changes, or nil if there was nothing to redo. Any edit other than Undo and Redo clears the steps that can be redone.
 
 <a name="Buffer.Replace"></a>
-### func \(\*Buffer\) Replace
+### func (\*Buffer) Replace
 
 ```go
 func (b *Buffer) Replace(off, n int, text []byte)
@@ -636,7 +636,7 @@ func (b *Buffer) Replace(off, n int, text []byte)
 Replace replaces n bytes at off with text.
 
 <a name="Buffer.ReplaceString"></a>
-### func \(\*Buffer\) ReplaceString
+### func (\*Buffer) ReplaceString
 
 ```go
 func (b *Buffer) ReplaceString(off, n int, s string)
@@ -645,7 +645,7 @@ func (b *Buffer) ReplaceString(off, n int, s string)
 ReplaceString replaces n bytes at off with s.
 
 <a name="Buffer.RuneAt"></a>
-### func \(\*Buffer\) RuneAt
+### func (\*Buffer) RuneAt
 
 ```go
 func (b *Buffer) RuneAt(off int) (rune, int)
@@ -654,16 +654,16 @@ func (b *Buffer) RuneAt(off int) (rune, int)
 RuneAt decodes the rune at off; see Snapshot.RuneAt.
 
 <a name="Buffer.Seal"></a>
-### func \(\*Buffer\) Seal
+### func (\*Buffer) Seal
 
 ```go
 func (b *Buffer) Seal()
 ```
 
-Seal ends the current run of merged typing \(see MergeTyping\): the next edit starts a new undo step.
+Seal ends the current run of merged typing (see MergeTyping): the next edit starts a new undo step.
 
 <a name="Buffer.SetText"></a>
-### func \(\*Buffer\) SetText
+### func (\*Buffer) SetText
 
 ```go
 func (b *Buffer) SetText(text []byte)
@@ -672,25 +672,25 @@ func (b *Buffer) SetText(text []byte)
 SetText replaces the whole text with text, as one undo step. Marks move to offset 0 or to the end, by their bias.
 
 <a name="Buffer.Slice"></a>
-### func \(\*Buffer\) Slice
+### func (\*Buffer) Slice
 
 ```go
 func (b *Buffer) Slice(start, end int) []byte
 ```
 
-Slice returns a copy of the bytes in \[start, end\).
+Slice returns a copy of the bytes in [start, end).
 
 <a name="Buffer.Snapshot"></a>
-### func \(\*Buffer\) Snapshot
+### func (\*Buffer) Snapshot
 
 ```go
 func (b *Buffer) Snapshot() Snapshot
 ```
 
-Snapshot returns the current text as an unchanging Snapshot, in O\(1\).
+Snapshot returns the current text as an unchanging Snapshot, in O(1).
 
 <a name="Buffer.String"></a>
-### func \(\*Buffer\) String
+### func (\*Buffer) String
 
 ```go
 func (b *Buffer) String() string
@@ -699,7 +699,7 @@ func (b *Buffer) String() string
 String returns the text.
 
 <a name="Buffer.Undo"></a>
-### func \(\*Buffer\) Undo
+### func (\*Buffer) Undo
 
 ```go
 func (b *Buffer) Undo() []Change
@@ -708,7 +708,7 @@ func (b *Buffer) Undo() []Change
 Undo reverts the last undo step and returns the changes it made, in the order made, or nil if there was nothing to undo. Undo closes any open group first.
 
 <a name="Buffer.Version"></a>
-### func \(\*Buffer\) Version
+### func (\*Buffer) Version
 
 ```go
 func (b *Buffer) Version() uint64
@@ -717,7 +717,7 @@ func (b *Buffer) Version() uint64
 Version returns a number that changes with every change to the text.
 
 <a name="Buffer.Watch"></a>
-### func \(\*Buffer\) Watch
+### func (\*Buffer) Watch
 
 ```go
 func (b *Buffer) Watch(f func(Change)) (cancel func())
@@ -760,7 +760,7 @@ line 0: -0 +1 lines
 </details>
 
 <a name="Buffer.WriteTo"></a>
-### func \(\*Buffer\) WriteTo
+### func (\*Buffer) WriteTo
 
 ```go
 func (b *Buffer) WriteTo(w io.Writer) (int64, error)
@@ -771,7 +771,7 @@ WriteTo implements io.WriterTo.
 <a name="Change"></a>
 ## type Change
 
-A Change describes one edit: Removed bytes at Off were replaced by Inserted bytes. The line fields say the same in lines, which lets a line\-based cache \(such as syntax highlighting state\) shift and invalidate just the affected lines.
+A Change describes one edit: Removed bytes at Off were replaced by Inserted bytes. The line fields say the same in lines, which lets a line\-based cache (such as syntax highlighting state) shift and invalidate just the affected lines.
 
 ```go
 type Change struct {
@@ -812,7 +812,7 @@ type Mark struct {
 ```
 
 <a name="Mark.Bias"></a>
-### func \(\*Mark\) Bias
+### func (\*Mark) Bias
 
 ```go
 func (m *Mark) Bias() Bias
@@ -821,7 +821,7 @@ func (m *Mark) Bias() Bias
 Bias returns the mark's bias.
 
 <a name="Mark.Offset"></a>
-### func \(\*Mark\) Offset
+### func (\*Mark) Offset
 
 ```go
 func (m *Mark) Offset() int
@@ -830,7 +830,7 @@ func (m *Mark) Offset() int
 Offset returns the mark's offset.
 
 <a name="Mark.Pos"></a>
-### func \(\*Mark\) Pos
+### func (\*Mark) Pos
 
 ```go
 func (m *Mark) Pos() Pos
@@ -839,7 +839,7 @@ func (m *Mark) Pos() Pos
 Pos returns the mark's line and byte column.
 
 <a name="Mark.Remove"></a>
-### func \(\*Mark\) Remove
+### func (\*Mark) Remove
 
 ```go
 func (m *Mark) Remove()
@@ -848,7 +848,7 @@ func (m *Mark) Remove()
 Remove detaches the mark from its buffer. It stops moving with edits.
 
 <a name="Mark.Set"></a>
-### func \(\*Mark\) Set
+### func (\*Mark) Set
 
 ```go
 func (m *Mark) Set(off int)
@@ -879,7 +879,7 @@ type Reader struct {
 ```
 
 <a name="Reader.Offset"></a>
-### func \(\*Reader\) Offset
+### func (\*Reader) Offset
 
 ```go
 func (r *Reader) Offset() int
@@ -888,7 +888,7 @@ func (r *Reader) Offset() int
 Offset returns the offset of the next byte to be read.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (r *Reader) Read(p []byte) (int, error)
@@ -897,7 +897,7 @@ func (r *Reader) Read(p []byte) (int, error)
 Read implements io.Reader.
 
 <a name="Reader.ReadByte"></a>
-### func \(\*Reader\) ReadByte
+### func (\*Reader) ReadByte
 
 ```go
 func (r *Reader) ReadByte() (byte, error)
@@ -906,7 +906,7 @@ func (r *Reader) ReadByte() (byte, error)
 ReadByte implements io.ByteReader.
 
 <a name="Reader.ReadRune"></a>
-### func \(\*Reader\) ReadRune
+### func (\*Reader) ReadRune
 
 ```go
 func (r *Reader) ReadRune() (rune, int, error)
@@ -915,7 +915,7 @@ func (r *Reader) ReadRune() (rune, int, error)
 ReadRune implements io.RuneReader.
 
 <a name="Reader.Seek"></a>
-### func \(\*Reader\) Seek
+### func (\*Reader) Seek
 
 ```go
 func (r *Reader) Seek(offset int64, whence int) (int64, error)
@@ -926,7 +926,7 @@ Seek moves the reader. It implements io.Seeker.
 <a name="Snapshot"></a>
 ## type Snapshot
 
-A Snapshot is an unchanging copy of a buffer's text at one moment. Taking one costs O\(1\) and shares memory with the buffer. Snapshots are values: they are safe to copy, to keep, and to read from any number of goroutines while the buffer goes on being edited.
+A Snapshot is an unchanging copy of a buffer's text at one moment. Taking one costs O(1) and shares memory with the buffer. Snapshots are values: they are safe to copy, to keep, and to read from any number of goroutines while the buffer goes on being edited.
 
 The zero Snapshot is empty text.
 
@@ -970,7 +970,7 @@ draft | draft 2
 </details>
 
 <a name="Snapshot.ByteAt"></a>
-### func \(Snapshot\) ByteAt
+### func (Snapshot) ByteAt
 
 ```go
 func (s Snapshot) ByteAt(off int) byte
@@ -979,7 +979,7 @@ func (s Snapshot) ByteAt(off int) byte
 ByteAt returns the byte at off. It panics if off is out of range.
 
 <a name="Snapshot.Bytes"></a>
-### func \(Snapshot\) Bytes
+### func (Snapshot) Bytes
 
 ```go
 func (s Snapshot) Bytes() []byte
@@ -988,16 +988,16 @@ func (s Snapshot) Bytes() []byte
 Bytes returns a copy of the whole text.
 
 <a name="Snapshot.Chunks"></a>
-### func \(Snapshot\) Chunks
+### func (Snapshot) Chunks
 
 ```go
 func (s Snapshot) Chunks(start, end int) iter.Seq[[]byte]
 ```
 
-Chunks yields the text in \[start, end\) as consecutive byte slices, without copying. The slices are shared with the buffer and must not be modified.
+Chunks yields the text in [start, end) as consecutive byte slices, without copying. The slices are shared with the buffer and must not be modified.
 
 <a name="Snapshot.ChunksBackward"></a>
-### func \(Snapshot\) ChunksBackward
+### func (Snapshot) ChunksBackward
 
 ```go
 func (s Snapshot) ChunksBackward(start, end int) iter.Seq[[]byte]
@@ -1006,16 +1006,16 @@ func (s Snapshot) ChunksBackward(start, end int) iter.Seq[[]byte]
 ChunksBackward is Chunks from the end of the range to its start. Each slice is still in forward byte order.
 
 <a name="Snapshot.Column"></a>
-### func \(Snapshot\) Column
+### func (Snapshot) Column
 
 ```go
 func (s Snapshot) Column(off, tabWidth int) int
 ```
 
-Column returns the display column of off within its line, in monospace cells: grapheme clusters count by their width \(East Asian wide characters and emoji take two cells\) and a tab advances to the next multiple of tabWidth \(8 if tabWidth \<= 0\).
+Column returns the display column of off within its line, in monospace cells: grapheme clusters count by their width (East Asian wide characters and emoji take two cells) and a tab advances to the next multiple of tabWidth (8 if tabWidth \<= 0).
 
 <a name="Snapshot.Index"></a>
-### func \(Snapshot\) Index
+### func (Snapshot) Index
 
 ```go
 func (s Snapshot) Index(sep []byte, from int) int
@@ -1024,7 +1024,7 @@ func (s Snapshot) Index(sep []byte, from int) int
 Index returns the offset of the first occurrence of sep at or after from, or \-1.
 
 <a name="Snapshot.LastIndex"></a>
-### func \(Snapshot\) LastIndex
+### func (Snapshot) LastIndex
 
 ```go
 func (s Snapshot) LastIndex(sep []byte, before int) int
@@ -1033,7 +1033,7 @@ func (s Snapshot) LastIndex(sep []byte, before int) int
 LastIndex returns the offset of the last occurrence of sep that ends at or before before, or \-1.
 
 <a name="Snapshot.Len"></a>
-### func \(Snapshot\) Len
+### func (Snapshot) Len
 
 ```go
 func (s Snapshot) Len() int
@@ -1042,7 +1042,7 @@ func (s Snapshot) Len() int
 Len returns the length of the text in bytes.
 
 <a name="Snapshot.Line"></a>
-### func \(Snapshot\) Line
+### func (Snapshot) Line
 
 ```go
 func (s Snapshot) Line(line int) []byte
@@ -1051,7 +1051,7 @@ func (s Snapshot) Line(line int) []byte
 Line returns a copy of line's content without its terminator.
 
 <a name="Snapshot.LineCount"></a>
-### func \(Snapshot\) LineCount
+### func (Snapshot) LineCount
 
 ```go
 func (s Snapshot) LineCount() int
@@ -1060,7 +1060,7 @@ func (s Snapshot) LineCount() int
 LineCount returns the number of lines. Lines are separated by '\\n', so text with n newlines has n\+1 lines; empty text has one empty line.
 
 <a name="Snapshot.LineEnd"></a>
-### func \(Snapshot\) LineEnd
+### func (Snapshot) LineEnd
 
 ```go
 func (s Snapshot) LineEnd(line int) int
@@ -1069,7 +1069,7 @@ func (s Snapshot) LineEnd(line int) int
 LineEnd returns the offset just past the last byte of line's content: the offset of its "\\n", or of "\\r\\n" when the line ends that way, or the end of the text for the last line.
 
 <a name="Snapshot.LineEndFull"></a>
-### func \(Snapshot\) LineEndFull
+### func (Snapshot) LineEndFull
 
 ```go
 func (s Snapshot) LineEndFull(line int) int
@@ -1078,7 +1078,7 @@ func (s Snapshot) LineEndFull(line int) int
 LineEndFull returns the offset just past line's terminator, which is the start of the next line, or the end of the text for the last line.
 
 <a name="Snapshot.LineOf"></a>
-### func \(Snapshot\) LineOf
+### func (Snapshot) LineOf
 
 ```go
 func (s Snapshot) LineOf(off int) int
@@ -1087,7 +1087,7 @@ func (s Snapshot) LineOf(off int) int
 LineOf returns the line that holds off. An offset just past a "\\n" belongs to the next line.
 
 <a name="Snapshot.LineStart"></a>
-### func \(Snapshot\) LineStart
+### func (Snapshot) LineStart
 
 ```go
 func (s Snapshot) LineStart(line int) int
@@ -1096,16 +1096,16 @@ func (s Snapshot) LineStart(line int) int
 LineStart returns the offset of the first byte of line.
 
 <a name="Snapshot.LinesIn"></a>
-### func \(Snapshot\) LinesIn
+### func (Snapshot) LinesIn
 
 ```go
 func (s Snapshot) LinesIn(first, last int) iter.Seq2[int, []byte]
 ```
 
-LinesIn yields lines first through last\-1 \(clamped\), each without its terminator, as a line number and a copy of its content.
+LinesIn yields lines first through last\-1 (clamped), each without its terminator, as a line number and a copy of its content.
 
 <a name="Snapshot.NewReader"></a>
-### func \(Snapshot\) NewReader
+### func (Snapshot) NewReader
 
 ```go
 func (s Snapshot) NewReader(off int) *Reader
@@ -1145,16 +1145,16 @@ func main() {
 </details>
 
 <a name="Snapshot.NextGrapheme"></a>
-### func \(Snapshot\) NextGrapheme
+### func (Snapshot) NextGrapheme
 
 ```go
 func (s Snapshot) NextGrapheme(off int) int
 ```
 
-NextGrapheme returns the offset after the grapheme cluster \(user\- perceived character, UAX \#29\) that starts at off, or the end of the text.
+NextGrapheme returns the offset after the grapheme cluster (user\- perceived character, UAX \#29) that starts at off, or the end of the text.
 
 <a name="Snapshot.NextWord"></a>
-### func \(Snapshot\) NextWord
+### func (Snapshot) NextWord
 
 ```go
 func (s Snapshot) NextWord(off int) int
@@ -1197,7 +1197,7 @@ func main() {
 </details>
 
 <a name="Snapshot.Offset"></a>
-### func \(Snapshot\) Offset
+### func (Snapshot) Offset
 
 ```go
 func (s Snapshot) Offset(p Pos) int
@@ -1206,16 +1206,16 @@ func (s Snapshot) Offset(p Pos) int
 Offset returns the offset of p, a line and byte column. A line past the end means the end of the text; a column past the line's content means the end of the content.
 
 <a name="Snapshot.OffsetAtColumn"></a>
-### func \(Snapshot\) OffsetAtColumn
+### func (Snapshot) OffsetAtColumn
 
 ```go
 func (s Snapshot) OffsetAtColumn(line, col, tabWidth int) int
 ```
 
-OffsetAtColumn returns the offset in line closest to display column col \(as Column counts it\), never splitting a grapheme cluster: a column in the middle of a wide character or tab rounds to the nearer edge, ties going left.
+OffsetAtColumn returns the offset in line closest to display column col (as Column counts it), never splitting a grapheme cluster: a column in the middle of a wide character or tab rounds to the nearer edge, ties going left.
 
 <a name="Snapshot.OffsetUnits"></a>
-### func \(Snapshot\) OffsetUnits
+### func (Snapshot) OffsetUnits
 
 ```go
 func (s Snapshot) OffsetUnits(p Pos, u Unit) int
@@ -1224,7 +1224,7 @@ func (s Snapshot) OffsetUnits(p Pos, u Unit) int
 OffsetUnits is Offset with p.Col counted in u. A column that falls inside a UTF\-16 surrogate pair rounds down to the start of the rune.
 
 <a name="Snapshot.Pos"></a>
-### func \(Snapshot\) Pos
+### func (Snapshot) Pos
 
 ```go
 func (s Snapshot) Pos(off int) Pos
@@ -1233,13 +1233,13 @@ func (s Snapshot) Pos(off int) Pos
 Pos returns the line and byte column of off.
 
 <a name="Snapshot.PosUnits"></a>
-### func \(Snapshot\) PosUnits
+### func (Snapshot) PosUnits
 
 ```go
 func (s Snapshot) PosUnits(off int, u Unit) Pos
 ```
 
-PosUnits is Pos with the column counted in u. A column in the middle of an invalid UTF\-8 sequence counts each byte as one rune \(U\+FFFD\).
+PosUnits is Pos with the column counted in u. A column in the middle of an invalid UTF\-8 sequence counts each byte as one rune (U\+FFFD).
 
 <details><summary>Example</summary>
 <p>
@@ -1273,7 +1273,7 @@ func main() {
 </details>
 
 <a name="Snapshot.PrevGrapheme"></a>
-### func \(Snapshot\) PrevGrapheme
+### func (Snapshot) PrevGrapheme
 
 ```go
 func (s Snapshot) PrevGrapheme(off int) int
@@ -1282,7 +1282,7 @@ func (s Snapshot) PrevGrapheme(off int) int
 PrevGrapheme returns the offset of the start of the grapheme cluster that ends at or contains off\-1, or 0.
 
 <a name="Snapshot.PrevWord"></a>
-### func \(Snapshot\) PrevWord
+### func (Snapshot) PrevWord
 
 ```go
 func (s Snapshot) PrevWord(off int) int
@@ -1291,7 +1291,7 @@ func (s Snapshot) PrevWord(off int) int
 PrevWord returns the offset of the start of the word before off, the way Ctrl\+Left moves in most editors. At the start of a line it returns the end of the previous line's content.
 
 <a name="Snapshot.ReadAt"></a>
-### func \(Snapshot\) ReadAt
+### func (Snapshot) ReadAt
 
 ```go
 func (s Snapshot) ReadAt(p []byte, off int64) (int, error)
@@ -1300,34 +1300,34 @@ func (s Snapshot) ReadAt(p []byte, off int64) (int, error)
 ReadAt implements io.ReaderAt.
 
 <a name="Snapshot.RuneAt"></a>
-### func \(Snapshot\) RuneAt
+### func (Snapshot) RuneAt
 
 ```go
 func (s Snapshot) RuneAt(off int) (rune, int)
 ```
 
-RuneAt decodes the rune that starts at off and returns it and its length in bytes. At the end of the text it returns \(utf8.RuneError, 0\); for an invalid encoding, \(utf8.RuneError, 1\).
+RuneAt decodes the rune that starts at off and returns it and its length in bytes. At the end of the text it returns (utf8.RuneError, 0); for an invalid encoding, (utf8.RuneError, 1).
 
 <a name="Snapshot.RuneBefore"></a>
-### func \(Snapshot\) RuneBefore
+### func (Snapshot) RuneBefore
 
 ```go
 func (s Snapshot) RuneBefore(off int) (rune, int)
 ```
 
-RuneBefore decodes the rune that ends at off, as utf8.DecodeLastRune does. At the start of the text it returns \(utf8.RuneError, 0\).
+RuneBefore decodes the rune that ends at off, as utf8.DecodeLastRune does. At the start of the text it returns (utf8.RuneError, 0).
 
 <a name="Snapshot.Slice"></a>
-### func \(Snapshot\) Slice
+### func (Snapshot) Slice
 
 ```go
 func (s Snapshot) Slice(start, end int) []byte
 ```
 
-Slice returns a copy of the bytes in \[start, end\).
+Slice returns a copy of the bytes in [start, end).
 
 <a name="Snapshot.String"></a>
-### func \(Snapshot\) String
+### func (Snapshot) String
 
 ```go
 func (s Snapshot) String() string
@@ -1336,7 +1336,7 @@ func (s Snapshot) String() string
 String returns the whole text.
 
 <a name="Snapshot.Version"></a>
-### func \(Snapshot\) Version
+### func (Snapshot) Version
 
 ```go
 func (s Snapshot) Version() uint64
@@ -1345,16 +1345,16 @@ func (s Snapshot) Version() uint64
 Version returns the buffer version the snapshot was taken at. Every change to a buffer, including undo and redo, gives it a new version.
 
 <a name="Snapshot.WordAt"></a>
-### func \(Snapshot\) WordAt
+### func (Snapshot) WordAt
 
 ```go
 func (s Snapshot) WordAt(off int) (start, end int)
 ```
 
-WordAt returns the bounds of the word that contains off, or that ends at off, for double\-click selection. If there is none it returns \(off, off\).
+WordAt returns the bounds of the word that contains off, or that ends at off, for double\-click selection. If there is none it returns (off, off).
 
 <a name="Snapshot.WriteTo"></a>
-### func \(Snapshot\) WriteTo
+### func (Snapshot) WriteTo
 
 ```go
 func (s Snapshot) WriteTo(w io.Writer) (int64, error)

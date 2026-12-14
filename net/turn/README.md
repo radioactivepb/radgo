@@ -6,33 +6,33 @@
 import "git.radon.win/radon/radlib-go/net/turn"
 ```
 
-Package turn is a TURN client \(RFC 8656\). Allocate obtains a relayed transport address on a TURN server and returns it as a net.PacketConn: writes go to peers through the server and reads return what peers send to the relayed address.
+Package turn is a TURN client (RFC 8656). Allocate obtains a relayed transport address on a TURN server and returns it as a net.PacketConn: writes go to peers through the server and reads return what peers send to the relayed address.
 
-The client handles long\-term credential authentication \(with nonce renewal\), refreshes the allocation, creates and refreshes permissions for the peers it writes to, and binds channels so that data uses the four\-byte ChannelData framing instead of Send/Data indications. The connection to the server can be UDP, TCP or TLS \(turns:\).
+The client handles long\-term credential authentication (with nonce renewal), refreshes the allocation, creates and refreshes permissions for the peers it writes to, and binds channels so that data uses the four\-byte ChannelData framing instead of Send/Data indications. The connection to the server can be UDP, TCP or TLS (turns:).
 
-Only UDP relaying is supported \(REQUESTED\-TRANSPORT UDP\), which is what WebRTC uses; TCP allocations \(RFC 6062\) are not.
+Only UDP relaying is supported (REQUESTED\-TRANSPORT UDP), which is what WebRTC uses; TCP allocations (RFC 6062) are not.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Checked against a Pion TURN server.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Checked against a Pion TURN server.
 
 ## Index
 
 - [Variables](<#variables>)
 - [type Config](<#Config>)
 - [type Relay](<#Relay>)
-  - [func Allocate\(ctx context.Context, cfg Config\) \(\*Relay, error\)](<#Allocate>)
-  - [func \(r \*Relay\) Close\(\) error](<#Relay.Close>)
-  - [func \(r \*Relay\) CreatePermission\(ctx context.Context, peer netip.Addr\) error](<#Relay.CreatePermission>)
-  - [func \(r \*Relay\) LocalAddr\(\) net.Addr](<#Relay.LocalAddr>)
-  - [func \(r \*Relay\) MappedAddr\(\) netip.AddrPort](<#Relay.MappedAddr>)
-  - [func \(r \*Relay\) ReadFrom\(p \[\]byte\) \(int, net.Addr, error\)](<#Relay.ReadFrom>)
-  - [func \(r \*Relay\) RelayedAddr\(\) netip.AddrPort](<#Relay.RelayedAddr>)
-  - [func \(r \*Relay\) ServerAddr\(\) net.Addr](<#Relay.ServerAddr>)
-  - [func \(r \*Relay\) SetDeadline\(t time.Time\) error](<#Relay.SetDeadline>)
-  - [func \(r \*Relay\) SetReadDeadline\(t time.Time\) error](<#Relay.SetReadDeadline>)
-  - [func \(r \*Relay\) SetWriteDeadline\(t time.Time\) error](<#Relay.SetWriteDeadline>)
-  - [func \(r \*Relay\) WriteTo\(p \[\]byte, addr net.Addr\) \(int, error\)](<#Relay.WriteTo>)
+  - [func Allocate(ctx context.Context, cfg Config) (\*Relay, error)](<#Allocate>)
+  - [func (r \*Relay) Close() error](<#Relay.Close>)
+  - [func (r \*Relay) CreatePermission(ctx context.Context, peer netip.Addr) error](<#Relay.CreatePermission>)
+  - [func (r \*Relay) LocalAddr() net.Addr](<#Relay.LocalAddr>)
+  - [func (r \*Relay) MappedAddr() netip.AddrPort](<#Relay.MappedAddr>)
+  - [func (r \*Relay) ReadFrom(p []byte) (int, net.Addr, error)](<#Relay.ReadFrom>)
+  - [func (r \*Relay) RelayedAddr() netip.AddrPort](<#Relay.RelayedAddr>)
+  - [func (r \*Relay) ServerAddr() net.Addr](<#Relay.ServerAddr>)
+  - [func (r \*Relay) SetDeadline(t time.Time) error](<#Relay.SetDeadline>)
+  - [func (r \*Relay) SetReadDeadline(t time.Time) error](<#Relay.SetReadDeadline>)
+  - [func (r \*Relay) SetWriteDeadline(t time.Time) error](<#Relay.SetWriteDeadline>)
+  - [func (r \*Relay) WriteTo(p []byte, addr net.Addr) (int, error)](<#Relay.WriteTo>)
 
 
 ## Variables
@@ -80,7 +80,7 @@ type Config struct {
 <a name="Relay"></a>
 ## type Relay
 
-Relay is a TURN allocation used as a net.PacketConn. Addresses passed to WriteTo and returned by ReadFrom are peer addresses \(\*net.UDPAddr\).
+Relay is a TURN allocation used as a net.PacketConn. Addresses passed to WriteTo and returned by ReadFrom are peer addresses (\*net.UDPAddr).
 
 ```go
 type Relay struct {
@@ -145,25 +145,25 @@ func main() {
 </details>
 
 <a name="Relay.Close"></a>
-### func \(\*Relay\) Close
+### func (\*Relay) Close
 
 ```go
 func (r *Relay) Close() error
 ```
 
-Close deletes the allocation \(Refresh with lifetime 0, waiting at most 2 seconds for the answer\) and closes the connection to the server.
+Close deletes the allocation (Refresh with lifetime 0, waiting at most 2 seconds for the answer) and closes the connection to the server.
 
 <a name="Relay.CreatePermission"></a>
-### func \(\*Relay\) CreatePermission
+### func (\*Relay) CreatePermission
 
 ```go
 func (r *Relay) CreatePermission(ctx context.Context, peer netip.Addr) error
 ```
 
-CreatePermission installs a permission for peer's IP address so the server relays its packets to us. WriteTo does this automatically; call it to receive from a peer before writing to it \(as ICE does for remote candidates\).
+CreatePermission installs a permission for peer's IP address so the server relays its packets to us. WriteTo does this automatically; call it to receive from a peer before writing to it (as ICE does for remote candidates).
 
 <a name="Relay.LocalAddr"></a>
-### func \(\*Relay\) LocalAddr
+### func (\*Relay) LocalAddr
 
 ```go
 func (r *Relay) LocalAddr() net.Addr
@@ -172,16 +172,16 @@ func (r *Relay) LocalAddr() net.Addr
 LocalAddr returns the relayed address as a \*net.UDPAddr.
 
 <a name="Relay.MappedAddr"></a>
-### func \(\*Relay\) MappedAddr
+### func (\*Relay) MappedAddr
 
 ```go
 func (r *Relay) MappedAddr() netip.AddrPort
 ```
 
-MappedAddr returns the server\-reflexive address the server reported \(XOR\-MAPPED\-ADDRESS\), if any.
+MappedAddr returns the server\-reflexive address the server reported (XOR\-MAPPED\-ADDRESS), if any.
 
 <a name="Relay.ReadFrom"></a>
-### func \(\*Relay\) ReadFrom
+### func (\*Relay) ReadFrom
 
 ```go
 func (r *Relay) ReadFrom(p []byte) (int, net.Addr, error)
@@ -190,7 +190,7 @@ func (r *Relay) ReadFrom(p []byte) (int, net.Addr, error)
 ReadFrom reads the next packet a peer sent to the relayed address. If p is shorter than the packet the rest is discarded. The relay queues up to 256 received packets; when the queue is full, new ones are dropped, as a UDP socket would.
 
 <a name="Relay.RelayedAddr"></a>
-### func \(\*Relay\) RelayedAddr
+### func (\*Relay) RelayedAddr
 
 ```go
 func (r *Relay) RelayedAddr() netip.AddrPort
@@ -199,7 +199,7 @@ func (r *Relay) RelayedAddr() netip.AddrPort
 RelayedAddr returns the relayed transport address peers send to.
 
 <a name="Relay.ServerAddr"></a>
-### func \(\*Relay\) ServerAddr
+### func (\*Relay) ServerAddr
 
 ```go
 func (r *Relay) ServerAddr() net.Addr
@@ -208,7 +208,7 @@ func (r *Relay) ServerAddr() net.Addr
 ServerAddr returns the TURN server's address.
 
 <a name="Relay.SetDeadline"></a>
-### func \(\*Relay\) SetDeadline
+### func (\*Relay) SetDeadline
 
 ```go
 func (r *Relay) SetDeadline(t time.Time) error
@@ -217,7 +217,7 @@ func (r *Relay) SetDeadline(t time.Time) error
 SetDeadline sets read and write deadlines.
 
 <a name="Relay.SetReadDeadline"></a>
-### func \(\*Relay\) SetReadDeadline
+### func (\*Relay) SetReadDeadline
 
 ```go
 func (r *Relay) SetReadDeadline(t time.Time) error
@@ -226,21 +226,21 @@ func (r *Relay) SetReadDeadline(t time.Time) error
 SetReadDeadline sets the read deadline.
 
 <a name="Relay.SetWriteDeadline"></a>
-### func \(\*Relay\) SetWriteDeadline
+### func (\*Relay) SetWriteDeadline
 
 ```go
 func (r *Relay) SetWriteDeadline(t time.Time) error
 ```
 
-SetWriteDeadline sets the write deadline \(it bounds permission setup\).
+SetWriteDeadline sets the write deadline (it bounds permission setup).
 
 <a name="Relay.WriteTo"></a>
-### func \(\*Relay\) WriteTo
+### func (\*Relay) WriteTo
 
 ```go
 func (r *Relay) WriteTo(p []byte, addr net.Addr) (int, error)
 ```
 
-WriteTo sends p to the peer at addr \(a \*net.UDPAddr\) through the relay.
+WriteTo sends p to the peer at addr (a \*net.UDPAddr) through the relay.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

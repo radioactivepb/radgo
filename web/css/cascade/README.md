@@ -10,17 +10,17 @@ Package cascade applies CSS style sheets to a document tree: it finds the declar
 
 It implements the CSS Cascading and Inheritance Level 5 model:
 
-- origins \(user agent, user, author\) and \!important, plus element attached styles \(the style attribute\), presentational hints, and animation and transition origins for values supplied by the caller;
-- cascade layers \(@layer blocks and statements, nested and anonymous layers, @import ... layer\(\)\), with important declarations in reverse layer order;
+- origins (user agent, user, author) and \!important, plus element attached styles (the style attribute), presentational hints, and animation and transition origins for values supplied by the caller;
+- cascade layers (@layer blocks and statements, nested and anonymous layers, @import ... layer()), with important declarations in reverse layer order;
 - specificity and order of appearance;
 - the CSS\-wide keywords initial, inherit, unset, revert and revert\-layer, the all shorthand, and inheritance;
-- custom properties with var\(\) substitution, fallbacks, cycle detection and a bound on substituted size; env\(\); registered custom properties \(@property and [Cascade.RegisterProperty](<#Cascade.RegisterProperty>)\);
-- shorthand expansion, including shorthands whose value uses var\(\) \(pending substitution\);
-- logical properties \(margin\-inline\-start, inline\-size, border\-start\-end\-radius ...\), mapped to physical ones by the element's writing\-mode and direction and cascaded together with them;
-- @media, @supports \(declarations, selector\(\), at\-rule\(\)\), @import through a [Loader](<#Loader>) or [LoaderContext](<#LoaderContext>), @namespace, and CSS Nesting;
+- custom properties with var() substitution, fallbacks, cycle detection and a bound on substituted size; env(); registered custom properties (@property and [Cascade.RegisterProperty](<#Cascade.RegisterProperty>));
+- shorthand expansion, including shorthands whose value uses var() (pending substitution);
+- logical properties (margin\-inline\-start, inline\-size, border\-start\-end\-radius ...), mapped to physical ones by the element's writing\-mode and direction and cascaded together with them;
+- @media, @supports (declarations, selector(), at\-rule()), @import through a [Loader](<#Loader>) or [LoaderContext](<#LoaderContext>), @namespace, and CSS Nesting;
 - pseudo\-elements.
 
-Selectors come from web/css/selector, media queries from web/css/media, and property grammars and shorthands from web/css/property, so a [Cascade](<#Cascade>) works on any tree that implements \[selector.Element\], not only HTML.
+Selectors come from web/css/selector, media queries from web/css/media, and property grammars and shorthands from web/css/property, so a [Cascade](<#Cascade>) works on any tree that implements [selector.Element], not only HTML.
 
 ### Use
 
@@ -34,9 +34,9 @@ child := c.Style(childElement, cascade.Options{Parent: root})
 child.Value("color")
 ```
 
-For HTML documents, [UserAgentSheets](<#UserAgentSheets>) supplies the HTML Standard's default styles \(with the presentational hints CSS can express, and the quirks mode sheet\), [DocumentSheets](<#DocumentSheets>) collects a document's \<style\> and \<link\> sheets, and [Cascade.StyleDocument](<#Cascade.StyleDocument>) styles every element.
+For HTML documents, [UserAgentSheets](<#UserAgentSheets>) supplies the HTML Standard's default styles (with the presentational hints CSS can express, and the quirks mode sheet), [DocumentSheets](<#DocumentSheets>) collects a document's \<style\> and \<link\> sheets, and [Cascade.StyleDocument](<#Cascade.StyleDocument>) styles every element.
 
-When sheets come from the network, use the cancellable forms: [DocumentSheetsContext](<#DocumentSheetsContext>), and \[Cascade.ImportLoader\] with [Cascade.Load](<#Cascade.Load>) after Add, so that @import fetches honour a deadline and Style never waits on them:
+When sheets come from the network, use the cancellable forms: [DocumentSheetsContext](<#DocumentSheetsContext>), and [Cascade.ImportLoader] with [Cascade.Load](<#Cascade.Load>) after Add, so that @import fetches honour a deadline and Style never waits on them:
 
 ```
 c.ImportLoader = fetchSheet // func(ctx, url) (*cascade.Sheet, error)
@@ -46,17 +46,17 @@ if err := c.Load(ctx); err != nil { ... }
 
 ### Computed values
 
-A [Style](<#Style>) gives each property's value after the cascade, var\(\) substitution and defaulting: the specified value. Turning specified values into computed values \(em to px, colors to absolute colors\) is left to a [ComputeFunc](<#ComputeFunc>), since it depends on the layout engine's fonts and units; with one set, [Style.Value](<#Style.Value>) returns computed values and inheritance passes them on. [Style.Declarations](<#Style.Declarations>) tells where each value came from, as a developer tools styles pane does.
+A [Style](<#Style>) gives each property's value after the cascade, var() substitution and defaulting: the specified value. Turning specified values into computed values (em to px, colors to absolute colors) is left to a [ComputeFunc](<#ComputeFunc>), since it depends on the layout engine's fonts and units; with one set, [Style.Value](<#Style.Value>) returns computed values and inheritance passes them on. [Style.Declarations](<#Style.Declarations>) tells where each value came from, as a developer tools styles pane does.
 
 ### Conformance
 
-The tests compare computed styles with Chrome's getComputedStyle\(\) for scenarios covering each feature above \(testdata/cases.txt, regenerated with testdata/chrome.sh\), including HTML elements styled by [UserAgentSheets](<#UserAgentSheets>). An important revert\-layer follows the specification where Chrome differs, and the default sheets follow the HTML Standard where Chrome's own differ.
+The tests compare computed styles with Chrome's getComputedStyle() for scenarios covering each feature above (testdata/cases.txt, regenerated with testdata/chrome.sh), including HTML elements styled by [UserAgentSheets](<#UserAgentSheets>). An important revert\-layer follows the specification where Chrome differs, and the default sheets follow the HTML Standard where Chrome's own differ.
 
-Not implemented yet: @container, @scope and @starting\-style rules \(they are reported by [Cascade.AtRules](<#Cascade.AtRules>) but not applied\), shadow DOM scoping \(:host, ::slotted\), and revert or revert\-layer produced by var\(\) substitution, which act as unset.
+Not implemented yet: @container, @scope and @starting\-style rules (they are reported by [Cascade.AtRules](<#Cascade.AtRules>) but not applied), shadow DOM scoping (:host, ::slotted), and revert or revert\-layer produced by var() substitution, which act as unset.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -119,47 +119,47 @@ direction: rtl
 - [Variables](<#variables>)
 - [type AtRule](<#AtRule>)
 - [type Cascade](<#Cascade>)
-  - [func New\(r \*property.Registry\) \*Cascade](<#New>)
-  - [func \(c \*Cascade\) Add\(sheets ...\*Sheet\)](<#Cascade.Add>)
-  - [func \(c \*Cascade\) AtRules\(name string\) \[\]\*AtRule](<#Cascade.AtRules>)
-  - [func \(c \*Cascade\) Env\(\) \*media.Env](<#Cascade.Env>)
-  - [func \(c \*Cascade\) Load\(ctx context.Context\) error](<#Cascade.Load>)
-  - [func \(c \*Cascade\) RegisterProperty\(r Registration\) error](<#Cascade.RegisterProperty>)
-  - [func \(c \*Cascade\) Registered\(name string\) \*Registration](<#Cascade.Registered>)
-  - [func \(c \*Cascade\) Registry\(\) \*property.Registry](<#Cascade.Registry>)
-  - [func \(c \*Cascade\) Remove\(s \*Sheet\)](<#Cascade.Remove>)
-  - [func \(c \*Cascade\) SetEnv\(env \*media.Env\)](<#Cascade.SetEnv>)
-  - [func \(c \*Cascade\) Sheets\(\) \[\]\*Sheet](<#Cascade.Sheets>)
-  - [func \(c \*Cascade\) Style\(e selector.Element, o Options\) \*Style](<#Cascade.Style>)
-  - [func \(c \*Cascade\) StyleDocument\(doc \*html.Node\) map\[\*html.Node\]\*Style](<#Cascade.StyleDocument>)
-  - [func \(c \*Cascade\) Update\(sheets ...\*Sheet\)](<#Cascade.Update>)
+  - [func New(r \*property.Registry) \*Cascade](<#New>)
+  - [func (c \*Cascade) Add(sheets ...\*Sheet)](<#Cascade.Add>)
+  - [func (c \*Cascade) AtRules(name string) []\*AtRule](<#Cascade.AtRules>)
+  - [func (c \*Cascade) Env() \*media.Env](<#Cascade.Env>)
+  - [func (c \*Cascade) Load(ctx context.Context) error](<#Cascade.Load>)
+  - [func (c \*Cascade) RegisterProperty(r Registration) error](<#Cascade.RegisterProperty>)
+  - [func (c \*Cascade) Registered(name string) \*Registration](<#Cascade.Registered>)
+  - [func (c \*Cascade) Registry() \*property.Registry](<#Cascade.Registry>)
+  - [func (c \*Cascade) Remove(s \*Sheet)](<#Cascade.Remove>)
+  - [func (c \*Cascade) SetEnv(env \*media.Env)](<#Cascade.SetEnv>)
+  - [func (c \*Cascade) Sheets() []\*Sheet](<#Cascade.Sheets>)
+  - [func (c \*Cascade) Style(e selector.Element, o Options) \*Style](<#Cascade.Style>)
+  - [func (c \*Cascade) StyleDocument(doc \*html.Node) map[\*html.Node]\*Style](<#Cascade.StyleDocument>)
+  - [func (c \*Cascade) Update(sheets ...\*Sheet)](<#Cascade.Update>)
 - [type ComputeFunc](<#ComputeFunc>)
 - [type Declaration](<#Declaration>)
 - [type Loader](<#Loader>)
 - [type LoaderContext](<#LoaderContext>)
 - [type Options](<#Options>)
 - [type Origin](<#Origin>)
-  - [func \(o Origin\) String\(\) string](<#Origin.String>)
+  - [func (o Origin) String() string](<#Origin.String>)
 - [type Registration](<#Registration>)
 - [type Sheet](<#Sheet>)
-  - [func DocumentSheets\(doc \*html.Node, base string, load Loader\) \[\]\*Sheet](<#DocumentSheets>)
-  - [func DocumentSheetsContext\(ctx context.Context, doc \*html.Node, base string, load LoaderContext\) \(\[\]\*Sheet, error\)](<#DocumentSheetsContext>)
-  - [func NewSheet\(src string, origin Origin\) \*Sheet](<#NewSheet>)
-  - [func UserAgentSheets\(quirks bool\) \[\]\*Sheet](<#UserAgentSheets>)
+  - [func DocumentSheets(doc \*html.Node, base string, load Loader) []\*Sheet](<#DocumentSheets>)
+  - [func DocumentSheetsContext(ctx context.Context, doc \*html.Node, base string, load LoaderContext) ([]\*Sheet, error)](<#DocumentSheetsContext>)
+  - [func NewSheet(src string, origin Origin) \*Sheet](<#NewSheet>)
+  - [func UserAgentSheets(quirks bool) []\*Sheet](<#UserAgentSheets>)
 - [type Source](<#Source>)
-  - [func \(s Source\) String\(\) string](<#Source.String>)
+  - [func (s Source) String() string](<#Source.String>)
 - [type Style](<#Style>)
-  - [func \(s \*Style\) Cascade\(\) \*Cascade](<#Style.Cascade>)
-  - [func \(s \*Style\) Custom\(name string\) \(\[\]css.Value, bool\)](<#Style.Custom>)
-  - [func \(s \*Style\) CustomNames\(\) \[\]string](<#Style.CustomNames>)
-  - [func \(s \*Style\) Declarations\(name string\) \[\]\*Declaration](<#Style.Declarations>)
-  - [func \(s \*Style\) Declared\(name string\) \*Declaration](<#Style.Declared>)
-  - [func \(s \*Style\) Element\(\) selector.Element](<#Style.Element>)
-  - [func \(s \*Style\) Names\(\) \[\]string](<#Style.Names>)
-  - [func \(s \*Style\) Parent\(\) \*Style](<#Style.Parent>)
-  - [func \(s \*Style\) PseudoElement\(\) string](<#Style.PseudoElement>)
-  - [func \(s \*Style\) Specified\(name string\) \[\]css.Value](<#Style.Specified>)
-  - [func \(s \*Style\) Value\(name string\) \[\]css.Value](<#Style.Value>)
+  - [func (s \*Style) Cascade() \*Cascade](<#Style.Cascade>)
+  - [func (s \*Style) Custom(name string) ([]css.Value, bool)](<#Style.Custom>)
+  - [func (s \*Style) CustomNames() []string](<#Style.CustomNames>)
+  - [func (s \*Style) Declarations(name string) []\*Declaration](<#Style.Declarations>)
+  - [func (s \*Style) Declared(name string) \*Declaration](<#Style.Declared>)
+  - [func (s \*Style) Element() selector.Element](<#Style.Element>)
+  - [func (s \*Style) Names() []string](<#Style.Names>)
+  - [func (s \*Style) Parent() \*Style](<#Style.Parent>)
+  - [func (s \*Style) PseudoElement() string](<#Style.PseudoElement>)
+  - [func (s \*Style) Specified(name string) []css.Value](<#Style.Specified>)
+  - [func (s \*Style) Value(name string) []css.Value](<#Style.Value>)
 
 
 ## Constants
@@ -181,7 +181,7 @@ var ErrRegistration = errors.New("cascade: invalid property registration")
 <a name="AtRule"></a>
 ## type AtRule
 
-An AtRule is an at\-rule other than the ones the cascade applies itself \(@media, @supports, @layer, @import, @namespace\), such as @font\-face, @keyframes, @counter\-style or @page, with where it comes from.
+An AtRule is an at\-rule other than the ones the cascade applies itself (@media, @supports, @layer, @import, @namespace), such as @font\-face, @keyframes, @counter\-style or @page, with where it comes from.
 
 ```go
 type AtRule struct {
@@ -198,7 +198,7 @@ type AtRule struct {
 <a name="Cascade"></a>
 ## type Cascade
 
-A Cascade holds the style sheets of a document and computes the style of its elements: which declarations apply, which one wins for each property \(by origin, importance, layer, specificity and order of appearance\), var\(\) substitution, CSS\-wide keywords and inheritance.
+A Cascade holds the style sheets of a document and computes the style of its elements: which declarations apply, which one wins for each property (by origin, importance, layer, specificity and order of appearance), var() substitution, CSS\-wide keywords and inheritance.
 
 Configure the exported fields before the first call to Style. A Cascade may then be used from several goroutines.
 
@@ -249,10 +249,10 @@ type Cascade struct {
 func New(r *property.Registry) *Cascade
 ```
 
-New returns a cascade that knows the properties of r, or of \[property.Standard\] when r is nil. Media queries are evaluated against a 1024x768 screen until [Cascade.SetEnv](<#Cascade.SetEnv>) says otherwise.
+New returns a cascade that knows the properties of r, or of [property.Standard] when r is nil. Media queries are evaluated against a 1024x768 screen until [Cascade.SetEnv](<#Cascade.SetEnv>) says otherwise.
 
 <a name="Cascade.Add"></a>
-### func \(\*Cascade\) Add
+### func (\*Cascade) Add
 
 ```go
 func (c *Cascade) Add(sheets ...*Sheet)
@@ -261,16 +261,16 @@ func (c *Cascade) Add(sheets ...*Sheet)
 Add appends sheets to the cascade. Within an origin, later sheets come later in the order of appearance.
 
 <a name="Cascade.AtRules"></a>
-### func \(\*Cascade\) AtRules
+### func (\*Cascade) AtRules
 
 ```go
 func (c *Cascade) AtRules(name string) []*AtRule
 ```
 
-AtRules returns the at\-rules with the given name \("font\-face", "keyframes"\) whose conditions hold, in cascade order: by origin, then layer, then order of appearance, so that when several define the same thing \(two @keyframes with one name\) the later one wins.
+AtRules returns the at\-rules with the given name ("font\-face", "keyframes") whose conditions hold, in cascade order: by origin, then layer, then order of appearance, so that when several define the same thing (two @keyframes with one name) the later one wins.
 
 <a name="Cascade.Env"></a>
-### func \(\*Cascade\) Env
+### func (\*Cascade) Env
 
 ```go
 func (c *Cascade) Env() *media.Env
@@ -279,18 +279,18 @@ func (c *Cascade) Env() *media.Env
 Env returns the media environment.
 
 <a name="Cascade.Load"></a>
-### func \(\*Cascade\) Load
+### func (\*Cascade) Load
 
 ```go
 func (c *Cascade) Load(ctx context.Context) error
 ```
 
-Load compiles every sheet added since the last compile, fetching the sheets their @import rules name through ImportLoader \(with ctx\) or Loader. Call it after Add \(or Update\) and before Style, so that Style does not wait on loaders: Style compiles any sheet still uncompiled itself. The Cascade's lock is not held while loading.
+Load compiles every sheet added since the last compile, fetching the sheets their @import rules name through ImportLoader (with ctx) or Loader. Call it after Add (or Update) and before Style, so that Style does not wait on loaders: Style compiles any sheet still uncompiled itself. The Cascade's lock is not held while loading.
 
-If ctx is done before every sheet is compiled, Load returns an error wrapping ctx.Err\(\); the sheets it did not finish stay uncompiled and are compiled on the next Load or, without cancellation, on the next Style. Load is safe to call from several goroutines.
+If ctx is done before every sheet is compiled, Load returns an error wrapping ctx.Err(); the sheets it did not finish stay uncompiled and are compiled on the next Load or, without cancellation, on the next Style. Load is safe to call from several goroutines.
 
 <a name="Cascade.RegisterProperty"></a>
-### func \(\*Cascade\) RegisterProperty
+### func (\*Cascade) RegisterProperty
 
 ```go
 func (c *Cascade) RegisterProperty(r Registration) error
@@ -301,7 +301,7 @@ RegisterProperty registers a custom property. Registrations made this way take p
 <details><summary>Example</summary>
 <p>
 
-Custom properties can be registered with a syntax, as with CSS.registerProperty\(\); invalid values then fall back to the initial value instead of making properties that use them invalid.
+Custom properties can be registered with a syntax, as with CSS.registerProperty(); invalid values then fall back to the initial value instead of making properties that use them invalid.
 
 ```go
 package main
@@ -346,7 +346,7 @@ orange
 </details>
 
 <a name="Cascade.Registered"></a>
-### func \(\*Cascade\) Registered
+### func (\*Cascade) Registered
 
 ```go
 func (c *Cascade) Registered(name string) *Registration
@@ -355,7 +355,7 @@ func (c *Cascade) Registered(name string) *Registration
 Registered returns the registration of a custom property, from [Cascade.RegisterProperty](<#Cascade.RegisterProperty>) or an @property rule, or nil.
 
 <a name="Cascade.Registry"></a>
-### func \(\*Cascade\) Registry
+### func (\*Cascade) Registry
 
 ```go
 func (c *Cascade) Registry() *property.Registry
@@ -364,7 +364,7 @@ func (c *Cascade) Registry() *property.Registry
 Registry returns the property registry the cascade validates declarations against.
 
 <a name="Cascade.Remove"></a>
-### func \(\*Cascade\) Remove
+### func (\*Cascade) Remove
 
 ```go
 func (c *Cascade) Remove(s *Sheet)
@@ -373,7 +373,7 @@ func (c *Cascade) Remove(s *Sheet)
 Remove takes a sheet out of the cascade.
 
 <a name="Cascade.SetEnv"></a>
-### func \(\*Cascade\) SetEnv
+### func (\*Cascade) SetEnv
 
 ```go
 func (c *Cascade) SetEnv(env *media.Env)
@@ -382,7 +382,7 @@ func (c *Cascade) SetEnv(env *media.Env)
 SetEnv sets the media environment that @media rules and sheet media lists are evaluated against, such as a new viewport size. Styles computed earlier are not changed.
 
 <a name="Cascade.Sheets"></a>
-### func \(\*Cascade\) Sheets
+### func (\*Cascade) Sheets
 
 ```go
 func (c *Cascade) Sheets() []*Sheet
@@ -391,7 +391,7 @@ func (c *Cascade) Sheets() []*Sheet
 Sheets returns the sheets in the cascade, in order.
 
 <a name="Cascade.Style"></a>
-### func \(\*Cascade\) Style
+### func (\*Cascade) Style
 
 ```go
 func (c *Cascade) Style(e selector.Element, o Options) *Style
@@ -441,27 +441,27 @@ black none
 </details>
 
 <a name="Cascade.StyleDocument"></a>
-### func \(\*Cascade\) StyleDocument
+### func (\*Cascade) StyleDocument
 
 ```go
 func (c *Cascade) StyleDocument(doc *html.Node) map[*html.Node]*Style
 ```
 
-StyleDocument computes the style of every element of an HTML document, using each element's style attribute and HTML matching rules \(with quirks mode taken from the document\). Pseudo\-elements are not included: compute them with [Cascade.Style](<#Cascade.Style>), passing the element's style as the parent.
+StyleDocument computes the style of every element of an HTML document, using each element's style attribute and HTML matching rules (with quirks mode taken from the document). Pseudo\-elements are not included: compute them with [Cascade.Style](<#Cascade.Style>), passing the element's style as the parent.
 
 <a name="Cascade.Update"></a>
-### func \(\*Cascade\) Update
+### func (\*Cascade) Update
 
 ```go
 func (c *Cascade) Update(sheets ...*Sheet)
 ```
 
-Update tells the cascade that a sheet's fields or rules changed, or, with no arguments, that something every sheet depends on did \(the Loader, the ImportLoader, the Supports hook\).
+Update tells the cascade that a sheet's fields or rules changed, or, with no arguments, that something every sheet depends on did (the Loader, the ImportLoader, the Supports hook).
 
 <a name="ComputeFunc"></a>
 ## type ComputeFunc
 
-A ComputeFunc turns a property's specified value into its computed value: resolving em and percentages against the parent's font size, colors to absolute colors, and so on. s is the element's style \(use s.Parent\(\) for the inherited values it depends on, or s.Value for the element's own\), name the longhand or registered custom property, and v the specified value after var\(\) substitution and defaulting.
+A ComputeFunc turns a property's specified value into its computed value: resolving em and percentages against the parent's font size, colors to absolute colors, and so on. s is the element's style (use s.Parent() for the inherited values it depends on, or s.Value for the element's own), name the longhand or registered custom property, and v the specified value after var() substitution and defaulting.
 
 It is not called for values inherited from the parent, which are already computed. Returning v unchanged is always correct for the cascade itself.
 
@@ -572,7 +572,7 @@ type Loader func(url string) (*Sheet, error)
 <a name="LoaderContext"></a>
 ## type LoaderContext
 
-A LoaderContext is a [Loader](<#Loader>) that can be cancelled: it fetches the style sheet that an @import rule \(or, for [DocumentSheetsContext](<#DocumentSheetsContext>), a \<link rel=stylesheet\>\) names, and should return promptly with an error once ctx is done. The url and the returned sheet are treated as for Loader.
+A LoaderContext is a [Loader](<#Loader>) that can be cancelled: it fetches the style sheet that an @import rule (or, for [DocumentSheetsContext](<#DocumentSheetsContext>), a \<link rel=stylesheet\>) names, and should return promptly with an error once ctx is done. The url and the returned sheet are treated as for Loader.
 
 ```go
 type LoaderContext func(ctx context.Context, url string) (*Sheet, error)
@@ -617,7 +617,7 @@ Origin is the cascade origin of a style sheet: who wrote it.
 type Origin uint8
 ```
 
-<a name="UserAgent"></a>The cascade origins, from lowest to highest precedence for normal declarations \(important declarations rank in the reverse order\).
+<a name="UserAgent"></a>The cascade origins, from lowest to highest precedence for normal declarations (important declarations rank in the reverse order).
 
 ```go
 const (
@@ -628,7 +628,7 @@ const (
 ```
 
 <a name="Origin.String"></a>
-### func \(Origin\) String
+### func (Origin) String
 
 ```go
 func (o Origin) String() string
@@ -639,7 +639,7 @@ String returns "user\-agent", "user" or "author".
 <a name="Registration"></a>
 ## type Registration
 
-A Registration registers a custom property, as CSS.registerProperty\(\) and @property do: values are checked against Syntax, and the property inherits or not and has an initial value like a standard property.
+A Registration registers a custom property, as CSS.registerProperty() and @property do: values are checked against Syntax, and the property inherits or not and has an initial value like a standard property.
 
 ```go
 type Registration struct {
@@ -694,7 +694,7 @@ type Sheet struct {
 func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet
 ```
 
-DocumentSheets returns the author style sheets of an HTML document, in document order: the contents of its \<style\> elements and, when load is not nil, the sheets its \<link rel=stylesheet\> elements name \(resolved against base, or the document's \<base href\>\). Sheets of other types, alternate style sheets and disabled links are skipped; media attributes become the sheets' Media.
+DocumentSheets returns the author style sheets of an HTML document, in document order: the contents of its \<style\> elements and, when load is not nil, the sheets its \<link rel=stylesheet\> elements name (resolved against base, or the document's \<base href\>). Sheets of other types, alternate style sheets and disabled links are skipped; media attributes become the sheets' Media.
 
 <a name="DocumentSheetsContext"></a>
 ### func DocumentSheetsContext
@@ -703,7 +703,7 @@ DocumentSheets returns the author style sheets of an HTML document, in document 
 func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load LoaderContext) ([]*Sheet, error)
 ```
 
-DocumentSheetsContext is [DocumentSheets](<#DocumentSheets>) with a loader that can be cancelled: load is passed ctx. If ctx is done before every linked sheet is loaded, it returns the sheets found so far and an error wrapping ctx.Err\(\); the walk stops at that point, and a sheet whose load succeeded is kept even if ctx became done during that call. Errors from load itself are not returned: as in DocumentSheets, a link that fails to load is skipped.
+DocumentSheetsContext is [DocumentSheets](<#DocumentSheets>) with a loader that can be cancelled: load is passed ctx. If ctx is done before every linked sheet is loaded, it returns the sheets found so far and an error wrapping ctx.Err(); the walk stops at that point, and a sheet whose load succeeded is kept even if ctx became done during that call. Errors from load itself are not returned: as in DocumentSheets, a link that fails to load is skipped.
 
 <a name="NewSheet"></a>
 ### func NewSheet
@@ -721,14 +721,14 @@ NewSheet parses src as a style sheet of the given origin.
 func UserAgentSheets(quirks bool) []*Sheet
 ```
 
-UserAgentSheets returns the default styles that the HTML Standard expects of browsers \(its Rendering section\): the user agent style sheet, a \[Sheet.Hints\] sheet with the presentational hints that CSS selectors can express \(align, type, clear, table rules and the like\), and, when quirks is true, the quirks mode sheet. Add them before the document's own sheets:
+UserAgentSheets returns the default styles that the HTML Standard expects of browsers (its Rendering section): the user agent style sheet, a [Sheet.Hints] sheet with the presentational hints that CSS selectors can express (align, type, clear, table rules and the like), and, when quirks is true, the quirks mode sheet. Add them before the document's own sheets:
 
 ```
 c.Add(cascade.UserAgentSheets(doc.Mode == html.Quirks)...)
 c.Add(cascade.DocumentSheets(doc, base, load)...)
 ```
 
-Hints that need attribute values to be parsed \(width, bgcolor, \<font size\>\) are left to the caller, through \[Options.Hints\]. The rules for customizable \<select\> \(appearance: base\-select\) and for ISO\-8859\-8 documents are not included.
+Hints that need attribute values to be parsed (width, bgcolor, \<font size\>) are left to the caller, through [Options.Hints]. The rules for customizable \<select\> (appearance: base\-select) and for ISO\-8859\-8 documents are not included.
 
 Each call returns new Sheet values over shared, read\-only rules.
 
@@ -799,7 +799,7 @@ const (
 ```
 
 <a name="Source.String"></a>
-### func \(Source\) String
+### func (Source) String
 
 ```go
 func (s Source) String() string
@@ -819,7 +819,7 @@ type Style struct {
 ```
 
 <a name="Style.Cascade"></a>
-### func \(\*Style\) Cascade
+### func (\*Style) Cascade
 
 ```go
 func (s *Style) Cascade() *Cascade
@@ -828,16 +828,16 @@ func (s *Style) Cascade() *Cascade
 Cascade returns the cascade that computed the style.
 
 <a name="Style.Custom"></a>
-### func \(\*Style\) Custom
+### func (\*Style) Custom
 
 ```go
 func (s *Style) Custom(name string) ([]css.Value, bool)
 ```
 
-Custom returns the computed value of a custom property, and false when it has the guaranteed\-invalid value \(it is not set, or its value failed substitution or its registered syntax\).
+Custom returns the computed value of a custom property, and false when it has the guaranteed\-invalid value (it is not set, or its value failed substitution or its registered syntax).
 
 <a name="Style.CustomNames"></a>
-### func \(\*Style\) CustomNames
+### func (\*Style) CustomNames
 
 ```go
 func (s *Style) CustomNames() []string
@@ -846,13 +846,13 @@ func (s *Style) CustomNames() []string
 CustomNames returns the custom properties that have a value on the element, inherited ones included, sorted.
 
 <a name="Style.Declarations"></a>
-### func \(\*Style\) Declarations
+### func (\*Style) Declarations
 
 ```go
 func (s *Style) Declarations(name string) []*Declaration
 ```
 
-Declarations returns every declaration for a property that applies to the element, winner first \(when there is one\), in cascade order.
+Declarations returns every declaration for a property that applies to the element, winner first (when there is one), in cascade order.
 
 <details><summary>Example</summary>
 <p>
@@ -907,16 +907,16 @@ user-agent black  p
 </details>
 
 <a name="Style.Declared"></a>
-### func \(\*Style\) Declared
+### func (\*Style) Declared
 
 ```go
 func (s *Style) Declared(name string) *Declaration
 ```
 
-Declared returns the declaration that won the cascade for a property, or nil when none applies \(the value is then inherited or initial\). A logical property name is mapped to its physical property first.
+Declared returns the declaration that won the cascade for a property, or nil when none applies (the value is then inherited or initial). A logical property name is mapped to its physical property first.
 
 <a name="Style.Element"></a>
-### func \(\*Style\) Element
+### func (\*Style) Element
 
 ```go
 func (s *Style) Element() selector.Element
@@ -925,16 +925,16 @@ func (s *Style) Element() selector.Element
 Element returns the element the style is for.
 
 <a name="Style.Names"></a>
-### func \(\*Style\) Names
+### func (\*Style) Names
 
 ```go
 func (s *Style) Names() []string
 ```
 
-Names returns the properties that have a cascaded value on the element \(longhands under their physical names, and custom properties\), sorted.
+Names returns the properties that have a cascaded value on the element (longhands under their physical names, and custom properties), sorted.
 
 <a name="Style.Parent"></a>
-### func \(\*Style\) Parent
+### func (\*Style) Parent
 
 ```go
 func (s *Style) Parent() *Style
@@ -943,7 +943,7 @@ func (s *Style) Parent() *Style
 Parent returns the style values are inherited from, or nil.
 
 <a name="Style.PseudoElement"></a>
-### func \(\*Style\) PseudoElement
+### func (\*Style) PseudoElement
 
 ```go
 func (s *Style) PseudoElement() string
@@ -952,7 +952,7 @@ func (s *Style) PseudoElement() string
 PseudoElement returns the pseudo\-element the style is for, or "".
 
 <a name="Style.Specified"></a>
-### func \(\*Style\) Specified
+### func (\*Style) Specified
 
 ```go
 func (s *Style) Specified(name string) []css.Value
@@ -961,12 +961,12 @@ func (s *Style) Specified(name string) []css.Value
 Specified returns the specified value of a longhand: like [Style.Value](<#Style.Value>) but without the Compute step, and with "inherit" giving the parent's computed value.
 
 <a name="Style.Value"></a>
-### func \(\*Style\) Value
+### func (\*Style) Value
 
 ```go
 func (s *Style) Value(name string) []css.Value
 ```
 
-Value returns the computed value of a longhand: the cascaded value with var\(\) substituted and CSS\-wide keywords resolved, inherited from the parent or initial when nothing is declared, then passed through the cascade's Compute function. Logical properties give the value of the physical property they map to. Custom properties give their computed value, as [Style.Custom](<#Style.Custom>) does. Shorthands and unknown properties give nil.
+Value returns the computed value of a longhand: the cascaded value with var() substituted and CSS\-wide keywords resolved, inherited from the parent or initial when nothing is declared, then passed through the cascade's Compute function. Logical properties give the value of the physical property they map to. Custom properties give their computed value, as [Style.Custom](<#Style.Custom>) does. Shorthands and unknown properties give nil.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

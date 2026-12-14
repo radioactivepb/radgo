@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/websocket"
 ```
 
-Package websocket implements WebSocket \(RFC 6455\) with permessage\-deflate compression \(RFC 7692\): a client \(Dialer\) and a server side \(Upgrader, for net/http handlers\). The client's opening handshake goes through a net/http RoundTripper, so proxies, TLS and dialing are whatever that transport does.
+Package websocket implements WebSocket (RFC 6455) with permessage\-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). The client's opening handshake goes through a net/http RoundTripper, so proxies, TLS and dialing are whatever that transport does.
 
 A Conn supports one concurrent reader and any number of concurrent writers. Pings are answered automatically while reading.
 
@@ -22,7 +22,7 @@ typ, msg, err := c.ReadMessage()
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -89,40 +89,40 @@ hello true
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func AcceptKey\(key string\) string](<#AcceptKey>)
-- [func Dial\(ctx context.Context, url string\) \(\*Conn, \*http.Response, error\)](<#Dial>)
-- [func IsUpgrade\(r \*http.Request\) bool](<#IsUpgrade>)
-- [func SameOrigin\(r \*http.Request\) bool](<#SameOrigin>)
+- [func AcceptKey(key string) string](<#AcceptKey>)
+- [func Dial(ctx context.Context, url string) (\*Conn, \*http.Response, error)](<#Dial>)
+- [func IsUpgrade(r \*http.Request) bool](<#IsUpgrade>)
+- [func SameOrigin(r \*http.Request) bool](<#SameOrigin>)
 - [type CloseError](<#CloseError>)
-  - [func \(e \*CloseError\) Error\(\) string](<#CloseError.Error>)
+  - [func (e \*CloseError) Error() string](<#CloseError.Error>)
 - [type Conn](<#Conn>)
-  - [func \(c \*Conn\) Close\(code int, reason string\) error](<#Conn.Close>)
-  - [func \(c \*Conn\) CloseNow\(\) error](<#Conn.CloseNow>)
-  - [func \(c \*Conn\) CloseTimeout\(code int, reason string, timeout time.Duration\) error](<#Conn.CloseTimeout>)
-  - [func \(c \*Conn\) Compressed\(\) bool](<#Conn.Compressed>)
-  - [func \(c \*Conn\) NetConn\(\) net.Conn](<#Conn.NetConn>)
-  - [func \(c \*Conn\) NextReader\(\) \(MessageType, io.Reader, error\)](<#Conn.NextReader>)
-  - [func \(c \*Conn\) NextWriter\(typ MessageType\) \(io.WriteCloser, error\)](<#Conn.NextWriter>)
-  - [func \(c \*Conn\) Ping\(data \[\]byte\) error](<#Conn.Ping>)
-  - [func \(c \*Conn\) ReadMessage\(\) \(MessageType, \[\]byte, error\)](<#Conn.ReadMessage>)
-  - [func \(c \*Conn\) SetPingHandler\(h func\(data \[\]byte\)\)](<#Conn.SetPingHandler>)
-  - [func \(c \*Conn\) SetPongHandler\(h func\(data \[\]byte\)\)](<#Conn.SetPongHandler>)
-  - [func \(c \*Conn\) SetReadDeadline\(t time.Time\) error](<#Conn.SetReadDeadline>)
-  - [func \(c \*Conn\) SetWriteDeadline\(t time.Time\) error](<#Conn.SetWriteDeadline>)
-  - [func \(c \*Conn\) Subprotocol\(\) string](<#Conn.Subprotocol>)
-  - [func \(c \*Conn\) WriteMessage\(typ MessageType, data \[\]byte\) error](<#Conn.WriteMessage>)
+  - [func (c \*Conn) Close(code int, reason string) error](<#Conn.Close>)
+  - [func (c \*Conn) CloseNow() error](<#Conn.CloseNow>)
+  - [func (c \*Conn) CloseTimeout(code int, reason string, timeout time.Duration) error](<#Conn.CloseTimeout>)
+  - [func (c \*Conn) Compressed() bool](<#Conn.Compressed>)
+  - [func (c \*Conn) NetConn() net.Conn](<#Conn.NetConn>)
+  - [func (c \*Conn) NextReader() (MessageType, io.Reader, error)](<#Conn.NextReader>)
+  - [func (c \*Conn) NextWriter(typ MessageType) (io.WriteCloser, error)](<#Conn.NextWriter>)
+  - [func (c \*Conn) Ping(data []byte) error](<#Conn.Ping>)
+  - [func (c \*Conn) ReadMessage() (MessageType, []byte, error)](<#Conn.ReadMessage>)
+  - [func (c \*Conn) SetPingHandler(h func(data []byte))](<#Conn.SetPingHandler>)
+  - [func (c \*Conn) SetPongHandler(h func(data []byte))](<#Conn.SetPongHandler>)
+  - [func (c \*Conn) SetReadDeadline(t time.Time) error](<#Conn.SetReadDeadline>)
+  - [func (c \*Conn) SetWriteDeadline(t time.Time) error](<#Conn.SetWriteDeadline>)
+  - [func (c \*Conn) Subprotocol() string](<#Conn.Subprotocol>)
+  - [func (c \*Conn) WriteMessage(typ MessageType, data []byte) error](<#Conn.WriteMessage>)
 - [type Dialer](<#Dialer>)
-  - [func \(d \*Dialer\) Dial\(ctx context.Context, rawURL string\) \(\*Conn, \*http.Response, error\)](<#Dialer.Dial>)
+  - [func (d \*Dialer) Dial(ctx context.Context, rawURL string) (\*Conn, \*http.Response, error)](<#Dialer.Dial>)
 - [type HandshakeError](<#HandshakeError>)
-  - [func \(e \*HandshakeError\) Error\(\) string](<#HandshakeError.Error>)
+  - [func (e \*HandshakeError) Error() string](<#HandshakeError.Error>)
 - [type MessageType](<#MessageType>)
 - [type Upgrader](<#Upgrader>)
-  - [func \(u \*Upgrader\) Upgrade\(w http.ResponseWriter, r \*http.Request, responseHeader http.Header\) \(\*Conn, error\)](<#Upgrader.Upgrade>)
+  - [func (u \*Upgrader) Upgrade(w http.ResponseWriter, r \*http.Request, responseHeader http.Header) (\*Conn, error)](<#Upgrader.Upgrade>)
 
 
 ## Constants
 
-<a name="StatusNormal"></a>Close status codes \(RFC 6455 7.4.1\).
+<a name="StatusNormal"></a>Close status codes (RFC 6455 7.4.1).
 
 ```go
 const (
@@ -148,7 +148,7 @@ const (
 var ErrBadHandshake = errors.New("websocket: bad handshake")
 ```
 
-<a name="ErrClosed"></a>ErrClosed is returned when writing after Close, and when reading after the connection was closed locally. It also matches net.ErrClosed, so errors.Is\(err, net.ErrClosed\) works as it does for a net.Conn.
+<a name="ErrClosed"></a>ErrClosed is returned when writing after Close, and when reading after the connection was closed locally. It also matches net.ErrClosed, so errors.Is(err, net.ErrClosed) works as it does for a net.Conn.
 
 ```go
 var ErrClosed error = closedError{}
@@ -222,7 +222,7 @@ IsUpgrade reports whether r asks for a WebSocket upgrade.
 func SameOrigin(r *http.Request) bool
 ```
 
-SameOrigin is the default Upgrader.CheckOrigin: it accepts requests with no Origin header, and requests whose Origin host \(with port\) equals the request's Host, compared case\-insensitively.
+SameOrigin is the default Upgrader.CheckOrigin: it accepts requests with no Origin header, and requests whose Origin host (with port) equals the request's Host, compared case\-insensitively.
 
 <a name="CloseError"></a>
 ## type CloseError
@@ -237,7 +237,7 @@ type CloseError struct {
 ```
 
 <a name="CloseError.Error"></a>
-### func \(\*CloseError\) Error
+### func (\*CloseError) Error
 
 ```go
 func (e *CloseError) Error() string
@@ -257,16 +257,16 @@ type Conn struct {
 ```
 
 <a name="Conn.Close"></a>
-### func \(\*Conn\) Close
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close(code int, reason string) error
 ```
 
-Close sends a close frame with code and reason, waits up to timeout for the peer's close frame \(when no other goroutine is reading\), and closes the connection.
+Close sends a close frame with code and reason, waits up to timeout for the peer's close frame (when no other goroutine is reading), and closes the connection.
 
 <a name="Conn.CloseNow"></a>
-### func \(\*Conn\) CloseNow
+### func (\*Conn) CloseNow
 
 ```go
 func (c *Conn) CloseNow() error
@@ -275,16 +275,16 @@ func (c *Conn) CloseNow() error
 CloseNow closes the connection without a closing handshake.
 
 <a name="Conn.CloseTimeout"></a>
-### func \(\*Conn\) CloseTimeout
+### func (\*Conn) CloseTimeout
 
 ```go
 func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) error
 ```
 
-CloseTimeout is Close with an explicit wait for the peer's reply. When the wait times out the connection is closed and the draining read is waited for for a short grace period; this relies on closing the underlying connection unblocking its Read \(true of net.Conn\) and on a ping handler returning. A read that is still stuck after the grace period is left to finish alone and releases the read lock when it does.
+CloseTimeout is Close with an explicit wait for the peer's reply. When the wait times out the connection is closed and the draining read is waited for for a short grace period; this relies on closing the underlying connection unblocking its Read (true of net.Conn) and on a ping handler returning. A read that is still stuck after the grace period is left to finish alone and releases the read lock when it does.
 
 <a name="Conn.Compressed"></a>
-### func \(\*Conn\) Compressed
+### func (\*Conn) Compressed
 
 ```go
 func (c *Conn) Compressed() bool
@@ -293,16 +293,16 @@ func (c *Conn) Compressed() bool
 Compressed reports whether permessage\-deflate was negotiated.
 
 <a name="Conn.NetConn"></a>
-### func \(\*Conn\) NetConn
+### func (\*Conn) NetConn
 
 ```go
 func (c *Conn) NetConn() net.Conn
 ```
 
-NetConn returns the underlying network connection when there is one \(always for server connections; for clients only when the transport exposes it\), or nil.
+NetConn returns the underlying network connection when there is one (always for server connections; for clients only when the transport exposes it), or nil.
 
 <a name="Conn.NextReader"></a>
-### func \(\*Conn\) NextReader
+### func (\*Conn) NextReader
 
 ```go
 func (c *Conn) NextReader() (MessageType, io.Reader, error)
@@ -311,7 +311,7 @@ func (c *Conn) NextReader() (MessageType, io.Reader, error)
 NextReader returns a reader for the next message. The previous reader is invalidated. Control frames are handled while reading.
 
 <a name="Conn.NextWriter"></a>
-### func \(\*Conn\) NextWriter
+### func (\*Conn) NextWriter
 
 ```go
 func (c *Conn) NextWriter(typ MessageType) (io.WriteCloser, error)
@@ -320,7 +320,7 @@ func (c *Conn) NextWriter(typ MessageType) (io.WriteCloser, error)
 NextWriter returns a writer for a message sent in fragments: each Write becomes a frame, and Close sends the final one. Compressed connections buffer the message and send it on Close. Other writers wait until it is closed; control frames may still be sent between fragments.
 
 <a name="Conn.Ping"></a>
-### func \(\*Conn\) Ping
+### func (\*Conn) Ping
 
 ```go
 func (c *Conn) Ping(data []byte) error
@@ -329,7 +329,7 @@ func (c *Conn) Ping(data []byte) error
 Ping sends a ping with up to 125 bytes of data.
 
 <a name="Conn.ReadMessage"></a>
-### func \(\*Conn\) ReadMessage
+### func (\*Conn) ReadMessage
 
 ```go
 func (c *Conn) ReadMessage() (MessageType, []byte, error)
@@ -338,16 +338,16 @@ func (c *Conn) ReadMessage() (MessageType, []byte, error)
 ReadMessage reads a whole message.
 
 <a name="Conn.SetPingHandler"></a>
-### func \(\*Conn\) SetPingHandler
+### func (\*Conn) SetPingHandler
 
 ```go
 func (c *Conn) SetPingHandler(h func(data []byte))
 ```
 
-SetPingHandler replaces the default ping handling \(an automatic pong\). The handler runs on the reading goroutine.
+SetPingHandler replaces the default ping handling (an automatic pong). The handler runs on the reading goroutine.
 
 <a name="Conn.SetPongHandler"></a>
-### func \(\*Conn\) SetPongHandler
+### func (\*Conn) SetPongHandler
 
 ```go
 func (c *Conn) SetPongHandler(h func(data []byte))
@@ -356,7 +356,7 @@ func (c *Conn) SetPongHandler(h func(data []byte))
 SetPongHandler sets a function called with the payload of each pong.
 
 <a name="Conn.SetReadDeadline"></a>
-### func \(\*Conn\) SetReadDeadline
+### func (\*Conn) SetReadDeadline
 
 ```go
 func (c *Conn) SetReadDeadline(t time.Time) error
@@ -365,7 +365,7 @@ func (c *Conn) SetReadDeadline(t time.Time) error
 SetReadDeadline sets the read deadline on the underlying connection.
 
 <a name="Conn.SetWriteDeadline"></a>
-### func \(\*Conn\) SetWriteDeadline
+### func (\*Conn) SetWriteDeadline
 
 ```go
 func (c *Conn) SetWriteDeadline(t time.Time) error
@@ -374,7 +374,7 @@ func (c *Conn) SetWriteDeadline(t time.Time) error
 SetWriteDeadline sets the write deadline on the underlying connection.
 
 <a name="Conn.Subprotocol"></a>
-### func \(\*Conn\) Subprotocol
+### func (\*Conn) Subprotocol
 
 ```go
 func (c *Conn) Subprotocol() string
@@ -383,7 +383,7 @@ func (c *Conn) Subprotocol() string
 Subprotocol returns the subprotocol the server chose, or "".
 
 <a name="Conn.WriteMessage"></a>
-### func \(\*Conn\) WriteMessage
+### func (\*Conn) WriteMessage
 
 ```go
 func (c *Conn) WriteMessage(typ MessageType, data []byte) error
@@ -426,7 +426,7 @@ type Dialer struct {
 ```
 
 <a name="Dialer.Dial"></a>
-### func \(\*Dialer\) Dial
+### func (\*Dialer) Dial
 
 ```go
 func (d *Dialer) Dial(ctx context.Context, rawURL string) (*Conn, *http.Response, error)
@@ -447,7 +447,7 @@ type HandshakeError struct {
 ```
 
 <a name="HandshakeError.Error"></a>
-### func \(\*HandshakeError\) Error
+### func (\*HandshakeError) Error
 
 ```go
 func (e *HandshakeError) Error() string
@@ -476,7 +476,7 @@ const (
 <a name="Upgrader"></a>
 ## type Upgrader
 
-Upgrader turns HTTP/1.1 requests into server\-side WebSocket connections \(RFC 6455 section 4.2\). The zero value accepts same\-origin requests with no subprotocol and no compression.
+Upgrader turns HTTP/1.1 requests into server\-side WebSocket connections (RFC 6455 section 4.2). The zero value accepts same\-origin requests with no subprotocol and no compression.
 
 ```go
 type Upgrader struct {
@@ -505,12 +505,12 @@ type Upgrader struct {
 ```
 
 <a name="Upgrader.Upgrade"></a>
-### func \(\*Upgrader\) Upgrade
+### func (\*Upgrader) Upgrade
 
 ```go
 func (u *Upgrader) Upgrade(w http.ResponseWriter, r *http.Request, responseHeader http.Header) (*Conn, error)
 ```
 
-Upgrade completes the opening handshake and returns the connection. responseHeader is added to the 101 response \(for example Set\-Cookie\). On failure Upgrade replies with an HTTP error and returns a \*HandshakeError \(or the hijacking error\). The request must come from an HTTP/1.1 server whose ResponseWriter implements http.Hijacker.
+Upgrade completes the opening handshake and returns the connection. responseHeader is added to the 101 response (for example Set\-Cookie). On failure Upgrade replies with an HTTP error and returns a \*HandshakeError (or the hijacking error). The request must come from an HTTP/1.1 server whose ResponseWriter implements http.Hijacker.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

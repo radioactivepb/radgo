@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/intl/message"
 ```
 
-Package message formats ICU MessageFormat \(version 1\) patterns and keeps catalogs of translated messages.
+Package message formats ICU MessageFormat (version 1) patterns and keeps catalogs of translated messages.
 
 A pattern is text with arguments in braces: \{name\}, \{count, number\}, \{when, date, short\}, and the selecting forms plural, selectordinal and select, which pick one of several nested messages:
 
@@ -14,7 +14,7 @@ A pattern is text with arguments in braces: \{name\}, \{count, number\}, \{when,
 {n, plural, =0 {no files} one {# file} other {# files}}
 ```
 
-Plural categories come from intl/plural, and numbers and dates are formatted by intl/number and intl/datetime, so the output follows the formatter's locale. Apostrophes quote syntax characters as in ICU's default \(DOUBLE\_OPTIONAL\) mode. Each part falls back as its package does: a locale without CLDR plural rules \("zz", "agq"\) selects plural forms by en's rules \(see intl/plural\).
+Plural categories come from intl/plural, and numbers and dates are formatted by intl/number and intl/datetime, so the output follows the formatter's locale. Apostrophes quote syntax characters as in ICU's default (DOUBLE\_OPTIONAL) mode. Each part falls back as its package does: a locale without CLDR plural rules ("zz", "agq") selects plural forms by en's rules (see intl/plural).
 
 A Formatter formats patterns for one locale:
 
@@ -24,48 +24,48 @@ s, err := f.Format("{n, plural, one {# file} other {# files}}", message.Args{"n"
 // s == "3 files"
 ```
 
-Parse checks a pattern once and returns a Message to format many times with FormatMessage \(Format parses its pattern on every call\). A missing argument or one of the wrong kind is a \*FormatError; Options.Lenient leaves the placeholder in the output instead. A number or date style or skeleton the package does not support is a \*FormatError wrapping ErrUnsupported.
+Parse checks a pattern once and returns a Message to format many times with FormatMessage (Format parses its pattern on every call). A missing argument or one of the wrong kind is a \*FormatError; Options.Lenient leaves the placeholder in the output instead. A number or date style or skeleton the package does not support is a \*FormatError wrapping ErrUnsupported.
 
 Formatter, Catalog and Printer are safe for concurrent use; a Catalog may gain messages while Printers format from it.
 
-A Catalog holds the messages of an application by locale and key \(added from maps, JSON or a file system\), and a Printer formats a key for a user's preferred locales, falling back along the locale's parent chain to the catalog's default locale.
+A Catalog holds the messages of an application by locale and key (added from maps, JSON or a file system), and a Printer formats a key for a user's preferred locales, falling back along the locale's parent chain to the catalog's default locale.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Variables](<#variables>)
 - [type Args](<#Args>)
-  - [func Positional\(values ...any\) Args](<#Positional>)
+  - [func Positional(values ...any) Args](<#Positional>)
 - [type Catalog](<#Catalog>)
-  - [func NewCatalog\(defaultLocale string\) \(\*Catalog, error\)](<#NewCatalog>)
-  - [func \(c \*Catalog\) Add\(tag string, messages map\[string\]string\) error](<#Catalog.Add>)
-  - [func \(c \*Catalog\) AddFS\(fsys fs.FS, dir string\) error](<#Catalog.AddFS>)
-  - [func \(c \*Catalog\) AddJSON\(tag string, data \[\]byte\) error](<#Catalog.AddJSON>)
-  - [func \(c \*Catalog\) Keys\(tag string\) \[\]string](<#Catalog.Keys>)
-  - [func \(c \*Catalog\) Locales\(\) \[\]string](<#Catalog.Locales>)
-  - [func \(c \*Catalog\) Missing\(tag string\) \[\]string](<#Catalog.Missing>)
-  - [func \(c \*Catalog\) Printer\(locales ...string\) \*Printer](<#Catalog.Printer>)
+  - [func NewCatalog(defaultLocale string) (\*Catalog, error)](<#NewCatalog>)
+  - [func (c \*Catalog) Add(tag string, messages map[string]string) error](<#Catalog.Add>)
+  - [func (c \*Catalog) AddFS(fsys fs.FS, dir string) error](<#Catalog.AddFS>)
+  - [func (c \*Catalog) AddJSON(tag string, data []byte) error](<#Catalog.AddJSON>)
+  - [func (c \*Catalog) Keys(tag string) []string](<#Catalog.Keys>)
+  - [func (c \*Catalog) Locales() []string](<#Catalog.Locales>)
+  - [func (c \*Catalog) Missing(tag string) []string](<#Catalog.Missing>)
+  - [func (c \*Catalog) Printer(locales ...string) \*Printer](<#Catalog.Printer>)
 - [type FormatError](<#FormatError>)
-  - [func \(e \*FormatError\) Error\(\) string](<#FormatError.Error>)
-  - [func \(e \*FormatError\) Unwrap\(\) error](<#FormatError.Unwrap>)
+  - [func (e \*FormatError) Error() string](<#FormatError.Error>)
+  - [func (e \*FormatError) Unwrap() error](<#FormatError.Unwrap>)
 - [type Formatter](<#Formatter>)
-  - [func New\(tag string, o Options\) \(\*Formatter, error\)](<#New>)
-  - [func \(f \*Formatter\) Format\(pattern string, args Args\) \(string, error\)](<#Formatter.Format>)
-  - [func \(f \*Formatter\) FormatMessage\(m \*Message, args Args\) \(string, error\)](<#Formatter.FormatMessage>)
-  - [func \(f \*Formatter\) Locale\(\) string](<#Formatter.Locale>)
+  - [func New(tag string, o Options) (\*Formatter, error)](<#New>)
+  - [func (f \*Formatter) Format(pattern string, args Args) (string, error)](<#Formatter.Format>)
+  - [func (f \*Formatter) FormatMessage(m \*Message, args Args) (string, error)](<#Formatter.FormatMessage>)
+  - [func (f \*Formatter) Locale() string](<#Formatter.Locale>)
 - [type Message](<#Message>)
-  - [func MustParse\(pattern string\) \*Message](<#MustParse>)
-  - [func Parse\(pattern string\) \(\*Message, error\)](<#Parse>)
-  - [func \(m \*Message\) Pattern\(\) string](<#Message.Pattern>)
+  - [func MustParse(pattern string) \*Message](<#MustParse>)
+  - [func Parse(pattern string) (\*Message, error)](<#Parse>)
+  - [func (m \*Message) Pattern() string](<#Message.Pattern>)
 - [type Options](<#Options>)
 - [type Printer](<#Printer>)
-  - [func \(p \*Printer\) Format\(key string, args Args\) \(string, error\)](<#Printer.Format>)
-  - [func \(p \*Printer\) T\(key string, args Args\) string](<#Printer.T>)
+  - [func (p \*Printer) Format(key string, args Args) (string, error)](<#Printer.Format>)
+  - [func (p \*Printer) T(key string, args Args) string](<#Printer.T>)
 - [type SyntaxError](<#SyntaxError>)
-  - [func \(e \*SyntaxError\) Error\(\) string](<#SyntaxError.Error>)
+  - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 
 
 ## Variables
@@ -85,7 +85,7 @@ var ErrUnsupported = errs.Unsupported("message: unsupported style")
 <a name="Args"></a>
 ## type Args
 
-Args are the values of a message's arguments by name. Numbered arguments \(\{0\}, \{1\}\) use the keys "0", "1"; Positional builds them.
+Args are the values of a message's arguments by name. Numbered arguments (\{0\}, \{1\}) use the keys "0", "1"; Positional builds them.
 
 ```go
 type Args map[string]any
@@ -103,7 +103,7 @@ Positional makes Args for patterns with numbered arguments.
 <a name="Catalog"></a>
 ## type Catalog
 
-Catalog holds translated messages: for each locale, a set of keys and the patterns for them. Locales are looked up with fallback \(fr\-CA to fr, then the default locale\).
+Catalog holds translated messages: for each locale, a set of keys and the patterns for them. Locales are looked up with fallback (fr\-CA to fr, then the default locale).
 
 ```go
 type Catalog struct {
@@ -158,10 +158,10 @@ Goodbye.
 func NewCatalog(defaultLocale string) (*Catalog, error)
 ```
 
-NewCatalog returns an empty catalog whose last\-resort locale is defaultLocale \(the language the source strings are written in\).
+NewCatalog returns an empty catalog whose last\-resort locale is defaultLocale (the language the source strings are written in).
 
 <a name="Catalog.Add"></a>
-### func \(\*Catalog\) Add
+### func (\*Catalog) Add
 
 ```go
 func (c *Catalog) Add(tag string, messages map[string]string) error
@@ -170,34 +170,34 @@ func (c *Catalog) Add(tag string, messages map[string]string) error
 Add adds messages for a locale, parsing every pattern; an invalid pattern is an error naming its key and nothing from the call is added.
 
 <a name="Catalog.AddFS"></a>
-### func \(\*Catalog\) AddFS
+### func (\*Catalog) AddFS
 
 ```go
 func (c *Catalog) AddFS(fsys fs.FS, dir string) error
 ```
 
-AddFS adds every dir/\<locale\>.json file of fsys \(for example, the files of an embed.FS\), taking the locale from the file name.
+AddFS adds every dir/\<locale\>.json file of fsys (for example, the files of an embed.FS), taking the locale from the file name.
 
 <a name="Catalog.AddJSON"></a>
-### func \(\*Catalog\) AddJSON
+### func (\*Catalog) AddJSON
 
 ```go
 func (c *Catalog) AddJSON(tag string, data []byte) error
 ```
 
-AddJSON adds a JSON object for a locale. Values are patterns; nested objects give dotted keys \(\{"menu": \{"open": "Open"\}\} adds "menu.open"\).
+AddJSON adds a JSON object for a locale. Values are patterns; nested objects give dotted keys (\{"menu": \{"open": "Open"\}\} adds "menu.open").
 
 <a name="Catalog.Keys"></a>
-### func \(\*Catalog\) Keys
+### func (\*Catalog) Keys
 
 ```go
 func (c *Catalog) Keys(tag string) []string
 ```
 
-Keys lists the message keys of a locale \(without fallback\).
+Keys lists the message keys of a locale (without fallback).
 
 <a name="Catalog.Locales"></a>
-### func \(\*Catalog\) Locales
+### func (\*Catalog) Locales
 
 ```go
 func (c *Catalog) Locales() []string
@@ -206,27 +206,27 @@ func (c *Catalog) Locales() []string
 Locales lists the locales that have messages.
 
 <a name="Catalog.Missing"></a>
-### func \(\*Catalog\) Missing
+### func (\*Catalog) Missing
 
 ```go
 func (c *Catalog) Missing(tag string) []string
 ```
 
-Missing lists, sorted, the keys of the default locale that locale tag has no message for, directly or by fallback to its parent locales \(fr\-CA to fr\): what still needs translating. The default locale itself is not counted unless it is tag or one of tag's parents, so Missing of the default locale is empty. It returns nil for a tag that does not parse.
+Missing lists, sorted, the keys of the default locale that locale tag has no message for, directly or by fallback to its parent locales (fr\-CA to fr): what still needs translating. The default locale itself is not counted unless it is tag or one of tag's parents, so Missing of the default locale is empty. It returns nil for a tag that does not parse.
 
 <a name="Catalog.Printer"></a>
-### func \(\*Catalog\) Printer
+### func (\*Catalog) Printer
 
 ```go
 func (c *Catalog) Printer(locales ...string) *Printer
 ```
 
-Printer returns a Printer that prefers the given locales in order \(as from an Accept\-Language header\), falling back to the default locale.
+Printer returns a Printer that prefers the given locales in order (as from an Accept\-Language header), falling back to the default locale.
 
 <a name="FormatError"></a>
 ## type FormatError
 
-FormatError reports an argument that is missing or of the wrong kind, or whose style or skeleton cannot be used \(then Err wraps ErrUnsupported\).
+FormatError reports an argument that is missing or of the wrong kind, or whose style or skeleton cannot be used (then Err wraps ErrUnsupported).
 
 ```go
 type FormatError struct {
@@ -237,7 +237,7 @@ type FormatError struct {
 ```
 
 <a name="FormatError.Error"></a>
-### func \(\*FormatError\) Error
+### func (\*FormatError) Error
 
 ```go
 func (e *FormatError) Error() string
@@ -246,7 +246,7 @@ func (e *FormatError) Error() string
 Error implements error.
 
 <a name="FormatError.Unwrap"></a>
-### func \(\*FormatError\) Unwrap
+### func (\*FormatError) Unwrap
 
 ```go
 func (e *FormatError) Unwrap() error
@@ -257,7 +257,7 @@ Unwrap returns Err.
 <a name="Formatter"></a>
 ## type Formatter
 
-Formatter formats messages for one locale. It is safe for concurrent use and caches the number and date formatters it creates \(up to 256 of each\). Format parses its pattern on every call; Parse a pattern once and use FormatMessage to format it many times.
+Formatter formats messages for one locale. It is safe for concurrent use and caches the number and date formatters it creates (up to 256 of each). Format parses its pattern on every call; Parse a pattern once and use FormatMessage to format it many times.
 
 ```go
 type Formatter struct {
@@ -275,7 +275,7 @@ func New(tag string, o Options) (*Formatter, error)
 New returns a Formatter for a BCP 47 locale such as "en\-US" or "pt\-BR". It takes its options by value, as the other intl packages' New do.
 
 <a name="Formatter.Format"></a>
-### func \(\*Formatter\) Format
+### func (\*Formatter) Format
 
 ```go
 func (f *Formatter) Format(pattern string, args Args) (string, error)
@@ -325,7 +325,7 @@ Ada has 1,234 files.
 </details>
 
 <a name="Formatter.FormatMessage"></a>
-### func \(\*Formatter\) FormatMessage
+### func (\*Formatter) FormatMessage
 
 ```go
 func (f *Formatter) FormatMessage(m *Message, args Args) (string, error)
@@ -334,7 +334,7 @@ func (f *Formatter) FormatMessage(m *Message, args Args) (string, error)
 FormatMessage formats a parsed message.
 
 <a name="Formatter.Locale"></a>
-### func \(\*Formatter\) Locale
+### func (\*Formatter) Locale
 
 ```go
 func (f *Formatter) Locale() string
@@ -369,10 +369,10 @@ MustParse is Parse that panics on a bad pattern, for patterns in source.
 func Parse(pattern string) (*Message, error)
 ```
 
-Parse reads an ICU MessageFormat pattern \(as in ICU4C/ICU4J, with the default ApostropheMode DOUBLE\_OPTIONAL\): literal text, \{arg\}, \{arg, number|date|time\[, style\]\}, and the plural, selectordinal and select forms with nested messages.
+Parse reads an ICU MessageFormat pattern (as in ICU4C/ICU4J, with the default ApostropheMode DOUBLE\_OPTIONAL): literal text, \{arg\}, \{arg, number|date|time[, style]\}, and the plural, selectordinal and select forms with nested messages.
 
 <a name="Message.Pattern"></a>
-### func \(\*Message\) Pattern
+### func (\*Message) Pattern
 
 ```go
 func (m *Message) Pattern() string
@@ -405,7 +405,7 @@ type Printer struct {
 ```
 
 <a name="Printer.Format"></a>
-### func \(\*Printer\) Format
+### func (\*Printer) Format
 
 ```go
 func (p *Printer) Format(key string, args Args) (string, error)
@@ -414,7 +414,7 @@ func (p *Printer) Format(key string, args Args) (string, error)
 Format formats the message with the key. Numbers, dates and plural rules follow the locale the message was found in. If no locale has the key, the result is the key itself and the error is ErrNotFound.
 
 <a name="Printer.T"></a>
-### func \(\*Printer\) T
+### func (\*Printer) T
 
 ```go
 func (p *Printer) T(key string, args Args) string
@@ -436,7 +436,7 @@ type SyntaxError struct {
 ```
 
 <a name="SyntaxError.Error"></a>
-### func \(\*SyntaxError\) Error
+### func (\*SyntaxError) Error
 
 ```go
 func (e *SyntaxError) Error() string

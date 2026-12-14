@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/intl/list"
 ```
 
-Package list formats lists for a locale as ECMA\-402 Intl.ListFormat does \("a, b, and c"\), from CLDR 48.2 listPatterns, including ICU's Spanish and Hebrew conjunction adjustments.
+Package list formats lists for a locale as ECMA\-402 Intl.ListFormat does ("a, b, and c"), from CLDR 48.2 listPatterns, including ICU's Spanish and Hebrew conjunction adjustments.
 
-A locale is available only when ICU ships it and has list patterns for it, as V8 decides for Intl.ListFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale \(en\-US in Node with no LANG set\): one CLDR does not know \("zz\-QQ", "und"\), one ICU does not ship \("jbo", "la"\), and one ICU ships without list patterns \("agq", "bo", "haw"\). A partial match \("fr\-QQ", or "az\-Arab", which ICU does not ship, for "az"\) uses its language's data and keeps its own tag.
+A locale is available only when ICU ships it and has list patterns for it, as V8 decides for Intl.ListFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale (en\-US in Node with no LANG set): one CLDR does not know ("zz\-QQ", "und"), one ICU does not ship ("jbo", "la"), and one ICU ships without list patterns ("agq", "bo", "haw"). A partial match ("fr\-QQ", or "az\-Arab", which ICU does not ship, for "az") uses its language's data and keeps its own tag.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -80,10 +80,10 @@ siete u ocho
 ## Index
 
 - [type Formatter](<#Formatter>)
-  - [func New\(tag string, o Options\) \(\*Formatter, error\)](<#New>)
-  - [func \(f \*Formatter\) Format\(elems \[\]string\) string](<#Formatter.Format>)
-  - [func \(f \*Formatter\) FormatToParts\(elems \[\]string\) \[\]Part](<#Formatter.FormatToParts>)
-  - [func \(f \*Formatter\) Locale\(\) string](<#Formatter.Locale>)
+  - [func New(tag string, o Options) (\*Formatter, error)](<#New>)
+  - [func (f \*Formatter) Format(elems []string) string](<#Formatter.Format>)
+  - [func (f \*Formatter) FormatToParts(elems []string) []Part](<#Formatter.FormatToParts>)
+  - [func (f \*Formatter) Locale() string](<#Formatter.Locale>)
 - [type Options](<#Options>)
 - [type Part](<#Part>)
 
@@ -106,10 +106,10 @@ type Formatter struct {
 func New(tag string, o Options) (*Formatter, error)
 ```
 
-New returns a Formatter for a BCP 47 locale tag. A malformed tag gives the error of locale.Parse \(matching locale.ErrSyntax\); an unknown Type or Style is an error too.
+New returns a Formatter for a BCP 47 locale tag. A malformed tag gives the error of locale.Parse (matching locale.ErrSyntax); an unknown Type or Style is an error too.
 
 <a name="Formatter.Format"></a>
-### func \(\*Formatter\) Format
+### func (\*Formatter) Format
 
 ```go
 func (f *Formatter) Format(elems []string) string
@@ -118,7 +118,7 @@ func (f *Formatter) Format(elems []string) string
 Format joins the elements.
 
 <a name="Formatter.FormatToParts"></a>
-### func \(\*Formatter\) FormatToParts
+### func (\*Formatter) FormatToParts
 
 ```go
 func (f *Formatter) FormatToParts(elems []string) []Part
@@ -160,13 +160,13 @@ element "b"
 </details>
 
 <a name="Formatter.Locale"></a>
-### func \(\*Formatter\) Locale
+### func (\*Formatter) Locale
 
 ```go
 func (f *Formatter) Locale() string
 ```
 
-Locale returns the requested locale without extensions, canonicalized \("de\-CH" for "de\-CH\-u\-ca\-buddhist"\), or "en\-US" when it is not available \("zz\-QQ", "agq"; see the package doc\), as resolvedOptions\(\).locale does. A partial match keeps its own tag: "fr\-QQ" reports "fr\-QQ" and formats with fr data.
+Locale returns the requested locale without extensions, canonicalized ("de\-CH" for "de\-CH\-u\-ca\-buddhist"), or "en\-US" when it is not available ("zz\-QQ", "agq"; see the package doc), as resolvedOptions().locale does. A partial match keeps its own tag: "fr\-QQ" reports "fr\-QQ" and formats with fr data.
 
 <a name="Options"></a>
 ## type Options

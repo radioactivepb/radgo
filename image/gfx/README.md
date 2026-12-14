@@ -8,15 +8,15 @@ import "git.radon.win/radon/radlib-go/image/gfx"
 
 Package gfx is a CPU rasterizer that draws into a 32\-bit framebuffer.
 
-A Surface holds premultiplied\-alpha pixels in B, G, R, A byte order \(a little\-endian 0xAARRGGBB word\). That matches Wayland's ARGB8888 and CoreGraphics' premultiplied\-first, 32\-bit little\-endian layout, so a window can hand its framebuffer to the compositor without converting it. Surface also implements image.Image and draw.Image.
+A Surface holds premultiplied\-alpha pixels in B, G, R, A byte order (a little\-endian 0xAARRGGBB word). That matches Wayland's ARGB8888 and CoreGraphics' premultiplied\-first, 32\-bit little\-endian layout, so a window can hand its framebuffer to the compositor without converting it. Surface also implements image.Image and draw.Image.
 
-Drawing covers filled, stroked and dashed paths made of lines, quadratic and cubic Béziers and arcs, with analytic anti\-aliasing, the non\-zero and even\-odd fill rules, rectangular and anti\-aliased path clips, affine transforms and image drawing with bilinear filtering \(or, through DrawImageResampled and Resize, area\-average and Catmull\-Rom filtering for clean downscaling\). Shapes are painted with a Color, a LinearGradient, RadialGradient \(the canvas's two\-circle model\), ConicGradient, or an image Pattern, with a global alpha and any of the W3C blend modes. SaveLayer groups drawing for group opacity and blending; Blur and DrawShadow give Gaussian blurs and soft shadows. RasterizeMask turns a path into an 8\-bit coverage Mask \(for glyph caches\); RasterizeMaskClip bounds it to a clip rectangle however large the path, and a Rasterizer reuses its buffers across calls. All drawing goes through the Canvas interface, which \*Surface implements, so another renderer \(for example a GPU one\) can be swapped in later.
+Drawing covers filled, stroked and dashed paths made of lines, quadratic and cubic Béziers and arcs, with analytic anti\-aliasing, the non\-zero and even\-odd fill rules, rectangular and anti\-aliased path clips, affine transforms and image drawing with bilinear filtering (or, through DrawImageResampled and Resize, area\-average and Catmull\-Rom filtering for clean downscaling). Shapes are painted with a Color, a LinearGradient, RadialGradient (the canvas's two\-circle model), ConicGradient, or an image Pattern, with a global alpha and any of the W3C blend modes. SaveLayer groups drawing for group opacity and blending; Blur and DrawShadow give Gaussian blurs and soft shadows. RasterizeMask turns a path into an 8\-bit coverage Mask (for glyph caches); RasterizeMaskClip bounds it to a clip rectangle however large the path, and a Rasterizer reuses its buffers across calls. All drawing goes through the Canvas interface, which \*Surface implements, so another renderer (for example a GPU one) can be swapped in later.
 
-Coordinates are float64 in device pixels before any transform. Pixel \(x, y\) covers the square from \(x, y\) to \(x\+1, y\+1\), so a rectangle with integer edges fills whole pixels exactly.
+Coordinates are float64 in device pixels before any transform. Pixel (x, y) covers the square from (x, y) to (x\+1, y\+1), so a rectangle with integer edges fills whole pixels exactly.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -65,136 +65,136 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Affine](<#Affine>)
-  - [func Rotate\(rad float64\) Affine](<#Rotate>)
-  - [func Scale\(sx, sy float64\) Affine](<#Scale>)
-  - [func Translate\(x, y float64\) Affine](<#Translate>)
-  - [func \(m Affine\) Apply\(p Point\) Point](<#Affine.Apply>)
-  - [func \(m Affine\) Det\(\) float64](<#Affine.Det>)
-  - [func \(m Affine\) Invert\(\) \(inv Affine, ok bool\)](<#Affine.Invert>)
-  - [func \(m Affine\) Then\(n Affine\) Affine](<#Affine.Then>)
+  - [func Rotate(rad float64) Affine](<#Rotate>)
+  - [func Scale(sx, sy float64) Affine](<#Scale>)
+  - [func Translate(x, y float64) Affine](<#Translate>)
+  - [func (m Affine) Apply(p Point) Point](<#Affine.Apply>)
+  - [func (m Affine) Det() float64](<#Affine.Det>)
+  - [func (m Affine) Invert() (inv Affine, ok bool)](<#Affine.Invert>)
+  - [func (m Affine) Then(n Affine) Affine](<#Affine.Then>)
 - [type BlendMode](<#BlendMode>)
 - [type Canvas](<#Canvas>)
 - [type Cap](<#Cap>)
 - [type Color](<#Color>)
-  - [func ParseColor\(s string\) \(Color, error\)](<#ParseColor>)
-  - [func RGB\(r, g, b uint8\) Color](<#RGB>)
-  - [func RGBA\(r, g, b, a uint8\) Color](<#RGBA>)
-  - [func \(c Color\) AppendText\(b \[\]byte\) \[\]byte](<#Color.AppendText>)
-  - [func \(c Color\) MarshalText\(\) \(\[\]byte, error\)](<#Color.MarshalText>)
-  - [func \(c Color\) RGBA\(\) \(r, g, b, a uint32\)](<#Color.RGBA>)
-  - [func \(c Color\) String\(\) string](<#Color.String>)
-  - [func \(c \*Color\) UnmarshalText\(text \[\]byte\) error](<#Color.UnmarshalText>)
-  - [func \(c Color\) WithAlpha\(a uint8\) Color](<#Color.WithAlpha>)
+  - [func ParseColor(s string) (Color, error)](<#ParseColor>)
+  - [func RGB(r, g, b uint8) Color](<#RGB>)
+  - [func RGBA(r, g, b, a uint8) Color](<#RGBA>)
+  - [func (c Color) AppendText(b []byte) []byte](<#Color.AppendText>)
+  - [func (c Color) MarshalText() ([]byte, error)](<#Color.MarshalText>)
+  - [func (c Color) RGBA() (r, g, b, a uint32)](<#Color.RGBA>)
+  - [func (c Color) String() string](<#Color.String>)
+  - [func (c \*Color) UnmarshalText(text []byte) error](<#Color.UnmarshalText>)
+  - [func (c Color) WithAlpha(a uint8) Color](<#Color.WithAlpha>)
 - [type ConicGradient](<#ConicGradient>)
 - [type FillRule](<#FillRule>)
 - [type Filter](<#Filter>)
 - [type FilterFunc](<#FilterFunc>)
-  - [func Blur\(sigma float64\) FilterFunc](<#Blur>)
-  - [func Brightness\(a float64\) FilterFunc](<#Brightness>)
-  - [func ColorMatrix\(m \[20\]float64\) FilterFunc](<#ColorMatrix>)
-  - [func Contrast\(a float64\) FilterFunc](<#Contrast>)
-  - [func DropShadow\(offset Point, blur float64, c Color\) FilterFunc](<#DropShadow>)
-  - [func Grayscale\(a float64\) FilterFunc](<#Grayscale>)
-  - [func HueRotate\(rad float64\) FilterFunc](<#HueRotate>)
-  - [func Invert\(a float64\) FilterFunc](<#Invert>)
-  - [func Opacity\(a float64\) FilterFunc](<#Opacity>)
-  - [func Saturate\(s float64\) FilterFunc](<#Saturate>)
-  - [func Sepia\(a float64\) FilterFunc](<#Sepia>)
+  - [func Blur(sigma float64) FilterFunc](<#Blur>)
+  - [func Brightness(a float64) FilterFunc](<#Brightness>)
+  - [func ColorMatrix(m [20]float64) FilterFunc](<#ColorMatrix>)
+  - [func Contrast(a float64) FilterFunc](<#Contrast>)
+  - [func DropShadow(offset Point, blur float64, c Color) FilterFunc](<#DropShadow>)
+  - [func Grayscale(a float64) FilterFunc](<#Grayscale>)
+  - [func HueRotate(rad float64) FilterFunc](<#HueRotate>)
+  - [func Invert(a float64) FilterFunc](<#Invert>)
+  - [func Opacity(a float64) FilterFunc](<#Opacity>)
+  - [func Saturate(s float64) FilterFunc](<#Saturate>)
+  - [func Sepia(a float64) FilterFunc](<#Sepia>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
-  - [func BlurMask\(m \*Mask, sigma float64\) \*Mask](<#BlurMask>)
-  - [func RasterizeMask\(p \*Path, m Affine, tol float64\) \*Mask](<#RasterizeMask>)
-  - [func RasterizeMaskClip\(p \*Path, m Affine, tol float64, clip image.Rectangle\) \*Mask](<#RasterizeMaskClip>)
+  - [func BlurMask(m \*Mask, sigma float64) \*Mask](<#BlurMask>)
+  - [func RasterizeMask(p \*Path, m Affine, tol float64) \*Mask](<#RasterizeMask>)
+  - [func RasterizeMaskClip(p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#RasterizeMaskClip>)
 - [type Paint](<#Paint>)
 - [type Path](<#Path>)
-  - [func NewPath\(\) \*Path](<#NewPath>)
-  - [func \(p \*Path\) Arc\(cx, cy, r, start, end float64\) \*Path](<#Path.Arc>)
-  - [func \(p \*Path\) Bounds\(\) Rect](<#Path.Bounds>)
-  - [func \(p \*Path\) Circle\(cx, cy, r float64\) \*Path](<#Path.Circle>)
-  - [func \(p \*Path\) Clone\(\) \*Path](<#Path.Clone>)
-  - [func \(p \*Path\) Close\(\) \*Path](<#Path.Close>)
-  - [func \(p \*Path\) CubicTo\(c1x, c1y, c2x, c2y, x, y float64\) \*Path](<#Path.CubicTo>)
-  - [func \(p \*Path\) CurrentPoint\(\) Point](<#Path.CurrentPoint>)
-  - [func \(p \*Path\) Ellipse\(cx, cy, rx, ry float64\) \*Path](<#Path.Ellipse>)
-  - [func \(p \*Path\) Empty\(\) bool](<#Path.Empty>)
-  - [func \(p \*Path\) LineTo\(x, y float64\) \*Path](<#Path.LineTo>)
-  - [func \(p \*Path\) MoveTo\(x, y float64\) \*Path](<#Path.MoveTo>)
-  - [func \(p \*Path\) QuadTo\(cx, cy, x, y float64\) \*Path](<#Path.QuadTo>)
-  - [func \(p \*Path\) Rect\(r Rect\) \*Path](<#Path.Rect>)
-  - [func \(p \*Path\) Reset\(\)](<#Path.Reset>)
-  - [func \(p \*Path\) RoundRect\(r Rect, rad float64\) \*Path](<#Path.RoundRect>)
-  - [func \(p \*Path\) Transform\(m Affine\) \*Path](<#Path.Transform>)
-  - [func \(p \*Path\) Walk\(fn func\(op PathOp, pts \[\]Point\)\)](<#Path.Walk>)
+  - [func NewPath() \*Path](<#NewPath>)
+  - [func (p \*Path) Arc(cx, cy, r, start, end float64) \*Path](<#Path.Arc>)
+  - [func (p \*Path) Bounds() Rect](<#Path.Bounds>)
+  - [func (p \*Path) Circle(cx, cy, r float64) \*Path](<#Path.Circle>)
+  - [func (p \*Path) Clone() \*Path](<#Path.Clone>)
+  - [func (p \*Path) Close() \*Path](<#Path.Close>)
+  - [func (p \*Path) CubicTo(c1x, c1y, c2x, c2y, x, y float64) \*Path](<#Path.CubicTo>)
+  - [func (p \*Path) CurrentPoint() Point](<#Path.CurrentPoint>)
+  - [func (p \*Path) Ellipse(cx, cy, rx, ry float64) \*Path](<#Path.Ellipse>)
+  - [func (p \*Path) Empty() bool](<#Path.Empty>)
+  - [func (p \*Path) LineTo(x, y float64) \*Path](<#Path.LineTo>)
+  - [func (p \*Path) MoveTo(x, y float64) \*Path](<#Path.MoveTo>)
+  - [func (p \*Path) QuadTo(cx, cy, x, y float64) \*Path](<#Path.QuadTo>)
+  - [func (p \*Path) Rect(r Rect) \*Path](<#Path.Rect>)
+  - [func (p \*Path) Reset()](<#Path.Reset>)
+  - [func (p \*Path) RoundRect(r Rect, rad float64) \*Path](<#Path.RoundRect>)
+  - [func (p \*Path) Transform(m Affine) \*Path](<#Path.Transform>)
+  - [func (p \*Path) Walk(fn func(op PathOp, pts []Point))](<#Path.Walk>)
 - [type PathOp](<#PathOp>)
 - [type Pattern](<#Pattern>)
 - [type Point](<#Point>)
-  - [func Pt\(x, y float64\) Point](<#Pt>)
-  - [func \(p Point\) Add\(q Point\) Point](<#Point.Add>)
-  - [func \(p Point\) Cross\(q Point\) float64](<#Point.Cross>)
-  - [func \(p Point\) Dot\(q Point\) float64](<#Point.Dot>)
-  - [func \(p Point\) Len\(\) float64](<#Point.Len>)
-  - [func \(p Point\) Lerp\(q Point, t float64\) Point](<#Point.Lerp>)
-  - [func \(p Point\) Mul\(k float64\) Point](<#Point.Mul>)
-  - [func \(p Point\) Sub\(q Point\) Point](<#Point.Sub>)
+  - [func Pt(x, y float64) Point](<#Pt>)
+  - [func (p Point) Add(q Point) Point](<#Point.Add>)
+  - [func (p Point) Cross(q Point) float64](<#Point.Cross>)
+  - [func (p Point) Dot(q Point) float64](<#Point.Dot>)
+  - [func (p Point) Len() float64](<#Point.Len>)
+  - [func (p Point) Lerp(q Point, t float64) Point](<#Point.Lerp>)
+  - [func (p Point) Mul(k float64) Point](<#Point.Mul>)
+  - [func (p Point) Sub(q Point) Point](<#Point.Sub>)
 - [type RadialGradient](<#RadialGradient>)
-  - [func Radial\(c Point, r float64, stops ...Stop\) RadialGradient](<#Radial>)
+  - [func Radial(c Point, r float64, stops ...Stop) RadialGradient](<#Radial>)
 - [type Rasterizer](<#Rasterizer>)
-  - [func \(z \*Rasterizer\) Rasterize\(dst \*Mask, p \*Path, m Affine, tol float64\) \*Mask](<#Rasterizer.Rasterize>)
-  - [func \(z \*Rasterizer\) RasterizeClip\(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle\) \*Mask](<#Rasterizer.RasterizeClip>)
+  - [func (z \*Rasterizer) Rasterize(dst \*Mask, p \*Path, m Affine, tol float64) \*Mask](<#Rasterizer.Rasterize>)
+  - [func (z \*Rasterizer) RasterizeClip(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#Rasterizer.RasterizeClip>)
 - [type Rect](<#Rect>)
-  - [func RectFrom\(r image.Rectangle\) Rect](<#RectFrom>)
-  - [func \(r Rect\) Contains\(p Point\) bool](<#Rect.Contains>)
-  - [func \(r Rect\) Empty\(\) bool](<#Rect.Empty>)
-  - [func \(r Rect\) Inset\(d float64\) Rect](<#Rect.Inset>)
-  - [func \(r Rect\) Intersect\(s Rect\) Rect](<#Rect.Intersect>)
-  - [func \(r Rect\) Max\(\) Point](<#Rect.Max>)
+  - [func RectFrom(r image.Rectangle) Rect](<#RectFrom>)
+  - [func (r Rect) Contains(p Point) bool](<#Rect.Contains>)
+  - [func (r Rect) Empty() bool](<#Rect.Empty>)
+  - [func (r Rect) Inset(d float64) Rect](<#Rect.Inset>)
+  - [func (r Rect) Intersect(s Rect) Rect](<#Rect.Intersect>)
+  - [func (r Rect) Max() Point](<#Rect.Max>)
 - [type Resample](<#Resample>)
 - [type Spread](<#Spread>)
 - [type Stop](<#Stop>)
 - [type StrokeStyle](<#StrokeStyle>)
 - [type Surface](<#Surface>)
-  - [func FromImage\(img image.Image\) \*Surface](<#FromImage>)
-  - [func NewSurface\(w, h int\) \*Surface](<#NewSurface>)
-  - [func NewSurfaceFrom\(pix \[\]byte, w, h, stride int\) \*Surface](<#NewSurfaceFrom>)
-  - [func Resize\(src \*Surface, w, h int, r Resample\) \*Surface](<#Resize>)
-  - [func \(s \*Surface\) Alpha\(\) float64](<#Surface.Alpha>)
-  - [func \(s \*Surface\) At\(x, y int\) color.Color](<#Surface.At>)
-  - [func \(s \*Surface\) BackdropFilter\(p \*Path, f Filter\)](<#Surface.BackdropFilter>)
-  - [func \(s \*Surface\) BlendMode\(\) BlendMode](<#Surface.BlendMode>)
-  - [func \(s \*Surface\) Blur\(r image.Rectangle, sigma float64\)](<#Surface.Blur>)
-  - [func \(s \*Surface\) Bounds\(\) image.Rectangle](<#Surface.Bounds>)
-  - [func \(s \*Surface\) Clear\(c Color\)](<#Surface.Clear>)
-  - [func \(s \*Surface\) Clip\(\) image.Rectangle](<#Surface.Clip>)
-  - [func \(s \*Surface\) ClipPath\(p \*Path\)](<#Surface.ClipPath>)
-  - [func \(s \*Surface\) ClipRect\(r Rect\)](<#Surface.ClipRect>)
-  - [func \(s \*Surface\) ColorModel\(\) color.Model](<#Surface.ColorModel>)
-  - [func \(s \*Surface\) Concat\(m Affine\)](<#Surface.Concat>)
-  - [func \(s \*Surface\) CopyFrom\(src \*Surface, sx, sy, w, h, dx, dy int\)](<#Surface.CopyFrom>)
-  - [func \(s \*Surface\) DrawImage\(src \*Surface, dst Rect\)](<#Surface.DrawImage>)
-  - [func \(s \*Surface\) DrawImageResampled\(src \*Surface, dst Rect, r Resample\)](<#Surface.DrawImageResampled>)
-  - [func \(s \*Surface\) DrawMask\(m \*Mask, x, y int, paint Paint\)](<#Surface.DrawMask>)
-  - [func \(s \*Surface\) DrawShadow\(p \*Path, offset Point, blur float64, c Color\)](<#Surface.DrawShadow>)
-  - [func \(s \*Surface\) Fill\(p \*Path, paint Paint\)](<#Surface.Fill>)
-  - [func \(s \*Surface\) FillRect\(r Rect, paint Paint\)](<#Surface.FillRect>)
-  - [func \(s \*Surface\) Pixel\(x, y int\) Color](<#Surface.Pixel>)
-  - [func \(s \*Surface\) ResetClip\(\)](<#Surface.ResetClip>)
-  - [func \(s \*Surface\) ResetState\(\)](<#Surface.ResetState>)
-  - [func \(s \*Surface\) Restore\(\)](<#Surface.Restore>)
-  - [func \(s \*Surface\) Rotate\(rad float64\)](<#Surface.Rotate>)
-  - [func \(s \*Surface\) Save\(\)](<#Surface.Save>)
-  - [func \(s \*Surface\) SaveFilterLayer\(alpha float64, mode BlendMode, f Filter\)](<#Surface.SaveFilterLayer>)
-  - [func \(s \*Surface\) SaveLayer\(alpha float64, mode BlendMode\)](<#Surface.SaveLayer>)
-  - [func \(s \*Surface\) Scale\(sx, sy float64\)](<#Surface.Scale>)
-  - [func \(s \*Surface\) Set\(x, y int, c color.Color\)](<#Surface.Set>)
-  - [func \(s \*Surface\) SetAlpha\(a float64\)](<#Surface.SetAlpha>)
-  - [func \(s \*Surface\) SetAntialias\(on bool\)](<#Surface.SetAntialias>)
-  - [func \(s \*Surface\) SetBlendMode\(m BlendMode\)](<#Surface.SetBlendMode>)
-  - [func \(s \*Surface\) SetTransform\(m Affine\)](<#Surface.SetTransform>)
-  - [func \(s \*Surface\) Size\(\) \(w, h int\)](<#Surface.Size>)
-  - [func \(s \*Surface\) Stroke\(p \*Path, st StrokeStyle, paint Paint\)](<#Surface.Stroke>)
-  - [func \(s \*Surface\) Transform\(\) Affine](<#Surface.Transform>)
-  - [func \(s \*Surface\) Translate\(x, y float64\)](<#Surface.Translate>)
+  - [func FromImage(img image.Image) \*Surface](<#FromImage>)
+  - [func NewSurface(w, h int) \*Surface](<#NewSurface>)
+  - [func NewSurfaceFrom(pix []byte, w, h, stride int) \*Surface](<#NewSurfaceFrom>)
+  - [func Resize(src \*Surface, w, h int, r Resample) \*Surface](<#Resize>)
+  - [func (s \*Surface) Alpha() float64](<#Surface.Alpha>)
+  - [func (s \*Surface) At(x, y int) color.Color](<#Surface.At>)
+  - [func (s \*Surface) BackdropFilter(p \*Path, f Filter)](<#Surface.BackdropFilter>)
+  - [func (s \*Surface) BlendMode() BlendMode](<#Surface.BlendMode>)
+  - [func (s \*Surface) Blur(r image.Rectangle, sigma float64)](<#Surface.Blur>)
+  - [func (s \*Surface) Bounds() image.Rectangle](<#Surface.Bounds>)
+  - [func (s \*Surface) Clear(c Color)](<#Surface.Clear>)
+  - [func (s \*Surface) Clip() image.Rectangle](<#Surface.Clip>)
+  - [func (s \*Surface) ClipPath(p \*Path)](<#Surface.ClipPath>)
+  - [func (s \*Surface) ClipRect(r Rect)](<#Surface.ClipRect>)
+  - [func (s \*Surface) ColorModel() color.Model](<#Surface.ColorModel>)
+  - [func (s \*Surface) Concat(m Affine)](<#Surface.Concat>)
+  - [func (s \*Surface) CopyFrom(src \*Surface, sx, sy, w, h, dx, dy int)](<#Surface.CopyFrom>)
+  - [func (s \*Surface) DrawImage(src \*Surface, dst Rect)](<#Surface.DrawImage>)
+  - [func (s \*Surface) DrawImageResampled(src \*Surface, dst Rect, r Resample)](<#Surface.DrawImageResampled>)
+  - [func (s \*Surface) DrawMask(m \*Mask, x, y int, paint Paint)](<#Surface.DrawMask>)
+  - [func (s \*Surface) DrawShadow(p \*Path, offset Point, blur float64, c Color)](<#Surface.DrawShadow>)
+  - [func (s \*Surface) Fill(p \*Path, paint Paint)](<#Surface.Fill>)
+  - [func (s \*Surface) FillRect(r Rect, paint Paint)](<#Surface.FillRect>)
+  - [func (s \*Surface) Pixel(x, y int) Color](<#Surface.Pixel>)
+  - [func (s \*Surface) ResetClip()](<#Surface.ResetClip>)
+  - [func (s \*Surface) ResetState()](<#Surface.ResetState>)
+  - [func (s \*Surface) Restore()](<#Surface.Restore>)
+  - [func (s \*Surface) Rotate(rad float64)](<#Surface.Rotate>)
+  - [func (s \*Surface) Save()](<#Surface.Save>)
+  - [func (s \*Surface) SaveFilterLayer(alpha float64, mode BlendMode, f Filter)](<#Surface.SaveFilterLayer>)
+  - [func (s \*Surface) SaveLayer(alpha float64, mode BlendMode)](<#Surface.SaveLayer>)
+  - [func (s \*Surface) Scale(sx, sy float64)](<#Surface.Scale>)
+  - [func (s \*Surface) Set(x, y int, c color.Color)](<#Surface.Set>)
+  - [func (s \*Surface) SetAlpha(a float64)](<#Surface.SetAlpha>)
+  - [func (s \*Surface) SetAntialias(on bool)](<#Surface.SetAntialias>)
+  - [func (s \*Surface) SetBlendMode(m BlendMode)](<#Surface.SetBlendMode>)
+  - [func (s \*Surface) SetTransform(m Affine)](<#Surface.SetTransform>)
+  - [func (s \*Surface) Size() (w, h int)](<#Surface.Size>)
+  - [func (s \*Surface) Stroke(p \*Path, st StrokeStyle, paint Paint)](<#Surface.Stroke>)
+  - [func (s \*Surface) Transform() Affine](<#Surface.Transform>)
+  - [func (s \*Surface) Translate(x, y float64)](<#Surface.Translate>)
 
 
 ## Constants
@@ -240,7 +240,7 @@ var Transparent = Color{}
 <a name="Affine"></a>
 ## type Affine
 
-Affine is a 2D affine transform. It maps \(x, y\) to \(A\*x \+ C\*y \+ E, B\*x \+ D\*y \+ F\), the same convention as HTML canvas and PostScript.
+Affine is a 2D affine transform. It maps (x, y) to (A\*x \+ C\*y \+ E, B\*x \+ D\*y \+ F), the same convention as HTML canvas and PostScript.
 
 ```go
 type Affine struct{ A, B, C, D, E, F float64 }
@@ -274,7 +274,7 @@ func Translate(x, y float64) Affine
 Translate returns a translation.
 
 <a name="Affine.Apply"></a>
-### func \(Affine\) Apply
+### func (Affine) Apply
 
 ```go
 func (m Affine) Apply(p Point) Point
@@ -283,7 +283,7 @@ func (m Affine) Apply(p Point) Point
 Apply transforms a point.
 
 <a name="Affine.Det"></a>
-### func \(Affine\) Det
+### func (Affine) Det
 
 ```go
 func (m Affine) Det() float64
@@ -292,7 +292,7 @@ func (m Affine) Det() float64
 Det returns the determinant of the linear part.
 
 <a name="Affine.Invert"></a>
-### func \(Affine\) Invert
+### func (Affine) Invert
 
 ```go
 func (m Affine) Invert() (inv Affine, ok bool)
@@ -301,7 +301,7 @@ func (m Affine) Invert() (inv Affine, ok bool)
 Invert returns the inverse transform. ok is false if m is singular.
 
 <a name="Affine.Then"></a>
-### func \(Affine\) Then
+### func (Affine) Then
 
 ```go
 func (m Affine) Then(n Affine) Affine
@@ -421,7 +421,7 @@ const (
 <a name="Color"></a>
 ## type Color
 
-Color is a straight \(not premultiplied\) 8\-bit RGBA color.
+Color is a straight (not premultiplied) 8\-bit RGBA color.
 
 ```go
 type Color struct {
@@ -491,7 +491,7 @@ func RGBA(r, g, b, a uint8) Color
 RGBA returns a color with straight alpha.
 
 <a name="Color.AppendText"></a>
-### func \(Color\) AppendText
+### func (Color) AppendText
 
 ```go
 func (c Color) AppendText(b []byte) []byte
@@ -500,7 +500,7 @@ func (c Color) AppendText(b []byte) []byte
 AppendText appends c as lower\-case CSS hex text to b: "\#rrggbb" when c is opaque, "\#rrggbbaa" otherwise.
 
 <a name="Color.MarshalText"></a>
-### func \(Color\) MarshalText
+### func (Color) MarshalText
 
 ```go
 func (c Color) MarshalText() ([]byte, error)
@@ -509,7 +509,7 @@ func (c Color) MarshalText() ([]byte, error)
 MarshalText implements encoding.TextMarshaler, so a Color is written as "\#rrggbb" or "\#rrggbbaa" in JSON, TOML, YAML and other text formats. It never fails.
 
 <a name="Color.RGBA"></a>
-### func \(Color\) RGBA
+### func (Color) RGBA
 
 ```go
 func (c Color) RGBA() (r, g, b, a uint32)
@@ -518,7 +518,7 @@ func (c Color) RGBA() (r, g, b, a uint32)
 RGBA implements color.Color, returning premultiplied 16\-bit components.
 
 <a name="Color.String"></a>
-### func \(Color\) String
+### func (Color) String
 
 ```go
 func (c Color) String() string
@@ -527,7 +527,7 @@ func (c Color) String() string
 String returns c as CSS hex text, the form [Color.MarshalText](<#Color.MarshalText>) writes.
 
 <a name="Color.UnmarshalText"></a>
-### func \(\*Color\) UnmarshalText
+### func (\*Color) UnmarshalText
 
 ```go
 func (c *Color) UnmarshalText(text []byte) error
@@ -536,7 +536,7 @@ func (c *Color) UnmarshalText(text []byte) error
 UnmarshalText implements encoding.TextUnmarshaler, accepting what [ParseColor](<#ParseColor>) accepts. On error c is left unchanged.
 
 <a name="Color.WithAlpha"></a>
-### func \(Color\) WithAlpha
+### func (Color) WithAlpha
 
 ```go
 func (c Color) WithAlpha(a uint8) Color
@@ -547,7 +547,7 @@ WithAlpha returns c with its alpha replaced.
 <a name="ConicGradient"></a>
 ## type ConicGradient
 
-ConicGradient sweeps once around Center, clockwise on screen, starting at Angle radians from the positive x axis \(the HTML canvas's createConicGradient\). CSS's "from" angle, measured from the top, is Angle = from \- π/2.
+ConicGradient sweeps once around Center, clockwise on screen, starting at Angle radians from the positive x axis (the HTML canvas's createConicGradient). CSS's "from" angle, measured from the top, is Angle = from \- π/2.
 
 ```go
 type ConicGradient struct {
@@ -606,7 +606,7 @@ type FilterFunc struct {
 func Blur(sigma float64) FilterFunc
 ```
 
-Blur is CSS blur\(\): a Gaussian blur of standard deviation sigma.
+Blur is CSS blur(): a Gaussian blur of standard deviation sigma.
 
 <a name="Brightness"></a>
 ### func Brightness
@@ -615,7 +615,7 @@ Blur is CSS blur\(\): a Gaussian blur of standard deviation sigma.
 func Brightness(a float64) FilterFunc
 ```
 
-Brightness is CSS brightness\(\): 0 is black, 1 unchanged, above 1 brighter.
+Brightness is CSS brightness(): 0 is black, 1 unchanged, above 1 brighter.
 
 <a name="ColorMatrix"></a>
 ### func ColorMatrix
@@ -633,7 +633,7 @@ ColorMatrix is SVG's feColorMatrix type="matrix": rows for red, green, blue and 
 func Contrast(a float64) FilterFunc
 ```
 
-Contrast is CSS contrast\(\): 0 is grey, 1 unchanged.
+Contrast is CSS contrast(): 0 is grey, 1 unchanged.
 
 <a name="DropShadow"></a>
 ### func DropShadow
@@ -642,7 +642,7 @@ Contrast is CSS contrast\(\): 0 is grey, 1 unchanged.
 func DropShadow(offset Point, blur float64, c Color) FilterFunc
 ```
 
-DropShadow is CSS drop\-shadow\(\): the input's alpha, offset, blurred with a standard deviation of blur/2 and coloured c, drawn under it.
+DropShadow is CSS drop\-shadow(): the input's alpha, offset, blurred with a standard deviation of blur/2 and coloured c, drawn under it.
 
 <a name="Grayscale"></a>
 ### func Grayscale
@@ -651,7 +651,7 @@ DropShadow is CSS drop\-shadow\(\): the input's alpha, offset, blurred with a st
 func Grayscale(a float64) FilterFunc
 ```
 
-Grayscale is CSS grayscale\(\): 1 is fully grey.
+Grayscale is CSS grayscale(): 1 is fully grey.
 
 <a name="HueRotate"></a>
 ### func HueRotate
@@ -660,7 +660,7 @@ Grayscale is CSS grayscale\(\): 1 is fully grey.
 func HueRotate(rad float64) FilterFunc
 ```
 
-HueRotate is CSS hue\-rotate\(\), by rad radians.
+HueRotate is CSS hue\-rotate(), by rad radians.
 
 <a name="Invert"></a>
 ### func Invert
@@ -669,7 +669,7 @@ HueRotate is CSS hue\-rotate\(\), by rad radians.
 func Invert(a float64) FilterFunc
 ```
 
-Invert is CSS invert\(\): 1 is fully inverted.
+Invert is CSS invert(): 1 is fully inverted.
 
 <a name="Opacity"></a>
 ### func Opacity
@@ -678,7 +678,7 @@ Invert is CSS invert\(\): 1 is fully inverted.
 func Opacity(a float64) FilterFunc
 ```
 
-Opacity is CSS opacity\(\) as a filter function: it scales alpha by a.
+Opacity is CSS opacity() as a filter function: it scales alpha by a.
 
 <a name="Saturate"></a>
 ### func Saturate
@@ -687,7 +687,7 @@ Opacity is CSS opacity\(\) as a filter function: it scales alpha by a.
 func Saturate(s float64) FilterFunc
 ```
 
-Saturate is CSS saturate\(\): 0 is grey, 1 unchanged, above 1 oversaturated.
+Saturate is CSS saturate(): 0 is grey, 1 unchanged, above 1 oversaturated.
 
 <a name="Sepia"></a>
 ### func Sepia
@@ -696,7 +696,7 @@ Saturate is CSS saturate\(\): 0 is grey, 1 unchanged, above 1 oversaturated.
 func Sepia(a float64) FilterFunc
 ```
 
-Sepia is CSS sepia\(\): 1 is fully sepia.
+Sepia is CSS sepia(): 1 is fully sepia.
 
 <a name="Join"></a>
 ## type Join
@@ -720,9 +720,9 @@ const (
 <a name="LinearGradient"></a>
 ## type LinearGradient
 
-LinearGradient varies along the line from Start to End, given in user coordinates \(the transform at the time of drawing applies\). Stops are used in order; an offset smaller than the one before is raised to it, so two stops at one offset make a hard edge. With no stops, or with Start equal to End, nothing is painted.
+LinearGradient varies along the line from Start to End, given in user coordinates (the transform at the time of drawing applies). Stops are used in order; an offset smaller than the one before is raised to it, so two stops at one offset make a hard edge. With no stops, or with Start equal to End, nothing is painted.
 
-Colours are interpolated with premultiplied alpha, as CSS does, so a fade to transparent has no dark fringe. Unpremultiplied interpolates colour and alpha separately, as the HTML canvas does. Dither adds an ordered dither of under one level, which hides the banding of slow gradients over large areas \(all gradient types have it\).
+Colours are interpolated with premultiplied alpha, as CSS does, so a fade to transparent has no dark fringe. Unpremultiplied interpolates colour and alpha separately, as the HTML canvas does. Dither adds an ordered dither of under one level, which hides the banding of slow gradients over large areas (all gradient types have it).
 
 ```go
 type LinearGradient struct {
@@ -737,7 +737,7 @@ type LinearGradient struct {
 <a name="Mask"></a>
 ## type Mask
 
-Mask is an 8\-bit coverage image, such as a rasterized glyph. Pixel \(i, j\) of the mask sits at device offset \(X\+i, Y\+j\) from the point it is drawn at, so X and Y place the mask relative to its origin \(for a glyph, the pen position on the baseline\).
+Mask is an 8\-bit coverage image, such as a rasterized glyph. Pixel (i, j) of the mask sits at device offset (X\+i, Y\+j) from the point it is drawn at, so X and Y place the mask relative to its origin (for a glyph, the pen position on the baseline).
 
 ```go
 type Mask struct {
@@ -755,7 +755,7 @@ type Mask struct {
 func BlurMask(m *Mask, sigma float64) *Mask
 ```
 
-BlurMask returns m blurred with a Gaussian of standard deviation sigma \(in pixels\), grown to hold the spread. It returns m itself when sigma is not positive.
+BlurMask returns m blurred with a Gaussian of standard deviation sigma (in pixels), grown to hold the spread. It returns m itself when sigma is not positive.
 
 <a name="RasterizeMask"></a>
 ### func RasterizeMask
@@ -764,7 +764,7 @@ BlurMask returns m blurred with a Gaussian of standard deviation sigma \(in pixe
 func RasterizeMask(p *Path, m Affine, tol float64) *Mask
 ```
 
-RasterizeMask fills p, transformed by m, into a mask that covers exactly the pixels it touches. The path's coordinates after m are device pixels relative to the mask origin. tol is the curve flattening tolerance in pixels \(0 means DefaultTolerance\). It returns nil when nothing is covered, or when the path is wider or taller than 16384 pixels; use RasterizeMaskClip when only part of a large path is needed.
+RasterizeMask fills p, transformed by m, into a mask that covers exactly the pixels it touches. The path's coordinates after m are device pixels relative to the mask origin. tol is the curve flattening tolerance in pixels (0 means DefaultTolerance). It returns nil when nothing is covered, or when the path is wider or taller than 16384 pixels; use RasterizeMaskClip when only part of a large path is needed.
 
 Each call allocates a new mask and scratch buffers; a Rasterizer reuses them.
 
@@ -777,7 +777,7 @@ func RasterizeMaskClip(p *Path, m Affine, tol float64, clip image.Rectangle) *Ma
 
 RasterizeMaskClip is RasterizeMask limited to the device pixels in clip: the mask covers only the part of the path's pixels inside clip. A path far larger than 16384 pixels is fine as long as its part inside clip is not. It returns nil when the path covers nothing in clip, or when that part is wider or taller than 16384 pixels.
 
-Pixels inside clip do not depend on clip \(as Surface drawing does not depend on its clip\): for a path RasterizeMask accepts \(16384 pixels or less each way\), the mask is exactly RasterizeMask's cut to clip, so masks for clips that overlap agree bit for bit where they overlap. Getting this costs work and scratch memory in proportion to the path's width times clip's height. A larger path, which RasterizeMask refuses, is computed as Fill computes it on a surface whose bounds are clip: memory and work follow clip, and pixels for different clips can differ by float rounding \(one coverage level\).
+Pixels inside clip do not depend on clip (as Surface drawing does not depend on its clip): for a path RasterizeMask accepts (16384 pixels or less each way), the mask is exactly RasterizeMask's cut to clip, so masks for clips that overlap agree bit for bit where they overlap. Getting this costs work and scratch memory in proportion to the path's width times clip's height. A larger path, which RasterizeMask refuses, is computed as Fill computes it on a surface whose bounds are clip: memory and work follow clip, and pixels for different clips can differ by float rounding (one coverage level).
 
 <a name="Paint"></a>
 ## type Paint
@@ -813,16 +813,16 @@ func NewPath() *Path
 NewPath returns an empty path.
 
 <a name="Path.Arc"></a>
-### func \(\*Path\) Arc
+### func (\*Path) Arc
 
 ```go
 func (p *Path) Arc(cx, cy, r, start, end float64) *Path
 ```
 
-Arc adds a circular arc centred on \(cx, cy\) from angle start to angle end, in radians, measured clockwise on screen from the positive x axis. The arc runs in the direction of end\-start. If a subpath is open, a line joins its current point to the start of the arc; otherwise the arc starts one.
+Arc adds a circular arc centred on (cx, cy) from angle start to angle end, in radians, measured clockwise on screen from the positive x axis. The arc runs in the direction of end\-start. If a subpath is open, a line joins its current point to the start of the arc; otherwise the arc starts one.
 
 <a name="Path.Bounds"></a>
-### func \(\*Path\) Bounds
+### func (\*Path) Bounds
 
 ```go
 func (p *Path) Bounds() Rect
@@ -831,7 +831,7 @@ func (p *Path) Bounds() Rect
 Bounds returns the bounding box of the path's points, including control points, so it may be larger than the drawn shape.
 
 <a name="Path.Circle"></a>
-### func \(\*Path\) Circle
+### func (\*Path) Circle
 
 ```go
 func (p *Path) Circle(cx, cy, r float64) *Path
@@ -840,7 +840,7 @@ func (p *Path) Circle(cx, cy, r float64) *Path
 Circle adds a closed circle.
 
 <a name="Path.Clone"></a>
-### func \(\*Path\) Clone
+### func (\*Path) Clone
 
 ```go
 func (p *Path) Clone() *Path
@@ -849,7 +849,7 @@ func (p *Path) Clone() *Path
 Clone returns a copy of the path, for transforming without changing the original.
 
 <a name="Path.Close"></a>
-### func \(\*Path\) Close
+### func (\*Path) Close
 
 ```go
 func (p *Path) Close() *Path
@@ -858,16 +858,16 @@ func (p *Path) Close() *Path
 Close closes the current subpath with a straight line to its start.
 
 <a name="Path.CubicTo"></a>
-### func \(\*Path\) CubicTo
+### func (\*Path) CubicTo
 
 ```go
 func (p *Path) CubicTo(c1x, c1y, c2x, c2y, x, y float64) *Path
 ```
 
-CubicTo adds a cubic Bézier with control points \(c1x, c1y\) and \(c2x, c2y\).
+CubicTo adds a cubic Bézier with control points (c1x, c1y) and (c2x, c2y).
 
 <a name="Path.CurrentPoint"></a>
-### func \(\*Path\) CurrentPoint
+### func (\*Path) CurrentPoint
 
 ```go
 func (p *Path) CurrentPoint() Point
@@ -876,16 +876,16 @@ func (p *Path) CurrentPoint() Point
 CurrentPoint returns the end of the last segment.
 
 <a name="Path.Ellipse"></a>
-### func \(\*Path\) Ellipse
+### func (\*Path) Ellipse
 
 ```go
 func (p *Path) Ellipse(cx, cy, rx, ry float64) *Path
 ```
 
-Ellipse adds a closed ellipse centred on \(cx, cy\).
+Ellipse adds a closed ellipse centred on (cx, cy).
 
 <a name="Path.Empty"></a>
-### func \(\*Path\) Empty
+### func (\*Path) Empty
 
 ```go
 func (p *Path) Empty() bool
@@ -894,7 +894,7 @@ func (p *Path) Empty() bool
 Empty reports whether the path has no segments.
 
 <a name="Path.LineTo"></a>
-### func \(\*Path\) LineTo
+### func (\*Path) LineTo
 
 ```go
 func (p *Path) LineTo(x, y float64) *Path
@@ -903,25 +903,25 @@ func (p *Path) LineTo(x, y float64) *Path
 LineTo adds a straight line. Without a current subpath it starts one at the current point.
 
 <a name="Path.MoveTo"></a>
-### func \(\*Path\) MoveTo
+### func (\*Path) MoveTo
 
 ```go
 func (p *Path) MoveTo(x, y float64) *Path
 ```
 
-MoveTo starts a new subpath at \(x, y\).
+MoveTo starts a new subpath at (x, y).
 
 <a name="Path.QuadTo"></a>
-### func \(\*Path\) QuadTo
+### func (\*Path) QuadTo
 
 ```go
 func (p *Path) QuadTo(cx, cy, x, y float64) *Path
 ```
 
-QuadTo adds a quadratic Bézier with control point \(cx, cy\).
+QuadTo adds a quadratic Bézier with control point (cx, cy).
 
 <a name="Path.Rect"></a>
-### func \(\*Path\) Rect
+### func (\*Path) Rect
 
 ```go
 func (p *Path) Rect(r Rect) *Path
@@ -930,7 +930,7 @@ func (p *Path) Rect(r Rect) *Path
 Rect adds a closed rectangle.
 
 <a name="Path.Reset"></a>
-### func \(\*Path\) Reset
+### func (\*Path) Reset
 
 ```go
 func (p *Path) Reset()
@@ -939,7 +939,7 @@ func (p *Path) Reset()
 Reset empties the path, keeping its storage and fill rule.
 
 <a name="Path.RoundRect"></a>
-### func \(\*Path\) RoundRect
+### func (\*Path) RoundRect
 
 ```go
 func (p *Path) RoundRect(r Rect, rad float64) *Path
@@ -948,7 +948,7 @@ func (p *Path) RoundRect(r Rect, rad float64) *Path
 RoundRect adds a closed rectangle with circular corners of radius rad, clamped to half the shorter side.
 
 <a name="Path.Transform"></a>
-### func \(\*Path\) Transform
+### func (\*Path) Transform
 
 ```go
 func (p *Path) Transform(m Affine) *Path
@@ -957,13 +957,13 @@ func (p *Path) Transform(m Affine) *Path
 Transform applies m to every point of the path in place.
 
 <a name="Path.Walk"></a>
-### func \(\*Path\) Walk
+### func (\*Path) Walk
 
 ```go
 func (p *Path) Walk(fn func(op PathOp, pts []Point))
 ```
 
-Walk calls fn for each element of the path in order, with its points \(see PathOp\). It is for drawing paths with another backend, such as a PDF or SVG writer; fn must not keep pts.
+Walk calls fn for each element of the path in order, with its points (see PathOp). It is for drawing paths with another backend, such as a PDF or SVG writer; fn must not keep pts.
 
 <a name="PathOp"></a>
 ## type PathOp
@@ -989,7 +989,7 @@ const (
 <a name="Pattern"></a>
 ## type Pattern
 
-Pattern paints an image. Transform maps the image's pixel coordinates to user coordinates \(the transform at the time of drawing applies on top\); the zero Affine means the identity. RepeatX and RepeatY tile it; elsewhere outside the image nothing is painted. The image is sampled bilinearly unless Nearest is set.
+Pattern paints an image. Transform maps the image's pixel coordinates to user coordinates (the transform at the time of drawing applies on top); the zero Affine means the identity. RepeatX and RepeatY tile it; elsewhere outside the image nothing is painted. The image is sampled bilinearly unless Nearest is set.
 
 ```go
 type Pattern struct {
@@ -1019,7 +1019,7 @@ func Pt(x, y float64) Point
 Pt is shorthand for Point\{x, y\}.
 
 <a name="Point.Add"></a>
-### func \(Point\) Add
+### func (Point) Add
 
 ```go
 func (p Point) Add(q Point) Point
@@ -1028,7 +1028,7 @@ func (p Point) Add(q Point) Point
 Add returns p\+q.
 
 <a name="Point.Cross"></a>
-### func \(Point\) Cross
+### func (Point) Cross
 
 ```go
 func (p Point) Cross(q Point) float64
@@ -1037,7 +1037,7 @@ func (p Point) Cross(q Point) float64
 Cross returns the z component of the cross product of p and q.
 
 <a name="Point.Dot"></a>
-### func \(Point\) Dot
+### func (Point) Dot
 
 ```go
 func (p Point) Dot(q Point) float64
@@ -1046,7 +1046,7 @@ func (p Point) Dot(q Point) float64
 Dot returns the dot product of p and q.
 
 <a name="Point.Len"></a>
-### func \(Point\) Len
+### func (Point) Len
 
 ```go
 func (p Point) Len() float64
@@ -1055,7 +1055,7 @@ func (p Point) Len() float64
 Len returns the distance from the origin to p.
 
 <a name="Point.Lerp"></a>
-### func \(Point\) Lerp
+### func (Point) Lerp
 
 ```go
 func (p Point) Lerp(q Point, t float64) Point
@@ -1064,7 +1064,7 @@ func (p Point) Lerp(q Point, t float64) Point
 Lerp returns the point a fraction t of the way from p to q.
 
 <a name="Point.Mul"></a>
-### func \(Point\) Mul
+### func (Point) Mul
 
 ```go
 func (p Point) Mul(k float64) Point
@@ -1073,7 +1073,7 @@ func (p Point) Mul(k float64) Point
 Mul returns p scaled by k.
 
 <a name="Point.Sub"></a>
-### func \(Point\) Sub
+### func (Point) Sub
 
 ```go
 func (p Point) Sub(q Point) Point
@@ -1084,7 +1084,7 @@ Sub returns p\-q.
 <a name="RadialGradient"></a>
 ## type RadialGradient
 
-RadialGradient is the HTML canvas's two\-circle gradient: offset 0 is the circle \(C0, R0\) and offset 1 the circle \(C1, R1\), and the colour at a point comes from the largest circle in between, or beyond under Spread, that passes through it. Points no such circle reaches are not painted. A plain radial gradient has C0 == C1 and R0 == 0; see Radial.
+RadialGradient is the HTML canvas's two\-circle gradient: offset 0 is the circle (C0, R0) and offset 1 the circle (C1, R1), and the colour at a point comes from the largest circle in between, or beyond under Spread, that passes through it. Points no such circle reaches are not painted. A plain radial gradient has C0 == C1 and R0 == 0; see Radial.
 
 ```go
 type RadialGradient struct {
@@ -1111,7 +1111,7 @@ Radial returns the radial gradient of radius r around c.
 <a name="Rasterizer"></a>
 ## type Rasterizer
 
-A Rasterizer fills paths into masks like RasterizeMask and RasterizeMaskClip, but keeps its scratch buffers \(flattened points, the coverage accumulator\) between calls and can write into a caller's mask, so rasterizing many glyphs or shapes allocates only when one needs more room than any before it.
+A Rasterizer fills paths into masks like RasterizeMask and RasterizeMaskClip, but keeps its scratch buffers (flattened points, the coverage accumulator) between calls and can write into a caller's mask, so rasterizing many glyphs or shapes allocates only when one needs more room than any before it.
 
 The zero value is ready to use. A Rasterizer is not safe for concurrent use; give each goroutine its own. Its buffers grow to fit the largest mask it has made and are freed with it.
 
@@ -1165,16 +1165,16 @@ true
 </details>
 
 <a name="Rasterizer.Rasterize"></a>
-### func \(\*Rasterizer\) Rasterize
+### func (\*Rasterizer) Rasterize
 
 ```go
 func (z *Rasterizer) Rasterize(dst *Mask, p *Path, m Affine, tol float64) *Mask
 ```
 
-Rasterize is RasterizeMask writing into dst. dst's Pix is reused when it has the capacity \(its old contents are overwritten\) and its fields are set to describe the new mask, which is returned; a nil dst means allocate a new Mask. When nothing is covered it returns nil and leaves dst \(if not nil\) with no width or height, keeping Pix's capacity for the next call. The mask shares dst's Pix, so to keep one mask while rasterizing the next, pass a different dst \(or nil\).
+Rasterize is RasterizeMask writing into dst. dst's Pix is reused when it has the capacity (its old contents are overwritten) and its fields are set to describe the new mask, which is returned; a nil dst means allocate a new Mask. When nothing is covered it returns nil and leaves dst (if not nil) with no width or height, keeping Pix's capacity for the next call. The mask shares dst's Pix, so to keep one mask while rasterizing the next, pass a different dst (or nil).
 
 <a name="Rasterizer.RasterizeClip"></a>
-### func \(\*Rasterizer\) RasterizeClip
+### func (\*Rasterizer) RasterizeClip
 
 ```go
 func (z *Rasterizer) RasterizeClip(dst *Mask, p *Path, m Affine, tol float64, clip image.Rectangle) *Mask
@@ -1201,7 +1201,7 @@ func RectFrom(r image.Rectangle) Rect
 RectFrom converts an integer rectangle.
 
 <a name="Rect.Contains"></a>
-### func \(Rect\) Contains
+### func (Rect) Contains
 
 ```go
 func (r Rect) Contains(p Point) bool
@@ -1210,7 +1210,7 @@ func (r Rect) Contains(p Point) bool
 Contains reports whether p lies in r. Like image.Point.In, the left and top edges are inside and the right and bottom edges are not, so adjacent rectangles never both contain a point. An empty r contains nothing.
 
 <a name="Rect.Empty"></a>
-### func \(Rect\) Empty
+### func (Rect) Empty
 
 ```go
 func (r Rect) Empty() bool
@@ -1219,16 +1219,16 @@ func (r Rect) Empty() bool
 Empty reports whether r has no area.
 
 <a name="Rect.Inset"></a>
-### func \(Rect\) Inset
+### func (Rect) Inset
 
 ```go
 func (r Rect) Inset(d float64) Rect
 ```
 
-Inset shrinks r by d on every side \(grows it when d is negative\).
+Inset shrinks r by d on every side (grows it when d is negative).
 
 <a name="Rect.Intersect"></a>
-### func \(Rect\) Intersect
+### func (Rect) Intersect
 
 ```go
 func (r Rect) Intersect(s Rect) Rect
@@ -1237,7 +1237,7 @@ func (r Rect) Intersect(s Rect) Rect
 Intersect returns the overlap of r and s, or a zero Rect.
 
 <a name="Rect.Max"></a>
-### func \(Rect\) Max
+### func (Rect) Max
 
 ```go
 func (r Rect) Max() Point
@@ -1381,7 +1381,7 @@ NewSurface allocates a transparent w×h surface.
 func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface
 ```
 
-NewSurfaceFrom wraps existing pixel memory, such as a shared\-memory buffer, without copying it. pix must hold at least stride\*\(h\-1\)\+w\*4 bytes in premultiplied B, G, R, A order.
+NewSurfaceFrom wraps existing pixel memory, such as a shared\-memory buffer, without copying it. pix must hold at least stride\*(h\-1)\+w\*4 bytes in premultiplied B, G, R, A order.
 
 <a name="Resize"></a>
 ### func Resize
@@ -1395,7 +1395,7 @@ Resize returns a new w×h surface holding all of src scaled with filter r. It re
 <details><summary>Example</summary>
 <p>
 
-Shrink a 136 px bitmap \(the size of a colour emoji strike\) to a 17 px cell. Bilinear filtering would read only a few of the source pixels under each cell pixel; ResampleArea averages all of them, so a one\-pixel checkerboard turns into its mean grey instead of moiré.
+Shrink a 136 px bitmap (the size of a colour emoji strike) to a 17 px cell. Bilinear filtering would read only a few of the source pixels under each cell pixel; ResampleArea averages all of them, so a one\-pixel checkerboard turns into its mean grey instead of moiré.
 
 ```go
 package main
@@ -1431,7 +1431,7 @@ func main() {
 </details>
 
 <a name="Surface.Alpha"></a>
-### func \(\*Surface\) Alpha
+### func (\*Surface) Alpha
 
 ```go
 func (s *Surface) Alpha() float64
@@ -1440,7 +1440,7 @@ func (s *Surface) Alpha() float64
 Alpha returns the opacity set by SetAlpha, which keeps it to the nearest 1/255.
 
 <a name="Surface.At"></a>
-### func \(\*Surface\) At
+### func (\*Surface) At
 
 ```go
 func (s *Surface) At(x, y int) color.Color
@@ -1449,16 +1449,16 @@ func (s *Surface) At(x, y int) color.Color
 At implements image.Image, returning a premultiplied color.RGBA.
 
 <a name="Surface.BackdropFilter"></a>
-### func \(\*Surface\) BackdropFilter
+### func (\*Surface) BackdropFilter
 
 ```go
 func (s *Surface) BackdropFilter(p *Path, f Filter)
 ```
 
-BackdropFilter runs f over what is already drawn inside p \(filled under the current transform, non\-zero or even\-odd by its rule\) and puts the result back in its place, as CSS's backdrop\-filter does for an element's border box. The filter sees the pixels inside p's bounding box, with blurs mirroring them at its edges. The clip applies; alpha and blend mode do not.
+BackdropFilter runs f over what is already drawn inside p (filled under the current transform, non\-zero or even\-odd by its rule) and puts the result back in its place, as CSS's backdrop\-filter does for an element's border box. The filter sees the pixels inside p's bounding box, with blurs mirroring them at its edges. The clip applies; alpha and blend mode do not.
 
 <a name="Surface.BlendMode"></a>
-### func \(\*Surface\) BlendMode
+### func (\*Surface) BlendMode
 
 ```go
 func (s *Surface) BlendMode() BlendMode
@@ -1467,16 +1467,16 @@ func (s *Surface) BlendMode() BlendMode
 BlendMode returns the mode set by SetBlendMode.
 
 <a name="Surface.Blur"></a>
-### func \(\*Surface\) Blur
+### func (\*Surface) Blur
 
 ```go
 func (s *Surface) Blur(r image.Rectangle, sigma float64)
 ```
 
-Blur blurs the pixels inside r \(device pixels, within the clip\) with a Gaussian of standard deviation sigma, as CSS's blur\(\) filter does; pixels outside r count as transparent. The transform, path clip, alpha and blend mode do not apply.
+Blur blurs the pixels inside r (device pixels, within the clip) with a Gaussian of standard deviation sigma, as CSS's blur() filter does; pixels outside r count as transparent. The transform, path clip, alpha and blend mode do not apply.
 
 <a name="Surface.Bounds"></a>
-### func \(\*Surface\) Bounds
+### func (\*Surface) Bounds
 
 ```go
 func (s *Surface) Bounds() image.Rectangle
@@ -1485,7 +1485,7 @@ func (s *Surface) Bounds() image.Rectangle
 Bounds implements image.Image.
 
 <a name="Surface.Clear"></a>
-### func \(\*Surface\) Clear
+### func (\*Surface) Clear
 
 ```go
 func (s *Surface) Clear(c Color)
@@ -1494,7 +1494,7 @@ func (s *Surface) Clear(c Color)
 Clear sets every pixel inside the clip to c, replacing what was there.
 
 <a name="Surface.Clip"></a>
-### func \(\*Surface\) Clip
+### func (\*Surface) Clip
 
 ```go
 func (s *Surface) Clip() image.Rectangle
@@ -1503,16 +1503,16 @@ func (s *Surface) Clip() image.Rectangle
 Clip returns the bounds of the current clip in device pixels. After ClipPath, pixels inside it may still be partly or wholly clipped.
 
 <a name="Surface.ClipPath"></a>
-### func \(\*Surface\) ClipPath
+### func (\*Surface) ClipPath
 
 ```go
 func (s *Surface) ClipPath(p *Path)
 ```
 
-ClipPath intersects the clip with the inside of p \(by its fill rule\), transformed by the current transform. Edges are anti\-aliased: a pixel half inside gets half of what is drawn on it. An empty path clips everything. A path that covers whole pixels, such as a rectangle on pixel edges, costs no more than ClipRect.
+ClipPath intersects the clip with the inside of p (by its fill rule), transformed by the current transform. Edges are anti\-aliased: a pixel half inside gets half of what is drawn on it. An empty path clips everything. A path that covers whole pixels, such as a rectangle on pixel edges, costs no more than ClipRect.
 
 <a name="Surface.ClipRect"></a>
-### func \(\*Surface\) ClipRect
+### func (\*Surface) ClipRect
 
 ```go
 func (s *Surface) ClipRect(r Rect)
@@ -1521,7 +1521,7 @@ func (s *Surface) ClipRect(r Rect)
 ClipRect intersects the clip with r, given in user coordinates. The clip is always a device\-pixel rectangle: under a rotation or skew it becomes the bounding box of the transformed r, and its edges round to whole pixels.
 
 <a name="Surface.ColorModel"></a>
-### func \(\*Surface\) ColorModel
+### func (\*Surface) ColorModel
 
 ```go
 func (s *Surface) ColorModel() color.Model
@@ -1530,7 +1530,7 @@ func (s *Surface) ColorModel() color.Model
 ColorModel implements image.Image.
 
 <a name="Surface.Concat"></a>
-### func \(\*Surface\) Concat
+### func (\*Surface) Concat
 
 ```go
 func (s *Surface) Concat(m Affine)
@@ -1539,16 +1539,16 @@ func (s *Surface) Concat(m Affine)
 Concat applies m before the current transform, so later drawing coordinates pass through m first.
 
 <a name="Surface.CopyFrom"></a>
-### func \(\*Surface\) CopyFrom
+### func (\*Surface) CopyFrom
 
 ```go
 func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int)
 ```
 
-CopyFrom copies the w×h pixels at \(sx, sy\) of src to \(dx, dy\) of s, clipped to both surfaces and ignoring transform, clip and blending. src may be s itself, with overlapping rectangles, as when scrolling.
+CopyFrom copies the w×h pixels at (sx, sy) of src to (dx, dy) of s, clipped to both surfaces and ignoring transform, clip and blending. src may be s itself, with overlapping rectangles, as when scrolling.
 
 <a name="Surface.DrawImage"></a>
-### func \(\*Surface\) DrawImage
+### func (\*Surface) DrawImage
 
 ```go
 func (s *Surface) DrawImage(src *Surface, dst Rect)
@@ -1557,42 +1557,42 @@ func (s *Surface) DrawImage(src *Surface, dst Rect)
 DrawImage draws all of src scaled into dst, given in user coordinates, with source\-over blending. When the result lands on whole device pixels at 1:1 scale the pixels are copied directly; otherwise they are sampled with bilinear filtering and the edges are anti\-aliased.
 
 <a name="Surface.DrawImageResampled"></a>
-### func \(\*Surface\) DrawImageResampled
+### func (\*Surface) DrawImageResampled
 
 ```go
 func (s *Surface) DrawImageResampled(src *Surface, dst Rect, r Resample)
 ```
 
-DrawImageResampled is DrawImage with a choice of filter. With ResampleBilinear \(or an unknown value\) it is the same as DrawImage. As with DrawImage, a draw that lands on whole device pixels at 1:1 scale copies the pixels directly.
+DrawImageResampled is DrawImage with a choice of filter. With ResampleBilinear (or an unknown value) it is the same as DrawImage. As with DrawImage, a draw that lands on whole device pixels at 1:1 scale copies the pixels directly.
 
 The filter's footprint follows the current transform. For a rotated or skewed draw it is the source\-space bounding box of a device pixel, which blurs a little more than the exact footprint would. Source pixels outside the image are left out of the average, so edges are not darkened.
 
-The work per destination pixel grows with the area of source it covers, so shrinking an image to a small fraction of its size costs about as much as reading it once. For a rotated or skewed draw the filter reads at most 64 source pixels along each axis of the bounding box for each destination pixel. A footprint wider or taller than that \(a strong shrink combined with rotation, or a nearly singular transform, whose bounding box can span the whole source\) is sampled at 64 evenly spaced pixels per axis instead of read in full: the cost stays bounded, but fine detail in the source can alias where an exact filter would have averaged it out. Axis\-aligned draws are always filtered in full.
+The work per destination pixel grows with the area of source it covers, so shrinking an image to a small fraction of its size costs about as much as reading it once. For a rotated or skewed draw the filter reads at most 64 source pixels along each axis of the bounding box for each destination pixel. A footprint wider or taller than that (a strong shrink combined with rotation, or a nearly singular transform, whose bounding box can span the whole source) is sampled at 64 evenly spaced pixels per axis instead of read in full: the cost stays bounded, but fine detail in the source can alias where an exact filter would have averaged it out. Axis\-aligned draws are always filtered in full.
 
 <a name="Surface.DrawMask"></a>
-### func \(\*Surface\) DrawMask
+### func (\*Surface) DrawMask
 
 ```go
 func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint)
 ```
 
-DrawMask paints paint through mask m with its origin at device pixel \(x, y\). The current transform is ignored \(callers rasterize masks at device resolution\); the clip applies.
+DrawMask paints paint through mask m with its origin at device pixel (x, y). The current transform is ignored (callers rasterize masks at device resolution); the clip applies.
 
-A nil mask, or one with no width or no height, has no shape and draws nothing in any blend mode, as Fill does for an empty path. Any other mask is composed even where its coverage is zero or it lies outside the clip, so the unbounded modes \(Src, SrcIn, SrcOut, DstIn, DstAtop\) clear the rest of the clip.
+A nil mask, or one with no width or no height, has no shape and draws nothing in any blend mode, as Fill does for an empty path. Any other mask is composed even where its coverage is zero or it lies outside the clip, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the rest of the clip.
 
 <a name="Surface.DrawShadow"></a>
-### func \(\*Surface\) DrawShadow
+### func (\*Surface) DrawShadow
 
 ```go
 func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color)
 ```
 
-DrawShadow paints the blurred shadow of p, filled under the current transform, offset by offset device pixels, as the HTML canvas does for shadowBlur \(σ = blur/2, in device pixels\) and shadowOffset. The clip, alpha and blend mode apply.
+DrawShadow paints the blurred shadow of p, filled under the current transform, offset by offset device pixels, as the HTML canvas does for shadowBlur (σ = blur/2, in device pixels) and shadowOffset. The clip, alpha and blend mode apply.
 
-Like Fill, an empty path draws nothing in any blend mode. A shadow of a non\-empty path is composed even when c is transparent or the shadow cannot reach the clip, so the unbounded modes \(Src, SrcIn, SrcOut, DstIn, DstAtop\) clear the clip as Fill with a transparent colour does.
+Like Fill, an empty path draws nothing in any blend mode. A shadow of a non\-empty path is composed even when c is transparent or the shadow cannot reach the clip, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the clip as Fill with a transparent colour does.
 
 <a name="Surface.Fill"></a>
-### func \(\*Surface\) Fill
+### func (\*Surface) Fill
 
 ```go
 func (s *Surface) Fill(p *Path, paint Paint)
@@ -1600,10 +1600,10 @@ func (s *Surface) Fill(p *Path, paint Paint)
 
 Fill fills the path with its fill rule.
 
-An empty path \(nil, no verbs, or only moves\) has no shape and draws nothing in any blend mode. Any other path is composed even where it covers no pixels or the paint is transparent, so the unbounded modes \(Src, SrcIn, SrcOut, DstIn, DstAtop\) clear the rest of the clip. DrawMask and DrawShadow follow the same rule.
+An empty path (nil, no verbs, or only moves) has no shape and draws nothing in any blend mode. Any other path is composed even where it covers no pixels or the paint is transparent, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the rest of the clip. DrawMask and DrawShadow follow the same rule.
 
 <a name="Surface.FillRect"></a>
-### func \(\*Surface\) FillRect
+### func (\*Surface) FillRect
 
 ```go
 func (s *Surface) FillRect(r Rect, paint Paint)
@@ -1612,16 +1612,16 @@ func (s *Surface) FillRect(r Rect, paint Paint)
 FillRect fills r. Rectangles that land on whole device pixels take a fast path; others are anti\-aliased like any path.
 
 <a name="Surface.Pixel"></a>
-### func \(\*Surface\) Pixel
+### func (\*Surface) Pixel
 
 ```go
 func (s *Surface) Pixel(x, y int) Color
 ```
 
-Pixel returns the straight\-alpha color at \(x, y\).
+Pixel returns the straight\-alpha color at (x, y).
 
 <a name="Surface.ResetClip"></a>
-### func \(\*Surface\) ResetClip
+### func (\*Surface) ResetClip
 
 ```go
 func (s *Surface) ResetClip()
@@ -1630,7 +1630,7 @@ func (s *Surface) ResetClip()
 ResetClip makes the clip the whole surface, or inside a layer, the whole layer.
 
 <a name="Surface.ResetState"></a>
-### func \(\*Surface\) ResetState
+### func (\*Surface) ResetState
 
 ```go
 func (s *Surface) ResetState()
@@ -1639,7 +1639,7 @@ func (s *Surface) ResetState()
 ResetState drops every saved state and unfinished layer, and resets the transform to the identity, the clip to the whole surface, the alpha to 1 and the blend mode to SrcOver.
 
 <a name="Surface.Restore"></a>
-### func \(\*Surface\) Restore
+### func (\*Surface) Restore
 
 ```go
 func (s *Surface) Restore()
@@ -1648,7 +1648,7 @@ func (s *Surface) Restore()
 Restore pops the state saved by the matching Save, and composites the layer begun by a matching SaveLayer. Extra calls are ignored.
 
 <a name="Surface.Rotate"></a>
-### func \(\*Surface\) Rotate
+### func (\*Surface) Rotate
 
 ```go
 func (s *Surface) Rotate(rad float64)
@@ -1657,7 +1657,7 @@ func (s *Surface) Rotate(rad float64)
 Rotate rotates subsequent drawing by rad radians, clockwise on screen.
 
 <a name="Surface.Save"></a>
-### func \(\*Surface\) Save
+### func (\*Surface) Save
 
 ```go
 func (s *Surface) Save()
@@ -1666,25 +1666,25 @@ func (s *Surface) Save()
 Save pushes the current transform, clip, alpha and blend mode.
 
 <a name="Surface.SaveFilterLayer"></a>
-### func \(\*Surface\) SaveFilterLayer
+### func (\*Surface) SaveFilterLayer
 
 ```go
 func (s *Surface) SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
 ```
 
-SaveFilterLayer is SaveLayer with a filter run over the layer before it is composited at the matching Restore, as for CSS's filter property. Content up to the filter's reach \(at most MaxFilterReach\) outside the clip is drawn too, so that it can blur or cast a shadow into view; the result is clipped as usual.
+SaveFilterLayer is SaveLayer with a filter run over the layer before it is composited at the matching Restore, as for CSS's filter property. Content up to the filter's reach (at most MaxFilterReach) outside the clip is drawn too, so that it can blur or cast a shadow into view; the result is clipped as usual.
 
 <a name="Surface.SaveLayer"></a>
-### func \(\*Surface\) SaveLayer
+### func (\*Surface) SaveLayer
 
 ```go
 func (s *Surface) SaveLayer(alpha float64, mode BlendMode)
 ```
 
-SaveLayer saves the state, like Save, and sends drawing to a transparent offscreen layer until the matching Restore, which composites the layer onto what was below with opacity alpha \(0 to 1\) and mode, through the clip in effect at SaveLayer. This is group opacity and blending, as for CSS opacity and mix\-blend\-mode. Inside the layer, alpha and blend mode start at 1 and SrcOver.
+SaveLayer saves the state, like Save, and sends drawing to a transparent offscreen layer until the matching Restore, which composites the layer onto what was below with opacity alpha (0 to 1) and mode, through the clip in effect at SaveLayer. This is group opacity and blending, as for CSS opacity and mix\-blend\-mode. Inside the layer, alpha and blend mode start at 1 and SrcOver.
 
 <a name="Surface.Scale"></a>
-### func \(\*Surface\) Scale
+### func (\*Surface) Scale
 
 ```go
 func (s *Surface) Scale(sx, sy float64)
@@ -1693,7 +1693,7 @@ func (s *Surface) Scale(sx, sy float64)
 Scale scales subsequent drawing.
 
 <a name="Surface.Set"></a>
-### func \(\*Surface\) Set
+### func (\*Surface) Set
 
 ```go
 func (s *Surface) Set(x, y int, c color.Color)
@@ -1702,25 +1702,25 @@ func (s *Surface) Set(x, y int, c color.Color)
 Set implements draw.Image. It replaces the pixel and ignores the clip.
 
 <a name="Surface.SetAlpha"></a>
-### func \(\*Surface\) SetAlpha
+### func (\*Surface) SetAlpha
 
 ```go
 func (s *Surface) SetAlpha(a float64)
 ```
 
-SetAlpha sets the opacity applied to everything drawn from now on, from 0 to 1 \(the canvas's globalAlpha\). Clear ignores it. It is part of the state Save and Restore keep.
+SetAlpha sets the opacity applied to everything drawn from now on, from 0 to 1 (the canvas's globalAlpha). Clear ignores it. It is part of the state Save and Restore keep.
 
 <a name="Surface.SetAntialias"></a>
-### func \(\*Surface\) SetAntialias
+### func (\*Surface) SetAntialias
 
 ```go
 func (s *Surface) SetAntialias(on bool)
 ```
 
-SetAntialias turns anti\-aliasing of filled and stroked paths on \(the default\) or off. With it off, a pixel is painted fully when the shape covers at least half of it and not at all otherwise, which keeps thin horizontal and vertical lines crisp \(SVG shape\-rendering: crispEdges\). Save and Restore keep the setting.
+SetAntialias turns anti\-aliasing of filled and stroked paths on (the default) or off. With it off, a pixel is painted fully when the shape covers at least half of it and not at all otherwise, which keeps thin horizontal and vertical lines crisp (SVG shape\-rendering: crispEdges). Save and Restore keep the setting.
 
 <a name="Surface.SetBlendMode"></a>
-### func \(\*Surface\) SetBlendMode
+### func (\*Surface) SetBlendMode
 
 ```go
 func (s *Surface) SetBlendMode(m BlendMode)
@@ -1729,7 +1729,7 @@ func (s *Surface) SetBlendMode(m BlendMode)
 SetBlendMode sets how drawing combines with the pixels below. Clear ignores it. It is part of the state Save and Restore keep.
 
 <a name="Surface.SetTransform"></a>
-### func \(\*Surface\) SetTransform
+### func (\*Surface) SetTransform
 
 ```go
 func (s *Surface) SetTransform(m Affine)
@@ -1738,7 +1738,7 @@ func (s *Surface) SetTransform(m Affine)
 SetTransform replaces the current transform.
 
 <a name="Surface.Size"></a>
-### func \(\*Surface\) Size
+### func (\*Surface) Size
 
 ```go
 func (s *Surface) Size() (w, h int)
@@ -1747,7 +1747,7 @@ func (s *Surface) Size() (w, h int)
 Size returns the surface size in pixels.
 
 <a name="Surface.Stroke"></a>
-### func \(\*Surface\) Stroke
+### func (\*Surface) Stroke
 
 ```go
 func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint)
@@ -1756,7 +1756,7 @@ func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint)
 Stroke draws the outline of p. The width is in user units, so the current transform scales and skews it.
 
 <a name="Surface.Transform"></a>
-### func \(\*Surface\) Transform
+### func (\*Surface) Transform
 
 ```go
 func (s *Surface) Transform() Affine
@@ -1765,7 +1765,7 @@ func (s *Surface) Transform() Affine
 Transform returns the current transform.
 
 <a name="Surface.Translate"></a>
-### func \(\*Surface\) Translate
+### func (\*Surface) Translate
 
 ```go
 func (s *Surface) Translate(x, y float64)

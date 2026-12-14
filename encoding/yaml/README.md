@@ -8,17 +8,17 @@ import "git.radon.win/radon/radlib-go/encoding/yaml"
 
 Package yaml reads and writes YAML 1.2.
 
-Parse returns documents as Node trees that keep anchors, aliases, tags, styles and positions; Unmarshal and Marshal map documents to Go values with "yaml" struct tags, in the manner of encoding/json. Plain scalars resolve with the YAML 1.2 core schema: only true and false are booleans \(yes, no, on and off are strings\), integers are decimal, 0o octal or 0x hex, and there are no sexagesimal numbers or underscores. Anchors and aliases, merge keys \(\<\<\), %YAML and %TAG directives, multi\-document streams and UTF\-16 and UTF\-32 input are supported.
+Parse returns documents as Node trees that keep anchors, aliases, tags, styles and positions; Unmarshal and Marshal map documents to Go values with "yaml" struct tags, in the manner of encoding/json. Plain scalars resolve with the YAML 1.2 core schema: only true and false are booleans (yes, no, on and off are strings), integers are decimal, 0o octal or 0x hex, and there are no sexagesimal numbers or underscores. Anchors and aliases, merge keys (\<\<), %YAML and %TAG directives, multi\-document streams and UTF\-16 and UTF\-32 input are supported.
 
-Hostile input is bounded: nesting deeper than 1000 levels, alias expansion \("billion laughs"\) and recursive aliases return errors instead of exhausting memory or the stack. The nodes visited through aliases and merge keys may total at most 25 times the document's own node count \(at least 1.7 million, at most 5 million\); documents with few or no aliases are not limited otherwise. The bound is per document, not per stream: callers decoding untrusted input should limit its size. Duplicate mapping keys are an error. Tags beginning with "\!\!" in the local namespace \(a local tag written "\!%21x"\) are not supported.
+Hostile input is bounded: nesting deeper than 1000 levels, alias expansion ("billion laughs") and recursive aliases return errors instead of exhausting memory or the stack. The nodes visited through aliases and merge keys may total at most 25 times the document's own node count (at least 1.7 million, at most 5 million); documents with few or no aliases are not limited otherwise. The bound is per document, not per stream: callers decoding untrusted input should limit its size. Duplicate mapping keys are an error. Tags beginning with "\!\!" in the local namespace (a local tag written "\!%21x") are not supported.
 
-The parser is a port of libyaml's scanner and parser state machines with YAML 1.2's rules; it passes all 402 cases of yaml\-test\-suite \(testdata/yaml\-test\-suite.tar.gz\) for events, values and errors, and every parsed document survives being written and parsed again.
+The parser is a port of libyaml's scanner and parser state machines with YAML 1.2's rules; it passes all 402 cases of yaml\-test\-suite (testdata/yaml\-test\-suite.tar.gz) for events, values and errors, and every parsed document survives being written and parsed again.
 
-Known limits: comments are dropped; Marshal writes block style with no line folding; "k: a: b"\-style nested implicit keys after an implicit empty key \(": a: b"\) are accepted, as in libyaml.
+Known limits: comments are dropped; Marshal writes block style with no line folding; "k: a: b"\-style nested implicit keys after an implicit empty key (": a: b") are accepted, as in libyaml.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -73,31 +73,31 @@ name: radlib
 
 ## Index
 
-- [func Marshal\(v any\) \(\[\]byte, error\)](<#Marshal>)
-- [func Unmarshal\(data \[\]byte, v any\) error](<#Unmarshal>)
+- [func Marshal(v any) ([]byte, error)](<#Marshal>)
+- [func Unmarshal(data []byte, v any) error](<#Unmarshal>)
 - [type DecodeError](<#DecodeError>)
-  - [func \(e \*DecodeError\) Error\(\) string](<#DecodeError.Error>)
+  - [func (e \*DecodeError) Error() string](<#DecodeError.Error>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder\(r io.Reader\) \*Decoder](<#NewDecoder>)
-  - [func \(d \*Decoder\) Decode\(v any\) error](<#Decoder.Decode>)
-  - [func \(d \*Decoder\) DisallowUnknownFields\(\) \*Decoder](<#Decoder.DisallowUnknownFields>)
+  - [func NewDecoder(r io.Reader) \*Decoder](<#NewDecoder>)
+  - [func (d \*Decoder) Decode(v any) error](<#Decoder.Decode>)
+  - [func (d \*Decoder) DisallowUnknownFields() \*Decoder](<#Decoder.DisallowUnknownFields>)
 - [type EncodeError](<#EncodeError>)
-  - [func \(e \*EncodeError\) Error\(\) string](<#EncodeError.Error>)
+  - [func (e \*EncodeError) Error() string](<#EncodeError.Error>)
 - [type Encoder](<#Encoder>)
-  - [func NewEncoder\(w io.Writer\) \*Encoder](<#NewEncoder>)
-  - [func \(enc \*Encoder\) Encode\(v any\) error](<#Encoder.Encode>)
+  - [func NewEncoder(w io.Writer) \*Encoder](<#NewEncoder>)
+  - [func (enc \*Encoder) Encode(v any) error](<#Encoder.Encode>)
 - [type Kind](<#Kind>)
-  - [func \(k Kind\) String\(\) string](<#Kind.String>)
+  - [func (k Kind) String() string](<#Kind.String>)
 - [type Mark](<#Mark>)
 - [type Marshaler](<#Marshaler>)
 - [type Node](<#Node>)
-  - [func Parse\(data \[\]byte\) \(docs \[\]\*Node, err error\)](<#Parse>)
-  - [func \(n \*Node\) Decode\(v any\) error](<#Node.Decode>)
-  - [func \(n \*Node\) IsZero\(\) bool](<#Node.IsZero>)
-  - [func \(n \*Node\) ShortTag\(\) string](<#Node.ShortTag>)
+  - [func Parse(data []byte) (docs []\*Node, err error)](<#Parse>)
+  - [func (n \*Node) Decode(v any) error](<#Node.Decode>)
+  - [func (n \*Node) IsZero() bool](<#Node.IsZero>)
+  - [func (n \*Node) ShortTag() string](<#Node.ShortTag>)
 - [type ScalarStyle](<#ScalarStyle>)
 - [type SyntaxError](<#SyntaxError>)
-  - [func \(e \*SyntaxError\) Error\(\) string](<#SyntaxError.Error>)
+  - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 - [type Unmarshaler](<#Unmarshaler>)
 
 
@@ -110,7 +110,7 @@ func Marshal(v any) ([]byte, error)
 
 Marshal returns the YAML encoding of v: block style with two\-space indentation, mapping keys sorted, strings quoted only when needed.
 
-Struct fields use the "yaml" tag like encoding/json plus the options omitempty, omitzero, flow \(write the collection in flow style\) and inline \(flatten a struct, or spread a map's keys into the parent\); untagged fields use their lower\-cased names. \[\]byte becomes \!\!binary, time.Time a timestamp, time.Duration a string such as "1m30s", and types implementing encoding.TextMarshaler strings. \*Node values are written as they are, with their anchors, aliases, tags and styles.
+Struct fields use the "yaml" tag like encoding/json plus the options omitempty, omitzero, flow (write the collection in flow style) and inline (flatten a struct, or spread a map's keys into the parent); untagged fields use their lower\-cased names. []byte becomes \!\!binary, time.Time a timestamp, time.Duration a string such as "1m30s", and types implementing encoding.TextMarshaler strings. \*Node values are written as they are, with their anchors, aliases, tags and styles.
 
 <a name="Unmarshal"></a>
 ## func Unmarshal
@@ -121,7 +121,7 @@ func Unmarshal(data []byte, v any) error
 
 Unmarshal decodes the first document of data into the value v points to. An empty stream leaves v unchanged.
 
-Struct fields match keys by the "yaml" tag name, then by the lower\-cased field name \(as yaml.v3 does\), then case\-insensitively; "\-" skips a field; ",inline" flattens a struct or collects unknown keys in a map; embedded structs are flattened. Plain scalars resolve with the YAML 1.2 core schema: only true/false are booleans, 0o and 0x integers, no sexagesimal numbers. Mapping keys must be unique, and merge keys \(\<\<\) are supported. Integers decode into any integer or float type that holds them exactly; timestamps \(plain 2001\-12\-14t21:59:43.10\-05:00 scalars\) into time.Time; strings into types implementing encoding.TextUnmarshaler; durations from strings like "1m30s".
+Struct fields match keys by the "yaml" tag name, then by the lower\-cased field name (as yaml.v3 does), then case\-insensitively; "\-" skips a field; ",inline" flattens a struct or collects unknown keys in a map; embedded structs are flattened. Plain scalars resolve with the YAML 1.2 core schema: only true/false are booleans, 0o and 0x integers, no sexagesimal numbers. Mapping keys must be unique, and merge keys (\<\<) are supported. Integers decode into any integer or float type that holds them exactly; timestamps (plain 2001\-12\-14t21:59:43.10\-05:00 scalars) into time.Time; strings into types implementing encoding.TextUnmarshaler; durations from strings like "1m30s".
 
 <a name="DecodeError"></a>
 ## type DecodeError
@@ -137,7 +137,7 @@ type DecodeError struct {
 ```
 
 <a name="DecodeError.Error"></a>
-### func \(\*DecodeError\) Error
+### func (\*DecodeError) Error
 
 ```go
 func (e *DecodeError) Error() string
@@ -168,7 +168,7 @@ func NewDecoder(r io.Reader) *Decoder
 NewDecoder returns a decoder that reads from r.
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode(v any) error
@@ -177,7 +177,7 @@ func (d *Decoder) Decode(v any) error
 Decode decodes the next document into v. It returns io.EOF when no documents are left.
 
 <a name="Decoder.DisallowUnknownFields"></a>
-### func \(\*Decoder\) DisallowUnknownFields
+### func (\*Decoder) DisallowUnknownFields
 
 ```go
 func (d *Decoder) DisallowUnknownFields() *Decoder
@@ -195,7 +195,7 @@ type EncodeError struct{ Msg string }
 ```
 
 <a name="EncodeError.Error"></a>
-### func \(\*EncodeError\) Error
+### func (\*EncodeError) Error
 
 ```go
 func (e *EncodeError) Error() string
@@ -224,7 +224,7 @@ func NewEncoder(w io.Writer) *Encoder
 NewEncoder returns an encoder that writes to w.
 
 <a name="Encoder.Encode"></a>
-### func \(\*Encoder\) Encode
+### func (\*Encoder) Encode
 
 ```go
 func (enc *Encoder) Encode(v any) error
@@ -254,7 +254,7 @@ const (
 ```
 
 <a name="Kind.String"></a>
-### func \(Kind\) String
+### func (Kind) String
 
 ```go
 func (k Kind) String() string
@@ -356,7 +356,7 @@ true key quoted true 1
 </details>
 
 <a name="Node.Decode"></a>
-### func \(\*Node\) Decode
+### func (\*Node) Decode
 
 ```go
 func (n *Node) Decode(v any) error
@@ -365,7 +365,7 @@ func (n *Node) Decode(v any) error
 Decode decodes n into the value v points to.
 
 <a name="Node.IsZero"></a>
-### func \(\*Node\) IsZero
+### func (\*Node) IsZero
 
 ```go
 func (n *Node) IsZero() bool
@@ -374,7 +374,7 @@ func (n *Node) IsZero() bool
 IsZero reports whether n is the zero Node.
 
 <a name="Node.ShortTag"></a>
-### func \(\*Node\) ShortTag
+### func (\*Node) ShortTag
 
 ```go
 func (n *Node) ShortTag() string
@@ -417,7 +417,7 @@ type SyntaxError struct {
 ```
 
 <a name="SyntaxError.Error"></a>
-### func \(\*SyntaxError\) Error
+### func (\*SyntaxError) Error
 
 ```go
 func (e *SyntaxError) Error() string

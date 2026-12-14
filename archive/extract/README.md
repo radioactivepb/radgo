@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/archive/extract"
 ```
 
-Package extract unpacks archives into a directory safely: ZIP \(with the methods and encryption of archive/zipx\), 7z, tar, and tar or single files compressed with gzip, bzip2, xz, Zstandard or LZ4. The format is detected from the content.
+Package extract unpacks archives into a directory safely: ZIP (with the methods and encryption of archive/zipx), 7z, tar, and tar or single files compressed with gzip, bzip2, xz, Zstandard or LZ4. The format is detected from the content.
 
-Nothing is written outside the destination: paths are checked with filepath.IsLocal and files are created through an os.Root, so ".." components, absolute paths and symlinks that point outside are refused. Symlinks are skipped unless Options.Symlinks is set, and then only ones that stay inside are created. Limits on total size and file count stop decompression bombs; they are on by default \(DefaultMaxBytes, DefaultMaxFiles\), and only a negative Options value turns one off.
+Nothing is written outside the destination: paths are checked with filepath.IsLocal and files are created through an os.Root, so ".." components, absolute paths and symlinks that point outside are refused. Symlinks are skipped unless Options.Symlinks is set, and then only ones that stay inside are created. Limits on total size and file count stop decompression bombs; they are on by default (DefaultMaxBytes, DefaultMaxFiles), and only a negative Options value turns one off.
 
 ### Quick start
 
@@ -21,12 +21,12 @@ if err != nil {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-File detects the format and unpacks into a directory; an entry that tries to leave it stops the extraction. \(Reader does the same for streams, of formats that need no random access: tar and compressed files, not ZIP or 7z.\)
+File detects the format and unpacks into a directory; an entry that tries to leave it stops the extraction. (Reader does the same for streams, of formats that need no random access: tar and compressed files, not ZIP or 7z.)
 
 ```go
 package main
@@ -83,16 +83,16 @@ true
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func File\(dst, src string, opt \*Options\) error](<#File>)
-- [func Reader\(dst string, r io.Reader, name string, opt \*Options\) error](<#Reader>)
+- [func File(dst, src string, opt \*Options) error](<#File>)
+- [func Reader(dst string, r io.Reader, name string, opt \*Options) error](<#Reader>)
 - [type Format](<#Format>)
-  - [func Detect\(b \[\]byte\) Format](<#Detect>)
+  - [func Detect(b []byte) Format](<#Detect>)
 - [type Options](<#Options>)
 
 
 ## Constants
 
-<a name="DefaultMaxBytes"></a>Default limits, used when Options.MaxBytes or Options.MaxFiles is zero \(or when the Options pointer is nil\).
+<a name="DefaultMaxBytes"></a>Default limits, used when Options.MaxBytes or Options.MaxFiles is zero (or when the Options pointer is nil).
 
 ```go
 const (
@@ -210,7 +210,7 @@ const (
 func Detect(b []byte) Format
 ```
 
-Detect identifies a format from the first bytes of a file \(at least 262 bytes for tar\).
+Detect identifies a format from the first bytes of a file (at least 262 bytes for tar).
 
 <a name="Options"></a>
 ## type Options

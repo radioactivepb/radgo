@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/text/textenc"
 ```
 
-Package textenc implements the WHATWG Encoding Standard: every encoding a web browser supports, looked up by label, with streaming decoders and encoders that behave exactly as the standard specifies \(including its error handling and index data\).
+Package textenc implements the WHATWG Encoding Standard: every encoding a web browser supports, looked up by label, with streaming decoders and encoders that behave exactly as the standard specifies (including its error handling and index data).
 
 ```
 enc := textenc.Lookup("shift_jis") // nil for an unknown label
@@ -25,7 +25,7 @@ Encoding values are immutable and safe for concurrent use; a Decoder is for one 
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -62,30 +62,30 @@ hi UTF-16LE
 ## Index
 
 - [Variables](<#variables>)
-- [func CharsetReader\(label string, r io.Reader\) \(io.Reader, error\)](<#CharsetReader>)
-- [func UTF8Decode\(b \[\]byte\) string](<#UTF8Decode>)
-- [func UTF8DecodeWithoutBOM\(b \[\]byte\) string](<#UTF8DecodeWithoutBOM>)
+- [func CharsetReader(label string, r io.Reader) (io.Reader, error)](<#CharsetReader>)
+- [func UTF8Decode(b []byte) string](<#UTF8Decode>)
+- [func UTF8DecodeWithoutBOM(b []byte) string](<#UTF8DecodeWithoutBOM>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) Decode\(dst, src \[\]byte, final bool\) \[\]byte](<#Decoder.Decode>)
-  - [func \(d \*Decoder\) Err\(\) error](<#Decoder.Err>)
+  - [func (d \*Decoder) Decode(dst, src []byte, final bool) []byte](<#Decoder.Decode>)
+  - [func (d \*Decoder) Err() error](<#Decoder.Err>)
 - [type Encoding](<#Encoding>)
-  - [func All\(\) \[\]\*Encoding](<#All>)
-  - [func BOMSniff\(b \[\]byte\) \(\*Encoding, int\)](<#BOMSniff>)
-  - [func Decode\(b \[\]byte, fallback \*Encoding\) \(string, \*Encoding\)](<#Decode>)
-  - [func Lookup\(label string\) \*Encoding](<#Lookup>)
-  - [func \(e \*Encoding\) DecodeFatal\(src \[\]byte\) \(string, error\)](<#Encoding.DecodeFatal>)
-  - [func \(e \*Encoding\) DecodeString\(b \[\]byte\) string](<#Encoding.DecodeString>)
-  - [func \(e \*Encoding\) Encode\(dst \[\]byte, s string, mode ErrorMode\) \(\[\]byte, error\)](<#Encoding.Encode>)
-  - [func \(e \*Encoding\) EncodeFile\(dst \[\]byte, s string, mode ErrorMode\) \(\[\]byte, error\)](<#Encoding.EncodeFile>)
-  - [func \(e \*Encoding\) EncodeString\(s string, mode ErrorMode\) \(\[\]byte, error\)](<#Encoding.EncodeString>)
-  - [func \(e \*Encoding\) Name\(\) string](<#Encoding.Name>)
-  - [func \(e \*Encoding\) NewDecoder\(\) \*Decoder](<#Encoding.NewDecoder>)
-  - [func \(e \*Encoding\) NewReader\(r io.Reader\) io.Reader](<#Encoding.NewReader>)
-  - [func \(e \*Encoding\) OutputEncoding\(\) \*Encoding](<#Encoding.OutputEncoding>)
-  - [func \(e \*Encoding\) String\(\) string](<#Encoding.String>)
+  - [func All() []\*Encoding](<#All>)
+  - [func BOMSniff(b []byte) (\*Encoding, int)](<#BOMSniff>)
+  - [func Decode(b []byte, fallback \*Encoding) (string, \*Encoding)](<#Decode>)
+  - [func Lookup(label string) \*Encoding](<#Lookup>)
+  - [func (e \*Encoding) DecodeFatal(src []byte) (string, error)](<#Encoding.DecodeFatal>)
+  - [func (e \*Encoding) DecodeString(b []byte) string](<#Encoding.DecodeString>)
+  - [func (e \*Encoding) Encode(dst []byte, s string, mode ErrorMode) ([]byte, error)](<#Encoding.Encode>)
+  - [func (e \*Encoding) EncodeFile(dst []byte, s string, mode ErrorMode) ([]byte, error)](<#Encoding.EncodeFile>)
+  - [func (e \*Encoding) EncodeString(s string, mode ErrorMode) ([]byte, error)](<#Encoding.EncodeString>)
+  - [func (e \*Encoding) Name() string](<#Encoding.Name>)
+  - [func (e \*Encoding) NewDecoder() \*Decoder](<#Encoding.NewDecoder>)
+  - [func (e \*Encoding) NewReader(r io.Reader) io.Reader](<#Encoding.NewReader>)
+  - [func (e \*Encoding) OutputEncoding() \*Encoding](<#Encoding.OutputEncoding>)
+  - [func (e \*Encoding) String() string](<#Encoding.String>)
 - [type ErrorMode](<#ErrorMode>)
 - [type UnencodableError](<#UnencodableError>)
-  - [func \(e \*UnencodableError\) Error\(\) string](<#UnencodableError.Error>)
+  - [func (e \*UnencodableError) Error() string](<#UnencodableError.Error>)
 
 
 ## Variables
@@ -115,7 +115,7 @@ var ErrUnknownLabel = errors.New("textenc: unknown encoding label")
 func CharsetReader(label string, r io.Reader) (io.Reader, error)
 ```
 
-CharsetReader returns NewReader\(r\) for the encoding label names, or an error wrapping ErrUnknownLabel. It has the signature of encoding/xml.Decoder.CharsetReader, so it can be assigned there:
+CharsetReader returns NewReader(r) for the encoding label names, or an error wrapping ErrUnknownLabel. It has the signature of encoding/xml.Decoder.CharsetReader, so it can be assigned there:
 
 ```
 dec := xml.NewDecoder(body)
@@ -180,7 +180,7 @@ UTF8DecodeWithoutBOM implements "UTF\-8 decode without BOM".
 <a name="Decoder"></a>
 ## type Decoder
 
-Decoder is a streaming decoder. Create one with Encoding.NewDecoder; the zero Decoder is not usable \(Decode panics\). A Decoder is for one goroutine at a time.
+Decoder is a streaming decoder. Create one with Encoding.NewDecoder; the zero Decoder is not usable (Decode panics). A Decoder is for one goroutine at a time.
 
 ```go
 type Decoder struct {
@@ -193,7 +193,7 @@ type Decoder struct {
 ```
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode(dst, src []byte, final bool) []byte
@@ -202,7 +202,7 @@ func (d *Decoder) Decode(dst, src []byte, final bool) []byte
 Decode decodes src, appending UTF\-8 to dst. Set final on the last call so that incomplete sequences at the end are reported. With Fatal set, decoding stops at the first malformed sequence: see Err.
 
 <a name="Decoder.Err"></a>
-### func \(\*Decoder\) Err
+### func (\*Decoder) Err
 
 ```go
 func (d *Decoder) Err() error
@@ -304,10 +304,10 @@ Decode implements the standard's "decode": a byte order mark overrides fallback.
 func Lookup(label string) *Encoding
 ```
 
-Lookup implements "get an encoding": it returns the encoding for label \(ASCII case\-insensitive, surrounding whitespace ignored\), or nil.
+Lookup implements "get an encoding": it returns the encoding for label (ASCII case\-insensitive, surrounding whitespace ignored), or nil.
 
 <a name="Encoding.DecodeFatal"></a>
-### func \(\*Encoding\) DecodeFatal
+### func (\*Encoding) DecodeFatal
 
 ```go
 func (e *Encoding) DecodeFatal(src []byte) (string, error)
@@ -316,7 +316,7 @@ func (e *Encoding) DecodeFatal(src []byte) (string, error)
 DecodeFatal decodes src in fatal error mode, returning ErrDecode at the first malformed sequence.
 
 <a name="Encoding.DecodeString"></a>
-### func \(\*Encoding\) DecodeString
+### func (\*Encoding) DecodeString
 
 ```go
 func (e *Encoding) DecodeString(b []byte) string
@@ -325,22 +325,22 @@ func (e *Encoding) DecodeString(b []byte) string
 DecodeString decodes all of b with e, without BOM sniffing.
 
 <a name="Encoding.Encode"></a>
-### func \(\*Encoding\) Encode
+### func (\*Encoding) Encode
 
 ```go
 func (e *Encoding) Encode(dst []byte, s string, mode ErrorMode) ([]byte, error)
 ```
 
-Encode encodes s \(UTF\-8; invalid bytes are treated as U\+FFFD\) with the encoding's output encoding, appending to dst.
+Encode encodes s (UTF\-8; invalid bytes are treated as U\+FFFD) with the encoding's output encoding, appending to dst.
 
 <a name="Encoding.EncodeFile"></a>
-### func \(\*Encoding\) EncodeFile
+### func (\*Encoding) EncodeFile
 
 ```go
 func (e *Encoding) EncodeFile(dst []byte, s string, mode ErrorMode) ([]byte, error)
 ```
 
-EncodeFile is Encode with e itself rather than its output encoding, for writing files rather than web content: UTF\-16LE and UTF\-16BE produce UTF\-16 \(without a byte order mark; prepend one if wanted\) where Encode, following the standard, produces UTF\-8. The replacement encoding returns ErrNoEncoder.
+EncodeFile is Encode with e itself rather than its output encoding, for writing files rather than web content: UTF\-16LE and UTF\-16BE produce UTF\-16 (without a byte order mark; prepend one if wanted) where Encode, following the standard, produces UTF\-8. The replacement encoding returns ErrNoEncoder.
 
 Use the Fatal mode and handle the \*UnencodableError, for example by choosing another encoding or telling the user which character does not fit: the HTML mode writes "&\#N;" references into the file, which only HTML and XML read as characters, so use it only when the file is HTML or XML. On an error the returned slice holds dst followed by the output up to the code point that failed; do not write it as the file.
 
@@ -374,7 +374,7 @@ ff fe 68 00 69 00 <nil>
 </details>
 
 <a name="Encoding.EncodeString"></a>
-### func \(\*Encoding\) EncodeString
+### func (\*Encoding) EncodeString
 
 ```go
 func (e *Encoding) EncodeString(s string, mode ErrorMode) ([]byte, error)
@@ -383,7 +383,7 @@ func (e *Encoding) EncodeString(s string, mode ErrorMode) ([]byte, error)
 EncodeString is Encode with a fresh buffer.
 
 <a name="Encoding.Name"></a>
-### func \(\*Encoding\) Name
+### func (\*Encoding) Name
 
 ```go
 func (e *Encoding) Name() string
@@ -392,7 +392,7 @@ func (e *Encoding) Name() string
 Name returns the encoding's canonical name, such as "UTF\-8" or "windows\-1252".
 
 <a name="Encoding.NewDecoder"></a>
-### func \(\*Encoding\) NewDecoder
+### func (\*Encoding) NewDecoder
 
 ```go
 func (e *Encoding) NewDecoder() *Decoder
@@ -401,16 +401,16 @@ func (e *Encoding) NewDecoder() *Decoder
 NewDecoder returns a decoder in replacement error mode.
 
 <a name="Encoding.NewReader"></a>
-### func \(\*Encoding\) NewReader
+### func (\*Encoding) NewReader
 
 ```go
 func (e *Encoding) NewReader(r io.Reader) io.Reader
 ```
 
-NewReader returns a reader that decodes r with e and yields UTF\-8. It decodes in replacement mode, as DecodeString does: malformed input becomes U\+FFFD, and the reader never fails on its own. It does not sniff a byte order mark \(BOMSniff does; a UTF\-8 BOM decoded with e is passed through as U\+FEFF\). Errors from r other than io.EOF are returned after the text decoded before them. A Read that sees 100 reads of r in a row return no bytes and no error gives io.ErrNoProgress. The reader reads r in chunks of 4 KiB and is for one goroutine at a time.
+NewReader returns a reader that decodes r with e and yields UTF\-8. It decodes in replacement mode, as DecodeString does: malformed input becomes U\+FFFD, and the reader never fails on its own. It does not sniff a byte order mark (BOMSniff does; a UTF\-8 BOM decoded with e is passed through as U\+FEFF). Errors from r other than io.EOF are returned after the text decoded before them. A Read that sees 100 reads of r in a row return no bytes and no error gives io.ErrNoProgress. The reader reads r in chunks of 4 KiB and is for one goroutine at a time.
 
 <a name="Encoding.OutputEncoding"></a>
-### func \(\*Encoding\) OutputEncoding
+### func (\*Encoding) OutputEncoding
 
 ```go
 func (e *Encoding) OutputEncoding() *Encoding
@@ -419,7 +419,7 @@ func (e *Encoding) OutputEncoding() *Encoding
 OutputEncoding implements "get an output encoding": replacement, UTF\-16BE and UTF\-16LE give UTF\-8.
 
 <a name="Encoding.String"></a>
-### func \(\*Encoding\) String
+### func (\*Encoding) String
 
 ```go
 func (e *Encoding) String() string
@@ -461,7 +461,7 @@ type UnencodableError struct{ Rune rune }
 ```
 
 <a name="UnencodableError.Error"></a>
-### func \(\*UnencodableError\) Error
+### func (\*UnencodableError) Error
 
 ```go
 func (e *UnencodableError) Error() string

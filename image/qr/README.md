@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/image/qr"
 ```
 
-Package qr encodes and decodes QR codes \(ISO/IEC 18004, Model 2, versions 1 to 40\).
+Package qr encodes and decodes QR codes (ISO/IEC 18004, Model 2, versions 1 to 40).
 
 ### Encoding
 
-Encode makes a code from text; an Encoder sets the version range, a fixed mask or an ECI marker. The text is split into numeric, alphanumeric and byte segments, whichever is shortest, and the smallest version that fits is used. A Code draws itself as an image \(Image, for image/png\), as SVG, or as text for a terminal \(String\), and Black gives each module for other renderers:
+Encode makes a code from text; an Encoder sets the version range, a fixed mask or an ECI marker. The text is split into numeric, alphanumeric and byte segments, whichever is shortest, and the smallest version that fits is used. A Code draws itself as an image (Image, for image/png), as SVG, or as text for a terminal (String), and Black gives each module for other renderers:
 
 ```
 c, err := qr.Encode("https://example.com", qr.M)
@@ -20,7 +20,7 @@ png.Encode(w, c.Image(8)) // 8 pixels per module, quiet zone included
 
 ### Decoding
 
-Decode finds a code in an image \(a photo or screenshot\) and reads it: it binarizes with a local threshold, locates the three finder patterns and the alignment pattern, corrects perspective, samples the modules and corrects errors. Rotated, tilted, inverted and mirrored codes are read. DecodeGrid reads modules that were located some other way.
+Decode finds a code in an image (a photo or screenshot) and reads it: it binarizes with a local threshold, locates the three finder patterns and the alignment pattern, corrects perspective, samples the modules and corrects errors. Rotated, tilted, inverted and mirrored codes are read. DecodeGrid reads modules that were located some other way.
 
 ```
 r, err := qr.Decode(img)
@@ -28,11 +28,11 @@ if err != nil { ... }
 fmt.Println(r.Text)
 ```
 
-Not supported: Micro QR, rMQR, structured append \(the parts are read one at a time; joining them is up to the caller\), finding more than one code per image, and Kanji mode when encoding \(byte mode with UTF\-8 is used instead; decoding reads Kanji segments\).
+Not supported: Micro QR, rMQR, structured append (the parts are read one at a time; joining them is up to the caller), finding more than one code per image, and Kanji mode when encoding (byte mode with UTF\-8 is used instead; decoding reads Kanji segments).
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -84,18 +84,18 @@ https://example.com 2 Q
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Code](<#Code>)
-  - [func Encode\(text string, level Level\) \(\*Code, error\)](<#Encode>)
-  - [func \(c \*Code\) Black\(x, y int\) bool](<#Code.Black>)
-  - [func \(c \*Code\) Image\(scale int\) \*image.Paletted](<#Code.Image>)
-  - [func \(c \*Code\) SVG\(\) string](<#Code.SVG>)
-  - [func \(c \*Code\) String\(\) string](<#Code.String>)
+  - [func Encode(text string, level Level) (\*Code, error)](<#Encode>)
+  - [func (c \*Code) Black(x, y int) bool](<#Code.Black>)
+  - [func (c \*Code) Image(scale int) \*image.Paletted](<#Code.Image>)
+  - [func (c \*Code) SVG() string](<#Code.SVG>)
+  - [func (c \*Code) String() string](<#Code.String>)
 - [type Encoder](<#Encoder>)
-  - [func \(e \*Encoder\) Encode\(data \[\]byte\) \(\*Code, error\)](<#Encoder.Encode>)
+  - [func (e \*Encoder) Encode(data []byte) (\*Code, error)](<#Encoder.Encode>)
 - [type Level](<#Level>)
-  - [func \(l Level\) String\(\) string](<#Level.String>)
+  - [func (l Level) String() string](<#Level.String>)
 - [type Result](<#Result>)
-  - [func Decode\(img image.Image\) \(\*Result, error\)](<#Decode>)
-  - [func DecodeGrid\(size int, black func\(x, y int\) bool\) \(\*Result, error\)](<#DecodeGrid>)
+  - [func Decode(img image.Image) (\*Result, error)](<#Decode>)
+  - [func DecodeGrid(size int, black func(x, y int) bool) (\*Result, error)](<#DecodeGrid>)
 
 
 ## Constants
@@ -145,28 +145,28 @@ type Code struct {
 func Encode(text string, level Level) (*Code, error)
 ```
 
-Encode encodes text in a QR code at the given error correction level, in the smallest version that holds it. Text is split into numeric, alphanumeric and byte \(UTF\-8\) segments so that the code is as small as possible. The level is raised when that fits in the same version.
+Encode encodes text in a QR code at the given error correction level, in the smallest version that holds it. Text is split into numeric, alphanumeric and byte (UTF\-8) segments so that the code is as small as possible. The level is raised when that fits in the same version.
 
 <a name="Code.Black"></a>
-### func \(\*Code\) Black
+### func (\*Code) Black
 
 ```go
 func (c *Code) Black(x, y int) bool
 ```
 
-Black reports whether the module at column x, row y is dark. Modules outside the symbol \(in the quiet zone\) are light.
+Black reports whether the module at column x, row y is dark. Modules outside the symbol (in the quiet zone) are light.
 
 <a name="Code.Image"></a>
-### func \(\*Code\) Image
+### func (\*Code) Image
 
 ```go
 func (c *Code) Image(scale int) *image.Paletted
 ```
 
-Image draws the code with each module scale pixels square \(at least 1\) and a QuietZone border, black on white. The image has a two\-colour palette, so png.Encode writes it compactly.
+Image draws the code with each module scale pixels square (at least 1) and a QuietZone border, black on white. The image has a two\-colour palette, so png.Encode writes it compactly.
 
 <a name="Code.SVG"></a>
-### func \(\*Code\) SVG
+### func (\*Code) SVG
 
 ```go
 func (c *Code) SVG() string
@@ -205,7 +205,7 @@ func main() {
 </details>
 
 <a name="Code.String"></a>
-### func \(\*Code\) String
+### func (\*Code) String
 
 ```go
 func (c *Code) String() string
@@ -303,7 +303,7 @@ func main() {
 </details>
 
 <a name="Encoder.Encode"></a>
-### func \(\*Encoder\) Encode
+### func (\*Encoder) Encode
 
 ```go
 func (e *Encoder) Encode(data []byte) (*Code, error)
@@ -332,7 +332,7 @@ const (
 ```
 
 <a name="Level.String"></a>
-### func \(Level\) String
+### func (Level) String
 
 ```go
 func (l Level) String() string
@@ -377,7 +377,7 @@ type Result struct {
 func Decode(img image.Image) (*Result, error)
 ```
 
-Decode finds a QR code in an image and decodes it. It handles codes at any rotation, with moderate perspective, blur and uneven lighting, light\-on\-dark \(inverted\) codes and mirror images. The image should show the code with its quiet zone and at least two pixels per module. When it holds several codes, one of them is returned.
+Decode finds a QR code in an image and decodes it. It handles codes at any rotation, with moderate perspective, blur and uneven lighting, light\-on\-dark (inverted) codes and mirror images. The image should show the code with its quiet zone and at least two pixels per module. When it holds several codes, one of them is returned.
 
 <a name="DecodeGrid"></a>
 ### func DecodeGrid
@@ -386,7 +386,7 @@ Decode finds a QR code in an image and decodes it. It handles codes at any rotat
 func DecodeGrid(size int, black func(x, y int) bool) (*Result, error)
 ```
 
-DecodeGrid decodes a symbol from its modules: size modules per side \(21 to 177\) and black reporting whether the module at column x, row y is dark. It is the second half of Decode, for callers that locate and sample codes themselves. A mirrored symbol is read too.
+DecodeGrid decodes a symbol from its modules: size modules per side (21 to 177) and black reporting whether the module at column x, row y is dark. It is the second half of Decode, for callers that locate and sample codes themselves. A mirrored symbol is read too.
 
 <details><summary>Example</summary>
 <p>

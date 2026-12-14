@@ -17,18 +17,18 @@ for ev := range events {
 }
 ```
 
-On Linux idle time comes from GNOME's Mutter IdleMonitor, org.freedesktop.ScreenSaver \(KDE and others\) or systemd\-logind's idle hint, and the lock state from the screen saver service or logind. On macOS both come from IOKit and the window server. Wayland programs that have a window can also use the compositor's idle protocol, which radui exposes.
+On Linux idle time comes from GNOME's Mutter IdleMonitor, org.freedesktop.ScreenSaver (KDE and others) or systemd\-logind's idle hint, and the lock state from the screen saver service or logind. On macOS both come from IOKit and the window server. Wayland programs that have a window can also use the compositor's idle protocol, which radui exposes.
 
 ### Status
 
-Experimental: the Linux backend \(built on every Unix except macOS, so on the BSDs too\) has been tested against fake Mutter, screen saver and logind services on a private bus, not against the real ones. The macOS backend compiles but has never run on a Mac; there locks are noticed by polling.
+Experimental: the Linux backend (built on every Unix except macOS, so on the BSDs too) has been tested against fake Mutter, screen saver and logind services on a private bus, not against the real ones. The macOS backend compiles but has never run on a Mac; there locks are noticed by polling.
 
 ## Index
 
 - [Variables](<#variables>)
-- [func Locked\(ctx context.Context\) \(bool, error\)](<#Locked>)
-- [func Time\(ctx context.Context\) \(time.Duration, error\)](<#Time>)
-- [func Watch\(ctx context.Context, threshold time.Duration\) \(\<\-chan Event, error\)](<#Watch>)
+- [func Locked(ctx context.Context) (bool, error)](<#Locked>)
+- [func Time(ctx context.Context) (time.Duration, error)](<#Time>)
+- [func Watch(ctx context.Context, threshold time.Duration) (\<\-chan Event, error)](<#Watch>)
 - [type Event](<#Event>)
 
 
@@ -105,7 +105,7 @@ func main() {
 <a name="Event"></a>
 ## type Event
 
-Event reports a change: the user went idle \(past the Watch threshold\) or came back, or the screen locked or unlocked.
+Event reports a change: the user went idle (past the Watch threshold) or came back, or the screen locked or unlocked.
 
 ```go
 type Event struct {

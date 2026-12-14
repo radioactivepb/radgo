@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/compress/zstd"
 ```
 
-Package zstd implements a Zstandard encoder and decoder \(RFC 8878\), including dictionaries, the seekable format and the dictionary\-compressed HTTP coding \(dcz\), using only the Go standard library.
+Package zstd implements a Zstandard encoder and decoder (RFC 8878), including dictionaries, the seekable format and the dictionary\-compressed HTTP coding (dcz), using only the Go standard library.
 
-Use it to read and write .zst files and streams, to decode HTTP bodies sent with Content\-Encoding: zstd, and to compress many small, similar messages well with a trained dictionary \(BuildDict\). Do not use it when interoperability with gzip\-only peers matters \(use compress/gzip\), or for random access into data you also need to append to \(the seekable format is write\-once\).
+Use it to read and write .zst files and streams, to decode HTTP bodies sent with Content\-Encoding: zstd, and to compress many small, similar messages well with a trained dictionary (BuildDict). Do not use it when interoperability with gzip\-only peers matters (use compress/gzip), or for random access into data you also need to append to (the seekable format is write\-once).
 
 ### Quick start
 
@@ -31,7 +31,7 @@ defer r.Close()
 _, err = io.Copy(dst, r)
 ```
 
-Decoders accept frames with windows up to 128 MiB \(DefaultMaxWindow\), libzstd's default, and fail with an error matching ErrWindowTooLarge above that; ErrCorrupt and ErrChecksum report bad data. Readers and Writers are not safe for concurrent use; Encode, Decode and the other functions are, and Dicts may be shared.
+Decoders accept frames with windows up to 128 MiB (DefaultMaxWindow), libzstd's default, and fail with an error matching ErrWindowTooLarge above that; ErrCorrupt and ErrChecksum report bad data. Readers and Writers are not safe for concurrent use; Encode, Decode and the other functions are, and Dicts may be shared.
 
 ### Decoding HTTP
 
@@ -48,13 +48,13 @@ body, err := io.ReadAll(io.LimitReader(r, maxBody))
 
 A response compressed with a larger window then fails with an error matching ErrWindowTooLarge before any large buffer is allocated. The limit bounds memory for history only, so still limit the output.
 
-### Dictionary\\\-compressed HTTP \\\(dcz\\\)
+### Dictionary\\\-compressed HTTP \\(dcz\\)
 
-EncodeDCZ and DecodeDCZ implement the "dcz" coding of RFC 9842: a 40\-byte header naming the dictionary by SHA\-256, then a frame compressed against the raw dictionary, usually the previous version of the same resource. The encoder indexes the whole dictionary, so an edited copy of a dictionary of a few MiB compresses to a few hundred bytes; see EncodeDCZ for the limits on larger ones. DecodeDCZ applies the default 128 MiB window limit, which covers every window RFC 9842 lets a dcz encoder use. Both refuse a dictionary over DCZMaxDict \(128 MiB\) with ErrDictTooLarge.
+EncodeDCZ and DecodeDCZ implement the "dcz" coding of RFC 9842: a 40\-byte header naming the dictionary by SHA\-256, then a frame compressed against the raw dictionary, usually the previous version of the same resource. The encoder indexes the whole dictionary, so an edited copy of a dictionary of a few MiB compresses to a few hundred bytes; see EncodeDCZ for the limits on larger ones. DecodeDCZ applies the default 128 MiB window limit, which covers every window RFC 9842 lets a dcz encoder use. Both refuse a dictionary over DCZMaxDict (128 MiB) with ErrDictTooLarge.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -104,49 +104,49 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func BuildDict\(samples \[\]\[\]byte, opt \*DictOptions\) \(\[\]byte, error\)](<#BuildDict>)
-- [func DCZHeader\(dict \[\]byte\) \[\]byte](<#DCZHeader>)
-- [func DCZWindowLog\(n int\) int](<#DCZWindowLog>)
-- [func Decode\(src \[\]byte\) \(\[\]byte, error\)](<#Decode>)
-- [func DecodeDCZ\(src, dict \[\]byte\) \(\[\]byte, error\)](<#DecodeDCZ>)
-- [func DecodeDict\(src \[\]byte, dicts ...\*Dict\) \(\[\]byte, error\)](<#DecodeDict>)
-- [func DecodeOptions\(src \[\]byte, opt \*ReaderOptions\) \(\[\]byte, error\)](<#DecodeOptions>)
-- [func Encode\(src \[\]byte, opt \*WriterOptions\) \(\[\]byte, error\)](<#Encode>)
-- [func EncodeDCZ\(src, dict \[\]byte, level int\) \(\[\]byte, error\)](<#EncodeDCZ>)
-- [func ParseDCZHeader\(b \[\]byte\) \(hash \[32\]byte, ok bool\)](<#ParseDCZHeader>)
+- [func BuildDict(samples [][]byte, opt \*DictOptions) ([]byte, error)](<#BuildDict>)
+- [func DCZHeader(dict []byte) []byte](<#DCZHeader>)
+- [func DCZWindowLog(n int) int](<#DCZWindowLog>)
+- [func Decode(src []byte) ([]byte, error)](<#Decode>)
+- [func DecodeDCZ(src, dict []byte) ([]byte, error)](<#DecodeDCZ>)
+- [func DecodeDict(src []byte, dicts ...\*Dict) ([]byte, error)](<#DecodeDict>)
+- [func DecodeOptions(src []byte, opt \*ReaderOptions) ([]byte, error)](<#DecodeOptions>)
+- [func Encode(src []byte, opt \*WriterOptions) ([]byte, error)](<#Encode>)
+- [func EncodeDCZ(src, dict []byte, level int) ([]byte, error)](<#EncodeDCZ>)
+- [func ParseDCZHeader(b []byte) (hash [32]byte, ok bool)](<#ParseDCZHeader>)
 - [type Dict](<#Dict>)
-  - [func ParseDict\(b \[\]byte\) \(\*Dict, error\)](<#ParseDict>)
-  - [func RawDict\(content \[\]byte\) \*Dict](<#RawDict>)
-  - [func \(d \*Dict\) Content\(\) \[\]byte](<#Dict.Content>)
-  - [func \(d \*Dict\) ID\(\) uint32](<#Dict.ID>)
+  - [func ParseDict(b []byte) (\*Dict, error)](<#ParseDict>)
+  - [func RawDict(content []byte) \*Dict](<#RawDict>)
+  - [func (d \*Dict) Content() []byte](<#Dict.Content>)
+  - [func (d \*Dict) ID() uint32](<#Dict.ID>)
 - [type DictOptions](<#DictOptions>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \*Reader](<#NewReader>)
-  - [func NewReaderDict\(r io.Reader, dicts ...\*Dict\) \*Reader](<#NewReaderDict>)
-  - [func NewReaderOptions\(r io.Reader, opt \*ReaderOptions\) \(\*Reader, error\)](<#NewReaderOptions>)
-  - [func \(z \*Reader\) Close\(\) error](<#Reader.Close>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
-  - [func \(z \*Reader\) WriteTo\(w io.Writer\) \(int64, error\)](<#Reader.WriteTo>)
+  - [func NewReader(r io.Reader) \*Reader](<#NewReader>)
+  - [func NewReaderDict(r io.Reader, dicts ...\*Dict) \*Reader](<#NewReaderDict>)
+  - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (z \*Reader) Close() error](<#Reader.Close>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (z \*Reader) WriteTo(w io.Writer) (int64, error)](<#Reader.WriteTo>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type SeekableReader](<#SeekableReader>)
-  - [func NewSeekableReader\(ra io.ReaderAt, size int64, dicts ...\*Dict\) \(\*SeekableReader, error\)](<#NewSeekableReader>)
-  - [func NewSeekableReaderOptions\(ra io.ReaderAt, size int64, opt \*ReaderOptions\) \(\*SeekableReader, error\)](<#NewSeekableReaderOptions>)
-  - [func \(z \*SeekableReader\) Close\(\) error](<#SeekableReader.Close>)
-  - [func \(z \*SeekableReader\) Read\(p \[\]byte\) \(int, error\)](<#SeekableReader.Read>)
-  - [func \(z \*SeekableReader\) ReadAt\(p \[\]byte, off int64\) \(int, error\)](<#SeekableReader.ReadAt>)
-  - [func \(z \*SeekableReader\) Seek\(offset int64, whence int\) \(int64, error\)](<#SeekableReader.Seek>)
-  - [func \(z \*SeekableReader\) Segments\(\) int](<#SeekableReader.Segments>)
-  - [func \(z \*SeekableReader\) Size\(\) int64](<#SeekableReader.Size>)
+  - [func NewSeekableReader(ra io.ReaderAt, size int64, dicts ...\*Dict) (\*SeekableReader, error)](<#NewSeekableReader>)
+  - [func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt \*ReaderOptions) (\*SeekableReader, error)](<#NewSeekableReaderOptions>)
+  - [func (z \*SeekableReader) Close() error](<#SeekableReader.Close>)
+  - [func (z \*SeekableReader) Read(p []byte) (int, error)](<#SeekableReader.Read>)
+  - [func (z \*SeekableReader) ReadAt(p []byte, off int64) (int, error)](<#SeekableReader.ReadAt>)
+  - [func (z \*SeekableReader) Seek(offset int64, whence int) (int64, error)](<#SeekableReader.Seek>)
+  - [func (z \*SeekableReader) Segments() int](<#SeekableReader.Segments>)
+  - [func (z \*SeekableReader) Size() int64](<#SeekableReader.Size>)
 - [type SeekableWriter](<#SeekableWriter>)
-  - [func NewSeekableWriter\(w io.Writer, frameSize int, opt \*WriterOptions\) \(\*SeekableWriter, error\)](<#NewSeekableWriter>)
-  - [func \(z \*SeekableWriter\) Close\(\) error](<#SeekableWriter.Close>)
-  - [func \(z \*SeekableWriter\) Write\(p \[\]byte\) \(int, error\)](<#SeekableWriter.Write>)
+  - [func NewSeekableWriter(w io.Writer, frameSize int, opt \*WriterOptions) (\*SeekableWriter, error)](<#NewSeekableWriter>)
+  - [func (z \*SeekableWriter) Close() error](<#SeekableWriter.Close>)
+  - [func (z \*SeekableWriter) Write(p []byte) (int, error)](<#SeekableWriter.Write>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Flush\(\) error](<#Writer.Flush>)
-  - [func \(z \*Writer\) Reset\(w io.Writer\)](<#Writer.Reset>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Flush() error](<#Writer.Flush>)
+  - [func (z \*Writer) Reset(w io.Writer)](<#Writer.Reset>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -169,7 +169,7 @@ const (
 )
 ```
 
-<a name="DCZMaxDict"></a>DCZMaxDict is the largest dictionary, in bytes, [EncodeDCZ](<#EncodeDCZ>) and [DecodeDCZ](<#DecodeDCZ>) accept: 128 MiB, the largest window a dcz client must accept \(RFC 9842\) and the most [DefaultMaxWindow](<#DefaultMaxWindow>) allows. No dcz decoder can reach bytes of a larger dictionary, so indexing them would only cost memory.
+<a name="DCZMaxDict"></a>DCZMaxDict is the largest dictionary, in bytes, [EncodeDCZ](<#EncodeDCZ>) and [DecodeDCZ](<#DecodeDCZ>) accept: 128 MiB, the largest window a dcz client must accept (RFC 9842) and the most [DefaultMaxWindow](<#DefaultMaxWindow>) allows. No dcz decoder can reach bytes of a larger dictionary, so indexing them would only cost memory.
 
 ```go
 const DCZMaxDict = 128 << 20
@@ -229,7 +229,7 @@ var ErrSeekTable = errors.New("zstd: no valid seek table")
 var ErrTooFewSamples = errors.New("zstd: not enough sample data to train a dictionary")
 ```
 
-<a name="ErrWindowTooLarge"></a>ErrWindowTooLarge reports a frame whose window is larger than the decoder accepts: [DefaultMaxWindow](<#DefaultMaxWindow>), or \[ReaderOptions.MaxWindow\] when set. For a Single\_Segment frame the window is its Frame\_Content\_Size. The frame is refused from its header, before anything is allocated for its window.
+<a name="ErrWindowTooLarge"></a>ErrWindowTooLarge reports a frame whose window is larger than the decoder accepts: [DefaultMaxWindow](<#DefaultMaxWindow>), or [ReaderOptions.MaxWindow] when set. For a Single\_Segment frame the window is its Frame\_Content\_Size. The frame is refused from its header, before anything is allocated for its window.
 
 ```go
 var ErrWindowTooLarge = errors.New("zstd: window size too large")
@@ -242,7 +242,7 @@ var ErrWindowTooLarge = errors.New("zstd: window size too large")
 func BuildDict(samples [][]byte, opt *DictOptions) ([]byte, error)
 ```
 
-BuildDict trains a dictionary on samples with the fastCover algorithm \(as zstd \-\-train\) and returns it in the standard format, readable by ParseDict and by libzstd.
+BuildDict trains a dictionary on samples with the fastCover algorithm (as zstd \-\-train) and returns it in the standard format, readable by ParseDict and by libzstd.
 
 <details><summary>Example</summary>
 <p>
@@ -327,7 +327,7 @@ func DecodeDCZ(src, dict []byte) ([]byte, error)
 
 DecodeDCZ decompresses a dcz response body, checking that dict is the dictionary it names. Input without a dcz header fails with an error wrapping [ErrFormat](<#ErrFormat>), and a dict whose SHA\-256 does not match the header with one wrapping [ErrDictMissing](<#ErrDictMissing>).
 
-A dictionary over [DCZMaxDict](<#DCZMaxDict>) \(128 MiB\) fails with [ErrDictTooLarge](<#ErrDictTooLarge>) before it is hashed: no dcz encoder may use a window that reaches past it, so a larger dictionary can only be a mistake or an attempt to make the decoder hash and index a huge buffer.
+A dictionary over [DCZMaxDict](<#DCZMaxDict>) (128 MiB) fails with [ErrDictTooLarge](<#ErrDictTooLarge>) before it is hashed: no dcz encoder may use a window that reaches past it, so a larger dictionary can only be a mistake or an attempt to make the decoder hash and index a huge buffer.
 
 <a name="DecodeDict"></a>
 ## func DecodeDict
@@ -347,7 +347,7 @@ func DecodeOptions(src []byte, opt *ReaderOptions) ([]byte, error)
 
 DecodeOptions decompresses a complete stream held in memory, as Decode does, with the window limit and dictionaries in opt. A nil opt is the zero ReaderOptions. It fails if opt is invalid, and otherwise with the errors NewReaderOptions lists; on error it returns no output. It is safe to call concurrently; it keeps no reference to src or the result.
 
-The window limit applies as in the streaming reader, also to Single\_Segment frames: a frame whose Frame\_Content\_Size exceeds MaxWindow is refused even though the whole output is held in memory anyway. This matches libzstd's streaming decoder \(and browsers\), not libzstd's one\-shot ZSTD\_decompress, which accepts such frames. The limit does not bound the size of the result.
+The window limit applies as in the streaming reader, also to Single\_Segment frames: a frame whose Frame\_Content\_Size exceeds MaxWindow is refused even though the whole output is held in memory anyway. This matches libzstd's streaming decoder (and browsers), not libzstd's one\-shot ZSTD\_decompress, which accepts such frames. The limit does not bound the size of the result.
 
 <a name="Encode"></a>
 ## func Encode
@@ -365,11 +365,11 @@ Encode compresses src to a single frame that records its size.
 func EncodeDCZ(src, dict []byte, level int) ([]byte, error)
 ```
 
-EncodeDCZ compresses src as a dcz response body for the raw dictionary dict \(typically the previous version of the resource\).
+EncodeDCZ compresses src as a dcz response body for the raw dictionary dict (typically the previous version of the resource).
 
-The window is 1\<\<DCZWindowLog\(len\(dict\)\), the largest power of two a dcz client must accept: 8 MiB, or more for a dictionary over 6.4 MiB. Matches can reach all of a dictionary up to the window, but for a dictionary between 8 MiB and the next power of two below 1.25 times its size, only its last window's worth. Within that, every level reaches all of a dictionary up to about 3 MiB. Past that, levels 1 to 4 still index all of it \(more sparsely\) while higher levels may reach only its last few MiB, depending on their own table sizes \(see \[WriterOptions.Dict\]\).
+The window is 1\<\<DCZWindowLog(len(dict)), the largest power of two a dcz client must accept: 8 MiB, or more for a dictionary over 6.4 MiB. Matches can reach all of a dictionary up to the window, but for a dictionary between 8 MiB and the next power of two below 1.25 times its size, only its last window's worth. Within that, every level reaches all of a dictionary up to about 3 MiB. Past that, levels 1 to 4 still index all of it (more sparsely) while higher levels may reach only its last few MiB, depending on their own table sizes (see [WriterOptions.Dict]).
 
-A dictionary over [DCZMaxDict](<#DCZMaxDict>) \(128 MiB\) fails with [ErrDictTooLarge](<#ErrDictTooLarge>) before any work is done.
+A dictionary over [DCZMaxDict](<#DCZMaxDict>) (128 MiB) fails with [ErrDictTooLarge](<#ErrDictTooLarge>) before any work is done.
 
 <a name="ParseDCZHeader"></a>
 ## func ParseDCZHeader
@@ -383,7 +383,7 @@ ParseDCZHeader returns the SHA\-256 of the dictionary a dcz stream was compresse
 <a name="Dict"></a>
 ## type Dict
 
-Dict is a Zstandard dictionary. A formatted dictionary \(as written by \`zstd \-\-train\` or BuildDict\) carries an ID, entropy tables and starting repeat offsets in front of its content; a raw dictionary is content only and has ID 0.
+Dict is a Zstandard dictionary. A formatted dictionary (as written by \`zstd \-\-train\` or BuildDict) carries an ID, entropy tables and starting repeat offsets in front of its content; a raw dictionary is content only and has ID 0.
 
 ```go
 type Dict struct {
@@ -407,19 +407,19 @@ ParseDict reads a dictionary. Data that starts with the dictionary magic number 
 func RawDict(content []byte) *Dict
 ```
 
-RawDict returns a dictionary that is only content, with ID 0, as used by Compression Dictionary Transport \(dcz\) and \`zstd \-\-patch\-from\`.
+RawDict returns a dictionary that is only content, with ID 0, as used by Compression Dictionary Transport (dcz) and \`zstd \-\-patch\-from\`.
 
 <a name="Dict.Content"></a>
-### func \(\*Dict\) Content
+### func (\*Dict) Content
 
 ```go
 func (d *Dict) Content() []byte
 ```
 
-Content returns the dictionary content \(without header or tables\).
+Content returns the dictionary content (without header or tables).
 
 <a name="Dict.ID"></a>
-### func \(\*Dict\) ID
+### func (\*Dict) ID
 
 ```go
 func (d *Dict) ID() uint32
@@ -452,7 +452,7 @@ type DictOptions struct {
 <a name="Reader"></a>
 ## type Reader
 
-Reader decompresses a stream of Zstandard frames. Make one with NewReader, NewReaderDict or NewReaderOptions; a zero Reader returns an error from Read and WriteTo. It decodes one block at a time as its output is consumed, in the calling goroutine \(it starts none\), and is for use by one goroutine at a time.
+Reader decompresses a stream of Zstandard frames. Make one with NewReader, NewReaderDict or NewReaderOptions; a zero Reader returns an error from Read and WriteTo. It decodes one block at a time as its output is consumed, in the calling goroutine (it starts none), and is for use by one goroutine at a time.
 
 ```go
 type Reader struct {
@@ -467,7 +467,7 @@ type Reader struct {
 func NewReader(r io.Reader) *Reader
 ```
 
-NewReader returns a Reader that decompresses one or more concatenated Zstandard frames from r, with the default window limit and no dictionaries \(NewReaderOptions lists its errors\). Close it to release the decoder early.
+NewReader returns a Reader that decompresses one or more concatenated Zstandard frames from r, with the default window limit and no dictionaries (NewReaderOptions lists its errors). Close it to release the decoder early.
 
 <a name="NewReaderDict"></a>
 ### func NewReaderDict
@@ -485,11 +485,11 @@ NewReaderDict is NewReader with dictionaries. A frame that names a dictionary ID
 func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 ```
 
-NewReaderOptions returns a reader that decompresses one or more concatenated Zstandard frames from r, as NewReader does, with the window limit and dictionaries in opt. A nil opt is the zero ReaderOptions. It fails only if opt is invalid \(MaxWindow out of range\); r is not read until the first Read.
+NewReaderOptions returns a reader that decompresses one or more concatenated Zstandard frames from r, as NewReader does, with the window limit and dictionaries in opt. A nil opt is the zero ReaderOptions. It fails only if opt is invalid (MaxWindow out of range); r is not read until the first Read.
 
 Reads return io.EOF at the clean end of the last frame, and otherwise fail with: an error matching ErrWindowTooLarge for a frame over the window limit; ErrFormat for data that is not a Zstandard frame; ErrCorrupt for malformed data; ErrChecksum for a content checksum mismatch; an error wrapping ErrDictMissing when no dictionary in opt.Dicts has the frame's ID; io.ErrUnexpectedEOF for a truncated stream; or an error from r. Output decoded before the error is returned first. Errors are sticky.
 
-The Reader also implements io.WriterTo. It is not safe for concurrent use. Close returns its buffers to a pool shared by all readers; reads after Close fail \(with io.EOF if the stream had already ended\). Closing is optional \(an unclosed Reader is garbage collected\), and a Reader that reaches io.EOF or an error has already released its buffers.
+The Reader also implements io.WriterTo. It is not safe for concurrent use. Close returns its buffers to a pool shared by all readers; reads after Close fail (with io.EOF if the stream had already ended). Closing is optional (an unclosed Reader is garbage collected), and a Reader that reaches io.EOF or an error has already released its buffers.
 
 <details><summary>Example</summary>
 <p>
@@ -534,7 +534,7 @@ true
 </details>
 
 <a name="Reader.Close"></a>
-### func \(\*Reader\) Close
+### func (\*Reader) Close
 
 ```go
 func (z *Reader) Close() error
@@ -543,7 +543,7 @@ func (z *Reader) Close() error
 Close releases the decoder's buffers. It does not close the source and always returns nil; reads after Close fail.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
@@ -552,7 +552,7 @@ func (z *Reader) Read(p []byte) (int, error)
 Read reads decompressed bytes into p. It returns io.EOF at the clean end of the last frame; NewReaderOptions lists the other errors, which are sticky.
 
 <a name="Reader.WriteTo"></a>
-### func \(\*Reader\) WriteTo
+### func (\*Reader) WriteTo
 
 ```go
 func (z *Reader) WriteTo(w io.Writer) (int64, error)
@@ -563,7 +563,7 @@ WriteTo writes the decompressed data to w without an intermediate buffer.
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions configures a decoder made by NewReaderOptions, DecodeOptions or NewSeekableReaderOptions. The zero value \(and a nil \*ReaderOptions\) decodes as NewReader and Decode do: a 128 MiB window limit and no dictionaries.
+ReaderOptions configures a decoder made by NewReaderOptions, DecodeOptions or NewSeekableReaderOptions. The zero value (and a nil \*ReaderOptions) decodes as NewReader and Decode do: a 128 MiB window limit and no dictionaries.
 
 The decoder reads the options once, when it is made, and does not modify them, so one ReaderOptions may be shared by any number of decoders and goroutines as long as nobody changes it meanwhile.
 
@@ -676,14 +676,14 @@ func main() {
 func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error)
 ```
 
-NewSeekableReaderOptions is NewSeekableReader with the window limit and dictionaries in opt; a nil opt is the zero ReaderOptions. It reads the seek table at once and fails if opt is invalid \(MaxWindow out of range\), with ErrSeekTable for a missing or malformed table, or with an error from ra.
+NewSeekableReaderOptions is NewSeekableReader with the window limit and dictionaries in opt; a nil opt is the zero ReaderOptions. It reads the seek table at once and fails if opt is invalid (MaxWindow out of range), with ErrSeekTable for a missing or malformed table, or with an error from ra.
 
-Frames are decoded on demand. Reading from one whose window exceeds opt.MaxWindow \(for a Single\_Segment frame, as NewSeekableWriter writes, its decompressed size\) fails with an error matching ErrWindowTooLarge. Other read errors are those NewReaderOptions lists, plus ErrChecksum for a seek\-table checksum mismatch.
+Frames are decoded on demand. Reading from one whose window exceeds opt.MaxWindow (for a Single\_Segment frame, as NewSeekableWriter writes, its decompressed size) fails with an error matching ErrWindowTooLarge. Other read errors are those NewReaderOptions lists, plus ErrChecksum for a seek\-table checksum mismatch.
 
 ra, opt.Dicts and its dictionaries are kept, not copied, for the reader's lifetime; opt itself is not. Calls are serialized, so ra is never read concurrently; Read and Seek share one position, so goroutines that both use it must agree on its order. Close releases the open frame decoder. The window limit bounds the memory that decoder keeps, not the size of what is read.
 
 <a name="SeekableReader.Close"></a>
-### func \(\*SeekableReader\) Close
+### func (\*SeekableReader) Close
 
 ```go
 func (z *SeekableReader) Close() error
@@ -692,7 +692,7 @@ func (z *SeekableReader) Close() error
 Close releases the open frame decoder. It does not close the source. The reader stays usable: a later read opens a decoder again.
 
 <a name="SeekableReader.Read"></a>
-### func \(\*SeekableReader\) Read
+### func (\*SeekableReader) Read
 
 ```go
 func (z *SeekableReader) Read(p []byte) (int, error)
@@ -701,16 +701,16 @@ func (z *SeekableReader) Read(p []byte) (int, error)
 Read reads uncompressed bytes from the current position, decoding frames as needed, and returns io.EOF at the end of the data.
 
 <a name="SeekableReader.ReadAt"></a>
-### func \(\*SeekableReader\) ReadAt
+### func (\*SeekableReader) ReadAt
 
 ```go
 func (z *SeekableReader) ReadAt(p []byte, off int64) (int, error)
 ```
 
-ReadAt reads len\(p\) uncompressed bytes from offset off, independent of the position Read and Seek use. It returns io.EOF if fewer bytes remain. ReadAt calls are serialized, so the source is never read concurrently, and the decoder of the frame read last is kept, so reading forward decodes each frame once; reading backward within a frame decodes it again from its start.
+ReadAt reads len(p) uncompressed bytes from offset off, independent of the position Read and Seek use. It returns io.EOF if fewer bytes remain. ReadAt calls are serialized, so the source is never read concurrently, and the decoder of the frame read last is kept, so reading forward decodes each frame once; reading backward within a frame decodes it again from its start.
 
 <a name="SeekableReader.Seek"></a>
-### func \(\*SeekableReader\) Seek
+### func (\*SeekableReader) Seek
 
 ```go
 func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
@@ -719,7 +719,7 @@ func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
 Seek sets the position for the next Read, in uncompressed bytes, as io.Seeker does. Seeking past the end is allowed; Read there returns io.EOF. Nothing is decoded until the next Read.
 
 <a name="SeekableReader.Segments"></a>
-### func \(\*SeekableReader\) Segments
+### func (\*SeekableReader) Segments
 
 ```go
 func (z *SeekableReader) Segments() int
@@ -728,7 +728,7 @@ func (z *SeekableReader) Segments() int
 Segments returns the number of non\-empty frames, the units that are decoded independently.
 
 <a name="SeekableReader.Size"></a>
-### func \(\*SeekableReader\) Size
+### func (\*SeekableReader) Size
 
 ```go
 func (z *SeekableReader) Size() int64
@@ -754,10 +754,10 @@ type SeekableWriter struct {
 func NewSeekableWriter(w io.Writer, frameSize int, opt *WriterOptions) (*SeekableWriter, error)
 ```
 
-NewSeekableWriter returns a SeekableWriter. frameSize is the uncompressed size of each frame, at most 1 GiB; smaller frames make random access cheaper and compression worse \(64 KiB to 1 MiB is typical\). opt may be nil.
+NewSeekableWriter returns a SeekableWriter. frameSize is the uncompressed size of each frame, at most 1 GiB; smaller frames make random access cheaper and compression worse (64 KiB to 1 MiB is typical). opt may be nil.
 
 <a name="SeekableWriter.Close"></a>
-### func \(\*SeekableWriter\) Close
+### func (\*SeekableWriter) Close
 
 ```go
 func (z *SeekableWriter) Close() error
@@ -766,7 +766,7 @@ func (z *SeekableWriter) Close() error
 Close writes the last frame and the seek table. It does not close the underlying writer.
 
 <a name="SeekableWriter.Write"></a>
-### func \(\*SeekableWriter\) Write
+### func (\*SeekableWriter) Write
 
 ```go
 func (z *SeekableWriter) Write(p []byte) (int, error)
@@ -795,7 +795,7 @@ func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
 NewWriter returns a Writer that compresses to w. Close it to finish the frame.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -804,7 +804,7 @@ func (z *Writer) Close() error
 Close finishes the frame. It does not close the underlying writer.
 
 <a name="Writer.Flush"></a>
-### func \(\*Writer\) Flush
+### func (\*Writer) Flush
 
 ```go
 func (z *Writer) Flush() error
@@ -813,7 +813,7 @@ func (z *Writer) Flush() error
 Flush compresses everything written so far and writes it out, so a reader can decode it before more data arrives.
 
 <a name="Writer.Reset"></a>
-### func \(\*Writer\) Reset
+### func (\*Writer) Reset
 
 ```go
 func (z *Writer) Reset(w io.Writer)
@@ -822,7 +822,7 @@ func (z *Writer) Reset(w io.Writer)
 Reset discards the Writer's state and starts a new frame written to w, with the same options.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)

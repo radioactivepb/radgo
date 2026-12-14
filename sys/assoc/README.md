@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/sys/assoc"
 ```
 
-Package assoc makes a program the handler of URL schemes \("deep links" such as example://open/42\) and file types, finds out which program handles them, and opens URLs and files with their handlers.
+Package assoc makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers.
 
-On Linux and the BSDs it follows the freedesktop.org specifications: a desktop entry in \~/.local/share/applications lists the types, a shared\-mime\-info package defines new file types by extension, and mimeapps.list records the user's defaults. On macOS the types are declared in the app bundle's Info.plist \(see app/pack\), and RegisterContext makes the bundle the default through Launch Services.
+On Linux and the BSDs it follows the freedesktop.org specifications: a desktop entry in \~/.local/share/applications lists the types, a shared\-mime\-info package defines new file types by extension, and mimeapps.list records the user's defaults. On macOS the types are declared in the app bundle's Info.plist (see app/pack), and RegisterContext makes the bundle the default through Launch Services.
 
 ```
 app := assoc.App{ID: "org.example.App", Name: "Example"}
@@ -21,13 +21,13 @@ err := assoc.RegisterContext(ctx, app, assoc.Types{
 })
 ```
 
-When the user follows an example:// link or opens an .ex file, the program starts with the URL or path as an argument on Linux \(Targets sorts them out, and app/instance hands them to a running instance\). On macOS they arrive as Apple events instead: see Receiver.
+When the user follows an example:// link or opens an .ex file, the program starts with the URL or path as an argument on Linux (Targets sorts them out, and app/instance hands them to a running instance). On macOS they arrive as Apple events instead: see Receiver.
 
-On Windows only Open works \(through the shell, as a double click in Explorer does\); RegisterContext, UnregisterContext, Default and IsDefault return ErrUnsupported there for now.
+On Windows only Open works (through the shell, as a double click in Explorer does); RegisterContext, UnregisterContext, Default and IsDefault return ErrUnsupported there for now.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -82,21 +82,21 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Default\(mime string\) \(string, error\)](<#Default>)
-- [func IsDefault\(app App, t Types\) \(bool, error\)](<#IsDefault>)
-- [func MIMEPackage\(types \[\]FileType\) \[\]byte](<#MIMEPackage>)
-- [func Open\(ctx context.Context, target string\) error](<#Open>)
-- [func Register\(app App, t Types\) error](<#Register>)
-- [func RegisterContext\(ctx context.Context, app App, t Types\) error](<#RegisterContext>)
-- [func Targets\(args \[\]string, dir string\) \(urls \[\]\*url.URL, files \[\]string\)](<#Targets>)
-- [func Unregister\(app App\) error](<#Unregister>)
-- [func UnregisterContext\(ctx context.Context, app App\) error](<#UnregisterContext>)
+- [func Default(mime string) (string, error)](<#Default>)
+- [func IsDefault(app App, t Types) (bool, error)](<#IsDefault>)
+- [func MIMEPackage(types []FileType) []byte](<#MIMEPackage>)
+- [func Open(ctx context.Context, target string) error](<#Open>)
+- [func Register(app App, t Types) error](<#Register>)
+- [func RegisterContext(ctx context.Context, app App, t Types) error](<#RegisterContext>)
+- [func Targets(args []string, dir string) (urls []\*url.URL, files []string)](<#Targets>)
+- [func Unregister(app App) error](<#Unregister>)
+- [func UnregisterContext(ctx context.Context, app App) error](<#UnregisterContext>)
 - [type App](<#App>)
 - [type FileType](<#FileType>)
 - [type Receiver](<#Receiver>)
-  - [func NewReceiver\(\) \(\*Receiver, error\)](<#NewReceiver>)
-  - [func \(\*Receiver\) Close\(\) error](<#Receiver.Close>)
-  - [func \(\*Receiver\) Poll\(\) \(urls, files \[\]string\)](<#Receiver.Poll>)
+  - [func NewReceiver() (\*Receiver, error)](<#NewReceiver>)
+  - [func (\*Receiver) Close() error](<#Receiver.Close>)
+  - [func (\*Receiver) Poll() (urls, files []string)](<#Receiver.Poll>)
 - [type Types](<#Types>)
 
 
@@ -118,7 +118,7 @@ var (
 func Default(mime string) (string, error)
 ```
 
-Default returns the desktop file name \(or bundle identifier on macOS\) of the default handler for a MIME type or "x\-scheme\-handler/\<scheme\>", or "" if there is none. On Linux it follows the mimeapps.list lookup order and skips handlers that aren't installed.
+Default returns the desktop file name (or bundle identifier on macOS) of the default handler for a MIME type or "x\-scheme\-handler/\<scheme\>", or "" if there is none. On Linux it follows the mimeapps.list lookup order and skips handlers that aren't installed.
 
 <a name="IsDefault"></a>
 ## func IsDefault
@@ -154,7 +154,7 @@ Open opens a URL or file with its default handler: through the XDG desktop porta
 func Register(app App, t Types) error
 ```
 
-Register is RegisterContext with context.Background\(\): on Linux each cache\-refresh tool is bounded only by its own 20 second cap.
+Register is RegisterContext with context.Background(): on Linux each cache\-refresh tool is bounded only by its own 20 second cap.
 
 Deprecated: use RegisterContext.
 
@@ -165,11 +165,11 @@ Deprecated: use RegisterContext.
 func RegisterContext(ctx context.Context, app App, t Types) error
 ```
 
-RegisterContext makes the program the default handler of the types. On Linux it writes \(or updates\) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed.
+RegisterContext makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed.
 
 The ID must be usable as a file name, schemes must follow RFC 3986 and MIME types be type/subtype: anything else is refused before a file is written.
 
-ctx bounds the cache refresh, which runs update\-desktop\-database and update\-mime\-database \(each also capped at 20 seconds\). If ctx ends, the tools are stopped and the error wraps ctx.Err\(\); the files written before that stay in place, and desktops pick them up on their own.
+ctx bounds the cache refresh, which runs update\-desktop\-database and update\-mime\-database (each also capped at 20 seconds). If ctx ends, the tools are stopped and the error wraps ctx.Err(); the files written before that stay in place, and desktops pick them up on their own.
 
 <a name="Targets"></a>
 ## func Targets
@@ -178,7 +178,7 @@ ctx bounds the cache refresh, which runs update\-desktop\-database and update\-m
 func Targets(args []string, dir string) (urls []*url.URL, files []string)
 ```
 
-Targets sorts command\-line arguments into URLs \(with a scheme other than file\) and file paths \(made absolute against dir; file: URLs are converted to paths\). Arguments starting with "\-" are skipped.
+Targets sorts command\-line arguments into URLs (with a scheme other than file) and file paths (made absolute against dir; file: URLs are converted to paths). Arguments starting with "\-" are skipped.
 
 <a name="Unregister"></a>
 ## func Unregister
@@ -187,7 +187,7 @@ Targets sorts command\-line arguments into URLs \(with a scheme other than file\
 func Unregister(app App) error
 ```
 
-Unregister is UnregisterContext with context.Background\(\).
+Unregister is UnregisterContext with context.Background().
 
 Deprecated: use UnregisterContext.
 
@@ -247,7 +247,7 @@ type FileType struct {
 <a name="Receiver"></a>
 ## type Receiver
 
-Receiver collects URLs and files macOS sends as Apple events. On other systems they arrive as command\-line arguments \(see Targets\), and the Receiver never has any.
+Receiver collects URLs and files macOS sends as Apple events. On other systems they arrive as command\-line arguments (see Targets), and the Receiver never has any.
 
 ```go
 type Receiver struct{}
@@ -263,7 +263,7 @@ func NewReceiver() (*Receiver, error)
 NewReceiver returns a Receiver.
 
 <a name="Receiver.Close"></a>
-### func \(\*Receiver\) Close
+### func (\*Receiver) Close
 
 ```go
 func (*Receiver) Close() error
@@ -272,7 +272,7 @@ func (*Receiver) Close() error
 Close does nothing outside macOS.
 
 <a name="Receiver.Poll"></a>
-### func \(\*Receiver\) Poll
+### func (\*Receiver) Poll
 
 ```go
 func (*Receiver) Poll() (urls, files []string)

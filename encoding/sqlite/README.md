@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/encoding/sqlite"
 
 Package sqlite reads SQLite database files without SQLite.
 
-It is a read\-only walker over the file format described at https://sqlite.org/fileformat2.html: the database header, the B\-trees of tables and indexes, records, overflow pages, the schema, text encodings \(UTF\-8, UTF\-16LE, UTF\-16BE\) and write\-ahead logs. It is not a SQL engine; there are no queries, only table and index scans and rowid lookups.
+It is a read\-only walker over the file format described at https://sqlite.org/fileformat2.html: the database header, the B\-trees of tables and indexes, records, overflow pages, the schema, text encodings (UTF\-8, UTF\-16LE, UTF\-16BE) and write\-ahead logs. It is not a SQL engine; there are no queries, only table and index scans and rowid lookups.
 
 ```
 db, err := sqlite.OpenFile("app.db", nil)
@@ -21,25 +21,25 @@ for row, err := range t.Rows() {
 }
 ```
 
-Values are nil \(NULL\), int64, float64, string or \[\]byte. Text is converted to UTF\-8 when the database stores UTF\-16; text holding invalid UTF\-8 is returned as stored.
+Values are nil (NULL), int64, float64, string or []byte. Text is converted to UTF\-8 when the database stores UTF\-16; text holding invalid UTF\-8 is returned as stored.
 
 ### What it does not do
 
 - Generated columns declared VIRTUAL are not stored in the file and read as nil; STORED ones are read.
-- A column added with ALTER TABLE ... ADD COLUMN reads as its DEFAULT when the row predates the column, for literal defaults \(numbers, strings, NULL, TRUE, FALSE, parenthesised literals\); any other default expression reads as nil.
+- A column added with ALTER TABLE ... ADD COLUMN reads as its DEFAULT when the row predates the column, for literal defaults (numbers, strings, NULL, TRUE, FALSE, parenthesised literals); any other default expression reads as nil.
 - Get by rowid works on ordinary tables only. WITHOUT ROWID tables can be scanned, but looking a key up would need SQLite's collation rules.
-- Virtual tables have no B\-tree of their own; their shadow tables \(FTS content, R\-tree nodes and the like\) are ordinary tables and can be read.
-- Encrypted databases \(SQLCipher, SEE\) are not supported.
+- Virtual tables have no B\-tree of their own; their shadow tables (FTS content, R\-tree nodes and the like) are ordinary tables and can be read.
+- Encrypted databases (SQLCipher, SEE) are not supported.
 
 ### Hostile files
 
-A corrupt or malicious file produces an error, never a panic or an unbounded allocation: page numbers, cell offsets, payload sizes, record headers and overflow chains are all checked against the file, a B\-tree page may be visited once per scan \(cycles and shared subtrees are errors\), and the tree depth is bounded.
+A corrupt or malicious file produces an error, never a panic or an unbounded allocation: page numbers, cell offsets, payload sizes, record headers and overflow chains are all checked against the file, a B\-tree page may be visited once per scan (cycles and shared subtrees are errors), and the tree depth is bounded.
 
 A DB is safe for concurrent use.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -103,30 +103,30 @@ true Ideas
 - [Variables](<#variables>)
 - [type Column](<#Column>)
 - [type DB](<#DB>)
-  - [func Open\(r io.ReaderAt, size int64, o \*Options\) \(\*DB, error\)](<#Open>)
-  - [func OpenFile\(path string, o \*Options\) \(\*DB, error\)](<#OpenFile>)
-  - [func \(db \*DB\) Close\(\) error](<#DB.Close>)
-  - [func \(db \*DB\) Index\(name string\) \(\*Index, error\)](<#DB.Index>)
-  - [func \(db \*DB\) Indexes\(table string\) \[\]\*Index](<#DB.Indexes>)
-  - [func \(db \*DB\) Info\(\) Info](<#DB.Info>)
-  - [func \(db \*DB\) Schema\(\) \[\]SchemaEntry](<#DB.Schema>)
-  - [func \(db \*DB\) Table\(name string\) \(\*Table, error\)](<#DB.Table>)
-  - [func \(db \*DB\) Tables\(\) \[\]string](<#DB.Tables>)
+  - [func Open(r io.ReaderAt, size int64, o \*Options) (\*DB, error)](<#Open>)
+  - [func OpenFile(path string, o \*Options) (\*DB, error)](<#OpenFile>)
+  - [func (db \*DB) Close() error](<#DB.Close>)
+  - [func (db \*DB) Index(name string) (\*Index, error)](<#DB.Index>)
+  - [func (db \*DB) Indexes(table string) []\*Index](<#DB.Indexes>)
+  - [func (db \*DB) Info() Info](<#DB.Info>)
+  - [func (db \*DB) Schema() []SchemaEntry](<#DB.Schema>)
+  - [func (db \*DB) Table(name string) (\*Table, error)](<#DB.Table>)
+  - [func (db \*DB) Tables() []string](<#DB.Tables>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
-  - [func \(e \*Error\) Unwrap\(\) error](<#Error.Unwrap>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
+  - [func (e \*Error) Unwrap() error](<#Error.Unwrap>)
 - [type Index](<#Index>)
-  - [func \(ix \*Index\) Scan\(fn func\(entry \[\]any\) bool\) error](<#Index.Scan>)
+  - [func (ix \*Index) Scan(fn func(entry []any) bool) error](<#Index.Scan>)
 - [type Info](<#Info>)
 - [type Options](<#Options>)
 - [type Row](<#Row>)
 - [type SchemaEntry](<#SchemaEntry>)
 - [type Table](<#Table>)
-  - [func \(t \*Table\) Column\(name string\) int](<#Table.Column>)
-  - [func \(t \*Table\) Count\(\) \(int64, error\)](<#Table.Count>)
-  - [func \(t \*Table\) Get\(rowid int64\) \(Row, bool, error\)](<#Table.Get>)
-  - [func \(t \*Table\) Rows\(\) iter.Seq2\[Row, error\]](<#Table.Rows>)
-  - [func \(t \*Table\) Scan\(fn func\(Row\) bool\) error](<#Table.Scan>)
+  - [func (t \*Table) Column(name string) int](<#Table.Column>)
+  - [func (t \*Table) Count() (int64, error)](<#Table.Count>)
+  - [func (t \*Table) Get(rowid int64) (Row, bool, error)](<#Table.Get>)
+  - [func (t \*Table) Rows() iter.Seq2[Row, error]](<#Table.Rows>)
+  - [func (t \*Table) Scan(fn func(Row) bool) error](<#Table.Scan>)
 
 
 ## Constants
@@ -263,16 +263,16 @@ func OpenFile(path string, o *Options) (*DB, error)
 OpenFile opens the database at path. Unless o.WAL is set, it also reads path\+"\-wal" if that file exists and is not empty. A nil o means the defaults, as for Open; a WAL set without a positive WALSize is an error. Close the DB to release the files.
 
 <a name="DB.Close"></a>
-### func \(\*DB\) Close
+### func (\*DB) Close
 
 ```go
 func (db *DB) Close() error
 ```
 
-Close releases the files opened by OpenFile \(the database and its \-wal file\); for Open it does nothing.
+Close releases the files opened by OpenFile (the database and its \-wal file); for Open it does nothing.
 
 <a name="DB.Index"></a>
-### func \(\*DB\) Index
+### func (\*DB) Index
 
 ```go
 func (db *DB) Index(name string) (*Index, error)
@@ -281,7 +281,7 @@ func (db *DB) Index(name string) (*Index, error)
 Index returns the named index.
 
 <a name="DB.Indexes"></a>
-### func \(\*DB\) Indexes
+### func (\*DB) Indexes
 
 ```go
 func (db *DB) Indexes(table string) []*Index
@@ -290,7 +290,7 @@ func (db *DB) Indexes(table string) []*Index
 Indexes returns the indexes of a table, in schema order.
 
 <a name="DB.Info"></a>
-### func \(\*DB\) Info
+### func (\*DB) Info
 
 ```go
 func (db *DB) Info() Info
@@ -299,7 +299,7 @@ func (db *DB) Info() Info
 Info returns the database header fields.
 
 <a name="DB.Schema"></a>
-### func \(\*DB\) Schema
+### func (\*DB) Schema
 
 ```go
 func (db *DB) Schema() []SchemaEntry
@@ -308,16 +308,16 @@ func (db *DB) Schema() []SchemaEntry
 Schema returns the contents of sqlite\_schema.
 
 <a name="DB.Table"></a>
-### func \(\*DB\) Table
+### func (\*DB) Table
 
 ```go
 func (db *DB) Table(name string) (*Table, error)
 ```
 
-Table returns the named table \(case\-insensitively\). "sqlite\_schema" and "sqlite\_master" name the schema table.
+Table returns the named table (case\-insensitively). "sqlite\_schema" and "sqlite\_master" name the schema table.
 
 <a name="DB.Tables"></a>
-### func \(\*DB\) Tables
+### func (\*DB) Tables
 
 ```go
 func (db *DB) Tables() []string
@@ -335,7 +335,7 @@ type Error struct{ Msg string }
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -344,13 +344,13 @@ func (e *Error) Error() string
 Error returns the error message.
 
 <a name="Error.Unwrap"></a>
-### func \(\*Error\) Unwrap
+### func (\*Error) Unwrap
 
 ```go
 func (e *Error) Unwrap() error
 ```
 
-Unwrap returns ErrFormat, so errors.Is\(err, ErrFormat\) holds for every \*Error.
+Unwrap returns ErrFormat, so errors.Is(err, ErrFormat) holds for every \*Error.
 
 <a name="Index"></a>
 ## type Index
@@ -372,7 +372,7 @@ type Index struct {
 ```
 
 <a name="Index.Scan"></a>
-### func \(\*Index\) Scan
+### func (\*Index) Scan
 
 ```go
 func (ix *Index) Scan(fn func(entry []any) bool) error
@@ -472,16 +472,16 @@ type Table struct {
 ```
 
 <a name="Table.Column"></a>
-### func \(\*Table\) Column
+### func (\*Table) Column
 
 ```go
 func (t *Table) Column(name string) int
 ```
 
-Column returns the position of the named column \(case\-insensitively\), or \-1.
+Column returns the position of the named column (case\-insensitively), or \-1.
 
 <a name="Table.Count"></a>
-### func \(\*Table\) Count
+### func (\*Table) Count
 
 ```go
 func (t *Table) Count() (int64, error)
@@ -490,7 +490,7 @@ func (t *Table) Count() (int64, error)
 Count returns the number of rows.
 
 <a name="Table.Get"></a>
-### func \(\*Table\) Get
+### func (\*Table) Get
 
 ```go
 func (t *Table) Get(rowid int64) (Row, bool, error)
@@ -499,7 +499,7 @@ func (t *Table) Get(rowid int64) (Row, bool, error)
 Get returns the row with the given rowid. It reports false when there is none. WITHOUT ROWID tables are not supported.
 
 <a name="Table.Rows"></a>
-### func \(\*Table\) Rows
+### func (\*Table) Rows
 
 ```go
 func (t *Table) Rows() iter.Seq2[Row, error]
@@ -508,12 +508,12 @@ func (t *Table) Rows() iter.Seq2[Row, error]
 Rows iterates over the rows. A non\-nil error ends the iteration.
 
 <a name="Table.Scan"></a>
-### func \(\*Table\) Scan
+### func (\*Table) Scan
 
 ```go
 func (t *Table) Scan(fn func(Row) bool) error
 ```
 
-Scan calls fn for each row in rowid order \(primary key order for WITHOUT ROWID tables\) until it returns false.
+Scan calls fn for each row in rowid order (primary key order for WITHOUT ROWID tables) until it returns false.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

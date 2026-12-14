@@ -6,47 +6,47 @@
 import "git.radon.win/radon/radlib-go/web/css/media"
 ```
 
-Package media parses, evaluates and serializes CSS media queries \(Media Queries Level 4, with the Level 5 features\), as used by @media, @import, \<link media\>, \<source media\> and matchMedia\(\).
+Package media parses, evaluates and serializes CSS media queries (Media Queries Level 4, with the Level 5 features), as used by @media, @import, \<link media\>, \<source media\> and matchMedia().
 
 [Parse](<#Parse>) never fails: as in browsers, each query that does not parse becomes "not all" and the rest of the list still works. The result is a plain tree of [Query](<#Query>), [Condition](<#Condition>) and [Feature](<#Feature>) values that String serializes the way CSSOM's mediaText does.
 
-Evaluation takes an [Env](<#Env>) describing the viewport, the device and the user's preferences; [Screen](<#Screen>) gives a typical desktop window. Range syntax \("400px \< width \<= 800px"\), min\-/max\- prefixes, calc\(\) and relative units in values, and three\-valued logic for unknown features all follow the specification. \[Env.Custom\] lets an application answer features of its own, or override built\-in ones.
+Evaluation takes an [Env](<#Env>) describing the viewport, the device and the user's preferences; [Screen](<#Screen>) gives a typical desktop window. Range syntax ("400px \< width \<= 800px"), min\-/max\- prefixes, calc() and relative units in values, and three\-valued logic for unknown features all follow the specification. [Env.Custom] lets an application answer features of its own, or override built\-in ones.
 
 ```
 l := media.Parse("screen and (min-width: 40em), print")
 if l.Match(media.Screen(1280, 800)) { ... }
 ```
 
-The results were checked against matchMedia\(\) in Chrome 158 \(testdata/chrome.sh\). Chrome differs in a few places where this package follows the specification: negative values such as \(resolution: \-300dpi\) are valid and false rather than unknown. Features Chrome does not implement \(scan, inverted\-colors, prefers\-reduced\-transparency, prefers\-reduced\-data, video\-dynamic\-range, environment\-blending, nav\-controls\) are supported here.
+The results were checked against matchMedia() in Chrome 158 (testdata/chrome.sh). Chrome differs in a few places where this package follows the specification: negative values such as (resolution: \-300dpi) are valid and false rather than unknown. Features Chrome does not implement (scan, inverted\-colors, prefers\-reduced\-transparency, prefers\-reduced\-data, video\-dynamic\-range, environment\-blending, nav\-controls) are supported here.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [type CondKind](<#CondKind>)
 - [type Condition](<#Condition>)
-  - [func \(c \*Condition\) Eval\(env \*Env\) Truth](<#Condition.Eval>)
-  - [func \(c \*Condition\) String\(\) string](<#Condition.String>)
+  - [func (c \*Condition) Eval(env \*Env) Truth](<#Condition.Eval>)
+  - [func (c \*Condition) String() string](<#Condition.String>)
 - [type Env](<#Env>)
-  - [func Screen\(width, height float64\) \*Env](<#Screen>)
+  - [func Screen(width, height float64) \*Env](<#Screen>)
 - [type Feature](<#Feature>)
-  - [func \(f \*Feature\) String\(\) string](<#Feature.String>)
+  - [func (f \*Feature) String() string](<#Feature.String>)
 - [type FeatureForm](<#FeatureForm>)
 - [type List](<#List>)
-  - [func Parse\(s string\) List](<#Parse>)
-  - [func ParseValues\(vs \[\]css.Value\) List](<#ParseValues>)
-  - [func \(l List\) Match\(env \*Env\) bool](<#List.Match>)
-  - [func \(l List\) String\(\) string](<#List.String>)
+  - [func Parse(s string) List](<#Parse>)
+  - [func ParseValues(vs []css.Value) List](<#ParseValues>)
+  - [func (l List) Match(env \*Env) bool](<#List.Match>)
+  - [func (l List) String() string](<#List.String>)
 - [type Op](<#Op>)
-  - [func \(o Op\) String\(\) string](<#Op.String>)
+  - [func (o Op) String() string](<#Op.String>)
 - [type Query](<#Query>)
-  - [func \(q \*Query\) Match\(env \*Env\) bool](<#Query.Match>)
-  - [func \(q \*Query\) String\(\) string](<#Query.String>)
+  - [func (q \*Query) Match(env \*Env) bool](<#Query.Match>)
+  - [func (q \*Query) String() string](<#Query.String>)
 - [type Truth](<#Truth>)
 - [type Value](<#Value>)
-  - [func \(v \*Value\) String\(\) string](<#Value.String>)
+  - [func (v \*Value) String() string](<#Value.String>)
 - [type ValueKind](<#ValueKind>)
 
 
@@ -92,7 +92,7 @@ type Condition struct {
 ```
 
 <a name="Condition.Eval"></a>
-### func \(\*Condition\) Eval
+### func (\*Condition) Eval
 
 ```go
 func (c *Condition) Eval(env *Env) Truth
@@ -101,7 +101,7 @@ func (c *Condition) Eval(env *Env) Truth
 Eval evaluates the condition against env.
 
 <a name="Condition.String"></a>
-### func \(\*Condition\) String
+### func (\*Condition) String
 
 ```go
 func (c *Condition) String() string
@@ -112,7 +112,7 @@ String serializes the condition.
 <a name="Env"></a>
 ## type Env
 
-Env describes the device and user preferences that media queries test. Numeric fields are taken literally \(a zero Color means a monochrome or colorless device\); string fields left empty take the usual default given in their comment. [Screen](<#Screen>) returns a typical desktop setup.
+Env describes the device and user preferences that media queries test. Numeric fields are taken literally (a zero Color means a monochrome or colorless device); string fields left empty take the usual default given in their comment. [Screen](<#Screen>) returns a typical desktop setup.
 
 ```go
 type Env struct {
@@ -231,7 +231,7 @@ Screen returns the environment of a typical desktop browser window of the given 
 <a name="Feature"></a>
 ## type Feature
 
-A Feature is a media feature test, such as \(min\-width: 40em\) or \(400px \< width \<= 800px\).
+A Feature is a media feature test, such as (min\-width: 40em) or (400px \< width \<= 800px).
 
 ```go
 type Feature struct {
@@ -249,7 +249,7 @@ type Feature struct {
 ```
 
 <a name="Feature.String"></a>
-### func \(\*Feature\) String
+### func (\*Feature) String
 
 ```go
 func (f *Feature) String() string
@@ -279,7 +279,7 @@ const (
 <a name="List"></a>
 ## type List
 
-A List is a media query list: "screen and \(min\-width: 40em\), print". It matches when any of its queries does, and an empty list matches everything.
+A List is a media query list: "screen and (min\-width: 40em), print". It matches when any of its queries does, and an empty list matches everything.
 
 ```go
 type List []*Query
@@ -292,7 +292,7 @@ type List []*Query
 func Parse(s string) List
 ```
 
-Parse parses a media query list from text, as found in @media, \<link media\> or matchMedia\(\). Queries that do not parse become "not all" without affecting the others, so Parse never fails.
+Parse parses a media query list from text, as found in @media, \<link media\> or matchMedia(). Queries that do not parse become "not all" without affecting the others, so Parse never fails.
 
 <details><summary>Example</summary>
 <p>
@@ -337,7 +337,7 @@ func ParseValues(vs []css.Value) List
 ParseValues parses a media query list from component values, such as an @media rule's prelude.
 
 <a name="List.Match"></a>
-### func \(List\) Match
+### func (List) Match
 
 ```go
 func (l List) Match(env *Env) bool
@@ -346,13 +346,13 @@ func (l List) Match(env *Env) bool
 Match reports whether the list matches env. An empty list matches.
 
 <a name="List.String"></a>
-### func \(List\) String
+### func (List) String
 
 ```go
 func (l List) String() string
 ```
 
-String serializes the list as CSSOM does \(MediaList.mediaText\).
+String serializes the list as CSSOM does (MediaList.mediaText).
 
 <a name="Op"></a>
 ## type Op
@@ -377,7 +377,7 @@ const (
 ```
 
 <a name="Op.String"></a>
-### func \(Op\) String
+### func (Op) String
 
 ```go
 func (o Op) String() string
@@ -408,7 +408,7 @@ type Query struct {
 ```
 
 <a name="Query.Match"></a>
-### func \(\*Query\) Match
+### func (\*Query) Match
 
 ```go
 func (q *Query) Match(env *Env) bool
@@ -417,7 +417,7 @@ func (q *Query) Match(env *Env) bool
 Match reports whether the query matches env. Conditions that evaluate to unknown count as false.
 
 <a name="Query.String"></a>
-### func \(\*Query\) String
+### func (\*Query) String
 
 ```go
 func (q *Query) String() string
@@ -465,7 +465,7 @@ type Value struct {
 ```
 
 <a name="Value.String"></a>
-### func \(\*Value\) String
+### func (\*Value) String
 
 ```go
 func (v *Value) String() string

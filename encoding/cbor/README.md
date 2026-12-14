@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/encoding/cbor"
 ```
 
-Package cbor implements CBOR, the Concise Binary Object Representation \(RFC 8949\), with the same Marshal/Unmarshal shape as encoding/json.
+Package cbor implements CBOR, the Concise Binary Object Representation (RFC 8949), with the same Marshal/Unmarshal shape as encoding/json.
 
 Struct fields use \`cbor\` tags, falling back to \`json\` tags:
 
@@ -20,7 +20,7 @@ type Key struct {
 
 A struct with a blank field tagged \`cbor:",toarray"\` is encoded as an array of its fields in order.
 
-Encoding is deterministic by default \(RFC 8949 section 4.2.1\): integers, lengths and floats use their shortest form, and map keys are sorted by their encoded bytes. Decoding accepts any well\-formed CBOR, including indefinite\-length items, rejects duplicate map keys and invalid UTF\-8, and bounds nesting depth and container sizes.
+Encoding is deterministic by default (RFC 8949 section 4.2.1): integers, lengths and floats use their shortest form, and map keys are sorted by their encoded bytes. Decoding accepts any well\-formed CBOR, including indefinite\-length items, rejects duplicate map keys and invalid UTF\-8, and bounds nesting depth and container sizes.
 
 Go values map to CBOR like this:
 
@@ -40,11 +40,11 @@ RawMessage                 copied as is
 Simple, Undefined          simple values
 ```
 
-Decoding into an interface\{\} gives bool, uint64 \(non\-negative integers\), int64 \(negative integers\), \*big.Int \(integers beyond 64 bits\), float64, string, \[\]byte, \[\]any, map\[any\]any, Tag, Simple, nil, Undefined and time.Time \(for tags 0 and 1\). As map keys there, byte strings become ByteString; array and map keys are refused with a \*SyntaxError. When decoding into a Go map, a key whose decoded value cannot be a Go map key \(such as a byte string, or a Tag holding one, for map\[any\]any\) is refused the same way.
+Decoding into an interface\{\} gives bool, uint64 (non\-negative integers), int64 (negative integers), \*big.Int (integers beyond 64 bits), float64, string, []byte, []any, map[any]any, Tag, Simple, nil, Undefined and time.Time (for tags 0 and 1). As map keys there, byte strings become ByteString; array and map keys are refused with a \*SyntaxError. When decoding into a Go map, a key whose decoded value cannot be a Go map key (such as a byte string, or a Tag holding one, for map[any]any) is refused the same way.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -133,36 +133,36 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Diagnose\(data \[\]byte\) \(string, error\)](<#Diagnose>)
-- [func Marshal\(v any\) \(\[\]byte, error\)](<#Marshal>)
-- [func Unmarshal\(data \[\]byte, v any\) error](<#Unmarshal>)
-- [func Valid\(data \[\]byte\) bool](<#Valid>)
+- [func Diagnose(data []byte) (string, error)](<#Diagnose>)
+- [func Marshal(v any) ([]byte, error)](<#Marshal>)
+- [func Unmarshal(data []byte, v any) error](<#Unmarshal>)
+- [func Valid(data []byte) bool](<#Valid>)
 - [type ByteString](<#ByteString>)
 - [type DecOptions](<#DecOptions>)
-  - [func \(o DecOptions\) Unmarshal\(data \[\]byte, v any\) error](<#DecOptions.Unmarshal>)
-  - [func \(o DecOptions\) UnmarshalFirst\(data \[\]byte, v any\) \(rest \[\]byte, err error\)](<#DecOptions.UnmarshalFirst>)
+  - [func (o DecOptions) Unmarshal(data []byte, v any) error](<#DecOptions.Unmarshal>)
+  - [func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error)](<#DecOptions.UnmarshalFirst>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder\(r io.Reader\) \*Decoder](<#NewDecoder>)
-  - [func \(dec \*Decoder\) Decode\(v any\) error](<#Decoder.Decode>)
-  - [func \(dec \*Decoder\) SetOptions\(o DecOptions\)](<#Decoder.SetOptions>)
+  - [func NewDecoder(r io.Reader) \*Decoder](<#NewDecoder>)
+  - [func (dec \*Decoder) Decode(v any) error](<#Decoder.Decode>)
+  - [func (dec \*Decoder) SetOptions(o DecOptions)](<#Decoder.SetOptions>)
 - [type EncOptions](<#EncOptions>)
-  - [func \(o EncOptions\) Marshal\(v any\) \(\[\]byte, error\)](<#EncOptions.Marshal>)
+  - [func (o EncOptions) Marshal(v any) ([]byte, error)](<#EncOptions.Marshal>)
 - [type Encoder](<#Encoder>)
-  - [func NewEncoder\(w io.Writer\) \*Encoder](<#NewEncoder>)
-  - [func \(enc \*Encoder\) Encode\(v any\) error](<#Encoder.Encode>)
-  - [func \(enc \*Encoder\) SetOptions\(o EncOptions\)](<#Encoder.SetOptions>)
+  - [func NewEncoder(w io.Writer) \*Encoder](<#NewEncoder>)
+  - [func (enc \*Encoder) Encode(v any) error](<#Encoder.Encode>)
+  - [func (enc \*Encoder) SetOptions(o EncOptions)](<#Encoder.SetOptions>)
 - [type Marshaler](<#Marshaler>)
 - [type RawMessage](<#RawMessage>)
-  - [func \(m RawMessage\) MarshalCBOR\(\) \(\[\]byte, error\)](<#RawMessage.MarshalCBOR>)
-  - [func \(m \*RawMessage\) UnmarshalCBOR\(data \[\]byte\) error](<#RawMessage.UnmarshalCBOR>)
+  - [func (m RawMessage) MarshalCBOR() ([]byte, error)](<#RawMessage.MarshalCBOR>)
+  - [func (m \*RawMessage) UnmarshalCBOR(data []byte) error](<#RawMessage.UnmarshalCBOR>)
 - [type RawTag](<#RawTag>)
 - [type Simple](<#Simple>)
 - [type SyntaxError](<#SyntaxError>)
-  - [func \(e \*SyntaxError\) Error\(\) string](<#SyntaxError.Error>)
+  - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 - [type Tag](<#Tag>)
 - [type Undefined](<#Undefined>)
 - [type UnmarshalTypeError](<#UnmarshalTypeError>)
-  - [func \(e \*UnmarshalTypeError\) Error\(\) string](<#UnmarshalTypeError.Error>)
+  - [func (e \*UnmarshalTypeError) Error() string](<#UnmarshalTypeError.Error>)
 - [type Unmarshaler](<#Unmarshaler>)
 
 
@@ -181,7 +181,7 @@ var ErrUnexpectedEnd = errors.New("cbor: unexpected end of data")
 func Diagnose(data []byte) (string, error)
 ```
 
-Diagnose returns the diagnostic notation \(RFC 8949 section 8\) of one CBOR data item, for logs and debugging.
+Diagnose returns the diagnostic notation (RFC 8949 section 8) of one CBOR data item, for logs and debugging.
 
 <a name="Marshal"></a>
 ## func Marshal
@@ -213,7 +213,7 @@ Valid reports whether data is exactly one well\-formed CBOR data item.
 <a name="ByteString"></a>
 ## type ByteString
 
-ByteString is a byte string used as a map key when decoding into map\[any\]any \(Go maps cannot have \[\]byte keys\). It encodes as a byte string.
+ByteString is a byte string used as a map key when decoding into map[any]any (Go maps cannot have []byte keys). It encodes as a byte string.
 
 ```go
 type ByteString string
@@ -246,7 +246,7 @@ type DecOptions struct {
 ```
 
 <a name="DecOptions.Unmarshal"></a>
-### func \(DecOptions\) Unmarshal
+### func (DecOptions) Unmarshal
 
 ```go
 func (o DecOptions) Unmarshal(data []byte, v any) error
@@ -255,7 +255,7 @@ func (o DecOptions) Unmarshal(data []byte, v any) error
 Unmarshal decodes exactly one CBOR data item from data into v.
 
 <a name="DecOptions.UnmarshalFirst"></a>
-### func \(DecOptions\) UnmarshalFirst
+### func (DecOptions) UnmarshalFirst
 
 ```go
 func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error)
@@ -290,7 +290,7 @@ func NewDecoder(r io.Reader) *Decoder
 NewDecoder returns a decoder reading from r.
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (dec *Decoder) Decode(v any) error
@@ -299,7 +299,7 @@ func (dec *Decoder) Decode(v any) error
 Decode reads the next data item into v. It returns io.EOF at a clean end of stream.
 
 <a name="Decoder.SetOptions"></a>
-### func \(\*Decoder\) SetOptions
+### func (\*Decoder) SetOptions
 
 ```go
 func (dec *Decoder) SetOptions(o DecOptions)
@@ -328,7 +328,7 @@ type EncOptions struct {
 ```
 
 <a name="EncOptions.Marshal"></a>
-### func \(EncOptions\) Marshal
+### func (EncOptions) Marshal
 
 ```go
 func (o EncOptions) Marshal(v any) ([]byte, error)
@@ -357,7 +357,7 @@ func NewEncoder(w io.Writer) *Encoder
 NewEncoder returns an encoder writing to w.
 
 <a name="Encoder.Encode"></a>
-### func \(\*Encoder\) Encode
+### func (\*Encoder) Encode
 
 ```go
 func (enc *Encoder) Encode(v any) error
@@ -366,7 +366,7 @@ func (enc *Encoder) Encode(v any) error
 Encode writes the encoding of v.
 
 <a name="Encoder.SetOptions"></a>
-### func \(\*Encoder\) SetOptions
+### func (\*Encoder) SetOptions
 
 ```go
 func (enc *Encoder) SetOptions(o EncOptions)
@@ -395,7 +395,7 @@ type RawMessage []byte
 ```
 
 <a name="RawMessage.MarshalCBOR"></a>
-### func \(RawMessage\) MarshalCBOR
+### func (RawMessage) MarshalCBOR
 
 ```go
 func (m RawMessage) MarshalCBOR() ([]byte, error)
@@ -404,7 +404,7 @@ func (m RawMessage) MarshalCBOR() ([]byte, error)
 MarshalCBOR returns m.
 
 <a name="RawMessage.UnmarshalCBOR"></a>
-### func \(\*RawMessage\) UnmarshalCBOR
+### func (\*RawMessage) UnmarshalCBOR
 
 ```go
 func (m *RawMessage) UnmarshalCBOR(data []byte) error
@@ -446,7 +446,7 @@ type SyntaxError struct {
 ```
 
 <a name="SyntaxError.Error"></a>
-### func \(\*SyntaxError\) Error
+### func (\*SyntaxError) Error
 
 ```go
 func (e *SyntaxError) Error() string
@@ -489,7 +489,7 @@ type UnmarshalTypeError struct {
 ```
 
 <a name="UnmarshalTypeError.Error"></a>
-### func \(\*UnmarshalTypeError\) Error
+### func (\*UnmarshalTypeError) Error
 
 ```go
 func (e *UnmarshalTypeError) Error() string

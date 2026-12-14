@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/net/srtp"
 ```
 
-Package srtp implements the Secure Real\-time Transport Protocol \(RFC 3711\) and its AES\-GCM mode \(RFC 7714\) for RTP and RTCP: the AES\_CM\_128\_HMAC\_SHA1\_80, AES\_CM\_128\_HMAC\_SHA1\_32, AEAD\_AES\_128\_GCM and AEAD\_AES\_256\_GCM protection profiles used by WebRTC.
+Package srtp implements the Secure Real\-time Transport Protocol (RFC 3711) and its AES\-GCM mode (RFC 7714) for RTP and RTCP: the AES\_CM\_128\_HMAC\_SHA1\_80, AES\_CM\_128\_HMAC\_SHA1\_32, AEAD\_AES\_128\_GCM and AEAD\_AES\_256\_GCM protection profiles used by WebRTC.
 
-A Context protects one direction of a session. With DTLS\-SRTP \(RFC 5764\) the keys come from the DTLS exporter; SplitKeys divides that material into the local and remote master keys:
+A Context protects one direction of a session. With DTLS\-SRTP (RFC 5764) the keys come from the DTLS exporter; SplitKeys divides that material into the local and remote master keys:
 
 ```
 ekm, _ := state.ExportKeyingMaterial("EXTRACTOR-dtls_srtp", nil, srtp.KeyingMaterialLen(profile))
@@ -19,11 +19,11 @@ wire, _ := out.EncryptRTP(nil, rtpPacket)
 plain, err := in.DecryptRTP(nil, wire)
 ```
 
-Contexts track the rollover counter and replay window per SSRC. They are safe for concurrent use. Master key identifiers \(MKI\) and key derivation rates other than zero are not supported \(WebRTC uses neither\).
+Contexts track the rollover counter and replay window per SSRC. They are safe for concurrent use. Master key identifiers (MKI) and key derivation rates other than zero are not supported (WebRTC uses neither).
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Checked against the RFC 3711 vectors and Pion SRTP, and reviewed closely.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Checked against the RFC 3711 vectors and Pion SRTP, and reviewed closely.
 
 <details><summary>Example</summary>
 <p>
@@ -70,22 +70,22 @@ srtp: replayed or too old packet
 ## Index
 
 - [Variables](<#variables>)
-- [func KeyingMaterialLen\(p Profile\) int](<#KeyingMaterialLen>)
-- [func SplitKeys\(p Profile, ekm \[\]byte, isClient bool\) \(localKey, localSalt, remoteKey, remoteSalt \[\]byte\)](<#SplitKeys>)
+- [func KeyingMaterialLen(p Profile) int](<#KeyingMaterialLen>)
+- [func SplitKeys(p Profile, ekm []byte, isClient bool) (localKey, localSalt, remoteKey, remoteSalt []byte)](<#SplitKeys>)
 - [type Context](<#Context>)
-  - [func NewContext\(p Profile, masterKey, masterSalt \[\]byte\) \(\*Context, error\)](<#NewContext>)
-  - [func \(c \*Context\) DecryptRTCP\(dst, packet \[\]byte\) \(\[\]byte, error\)](<#Context.DecryptRTCP>)
-  - [func \(c \*Context\) DecryptRTP\(dst, packet \[\]byte\) \(\[\]byte, error\)](<#Context.DecryptRTP>)
-  - [func \(c \*Context\) EncryptRTCP\(dst, packet \[\]byte\) \(\[\]byte, error\)](<#Context.EncryptRTCP>)
-  - [func \(c \*Context\) EncryptRTP\(dst, packet \[\]byte\) \(\[\]byte, error\)](<#Context.EncryptRTP>)
-  - [func \(c \*Context\) Profile\(\) Profile](<#Context.Profile>)
-  - [func \(c \*Context\) ROC\(ssrc uint32\) uint32](<#Context.ROC>)
-  - [func \(c \*Context\) SetROC\(ssrc, roc uint32\)](<#Context.SetROC>)
-  - [func \(c \*Context\) SetReplayWindow\(n int\)](<#Context.SetReplayWindow>)
+  - [func NewContext(p Profile, masterKey, masterSalt []byte) (\*Context, error)](<#NewContext>)
+  - [func (c \*Context) DecryptRTCP(dst, packet []byte) ([]byte, error)](<#Context.DecryptRTCP>)
+  - [func (c \*Context) DecryptRTP(dst, packet []byte) ([]byte, error)](<#Context.DecryptRTP>)
+  - [func (c \*Context) EncryptRTCP(dst, packet []byte) ([]byte, error)](<#Context.EncryptRTCP>)
+  - [func (c \*Context) EncryptRTP(dst, packet []byte) ([]byte, error)](<#Context.EncryptRTP>)
+  - [func (c \*Context) Profile() Profile](<#Context.Profile>)
+  - [func (c \*Context) ROC(ssrc uint32) uint32](<#Context.ROC>)
+  - [func (c \*Context) SetROC(ssrc, roc uint32)](<#Context.SetROC>)
+  - [func (c \*Context) SetReplayWindow(n int)](<#Context.SetReplayWindow>)
 - [type Profile](<#Profile>)
-  - [func \(p Profile\) KeyLen\(\) int](<#Profile.KeyLen>)
-  - [func \(p Profile\) SaltLen\(\) int](<#Profile.SaltLen>)
-  - [func \(p Profile\) String\(\) string](<#Profile.String>)
+  - [func (p Profile) KeyLen() int](<#Profile.KeyLen>)
+  - [func (p Profile) SaltLen() int](<#Profile.SaltLen>)
+  - [func (p Profile) String() string](<#Profile.String>)
 
 
 ## Variables
@@ -119,7 +119,7 @@ KeyingMaterialLen is the number of exporter bytes DTLS\-SRTP needs.
 func SplitKeys(p Profile, ekm []byte, isClient bool) (localKey, localSalt, remoteKey, remoteSalt []byte)
 ```
 
-SplitKeys divides DTLS\-SRTP keying material \(RFC 5764 section 4.2: client key, server key, client salt, server salt\) into this side's and the peer's master key and salt. The results alias ekm. SplitKeys panics if ekm is shorter than KeyingMaterialLen\(p\): that is a programming error, not something a peer can cause.
+SplitKeys divides DTLS\-SRTP keying material (RFC 5764 section 4.2: client key, server key, client salt, server salt) into this side's and the peer's master key and salt. The results alias ekm. SplitKeys panics if ekm is shorter than KeyingMaterialLen(p): that is a programming error, not something a peer can cause.
 
 <a name="Context"></a>
 ## type Context
@@ -142,7 +142,7 @@ func NewContext(p Profile, masterKey, masterSalt []byte) (*Context, error)
 NewContext derives session keys from a master key and salt.
 
 <a name="Context.DecryptRTCP"></a>
-### func \(\*Context\) DecryptRTCP
+### func (\*Context) DecryptRTCP
 
 ```go
 func (c *Context) DecryptRTCP(dst, packet []byte) ([]byte, error)
@@ -151,7 +151,7 @@ func (c *Context) DecryptRTCP(dst, packet []byte) ([]byte, error)
 DecryptRTCP verifies and decrypts an SRTCP packet and appends the RTCP compound packet to dst.
 
 <a name="Context.DecryptRTP"></a>
-### func \(\*Context\) DecryptRTP
+### func (\*Context) DecryptRTP
 
 ```go
 func (c *Context) DecryptRTP(dst, packet []byte) ([]byte, error)
@@ -160,7 +160,7 @@ func (c *Context) DecryptRTP(dst, packet []byte) ([]byte, error)
 DecryptRTP verifies and decrypts an SRTP packet and appends the RTP packet to dst. It returns ErrReplay for duplicates and ErrAuth for forged or corrupted packets.
 
 <a name="Context.EncryptRTCP"></a>
-### func \(\*Context\) EncryptRTCP
+### func (\*Context) EncryptRTCP
 
 ```go
 func (c *Context) EncryptRTCP(dst, packet []byte) ([]byte, error)
@@ -208,7 +208,7 @@ true <nil>
 </details>
 
 <a name="Context.EncryptRTP"></a>
-### func \(\*Context\) EncryptRTP
+### func (\*Context) EncryptRTP
 
 ```go
 func (c *Context) EncryptRTP(dst, packet []byte) ([]byte, error)
@@ -216,10 +216,10 @@ func (c *Context) EncryptRTP(dst, packet []byte) ([]byte, error)
 
 EncryptRTP protects an RTP packet and appends the result to dst.
 
-Each SSRC and sequence number may be encrypted once: a second packet with a sequence number already used, or one older than the replay window, gets ErrReplay, because reusing a packet index reuses the keystream. To retransmit a packet, send the bytes EncryptRTP returned the first time \(or use RTX on its own SSRC\).
+Each SSRC and sequence number may be encrypted once: a second packet with a sequence number already used, or one older than the replay window, gets ErrReplay, because reusing a packet index reuses the keystream. To retransmit a packet, send the bytes EncryptRTP returned the first time (or use RTX on its own SSRC).
 
 <a name="Context.Profile"></a>
-### func \(\*Context\) Profile
+### func (\*Context) Profile
 
 ```go
 func (c *Context) Profile() Profile
@@ -228,16 +228,16 @@ func (c *Context) Profile() Profile
 Profile returns the context's protection profile.
 
 <a name="Context.ROC"></a>
-### func \(\*Context\) ROC
+### func (\*Context) ROC
 
 ```go
 func (c *Context) ROC(ssrc uint32) uint32
 ```
 
-ROC returns the current rollover counter of an SSRC \(0 for an SSRC not seen yet\).
+ROC returns the current rollover counter of an SSRC (0 for an SSRC not seen yet).
 
 <a name="Context.SetROC"></a>
-### func \(\*Context\) SetROC
+### func (\*Context) SetROC
 
 ```go
 func (c *Context) SetROC(ssrc, roc uint32)
@@ -246,18 +246,18 @@ func (c *Context) SetROC(ssrc, roc uint32)
 SetROC sets the rollover counter of an SSRC, for joining a stream mid\-way when the ROC is signalled out of band.
 
 <a name="Context.SetReplayWindow"></a>
-### func \(\*Context\) SetReplayWindow
+### func (\*Context) SetReplayWindow
 
 ```go
 func (c *Context) SetReplayWindow(n int)
 ```
 
-SetReplayWindow sets the replay window size in packets \(default 128; at least 64\). Larger windows tolerate more reordering. It applies to SSRCs first seen after the call, so set it before using the context.
+SetReplayWindow sets the replay window size in packets (default 128; at least 64). Larger windows tolerate more reordering. It applies to SSRCs first seen after the call, so set it before using the context.
 
 <a name="Profile"></a>
 ## type Profile
 
-Profile is an SRTP protection profile, numbered as in the DTLS use\_srtp extension \(RFC 5764, RFC 7714\).
+Profile is an SRTP protection profile, numbered as in the DTLS use\_srtp extension (RFC 5764, RFC 7714).
 
 ```go
 type Profile uint16
@@ -275,7 +275,7 @@ const (
 ```
 
 <a name="Profile.KeyLen"></a>
-### func \(Profile\) KeyLen
+### func (Profile) KeyLen
 
 ```go
 func (p Profile) KeyLen() int
@@ -284,7 +284,7 @@ func (p Profile) KeyLen() int
 KeyLen and SaltLen return the master key and salt sizes of p.
 
 <a name="Profile.SaltLen"></a>
-### func \(Profile\) SaltLen
+### func (Profile) SaltLen
 
 ```go
 func (p Profile) SaltLen() int
@@ -293,7 +293,7 @@ func (p Profile) SaltLen() int
 SaltLen returns the master salt size.
 
 <a name="Profile.String"></a>
-### func \(Profile\) String
+### func (Profile) String
 
 ```go
 func (p Profile) String() string

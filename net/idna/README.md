@@ -6,18 +6,18 @@
 import "git.radon.win/radon/radlib-go/net/idna"
 ```
 
-Package idna implements Unicode IDNA Compatibility Processing \(UTS \#46\): conversion of internationalized domain names to and from their ASCII \(Punycode\) form.
+Package idna implements Unicode IDNA Compatibility Processing (UTS \#46): conversion of internationalized domain names to and from their ASCII (Punycode) form.
 
 A Profile selects the UTS \#46 options. Lookup suits general use and WHATWG matches the URL Standard's "domain to ASCII" and "domain to Unicode" operations.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-ToASCII maps a name \(case folding, width folding, normalization\) and encodes its non\-ASCII labels as Punycode; ToUnicode reverses it. The WHATWG profile gives what browsers put on the wire.
+ToASCII maps a name (case folding, width folding, normalization) and encodes its non\-ASCII labels as Punycode; ToUnicode reverses it. The WHATWG profile gives what browsers put on the wire.
 
 ```go
 package main
@@ -58,10 +58,10 @@ bücher.example
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
 - [type Profile](<#Profile>)
-  - [func \(p \*Profile\) ToASCII\(s string\) \(string, error\)](<#Profile.ToASCII>)
-  - [func \(p \*Profile\) ToUnicode\(s string\) \(string, error\)](<#Profile.ToUnicode>)
+  - [func (p \*Profile) ToASCII(s string) (string, error)](<#Profile.ToASCII>)
+  - [func (p \*Profile) ToUnicode(s string) (string, error)](<#Profile.ToUnicode>)
 
 
 ## Constants
@@ -74,7 +74,7 @@ const UnicodeVersion = "18.0.0"
 
 ## Variables
 
-<a name="Lookup"></a>Lookup is a strict profile for looking up names \(IDNA2008\-compatible nontransitional processing with every check enabled\).
+<a name="Lookup"></a>Lookup is a strict profile for looking up names (IDNA2008\-compatible nontransitional processing with every check enabled).
 
 ```go
 var Lookup = &Profile{
@@ -83,7 +83,7 @@ var Lookup = &Profile{
 }
 ```
 
-<a name="WHATWG"></a>WHATWG is the profile the URL Standard uses for hosts \(beStrict false\).
+<a name="WHATWG"></a>WHATWG is the profile the URL Standard uses for hosts (beStrict false).
 
 ```go
 var WHATWG = &Profile{CheckBidi: true, CheckJoiners: true}
@@ -101,7 +101,7 @@ type Error struct {
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -129,7 +129,7 @@ type Profile struct {
 ```
 
 <a name="Profile.ToASCII"></a>
-### func \(\*Profile\) ToASCII
+### func (\*Profile) ToASCII
 
 ```go
 func (p *Profile) ToASCII(s string) (string, error)
@@ -174,7 +174,7 @@ a_b.example [U1]
 </details>
 
 <a name="Profile.ToUnicode"></a>
-### func \(\*Profile\) ToUnicode
+### func (\*Profile) ToUnicode
 
 ```go
 func (p *Profile) ToUnicode(s string) (string, error)

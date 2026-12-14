@@ -17,12 +17,12 @@ fmt.Println(img.Bounds(), img.RGBAAt(0, 0))
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Decode reads the sixel data of a DCS sequence \(after "ESC P q"\): here a 12x12 image with a red band over a green one.
+Decode reads the sixel data of a DCS sequence (after "ESC P q"): here a 12x12 image with a red band over a green one.
 
 ```go
 package main
@@ -51,7 +51,7 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func Decode\(data \[\]byte, maxSide int\) \*image.RGBA](<#Decode>)
+- [func Decode(data []byte, maxSide int) \*image.RGBA](<#Decode>)
 
 
 ## Constants
@@ -69,9 +69,9 @@ const DefaultMaxSide = 10000
 func Decode(data []byte, maxSide int) *image.RGBA
 ```
 
-Decode decodes sixel data: the body of a sixel DCS string, everything after the final 'q' and before the string terminator. Pixels that are never drawn stay transparent. The image grows to fit what is drawn and to the size the raster attributes \("Pan;Pad;Ph;Pv\) ask for, but neither side grows past maxSide pixels \(DefaultMaxSide if maxSide \<= 0\); drawing beyond that is dropped. Decode returns nil if nothing was drawn.
+Decode decodes sixel data: the body of a sixel DCS string, everything after the final 'q' and before the string terminator. Pixels that are never drawn stay transparent. The image grows to fit what is drawn and to the size the raster attributes ("Pan;Pad;Ph;Pv) ask for, but neither side grows past maxSide pixels (DefaultMaxSide if maxSide \<= 0); drawing beyond that is dropped. Decode returns nil if nothing was drawn.
 
-Colour registers start with the VT340's 16\-colour palette, repeated over all 256 registers, and accept both RGB \(2\) and HLS \(1\) definitions.
+Colour registers start with the VT340's 16\-colour palette, repeated over all 256 registers, and accept both RGB (2) and HLS (1) definitions.
 
 <details><summary>Example</summary>
 <p>

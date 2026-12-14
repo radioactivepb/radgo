@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/text/atom"
 ```
 
-Package atom interns strings as small integers. Parsers use it to turn names \(tags, attributes, properties, identifiers\) into Atoms that compare with == and index arrays, with no allocation when a name is already known.
+Package atom interns strings as small integers. Parsers use it to turn names (tags, attributes, properties, identifiers) into Atoms that compare with == and index arrays, with no allocation when a name is already known.
 
-A Table can be seeded with a fixed list of names so that their atoms are stable constants \(see NewTable\), and grows as new names are interned. For canonical strings without integer ids, the standard library's unique package is the simpler choice.
+A Table can be seeded with a fixed list of names so that their atoms are stable constants (see NewTable), and grows as new names are interned. For canonical strings without integer ids, the standard library's unique package is the simpler choice.
 
 ### Quick start
 
@@ -21,12 +21,12 @@ fmt.Println(t.String(x))   // my-widget
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Atoms turn repeated strings \(tag names, scope names, keys\) into small integers that compare and hash cheaply.
+Atoms turn repeated strings (tag names, scope names, keys) into small integers that compare and hash cheaply.
 
 ```go
 package main
@@ -60,14 +60,14 @@ my-widget true 4
 
 - [type Atom](<#Atom>)
 - [type Table](<#Table>)
-  - [func NewTable\(names ...string\) \*Table](<#NewTable>)
-  - [func \(t \*Table\) Intern\(s string\) Atom](<#Table.Intern>)
-  - [func \(t \*Table\) InternBytes\(b \[\]byte\) Atom](<#Table.InternBytes>)
-  - [func \(t \*Table\) IsFixed\(a Atom\) bool](<#Table.IsFixed>)
-  - [func \(t \*Table\) Len\(\) int](<#Table.Len>)
-  - [func \(t \*Table\) Lookup\(s string\) Atom](<#Table.Lookup>)
-  - [func \(t \*Table\) LookupBytes\(b \[\]byte\) Atom](<#Table.LookupBytes>)
-  - [func \(t \*Table\) String\(a Atom\) string](<#Table.String>)
+  - [func NewTable(names ...string) \*Table](<#NewTable>)
+  - [func (t \*Table) Intern(s string) Atom](<#Table.Intern>)
+  - [func (t \*Table) InternBytes(b []byte) Atom](<#Table.InternBytes>)
+  - [func (t \*Table) IsFixed(a Atom) bool](<#Table.IsFixed>)
+  - [func (t \*Table) Len() int](<#Table.Len>)
+  - [func (t \*Table) Lookup(s string) Atom](<#Table.Lookup>)
+  - [func (t \*Table) LookupBytes(b []byte) Atom](<#Table.LookupBytes>)
+  - [func (t \*Table) String(a Atom) string](<#Table.String>)
 
 
 <a name="Atom"></a>
@@ -97,10 +97,10 @@ type Table struct {
 func NewTable(names ...string) *Table
 ```
 
-NewTable returns a table whose first atoms are fixed: names\[i\] gets Atom\(i\+1\). A duplicate name still occupies its own number \(keeping the numbering aligned with names\) but Lookup returns the first atom for it; the later atom's String is the name and nothing else resolves to it.
+NewTable returns a table whose first atoms are fixed: names[i] gets Atom(i\+1). A duplicate name still occupies its own number (keeping the numbering aligned with names) but Lookup returns the first atom for it; the later atom's String is the name and nothing else resolves to it.
 
 <a name="Table.Intern"></a>
-### func \(\*Table\) Intern
+### func (\*Table) Intern
 
 ```go
 func (t *Table) Intern(s string) Atom
@@ -109,7 +109,7 @@ func (t *Table) Intern(s string) Atom
 Intern returns the atom for s, adding it if needed.
 
 <a name="Table.InternBytes"></a>
-### func \(\*Table\) InternBytes
+### func (\*Table) InternBytes
 
 ```go
 func (t *Table) InternBytes(b []byte) Atom
@@ -148,7 +148,7 @@ true src true
 </details>
 
 <a name="Table.IsFixed"></a>
-### func \(\*Table\) IsFixed
+### func (\*Table) IsFixed
 
 ```go
 func (t *Table) IsFixed(a Atom) bool
@@ -157,7 +157,7 @@ func (t *Table) IsFixed(a Atom) bool
 IsFixed reports whether a was assigned by NewTable.
 
 <a name="Table.Len"></a>
-### func \(\*Table\) Len
+### func (\*Table) Len
 
 ```go
 func (t *Table) Len() int
@@ -166,7 +166,7 @@ func (t *Table) Len() int
 Len returns the number of atoms assigned.
 
 <a name="Table.Lookup"></a>
-### func \(\*Table\) Lookup
+### func (\*Table) Lookup
 
 ```go
 func (t *Table) Lookup(s string) Atom
@@ -175,7 +175,7 @@ func (t *Table) Lookup(s string) Atom
 Lookup returns the atom for s, or 0 if s has not been interned.
 
 <a name="Table.LookupBytes"></a>
-### func \(\*Table\) LookupBytes
+### func (\*Table) LookupBytes
 
 ```go
 func (t *Table) LookupBytes(b []byte) Atom
@@ -184,7 +184,7 @@ func (t *Table) LookupBytes(b []byte) Atom
 LookupBytes is Lookup for a byte slice; it does not allocate.
 
 <a name="Table.String"></a>
-### func \(\*Table\) String
+### func (\*Table) String
 
 ```go
 func (t *Table) String(a Atom) string

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/auth/oidc"
 ```
 
-Package oidc is an OpenID Connect relying party: discovery \(OpenID Connect Discovery 1.0\), a JWKS cache that follows key rotation, ID token validation \(OpenID Connect Core 1.0 section 3.1.3.7, with nonce, at\_hash, c\_hash, azp and max\_age checks\), the UserInfo endpoint, and RP\-initiated logout URLs.
+Package oidc is an OpenID Connect relying party: discovery (OpenID Connect Discovery 1.0), a JWKS cache that follows key rotation, ID token validation (OpenID Connect Core 1.0 section 3.1.3.7, with nonce, at\_hash, c\_hash, azp and max\_age checks), the UserInfo endpoint, and RP\-initiated logout URLs.
 
 It builds on auth/oauth2 for the authorization code flow and on auth/jose for signatures:
 
@@ -86,28 +86,28 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func HalfHash\(alg, value string\) \(string, error\)](<#HalfHash>)
-- [func MaxAgeOption\(d time.Duration\) oauth2.AuthCodeOption](<#MaxAgeOption>)
-- [func NonceOption\(nonce string\) oauth2.AuthCodeOption](<#NonceOption>)
+- [func HalfHash(alg, value string) (string, error)](<#HalfHash>)
+- [func MaxAgeOption(d time.Duration) oauth2.AuthCodeOption](<#MaxAgeOption>)
+- [func NonceOption(nonce string) oauth2.AuthCodeOption](<#NonceOption>)
 - [type IDToken](<#IDToken>)
-  - [func \(t \*IDToken\) CheckNonce\(nonce string\) error](<#IDToken.CheckNonce>)
-  - [func \(t \*IDToken\) Claims\(v any\) error](<#IDToken.Claims>)
-  - [func \(t \*IDToken\) VerifyAccessToken\(accessToken string\) error](<#IDToken.VerifyAccessToken>)
-  - [func \(t \*IDToken\) VerifyCode\(code string\) error](<#IDToken.VerifyCode>)
+  - [func (t \*IDToken) CheckNonce(nonce string) error](<#IDToken.CheckNonce>)
+  - [func (t \*IDToken) Claims(v any) error](<#IDToken.Claims>)
+  - [func (t \*IDToken) VerifyAccessToken(accessToken string) error](<#IDToken.VerifyAccessToken>)
+  - [func (t \*IDToken) VerifyCode(code string) error](<#IDToken.VerifyCode>)
 - [type Provider](<#Provider>)
-  - [func Discover\(ctx context.Context, issuer string\) \(\*Provider, error\)](<#Discover>)
-  - [func \(p \*Provider\) EndSessionURL\(idTokenHint, clientID, postLogoutRedirect, state string\) \(string, error\)](<#Provider.EndSessionURL>)
-  - [func \(p \*Provider\) OAuth2Config\(clientID, clientSecret, redirectURL string, scopes ...string\) \*oauth2.Config](<#Provider.OAuth2Config>)
-  - [func \(p \*Provider\) UserInfo\(ctx context.Context, src oauth2.TokenSource, idt \*IDToken\) \(\*UserInfo, error\)](<#Provider.UserInfo>)
-  - [func \(p \*Provider\) Verifier\(clientID string\) \*Verifier](<#Provider.Verifier>)
+  - [func Discover(ctx context.Context, issuer string) (\*Provider, error)](<#Discover>)
+  - [func (p \*Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, state string) (string, error)](<#Provider.EndSessionURL>)
+  - [func (p \*Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) \*oauth2.Config](<#Provider.OAuth2Config>)
+  - [func (p \*Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt \*IDToken) (\*UserInfo, error)](<#Provider.UserInfo>)
+  - [func (p \*Provider) Verifier(clientID string) \*Verifier](<#Provider.Verifier>)
 - [type RemoteKeySet](<#RemoteKeySet>)
-  - [func NewRemoteKeySet\(jwksURL string, client \*http.Client\) \*RemoteKeySet](<#NewRemoteKeySet>)
-  - [func StaticKeySet\(set \*jose.KeySet\) \*RemoteKeySet](<#StaticKeySet>)
-  - [func \(r \*RemoteKeySet\) KeySet\(ctx context.Context\) \(\*jose.KeySet, error\)](<#RemoteKeySet.KeySet>)
+  - [func NewRemoteKeySet(jwksURL string, client \*http.Client) \*RemoteKeySet](<#NewRemoteKeySet>)
+  - [func StaticKeySet(set \*jose.KeySet) \*RemoteKeySet](<#StaticKeySet>)
+  - [func (r \*RemoteKeySet) KeySet(ctx context.Context) (\*jose.KeySet, error)](<#RemoteKeySet.KeySet>)
 - [type UserInfo](<#UserInfo>)
-  - [func \(u \*UserInfo\) Claims\(v any\) error](<#UserInfo.Claims>)
+  - [func (u \*UserInfo) Claims(v any) error](<#UserInfo.Claims>)
 - [type Verifier](<#Verifier>)
-  - [func \(v \*Verifier\) Verify\(ctx context.Context, rawIDToken string\) \(\*IDToken, error\)](<#Verifier.Verify>)
+  - [func (v \*Verifier) Verify(ctx context.Context, rawIDToken string) (\*IDToken, error)](<#Verifier.Verify>)
 
 
 ## Constants
@@ -125,7 +125,7 @@ const DefaultFetchTimeout = 30 * time.Second
 func HalfHash(alg, value string) (string, error)
 ```
 
-HalfHash computes an OIDC left\-half hash \(at\_hash, c\_hash\) of value for the signing algorithm alg.
+HalfHash computes an OIDC left\-half hash (at\_hash, c\_hash) of value for the signing algorithm alg.
 
 <a name="MaxAgeOption"></a>
 ## func MaxAgeOption
@@ -171,7 +171,7 @@ type IDToken struct {
 ```
 
 <a name="IDToken.CheckNonce"></a>
-### func \(\*IDToken\) CheckNonce
+### func (\*IDToken) CheckNonce
 
 ```go
 func (t *IDToken) CheckNonce(nonce string) error
@@ -180,31 +180,31 @@ func (t *IDToken) CheckNonce(nonce string) error
 CheckNonce compares the nonce claim with the one sent in the authorization request. Always call it when you sent a nonce.
 
 <a name="IDToken.Claims"></a>
-### func \(\*IDToken\) Claims
+### func (\*IDToken) Claims
 
 ```go
 func (t *IDToken) Claims(v any) error
 ```
 
-Claims unmarshals the token's claims into v \(for "email", "name" and other provider\-specific claims\).
+Claims unmarshals the token's claims into v (for "email", "name" and other provider\-specific claims).
 
 <a name="IDToken.VerifyAccessToken"></a>
-### func \(\*IDToken\) VerifyAccessToken
+### func (\*IDToken) VerifyAccessToken
 
 ```go
 func (t *IDToken) VerifyAccessToken(accessToken string) error
 ```
 
-VerifyAccessToken checks at\_hash against an access token issued with the ID token. A token without at\_hash passes \(it is optional in the code flow\).
+VerifyAccessToken checks at\_hash against an access token issued with the ID token. A token without at\_hash passes (it is optional in the code flow).
 
 <a name="IDToken.VerifyCode"></a>
-### func \(\*IDToken\) VerifyCode
+### func (\*IDToken) VerifyCode
 
 ```go
 func (t *IDToken) VerifyCode(code string) error
 ```
 
-VerifyCode checks c\_hash against an authorization code \(hybrid flow\).
+VerifyCode checks c\_hash against an authorization code (hybrid flow).
 
 <a name="Provider"></a>
 ## type Provider
@@ -235,16 +235,16 @@ func Discover(ctx context.Context, issuer string) (*Provider, error)
 Discover fetches the provider's configuration from \<issuer\>/.well\-known/openid\-configuration and checks that its issuer matches exactly. The context's oauth2.HTTPClientKey client is used if set.
 
 <a name="Provider.EndSessionURL"></a>
-### func \(\*Provider\) EndSessionURL
+### func (\*Provider) EndSessionURL
 
 ```go
 func (p *Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, state string) (string, error)
 ```
 
-EndSessionURL builds an RP\-initiated logout URL \(OpenID Connect RP\-Initiated Logout 1.0\). Empty arguments are left out.
+EndSessionURL builds an RP\-initiated logout URL (OpenID Connect RP\-Initiated Logout 1.0). Empty arguments are left out.
 
 <a name="Provider.OAuth2Config"></a>
-### func \(\*Provider\) OAuth2Config
+### func (\*Provider) OAuth2Config
 
 ```go
 func (p *Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) *oauth2.Config
@@ -253,16 +253,16 @@ func (p *Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scop
 OAuth2Config returns an oauth2.Config for this provider.
 
 <a name="Provider.UserInfo"></a>
-### func \(\*Provider\) UserInfo
+### func (\*Provider) UserInfo
 
 ```go
 func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error)
 ```
 
-UserInfo calls the UserInfo endpoint with the token. When idt is not nil, the response's sub must match the ID token's \(Core 5.3.2\). Signed or encrypted UserInfo responses are not supported.
+UserInfo calls the UserInfo endpoint with the token. When idt is not nil, the response's sub must match the ID token's (Core 5.3.2). Signed or encrypted UserInfo responses are not supported.
 
 <a name="Provider.Verifier"></a>
-### func \(\*Provider\) Verifier
+### func (\*Provider) Verifier
 
 ```go
 func (p *Provider) Verifier(clientID string) *Verifier
@@ -273,9 +273,9 @@ Verifier returns an ID token verifier for clientID that uses the provider's keys
 <a name="RemoteKeySet"></a>
 ## type RemoteKeySet
 
-RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have \(key rotation\), at most once per MinRefresh, and when the cache's max\-age runs out.
+RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out.
 
-A fetch runs in its own goroutine, detached from the ctx of the caller that started it: callers only wait for it \(see KeySet\), so one caller giving up neither stops the fetch nor decides its outcome. At most one fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout, or by DefaultFetchTimeout when the client has none, and every fetch, successful or not, counts as an attempt for MinRefresh.
+A fetch runs in its own goroutine, detached from the ctx of the caller that started it: callers only wait for it (see KeySet), so one caller giving up neither stops the fetch nor decides its outcome. At most one fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout, or by DefaultFetchTimeout when the client has none, and every fetch, successful or not, counts as an attempt for MinRefresh.
 
 ```go
 type RemoteKeySet struct {
@@ -312,7 +312,7 @@ func StaticKeySet(set *jose.KeySet) *RemoteKeySet
 StaticKeySet returns a RemoteKeySet that never fetches.
 
 <a name="RemoteKeySet.KeySet"></a>
-### func \(\*RemoteKeySet\) KeySet
+### func (\*RemoteKeySet) KeySet
 
 ```go
 func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error)
@@ -320,9 +320,9 @@ func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error)
 
 KeySet returns the cached keys, fetching them if the cache is empty or stale.
 
-When the cache has expired but holds keys, KeySet returns those keys at once and refreshes them in the background, so a slow or hung provider does not fail callers while usable keys are cached. A token whose kid is not among them waits for that refresh \(Verifier.Verify does this\), so key rotation still works; a token without a kid signed with a just\-rotated key can fail until the refresh ends \(OpenID Connect Core section 10.1 requires a kid once a set has several keys\). A failed refresh keeps serving the old keys for another MinRefresh.
+When the cache has expired but holds keys, KeySet returns those keys at once and refreshes them in the background, so a slow or hung provider does not fail callers while usable keys are cached. A token whose kid is not among them waits for that refresh (Verifier.Verify does this), so key rotation still works; a token without a kid signed with a just\-rotated key can fail until the refresh ends (OpenID Connect Core section 10.1 requires a kid once a set has several keys). A failed refresh keeps serving the old keys for another MinRefresh.
 
-With no keys cached, KeySet waits for the fetch, but only until ctx is done, and then returns an error wrapping ctx.Err\(\). At most one fetch runs at a time, and it runs detached from ctx, so it goes on after the caller gives up and its result is cached for later callers.
+With no keys cached, KeySet waits for the fetch, but only until ctx is done, and then returns an error wrapping ctx.Err(). At most one fetch runs at a time, and it runs detached from ctx, so it goes on after the caller gives up and its result is cached for later callers.
 
 <a name="UserInfo"></a>
 ## type UserInfo
@@ -341,7 +341,7 @@ type UserInfo struct {
 ```
 
 <a name="UserInfo.Claims"></a>
-### func \(\*UserInfo\) Claims
+### func (\*UserInfo) Claims
 
 ```go
 func (u *UserInfo) Claims(v any) error
@@ -376,15 +376,15 @@ type Verifier struct {
 ```
 
 <a name="Verifier.Verify"></a>
-### func \(\*Verifier\) Verify
+### func (\*Verifier) Verify
 
 ```go
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error)
 ```
 
-Verify checks an ID token's signature and claims \(OpenID Connect Core section 3.1.3.7\) and returns them. The token must be a compact JWS signed with one of Algorithms \(RS256 when empty\) by a key from Keys; ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be present, aud must contain ClientID \(unless SkipClientIDCheck\), and with several audiences azp must be ClientID. exp and iat are required; exp, iat and auth\_time are NumericDates in seconds since the Unix epoch, and values outside years 1 to 9999 are refused. Expiry, issued\-in\-the\-future and MaxAge checks allow Leeway \(one minute when zero\). The nonce is not checked here: call IDToken.CheckNonce.
+Verify checks an ID token's signature and claims (OpenID Connect Core section 3.1.3.7) and returns them. The token must be a compact JWS signed with one of Algorithms (RS256 when empty) by a key from Keys; ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be present, aud must contain ClientID (unless SkipClientIDCheck), and with several audiences azp must be ClientID. exp and iat are required; exp, iat and auth\_time are NumericDates in seconds since the Unix epoch, and values outside years 1 to 9999 are refused. Expiry, issued\-in\-the\-future and MaxAge checks allow Leeway (one minute when zero). The nonce is not checked here: call IDToken.CheckNonce.
 
-ctx bounds how long Verify waits for a JWKS fetch \(see RemoteKeySet.KeySet\); once it is done, Verify stops and returns an error wrapping ctx.Err\(\). The fetch itself runs on, detached. A token with no "kid" is checked against every key of its algorithm's type in the set, at most jose.DefaultMaxCandidateKeys of them; with more, Verify fails with an error wrapping jose.ErrTooLarge \(OpenID Connect Core section 10.1 requires a "kid" when the set has several keys\).
+ctx bounds how long Verify waits for a JWKS fetch (see RemoteKeySet.KeySet); once it is done, Verify stops and returns an error wrapping ctx.Err(). The fetch itself runs on, detached. A token with no "kid" is checked against every key of its algorithm's type in the set, at most jose.DefaultMaxCandidateKeys of them; with more, Verify fails with an error wrapping jose.ErrTooLarge (OpenID Connect Core section 10.1 requires a "kid" when the set has several keys).
 
 Every failure returns a non\-nil error and a nil token. Verify is safe for concurrent use as long as the Verifier's fields are not changed.
 

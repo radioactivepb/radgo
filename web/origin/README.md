@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/web/origin"
 ```
 
-Package origin is the web origin model of the HTML Standard \(7.1 "Origin"\) and the URL Standard \(4.7 "origin"\): tuple and opaque origins, their serialization, same\-origin and same\-site comparison, schemeful sites, the Sec\-Fetch\-Site relation, and the origin rules for blob:, data:, about:blank, file: and sandboxed frames.
+Package origin is the web origin model of the HTML Standard (7.1 "Origin") and the URL Standard (4.7 "origin"): tuple and opaque origins, their serialization, same\-origin and same\-site comparison, schemeful sites, the Sec\-Fetch\-Site relation, and the origin rules for blob:, data:, about:blank, file: and sandboxed frames.
 
 It is the canonical explanation of these terms for radlib\-go; web/fetch, csp, storage and the document model link here rather than restate them.
 
@@ -16,7 +16,7 @@ EXPERIMENTAL, WORK IN PROGRESS: see Status below.
 
 Use it whenever code decides whether one piece of web content may see or act on another: CORS and Origin headers, cookies and storage partitions, blob URL access, mixed content, Sec\-Fetch\-Site, postMessage targets. Make decisions with [Origin.SameOrigin](<#Origin.SameOrigin>), [Origin.SameSite](<#Origin.SameSite>) and [Relate](<#Relate>); key maps with [Origin.Key](<#Origin.Key>), [Origin.Site](<#Origin.Site>) and [StorageKey](<#StorageKey>).
 
-Do not use [Origin.Serialize](<#Origin.Serialize>) \(or String\) for decisions or map keys: every opaque origin serializes as "null", so two unrelated sandboxed documents would collide. Do not compare Origin values with ==. For plain URL parsing, or the RFC 6454 string a non\-browser server wants, net/url's URL.Origin is enough.
+Do not use [Origin.Serialize](<#Origin.Serialize>) (or String) for decisions or map keys: every opaque origin serializes as "null", so two unrelated sandboxed documents would collide. Do not compare Origin values with ==. For plain URL parsing, or the RFC 6454 string a non\-browser server wants, net/url's URL.Origin is enough.
 
 ### Quick start
 
@@ -35,23 +35,23 @@ a.Serialize()            // "https://shop.example.com", for headers only
 
 ### Concepts
 
-An origin is the security principal of web content. A tuple origin is \(scheme, host, port\), from http, https, ws, wss and ftp URLs; the default port is stored as \-1, so https://a.example and https://a.example:443 are the same origin. Everything else \(data:, about:blank with no creator, javascript:, unknown schemes, sandboxed documents, and file: under the default policy\) gets an opaque origin: a fresh random 128\-bit nonce that is same\-origin only with copies of itself. Each URL that yields an opaque origin yields a new one, so two data: documents never share an origin. The zero Origin is neither: it is invalid and matches nothing.
+An origin is the security principal of web content. A tuple origin is (scheme, host, port), from http, https, ws, wss and ftp URLs; the default port is stored as \-1, so https://a.example and https://a.example:443 are the same origin. Everything else (data:, about:blank with no creator, javascript:, unknown schemes, sandboxed documents, and file: under the default policy) gets an opaque origin: a fresh random 128\-bit nonce that is same\-origin only with copies of itself. Each URL that yields an opaque origin yields a new one, so two data: documents never share an origin. The zero Origin is neither: it is invalid and matches nothing.
 
-An opaque origin may carry a precursor, the tuple origin it was derived from \(the parent of a sandboxed frame, say\), and a [Reason](<#Reason>). Both are informational, for process placement, devtools and error messages; no comparison looks at them.
+An opaque origin may carry a precursor, the tuple origin it was derived from (the parent of a sandboxed frame, say), and a [Reason](<#Reason>). Both are informational, for process placement, devtools and error messages; no comparison looks at them.
 
-A site is coarser than an origin: a scheme plus the registrable domain \(eTLD\+1\) from the Public Suffix List \(net/psl\), so a.example.com and b.example.com:8443 over https are the same site, while foo.github.io and bar.github.io are not, because github.io is a public suffix. A host with no registrable domain \(an IP address, "localhost", a host that is itself a public suffix, or one the list cannot judge\) is its own site. Same\-site is schemeful: http://a.example and https://a.example are different sites. [Site](<#Site>) values key cookie, HTTP cache and connection\-pool partitions.
+A site is coarser than an origin: a scheme plus the registrable domain (eTLD\+1) from the Public Suffix List (net/psl), so a.example.com and b.example.com:8443 over https are the same site, while foo.github.io and bar.github.io are not, because github.io is a public suffix. A host with no registrable domain (an IP address, "localhost", a host that is itself a public suffix, or one the list cannot judge) is its own site. Same\-site is schemeful: http://a.example and https://a.example are different sites. [Site](<#Site>) values key cookie, HTTP cache and connection\-pool partitions.
 
 A [StorageKey](<#StorageKey>) is an origin plus the top\-level site it is embedded under: the key for storage partitioning and for blob URL ownership.
 
 ### Design in brief
 
-An [Origin](<#Origin>) is a small comparable value. A tuple origin holds \(scheme, host, port\). An opaque origin holds a random 128\-bit nonce plus the tuple of its precursor \(the origin it was derived from, for site isolation and devtools\). The nonce, not a pointer, is the identity, so an opaque origin survives a trip over IPC \([Origin.MarshalBinary](<#Origin.MarshalBinary>)\) and still equals its other copies.
+An [Origin](<#Origin>) is a small comparable value. A tuple origin holds (scheme, host, port). An opaque origin holds a random 128\-bit nonce plus the tuple of its precursor (the origin it was derived from, for site isolation and devtools). The nonce, not a pointer, is the identity, so an opaque origin survives a trip over IPC ([Origin.MarshalBinary](<#Origin.MarshalBinary>)) and still equals its other copies.
 
 Zero values fail closed. The zero Origin is invalid: [Origin.SameOrigin](<#Origin.SameOrigin>) and every other comparison return false for it, even against itself; it serializes as "null" and is not potentially trustworthy. The zero [Relation](<#Relation>) is [RelInvalid](<#RelInvalid>), never "same\-origin".
 
-"Origin" the string \(the Origin request header, window.origin\) is produced by [Origin.Serialize](<#Origin.Serialize>). It is lossy: every opaque origin serializes as "null". Never parse it back for a security decision; [FromHeader](<#FromHeader>) exists only to compare a received Origin header against an expected origin.
+"Origin" the string (the Origin request header, window.origin) is produced by [Origin.Serialize](<#Origin.Serialize>). It is lossy: every opaque origin serializes as "null". Never parse it back for a security decision; [FromHeader](<#FromHeader>) exists only to compare a received Origin header against an expected origin.
 
-Same\-site uses net/psl: two tuple origins are same\-site when their schemes are equal and their registrable domains \(eTLD\+1\) are equal. The scheme\-less variant is [Origin.SameSiteSchemeless](<#Origin.SameSiteSchemeless>), used by CORP and by legacy cookie logic.
+Same\-site uses net/psl: two tuple origins are same\-site when their schemes are equal and their registrable domains (eTLD\+1) are equal. The scheme\-less variant is [Origin.SameSiteSchemeless](<#Origin.SameSiteSchemeless>), used by CORP and by legacy cookie logic.
 
 The package depends only on net/url and net/psl, so fetch, csp, storage and the document model can all import it. There is no document.domain support: the field is gone from the type.
 
@@ -61,7 +61,7 @@ Origin, Site, OriginKey, StorageKey, Reason and Relation are immutable values, s
 
 ### IPC and trust
 
-[Origin.MarshalBinary](<#Origin.MarshalBinary>) carries an origin, nonce included, to another process. A decoded Origin from a less privileged process \(a renderer\) is a claim, not proof: the receiving browser process must check it against what that process is allowed to host \(its site lock\) before using it as authority. The nonce of an opaque origin is a capability; send it only to processes entitled to act as that origin.
+[Origin.MarshalBinary](<#Origin.MarshalBinary>) carries an origin, nonce included, to another process. A decoded Origin from a less privileged process (a renderer) is a claim, not proof: the receiving browser process must check it against what that process is allowed to host (its site lock) before using it as authority. The nonce of an opaque origin is a capability; send it only to processes entitled to act as that origin.
 
 ### Limits
 
@@ -120,54 +120,54 @@ null false https://shop.example.com
 ## Index
 
 - [Variables](<#variables>)
-- [func IsPotentiallyTrustworthyURL\(u \*url.URL\) bool](<#IsPotentiallyTrustworthyURL>)
+- [func IsPotentiallyTrustworthyURL(u \*url.URL) bool](<#IsPotentiallyTrustworthyURL>)
 - [type BlobStore](<#BlobStore>)
 - [type FileOriginPolicy](<#FileOriginPolicy>)
 - [type Origin](<#Origin>)
-  - [func ForSandbox\(o Origin, flags SandboxFlags\) Origin](<#ForSandbox>)
-  - [func FromHeader\(value string\) \(Origin, bool\)](<#FromHeader>)
-  - [func NewOpaque\(precursor Origin, why Reason\) Origin](<#NewOpaque>)
-  - [func NewOpaqueFromNonce\(nonce \[16\]byte, precursor Origin, why Reason\) Origin](<#NewOpaqueFromNonce>)
-  - [func NewTuple\(scheme, host string, port int\) \(Origin, bool\)](<#NewTuple>)
-  - [func \(o Origin\) Host\(\) string](<#Origin.Host>)
-  - [func \(o Origin\) IsOpaque\(\) bool](<#Origin.IsOpaque>)
-  - [func \(o Origin\) IsPotentiallyTrustworthy\(\) bool](<#Origin.IsPotentiallyTrustworthy>)
-  - [func \(o Origin\) IsValid\(\) bool](<#Origin.IsValid>)
-  - [func \(o Origin\) Key\(\) OriginKey](<#Origin.Key>)
-  - [func \(o Origin\) MarshalBinary\(\) \(\[\]byte, error\)](<#Origin.MarshalBinary>)
-  - [func \(o Origin\) Port\(\) int](<#Origin.Port>)
-  - [func \(o Origin\) Precursor\(\) Origin](<#Origin.Precursor>)
-  - [func \(o Origin\) Reason\(\) Reason](<#Origin.Reason>)
-  - [func \(o Origin\) SameOrigin\(other Origin\) bool](<#Origin.SameOrigin>)
-  - [func \(o Origin\) SameSite\(other Origin\) bool](<#Origin.SameSite>)
-  - [func \(o Origin\) SameSiteSchemeless\(other Origin\) bool](<#Origin.SameSiteSchemeless>)
-  - [func \(o Origin\) Scheme\(\) string](<#Origin.Scheme>)
-  - [func \(o Origin\) Serialize\(\) string](<#Origin.Serialize>)
-  - [func \(o Origin\) Site\(\) Site](<#Origin.Site>)
-  - [func \(o Origin\) String\(\) string](<#Origin.String>)
-  - [func \(o \*Origin\) UnmarshalBinary\(b \[\]byte\) error](<#Origin.UnmarshalBinary>)
+  - [func ForSandbox(o Origin, flags SandboxFlags) Origin](<#ForSandbox>)
+  - [func FromHeader(value string) (Origin, bool)](<#FromHeader>)
+  - [func NewOpaque(precursor Origin, why Reason) Origin](<#NewOpaque>)
+  - [func NewOpaqueFromNonce(nonce [16]byte, precursor Origin, why Reason) Origin](<#NewOpaqueFromNonce>)
+  - [func NewTuple(scheme, host string, port int) (Origin, bool)](<#NewTuple>)
+  - [func (o Origin) Host() string](<#Origin.Host>)
+  - [func (o Origin) IsOpaque() bool](<#Origin.IsOpaque>)
+  - [func (o Origin) IsPotentiallyTrustworthy() bool](<#Origin.IsPotentiallyTrustworthy>)
+  - [func (o Origin) IsValid() bool](<#Origin.IsValid>)
+  - [func (o Origin) Key() OriginKey](<#Origin.Key>)
+  - [func (o Origin) MarshalBinary() ([]byte, error)](<#Origin.MarshalBinary>)
+  - [func (o Origin) Port() int](<#Origin.Port>)
+  - [func (o Origin) Precursor() Origin](<#Origin.Precursor>)
+  - [func (o Origin) Reason() Reason](<#Origin.Reason>)
+  - [func (o Origin) SameOrigin(other Origin) bool](<#Origin.SameOrigin>)
+  - [func (o Origin) SameSite(other Origin) bool](<#Origin.SameSite>)
+  - [func (o Origin) SameSiteSchemeless(other Origin) bool](<#Origin.SameSiteSchemeless>)
+  - [func (o Origin) Scheme() string](<#Origin.Scheme>)
+  - [func (o Origin) Serialize() string](<#Origin.Serialize>)
+  - [func (o Origin) Site() Site](<#Origin.Site>)
+  - [func (o Origin) String() string](<#Origin.String>)
+  - [func (o \*Origin) UnmarshalBinary(b []byte) error](<#Origin.UnmarshalBinary>)
 - [type OriginKey](<#OriginKey>)
 - [type Reason](<#Reason>)
 - [type Relation](<#Relation>)
-  - [func Relate\(initiator, target Origin\) Relation](<#Relate>)
-  - [func RelateChain\(initiator Origin, browserInitiated bool, urlList \[\]Origin\) Relation](<#RelateChain>)
-  - [func \(r Relation\) String\(\) string](<#Relation.String>)
+  - [func Relate(initiator, target Origin) Relation](<#Relate>)
+  - [func RelateChain(initiator Origin, browserInitiated bool, urlList []Origin) Relation](<#RelateChain>)
+  - [func (r Relation) String() string](<#Relation.String>)
 - [type Resolver](<#Resolver>)
-  - [func \(r Resolver\) BlobAccessible\(u \*url.URL, client StorageKey\) bool](<#Resolver.BlobAccessible>)
-  - [func \(r Resolver\) FromBlobURL\(u \*url.URL\) Origin](<#Resolver.FromBlobURL>)
-  - [func \(r Resolver\) FromURL\(u \*url.URL\) Origin](<#Resolver.FromURL>)
-  - [func \(r Resolver\) Inherit\(u \*url.URL, creator Origin\) Origin](<#Resolver.Inherit>)
+  - [func (r Resolver) BlobAccessible(u \*url.URL, client StorageKey) bool](<#Resolver.BlobAccessible>)
+  - [func (r Resolver) FromBlobURL(u \*url.URL) Origin](<#Resolver.FromBlobURL>)
+  - [func (r Resolver) FromURL(u \*url.URL) Origin](<#Resolver.FromURL>)
+  - [func (r Resolver) Inherit(u \*url.URL, creator Origin) Origin](<#Resolver.Inherit>)
 - [type SandboxFlags](<#SandboxFlags>)
 - [type Site](<#Site>)
-  - [func SiteFromHost\(scheme, host string\) Site](<#SiteFromHost>)
-  - [func \(s Site\) IsOpaque\(\) bool](<#Site.IsOpaque>)
-  - [func \(s Site\) IsValid\(\) bool](<#Site.IsValid>)
-  - [func \(s Site\) Same\(other Site\) bool](<#Site.Same>)
-  - [func \(s Site\) Scheme\(\) string](<#Site.Scheme>)
-  - [func \(s Site\) Serialize\(\) string](<#Site.Serialize>)
-  - [func \(s Site\) String\(\) string](<#Site.String>)
+  - [func SiteFromHost(scheme, host string) Site](<#SiteFromHost>)
+  - [func (s Site) IsOpaque() bool](<#Site.IsOpaque>)
+  - [func (s Site) IsValid() bool](<#Site.IsValid>)
+  - [func (s Site) Same(other Site) bool](<#Site.Same>)
+  - [func (s Site) Scheme() string](<#Site.Scheme>)
+  - [func (s Site) Serialize() string](<#Site.Serialize>)
+  - [func (s Site) String() string](<#Site.String>)
 - [type StorageKey](<#StorageKey>)
-  - [func \(k StorageKey\) Equal\(other StorageKey\) bool](<#StorageKey.Equal>)
+  - [func (k StorageKey) Equal(other StorageKey) bool](<#StorageKey.Equal>)
 
 
 ## Variables
@@ -199,7 +199,7 @@ IsPotentiallyTrustworthyURL implements "potentially trustworthy URL": about:blan
 <a name="BlobStore"></a>
 ## type BlobStore
 
-BlobStore resolves blob URLs. A blob URL entry is resolved when the URL is parsed \(see fetch.NewRequest\), so a later revocation does not affect an in\-flight or already\-created request.
+BlobStore resolves blob URLs. A blob URL entry is resolved when the URL is parsed (see fetch.NewRequest), so a later revocation does not affect an in\-flight or already\-created request.
 
 Implementations must be safe for concurrent use when the [Resolver](<#Resolver>) that holds them is shared between goroutines. The returned StorageKey is a value; the caller owns its copy, and later revocation does not change it.
 
@@ -236,7 +236,7 @@ const (
 
 Origin is a web origin: a tuple origin or an opaque origin. The zero value is an invalid origin that matches nothing.
 
-Origin is a comparable struct, but it must NOT be compared with == or used as a map key: the struct also holds the precursor and reason of an opaque origin, which are informational, so two copies of the same opaque origin \(same nonce\) can be unequal and land in different map keys. Use [Origin.SameOrigin](<#Origin.SameOrigin>) for decisions and [Origin.Key](<#Origin.Key>) for map keys; Key depends on the tuple or the nonce alone.
+Origin is a comparable struct, but it must NOT be compared with == or used as a map key: the struct also holds the precursor and reason of an opaque origin, which are informational, so two copies of the same opaque origin (same nonce) can be unequal and land in different map keys. Use [Origin.SameOrigin](<#Origin.SameOrigin>) for decisions and [Origin.Key](<#Origin.Key>) for map keys; Key depends on the tuple or the nonce alone.
 
 ```go
 type Origin struct {
@@ -314,7 +314,7 @@ NewOpaque returns a new opaque origin with a fresh random nonce, unequal to ever
 func NewOpaqueFromNonce(nonce [16]byte, precursor Origin, why Reason) Origin
 ```
 
-NewOpaqueFromNonce is NewOpaque with a caller\-chosen nonce, for tests and for rebuilding an origin received over IPC without [Origin.UnmarshalBinary](<#Origin.UnmarshalBinary>). It returns the invalid zero Origin for an all\-zero nonce, since a zero nonce means "not opaque". A precursor whose scheme or host exceeds the package limits is dropped \(it is informational\), so every opaque origin can be marshaled.
+NewOpaqueFromNonce is NewOpaque with a caller\-chosen nonce, for tests and for rebuilding an origin received over IPC without [Origin.UnmarshalBinary](<#Origin.UnmarshalBinary>). It returns the invalid zero Origin for an all\-zero nonce, since a zero nonce means "not opaque". A precursor whose scheme or host exceeds the package limits is dropped (it is informational), so every opaque origin can be marshaled.
 
 <a name="NewTuple"></a>
 ### func NewTuple
@@ -323,19 +323,19 @@ NewOpaqueFromNonce is NewOpaque with a caller\-chosen nonce, for tests and for r
 func NewTuple(scheme, host string, port int) (Origin, bool)
 ```
 
-NewTuple returns the tuple origin \(scheme, host, port\). host is in URL serialized form. A port equal to the scheme's default is normalized to \-1. It returns false if scheme is empty, or host is empty for a scheme that requires one. It also returns false when the scheme is not a lowercase URL scheme, host is not in serialized form \(the URL host parser would change it\), port is outside \-1 to 65535 or set for file:, or scheme or host exceed the package limits.
+NewTuple returns the tuple origin (scheme, host, port). host is in URL serialized form. A port equal to the scheme's default is normalized to \-1. It returns false if scheme is empty, or host is empty for a scheme that requires one. It also returns false when the scheme is not a lowercase URL scheme, host is not in serialized form (the URL host parser would change it), port is outside \-1 to 65535 or set for file:, or scheme or host exceed the package limits.
 
 <a name="Origin.Host"></a>
-### func \(Origin\) Host
+### func (Origin) Host
 
 ```go
 func (o Origin) Host() string
 ```
 
-Host returns the serialized host of a tuple origin \("\[::1\]" for IPv6, Punycode for IDN\), "" for opaque and invalid origins. A file: tuple has the empty host too.
+Host returns the serialized host of a tuple origin ("[::1]" for IPv6, Punycode for IDN), "" for opaque and invalid origins. A file: tuple has the empty host too.
 
 <a name="Origin.IsOpaque"></a>
-### func \(Origin\) IsOpaque
+### func (Origin) IsOpaque
 
 ```go
 func (o Origin) IsOpaque() bool
@@ -344,7 +344,7 @@ func (o Origin) IsOpaque() bool
 IsOpaque reports whether o is an opaque origin.
 
 <a name="Origin.IsPotentiallyTrustworthy"></a>
-### func \(Origin\) IsPotentiallyTrustworthy
+### func (Origin) IsPotentiallyTrustworthy
 
 ```go
 func (o Origin) IsPotentiallyTrustworthy() bool
@@ -353,16 +353,16 @@ func (o Origin) IsPotentiallyTrustworthy() bool
 IsPotentiallyTrustworthy implements the Secure Contexts "potentially trustworthy origin" algorithm for an origin: https and wss tuples, loopback IPs, "localhost" and "\*.localhost" are trustworthy; plain http and ws to other hosts are not; opaque origins are not, except [ReasonFile](<#ReasonNone>) ones. Invalid origins are not trustworthy. For a URL, which is what mixed content needs, use [IsPotentiallyTrustworthyURL](<#IsPotentiallyTrustworthyURL>).
 
 <a name="Origin.IsValid"></a>
-### func \(Origin\) IsValid
+### func (Origin) IsValid
 
 ```go
 func (o Origin) IsValid() bool
 ```
 
-IsValid reports whether o is a tuple or opaque origin \(not the zero value\).
+IsValid reports whether o is a tuple or opaque origin (not the zero value).
 
 <a name="Origin.Key"></a>
-### func \(Origin\) Key
+### func (Origin) Key
 
 ```go
 func (o Origin) Key() OriginKey
@@ -371,13 +371,13 @@ func (o Origin) Key() OriginKey
 Key returns the map key of o. Invalid origins return the zero OriginKey, which callers must not treat as matching anything; use [Origin.IsValid](<#Origin.IsValid>). Every invalid origin has that same zero key, so a map keyed on Key puts all invalid origins in one entry: check IsValid before inserting or looking up.
 
 <a name="Origin.MarshalBinary"></a>
-### func \(Origin\) MarshalBinary
+### func (Origin) MarshalBinary
 
 ```go
 func (o Origin) MarshalBinary() ([]byte, error)
 ```
 
-MarshalBinary and UnmarshalBinary encode an origin for IPC \(browser process to renderer\). Opaque origins keep nonce, precursor and reason, so a decoded copy is same\-origin with the original and reports the same [Origin.Reason](<#Origin.Reason>). A decoded origin from a less privileged process is a claim to check, not authority; see "IPC and trust" in the package doc. The encoding is versioned; UnmarshalBinary rejects unknown versions and returns the invalid zero Origin on error.
+MarshalBinary and UnmarshalBinary encode an origin for IPC (browser process to renderer). Opaque origins keep nonce, precursor and reason, so a decoded copy is same\-origin with the original and reports the same [Origin.Reason](<#Origin.Reason>). A decoded origin from a less privileged process is a claim to check, not authority; see "IPC and trust" in the package doc. The encoding is versioned; UnmarshalBinary rejects unknown versions and returns the invalid zero Origin on error.
 
 MarshalBinary fails with [ErrTooLarge](<#ErrEncoding>) only for a tuple beyond the package limits. UnmarshalBinary returns [ErrEncoding](<#ErrEncoding>) for anything it did not produce: truncated or oversized input, unknown versions or kinds, trailing bytes, a zero nonce, an unknown reason, or a tuple [NewTuple](<#NewTuple>) would reject.
 
@@ -420,7 +420,7 @@ false
 </details>
 
 <a name="Origin.Port"></a>
-### func \(Origin\) Port
+### func (Origin) Port
 
 ```go
 func (o Origin) Port() int
@@ -429,7 +429,7 @@ func (o Origin) Port() int
 Port returns the explicit port of a tuple origin, or \-1 for the default port and for opaque and invalid origins.
 
 <a name="Origin.Precursor"></a>
-### func \(Origin\) Precursor
+### func (Origin) Precursor
 
 ```go
 func (o Origin) Precursor() Origin
@@ -438,7 +438,7 @@ func (o Origin) Precursor() Origin
 Precursor returns the tuple origin an opaque origin was derived from, or the zero Origin. For tuple origins it returns o.
 
 <a name="Origin.Reason"></a>
-### func \(Origin\) Reason
+### func (Origin) Reason
 
 ```go
 func (o Origin) Reason() Reason
@@ -447,22 +447,22 @@ func (o Origin) Reason() Reason
 Reason returns why o is opaque, or [ReasonNone](<#ReasonNone>).
 
 <a name="Origin.SameOrigin"></a>
-### func \(Origin\) SameOrigin
+### func (Origin) SameOrigin
 
 ```go
 func (o Origin) SameOrigin(other Origin) bool
 ```
 
-SameOrigin implements "same origin": both valid and opaque with equal nonces, or both tuples with equal scheme, host and port. It is false when either origin is invalid, so o.SameOrigin\(o\) is false for the zero value.
+SameOrigin implements "same origin": both valid and opaque with equal nonces, or both tuples with equal scheme, host and port. It is false when either origin is invalid, so o.SameOrigin(o) is false for the zero value.
 
 <a name="Origin.SameSite"></a>
-### func \(Origin\) SameSite
+### func (Origin) SameSite
 
 ```go
 func (o Origin) SameSite(other Origin) bool
 ```
 
-SameSite implements the HTML schemeful "same site": both valid and opaque with equal nonces, or both tuples with equal scheme and equal registrable domain \(net/psl; the host itself when it has none, such as IP addresses, "localhost" and public suffixes\). Ports are ignored. False for invalid origins. A host the list cannot judge, such as one with an empty label \("x..example.com"\), is its own site: it is same\-site only with the same host, the safe direction.
+SameSite implements the HTML schemeful "same site": both valid and opaque with equal nonces, or both tuples with equal scheme and equal registrable domain (net/psl; the host itself when it has none, such as IP addresses, "localhost" and public suffixes). Ports are ignored. False for invalid origins. A host the list cannot judge, such as one with an empty label ("x..example.com"), is its own site: it is same\-site only with the same host, the safe direction.
 
 <details><summary>Example</summary>
 <p>
@@ -505,16 +505,16 @@ https://example.co.uk
 </details>
 
 <a name="Origin.SameSiteSchemeless"></a>
-### func \(Origin\) SameSiteSchemeless
+### func (Origin) SameSiteSchemeless
 
 ```go
 func (o Origin) SameSiteSchemeless(other Origin) bool
 ```
 
-SameSiteSchemeless is like [Origin.SameSite](<#Origin.SameSite>) but ignores the scheme. It is the comparison CORP "same\-site" and legacy cookie code use. Opaque origins match only an identical nonce. Tuples with an empty host \(file: under [FileSameHost](<#FileOpaque>), some non\-special schemes\) are schemelessly same\-site only with an empty\-host tuple of the same scheme.
+SameSiteSchemeless is like [Origin.SameSite](<#Origin.SameSite>) but ignores the scheme. It is the comparison CORP "same\-site" and legacy cookie code use. Opaque origins match only an identical nonce. Tuples with an empty host (file: under [FileSameHost](<#FileOpaque>), some non\-special schemes) are schemelessly same\-site only with an empty\-host tuple of the same scheme.
 
 <a name="Origin.Scheme"></a>
-### func \(Origin\) Scheme
+### func (Origin) Scheme
 
 ```go
 func (o Origin) Scheme() string
@@ -523,16 +523,16 @@ func (o Origin) Scheme() string
 Scheme returns the scheme of a tuple origin, "" for opaque and invalid origins.
 
 <a name="Origin.Serialize"></a>
-### func \(Origin\) Serialize
+### func (Origin) Serialize
 
 ```go
 func (o Origin) Serialize() string
 ```
 
-Serialize implements the HTML "ASCII serialization of an origin": "scheme://host" or "scheme://host:port" for tuple origins; "null" for opaque and invalid ones. Default ports are omitted. It is unsafe as a map key \(all opaque origins collide\); use the Origin value or [Origin.Site](<#Origin.Site>).
+Serialize implements the HTML "ASCII serialization of an origin": "scheme://host" or "scheme://host:port" for tuple origins; "null" for opaque and invalid ones. Default ports are omitted. It is unsafe as a map key (all opaque origins collide); use the Origin value or [Origin.Site](<#Origin.Site>).
 
 <a name="Origin.Site"></a>
-### func \(Origin\) Site
+### func (Origin) Site
 
 ```go
 func (o Origin) Site() Site
@@ -541,7 +541,7 @@ func (o Origin) Site() Site
 Site returns the schemeful site of o: the key for cookie partitions, HTTP cache partitions and connection\-pool partitions. For an opaque origin the site is opaque and unique to that origin; the invalid origin gives the invalid Site.
 
 <a name="Origin.String"></a>
-### func \(Origin\) String
+### func (Origin) String
 
 ```go
 func (o Origin) String() string
@@ -550,7 +550,7 @@ func (o Origin) String() string
 String returns [Origin.Serialize](<#Origin.Serialize>).
 
 <a name="Origin.UnmarshalBinary"></a>
-### func \(\*Origin\) UnmarshalBinary
+### func (\*Origin) UnmarshalBinary
 
 ```go
 func (o *Origin) UnmarshalBinary(b []byte) error
@@ -572,7 +572,7 @@ type OriginKey struct {
 <a name="Reason"></a>
 ## type Reason
 
-Reason says why an origin is opaque. It is informational \(devtools, errors, trustworthiness of file:\) and never affects comparison.
+Reason says why an origin is opaque. It is informational (devtools, errors, trustworthiness of file:) and never affects comparison.
 
 ```go
 type Reason uint8
@@ -602,7 +602,7 @@ Relation is the Sec\-Fetch\-Site relation between initiator and target. The zero
 type Relation uint8
 ```
 
-<a name="RelInvalid"></a>Relations, ordered from most to least trusted \(RelNone aside\).
+<a name="RelInvalid"></a>Relations, ordered from most to least trusted (RelNone aside).
 
 ```go
 const (
@@ -630,7 +630,7 @@ Relate returns the relation of one target to an initiator: same\-origin, same\-s
 func RelateChain(initiator Origin, browserInitiated bool, urlList []Origin) Relation
 ```
 
-RelateChain implements the Sec\-Fetch\-Site computation over a request's whole URL list: it starts at same\-origin and any same\-site hop raises it to same\-site, any cross\-site hop to cross\-site \(and stops\). When browserInitiated is true the result is [RelNone](<#RelInvalid>), whatever the chain; the flag lives on the request, so it survives redirects, which a Worse\-style fold over Relation values cannot do. An invalid initiator with browserInitiated false is cross\-site \(fail closed\), and so are an empty urlList and any invalid origin in it.
+RelateChain implements the Sec\-Fetch\-Site computation over a request's whole URL list: it starts at same\-origin and any same\-site hop raises it to same\-site, any cross\-site hop to cross\-site (and stops). When browserInitiated is true the result is [RelNone](<#RelInvalid>), whatever the chain; the flag lives on the request, so it survives redirects, which a Worse\-style fold over Relation values cannot do. An invalid initiator with browserInitiated false is cross\-site (fail closed), and so are an empty urlList and any invalid origin in it.
 
 <details><summary>Example</summary>
 <p>
@@ -675,7 +675,7 @@ none
 </details>
 
 <a name="Relation.String"></a>
-### func \(Relation\) String
+### func (Relation) String
 
 ```go
 func (r Relation) String() string
@@ -686,7 +686,7 @@ String returns the Sec\-Fetch\-Site token, and "" for [RelInvalid](<#RelInvalid>
 <a name="Resolver"></a>
 ## type Resolver
 
-Resolver derives origins from URLs under a fixed policy. The zero Resolver uses FileOpaque and has no blob store \(every blob: URL is opaque\).
+Resolver derives origins from URLs under a fixed policy. The zero Resolver uses FileOpaque and has no blob store (every blob: URL is opaque).
 
 A Resolver is a small value: copy it freely, typically one per browser profile. Copies share the BlobStore. It is safe for concurrent use if the BlobStore is.
 
@@ -698,25 +698,25 @@ type Resolver struct {
 ```
 
 <a name="Resolver.BlobAccessible"></a>
-### func \(Resolver\) BlobAccessible
+### func (Resolver) BlobAccessible
 
 ```go
 func (r Resolver) BlobAccessible(u *url.URL, client StorageKey) bool
 ```
 
-BlobAccessible reports whether a client with storage key client may fetch the blob URL u: the entry must exist and its creator key must equal client \(same origin, same top\-level site\). Opaque creators match only their own nonce.
+BlobAccessible reports whether a client with storage key client may fetch the blob URL u: the entry must exist and its creator key must equal client (same origin, same top\-level site). Opaque creators match only their own nonce.
 
 <a name="Resolver.FromBlobURL"></a>
-### func \(Resolver\) FromBlobURL
+### func (Resolver) FromBlobURL
 
 ```go
 func (r Resolver) FromBlobURL(u *url.URL) Origin
 ```
 
-FromBlobURL returns the creator's origin for a blob: URL if the store has the entry, otherwise a new opaque origin \([ReasonBlobUnknown](<#ReasonNone>)\). Unlike url.URL.Origin and bloburl.Origin, which parse the embedded URL, this cannot be fooled by "blob:https://victim.example/uuid" with no entry.
+FromBlobURL returns the creator's origin for a blob: URL if the store has the entry, otherwise a new opaque origin ([ReasonBlobUnknown](<#ReasonNone>)). Unlike url.URL.Origin and bloburl.Origin, which parse the embedded URL, this cannot be fooled by "blob:https://victim.example/uuid" with no entry.
 
 <a name="Resolver.FromURL"></a>
-### func \(Resolver\) FromURL
+### func (Resolver) FromURL
 
 ```go
 func (r Resolver) FromURL(u *url.URL) Origin
@@ -774,18 +774,18 @@ null true
 </details>
 
 <a name="Resolver.Inherit"></a>
-### func \(Resolver\) Inherit
+### func (Resolver) Inherit
 
 ```go
 func (r Resolver) Inherit(u *url.URL, creator Origin) Origin
 ```
 
-Inherit returns the origin a document with URL u gets when created by creator, applying the HTML rules for URLs that inherit their creator's origin: about:blank and about:srcdoc, and blob: documents resolved through r. data: URLs do not inherit. For other URLs it returns r.FromURL\(u\). A zero creator gives an inheriting URL a new opaque origin \([ReasonAboutBlank](<#ReasonNone>)\).
+Inherit returns the origin a document with URL u gets when created by creator, applying the HTML rules for URLs that inherit their creator's origin: about:blank and about:srcdoc, and blob: documents resolved through r. data: URLs do not inherit. For other URLs it returns r.FromURL(u). A zero creator gives an inheriting URL a new opaque origin ([ReasonAboutBlank](<#ReasonNone>)).
 
 <a name="SandboxFlags"></a>
 ## type SandboxFlags
 
-SandboxFlags is a subset of the HTML sandboxing flags \(HTML 7.5\), as parsed from an iframe sandbox attribute or a CSP sandbox directive. Only [SandboxOrigin](<#SandboxOrigin>) changes the origin; the others restrict what the document may do \(run script, submit forms, open popups, navigate the top level, download\) and are carried here so one value describes the sandbox, but enforcing them is the job of the document and navigation code, not of this package. The zero value means "not sandboxed".
+SandboxFlags is a subset of the HTML sandboxing flags (HTML 7.5), as parsed from an iframe sandbox attribute or a CSP sandbox directive. Only [SandboxOrigin](<#SandboxOrigin>) changes the origin; the others restrict what the document may do (run script, submit forms, open popups, navigate the top level, download) and are carried here so one value describes the sandbox, but enforcing them is the job of the document and navigation code, not of this package. The zero value means "not sandboxed".
 
 ```go
 type SandboxFlags uint8
@@ -807,7 +807,7 @@ const (
 <a name="Site"></a>
 ## type Site
 
-Site is a schemeful site: a scheme plus a registrable domain \(eTLD\+1\), or the host itself for IP addresses and hosts that are public suffixes. An opaque site carries the nonce of its origin and equals only itself. The zero Site is invalid and equals nothing in [Site.Same](<#Site.Same>). Site is comparable and usable as a map key \(cookie, cache and connection\-pool partitions\).
+Site is a schemeful site: a scheme plus a registrable domain (eTLD\+1), or the host itself for IP addresses and hosts that are public suffixes. An opaque site carries the nonce of its origin and equals only itself. The zero Site is invalid and equals nothing in [Site.Same](<#Site.Same>). Site is comparable and usable as a map key (cookie, cache and connection\-pool partitions).
 
 ```go
 type Site struct {
@@ -822,10 +822,10 @@ type Site struct {
 func SiteFromHost(scheme, host string) Site
 ```
 
-SiteFromHost returns the schemeful site for a scheme and host without building an Origin, for callers holding only a URL host. A host not in serialized form is run through the URL host parser first \(so Unicode becomes Punycode\); one it rejects, or an invalid scheme, gives the invalid Site.
+SiteFromHost returns the schemeful site for a scheme and host without building an Origin, for callers holding only a URL host. A host not in serialized form is run through the URL host parser first (so Unicode becomes Punycode); one it rejects, or an invalid scheme, gives the invalid Site.
 
 <a name="Site.IsOpaque"></a>
-### func \(Site\) IsOpaque
+### func (Site) IsOpaque
 
 ```go
 func (s Site) IsOpaque() bool
@@ -834,7 +834,7 @@ func (s Site) IsOpaque() bool
 IsOpaque reports whether s is an opaque site.
 
 <a name="Site.IsValid"></a>
-### func \(Site\) IsValid
+### func (Site) IsValid
 
 ```go
 func (s Site) IsValid() bool
@@ -843,7 +843,7 @@ func (s Site) IsValid() bool
 IsValid reports whether s is not the zero Site.
 
 <a name="Site.Same"></a>
-### func \(Site\) Same
+### func (Site) Same
 
 ```go
 func (s Site) Same(other Site) bool
@@ -852,7 +852,7 @@ func (s Site) Same(other Site) bool
 Same reports whether s and other are the same valid site. Use it instead of == for decisions, because the zero Site == the zero Site.
 
 <a name="Site.Scheme"></a>
-### func \(Site\) Scheme
+### func (Site) Scheme
 
 ```go
 func (s Site) Scheme() string
@@ -861,7 +861,7 @@ func (s Site) Scheme() string
 Scheme returns the scheme of a tuple site, "" for opaque and invalid sites.
 
 <a name="Site.Serialize"></a>
-### func \(Site\) Serialize
+### func (Site) Serialize
 
 ```go
 func (s Site) Serialize() string
@@ -870,7 +870,7 @@ func (s Site) Serialize() string
 Serialize returns "scheme://registrable\-domain" for tuple sites, and "null" for opaque and invalid ones. It is stable across processes, so it can key on\-disk partitions, but opaque sites must not be persisted.
 
 <a name="Site.String"></a>
-### func \(Site\) String
+### func (Site) String
 
 ```go
 func (s Site) String() string
@@ -881,7 +881,7 @@ String returns [Site.Serialize](<#Site.Serialize>).
 <a name="StorageKey"></a>
 ## type StorageKey
 
-StorageKey is the key for storage and blob URL ownership: an origin plus the top\-level site it is embedded under \(storage partitioning\). Opaque origins compare by nonce, so two documents with the "null" serialization never share a key; this is the check net/bloburl cannot do because it keys on the serialized origin string. The zero StorageKey, or one with an invalid Origin or TopLevelSite, is invalid and equal to nothing. For an unpartitioned \(top\-level\) document, TopLevelSite is the document's own [Origin.Site](<#Origin.Site>).
+StorageKey is the key for storage and blob URL ownership: an origin plus the top\-level site it is embedded under (storage partitioning). Opaque origins compare by nonce, so two documents with the "null" serialization never share a key; this is the check net/bloburl cannot do because it keys on the serialized origin string. The zero StorageKey, or one with an invalid Origin or TopLevelSite, is invalid and equal to nothing. For an unpartitioned (top\-level) document, TopLevelSite is the document's own [Origin.Site](<#Origin.Site>).
 
 ```go
 type StorageKey struct {
@@ -891,7 +891,7 @@ type StorageKey struct {
 ```
 
 <a name="StorageKey.Equal"></a>
-### func \(StorageKey\) Equal
+### func (StorageKey) Equal
 
 ```go
 func (k StorageKey) Equal(other StorageKey) bool

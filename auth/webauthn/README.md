@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/auth/webauthn"
 ```
 
-Package webauthn is the relying party \(server\) side of Web Authentication Level 3: passkeys and security keys. It makes the options for navigator.credentials.create\(\) and get\(\), and verifies the responses, including the none, packed, fido\-u2f, apple, android\-key and tpm attestation formats.
+Package webauthn is the relying party (server) side of Web Authentication Level 3: passkeys and security keys. It makes the options for navigator.credentials.create() and get(), and verifies the responses, including the none, packed, fido\-u2f, apple, android\-key and tpm attestation formats.
 
-The options marshal to the JSON that the browser's PublicKeyCredential.parseCreationOptionsFromJSON and parseRequestOptionsFromJSON accept, and the Finish methods take what credential.toJSON\(\) produces, so the web page needs only a few lines:
+The options marshal to the JSON that the browser's PublicKeyCredential.parseCreationOptionsFromJSON and parseRequestOptionsFromJSON accept, and the Finish methods take what credential.toJSON() produces, so the web page needs only a few lines:
 
 ```
 const opts = PublicKeyCredential.parseCreationOptionsFromJSON(await (await fetch("/register/begin")).json());
@@ -16,13 +16,13 @@ const cred = await navigator.credentials.create({publicKey: opts});
 await fetch("/register/finish", {method: "POST", body: JSON.stringify(cred.toJSON())});
 ```
 
-Store the Session between Begin and Finish \(in a server\-side session or an encrypted and authenticated cookie; it is JSON\-serializable\) and the returned Credential in your user database. A Session is for one ceremony: delete it as soon as Finish returns, whatever the result, so a captured response cannot be replayed against it. A session kept only in a cookie cannot be deleted on the server, so prefer server\-side storage, or remember used challenges until they expire.
+Store the Session between Begin and Finish (in a server\-side session or an encrypted and authenticated cookie; it is JSON\-serializable) and the returned Credential in your user database. A Session is for one ceremony: delete it as soon as Finish returns, whatever the result, so a captured response cannot be replayed against it. A session kept only in a cookie cannot be deleted on the server, so prefer server\-side storage, or remember used challenges until they expire.
 
 Attestation trust is optional: set RelyingParty.AttestationRoots to require that attestation certificates chain to known roots. The FIDO Metadata Service is not consulted.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -100,19 +100,19 @@ func main() {
 - [Variables](<#variables>)
 - [type AuthenticationResponse](<#AuthenticationResponse>)
 - [type AuthenticatorData](<#AuthenticatorData>)
-  - [func ParseAuthenticatorData\(b \[\]byte\) \(\*AuthenticatorData, error\)](<#ParseAuthenticatorData>)
-  - [func \(a \*AuthenticatorData\) BackedUp\(\) bool](<#AuthenticatorData.BackedUp>)
-  - [func \(a \*AuthenticatorData\) BackupEligible\(\) bool](<#AuthenticatorData.BackupEligible>)
-  - [func \(a \*AuthenticatorData\) UserPresent\(\) bool](<#AuthenticatorData.UserPresent>)
-  - [func \(a \*AuthenticatorData\) UserVerified\(\) bool](<#AuthenticatorData.UserVerified>)
+  - [func ParseAuthenticatorData(b []byte) (\*AuthenticatorData, error)](<#ParseAuthenticatorData>)
+  - [func (a \*AuthenticatorData) BackedUp() bool](<#AuthenticatorData.BackedUp>)
+  - [func (a \*AuthenticatorData) BackupEligible() bool](<#AuthenticatorData.BackupEligible>)
+  - [func (a \*AuthenticatorData) UserPresent() bool](<#AuthenticatorData.UserPresent>)
+  - [func (a \*AuthenticatorData) UserVerified() bool](<#AuthenticatorData.UserVerified>)
 - [type AuthenticatorSelection](<#AuthenticatorSelection>)
 - [type Bytes](<#Bytes>)
-  - [func \(b Bytes\) MarshalJSON\(\) \(\[\]byte, error\)](<#Bytes.MarshalJSON>)
-  - [func \(b \*Bytes\) UnmarshalJSON\(data \[\]byte\) error](<#Bytes.UnmarshalJSON>)
+  - [func (b Bytes) MarshalJSON() ([]byte, error)](<#Bytes.MarshalJSON>)
+  - [func (b \*Bytes) UnmarshalJSON(data []byte) error](<#Bytes.UnmarshalJSON>)
 - [type ClientData](<#ClientData>)
 - [type CreationOptions](<#CreationOptions>)
 - [type Credential](<#Credential>)
-  - [func \(c \*Credential\) Descriptor\(\) CredentialDescriptor](<#Credential.Descriptor>)
+  - [func (c \*Credential) Descriptor() CredentialDescriptor](<#Credential.Descriptor>)
 - [type CredentialDescriptor](<#CredentialDescriptor>)
 - [type CredentialLookup](<#CredentialLookup>)
 - [type CredentialLookupContext](<#CredentialLookupContext>)
@@ -121,13 +121,13 @@ func main() {
 - [type RegistrationOptions](<#RegistrationOptions>)
 - [type RegistrationResponse](<#RegistrationResponse>)
 - [type RelyingParty](<#RelyingParty>)
-  - [func \(rp \*RelyingParty\) BeginLogin\(opts \*LoginOptions\) \(\*RequestOptions, \*Session, error\)](<#RelyingParty.BeginLogin>)
-  - [func \(rp \*RelyingParty\) BeginRegistration\(user User, opts \*RegistrationOptions\) \(\*CreationOptions, \*Session, error\)](<#RelyingParty.BeginRegistration>)
-  - [func \(rp \*RelyingParty\) FinishLogin\(s \*Session, body \[\]byte, lookup CredentialLookup\) \(\*Credential, error\)](<#RelyingParty.FinishLogin>)
-  - [func \(rp \*RelyingParty\) FinishLoginContext\(ctx context.Context, s \*Session, body \[\]byte, lookup CredentialLookupContext\) \(\*Credential, error\)](<#RelyingParty.FinishLoginContext>)
-  - [func \(rp \*RelyingParty\) FinishRegistration\(s \*Session, body \[\]byte\) \(\*Credential, error\)](<#RelyingParty.FinishRegistration>)
-  - [func \(rp \*RelyingParty\) VerifyAssertion\(s \*Session, cred \*Credential, clientDataJSON, authData, sig \[\]byte\) \(\*Credential, error\)](<#RelyingParty.VerifyAssertion>)
-  - [func \(rp \*RelyingParty\) VerifyRegistration\(s \*Session, clientDataJSON, attObj \[\]byte\) \(\*Credential, error\)](<#RelyingParty.VerifyRegistration>)
+  - [func (rp \*RelyingParty) BeginLogin(opts \*LoginOptions) (\*RequestOptions, \*Session, error)](<#RelyingParty.BeginLogin>)
+  - [func (rp \*RelyingParty) BeginRegistration(user User, opts \*RegistrationOptions) (\*CreationOptions, \*Session, error)](<#RelyingParty.BeginRegistration>)
+  - [func (rp \*RelyingParty) FinishLogin(s \*Session, body []byte, lookup CredentialLookup) (\*Credential, error)](<#RelyingParty.FinishLogin>)
+  - [func (rp \*RelyingParty) FinishLoginContext(ctx context.Context, s \*Session, body []byte, lookup CredentialLookupContext) (\*Credential, error)](<#RelyingParty.FinishLoginContext>)
+  - [func (rp \*RelyingParty) FinishRegistration(s \*Session, body []byte) (\*Credential, error)](<#RelyingParty.FinishRegistration>)
+  - [func (rp \*RelyingParty) VerifyAssertion(s \*Session, cred \*Credential, clientDataJSON, authData, sig []byte) (\*Credential, error)](<#RelyingParty.VerifyAssertion>)
+  - [func (rp \*RelyingParty) VerifyRegistration(s \*Session, clientDataJSON, attObj []byte) (\*Credential, error)](<#RelyingParty.VerifyRegistration>)
 - [type RequestOptions](<#RequestOptions>)
 - [type Session](<#Session>)
 - [type User](<#User>)
@@ -135,7 +135,7 @@ func main() {
 
 ## Constants
 
-<a name="AttestationNone"></a>Attestation types \(WebAuthn section 6.5.4\).
+<a name="AttestationNone"></a>Attestation types (WebAuthn section 6.5.4).
 
 ```go
 const (
@@ -170,7 +170,7 @@ const (
 )
 ```
 
-<a name="MaxCredentialIDLength"></a>MaxCredentialIDLength is the largest credential ID accepted \(WebAuthn section 5.8.3 limits IDs to 1023 bytes\).
+<a name="MaxCredentialIDLength"></a>MaxCredentialIDLength is the largest credential ID accepted (WebAuthn section 5.8.3 limits IDs to 1023 bytes).
 
 ```go
 const MaxCredentialIDLength = 1023
@@ -184,7 +184,7 @@ const MaxCredentialIDLength = 1023
 var ErrChallenge = errors.New("webauthn: challenge mismatch")
 ```
 
-<a name="ErrOrigin"></a>ErrOrigin is wrapped by the Finish and Verify methods when the response's origin \(or top origin\) is not one the RelyingParty allows, or when it comes from a cross\-origin ceremony and AllowCrossOrigin is false.
+<a name="ErrOrigin"></a>ErrOrigin is wrapped by the Finish and Verify methods when the response's origin (or top origin) is not one the RelyingParty allows, or when it comes from a cross\-origin ceremony and AllowCrossOrigin is false.
 
 ```go
 var ErrOrigin = errors.New("webauthn: origin not allowed")
@@ -202,7 +202,7 @@ var ErrPossibleClone = errors.New("webauthn: signature counter did not increase 
 var ErrSessionExpired = errors.New("webauthn: ceremony timed out")
 ```
 
-<a name="ErrUnknownCredential"></a>ErrUnknownCredential is wrapped by FinishLogin and VerifyAssertion when the credential is not one the session allows \(it is not in Session.AllowCredentials\) or the lookup found no credential.
+<a name="ErrUnknownCredential"></a>ErrUnknownCredential is wrapped by FinishLogin and VerifyAssertion when the credential is not one the session allows (it is not in Session.AllowCredentials) or the lookup found no credential.
 
 ```go
 var ErrUnknownCredential = errors.New("webauthn: unknown credential")
@@ -211,7 +211,7 @@ var ErrUnknownCredential = errors.New("webauthn: unknown credential")
 <a name="AuthenticationResponse"></a>
 ## type AuthenticationResponse
 
-AuthenticationResponse is AuthenticationResponseJSON, what PublicKeyCredential.toJSON\(\) returns after get\(\).
+AuthenticationResponse is AuthenticationResponseJSON, what PublicKeyCredential.toJSON() returns after get().
 
 ```go
 type AuthenticationResponse struct {
@@ -232,7 +232,7 @@ type AuthenticationResponse struct {
 <a name="AuthenticatorData"></a>
 ## type AuthenticatorData
 
-AuthenticatorData is parsed authenticator data \(WebAuthn section 6.1\).
+AuthenticatorData is parsed authenticator data (WebAuthn section 6.1).
 
 ```go
 type AuthenticatorData struct {
@@ -264,7 +264,7 @@ func ParseAuthenticatorData(b []byte) (*AuthenticatorData, error)
 ParseAuthenticatorData parses authenticator data.
 
 <a name="AuthenticatorData.BackedUp"></a>
-### func \(\*AuthenticatorData\) BackedUp
+### func (\*AuthenticatorData) BackedUp
 
 ```go
 func (a *AuthenticatorData) BackedUp() bool
@@ -273,7 +273,7 @@ func (a *AuthenticatorData) BackedUp() bool
 BackedUp reports the BS flag.
 
 <a name="AuthenticatorData.BackupEligible"></a>
-### func \(\*AuthenticatorData\) BackupEligible
+### func (\*AuthenticatorData) BackupEligible
 
 ```go
 func (a *AuthenticatorData) BackupEligible() bool
@@ -282,7 +282,7 @@ func (a *AuthenticatorData) BackupEligible() bool
 BackupEligible reports the BE flag.
 
 <a name="AuthenticatorData.UserPresent"></a>
-### func \(\*AuthenticatorData\) UserPresent
+### func (\*AuthenticatorData) UserPresent
 
 ```go
 func (a *AuthenticatorData) UserPresent() bool
@@ -291,7 +291,7 @@ func (a *AuthenticatorData) UserPresent() bool
 UserPresent reports the UP flag.
 
 <a name="AuthenticatorData.UserVerified"></a>
-### func \(\*AuthenticatorData\) UserVerified
+### func (\*AuthenticatorData) UserVerified
 
 ```go
 func (a *AuthenticatorData) UserVerified() bool
@@ -323,7 +323,7 @@ type Bytes []byte
 ```
 
 <a name="Bytes.MarshalJSON"></a>
-### func \(Bytes\) MarshalJSON
+### func (Bytes) MarshalJSON
 
 ```go
 func (b Bytes) MarshalJSON() ([]byte, error)
@@ -332,7 +332,7 @@ func (b Bytes) MarshalJSON() ([]byte, error)
 MarshalJSON implements json.Marshaler.
 
 <a name="Bytes.UnmarshalJSON"></a>
-### func \(\*Bytes\) UnmarshalJSON
+### func (\*Bytes) UnmarshalJSON
 
 ```go
 func (b *Bytes) UnmarshalJSON(data []byte) error
@@ -343,7 +343,7 @@ UnmarshalJSON implements json.Unmarshaler.
 <a name="ClientData"></a>
 ## type ClientData
 
-ClientData is CollectedClientData \(WebAuthn section 5.8.1\).
+ClientData is CollectedClientData (WebAuthn section 5.8.1).
 
 ```go
 type ClientData struct {
@@ -415,7 +415,7 @@ type Credential struct {
 ```
 
 <a name="Credential.Descriptor"></a>
-### func \(\*Credential\) Descriptor
+### func (\*Credential) Descriptor
 
 ```go
 func (c *Credential) Descriptor() CredentialDescriptor
@@ -439,7 +439,7 @@ type CredentialDescriptor struct {
 <a name="CredentialLookup"></a>
 ## type CredentialLookup
 
-CredentialLookup finds a stored credential by ID. userHandle is the user ID the authenticator returned \(always set for discoverable credentials\); the lookup should check that the credential belongs to that user, or return the user's credential found by handle.
+CredentialLookup finds a stored credential by ID. userHandle is the user ID the authenticator returned (always set for discoverable credentials); the lookup should check that the credential belongs to that user, or return the user's credential found by handle.
 
 ```go
 type CredentialLookup func(credentialID, userHandle []byte) (*Credential, error)
@@ -515,7 +515,7 @@ type RegistrationOptions struct {
 <a name="RegistrationResponse"></a>
 ## type RegistrationResponse
 
-RegistrationResponse is RegistrationResponseJSON, what PublicKeyCredential.toJSON\(\) returns after create\(\).
+RegistrationResponse is RegistrationResponseJSON, what PublicKeyCredential.toJSON() returns after create().
 
 ```go
 type RegistrationResponse struct {
@@ -570,25 +570,25 @@ type RelyingParty struct {
 ```
 
 <a name="RelyingParty.BeginLogin"></a>
-### func \(\*RelyingParty\) BeginLogin
+### func (\*RelyingParty) BeginLogin
 
 ```go
 func (rp *RelyingParty) BeginLogin(opts *LoginOptions) (*RequestOptions, *Session, error)
 ```
 
-BeginLogin makes the options for navigator.credentials.get\(\) and the session to keep until FinishLogin.
+BeginLogin makes the options for navigator.credentials.get() and the session to keep until FinishLogin.
 
 <a name="RelyingParty.BeginRegistration"></a>
-### func \(\*RelyingParty\) BeginRegistration
+### func (\*RelyingParty) BeginRegistration
 
 ```go
 func (rp *RelyingParty) BeginRegistration(user User, opts *RegistrationOptions) (*CreationOptions, *Session, error)
 ```
 
-BeginRegistration makes the options for navigator.credentials.create\(\) and the session to keep until FinishRegistration.
+BeginRegistration makes the options for navigator.credentials.create() and the session to keep until FinishRegistration.
 
 <a name="RelyingParty.FinishLogin"></a>
-### func \(\*RelyingParty\) FinishLogin
+### func (\*RelyingParty) FinishLogin
 
 ```go
 func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLookup) (*Credential, error)
@@ -596,30 +596,30 @@ func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLo
 
 FinishLogin verifies an authentication response and returns the credential with its counters and flags updated; store it again. On ErrPossibleClone the credential is returned too.
 
-With a non\-empty s.AllowCredentials the response's credential ID must be in it \(checked before lookup is called; the error wraps ErrUnknownCredential\). With an empty list \(a discoverable, passkey sign\-in\) the response must carry a user handle, and the credential's UserID must match it; that check is skipped when the stored credential's UserID is empty. When both s.UserID and the credential's UserID are set they must be equal \(checked by VerifyAssertion\). A nil s is an error, as in VerifyAssertion. A nil credential from lookup also wraps ErrUnknownCredential. An expired session, or one with a zero Expires, gives an error wrapping ErrSessionExpired. The rest is checked by VerifyAssertion.
+With a non\-empty s.AllowCredentials the response's credential ID must be in it (checked before lookup is called; the error wraps ErrUnknownCredential). With an empty list (a discoverable, passkey sign\-in) the response must carry a user handle, and the credential's UserID must match it; that check is skipped when the stored credential's UserID is empty. When both s.UserID and the credential's UserID are set they must be equal (checked by VerifyAssertion). A nil s is an error, as in VerifyAssertion. A nil credential from lookup also wraps ErrUnknownCredential. An expired session, or one with a zero Expires, gives an error wrapping ErrSessionExpired. The rest is checked by VerifyAssertion.
 
-FinishLogin is FinishLoginContext with context.Background\(\).
+FinishLogin is FinishLoginContext with context.Background().
 
 <a name="RelyingParty.FinishLoginContext"></a>
-### func \(\*RelyingParty\) FinishLoginContext
+### func (\*RelyingParty) FinishLoginContext
 
 ```go
 func (rp *RelyingParty) FinishLoginContext(ctx context.Context, s *Session, body []byte, lookup CredentialLookupContext) (*Credential, error)
 ```
 
-FinishLoginContext is FinishLogin with a context, passed to lookup. ctx is checked before lookup is called and again before the assertion is verified; once it is done, FinishLoginContext returns an error wrapping ctx.Err\(\) and no credential, so a lookup that returns late cannot complete a login after its deadline.
+FinishLoginContext is FinishLogin with a context, passed to lookup. ctx is checked before lookup is called and again before the assertion is verified; once it is done, FinishLoginContext returns an error wrapping ctx.Err() and no credential, so a lookup that returns late cannot complete a login after its deadline.
 
 <a name="RelyingParty.FinishRegistration"></a>
-### func \(\*RelyingParty\) FinishRegistration
+### func (\*RelyingParty) FinishRegistration
 
 ```go
 func (rp *RelyingParty) FinishRegistration(s *Session, body []byte) (*Credential, error)
 ```
 
-FinishRegistration verifies a registration response \(the JSON body the page posted\) and returns the credential to store.
+FinishRegistration verifies a registration response (the JSON body the page posted) and returns the credential to store.
 
 <a name="RelyingParty.VerifyAssertion"></a>
-### func \(\*RelyingParty\) VerifyAssertion
+### func (\*RelyingParty) VerifyAssertion
 
 ```go
 func (rp *RelyingParty) VerifyAssertion(s *Session, cred *Credential, clientDataJSON, authData, sig []byte) (*Credential, error)
@@ -629,13 +629,13 @@ VerifyAssertion verifies the parts of an authentication response against a store
 
 Besides the client data, authenticator data and signature, it checks the credential against the session as FinishLogin does:
 
-- When s.AllowCredentials is not empty, cred.ID must be in it, or the error wraps ErrUnknownCredential. A zero\-length cred.ID is never in it. An empty list \(a discoverable, passkey sign\-in\) accepts any credential.
-- When both s.UserID and cred.UserID are set they must be equal. When either is empty \(a usernameless sign\-in, or a credential stored without a user ID\) the check is skipped.
+- When s.AllowCredentials is not empty, cred.ID must be in it, or the error wraps ErrUnknownCredential. A zero\-length cred.ID is never in it. An empty list (a discoverable, passkey sign\-in) accepts any credential.
+- When both s.UserID and cred.UserID are set they must be equal. When either is empty (a usernameless sign\-in, or a credential stored without a user ID) the check is skipped.
 
 It cannot see the user handle the authenticator returned, so for a discoverable sign\-in the caller must find cred by that handle and check that the credential belongs to it; FinishLogin does this. A nil cred is an error. An expired session, or one with a zero Expires, gives an error wrapping ErrSessionExpired.
 
 <a name="RelyingParty.VerifyRegistration"></a>
-### func \(\*RelyingParty\) VerifyRegistration
+### func (\*RelyingParty) VerifyRegistration
 
 ```go
 func (rp *RelyingParty) VerifyRegistration(s *Session, clientDataJSON, attObj []byte) (*Credential, error)
@@ -665,9 +665,9 @@ type RequestOptions struct {
 
 Session is the state kept between Begin and Finish. Begin… fills every field it needs; a Session built or decoded by hand must keep them.
 
-Expires is required: a zero Expires \(a Session made by hand, or decoded from JSON without "expires"\) is treated as already expired, and the Finish and Verify methods reject it with ErrSessionExpired. Before this was documented, a zero Expires meant the session never expired.
+Expires is required: a zero Expires (a Session made by hand, or decoded from JSON without "expires") is treated as already expired, and the Finish and Verify methods reject it with ErrSessionExpired. Before this was documented, a zero Expires meant the session never expired.
 
-AllowCredentials, when not empty, lists the only credential IDs FinishLogin and VerifyAssertion accept; it always applies, and a zero\-length ID never matches it. UserID, when set, is the user the credential must belong to; that check \(only\) is skipped when the credential's UserID is empty.
+AllowCredentials, when not empty, lists the only credential IDs FinishLogin and VerifyAssertion accept; it always applies, and a zero\-length ID never matches it. UserID, when set, is the user the credential must belong to; that check (only) is skipped when the credential's UserID is empty.
 
 ```go
 type Session struct {

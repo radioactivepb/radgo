@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/qpack"
 ```
 
-Package qpack encodes and decodes HTTP/3 field sections \(RFC 9204\) using only the static table. Peers are told the dynamic table capacity is 0, so conforming encoders never refer to a dynamic table.
+Package qpack encodes and decodes HTTP/3 field sections (RFC 9204) using only the static table. Peers are told the dynamic table capacity is 0, so conforming encoders never refer to a dynamic table.
 
 ### Quick start
 
@@ -19,7 +19,7 @@ fields, err := qpack.DecodeFieldSection(p, 0)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -57,9 +57,9 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func AppendFieldSection\(dst \[\]byte, fields \[\]HeaderField\) \[\]byte](<#AppendFieldSection>)
+- [func AppendFieldSection(dst []byte, fields []HeaderField) []byte](<#AppendFieldSection>)
 - [type HeaderField](<#HeaderField>)
-  - [func DecodeFieldSection\(p \[\]byte, maxString int\) \(\[\]HeaderField, error\)](<#DecodeFieldSection>)
+  - [func DecodeFieldSection(p []byte, maxString int) ([]HeaderField, error)](<#DecodeFieldSection>)
 
 
 ## Variables
@@ -201,7 +201,7 @@ type HeaderField = hpack.HeaderField
 func DecodeFieldSection(p []byte, maxString int) ([]HeaderField, error)
 ```
 
-DecodeFieldSection decodes a field section encoded without a dynamic table. maxString bounds each string literal's encoded length in bytes, as hpack.ReadString's maxLen does, except that zero means hpack.DefaultMaxString \(16 MiB\) here \(ReadString takes zero as no limit\); a negative value means no limit. A longer literal gives an error wrapping hpack.ErrStringTooLarge \(and so hpack.ErrTooLarge\). The number of fields is bounded only by len\(p\) \(a one\-byte static table reference decodes to a field of up to about 32 bytes\), so callers bound len\(p\). A section that refers to the dynamic table gives ErrDynamicTable.
+DecodeFieldSection decodes a field section encoded without a dynamic table. maxString bounds each string literal's encoded length in bytes, as hpack.ReadString's maxLen does, except that zero means hpack.DefaultMaxString (16 MiB) here (ReadString takes zero as no limit); a negative value means no limit. A longer literal gives an error wrapping hpack.ErrStringTooLarge (and so hpack.ErrTooLarge). The number of fields is bounded only by len(p) (a one\-byte static table reference decodes to a field of up to about 32 bytes), so callers bound len(p). A section that refers to the dynamic table gives ErrDynamicTable.
 
 <details><summary>Example</summary>
 <p>

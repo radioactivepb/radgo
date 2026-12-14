@@ -34,15 +34,15 @@ err = db.View(func(tx *kv.Tx) error {
 
 ### How it works
 
-The file is an array of pages \(4096 bytes by default\). Buckets are copy\-on\-write B\+trees: a write never changes a page that a committed version of the database uses, it writes new pages and, at commit, switches to them by writing one of two meta pages. Each meta page and each other page carries a CRC\-32C, so a torn or lost write is detected. A commit writes the new pages, syncs the file, writes the meta page \(the one the previous commit did not use\), and syncs again. A crash at any point leaves the previous meta page, and with it the previous version of the database, intact; the newer meta page wins only if it is complete and its checksum is right. If the meta page write or the sync after it fails, the commit may or may not be on disk, so the DB refuses further writes until it is closed and opened again \(see Tx.Commit\).
+The file is an array of pages (4096 bytes by default). Buckets are copy\-on\-write B\+trees: a write never changes a page that a committed version of the database uses, it writes new pages and, at commit, switches to them by writing one of two meta pages. Each meta page and each other page carries a CRC\-32C, so a torn or lost write is detected. A commit writes the new pages, syncs the file, writes the meta page (the one the previous commit did not use), and syncs again. A crash at any point leaves the previous meta page, and with it the previous version of the database, intact; the newer meta page wins only if it is complete and its checksum is right. If the meta page write or the sync after it fails, the commit may or may not be on disk, so the DB refuses further writes until it is closed and opened again (see Tx.Commit).
 
 Pages freed by a commit are reused after no read transaction can still see them, and the list of free pages is itself kept in the file. A read transaction that stays open for long keeps old pages from being reused, so the file grows while it is.
 
-The file is locked \(flock on Unix, LockFileEx on Windows\): one process may open it for writing, or several for reading \(ReadOnly\); Open fails at once with ErrLocked otherwise, and also when the same process already has it open. On js/wasm, wasip1, plan9, Solaris \(but not illumos\) and AIX the file is not locked, so the caller must make sure only one process opens it for writing.
+The file is locked (flock on Unix, LockFileEx on Windows): one process may open it for writing, or several for reading (ReadOnly); Open fails at once with ErrLocked otherwise, and also when the same process already has it open. On js/wasm, wasip1, plan9, Solaris (but not illumos) and AIX the file is not locked, so the caller must make sure only one process opens it for writing.
 
 ### Limits
 
-Keys are 1 to PageSize/8 bytes \(512 by default\). Values are up to 2 GiB; those over PageSize/4 bytes go to overflow pages. Bucket names are 1 to 255 bytes and no longer than a key \(64 bytes with 512\-byte pages\). They are one level deep; there are no nested buckets. Values and keys returned by Get, Cursor and Scan are copies. A Tx and the objects made from it are for one goroutine; the DB is safe for concurrent use.
+Keys are 1 to PageSize/8 bytes (512 by default). Values are up to 2 GiB; those over PageSize/4 bytes go to overflow pages. Bucket names are 1 to 255 bytes and no longer than a key (64 bytes with 512\-byte pages). They are one level deep; there are no nested buckets. Values and keys returned by Get, Cursor and Scan are copies. A Tx and the objects made from it are for one goroutine; the DB is safe for concurrent use.
 
 ### Cost
 
@@ -50,7 +50,7 @@ Every commit rewrites the pages on the path from each changed leaf to the root a
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -129,37 +129,37 @@ carol
 
 - [Variables](<#variables>)
 - [type Bucket](<#Bucket>)
-  - [func \(b \*Bucket\) Cursor\(\) \*Cursor](<#Bucket.Cursor>)
-  - [func \(b \*Bucket\) Delete\(key \[\]byte\) error](<#Bucket.Delete>)
-  - [func \(b \*Bucket\) Get\(key \[\]byte\) \(\[\]byte, bool, error\)](<#Bucket.Get>)
-  - [func \(b \*Bucket\) Put\(key, value \[\]byte\) error](<#Bucket.Put>)
-  - [func \(b \*Bucket\) Scan\(start, end \[\]byte\) iter.Seq2\[\[2\]\[\]byte, error\]](<#Bucket.Scan>)
+  - [func (b \*Bucket) Cursor() \*Cursor](<#Bucket.Cursor>)
+  - [func (b \*Bucket) Delete(key []byte) error](<#Bucket.Delete>)
+  - [func (b \*Bucket) Get(key []byte) ([]byte, bool, error)](<#Bucket.Get>)
+  - [func (b \*Bucket) Put(key, value []byte) error](<#Bucket.Put>)
+  - [func (b \*Bucket) Scan(start, end []byte) iter.Seq2[[2][]byte, error]](<#Bucket.Scan>)
 - [type CorruptError](<#CorruptError>)
-  - [func \(e \*CorruptError\) Error\(\) string](<#CorruptError.Error>)
+  - [func (e \*CorruptError) Error() string](<#CorruptError.Error>)
 - [type Cursor](<#Cursor>)
-  - [func \(c \*Cursor\) First\(\) \(key, value \[\]byte, ok bool, err error\)](<#Cursor.First>)
-  - [func \(c \*Cursor\) Last\(\) \(key, value \[\]byte, ok bool, err error\)](<#Cursor.Last>)
-  - [func \(c \*Cursor\) Next\(\) \(\[\]byte, \[\]byte, bool, error\)](<#Cursor.Next>)
-  - [func \(c \*Cursor\) Prev\(\) \(\[\]byte, \[\]byte, bool, error\)](<#Cursor.Prev>)
-  - [func \(c \*Cursor\) Seek\(key \[\]byte\) \(\[\]byte, \[\]byte, bool, error\)](<#Cursor.Seek>)
+  - [func (c \*Cursor) First() (key, value []byte, ok bool, err error)](<#Cursor.First>)
+  - [func (c \*Cursor) Last() (key, value []byte, ok bool, err error)](<#Cursor.Last>)
+  - [func (c \*Cursor) Next() ([]byte, []byte, bool, error)](<#Cursor.Next>)
+  - [func (c \*Cursor) Prev() ([]byte, []byte, bool, error)](<#Cursor.Prev>)
+  - [func (c \*Cursor) Seek(key []byte) ([]byte, []byte, bool, error)](<#Cursor.Seek>)
 - [type DB](<#DB>)
-  - [func Open\(path string, o \*Options\) \(\*DB, error\)](<#Open>)
-  - [func \(db \*DB\) Begin\(writable bool\) \(\*Tx, error\)](<#DB.Begin>)
-  - [func \(db \*DB\) Check\(\) error](<#DB.Check>)
-  - [func \(db \*DB\) Close\(\) error](<#DB.Close>)
-  - [func \(db \*DB\) Update\(fn func\(\*Tx\) error\) \(err error\)](<#DB.Update>)
-  - [func \(db \*DB\) View\(fn func\(\*Tx\) error\) error](<#DB.View>)
+  - [func Open(path string, o \*Options) (\*DB, error)](<#Open>)
+  - [func (db \*DB) Begin(writable bool) (\*Tx, error)](<#DB.Begin>)
+  - [func (db \*DB) Check() error](<#DB.Check>)
+  - [func (db \*DB) Close() error](<#DB.Close>)
+  - [func (db \*DB) Update(fn func(\*Tx) error) (err error)](<#DB.Update>)
+  - [func (db \*DB) View(fn func(\*Tx) error) error](<#DB.View>)
 - [type Options](<#Options>)
 - [type Tx](<#Tx>)
-  - [func \(tx \*Tx\) Bucket\(name string\) \(\*Bucket, error\)](<#Tx.Bucket>)
-  - [func \(tx \*Tx\) Buckets\(\) \(\[\]string, error\)](<#Tx.Buckets>)
-  - [func \(tx \*Tx\) Commit\(\) \(err error\)](<#Tx.Commit>)
-  - [func \(tx \*Tx\) CreateBucket\(name string\) \(\*Bucket, error\)](<#Tx.CreateBucket>)
-  - [func \(tx \*Tx\) CreateBucketIfNotExists\(name string\) \(\*Bucket, error\)](<#Tx.CreateBucketIfNotExists>)
-  - [func \(tx \*Tx\) DeleteBucket\(name string\) error](<#Tx.DeleteBucket>)
-  - [func \(tx \*Tx\) ID\(\) uint64](<#Tx.ID>)
-  - [func \(tx \*Tx\) Rollback\(\) error](<#Tx.Rollback>)
-  - [func \(tx \*Tx\) Writable\(\) bool](<#Tx.Writable>)
+  - [func (tx \*Tx) Bucket(name string) (\*Bucket, error)](<#Tx.Bucket>)
+  - [func (tx \*Tx) Buckets() ([]string, error)](<#Tx.Buckets>)
+  - [func (tx \*Tx) Commit() (err error)](<#Tx.Commit>)
+  - [func (tx \*Tx) CreateBucket(name string) (\*Bucket, error)](<#Tx.CreateBucket>)
+  - [func (tx \*Tx) CreateBucketIfNotExists(name string) (\*Bucket, error)](<#Tx.CreateBucketIfNotExists>)
+  - [func (tx \*Tx) DeleteBucket(name string) error](<#Tx.DeleteBucket>)
+  - [func (tx \*Tx) ID() uint64](<#Tx.ID>)
+  - [func (tx \*Tx) Rollback() error](<#Tx.Rollback>)
+  - [func (tx \*Tx) Writable() bool](<#Tx.Writable>)
 
 
 ## Variables
@@ -192,7 +192,7 @@ type Bucket struct {
 ```
 
 <a name="Bucket.Cursor"></a>
-### func \(\*Bucket\) Cursor
+### func (\*Bucket) Cursor
 
 ```go
 func (b *Bucket) Cursor() *Cursor
@@ -201,7 +201,7 @@ func (b *Bucket) Cursor() *Cursor
 Cursor returns a cursor over the bucket. Changing the bucket while a cursor is in use leaves the cursor's position undefined.
 
 <a name="Bucket.Delete"></a>
-### func \(\*Bucket\) Delete
+### func (\*Bucket) Delete
 
 ```go
 func (b *Bucket) Delete(key []byte) error
@@ -210,7 +210,7 @@ func (b *Bucket) Delete(key []byte) error
 Delete removes key. It is not an error if the key is absent.
 
 <a name="Bucket.Get"></a>
-### func \(\*Bucket\) Get
+### func (\*Bucket) Get
 
 ```go
 func (b *Bucket) Get(key []byte) ([]byte, bool, error)
@@ -219,22 +219,22 @@ func (b *Bucket) Get(key []byte) ([]byte, bool, error)
 Get returns a copy of the value for key.
 
 <a name="Bucket.Put"></a>
-### func \(\*Bucket\) Put
+### func (\*Bucket) Put
 
 ```go
 func (b *Bucket) Put(key, value []byte) error
 ```
 
-Put sets key to value. Keys may be up to a page size / 8 long \(512 bytes by default\); values up to 2 GiB.
+Put sets key to value. Keys may be up to a page size / 8 long (512 bytes by default); values up to 2 GiB.
 
 <a name="Bucket.Scan"></a>
-### func \(\*Bucket\) Scan
+### func (\*Bucket) Scan
 
 ```go
 func (b *Bucket) Scan(start, end []byte) iter.Seq2[[2][]byte, error]
 ```
 
-Scan iterates over the keys from start \(inclusive\) to end \(exclusive\); a nil bound is open. The key and value are copies.
+Scan iterates over the keys from start (inclusive) to end (exclusive); a nil bound is open. The key and value are copies.
 
 <a name="CorruptError"></a>
 ## type CorruptError
@@ -246,7 +246,7 @@ type CorruptError struct{ Msg string }
 ```
 
 <a name="CorruptError.Error"></a>
-### func \(\*CorruptError\) Error
+### func (\*CorruptError) Error
 
 ```go
 func (e *CorruptError) Error() string
@@ -266,7 +266,7 @@ type Cursor struct {
 ```
 
 <a name="Cursor.First"></a>
-### func \(\*Cursor\) First
+### func (\*Cursor) First
 
 ```go
 func (c *Cursor) First() (key, value []byte, ok bool, err error)
@@ -275,7 +275,7 @@ func (c *Cursor) First() (key, value []byte, ok bool, err error)
 First moves to the first key.
 
 <a name="Cursor.Last"></a>
-### func \(\*Cursor\) Last
+### func (\*Cursor) Last
 
 ```go
 func (c *Cursor) Last() (key, value []byte, ok bool, err error)
@@ -284,7 +284,7 @@ func (c *Cursor) Last() (key, value []byte, ok bool, err error)
 Last moves to the last key.
 
 <a name="Cursor.Next"></a>
-### func \(\*Cursor\) Next
+### func (\*Cursor) Next
 
 ```go
 func (c *Cursor) Next() ([]byte, []byte, bool, error)
@@ -293,7 +293,7 @@ func (c *Cursor) Next() ([]byte, []byte, bool, error)
 Next moves to the following key.
 
 <a name="Cursor.Prev"></a>
-### func \(\*Cursor\) Prev
+### func (\*Cursor) Prev
 
 ```go
 func (c *Cursor) Prev() ([]byte, []byte, bool, error)
@@ -302,7 +302,7 @@ func (c *Cursor) Prev() ([]byte, []byte, bool, error)
 Prev moves to the preceding key.
 
 <a name="Cursor.Seek"></a>
-### func \(\*Cursor\) Seek
+### func (\*Cursor) Seek
 
 ```go
 func (c *Cursor) Seek(key []byte) ([]byte, []byte, bool, error)
@@ -374,34 +374,34 @@ true
 </details>
 
 <a name="DB.Begin"></a>
-### func \(\*DB\) Begin
+### func (\*DB) Begin
 
 ```go
 func (db *DB) Begin(writable bool) (*Tx, error)
 ```
 
-Begin starts a transaction. A write transaction waits for the previous one to finish. Close it with Commit or Rollback. After a commit failed at its meta page \(see Commit\), Begin\(true\) returns that commit's error until the database is reopened.
+Begin starts a transaction. A write transaction waits for the previous one to finish. Close it with Commit or Rollback. After a commit failed at its meta page (see Commit), Begin(true) returns that commit's error until the database is reopened.
 
 <a name="DB.Check"></a>
-### func \(\*DB\) Check
+### func (\*DB) Check
 
 ```go
 func (db *DB) Check() error
 ```
 
-Check verifies the whole file: every page's checksum, key order, that each page is used exactly once \(by a tree, an overflow chain, the free list, or the free list's own pages\) and that no page is lost. It blocks writers while it runs.
+Check verifies the whole file: every page's checksum, key order, that each page is used exactly once (by a tree, an overflow chain, the free list, or the free list's own pages) and that no page is lost. It blocks writers while it runs.
 
 <a name="DB.Close"></a>
-### func \(\*DB\) Close
+### func (\*DB) Close
 
 ```go
 func (db *DB) Close() error
 ```
 
-Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions. After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed \(Rollback too, though it still ends the transaction\), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
+Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions. After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed (Rollback too, though it still ends the transaction), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
 
 <a name="DB.Update"></a>
-### func \(\*DB\) Update
+### func (\*DB) Update
 
 ```go
 func (db *DB) Update(fn func(*Tx) error) (err error)
@@ -410,7 +410,7 @@ func (db *DB) Update(fn func(*Tx) error) (err error)
 Update runs fn in a write transaction and commits it if fn returns nil.
 
 <a name="DB.View"></a>
-### func \(\*DB\) View
+### func (\*DB) View
 
 ```go
 func (db *DB) View(fn func(*Tx) error) error
@@ -450,7 +450,7 @@ type Tx struct {
 ```
 
 <a name="Tx.Bucket"></a>
-### func \(\*Tx\) Bucket
+### func (\*Tx) Bucket
 
 ```go
 func (tx *Tx) Bucket(name string) (*Bucket, error)
@@ -459,7 +459,7 @@ func (tx *Tx) Bucket(name string) (*Bucket, error)
 Bucket returns the named bucket, or ErrBucketNotFound.
 
 <a name="Tx.Buckets"></a>
-### func \(\*Tx\) Buckets
+### func (\*Tx) Buckets
 
 ```go
 func (tx *Tx) Buckets() ([]string, error)
@@ -468,16 +468,16 @@ func (tx *Tx) Buckets() ([]string, error)
 Buckets lists the bucket names in order.
 
 <a name="Tx.Commit"></a>
-### func \(\*Tx\) Commit
+### func (\*Tx) Commit
 
 ```go
 func (tx *Tx) Commit() (err error)
 ```
 
-Commit makes the transaction's changes durable and visible to transactions that begin afterwards. On error the transaction is rolled back and the database is as it was, with one exception: if writing the meta page or the sync after it fails, the commit may or may not be on disk \(a failed fsync does not take back the write\). The DB then refuses further write transactions: Begin\(true\), Update and Commit return an error that wraps the original one, and the caller must Close and Open the database again, which reads whichever version the file holds. Read transactions still work and see the database as before the commit.
+Commit makes the transaction's changes durable and visible to transactions that begin afterwards. On error the transaction is rolled back and the database is as it was, with one exception: if writing the meta page or the sync after it fails, the commit may or may not be on disk (a failed fsync does not take back the write). The DB then refuses further write transactions: Begin(true), Update and Commit return an error that wraps the original one, and the caller must Close and Open the database again, which reads whichever version the file holds. Read transactions still work and see the database as before the commit.
 
 <a name="Tx.CreateBucket"></a>
-### func \(\*Tx\) CreateBucket
+### func (\*Tx) CreateBucket
 
 ```go
 func (tx *Tx) CreateBucket(name string) (*Bucket, error)
@@ -486,7 +486,7 @@ func (tx *Tx) CreateBucket(name string) (*Bucket, error)
 CreateBucket makes a new, empty bucket.
 
 <a name="Tx.CreateBucketIfNotExists"></a>
-### func \(\*Tx\) CreateBucketIfNotExists
+### func (\*Tx) CreateBucketIfNotExists
 
 ```go
 func (tx *Tx) CreateBucketIfNotExists(name string) (*Bucket, error)
@@ -495,7 +495,7 @@ func (tx *Tx) CreateBucketIfNotExists(name string) (*Bucket, error)
 CreateBucketIfNotExists returns the bucket, creating it if needed.
 
 <a name="Tx.DeleteBucket"></a>
-### func \(\*Tx\) DeleteBucket
+### func (\*Tx) DeleteBucket
 
 ```go
 func (tx *Tx) DeleteBucket(name string) error
@@ -504,25 +504,25 @@ func (tx *Tx) DeleteBucket(name string) error
 DeleteBucket removes a bucket and everything in it.
 
 <a name="Tx.ID"></a>
-### func \(\*Tx\) ID
+### func (\*Tx) ID
 
 ```go
 func (tx *Tx) ID() uint64
 ```
 
-ID returns the transaction's snapshot number: the number of the last transaction committed before it began. A write transaction commits as ID\(\)\+1.
+ID returns the transaction's snapshot number: the number of the last transaction committed before it began. A write transaction commits as ID()\+1.
 
 <a name="Tx.Rollback"></a>
-### func \(\*Tx\) Rollback
+### func (\*Tx) Rollback
 
 ```go
 func (tx *Tx) Rollback() error
 ```
 
-Rollback ends the transaction, discarding its changes. It returns ErrClosed if the transaction has already ended or the DB is closed \(the transaction ends either way\).
+Rollback ends the transaction, discarding its changes. It returns ErrClosed if the transaction has already ended or the DB is closed (the transaction ends either way).
 
 <a name="Tx.Writable"></a>
-### func \(\*Tx\) Writable
+### func (\*Tx) Writable
 
 ```go
 func (tx *Tx) Writable() bool

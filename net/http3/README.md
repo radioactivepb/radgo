@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/net/http3"
 ```
 
-Package http3 is an HTTP/3 client \(RFC 9114\) over radlib\-go/net/quic. [ClientConn](<#ClientConn>) sends header fields in the order given and returns them in the order received; [Transport](<#Transport>), which takes an http.Header \(a map\), sends them sorted by name.
+Package http3 is an HTTP/3 client (RFC 9114) over radlib\-go/net/quic. [ClientConn](<#ClientConn>) sends header fields in the order given and returns them in the order received; [Transport](<#Transport>), which takes an http.Header (a map), sends them sorted by name.
 
 ### When to use it
 
 Use [Transport](<#Transport>) as the RoundTripper of a net/http.Client to talk to a server you know speaks HTTP/3. Use [AltSvcTransport](<#AltSvcTransport>) when you don't know: it starts on HTTP/1.1 or HTTP/2 through net/http's own transport, learns HTTP/3 endpoints from Alt\-Svc response fields, switches to them, and falls back when UDP is blocked, as browsers do. Use [ClientConn](<#ClientConn>) directly only when you need exact control of header field order or pseudo\-headers and are willing to dial the QUIC connection yourself.
 
-Do not use this package for plain http URLs \(HTTP/3 is https only\), for a server \(there is none here\), or when plain net/http over HTTP/1.1 and HTTP/2 is enough: net/http needs no UDP and works through proxies. Extended CONNECT \(RFC 9220\) and server push are not supported.
+Do not use this package for plain http URLs (HTTP/3 is https only), for a server (there is none here), or when plain net/http over HTTP/1.1 and HTTP/2 is enough: net/http needs no UDP and works through proxies. Extended CONNECT (RFC 9220) and server push are not supported.
 
 ### Quick start
 
@@ -31,7 +31,7 @@ Responses from [Transport](<#Transport>) are ordinary \*http.Response values: Bo
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -68,35 +68,35 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Origin\(host string\) string](<#Origin>)
+- [func Origin(host string) string](<#Origin>)
 - [type AltRoundTripper](<#AltRoundTripper>)
 - [type AltSvcTransport](<#AltSvcTransport>)
-  - [func \(t \*AltSvcTransport\) CloseIdleConnections\(\)](<#AltSvcTransport.CloseIdleConnections>)
-  - [func \(t \*AltSvcTransport\) RoundTrip\(req \*http.Request\) \(\*http.Response, error\)](<#AltSvcTransport.RoundTrip>)
+  - [func (t \*AltSvcTransport) CloseIdleConnections()](<#AltSvcTransport.CloseIdleConnections>)
+  - [func (t \*AltSvcTransport) RoundTrip(req \*http.Request) (\*http.Response, error)](<#AltSvcTransport.RoundTrip>)
 - [type Body](<#Body>)
-  - [func \(b \*Body\) Close\(\) error](<#Body.Close>)
-  - [func \(b \*Body\) Read\(p \[\]byte\) \(int, error\)](<#Body.Read>)
+  - [func (b \*Body) Close() error](<#Body.Close>)
+  - [func (b \*Body) Read(p []byte) (int, error)](<#Body.Read>)
 - [type ClientConn](<#ClientConn>)
-  - [func NewClientConn\(ctx context.Context, qc \*quic.Conn\) \(\*ClientConn, error\)](<#NewClientConn>)
-  - [func \(cc \*ClientConn\) Close\(\) error](<#ClientConn.Close>)
-  - [func \(cc \*ClientConn\) ConnectionState\(\) tls.ConnectionState](<#ClientConn.ConnectionState>)
-  - [func \(cc \*ClientConn\) RoundTrip\(ctx context.Context, req \*Request\) \(\*Response, error\)](<#ClientConn.RoundTrip>)
-  - [func \(cc \*ClientConn\) Usable\(\) bool](<#ClientConn.Usable>)
+  - [func NewClientConn(ctx context.Context, qc \*quic.Conn) (\*ClientConn, error)](<#NewClientConn>)
+  - [func (cc \*ClientConn) Close() error](<#ClientConn.Close>)
+  - [func (cc \*ClientConn) ConnectionState() tls.ConnectionState](<#ClientConn.ConnectionState>)
+  - [func (cc \*ClientConn) RoundTrip(ctx context.Context, req \*Request) (\*Response, error)](<#ClientConn.RoundTrip>)
+  - [func (cc \*ClientConn) Usable() bool](<#ClientConn.Usable>)
 - [type DialError](<#DialError>)
-  - [func \(e \*DialError\) Error\(\) string](<#DialError.Error>)
-  - [func \(e \*DialError\) Unwrap\(\) error](<#DialError.Unwrap>)
+  - [func (e \*DialError) Error() string](<#DialError.Error>)
+  - [func (e \*DialError) Unwrap() error](<#DialError.Unwrap>)
 - [type HeaderField](<#HeaderField>)
 - [type Request](<#Request>)
 - [type Response](<#Response>)
 - [type Transport](<#Transport>)
-  - [func \(t \*Transport\) CloseIdleConnections\(\)](<#Transport.CloseIdleConnections>)
-  - [func \(t \*Transport\) RoundTrip\(req \*http.Request\) \(\*http.Response, error\)](<#Transport.RoundTrip>)
-  - [func \(t \*Transport\) RoundTripAlt\(req \*http.Request, addr string\) \(\*http.Response, error\)](<#Transport.RoundTripAlt>)
+  - [func (t \*Transport) CloseIdleConnections()](<#Transport.CloseIdleConnections>)
+  - [func (t \*Transport) RoundTrip(req \*http.Request) (\*http.Response, error)](<#Transport.RoundTrip>)
+  - [func (t \*Transport) RoundTripAlt(req \*http.Request, addr string) (\*http.Response, error)](<#Transport.RoundTripAlt>)
 
 
 ## Constants
 
-<a name="ErrCodeNoError"></a>HTTP/3 error codes \(RFC 9114 8.1\).
+<a name="ErrCodeNoError"></a>HTTP/3 error codes (RFC 9114 8.1).
 
 ```go
 const (
@@ -120,7 +120,7 @@ const (
 
 ## Variables
 
-<a name="ErrGoAway"></a>ErrGoAway is returned by [ClientConn.RoundTrip](<#ClientConn.RoundTrip>) when the connection had already received GOAWAY from the server before the request's stream was opened; nothing was sent, so the request may be retried on a new connection. A request the server refuses after sending GOAWAY \(a stream reset with H3\_REQUEST\_REJECTED\) fails with that stream error instead.
+<a name="ErrGoAway"></a>ErrGoAway is returned by [ClientConn.RoundTrip](<#ClientConn.RoundTrip>) when the connection had already received GOAWAY from the server before the request's stream was opened; nothing was sent, so the request may be retried on a new connection. A request the server refuses after sending GOAWAY (a stream reset with H3\_REQUEST\_REJECTED) fails with that stream error instead.
 
 ```go
 var ErrGoAway = errors.New("http3: server sent GOAWAY")
@@ -133,7 +133,7 @@ var ErrGoAway = errors.New("http3: server sent GOAWAY")
 func Origin(host string) string
 ```
 
-Origin returns the Alt\-Svc cache key for an https URL host \("host" or "host:port"\): "https://" plus the lower\-cased host and the port, 443 by default.
+Origin returns the Alt\-Svc cache key for an https URL host ("host" or "host:port"): "https://" plus the lower\-cased host and the port, 443 by default.
 
 <details><summary>Example</summary>
 <p>
@@ -168,7 +168,7 @@ https://example.com:8443
 <a name="AltRoundTripper"></a>
 ## type AltRoundTripper
 
-AltRoundTripper sends a request to an alternative endpoint addr \("host:port"\) while authenticating the URL's host, with the body and error rules of [Transport.RoundTripAlt](<#Transport.RoundTripAlt>); in particular a failure to connect, before anything is sent, must be a [\\\*DialError](<#DialError>). \*Transport implements it.
+AltRoundTripper sends a request to an alternative endpoint addr ("host:port") while authenticating the URL's host, with the body and error rules of [Transport.RoundTripAlt](<#Transport.RoundTripAlt>); in particular a failure to connect, before anything is sent, must be a [\\\*DialError](<#DialError>). \*Transport implements it.
 
 ```go
 type AltRoundTripper interface {
@@ -179,7 +179,7 @@ type AltRoundTripper interface {
 <a name="AltSvcTransport"></a>
 ## type AltSvcTransport
 
-AltSvcTransport sends requests through Base \(normally an \*http.Transport doing HTTP/1.1 and HTTP/2\), learns HTTP/3 endpoints from Alt\-Svc response fields, and sends later requests to those origins over HTTP/3. If an HTTP/3 endpoint can't be reached, it is marked broken in Cache and the request goes through Base, as browsers do.
+AltSvcTransport sends requests through Base (normally an \*http.Transport doing HTTP/1.1 and HTTP/2), learns HTTP/3 endpoints from Alt\-Svc response fields, and sends later requests to those origins over HTTP/3. If an HTTP/3 endpoint can't be reached, it is marked broken in Cache and the request goes through Base, as browsers do.
 
 The zero value is usable. Set the fields before first use and do not change them afterwards; AltSvcTransport is then safe for concurrent use.
 
@@ -235,7 +235,7 @@ func main() {
 </details>
 
 <a name="AltSvcTransport.CloseIdleConnections"></a>
-### func \(\*AltSvcTransport\) CloseIdleConnections
+### func (\*AltSvcTransport) CloseIdleConnections
 
 ```go
 func (t *AltSvcTransport) CloseIdleConnections()
@@ -244,13 +244,13 @@ func (t *AltSvcTransport) CloseIdleConnections()
 CloseIdleConnections calls CloseIdleConnections on Base and H3 when they have it. For the default H3 that closes all its connections; see [Transport.CloseIdleConnections](<#Transport.CloseIdleConnections>).
 
 <a name="AltSvcTransport.RoundTrip"></a>
-### func \(\*AltSvcTransport\) RoundTrip
+### func (\*AltSvcTransport) RoundTrip
 
 ```go
 func (t *AltSvcTransport) RoundTrip(req *http.Request) (*http.Response, error)
 ```
 
-RoundTrip implements http.RoundTripper. Non\-https requests go to Base unchanged. For https, if Cache holds usable h3 alternatives for the origin and the request can be replayed \(no body, or req.GetBody set\), it tries each through H3 in order; a [\\\*DialError](<#DialError>) marks that alternative broken and moves on to the next, then to Base. Any other error from H3 is returned without falling back, since the request may have been sent. A request whose body cannot be replayed always goes to Base. Alt\-Svc fields on every response, from H3 or Base, update Cache. Body and response ownership are those of the transport that answered.
+RoundTrip implements http.RoundTripper. Non\-https requests go to Base unchanged. For https, if Cache holds usable h3 alternatives for the origin and the request can be replayed (no body, or req.GetBody set), it tries each through H3 in order; a [\\\*DialError](<#DialError>) marks that alternative broken and moves on to the next, then to Base. Any other error from H3 is returned without falling back, since the request may have been sent. A request whose body cannot be replayed always goes to Base. Alt\-Svc fields on every response, from H3 or Base, update Cache. Body and response ownership are those of the transport that answered.
 
 <a name="Body"></a>
 ## type Body
@@ -265,7 +265,7 @@ type Body struct {
 ```
 
 <a name="Body.Close"></a>
-### func \(\*Body\) Close
+### func (\*Body) Close
 
 ```go
 func (b *Body) Close() error
@@ -274,13 +274,13 @@ func (b *Body) Close() error
 Close releases the body. If it was not read to io.EOF, the rest is abandoned: the stream is reset in both directions, which also stops sending the request body. Close always returns nil and may be called more than once.
 
 <a name="Body.Read"></a>
-### func \(\*Body\) Read
+### func (\*Body) Read
 
 ```go
 func (b *Body) Read(p []byte) (int, error)
 ```
 
-Read implements io.Reader. It returns io.EOF at the clean end of the body, io.ErrUnexpectedEOF if the stream ends mid\-frame, and otherwise the stream or connection error \(a reset, the context ending\) or a protocol error.
+Read implements io.Reader. It returns io.EOF at the clean end of the body, io.ErrUnexpectedEOF if the stream ends mid\-frame, and otherwise the stream or connection error (a reset, the context ending) or a protocol error.
 
 <a name="ClientConn"></a>
 ## type ClientConn
@@ -302,10 +302,10 @@ func NewClientConn(ctx context.Context, qc *quic.Conn) (*ClientConn, error)
 
 NewClientConn sets up HTTP/3 on qc, a QUIC connection whose handshake has completed with ALPN "h3": it opens the control stream, sends SETTINGS and starts reading the server's streams in the background. ctx bounds only this setup.
 
-On success the ClientConn owns qc and closes it on [ClientConn.Close](<#ClientConn.Close>) or on a protocol error. On error \(qc could not open or write the control stream, or ctx ended\) qc is left open and the caller must close it.
+On success the ClientConn owns qc and closes it on [ClientConn.Close](<#ClientConn.Close>) or on a protocol error. On error (qc could not open or write the control stream, or ctx ended) qc is left open and the caller must close it.
 
 <a name="ClientConn.Close"></a>
-### func \(\*ClientConn\) Close
+### func (\*ClientConn) Close
 
 ```go
 func (cc *ClientConn) Close() error
@@ -314,29 +314,29 @@ func (cc *ClientConn) Close() error
 Close closes the QUIC connection with H3\_NO\_ERROR, aborting any requests in flight. It returns nil, and closing twice is harmless.
 
 <a name="ClientConn.ConnectionState"></a>
-### func \(\*ClientConn\) ConnectionState
+### func (\*ClientConn) ConnectionState
 
 ```go
 func (cc *ClientConn) ConnectionState() tls.ConnectionState
 ```
 
-ConnectionState returns the TLS state of the underlying QUIC connection: the negotiated protocol \("h3"\), TLS version \(always 1.3\), cipher suite and the peer's certificates. A ClientConn exists only once the QUIC handshake has completed, so the state is always that of a finished handshake, and it stays readable after the connection closes.
+ConnectionState returns the TLS state of the underlying QUIC connection: the negotiated protocol ("h3"), TLS version (always 1.3), cipher suite and the peer's certificates. A ClientConn exists only once the QUIC handshake has completed, so the state is always that of a finished handshake, and it stays readable after the connection closes.
 
-It never fails and is safe to call concurrently with requests. The returned value is a copy, but its slices \(PeerCertificates, VerifiedChains and the like\) are shared with the connection and must not be modified. A ClientConn must come from [NewClientConn](<#NewClientConn>); the zero value is not usable.
+It never fails and is safe to call concurrently with requests. The returned value is a copy, but its slices (PeerCertificates, VerifiedChains and the like) are shared with the connection and must not be modified. A ClientConn must come from [NewClientConn](<#NewClientConn>); the zero value is not usable.
 
 <a name="ClientConn.RoundTrip"></a>
-### func \(\*ClientConn\) RoundTrip
+### func (\*ClientConn) RoundTrip
 
 ```go
 func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, error)
 ```
 
-RoundTrip sends req on a new stream and waits for the final response head, collecting 1xx responses into Interim. ctx covers the whole exchange, including sending req.Body and reading the response Body: when it ends, the stream is reset and RoundTrip or Body.Read returns ctx.Err\(\) or the stream error. It is safe for concurrent use.
+RoundTrip sends req on a new stream and waits for the final response head, collecting 1xx responses into Interim. ctx covers the whole exchange, including sending req.Body and reading the response Body: when it ends, the stream is reset and RoundTrip or Body.Read returns ctx.Err() or the stream error. It is safe for concurrent use.
 
-It returns [ErrGoAway](<#ErrGoAway>) if GOAWAY had already been received; otherwise errors are QUIC stream or connection errors, io.ErrUnexpectedEOF for a truncated response, or a protocol error for a malformed one \(no or bad ":status", DATA before HEADERS, a forbidden frame\). See [Request](<#Request>) for how req.Body is read.
+It returns [ErrGoAway](<#ErrGoAway>) if GOAWAY had already been received; otherwise errors are QUIC stream or connection errors, io.ErrUnexpectedEOF for a truncated response, or a protocol error for a malformed one (no or bad ":status", DATA before HEADERS, a forbidden frame). See [Request](<#Request>) for how req.Body is read.
 
 <a name="ClientConn.Usable"></a>
-### func \(\*ClientConn\) Usable
+### func (\*ClientConn) Usable
 
 ```go
 func (cc *ClientConn) Usable() bool
@@ -354,7 +354,7 @@ type DialError struct{ Err error }
 ```
 
 <a name="DialError.Error"></a>
-### func \(\*DialError\) Error
+### func (\*DialError) Error
 
 ```go
 func (e *DialError) Error() string
@@ -363,7 +363,7 @@ func (e *DialError) Error() string
 Error returns the error message.
 
 <a name="DialError.Unwrap"></a>
-### func \(\*DialError\) Unwrap
+### func (\*DialError) Unwrap
 
 ```go
 func (e *DialError) Unwrap() error
@@ -374,7 +374,7 @@ Unwrap returns the underlying error, for errors.Is and errors.As.
 <a name="HeaderField"></a>
 ## type HeaderField
 
-HeaderField is one header field: Name \(lower case for HTTP/3\) and Value. It is the qpack package's type, so the two packages share it.
+HeaderField is one header field: Name (lower case for HTTP/3) and Value. It is the qpack package's type, so the two packages share it.
 
 ```go
 type HeaderField = qpack.HeaderField
@@ -444,7 +444,7 @@ type Transport struct {
 ```
 
 <a name="Transport.CloseIdleConnections"></a>
-### func \(\*Transport\) CloseIdleConnections
+### func (\*Transport) CloseIdleConnections
 
 ```go
 func (t *Transport) CloseIdleConnections()
@@ -453,21 +453,21 @@ func (t *Transport) CloseIdleConnections()
 CloseIdleConnections closes every connection the Transport holds, including those with requests in flight, which then fail: unlike net/http's Transport it does not wait for connections to go idle. It first waits for dials in progress to finish, then closes those connections too. Later requests dial new connections.
 
 <a name="Transport.RoundTrip"></a>
-### func \(\*Transport\) RoundTrip
+### func (\*Transport) RoundTrip
 
 ```go
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
 ```
 
-RoundTrip implements http.RoundTripper for https URLs, sending req to the URL's host \(port 443 when none is given\) over HTTP/3. An empty Method means GET. It does not follow redirects, handle cookies or decompress; net/http.Client does the first two.
+RoundTrip implements http.RoundTripper for https URLs, sending req to the URL's host (port 443 when none is given) over HTTP/3. An empty Method means GET. It does not follow redirects, handle cookies or decompress; net/http.Client does the first two.
 
 Connections: RoundTrip reuses one QUIC connection per server name and address, dialing one on first use, and shares it between concurrent requests. RoundTrip is safe for concurrent use. Connections live until the server or an error closes them, or until [Transport.CloseIdleConnections](<#Transport.CloseIdleConnections>).
 
-Ownership: RoundTrip always closes req.Body: on error before returning, on success when resp.Body is closed. After a GOAWAY retry \(below\) it closes the original body before sending the copy from req.GetBody, and closes the copy in the same way. The caller must close resp.Body. resp.Request is req, even after a retry. resp.TLS is the QUIC connection's TLS state, with NegotiatedProtocol "h3", and belongs to the caller; its certificate slices are shared and must not be modified.
+Ownership: RoundTrip always closes req.Body: on error before returning, on success when resp.Body is closed. After a GOAWAY retry (below) it closes the original body before sending the copy from req.GetBody, and closes the copy in the same way. The caller must close resp.Body. resp.Request is req, even after a retry. resp.TLS is the QUIC connection's TLS state, with NegotiatedProtocol "h3", and belongs to the caller; its certificate slices are shared and must not be modified.
 
-Errors: a non\-https URL is an error. A failure to reach the server or complete the handshake is a [\\\*DialError](<#DialError>), and nothing was sent. If the pooled connection had already received GOAWAY when the request's stream was to be opened, RoundTrip retries once on a new connection when the body is nil or req.GetBody is set, and otherwise returns [ErrGoAway](<#ErrGoAway>); an error from req.GetBody is returned as is. A request the server refuses after GOAWAY \(a stream reset\) is not retried; its stream error is returned. Cancelling req's context aborts the exchange, including a later read of resp.Body. A response with a non\-2xx status is not an error.
+Errors: a non\-https URL is an error. A failure to reach the server or complete the handshake is a [\\\*DialError](<#DialError>), and nothing was sent. If the pooled connection had already received GOAWAY when the request's stream was to be opened, RoundTrip retries once on a new connection when the body is nil or req.GetBody is set, and otherwise returns [ErrGoAway](<#ErrGoAway>); an error from req.GetBody is returned as is. A request the server refuses after GOAWAY (a stream reset) is not retried; its stream error is returned. Cancelling req's context aborts the exchange, including a later read of resp.Body. A response with a non\-2xx status is not an error.
 
-The :path pseudo\-header is req.URL.RequestURI\(\) with any "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so URL.Opaque may be "//host/path". A :path that is still not an origin\-form target \(or "\*" for OPTIONS\), or that holds a control character, space or DEL, is an error and nothing is sent. That includes a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends as is; browsers send it as %20. Extended CONNECT \(a ":protocol" entry in req.Header, RFC 9220\) is not supported and is an error.
+The :path pseudo\-header is req.URL.RequestURI() with any "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so URL.Opaque may be "//host/path". A :path that is still not an origin\-form target (or "\*" for OPTIONS), or that holds a control character, space or DEL, is an error and nothing is sent. That includes a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends as is; browsers send it as %20. Extended CONNECT (a ":protocol" entry in req.Header, RFC 9220) is not supported and is an error.
 
 <details><summary>Example</summary>
 <p>
@@ -504,12 +504,12 @@ http3: invalid request :path "/a b" from URL.Opaque = "/a b"
 </details>
 
 <a name="Transport.RoundTripAlt"></a>
-### func \(\*Transport\) RoundTripAlt
+### func (\*Transport) RoundTripAlt
 
 ```go
 func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response, error)
 ```
 
-RoundTripAlt sends req to the HTTP/3 endpoint addr \("host:port"\), which may differ from the URL's host \(an Alt\-Svc alternative\). TLS still authenticates the URL's host. It follows [Transport.RoundTrip](<#Transport.RoundTrip>)'s rules for connections, bodies, errors and :path, except that it does not check req.URL.Scheme: the caller must only pass https requests.
+RoundTripAlt sends req to the HTTP/3 endpoint addr ("host:port"), which may differ from the URL's host (an Alt\-Svc alternative). TLS still authenticates the URL's host. It follows [Transport.RoundTrip](<#Transport.RoundTrip>)'s rules for connections, bodies, errors and :path, except that it does not check req.URL.Scheme: the caller must only pass https requests.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

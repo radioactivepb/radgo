@@ -8,59 +8,59 @@ import "git.radon.win/radon/radlib-go/web/css/property"
 
 Package property knows the CSS properties: their value grammars, initial values, inheritance and shorthand longhands, and checks declarations against them.
 
-[Standard](<#Standard>) is generated from the W3C's machine\-readable specification data \(webref, via gen.sh\) for about 770 properties and the value types they use, with shorthand longhands taken from Chrome. Grammars are kept as CSS value definition syntax \("\<length\-percentage\>\{1,4\}", "\<line\-width\> || \<line\-style\> || \<color\>"\) and matched by a backtracking matcher that implements the full syntax: juxtaposition, &&, ||, |, the \* \+ ? \{A,B\} \# \! multipliers, omissible commas, functional notations, blocks, numeric ranges, and math functions wherever a numeric type is allowed.
+[Standard](<#Standard>) is generated from the W3C's machine\-readable specification data (webref, via gen.sh) for about 770 properties and the value types they use, with shorthand longhands taken from Chrome. Grammars are kept as CSS value definition syntax ("\<length\-percentage\>\{1,4\}", "\<line\-width\> || \<line\-style\> || \<color\>") and matched by a backtracking matcher that implements the full syntax: juxtaposition, &&, ||, |, the \* \+ ? \{A,B\} \# \! multipliers, omissible commas, functional notations, blocks, numeric ranges, and math functions wherever a numeric type is allowed.
 
 ```
 r := property.Standard()
 r.Valid("margin", css.ParseComponentValues("1px auto")) // true
 ```
 
-A [Registry](<#Registry>) can be layered over Standard with [NewRegistry](<#NewRegistry>) to add properties \(for @property registrations or vendor properties\) and value types, so that applications can define their own CSS vocabularies with the same machinery. [ParseSyntax](<#ParseSyntax>) and [Registry.Match](<#Registry.Match>) work on any value definition.
+A [Registry](<#Registry>) can be layered over Standard with [NewRegistry](<#NewRegistry>) to add properties (for @property registrations or vendor properties) and value types, so that applications can define their own CSS vocabularies with the same machinery. [ParseSyntax](<#ParseSyntax>) and [Registry.Match](<#Registry.Match>) work on any value definition.
 
-Validation is parse\-time validation: rules that the specifications state only in prose \(no negative blur radius, keywords excluded from one property's \<custom\-ident\>\) are not enforced, and values that use var\(\) are accepted until substitution. Against WPT's css/\*/parsing tests, 7,447 of 7,697 cases for known properties agree; most of the rest are such prose rules or features of drafts newer than webref.
+Validation is parse\-time validation: rules that the specifications state only in prose (no negative blur radius, keywords excluded from one property's \<custom\-ident\>) are not enforced, and values that use var() are accepted until substitution. Against WPT's css/\*/parsing tests, 7,447 of 7,697 cases for known properties agree; most of the rest are such prose rules or features of drafts newer than webref.
 
-[Registry.Expand](<#Registry.Expand>) turns a shorthand declaration into its longhands the way browsers do \("margin: 1px 2px" sets four sides, "font" and "background" fill omitted parts with their initial values\), and [Registry.SetExpander](<#Registry.SetExpander>) lets a registry supply the expansion for a shorthand of its own. Checked against Chrome, 953 of 961 sample declarations expand identically.
+[Registry.Expand](<#Registry.Expand>) turns a shorthand declaration into its longhands the way browsers do ("margin: 1px 2px" sets four sides, "font" and "background" fill omitted parts with their initial values), and [Registry.SetExpander](<#Registry.SetExpander>) lets a registry supply the expansion for a shorthand of its own. Checked against Chrome, 953 of 961 sample declarations expand identically.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func HasVar\(vs \[\]css.Value\) bool](<#HasVar>)
-- [func IsWideKeyword\(vs \[\]css.Value\) \(string, bool\)](<#IsWideKeyword>)
-- [func SplitPosition\(ts \[\]css.Value\) \(x, y \[\]css.Value\)](<#SplitPosition>)
+- [func HasVar(vs []css.Value) bool](<#HasVar>)
+- [func IsWideKeyword(vs []css.Value) (string, bool)](<#IsWideKeyword>)
+- [func SplitPosition(ts []css.Value) (x, y []css.Value)](<#SplitPosition>)
 - [type Capture](<#Capture>)
 - [type Expander](<#Expander>)
 - [type Property](<#Property>)
-  - [func NewProperty\(name, def, initial string, inherited bool, longhands ...string\) \*Property](<#NewProperty>)
-  - [func ParseProperty\(name, def, initial string, inherited bool, longhands ...string\) \(\*Property, error\)](<#ParseProperty>)
-  - [func \(p \*Property\) IsShorthand\(\) bool](<#Property.IsShorthand>)
-  - [func \(p \*Property\) Syntax\(\) \*Syntax](<#Property.Syntax>)
+  - [func NewProperty(name, def, initial string, inherited bool, longhands ...string) \*Property](<#NewProperty>)
+  - [func ParseProperty(name, def, initial string, inherited bool, longhands ...string) (\*Property, error)](<#ParseProperty>)
+  - [func (p \*Property) IsShorthand() bool](<#Property.IsShorthand>)
+  - [func (p \*Property) Syntax() \*Syntax](<#Property.Syntax>)
 - [type Registry](<#Registry>)
-  - [func NewRegistry\(parent \*Registry\) \*Registry](<#NewRegistry>)
-  - [func Standard\(\) \*Registry](<#Standard>)
-  - [func \(r \*Registry\) Add\(p \*Property\)](<#Registry.Add>)
-  - [func \(r \*Registry\) AddType\(name, def string\) error](<#Registry.AddType>)
-  - [func \(r \*Registry\) Captures\(s \*Syntax, vs \[\]css.Value\) \(caps \[\]Capture, tokens \[\]css.Value, ok bool\)](<#Registry.Captures>)
-  - [func \(r \*Registry\) Expand\(name string, vs \[\]css.Value\) \(\[\]\[\]css.Value, bool\)](<#Registry.Expand>)
-  - [func \(r \*Registry\) Lookup\(name string\) \*Property](<#Registry.Lookup>)
-  - [func \(r \*Registry\) Match\(s \*Syntax, vs \[\]css.Value\) bool](<#Registry.Match>)
-  - [func \(r \*Registry\) Names\(\) \[\]string](<#Registry.Names>)
-  - [func \(r \*Registry\) SetExpander\(name string, fn Expander\)](<#Registry.SetExpander>)
-  - [func \(r \*Registry\) Type\(name string\) \*Syntax](<#Registry.Type>)
-  - [func \(r \*Registry\) Valid\(name string, vs \[\]css.Value\) bool](<#Registry.Valid>)
+  - [func NewRegistry(parent \*Registry) \*Registry](<#NewRegistry>)
+  - [func Standard() \*Registry](<#Standard>)
+  - [func (r \*Registry) Add(p \*Property)](<#Registry.Add>)
+  - [func (r \*Registry) AddType(name, def string) error](<#Registry.AddType>)
+  - [func (r \*Registry) Captures(s \*Syntax, vs []css.Value) (caps []Capture, tokens []css.Value, ok bool)](<#Registry.Captures>)
+  - [func (r \*Registry) Expand(name string, vs []css.Value) ([][]css.Value, bool)](<#Registry.Expand>)
+  - [func (r \*Registry) Lookup(name string) \*Property](<#Registry.Lookup>)
+  - [func (r \*Registry) Match(s \*Syntax, vs []css.Value) bool](<#Registry.Match>)
+  - [func (r \*Registry) Names() []string](<#Registry.Names>)
+  - [func (r \*Registry) SetExpander(name string, fn Expander)](<#Registry.SetExpander>)
+  - [func (r \*Registry) Type(name string) \*Syntax](<#Registry.Type>)
+  - [func (r \*Registry) Valid(name string, vs []css.Value) bool](<#Registry.Valid>)
 - [type Syntax](<#Syntax>)
-  - [func MustParseSyntax\(def string\) \*Syntax](<#MustParseSyntax>)
-  - [func ParseSyntax\(def string\) \(\*Syntax, error\)](<#ParseSyntax>)
-  - [func \(s \*Syntax\) String\(\) string](<#Syntax.String>)
+  - [func MustParseSyntax(def string) \*Syntax](<#MustParseSyntax>)
+  - [func ParseSyntax(def string) (\*Syntax, error)](<#ParseSyntax>)
+  - [func (s \*Syntax) String() string](<#Syntax.String>)
 
 
 ## Constants
 
-<a name="DefaultMaxSteps"></a>DefaultMaxSteps is the step budget of one match by [Registry.Match](<#Registry.Match>), [Registry.Valid](<#Registry.Valid>) and [Registry.Captures](<#Registry.Captures>): each grammar node tried against a position in the value costs one step. A match that needs more steps \(an ambiguous grammar against a pathological value\) reports false instead of backtracking for ages. Callers that run their own matching work can size their limits relative to it.
+<a name="DefaultMaxSteps"></a>DefaultMaxSteps is the step budget of one match by [Registry.Match](<#Registry.Match>), [Registry.Valid](<#Registry.Valid>) and [Registry.Captures](<#Registry.Captures>): each grammar node tried against a position in the value costs one step. A match that needs more steps (an ambiguous grammar against a pathological value) reports false instead of backtracking for ages. Callers that run their own matching work can size their limits relative to it.
 
 ```go
 const DefaultMaxSteps = 100000
@@ -81,7 +81,7 @@ var ErrSyntaxDefinition = errors.New("property: invalid value definition syntax"
 func HasVar(vs []css.Value) bool
 ```
 
-HasVar reports whether the values contain a var\(\), env\(\) or attr\(\) function at any depth, so that they can only be checked after substitution.
+HasVar reports whether the values contain a var(), env() or attr() function at any depth, so that they can only be checked after substitution.
 
 <a name="IsWideKeyword"></a>
 ## func IsWideKeyword
@@ -99,12 +99,12 @@ IsWideKeyword reports whether the values are a single CSS\-wide keyword: initial
 func SplitPosition(ts []css.Value) (x, y []css.Value)
 ```
 
-SplitPosition splits a \<position\> \(1 to 4 whitespace\-free tokens\) into its horizontal and vertical parts, as the background\-position\-x and \-y longhands take them: "top" gives \(center, top\), "10px bottom 5px" gives \(10px, bottom 5px\).
+SplitPosition splits a \<position\> (1 to 4 whitespace\-free tokens) into its horizontal and vertical parts, as the background\-position\-x and \-y longhands take them: "top" gives (center, top), "10px bottom 5px" gives (10px, bottom 5px).
 
 <a name="Capture"></a>
 ## type Capture
 
-A Capture records that a type \(\<length\>\) or property reference \(\<'margin\-top'\>\) in a grammar matched the tokens \[Start, End\) of the whitespace\-free value. Depth counts the references it is nested in.
+A Capture records that a type (\<length\>) or property reference (\<'margin\-top'\>) in a grammar matched the tokens [Start, End) of the whitespace\-free value. Depth counts the references it is nested in.
 
 ```go
 type Capture struct {
@@ -118,7 +118,7 @@ type Capture struct {
 <a name="Expander"></a>
 ## type Expander
 
-An Expander splits a shorthand value into values for its longhands, in \[Property.Longhands\] order. A nil entry means the longhand is reset to its initial value. It reports false if it cannot expand the value.
+An Expander splits a shorthand value into values for its longhands, in [Property.Longhands] order. A nil entry means the longhand is reset to its initial value. It reports false if it cannot expand the value.
 
 ```go
 type Expander func(r *Registry, p *Property, vs []css.Value) ([][]css.Value, bool)
@@ -164,7 +164,7 @@ func ParseProperty(name, def, initial string, inherited bool, longhands ...strin
 ParseProperty is like [NewProperty](<#NewProperty>) but returns an error wrapping ErrSyntaxDefinition, instead of panicking, when def does not parse.
 
 <a name="Property.IsShorthand"></a>
-### func \(\*Property\) IsShorthand
+### func (\*Property) IsShorthand
 
 ```go
 func (p *Property) IsShorthand() bool
@@ -173,7 +173,7 @@ func (p *Property) IsShorthand() bool
 IsShorthand reports whether the property is a shorthand.
 
 <a name="Property.Syntax"></a>
-### func \(\*Property\) Syntax
+### func (\*Property) Syntax
 
 ```go
 func (p *Property) Syntax() *Syntax
@@ -184,7 +184,7 @@ Syntax returns the property's value definition, or nil if it could not be parsed
 <a name="Registry"></a>
 ## type Registry
 
-A Registry holds property and value type definitions. [Standard](<#Standard>) is the registry of standard CSS; [NewRegistry](<#NewRegistry>) layers additions \(custom properties registered with @property, vendor properties, new types\) over a parent without changing it.
+A Registry holds property and value type definitions. [Standard](<#Standard>) is the registry of standard CSS; [NewRegistry](<#NewRegistry>) layers additions (custom properties registered with @property, vendor properties, new types) over a parent without changing it.
 
 A Registry is safe for concurrent use. Create one with NewRegistry; the zero value is not usable.
 
@@ -201,7 +201,7 @@ type Registry struct {
 func NewRegistry(parent *Registry) *Registry
 ```
 
-NewRegistry returns an empty registry whose lookups fall back to parent \(usually [Standard](<#Standard>)\).
+NewRegistry returns an empty registry whose lookups fall back to parent (usually [Standard](<#Standard>)).
 
 <details><summary>Example</summary>
 <p>
@@ -246,10 +246,10 @@ false
 func Standard() *Registry
 ```
 
-Standard returns the registry of standard CSS properties and types, generated from the W3C's machine\-readable specification data \(webref\). It is shared and read\-only; use [NewRegistry](<#NewRegistry>) to extend it.
+Standard returns the registry of standard CSS properties and types, generated from the W3C's machine\-readable specification data (webref). It is shared and read\-only; use [NewRegistry](<#NewRegistry>) to extend it.
 
 <a name="Registry.Add"></a>
-### func \(\*Registry\) Add
+### func (\*Registry) Add
 
 ```go
 func (r *Registry) Add(p *Property)
@@ -258,34 +258,34 @@ func (r *Registry) Add(p *Property)
 Add adds or replaces a property. It panics on the shared [Standard](<#Standard>) registry.
 
 <a name="Registry.AddType"></a>
-### func \(\*Registry\) AddType
+### func (\*Registry) AddType
 
 ```go
 func (r *Registry) AddType(name, def string) error
 ```
 
-AddType adds or replaces a value type \("my\-length" for \<my\-length\>\), with its value definition.
+AddType adds or replaces a value type ("my\-length" for \<my\-length\>), with its value definition.
 
 <a name="Registry.Captures"></a>
-### func \(\*Registry\) Captures
+### func (\*Registry) Captures
 
 ```go
 func (r *Registry) Captures(s *Syntax, vs []css.Value) (caps []Capture, tokens []css.Value, ok bool)
 ```
 
-Captures matches like [Registry.Match](<#Registry.Match>) and also reports which type and property references matched which tokens, in the order they start \(outer before inner\). Tokens is the value without whitespace, which Start and End index. Shorthand expansion is built on it.
+Captures matches like [Registry.Match](<#Registry.Match>) and also reports which type and property references matched which tokens, in the order they start (outer before inner). Tokens is the value without whitespace, which Start and End index. Shorthand expansion is built on it.
 
 <a name="Registry.Expand"></a>
-### func \(\*Registry\) Expand
+### func (\*Registry) Expand
 
 ```go
 func (r *Registry) Expand(name string, vs []css.Value) ([][]css.Value, bool)
 ```
 
-Expand returns the values a shorthand declaration gives its longhands, in \[Property.Longhands\] order. Longhands the value leaves out get the keyword initial, or the value the shorthand defines for them \(flex: 1 sets flex\-basis to 0%\). A CSS\-wide keyword applies to every longhand. Values containing var\(\) must be substituted first. Expand reports false for invalid values and for shorthands it cannot split.
+Expand returns the values a shorthand declaration gives its longhands, in [Property.Longhands] order. Longhands the value leaves out get the keyword initial, or the value the shorthand defines for them (flex: 1 sets flex\-basis to 0%). A CSS\-wide keyword applies to every longhand. Values containing var() must be substituted first. Expand reports false for invalid values and for shorthands it cannot split.
 
 <a name="Registry.Lookup"></a>
-### func \(\*Registry\) Lookup
+### func (\*Registry) Lookup
 
 ```go
 func (r *Registry) Lookup(name string) *Property
@@ -323,16 +323,16 @@ func main() {
 </details>
 
 <a name="Registry.Match"></a>
-### func \(\*Registry\) Match
+### func (\*Registry) Match
 
 ```go
 func (r *Registry) Match(s *Syntax, vs []css.Value) bool
 ```
 
-Match reports whether the component values match the syntax, with types and property references resolved in r. Whitespace between values is insignificant; CSS\-wide keywords and var\(\) are not handled here \(see [Registry.Valid](<#Registry.Valid>)\). A match that takes more than [DefaultMaxSteps](<#DefaultMaxSteps>) steps \(an ambiguous grammar against a pathological value\) reports false.
+Match reports whether the component values match the syntax, with types and property references resolved in r. Whitespace between values is insignificant; CSS\-wide keywords and var() are not handled here (see [Registry.Valid](<#Registry.Valid>)). A match that takes more than [DefaultMaxSteps](<#DefaultMaxSteps>) steps (an ambiguous grammar against a pathological value) reports false.
 
 <a name="Registry.Names"></a>
-### func \(\*Registry\) Names
+### func (\*Registry) Names
 
 ```go
 func (r *Registry) Names() []string
@@ -341,7 +341,7 @@ func (r *Registry) Names() []string
 Names returns the names of all properties, sorted.
 
 <a name="Registry.SetExpander"></a>
-### func \(\*Registry\) SetExpander
+### func (\*Registry) SetExpander
 
 ```go
 func (r *Registry) SetExpander(name string, fn Expander)
@@ -350,22 +350,22 @@ func (r *Registry) SetExpander(name string, fn Expander)
 SetExpander installs a custom expander for a shorthand in r, replacing the built\-in one. It panics on [Standard](<#Standard>).
 
 <a name="Registry.Type"></a>
-### func \(\*Registry\) Type
+### func (\*Registry) Type
 
 ```go
 func (r *Registry) Type(name string) *Syntax
 ```
 
-Type returns the definition of the named value type \(without the angle brackets\), or nil if it is unknown or built in.
+Type returns the definition of the named value type (without the angle brackets), or nil if it is unknown or built in.
 
 <a name="Registry.Valid"></a>
-### func \(\*Registry\) Valid
+### func (\*Registry) Valid
 
 ```go
 func (r *Registry) Valid(name string, vs []css.Value) bool
 ```
 
-Valid reports whether vs is a valid value for the named property at parse time: a CSS\-wide keyword, a value containing var\(\) \(checked after substitution\), any value for a custom property \(\-\-\*\), or a value matching the property's grammar. Unknown properties are invalid, and so is a value whose match runs out of the [DefaultMaxSteps](<#DefaultMaxSteps>) budget.
+Valid reports whether vs is a valid value for the named property at parse time: a CSS\-wide keyword, a value containing var() (checked after substitution), any value for a custom property (\-\-\*), or a value matching the property's grammar. Unknown properties are invalid, and so is a value whose match runs out of the [DefaultMaxSteps](<#DefaultMaxSteps>) budget.
 
 <details><summary>Example</summary>
 <p>
@@ -412,7 +412,7 @@ width: calc(100% - 2em) true
 <a name="Syntax"></a>
 ## type Syntax
 
-A Syntax is a parsed CSS value definition \(CSS Values 4, section 2\), such as "\[ \<length\-percentage\> | auto \]\{1,4\}" or "\<color\> || \<line\-style\>".
+A Syntax is a parsed CSS value definition (CSS Values 4, section 2), such as "[ \<length\-percentage\> | auto ]\{1,4\}" or "\<color\> || \<line\-style\>".
 
 ```go
 type Syntax struct {
@@ -472,7 +472,7 @@ false
 </details>
 
 <a name="Syntax.String"></a>
-### func \(\*Syntax\) String
+### func (\*Syntax) String
 
 ```go
 func (s *Syntax) String() string

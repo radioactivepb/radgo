@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/encoding/urilist"
 ```
 
-Package urilist reads and writes text/uri\-list \(RFC 2483, section 5\), the format of dragged and copied files on Linux desktops, together with the clipboard formats file managers use to tell "cut" from "copy".
+Package urilist reads and writes text/uri\-list (RFC 2483, section 5), the format of dragged and copied files on Linux desktops, together with the clipboard formats file managers use to tell "cut" from "copy".
 
 ```
 uris, err := urilist.Parse(data, nil)          // from a drop or the clipboard
@@ -25,7 +25,7 @@ kde := f.KDECut()        // application/x-kde-cutselection (Dolphin)
 
 and ParseClipboard reads them back, whichever the other program offered.
 
-File URIs follow RFC 8089: an absolute path, percent\-encoded, with an empty host. "localhost" is accepted as the host when reading; a host with userinfo \("user@host"\) is refused. On Windows, drive paths become "file:///C:/dir/file" and UNC paths "file://server/share/file".
+File URIs follow RFC 8089: an absolute path, percent\-encoded, with an empty host. "localhost" is accepted as the host when reading; a host with userinfo ("user@host") is refused. On Windows, drive paths become "file:///C:/dir/file" and UNC paths "file://server/share/file".
 
 ### Status
 
@@ -76,16 +76,16 @@ link: https://example.com/
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func FilePath\(uri string\) \(string, error\)](<#FilePath>)
-- [func FilePathWith\(uri string, opt \*PathOptions\) \(string, error\)](<#FilePathWith>)
-- [func FileURI\(path string\) \(string, error\)](<#FileURI>)
-- [func Format\(uris \[\]string\) \(\[\]byte, error\)](<#Format>)
-- [func Parse\(b \[\]byte, opt \*Options\) \(\[\]string, error\)](<#Parse>)
+- [func FilePath(uri string) (string, error)](<#FilePath>)
+- [func FilePathWith(uri string, opt \*PathOptions) (string, error)](<#FilePathWith>)
+- [func FileURI(path string) (string, error)](<#FileURI>)
+- [func Format(uris []string) ([]byte, error)](<#Format>)
+- [func Parse(b []byte, opt \*Options) ([]string, error)](<#Parse>)
 - [type Files](<#Files>)
-  - [func ParseClipboard\(uriList, gnome, kdeCut \[\]byte, opt \*Options\) \(Files, error\)](<#ParseClipboard>)
-  - [func \(f Files\) GNOME\(\) \(\[\]byte, error\)](<#Files.GNOME>)
-  - [func \(f Files\) KDECut\(\) \[\]byte](<#Files.KDECut>)
-  - [func \(f Files\) URIList\(\) \(\[\]byte, error\)](<#Files.URIList>)
+  - [func ParseClipboard(uriList, gnome, kdeCut []byte, opt \*Options) (Files, error)](<#ParseClipboard>)
+  - [func (f Files) GNOME() ([]byte, error)](<#Files.GNOME>)
+  - [func (f Files) KDECut() []byte](<#Files.KDECut>)
+  - [func (f Files) URIList() ([]byte, error)](<#Files.URIList>)
 - [type Options](<#Options>)
 - [type PathOptions](<#PathOptions>)
 
@@ -139,7 +139,7 @@ var (
 func FilePath(uri string) (string, error)
 ```
 
-FilePath returns the local path a file URI names, unescaped. The scheme is matched without regard to case. It returns an error wrapping ErrNotFile for another scheme, a host other than empty or "localhost", a URI with userinfo \("user@host"\), or a path that is not absolute. On Windows a host that can name an SMB server gives a UNC path \("file://server/share/f" is \\\\server\\share\\f\); hosts that would make another kind of path, such as "." and "?" \(device paths\), a port or an IPv6 literal, are refused.
+FilePath returns the local path a file URI names, unescaped. The scheme is matched without regard to case. It returns an error wrapping ErrNotFile for another scheme, a host other than empty or "localhost", a URI with userinfo ("user@host"), or a path that is not absolute. On Windows a host that can name an SMB server gives a UNC path ("file://server/share/f" is \\\\server\\share\\f); hosts that would make another kind of path, such as "." and "?" (device paths), a port or an IPv6 literal, are refused.
 
 Security: on Windows, opening or even stat\-ing a UNC path makes the system connect to that host and offer the user's NTLM credentials. The host comes from whoever supplied the URI, and a drag source is not trusted, so callers handling untrusted URIs should refuse paths that start with \\\\ or use ParseClipboard, which skips non\-local hosts, or FilePathWith with LocalOnly.
 
@@ -150,7 +150,7 @@ Security: on Windows, opening or even stat\-ing a UNC path makes the system conn
 func FilePathWith(uri string, opt *PathOptions) (string, error)
 ```
 
-FilePathWith is FilePath with options. Set LocalOnly for URIs from an untrusted source such as a drag, so the URI's host cannot name a server \(see PathOptions.LocalOnly for what that does and does not cover\). Errors are as for FilePath.
+FilePathWith is FilePath with options. Set LocalOnly for URIs from an untrusted source such as a drag, so the URI's host cannot name a server (see PathOptions.LocalOnly for what that does and does not cover). Errors are as for FilePath.
 
 <details><summary>Example</summary>
 <p>
@@ -194,7 +194,7 @@ func main() {
 func FileURI(path string) (string, error)
 ```
 
-FileURI returns the file URI for an absolute path on this system, percent\-encoding everything outside the URI path characters \(spaces, '\#', '?', '%', non\-ASCII bytes\). It returns an error wrapping ErrNotFile for a relative path, and on Windows for a device path \(\\\\.\\ or \\\\?\\\) or a UNC server name FilePath would refuse.
+FileURI returns the file URI for an absolute path on this system, percent\-encoding everything outside the URI path characters (spaces, '\#', '?', '%', non\-ASCII bytes). It returns an error wrapping ErrNotFile for a relative path, and on Windows for a device path (\\\\.\\ or \\\\?\\) or a UNC server name FilePath would refuse.
 
 <a name="Format"></a>
 ## func Format
@@ -217,7 +217,7 @@ Parse returns the URIs in a text/uri\-list, in order. Lines may end in CRLF, LF 
 <a name="Files"></a>
 ## type Files
 
-Files is a set of local files on the clipboard, and whether they were cut \(to be moved on paste\) or copied.
+Files is a set of local files on the clipboard, and whether they were cut (to be moved on paste) or copied.
 
 ```go
 type Files struct {
@@ -271,34 +271,34 @@ application/x-kde-cutselection: "1"
 func ParseClipboard(uriList, gnome, kdeCut []byte, opt *Options) (Files, error)
 ```
 
-ParseClipboard reads files from whichever clipboard formats another program offered; pass nil for a format that was not offered. Paths come from uriList when it names any local file, and otherwise from gnome. Cut is set when kdeCut is "1" or gnome starts with "cut". URIs that are not local files \(web links, and file URIs with a host other than empty or "localhost"\) are skipped; on Windows this skips UNC paths too, so a paste never reaches a network share on its own. To accept UNC paths, use Parse and FilePath. It returns an error wrapping ErrTooLarge as Parse does.
+ParseClipboard reads files from whichever clipboard formats another program offered; pass nil for a format that was not offered. Paths come from uriList when it names any local file, and otherwise from gnome. Cut is set when kdeCut is "1" or gnome starts with "cut". URIs that are not local files (web links, and file URIs with a host other than empty or "localhost") are skipped; on Windows this skips UNC paths too, so a paste never reaches a network share on its own. To accept UNC paths, use Parse and FilePath. It returns an error wrapping ErrTooLarge as Parse does.
 
 <a name="Files.GNOME"></a>
-### func \(Files\) GNOME
+### func (Files) GNOME
 
 ```go
 func (f Files) GNOME() ([]byte, error)
 ```
 
-GNOME returns the x\-special/gnome\-copied\-files payload \(MIMEGNOME\): "copy" or "cut", then one file URI per line, LF separated and with no final newline, as Nautilus writes it. Errors are as for URIList.
+GNOME returns the x\-special/gnome\-copied\-files payload (MIMEGNOME): "copy" or "cut", then one file URI per line, LF separated and with no final newline, as Nautilus writes it. Errors are as for URIList.
 
 <a name="Files.KDECut"></a>
-### func \(Files\) KDECut
+### func (Files) KDECut
 
 ```go
 func (f Files) KDECut() []byte
 ```
 
-KDECut returns the application/x\-kde\-cutselection payload \(MIMEKDECut\): "1" when Cut is set and "0" otherwise.
+KDECut returns the application/x\-kde\-cutselection payload (MIMEKDECut): "1" when Cut is set and "0" otherwise.
 
 <a name="Files.URIList"></a>
-### func \(Files\) URIList
+### func (Files) URIList
 
 ```go
 func (f Files) URIList() ([]byte, error)
 ```
 
-URIList returns Paths as a text/uri\-list \(MIMEType\). It returns an error wrapping ErrNotFile for a relative path.
+URIList returns Paths as a text/uri\-list (MIMEType). It returns an error wrapping ErrNotFile for a relative path.
 
 <a name="Options"></a>
 ## type Options

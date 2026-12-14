@@ -6,19 +6,19 @@
 import "git.radon.win/radon/radlib-go/web/fetch"
 ```
 
-Package fetch is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. It sends a request on behalf of a page \(a [Client](<#Client>)\) and applies the web's security rules on every hop: request modes and credentials modes, redirects with method rewriting and header stripping, response tainting and the filtered views a page may see, CORS with the preflight and its cache, Referrer\-Policy, the Origin and Sec\-Fetch\-\* request headers, cookies through net/cookiejar with SameSite and partition context, and the HTTP cache through net/httpcache.
+Package fetch is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. It sends a request on behalf of a page (a [Client](<#Client>)) and applies the web's security rules on every hop: request modes and credentials modes, redirects with method rewriting and header stripping, response tainting and the filtered views a page may see, CORS with the preflight and its cache, Referrer\-Policy, the Origin and Sec\-Fetch\-\* request headers, cookies through net/cookiejar with SameSite and partition context, and the HTTP cache through net/httpcache.
 
-Looking for an HTTP client? This is not one. Use net/http with [git.radon.win/radon/radlib\\\-go/net/httpcache](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/httpcache/>) and [git.radon.win/radon/radlib\\\-go/net/cookiejar](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/cookiejar/>); the httpcache package documentation has the recipe \("An HTTP client for an application"\).
+Looking for an HTTP client? This is not one. Use net/http with [git.radon.win/radon/radlib\\\-go/net/httpcache](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/httpcache/>) and [git.radon.win/radon/radlib\\\-go/net/cookiejar](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/cookiejar/>); the httpcache package documentation has the recipe ("An HTTP client for an application").
 
-EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and their small helpers \(NewUrgency, Tainting.Escalate, Referrer.Header\), the header rules \(ParseAllowList, ParseMaxAge, IsBadPort\) and Client exist; the loader that runs a fetch is designed \(DESIGN.md\) but not written, so this package cannot load anything yet. Do not use it in applications.
+EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and their small helpers (NewUrgency, Tainting.Escalate, Referrer.Header), the header rules (ParseAllowList, ParseMaxAge, IsBadPort) and Client exist; the loader that runs a fetch is designed (DESIGN.md) but not written, so this package cannot load anything yet. Do not use it in applications.
 
 Origins, sites and how they compare come from [git.radon.win/radon/radlib\\\-go/web/origin](<https://pkg.go.dev/git.radon.win/radon/radlib-go/web/origin/>), whose package documentation is the canonical explanation of those terms; this package only uses them.
 
 ### When to use it
 
-It is for loading what a web page asks for: documents, subresources, fetch\(\) and XMLHttpRequest, worker scripts, WebSocket handshakes. The result is what the page may see: a cross\-origin no\-cors image comes back opaque \(status 0, no headers, no body\) while the image decoder still reads the bytes through \[Response.Internal\].
+It is for loading what a web page asks for: documents, subresources, fetch() and XMLHttpRequest, worker scripts, WebSocket handshakes. The result is what the page may see: a cross\-origin no\-cors image comes back opaque (status 0, no headers, no body) while the image decoder still reads the bytes through [Response.Internal].
 
-Do not use it as a general HTTP client. A program that calls an API, a crawler or a downloader wants net/http \(with net/cookiejar and net/httpcache if needed, as net/httpcache's package documentation shows\): it has no page origin, so CORS, tainting and Referrer\-Policy would only get in its way. The loader will not be an http.RoundTripper for the same reason; net/http sits below the [Network](<#Network>) seam.
+Do not use it as a general HTTP client. A program that calls an API, a crawler or a downloader wants net/http (with net/cookiejar and net/httpcache if needed, as net/httpcache's package documentation shows): it has no page origin, so CORS, tainting and Referrer\-Policy would only get in its way. The loader will not be an http.RoundTripper for the same reason; net/http sits below the [Network](<#Network>) seam.
 
 ### Quick start
 
@@ -40,28 +40,28 @@ if fetch.IsBadPort(6667) {
 }
 ```
 
-The planned flow \(DESIGN.md\): a loader built from [Options](<#Options>) creates a [Request](<#Request>) for a Client, applying the Fetch defaults, and returns a [Response](<#Response>) when the response headers have arrived; the body streams after that. A request to another origin in [ModeCORS](<#ModeNoCORS>) then gives [TypeCORS](<#TypeError>) with only the CORS\-safelisted and exposed headers, a same\-origin request gives [TypeBasic](<#TypeError>), and a [ModeNoCORS](<#ModeNoCORS>) request to another origin gives [TypeOpaque](<#TypeError>) with a nil Body.
+The planned flow (DESIGN.md): a loader built from [Options](<#Options>) creates a [Request](<#Request>) for a Client, applying the Fetch defaults, and returns a [Response](<#Response>) when the response headers have arrived; the body streams after that. A request to another origin in [ModeCORS](<#ModeNoCORS>) then gives [TypeCORS](<#TypeError>) with only the CORS\-safelisted and exposed headers, a same\-origin request gives [TypeBasic](<#TypeError>), and a [ModeNoCORS](<#ModeNoCORS>) request to another origin gives [TypeOpaque](<#TypeError>) with a nil Body.
 
 ### Requests and responses
 
-[Request](<#Request>) carries the Fetch Standard's request fields; [Response](<#Response>) is the filtered view of the response and \[Response.Internal\] the unfiltered [InternalResponse](<#InternalResponse>). A failed fetch will return a [\\\*NetworkError](<#NetworkError>). Its Reason is for devtools and logs only: the Fetch Standard shows script a single opaque TypeError for every network error.
+[Request](<#Request>) carries the Fetch Standard's request fields; [Response](<#Response>) is the filtered view of the response and [Response.Internal] the unfiltered [InternalResponse](<#InternalResponse>). A failed fetch will return a [\\\*NetworkError](<#NetworkError>). Its Reason is for devtools and logs only: the Fetch Standard shows script a single opaque TypeError for every network error.
 
-The loader will never let net/http follow a redirect: each hop runs the checks again \(CORS, the tainted origin, the referrer, cookies, Sec\-Fetch\-\*\), at most \[Limits.MaxRedirects\] times. It will work on a copy of the Request, so the same Request can be fetched again when its Body is nil or replayable \(\[Body.Source\]\).
+The loader will never let net/http follow a redirect: each hop runs the checks again (CORS, the tainted origin, the referrer, cookies, Sec\-Fetch\-\*), at most [Limits.MaxRedirects] times. It will work on a copy of the Request, so the same Request can be fetched again when its Body is nil or replayable ([Body.Source]).
 
 ### Concurrency
 
-The loader will be safe for concurrent use, and its [Hooks](<#Hooks>) will run concurrently across fetches, so hook functions must be safe for concurrent use too. A [Client](<#Client>)'s fields are fixed after construction; its policy container is replaced atomically \([Client.SetPolicy](<#Client.SetPolicy>)\). [Request](<#Request>), [Response](<#Response>), [Body](<#Body>) and [Header](<#Header>) values are not safe for concurrent use: one goroutine owns each. ParseAllowList, ParseMaxAge and IsBadPort are safe for concurrent use.
+The loader will be safe for concurrent use, and its [Hooks](<#Hooks>) will run concurrently across fetches, so hook functions must be safe for concurrent use too. A [Client](<#Client>)'s fields are fixed after construction; its policy container is replaced atomically ([Client.SetPolicy](<#Client.SetPolicy>)). [Request](<#Request>), [Response](<#Response>), [Body](<#Body>) and [Header](<#Header>) values are not safe for concurrent use: one goroutine owns each. ParseAllowList, ParseMaxAge and IsBadPort are safe for concurrent use.
 
 ### Not yet implemented
 
-The loader itself and everything it does. After it, these parts are designed \(DESIGN.md in the source directory\) and come in later changes; the fields that will configure them are accepted and ignored until then:
+The loader itself and everything it does. After it, these parts are designed (DESIGN.md in the source directory) and come in later changes; the fields that will configure them are accepted and ignored until then:
 
 - mixed content blocking and upgrades, and upgrade\-insecure\-requests;
-- opaque response blocking \(ORB\) and \[Hooks.ORBScript\];
-- Content\-Encoding decoding \(net/httpencoding\);
-- HTTP authentication \(\[Options.Auth\], \[Hooks.Authenticate\]\), certificate exceptions \(\[Options.Certs\]\) and HSTS \(\[Options.HSTS\]\);
-- the connection pool per partition and its socket caps \(\[Limits.MaxSockets\], MaxPerHost, MaxTransports\);
-- parsing and enforcing COEP, COOP and CORP \([COEP](<#COEP>), [COOP](<#COOP>), [CORP](<#CORP>) are the parsed forms\).
+- opaque response blocking (ORB) and [Hooks.ORBScript];
+- Content\-Encoding decoding (net/httpencoding);
+- HTTP authentication ([Options.Auth], [Hooks.Authenticate]), certificate exceptions ([Options.Certs]) and HSTS ([Options.HSTS]);
+- the connection pool per partition and its socket caps ([Limits.MaxSockets], MaxPerHost, MaxTransports);
+- parsing and enforcing COEP, COOP and CORP ([COEP](<#COEP>), [COOP](<#COOP>), [CORP](<#CORP>) are the parsed forms).
 
 ### Status
 
@@ -113,9 +113,9 @@ true false
 ## Index
 
 - [Constants](<#constants>)
-- [func IsBadPort\(port int\) bool](<#IsBadPort>)
-- [func ParseAllowList\(values \[\]string\) \(items \[\]string, ok bool\)](<#ParseAllowList>)
-- [func ParseMaxAge\(values \[\]string\) \(seconds int64, ok bool\)](<#ParseMaxAge>)
+- [func IsBadPort(port int) bool](<#IsBadPort>)
+- [func ParseAllowList(values []string) (items []string, ok bool)](<#ParseAllowList>)
+- [func ParseMaxAge(values []string) (seconds int64, ok bool)](<#ParseMaxAge>)
 - [type AuthCache](<#AuthCache>)
 - [type AuthChallenge](<#AuthChallenge>)
 - [type AuthCredentials](<#AuthCredentials>)
@@ -132,12 +132,12 @@ true false
 - [type Callbacks](<#Callbacks>)
 - [type CertExceptionStore](<#CertExceptionStore>)
 - [type CertificateError](<#CertificateError>)
-  - [func \(e \*CertificateError\) Error\(\) string](<#CertificateError.Error>)
-  - [func \(e \*CertificateError\) Unwrap\(\) error](<#CertificateError.Unwrap>)
+  - [func (e \*CertificateError) Error() string](<#CertificateError.Error>)
+  - [func (e \*CertificateError) Unwrap() error](<#CertificateError.Unwrap>)
 - [type Client](<#Client>)
-  - [func NewClient\(u \*url.URL\) \*Client](<#NewClient>)
-  - [func \(c \*Client\) Policy\(\) \*PolicyContainer](<#Client.Policy>)
-  - [func \(c \*Client\) SetPolicy\(p \*PolicyContainer\)](<#Client.SetPolicy>)
+  - [func NewClient(u \*url.URL) \*Client](<#NewClient>)
+  - [func (c \*Client) Policy() \*PolicyContainer](<#Client.Policy>)
+  - [func (c \*Client) SetPolicy(p \*PolicyContainer)](<#Client.SetPolicy>)
 - [type ConnInfo](<#ConnInfo>)
 - [type ConnStateSource](<#ConnStateSource>)
 - [type CookieStore](<#CookieStore>)
@@ -154,40 +154,40 @@ true false
 - [type InternalResponse](<#InternalResponse>)
 - [type Limits](<#Limits>)
 - [type Mode](<#Mode>)
-  - [func \(m Mode\) String\(\) string](<#Mode.String>)
+  - [func (m Mode) String() string](<#Mode.String>)
 - [type Network](<#Network>)
 - [type NetworkError](<#NetworkError>)
-  - [func \(e \*NetworkError\) Error\(\) string](<#NetworkError.Error>)
-  - [func \(e \*NetworkError\) Unwrap\(\) error](<#NetworkError.Unwrap>)
+  - [func (e \*NetworkError) Error() string](<#NetworkError.Error>)
+  - [func (e \*NetworkError) Unwrap() error](<#NetworkError.Unwrap>)
 - [type Options](<#Options>)
 - [type ParserMetadata](<#ParserMetadata>)
 - [type Partition](<#Partition>)
 - [type PolicyContainer](<#PolicyContainer>)
 - [type Reason](<#Reason>)
-  - [func \(r Reason\) String\(\) string](<#Reason.String>)
+  - [func (r Reason) String() string](<#Reason.String>)
 - [type RedirectDecision](<#RedirectDecision>)
 - [type RedirectHop](<#RedirectHop>)
 - [type RedirectMode](<#RedirectMode>)
 - [type Referrer](<#Referrer>)
-  - [func \(r Referrer\) Header\(\) string](<#Referrer.Header>)
+  - [func (r Referrer) Header() string](<#Referrer.Header>)
 - [type ReferrerKind](<#ReferrerKind>)
 - [type ReferrerPolicy](<#ReferrerPolicy>)
 - [type Request](<#Request>)
 - [type RequestCSP](<#RequestCSP>)
 - [type Response](<#Response>)
 - [type Tainting](<#Tainting>)
-  - [func \(t Tainting\) Escalate\(next Tainting\) Tainting](<#Tainting.Escalate>)
+  - [func (t Tainting) Escalate(next Tainting) Tainting](<#Tainting.Escalate>)
 - [type Timing](<#Timing>)
 - [type Type](<#Type>)
-  - [func \(t Type\) String\(\) string](<#Type.String>)
+  - [func (t Type) String() string](<#Type.String>)
 - [type Urgency](<#Urgency>)
-  - [func NewUrgency\(u int\) Urgency](<#NewUrgency>)
-  - [func \(u Urgency\) Value\(\) int](<#Urgency.Value>)
+  - [func NewUrgency(u int) Urgency](<#NewUrgency>)
+  - [func (u Urgency) Value() int](<#Urgency.Value>)
 
 
 ## Constants
 
-<a name="CacheDefault"></a>Cache modes of the Fetch Standard. They matter only when \[Options.Cache\] is set, except that no\-store, reload and no\-cache also add the request headers the Fetch Standard asks for.
+<a name="CacheDefault"></a>Cache modes of the Fetch Standard. They matter only when [Options.Cache] is set, except that no\-store, reload and no\-cache also add the request headers the Fetch Standard asks for.
 
 ```go
 const (
@@ -229,7 +229,7 @@ const (
 func IsBadPort(port int) bool
 ```
 
-IsBadPort reports whether port is on the Fetch Standard's bad port list \(port 0, SMTP, SSH, IRC and so on\), which the loader will refuse for http and https URLs with ReasonPort.
+IsBadPort reports whether port is on the Fetch Standard's bad port list (port 0, SMTP, SSH, IRC and so on), which the loader will refuse for http and https URLs with ReasonPort.
 
 <details><summary>Example</summary>
 <p>
@@ -270,7 +270,7 @@ func main() {
 func ParseAllowList(values []string) (items []string, ok bool)
 ```
 
-ParseAllowList extracts the values of a CORS list header for the preflight and the filtered view: Access\-Control\-Allow\-Methods \(\#method\), Access\-Control\-Allow\-Headers and Access\-Control\-Expose\-Headers \(\#field\-name\). It implements the Fetch Standard's "extracting header list values": every field line is split on commas, empty elements are skipped as RFC 9110 lists allow, and each element must be a token, or the result is failure \(ok false\). A header that is absent gives nil, true. More than 1024 elements is failure. The values keep their case; methods compare case\-sensitively and header names case\-insensitively. Safe for concurrent use; it does not keep values.
+ParseAllowList extracts the values of a CORS list header for the preflight and the filtered view: Access\-Control\-Allow\-Methods (\#method), Access\-Control\-Allow\-Headers and Access\-Control\-Expose\-Headers (\#field\-name). It implements the Fetch Standard's "extracting header list values": every field line is split on commas, empty elements are skipped as RFC 9110 lists allow, and each element must be a token, or the result is failure (ok false). A header that is absent gives nil, true. More than 1024 elements is failure. The values keep their case; methods compare case\-sensitively and header names case\-insensitively. Safe for concurrent use; it does not keep values.
 
 <a name="ParseMaxAge"></a>
 ## func ParseMaxAge
@@ -279,12 +279,12 @@ ParseAllowList extracts the values of a CORS list header for the preflight and t
 func ParseMaxAge(values []string) (seconds int64, ok bool)
 ```
 
-ParseMaxAge parses Access\-Control\-Max\-Age \(delta\-seconds, one field line\). ok is false when the header is absent, repeated or not a non\-negative decimal number; the caller then uses the default of 5 seconds. Values beyond 2^31\-1 seconds are clamped to that. Safe for concurrent use.
+ParseMaxAge parses Access\-Control\-Max\-Age (delta\-seconds, one field line). ok is false when the header is absent, repeated or not a non\-negative decimal number; the caller then uses the default of 5 seconds. Values beyond 2^31\-1 seconds are clamped to that. Safe for concurrent use.
 
 <a name="AuthCache"></a>
 ## type AuthCache
 
-AuthCache stores credentials by \(scheme, host, realm, partition\) and by path prefix for preemptive sending \(RFC 7617\). Not used yet \(see the package documentation\). Implementations must be safe for concurrent use.
+AuthCache stores credentials by (scheme, host, realm, partition) and by path prefix for preemptive sending (RFC 7617). Not used yet (see the package documentation). Implementations must be safe for concurrent use.
 
 ```go
 type AuthCache interface {
@@ -338,7 +338,7 @@ type BlobEntry struct {
 <a name="Body"></a>
 ## type Body
 
-Body is a request body. Stream is read once; Source, if set, lets the body be replayed for redirects \(and, later, authentication retries\). Fetch reads Stream, or opens Source when Stream is nil, and closes what it opened. A Body is owned by one goroutine.
+Body is a request body. Stream is read once; Source, if set, lets the body be replayed for redirects (and, later, authentication retries). Fetch reads Stream, or opens Source when Stream is nil, and closes what it opened. A Body is owned by one goroutine.
 
 ```go
 type Body struct {
@@ -383,7 +383,7 @@ type COOP struct {
 <a name="CORP"></a>
 ## type CORP
 
-CORP is a parsed Cross\-Origin\-Resource\-Policy header: CORPNone when absent, one of the constants, or the raw value when unrecognized \(which never blocks\).
+CORP is a parsed Cross\-Origin\-Resource\-Policy header: CORPNone when absent, one of the constants, or the raw value when unrecognized (which never blocks).
 
 ```go
 type CORP string
@@ -465,7 +465,7 @@ const (
 <a name="CacheStore"></a>
 ## type CacheStore
 
-CacheStore is the HTTP cache: Wrap returns a Network that consults the cache and uses next for the network, typically a net/httpcache.Transport with Base set to next. The loader will call Wrap once, when it is created. The returned Network must add the cache's member to Cache\-Status as net/httpcache does \(httpcache.CacheStatusName\), which the loader will remove and report in Response.Cache.
+CacheStore is the HTTP cache: Wrap returns a Network that consults the cache and uses next for the network, typically a net/httpcache.Transport with Base set to next. The loader will call Wrap once, when it is created. The returned Network must add the cache's member to Cache\-Status as net/httpcache does (httpcache.CacheStatusName), which the loader will remove and report in Response.Cache.
 
 ```go
 type CacheStore interface {
@@ -476,7 +476,7 @@ type CacheStore interface {
 <a name="Callbacks"></a>
 ## type Callbacks
 
-Callbacks are per\-request, for navigation, where the caller must act between steps: update the pending document URL and check COOP/CSP at every redirect hop, and decide what to do with the final response before the body streams \(render, download, error page\).
+Callbacks are per\-request, for navigation, where the caller must act between steps: update the pending document URL and check COOP/CSP at every redirect hop, and decide what to do with the final response before the body streams (render, download, error page).
 
 ```go
 type Callbacks struct {
@@ -499,7 +499,7 @@ type Callbacks struct {
 <a name="CertExceptionStore"></a>
 ## type CertExceptionStore
 
-CertExceptionStore records per\-host, per\-certificate user exceptions. It is consulted only for non\-HSTS hosts: for an HSTS host Fetch never calls Allowed, so an exception cannot override a certificate error there. Not used yet \(see the package documentation\). Implementations must be safe for concurrent use.
+CertExceptionStore records per\-host, per\-certificate user exceptions. It is consulted only for non\-HSTS hosts: for an HSTS host Fetch never calls Allowed, so an exception cannot override a certificate error there. Not used yet (see the package documentation). Implementations must be safe for concurrent use.
 
 ```go
 type CertExceptionStore interface {
@@ -527,7 +527,7 @@ type CertificateError struct {
 ```
 
 <a name="CertificateError.Error"></a>
-### func \(\*CertificateError\) Error
+### func (\*CertificateError) Error
 
 ```go
 func (e *CertificateError) Error() string
@@ -536,7 +536,7 @@ func (e *CertificateError) Error() string
 Error returns "fetch: certificate for HOST: cause".
 
 <a name="CertificateError.Unwrap"></a>
-### func \(\*CertificateError\) Unwrap
+### func (\*CertificateError) Unwrap
 
 ```go
 func (e *CertificateError) Unwrap() error
@@ -547,7 +547,7 @@ Unwrap returns the verification error.
 <a name="Client"></a>
 ## type Client
 
-Client is the environment a request is made from: the Fetch Standard's "environment settings object" reduced to what fetch needs, one per document or worker. Build it once \(by hand, or with [NewClient](<#NewClient>) for a top\-level document\) and do not change its exported fields afterwards; the policy container may change through [Client.SetPolicy](<#Client.SetPolicy>). A Client is safe for concurrent use under that rule. It must not be copied after first use, because it holds atomic values.
+Client is the environment a request is made from: the Fetch Standard's "environment settings object" reduced to what fetch needs, one per document or worker. Build it once (by hand, or with [NewClient](<#NewClient>) for a top\-level document) and do not change its exported fields afterwards; the policy container may change through [Client.SetPolicy](<#Client.SetPolicy>). A Client is safe for concurrent use under that rule. It must not be copied after first use, because it holds atomic values.
 
 The zero Client fails closed: its invalid Origin is same\-origin with nothing and serializes as "null", and its invalid sites make every cookie context cross\-site.
 
@@ -592,30 +592,30 @@ type Client struct {
 func NewClient(u *url.URL) *Client
 ```
 
-NewClient returns the Client of a top\-level document at u that no other document embeds: its origin is u's \(origin.Resolver\{\}.FromURL\), its top\-level site and site for cookies are that origin's site, and Secure and ProhibitsMixedContent are true when the origin is potentially trustworthy. Frames, workers and sandboxed documents need a Client built by hand. A nil u gives the zero Client, which fails closed.
+NewClient returns the Client of a top\-level document at u that no other document embeds: its origin is u's (origin.Resolver\{\}.FromURL), its top\-level site and site for cookies are that origin's site, and Secure and ProhibitsMixedContent are true when the origin is potentially trustworthy. Frames, workers and sandboxed documents need a Client built by hand. A nil u gives the zero Client, which fails closed.
 
 <a name="Client.Policy"></a>
-### func \(\*Client\) Policy
+### func (\*Client) Policy
 
 ```go
 func (c *Client) Policy() *PolicyContainer
 ```
 
-Policy returns the client's current policy container, which is immutable. A Client that never called SetPolicy \(and a nil Client\) has the zero container: no COEP, no COOP, the default referrer policy.
+Policy returns the client's current policy container, which is immutable. A Client that never called SetPolicy (and a nil Client) has the zero container: no COEP, no COOP, the default referrer policy.
 
 <a name="Client.SetPolicy"></a>
-### func \(\*Client\) SetPolicy
+### func (\*Client) SetPolicy
 
 ```go
 func (c *Client) SetPolicy(p *PolicyContainer)
 ```
 
-SetPolicy publishes a new policy container, copy\-on\-write: callers build a modified copy \(a \<meta\> CSP, a \<meta name=referrer\>\) and publish it. A request already in flight keeps the container it started with. p must not be modified afterwards; a nil p restores the zero container. Safe for concurrent use.
+SetPolicy publishes a new policy container, copy\-on\-write: callers build a modified copy (a \<meta\> CSP, a \<meta name=referrer\>) and publish it. A request already in flight keeps the container it started with. p must not be modified afterwards; a nil p restores the zero container. Safe for concurrent use.
 
 <a name="ConnInfo"></a>
 ## type ConnInfo
 
-ConnInfo is connection metadata for the TLS UI. TLS and ALPN come from http.Response.TLS \(net/http3 sets it too\); RemoteAddr and Reused come from the connection the request used, which net/http3 does not report, so for HTTP/3 they come from the [ConnStateSource](<#ConnStateSource>) a Network may implement.
+ConnInfo is connection metadata for the TLS UI. TLS and ALPN come from http.Response.TLS (net/http3 sets it too); RemoteAddr and Reused come from the connection the request used, which net/http3 does not report, so for HTTP/3 they come from the [ConnStateSource](<#ConnStateSource>) a Network may implement.
 
 ```go
 type ConnInfo struct {
@@ -629,7 +629,7 @@ type ConnInfo struct {
 <a name="ConnStateSource"></a>
 ## type ConnStateSource
 
-ConnStateSource is implemented by a Network that can report connection details http.Response cannot carry \(HTTP/3's remote address and reuse\). The loader will call ConnState once per response, on the fetch goroutine; a false result keeps what the loader learned itself.
+ConnStateSource is implemented by a Network that can report connection details http.Response cannot carry (HTTP/3's remote address and reuse). The loader will call ConnState once per response, on the fetch goroutine; a false result keeps what the loader learned itself.
 
 ```go
 type ConnStateSource interface {
@@ -652,7 +652,7 @@ type CookieStore interface {
 <a name="CredentialsMode"></a>
 ## type CredentialsMode
 
-CredentialsMode says whether cookies are sent with a request and stored from its response \(and, later, HTTP authentication and client certificates\).
+CredentialsMode says whether cookies are sent with a request and stored from its response (and, later, HTTP authentication and client certificates).
 
 ```go
 type CredentialsMode uint8
@@ -678,7 +678,7 @@ const (
 <a name="Destination"></a>
 ## type Destination
 
-Destination is the request destination: what the response will be used for. It drives Sec\-Fetch\-Dest and the default Accept header. The empty Destination is fetch\(\) and XMLHttpRequest. Other values of the Fetch Standard may be used as Destination\("object"\) and so on.
+Destination is the request destination: what the response will be used for. It drives Sec\-Fetch\-Dest and the default Accept header. The empty Destination is fetch() and XMLHttpRequest. Other values of the Fetch Standard may be used as Destination("object") and so on.
 
 ```go
 type Destination string
@@ -753,7 +753,7 @@ const (
 <a name="FormEntry"></a>
 ## type FormEntry
 
-FormEntry is one name/value pair of a form submission. File parts set Filename \(and ContentType\) and Reader; Value is then ignored.
+FormEntry is one name/value pair of a form submission. File parts set Filename (and ContentType) and Reader; Value is then ignored.
 
 ```go
 type FormEntry struct {
@@ -767,7 +767,7 @@ type FormEntry struct {
 <a name="HSTSStore"></a>
 ## type HSTSStore
 
-HSTSStore is the HSTS policy store \(RFC 6797\) with preload list. Not used yet \(see the package documentation\).
+HSTSStore is the HSTS policy store (RFC 6797) with preload list. Not used yet (see the package documentation).
 
 ```go
 type HSTSStore interface {
@@ -785,7 +785,7 @@ type HSTSStore interface {
 <a name="Header"></a>
 ## type Header
 
-Header is a header list; the Fetch rules \(forbidden request headers, combining values\) are applied by this package over http.Header.
+Header is a header list; the Fetch rules (forbidden request headers, combining values) are applied by this package over http.Header.
 
 ```go
 type Header = http.Header
@@ -898,7 +898,7 @@ Mode is the request mode: how a cross\-origin request is treated.
 type Mode uint8
 ```
 
-<a name="ModeNoCORS"></a>Request modes. The zero value is ModeNoCORS, as in the Fetch Standard default; the planned request constructors \(see the package documentation\) will set the mode explicitly.
+<a name="ModeNoCORS"></a>Request modes. The zero value is ModeNoCORS, as in the Fetch Standard default; the planned request constructors (see the package documentation) will set the mode explicitly.
 
 ```go
 const (
@@ -911,7 +911,7 @@ const (
 ```
 
 <a name="Mode.String"></a>
-### func \(Mode\) String
+### func (Mode) String
 
 ```go
 func (m Mode) String() string
@@ -922,9 +922,9 @@ String returns the Sec\-Fetch\-Mode token: "no\-cors", "cors", "same\-origin", "
 <a name="Network"></a>
 ## type Network
 
-Network is the narrow seam to the wire. It must not follow redirects, add cookies, read the cache or decompress. Implementations choose a connection pool from the request's partition and credentials, which the loader will pass in the context \(accessors not written yet\), and must be safe for concurrent use.
+Network is the narrow seam to the wire. It must not follow redirects, add cookies, read the cache or decompress. Implementations choose a connection pool from the request's partition and credentials, which the loader will pass in the context (accessors not written yet), and must be safe for concurrent use.
 
-The request it receives will have URL.Opaque set \(see DESIGN.md\). A Network that sends plain\-http requests through a proxy must write the absolute form itself \(set Opaque to "//" \+ Host \+ Opaque\): net/http writes the absolute form only when Opaque is empty.
+The request it receives will have URL.Opaque set (see DESIGN.md). A Network that sends plain\-http requests through a proxy must write the absolute form itself (set Opaque to "//" \+ Host \+ Opaque): net/http writes the absolute form only when Opaque is empty.
 
 ```go
 type Network interface {
@@ -948,7 +948,7 @@ type NetworkError struct {
 ```
 
 <a name="NetworkError.Error"></a>
-### func \(\*NetworkError\) Error
+### func (\*NetworkError) Error
 
 ```go
 func (e *NetworkError) Error() string
@@ -957,7 +957,7 @@ func (e *NetworkError) Error() string
 Error returns "fetch: " followed by the reason, the detail and the cause.
 
 <a name="NetworkError.Unwrap"></a>
-### func \(\*NetworkError\) Unwrap
+### func (\*NetworkError) Unwrap
 
 ```go
 func (e *NetworkError) Unwrap() error
@@ -968,7 +968,7 @@ Unwrap returns the underlying error.
 <a name="Options"></a>
 ## type Options
 
-Options configures the loader \(not written yet; see the package documentation\). All fields are optional; nil Options and the zero value mean all defaults.
+Options configures the loader (not written yet; see the package documentation). All fields are optional; nil Options and the zero value mean all defaults.
 
 ```go
 type Options struct {
@@ -1033,7 +1033,7 @@ const (
 <a name="Partition"></a>
 ## type Partition
 
-Partition is the network isolation key of a request. It keys the cache and, together with the credentials flag, the connection pool. The zero Partition \(invalid site\) is the key of requests with no Client.
+Partition is the network isolation key of a request. It keys the cache and, together with the credentials flag, the connection pool. The zero Partition (invalid site) is the key of requests with no Client.
 
 ```go
 type Partition struct {
@@ -1093,7 +1093,7 @@ const (
 ```
 
 <a name="Reason.String"></a>
-### func \(Reason\) String
+### func (Reason) String
 
 ```go
 func (r Reason) String() string
@@ -1136,7 +1136,7 @@ type RedirectHop struct {
 <a name="RedirectMode"></a>
 ## type RedirectMode
 
-RedirectMode says what to do with a redirect \(301, 302, 303, 307, 308\) response. The zero value follows.
+RedirectMode says what to do with a redirect (301, 302, 303, 307, 308) response. The zero value follows.
 
 ```go
 type RedirectMode uint8
@@ -1170,13 +1170,13 @@ type Referrer struct {
 ```
 
 <a name="Referrer.Header"></a>
-### func \(Referrer\) Header
+### func (Referrer) Header
 
 ```go
 func (r Referrer) Header() string
 ```
 
-Header returns the Referer header value: the serialized URL for ReferrerURL, and "" for the other kinds \(ReferrerClient has not been determined yet\). It does not strip anything; the referrer policy step of the loader \(not written yet\) will.
+Header returns the Referer header value: the serialized URL for ReferrerURL, and "" for the other kinds (ReferrerClient has not been determined yet). It does not strip anything; the referrer policy step of the loader (not written yet) will.
 
 <a name="ReferrerKind"></a>
 ## type ReferrerKind
@@ -1225,7 +1225,7 @@ const (
 <a name="Request"></a>
 ## type Request
 
-Request is a Fetch request. Fields are the Fetch Standard's, in Go naming. The zero Request is a no\-cors GET with no URL. The loader and the constructors that apply the Fetch defaults are not written yet \(see the package documentation\); the loader will work on a copy and not modify the Request. A Request is owned by one goroutine.
+Request is a Fetch request. Fields are the Fetch Standard's, in Go naming. The zero Request is a no\-cors GET with no URL. The loader and the constructors that apply the Fetch defaults are not written yet (see the package documentation); the loader will work on a copy and not modify the Request. A Request is owned by one goroutine.
 
 ```go
 type Request struct {
@@ -1346,7 +1346,7 @@ type RequestCSP struct {
 <a name="Response"></a>
 ## type Response
 
-Response is a Fetch response, already filtered according to the request tainting: an opaque response has Status 0, no headers and no body. Page bindings wrap only this filtered view. Loaders \(image decoder, script executor\) read \[Response.Internal\]. A Response is owned by one goroutine; the caller must call Close.
+Response is a Fetch response, already filtered according to the request tainting: an opaque response has Status 0, no headers and no body. Page bindings wrap only this filtered view. Loaders (image decoder, script executor) read [Response.Internal]. A Response is owned by one goroutine; the caller must call Close.
 
 ```go
 type Response struct {
@@ -1397,7 +1397,7 @@ const (
 ```
 
 <a name="Tainting.Escalate"></a>
-### func \(Tainting\) Escalate
+### func (Tainting) Escalate
 
 ```go
 func (t Tainting) Escalate(next Tainting) Tainting
@@ -1408,7 +1408,7 @@ Escalate returns the greater of t and next, so tainting never goes back from opa
 <a name="Timing"></a>
 ## type Timing
 
-Timing is a per\-fetch timeline \(Resource Timing subset\). The connection times are those of the last hop, zero when a connection was reused or the response came from the cache or a local scheme.
+Timing is a per\-fetch timeline (Resource Timing subset). The connection times are those of the last hop, zero when a connection was reused or the response came from the cache or a local scheme.
 
 ```go
 type Timing struct {
@@ -1447,7 +1447,7 @@ const (
 ```
 
 <a name="Type.String"></a>
-### func \(Type\) String
+### func (Type) String
 
 ```go
 func (t Type) String() string
@@ -1458,7 +1458,7 @@ String returns the Response.type token: "error", "basic", "cors", "default", "op
 <a name="Urgency"></a>
 ## type Urgency
 
-Urgency is the RFC 9218 urgency. The zero value means "default" \(3\), not the highest urgency 0: it is stored as urgency\+1. Build one with [NewUrgency](<#NewUrgency>) and read it with [Urgency.Value](<#Urgency.Value>).
+Urgency is the RFC 9218 urgency. The zero value means "default" (3), not the highest urgency 0: it is stored as urgency\+1. Build one with [NewUrgency](<#NewUrgency>) and read it with [Urgency.Value](<#Urgency.Value>).
 
 ```go
 type Urgency uint8
@@ -1471,10 +1471,10 @@ type Urgency uint8
 func NewUrgency(u int) Urgency
 ```
 
-NewUrgency returns the Urgency for an RFC 9218 value 0 \(highest\) to 7; out of range values are clamped.
+NewUrgency returns the Urgency for an RFC 9218 value 0 (highest) to 7; out of range values are clamped.
 
 <a name="Urgency.Value"></a>
-### func \(Urgency\) Value
+### func (Urgency) Value
 
 ```go
 func (u Urgency) Value() int

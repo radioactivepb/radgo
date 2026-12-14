@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/doc/markdown"
 
 Package markdown parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML.
 
-The parser follows CommonMark 0.31.2 and the GFM specification: it passes every example of both specs \(except GFM's task\-list HTML, which it renders as cmark\-gfm does, and a few nested\-emphasis examples where the GFM spec predates CommonMark 0.31 rules\) and cmark\-gfm's extension and regression tests. GFM adds pipe tables, strikethrough, extended autolinks, task lists, footnotes and the disallowed\-raw\-HTML tag filter. Smart punctuation and an HTML\-stripping safe mode are available as options.
+The parser follows CommonMark 0.31.2 and the GFM specification: it passes every example of both specs (except GFM's task\-list HTML, which it renders as cmark\-gfm does, and a few nested\-emphasis examples where the GFM spec predates CommonMark 0.31 rules) and cmark\-gfm's extension and regression tests. GFM adds pipe tables, strikethrough, extended autolinks, task lists, footnotes and the disallowed\-raw\-HTML tag filter. Smart punctuation and an HTML\-stripping safe mode are available as options.
 
 ### Converting to HTML
 
@@ -20,47 +20,47 @@ html := markdown.ToHTML(src, nil) // nil means GFM
 
 ### The syntax tree
 
-Parse returns the Document node of a tree of \*Node values. Every node has a Kind, tree links \(Parent, FirstChild, LastChild, Prev, Next\) and the byte range of its source \(Start, End\) plus its starting Line, so an editor can map any node back to the text that produced it. Kind\-specific fields, such as Level for headings and Destination for links, are documented on Node.
+Parse returns the Document node of a tree of \*Node values. Every node has a Kind, tree links (Parent, FirstChild, LastChild, Prev, Next) and the byte range of its source (Start, End) plus its starting Line, so an editor can map any node back to the text that produced it. Kind\-specific fields, such as Level for headings and Destination for links, are documented on Node.
 
-Blocks hold blocks or inlines; inline content lives in Paragraph, Heading and TableCell nodes. The text of a link or image is its children \(an image's alt text is Node.Text of the image\). Link reference definitions are resolved during parsing and leave no nodes. A Table's first TableRow is its header; FootnoteDefinition nodes are moved to the end of the document in order of first reference.
+Blocks hold blocks or inlines; inline content lives in Paragraph, Heading and TableCell nodes. The text of a link or image is its children (an image's alt text is Node.Text of the image). Link reference definitions are resolved during parsing and leave no nodes. A Table's first TableRow is its header; FootnoteDefinition nodes are moved to the end of the document in order of first reference.
 
-Walk visits a subtree depth first, calling the function on entering and leaving each container. A tree can be changed with AppendChild, InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML, or by a custom renderer that walks it \(a terminal view, a GUI text layout\).
+Walk visits a subtree depth first, calling the function on entering and leaving each container. A tree can be changed with AppendChild, InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML, or by a custom renderer that walks it (a terminal view, a GUI text layout).
 
 ### Safety
 
-Raw HTML passes through by default, as the specs require. For untrusted input set Options.SafeHTML, which drops raw HTML and links to javascript:, vbscript:, file: and non\-image data: URLs. Parsing is linear in practice: cmark's pathological inputs \(deep nesting, unclosed brackets, long backtick runs, many references\) each parse in well under a second. The nodes of one document are bounded \(Options.MaxNodes, DefaultMaxNodes, 524,288\): hostile input can make about one node per byte at roughly 350\-450 bytes each, so past the bound Parse keeps the rest of the source as plain text instead of parsing it, which bounds nesting depth too. Other parsing costs grow linearly with the input in every pathological case tested, including runs of blank lines in deeply nested lists and footnote definitions \(as in cmark, a blank line after another skips the open containers; 64 KB took about 24 s before radlib\-go \#210 and now takes about 10 ms\), but they still grow with the input, so a caller should cap the size of untrusted input. The empty cells added to pad short table rows are bounded per document as well \(Options.MaxPaddedCells, DefaultMaxPaddedCells\); past that bound a short row ends its table and starts a paragraph instead. ParseErr returns the same tree as Parse plus an error wrapping ErrTooLarge when either bound was reached, so a viewer can say the document is shown in part and a converter can refuse it.
+Raw HTML passes through by default, as the specs require. For untrusted input set Options.SafeHTML, which drops raw HTML and links to javascript:, vbscript:, file: and non\-image data: URLs. Parsing is linear in practice: cmark's pathological inputs (deep nesting, unclosed brackets, long backtick runs, many references) each parse in well under a second. The nodes of one document are bounded (Options.MaxNodes, DefaultMaxNodes, 524,288): hostile input can make about one node per byte at roughly 350\-450 bytes each, so past the bound Parse keeps the rest of the source as plain text instead of parsing it, which bounds nesting depth too. Other parsing costs grow linearly with the input in every pathological case tested, including runs of blank lines in deeply nested lists and footnote definitions (as in cmark, a blank line after another skips the open containers; 64 KB took about 24 s before radlib\-go \#210 and now takes about 10 ms), but they still grow with the input, so a caller should cap the size of untrusted input. The empty cells added to pad short table rows are bounded per document as well (Options.MaxPaddedCells, DefaultMaxPaddedCells); past that bound a short row ends its table and starts a paragraph instead. ParseErr returns the same tree as Parse plus an error wrapping ErrTooLarge when either bound was reached, so a viewer can say the document is shown in part and a converter can refuse it.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func NormalizeURL\(s string\) string](<#NormalizeURL>)
-- [func RenderHTML\(w io.Writer, doc \*Node, opt \*Options\) error](<#RenderHTML>)
-- [func ToHTML\(src \[\]byte, opt \*Options\) \[\]byte](<#ToHTML>)
+- [func NormalizeURL(s string) string](<#NormalizeURL>)
+- [func RenderHTML(w io.Writer, doc \*Node, opt \*Options) error](<#RenderHTML>)
+- [func ToHTML(src []byte, opt \*Options) []byte](<#ToHTML>)
 - [type Align](<#Align>)
 - [type Kind](<#Kind>)
-  - [func \(k Kind\) IsBlock\(\) bool](<#Kind.IsBlock>)
-  - [func \(k Kind\) String\(\) string](<#Kind.String>)
+  - [func (k Kind) IsBlock() bool](<#Kind.IsBlock>)
+  - [func (k Kind) String() string](<#Kind.String>)
 - [type ListData](<#ListData>)
 - [type Node](<#Node>)
-  - [func Parse\(src \[\]byte, opt \*Options\) \*Node](<#Parse>)
-  - [func ParseErr\(src \[\]byte, opt \*Options\) \(\*Node, error\)](<#ParseErr>)
-  - [func \(n \*Node\) AppendChild\(child \*Node\)](<#Node.AppendChild>)
-  - [func \(n \*Node\) InsertAfter\(sibling \*Node\)](<#Node.InsertAfter>)
-  - [func \(n \*Node\) InsertBefore\(sibling \*Node\)](<#Node.InsertBefore>)
-  - [func \(n \*Node\) Text\(\) string](<#Node.Text>)
-  - [func \(n \*Node\) Unlink\(\)](<#Node.Unlink>)
-  - [func \(n \*Node\) Walk\(fn func\(n \*Node, entering bool\) bool\)](<#Node.Walk>)
+  - [func Parse(src []byte, opt \*Options) \*Node](<#Parse>)
+  - [func ParseErr(src []byte, opt \*Options) (\*Node, error)](<#ParseErr>)
+  - [func (n \*Node) AppendChild(child \*Node)](<#Node.AppendChild>)
+  - [func (n \*Node) InsertAfter(sibling \*Node)](<#Node.InsertAfter>)
+  - [func (n \*Node) InsertBefore(sibling \*Node)](<#Node.InsertBefore>)
+  - [func (n \*Node) Text() string](<#Node.Text>)
+  - [func (n \*Node) Unlink()](<#Node.Unlink>)
+  - [func (n \*Node) Walk(fn func(n \*Node, entering bool) bool)](<#Node.Walk>)
 - [type Options](<#Options>)
 
 
 ## Constants
 
-<a name="DefaultMaxNodes"></a>DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes. Real documents stay far below it: measured with GFM, the CommonMark and GFM specs make about 8,000 nodes, a 436 KB list of links \(awesome\-go's README\) 23,000 and Node.js's 893 KB CHANGELOG.md 79,000, the densest seen at about 90 nodes per KB. Hostile input can make one node per byte; at the bound Parse allocates about 180\-230 MB on 64\-bit systems and 100\-125 MB on 32\-bit ones \(2 MB inputs; costs linear in the input come on top\). Lower it for untrusted input in memory\-constrained programs.
+<a name="DefaultMaxNodes"></a>DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes. Real documents stay far below it: measured with GFM, the CommonMark and GFM specs make about 8,000 nodes, a 436 KB list of links (awesome\-go's README) 23,000 and Node.js's 893 KB CHANGELOG.md 79,000, the densest seen at about 90 nodes per KB. Hostile input can make one node per byte; at the bound Parse allocates about 180\-230 MB on 64\-bit systems and 100\-125 MB on 32\-bit ones (2 MB inputs; costs linear in the input come on top). Lower it for untrusted input in memory\-constrained programs.
 
 ```go
 const DefaultMaxNodes = 1 << 19
@@ -108,7 +108,7 @@ NormalizeURL percent\-encodes a link destination for use in an href: characters 
 func RenderHTML(w io.Writer, doc *Node, opt *Options) error
 ```
 
-RenderHTML writes the HTML for a parsed document \(or any subtree\) to w. opt supplies the HTML options \(TagFilter, SafeHTML, HardBreaks\); nil means GFM's.
+RenderHTML writes the HTML for a parsed document (or any subtree) to w. opt supplies the HTML options (TagFilter, SafeHTML, HardBreaks); nil means GFM's.
 
 <details><summary>Example</summary>
 <p>
@@ -283,7 +283,7 @@ const (
 ```
 
 <a name="Kind.IsBlock"></a>
-### func \(Kind\) IsBlock
+### func (Kind) IsBlock
 
 ```go
 func (k Kind) IsBlock() bool
@@ -292,13 +292,13 @@ func (k Kind) IsBlock() bool
 IsBlock reports whether nodes of this kind are blocks.
 
 <a name="Kind.String"></a>
-### func \(Kind\) String
+### func (Kind) String
 
 ```go
 func (k Kind) String() string
 ```
 
-String returns the kind's name in snake case, as cmark's XML uses \("block\_quote"\).
+String returns the kind's name in snake case, as cmark's XML uses ("block\_quote").
 
 <a name="ListData"></a>
 ## type ListData
@@ -426,7 +426,7 @@ text      "."
 func ParseErr(src []byte, opt *Options) (*Node, error)
 ```
 
-ParseErr is Parse with an error. It returns the same tree as Parse, never nil, and an error wrapping ErrTooLarge when the document reached a limit: Options.MaxNodes stopped the parser making a block, an inline, an emphasis or a GFM autolink, or Options.MaxPaddedCells ended a table early. The tree then usually differs from a parse without limits \(the rest is plain text, as the options describe\), though it can come out the same when what was left was plain text anyway. A nil error means no limit changed the tree; Markdown has no syntax errors. The tree is safe to render either way, so a viewer can show it with a notice and a converter can refuse the document.
+ParseErr is Parse with an error. It returns the same tree as Parse, never nil, and an error wrapping ErrTooLarge when the document reached a limit: Options.MaxNodes stopped the parser making a block, an inline, an emphasis or a GFM autolink, or Options.MaxPaddedCells ended a table early. The tree then usually differs from a parse without limits (the rest is plain text, as the options describe), though it can come out the same when what was left was plain text anyway. A nil error means no limit changed the tree; Markdown has no syntax errors. The tree is safe to render either way, so a viewer can show it with a notice and a converter can refuse the document.
 
 <details><summary>Example</summary>
 <p>
@@ -468,7 +468,7 @@ shown in part: markdown: document too large: more than 8 nodes (Options.MaxNodes
 </details>
 
 <a name="Node.AppendChild"></a>
-### func \(\*Node\) AppendChild
+### func (\*Node) AppendChild
 
 ```go
 func (n *Node) AppendChild(child *Node)
@@ -477,7 +477,7 @@ func (n *Node) AppendChild(child *Node)
 AppendChild adds child as the last child of n.
 
 <a name="Node.InsertAfter"></a>
-### func \(\*Node\) InsertAfter
+### func (\*Node) InsertAfter
 
 ```go
 func (n *Node) InsertAfter(sibling *Node)
@@ -486,7 +486,7 @@ func (n *Node) InsertAfter(sibling *Node)
 InsertAfter inserts sibling after n.
 
 <a name="Node.InsertBefore"></a>
-### func \(\*Node\) InsertBefore
+### func (\*Node) InsertBefore
 
 ```go
 func (n *Node) InsertBefore(sibling *Node)
@@ -495,7 +495,7 @@ func (n *Node) InsertBefore(sibling *Node)
 InsertBefore inserts sibling before n.
 
 <a name="Node.Text"></a>
-### func \(\*Node\) Text
+### func (\*Node) Text
 
 ```go
 func (n *Node) Text() string
@@ -504,7 +504,7 @@ func (n *Node) Text() string
 Text returns the plain text of n and its descendants: the literal content of text and code, with breaks as newlines or spaces.
 
 <a name="Node.Unlink"></a>
-### func \(\*Node\) Unlink
+### func (\*Node) Unlink
 
 ```go
 func (n *Node) Unlink()
@@ -513,13 +513,13 @@ func (n *Node) Unlink()
 Unlink removes n from its parent.
 
 <a name="Node.Walk"></a>
-### func \(\*Node\) Walk
+### func (\*Node) Walk
 
 ```go
 func (n *Node) Walk(fn func(n *Node, entering bool) bool)
 ```
 
-Walk calls fn for n and every descendant in document order: entering is true on the way down and false on the way back up \(for nodes that can have children\). Returning false from fn on entering skips the node's children.
+Walk calls fn for n and every descendant in document order: entering is true on the way down and false on the way back up (for nodes that can have children). Returning false from fn on entering skips the node's children.
 
 <details><summary>Example</summary>
 <p>

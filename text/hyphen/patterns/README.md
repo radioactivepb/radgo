@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/text/hyphen/patterns"
 ```
 
-Package patterns bundles the TeX hyphenation patterns of 77 languages \(the hyph\-utf8 collection that TeX Live ships\), so an application can hyphenate without depending on what dictionaries are installed:
+Package patterns bundles the TeX hyphenation patterns of 77 languages (the hyph\-utf8 collection that TeX Live ships), so an application can hyphenate without depending on what dictionaries are installed:
 
 ```
 d, err := patterns.Open("en-US")
@@ -14,21 +14,21 @@ d, err := patterns.Open("en-US")
 d.Hyphenated("hyphenation", "-") // "hy-phen-ation"
 ```
 
-Open matches BCP 47 language tags loosely: "de", "de\-AT" and "de\_DE" give the reformed \(1996\) German patterns, "en" gives American English, "en\-AU" British English, "no" Bokmål. Languages lists the bundled names.
+Open matches BCP 47 language tags loosely: "de", "de\-AT" and "de\_DE" give the reformed (1996) German patterns, "en" gives American English, "en\-AU" British English, "no" Bokmål. Languages lists the bundled names.
 
-The data adds about 1.3 MB \(compressed\) to a program that imports this package. Each language is decompressed and parsed when opened, which takes from under a millisecond to about 100 ms for the largest \(Hungarian, German, Norwegian\); keep the returned dictionary rather than opening it per word. Dictionaries are safe for concurrent use.
+The data adds about 1.3 MB (compressed) to a program that imports this package. Each language is decompressed and parsed when opened, which takes from under a millisecond to about 100 ms for the largest (Hungarian, German, Norwegian); keep the returned dictionary rather than opening it per word. Dictionaries are safe for concurrent use.
 
 Each file keeps its own licence notice, listed in SOURCES.md. Languages under GPL or LGPL terms are not bundled; load them from a file with hyphen.Open if their terms suit you.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
-- [func Has\(tag string\) bool](<#Has>)
-- [func Languages\(\) \[\]string](<#Languages>)
-- [func Open\(tag string\) \(\*hyphen.Dict, error\)](<#Open>)
+- [func Has(tag string) bool](<#Has>)
+- [func Languages() []string](<#Languages>)
+- [func Open(tag string) (\*hyphen.Dict, error)](<#Open>)
 
 
 <a name="Has"></a>
@@ -84,7 +84,7 @@ Languages returns the names of the bundled pattern sets as BCP 47 tags, such as 
 func Open(tag string) (*hyphen.Dict, error)
 ```
 
-Open returns the bundled patterns for a language tag \("en\-US", "de", "pt\-BR", "sh\-Latn"\). It returns hyphen.ErrNotFound for languages that are not bundled. The letter minimums are those the patterns' authors recommend for typesetting \(usually 2 and 2 or 3\); change them with Dict.WithMin.
+Open returns the bundled patterns for a language tag ("en\-US", "de", "pt\-BR", "sh\-Latn"). It returns hyphen.ErrNotFound for languages that are not bundled. The letter minimums are those the patterns' authors recommend for typesetting (usually 2 and 2 or 3); change them with Dict.WithMin.
 
 <details><summary>Example</summary>
 <p>

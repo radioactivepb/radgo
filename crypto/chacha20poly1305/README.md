@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/crypto/chacha20poly1305"
 ```
 
-Package chacha20poly1305 implements the ChaCha20 stream cipher and the ChaCha20\-Poly1305 AEAD \(RFC 8439\) using only the Go standard library.
+Package chacha20poly1305 implements the ChaCha20 stream cipher and the ChaCha20\-Poly1305 AEAD (RFC 8439) using only the Go standard library.
 
 ### Quick start
 
@@ -21,12 +21,12 @@ plain, err := aead.Open(nil, nonce, sealed, ad)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-New returns a standard crypto/cipher AEAD \(RFC 8439\). Never reuse a nonce with the same key.
+New returns a standard crypto/cipher AEAD (RFC 8439). Never reuse a nonce with the same key.
 
 ```go
 package main
@@ -69,9 +69,9 @@ true
 ## Index
 
 - [Constants](<#constants>)
-- [func New\(key \[\]byte\) \(cipher.AEAD, error\)](<#New>)
-- [func Poly1305\(out \*\[16\]byte, m \[\]byte, key \*\[32\]byte\)](<#Poly1305>)
-- [func XORKeyStream\(dst, src, key, nonce \[\]byte, counter uint32\)](<#XORKeyStream>)
+- [func New(key []byte) (cipher.AEAD, error)](<#New>)
+- [func Poly1305(out \*[16]byte, m []byte, key \*[32]byte)](<#Poly1305>)
+- [func XORKeyStream(dst, src, key, nonce []byte, counter uint32)](<#XORKeyStream>)
 
 
 ## Constants
@@ -111,7 +111,7 @@ Poly1305 computes the one\-time authenticator of m under key.
 func XORKeyStream(dst, src, key, nonce []byte, counter uint32)
 ```
 
-XORKeyStream XORs src with the ChaCha20 keystream for key, nonce and the initial block counter, writing to dst \(which may alias src\).
+XORKeyStream XORs src with the ChaCha20 keystream for key, nonce and the initial block counter, writing to dst (which may alias src).
 
 <details><summary>Example</summary>
 <p>

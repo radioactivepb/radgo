@@ -6,6 +6,7 @@
 package urilist_test
 
 import (
+	"errors"
 	"fmt"
 
 	"git.radon.win/radon/radlib-go/encoding/urilist"
@@ -28,6 +29,18 @@ func Example() {
 	// Output:
 	// file: /home/me/My Doc.pdf
 	// link: https://example.com/
+}
+
+func ExampleFilePathWith() {
+	// URIs from a drop are untrusted: LocalOnly refuses a host that
+	// names a server (a UNC path on Windows).
+	for _, u := range []string{"file:///home/me/a%20b.txt", "file://server/share/x"} {
+		p, err := urilist.FilePathWith(u, &urilist.PathOptions{LocalOnly: true})
+		fmt.Printf("%q refused=%v\n", p, errors.Is(err, urilist.ErrNotFile))
+	}
+	// Output:
+	// "/home/me/a b.txt" refused=false
+	// "" refused=true
 }
 
 func ExampleFiles() {

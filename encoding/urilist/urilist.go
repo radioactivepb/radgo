@@ -3,7 +3,8 @@
 // the clipboard formats file managers use to tell "cut" from "copy".
 //
 //	uris, err := urilist.Parse(data, nil)          // from a drop or the clipboard
-//	path, err := urilist.FilePath(uris[0])         // "file:///home/me/a%20b.txt" -> "/home/me/a b.txt"
+//	path, err := urilist.FilePathWith(uris[0],     // "file:///home/me/a%20b.txt" -> "/home/me/a b.txt"
+//		&urilist.PathOptions{LocalOnly: true}) // refuse file://server/... from an untrusted drop
 //
 // For copy and paste between file managers, Files bundles the paths and
 // the cut flag and writes each format a clipboard owner should offer:
@@ -195,9 +196,36 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 // system connect to that host and offer the user's NTLM credentials. The
 // host comes from whoever supplied the URI, and a drag source is not
 // trusted, so callers handling untrusted URIs should refuse paths that
-// start with \\ or use ParseClipboard, which skips non-local hosts.
+// start with \\ or use ParseClipboard, which skips non-local hosts, or
+// FilePathWith with LocalOnly.
 func FilePath(uri string) (string, error) {
 	return filePath(uri, windows, true)
+}
+
+// PathOptions configures FilePathWith. A nil *PathOptions means all
+// defaults, which is what FilePath does.
+type PathOptions struct {
+	// LocalOnly refuses a URI whose host is not empty or "localhost"
+	// with ErrNotFile on every system, so the URI cannot choose a
+	// server: on Windows the result is never a UNC (\\server\share) or
+	// device path. It says nothing about where the path is stored: a
+	// drive letter may be a mapped network drive, and a path may cross
+	// a symlink, junction or mount to a network file system. On other
+	// systems non-local hosts are refused anyway, so it changes
+	// nothing there. Zero (false) allows UNC paths as FilePath does.
+	LocalOnly bool
+}
+
+// FilePathWith is FilePath with options. Set LocalOnly for URIs from
+// an untrusted source such as a drag, so the URI's host cannot name a
+// server (see PathOptions.LocalOnly for what that does and does not
+// cover). Errors are as for FilePath.
+func FilePathWith(uri string, opt *PathOptions) (string, error) {
+	var o PathOptions
+	if opt != nil {
+		o = *opt
+	}
+	return filePath(uri, windows, !o.LocalOnly)
 }
 
 // filePath maps a file URI to a path for Windows (win) or other

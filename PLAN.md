@@ -1245,3 +1245,4 @@ radlib release has it, stripCanvas and stripAlign can go.
 Additions and behaviour changes on main since the last release. Fold these into the next release notes; add a line when a merge changes what a caller sees.
 
 - platform/wayland: wl_touch bindings: `Seat.GetTouch` and `Touch` with down, up, motion, frame, cancel and the v6 shape and orientation events; `Touch.Release` drops events still on their way. radui #30.
+- platform/wayland: raw-layer helpers for bindings defined outside the package: `Proxy.SendDestructor` (drops events that arrive after a destructor request, frees the id on delete_id), `Proxy.NewChild` (registers a child object with its parent's version), `Encoder.NullString` (allow-null string arguments). radui #31, #32, #33.

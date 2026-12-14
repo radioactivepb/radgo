@@ -61,6 +61,11 @@ func (e *Encoder) String(s string) {
 	e.pad()
 }
 
+// NullString appends the null string, for a string argument the
+// protocol marks allow-null="true". It is not the same as String(""),
+// which sends an empty, non-null string.
+func (e *Encoder) NullString() { e.Uint(0) }
+
 // Array appends an array argument.
 func (e *Encoder) Array(b []byte) {
 	e.Uint(uint32(len(b)))

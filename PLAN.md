@@ -111,6 +111,22 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
   are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
+- sys/fileop bug hunt H1 (high, bughunt-v1.2-radlib-sys-net.md): on a case-insensitive destination "README" and
+  "Readme" are both kept ("Readme (2)"); before, the second silently replaced the first and a cross-device Move then
+  removed both sources. Branch fix/fileop-bughunt.
+- sys/fileop bug hunt M1: Replace (asked or remembered) never replaces or merges into an item the same call wrote;
+  the later source is written next to it as KeepBoth, without asking. Behaviour change. Branch fix/fileop-bughunt.
+- sys/fileop bug hunt M2: Copy no longer fails when the destination refuses chmod (gvfs MTP/SMB, some sshfs); the
+  error is ignored like Chtimes'. Branch fix/fileop-bughunt.
+- sys/fileop bug hunt L1: KeepBoth numbers by the new item's kind ("report (2).pdf" next to a folder "report.pdf").
+  Branch fix/fileop-bughunt.
+- sys/fileop bug hunt L2: a merging Move onto a hard link of the source entry removes the source name instead of
+  leaving it behind. Branch fix/fileop-bughunt.
+- sys/fileop bug hunt L3: Move drops a source inside an earlier source (or named twice) instead of failing after
+  moving it. Branch fix/fileop-bughunt.
+- sys/fileop bug hunt L4: the counting and movability walks stop on cancel. Branch fix/fileop-bughunt.
+- sys/fileop bug hunt L5: doc says Copy and cross-device Move drop alternate data streams and the Mark of the Web /
+  macOS quarantine. Branch fix/fileop-bughunt.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

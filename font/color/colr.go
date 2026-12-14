@@ -91,6 +91,8 @@ func (t *colrTable) delta(base uint32, i int) float32 {
 	idx := base + uint32(i) // wraps like HarfBuzz's unsigned sum
 	var outer, inner int
 	if t.varMap != nil {
+		// Clamped so int(idx) stays non-negative on 386; Lookup clamps
+		// to the map's last entry anyway.
 		outer, inner = t.varMap.Lookup(int(min(idx, math.MaxInt32)))
 	} else {
 		outer, inner = int(idx>>16), int(idx&0xFFFF)

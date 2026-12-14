@@ -4,17 +4,17 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 
 ## Plan after 1.0 (Josh, 2026-12-12 7:23 PM CT)
 
-1. Finish 1.0 on both repos (radlib v1.0.0 is tagged; radui 1.0 is in progress).
-2. Then stop. Josh tests both on his real machines. No 1.1 work on radlib or radui starts until his notes arrive.
-3. After his notes, everyone works on 1.1.
-4. After his testing, the team builds a sample app on radlib and radui to judge whether 2.0 needs API changes.
-5. 2.0 milestones for API changes are set up from Josh's feedback and the sample app.
+1. Finish 1.0 on both repos: done (radlib v1.0.0, radui v1.0.0, v1.0.1 tags).
+2. Josh tests on his real machines: done for 1.0 (reports in project files `testing/`); his notes became 1.1.
+3. 1.1: done (radlib v1.1.0, radui v1.1.0, 2026-12-13).
+4. Josh folded the planned v1.1.1 into v1.2.0 (2026-12-14, 1:05 AM CT): no v1.1.1 release or tag; its items moved to v1.2.0.
+5. 2.0 milestones for API changes are set up; the sample app step is open.
 
-**1.1 status (2026-12-13, engineer-release for the lead):** Josh's notes arrived and 1.1 is under way (Josh, 2026-12-13
-9:20 AM CT: ship 1.1 today, fully stable). Waves 1 and 2, #205 (doc/markdown table padding cap) and the API-review
-renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0: #185 (windows/amd64 app/build step,
-needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
-needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
+**Current status (2026-12-14):** radlib main 69aed1f and radui main 4e538e1 are v1.2.0 content complete, waiting on Josh's
+smoke tests (`testing/v1.2.0-smoke-tests.md`), then release gates and tags (radlib v1.2.0 first, then radui re-pins to it
+and tags v1.2.0). Feature freeze is on (only v1.2.0, 2.0 and bug fixes). 2.0: radlib v2 d645313, radui v2 2f4126a; the
+locked API breaks are done; fold-ins (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt)
+are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags: radlib v1.1.0, radui v1.1.0.
 
 ## 2.0 (milestone v2.0.0, branch v2)
 
@@ -49,6 +49,9 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 
 ## v1.2.0 (milestone v1.2.0)
 
+- bughunt-v2 T1 image/sixel: the column advance is clamped past maxSide, so repeated huge `!n` counts no longer overflow int and panic on 32-bit (GOARCH=386). Branch fix/sixel-386.
+- bughunt-v2 T4 image/sixel: HLS lightness and saturation are clamped to 0..100 before conversion (no out-of-range float to uint8). Branch fix/sixel-386.
+- bughunt-v2 V5 text/atom: NewTable doc now states that a duplicate name keeps its own atom number (Lookup returns the first). Doc only. Branch fix/sixel-386.
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`
   segments text one code point at a time with exactly the boundaries of `FirstGrapheme`/`Graphemes`; `GraphemePlain`
   is the state after an ordinary character (printable ASCII keeps it). Additive. Branch takeover/136-grapheme-state.

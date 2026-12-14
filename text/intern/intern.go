@@ -30,7 +30,9 @@ type Table struct {
 }
 
 // NewTable returns a table whose first atoms are fixed: names[i] gets
-// Atom(i+1). Duplicate names share the first atom.
+// Atom(i+1). A duplicate name still occupies its own number (keeping the
+// numbering aligned with names) but Lookup returns the first atom for it; the
+// later atom's String is the name and nothing else resolves to it.
 func NewTable(names ...string) *Table {
 	t := &Table{ids: make(map[string]Atom, len(names)), strs: make([]string, 1, len(names)+1)}
 	for _, n := range names {

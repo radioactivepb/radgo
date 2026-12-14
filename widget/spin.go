@@ -15,6 +15,11 @@ import (
 // Up/Down and Page Up/Down; the scroll wheel steps it while focused.
 // Text that is not a number goes back to the value. Make one with
 // NewSpinBox; the zero SpinBox has no field.
+//
+// By default the number is shown with ASCII digits and a point
+// ("1234.5"), and typed text may use a point or a comma as the decimal
+// separator. Set LocaleFormat to show and read it in the locale's
+// digits, separators and sign placement instead.
 type SpinBox struct {
 	Base
 	// Min and Max bound the value; Step is the arrows' step.
@@ -23,6 +28,15 @@ type SpinBox struct {
 	// Decimals is how many digits after the point it shows; values are
 	// rounded to it.
 	Decimals int
+	// LocaleFormat shows the value the way the locale writes numbers
+	// (digits, decimal and grouping separators, minus sign and its
+	// placement, from intl/number) and reads typed text the same way.
+	// Plain ASCII input such as "1234.5" or "-3,5" is still accepted. The
+	// zero value keeps the ASCII display.
+	LocaleFormat bool
+	// Locale is the BCP 47 tag LocaleFormat uses (for example "de-DE" or
+	// "ar-EG"). Empty means the Root's locale; an invalid tag is ignored.
+	Locale string
 	// OnChange, if set, is called when the user changes the value.
 	OnChange func(v float64)
 
@@ -32,6 +46,7 @@ type SpinBox struct {
 	hot     int // arrow under the pointer
 	repeat  func()
 	invalid bool
+	nf      *spinFmt
 }
 
 const spinButtons = 22 // width of the arrow column
@@ -84,6 +99,11 @@ func (s *SpinBox) clampValue(v float64) float64 {
 }
 
 func (s *SpinBox) format(v float64) string {
+	if s.LocaleFormat {
+		if f := s.localeFmt(); f != nil {
+			return f.format(v)
+		}
+	}
 	return strconv.FormatFloat(v, 'f', max(0, s.Decimals), 64)
 }
 
@@ -109,6 +129,14 @@ func (s *SpinBox) change(v float64) {
 // commit parses what was typed; text that is not a number goes back to
 // the value.
 func (s *SpinBox) commit() {
+	if s.LocaleFormat {
+		if f := s.localeFmt(); f != nil {
+			if v, ok := f.parse(s.field.Text()); ok {
+				s.change(v)
+				return
+			}
+		}
+	}
 	t := strings.TrimSpace(strings.ReplaceAll(s.field.Text(), ",", "."))
 	v, err := strconv.ParseFloat(t, 64)
 	if err != nil || math.IsInf(v, 0) {
@@ -116,6 +144,16 @@ func (s *SpinBox) commit() {
 		return
 	}
 	s.change(v)
+}
+
+// ThemeChanged follows a change of the Root's locale (Widget).
+func (s *SpinBox) ThemeChanged() {
+	if s.LocaleFormat && s.field != nil {
+		old := s.nf
+		if f := s.localeFmt(); f != old && (old == nil || s.field.Text() == old.format(s.value)) {
+			s.show()
+		}
+	}
 }
 
 func (s *SpinBox) stepBy(n float64) {

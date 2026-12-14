@@ -633,15 +633,19 @@ func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
 	}
 	r := c.rows[ln]
 	delete(c.rows, ln)
-	if r == nil || r.pieces == nil || r.tabs != nil || r.styled || r.shift != 0 || c.Theme() == nil || c.rowFace != c.face() {
+	if r == nil || r.pieces == nil || r.tabs != nil || r.shift != 0 || c.Theme() == nil || c.rowFace != c.face() {
 		return // laid out whole when it comes into view
 	}
+	var styles []TextStyle
 	if c.styler != nil {
-		if st, lazy := c.lineStyles(ln, c.lineText(ln)); lazy || len(st) > 0 {
+		st, lazy := c.lineStyles(ln, c.lineText(ln))
+		if lazy {
 			return
 		}
+		styles = st
 	}
-	if nr := c.patchLong(ln, r, lo-ls, hi-ls, delta, c.rowFace); nr != nil {
+	if nr := c.patchLong(ln, r, lo-ls, hi-ls, delta, styles, c.rowFace); nr != nil {
+		nr.styled = len(styles) > 0
 		if c.rows == nil {
 			c.rows = map[int]*codeRow{}
 		}

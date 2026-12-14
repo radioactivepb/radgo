@@ -172,7 +172,7 @@ func (p *inlineParser) processAll(doc *Node) {
 		markTasks(doc)
 	}
 	if p.opt.Autolinks {
-		autolinkTree(doc)
+		autolinkTree(doc, p.bp)
 	}
 }
 
@@ -189,12 +189,43 @@ func (p *inlineParser) parse(block *Node) {
 	p.backticks = nil
 	p.backticksDone = false
 	p.noHTMLEnd = [4]bool{}
-	for p.parseInline(block) {
+	bp := p.bp
+	// The block's reserved node (blockCost) is the tail's: while parsing,
+	// one node stays back so a cut always has room for it.
+	bp.nodes--
+	bp.reserve = 1
+	if !block.literal {
+		// One parseInline step makes at most maxStepNodes nodes outside
+		// processEmphasis, which asks the budget itself.
+		for bp.room(maxStepNodes) && p.parseInline(block) {
+		}
+	}
+	bp.reserve = 0
+	if p.pos < len(p.subject) {
+		// The budget cut this block (or the block phase cut the
+		// document here): the rest is plain text.
+		block.AppendChild(p.text(p.subject[p.pos:], p.pos, len(p.subject)))
 	}
 	block.content = nil
 	block.contentMap = nil
 	p.processEmphasis(nil)
 	mergeText(block)
+}
+
+// maxStepNodes is the most nodes one parseInline call makes, not counting
+// emphasis nodes: an autolink's Link and Text.
+const maxStepNodes = 2
+
+// room reports whether k more nodes fit in the budget beside the reserve.
+func (p *blockParser) room(k int) bool { return p.nodes+k+p.reserve <= p.maxNodes }
+
+// take counts k new nodes if they fit in the budget beside the reserve.
+func (p *blockParser) take(k int) bool {
+	if !p.room(k) {
+		return false
+	}
+	p.nodes += k
+	return true
 }
 
 // mergeText joins adjacent Text nodes.
@@ -227,10 +258,12 @@ func (p *inlineParser) peek() int {
 }
 
 func (p *inlineParser) text(s string, start, end int) *Node {
+	p.bp.nodes++
 	return &Node{Kind: Text, Literal: s, Start: p.srcOf(start), End: p.srcOf(end), Line: p.block.Line}
 }
 
 func (p *inlineParser) node(k Kind, start, end int) *Node {
+	p.bp.nodes++
 	return &Node{Kind: k, Start: p.srcOf(start), End: p.srcOf(end), Line: p.block.Line}
 }
 
@@ -571,6 +604,10 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 			}
 			opener = opener.prev
 		}
+		if found && (cc == '*' || cc == '_' || cc == '~') && !p.bp.take(1) {
+			// No room for the emphasis node: the delimiters stay text.
+			found = false
+		}
 		oldCloser := closer
 		switch cc {
 		case '*', '_', '~':
@@ -685,6 +722,7 @@ func (p *inlineParser) parseOpenBracket(block *Node) bool {
 		inner := p.subject[start+1 : start+n-1]
 		p.pos += n
 		if def := p.footnoteFor(inner); def != nil {
+			p.bp.nodes++
 			block.AppendChild(&Node{Kind: FootnoteReference, Label: def.Label, Start: p.srcOf(start), End: p.srcOf(p.pos), Line: block.Line})
 		} else {
 			block.AppendChild(p.text(p.subject[start:p.pos], start, p.pos))
@@ -884,6 +922,7 @@ func (p *inlineParser) parseCloseBracket(block *Node) bool {
 		if image {
 			k = Image
 		}
+		p.bp.nodes++
 		n := &Node{Kind: k, Destination: dest, Title: title, Start: opener.node.Start, End: p.srcOf(p.pos), Line: opener.node.Line}
 		for tmp := opener.node.Next; tmp != nil; {
 			next := tmp.Next

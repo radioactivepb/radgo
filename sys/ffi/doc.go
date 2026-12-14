@@ -58,8 +58,9 @@
 // applications. The conditions it is built and tested under are listed
 // in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64
 // and linux/386, glibc 2.34 or later, the Go releases in
-// dynlink.Verified. It has been live-tested only with Mesa's software
-// drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU hardware.
+// dynlink.Verified. It has been live-tested only on linux/amd64 with Mesa's
+// software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU
+// hardware.
 // Other Linux architectures have no backend yet (linux/arm64:
 // radlib-go#120).
 //

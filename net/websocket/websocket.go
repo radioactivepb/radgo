@@ -613,8 +613,15 @@ func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) erro
 			defer c.readMu.Unlock()
 			defer close(done)
 			// The rest of a message the caller was reading comes first.
+			// Its reader then reports ErrClosed, not io.EOF: the caller did
+			// not get the whole message.
+			mr := c.reader
+			cut := mr != nil && !mr.done
 			if err := c.finishReaderLocked(); err != nil {
 				return
+			}
+			if cut {
+				mr.err = ErrClosed
 			}
 			for {
 				_, r, err := c.nextFrameMessage()
@@ -623,7 +630,7 @@ func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) erro
 				}
 				// A data message that arrives while closing: discard its
 				// payload, or the next read would take it for a header.
-				if _, err := io.Copy(io.Discard, r); err != nil {
+				if _, err := io.Copy(io.Discard, lockedReader{r.(*messageReader)}); err != nil {
 					return
 				}
 			}
@@ -705,7 +712,7 @@ func (c *Conn) NextReader() (MessageType, io.Reader, error) {
 // next frame header is the next thing on the wire. readMu must be held.
 func (c *Conn) finishReaderLocked() error {
 	if c.reader != nil && !c.reader.done {
-		if _, err := io.Copy(io.Discard, c.reader); err != nil {
+		if _, err := io.Copy(io.Discard, lockedReader{c.reader}); err != nil {
 			return err
 		}
 	}
@@ -998,7 +1005,21 @@ func (mr *messageReader) rawRead(p []byte) (int, error) {
 	return n, nil
 }
 
+// Read holds readMu, so CloseTimeout does not start draining c.br while
+// a goroutine is in the middle of a message.
 func (mr *messageReader) Read(p []byte) (int, error) {
+	mr.c.readMu.Lock()
+	defer mr.c.readMu.Unlock()
+	return mr.readLocked(p)
+}
+
+// lockedReader reads a messageReader whose caller already holds readMu.
+type lockedReader struct{ mr *messageReader }
+
+func (r lockedReader) Read(p []byte) (int, error) { return r.mr.readLocked(p) }
+
+// readLocked is Read; readMu must be held.
+func (mr *messageReader) readLocked(p []byte) (int, error) {
 	if mr.err != nil {
 		return 0, mr.err
 	}

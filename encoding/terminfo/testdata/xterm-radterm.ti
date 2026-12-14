@@ -1,0 +1,35 @@
+# RadTerm's terminfo entry: xterm-256color plus what RadTerm adds.
+#   Tc, RGB        24-bit colour (SGR 38;2 / 48;2)
+#   Smulx, Setulc  styled and coloured underlines (SGR 4:n, SGR 58)
+#   Ss, Se         cursor shapes (DECSCUSR)
+#   Sync           synchronized output (mode 2026)
+#   BE BD PS PE    bracketed paste
+#   fe fd          focus reporting
+#   smxx rmxx      strikethrough; Smol Rmol overline
+#   Ms             set the clipboard (OSC 52)
+#   XM xm          SGR mouse
+# pairs is held to 32767 (xterm-256color says 65536) so that every number
+# fits in 16 bits and tic writes the classic compiled format: the ncurses
+# 5.x still found on older systems can't read the newer one, and says "unknown
+# terminal type". It can't read an entry over 4096 bytes either, so what
+# xterm-256color has that RadTerm doesn't do is cancelled: left and right
+# margins (smglp smgrp smglr mgc), printing (mc0 mc4 mc5 mc5i), memory
+# lock (meml memu) and xterm's version replies (xr rv).
+# Install it on another machine with
+#   radterm --terminfo | tic -x -
+# or over ssh: radterm --terminfo | ssh host tic -x -
+xterm-radterm|RadTerm terminal emulator,
+	Tc, RGB, Su,
+	pairs#0x7fff,
+	smglp@, smgrp@, smglr@, mgc@, xr@, rv@, mc0@, mc4@, mc5@, mc5i@, meml@, memu@,
+	Smulx=\E[4\:%p1%dm,
+	Setulc=\E[58\:2\:\:%p1%{65536}%/%d\:%p1%{256}%/%{255}%&%d\:%p1%{255}%&%dm,
+	Ss=\E[%p1%d q, Se=\E[2 q,
+	Sync=\E[?2026%?%p1%{1}%-%tl%eh%;,
+	BE=\E[?2004h, BD=\E[?2004l, PS=\E[200~, PE=\E[201~,
+	fe=\E[?1004h, fd=\E[?1004l, kxIN=\E[I, kxOUT=\E[O,
+	smxx=\E[9m, rmxx=\E[29m, Smol=\E[53m, Rmol=\E[55m,
+	Ms=\E]52;%p1%s;%p2%s\E\\,
+	XM=\E[?1006;1000%?%p1%{1}%=%th%el%;,
+	xm=\E[<%i%p3%d;%p1%d;%p2%d;%?%p4%tM%em%;,
+	use=xterm-256color,

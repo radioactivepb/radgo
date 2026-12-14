@@ -16,6 +16,10 @@ renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0
 needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
 needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
+## 2.0 (milestone v2.0.0, branch v2)
+
+- #222 sys/keyring, sys/notify (locked break L3, reviews/v2.0.0-api-break-list.md): a zero `Options.CallTimeout` (and nil Options) now means `DefaultCallTimeout` (25 s per request) instead of no bound; negative means no bound; `RecommendedCallTimeout` is renamed `DefaultCallTimeout`. A ctx deadline still wins; the keyring prompt wait stays bounded only by ctx. Branch `v2-222-calltimeout`; api-breaks.txt has the API and behaviour lines; notes in `release/v2.0.0-notes.md`. Tested against the fake services only.
+
 ## v1.2.0 (milestone v1.2.0)
 
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`

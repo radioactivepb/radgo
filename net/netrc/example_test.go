@@ -3,7 +3,7 @@ package netrc_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/netrc"
+	"git.radon.win/radon/radlib-go/v2/net/netrc"
 )
 
 func ExampleFind() {

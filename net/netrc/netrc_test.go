@@ -10,36 +10,60 @@ import (
 const sample = `# comment
 machine example.com login first password one
 machine EXAMPLE.com login second password two
-machine q.test login "a b" password "p\"w"
+machine q.test login "a b" password "p\"w\n" account acct
 default login anon password guest
 `
 
 func TestFind(t *testing.T) {
 	cases := []struct {
+		data string
 		host string
 		want Entry
 		ok   bool
 	}{
-		{"example.com", Entry{"first", "one"}, true},
-		{"Example.COM", Entry{"first", "one"}, true},
-		{"q.test", Entry{"a b", `p"w`}, true},
-		{"other", Entry{"anon", "guest"}, true},
+		{sample, "example.com", Entry{"first", "one", ""}, true},
+		{sample, "Example.COM", Entry{"first", "one", ""}, true},
+		{sample, "q.test", Entry{"a b", "p\"w\n", "acct"}, true},
+		{sample, "other", Entry{"anon", "guest", ""}, true},
+		// an empty quoted password must not swallow the next keyword
+		{`machine a login x password "" machine b login y password z`, "b", Entry{"y", "z", ""}, true},
+		{`machine a login x password ""`, "a", Entry{"x", "", ""}, true},
+		{"machine a login x", "b", Entry{}, false},
+		// a default before the machine does not win over it
+		{"default login d\nmachine a login x", "a", Entry{"x", "", ""}, true},
+		// the entry ends at the next machine: its tokens do not leak in
+		{"machine a login x\nmachine b password p", "a", Entry{"x", "", ""}, true},
+		// tokens before any machine are ignored
+		{"login stray password s\nmachine a login x", "a", Entry{"x", "", ""}, true},
+		// a comment only starts a token
+		{"machine a login x#y password p # note\n", "a", Entry{"x#y", "p", ""}, true},
+		// unterminated quote runs to the end
+		{`machine a login "x y`, "a", Entry{"x y", "", ""}, true},
+		{"machine a\tlogin\r\nx", "a", Entry{"x", "", ""}, true},
+		// keyword at the end of the input
+		{"machine a login", "a", Entry{}, true},
+		{"", "a", Entry{}, false},
 	}
 	for _, c := range cases {
-		got, ok := Find([]byte(sample), c.host)
+		got, ok := Find([]byte(c.data), c.host)
 		if got != c.want || ok != c.ok {
-			t.Errorf("Find(%q) = %+v %v, want %+v %v", c.host, got, ok, c.want, c.ok)
+			t.Errorf("Find(%q, %q) = %+v %v, want %+v %v", c.data, c.host, got, ok, c.want, c.ok)
 		}
 	}
-	// an empty quoted password must not swallow the next keyword
-	if got, ok := Find([]byte(`machine a login x password "" machine b login y password z`), "b"); !ok || got != (Entry{"y", "z"}) {
-		t.Errorf("after empty password: %+v %v", got, ok)
+}
+
+func TestMacdef(t *testing.T) {
+	data := "machine a login x\nmacdef init\nlogin evil\npassword evil\nmachine b login evil\n\nmachine b login y password z\n"
+	if got, ok := Find([]byte(data), "a"); !ok || got != (Entry{Login: "x"}) {
+		t.Errorf("a = %+v %v", got, ok)
 	}
-	if got, _ := Find([]byte(`machine a login x password ""`), "a"); got != (Entry{"x", ""}) {
-		t.Errorf("empty password: %+v", got)
+	if got, ok := Find([]byte(data), "b"); !ok || got != (Entry{Login: "y", Password: "z"}) {
+		t.Errorf("b = %+v %v", got, ok)
 	}
-	if _, ok := Find([]byte("machine a login x"), "b"); ok {
-		t.Error("match without default")
+	// CRLF line ends and a macro that runs to the end of the file
+	data = "macdef m\r\ncd /\r\n\r\nmachine c login w\r\nmacdef n\r\nmachine c login evil"
+	if got, ok := Find([]byte(data), "c"); !ok || got.Login != "w" {
+		t.Errorf("c = %+v %v", got, ok)
 	}
 }
 
@@ -49,25 +73,66 @@ func TestLookupFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte(sample), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, ok, err := Lookup(p, "example.com")
+	e, ok, err := Lookup("example.com", &Options{Path: p})
 	if err != nil || !ok || e.Login != "first" {
 		t.Fatalf("Lookup = %+v %v %v", e, ok, err)
 	}
-	if _, ok, err := Lookup(filepath.Join(dir, "missing"), "x"); ok || err != nil {
+	if _, ok, err := Lookup("x", &Options{Path: filepath.Join(dir, "missing")}); ok || err != nil {
 		t.Fatalf("missing file: ok=%v err=%v", ok, err)
 	}
 	big := filepath.Join(dir, "big")
-	if err := os.WriteFile(big, make([]byte, DefaultMaxSize+1), 0o600); err != nil {
+	if err := os.WriteFile(big, make([]byte, 100), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Lookup(big, "x"); !errors.Is(err, ErrTooLarge) {
+	if _, _, err := Lookup("x", &Options{Path: big, MaxSize: 99}); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("big file: err=%v", err)
+	}
+	if _, _, err := Lookup("x", &Options{Path: big, MaxSize: 100}); err != nil {
+		t.Fatalf("file at the limit: err=%v", err)
+	}
+	if _, _, err := Lookup("x", &Options{Path: big, MaxSize: -1}); err != nil {
+		t.Fatalf("no limit: err=%v", err)
+	}
+	if _, _, err := Lookup("x", &Options{Path: dir}); err == nil {
+		t.Fatal("reading a directory did not fail")
+	}
+}
+
+func TestLookupDefaultPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows
+	t.Setenv("home", home)        // Plan 9
+	t.Setenv("NETRC", "")
+	if _, ok, err := Lookup("a", nil); ok || err != nil {
+		t.Fatalf("no file: ok=%v err=%v", ok, err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "_netrc"), []byte("machine a login under"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if e, _, _ := Lookup("a", nil); e.Login != "under" {
+		t.Errorf("_netrc: %+v", e)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine a login dot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if e, _, _ := Lookup("a", nil); e.Login != "dot" {
+		t.Errorf(".netrc: %+v", e)
+	}
+	env := filepath.Join(home, "env")
+	if err := os.WriteFile(env, []byte("machine a login env"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NETRC", env)
+	if e, _, _ := Lookup("a", nil); e.Login != "env" {
+		t.Errorf("$NETRC: %+v", e)
 	}
 }
 
 func FuzzFind(f *testing.F) {
 	f.Add([]byte(sample), "example.com")
 	f.Add([]byte(`"unterminated \`), "x")
+	f.Add([]byte("macdef x\nlogin y\n\nmachine x login z"), "x")
 	f.Fuzz(func(t *testing.T, data []byte, host string) {
 		Find(data, host)
 	})

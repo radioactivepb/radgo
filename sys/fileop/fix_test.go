@@ -245,3 +245,39 @@ func TestCrossDeviceMoveSourceGoneMeanwhile(t *testing.T) {
 		t.Fatal("move incomplete")
 	}
 }
+
+// R1: a link moved over a link it points at (b/x -> T, a/x -> ../b/x)
+// must not leave b/x pointing at itself. The same through a longer chain.
+func TestMoveReplaceLinkByLinkToIt(t *testing.T) {
+	d := t.TempDir()
+	write(t, filepath.Join(d, "T"), "target")
+	os.MkdirAll(filepath.Join(d, "a"), 0o755)
+	os.MkdirAll(filepath.Join(d, "b"), 0o755)
+	os.MkdirAll(filepath.Join(d, "c"), 0o755)
+	symlinkOrSkip(t, filepath.Join("..", "T"), filepath.Join(d, "b/x"))
+	symlinkOrSkip(t, filepath.Join("..", "b", "x"), filepath.Join(d, "a/x"))
+	symlinkOrSkip(t, filepath.Join("..", "a", "x"), filepath.Join(d, "c/x")) // c/x -> a/x -> b/x
+	for _, src := range []string{"a/x", "c/x"} {
+		err := Move(bg, []string{filepath.Join(d, src)}, filepath.Join(d, "b"), answer(Replace, false))
+		if !errors.Is(err, ErrLinkToReplaced) {
+			t.Fatalf("%s: err=%v", src, err)
+		}
+		if read(t, filepath.Join(d, "b/x")) != "target" {
+			t.Fatalf("%s: b/x lost its target", src)
+		}
+		if _, err := os.Lstat(filepath.Join(d, src)); err != nil {
+			t.Fatalf("%s: source gone: %v", src, err)
+		}
+	}
+	// A link to an unrelated item still replaces a link.
+	write(t, filepath.Join(d, "U"), "other")
+	os.MkdirAll(filepath.Join(d, "e"), 0o755)
+	symlinkOrSkip(t, filepath.Join("..", "U"), filepath.Join(d, "e/x"))
+	if err := Move(bg, []string{filepath.Join(d, "e/x")}, filepath.Join(d, "b"), answer(Replace, false)); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, filepath.Join(d, "b/x")) != "other" || read(t, filepath.Join(d, "T")) != "target" {
+		t.Fatal("unrelated link not replaced")
+	}
+	noLeftovers(t, d)
+}

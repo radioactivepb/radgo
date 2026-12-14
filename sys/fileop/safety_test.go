@@ -182,29 +182,30 @@ func TestCrossDeviceMoveReplaceCancelled(t *testing.T) {
 	noLeftovers(t, d)
 }
 
-// Merging into a folder that holds a link to a folder elsewhere replaces
-// the link and never writes into its target.
+// Merging into a folder that holds a link to a folder elsewhere never
+// writes into the link's target: the incoming folder is a type change,
+// so it lands next to the link as with KeepBoth (S6).
 func TestMergeDoesNotWriteThroughInnerLink(t *testing.T) {
-	d := t.TempDir()
-	write(t, filepath.Join(d, "src/Photos/sub/x"), "new")
-	write(t, filepath.Join(d, "outside/x"), "keep")
-	os.MkdirAll(filepath.Join(d, "dst/Photos"), 0o755)
-	symlinkOrSkip(t, filepath.Join(d, "outside"), filepath.Join(d, "dst/Photos/sub"))
 	for _, f := range []func(context.Context, []string, string, *Options) error{Copy, Move} {
+		d := t.TempDir()
+		write(t, filepath.Join(d, "src/Photos/sub/x"), "new")
+		write(t, filepath.Join(d, "outside/x"), "keep")
+		os.MkdirAll(filepath.Join(d, "dst/Photos"), 0o755)
+		symlinkOrSkip(t, filepath.Join(d, "outside"), filepath.Join(d, "dst/Photos/sub"))
 		if err := f(bg, []string{filepath.Join(d, "src/Photos")}, filepath.Join(d, "dst"), answer(Replace, true)); err != nil {
 			t.Fatal(err)
 		}
 		if read(t, filepath.Join(d, "outside/x")) != "keep" {
 			t.Fatal("wrote through a link inside the merged folder")
 		}
-		if li, err := os.Lstat(filepath.Join(d, "dst/Photos/sub")); err != nil || !li.IsDir() {
+		if li, err := os.Lstat(filepath.Join(d, "dst/Photos/sub")); err != nil || li.Mode()&fs.ModeSymlink == 0 {
 			t.Fatalf("sub: %v %v", li, err)
 		}
-		if read(t, filepath.Join(d, "dst/Photos/sub/x")) != "new" {
+		if read(t, filepath.Join(d, "dst/Photos/sub (2)/x")) != "new" {
 			t.Fatal("merge content wrong")
 		}
+		noLeftovers(t, d)
 	}
-	noLeftovers(t, d)
 }
 
 // A cross-device Move merging into a folder whose inner link points back
@@ -218,25 +219,80 @@ func TestCrossDeviceMergeLinkBackIntoSource(t *testing.T) {
 	if err := Move(bg, []string{filepath.Join(d, "src/Photos")}, filepath.Join(d, "dst"), answer(Replace, true)); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(d, "dst/Photos/sub/x")); got != "precious" {
+	if got := read(t, filepath.Join(d, "dst/Photos/sub (2)/x")); got != "precious" {
 		t.Fatalf("x = %q", got)
 	}
 	noLeftovers(t, d)
 }
 
-// Inside a merge, a type change is replaced (Replace applies to the
-// whole merge) and the old item does not linger set aside.
+// S6 (lead decision 2026-12-14): inside a merge, a type change is never
+// replaced without asking; the incoming item lands as with KeepBoth and
+// the existing one stays. A file over a file is still replaced.
 func TestMergeTypeChanges(t *testing.T) {
+	for _, f := range []func(context.Context, []string, string, *Options) error{Copy, Move} {
+		d := t.TempDir()
+		write(t, filepath.Join(d, "src/P/was-dir"), "file now")
+		write(t, filepath.Join(d, "src/P/was-file/inner"), "dir now")
+		write(t, filepath.Join(d, "src/P/same"), "new")
+		write(t, filepath.Join(d, "dst/P/was-dir/photo.jpg"), "o")
+		write(t, filepath.Join(d, "dst/P/was-file"), "o")
+		write(t, filepath.Join(d, "dst/P/same"), "old")
+		asked := 0
+		opt := &Options{OnConflict: func(string, bool) (Resolution, bool) { asked++; return Replace, false }}
+		if err := f(bg, []string{filepath.Join(d, "src/P")}, filepath.Join(d, "dst"), opt); err != nil {
+			t.Fatal(err)
+		}
+		if asked != 1 {
+			t.Fatalf("asked %d times", asked)
+		}
+		if read(t, filepath.Join(d, "dst/P/was-dir/photo.jpg")) != "o" || read(t, filepath.Join(d, "dst/P/was-file")) != "o" {
+			t.Fatal("type change below a merge removed an existing item")
+		}
+		if read(t, filepath.Join(d, "dst/P/was-dir (2)")) != "file now" || read(t, filepath.Join(d, "dst/P/was-file (2)/inner")) != "dir now" {
+			t.Fatal("incoming items not kept next to the existing ones")
+		}
+		if read(t, filepath.Join(d, "dst/P/same")) != "new" || exists(filepath.Join(d, "dst/P/same (2)")) {
+			t.Fatal("file over file inside a merge not replaced")
+		}
+		noLeftovers(t, d)
+	}
+}
+
+// S6: a remembered "Replace for all" is not applied to a later conflict
+// between items of different kinds; an answer given for that conflict is.
+func TestRememberedReplaceKeepsTypeChanges(t *testing.T) {
+	for _, f := range []func(context.Context, []string, string, *Options) error{Copy, Move} {
+		d := t.TempDir()
+		write(t, filepath.Join(d, "src/a"), "new a")
+		write(t, filepath.Join(d, "src/b"), "new b")
+		write(t, filepath.Join(d, "dst/a"), "old a")
+		write(t, filepath.Join(d, "dst/b/photo.jpg"), "keep")
+		asked := 0
+		opt := &Options{OnConflict: func(string, bool) (Resolution, bool) { asked++; return Replace, true }}
+		srcs := []string{filepath.Join(d, "src/a"), filepath.Join(d, "src/b")}
+		if err := f(bg, srcs, filepath.Join(d, "dst"), opt); err != nil {
+			t.Fatal(err)
+		}
+		if asked != 1 {
+			t.Fatalf("asked %d times", asked)
+		}
+		if read(t, filepath.Join(d, "dst/a")) != "new a" {
+			t.Fatal("file over file not replaced")
+		}
+		if read(t, filepath.Join(d, "dst/b/photo.jpg")) != "keep" || read(t, filepath.Join(d, "dst/b (2)")) != "new b" {
+			t.Fatal("remembered Replace removed a folder")
+		}
+		noLeftovers(t, d)
+	}
+	// Asked explicitly, Replace of a folder by a file still replaces.
 	d := t.TempDir()
-	write(t, filepath.Join(d, "src/P/was-dir"), "file now")
-	write(t, filepath.Join(d, "src/P/was-file/inner"), "dir now")
-	write(t, filepath.Join(d, "dst/P/was-dir/old"), "o")
-	write(t, filepath.Join(d, "dst/P/was-file"), "o")
-	if err := Copy(bg, []string{filepath.Join(d, "src/P")}, filepath.Join(d, "dst"), answer(Replace, true)); err != nil {
+	write(t, filepath.Join(d, "src/b"), "new b")
+	write(t, filepath.Join(d, "dst/b/photo.jpg"), "old")
+	if err := Copy(bg, []string{filepath.Join(d, "src/b")}, filepath.Join(d, "dst"), answer(Replace, false)); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, filepath.Join(d, "dst/P/was-dir")) != "file now" || read(t, filepath.Join(d, "dst/P/was-file/inner")) != "dir now" {
-		t.Fatal("merge type change wrong")
+	if read(t, filepath.Join(d, "dst/b")) != "new b" {
+		t.Fatal("explicit Replace of a type change did not replace")
 	}
 	noLeftovers(t, d)
 }

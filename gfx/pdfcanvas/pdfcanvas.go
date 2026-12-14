@@ -6,9 +6,9 @@
 // bitmaps) is rasterized at the canvas's resolution and placed as an
 // image, so everything a widget paints appears.
 //
-// The canvas's device space is points times Resolution, so pixel-based
-// fallbacks stay sharp; coordinates reach the page divided by
-// Resolution and moved by Origin.
+// # Quick start
+//
+// Draw a rectangle on an A4 page and write the file:
 //
 //	w := pdf.NewWriter(f, nil)
 //	doc := pdfcanvas.NewDocument(w)
@@ -16,6 +16,10 @@
 //	c.Scale(0.75, 0.75) // CSS pixels to points
 //	c.FillRect(gfx.Rect{X: 10, Y: 10, W: 100, H: 50}, gfx.RGB(0, 120, 215))
 //	w.Close()
+//
+// The canvas's device space is points times Resolution, so pixel-based
+// fallbacks stay sharp; coordinates reach the page divided by
+// Resolution and moved by Origin.
 //
 // Package widget/pdfexport uses it to print widget trees, such as a
 // Markdown document, across pages.

@@ -1,0 +1,21 @@
+# radui-go package index
+
+One line per package, from its package comment. Use `go doc <import path>` for the full overview and examples.
+
+| Package | Summary |
+|---|---|
+| [`a11y`](../a11y) | describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on macOS. |
+| [`gfx`](../gfx) | radui's 2D drawing API: the CPU rasterizer from radlib-go's git.radon.win/radon/radlib-go/image/gfx, under the name radui has always used. |
+| [`gfx/pdfcanvas`](../gfx/pdfcanvas) | draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib-go's doc/pdf writer. |
+| [`platform/darwin`](../platform/darwin) | the macOS layer under package window: an Objective-C runtime bridge built on radlib-go/sys/ffi (no cgo), plus the few C APIs the window backend needs (IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input). |
+| [`platform/wayland`](../platform/wayland) | a Wayland client that speaks the wire protocol directly over a Unix socket, using only the Go standard library. |
+| [`platform/wayland/staging`](../platform/wayland/staging) | Has Wayland bindings for protocols that are still settling: xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1 and xdg-session-management-v1 from the wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from plasma-wayland-protocols. |
+| [`platform/wayland/xkb`](../platform/wayland/xkb) | reads the text keymaps Wayland compositors send and maps key presses to keysyms and characters. |
+| [`platform/wayland/xkb/compose`](../platform/wayland/xkb/compose) | reads X11 Compose tables (the files behind dead keys and the Compose key) and runs the key sequences through them. |
+| [`text`](../text) | rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. |
+| [`widget`](../widget) | radui-go's retained widget toolkit: a tree of widgets laid out with flex-style rows and columns, themed (light and dark), and driven by the same explicit poll loop as package window. |
+| [`widget/icon`](../widget/icon) | a set of line icons for widget.Button.Icon, widget.MenuItem.Icon, toolbars and search fields. |
+| [`widget/pdfexport`](../widget/pdfexport) | prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. |
+| [`widget/spellcheck`](../widget/spellcheck) | marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them). |
+| [`widget/syntax`](../widget/syntax) | colours text in radui widgets with TextMate grammars and VS Code colour themes, using radlib-go's text/highlight: the same grammars and themes VS Code, Sublime Text and GitHub use, so any language with a grammar can be highlighted. |
+| [`window`](../window) | opens native windows and delivers their input events through one API on every supported platform (Wayland on Linux, macOS, and experimentally Windows). |

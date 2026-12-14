@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radui-go/gfx"
 ```
 
-Package gfx is radui's 2D drawing API: the CPU rasterizer from radlib\-go's [git.radon.win/radon/radlib\\\-go/image/gfx](<https://pkg.go.dev/git.radon.win/radon/radlib-go/image/gfx/>), under the name radui has always used. Every type here is an alias of the radlib type of the same name, so values pass freely between the two packages and code written against either works with both. The full documentation, tests and Examples live in radlib\-go; this package only re\-exports them \(alias.go is generated, see go generate\).
+Package gfx is radui's 2D drawing API: the CPU rasterizer from radlib\-go's [git.radon.win/radon/radlib\\\-go/image/gfx](<https://pkg.go.dev/git.radon.win/radon/radlib-go/image/gfx/>), under the name radui has always used. Every type here is an alias of the radlib type of the same name, so values pass freely between the two packages and code written against either works with both. The full documentation, tests and Examples live in radlib\-go; this package only re\-exports them (alias.go is generated, see go generate).
 
-A Surface holds premultiplied\-alpha pixels in B, G, R, A byte order \(a little\-endian 0xAARRGGBB word\). That matches Wayland's ARGB8888 and CoreGraphics' premultiplied\-first, 32\-bit little\-endian layout, so a window can hand its framebuffer to the compositor without converting it. Surface also implements image.Image and draw.Image.
+A Surface holds premultiplied\-alpha pixels in B, G, R, A byte order (a little\-endian 0xAARRGGBB word). That matches Wayland's ARGB8888 and CoreGraphics' premultiplied\-first, 32\-bit little\-endian layout, so a window can hand its framebuffer to the compositor without converting it. Surface also implements image.Image and draw.Image.
 
-Drawing covers filled, stroked and dashed paths made of lines, quadratic and cubic Béziers and arcs, with analytic anti\-aliasing, the non\-zero and even\-odd fill rules, rectangular and anti\-aliased path clips, affine transforms and image drawing with bilinear filtering. Shapes are painted with a Color, a LinearGradient, RadialGradient \(the canvas's two\-circle model\), ConicGradient, or an image Pattern, with a global alpha and any of the W3C blend modes. SaveLayer groups drawing for group opacity and blending; Blur and DrawShadow give Gaussian blurs and soft shadows. All drawing goes through the Canvas interface, which \*Surface implements, so another renderer \(for example a GPU one\) can be swapped in later.
+Drawing covers filled, stroked and dashed paths made of lines, quadratic and cubic Béziers and arcs, with analytic anti\-aliasing, the non\-zero and even\-odd fill rules, rectangular and anti\-aliased path clips, affine transforms and image drawing with bilinear filtering. Shapes are painted with a Color, a LinearGradient, RadialGradient (the canvas's two\-circle model), ConicGradient, or an image Pattern, with a global alpha and any of the W3C blend modes. SaveLayer groups drawing for group opacity and blending; Blur and DrawShadow give Gaussian blurs and soft shadows. All drawing goes through the Canvas interface, which \*Surface implements, so another renderer (for example a GPU one) can be swapped in later.
 
-Coordinates are float64 in device pixels before any transform. Pixel \(x, y\) covers the square from \(x, y\) to \(x\+1, y\+1\), so a rectangle with integer edges fills whole pixels exactly.
+Coordinates are float64 in device pixels before any transform. Pixel (x, y) covers the square from (x, y) to (x\+1, y\+1), so a rectangle with integer edges fills whole pixels exactly.
 
 ### When to use it
 
@@ -20,7 +20,7 @@ Use gfx to draw 2D graphics into memory: headless rendering, image generation, t
 
 ### Quick start
 
-Make a surface, draw on it and save it with image/png \(a Surface is an image.Image\):
+Make a surface, draw on it and save it with image/png (a Surface is an image.Image):
 
 ```
 s := gfx.NewSurface(200, 100)
@@ -69,58 +69,58 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Affine](<#Affine>)
-  - [func Rotate\(rad float64\) Affine](<#Rotate>)
-  - [func Scale\(sx, sy float64\) Affine](<#Scale>)
-  - [func Translate\(x, y float64\) Affine](<#Translate>)
+  - [func Rotate(rad float64) Affine](<#Rotate>)
+  - [func Scale(sx, sy float64) Affine](<#Scale>)
+  - [func Translate(x, y float64) Affine](<#Translate>)
 - [type BlendMode](<#BlendMode>)
 - [type Canvas](<#Canvas>)
 - [type Cap](<#Cap>)
 - [type Color](<#Color>)
-  - [func ParseColor\(s string\) \(Color, error\)](<#ParseColor>)
-  - [func RGB\(r, g, b uint8\) Color](<#RGB>)
-  - [func RGBA\(r, g, b, a uint8\) Color](<#RGBA>)
+  - [func ParseColor(s string) (Color, error)](<#ParseColor>)
+  - [func RGB(r, g, b uint8) Color](<#RGB>)
+  - [func RGBA(r, g, b, a uint8) Color](<#RGBA>)
 - [type ConicGradient](<#ConicGradient>)
 - [type FillRule](<#FillRule>)
 - [type Filter](<#Filter>)
 - [type FilterFunc](<#FilterFunc>)
-  - [func Blur\(sigma float64\) FilterFunc](<#Blur>)
-  - [func Brightness\(a float64\) FilterFunc](<#Brightness>)
-  - [func ColorMatrix\(m \[20\]float64\) FilterFunc](<#ColorMatrix>)
-  - [func Contrast\(a float64\) FilterFunc](<#Contrast>)
-  - [func DropShadow\(offset Point, blur float64, c Color\) FilterFunc](<#DropShadow>)
-  - [func Grayscale\(a float64\) FilterFunc](<#Grayscale>)
-  - [func HueRotate\(rad float64\) FilterFunc](<#HueRotate>)
-  - [func Invert\(a float64\) FilterFunc](<#Invert>)
-  - [func Opacity\(a float64\) FilterFunc](<#Opacity>)
-  - [func Saturate\(s float64\) FilterFunc](<#Saturate>)
-  - [func Sepia\(a float64\) FilterFunc](<#Sepia>)
+  - [func Blur(sigma float64) FilterFunc](<#Blur>)
+  - [func Brightness(a float64) FilterFunc](<#Brightness>)
+  - [func ColorMatrix(m [20]float64) FilterFunc](<#ColorMatrix>)
+  - [func Contrast(a float64) FilterFunc](<#Contrast>)
+  - [func DropShadow(offset Point, blur float64, c Color) FilterFunc](<#DropShadow>)
+  - [func Grayscale(a float64) FilterFunc](<#Grayscale>)
+  - [func HueRotate(rad float64) FilterFunc](<#HueRotate>)
+  - [func Invert(a float64) FilterFunc](<#Invert>)
+  - [func Opacity(a float64) FilterFunc](<#Opacity>)
+  - [func Saturate(s float64) FilterFunc](<#Saturate>)
+  - [func Sepia(a float64) FilterFunc](<#Sepia>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
-  - [func BlurMask\(m \*Mask, sigma float64\) \*Mask](<#BlurMask>)
-  - [func RasterizeMask\(p \*Path, m Affine, tol float64\) \*Mask](<#RasterizeMask>)
-  - [func RasterizeMaskClip\(p \*Path, m Affine, tol float64, clip image.Rectangle\) \*Mask](<#RasterizeMaskClip>)
+  - [func BlurMask(m \*Mask, sigma float64) \*Mask](<#BlurMask>)
+  - [func RasterizeMask(p \*Path, m Affine, tol float64) \*Mask](<#RasterizeMask>)
+  - [func RasterizeMaskClip(p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#RasterizeMaskClip>)
 - [type Paint](<#Paint>)
 - [type Path](<#Path>)
-  - [func NewPath\(\) \*Path](<#NewPath>)
+  - [func NewPath() \*Path](<#NewPath>)
 - [type PathOp](<#PathOp>)
 - [type Pattern](<#Pattern>)
 - [type Point](<#Point>)
-  - [func Pt\(x, y float64\) Point](<#Pt>)
+  - [func Pt(x, y float64) Point](<#Pt>)
 - [type RadialGradient](<#RadialGradient>)
-  - [func Radial\(c Point, r float64, stops ...Stop\) RadialGradient](<#Radial>)
+  - [func Radial(c Point, r float64, stops ...Stop) RadialGradient](<#Radial>)
 - [type Rasterizer](<#Rasterizer>)
 - [type Rect](<#Rect>)
-  - [func RectFrom\(r image.Rectangle\) Rect](<#RectFrom>)
+  - [func RectFrom(r image.Rectangle) Rect](<#RectFrom>)
 - [type Resample](<#Resample>)
 - [type Spread](<#Spread>)
 - [type Stop](<#Stop>)
 - [type StrokeStyle](<#StrokeStyle>)
 - [type Surface](<#Surface>)
-  - [func FromImage\(img image.Image\) \*Surface](<#FromImage>)
-  - [func NewSurface\(w, h int\) \*Surface](<#NewSurface>)
-  - [func NewSurfaceFrom\(pix \[\]byte, w, h, stride int\) \*Surface](<#NewSurfaceFrom>)
-  - [func Resize\(src \*Surface, w, h int, r Resample\) \*Surface](<#Resize>)
+  - [func FromImage(img image.Image) \*Surface](<#FromImage>)
+  - [func NewSurface(w, h int) \*Surface](<#NewSurface>)
+  - [func NewSurfaceFrom(pix []byte, w, h, stride int) \*Surface](<#NewSurfaceFrom>)
+  - [func Resize(src \*Surface, w, h int, r Resample) \*Surface](<#Resize>)
 
 
 ## Constants
@@ -262,7 +262,7 @@ const (
 
 ## Variables
 
-<a name="ErrColorSyntax"></a>ErrColorSyntax is returned, wrapped, by [ParseColor](<#ParseColor>) and \[Color.UnmarshalText\] for text that is not a hex colour.
+<a name="ErrColorSyntax"></a>ErrColorSyntax is returned, wrapped, by [ParseColor](<#ParseColor>) and [Color.UnmarshalText] for text that is not a hex colour.
 
 It is a copy of [gfx.ErrColorSyntax](<#ErrColorSyntax>).
 
@@ -289,7 +289,7 @@ var Transparent = gfx.Transparent
 <a name="Affine"></a>
 ## type Affine
 
-Affine is a 2D affine transform. It maps \(x, y\) to \(A\*x \+ C\*y \+ E, B\*x \+ D\*y \+ F\), the same convention as HTML canvas and PostScript.
+Affine is a 2D affine transform. It maps (x, y) to (A\*x \+ C\*y \+ E, B\*x \+ D\*y \+ F), the same convention as HTML canvas and PostScript.
 
 It is an alias of [gfx.Affine](<#Affine>).
 
@@ -366,7 +366,7 @@ type Cap = gfx.Cap
 <a name="Color"></a>
 ## type Color
 
-Color is a straight \(not premultiplied\) 8\-bit RGBA color.
+Color is a straight (not premultiplied) 8\-bit RGBA color.
 
 It is an alias of [gfx.Color](<#Color>).
 
@@ -410,7 +410,7 @@ It calls [gfx.RGBA](<#RGBA>).
 <a name="ConicGradient"></a>
 ## type ConicGradient
 
-ConicGradient sweeps once around Center, clockwise on screen, starting at Angle radians from the positive x axis \(the HTML canvas's createConicGradient\). CSS's "from" angle, measured from the top, is Angle = from \- π/2.
+ConicGradient sweeps once around Center, clockwise on screen, starting at Angle radians from the positive x axis (the HTML canvas's createConicGradient). CSS's "from" angle, measured from the top, is Angle = from \- π/2.
 
 It is an alias of [gfx.ConicGradient](<#ConicGradient>).
 
@@ -458,7 +458,7 @@ type FilterFunc = gfx.FilterFunc
 func Blur(sigma float64) FilterFunc
 ```
 
-Blur is CSS blur\(\): a Gaussian blur of standard deviation sigma.
+Blur is CSS blur(): a Gaussian blur of standard deviation sigma.
 
 It calls [gfx.Blur](<#Blur>).
 
@@ -469,7 +469,7 @@ It calls [gfx.Blur](<#Blur>).
 func Brightness(a float64) FilterFunc
 ```
 
-Brightness is CSS brightness\(\): 0 is black, 1 unchanged, above 1 brighter.
+Brightness is CSS brightness(): 0 is black, 1 unchanged, above 1 brighter.
 
 It calls [gfx.Brightness](<#Brightness>).
 
@@ -491,7 +491,7 @@ It calls [gfx.ColorMatrix](<#ColorMatrix>).
 func Contrast(a float64) FilterFunc
 ```
 
-Contrast is CSS contrast\(\): 0 is grey, 1 unchanged.
+Contrast is CSS contrast(): 0 is grey, 1 unchanged.
 
 It calls [gfx.Contrast](<#Contrast>).
 
@@ -502,7 +502,7 @@ It calls [gfx.Contrast](<#Contrast>).
 func DropShadow(offset Point, blur float64, c Color) FilterFunc
 ```
 
-DropShadow is CSS drop\-shadow\(\): the input's alpha, offset, blurred with a standard deviation of blur/2 and coloured c, drawn under it.
+DropShadow is CSS drop\-shadow(): the input's alpha, offset, blurred with a standard deviation of blur/2 and coloured c, drawn under it.
 
 It calls [gfx.DropShadow](<#DropShadow>).
 
@@ -513,7 +513,7 @@ It calls [gfx.DropShadow](<#DropShadow>).
 func Grayscale(a float64) FilterFunc
 ```
 
-Grayscale is CSS grayscale\(\): 1 is fully grey.
+Grayscale is CSS grayscale(): 1 is fully grey.
 
 It calls [gfx.Grayscale](<#Grayscale>).
 
@@ -524,7 +524,7 @@ It calls [gfx.Grayscale](<#Grayscale>).
 func HueRotate(rad float64) FilterFunc
 ```
 
-HueRotate is CSS hue\-rotate\(\), by rad radians.
+HueRotate is CSS hue\-rotate(), by rad radians.
 
 It calls [gfx.HueRotate](<#HueRotate>).
 
@@ -535,7 +535,7 @@ It calls [gfx.HueRotate](<#HueRotate>).
 func Invert(a float64) FilterFunc
 ```
 
-Invert is CSS invert\(\): 1 is fully inverted.
+Invert is CSS invert(): 1 is fully inverted.
 
 It calls [gfx.Invert](<#Invert>).
 
@@ -546,7 +546,7 @@ It calls [gfx.Invert](<#Invert>).
 func Opacity(a float64) FilterFunc
 ```
 
-Opacity is CSS opacity\(\) as a filter function: it scales alpha by a.
+Opacity is CSS opacity() as a filter function: it scales alpha by a.
 
 It calls [gfx.Opacity](<#Opacity>).
 
@@ -557,7 +557,7 @@ It calls [gfx.Opacity](<#Opacity>).
 func Saturate(s float64) FilterFunc
 ```
 
-Saturate is CSS saturate\(\): 0 is grey, 1 unchanged, above 1 oversaturated.
+Saturate is CSS saturate(): 0 is grey, 1 unchanged, above 1 oversaturated.
 
 It calls [gfx.Saturate](<#Saturate>).
 
@@ -568,7 +568,7 @@ It calls [gfx.Saturate](<#Saturate>).
 func Sepia(a float64) FilterFunc
 ```
 
-Sepia is CSS sepia\(\): 1 is fully sepia.
+Sepia is CSS sepia(): 1 is fully sepia.
 
 It calls [gfx.Sepia](<#Sepia>).
 
@@ -586,7 +586,7 @@ type Join = gfx.Join
 <a name="LinearGradient"></a>
 ## type LinearGradient
 
-LinearGradient varies along the line from Start to End, given in user coordinates \(the transform at the time of drawing applies\). Stops are used in order; an offset smaller than the one before is raised to it, so two stops at one offset make a hard edge. With no stops, or with Start equal to End, nothing is painted.
+LinearGradient varies along the line from Start to End, given in user coordinates (the transform at the time of drawing applies). Stops are used in order; an offset smaller than the one before is raised to it, so two stops at one offset make a hard edge. With no stops, or with Start equal to End, nothing is painted.
 
 It is an alias of [gfx.LinearGradient](<#LinearGradient>).
 
@@ -640,7 +640,7 @@ true
 <a name="Mask"></a>
 ## type Mask
 
-Mask is an 8\-bit coverage image, such as a rasterized glyph. Pixel \(i, j\) of the mask sits at device offset \(X\+i, Y\+j\) from the point it is drawn at, so X and Y place the mask relative to its origin \(for a glyph, the pen position on the baseline\).
+Mask is an 8\-bit coverage image, such as a rasterized glyph. Pixel (i, j) of the mask sits at device offset (X\+i, Y\+j) from the point it is drawn at, so X and Y place the mask relative to its origin (for a glyph, the pen position on the baseline).
 
 It is an alias of [gfx.Mask](<#Mask>).
 
@@ -655,7 +655,7 @@ type Mask = gfx.Mask
 func BlurMask(m *Mask, sigma float64) *Mask
 ```
 
-BlurMask returns m blurred with a Gaussian of standard deviation sigma \(in pixels\), grown to hold the spread. It returns m itself when sigma is not positive.
+BlurMask returns m blurred with a Gaussian of standard deviation sigma (in pixels), grown to hold the spread. It returns m itself when sigma is not positive.
 
 It calls [gfx.BlurMask](<#BlurMask>).
 
@@ -666,7 +666,7 @@ It calls [gfx.BlurMask](<#BlurMask>).
 func RasterizeMask(p *Path, m Affine, tol float64) *Mask
 ```
 
-RasterizeMask fills p, transformed by m, into a mask that covers exactly the pixels it touches. The path's coordinates after m are device pixels relative to the mask origin. tol is the curve flattening tolerance in pixels \(0 means DefaultTolerance\). It returns nil when nothing is covered, or when the path is wider or taller than 16384 pixels; use RasterizeMaskClip when only part of a large path is needed.
+RasterizeMask fills p, transformed by m, into a mask that covers exactly the pixels it touches. The path's coordinates after m are device pixels relative to the mask origin. tol is the curve flattening tolerance in pixels (0 means DefaultTolerance). It returns nil when nothing is covered, or when the path is wider or taller than 16384 pixels; use RasterizeMaskClip when only part of a large path is needed.
 
 It calls [gfx.RasterizeMask](<#RasterizeMask>).
 
@@ -728,7 +728,7 @@ type PathOp = gfx.PathOp
 <a name="Pattern"></a>
 ## type Pattern
 
-Pattern paints an image. Transform maps the image's pixel coordinates to user coordinates \(the transform at the time of drawing applies on top\); the zero Affine means the identity. RepeatX and RepeatY tile it; elsewhere outside the image nothing is painted. The image is sampled bilinearly unless Nearest is set.
+Pattern paints an image. Transform maps the image's pixel coordinates to user coordinates (the transform at the time of drawing applies on top); the zero Affine means the identity. RepeatX and RepeatY tile it; elsewhere outside the image nothing is painted. The image is sampled bilinearly unless Nearest is set.
 
 It is an alias of [gfx.Pattern](<#Pattern>).
 
@@ -761,7 +761,7 @@ It calls [gfx.Pt](<#Pt>).
 <a name="RadialGradient"></a>
 ## type RadialGradient
 
-RadialGradient is the HTML canvas's two\-circle gradient: offset 0 is the circle \(C0, R0\) and offset 1 the circle \(C1, R1\), and the colour at a point comes from the largest circle in between, or beyond under Spread, that passes through it. Points no such circle reaches are not painted. A plain radial gradient has C0 == C1 and R0 == 0; see Radial.
+RadialGradient is the HTML canvas's two\-circle gradient: offset 0 is the circle (C0, R0) and offset 1 the circle (C1, R1), and the colour at a point comes from the largest circle in between, or beyond under Spread, that passes through it. Points no such circle reaches are not painted. A plain radial gradient has C0 == C1 and R0 == 0; see Radial.
 
 It is an alias of [gfx.RadialGradient](<#RadialGradient>).
 
@@ -783,7 +783,7 @@ It calls [gfx.Radial](<#Radial>).
 <a name="Rasterizer"></a>
 ## type Rasterizer
 
-A Rasterizer fills paths into masks like RasterizeMask and RasterizeMaskClip, but keeps its scratch buffers \(flattened points, the coverage accumulator\) between calls and can write into a caller's mask, so rasterizing many glyphs or shapes allocates only when one needs more room than any before it.
+A Rasterizer fills paths into masks like RasterizeMask and RasterizeMaskClip, but keeps its scratch buffers (flattened points, the coverage accumulator) between calls and can write into a caller's mask, so rasterizing many glyphs or shapes allocates only when one needs more room than any before it.
 
 It is an alias of [gfx.Rasterizer](<#Rasterizer>).
 
@@ -897,7 +897,7 @@ It calls [gfx.NewSurface](<#NewSurface>).
 func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface
 ```
 
-NewSurfaceFrom wraps existing pixel memory, such as a shared\-memory buffer, without copying it. pix must hold at least stride\*\(h\-1\)\+w\*4 bytes in premultiplied B, G, R, A order.
+NewSurfaceFrom wraps existing pixel memory, such as a shared\-memory buffer, without copying it. pix must hold at least stride\*(h\-1)\+w\*4 bytes in premultiplied B, G, R, A order.
 
 It calls [gfx.NewSurfaceFrom](<#NewSurfaceFrom>).
 

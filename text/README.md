@@ -8,11 +8,11 @@ import "git.radon.win/radon/radui-go/text"
 
 Package text rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. Font file parsing comes from radlib\-go/font/sfnt and Unicode segmentation, line breaking and bidi from radlib\-go/unicode.
 
-A Face is a list of Fonts \(primary first, then fallbacks\) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog \(ScanFonts\) finds installed fonts by family and weight.
+A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight.
 
 ### When to use it
 
-Use text to measure and draw text yourself: on a gfx.Surface, in a window's framebuffer, or in a custom widget's Paint \(widget.Painter carries a Renderer and the theme's faces\). Widgets already use it: a Label or TextArea needs no direct calls. It lays out paragraphs, not documents; for headings, lists and pages use widget.DocView or widget/pdfexport.
+Use text to measure and draw text yourself: on a gfx.Surface, in a window's framebuffer, or in a custom widget's Paint (widget.Painter carries a Renderer and the theme's faces). Widgets already use it: a Label or TextArea needs no direct calls. It lays out paragraphs, not documents; for headings, lists and pages use widget.DocView or widget/pdfexport.
 
 ### Quick start
 
@@ -29,13 +29,13 @@ text.NewRenderer().DrawLayout(s, l, 10, 10, gfx.RGB(0, 0, 0))
 
 ### Colour glyphs
 
-Colour fonts \(emoji\) draw through the Renderer like any text. An app that places glyphs itself, such as a terminal drawing its own cells, paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest strike, at any size and position through the canvas transform. Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds gives the box to fit into a cell. A colour glyph is painted on a surface of its own size and has a fixed work budget, so a hostile font cannot stall or exhaust memory on any canvas. A glyph over budget \(a very large and complex real one can be\) is not painted: DrawColorGlyph reports it and the Renderer fills its outline.
+Colour fonts (emoji) draw through the Renderer like any text. An app that places glyphs itself, such as a terminal drawing its own cells, paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest strike, at any size and position through the canvas transform. Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds gives the box to fit into a cell. A colour glyph is painted on a surface of its own size and has a fixed work budget, so a hostile font cannot stall or exhaust memory on any canvas. A glyph over budget (a very large and complex real one can be) is not painted: DrawColorGlyph reports it and the Renderer fills its outline.
 
 ### Units and concurrency
 
-Face sizes and every measurement \(advances, metrics, layout positions\) are in logical pixels; the Renderer turns them into device pixels with the canvas transform, so the same layout draws sharp at any HiDPI scale.
+Face sizes and every measurement (advances, metrics, layout positions) are in logical pixels; the Renderer turns them into device pixels with the canvas transform, so the same layout draws sharp at any HiDPI scale.
 
-A parsed Font is read\-only and safe for concurrent use, so one set of fonts can serve every window and goroutine. Faces and Layouts are plain values: share them read\-only, or give each goroutine its own. A Renderer \(its glyph cache\) and a Catalog are for one goroutine at a time.
+A parsed Font is read\-only and safe for concurrent use, so one set of fonts can serve every window and goroutine. Faces and Layouts are plain values: share them read\-only, or give each goroutine its own. A Renderer (its glyph cache) and a Catalog are for one goroutine at a time.
 
 <details><summary>Example</summary>
 <p>
@@ -73,57 +73,57 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func GlyphPath\(g Glyph, size, x, y float64\) \*gfx.Path](<#GlyphPath>)
+- [func GlyphPath(g Glyph, size, x, y float64) \*gfx.Path](<#GlyphPath>)
 - [type Align](<#Align>)
 - [type Catalog](<#Catalog>)
-  - [func ScanFonts\(\) \*Catalog](<#ScanFonts>)
-  - [func \(c \*Catalog\) Monospace\(weight int\) \(\[\]\*Font, error\)](<#Catalog.Monospace>)
-  - [func \(c \*Catalog\) UI\(weight int\) \(\[\]\*Font, error\)](<#Catalog.UI>)
-  - [func \(c \*Catalog\) UIItalic\(weight int\) \(\[\]\*Font, error\)](<#Catalog.UIItalic>)
+  - [func ScanFonts() \*Catalog](<#ScanFonts>)
+  - [func (c \*Catalog) Monospace(weight int) ([]\*Font, error)](<#Catalog.Monospace>)
+  - [func (c \*Catalog) UI(weight int) ([]\*Font, error)](<#Catalog.UI>)
+  - [func (c \*Catalog) UIItalic(weight int) ([]\*Font, error)](<#Catalog.UIItalic>)
 - [type Face](<#Face>)
-  - [func NewFace\(size float64, fonts ...\*Font\) \*Face](<#NewFace>)
-  - [func \(f \*Face\) Advance\(s string\) float64](<#Face.Advance>)
-  - [func \(f \*Face\) Layout\(s string, o Options\) \*Layout](<#Face.Layout>)
-  - [func \(f \*Face\) Metrics\(\) Metrics](<#Face.Metrics>)
-  - [func \(f \*Face\) Shape\(s string, rtl bool\) Run](<#Face.Shape>)
+  - [func NewFace(size float64, fonts ...\*Font) \*Face](<#NewFace>)
+  - [func (f \*Face) Advance(s string) float64](<#Face.Advance>)
+  - [func (f \*Face) Layout(s string, o Options) \*Layout](<#Face.Layout>)
+  - [func (f \*Face) Metrics() Metrics](<#Face.Metrics>)
+  - [func (f \*Face) Shape(s string, rtl bool) Run](<#Face.Shape>)
 - [type Font](<#Font>)
-  - [func Open\(path string, i int\) \(\*Font, error\)](<#Open>)
-  - [func Parse\(b \[\]byte\) \(\*Font, error\)](<#Parse>)
-  - [func ParseCollection\(b \[\]byte, i int\) \(\*Font, error\)](<#ParseCollection>)
-  - [func SystemFonts\(weight int\) \(\[\]\*Font, error\)](<#SystemFonts>)
-  - [func \(f \*Font\) ColorGlyphBounds\(id sfnt.GlyphID, size float64\) \(gfx.Rect, bool\)](<#Font.ColorGlyphBounds>)
-  - [func \(f \*Font\) DrawColorGlyph\(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color\) bool](<#Font.DrawColorGlyph>)
-  - [func \(f \*Font\) Family\(\) string](<#Font.Family>)
-  - [func \(f \*Font\) Has\(r rune\) bool](<#Font.Has>)
-  - [func \(f \*Font\) IsColor\(\) bool](<#Font.IsColor>)
-  - [func \(f \*Font\) IsColorGlyph\(id sfnt.GlyphID\) bool](<#Font.IsColorGlyph>)
-  - [func \(f \*Font\) Sfnt\(\) \*sfnt.Font](<#Font.Sfnt>)
+  - [func Open(path string, i int) (\*Font, error)](<#Open>)
+  - [func Parse(b []byte) (\*Font, error)](<#Parse>)
+  - [func ParseCollection(b []byte, i int) (\*Font, error)](<#ParseCollection>)
+  - [func SystemFonts(weight int) ([]\*Font, error)](<#SystemFonts>)
+  - [func (f \*Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool)](<#Font.ColorGlyphBounds>)
+  - [func (f \*Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool](<#Font.DrawColorGlyph>)
+  - [func (f \*Font) Family() string](<#Font.Family>)
+  - [func (f \*Font) Has(r rune) bool](<#Font.Has>)
+  - [func (f \*Font) IsColor() bool](<#Font.IsColor>)
+  - [func (f \*Font) IsColorGlyph(id sfnt.GlyphID) bool](<#Font.IsColorGlyph>)
+  - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
 - [type Glyph](<#Glyph>)
 - [type GlyphDrawer](<#GlyphDrawer>)
 - [type Inline](<#Inline>)
 - [type Layout](<#Layout>)
-  - [func \(l \*Layout\) Caret\(i int\) \(x, top, bottom float64\)](<#Layout.Caret>)
-  - [func \(l \*Layout\) Index\(x, y float64\) int](<#Layout.Index>)
-  - [func \(l \*Layout\) LineCarets\(k int\) \[\]float64](<#Layout.LineCarets>)
-  - [func \(l \*Layout\) LineEnd\(k int\) int](<#Layout.LineEnd>)
+  - [func (l \*Layout) Caret(i int) (x, top, bottom float64)](<#Layout.Caret>)
+  - [func (l \*Layout) Index(x, y float64) int](<#Layout.Index>)
+  - [func (l \*Layout) LineCarets(k int) []float64](<#Layout.LineCarets>)
+  - [func (l \*Layout) LineEnd(k int) int](<#Layout.LineEnd>)
 - [type Line](<#Line>)
 - [type Metrics](<#Metrics>)
-  - [func \(m Metrics\) LineHeight\(\) float64](<#Metrics.LineHeight>)
+  - [func (m Metrics) LineHeight() float64](<#Metrics.LineHeight>)
 - [type Options](<#Options>)
 - [type Position](<#Position>)
 - [type Renderer](<#Renderer>)
-  - [func NewRenderer\(\) \*Renderer](<#NewRenderer>)
-  - [func \(r \*Renderer\) CacheSize\(\) \(glyphs, bytes int\)](<#Renderer.CacheSize>)
-  - [func \(r \*Renderer\) DrawLayout\(c gfx.Canvas, l \*Layout, x, y float64, paint gfx.Paint\)](<#Renderer.DrawLayout>)
-  - [func \(r \*Renderer\) DrawRich\(c gfx.Canvas, l \*RichLayout, x, y float64, paint gfx.Paint\)](<#Renderer.DrawRich>)
-  - [func \(r \*Renderer\) DrawRun\(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint\)](<#Renderer.DrawRun>)
-  - [func \(r \*Renderer\) DrawString\(c gfx.Canvas, f \*Face, s string, x, y float64, paint gfx.Paint\)](<#Renderer.DrawString>)
+  - [func NewRenderer() \*Renderer](<#NewRenderer>)
+  - [func (r \*Renderer) CacheSize() (glyphs, bytes int)](<#Renderer.CacheSize>)
+  - [func (r \*Renderer) DrawLayout(c gfx.Canvas, l \*Layout, x, y float64, paint gfx.Paint)](<#Renderer.DrawLayout>)
+  - [func (r \*Renderer) DrawRich(c gfx.Canvas, l \*RichLayout, x, y float64, paint gfx.Paint)](<#Renderer.DrawRich>)
+  - [func (r \*Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)](<#Renderer.DrawRun>)
+  - [func (r \*Renderer) DrawString(c gfx.Canvas, f \*Face, s string, x, y float64, paint gfx.Paint)](<#Renderer.DrawString>)
 - [type RichLayout](<#RichLayout>)
-  - [func LayoutRich\(spans \[\]Span, o Options\) \*RichLayout](<#LayoutRich>)
-  - [func \(l \*RichLayout\) InlineRect\(k int\) \(r gfx.Rect, ok bool\)](<#RichLayout.InlineRect>)
-  - [func \(l \*RichLayout\) SpanAt\(x, y float64\) int](<#RichLayout.SpanAt>)
-  - [func \(l \*RichLayout\) SpanOf\(i int\) int](<#RichLayout.SpanOf>)
-  - [func \(l \*RichLayout\) SpanStart\(k int\) int](<#RichLayout.SpanStart>)
+  - [func LayoutRich(spans []Span, o Options) \*RichLayout](<#LayoutRich>)
+  - [func (l \*RichLayout) InlineRect(k int) (r gfx.Rect, ok bool)](<#RichLayout.InlineRect>)
+  - [func (l \*RichLayout) SpanAt(x, y float64) int](<#RichLayout.SpanAt>)
+  - [func (l \*RichLayout) SpanOf(i int) int](<#RichLayout.SpanOf>)
+  - [func (l \*RichLayout) SpanStart(k int) int](<#RichLayout.SpanStart>)
 - [type Run](<#Run>)
 - [type Span](<#Span>)
 - [type Style](<#Style>)
@@ -131,7 +131,7 @@ func main() {
 
 ## Constants
 
-<a name="ObjectReplacement"></a>ObjectReplacement is U\+FFFC OBJECT REPLACEMENT CHARACTER, which stands in Layout.Text for each span with a Style.Inline. Like the character, an inline box is neutral for bidi ordering and has a line break opportunity on each side \(UAX \#14 class CB\).
+<a name="ObjectReplacement"></a>ObjectReplacement is U\+FFFC OBJECT REPLACEMENT CHARACTER, which stands in Layout.Text for each span with a Style.Inline. Like the character, an inline box is neutral for bidi ordering and has a line break opportunity on each side (UAX \#14 class CB).
 
 ```go
 const ObjectReplacement = "\uFFFC"
@@ -144,7 +144,7 @@ const ObjectReplacement = "\uFFFC"
 func GlyphPath(g Glyph, size, x, y float64) *gfx.Path
 ```
 
-GlyphPath returns the outline of g at the given em size, with its pen at \(x, y\) on the baseline, in logical pixels with y down.
+GlyphPath returns the outline of g at the given em size, with its pen at (x, y) on the baseline, in logical pixels with y down.
 
 <a name="Align"></a>
 ## type Align
@@ -188,7 +188,7 @@ func ScanFonts() *Catalog
 ScanFonts scans the platform font directories and returns the Catalog. It does not fail where there are no fonts; the load methods then do.
 
 <a name="Catalog.Monospace"></a>
-### func \(\*Catalog\) Monospace
+### func (\*Catalog) Monospace
 
 ```go
 func (c *Catalog) Monospace(weight int) ([]*Font, error)
@@ -197,27 +197,27 @@ func (c *Catalog) Monospace(weight int) ([]*Font, error)
 Monospace returns the default monospace font closest to weight, then the same fallbacks as UI. Errors are as for UI.
 
 <a name="Catalog.UI"></a>
-### func \(\*Catalog\) UI
+### func (\*Catalog) UI
 
 ```go
 func (c *Catalog) UI(weight int) ([]*Font, error)
 ```
 
-UI returns the default sans\-serif UI font closest to weight, then fallbacks, as SystemFonts does. weight is the CSS weight \(400 regular, 700 bold\). Repeated calls share the parsed fonts. It returns an error when the scan found no fonts or none could be parsed; a font file that cannot be parsed is skipped.
+UI returns the default sans\-serif UI font closest to weight, then fallbacks, as SystemFonts does. weight is the CSS weight (400 regular, 700 bold). Repeated calls share the parsed fonts. It returns an error when the scan found no fonts or none could be parsed; a font file that cannot be parsed is skipped.
 
 <a name="Catalog.UIItalic"></a>
-### func \(\*Catalog\) UIItalic
+### func (\*Catalog) UIItalic
 
 ```go
 func (c *Catalog) UIItalic(weight int) ([]*Font, error)
 ```
 
-UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks \(which are upright\). Where the family has no italic, its upright style comes first. Errors are as for UI.
+UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic, its upright style comes first. Errors are as for UI.
 
 <a name="Face"></a>
 ## type Face
 
-Face is a list of fonts at one size: the first font is the primary one, and characters it lacks are taken from the others in order. Sizes and every measurement derived from a face are in logical pixels \(the units drawing code uses before the window's HiDPI scale is applied\).
+Face is a list of fonts at one size: the first font is the primary one, and characters it lacks are taken from the others in order. Sizes and every measurement derived from a face are in logical pixels (the units drawing code uses before the window's HiDPI scale is applied).
 
 A Face holds no cache, so changing its fields takes effect at the next call; layouts made earlier keep their glyphs.
 
@@ -243,7 +243,7 @@ func NewFace(size float64, fonts ...*Font) *Face
 NewFace returns a face of the given em size using fonts in fallback order.
 
 <a name="Face.Advance"></a>
-### func \(\*Face\) Advance
+### func (\*Face) Advance
 
 ```go
 func (f *Face) Advance(s string) float64
@@ -252,7 +252,7 @@ func (f *Face) Advance(s string) float64
 Advance returns the width of s shaped left to right on one line.
 
 <a name="Face.Layout"></a>
-### func \(\*Face\) Layout
+### func (\*Face) Layout
 
 ```go
 func (f *Face) Layout(s string, o Options) *Layout
@@ -296,7 +296,7 @@ true true true
 </details>
 
 <a name="Face.Metrics"></a>
-### func \(\*Face\) Metrics
+### func (\*Face) Metrics
 
 ```go
 func (f *Face) Metrics() Metrics
@@ -305,13 +305,13 @@ func (f *Face) Metrics() Metrics
 Metrics returns the primary font's metrics at the face's size.
 
 <a name="Face.Shape"></a>
-### func \(\*Face\) Shape
+### func (\*Face) Shape
 
 ```go
 func (f *Face) Shape(s string, rtl bool) Run
 ```
 
-Shape converts s to positioned glyphs with the OpenType shaper \(radlib\-go font/shape\): ligatures, contextual forms, Arabic joining, kerning and mark positioning, with font fallback per grapheme cluster. When rtl is set the glyphs come out in visual order for right\-to\-left display, with mirrored brackets. Shape does no bidi reordering itself; Layout does that.
+Shape converts s to positioned glyphs with the OpenType shaper (radlib\-go font/shape): ligatures, contextual forms, Arabic joining, kerning and mark positioning, with font fallback per grapheme cluster. When rtl is set the glyphs come out in visual order for right\-to\-left display, with mirrored brackets. Shape does no bidi reordering itself; Layout does that.
 
 <a name="Font"></a>
 ## type Font
@@ -331,7 +331,7 @@ type Font struct {
 func Open(path string, i int) (*Font, error)
 ```
 
-Open reads and parses font i of the file at path \(0 for a plain font file\). It returns the file's read error, or a parse error that names the path. The Font keeps the whole file in memory.
+Open reads and parses font i of the file at path (0 for a plain font file). It returns the file's read error, or a parse error that names the path. The Font keeps the whole file in memory.
 
 <a name="Parse"></a>
 ### func Parse
@@ -349,7 +349,7 @@ Parse parses a TrueType or OpenType font. For a collection it returns the first 
 func ParseCollection(b []byte, i int) (*Font, error)
 ```
 
-ParseCollection parses font i of a collection \(.ttc/.otc\). A plain font file is a collection of one. It returns an error for data that is not a font or collection, or an i outside the collection. The font keeps b, which must not be modified afterwards.
+ParseCollection parses font i of a collection (.ttc/.otc). A plain font file is a collection of one. It returns an error for data that is not a font or collection, or an i outside the collection. The font keeps b, which must not be modified afterwards.
 
 <a name="SystemFonts"></a>
 ### func SystemFonts
@@ -358,10 +358,10 @@ ParseCollection parses font i of a collection \(.ttc/.otc\). A plain font file i
 func SystemFonts(weight int) ([]*Font, error)
 ```
 
-SystemFonts loads the platform's default sans\-serif UI font closest to weight \(400 regular, 700 bold\), followed by installed fallback fonts with wide coverage, ready for NewFace. A variable font with CFF2 outlines \(such as Noto Sans CJK as Fedora installs it\) is drawn at weight; other variable fonts draw their default instance. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
+SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage, ready for NewFace. A variable font with CFF2 outlines (such as Noto Sans CJK as Fedora installs it) is drawn at weight; other variable fonts draw their default instance. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
 
 <a name="Font.ColorGlyphBounds"></a>
-### func \(\*Font\) ColorGlyphBounds
+### func (\*Font) ColorGlyphBounds
 
 ```go
 func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool)
@@ -369,27 +369,27 @@ func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool)
 
 ColorGlyphBounds returns the box colour glyph id covers when drawn with an em size of size by [Font.DrawColorGlyph](<#Font.DrawColorGlyph>), relative to the pen on the baseline, y down, in the same units as size. The box is the font's own: the bitmap's extents, or the COLR clip box, or else the painted area, as HarfBuzz's hb\_font\_get\_glyph\_extents gives it. An app that fits a glyph into a cell scales size by the cell over this box.
 
-size also picks the bitmap strike \(the smallest at least size pixels per em\), so call it with the device size when the canvas is scaled. It returns false when id has no colour description or no bounds.
+size also picks the bitmap strike (the smallest at least size pixels per em), so call it with the device size when the canvas is scaled. It returns false when id has no colour description or no bounds.
 
 <a name="Font.DrawColorGlyph"></a>
-### func \(\*Font\) DrawColorGlyph
+### func (\*Font) DrawColorGlyph
 
 ```go
 func (f *Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool
 ```
 
-DrawColorGlyph paints colour glyph id of f onto c with an em size of size and the pen at \(x, y\) on the baseline, all in c's user space: the canvas's current transform \(scale, rotation, clip\) applies, as it does for [Renderer.DrawRun](<#Renderer.DrawRun>). COLR version 0 and 1 glyphs are painted with gfx paths, gradients and layers, so they stay sharp at any size; sbix and CBDT bitmaps take the smallest strike at least the device size \(else the largest\) and are scaled, reduced by whole factors first so that shrinking does not alias. fg is the colour for palette index 0xFFFF \(the text colour\).
+DrawColorGlyph paints colour glyph id of f onto c with an em size of size and the pen at (x, y) on the baseline, all in c's user space: the canvas's current transform (scale, rotation, clip) applies, as it does for [Renderer.DrawRun](<#Renderer.DrawRun>). COLR version 0 and 1 glyphs are painted with gfx paths, gradients and layers, so they stay sharp at any size; sbix and CBDT bitmaps take the smallest strike at least the device size (else the largest) and are scaled, reduced by whole factors first so that shrinking does not alias. fg is the colour for palette index 0xFFFF (the text colour).
 
-The glyph is painted on a surface of its own, the size of its bounds in device pixels \(as [Font.ColorGlyphBounds](<#Font.ColorGlyphBounds>) gives them, plus a pixel, within c's clip\), which is then drawn onto c once. So the glyph blends with c as one image, under c's alpha, blend mode and clip, and the time and memory it costs follow the glyph's size, never the canvas's.
+The glyph is painted on a surface of its own, the size of its bounds in device pixels (as [Font.ColorGlyphBounds](<#Font.ColorGlyphBounds>) gives them, plus a pixel, within c's clip), which is then drawn onto c once. So the glyph blends with c as one image, under c's alpha, blend mode and clip, and the time and memory it costs follow the glyph's size, never the canvas's.
 
-It reports whether it drew a colour description: false, with nothing drawn, when id has none \(the caller then fills the outline\). It also reports false, with nothing drawn, for a glyph that would cost more than a fixed budget to paint: more than 16 groups \(COLR PaintComposite layers\) open at once, more than 16 Mi pixels in the glyph's surface and its open groups, more than 256 Ki outline segments, or more than 64 Mi units of work in all. A unit is a pixel filled with a colour, clipped or composited; gradients, blend modes and the edges of outlines count as several. A font made to be slow goes over the budget, and so can a real glyph that is both very large and very complex: a glyph 1000 pixels a side may cover its whole box sixty times in flat colour, or a dozen times through clips and gradients, and one of more than 16 Mi pixels \(4096 x 4096\) is never painted, nor one with a colour line of 65535 stops. The caller then fills the glyph's outline as for any other glyph, as the Renderer does; a COLR base glyph's own outline is often empty, and then that draws nothing.
+It reports whether it drew a colour description: false, with nothing drawn, when id has none (the caller then fills the outline). It also reports false, with nothing drawn, for a glyph that would cost more than a fixed budget to paint: more than 16 groups (COLR PaintComposite layers) open at once, more than 16 Mi pixels in the glyph's surface and its open groups, more than 256 Ki outline segments, or more than 64 Mi units of work in all. A unit is a pixel filled with a colour, clipped or composited; gradients, blend modes and the edges of outlines count as several. A font made to be slow goes over the budget, and so can a real glyph that is both very large and very complex: a glyph 1000 pixels a side may cover its whole box sixty times in flat colour, or a dozen times through clips and gradients, and one of more than 16 Mi pixels (4096 x 4096) is never painted, nor one with a colour line of 65535 stops. The caller then fills the glyph's outline as for any other glyph, as the Renderer does; a COLR base glyph's own outline is often empty, and then that draws nothing.
 
-It keeps no cache of the painted glyph: an app that draws the same glyph often \(a terminal's cells\) paints it once onto a \[gfx.Surface\] and draws that. Bitmap glyphs are decoded once, though: f keeps its decoded bitmaps, up to 16 MiB of them, and a bitmap of more than 1024 pixels a side draws nothing. f may be used from many goroutines at once; c is for one goroutine at a time.
+It keeps no cache of the painted glyph: an app that draws the same glyph often (a terminal's cells) paints it once onto a [gfx.Surface] and draws that. Bitmap glyphs are decoded once, though: f keeps its decoded bitmaps, up to 16 MiB of them, and a bitmap of more than 1024 pixels a side draws nothing. f may be used from many goroutines at once; c is for one goroutine at a time.
 
 <details><summary>Example</summary>
 <p>
 
-Paint a colour glyph \(COLR or an sbix/CBDT bitmap emoji\) into a terminal\-style cell, scaled to fit, with no Face or Renderer: for an app that places its own glyphs.
+Paint a colour glyph (COLR or an sbix/CBDT bitmap emoji) into a terminal\-style cell, scaled to fit, with no Face or Renderer: for an app that places its own glyphs.
 
 ```go
 package main
@@ -436,7 +436,7 @@ true
 </details>
 
 <a name="Font.Family"></a>
-### func \(\*Font\) Family
+### func (\*Font) Family
 
 ```go
 func (f *Font) Family() string
@@ -445,7 +445,7 @@ func (f *Font) Family() string
 Family returns the font's family name.
 
 <a name="Font.Has"></a>
-### func \(\*Font\) Has
+### func (\*Font) Has
 
 ```go
 func (f *Font) Has(r rune) bool
@@ -454,7 +454,7 @@ func (f *Font) Has(r rune) bool
 Has reports whether the font maps r to a glyph.
 
 <a name="Font.IsColor"></a>
-### func \(\*Font\) IsColor
+### func (\*Font) IsColor
 
 ```go
 func (f *Font) IsColor() bool
@@ -463,7 +463,7 @@ func (f *Font) IsColor() bool
 IsColor reports whether the font has colour glyphs.
 
 <a name="Font.IsColorGlyph"></a>
-### func \(\*Font\) IsColorGlyph
+### func (\*Font) IsColorGlyph
 
 ```go
 func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool
@@ -472,7 +472,7 @@ func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool
 IsColorGlyph reports whether glyph id has a colour description: a COLR version 0 or 1 paint, or an sbix or CBDT bitmap. Such glyphs are drawn with [Font.DrawColorGlyph](<#Font.DrawColorGlyph>); others are plain outlines.
 
 <a name="Font.Sfnt"></a>
-### func \(\*Font\) Sfnt
+### func (\*Font) Sfnt
 
 ```go
 func (f *Font) Sfnt() *sfnt.Font
@@ -501,7 +501,7 @@ type Glyph struct {
 <a name="GlyphDrawer"></a>
 ## type GlyphDrawer
 
-GlyphDrawer is implemented by canvases that draw text as text rather than as pixels, such as a PDF or SVG writer, so it stays sharp, searchable and copyable. The Renderer offers each run to DrawGlyphs before rasterizing it; returning false \(a colour font, a transform the canvas cannot express\) falls back to the usual drawing.
+GlyphDrawer is implemented by canvases that draw text as text rather than as pixels, such as a PDF or SVG writer, so it stays sharp, searchable and copyable. The Renderer offers each run to DrawGlyphs before rasterizing it; returning false (a colour font, a transform the canvas cannot express) falls back to the usual drawing.
 
 ```go
 type GlyphDrawer interface {
@@ -515,7 +515,7 @@ type GlyphDrawer interface {
 <a name="Inline"></a>
 ## type Inline
 
-Inline is the size of a box laid out inside rich text \(Style.Inline\). The zero Inline is an empty box on the baseline.
+Inline is the size of a box laid out inside rich text (Style.Inline). The zero Inline is an empty box on the baseline.
 
 ```go
 type Inline struct {
@@ -552,7 +552,7 @@ type Layout struct {
 ```
 
 <a name="Layout.Caret"></a>
-### func \(\*Layout\) Caret
+### func (\*Layout) Caret
 
 ```go
 func (l *Layout) Caret(i int) (x, top, bottom float64)
@@ -561,25 +561,25 @@ func (l *Layout) Caret(i int) (x, top, bottom float64)
 Caret returns the position of a text cursor before byte offset i of Layout.Text: x, and the top and bottom of the line, relative to the layout's top left.
 
 <a name="Layout.Index"></a>
-### func \(\*Layout\) Index
+### func (\*Layout) Index
 
 ```go
 func (l *Layout) Index(x, y float64) int
 ```
 
-Index returns the byte offset of the caret position nearest to the point \(x, y\), relative to the layout's top left.
+Index returns the byte offset of the caret position nearest to the point (x, y), relative to the layout's top left.
 
 <a name="Layout.LineCarets"></a>
-### func \(\*Layout\) LineCarets
+### func (\*Layout) LineCarets
 
 ```go
 func (l *Layout) LineCarets(k int) []float64
 ```
 
-LineCarets returns the caret position, relative to the layout's left edge, before each byte offset of line k's visible text: element i is for offset Lines\[k\].Start\+i, through the end of the text before the line break. Offsets inside a grapheme cluster are NaN. It is one pass over the line, for callers that need many positions \(accessibility\).
+LineCarets returns the caret position, relative to the layout's left edge, before each byte offset of line k's visible text: element i is for offset Lines[k].Start\+i, through the end of the text before the line break. Offsets inside a grapheme cluster are NaN. It is one pass over the line, for callers that need many positions (accessibility).
 
 <a name="Layout.LineEnd"></a>
-### func \(\*Layout\) LineEnd
+### func (\*Layout) LineEnd
 
 ```go
 func (l *Layout) LineEnd(k int) int
@@ -623,7 +623,7 @@ type Metrics struct {
 ```
 
 <a name="Metrics.LineHeight"></a>
-### func \(Metrics\) LineHeight
+### func (Metrics) LineHeight
 
 ```go
 func (m Metrics) LineHeight() float64
@@ -696,7 +696,7 @@ func NewRenderer() *Renderer
 NewRenderer returns a Renderer with an empty cache.
 
 <a name="Renderer.CacheSize"></a>
-### func \(\*Renderer\) CacheSize
+### func (\*Renderer) CacheSize
 
 ```go
 func (r *Renderer) CacheSize() (glyphs, bytes int)
@@ -705,40 +705,40 @@ func (r *Renderer) CacheSize() (glyphs, bytes int)
 CacheSize returns the number of cached glyphs and their bytes.
 
 <a name="Renderer.DrawLayout"></a>
-### func \(\*Renderer\) DrawLayout
+### func (\*Renderer) DrawLayout
 
 ```go
 func (r *Renderer) DrawLayout(c gfx.Canvas, l *Layout, x, y float64, paint gfx.Paint)
 ```
 
-DrawLayout draws l with its top left corner at \(x, y\).
+DrawLayout draws l with its top left corner at (x, y).
 
 <a name="Renderer.DrawRich"></a>
-### func \(\*Renderer\) DrawRich
+### func (\*Renderer) DrawRich
 
 ```go
 func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint)
 ```
 
-DrawRich draws a rich layout with its top left at \(x, y\): span backgrounds, then the text, then underlines and strikethroughs. Spans without a colour use paint. Backgrounds and lines of superscript and subscript spans follow the raised or lowered text.
+DrawRich draws a rich layout with its top left at (x, y): span backgrounds, then the text, then underlines and strikethroughs. Spans without a colour use paint. Backgrounds and lines of superscript and subscript spans follow the raised or lowered text.
 
 <a name="Renderer.DrawRun"></a>
-### func \(\*Renderer\) DrawRun
+### func (\*Renderer) DrawRun
 
 ```go
 func (r *Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)
 ```
 
-DrawRun draws a shaped run with its pen starting at \(x, y\) on the baseline.
+DrawRun draws a shaped run with its pen starting at (x, y) on the baseline.
 
 <a name="Renderer.DrawString"></a>
-### func \(\*Renderer\) DrawString
+### func (\*Renderer) DrawString
 
 ```go
 func (r *Renderer) DrawString(c gfx.Canvas, f *Face, s string, x, y float64, paint gfx.Paint)
 ```
 
-DrawString lays s out on one line with f and draws it with the start of its baseline at \(x, y\).
+DrawString lays s out on one line with f and draws it with the start of its baseline at (x, y).
 
 <a name="RichLayout"></a>
 ## type RichLayout
@@ -764,7 +764,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout
 LayoutRich lays out spans as one text: shaped run by run in each span's face, wrapped at o.MaxWidth across span edges, with lines as tall as their tallest face or inline box. Truncate is ignored.
 
 <a name="RichLayout.InlineRect"></a>
-### func \(\*RichLayout\) InlineRect
+### func (\*RichLayout) InlineRect
 
 ```go
 func (l *RichLayout) InlineRect(k int) (r gfx.Rect, ok bool)
@@ -773,16 +773,16 @@ func (l *RichLayout) InlineRect(k int) (r gfx.Rect, ok bool)
 InlineRect returns where span k's box is, relative to the layout's top left, when span k has a Style.Inline; ok is false otherwise. The box is laid out on one line; DrawRich leaves it for the caller to fill.
 
 <a name="RichLayout.SpanAt"></a>
-### func \(\*RichLayout\) SpanAt
+### func (\*RichLayout) SpanAt
 
 ```go
 func (l *RichLayout) SpanAt(x, y float64) int
 ```
 
-SpanAt returns the index of the span drawn at \(x, y\), relative to the layout's top left, or \-1 where there is no text \(between lines, past the end of a line\).
+SpanAt returns the index of the span drawn at (x, y), relative to the layout's top left, or \-1 where there is no text (between lines, past the end of a line).
 
 <a name="RichLayout.SpanOf"></a>
-### func \(\*RichLayout\) SpanOf
+### func (\*RichLayout) SpanOf
 
 ```go
 func (l *RichLayout) SpanOf(i int) int
@@ -791,18 +791,18 @@ func (l *RichLayout) SpanOf(i int) int
 SpanOf returns the index of the span holding byte offset i of Text, or \-1 if there is none.
 
 <a name="RichLayout.SpanStart"></a>
-### func \(\*RichLayout\) SpanStart
+### func (\*RichLayout) SpanStart
 
 ```go
 func (l *RichLayout) SpanStart(k int) int
 ```
 
-SpanStart returns the byte offset in Text where span k starts. A span with a Style.Inline covers len\(ObjectReplacement\) bytes there. k must be in range \[0, number of spans\); SpanStart panics otherwise.
+SpanStart returns the byte offset in Text where span k starts. A span with a Style.Inline covers len(ObjectReplacement) bytes there. k must be in range [0, number of spans); SpanStart panics otherwise.
 
 <a name="Run"></a>
 ## type Run
 
-Run is a shaped stretch of text in one direction. Glyphs are in visual \(left to right\) order.
+Run is a shaped stretch of text in one direction. Glyphs are in visual (left to right) order.
 
 ```go
 type Run struct {

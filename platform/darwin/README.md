@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radui-go/platform/darwin"
 ```
 
-Package darwin is the macOS layer under package window: an Objective\-C runtime bridge built on radlib\-go/sys/ffi \(no cgo\), plus the few C APIs the window backend needs \(IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input\). Apps use package window instead.
+Package darwin is the macOS layer under package window: an Objective\-C runtime bridge built on radlib\-go/sys/ffi (no cgo), plus the few C APIs the window backend needs (IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input). Apps use package window instead.
 
 ### When to use it
 
@@ -28,13 +28,13 @@ fmt.Println(info.Send("operatingSystemVersionString").GoString())
 
 AppKit objects may be used only from the main thread, the goroutine that called window.NewApp. Once Load has succeeded, Class and Sel may be called from any goroutine.
 
-Nothing here calls back from C into Go, which radlib\-go/sys/ffi does not support. The window backend is built around that: it pulls events with \-\[NSApplication nextEventMatchingMask:...\], polls window state, and routes button and menu actions to an NSMutableArray it inspects.
+Nothing here calls back from C into Go, which radlib\-go/sys/ffi does not support. The window backend is built around that: it pulls events with \-[NSApplication nextEventMatchingMask:...], polls window state, and routes button and menu actions to an NSMutableArray it inspects.
 
-Where AppKit insists on calling an object \(input methods, drag and drop\), DefineClass makes a class whose methods are all radlib\-go's ffi.Stub: SetReply sets what each selector answers, and Recorded returns the calls that asked to be recorded, once control is back in Go. Call.Arg and ID.Text read their arguments. Objects a reply retains or copies \(Reply.Retain, Reply.Copy\) must be released after reading.
+Where AppKit insists on calling an object (input methods, drag and drop), DefineClass makes a class whose methods are all radlib\-go's ffi.Stub: SetReply sets what each selector answers, and Recorded returns the calls that asked to be recorded, once control is back in Go. Call.Arg and ID.Text read their arguments. Objects a reply retains or copies (Reply.Retain, Reply.Copy) must be released after reading.
 
 ### Status
 
-Experimental: this is the macOS side of package window. The live tests passed on macOS 27 \(arm64, and amd64 under Rosetta\) on 2026\-12\-08, but changes since then have only been compiled for macOS, not run. Package a11y's NSAccessibility adapter uses this package and has been tested in\-process only, never with VoiceOver.
+Experimental: this is the macOS side of package window. The live tests passed on macOS 27 (arm64, and amd64 under Rosetta) on 2026\-12\-08, but changes since then have only been compiled for macOS, not run. Package a11y's NSAccessibility adapter uses this package and has been tested in\-process only, never with VoiceOver.
 
 <details><summary>Example</summary>
 <p>

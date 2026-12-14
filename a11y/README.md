@@ -8,13 +8,13 @@ import "git.radon.win/radon/radui-go/a11y"
 
 Package a11y describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT\-SPI over D\-Bus on Linux, NSAccessibility on macOS. Elsewhere Open returns ErrUnsupported.
 
-The toolkit describes each window as a Tree of Nodes and hands a new tree to the Adapter whenever it changes. The adapter answers the assistive technology's questions from the latest tree on its own goroutine, sends events for what changed between trees, and passes the assistive technology's requests \(press this button, move the caret\) back through a callback, which runs on the adapter's goroutine: forward them to the UI goroutine \(with window.App.Post, say\).
+The toolkit describes each window as a Tree of Nodes and hands a new tree to the Adapter whenever it changes. The adapter answers the assistive technology's questions from the latest tree on its own goroutine, sends events for what changed between trees, and passes the assistive technology's requests (press this button, move the caret) back through a callback, which runs on the adapter's goroutine: forward them to the UI goroutine (with window.App.Post, say).
 
-On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread \(the goroutine that called window.NewApp\), and Options.Native must give each window's NSView \(window.Window.Native\). AppKit asks the elements the adapter makes for what they show without calling into Go; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value \(for Accessibility Inspector\). RADUI\_A11Y is read when Open runs, on Linux and macOS, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window \(VoiceOver's cursor and keyboard navigation reach everything\), text has no per\-line or per\-character geometry, and assistive technologies cannot set values, text or focus directly; they press, increment and decrement. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command \(VO\-\\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. The disclosure command is untested on a Mac with VoiceOver \(issue \#9\).
+On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux and macOS, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), text has no per\-line or per\-character geometry, and assistive technologies cannot set values, text or focus directly; they press, increment and decrement. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. The disclosure command is untested on a Mac with VoiceOver (issue \#9).
 
 ### Opening and the context
 
-Open\(ctx, opt\) bounds only the opening with ctx, not the Adapter's life. On Linux, opening dials the session bus, asks it for the accessibility bus \(which the desktop may take seconds to start\), dials that and registers the application; on macOS it only loads the Objective\-C runtime. If ctx is done before Open finishes, Open stops waiting, undoes what it did \(unregisters and closes the connections it made\) and returns an error wrapping ctx.Err\(\), so errors.Is\(err, context.Canceled\) or errors.Is\(err, context.DeadlineExceeded\) holds; that error never wraps ErrUnsupported, which keeps meaning "no service here". A ctx already done makes every platform's Open return that error at once, before doing anything. Once Open has returned an Adapter, ctx no longer matters: cancelling it later does not close the Adapter, which lives until Close.
+Open(ctx, opt) bounds only the opening with ctx, not the Adapter's life. On Linux, opening dials the session bus, asks it for the accessibility bus (which the desktop may take seconds to start), dials that and registers the application; on macOS it only loads the Objective\-C runtime. If ctx is done before Open finishes, Open stops waiting, undoes what it did (unregisters and closes the connections it made) and returns an error wrapping ctx.Err(), so errors.Is(err, context.Canceled) or errors.Is(err, context.DeadlineExceeded) holds; that error never wraps ErrUnsupported, which keeps meaning "no service here". A ctx already done makes every platform's Open return that error at once, before doing anything. Once Open has returned an Adapter, ctx no longer matters: cancelling it later does not close the Adapter, which lives until Close.
 
 ### When to use it
 
@@ -39,12 +39,12 @@ ad.Update(1, &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{
 }})
 ```
 
-Bounds and other geometry are logical pixels in the window's content area. Window numbers \(win\) are the app's own: any uint32 that names one window for the adapter's lifetime.
+Bounds and other geometry are logical pixels in the window's content area. Window numbers (win) are the app's own: any uint32 that names one window for the adapter's lifetime.
 
 <details><summary>Example</summary>
 <p>
 
-Custom drawing code \(not widget, which does this for you\) describes its window as a Tree of Nodes and hands each new version to the adapter; screen readers query it over AT\-SPI.
+Custom drawing code (not widget, which does this for you) describes its window as a Tree of Nodes and hands each new version to the adapter; screen readers query it over AT\-SPI.
 
 ```go
 package main
@@ -85,14 +85,14 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Open\(ctx context.Context, opt \*Options\) \(\*Adapter, error\)](<#Open>)
+- [func Open(ctx context.Context, opt \*Options) (\*Adapter, error)](<#Open>)
 - [type Action](<#Action>)
-  - [func \(a Action\) String\(\) string](<#Action.String>)
+  - [func (a Action) String() string](<#Action.String>)
 - [type Adapter](<#Adapter>)
-  - [func \(a \*Adapter\) Active\(\) bool](<#Adapter.Active>)
-  - [func \(a \*Adapter\) Close\(\)](<#Adapter.Close>)
-  - [func \(a \*Adapter\) Remove\(win uint32\)](<#Adapter.Remove>)
-  - [func \(a \*Adapter\) Update\(win uint32, t \*Tree\)](<#Adapter.Update>)
+  - [func (a \*Adapter) Active() bool](<#Adapter.Active>)
+  - [func (a \*Adapter) Close()](<#Adapter.Close>)
+  - [func (a \*Adapter) Remove(win uint32)](<#Adapter.Remove>)
+  - [func (a \*Adapter) Update(win uint32, t \*Tree)](<#Adapter.Update>)
 - [type Node](<#Node>)
 - [type Options](<#Options>)
 - [type Request](<#Request>)
@@ -122,11 +122,11 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error)
 
 Open connects to the accessibility bus and registers the application.
 
-It fails with an error wrapping ErrUnsupported \(test with errors.Is\) when there is no D\-Bus session bus, no AT\-SPI bus address, an AT\-SPI bus run by another user \(or whose user can't be read\), or the registry refuses the application; the text after it says which. Carry on without accessibility then. Open may take a while as the desktop starts the accessibility service, and may run on any goroutine.
+It fails with an error wrapping ErrUnsupported (test with errors.Is) when there is no D\-Bus session bus, no AT\-SPI bus address, an AT\-SPI bus run by another user (or whose user can't be read), or the registry refuses the application; the text after it says which. Carry on without accessibility then. Open may take a while as the desktop starts the accessibility service, and may run on any goroutine.
 
-ctx bounds the opening only \(see "Opening and the context" in the package doc\). When ctx is done before Open finishes, Open stops waiting on the bus, unregisters the application if the registry had already taken it, closes the connections it opened \(their reader goroutines end before Open returns, and a bus dial under way is interrupted\) and returns an error wrapping ctx.Err\(\) and not ErrUnsupported; nothing Open started outlives it, except that radlib's watch on ctx during a dial may finish a moment later. Cancelling ctx after Open returned has no effect.
+ctx bounds the opening only (see "Opening and the context" in the package doc). When ctx is done before Open finishes, Open stops waiting on the bus, unregisters the application if the registry had already taken it, closes the connections it opened (their reader goroutines end before Open returns, and a bus dial under way is interrupted) and returns an error wrapping ctx.Err() and not ErrUnsupported; nothing Open started outlives it, except that radlib's watch on ctx during a dial may finish a moment later. Cancelling ctx after Open returned has no effect.
 
-The adapter runs its own goroutines until Close, one reading each bus. Callbacks in opt run on them: OnRequest on the accessibility bus's reader, OnActive on that one or on the session bus's reader, so OnActive may run at the same time as OnRequest. A nil opt means the zero Options; \*opt is copied, and its zero fields mean the defaults listed in Options. The environment variable RADUI\_A11Y forces Active on \(see the package doc\).
+The adapter runs its own goroutines until Close, one reading each bus. Callbacks in opt run on them: OnRequest on the accessibility bus's reader, OnActive on that one or on the session bus's reader, so OnActive may run at the same time as OnRequest. A nil opt means the zero Options; \*opt is copied, and its zero fields mean the defaults listed in Options. The environment variable RADUI\_A11Y forces Active on (see the package doc).
 
 <a name="Action"></a>
 ## type Action
@@ -152,7 +152,7 @@ const (
 ```
 
 <a name="Action.String"></a>
-### func \(Action\) String
+### func (Action) String
 
 ```go
 func (a Action) String() string
@@ -172,7 +172,7 @@ type Adapter struct {
 ```
 
 <a name="Adapter.Active"></a>
-### func \(\*Adapter\) Active
+### func (\*Adapter) Active
 
 ```go
 func (a *Adapter) Active() bool
@@ -181,25 +181,25 @@ func (a *Adapter) Active() bool
 Active reports whether assistive technologies are listening, so that building trees is worth it.
 
 <a name="Adapter.Close"></a>
-### func \(\*Adapter\) Close
+### func (\*Adapter) Close
 
 ```go
 func (a *Adapter) Close()
 ```
 
-Close unregisters the application and closes its bus connections. Only the first call does anything; later and concurrent calls return once it is done. Do not call it from OnRequest or OnActive, which run on the bus goroutine that Close waits for, and do not block those callbacks waiting for the goroutine that calls Close \(see Options.OnRequest\). Do not use the adapter afterwards.
+Close unregisters the application and closes its bus connections. Only the first call does anything; later and concurrent calls return once it is done. Do not call it from OnRequest or OnActive, which run on the bus goroutine that Close waits for, and do not block those callbacks waiting for the goroutine that calls Close (see Options.OnRequest). Do not use the adapter afterwards.
 
 <a name="Adapter.Remove"></a>
-### func \(\*Adapter\) Remove
+### func (\*Adapter) Remove
 
 ```go
 func (a *Adapter) Remove(win uint32)
 ```
 
-Remove forgets window win and, while assistive technologies listen, tells them the window is gone. A win that is not known is ignored. Do not call it from OnRequest or OnActive: this adapter tolerates that, but others wait in Remove for a running callback, so portable apps must not \(see Options.OnRequest\).
+Remove forgets window win and, while assistive technologies listen, tells them the window is gone. A win that is not known is ignored. Do not call it from OnRequest or OnActive: this adapter tolerates that, but others wait in Remove for a running callback, so portable apps must not (see Options.OnRequest).
 
 <a name="Adapter.Update"></a>
-### func \(\*Adapter\) Update
+### func (\*Adapter) Update
 
 ```go
 func (a *Adapter) Update(win uint32, t *Tree)
@@ -466,7 +466,7 @@ type TextLine struct {
 
 Tree is one window's interface. Nodes holds every node by ID; Root is the window's node.
 
-The adapter keeps a Tree given to Update and reads it from its own goroutine, so a tree must not change once handed over: build a new one \(reusing unchanged \*Nodes\) for the next update.
+The adapter keeps a Tree given to Update and reads it from its own goroutine, so a tree must not change once handed over: build a new one (reusing unchanged \*Nodes) for the next update.
 
 ```go
 type Tree struct {

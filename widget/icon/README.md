@@ -16,19 +16,19 @@ Pass an icon to a button, a menu item or a toolbar:
 b := widget.NewIconButton(icon.Search, "Search", find)
 ```
 
-The icons are drawn as vector strokes on a 24\-unit grid with 2\-unit round lines, so they stay sharp at any size and scale and take the colour the widget asks for \(the text colour, or the accent text on a hovered menu item\).
+The icons are drawn as vector strokes on a 24\-unit grid with 2\-unit round lines, so they stay sharp at any size and scale and take the colour the widget asks for (the text colour, or the accent text on a hovered menu item).
 
-Every icon is just a widget.Icon, a function, so an app mixes these with its own drawings, bitmaps \(widget.ImageIcon\) or recoloured versions \(widget.TintIcon\) on an equal footing. Lookup finds an icon by its name, for toolbars configured from a settings file.
+Every icon is just a widget.Icon, a function, so an app mixes these with its own drawings, bitmaps (widget.ImageIcon) or recoloured versions (widget.TintIcon) on an equal footing. Lookup finds an icon by its name, for toolbars configured from a settings file.
 
-In a right\-to\-left layout \(widget.Base.SetDirection\) the icons that point along the reading direction are mirrored: Back, Forward, Undo and Redo \(see widget.DirectionalIcon\). All others, ChevronLeft and ChevronRight included, are drawn the same in both directions.
+In a right\-to\-left layout (widget.Base.SetDirection) the icons that point along the reading direction are mirrored: Back, Forward, Undo and Redo (see widget.DirectionalIcon). All others, ChevronLeft and ChevronRight included, are drawn the same in both directions.
 
 Icons are drawn, not bitmaps, so there is nothing to load and nothing to free. They do not cover every need: for a brand logo or a file\-type picture use widget.ImageIcon.
 
 ## Index
 
 - [Variables](<#variables>)
-- [func Lookup\(name string\) \(widget.Icon, bool\)](<#Lookup>)
-- [func Names\(\) \[\]string](<#Names>)
+- [func Lookup(name string) (widget.Icon, bool)](<#Lookup>)
+- [func Names() []string](<#Names>)
 
 
 ## Variables
@@ -81,7 +81,7 @@ var (
 )
 ```
 
-<a name="Back"></a>Icons that point along the reading direction: mirrored in a right\-to\-left layout \(see widget.DirectionalIcon\). ChevronLeft and ChevronRight always point the way they say.
+<a name="Back"></a>Icons that point along the reading direction: mirrored in a right\-to\-left layout (see widget.DirectionalIcon). ChevronLeft and ChevronRight always point the way they say.
 
 ```go
 var (

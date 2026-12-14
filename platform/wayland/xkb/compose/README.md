@@ -6,15 +6,15 @@
 import "git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
 ```
 
-Package compose reads X11 Compose tables \(the files behind dead keys and the Compose key\) and runs the key sequences through them.
+Package compose reads X11 Compose tables (the files behind dead keys and the Compose key) and runs the key sequences through them.
 
 ### When to use it
 
-Apps should not import this package: package window already applies compose sequences to the text it delivers \(TextEvent\) on Wayland. Use it when working on that backend, or when a tool turns raw keysyms into text itself. Wayland sends no composed text, so this is done in the client. It handles plain sequences \(\<Multi\_key\> \<o\> \<c\> : "©"\); lines with modifiers or other qualifiers are skipped. It does not choose keyboard layouts or input methods \(package xkb gives the keysyms\).
+Apps should not import this package: package window already applies compose sequences to the text it delivers (TextEvent) on Wayland. Use it when working on that backend, or when a tool turns raw keysyms into text itself. Wayland sends no composed text, so this is done in the client. It handles plain sequences (\<Multi\_key\> \<o\> \<c\> : "©"); lines with modifiers or other qualifiers are skipped. It does not choose keyboard layouts or input methods (package xkb gives the keysyms).
 
 ### Quick start
 
-Load the user's table once, make a State per keyboard, and feed it the keysym of every key press that is not a modifier \(Example has a runnable version\):
+Load the user's table once, make a State per keyboard, and feed it the keysym of every key press that is not a modifier (Example has a runnable version):
 
 ```
 t, err := compose.Load()
@@ -37,7 +37,7 @@ A Table is not changed by Feed and may be shared once loaded; a State is for one
 <details><summary>Example</summary>
 <p>
 
-Feed every key press's keysym through a State; send text only when a sequence is Composed, and swallow keys while Composing. Load reads the user's real tables \(XCOMPOSEFILE, \~/.XCompose, the locale's file\).
+Feed every key press's keysym through a State; send text only when a sequence is Composed, and swallow keys while Composing. Load reads the user's real tables (XCOMPOSEFILE, \~/.XCompose, the locale's file).
 
 ```go
 package main
@@ -87,16 +87,16 @@ x: handle as usual
 
 ## Index
 
-- [func SystemFile\(loc string\) string](<#SystemFile>)
+- [func SystemFile(loc string) string](<#SystemFile>)
 - [type Result](<#Result>)
 - [type State](<#State>)
-  - [func \(s \*State\) Active\(\) bool](<#State.Active>)
-  - [func \(s \*State\) Feed\(sym uint32\) \(Result, string\)](<#State.Feed>)
-  - [func \(s \*State\) Reset\(\)](<#State.Reset>)
+  - [func (s \*State) Active() bool](<#State.Active>)
+  - [func (s \*State) Feed(sym uint32) (Result, string)](<#State.Feed>)
+  - [func (s \*State) Reset()](<#State.Reset>)
 - [type Table](<#Table>)
-  - [func Load\(\) \(\*Table, error\)](<#Load>)
-  - [func \(t \*Table\) NewState\(\) \*State](<#Table.NewState>)
-  - [func \(t \*Table\) Parse\(r io.Reader\) error](<#Table.Parse>)
+  - [func Load() (\*Table, error)](<#Load>)
+  - [func (t \*Table) NewState() \*State](<#Table.NewState>)
+  - [func (t \*Table) Parse(r io.Reader) error](<#Table.Parse>)
 
 
 <a name="SystemFile"></a>
@@ -106,7 +106,7 @@ x: handle as usual
 func SystemFile(loc string) string
 ```
 
-SystemFile finds the system Compose file for a locale through compose.dir, falling back to the UTF\-8 English table. It looks in /usr/share/X11/locale and uses the locale's UTF\-8 table whatever the encoding in loc says \("de\_DE.ISO\-8859\-1" finds de\_DE.UTF\-8\). It returns "" when no table exists.
+SystemFile finds the system Compose file for a locale through compose.dir, falling back to the UTF\-8 English table. It looks in /usr/share/X11/locale and uses the locale's UTF\-8 table whatever the encoding in loc says ("de\_DE.ISO\-8859\-1" finds de\_DE.UTF\-8). It returns "" when no table exists.
 
 <a name="Result"></a>
 ## type Result
@@ -140,7 +140,7 @@ type State struct {
 ```
 
 <a name="State.Active"></a>
-### func \(\*State\) Active
+### func (\*State) Active
 
 ```go
 func (s *State) Active() bool
@@ -149,13 +149,13 @@ func (s *State) Active() bool
 Active reports whether a sequence is under way.
 
 <a name="State.Feed"></a>
-### func \(\*State\) Feed
+### func (\*State) Feed
 
 ```go
 func (s *State) Feed(sym uint32) (Result, string)
 ```
 
-Feed takes the keysym of a key press \(not a modifier\) and says what it did: Ignored \(no sequence under way and the key starts none\), Composing \(inside a sequence: swallow the key\), Composed \(the sequence ended: the returned string is its text\) or Cancelled \(the key does not continue the sequence, which is dropped: swallow the key\). The text is empty unless Composed. A nil State ignores every key.
+Feed takes the keysym of a key press (not a modifier) and says what it did: Ignored (no sequence under way and the key starts none), Composing (inside a sequence: swallow the key), Composed (the sequence ended: the returned string is its text) or Cancelled (the key does not continue the sequence, which is dropped: swallow the key). The text is empty unless Composed. A nil State ignores every key.
 
 <details><summary>Example (Cancel)</summary>
 <p>
@@ -203,7 +203,7 @@ quotedbl: composed "ä"
 </details>
 
 <a name="State.Reset"></a>
-### func \(\*State\) Reset
+### func (\*State) Reset
 
 ```go
 func (s *State) Reset()
@@ -229,10 +229,10 @@ type Table struct {
 func Load() (*Table, error)
 ```
 
-Load reads the user's Compose file the way X11 and xkbcommon look for it: $XCOMPOSEFILE, \~/.XCompose, $XDG\_CONFIG\_HOME/XCompose, else the system table for the locale. The first existing file is used, with its include lines \(a missing include is skipped\). It returns an error when there is no system table for the locale, or when the file cannot be read; in the second case the Table holds what was read before the error. Run it once at start: it reads files.
+Load reads the user's Compose file the way X11 and xkbcommon look for it: \\$XCOMPOSEFILE, \~/.XCompose, \\$XDG\_CONFIG\_HOME/XCompose, else the system table for the locale. The first existing file is used, with its include lines (a missing include is skipped). It returns an error when there is no system table for the locale, or when the file cannot be read; in the second case the Table holds what was read before the error. Run it once at start: it reads files.
 
 <a name="Table.NewState"></a>
-### func \(\*Table\) NewState
+### func (\*Table) NewState
 
 ```go
 func (t *Table) NewState() *State
@@ -241,12 +241,12 @@ func (t *Table) NewState() *State
 NewState starts with no sequence under way.
 
 <a name="Table.Parse"></a>
-### func \(\*Table\) Parse
+### func (\*Table) Parse
 
 ```go
 func (t *Table) Parse(r io.Reader) error
 ```
 
-Parse adds the sequences in r to the table, in the syntax of X11 Compose files \(\<key\> \<key\> : "text"\). Later lines replace earlier ones for the same sequence. Lines it does not understand are skipped, not errors. include lines are followed, with %H, %L and %S expanded \(a relative path is opened relative to the working directory\) and a missing include ignored. The error is the read error of r, or a line over 1 MiB.
+Parse adds the sequences in r to the table, in the syntax of X11 Compose files (\<key\> \<key\> : "text"). Later lines replace earlier ones for the same sequence. Lines it does not understand are skipped, not errors. include lines are followed, with %H, %L and %S expanded (a relative path is opened relative to the working directory) and a missing include ignored. The error is the read error of r, or a line over 1 MiB.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

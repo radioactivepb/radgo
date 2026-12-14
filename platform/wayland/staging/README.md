@@ -8,7 +8,7 @@ import "git.radon.win/radon/radui-go/platform/wayland/staging"
 
 Package staging has Wayland bindings for protocols that are still settling: xdg\-activation\-v1, xdg\-toplevel\-icon\-v1, ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
 
-The bindings are written by hand on the exported raw layer of package wayland \(Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString\), so they show how to bind a protocol that package has no bindings for. Objects made by a request take their parent's version, and destroying one drops the events the compositor sent before it saw the request.
+The bindings are written by hand on the exported raw layer of package wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so they show how to bind a protocol that package has no bindings for. Objects made by a request take their parent's version, and destroying one drops the events the compositor sent before it saw the request.
 
 ### Quick start
 
@@ -41,59 +41,59 @@ Experimental: the messages are checked byte for byte in tests against the protoc
 
 - [Constants](<#constants>)
 - [type Activation](<#Activation>)
-  - [func \(a \*Activation\) Activate\(token string, s \*wayland.Surface\) error](<#Activation.Activate>)
-  - [func \(a \*Activation\) Destroy\(\) error](<#Activation.Destroy>)
-  - [func \(\*Activation\) Dispatch\(uint16, \*wayland.Decoder\) error](<#Activation.Dispatch>)
-  - [func \(a \*Activation\) GetActivationToken\(\) \(\*ActivationToken, error\)](<#Activation.GetActivationToken>)
+  - [func (a \*Activation) Activate(token string, s \*wayland.Surface) error](<#Activation.Activate>)
+  - [func (a \*Activation) Destroy() error](<#Activation.Destroy>)
+  - [func (\*Activation) Dispatch(uint16, \*wayland.Decoder) error](<#Activation.Dispatch>)
+  - [func (a \*Activation) GetActivationToken() (\*ActivationToken, error)](<#Activation.GetActivationToken>)
 - [type ActivationToken](<#ActivationToken>)
-  - [func \(t \*ActivationToken\) Commit\(\) error](<#ActivationToken.Commit>)
-  - [func \(t \*ActivationToken\) Destroy\(\) error](<#ActivationToken.Destroy>)
-  - [func \(t \*ActivationToken\) Dispatch\(op uint16, m \*wayland.Decoder\) error](<#ActivationToken.Dispatch>)
-  - [func \(t \*ActivationToken\) SetAppID\(appID string\) error](<#ActivationToken.SetAppID>)
-  - [func \(t \*ActivationToken\) SetSerial\(serial uint32, seat \*wayland.Seat\) error](<#ActivationToken.SetSerial>)
-  - [func \(t \*ActivationToken\) SetSurface\(s \*wayland.Surface\) error](<#ActivationToken.SetSurface>)
+  - [func (t \*ActivationToken) Commit() error](<#ActivationToken.Commit>)
+  - [func (t \*ActivationToken) Destroy() error](<#ActivationToken.Destroy>)
+  - [func (t \*ActivationToken) Dispatch(op uint16, m \*wayland.Decoder) error](<#ActivationToken.Dispatch>)
+  - [func (t \*ActivationToken) SetAppID(appID string) error](<#ActivationToken.SetAppID>)
+  - [func (t \*ActivationToken) SetSerial(serial uint32, seat \*wayland.Seat) error](<#ActivationToken.SetSerial>)
+  - [func (t \*ActivationToken) SetSurface(s \*wayland.Surface) error](<#ActivationToken.SetSurface>)
 - [type BackgroundEffect](<#BackgroundEffect>)
-  - [func \(b \*BackgroundEffect\) Destroy\(\) error](<#BackgroundEffect.Destroy>)
-  - [func \(\*BackgroundEffect\) Dispatch\(uint16, \*wayland.Decoder\) error](<#BackgroundEffect.Dispatch>)
-  - [func \(b \*BackgroundEffect\) SetBlurRegion\(r \*wayland.Region\) error](<#BackgroundEffect.SetBlurRegion>)
+  - [func (b \*BackgroundEffect) Destroy() error](<#BackgroundEffect.Destroy>)
+  - [func (\*BackgroundEffect) Dispatch(uint16, \*wayland.Decoder) error](<#BackgroundEffect.Dispatch>)
+  - [func (b \*BackgroundEffect) SetBlurRegion(r \*wayland.Region) error](<#BackgroundEffect.SetBlurRegion>)
 - [type BackgroundEffectManager](<#BackgroundEffectManager>)
-  - [func \(m \*BackgroundEffectManager\) Destroy\(\) error](<#BackgroundEffectManager.Destroy>)
-  - [func \(m \*BackgroundEffectManager\) Dispatch\(op uint16, d \*wayland.Decoder\) error](<#BackgroundEffectManager.Dispatch>)
-  - [func \(m \*BackgroundEffectManager\) GetBackgroundEffect\(s \*wayland.Surface\) \(\*BackgroundEffect, error\)](<#BackgroundEffectManager.GetBackgroundEffect>)
+  - [func (m \*BackgroundEffectManager) Destroy() error](<#BackgroundEffectManager.Destroy>)
+  - [func (m \*BackgroundEffectManager) Dispatch(op uint16, d \*wayland.Decoder) error](<#BackgroundEffectManager.Dispatch>)
+  - [func (m \*BackgroundEffectManager) GetBackgroundEffect(s \*wayland.Surface) (\*BackgroundEffect, error)](<#BackgroundEffectManager.GetBackgroundEffect>)
 - [type KWinBlur](<#KWinBlur>)
-  - [func \(k \*KWinBlur\) Commit\(\) error](<#KWinBlur.Commit>)
-  - [func \(\*KWinBlur\) Dispatch\(uint16, \*wayland.Decoder\) error](<#KWinBlur.Dispatch>)
-  - [func \(k \*KWinBlur\) Release\(\) error](<#KWinBlur.Release>)
-  - [func \(k \*KWinBlur\) SetRegion\(r \*wayland.Region\) error](<#KWinBlur.SetRegion>)
+  - [func (k \*KWinBlur) Commit() error](<#KWinBlur.Commit>)
+  - [func (\*KWinBlur) Dispatch(uint16, \*wayland.Decoder) error](<#KWinBlur.Dispatch>)
+  - [func (k \*KWinBlur) Release() error](<#KWinBlur.Release>)
+  - [func (k \*KWinBlur) SetRegion(r \*wayland.Region) error](<#KWinBlur.SetRegion>)
 - [type KWinBlurManager](<#KWinBlurManager>)
-  - [func \(m \*KWinBlurManager\) Create\(s \*wayland.Surface\) \(\*KWinBlur, error\)](<#KWinBlurManager.Create>)
-  - [func \(\*KWinBlurManager\) Dispatch\(uint16, \*wayland.Decoder\) error](<#KWinBlurManager.Dispatch>)
-  - [func \(m \*KWinBlurManager\) Unset\(s \*wayland.Surface\) error](<#KWinBlurManager.Unset>)
+  - [func (m \*KWinBlurManager) Create(s \*wayland.Surface) (\*KWinBlur, error)](<#KWinBlurManager.Create>)
+  - [func (\*KWinBlurManager) Dispatch(uint16, \*wayland.Decoder) error](<#KWinBlurManager.Dispatch>)
+  - [func (m \*KWinBlurManager) Unset(s \*wayland.Surface) error](<#KWinBlurManager.Unset>)
 - [type Session](<#Session>)
-  - [func \(s \*Session\) AddToplevel\(t \*wayland.Toplevel, name string\) \(\*ToplevelSession, error\)](<#Session.AddToplevel>)
-  - [func \(s \*Session\) Destroy\(\) error](<#Session.Destroy>)
-  - [func \(s \*Session\) Dispatch\(op uint16, m \*wayland.Decoder\) error](<#Session.Dispatch>)
-  - [func \(s \*Session\) Remove\(\) error](<#Session.Remove>)
-  - [func \(s \*Session\) RemoveToplevel\(name string\) error](<#Session.RemoveToplevel>)
-  - [func \(s \*Session\) RestoreToplevel\(t \*wayland.Toplevel, name string\) \(\*ToplevelSession, error\)](<#Session.RestoreToplevel>)
+  - [func (s \*Session) AddToplevel(t \*wayland.Toplevel, name string) (\*ToplevelSession, error)](<#Session.AddToplevel>)
+  - [func (s \*Session) Destroy() error](<#Session.Destroy>)
+  - [func (s \*Session) Dispatch(op uint16, m \*wayland.Decoder) error](<#Session.Dispatch>)
+  - [func (s \*Session) Remove() error](<#Session.Remove>)
+  - [func (s \*Session) RemoveToplevel(name string) error](<#Session.RemoveToplevel>)
+  - [func (s \*Session) RestoreToplevel(t \*wayland.Toplevel, name string) (\*ToplevelSession, error)](<#Session.RestoreToplevel>)
 - [type SessionManager](<#SessionManager>)
-  - [func \(m \*SessionManager\) Destroy\(\) error](<#SessionManager.Destroy>)
-  - [func \(\*SessionManager\) Dispatch\(uint16, \*wayland.Decoder\) error](<#SessionManager.Dispatch>)
-  - [func \(m \*SessionManager\) GetSession\(reason uint32, id string\) \(\*Session, error\)](<#SessionManager.GetSession>)
+  - [func (m \*SessionManager) Destroy() error](<#SessionManager.Destroy>)
+  - [func (\*SessionManager) Dispatch(uint16, \*wayland.Decoder) error](<#SessionManager.Dispatch>)
+  - [func (m \*SessionManager) GetSession(reason uint32, id string) (\*Session, error)](<#SessionManager.GetSession>)
 - [type ToplevelIcon](<#ToplevelIcon>)
-  - [func \(i \*ToplevelIcon\) AddBuffer\(b \*wayland.Buffer, scale int32\) error](<#ToplevelIcon.AddBuffer>)
-  - [func \(i \*ToplevelIcon\) Destroy\(\) error](<#ToplevelIcon.Destroy>)
-  - [func \(\*ToplevelIcon\) Dispatch\(uint16, \*wayland.Decoder\) error](<#ToplevelIcon.Dispatch>)
-  - [func \(i \*ToplevelIcon\) SetName\(name string\) error](<#ToplevelIcon.SetName>)
+  - [func (i \*ToplevelIcon) AddBuffer(b \*wayland.Buffer, scale int32) error](<#ToplevelIcon.AddBuffer>)
+  - [func (i \*ToplevelIcon) Destroy() error](<#ToplevelIcon.Destroy>)
+  - [func (\*ToplevelIcon) Dispatch(uint16, \*wayland.Decoder) error](<#ToplevelIcon.Dispatch>)
+  - [func (i \*ToplevelIcon) SetName(name string) error](<#ToplevelIcon.SetName>)
 - [type ToplevelIconManager](<#ToplevelIconManager>)
-  - [func \(m \*ToplevelIconManager\) CreateIcon\(\) \(\*ToplevelIcon, error\)](<#ToplevelIconManager.CreateIcon>)
-  - [func \(m \*ToplevelIconManager\) Destroy\(\) error](<#ToplevelIconManager.Destroy>)
-  - [func \(m \*ToplevelIconManager\) Dispatch\(op uint16, d \*wayland.Decoder\) error](<#ToplevelIconManager.Dispatch>)
-  - [func \(m \*ToplevelIconManager\) SetIcon\(t \*wayland.Toplevel, icon \*ToplevelIcon\) error](<#ToplevelIconManager.SetIcon>)
+  - [func (m \*ToplevelIconManager) CreateIcon() (\*ToplevelIcon, error)](<#ToplevelIconManager.CreateIcon>)
+  - [func (m \*ToplevelIconManager) Destroy() error](<#ToplevelIconManager.Destroy>)
+  - [func (m \*ToplevelIconManager) Dispatch(op uint16, d \*wayland.Decoder) error](<#ToplevelIconManager.Dispatch>)
+  - [func (m \*ToplevelIconManager) SetIcon(t \*wayland.Toplevel, icon \*ToplevelIcon) error](<#ToplevelIconManager.SetIcon>)
 - [type ToplevelSession](<#ToplevelSession>)
-  - [func \(t \*ToplevelSession\) Destroy\(\) error](<#ToplevelSession.Destroy>)
-  - [func \(t \*ToplevelSession\) Dispatch\(op uint16, m \*wayland.Decoder\) error](<#ToplevelSession.Dispatch>)
-  - [func \(t \*ToplevelSession\) Rename\(name string\) error](<#ToplevelSession.Rename>)
+  - [func (t \*ToplevelSession) Destroy() error](<#ToplevelSession.Destroy>)
+  - [func (t \*ToplevelSession) Dispatch(op uint16, m \*wayland.Decoder) error](<#ToplevelSession.Dispatch>)
+  - [func (t \*ToplevelSession) Rename(name string) error](<#ToplevelSession.Rename>)
 
 
 ## Constants
@@ -117,7 +117,7 @@ const BackgroundEffectBlur = 1
 <a name="Activation"></a>
 ## type Activation
 
-Activation is xdg\_activation\_v1. It passes focus between surfaces with a token: an app asks for a token, hands it to the surface that should get focus \(its own, or another client's through XDG\_ACTIVATION\_TOKEN\), and that surface calls Activate. A token made without an input serial usually can't raise a window; compositors then mark the window as wanting attention instead.
+Activation is xdg\_activation\_v1. It passes focus between surfaces with a token: an app asks for a token, hands it to the surface that should get focus (its own, or another client's through XDG\_ACTIVATION\_TOKEN), and that surface calls Activate. A token made without an input serial usually can't raise a window; compositors then mark the window as wanting attention instead.
 
 ```go
 type Activation struct{ wayland.Proxy }
@@ -126,7 +126,7 @@ type Activation struct{ wayland.Proxy }
 <details><summary>Example</summary>
 <p>
 
-Ask the compositor to draw attention to a surface with xdg\-activation\-v1: a token made without an input serial cannot steal focus, so compositors flag the window \(its taskbar entry lights up\). A real app passes its window's surface instead of a new one.
+Ask the compositor to draw attention to a surface with xdg\-activation\-v1: a token made without an input serial cannot steal focus, so compositors flag the window (its taskbar entry lights up). A real app passes its window's surface instead of a new one.
 
 ```go
 package main
@@ -189,7 +189,7 @@ func main() {
 </details>
 
 <a name="Activation.Activate"></a>
-### func \(\*Activation\) Activate
+### func (\*Activation) Activate
 
 ```go
 func (a *Activation) Activate(token string, s *wayland.Surface) error
@@ -198,7 +198,7 @@ func (a *Activation) Activate(token string, s *wayland.Surface) error
 Activate asks the compositor to give focus to s, with a token from ActivationToken.OnDone or from XDG\_ACTIVATION\_TOKEN. The compositor may ignore it, or only mark s as wanting attention.
 
 <a name="Activation.Destroy"></a>
-### func \(\*Activation\) Destroy
+### func (\*Activation) Destroy
 
 ```go
 func (a *Activation) Destroy() error
@@ -207,16 +207,16 @@ func (a *Activation) Destroy() error
 Destroy destroys the activation object. Tokens already made stay valid.
 
 <a name="Activation.Dispatch"></a>
-### func \(\*Activation\) Dispatch
+### func (\*Activation) Dispatch
 
 ```go
 func (*Activation) Dispatch(uint16, *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the Activation \(Object\).
+Dispatch decodes event op for the Activation (Object).
 
 <a name="Activation.GetActivationToken"></a>
-### func \(\*Activation\) GetActivationToken
+### func (\*Activation) GetActivationToken
 
 ```go
 func (a *Activation) GetActivationToken() (*ActivationToken, error)
@@ -240,7 +240,7 @@ type ActivationToken struct {
 ```
 
 <a name="ActivationToken.Commit"></a>
-### func \(\*ActivationToken\) Commit
+### func (\*ActivationToken) Commit
 
 ```go
 func (t *ActivationToken) Commit() error
@@ -249,7 +249,7 @@ func (t *ActivationToken) Commit() error
 Commit asks for the token. It may be sent once per token object.
 
 <a name="ActivationToken.Destroy"></a>
-### func \(\*ActivationToken\) Destroy
+### func (\*ActivationToken) Destroy
 
 ```go
 func (t *ActivationToken) Destroy() error
@@ -258,16 +258,16 @@ func (t *ActivationToken) Destroy() error
 Destroy destroys the token object. The token string stays valid.
 
 <a name="ActivationToken.Dispatch"></a>
-### func \(\*ActivationToken\) Dispatch
+### func (\*ActivationToken) Dispatch
 
 ```go
 func (t *ActivationToken) Dispatch(op uint16, m *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the ActivationToken \(Object\).
+Dispatch decodes event op for the ActivationToken (Object).
 
 <a name="ActivationToken.SetAppID"></a>
-### func \(\*ActivationToken\) SetAppID
+### func (\*ActivationToken) SetAppID
 
 ```go
 func (t *ActivationToken) SetAppID(appID string) error
@@ -276,7 +276,7 @@ func (t *ActivationToken) SetAppID(appID string) error
 SetAppID names the application that will be activated, when known.
 
 <a name="ActivationToken.SetSerial"></a>
-### func \(\*ActivationToken\) SetSerial
+### func (\*ActivationToken) SetSerial
 
 ```go
 func (t *ActivationToken) SetSerial(serial uint32, seat *wayland.Seat) error
@@ -285,7 +285,7 @@ func (t *ActivationToken) SetSerial(serial uint32, seat *wayland.Seat) error
 SetSerial gives the serial of the input event that caused the request and the seat it came from. Without one, the compositor will likely not move focus.
 
 <a name="ActivationToken.SetSurface"></a>
-### func \(\*ActivationToken\) SetSurface
+### func (\*ActivationToken) SetSurface
 
 ```go
 func (t *ActivationToken) SetSurface(s *wayland.Surface) error
@@ -303,7 +303,7 @@ type BackgroundEffect struct{ wayland.Proxy }
 ```
 
 <a name="BackgroundEffect.Destroy"></a>
-### func \(\*BackgroundEffect\) Destroy
+### func (\*BackgroundEffect) Destroy
 
 ```go
 func (b *BackgroundEffect) Destroy() error
@@ -312,16 +312,16 @@ func (b *BackgroundEffect) Destroy() error
 Destroy removes the effects from the next commit.
 
 <a name="BackgroundEffect.Dispatch"></a>
-### func \(\*BackgroundEffect\) Dispatch
+### func (\*BackgroundEffect) Dispatch
 
 ```go
 func (*BackgroundEffect) Dispatch(uint16, *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the BackgroundEffect \(Object\).
+Dispatch decodes event op for the BackgroundEffect (Object).
 
 <a name="BackgroundEffect.SetBlurRegion"></a>
-### func \(\*BackgroundEffect\) SetBlurRegion
+### func (\*BackgroundEffect) SetBlurRegion
 
 ```go
 func (b *BackgroundEffect) SetBlurRegion(r *wayland.Region) error
@@ -346,7 +346,7 @@ type BackgroundEffectManager struct {
 ```
 
 <a name="BackgroundEffectManager.Destroy"></a>
-### func \(\*BackgroundEffectManager\) Destroy
+### func (\*BackgroundEffectManager) Destroy
 
 ```go
 func (m *BackgroundEffectManager) Destroy() error
@@ -355,16 +355,16 @@ func (m *BackgroundEffectManager) Destroy() error
 Destroy destroys the manager. Effect objects already made keep working.
 
 <a name="BackgroundEffectManager.Dispatch"></a>
-### func \(\*BackgroundEffectManager\) Dispatch
+### func (\*BackgroundEffectManager) Dispatch
 
 ```go
 func (m *BackgroundEffectManager) Dispatch(op uint16, d *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the BackgroundEffectManager \(Object\).
+Dispatch decodes event op for the BackgroundEffectManager (Object).
 
 <a name="BackgroundEffectManager.GetBackgroundEffect"></a>
-### func \(\*BackgroundEffectManager\) GetBackgroundEffect
+### func (\*BackgroundEffectManager) GetBackgroundEffect
 
 ```go
 func (m *BackgroundEffectManager) GetBackgroundEffect(s *wayland.Surface) (*BackgroundEffect, error)
@@ -382,7 +382,7 @@ type KWinBlur struct{ wayland.Proxy }
 ```
 
 <a name="KWinBlur.Commit"></a>
-### func \(\*KWinBlur\) Commit
+### func (\*KWinBlur) Commit
 
 ```go
 func (k *KWinBlur) Commit() error
@@ -391,16 +391,16 @@ func (k *KWinBlur) Commit() error
 Commit applies the pending region.
 
 <a name="KWinBlur.Dispatch"></a>
-### func \(\*KWinBlur\) Dispatch
+### func (\*KWinBlur) Dispatch
 
 ```go
 func (*KWinBlur) Dispatch(uint16, *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the KWinBlur \(Object\).
+Dispatch decodes event op for the KWinBlur (Object).
 
 <a name="KWinBlur.Release"></a>
-### func \(\*KWinBlur\) Release
+### func (\*KWinBlur) Release
 
 ```go
 func (k *KWinBlur) Release() error
@@ -409,25 +409,25 @@ func (k *KWinBlur) Release() error
 Release destroys the blur object. The blur stays on the surface until KWinBlurManager.Unset.
 
 <a name="KWinBlur.SetRegion"></a>
-### func \(\*KWinBlur\) SetRegion
+### func (\*KWinBlur) SetRegion
 
 ```go
 func (k *KWinBlur) SetRegion(r *wayland.Region) error
 ```
 
-SetRegion sets the blurred region in surface\-local units; nil \(the default\) blurs the whole surface. It takes effect at Commit.
+SetRegion sets the blurred region in surface\-local units; nil (the default) blurs the whole surface. It takes effect at Commit.
 
 <a name="KWinBlurManager"></a>
 ## type KWinBlurManager
 
-KWinBlurManager is org\_kde\_kwin\_blur\_manager \(KDE\): blur behind a surface on KWin, which predates ext\-background\-effect\-v1. It has no destructor request.
+KWinBlurManager is org\_kde\_kwin\_blur\_manager (KDE): blur behind a surface on KWin, which predates ext\-background\-effect\-v1. It has no destructor request.
 
 ```go
 type KWinBlurManager struct{ wayland.Proxy }
 ```
 
 <a name="KWinBlurManager.Create"></a>
-### func \(\*KWinBlurManager\) Create
+### func (\*KWinBlurManager) Create
 
 ```go
 func (m *KWinBlurManager) Create(s *wayland.Surface) (*KWinBlur, error)
@@ -436,16 +436,16 @@ func (m *KWinBlurManager) Create(s *wayland.Surface) (*KWinBlur, error)
 Create creates the blur object for s. Nothing changes until its Commit and the surface's next commit.
 
 <a name="KWinBlurManager.Dispatch"></a>
-### func \(\*KWinBlurManager\) Dispatch
+### func (\*KWinBlurManager) Dispatch
 
 ```go
 func (*KWinBlurManager) Dispatch(uint16, *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the KWinBlurManager \(Object\).
+Dispatch decodes event op for the KWinBlurManager (Object).
 
 <a name="KWinBlurManager.Unset"></a>
-### func \(\*KWinBlurManager\) Unset
+### func (\*KWinBlurManager) Unset
 
 ```go
 func (m *KWinBlurManager) Unset(s *wayland.Surface) error
@@ -476,7 +476,7 @@ type Session struct {
 ```
 
 <a name="Session.AddToplevel"></a>
-### func \(\*Session\) AddToplevel
+### func (\*Session) AddToplevel
 
 ```go
 func (s *Session) AddToplevel(t *wayland.Toplevel, name string) (*ToplevelSession, error)
@@ -485,7 +485,7 @@ func (s *Session) AddToplevel(t *wayland.Toplevel, name string) (*ToplevelSessio
 AddToplevel adds t to the session as name, starting from empty state. name must be new in the session.
 
 <a name="Session.Destroy"></a>
-### func \(\*Session\) Destroy
+### func (\*Session) Destroy
 
 ```go
 func (s *Session) Destroy() error
@@ -494,16 +494,16 @@ func (s *Session) Destroy() error
 Destroy stops using the session; the compositor keeps what it stored.
 
 <a name="Session.Dispatch"></a>
-### func \(\*Session\) Dispatch
+### func (\*Session) Dispatch
 
 ```go
 func (s *Session) Dispatch(op uint16, m *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the Session \(Object\).
+Dispatch decodes event op for the Session (Object).
 
 <a name="Session.Remove"></a>
-### func \(\*Session\) Remove
+### func (\*Session) Remove
 
 ```go
 func (s *Session) Remove() error
@@ -512,7 +512,7 @@ func (s *Session) Remove() error
 Remove destroys the session and asks the compositor to forget it.
 
 <a name="Session.RemoveToplevel"></a>
-### func \(\*Session\) RemoveToplevel
+### func (\*Session) RemoveToplevel
 
 ```go
 func (s *Session) RemoveToplevel(name string) error
@@ -521,7 +521,7 @@ func (s *Session) RemoveToplevel(name string) error
 RemoveToplevel drops the toplevel called name from the session.
 
 <a name="Session.RestoreToplevel"></a>
-### func \(\*Session\) RestoreToplevel
+### func (\*Session) RestoreToplevel
 
 ```go
 func (s *Session) RestoreToplevel(t *wayland.Toplevel, name string) (*ToplevelSession, error)
@@ -539,7 +539,7 @@ type SessionManager struct{ wayland.Proxy }
 ```
 
 <a name="SessionManager.Destroy"></a>
-### func \(\*SessionManager\) Destroy
+### func (\*SessionManager) Destroy
 
 ```go
 func (m *SessionManager) Destroy() error
@@ -548,22 +548,22 @@ func (m *SessionManager) Destroy() error
 Destroy destroys the manager. Sessions already made stay.
 
 <a name="SessionManager.Dispatch"></a>
-### func \(\*SessionManager\) Dispatch
+### func (\*SessionManager) Dispatch
 
 ```go
 func (*SessionManager) Dispatch(uint16, *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the SessionManager \(Object\).
+Dispatch decodes event op for the SessionManager (Object).
 
 <a name="SessionManager.GetSession"></a>
-### func \(\*SessionManager\) GetSession
+### func (\*SessionManager) GetSession
 
 ```go
 func (m *SessionManager) GetSession(reason uint32, id string) (*Session, error)
 ```
 
-GetSession opens the session named id, or a new one when id is "" \(sent as a null string\). An unknown id also gives a new session. reason is a SessionReason constant. The outcome arrives in Session.OnCreated or Session.OnRestored.
+GetSession opens the session named id, or a new one when id is "" (sent as a null string). An unknown id also gives a new session. reason is a SessionReason constant. The outcome arrives in Session.OnCreated or Session.OnRestored.
 
 <a name="ToplevelIcon"></a>
 ## type ToplevelIcon
@@ -575,7 +575,7 @@ type ToplevelIcon struct{ wayland.Proxy }
 ```
 
 <a name="ToplevelIcon.AddBuffer"></a>
-### func \(\*ToplevelIcon\) AddBuffer
+### func (\*ToplevelIcon) AddBuffer
 
 ```go
 func (i *ToplevelIcon) AddBuffer(b *wayland.Buffer, scale int32) error
@@ -584,7 +584,7 @@ func (i *ToplevelIcon) AddBuffer(b *wayland.Buffer, scale int32) error
 AddBuffer adds pixels for one size and scale. b must be a square wl\_shm buffer, kept alive and unchanged while the icon exists.
 
 <a name="ToplevelIcon.Destroy"></a>
-### func \(\*ToplevelIcon\) Destroy
+### func (\*ToplevelIcon) Destroy
 
 ```go
 func (i *ToplevelIcon) Destroy() error
@@ -593,16 +593,16 @@ func (i *ToplevelIcon) Destroy() error
 Destroy destroys the icon. A toplevel it was set on keeps it.
 
 <a name="ToplevelIcon.Dispatch"></a>
-### func \(\*ToplevelIcon\) Dispatch
+### func (\*ToplevelIcon) Dispatch
 
 ```go
 func (*ToplevelIcon) Dispatch(uint16, *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the ToplevelIcon \(Object\).
+Dispatch decodes event op for the ToplevelIcon (Object).
 
 <a name="ToplevelIcon.SetName"></a>
-### func \(\*ToplevelIcon\) SetName
+### func (\*ToplevelIcon) SetName
 
 ```go
 func (i *ToplevelIcon) SetName(name string) error
@@ -656,7 +656,7 @@ func main() {
 </details>
 
 <a name="ToplevelIconManager.CreateIcon"></a>
-### func \(\*ToplevelIconManager\) CreateIcon
+### func (\*ToplevelIconManager) CreateIcon
 
 ```go
 func (m *ToplevelIconManager) CreateIcon() (*ToplevelIcon, error)
@@ -665,7 +665,7 @@ func (m *ToplevelIconManager) CreateIcon() (*ToplevelIcon, error)
 CreateIcon creates an empty icon. Give it buffers and/or a name, then pass it to SetIcon.
 
 <a name="ToplevelIconManager.Destroy"></a>
-### func \(\*ToplevelIconManager\) Destroy
+### func (\*ToplevelIconManager) Destroy
 
 ```go
 func (m *ToplevelIconManager) Destroy() error
@@ -674,16 +674,16 @@ func (m *ToplevelIconManager) Destroy() error
 Destroy destroys the manager. Icons already set stay.
 
 <a name="ToplevelIconManager.Dispatch"></a>
-### func \(\*ToplevelIconManager\) Dispatch
+### func (\*ToplevelIconManager) Dispatch
 
 ```go
 func (m *ToplevelIconManager) Dispatch(op uint16, d *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the ToplevelIconManager \(Object\).
+Dispatch decodes event op for the ToplevelIconManager (Object).
 
 <a name="ToplevelIconManager.SetIcon"></a>
-### func \(\*ToplevelIconManager\) SetIcon
+### func (\*ToplevelIconManager) SetIcon
 
 ```go
 func (m *ToplevelIconManager) SetIcon(t *wayland.Toplevel, icon *ToplevelIcon) error
@@ -708,7 +708,7 @@ type ToplevelSession struct {
 ```
 
 <a name="ToplevelSession.Destroy"></a>
-### func \(\*ToplevelSession\) Destroy
+### func (\*ToplevelSession) Destroy
 
 ```go
 func (t *ToplevelSession) Destroy() error
@@ -717,16 +717,16 @@ func (t *ToplevelSession) Destroy() error
 Destroy destroys the object; the toplevel's window management is not affected.
 
 <a name="ToplevelSession.Dispatch"></a>
-### func \(\*ToplevelSession\) Dispatch
+### func (\*ToplevelSession) Dispatch
 
 ```go
 func (t *ToplevelSession) Dispatch(op uint16, m *wayland.Decoder) error
 ```
 
-Dispatch decodes event op for the ToplevelSession \(Object\).
+Dispatch decodes event op for the ToplevelSession (Object).
 
 <a name="ToplevelSession.Rename"></a>
-### func \(\*ToplevelSession\) Rename
+### func (\*ToplevelSession) Rename
 
 ```go
 func (t *ToplevelSession) Rename(name string) error

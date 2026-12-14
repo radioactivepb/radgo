@@ -21,7 +21,7 @@ editor.SetStyler(syntax.New(g, themes.ForMode(dark)))
 
 CodeBlocks returns a DocView.Highlight function, for colouring the code blocks of a Markdown preview by their language.
 
-Highlighting runs on the UI goroutine as the TextArea lays lines out; grammars are regular\-expression based, so very large code blocks are slow to colour \(see PLAN.md reviewer notes\). It colours text; it does not parse code or check it.
+Highlighting runs on the UI goroutine as the TextArea lays lines out; grammars are regular\-expression based, so very large code blocks are slow to colour (see PLAN.md reviewer notes). It colours text; it does not parse code or check it.
 
 <details><summary>Example</summary>
 <p>
@@ -63,19 +63,19 @@ true
 
 ## Index
 
-- [func CodeBlocks\(reg \*highlight.Registry, theme \*highlight.Theme\) func\(code, lang string\) \[\]widget.Span](<#CodeBlocks>)
+- [func CodeBlocks(reg \*highlight.Registry, theme \*highlight.Theme) func(code, lang string) []widget.Span](<#CodeBlocks>)
 - [type Highlighter](<#Highlighter>)
-  - [func New\(g \*highlight.Grammar, theme \*highlight.Theme\) \*Highlighter](<#New>)
-  - [func \(h \*Highlighter\) Advance\(n int\) bool](<#Highlighter.Advance>)
-  - [func \(h \*Highlighter\) Grammar\(\) \*highlight.Grammar](<#Highlighter.Grammar>)
-  - [func \(h \*Highlighter\) HasScope\(line, i int, prefixes ...string\) bool](<#Highlighter.HasScope>)
-  - [func \(h \*Highlighter\) ResetText\(text string\)](<#Highlighter.ResetText>)
-  - [func \(h \*Highlighter\) ScopesAt\(line, i int\) \[\]string](<#Highlighter.ScopesAt>)
-  - [func \(h \*Highlighter\) SetTheme\(theme \*highlight.Theme\)](<#Highlighter.SetTheme>)
-  - [func \(h \*Highlighter\) StyleLine\(i int, line string\) \[\]widget.TextStyle](<#Highlighter.StyleLine>)
-  - [func \(h \*Highlighter\) StyledLines\(\) int](<#Highlighter.StyledLines>)
-  - [func \(h \*Highlighter\) TextChanged\(start, end int, text string\)](<#Highlighter.TextChanged>)
-  - [func \(h \*Highlighter\) Theme\(\) \*highlight.Theme](<#Highlighter.Theme>)
+  - [func New(g \*highlight.Grammar, theme \*highlight.Theme) \*Highlighter](<#New>)
+  - [func (h \*Highlighter) Advance(n int) bool](<#Highlighter.Advance>)
+  - [func (h \*Highlighter) Grammar() \*highlight.Grammar](<#Highlighter.Grammar>)
+  - [func (h \*Highlighter) HasScope(line, i int, prefixes ...string) bool](<#Highlighter.HasScope>)
+  - [func (h \*Highlighter) ResetText(text string)](<#Highlighter.ResetText>)
+  - [func (h \*Highlighter) ScopesAt(line, i int) []string](<#Highlighter.ScopesAt>)
+  - [func (h \*Highlighter) SetTheme(theme \*highlight.Theme)](<#Highlighter.SetTheme>)
+  - [func (h \*Highlighter) StyleLine(i int, line string) []widget.TextStyle](<#Highlighter.StyleLine>)
+  - [func (h \*Highlighter) StyledLines() int](<#Highlighter.StyledLines>)
+  - [func (h \*Highlighter) TextChanged(start, end int, text string)](<#Highlighter.TextChanged>)
+  - [func (h \*Highlighter) Theme() \*highlight.Theme](<#Highlighter.Theme>)
 
 
 <a name="CodeBlocks"></a>
@@ -85,12 +85,12 @@ true
 func CodeBlocks(reg *highlight.Registry, theme *highlight.Theme) func(code, lang string) []widget.Span
 ```
 
-CodeBlocks returns a function for DocView.Highlight \(and so MarkdownView\) that colours code blocks by their language: the bundled grammars of text/highlight/grammars when reg is nil, else the grammars in reg, looked up by name or alias \("go", "py", "sh"\), file extension or scope name suffix \("source.go"\). Blocks in other languages stay plain.
+CodeBlocks returns a function for DocView.Highlight (and so MarkdownView) that colours code blocks by their language: the bundled grammars of text/highlight/grammars when reg is nil, else the grammars in reg, looked up by name or alias ("go", "py", "sh"), file extension or scope name suffix ("source.go"). Blocks in other languages stay plain.
 
 <a name="Highlighter"></a>
 ## type Highlighter
 
-Highlighter colours a TextArea's or CodeEditor's text with a grammar and a theme. It implements widget.TextStyler and widget.LazyStyler; give it to TextArea.SetStyler or CodeEditor.SetStyler. Use one Highlighter per editor, from the UI goroutine \(it is not safe for concurrent use\). Make one with New; the zero Highlighter is not usable.
+Highlighter colours a TextArea's or CodeEditor's text with a grammar and a theme. It implements widget.TextStyler and widget.LazyStyler; give it to TextArea.SetStyler or CodeEditor.SetStyler. Use one Highlighter per editor, from the UI goroutine (it is not safe for concurrent use). Make one with New; the zero Highlighter is not usable.
 
 ```go
 type Highlighter struct {
@@ -161,16 +161,16 @@ func New(g *highlight.Grammar, theme *highlight.Theme) *Highlighter
 New returns a highlighter for text in grammar g, coloured by theme. Neither may be nil.
 
 <a name="Highlighter.Advance"></a>
-### func \(\*Highlighter\) Advance
+### func (\*Highlighter) Advance
 
 ```go
 func (h *Highlighter) Advance(n int) bool
 ```
 
-Advance tokenizes up to n more lines and reports whether every line is now up to date \(widget.LazyStyler\). A CodeEditor calls it between frames.
+Advance tokenizes up to n more lines and reports whether every line is now up to date (widget.LazyStyler). A CodeEditor calls it between frames.
 
 <a name="Highlighter.Grammar"></a>
-### func \(\*Highlighter\) Grammar
+### func (\*Highlighter) Grammar
 
 ```go
 func (h *Highlighter) Grammar() *highlight.Grammar
@@ -179,7 +179,7 @@ func (h *Highlighter) Grammar() *highlight.Grammar
 Grammar returns the grammar.
 
 <a name="Highlighter.HasScope"></a>
-### func \(\*Highlighter\) HasScope
+### func (\*Highlighter) HasScope
 
 ```go
 func (h *Highlighter) HasScope(line, i int, prefixes ...string) bool
@@ -220,25 +220,25 @@ false true
 </details>
 
 <a name="Highlighter.ResetText"></a>
-### func \(\*Highlighter\) ResetText
+### func (\*Highlighter) ResetText
 
 ```go
 func (h *Highlighter) ResetText(text string)
 ```
 
-ResetText replaces the highlighter's copy of the text; SetStyler calls it \(widget.TextResetter\), so a Highlighter can be taken off a TextArea and put back.
+ResetText replaces the highlighter's copy of the text; SetStyler calls it (widget.TextResetter), so a Highlighter can be taken off a TextArea and put back.
 
 <a name="Highlighter.ScopesAt"></a>
-### func \(\*Highlighter\) ScopesAt
+### func (\*Highlighter) ScopesAt
 
 ```go
 func (h *Highlighter) ScopesAt(line, i int) []string
 ```
 
-ScopesAt returns the grammar scopes at byte offset i of line \`line\`, outermost first \(such as "text.html.markdown", "markup.inline.raw"\), or nil past the text. Use it to treat parts of the text differently: a spell checker's Ignore hook can skip code and links.
+ScopesAt returns the grammar scopes at byte offset i of line \`line\`, outermost first (such as "text.html.markdown", "markup.inline.raw"), or nil past the text. Use it to treat parts of the text differently: a spell checker's Ignore hook can skip code and links.
 
 <a name="Highlighter.SetTheme"></a>
-### func \(\*Highlighter\) SetTheme
+### func (\*Highlighter) SetTheme
 
 ```go
 func (h *Highlighter) SetTheme(theme *highlight.Theme)
@@ -247,7 +247,7 @@ func (h *Highlighter) SetTheme(theme *highlight.Theme)
 SetTheme changes the colours; call TextArea.Restyle afterwards. The theme must not be nil.
 
 <a name="Highlighter.StyleLine"></a>
-### func \(\*Highlighter\) StyleLine
+### func (\*Highlighter) StyleLine
 
 ```go
 func (h *Highlighter) StyleLine(i int, line string) []widget.TextStyle
@@ -256,16 +256,16 @@ func (h *Highlighter) StyleLine(i int, line string) []widget.TextStyle
 StyleLine returns the theme's styles for line i; the TextArea calls it. The theme's default text and background colours are left to the TextArea's own, so plain text matches the rest of the UI.
 
 <a name="Highlighter.StyledLines"></a>
-### func \(\*Highlighter\) StyledLines
+### func (\*Highlighter) StyledLines
 
 ```go
 func (h *Highlighter) StyledLines() int
 ```
 
-StyledLines returns how many leading lines are tokenized and up to date \(widget.LazyStyler\).
+StyledLines returns how many leading lines are tokenized and up to date (widget.LazyStyler).
 
 <a name="Highlighter.TextChanged"></a>
-### func \(\*Highlighter\) TextChanged
+### func (\*Highlighter) TextChanged
 
 ```go
 func (h *Highlighter) TextChanged(start, end int, text string)
@@ -274,7 +274,7 @@ func (h *Highlighter) TextChanged(start, end int, text string)
 TextChanged keeps the highlighter's copy of the text in step; the TextArea calls it.
 
 <a name="Highlighter.Theme"></a>
-### func \(\*Highlighter\) Theme
+### func (\*Highlighter) Theme
 
 ```go
 func (h *Highlighter) Theme() *highlight.Theme

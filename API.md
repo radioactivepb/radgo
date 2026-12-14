@@ -262,7 +262,7 @@ and behaving the same:
   meaning for an old one is not.
 - To replace an API, add the new one and mark the old one with a
   paragraph `// Deprecated: use X instead.` in its doc comment. It
-  keeps working until v1 at least; the README and PLAN mention the move.
+  keeps working until v3 at least; the README and PLAN mention the move.
 - Bug fixes may change behaviour that was wrong; note visible ones in
   PLAN.md. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.

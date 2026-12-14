@@ -71,6 +71,11 @@
 // and macOS implementations are written to their documentation and
 // compile-checked, but have not yet been run on a real Windows or macOS
 // machine. On other systems Move returns an error matching ErrUnsupported.
+//
+// # Status
+//
+// Experimental: run on Linux only; the Windows, macOS and sandbox
+// (portal) paths are untested on real machines.
 package trash
 
 import (

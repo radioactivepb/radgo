@@ -24,6 +24,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
 ## v1.2.0
 
+- New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.
 - Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
 - Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
   marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a

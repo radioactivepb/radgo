@@ -55,7 +55,7 @@ the rest.
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
-| Platform | `platform/wayland`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
+| Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
 
 Every package's doc says what it is for, when not to use it, and has a
 short quick start; `go doc` on it is the reference.
@@ -82,7 +82,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** `platform/darwin` is the only Experimental package: it is outside the v1 compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](API.md), "Stability and experimental packages"). Every other package is **Stable**: from v1.0.0 it changes only in compatible ways until v2. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** `platform/darwin` and `platform/wayland/staging` are the only Experimental packages: they are outside the v1 compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](API.md), "Stability and experimental packages"). Every other package is **Stable**: from v1.0.0 it changes only in compatible ways until v2. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -97,6 +97,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
+| `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML; not yet run from radui against a compositor. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
 | `platform/darwin` | Experimental | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |

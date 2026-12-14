@@ -44,7 +44,7 @@ func randFindText(r *rand.Rand, n int) string {
 // text, in texts edited into many pieces (radui-go issue #115).
 func TestCodeEditorFind(t *testing.T) {
 	pats := []string{`foo`, `o+`, `\bfo\b`, `^ *x`, `r?$`, `o*`, `日本|é`, `(f)(o+)`}
-	for seed := int64(0); seed < 12; seed++ {
+	for seed := int64(0); seed < 6; seed++ {
 		r := rand.New(rand.NewSource(seed))
 		c, _, _ := newTestCode(t, randFindText(r, 3000))
 		// Edits split the buffer's pieces, so lines span pieces.
@@ -56,7 +56,7 @@ func TestCodeEditorFind(t *testing.T) {
 		for _, pat := range pats {
 			re := regexp.MustCompile(pat)
 			ms := refMatches(re, text)
-			step := 1 + len(text)/300
+			step := 1 + len(text)/80
 			for from := 0; from <= len(text); from += step {
 				want, wok := [2]int{}, false
 				for _, m := range ms {

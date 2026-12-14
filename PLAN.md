@@ -21,6 +21,7 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the API decisions per package):
 
 - net/socks (PR #215, branch v2-215-socks, Experimental): SOCKS4/4a/5/5h client dialer from gurl, reworked to API.md: `NewDialer(proxy *url.URL, *Options)` (unknown schemes are an error, not SOCKS5), ctx bounds the setup, `ErrHandshake`, `ErrAuth`, `*ReplyError`. Tested against an in-process fake proxy only.
+- net/netrc (PR #216, branch v2-216-netrc, Experimental): .netrc lookup from gurl, reworked: `Lookup(host, *Options)` with `Options.Path`/`MaxSize` and `$NETRC`, `Entry.Account`, macdef bodies skipped (gurl skipped only the macro name, so lines of a macro could set credentials).
 
 ## v1.2.0 (milestone v1.2.0)
 

@@ -55,7 +55,9 @@ import (
 
 // DefaultMaxSize is the largest compiled entry Parse reads, in bytes: the
 // limit ncurses itself puts on an entry with its extended section
-// (MAX_ENTRY_SIZE).
+// (MAX_ENTRY_SIZE). It is fixed: no option changes it. ncurses refuses
+// classic-format entries over 4096 bytes (MAX_ENTRY_SIZE1); Parse accepts
+// up to this size for both formats.
 const DefaultMaxSize = 32768
 
 // Errors returned by Parse and Install.
@@ -397,8 +399,14 @@ func Install(dir, name string, compiled []byte) error {
 	if err != nil {
 		return err
 	}
+	// with two or more names the last is the description, which ncurses
+	// never looks up
+	names := e.Names
+	if len(names) >= 2 {
+		names = names[:len(names)-1]
+	}
 	found := false
-	for _, n := range e.Names {
+	for _, n := range names {
 		found = found || n == name
 	}
 	if !found {
@@ -441,7 +449,7 @@ func install(root *os.Root, dir, sub, name string, compiled []byte) error {
 		return nil
 	}
 	var rnd [8]byte
-	rand.Read(rnd[:])
+	rand.Read(rnd[:]) // never fails on Go 1.24 and later
 	tmp := sub + "/." + name + ".tmp-" + hex.EncodeToString(rnd[:])
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -452,6 +460,8 @@ func install(root *os.Root, dir, sub, name string, compiled []byte) error {
 		err = cerr
 	}
 	if err == nil {
+		// TODO(go1.25): use root.Rename once go.mod reaches Go 1.25 (os.Root
+		// has no Rename before), so the final step stays inside the root.
 		err = os.Rename(filepath.Join(dir, sub, filepath.Base(tmp)), filepath.Join(dir, sub, name))
 	}
 	if err != nil {

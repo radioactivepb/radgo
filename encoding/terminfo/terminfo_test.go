@@ -186,7 +186,7 @@ func TestInstall(t *testing.T) {
 	if err := Install(dir, "rt-alias", readTestdata(t, "radlib-test.compiled")); err != nil {
 		t.Error(err)
 	}
-	for _, bad := range []string{"", ".", "..", "a/b", `..\x`, "a\x00", "xterm-other", "RadTerm terminal emulator/"} {
+	for _, bad := range []string{"", ".", "..", "a/b", `..\x`, "a\x00", "xterm-other", "RadTerm terminal emulator/", "RadTerm terminal emulator"} {
 		if err := Install(dir, bad, b); !errors.Is(err, ErrName) {
 			t.Errorf("name %q: %v", bad, err)
 		}

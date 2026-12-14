@@ -114,7 +114,7 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   numbers and strings are maps of the capabilities that are set. `Install(dir, name, compiled)` validates the name and
   the entry and writes inside dir only (os.Root, random O_EXCL temporary file, rename). Checked against ncurses 6.4
   infocmp (TestInfocmp, gated on TERMINFO_INFOCMP_DIR): 41 installed entries plus the testdata entries. Branch
-  v2-221-terminfo.
+  v2-221-terminfo. TODO(go1.25): finish Install's rename inside the os.Root (root.Rename) when go.mod reaches 1.25.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

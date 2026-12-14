@@ -166,15 +166,15 @@ func fileURI(path string, win bool) (string, error) {
 		case strings.HasPrefix(path, "//") && len(path) > 2 && path[2] != '/':
 			host, rest, _ := strings.Cut(path[2:], "/")
 			if !uncHost(host) {
-				return "", fmt.Errorf("urilist: %q: %w", path, ErrNotFile)
+				return "", fmt.Errorf("%w: %q", ErrNotFile, path)
 			}
 			u.Host, u.Path = host, "/"+rest
 		default:
-			return "", fmt.Errorf("urilist: %q: %w", path, ErrNotFile)
+			return "", fmt.Errorf("%w: %q", ErrNotFile, path)
 		}
 	} else {
 		if !strings.HasPrefix(path, "/") {
-			return "", fmt.Errorf("urilist: %q: %w", path, ErrNotFile)
+			return "", fmt.Errorf("%w: %q", ErrNotFile, path)
 		}
 		u.Path = path
 	}
@@ -221,18 +221,24 @@ type PathOptions struct {
 // server (see PathOptions.LocalOnly for what that does and does not
 // cover). Errors are as for FilePath.
 func FilePathWith(uri string, opt *PathOptions) (string, error) {
+	return filePathWith(uri, windows, opt)
+}
+
+// filePathWith is FilePathWith for Windows (win) or other systems, so
+// tests can cover how the options reach filePath on every host.
+func filePathWith(uri string, win bool, opt *PathOptions) (string, error) {
 	var o PathOptions
 	if opt != nil {
 		o = *opt
 	}
-	return filePath(uri, windows, !o.LocalOnly)
+	return filePath(uri, win, !o.LocalOnly)
 }
 
 // filePath maps a file URI to a path for Windows (win) or other
 // systems. unc allows a UNC path on Windows for a host that is not
 // local; without it such URIs are refused.
 func filePath(uri string, win, unc bool) (string, error) {
-	notFile := fmt.Errorf("urilist: %q: %w", uri, ErrNotFile)
+	notFile := fmt.Errorf("%w: %q", ErrNotFile, uri)
 	u, err := url.Parse(uri)
 	if err != nil || !strings.EqualFold(u.Scheme, "file") || u.Opaque != "" || !strings.HasPrefix(u.Path, "/") {
 		return "", notFile

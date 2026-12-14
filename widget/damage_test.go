@@ -176,7 +176,8 @@ func TestScrimBlur(t *testing.T) {
 		label := NewLabel("Behind the dialog")
 		r.SetContent(Column(NewHeading("Title"), label, NewButton("Button", nil)).WithPadding(Pad(10)))
 		field := NewTextField("Name")
-		d := NewDialog("Dialog", field, NewButton("OK", nil))
+		d := NewDialog("Dialog", field)
+		d.AddButton("OK", ButtonNormal, nil)
 		frame := func(what string) {
 			t.Helper()
 			before := host.presents

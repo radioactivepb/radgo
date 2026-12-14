@@ -11,9 +11,8 @@ const DefaultDialogWidth = 560
 
 // Dialog is a modal panel above the window's content: a title, a body
 // and a row of buttons. Make one with NewDialog (the zero Dialog has no
-// content) and show it with Root.ShowDialog. The buttons given to
-// NewDialog do not close it: their OnClick calls Close. Buttons added
-// with AddButton and AddCancelButton close it themselves. Root.Alert,
+// content), add its buttons with AddButton and AddCancelButton, which
+// close it themselves, and show it with Root.ShowDialog. Root.Alert,
 // Confirm and Prompt build and show common dialogs.
 type Dialog struct {
 	Base
@@ -22,7 +21,7 @@ type Dialog struct {
 	// Escape do nothing.
 	OnCancel func()
 	// Default is clicked by Enter when focus is not on another button.
-	// NewDialog sets it to the first ButtonPrimary among its buttons.
+	// AddButton sets it to the first ButtonPrimary button added.
 	Default *Button
 	// MaxWidth is the widest the dialog's content may be, in
 	// logical pixels. Zero means DefaultDialogWidth. The dialog still
@@ -32,29 +31,21 @@ type Dialog struct {
 	row      *Flex // the button row
 }
 
-// NewDialog builds a dialog. Buttons are placed right-aligned in the
-// given order.
-func NewDialog(title string, body Widget, buttons ...*Button) *Dialog {
+// NewDialog builds a dialog with a title and a body and no buttons.
+// Add them with AddButton and AddCancelButton, which place them
+// right-aligned in the order added and close the dialog when clicked.
+//
+//	d := widget.NewDialog("Delete note?", widget.NewParagraph("This cannot be undone."))
+//	d.AddCancelButton("", nil)
+//	d.AddButton("Delete", widget.ButtonPrimary, func() bool { del(); return true })
+//	root.ShowDialog(d)
+func NewDialog(title string, body Widget) *Dialog {
 	d := &Dialog{title: title}
 	h := NewHeading(title)
-	row := Row(append([]Widget{NewSpacer()}, toWidgets(buttons)...)...)
-	d.row = row
-	col := Column(h, body, row).WithPadding(Pad(20)).WithGap(16)
+	d.row = Row(NewSpacer())
+	col := Column(h, body, d.row).WithPadding(Pad(20)).WithGap(16)
 	d.SetChildren(col)
-	for _, b := range buttons {
-		if b.Kind == ButtonPrimary && d.Default == nil {
-			d.Default = b
-		}
-	}
 	return d
-}
-
-func toWidgets[W Widget](ws []W) []Widget {
-	out := make([]Widget, len(ws))
-	for i, w := range ws {
-		out[i] = w
-	}
-	return out
 }
 
 // AddButton adds a button of the given kind and label after the
@@ -188,21 +179,23 @@ func (r *Root) Prompt(title, message, initial, confirm string, onResult func(tex
 	field.SetText(initial)
 	field.Select(0, len(initial))
 	var d *Dialog
+	// done runs after the dialog closed (AddCancelButton closes first;
+	// the confirm button closes here), so onResult may show another
+	// dialog.
 	done := func(v bool) {
 		d.Close()
 		if onResult != nil {
 			onResult(field.Text(), v)
 		}
 	}
-	no := NewButton("Cancel", func() { done(false) })
-	yes := NewPrimaryButton(confirm, func() { done(true) })
 	body := Widget(field)
 	if message != "" {
 		body = Column(NewParagraph(message), field)
 	}
 	field.Label = title
-	d = NewDialog(title, body, no, yes)
-	d.OnCancel = func() { done(false) }
+	d = NewDialog(title, body)
+	d.AddCancelButton("Cancel", func() { done(false) })
+	d.AddButton(confirm, ButtonPrimary, func() bool { done(true); return false })
 	r.ShowDialog(d)
 	r.SetFocus(field)
 	return d
@@ -211,14 +204,14 @@ func (r *Root) Prompt(title, message, initial, confirm string, onResult func(tex
 // Alert shows a message with an OK button. OK and Escape close it and
 // call onOK, if set.
 func (r *Root) Alert(title, message string, onOK func()) *Dialog {
-	var d *Dialog
-	ok := NewPrimaryButton("OK", func() {
-		d.Close()
+	d := NewDialog(title, NewParagraph(message))
+	ok := d.AddButton("OK", ButtonPrimary, func() bool {
+		d.Close() // before onOK, so onOK may show another dialog
 		if onOK != nil {
 			onOK()
 		}
+		return false
 	})
-	d = NewDialog(title, NewParagraph(message), ok)
 	d.OnCancel = ok.Click
 	r.ShowDialog(d)
 	return d
@@ -235,17 +228,15 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 	if cancel == "" {
 		cancel = "Cancel"
 	}
-	var d *Dialog
+	d := NewDialog(title, NewParagraph(message))
 	done := func(v bool) {
 		d.Close()
 		if onResult != nil {
 			onResult(v)
 		}
 	}
-	no := NewButton(cancel, func() { done(false) })
-	yes := NewPrimaryButton(confirm, func() { done(true) })
-	d = NewDialog(title, NewParagraph(message), no, yes)
-	d.OnCancel = func() { done(false) }
+	d.AddCancelButton(cancel, func() { done(false) })
+	d.AddButton(confirm, ButtonPrimary, func() bool { done(true); return false })
 	r.ShowDialog(d)
 	return d
 }

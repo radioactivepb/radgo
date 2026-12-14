@@ -25,6 +25,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 ## 2.0 (milestone v2.0.0, branch v2)
 
 - #119 (locked break U2): radui-go/v2 imports radlib-go/v2; go.mod pins a radlib v2 pseudo-version (re-pin to radlib v2's merge commit, then v2.0.0 before the tag). apps/notes uses `notify.New(ctx, &...)` and `tray.New(ctx, &...)` (radlib #192). The radlib types in radui's API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are now radlib/v2 types: apps must import radlib-go/v2 with radui-go/v2. Branch `v2-119-radlib-v2`.
+- #120 (locked break U3): widget `Grid.Grow` (column weights) is renamed `Grid.ColGrow`, beside `ColGap`; `grid.Grow` is now `Base.Grow`, the grid's flex share in its parent, as on every widget. Migration: rename `g.Grow = []float64{...}` to `g.ColGrow`. Branch `v2-120-grid-colgrow`.
 
 ## v1.2.0
 

@@ -296,8 +296,9 @@ applies them at once. While it is on, the desktop's light or dark
 preference wins over the scheme given to `NewTheme`; to keep a scheme
 of your own, `SetFollowSystem(false)` (or `AppOptions.NoFollowSystem`) and
 `SetTheme`.
-`Dialog.AddButton` and `Dialog.AddCancelButton` add buttons that close
-the dialog themselves (Cancel also on Escape), so a dialog needs no
+`NewDialog(title, body)` makes a dialog with no buttons;
+`Dialog.AddButton` and `Dialog.AddCancelButton` add its buttons, which
+close the dialog themselves (Cancel also on Escape), so a dialog needs no
 variable declared before its buttons.
 `Theme.ScrimBlur` (off by default) blurs the window behind modal
 dialogs; the blurred backdrop is cached while the dialog is open, so

@@ -76,13 +76,10 @@ func morePage(root *widget.Root, say func(string)) (widget.Widget, func(*widget.
 	})
 	custom := widget.NewButton("Custom dialog…", nil)
 	custom.OnClick = func() {
-		var d *widget.Dialog
 		size := widget.NewSlider(8, 32, 14, nil)
-		ok := widget.NewPrimaryButton("Apply", func() { d.Close(); say(fmt.Sprint("Size: ", int(size.Value()))) })
-		cancel := widget.NewButton("Cancel", func() { d.Close() })
-		d = widget.NewDialog("Text size", widget.Column(widget.NewParagraph("A dialog is any widget tree with buttons."), size), cancel, ok)
-		d.Default = ok
-		d.OnCancel = d.Close
+		d := widget.NewDialog("Text size", widget.Column(widget.NewParagraph("A dialog is any widget tree with buttons."), size))
+		d.AddCancelButton("", nil) // Escape cancels too
+		d.AddButton("Apply", widget.ButtonPrimary, func() bool { say(fmt.Sprint("Size: ", int(size.Value()))); return true })
 		root.ShowDialog(d)
 	}
 

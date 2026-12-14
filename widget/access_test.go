@@ -355,7 +355,8 @@ func TestAccessIncremental(t *testing.T) {
 		},
 		func() {
 			if dlg == nil {
-				dlg = NewDialog("D", NewTextField("in dialog"), NewButton("OK", nil))
+				dlg = NewDialog("D", NewTextField("in dialog"))
+				dlg.AddButton("OK", ButtonNormal, nil)
 				r.ShowDialog(dlg)
 			} else {
 				dlg.Close()

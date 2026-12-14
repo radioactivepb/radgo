@@ -36,7 +36,8 @@ func absDiff(a, b uint8) int {
 
 func TestDialogMaxWidth(t *testing.T) {
 	long := NewLabel("A long line of text that keeps going so the dialog wants to be as wide as it may be, and then some more words after that to be sure.")
-	d := NewDialog("Title", long, NewButton("OK", nil))
+	d := NewDialog("Title", long)
+	d.AddButton("OK", ButtonNormal, nil)
 	r, _ := newTestRoot(t, 1200, 800, NewLabel(""))
 	r.ShowDialog(d)
 	c := Constraints{MaxW: 1200, MaxH: 800}

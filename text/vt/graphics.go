@@ -56,10 +56,16 @@ type ImageView struct {
 // DefaultMaxImageBytes is how many bytes of decoded pixels (frames
 // included) a screen keeps for all its images together, when
 // Options.MaxImageBytes is zero. Past it the oldest images are dropped.
-const DefaultMaxImageBytes = 320 << 20
+// One image, as RGBA at 4 bytes a pixel, may take at most the smaller of
+// this and Options.MaxImageBytes; a larger one is refused before it is
+// decoded.
+const DefaultMaxImageBytes = 64 << 20
 
 const (
-	maxImageSide  = 10000    // pixels, either side of one image
+	// maxImageSide bounds either side of one image, in pixels. The real
+	// bound is the byte limit (see imageLimit): 10000 x 10000 x 4 is past
+	// it, so this only stops very thin images.
+	maxImageSide  = 10000
 	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image
 	maxImages     = 4096     // images kept; past it the oldest are dropped
 	maxPlacements = 4096     // placements, and virtual ones, each
@@ -166,8 +172,27 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 	})
 }
 
-// addImage stores an image, evicting the oldest unused ones over the quota.
-func (s *Screen) addImage(img *Image) {
+// imageLimit is the most bytes of RGBA pixels one image may take: the
+// screen's whole budget, and never more than DefaultMaxImageBytes.
+func (s *Screen) imageLimit() int64 {
+	return int64(min(s.maxImageBytes, DefaultMaxImageBytes, maxPayload))
+}
+
+// fitsLimit reports whether a w by h image, at bpp bytes a pixel, is
+// within limit bytes.
+func fitsLimit(w, h, bpp int, limit int64) bool {
+	return w > 0 && h > 0 && int64(w)*int64(h)*int64(bpp) <= limit
+}
+
+var errImageTooLarge = errors.New("EFBIG:image too large")
+
+// addImage stores an image, evicting the oldest unused ones over the
+// quota. It refuses (and returns false for) an image that alone is over
+// the quota.
+func (s *Screen) addImage(img *Image) bool {
+	if int64(img.size()) > s.imageLimit() {
+		return false
+	}
 	g := &s.gfx
 	if g.images == nil {
 		g.images = map[uint32]*Image{}
@@ -191,6 +216,7 @@ func (s *Screen) addImage(img *Image) {
 		}
 		s.deleteImage(oldest)
 	}
+	return true
 }
 
 func (s *Screen) deleteImage(img *Image) {
@@ -420,7 +446,10 @@ func (s *Screen) apc(data []byte) {
 			g.nextID++
 			img.ID = 1<<31 | g.nextID
 		}
-		s.addImage(img)
+		if !s.addImage(img) {
+			s.kittyReply(c, errImageTooLarge.Error())
+			return
+		}
 		if c.action == 'T' {
 			if err := s.kittyPlace(c, img); err != nil {
 				s.kittyReply(c, err.Error())
@@ -507,13 +536,14 @@ func (s *Screen) kittyReply(c *kittyCmd, msg string) {
 
 // kittyLoad decodes the payload of a transmit command into an image.
 func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimRight(string(payload), "="))
+	// Decode in place of a copy: a payload can be 85 MiB.
+	payload = bytes.TrimRight(payload, "=")
+	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(payload)))
+	n, err := base64.RawStdEncoding.Decode(raw, payload)
 	if err != nil {
-		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(string(payload), "="))
-		if err != nil {
-			return nil, fmt.Errorf("EINVAL:bad base64")
-		}
+		return nil, fmt.Errorf("EINVAL:bad base64")
 	}
+	raw = raw[:n]
 	consume := func() {} // removes a temp file or shm object once it proved to be an image
 	switch c.medium {
 	case 'd':
@@ -528,23 +558,30 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	default:
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
-	img, err := decodeImage(c, raw)
+	img, err := decodeImage(c, raw, s.imageLimit())
 	if err == nil {
 		consume()
 	}
 	return img, err
 }
 
-// decodeImage turns transmitted data into pixels.
-func decodeImage(c *kittyCmd, raw []byte) (*Image, error) {
+// decodeImage turns transmitted data into pixels. An image whose pixels,
+// as RGBA, would take more than limit bytes is refused before anything
+// its size depends on is allocated.
+func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 	if c.compress == 'z' {
 		zr, err := zlib.NewReader(bytes.NewReader(raw))
 		if err != nil {
 			return nil, fmt.Errorf("EINVAL:bad zlib data")
 		}
-		raw, err = io.ReadAll(io.LimitReader(zr, maxPayload))
+		// Neither format needs more than limit bytes of data, so a
+		// stream that inflates past it is refused, not cut short.
+		raw, err = io.ReadAll(io.LimitReader(zr, limit+1))
 		if err != nil {
 			return nil, fmt.Errorf("EINVAL:bad zlib data")
+		}
+		if int64(len(raw)) > limit {
+			return nil, errImageTooLarge
 		}
 	}
 
@@ -555,8 +592,11 @@ func decodeImage(c *kittyCmd, raw []byte) (*Image, error) {
 		if err != nil {
 			return nil, fmt.Errorf("EBADPNG:%v", err)
 		}
-		if cfg.Width > maxImageSide || cfg.Height > maxImageSide {
-			return nil, fmt.Errorf("EFBIG:image too large")
+		// png.Decode first makes an image of the PNG's own type, at
+		// most 8 bytes a pixel (16-bit RGBA), so this also keeps that
+		// to twice the limit.
+		if cfg.Width > maxImageSide || cfg.Height > maxImageSide || !fitsLimit(cfg.Width, cfg.Height, 4, limit) {
+			return nil, errImageTooLarge
 		}
 		im, err := png.Decode(bytes.NewReader(raw))
 		if err != nil {
@@ -568,6 +608,9 @@ func decodeImage(c *kittyCmd, raw []byte) (*Image, error) {
 		bpp := c.format / 8
 		if c.w <= 0 || c.h <= 0 || c.w > maxImageSide || c.h > maxImageSide {
 			return nil, fmt.Errorf("EINVAL:bad image size")
+		}
+		if !fitsLimit(c.w, c.h, 4, limit) {
+			return nil, errImageTooLarge
 		}
 		if len(raw) < c.w*c.h*bpp {
 			return nil, fmt.Errorf("ENODATA:need %d bytes, got %d", c.w*c.h*bpp, len(raw))

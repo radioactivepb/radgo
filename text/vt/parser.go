@@ -245,9 +245,6 @@ func (ps *parser) escape(b byte) {
 		ps.state = stCSI
 	case b == ']':
 		ps.state = stOSC
-		if cap(ps.osc) > 64<<10 {
-			ps.osc = nil // don't hold on to a big clipboard forever
-		}
 		ps.osc = ps.osc[:0]
 		ps.oscOver = false
 		ps.strEsc = false
@@ -255,9 +252,6 @@ func (ps *parser) escape(b byte) {
 		ps.state = stDCS
 		if b == '_' {
 			ps.state = stAPC
-		}
-		if cap(ps.str) > 1<<20 {
-			ps.str = nil // don't hold on to a huge image forever
 		}
 		ps.str = ps.str[:0]
 		ps.strEsc = false
@@ -308,9 +302,27 @@ const (
 	// grows past this is dropped whole: half a clipboard is worse than none.
 	maxOSC = 8 << 20
 	// A DCS or APC (an image) can be large. One that grows past this is
-	// dropped whole too: a cut-off image or query means nothing.
-	maxStr = 96 << 20
+	// dropped whole too: a cut-off image or query means nothing. It is
+	// room for the largest image payload, base64 encoded, and its control
+	// data; more could never be used.
+	maxStr = maxPayload*4/3 + 64<<10
+
+	// Buffers bigger than these are let go once their string ends, so a
+	// screen doesn't hold on to its biggest image or clipboard forever.
+	keepOSC = 64 << 10
+	keepStr = 1 << 20
 )
+
+// release drops the string buffers if a big string grew them. The
+// handlers copy what they keep, so nothing refers to them.
+func (ps *parser) release() {
+	if cap(ps.osc) > keepOSC {
+		ps.osc = nil
+	}
+	if cap(ps.str) > keepStr {
+		ps.str = nil
+	}
+}
 
 func (ps *parser) stringByte(b byte) {
 	if ps.strEsc {
@@ -321,6 +333,7 @@ func (ps *parser) stringByte(b byte) {
 		}
 		// ESC followed by something else: abort the string, start an escape.
 		ps.state = stGround
+		ps.release()
 		ps.enterEscape()
 		ps.step(b)
 		return
@@ -334,6 +347,7 @@ func (ps *parser) stringByte(b byte) {
 		ps.strEsc = true
 	case 0x18, 0x1a:
 		ps.state = stGround
+		ps.release()
 	default:
 		switch ps.state {
 		case stOSC:
@@ -375,4 +389,5 @@ func (ps *parser) endString(bel bool) {
 		}
 	}
 	ps.state = stGround
+	ps.release()
 }

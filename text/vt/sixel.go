@@ -24,7 +24,7 @@ func (s *Screen) dcs(data []byte) {
 	if i >= len(data) || data[i] != 'q' {
 		return
 	}
-	img := sixel.Decode(data[i+1:], maxImageSide)
+	img := sixel.DecodeOptions(data[i+1:], &sixel.Options{MaxSide: maxImageSide, MaxPixels: int(s.imageLimit() / 4)})
 	if img == nil {
 		return
 	}
@@ -41,7 +41,9 @@ func (s *Screen) dcs(data []byte) {
 			q.line+int64(q.Rows) <= line+int64(rows) && q.Col+q.Cols <= x+cols
 	})
 	s.gcImages()
-	s.addImage(im)
+	if !s.addImage(im) {
+		return
+	}
 	s.place(p, true)
 	// The text cursor ends up on the line below the image, in the column
 	// where the image started.

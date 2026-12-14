@@ -233,3 +233,33 @@ func TestPortalMissing(t *testing.T) {
 		t.Errorf("missing: %v", err)
 	}
 }
+
+// TestPortalCtxEndsDuringCall: when ctx ends while the portal call is in
+// flight, the error satisfies both ErrNoTrash and ctx.Err().
+func TestPortalCtxEndsDuringCall(t *testing.T) {
+	work, _ := portalWork(t)
+	called := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	startPortal(t, func(portalCall) uint32 {
+		once.Do(func() { close(called) })
+		<-release
+		return 0
+	})
+	defer close(release)
+	file := filepath.Join(work, "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SNAP", "/snap/test/1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-called
+		cancel()
+	}()
+	err := Move(ctx, file)
+	if !errors.Is(err, ErrNoTrash) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Move = %v, want ErrNoTrash and context.Canceled", err)
+	}
+}

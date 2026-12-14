@@ -41,7 +41,9 @@
 // manager shows. There Move calls TrashFile on the
 // org.freedesktop.portal.Trash portal over the session bus instead,
 // passing the item opened by file descriptor. Anything but success from
-// the portal (no session bus, no portal, a refusal) gives ErrNoTrash. The
+// the portal (no session bus, no portal, a refusal) gives ErrNoTrash. If
+// ctx ends during the portal call the error also satisfies errors.Is
+// with ctx.Err(), and the item may or may not have been moved. The
 // portal resolves the descriptor to the file it names, so it cannot trash
 // a symbolic link itself: Move returns ErrNoTrash for a link in a
 // sandbox. A Snap app (which may not pass O_PATH descriptors) can trash

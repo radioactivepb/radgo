@@ -1,6 +1,8 @@
 package cascade
 
 import (
+	"context"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -17,11 +19,28 @@ import (
 // other types, alternate style sheets and disabled links are skipped;
 // media attributes become the sheets' Media.
 func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
+	var cl LoaderContext
+	if load != nil {
+		cl = func(_ context.Context, u string) (*Sheet, error) { return load(u) }
+	}
+	out, _ := DocumentSheetsContext(context.Background(), doc, base, cl)
+	return out
+}
+
+// DocumentSheetsContext is [DocumentSheets] with a loader that can be
+// cancelled: load is passed ctx. If ctx is done before every linked
+// sheet is loaded, it returns the sheets found so far and an error
+// wrapping ctx.Err(); the walk stops at that point, and a sheet whose
+// load succeeded is kept even if ctx became done during that call.
+// Errors from load itself are not returned: as in
+// DocumentSheets, a link that fails to load is skipped.
+func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load LoaderContext) ([]*Sheet, error) {
 	var out []*Sheet
 	baseSet := false
-	doc.Descendants(func(n *html.Node) bool {
+	var cerr error
+	doc.Find(func(n *html.Node) bool {
 		if n.Type != html.ElementNode || n.Namespace != html.HTMLNS {
-			return true
+			return false
 		}
 		switch n.Data {
 		case "base":
@@ -31,7 +50,7 @@ func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
 			}
 		case "style":
 			if t, ok := n.Attrib("type"); ok && t != "" && !strings.EqualFold(strings.TrimSpace(t), "text/css") {
-				return true
+				return false
 			}
 			s := NewSheet(textContent(n), Author)
 			s.URL = base
@@ -43,18 +62,26 @@ func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
 			rel, _ := n.Attrib("rel")
 			href, ok := n.Attrib("href")
 			if load == nil || !ok || !hasToken(rel, "stylesheet") || hasToken(rel, "alternate") {
-				return true
+				return false
 			}
 			if _, disabled := n.Attrib("disabled"); disabled {
-				return true
+				return false
 			}
 			if t, ok := n.Attrib("type"); ok && t != "" && !strings.EqualFold(strings.TrimSpace(t), "text/css") {
-				return true
+				return false
 			}
 			u := resolve(base, strings.TrimSpace(href))
-			s, err := load(u)
-			if err != nil || s == nil {
+			if err := ctx.Err(); err != nil {
+				cerr = err
 				return true
+			}
+			s, err := load(ctx, u)
+			if err != nil || s == nil {
+				// A failed link is skipped, unless ctx is why: then stop.
+				if cerr = ctx.Err(); cerr != nil {
+					return true
+				}
+				return false
 			}
 			s.Origin = Author
 			if s.URL == "" {
@@ -64,10 +91,18 @@ func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet {
 				s.Media = media.Parse(m)
 			}
 			out = append(out, s)
+			// A sheet that loaded is kept even if ctx became done
+			// during the call; the walk stops here.
+			if cerr = ctx.Err(); cerr != nil {
+				return true
+			}
 		}
-		return true
+		return false
 	})
-	return out
+	if cerr != nil {
+		return out, fmt.Errorf("cascade: document sheets: %w", cerr)
+	}
+	return out, nil
 }
 
 // StyleDocument computes the style of every element of an HTML

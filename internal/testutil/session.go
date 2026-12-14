@@ -1,0 +1,249 @@
+package testutil
+
+// Desktop session isolation (#187).
+//
+// A test must never reach the user's desktop session: the session or
+// system D-Bus, the XDG desktop portals, the notification server, the
+// keyring, global shortcuts or the display. Two ways reached it before:
+//
+//   - The test inherited DBUS_SESSION_BUS_ADDRESS (or found
+//     $XDG_RUNTIME_DIR/bus, which sys/dbus falls back to) and talked to
+//     the real bus.
+//   - The test ran a private `dbus-daemon --session`. The stock session
+//     configuration lists the installed services (/usr/share/dbus-1/
+//     services), so a call to a name nobody owned started the real
+//     xdg-desktop-portal, its KDE or GNOME backend, the document portal
+//     or a notification daemon on the private bus. They inherited the
+//     user's WAYLAND_DISPLAY and DISPLAY and acted on the real desktop
+//     (a global shortcut was registered in KDE), and the document portal
+//     mounted its FUSE filesystem in the test's XDG_RUNTIME_DIR.
+//
+// IsolateSession closes the first way and StartBus the second: its bus
+// has no service directories, so nothing is ever activated. Packages
+// whose tests use D-Bus also call IsolatedMain from TestMain, so a test
+// that forgets the helpers still cannot reach the session; a test in
+// this package checks that they do.
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// Environment variables that name a bus. IsolateSession points both at
+// a socket that does not exist; StartBus points one at a private bus.
+const (
+	SessionBusEnv = "DBUS_SESSION_BUS_ADDRESS"
+	SystemBusEnv  = "DBUS_SYSTEM_BUS_ADDRESS"
+)
+
+// sessionUnset lists the variables that lead to the desktop by other
+// means: D-Bus activation's own variables and the display servers.
+var sessionUnset = []string{
+	"DBUS_STARTER_ADDRESS",
+	"DBUS_STARTER_BUS_TYPE",
+	"DISPLAY",
+	"WAYLAND_DISPLAY",
+	"WAYLAND_SOCKET",
+}
+
+// ownBuses holds the addresses of the buses StartBus is running, so that
+// IsolateSession leaves a test's own bus in place when it is called
+// again (by a second StartBus, or in a subtest).
+var ownBuses sync.Map // address -> struct{}
+
+// IsolateSession cuts tb off from the desktop session for the rest of
+// the test: XDG_RUNTIME_DIR becomes a new private directory,
+// DBUS_SESSION_BUS_ADDRESS and DBUS_SYSTEM_BUS_ADDRESS name a socket in
+// it that does not exist (unless they already name a bus StartBus
+// started), and DISPLAY, WAYLAND_DISPLAY, WAYLAND_SOCKET and the D-Bus
+// starter variables are unset. It uses tb.Setenv, so the test must not
+// be parallel. It returns the runtime directory.
+func IsolateSession(tb testing.TB) string {
+	tb.Helper()
+	dir := shortTempDir(tb, "radlib-rt")
+	for k, v := range isolatedEnv(dir) {
+		if v == "" {
+			unsetenv(tb, k)
+			continue
+		}
+		if (k == SessionBusEnv || k == SystemBusEnv) && isOwnBus(os.Getenv(k)) {
+			continue
+		}
+		tb.Setenv(k, v)
+	}
+	return dir
+}
+
+// isolatedEnv is the environment IsolateSession and IsolatedMain set, an
+// empty value meaning unset.
+func isolatedEnv(dir string) map[string]string {
+	none := "unix:path=" + escapeAddr(filepath.Join(dir, "no-bus"))
+	env := map[string]string{
+		"XDG_RUNTIME_DIR": dir,
+		SessionBusEnv:     none,
+		SystemBusEnv:      none,
+	}
+	for _, k := range sessionUnset {
+		env[k] = ""
+	}
+	return env
+}
+
+func isOwnBus(addr string) bool {
+	_, ok := ownBuses.Load(addr)
+	return ok
+}
+
+// unsetenv unsets k for the rest of the test and restores it after.
+func unsetenv(tb testing.TB, k string) {
+	tb.Setenv(k, "") // records the old value, and fails a parallel test
+	os.Unsetenv(k)
+}
+
+// shortTempDir makes a private directory that is removed when the test
+// ends. Unlike tb.TempDir its path is short (a unix socket path has room
+// for about 100 bytes) and has no '=' from subtest names.
+func shortTempDir(tb testing.TB, prefix string) string {
+	tb.Helper()
+	dir, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// StartBus isolates the session (IsolateSession), starts a private
+// dbus-daemon owned by the test and points the variable env
+// (SessionBusEnv or SystemBusEnv) at it. It skips the test if
+// dbus-daemon is not installed. The bus activates no services, so a call
+// to a name that nobody owns fails at once with ServiceUnknown, as on a
+// desktop without that service; the daemon is stopped when the test
+// ends. StartBus returns the path of the bus's socket; its address is
+// "unix:path=" and that path, escaped.
+//
+// It replaces `dbus-daemon --session`, which starts the user's real
+// desktop services (see the package comment on session isolation).
+func StartBus(tb testing.TB, env string) string {
+	tb.Helper()
+	if env != SessionBusEnv && env != SystemBusEnv {
+		tb.Fatalf("StartBus: %q names no bus", env)
+	}
+	daemon, err := exec.LookPath("dbus-daemon")
+	if err != nil || runtime.GOOS == "windows" {
+		tb.Skip("no dbus-daemon")
+	}
+	rt := IsolateSession(tb)
+	dir := shortTempDir(tb, "radlib-bus")
+	sock := filepath.Join(dir, "bus")
+	addr := "unix:path=" + escapeAddr(sock)
+	conf := filepath.Join(dir, "bus.conf")
+	if err := os.WriteFile(conf, []byte(busConfig(addr)), 0o600); err != nil {
+		tb.Fatal(err)
+	}
+	// The daemon prints its address on the pipe once it listens, so no
+	// polling and no time bound: if it dies the pipe closes.
+	r, w, err := os.Pipe()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer r.Close()
+	var stderr bytes.Buffer
+	cmd := exec.Command(daemon, "--config-file="+conf, "--nofork", "--print-address=3")
+	cmd.ExtraFiles = []*os.File{w}
+	cmd.Stderr = &stderr
+	// Nothing from the user's environment: the daemon starts no
+	// services, but if one were started it would find no session.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "XDG_RUNTIME_DIR=" + rt}
+	cmd.Dir = dir
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		ownBuses.Delete(addr)
+	})
+	if _, err := bufio.NewReader(r).ReadString('\n'); err != nil {
+		cmd.Process.Kill()
+		cmd.Wait()
+		tb.Fatalf("dbus-daemon didn't come up: %v %s", err, stderr.String())
+	}
+	ownBuses.Store(addr, struct{}{})
+	tb.Setenv(env, addr)
+	return sock
+}
+
+// busConfig is a bus that listens on addr and lets every connection own
+// any name and talk to any other. Unlike the stock session.conf it names
+// no service directories (<standard_session_servicedirs/>, <servicedir>),
+// so the bus never starts a service.
+func busConfig(addr string) string {
+	return `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>` + addr + `</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`
+}
+
+// escapeAddr escapes a value for a D-Bus address. The result has only
+// the "optionally escaped" bytes and %xx, so it is also safe in XML.
+func escapeAddr(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9',
+			c == '-', c == '_', c == '/', c == '.', c == '\\', c == '*':
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "%%%02x", c)
+		}
+	}
+	return b.String()
+}
+
+// IsolatedMain runs the tests of a package that uses D-Bus, portals or
+// other desktop services with the session cut off for the whole test
+// binary, as IsolateSession does for one test, and exits. Use it as
+//
+//	func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
+//
+// Tests that need a bus still start their own with StartBus. A live test
+// against a real service takes its address from its own variable (for
+// example KEYRING_TEST_BUS), which IsolatedMain leaves alone.
+func IsolatedMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "radlib-rt")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "testutil:", err)
+		os.Exit(1)
+	}
+	for k, v := range isolatedEnv(dir) {
+		if v == "" {
+			os.Unsetenv(k)
+		} else {
+			os.Setenv(k, v)
+		}
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}

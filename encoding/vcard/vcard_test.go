@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -194,6 +196,39 @@ func TestWrite21(t *testing.T) {
 	}
 }
 
+// TestWriteBinaryLineBreaks is issue #179 W7: vCard 2.1 binary values
+// were written as they stood, so a CR or LF in one ended the line and
+// the rest was read back as a property of its own.
+func TestWriteBinaryLineBreaks(t *testing.T) {
+	for _, tc := range []struct{ version, enc, val string }{
+		{"2.1", "BASE64", "AAAA\rX-EVIL:1"},
+		{"2.1", "BASE64", "AAAA\nX-EVIL:1"},
+		{"2.1", "b", "AAAA\r\nX-EVIL:1"},
+		{"3.0", "b", "AAAA\r\nX-EVIL:1"},
+		{"4.0", "B", "AAAA\nX-EVIL:1"},
+	} {
+		c := New(tc.version)
+		c.Add(&Property{Name: "PHOTO", Params: Params{"ENCODING": {tc.enc}}, Value: tc.val})
+		b, err := c.Bytes()
+		if err != nil {
+			t.Fatalf("%s %q: %v", tc.version, tc.val, err)
+		}
+		if bytes.Contains(b, []byte("\r\nX-EVIL")) || bytes.Count(b, []byte("\r")) != bytes.Count(b, []byte("\r\n")) || bytes.Count(b, []byte("\n")) != bytes.Count(b, []byte("\r\n")) {
+			t.Errorf("%s %q: written as %q", tc.version, tc.val, b)
+		}
+		cs, err := Parse(b, nil)
+		if err != nil || len(cs) != 1 {
+			t.Fatalf("%s %q: re-read: %v", tc.version, tc.val, err)
+		}
+		if cs[0].Get("X-EVIL") != nil {
+			t.Errorf("%s %q: X-EVIL injected: %q", tc.version, tc.val, b)
+		}
+		if got := cs[0].Get("PHOTO"); got == nil || strings.ContainsAny(got.Value, "\r\n\\") {
+			t.Errorf("%s %q: PHOTO read back as %+v", tc.version, tc.val, got)
+		}
+	}
+}
+
 func TestDecoderRecovers(t *testing.T) {
 	in := "junk before\nBEGIN:VCARD\nVERSION:3.0\nFN:One\nEND:VCARD\n" +
 		"BEGIN:VCARD\nVERSION:3.0\nthis line has no colon\nFN:Bad\nEND:VCARD\n" +
@@ -238,6 +273,7 @@ func TestLimits(t *testing.T) {
 		{"card size", card(strings.Repeat("X-A:bbbbbbbbbb\r\n", 20)), &Options{MaxCardSize: 100}},
 		{"cards", bytes.Repeat(card(""), 4), &Options{MaxCards: 3}},
 		{"depth", card(strings.Repeat("BEGIN:VCARD\r\n", 5) + strings.Repeat("END:VCARD\r\n", 5)), &Options{MaxDepth: 4}},
+		{"params", card("TEL;HOME;WORK;CELL:1\r\nEMAIL;TYPE=x;PREF=1:a\r\n"), &Options{MaxParams: 4}},
 	}
 	for _, tc := range cases {
 		if _, err := Parse(tc.in, tc.opt); !errors.Is(err, ErrTooLarge) {
@@ -246,6 +282,76 @@ func TestLimits(t *testing.T) {
 		if _, err := Parse(tc.in, nil); err != nil {
 			t.Errorf("%s: default limits: %v", tc.name, err)
 		}
+		// A negative value means no limit (DECISIONS.md 2026-12-09
+		// ~10:40 AM CT, issue #179 W2).
+		neg := *tc.opt
+		for _, f := range []*int{&neg.MaxLineLength, &neg.MaxCardSize, &neg.MaxProperties, &neg.MaxParams, &neg.MaxCards, &neg.MaxDepth} {
+			if *f > 0 {
+				*f = -1
+			}
+		}
+		if _, err := Parse(tc.in, &neg); err != nil {
+			t.Errorf("%s: negative limit: %v", tc.name, err)
+		}
+	}
+	if _, err := Parse(card("TEL;HOME;WORK;CELL:1\r\nEMAIL;TYPE=x:a\r\n"), &Options{MaxParams: 4}); err != nil {
+		t.Errorf("params at the limit: %v", err)
+	}
+	// MaxLineLength+2 used to wrap at MaxInt, refusing every line.
+	if _, err := Parse(card("NOTE:a\r\n"), &Options{MaxLineLength: math.MaxInt}); err != nil {
+		t.Errorf("MaxLineLength MaxInt: %v", err)
+	}
+}
+
+// TestManyParamsAllocs is issue #179 W3: a card of lines like
+// "A;x;x;...;x:" allocated about 23 times its size (a string header per
+// field, then a Params entry per field), with no limit on parameters.
+func TestManyParamsAllocs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("16 MiB input")
+	}
+	line := "A" + strings.Repeat(";x", 1<<15) + ":\r\n"
+	var in bytes.Buffer
+	in.WriteString("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+	for in.Len()+len(line) < DefaultMaxCardSize-64 {
+		in.WriteString(line)
+	}
+	in.WriteString("END:VCARD\r\n")
+	data := in.Bytes()
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := Parse(data, nil)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("err = %v, want ErrTooLarge", err)
+	}
+	// The first line is over the limit; reading it costs a few copies
+	// of it, never a multiple of the input.
+	if got := after.TotalAlloc - before.TotalAlloc; got > uint64(len(data)) {
+		t.Errorf("Parse of %d bytes allocated %d bytes", len(data), got)
+	}
+
+	// Empty fields count for nothing but must not be split into a
+	// slice either: one 8 MiB line of ";" in the head costs no more
+	// than a line of the same length that is all value.
+	allocs := func(body string) uint64 {
+		in := []byte("BEGIN:VCARD\r\nVERSION:3.0\r\n" + body + "\r\nEND:VCARD\r\n")
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		_, err := Parse(in, nil)
+		runtime.ReadMemStats(&after)
+		if err != nil {
+			t.Errorf("%.10q...: %v", body, err)
+		}
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	n := DefaultMaxLineLength - 8
+	value := allocs("A:" + strings.Repeat("x", n))
+	empty := allocs("A" + strings.Repeat(";", n) + ":")
+	if empty > value+uint64(n)/4 {
+		t.Errorf("a line of %d empty fields allocated %d bytes, a value of the same size %d", n, empty, value)
 	}
 }
 

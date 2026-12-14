@@ -1,6 +1,7 @@
 package urilist
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"strings"
@@ -57,7 +58,7 @@ func TestFileURIUnix(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("fileURI(%q) = %q, %v; want %q", p, got, err, want)
 		}
-		back, err := filePath(got, false)
+		back, err := filePath(got, false, true)
 		if err != nil || back != p {
 			t.Errorf("filePath(%q) = %q, %v; want %q", got, back, err, p)
 		}
@@ -74,12 +75,12 @@ func TestFilePathUnix(t *testing.T) {
 		"file:/short/form":       "/short/form",
 	}
 	for u, want := range ok {
-		if got, err := filePath(u, false); err != nil || got != want {
+		if got, err := filePath(u, false, true); err != nil || got != want {
 			t.Errorf("filePath(%q) = %q, %v; want %q", u, got, err, want)
 		}
 	}
 	for _, u := range []string{"https://x/y", "file://server/share", "file:rel", "file:///a%00b", "file:///%zz", "mailto:x"} {
-		if _, err := filePath(u, false); !errors.Is(err, ErrNotFile) {
+		if _, err := filePath(u, false, true); !errors.Is(err, ErrNotFile) {
 			t.Errorf("filePath(%q): err=%v", u, err)
 		}
 	}
@@ -96,12 +97,12 @@ func TestWindowsMapping(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("fileURI(%q) = %q, %v; want %q", p, got, err, want)
 		}
-		back, err := filePath(got, true)
+		back, err := filePath(got, true, true)
 		if err != nil || back != p {
 			t.Errorf("filePath(%q) = %q, %v; want %q", got, back, err, p)
 		}
 	}
-	if got, err := filePath("file:///C:", true); err != nil || got != `C:\` {
+	if got, err := filePath("file:///C:", true, true); err != nil || got != `C:\` {
 		t.Errorf("bare drive: %q %v", got, err)
 	}
 	for _, p := range []string{`rel\x`, `\x`, `C:x`} {
@@ -109,13 +110,78 @@ func TestWindowsMapping(t *testing.T) {
 			t.Errorf("fileURI(%q): %v", p, err)
 		}
 	}
-	if _, err := filePath("file:///home/x", true); !errors.Is(err, ErrNotFile) {
+	if _, err := filePath("file:///home/x", true, true); !errors.Is(err, ErrNotFile) {
 		t.Errorf("unix path on windows: %v", err)
 	}
 }
 
+// TestWindowsHosts is issue #179 W6: on Windows a file URI's host
+// became a UNC server whatever it was, so "." and "?" gave device paths
+// (\\.\C:\x), and ParseClipboard, which promises to skip other hosts,
+// returned network paths.
+func TestWindowsHosts(t *testing.T) {
+	for _, u := range []string{
+		"file://./C:/x", "file://../C:/x", "file://..../x", "file://a:445/share/x",
+		"file://[::1]/share/x", "file://a*b/share/x",
+		"file://server@evil/share/x", "file://u:p@evil/share/x", "file://s\xffrv/share/x",
+		"file://a\uff0eb/share/x", "file://a\u3002b/share/x", "file://a\uff1fb/share/x",
+	} {
+		if p, err := filePath(u, true, true); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePath(%q) = %q, %v; want ErrNotFile", u, p, err)
+		}
+	}
+	for _, p := range []string{`\\.\C:\x`, `\\?\C:\x`, `\\?\UNC\s\x`, `\\..\x`, `\\a:1\x`, "\\\\s\xffrv\\x", "\\\\a\uff0eb\\x", `\\a@b\x`} {
+		if u, err := fileURI(p, true); !errors.Is(err, ErrNotFile) {
+			t.Errorf("fileURI(%q) = %q, %v; want ErrNotFile", p, u, err)
+		}
+	}
+	// Userinfo is outside RFC 8089's file-auth on every system, so it is
+	// refused on the Unix path too.
+	for _, u := range []string{"file://u@localhost/x", "file://u@/x"} {
+		if p, err := filePath(u, false, true); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePath(%q, unix) = %q, %v; want ErrNotFile", u, p, err)
+		}
+	}
+	// A real server name is a UNC path for FilePath, but not for the
+	// clipboard mapper, on any system.
+	if p, err := filePath("file://server/share/x", true, true); err != nil || p != `\\server\share\x` {
+		t.Errorf("UNC: %q %v", p, err)
+	}
+	for _, win := range []bool{false, true} {
+		for _, u := range []string{"file://server/share/x", "file://./C:/x"} {
+			if p, err := filePath(u, win, false); !errors.Is(err, ErrNotFile) {
+				t.Errorf("clipboard mapper (win %v) %q = %q, %v; want ErrNotFile", win, u, p, err)
+			}
+		}
+		if p, err := filePath("file://localhost/C:/x", win, false); win && (err != nil || p != `C:\x`) {
+			t.Errorf("localhost drive: %q %v", p, err)
+		}
+	}
+	if !windows {
+		if f, err := ParseClipboard([]byte("file://server/share/x\r\nfile:///tmp/a\r\n"), nil, nil, nil); err != nil || !reflect.DeepEqual(f.Paths, []string{"/tmp/a"}) {
+			t.Errorf("ParseClipboard: %q %v", f.Paths, err)
+		}
+	}
+}
+
+// TestNegativeMaxURIs checks the limits rule: zero is the default and
+// a negative value is no limit (issue #179 W2).
+func TestNegativeMaxURIs(t *testing.T) {
+	in := bytes.Repeat([]byte("file:///a\n"), DefaultMaxURIs+1)
+	if _, err := Parse(in, &Options{}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("zero: %v, want ErrTooLarge", err)
+	}
+	if got, err := Parse(in, &Options{MaxURIs: -1}); err != nil || len(got) != DefaultMaxURIs+1 {
+		t.Errorf("negative: %d URIs, %v", len(got), err)
+	}
+}
+
 func TestClipboardRoundTrip(t *testing.T) {
-	f := Files{Paths: []string{"/home/me/iCloud Drive/My Doc.pdf", "/tmp/x#1.txt"}, Cut: true}
+	paths, prefix := []string{"/home/me/iCloud Drive/My Doc.pdf", "/tmp/x#1.txt"}, "cut\nfile:///home/me/iCloud%20Drive/"
+	if windows {
+		paths, prefix = []string{`C:\Users\me\iCloud Drive\My Doc.pdf`, `C:\tmp\x#1.txt`}, "cut\nfile:///C:/Users/me/iCloud%20Drive/"
+	}
+	f := Files{Paths: paths, Cut: true}
 	list, err := f.URIList()
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +190,7 @@ func TestClipboardRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(gnome), "cut\nfile:///home/me/iCloud%20Drive/") || strings.HasSuffix(string(gnome), "\n") {
+	if !strings.HasPrefix(string(gnome), prefix) || strings.HasSuffix(string(gnome), "\n") {
 		t.Fatalf("gnome payload %q", gnome)
 	}
 	for name, got := range map[string]func() (Files, error){
@@ -175,7 +241,7 @@ func FuzzParse(f *testing.F) {
 		}
 		for _, u := range uris {
 			for _, win := range []bool{false, true} {
-				p, err := filePath(u, win)
+				p, err := filePath(u, win, true)
 				if err != nil {
 					continue
 				}
@@ -183,7 +249,7 @@ func FuzzParse(f *testing.F) {
 				if err != nil {
 					t.Fatalf("fileURI(filePath(%q) = %q): %v", u, p, err)
 				}
-				if p2, err := filePath(u2, win); err != nil || p2 != p {
+				if p2, err := filePath(u2, win, true); err != nil || p2 != p {
 					t.Fatalf("path round trip %q -> %q -> %q -> %q (%v)", u, p, u2, p2, err)
 				}
 			}

@@ -225,7 +225,7 @@ func findCmap14(c data) data {
 }
 
 func (f *Font) hAdvance(g uint32) int32 {
-	a, _ := f.sf.GlyphAdvance(sfnt.GlyphID(g))
+	a := f.sf.AdvanceWidth(sfnt.GlyphID(g))
 	return int32(a)
 }
 

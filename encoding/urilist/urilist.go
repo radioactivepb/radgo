@@ -17,7 +17,8 @@
 // offered.
 //
 // File URIs follow RFC 8089: an absolute path, percent-encoded, with an
-// empty host. "localhost" is accepted as the host when reading. On
+// empty host. "localhost" is accepted as the host when reading; a host
+// with userinfo ("user@host") is refused. On
 // Windows, drive paths become "file:///C:/dir/file" and UNC paths
 // "file://server/share/file".
 //
@@ -70,13 +71,18 @@ var (
 // Options limits Parse and ParseClipboard. A nil *Options means all
 // defaults.
 type Options struct {
-	// MaxURIs is the most URIs accepted. Zero means DefaultMaxURIs.
+	// MaxURIs is the most URIs accepted. Zero means DefaultMaxURIs and
+	// a negative value means no limit.
 	MaxURIs int
 }
 
+// max returns the URI limit, or -1 for no limit.
 func (o *Options) max() int {
-	if o == nil || o.MaxURIs <= 0 {
+	switch {
+	case o == nil || o.MaxURIs == 0:
 		return DefaultMaxURIs
+	case o.MaxURIs < 0:
+		return -1
 	}
 	return o.MaxURIs
 }
@@ -108,7 +114,7 @@ func parseLines(b []byte, skip, max int) ([]string, error) {
 			skip--
 			continue
 		}
-		if len(out) == max {
+		if max >= 0 && len(out) == max {
 			return nil, fmt.Errorf("urilist: more than %d URIs: %w", max, ErrTooLarge)
 		}
 		out = append(out, string(line))
@@ -143,7 +149,8 @@ const windows = filepath.Separator == '\\'
 // FileURI returns the file URI for an absolute path on this system,
 // percent-encoding everything outside the URI path characters (spaces,
 // '#', '?', '%', non-ASCII bytes). It returns an error wrapping
-// ErrNotFile for a relative path.
+// ErrNotFile for a relative path, and on Windows for a device path
+// (\\.\ or \\?\) or a UNC server name FilePath would refuse.
 func FileURI(path string) (string, error) {
 	return fileURI(path, windows)
 }
@@ -157,6 +164,9 @@ func fileURI(path string, win bool) (string, error) {
 			u.Path = "/" + path
 		case strings.HasPrefix(path, "//") && len(path) > 2 && path[2] != '/':
 			host, rest, _ := strings.Cut(path[2:], "/")
+			if !uncHost(host) {
+				return "", fmt.Errorf("urilist: %q: %w", path, ErrNotFile)
+			}
 			u.Host, u.Path = host, "/"+rest
 		default:
 			return "", fmt.Errorf("urilist: %q: %w", path, ErrNotFile)
@@ -174,13 +184,26 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 
 // FilePath returns the local path a file URI names, unescaped. The
 // scheme is matched without regard to case. It returns an error wrapping
-// ErrNotFile for another scheme, a host other than empty or "localhost"
-// (except a UNC host on Windows), or a path that is not absolute.
+// ErrNotFile for another scheme, a host other than empty or "localhost",
+// a URI with userinfo ("user@host"), or a path that is not absolute. On
+// Windows a host that can name an
+// SMB server gives a UNC path ("file://server/share/f" is
+// \\server\share\f); hosts that would make another kind of path, such
+// as "." and "?" (device paths), a port or an IPv6 literal, are refused.
+//
+// Security: on Windows, opening or even stat-ing a UNC path makes the
+// system connect to that host and offer the user's NTLM credentials. The
+// host comes from whoever supplied the URI, and a drag source is not
+// trusted, so callers handling untrusted URIs should refuse paths that
+// start with \\ or use ParseClipboard, which skips non-local hosts.
 func FilePath(uri string) (string, error) {
-	return filePath(uri, windows)
+	return filePath(uri, windows, true)
 }
 
-func filePath(uri string, win bool) (string, error) {
+// filePath maps a file URI to a path for Windows (win) or other
+// systems. unc allows a UNC path on Windows for a host that is not
+// local; without it such URIs are refused.
+func filePath(uri string, win, unc bool) (string, error) {
 	notFile := fmt.Errorf("urilist: %q: %w", uri, ErrNotFile)
 	u, err := url.Parse(uri)
 	if err != nil || !strings.EqualFold(u.Scheme, "file") || u.Opaque != "" || !strings.HasPrefix(u.Path, "/") {
@@ -188,6 +211,9 @@ func filePath(uri string, win bool) (string, error) {
 	}
 	p := u.Path
 	if strings.ContainsRune(p, 0) {
+		return "", notFile
+	}
+	if u.User != nil { // file://server@evil/share must not become \\evil\share
 		return "", notFile
 	}
 	local := u.Host == "" || strings.EqualFold(u.Host, "localhost")
@@ -198,6 +224,9 @@ func filePath(uri string, win bool) (string, error) {
 		return p, nil
 	}
 	if !local {
+		if !unc || !uncHost(u.Host) {
+			return "", notFile
+		}
 		return `\\` + u.Host + strings.ReplaceAll(p, "/", `\`), nil
 	}
 	if len(p) >= 3 && isLetter(p[1]) && p[2] == ':' && (len(p) == 3 || p[3] == '/') {
@@ -208,6 +237,24 @@ func filePath(uri string, win bool) (string, error) {
 		return strings.ReplaceAll(p, "/", `\`), nil
 	}
 	return "", notFile
+}
+
+// uncHost reports whether h can stand as the server name of a UNC path
+// without changing what kind of path it is: not "." or "?" (\\.\ and
+// \\?\ are device paths), not only dots, and with none of the
+// characters Windows does not allow in names, no byte of 0x80 or more (invalid
+// UTF-8, or lookalikes of ".", "/" and "?"), nor ':' (a port, or an
+// IPv6 literal, which UNC paths spell differently), '[', ']', '%' or '@' (userinfo).
+func uncHost(h string) bool {
+	if strings.Trim(h, ".") == "" {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		if c := h[i]; c < 0x20 || c >= 0x80 || c == 0x7f || strings.IndexByte(`\/:*?"<>|[]%@`, c) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // Files is a set of local files on the clipboard, and whether they were
@@ -269,7 +316,10 @@ func (f Files) uris() ([]string, error) {
 // program offered; pass nil for a format that was not offered. Paths
 // come from uriList when it names any local file, and otherwise from
 // gnome. Cut is set when kdeCut is "1" or gnome starts with "cut".
-// URIs that are not local files (web links, other hosts) are skipped.
+// URIs that are not local files (web links, and file URIs with a host
+// other than empty or "localhost") are skipped; on Windows this skips
+// UNC paths too, so a paste never reaches a network share on its own.
+// To accept UNC paths, use Parse and FilePath.
 // It returns an error wrapping ErrTooLarge as Parse does.
 func ParseClipboard(uriList, gnome, kdeCut []byte, opt *Options) (Files, error) {
 	var f Files
@@ -302,7 +352,7 @@ func ParseClipboard(uriList, gnome, kdeCut []byte, opt *Options) (Files, error) 
 func localPaths(uris []string) []string {
 	var out []string
 	for _, u := range uris {
-		if p, err := FilePath(u); err == nil {
+		if p, err := filePath(u, windows, false); err == nil {
 			out = append(out, p)
 		}
 	}

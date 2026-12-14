@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -55,33 +54,11 @@ func TestSysfs(t *testing.T) {
 	}
 }
 
+// startBus runs a private bus for the test, one that starts no services
+// (#187), and points env at it.
 func startBus(t *testing.T, env string) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
-	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
-	// the test's own directory (#172).
-	rt := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", rt)
-	sock := filepath.Join(rt, "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv(env, "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.DialAddr("unix", sock); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, env)
 }
 
 func TestLogind(t *testing.T) {
@@ -104,7 +81,7 @@ func TestLogind(t *testing.T) {
 			return []any{w}, nil
 		}},
 	}})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	logind.RequestName(ctx, "org.freedesktop.login1", dbus.NameFlagDoNotQueue)
 

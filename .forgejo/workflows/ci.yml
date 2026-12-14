@@ -90,7 +90,19 @@ jobs:
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
           done
+      - name: 32-bit glibc (sys/ffi/dynlink's 386 tests need /lib/ld-linux.so.2)
+        # libc6:i386 (multiarch) installs /lib/ld-linux.so.2; libc6-i386 does
+        # not on every release (Ubuntu 24.04's has only /usr/lib32/ld-linux.so.2).
+        run: |
+          set -e
+          dpkg --add-architecture i386
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null
+          test -e /lib/ld-linux.so.2
       - name: go test -short (linux/386; 32-bit is required for 1.0)
+        # Without the variable a missing loader skips the dynlink tests.
+        env:
+          RADLIB_REQUIRE_386_GLIBC: "1"
         run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./...
       - name: apicompat (against the last v* tag)
         run: go run ./internal/apicompat -only-breaks
@@ -123,6 +135,37 @@ jobs:
         # test that needs a smaller race input (#143), not a reason to
         # raise the limit.
         run: CGO_ENABLED=1 go test -race -timeout 20m ./...
+
+  # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
+  # (radlib-go#119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,
+  # with fake cgo and real cgo. RADLIB_FFI_LIVE=require turns a missing
+  # EGL or Vulkan driver into a failure instead of a skip. The llvmpipe
+  # and lavapipe drivers and the Vulkan loader are named explicitly, as
+  # --no-install-recommends may leave them out on bookworm.
+  ffi-live:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12-bookworm
+    env:
+      RADLIB_FFI_LIVE: require
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: install Mesa (EGL, GLES 2, lavapipe)
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
+      - name: sys/ffi live tests (fake cgo)
+        run: CGO_ENABLED=0 go test -count=1 -v ./sys/ffi/...
+      - name: sys/ffi live tests (real cgo)
+        run: CGO_ENABLED=1 go test -count=1 ./sys/ffi/...
 
   govulncheck:
     runs-on: ubuntu-latest

@@ -62,7 +62,9 @@ type Image struct {
 	// usually equals the width, but need not.
 	Size int
 	// Hotspot is the point of the image that is the pointer position, in
-	// image pixels from the top-left corner.
+	// image pixels from the top-left corner. X is at most the width and
+	// Y at most the height: a hotspot on the right or bottom edge, just
+	// outside the pixels, is accepted as libXcursor accepts it.
 	Hotspot image.Point
 	// Delay is how long an animation frame stays up. Still cursors often
 	// carry one too; it only matters when there are several frames.
@@ -138,8 +140,9 @@ var le = binary.LittleEndian
 // bytes. Comment chunks and chunks of unknown type are skipped. It
 // returns an error wrapping ErrFormat for a malformed file (bad magic,
 // an offset or length outside the file, an empty image, a hotspot
-// outside its image, or a chunk header that does not match its TOC
-// entry) and ErrTooLarge for one over a limit; a file with no images is
+// past its image (x over the width or y over the height; a hotspot on
+// the right or bottom edge is accepted, as libXcursor accepts it), or a
+// chunk header that does not match its TOC entry) and ErrTooLarge for one over a limit; a file with no images is
 // not an error.
 //
 // Colour channels above their pixel's alpha, which premultiplied data
@@ -216,10 +219,12 @@ func decode(data []byte, o *Options) (*File, error) {
 			return nil, fmt.Errorf("%w: image %d is %dx%d, over %d pixels a side", ErrTooLarge, len(entries), w, h, maxSide)
 		}
 		if xhot > w || yhot > h {
-			return nil, fmt.Errorf("%w: image %d: hotspot (%d, %d) outside %dx%d", ErrFormat, len(entries), xhot, yhot, w, h)
+			return nil, fmt.Errorf("%w: image %d: hotspot (%d, %d) past %dx%d", ErrFormat, len(entries), xhot, yhot, w, h)
 		}
+		// w and h may each be up to 2^32-1 when MaxSide is negative, so
+		// n*4 can wrap: compare n with the room left instead.
 		n := uint64(w) * uint64(h)
-		if uint64(pos)+imageHeader+n*4 > uint64(len(data)) {
+		if n > (uint64(len(data))-uint64(pos)-imageHeader)/4 {
 			return nil, fmt.Errorf("%w: image %d pixels run past the end", ErrFormat, len(entries))
 		}
 		if n > uint64(maxPixels-pixels) {

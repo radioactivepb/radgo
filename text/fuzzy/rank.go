@@ -2,6 +2,7 @@ package fuzzy
 
 import (
 	"container/heap"
+	"context"
 	"fmt"
 	"slices"
 	"unicode"
@@ -177,6 +178,36 @@ func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error) {
 // the calling goroutine; its result is not retained. It panics if
 // candidate is nil and n > 0; n ≤ 0 returns no hits.
 func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error) {
+	return m.rank(nil, n, candidate, opt)
+}
+
+// RankContext is Rank that stops early when ctx is done, returning nil
+// hits and ctx.Err(). Ranking long candidates against a long pattern can
+// take seconds (each candidate may cost a full score table of up to
+// MaxCells cells), so a UI that ranks as the user types should use it
+// and cancel the previous call on each keystroke. ctx is checked before
+// the first candidate and then about every 256 candidates or 64 KiB of
+// candidate text, whichever comes first.
+func (m *Matcher) RankContext(ctx context.Context, candidates []string, opt *RankOptions) ([]Hit, error) {
+	return m.rank(ctx, len(candidates), func(i int) string { return candidates[i] }, opt)
+}
+
+// RankFuncContext is RankFunc that stops early when ctx is done, as
+// RankContext does. candidate is not called again once ctx is seen to be
+// done.
+func (m *Matcher) RankFuncContext(ctx context.Context, n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error) {
+	return m.rank(ctx, n, candidate, opt)
+}
+
+// Cancellation checks in rank: every ctxEvery candidates or ctxBytes
+// bytes of candidate text, whichever comes first.
+const (
+	ctxEvery = 256
+	ctxBytes = 64 << 10
+)
+
+// rank implements RankFunc and, with a non-nil ctx, RankFuncContext.
+func (m *Matcher) rank(ctx context.Context, n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error) {
 	var o RankOptions
 	if opt != nil {
 		o = *opt
@@ -186,6 +217,11 @@ func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions
 	}
 	if n > 0 && candidate == nil {
 		panic("fuzzy: RankFunc with nil candidate func")
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	if n <= 0 || o.Limit < 0 {
 		return []Hit{}, nil
@@ -207,8 +243,17 @@ func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions
 
 	var all []rankItem
 	var top worstFirst
+	sinceCount, sinceBytes := 0, 0
 	for i := 0; i < n; i++ {
+		if ctx != nil && (sinceCount >= ctxEvery || sinceBytes >= ctxBytes) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			sinceCount, sinceBytes = 0, 0
+		}
 		s := candidate(i)
+		sinceCount++
+		sinceBytes += len(s)
 		var fpos *[]int
 		if withPos {
 			m.pos = m.pos[:0]

@@ -1,5 +1,7 @@
 package sfnt
 
+import "fmt"
+
 // Op is a path segment operation.
 type Op uint8
 
@@ -21,10 +23,13 @@ type Segment struct {
 }
 
 // Outline is a glyph outline. Reuse one across LoadGlyph calls to avoid
-// allocation.
+// allocation. An Outline holds scratch buffers once used, so do not copy
+// one after first use (copy its Segments instead), and do not load into
+// one from two goroutines at once.
 type Outline struct {
 	Segments []Segment
-	pts      []Point // scratch for point-matched composite glyphs
+	pts      []Point      // scratch for point-matched composite glyphs
+	s        *glyfScratch // scratch for parsing and varying glyf glyphs
 }
 
 func (o *Outline) moveTo(p Point) {
@@ -115,19 +120,35 @@ func cubicArea(p0, p1, p2, p3 Point) float64 {
 		3*(x1*y2-x2*y1) + 3*(x1*y3-x3*y1) + 6*(x2*y3-x3*y2)) / 20
 }
 
-// LoadGlyph replaces o's contents with the outline of glyph g.
+// LoadGlyph replaces o's contents with the outline of glyph g. At an
+// instance of a variable font (see Instance) the gvar deltas are applied.
 func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 	o.Segments = o.Segments[:0]
 	if int(g) >= f.numGlyphs {
 		return ErrNoGlyph
 	}
 	if f.cff != nil {
-		return f.cff.load(int(g), o)
+		var sc []float32
+		if f.inst != nil {
+			sc = f.inst.cff
+		}
+		return f.cff.load(int(g), o, sc)
 	}
 	if f.glyf == nil {
 		return nil
 	}
-	l := glyfLoader{f: f, o: o}
+	_, err := f.loadGlyf(g, o)
+	return err
+}
+
+// loadGlyf loads a glyf glyph into o and returns its left and right
+// phantom points' x.
+func (f *Font) loadGlyf(g GlyphID, o *Outline) ([2]float32, error) {
+	o.Segments = o.Segments[:0]
+	if o.s == nil {
+		o.s = new(glyfScratch)
+	}
+	l := glyfLoader{f: f, o: o, s: o.s, vary: f.varied() && f.vf.gvar != nil}
 	if d := f.glyfData(int(g)); len(d) >= 10 && d.i16(0) < 0 {
 		// Only composites can match points; collect them only then.
 		l.pts = o.pts[:0]
@@ -135,19 +156,23 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 			l.pts = make([]Point, 0, 64)
 		}
 	}
-	phantom, err := l.load(int(g), 0, identityXform)
-	o.pts = l.pts[:0]
+	ph, err := l.load(int(g), 0, identityXform)
+	if l.pts != nil {
+		o.pts = l.pts[:0]
+	}
+	o.s.comp = o.s.comp[:0]
 	if err != nil {
 		o.Segments = o.Segments[:0]
-		return err
+		return ph, err
 	}
 	// The glyph's origin is where its left side bearing says it is: a
 	// TrueType outline is placed so that its xMin lands on the hmtx left
 	// side bearing (or on that of its USE_MY_METRICS component). The two
 	// normally agree, but where they do not, every rasterizer (FreeType,
 	// HarfBuzz, DirectWrite) moves the outline, and so must this, or the
-	// glyph sits off from its advance.
-	if dx := float32(-phantom); dx != 0 && len(o.Segments) > 0 {
+	// glyph sits off from its advance. At an instance the left phantom
+	// point has its gvar delta, so the outline moves with it.
+	if dx := -ph[0]; dx != 0 && len(o.Segments) > 0 {
 		for i := range o.Segments {
 			a := &o.Segments[i].Args
 			a[0].X += dx
@@ -155,8 +180,24 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 			a[2].X += dx
 		}
 	}
-	return nil
+	// Nested 2x2 component transforms can overflow float32 (each of four
+	// 0x7FFF entries doubles the scale), and Inf - Inf gives NaN. As for
+	// CFF, a glyph whose points are not finite is malformed: such points
+	// would reach rasterizers as loop bounds and give side bearings that
+	// differ by architecture.
+	for _, s := range o.Segments {
+		for _, p := range s.Args {
+			if !finite(p.X) || !finite(p.Y) {
+				o.Segments = o.Segments[:0]
+				return ph, fmt.Errorf("%w: glyph coordinate overflow", ErrMalformed)
+			}
+		}
+	}
+	return ph, nil
 }
+
+// finite reports whether x is neither infinite nor NaN.
+func finite(x float32) bool { return x-x == 0 }
 
 // leftSideBearing returns glyph g's left side bearing from hmtx, and
 // whether the table actually holds one for it.

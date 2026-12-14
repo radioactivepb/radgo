@@ -2,6 +2,7 @@ package hyphen
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -138,7 +139,7 @@ func TestFindIn(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !strings.HasSuffix(p, "/"+want) {
+		if err != nil || !strings.HasSuffix(filepath.ToSlash(p), "/"+want) {
 			t.Errorf("%s: %q %v", lang, p, err)
 		}
 	}

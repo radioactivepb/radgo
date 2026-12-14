@@ -67,3 +67,48 @@ func TestFontConcurrent(t *testing.T) {
 		})
 	}
 }
+
+// TestInstanceConcurrent shares a variable Font and one of its instances
+// between goroutines that also make their own instances: each must load
+// the outlines and advances that one goroutine gets alone.
+func TestInstanceConcurrent(t *testing.T) {
+	base := loadFont(t, "notosansmono-vf-subset.ttf", 0)
+	vs := map[string]float64{"wght": 650, "wdth": 80}
+	seq := base.Instance(vs)
+	n := seq.NumGlyphs()
+	want := make([][]Segment, n)
+	wantAdv := make([][2]int, n)
+	for g := range n {
+		var o Outline
+		if err := seq.LoadGlyph(GlyphID(g), &o); err != nil {
+			t.Fatal(err)
+		}
+		want[g] = slices.Clone(o.Segments)
+		wantAdv[g][0], wantAdv[g][1] = seq.GlyphAdvance(GlyphID(g))
+	}
+	shared := base.Instance(vs)
+	var wg sync.WaitGroup
+	for w := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f := shared
+			if w%2 == 1 {
+				f = base.Instance(vs)
+			}
+			var o Outline
+			for k := range 4 * n {
+				g := (k + w*3) % n
+				if err := f.LoadGlyph(GlyphID(g), &o); err != nil || !slices.Equal(o.Segments, want[g]) {
+					t.Errorf("worker %d: glyph %d differs (err %v)", w, g, err)
+					return
+				}
+				if a, l := f.GlyphAdvance(GlyphID(g)); [2]int{a, l} != wantAdv[g] {
+					t.Errorf("worker %d: glyph %d advance %d, %d", w, g, a, l)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}

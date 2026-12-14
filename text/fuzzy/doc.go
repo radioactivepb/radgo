@@ -49,7 +49,11 @@
 //     That is fast for thousands to tens of thousands of short strings
 //     per keystroke; for 100,000 or more, narrow the list first (by
 //     prefix, recency or an index of your own), or filter the previous
-//     hits when Pattern.Refines allows.
+//     hits when Pattern.Refines allows. The cost grows with candidate
+//     length times pattern length, up to MaxCells per candidate and
+//     fuzzy term: 20,000 candidates of 1,000 bytes against a 100-rune
+//     pattern take seconds, not milliseconds. Use RankContext to stop a
+//     ranking that is no longer wanted.
 //   - Spelling suggestions for misspelled words come from text/spell.
 //   - Patterns with alternatives, character classes or captures are
 //     regular expressions: text/regex or the standard regexp.
@@ -172,7 +176,8 @@
 // first Options.MaxCandidateBytes of a candidate are searched, and
 // fuzzy terms whose table would exceed Options.MaxCells use the greedy
 // algorithm. So each match takes bounded time and memory whatever the
-// input; the bound is given on Matcher.
+// input; the bound is given on Matcher. A zero limit means its default
+// and a negative one means no limit, which gives up that bound.
 //
 // # Concurrency
 //

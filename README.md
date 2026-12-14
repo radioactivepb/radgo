@@ -1057,8 +1057,9 @@ package stops and returns an error instead.
   advances (HVAR, or gvar phantom points), side bearings, MVAR metrics and
   `Style`, but kerning, VVAR and `Subset` stay at the default instance; a
   font that declares more than 64 axes is treated as not variable. CFF2
-  fonts cannot be subset, so `doc/pdf` cannot embed them, and `doc/pdf`
-  embeds a TrueType instance's default outlines and widths. WOFF and WOFF2
+  fonts cannot be subset, so `doc/pdf` cannot embed them, and `doc/pdf`'s
+  `AddFont` refuses an instance other than the default one
+  (`ErrUnsupported`). WOFF and WOFF2
   are unwrapped with `font/woff`.
 - `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are

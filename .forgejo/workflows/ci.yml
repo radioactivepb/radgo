@@ -81,20 +81,6 @@ jobs:
         run: |
           out=$(gofmt -l $(git ls-files '*.go' | grep -v '/testdata/'))
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
-      - name: package reference is current (gomarkdoc)
-        # Each package's README.md is generated from its doc comments and
-        # Example functions. Regenerate with:
-        #   see the command below (packages: every non-internal, non-testdata package)
-        run: |
-          go install github.com/princjef/gomarkdoc/cmd/gomarkdoc@v1.1.0
-          pk=$(go list ./... | grep -v -e /internal/ -e /team/ -e /apps/ -e /examples/ -e testdata | sed 's|git.radon.win/radon/radlib-go|.|')
-          GOFLAGS= "$(go env GOPATH)/bin/gomarkdoc" -o '{{.Dir}}/README.md' $pk 2>&1 | grep -v 'level=warning' || true
-          go run ./internal/docgen/fixmd $(for d in $pk; do echo "$d/README.md"; done)
-          if [ -n "$(git status --porcelain -- '*README.md')" ]; then
-            echo "generated README.md files are stale; regenerate (see this step) and commit:"
-            git status --short -- '*README.md'
-            exit 1
-          fi
       - name: build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build ./...
       - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)

@@ -132,7 +132,7 @@ func lineCol(src []byte, at int) (int, int) {
 // value's, or that of the deepest table around it the document has.
 func (r *recorder) locate(err error) error {
 	de, ok := err.(*DecodeError)
-	if !ok || de.path == nil || de.Line != 0 {
+	if !ok || de == nil || de.path == nil || de.Line != 0 {
 		return err
 	}
 	n, at := r.root, -1

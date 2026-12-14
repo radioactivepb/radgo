@@ -129,6 +129,10 @@ func TestDecodeErrorUnmarshalerShared(t *testing.T) {
 		if de.Line != line || de.Column != col || de.Msg != "shared" {
 			return fmt.Errorf("%q: got line %d, column %d, msg %q; want %d, %d", src, de.Line, de.Column, de.Msg, line, col)
 		}
+		// The positioned copy still matches the Unmarshaler's own value.
+		if !errors.Is(err, errSharedDecode) {
+			return fmt.Errorf("%q: errors.Is(err, errSharedDecode) = false", src)
+		}
 		return nil
 	}
 	if err := check("\n\nA = 1\n", 3, 5); err != nil {
@@ -157,5 +161,51 @@ func TestDecodeErrorUnmarshalerShared(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// DecodeMetadata positions the copy too, and it still matches the original.
+func TestDecodeErrorUnmarshalerSharedMetadata(t *testing.T) {
+	var v struct{ A sharedUnmarshaler }
+	_, err := NewDecoder(strings.NewReader("\nA = 1\n")).DecodeMetadata(&v)
+	var de *DecodeError
+	if !errors.As(err, &de) || de.Line != 2 || de.Column != 5 {
+		t.Fatalf("err = %v, want a *DecodeError at line 2, column 5", err)
+	}
+	if !errors.Is(err, errSharedDecode) {
+		t.Fatalf("errors.Is(%v, errSharedDecode) = false", err)
+	}
+}
+
+// Unwrap returns a plain nil, not a typed nil, when there is no original.
+func TestDecodeErrorUnwrapNil(t *testing.T) {
+	if err := (&DecodeError{Msg: "x"}).Unwrap(); err != nil {
+		t.Fatalf("Unwrap() = %#v, want nil", err)
+	}
+	var target *DecodeError
+	if errors.Is(&DecodeError{Msg: "x"}, target) {
+		t.Fatal("errors.Is matched a nil *DecodeError")
+	}
+}
+
+type typedNilUnmarshaler struct{}
+
+func (typedNilUnmarshaler) UnmarshalTOML(any) error {
+	var e *DecodeError
+	return e
+}
+
+// An Unmarshaler that returns a nil *DecodeError in a non-nil error (a
+// common Go mistake) gets it back unchanged, as before positions existed,
+// and nothing panics.
+func TestDecodeErrorUnmarshalerTypedNil(t *testing.T) {
+	var v struct{ A typedNilUnmarshaler }
+	err := Unmarshal([]byte("A = 1\n"), &v)
+	if de, ok := err.(*DecodeError); !ok || de != nil {
+		t.Fatalf("Unmarshal: err = %#v, want the nil *DecodeError", err)
+	}
+	_, err = NewDecoder(strings.NewReader("A = 1\n")).DecodeMetadata(&v)
+	if de, ok := err.(*DecodeError); !ok || de != nil {
+		t.Fatalf("DecodeMetadata: err = %#v, want the nil *DecodeError", err)
 	}
 }

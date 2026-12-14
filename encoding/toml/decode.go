@@ -29,14 +29,17 @@ const (
 // An error from UnmarshalTOML is reported as a *DecodeError at the value's
 // position. A *DecodeError it returns keeps its Key and Msg; if its Line is
 // zero, the decoder returns a copy with Line and Column set and never
-// changes the returned value itself, so match it with errors.As rather
-// than by pointer.
+// changes the returned value itself. The copy unwraps to the original, so
+// errors.Is(err, original) holds, but err == original does not.
 type Unmarshaler interface {
 	UnmarshalTOML(v any) error
 }
 
 // DecodeError reports a TOML value that does not fit the Go value it is
 // decoded into.
+//
+// To find Line and Column, a failing Unmarshal or Decode parses the input
+// a second time; a successful one parses it once.
 type DecodeError struct {
 	Key string // dotted key of the value; array elements add their index
 
@@ -47,7 +50,17 @@ type DecodeError struct {
 
 	Msg string
 
-	path *[]string // the value's path, for locating it (a pointer keeps DecodeError comparable)
+	path *[]string    // the value's path, for locating it (a pointer keeps DecodeError comparable)
+	orig *DecodeError // the Unmarshaler's own error this is a positioned copy of, or nil
+}
+
+// Unwrap returns the *DecodeError an Unmarshaler returned when e is the
+// decoder's positioned copy of it, and nil otherwise.
+func (e *DecodeError) Unwrap() error {
+	if e.orig == nil {
+		return nil // a plain nil, not a nil *DecodeError in an error
+	}
+	return e.orig
 }
 
 // Error returns the error message.
@@ -122,7 +135,7 @@ func (d *Decoder) decode(data []byte, v any) error {
 		return err
 	}
 	err = (&decodeState{strict: d.strict}).root(m, v)
-	if de, ok := err.(*DecodeError); ok && de.path != nil && de.Line == 0 {
+	if de, ok := err.(*DecodeError); ok && de != nil && de.path != nil && de.Line == 0 {
 		// Parse again, recording positions, only to locate the error.
 		if _, rec, perr := parseRec(data, d.version == V1_1, true); perr == nil {
 			rec.locate(de)
@@ -310,9 +323,12 @@ func wrapErr(path []string, err error) error {
 		// that of the value it was given. Fill it in on a copy: the
 		// Unmarshaler may return the same value every time (a package
 		// variable), and other decodes may be using it concurrently.
-		if de.Line == 0 && de.path == nil {
+		// The copy unwraps to it, so errors.Is still matches. A nil
+		// *DecodeError (a typed nil) is returned unchanged, as before.
+		if de != nil && de.Line == 0 && de.path == nil {
 			c := *de
 			c.path = &path
+			c.orig = de
 			return &c
 		}
 		return err

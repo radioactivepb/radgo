@@ -48,7 +48,7 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #115, #116, #117 encoding/toml (PR #132, RadTerm): new `Decoder.DecodeMetadata(v) (*Metadata, error)` with
   `Metadata.Keys`, `Undecoded`, `IsDefined` and `Key{Line, Column}`/`Path()`; `*DecodeError` gains `Line`/`Column`.
   Behaviour changes: the DecodeError message starts "toml: line N, column M: " when known; a *DecodeError returned by
-  an Unmarshaler comes back as a positioned copy (match with errors.As, not ==); a failing Unmarshal parses twice to
+  an Unmarshaler comes back as a positioned copy that unwraps to it (errors.Is matches, == does not); a failing Unmarshal parses twice to
   find the position; finite floats past float64's range (`1e400`) are a ParseError (were ±Inf). Branch
   takeover/132-toml-metadata.
 - #206 auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries

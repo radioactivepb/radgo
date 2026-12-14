@@ -460,8 +460,8 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 	if h := f.vf.hvar; h != nil {
 		advance = f.AdvanceWidth(g)
 		if h.lsbMap != nil {
-			o, i := h.lsbMap.lookup(int(g))
-			return advance, addDelta(lsb, h.store.delta(o, i, f.inst.hvar), -32768, 32767)
+			o, i := h.lsbMap.Lookup(int(g))
+			return advance, addDelta(lsb, h.store.Delta(o, i, f.inst.hvar), -32768, 32767)
 		}
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
@@ -500,8 +500,8 @@ func (f *Font) AdvanceWidth(g GlyphID) int {
 		return adv
 	}
 	if h := f.vf.hvar; h != nil {
-		o, i := h.advMap.lookup(int(g))
-		return addDelta(adv, h.store.delta(o, i, f.inst.hvar), 0, 65535)
+		o, i := h.advMap.Lookup(int(g))
+		return addDelta(adv, h.store.Delta(o, i, f.inst.hvar), 0, 65535)
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
 		return adv

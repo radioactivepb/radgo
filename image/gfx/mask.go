@@ -31,18 +31,20 @@ func RasterizeMask(p *Path, m Affine, tol float64) *Mask {
 }
 
 // RasterizeMaskClip is RasterizeMask limited to the device pixels in
-// clip: the mask covers only the part of the path's pixels inside clip,
-// so its memory and the work to fill it are bounded by clip's size, not
-// the path's. A path far larger than 16384 pixels is fine as long as its
-// part inside clip is not. It returns nil when the path covers nothing in
-// clip, or when that part is wider or taller than 16384 pixels.
+// clip: the mask covers only the part of the path's pixels inside clip.
+// A path far larger than 16384 pixels is fine as long as its part inside
+// clip is not. It returns nil when the path covers nothing in clip, or
+// when that part is wider or taller than 16384 pixels.
 //
-// The clip acts like the bounds of a Surface: coverage is computed as
-// Fill computes it on a surface whose bounds are clip. When the path lies
-// inside clip the mask is exactly RasterizeMask's. When clip cuts it,
-// pixels inside clip can differ from RasterizeMask's by float rounding
-// (one coverage level at most in practice), because the edges left of
-// clip are summed at its edge rather than where they lie.
+// Pixels inside clip do not depend on clip (as Surface drawing does not
+// depend on its clip): for a path RasterizeMask accepts (16384 pixels or
+// less each way), the mask is exactly RasterizeMask's cut to clip, so
+// masks for clips that overlap agree bit for bit where they overlap.
+// Getting this costs work and scratch memory in proportion to the path's
+// width times clip's height. A larger path, which RasterizeMask refuses,
+// is computed as Fill computes it on a surface whose bounds are clip:
+// memory and work follow clip, and pixels for different clips can differ
+// by float rounding (one coverage level).
 func RasterizeMaskClip(p *Path, m Affine, tol float64, clip image.Rectangle) *Mask {
 	var z Rasterizer
 	return z.rasterize(nil, p, m, tol, &clip)
@@ -108,21 +110,32 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 	if !(x0 < x1 && y0 < y1) {
 		return nil
 	}
-	// The frame is the path's pixel bounds, cut to clip: exactly
-	// RasterizeMask's when the path lies inside clip, and the frame Fill
-	// uses on a surface whose bounds are clip otherwise.
-	box := image.Rect(toInt(math.Floor(x0)), toInt(math.Floor(y0)), toInt(math.Ceil(x1)), toInt(math.Ceil(y1)))
+	// frame is the extent coverage is computed over and vis the part
+	// stored. Coverage inside vis is the same for any vis within frame
+	// (see rasterizer), so a frame that does not depend on clip makes the
+	// mask clip-invariant: the path's pixel bounds, RasterizeMask's frame.
+	// A path past the size limit has no RasterizeMask to agree with, and
+	// its bounds would cost memory in proportion to its width, so it is
+	// framed by clip (as Fill frames it on a surface whose bounds are
+	// clip).
+	frame := image.Rect(toInt(math.Floor(x0)), toInt(math.Floor(y0)), toInt(math.Ceil(x1)), toInt(math.Ceil(y1)))
+	fits := x1-x0 <= 1<<14 && y1-y0 <= 1<<14
+	box := frame
 	if clip != nil {
-		box = box.Intersect(*clip)
+		box = frame.Intersect(*clip)
 		if box.Empty() {
 			return nil
 		}
-		// The size limit applies to the part inside clip, measured as
-		// RasterizeMask measures the whole path.
-		x0, y0 = math.Max(x0, float64(clip.Min.X)), math.Max(y0, float64(clip.Min.Y))
-		x1, y1 = math.Min(x1, float64(clip.Max.X)), math.Min(y1, float64(clip.Max.Y))
+		if !fits {
+			frame = box
+			// The size limit applies to the part inside clip, measured
+			// as RasterizeMask measures the whole path.
+			cx0, cy0 := math.Max(x0, float64(clip.Min.X)), math.Max(y0, float64(clip.Min.Y))
+			cx1, cy1 := math.Min(x1, float64(clip.Max.X)), math.Min(y1, float64(clip.Max.Y))
+			fits = cx1-cx0 <= 1<<14 && cy1-cy0 <= 1<<14
+		}
 	}
-	if x1-x0 > 1<<14 || y1-y0 > 1<<14 {
+	if !fits {
 		return nil
 	}
 	if dst == nil {
@@ -137,7 +150,7 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 		clear(pix) // render writes only the inked run of each row
 	}
 	*dst = Mask{Pix: pix, Stride: box.Dx(), W: box.Dx(), H: box.Dy(), X: box.Min.X, Y: box.Min.Y}
-	z.r.reset(box, box)
+	z.r.reset(frame, box)
 	for _, pl := range z.polys {
 		z.r.addPoly(pl.pts)
 	}

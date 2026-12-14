@@ -93,6 +93,23 @@ func sameMask(a, b *Mask) bool {
 		bytes.Equal(a.Pix[:a.Stride*a.H], b.Pix[:b.Stride*b.H])
 }
 
+// cropMask returns a copy of m cut to r, or nil when m is nil or misses r.
+func cropMask(m *Mask, r image.Rectangle) *Mask {
+	if m == nil {
+		return nil
+	}
+	r = r.Intersect(image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H))
+	if r.Empty() {
+		return nil
+	}
+	c := &Mask{Pix: make([]uint8, r.Dx()*r.Dy()), Stride: r.Dx(), W: r.Dx(), H: r.Dy(), X: r.Min.X, Y: r.Min.Y}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		i := (y-m.Y)*m.Stride + r.Min.X - m.X
+		copy(c.Pix[(y-r.Min.Y)*c.Stride:], m.Pix[i:i+r.Dx()])
+	}
+	return c
+}
+
 func maskString(m *Mask) string {
 	if m == nil {
 		return "nil"
@@ -140,9 +157,11 @@ func TestRasterizeClipInside(t *testing.T) {
 	}
 }
 
-// TestRasterizeClipMatchesFill checks that a clipped mask is the
-// coverage Fill gives on a surface whose bounds are the clip, bit for
-// bit, for paths that the clip cuts: huge ones and ordinary ones.
+// TestRasterizeClipMatchesFill checks clipped masks against Fill, bit
+// for bit. An ordinary path gives the coverage Fill gives under the same
+// clip on a surface that holds the whole path (both are clip-invariant);
+// a huge one, the coverage Fill gives on a surface whose bounds are the
+// clip.
 func TestRasterizeClipMatchesFill(t *testing.T) {
 	var z Rasterizer
 	var dst Mask
@@ -154,25 +173,39 @@ func TestRasterizeClipMatchesFill(t *testing.T) {
 	for seed := range uint64(n) {
 		r := rand.New(rand.NewPCG(seed, 1760))
 		w, h := 1+r.IntN(40), 1+r.IntN(40)
+		huge := seed%2 == 0
 		p := randMaskPath(r, -30, 70)
-		if seed%2 == 0 {
+		if huge {
 			p = randHugePath(r)
 		}
 		m := randAffine(r)
-		s := NewSurface(w, h)
+		clip := image.Rect(0, 0, w, h)
+		var s *Surface
+		off := 0 // surface pixel (x+off, y+off) is device pixel (x, y)
+		if huge {
+			s = NewSurface(w, h)
+		} else {
+			off = 300
+			s = NewSurface(2*off, 2*off)
+			s.ClipRect(Rect{float64(off), float64(off), float64(w), float64(h)})
+			s.Translate(float64(off), float64(off))
+			if full := RasterizeMask(p, m, 0); full != nil && !image.Rect(full.X, full.Y, full.X+full.W, full.Y+full.H).In(image.Rect(-off, -off, off, off)) {
+				t.Fatalf("seed %d: path mask %s does not fit the surface", seed, maskString(full))
+			}
+		}
 		s.Concat(m)
 		s.Fill(p, RGB(255, 255, 255))
-		got := z.RasterizeClip(&dst, p, m, 0, image.Rect(0, 0, w, h))
+		got := z.RasterizeClip(&dst, p, m, 0, clip)
 		for y := range h {
 			for x := range w {
 				var c uint8
 				if got != nil && image.Pt(x, y).In(image.Rect(got.X, got.Y, got.X+got.W, got.Y+got.H)) {
 					c = got.Pix[(y-got.Y)*got.Stride+x-got.X]
 				}
-				if seed%2 == 0 && c != 0 && c != 255 {
+				if huge && c != 0 && c != 255 {
 					partial++
 				}
-				if a := s.Pixel(x, y).A; a != c {
+				if a := s.Pixel(x+off, y+off).A; a != c {
 					t.Fatalf("seed %d (%dx%d): pixel (%d,%d) mask %d, Fill %d (mask %s)", seed, w, h, x, y, c, a, maskString(got))
 				}
 			}
@@ -183,39 +216,47 @@ func TestRasterizeClipMatchesFill(t *testing.T) {
 	}
 }
 
-// TestRasterizeClipCut checks pixels of a mask the clip cuts against
-// RasterizeMask's: the frame differs, so they may round differently, but
-// by no more than one level.
-func TestRasterizeClipCut(t *testing.T) {
-	worst := 0
-	for seed := range uint64(1000) {
+// TestRasterizeClipInvariance checks that clipping never changes a
+// pixel: for paths RasterizeMask accepts, every clip (random cuts, one
+// pixel, a tiling of the mask into four, a clip far past the path) gives
+// exactly RasterizeMask's mask cut to it, from RasterizeMaskClip and from
+// one Rasterizer and dst reused across all of them.
+func TestRasterizeClipInvariance(t *testing.T) {
+	var z Rasterizer
+	var dst Mask
+	n := 1000
+	if testing.Short() {
+		n = 200
+	}
+	for seed := range uint64(n) {
 		r := rand.New(rand.NewPCG(seed, 17600))
 		p := randMaskPath(r, -20, 84)
 		m := randAffine(r)
-		full := RasterizeMask(p, m, 0)
+		tol := []float64{0, 0.05, 1}[r.IntN(3)]
+		full := RasterizeMask(p, m, tol)
 		if full == nil {
 			continue
 		}
-		x0, y0 := full.X+r.IntN(full.W), full.Y+r.IntN(full.H)
-		clip := image.Rect(x0, y0, x0+1+r.IntN(full.W), y0+1+r.IntN(full.H))
-		got := RasterizeMaskClip(p, m, 0, clip)
 		fb := image.Rect(full.X, full.Y, full.X+full.W, full.Y+full.H)
-		if want := fb.Intersect(clip); got == nil || image.Rect(got.X, got.Y, got.X+got.W, got.Y+got.H) != want {
-			t.Fatalf("seed %d: mask %s, want bounds %v", seed, maskString(got), want)
+		pt := func() image.Point { return image.Pt(full.X-3+r.IntN(full.W+6), full.Y-3+r.IntN(full.H+6)) }
+		a, b, c := pt(), pt(), pt()
+		clips := []image.Rectangle{
+			image.Rectangle{a, b}.Canon(),
+			{a, a.Add(image.Pt(1, 1))},
+			image.Rect(fb.Min.X, fb.Min.Y, c.X, c.Y), image.Rect(c.X, fb.Min.Y, fb.Max.X, c.Y),
+			image.Rect(fb.Min.X, c.Y, c.X, fb.Max.Y), image.Rect(c.X, c.Y, fb.Max.X, fb.Max.Y),
+			fb.Inset(-1000),
 		}
-		for y := got.Y; y < got.Y+got.H; y++ {
-			for x := got.X; x < got.X+got.W; x++ {
-				a := int(got.Pix[(y-got.Y)*got.Stride+x-got.X])
-				b := int(full.Pix[(y-full.Y)*full.Stride+x-full.X])
-				d := max(a-b, b-a)
-				worst = max(worst, d)
-				if d > 1 {
-					t.Fatalf("seed %d: pixel (%d,%d) %d, RasterizeMask %d", seed, x, y, a, b)
-				}
+		for _, clip := range clips {
+			want := cropMask(full, clip)
+			if got := RasterizeMaskClip(p, m, tol, clip); !sameMask(got, want) {
+				t.Fatalf("seed %d clip %v: RasterizeMaskClip %s, want RasterizeMask's cut: %s", seed, clip, maskString(got), maskString(want))
+			}
+			if got := z.RasterizeClip(&dst, p, m, tol, clip); !sameMask(got, want) {
+				t.Fatalf("seed %d clip %v: RasterizeClip %s, want %s", seed, clip, maskString(got), maskString(want))
 			}
 		}
 	}
-	t.Logf("largest difference: %d", worst)
 }
 
 // TestRasterizeClipHuge fills paths far larger than RasterizeMask's
@@ -315,8 +356,9 @@ func TestRasterizeClipHuge(t *testing.T) {
 }
 
 // TestRasterizeClipBounded checks that memory follows the clip, not the
-// path: a path ten million pixels across fills a 20x20 cell with a few
-// kilobytes, and a warm Rasterizer allocates nothing.
+// path, for a path past RasterizeMask's limit: one ten million pixels
+// across fills a 20x20 cell with a few kilobytes. A warm Rasterizer
+// allocates nothing.
 func TestRasterizeClipBounded(t *testing.T) {
 	clip := image.Rect(0, 0, 20, 20)
 	p := NewPath().Circle(10, 1e7, 1e7-5) // edge crosses the cell
@@ -334,6 +376,22 @@ func TestRasterizeClipBounded(t *testing.T) {
 	}
 	if a := testing.AllocsPerRun(20, func() { z.RasterizeClip(&dst, p, Identity, 0, clip) }); a != 0 {
 		t.Errorf("warm RasterizeClip: %v allocations, want 0", a)
+	}
+	// A path RasterizeMask accepts is framed by its own bounds (for clip
+	// invariance): scratch grows with its width times the clip's height,
+	// the mask still with the clip. Warm, nothing is allocated.
+	wide := NewPath().Circle(500, 10, 500)
+	if z.RasterizeClip(&dst, wide, Identity, 0, clip) == nil {
+		t.Fatal("nil mask")
+	}
+	if n := cap(z.r.acc); n > (1000+2)*clip.Dy() {
+		t.Errorf("accumulator holds %d cells, want at most %d", n, (1000+2)*clip.Dy())
+	}
+	if n := len(dst.Pix); n != clip.Dx()*clip.Dy() {
+		t.Errorf("mask holds %d bytes, want %d", n, clip.Dx()*clip.Dy())
+	}
+	if a := testing.AllocsPerRun(20, func() { z.RasterizeClip(&dst, wide, Identity, 0, clip) }); a != 0 {
+		t.Errorf("warm RasterizeClip of a 1000 px circle: %v allocations, want 0", a)
 	}
 	if a := testing.AllocsPerRun(20, func() { z.Rasterize(&dst, NewPath().Circle(8, 8, 6), Identity, 0) }); a > 5 {
 		// NewPath and the circle's own slices; the rasterizing allocates none.

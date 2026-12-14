@@ -45,7 +45,7 @@
 //
 // # Status
 //
-// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// Stable: inside the v2 compatibility promise (API.md, "Stability and
 // experimental packages").
 package cbor
 

@@ -5,7 +5,7 @@
 //	import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 //
 // EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications.
-// It stays outside the v1 compatibility promise because the fake-cgo
+// It stays outside the v2 compatibility promise because the fake-cgo
 // shim relies on Go runtime internals that Go does not support. The
 // conditions it is built and tested under are listed in "Requirements
 // and testing" below.

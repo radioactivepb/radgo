@@ -229,6 +229,10 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	if err != nil || pn < 0 || pn > 65535 {
 		return nil, fmt.Errorf("socks: bad port %q", port)
 	}
+	if strings.Contains(host, "%") {
+		// an IPv6 zone means nothing to a proxy, and net.ParseIP refuses it
+		return nil, fmt.Errorf("socks: host %q: zones are not supported", host)
+	}
 	// resolve first, so a failed lookup costs no proxy connection
 	var ip net.IP
 	if lit := net.ParseIP(host); lit != nil {
@@ -360,6 +364,9 @@ func (d *Dialer) socks5(c net.Conn, host string, ip net.IP, port int) error {
 		if len(d.user) > 255 || len(d.pass) > 255 {
 			return handshakeErr("SOCKS5 user name or password longer than 255 bytes")
 		}
+		// RFC 1929 gives ULEN and PLEN as 1-255; an empty user name or
+		// password is sent with length 0, as curl does, and most servers
+		// accept it.
 		b := []byte{1, byte(len(d.user))}
 		b = append(b, d.user...)
 		b = append(b, byte(len(d.pass)))
@@ -369,6 +376,10 @@ func (d *Dialer) socks5(c net.Conn, host string, ip net.IP, port int) error {
 		}
 		if _, err := io.ReadFull(c, hs[:]); err != nil {
 			return readErr(err)
+		}
+		// RFC 1929 says VER is 1; some servers echo 5, so both pass.
+		if hs[0] != 1 && hs[0] != 5 {
+			return handshakeErr("bad SOCKS5 login reply version %d", hs[0])
 		}
 		if hs[1] != 0 {
 			return authErr("proxy refused the user name and password")

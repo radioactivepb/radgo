@@ -38,6 +38,7 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
   the entry and writes inside dir only (os.Root, random O_EXCL temporary file, rename). Checked against ncurses 6.4
   infocmp (TestInfocmp, gated on TERMINFO_INFOCMP_DIR): 41 installed entries plus the testdata entries. Branch
   v2-221-terminfo. TODO(go1.25): finish Install's rename inside the os.Root (root.Rename) when go.mod reaches 1.25.
+- #222 sys/keyring, sys/notify (locked break L3, reviews/v2.0.0-api-break-list.md): a zero `Options.CallTimeout` (and nil Options) now means `DefaultCallTimeout` (25 s per request) instead of no bound; negative means no bound; `RecommendedCallTimeout` is renamed `DefaultCallTimeout`. A ctx deadline still wins; the keyring prompt wait stays bounded only by ctx. Branch `v2-222-calltimeout`; api-breaks.txt has the API and behaviour lines; notes in `release/v2.0.0-notes.md`. Tested against the fake services only.
 
 ## v1.2.0 (milestone v1.2.0)
 

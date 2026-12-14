@@ -383,10 +383,9 @@ func TestBound(t *testing.T) {
 		timeout time.Duration
 		want    time.Duration // 0: no deadline; -1: the caller's
 	}{
-		{"zero is no bound", context.Background(), 0, 0},
+		{"zero is the default", context.Background(), 0, DefaultCallTimeout},
 		{"negative is no bound", context.Background(), -1, 0},
 		{"set", context.Background(), time.Minute, time.Minute},
-		{"recommended", context.Background(), RecommendedCallTimeout, RecommendedCallTimeout},
 		{"caller's kept", withDeadline, time.Minute, -1},
 		{"caller's kept, zero", withDeadline, 0, -1},
 	} {
@@ -422,7 +421,15 @@ func TestNilOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n.Close()
+	defer n.Close()
+	// Nil options bound calls by DefaultCallTimeout (#222).
+	before := time.Now()
+	ctx, cancel := n.bound(context.Background())
+	defer cancel()
+	dl, ok := ctx.Deadline()
+	if !ok || dl.Before(before.Add(DefaultCallTimeout)) || dl.After(time.Now().Add(DefaultCallTimeout)) {
+		t.Errorf("nil options gave deadline %v (%v), want %v from now", dl, ok, DefaultCallTimeout)
+	}
 }
 
 // TestNewCanceledContext checks that ctx bounds New's setup calls.

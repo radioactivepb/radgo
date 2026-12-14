@@ -281,7 +281,7 @@ func parse(cs []chunk, info *Info) (shared []chunk, frames []frameSrc, ok bool) 
 		return shared, nil, false
 	}
 	n := int(binary.BigEndian.Uint32(actl))
-	info.NumPlays = int(binary.BigEndian.Uint32(actl[4:]))
+	info.NumPlays = int(min(binary.BigEndian.Uint32(actl[4:]), math.MaxInt32)) // PNG integers stop at 2^31-1; int is 32 bits on 386
 	if !ok || n == 0 || n != len(frames) {
 		return shared, nil, false
 	}

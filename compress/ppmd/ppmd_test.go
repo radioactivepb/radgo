@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"git.radon.win/radon/radlib-go/internal/ppmdopt"
 	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
@@ -151,4 +152,11 @@ func FuzzRoundTrip(f *testing.F) {
 			t.Fatalf("round trip failed: %v", err)
 		}
 	})
+}
+
+// internal/ppmdopt carries its own copy of the bounds.
+func TestOptionBoundsMatchPPMDOpt(t *testing.T) {
+	if ppmdopt.MinOrder != MinOrder || ppmdopt.MaxOrder != MaxOrder || ppmdopt.MinMemSize != MinMemSize || ppmdopt.MaxMemSize != MaxMemSize {
+		t.Error("ppmdopt bounds differ from the exported constants")
+	}
 }

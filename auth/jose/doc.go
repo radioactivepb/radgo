@@ -26,12 +26,15 @@
 // Decrypt does key work before a token is authenticated, so anyone can
 // send a token that makes it spend CPU. DecryptOptions bounds that work
 // by default: MaxPBES2Count caps one PBKDF2 derivation, MaxPBES2Total caps
-// the PBKDF2 iterations of the whole call, and MaxRecipients caps how many
+// the PBKDF2 iterations of the whole call, MaxRecipients caps how many
 // recipients a JSON JWE may have (each one tried can cost an RSA or ECDH
-// private-key operation and a pass over the ciphertext). Zero means the
-// default; a negative value removes the limit, which is safe only for
-// tokens from trusted senders: a hostile JSON JWE can then keep Decrypt
-// busy for minutes or hours, and one key derivation cannot be cancelled.
+// private-key operation and a pass over the ciphertext), and
+// MaxCandidateKeys caps how many keys of a key set Decrypt tries for one
+// recipient, which matters for a header with no "kid", where every key of
+// the right type is a candidate. Zero means the default. A negative value
+// removes a limit, which is safe only for tokens from trusted senders: a
+// hostile JSON JWE can then keep Decrypt busy for minutes or hours, and
+// one key derivation cannot be cancelled.
 //
 // Verify likewise refuses a JWS with more signatures than
 // VerifyOptions.MaxSignatures (DefaultMaxSignatures when zero), before any

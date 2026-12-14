@@ -450,8 +450,29 @@ type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
 const DefaultMaxSignatures = 16
 
 // DefaultMaxCandidateKeys is the most keys Verify tries for one signature
-// when VerifyOptions.MaxCandidateKeys is zero.
+// when VerifyOptions.MaxCandidateKeys is zero, and the most keys Decrypt
+// tries for one recipient when DecryptOptions.MaxCandidateKeys is zero.
 const DefaultMaxCandidateKeys = 16
+
+// checkCandidateCount enforces a MaxCandidateKeys option (zero means
+// DefaultMaxCandidateKeys, negative means no limit) on n candidate keys
+// for one signature or recipient whose header is h.
+func checkCandidateCount(n, max int, h *Header, what, optsType string) error {
+	if max < 0 {
+		return nil
+	}
+	if max == 0 {
+		max = DefaultMaxCandidateKeys
+	}
+	if n <= max {
+		return nil
+	}
+	kid := "no \"kid\""
+	if h.KeyID != "" {
+		kid = fmt.Sprintf("\"kid\" %q", h.KeyID)
+	}
+	return fmt.Errorf("%w: %d keys fit %s for %s with %s, more than %d (%s.MaxCandidateKeys)", ErrTooLarge, n, h.Algorithm, what, kid, max, optsType)
+}
 
 // VerifyOptions control Verify.
 type VerifyOptions struct {
@@ -559,18 +580,9 @@ func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) (
 			lastErr = err
 			continue
 		}
-		if max := opts.MaxCandidateKeys; max >= 0 {
-			if max == 0 {
-				max = DefaultMaxCandidateKeys
-			}
-			if len(keys) > max {
-				what := "no \"kid\""
-				if h.KeyID != "" {
-					what = fmt.Sprintf("\"kid\" %q", h.KeyID)
-				}
-				lastErr = fmt.Errorf("%w: %d keys fit %s for a signature with %s, more than %d (VerifyOptions.MaxCandidateKeys)", ErrTooLarge, len(keys), h.Algorithm, what, max)
-				continue
-			}
+		if err := checkCandidateCount(len(keys), opts.MaxCandidateKeys, h, "a signature", "VerifyOptions"); err != nil {
+			lastErr = err
+			continue
 		}
 		for _, k := range keys {
 			if err := ctx.Err(); err != nil {

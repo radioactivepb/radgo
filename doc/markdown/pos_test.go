@@ -234,6 +234,14 @@ func TestPathological(t *testing.T) {
 		"list items on one line":    linear(func(n int) string { return r("* ", n) + "a" }),
 		"quoted items on one line":  linear(func(n int) string { return r("> 1. ", n/2) + "a" }),
 		"reference definitions":     linear(func(n int) string { return r("[a]: u\n", 2*n) }),
+		// Blank lines in deeply nested containers (radlib-go #210): each
+		// walked every open container, 24 s for 64 KB of nested items.
+		"empty lines in nested lists":     linear(func(n int) string { return r("- ", n/2) + "x" + r("\n", n) }),
+		"empty lines in quoted lists":     linear(func(n int) string { return "> " + r("- ", n/2) + "x\n" + r(">\n", n/2) }),
+		"space lines in nested lists":     linear(func(n int) string { return r("- ", n/2) + "x\n" + r("   \n", n/2) }),
+		"empty lines in nested code":      linear(func(n int) string { return r("- ", n/2) + "```\n" + r("\n", n) }),
+		"empty lines in nested refs":      linear(func(n int) string { return r("- ", n/2) + "[a]: u\n" + r("\n", n) }),
+		"empty lines in nested footnotes": linear(func(n int) string { return r("[^a]: ", n/4) + "x\n" + r("\n", n) }),
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -245,6 +253,44 @@ func TestPathological(t *testing.T) {
 				return func() { parseAndRender(src) }
 			})
 		})
+	}
+}
+
+// TestBlankLinesInNestedBlocks checks runs of blank lines in nested
+// lists and footnote definitions, where a blank line that follows
+// another stops at the first list it reaches (radlib-go #210). The
+// expected HTML is what the parser gave before that shortcut.
+func TestBlankLinesInNestedBlocks(t *testing.T) {
+	tests := []struct {
+		src  string
+		gfm  bool
+		want string
+	}{
+		// A paragraph of reference definitions closed by the first blank
+		// line leaves its item empty; the second blank line closes it.
+		{"1. [a]: /u\n\n\n    code\n", false, "<ol>\n<li></li>\n</ol>\n<pre><code>code\n</code></pre>\n"},
+		{"- - [a]: /u\n\n\n\n    b\n", false, "<ul>\n<li>\n<ul>\n<li></li>\n</ul>\n<p>b</p>\n</li>\n</ul>\n"},
+		// Code and HTML blocks still get every blank line.
+		{"- - ```\n\n \n\t\n    ```\n", false, "<ul>\n<li>\n<ul>\n<li>\n<pre><code>\n\n\n</code></pre>\n</li>\n</ul>\n</li>\n</ul>\n"},
+		{"- - <!--\n\n\n    -->\n\n\nc\n", false, "<ul>\n<li>\n<ul>\n<li>\n<!--\n\n\n-->\n</li>\n</ul>\n</li>\n</ul>\n<p>c</p>\n"},
+		{"- -     code\n\n\n\n        more\n", false, "<ul>\n<li>\n<ul>\n<li>\n<pre><code>code\n\n\n\nmore\n</code></pre>\n</li>\n</ul>\n</li>\n</ul>\n"},
+		{"> - a\n>\n>\n>   b\n", false, "<blockquote>\n<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n</blockquote>\n"},
+		{"- a\n\n\n  - b\n\n\n\n    c\n", false, "<ul>\n<li>\n<p>a</p>\n<ul>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n</ul>\n</li>\n</ul>\n"},
+		{"[^a]: [^b]: x\n\n\n        y\n\n[^a] [^b]\n", true, "<p><sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup> <sup class=\"footnote-ref\"><a href=\"#fn-b\" id=\"fnref-b\" data-footnote-ref>2</a></sup></p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n<a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a>\n</li>\n<li id=\"fn-b\">\n<p>x</p>\n<p>y <a href=\"#fnref-b\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n</li>\n</ol>\n</section>\n"},
+	}
+	for _, tt := range tests {
+		o := &CommonMark
+		if tt.gfm {
+			o = nil
+		}
+		src := []byte(tt.src)
+		doc := Parse(src, o)
+		checkTree(t, src, doc)
+		var b strings.Builder
+		RenderHTML(&b, doc, o)
+		if got := b.String(); got != tt.want {
+			t.Errorf("%q:\ngot  %q\nwant %q", tt.src, got, tt.want)
+		}
 	}
 }
 

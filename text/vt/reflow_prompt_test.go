@@ -1,0 +1,147 @@
+package vt
+
+import (
+	"fmt"
+	"testing"
+)
+
+// A shell like zsh at a prompt of two lines. draw is the shell drawing
+// the prompt where the cursor is; redraw is what it does when told of a
+// new size: up as many rows as it counts between the cursor and the
+// prompt's first row, at the width it knew, then erase and draw.
+type twoLinePrompt struct {
+	s     *Screen
+	marks bool
+	knows int // the width the shell was last told
+}
+
+const promptTop, promptEnd = "radon@radon ~", "# "
+
+func (p *twoLinePrompt) draw() {
+	feed(p.s, "\r\x1b[J")
+	if p.marks {
+		feed(p.s, "\x1b]133;A\a")
+	}
+	feed(p.s, promptTop+"\r\n"+promptEnd)
+}
+
+// rowsAt is how many rows the shell counts above the cursor at cols.
+func (p *twoLinePrompt) rowsAt(cols int) int {
+	return (len(promptTop)-1)/cols + 1 + (len(promptEnd))/cols
+}
+
+// told tells the shell of the pty's new width, as the front end does.
+func (p *twoLinePrompt) told(cols int) {
+	p.s.PtySized(cols)
+	if cols == p.knows {
+		return
+	}
+	if up := p.rowsAt(p.knows); up > 0 {
+		feed(p.s, fmt.Sprintf("\x1b[%dA", up))
+	}
+	p.knows = cols
+	p.draw()
+}
+
+func newTwoLinePrompt(marks bool) *twoLinePrompt {
+	s, _ := newTest(40, 8)
+	s.SetScrollback(100)
+	s.SetShellEditing(true)
+	s.SetEraseStartsPrompt(!marks)
+	s.PtySized(40)
+	p := &twoLinePrompt{s: s, marks: marks, knows: 40}
+	feed(s, "$ echo hi\r\nhi\r\n")
+	p.draw()
+	return p
+}
+
+const promptText = "$ echo hi\nhi\n" + promptTop + "\n#"
+
+// Every row of a prompt of several lines keeps its place through a
+// resize, not only the cursor's: the shell goes up over all of them when
+// it redraws. Rewrapping the first line left a copy of it at every step
+// of a drag that made the window narrower than the prompt.
+func TestReflowPromptOfTwoLines(t *testing.T) {
+	for _, marks := range []bool{true, false} {
+		p := newTwoLinePrompt(marks)
+		s := p.s
+		// A drag: many sizes, the shell told of some of them.
+		for i, w := range []int{30, 12, 11, 9, 7, 5, 6, 10, 13, 25, 8, 40} {
+			s.Resize(w, 8)
+			if i%3 == 2 || w == 40 {
+				p.told(w)
+				if got := allText(s); got != promptText {
+					t.Fatalf("marks %v, redrawn at %d columns:\n%s", marks, w, got)
+				}
+			}
+			checkGrid(t, s)
+		}
+		expectRows(t, s, "$ echo hi", "hi", promptTop, "#")
+		// Sizes the shell never hears of give the prompt back whole.
+		for _, w := range []int{6, 3, 20, 40} {
+			s.Resize(w, 8)
+		}
+		p.told(40)
+		expectRows(t, s, "$ echo hi", "hi", promptTop, "#")
+		expectCursor(t, s, 2, 3)
+	}
+}
+
+// bash draws only the last line of its prompt again, and says so
+// (OSC 133 ; A ; redraw=0): the lines above it are rewrapped like any
+// other text.
+func TestReflowPromptRedrawnInPart(t *testing.T) {
+	s, _ := newTest(40, 8)
+	s.SetShellEditing(true)
+	feed(s, "\x1b]133;A;redraw=0\a"+promptTop+"\r\n$ ls")
+	s.Resize(8, 8)
+	expectRows(t, s, "radon@ra", "don ~", "$ ls")
+	feed(s, "\r\x1b[K$ ls") // its redraw
+	s.Resize(40, 8)
+	expectRows(t, s, promptTop, "$ ls")
+}
+
+// The pty is told of a new size only once the size settles, so a drag
+// that goes on just as the shell was told has it drawing its prompt for
+// one width on a grid of another. The rows are then kept as the shell
+// counts them, not as the grid wrapped them; otherwise its next redraw
+// went up too few rows and left a copy (or too many, and erased output).
+func TestReflowPromptDrawnForAnotherWidth(t *testing.T) {
+	for _, marks := range []bool{true, false} {
+		// Narrower than the shell thinks: the first line wraps on the
+		// grid, and is one row to the shell.
+		p := newTwoLinePrompt(marks)
+		s := p.s
+		s.Resize(30, 8)
+		s.PtySized(30) // the shell is told...
+		s.Resize(9, 8) // ...and the drag goes on before it has drawn
+		feed(s, fmt.Sprintf("\x1b[%dA", p.rowsAt(40)))
+		p.knows = 30
+		p.draw()
+		s.Resize(8, 8)
+		p.told(8)
+		if got := allText(s); got != promptText {
+			t.Errorf("marks %v, narrower:\n%s", marks, got)
+		}
+		s.Resize(40, 8)
+		p.told(40)
+		expectRows(t, s, "$ echo hi", "hi", promptTop, "#")
+
+		// Wider than the shell thinks: one row on the grid, two to the
+		// shell.
+		p = newTwoLinePrompt(marks)
+		s = p.s
+		s.Resize(8, 8)
+		s.PtySized(8)
+		s.Resize(30, 8)
+		feed(s, fmt.Sprintf("\x1b[%dA", p.rowsAt(40)))
+		p.knows = 8
+		p.draw()
+		// The size settles with no further step: the shell is told.
+		p.told(30)
+		if got := allText(s); got != promptText {
+			t.Errorf("marks %v, wider:\n%s", marks, got)
+		}
+		checkGrid(t, s)
+	}
+}

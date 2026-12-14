@@ -13,3 +13,12 @@ func Example() {
 	fmt.Println(img.Bounds(), img.RGBAAt(3, 2), img.RGBAAt(3, 9))
 	// Output: (0,0)-(12,12) {255 0 0 255} {0 255 0 255}
 }
+
+// DecodeOptions bounds the pixel count as well as the sides, for data
+// from a program that may be hostile: here the raster attributes ask for
+// 9999 x 9999 pixels, which is ignored, and only what was drawn is kept.
+func ExampleDecodeOptions() {
+	img := sixel.DecodeOptions([]byte("\"1;1;9999;9999#1!40~"), &sixel.Options{MaxPixels: 1 << 20})
+	fmt.Println(img.Bounds())
+	// Output: (0,0)-(40,6)
+}

@@ -1,0 +1,393 @@
+package vt
+
+import "unicode/utf8"
+
+// handler receives decoded actions from the parser.
+type handler interface {
+	print(r rune)
+	// printASCII prints a run of printable ASCII (0x20-0x7e), as print
+	// would one byte at a time.
+	printASCII(run []byte)
+	execute(b byte)
+	csi(p *params, inter []byte, private byte, final byte)
+	esc(inter []byte, final byte)
+	osc(data []byte)
+	dcs(data []byte)
+	apc(data []byte)
+}
+
+type pstate uint8
+
+const (
+	stGround pstate = iota
+	stEscape
+	stEscapeInter
+	stCSI
+	stCSIIgnore
+	stOSC
+	stString // SOS, PM: swallowed until ST
+	stDCS    // collected for sixel
+	stAPC    // collected for kitty graphics
+)
+
+const maxParams = 32
+
+// maxInter bounds the intermediate bytes of an escape or control
+// sequence. Real ones have at most two; a sequence with more is ignored,
+// so a stream of intermediates cannot grow memory.
+const maxInter = 4
+
+// params holds CSI parameters. Sub-parameters (colon separated) are flattened
+// into the same list; colon marks which ones followed a colon.
+type params struct {
+	vals  [maxParams]int
+	colon [maxParams]bool
+	n     int
+	cur   int
+	have  bool
+}
+
+func (p *params) reset() { *p = params{} }
+
+func (p *params) digit(d int) {
+	if p.cur < 1<<20 {
+		p.cur = p.cur*10 + d
+	}
+	p.have = true
+}
+
+func (p *params) next(isColon bool) {
+	if p.n < maxParams {
+		p.vals[p.n] = p.cur
+		if p.n+1 < maxParams {
+			p.colon[p.n+1] = isColon
+		}
+		p.n++
+	}
+	p.cur, p.have = 0, false
+}
+
+func (p *params) finish() {
+	if p.have || p.n > 0 {
+		p.next(false)
+	}
+}
+
+// get returns parameter i, or def if missing or zero.
+func (p *params) get(i, def int) int {
+	if i >= p.n || p.vals[i] == 0 {
+		return def
+	}
+	return p.vals[i]
+}
+
+type parser struct {
+	h       handler
+	state   pstate
+	p       params
+	inter   []byte
+	private byte
+	osc     []byte
+	str     []byte // DCS/APC payload
+	strEsc  bool   // saw ESC inside a string state, expecting '\'
+	strOver bool   // the DCS or APC outgrew maxStr and will be dropped
+	escOver bool   // the escape sequence had too many intermediates
+	oscBEL  bool   // the OSC being dispatched ended with BEL, not ST
+	oscOver bool   // the OSC outgrew maxOSC and will be dropped
+	utf8buf [utf8.UTFMax]byte
+	utf8n   int
+	utf8len int
+}
+
+func newParser(h handler) *parser { return &parser{h: h} }
+
+// asciiFastPath hands runs of printable ASCII in the ground state to the
+// handler in one call. Tests turn it off to compare with the byte at a
+// time path.
+var asciiFastPath = true
+
+func (ps *parser) write(data []byte) {
+	for i := 0; i < len(data); i++ {
+		if b := data[i]; b >= 0x20 && b < 0x7f && ps.state == stGround && ps.utf8len == 0 && asciiFastPath {
+			j := i + 1
+			for j < len(data) && data[j] >= 0x20 && data[j] < 0x7f {
+				j++
+			}
+			ps.h.printASCII(data[i:j])
+			i = j - 1
+			continue
+		}
+		// Image payloads are big: copy runs of plain bytes in one go.
+		if (ps.state == stDCS || ps.state == stAPC) && !ps.strEsc {
+			j := i
+			for j < len(data) && data[j] >= 0x20 && data[j] != 0x7f {
+				j++
+			}
+			if j > i {
+				if room := maxStr - len(ps.str); room >= j-i {
+					ps.str = append(ps.str, data[i:j]...)
+				} else {
+					ps.strOver = true
+				}
+				i = j - 1
+				continue
+			}
+		}
+		ps.step(data[i])
+	}
+}
+
+func (ps *parser) step(b byte) {
+	// Continue a multi-byte UTF-8 sequence in the ground state.
+	if ps.utf8len > 0 {
+		if b&0xc0 == 0x80 {
+			ps.utf8buf[ps.utf8n] = b
+			ps.utf8n++
+			if ps.utf8n == ps.utf8len {
+				r, _ := utf8.DecodeRune(ps.utf8buf[:ps.utf8n])
+				ps.utf8len, ps.utf8n = 0, 0
+				ps.h.print(r)
+			}
+			return
+		}
+		// Broken sequence: emit a replacement and reprocess this byte.
+		ps.utf8len, ps.utf8n = 0, 0
+		ps.h.print(utf8.RuneError)
+	}
+
+	// String states consume almost everything.
+	switch ps.state {
+	case stOSC, stString, stDCS, stAPC:
+		ps.stringByte(b)
+		return
+	}
+
+	// These act the same from any state.
+	switch b {
+	case 0x18, 0x1a: // CAN, SUB abort a sequence
+		ps.state = stGround
+		return
+	case 0x1b:
+		ps.enterEscape()
+		return
+	}
+
+	if b < 0x20 || b == 0x7f {
+		if b != 0x7f {
+			ps.h.execute(b)
+		}
+		return
+	}
+
+	switch ps.state {
+	case stGround:
+		ps.ground(b)
+	case stEscape:
+		ps.escape(b)
+	case stEscapeInter:
+		if b >= 0x20 && b <= 0x2f {
+			ps.addInter(b)
+		} else {
+			if !ps.escOver {
+				ps.h.esc(ps.inter, b)
+			}
+			ps.state = stGround
+		}
+	case stCSI:
+		ps.csiByte(b)
+	case stCSIIgnore:
+		if b >= 0x40 && b <= 0x7e {
+			ps.state = stGround
+		}
+	}
+}
+
+func (ps *parser) ground(b byte) {
+	switch {
+	case b < 0x80:
+		ps.h.print(rune(b))
+	case b&0xe0 == 0xc0:
+		ps.startUTF8(b, 2)
+	case b&0xf0 == 0xe0:
+		ps.startUTF8(b, 3)
+	case b&0xf8 == 0xf0:
+		ps.startUTF8(b, 4)
+	default:
+		ps.h.print(utf8.RuneError)
+	}
+}
+
+func (ps *parser) startUTF8(b byte, n int) {
+	ps.utf8buf[0] = b
+	ps.utf8n, ps.utf8len = 1, n
+}
+
+func (ps *parser) enterEscape() {
+	ps.state = stEscape
+	ps.inter = ps.inter[:0]
+	ps.escOver = false
+	ps.p.reset()
+	ps.private = 0
+}
+
+// addInter collects an intermediate byte, up to maxInter of them.
+func (ps *parser) addInter(b byte) {
+	if len(ps.inter) < maxInter {
+		ps.inter = append(ps.inter, b)
+	} else {
+		ps.escOver = true
+	}
+}
+
+func (ps *parser) escape(b byte) {
+	switch {
+	case b == '[':
+		ps.state = stCSI
+	case b == ']':
+		ps.state = stOSC
+		ps.osc = ps.osc[:0]
+		ps.oscOver = false
+		ps.strEsc = false
+	case b == 'P' || b == '_':
+		ps.state = stDCS
+		if b == '_' {
+			ps.state = stAPC
+		}
+		ps.str = ps.str[:0]
+		ps.strEsc = false
+		ps.strOver = false
+	case b == 'X' || b == '^':
+		ps.state = stString
+		ps.strEsc = false
+	case b >= 0x20 && b <= 0x2f:
+		ps.addInter(b)
+		ps.state = stEscapeInter
+	default:
+		ps.h.esc(nil, b)
+		ps.state = stGround
+	}
+}
+
+func (ps *parser) csiByte(b byte) {
+	switch {
+	case b >= '0' && b <= '9':
+		ps.p.digit(int(b - '0'))
+	case b == ';':
+		ps.p.next(false)
+	case b == ':':
+		ps.p.next(true)
+	case b >= '<' && b <= '?':
+		if ps.p.n == 0 && !ps.p.have && ps.private == 0 {
+			ps.private = b
+		} else {
+			ps.state = stCSIIgnore
+		}
+	case b >= 0x20 && b <= 0x2f:
+		if len(ps.inter) < maxInter {
+			ps.inter = append(ps.inter, b)
+		} else {
+			ps.state = stCSIIgnore
+		}
+	case b >= 0x40 && b <= 0x7e:
+		ps.p.finish()
+		ps.h.csi(&ps.p, ps.inter, ps.private, b)
+		ps.state = stGround
+	default:
+		ps.state = stCSIIgnore
+	}
+}
+
+const (
+	// An OSC is usually tiny, but OSC 52 carries clipboard text. One that
+	// grows past this is dropped whole: half a clipboard is worse than none.
+	maxOSC = 8 << 20
+	// A DCS or APC (an image) can be large. One that grows past this is
+	// dropped whole too: a cut-off image or query means nothing. It is
+	// room for the largest image payload, base64 encoded, and its control
+	// data; more could never be used.
+	maxStr = maxPayload*4/3 + 64<<10
+
+	// Buffers bigger than these are let go once their string ends, so a
+	// screen doesn't hold on to its biggest image or clipboard forever.
+	keepOSC = 64 << 10
+	keepStr = 1 << 20
+)
+
+// release drops the string buffers if a big string grew them. The
+// handlers copy what they keep, so nothing refers to them.
+func (ps *parser) release() {
+	if cap(ps.osc) > keepOSC {
+		ps.osc = nil
+	}
+	if cap(ps.str) > keepStr {
+		ps.str = nil
+	}
+}
+
+func (ps *parser) stringByte(b byte) {
+	if ps.strEsc {
+		ps.strEsc = false
+		if b == '\\' {
+			ps.endString(false)
+			return
+		}
+		// ESC followed by something else: abort the string, start an escape.
+		ps.state = stGround
+		ps.release()
+		ps.enterEscape()
+		ps.step(b)
+		return
+	}
+	switch b {
+	case 0x07: // BEL terminates OSC (xterm extension)
+		if ps.state == stOSC {
+			ps.endString(true)
+		}
+	case 0x1b:
+		ps.strEsc = true
+	case 0x18, 0x1a:
+		ps.state = stGround
+		ps.release()
+	default:
+		switch ps.state {
+		case stOSC:
+			if b < 0x20 && b != '\t' {
+				// xterm drops other controls inside an OSC string. A tab
+				// is kept so notification text keeps its word breaks;
+				// each user of the string cleans it for its own needs.
+				return
+			}
+			if len(ps.osc) < maxOSC {
+				ps.osc = append(ps.osc, b)
+			} else {
+				ps.oscOver = true
+			}
+		case stDCS, stAPC:
+			if len(ps.str) < maxStr {
+				ps.str = append(ps.str, b)
+			} else {
+				ps.strOver = true
+			}
+		}
+	}
+}
+
+func (ps *parser) endString(bel bool) {
+	switch ps.state {
+	case stOSC:
+		ps.oscBEL = bel
+		if !ps.oscOver {
+			ps.h.osc(ps.osc)
+		}
+	case stDCS:
+		if !ps.strOver {
+			ps.h.dcs(ps.str)
+		}
+	case stAPC:
+		if !ps.strOver {
+			ps.h.apc(ps.str)
+		}
+	}
+	ps.state = stGround
+	ps.release()
+}

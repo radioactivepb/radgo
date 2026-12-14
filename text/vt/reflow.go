@@ -1,0 +1,628 @@
+package vt
+
+import "sort"
+
+// Reflow: when the width changes, the primary screen and its history are
+// wrapped again to the new width. Rows that were soft-wrapped (the Wrapped
+// flag on their last cell) are joined into the logical line they came from
+// and that line is laid out afresh, so narrowing no longer cuts long lines
+// and widening joins them again. The alternate screen is not reflowed: the
+// programs that use it redraw when told of the new size.
+//
+// The choices made here, which follow kitty, foot and ghostty where those
+// agree:
+//
+//   - Trailing blanks. Where a logical line ends, the run of identical
+//     plain blanks that reaches the right edge is not text: it is what
+//     erasing left behind. It is dropped, and the last row of the line is
+//     filled to the new right edge with the same blank. So a line erased
+//     with a coloured background (a prompt bar, a diff line ending in
+//     CSI K) stays one full-width bar at any width instead of wrapping.
+//     Blanks with any other attribute (underline, reverse, a link) are
+//     text and wrap like text.
+//
+//   - Wide characters are never split. One that does not fit at the end of
+//     a row moves to the next, and the cell left over holds a spacer (see
+//     spacer), as when it is printed. Spacers are dropped when lines are
+//     joined, which is why narrowing and widening again gives back the
+//     same text. Only a grid one column wide can't hold a wide character:
+//     there it becomes a blank.
+//
+//   - The cursor stays on the same character. The cells before the cursor
+//     on its line count as text even when blank (the space after a prompt,
+//     spaces typed at it). When the text before the cursor exactly fills a
+//     row, the cursor waits at the right edge to wrap, as after printing.
+//
+//   - Where the screen starts. While there are blank rows below the text,
+//     the row holding what was the first cell of the screen stays the top
+//     row, so widening does not pull history back (other than the rest of
+//     a line that was wrapped across the top) and leaves blank rows at the
+//     bottom. When the text reached the bottom row, it stays at the bottom
+//     instead: lines come back from history to fill the top, so narrowing
+//     and widening again gives back the same screen. When narrowing leaves
+//     more rows than fit, the top ones go into history until the last row
+//     with text is on screen, but never so far that the cursor's row would
+//     leave it: rows below the screen are lost then, as rows below the
+//     cursor are when the height shrinks.
+//
+//   - The prompt. While the shell is at its prompt (SetShellEditing, and
+//     no OSC 133 C without its D), the rows it will draw again when told
+//     of the new size are not rewrapped: each keeps its place and is cut
+//     or padded to the new width. A shell redraws by going back up as
+//     many rows as it counts between the cursor and where it started
+//     drawing, at the width it last knew. Rewrapping those rows under it
+//     would leave the top of the old copy above the new one (or, widening,
+//     let the shell erase rows of output above it), a copy for every step
+//     of a drag. What a row loses to narrowing is what the shell writes
+//     again. Which rows those are (see promptDraw): from where the prompt
+//     started to the last text, when that is known, so that a prompt of
+//     several lines is kept whole; otherwise, and for a shell that only
+//     redraws the last line of its prompt (bash), the cursor's logical
+//     line when it is the last text. They are kept as the shell counts
+//     them: if it drew them while the grid had another width than the pty
+//     (the pty is told late, see PtySized), they are first laid out as
+//     that width would have wrapped them.
+//
+//   - Line numbers. The oldest line in history keeps its number and the
+//     lines after it are numbered from there, so the number of the first
+//     screen row (history.total) moves by as many rows as the history
+//     grew or shrank. Everything inside the Screen that holds a line
+//     number is moved to the same text: prompt marks, image placements
+//     (which stay with the cell they were put at) and the saved cursor.
+//     Callers that hold a Pos pass it to Resize.
+type reflower struct {
+	cols    int
+	row     []Cell // the row being filled, nil between logical lines
+	x       int    // cells of row filled
+	num     int64  // row's line number
+	next    int64  // number of the next row to start
+	hist    *history
+	toHist  bool     // finished rows go to hist, otherwise to scr
+	scr     [][]Cell // rows of the new screen (and what does not fit on it)
+	free    [][]Cell // lines to reuse
+	segs    []reflowSeg
+	pending []*Pos // positions waiting for the next cell laid out
+}
+
+// reflowSeg says where n cells of the old line, from column src, went.
+type reflowSeg struct {
+	src, n int
+	num    int64
+	x      int
+}
+
+// spacer is the cell left in the last column when a wide character did not
+// fit there and went to the next row. It is drawn as a blank and is not
+// part of the text.
+func spacer(s Style) Cell { return Cell{Width: 1, Wrapped: true, Style: Style{BG: s.BG}} }
+
+func isSpacer(c Cell) bool { return c.Rune == 0 && c.Width == 1 && c.Wrapped }
+
+// isFill reports whether c is a blank as erasing leaves it: a space with
+// nothing but a background colour.
+func isFill(c Cell) bool { return c == Cell{Rune: ' ', Width: 1, Style: Style{BG: c.Style.BG}} }
+
+func fillCells(l []Cell, c Cell) {
+	if len(l) == 0 {
+		return
+	}
+	l[0] = c
+	for n := 1; n < len(l); n *= 2 {
+		copy(l[n:], l[:n])
+	}
+}
+
+func (w *reflower) alloc() []Cell {
+	if n := len(w.free); n > 0 {
+		l := w.free[n-1]
+		w.free = w.free[:n-1]
+		return l[:w.cols]
+	}
+	return make([]Cell, w.cols)
+}
+
+func (w *reflower) release(l []Cell) {
+	if cap(l) >= w.cols {
+		w.free = append(w.free, l)
+	}
+}
+
+func (w *reflower) newRow() {
+	w.row, w.x = w.alloc(), 0
+	w.num = w.next
+	w.next++
+}
+
+func (w *reflower) emit(l []Cell) {
+	if !w.toHist {
+		w.scr = append(w.scr, l)
+	} else if old := w.hist.push(l); old != nil {
+		w.release(old)
+	}
+}
+
+// line lays out one old row. wrapped says that its text goes on in the
+// next row. The first need cells are text whatever they hold. pts are the
+// positions on this row; they are changed to where they are now, with Col
+// equal to cols for one just past a full row.
+func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
+	L, cols := len(l), w.cols
+	fill := blank(Style{})
+	end := L
+	if wrapped {
+		if isSpacer(l[L-1]) {
+			end = L - 1
+		}
+	} else {
+		if isFill(l[L-1]) {
+			fill = l[L-1]
+		}
+		if w.row == nil && need <= cols {
+			// The usual case, a line of its own that fits: no cell moves.
+			if out, ok := w.fits(l, fill); ok {
+				for _, p := range pts {
+					*p = Pos{w.next, min(p.Col, cols)}
+				}
+				w.next++
+				w.emit(out)
+				return
+			}
+		}
+		for end > need && l[end-1] == fill {
+			end--
+		}
+		if end > 0 && end < L && l[end].Width == 0 && l[end-1].Width == 2 {
+			end++ // need fell inside a wide character
+		}
+	}
+	w.segs = w.segs[:0]
+	for pos := 0; pos < end; {
+		if w.row == nil {
+			w.newRow()
+		} else if w.x == cols {
+			w.row[cols-1].Wrapped = true
+			w.emit(w.row)
+			w.newRow()
+		}
+		n := min(cols-w.x, end-pos)
+		if pos+n < L && l[pos+n].Width == 0 && l[pos+n-1].Width == 2 {
+			// The row would end between the halves of a wide character.
+			switch {
+			case n > 1:
+				n--
+			case w.x > 0:
+				w.row[w.x] = spacer(l[pos].Style)
+				w.emit(w.row)
+				w.newRow()
+				continue
+			default: // one column: no room for it at all
+				w.row[0] = blank(l[pos].Style)
+				w.place(pos, 2)
+				w.x, pos = 1, pos+2
+				continue
+			}
+		}
+		copy(w.row[w.x:], l[pos:pos+n])
+		if pos+n == L {
+			w.row[w.x+n-1].Wrapped = false // it is set again if this row wraps
+		}
+		w.place(pos, n)
+		w.x += n
+		pos += n
+	}
+	for _, p := range pts {
+		c, found := p.Col, false
+		for _, sg := range w.segs {
+			if c >= sg.src && c < sg.src+sg.n {
+				*p = Pos{sg.num, min(sg.x+c-sg.src, cols-1)}
+				found = true
+				break
+			}
+		}
+		if !found {
+			// Past the text: on a spacer, where the next character
+			// lands, or that far after the end of the line.
+			p.Col = 0
+			if !wrapped {
+				p.Col = min(max(c-end, 0), cols)
+			}
+			w.pending = append(w.pending, p)
+		}
+	}
+	if !wrapped {
+		w.endLine(fill)
+	}
+	w.release(l)
+}
+
+// editStash is the line being edited as the shell last wrote it, kept
+// while resizes cut it down so that it can come back whole: the shell
+// isn't always told of a size it never settled on (see SetShellEditing),
+// and then doesn't redraw.
+type editStash struct {
+	writes uint64   // Screen.writes when it was taken
+	rows   [][]Cell // the rows, at the width they were written at
+	cy, cx int      // the cursor, in rows; cx = len(row) past a full row
+}
+
+// keep lays out the line being edited, rows as the shell wrote them, one
+// new row for each, cut or padded to the new width: see the line being
+// edited, above. pts are the positions on it; cur, one of them, is the
+// cursor, which goes to (cy, cx) of rows.
+func (w *reflower) keep(rows [][]Cell, cy, cx int, from int64, pts []*Pos, cur *Pos) {
+	if w.row != nil {
+		w.endLine(blank(Style{}))
+	}
+	cols := w.cols
+	first := w.next
+	for k, l := range rows {
+		L, wrapped := len(l), k < len(rows)-1 && wrappedLine(l)
+		out := w.alloc()
+		fill := blank(Style{})
+		if L > 0 && !wrapped && isFill(l[L-1]) {
+			fill = l[L-1]
+		}
+		n := copy(out, l)
+		if n > 0 {
+			out[n-1].Wrapped = false
+		}
+		fillCells(out[n:], fill)
+		if L > cols && out[cols-1].Width == 2 {
+			out[cols-1] = blank(out[cols-1].Style) // half of it would be cut off
+		}
+		// A cursor waiting at the right edge to wrap: the shell counts it
+		// as on the next row, so it goes there, to a row of its own.
+		spill := !wrapped && k == cy && cx >= L
+		out[cols-1].Wrapped = wrapped || spill
+		w.next++
+		w.emit(out)
+		if spill {
+			next := w.alloc()
+			fillCells(next, blank(Style{}))
+			w.next++
+			w.emit(next)
+		}
+	}
+	for _, p := range pts {
+		if p == cur {
+			continue
+		}
+		*p = Pos{min(first+p.Line-from, w.next-1), min(p.Col, cols-1)}
+	}
+	*cur = Pos{first + int64(cy), min(cx, cols)}
+	if cx >= len(rows[cy]) && cy == len(rows)-1 {
+		*cur = Pos{first + int64(cy) + 1, 0}
+	}
+}
+
+// rewrap lays rows out again at cols, as the same text printed on a grid
+// that wide would have wrapped. The cursor is at (cy, cx) of rows and the
+// result, cx being the row's length when it is past a full row.
+func rewrap(rows [][]Cell, cy, cx, cols int) ([][]Cell, int, int) {
+	w := reflower{cols: cols}
+	cur := Pos{int64(cy), cx}
+	for i, l := range rows {
+		var pts []*Pos
+		need := 0
+		if i == cy {
+			pts, need = []*Pos{&cur}, min(cx, len(l))
+		}
+		w.line(l, wrappedLine(l) && i < len(rows)-1, need, pts)
+	}
+	return w.scr, clamp(int(cur.Line), 0, len(w.scr)-1), cur.Col
+}
+
+// place notes that n old cells from column pos are going to the row being
+// filled.
+func (w *reflower) place(pos, n int) {
+	for _, p := range w.pending {
+		*p = Pos{w.num, w.x}
+	}
+	w.pending = w.pending[:0]
+	w.segs = append(w.segs, reflowSeg{pos, n, w.num, w.x})
+}
+
+// endLine ends the logical line, filling the rest of its last row.
+func (w *reflower) endLine(fill Cell) {
+	if w.row == nil {
+		w.newRow()
+	}
+	for _, p := range w.pending {
+		*p = Pos{w.num, min(w.x+p.Col, w.cols)}
+	}
+	w.pending = w.pending[:0]
+	fillCells(w.row[w.x:], fill)
+	// A cell that was once the wrapped end of a row can end up anywhere
+	// (deleting characters moves it); only this one would be believed.
+	w.row[w.cols-1].Wrapped = false
+	w.emit(w.row)
+	w.row = nil
+}
+
+// fits returns l at the new width if that takes no rewrapping: l is a
+// whole logical line and what is cut off, if anything, is fill.
+func (w *reflower) fits(l []Cell, fill Cell) ([]Cell, bool) {
+	L, cols := len(l), w.cols
+	if cols <= L {
+		for _, c := range l[cols:] {
+			if c != fill {
+				return nil, false
+			}
+		}
+		l = l[:cols]
+		l[cols-1].Wrapped = false
+		return l, true
+	}
+	if cap(l) >= cols {
+		l = l[:cols]
+	} else {
+		nl := w.alloc()
+		copy(nl, l)
+		l = nl
+	}
+	l[L-1].Wrapped = false
+	fillCells(l[L:], fill)
+	return l, true
+}
+
+func blankRow(l []Cell) bool {
+	b := blank(Style{})
+	for _, c := range l {
+		if c != b {
+			return false
+		}
+	}
+	return true
+}
+
+// reflow rewraps the primary screen and the history to cols columns and
+// makes the screen rows high. See reflower for the rules.
+func (s *Screen) reflow(cols, rows int, user []*Pos) {
+	h, b := &s.hist, s.primary
+	onPrimary := s.buf == b
+	// The cursor of the primary screen: while the alternate screen is
+	// shown it is the one saved on the way there.
+	cur := s.cursorOf(b)
+	if cur == nil {
+		// Modes 47 and 1047 share the one cursor between the screens.
+		cur = &cursor{y: s.cur.y}
+	}
+	cy, cx := clamp(cur.y, 0, s.rows-1), clamp(cur.x, 0, s.cols-1)
+	if cur.wrapNext {
+		cx++ // it is past the character it sits on
+	}
+	// Blank rows below the cursor and the text are not lines yet.
+	last := s.rows - 1
+	for last > cy && blankRow(b.lines[last]) {
+		last--
+	}
+	full := last == s.rows-1
+	hn := h.n
+	n := hn + last + 1
+	oldTotal := h.total
+	first := oldTotal - int64(hn)
+	oldLast := oldTotal + int64(s.rows) - 1
+
+	// Everything that holds a position, in order.
+	curPos := Pos{oldTotal + int64(cy), cx}
+	savedPos := Pos{oldTotal + int64(clamp(b.saved.y, 0, s.rows-1)), clamp(b.saved.x, 0, s.cols-1)}
+	marks := make([]Pos, len(s.marks))
+	places := make([]Pos, len(s.gfx.placements))
+	pts := make([]*Pos, 0, 2+len(marks)+len(places)+len(user))
+	pts = append(pts, &curPos)
+	if onPrimary {
+		pts = append(pts, &savedPos)
+	}
+	for i, m := range s.marks {
+		marks[i] = Pos{Line: m}
+		pts = append(pts, &marks[i])
+	}
+	for i, p := range s.gfx.placements {
+		if !p.alt {
+			places[i] = Pos{p.line, p.Col}
+			pts = append(pts, &places[i])
+		}
+	}
+	if s.outputState != 0 {
+		for i := range s.output {
+			s.output[i].Line = min(s.output[i].Line, oldLast)
+			pts = append(pts, &s.output[i])
+		}
+	}
+	s.alignMarks()
+	for i := range s.markInfo {
+		if o := &s.markInfo[i].out; o.Line >= 0 {
+			o.Line = min(o.Line, oldLast)
+			pts = append(pts, o)
+		}
+	}
+	if s.inputSet {
+		s.input.Line = min(s.input.Line, oldLast)
+		pts = append(pts, &s.input)
+	}
+	if s.prompt.set {
+		s.prompt.at.Line = min(s.prompt.at.Line, oldLast)
+		pts = append(pts, &s.prompt.at)
+	}
+	if onPrimary {
+		for _, p := range user {
+			// A position below the screen has no text to follow.
+			p.Line = min(p.Line, oldLast)
+			pts = append(pts, p)
+		}
+	}
+	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Less(*pts[j]) })
+
+	// The cursor's logical line, if it is the last text: see keep.
+	keepFrom, keepTo := int64(1), int64(0)
+	var stash *editStash
+	if onPrimary && s.shellEditing && s.outputState != 1 {
+		a, z := curPos.Line, curPos.Line
+		for a > first && s.lineWrapped(a-1) {
+			a--
+		}
+		for z < oldTotal+int64(last) && wrappedLine(b.lines[z-oldTotal]) {
+			z++
+		}
+		// Where the shell started its prompt, when that is known: every
+		// row from there to the last text is the shell's to redraw.
+		whole := false
+		if p := &s.prompt; p.set && !p.partial && p.at.Line <= curPos.Line {
+			m := p.at.Line
+			for m > first && s.lineWrapped(m-1) {
+				m--
+			}
+			if m >= oldTotal {
+				a, z, whole = m, oldTotal+int64(last), true
+			}
+		}
+		if z == oldTotal+int64(last) && a >= oldTotal {
+			keepFrom, keepTo = a, z
+			stash = s.editStash
+			if n := int(z - a + 1); stash != nil && (stash.writes != s.writes || n < len(stash.rows) || n > len(stash.rows)+1) {
+				stash = nil // written to since: the shell has drawn it again
+			}
+			if stash == nil {
+				stash = &editStash{writes: s.writes, cy: int(curPos.Line - a), cx: curPos.Col}
+				for n := a; n <= z; n++ {
+					stash.rows = append(stash.rows, append([]Cell(nil), b.lines[n-oldTotal]...))
+				}
+				if p := &s.prompt; whole && p.cols == s.cols && p.forCols != p.cols {
+					// Drawn for a width this grid didn't have: the shell
+					// counts the rows it would take at that one.
+					stash.rows, stash.cy, stash.cx = rewrap(stash.rows, stash.cy, stash.cx, p.forCols)
+				}
+			}
+			s.prompt.forCols = s.prompt.cols
+		}
+	}
+	s.editStash = stash
+
+	nh := history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
+	w := reflower{cols: cols, next: first, hist: &nh, toHist: true}
+	ti := 0
+	for ti < len(pts) && pts[ti].Line < first {
+		ti++ // gone from the history already
+	}
+	for i := range n {
+		var l []Cell
+		if i < hn {
+			l = h.at(i)
+		} else {
+			// A row being filled as the screen starts is its first row.
+			w.toHist = false
+			l = b.lines[i-hn]
+		}
+		abs := first + int64(i)
+		tj := ti
+		for tj < len(pts) && pts[tj].Line == abs {
+			tj++
+		}
+		if abs >= keepFrom && abs <= keepTo {
+			if abs == keepFrom {
+				tk := ti
+				for tk < len(pts) && pts[tk].Line <= keepTo {
+					tk++
+				}
+				w.keep(stash.rows, stash.cy, stash.cx, keepFrom, pts[ti:tk], &curPos)
+				tj = tk
+			}
+			w.release(l)
+			ti = tj
+			continue
+		}
+		need := 0
+		if i == hn+cy {
+			need = min(cx, len(l))
+		}
+		// The last row has nothing below it to go on to.
+		w.line(l, wrappedLine(l) && i < n-1, need, pts[ti:tj])
+		ti = tj
+	}
+	// Positions on the blank rows below stay as far below the text.
+	for _, p := range pts[ti:] {
+		p.Line += w.next - (first + int64(n))
+	}
+
+	// The screen: the rows from the old top on, less what has to scroll
+	// into history for the text to fit, the cursor's row staying.
+	scr := w.scr
+	shift := 0
+	if len(scr) > rows {
+		shift = min(len(scr)-rows, int(curPos.Line-nh.total))
+	}
+	w.toHist = true
+	for _, l := range scr[:shift] {
+		w.emit(l)
+	}
+	scr = scr[shift:]
+	if full && len(scr) < rows && nh.n > 0 {
+		// The text reached the bottom and now takes fewer rows: it stays
+		// at the bottom and lines come back from the history above it,
+		// as narrowing sent them there. Leaving the top where it was
+		// instead would move the text up the screen a little more with
+		// every narrower-and-back.
+		k := min(rows-len(scr), nh.n)
+		back := make([][]Cell, k, k+len(scr))
+		for i := k - 1; i >= 0; i-- {
+			back[i] = nh.pop()
+		}
+		scr = append(back, scr...)
+	}
+	if len(scr) > rows {
+		for _, l := range scr[rows:] {
+			w.release(l)
+		}
+		scr = scr[:rows]
+		scr[rows-1][cols-1].Wrapped = false
+	}
+	lines := make([][]Cell, rows)
+	copy(lines, scr)
+	for y := len(scr); y < rows; y++ {
+		lines[y] = w.alloc()
+		fillCells(lines[y], blank(Style{}))
+	}
+	b.lines = lines
+	s.hist = nh
+	total := nh.total
+	newLast := total + int64(rows) - 1
+
+	cur.y = clamp(int(curPos.Line-total), 0, rows-1)
+	cur.x, cur.wrapNext = curPos.Col, false
+	if cur.x >= cols {
+		cur.x, cur.wrapNext = cols-1, s.autowrap
+	}
+	if onPrimary {
+		s.lastAtEdge = cur.wrapNext
+		b.saved.y = clamp(int(savedPos.Line-total), 0, rows-1)
+		b.saved.x = min(savedPos.Col, cols-1)
+		b.saved.wrapNext = false
+		for _, p := range user {
+			p.Line, p.Col = min(p.Line, newLast), clamp(p.Col, 0, cols-1)
+		}
+	} else {
+		// The caller's positions are on the alternate screen, whose rows
+		// are numbered from the end of the history too.
+		for _, p := range user {
+			p.Line = min(p.Line+total-oldTotal, newLast)
+			p.Col = clamp(p.Col, 0, cols-1)
+		}
+	}
+	// Two prompts can't share a row, and nothing is kept for rows that
+	// fell off the bottom.
+	out, info := s.marks[:0], s.markInfo[:0]
+	for i, m := range marks {
+		if m.Line <= newLast && (len(out) == 0 || out[len(out)-1] != m.Line) {
+			out, info = append(out, m.Line), append(info, s.markInfo[i])
+		}
+	}
+	s.marks, s.markInfo = out, info
+	for i, p := range s.gfx.placements {
+		if p.alt {
+			p.line += total - oldTotal
+		} else {
+			p.line, p.Col = places[i].Line, min(places[i].Col, cols-1)
+		}
+	}
+	s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line > newLast })
+}

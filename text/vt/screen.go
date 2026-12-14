@@ -1,0 +1,573 @@
+package vt
+
+import (
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+)
+
+// Cell is one grid position. A wide character occupies two cells: the first
+// has Width 2, the second has Width 0 and Rune 0.
+//
+// Rune, when it is a cluster (see IsCluster), and Link are ids in the
+// tables of the Screen the cell came from: read them with that Screen's
+// CellText, ClusterText and LinkURI. In another Screen they mean nothing.
+type Cell struct {
+	// Rune is the character, or a cluster id (see Screen.ClusterText).
+	Rune    rune
+	Width   uint8
+	Wrapped bool // set on a line's last cell when the text continues on the next line
+	// Link is the OSC 8 hyperlink the cell belongs to, an id in the
+	// Screen's link table (see Screen.LinkURI); 0 for none. It fits in
+	// padding, so cells stay 20 bytes.
+	Link  uint16
+	Style Style
+}
+
+func blank(s Style) Cell { return Cell{Rune: ' ', Width: 1, Style: Style{BG: s.BG}} }
+
+type cursor struct {
+	x, y     int
+	style    Style
+	wrapNext bool
+	origin   bool
+	// Character sets: what G0 and G1 hold, and which of them is in use
+	// (SO selects G1, SI selects G0). Saved and restored with the cursor.
+	charset [4]charset // G0 to G3
+	gl      uint8
+	ss      uint8  // SS2 or SS3: the next character comes from G2 or G3
+	link    uint16 // OSC 8 hyperlink for printed text
+}
+
+// charset is a 94-character set that can be designated to G0 or G1.
+type charset uint8
+
+const (
+	charsetASCII charset = iota
+	charsetDECGraphics
+)
+
+// decGraphics maps 0x5f-0x7e in the DEC Special Graphics set (ESC ( 0),
+// which terminfo's acsc/smacs use for line drawing.
+var decGraphics = [...]rune{
+	' ',                                    // _ blank
+	'◆', '▒', '␉', '␌', '␍', '␊', '°', '±', // ` a b c d e f g
+	'␤', '␋', '┘', '┐', '┌', '└', '┼', '⎺', // h i j k l m n o
+	'⎻', '─', '⎼', '⎽', '├', '┤', '┴', '┬', // p q r s t u v w
+	'│', '≤', '≥', 'π', '≠', '£', '·', // x y z { | } ~
+}
+
+type buffer struct {
+	lines [][]Cell
+	saved cursor
+}
+
+func newBuffer(cols, rows int) *buffer {
+	b := &buffer{lines: make([][]Cell, rows)}
+	for i := range b.lines {
+		b.lines[i] = blankLine(cols, Style{})
+	}
+	return b
+}
+
+func blankLine(cols int, s Style) []Cell {
+	l := make([]Cell, cols)
+	for i := range l {
+		l[i] = blank(s)
+	}
+	return l
+}
+
+// reuseLine blanks l in place when it has the right width, saving an
+// allocation, and otherwise makes a new line.
+func reuseLine(l []Cell, cols int, s Style) []Cell {
+	if len(l) != cols {
+		return blankLine(cols, s)
+	}
+	b := blank(s)
+	if len(l) == 0 {
+		return l
+	}
+	// Doubling copies are memmoves, much faster than a store per cell.
+	l[0] = b
+	for n := 1; n < len(l); n *= 2 {
+		copy(l[n:], l[:n])
+	}
+	return l
+}
+
+// Modes are terminal modes the front end needs to know about.
+type Modes struct {
+	AppCursor      bool // DECCKM
+	AppKeypad      bool // DECKPAM (ESC =) / DECNKM (mode 66): keypad sends ESC O x
+	CursorVisible  bool // DECTCEM
+	BracketedPaste bool
+	AltScreen      bool
+	Mouse          MouseMode
+	MouseSGR       bool // 1006: report as CSI < b;x;y M/m
+	// MouseEncoding is how mouse reports are written (modes 1005, 1006,
+	// 1015, 1016; the last one set wins). MouseSGR is kept for mode 1006.
+	MouseEncoding MouseEncoding
+	// AltScroll (mode 1007, on by default): the wheel on the alternate
+	// screen sends arrow keys when the program doesn't take the mouse.
+	AltScroll   bool
+	FocusReport bool // 1004: send CSI I / CSI O when focus changes
+	SyncOutput  bool // 2026: the program is mid-update; see SyncHold
+	// 2027: a grapheme cluster takes one cell group, as wide as the
+	// cluster; see Screen.cluster. Off, every character advances the
+	// cursor by its own width, as wcwidth has it.
+	GraphemeCluster bool
+	// 2031: report the theme turning dark or light (CSI ? 997 ; 1|2 n).
+	ColorSchemeReport bool
+	// 2048: report size changes in-band (see Screen.ReportSize).
+	InBandResize bool
+	// The text cursor's shape and whether it blinks: what the program
+	// asked for with DECSCUSR (CSI Ps SP q) or mode 12, else the defaults
+	// given to SetCursorDefault.
+	CursorShape CursorShape
+	CursorBlink bool
+	// KeyFlags are the kitty keyboard protocol flags (KeyDisambiguate...)
+	// of the screen in use; ModifyOtherKeys is xterm's level, 0 to 2.
+	KeyFlags        uint8
+	ModifyOtherKeys uint8
+	// ReverseVideo (DECSCNM, mode 5): the screen's default foreground and
+	// background change places, as tput flash does for a moment.
+	ReverseVideo bool
+	// Newline (LNM, ANSI mode 20): line feed also returns the carriage,
+	// and Enter sends CR LF.
+	Newline bool
+}
+
+// MouseEncoding is a mouse report format.
+type MouseEncoding uint8
+
+const (
+	MouseX10       MouseEncoding = iota // CSI M b x y, bytes, up to 223
+	MouseUTF8                           // 1005: the same, coordinates in UTF-8
+	MouseSGREnc                         // 1006: CSI < b ; x ; y M/m
+	MouseURXVT                          // 1015: CSI b ; x ; y M
+	MouseSGRPixels                      // 1016: SGR, in pixels
+)
+
+// CursorShape is the text cursor's shape.
+type CursorShape uint8
+
+const (
+	CursorBlock CursorShape = iota
+	CursorUnderline
+	CursorBar
+)
+
+// cursorLook is a program's choice of cursor; the zero value means "the
+// configured default" for both parts.
+type cursorLook struct {
+	shape CursorShape
+	set   bool // shape chosen by DECSCUSR
+	blink int8 // 0 default, 1 on, -1 off (DECSCUSR or mode 12)
+}
+
+// SetGraphemeDefault sets whether mode 2027 (grapheme clusters, see
+// Modes.GraphemeCluster) is on when the screen starts and after a reset;
+// it is off unless set. Changing the default also sets the mode now, and
+// what XTSAVE saved; setting the same default again leaves alone what a
+// program chose.
+func (s *Screen) SetGraphemeDefault(on bool) {
+	if s.graphemeDef == on {
+		return
+	}
+	s.graphemeDef = on
+	s.modes.GraphemeCluster = on
+	// A shell at its prompt has saved the mode to put back for the next
+	// command (see the shell integration): that is the new default too.
+	if _, ok := s.savedModes[2027]; ok {
+		s.savedModes[2027] = on
+	}
+}
+
+// SetCursorDefault sets the cursor shape and blinking used until a program
+// chooses its own (and after it resets to the default with DECSCUSR 0).
+func (s *Screen) SetCursorDefault(shape CursorShape, blink bool) {
+	s.cursorDef = cursorLook{shape: shape, set: true, blink: map[bool]int8{true: 1, false: -1}[blink]}
+	s.applyCursorLook()
+}
+
+func (s *Screen) applyCursorLook() {
+	s.modes.CursorShape = s.cursorDef.shape
+	if s.look.set {
+		s.modes.CursorShape = s.look.shape
+	}
+	b := s.cursorDef.blink
+	if s.look.blink != 0 {
+		b = s.look.blink
+	}
+	s.modes.CursorBlink = b > 0
+}
+
+// decscusr applies CSI Ps SP q: 0 default, 1/2 blinking/steady block,
+// 3/4 underline, 5/6 bar.
+func (s *Screen) decscusr(ps int) {
+	switch {
+	case ps == 0:
+		s.look = cursorLook{}
+	case ps >= 1 && ps <= 6:
+		s.look = cursorLook{shape: CursorShape((ps - 1) / 2), set: true, blink: int8(1 - 2*((ps-1)%2))}
+	default:
+		return
+	}
+	s.applyCursorLook()
+}
+
+// decscusrParam is the DECSCUSR parameter that gives the current cursor.
+func (s *Screen) decscusrParam() int {
+	ps := 1 + 2*int(s.modes.CursorShape)
+	if !s.modes.CursorBlink {
+		ps++
+	}
+	return ps
+}
+
+// MouseMode is which mouse events the program wants reported.
+type MouseMode uint8
+
+const (
+	MouseOff    MouseMode = iota
+	MouseClick            // 1000: presses and releases
+	MouseDrag             // 1002: plus motion while a button is held
+	MouseMotion           // 1003: all motion
+	MousePress            // 9: X10 compatibility, presses only, no modifiers
+)
+
+// Screen is the terminal state: two grids (primary and alternate), the
+// cursor and modes. It is not safe for concurrent use.
+type Screen struct {
+	// Shell integration (shellint.go): the OSC 7 directory, and the stable
+	// line numbers of OSC 133 prompts on the primary screen, in order.
+	cwdHost, cwdPath  string
+	marks             []int64
+	markInfo          []promptInfo   // what followed each mark, index for index
+	input             Pos            // where typing starts at the last prompt (133 B)
+	inputSet          bool           // input is that prompt's, and no command runs
+	cmdEvents         []CommandEvent // since TakeCommandEvents
+	output            [2]Pos         // the last command's output, from OSC 133 C to D
+	shellEditing      bool           // see SetShellEditing
+	writes            uint64         // calls to Write, for editStash
+	editStash         *editStash     // see keep
+	prompt            promptDraw     // where the shell started its prompt
+	ptyCols           int            // see PtySized; 0 until it is called
+	eraseStartsPrompt bool           // see SetEraseStartsPrompt
+	ul                ulTable        // true underline colours (style.go)
+	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
+	links             linkTable      // OSC 8 links in cells (links.go)
+	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
+
+	clearKeeps bool   // ED 2 pushes the screen into history: SetClearKeeps
+	wordSep    string // what ends a word for WordAt; "" is DefaultWordSeparators
+	// protocols.go
+	progress     Progress
+	progressSeen bool
+	pointerShape string
+	pointerStack []string
+	userVars     map[string]string
+
+	cursorDef  cursorLook // configured cursor (SetCursorDefault)
+	look       cursorLook // the program's choice
+	cols, rows int
+	primary    *buffer
+	alt        *buffer
+	buf        *buffer
+	cur        cursor
+	top, bot   int // scroll region, inclusive
+	autowrap   bool
+	insert     bool
+	modes      Modes
+	// graphemeDef is mode 2027's state after a reset (SetGraphemeDefault).
+	graphemeDef bool
+	tabs        []bool
+	lastRune    rune
+	// Grapheme cluster segmentation of the text being printed: the state
+	// after the last character, and what the cell it went to then held.
+	// When the cell before the cursor holds something else (the cursor
+	// moved, the cell was erased) the state describes text that is not
+	// there, and the next character starts afresh.
+	gb       segment.GraphemeState
+	lastCell rune
+	// lastAtEdge: that character ended at the right edge, so the cursor
+	// could not move past it and is still on it.
+	lastAtEdge  bool
+	title       string
+	titles      []string // CSI 22 t pushes, CSI 23 t pops
+	bell        bool     // BEL since TakeBell
+	notes       []Notification
+	noteParts   []notifyPart // OSC 99 notifications still arriving
+	dirty       []bool
+	shift       int // see Shifted
+	reply       func([]byte)
+	parser      *parser
+	hist        history
+	altSaved    bool // the alternate screen was entered saving the cursor
+	scrolled    int
+	gfx         graphics
+	cellW       int // cell size in pixels, for images
+	cellH       int
+	onClipboard func(ClipboardRequest)
+	colors      *Colors         // the theme, for colour queries; may be nil
+	over        *ColorOverrides // colours programs set (OSC 4/10/11/12)
+	overGen     uint64
+	colorStack  []*ColorOverrides // XTPUSHCOLORS / OSC 30001
+	savedModes  map[int]bool      // XTSAVE
+	syncStart   time.Time         // when mode 2026 was last set
+	keys        [2]keyFlags       // kitty keyboard flags: main screen, alternate screen
+	// noFileMedia refuses kitty graphics that name a file or shm object.
+	noFileMedia   bool
+	maxImageBytes int
+	version       string // XTVERSION answer
+	termName      string // XTGETTCAP TN
+	pointerKnown  func(name string) bool
+}
+
+// NewScreen makes a screen of cols by rows cells (each at least 1). opt
+// may be nil for the defaults: no history, no replies, and no images read
+// from files.
+func NewScreen(cols, rows int, opt *Options) *Screen {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	if cols < 1 {
+		cols = 1
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
+		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
+		pointerKnown: o.PointerShapeKnown}
+	if s.maxImageBytes <= 0 {
+		s.maxImageBytes = DefaultMaxImageBytes
+	}
+	if s.version == "" {
+		s.version = "vt"
+	}
+	if s.termName == "" {
+		s.termName = "xterm-256color"
+	}
+	s.cols, s.rows = cols, rows
+	s.primary = newBuffer(cols, rows)
+	s.alt = newBuffer(cols, rows)
+	s.buf = s.primary
+	s.reset()
+	s.parser = newParser(s)
+	s.SetScrollback(o.Scrollback)
+	return s
+}
+
+func (s *Screen) reset() {
+	s.cur = cursor{}
+	s.top, s.bot = 0, s.rows-1
+	s.autowrap = true
+	s.insert = false
+	s.modes = Modes{CursorVisible: true, AltScroll: true, GraphemeCluster: s.graphemeDef}
+	s.resetKeyboard()
+	s.look = cursorLook{}
+	s.applyCursorLook()
+	s.buf = s.primary
+	s.clearImages(true)
+	s.resetTabs()
+	s.lastRune = 0
+	s.gb, s.lastCell = 0, 0
+	s.title, s.titles = "", nil
+	s.resetColors()
+	s.savedModes = nil
+	s.marks, s.markInfo, s.inputSet = nil, nil, false
+	s.outputState, s.cmdEvents = 0, nil
+	s.prompt = promptDraw{}
+	if s.progress != (Progress{}) {
+		s.progress, s.progressSeen = Progress{}, true
+	}
+	s.pointerShape, s.pointerStack = "", nil
+	s.dirty = make([]bool, s.rows)
+	for _, b := range []*buffer{s.primary, s.alt} {
+		b.saved = cursor{}
+		for y := range b.lines {
+			b.lines[y] = reuseLine(b.lines[y], s.cols, Style{})
+		}
+	}
+	s.markAllDirty()
+}
+
+// softReset is DECSTR (CSI ! p): modes and state go back to their
+// defaults, the screen contents and cursor position stay. `reset` (tput
+// rs2) sends it.
+func (s *Screen) softReset() {
+	s.modes.CursorVisible = true
+	s.insert = false
+	s.cur.origin = false
+	s.autowrap = true
+	s.modes.AppCursor = false
+	s.modes.AppKeypad = false
+	s.top, s.bot = 0, s.rows-1
+	s.cur.style = Style{}
+	s.cur.charset = [4]charset{}
+	s.cur.gl = 0
+	s.cur.link = 0
+	s.cur.wrapNext = false
+	s.buf.saved = cursor{}
+	s.resetKeyboard()
+}
+
+func (s *Screen) resetTabs() {
+	s.tabs = make([]bool, s.cols)
+	for i := 8; i < s.cols; i += 8 {
+		s.tabs[i] = true
+	}
+}
+
+// Write feeds program output into the terminal.
+func (s *Screen) Write(p []byte) (int, error) {
+	s.writes++
+	s.parser.write(p)
+	return len(p), nil
+}
+
+// Size returns columns and rows.
+func (s *Screen) Size() (int, int) { return s.cols, s.rows }
+
+// Cell returns the cell at column x, row y.
+func (s *Screen) Cell(x, y int) Cell { return s.buf.lines[y][x] }
+
+// Line returns row y. The slice must not be modified.
+func (s *Screen) Line(y int) []Cell { return s.buf.lines[y] }
+
+// Cursor returns the cursor position.
+func (s *Screen) Cursor() (x, y int) { return s.cur.x, s.cur.y }
+
+// Modes returns the current terminal modes.
+func (s *Screen) Modes() Modes { return s.modes }
+
+// TakeBell reports whether the bell rang since the last call.
+func (s *Screen) TakeBell() bool {
+	b := s.bell
+	s.bell = false
+	return b
+}
+
+// Title returns the window title set by the program.
+func (s *Screen) Title() string { return s.title }
+
+// Dirty reports whether row y changed since the last ClearDirty.
+func (s *Screen) Dirty(y int) bool { return s.dirty[y] }
+
+// ClearDirty marks every row as drawn.
+func (s *Screen) ClearDirty() {
+	for i := range s.dirty {
+		s.dirty[i] = false
+	}
+	s.shift = 0
+}
+
+// Shifted returns how many rows the whole screen scrolled up since the
+// last ClearDirty. What was drawn then, moved up that many rows, is
+// correct except for the rows Dirty reports; those are counted after the
+// move. It is 0 when everything is dirty anyway.
+func (s *Screen) Shifted() int { return s.shift }
+
+func (s *Screen) markAllDirty() {
+	for i := range s.dirty {
+		s.dirty[i] = true
+	}
+	s.shift = 0
+}
+
+// Resize changes the grid size. When the width changes, the primary screen
+// and its history are reflowed (see reflow.go): wrapped lines are joined
+// and wrapped again, and the cursor stays on its character. The alternate
+// screen is truncated or padded, and so is the primary screen when only
+// the height changes: if the cursor would fall off the bottom then, the
+// content scrolls up so the cursor line stays visible, and a taller screen
+// gets blank rows at the bottom rather than lines back from the history.
+//
+// Reflowing renumbers lines, so a Pos from before means something else
+// after. Pass pointers to the positions to keep (each once): they are
+// changed to where their text is now. Lines that scroll into history
+// during a reflow are not counted by TakeScrolled; pass the position of the
+// top of a scrolled-back view instead.
+func (s *Screen) Resize(cols, rows int, track ...*Pos) {
+	if cols < 1 {
+		cols = 1
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	if cols == s.cols && rows == s.rows {
+		return
+	}
+	reflowed := cols != s.cols
+	if reflowed {
+		s.reflow(cols, rows, track)
+	} else {
+		s.resizeBuffer(s.primary, cols, rows)
+	}
+	s.resizeBuffer(s.alt, cols, rows)
+	s.cols, s.rows = cols, rows
+	s.top, s.bot = 0, rows-1
+	s.resetTabs()
+	s.dirty = make([]bool, rows)
+	s.markAllDirty()
+	s.cur.y = clamp(s.cur.y, 0, rows-1)
+	if reflowed && s.buf != s.primary {
+		s.cur.x = clamp(s.cur.x, 0, cols-1)
+		s.cur.wrapNext = false
+	}
+}
+
+// resizeBuffer truncates or pads b's lines to the new size.
+func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
+	cur := s.cursorOf(b)
+	shift := 0
+	if cur != nil && cur.y >= rows {
+		shift = cur.y - rows + 1
+	}
+	if b == s.primary {
+		for y := 0; y < shift; y++ {
+			s.hist.push(b.lines[y])
+		}
+		s.scrolled += shift
+	}
+	lines := make([][]Cell, rows)
+	for y := range lines {
+		src := y + shift
+		if src < len(b.lines) {
+			l := b.lines[src]
+			if len(l) > cols {
+				l = l[:cols]
+				if l[cols-1].Width == 2 {
+					l[cols-1] = blank(l[cols-1].Style)
+				}
+			} else {
+				for len(l) < cols {
+					l = append(l, blank(Style{}))
+				}
+			}
+			lines[y] = l
+		} else {
+			lines[y] = blankLine(cols, Style{})
+		}
+	}
+	b.lines = lines
+	if cur != nil {
+		cur.y -= shift
+	}
+}
+
+// cursorOf returns the cursor that belongs to b: the cursor, or for the
+// primary screen behind the alternate one, the cursor saved on the way
+// there (mode 1049). It is nil when b is not shown and has none.
+func (s *Screen) cursorOf(b *buffer) *cursor {
+	switch {
+	case b == s.buf:
+		return &s.cur
+	case b == s.primary && s.altSaved:
+		return &b.saved
+	}
+	return nil
+}

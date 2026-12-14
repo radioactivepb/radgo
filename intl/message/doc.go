@@ -14,16 +14,21 @@
 // does: a locale without CLDR plural rules ("zz", "agq") selects plural
 // forms by en's rules (see intl/plural).
 //
-// A Formatter formats patterns for one locale and caches the parsed form:
+// A Formatter formats patterns for one locale:
 //
-//	f, err := message.New("en")
+//	f, err := message.New("en", message.Options{})
 //	s, err := f.Format("{n, plural, one {# file} other {# files}}", message.Args{"n": 3})
 //	// s == "3 files"
 //
 // Parse checks a pattern once and returns a Message to format many times
-// with FormatMessage. A missing argument or one of the wrong kind is a
-// *FormatError; the Lenient option leaves the placeholder in the output
-// instead.
+// with FormatMessage (Format parses its pattern on every call). A missing
+// argument or one of the wrong kind is a *FormatError; Options.Lenient
+// leaves the placeholder in the output instead. A number or date style or
+// skeleton the package does not support is a *FormatError wrapping
+// ErrUnsupported.
+//
+// Formatter, Catalog and Printer are safe for concurrent use; a Catalog
+// may gain messages while Printers format from it.
 //
 // A Catalog holds the messages of an application by locale and key (added
 // from maps, JSON or a file system), and a Printer formats a key for a

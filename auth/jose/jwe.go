@@ -3,6 +3,7 @@ package jose
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
@@ -73,6 +74,16 @@ const DefaultMaxPBES2Total = 2 * DefaultMaxPBES2Count
 // DefaultMaxRecipients is the most recipients a JWE may have for
 // Decrypt when DecryptOptions.MaxRecipients is zero.
 const DefaultMaxRecipients = 16
+
+// ErrTooLarge is wrapped by the error Decrypt returns when a token goes
+// over one of the limits in DecryptOptions: a PBES2 count over
+// MaxPBES2Count, PBES2 iterations over MaxPBES2Total, more recipients
+// than MaxRecipients, more candidate keys for a recipient than
+// MaxCandidateKeys, or a decompressed plaintext over MaxDecompressed.
+// Verify wraps it too for a JWS with more signatures than
+// VerifyOptions.MaxSignatures or more candidate keys for a signature
+// than VerifyOptions.MaxCandidateKeys.
+var ErrTooLarge = errors.New("jose: too large")
 
 // DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext, in
 // bytes, when DecryptOptions.MaxDecompressed is zero.
@@ -980,8 +991,8 @@ type DecryptOptions struct {
 	// senders only: the key is derived before the token can be
 	// authenticated, so anyone can send a token whose "p2c" (up to
 	// math.MaxInt) makes Decrypt run PBKDF2 for hours or longer, and
-	// Decrypt cannot be cancelled. That is a denial of service on the
-	// CPU, without knowing the password.
+	// one derivation cannot be cancelled, even by DecryptContext. That
+	// is a denial of service on the CPU, without knowing the password.
 	MaxPBES2Count int
 	// MaxPBES2Total caps the PBES2 iterations one Decrypt runs, summed
 	// over every derivation it tries (one per PBES2 recipient and
@@ -993,9 +1004,9 @@ type DecryptOptions struct {
 	// limit when it is negative. A negative value means no limit, for
 	// trusted senders only, with the same denial-of-service risk as a
 	// negative MaxPBES2Count, multiplied by the number of recipients.
-	// When the total is spent, Decrypt skips the remaining PBES2
-	// recipients, still tries the others, and fails with a PBES2 limit
-	// error if none of them opens the token.
+	// When the total is spent, Decrypt skips each further PBES2
+	// recipient whose count no longer fits, still tries the others, and
+	// fails with a PBES2 limit error if none of them opens the token.
 	MaxPBES2Total int
 	// MaxRecipients caps the number of recipients a JWE may have. Zero
 	// means DefaultMaxRecipients. Decrypt refuses a JWE with more, before
@@ -1006,6 +1017,21 @@ type DecryptOptions struct {
 	// limit, for trusted senders only. Compact tokens always have one
 	// recipient.
 	MaxRecipients int
+	// MaxCandidateKeys caps the number of keys Decrypt tries for one
+	// recipient. Zero means DefaultMaxCandidateKeys. A *KeySet key (given
+	// directly or returned by a key function) yields every key whose type
+	// fits the "alg" when the header has no "kid", or every key with that
+	// "kid" otherwise; each one costs a private-key operation (an RSA
+	// decryption or an ECDH agreement, or a PBKDF2 run) before the token
+	// is authenticated, so a large set and a token without a "kid" would
+	// otherwise multiply the work, once more for each recipient. The key
+	// function is still called first (so a JWKS fetch can happen); then,
+	// when more keys fit, that recipient is skipped before any of them is
+	// tried, with an error wrapping ErrTooLarge. The error is returned
+	// when no other recipient opens the token and it was the last
+	// recipient tried (always, for a compact token). Give keys a "kid" or
+	// raise the limit. A negative value means no limit.
+	MaxCandidateKeys int
 	// MaxDecompressed caps the plaintext size of compressed ("zip":
 	// "DEF") content, in bytes. Zero means DefaultMaxDecompressed. A
 	// negative value means no limit, for trusted senders only:
@@ -1019,10 +1045,25 @@ type DecryptOptions struct {
 // Decrypt decrypts the JWE for the first recipient that key can open and
 // returns the plaintext and that recipient's merged header.
 //
-// key is a *Key, *KeySet, KeyFunc, private key (*rsa.PrivateKey,
+// key is a *Key, *KeySet (keys are tried by "kid" when the header has
+// one, else every key whose type fits; at most
+// DecryptOptions.MaxCandidateKeys of them), KeyFunc, KeyFuncContext
+// (called with context.Background()), private key (*rsa.PrivateKey,
 // *ecdsa.PrivateKey, *ecdh.PrivateKey, or an RSA crypto.Decrypter), a
 // []byte symmetric key, or a []byte/string password for PBES2.
+//
+// Decrypt is DecryptContext with context.Background().
 func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
+	return j.DecryptContext(context.Background(), key, opts)
+}
+
+// DecryptContext is Decrypt with a context. A KeyFuncContext key is
+// called with ctx. ctx is checked before each recipient and each
+// candidate key is tried; once it is done, DecryptContext stops and
+// returns an error wrapping ctx.Err(). One key derivation (a PBKDF2 run,
+// for example) is not interrupted, so the DecryptOptions limits still
+// bound the work between checks.
+func (j *JWE) DecryptContext(ctx context.Context, key any, opts *DecryptOptions) ([]byte, *Header, error) {
 	if opts == nil || len(opts.KeyAlgorithms) == 0 {
 		return nil, nil, errors.New("jose: DecryptOptions.KeyAlgorithms is required")
 	}
@@ -1031,12 +1072,15 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 			max = DefaultMaxRecipients
 		}
 		if len(j.Recipients) > max {
-			return nil, nil, fmt.Errorf("jose: JWE has %d recipients, more than %d", len(j.Recipients), max)
+			return nil, nil, fmt.Errorf("%w: JWE has %d recipients, more than %d", ErrTooLarge, len(j.Recipients), max)
 		}
 	}
 	budget := newPBES2Budget(opts)
 	lastErr := error(ErrVerification)
 	for i := range j.Recipients {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, fmt.Errorf("jose: decrypt: %w", err)
+		}
 		all, _ := mergeHeaders(j.rawProtected, j.rawShared, j.Recipients[i].raw)
 		h, err := all.decode()
 		if err != nil {
@@ -1063,12 +1107,22 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 			lastErr = fmt.Errorf("jose: unsupported compression %q", h.Compression)
 			continue
 		}
-		keys, err := candidateKeys(key, h, func(k any) bool { return encKeyFits(h.Algorithm, k) })
+		keys, err := candidateKeys(ctx, key, h, func(k any) bool { return encKeyFits(h.Algorithm, k) })
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, nil, fmt.Errorf("jose: decrypt: %w", ctxErr)
+			}
+			lastErr = err
+			continue
+		}
+		if err := checkCandidateCount(len(keys), opts.MaxCandidateKeys, h, "a recipient", "DecryptOptions"); err != nil {
 			lastErr = err
 			continue
 		}
 		for _, k := range keys {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, fmt.Errorf("jose: decrypt: %w", err)
+			}
 			cek, err := j.unwrapCEK(h, ca, k, j.Recipients[i].encryptedKey, budget)
 			if err != nil {
 				lastErr = err
@@ -1090,10 +1144,10 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 				r := flate.NewReader(bytes.NewReader(pt))
 				out, err := io.ReadAll(io.LimitReader(r, limit+1))
 				if err != nil {
-					return nil, nil, fmt.Errorf("jose: decompressing: %v", err)
+					return nil, nil, fmt.Errorf("jose: decompressing: %w", err)
 				}
 				if int64(len(out)) > limit {
-					return nil, nil, errors.New("jose: decompressed plaintext too large")
+					return nil, nil, fmt.Errorf("%w: decompressed plaintext over %d bytes", ErrTooLarge, limit)
 				}
 				pt = out
 			}
@@ -1101,7 +1155,7 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 		}
 	}
 	if budget.spent {
-		return nil, nil, fmt.Errorf("jose: PBES2 iterations over the limit of %d for one Decrypt", budget.total)
+		return nil, nil, fmt.Errorf("%w: PBES2 iterations over the limit of %d for one Decrypt", ErrTooLarge, budget.total)
 	}
 	return nil, nil, lastErr
 }
@@ -1211,14 +1265,17 @@ func (j *JWE) unwrapCEK(h *Header, ca contentAlg, key any, ek []byte, budget *pb
 		return contentAlg{len(kek), false, 0}.open(kek, h.IV, ek, h.Tag, nil)
 	case "pbes2":
 		pw, _ := symKey(key)
-		if h.P2C < 1 || h.P2C > budget.per {
+		if h.P2C > budget.per {
+			return nil, fmt.Errorf("%w: PBES2 count %d over %d", ErrTooLarge, h.P2C, budget.per)
+		}
+		if h.P2C < 1 {
 			return nil, fmt.Errorf("jose: PBES2 count %d outside 1..%d", h.P2C, budget.per)
 		}
 		if len(h.P2S) < 8 {
 			return nil, errors.New("jose: PBES2 salt must be at least 8 bytes")
 		}
 		if !budget.charge(h.P2C) {
-			return nil, fmt.Errorf("jose: PBES2 iterations over the limit of %d for one Decrypt", budget.total)
+			return nil, fmt.Errorf("%w: PBES2 iterations over the limit of %d for one Decrypt", ErrTooLarge, budget.total)
 		}
 		kek, err := pbes2Derive(h.Algorithm, ka, pw, h.P2S, h.P2C)
 		if err != nil {
@@ -1252,11 +1309,18 @@ func (j *JWE) unwrapCEK(h *Header, ca contentAlg, key any, ek []byte, budget *pb
 	return nil, fmt.Errorf("jose: unsupported key management algorithm %q", h.Algorithm)
 }
 
-// DecryptCompact parses a compact JWE and decrypts it in one step.
+// DecryptCompact parses a compact JWE and decrypts it in one step. It is
+// DecryptCompactContext with context.Background().
 func DecryptCompact(token string, key any, opts *DecryptOptions) ([]byte, *Header, error) {
+	return DecryptCompactContext(context.Background(), token, key, opts)
+}
+
+// DecryptCompactContext is DecryptCompact with a context, passed to
+// DecryptContext.
+func DecryptCompactContext(ctx context.Context, token string, key any, opts *DecryptOptions) ([]byte, *Header, error) {
 	j, err := ParseJWE([]byte(token))
 	if err != nil {
 		return nil, nil, err
 	}
-	return j.Decrypt(key, opts)
+	return j.DecryptContext(ctx, key, opts)
 }

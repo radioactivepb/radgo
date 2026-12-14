@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // pionPeer runs the Pion ICE agent from internal/interop/pion.
@@ -78,7 +80,7 @@ func testPion(t *testing.T, weControl bool) {
 			}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(15*time.Second, 60*time.Second))
 	defer cancel()
 	conn, err := a.Connect(ctx, weControl)
 	if err != nil {
@@ -86,7 +88,7 @@ func testPion(t *testing.T, weControl bool) {
 	}
 	select {
 	case <-connected:
-	case <-time.After(10 * time.Second):
+	case <-time.After(testutil.Scale(10 * time.Second)):
 		t.Fatal("pion never connected")
 	}
 	buf := make([]byte, 1500)

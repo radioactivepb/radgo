@@ -73,8 +73,8 @@ func TestFontConcurrent(t *testing.T) {
 // the outlines and advances that one goroutine gets alone.
 func TestInstanceConcurrent(t *testing.T) {
 	base := loadFont(t, "notosansmono-vf-subset.ttf", 0)
-	vs := []Variation{{"wght", 650}, {"wdth", 80}}
-	seq := base.Instance(vs...)
+	vs := map[string]float64{"wght": 650, "wdth": 80}
+	seq := base.Instance(vs)
 	n := seq.NumGlyphs()
 	want := make([][]Segment, n)
 	wantAdv := make([][2]int, n)
@@ -86,7 +86,7 @@ func TestInstanceConcurrent(t *testing.T) {
 		want[g] = slices.Clone(o.Segments)
 		wantAdv[g][0], wantAdv[g][1] = seq.GlyphAdvance(GlyphID(g))
 	}
-	shared := base.Instance(vs...)
+	shared := base.Instance(vs)
 	var wg sync.WaitGroup
 	for w := range 8 {
 		wg.Add(1)
@@ -94,7 +94,7 @@ func TestInstanceConcurrent(t *testing.T) {
 			defer wg.Done()
 			f := shared
 			if w%2 == 1 {
-				f = base.Instance(vs...)
+				f = base.Instance(vs)
 			}
 			var o Outline
 			for k := range 4 * n {

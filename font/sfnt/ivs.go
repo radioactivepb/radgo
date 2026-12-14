@@ -2,13 +2,18 @@ package sfnt
 
 import "git.radon.win/radon/radlib-go/font/internal/varstore"
 
-// The HVAR and MVAR tables, built on the item variation stores and
-// delta-set index maps of font/internal/varstore (shared with font/shape
-// and font/color).
+// Delta-set index maps and the HVAR and MVAR tables, built on the item
+// variation store (font/internal/varstore). Everything reads lazily
+// from the table bytes; per instance only the region scalars are
+// computed, once, so a lookup costs one row read and a short dot product.
 
 // fits reports whether n records of size bytes fit in d from off,
 // without overflowing int on 32-bit platforms.
 func fits(d data, off, n, size int) bool { return varstore.Fits(d, off, n, size) }
+
+// parseDeltaSetMap parses a DeltaSetIndexMap, or returns nil when d does
+// not hold one.
+func parseDeltaSetMap(d data) *varstore.DeltaSetMap { return varstore.ParseDeltaSetMap(d) }
 
 // hvarTable is a parsed HVAR table.
 type hvarTable struct {
@@ -21,17 +26,18 @@ func parseHVAR(d data) *hvarTable {
 	if len(d) < 20 || d.u16(0) != 1 {
 		return nil
 	}
-	h := &hvarTable{store: varstore.Parse(d.from(int(d.u32(4))))}
-	if h.store == nil {
+	store, err := parseVarStore(d.from(int(d.u32(4))))
+	if err != nil {
 		return nil
 	}
+	h := &hvarTable{store: store}
 	if o := int(d.u32(8)); o != 0 {
-		if h.advMap = varstore.ParseDeltaSetMap(d.from(o)); h.advMap == nil {
+		if h.advMap = parseDeltaSetMap(d.from(o)); h.advMap == nil {
 			return nil
 		}
 	}
 	if o := int(d.u32(12)); o != 0 {
-		h.lsbMap = varstore.ParseDeltaSetMap(d.from(o))
+		h.lsbMap = parseDeltaSetMap(d.from(o))
 	}
 	return h
 }
@@ -53,10 +59,12 @@ func parseMVAR(d data) *mvarTable {
 		return nil
 	}
 	m.records = d.slice(12, m.recSize*m.n)
-	if o := int(d.u16(10)); o != 0 {
-		m.store = varstore.Parse(d.from(o))
+	o := int(d.u16(10))
+	if o == 0 {
+		return nil
 	}
-	if m.store == nil {
+	var err error
+	if m.store, err = parseVarStore(d.from(o)); err != nil {
 		return nil
 	}
 	return m

@@ -88,7 +88,8 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 func UnregisterContext(context.Context, App) error { return nil }
 
 // Default returns the bundle identifier of the default handler for a
-// MIME type or "x-scheme-handler/<scheme>".
+// MIME type or "x-scheme-handler/<scheme>", or "" with a nil error if
+// there is none.
 func Default(mime string) (string, error) {
 	if err := loadLS(); err != nil {
 		return "", err

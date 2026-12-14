@@ -56,3 +56,28 @@ func ExampleTokenizer() {
 	// EndTag "a"
 	// Comment " note "
 }
+
+func ExampleNode_Find() {
+	doc := html.ParseString("<p>one</p><p class=x>two</p><p class=x>three</p>")
+	p := doc.Find(func(n *html.Node) bool {
+		v, _ := n.Attrib("class")
+		return n.IsHTML("p") && v == "x"
+	})
+	fmt.Println(p.Text())
+	// Output: two
+}
+
+func ExampleNode_All() {
+	doc := html.ParseString("<ul><li>a<li>b<li>c</ul>")
+	for n := range doc.All() {
+		if n.IsHTML("li") {
+			fmt.Println(n.Text())
+			if n.Text() == "b" {
+				break
+			}
+		}
+	}
+	// Output:
+	// a
+	// b
+}

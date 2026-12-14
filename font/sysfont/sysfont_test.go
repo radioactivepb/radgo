@@ -5,11 +5,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
 
 func TestDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Absolute-path checks use filepath, so the Linux and macOS
+		// expectations below (slash-rooted paths) do not hold here.
+		t.Skip("Linux and macOS directory lists are computed with Windows path rules")
+	}
 	env := map[string]string{"HOME": "/home/u"}
 	got := dirsFor("linux", func(k string) string { return env[k] })
 	want := []string{"/home/u/.local/share/fonts", "/home/u/.fonts", "/usr/local/share/fonts", "/usr/share/fonts"}
@@ -57,6 +63,24 @@ func TestScanTestdata(t *testing.T) {
 	}
 	if _, ok := Match(fonts, []string{"Missing"}, 400, false); ok {
 		t.Error("matched a missing family")
+	}
+}
+
+// A variable font with CFF2 outlines, which is how Fedora installs Noto
+// Sans CJK (NotoSansCJK-VF.ttc), is found.
+// Before radui-go #89 sfnt refused CFF2 and Scan skipped such fonts.
+func TestScanCFF2(t *testing.T) {
+	dir := t.TempDir()
+	b, err := os.ReadFile("../sfnt/testdata/cff2-vf.otf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vf.otf"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fonts := Scan(dir)
+	if len(fonts) != 1 || fonts[0].Family != "Test CFF2 VF" || !fonts[0].CFF || fonts[0].Style.Weight != 100 {
+		t.Fatalf("Scan = %+v", fonts)
 	}
 }
 

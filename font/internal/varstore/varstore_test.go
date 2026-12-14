@@ -62,9 +62,9 @@ func TestDelta(t *testing.T) {
 		{"long mixed", 0x8001, [][]int32{{100000, -20}, {-7, 30000}}},
 	} {
 		rows := tc.rows
-		s := Parse(store(tc.wc, rows))
-		if s == nil {
-			t.Fatalf("%s: Parse failed", tc.name)
+		s, err := Parse(store(tc.wc, rows))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
 		}
 		for _, c := range []int16{-0x4000, -0x2000, 0, 0x2000, 0x4000} {
 			sc := s.Scalars([]int16{c})
@@ -141,7 +141,7 @@ func FuzzStore(f *testing.F) {
 	f.Add(store(1, [][]int32{{10, -20}, {-7, 100}}), []byte{0, 0x13, 0, 2, 0x00, 0x12, 0x00, 0x3F})
 	f.Add(store(0x8001, [][]int32{{100000, -20}}), []byte{1, 0x3F, 0, 0, 0, 1, 0, 0, 0, 1})
 	f.Fuzz(func(t *testing.T, b, m []byte) {
-		s := Parse(b)
+		s, _ := Parse(b)
 		dm := ParseDeltaSetMap(m)
 		for _, c := range [][]int16{{-0x4000}, {0x2000, -0x1000}, {0x4000, 0x4000, 0x4000}} {
 			sc := s.Scalars(c)

@@ -6,11 +6,11 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -54,28 +54,11 @@ func TestSysfs(t *testing.T) {
 	}
 }
 
+// startBus runs a private bus for the test, one that starts no services
+// (#187), and points env at it.
 func startBus(t *testing.T, env string) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv(env, "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.DialAddr("unix", sock); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, env)
 }
 
 func TestLogind(t *testing.T) {
@@ -98,7 +81,7 @@ func TestLogind(t *testing.T) {
 			return []any{w}, nil
 		}},
 	}})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	logind.RequestName(ctx, "org.freedesktop.login1", dbus.NameFlagDoNotQueue)
 
@@ -114,7 +97,7 @@ func TestLogind(t *testing.T) {
 	go func() { io.ReadAll(r); done <- true }()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("inhibitor still held")
 	}
 
@@ -131,7 +114,7 @@ func TestLogind(t *testing.T) {
 			if ev.Kind != want {
 				t.Errorf("event %v, want %v", ev.Kind, want)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatal("no event")
 		}
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 var backends = map[string]*Options{
@@ -41,7 +43,7 @@ func drain(t *testing.T, w *Watcher, quiet time.Duration) []Event {
 func waitFor(t *testing.T, w *Watcher, match func(Event) bool) []Event {
 	t.Helper()
 	var seen []Event
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(testutil.Scale(3 * time.Second))
 	for {
 		select {
 		case ev := <-w.Events:
@@ -55,6 +57,18 @@ func waitFor(t *testing.T, w *Watcher, match func(Event) bool) []Event {
 			t.Fatalf("timed out; saw %v", seen)
 		}
 	}
+}
+
+// settle is how long drain must wait for quiet before it can be sure a
+// watcher has reported everything: at least two of its polls. On Windows
+// the native backend polls every fallbackPollInterval, longer than the
+// 300 ms TestReplay used to wait (#185).
+func settle(w *Watcher) time.Duration {
+	d := 300 * time.Millisecond
+	if p, ok := w.be.(*poller); ok && 2*p.every > d {
+		d = 2 * p.every
+	}
+	return d
 }
 
 func newW(t *testing.T, o *Options) *Watcher {
@@ -94,7 +108,12 @@ func TestDirectoryEvents(t *testing.T) {
 		waitFor(t, w, func(e Event) bool { return e.Name == f && e.Op.Has(Write) })
 		drain(t, w, 100*time.Millisecond)
 
-		os.Chmod(f, 0o600)
+		// Read-only and back: on Windows, Chmod changes only the read-only
+		// attribute, so 0o644 to 0o600 would change nothing there (#185).
+		os.Chmod(f, 0o444)
+		waitFor(t, w, func(e Event) bool { return e.Name == f && e.Op.Has(Chmod) })
+		drain(t, w, 100*time.Millisecond)
+		os.Chmod(f, 0o644)
 		waitFor(t, w, func(e Event) bool { return e.Name == f && e.Op.Has(Chmod) })
 		drain(t, w, 100*time.Millisecond)
 
@@ -124,7 +143,7 @@ func TestDirectoryEvents(t *testing.T) {
 		os.WriteFile(filepath.Join(sub, "x"), nil, 0o644)
 		if evs := drain(t, w, 200*time.Millisecond); len(evs) > 0 {
 			for _, e := range evs {
-				if strings.HasPrefix(e.Name, sub+"/") {
+				if strings.HasPrefix(e.Name, sub+string(filepath.Separator)) {
 					t.Errorf("event from a subdirectory: %v", e)
 				}
 			}
@@ -246,7 +265,7 @@ func TestReplay(t *testing.T) {
 					time.Sleep(time.Duration(r.Intn(30)) * time.Millisecond)
 				}
 			}
-			evs := drain(t, w, 300*time.Millisecond)
+			evs := drain(t, w, settle(w))
 			have := map[string]bool{}
 			for _, e := range evs {
 				switch {
@@ -331,7 +350,7 @@ func TestOverflow(t *testing.T) {
 	for i := 0; i < limit+2000; i++ {
 		os.WriteFile(filepath.Join(dir, fmt.Sprint("f", i)), nil, 0o644)
 	}
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(testutil.Scale(10 * time.Second))
 	for {
 		select {
 		case <-w.Events:

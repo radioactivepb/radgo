@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // A run of stray ')' or '>' bytes was skipped by recursing once per byte,
@@ -164,7 +166,7 @@ func TestRepairLinearWork(t *testing.T) {
 	if c.n > 12000*64<<10 {
 		t.Errorf("read %d bytes of a %d byte file", c.n, len(c.b))
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > testutil.Scale(5*time.Second) {
 		t.Errorf("took %v", d)
 	}
 }
@@ -340,7 +342,7 @@ func TestObjStmThrash(t *testing.T) {
 	}
 	// Before the fix every lookup decoded 140 MB again: 40 times the
 	// first two lookups' work.
-	if took > 3*first+2*time.Second {
+	if took > 3*first+testutil.Scale(2*time.Second) {
 		t.Errorf("took %v, the first two lookups %v", took, first)
 	}
 }
@@ -589,8 +591,8 @@ func TestCIDWidthWork(t *testing.T) {
 	f := r.loadFont(d, nil)
 	took := time.Since(start)
 	t.Logf("4000 ranges and arrays of 65536 CIDs: %v", took)
-	if took > time.Second {
-		t.Errorf("took %v", took)
+	if limit := testutil.Scale(time.Second); took > limit {
+		t.Errorf("took %v, want at most %v", took, limit)
 	}
 	if f.cidWidths[0] != 500 || f.cidWidths[65535] != 500 || f.cidW2[7] != [3]float64{-1000, 500, 880} {
 		t.Errorf("widths: %v %v %v", f.cidWidths[0], f.cidWidths[65535], f.cidW2[7])

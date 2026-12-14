@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/internal/deadline"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // pipeConn is one end of an in-memory datagram pipe with optional loss.
@@ -121,7 +122,7 @@ func ed25519Cert(t testing.TB) tls.Certificate {
 func handshakePair(t *testing.T, cc, sc *Config, a, b net.Conn) (*Conn, *Conn) {
 	t.Helper()
 	client, server := Client(a, cc), Server(b, sc)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(20*time.Second, 80*time.Second))
 	defer cancel()
 	errc := make(chan error, 1)
 	go func() { errc <- server.HandshakeContext(ctx) }()
@@ -241,7 +242,7 @@ func TestLossyHandshake(t *testing.T) {
 				echo(server)
 			}
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(20*time.Second, 80*time.Second))
 		if err := client.HandshakeContext(ctx); err != nil {
 			t.Fatalf("seed %d: %v", seed, err)
 		}
@@ -493,7 +494,7 @@ func TestDeadlineSurvivesHandshake(t *testing.T) {
 		if !errors.As(err, &ne) || !ne.Timeout() {
 			t.Fatalf("err %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("Read ignored the deadline set before the handshake")
 	}
 	if !x.ConnectionState().ExtendedMasterSecret {
@@ -509,7 +510,7 @@ func TestHandshakeHonoursDeadline(t *testing.T) {
 	start := time.Now()
 	err := x.Handshake()
 	var ne net.Error
-	if !errors.As(err, &ne) || !ne.Timeout() || time.Since(start) > 3*time.Second {
+	if !errors.As(err, &ne) || !ne.Timeout() || time.Since(start) > testutil.Scale(3*time.Second) {
 		t.Fatalf("err %v after %v", err, time.Since(start))
 	}
 }
@@ -537,7 +538,7 @@ func TestVerifyErrorCause(t *testing.T) {
 	server := Server(b, &Config{Certificates: []tls.Certificate{ecdsaCert(t)}})
 	go server.Handshake()
 	client := Client(a, &Config{ServerName: "dtls.test", RootCAs: x509.NewCertPool()})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	err := client.HandshakeContext(ctx)
 	var ua x509.UnknownAuthorityError

@@ -40,16 +40,22 @@ type Variant struct {
 	Value any
 }
 
-// maxDepth bounds nesting of arrays, structs and variants together, as
-// the specification's limits of 32 arrays and 32 structs do.
-const maxDepth = 64
+// MaxDepth is the most containers a signature or value may nest:
+// arrays (an array of dict entries counts once), structs and variants,
+// counted together. It is the specification's total of 64; its separate
+// limits of 32 arrays and 32 structs are not checked. A value whose
+// leaves sit inside MaxDepth containers is accepted; one more level is
+// refused with an error, when encoding (Msg.Value) and when decoding
+// (Decoder.Value, Message.Values) alike, so a peer cannot recurse the
+// decoder without bound through nested variants.
+const MaxDepth = 64
 
 var errSig = errors.New("dbus: bad signature")
 
 // nextType returns the length of the single complete type that starts
 // sig.
 func nextType(sig string, depth int) (int, error) {
-	if depth > maxDepth {
+	if depth > MaxDepth {
 		return 0, errors.New("dbus: signature nested too deep")
 	}
 	if sig == "" {
@@ -203,7 +209,7 @@ func (d *Decoder) charge() error {
 
 // value reads a value of the (already validated) complete type sig.
 func (d *Decoder) value(sig string, depth int) (any, error) {
-	if depth > maxDepth {
+	if depth > MaxDepth {
 		return nil, errors.New("dbus: value nested too deep")
 	}
 	if err := d.charge(); err != nil {
@@ -410,7 +416,7 @@ func intIn(v any) (int64, bool) {
 }
 
 func (m *Msg) value(sig string, v any, depth int) error {
-	if depth > maxDepth {
+	if depth > MaxDepth {
 		return errors.New("dbus: value nested too deep")
 	}
 	integer := func(lo, hi int64, put func(int64)) error {

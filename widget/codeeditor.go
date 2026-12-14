@@ -183,6 +183,11 @@ type CodeEditor struct {
 	chunksDrawn int
 	noCull      bool
 	noChunks    bool
+	// accText is the text as last given to assistive technology, at
+	// buffer version accVer (valid when accOK).
+	accText string
+	accVer  uint64
+	accOK   bool
 }
 
 // codeRow is one line laid out for display.
@@ -1910,13 +1915,19 @@ func (c *CodeEditor) commitHeld(pre string) {
 
 // Access describes the CodeEditor to assistive technology as a
 // multi-line text (Accessible). Line geometry is given for the lines in
-// view.
+// view; of a long line laid out in chunks, only the part in view is
+// given, with one x per byte of that part, not of the whole line. The
+// text itself is copied once per change to it, not on every update (a
+// caret blink or a scroll), as copying a 10 MB file costs milliseconds.
 func (c *CodeEditor) Access(ac *AccessContext) {
 	c.flush()
 	n := ac.Node
 	n.Role = a11y.RoleTextArea
 	a, b := c.Selection()
-	n.Text = &a11y.Text{Value: c.slice(0, c.buf.Len()), Caret: c.caret.Offset(), SelStart: a, SelEnd: b}
+	if v := c.buf.Version(); !c.accOK || c.accVer != v {
+		c.accText, c.accVer, c.accOK = c.slice(0, c.buf.Len()), v, true
+	}
+	n.Text = &a11y.Text{Value: c.accText, Caret: c.caret.Offset(), SelStart: a, SelEnd: b}
 	if c.readOnly {
 		n.States |= a11y.ReadOnly
 	} else {
@@ -1932,19 +1943,31 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 	for ln := c.lineAtY(0); ln <= c.lineAtY(c.rect.H); ln++ {
 		r := c.row(ln)
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
-		xs := make([]float64, 0, le-ls+1)
+		// The source bytes [s0, s1) of the line to describe: all of
+		// it, or of a long line the part in view.
+		s0, s1 := 0, le-ls
+		if r.pieces != nil {
+			mid := r.height() / 2
+			s0 = min(s1, r.fromDisp(r.indexAt(c.gutterW()-ox, mid)))
+			s1 = max(s0, min(s1, r.fromDisp(r.indexAt(c.rect.W-ox, mid))))
+		}
+		xs := make([]float64, 0, s1-s0+1)
 		car := r.carets()
 		ti, extra := 0, 0 // the tabs before i, and their extra display bytes
-		for i := 0; i <= le-ls; i++ {
+		for i := s0; i <= s1; i++ {
 			for ti < len(r.tabs) && r.tabs[ti].src < i {
 				extra += r.tabs[ti].extra
 				ti++
 			}
 			xs = append(xs, wr.X+ox+car(i+extra))
 		}
+		bx, bw := wr.X+ox, r.textWidth()
+		if r.pieces != nil {
+			bx, bw = xs[0], xs[len(xs)-1]-xs[0]
+		}
 		n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
-			Start: ls, End: le, X: xs,
-			Bounds: gfx.Rect{X: wr.X + ox, Y: wr.Y + oy + float64(ln)*lh, W: r.textWidth(), H: lh},
+			Start: ls + s0, End: ls + s1, X: xs,
+			Bounds: gfx.Rect{X: bx, Y: wr.Y + oy + float64(ln)*lh, W: bw, H: lh},
 		})
 	}
 }

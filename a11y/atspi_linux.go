@@ -644,15 +644,35 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 	}
 }
 
+// maxEventText is the most text, in bytes, a TextChanged signal
+// carries. The signal still gives the whole change's offset and length
+// in characters; only the text it quotes is cut, at a character
+// boundary. Opening a big file in an editor inserts all of it, and a
+// D-Bus message over 128 MB is not delivered at all; screen readers
+// speak the start of a big insertion, if any of it.
+const maxEventText = 1 << 20
+
+// eventText returns s cut to maxEventText bytes at a character boundary.
+func eventText(s string) string {
+	if len(s) <= maxEventText {
+		return s
+	}
+	n := maxEventText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // textEvents reports the changed middle of the text, in characters.
 func (a *Adapter) textEvents(path string, o, n *Text) {
 	if o.Value != n.Value {
 		at, del, ins := textChange(o.Value, n.Value)
 		if del != "" {
-			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: del})
+			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
 		}
 		if ins != "" {
-			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: ins})
+			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: eventText(ins)})
 		}
 	}
 	if o.Caret != n.Caret || o.Value != n.Value {
@@ -672,7 +692,13 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	// texts. Any byte that is not a continuation byte does, whatever
 	// comes before it (also in invalid UTF-8), so the shared prefix and
 	// suffix hold the same characters in both texts.
+	// Compare blocks first (string comparison is vectorised), then
+	// bytes: a keystroke in a 10 MB text compares 10 MB.
+	const block = 4096
 	p := 0
+	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
+		p += block
+	}
 	for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
 		p++
 	}
@@ -680,6 +706,9 @@ func textChange(ov, nv string) (at int, del, ins string) {
 		p--
 	}
 	s := 0
+	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
+		s += block
+	}
 	for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
 		s++
 	}

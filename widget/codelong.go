@@ -461,7 +461,16 @@ func (c *CodeEditor) trimChunks() {
 // chunk rather than one per offset.
 func (r *codeRow) carets() func(d int) float64 {
 	if r.pieces == nil {
-		return r.caretAt
+		if len(r.lay.Lines) != 1 || r.lay.Lines[0].Start != 0 {
+			return r.caretAt
+		}
+		xs := r.lay.LineCarets(0)
+		return func(d int) float64 {
+			if d >= 0 && d < len(xs) && xs[d] == xs[d] { // not NaN
+				return xs[d]
+			}
+			return r.caretAt(d)
+		}
 	}
 	k, xs := -1, []float64(nil)
 	return func(d int) float64 {

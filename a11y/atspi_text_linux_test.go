@@ -131,6 +131,13 @@ func TestTextChange(t *testing.T) {
 		if rng.Intn(3) == 0 {
 			nv = ov[:rng.Intn(len(ov)+1)] + gen() + ov[rng.Intn(len(ov)+1):]
 		}
+		if rng.Intn(8) == 0 {
+			// Long shared ends, which textChange compares a block at a
+			// time first.
+			pre := strings.Repeat("é日a", rng.Intn(3000))
+			suf := strings.Repeat("b😀", rng.Intn(3000))
+			ov, nv = pre+ov+suf, pre+nv+suf
+		}
 		at, del, ins := textChange(ov, nv)
 		// Rebuild both texts from the parts.
 		bp := bytesAt(ov, at)
@@ -165,6 +172,19 @@ func TestTextChange(t *testing.T) {
 				t.Fatalf("textChange(%q, %q) = %d %q %q, want %d %q %q", ov, nv, at, del, ins, p, string(or[p:len(or)-s]), string(nr[p:len(nr)-s]))
 			}
 		}
+	}
+}
+
+// eventText cuts long text at a character boundary, so a TextChanged
+// signal stays far below D-Bus's 128 MB message limit.
+func TestEventText(t *testing.T) {
+	if eventText("abc") != "abc" {
+		t.Fatal("short text cut")
+	}
+	s := strings.Repeat("a", maxEventText-1) + "日本"
+	got := eventText(s)
+	if len(got) != maxEventText-1 || !utf8.ValidString(got) {
+		t.Fatalf("cut to %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }
 

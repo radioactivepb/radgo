@@ -83,6 +83,10 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   FeatureVariations. No new API. Behaviour changes: shaping an instance varies positions and may pick other feature
   tables (rvrn), also at the default instance when a record holds there; static fonts are unchanged. Branch
   takeover/163-shape-variations.
+- #124 font/color (PR #166): `color.New(sf.Instance(...))` paints that instance as HarfBuzz does: PaintVar* formats,
+  VarColorStop and ClipBox format 2 take their deltas from COLR's item variation store (through its DeltaSetIndexMap).
+  No new API. Behaviour change: variable COLR v1 fonts at an instance no longer paint the default instance. Branch
+  takeover/166-color-variations.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

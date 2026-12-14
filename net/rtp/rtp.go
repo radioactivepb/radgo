@@ -327,7 +327,9 @@ func (h *Header) DelExtension(id uint8) {
 	}
 }
 
-// Marshal returns the encoded packet.
+// Marshal returns the encoded packet. It panics if AppendMarshal would
+// return an error (for example an invalid extension ID or Padding set with
+// PaddingSize 0); use AppendMarshal when the packet comes from outside.
 func (p *Packet) Marshal() []byte {
 	b, err := p.AppendMarshal(make([]byte, 0, p.MarshalSize()))
 	if err != nil {
@@ -409,7 +411,8 @@ func (u *Unwrapper) Unwrap(seq uint16) int64 {
 }
 
 // IsRTCP reports whether a packet multiplexed with RTP (RFC 5761) is RTCP:
-// payload types 64-95 in the second byte are RTCP packet types 192-223.
+// the version is 2 and the second byte is an RTCP packet type from 192 to
+// 223 (an RTP payload type of 64 to 95 with the marker bit set).
 func IsRTCP(b []byte) bool {
 	return len(b) >= 2 && b[0]>>6 == 2 && b[1] >= 192 && b[1] <= 223
 }

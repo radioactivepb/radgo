@@ -58,3 +58,5 @@ func Locked(ctx context.Context) (bool, error) {
 
 // lockEvents has no source without a run loop; Watch polls instead.
 func lockEvents(context.Context) (<-chan bool, func()) { return nil, func() {} }
+
+func newSource() source { return plainSource{} }

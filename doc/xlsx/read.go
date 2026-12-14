@@ -410,6 +410,7 @@ type Rows struct {
 	err    error
 	next   int // index of the next row when rows omit r
 	shared map[string]sharedFormula
+	fbytes int // bytes of over-long formulas produced so far
 	merged []Range
 	done   bool
 }
@@ -471,6 +472,10 @@ func (r *Rows) Next() bool {
 			r.next = idx + 1
 			r.row = Row{Index: idx, Cells: r.row.Cells[:0]}
 			if err := r.readRow(); err != nil {
+				if errors.Is(err, ErrTooLarge) {
+					r.err = err
+					return false
+				}
 				r.err = fmt.Errorf("%w: %s row %d: %v", ErrFormat, r.s.Name, idx+1, err)
 				return false
 			}
@@ -547,8 +552,9 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 	}
 	var v, inline strings.Builder
 	var f struct {
-		text, typ, si string
-		present       bool
+		text    strings.Builder
+		typ, si string
+		present bool
 	}
 	depth := 0
 	where := ""
@@ -577,7 +583,11 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 			}
 		case xml.EndElement:
 			if depth == 0 {
-				return finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text, f.typ, f.si), nil
+				c = finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text.String(), f.typ, f.si)
+				if r.fbytes > maxFormulaBytes {
+					return c, ErrTooLarge
+				}
+				return c, nil
 			}
 			depth--
 			where = ""
@@ -586,7 +596,7 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 			case "v":
 				v.Write(t)
 			case "f":
-				f.text += string(t)
+				f.text.Write(t)
 			case "t":
 				inline.Write(t)
 			}
@@ -637,9 +647,17 @@ func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, 
 		default:
 			c.Formula = ftext
 		}
+		if len(c.Formula) > 8192 { // Excel's formula limit: only hostile files exceed it
+			r.fbytes += len(c.Formula)
+		}
 	}
 	return c
 }
+
+// maxFormulaBytes bounds the text of over-long formulas (above Excel's
+// 8,192-character limit) one Rows reader produces in total: a shared
+// formula is copied into every cell that refers to it.
+const maxFormulaBytes = 64 << 20
 
 // MaxReadAllCells is the most cells ReadAll returns, counting the empty
 // ones that pad rows to their last cell and each empty row as one. A

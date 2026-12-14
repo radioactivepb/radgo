@@ -380,9 +380,13 @@ type paraCtx struct {
 	fields []field
 }
 
+// maxInstr stops a field instruction growing past 1 MiB (it is only
+// parsed for HYPERLINK targets).
+const maxInstr = 1 << 20
+
 // field is a complex field being read (fldChar begin ... end).
 type field struct {
-	instr     string
+	instr     []byte // capped at maxInstr
 	separated bool
 	link      string
 }
@@ -686,7 +690,9 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 			}
 		case "instrText":
 			if n := len(ctx.fields); n > 0 && !ctx.fields[n-1].separated {
-				ctx.fields[n-1].instr += k.text
+				if f := &ctx.fields[n-1]; len(f.instr) < maxInstr {
+					f.instr = append(f.instr, k.text...)
+				}
 			}
 		case "fldChar":
 			switch k.attr("fldCharType") {
@@ -698,7 +704,7 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 				if n := len(ctx.fields); n > 0 {
 					f := &ctx.fields[n-1]
 					f.separated = true
-					f.link = hyperlinkField(f.instr)
+					f.link = hyperlinkField(string(f.instr))
 					if f.link != "" {
 						base.Link = f.link
 					}

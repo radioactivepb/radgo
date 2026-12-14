@@ -651,3 +651,77 @@ func TestDiskStoreEmptyDir(t *testing.T) {
 		t.Errorf("Transport wrote %d entries into the current directory", len(ents))
 	}
 }
+
+// An empty Request.Method means GET (net/http): it must be served from the
+// cache, not forwarded as an unsafe method that deletes the entry (bug
+// hunt 2 C4).
+func TestEmptyMethodIsGET(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Cache-Control", "max-age=3600")
+		io.WriteString(w, "hello")
+	}))
+	defer srv.Close()
+	c := &http.Client{Transport: &Transport{Base: srv.Client().Transport}}
+	u, _ := url.Parse(srv.URL)
+	get := func(method string) string {
+		resp, err := c.Do(&http.Request{Method: method, URL: u, Header: http.Header{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(b) != "hello" {
+			t.Fatalf("%q: body %q", method, b)
+		}
+		return resp.Header.Get("Cache-Status")
+	}
+	get("GET")
+	for _, m := range []string{"", "GET"} {
+		if st := get(m); !strings.Contains(st, "hit") {
+			t.Errorf("method %q: Cache-Status %q, want a hit", m, st)
+		}
+	}
+	if n := hits.Load(); n != 1 {
+		t.Errorf("server hit %d times, want 1", n)
+	}
+}
+
+// A HEAD that revalidates a stored GET response and gets a 200 must not
+// delete the entry (bug hunt 2 C5).
+func TestHeadRevalidateKeepsEntry(t *testing.T) {
+	var gets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", `"v1"`)
+		if r.Method == "GET" && r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if r.Method == "GET" {
+			gets.Add(1)
+		}
+		io.WriteString(w, "hello")
+	}))
+	defer srv.Close()
+	c := &http.Client{Transport: &Transport{Base: srv.Client().Transport}}
+	do := func(m string) string {
+		req, _ := http.NewRequest(m, srv.URL, nil)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp.Header.Get("Cache-Status")
+	}
+	do("GET")
+	do("HEAD")
+	if st := do("GET"); strings.Contains(st, "miss") {
+		t.Errorf("GET after HEAD: Cache-Status %q, want a revalidated hit", st)
+	}
+	if n := gets.Load(); n != 1 {
+		t.Errorf("server sent the full body to %d GETs, want 1", n)
+	}
+}

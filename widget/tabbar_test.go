@@ -258,3 +258,35 @@ func TestTabBarDragAutoScroll(t *testing.T) {
 	}
 	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: wr.X + wr.W - 4, Y: y})
 }
+
+func TestTabBarEscapeStaysCancelled(t *testing.T) {
+	tb := NewTabBar()
+	tb.Reorderable = true
+	for _, s := range []string{"a", "b", "c", "d"} {
+		tb.Add(s)
+	}
+	calls := 0
+	tb.OnReorder = func(f, to int) { calls++ }
+	r, _ := newTestRoot(t, 600, 80, Column(tb, NewSpacer()))
+	wr := tb.WindowRect()
+	tr0, tr3 := tb.tabRect(0), tb.tabRect(3)
+	y := wr.Y + tr0.H/2
+	x0 := wr.X + tr0.X + 10
+	x3 := wr.X + tr3.X + 10
+	move(r, x0, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+	move(r, x0+20, y)
+	move(r, x3, y)
+	press(r, window.KeyEscape, 0)
+
+	move(r, x3+1, y)
+	move(r, x3+2, y)
+	if tb.dragging {
+		t.Fatal("drag restarted after escape")
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x3, Y: y})
+
+	if calls != 0 {
+		t.Fatal("reordered after escape")
+	}
+}

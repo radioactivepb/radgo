@@ -448,6 +448,7 @@ func (t *TabBar) Event(e Event) bool {
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 		if t.dragging && e.Key == window.KeyEscape {
 			t.finishDrag(false)
+			t.pressTab = -1 // further motion with the button down must not restart the drag
 			return true
 		}
 		if t.Reorderable && m == window.ModCtrl|window.ModShift && t.sel >= 0 {

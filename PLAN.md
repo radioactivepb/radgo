@@ -18,6 +18,9 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 
 ## v1.2.0 (milestone v1.2.0)
 
+- bughunt-v2 T1 image/sixel: the column advance is clamped past maxSide, so repeated huge `!n` counts no longer overflow int and panic on 32-bit (GOARCH=386). Branch fix/sixel-386.
+- bughunt-v2 T4 image/sixel: HLS lightness and saturation are clamped to 0..100 before conversion (no out-of-range float to uint8). Branch fix/sixel-386.
+- bughunt-v2 V5 text/atom: NewTable doc now states that a duplicate name keeps its own atom number (Lookup returns the first). Doc only. Branch fix/sixel-386.
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`
   segments text one code point at a time with exactly the boundaries of `FirstGrapheme`/`Graphemes`; `GraphemePlain`
   is the state after an ordinary character (printable ASCII keeps it). Additive. Branch takeover/136-grapheme-state.

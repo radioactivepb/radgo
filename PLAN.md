@@ -54,6 +54,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+- Wayland cursor images (#35; PR #46, `takeover/46-xcursor`), Linux: `NewShmImage` copies an `*image.RGBA` into a wl_shm buffer of its own; `Pointer.SetCursorImage` shows it as the cursor with buffer scale and hotspot (refuses a size not a multiple of the scale). With radlib `image/xcursor` this is the XCursor theme fallback for compositors without cursor-shape-v1. Wire-tested only.
 - Wayland raw layer for outside bindings (#31, #32, #33; PR #41, `takeover/41-wayland-ext-proxy`): `Proxy.SendDestructor` (destructor request; later events to the object are dropped, id freed on delete_id; events carrying fds not supported yet), `Proxy.NewChild` (registers a child with its parent's version), `Encoder.NullString` (allow-null strings).
 - Wayland fd leak fix (#64, PR #66, `takeover/66-zombie-fds`): events still on their way to a destroyed object
   have their file descriptors taken and closed (DataSource/PrimarySource send, Keyboard keymap), so the next

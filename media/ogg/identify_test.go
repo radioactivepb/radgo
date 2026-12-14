@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/v2/media"
 )
 
 func opusHead(ch byte, preSkip uint16, rate uint32) []byte {

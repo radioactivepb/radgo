@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("\x1b]133;A\x07$ \x1b]133;B\x07cmd\x1b]133;C\x07xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b]133;D;1\x07\x1b]133;A;k=s\x07> \x1b]133;P;k=c\x07")
+uint8(7)
+uint8(3)

@@ -641,8 +641,12 @@ func (s *Screen) Text(a, b Pos) string {
 		var l strings.Builder
 		for x := max(from, 0); x <= to; x++ {
 			c := line[x]
-			if c.Width == 0 || c.Rune == 0 {
-				continue // half of a wide character, or a spacer
+			if c.Width == 0 || c.Rune == 0 && (c.Wrapped && x == len(line)-1) {
+				continue // half of a wide character, or the spacer ending a wrapped row
+			}
+			if c.Rune == 0 {
+				l.WriteByte(' ') // a blank, or a spacer DCH moved mid-row
+				continue
 			}
 			if IsCluster(c.Rune) {
 				l.WriteString(s.ClusterText(c.Rune))

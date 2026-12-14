@@ -279,7 +279,7 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 
 | Package | What it does |
 |---|---|
-| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (CFF2 variable fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
+| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (variable TrueType and CFF2 fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
 | `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
 | `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
@@ -1053,12 +1053,14 @@ package stops and returns an error instead.
 
 ## Known gaps
 
-- `font/sfnt`: font variations only for CFF2 fonts (`Font.Instance`: CFF2
-  outlines and HVAR advances); TrueType variable fonts (`gvar`) draw their
-  default instance, and MVAR metrics, side bearings and kerning do not
-  vary; a font that declares more than 64 axes is treated as not
-  variable. CFF2 fonts cannot be subset, so `doc/pdf` cannot embed them. WOFF
-  and WOFF2 are unwrapped with `font/woff`.
+- `font/sfnt`: `Font.Instance` varies TrueType (gvar) and CFF2 outlines,
+  advances (HVAR, or gvar phantom points), side bearings, MVAR metrics and
+  `Style`, but kerning, VVAR and `Subset` stay at the default instance; a
+  font that declares more than 64 axes is treated as not variable. CFF2
+  fonts cannot be subset, so `doc/pdf` cannot embed them, and `doc/pdf`'s
+  `AddFont` refuses an instance other than the default one
+  (`ErrUnsupported`). WOFF and WOFF2
+  are unwrapped with `font/woff`.
 - `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and

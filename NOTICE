@@ -8,6 +8,7 @@ notices must be kept with any copy or binary that includes those packages.
 Package map
 -----------
   font/shape   HarfBuzz                  Old MIT
+  font/sfnt    HarfBuzz (variations)     Old MIT
   doc/pdf      pdf.js (src/core)         Apache-2.0
   doc/pdf      Adobe Glyph List          BSD-3-Clause
   doc/pdf      Adobe core-14 AFM widths  MustRead notice, section 4
@@ -15,11 +16,14 @@ Package map
   text/fuzzy   fzf v0.65.0               MIT
 
 
-1. HarfBuzz (font/shape)
-------------------------
+1. HarfBuzz (font/shape, font/sfnt)
+-----------------------------------
 font/shape is a Go port of HarfBuzz's OpenType shaper, and its generated
 tables (arabic_table.go, langtags.go, syllabic_tables.go) come from HarfBuzz
-sources. https://github.com/harfbuzz/harfbuzz
+sources. In font/sfnt, the font variation arithmetic (variation.go:
+normalizeAxis, applyAvar, mapSegments, regionAxisScalar; gvar.go:
+tupleScalar) is ported from HarfBuzz's hb-ot-var-*.hh.
+https://github.com/harfbuzz/harfbuzz
 
 HarfBuzz is licensed under the so-called "Old MIT" license. Copyright
 notices as listed in HarfBuzz's COPYING (for full notices see the individual

@@ -179,7 +179,7 @@ func TestCFF2Axes(t *testing.T) {
 	if fmt.Sprint(o0.Segments) != fmt.Sprint(o1.Segments) {
 		t.Error("unknown axis or NaN moved the outline")
 	}
-	if f.cffScalars != nil || f.hvarScalars != nil {
+	if f.inst != nil {
 		t.Error("Instance changed its receiver")
 	}
 }
@@ -363,10 +363,10 @@ func TestCFF2Blend(t *testing.T) {
 	}
 	// Region scalars: the tent of each region at a few coordinates.
 	for _, tc := range []struct {
-		c    float32
+		c    int16 // F2Dot14
 		want [2]float32
-	}{{0, [2]float32{0, 0}}, {0.25, [2]float32{0.25, 0.5}}, {0.5, [2]float32{0.5, 1}}, {1, [2]float32{1, 0}}, {-0.5, [2]float32{0, 0}}} {
-		got := c.vstore.regionScalars([]float32{tc.c})
+	}{{0, [2]float32{0, 0}}, {4096, [2]float32{0.25, 0.5}}, {8192, [2]float32{0.5, 1}}, {16384, [2]float32{1, 0}}, {-8192, [2]float32{0, 0}}} {
+		got := c.vstore.regionScalars([]int16{tc.c})
 		if [2]float32(got) != tc.want {
 			t.Errorf("scalars at %v = %v, want %v", tc.c, got, tc.want)
 		}

@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 	"sync"
+
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
 )
 
 // cffFont holds the parsed parts of a CFF table needed to draw glyphs.
@@ -26,7 +28,7 @@ type cffFont struct {
 	// store blend reads its region counts from (nil when there is none).
 	v2        bool
 	fdVsindex []int
-	vstore    *varStore
+	vstore    *varstore.Store
 
 	// std maps StandardEncoding codes to glyphs for seac accents; it is
 	// built on the first seac.
@@ -105,7 +107,7 @@ func parseDict(d data) (dict, error) { return parseDictV(d, false, nil) }
 // operators vsindex (22), blend (23), vstore (24) and maxstack (25).
 // Blended operands keep their default values; vs, which may be nil, gives
 // the region counts blend needs.
-func parseDictV(d data, v2 bool, vs *varStore) (dict, error) {
+func parseDictV(d data, v2 bool, vs *varstore.Store) (dict, error) {
 	out := dict{}
 	var ops []float64
 	vsindex := 0
@@ -116,7 +118,7 @@ func parseDictV(d data, v2 bool, vs *varStore) (dict, error) {
 			i++
 			k := 0
 			if vs != nil {
-				if _, k = vs.dataRegions(vsindex); k < 0 {
+				if _, k = vs.DataRegions(vsindex); k < 0 {
 					return nil, fmt.Errorf("%w: CFF2 DICT vsindex", ErrMalformed)
 				}
 			}

@@ -25,6 +25,8 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   italic)`) finds installed fonts whose cmap has a character, for fallback without `fc-match :charset=`; sfnt gets
   `RuneRange`, `RangeSet.Contains`, `Font.Coverage`, `ReadCoverage(r, i, maxGroups)`, `DefaultMaxCmapGroups`,
   `ErrTooLarge` (fontset sketch P1). Additive. Branch takeover/141-sysfont-coverage.
+- #203 encoding/urilist: `FilePathWith(uri, *PathOptions)` with `PathOptions.LocalOnly` refuses non-local hosts (no UNC
+  paths on Windows). Additive. Branch fix/203-urilist-filepath.
 - #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
   OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
@@ -71,6 +73,8 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #210 doc/markdown: runs of blank lines in deeply nested lists and footnote definitions parse in linear time (64 KB
   took about 24 s, now about 10 ms): as in cmark, a blank line after another stops at the first list it reaches. No
   API or output change; no depth cap needed. Branch fix/210-markdown-nested-lists.
+- #170 net/mimesniff: isMP4 no longer matches ftyp box sizes of 2^31 and over on 32-bit platforms; 386 seed tests for
+  snappy, apng, mimesniff. Branch test/170-386-length-seeds.
 - #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or
   phantom-point advances, MVAR metrics, avar 2, Style from wght/ital/slnt; new `Font.AdvanceWidth` and
   `Font.NormalizedCoords`. Branch takeover/162-sfnt-variations (PR #162). Behaviour changes against v1.1:
@@ -84,6 +88,19 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   - a region axis with coordinate 0 and an invalid (start, peak, end) now scales by 0, as in HarfBuzz (was 1);
   - a glyf outline whose points overflow float32 (nested 2x2 transforms) is now ErrMalformed, as CFF already was;
   - doc/pdf `AddFont` refuses a non-default instance (ErrUnsupported).
+- #124 font/shape (PR #163): `NewFont(sf.Instance(...))` shapes that instance as HarfBuzz does: varied advances,
+  GPOS ValueRecord and anchor VariationIndex deltas (GDEF 1.3 store), varied glyph extents, GSUB/GPOS
+  FeatureVariations. No new API. Behaviour changes: shaping an instance varies positions and may pick other feature
+  tables (rvrn), also at the default instance when a record holds there; static fonts are unchanged. Branch
+  takeover/163-shape-variations.
+  Hostile stores (review fix round): a store that HarfBuzz's sanitizer would charge more than 64 per byte (at least
+  16,384; aliased or overlapping item data) has no deltas in shape/color; many-region rows are computed once and
+  only rows that exist are remembered. An item variation store of 6 or 7 bytes is now ErrMalformed in sfnt (was
+  a store with no items), as HarfBuzz's minimum size of 8.
+- #124 font/color (PR #166): `color.New(sf.Instance(...))` paints that instance as HarfBuzz does: PaintVar* formats,
+  VarColorStop and ClipBox format 2 take their deltas from COLR's item variation store (through its DeltaSetIndexMap).
+  No new API. Behaviour change: variable COLR v1 fonts at an instance no longer paint the default instance. Branch
+  takeover/166-color-variations.
 - #176 image/gfx (RadTerm radterm#16, PR #177): `RasterizeMaskClip(p, m, tol, clip)` and a reusable `Rasterizer`
   (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)

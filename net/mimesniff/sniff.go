@@ -158,10 +158,13 @@ func isMP4(b []byte) bool {
 	if len(b) < 12 {
 		return false
 	}
-	size := int(binary.BigEndian.Uint32(b))
-	if len(b) < size || size%4 != 0 || string(b[4:8]) != "ftyp" {
+	// Compare as uint64: on 32-bit platforms int(uint32) turns a size of
+	// 2^31 and over negative, which would pass "len(b) < size" (#170).
+	size32 := binary.BigEndian.Uint32(b)
+	if uint64(len(b)) < uint64(size32) || size32%4 != 0 || string(b[4:8]) != "ftyp" {
 		return false
 	}
+	size := int(size32) // safe: size32 <= len(b)
 	if string(b[8:11]) == "mp4" {
 		return true
 	}

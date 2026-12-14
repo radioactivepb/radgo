@@ -398,3 +398,13 @@ func TestGvarWorkLimit(t *testing.T) {
 		t.Errorf("took %v", d)
 	}
 }
+
+// TestRoundfHalfUp checks that roundf rounds halves toward +infinity as
+// HarfBuzz's does (hb-algs.hh), not away from zero.
+func TestRoundfHalfUp(t *testing.T) {
+	for _, tc := range [][2]float32{{-22.5, -22}, {22.5, 23}, {-0.5, 0}, {0.5, 1}, {-1.5, -1}, {-22.51, -23}, {2.49, 2}} {
+		if got := roundf(tc[0]); got != tc[1] {
+			t.Errorf("roundf(%v) = %v, want %v", tc[0], got, tc[1])
+		}
+	}
+}

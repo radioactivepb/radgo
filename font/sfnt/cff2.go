@@ -172,7 +172,7 @@ func (t *t2) blend() error {
 	var regions data
 	k := 0
 	if t.c.vstore != nil {
-		regions, k = t.c.vstore.dataRegions(t.vsindex)
+		regions, k = t.c.vstore.DataRegions(t.vsindex)
 		if k < 0 {
 			return t.err("vsindex")
 		}

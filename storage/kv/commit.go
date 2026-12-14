@@ -157,7 +157,7 @@ func (tx *Tx) Commit() (err error) {
 // fail marks the DB as unusable for writes after err, and returns the error
 // that write transactions now get.
 func (db *DB) fail(err error) error {
-	err = fmt.Errorf("kv: commit failed after the meta page was written, close and reopen the database: %w", err)
+	err = fmt.Errorf("kv: commit failed after the commit point (the meta page write or the sync after it), close and reopen the database: %w", err)
 	db.mu.Lock()
 	db.failed = err
 	db.mu.Unlock()

@@ -108,6 +108,7 @@ func (t *TabBar) Add(title string) int {
 // selected. OnSelect is not called.
 func (t *TabBar) Insert(i int, title string) {
 	i = clampInt(i, 0, len(t.tabs))
+	t.cancelDrag()
 	t.tabs = append(t.tabs[:i], append([]tabItem{{title: title}}, t.tabs[i:]...)...)
 	if t.sel < 0 {
 		t.sel = 0
@@ -124,6 +125,7 @@ func (t *TabBar) Remove(i int) {
 	if i < 0 || i >= len(t.tabs) {
 		return
 	}
+	t.cancelDrag()
 	t.tabs = append(t.tabs[:i], t.tabs[i+1:]...)
 	switch {
 	case len(t.tabs) == 0:
@@ -575,6 +577,13 @@ func (t *TabBar) finishDrag(apply bool) {
 		}
 		t.move(t.pressTab, to)
 	}
+}
+
+// cancelDrag drops a press or drag on a tab, as Insert and Remove shift
+// the indices it holds: the release must not move another tab.
+func (t *TabBar) cancelDrag() {
+	t.finishDrag(false)
+	t.pressTab = -1
 }
 
 // move moves tab from to index to, keeps the selection on the same tab

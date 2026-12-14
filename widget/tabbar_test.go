@@ -317,3 +317,50 @@ func TestTabBarReorderSnippet(t *testing.T) {
 		}
 	}
 }
+
+// TestTabBarRemoveDuringDrag: a tab removed or inserted while another is
+// being dragged ends the drag, so the release moves nothing (it would
+// have moved whichever tab now has the dragged tab's old index).
+func TestTabBarRemoveDuringDrag(t *testing.T) {
+	for _, change := range []string{"remove", "insert"} {
+		t.Run(change, func(t *testing.T) {
+			tb := NewTabBar()
+			tb.Reorderable = true
+			for _, s := range []string{"a", "b", "c", "d"} {
+				tb.Add(s)
+			}
+			moved := 0
+			tb.OnReorder = func(from, to int) { moved++ }
+			r, _ := newTestRoot(t, 600, 80, Column(tb, NewSpacer()))
+			wr := tb.WindowRect()
+			at := func(i int, f float64) (float64, float64) {
+				tr := tb.tabRect(i)
+				return wr.X + tr.X + tr.W*f, wr.Y + tr.H/2
+			}
+			x0, y := at(1, 0.5)
+			x1, _ := at(3, 0.9)
+			move(r, x0, y)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+			for x := x0; x < x1; x += 4 {
+				move(r, x, y)
+			}
+			if !tb.dragging {
+				t.Fatal("no drag started")
+			}
+			if change == "remove" {
+				tb.Remove(0)
+			} else {
+				tb.Insert(0, "z")
+			}
+			move(r, x1, y)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x1, Y: y})
+			if moved != 0 {
+				s := ""
+				for i := 0; i < tb.Len(); i++ {
+					s += tb.Title(i)
+				}
+				t.Fatalf("release after %s moved a tab: %s", change, s)
+			}
+		})
+	}
+}

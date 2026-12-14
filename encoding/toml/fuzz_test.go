@@ -1,6 +1,8 @@
 package toml
 
 import (
+	"bytes"
+	"errors"
 	"math"
 	"reflect"
 	"testing"
@@ -80,4 +82,50 @@ func sameValue(a, b any) bool {
 		return true
 	}
 	return reflect.DeepEqual(a, b)
+}
+
+func FuzzDecodeMetadata(f *testing.F) {
+	f.Add([]byte(doc))
+	for _, s := range []string{
+		"a.b.c = 1\n[a]\nd = 2", "[[x]]\n[x.y]\nz = 1\n[[x]]", "t = {a = [1, {b = 2}], c.d = 'x'}",
+		"[server]\nhost = 1\n[[backend]]\nport = 'x'", "limits.a = 'b'\nlevel = 'mid'",
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, src []byte) {
+		m, err := parse(src, true)
+		m2, _, err2 := parseRec(src, true, true)
+		if (err == nil) != (err2 == nil) || err == nil && !sameValue(m, m2) {
+			t.Fatalf("recording changes the parse: %v, %v", err, err2)
+		}
+		if err != nil {
+			return
+		}
+		var all any
+		md, err := NewDecoder(bytes.NewReader(src)).DecodeMetadata(&all)
+		if err != nil {
+			t.Fatalf("decode into any: %v", err)
+		}
+		if u := md.Undecoded(); len(u) != 0 {
+			t.Fatalf("undecoded with an interface target: %v", u)
+		}
+		keys := md.Keys()
+		for i, k := range keys {
+			if len(k.Path()) == 0 || k.Line < 1 || k.Column < 1 || !md.IsDefined(k.Path()...) {
+				t.Fatalf("bad key %#v", k)
+			}
+			if i > 0 && (k.Line < keys[i-1].Line || k.Line == keys[i-1].Line && k.Column <= keys[i-1].Column) {
+				t.Fatalf("keys out of order: %#v then %#v", keys[i-1], k)
+			}
+		}
+		var c config
+		md, err = NewDecoder(bytes.NewReader(src)).DecodeMetadata(&c)
+		var de *DecodeError
+		if errors.As(err, &de) && de.Key != "" && de.Line == 0 {
+			t.Fatalf("unlocated error: %v", err)
+		}
+		if err == nil && len(md.Undecoded()) > len(keys) {
+			t.Fatal("more undecoded keys than keys")
+		}
+	})
 }

@@ -61,3 +61,27 @@ func ExampleFont_Instance() {
 	// wght "Weight": 100 to 900, default 100
 	// 600 660 true
 }
+
+// A variable TrueType font at chosen axis values: narrower and lighter.
+func ExampleFont_Instance_trueType() {
+	b, err := os.ReadFile("testdata/notosansmono-vf-subset.ttf")
+	if err != nil {
+		panic(err)
+	}
+	f, err := sfnt.Parse(b)
+	if err != nil {
+		panic(err)
+	}
+	for _, a := range f.Axes() {
+		fmt.Println(a.Tag, a.Min, a.Default, a.Max)
+	}
+	narrow := f.Instance(map[string]float64{"wdth": 62.5, "wght": 300})
+	g := f.GlyphIndex('W')
+	fmt.Println(f.AdvanceWidth(g), narrow.AdvanceWidth(g), narrow.NormalizedCoords())
+	fmt.Println(f.Instance(map[string]float64{"wght": 700}).Style().Weight)
+	// Output:
+	// wght 100 400 900
+	// wdth 62.5 100 100
+	// 600 500 [-0.5 -1]
+	// 700
+}

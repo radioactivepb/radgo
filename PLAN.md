@@ -42,9 +42,19 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #118 sys/ffi (Experimental, PR #129): `Frame.Float32` and `Float32Result` on darwin too (darwin/arm64 packs
   4-byte stack arguments two to a slot), plus `Frame.Int32`, `Uint32`, `Int32Result` and `Uint32Result` on every
   backend. Darwin is built and vetted only (not run on a Mac). Branch takeover/129-ffi-float32.
+- #119 sys/ffi/dynlink (Experimental, PR #142): live EGL/GLES 2 test on Mesa llvmpipe (surfaceless; glClearColor,
+  glUniform4f, glReadPixels) and a CI `ffi-live` job with Mesa installed (`RADLIB_FFI_LIVE=require` fails instead of
+  skipping, EGL and Vulkan). Docs list the tested platforms, glibc and Go releases; still "not ready for use in
+  applications" (Josh, 2026-12-12). Branch takeover/142-ffi-linux-promote.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- #115, #116, #117 encoding/toml (PR #132, RadTerm): new `Decoder.DecodeMetadata(v) (*Metadata, error)` with
+  `Metadata.Keys`, `Undecoded`, `IsDefined` and `Key{Line, Column}`/`Path()`; `*DecodeError` gains `Line`/`Column`.
+  Behaviour changes: the DecodeError message starts "toml: line N, column M: " when known; a *DecodeError returned by
+  an Unmarshaler comes back as a positioned copy that unwraps to it (errors.Is matches, == does not); a failing Unmarshal parses twice to
+  find the position; finite floats past float64's range (`1e400`) are a ParseError (were ±Inf). Branch
+  takeover/132-toml-metadata.
 - #206 auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries
   per recipient, like Verify. Behaviour change: Decrypt of a token without kid against a KeySet with more than 16
   fitting keys now fails with ErrTooLarge.
@@ -58,6 +68,19 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - sys/fileop (PR #133, Experimental): new package. File-manager `Copy`, `Move`, `Remove` with progress, cancellation,
   conflict `Resolution`s and a cross-device copy-and-delete fallback; built to avoid data loss (temp file + rename,
   replaced items set aside until the new one is complete, Move removes sources last). Branch takeover/133-fileop.
+- #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or
+  phantom-point advances, MVAR metrics, avar 2, Style from wght/ital/slnt; new `Font.AdvanceWidth` and
+  `Font.NormalizedCoords`. Branch takeover/162-sfnt-variations (PR #162). Behaviour changes against v1.1:
+  - a TrueType font's `Instance` used to draw and measure as the default instance; it now varies outlines, advances
+    and side bearings;
+  - CFF2 instances get the new coordinate pipeline (float32 normalization, HarfBuzz segment-map rules, avar 2 deltas,
+    avar applied even when its axis count differs from fvar's), so their outlines and advances can move slightly,
+    and they now vary Metrics and Style too;
+  - `GlyphAdvance`'s lsb varies at an instance (HVAR lsb map, or the TrueType outline's xMin, which costs a glyph
+    load); `AdvanceWidth` gives the advance alone;
+  - a region axis with coordinate 0 and an invalid (start, peak, end) now scales by 0, as in HarfBuzz (was 1);
+  - a glyf outline whose points overflow float32 (nested 2x2 transforms) is now ErrMalformed, as CFF already was;
+  - doc/pdf `AddFont` refuses a non-default instance (ErrUnsupported).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

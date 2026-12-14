@@ -209,3 +209,18 @@ func TestDestroyedObjectEvents(t *testing.T) {
 		t.Errorf("id %d not reused after delete_id (got %d)", id, r.ID())
 	}
 }
+
+// An array length near 1<<31 is refused, not rounded up past the
+// buffer: on 32-bit the rounding overflowed and the slice panicked (bug
+// hunt 2, B9). GOARCH=386 runs this on the 32-bit path.
+func TestArrayLengthOverflow(t *testing.T) {
+	for _, n := range []uint32{0x7ffffffd, 0x7ffffffe, 0x7fffffff, 0x80000000, 0xffffffff, 5} {
+		var e Encoder
+		e.Uint(n)
+		e.Uint(1)
+		d := Decoder{b: e.buf}
+		if s := d.String(); s != "" || d.Err == nil {
+			t.Errorf("length %#x: %q, err %v", n, s, d.Err)
+		}
+	}
+}

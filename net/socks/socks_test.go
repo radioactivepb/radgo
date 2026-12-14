@@ -238,8 +238,19 @@ func TestSOCKS5AuthRefused(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrAuth and ErrHandshake", name, err)
 		}
 	}
-	// a proxy that picks user/password when none was offered
+	// a login reply with a version other than 1 (or the echoed 5)
 	opt, _ := pipeProxy(t, func(c net.Conn) []byte {
+		readN(c, 4)
+		c.Write([]byte{5, 2})
+		readN(c, 5)
+		c.Write([]byte{9, 0})
+		return nil
+	})
+	if _, err := newDialer(t, "socks5://u:p@p.test", opt).DialContext(context.Background(), "tcp", "127.0.0.1:9"); !errors.Is(err, ErrHandshake) || errors.Is(err, ErrAuth) {
+		t.Errorf("bad login reply version: err = %v, want ErrHandshake only", err)
+	}
+	// a proxy that picks user/password when none was offered
+	opt, _ = pipeProxy(t, func(c net.Conn) []byte {
 		readN(c, 3)
 		c.Write([]byte{5, 2})
 		return nil
@@ -266,7 +277,7 @@ func TestBadNetworkAndAddr(t *testing.T) {
 	if _, err := d.DialContext(context.Background(), "udp", "a:1"); err == nil {
 		t.Error("udp accepted")
 	}
-	for _, a := range []string{"a", "a:x", "a:70000", "a:-1"} {
+	for _, a := range []string{"a", "a:x", "a:70000", "a:-1", "[fe80::1%eth0]:80"} {
 		if _, err := d.DialContext(context.Background(), "tcp", a); err == nil {
 			t.Errorf("addr %q accepted", a)
 		}

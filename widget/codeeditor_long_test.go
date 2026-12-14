@@ -266,6 +266,11 @@ func TestCodeEditorLongLineNav(t *testing.T) {
 			p := rnd.Intn(len(src) + 1)
 			if k < 200 { // around the window's edges too
 				p = codeNavReach + k - 100
+			} else if ln := k % snap.LineCount(); k < 220 { // line ends (#115)
+				p = snap.LineStart(ln)
+				if k%2 == 1 {
+					p = snap.LineEnd(ln)
+				}
 			}
 			if got, want := c.nextGrapheme(p), snap.NextGrapheme(p); got != want {
 				t.Fatalf("seed %d: nextGrapheme(%d) = %d, want %d", seed, p, got, want)

@@ -18,6 +18,24 @@ and tags v1.2.0). Feature freeze is on (only v1.2.0, 2.0 and bug fixes). 2.0: ra
 locked API breaks are done; fold-ins (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt)
 are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags: radlib v1.1.0, radui v1.1.0.
 
+## v1.2.1 (branches held until v1.2.0 ships)
+
+- CodeEditor big files (#115, `feat/115-editor-big-files`, on #114): an edit inside a long line lays out only the
+  chunks from the one before the edit to the first new cut that matches an old one past it (cuts depend only on the
+  text after the previous cut), splicing the old chunks back in, moved; it reads no more of the line. Chunk layouts
+  are dropped once more than 64 are held and they were not used in the last two paints, and laid out again on
+  demand (each chunk keeps its advance and metrics): a 5 MB line holds 14 MB after opening instead of 364 MB. Grapheme
+  and word moves at a long line's start or end, clicks (snapOff) and Backspace/Home in long lines read only around
+  the caret. The width is measured over the buffer's pieces without copying, counting columns only for lines that
+  could be the widest; an edit in one long line takes the width from its layout. Text, SelectedText and line reads
+  copy once, not twice. BenchmarkCodeEditorBig (Linux amd64 cloud VM, keystroke or edit plus frame and paint): 5 MB
+  line insert/delete at start/middle/end 32-121 ms to 5-6 ms, open plus first paint 1.38 s to 0.57 s; 10 MB
+  200k-line file open 42 to 28 ms, select-all plus Delete 12.5 to 6.9 ms; edits and scrolling in the 10 MB file stay
+  about 5 ms (the paint of the editor itself). Left: an edit in a long line holding tabs reads the line again;
+  forced 4 KB cuts in long non-ASCII runs move with every edit before them; a styler's StyleLine gets the whole line;
+  Up/Down in a long line counts columns from the line start; the a11y node carries the whole text and, for lines in
+  view, an x per byte; radlib `text/buffer` keeps the text of every SetText in its add buffer.
+
 ## v1.2.0
 
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.

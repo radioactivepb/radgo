@@ -757,10 +757,9 @@ func TestBound(t *testing.T) {
 		timeout time.Duration
 		want    time.Duration // 0: no deadline; -1: the caller's
 	}{
-		{"zero is no bound", context.Background(), 0, 0},
+		{"zero is the default", context.Background(), 0, DefaultCallTimeout},
 		{"negative is no bound", context.Background(), -1, 0},
 		{"set", context.Background(), time.Minute, time.Minute},
-		{"recommended", context.Background(), RecommendedCallTimeout, RecommendedCallTimeout},
 		{"caller's kept", withDeadline, time.Minute, -1},
 		{"caller's kept, zero", withDeadline, 0, -1},
 	} {
@@ -805,15 +804,17 @@ func TestCallTimeoutPromptExempt(t *testing.T) {
 	}
 }
 
-// TestNilOptionsNoBound checks that nil options keep their meaning (#196,
-// API.md): no CallTimeout is applied, so a context without a deadline
-// stays without one.
-func TestNilOptionsNoBound(t *testing.T) {
+// TestNilOptionsDefaultBound checks that nil options bound each request
+// by DefaultCallTimeout (#222, API.md: zero is the default, and the
+// default is safe), so a context without a deadline gets one.
+func TestNilOptionsDefaultBound(t *testing.T) {
 	newFake(t, nil)
 	kr := openFake(t, nil)
+	before := time.Now()
 	ctx, cancel := bound(context.Background(), kr.opts.CallTimeout)
 	defer cancel()
-	if dl, ok := ctx.Deadline(); ok {
-		t.Fatalf("nil options gave a deadline %v", dl)
+	dl, ok := ctx.Deadline()
+	if !ok || dl.Before(before.Add(DefaultCallTimeout)) || dl.After(time.Now().Add(DefaultCallTimeout)) {
+		t.Fatalf("nil options gave deadline %v (%v), want %v from now", dl, ok, DefaultCallTimeout)
 	}
 }

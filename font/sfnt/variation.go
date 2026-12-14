@@ -1,8 +1,12 @@
 package sfnt
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
 )
 
 // Font variations: the fvar, avar, gvar, HVAR and MVAR tables of variable
@@ -35,8 +39,8 @@ type varFont struct {
 	avar data
 	// avar version 2's variation store and its delta-set index map
 	// (nil: identity), or a nil store when avar has none.
-	avar2    *varStore
-	avar2Map *deltaSetMap
+	avar2    *varstore.Store
+	avar2Map *varstore.DeltaSetMap
 	gvar     *gvarTable
 	hvar     *hvarTable
 	mvar     *mvarTable
@@ -178,13 +182,13 @@ func (f *Font) Instance(loc map[string]float64) *Font {
 		}
 	}
 	if f.cff != nil && f.cff.vstore != nil {
-		in.cff = f.cff.vstore.regionScalars(coords)
+		in.cff = f.cff.vstore.Scalars(coords)
 	}
 	if v.hvar != nil {
-		in.hvar = v.hvar.store.regionScalars(coords)
+		in.hvar = v.hvar.store.Scalars(coords)
 	}
 	if v.mvar != nil {
-		in.mvar = v.mvar.store.regionScalars(coords)
+		in.mvar = v.mvar.store.Scalars(coords)
 	}
 	g.inst = in
 	return &g
@@ -295,10 +299,10 @@ func (v *varFont) applyAvar(c []int32) {
 	for i, x := range c {
 		c214[i] = int16(roundf(float32(x) / 4))
 	}
-	sc := store.regionScalars(c214)
+	sc := store.Scalars(c214)
 	for i := range c {
-		outer, inner := m.lookup(i)
-		d := min(max(store.delta(outer, inner, sc)*4, -1<<17), 1<<17)
+		outer, inner := m.Lookup(i)
+		d := min(max(store.Delta(outer, inner, sc)*4, -1<<17), 1<<17)
 		c[i] = min(max(c[i]+int32(roundf(d)), -1<<16), 1<<16)
 	}
 }
@@ -384,143 +388,18 @@ func mapSegments(seg data, n int, x float32) float32 {
 	return b1 + ((a1-b1)*(x-b0))/(a0-b0)
 }
 
-// varStore is an ItemVariationStore (OpenType "OTVarCommonFormats"),
-// shared by CFF2, HVAR, MVAR and avar version 2.
-type varStore struct {
-	d           data
-	axisCount   int
-	regionCount int
-	regions     data   // regionCount records of axisCount (start, peak, end)
-	items       []data // each ItemVariationData
-}
-
-func parseVarStore(d data) (*varStore, error) {
-	if d.u16(0) != 1 {
+// parseVarStore parses an ItemVariationStore (shared with font/shape
+// and font/color through font/internal/varstore), wrapping its errors in
+// sfnt's.
+func parseVarStore(d data) (*varstore.Store, error) {
+	v, err := varstore.Parse(d)
+	switch {
+	case errors.Is(err, varstore.ErrUnsupported):
 		return nil, fmt.Errorf("%w: ItemVariationStore format %d", ErrUnsupported, d.u16(0))
-	}
-	v := &varStore{d: d}
-	rl := d.from(int(d.u32(2)))
-	v.axisCount, v.regionCount = int(rl.u16(0)), int(rl.u16(2))
-	// Compare before multiplying: 6*axisCount*regionCount reaches 2.6e10
-	// and wraps on 32-bit platforms.
-	if len(rl) < 4 || v.regionCount > 0 && (v.axisCount == 0 || v.regionCount > (len(rl)-4)/(6*v.axisCount)) {
-		return nil, fmt.Errorf("%w: VariationRegionList", ErrMalformed)
-	}
-	v.regions = rl.slice(4, 6*v.axisCount*v.regionCount)
-	if v.regions == nil {
-		return nil, fmt.Errorf("%w: VariationRegionList", ErrMalformed)
-	}
-	n := int(d.u16(6))
-	for i := 0; i < n; i++ {
-		it := d.from(int(d.u32(8 + 4*i)))
-		if len(it) < 6 || 8+4*i+4 > len(d) {
-			return nil, fmt.Errorf("%w: ItemVariationData", ErrMalformed)
-		}
-		v.items = append(v.items, it)
+	case err != nil:
+		// The part (VariationRegionList, ItemVariationData), as main's
+		// text had it, without varstore's own prefix.
+		return nil, fmt.Errorf("%w: %s", ErrMalformed, strings.TrimPrefix(err.Error(), varstore.ErrMalformed.Error()+": "))
 	}
 	return v, nil
-}
-
-// dataRegions returns the region indexes of ItemVariationData i (16 bits
-// each) and their count, or -1 when there is no such data.
-func (v *varStore) dataRegions(i int) (data, int) {
-	if i < 0 || i >= len(v.items) {
-		return nil, -1
-	}
-	it := v.items[i]
-	k := int(it.u16(4))
-	r := it.slice(6, 2*k)
-	if r == nil {
-		return nil, -1
-	}
-	return r, k
-}
-
-// regionScalars returns how much each region applies at the normalized
-// coordinates (F2Dot14, one per fvar axis; missing axes are 0): the
-// product over its axes of the tent function each (start, peak, end)
-// describes.
-func (v *varStore) regionScalars(coords []int16) []float32 {
-	out := make([]float32, v.regionCount)
-	for r := range out {
-		s := float32(1)
-		for a := 0; a < v.axisCount && s != 0; a++ {
-			p := 6 * (r*v.axisCount + a)
-			var c int16
-			if a < len(coords) {
-				c = coords[a]
-			}
-			s *= regionAxisScalar(int(c), int(v.regions.i16(p)), int(v.regions.i16(p+2)), int(v.regions.i16(p+4)))
-		}
-		out[r] = s
-	}
-	return out
-}
-
-// regionAxisScalar is one axis's factor of a variation region's scalar,
-// as HarfBuzz's VarRegionAxis::evaluate computes it: invalid regions
-// count as 1, as the specification asks.
-func regionAxisScalar(coord, start, peak, end int) float32 {
-	switch {
-	case peak == 0 || coord == peak:
-		return 1
-	case coord == 0:
-		return 0
-	case start > peak || peak > end:
-		return 1
-	case start < 0 && end > 0:
-		return 1
-	case coord <= start || end <= coord:
-		return 0
-	case coord < peak:
-		return float32(coord-start) / float32(peak-start)
-	default:
-		return float32(end-coord) / float32(end-peak)
-	}
-}
-
-// delta returns the delta of item (outer, inner) at the region scalars
-// sc. A missing item has no delta.
-func (v *varStore) delta(outer, inner int, sc []float32) float32 {
-	if v == nil || outer < 0 || outer >= len(v.items) {
-		return 0
-	}
-	it := v.items[outer]
-	words := int(it.u16(2))
-	long := words&0x8000 != 0
-	words &= 0x7FFF
-	regions, k := v.dataRegions(outer)
-	if k <= 0 || inner < 0 || inner >= int(it.u16(0)) || words > k {
-		return 0
-	}
-	big, small := 2, 1
-	if long {
-		big, small = 4, 2
-	}
-	rowSize := words*big + (k-words)*small
-	if inner > len(it)/rowSize {
-		return 0 // and inner*rowSize cannot overflow
-	}
-	row := it.slice(6+2*k+inner*rowSize, rowSize)
-	if row == nil {
-		return 0
-	}
-	var sum float32
-	for j := 0; j < k; j++ {
-		var d int32
-		switch {
-		case j < words && long:
-			d = int32(row.u32(4 * j))
-		case j < words:
-			d = int32(row.i16(2 * j))
-		case long:
-			d = int32(row.i16(words*4 + 2*(j-words)))
-		default:
-			d = int32(int8(row.u8(words*2 + (j - words))))
-		}
-		if r := int(regions.u16(2 * j)); r < len(sc) {
-			sum += float32(d) * sc[r]
-		}
-	}
-	return sum
 }

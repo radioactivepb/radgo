@@ -19,14 +19,16 @@ import (
 // TestVulkan is the de-risking proof: dlopen libvulkan.so.1, enumerate
 // instance extensions, then with a driver installed (lavapipe in CI)
 // create an instance and a device, and signal the process while the
-// driver's own threads exist.
+// driver's own threads exist. It skips without a Vulkan driver, or fails
+// with RADLIB_FFI_LIVE=require.
 func TestVulkan(t *testing.T) {
 	r, err := vkprobe.Run()
 	if errors.Is(err, vkprobe.ErrNoVulkan) {
 		if r != nil {
 			t.Logf("loader %s, %d instance extensions", r.LoaderVersion, len(r.InstanceExts))
 		}
-		t.Skip(err)
+		skip, _ := liveSkip(t)
+		skip(err) // a failure with RADLIB_FFI_LIVE=require
 	}
 	if err != nil {
 		t.Fatal(err)

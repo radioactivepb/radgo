@@ -23,6 +23,21 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 - net/socks (PR #215, branch v2-215-socks, Experimental): SOCKS4/4a/5/5h client dialer from gurl, reworked to API.md: `NewDialer(proxy *url.URL, *Options)` (unknown schemes are an error, not SOCKS5), ctx bounds the setup, `ErrHandshake`, `ErrAuth`, `*ReplyError`. Tested against an in-process fake proxy only.
 - net/netrc (PR #216, branch v2-216-netrc, Experimental): .netrc lookup from gurl, reworked: `Lookup(host, *Options)` with `Options.Path`/`MaxSize` and `$NETRC`, `Entry.Account`, macdef bodies skipped (gurl skipped only the macro name, so lines of a macro could set credentials).
 - auth/sasl (PR #217, branch v2-217-sasl, Experimental): SASL client mechanisms from gurl, moved from net/sasl to auth/ and reworked to a `Client` interface (`Start`, `Next`) over raw bytes; `NewClient(mech, Credentials)`, `Choose(offered, Credentials)`; OAUTHBEARER now escapes ',' and '=' in the user name (RFC 5801).
+- PR #220 (RadTerm radterm#32, #52), new package sys/pty, Experimental: `Open`, `Start(c, *Options)` (`Options.Size`,
+  `Options.NoCtty`; keeps the caller's other SysProcAttr fields; `ErrStdin` if c.Stdin is set with a controlling
+  terminal), `SetSize`/`Size` (Winsize by value), `ForegroundPgrp`. Linux tested; macOS backend added (ptmx ioctls
+  TIOCPTYGRANT/UNLK/GNAME, as creack/pty and libc do), builds, not run on a Mac. Every other system, Windows included,
+  returns `ErrUnsupported` (the PR built on Linux only, so importing it broke other builds). Windows ConPTY: not in 2.0
+  (lead decision, 2026-12-14); os/exec cannot attach a pseudo console (PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE), so it
+  would need its own process start and handle type. Close unblocking a pending Read is tested on Linux only. Branch
+  v2-220-pty.
+- PR #221 (RadTerm radterm#32, #52), new package encoding/terminfo, Experimental: `Parse` reads compiled entries in
+  both ncurses formats (classic 16-bit and the 32-bit format ncurses 6.1+ writes, which is what a current
+  /usr/share/terminfo/x/xterm-256color is) with the extended section; `Entry.Nums` is `[]int32`; extended booleans,
+  numbers and strings are maps of the capabilities that are set. `Install(dir, name, compiled)` validates the name and
+  the entry and writes inside dir only (os.Root, random O_EXCL temporary file, rename). Checked against ncurses 6.4
+  infocmp (TestInfocmp, gated on TERMINFO_INFOCMP_DIR): 41 installed entries plus the testdata entries. Branch
+  v2-221-terminfo. TODO(go1.25): finish Install's rename inside the os.Root (root.Rename) when go.mod reaches 1.25.
 
 ## v1.2.0 (milestone v1.2.0)
 
@@ -113,24 +128,6 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
   (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
   are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
-
-## v2.0.0 (milestone v2.0.0)
-
-- PR #220 (RadTerm radterm#32, #52), new package sys/pty, Experimental: `Open`, `Start(c, *Options)` (`Options.Size`,
-  `Options.NoCtty`; keeps the caller's other SysProcAttr fields; `ErrStdin` if c.Stdin is set with a controlling
-  terminal), `SetSize`/`Size` (Winsize by value), `ForegroundPgrp`. Linux tested; macOS backend added (ptmx ioctls
-  TIOCPTYGRANT/UNLK/GNAME, as creack/pty and libc do), builds, not run on a Mac. Every other system, Windows included,
-  returns `ErrUnsupported` (the PR built on Linux only, so importing it broke other builds). Windows ConPTY: not in 2.0
-  (lead decision, 2026-12-14); os/exec cannot attach a pseudo console (PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE), so it
-  would need its own process start and handle type. Close unblocking a pending Read is tested on Linux only. Branch
-  v2-220-pty.
-- PR #221 (RadTerm radterm#32, #52), new package encoding/terminfo, Experimental: `Parse` reads compiled entries in
-  both ncurses formats (classic 16-bit and the 32-bit format ncurses 6.1+ writes, which is what a current
-  /usr/share/terminfo/x/xterm-256color is) with the extended section; `Entry.Nums` is `[]int32`; extended booleans,
-  numbers and strings are maps of the capabilities that are set. `Install(dir, name, compiled)` validates the name and
-  the entry and writes inside dir only (os.Root, random O_EXCL temporary file, rename). Checked against ncurses 6.4
-  infocmp (TestInfocmp, gated on TERMINFO_INFOCMP_DIR): 41 installed entries plus the testdata entries. Branch
-  v2-221-terminfo. TODO(go1.25): finish Install's rename inside the os.Root (root.Rename) when go.mod reaches 1.25.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

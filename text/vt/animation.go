@@ -1,0 +1,326 @@
+package vt
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"slices"
+	"time"
+)
+
+// Kitty graphics animation: a=f adds or edits frames of an image, a=a
+// starts, stops and paces the animation, a=c copies part of one frame
+// into another. Frame 1 is the image as first sent. An image shows its
+// current frame (Image.Pix); the front end asks Animate when the next
+// frame is due, so nothing ticks unless an animation is on screen.
+
+type animation struct {
+	frames []*animFrame // frames[0] is frame 1, the image as sent
+	cur    int          // index into frames of the frame shown
+	state  int          // animStopped, animLoading or animRunning
+	loops  int          // loops left; 0 for no end
+	due    time.Time    // when to show the next frame
+}
+
+type animFrame struct {
+	pix *image.RGBA
+	gap int // ms until the next frame; < 0 skips the frame
+}
+
+// Animation states (a=a s=).
+const (
+	animStopped = 1
+	animLoading = 2 // run, but wait at the last frame for more
+	animRunning = 3
+)
+
+// defaultGap is a frame's gap when it doesn't say (kitty's default).
+const defaultGap = 40
+
+// maxFrames bounds the frames of one image.
+const maxFrames = 1000
+
+func (img *Image) anim() *animation {
+	if img.animation == nil {
+		img.animation = &animation{frames: []*animFrame{{pix: img.Pix, gap: defaultGap}}, state: animStopped}
+	}
+	return img.animation
+}
+
+// frame is frame number n (1-based), or nil.
+func (a *animation) frame(n int) *animFrame {
+	if n < 1 || n > len(a.frames) {
+		return nil
+	}
+	return a.frames[n-1]
+}
+
+// kittyFrame handles a=f: data for a new frame, or for frame r. The new
+// frame starts as a copy of frame c, or as colour Y; the data is drawn at
+// x, y, over what is there unless X=1.
+func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
+	img := s.findImage(c)
+	if img == nil {
+		return fmt.Errorf("ENOENT:no such image")
+	}
+	a := img.anim()
+	b := img.Pix.Bounds()
+	var dst *image.RGBA
+	if c.rows > 0 { // r: edit an existing frame
+		f := a.frame(c.rows)
+		if f == nil {
+			return fmt.Errorf("ENOENT:no frame %d", c.rows)
+		}
+		f.pix = clonePix(f.pix)
+		dst = f.pix
+	} else {
+		if len(a.frames) >= maxFrames {
+			return fmt.Errorf("ENOSPC:too many frames")
+		}
+		if s.gfx.bytes+len(img.Pix.Pix) > maxImageBytes {
+			return fmt.Errorf("ENOSPC:out of image memory")
+		}
+		dst = image.NewRGBA(b)
+		if base := a.frame(c.cols); base != nil { // c: the frame to start from
+			copy(dst.Pix, base.pix.Pix)
+		} else if c.cols == 0 && c.cy != 0 { // Y: a background colour, RGBA
+			bg := premultiply(uint32(c.cy))
+			draw.Draw(dst, b, image.NewUniform(bg), image.Point{}, draw.Src)
+		}
+	}
+	if len(payload) > 0 || c.medium != 'd' {
+		data, err := s.kittyLoad(c, payload)
+		if err != nil {
+			return err
+		}
+		op := draw.Over
+		if c.cx == 1 { // X=1 replaces
+			op = draw.Src
+		}
+		at := image.Pt(c.x, c.y)
+		draw.Draw(dst, image.Rectangle{at, at.Add(data.Pix.Bounds().Size())}.Intersect(b), data.Pix, image.Point{}, op)
+	}
+	if c.rows > 0 {
+		if f := a.frame(c.rows); f != nil && c.z != 0 {
+			f.gap = int(c.z)
+		}
+		s.frameChanged(img)
+		return nil
+	}
+	gap := defaultGap
+	if c.z != 0 {
+		gap = int(c.z)
+	}
+	a.frames = append(a.frames, &animFrame{pix: dst, gap: gap})
+	s.gfx.bytes += len(dst.Pix)
+	return nil
+}
+
+// kittyAnimate handles a=a: s= state, c= the frame to show, r= and z= a
+// frame's gap, v= the number of loops (1 for no end, n for n-1).
+func (s *Screen) kittyAnimate(c *kittyCmd, now time.Time) error {
+	img := s.findImage(c)
+	if img == nil {
+		return fmt.Errorf("ENOENT:no such image")
+	}
+	a := img.anim()
+	if c.rows > 0 && c.z != 0 {
+		if f := a.frame(c.rows); f != nil {
+			f.gap = int(c.z)
+		}
+	}
+	if c.cols > 0 {
+		if a.frame(c.cols) == nil {
+			return fmt.Errorf("ENOENT:no frame %d", c.cols)
+		}
+		a.cur = c.cols - 1
+		s.frameChanged(img)
+	}
+	if c.h > 0 { // v
+		a.loops = c.h - 1
+	}
+	if c.w >= animStopped && c.w <= animRunning { // s
+		if a.state == animStopped && c.w != animStopped {
+			a.due = now.Add(a.gapOf(a.cur))
+		}
+		a.state = c.w
+	}
+	return nil
+}
+
+// kittyCompose handles a=c: the rectangle x, y, w, h of frame r is drawn
+// at X, Y of frame c, over it unless C=1.
+func (s *Screen) kittyCompose(c *kittyCmd) error {
+	img := s.findImage(c)
+	if img == nil {
+		return fmt.Errorf("ENOENT:no such image")
+	}
+	a := img.anim()
+	src, dst := a.frame(c.rows), a.frame(c.cols)
+	if src == nil || dst == nil {
+		return fmt.Errorf("ENOENT:no such frame")
+	}
+	b := img.Pix.Bounds()
+	r := image.Rect(c.x, c.y, c.x+c.sw, c.y+c.sh)
+	if c.sw <= 0 {
+		r.Max.X = b.Max.X
+	}
+	if c.sh <= 0 {
+		r.Max.Y = b.Max.Y
+	}
+	r = r.Intersect(b)
+	at := image.Pt(c.cx, c.cy)
+	target := image.Rectangle{at, at.Add(r.Size())}.Intersect(b)
+	if r.Empty() || target.Empty() {
+		return fmt.Errorf("EINVAL:empty rectangle")
+	}
+	op := draw.Over
+	if c.stay { // C=1 replaces
+		op = draw.Src
+	}
+	from := src.pix // read before dst is copied, so a frame onto itself doesn't overlap
+	dst.pix = clonePix(dst.pix)
+	draw.Draw(dst.pix, target, from, r.Min, op)
+	if dst == a.frames[a.cur] {
+		s.frameChanged(img)
+	}
+	return nil
+}
+
+// clonePix copies a frame about to be edited. Frames are copied on write,
+// never changed in place, so a renderer can cache what it made from one
+// by its pointer.
+func clonePix(p *image.RGBA) *image.RGBA {
+	q := *p
+	q.Pix = slices.Clone(p.Pix)
+	return &q
+}
+
+// gapOf is how long frame i shows.
+func (a *animation) gapOf(i int) time.Duration {
+	g := a.frames[i].gap
+	if g <= 0 {
+		g = defaultGap
+	}
+	return time.Duration(g) * time.Millisecond
+}
+
+// frameChanged shows img's current frame and marks where it is visible
+// for redrawing.
+func (s *Screen) frameChanged(img *Image) {
+	if a := img.animation; a != nil {
+		img.Pix = a.frames[a.cur].pix
+	}
+	for _, p := range s.gfx.placements {
+		if p.Image != img || p.alt != s.modes.AltScreen {
+			continue
+		}
+		top := int(p.line - s.hist.total)
+		for y := max(top, 0); y < min(top+p.Rows, s.rows); y++ {
+			s.dirty[y] = true
+		}
+	}
+}
+
+// size is how many bytes img's pixels take, all its frames counted.
+func (img *Image) size() int {
+	a := img.animation
+	if a == nil {
+		return len(img.Pix.Pix)
+	}
+	n := 0
+	for _, f := range a.frames {
+		n += len(f.pix.Pix)
+	}
+	return n
+}
+
+// deleteFrames drops every frame but the first (d=f).
+func (s *Screen) deleteFrames(img *Image) {
+	a := img.animation
+	if a == nil {
+		return
+	}
+	s.gfx.bytes -= img.size()
+	img.animation = nil
+	img.Pix = a.frames[0].pix
+	s.gfx.bytes += img.size()
+	s.frameChanged(img)
+}
+
+// Animate shows the frames that are due by now. It reports when the next
+// one is due for an animation that is visible (the zero time if none is),
+// and whether any frame changed.
+func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
+	var seen []*Image
+	visit := func(img *Image, onScreen bool) {
+		a := img.animation
+		if a == nil || !onScreen || a.state == animStopped || len(a.frames) < 2 || slices.Contains(seen, img) {
+			return
+		}
+		seen = append(seen, img)
+		if a.due.IsZero() {
+			a.due = now.Add(a.gapOf(a.cur))
+		}
+		stepped := false
+		for steps := 0; !now.Before(a.due) && steps < len(a.frames); steps++ {
+			if !a.step() {
+				break
+			}
+			stepped = true
+			a.due = a.due.Add(a.gapOf(a.cur))
+		}
+		if a.due.Before(now) {
+			a.due = now.Add(a.gapOf(a.cur)) // far behind (hidden a while): don't race
+		}
+		if stepped {
+			s.frameChanged(img)
+			changed = true
+		}
+		if a.state != animStopped && (next.IsZero() || a.due.Before(next)) {
+			next = a.due
+		}
+	}
+	for _, p := range s.gfx.placements {
+		row := int(p.line - s.hist.total)
+		visit(p.Image, p.alt == s.modes.AltScreen && row+p.Rows > 0 && row < s.rows)
+	}
+	for _, p := range s.gfx.virtual {
+		visit(p.Image, true) // placeholders: shown wherever their cells are
+	}
+	return next, changed
+}
+
+// step moves to the next frame that isn't skipped. It reports false when
+// the animation stays where it is: loading and at the last frame, or out
+// of loops.
+func (a *animation) step() bool {
+	for range len(a.frames) {
+		i := a.cur + 1
+		if i == len(a.frames) {
+			if a.state == animLoading {
+				return false
+			}
+			if a.loops > 0 {
+				a.loops--
+				if a.loops == 0 {
+					a.state = animStopped
+					return false
+				}
+			}
+			i = 0
+		}
+		a.cur = i
+		if a.frames[i].gap >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// premultiply turns an RGBA colour (0xRRGGBBAA) into a premultiplied one.
+func premultiply(v uint32) color.RGBA {
+	r, g, b, al := v>>24, v>>16&0xff, v>>8&0xff, v&0xff
+	return color.RGBA{uint8(r * al / 255), uint8(g * al / 255), uint8(b * al / 255), uint8(al)}
+}

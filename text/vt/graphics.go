@@ -1,0 +1,783 @@
+package vt
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Image is a picture a program sent with the kitty graphics protocol or
+// sixel. Pix is premultiplied.
+type Image struct {
+	ID     uint32
+	Number uint32
+	Pix    *image.RGBA // the frame shown
+	seq    uint64      // for evicting the oldest
+
+	animation *animation // frames, once a=f adds some (animation.go)
+}
+
+// Animated reports whether the image has frames to show in turn.
+func (img *Image) Animated() bool { return img.animation != nil && len(img.animation.frames) > 1 }
+
+// Placement shows (part of) an image at a cell. Its line is a stable line
+// number, so it scrolls with the text.
+type Placement struct {
+	Image *Image
+	ID    uint32
+	Src   image.Rectangle // part of the image to show
+	W, H  int             // size on screen in pixels
+	X, Y  int             // pixel offset inside the first cell
+	Z     int32
+	Cols  int // cells covered
+	Rows  int
+	line  int64
+	Col   int
+	alt   bool
+}
+
+// ImageView is a placement as seen in a (possibly scrolled) view.
+type ImageView struct {
+	*Placement
+	Row int // screen row of the top-left cell; may be negative
+}
+
+const (
+	maxImageBytes = 320 << 20 // all images together
+	maxImageSide  = 10000
+	maxPayload    = 64 << 20
+)
+
+type graphics struct {
+	images     map[uint32]*Image
+	placements []*Placement
+	// virtual placements (U=1) aren't drawn where they were made: cells
+	// of the placeholder character U+10EEEE show them (see placeholder.go).
+	virtual []*Placement
+	nextID  uint32
+	seq     uint64
+	bytes   int
+
+	// A chunked (m=1) transmission in progress.
+	pending    *kittyCmd
+	pendingBuf []byte
+}
+
+// SetCellPixels tells the screen the size of a cell in pixels, so images
+// can be sized in cells and size queries answered.
+func (s *Screen) SetCellPixels(w, h int) {
+	s.cellW, s.cellH = max(w, 1), max(h, 1)
+}
+
+// Images returns the placements visible in a view scrolled back by offset,
+// lowest z first.
+func (s *Screen) Images(offset int) []ImageView {
+	s.dropScrolledOff()
+	var out []ImageView
+	for _, p := range s.gfx.placements {
+		if p.alt != s.modes.AltScreen {
+			continue
+		}
+		row := s.PosToView(Pos{Line: p.line}, offset)
+		if row+p.Rows <= 0 || row >= s.rows {
+			continue
+		}
+		out = append(out, ImageView{p, row})
+	}
+	for i := 1; i < len(out); i++ { // insertion sort by z, stable
+		for j := i; j > 0 && out[j].Z < out[j-1].Z; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// dropScrolledOff forgets placements whose lines left the history.
+func (s *Screen) dropScrolledOff() {
+	oldest := s.hist.total - int64(s.hist.n)
+	s.deletePlacements(func(p *Placement) bool {
+		return !p.alt && p.line+int64(p.Rows) <= oldest
+	})
+}
+
+func (s *Screen) deletePlacements(del func(*Placement) bool) {
+	g := &s.gfx
+	keep := g.placements[:0]
+	for _, p := range g.placements {
+		if !del(p) {
+			keep = append(keep, p)
+		}
+	}
+	clear(g.placements[len(keep):])
+	g.placements = keep
+}
+
+// shiftPlacements moves placements on screen rows top..bot by n rows (n<0 is
+// up), deleting those pushed outside the region.
+func (s *Screen) shiftPlacements(top, bot, n int) {
+	if len(s.gfx.placements) == 0 {
+		return
+	}
+	alt := s.modes.AltScreen
+	base := s.hist.total
+	s.deletePlacements(func(p *Placement) bool {
+		if p.alt != alt {
+			return false
+		}
+		row := int(p.line - base)
+		if row < top || row > bot {
+			return false
+		}
+		row += n
+		if row+p.Rows-1 < top || row > bot {
+			return true
+		}
+		p.line = base + int64(row)
+		return false
+	})
+}
+
+// addImage stores an image, evicting the oldest unused ones over the quota.
+func (s *Screen) addImage(img *Image) {
+	g := &s.gfx
+	if g.images == nil {
+		g.images = map[uint32]*Image{}
+	}
+	if old := g.images[img.ID]; old != nil {
+		g.bytes -= old.size()
+	}
+	g.seq++
+	img.seq = g.seq
+	g.images[img.ID] = img
+	g.bytes += len(img.Pix.Pix)
+	for g.bytes > maxImageBytes {
+		var oldest *Image
+		for _, im := range g.images {
+			if im != img && (oldest == nil || im.seq < oldest.seq) {
+				oldest = im
+			}
+		}
+		if oldest == nil {
+			break
+		}
+		s.deleteImage(oldest)
+	}
+}
+
+func (s *Screen) deleteImage(img *Image) {
+	g := &s.gfx
+	if g.images[img.ID] == img {
+		delete(g.images, img.ID)
+		g.bytes -= img.size()
+	}
+	s.deletePlacements(func(p *Placement) bool { return p.Image == img })
+	s.deleteVirtual(func(p *Placement) bool { return p.Image == img })
+}
+
+// gcImages frees images that have no id the program knows and no
+// placement left.
+func (s *Screen) gcImages() {
+	used := map[*Image]bool{}
+	for _, p := range s.gfx.placements {
+		used[p.Image] = true
+	}
+	for _, p := range s.gfx.virtual {
+		used[p.Image] = true
+	}
+	for _, im := range s.gfx.images {
+		if im.ID&(1<<31) != 0 && im.Number == 0 && !used[im] {
+			s.deleteImage(im)
+		}
+	}
+}
+
+// clearImages removes placements, on screen only or everywhere.
+func (s *Screen) clearImages(all bool) {
+	if all {
+		s.gfx.placements = nil
+		s.gfx.virtual = nil
+		s.gfx.images = nil
+		s.gfx.bytes = 0
+		return
+	}
+	alt := s.modes.AltScreen
+	base := s.hist.total
+	s.deletePlacements(func(p *Placement) bool {
+		return p.alt == alt && p.line+int64(p.Rows) > base
+	})
+	s.gcImages()
+}
+
+// place puts img at the cursor and moves the cursor past it unless
+// stay is set.
+func (s *Screen) place(p *Placement, stay bool) {
+	if p.W <= 0 || p.H <= 0 {
+		p.W, p.H = p.Src.Dx(), p.Src.Dy()
+	}
+	if p.Cols <= 0 {
+		p.Cols = (p.X + p.W + s.cellW - 1) / s.cellW
+	}
+	if p.Rows <= 0 {
+		p.Rows = (p.Y + p.H + s.cellH - 1) / s.cellH
+	}
+	p.line = s.hist.total + int64(s.cur.y)
+	p.Col = s.cur.x
+	p.alt = s.modes.AltScreen
+	if p.ID != 0 {
+		s.deletePlacements(func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID })
+	}
+	s.gfx.placements = append(s.gfx.placements, p)
+	for y := 0; y < p.Rows; y++ {
+		if r := s.cur.y + y; r < s.rows {
+			s.dirty[r] = true
+		}
+	}
+	if stay {
+		return
+	}
+	for i := 0; i < p.Rows-1; i++ {
+		s.index()
+		s.dirty[s.cur.y] = true
+	}
+	s.cur.x = min(s.cur.x+p.Cols, s.cols-1)
+	s.cur.wrapNext = false
+}
+
+// --- kitty graphics protocol ------------------------------------------------
+
+type kittyCmd struct {
+	action    byte // t T p d q
+	format    int  // 24, 32, 100
+	medium    byte // d f t s
+	more      bool
+	quiet     int
+	compress  byte
+	id, num   uint32
+	pid       uint32
+	w, h      int // s, v: raw image size
+	size, off int // S, O: file read size and offset
+	x, y      int // source rect
+	sw, sh    int
+	cols      int // c, r: display size in cells
+	rows      int
+	cx, cy    int // X, Y: offset in cell
+	z         int32
+	stay      bool // C=1
+	virtual   bool // U=1
+	del       byte // d=
+}
+
+func parseKitty(ctrl string) *kittyCmd {
+	c := &kittyCmd{action: 't', format: 32, medium: 'd'}
+	for _, kv := range strings.Split(ctrl, ",") {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || len(k) != 1 {
+			continue
+		}
+		n, _ := strconv.ParseInt(v, 10, 64)
+		ch := byte(0)
+		if len(v) > 0 {
+			ch = v[0]
+		}
+		switch k[0] {
+		case 'a':
+			c.action = ch
+		case 'f':
+			c.format = int(n)
+		case 't':
+			c.medium = ch
+		case 'm':
+			c.more = n == 1
+		case 'q':
+			c.quiet = int(n)
+		case 'o':
+			c.compress = ch
+		case 'i':
+			c.id = uint32(n)
+		case 'I':
+			c.num = uint32(n)
+		case 'p':
+			c.pid = uint32(n)
+		case 's':
+			c.w = int(n)
+		case 'v':
+			c.h = int(n)
+		case 'S':
+			c.size = int(n)
+		case 'O':
+			c.off = int(n)
+		case 'x':
+			c.x = int(n)
+		case 'y':
+			c.y = int(n)
+		case 'w':
+			c.sw = int(n)
+		case 'h':
+			c.sh = int(n)
+		case 'c':
+			c.cols = int(n)
+		case 'r':
+			c.rows = int(n)
+		case 'X':
+			c.cx = int(n)
+		case 'Y':
+			c.cy = int(n)
+		case 'z':
+			c.z = int32(n)
+		case 'C':
+			c.stay = n == 1
+		case 'U':
+			c.virtual = n == 1
+		case 'd':
+			c.del = ch
+		}
+	}
+	return c
+}
+
+// apc handles an APC string; only kitty graphics (starting with G) is known.
+func (s *Screen) apc(data []byte) {
+	if len(data) == 0 || data[0] != 'G' {
+		return
+	}
+	ctrl, payload, _ := bytes.Cut(data[1:], []byte{';'})
+	c := parseKitty(string(ctrl))
+	g := &s.gfx
+
+	if g.pending != nil {
+		// Continuation chunk: only m (and q) matter.
+		g.pendingBuf = append(g.pendingBuf, payload...)
+		if len(g.pendingBuf) > maxPayload*4/3 {
+			first := g.pending
+			g.pending, g.pendingBuf = nil, nil
+			s.kittyReply(first, "EFBIG:image too large")
+			return
+		}
+		if c.more {
+			return
+		}
+		c, payload = g.pending, g.pendingBuf
+		g.pending, g.pendingBuf = nil, nil
+	} else if c.more && (c.action == 't' || c.action == 'T' || c.action == 'q' || c.action == 'f') {
+		g.pending = c
+		g.pendingBuf = append([]byte(nil), payload...)
+		return
+	}
+
+	switch c.action {
+	case 't', 'T', 'q':
+		img, err := s.kittyLoad(c, payload)
+		if c.action == 'q' {
+			if err != nil {
+				s.kittyReply(c, err.Error())
+			} else {
+				s.kittyReply(c, "OK")
+			}
+			return
+		}
+		if err != nil {
+			s.kittyReply(c, err.Error())
+			return
+		}
+		if c.id == 0 {
+			// Number-only or anonymous images get an id of our own.
+			g.nextID++
+			img.ID = 1<<31 | g.nextID
+		}
+		s.addImage(img)
+		if c.action == 'T' {
+			if err := s.kittyPlace(c, img); err != nil {
+				s.kittyReply(c, err.Error())
+				return
+			}
+		}
+		if c.id != 0 || c.num != 0 {
+			c.id = img.ID
+			s.kittyReply(c, "OK")
+		}
+	case 'p':
+		img := s.findImage(c)
+		if img == nil {
+			s.kittyReply(c, "ENOENT:no such image")
+			return
+		}
+		if err := s.kittyPlace(c, img); err != nil {
+			s.kittyReply(c, err.Error())
+			return
+		}
+		s.kittyReply(c, "OK")
+	case 'd':
+		s.kittyDelete(c)
+	case 'f', 'a', 'c':
+		var err error
+		switch c.action {
+		case 'f':
+			err = s.kittyFrame(c, payload)
+		case 'a':
+			err = s.kittyAnimate(c, time.Now())
+		case 'c':
+			err = s.kittyCompose(c)
+		}
+		if err != nil {
+			s.kittyReply(c, err.Error())
+		} else if c.action == 'f' {
+			s.kittyReply(c, "OK")
+		}
+	}
+}
+
+func (s *Screen) findImage(c *kittyCmd) *Image {
+	if c.id != 0 {
+		return s.gfx.images[c.id]
+	}
+	if c.num != 0 {
+		var best *Image
+		for _, im := range s.gfx.images {
+			if im.Number == c.num && (best == nil || im.seq > best.seq) {
+				best = im
+			}
+		}
+		return best
+	}
+	return nil
+}
+
+func (s *Screen) kittyReply(c *kittyCmd, msg string) {
+	if c.id == 0 && c.num == 0 {
+		return
+	}
+	if c.quiet >= 2 || (c.quiet == 1 && msg == "OK") {
+		return
+	}
+	var b strings.Builder
+	b.WriteString("\x1b_G")
+	if c.id != 0 {
+		fmt.Fprintf(&b, "i=%d", c.id)
+	}
+	if c.num != 0 {
+		if c.id != 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "I=%d", c.num)
+	}
+	if c.pid != 0 {
+		fmt.Fprintf(&b, ",p=%d", c.pid)
+	}
+	b.WriteByte(';')
+	// msg can quote the program's request (a file name in an error), so
+	// it goes through send's variable part.
+	s.send(b.String(), msg, "\x1b\\")
+}
+
+// kittyLoad decodes the payload of a transmit command into an image.
+func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimRight(string(payload), "="))
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(string(payload), "="))
+		if err != nil {
+			return nil, fmt.Errorf("EINVAL:bad base64")
+		}
+	}
+	consume := func() {} // removes a temp file or shm object once it proved to be an image
+	switch c.medium {
+	case 'd':
+	case 'f', 't', 's':
+		if s.noFileMedia {
+			return nil, fmt.Errorf("EPERM:file transfer is disabled")
+		}
+		raw, consume, err = readMedium(c, string(raw))
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("EINVAL:unsupported medium")
+	}
+	img, err := decodeImage(c, raw)
+	if err == nil {
+		consume()
+	}
+	return img, err
+}
+
+// decodeImage turns transmitted data into pixels.
+func decodeImage(c *kittyCmd, raw []byte) (*Image, error) {
+	if c.compress == 'z' {
+		zr, err := zlib.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("EINVAL:bad zlib data")
+		}
+		raw, err = io.ReadAll(io.LimitReader(zr, maxPayload))
+		if err != nil {
+			return nil, fmt.Errorf("EINVAL:bad zlib data")
+		}
+	}
+
+	var pix *image.RGBA
+	switch c.format {
+	case 100:
+		cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("EBADPNG:%v", err)
+		}
+		if cfg.Width > maxImageSide || cfg.Height > maxImageSide {
+			return nil, fmt.Errorf("EFBIG:image too large")
+		}
+		im, err := png.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("EBADPNG:%v", err)
+		}
+		pix = image.NewRGBA(im.Bounds().Sub(im.Bounds().Min))
+		draw.Draw(pix, pix.Bounds(), im, im.Bounds().Min, draw.Src)
+	case 24, 32:
+		bpp := c.format / 8
+		if c.w <= 0 || c.h <= 0 || c.w > maxImageSide || c.h > maxImageSide {
+			return nil, fmt.Errorf("EINVAL:bad image size")
+		}
+		if len(raw) < c.w*c.h*bpp {
+			return nil, fmt.Errorf("ENODATA:need %d bytes, got %d", c.w*c.h*bpp, len(raw))
+		}
+		pix = image.NewRGBA(image.Rect(0, 0, c.w, c.h))
+		for i, j := 0, 0; i < len(pix.Pix); i, j = i+4, j+bpp {
+			r, g, b, a := uint32(raw[j]), uint32(raw[j+1]), uint32(raw[j+2]), uint32(255)
+			if bpp == 4 {
+				a = uint32(raw[j+3])
+			}
+			pix.Pix[i] = uint8(r * a / 255)
+			pix.Pix[i+1] = uint8(g * a / 255)
+			pix.Pix[i+2] = uint8(b * a / 255)
+			pix.Pix[i+3] = uint8(a)
+		}
+	default:
+		return nil, fmt.Errorf("EINVAL:unsupported format")
+	}
+	return &Image{ID: c.id, Number: c.num, Pix: pix}, nil
+}
+
+// SetFileMedia sets whether programs may have images read from files and
+// shared memory (kitty graphics t=f, t=t, t=s). It is on by default.
+func (s *Screen) SetFileMedia(allow bool) { s.noFileMedia = !allow }
+
+// shmDir is where shared memory objects (t=s) live. Tests point it at a
+// directory of their own.
+var shmDir = "/dev/shm"
+
+// readMedium reads image data from a file, temp file or shared memory
+// object named in the payload. Program output chooses the name, and this
+// runs on the UI goroutine, so it must never block and never touch
+// anything but a regular file. consume removes a temp file or shm object;
+// the caller runs it once the data has decoded as an image, so output
+// can't be used to delete other programs' files.
+func readMedium(c *kittyCmd, name string) (data []byte, consume func(), err error) {
+	path := name
+	if c.medium == 's' {
+		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+			return nil, nil, fmt.Errorf("EINVAL:bad shared memory name")
+		}
+		path = filepath.Join(shmDir, name)
+	}
+	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+		return nil, nil, fmt.Errorf("EINVAL:not an absolute path")
+	}
+	// Check where the path really leads, so a symlink can't smuggle in a
+	// device or a /proc file.
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+	}
+	if !mediumPathAllowed(path) {
+		return nil, nil, fmt.Errorf("EPERM:not a readable location")
+	}
+	f, err := openMedium(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+	}
+	if !st.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("EBADF:not a regular file")
+	}
+	if c.off > 0 {
+		if _, err := f.Seek(int64(c.off), io.SeekStart); err != nil {
+			return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+		}
+	}
+	limit := int64(maxPayload)
+	if c.size > 0 {
+		limit = min(limit, int64(c.size))
+	}
+	data, err = io.ReadAll(io.LimitReader(f, limit))
+	if err != nil {
+		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+	}
+	consume = func() {}
+	switch c.medium {
+	case 's':
+		consume = func() { os.Remove(path) }
+	case 't':
+		// Only delete temp files that look like they were made for this
+		// protocol, as the kitty specification requires.
+		if strings.Contains(path, "tty-graphics-protocol") && inTempDir(path) {
+			consume = func() { os.Remove(path) }
+		}
+	}
+	return data, consume, nil
+}
+
+// inTempDir reports whether a resolved path is in a temporary directory.
+func inTempDir(path string) bool {
+	dirs := []string{"/tmp", "/dev/shm"}
+	if d, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		dirs = append(dirs, d)
+	}
+	for _, d := range dirs {
+		if strings.HasPrefix(path, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// mediumPathAllowed reports whether a resolved path may be read as image
+// data. Kernel interfaces and devices are out: they can block, never end,
+// or have side effects when read.
+func mediumPathAllowed(path string) bool {
+	under := func(dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }
+	if under("/dev/shm") {
+		return true
+	}
+	return !under("/proc") && !under("/sys") && !under("/dev")
+}
+
+func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
+	b := img.Pix.Bounds()
+	src := image.Rect(c.x, c.y, c.x+c.sw, c.y+c.sh)
+	if c.sw <= 0 {
+		src.Max.X = b.Max.X
+	}
+	if c.sh <= 0 {
+		src.Max.Y = b.Max.Y
+	}
+	src = src.Intersect(b)
+	if src.Empty() {
+		return fmt.Errorf("EINVAL:empty source rectangle")
+	}
+	p := &Placement{Image: img, ID: c.pid, Src: src, X: c.cx, Y: c.cy, Z: c.z, Cols: c.cols, Rows: c.rows}
+	cw, ch := s.cellW, s.cellH
+	switch {
+	case c.cols > 0 && c.rows > 0:
+		p.W, p.H = c.cols*cw-c.cx, c.rows*ch-c.cy
+	case c.cols > 0:
+		p.W = c.cols*cw - c.cx
+		p.H = src.Dy() * p.W / src.Dx()
+	case c.rows > 0:
+		p.H = c.rows*ch - c.cy
+		p.W = src.Dx() * p.H / src.Dy()
+	}
+	if p.W > 0 && p.H > 0 {
+		p.Cols = (c.cx + p.W + cw - 1) / cw
+		p.Rows = (c.cy + p.H + ch - 1) / ch
+	}
+	if c.virtual {
+		s.placeVirtual(p, c.cols, c.rows)
+		return nil
+	}
+	s.place(p, c.stay)
+	return nil
+}
+
+func (s *Screen) kittyDelete(c *kittyCmd) {
+	free := c.del >= 'A' && c.del <= 'Z' // upper case also frees the image data
+	d := c.del | 0x20
+	if c.del == 0 {
+		d = 'a'
+	}
+	alt := s.modes.AltScreen
+	base := s.hist.total
+	onScreen := func(p *Placement) bool { return p.alt == alt && p.line+int64(p.Rows) > base }
+	covers := func(p *Placement, col, row int) bool {
+		r := int(p.line - base)
+		return col >= p.Col && col < p.Col+p.Cols && row >= r && row < r+p.Rows
+	}
+	var del func(*Placement) bool
+	switch d {
+	case 'a':
+		del = onScreen
+	case 'i', 'n':
+		img := s.findImage(c)
+		if img == nil {
+			return
+		}
+		if free && c.pid == 0 {
+			s.deleteImage(img)
+			return
+		}
+		del = func(p *Placement) bool { return p.Image == img && (c.pid == 0 || p.ID == c.pid) }
+		s.deleteVirtual(del)
+	case 'c':
+		del = func(p *Placement) bool { return onScreen(p) && covers(p, s.cur.x, s.cur.y) }
+	case 'p':
+		del = func(p *Placement) bool { return onScreen(p) && covers(p, c.x-1, c.y-1) }
+	case 'q':
+		del = func(p *Placement) bool { return onScreen(p) && covers(p, c.x-1, c.y-1) && p.Z == c.z }
+	case 'x':
+		del = func(p *Placement) bool { return onScreen(p) && c.x-1 >= p.Col && c.x-1 < p.Col+p.Cols }
+	case 'y':
+		del = func(p *Placement) bool {
+			r := int(p.line - base)
+			return onScreen(p) && c.y-1 >= r && c.y-1 < r+p.Rows
+		}
+	case 'z':
+		del = func(p *Placement) bool { return onScreen(p) && p.Z == c.z }
+	case 'f': // the animation frames, not the placements
+		if img := s.findImage(c); img != nil {
+			s.deleteFrames(img)
+		}
+		return
+	default:
+		return
+	}
+	var hit []*Image
+	s.deletePlacements(func(p *Placement) bool {
+		if del(p) {
+			hit = append(hit, p.Image)
+			return true
+		}
+		return false
+	})
+	if free {
+		for _, img := range hit {
+			used := false
+			for _, p := range s.gfx.placements {
+				used = used || p.Image == img
+			}
+			if !used {
+				s.deleteImage(img)
+			}
+		}
+	}
+	s.markAllDirty()
+}
+
+// pathless drops the file name from a file error: the program sent the
+// name, so the reply needn't repeat it.
+func pathless(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}

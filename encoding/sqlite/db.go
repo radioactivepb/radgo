@@ -196,7 +196,9 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 		pages = w.dbPages
 	} else if n := binary.BigEndian.Uint32(h[28:]); n > 0 &&
 		binary.BigEndian.Uint32(h[24:]) == binary.BigEndian.Uint32(h[92:]) {
-		pages = int(min(n, math.MaxInt32))
+		// A header count larger than the file is not believed: it would
+		// let a tiny file claim a huge payload limit.
+		pages = int(min(n, uint32(pages)))
 	}
 	if pages < 1 {
 		pages = 1

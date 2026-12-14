@@ -25,6 +25,11 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - bughunt-v2 T1 image/sixel: the column advance is clamped past maxSide, so repeated huge `!n` counts no longer overflow int and panic on 32-bit (GOARCH=386). Branch fix/sixel-386.
 - bughunt-v2 T4 image/sixel: HLS lightness and saturation are clamped to 0..100 before conversion (no out-of-range float to uint8). Branch fix/sixel-386.
 - bughunt-v2 V5 text/atom: NewTable doc now states that a duplicate name keeps its own atom number (Lookup returns the first). Doc only. Branch fix/sixel-386.
+- bughunt-2 H1 encoding/sqlite: a header page count larger than the file is no longer believed, and an overflow chain tracks visited pages, so a 1 KB file with a self-pointing overflow page returns an error instead of exhausting memory. Branch fix/h2-binary-bounds.
+- bughunt-2 H5 media/mp4: samples from `trun` boxes with no per-sample fields are counted across the whole file against the file-size limit. Branch fix/h2-binary-bounds.
+- bughunt-2 M1 media/mp4: `stsc` runs with zero samples per chunk are skipped, not walked chunk by chunk (was quadratic). Branch fix/h2-binary-bounds.
+- bughunt-2 L1 encoding/vcard: 2.1 quoted-printable line joining uses the same parameter parse as the decoder (a parameter that only contains the words no longer counts). Branch fix/h2-binary-bounds.
+- bughunt-2 L2 image/apng: `NumPlays` is clamped to 2^31-1 (was negative on 386). Branch fix/h2-binary-bounds.
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`
   segments text one code point at a time with exactly the boundaries of `FirstGrapheme`/`Graphemes`; `GraphemePlain`
   is the state after an ordinary character (printable ASCII keeps it). Additive. Branch takeover/136-grapheme-state.

@@ -147,8 +147,11 @@ func parseExp(s string) (int, bool) {
 		if c < '0' || c > '9' {
 			return 0, false
 		}
-		if v < maxExp {
-			v = min(v*10+int(c-'0'), maxExp)
+		// Saturate before multiplying: v*10 overflows a 32-bit int.
+		if v < maxExp/10 {
+			v = v*10 + int(c-'0')
+		} else {
+			v = maxExp
 		}
 	}
 	if neg {

@@ -5,6 +5,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path"
 	"strings"
@@ -50,16 +51,37 @@ func (a *App) loadImage(src any) image.Image {
 	if c, ok := a.images[p]; ok && c.mod.Equal(fi.ModTime()) {
 		return c.img
 	}
+	img := decodeImage(p)
+	// Failures are kept too, so a bad picture is not decoded again on
+	// every preview refresh.
+	a.images[p] = cachedImage{fi.ModTime(), img}
+	return img
+}
+
+// maxImagePixels bounds the pictures the preview decodes. A note may
+// come from anywhere, and a tiny file can declare a huge picture that
+// the decoder would allocate gigabytes for.
+const maxImagePixels = 50_000_000
+
+// decodeImage decodes the picture at p, or returns nil if it cannot or
+// it is larger than maxImagePixels.
+func decodeImage(p string) image.Image {
 	f, err := os.Open(p)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return nil
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil
+	}
 	img, _, err := image.Decode(f)
 	if err != nil {
 		return nil
 	}
-	a.images[p] = cachedImage{fi.ModTime(), img}
 	return img
 }
 

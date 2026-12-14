@@ -152,10 +152,7 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 		if st != nil {
 			styles = st.styles(len(pl.paras), para)
 		}
-		key := para
-		if len(styles) > 0 {
-			key = styleKey(para, styles)
-		}
+		key := paraKey(para, styles)
 		e, ok := next[key]
 		if !ok {
 			e, ok = old[key]

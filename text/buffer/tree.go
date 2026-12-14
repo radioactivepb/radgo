@@ -7,10 +7,10 @@ import "bytes"
 var maxPiece = 4 << 10
 
 // A piece is a run of text. Its data is a subslice of the original text or of
-// the buffer's append-only add slice. Pieces are never empty.
+// the buffer's add area (see appendText). Pieces are never empty.
 type piece struct {
 	data   []byte
-	addOff int // offset of data in the add slice, or -1
+	addOff int // offset of data in the add area, or -1 (not extendable)
 	nl     int // number of '\n' in data
 }
 

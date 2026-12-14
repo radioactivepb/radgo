@@ -6,7 +6,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
-	"time"
+
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // allText is everything in the history and on the screen, logical lines
@@ -619,61 +620,28 @@ func reflowScreen(n int) *Screen {
 
 var reflowWidths = []int{60, 100, 80, 132, 40}
 
-// reflowCycle resizes through reflowWidths and back to 80 columns and
-// returns how long that took.
-func reflowCycle(s *Screen) time.Duration {
-	start := time.Now()
+// reflowCycle resizes through reflowWidths and back to 80 columns.
+func reflowCycle(s *Screen) {
 	for _, cols := range reflowWidths {
 		s.Resize(cols, 40)
 	}
 	s.Resize(80, 40)
-	return time.Since(start)
 }
 
-// scalingRatio times small, which works on a tenth of the data, against
-// big and returns the best time per call of each and their ratio. Each
-// small sample runs small ten times, so a sample does as much work and lasts
-// as long as one call of big and both sides are equally exposed to other
-// load on the machine; the samples alternate between the two, and each side
-// keeps the best of the same number of rounds.
-func scalingRatio(rounds int, small, big func()) (dSmall, dBig time.Duration, ratio float64) {
-	const perSample = 10
-	dSmall, dBig = time.Duration(1<<62), time.Duration(1<<62)
-	for range rounds {
-		start := time.Now()
-		for range perSample {
-			small()
-		}
-		dSmall = min(dSmall, time.Since(start)/perSample)
-		start = time.Now()
-		big()
-		dBig = min(dBig, time.Since(start))
-	}
-	return dSmall, dBig, float64(dBig) / float64(max(dSmall, time.Nanosecond))
-}
-
-// The test does not depend on how fast the machine is: it times the same
-// reflows at 10k and 100k lines in one run and checks that ten times the
-// history costs about ten times the time. A reflow that is quadratic in the
-// number of lines would cost 100 times as much; the limit of 30 leaves
-// room for cache effects and a noisy machine. scalingRatio interleaves the
-// two sizes and gives each sample the same amount of work, so load on the
-// machine slows both sides alike. BenchmarkReflow100kLines tracks the
-// absolute speed.
+// The test does not depend on how fast the machine is (#143): it times
+// the same reflows at 10k and 80k lines in one run and checks the growth
+// is about linear. BenchmarkReflow100kLines tracks the absolute speed.
 func TestReflow100kLines(t *testing.T) {
 	if testing.Short() {
 		t.Skip("big history")
 	}
-	const small, big, rounds, maxRatio = 10000, 100000, 7, 30.0
-	sSmall, s := reflowScreen(small), reflowScreen(big)
-	dSmall, dBig, ratio := scalingRatio(rounds,
-		func() { reflowCycle(sSmall) },
-		func() { reflowCycle(s) })
-	t.Logf("reflow cycle: %d lines %v, %d lines %v, ratio %.1f (limit %.0f)", small, dSmall, big, dBig, ratio, maxRatio)
-	if ratio > maxRatio {
-		t.Errorf("reflow of %d lines took %.1f times as long as of %d lines (%v and %v), want under %.0f times: it is no longer linear", big, ratio, small, dBig, dSmall, maxRatio)
-	}
-	want := allText(reflowScreen(big))
+	testutil.CheckGrowth(t, 10000, 80000, 1.6, func(n int) func() {
+		s := reflowScreen(n)
+		return func() { reflowCycle(s) }
+	})
+	s := reflowScreen(100000)
+	want := allText(s)
+	reflowCycle(s)
 	s.Resize(250, 40)
 	if got := allText(s); len(got) < len(want)/3 || !strings.HasSuffix(want, got) {
 		t.Error("the text changed")
@@ -693,7 +661,7 @@ func BenchmarkReflow100kLines(b *testing.B) {
 // screen.
 func TestReflowStorm(t *testing.T) {
 	r := rand.New(rand.NewSource(11))
-	s := NewScreen(80, 24, func([]byte) {})
+	s := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
 	s.SetScrollback(300)
 	for i := range 1500 {
 		s.Write(randomBytes(r, r.Intn(3000)))

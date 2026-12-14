@@ -58,6 +58,7 @@ func TestKittyFileMediaRefusesUnsafePaths(t *testing.T) {
 	os.Symlink(fifo, fifoLink)
 
 	s, rep := newGfxScreen(20, 10)
+	s.SetFileMedia(true)
 	for _, path := range []string{
 		fifo, fifoLink, link, dir, "/dev/zero", "/dev/tty", "/dev/stdin",
 		"/proc/self/status", "/sys/kernel/notes", "relative/path", "", filepath.Join(dir, "missing"),
@@ -79,6 +80,7 @@ func TestKittyFileMediaRefusesUnsafePaths(t *testing.T) {
 func TestKittyFileMediaDeletesOnlyDecodedImages(t *testing.T) {
 	dir := t.TempDir()
 	s, rep := newGfxScreen(20, 10)
+	s.SetFileMedia(true)
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 
 	// A plain file (t=f) is never removed.
@@ -120,6 +122,7 @@ func TestKittySharedMemoryDeletedOnlyWhenValid(t *testing.T) {
 	shmDir = t.TempDir()
 	t.Cleanup(func() { shmDir = old })
 	s, rep := newGfxScreen(20, 10)
+	s.SetFileMedia(true)
 	f, err := os.CreateTemp(shmDir, "radterm-test-")
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +152,13 @@ func TestKittyFileMediaCanBeDisabled(t *testing.T) {
 	p := filepath.Join(dir, "a.png")
 	os.WriteFile(p, pngBytes(t), 0o600)
 	s, rep := newGfxScreen(20, 10)
+	// Off by default.
+	if got := sendFile(t, s, rep, "f", p); !strings.Contains(got, "EPERM") {
+		t.Errorf("default: reply %q, want EPERM", got)
+	}
+	s.SetFileMedia(true)
 	s.SetFileMedia(false)
+	*rep = nil
 	if got := sendFile(t, s, rep, "f", p); !strings.Contains(got, "EPERM") {
 		t.Errorf("reply %q, want EPERM", got)
 	}

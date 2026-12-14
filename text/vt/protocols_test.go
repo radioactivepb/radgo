@@ -72,7 +72,7 @@ func TestUserVarsAndCurrentDir(t *testing.T) {
 
 func TestInBandResize(t *testing.T) {
 	var got []string
-	s := NewScreen(80, 24, func(b []byte) { got = append(got, string(b)) })
+	s := NewScreen(80, 24, &Options{OnReply: func(b []byte) { got = append(got, string(b)) }})
 	s.SetCellPixels(10, 20)
 	s.ReportSize()
 	if len(got) != 0 {

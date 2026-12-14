@@ -27,7 +27,7 @@ func pngB64(t *testing.T, w, h int, c color.Color) string {
 
 func newGfxScreen(cols, rows int) (*Screen, *[]byte) {
 	var replies []byte
-	s := NewScreen(cols, rows, func(b []byte) { replies = append(replies, b...) })
+	s := NewScreen(cols, rows, &Options{OnReply: func(b []byte) { replies = append(replies, b...) }})
 	s.SetCellPixels(10, 20)
 	return s, &replies
 }

@@ -8,7 +8,7 @@ import "strings"
 const DefaultWordSeparators = "\t\"'`()[]{}<>|;,"
 
 // SetWordSeparators sets the characters, besides space, that end a word
-// ([selection] word_separators); "" restores the default.
+// for WordAt and IsWordAt; "" restores DefaultWordSeparators.
 func (s *Screen) SetWordSeparators(sep string) { s.wordSep = sep }
 
 func (s *Screen) isWordRune(r rune) bool {

@@ -179,7 +179,7 @@ func TestXTGETTCAPAnswers(t *testing.T) {
 	// Upper-case hex names are understood and echoed as they were sent.
 	s, rep := newTest(80, 24)
 	feed(s, "\x1bP+q544E\x1b\\")
-	if got, want := string(*rep), "\x1bP1+r544E="+strings.ToUpper(hex.EncodeToString([]byte("xterm-radterm")))+"\x1b\\"; got != want {
+	if got, want := string(*rep), "\x1bP1+r544E="+strings.ToUpper(hex.EncodeToString([]byte("xterm-256color")))+"\x1b\\"; got != want {
 		t.Errorf("TN: reply %q, want %q", got, want)
 	}
 

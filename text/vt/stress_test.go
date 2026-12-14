@@ -57,11 +57,11 @@ func snapshot(s *Screen) state {
 func TestResetAfterRandomBytesMatchesFresh(t *testing.T) {
 	for seed := int64(1); seed <= 30; seed++ {
 		r := rand.New(rand.NewSource(seed))
-		s := NewScreen(80, 24, func([]byte) {})
+		s := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
 		s.Write(randomBytes(r, 200_000))
 		// Finish whatever string or sequence is open, then RIS.
 		s.Write([]byte("\x18\x1b\\\x1bc"))
-		fresh := NewScreen(80, 24, func([]byte) {})
+		fresh := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
 		a, b := snapshot(s), snapshot(fresh)
 		if !reflect.DeepEqual(a, b) {
 			va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
@@ -79,7 +79,7 @@ func TestResetAfterRandomBytesMatchesFresh(t *testing.T) {
 // cursor outside the grid.
 func TestRandomBytesAndResizeStorm(t *testing.T) {
 	r := rand.New(rand.NewSource(7))
-	s := NewScreen(80, 24, func([]byte) {})
+	s := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
 	s.SetScrollback(500)
 	for i := 0; i < 3000; i++ {
 		s.Write(randomBytes(r, r.Intn(4000)))
@@ -106,19 +106,40 @@ func FuzzScreen(f *testing.F) {
 	f.Add([]byte("\x1b[?1049h\x1b[5;10rhello\x1b[3S\x1bc"), uint8(80), uint8(24))
 	f.Add([]byte("\x1bPq#0;2;100;0;0#0~~~~\x1b\\"), uint8(10), uint8(5))
 	f.Add([]byte("\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\"), uint8(3), uint8(3))
+	f.Add([]byte("\x1b_Ga=T,f=24,s=1,v=1,r=2000000000;AAAA\x1b\\\x1b_Ga=p,i=1,U=1,c=300\x1b\\"), uint8(5), uint8(5))
+	f.Add([]byte("\x1b[    !p\x1b(((((B\x1b[1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18;19;20;21;22;23;24;25;26;27;28;29;30;31;32;33;34m"), uint8(20), uint8(4))
+	f.Add([]byte("\x1b]8;id=a;http://x\x1b\\link\x1b]8;;\x1b\\e\u0301\u0302 \U0001F468\u200d\U0001F469 a\x1b[999999b"), uint8(8), uint8(3))
+	f.Add([]byte("\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07out\r\n\x1b]133;D;0\x07\x1b[?2027h\x1b[6n\x1bP+q544e\x1b\\"), uint8(10), uint8(4))
+	f.Add([]byte("\x1b]52;c;aGVsbG8=\x07\x1b]99;i=1:d=0;hi\x1b\\\x1b]1337;SetUserVar=a=Yg==\x07\x1b[22;0t\x1b[#P\x1b[#Q"), uint8(10), uint8(4))
 	f.Fuzz(func(t *testing.T, data []byte, cols, rows uint8) {
-		s := NewScreen(int(cols)%200+1, int(rows)%100+1, func([]byte) {})
-		s.SetScrollback(100)
+		s := NewScreen(int(cols)%200+1, int(rows)%100+1, &Options{OnReply: func([]byte) {}, Scrollback: 100})
+		s.SetCellPixels(int(cols)%20, int(rows)%40)
 		half := len(data) / 2
 		s.Write(data[:half])
 		s.Resize(int(rows)%150+1, int(cols)%60+1)
 		s.Write(data[half:])
-		s.Images(0)
+		if n := len(s.parser.inter); n > maxInter {
+			t.Fatalf("%d intermediates", n)
+		}
+		if s.gfx.bytes > DefaultMaxImageBytes || len(s.gfx.images) > maxImages ||
+			len(s.gfx.placements) > maxPlacements || len(s.gfx.virtual) > maxPlacements {
+			t.Fatalf("images: %d bytes, %d images, %d+%d placements",
+				s.gfx.bytes, len(s.gfx.images), len(s.gfx.placements), len(s.gfx.virtual))
+		}
+		_, r := s.Size()
+		for off := 0; off <= s.HistoryLen(); off += 7 {
+			for y := range r {
+				s.Placeholders(s.ViewLine(y, off))
+			}
+			s.Images(off)
+		}
+		s.Text(Pos{Line: s.FirstLine()}, Pos{Line: s.LastLine(), Col: 1 << 20})
+		s.LastOutput()
 	})
 }
 
 func benchWrite(b *testing.B, data []byte) {
-	s := NewScreen(200, 50, func([]byte) {})
+	s := NewScreen(200, 50, &Options{OnReply: func([]byte) {}})
 	s.SetScrollback(10000)
 	b.SetBytes(int64(len(data)))
 	b.ResetTimer()

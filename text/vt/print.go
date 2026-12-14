@@ -128,7 +128,7 @@ func (s *Screen) printASCII(run []byte) {
 // skin tone, the two regional indicators of a flag. Where the cluster goes
 // depends on mode 2027.
 //
-// With mode 2027 off ([shell] grapheme_width = "legacy"), the cursor has
+// With mode 2027 off, the cursor has
 // to end where a program that adds up wcwidth for every character believes
 // it is, because that is how such a program lays out its screen. So only characters of no width
 // join the cell before them, and every other character gets cells of its
@@ -140,7 +140,7 @@ func (s *Screen) printASCII(run []byte) {
 // neighbouring cells that make up one emoji as that emoji (see
 // render.joinEmoji).
 //
-// With mode 2027 on, the default in RadTerm as in Ghostty, text is
+// With mode 2027 on, the default in Ghostty, text is
 // measured in grapheme clusters. The whole cluster goes into one cell, as
 // wide as its first character, or 2 cells when the cluster is an emoji: a
 // pair of regional indicators, an emoji with a skin tone, a zero width

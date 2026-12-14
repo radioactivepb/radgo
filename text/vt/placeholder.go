@@ -132,10 +132,10 @@ func (s *Screen) placeVirtual(p *Placement, cols, rows int) {
 		p.Cols, p.Rows = cols, rows
 	case cols > 0:
 		p.Cols = cols
-		p.Rows = max((cols*s.cellW*h/w+s.cellH-1)/s.cellH, 1)
+		p.Rows = max((mulDiv(cols*s.cellW, h, w)+s.cellH-1)/s.cellH, 1)
 	case rows > 0:
 		p.Rows = rows
-		p.Cols = max((rows*s.cellH*w/h+s.cellW-1)/s.cellW, 1)
+		p.Cols = max((mulDiv(rows*s.cellH, w, h)+s.cellW-1)/s.cellW, 1)
 	default:
 		p.Cols = (w + s.cellW - 1) / s.cellW
 		p.Rows = (h + s.cellH - 1) / s.cellH
@@ -143,6 +143,10 @@ func (s *Screen) placeVirtual(p *Placement, cols, rows int) {
 	p.Cols, p.Rows = min(p.Cols, len(placeholderMarks)), min(p.Rows, len(placeholderMarks))
 	p.X, p.Y, p.W, p.H = 0, 0, 0, 0 // the renderer fits the image to the grid
 	s.deleteVirtual(func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID })
+	if len(s.gfx.virtual) >= maxPlacements {
+		s.gfx.virtual[0] = nil
+		s.gfx.virtual = append(s.gfx.virtual[:0], s.gfx.virtual[1:]...)
+	}
 	s.gfx.virtual = append(s.gfx.virtual, p)
 	s.markAllDirty()
 }
@@ -171,9 +175,9 @@ func FitPlaceholder(p *Placement, cw, ch int) (w, h, x, y int) {
 	if sw <= 0 || sh <= 0 {
 		return 0, 0, 0, 0
 	}
-	w, h = bw, sh*bw/sw
+	w, h = bw, mulDiv(sh, bw, sw)
 	if h > bh {
-		w, h = sw*bh/sh, bh
+		w, h = mulDiv(sw, bh, sh), bh
 	}
 	return w, h, (bw - w) / 2, (bh - h) / 2
 }

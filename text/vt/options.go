@@ -1,0 +1,46 @@
+package vt
+
+// Options configure a Screen. A nil *Options, or a zero field, means the
+// default. NewScreen copies what it needs; changing the struct afterwards
+// does not change the screen. Settings that may change while the screen
+// runs have setters on Screen instead (SetScrollback, SetFileMedia,
+// SetColors, SetClipboardHandler and the others).
+type Options struct {
+	// OnReply is called, inside Write, with bytes the terminal must send
+	// back to the program: answers to status, size, colour and capability
+	// queries, kitty graphics and clipboard replies. The front end writes
+	// them to the pty. The slice is not used again by the screen, so it
+	// may be kept. Nil drops every reply, which suits a screen that only
+	// renders output.
+	OnReply func(reply []byte)
+
+	// Scrollback is how many lines of history the primary screen keeps.
+	// Zero means none; SetScrollback changes it later.
+	Scrollback int
+
+	// MaxImageBytes bounds the decoded pixels, frames included, of all
+	// images the screen keeps, in bytes. Past it the oldest images are
+	// dropped. Zero means DefaultMaxImageBytes.
+	MaxImageBytes int
+
+	// FileMedia lets programs have images read from files and shared
+	// memory (kitty graphics t=f, t=t, t=s), as kitty does. False, the
+	// default, refuses them: a program on another machine (over ssh) could
+	// otherwise make the terminal read this machine's files. Only regular
+	// files outside /proc, /sys and /dev are ever read, without following
+	// a symlink after it was checked. SetFileMedia changes it later.
+	FileMedia bool
+
+	// Version is the answer to XTVERSION (CSI > q), conventionally a name
+	// and a version such as "myterm 1.2". Empty means "vt".
+	Version string
+
+	// TermName is the terminfo name XTGETTCAP reports for TN and name.
+	// Empty means "xterm-256color".
+	TermName string
+
+	// PointerShapeKnown reports whether the front end can show a pointer
+	// shape (a CSS or X11 cursor name), to answer OSC 22 queries. Nil
+	// means every name is unknown. It is called inside Write.
+	PointerShapeKnown func(name string) bool
+}

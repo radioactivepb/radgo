@@ -415,7 +415,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		case final == 'c' && p.get(0, 0) == 0:
 			s.send("\x1b[>0;10;1c")
 		case final == 'q' && len(inter) == 0 && p.get(0, 0) == 0: // XTVERSION
-			s.send("\x1bP>|radterm " + Version + "\x1b\\")
+			s.send("\x1bP>|", s.version, "\x1b\\")
 		}
 		return
 	}
@@ -540,7 +540,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.send("\x1b[6;" + strconv.Itoa(s.cellH) + ";" + strconv.Itoa(s.cellW) + "t")
 		case 18: // text area in cells
 			s.send("\x1b[8;" + strconv.Itoa(s.rows) + ";" + strconv.Itoa(s.cols) + "t")
-		case 19: // the screen in cells: the window is all RadTerm knows of
+		case 19: // the screen in cells: the window is all the screen knows of
 			s.send("\x1b[9;" + strconv.Itoa(s.rows) + ";" + strconv.Itoa(s.cols) + "t")
 		}
 	case 'S': // SU
@@ -791,8 +791,8 @@ func (s *Screen) eraseDisplay(mode int) {
 }
 
 // SetClearKeeps makes ED 2 (clear, Ctrl+L in some shells) push the main
-// screen's text into the history instead of erasing it, as
-// [scrollback] keep_cleared asks.
+// screen's text into the history instead of erasing it, so a clear
+// loses nothing. It is off by default.
 func (s *Screen) SetClearKeeps(on bool) { s.clearKeeps = on }
 
 // keepCleared scrolls the screen's rows up to the last one with text into

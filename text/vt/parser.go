@@ -32,6 +32,11 @@ const (
 
 const maxParams = 32
 
+// maxInter bounds the intermediate bytes of an escape or control
+// sequence. Real ones have at most two; a sequence with more is ignored,
+// so a stream of intermediates cannot grow memory.
+const maxInter = 4
+
 // params holds CSI parameters. Sub-parameters (colon separated) are flattened
 // into the same list; colon marks which ones followed a colon.
 type params struct {
@@ -85,6 +90,8 @@ type parser struct {
 	osc     []byte
 	str     []byte // DCS/APC payload
 	strEsc  bool   // saw ESC inside a string state, expecting '\'
+	strOver bool   // the DCS or APC outgrew maxStr and will be dropped
+	escOver bool   // the escape sequence had too many intermediates
 	oscBEL  bool   // the OSC being dispatched ended with BEL, not ST
 	oscOver bool   // the OSC outgrew maxOSC and will be dropped
 	utf8buf [utf8.UTFMax]byte
@@ -117,8 +124,10 @@ func (ps *parser) write(data []byte) {
 				j++
 			}
 			if j > i {
-				if room := maxStr - len(ps.str); room > 0 {
-					ps.str = append(ps.str, data[i:min(j, i+room)]...)
+				if room := maxStr - len(ps.str); room >= j-i {
+					ps.str = append(ps.str, data[i:j]...)
+				} else {
+					ps.strOver = true
 				}
 				i = j - 1
 				continue
@@ -177,9 +186,11 @@ func (ps *parser) step(b byte) {
 		ps.escape(b)
 	case stEscapeInter:
 		if b >= 0x20 && b <= 0x2f {
-			ps.inter = append(ps.inter, b)
+			ps.addInter(b)
 		} else {
-			ps.h.esc(ps.inter, b)
+			if !ps.escOver {
+				ps.h.esc(ps.inter, b)
+			}
 			ps.state = stGround
 		}
 	case stCSI:
@@ -214,8 +225,18 @@ func (ps *parser) startUTF8(b byte, n int) {
 func (ps *parser) enterEscape() {
 	ps.state = stEscape
 	ps.inter = ps.inter[:0]
+	ps.escOver = false
 	ps.p.reset()
 	ps.private = 0
+}
+
+// addInter collects an intermediate byte, up to maxInter of them.
+func (ps *parser) addInter(b byte) {
+	if len(ps.inter) < maxInter {
+		ps.inter = append(ps.inter, b)
+	} else {
+		ps.escOver = true
+	}
 }
 
 func (ps *parser) escape(b byte) {
@@ -240,11 +261,12 @@ func (ps *parser) escape(b byte) {
 		}
 		ps.str = ps.str[:0]
 		ps.strEsc = false
+		ps.strOver = false
 	case b == 'X' || b == '^':
 		ps.state = stString
 		ps.strEsc = false
 	case b >= 0x20 && b <= 0x2f:
-		ps.inter = append(ps.inter, b)
+		ps.addInter(b)
 		ps.state = stEscapeInter
 	default:
 		ps.h.esc(nil, b)
@@ -267,7 +289,11 @@ func (ps *parser) csiByte(b byte) {
 			ps.state = stCSIIgnore
 		}
 	case b >= 0x20 && b <= 0x2f:
-		ps.inter = append(ps.inter, b)
+		if len(ps.inter) < maxInter {
+			ps.inter = append(ps.inter, b)
+		} else {
+			ps.state = stCSIIgnore
+		}
 	case b >= 0x40 && b <= 0x7e:
 		ps.p.finish()
 		ps.h.csi(&ps.p, ps.inter, ps.private, b)
@@ -281,7 +307,9 @@ const (
 	// An OSC is usually tiny, but OSC 52 carries clipboard text. One that
 	// grows past this is dropped whole: half a clipboard is worse than none.
 	maxOSC = 8 << 20
-	maxStr = 96 << 20 // a DCS or APC (an image) can be large
+	// A DCS or APC (an image) can be large. One that grows past this is
+	// dropped whole too: a cut-off image or query means nothing.
+	maxStr = 96 << 20
 )
 
 func (ps *parser) stringByte(b byte) {
@@ -323,6 +351,8 @@ func (ps *parser) stringByte(b byte) {
 		case stDCS, stAPC:
 			if len(ps.str) < maxStr {
 				ps.str = append(ps.str, b)
+			} else {
+				ps.strOver = true
 			}
 		}
 	}
@@ -336,9 +366,13 @@ func (ps *parser) endString(bel bool) {
 			ps.h.osc(ps.osc)
 		}
 	case stDCS:
-		ps.h.dcs(ps.str)
+		if !ps.strOver {
+			ps.h.dcs(ps.str)
+		}
 	case stAPC:
-		ps.h.apc(ps.str)
+		if !ps.strOver {
+			ps.h.apc(ps.str)
+		}
 	}
 	ps.state = stGround
 }

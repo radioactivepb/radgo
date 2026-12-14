@@ -225,7 +225,7 @@ A gap in an API is acceptable; incorrect behaviour is not.
 ## Compatibility and deprecation
 
 From v2.0.0, callers' code must keep compiling and behaving the same
-for every stable package until v2:
+for every stable package until v3:
 
 - Add rather than change. A new field, method, function or optional
   interface is fine; a changed signature, a removed identifier or a new

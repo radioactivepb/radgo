@@ -100,7 +100,10 @@
 // right to left there. List rows, Table columns and Tree indents start
 // at the right (Left expands a Tree node), a Slider's Min is at the
 // right (pin a media position to DirLTR), and Calendar and DatePicker
-// follow the layout direction, not the locale. Pictures and icons move
+// follow the layout direction, not the locale. A SpinBox with
+// LocaleFormat set shows and reads numbers in the locale's digits,
+// separators and sign placement (SpinBox.Locale or the Root's locale),
+// still accepting plain ASCII input. Pictures and icons move
 // with the layout but are never flipped, except the ones that point
 // along the reading direction: DirectionalIcon makes one (package
 // widget/icon's Back, Forward, Undo and Redo), and Painter.Direction

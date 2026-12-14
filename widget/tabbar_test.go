@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -288,5 +289,31 @@ func TestTabBarEscapeStaysCancelled(t *testing.T) {
 
 	if calls != 0 {
 		t.Fatal("reordered after escape")
+	}
+}
+
+// TestTabBarReorderSnippet: the OnReorder snippet in the field's doc and
+// the README keeps an app's slice in step with the bar for every move.
+func TestTabBarReorderSnippet(t *testing.T) {
+	names := []string{"a", "b", "c", "d", "e"}
+	for from := range names {
+		for to := range names {
+			tb := NewTabBar()
+			tb.Reorderable = true
+			docs := slices.Clone(names)
+			for _, s := range names {
+				tb.Add(s)
+			}
+			tb.OnReorder = func(from, to int) {
+				d := docs[from] // before Delete shifts the slice
+				docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
+			}
+			tb.move(from, to)
+			for i := range docs {
+				if tb.Title(i) != docs[i] {
+					t.Fatalf("move %d to %d: docs %v, bar tab %d is %q", from, to, docs, i, tb.Title(i))
+				}
+			}
+		}
 	}
 }

@@ -4,6 +4,8 @@ package power
 
 import (
 	"context"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -104,9 +106,9 @@ func readSysfs(root string) (Status, []float64) {
 			if rate > 0 && full > 0 {
 				switch b.State {
 				case Discharging:
-					b.TimeToEmpty = time.Duration(now / rate * float64(time.Hour))
+					b.TimeToEmpty = hours(now / rate)
 				case Charging:
-					b.TimeToFull = time.Duration((full - now) / rate * float64(time.Hour))
+					b.TimeToFull = hours((full - now) / rate)
 				}
 			}
 			st.Batteries = append(st.Batteries, b)
@@ -177,7 +179,7 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 		if bus, err := dbus.SessionClient(); err == nil {
 			vs, err := bus.Call(ctx, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
 				"org.freedesktop.ScreenSaver", "Inhibit", "ss", app, reason)
-			if err == nil {
+			if err == nil && len(vs) == 1 {
 				cookie, _ := vs[0].(uint32)
 				return func() {
 					bus.Call(context.Background(), "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
@@ -203,8 +205,16 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 	if err != nil {
 		return nil, err
 	}
-	f, _ := vs[0].(*os.File)
+	var f *os.File
+	if len(vs) == 1 {
+		f, _ = vs[0].(*os.File)
+	}
 	if f == nil {
+		for _, v := range vs {
+			if c, ok := v.(io.Closer); ok {
+				c.Close()
+			}
+		}
 		return nil, ErrUnsupported
 	}
 	return func() { f.Close() }, nil
@@ -235,4 +245,16 @@ func sleepEvents(ctx context.Context) (<-chan bool, func()) {
 		return nil, func() {}
 	}
 	return ch, func() { stop(); bus.Close() }
+}
+
+// hours converts an estimate in hours to a Duration, or 0 (unknown) when
+// it is negative, not a number or too long for a Duration, as a tiny
+// reported power draw gives. Converting such a float is
+// implementation-defined in Go.
+func hours(h float64) time.Duration {
+	d := h * float64(time.Hour)
+	if !(d >= 0 && d < float64(math.MaxInt64)) {
+		return 0
+	}
+	return time.Duration(d)
 }

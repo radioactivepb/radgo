@@ -88,3 +88,32 @@ func TestIconSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The directional icons are listed, and left to right (a Painter made
+// by hand) draw their left-to-right picture: Back is ChevronLeft and
+// Undo the arrow turning back left, as before #27.
+func TestDirectionalIcons(t *testing.T) {
+	draw := func(ic widget.Icon) *gfx.Surface {
+		s := gfx.NewSurface(24, 24)
+		ic(&widget.Painter{Canvas: s, Scale: 1}, gfx.Rect{W: 24, H: 24}, gfx.RGB(0, 0, 0))
+		return s
+	}
+	same := func(a, b *gfx.Surface) bool { return string(a.Pix) == string(b.Pix) }
+	for _, c := range []struct {
+		name     string
+		ic, want widget.Icon
+	}{
+		{"back", icon.Back, icon.ChevronLeft},
+		{"forward", icon.Forward, icon.ChevronRight},
+	} {
+		if !same(draw(c.ic), draw(c.want)) {
+			t.Errorf("%s does not draw its left-to-right picture", c.name)
+		}
+		if ic, ok := icon.Lookup(c.name); !ok || !same(draw(ic), draw(c.want)) {
+			t.Errorf("Lookup(%q) = %v", c.name, ok)
+		}
+	}
+	if same(draw(icon.Undo), draw(icon.Redo)) {
+		t.Error("Undo and Redo draw the same")
+	}
+}

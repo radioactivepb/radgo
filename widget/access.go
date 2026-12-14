@@ -914,7 +914,7 @@ func (t *Table) Access(c *AccessContext) {
 		if i >= len(t.widths) {
 			break
 		}
-		n := c.Virtual(i, gfx.Rect{X: t.colX(i), W: t.widths[i], H: h})
+		n := c.Virtual(i, t.colRect(i, h))
 		n.Role = a11y.RoleColumnHeader
 		n.Name = col.Title
 		if t.OnSort != nil {

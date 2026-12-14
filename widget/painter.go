@@ -25,6 +25,18 @@ type Painter struct {
 	path   gfx.Path
 
 	shadows *shadowCache
+	dir     Direction // of the widget being painted; see Direction
+}
+
+// Direction returns the layout direction of the widget being painted,
+// DirLTR or DirRTL (Base.Direction), so an Icon or a PaintRow callback
+// can pick a right-to-left variant. A Painter made outside a Root's
+// paint reports DirLTR.
+func (p *Painter) Direction() Direction {
+	if p.dir == DirRTL {
+		return DirRTL
+	}
+	return DirLTR
 }
 
 // Save and Restore push and pop the transform and clip.

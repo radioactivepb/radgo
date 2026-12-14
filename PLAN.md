@@ -18,6 +18,10 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
 ## v1.2.0 (milestone v1.2.0)
 
+- #126 font/sysfont, font/sfnt: `sysfont.Index` (`NewIndex(fonts, *IndexOptions)`, `Fonts(r)`, `Match(r, families, weight,
+  italic)`) finds installed fonts whose cmap has a character, for fallback without `fc-match :charset=`; sfnt gets
+  `RuneRange`, `RangeSet.Contains`, `Font.Coverage`, `ReadCoverage(r, i, maxGroups)`, `DefaultMaxCmapGroups`,
+  `ErrTooLarge` (fontset sketch P1). Additive. Branch takeover/141-sysfont-coverage.
 - #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
   OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.

@@ -3,6 +3,7 @@ package sysfont
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -10,7 +11,7 @@ import (
 // coverageFonts scans a directory holding copies of sfnt test fonts:
 // DejaVu Sans and Cantarell have U+FB01 (ﬁ), Inter does not, only
 // "Composite Test" has 'K', and none has 'b'.
-func coverageFonts(t *testing.T) (string, []Font) {
+func coverageFonts(t testing.TB) (string, []Font) {
 	t.Helper()
 	dir := t.TempDir()
 	for _, n := range []string{"dejavu-subset.ttf", "inter-subset.otf", "cantarell-subset.otf", "composite.ttf", "pair.ttc"} {
@@ -37,9 +38,9 @@ func families(fs []Font) []string {
 	return out
 }
 
-func TestCoverageFonts(t *testing.T) {
+func TestIndexFonts(t *testing.T) {
 	_, fonts := coverageFonts(t)
-	c := NewCoverage(fonts)
+	c := NewIndex(fonts, nil)
 	for _, tc := range []struct {
 		r    rune
 		want []string
@@ -67,11 +68,12 @@ func TestCoverageFonts(t *testing.T) {
 	}
 }
 
-func TestCoverageMatch(t *testing.T) {
+func TestIndexMatch(t *testing.T) {
 	dir, fonts := coverageFonts(t)
-	c := NewCoverage(fonts)
-	// A named family that has the character wins.
-	if f, ok := c.Match('ﬁ', []string{"Inter", "dejavu sans"}, 400, false); !ok || f.Family != "DejaVu Sans" {
+	c := NewIndex(fonts, nil)
+	// A named family that has the character wins; names compare as
+	// strings.EqualFold does (U+017F long s folds to s).
+	if f, ok := c.Match('ﬁ', []string{"Inter", "dejavu \u017Fans"}, 400, false); !ok || f.Family != "DejaVu Sans" {
 		t.Errorf("Match(ﬁ, Inter, DejaVu) = %s %v", f.Family, ok)
 	}
 	// Only the named families' cmaps are read when one has it.
@@ -92,14 +94,14 @@ func TestCoverageMatch(t *testing.T) {
 	}
 	// A font that disappears after Scan contains nothing.
 	os.Remove(filepath.Join(dir, "composite.ttf"))
-	if got := NewCoverage(fonts).Fonts('K'); len(got) != 0 {
+	if got := NewIndex(fonts, nil).Fonts('K'); len(got) != 0 {
 		t.Errorf("removed font still matched: %q", families(got))
 	}
 }
 
-func TestCoverageCacheBound(t *testing.T) {
+func TestIndexCacheBound(t *testing.T) {
 	_, fonts := coverageFonts(t)
-	c := NewCoverage(fonts)
+	c := NewIndex(fonts, nil)
 	for r := rune(0); r < maxCachedRunes+100; r++ {
 		c.Fonts(r)
 	}
@@ -111,9 +113,9 @@ func TestCoverageCacheBound(t *testing.T) {
 	}
 }
 
-func TestCoverageConcurrent(t *testing.T) {
+func TestIndexConcurrent(t *testing.T) {
 	_, fonts := coverageFonts(t)
-	c := NewCoverage(fonts)
+	c := NewIndex(fonts, nil)
 	var wg sync.WaitGroup
 	for g := range 8 {
 		wg.Add(1)
@@ -131,15 +133,32 @@ func TestCoverageConcurrent(t *testing.T) {
 	wg.Wait()
 }
 
-func BenchmarkCoverageMatch(b *testing.B) {
-	fonts := Scan()
-	if len(fonts) == 0 {
-		b.Skip("no system fonts")
-	}
-	c := NewCoverage(fonts)
+func BenchmarkIndexMatch(b *testing.B) {
+	_, fonts := coverageFonts(b)
+	c := NewIndex(fonts, nil)
 	c.Match(0x2603, Monospace(), 400, false) // read every cmap once
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		c.Match(0x2603, Monospace(), 400, false)
+	}
+}
+
+func TestFoldKey(t *testing.T) {
+	for _, p := range [][2]string{{"DejaVu Sans", "dejavu sans"}, {"\u017Fans", "SANS"}, {"K", "\u212A"}, {"\xff", "\xfe"}, {"Straße", "STRASSE"}, {"ı", "I"}} {
+		if got, want := foldKey(p[0]) == foldKey(p[1]), strings.EqualFold(p[0], p[1]); got != want {
+			t.Errorf("foldKey(%q) == foldKey(%q): %v, EqualFold %v", p[0], p[1], got, want)
+		}
+	}
+}
+
+// TestIndexMaxCmapGroups checks that a font past the limit contains
+// nothing while the others still answer.
+func TestIndexMaxCmapGroups(t *testing.T) {
+	_, fonts := coverageFonts(t)
+	if n := len(NewIndex(fonts, &IndexOptions{MaxCmapGroups: 1}).Fonts('A')); n != 0 {
+		t.Errorf("limit 1: Fonts('A') gives %d fonts, want 0 (each test font has several ranges)", n)
+	}
+	if n := len(NewIndex(fonts, &IndexOptions{MaxCmapGroups: -1}).Fonts('A')); n != 6 {
+		t.Errorf("no limit: Fonts('A') gives %d fonts, want 6", n)
 	}
 }

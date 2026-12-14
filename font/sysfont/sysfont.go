@@ -1,7 +1,7 @@
 // Package sysfont finds the fonts installed on the system: it scans the
 // platform's font directories, reads each font's names and style without
 // loading its glyphs, and matches requests by family, weight and slant.
-// Coverage finds the fonts that contain a character, for fallback.
+// Index finds the fonts that contain a character, for fallback.
 //
 // It does not read fontconfig configuration; it looks in the directories
 // fontconfig and macOS use by default.

@@ -272,7 +272,7 @@ FormatRangeToParts is FormatRange returning typed parts.
 func (f *Formatter) FormatString(s string) (string, error)
 ```
 
-FormatString formats a decimal string exactly \("123.4500000000000001", "\-1e30", "Infinity", "0x1F"\), as Intl.NumberFormat does for strings. Values beyond the float64 range, decimal or 0x/0o/0b, format as infinity. A string that is not a number gives an error.
+FormatString formats a decimal string exactly \("123.4500000000000001", "\-1e30", "Infinity", "0x1F"\), as Intl.NumberFormat does for strings. Values beyond the float64 range, decimal or 0x/0o/0b, format as infinity, and a zero with any exponent as zero. A nonzero value below 1e\-100000 formats as the rounding gives it when the Formatter rounds to fraction digits in standard or compact notation, and is an error otherwise, as its exact output could be that many digits long. A string that is not a number gives an error.
 
 <a name="Formatter.FormatStringToParts"></a>
 ### func \(\*Formatter\) FormatStringToParts

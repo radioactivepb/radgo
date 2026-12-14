@@ -65,8 +65,8 @@
 //
 //   - Platform: linux/amd64 and linux/386, with glibc 2.34 or later (the
 //     first release with dlopen in libc.so.6). Tested on glibc 2.39
-//     (Ubuntu 24.04). CI's ffi-live job is meant to add Debian bookworm
-//     (2.36), but it has not run yet, so bookworm is untested. Not
+//     (Ubuntu 24.04). CI's ffi-live job also runs the EGL/GLES and Vulkan
+//     tests on Debian bookworm (glibc 2.36, Mesa 22.3). Not
 //     musl, and no other architecture yet (linux/arm64 is
 //     radlib-go#120). On every other system sys/ffi and this package are
 //     empty, so code that calls ffi.Open needs its own build tags.

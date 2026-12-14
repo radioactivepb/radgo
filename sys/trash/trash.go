@@ -2,7 +2,7 @@
 // on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user
 // can restore them, instead of deleting them with os.Remove.
 //
-//	if err := trash.Move("/home/me/old-report.pdf"); err != nil {
+//	if err := trash.Move(ctx, "/home/me/old-report.pdf"); err != nil {
 //		if errors.Is(err, trash.ErrNoTrash) {
 //			// This drive has no trash: ask before deleting for good.
 //		}
@@ -74,6 +74,7 @@
 package trash
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -100,10 +101,22 @@ var (
 // says why. An item that does not exist gives an error matching
 // fs.ErrNotExist; a drive without a trash gives ErrNoTrash.
 //
+// ctx bounds the wait for another process: the portal call in a Flatpak
+// or Snap sandbox, which may start the portal service and so take a
+// while. Without a deadline in ctx that call gets a 2-minute limit. If
+// ctx is already done, Move returns its error and does nothing. The
+// local rename on Linux and the BSDs and the shell calls on Windows and
+// macOS cannot be interrupted once started, so ctx is checked before
+// them (on Windows also before the shell is asked to run the operation);
+// an item is never left half moved.
+//
 // Move is safe for concurrent use. On Windows it may take a while for a
 // large folder and should not run on a goroutine that runs a window's
 // message loop.
-func Move(path string) error {
+func Move(ctx context.Context, path string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("trash: %w", err)
+	}
 	if path == "" {
 		return errors.New("trash: empty path")
 	}
@@ -117,7 +130,7 @@ func Move(path string) error {
 	if _, err := os.Lstat(abs); err != nil {
 		return fmt.Errorf("trash: %w", err)
 	}
-	if err := move(abs); err != nil {
+	if err := move(ctx, abs); err != nil {
 		return err
 	}
 	return nil

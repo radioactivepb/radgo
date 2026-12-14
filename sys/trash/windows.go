@@ -3,6 +3,7 @@
 package trash
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"sync"
@@ -139,7 +140,10 @@ func hrError(abs, what string, hr uintptr) error {
 	return fmt.Errorf("trash: %s: %s: HRESULT 0x%08X", abs, what, h)
 }
 
-func move(abs string) error {
+func move(ctx context.Context, abs string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("trash: %w", err)
+	}
 	path, err := syscall.UTF16PtrFromString(abs)
 	if err != nil {
 		return fmt.Errorf("trash: %s: %w", abs, err)
@@ -187,6 +191,9 @@ func move(abs string) error {
 	sinkSt.refused, sinkSt.hr = false, 0
 	if hr := comCall(op, mDeleteItem, item, uintptr(unsafe.Pointer(&sinkObj))); int32(hr) < 0 {
 		return hrError(abs, "DeleteItem", hr)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("trash: %s: %w", abs, err)
 	}
 	hr := comCall(op, mPerformOperations)
 	if sinkSt.refused {

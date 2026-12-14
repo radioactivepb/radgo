@@ -1,6 +1,7 @@
 package trash_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func ExampleMove() {
-	err := trash.Move("old-report.pdf")
+	err := trash.Move(context.Background(), "old-report.pdf")
 	if errors.Is(err, trash.ErrNoTrash) {
 		// The drive has no trash. Ask the user before deleting for good.
 		fmt.Println("delete old-report.pdf for good?")

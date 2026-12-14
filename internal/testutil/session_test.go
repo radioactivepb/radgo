@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
 
@@ -191,7 +191,7 @@ var radlibDesktop = []string{
 func TestDesktopTestsIsolated(t *testing.T) {
 	root := moduleRoot(t)
 	const mod = "git.radon.win/radon/radui-go/v2/"
-	const radlib = "git.radon.win/radon/radlib-go/"
+	const radlib = "git.radon.win/radon/radlib-go/v2/"
 	type pkg struct {
 		imports   []string // module packages, as directories relative to root
 		tImports  []string // the same, imported by the tests

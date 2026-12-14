@@ -8,8 +8,8 @@ import (
 	"sort"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/font/sysfont"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sysfont"
 )
 
 // testCatalog is a Catalog of the fonts in a temporary directory holding

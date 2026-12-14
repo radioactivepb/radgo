@@ -11,7 +11,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/win32"
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
 

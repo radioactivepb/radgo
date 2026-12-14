@@ -15,9 +15,9 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/app/build"
-	"git.radon.win/radon/radlib-go/app/pack"
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/app/build"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 
 	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
 )

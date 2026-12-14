@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 // evdev key codes (X keycode minus 8) of the US letters.

@@ -13,3 +13,4 @@
 #   go run ./internal/apicompat -dir ../radui-go -only-breaks
 # It must report 0 failing before a release is tagged.
 widget: Tree.Label: field removed (use Tree.RowLabel for node names; Tree.Label is now Base.Label, the tree's accessible name, settable with SetLabel) — v2.0.0 — the deprecated func(N) string field hid Base.Label, so tree.Label = "Feeds" did not compile (issue #97)
+.: -: now requires git.radon.win/radon/radlib-go/v2 instead of radlib-go v1; the radlib types in the API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are radlib-go/v2 types, so apps import radlib-go/v2 beside radui-go/v2 — v2.0.0 — two radlib copies in one app would have types that do not match (#119)

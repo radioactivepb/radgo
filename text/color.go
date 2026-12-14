@@ -7,8 +7,8 @@ import (
 	"image/png"
 	"math"
 
-	fontcolor "git.radon.win/radon/radlib-go/font/color"
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
 

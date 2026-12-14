@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/unicode/bidi"
+	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
 

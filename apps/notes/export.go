@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radlib-go/text/highlight/themes"
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/icon"
 	"git.radon.win/radon/radui-go/v2/widget/pdfexport"

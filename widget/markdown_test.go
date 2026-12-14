@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 	"git.radon.win/radon/radui-go/v2/text"
 )
 
@@ -214,7 +214,10 @@ func TestMarkdownMergeLinear(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := strings.Repeat(tc.unit, n)
-			doc := markdown.Parse([]byte(src), nil)
+			// No node limit: 200000 links are 400000+ nodes, past
+			// radlib's DefaultMaxNodes (#209), which would cut the
+			// paragraph; this test is about the merge, not the parser.
+			doc := markdown.Parse([]byte(src), &markdown.Options{MaxNodes: -1})
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			bs := MarkdownBlocks(doc)

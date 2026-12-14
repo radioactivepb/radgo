@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 // blocksString describes blocks compactly for comparing in tests.

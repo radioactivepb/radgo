@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/portal"
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
 

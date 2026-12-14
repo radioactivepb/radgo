@@ -7,8 +7,8 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radlib-go/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/text/highlight/themes"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/icon"

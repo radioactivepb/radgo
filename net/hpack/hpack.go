@@ -2,6 +2,14 @@
 // plus the prefixed-integer and Huffman primitives that QPACK (RFC 9204)
 // shares with it.
 //
+// # Quick start
+//
+//	enc := hpack.NewEncoder()
+//	block := enc.AppendField(nil, hpack.HeaderField{Name: ":method", Value: "GET"}, false)
+//	dec := hpack.NewDecoder(4096)
+//	fields, err := dec.Decode(block)
+//	fmt.Println(fields) // [{:method GET}]
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

@@ -1,6 +1,16 @@
 // Package dnsmsg builds DNS queries and parses answers in the RFC 1035
 // wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484).
 //
+// # Quick start
+//
+//	q, err := dnsmsg.Query(0x1234, "example.com", dnsmsg.TypeA)
+//	if err != nil {
+//		panic(err)
+//	}
+//	// send q over DoH (RFC 8484) or UDP, then parse the reply:
+//	m, err := dnsmsg.Parse(reply)
+//	fmt.Println(m.Addresses("example.com"))
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

@@ -12,6 +12,17 @@
 // Use Open instead of (*zip.File).Open so that encrypted entries and LZMA
 // streams without an end marker work.
 //
+// # Quick start
+//
+//	zipx.RegisterDecompressors()
+//	r, _ := zip.OpenReader("backup.zip")
+//	defer r.Close()
+//	rc, err := zipx.Open(r.File[0], "password")
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	io.Copy(os.Stdout, rc)
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

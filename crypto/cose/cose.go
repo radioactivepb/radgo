@@ -7,6 +7,17 @@
 // attestations). ES256K and Ed448 are not supported: the standard library
 // has neither curve.
 //
+// # Quick start
+//
+//	msg, err := cose.SignSign1(priv, cose.ES256, payload, nil, nil, nil)
+//	if err != nil {
+//		return err
+//	}
+//	s, err := cose.ParseSign1(msg)
+//	if err == nil {
+//		err = s.Verify(key, nil) // key is a *cose.Key for the signer
+//	}
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

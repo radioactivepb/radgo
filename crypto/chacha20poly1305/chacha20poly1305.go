@@ -1,6 +1,15 @@
 // Package chacha20poly1305 implements the ChaCha20 stream cipher and the
 // ChaCha20-Poly1305 AEAD (RFC 8439) using only the Go standard library.
 //
+// # Quick start
+//
+//	aead, err := chacha20poly1305.New(key) // key is KeySize bytes
+//	if err != nil {
+//		return err
+//	}
+//	sealed := aead.Seal(nil, nonce, plaintext, ad) // never reuse a nonce
+//	plain, err := aead.Open(nil, nonce, sealed, ad)
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

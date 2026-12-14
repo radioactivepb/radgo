@@ -3,6 +3,14 @@
 // CHALLENGE, using NTLMv2 when the server negotiates extended session
 // security (as curl does) and NTLMv1 otherwise.
 //
+// # Quick start
+//
+//	neg := ntlm.Negotiate()                   // NEGOTIATE, sent first
+//	ch, err := ntlm.ParseChallenge(serverMsg) // CHALLENGE from the server
+//	auth := ntlm.Authenticate(ch, ntlm.Credentials{
+//		Domain: "CORP", User: "alice", Password: password,
+//	})
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

@@ -2,6 +2,14 @@
 // processor, and implements forgiving-base64 (the Infra Standard's
 // base64 used by data: URLs and atob).
 //
+// # Quick start
+//
+//	d, err := dataurl.Parse("data:text/plain;base64,aGk=")
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(d.MIMEType, string(d.Body)) // text/plain hi
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

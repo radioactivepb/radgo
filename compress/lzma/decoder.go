@@ -7,6 +7,14 @@
 // the stream declares, so a header that claims a huge dictionary costs
 // nothing until that much data has been produced.
 //
+// # Quick start
+//
+//	r, err := lzma.NewReader(f) // a .lzma file
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	io.Copy(dst, r)
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

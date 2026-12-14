@@ -444,8 +444,8 @@ func (r *Release) reverify() error {
 // A directory is moved aside, replaced, and the old one removed.
 //
 // On Windows, which refuses to replace a running executable but lets it
-// be renamed, a file is moved aside first (to a hidden ".<name>.old-..."
-// next to it), then the new one moved in; if that fails the old one is
+// be renamed, a file is moved aside first (to ".<name>.old-..."
+// next to it; the leading dot hides it on Unix, but Windows shows it), then the new one moved in; if that fails the old one is
 // moved back. The aside file cannot be removed while the old program
 // runs, so the next Download or Apply for the same target removes it.
 //

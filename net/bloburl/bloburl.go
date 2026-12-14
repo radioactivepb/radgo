@@ -3,6 +3,16 @@
 // them, and revokes them. A browser keeps one Store per agent cluster;
 // other programs can use it to hand out opaque, revocable URLs.
 //
+// # Quick start
+//
+//	var s bloburl.Store
+//	u := s.Create("https://example.com", &bloburl.Bytes{Data: []byte("hi"), MIMEType: "text/plain"})
+//	e, err := s.Resolve(u)
+//	if err == nil {
+//		fmt.Println(e.Blob.Type()) // text/plain
+//	}
+//	s.Revoke(u, "https://example.com")
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

@@ -361,3 +361,50 @@ func BenchmarkNav(b *testing.B) {
 		}
 	})
 }
+
+// TestColumnLongCluster checks Column and OffsetAtColumn where grapheme
+// clusters run over many chunks (a cluster of hundreds of combining
+// marks), the case where clusters carries text from chunk to chunk.
+func TestColumnLongCluster(t *testing.T) {
+	defer func(m int) { maxPiece = m }(maxPiece)
+	maxPiece = 5
+	acute := string(rune(0x301))
+	lines := []string{"ab" + strings.Repeat(acute, 300) + "\tc" + string(rune(0x65e5)) + strings.Repeat(acute, 7) + "d" + acute + "e"}
+	r := rand.New(rand.NewPCG(3, 9))
+	for range 20 {
+		var sb strings.Builder
+		for sb.Len() < 200 {
+			sb.WriteString(navTokens[r.IntN(len(navTokens))])
+		}
+		lines = append(lines, sb.String())
+	}
+	for _, line := range lines {
+		b := New(nil)
+		// Small inserts make small pieces, cut inside runes.
+		for i := 0; i < len(line); i += 3 {
+			b.InsertString(b.Len(), line[i:min(i+3, len(line))])
+		}
+		s := b.Snapshot()
+		for off := 0; off <= s.Len(); off++ {
+			if got, want := s.Column(off, 4), refColumn(s, off, 4); got != want {
+				t.Fatalf("Column(%d) = %d, want %d in %q", off, got, want, line)
+			}
+		}
+		for col := 0; col < 200; col++ {
+			if got, want := s.OffsetAtColumn(0, col, 4), refOffsetAtColumn(s, 0, col, 4); got != want {
+				t.Fatalf("OffsetAtColumn(%d) = %d, want %d in %q", col, got, want, line)
+			}
+		}
+	}
+}
+
+// BenchmarkColumnLongCluster finds the column after a 1 MB grapheme
+// cluster; it took time quadratic in the cluster's length when each
+// chunk segmented the whole carried cluster again.
+func BenchmarkColumnLongCluster(b *testing.B) {
+	line := "a" + strings.Repeat(string(rune(0x301)), 1<<19)
+	s := NewString(line).Snapshot()
+	for i := 0; i < b.N; i++ {
+		s.Column(len(line), 4)
+	}
+}

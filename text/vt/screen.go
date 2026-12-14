@@ -12,6 +12,11 @@ import (
 // Rune, when it is a cluster (see IsCluster), and Link are ids in the
 // tables of the Screen the cell came from: read them with that Screen's
 // CellText, ClusterText and LinkURI. In another Screen they mean nothing.
+//
+// Ids are reclaimed once no cell of the Screen uses them, so a Cell copied
+// out by the caller may read as different text or another link after later
+// Writes: read ids only from cells the Screen still holds, or copy the text
+// out (see the package documentation).
 type Cell struct {
 	// Rune is the character, or a cluster id (see Screen.ClusterText).
 	Rune    rune

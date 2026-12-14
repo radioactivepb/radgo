@@ -93,6 +93,10 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   16,384; aliased or overlapping item data) has no deltas in shape/color; many-region rows are computed once and
   only rows that exist are remembered. An item variation store of 6 or 7 bytes is now ErrMalformed in sfnt (was
   a store with no items), as HarfBuzz's minimum size of 8.
+- #124 font/color (PR #166): `color.New(sf.Instance(...))` paints that instance as HarfBuzz does: PaintVar* formats,
+  VarColorStop and ClipBox format 2 take their deltas from COLR's item variation store (through its DeltaSetIndexMap).
+  No new API. Behaviour change: variable COLR v1 fonts at an instance no longer paint the default instance. Branch
+  takeover/166-color-variations.
 - #176 image/gfx (RadTerm radterm#16, PR #177): `RasterizeMaskClip(p, m, tol, clip)` and a reusable `Rasterizer`
   (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)

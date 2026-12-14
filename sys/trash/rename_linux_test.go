@@ -3,6 +3,7 @@
 package trash
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,7 +49,7 @@ func TestToTrashTakenName(t *testing.T) {
 	os.MkdirAll(filepath.Join(homeTrash, "files"), 0o700)
 	os.WriteFile(filepath.Join(homeTrash, "files", "x"), []byte("other"), 0o600)
 	os.WriteFile(filepath.Join(work, "x"), []byte("mine"), 0o644)
-	if err := Move(filepath.Join(work, "x")); err != nil {
+	if err := Move(context.Background(), filepath.Join(work, "x")); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(homeTrash, "files", "x")); string(b) != "other" {
@@ -76,7 +77,7 @@ func TestToTrashRace(t *testing.T) {
 		}
 	}
 	defer func() { testHookBeforeRename = nil }()
-	if err := Move(filepath.Join(work, "x")); err != nil {
+	if err := Move(context.Background(), filepath.Join(work, "x")); err != nil {
 		t.Fatal(err)
 	}
 	files := filepath.Join(homeTrash, "files")

@@ -24,7 +24,8 @@ const (
 	oPath = 0x200000
 
 	// portalTimeout bounds the whole portal exchange, including D-Bus
-	// activation of the portal service.
+	// activation of the portal service, when the caller's context has no
+	// deadline.
 	portalTimeout = 2 * time.Minute
 )
 
@@ -40,9 +41,12 @@ func sandboxed() bool {
 
 // movePortal trashes abs through the org.freedesktop.portal.Trash
 // portal on the session bus.
-func movePortal(abs string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), portalTimeout)
-	defer cancel()
+func movePortal(ctx context.Context, abs string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, portalTimeout)
+		defer cancel()
+	}
 	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
 		return fmt.Errorf("trash: %s: %w (portal: %v)", abs, ErrNoTrash, err)

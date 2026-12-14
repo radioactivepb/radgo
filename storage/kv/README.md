@@ -34,7 +34,7 @@ err = db.View(func(tx *kv.Tx) error {
 
 ### How it works
 
-The file is an array of pages \(4096 bytes by default\). Buckets are copy\-on\-write B\+trees: a write never changes a page that a committed version of the database uses, it writes new pages and, at commit, switches to them by writing one of two meta pages. Each meta page and each other page carries a CRC\-32C, so a torn or lost write is detected. A commit writes the new pages, syncs the file, writes the meta page \(the one the previous commit did not use\), and syncs again. A crash at any point leaves the previous meta page, and with it the previous version of the database, intact; the newer meta page wins only if it is complete and its checksum is right.
+The file is an array of pages \(4096 bytes by default\). Buckets are copy\-on\-write B\+trees: a write never changes a page that a committed version of the database uses, it writes new pages and, at commit, switches to them by writing one of two meta pages. Each meta page and each other page carries a CRC\-32C, so a torn or lost write is detected. A commit writes the new pages, syncs the file, writes the meta page \(the one the previous commit did not use\), and syncs again. A crash at any point leaves the previous meta page, and with it the previous version of the database, intact; the newer meta page wins only if it is complete and its checksum is right. If the meta page write or the sync after it fails, the commit may or may not be on disk, so the DB refuses further writes until it is closed and opened again \(see Tx.Commit\).
 
 Pages freed by a commit are reused after no read transaction can still see them, and the list of free pages is itself kept in the file. A read transaction that stays open for long keeps old pages from being reused, so the file grows while it is.
 
@@ -380,7 +380,7 @@ true
 func (db *DB) Begin(writable bool) (*Tx, error)
 ```
 
-Begin starts a transaction. A write transaction waits for the previous one to finish. Close it with Commit or Rollback.
+Begin starts a transaction. A write transaction waits for the previous one to finish. Close it with Commit or Rollback. After a commit failed at its meta page \(see Commit\), Begin\(true\) returns that commit's error until the database is reopened.
 
 <a name="DB.Check"></a>
 ### func \(\*DB\) Check
@@ -474,7 +474,7 @@ Buckets lists the bucket names in order.
 func (tx *Tx) Commit() (err error)
 ```
 
-Commit makes the transaction's changes durable and visible to transactions that begin afterwards. On error the transaction is rolled back and the database is as it was.
+Commit makes the transaction's changes durable and visible to transactions that begin afterwards. On error the transaction is rolled back and the database is as it was, with one exception: if writing the meta page or the sync after it fails, the commit may or may not be on disk \(a failed fsync does not take back the write\). The DB then refuses further write transactions: Begin\(true\), Update and Commit return an error that wraps the original one, and the caller must Close and Open the database again, which reads whichever version the file holds. Read transactions still work and see the database as before the commit.
 
 <a name="Tx.CreateBucket"></a>
 ### func \(\*Tx\) CreateBucket

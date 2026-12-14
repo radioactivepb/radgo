@@ -65,6 +65,9 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   of one document. Past it Parse keeps the rest as plain text (a block cut: one final paragraph; an inline cut: the
   rest of the block); Parse has no error result. Hostile input at the default: about 200 MB, was 350-500 B per input
   byte. Also: GFM `www.` autolinks were quadratic in a text of many of them. Branch fix/209-markdown-node-budget.
+- sys/fileop (PR #133, Experimental): new package. File-manager `Copy`, `Move`, `Remove` with progress, cancellation,
+  conflict `Resolution`s and a cross-device copy-and-delete fallback; built to avoid data loss (temp file + rename,
+  replaced items set aside until the new one is complete, Move removes sources last). Branch takeover/133-fileop.
 - #210 doc/markdown: runs of blank lines in deeply nested lists and footnote definitions parse in linear time (64 KB
   took about 24 s, now about 10 ms): as in cmark, a blank line after another stops at the first list it reaches. No
   API or output change; no depth cap needed. Branch fix/210-markdown-nested-lists.

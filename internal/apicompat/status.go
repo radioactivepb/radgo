@@ -13,7 +13,7 @@ import (
 
 // Package status (API.md, "Stability and experimental packages"; radlib
 // #97): every public library package says in its package doc whether it is
-// inside the v1 compatibility promise. The status line is a line of the
+// inside the v2 compatibility promise. The status line is a line of the
 // package doc that starts, after leading spaces, with "Stable:" or
 // "Experimental:", by convention under a "# Status" heading.
 

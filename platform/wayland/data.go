@@ -193,12 +193,13 @@ func (d *DataDevice) SetSelection(source *DataSource, serial uint32) error {
 	return d.Send(1, func(e *Encoder) { e.Uint(id(source)); e.Uint(serial) })
 }
 
-// Release destroys the device (v2+).
+// Release destroys the device (v2+); events still on their way are
+// dropped.
 func (d *DataDevice) Release() error {
 	if d.ver < 2 {
 		return nil
 	}
-	return d.Send(2, nil)
+	return d.destroy(2)
 }
 
 // DataOffer is wl_data_offer: data another client (or this one) offers.

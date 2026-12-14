@@ -297,10 +297,22 @@ func TestFilePathLocalOnly(t *testing.T) {
 			}
 		}
 	}
-	// The exported function: nil and zero options act as FilePath. On
-	// Linux and macOS FilePath refuses the remote host too, so these only
-	// tell LocalOnly from the default on Windows; the filePath table above
-	// covers the logic on every system.
+	// The option wiring, on every host: nil and zero options allow a UNC
+	// path on Windows as FilePath does, LocalOnly refuses it.
+	for _, o := range []*PathOptions{nil, {}} {
+		if p, err := filePathWith("file://server/share/x", true, o); err != nil || p != `\\server\share\x` {
+			t.Errorf("filePathWith(windows, %v) = %q, %v; want the UNC path", o, p, err)
+		}
+		if p, err := filePathWith("file://server/share/x", false, o); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePathWith(unix, %v) = %q, %v; want ErrNotFile", o, p, err)
+		}
+	}
+	for _, win := range []bool{true, false} {
+		if p, err := filePathWith("file://server/share/x", win, &PathOptions{LocalOnly: true}); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePathWith(win %v, LocalOnly) = %q, %v; want ErrNotFile", win, p, err)
+		}
+	}
+	// The exported function agrees with FilePath for nil and zero options.
 	for _, o := range []*PathOptions{nil, {}} {
 		a, errA := FilePath("file://server/share/x")
 		b, errB := FilePathWith("file://server/share/x", o)

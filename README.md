@@ -363,6 +363,16 @@ list.Reorderable = true
 list.OnMove = func(rows []int, to int) { widget.MoveRows(items, rows, to) }
 ```
 
+A `TabBar` with `Reorderable` set lets the user drag tabs (a short press
+is still a click; the bar scrolls near its ends and Escape cancels), or
+move the selected tab with Ctrl+Shift+Page Up and Page Down. The bar
+reorders its own tabs and keeps the selection, then calls `OnReorder`:
+
+```go
+tabs.Reorderable = true
+tabs.OnReorder = func(from, to int) { docs = slices.Insert(slices.Delete(docs, from, from+1), to, docs[from]) }
+```
+
 Toolbars, status bars, search fields, toasts and expanders cover the
 rest of a typical app window. `NewIconButton` makes a flat, square
 button whose label becomes its tooltip and accessible name; `Toolbar`

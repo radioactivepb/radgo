@@ -10,7 +10,7 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 4. Josh folded the planned v1.1.1 into v1.2.0 (2026-12-14, 1:05 AM CT): no v1.1.1 release or tag; its items moved to v1.2.0.
 5. 2.0 milestones for API changes are set up; the sample app step is open.
 
-**Current status (2026-12-14):** radlib main 69aed1f and radui main 4e538e1 are v1.2.0 content complete, waiting on Josh's
+**Current status (2026-12-14):** radlib main 4ede687 and radui main 15feb36 are v1.2.0 content complete, waiting on Josh's
 smoke tests (`testing/v1.2.0-smoke-tests.md`), then release gates and tags (radlib v1.2.0 first, then radui re-pins to it
 and tags v1.2.0). Feature freeze is on (only v1.2.0, 2.0 and bug fixes). 2.0: radlib v2 d645313, radui v2 2f4126a; the
 locked API breaks are done; fold-ins (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt)
@@ -53,6 +53,9 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 
 ## v1.2.0 (milestone v1.2.0)
 
+- #201 archive/sevenzip: the PPMd option check in NewWriter resolves options through new `internal/ppmdopt` instead of building a full ppmd.Writer (no allocation; error texts and `ppmd.ErrProps` unchanged). Branch fix/201-sevenzip-ppmd-check.
+- #98 docs accuracy pass (net/* WebRTC packages, text/fuzzy, image/svg, compress/bsdiff); doc only. Branch docs/v1.2-sweep.
+- #202 tests: remaining context.WithTimeout bounds go through testutil.ScaleMax. #54 tests: table tests for nine low-coverage packages. Test only.
 - bughunt-v2 T1 image/sixel: the column advance is clamped past maxSide, so repeated huge `!n` counts no longer overflow int and panic on 32-bit (GOARCH=386). Branch fix/sixel-386.
 - bughunt-v2 T4 image/sixel: HLS lightness and saturation are clamped to 0..100 before conversion (no out-of-range float to uint8). Branch fix/sixel-386.
 - bughunt-v2 V5 text/atom: NewTable doc now states that a duplicate name keeps its own atom number (Lookup returns the first). Doc only. Branch fix/sixel-386.

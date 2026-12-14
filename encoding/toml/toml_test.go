@@ -294,3 +294,56 @@ func TestDeepNesting(t *testing.T) {
 		t.Errorf("long dotted keys took %v", d)
 	}
 }
+
+// TestFloatOutOfRange checks #117: a finite float literal past float64's
+// range is a ParseError, not ±Inf; underflow rounds to zero.
+func TestFloatOutOfRange(t *testing.T) {
+	for _, src := range []string{
+		"f = 1e400",
+		"f = -1e400",
+		"f = +1e400",
+		"f = 1.7976931348623159e308",
+		"f = 1_000e306",
+		"a = [1.0, 2e999]",
+		"t = { f = 1e400 }",
+	} {
+		var m map[string]any
+		err := Unmarshal([]byte(src), &m)
+		var pe *ParseError
+		if !errors.As(err, &pe) {
+			t.Errorf("%q: err = %v, want ParseError", src, err)
+			continue
+		}
+		if !strings.Contains(pe.Error(), "float out of range") {
+			t.Errorf("%q: err = %v", src, err)
+		}
+	}
+	var pe *ParseError
+	err := Unmarshal([]byte("ok = 1\nf = -1e400\n"), new(map[string]any))
+	if !errors.As(err, &pe) || pe.Line != 2 || pe.Column != 5 {
+		t.Errorf("position: %v", err)
+	}
+	for src, want := range map[string]float64{
+		"f = 1.7976931348623157e308":  math.MaxFloat64,
+		"f = -1.7976931348623157e308": -math.MaxFloat64,
+		"f = 1e-400":                  0,
+		"f = 5e-324":                  math.SmallestNonzeroFloat64,
+	} {
+		var m map[string]any
+		if err := Unmarshal([]byte(src), &m); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if m["f"] != want {
+			t.Errorf("%q = %v, want %v", src, m["f"], want)
+		}
+	}
+	for _, src := range []string{"f = inf", "f = -inf", "f = +inf"} {
+		var m map[string]any
+		if err := Unmarshal([]byte(src), &m); err != nil {
+			t.Errorf("%q: %v", src, err)
+		} else if f, _ := m["f"].(float64); !math.IsInf(f, 0) {
+			t.Errorf("%q = %v", src, m["f"])
+		}
+	}
+}

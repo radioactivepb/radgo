@@ -5,6 +5,11 @@
 // encoding/json. Offset date-times are time.Time; local date-times, dates
 // and times are LocalDateTime, LocalDate and LocalTime.
 //
+// Decoder.DecodeMetadata also reports the keys a document defines, with
+// their lines and columns, and which of them matched no field, so a
+// program can warn about unknown keys in a config file and keep going.
+// A *DecodeError gives the line and column of the value that did not fit.
+//
 // The decoder accepts TOML 1.1 by default; Decoder.SetVersion(V1_0) makes
 // it reject the 1.1 additions. The encoder writes output that is valid in
 // both versions. The parser passes every test of toml-lang/toml-test for

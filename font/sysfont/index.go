@@ -1,0 +1,185 @@
+package sysfont
+
+import (
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+)
+
+// maxCachedRunes bounds how many characters' answers an Index keeps.
+// Past it the answers are dropped and rebuilt as they are asked for.
+const maxCachedRunes = 1 << 14
+
+// IndexOptions configures NewIndex. A nil *IndexOptions or a zero field
+// means the documented default.
+type IndexOptions struct {
+	// MaxCmapGroups bounds each font's character map, as
+	// sfnt.ReadCoverage's maxGroups does: 0 means
+	// sfnt.DefaultMaxCmapGroups (65,536), negative means no limit. A font
+	// past it is treated as malformed and contains nothing. With the
+	// default, one font's character set takes at most 512 KiB.
+	MaxCmapGroups int
+}
+
+// Index finds which installed fonts contain a character, for picking a
+// fallback font when the chosen one lacks it (as fontconfig's
+// `fc-match :charset=...` does).
+//
+// A font contains a character when its cmap maps it to a glyph other
+// than glyph 0 (sfnt.Font.Coverage). An Index reads each font's cmap the
+// first time a query needs it (sfnt.ReadCoverage: the table directory,
+// maxp and cmap only) and keeps it as an sfnt.RangeSet, and it remembers
+// the answers for up to 16,384 recently asked characters (each answer
+// holds up to 4 bytes per font that contains the character, so the cache
+// grows with the number of fonts; real text stays far below the worst
+// case). A font that cannot be read again, or whose cmap is malformed or
+// past IndexOptions.MaxCmapGroups, contains nothing. Fonts changed on
+// disk after NewIndex are not noticed; make a new Index after a new Scan.
+//
+// Cost: the first Fonts call, or a Match that has to look past the
+// families it is given, reads the cmap of every font, about as costly as
+// Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a
+// warm disk cache; more on a cold disk or a network home directory).
+// Later queries for a character not yet cached cost well under a
+// millisecond, cached ones a map lookup. An Index holds its lock while it
+// reads, so other callers wait: an application that queries on its
+// render path should make the first call off that path, for example
+// `go idx.Fonts(' ')` at startup.
+//
+// An Index is safe for concurrent use.
+type Index struct {
+	fonts     []Font
+	byFamily  map[string][]int // folded family to indices in fonts
+	maxGroups int
+
+	mu     sync.Mutex
+	sets   []sfnt.RangeSet // per font; nil until read (or empty)
+	read   []bool
+	byRune map[rune][]int32 // indices of the fonts containing a rune
+}
+
+// NewIndex returns an Index over fonts, usually from Scan. It reads no
+// files. The slice must not be changed while the Index is used. opts
+// may be nil.
+func NewIndex(fonts []Font, opts *IndexOptions) *Index {
+	x := &Index{
+		fonts:    fonts,
+		byFamily: map[string][]int{},
+		sets:     make([]sfnt.RangeSet, len(fonts)),
+		read:     make([]bool, len(fonts)),
+		byRune:   map[rune][]int32{},
+	}
+	if opts != nil {
+		x.maxGroups = opts.MaxCmapGroups
+	}
+	for i, f := range fonts {
+		k := foldKey(f.Family)
+		x.byFamily[k] = append(x.byFamily[k], i)
+	}
+	return x
+}
+
+// foldKey maps s to a key that is equal for two strings exactly when
+// strings.EqualFold reports them equal (the package-level Match's
+// comparison): each rune becomes the smallest rune of its simple case
+// folding orbit.
+func foldKey(s string) string {
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		b = utf8.AppendRune(b, m)
+	}
+	return string(b)
+}
+
+// set returns font i's coverage, reading it the first time. x.mu is held.
+func (x *Index) set(i int) sfnt.RangeSet {
+	if !x.read[i] {
+		x.sets[i] = readCoverage(x.fonts[i], x.maxGroups)
+		x.read[i] = true
+	}
+	return x.sets[i]
+}
+
+func readCoverage(f Font, maxGroups int) sfnt.RangeSet {
+	fh, err := openFont(f.Path)
+	if err != nil {
+		return nil
+	}
+	defer fh.Close()
+	if fi, err := fh.Stat(); err != nil || fi.IsDir() || !readable(fi.Mode()) {
+		return nil
+	}
+	rs, err := sfnt.ReadCoverage(fh, f.Index, maxGroups)
+	if err != nil {
+		return nil
+	}
+	return rs
+}
+
+// covering returns the indices of the fonts that contain r. x.mu is held.
+func (x *Index) covering(r rune) []int32 {
+	if idx, ok := x.byRune[r]; ok {
+		return idx
+	}
+	idx := []int32{}
+	for i := range x.fonts {
+		if x.set(i).Contains(r) {
+			idx = append(idx, int32(i))
+		}
+	}
+	if len(x.byRune) >= maxCachedRunes {
+		clear(x.byRune)
+	}
+	x.byRune[r] = idx
+	return idx
+}
+
+// Fonts returns the fonts that contain r, in the order of the slice
+// given to NewIndex.
+func (x *Index) Fonts(r rune) []Font {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	idx := x.covering(r)
+	out := make([]Font, len(idx))
+	for k, i := range idx {
+		out[k] = x.fonts[i]
+	}
+	return out
+}
+
+// Match returns a font that contains r. It tries the families in order
+// first, comparing names as the package-level Match does, and then every
+// font; in each case it picks the face closest to weight and italic, as
+// Match does, and among equally close faces the first in the slice given
+// to NewIndex. Only the cmaps of the named families are read when one of
+// them contains r.
+func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	var cand []int
+	for _, fam := range families {
+		cand = cand[:0]
+		for _, i := range x.byFamily[foldKey(fam)] {
+			if x.set(i).Contains(r) {
+				cand = append(cand, i)
+			}
+		}
+		if i := closest(x.fonts, cand, weight, italic); i >= 0 {
+			return x.fonts[i], true
+		}
+	}
+	cand = cand[:0]
+	for _, i := range x.covering(r) {
+		cand = append(cand, int(i))
+	}
+	if i := closest(x.fonts, cand, weight, italic); i >= 0 {
+		return x.fonts[i], true
+	}
+	return Font{}, false
+}

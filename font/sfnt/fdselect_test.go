@@ -126,19 +126,19 @@ func TestInstanceSharesHVAR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.hvarVS == nil {
+	if f.vf == nil || f.vf.hvar == nil {
 		t.Fatal("HVAR not parsed")
 	}
 	for _, w := range []float64{100, 350, 900} {
 		in := f.Instance(map[string]float64{"wght": w})
-		if w != 100 && in.hvar != f.hvarVS {
-			t.Errorf("wght %v: instance parsed HVAR again", w)
+		if in.vf != f.vf {
+			t.Errorf("wght %v: instance parsed the variation tables again", w)
 		}
-		// The same instance with a freshly parsed store.
+		// The same instance with a freshly parsed HVAR.
 		ref := *in
-		if in.hvar != nil {
-			ref.hvar = f.hvarStore()
-		}
+		vf := *f.vf
+		vf.hvar = parseHVAR(f.tables[tag("HVAR")])
+		ref.vf = &vf
 		for g := 0; g < f.NumGlyphs(); g++ {
 			a, _ := in.GlyphAdvance(GlyphID(g))
 			r, _ := ref.GlyphAdvance(GlyphID(g))

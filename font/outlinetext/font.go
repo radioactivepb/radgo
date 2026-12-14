@@ -66,7 +66,7 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 		if err := f.LoadGlyph(gi, &o); err != nil {
 			return nil, err
 		}
-		adv, _ := f.GlyphAdvance(gi)
+		adv := f.AdvanceWidth(gi)
 		t := &template{r: string(r), adv: float64(adv) / upm}
 		cv := func(p sfnt.Point) drawing.Point {
 			return drawing.Point{X: float64(p.X) / upm, Y: float64(p.Y) / upm}
@@ -132,7 +132,7 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 			fc.capH = t.maxY
 		}
 	}
-	adv, _ := f.GlyphAdvance(f.GlyphIndex(' '))
+	adv := f.AdvanceWidth(f.GlyphIndex(' '))
 	fc.spaceAdv = float64(adv) / upm
 	if fc.capH == 0 {
 		fc.capH = 0.716

@@ -279,7 +279,7 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 
 | Package | What it does |
 |---|---|
-| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (CFF2 variable fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
+| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (variable TrueType and CFF2 fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
 | `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
 | `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
@@ -367,6 +367,7 @@ containers or into the codecs works the same for every format.
 | `sys/hotkey` | Linux/BSD, macOS | **Experimental.** Global shortcuts that work while another program has focus, written as "Ctrl+Alt+T": the GlobalShortcuts portal (the desktop may ask the user; `Bindings` says what was bound, `Configure` opens the settings), Carbon `RegisterEventHotKey` on macOS (events through `HandleEvent`). Press and release events. |
 | `sys/assoc` | Linux/BSD, macOS | URL schemes ("deep links") and file types: `RegisterContext` writes the desktop file, a shared-mime-info package for new extensions and the defaults in mimeapps.list (macOS: Launch Services); `Default`/`IsDefault` follow the mimeapps.list lookup order; `Open` opens a URL or file with its handler; `Targets` sorts launch arguments into URLs and files; `Receiver` collects macOS's get-URL and open-documents Apple events. |
 | `sys/autostart` | Linux/BSD, macOS | Start at login: XDG autostart entries (hiding system-wide ones per user), the Background portal in a sandbox, launchd agents on macOS. `Enable`, `Disable`, `Enabled`. |
+| `sys/fileop` | Linux, macOS, Windows | **Experimental.** File manager style `Copy`, `Move` and `Remove` of files and folder trees: totals counted first and progress per chunk (`OnProgress`), cancellation that removes the partly written file, a `Resolution` when the destination exists (replace or merge, keep both as "name (2).ext", skip, cancel, optionally for all), duplicates when copying into the same folder, rename with a copy-and-delete fallback across file systems that keeps symbolic links, refuses special files (`ErrNotMovable`) and removes sources only once everything is copied (`ErrSourceChanged` keeps an edited one), files written to a temporary name and renamed into place, a replaced item of another type kept until the new one is complete (inside a merge or under a remembered answer a type change keeps both instead, so nothing the user was not asked about is removed), and `UniqueName`. Tested on Linux; the Windows and macOS cross-device fallback is unchecked. |
 | `sys/power` | Linux, macOS | **Experimental.** Battery state (per battery and combined, charging state, time estimates; peripheral batteries skipped) from sysfs or IOKit, power saver mode, `Inhibit` idle or sleep (portal, org.freedesktop.ScreenSaver, logind with its descriptor; IOKit assertions), and `Watch` for sleeping, resumed (logind, or the wall clock jumping past the monotonic clock) and changed events. |
 | `sys/netmon` | Linux, macOS/BSD | **Experimental.** Network state: online, connectivity (local, limited, captive portal, full) and metered, with a `Changes` channel. NetworkMonitor portal or NetworkManager, else the routing table watched over netlink; on macOS and the BSDs the interfaces, watched over a routing socket. |
 | `sys/idle` | Linux/BSD, macOS | **Experimental.** Time since the user's last input and screen lock state (Mutter IdleMonitor, org.freedesktop.ScreenSaver, logind; IOKit HIDIdleTime and the window server on macOS), and `Watch(threshold)` for idle/back and lock/unlock events. |
@@ -1053,18 +1054,21 @@ package stops and returns an error instead.
 
 ## Known gaps
 
-- `font/sfnt`: font variations only for CFF2 fonts (`Font.Instance`: CFF2
-  outlines and HVAR advances); TrueType variable fonts (`gvar`) draw their
-  default instance, and MVAR metrics, side bearings and kerning do not
-  vary; a font that declares more than 64 axes is treated as not
-  variable. CFF2 fonts cannot be subset, so `doc/pdf` cannot embed them. WOFF
-  and WOFF2 are unwrapped with `font/woff`.
-- `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
-  variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
+- `font/sfnt`: `Font.Instance` varies TrueType (gvar) and CFF2 outlines,
+  advances (HVAR, or gvar phantom points), side bearings, MVAR metrics and
+  `Style`, but kerning, VVAR and `Subset` stay at the default instance; a
+  font that declares more than 64 axes is treated as not variable. CFF2
+  fonts cannot be subset, so `doc/pdf` cannot embed them, and `doc/pdf`'s
+  `AddFont` refuses an instance other than the default one
+  (`ErrUnsupported`). WOFF and WOFF2
+  are unwrapped with `font/woff`.
+- `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no unsafe-to-break
+  flags. Variable fonts shape at an instance (`NewFont(sf.Instance(...))`),
+  but vertical advances (VVAR) stay at the default instance and the draft
+  FeatureVariations 1.1 lookup records are not read. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
   Traditional Arabic) is missing.
-- `font/color`: no `SVG ` table, no font variations (variable COLR paints
-  use the default instance). Bitmaps are PNG only: uncompressed EBDT-style
+- `font/color`: no `SVG ` table. Bitmaps are PNG only: uncompressed EBDT-style
   CBDT formats and `sbix` JPEG or TIFF are found but not painted, as in
   HarfBuzz.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and

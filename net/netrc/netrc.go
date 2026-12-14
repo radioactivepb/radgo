@@ -9,8 +9,8 @@
 //
 // [Find] returns the first "machine" entry whose name equals the host
 // (ASCII case-insensitively), or else the "default" entry, as curl does.
-// [Lookup] does the same on a file, by default $NETRC, ~/.netrc or
-// ~/_netrc.
+// [Lookup] does the same on a file, by default $NETRC or
+// ~/.netrc (and ~/_netrc on Windows only).
 //
 //	e, ok, err := netrc.Lookup("example.com", nil)
 //	if err != nil {
@@ -47,6 +47,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -73,7 +74,8 @@ type Entry struct {
 type Options struct {
 	// Path is the file to read. Empty means the file named by the NETRC
 	// environment variable when it is set, otherwise .netrc in the user's
-	// home directory, or _netrc there when .netrc does not exist.
+	// home directory; on Windows only, _netrc there when .netrc does not
+	// exist.
 	Path string
 	// MaxSize is the largest file read, in bytes. Zero means
 	// DefaultMaxSize; negative means no limit.
@@ -100,7 +102,8 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 			return Entry{}, false, nil
 		}
 		path = filepath.Join(home, ".netrc")
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		// _netrc is a Windows name only, as in cmd/go and curl
+		if _, err := os.Stat(path); runtime.GOOS == "windows" && errors.Is(err, os.ErrNotExist) {
 			path = filepath.Join(home, "_netrc")
 		}
 	}
@@ -133,7 +136,7 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 
 // Find returns the entry for host in the contents of a .netrc file: the
 // first "machine" entry whose name equals host, ASCII case-insensitively,
-// or else the "default" entry. ok is false when neither exists. Find never
+// or else the "default" entry. An empty host matches no machine entry. ok is false when neither exists. Find never
 // fails; text it does not understand is skipped.
 func Find(data []byte, host string) (e Entry, ok bool) {
 	s := scanner{src: data}
@@ -152,7 +155,7 @@ func Find(data []byte, host string) (e Entry, ok bool) {
 				return e, true // the match is complete
 			}
 			cur = nil
-			if strings.EqualFold(name, host) {
+			if host != "" && strings.EqualFold(name, host) {
 				found = true
 				cur = &e
 			} else {

@@ -54,9 +54,19 @@ func ParseDateTime(s string, loc *time.Location) (time.Time, error) {
 	if utc {
 		loc = time.UTC
 	}
+	// RFC 5545 3.3.5 allows second 60 (a leap second); Go does not, so it
+	// reads as second 59 and the result is one second later, the way
+	// time.Date normalises it.
+	leap := body[13:] == "60"
+	if leap {
+		body = body[:13] + "59"
+	}
 	t, err := time.ParseInLocation("20060102T150405", body, loc)
 	if err != nil {
 		return time.Time{}, errors.New("ics: bad DATE-TIME " + quote(s))
+	}
+	if leap {
+		t = t.Add(time.Second)
 	}
 	return t, nil
 }
@@ -224,6 +234,10 @@ func ParseDuration(s string) (time.Duration, error) {
 			return 0, bad
 		}
 		if order <= last {
+			return 0, bad
+		}
+		// RFC 5545 dur-week stands alone: no days or time part with it.
+		if order == 0 && s[i+1:] != "" {
 			return 0, bad
 		}
 		last = order

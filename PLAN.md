@@ -49,6 +49,7 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 - encoding/ics (#213, branch v2-213-ics, Experimental): iCalendar (RFC 5545) reader and writer with limits for untrusted input; review fixes for quadratic unfolding, list-parameter memory and FormatDuration(MinInt64). Big review (reviews/bigreview-v2-radlib.md): TimeProperty writes time.Local and unnamed zones as UTC instead of TZID=Local.
 - sys/trash (#214, branch v2-214-trash, Experimental): `Move(ctx, path)` to the Trash or Recycle Bin, never deleting; freedesktop.org spec on Linux/BSD (renameat2 NOREPLACE), Trash portal inside Flatpak/Snap (fake portal only), IFileOperation on Windows and NSFileManager on macOS (both untested).
 - font/color (#178, branch v2-178-clipbox): `Font.ClipBox(g)` (additive).
+- review lows (branch v2-review-lows): storage/kv new `ErrNeedsReopen`, wrapped by the failed-commit error and later write errors; sys/trash errors from a ctx that ends during the portal call also satisfy `errors.Is(err, ctx.Err())`; encoding/ics accepts leap second 60 in DATE-TIME and rejects `P1W2D`/`P1WT1H`.
 - Release notes draft: `release/v2.0.0-notes.md`.
 
 ## v1.2.0 (milestone v1.2.0)

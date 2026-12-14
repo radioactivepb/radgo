@@ -52,6 +52,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"strconv"
 	"sync"
@@ -159,12 +160,14 @@ type Options struct {
 	DesktopEntry string
 	// Backend forces a backend; empty picks one (see the package doc).
 	Backend Backend
-	// CallTimeout bounds New's setup requests (each one
-	// separately) and Send, Withdraw and Capabilities when the context
-	// they were given has no deadline, so a call with
-	// context.Background() cannot hang on a stuck notification server.
-	// It never shortens or lengthens a deadline the caller set. Zero
-	// means DefaultCallTimeout (25 s); negative means no bound. (It is
+	// CallTimeout bounds Send, Withdraw and Capabilities, and each of
+	// New's setup requests, when the context they were given has no
+	// deadline, so a call with context.Background() cannot hang on a
+	// stuck notification server. It never shortens or lengthens a
+	// deadline the caller set. Zero means DefaultCallTimeout (25 s) for
+	// Send, Withdraw and Capabilities, and for New a
+	// 5 s bound on each backend attempt; negative
+	// means no bound. (It is
 	// not Notification.Timeout, which is how long a notification stays
 	// on screen.)
 	CallTimeout time.Duration
@@ -173,6 +176,23 @@ type Options struct {
 // DefaultCallTimeout is the bound a zero Options.CallTimeout (or nil
 // Options) gives: 25 seconds, the reply timeout libdbus and GDBus use.
 const DefaultCallTimeout = 25 * time.Second
+
+// defaultSetupTimeout is the bound on each backend attempt in New when
+// ctx has no deadline and Options.CallTimeout is zero: 5 seconds, what
+// 1.x used.
+const defaultSetupTimeout = 5 * time.Second
+
+// setupTimeout is defaultSetupTimeout; tests shorten it.
+var setupTimeout = defaultSetupTimeout
+
+// attempt returns ctx for one backend attempt in New: with its own
+// setupTimeout bound when ctx has no deadline and CallTimeout is zero.
+func attempt(ctx context.Context, o Options) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok || o.CallTimeout != 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, setupTimeout)
+}
 
 // Backend names a way of showing notifications.
 type Backend string
@@ -213,18 +233,34 @@ type Notifier struct {
 // New connects to the platform's notification service. A nil o means
 // all defaults. ctx bounds the connection and setup calls (not later
 // Send calls); cancel it or give it a deadline to stop a stuck
-// notification server from blocking New. When ctx has no deadline, each
-// setup request is bounded by o.CallTimeout (zero means
-// DefaultCallTimeout), as in keyring.Open; only a negative CallTimeout
-// and no deadline let a stuck server block New. The macOS backend does no
-// waiting I/O and ignores ctx.
+// notification server from blocking New.
+//
+// When ctx has no deadline and o.CallTimeout is zero, each backend
+// attempt (freedesktop, then the portal, or the other way round in a
+// sandbox) gets its own 5 seconds, as in 1.x, so a
+// stuck server delays the fallback by 5 seconds rather than 25. A
+// positive CallTimeout instead bounds each setup request; a negative one
+// and no deadline let a stuck server block New. A deadline on ctx covers
+// the whole of New, fallbacks included, and replaces these bounds.
+//
+// The session bus is dialled with ctx, so a ctx deadline also bounds the
+// dial; without one the dial stops after 2 seconds (dbus.SessionClient).
+// If ctx is canceled or expires, New returns an error wrapping ctx.Err()
+// (check it with errors.Is(err, context.Canceled)), not ErrUnavailable.
+// The macOS backend does no waiting I/O and ignores ctx.
 func New(ctx context.Context, o *Options) (*Notifier, error) {
 	if o == nil {
 		o = &Options{}
 	}
 	n := &Notifier{events: make(chan Event, 64), timeout: o.CallTimeout}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("notify: %w", err)
+	}
 	b, kind, err := open(ctx, *o, n.emit)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("notify: %w", cerr)
+		}
 		return nil, err
 	}
 	n.b, n.kind = b, kind

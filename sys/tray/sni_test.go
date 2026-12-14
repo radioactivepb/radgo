@@ -4,6 +4,7 @@ package tray
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"testing"
@@ -268,6 +269,8 @@ func TestNewCanceledContext(t *testing.T) {
 	if tr, err := New(ctx, &Options{ID: "x"}); err == nil {
 		tr.Close()
 		t.Error("New with a canceled context succeeded")
+	} else if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnavailable) {
+		t.Errorf("err %v, want context.Canceled and not ErrUnavailable", err)
 	}
 }
 

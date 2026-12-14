@@ -113,7 +113,7 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 	}
 	s.off = p
 	s.owner.accessChanged() // the children's bounds moved
-	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.copyArea(d), d) {
+	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.copyArea(), d) {
 		// The pixels move; the bars drawn over them do not.
 		wr := s.owner.WindowRect()
 		r.damage(s.vbarStrip(wr))
@@ -128,17 +128,19 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 }
 
 // copyArea returns the part of the owner whose pixels can be copied
-// for a move by d: area less the strip of a scroll bar the move would
-// carry across the content. The bars stay put and their strips are
-// repainted, but a bar copied up or sideways out of its strip would
-// leave a stripe in the content (#113).
-func (s *scrollState) copyArea(d gfx.Point) gfx.Rect {
+// for a scroll: area less the strip of every scroll bar that shows.
+// The bars stay put and their strips are repainted (setOffset damages
+// both), but a bar copied up or sideways out of its strip would leave a
+// stripe in the content (#113). The area does not depend on the move's
+// axis, so a vertical and a sideways scroll in one frame still merge
+// into one copy.
+func (s *scrollState) copyArea() gfx.Rect {
 	a := s.area()
 	b := s.owner.Bounds()
-	if _, _, ok := s.thumb(2); ok && d.Y != 0 {
+	if _, _, ok := s.thumb(2); ok {
 		a.H = max(0, min(a.Y+a.H, b.H-barWide-barGap)-a.Y)
 	}
-	if _, _, ok := s.thumb(1); ok && d.X != 0 {
+	if _, _, ok := s.thumb(1); ok {
 		v := s.vbarStrip(b)
 		if s.rtl() {
 			x1 := a.X + a.W

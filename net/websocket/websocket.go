@@ -613,8 +613,15 @@ func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) erro
 			defer c.readMu.Unlock()
 			defer close(done)
 			// The rest of a message the caller was reading comes first.
+			// Its reader then reports ErrClosed, not io.EOF: the caller did
+			// not get the whole message.
+			mr := c.reader
+			cut := mr != nil && !mr.done
 			if err := c.finishReaderLocked(); err != nil {
 				return
+			}
+			if cut {
+				mr.err = ErrClosed
 			}
 			for {
 				_, r, err := c.nextFrameMessage()

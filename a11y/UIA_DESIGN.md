@@ -1143,8 +1143,19 @@ radui's case for free-threaded:
   way.
 - COM threading needs the UI thread to be a COM single-threaded apartment
   (`CoInitializeEx`,
-  https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex),
-  which package window does not set up today.
+  https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex).
+  Package window now sets that up, for the file dialogs (#86): the
+  window's UI thread calls `CoInitializeEx` with
+  `COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE` when the backend
+  starts (`comInit` in `window/com_windows.go`, called from
+  `window/win32_windows.go`) and `CoUninitialize` when it closes. So the
+  UI thread is an STA for the window's lifetime, and the `UseComThreading`
+  fallback needs no apartment change in the hook. Holding an STA does
+  not by itself make the free-threaded model wrong: the provider still
+  does not ask for `UseComThreading`, so UIA does not route calls to
+  that STA. Whether a provider object created on an STA thread can be
+  called from UIA's other threads without marshaling is a gate A0 check
+  (below).
 - Nothing a provider method does needs the UI thread: no Win32 window
   call except `ClientToScreen` and `GetDpiForWindow`, which are safe
   anywhere, and no app code.
@@ -1233,9 +1244,8 @@ at once instead of once in a thousand runs on a user's machine (section
 12.1, item 10).
 
 Fallback, if gate A0 or a later run on Windows shows free-threaded calls
-misbehaving: set `UseComThreading` and call `CoInitializeEx` with
-`COINIT_APARTMENTTHREADED` from the hook the first time it runs (it runs
-on the UI thread). The providers keep their locking, and the lock rule
+misbehaving: set `UseComThreading`; no apartment change is needed, because package
+window already makes the UI thread an STA (above). The providers keep their locking, and the lock rule
 above already covers calls that arrive on the UI thread, so this is a
 small change, not a redesign. Its cost is the one named above: every
 provider call, not only the three cases, then waits for `Poll`. The
@@ -1632,7 +1642,7 @@ partial `uiautomationcore`; a Wine pass would be evidence, not proof.
 
 | # | Question | Fallback if the answer is no |
 |---|---|---|
-| 1 | Does `UiaReturnRawElementProvider` work when the UI thread never initialized COM? | `CoInitializeEx` in the hook's first call |
+| 1 | ~~Does `UiaReturnRawElementProvider` work when the UI thread never initialized COM?~~ No longer applies: the window's UI thread is an STA for its lifetime (`comInit`, section 9.2). Gate A0 checks the STA case instead (13.1). | n/a |
 | 2 | Do free-threaded provider calls arrive and return correctly on UIA's threads, with Go callbacks? (radui is the outlier here, section 9.2. Answered at gate A0.) | `UseComThreading` and a single-threaded apartment on the UI thread (section 9.2); every provider call then waits for `Poll` |
 | 3 | Do events raised from the adapter thread reach Narrator and NVDA? | raise from the UI thread: the hook also handles a private posted message and drains the queue there |
 | 4 | Does NVDA choose UIA for the window class `RaduiWindow`, and Narrator read it, with every `WM_GETOBJECT` forwarded unfiltered (section 3.3)? | answer only `UiaRootObjectId`, as Microsoft's sample does, and leave the rest to `DefWindowProc` |
@@ -1685,7 +1695,7 @@ The first draft had its first contact with real Windows at gate A, after
 slice 4: about a week of work, and blocked on #5 as well. But three of
 the open facts in table 12.3 need neither `Open` nor #5: whether
 `UiaReturnRawElementProvider` works on a UI thread that never
-initialized COM (item 1), whether free-threaded Go callbacks work at all
+initialized COM (item 1, now moot: the UI thread is an STA), whether free-threaded Go callbacks work at all
 (item 2, where radui is the outlier), and whether the trampolines
 deliver their doubles (item 5). Gate A0 answers those three as soon as
 the code that they could break exists.
@@ -1707,6 +1717,14 @@ only, built from slices 1 to 3 and nothing else.
   asserts the exact double in `SetValue` and the exact `x` and `y` in
   `ElementProviderFromPoint`. On arm64 the `SetValue` call comes from
   Inspect instead (section 12.2).
+- Pointers from `UiaHostProviderFromHwnd`, obtained on the UI thread
+  (an STA), are **called from UIA's threads**: the test makes the real
+  core call the root's `GetEmbeddedFragmentRoots` / host-provider
+  navigation from its own threads and asserts that the calls return the
+  expected values and not `RPC_E_WRONG_THREAD` or a hang. The raw
+  interface pointer is not marshaled, so this must be shown, not
+  assumed. If it fails, the host provider is fetched and used only on
+  the UI thread, or the fallback in 9.2 applies.
 - The thread of each call is **recorded, not asserted**: the log says
   which calls arrived on the UI thread and which did not, and goes into
   the DECISIONS.md entry. Nothing depends on the answer, because the

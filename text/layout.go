@@ -583,6 +583,16 @@ func (l *Layout) carets(ln *Line) []float64 {
 	exts := map[int]ext{}
 	for ri := range ln.Runs {
 		r := &ln.Runs[ri]
+		if len(r.Glyphs) == 0 && r.Start >= ln.Start && r.Start < vis && l.Text[r.Start:r.End] == ObjectReplacement {
+			// An inline box (RichLayout): one character with no
+			// glyphs, its caret at its leading edge.
+			x := ln.X + r.X
+			if r.RTL {
+				x += r.Advance
+			}
+			xs[r.Start-ln.Start] = x
+			continue
+		}
 		keys = keys[:0]
 		clear(exts)
 		for _, g := range r.Glyphs {

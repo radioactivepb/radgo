@@ -28,8 +28,12 @@ type DayState struct {
 // weekday names, the first day of the week and the weekend follow the
 // locale (the Root's, or Locale).
 //
-// Right-to-left locales get a mirrored grid, the first day of the week
-// on the right.
+// In a right-to-left layout (Base.Direction) the grid is mirrored, the
+// first day of the week on the right, and the previous month's arrow
+// at the right. It follows the layout direction, not the locale: an
+// app opts in with Root.SetDirection(LocaleDirection(locale)), and a
+// calendar given an Arabic or Hebrew Locale inside a left-to-right
+// layout keeps a left-to-right grid.
 //
 // Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start
 // and end of the week, Page Up and Page Down move a month (with Shift,
@@ -165,7 +169,6 @@ func (c *Calendar) Selectable(day time.Time) bool {
 // calNames is what a Calendar takes from its locale.
 type calNames struct {
 	tag      string
-	rtl      bool // mirror the grid
 	week     locale.WeekInfo
 	title    *datetime.Formatter // "December 2026"
 	full     *datetime.Formatter // "Tuesday, December 8, 2026"
@@ -177,7 +180,7 @@ type calNames struct {
 }
 
 func newCalNames(tag locale.Tag) *calNames {
-	n := &calNames{tag: tag.String(), rtl: tag.IsRightToLeft(), week: tag.WeekInfo(), weekNums: map[int]string{}}
+	n := &calNames{tag: tag.String(), week: tag.WeekInfo(), weekNums: map[int]string{}}
 	mk := func(o datetime.Options) *datetime.Formatter {
 		o.TimeZone = "UTC"
 		f, err := datetime.New(n.tag, o)
@@ -321,16 +324,16 @@ func (c *Calendar) Arrange() {
 		cols++
 	}
 	c.gridX = (c.rect.W - cols*c.cell) / 2
-	if c.WeekNumbers && !c.localeData().rtl {
+	if c.WeekNumbers && !c.rtl() {
 		c.gridX += c.cell // week numbers on the left
 	}
 	c.rowY = c.headH + c.cell*0.8
 }
 
 // colX returns the left edge of grid column i (0 is the first day of
-// the week), mirrored for right-to-left locales.
+// the week), mirrored in a right-to-left layout.
 func (c *Calendar) colX(i int) float64 {
-	if c.localeData().rtl {
+	if c.rtl() {
 		i = 6 - i
 	}
 	return c.gridX + float64(i)*c.cell
@@ -341,11 +344,11 @@ func (c *Calendar) cellRect(i int) gfx.Rect {
 }
 
 // arrowRect returns the previous or next month button: previous at the
-// start of the header, on the left, or the right in right-to-left
-// locales.
+// start of the header, on the left, or the right in a right-to-left
+// layout.
 func (c *Calendar) arrowRect(next bool) gfx.Rect {
 	s := c.Theme().ControlHeight
-	if c.localeData().rtl {
+	if c.rtl() {
 		next = !next
 	}
 	if next {
@@ -423,7 +426,7 @@ func (c *Calendar) Paint(p *Painter) {
 		if next {
 			k, d, dir = calNext, 1, 0
 		}
-		if n.rtl {
+		if c.rtl() {
 			dir = 2 - dir
 		}
 		col := th.Text
@@ -465,7 +468,7 @@ func (c *Calendar) Paint(p *Painter) {
 			ws := n.weekNum(c.weekOfYear(day))
 			w := f.Advance(ws)
 			x := c.gridX - c.cell
-			if n.rtl {
+			if c.rtl() {
 				x = c.gridX + 7*c.cell
 			}
 			p.DrawText(f, ws, x+(c.cell-w)/2, r.Y+(r.H-f.Metrics().LineHeight())/2, th.TextDisabled)
@@ -607,7 +610,7 @@ func (c *Calendar) Event(e Event) bool {
 			// The arrows move visually: left is the next day in a
 			// right-to-left grid.
 			step := 1
-			if (e.Key == window.KeyLeft) != c.localeData().rtl {
+			if (e.Key == window.KeyLeft) != c.rtl() {
 				step = -1
 			}
 			c.moveCursor(d.AddDate(0, 0, step))

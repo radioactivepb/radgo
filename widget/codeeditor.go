@@ -888,19 +888,15 @@ func (c *CodeEditor) origin() (float64, float64) {
 }
 
 // scrollArea is the part that moves rigidly when the text scrolls: the
-// inside above the horizontal scroll bar for a vertical scroll (the bar
-// stays put, and copying it up would leave a stripe), nothing for a
-// sideways one (the gutter stays put).
+// inside for a vertical scroll (scrollState.copyArea leaves the
+// scroll bars out), nothing for a sideways one (the gutter stays
+// put).
 func (c *CodeEditor) scrollArea() gfx.Rect {
 	if c.s.off.X != c.lastOffX {
 		c.lastOffX = c.s.off.X
 		return gfx.Rect{}
 	}
-	a := fieldScrollArea(&c.Base)
-	if _, _, ok := c.s.thumb(2); ok {
-		a.H = min(a.H, c.rect.H-barWide-barGap-a.Y)
-	}
-	return a
+	return fieldScrollArea(&c.Base)
 }
 
 // lineAtY returns the line at height y of the editor's coordinates.

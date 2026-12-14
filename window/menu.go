@@ -18,7 +18,10 @@ type MenuItem struct {
 	// Command-C), and the app runs the item when nothing else used them
 	// (Shortcut.Match; widget.MenuBar does this). The zero Shortcut is
 	// none. Shortcuts the platform's menus can't show (keypad keys) are
-	// left off.
+	// left off. On macOS, while no window of the app has the keyboard
+	// (for example all are minimised and the app is active), Command
+	// shortcuts have no window to go to as a KeyEvent: the menu chooses
+	// the item and a MenuEvent is sent to the window that owns the menu.
 	Shortcut Shortcut
 	// Disabled items are shown greyed and can't be chosen.
 	Disabled bool
@@ -93,7 +96,8 @@ type menuBackend interface {
 // each a non-empty, distinct title; an empty one makes an invisible
 // menu) and its Submenu the items. Choosing an item with the mouse sends
 // a MenuEvent with its ID; its Shortcut arrives as a KeyEvent (see
-// MenuItem.Shortcut).
+// MenuItem.Shortcut; on macOS, with no window holding the keyboard, a
+// shortcut chooses the item itself).
 //
 // On macOS the menus go into the system menu bar while the window (or a
 // popup of it) is the key window, after the application menu (About,

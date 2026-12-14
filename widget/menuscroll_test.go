@@ -463,3 +463,18 @@ func TestMenuScrollAccessBounds(t *testing.T) {
 		t.Error("no row partly under an arrow band; scroll the test further")
 	}
 }
+
+// Right and Left in a popup menu that did not come from a menu bar
+// (PopupMenu, context menu, MenuButton) do nothing instead of panicking.
+func TestPopupMenuArrowsWithoutBar(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("x"))
+	var picked string
+	r.PopupMenu(tallMenu(3, &picked), gfx.Point{X: 10, Y: 10}, nil)
+	r.Frame()
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyRight, 0)
+	press(r, window.KeyLeft, 0)
+	if _, ok := r.Focus().(*menu); !ok {
+		t.Fatalf("menu closed or lost focus: %T", r.Focus())
+	}
+}

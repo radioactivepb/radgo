@@ -110,3 +110,60 @@ func TestColorButton(t *testing.T) {
 		t.Errorf("after Escape: open %v focus %T", b.IsOpen(), r.Focus())
 	}
 }
+
+func TestColorPickerSlidersRTL(t *testing.T) {
+	cp := NewColorPicker(gfx.RGB(255, 0, 0), nil)
+	r, _ := newTestRoot(t, 300, 400, Column(cp).WithAlign(AlignStart).WithPadding(Pad(10)))
+	hr := cp.hue.WindowRect()
+	rad := hr.H / 2
+	// LTR: left end is Min, right end is Max, Right raises.
+	click(r, hr.X+rad, hr.Y+hr.H/2)
+	if h := cp.HSV().H; h > 2 {
+		t.Errorf("ltr left end: hue %v, want about 0", h)
+	}
+	click(r, hr.X+hr.W-rad, hr.Y+hr.H/2)
+	if h := cp.HSV().H; h < 358 {
+		t.Errorf("ltr right end: hue %v, want about 360", h)
+	}
+	cp.hue.Focus()
+	press(r, window.KeyHome, 0)
+	press(r, window.KeyRight, 0)
+	if h := cp.HSV().H; math.Abs(h-1) > 0.01 {
+		t.Errorf("ltr Right: hue %v, want 1", h)
+	}
+
+	r.SetDirection(DirRTL)
+	r.Layout()
+	hr = cp.hue.WindowRect()
+	y := hr.Y + hr.H/2
+	click(r, hr.X+hr.W-rad, y)
+	if h := cp.HSV().H; h > 2 {
+		t.Errorf("rtl right end: hue %v, want about 0", h)
+	}
+	// A drag toward the left end raises the value.
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: hr.X + hr.W - rad, Y: y})
+	move(r, hr.X+rad, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: hr.X + rad, Y: y})
+	if h := cp.HSV().H; h < 358 {
+		t.Errorf("rtl drag to the left end: hue %v, want about 360", h)
+	}
+	press(r, window.KeyHome, 0)
+	press(r, window.KeyLeft, 0)
+	if h := cp.HSV().H; math.Abs(h-1) > 0.01 {
+		t.Errorf("rtl Left: hue %v, want 1", h)
+	}
+	press(r, window.KeyRight, 0)
+	if h := cp.HSV().H; h > 0.01 {
+		t.Errorf("rtl Right: hue %v, want 0", h)
+	}
+	// Opacity mirrors the same way.
+	ar := cp.alpha.WindowRect()
+	click(r, ar.X+rad, ar.Y+ar.H/2)
+	if a := cp.HSV().Alpha; a < 0.98 {
+		t.Errorf("rtl alpha at the left end: %v, want about 1", a)
+	}
+	click(r, ar.X+ar.W-rad, ar.Y+ar.H/2)
+	if a := cp.HSV().Alpha; a > 0.02 {
+		t.Errorf("rtl alpha at the right end: %v, want about 0", a)
+	}
+}

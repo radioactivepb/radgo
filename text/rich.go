@@ -59,7 +59,9 @@ type Inline struct {
 	// Descent is how far the box reaches below the baseline, in logical
 	// pixels. Zero sets its bottom on the baseline, as browsers set
 	// images; Height/2 centres it on the baseline; a negative Descent
-	// raises the box off the baseline. Infinite and NaN mean 0.
+	// raises the box off the baseline. It is clamped to [-Height,
+	// Height]: at most the box hangs entirely below the baseline or
+	// floats its own height above it. Infinite and NaN mean 0.
 	Descent float64
 }
 
@@ -75,7 +77,7 @@ func (b *Inline) size() (w, h, d float64) {
 	if math.IsNaN(d) || math.IsInf(d, 0) {
 		d = 0
 	}
-	return w, h, d
+	return w, h, min(max(d, -h), h)
 }
 
 // Span is a piece of rich text and its style.
@@ -112,6 +114,7 @@ func (l *RichLayout) SpanOf(i int) int {
 
 // SpanStart returns the byte offset in Text where span k starts. A
 // span with a Style.Inline covers len(ObjectReplacement) bytes there.
+// k must be in range [0, number of spans); SpanStart panics otherwise.
 func (l *RichLayout) SpanStart(k int) int { return l.starts[k] }
 
 // spanLen returns the byte length of span k in Text.

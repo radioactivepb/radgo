@@ -130,6 +130,13 @@ func TestInlineImageSize(t *testing.T) {
 		{"fits", InlineImage{Image: pic}, 300, 40, 20},
 		{"bad", InlineImage{Image: pic, Width: -1, Height: -1}, 0, 40, 20},
 		{"empty", InlineImage{Image: image.NewRGBA(image.Rect(0, 0, 0, 0)), Width: 5}, 0, 5, 0},
+		// Absurd sizes (#108 review): no overflow to Inf, no picture
+		// taller or wider than MaxInlineImageSide.
+		{"huge both", InlineImage{Image: pic, Width: 1e308, Height: 1e308}, 300, 300, 300},
+		{"huge width", InlineImage{Image: pic, Width: 1e308}, 0, MaxInlineImageSide, MaxInlineImageSide / 2},
+		{"overflow", InlineImage{Image: redPicture(1, 4), Width: 1e308}, 0, 1, 4}, // Inf: the natural size
+		{"tall", InlineImage{Image: pic, Width: 10, Height: 1e9}, 0, 10 * (MaxInlineImageSide / 1e9), MaxInlineImageSide},
+		{"tall natural", InlineImage{Image: redPicture(1, 100000)}, 0, 1 * (MaxInlineImageSide / 100000.0), MaxInlineImageSide},
 	} {
 		w, h := imageSize(&c.im, c.maxW)
 		if w != c.wantW || h != c.wantH {
@@ -191,12 +198,7 @@ func paraOf(t *testing.T, d *DocView) *RichText {
 	t.Helper()
 	var rt *RichText
 	Walk(d, func(w Widget) bool {
-		switch v := w.(type) {
-		case *RichText:
-			rt = v
-		case *docRich:
-			rt = &v.RichText
-		}
+		rt, _ = w.(*RichText)
 		return rt == nil
 	})
 	if rt == nil {

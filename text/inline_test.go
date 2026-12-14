@@ -116,6 +116,27 @@ func TestInlineDescent(t *testing.T) {
 	}
 }
 
+// TestInlineDescentClamped checks that a huge Descent is clamped to
+// [-Height, Height] (#108 review), so the box neither sits far below
+// the baseline nor makes the line enormously tall.
+func TestInlineDescentClamped(t *testing.T) {
+	f := inlineFace(t)
+	for _, c := range []struct{ d, want float64 }{{1e308, 40}, {-1e308, -40}, {50, 40}, {-41, -40}} {
+		l := LayoutRich([]Span{
+			{Text: "x", Style: Style{Face: f}},
+			{Style: Style{Face: f, Inline: &Inline{Width: 10, Height: 40, Descent: c.d}}},
+		}, Options{})
+		ln := l.Lines[0]
+		r, _ := l.InlineRect(1)
+		if !approx(r.Y+r.H, ln.Y+c.want) {
+			t.Errorf("descent %v: box bottom %v, want %v", c.d, r.Y+r.H, ln.Y+c.want)
+		}
+		if l.Height > 200 {
+			t.Errorf("descent %v: height %v", c.d, l.Height)
+		}
+	}
+}
+
 // TestInlineLineHeight checks that only the line holding a tall box
 // grows, and the line after it moves down by as much.
 func TestInlineLineHeight(t *testing.T) {

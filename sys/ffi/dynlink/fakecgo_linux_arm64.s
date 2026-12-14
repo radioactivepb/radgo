@@ -14,11 +14,12 @@
 //
 // Registers: C expects x19-x28, x29 and d8-d15 back unchanged, and x18 is
 // the platform register, which nothing here touches. Go's assembler uses
-// R27 (REGTMP) for itself whenever an instruction names a symbol
-// (·setgGCC, a libc_* call that the linker routes through a veneer) or a
-// constant it cannot encode, so every function that does either saves
-// R27 with the other callee-saved registers it uses, and nothing keeps a
-// value in R27. R28 is Go's g: only threadentry_tr changes it (through
+// R27 (REGTMP) for itself whenever an instruction loads or stores a
+// symbol (·setgGCC) or uses a constant it cannot encode, so every
+// function that calls out or does either saves R27 with the other
+// callee-saved registers it uses, and nothing keeps a value in R27.
+// (Branch veneers, Go's linker trampolines and the system linker's
+// alike, use x16/x17, which C does not expect back.) R28 is Go's g: only threadentry_tr changes it (through
 // setg_gcc, as crosscall1 does), and it restores the C caller's value.
 
 // x_cgo_init(G *g, void (*setg)(void*), void **tlsg, void **tlsbase) runs

@@ -68,14 +68,15 @@
 //     or later (the first release with dlopen in libc.so.6). Tested on
 //     glibc 2.39 (Ubuntu 24.04). CI's ffi-live job also runs the EGL/GLES
 //     and Vulkan tests on Debian bookworm (glibc 2.36, Mesa 22.3). Not
-//     musl, and no other architecture.
+//     musl, and no other architecture. On every other system sys/ffi
+//     and this package are empty, so code that calls ffi.Open needs its
+//     own build tags.
 //   - linux/arm64 (radlib-go#120) has run only under qemu-aarch64
 //     user-mode emulation (QEMU 8.2, Ubuntu's libc6-arm64-cross glibc
 //     2.39 as the sysroot), never on an arm64 machine or with a GPU
 //     driver: libc and libm calls, the register recorder, threads, GC,
 //     signals and stack moves, with fake cgo and real cgo. rc-check.sh
-//     runs these when qemu-aarch64-static and the sysroot are installed. On every other system sys/ffi and this package are
-//     empty, so code that calls ffi.Open needs its own build tags.
+//     runs these when qemu-aarch64-static and the sysroot are installed.
 //   - Go releases: those in Verified, by major.minor (any patch release),
 //     each checked with rc-check.sh: the sys/ffi tests with fake cgo and
 //     real cgo, including the live libc, libm, Vulkan (lavapipe) and

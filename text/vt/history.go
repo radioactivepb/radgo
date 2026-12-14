@@ -380,6 +380,35 @@ func (cl cline) eachUnderline(f func(uint16)) {
 	}
 }
 
+// eachRef calls onLink with the link of each style run and onRune with
+// each rune that is not ASCII (clusters among them), for collectRefs.
+func (cl cline) eachRef(onRune func(rune), onLink func(uint16)) {
+	d := cl.data
+	uv := func() uint64 {
+		v, n := uvarintString(d)
+		d = d[n:]
+		return v
+	}
+	uv() // tail
+	for range int(uv()) {
+		uv() // n
+		onLink(uint16(uv()))
+		uv() // FG
+		uv() // BG
+		uv() // Attr
+		uv() // UL
+	}
+	for i := 0; i < len(d); {
+		if b := d[i]; b >= 0x20 || b == cellHalf {
+			i++
+			continue
+		}
+		r, n := uvarintString(d[i+2:])
+		onRune(rune(uint32(r)))
+		i += 2 + n
+	}
+}
+
 // uvarintString is binary.Uvarint for a string.
 func uvarintString(s string) (uint64, int) {
 	var v uint64
@@ -616,7 +645,7 @@ func (s *Screen) Text(a, b Pos) string {
 				continue // half of a wide character, or a spacer
 			}
 			if IsCluster(c.Rune) {
-				l.WriteString(ClusterText(c.Rune))
+				l.WriteString(s.ClusterText(c.Rune))
 			} else {
 				l.WriteRune(c.Rune)
 			}

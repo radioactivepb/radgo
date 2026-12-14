@@ -1,8 +1,6 @@
 package vt
 
 import (
-	"sync"
-	"sync/atomic"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/v2/unicode/norm"
@@ -10,63 +8,61 @@ import (
 
 // A cell holds one rune, or a grapheme cluster: a base character followed
 // by combining marks (and, later, emoji joined with ZWJ). Clusters are
-// interned in a process-wide table and the cell's Rune holds
-// clusterBase+index, so a Cell stays the same size whatever it holds.
+// interned in a table of the Screen's own and the cell's Rune holds
+// clusterBase+index, so a Cell stays the same size whatever it holds. The
+// id means something only to the Screen that made the cell.
 
 const (
 	clusterBase = 0x110000 // just past the last Unicode code point
-	maxClusters = 1 << 20
-	maxRunes    = 16 // per cluster; what comes after that many is dropped
+	maxRunes    = 16       // per cluster; what comes after that many is dropped
 )
 
-// clusters is append-only. Adding one takes the lock; reading one doesn't:
-// readers load the published slice, whose elements never change.
-var clusters struct {
-	sync.Mutex
-	text []string // only under the lock
-	ids  map[string]rune
-	pub  atomic.Pointer[[]string]
-}
+// maxClusters bounds a screen's cluster table. A variable so tests can
+// fill the table quickly.
+var maxClusters = 1 << 20
 
-func clusterAt(i int) (string, bool) {
-	p := clusters.pub.Load()
-	if p == nil || i >= len(*p) {
-		return "", false
-	}
-	return (*p)[i], true
+// clusterTable is a screen's table of clusters. When it is full, the ids no
+// cell uses any more are reclaimed (see Screen.collectRefs).
+type clusterTable struct {
+	text []string // by id - clusterBase; "" for a reclaimed id
+	ids  map[string]rune
+	free []rune // reclaimed ids
+	wait int    // misses to let pass before collecting again (see refill)
 }
 
 // IsCluster reports whether r stands for a cluster rather than a rune.
 func IsCluster(r rune) bool { return r >= clusterBase }
 
-// ClusterText returns the text a cell's Rune stands for.
-func ClusterText(r rune) string {
+// ClusterText returns the text a cell's Rune stands for: the rune itself,
+// or, for a cluster (see IsCluster), its text in s's cluster table. A
+// cluster id means something only in the Screen whose cell holds it.
+func (s *Screen) ClusterText(r rune) string {
 	if !IsCluster(r) {
 		return string(r)
 	}
-	if t, ok := clusterAt(int(r - clusterBase)); ok {
-		return t
+	if i := int(r - clusterBase); i < len(s.clusters.text) && s.clusters.text[i] != "" {
+		return s.clusters.text[i]
 	}
-	return "�"
+	return "\uFFFD"
 }
 
-// Base returns the first rune of what a cell holds: the character the
+// Base returns the first rune of what a cell of s holds: the character the
 // marks sit on.
-func Base(r rune) rune {
+func (s *Screen) Base(r rune) rune {
 	if !IsCluster(r) {
 		return r
 	}
-	b, _ := utf8.DecodeRuneInString(ClusterText(r))
+	b, _ := utf8.DecodeRuneInString(s.ClusterText(r))
 	return b
 }
 
-// Text returns the cell's text: its rune or its whole cluster. A spacer
-// (see spacer) reads as a blank.
-func (c Cell) Text() string {
+// CellText returns the text of c, a cell of s: its rune or its whole
+// cluster. A spacer (see Cell.Spacer) reads as a blank.
+func (s *Screen) CellText(c Cell) string {
 	if c.Rune == 0 && c.Width == 1 {
 		return " "
 	}
-	return ClusterText(c.Rune)
+	return s.ClusterText(c.Rune)
 }
 
 // Spacer reports whether c is the blank left at the end of a row when a
@@ -77,26 +73,27 @@ func (c Cell) Spacer() bool { return isSpacer(c) }
 // combine returns what a cell holding r becomes with mark appended. A pair
 // that has a precomposed form (e + U+0301 = é, Hangul jamo and the syllable
 // they make) becomes that single rune; anything else becomes a cluster.
+// When the table is full and no id can be reclaimed, r is returned: the
+// mark is dropped.
 //
 // This is the common case of normalization form C, not all of it. Marks
 // are kept in the order they arrive, so a mark that would have to pass one
 // already there to compose does not: ê followed by a dot below stays those
 // two rather than becoming ệ, as e, dot below, circumflex does. Both are
 // drawn the same, since shaping normalizes the cluster.
-func combine(r, mark rune) rune {
+func (s *Screen) combine(r, mark rune) rune {
 	if !IsCluster(r) {
 		if c, ok := norm.Compose(r, mark); ok {
 			return c
 		}
 	}
+	t := &s.clusters
 	var buf [maxRunes * utf8.UTFMax]byte
 	text, n := buf[:0], 1
-	clusters.Lock()
-	defer clusters.Unlock()
 	if !IsCluster(r) {
 		text = utf8.AppendRune(text, r)
-	} else if i := int(r - clusterBase); i < len(clusters.text) {
-		text = append(text, clusters.text[i]...)
+	} else if i := int(r - clusterBase); i < len(t.text) && t.text[i] != "" {
+		text = append(text, t.text[i]...)
 		n = utf8.RuneCount(text)
 	} else {
 		return r
@@ -105,22 +102,43 @@ func combine(r, mark rune) rune {
 		return r
 	}
 	text = utf8.AppendRune(text, mark)
-	if id, ok := clusters.ids[string(text)]; ok {
+	if id, ok := t.ids[string(text)]; ok {
 		return id
 	}
-	if len(clusters.text) >= maxClusters {
-		return r
+	if len(t.free) == 0 && len(t.text) >= maxClusters {
+		s.refill(&t.wait)
+		if len(t.free) == 0 {
+			return r
+		}
 	}
-	if clusters.ids == nil {
-		clusters.ids = map[string]rune{}
+	if t.ids == nil {
+		t.ids = map[string]rune{}
 	}
-	id := rune(clusterBase + len(clusters.text))
 	key := string(text)
-	clusters.text = append(clusters.text, key)
-	clusters.ids[key] = id
-	pub := clusters.text
-	clusters.pub.Store(&pub)
+	var id rune
+	if len(t.free) > 0 {
+		id = t.free[len(t.free)-1]
+		t.free = t.free[:len(t.free)-1]
+		t.text[id-clusterBase] = key
+	} else {
+		id = rune(clusterBase + len(t.text))
+		t.text = append(t.text, key)
+	}
+	t.ids[key] = id
 	return id
+}
+
+// refill is called when a table is full. It reclaims the ids no cell uses
+// (collectRefs), unless the last collection freed little and not enough
+// misses have passed since (wait, set by collectRefs, counts them down):
+// so a screen whose table is all in use scans its cells once per many
+// entries asked for, not once for each.
+func (s *Screen) refill(wait *int) {
+	if *wait > 0 {
+		*wait--
+		return
+	}
+	s.collectRefs()
 }
 
 // isMark reports whether r, a character of no width, attaches to the

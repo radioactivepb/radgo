@@ -35,7 +35,7 @@ func TestZeroWidthCharacters(t *testing.T) {
 		feed(s, tt.in)
 		for x, want := range tt.cells {
 			c := s.Cell(x, 0)
-			got := c.Text()
+			got := s.CellText(c)
 			if c.Width == 0 {
 				got = ""
 			}
@@ -54,7 +54,7 @@ func TestCombineOrder(t *testing.T) {
 	s, _ := newTest(10, 1)
 	feed(s, "e\u0323\u0302"+"e\u0302\u0323"+"\u00ea\u0301"+"\u00ea\u0323")
 	for x, want := range []string{"\u1ec7", "\u00ea\u0323", "\u1ebf", "\u00ea\u0323"} {
-		if got := s.Cell(x, 0).Text(); got != want {
+		if got := s.CellText(s.Cell(x, 0)); got != want {
 			t.Errorf("cell %d = %+q, want %+q", x, got, want)
 		}
 	}
@@ -70,12 +70,12 @@ func TestCombineLimit(t *testing.T) {
 	for i := 1; i < maxRunes; i++ {
 		feed(s, string(rune(0x0300+i)))
 	}
-	want := s.Cell(0, 0).Text()
+	want := s.CellText(s.Cell(0, 0))
 	if n := len([]rune(want)); n != maxRunes {
 		t.Fatalf("cluster of %d runes, want %d", n, maxRunes)
 	}
 	feed(s, "\u0330\u0331")
-	if got := s.Cell(0, 0).Text(); got != want {
+	if got := s.CellText(s.Cell(0, 0)); got != want {
 		t.Errorf("cluster grew to %+q", got)
 	}
 	expectCursor(t, s, 1, 0)
@@ -83,12 +83,13 @@ func TestCombineLimit(t *testing.T) {
 
 // Adding a mark allocates only when it makes a cluster not seen before.
 func TestCombineDoesNotAllocate(t *testing.T) {
-	q := combine('q', 0x0301)
-	combine(q, 0x0323)
+	s := NewScreen(10, 1, nil)
+	q := s.combine('q', 0x0301)
+	s.combine(q, 0x0323)
 	allocs := testing.AllocsPerRun(100, func() {
-		combine('e', 0x0301)
-		combine(0x1100, 0x1161)
-		combine(combine('q', 0x0301), 0x0323)
+		s.combine('e', 0x0301)
+		s.combine(0x1100, 0x1161)
+		s.combine(s.combine('q', 0x0301), 0x0323)
 	})
 	if allocs != 0 {
 		t.Errorf("%v allocations", allocs)

@@ -91,7 +91,7 @@ func TestClusterWidthsBothModes(t *testing.T) {
 			if x, _ := s.Cursor(); x != mode.want+1 {
 				t.Errorf("%s: cursor at %d, want %d", name, x, mode.want+1)
 			}
-			if got := s.Cell(mode.want, 0).Text(); got != "|" {
+			if got := s.CellText(s.Cell(mode.want, 0)); got != "|" {
 				t.Errorf("%s: %q where | should be, row %+q", name, got, row(s, 0))
 			}
 			if !mode.on && mode.want != wcswidth(tt.in) {
@@ -166,8 +166,8 @@ func TestWideAtTheEdgeWithoutAutowrap(t *testing.T) {
 		s.SetGraphemeDefault(on)
 		feed(s, "\x1b[?7labc"+heart)
 		checkWideHalves(t, "heart", s)
-		if got := s.Cell(3, 0); got.Text() != heart || got.Width != 1 {
-			t.Errorf("2027 %v: last cell %q width %d, want a narrow heart", on, got.Text(), got.Width)
+		if got := s.Cell(3, 0); s.CellText(got) != heart || got.Width != 1 {
+			t.Errorf("2027 %v: last cell %q width %d, want a narrow heart", on, s.CellText(got), got.Width)
 		}
 	}
 }

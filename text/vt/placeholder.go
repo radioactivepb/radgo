@@ -30,7 +30,7 @@ type placeholderCell struct {
 
 // decodePlaceholder reads a cell; ok is false for anything but U+10EEEE.
 func (s *Screen) decodePlaceholder(c Cell) (pc placeholderCell, ok bool) {
-	if Base(c.Rune) != PlaceholderRune {
+	if s.Base(c.Rune) != PlaceholderRune {
 		return pc, false
 	}
 	pc.img = colorID(c.Style.FG)
@@ -38,7 +38,7 @@ func (s *Screen) decodePlaceholder(c Cell) (pc placeholderCell, ok bool) {
 		pc.pid = colorID(ul)
 	}
 	if IsCluster(c.Rune) {
-		text := ClusterText(c.Rune)
+		text := s.ClusterText(c.Rune)
 		_, n := utf8.DecodeRuneInString(text)
 		text = text[n:]
 		for i := 0; i < 3 && text != ""; i++ {

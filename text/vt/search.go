@@ -138,7 +138,7 @@ func (s *Screen) decode(a, b int64, t *lineText, regex, fold bool) {
 			p, end := Pos{n, x}, x+int(c.Width)-1
 			r := c.Rune
 			if IsCluster(r) {
-				for _, r := range ClusterText(r) {
+				for _, r := range s.ClusterText(r) {
 					if fold {
 						r = foldRune(r)
 					}

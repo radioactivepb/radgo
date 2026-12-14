@@ -55,7 +55,7 @@ func (s *Screen) RectText(a, b Pos) string {
 					l.WriteByte(' ')
 				}
 			case IsCluster(c.Rune):
-				l.WriteString(ClusterText(c.Rune))
+				l.WriteString(s.ClusterText(c.Rune))
 			default:
 				l.WriteRune(c.Rune)
 			}

@@ -16,7 +16,7 @@ func text(s *Screen) string {
 			if c.Width == 0 {
 				continue
 			}
-			l.WriteString(c.Text()) // a spacer reads as a blank
+			l.WriteString(s.CellText(c)) // a spacer reads as a blank
 		}
 		b.WriteString(strings.TrimRight(l.String(), " "))
 		if y < s.rows-1 {
@@ -240,13 +240,13 @@ func TestCombiningMarks(t *testing.T) {
 	// e + acute composes to é; q + acute has no precomposed form.
 	s.Write([]byte("éq̣́x"))
 	if c := s.Cell(0, 0); c.Rune != 'é' {
-		t.Errorf("cell 0 = %q, want é", c.Text())
+		t.Errorf("cell 0 = %q, want é", s.CellText(c))
 	}
-	if c := s.Cell(1, 0); !IsCluster(c.Rune) || c.Text() != "q̣́" && c.Text() != "q̣́" {
-		t.Errorf("cell 1 = %q, want a q cluster", c.Text())
+	if c := s.Cell(1, 0); !IsCluster(c.Rune) || s.CellText(c) != "q̣́" && s.CellText(c) != "q̣́" {
+		t.Errorf("cell 1 = %q, want a q cluster", s.CellText(c))
 	}
 	if c := s.Cell(2, 0); c.Rune != 'x' {
-		t.Errorf("cell 2 = %q, want x", c.Text())
+		t.Errorf("cell 2 = %q, want x", s.CellText(c))
 	}
 	if x, _ := s.Cursor(); x != 3 {
 		t.Errorf("cursor at %d, want 3", x)
@@ -254,12 +254,12 @@ func TestCombiningMarks(t *testing.T) {
 	// A mark at the right edge attaches to the last cell, not the next line.
 	s.Write([]byte("\r\nabcdefghij\u0302"))
 	if c := s.Cell(9, 1); c.Rune != 'ĵ' {
-		t.Errorf("edge cell = %q, want ĵ", c.Text())
+		t.Errorf("edge cell = %q, want ĵ", s.CellText(c))
 	}
 	// Wide characters take the mark on their first half.
 	s.Write([]byte("\x1b[H\x1b[2J世́"))
-	if c := s.Cell(0, 0); !IsCluster(c.Rune) || Base(c.Rune) != '世' || c.Width != 2 {
-		t.Errorf("wide cell = %q width %d", c.Text(), c.Width)
+	if c := s.Cell(0, 0); !IsCluster(c.Rune) || s.Base(c.Rune) != '世' || c.Width != 2 {
+		t.Errorf("wide cell = %q width %d", s.CellText(c), c.Width)
 	}
 	// Selection text keeps the marks.
 	if got := s.Text(s.ViewToPos(0, 0, 0), s.ViewToPos(9, 0, 0)); got != "世́" {

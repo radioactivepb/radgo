@@ -1,0 +1,454 @@
+// Package ftp is an FTP and FTPS client modelled on curl's command sequence.
+//
+// A [Session] describes one transfer (a download, a directory listing, an
+// upload or a SIZE/MDTM "head") against an ftp:// or ftps:// URL. [Session.Run]
+// performs it: login, optional AUTH TLS / PROT P, CWD handling, PASV/EPSV or
+// active (EPRT/PORT) data connections, REST resume, TYPE A/I with line end
+// conversion, LIST/NLST, STOR/APPE and user supplied "quote" commands.
+// Protocol failures are reported as [*Error] values that carry curl's exit
+// code; network, TLS and context errors are returned as they are.
+//
+// # Status
+//
+// Experimental: this package was contributed from the gurl command line tool
+// as-is, including its curl oriented option names. The API will be reworked
+// before 2.0 and may change or move without notice.
+package ftp
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Error is a failed FTP operation. Code is the curl exit code that gurl used
+// for the same failure (0 when the error is not one curl classifies).
+type Error struct {
+	Code int
+	Msg  string
+}
+
+func (e *Error) Error() string { return "ftp: " + e.Msg }
+
+func newErr(code int, msg string) error { return &Error{Code: code, Msg: msg} }
+
+// ErrTooLarge is returned when a download exceeds Session.MaxFilesize.
+var ErrTooLarge = &Error{Code: 63, Msg: "Exceeded the maximum allowed file size"}
+
+// Session holds the settings and result counters of one FTP transfer. Field
+// names follow the curl options they came from. A Session is not safe for
+// concurrent use and may be reused for sequential transfers.
+type Session struct {
+	// URL is the ftp:// or ftps:// URL; the scheme ftps selects implicit TLS.
+	URL *url.URL
+	// User and Pass log in; an empty User means anonymous. User info in URL
+	// is not used.
+	User, Pass string
+	// Context bounds the transfer; nil means context.Background.
+	Context context.Context
+	// Dial opens TCP connections (control and passive data); nil uses a
+	// net.Dialer. Plug proxy or SOCKS support in here. With Dial set,
+	// passive data connections are dialed to the URL's host name; without
+	// it they go to the address the control connection reached.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// TLSConfig is used for FTPS; nil means a default config. ServerName
+	// defaults to the URL host.
+	TLSConfig *tls.Config
+
+	// Output receives downloaded data, listings and head output; nil discards.
+	Output io.Writer
+	// Upload, when non-nil, makes the transfer a STOR/APPE upload.
+	Upload io.Reader
+	// UploadSize is the size of Upload in bytes (0 or less when unknown); it
+	// is only used to detect an already complete resumed upload.
+	UploadSize int64
+	// ResumeFrom is the byte offset to resume at. For uploads -1 asks the
+	// server for the current size (SIZE).
+	ResumeFrom int64
+
+	SSL                 bool          // try AUTH TLS, continue in clear text on failure
+	SSLReqd             bool          // require TLS
+	UseASCII            bool          // TYPE A transfers (also via ";type=a" in the URL)
+	ListOnly            bool          // NLST instead of LIST (also ";type=d")
+	Head                bool          // print MDTM/SIZE/REST info instead of the file
+	FTPMethod           string        // "multicwd" (default), "singlecwd" or "nocwd"
+	Quote               []string      // raw commands; prefix "-" runs after, "+" after CWD, "*" ignores errors
+	Method              string        // custom listing command instead of LIST/NLST
+	FTPAltUser          string        // command to send when USER gets 530
+	FTPAccount          string        // ACCT value
+	FTPCreateDirs       bool          // MKD missing directories on upload
+	FTPPort             string        // active mode: "-" or an address/interface[:port]
+	FTPUsePasvIP        bool          // connect to the address in the PASV reply
+	DisableEPSV         bool          // never send EPSV
+	DisableEPRT         bool          // never send EPRT
+	IgnoreContentLength bool          // do not ask SIZE before downloading
+	MaxFilesize         int64         // abort downloads larger than this (0 = no limit)
+	Range               string        // byte range such as "10-99" for downloads; ignored when the server gives no SIZE (and in ASCII mode)
+	Append              bool          // use APPE instead of STOR
+	CRLF                bool          // convert LF to CRLF on upload
+	ConnectTimeout      time.Duration // wait for an active-mode connection (minimum 60s)
+
+	// OnInfo receives informational messages (curl's "* ..." lines).
+	OnInfo func(msg string)
+	// OnSent receives each command sent, with PASS masked.
+	OnSent func(line string)
+	// OnRecv receives each reply line from the server.
+	OnRecv func(line string)
+	// OnHeader receives header-like text: replies as "NNN text\r\n" and the
+	// Last-Modified/Content-Length lines generated by Head.
+	OnHeader func(s string)
+
+	// Results, set by Run.
+	Written  int64 // bytes written to Output
+	Uploaded int64 // bytes sent by an upload
+	Connects int   // connections made
+	RespCode int   // last reply code from the server
+}
+
+func (s *Session) info(format string, args ...any) {
+	if s.OnInfo != nil {
+		s.OnInfo(fmt.Sprintf(format, args...))
+	}
+}
+
+func (s *Session) header(h string) {
+	if s.OnHeader != nil {
+		s.OnHeader(h)
+	}
+}
+
+// resumeFrom is the offset for downloads (negative means unknown for uploads).
+func (s *Session) resumeFrom() int64 {
+	if s.ResumeFrom < 0 && s.Upload == nil {
+		return 0
+	}
+	return s.ResumeFrom
+}
+
+// copyBody streams downloaded data to Output, enforcing MaxFilesize.
+func (s *Session) copyBody(r io.Reader, total int64) error {
+	if s.MaxFilesize > 0 && total > s.MaxFilesize {
+		return ErrTooLarge
+	}
+	cr := &countingReader{r: r, max: s.MaxFilesize}
+	_, err := io.Copy(s.Output, cr)
+	s.Written += cr.n
+	return err
+}
+
+// write sends small generated output (listings, headers) to Output.
+func (s *Session) write(str string) error {
+	return s.copyBody(strings.NewReader(str), -1)
+}
+
+type countingReader struct {
+	r   io.Reader
+	n   int64
+	max int64
+}
+
+func (c *countingReader) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	c.n += int64(n)
+	if c.max > 0 && c.n > c.max {
+		return n, ErrTooLarge
+	}
+	return n, err
+}
+
+// dial opens the control connection, optionally wrapped in TLS.
+// stop ends the watch on the Context and must be called when done.
+func (s *Session) dial(host, port string, implicitTLS bool) (c net.Conn, stop func() bool, err error) {
+	ctx := s.Context
+	conn, err := s.Dial(ctx, "tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		return nil, nil, err
+	}
+	s.info("Connected to %s (%s) port %s", host, hostOf(conn.RemoteAddr()), port)
+	// unblock reads and writes when the transfer is cancelled or times out
+	stop = context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	s.Connects++
+	if implicitTLS {
+		tc, err := s.startTLS(conn, host)
+		if err != nil {
+			stop()
+			conn.Close()
+			return nil, nil, err
+		}
+		return tc, stop, nil
+	}
+	return conn, stop, nil
+}
+
+// startTLS runs a TLS handshake over conn.
+func (s *Session) startTLS(conn net.Conn, host string) (*tls.Conn, error) {
+	var cfg *tls.Config
+	if s.TLSConfig != nil {
+		cfg = s.TLSConfig.Clone()
+	} else {
+		cfg = &tls.Config{}
+	}
+	if cfg.ServerName == "" {
+		cfg.ServerName = host
+	}
+	tc := tls.Client(conn, cfg)
+	if err := tc.HandshakeContext(s.Context); err != nil {
+		return nil, err
+	}
+	st := tc.ConnectionState()
+	s.info("SSL connection using %s / %s", tls.VersionName(st.Version), tls.CipherSuiteName(st.CipherSuite))
+	return tc, nil
+}
+
+func hostPort(u *url.URL) (string, string) {
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "21"
+		if u.Scheme == "ftps" {
+			port = "990"
+		}
+	}
+	return host, port
+}
+
+func hostOf(a net.Addr) string {
+	h, _, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return a.String()
+	}
+	return h
+}
+
+// hasCtl reports whether s holds control characters, which curl rejects
+// in the URL-decoded parts it puts on a command connection.
+func hasCtl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// parseByteRange handles "a-b", "a-" and "-n" for a resource of size bytes.
+func parseByteRange(s string, size int64) (int64, int64, bool) {
+	s = strings.SplitN(s, ",", 2)[0]
+	a, b, ok := strings.Cut(s, "-")
+	if !ok {
+		return 0, 0, false
+	}
+	if a == "" {
+		n, err := strconv.ParseInt(b, 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		return max(0, size-n), size - 1, true
+	}
+	lo, err := strconv.ParseInt(a, 10, 64)
+	if err != nil || lo >= size {
+		return 0, 0, false
+	}
+	hi := size - 1
+	if b != "" {
+		if hi2, err := strconv.ParseInt(b, 10, 64); err == nil && hi2 < hi {
+			hi = hi2
+		}
+	}
+	return lo, hi, hi >= lo
+}
+
+func interfaceAddr(name string) (net.IP, error) {
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "if!"), "host!")
+	if ip := net.ParseIP(name); ip != nil {
+		return ip, nil
+	}
+	ifc, err := net.InterfaceByName(name)
+	if err != nil {
+		if ips, err2 := net.LookupIP(name); err2 == nil && len(ips) > 0 {
+			return ips[0], nil
+		}
+		return nil, fmt.Errorf("couldn't bind to '%s'", name)
+	}
+	addrs, err := ifc.Addrs()
+	if err != nil || len(addrs) == 0 {
+		return nil, fmt.Errorf("couldn't bind to '%s'", name)
+	}
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
+			return ipn.IP, nil
+		}
+	}
+	if ipn, ok := addrs[0].(*net.IPNet); ok {
+		return ipn.IP, nil
+	}
+	return nil, fmt.Errorf("couldn't bind to '%s'", name)
+}
+
+// ---- line-oriented control connection ----
+
+// maxCtrlLine bounds one line of a server reply, and maxReply a whole
+// (multi-line) reply.
+const (
+	maxCtrlLine = 1 << 20
+	maxReply    = 4 << 20
+)
+
+type ctrlConn struct {
+	s    *Session
+	conn net.Conn
+	br   *bufio.Reader
+	// hide masks the argument of these commands in OnSent
+	hide map[string]bool
+	// noHdr stops recording replies as headers (after the transfer)
+	noHdr bool
+}
+
+func newCtrl(s *Session, c net.Conn) *ctrlConn {
+	return &ctrlConn{s: s, conn: c, br: bufio.NewReaderSize(c, 16<<10), hide: map[string]bool{}}
+}
+
+func (c *ctrlConn) setConn(conn net.Conn) {
+	c.conn = conn
+	c.br = bufio.NewReaderSize(conn, 16<<10)
+}
+
+func (c *ctrlConn) deadline() {
+	if d, ok := c.s.Context.Deadline(); ok {
+		c.conn.SetDeadline(d)
+		if c.s.Context.Err() != nil {
+			// cancelled before its deadline: do not undo what the watch
+			// in dial did
+			c.conn.SetDeadline(time.Unix(1, 0))
+		}
+	}
+}
+
+func (c *ctrlConn) send(line string) error {
+	if strings.ContainsAny(line, "\r\n") {
+		// never let a URL or option smuggle a second command
+		return newErr(3, "URL using bad/illegal format or missing URL")
+	}
+	c.deadline()
+	shown := line
+	if verb, _, ok := strings.Cut(line, " "); ok && c.hide[strings.ToUpper(verb)] {
+		shown = verb + " ****"
+	}
+	if c.s.OnSent != nil {
+		c.s.OnSent(shown)
+	}
+	_, err := io.WriteString(c.conn, line+"\r\n")
+	return err
+}
+
+func (c *ctrlConn) readLine() (string, error) {
+	c.deadline()
+	l, err := readBoundedLine(c.br, maxCtrlLine)
+	if err != nil {
+		if errors.Is(err, io.EOF) && l == "" {
+			return "", newErr(56, "connection closed by server")
+		}
+		if l == "" {
+			return "", err
+		}
+	}
+	return strings.TrimRight(l, "\r\n"), nil
+}
+
+// readBoundedLine reads through the next '\n' but gives up on a line longer
+// than max, so a server cannot make us buffer without limit.
+func readBoundedLine(br *bufio.Reader, max int) (string, error) {
+	var b []byte
+	for {
+		frag, err := br.ReadSlice('\n')
+		b = append(b, frag...)
+		if err == bufio.ErrBufferFull {
+			if len(b) > max {
+				return "", newErr(56, "response line too long")
+			}
+			continue
+		}
+		return string(b), err
+	}
+}
+
+func (c *ctrlConn) recv(line string) {
+	if c.s.OnRecv != nil {
+		c.s.OnRecv(line)
+	}
+	if !c.noHdr {
+		c.s.header(line + "\r\n")
+	}
+}
+
+// readReply reads a reply ("123-..." continued until "123 ...").
+func (c *ctrlConn) readReply() (int, string, error) {
+	var lines []string
+	first, err := c.readLine()
+	if err != nil {
+		return 0, "", err
+	}
+	c.recv(first)
+	lines = append(lines, first)
+	if len(first) < 3 {
+		return 0, first, newErr(8, "Weird server reply")
+	}
+	code, err := strconv.Atoi(first[:3])
+	if err != nil {
+		return 0, first, newErr(8, "Weird server reply")
+	}
+	if len(first) > 3 && first[3] == '-' {
+		total := len(first)
+		for {
+			l, err := c.readLine()
+			if err != nil {
+				return 0, "", err
+			}
+			if total += len(l) + 32; total > maxReply { // 32: what an empty line costs us
+				// a server must not make us collect lines without end
+				return 0, "", newErr(56, "response too long")
+			}
+			c.recv(l)
+			lines = append(lines, l)
+			if len(l) >= 4 && l[:3] == first[:3] && l[3] == ' ' {
+				break
+			}
+		}
+	}
+	c.s.RespCode = code
+	return code, strings.Join(lines, "\n"), nil
+}
+
+// quit says goodbye; the reply is neither a header nor the response code.
+func (c *ctrlConn) quit(line string) {
+	last := c.s.RespCode
+	c.noHdr = true
+	if c.send(line) == nil {
+		c.readLine()
+	}
+	c.s.RespCode = last
+}
+
+func (c *ctrlConn) cmd(line string) (int, string, error) {
+	if err := c.send(line); err != nil {
+		return 0, "", err
+	}
+	return c.readReply()
+}
+
+func replyText(msg string) string {
+	lines := strings.Split(msg, "\n")
+	l := lines[len(lines)-1]
+	if len(l) > 4 {
+		return strings.TrimSpace(l[4:])
+	}
+	return strings.TrimSpace(l)
+}

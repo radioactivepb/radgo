@@ -33,9 +33,13 @@ const maxAxes = 64
 type varFont struct {
 	axes []Axis // without names; see Axes
 	avar data
-	gvar *gvarTable
-	hvar *hvarTable
-	mvar *mvarTable
+	// avar version 2's variation store and its delta-set index map
+	// (nil: identity), or a nil store when avar has none.
+	avar2    *varStore
+	avar2Map *deltaSetMap
+	gvar     *gvarTable
+	hvar     *hvarTable
+	mvar     *mvarTable
 }
 
 // instance is a Font's position in a variable font's design space. A
@@ -56,6 +60,7 @@ func parseVariations(f *Font) *varFont {
 	v := &varFont{axes: axes}
 	if a := f.tables[tag("avar")]; len(a) >= 8 && (a.u16(0) == 1 || a.u16(0) == 2) {
 		v.avar = a
+		v.parseAvar2()
 	}
 	if f.glyf != nil {
 		v.gvar = parseGvar(f.tables[tag("gvar")], len(axes))
@@ -231,10 +236,29 @@ func roundf(x float32) float32 { return float32(math.Floor(float64(x) + 0.5)) }
 
 // roundClamp rounds x as roundf does and clamps it to lo..hi before
 // converting, so that every platform gives the same int (a float to int
-// conversion out of range is implementation-defined in Go).
+// conversion out of range or of NaN is implementation-defined in Go).
+// NaN gives 0 clamped to lo..hi; infinities clamp like any other value.
 func roundClamp(x float32, lo, hi int) int {
 	r := math.Floor(float64(x) + 0.5)
+	if r != r { // NaN: min and max would pass it through
+		r = 0
+	}
 	return int(min(max(r, float64(lo)), float64(hi)))
+}
+
+// addDelta adds a variation delta to a table value as HarfBuzz does,
+// v + roundf(delta) in integers, and clamps the sum to lo..hi. Rounding
+// the float32 sum instead would first lose the delta's low bits to the
+// value's (600 + 0.49998 rounds to 601 in float32; HarfBuzz gives 600).
+func addDelta(v int, delta float32, lo, hi int) int {
+	d := math.Floor(float64(delta) + 0.5)
+	if d != d {
+		d = 0
+	}
+	// v and d are integers below 2^53 in magnitude (|delta| is at most
+	// 65,535 x 2^31 for an item store), so the float64 sum is exact.
+	s := float64(v) + d
+	return int(min(max(s, float64(lo)), float64(hi)))
 }
 
 // applyAvar maps 16.16 normalized coordinates through avar's segment
@@ -263,16 +287,9 @@ func (v *varFont) applyAvar(c []int32) {
 		}
 		off += 2 + 4*cnt
 	}
-	if a.u16(0) != 2 || off+8 > len(a) || a.u32(off+4) == 0 {
+	store, m := v.avar2, v.avar2Map
+	if store == nil {
 		return
-	}
-	store, err := parseVarStore(a.from(int(a.u32(off + 4))))
-	if err != nil {
-		return
-	}
-	var m *deltaSetMap
-	if o := int(a.u32(off)); o != 0 {
-		m = parseDeltaSetMap(a.from(o))
 	}
 	c214 := make([]int16, len(c))
 	for i, x := range c {
@@ -283,6 +300,32 @@ func (v *varFont) applyAvar(c []int32) {
 		outer, inner := m.lookup(i)
 		d := min(max(store.delta(outer, inner, sc)*4, -1<<17), 1<<17)
 		c[i] = min(max(c[i]+int32(roundf(d)), -1<<16), 1<<16)
+	}
+}
+
+// parseAvar2 parses avar version 2's variation store and index map once,
+// for all instances. They follow the segment maps; a broken segment map
+// stops applyAvar before it reaches them, so they are left out then.
+func (v *varFont) parseAvar2() {
+	a := v.avar
+	off := 8
+	for range int(a.u16(6)) {
+		cnt := int(a.u16(off))
+		if a.slice(off+2, 4*cnt) == nil {
+			return
+		}
+		off += 2 + 4*cnt
+	}
+	if a.u16(0) != 2 || off+8 > len(a) || a.u32(off+4) == 0 {
+		return
+	}
+	store, err := parseVarStore(a.from(int(a.u32(off + 4))))
+	if err != nil {
+		return
+	}
+	v.avar2 = store
+	if o := int(a.u32(off)); o != 0 {
+		v.avar2Map = parseDeltaSetMap(a.from(o))
 	}
 }
 

@@ -408,8 +408,11 @@ func packedDeltas(d data, out []int32, n int) ([]int32, int, error) {
 func iup(orig []Point, dx, dy []float32, touch []bool, ends []int) {
 	start := 0
 	for _, end := range ends {
-		if end >= len(orig) || end < start {
+		if end >= len(orig) {
 			break
+		}
+		if end < start {
+			continue // an empty contour (a repeated end point)
 		}
 		first := -1
 		for i := start; i <= end; i++ {

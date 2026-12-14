@@ -74,8 +74,9 @@ func isSpace(r rune) bool {
 }
 
 // parse reads text in the locale's notation. A group separator counts
-// only when at least two digits follow it, so "7.5" in a locale that
-// groups with "." is not read as 75.
+// only when groups of the right size follow it (the last of exactly
+// three digits), so "7.5" or "3.14" in a locale that groups with "." is
+// not read as 75 or 314; the caller then falls back to ASCII parsing.
 func (sf *spinFmt) parse(text string) (float64, bool) {
 	t := strings.TrimSpace(stripBidi(text))
 	if t == "" {
@@ -112,7 +113,10 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 	}
 	var b strings.Builder
 	digitsSince := -1 // digits since the last group separator
-	flush := func() bool { return digitsSince < 0 || digitsSince >= 2 }
+	// A group between two separators has 2 or 3 digits (en-IN groups
+	// lakhs by two); the last has exactly 3, so "3.14" or "0.50" typed
+	// in a locale that groups with "." are not read as 314 and 50.
+	flush := func() bool { return digitsSince < 0 || (digitsSince >= 2 && digitsSince <= 3) }
 	rest := ip
 	for rest != "" {
 		if sf.group != "" && strings.HasPrefix(rest, sf.group) {
@@ -145,7 +149,7 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 		}
 		rest = rest[n:]
 	}
-	if digitsSince == 0 || (digitsSince > 0 && digitsSince < 2) {
+	if digitsSince >= 0 && digitsSince != 3 {
 		return 0, false
 	}
 	var fb strings.Builder

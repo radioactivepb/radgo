@@ -51,7 +51,13 @@ func TestSpinBoxLocaleParse(t *testing.T) {
 		ok      bool
 	}{
 		{"de", "1.234,5", 1234.5, true},
-		{"de", "7.5", 0, false},         // not a group: commit falls back to ASCII
+		{"de", "7.5", 0, false}, // not a group: commit falls back to ASCII
+		{"de", "3.14", 0, false},
+		{"de", "0.50", 0, false},
+		{"de", "1.2345", 0, false},
+		{"de", "12.345", 12345, true},
+		{"en", "1,23", 0, false},
+		{"en-IN", "12,34,567", 1234567, true},
 		{"fr", "1 234,5", 1234.5, true}, // plain space for a narrow no-break one
 		{"en", "1,234.5", 1234.5, true},
 		{"en", "-3", -3, true},
@@ -94,6 +100,7 @@ func TestSpinBoxLocaleTyping(t *testing.T) {
 	}{
 		{"1.234,5", 1234.5, "1.234,5"},
 		{"7.5", 7.5, "7,5"},     // plain ASCII
+		{"3.14", 3.1, "3,1"},    // not read as 314
 		{"-2,25", -2.3, "-2,3"}, // rounds to one decimal
 		{"abc", -2.3, "-2,3"},
 	} {

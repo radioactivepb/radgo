@@ -22,7 +22,8 @@ type Transactor struct {
 	// RTO is the initial retransmission timeout.
 	RTO time.Duration
 	// Rc is the number of transmissions; 1 disables retransmission (use it
-	// for reliable transports, with Timeout as the overall limit).
+	// for reliable transports; the context passed to Do is the overall
+	// limit).
 	Rc int
 	// Rm multiplies RTO for the wait after the last transmission.
 	Rm int
@@ -161,6 +162,9 @@ func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message,
 }
 
 // Close stops the reader by setting a past read deadline on the socket.
+// The deadline stays set, so reads on the socket fail until the owner
+// clears it with SetReadDeadline(time.Time{}). Close is safe to call more
+// than once.
 func (c *Client) Close() error {
 	select {
 	case <-c.done:
@@ -207,7 +211,10 @@ func Discover(ctx context.Context, server string) (netip.AddrPort, error) {
 }
 
 // Serve answers Binding requests (a minimal RFC 8489 server, useful for
-// tests and for ICE peer reflexive checks). It is not a TURN server.
+// tests and for ICE peer reflexive checks). It is not a TURN server. It
+// reads datagrams of up to 1500 bytes, ignores anything that is not a valid
+// Binding request or does not come from a UDP address, and returns only
+// when reading from conn fails (for example, when conn is closed).
 func Serve(conn net.PacketConn) error {
 	buf := make([]byte, 1500)
 	for {

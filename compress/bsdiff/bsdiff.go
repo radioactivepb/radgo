@@ -7,8 +7,9 @@
 // stored as byte differences, which are mostly zeros and compress well.
 // Besides its two inputs, Diff needs live heap of about 12 times the old
 // file's size when the new file is about as large, and up to about 19
-// times at peak with the default GOGC: 4 bytes per old byte for a suffix
-// array of it, and the rest for the differences and their compression. It refuses an old file of 2^31-1 bytes or more. Patch
+// times at peak with the default GOGC. Of that, 4 bytes per old byte are
+// a suffix array of it, and the rest is the differences and their
+// compression. Diff refuses an old file of 2^31-1 bytes or more. Patch
 // needs the old and new files in memory.
 //
 // For large inputs a Zstandard patch (compress/zstd with the old file as

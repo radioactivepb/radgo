@@ -1,7 +1,9 @@
 package widget
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/window"
@@ -63,4 +65,196 @@ func TestTabBar(t *testing.T) {
 	if n := find(tree, a11y.RoleTab, "Note"); n == nil {
 		t.Errorf("no tab nodes:\n%s", dump(tree))
 	}
+}
+
+func TestTabBarReorder(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		name := "ltr"
+		if rtl {
+			name = "rtl"
+		}
+		t.Run(name, func(t *testing.T) {
+			tb := NewTabBar()
+			if rtl {
+				tb.SetDirection(DirRTL)
+			}
+			var order []string
+			var calls [][2]int
+			for _, s := range []string{"a", "b", "c", "d"} {
+				tb.Add(s)
+				order = append(order, s)
+			}
+			tb.OnReorder = func(from, to int) {
+				calls = append(calls, [2]int{from, to})
+				s := order[from]
+				order = append(order[:from], order[from+1:]...)
+				order = append(order[:to], append([]string{s}, order[to:]...)...)
+			}
+			var picked []int
+			tb.OnSelect = func(i int) { picked = append(picked, i) }
+			r, _ := newTestRoot(t, 600, 80, Column(tb, NewSpacer()))
+			titles := func() string {
+				s := ""
+				for i := 0; i < tb.Len(); i++ {
+					s += tb.Title(i)
+				}
+				return s
+			}
+			wr := tb.WindowRect()
+			// pos is the window point at fraction f of tab i's width,
+			// from its start edge.
+			pos := func(i int, f float64) (float64, float64) {
+				if rtl {
+					f = 1 - f
+				}
+				tr := tb.tabRect(i)
+				return wr.X + tr.X + tr.W*f, wr.Y + tr.H/2
+			}
+			drag := func(x0, y, x1 float64) {
+				move(r, x0, y)
+				r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+				step := 4.0
+				if x1 < x0 {
+					step = -4
+				}
+				for x := x0; ; {
+					x += step
+					if (step > 0 && x > x1) || (step < 0 && x < x1) {
+						x = x1
+					}
+					move(r, x, y)
+					if x == x1 {
+						break
+					}
+				}
+				r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x1, Y: y})
+			}
+
+			// Not reorderable: a drag only selects.
+			x0, y := pos(0, 0.3)
+			x1, _ := pos(2, 0.8)
+			drag(x0, y, x1)
+			if titles() != "abcd" || len(calls) != 0 {
+				t.Fatalf("moved without Reorderable: %s %v", titles(), calls)
+			}
+
+			tb.Reorderable = true
+			tb.Select(0)
+			// Drag tab 0 past the middle of tab 2: it lands at index 2.
+			drag(x0, y, x1)
+			if titles() != "bcad" || tb.Selected() != 2 || len(calls) != 1 || calls[0] != [2]int{0, 2} || titles() != strings.Join(order, "") {
+				t.Fatalf("drag right: %s sel %d calls %v order %v", titles(), tb.Selected(), calls, order)
+			}
+			// Drag tab 3 to before tab 0 (the start edge).
+			x0, _ = pos(3, 0.3)
+			x1, _ = pos(0, 0.1)
+			drag(x0, y, x1)
+			if titles() != "dbca" || tb.Selected() != 0 || calls[1] != [2]int{3, 0} {
+				t.Fatalf("drag to start: %s sel %d calls %v", titles(), tb.Selected(), calls)
+			}
+			// Dropping in place, or a press that moves under the threshold,
+			// moves nothing and still selects.
+			n := len(calls)
+			x0, _ = pos(1, 0.3)
+			drag(x0, y, x0+3)
+			if len(calls) != n || tb.Selected() != 1 || titles() != "dbca" {
+				t.Fatalf("click moved or did not select: %v sel %d", calls[n:], tb.Selected())
+			}
+			x1, _ = pos(1, 0.7)
+			drag(x0, y, x1)
+			if len(calls) != n {
+				t.Fatalf("drop in place reported %v", calls[n:])
+			}
+			// Escape cancels a drag.
+			x1, _ = pos(3, 0.9)
+			move(r, x0, y)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+			move(r, x0+(x1-x0)/2, y)
+			move(r, x1, y)
+			if !tb.dragging {
+				t.Fatal("not dragging")
+			}
+			press(r, window.KeyEscape, 0)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x1, Y: y})
+			if len(calls) != n || titles() != "dbca" || tb.dragging {
+				t.Fatalf("escape did not cancel: %v %s", calls[n:], titles())
+			}
+			// Ctrl+Shift+Page Down and Up move the selected tab; at the
+			// ends they do nothing.
+			tb.Select(1)
+			press(r, window.KeyPageDown, window.ModCtrl|window.ModShift)
+			if titles() != "dcba" || tb.Selected() != 2 || calls[len(calls)-1] != [2]int{1, 2} {
+				t.Fatalf("Ctrl+Shift+PageDown: %s sel %d %v", titles(), tb.Selected(), calls)
+			}
+			press(r, window.KeyPageUp, window.ModCtrl|window.ModShift)
+			press(r, window.KeyPageUp, window.ModCtrl|window.ModShift)
+			press(r, window.KeyPageUp, window.ModCtrl|window.ModShift)
+			if titles() != "bdca" || tb.Selected() != 0 {
+				t.Fatalf("Ctrl+Shift+PageUp: %s sel %d", titles(), tb.Selected())
+			}
+			n = len(calls)
+			press(r, window.KeyPageUp, window.ModCtrl|window.ModShift)
+			if len(calls) != n {
+				t.Fatalf("moved past the start: %v", calls[n:])
+			}
+			tb.Reorderable = false
+			press(r, window.KeyPageDown, window.ModCtrl|window.ModShift)
+			if len(calls) != n {
+				t.Fatal("keyboard move without Reorderable")
+			}
+			_ = picked
+		})
+	}
+}
+
+func TestTabBarMoveSelection(t *testing.T) {
+	for _, c := range []struct{ sel, from, to, want int }{
+		{0, 0, 2, 2}, {1, 0, 2, 0}, {2, 0, 2, 1}, {3, 0, 2, 3},
+		{3, 3, 1, 1}, {1, 3, 1, 2}, {2, 3, 1, 3}, {0, 3, 1, 0},
+	} {
+		tb := NewTabBar()
+		for _, s := range []string{"a", "b", "c", "d"} {
+			tb.Add(s)
+		}
+		tb.sel = c.sel
+		tb.move(c.from, c.to)
+		if tb.Selected() != c.want {
+			t.Errorf("sel %d, move %d->%d: selected %d, want %d", c.sel, c.from, c.to, tb.Selected(), c.want)
+		}
+	}
+}
+
+func TestTabBarDragAutoScroll(t *testing.T) {
+	tb := NewTabBar()
+	tb.Reorderable = true
+	for i := 0; i < 30; i++ {
+		tb.Add("Note")
+	}
+	r, _ := newTestRoot(t, 400, 80, Column(tb, NewSpacer()))
+	wr := tb.WindowRect()
+	y := wr.Y + wr.H/2
+	x0 := wr.X + 100
+	move(r, x0, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+	move(r, x0+50, y)
+	move(r, wr.X+wr.W-4, y) // inside the end zone
+	if !tb.dragging || tb.stopAuto == nil {
+		t.Fatalf("no auto-scroll: dragging %v", tb.dragging)
+	}
+	before := tb.scroll
+	now := time.Now()
+	for k := 1; k <= 10; k++ {
+		r.runAnims(now.Add(time.Duration(k) * 16 * time.Millisecond))
+	}
+	if tb.scroll <= before {
+		t.Fatalf("scroll %v did not grow from %v", tb.scroll, before)
+	}
+	if tb.dragGap < 5 {
+		t.Errorf("gap %d did not follow the scroll", tb.dragGap)
+	}
+	press(r, window.KeyEscape, 0)
+	if tb.dragging || tb.stopAuto != nil {
+		t.Error("escape left the drag running")
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: wr.X + wr.W - 4, Y: y})
 }

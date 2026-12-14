@@ -1,6 +1,9 @@
 package widget
 
 import (
+	"math"
+	"time"
+
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"
@@ -14,6 +17,13 @@ import (
 // lets many tabs share one editor. Tabs shrink, then scroll, when they
 // do not fit. Clicking the close button or middle-clicking a tab calls
 // OnClose; the application removes the tab (or asks first).
+//
+// With Reorderable set, tabs can be dragged to another place (a press
+// that moves less than 5 pixels is still a click), scrolling the bar
+// near its edges, with Escape cancelling the drag, or moved with
+// Ctrl+Shift+Page Up and Ctrl+Shift+Page Down. The bar reorders its
+// tabs itself, keeps the selection on the same tab and then calls
+// OnReorder so the application can reorder what the tabs stand for.
 //
 // In a right-to-left layout (Base.Direction) the bar is the mirror
 // image: the first tab is at the right, each tab's icon and title at
@@ -29,6 +39,17 @@ type TabBar struct {
 	OnClose func(i int)
 	// NoClose hides the close buttons.
 	NoClose bool
+	// Reorderable lets the user move tabs; see OnReorder. The zero
+	// value keeps tabs fixed.
+	Reorderable bool
+	// OnReorder is called after the user moved tab from to index to
+	// (both in [0, Len), different): the tab that was at from is now at
+	// to and the tabs between shifted by one, in the bar's logical order
+	// (the first tab is at the right in a right-to-left bar). The bar
+	// has already reordered its own tabs and kept the selection on the
+	// same tab; OnSelect is not called. The application reorders its
+	// documents the same way.
+	OnReorder func(from, to int)
 
 	tabs       []tabItem
 	sel        int
@@ -37,6 +58,14 @@ type TabBar struct {
 	pressClose int
 	scroll     float64
 	tabX       []float64 // left edges in content coordinates, plus the end
+
+	// dragging a tab to reorder it
+	pressTab int     // tab pressed, or -1
+	pressX   float64 // where, in logical content coordinates
+	dragging bool
+	dragGap  int // the gap the tab would go to, from 0 to Len
+	dragPos  gfx.Point
+	stopAuto func()
 }
 
 type tabItem struct {
@@ -48,7 +77,7 @@ type tabItem struct {
 
 // NewTabBar returns an empty tab bar.
 func NewTabBar() *TabBar {
-	t := &TabBar{sel: -1, hover: -1, pressClose: -1}
+	t := &TabBar{sel: -1, hover: -1, pressClose: -1, pressTab: -1}
 	t.SetFocusable(true)
 	return t
 }
@@ -340,6 +369,11 @@ func (t *TabBar) Paint(p *Painter) {
 			p.FocusRing(tr.Inset(3), th.Radius)
 		}
 	}
+	if t.dragging {
+		x := t.mirror(gfx.Rect{X: t.tabX[min(t.dragGap, len(t.tabX)-1)] - t.scroll}).X
+		x = clamp(x, 1, r.W-1)
+		p.Fill(gfx.Rect{X: x - 1, Y: 3, W: 2, H: r.H - 6}, th.Accent)
+	}
 	p.Restore()
 }
 
@@ -349,6 +383,10 @@ func (t *TabBar) Event(e Event) bool {
 	case *PointerEvent:
 		switch e.Kind {
 		case PointerMove, PointerEnter, PointerLeave:
+			if t.pressed && t.pressTab >= 0 && e.Kind != PointerLeave {
+				t.dragTo(e.Pos)
+				return true
+			}
 			i, onClose := -1, false
 			if e.Kind != PointerLeave {
 				i, onClose = t.tabAt(e.Pos)
@@ -365,11 +403,22 @@ func (t *TabBar) Event(e Event) bool {
 				t.pressClose = i
 			case e.Button == window.ButtonLeft:
 				t.pick(i)
+				if t.Reorderable {
+					t.pressTab, t.pressX = i, t.logicalX(e.Pos.X)
+				}
 			case e.Button == window.ButtonMiddle:
 				t.pressClose = i
 			}
 			return i >= 0
+		case PointerCancel:
+			t.finishDrag(false)
+			t.pressTab = -1
 		case PointerUp:
+			if t.pressTab >= 0 {
+				t.finishDrag(true)
+				t.pressTab = -1
+				return true
+			}
 			if t.pressClose >= 0 {
 				i, onClose := t.tabAt(e.Pos)
 				if i == t.pressClose && (onClose || e.Button == window.ButtonMiddle) && t.OnClose != nil {
@@ -397,6 +446,20 @@ func (t *TabBar) Event(e Event) bool {
 			return false
 		}
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		if t.dragging && e.Key == window.KeyEscape {
+			t.finishDrag(false)
+			return true
+		}
+		if t.Reorderable && m == window.ModCtrl|window.ModShift && t.sel >= 0 {
+			switch e.Key {
+			case window.KeyPageUp:
+				t.move(t.sel, t.sel-1)
+				return true
+			case window.KeyPageDown:
+				t.move(t.sel, t.sel+1)
+				return true
+			}
+		}
 		switch k := t.visualKey(e.Key); {
 		case m == 0 && k == window.KeyRight:
 			t.pick(min(t.sel+1, len(t.tabs)-1))
@@ -414,6 +477,127 @@ func (t *TabBar) Event(e Event) bool {
 		return true
 	}
 	return false
+}
+
+// logicalX converts a local x to the bar's logical content coordinates:
+// from the start edge, scroll included, so a right-to-left bar reads the
+// same as a left-to-right one.
+func (t *TabBar) logicalX(x float64) float64 {
+	if t.rtl() {
+		x = t.rect.W - x
+	}
+	return x + t.scroll
+}
+
+// gapAt returns the gap (0 before the first tab, Len after the last)
+// nearest to the logical content x.
+func (t *TabBar) gapAt(x float64) int {
+	gap := 0
+	for i := 0; i+1 < len(t.tabX); i++ {
+		if (t.tabX[i]+t.tabX[i+1])/2 < x {
+			gap = i + 1
+		}
+	}
+	return gap
+}
+
+// dragTo follows the pointer during a reorder drag.
+func (t *TabBar) dragTo(pos gfx.Point) {
+	if !t.dragging {
+		if math.Abs(t.logicalX(pos.X)-t.pressX) < 5 {
+			return
+		}
+		t.dragging = true
+	}
+	t.dragPos = pos
+	t.dragGap = t.gapAt(t.logicalX(pos.X))
+	t.Invalidate()
+	// Scroll when the pointer is near or past either end of the bar.
+	const edge = 24.0
+	near := func(p gfx.Point) float64 { // distance into an edge zone, signed toward the scroll direction
+		x := p.X
+		if t.rtl() {
+			x = t.rect.W - x
+		}
+		switch {
+		case x < edge:
+			return -(edge - x)
+		case x > t.rect.W-edge:
+			return x - (t.rect.W - edge)
+		}
+		return 0
+	}
+	if near(pos) != 0 && t.stopAuto == nil && t.Root() != nil {
+		last := time.Time{}
+		t.stopAuto = t.Root().Animate(func(now time.Time) bool {
+			v := near(t.dragPos)
+			if !t.dragging || v == 0 {
+				t.stopAuto = nil
+				return false
+			}
+			dt := 0.016
+			if !last.IsZero() {
+				dt = min(now.Sub(last).Seconds(), 0.1)
+			}
+			last = now
+			if n := len(t.tabX); n > 0 {
+				t.scroll = clamp(t.scroll+v*12*dt, 0, max(0, t.tabX[n-1]-t.rect.W))
+			}
+			t.dragGap = t.gapAt(t.logicalX(t.dragPos.X))
+			t.Invalidate()
+			return true
+		})
+	}
+}
+
+// finishDrag ends a reorder drag, moving the tab if apply is set.
+func (t *TabBar) finishDrag(apply bool) {
+	if !t.dragging {
+		return
+	}
+	t.dragging = false
+	if t.stopAuto != nil {
+		t.stopAuto()
+		t.stopAuto = nil
+	}
+	t.Invalidate()
+	if apply && t.pressTab >= 0 {
+		to := t.dragGap
+		if to > t.pressTab {
+			to-- // the gap is counted before the tab leaves
+		}
+		t.move(t.pressTab, to)
+	}
+}
+
+// move moves tab from to index to, keeps the selection on the same tab
+// and reports it to OnReorder. Indices outside [0, Len) or equal do
+// nothing.
+func (t *TabBar) move(from, to int) {
+	n := len(t.tabs)
+	if from < 0 || from >= n || to < 0 || to >= n || from == to {
+		return
+	}
+	it := t.tabs[from]
+	if from < to {
+		copy(t.tabs[from:], t.tabs[from+1:to+1])
+	} else {
+		copy(t.tabs[to+1:], t.tabs[to:from])
+	}
+	t.tabs[to] = it
+	switch {
+	case t.sel == from:
+		t.sel = to
+	case from < t.sel && t.sel <= to:
+		t.sel--
+	case to <= t.sel && t.sel < from:
+		t.sel++
+	}
+	t.hover = -1
+	t.changed()
+	if t.OnReorder != nil {
+		t.OnReorder(from, to)
+	}
 }
 
 // Access describes the bar as a tab list with a tab per document.

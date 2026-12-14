@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/internal/deadline"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // pipeConn is one end of an in-memory datagram pipe with optional loss.
@@ -493,7 +494,7 @@ func TestDeadlineSurvivesHandshake(t *testing.T) {
 		if !errors.As(err, &ne) || !ne.Timeout() {
 			t.Fatalf("err %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("Read ignored the deadline set before the handshake")
 	}
 	if !x.ConnectionState().ExtendedMasterSecret {
@@ -509,7 +510,7 @@ func TestHandshakeHonoursDeadline(t *testing.T) {
 	start := time.Now()
 	err := x.Handshake()
 	var ne net.Error
-	if !errors.As(err, &ne) || !ne.Timeout() || time.Since(start) > 3*time.Second {
+	if !errors.As(err, &ne) || !ne.Timeout() || time.Since(start) > testutil.Scale(3*time.Second) {
 		t.Fatalf("err %v after %v", err, time.Since(start))
 	}
 }

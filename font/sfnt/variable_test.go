@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 type varGolden struct {
@@ -81,7 +83,7 @@ func TestAvar2(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range g.Avar2.Cases {
-		got := f.Instance(variations(c.Loc)...).NormalizedCoords()
+		got := f.Instance(c.Loc).NormalizedCoords()
 		if got == nil {
 			got = make([]float64, len(c.Coords))
 		}
@@ -89,14 +91,6 @@ func TestAvar2(t *testing.T) {
 			t.Errorf("%v: coords %v, want %v", c.Loc, got, c.Coords)
 		}
 	}
-}
-
-func variations(loc map[string]float64) []Variation {
-	var vs []Variation
-	for k, v := range loc {
-		vs = append(vs, Variation{k, v})
-	}
-	return vs
 }
 
 // withoutTable returns the font file name with table t removed.
@@ -120,13 +114,13 @@ func TestVariableGolden(t *testing.T) {
 	for name, cases := range loadVarGolden(t) {
 		base := loadFont(t, name, 0)
 		noHVAR := withoutTable(t, name, "HVAR")
-		if !base.IsVariable() {
+		if base.Axes() == nil {
 			t.Fatalf("%s: not variable", name)
 		}
 		var o Outline
 		for _, c := range cases {
-			f := base.Instance(variations(c.Loc)...)
-			fn := noHVAR.Instance(variations(c.Loc)...)
+			f := base.Instance(c.Loc)
+			fn := noHVAR.Instance(c.Loc)
 			nc := f.NormalizedCoords()
 			for i, want := range c.Coords {
 				var got float64
@@ -208,9 +202,9 @@ func sameSegs(got []Segment, want [][]any) bool {
 // fontTools' instancer cuts at the same place. The instancer rounds every
 // point to whole units, so points may differ by up to one unit.
 func TestVariableInstancer(t *testing.T) {
-	f := loadFont(t, "notosansmono-vf-subset.ttf", 0).Instance(Variation{"wght", 700}, Variation{"wdth", 80})
+	f := loadFont(t, "notosansmono-vf-subset.ttf", 0).Instance(map[string]float64{"wght": 700, "wdth": 80})
 	s := loadFont(t, "notosansmono-vf-w700-wd80.ttf", 0)
-	if s.IsVariable() {
+	if s.Axes() != nil {
 		t.Fatal("instancer output is variable")
 	}
 	var a, b Outline
@@ -262,42 +256,35 @@ func TestAxesAndInstances(t *testing.T) {
 		axes[1].Tag != "wdth" || axes[1].Min != 62.5 || axes[1].Max != 100 {
 		t.Fatalf("axes %+v", axes)
 	}
-	if f.Name(axes[0].Name) != "Weight" {
-		t.Errorf("axis name %q", f.Name(axes[0].Name))
+	if axes[0].Name != "Weight" {
+		t.Errorf("axis name %q", axes[0].Name)
 	}
-	ins := f.NamedInstances()
-	if len(ins) != 9 {
-		t.Fatalf("%d instances", len(ins))
+	b := f.Instance(map[string]float64{"wght": 700})
+	if b.Style().Weight != 700 || b.Style().Italic {
+		t.Errorf("bold style %+v", b.Style())
 	}
-	bold := ins[6]
-	if f.Name(bold.Subfamily) != "Bold" || bold.Variations[0] != (Variation{"wght", 700}) || bold.Variations[1] != (Variation{"wdth", 100}) {
-		t.Errorf("instance 6: %q %+v", f.Name(bold.Subfamily), bold)
+	// Clamping, unknown tags, NaN ignored.
+	c := f.Instance(map[string]float64{"wght": 50, "wdth": math.NaN(), "XXXX": 1})
+	if nc := c.NormalizedCoords(); len(nc) != 2 || nc[0] != -1 || nc[1] != 0 {
+		t.Errorf("clamped coordinates %v", nc)
 	}
-	b := f.Instance(bold.Variations...)
-	if v := b.Variations(); v[0].Value != 700 || v[1].Value != 100 {
-		t.Errorf("variations %v", v)
+	if nc := f.Instance(map[string]float64{"wdth": 1e9, "wght": math.Inf(1)}).NormalizedCoords(); len(nc) != 2 || nc[0] != 1 || nc[1] != 0 {
+		t.Errorf("clamped coordinates %v", nc)
 	}
-	if v := f.Variations(); v[0].Value != 400 {
-		t.Errorf("default variations %v", v)
-	}
-	// Clamping, unknown tags, the last value winning, NaN ignored.
-	c := f.Instance(Variation{"wght", 50}, Variation{"wdth", 75}, Variation{"wdth", math.NaN()}, Variation{"XXXX", 1}, Variation{"wdth", 1e9})
-	if v := c.Variations(); v[0].Value != 100 || v[1].Value != 100 {
-		t.Errorf("clamped variations %v", v)
-	}
-	// The default instance draws exactly as the font does.
-	d := b.Instance()
-	if d.NormalizedCoords() != nil || f.NormalizedCoords() != nil {
+	// The default instance draws exactly as the font does, also when
+	// asked for from an instance, and reports the tables' style.
+	d := b.Instance(nil)
+	if d.NormalizedCoords() != nil || f.NormalizedCoords() != nil || d.inst != nil {
 		t.Error("default instance has coordinates")
 	}
-	if d.Style().Weight != 400 {
-		t.Errorf("default weight %d", d.Style().Weight)
+	if d.Style() != f.Style() || f.Instance(map[string]float64{"wght": 400}).Style() != f.Style() {
+		t.Errorf("default style %+v, font %+v", d.Style(), f.Style())
 	}
 	s := loadFont(t, "dejavu-subset.ttf", 0)
-	if s.IsVariable() || s.Axes() != nil || s.NamedInstances() != nil || s.Variations() != nil {
+	if s.Axes() != nil || s.NormalizedCoords() != nil {
 		t.Error("static font has variations")
 	}
-	if si := s.Instance(Variation{"wght", 700}); si.Style() != s.Style() {
+	if si := s.Instance(map[string]float64{"wght": 700}); si.Style() != s.Style() || si.NormalizedCoords() != nil {
 		t.Error("instance of a static font differs")
 	}
 }
@@ -305,7 +292,7 @@ func TestAxesAndInstances(t *testing.T) {
 // TestVariableNoAlloc checks that loading glyphs of an instance into a
 // reused Outline does not allocate once the buffers have grown.
 func TestVariableNoAlloc(t *testing.T) {
-	f := loadFont(t, "notosansmono-vf-subset.ttf", 0).Instance(Variation{"wght", 650}, Variation{"wdth", 80})
+	f := loadFont(t, "notosansmono-vf-subset.ttf", 0).Instance(map[string]float64{"wght": 650, "wdth": 80})
 	var o Outline
 	for g := range f.NumGlyphs() {
 		f.LoadGlyph(GlyphID(g), &o)
@@ -326,7 +313,7 @@ func BenchmarkLoadGlyphVariable(b *testing.B) {
 	for _, bc := range []struct {
 		name string
 		f    *Font
-	}{{"default", base}, {"instance", base.Instance(Variation{"wght", 650}, Variation{"wdth", 80})}} {
+	}{{"default", base}, {"instance", base.Instance(map[string]float64{"wght": 650, "wdth": 80})}} {
 		b.Run(bc.name, func(b *testing.B) {
 			var o Outline
 			n := bc.f.NumGlyphs()
@@ -403,11 +390,11 @@ func TestGvarWorkLimit(t *testing.T) {
 		t.Fatalf("default instance: %v", err)
 	}
 	start := time.Now()
-	err = f.Instance(Variation{"wght", 900}).LoadGlyph(0, &o)
+	err = f.Instance(map[string]float64{"wght": 900}).LoadGlyph(0, &o)
 	if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), "too large") || len(o.Segments) != 0 {
 		t.Fatalf("err %v, %d segments", err, len(o.Segments))
 	}
-	if d := time.Since(start); d > 2*time.Second { // a few ms; slack for -race
+	if d := time.Since(start); d > testutil.Scale(200*time.Millisecond) { // a few ms
 		t.Errorf("took %v", d)
 	}
 }

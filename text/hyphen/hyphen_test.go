@@ -2,10 +2,13 @@ package hyphen
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // TestGolden checks the engine against libhyphen's output (testdata/*.golden,
@@ -136,7 +139,7 @@ func TestFindIn(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !strings.HasSuffix(p, "/"+want) {
+		if err != nil || !strings.HasSuffix(filepath.ToSlash(p), "/"+want) {
 			t.Errorf("%s: %q %v", lang, p, err)
 		}
 	}
@@ -203,7 +206,7 @@ func TestLongWords(t *testing.T) {
 		for _, dict := range []*Dict{d, nonstd} {
 			start := time.Now()
 			dict.Hyphenate(w)
-			if el := time.Since(start); el > time.Second {
+			if el := time.Since(start); el > testutil.Scale(time.Second) {
 				t.Errorf("%q x %d: %v", unit, len(w)/len(unit), el)
 			}
 		}

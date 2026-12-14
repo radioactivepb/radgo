@@ -125,5 +125,7 @@ func FuzzDraw(f *testing.F) {
 		p.Bounds()
 		src := NewSurface(3, 2)
 		s.DrawImage(src, Rect{num(), num(), num(), num()})
+		src.Clear(RGBA(9, 8, 7, 200))
+		s.DrawImageResampled(src, Rect{num(), num(), num(), num()}, Resample(sel>>62))
 	})
 }

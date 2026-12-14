@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/ffi/dynlink/internal/vkprobe"
 )
 
@@ -51,7 +52,7 @@ func TestVulkan(t *testing.T) {
 	}
 	select {
 	case <-ch:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.Scale(2 * time.Second)):
 		t.Fatal("no signal delivered")
 	}
 	runtime.GC()

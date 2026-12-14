@@ -137,7 +137,7 @@ func TestMaxWindowNoAllocation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		z := r.(*reader)
+		z := r
 		buf := make([]byte, 16)
 		var m0, m1 runtime.MemStats
 		runtime.GC()

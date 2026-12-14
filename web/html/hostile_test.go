@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // Hostile-input tests: each input is sized so that a quadratic algorithm
@@ -19,8 +21,8 @@ func mustBeFast(t *testing.T, name string, f func()) {
 	t.Run(name, func(t *testing.T) {
 		t0 := time.Now()
 		f()
-		if d := time.Since(t0); d > hostileLimit {
-			t.Errorf("took %v (limit %v): not linear", d, hostileLimit)
+		if d, limit := time.Since(t0), testutil.Scale(hostileLimit); d > limit {
+			t.Errorf("took %v (limit %v): not linear", d, limit)
 		}
 	})
 }

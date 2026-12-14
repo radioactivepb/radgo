@@ -1,6 +1,7 @@
 package property
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -27,13 +28,26 @@ type Property struct {
 }
 
 // NewProperty returns a property with the given value definition
-// syntax, for [Registry.Add]. It panics if def does not parse.
+// syntax, for [Registry.Add]. It panics if def does not parse, so it is
+// for definitions written in the program; use [ParseProperty] for others.
 func NewProperty(name, def, initial string, inherited bool, longhands ...string) *Property {
-	p := &Property{Name: strings.ToLower(name), Initial: initial, Inherited: inherited, Longhands: longhands, def: def}
-	if p.Syntax() == nil {
+	p, err := ParseProperty(name, def, initial, inherited, longhands...)
+	if err != nil {
 		panic("property: invalid syntax for " + name + ": " + def)
 	}
 	return p
+}
+
+// ParseProperty is like [NewProperty] but returns an error wrapping
+// ErrSyntaxDefinition, instead of panicking, when def does not parse.
+func ParseProperty(name, def, initial string, inherited bool, longhands ...string) (*Property, error) {
+	s, err := ParseSyntax(def)
+	if err != nil {
+		return nil, fmt.Errorf("%w for %s: %s", err, name, def)
+	}
+	p := &Property{Name: strings.ToLower(name), Initial: initial, Inherited: inherited, Longhands: longhands, def: def}
+	p.once.Do(func() { p.syntax = s })
+	return p, nil
 }
 
 // Syntax returns the property's value definition, or nil if it could
@@ -55,6 +69,9 @@ func (p *Property) IsShorthand() bool { return len(p.Longhands) > 0 }
 // the registry of standard CSS; [NewRegistry] layers additions (custom
 // properties registered with @property, vendor properties, new types)
 // over a parent without changing it.
+//
+// A Registry is safe for concurrent use. Create one with NewRegistry; the
+// zero value is not usable.
 type Registry struct {
 	parent *Registry
 	mu     sync.RWMutex
@@ -327,7 +344,8 @@ func HasVar(vs []css.Value) bool {
 // parse time: a CSS-wide keyword, a value containing var() (checked
 // after substitution), any value for a custom property (--*), or a
 // value matching the property's grammar. Unknown properties are
-// invalid.
+// invalid, and so is a value whose match runs out of the
+// [DefaultMaxSteps] budget.
 func (r *Registry) Valid(name string, vs []css.Value) bool {
 	if strings.HasPrefix(name, "--") {
 		return true

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 type clock struct {
@@ -218,7 +220,7 @@ func TestStaleWhileRevalidate(t *testing.T) {
 	if b != "body-1" || resp.Header.Get("Cache-Status") != "radlib; hit; detail=stale-while-revalidate" {
 		t.Fatalf("%q %q", b, resp.Header.Get("Cache-Status"))
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(testutil.Scale(2 * time.Second))
 	for e.conds.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -616,9 +618,36 @@ func TestDiskStoreForeignFiles(t *testing.T) {
 	fillDiskStore(t, &DiskStore{Dir: dir, MaxBytes: 8 << 10}, dir)
 }
 
-// An empty Dir is the current directory, and MaxBytes holds there too.
+// An empty Dir fails closed: every method returns ErrNoDir and nothing is
+// written to the current directory (api-review/radlib.md; before
+// v1.0.0 it meant the current directory).
 func TestDiskStoreEmptyDir(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	fillDiskStore(t, &DiskStore{MaxBytes: 8 << 10}, dir)
+	s := &DiskStore{}
+	if err := s.Put("k", &Meta{}, []byte("body")); !errors.Is(err, ErrNoDir) {
+		t.Errorf("Put: %v, want ErrNoDir", err)
+	}
+	if _, _, err := s.Get("k"); !errors.Is(err, ErrNoDir) {
+		t.Errorf("Get: %v, want ErrNoDir", err)
+	}
+	if err := s.UpdateMeta("k", &Meta{}); !errors.Is(err, ErrNoDir) {
+		t.Errorf("UpdateMeta: %v, want ErrNoDir", err)
+	}
+	if err := s.Delete("k"); !errors.Is(err, ErrNoDir) {
+		t.Errorf("Delete: %v, want ErrNoDir", err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Errorf("wrote %d entries into the current directory", len(ents))
+	}
+	// Through a Transport, the store's errors are misses: requests still work.
+	e := newEnv(t, &DiskStore{}, etagHandler("max-age=60"))
+	for i := 0; i < 2; i++ {
+		if resp, _ := e.get("/a"); resp.StatusCode != 200 {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Errorf("Transport wrote %d entries into the current directory", len(ents))
+	}
 }

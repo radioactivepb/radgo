@@ -90,7 +90,8 @@ type LazyStyler interface {
 // edit reads only the text from the chunk before it to the next
 // unchanged chunk boundary. Opening such a line shapes it once (about
 // half a second for 5 MB). A styler's StyleLine still gets the whole
-// line after each edit in it. An edit in a line holding tabs reads the
+// line after each edit in it, but only the chunks whose styles changed
+// are laid out again. An edit in a line holding tabs reads the
 // whole line again (a few milliseconds per megabyte; unchanged chunks
 // still come from the cache), and one before a long run of text that is
 // not ASCII, whose chunks are all cut at four kilobytes, lays out again
@@ -99,6 +100,12 @@ type LazyStyler interface {
 // cross a chunk boundary, which only falls between two ASCII characters
 // that are not both punctuation (or, in a stretch of more than four
 // kilobytes of other text, at any grapheme cluster boundary).
+//
+// Find and ReplaceAll search with a regexp where the buffer keeps the
+// text, a line at a time, so a find bar can search a large file on
+// every keystroke without copying it; MatchStyler marks the same
+// matches. For assistive technology the text is copied once per change
+// and a long line in view is described only where it shows.
 //
 // Offsets in the API are byte offsets into the UTF-8 text. Use a
 // CodeEditor from the UI goroutine. Make one with NewCodeEditor; the

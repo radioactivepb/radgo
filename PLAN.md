@@ -35,6 +35,21 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
   forced 4 KB cuts in long non-ASCII runs move with every edit before them; a styler's StyleLine gets the whole line;
   Up/Down in a long line counts columns from the line start; the a11y node carries the whole text and, for lines in
   view, an x per byte; radlib `text/buffer` keeps the text of every SetText in its add buffer.
+- CodeEditor big files, part 2 (#115, `feat/115-big-files-2` on `feat/115-editor-big-files` + main; needs radlib
+  `fix/115-buffer`, pinned at 87dd6fa0 for testing): new `CodeEditor.Find(re, from, backward)` and
+  `ReplaceAll(re, repl)` search the buffer a line at a time without copying the text (10 MB, word at the end: 9 ms
+  and 15 KB, against 7 ms and 10 MB for Text plus regexp; `(?i)` 150 ms, regexp-bound; ReplaceAll of 50,000 matches
+  313 ms, mostly radlib buffer.Apply). Styled long lines are patched like plain ones: only chunks whose styles
+  changed are laid out again (TestCodeEditorLongLinePatch styled: 103 of 120 edits were whole layouts, now 2; a
+  MatchStyler on a 5 MB line 77 to 63 ms per keystroke, the rest is the styler's regexp over the line). Multi-line
+  styling was already incremental (only rows in view after the edit are restyled; 10 MB Go file with a Highlighter:
+  5-8 ms per keystroke plus frame). Access copies the text once per change (buffer version) and gives a long line
+  only its part in view; short rows take LineCarets once: AccessTree after a repaint 10 MB file 8.7 ms to 0.19 ms,
+  5 MB line 564 ms and 729 MB to 0.76 ms. AT-SPI TextChanged quotes at most 1 MiB (whole offset and length), so
+  opening a file over D-Bus's 128 MB limit no longer loses the signal. radlib buffer: SetText text freed (5 x 10 MB
+  SetText: 87 to 23 MB held), grapheme/word moves read a window (2 MB line: 15-20 ms to 4-6 us), Column 37 to 1.5 ms.
+  Left: a styler still gets the whole long line per edit; AT-SPI text methods convert offsets from the text start
+  (bytesAt); TextArea restyles every line per edit; highlight's validTo walk after an edit is O(lines).
 
 ## v1.2.0
 

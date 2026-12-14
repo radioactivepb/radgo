@@ -1,0 +1,298 @@
+// Package ics reads and writes iCalendar files (RFC 5545), the .ics
+// format of calendar invitations, exports and subscriptions.
+//
+// A file is a tree of Components (VCALENDAR holding VEVENT, VTODO,
+// VJOURNAL, VFREEBUSY and VTIMEZONE, which in turn hold VALARM or
+// STANDARD and DAYLIGHT) with Properties and their Params. The tree is
+// generic: reading a file and writing it back keeps components,
+// properties and values the package does not interpret, including
+// X- extensions. Property has helpers for the value types an app needs:
+// TEXT (Text, Values), DATE and DATE-TIME (Time, Times) and DURATION
+// (Duration), with TimeProperty and DurationProperty to build them.
+//
+//	cals, err := ics.Parse(data, nil)
+//	if err != nil {
+//		return err
+//	}
+//	for _, ev := range cals[0].Subs("VEVENT") {
+//		start, err := ev.Get("DTSTART").Time(nil)
+//		if err != nil {
+//			continue
+//		}
+//		fmt.Println(ev.Get("SUMMARY").Text(), start.Format(time.RFC3339))
+//	}
+//
+// Writing:
+//
+//	cal := ics.New("-//Example Corp//Planner 1.0//EN")
+//	ev := &ics.Component{Name: "VEVENT"}
+//	ev.AddText("UID", "42@example.com")
+//	ev.AddText("SUMMARY", "Lunch, with; friends")
+//	ev.Add(ics.TimeProperty("DTSTART", ics.Time{Time: time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)}))
+//	ev.Add(ics.DurationProperty("DURATION", time.Hour))
+//	cal.AddComponent(ev)
+//	_, err := cal.WriteTo(w)
+//
+// Reading undoes line folding (lines may be folded in the middle of a
+// UTF-8 sequence) and RFC 6868 parameter escapes. Property.Value keeps
+// TEXT backslash escapes so structured values can still be split; Text
+// and Values remove them. Writing folds lines at 75 octets without
+// splitting a UTF-8 sequence, quotes parameter values where RFC 5545
+// requires it, and ends every line with CRLF.
+//
+// Not supported: expanding recurrence rules (RRULE stays a text value),
+// the PERIOD value type, interpreting VTIMEZONE rules (Time takes a
+// resolver for TZID names instead), and the vCard-style encodings of
+// iCalendar 1.0 (vCalendar).
+//
+// Every limit on untrusted input has a DefaultMax constant and an
+// Options field; going over one returns an error wrapping ErrTooLarge.
+//
+// # Status
+//
+// Experimental: checked only against the examples of RFC 5545 and
+// hand-written files in the shape of common calendar exports, not yet
+// against a reference implementation or a corpus of real files.
+package ics
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+)
+
+// Errors returned by the package. Errors about limits wrap ErrTooLarge.
+var (
+	// ErrTooLarge means the input went over one of the Options limits.
+	ErrTooLarge = errors.New("ics: input too large")
+	// ErrNoProperty is returned by the Property value helpers when
+	// called on a nil property.
+	ErrNoProperty = errors.New("ics: no such property")
+)
+
+// SyntaxError reports a malformed line, or a component that does not
+// end before the input does.
+type SyntaxError struct {
+	Line int    // 1-based physical line number where the problem was found
+	Msg  string // what was wrong
+}
+
+func (e *SyntaxError) Error() string {
+	return "ics: line " + strconv.Itoa(e.Line) + ": " + e.Msg
+}
+
+// Params holds a property's parameters. Keys are upper case; each key
+// may have several values (a comma-separated list), in the order they
+// appeared. Values are unquoted and RFC 6868 escapes are undone.
+type Params map[string][]string
+
+// Get returns the first value of the parameter key (any case), or "".
+func (p Params) Get(key string) string {
+	if v := p[strings.ToUpper(key)]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+// Property is one content line, such as SUMMARY:Lunch or
+// DTSTART;TZID=Europe/Berlin:20261214T120000.
+type Property struct {
+	// Name is the property name in upper case.
+	Name string
+	// Params holds the parameters; nil means none.
+	Params Params
+	// Value is the value as UTF-8 text with TEXT backslash escapes kept.
+	// Use Text or Values to read a TEXT value.
+	Value string
+}
+
+// Text returns Value as a TEXT value: \n and \N become a newline, and
+// \\, \; and \, become the character. A nil property returns "".
+func (p *Property) Text() string {
+	if p == nil {
+		return ""
+	}
+	return unescape(p.Value)
+}
+
+// Values splits a list value such as CATEGORIES on unescaped commas and
+// unescapes each part. A nil property returns nil.
+func (p *Property) Values() []string {
+	if p == nil {
+		return nil
+	}
+	f := splitRaw(p.Value, ',')
+	for i := range f {
+		f[i] = unescape(f[i])
+	}
+	return f
+}
+
+// EscapeText returns s escaped as an iCalendar TEXT value: backslash,
+// semicolon and comma get a backslash and line breaks become \n. Use it
+// to build Property.Value by hand; Component.AddText does it for you.
+func EscapeText(s string) string {
+	if !strings.ContainsAny(s, "\\;,\r\n") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '\\', ';', ',':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case '\r':
+			if i+1 < len(s) && s[i+1] == '\n' {
+				i++
+			}
+			b.WriteString(`\n`)
+		case '\n':
+			b.WriteString(`\n`)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func unescape(s string) string {
+	if strings.IndexByte(s, '\\') < 0 {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case 'n', 'N':
+			b.WriteByte('\n')
+		default:
+			b.WriteByte(s[i]) // \\ \; \, and unknown escapes keep the character
+		}
+	}
+	return b.String()
+}
+
+// splitRaw splits s on sep where sep is not escaped by a backslash.
+func splitRaw(s string, sep byte) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case sep:
+			out = append(out, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(out, s[start:])
+}
+
+// Component is a BEGIN/END block: a VCALENDAR, VEVENT, VTODO, VALARM,
+// VTIMEZONE or any other. The zero value is an empty component with no
+// name; set Name before writing. A Component is not safe for concurrent
+// modification.
+type Component struct {
+	// Name is the component name in upper case, such as "VEVENT".
+	Name string
+	// Properties in file order.
+	Properties []*Property
+	// Components are the nested components in file order.
+	Components []*Component
+}
+
+// New returns an empty VCALENDAR with VERSION:2.0 and the given PRODID
+// (RFC 5545 requires both), such as "-//Example Corp//Planner 1.0//EN".
+func New(prodID string) *Component {
+	c := &Component{Name: "VCALENDAR"}
+	c.AddText("PRODID", prodID)
+	c.Add(&Property{Name: "VERSION", Value: "2.0"})
+	return c
+}
+
+// Get returns the first property called name (any case), or nil.
+func (c *Component) Get(name string) *Property {
+	name = strings.ToUpper(name)
+	for _, p := range c.Properties {
+		if p.Name == name {
+			return p
+		}
+	}
+	return nil
+}
+
+// All returns every property called name (any case), in order.
+func (c *Component) All(name string) []*Property {
+	name = strings.ToUpper(name)
+	var out []*Property
+	for _, p := range c.Properties {
+		if p.Name == name {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Sub returns the first nested component called name (any case), or nil.
+func (c *Component) Sub(name string) *Component {
+	name = strings.ToUpper(name)
+	for _, s := range c.Components {
+		if s.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+// Subs returns every nested component called name (any case), in order.
+func (c *Component) Subs(name string) []*Component {
+	name = strings.ToUpper(name)
+	var out []*Component
+	for _, s := range c.Components {
+		if s.Name == name {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Add appends properties and returns c.
+func (c *Component) Add(p ...*Property) *Component {
+	c.Properties = append(c.Properties, p...)
+	return c
+}
+
+// AddText appends a TEXT property, escaping text, and returns c.
+func (c *Component) AddText(name, text string) *Component {
+	return c.Add(&Property{Name: strings.ToUpper(name), Value: EscapeText(text)})
+}
+
+// AddComponent appends nested components and returns c.
+func (c *Component) AddComponent(s ...*Component) *Component {
+	c.Components = append(c.Components, s...)
+	return c
+}
+
+func validName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func truncate(s string) string {
+	if len(s) > 40 {
+		return s[:40] + "..."
+	}
+	return s
+}

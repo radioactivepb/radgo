@@ -88,3 +88,27 @@ func TestStscZeroRunsLinear(t *testing.T) {
 		t.Fatalf("got %d samples, want 3", len(ts.samples))
 	}
 }
+
+// In streaming mode (unknown size) the bare-sample budget is per fragment,
+// so a long stream of fragments does not run into ErrFormat.
+func TestStreamBareSamplesPerFragment(t *testing.T) {
+	src := fragmentedSmall(t)
+	j := bytes.Index(src, []byte("tfhd"))
+	id := binary.BigEndian.Uint32(src[j+8:])
+	const perFrag = 1 << 21 // two of these exceed the 1<<22 streaming limit
+	moof := boundsBox("moof", boundsBox("traf",
+		boundsBox("tfhd", boundsFull(id)),
+		boundsBox("trun", boundsFull(perFrag))))
+	rd, err := NewReader(bytes.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd.size = -1
+	for k := 0; k < 4; k++ {
+		rd.r = bytes.NewReader(moof[8:])
+		b := box{typ: "moof", start: 0, data: 8, size: int64(len(moof) - 8)}
+		if err := rd.streamMoof(b); err != nil {
+			t.Fatalf("fragment %d: %v", k, err)
+		}
+	}
+}

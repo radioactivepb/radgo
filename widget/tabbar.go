@@ -48,7 +48,13 @@ type TabBar struct {
 	// (the first tab is at the right in a right-to-left bar). The bar
 	// has already reordered its own tabs and kept the selection on the
 	// same tab; OnSelect is not called. The application reorders its
-	// documents the same way.
+	// documents the same way. Unlike List.OnMove, to is the new index,
+	// not a gap counted before the move, so MoveRows does not fit:
+	//
+	//	tabs.OnReorder = func(from, to int) {
+	//		d := docs[from] // before Delete shifts the slice
+	//		docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
+	//	}
 	OnReorder func(from, to int)
 
 	tabs       []tabItem

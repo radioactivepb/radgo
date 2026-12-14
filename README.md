@@ -370,8 +370,14 @@ reorders its own tabs and keeps the selection, then calls `OnReorder`:
 
 ```go
 tabs.Reorderable = true
-tabs.OnReorder = func(from, to int) { docs = slices.Insert(slices.Delete(docs, from, from+1), to, docs[from]) }
+tabs.OnReorder = func(from, to int) {
+	d := docs[from] // read it before Delete shifts the slice
+	docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
+}
 ```
+
+Unlike `List.OnMove`, whose `to` is a gap counted before the move (as
+`MoveRows` takes it), `OnReorder`'s `to` is the tab's new index.
 
 Toolbars, status bars, search fields, toasts and expanders cover the
 rest of a typical app window. `NewIconButton` makes a flat, square

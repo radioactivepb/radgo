@@ -120,14 +120,18 @@ type Node struct {
 	open            bool
 	lastLineBlank   bool
 	lastLineChecked bool
-	content         []byte
-	contentMap      []span // content offset -> source offset
-	fenceChar       byte
-	fenceLength     int
-	fenceOffset     int
-	htmlBlockType   int
-	cellText        string
-	literal         bool // a Paragraph cut at the node budget: its content is one plain Text
+	// blankRun is, for a List or FootnoteDefinition, 1 + the parser's
+	// unlinks (mod 2^32) when the last line that reached it was blank,
+	// else 0. As an int32 here it fills padding on 64-bit systems.
+	blankRun      int32
+	content       []byte
+	contentMap    []span // content offset -> source offset
+	fenceChar     byte
+	fenceLength   int
+	fenceOffset   int
+	htmlBlockType int
+	cellText      string
+	literal       bool // a Paragraph cut at the node budget: its content is one plain Text
 }
 
 // span maps content bytes [at, at+len) to source offset src.

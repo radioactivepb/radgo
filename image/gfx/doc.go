@@ -16,7 +16,10 @@
 // (the canvas's two-circle model), ConicGradient, or an image Pattern,
 // with a global alpha and any of the W3C blend modes. SaveLayer groups
 // drawing for group opacity and blending; Blur and DrawShadow give
-// Gaussian blurs and soft shadows. All drawing goes through the
+// Gaussian blurs and soft shadows. RasterizeMask turns a path into an
+// 8-bit coverage Mask (for glyph caches); RasterizeMaskClip bounds it to
+// a clip rectangle however large the path, and a Rasterizer reuses its
+// buffers across calls. All drawing goes through the
 // Canvas interface, which *Surface implements, so another renderer (for
 // example a GPU one) can be swapped in later.
 //

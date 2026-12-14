@@ -114,6 +114,9 @@ type blockParser struct {
 	// level, linear in the line.
 	notBreak     [3]int
 	notBreakLine int
+	// unlinks counts paragraphs removed for holding only link reference
+	// definitions; see incorporateLine.
+	unlinks int32 // wraps after 2^32 removals; see Node.blankRun
 }
 
 // thematicBreak reports whether the line from nextNonspace on is a
@@ -558,6 +561,32 @@ func (p *blockParser) incorporateLine(ln []byte) {
 	for container.LastChild != nil && container.LastChild.open {
 		container = container.LastChild
 		p.findNextNonspace()
+		if k := container.Kind; k == List || k == FootnoteDefinition {
+			// A blank line continues every open list item and footnote
+			// definition, so walking them all for each of many blank
+			// lines was quadratic in nesting depth (radlib-go #210). As
+			// in cmark, a blank line that follows another one reaching
+			// this list (or footnote definition), with nothing left on
+			// it to consume, changes nothing below it that the first
+			// did not, except for a line added to an open code or HTML
+			// block, so the rest of the line is skipped. A paragraph of
+			// link reference definitions removed meanwhile can leave a
+			// list item empty, which a blank line then closes, so such a
+			// removal (p.unlinks) makes the next blank line take the
+			// whole walk.
+			if p.blank {
+				if container.blankRun == p.unlinks+1 && p.indent == 0 {
+					if t := p.tip.Kind; t == CodeBlock || t == HTMLBlock {
+						p.addLine()
+					}
+					p.lastLineLen = len(ln)
+					return
+				}
+				container.blankRun = p.unlinks + 1
+			} else {
+				container.blankRun = 0
+			}
+		}
 		switch p.continueBlock(container) {
 		case 1:
 			allMatched = false
@@ -691,6 +720,7 @@ func (p *blockParser) finalize(b *Node, line int) {
 		hasRefs := p.stripReferences(b)
 		if hasRefs && isBlank(b.content) {
 			b.Unlink()
+			p.unlinks++
 		}
 	}
 	p.tip = above

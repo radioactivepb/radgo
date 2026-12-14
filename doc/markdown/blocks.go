@@ -33,7 +33,35 @@ type Options struct {
 	// written in the source are not counted, so tables without short
 	// rows are never affected.
 	MaxPaddedCells int
+
+	// MaxNodes bounds the nodes Parse creates for one document, counting
+	// nodes it later merges or discards, so the returned tree never holds
+	// more. Zero means DefaultMaxNodes; a negative value means no limit; a
+	// positive value below 3 counts as 3 (a document, a paragraph and a
+	// text).
+	//
+	// When a new block would go over the bound, Parse closes every open
+	// block and keeps the rest of the source, from where that block
+	// starts, as one plain Text in a Paragraph at the end of the document;
+	// link reference and footnote definitions in that text are not seen.
+	// When inline parsing reaches the bound, the rest of that block's
+	// inline content is one plain Text, emphasis not yet matched stays
+	// literal, and later blocks get one plain Text each. GFM extended
+	// autolinks are found in document order while the bound allows. The
+	// result depends only on the source and the options.
+	MaxNodes int
 }
+
+// DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes.
+// Real documents stay far below it: measured with GFM, the CommonMark and
+// GFM specs make about 8,000 nodes, a 436 KB list of links (awesome-go's
+// README) 23,000 and Node.js's 893 KB CHANGELOG.md 79,000, the densest
+// seen at about 90 nodes per KB. Hostile input can make one node per
+// byte; at the bound Parse allocates about 180-230 MB on 64-bit systems
+// and 100-125 MB on 32-bit ones (2 MB inputs; costs linear in the input
+// come on top). Lower it for untrusted input in memory-constrained
+// programs.
+const DefaultMaxNodes = 1 << 19
 
 // DefaultMaxPaddedCells is the default for Options.MaxPaddedCells. Without
 // a bound a 12 KB table of 2000 columns and 2000 one-cell rows would
@@ -73,6 +101,12 @@ type blockParser struct {
 	footnotes          map[string]*Node
 	tableStarted       bool
 	padded, maxPadded  int // empty table cells added so far, and the bound
+	nodes, maxNodes    int // nodes created or reserved so far, and the bound
+	// reserve is the number of nodes kept back for the plain-text tail
+	// of a cut: 2 (Paragraph and Text) while parsing blocks, 1 (Text)
+	// while parsing a block's inlines.
+	reserve int
+	cutAt   int // source offset of the block that met the budget
 	// notBreak remembers, per marker ('*', '-', '_'), the offset in the
 	// current line of a byte that rules out a thematic break of that
 	// marker starting anywhere before it (0 means none found yet). It
@@ -126,8 +160,19 @@ type linkRef struct {
 }
 
 // Parse parses Markdown source into a document tree. opt selects the
-// extensions; nil means GFM.
+// extensions; nil means GFM. A document that needs more than
+// Options.MaxNodes nodes is cut as Options.MaxNodes describes.
 func Parse(src []byte, opt *Options) *Node {
+	doc, _ := parse(src, opt)
+	return doc
+}
+
+// errCut is the panic value that stops block parsing at the node budget.
+type errCut struct{}
+
+// parse is Parse; it also returns the parser so tests can check the node
+// count.
+func parse(src []byte, opt *Options) (*Node, *blockParser) {
 	o := GFM
 	if opt != nil {
 		o = *opt
@@ -156,9 +201,50 @@ func Parse(src []byte, opt *Options) *Node {
 	default:
 		p.maxPadded = o.MaxPaddedCells
 	}
+	switch {
+	case o.MaxNodes < 0:
+		p.maxNodes = math.MaxInt
+	case o.MaxNodes == 0:
+		p.maxNodes = DefaultMaxNodes
+	default:
+		p.maxNodes = max(o.MaxNodes, 3)
+	}
 	p.doc = &Node{Kind: Document, open: true, Line: 1}
+	p.nodes = 1
+	p.reserve = 2
 	p.tip = p.doc
 	p.lastMatched = p.doc
+	if !p.parseBlocks() {
+		p.cutBlocks()
+	}
+	for p.tip != nil {
+		p.finalize(p.tip, p.lineNum)
+	}
+	p.doc.End = len(src)
+	p.reserve = 0
+	ip := newInlineParser(p)
+	ip.processAll(p.doc)
+	if o.Footnotes {
+		p.collectFootnotes()
+	}
+	if nuls != nil {
+		unmapNULs(p.doc, nuls)
+	}
+	return p.doc, p
+}
+
+// parseBlocks runs the block phase over every line. It reports false if
+// the node budget stopped it (p.cutAt is then where).
+func (p *blockParser) parseBlocks() (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, isCut := r.(errCut); !isCut {
+				panic(r)
+			}
+			ok = false
+		}
+	}()
+	src := p.src
 	pos := 0
 	for pos < len(src) {
 		end := pos
@@ -177,19 +263,48 @@ func Parse(src []byte, opt *Options) *Node {
 		p.incorporateLine(src[pos:end])
 		pos = next
 	}
+	return true
+}
+
+// spend counts k new block nodes, or stops block parsing (see
+// parseBlocks) with the cut at source offset at if they would take the
+// document over its node budget. It is called before the parser changes
+// anything for the new nodes.
+func (p *blockParser) spend(k, at int) {
+	p.check(k, at)
+	p.nodes += k
+}
+
+// check stops block parsing at source offset at, as spend does, unless k
+// more nodes fit in the budget.
+func (p *blockParser) check(k, at int) {
+	if p.nodes+k+p.reserve > p.maxNodes {
+		p.cutAt = at
+		panic(errCut{})
+	}
+}
+
+// cutBlocks ends the block phase at source offset cut: it closes every
+// open block, ending none after cut, and puts the rest of the source in
+// a Paragraph that inline parsing keeps as one plain Text.
+func (p *blockParser) cutBlocks() {
+	cut := p.cutAt
+	for n := p.tip; n != nil; n = n.Parent {
+		n.End = min(n.End, cut)
+	}
 	for p.tip != nil {
 		p.finalize(p.tip, p.lineNum)
 	}
-	p.doc.End = len(src)
-	ip := newInlineParser(p)
-	ip.processAll(p.doc)
-	if o.Footnotes {
-		p.collectFootnotes()
+	rest := bytes.TrimRight(p.src[cut:], " \t\n\r")
+	if len(rest) == 0 {
+		return
 	}
-	if nuls != nil {
-		unmapNULs(p.doc, nuls)
-	}
-	return p.doc
+	// The budget kept these two nodes back (reserve).
+	p.nodes += 2
+	para := &Node{Kind: Paragraph, Start: cut, End: cut + len(rest), Line: p.lineNum, literal: true}
+	para.content = rest
+	para.contentMap = []span{{0, cut}}
+	p.doc.AppendChild(para)
 }
 
 // unmapNULs converts node offsets in the NUL-replaced text back to offsets
@@ -241,11 +356,22 @@ func (p *blockParser) canContain(parent, child Kind) bool {
 	return false
 }
 
+// blockCost is the node budget a new block of kind k takes: blocks that
+// hold inlines also reserve one node for their first inline, so a cut in
+// the inline phase always has room for its plain-text tail.
+func blockCost(k Kind) int {
+	if k == Paragraph || k == Heading || k == TableCell {
+		return 2
+	}
+	return 1
+}
+
 func acceptsLines(k Kind) bool {
 	return k == Paragraph || k == CodeBlock || k == HTMLBlock || k == Table
 }
 
 func (p *blockParser) addChild(k Kind, offset int) *Node {
+	p.spend(blockCost(k), p.lineStart+offset)
 	for !p.canContain(p.tip.Kind, k) {
 		p.finalize(p.tip, p.lineNum-1)
 	}
@@ -745,6 +871,7 @@ func (p *blockParser) tryStarts(container *Node) int {
 		p.closeUnmatched()
 		p.stripReferences(container)
 		if len(container.content) > 0 {
+			p.spend(blockCost(Heading), p.lineStart+p.nextNonspace)
 			h := &Node{Kind: Heading, open: true, Setext: true, Start: container.Start, Line: container.Line}
 			if rest[0] == '=' {
 				h.Level = 1
@@ -788,6 +915,8 @@ func (p *blockParser) tryStarts(container *Node) int {
 		if data := p.parseListMarker(container); data != nil {
 			p.closeUnmatched()
 			if p.tip.Kind != List || !listsMatch(container.List, data) {
+				p.check(2, p.lineStart+p.nextNonspace) // no List without its Item
+
 				l := p.addChild(List, p.nextNonspace)
 				d := *data
 				l.List = &d

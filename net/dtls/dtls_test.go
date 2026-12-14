@@ -122,7 +122,7 @@ func ed25519Cert(t testing.TB) tls.Certificate {
 func handshakePair(t *testing.T, cc, sc *Config, a, b net.Conn) (*Conn, *Conn) {
 	t.Helper()
 	client, server := Client(a, cc), Server(b, sc)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(20*time.Second, 80*time.Second))
 	defer cancel()
 	errc := make(chan error, 1)
 	go func() { errc <- server.HandshakeContext(ctx) }()
@@ -242,7 +242,7 @@ func TestLossyHandshake(t *testing.T) {
 				echo(server)
 			}
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(20*time.Second, 80*time.Second))
 		if err := client.HandshakeContext(ctx); err != nil {
 			t.Fatalf("seed %d: %v", seed, err)
 		}
@@ -538,7 +538,7 @@ func TestVerifyErrorCause(t *testing.T) {
 	server := Server(b, &Config{Certificates: []tls.Certificate{ecdsaCert(t)}})
 	go server.Handshake()
 	client := Client(a, &Config{ServerName: "dtls.test", RootCAs: x509.NewCertPool()})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	err := client.HandshakeContext(ctx)
 	var ua x509.UnknownAuthorityError

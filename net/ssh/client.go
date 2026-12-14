@@ -83,6 +83,15 @@ func (e *AuthError) Error() string {
 }
 
 // Client is an authenticated SSH connection.
+//
+// A Client fails as a whole on the first connection error, read or
+// write. After a failed write it closes the connection itself, since the
+// stream can no longer be trusted. Pending opens, requests, reads, writes
+// and waits on any of its channels then return the error, and every
+// later call returns an error without writing. Any write error counts,
+// including a timeout from a deadline the caller set on its own conn.
+// The error reported is the write error, unless the server's
+// *DisconnectError arrived first, which is then kept.
 type Client struct {
 	t        *transport
 	mu       sync.Mutex
@@ -119,6 +128,9 @@ func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client
 // deadline has then been moved into the past, and the caller still owns
 // conn and should close it, as after any NewClient error. ctx does not
 // apply to the Client once it is returned.
+//
+// If a handshake or authentication write fails (including one cut short
+// when ctx ends), conn may already be closed; closing it again is safe.
 func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
 	if err := checkConfig(cfg); err != nil {
 		return nil, err
@@ -151,6 +163,9 @@ func checkConfig(cfg *ClientConfig) error {
 // NewClient performs the handshake and authentication over conn. addr is
 // the host name used for host key checking. cfg and its HostKeyCallback
 // are required; without them NewClient returns an error before any I/O.
+// On any other error the caller still owns conn and should close it;
+// after a failed write NewClient has already closed it, and closing it
+// again is safe.
 func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
 	if err := checkConfig(cfg); err != nil {
 		return nil, err
@@ -178,10 +193,18 @@ func (c *Client) Info() HandshakeInfo { return c.t.info }
 // HostKey returns the server's host key blob.
 func (c *Client) HostKey() []byte { return c.t.hostKey }
 
-// Close closes the connection.
+// Close sends DISCONNECT and closes the connection. It returns nil when
+// the connection was already closed: by an earlier Close, or by the
+// Client itself after a failed write or a read error (see Client). This
+// relies on conn reporting net.ErrClosed when closed twice, as the
+// standard library's conns do; another error from conn.Close is returned.
 func (c *Client) Close() error {
 	c.t.write(buf{msgDisconnect}.u32(11).str("bye").str(""))
-	return c.t.conn.Close()
+	err := c.t.conn.Close()
+	if err != nil && errors.Is(err, net.ErrClosed) && c.t.writeErr() != nil {
+		return nil
+	}
+	return err
 }
 
 func (c *Client) authenticate() error {
@@ -428,6 +451,14 @@ func (c *Client) loop() {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
+			var de *DisconnectError
+			if werr := c.t.writeErr(); werr != nil && !errors.As(err, &de) {
+				// A failed write closed the connection: report the
+				// cause, not the read error that followed. A server
+				// DISCONNECT read before that is kept, since it says
+				// why the connection ended.
+				err = werr
+			}
 			c.fail(err)
 			return
 		}
@@ -505,13 +536,17 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 			ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
 		}
 	case msgChannelOpenFailure:
+		if ch.opened {
+			// Forgetting a confirmed channel would silence it for its
+			// holder; the server broke the protocol, so fail the
+			// connection as for a duplicate confirmation.
+			return errors.New("ssh: channel open failure after confirmation")
+		}
 		code := r.u32()
 		ch.openErr = fmt.Errorf("ssh: channel open failed (%d): %s", code, r.str())
-		if ch.abandoned {
-			ch.c.mu.Lock()
-			delete(ch.c.chans, ch.local)
-			ch.c.mu.Unlock()
-		}
+		// The channel never existed on the server: nothing more will
+		// arrive for it, whether or not OpenSessionContext still waits.
+		ch.c.forget(ch.local)
 	case msgChannelWindowAdjust:
 		if n := r.u32(); n > ^uint32(0)-ch.rwin {
 			ch.rwin = ^uint32(0)
@@ -546,9 +581,7 @@ func (ch *Channel) handle(typ byte, r *rd) error {
 			ch.closed = true
 			ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
 		}
-		ch.c.mu.Lock()
-		delete(ch.c.chans, ch.local)
-		ch.c.mu.Unlock()
+		ch.c.forget(ch.local)
 	case msgChannelRequest:
 		name := r.str()
 		want := r.bool()
@@ -595,18 +628,37 @@ func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error) {
 	c.chans[ch.local] = ch
 	c.mu.Unlock()
 	if err := c.t.write(buf{msgChannelOpen}.str("session").u32(ch.local).u32(chanWindow).u32(chanMaxPacket)); err != nil {
+		// The write failed, so the transport is broken; drop the channel
+		// rather than leave it for a reply that cannot come.
+		c.forget(ch.local)
 		return nil, err
 	}
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	if err := ch.waitCtx(ctx, func() bool { return ch.opened || ch.openErr != nil || ch.err != nil }); err != nil {
+		// Stay in c.chans: a late OPEN_CONFIRMATION must be answered with
+		// CHANNEL_CLOSE (and the channel forgotten on the peer's CLOSE),
+		// a late OPEN_FAILURE forgets it at once.
 		ch.abandoned = true
 		return nil, err
 	}
 	if ch.openErr != nil {
 		return nil, ch.openErr
 	}
-	return ch, ch.err
+	if ch.err != nil {
+		// The connection failed: no caller will ever hold this channel.
+		c.forget(ch.local)
+		return nil, ch.err
+	}
+	return ch, nil
+}
+
+// forget removes channel id from c.chans. It may be called with a
+// Channel's mu held (lock order: ch.mu, then c.mu).
+func (c *Client) forget(id uint32) {
+	c.mu.Lock()
+	delete(c.chans, id)
+	c.mu.Unlock()
 }
 
 func (ch *Channel) request(ctx context.Context, name string, payload []byte) error {

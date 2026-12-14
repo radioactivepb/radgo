@@ -33,7 +33,7 @@ func TestLockAndCall(t *testing.T) {
 			m.Reply([]byte(strings.Join(m.Args, ",") + "@" + m.Dir + "#" + string(m.Data)))
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	reply, err := Call(ctx, "org.example.Test", o, Message{Args: []string{"a", "b"}, Dir: "/d", Data: []byte("x")})
 	if err != nil || string(reply) != "a,b@/d#x" {
@@ -232,7 +232,7 @@ func TestFrameAllocatesAsItArrives(t *testing.T) {
 	for i := range data {
 		data[i] = byte(i * 7)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	reply, err := Call(ctx, "org.example.Alloc", o, Message{Data: data})
 	if err != nil || !bytes.Equal(reply, data) {
@@ -254,7 +254,7 @@ func TestReplyBeforeClose(t *testing.T) {
 			m.Reply([]byte("answer"))
 			inst.Close()
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 		reply, err := Call(ctx, "org.example.Late", o, Message{})
 		cancel()
 		if err != nil || string(reply) != "answer" {

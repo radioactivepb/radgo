@@ -449,6 +449,31 @@ type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
 // when VerifyOptions.MaxSignatures is zero.
 const DefaultMaxSignatures = 16
 
+// DefaultMaxCandidateKeys is the most keys Verify tries for one signature
+// when VerifyOptions.MaxCandidateKeys is zero, and the most keys Decrypt
+// tries for one recipient when DecryptOptions.MaxCandidateKeys is zero.
+const DefaultMaxCandidateKeys = 16
+
+// checkCandidateCount enforces a MaxCandidateKeys option (zero means
+// DefaultMaxCandidateKeys, negative means no limit) on n candidate keys
+// for one signature or recipient whose header is h.
+func checkCandidateCount(n, max int, h *Header, what, optsType string) error {
+	if max < 0 {
+		return nil
+	}
+	if max == 0 {
+		max = DefaultMaxCandidateKeys
+	}
+	if n <= max {
+		return nil
+	}
+	kid := "no \"kid\""
+	if h.KeyID != "" {
+		kid = fmt.Sprintf("\"kid\" %q", h.KeyID)
+	}
+	return fmt.Errorf("%w: %d keys fit %s for %s with %s, more than %d (%s.MaxCandidateKeys)", ErrTooLarge, n, h.Algorithm, what, kid, max, optsType)
+}
+
 // VerifyOptions control Verify.
 type VerifyOptions struct {
 	// Algorithms lists the accepted "alg" values. Required.
@@ -467,13 +492,24 @@ type VerifyOptions struct {
 	// of times. A negative value means no limit, for trusted senders
 	// only. Compact tokens always have one signature.
 	MaxSignatures int
+	// MaxCandidateKeys caps the number of keys Verify tries for one
+	// signature. Zero means DefaultMaxCandidateKeys. A *KeySet key (given
+	// directly or returned by a key function) yields every key whose type
+	// fits the "alg" when the header has no "kid", or every key with that
+	// "kid" otherwise; each one costs a public-key operation, so a large
+	// set and a token without a "kid" would otherwise multiply the work.
+	// When more keys fit, that signature fails, before any of them is
+	// tried, with an error wrapping ErrTooLarge; give tokens a "kid" or
+	// raise the limit. A negative value means no limit.
+	MaxCandidateKeys int
 }
 
 // Verify checks the signatures until one verifies with key, and returns
 // the payload and the signature that verified.
 //
 // key is a *Key, a *KeySet (keys are tried by "kid" when the header has
-// one, else every key whose type fits), a KeyFunc, a KeyFuncContext
+// one, else every key whose type fits; at most
+// VerifyOptions.MaxCandidateKeys of them), a KeyFunc, a KeyFuncContext
 // (called with context.Background()), a public key or a []byte HMAC key.
 //
 // Verify is VerifyContext with context.Background().
@@ -541,6 +577,10 @@ func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) (
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, nil, fmt.Errorf("jose: verify: %w", ctxErr)
 			}
+			lastErr = err
+			continue
+		}
+		if err := checkCandidateCount(len(keys), opts.MaxCandidateKeys, h, "a signature", "VerifyOptions"); err != nil {
 			lastErr = err
 			continue
 		}

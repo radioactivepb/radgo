@@ -46,7 +46,9 @@
 // EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in
 // applications.
 //
-// On Linux (amd64) the package has the darwin API plus Frame.Errno, but it
+// On Linux (amd64 and 386) the package has the darwin API plus
+// Frame.Errno, Int64, Float32, Int64Result and Float32Result, which pass
+// and read 64-bit integers and C floats the same way on both, but it
 // needs a dynamic loader, which a static Go binary does not have: a
 // program that calls C must also link package sys/ffi/dynlink, with
 //
@@ -57,11 +59,21 @@
 // see its documentation for what it does to the binary. Calls run through
 // runtime.cgocall, so a C call that blocks hands its P to another thread.
 //
+// On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses
+// it: every argument goes on the stack in 4-byte slots, so Int, Ptr and
+// Float32 take one slot and Float and Int64 two (low half first); at most
+// 32 slots. Integer results are in R0 (EAX) and R1 (EDX); a float or
+// double result comes from the x87 register st0 into F[0], widened to a
+// double. Every struct result, however small, is returned through a
+// hidden pointer: add it first with Ptr (the callee pops it). Structs
+// passed by pointer work as on amd64.
+//
 // # Status
 //
 // Experimental: a low-level binding for the packages built on it. Live
 // tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
-// darwin/amd64 under Rosetta. The Linux backend (linux/amd64) is
-// experimental and has no live tests of its own beyond sys/ffi/dynlink's.
+// darwin/amd64 under Rosetta. The Linux backend (linux/amd64 and
+// linux/386) is experimental and has no live tests of its own beyond
+// sys/ffi/dynlink's, which call glibc's libc and libm on both.
 // On other systems the package is empty, so nothing runs there.
 package ffi

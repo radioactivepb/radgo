@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 	"git.radon.win/radon/radlib-go/v2/net/quic"
 )
 
@@ -94,7 +95,7 @@ func runLive(t *testing.T, addr string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(60*time.Second, 240*time.Second))
 	defer cancel()
 	qc, err := quic.Dial(ctx, pc, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h3"}}, nil)
 	if err != nil {

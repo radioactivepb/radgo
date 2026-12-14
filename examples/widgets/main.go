@@ -13,6 +13,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
 	"log"
 	"sort"
 	"strconv"
@@ -214,7 +216,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Plain(", "), widget.Code("code"), widget.Plain(", "), widget.Span{Text: "sizes", Scale: 1.4},
 		widget.Plain(", "), widget.Span{Text: "colours", Color: gfx.RGB(200, 60, 120)},
 		widget.Plain(" and "), widget.Link("links", "https://example.com"),
-		widget.Plain(" in one wrapped paragraph. Select it and press Ctrl+C."))
+		widget.Plain(", and pictures "), widget.Span{Text: "a green swatch", Image: &widget.InlineImage{Image: swatch("green")}},
+		widget.Plain(" that flow with the words, in one wrapped paragraph. Select it and press Ctrl+C."))
 	rich.Selectable = true
 	rich.SetFocusable(true)
 	rich.OnLink = func(target any) { say(fmt.Sprint("Link: ", target)) }
@@ -342,10 +345,19 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 // markdownPage is a live Markdown editor: source on the left, preview
 // on the right.
 func markdownPage(say func(string)) widget.Widget {
-	const src = "# Markdown\n\nType on the left; the preview follows. **Bold**, *italic*, `code`, [links](https://example.com).\n\n- [x] Task lists\n- [ ] Tick a box: the source changes\n\n> Quotes\n\n| Table | Right |\n|-------|------:|\n| a     |     1 |\n\n```go\nfunc main() {}\n```\n"
+	const src = "# Markdown\n\nType on the left; the preview follows. **Bold**, *italic*, `code`, [links](https://example.com) and inline pictures ![a red swatch](swatch:red) ![a blue swatch](swatch:blue).\n\n- [x] Task lists\n- [ ] Tick a box: the source changes\n\n> Quotes\n\n| Table | Right |\n|-------|------:|\n| a     |     1 |\n\n```go\nfunc main() {}\n```\n"
 	edit := widget.NewTextArea()
 	edit.SetText(src)
-	view := widget.NewMarkdownView(src)
+	view := widget.NewMarkdownView("")
+	// Pictures come from the app, never the network: this one draws
+	// swatch:<colour> addresses and leaves the rest as alternative text.
+	view.LoadImage = func(src any) image.Image {
+		if s, ok := src.(string); ok && strings.HasPrefix(s, "swatch:") {
+			return swatch(strings.TrimPrefix(s, "swatch:"))
+		}
+		return nil
+	}
+	view.SetMarkdown(src)
 	view.OnLink = func(target any) { say(fmt.Sprint("Link: ", target)) }
 	view.OnReplace = func(start, end int, s string) { edit.Replace(start, end, s) }
 	edit.OnChange = func(s string) {
@@ -355,6 +367,26 @@ func markdownPage(say func(string)) widget.Widget {
 	}
 	return widget.Padded(widget.Pad(16), widget.NewSplitView(widget.Horizontal, edit,
 		widget.NewScrollView(widget.Padded(widget.PadXY(16, 4), view))))
+}
+
+// swatch returns a 14×14 picture of a named colour (red, green or
+// blue; grey otherwise) with a darker border.
+func swatch(name string) image.Image {
+	c := map[string]color.RGBA{"red": {220, 50, 47, 255}, "green": {60, 170, 80, 255}, "blue": {40, 110, 220, 255}}[name]
+	if c.A == 0 {
+		c = color.RGBA{128, 128, 128, 255}
+	}
+	m := image.NewRGBA(image.Rect(0, 0, 14, 14))
+	for y := range 14 {
+		for x := range 14 {
+			p := c
+			if x == 0 || y == 0 || x == 13 || y == 13 {
+				p = color.RGBA{c.R / 2, c.G / 2, c.B / 2, 255}
+			}
+			m.SetRGBA(x, y, p)
+		}
+	}
+	return m
 }
 
 // moreSection is an expander holding toast examples and the icon set.

@@ -451,3 +451,37 @@ func TestInvalidUTF8(t *testing.T) {
 		t.Fatalf("%+v, %v", cals, err)
 	}
 }
+
+func TestManyFoldsLinear(t *testing.T) {
+	// One byte per fold used to copy the whole line each time (quadratic).
+	in := "BEGIN:VCALENDAR\nX:" + strings.Repeat("a\n ", 400000) + "\nEND:VCALENDAR\n"
+	done := make(chan error, 1)
+	go func() { _, err := Parse([]byte(in), nil); done <- err }()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParamListCountsAgainstLimit(t *testing.T) {
+	in := "BEGIN:VCALENDAR\nX;A=" + strings.Repeat(",", 5000) + ":v\nEND:VCALENDAR\n"
+	_, err := Parse([]byte(in), &Options{MaxParams: 100})
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("got %v, want ErrTooLarge", err)
+	}
+	if _, err := Parse([]byte(in), &Options{MaxParams: -1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFormatDurationExtremes(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		-1 << 63:                "-P106751DT23H47M16S",
+		1<<63 - 1:               "P106751DT23H47M16S",
+		-500 * time.Millisecond: "PT0S",
+		-time.Second:            "-PT1S",
+	} {
+		if got := FormatDuration(d); got != want {
+			t.Errorf("FormatDuration(%d) = %q, want %q", d, got, want)
+		}
+	}
+}

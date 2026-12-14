@@ -248,10 +248,19 @@ func ParseDuration(s string) (time.Duration, error) {
 // FormatDuration formats d as a DURATION value, in whole seconds
 // (truncated toward zero): PT0S, PT15M, P1DT2H, P2W, -PT30S.
 func FormatDuration(d time.Duration) string {
-	if d < 0 {
-		return "-" + FormatDuration(-d)
+	if d <= -time.Second {
+		// Negate as unsigned: -math.MinInt64 overflows int64. A negative
+		// duration under a second is zero seconds, not "-PT0S".
+		return "-" + formatDuration(uint64(-(d+1))+1)
 	}
-	secs := int64(d / time.Second)
+	if d < 0 {
+		return "PT0S"
+	}
+	return formatDuration(uint64(d))
+}
+
+func formatDuration(ns uint64) string {
+	secs := int64(ns / uint64(time.Second))
 	if secs == 0 {
 		return "PT0S"
 	}

@@ -86,6 +86,9 @@ func checkTree(t *testing.T, src []byte, doc *Node) {
 		if n.End < n.Start && (n.Kind == Text || n.Kind == Link) {
 			t.Fatalf("%v: range %d..%d ends before it starts", n.Kind, n.Start, n.End)
 		}
+		if (n.Kind == Link || n.Kind == Text) && inTableCell(n) {
+			checkCellText(t, src, n)
+		}
 		if n.Line < 1 && n.Kind.IsBlock() {
 			t.Fatalf("%v: line %d", n.Kind, n.Line)
 		}
@@ -104,6 +107,43 @@ func checkTree(t *testing.T, src []byte, doc *Node) {
 	})
 }
 
+func inTableCell(n *Node) bool {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Kind == TableCell {
+			return true
+		}
+	}
+	return false
+}
+
+// checkCellText checks that a Text in a table cell, or a Link whose
+// text is one Text, covers exactly its Literal in the source when both
+// are plain ASCII with no escapes, entities or brackets (radlib-go
+// #223: offsets after "\\|" in a cell were one byte early per escape).
+func checkCellText(t *testing.T, src []byte, n *Node) {
+	t.Helper()
+	lit := n.Literal
+	if n.Kind == Link {
+		c := n.FirstChild
+		if c == nil || c != n.LastChild || c.Kind != Text {
+			return
+		}
+		lit = c.Literal
+	}
+	got := string(src[n.Start:n.End])
+	plain := func(s string) bool {
+		for i := 0; i < len(s); i++ {
+			if b := s[i]; b < ' ' || b > '~' || strings.IndexByte("&\\<[|", b) >= 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if plain(lit) && plain(got) && got != lit {
+		t.Fatalf("%v %q in a table cell: source %d..%d is %q", n.Kind, lit, n.Start, n.End, got)
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	for _, s := range []string{
 		"# h\n\n*a* **b** `c` [d](e) ![f](g)\n",
@@ -119,6 +159,8 @@ func FuzzParse(f *testing.F) {
 		"\"a\" www.a.co",
 		"\"a\" www.a.co -- x@y.co &amp; http://b.co\n",
 		"- [&#32;] &quot;q&quot; www.a.co\n",
+		"| a \\| b www.a.co | c\\|\\|d x@y.co |\n|-|-|\n| \\| www.b.co | e |\n",
+		"| a |\n|-|\n| \\| *e* tail www.a.co |\n",
 	} {
 		f.Add([]byte(s))
 	}

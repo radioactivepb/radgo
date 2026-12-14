@@ -11,7 +11,7 @@ import (
 // made the autolinks' offsets point past the end of the source or at the
 // wrong bytes.
 func TestTextPositions(t *testing.T) {
-	o := &Options{Autolinks: true, Smart: true, TaskLists: true}
+	o := &Options{Autolinks: true, Smart: true, TaskLists: true, Tables: true}
 	for _, c := range []struct {
 		src   string
 		links []string // source of each Link, in order
@@ -28,6 +28,13 @@ func TestTextPositions(t *testing.T) {
 		{"- [&#32;] \"q\" www.a.co", []string{"www.a.co"}, `"q" `},
 		{"- [x] &quot;q&quot; www.a.co", []string{"www.a.co"}, "&quot;q&quot; "},
 		{"> *\"e\" www.a.co* \"t\" www.b.co", []string{"www.a.co", "www.b.co"}, ""},
+		// radlib-go #223: "\\|" in a table cell drops a byte from the
+		// cell's text, so offsets after it were one byte early per escape.
+		{"| a \\| b www.a.co |\n|-|\n", []string{"www.a.co"}, `a \| b `},
+		{"x|y\n-|-\n| \\|\\| www.a.co | c \\| x@y.co \\| d |\n", []string{"www.a.co", "x@y.co"}, ""},
+		{"x|\n-|\n\\| www.a.co\\|z\n", []string{"www.a.co\\|z"}, "x"},
+		{"| y |\n|-|\n|\\|&amp; www.a.co|\n", []string{"www.a.co"}, "y"},
+		{"| y |\n|-|\n|\\|\"q\" www.a.co\\| \\| x@y.co|\n", []string{"www.a.co\\|", "x@y.co"}, "y"},
 	} {
 		src := []byte(c.src)
 		doc := Parse(src, o)

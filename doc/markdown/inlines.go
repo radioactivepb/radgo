@@ -175,6 +175,13 @@ func (p *inlineParser) processAll(doc *Node) {
 	if p.opt.Autolinks {
 		autolinkTree(doc, p.bp)
 	}
+	if p.bp.recordLits {
+		// The maps are gone; do not leave indexes into them.
+		doc.Walk(func(n *Node, entering bool) bool {
+			n.textMap = 0
+			return true
+		})
+	}
 	p.bp.recordLits, p.bp.maps, p.bp.nmaps = false, nil, 0
 }
 
@@ -257,7 +264,7 @@ func (p *blockParser) mergeText(n *Node) {
 				default:
 					if s := p.seg(nx, b.Len()); !joinSeg(&one, s) {
 						k := 2
-						for n := nx.Next; n != nil && n.Kind == Text; n = n.Next {
+						for r := nx.Next; r != nil && r.Kind == Text; r = r.Next {
 							k++
 						}
 						segs = append(make([]litSeg, 0, k), one, s)

@@ -31,6 +31,8 @@ func TestParseErr(t *testing.T) {
 		{"block cut", "> a\n> b\n\npara *x*\n\n- c\n- d\n", 9, 0, "more than 9 nodes"},
 		{"inline cut", inlineSrc, 8, 0, "more than 8 nodes"},
 		{"emphasis cut", "*a* b\n", 4, 0, "more than 4 nodes"},
+		// Only the cut flag set when emphasis is taken reports this one.
+		{"emphasis cut flag", "**~~* > - *a> [x](y)a**", 15, 0, "more than 15 nodes"},
 		{"autolink cut", "www.a.co www.b.co www.c.co\n", 6, 0, "more than 6 nodes"},
 		{"padded cells", "|a|b|c|\n|-|-|-|\n|x|\n|y|\n", 0, 2, "more than 2 padded table cells"},
 		{"padded cells fit", "|a|b|c|\n|-|-|-|\n|x|\n", 0, 2, ""},

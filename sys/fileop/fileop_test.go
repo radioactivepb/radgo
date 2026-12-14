@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -75,7 +76,7 @@ func TestCopyKeepsModeAndTime(t *testing.T) {
 	if !got.ModTime().Equal(mt) {
 		t.Errorf("mtime %v, want %v", got.ModTime(), mt)
 	}
-	if got.Mode().Perm()&0o100 == 0 {
+	if runtime.GOOS != "windows" && got.Mode().Perm()&0o100 == 0 { // Windows has no execute bits
 		t.Errorf("mode %v lost the executable bit", got.Mode())
 	}
 }

@@ -125,6 +125,10 @@ type Options struct {
 	// Active makes data connections active: the client listens and the
 	// server connects to it (EPRT, then PORT). It needs a TCP control
 	// connection and fails through proxies. False means passive mode.
+	// While waiting for the server to connect, the client also reads the
+	// control connection, so a server that cannot connect and says so
+	// (425) ends the wait; one that says nothing is waited for until ctx
+	// ends or Close is called.
 	Active bool
 	// ActiveAddr is the local address to listen on in active mode, as
 	// "host:port" or "host". Empty means the control connection's local
@@ -158,19 +162,32 @@ type Options struct {
 // from any goroutine, but run one at a time; while a reader returned by
 // Retrieve is open, other calls return ErrBusy. After a network error, a
 // malformed reply or a cancelled ctx in the middle of a command, the Conn
-// is unusable and every call returns that error.
+// is unusable and every call returns that error. Close may be called at
+// any time from any goroutine: it does not wait for a call in progress,
+// which then returns ErrClosed.
 type Conn struct {
 	opt        Options
 	host       string // host part of the address dialed
 	customDial bool   // Options.Dial was set
 
-	mu       sync.Mutex
-	ctrl     net.Conn
-	br       *bufio.Reader
-	err      error // sticky: the connection is unusable
-	closed   bool
-	busy     bool // a Retrieve reader is open
-	data     net.Conn
+	// mu is held by a call for all of its network I/O. Close must not
+	// wait for it, so what Close needs is guarded by cmu instead: closed,
+	// and the connections Close closes (ctrl, data, pend). Those are
+	// written with both locks held; with mu held they may be read without
+	// cmu.
+	mu   sync.Mutex
+	cmu  sync.Mutex
+	ctrl net.Conn
+	br   *bufio.Reader
+	err  error // sticky: the connection is unusable
+	busy bool  // a Retrieve reader is open
+	data net.Conn
+	pend *pending // a data connection being set up
+
+	closed  bool               // guarded by cmu
+	closing context.Context    // done when Close is called
+	cancel  context.CancelFunc // ends closing
+
 	tlsCfg   *tls.Config // nil: data connections are plain
 	typ      byte        // current TYPE, 0 if not set
 	noEPSV   bool
@@ -184,6 +201,7 @@ type Conn struct {
 // or TLS upgrade is a *[ReplyError].
 func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 	c := &Conn{}
+	c.closing, c.cancel = context.WithCancel(context.Background())
 	if opt != nil {
 		c.opt = *opt
 	}
@@ -229,17 +247,20 @@ func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 	}
 	conn, err := o.Dial(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
+		c.cancel()
 		return nil, fmt.Errorf("ftp: %w", err)
 	}
 	c.setCtrl(conn)
 	end, err := c.begin(ctx)
 	if err != nil {
+		c.cancel()
 		conn.Close()
 		return nil, err
 	}
 	err = c.login(ctx)
 	end(&err)
 	if err != nil {
+		c.cancel()
 		c.ctrl.Close()
 		conn.Close()
 		return nil, err
@@ -361,7 +382,13 @@ func (c *Conn) begin(ctx context.Context) (end func(*error), err error) {
 		// A call that finished without error left the connection in a
 		// known state even if ctx ended just then.
 		stop()
-		if *errp != nil {
+		if c.isClosed() {
+			// Close cut the call short: whatever failed, that is why
+			c.err = ErrClosed
+			if *errp != nil {
+				*errp = ErrClosed
+			}
+		} else if *errp != nil {
 			c.check(ctx, errp)
 		}
 		if c.err == nil {
@@ -399,7 +426,56 @@ func (c *Conn) fail(err error) {
 	}
 }
 
+// isClosed reports whether Close has been called.
+func (c *Conn) isClosed() bool {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
+	return c.closed
+}
+
+// setData records the open data connection (nil: none), so Close can
+// close it. After Close it closes conn and returns ErrClosed. Called with
+// c.mu held.
+func (c *Conn) setData(conn net.Conn) error {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
+	if c.closed && conn != nil {
+		conn.Close()
+		return ErrClosed
+	}
+	c.data = conn
+	return nil
+}
+
+// setPending records the data connection being set up (nil: none), as
+// setData does; after Close it returns ErrClosed and the caller closes p.
+func (c *Conn) setPending(p *pending) error {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
+	if c.closed && p != nil {
+		return ErrClosed
+	}
+	c.pend = p
+	return nil
+}
+
+// setPendingConn sets p's connection, as setPending does; after Close
+// it returns ErrClosed and the caller closes conn.
+func (c *Conn) setPendingConn(p *pending, conn net.Conn) error {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
+	if c.closed {
+		return ErrClosed
+	}
+	p.conn = conn
+	return nil
+}
+
+// usable reports why no call can run now. Called with c.mu held.
 func (c *Conn) usable() error {
+	if c.isClosed() {
+		c.err = ErrClosed
+	}
 	if c.err != nil {
 		return c.err
 	}
@@ -722,8 +798,12 @@ func (c *Conn) setType(t byte) error {
 // ctx bounds the wait.
 func (c *Conn) Quit(ctx context.Context) error {
 	c.mu.Lock()
-	if c.busy && c.data != nil {
-		c.data.Close()
+	if c.busy {
+		c.cmu.Lock()
+		if c.data != nil {
+			c.data.Close()
+		}
+		c.cmu.Unlock()
 	}
 	c.busy = false
 	c.mu.Unlock()
@@ -738,21 +818,36 @@ func (c *Conn) Quit(ctx context.Context) error {
 }
 
 // Close closes the connection at once, without QUIT, and any data
-// connection still open. Later calls return ErrClosed.
+// connection still open. It does not wait for a call in progress on
+// another goroutine: that call returns ErrClosed. Later calls return
+// ErrClosed too.
 func (c *Conn) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.cmu.Lock()
 	if c.closed {
+		c.cmu.Unlock()
 		return ErrClosed
 	}
 	c.closed = true
-	var err error
-	if c.err == nil { // else fail closed everything already
-		err = c.ctrl.Close()
-		if c.data != nil {
-			c.data.Close()
-		}
+	ctrl, data := c.ctrl, c.data
+	var pc net.Conn
+	var pl net.Listener
+	if c.pend != nil {
+		pc, pl = c.pend.conn, c.pend.ln
 	}
-	c.err = ErrClosed
+	c.cmu.Unlock()
+	c.cancel() // stops a data connection being dialed
+	if pl != nil {
+		pl.Close()
+	}
+	if pc != nil {
+		pc.Close()
+	}
+	if data != nil {
+		data.Close()
+	}
+	err := ctrl.Close()
+	if errors.Is(err, net.ErrClosed) {
+		err = nil // a failed call closed it already
+	}
 	return err
 }

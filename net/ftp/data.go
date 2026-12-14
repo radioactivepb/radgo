@@ -103,7 +103,12 @@ func (c *Conn) passive(ctx context.Context) (net.Conn, error) {
 			host = ip
 		}
 	}
-	conn, err := c.opt.Dial(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	// Close cannot reach a connection still being dialed: it cancels it
+	dctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.closing, cancel)
+	conn, err := c.opt.Dial(dctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	stop()
+	cancel()
 	if err != nil {
 		return nil, fmt.Errorf("ftp: data connection: %w", err)
 	}
@@ -203,32 +208,28 @@ func (c *Conn) active() (net.Listener, error) {
 	return ln, nil
 }
 
-// ready finishes a data connection after the server's 1xx reply: accepts
-// an active one (only from the control connection's server) and starts
-// TLS when the session uses it.
-func (c *Conn) ready(ctx context.Context, p *pending) (net.Conn, error) {
+// ready finishes a data connection after the server's 1xx reply to
+// verb: accepts an active one (only from the control connection's
+// server) and starts TLS when the session uses it.
+func (c *Conn) ready(ctx context.Context, p *pending, verb string) (net.Conn, error) {
 	conn := p.conn
 	if p.ln != nil {
-		stop := context.AfterFunc(ctx, func() { p.ln.Close() })
-		ac, err := p.ln.Accept()
-		stop()
+		ac, err := c.accept(ctx, p.ln, verb)
 		p.ln.Close()
-		p.ln = nil
 		if err != nil {
-			if cerr := ctx.Err(); cerr != nil {
-				err = cerr
-			}
-			return nil, fmt.Errorf("ftp: active data connection: %w", err)
+			return nil, err
+		}
+		if err := c.setPendingConn(p, ac); err != nil {
+			ac.Close()
+			return nil, err
 		}
 		want, _, _ := net.SplitHostPort(c.ctrl.RemoteAddr().String())
 		got, _, _ := net.SplitHostPort(ac.RemoteAddr().String())
 		if !sameIP(want, got) {
-			ac.Close()
 			return nil, fmt.Errorf("%w: active data connection from %s, not the server %s", ErrProtocol, got, want)
 		}
 		conn = ac
 	}
-	p.conn = conn
 	if c.tlsCfg != nil {
 		stop := watch(ctx, conn)
 		tc, err := c.handshake(ctx, conn)
@@ -237,9 +238,82 @@ func (c *Conn) ready(ctx context.Context, p *pending) (net.Conn, error) {
 			return nil, err
 		}
 		conn = tc
-		p.conn = tc
+		if err := c.setPendingConn(p, tc); err != nil {
+			return nil, err
+		}
 	}
 	return conn, nil
+}
+
+// accept waits for the server to open an active data connection on ln,
+// and watches the control connection meanwhile: a server that cannot
+// reach the client (NAT, a firewall) answers there instead, usually with
+// 425, and that reply ends the wait as a *ReplyError, leaving the Conn
+// usable. A 2xx reply there means the server connected and is done (and
+// a further 1xx that it is going on), so the wait goes on and the reply
+// stays buffered for the transfer. A server that neither connects nor answers is waited for until
+// ctx ends or Close is called, as for any silent server.
+func (c *Conn) accept(ctx context.Context, ln net.Listener, verb string) (net.Conn, error) {
+	type accepted struct {
+		conn net.Conn
+		err  error
+	}
+	acc := make(chan accepted, 1)
+	go func() {
+		conn, err := ln.Accept()
+		acc <- accepted{conn, err}
+	}()
+	// The peek runs on c's control reader while this call holds c.mu;
+	// this goroutine waits for it before touching the reader again.
+	peeked := make(chan bool, 1) // a 1xx or 2xx reply is waiting
+	go func() {
+		b, err := c.br.Peek(3)
+		peeked <- err == nil && (b[0] == '1' || b[0] == '2')
+	}()
+	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	defer stop()
+
+	select {
+	case a := <-acc:
+		// Stop the peek. A deadline only interrupts it: what it read
+		// stays buffered, and a TLS read is not broken by a timeout.
+		c.ctrl.SetReadDeadline(time.Unix(1, 0))
+		<-peeked
+		dl, _ := ctx.Deadline()
+		c.ctrl.SetReadDeadline(dl)
+		return acceptResult(ctx, a.conn, a.err)
+	case done := <-peeked:
+		if done {
+			a := <-acc
+			return acceptResult(ctx, a.conn, a.err)
+		}
+	}
+	// A failure reply (or a failed control connection) before the data
+	// connection: the transfer is off.
+	ln.Close()
+	if a := <-acc; a.conn != nil {
+		a.conn.Close()
+	}
+	r, err := c.readReply() // a failed peek fails here again
+	if err != nil {
+		return nil, err
+	}
+	return nil, &ReplyError{Command: verb, Code: r.Code, Text: r.Text}
+}
+
+// acceptResult reports the outcome of an Accept bounded by ctx.
+func acceptResult(ctx context.Context, conn net.Conn, err error) (net.Conn, error) {
+	cerr := ctx.Err() // also catches a cancel whose deadline accept replaced
+	if err == nil && cerr == nil {
+		return conn, nil
+	}
+	if conn != nil {
+		conn.Close()
+	}
+	if cerr != nil {
+		err = cerr
+	}
+	return nil, fmt.Errorf("ftp: active data connection: %w", err)
 }
 
 func sameIP(a, b string) bool {
@@ -260,10 +334,14 @@ func (c *Conn) startTransfer(ctx context.Context, typ byte, cmd string, offset i
 	}
 	ok := false
 	defer func() {
+		c.setPending(nil)
 		if !ok {
 			p.close()
 		}
 	}()
+	if err := c.setPending(p); err != nil {
+		return nil, err
+	}
 	if offset > 0 {
 		if _, err := c.expect("REST "+strconv.FormatInt(offset, 10), 350); err != nil {
 			return nil, err
@@ -273,11 +351,11 @@ func (c *Conn) startTransfer(ctx context.Context, typ byte, cmd string, offset i
 	if err != nil {
 		return nil, err
 	}
+	verb, _, _ := strings.Cut(cmd, " ")
 	if r.Code/100 != 1 {
-		verb, _, _ := strings.Cut(cmd, " ")
 		return nil, &ReplyError{Command: verb, Code: r.Code, Text: r.Text}
 	}
-	conn, err := c.ready(ctx, p)
+	conn, err := c.ready(ctx, p, verb)
 	if err != nil {
 		return nil, err
 	}
@@ -321,8 +399,11 @@ func (c *Conn) Retrieve(ctx context.Context, path string, offset int64) (io.Read
 		end(&err)
 		return nil, err
 	}
+	if err = c.setData(data); err != nil {
+		end(&err)
+		return nil, err
+	}
 	c.busy = true
-	c.data = data
 	r := &reader{c: c, ctx: ctx, data: data, ctrl: c.ctrl}
 	// keep the ctx watch running past end: the reader owns the transfer
 	r.stop = context.AfterFunc(ctx, func() {
@@ -393,7 +474,10 @@ func (r *reader) finish(complete bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.busy = false
-	c.data = nil
+	c.setData(nil)
+	if c.isClosed() {
+		c.err = ErrClosed
+	}
 	if c.err != nil { // closed or failed meanwhile
 		r.stop()
 		return c.err
@@ -450,12 +534,14 @@ func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) erro
 		if err != nil {
 			return err
 		}
-		c.data = data
+		if err := c.setData(data); err != nil {
+			return err
+		}
 		stop := watch(ctx, data)
 		_, werr := io.Copy(data, readerOnly{src})
 		stop()
 		cerr := data.Close()
-		c.data = nil
+		c.setData(nil)
 		if werr == nil {
 			werr = cerr
 		}
@@ -510,7 +596,9 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 		if err != nil {
 			return err
 		}
-		c.data = data
+		if err := c.setData(data); err != nil {
+			return err
+		}
 		stop := watch(ctx, data)
 		var src io.Reader = data
 		if c.maxList >= 0 {
@@ -519,7 +607,7 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 		b, rerr := io.ReadAll(src)
 		stop()
 		data.Close()
-		c.data = nil
+		c.setData(nil)
 		if rerr != nil {
 			return fmt.Errorf("ftp: %s: %w", verb, rerr)
 		}

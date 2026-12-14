@@ -15,6 +15,8 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,7 +42,10 @@ type fakeServer struct {
 	refuseEPSV bool
 	pasvIP     string // address put in PASV replies; "" is 127,0,0,1
 	needAcct   bool
-	listCode   int // reply to LIST/NLST instead of a listing, when set
+	listCode   int    // reply to LIST/NLST instead of a listing, when set
+	activeFrom string // local IP for active data connections; "" is any
+
+	resumed []bool // per TLS data connection: did it resume a session
 }
 
 func newFakeServer(t *testing.T, files map[string][]byte, setup func(*fakeServer)) *fakeServer {
@@ -144,7 +149,11 @@ func (fs *fakeServer) serve(c net.Conn) {
 		var err error
 		switch {
 		case active != "":
-			dc, err = net.Dial("tcp", active)
+			var d net.Dialer
+			if fs.activeFrom != "" {
+				d.LocalAddr = &net.TCPAddr{IP: net.ParseIP(fs.activeFrom)}
+			}
+			dc, err = d.Dial("tcp", active)
 			active = ""
 		case dl != nil:
 			dc, err = dl.Accept()
@@ -163,6 +172,9 @@ func (fs *fakeServer) serve(c net.Conn) {
 				dc.Close()
 				return nil
 			}
+			fs.mu.Lock()
+			fs.resumed = append(fs.resumed, tc.ConnectionState().DidResume)
+			fs.mu.Unlock()
 			return tc
 		}
 		return dc
@@ -716,6 +728,90 @@ func TestActive(t *testing.T) {
 	}
 }
 
+// An active data connection from a host other than the server is refused.
+func TestActiveWrongPeer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs 127.0.0.2 on the loopback interface")
+	}
+	if ln, err := net.Listen("tcp", "127.0.0.2:0"); err != nil {
+		t.Skip("cannot use 127.0.0.2:", err)
+	} else {
+		ln.Close()
+	}
+	fs := newFakeServer(t, map[string][]byte{"/f": []byte("injected")}, func(fs *fakeServer) { fs.activeFrom = "127.0.0.2" })
+	c := dial(t, fs.addr(), &Options{Active: true})
+	if _, err := c.Retrieve(context.Background(), "f", 0); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("data connection from 127.0.0.2: %v, want ErrProtocol", err)
+	}
+}
+
+// A server that cannot reach the client in active mode answers 425 on the
+// control connection; Retrieve returns it instead of waiting to accept.
+func TestActiveNoConnect(t *testing.T) {
+	ctx := context.Background()
+	for _, final := range []string{"425 cannot open data connection", "550 not now"} {
+		addr := scripted(t, "220 hi\r\n", "230 in\r\n", "200 type\r\n", "200 eprt\r\n",
+			"150 opening\r\n"+final+"\r\n", "200 noop\r\n")
+		c := dial(t, addr, &Options{Active: true})
+		_, err := c.Retrieve(ctx, "f", 0)
+		var re *ReplyError
+		if !errors.As(err, &re) || strconv.Itoa(re.Code) != final[:3] || re.Command != "RETR" {
+			t.Fatalf("%s: Retrieve: %v", final, err)
+		}
+		// the final reply was read: the connection is still in step
+		if r, err := c.Cmd(ctx, "NOOP"); err != nil || r.Code != 200 {
+			t.Fatalf("%s: NOOP after the failed transfer: %v %v", final, r, err)
+		}
+	}
+}
+
+// Close from another goroutine ends a call that waits on a silent
+// server, without waiting for it.
+func TestCloseDuringCall(t *testing.T) {
+	ctx := context.Background()
+	// waiting for a reply
+	sent := make(chan struct{})
+	addr := scripted(t, "220 hi\r\n", "230 in\r\n") // then silence
+	c := dial(t, addr, &Options{OnCommand: func(l string) {
+		if l == "NOOP" {
+			close(sent)
+		}
+	}})
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Cmd(ctx, "NOOP")
+		done <- err
+	}()
+	<-sent
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Fatalf("Cmd: %v, want ErrClosed", err)
+	}
+	if err := c.Close(); !errors.Is(err, ErrClosed) {
+		t.Fatalf("second Close: %v", err)
+	}
+
+	// waiting for an active data connection
+	opening := make(chan struct{})
+	addr = scripted(t, "220 hi\r\n", "230 in\r\n", "200 type\r\n", "200 eprt\r\n", "150 opening\r\n")
+	c = dial(t, addr, &Options{Active: true, OnReply: func(l string) {
+		if strings.HasPrefix(l, "150") {
+			close(opening)
+		}
+	}})
+	go func() {
+		_, err := c.Retrieve(ctx, "f", 0)
+		done <- err
+	}()
+	<-opening
+	c.Close()
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Fatalf("Retrieve: %v, want ErrClosed", err)
+	}
+}
+
 func testCert(t *testing.T) (*tls.Config, *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -765,6 +861,14 @@ func TestTLS(t *testing.T) {
 		cmds := strings.Join(fs.commands(), "\n")
 		if !strings.Contains(cmds, "PBSZ 0\nPROT P") {
 			t.Errorf("mode %d: commands\n%s", mode, cmds)
+		}
+		// data connections resume the control connection's session, as
+		// servers with vsftpd's require_ssl_reuse need
+		fs.mu.Lock()
+		resumed := append([]bool(nil), fs.resumed...)
+		fs.mu.Unlock()
+		if len(resumed) != 3 || slices.Contains(resumed, false) {
+			t.Errorf("mode %d: data connections resumed: %v", mode, resumed)
 		}
 		// a certificate that does not verify fails Dial
 		if _, err := Dial(context.Background(), fs.addr(), &Options{TLS: mode}); err == nil {
@@ -883,6 +987,15 @@ func TestHostileReplies(t *testing.T) {
 	addr = streamer(t, []byte("\r\n"))
 	if _, err := Dial(ctx, addr, opt); err == nil {
 		t.Fatalf("endless empty lines accepted")
+	}
+	// so do they in a reply that ends
+	small := &Options{MaxReplySize: 1024}
+	c, err := Dial(ctx, scripted(t, "220-x\r\n"+strings.Repeat("\r\n", 1000)+"220 ok\r\n", "230 in\r\n"), small)
+	if err == nil {
+		c.Close()
+	}
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("1000 empty lines: %v", err)
 	}
 	// a line without end
 	addr = streamer(t, bytes.Repeat([]byte("2"), 4096))

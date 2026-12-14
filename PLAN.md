@@ -20,7 +20,7 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
 Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the API decisions per package):
 
-- net/ftp (PR #218, branch v2-218-ftp, Experimental): FTP/FTPS client from gurl, reworked from a curl-shaped `Session.Run` (curl exit codes and option names) to `Dial(ctx, addr, *Options)` and a `Conn` with one method per operation, `*ReplyError`, ctx on every call, bounded replies and listings. Not yet: ASCII-mode transfers, MLSD. Tested against an in-process fake server only.
+- net/ftp (PR #218, branch v2-218-ftp, Experimental): FTP/FTPS client from gurl, reworked from a curl-shaped `Session.Run` (curl exit codes and option names) to `Dial(ctx, addr, *Options)` and a `Conn` with one method per operation, `*ReplyError`, ctx on every call, bounded replies and listings. Review fixes (reviews/radlib-go-v2-218-ftp.md): Close no longer waits for a call blocked in network I/O (B1); active mode reads the control connection while accepting, so a 425 ends the wait (B2); tests for the active-mode peer check, TLS session resumption on data connections and the per-line reply cost; Security doc notes undetected FTPS truncation. Not yet: ASCII-mode transfers, MLSD. Tested against an in-process fake server only.
 
 ## v1.2.0 (milestone v1.2.0)
 

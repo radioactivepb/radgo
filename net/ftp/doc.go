@@ -51,10 +51,25 @@
 // [Options.MaxListSize]; file downloads are not bounded (wrap the reader
 // in an io.LimitReader).
 //
+// A download can end early without an error: crypto/tls reports a TCP
+// close at a record boundary like a TLS close_notify, and many FTP
+// servers send none, so an attacker on the path can cut a TLS data
+// connection short, and the server may still answer 226 since it wrote
+// everything. Plain FTP has the same weakness. Check the length with
+// [Conn.Size] when it matters.
+//
+// In active mode, the data connection is accepted only from the control
+// connection's server. A server that cannot connect usually answers 425
+// on the control connection; that reply ends the wait for the data
+// connection. [Conn.Close] may be called from another goroutine to stop
+// a call that waits on a silent server.
+//
 // # Status
 //
 // Experimental: contributed from gurl (radon/radlib-go PR #218) and
 // reworked to a client API; tested against an in-process fake server
-// only, not yet against vsftpd, ProFTPD or Pure-FTPd, and the TLS session
-// reuse some servers require on data connections is untested.
+// only, not yet against vsftpd, ProFTPD or Pure-FTPd. Data connections
+// resume the control connection's TLS session, as servers that require
+// session reuse need (tested against Go's TLS server; not yet against
+// vsftpd, ProFTPD or Pure-FTPd).
 package ftp

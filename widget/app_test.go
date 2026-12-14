@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"testing"
@@ -261,5 +262,58 @@ func TestRunAppErrors(t *testing.T) {
 	}
 	if err := RunApp(context.Background(), nil, build); err == nil {
 		t.Error("no display: nil error")
+	}
+}
+
+// Alert and Confirm are built on AddButton and AddCancelButton (#121):
+// their buttons close the dialog before the callback runs, the confirm
+// button is the Default and Escape cancels, and each callback runs once.
+func TestAlertConfirmButtons(t *testing.T) {
+	r, _ := newTestRoot(t, 600, 400, NewLabel(""))
+	var calls []string
+	d := r.Alert("T", "msg", func() { calls = append(calls, "ok") })
+	if d.Default == nil || d.Default.Text() != "OK" {
+		t.Fatalf("Alert Default %v", d.Default)
+	}
+	press(r, window.KeyEscape, 0)
+	if showing(r, d) || len(calls) != 1 {
+		t.Fatalf("Alert Escape: showing %v, calls %v", showing(r, d), calls)
+	}
+
+	var results []bool
+	var stillShowing []bool
+	var c *Dialog
+	c = r.Confirm("T", "msg", "Yes", "No", func(v bool) {
+		results = append(results, v)
+		stillShowing = append(stillShowing, showing(r, c))
+	})
+	if c.Default == nil || c.Default.Text() != "Yes" {
+		t.Fatalf("Confirm Default %v", c.Default)
+	}
+	c.Default.Click()
+	c = r.Confirm("T", "msg", "", "", func(v bool) {
+		results = append(results, v)
+		stillShowing = append(stillShowing, showing(r, c))
+	})
+	press(r, window.KeyEscape, 0)
+	c = r.Confirm("T", "msg", "", "", func(v bool) {
+		results = append(results, v)
+		stillShowing = append(stillShowing, showing(r, c))
+	})
+	var cancel *Button
+	for _, w := range c.row.Children() {
+		if b, ok := w.(*Button); ok && b.Text() == "Cancel" {
+			cancel = b
+		}
+	}
+	if cancel == nil {
+		t.Fatal("Confirm has no Cancel button")
+	}
+	cancel.Click()
+	if fmt.Sprint(results) != "[true false false]" || fmt.Sprint(stillShowing) != "[false false false]" {
+		t.Errorf("Confirm results %v, showing during callback %v", results, stillShowing)
+	}
+	if len(r.Layers()) != 0 {
+		t.Errorf("%d layers left", len(r.Layers()))
 	}
 }

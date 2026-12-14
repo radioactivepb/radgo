@@ -257,3 +257,70 @@ func FuzzParse(f *testing.F) {
 		_, _ = ParseClipboard(b, b, b, opt)
 	})
 }
+
+// TestFilePathLocalOnly is issue #203: the LocalOnly option refuses
+// non-local hosts (UNC paths on Windows) and leaves local URIs alone.
+// The Windows path forms run on every system through filePath.
+func TestFilePathLocalOnly(t *testing.T) {
+	type tc struct {
+		uri  string
+		win  bool
+		unc  string // want with UNC allowed ("" = ErrNotFile)
+		only string // want with LocalOnly ("" = ErrNotFile)
+	}
+	for _, c := range []tc{
+		{"file://server/share/x", true, `\\server\share\x`, ""},
+		{"file://SERVER/share/x", true, `\\SERVER\share\x`, ""},
+		{"file://server/share/x", false, "", ""},
+		{"file:///C:/Users/me/a%20b.txt", true, `C:\Users\me\a b.txt`, `C:\Users\me\a b.txt`},
+		{"file://localhost/C:/x", true, `C:\x`, `C:\x`},
+		{"file://127.0.0.1/C:/x", true, `\\127.0.0.1\C:\x`, ""},
+		{"file://LOCALHOST./C:/x", true, `\\LOCALHOST.\C:\x`, ""}, // trailing dot is not "localhost"
+		{"file:///C:", true, `C:\`, `C:\`},
+		{"file://./C:/x", true, "", ""},
+		{"file://u@server/share/x", true, "", ""},
+		{"file:///etc/x", false, "/etc/x", "/etc/x"},
+		{"file://localhost/etc/x", false, "/etc/x", "/etc/x"},
+	} {
+		for _, only := range []bool{false, true} {
+			want := c.unc
+			if only {
+				want = c.only
+			}
+			got, err := filePath(c.uri, c.win, !only)
+			if want == "" {
+				if !errors.Is(err, ErrNotFile) {
+					t.Errorf("filePath(%q, win %v, localOnly %v) = %q, %v; want ErrNotFile", c.uri, c.win, only, got, err)
+				}
+			} else if err != nil || got != want {
+				t.Errorf("filePath(%q, win %v, localOnly %v) = %q, %v; want %q", c.uri, c.win, only, got, err, want)
+			}
+		}
+	}
+	// The option wiring, on every host: nil and zero options allow a UNC
+	// path on Windows as FilePath does, LocalOnly refuses it.
+	for _, o := range []*PathOptions{nil, {}} {
+		if p, err := filePathWith("file://server/share/x", true, o); err != nil || p != `\\server\share\x` {
+			t.Errorf("filePathWith(windows, %v) = %q, %v; want the UNC path", o, p, err)
+		}
+		if p, err := filePathWith("file://server/share/x", false, o); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePathWith(unix, %v) = %q, %v; want ErrNotFile", o, p, err)
+		}
+	}
+	for _, win := range []bool{true, false} {
+		if p, err := filePathWith("file://server/share/x", win, &PathOptions{LocalOnly: true}); !errors.Is(err, ErrNotFile) {
+			t.Errorf("filePathWith(win %v, LocalOnly) = %q, %v; want ErrNotFile", win, p, err)
+		}
+	}
+	// The exported function agrees with FilePath for nil and zero options.
+	for _, o := range []*PathOptions{nil, {}} {
+		a, errA := FilePath("file://server/share/x")
+		b, errB := FilePathWith("file://server/share/x", o)
+		if a != b || (errA == nil) != (errB == nil) {
+			t.Errorf("FilePathWith(%v) = %q, %v; FilePath = %q, %v", o, b, errB, a, errA)
+		}
+	}
+	if p, err := FilePathWith("file://server/share/x", &PathOptions{LocalOnly: true}); !errors.Is(err, ErrNotFile) {
+		t.Errorf("LocalOnly remote host = %q, %v; want ErrNotFile", p, err)
+	}
+}

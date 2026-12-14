@@ -366,7 +366,7 @@ func TestCFF2Blend(t *testing.T) {
 		c    int16 // F2Dot14
 		want [2]float32
 	}{{0, [2]float32{0, 0}}, {4096, [2]float32{0.25, 0.5}}, {8192, [2]float32{0.5, 1}}, {16384, [2]float32{1, 0}}, {-8192, [2]float32{0, 0}}} {
-		got := c.vstore.regionScalars([]int16{tc.c})
+		got := c.vstore.Scalars([]int16{tc.c})
 		if [2]float32(got) != tc.want {
 			t.Errorf("scalars at %v = %v, want %v", tc.c, got, tc.want)
 		}

@@ -4,6 +4,32 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 
 ## Start here
 
+### State at Dec 14, 2026, 8:45 AM CT (lead going idle on Josh's word)
+
+- **Heads.** radlib main 78de2ace, v2 22029d60. radui main f490ae3, v2 77ea005, which pins radlib v2 22029d6. All four have passed the gates: build, vet, short tests, 386 short, and apicompat with 0 failing.
+- **Done today.**
+  - Bug hunt 2 is done. Reports are in /mnt/project-files/reviews/bughunt2-*.md: 35 findings, all fixed with regression tests, reviewed, and merged to main and v2.
+  - The big review is done (reviews/bigreview-*.md). The v1.2.0 and v2.0.0 notes were rewritten.
+  - The unfreeze items are merged to v2: radlib #178, #213 encoding/ics, #214 sys/trash with Move(ctx, path), and #120 linux/arm64 ffi (qemu only). radui #117, #118 and #123.
+  - Also merged: radlib #54 tests (main), review lows, sys/win32 CoInitializeEx export (v2), and radui #104 docs.
+- **Held for v1.2.1 (do not merge before the v1.2.0 tag).**
+  - radui `feat/115-editor-big-files` is approved.
+  - radui `feat/115-big-files-2` needs changes:
+    - an a11y design fix: long-line clipped TextLine.Start breaks AT-SPI line reading. The proposal is an additive `a11y.TextLine.XStart`.
+    - a ReplaceAll cost decision.
+    - the nil-pattern fix from reviewer commit 2445cca in the reviewer worktree, which auto mode blocked from being pushed.
+  - radlib `fix/115-buffer` (76425366) is approved and must merge first; then re-pin radui.
+  - Reviews: reviews/radui-go-feat-115-*.md, reviews/radlib-go-fix-115-buffer.md.
+- **Follow-ups not done.**
+  - radui v2 `window/com_windows.go` can switch to radlib `win32.CoInitializeEx`.
+  - `asm_test` should cover the fakecgo .s files.
+  - TestStaticWithoutDynlink should skip under PIE.
+  - CI has no arm64 qemu job.
+  - CommandPalette has no `Command.Checked` or live Disabled (needs API).
+  - radui 2.0 release notes do not exist yet.
+  - radui #76 is retitled to 3 low X11 items.
+- **Next.** Josh's smoke tests (testing/v1.2.0-smoke-tests.md, needs refreshing with today's manual steps) → v1.2.0 tag plan (radlib v1.2.0, radui re-pin + v1.2.0) → pre-2.0 testing list → 2.0.
+
 **Lead state (2026-12-14 ~1:30 AM CT; next lead starts here).**
 - **State:** radlib main 4ede687, radui main 15feb36 (checked 2026-12-14 by the v1.2 readiness review): v1.2.0 content complete (includes the former v1.1.1 fixes; no v1.1.1 release or tag), waiting on Josh's smoke tests, then release gates and tags. radlib v2 d645313, radui v2 2f4126a: the 2.0 locked breaks are all done; fold-ins net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo and text/vt are merged into v2. radui v2 requires radlib-go/v2 and its CI apicompat clones radlib v2. Branch setup (DECISIONS 2026-12-13 3:40 PM CT): long-lived `v2` in each repo, module path `/v2`, 2.0 branches `v2-<issue>-<slug>`; merge main into v2 after each 1.x batch (main's side of conflicts, then re-run the `/v2` import rewrite).
 - **Standing rules from Josh, Dec 13-14** (full text in DECISIONS.md; the older rules below still hold except where noted):

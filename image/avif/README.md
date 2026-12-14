@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/image/avif"
 ```
 
-Package avif decodes AVIF images: still images \(including grids, alpha, premultiplied alpha and the clap/irot/imir transforms\) and image sequences \(animated AVIF\), with ICC, EXIF and XMP metadata.
+Package avif decodes AVIF images: still images (including grids, alpha, premultiplied alpha and the clap/irot/imir transforms) and image sequences (animated AVIF), with ICC, EXIF and XMP metadata.
 
-The container handling follows libavif's reader, and YUV to RGB conversion is a port of libavif's built\-in converter \(the one it uses when built without libyuv\), so 8\-bit output matches libavif exactly. AV1 decoding uses radlib\-go's video/av1, which is bit\-exact with dav1d. Decode registers with the standard image package, so image.Decode handles "avif" once this package is imported.
+The container handling follows libavif's reader, and YUV to RGB conversion is a port of libavif's built\-in converter (the one it uses when built without libyuv), so 8\-bit output matches libavif exactly. AV1 decoding uses radlib\-go's video/av1, which is bit\-exact with dav1d. Decode registers with the standard image package, so image.Decode handles "avif" once this package is imported.
 
-Not supported: gain maps \(tmap; the base image is decoded\), sample transforms \(sato\), image overlays \(iovl\), the YCgCo\-Re/Ro and constant\-luminance matrices, and AV2.
+Not supported: gain maps (tmap; the base image is decoded), sample transforms (sato), image overlays (iovl), the YCgCo\-Re/Ro and constant\-luminance matrices, and AV2.
 
 ### Quick start
 
@@ -26,7 +26,7 @@ fmt.Println(format, img.Bounds())
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -71,18 +71,18 @@ avif (0,0)-(1,1) {253 253 253 255}
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(r io.Reader\) \(image.Image, error\)](<#Decode>)
-- [func DecodeConfig\(r io.Reader\) \(image.Config, error\)](<#DecodeConfig>)
+- [func Decode(r io.Reader) (image.Image, error)](<#Decode>)
+- [func DecodeConfig(r io.Reader) (image.Config, error)](<#DecodeConfig>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) DecodeAll\(data \[\]byte\) \(\*anim.Animation, \*Info, error\)](<#Decoder.DecodeAll>)
-  - [func \(d \*Decoder\) DecodeImage\(data \[\]byte\) \(image.Image, \*Info, error\)](<#Decoder.DecodeImage>)
-  - [func \(d \*Decoder\) Parse\(data \[\]byte\) \(\*Info, error\)](<#Decoder.Parse>)
+  - [func (d \*Decoder) DecodeAll(data []byte) (\*anim.Animation, \*Info, error)](<#Decoder.DecodeAll>)
+  - [func (d \*Decoder) DecodeImage(data []byte) (image.Image, \*Info, error)](<#Decoder.DecodeImage>)
+  - [func (d \*Decoder) Parse(data []byte) (\*Info, error)](<#Decoder.Parse>)
 - [type Info](<#Info>)
 
 
 ## Constants
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds an image's area when Decoder.MaxPixels is zero: 2^25 pixels \(8K UHD fits\). A 12\-bit 4:4:4 image with alpha at this size needs about 800 MB while decoding; an 8\-bit 4:2:0 one about 250 MB.
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds an image's area when Decoder.MaxPixels is zero: 2^25 pixels (8K UHD fits). A 12\-bit 4:4:4 image with alpha at this size needs about 800 MB while decoding; an 8\-bit 4:2:0 one about 250 MB.
 
 ```go
 const DefaultMaxPixels = 1 << 25
@@ -115,7 +115,7 @@ var (
 func Decode(r io.Reader) (image.Image, error)
 ```
 
-Decode decodes an AVIF image \(the first frame of a sequence\).
+Decode decodes an AVIF image (the first frame of a sequence).
 
 <a name="DecodeConfig"></a>
 ## func DecodeConfig
@@ -196,7 +196,7 @@ type Decoder struct {
 ```
 
 <a name="Decoder.DecodeAll"></a>
-### func \(\*Decoder\) DecodeAll
+### func (\*Decoder) DecodeAll
 
 ```go
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
@@ -205,7 +205,7 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
 DecodeAll decodes every frame as 8\-bit NRGBA. A still image gives one frame.
 
 <a name="Decoder.DecodeImage"></a>
-### func \(\*Decoder\) DecodeImage
+### func (\*Decoder) DecodeImage
 
 ```go
 func (d *Decoder) DecodeImage(data []byte) (image.Image, *Info, error)
@@ -214,13 +214,13 @@ func (d *Decoder) DecodeImage(data []byte) (image.Image, *Info, error)
 DecodeImage decodes a still image, or the first frame of an image sequence. The result is an \*image.NRGBA for 8\-bit images and an \*image.NRGBA64 for 10\- and 12\-bit ones.
 
 <a name="Decoder.Parse"></a>
-### func \(\*Decoder\) Parse
+### func (\*Decoder) Parse
 
 ```go
 func (d *Decoder) Parse(data []byte) (*Info, error)
 ```
 
-Parse reads an AVIF file's structure and metadata without decoding pixels. The colour description falls back to "unspecified" \(2\) when no nclx property is present, since it then lives in the AV1 bitstream.
+Parse reads an AVIF file's structure and metadata without decoding pixels. The colour description falls back to "unspecified" (2) when no nclx property is present, since it then lives in the AV1 bitstream.
 
 <a name="Info"></a>
 ## type Info

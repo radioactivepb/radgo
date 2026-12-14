@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/sys/fswatch"
 
 Package fswatch reports changes to files and directories.
 
-On Linux it uses inotify, so events are immediate and exact. On macOS and the BSDs it uses kqueue to learn that something changed and compares directory listings to learn what. Anywhere else, and wherever inotify does not work \(some network file systems\), polling does the same comparison on a timer; Options.PollInterval selects it. Windows is one of the "anywhere else": its native backend polls every 500 ms. There, file permissions are only the read\-only attribute, so a Chmod event is reported only when that changes.
+On Linux it uses inotify, so events are immediate and exact. On macOS and the BSDs it uses kqueue to learn that something changed and compares directory listings to learn what. Anywhere else, and wherever inotify does not work (some network file systems), polling does the same comparison on a timer; Options.PollInterval selects it. Windows is one of the "anywhere else": its native backend polls every 500 ms. There, file permissions are only the read\-only attribute, so a Chmod event is reported only when that changes.
 
 ```
 w, err := fswatch.New(nil)
@@ -27,21 +27,21 @@ for {
 
 ### What you get
 
-Watching a directory reports its entries being created, written, removed, renamed and having their permissions changed; it does not report changes inside subdirectories \(use AddRecursive\). Watching a file reports changes to that file. A watch ends when its path is removed. Names in events are the watched path joined with the entry's name.
+Watching a directory reports its entries being created, written, removed, renamed and having their permissions changed; it does not report changes inside subdirectories (use AddRecursive). Watching a file reports changes to that file. A watch ends when its path is removed. Names in events are the watched path joined with the entry's name.
 
 A rename within the watched tree is reported as an Op of Rename for the old name, followed by a Create for the new name with From set to the old name. A rename to somewhere not watched looks like Rename only, and from somewhere not watched like Create only.
 
-Editors and build tools often write a file as several operations \(create a temporary file, write it, rename it over the target\), and a single write can produce several Write events. Applications that want "the file changed" should wait for a short quiet period after the last event.
+Editors and build tools often write a file as several operations (create a temporary file, write it, rename it over the target), and a single write can produce several Write events. Applications that want "the file changed" should wait for a short quiet period after the last event.
 
 ### Differences between backends
 
 inotify reports every event the kernel does, including writes that leave the size and modification time unchanged. The comparing backends see only the difference between two listings: several changes between two looks become one event, a file created and deleted within one interval is not seen, and a write that changes neither size nor modification time is missed. A watched directory that is renamed keeps reporting under its old name on all backends.
 
-The kqueue backend passes the full test suite on macOS 27 \(arm64\); on the BSDs it compiles but has not been run.
+The kqueue backend passes the full test suite on macOS 27 (arm64); on the BSDs it compiles but has not been run.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -98,17 +98,17 @@ note.md true
 
 - [Variables](<#variables>)
 - [type Event](<#Event>)
-  - [func \(e Event\) String\(\) string](<#Event.String>)
+  - [func (e Event) String() string](<#Event.String>)
 - [type Op](<#Op>)
-  - [func \(o Op\) Has\(x Op\) bool](<#Op.Has>)
-  - [func \(o Op\) String\(\) string](<#Op.String>)
+  - [func (o Op) Has(x Op) bool](<#Op.Has>)
+  - [func (o Op) String() string](<#Op.String>)
 - [type Options](<#Options>)
 - [type Watcher](<#Watcher>)
-  - [func New\(o \*Options\) \(\*Watcher, error\)](<#New>)
-  - [func \(w \*Watcher\) Add\(path string\) error](<#Watcher.Add>)
-  - [func \(w \*Watcher\) AddRecursive\(path string\) error](<#Watcher.AddRecursive>)
-  - [func \(w \*Watcher\) Close\(\) error](<#Watcher.Close>)
-  - [func \(w \*Watcher\) Remove\(path string\) error](<#Watcher.Remove>)
+  - [func New(o \*Options) (\*Watcher, error)](<#New>)
+  - [func (w \*Watcher) Add(path string) error](<#Watcher.Add>)
+  - [func (w \*Watcher) AddRecursive(path string) error](<#Watcher.AddRecursive>)
+  - [func (w \*Watcher) Close() error](<#Watcher.Close>)
+  - [func (w \*Watcher) Remove(path string) error](<#Watcher.Remove>)
 
 
 ## Variables
@@ -140,7 +140,7 @@ type Event struct {
 ```
 
 <a name="Event.String"></a>
-### func \(Event\) String
+### func (Event) String
 
 ```go
 func (e Event) String() string
@@ -170,7 +170,7 @@ const (
 ```
 
 <a name="Op.Has"></a>
-### func \(Op\) Has
+### func (Op) Has
 
 ```go
 func (o Op) Has(x Op) bool
@@ -210,7 +210,7 @@ true
 </details>
 
 <a name="Op.String"></a>
-### func \(Op\) String
+### func (Op) String
 
 ```go
 func (o Op) String() string
@@ -254,16 +254,16 @@ func New(o *Options) (*Watcher, error)
 New creates a Watcher.
 
 <a name="Watcher.Add"></a>
-### func \(\*Watcher\) Add
+### func (\*Watcher) Add
 
 ```go
 func (w *Watcher) Add(path string) error
 ```
 
-Add watches a file or a directory \(its entries, not its subdirectories\).
+Add watches a file or a directory (its entries, not its subdirectories).
 
 <a name="Watcher.AddRecursive"></a>
-### func \(\*Watcher\) AddRecursive
+### func (\*Watcher) AddRecursive
 
 ```go
 func (w *Watcher) AddRecursive(path string) error
@@ -272,7 +272,7 @@ func (w *Watcher) AddRecursive(path string) error
 AddRecursive watches a directory and everything below it, including directories created later. Entries that already exist inside a directory created later are reported as Create events once it is being watched.
 
 <a name="Watcher.Close"></a>
-### func \(\*Watcher\) Close
+### func (\*Watcher) Close
 
 ```go
 func (w *Watcher) Close() error
@@ -281,12 +281,12 @@ func (w *Watcher) Close() error
 Close stops the watcher and closes Events and Errors.
 
 <a name="Watcher.Remove"></a>
-### func \(\*Watcher\) Remove
+### func (\*Watcher) Remove
 
 ```go
 func (w *Watcher) Remove(path string) error
 ```
 
-Remove stops watching path \(and, for a recursive root, everything below\).
+Remove stops watching path (and, for a recursive root, everything below).
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

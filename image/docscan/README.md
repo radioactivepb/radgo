@@ -12,11 +12,11 @@ EXPERIMENTAL, WORK IN PROGRESS: tuned on synthetic photos only, and the API may 
 
 Process runs the whole chain:
 
-- the sheet of paper is found \(the largest bright region, fitted with a quadrilateral\) and its perspective is removed, so a print photographed at an angle comes out rectangular;
-- the sheet's true width\-to\-height ratio is estimated from the perspective \(Zhang and He's whiteboard method\), and callers may replace it with a known paper size; a sheet tilted about one axis only cannot fix the camera's focal length, so a typical phone lens is assumed there \(Options.FocalLength35mm overrides it, for example from EXIF\);
+- the sheet of paper is found (the largest bright region, fitted with a quadrilateral) and its perspective is removed, so a print photographed at an angle comes out rectangular;
+- the sheet's true width\-to\-height ratio is estimated from the perspective (Zhang and He's whiteboard method), and callers may replace it with a known paper size; a sheet tilted about one axis only cannot fix the camera's focal length, so a typical phone lens is assumed there (Options.FocalLength35mm overrides it, for example from EXIF);
 - uneven lighting and shadows are flattened by dividing by a smooth estimate of the paper's brightness;
-- the remaining small rotation \(skew\) is measured on the ink and removed in the same resampling step;
-- ink is separated from paper by a local test: the paper level is the image's median brightness, and a pixel is ink when the darkest pixel near it is clearly darker than the paper \(by at least 30 levels, more on noisy images\) and the pixel itself is at or below halfway between the paper and that darkest pixel. Cutting each stroke halfway down its own profile keeps faint thin text and heavy dark lines at their true widths. Options.Threshold replaces this with one global threshold. Ink specks of a few pixels are then removed.
+- the remaining small rotation (skew) is measured on the ink and removed in the same resampling step;
+- ink is separated from paper by a local test: the paper level is the image's median brightness, and a pixel is ink when the darkest pixel near it is clearly darker than the paper (by at least 30 levels, more on noisy images) and the pixel itself is at or below halfway between the paper and that darkest pixel. Cutting each stroke halfway down its own profile keeps faint thin text and heavy dark lines at their true widths. Options.Threshold replaces this with one global threshold. Ink specks of a few pixels are then removed.
 
 A scan or a tightly cropped photo, where no paper edge is visible, is only flattened, deskewed and thresholded.
 
@@ -26,16 +26,16 @@ if err != nil { ... }
 png.Encode(w, res.Ink) // 0 = ink, 255 = paper
 ```
 
-Coordinates are in pixels; pixel \(x, y\) covers the square from \(x, y\) to \(x\+1, y\+1\). Result.Homography maps output pixels back to the input image.
+Coordinates are in pixels; pixel (x, y) covers the square from (x, y) to (x\+1, y\+1). Result.Homography maps output pixels back to the input image.
 
 ### Status
 
-Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line drawings; not yet checked against a corpus of real phone photos. Page detection \(thresholds on a downscaled copy, then the largest bright region\) needs the paper to be brighter than what surrounds it. Each outline is checked: every side must run along a sharp dark\-to\-bright edge for most of its length, so an object nearly as bright as the paper touching the sheet, or a shadow across it, gives no page \(PageFound false\) rather than a wrong outline. A sheet cut off by the photo's edge still gives an outline along that edge. Its tests use drawn images only. tools/synth\_photo.py \(a Python helper, not used by the Go code\) renders the synthetic photos and scans it was tuned on.
+Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line drawings; not yet checked against a corpus of real phone photos. Page detection (thresholds on a downscaled copy, then the largest bright region) needs the paper to be brighter than what surrounds it. Each outline is checked: every side must run along a sharp dark\-to\-bright edge for most of its length, so an object nearly as bright as the paper touching the sheet, or a shadow across it, gives no page (PageFound false) rather than a wrong outline. A sheet cut off by the photo's edge still gives an outline along that edge. Its tests use drawn images only. tools/synth\_photo.py (a Python helper, not used by the Go code) renders the synthetic photos and scans it was tuned on.
 
 ### Known issues
 
 - Process takes no context and cannot be cancelled.
-- Peak memory is several times the input's pixel count \(about 7 bytes per pixel measured on a 16\-megapixel image, so roughly 1 GB at the default DefaultMaxPixels limit\); lower Options.MaxPixels for untrusted input on small machines. A negative MaxPixels removes the limit, for trusted input only.
+- Peak memory is several times the input's pixel count (about 7 bytes per pixel measured on a 16\-megapixel image, so roughly 1 GB at the default DefaultMaxPixels limit); lower Options.MaxPixels for untrusted input on small machines. A negative MaxPixels removes the limit, for trusted input only.
 
 <details><summary>Example</summary>
 <p>
@@ -100,13 +100,13 @@ some ink: true
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func ToGray\(img image.Image\) \(\*image.Gray, error\)](<#ToGray>)
+- [func ToGray(img image.Image) (\*image.Gray, error)](<#ToGray>)
 - [type Options](<#Options>)
 - [type Point](<#Point>)
-  - [func FindPage\(g \*image.Gray\) \(\[4\]Point, bool\)](<#FindPage>)
+  - [func FindPage(g \*image.Gray) ([4]Point, bool)](<#FindPage>)
 - [type Result](<#Result>)
-  - [func Process\(img image.Image, opt \*Options\) \(\*Result, error\)](<#Process>)
-  - [func \(r \*Result\) ToInput\(p Point\) Point](<#Result.ToInput>)
+  - [func Process(img image.Image, opt \*Options) (\*Result, error)](<#Process>)
+  - [func (r \*Result) ToInput(p Point) Point](<#Result.ToInput>)
 
 
 ## Constants
@@ -117,7 +117,7 @@ some ink: true
 const DefaultFocalLength35mm = 26
 ```
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels is the largest input image Process accepts by default: 2²⁷ pixels \(a 134\-megapixel photo\).
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels is the largest input image Process accepts by default: 2²⁷ pixels (a 134\-megapixel photo).
 
 ```go
 const DefaultMaxPixels = 1 << 27
@@ -143,14 +143,14 @@ var (
 func ToGray(img image.Image) (*image.Gray, error)
 ```
 
-ToGray converts any image to 8\-bit luma with origin \(0, 0\) and Stride equal to its width. A \*image.Gray that already has that layout is returned as is \(sharing its pixels\); any other \*image.Gray, including a SubImage, is copied row by row. A JPEG's \*image.YCbCr gives its Y plane directly.
+ToGray converts any image to 8\-bit luma with origin (0, 0) and Stride equal to its width. A \*image.Gray that already has that layout is returned as is (sharing its pixels); any other \*image.Gray, including a SubImage, is copied row by row. A JPEG's \*image.YCbCr gives its Y plane directly.
 
-Like Process, it returns an error for a nil image \(or nil pointer\) and a malformed \*image.Gray, ErrEmpty for an image with no pixels, and ErrTooLarge for one over DefaultMaxPixels.
+Like Process, it returns an error for a nil image (or nil pointer) and a malformed \*image.Gray, ErrEmpty for an image with no pixels, and ErrTooLarge for one over DefaultMaxPixels.
 
 <a name="Options"></a>
 ## type Options
 
-Options adjusts Process. The zero value \(or nil\) gives the defaults.
+Options adjusts Process. The zero value (or nil) gives the defaults.
 
 ```go
 type Options struct {
@@ -223,7 +223,7 @@ type Point struct{ X, Y float64 }
 func FindPage(g *image.Gray) ([4]Point, bool)
 ```
 
-FindPage looks for a sheet of paper in g: the largest region brighter than its surroundings, fitted with a quadrilateral whose sides each run along a sharp dark\-to\-bright edge for most of their length \(an outline that fails this is not returned\). It returns the corners clockwise from top\-left, in g's coordinates \(so a SubImage gives positions in its parent\), and false when no sheet edge is visible \(a scan, or a photo cropped to the paper\), when g is nil or malformed, or when g has more than DefaultMaxPixels pixels.
+FindPage looks for a sheet of paper in g: the largest region brighter than its surroundings, fitted with a quadrilateral whose sides each run along a sharp dark\-to\-bright edge for most of their length (an outline that fails this is not returned). It returns the corners clockwise from top\-left, in g's coordinates (so a SubImage gives positions in its parent), and false when no sheet edge is visible (a scan, or a photo cropped to the paper), when g is nil or malformed, or when g has more than DefaultMaxPixels pixels.
 
 <a name="Result"></a>
 ## type Result
@@ -270,7 +270,7 @@ type Result struct {
 func Process(img image.Image, opt *Options) (*Result, error)
 ```
 
-Process cleans up a photo or scan of a document. It returns ErrTooLarge or ErrEmpty for unusable images and an error for a nil image \(including a nil pointer such as \(\*image.Gray\)\(nil\)\) or a malformed \*image.Gray. Positions in Options.Corners and Result are in img's own coordinates \(relative to the parent image for a SubImage\).
+Process cleans up a photo or scan of a document. It returns ErrTooLarge or ErrEmpty for unusable images and an error for a nil image (including a nil pointer such as (\*image.Gray)(nil)) or a malformed \*image.Gray. Positions in Options.Corners and Result are in img's own coordinates (relative to the parent image for a SubImage).
 
 <details><summary>Example</summary>
 <p>
@@ -324,7 +324,7 @@ page found: false true
 </details>
 
 <a name="Result.ToInput"></a>
-### func \(\*Result\) ToInput
+### func (\*Result) ToInput
 
 ```go
 func (r *Result) ToInput(p Point) Point

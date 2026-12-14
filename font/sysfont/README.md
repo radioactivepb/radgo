@@ -12,7 +12,7 @@ It does not read fontconfig configuration; it looks in the directories fontconfi
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -44,17 +44,17 @@ func main() {
 
 ## Index
 
-- [func Dirs\(\) \[\]string](<#Dirs>)
-- [func Families\(fonts \[\]Font\) \[\]string](<#Families>)
-- [func Monospace\(\) \[\]string](<#Monospace>)
-- [func SansSerif\(\) \[\]string](<#SansSerif>)
+- [func Dirs() []string](<#Dirs>)
+- [func Families(fonts []Font) []string](<#Families>)
+- [func Monospace() []string](<#Monospace>)
+- [func SansSerif() []string](<#SansSerif>)
 - [type Font](<#Font>)
-  - [func Match\(fonts \[\]Font, families \[\]string, weight int, italic bool\) \(Font, bool\)](<#Match>)
-  - [func Scan\(dirs ...string\) \[\]Font](<#Scan>)
+  - [func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)](<#Match>)
+  - [func Scan(dirs ...string) []Font](<#Scan>)
 - [type Index](<#Index>)
-  - [func NewIndex\(fonts \[\]Font, opts \*IndexOptions\) \*Index](<#NewIndex>)
-  - [func \(x \*Index\) Fonts\(r rune\) \[\]Font](<#Index.Fonts>)
-  - [func \(x \*Index\) Match\(r rune, families \[\]string, weight int, italic bool\) \(Font, bool\)](<#Index.Match>)
+  - [func NewIndex(fonts []Font, opts \*IndexOptions) \*Index](<#NewIndex>)
+  - [func (x \*Index) Fonts(r rune) []Font](<#Index.Fonts>)
+  - [func (x \*Index) Match(r rune, families []string, weight int, italic bool) (Font, bool)](<#Index.Match>)
 - [type IndexOptions](<#IndexOptions>)
 
 
@@ -65,7 +65,7 @@ func main() {
 func Dirs() []string
 ```
 
-Dirs returns the default font directories for the running platform, most specific \(per\-user\) first.
+Dirs returns the default font directories for the running platform, most specific (per\-user) first.
 
 <a name="Families"></a>
 ## func Families
@@ -114,7 +114,7 @@ type Font struct {
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns the font of the first family in families that is installed, choosing the face closest to weight \(400 is regular, 700 bold\) and italic. Family names compare case\-insensitively.
+Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. Family names compare case\-insensitively.
 
 <a name="Scan"></a>
 ### func Scan
@@ -123,16 +123,16 @@ Match returns the font of the first family in families that is installed, choosi
 func Scan(dirs ...string) []Font
 ```
 
-Scan walks dirs \(Dirs\(\) when none are given\) and returns every font it can read, sorted by family and then by weight. Like fontconfig, it follows symbolic links to files and directories \(a directory reached twice, as through a link loop, is read once, and a file reached through several links is listed once\). It reads files with a font extension except FIFOs, devices and sockets, which are skipped, not opened \(on Unix files are opened non\-blocking and checked again, so a FIFO swapped in during the scan cannot block it\); on Windows it follows junctions and reads reparse\-point files such as OneDrive placeholders. Unreadable files and directories are skipped. Scan descends at most 64 directories and reads at most 100,000 directory entries below each directory given, so a font directory linked to / ends; past that limit, which fonts are found depends on the order the system lists entries in.
+Scan walks dirs (Dirs() when none are given) and returns every font it can read, sorted by family and then by weight. Like fontconfig, it follows symbolic links to files and directories (a directory reached twice, as through a link loop, is read once, and a file reached through several links is listed once). It reads files with a font extension except FIFOs, devices and sockets, which are skipped, not opened (on Unix files are opened non\-blocking and checked again, so a FIFO swapped in during the scan cannot block it); on Windows it follows junctions and reads reparse\-point files such as OneDrive placeholders. Unreadable files and directories are skipped. Scan descends at most 64 directories and reads at most 100,000 directory entries below each directory given, so a font directory linked to / ends; past that limit, which fonts are found depends on the order the system lists entries in.
 
 <a name="Index"></a>
 ## type Index
 
-Index finds which installed fonts contain a character, for picking a fallback font when the chosen one lacks it \(as fontconfig's \`fc\-match :charset=...\` does\).
+Index finds which installed fonts contain a character, for picking a fallback font when the chosen one lacks it (as fontconfig's \`fc\-match :charset=...\` does).
 
-A font contains a character when its cmap maps it to a glyph other than glyph 0 \(sfnt.Font.Coverage\). An Index reads each font's cmap the first time a query needs it \(sfnt.ReadCoverage: the table directory, maxp and cmap only\) and keeps it as an sfnt.RangeSet, and it remembers the answers for up to 16,384 recently asked characters \(each answer holds up to 4 bytes per font that contains the character, so the cache grows with the number of fonts; real text stays far below the worst case\). A font that cannot be read again, or whose cmap is malformed or past IndexOptions.MaxCmapGroups, contains nothing. Fonts changed on disk after NewIndex are not noticed; make a new Index after a new Scan.
+A font contains a character when its cmap maps it to a glyph other than glyph 0 (sfnt.Font.Coverage). An Index reads each font's cmap the first time a query needs it (sfnt.ReadCoverage: the table directory, maxp and cmap only) and keeps it as an sfnt.RangeSet, and it remembers the answers for up to 16,384 recently asked characters (each answer holds up to 4 bytes per font that contains the character, so the cache grows with the number of fonts; real text stays far below the worst case). A font that cannot be read again, or whose cmap is malformed or past IndexOptions.MaxCmapGroups, contains nothing. Fonts changed on disk after NewIndex are not noticed; make a new Index after a new Scan.
 
-Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan \(measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory\). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts\(' '\)\` at startup.
+Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts\(' '\)\` at startup.
 
 An Index is safe for concurrent use.
 
@@ -180,7 +180,7 @@ func NewIndex(fonts []Font, opts *IndexOptions) *Index
 NewIndex returns an Index over fonts, usually from Scan. It reads no files. The slice must not be changed while the Index is used. opts may be nil.
 
 <a name="Index.Fonts"></a>
-### func \(\*Index\) Fonts
+### func (\*Index) Fonts
 
 ```go
 func (x *Index) Fonts(r rune) []Font
@@ -189,7 +189,7 @@ func (x *Index) Fonts(r rune) []Font
 Fonts returns the fonts that contain r, in the order of the slice given to NewIndex.
 
 <a name="Index.Match"></a>
-### func \(\*Index\) Match
+### func (\*Index) Match
 
 ```go
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool)

@@ -8,17 +8,17 @@ import "git.radon.win/radon/radlib-go/archive/sevenzip"
 
 Package sevenzip reads and writes 7z archives.
 
-The reader handles solid and non\-solid archives, encryption \(AES\-256, including encrypted headers\), the LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2 and Copy methods and the BCJ, BCJ2, ARM, ARM64, RISC\-V and other branch filters and Delta.
+The reader handles solid and non\-solid archives, encryption (AES\-256, including encrypted headers), the LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2 and Copy methods and the BCJ, BCJ2, ARM, ARM64, RISC\-V and other branch filters and Delta.
 
-The writer makes solid or non\-solid archives with LZMA2 \(the default\), LZMA, PPMd, BZip2, Deflate or Copy, an optional branch\-converter or Delta filter, optional AES\-256 encryption of contents and header, and an LZMA\-compressed header, laid out the way 7\-Zip lays them out.
+The writer makes solid or non\-solid archives with LZMA2 (the default), LZMA, PPMd, BZip2, Deflate or Copy, an optional branch\-converter or Delta filter, optional AES\-256 encryption of contents and header, and an LZMA\-compressed header, laid out the way 7\-Zip lays them out.
 
 ### Limits
 
-A 7z header can declare millions of entries, or be packed so that a few kilobytes unpack to a gigabyte, and the reader must hold it all before the first entry can be read. NewReader and OpenReader therefore refuse headers that declare more than DefaultMaxFiles entries \(or more entries of all kinds together than its memory budget allows\) or unpack to more than DefaultMaxHeaderSize bytes, with an error wrapping ErrTooLarge. Folders have at most 32 coders, and each header section may appear once. For untrusted archives, use NewReaderOptions or OpenReaderOptions with the limits the application needs; for very large trusted archives, raise them.
+A 7z header can declare millions of entries, or be packed so that a few kilobytes unpack to a gigabyte, and the reader must hold it all before the first entry can be read. NewReader and OpenReader therefore refuse headers that declare more than DefaultMaxFiles entries (or more entries of all kinds together than its memory budget allows) or unpack to more than DefaultMaxHeaderSize bytes, with an error wrapping ErrTooLarge. Folders have at most 32 coders, and each header section may appear once. For untrusted archives, use NewReaderOptions or OpenReaderOptions with the limits the application needs; for very large trusted archives, raise them.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -95,23 +95,23 @@ src/main.go 13
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type File](<#File>)
-  - [func \(f \*File\) Mode\(\) fs.FileMode](<#File.Mode>)
-  - [func \(f \*File\) Open\(\) \(io.ReadCloser, error\)](<#File.Open>)
+  - [func (f \*File) Mode() fs.FileMode](<#File.Mode>)
+  - [func (f \*File) Open() (io.ReadCloser, error)](<#File.Open>)
 - [type FileHeader](<#FileHeader>)
 - [type Filter](<#Filter>)
 - [type Method](<#Method>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(ra io.ReaderAt, size int64, password string\) \(\*Reader, error\)](<#NewReader>)
-  - [func NewReaderOptions\(ra io.ReaderAt, size int64, opt \*ReaderOptions\) \(\*Reader, error\)](<#NewReaderOptions>)
-  - [func OpenReader\(path, password string\) \(\*Reader, error\)](<#OpenReader>)
-  - [func OpenReaderOptions\(path string, opt \*ReaderOptions\) \(\*Reader, error\)](<#OpenReaderOptions>)
-  - [func \(r \*Reader\) Close\(\) error](<#Reader.Close>)
+  - [func NewReader(ra io.ReaderAt, size int64, password string) (\*Reader, error)](<#NewReader>)
+  - [func NewReaderOptions(ra io.ReaderAt, size int64, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func OpenReader(path, password string) (\*Reader, error)](<#OpenReader>)
+  - [func OpenReaderOptions(path string, opt \*ReaderOptions) (\*Reader, error)](<#OpenReaderOptions>)
+  - [func (r \*Reader) Close() error](<#Reader.Close>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.WriteSeeker, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) AddFS\(fsys fs.FS\) error](<#Writer.AddFS>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Create\(h \*FileHeader\) \(io.Writer, error\)](<#Writer.Create>)
+  - [func NewWriter(w io.WriteSeeker, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) AddFS(fsys fs.FS) error](<#Writer.AddFS>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Create(h \*FileHeader) (io.Writer, error)](<#Writer.Create>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -188,7 +188,7 @@ type File struct {
 ```
 
 <a name="File.Mode"></a>
-### func \(\*File\) Mode
+### func (\*File) Mode
 
 ```go
 func (f *File) Mode() fs.FileMode
@@ -197,7 +197,7 @@ func (f *File) Mode() fs.FileMode
 Mode returns the file's mode bits, from Unix attributes when present.
 
 <a name="File.Open"></a>
-### func \(\*File\) Open
+### func (\*File) Open
 
 ```go
 func (f *File) Open() (io.ReadCloser, error)
@@ -274,7 +274,7 @@ const (
 <a name="Reader"></a>
 ## type Reader
 
-Reader reads a 7z archive. A Reader and its Files are for use by one goroutine at a time: File.Open shares the Reader's decoder for the folder read last, so read or close one file before opening the next \(open a second Reader on the same io.ReaderAt to read files in parallel\).
+Reader reads a 7z archive. A Reader and its Files are for use by one goroutine at a time: File.Open shares the Reader's decoder for the folder read last, so read or close one file before opening the next (open a second Reader on the same io.ReaderAt to read files in parallel).
 
 ```go
 type Reader struct {
@@ -299,7 +299,7 @@ NewReader reads the archive's header from ra, which holds size bytes. The passwo
 func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, error)
 ```
 
-NewReaderOptions reads the archive's header from ra, which holds size bytes, within the limits of opt \(nil means the defaults\). It returns an error wrapping ErrTooLarge for a header over a limit, ErrFormat for a malformed archive, ErrNeedPass or ErrPassword for an encrypted header without the right password, or ErrChecksum.
+NewReaderOptions reads the archive's header from ra, which holds size bytes, within the limits of opt (nil means the defaults). It returns an error wrapping ErrTooLarge for a header over a limit, ErrFormat for a malformed archive, ErrNeedPass or ErrPassword for an encrypted header without the right password, or ErrChecksum.
 
 <a name="OpenReader"></a>
 ### func OpenReader
@@ -372,7 +372,7 @@ true
 </details>
 
 <a name="Reader.Close"></a>
-### func \(\*Reader\) Close
+### func (\*Reader) Close
 
 ```go
 func (r *Reader) Close() error
@@ -385,7 +385,7 @@ Close closes the file opened by OpenReader.
 
 ReaderOptions configures NewReaderOptions and OpenReaderOptions. A nil \*ReaderOptions and the zero value mean no password and the default limits.
 
-The limits bound the memory NewReader spends on the header before any entry is read: an archive of a few kilobytes can otherwise declare millions of entries or a header that unpacks to a gigabyte. A file entry takes about 270 bytes in a solid archive and up to about 1 KB in a non\-solid one \(its own folder, coders and streams\). The reader allows at most 1 KiB of header structures per MaxFiles, shared by all kinds of entry and names included. Reading the header therefore takes at most MaxFiles x 1 KiB plus twice MaxHeaderSize \(the unpacked header and, for a packed one, the decoder's buffers\): 384 MiB with the defaults and 192 MiB with MaxFiles 65,536 \(the archive/extract default\), even for a hostile archive of a few kilobytes. The worst cases measured on linux/amd64 peak at 350 MiB and 190 MiB.
+The limits bound the memory NewReader spends on the header before any entry is read: an archive of a few kilobytes can otherwise declare millions of entries or a header that unpacks to a gigabyte. A file entry takes about 270 bytes in a solid archive and up to about 1 KB in a non\-solid one (its own folder, coders and streams). The reader allows at most 1 KiB of header structures per MaxFiles, shared by all kinds of entry and names included. Reading the header therefore takes at most MaxFiles x 1 KiB plus twice MaxHeaderSize (the unpacked header and, for a packed one, the decoder's buffers): 384 MiB with the defaults and 192 MiB with MaxFiles 65,536 (the archive/extract default), even for a hostile archive of a few kilobytes. The worst cases measured on linux/amd64 peak at 350 MiB and 190 MiB.
 
 ```go
 type ReaderOptions struct {
@@ -439,7 +439,7 @@ func NewWriter(w io.WriteSeeker, opt *WriterOptions) (*Writer, error)
 NewWriter returns a Writer that writes an archive to w, starting at w's current offset. opt may be nil.
 
 <a name="Writer.AddFS"></a>
-### func \(\*Writer\) AddFS
+### func (\*Writer) AddFS
 
 ```go
 func (z *Writer) AddFS(fsys fs.FS) error
@@ -448,7 +448,7 @@ func (z *Writer) AddFS(fsys fs.FS) error
 AddFS adds the files of fsys, walking it in lexical order. It keeps modification times and permissions; it fails on anything but regular files and directories.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -457,7 +457,7 @@ func (z *Writer) Close() error
 Close finishes the archive: it writes the header and fills in the start header. It does not close the underlying writer.
 
 <a name="Writer.Create"></a>
-### func \(\*Writer\) Create
+### func (\*Writer) Create
 
 ```go
 func (z *Writer) Create(h *FileHeader) (io.Writer, error)

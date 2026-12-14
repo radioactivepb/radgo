@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/auth/jose"
 ```
 
-Package jose implements JSON Object Signing and Encryption: JSON Web Keys \(RFC 7517, thumbprints from RFC 7638 and RFC 9278\), JSON Web Signature \(RFC 7515, unencoded payloads from RFC 7797\), JSON Web Encryption \(RFC 7516\) and the algorithms of RFC 7518 and RFC 8037 that the Go standard library can back.
+Package jose implements JSON Object Signing and Encryption: JSON Web Keys (RFC 7517, thumbprints from RFC 7638 and RFC 9278), JSON Web Signature (RFC 7515, unencoded payloads from RFC 7797), JSON Web Encryption (RFC 7516) and the algorithms of RFC 7518 and RFC 8037 that the Go standard library can back.
 
-Verification and decryption always take an explicit list of accepted algorithms, and a key is only used with algorithms that match its type, so "alg": "none" and algorithm\-confusion tokens are rejected. Header objects with duplicate member names are rejected \(RFC 7515 section 5.2\).
+Verification and decryption always take an explicit list of accepted algorithms, and a key is only used with algorithms that match its type, so "alg": "none" and algorithm\-confusion tokens are rejected. Header objects with duplicate member names are rejected (RFC 7515 section 5.2).
 
 Supported algorithms:
 
@@ -26,19 +26,19 @@ JWE content encryption: A128CBC-HS256 A192CBC-HS384 A256CBC-HS512
 
 ### Limits on untrusted tokens
 
-Decrypt does key work before a token is authenticated, so anyone can send a token that makes it spend CPU. DecryptOptions bounds that work by default: MaxPBES2Count caps one PBKDF2 derivation, MaxPBES2Total caps the PBKDF2 iterations of the whole call, MaxRecipients caps how many recipients a JSON JWE may have \(each one tried can cost an RSA or ECDH private\-key operation and a pass over the ciphertext\), and MaxCandidateKeys caps how many keys of a key set Decrypt tries for one recipient, which matters for a header with no "kid", where every key of the right type is a candidate. Zero means the default. A negative value removes a limit, which is safe only for tokens from trusted senders: a hostile JSON JWE can then keep Decrypt busy for minutes or hours, and one key derivation cannot be cancelled.
+Decrypt does key work before a token is authenticated, so anyone can send a token that makes it spend CPU. DecryptOptions bounds that work by default: MaxPBES2Count caps one PBKDF2 derivation, MaxPBES2Total caps the PBKDF2 iterations of the whole call, MaxRecipients caps how many recipients a JSON JWE may have (each one tried can cost an RSA or ECDH private\-key operation and a pass over the ciphertext), and MaxCandidateKeys caps how many keys of a key set Decrypt tries for one recipient, which matters for a header with no "kid", where every key of the right type is a candidate. Zero means the default. A negative value removes a limit, which is safe only for tokens from trusted senders: a hostile JSON JWE can then keep Decrypt busy for minutes or hours, and one key derivation cannot be cancelled.
 
-Verify likewise refuses a JWS with more signatures than VerifyOptions.MaxSignatures \(DefaultMaxSignatures when zero\), before any key work, since each signature it tries can cost a key lookup and a public\-key operation. For each signature it tries at most VerifyOptions.MaxCandidateKeys keys from a key set \(DefaultMaxCandidateKeys when zero\), which matters for a header with no "kid", where every key of the right type is a candidate. Over\-limit errors wrap ErrTooLarge.
+Verify likewise refuses a JWS with more signatures than VerifyOptions.MaxSignatures (DefaultMaxSignatures when zero), before any key work, since each signature it tries can cost a key lookup and a public\-key operation. For each signature it tries at most VerifyOptions.MaxCandidateKeys keys from a key set (DefaultMaxCandidateKeys when zero), which matters for a header with no "kid", where every key of the right type is a candidate. Over\-limit errors wrap ErrTooLarge.
 
 ### Contexts
 
-VerifyContext, DecryptContext, VerifyCompactContext and DecryptCompactContext take a context.Context: a KeyFuncContext key is called with it \(for a JWKS fetch, for example\), and the loop over signatures, recipients and candidate keys stops with an error wrapping ctx.Err\(\) once it is done. Verify, Decrypt, VerifyCompact and DecryptCompact are the same calls with context.Background\(\).
+VerifyContext, DecryptContext, VerifyCompactContext and DecryptCompactContext take a context.Context: a KeyFuncContext key is called with it (for a JWKS fetch, for example), and the loop over signatures, recipients and candidate keys stops with an error wrapping ctx.Err() once it is done. Verify, Decrypt, VerifyCompact and DecryptCompact are the same calls with context.Background().
 
 ES256K, Ed448 and X448 are not supported: the standard library has no secp256k1 or Curve448.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example (Encrypt)</summary>
 <p>
@@ -138,58 +138,58 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func EncryptCompact\(plaintext \[\]byte, alg, enc string, key any, protected \*Header\) \(string, error\)](<#EncryptCompact>)
-- [func SignCompact\(payload \[\]byte, alg string, key any, protected \*Header\) \(string, error\)](<#SignCompact>)
+- [func EncryptCompact(plaintext []byte, alg, enc string, key any, protected \*Header) (string, error)](<#EncryptCompact>)
+- [func SignCompact(payload []byte, alg string, key any, protected \*Header) (string, error)](<#SignCompact>)
 - [type DecryptOptions](<#DecryptOptions>)
 - [type EncryptOptions](<#EncryptOptions>)
 - [type Header](<#Header>)
-  - [func DecryptCompact\(token string, key any, opts \*DecryptOptions\) \(\[\]byte, \*Header, error\)](<#DecryptCompact>)
-  - [func DecryptCompactContext\(ctx context.Context, token string, key any, opts \*DecryptOptions\) \(\[\]byte, \*Header, error\)](<#DecryptCompactContext>)
-  - [func VerifyCompact\(token string, key any, algorithms ...string\) \(\[\]byte, \*Header, error\)](<#VerifyCompact>)
-  - [func VerifyCompactContext\(ctx context.Context, token string, key any, algorithms ...string\) \(\[\]byte, \*Header, error\)](<#VerifyCompactContext>)
-  - [func \(h \*Header\) Get\(name string, v any\) error](<#Header.Get>)
-  - [func \(h \*Header\) Set\(name string, v any\) error](<#Header.Set>)
+  - [func DecryptCompact(token string, key any, opts \*DecryptOptions) ([]byte, \*Header, error)](<#DecryptCompact>)
+  - [func DecryptCompactContext(ctx context.Context, token string, key any, opts \*DecryptOptions) ([]byte, \*Header, error)](<#DecryptCompactContext>)
+  - [func VerifyCompact(token string, key any, algorithms ...string) ([]byte, \*Header, error)](<#VerifyCompact>)
+  - [func VerifyCompactContext(ctx context.Context, token string, key any, algorithms ...string) ([]byte, \*Header, error)](<#VerifyCompactContext>)
+  - [func (h \*Header) Get(name string, v any) error](<#Header.Get>)
+  - [func (h \*Header) Set(name string, v any) error](<#Header.Set>)
 - [type JWE](<#JWE>)
-  - [func Encrypt\(plaintext \[\]byte, opts \*EncryptOptions, recipients ...Recipient\) \(\*JWE, error\)](<#Encrypt>)
-  - [func ParseJWE\(data \[\]byte\) \(\*JWE, error\)](<#ParseJWE>)
-  - [func \(j \*JWE\) Compact\(\) \(string, error\)](<#JWE.Compact>)
-  - [func \(j \*JWE\) Decrypt\(key any, opts \*DecryptOptions\) \(\[\]byte, \*Header, error\)](<#JWE.Decrypt>)
-  - [func \(j \*JWE\) DecryptContext\(ctx context.Context, key any, opts \*DecryptOptions\) \(\[\]byte, \*Header, error\)](<#JWE.DecryptContext>)
-  - [func \(j \*JWE\) FlattenedJSON\(\) \(\[\]byte, error\)](<#JWE.FlattenedJSON>)
-  - [func \(j \*JWE\) Header\(i int\) \*Header](<#JWE.Header>)
-  - [func \(j \*JWE\) MarshalJSON\(\) \(\[\]byte, error\)](<#JWE.MarshalJSON>)
+  - [func Encrypt(plaintext []byte, opts \*EncryptOptions, recipients ...Recipient) (\*JWE, error)](<#Encrypt>)
+  - [func ParseJWE(data []byte) (\*JWE, error)](<#ParseJWE>)
+  - [func (j \*JWE) Compact() (string, error)](<#JWE.Compact>)
+  - [func (j \*JWE) Decrypt(key any, opts \*DecryptOptions) ([]byte, \*Header, error)](<#JWE.Decrypt>)
+  - [func (j \*JWE) DecryptContext(ctx context.Context, key any, opts \*DecryptOptions) ([]byte, \*Header, error)](<#JWE.DecryptContext>)
+  - [func (j \*JWE) FlattenedJSON() ([]byte, error)](<#JWE.FlattenedJSON>)
+  - [func (j \*JWE) Header(i int) \*Header](<#JWE.Header>)
+  - [func (j \*JWE) MarshalJSON() ([]byte, error)](<#JWE.MarshalJSON>)
 - [type JWERecipient](<#JWERecipient>)
 - [type JWS](<#JWS>)
-  - [func ParseJWS\(data \[\]byte\) \(\*JWS, error\)](<#ParseJWS>)
-  - [func Sign\(payload \[\]byte, opts \*SignOptions, signers ...Signer\) \(\*JWS, error\)](<#Sign>)
-  - [func \(j \*JWS\) Compact\(\) \(string, error\)](<#JWS.Compact>)
-  - [func \(j \*JWS\) FlattenedJSON\(\) \(\[\]byte, error\)](<#JWS.FlattenedJSON>)
-  - [func \(j \*JWS\) MarshalJSON\(\) \(\[\]byte, error\)](<#JWS.MarshalJSON>)
-  - [func \(j \*JWS\) UnverifiedPayload\(\) \[\]byte](<#JWS.UnverifiedPayload>)
-  - [func \(j \*JWS\) Verify\(key any, opts \*VerifyOptions\) \(\[\]byte, \*Signature, error\)](<#JWS.Verify>)
-  - [func \(j \*JWS\) VerifyContext\(ctx context.Context, key any, opts \*VerifyOptions\) \(\[\]byte, \*Signature, error\)](<#JWS.VerifyContext>)
+  - [func ParseJWS(data []byte) (\*JWS, error)](<#ParseJWS>)
+  - [func Sign(payload []byte, opts \*SignOptions, signers ...Signer) (\*JWS, error)](<#Sign>)
+  - [func (j \*JWS) Compact() (string, error)](<#JWS.Compact>)
+  - [func (j \*JWS) FlattenedJSON() ([]byte, error)](<#JWS.FlattenedJSON>)
+  - [func (j \*JWS) MarshalJSON() ([]byte, error)](<#JWS.MarshalJSON>)
+  - [func (j \*JWS) UnverifiedPayload() []byte](<#JWS.UnverifiedPayload>)
+  - [func (j \*JWS) Verify(key any, opts \*VerifyOptions) ([]byte, \*Signature, error)](<#JWS.Verify>)
+  - [func (j \*JWS) VerifyContext(ctx context.Context, key any, opts \*VerifyOptions) ([]byte, \*Signature, error)](<#JWS.VerifyContext>)
 - [type Key](<#Key>)
-  - [func NewKey\(key any\) \(\*Key, error\)](<#NewKey>)
-  - [func ParseKey\(data \[\]byte\) \(\*Key, error\)](<#ParseKey>)
-  - [func \(k \*Key\) IsPrivate\(\) bool](<#Key.IsPrivate>)
-  - [func \(k \*Key\) MarshalJSON\(\) \(\[\]byte, error\)](<#Key.MarshalJSON>)
-  - [func \(k \*Key\) Public\(\) \*Key](<#Key.Public>)
-  - [func \(k \*Key\) Thumbprint\(h crypto.Hash\) \(\[\]byte, error\)](<#Key.Thumbprint>)
-  - [func \(k \*Key\) ThumbprintURI\(\) \(string, error\)](<#Key.ThumbprintURI>)
-  - [func \(k \*Key\) Type\(\) string](<#Key.Type>)
-  - [func \(k \*Key\) UnmarshalJSON\(data \[\]byte\) error](<#Key.UnmarshalJSON>)
+  - [func NewKey(key any) (\*Key, error)](<#NewKey>)
+  - [func ParseKey(data []byte) (\*Key, error)](<#ParseKey>)
+  - [func (k \*Key) IsPrivate() bool](<#Key.IsPrivate>)
+  - [func (k \*Key) MarshalJSON() ([]byte, error)](<#Key.MarshalJSON>)
+  - [func (k \*Key) Public() \*Key](<#Key.Public>)
+  - [func (k \*Key) Thumbprint(h crypto.Hash) ([]byte, error)](<#Key.Thumbprint>)
+  - [func (k \*Key) ThumbprintURI() (string, error)](<#Key.ThumbprintURI>)
+  - [func (k \*Key) Type() string](<#Key.Type>)
+  - [func (k \*Key) UnmarshalJSON(data []byte) error](<#Key.UnmarshalJSON>)
 - [type KeyFunc](<#KeyFunc>)
 - [type KeyFuncContext](<#KeyFuncContext>)
 - [type KeySet](<#KeySet>)
-  - [func ParseKeySet\(data \[\]byte\) \(\*KeySet, int, error\)](<#ParseKeySet>)
-  - [func \(s \*KeySet\) LookupKeyID\(kid string\) \[\]\*Key](<#KeySet.LookupKeyID>)
-  - [func \(s \*KeySet\) MarshalJSON\(\) \(\[\]byte, error\)](<#KeySet.MarshalJSON>)
-  - [func \(s \*KeySet\) Public\(\) \*KeySet](<#KeySet.Public>)
-  - [func \(s \*KeySet\) UnmarshalJSON\(data \[\]byte\) error](<#KeySet.UnmarshalJSON>)
+  - [func ParseKeySet(data []byte) (\*KeySet, int, error)](<#ParseKeySet>)
+  - [func (s \*KeySet) LookupKeyID(kid string) []\*Key](<#KeySet.LookupKeyID>)
+  - [func (s \*KeySet) MarshalJSON() ([]byte, error)](<#KeySet.MarshalJSON>)
+  - [func (s \*KeySet) Public() \*KeySet](<#KeySet.Public>)
+  - [func (s \*KeySet) UnmarshalJSON(data []byte) error](<#KeySet.UnmarshalJSON>)
 - [type Recipient](<#Recipient>)
 - [type SignOptions](<#SignOptions>)
 - [type Signature](<#Signature>)
-  - [func \(s \*Signature\) Header\(\) \*Header](<#Signature.Header>)
+  - [func (s \*Signature) Header() \*Header](<#Signature.Header>)
 - [type Signer](<#Signer>)
 - [type VerifyOptions](<#VerifyOptions>)
 
@@ -312,7 +312,7 @@ const MinRSABits = 2048
 var ErrTooLarge = errors.New("jose: too large")
 ```
 
-<a name="ErrUnsupportedKey"></a>ErrUnsupportedKey is returned \(wrapped\) for well\-formed keys whose type or curve this package cannot use.
+<a name="ErrUnsupportedKey"></a>ErrUnsupportedKey is returned (wrapped) for well\-formed keys whose type or curve this package cannot use.
 
 ```go
 var ErrUnsupportedKey = errors.New("jose: unsupported key")
@@ -480,7 +480,7 @@ type Header struct {
 func DecryptCompact(token string, key any, opts *DecryptOptions) ([]byte, *Header, error)
 ```
 
-DecryptCompact parses a compact JWE and decrypts it in one step. It is DecryptCompactContext with context.Background\(\).
+DecryptCompact parses a compact JWE and decrypts it in one step. It is DecryptCompactContext with context.Background().
 
 <a name="DecryptCompactContext"></a>
 ### func DecryptCompactContext
@@ -498,7 +498,7 @@ DecryptCompactContext is DecryptCompact with a context, passed to DecryptContext
 func VerifyCompact(token string, key any, algorithms ...string) ([]byte, *Header, error)
 ```
 
-VerifyCompact parses a compact JWS and verifies it in one step. It is VerifyCompactContext with context.Background\(\).
+VerifyCompact parses a compact JWS and verifies it in one step. It is VerifyCompactContext with context.Background().
 
 <a name="VerifyCompactContext"></a>
 ### func VerifyCompactContext
@@ -566,7 +566,7 @@ hi
 </details>
 
 <a name="Header.Get"></a>
-### func \(\*Header\) Get
+### func (\*Header) Get
 
 ```go
 func (h *Header) Get(name string, v any) error
@@ -575,7 +575,7 @@ func (h *Header) Get(name string, v any) error
 Get decodes the member name into v, for members kept in Extra.
 
 <a name="Header.Set"></a>
-### func \(\*Header\) Set
+### func (\*Header) Set
 
 ```go
 func (h *Header) Set(name string, v any) error
@@ -678,7 +678,7 @@ func ParseJWE(data []byte) (*JWE, error)
 ParseJWE parses a JWE in compact, general JSON or flattened JSON serialization.
 
 <a name="JWE.Compact"></a>
-### func \(\*JWE\) Compact
+### func (\*JWE) Compact
 
 ```go
 func (j *JWE) Compact() (string, error)
@@ -687,7 +687,7 @@ func (j *JWE) Compact() (string, error)
 Compact returns the JWE compact serialization. It needs exactly one recipient, no unprotected headers and no AAD.
 
 <a name="JWE.Decrypt"></a>
-### func \(\*JWE\) Decrypt
+### func (\*JWE) Decrypt
 
 ```go
 func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error)
@@ -695,21 +695,21 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error)
 
 Decrypt decrypts the JWE for the first recipient that key can open and returns the plaintext and that recipient's merged header.
 
-key is a \*Key, \*KeySet \(keys are tried by "kid" when the header has one, else every key whose type fits; at most DecryptOptions.MaxCandidateKeys of them\), KeyFunc, KeyFuncContext \(called with context.Background\(\)\), private key \(\*rsa.PrivateKey, \*ecdsa.PrivateKey, \*ecdh.PrivateKey, or an RSA crypto.Decrypter\), a \[\]byte symmetric key, or a \[\]byte/string password for PBES2.
+key is a \*Key, \*KeySet (keys are tried by "kid" when the header has one, else every key whose type fits; at most DecryptOptions.MaxCandidateKeys of them), KeyFunc, KeyFuncContext (called with context.Background()), private key (\*rsa.PrivateKey, \*ecdsa.PrivateKey, \*ecdh.PrivateKey, or an RSA crypto.Decrypter), a []byte symmetric key, or a []byte/string password for PBES2.
 
-Decrypt is DecryptContext with context.Background\(\).
+Decrypt is DecryptContext with context.Background().
 
 <a name="JWE.DecryptContext"></a>
-### func \(\*JWE\) DecryptContext
+### func (\*JWE) DecryptContext
 
 ```go
 func (j *JWE) DecryptContext(ctx context.Context, key any, opts *DecryptOptions) ([]byte, *Header, error)
 ```
 
-DecryptContext is Decrypt with a context. A KeyFuncContext key is called with ctx. ctx is checked before each recipient and each candidate key is tried; once it is done, DecryptContext stops and returns an error wrapping ctx.Err\(\). One key derivation \(a PBKDF2 run, for example\) is not interrupted, so the DecryptOptions limits still bound the work between checks.
+DecryptContext is Decrypt with a context. A KeyFuncContext key is called with ctx. ctx is checked before each recipient and each candidate key is tried; once it is done, DecryptContext stops and returns an error wrapping ctx.Err(). One key derivation (a PBKDF2 run, for example) is not interrupted, so the DecryptOptions limits still bound the work between checks.
 
 <a name="JWE.FlattenedJSON"></a>
-### func \(\*JWE\) FlattenedJSON
+### func (\*JWE) FlattenedJSON
 
 ```go
 func (j *JWE) FlattenedJSON() ([]byte, error)
@@ -718,7 +718,7 @@ func (j *JWE) FlattenedJSON() ([]byte, error)
 FlattenedJSON returns the flattened JWE JSON serialization, for a JWE with one recipient.
 
 <a name="JWE.Header"></a>
-### func \(\*JWE\) Header
+### func (\*JWE) Header
 
 ```go
 func (j *JWE) Header(i int) *Header
@@ -727,7 +727,7 @@ func (j *JWE) Header(i int) *Header
 Header returns the merged header for recipient i.
 
 <a name="JWE.MarshalJSON"></a>
-### func \(\*JWE\) MarshalJSON
+### func (\*JWE) MarshalJSON
 
 ```go
 func (j *JWE) MarshalJSON() ([]byte, error)
@@ -779,7 +779,7 @@ func Sign(payload []byte, opts *SignOptions, signers ...Signer) (*JWS, error)
 Sign signs payload with each signer.
 
 <a name="JWS.Compact"></a>
-### func \(\*JWS\) Compact
+### func (\*JWS) Compact
 
 ```go
 func (j *JWS) Compact() (string, error)
@@ -788,7 +788,7 @@ func (j *JWS) Compact() (string, error)
 Compact returns the JWS compact serialization. It needs exactly one signature and no unprotected header.
 
 <a name="JWS.FlattenedJSON"></a>
-### func \(\*JWS\) FlattenedJSON
+### func (\*JWS) FlattenedJSON
 
 ```go
 func (j *JWS) FlattenedJSON() ([]byte, error)
@@ -797,7 +797,7 @@ func (j *JWS) FlattenedJSON() ([]byte, error)
 FlattenedJSON returns the flattened JWS JSON serialization, for a JWS with exactly one signature.
 
 <a name="JWS.MarshalJSON"></a>
-### func \(\*JWS\) MarshalJSON
+### func (\*JWS) MarshalJSON
 
 ```go
 func (j *JWS) MarshalJSON() ([]byte, error)
@@ -806,16 +806,16 @@ func (j *JWS) MarshalJSON() ([]byte, error)
 MarshalJSON returns the general JWS JSON serialization.
 
 <a name="JWS.UnverifiedPayload"></a>
-### func \(\*JWS\) UnverifiedPayload
+### func (\*JWS) UnverifiedPayload
 
 ```go
 func (j *JWS) UnverifiedPayload() []byte
 ```
 
-UnverifiedPayload returns the payload without checking any signature. Use it only to pick a key \(for example by issuer\) before Verify.
+UnverifiedPayload returns the payload without checking any signature. Use it only to pick a key (for example by issuer) before Verify.
 
 <a name="JWS.Verify"></a>
-### func \(\*JWS\) Verify
+### func (\*JWS) Verify
 
 ```go
 func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error)
@@ -823,23 +823,23 @@ func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error)
 
 Verify checks the signatures until one verifies with key, and returns the payload and the signature that verified.
 
-key is a \*Key, a \*KeySet \(keys are tried by "kid" when the header has one, else every key whose type fits; at most VerifyOptions.MaxCandidateKeys of them\), a KeyFunc, a KeyFuncContext \(called with context.Background\(\)\), a public key or a \[\]byte HMAC key.
+key is a \*Key, a \*KeySet (keys are tried by "kid" when the header has one, else every key whose type fits; at most VerifyOptions.MaxCandidateKeys of them), a KeyFunc, a KeyFuncContext (called with context.Background()), a public key or a []byte HMAC key.
 
-Verify is VerifyContext with context.Background\(\).
+Verify is VerifyContext with context.Background().
 
 <a name="JWS.VerifyContext"></a>
-### func \(\*JWS\) VerifyContext
+### func (\*JWS) VerifyContext
 
 ```go
 func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) ([]byte, *Signature, error)
 ```
 
-VerifyContext is Verify with a context. A KeyFuncContext key is called with ctx. ctx is checked before each signature and each candidate key is tried; once it is done, VerifyContext stops and returns an error wrapping ctx.Err\(\). The signature checks themselves are not interrupted.
+VerifyContext is Verify with a context. A KeyFuncContext key is called with ctx. ctx is checked before each signature and each candidate key is tried; once it is done, VerifyContext stops and returns an error wrapping ctx.Err(). The signature checks themselves are not interrupted.
 
 <a name="Key"></a>
 ## type Key
 
-Key is a JSON Web Key \(RFC 7517\).
+Key is a JSON Web Key (RFC 7517).
 
 Key holds one of these Go keys:
 
@@ -889,7 +889,7 @@ func ParseKey(data []byte) (*Key, error)
 ParseKey parses a JWK.
 
 <a name="Key.IsPrivate"></a>
-### func \(\*Key\) IsPrivate
+### func (\*Key) IsPrivate
 
 ```go
 func (k *Key) IsPrivate() bool
@@ -898,7 +898,7 @@ func (k *Key) IsPrivate() bool
 IsPrivate reports whether the key holds private or symmetric material.
 
 <a name="Key.MarshalJSON"></a>
-### func \(\*Key\) MarshalJSON
+### func (\*Key) MarshalJSON
 
 ```go
 func (k *Key) MarshalJSON() ([]byte, error)
@@ -907,7 +907,7 @@ func (k *Key) MarshalJSON() ([]byte, error)
 MarshalJSON implements json.Marshaler. Private members are included when the key is private; use Public first to publish a key.
 
 <a name="Key.Public"></a>
-### func \(\*Key\) Public
+### func (\*Key) Public
 
 ```go
 func (k *Key) Public() *Key
@@ -916,7 +916,7 @@ func (k *Key) Public() *Key
 Public returns a copy of k that holds only the public key. For a symmetric key it returns nil.
 
 <a name="Key.Thumbprint"></a>
-### func \(\*Key\) Thumbprint
+### func (\*Key) Thumbprint
 
 ```go
 func (k *Key) Thumbprint(h crypto.Hash) ([]byte, error)
@@ -925,7 +925,7 @@ func (k *Key) Thumbprint(h crypto.Hash) ([]byte, error)
 Thumbprint returns the RFC 7638 JWK thumbprint with the given hash.
 
 <a name="Key.ThumbprintURI"></a>
-### func \(\*Key\) ThumbprintURI
+### func (\*Key) ThumbprintURI
 
 ```go
 func (k *Key) ThumbprintURI() (string, error)
@@ -934,7 +934,7 @@ func (k *Key) ThumbprintURI() (string, error)
 ThumbprintURI returns the RFC 9278 JWK thumbprint URI using SHA\-256, "urn:ietf:params:oauth:jwk\-thumbprint:sha\-256:\<thumbprint\>".
 
 <a name="Key.Type"></a>
-### func \(\*Key\) Type
+### func (\*Key) Type
 
 ```go
 func (k *Key) Type() string
@@ -943,7 +943,7 @@ func (k *Key) Type() string
 Type returns the JWK "kty" value: "RSA", "EC", "OKP" or "oct".
 
 <a name="Key.UnmarshalJSON"></a>
-### func \(\*Key\) UnmarshalJSON
+### func (\*Key) UnmarshalJSON
 
 ```go
 func (k *Key) UnmarshalJSON(data []byte) error
@@ -954,7 +954,7 @@ UnmarshalJSON implements json.Unmarshaler.
 <a name="KeyFunc"></a>
 ## type KeyFunc
 
-KeyFunc picks a verification or decryption key for a header. It may return a \*Key, a \*KeySet, a Go key or \[\]byte.
+KeyFunc picks a verification or decryption key for a header. It may return a \*Key, a \*KeySet, a Go key or []byte.
 
 ```go
 type KeyFunc func(h *Header) (any, error)
@@ -963,7 +963,7 @@ type KeyFunc func(h *Header) (any, error)
 <a name="KeyFuncContext"></a>
 ## type KeyFuncContext
 
-KeyFuncContext is a KeyFunc that takes the context of the Verify or Decrypt call, for key lookups that block on the network or disk \(a JWKS fetch, for example\). VerifyContext and DecryptContext pass their ctx; Verify and Decrypt pass context.Background\(\). It may return the same kinds of key as a KeyFunc.
+KeyFuncContext is a KeyFunc that takes the context of the Verify or Decrypt call, for key lookups that block on the network or disk (a JWKS fetch, for example). VerifyContext and DecryptContext pass their ctx; Verify and Decrypt pass context.Background(). It may return the same kinds of key as a KeyFunc.
 
 ```go
 type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
@@ -972,7 +972,7 @@ type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
 <a name="KeySet"></a>
 ## type KeySet
 
-KeySet is a JWK Set \(RFC 7517 section 5\).
+KeySet is a JWK Set (RFC 7517 section 5).
 
 ```go
 type KeySet struct {
@@ -1034,7 +1034,7 @@ true
 </details>
 
 <a name="KeySet.LookupKeyID"></a>
-### func \(\*KeySet\) LookupKeyID
+### func (\*KeySet) LookupKeyID
 
 ```go
 func (s *KeySet) LookupKeyID(kid string) []*Key
@@ -1043,7 +1043,7 @@ func (s *KeySet) LookupKeyID(kid string) []*Key
 LookupKeyID returns the keys with the given "kid".
 
 <a name="KeySet.MarshalJSON"></a>
-### func \(\*KeySet\) MarshalJSON
+### func (\*KeySet) MarshalJSON
 
 ```go
 func (s *KeySet) MarshalJSON() ([]byte, error)
@@ -1052,7 +1052,7 @@ func (s *KeySet) MarshalJSON() ([]byte, error)
 MarshalJSON implements json.Marshaler.
 
 <a name="KeySet.Public"></a>
-### func \(\*KeySet\) Public
+### func (\*KeySet) Public
 
 ```go
 func (s *KeySet) Public() *KeySet
@@ -1061,7 +1061,7 @@ func (s *KeySet) Public() *KeySet
 Public returns a set with the public half of each asymmetric key. Symmetric keys are dropped.
 
 <a name="KeySet.UnmarshalJSON"></a>
-### func \(\*KeySet\) UnmarshalJSON
+### func (\*KeySet) UnmarshalJSON
 
 ```go
 func (s *KeySet) UnmarshalJSON(data []byte) error
@@ -1127,7 +1127,7 @@ type Signature struct {
 ```
 
 <a name="Signature.Header"></a>
-### func \(\*Signature\) Header
+### func (\*Signature) Header
 
 ```go
 func (s *Signature) Header() *Header

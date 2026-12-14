@@ -14,27 +14,27 @@ s := m.Summary()
 fmt.Println(s.Title, s.Keywords, s.Taken, s.Latitude, s.Longitude)
 ```
 
-Read understands JPEG, PNG, WebP, TIFF \(and TIFF\-based camera raw files\), HEIF/HEIC/AVIF and GIF. The raw blocks are kept in Metadata for callers that want every tag: parse them with image/exif, image/xmp and image/iptc, or use the Parse methods. Rewrite and Strip handle JPEG, PNG and WebP. Pixel dimensions are not part of the metadata: use image.DecodeConfig.
+Read understands JPEG, PNG, WebP, TIFF (and TIFF\-based camera raw files), HEIF/HEIC/AVIF and GIF. The raw blocks are kept in Metadata for callers that want every tag: parse them with image/exif, image/xmp and image/iptc, or use the Parse methods. Rewrite and Strip handle JPEG, PNG and WebP. Pixel dimensions are not part of the metadata: use image.DecodeConfig.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Variables](<#variables>)
-- [func OrientationEXIF\(o int\) \[\]byte](<#OrientationEXIF>)
-- [func Rewrite\(w io.Writer, r io.Reader, e Edit\) error](<#Rewrite>)
-- [func Strip\(w io.Writer, r io.Reader\) error](<#Strip>)
+- [func OrientationEXIF(o int) []byte](<#OrientationEXIF>)
+- [func Rewrite(w io.Writer, r io.Reader, e Edit) error](<#Rewrite>)
+- [func Strip(w io.Writer, r io.Reader) error](<#Strip>)
 - [type Blocks](<#Blocks>)
 - [type Edit](<#Edit>)
 - [type Metadata](<#Metadata>)
-  - [func Read\(r io.Reader\) \(\*Metadata, error\)](<#Read>)
-  - [func ReadBytes\(b \[\]byte\) \(\*Metadata, error\)](<#ReadBytes>)
-  - [func \(m \*Metadata\) ParseEXIF\(\) \(\*exif.Data, error\)](<#Metadata.ParseEXIF>)
-  - [func \(m \*Metadata\) ParseIPTC\(\) \(\*iptc.Data, error\)](<#Metadata.ParseIPTC>)
-  - [func \(m \*Metadata\) ParseXMP\(\) \(\*xmp.Packet, error\)](<#Metadata.ParseXMP>)
-  - [func \(m \*Metadata\) Summary\(\) Summary](<#Metadata.Summary>)
+  - [func Read(r io.Reader) (\*Metadata, error)](<#Read>)
+  - [func ReadBytes(b []byte) (\*Metadata, error)](<#ReadBytes>)
+  - [func (m \*Metadata) ParseEXIF() (\*exif.Data, error)](<#Metadata.ParseEXIF>)
+  - [func (m \*Metadata) ParseIPTC() (\*iptc.Data, error)](<#Metadata.ParseIPTC>)
+  - [func (m \*Metadata) ParseXMP() (\*xmp.Packet, error)](<#Metadata.ParseXMP>)
+  - [func (m \*Metadata) Summary() Summary](<#Metadata.Summary>)
 - [type Summary](<#Summary>)
 
 
@@ -230,7 +230,7 @@ type Metadata struct {
 func Read(r io.Reader) (*Metadata, error)
 ```
 
-Read finds the metadata in an image file. It stops reading at the first image data of a JPEG; other formats are read whole \(metadata may follow the image data\).
+Read finds the metadata in an image file. It stops reading at the first image data of a JPEG; other formats are read whole (metadata may follow the image data).
 
 <details><summary>Example</summary>
 <p>
@@ -285,7 +285,7 @@ func ReadBytes(b []byte) (*Metadata, error)
 ReadBytes is Read for a file already in memory.
 
 <a name="Metadata.ParseEXIF"></a>
-### func \(\*Metadata\) ParseEXIF
+### func (\*Metadata) ParseEXIF
 
 ```go
 func (m *Metadata) ParseEXIF() (*exif.Data, error)
@@ -294,7 +294,7 @@ func (m *Metadata) ParseEXIF() (*exif.Data, error)
 ParseEXIF parses the EXIF block; it returns nil, nil when there is none.
 
 <a name="Metadata.ParseIPTC"></a>
-### func \(\*Metadata\) ParseIPTC
+### func (\*Metadata) ParseIPTC
 
 ```go
 func (m *Metadata) ParseIPTC() (*iptc.Data, error)
@@ -303,7 +303,7 @@ func (m *Metadata) ParseIPTC() (*iptc.Data, error)
 ParseIPTC parses the IPTC block; it returns nil, nil when there is none.
 
 <a name="Metadata.ParseXMP"></a>
-### func \(\*Metadata\) ParseXMP
+### func (\*Metadata) ParseXMP
 
 ```go
 func (m *Metadata) ParseXMP() (*xmp.Packet, error)
@@ -312,7 +312,7 @@ func (m *Metadata) ParseXMP() (*xmp.Packet, error)
 ParseXMP parses the XMP packet, merging a JPEG's extended XMP into it; it returns nil, nil when there is none.
 
 <a name="Metadata.Summary"></a>
-### func \(\*Metadata\) Summary
+### func (\*Metadata) Summary
 
 ```go
 func (m *Metadata) Summary() Summary
@@ -323,7 +323,7 @@ Summary merges the blocks into a Summary. Blocks that fail to parse are skipped.
 <a name="Summary"></a>
 ## type Summary
 
-Summary is the metadata people look at, merged from EXIF, XMP and IPTC. Descriptive fields \(title, description, keywords, creators, copyright, rating\) prefer XMP, then IPTC, then EXIF; capture fields \(time, position, camera, exposure, orientation\) prefer EXIF, then XMP, then IPTC. Zero values mean unknown.
+Summary is the metadata people look at, merged from EXIF, XMP and IPTC. Descriptive fields (title, description, keywords, creators, copyright, rating) prefer XMP, then IPTC, then EXIF; capture fields (time, position, camera, exposure, orientation) prefer EXIF, then XMP, then IPTC. Zero values mean unknown.
 
 ```go
 type Summary struct {

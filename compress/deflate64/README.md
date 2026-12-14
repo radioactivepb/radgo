@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/compress/deflate64"
 ```
 
-Package deflate64 decodes Deflate64, PKWARE's "enhanced deflate" \(ZIP compression method 9\), which 7\-Zip and Windows Explorer write for large ZIP files. The standard library's compress/flate does not read it.
+Package deflate64 decodes Deflate64, PKWARE's "enhanced deflate" (ZIP compression method 9), which 7\-Zip and Windows Explorer write for large ZIP files. The standard library's compress/flate does not read it.
 
-Deflate64 is DEFLATE \(RFC 1951\) with a 64 KiB window, length code 285 carrying 16 extra bits \(lengths 3 to 65,538\), and distance codes 30 and 31.
+Deflate64 is DEFLATE (RFC 1951) with a 64 KiB window, length code 285 carrying 16 extra bits (lengths 3 to 65,538), and distance codes 30 and 31.
 
 The decoder never reads past the end of a stream when its input is a \*bufio.Reader, and it reads only as far as it must to produce output.
 
@@ -22,7 +22,7 @@ io.Copy(dst, r)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -63,19 +63,19 @@ hello, hello, hello deflate64 <nil>
 ## Index
 
 - [Variables](<#variables>)
-- [func Decode\(src \[\]byte\) \(\[\]byte, error\)](<#Decode>)
-- [func DecodeAppend\(dst, src \[\]byte\) \(\[\]byte, int, error\)](<#DecodeAppend>)
+- [func Decode(src []byte) ([]byte, error)](<#Decode>)
+- [func DecodeAppend(dst, src []byte) ([]byte, int, error)](<#DecodeAppend>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \*Reader](<#NewReader>)
-  - [func \(z \*Reader\) Close\(\) error](<#Reader.Close>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
-  - [func \(z \*Reader\) Reset\(r io.Reader, dict \[\]byte\)](<#Reader.Reset>)
-  - [func \(z \*Reader\) WriteTo\(w io.Writer\) \(int64, error\)](<#Reader.WriteTo>)
+  - [func NewReader(r io.Reader) \*Reader](<#NewReader>)
+  - [func (z \*Reader) Close() error](<#Reader.Close>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (z \*Reader) Reset(r io.Reader, dict []byte)](<#Reader.Reset>)
+  - [func (z \*Reader) WriteTo(w io.Writer) (int64, error)](<#Reader.WriteTo>)
 
 
 ## Variables
 
-<a name="ErrCorrupt"></a>Errors returned by the decoder. Every corrupt\-stream error wraps ErrCorrupt, so errors.Is\(err, ErrCorrupt\) is true for all of them, and ErrUnexpectedEOF also matches io.ErrUnexpectedEOF, as the errors of compress/flate and radlib's other decoders do.
+<a name="ErrCorrupt"></a>Errors returned by the decoder. Every corrupt\-stream error wraps ErrCorrupt, so errors.Is(err, ErrCorrupt) is true for all of them, and ErrUnexpectedEOF also matches io.ErrUnexpectedEOF, as the errors of compress/flate and radlib's other decoders do.
 
 ```go
 var (
@@ -120,7 +120,7 @@ type Reader struct {
 func NewReader(r io.Reader) *Reader
 ```
 
-NewReader returns a reader that decompresses Deflate64 data from r. If r is a \*bufio.Reader with a buffer of at least 4096 bytes \(the default size\), the decoder reads nothing past the end of the stream.
+NewReader returns a reader that decompresses Deflate64 data from r. If r is a \*bufio.Reader with a buffer of at least 4096 bytes (the default size), the decoder reads nothing past the end of the stream.
 
 <details><summary>Example</summary>
 <p>
@@ -162,7 +162,7 @@ streamed through a reader <nil>
 </details>
 
 <a name="Reader.Close"></a>
-### func \(\*Reader\) Close
+### func (\*Reader) Close
 
 ```go
 func (z *Reader) Close() error
@@ -171,7 +171,7 @@ func (z *Reader) Close() error
 Close implements io.Closer. It does not close the underlying reader.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
@@ -180,7 +180,7 @@ func (z *Reader) Read(p []byte) (int, error)
 Read implements io.Reader.
 
 <a name="Reader.Reset"></a>
-### func \(\*Reader\) Reset
+### func (\*Reader) Reset
 
 ```go
 func (z *Reader) Reset(r io.Reader, dict []byte)
@@ -189,7 +189,7 @@ func (z *Reader) Reset(r io.Reader, dict []byte)
 Reset discards the reader's state and makes it read from r, keeping its buffers. dict, if not empty, is a preset dictionary.
 
 <a name="Reader.WriteTo"></a>
-### func \(\*Reader\) WriteTo
+### func (\*Reader) WriteTo
 
 ```go
 func (z *Reader) WriteTo(w io.Writer) (int64, error)

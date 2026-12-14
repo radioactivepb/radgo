@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/compress/bzip2"
 
 Package bzip2 implements a bzip2 encoder. The standard library's compress/bzip2 decodes bzip2 but cannot write it.
 
-Blocks are sorted with SA\-IS \(linear time, so repetitive input is never slow\) and compressed on several goroutines at once. The output is byte\-for\-byte a valid bzip2 stream that bzip2\(1\) and the standard library decode.
+Blocks are sorted with SA\-IS (linear time, so repetitive input is never slow) and compressed on several goroutines at once. The output is byte\-for\-byte a valid bzip2 stream that bzip2(1) and the standard library decode.
 
 ```
 w, err := bzip2.NewWriter(f, nil) // nil: level 9
@@ -21,7 +21,7 @@ A Writer is for use by one goroutine at a time. It compresses blocks on goroutin
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -67,12 +67,12 @@ func main() {
 
 ## Index
 
-- [func Encode\(src \[\]byte, opt \*WriterOptions\) \(\[\]byte, error\)](<#Encode>)
+- [func Encode(src []byte, opt \*WriterOptions) ([]byte, error)](<#Encode>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Reset\(w io.Writer\)](<#Writer.Reset>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Reset(w io.Writer)](<#Writer.Reset>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -83,7 +83,7 @@ func main() {
 func Encode(src []byte, opt *WriterOptions) ([]byte, error)
 ```
 
-Encode compresses src in one call. opt may be nil \(level 9\).
+Encode compresses src in one call. opt may be nil (level 9).
 
 <details><summary>Example</summary>
 <p>
@@ -145,7 +145,7 @@ func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
 NewWriter returns a Writer that compresses to w. opt may be nil. It fails if opt.Level is outside 0 to 9.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -154,7 +154,7 @@ func (z *Writer) Close() error
 Close flushes the last block and writes the stream trailer. It does not close the underlying writer.
 
 <a name="Writer.Reset"></a>
-### func \(\*Writer\) Reset
+### func (\*Writer) Reset
 
 ```go
 func (z *Writer) Reset(w io.Writer)
@@ -163,7 +163,7 @@ func (z *Writer) Reset(w io.Writer)
 Reset discards the writer's state and makes it write a new stream to w.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)

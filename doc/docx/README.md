@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/doc/docx"
 ```
 
-Package docx reads and writes Word documents \(.docx, Office Open XML WordprocessingML\) and converts them to and from Markdown.
+Package docx reads and writes Word documents (.docx, Office Open XML WordprocessingML) and converts them to and from Markdown.
 
-The package works with a document's content, not its layout: a Document is a list of blocks \(paragraphs and tables\) made of runs of formatted text, plus footnotes, endnotes and properties. That is what text extraction, search indexing, previews, import and export need, and it keeps building a document short:
+The package works with a document's content, not its layout: a Document is a list of blocks (paragraphs and tables) made of runs of formatted text, plus footnotes, endnotes and properties. That is what text extraction, search indexing, previews, import and export need, and it keeps building a document short:
 
 ```
 d := &docx.Document{Title: "Report"}
@@ -23,21 +23,21 @@ err := d.Write(file)
 
 ### Reading
 
-Read and ReadFile resolve each run's formatting through the document's styles \(document defaults, paragraph and character style chains, direct formatting\), so Bold or Italic mean what Word shows. Headings come from heading styles or outline levels; list items from the numbering definitions, with their level, kind and start number. Hyperlinks \(including HYPERLINK fields\), images \(DrawingML and VML\), tables with merged cells, footnotes, endnotes, drop caps, symbol fonts, tracked changes \(insertions kept, deletions dropped\) and field results are handled. Document.Text gives plain text and Document.Markdown gives GitHub Flavored Markdown.
+Read and ReadFile resolve each run's formatting through the document's styles (document defaults, paragraph and character style chains, direct formatting), so Bold or Italic mean what Word shows. Headings come from heading styles or outline levels; list items from the numbering definitions, with their level, kind and start number. Hyperlinks (including HYPERLINK fields), images (DrawingML and VML), tables with merged cells, footnotes, endnotes, drop caps, symbol fonts, tracked changes (insertions kept, deletions dropped) and field results are handled. Document.Text gives plain text and Document.Markdown gives GitHub Flavored Markdown.
 
 ### Writing
 
-Document.Write produces a file that follows the schema's element order, which Word insists on \(LibreOffice, pandoc and python\-docx read it back in the tests\): headings with bookmarks \(so "\#slug" links work\), bulleted and numbered lists, character formatting, colours and highlights, hyperlinks, inline images \(sized from the image when no size is given\), tables with header rows and merged cells, footnotes, endnotes, page breaks, page size and margins. The styles it defines \(Title, Heading1\-9, Quote, SourceCode, ListParagraph and the table and link styles\) can be restyled in Word like any other.
+Document.Write produces a file that follows the schema's element order, which Word insists on (LibreOffice, pandoc and python\-docx read it back in the tests): headings with bookmarks (so "\#slug" links work), bulleted and numbered lists, character formatting, colours and highlights, hyperlinks, inline images (sized from the image when no size is given), tables with header rows and merged cells, footnotes, endnotes, page breaks, page size and margins. The styles it defines (Title, Heading1\-9, Quote, SourceCode, ListParagraph and the table and link styles) can be restyled in Word like any other.
 
 ### Markdown
 
 FromMarkdown builds a Document from Markdown with the doc/markdown parser, so Markdown can be exported to Word; Document.Markdown goes the other way. Converting Markdown to a document and back gives the same Markdown for the constructs both sides share.
 
-Not supported: headers and footers, comments, text boxes, shapes, charts, equations \(their text is skipped\), embedded objects, page layout, the binary .doc format and encrypted files.
+Not supported: headers and footers, comments, text boxes, shapes, charts, equations (their text is skipped), embedded objects, page layout, the binary .doc format and encrypted files.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -104,31 +104,31 @@ Sales rose **12%** this quarter.
 - [Variables](<#variables>)
 - [type Block](<#Block>)
 - [type Document](<#Document>)
-  - [func FromMarkdown\(src \[\]byte, image func\(dest string\) \(data \[\]byte, contentType string, width, height float64, err error\)\) \*Document](<#FromMarkdown>)
-  - [func Read\(r io.ReaderAt, size int64, opt \*Options\) \(\*Document, error\)](<#Read>)
-  - [func ReadFile\(name string, opt \*Options\) \(\*Document, error\)](<#ReadFile>)
-  - [func \(d \*Document\) Add\(blocks ...Block\)](<#Document.Add>)
-  - [func \(d \*Document\) Markdown\(imageURL func\(\*Image\) string\) string](<#Document.Markdown>)
-  - [func \(d \*Document\) Text\(\) string](<#Document.Text>)
-  - [func \(d \*Document\) Write\(w io.Writer\) error](<#Document.Write>)
+  - [func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) \*Document](<#FromMarkdown>)
+  - [func Read(r io.ReaderAt, size int64, opt \*Options) (\*Document, error)](<#Read>)
+  - [func ReadFile(name string, opt \*Options) (\*Document, error)](<#ReadFile>)
+  - [func (d \*Document) Add(blocks ...Block)](<#Document.Add>)
+  - [func (d \*Document) Markdown(imageURL func(\*Image) string) string](<#Document.Markdown>)
+  - [func (d \*Document) Text() string](<#Document.Text>)
+  - [func (d \*Document) Write(w io.Writer) error](<#Document.Write>)
 - [type Image](<#Image>)
 - [type List](<#List>)
 - [type Options](<#Options>)
 - [type PageSize](<#PageSize>)
 - [type Paragraph](<#Paragraph>)
-  - [func Heading\(level int, text string\) \*Paragraph](<#Heading>)
-  - [func ListItem\(level int, ordered bool, runs ...Run\) \*Paragraph](<#ListItem>)
-  - [func Para\(runs ...Run\) \*Paragraph](<#Para>)
-  - [func \(p \*Paragraph\) PlainText\(\) string](<#Paragraph.PlainText>)
+  - [func Heading(level int, text string) \*Paragraph](<#Heading>)
+  - [func ListItem(level int, ordered bool, runs ...Run) \*Paragraph](<#ListItem>)
+  - [func Para(runs ...Run) \*Paragraph](<#Para>)
+  - [func (p \*Paragraph) PlainText() string](<#Paragraph.PlainText>)
 - [type Run](<#Run>)
-  - [func Bold\(s string\) Run](<#Bold>)
-  - [func Code\(s string\) Run](<#Code>)
-  - [func Italic\(s string\) Run](<#Italic>)
-  - [func Link\(text, url string\) Run](<#Link>)
-  - [func Picture\(data \[\]byte, contentType string, width, height float64, alt string\) Run](<#Picture>)
-  - [func Text\(s string\) Run](<#Text>)
+  - [func Bold(s string) Run](<#Bold>)
+  - [func Code(s string) Run](<#Code>)
+  - [func Italic(s string) Run](<#Italic>)
+  - [func Link(text, url string) Run](<#Link>)
+  - [func Picture(data []byte, contentType string, width, height float64, alt string) Run](<#Picture>)
+  - [func Text(s string) Run](<#Text>)
 - [type Table](<#Table>)
-  - [func SimpleTable\(rows \[\]\[\]string, header bool\) \*Table](<#SimpleTable>)
+  - [func SimpleTable(rows [][]string, header bool) \*Table](<#SimpleTable>)
 - [type TableCell](<#TableCell>)
 - [type TableRow](<#TableRow>)
 
@@ -164,7 +164,7 @@ type Block interface {
 <a name="Document"></a>
 ## type Document
 
-Document is a Word document's content: a list of blocks \(paragraphs and tables\), footnotes and properties. Read returns one; build one by hand or with the helper functions \(Heading, Para, Text, ...\) and Write it.
+Document is a Word document's content: a list of blocks (paragraphs and tables), footnotes and properties. Read returns one; build one by hand or with the helper functions (Heading, Para, Text, ...) and Write it.
 
 ```go
 type Document struct {
@@ -193,7 +193,7 @@ type Document struct {
 func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) *Document
 ```
 
-FromMarkdown converts GitHub Flavored Markdown to a document: headings, paragraphs, emphasis, code \(monospaced\), links, lists, quotes \(Quote style\), code blocks, tables, footnotes and thematic breaks \(page breaks are not used; a break becomes an empty paragraph\). Images are loaded with image, which returns the data, content type and size in points for a destination; with nil, or when it fails, the image's alt text is written instead. Raw HTML is dropped.
+FromMarkdown converts GitHub Flavored Markdown to a document: headings, paragraphs, emphasis, code (monospaced), links, lists, quotes (Quote style), code blocks, tables, footnotes and thematic breaks (page breaks are not used; a break becomes an empty paragraph). Images are loaded with image, which returns the data, content type and size in points for a destination; with nil, or when it fails, the image's alt text is written instead. Raw HTML is dropped.
 
 <details><summary>Example</summary>
 <p>
@@ -246,7 +246,7 @@ See the [docs](https://example.com) and `main.go`.[^1]
 func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error)
 ```
 
-Read reads a DOCX \(or DOCM, DOTX\) document: the body's paragraphs and tables with their formatting resolved through the document's styles, lists through its numbering, hyperlinks, images, footnotes and the document properties. Tracked insertions are kept and deletions dropped; fields show their results.
+Read reads a DOCX (or DOCM, DOTX) document: the body's paragraphs and tables with their formatting resolved through the document's styles, lists through its numbering, hyperlinks, images, footnotes and the document properties. Tracked insertions are kept and deletions dropped; fields show their results.
 
 <a name="ReadFile"></a>
 ### func ReadFile
@@ -292,7 +292,7 @@ Eto ochen prostoy[1] text so snoskoy
 </details>
 
 <a name="Document.Add"></a>
-### func \(\*Document\) Add
+### func (\*Document) Add
 
 ```go
 func (d *Document) Add(blocks ...Block)
@@ -301,22 +301,22 @@ func (d *Document) Add(blocks ...Block)
 Add appends blocks to the document.
 
 <a name="Document.Markdown"></a>
-### func \(\*Document\) Markdown
+### func (\*Document) Markdown
 
 ```go
 func (d *Document) Markdown(imageURL func(*Image) string) string
 ```
 
-Markdown converts the document to GitHub Flavored Markdown: headings, lists \(nested, numbered or bulleted\), bold, italic, strikethrough, code, links, images, tables \(cells joined into one line\), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs.
+Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs.
 
 <a name="Document.Text"></a>
-### func \(\*Document\) Text
+### func (\*Document) Text
 
 ```go
 func (d *Document) Text() string
 ```
 
-Text returns the document's text: paragraphs on their own lines, table cells separated by tabs and rows by newlines, and footnotes and endnotes at the end, numbered in order of reference \(\[1\] in the text\). List items, headings and formatting are not marked; see Markdown for that.
+Text returns the document's text: paragraphs on their own lines, table cells separated by tabs and rows by newlines, and footnotes and endnotes at the end, numbered in order of reference ([1] in the text). List items, headings and formatting are not marked; see Markdown for that.
 
 <details><summary>Example</summary>
 <p>
@@ -355,13 +355,13 @@ Milk[1]
 </details>
 
 <a name="Document.Write"></a>
-### func \(\*Document\) Write
+### func (\*Document) Write
 
 ```go
 func (d *Document) Write(w io.Writer) error
 ```
 
-Write writes the document as a DOCX file. Paragraph styles the document uses from this package's set \(Title, Heading1\-9, Quote, SourceCode, ListParagraph\) are defined in the file; other style IDs fall back to Normal in Word. Headings get bookmarks named after their GitHub\-style slugs, so links to "\#slug" work.
+Write writes the document as a DOCX file. Paragraph styles the document uses from this package's set (Title, Heading1\-9, Quote, SourceCode, ListParagraph) are defined in the file; other style IDs fall back to Normal in Word. Headings get bookmarks named after their GitHub\-style slugs, so links to "\#slug" work.
 
 <a name="Image"></a>
 ## type Image
@@ -462,7 +462,7 @@ type Paragraph struct {
 func Heading(level int, text string) *Paragraph
 ```
 
-Heading returns a heading paragraph \(level 1 to 9\).
+Heading returns a heading paragraph (level 1 to 9).
 
 <a name="ListItem"></a>
 ### func ListItem
@@ -483,7 +483,7 @@ func Para(runs ...Run) *Paragraph
 Para returns a paragraph of runs.
 
 <a name="Paragraph.PlainText"></a>
-### func \(\*Paragraph\) PlainText
+### func (\*Paragraph) PlainText
 
 ```go
 func (p *Paragraph) PlainText() string
@@ -572,7 +572,7 @@ Link returns a hyperlink run.
 func Picture(data []byte, contentType string, width, height float64, alt string) Run
 ```
 
-Picture returns an image run; width and height are in points \(see image.DecodeConfig for the pixel size; 72 points is an inch\).
+Picture returns an image run; width and height are in points (see image.DecodeConfig for the pixel size; 72 points is an inch).
 
 <details><summary>Example</summary>
 <p>

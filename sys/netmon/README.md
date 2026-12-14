@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/netmon"
 ```
 
-Package netmon tells a program whether the network is up, whether the connection is metered \(a phone hotspot, a capped plan\), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns.
+Package netmon tells a program whether the network is up, whether the connection is metered (a phone hotspot, a capped plan), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns.
 
 ```
 m, err := netmon.New(ctx)
@@ -70,14 +70,14 @@ func main() {
 ## Index
 
 - [type Connectivity](<#Connectivity>)
-  - [func \(c Connectivity\) String\(\) string](<#Connectivity.String>)
+  - [func (c Connectivity) String() string](<#Connectivity.String>)
 - [type Monitor](<#Monitor>)
-  - [func New\(ctx context.Context\) \(\*Monitor, error\)](<#New>)
-  - [func \(m \*Monitor\) Changes\(\) \<\-chan Status](<#Monitor.Changes>)
-  - [func \(m \*Monitor\) Close\(\) error](<#Monitor.Close>)
-  - [func \(m \*Monitor\) Status\(\) Status](<#Monitor.Status>)
+  - [func New(ctx context.Context) (\*Monitor, error)](<#New>)
+  - [func (m \*Monitor) Changes() \<\-chan Status](<#Monitor.Changes>)
+  - [func (m \*Monitor) Close() error](<#Monitor.Close>)
+  - [func (m \*Monitor) Status() Status](<#Monitor.Status>)
 - [type Status](<#Status>)
-  - [func Check\(ctx context.Context\) \(Status, error\)](<#Check>)
+  - [func Check(ctx context.Context) (Status, error)](<#Check>)
 
 
 <a name="Connectivity"></a>
@@ -109,7 +109,7 @@ const (
 ```
 
 <a name="Connectivity.String"></a>
-### func \(Connectivity\) String
+### func (Connectivity) String
 
 ```go
 func (c Connectivity) String() string
@@ -138,7 +138,7 @@ func New(ctx context.Context) (*Monitor, error)
 New starts watching. ctx bounds only the setup.
 
 <a name="Monitor.Changes"></a>
-### func \(\*Monitor\) Changes
+### func (\*Monitor) Changes
 
 ```go
 func (m *Monitor) Changes() <-chan Status
@@ -147,7 +147,7 @@ func (m *Monitor) Changes() <-chan Status
 Changes delivers each new state. It is closed by Close.
 
 <a name="Monitor.Close"></a>
-### func \(\*Monitor\) Close
+### func (\*Monitor) Close
 
 ```go
 func (m *Monitor) Close() error
@@ -156,7 +156,7 @@ func (m *Monitor) Close() error
 Close stops watching.
 
 <a name="Monitor.Status"></a>
-### func \(\*Monitor\) Status
+### func (\*Monitor) Status
 
 ```go
 func (m *Monitor) Status() Status

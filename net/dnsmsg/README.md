@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/dnsmsg"
 ```
 
-Package dnsmsg builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS\-over\-HTTPS \(RFC 8484\).
+Package dnsmsg builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS\-over\-HTTPS (RFC 8484).
 
 ### Quick start
 
@@ -22,12 +22,12 @@ fmt.Println(m.Addresses("example.com"))
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Query builds a wire\-format question; Parse reads the answer \(from DoH, see net/doh, or any transport\).
+Query builds a wire\-format question; Parse reads the answer (from DoH, see net/doh, or any transport).
 
 ```go
 package main
@@ -69,11 +69,11 @@ example.com 3600 [93.184.215.14]
 ## Index
 
 - [Constants](<#constants>)
-- [func Query\(id uint16, name string, qtype uint16\) \(\[\]byte, error\)](<#Query>)
-- [func QueryEDNS\(id uint16, name string, qtype uint16, udpSize uint16, padBlock int\) \(\[\]byte, error\)](<#QueryEDNS>)
+- [func Query(id uint16, name string, qtype uint16) ([]byte, error)](<#Query>)
+- [func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock int) ([]byte, error)](<#QueryEDNS>)
 - [type Message](<#Message>)
-  - [func Parse\(b \[\]byte\) \(\*Message, error\)](<#Parse>)
-  - [func \(m \*Message\) Addresses\(name string\) \[\]net.IP](<#Message.Addresses>)
+  - [func Parse(b []byte) (\*Message, error)](<#Parse>)
+  - [func (m \*Message) Addresses(name string) []net.IP](<#Message.Addresses>)
 - [type RR](<#RR>)
 - [type SVCB](<#SVCB>)
 
@@ -138,7 +138,7 @@ Query builds a recursive query for name and qtype.
 func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock int) ([]byte, error)
 ```
 
-QueryEDNS builds a recursive query with an EDNS\(0\) OPT record advertising udpSize, padded \(RFC 7830\) to a multiple of padBlock bytes when padBlock \> 0. RFC 8467 recommends 128 for queries over encrypted transports such as DNS\-over\-HTTPS.
+QueryEDNS builds a recursive query with an EDNS(0) OPT record advertising udpSize, padded (RFC 7830) to a multiple of padBlock bytes when padBlock \> 0. RFC 8467 recommends 128 for queries over encrypted transports such as DNS\-over\-HTTPS.
 
 <details><summary>Example</summary>
 <p>
@@ -203,7 +203,7 @@ func Parse(b []byte) (*Message, error)
 Parse decodes a DNS message.
 
 <a name="Message.Addresses"></a>
-### func \(\*Message\) Addresses
+### func (\*Message) Addresses
 
 ```go
 func (m *Message) Addresses(name string) []net.IP
@@ -233,7 +233,7 @@ type RR struct {
 <a name="SVCB"></a>
 ## type SVCB
 
-SVCB is the data of an SVCB or HTTPS record \(RFC 9460\).
+SVCB is the data of an SVCB or HTTPS record (RFC 9460).
 
 ```go
 type SVCB struct {

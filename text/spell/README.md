@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/text/spell"
 ```
 
-Package spell is a spell checker that reads Hunspell dictionaries, the .aff/.dic pairs used by LibreOffice, Firefox, Chromium and most Linux desktops \(package hunspell\-en and friends install them under /usr/share/hunspell\).
+Package spell is a spell checker that reads Hunspell dictionaries, the .aff/.dic pairs used by LibreOffice, Firefox, Chromium and most Linux desktops (package hunspell\-en and friends install them under /usr/share/hunspell).
 
-It is a port of Hunspell 1.7: affix rules with two\-level stripping and continuation classes, circumfixes, compounding \(COMPOUNDFLAG, COMPOUNDRULE, CHECKCOMPOUND\* and the rest\), BREAK, ICONV/OCONV, IGNORE, German sharp s, Turkic dotted i, complex prefixes, flag aliases and all four flag formats, in UTF\-8 and the 8\-bit encodings Hunspell knows. Suggestions follow Hunspell step by step: REP and MAP tables, keyboard neighbours, the edit generators driven by TRY, word splitting, n\-gram and PHONE \(phonetic\) scoring. Results match Hunspell's for its test suite and for sampled words of real English, German, French and Russian dictionaries.
+It is a port of Hunspell 1.7: affix rules with two\-level stripping and continuation classes, circumfixes, compounding (COMPOUNDFLAG, COMPOUNDRULE, CHECKCOMPOUND\* and the rest), BREAK, ICONV/OCONV, IGNORE, German sharp s, Turkic dotted i, complex prefixes, flag aliases and all four flag formats, in UTF\-8 and the 8\-bit encodings Hunspell knows. Suggestions follow Hunspell step by step: REP and MAP tables, keyboard neighbours, the edit generators driven by TRY, word splitting, n\-gram and PHONE (phonetic) scoring. Results match Hunspell's for its test suite and for sampled words of real English, German, French and Russian dictionaries.
 
 The API takes and returns UTF\-8 whatever the dictionary encoding:
 
@@ -20,13 +20,13 @@ d.Suggest("recieve")      // [receive relieve reverie]
 d.Misspellings(paragraph) // words with byte offsets, for underlining
 ```
 
-Find and Languages locate installed dictionaries \(see SearchPath\); Open and Load read them from files or memory. Add, AddWithAffix and Remove change the word list at run time, for a personal dictionary.
+Find and Languages locate installed dictionaries (see SearchPath); Open and Load read them from files or memory. Add, AddWithAffix and Remove change the word list at run time, for a personal dictionary.
 
-Hunspell bounds the time a check or suggestion may take; this package bounds the work instead, so results do not depend on the machine. Morphological analysis and generation \(Hunspell's analyze, stem and generate\) are not implemented.
+Hunspell bounds the time a check or suggestion may take; this package bounds the work instead, so results do not depend on the machine. Morphological analysis and generation (Hunspell's analyze, stem and generate) are not implemented.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -66,25 +66,25 @@ true false
 ## Index
 
 - [Variables](<#variables>)
-- [func Find\(lang string\) \(affPath, dicPath string, err error\)](<#Find>)
-- [func FindIn\(lang string, dirs ...string\) \(affPath, dicPath string, err error\)](<#FindIn>)
-- [func Languages\(\) \[\]string](<#Languages>)
-- [func SearchPath\(\) \[\]string](<#SearchPath>)
+- [func Find(lang string) (affPath, dicPath string, err error)](<#Find>)
+- [func FindIn(lang string, dirs ...string) (affPath, dicPath string, err error)](<#FindIn>)
+- [func Languages() []string](<#Languages>)
+- [func SearchPath() []string](<#SearchPath>)
 - [type Dictionary](<#Dictionary>)
-  - [func Load\(aff, dic \[\]byte\) \(\*Dictionary, error\)](<#Load>)
-  - [func Open\(affPath, dicPath string\) \(\*Dictionary, error\)](<#Open>)
-  - [func OpenLang\(lang string\) \(\*Dictionary, error\)](<#OpenLang>)
-  - [func \(d \*Dictionary\) Add\(word string\) bool](<#Dictionary.Add>)
-  - [func \(d \*Dictionary\) AddWithAffix\(word, example string\) bool](<#Dictionary.AddWithAffix>)
-  - [func \(d \*Dictionary\) Check\(word string\) bool](<#Dictionary.Check>)
-  - [func \(d \*Dictionary\) Encoding\(\) string](<#Dictionary.Encoding>)
-  - [func \(d \*Dictionary\) Language\(\) string](<#Dictionary.Language>)
-  - [func \(d \*Dictionary\) Misspellings\(text string\) \[\]Misspelling](<#Dictionary.Misspellings>)
-  - [func \(d \*Dictionary\) Remove\(word string\) bool](<#Dictionary.Remove>)
-  - [func \(d \*Dictionary\) Suggest\(word string\) \[\]string](<#Dictionary.Suggest>)
-  - [func \(d \*Dictionary\) Warnings\(\) \[\]string](<#Dictionary.Warnings>)
-  - [func \(d \*Dictionary\) WordChars\(\) string](<#Dictionary.WordChars>)
-  - [func \(d \*Dictionary\) Words\(text string, yield func\(word string, start int\) bool\)](<#Dictionary.Words>)
+  - [func Load(aff, dic []byte) (\*Dictionary, error)](<#Load>)
+  - [func Open(affPath, dicPath string) (\*Dictionary, error)](<#Open>)
+  - [func OpenLang(lang string) (\*Dictionary, error)](<#OpenLang>)
+  - [func (d \*Dictionary) Add(word string) bool](<#Dictionary.Add>)
+  - [func (d \*Dictionary) AddWithAffix(word, example string) bool](<#Dictionary.AddWithAffix>)
+  - [func (d \*Dictionary) Check(word string) bool](<#Dictionary.Check>)
+  - [func (d \*Dictionary) Encoding() string](<#Dictionary.Encoding>)
+  - [func (d \*Dictionary) Language() string](<#Dictionary.Language>)
+  - [func (d \*Dictionary) Misspellings(text string) []Misspelling](<#Dictionary.Misspellings>)
+  - [func (d \*Dictionary) Remove(word string) bool](<#Dictionary.Remove>)
+  - [func (d \*Dictionary) Suggest(word string) []string](<#Dictionary.Suggest>)
+  - [func (d \*Dictionary) Warnings() []string](<#Dictionary.Warnings>)
+  - [func (d \*Dictionary) WordChars() string](<#Dictionary.WordChars>)
+  - [func (d \*Dictionary) Words(text string, yield func(word string, start int) bool)](<#Dictionary.Words>)
 - [type Misspelling](<#Misspelling>)
 
 
@@ -109,7 +109,7 @@ var ErrNotFound = errors.New("spell: dictionary not found")
 func Find(lang string) (affPath, dicPath string, err error)
 ```
 
-Find looks for the dictionary of a language \("en\_US"; "en\-US" works too\) in SearchPath and returns its file paths.
+Find looks for the dictionary of a language ("en\_US"; "en\-US" works too) in SearchPath and returns its file paths.
 
 <a name="FindIn"></a>
 ## func FindIn
@@ -127,7 +127,7 @@ FindIn is Find over the given directories only, for dictionaries an application 
 func Languages() []string
 ```
 
-Languages lists the dictionaries installed in SearchPath, by name \("en\_US"\), without duplicates.
+Languages lists the dictionaries installed in SearchPath, by name ("en\_US"), without duplicates.
 
 <a name="SearchPath"></a>
 ## func SearchPath
@@ -136,7 +136,7 @@ Languages lists the dictionaries installed in SearchPath, by name \("en\_US"\), 
 func SearchPath() []string
 ```
 
-SearchPath returns the directories Find searches, in order: the entries of $DICPATH, the per\-user Hunspell folder \($XDG\_DATA\_HOME/hunspell\) and \~/Library/Spelling on macOS, then the system folders of Linux distributions, Homebrew and macOS \(/Library/Spelling\). Use FindIn or Open for other locations.
+SearchPath returns the directories Find searches, in order: the entries of \$DICPATH, the per\-user Hunspell folder (\$XDG\_DATA\_HOME/hunspell) and \~/Library/Spelling on macOS, then the system folders of Linux distributions, Homebrew and macOS (/Library/Spelling). Use FindIn or Open for other locations.
 
 <a name="Dictionary"></a>
 ## type Dictionary
@@ -204,13 +204,13 @@ func main() {
 </details>
 
 <a name="Dictionary.Add"></a>
-### func \(\*Dictionary\) Add
+### func (\*Dictionary) Add
 
 ```go
 func (d *Dictionary) Add(word string) bool
 ```
 
-Add adds a word to the dictionary at run time \(a personal word list\). It also lifts a forbidden mark from the word. It reports false if the word cannot be written in the dictionary's encoding.
+Add adds a word to the dictionary at run time (a personal word list). It also lifts a forbidden mark from the word. It reports false if the word cannot be written in the dictionary's encoding.
 
 <details><summary>Example</summary>
 <p>
@@ -255,43 +255,43 @@ false
 </details>
 
 <a name="Dictionary.AddWithAffix"></a>
-### func \(\*Dictionary\) AddWithAffix
+### func (\*Dictionary) AddWithAffix
 
 ```go
 func (d *Dictionary) AddWithAffix(word, example string) bool
 ```
 
-AddWithAffix adds a word that takes the same affixes as example, a word already in the dictionary: AddWithAffix\("Kodak", "Ford"\) also accepts "Kodak's" in English. It reports false if example is not in the dictionary or has no affix flags, or the word cannot be encoded.
+AddWithAffix adds a word that takes the same affixes as example, a word already in the dictionary: AddWithAffix("Kodak", "Ford") also accepts "Kodak's" in English. It reports false if example is not in the dictionary or has no affix flags, or the word cannot be encoded.
 
 <a name="Dictionary.Check"></a>
-### func \(\*Dictionary\) Check
+### func (\*Dictionary) Check
 
 ```go
 func (d *Dictionary) Check(word string) bool
 ```
 
-Check reports whether word is spelled correctly. Surrounding punctuation is not removed \(see Misspellings for running text\), but trailing periods of abbreviations are handled.
+Check reports whether word is spelled correctly. Surrounding punctuation is not removed (see Misspellings for running text), but trailing periods of abbreviations are handled.
 
 <a name="Dictionary.Encoding"></a>
-### func \(\*Dictionary\) Encoding
+### func (\*Dictionary) Encoding
 
 ```go
 func (d *Dictionary) Encoding() string
 ```
 
-Encoding returns the character encoding of the dictionary files \(SET\), such as "UTF\-8" or "ISO8859\-1". The API always takes and returns UTF\-8.
+Encoding returns the character encoding of the dictionary files (SET), such as "UTF\-8" or "ISO8859\-1". The API always takes and returns UTF\-8.
 
 <a name="Dictionary.Language"></a>
-### func \(\*Dictionary\) Language
+### func (\*Dictionary) Language
 
 ```go
 func (d *Dictionary) Language() string
 ```
 
-Language returns the language code of the affix file \(LANG\), if any.
+Language returns the language code of the affix file (LANG), if any.
 
 <a name="Dictionary.Misspellings"></a>
-### func \(\*Dictionary\) Misspellings
+### func (\*Dictionary) Misspellings
 
 ```go
 func (d *Dictionary) Misspellings(text string) []Misspelling
@@ -337,7 +337,7 @@ func main() {
 </details>
 
 <a name="Dictionary.Remove"></a>
-### func \(\*Dictionary\) Remove
+### func (\*Dictionary) Remove
 
 ```go
 func (d *Dictionary) Remove(word string) bool
@@ -346,7 +346,7 @@ func (d *Dictionary) Remove(word string) bool
 Remove marks a word as misspelled from now on, including a form that was only accepted through affix rules. It reports false, changing nothing, if the word is empty or cannot be written in the dictionary's encoding.
 
 <a name="Dictionary.Suggest"></a>
-### func \(\*Dictionary\) Suggest
+### func (\*Dictionary) Suggest
 
 ```go
 func (d *Dictionary) Suggest(word string) []string
@@ -355,7 +355,7 @@ func (d *Dictionary) Suggest(word string) []string
 Suggest returns up to 15 corrections for a misspelled word, best first.
 
 <a name="Dictionary.Warnings"></a>
-### func \(\*Dictionary\) Warnings
+### func (\*Dictionary) Warnings
 
 ```go
 func (d *Dictionary) Warnings() []string
@@ -364,22 +364,22 @@ func (d *Dictionary) Warnings() []string
 Warnings returns problems found while loading, such as malformed affix lines that were skipped.
 
 <a name="Dictionary.WordChars"></a>
-### func \(\*Dictionary\) WordChars
+### func (\*Dictionary) WordChars
 
 ```go
 func (d *Dictionary) WordChars() string
 ```
 
-WordChars returns the extra characters the dictionary treats as part of words \(WORDCHARS\), in UTF\-8.
+WordChars returns the extra characters the dictionary treats as part of words (WORDCHARS), in UTF\-8.
 
 <a name="Dictionary.Words"></a>
-### func \(\*Dictionary\) Words
+### func (\*Dictionary) Words
 
 ```go
 func (d *Dictionary) Words(text string, yield func(word string, start int) bool)
 ```
 
-Words splits text into the words a spell checker looks at and calls yield with each word and its byte offset, stopping if yield returns false. A word is a run of letters, marks, digits and the dictionary's WORDCHARS; apostrophes \(' and U\+2019\) and periods join letters inside a word \("don't", "e.g"\).
+Words splits text into the words a spell checker looks at and calls yield with each word and its byte offset, stopping if yield returns false. A word is a run of letters, marks, digits and the dictionary's WORDCHARS; apostrophes (' and U\+2019) and periods join letters inside a word ("don't", "e.g").
 
 <a name="Misspelling"></a>
 ## type Misspelling

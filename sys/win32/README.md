@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/sys/win32"
 
 Package win32 calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs.
 
-Functions keep their Win32 names and argument order, take typed handles \(HWND, HDC, ...\) and structures with the Win32 layout, and return a syscall.Errno from GetLastError as their error where the API reports one. Strings are Go strings; the wrappers convert to and from UTF\-16.
+Functions keep their Win32 names and argument order, take typed handles (HWND, HDC, ...) and structures with the Win32 layout, and return a syscall.Errno from GetLastError as their error where the API reports one. Strings are Go strings; the wrappers convert to and from UTF\-16.
 
 ```
 hinst := win32.GetModuleHandle()
@@ -26,11 +26,11 @@ hwnd, err := win32.CreateWindowEx(0, "demo", "Hello", win32.WS_OVERLAPPEDWINDOW|
 
 ### Loading
 
-DLLs are loaded on first use with LoadLibraryExW and LOAD\_LIBRARY\_SEARCH\_SYSTEM32, so a DLL planted next to the program is never picked up. A function missing from the running Windows version \(GetDpiForWindow before Windows 10 1607\) makes its wrapper return ErrProcNotFound instead of panicking; Proc.Find reports it ahead of time.
+DLLs are loaded on first use with LoadLibraryExW and LOAD\_LIBRARY\_SEARCH\_SYSTEM32, so a DLL planted next to the program is never picked up. A function missing from the running Windows version (GetDpiForWindow before Windows 10 1607) makes its wrapper return ErrProcNotFound instead of panicking; Proc.Find reports it ahead of time.
 
 ### Callbacks
 
-NewWndProc turns a Go function into a window procedure with syscall.NewCallback. Windows calls it on the thread that created the window, inside DispatchMessage or another call into user32, so a program that owns windows locks its goroutine to the OS thread \(runtime.LockOSThread\) for as long as they exist. Callbacks are never freed \(a limit of syscall.NewCallback, which allows about 2000\), so create one per window class, not per window.
+NewWndProc turns a Go function into a window procedure with syscall.NewCallback. Windows calls it on the thread that created the window, inside DispatchMessage or another call into user32, so a program that owns windows locks its goroutine to the OS thread (runtime.LockOSThread) for as long as they exist. Callbacks are never freed (a limit of syscall.NewCallback, which allows about 2000), so create one per window class, not per window.
 
 ### Types and constants
 
@@ -98,14 +98,14 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func FromLParam\[T any\]\(lp uintptr\) \*T](<#FromLParam>)
-- [func HIWORD\(v uintptr\) uint16](<#HIWORD>)
-- [func LOWORD\(v uintptr\) uint16](<#LOWORD>)
-- [func MakeIntResource\(id uint16\) uintptr](<#MakeIntResource>)
-- [func RGB\(r, g, b byte\) uint32](<#RGB>)
-- [func WheelDelta\(wp uintptr\) int16](<#WheelDelta>)
-- [func XLParam\(lp uintptr\) int32](<#XLParam>)
-- [func YLParam\(lp uintptr\) int32](<#YLParam>)
+- [func FromLParam[T any](lp uintptr) \*T](<#FromLParam>)
+- [func HIWORD(v uintptr) uint16](<#HIWORD>)
+- [func LOWORD(v uintptr) uint16](<#LOWORD>)
+- [func MakeIntResource(id uint16) uintptr](<#MakeIntResource>)
+- [func RGB(r, g, b byte) uint32](<#RGB>)
+- [func WheelDelta(wp uintptr) int16](<#WheelDelta>)
+- [func XLParam(lp uintptr) int32](<#XLParam>)
+- [func YLParam(lp uintptr) int32](<#YLParam>)
 - [type BitmapInfo](<#BitmapInfo>)
 - [type BitmapInfoHeader](<#BitmapInfoHeader>)
 - [type BlendFunction](<#BlendFunction>)
@@ -124,8 +124,8 @@ func main() {
 - [type HMENU](<#HMENU>)
 - [type HMONITOR](<#HMONITOR>)
 - [type HRESULT](<#HRESULT>)
-  - [func \(h HRESULT\) Error\(\) string](<#HRESULT.Error>)
-  - [func \(h HRESULT\) Failed\(\) bool](<#HRESULT.Failed>)
+  - [func (h HRESULT) Error() string](<#HRESULT.Error>)
+  - [func (h HRESULT) Failed() bool](<#HRESULT.Failed>)
 - [type HWND](<#HWND>)
 - [type Handle](<#Handle>)
 - [type MinMaxInfo](<#MinMaxInfo>)
@@ -135,8 +135,8 @@ func main() {
 - [type PaintStruct](<#PaintStruct>)
 - [type Point](<#Point>)
 - [type Rect](<#Rect>)
-  - [func \(r Rect\) Height\(\) int32](<#Rect.Height>)
-  - [func \(r Rect\) Width\(\) int32](<#Rect.Width>)
+  - [func (r Rect) Height() int32](<#Rect.Height>)
+  - [func (r Rect) Width() int32](<#Rect.Width>)
 - [type Size](<#Size>)
 - [type TrackMouseEvent](<#TrackMouseEvent>)
 - [type WindowPlacement](<#WindowPlacement>)
@@ -145,7 +145,7 @@ func main() {
 
 ## Constants
 
-<a name="WM_NULL"></a>Window messages \(WM\_\*\).
+<a name="WM_NULL"></a>Window messages (WM\_\*).
 
 ```go
 const (
@@ -222,7 +222,7 @@ const (
 )
 ```
 
-<a name="WS_OVERLAPPED"></a>Window styles \(WS\_\*\).
+<a name="WS_OVERLAPPED"></a>Window styles (WS\_\*).
 
 ```go
 const (
@@ -248,7 +248,7 @@ const (
 )
 ```
 
-<a name="WS_EX_TOPMOST"></a>Extended window styles \(WS\_EX\_\*\).
+<a name="WS_EX_TOPMOST"></a>Extended window styles (WS\_EX\_\*).
 
 ```go
 const (
@@ -263,7 +263,7 @@ const (
 )
 ```
 
-<a name="CS_VREDRAW"></a>Class styles \(CS\_\*\).
+<a name="CS_VREDRAW"></a>Class styles (CS\_\*).
 
 ```go
 const (
@@ -299,7 +299,7 @@ const (
 )
 ```
 
-<a name="SW_HIDE"></a>ShowWindow commands \(SW\_\*\).
+<a name="SW_HIDE"></a>ShowWindow commands (SW\_\*).
 
 ```go
 const (
@@ -412,7 +412,7 @@ const (
 )
 ```
 
-<a name="IDC_ARROW"></a>System cursors \(IDC\_\*\), for LoadCursor with a zero instance.
+<a name="IDC_ARROW"></a>System cursors (IDC\_\*), for LoadCursor with a zero instance.
 
 ```go
 const (
@@ -434,7 +434,7 @@ const (
 )
 ```
 
-<a name="VK_LBUTTON"></a>Virtual key codes \(VK\_\*\). Letters and digits are their ASCII codes.
+<a name="VK_LBUTTON"></a>Virtual key codes (VK\_\*). Letters and digits are their ASCII codes.
 
 ```go
 const (
@@ -523,7 +523,7 @@ const (
 )
 ```
 
-<a name="MK_LBUTTON"></a>Mouse message wParam key flags \(MK\_\*\) and XBUTTON values.
+<a name="MK_LBUTTON"></a>Mouse message wParam key flags (MK\_\*) and XBUTTON values.
 
 ```go
 const (
@@ -553,7 +553,7 @@ const (
 )
 ```
 
-<a name="DPI_AWARENESS_CONTEXT_UNAWARE"></a>DPI awareness contexts \(DPI\_AWARENESS\_CONTEXT pseudo\-handles\).
+<a name="DPI_AWARENESS_CONTEXT_UNAWARE"></a>DPI awareness contexts (DPI\_AWARENESS\_CONTEXT pseudo\-handles).
 
 ```go
 const (
@@ -640,7 +640,7 @@ const (
 )
 ```
 
-<a name="OFN_READONLY"></a>OPENFILENAME flags \(OFN\_\*\).
+<a name="OFN_READONLY"></a>OPENFILENAME flags (OFN\_\*).
 
 ```go
 const (
@@ -660,7 +660,7 @@ const (
 )
 ```
 
-<a name="BIF_RETURNONLYFSDIRS"></a>SHBrowseForFolder flags \(BIF\_\*\).
+<a name="BIF_RETURNONLYFSDIRS"></a>SHBrowseForFolder flags (BIF\_\*).
 
 ```go
 const (
@@ -694,7 +694,7 @@ const (
 func FromLParam[T any](lp uintptr) *T
 ```
 
-FromLParam reads a message's lParam as a pointer to T, for messages whose lParam points at a structure Windows owns \(WM\_GETMINMAXINFO's MinMaxInfo, WM\_DPICHANGED's Rect\). It is valid only while the message is being handled.
+FromLParam reads a message's lParam as a pointer to T, for messages whose lParam points at a structure Windows owns (WM\_GETMINMAXINFO's MinMaxInfo, WM\_DPICHANGED's Rect). It is valid only while the message is being handled.
 
 <a name="HIWORD"></a>
 ## func HIWORD
@@ -721,7 +721,7 @@ LOWORD returns the low 16 bits of v.
 func MakeIntResource(id uint16) uintptr
 ```
 
-MakeIntResource returns the pseudo\-pointer MAKEINTRESOURCE\(id\), as LoadCursor takes for system cursors.
+MakeIntResource returns the pseudo\-pointer MAKEINTRESOURCE(id), as LoadCursor takes for system cursors.
 
 <a name="RGB"></a>
 ## func RGB
@@ -739,7 +739,7 @@ RGB returns a COLORREF.
 func WheelDelta(wp uintptr) int16
 ```
 
-WheelDelta returns the signed wheel rotation in a WM\_MOUSEWHEEL or WM\_MOUSEHWHEEL wParam \(GET\_WHEEL\_DELTA\_WPARAM\); 120 is one notch.
+WheelDelta returns the signed wheel rotation in a WM\_MOUSEWHEEL or WM\_MOUSEHWHEEL wParam (GET\_WHEEL\_DELTA\_WPARAM); 120 is one notch.
 
 <a name="XLParam"></a>
 ## func XLParam
@@ -748,7 +748,7 @@ WheelDelta returns the signed wheel rotation in a WM\_MOUSEWHEEL or WM\_MOUSEHWH
 func XLParam(lp uintptr) int32
 ```
 
-XLParam returns the signed x coordinate packed in a mouse message's lParam \(GET\_X\_LPARAM\).
+XLParam returns the signed x coordinate packed in a mouse message's lParam (GET\_X\_LPARAM).
 
 <a name="YLParam"></a>
 ## func YLParam
@@ -757,7 +757,7 @@ XLParam returns the signed x coordinate packed in a mouse message's lParam \(GET
 func YLParam(lp uintptr) int32
 ```
 
-YLParam returns the signed y coordinate packed in a mouse message's lParam \(GET\_Y\_LPARAM\).
+YLParam returns the signed y coordinate packed in a mouse message's lParam (GET\_Y\_LPARAM).
 
 <a name="BitmapInfo"></a>
 ## type BitmapInfo
@@ -809,7 +809,7 @@ type BlendFunction struct {
 <a name="BrowseInfo"></a>
 ## type BrowseInfo
 
-BrowseInfo is BROWSEINFOW \(SHBrowseForFolder\).
+BrowseInfo is BROWSEINFOW (SHBrowseForFolder).
 
 ```go
 type BrowseInfo struct {
@@ -827,7 +827,7 @@ type BrowseInfo struct {
 <a name="CandidateForm"></a>
 ## type CandidateForm
 
-CandidateForm is CANDIDATEFORM \(ImmSetCandidateWindow\).
+CandidateForm is CANDIDATEFORM (ImmSetCandidateWindow).
 
 ```go
 type CandidateForm struct {
@@ -841,7 +841,7 @@ type CandidateForm struct {
 <a name="CompositionForm"></a>
 ## type CompositionForm
 
-CompositionForm is COMPOSITIONFORM \(ImmSetCompositionWindow\).
+CompositionForm is COMPOSITIONFORM (ImmSetCompositionWindow).
 
 ```go
 type CompositionForm struct {
@@ -973,7 +973,7 @@ type HRESULT int32
 ```
 
 <a name="HRESULT.Error"></a>
-### func \(HRESULT\) Error
+### func (HRESULT) Error
 
 ```go
 func (h HRESULT) Error() string
@@ -982,7 +982,7 @@ func (h HRESULT) Error() string
 Error returns the code in hexadecimal, as Windows documents them.
 
 <a name="HRESULT.Failed"></a>
-### func \(HRESULT\) Failed
+### func (HRESULT) Failed
 
 ```go
 func (h HRESULT) Failed() bool
@@ -1121,7 +1121,7 @@ type Rect struct{ Left, Top, Right, Bottom int32 }
 ```
 
 <a name="Rect.Height"></a>
-### func \(Rect\) Height
+### func (Rect) Height
 
 ```go
 func (r Rect) Height() int32
@@ -1130,7 +1130,7 @@ func (r Rect) Height() int32
 Height returns Bottom\-Top.
 
 <a name="Rect.Width"></a>
-### func \(Rect\) Width
+### func (Rect) Width
 
 ```go
 func (r Rect) Width() int32

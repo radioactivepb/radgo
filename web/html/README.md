@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/web/html"
 ```
 
-Package html parses HTML the way browsers do. It implements the WHATWG HTML Standard's parsing section: encoding sniffing \(13.2.3\), the tokenizer \(13.2.5\), tree construction with every insertion mode, foreign content \(SVG and MathML\), template contents and the fragment parsing algorithm \(13.2.6\), and the serialization algorithm \(13.3\).
+Package html parses HTML the way browsers do. It implements the WHATWG HTML Standard's parsing section: encoding sniffing (13.2.3), the tokenizer (13.2.5), tree construction with every insertion mode, foreign content (SVG and MathML), template contents and the fragment parsing algorithm (13.2.6), and the serialization algorithm (13.3).
 
-It tracks the living standard as of late 2026, including processing instructions \(\<?target data?\>\) and the select element's relaxed content model \(\<button\>, \<selectedcontent\> and arbitrary markup inside \<select\>\).
+It tracks the living standard as of late 2026, including processing instructions (\<?target data?\>) and the select element's relaxed content model (\<button\>, \<selectedcontent\> and arbitrary markup inside \<select\>).
 
-Conformance: the tokenizer passes all 7,042 html5lib\-tests tokenizer cases \(lone surrogates excepted, which Go strings cannot hold\) and the tree builder passes all 1,967 tree\-construction cases that web\-platform\-tests maintains, except the scripted\_\*.dat files that need a JavaScript engine. Parse errors are not reported.
+Conformance: the tokenizer passes all 7,042 html5lib\-tests tokenizer cases (lone surrogates excepted, which Go strings cannot hold) and the tree builder passes all 1,967 tree\-construction cases that web\-platform\-tests maintains, except the scripted\_\*.dat files that need a JavaScript engine. Parse errors are not reported.
 
 ### Parsing
 
@@ -21,65 +21,65 @@ doc, err := html.Parse(resp.Body)
 doc := html.ParseString("<p>Hello <b>world")
 ```
 
-A Parser carries options \(scripting, a transport\-layer charset, iframe srcdoc\). ParseFragment parses markup as the children of a context element, as innerHTML does.
+A Parser carries options (scripting, a transport\-layer charset, iframe srcdoc). ParseFragment parses markup as the children of a context element, as innerHTML does.
 
 ### The tree
 
-The result is a tree of \*Node values linked through Parent, FirstChild, LastChild, PrevSibling and NextSibling. Elements have Data \(the local name\), Namespace \(HTMLNS, SVGNS or MathMLNS\) and Attr. A template's children are in its Content fragment. The tree is plain data: walk it \(Node.Descendants, the Node.All iterator, or Node.Find for the first match\), edit it, and serialize it again with Render, OuterHTML or InnerHTML. Walking, Text, Clone and serialization do not recurse, so they work on trees of any depth.
+The result is a tree of \*Node values linked through Parent, FirstChild, LastChild, PrevSibling and NextSibling. Elements have Data (the local name), Namespace (HTMLNS, SVGNS or MathMLNS) and Attr. A template's children are in its Content fragment. The tree is plain data: walk it (Node.Descendants, the Node.All iterator, or Node.Find for the first match), edit it, and serialize it again with Render, OuterHTML or InnerHTML. Walking, Text, Clone and serialization do not recurse, so they work on trees of any depth.
 
 This package does not implement the DOM API, CSS selectors or scripts; it is the parsing layer for those. web/css matches selectors against these nodes.
 
 ### Not implemented
 
-Declarative shadow roots \(\<template shadowrootmode\>\), template content patching \(\<template for\>\), the parser sanitizer configuration, and document.write. A template with shadowrootmode is parsed as an ordinary template, which is what browsers do when declarative shadow roots are not allowed.
+Declarative shadow roots (\<template shadowrootmode\>), template content patching (\<template for\>), the parser sanitizer configuration, and document.write. A template with shadowrootmode is parsed as an ordinary template, which is what browsers do when declarative shadow roots are not allowed.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(b \[\]byte, transport string\) \(string, \*textenc.Encoding\)](<#Decode>)
-- [func InnerHTML\(n \*Node\) string](<#InnerHTML>)
-- [func OuterHTML\(n \*Node\) string](<#OuterHTML>)
-- [func Prescan\(b \[\]byte\) \*textenc.Encoding](<#Prescan>)
-- [func Render\(w io.Writer, n \*Node\) error](<#Render>)
+- [func Decode(b []byte, transport string) (string, \*textenc.Encoding)](<#Decode>)
+- [func InnerHTML(n \*Node) string](<#InnerHTML>)
+- [func OuterHTML(n \*Node) string](<#OuterHTML>)
+- [func Prescan(b []byte) \*textenc.Encoding](<#Prescan>)
+- [func Render(w io.Writer, n \*Node) error](<#Render>)
 - [type Attribute](<#Attribute>)
 - [type Node](<#Node>)
-  - [func Parse\(r io.Reader\) \(\*Node, error\)](<#Parse>)
-  - [func ParseFragment\(s string, context \*Node\) \[\]\*Node](<#ParseFragment>)
-  - [func ParseString\(s string\) \*Node](<#ParseString>)
-  - [func \(n \*Node\) All\(\) iter.Seq\[\*Node\]](<#Node.All>)
-  - [func \(n \*Node\) AppendChild\(c \*Node\)](<#Node.AppendChild>)
-  - [func \(n \*Node\) Attrib\(name string\) \(string, bool\)](<#Node.Attrib>)
-  - [func \(n \*Node\) Clone\(deep bool\) \*Node](<#Node.Clone>)
-  - [func \(n \*Node\) Descendants\(fn func\(\*Node\) bool\)](<#Node.Descendants>)
-  - [func \(n \*Node\) Find\(match func\(\*Node\) bool\) \*Node](<#Node.Find>)
-  - [func \(n \*Node\) InsertBefore\(c, ref \*Node\)](<#Node.InsertBefore>)
-  - [func \(n \*Node\) IsHTML\(names ...string\) bool](<#Node.IsHTML>)
-  - [func \(n \*Node\) Remove\(\)](<#Node.Remove>)
-  - [func \(n \*Node\) RemoveChild\(c \*Node\)](<#Node.RemoveChild>)
-  - [func \(n \*Node\) SetAttrib\(name, val string\)](<#Node.SetAttrib>)
-  - [func \(n \*Node\) Text\(\) string](<#Node.Text>)
+  - [func Parse(r io.Reader) (\*Node, error)](<#Parse>)
+  - [func ParseFragment(s string, context \*Node) []\*Node](<#ParseFragment>)
+  - [func ParseString(s string) \*Node](<#ParseString>)
+  - [func (n \*Node) All() iter.Seq[\*Node]](<#Node.All>)
+  - [func (n \*Node) AppendChild(c \*Node)](<#Node.AppendChild>)
+  - [func (n \*Node) Attrib(name string) (string, bool)](<#Node.Attrib>)
+  - [func (n \*Node) Clone(deep bool) \*Node](<#Node.Clone>)
+  - [func (n \*Node) Descendants(fn func(\*Node) bool)](<#Node.Descendants>)
+  - [func (n \*Node) Find(match func(\*Node) bool) \*Node](<#Node.Find>)
+  - [func (n \*Node) InsertBefore(c, ref \*Node)](<#Node.InsertBefore>)
+  - [func (n \*Node) IsHTML(names ...string) bool](<#Node.IsHTML>)
+  - [func (n \*Node) Remove()](<#Node.Remove>)
+  - [func (n \*Node) RemoveChild(c \*Node)](<#Node.RemoveChild>)
+  - [func (n \*Node) SetAttrib(name, val string)](<#Node.SetAttrib>)
+  - [func (n \*Node) Text() string](<#Node.Text>)
 - [type NodeType](<#NodeType>)
 - [type Parser](<#Parser>)
-  - [func \(o \*Parser\) DecodeAndParse\(b \[\]byte\) \(\*Node, \*textenc.Encoding\)](<#Parser.DecodeAndParse>)
-  - [func \(o \*Parser\) Parse\(r io.Reader\) \(\*Node, error\)](<#Parser.Parse>)
-  - [func \(o \*Parser\) ParseFragment\(s string, context \*Node\) \[\]\*Node](<#Parser.ParseFragment>)
-  - [func \(o \*Parser\) ParseString\(s string\) \*Node](<#Parser.ParseString>)
+  - [func (o \*Parser) DecodeAndParse(b []byte) (\*Node, \*textenc.Encoding)](<#Parser.DecodeAndParse>)
+  - [func (o \*Parser) Parse(r io.Reader) (\*Node, error)](<#Parser.Parse>)
+  - [func (o \*Parser) ParseFragment(s string, context \*Node) []\*Node](<#Parser.ParseFragment>)
+  - [func (o \*Parser) ParseString(s string) \*Node](<#Parser.ParseString>)
 - [type QuirksMode](<#QuirksMode>)
 - [type State](<#State>)
 - [type Token](<#Token>)
 - [type TokenType](<#TokenType>)
-  - [func \(t TokenType\) String\(\) string](<#TokenType.String>)
+  - [func (t TokenType) String() string](<#TokenType.String>)
 - [type Tokenizer](<#Tokenizer>)
-  - [func NewTokenizer\(r io.Reader\) \(\*Tokenizer, error\)](<#NewTokenizer>)
-  - [func NewTokenizerString\(s string\) \*Tokenizer](<#NewTokenizerString>)
-  - [func \(z \*Tokenizer\) Next\(\) Token](<#Tokenizer.Next>)
-  - [func \(z \*Tokenizer\) SetLastStartTag\(name string\)](<#Tokenizer.SetLastStartTag>)
-  - [func \(z \*Tokenizer\) SetState\(s State\)](<#Tokenizer.SetState>)
+  - [func NewTokenizer(r io.Reader) (\*Tokenizer, error)](<#NewTokenizer>)
+  - [func NewTokenizerString(s string) \*Tokenizer](<#NewTokenizerString>)
+  - [func (z \*Tokenizer) Next() Token](<#Tokenizer.Next>)
+  - [func (z \*Tokenizer) SetLastStartTag(name string)](<#Tokenizer.SetLastStartTag>)
+  - [func (z \*Tokenizer) SetState(s State)](<#Tokenizer.SetState>)
 
 
 ## Constants
@@ -97,7 +97,7 @@ const (
 )
 ```
 
-<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the input limit, in bytes, of Parse when Parser.MaxBytes is zero, and of NewTokenizer \(256 MiB\).
+<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the input limit, in bytes, of Parse when Parser.MaxBytes is zero, and of NewTokenizer (256 MiB).
 
 ```go
 const DefaultMaxBytes = 256 << 20
@@ -111,7 +111,7 @@ const DefaultMaxDepth = 512
 
 ## Variables
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned by Parse and NewTokenizer for input over their byte limit \(Parser.MaxBytes, DefaultMaxBytes\).
+<a name="ErrTooLarge"></a>ErrTooLarge is returned by Parse and NewTokenizer for input over their byte limit (Parser.MaxBytes, DefaultMaxBytes).
 
 ```go
 var ErrTooLarge = errors.New("html: input too large")
@@ -124,7 +124,7 @@ var ErrTooLarge = errors.New("html: input too large")
 func Decode(b []byte, transport string) (string, *textenc.Encoding)
 ```
 
-Decode decodes an HTML byte stream following the encoding sniffing algorithm \(HTML Standard 13.2.3.2\): a BOM wins, then the transport layer's label \(if non\-empty and known\), then a \<meta\> charset found by the prescan, then windows\-1252. It returns the text and the encoding used.
+Decode decodes an HTML byte stream following the encoding sniffing algorithm (HTML Standard 13.2.3.2): a BOM wins, then the transport layer's label (if non\-empty and known), then a \<meta\> charset found by the prescan, then windows\-1252. It returns the text and the encoding used.
 
 <a name="InnerHTML"></a>
 ## func InnerHTML
@@ -133,7 +133,7 @@ Decode decodes an HTML byte stream following the encoding sniffing algorithm \(H
 func InnerHTML(n *Node) string
 ```
 
-InnerHTML returns the serialization of n's children \(a template's contents for a template element\).
+InnerHTML returns the serialization of n's children (a template's contents for a template element).
 
 <a name="OuterHTML"></a>
 ## func OuterHTML
@@ -160,7 +160,7 @@ Prescan runs the "prescan a byte stream to determine its encoding" algorithm ove
 func Render(w io.Writer, n *Node) error
 ```
 
-Render writes the HTML serialization of n to w: a document or fragment renders its children, an element renders itself \(its outerHTML\), and other nodes render as they would inside an element. It follows the HTML fragment serialization algorithm \(HTML Standard 13.3\). Render, OuterHTML and InnerHTML do not recurse, so trees of any depth serialize.
+Render writes the HTML serialization of n to w: a document or fragment renders its children, an element renders itself (its outerHTML), and other nodes render as they would inside an element. It follows the HTML fragment serialization algorithm (HTML Standard 13.3). Render, OuterHTML and InnerHTML do not recurse, so trees of any depth serialize.
 
 <a name="Attribute"></a>
 ## type Attribute
@@ -261,7 +261,7 @@ func main() {
 func ParseFragment(s string, context *Node) []*Node
 ```
 
-ParseFragment parses s as the inner HTML of context \(the HTML fragment parsing algorithm\) and returns the resulting nodes, detached. A nil context means a \<body\> element.
+ParseFragment parses s as the inner HTML of context (the HTML fragment parsing algorithm) and returns the resulting nodes, detached. A nil context means a \<body\> element.
 
 <details><summary>Example</summary>
 <p>
@@ -340,13 +340,13 @@ two
 </details>
 
 <a name="Node.All"></a>
-### func \(\*Node\) All
+### func (\*Node) All
 
 ```go
 func (n *Node) All() iter.Seq[*Node]
 ```
 
-All returns an iterator over the descendants of n \(not n itself\) in tree order, as [Node.Descendants](<#Node.Descendants>) visits them; breaking out of the loop stops the walk. It does not enter template contents. The loop body may detach the node it is given: its children are still visited, then the walk goes on with its next sibling as it was before the call.
+All returns an iterator over the descendants of n (not n itself) in tree order, as [Node.Descendants](<#Node.Descendants>) visits them; breaking out of the loop stops the walk. It does not enter template contents. The loop body may detach the node it is given: its children are still visited, then the walk goes on with its next sibling as it was before the call.
 
 ```
 for d := range doc.All() {
@@ -395,7 +395,7 @@ b
 </details>
 
 <a name="Node.AppendChild"></a>
-### func \(\*Node\) AppendChild
+### func (\*Node) AppendChild
 
 ```go
 func (n *Node) AppendChild(c *Node)
@@ -404,34 +404,34 @@ func (n *Node) AppendChild(c *Node)
 AppendChild adds c as the last child of n. c must not have a parent.
 
 <a name="Node.Attrib"></a>
-### func \(\*Node\) Attrib
+### func (\*Node) Attrib
 
 ```go
 func (n *Node) Attrib(name string) (string, bool)
 ```
 
-Attrib returns the value of the attribute with the given name \(in no namespace\) and whether it is present.
+Attrib returns the value of the attribute with the given name (in no namespace) and whether it is present.
 
 <a name="Node.Clone"></a>
-### func \(\*Node\) Clone
+### func (\*Node) Clone
 
 ```go
 func (n *Node) Clone(deep bool) *Node
 ```
 
-Clone returns a copy of n without parent or siblings. With deep set it copies descendants \(and template contents\) too. It does not recurse, so it works on trees of any depth.
+Clone returns a copy of n without parent or siblings. With deep set it copies descendants (and template contents) too. It does not recurse, so it works on trees of any depth.
 
 <a name="Node.Descendants"></a>
-### func \(\*Node\) Descendants
+### func (\*Node) Descendants
 
 ```go
 func (n *Node) Descendants(fn func(*Node) bool)
 ```
 
-Descendants calls fn for every descendant of n in tree order. It does not enter template contents. If fn returns false, the node's children are skipped. fn may detach the node it is given; its children are still visited \(unless fn returns false\), then the walk goes on with its next sibling as it was before the call. Use [Node.Find](<#Node.Find>) or [Node.All](<#Node.All>) to stop early.
+Descendants calls fn for every descendant of n in tree order. It does not enter template contents. If fn returns false, the node's children are skipped. fn may detach the node it is given; its children are still visited (unless fn returns false), then the walk goes on with its next sibling as it was before the call. Use [Node.Find](<#Node.Find>) or [Node.All](<#Node.All>) to stop early.
 
 <a name="Node.Find"></a>
-### func \(\*Node\) Find
+### func (\*Node) Find
 
 ```go
 func (n *Node) Find(match func(*Node) bool) *Node
@@ -473,25 +473,25 @@ two
 </details>
 
 <a name="Node.InsertBefore"></a>
-### func \(\*Node\) InsertBefore
+### func (\*Node) InsertBefore
 
 ```go
 func (n *Node) InsertBefore(c, ref *Node)
 ```
 
-InsertBefore inserts c as a child of n, before ref \(or last if ref is nil\). c must not have a parent.
+InsertBefore inserts c as a child of n, before ref (or last if ref is nil). c must not have a parent.
 
 <a name="Node.IsHTML"></a>
-### func \(\*Node\) IsHTML
+### func (\*Node) IsHTML
 
 ```go
 func (n *Node) IsHTML(names ...string) bool
 ```
 
-IsHTML reports whether n is an HTML element with one of the given local names \(or any HTML element when no names are given\).
+IsHTML reports whether n is an HTML element with one of the given local names (or any HTML element when no names are given).
 
 <a name="Node.Remove"></a>
-### func \(\*Node\) Remove
+### func (\*Node) Remove
 
 ```go
 func (n *Node) Remove()
@@ -500,7 +500,7 @@ func (n *Node) Remove()
 Remove detaches n from its parent, if any.
 
 <a name="Node.RemoveChild"></a>
-### func \(\*Node\) RemoveChild
+### func (\*Node) RemoveChild
 
 ```go
 func (n *Node) RemoveChild(c *Node)
@@ -509,7 +509,7 @@ func (n *Node) RemoveChild(c *Node)
 RemoveChild removes c, a child of n.
 
 <a name="Node.SetAttrib"></a>
-### func \(\*Node\) SetAttrib
+### func (\*Node) SetAttrib
 
 ```go
 func (n *Node) SetAttrib(name, val string)
@@ -518,13 +518,13 @@ func (n *Node) SetAttrib(name, val string)
 SetAttrib sets an attribute in no namespace, adding it if needed.
 
 <a name="Node.Text"></a>
-### func \(\*Node\) Text
+### func (\*Node) Text
 
 ```go
 func (n *Node) Text() string
 ```
 
-Text returns the concatenated text of n's descendant text nodes \(the DOM's textContent for elements\). Template contents are not included. It does not recurse, so it works on trees of any depth.
+Text returns the concatenated text of n's descendant text nodes (the DOM's textContent for elements). Template contents are not included. It does not recurse, so it works on trees of any depth.
 
 <a name="NodeType"></a>
 ## type NodeType
@@ -597,7 +597,7 @@ type Parser struct {
 ```
 
 <a name="Parser.DecodeAndParse"></a>
-### func \(\*Parser\) DecodeAndParse
+### func (\*Parser) DecodeAndParse
 
 ```go
 func (o *Parser) DecodeAndParse(b []byte) (*Node, *textenc.Encoding)
@@ -606,16 +606,16 @@ func (o *Parser) DecodeAndParse(b []byte) (*Node, *textenc.Encoding)
 DecodeAndParse is Parse for bytes already in memory; it also returns the encoding that was used.
 
 <a name="Parser.Parse"></a>
-### func \(\*Parser\) Parse
+### func (\*Parser) Parse
 
 ```go
 func (o *Parser) Parse(r io.Reader) (*Node, error)
 ```
 
-Parse reads all of r into memory, decodes it \(see Parser.Encoding\) and parses it into a document node. Input over MaxBytes gives ErrTooLarge.
+Parse reads all of r into memory, decodes it (see Parser.Encoding) and parses it into a document node. Input over MaxBytes gives ErrTooLarge.
 
 <a name="Parser.ParseFragment"></a>
-### func \(\*Parser\) ParseFragment
+### func (\*Parser) ParseFragment
 
 ```go
 func (o *Parser) ParseFragment(s string, context *Node) []*Node
@@ -624,7 +624,7 @@ func (o *Parser) ParseFragment(s string, context *Node) []*Node
 ParseFragment is the package\-level ParseFragment with p's options. The context element's document quirks mode can be given via Mode on the context's root document node, if it is attached to one.
 
 <a name="Parser.ParseString"></a>
-### func \(\*Parser\) ParseString
+### func (\*Parser) ParseString
 
 ```go
 func (o *Parser) ParseString(s string) *Node
@@ -635,7 +635,7 @@ ParseString parses decoded text into a document node.
 <a name="QuirksMode"></a>
 ## type QuirksMode
 
-QuirksMode is a document's compatibility mode \(HTML Standard 13.2.6.4.1; DOM "document mode"\).
+QuirksMode is a document's compatibility mode (HTML Standard 13.2.6.4.1; DOM "document mode").
 
 ```go
 type QuirksMode uint8
@@ -657,7 +657,7 @@ const (
 <a name="State"></a>
 ## type State
 
-State is a tokenizer state that a tree builder \(or a test\) may set.
+State is a tokenizer state that a tree builder (or a test) may set.
 
 ```go
 type State uint8
@@ -736,7 +736,7 @@ const (
 ```
 
 <a name="TokenType.String"></a>
-### func \(TokenType\) String
+### func (TokenType) String
 
 ```go
 func (t TokenType) String() string
@@ -747,7 +747,7 @@ String returns the TokenType as readable text.
 <a name="Tokenizer"></a>
 ## type Tokenizer
 
-Tokenizer splits HTML into tokens following the WHATWG tokenization algorithm \(HTML Standard section 13.2.5\). Parse errors are not reported; the token stream is what a browser produces.
+Tokenizer splits HTML into tokens following the WHATWG tokenization algorithm (HTML Standard section 13.2.5). Parse errors are not reported; the token stream is what a browser produces.
 
 ```go
 type Tokenizer struct {
@@ -800,7 +800,7 @@ Comment " note "
 func NewTokenizer(r io.Reader) (*Tokenizer, error)
 ```
 
-NewTokenizer returns a tokenizer for UTF\-8 input read from r \(a BOM is stripped; invalid bytes become U\+FFFD\). It reads all of r into memory; input over DefaultMaxBytes gives ErrTooLarge \(read larger input yourself and use NewTokenizerString\). Use Decode or Parse for input in other encodings.
+NewTokenizer returns a tokenizer for UTF\-8 input read from r (a BOM is stripped; invalid bytes become U\+FFFD). It reads all of r into memory; input over DefaultMaxBytes gives ErrTooLarge (read larger input yourself and use NewTokenizerString). Use Decode or Parse for input in other encodings.
 
 <a name="NewTokenizerString"></a>
 ### func NewTokenizerString
@@ -812,7 +812,7 @@ func NewTokenizerString(s string) *Tokenizer
 NewTokenizerString returns a tokenizer for already\-decoded text.
 
 <a name="Tokenizer.Next"></a>
-### func \(\*Tokenizer\) Next
+### func (\*Tokenizer) Next
 
 ```go
 func (z *Tokenizer) Next() Token
@@ -821,7 +821,7 @@ func (z *Tokenizer) Next() Token
 Next returns the next token. After EOFToken it keeps returning EOFToken.
 
 <a name="Tokenizer.SetLastStartTag"></a>
-### func \(\*Tokenizer\) SetLastStartTag
+### func (\*Tokenizer) SetLastStartTag
 
 ```go
 func (z *Tokenizer) SetLastStartTag(name string)
@@ -830,7 +830,7 @@ func (z *Tokenizer) SetLastStartTag(name string)
 SetLastStartTag sets the name used to decide whether an end tag is an "appropriate end tag" in the RCDATA, RAWTEXT and script data states.
 
 <a name="Tokenizer.SetState"></a>
-### func \(\*Tokenizer\) SetState
+### func (\*Tokenizer) SetState
 
 ```go
 func (z *Tokenizer) SetState(s State)

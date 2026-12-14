@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/net/ice"
 ```
 
-Package ice implements Interactive Connectivity Establishment \(RFC 8445\) for UDP, with trickle ICE \(RFC 8838\), mDNS host candidates \(draft\-ietf\-mmusic\-mdns\-ice\-candidates\) and consent freshness \(RFC 7675\).
+Package ice implements Interactive Connectivity Establishment (RFC 8445) for UDP, with trickle ICE (RFC 8838), mDNS host candidates (draft\-ietf\-mmusic\-mdns\-ice\-candidates) and consent freshness (RFC 7675).
 
-An Agent gathers local candidates \(host, server reflexive through STUN, relayed through TURN\), exchanges them with the remote agent through your signalling channel, runs connectivity checks, and hands back a Conn that sends and receives datagrams over the selected candidate pair:
+An Agent gathers local candidates (host, server reflexive through STUN, relayed through TURN), exchanges them with the remote agent through your signalling channel, runs connectivity checks, and hands back a Conn that sends and receives datagrams over the selected candidate pair:
 
 ```
 a, _ := ice.NewAgent(ice.Config{Servers: []ice.Server{{URLs: []string{"stun:stun.l.google.com:19302"}}}})
@@ -19,16 +19,16 @@ a.SetRemoteCredentials(remoteUfrag, remotePwd)
 conn, err := a.Connect(ctx, controlling)
 ```
 
-The agent uses one component \(as WebRTC does with rtcp\-mux and BUNDLE\) and regular nomination. TCP candidates \(RFC 6544\) are not gathered or paired.
+The agent uses one component (as WebRTC does with rtcp\-mux and BUNDLE) and regular nomination. TCP candidates (RFC 6544) are not gathered or paired.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Checked against a Pion ICE agent.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Checked against a Pion ICE agent.
 
 <details><summary>Example</summary>
 <p>
 
-Connect two agents in one process. In a real application each side runs on its own host and the candidates and credentials travel over your signalling channel \(for WebRTC, inside SDP\).
+Connect two agents in one process. In a real application each side runs on its own host and the candidates and credentials travel over your signalling channel (for WebRTC, inside SDP).
 
 ```go
 package main
@@ -89,48 +89,48 @@ connected
 ## Index
 
 - [Variables](<#variables>)
-- [func Priority\(t CandidateType, localPref uint16, component int\) uint32](<#Priority>)
+- [func Priority(t CandidateType, localPref uint16, component int) uint32](<#Priority>)
 - [type Agent](<#Agent>)
-  - [func NewAgent\(cfg Config\) \(\*Agent, error\)](<#NewAgent>)
-  - [func \(a \*Agent\) AddRemoteCandidate\(c Candidate\) error](<#Agent.AddRemoteCandidate>)
-  - [func \(a \*Agent\) Close\(\) error](<#Agent.Close>)
-  - [func \(a \*Agent\) Connect\(ctx context.Context, controlling bool\) \(\*Conn, error\)](<#Agent.Connect>)
-  - [func \(a \*Agent\) Controlling\(\) bool](<#Agent.Controlling>)
-  - [func \(a \*Agent\) Gather\(\) error](<#Agent.Gather>)
-  - [func \(a \*Agent\) LocalCandidates\(\) \[\]Candidate](<#Agent.LocalCandidates>)
-  - [func \(a \*Agent\) LocalCredentials\(\) \(ufrag, pwd string\)](<#Agent.LocalCredentials>)
-  - [func \(a \*Agent\) OnCandidate\(f func\(\*Candidate\)\)](<#Agent.OnCandidate>)
-  - [func \(a \*Agent\) OnSelectedPairChange\(f func\(local, remote Candidate\)\)](<#Agent.OnSelectedPairChange>)
-  - [func \(a \*Agent\) OnStateChange\(f func\(State\)\)](<#Agent.OnStateChange>)
-  - [func \(a \*Agent\) Pairs\(\) \[\]PairStats](<#Agent.Pairs>)
-  - [func \(a \*Agent\) SelectedPair\(\) \(local, remote Candidate, ok bool\)](<#Agent.SelectedPair>)
-  - [func \(a \*Agent\) SetRemoteCredentials\(ufrag, pwd string\)](<#Agent.SetRemoteCredentials>)
-  - [func \(a \*Agent\) State\(\) State](<#Agent.State>)
+  - [func NewAgent(cfg Config) (\*Agent, error)](<#NewAgent>)
+  - [func (a \*Agent) AddRemoteCandidate(c Candidate) error](<#Agent.AddRemoteCandidate>)
+  - [func (a \*Agent) Close() error](<#Agent.Close>)
+  - [func (a \*Agent) Connect(ctx context.Context, controlling bool) (\*Conn, error)](<#Agent.Connect>)
+  - [func (a \*Agent) Controlling() bool](<#Agent.Controlling>)
+  - [func (a \*Agent) Gather() error](<#Agent.Gather>)
+  - [func (a \*Agent) LocalCandidates() []Candidate](<#Agent.LocalCandidates>)
+  - [func (a \*Agent) LocalCredentials() (ufrag, pwd string)](<#Agent.LocalCredentials>)
+  - [func (a \*Agent) OnCandidate(f func(\*Candidate))](<#Agent.OnCandidate>)
+  - [func (a \*Agent) OnSelectedPairChange(f func(local, remote Candidate))](<#Agent.OnSelectedPairChange>)
+  - [func (a \*Agent) OnStateChange(f func(State))](<#Agent.OnStateChange>)
+  - [func (a \*Agent) Pairs() []PairStats](<#Agent.Pairs>)
+  - [func (a \*Agent) SelectedPair() (local, remote Candidate, ok bool)](<#Agent.SelectedPair>)
+  - [func (a \*Agent) SetRemoteCredentials(ufrag, pwd string)](<#Agent.SetRemoteCredentials>)
+  - [func (a \*Agent) State() State](<#Agent.State>)
 - [type Candidate](<#Candidate>)
-  - [func ParseCandidate\(s string\) \(Candidate, error\)](<#ParseCandidate>)
-  - [func \(c Candidate\) AddrPort\(\) \(netip.AddrPort, bool\)](<#Candidate.AddrPort>)
-  - [func \(c Candidate\) Extension\(name string\) \(string, bool\)](<#Candidate.Extension>)
-  - [func \(c Candidate\) IsMDNS\(\) bool](<#Candidate.IsMDNS>)
-  - [func \(c Candidate\) String\(\) string](<#Candidate.String>)
+  - [func ParseCandidate(s string) (Candidate, error)](<#ParseCandidate>)
+  - [func (c Candidate) AddrPort() (netip.AddrPort, bool)](<#Candidate.AddrPort>)
+  - [func (c Candidate) Extension(name string) (string, bool)](<#Candidate.Extension>)
+  - [func (c Candidate) IsMDNS() bool](<#Candidate.IsMDNS>)
+  - [func (c Candidate) String() string](<#Candidate.String>)
 - [type CandidateType](<#CandidateType>)
-  - [func \(t CandidateType\) String\(\) string](<#CandidateType.String>)
+  - [func (t CandidateType) String() string](<#CandidateType.String>)
 - [type Config](<#Config>)
 - [type Conn](<#Conn>)
-  - [func \(c \*Conn\) Agent\(\) \*Agent](<#Conn.Agent>)
-  - [func \(c \*Conn\) Close\(\) error](<#Conn.Close>)
-  - [func \(c \*Conn\) LocalAddr\(\) net.Addr](<#Conn.LocalAddr>)
-  - [func \(c \*Conn\) Read\(p \[\]byte\) \(int, error\)](<#Conn.Read>)
-  - [func \(c \*Conn\) RemoteAddr\(\) net.Addr](<#Conn.RemoteAddr>)
-  - [func \(c \*Conn\) SetDeadline\(t time.Time\) error](<#Conn.SetDeadline>)
-  - [func \(c \*Conn\) SetReadDeadline\(t time.Time\) error](<#Conn.SetReadDeadline>)
-  - [func \(c \*Conn\) SetWriteDeadline\(t time.Time\) error](<#Conn.SetWriteDeadline>)
-  - [func \(c \*Conn\) Write\(p \[\]byte\) \(int, error\)](<#Conn.Write>)
+  - [func (c \*Conn) Agent() \*Agent](<#Conn.Agent>)
+  - [func (c \*Conn) Close() error](<#Conn.Close>)
+  - [func (c \*Conn) LocalAddr() net.Addr](<#Conn.LocalAddr>)
+  - [func (c \*Conn) Read(p []byte) (int, error)](<#Conn.Read>)
+  - [func (c \*Conn) RemoteAddr() net.Addr](<#Conn.RemoteAddr>)
+  - [func (c \*Conn) SetDeadline(t time.Time) error](<#Conn.SetDeadline>)
+  - [func (c \*Conn) SetReadDeadline(t time.Time) error](<#Conn.SetReadDeadline>)
+  - [func (c \*Conn) SetWriteDeadline(t time.Time) error](<#Conn.SetWriteDeadline>)
+  - [func (c \*Conn) Write(p []byte) (int, error)](<#Conn.Write>)
 - [type MDNSMode](<#MDNSMode>)
 - [type PairStats](<#PairStats>)
 - [type Policy](<#Policy>)
 - [type Server](<#Server>)
 - [type State](<#State>)
-  - [func \(s State\) String\(\) string](<#State.String>)
+  - [func (s State) String() string](<#State.String>)
 
 
 ## Variables
@@ -159,7 +159,7 @@ var ErrBadCandidate = errors.New("ice: malformed candidate")
 func Priority(t CandidateType, localPref uint16, component int) uint32
 ```
 
-Priority computes a candidate priority \(RFC 8445 section 5.1.2.1\). localPref distinguishes candidates of the same type \(65535 is highest\).
+Priority computes a candidate priority (RFC 8445 section 5.1.2.1). localPref distinguishes candidates of the same type (65535 is highest).
 
 <a name="Agent"></a>
 ## type Agent
@@ -182,16 +182,16 @@ func NewAgent(cfg Config) (*Agent, error)
 NewAgent returns an agent with fresh credentials. Call Gather to start collecting candidates.
 
 <a name="Agent.AddRemoteCandidate"></a>
-### func \(\*Agent\) AddRemoteCandidate
+### func (\*Agent) AddRemoteCandidate
 
 ```go
 func (a *Agent) AddRemoteCandidate(c Candidate) error
 ```
 
-AddRemoteCandidate adds a candidate received from the peer. mDNS names are resolved in the background, with a 10 second limit; a name that does not resolve is dropped \(and logged at debug level\). Candidates that are not UDP or not component 1 are ignored without an error, and so are ".local" candidates when Config.MDNS is MDNSOff.
+AddRemoteCandidate adds a candidate received from the peer. mDNS names are resolved in the background, with a 10 second limit; a name that does not resolve is dropped (and logged at debug level). Candidates that are not UDP or not component 1 are ignored without an error, and so are ".local" candidates when Config.MDNS is MDNSOff.
 
 <a name="Agent.Close"></a>
-### func \(\*Agent\) Close
+### func (\*Agent) Close
 
 ```go
 func (a *Agent) Close() error
@@ -200,16 +200,16 @@ func (a *Agent) Close() error
 Close stops the agent, closes its sockets and TURN allocations, and closes the Conn.
 
 <a name="Agent.Connect"></a>
-### func \(\*Agent\) Connect
+### func (\*Agent) Connect
 
 ```go
 func (a *Agent) Connect(ctx context.Context, controlling bool) (*Conn, error)
 ```
 
-Connect runs connectivity checks in the given role and returns the connection once a pair is selected. Only the first call starts the checks and sets the role; a later call ignores controlling and waits for the same result. The role can still change if the peer claims the same role \(RFC 8445 section 7.3.1.1\). ctx bounds only the wait, not the connection. It returns ErrFailed if no pair could be selected and ErrClosed if the agent is closed.
+Connect runs connectivity checks in the given role and returns the connection once a pair is selected. Only the first call starts the checks and sets the role; a later call ignores controlling and waits for the same result. The role can still change if the peer claims the same role (RFC 8445 section 7.3.1.1). ctx bounds only the wait, not the connection. It returns ErrFailed if no pair could be selected and ErrClosed if the agent is closed.
 
 <a name="Agent.Controlling"></a>
-### func \(\*Agent\) Controlling
+### func (\*Agent) Controlling
 
 ```go
 func (a *Agent) Controlling() bool
@@ -218,7 +218,7 @@ func (a *Agent) Controlling() bool
 Controlling reports the current role.
 
 <a name="Agent.Gather"></a>
-### func \(\*Agent\) Gather
+### func (\*Agent) Gather
 
 ```go
 func (a *Agent) Gather() error
@@ -227,7 +227,7 @@ func (a *Agent) Gather() error
 Gather starts gathering local candidates in the background. Candidates are reported through OnCandidate. It returns an error only if gathering was already started or the agent is closed.
 
 <a name="Agent.LocalCandidates"></a>
-### func \(\*Agent\) LocalCandidates
+### func (\*Agent) LocalCandidates
 
 ```go
 func (a *Agent) LocalCandidates() []Candidate
@@ -236,7 +236,7 @@ func (a *Agent) LocalCandidates() []Candidate
 LocalCandidates returns the candidates gathered so far.
 
 <a name="Agent.LocalCredentials"></a>
-### func \(\*Agent\) LocalCredentials
+### func (\*Agent) LocalCredentials
 
 ```go
 func (a *Agent) LocalCredentials() (ufrag, pwd string)
@@ -245,7 +245,7 @@ func (a *Agent) LocalCredentials() (ufrag, pwd string)
 LocalCredentials returns the local username fragment and password.
 
 <a name="Agent.OnCandidate"></a>
-### func \(\*Agent\) OnCandidate
+### func (\*Agent) OnCandidate
 
 ```go
 func (a *Agent) OnCandidate(f func(*Candidate))
@@ -254,7 +254,7 @@ func (a *Agent) OnCandidate(f func(*Candidate))
 OnCandidate sets the function called for each gathered local candidate, and once with nil when gathering is complete. Calls are serialized.
 
 <a name="Agent.OnSelectedPairChange"></a>
-### func \(\*Agent\) OnSelectedPairChange
+### func (\*Agent) OnSelectedPairChange
 
 ```go
 func (a *Agent) OnSelectedPairChange(f func(local, remote Candidate))
@@ -263,7 +263,7 @@ func (a *Agent) OnSelectedPairChange(f func(local, remote Candidate))
 OnSelectedPairChange sets the function called when the selected pair changes.
 
 <a name="Agent.OnStateChange"></a>
-### func \(\*Agent\) OnStateChange
+### func (\*Agent) OnStateChange
 
 ```go
 func (a *Agent) OnStateChange(f func(State))
@@ -272,7 +272,7 @@ func (a *Agent) OnStateChange(f func(State))
 OnStateChange sets the function called when the state changes.
 
 <a name="Agent.Pairs"></a>
-### func \(\*Agent\) Pairs
+### func (\*Agent) Pairs
 
 ```go
 func (a *Agent) Pairs() []PairStats
@@ -281,7 +281,7 @@ func (a *Agent) Pairs() []PairStats
 Pairs returns a snapshot of the candidate pairs, best first.
 
 <a name="Agent.SelectedPair"></a>
-### func \(\*Agent\) SelectedPair
+### func (\*Agent) SelectedPair
 
 ```go
 func (a *Agent) SelectedPair() (local, remote Candidate, ok bool)
@@ -290,7 +290,7 @@ func (a *Agent) SelectedPair() (local, remote Candidate, ok bool)
 SelectedPair returns the selected local and remote candidates.
 
 <a name="Agent.SetRemoteCredentials"></a>
-### func \(\*Agent\) SetRemoteCredentials
+### func (\*Agent) SetRemoteCredentials
 
 ```go
 func (a *Agent) SetRemoteCredentials(ufrag, pwd string)
@@ -299,7 +299,7 @@ func (a *Agent) SetRemoteCredentials(ufrag, pwd string)
 SetRemoteCredentials sets the peer's username fragment and password.
 
 <a name="Agent.State"></a>
-### func \(\*Agent\) State
+### func (\*Agent) State
 
 ```go
 func (a *Agent) State() State
@@ -384,7 +384,7 @@ true
 </details>
 
 <a name="Candidate.AddrPort"></a>
-### func \(Candidate\) AddrPort
+### func (Candidate) AddrPort
 
 ```go
 func (c Candidate) AddrPort() (netip.AddrPort, bool)
@@ -393,7 +393,7 @@ func (c Candidate) AddrPort() (netip.AddrPort, bool)
 AddrPort returns the candidate's transport address when Address is an IP.
 
 <a name="Candidate.Extension"></a>
-### func \(Candidate\) Extension
+### func (Candidate) Extension
 
 ```go
 func (c Candidate) Extension(name string) (string, bool)
@@ -402,7 +402,7 @@ func (c Candidate) Extension(name string) (string, bool)
 Extension returns the value of a candidate extension such as "ufrag".
 
 <a name="Candidate.IsMDNS"></a>
-### func \(Candidate\) IsMDNS
+### func (Candidate) IsMDNS
 
 ```go
 func (c Candidate) IsMDNS() bool
@@ -411,7 +411,7 @@ func (c Candidate) IsMDNS() bool
 IsMDNS reports whether Address is an mDNS name.
 
 <a name="Candidate.String"></a>
-### func \(Candidate\) String
+### func (Candidate) String
 
 ```go
 func (c Candidate) String() string
@@ -428,7 +428,7 @@ CandidateType is the kind of a candidate.
 type CandidateType int
 ```
 
-<a name="Host"></a>Candidate types, in RFC 8445 type\-preference order \(highest first\).
+<a name="Host"></a>Candidate types, in RFC 8445 type\-preference order (highest first).
 
 ```go
 const (
@@ -440,7 +440,7 @@ const (
 ```
 
 <a name="CandidateType.String"></a>
-### func \(CandidateType\) String
+### func (CandidateType) String
 
 ```go
 func (t CandidateType) String() string
@@ -491,7 +491,7 @@ type Config struct {
 
 Conn carries datagrams over the agent's selected candidate pair. Each Read returns one datagram and each Write sends one. STUN traffic is handled by the agent and never reaches Read.
 
-Packets that arrive from any known remote candidate are delivered, so data the peer sends before this side has selected a pair \(such as a DTLS ClientHello\) is not lost.
+Packets that arrive from any known remote candidate are delivered, so data the peer sends before this side has selected a pair (such as a DTLS ClientHello) is not lost.
 
 ```go
 type Conn struct {
@@ -500,7 +500,7 @@ type Conn struct {
 ```
 
 <a name="Conn.Agent"></a>
-### func \(\*Conn\) Agent
+### func (\*Conn) Agent
 
 ```go
 func (c *Conn) Agent() *Agent
@@ -509,7 +509,7 @@ func (c *Conn) Agent() *Agent
 Agent returns the agent the connection belongs to.
 
 <a name="Conn.Close"></a>
-### func \(\*Conn\) Close
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close() error
@@ -518,7 +518,7 @@ func (c *Conn) Close() error
 Close closes the agent.
 
 <a name="Conn.LocalAddr"></a>
-### func \(\*Conn\) LocalAddr
+### func (\*Conn) LocalAddr
 
 ```go
 func (c *Conn) LocalAddr() net.Addr
@@ -527,7 +527,7 @@ func (c *Conn) LocalAddr() net.Addr
 LocalAddr returns the selected pair's local base address.
 
 <a name="Conn.Read"></a>
-### func \(\*Conn\) Read
+### func (\*Conn) Read
 
 ```go
 func (c *Conn) Read(p []byte) (int, error)
@@ -536,7 +536,7 @@ func (c *Conn) Read(p []byte) (int, error)
 Read reads one datagram.
 
 <a name="Conn.RemoteAddr"></a>
-### func \(\*Conn\) RemoteAddr
+### func (\*Conn) RemoteAddr
 
 ```go
 func (c *Conn) RemoteAddr() net.Addr
@@ -545,7 +545,7 @@ func (c *Conn) RemoteAddr() net.Addr
 RemoteAddr returns the selected pair's remote address.
 
 <a name="Conn.SetDeadline"></a>
-### func \(\*Conn\) SetDeadline
+### func (\*Conn) SetDeadline
 
 ```go
 func (c *Conn) SetDeadline(t time.Time) error
@@ -554,7 +554,7 @@ func (c *Conn) SetDeadline(t time.Time) error
 SetDeadline sets read and write deadlines.
 
 <a name="Conn.SetReadDeadline"></a>
-### func \(\*Conn\) SetReadDeadline
+### func (\*Conn) SetReadDeadline
 
 ```go
 func (c *Conn) SetReadDeadline(t time.Time) error
@@ -563,7 +563,7 @@ func (c *Conn) SetReadDeadline(t time.Time) error
 SetReadDeadline sets the read deadline.
 
 <a name="Conn.SetWriteDeadline"></a>
-### func \(\*Conn\) SetWriteDeadline
+### func (\*Conn) SetWriteDeadline
 
 ```go
 func (c *Conn) SetWriteDeadline(t time.Time) error
@@ -572,7 +572,7 @@ func (c *Conn) SetWriteDeadline(t time.Time) error
 SetWriteDeadline sets the write deadline.
 
 <a name="Conn.Write"></a>
-### func \(\*Conn\) Write
+### func (\*Conn) Write
 
 ```go
 func (c *Conn) Write(p []byte) (int, error)
@@ -622,7 +622,7 @@ type PairStats struct {
 <a name="Policy"></a>
 ## type Policy
 
-Policy selects which candidates are gathered \(RTCIceTransportPolicy\).
+Policy selects which candidates are gathered (RTCIceTransportPolicy).
 
 ```go
 type Policy int
@@ -642,7 +642,7 @@ const (
 <a name="Server"></a>
 ## type Server
 
-Server is a STUN or TURN server, as in RTCIceServer. URLs use the "stun:", "turn:" and "turns:" schemes \(RFC 7064, 7065\), for example "turn:turn.example.com:3478?transport=tcp".
+Server is a STUN or TURN server, as in RTCIceServer. URLs use the "stun:", "turn:" and "turns:" schemes (RFC 7064, 7065), for example "turn:turn.example.com:3478?transport=tcp".
 
 ```go
 type Server struct {
@@ -655,7 +655,7 @@ type Server struct {
 <a name="State"></a>
 ## type State
 
-State is the agent's connection state \(RTCIceConnectionState\).
+State is the agent's connection state (RTCIceConnectionState).
 
 ```go
 type State int
@@ -675,7 +675,7 @@ const (
 ```
 
 <a name="State.String"></a>
-### func \(State\) String
+### func (State) String
 
 ```go
 func (s State) String() string

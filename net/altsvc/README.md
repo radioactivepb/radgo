@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/altsvc"
 ```
 
-Package altsvc parses the Alt\-Svc header field \(RFC 7838\) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2.
+Package altsvc parses the Alt\-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2.
 
 ### Quick start
 
@@ -20,7 +20,7 @@ for _, e := range c.Lookup("https://example.com:443", "h3", time.Now()) {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -64,16 +64,16 @@ h3 443
 ## Index
 
 - [Constants](<#constants>)
-- [func Format\(services \[\]Service\) string](<#Format>)
+- [func Format(services []Service) string](<#Format>)
 - [type Cache](<#Cache>)
-  - [func \(c \*Cache\) Clear\(origin string\)](<#Cache.Clear>)
-  - [func \(c \*Cache\) Lookup\(origin, protocol string, now time.Time\) \[\]Entry](<#Cache.Lookup>)
-  - [func \(c \*Cache\) MarkBroken\(origin string, s Service, now time.Time\)](<#Cache.MarkBroken>)
-  - [func \(c \*Cache\) MarkWorking\(origin string, s Service\)](<#Cache.MarkWorking>)
-  - [func \(c \*Cache\) Store\(origin, value string, now time.Time\) error](<#Cache.Store>)
+  - [func (c \*Cache) Clear(origin string)](<#Cache.Clear>)
+  - [func (c \*Cache) Lookup(origin, protocol string, now time.Time) []Entry](<#Cache.Lookup>)
+  - [func (c \*Cache) MarkBroken(origin string, s Service, now time.Time)](<#Cache.MarkBroken>)
+  - [func (c \*Cache) MarkWorking(origin string, s Service)](<#Cache.MarkWorking>)
+  - [func (c \*Cache) Store(origin, value string, now time.Time) error](<#Cache.Store>)
 - [type Entry](<#Entry>)
 - [type Service](<#Service>)
-  - [func Parse\(v string\) \(services \[\]Service, clear bool, err error\)](<#Parse>)
+  - [func Parse(v string) (services []Service, clear bool, err error)](<#Parse>)
 
 
 ## Constants
@@ -143,7 +143,7 @@ type Cache struct {
 ```
 
 <a name="Cache.Clear"></a>
-### func \(\*Cache\) Clear
+### func (\*Cache) Clear
 
 ```go
 func (c *Cache) Clear(origin string)
@@ -152,16 +152,16 @@ func (c *Cache) Clear(origin string)
 Clear forgets everything learned for origin, for example when the user clears site data.
 
 <a name="Cache.Lookup"></a>
-### func \(\*Cache\) Lookup
+### func (\*Cache) Lookup
 
 ```go
 func (c *Cache) Lookup(origin, protocol string, now time.Time) []Entry
 ```
 
-Lookup returns the fresh, non\-broken alternatives for origin, in the server's order of preference, optionally only those with the given protocol \("" for all\).
+Lookup returns the fresh, non\-broken alternatives for origin, in the server's order of preference, optionally only those with the given protocol ("" for all).
 
 <a name="Cache.MarkBroken"></a>
-### func \(\*Cache\) MarkBroken
+### func (\*Cache) MarkBroken
 
 ```go
 func (c *Cache) MarkBroken(origin string, s Service, now time.Time)
@@ -170,7 +170,7 @@ func (c *Cache) MarkBroken(origin string, s Service, now time.Time)
 MarkBroken records that an alternative failed. It is skipped for 5 minutes, doubling with each further failure up to 48 hours, as browsers do.
 
 <a name="Cache.MarkWorking"></a>
-### func \(\*Cache\) MarkWorking
+### func (\*Cache) MarkWorking
 
 ```go
 func (c *Cache) MarkWorking(origin string, s Service)
@@ -179,7 +179,7 @@ func (c *Cache) MarkWorking(origin string, s Service)
 MarkWorking clears the failure record of an alternative.
 
 <a name="Cache.Store"></a>
-### func \(\*Cache\) Store
+### func (\*Cache) Store
 
 ```go
 func (c *Cache) Store(origin, value string, now time.Time) error

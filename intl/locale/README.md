@@ -6,32 +6,32 @@
 import "git.radon.win/radon/radlib-go/intl/locale"
 ```
 
-Package locale parses, canonicalizes and resolves Unicode locale identifiers \(UTS \#35, as used by ECMA\-402 Intl\): BCP 47 syntax with Unicode extensions, CLDR alias replacement, likely subtags \(Maximize and Minimize\), parent locales for data fallback, and lookup matching. Data is CLDR 48.2.
+Package locale parses, canonicalizes and resolves Unicode locale identifiers (UTS \#35, as used by ECMA\-402 Intl): BCP 47 syntax with Unicode extensions, CLDR alias replacement, likely subtags (Maximize and Minimize), parent locales for data fallback, and lookup matching. Data is CLDR 48.2.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Variables](<#variables>)
-- [func Canonicalize\(s string\) \(string, error\)](<#Canonicalize>)
-- [func Lookup\(requested \[\]string, available func\(baseName string\) bool\) string](<#Lookup>)
-- [func Parent\(baseName string\) string](<#Parent>)
+- [func Canonicalize(s string) (string, error)](<#Canonicalize>)
+- [func Lookup(requested []string, available func(baseName string) bool) string](<#Lookup>)
+- [func Parent(baseName string) string](<#Parent>)
 - [type Keyword](<#Keyword>)
 - [type Tag](<#Tag>)
-  - [func FromEnv\(category string\) Tag](<#FromEnv>)
-  - [func FromPOSIX\(s string\) \(Tag, error\)](<#FromPOSIX>)
-  - [func Parse\(s string\) \(Tag, error\)](<#Parse>)
-  - [func \(t Tag\) BaseName\(\) string](<#Tag.BaseName>)
-  - [func \(t Tag\) Canonical\(\) Tag](<#Tag.Canonical>)
-  - [func \(t Tag\) IsRightToLeft\(\) bool](<#Tag.IsRightToLeft>)
-  - [func \(t Tag\) Keyword\(key string\) \(string, bool\)](<#Tag.Keyword>)
-  - [func \(t Tag\) Maximize\(\) \(Tag, error\)](<#Tag.Maximize>)
-  - [func \(t Tag\) Minimize\(\) \(Tag, error\)](<#Tag.Minimize>)
-  - [func \(t \*Tag\) SetKeyword\(key, value string\)](<#Tag.SetKeyword>)
-  - [func \(t Tag\) String\(\) string](<#Tag.String>)
-  - [func \(t Tag\) WeekInfo\(\) WeekInfo](<#Tag.WeekInfo>)
+  - [func FromEnv(category string) Tag](<#FromEnv>)
+  - [func FromPOSIX(s string) (Tag, error)](<#FromPOSIX>)
+  - [func Parse(s string) (Tag, error)](<#Parse>)
+  - [func (t Tag) BaseName() string](<#Tag.BaseName>)
+  - [func (t Tag) Canonical() Tag](<#Tag.Canonical>)
+  - [func (t Tag) IsRightToLeft() bool](<#Tag.IsRightToLeft>)
+  - [func (t Tag) Keyword(key string) (string, bool)](<#Tag.Keyword>)
+  - [func (t Tag) Maximize() (Tag, error)](<#Tag.Maximize>)
+  - [func (t Tag) Minimize() (Tag, error)](<#Tag.Minimize>)
+  - [func (t \*Tag) SetKeyword(key, value string)](<#Tag.SetKeyword>)
+  - [func (t Tag) String() string](<#Tag.String>)
+  - [func (t Tag) WeekInfo() WeekInfo](<#Tag.WeekInfo>)
 - [type WeekInfo](<#WeekInfo>)
 
 
@@ -50,7 +50,7 @@ var ErrSyntax = errors.New("locale: invalid language tag")
 func Canonicalize(s string) (string, error)
 ```
 
-Canonicalize parses s and returns its canonical form: aliases replaced \(UTS \#35 Annex C\), variants and extensions sorted, "true" keyword values dropped. This is what Intl.getCanonicalLocales returns.
+Canonicalize parses s and returns its canonical form: aliases replaced (UTS \#35 Annex C), variants and extensions sorted, "true" keyword values dropped. This is what Intl.getCanonicalLocales returns.
 
 <a name="Lookup"></a>
 ## func Lookup
@@ -59,7 +59,7 @@ Canonicalize parses s and returns its canonical form: aliases replaced \(UTS \#3
 func Lookup(requested []string, available func(baseName string) bool) string
 ```
 
-Lookup implements the RFC 4647 Lookup matcher used by ECMA\-402's "lookup" locale matcher: for each requested locale in order, it tries the base name and its truncations \(dropping a trailing single\-letter subtag too\) against available, and returns the first match, or "".
+Lookup implements the RFC 4647 Lookup matcher used by ECMA\-402's "lookup" locale matcher: for each requested locale in order, it tries the base name and its truncations (dropping a trailing single\-letter subtag too) against available, and returns the first match, or "".
 
 <a name="Parent"></a>
 ## func Parent
@@ -68,12 +68,12 @@ Lookup implements the RFC 4647 Lookup matcher used by ECMA\-402's "lookup" local
 func Parent(baseName string) string
 ```
 
-Parent returns the CLDR parent locale of a base name, for data inheritance: explicit parentLocales first, else the last subtag is removed. The parent of a language is "und" \(root\), and of "und" is "".
+Parent returns the CLDR parent locale of a base name, for data inheritance: explicit parentLocales first, else the last subtag is removed. The parent of a language is "und" (root), and of "und" is "".
 
 <a name="Keyword"></a>
 ## type Keyword
 
-Keyword is an extension key and its \(possibly empty\) value.
+Keyword is an extension key and its (possibly empty) value.
 
 ```go
 type Keyword struct{ Key, Value string }
@@ -82,7 +82,7 @@ type Keyword struct{ Key, Value string }
 <a name="Tag"></a>
 ## type Tag
 
-Tag is a parsed Unicode locale identifier. Subtags are kept in canonical case \(language lower, script title, region upper, the rest lower\).
+Tag is a parsed Unicode locale identifier. Subtags are kept in canonical case (language lower, script title, region upper, the rest lower).
 
 ```go
 type Tag struct {
@@ -110,7 +110,7 @@ type Tag struct {
 func FromEnv(category string) Tag
 ```
 
-FromEnv returns the locale the environment sets for a POSIX category such as "LC\_TIME", "LC\_NUMERIC" or "LC\_MESSAGES": the first of LC\_ALL, the category's own variable and LANG that is set, as setlocale\(3\) reads them. Unparsable values give en\-US, and so does an environment with none set.
+FromEnv returns the locale the environment sets for a POSIX category such as "LC\_TIME", "LC\_NUMERIC" or "LC\_MESSAGES": the first of LC\_ALL, the category's own variable and LANG that is set, as setlocale(3) reads them. Unparsable values give en\-US, and so does an environment with none set.
 
 For LC\_MESSAGES the colon\-separated LANGUAGE list comes first, as in gettext: its first usable entry wins, unless the locale is C or POSIX.
 
@@ -121,7 +121,7 @@ For LC\_MESSAGES the colon\-separated LANGUAGE list comes first, as in gettext: 
 func FromPOSIX(s string) (Tag, error)
 ```
 
-FromPOSIX converts a POSIX locale name, as found in LANG and the LC\_\* environment variables \("de\_DE.UTF\-8", "sr\_RS@latin", "ca\_ES@valencia"\), to a Tag. The codeset is dropped, known modifiers become a script or variant subtag and others \("@euro"\) are dropped. "C" and "POSIX" give en\-US\-u\-va\-posix, as ICU does. The result is canonicalized.
+FromPOSIX converts a POSIX locale name, as found in LANG and the LC\_\* environment variables ("de\_DE.UTF\-8", "sr\_RS@latin", "ca\_ES@valencia"), to a Tag. The codeset is dropped, known modifiers become a script or variant subtag and others ("@euro") are dropped. "C" and "POSIX" give en\-US\-u\-va\-posix, as ICU does. The result is canonicalized.
 
 <details><summary>Example</summary>
 <p>
@@ -150,19 +150,19 @@ sr-Latn-RS
 func Parse(s string) (Tag, error)
 ```
 
-Parse parses a Unicode BCP 47 locale identifier \(the unicode\_locale\_id grammar of UTS \#35 as restricted by ECMA\-402: no extlang, no "root", no grandfathered tags\) and normalizes case and order, without replacing aliases. "\_" is accepted as a separator.
+Parse parses a Unicode BCP 47 locale identifier (the unicode\_locale\_id grammar of UTS \#35 as restricted by ECMA\-402: no extlang, no "root", no grandfathered tags) and normalizes case and order, without replacing aliases. "\_" is accepted as a separator.
 
 <a name="Tag.BaseName"></a>
-### func \(Tag\) BaseName
+### func (Tag) BaseName
 
 ```go
 func (t Tag) BaseName() string
 ```
 
-BaseName returns language\[\-script\]\[\-region\]\[\-variants\], without extensions.
+BaseName returns language[\-script][\-region][\-variants], without extensions.
 
 <a name="Tag.Canonical"></a>
-### func \(Tag\) Canonical
+### func (Tag) Canonical
 
 ```go
 func (t Tag) Canonical() Tag
@@ -171,16 +171,16 @@ func (t Tag) Canonical() Tag
 Canonical returns t with aliases replaced and parts sorted.
 
 <a name="Tag.IsRightToLeft"></a>
-### func \(Tag\) IsRightToLeft
+### func (Tag) IsRightToLeft
 
 ```go
 func (t Tag) IsRightToLeft() bool
 ```
 
-IsRightToLeft reports whether text in the locale runs right to left, from its script or its language's likely script, as ECMA\-402 Intl.Locale.prototype.getTextInfo\(\).direction says. User interfaces mirror their layout for such locales.
+IsRightToLeft reports whether text in the locale runs right to left, from its script or its language's likely script, as ECMA\-402 Intl.Locale.prototype.getTextInfo().direction says. User interfaces mirror their layout for such locales.
 
 <a name="Tag.Keyword"></a>
-### func \(Tag\) Keyword
+### func (Tag) Keyword
 
 ```go
 func (t Tag) Keyword(key string) (string, bool)
@@ -189,34 +189,34 @@ func (t Tag) Keyword(key string) (string, bool)
 Keyword returns the value of a \-u\- keyword and whether it is present. A keyword without a value has value "".
 
 <a name="Tag.Maximize"></a>
-### func \(Tag\) Maximize
+### func (Tag) Maximize
 
 ```go
 func (t Tag) Maximize() (Tag, error)
 ```
 
-Maximize adds likely subtags \(UTS \#35 "Add Likely Subtags"\).
+Maximize adds likely subtags (UTS \#35 "Add Likely Subtags").
 
 <a name="Tag.Minimize"></a>
-### func \(Tag\) Minimize
+### func (Tag) Minimize
 
 ```go
 func (t Tag) Minimize() (Tag, error)
 ```
 
-Minimize removes subtags that Maximize would add back \(UTS \#35 "Remove Likely Subtags", favoring the region\).
+Minimize removes subtags that Maximize would add back (UTS \#35 "Remove Likely Subtags", favoring the region).
 
 <a name="Tag.SetKeyword"></a>
-### func \(\*Tag\) SetKeyword
+### func (\*Tag) SetKeyword
 
 ```go
 func (t *Tag) SetKeyword(key, value string)
 ```
 
-SetKeyword sets or removes \(value "\-"\) a \-u\- keyword, keeping order.
+SetKeyword sets or removes (value "\-") a \-u\- keyword, keeping order.
 
 <a name="Tag.String"></a>
-### func \(Tag\) String
+### func (Tag) String
 
 ```go
 func (t Tag) String() string
@@ -225,13 +225,13 @@ func (t Tag) String() string
 String serializes the tag in canonical order.
 
 <a name="Tag.WeekInfo"></a>
-### func \(Tag\) WeekInfo
+### func (Tag) WeekInfo
 
 ```go
 func (t Tag) WeekInfo() WeekInfo
 ```
 
-WeekInfo returns the week convention of t. The region comes from the "rg" keyword when it is valid, then the region subtag, then the likely region of the language \(Maximize\), and falls back to the world \("001"\) data, as ICU does. A valid "fw" keyword overrides the first day. Pass a canonical tag \(Canonical\) to match Intl, which canonicalizes first.
+WeekInfo returns the week convention of t. The region comes from the "rg" keyword when it is valid, then the region subtag, then the likely region of the language (Maximize), and falls back to the world ("001") data, as ICU does. A valid "fw" keyword overrides the first day. Pass a canonical tag (Canonical) to match Intl, which canonicalizes first.
 
 <details><summary>Example</summary>
 <p>
@@ -266,7 +266,7 @@ en-u-fw-mon Monday [Saturday Sunday] 1
 <a name="WeekInfo"></a>
 ## type WeekInfo
 
-WeekInfo is a locale's calendar week convention \(CLDR weekData\), as returned by ECMA\-402 Intl.Locale.prototype.getWeekInfo.
+WeekInfo is a locale's calendar week convention (CLDR weekData), as returned by ECMA\-402 Intl.Locale.prototype.getWeekInfo.
 
 ```go
 type WeekInfo struct {

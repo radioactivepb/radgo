@@ -6,18 +6,18 @@
 import "git.radon.win/radon/radlib-go/compress/snappy"
 ```
 
-Package snappy implements Google's Snappy compression: the block format and the framing format \(https://github.com/google/snappy\), compatible with the reference library and with python\-snappy.
+Package snappy implements Google's Snappy compression: the block format and the framing format (https://github.com/google/snappy), compatible with the reference library and with python\-snappy.
 
-Encode and Decode handle single blocks, as used inside other formats \(Parquet, LevelDB, Cassandra\). NewReader and NewWriter handle the framing format \("sNaPpY" streams, the .sz files the snzip tool writes\).
+Encode and Decode handle single blocks, as used inside other formats (Parquet, LevelDB, Cassandra). NewReader and NewWriter handle the framing format ("sNaPpY" streams, the .sz files the snzip tool writes).
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Blocks are the raw format \(as in LevelDB and Parquet\).
+Blocks are the raw format (as in LevelDB and Parquet).
 
 ```go
 package main
@@ -50,23 +50,23 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Decode\(dst, src \[\]byte\) \(\[\]byte, error\)](<#Decode>)
-- [func DecodeLimit\(dst, src \[\]byte, limit int\) \(\[\]byte, error\)](<#DecodeLimit>)
-- [func DecodedLen\(src \[\]byte\) \(int, error\)](<#DecodedLen>)
-- [func Encode\(dst, src \[\]byte\) \[\]byte](<#Encode>)
-- [func MaxEncodedLen\(n int\) int](<#MaxEncodedLen>)
+- [func Decode(dst, src []byte) ([]byte, error)](<#Decode>)
+- [func DecodeLimit(dst, src []byte, limit int) ([]byte, error)](<#DecodeLimit>)
+- [func DecodedLen(src []byte) (int, error)](<#DecodedLen>)
+- [func Encode(dst, src []byte) []byte](<#Encode>)
+- [func MaxEncodedLen(n int) int](<#MaxEncodedLen>)
 - [type Encoder](<#Encoder>)
-  - [func \(e \*Encoder\) Encode\(dst, src \[\]byte\) \[\]byte](<#Encoder.Encode>)
+  - [func (e \*Encoder) Encode(dst, src []byte) []byte](<#Encoder.Encode>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \*Reader](<#NewReader>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
-  - [func \(z \*Reader\) Reset\(r io.Reader\)](<#Reader.Reset>)
+  - [func NewReader(r io.Reader) \*Reader](<#NewReader>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (z \*Reader) Reset(r io.Reader)](<#Reader.Reset>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer\) \*Writer](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Flush\(\) error](<#Writer.Flush>)
-  - [func \(z \*Writer\) Reset\(w io.Writer\)](<#Writer.Reset>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer) \*Writer](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Flush() error](<#Writer.Flush>)
+  - [func (z \*Writer) Reset(w io.Writer)](<#Writer.Reset>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 
 
 ## Variables
@@ -140,7 +140,7 @@ type Encoder struct {
 ```
 
 <a name="Encoder.Encode"></a>
-### func \(\*Encoder\) Encode
+### func (\*Encoder) Encode
 
 ```go
 func (e *Encoder) Encode(dst, src []byte) []byte
@@ -169,7 +169,7 @@ func NewReader(r io.Reader) *Reader
 NewReader returns a reader for a Snappy framed stream. Concatenated streams are read as one.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
@@ -178,7 +178,7 @@ func (z *Reader) Read(p []byte) (int, error)
 Read implements io.Reader.
 
 <a name="Reader.Reset"></a>
-### func \(\*Reader\) Reset
+### func (\*Reader) Reset
 
 ```go
 func (z *Reader) Reset(r io.Reader)
@@ -242,7 +242,7 @@ framed snappy
 </details>
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -251,7 +251,7 @@ func (z *Writer) Close() error
 Close flushes buffered data. It does not close the underlying writer.
 
 <a name="Writer.Flush"></a>
-### func \(\*Writer\) Flush
+### func (\*Writer) Flush
 
 ```go
 func (z *Writer) Flush() error
@@ -260,7 +260,7 @@ func (z *Writer) Flush() error
 Flush writes buffered data as a chunk.
 
 <a name="Writer.Reset"></a>
-### func \(\*Writer\) Reset
+### func (\*Writer) Reset
 
 ```go
 func (z *Writer) Reset(w io.Writer)
@@ -269,7 +269,7 @@ func (z *Writer) Reset(w io.Writer)
 Reset makes the writer start a new stream on w.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)

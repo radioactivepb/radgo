@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/intl/collate"
 
 Package collate compares strings in language\-sensitive order, as ECMA\-402 Intl.Collator does: the Unicode Collation Algorithm with the CLDR root collation and CLDR/ICU locale tailorings.
 
-It is a port of ICU's collation \(ICU 78.3, CLDR 48.2\): the root table comes from CLDR's FractionalUCA.txt, tailorings are built at run time from the LDML rules in ICU's coll/\*.txt \(ported CollationBuilder, CollationRuleParser and CollationWeights\), and comparison follows CollationCompare. Options and locale resolution follow V8. Input is always normalized to NFD first \(Intl.Collator always sets normalization on\), so ICU's canonical closure is not needed.
+It is a port of ICU's collation (ICU 78.3, CLDR 48.2): the root table comes from CLDR's FractionalUCA.txt, tailorings are built at run time from the LDML rules in ICU's coll/\*.txt (ported CollationBuilder, CollationRuleParser and CollationWeights), and comparison follows CollationCompare. Options and locale resolution follow V8. Input is always normalized to NFD first (Intl.Collator always sets normalization on), so ICU's canonical closure is not needed.
 
 Output was checked against the CLDR CollationTest files and against Node 22's Intl.Collator.
 
@@ -23,7 +23,7 @@ sort.Slice(words, func(i, j int) bool { return c.Compare(words[i], words[j]) < 0
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -73,15 +73,15 @@ sv [apple zebra Zoo äpple]
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Available\(baseName string\) bool](<#Available>)
-- [func Bool\(b bool\) \*bool](<#Bool>)
+- [func Available(baseName string) bool](<#Available>)
+- [func Bool(b bool) \*bool](<#Bool>)
 - [type CaseFirst](<#CaseFirst>)
 - [type Collator](<#Collator>)
-  - [func New\(tags \[\]string, o Options\) \(\*Collator, error\)](<#New>)
-  - [func NewRules\(rules string\) \(\*Collator, error\)](<#NewRules>)
-  - [func \(c \*Collator\) Compare\(a, b string\) int](<#Collator.Compare>)
-  - [func \(c \*Collator\) CompareRunes\(a, b \[\]rune\) int](<#Collator.CompareRunes>)
-  - [func \(c \*Collator\) Resolved\(\) Resolved](<#Collator.Resolved>)
+  - [func New(tags []string, o Options) (\*Collator, error)](<#New>)
+  - [func NewRules(rules string) (\*Collator, error)](<#NewRules>)
+  - [func (c \*Collator) Compare(a, b string) int](<#Collator.Compare>)
+  - [func (c \*Collator) CompareRunes(a, b []rune) int](<#Collator.CompareRunes>)
+  - [func (c \*Collator) Resolved() Resolved](<#Collator.Resolved>)
 - [type Options](<#Options>)
 - [type Resolved](<#Resolved>)
 - [type Strength](<#Strength>)
@@ -124,7 +124,7 @@ Bool returns a pointer to b, for Options.
 <a name="CaseFirst"></a>
 ## type CaseFirst
 
-CaseFirst selects whether upper or lower case sorts first at the tertiary level \(or the case level, when it is on\). It is for reference only: no function of this package takes a CaseFirst; set Options.CaseFirst to "upper", "lower" or "false" instead.
+CaseFirst selects whether upper or lower case sorts first at the tertiary level (or the case level, when it is on). It is for reference only: no function of this package takes a CaseFirst; set Options.CaseFirst to "upper", "lower" or "false" instead.
 
 ```go
 type CaseFirst int
@@ -158,7 +158,7 @@ type Collator struct {
 func New(tags []string, o Options) (*Collator, error)
 ```
 
-New returns a Collator for a BCP 47 language tag \(or a priority list of them; the first available one wins, as with Intl.Collator's "lookup" matcher\).
+New returns a Collator for a BCP 47 language tag (or a priority list of them; the first available one wins, as with Intl.Collator's "lookup" matcher).
 
 <a name="NewRules"></a>
 ### func NewRules
@@ -167,10 +167,10 @@ New returns a Collator for a BCP 47 language tag \(or a priority list of them; t
 func NewRules(rules string) (*Collator, error)
 ```
 
-NewRules returns a Collator for LDML collation rules \(https://www.unicode.org/reports/tr35/tr35-collation.html#Rules\), on top of the CLDR root collation. Settings in the rules \(\[strength 2\], \[alternate shifted\], \[caseFirst upper\], \[numericOrdering on\], ...\) apply; \[import\] can name any locale's collation, such as "\[import de\-u\-co\-phonebk\]".
+NewRules returns a Collator for LDML collation rules (https://www.unicode.org/reports/tr35/tr35-collation.html#Rules), on top of the CLDR root collation. Settings in the rules ([strength 2], [alternate shifted], [caseFirst upper], [numericOrdering on], ...) apply; [import] can name any locale's collation, such as "[import de\-u\-co\-phonebk]".
 
 <a name="Collator.Compare"></a>
-### func \(\*Collator\) Compare
+### func (\*Collator) Compare
 
 ```go
 func (c *Collator) Compare(a, b string) int
@@ -214,16 +214,16 @@ func main() {
 </details>
 
 <a name="Collator.CompareRunes"></a>
-### func \(\*Collator\) CompareRunes
+### func (\*Collator) CompareRunes
 
 ```go
 func (c *Collator) CompareRunes(a, b []rune) int
 ```
 
-CompareRunes is Compare for rune slices; lone surrogates \(as from UTF\-16 text\) are allowed.
+CompareRunes is Compare for rune slices; lone surrogates (as from UTF\-16 text) are allowed.
 
 <a name="Collator.Resolved"></a>
-### func \(\*Collator\) Resolved
+### func (\*Collator) Resolved
 
 ```go
 func (c *Collator) Resolved() Resolved
@@ -267,13 +267,13 @@ type Resolved struct {
 <a name="Strength"></a>
 ## type Strength
 
-Strength is the number of levels compared. It names the UCA levels for reference only: no function of this package takes a Strength, and Options selects the levels with Intl.Collator's Sensitivity strings \("base" is Primary, "accent" Secondary, "case" Primary with the case level, "variant" Tertiary\).
+Strength is the number of levels compared. It names the UCA levels for reference only: no function of this package takes a Strength, and Options selects the levels with Intl.Collator's Sensitivity strings ("base" is Primary, "accent" Secondary, "case" Primary with the case level, "variant" Tertiary).
 
 ```go
 type Strength int
 ```
 
-<a name="Primary"></a>The comparison strengths \(UCA levels\).
+<a name="Primary"></a>The comparison strengths (UCA levels).
 
 ```go
 const (

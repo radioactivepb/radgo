@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/compress/ppmd"
 ```
 
-Package ppmd implements PPMd variant H \(PPMdH\) with the range coder used by 7\-Zip \(method 030401\), and PPMd variant I revision 1 \(PPMdI\) with the carry\-less range coder used by ZIP method 98 \(NewReaderI, NewWriterI\), as encoders and decoders.
+Package ppmd implements PPMd variant H (PPMdH) with the range coder used by 7\-Zip (method 030401), and PPMd variant I revision 1 (PPMdI) with the carry\-less range coder used by ZIP method 98 (NewReaderI, NewWriterI), as encoders and decoders.
 
-The model is a port of 7\-Zip's public\-domain Ppmd7.c \(Igor Pavlov, based on Dmitry Shkarin's PPMd var.H\). It keeps the original memory layout in one byte arena, because the model's behaviour when the arena fills up depends on that layout, and the encoder and decoder must agree with 7\-Zip's to the byte.
+The model is a port of 7\-Zip's public\-domain Ppmd7.c (Igor Pavlov, based on Dmitry Shkarin's PPMd var.H). It keeps the original memory layout in one byte arena, because the model's behaviour when the arena fills up depends on that layout, and the encoder and decoder must agree with 7\-Zip's to the byte.
 
 ```
 packed, props, err := ppmd.Encode(data, &ppmd.WriterOptions{Level: 9})
@@ -16,16 +16,16 @@ packed, props, err := ppmd.Encode(data, &ppmd.WriterOptions{Level: 9})
 data, err = ppmd.Decode(packed, int(props[0]), binary.LittleEndian.Uint32(props[1:]), size)
 ```
 
-Writer options are passed by pointer; nil means level 5. The decoder's parameters \(order, memory size, restore method and size\) are format parameters that must match the encoder's. Readers allocate the model's whole memory size up front, up to MaxMemSize \(about 4 GiB\) for variant H, so callers decoding untrusted streams must check memSize against a limit of their own before calling NewReader, NewReaderProps or NewReaderI.
+Writer options are passed by pointer; nil means level 5. The decoder's parameters (order, memory size, restore method and size) are format parameters that must match the encoder's. Readers allocate the model's whole memory size up front, up to MaxMemSize (about 4 GiB) for variant H, so callers decoding untrusted streams must check memSize against a limit of their own before calling NewReader, NewReaderProps or NewReaderI.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-PPMd variant H \(7\-Zip's PPMd\): the order, memory size and decoded size must travel with the data; Encode returns the order and memory size as 7\-Zip's 5\-byte props.
+PPMd variant H (7\-Zip's PPMd): the order, memory size and decoded size must travel with the data; Encode returns the order and memory size as 7\-Zip's 5\-byte props.
 
 ```go
 package main
@@ -64,27 +64,27 @@ true <nil>
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(src \[\]byte, order int, memSize uint32, size int64\) \(\[\]byte, error\)](<#Decode>)
-- [func DecodeI\(src \[\]byte, order int, memSize uint32, restore int, size int64\) \(\[\]byte, error\)](<#DecodeI>)
-- [func Encode\(src \[\]byte, opt \*WriterOptions\) \(out, props \[\]byte, err error\)](<#Encode>)
-- [func EncodeI\(src \[\]byte, opt \*WriterIOptions\) \(\[\]byte, error\)](<#EncodeI>)
+- [func Decode(src []byte, order int, memSize uint32, size int64) ([]byte, error)](<#Decode>)
+- [func DecodeI(src []byte, order int, memSize uint32, restore int, size int64) ([]byte, error)](<#DecodeI>)
+- [func Encode(src []byte, opt \*WriterOptions) (out, props []byte, err error)](<#Encode>)
+- [func EncodeI(src []byte, opt \*WriterIOptions) ([]byte, error)](<#EncodeI>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader, order int, memSize uint32, size int64\) \(\*Reader, error\)](<#NewReader>)
-  - [func NewReaderProps\(r io.Reader, props \[\]byte, size int64\) \(\*Reader, error\)](<#NewReaderProps>)
-  - [func \(z \*Reader\) Read\(b \[\]byte\) \(int, error\)](<#Reader.Read>)
+  - [func NewReader(r io.Reader, order int, memSize uint32, size int64) (\*Reader, error)](<#NewReader>)
+  - [func NewReaderProps(r io.Reader, props []byte, size int64) (\*Reader, error)](<#NewReaderProps>)
+  - [func (z \*Reader) Read(b []byte) (int, error)](<#Reader.Read>)
 - [type ReaderI](<#ReaderI>)
-  - [func NewReaderI\(r io.Reader, order int, memSize uint32, restore int, size int64\) \(\*ReaderI, error\)](<#NewReaderI>)
-  - [func \(z \*ReaderI\) Read\(b \[\]byte\) \(int, error\)](<#ReaderI.Read>)
+  - [func NewReaderI(r io.Reader, order int, memSize uint32, restore int, size int64) (\*ReaderI, error)](<#NewReaderI>)
+  - [func (z \*ReaderI) Read(b []byte) (int, error)](<#ReaderI.Read>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Props\(\) \[\]byte](<#Writer.Props>)
-  - [func \(z \*Writer\) Write\(b \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Props() []byte](<#Writer.Props>)
+  - [func (z \*Writer) Write(b []byte) (int, error)](<#Writer.Write>)
 - [type WriterI](<#WriterI>)
-  - [func NewWriterI\(w io.Writer, opt \*WriterIOptions\) \(\*WriterI, error\)](<#NewWriterI>)
-  - [func \(z \*WriterI\) Close\(\) error](<#WriterI.Close>)
-  - [func \(z \*WriterI\) Params\(\) \(order int, memSize uint32, restore int\)](<#WriterI.Params>)
-  - [func \(z \*WriterI\) Write\(b \[\]byte\) \(int, error\)](<#WriterI.Write>)
+  - [func NewWriterI(w io.Writer, opt \*WriterIOptions) (\*WriterI, error)](<#NewWriterI>)
+  - [func (z \*WriterI) Close() error](<#WriterI.Close>)
+  - [func (z \*WriterI) Params() (order int, memSize uint32, restore int)](<#WriterI.Params>)
+  - [func (z \*WriterI) Write(b []byte) (int, error)](<#WriterI.Write>)
 - [type WriterIOptions](<#WriterIOptions>)
 - [type WriterOptions](<#WriterOptions>)
 
@@ -142,7 +142,7 @@ var (
 func Decode(src []byte, order int, memSize uint32, size int64) ([]byte, error)
 ```
 
-Decode decodes size bytes \(or up to the end marker, if size is negative\) from src.
+Decode decodes size bytes (or up to the end marker, if size is negative) from src.
 
 <a name="DecodeI"></a>
 ## func DecodeI
@@ -160,7 +160,7 @@ DecodeI decodes a variant I stream; see NewReaderI.
 func Encode(src []byte, opt *WriterOptions) (out, props []byte, err error)
 ```
 
-Encode compresses src and returns the stream and its 5\-byte properties. opt may be nil \(level 5\).
+Encode compresses src and returns the stream and its 5\-byte properties. opt may be nil (level 5).
 
 <a name="EncodeI"></a>
 ## func EncodeI
@@ -169,12 +169,12 @@ Encode compresses src and returns the stream and its 5\-byte properties. opt may
 func EncodeI(src []byte, opt *WriterIOptions) ([]byte, error)
 ```
 
-EncodeI compresses src with an end marker. opt may be nil \(level 5\).
+EncodeI compresses src with an end marker. opt may be nil (level 5).
 
 <details><summary>Example</summary>
 <p>
 
-PPMd variant I is the method of ZIP entries \(method 98\). EncodeI and DecodeI take the same order, memory size and restore method on both sides.
+PPMd variant I is the method of ZIP entries (method 98). EncodeI and DecodeI take the same order, memory size and restore method on both sides.
 
 ```go
 package main
@@ -238,7 +238,7 @@ func NewReaderProps(r io.Reader, props []byte, size int64) (*Reader, error)
 NewReaderProps is NewReader with 7\-Zip's 5\-byte coder properties: the order, then the memory size as a little\-endian uint32.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(b []byte) (int, error)
@@ -249,7 +249,7 @@ Read implements io.Reader.
 <a name="ReaderI"></a>
 ## type ReaderI
 
-ReaderI decompresses a PPMd variant I \(revision 1\) stream, the format of ZIP method 98 after its two\-byte header.
+ReaderI decompresses a PPMd variant I (revision 1) stream, the format of ZIP method 98 after its two\-byte header.
 
 ```go
 type ReaderI struct {
@@ -264,10 +264,10 @@ type ReaderI struct {
 func NewReaderI(r io.Reader, order int, memSize uint32, restore int, size int64) (*ReaderI, error)
 ```
 
-NewReaderI returns a reader that decodes size bytes from r with the encoder's order \(2\-16\), memory size \(at least MinMemSizeI\) and restore method. If size is negative the stream must end with an end marker, which 7\-Zip and WinZip always write.
+NewReaderI returns a reader that decodes size bytes from r with the encoder's order (2\-16), memory size (at least MinMemSizeI) and restore method. If size is negative the stream must end with an end marker, which 7\-Zip and WinZip always write.
 
 <a name="ReaderI.Read"></a>
-### func \(\*ReaderI\) Read
+### func (\*ReaderI) Read
 
 ```go
 func (z *ReaderI) Read(b []byte) (int, error)
@@ -293,10 +293,10 @@ type Writer struct {
 func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
 ```
 
-NewWriter returns a Writer. opt may be nil \(level 5\). Call Close to flush the range coder.
+NewWriter returns a Writer. opt may be nil (level 5). Call Close to flush the range coder.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -305,7 +305,7 @@ func (z *Writer) Close() error
 Close writes the end marker if requested and flushes the stream. It does not close the underlying writer.
 
 <a name="Writer.Props"></a>
-### func \(\*Writer\) Props
+### func (\*Writer) Props
 
 ```go
 func (z *Writer) Props() []byte
@@ -314,7 +314,7 @@ func (z *Writer) Props() []byte
 Props returns 7\-Zip's 5\-byte coder properties for this writer.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(b []byte) (int, error)
@@ -340,10 +340,10 @@ type WriterI struct {
 func NewWriterI(w io.Writer, opt *WriterIOptions) (*WriterI, error)
 ```
 
-NewWriterI returns a WriterI. opt may be nil \(level 5\).
+NewWriterI returns a WriterI. opt may be nil (level 5).
 
 <a name="WriterI.Close"></a>
-### func \(\*WriterI\) Close
+### func (\*WriterI) Close
 
 ```go
 func (z *WriterI) Close() error
@@ -352,16 +352,16 @@ func (z *WriterI) Close() error
 Close writes the end marker and flushes. It does not close the underlying writer.
 
 <a name="WriterI.Params"></a>
-### func \(\*WriterI\) Params
+### func (\*WriterI) Params
 
 ```go
 func (z *WriterI) Params() (order int, memSize uint32, restore int)
 ```
 
-Params returns the model order, memory size in bytes and restore method the writer uses, after defaults from Level are applied. A decoder needs all three \(NewReaderI\); ZIP stores them in the stream's two\-byte header.
+Params returns the model order, memory size in bytes and restore method the writer uses, after defaults from Level are applied. A decoder needs all three (NewReaderI); ZIP stores them in the stream's two\-byte header.
 
 <a name="WriterI.Write"></a>
-### func \(\*WriterI\) Write
+### func (\*WriterI) Write
 
 ```go
 func (z *WriterI) Write(b []byte) (int, error)

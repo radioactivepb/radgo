@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/text/highlight/themes"
 ```
 
-Package themes bundles color themes for text/highlight: VS Code's Dark\+ and Light\+ \(its default themes\), GitHub Dark and Light, and Solarized Dark and Light. All are MIT licensed; data/SOURCES.md names each upstream file and data/LICENSE.\* hold the licenses.
+Package themes bundles color themes for text/highlight: VS Code's Dark\+ and Light\+ (its default themes), GitHub Dark and Light, and Solarized Dark and Light. All are MIT licensed; data/SOURCES.md names each upstream file and data/LICENSE.\* hold the licenses.
 
 ```
 th := themes.ForMode(dark) // Dark+ or Light+
@@ -17,7 +17,7 @@ Each call parses the theme afresh, so the result is yours to change.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -62,13 +62,13 @@ solarized-light Solarized Light false
 ## Index
 
 - [Variables](<#variables>)
-- [func DarkPlus\(\) \*highlight.Theme](<#DarkPlus>)
-- [func ForMode\(dark bool\) \*highlight.Theme](<#ForMode>)
-- [func Get\(name string\) \(\*highlight.Theme, error\)](<#Get>)
-- [func LightPlus\(\) \*highlight.Theme](<#LightPlus>)
-- [func Source\(name string\) \(\[\]byte, error\)](<#Source>)
+- [func DarkPlus() \*highlight.Theme](<#DarkPlus>)
+- [func ForMode(dark bool) \*highlight.Theme](<#ForMode>)
+- [func Get(name string) (\*highlight.Theme, error)](<#Get>)
+- [func LightPlus() \*highlight.Theme](<#LightPlus>)
+- [func Source(name string) ([]byte, error)](<#Source>)
 - [type Info](<#Info>)
-  - [func List\(\) \[\]Info](<#List>)
+  - [func List() []Info](<#List>)
 
 
 ## Variables
@@ -104,7 +104,7 @@ ForMode returns Dark\+ for dark mode and Light\+ otherwise, to follow the system
 func Get(name string) (*highlight.Theme, error)
 ```
 
-Get parses the bundled theme with the given name or title, ignoring case \("dark\-plus", "Light\+"\).
+Get parses the bundled theme with the given name or title, ignoring case ("dark\-plus", "Light\+").
 
 <details><summary>Example</summary>
 <p>
@@ -165,7 +165,7 @@ LightPlus returns VS Code's default light theme.
 func Source(name string) ([]byte, error)
 ```
 
-Source returns a bundled theme's JSON \(VS Code color theme format\), to derive a theme of your own from.
+Source returns a bundled theme's JSON (VS Code color theme format), to derive a theme of your own from.
 
 <a name="Info"></a>
 ## type Info

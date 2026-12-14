@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/encoding/vcard"
 ```
 
-Package vcard reads and writes vCard contact files: versions 2.1 \(the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP\), 3.0 \(RFC 2425 and RFC 2426\) and 4.0 \(RFC 6350\).
+Package vcard reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350).
 
-A Card keeps its properties in file order with their groups and parameters, so reading a card and writing it back keeps what the package does not interpret. Property has helpers for the common value shapes \(Text, Components, Values, Data\) and for TYPE parameters, including vCard 2.1's bare ones such as TEL;CELL.
+A Card keeps its properties in file order with their groups and parameters, so reading a card and writing it back keeps what the package does not interpret. Property has helpers for the common value shapes (Text, Components, Values, Data) and for TYPE parameters, including vCard 2.1's bare ones such as TEL;CELL.
 
 ```
 dec := vcard.NewDecoder(r, nil)
@@ -35,9 +35,9 @@ c.Add(&vcard.Property{Name: "TEL", Params: vcard.Params{"TYPE": {"cell"}}, Value
 _, err := c.WriteTo(w)
 ```
 
-Decoding undoes line folding, vCard 2.1 quoted\-printable and CHARSET \(any label the WHATWG Encoding Standard knows, through text/textenc\), so Property.Value is always UTF\-8. Backslash escapes are left in Value; Text, Components and Values remove them. BASE64 and ENCODING=b values stay encoded in Value; Data decodes them.
+Decoding undoes line folding, vCard 2.1 quoted\-printable and CHARSET (any label the WHATWG Encoding Standard knows, through text/textenc), so Property.Value is always UTF\-8. Backslash escapes are left in Value; Text, Components and Values remove them. BASE64 and ENCODING=b values stay encoded in Value; Data decodes them.
 
-Not supported: vCard 2.1 nested cards \(AGENT with an embedded BEGIN:VCARD\), whose lines are skipped; data: URIs are returned as text, not decoded by Data; xCard and jCard. Lines outside BEGIN:VCARD and END:VCARD are ignored.
+Not supported: vCard 2.1 nested cards (AGENT with an embedded BEGIN:VCARD), whose lines are skipped; data: URIs are returned as text, not decoded by Data; xCard and jCard. Lines outside BEGIN:VCARD and END:VCARD are ignored.
 
 Every limit on untrusted input has a DefaultMax constant and an Options field; going over one returns an error wrapping ErrTooLarge.
 
@@ -49,38 +49,38 @@ Experimental: checked only against the RFC 6350 example and hand\-written cards 
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func EscapeText\(s string\) string](<#EscapeText>)
-- [func JoinComponents\(parts ...string\) string](<#JoinComponents>)
+- [func EscapeText(s string) string](<#EscapeText>)
+- [func JoinComponents(parts ...string) string](<#JoinComponents>)
 - [type Card](<#Card>)
-  - [func New\(version string\) \*Card](<#New>)
-  - [func Parse\(b \[\]byte, opt \*Options\) \(\[\]\*Card, error\)](<#Parse>)
-  - [func \(c \*Card\) Add\(p \*Property\)](<#Card.Add>)
-  - [func \(c \*Card\) AddText\(name, text string\)](<#Card.AddText>)
-  - [func \(c \*Card\) All\(name string\) \[\]\*Property](<#Card.All>)
-  - [func \(c \*Card\) Bytes\(\) \(\[\]byte, error\)](<#Card.Bytes>)
-  - [func \(c \*Card\) FormattedName\(\) string](<#Card.FormattedName>)
-  - [func \(c \*Card\) Get\(name string\) \*Property](<#Card.Get>)
-  - [func \(c \*Card\) Name\(\) Name](<#Card.Name>)
-  - [func \(c \*Card\) Remove\(name string\) int](<#Card.Remove>)
-  - [func \(c \*Card\) Text\(name string\) string](<#Card.Text>)
-  - [func \(c \*Card\) Version\(\) string](<#Card.Version>)
-  - [func \(c \*Card\) WriteTo\(w io.Writer\) \(int64, error\)](<#Card.WriteTo>)
+  - [func New(version string) \*Card](<#New>)
+  - [func Parse(b []byte, opt \*Options) ([]\*Card, error)](<#Parse>)
+  - [func (c \*Card) Add(p \*Property)](<#Card.Add>)
+  - [func (c \*Card) AddText(name, text string)](<#Card.AddText>)
+  - [func (c \*Card) All(name string) []\*Property](<#Card.All>)
+  - [func (c \*Card) Bytes() ([]byte, error)](<#Card.Bytes>)
+  - [func (c \*Card) FormattedName() string](<#Card.FormattedName>)
+  - [func (c \*Card) Get(name string) \*Property](<#Card.Get>)
+  - [func (c \*Card) Name() Name](<#Card.Name>)
+  - [func (c \*Card) Remove(name string) int](<#Card.Remove>)
+  - [func (c \*Card) Text(name string) string](<#Card.Text>)
+  - [func (c \*Card) Version() string](<#Card.Version>)
+  - [func (c \*Card) WriteTo(w io.Writer) (int64, error)](<#Card.WriteTo>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder\(r io.Reader, opt \*Options\) \*Decoder](<#NewDecoder>)
-  - [func \(d \*Decoder\) Decode\(\) \(\*Card, error\)](<#Decoder.Decode>)
+  - [func NewDecoder(r io.Reader, opt \*Options) \*Decoder](<#NewDecoder>)
+  - [func (d \*Decoder) Decode() (\*Card, error)](<#Decoder.Decode>)
 - [type Name](<#Name>)
 - [type Options](<#Options>)
 - [type Params](<#Params>)
-  - [func \(p Params\) Get\(key string\) string](<#Params.Get>)
+  - [func (p Params) Get(key string) string](<#Params.Get>)
 - [type Property](<#Property>)
-  - [func \(p \*Property\) Components\(\) \[\]string](<#Property.Components>)
-  - [func \(p \*Property\) Data\(\) \(\[\]byte, error\)](<#Property.Data>)
-  - [func \(p \*Property\) HasType\(t string\) bool](<#Property.HasType>)
-  - [func \(p \*Property\) Text\(\) string](<#Property.Text>)
-  - [func \(p \*Property\) Types\(\) \[\]string](<#Property.Types>)
-  - [func \(p \*Property\) Values\(\) \[\]string](<#Property.Values>)
+  - [func (p \*Property) Components() []string](<#Property.Components>)
+  - [func (p \*Property) Data() ([]byte, error)](<#Property.Data>)
+  - [func (p \*Property) HasType(t string) bool](<#Property.HasType>)
+  - [func (p \*Property) Text() string](<#Property.Text>)
+  - [func (p \*Property) Types() []string](<#Property.Types>)
+  - [func (p \*Property) Values() []string](<#Property.Values>)
 - [type SyntaxError](<#SyntaxError>)
-  - [func \(e \*SyntaxError\) Error\(\) string](<#SyntaxError.Error>)
+  - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 
 
 ## Constants
@@ -139,7 +139,7 @@ EscapeText escapes s for use as a vCard text Value: backslash, comma, semicolon 
 func JoinComponents(parts ...string) string
 ```
 
-JoinComponents builds a structured value \(N, ADR\) from parts, escaping each with EscapeText and joining them with semicolons.
+JoinComponents builds a structured value (N, ADR) from parts, escaping each with EscapeText and joining them with semicolons.
 
 <a name="Card"></a>
 ## type Card
@@ -216,7 +216,7 @@ Office: +44 20 7946 0000
 </details>
 
 <a name="Card.Add"></a>
-### func \(\*Card\) Add
+### func (\*Card) Add
 
 ```go
 func (c *Card) Add(p *Property)
@@ -225,7 +225,7 @@ func (c *Card) Add(p *Property)
 Add appends p. Its Name is upper\-cased.
 
 <a name="Card.AddText"></a>
-### func \(\*Card\) AddText
+### func (\*Card) AddText
 
 ```go
 func (c *Card) AddText(name, text string)
@@ -234,16 +234,16 @@ func (c *Card) AddText(name, text string)
 AddText appends a property called name whose value is text, escaped as a vCard text value.
 
 <a name="Card.All"></a>
-### func \(\*Card\) All
+### func (\*Card) All
 
 ```go
 func (c *Card) All(name string) []*Property
 ```
 
-All returns every property called name \(any case\), in order. The slice is new; the properties are the card's own.
+All returns every property called name (any case), in order. The slice is new; the properties are the card's own.
 
 <a name="Card.Bytes"></a>
-### func \(\*Card\) Bytes
+### func (\*Card) Bytes
 
 ```go
 func (c *Card) Bytes() ([]byte, error)
@@ -252,7 +252,7 @@ func (c *Card) Bytes() ([]byte, error)
 Bytes returns the card as WriteTo writes it, or nil and the error.
 
 <a name="Card.FormattedName"></a>
-### func \(\*Card\) FormattedName
+### func (\*Card) FormattedName
 
 ```go
 func (c *Card) FormattedName() string
@@ -261,34 +261,34 @@ func (c *Card) FormattedName() string
 FormattedName returns the name to show for the card: FN if it is set, otherwise "Prefix Given Additional Family Suffix" from N, otherwise ORG's first component, otherwise "".
 
 <a name="Card.Get"></a>
-### func \(\*Card\) Get
+### func (\*Card) Get
 
 ```go
 func (c *Card) Get(name string) *Property
 ```
 
-Get returns the first property called name \(any case\), or nil. When several properties share a name, the one with PREF=1 \(4.0\) or TYPE=pref \(2.1, 3.0\) is not preferred here; use All and pick.
+Get returns the first property called name (any case), or nil. When several properties share a name, the one with PREF=1 (4.0) or TYPE=pref (2.1, 3.0) is not preferred here; use All and pick.
 
 <a name="Card.Name"></a>
-### func \(\*Card\) Name
+### func (\*Card) Name
 
 ```go
 func (c *Card) Name() Name
 ```
 
-Name returns the card's N property split into its parts. Parts with several values \(Additional = "Ann,Marie"\) are kept joined with commas.
+Name returns the card's N property split into its parts. Parts with several values (Additional = "Ann,Marie") are kept joined with commas.
 
 <a name="Card.Remove"></a>
-### func \(\*Card\) Remove
+### func (\*Card) Remove
 
 ```go
 func (c *Card) Remove(name string) int
 ```
 
-Remove deletes every property called name \(any case\) and returns how many it removed.
+Remove deletes every property called name (any case) and returns how many it removed.
 
 <a name="Card.Text"></a>
-### func \(\*Card\) Text
+### func (\*Card) Text
 
 ```go
 func (c *Card) Text(name string) string
@@ -297,7 +297,7 @@ func (c *Card) Text(name string) string
 Text returns the unescaped text of the first property called name, or "" if there is none.
 
 <a name="Card.Version"></a>
-### func \(\*Card\) Version
+### func (\*Card) Version
 
 ```go
 func (c *Card) Version() string
@@ -306,7 +306,7 @@ func (c *Card) Version() string
 Version returns the VERSION property's value, such as "2.1", or "".
 
 <a name="Card.WriteTo"></a>
-### func \(\*Card\) WriteTo
+### func (\*Card) WriteTo
 
 ```go
 func (c *Card) WriteTo(w io.Writer) (int64, error)
@@ -314,7 +314,7 @@ func (c *Card) WriteTo(w io.Writer) (int64, error)
 
 WriteTo writes the card to w as BEGIN:VCARD, its properties in order, and END:VCARD, with CRLF line endings. It implements io.WriterTo.
 
-The card's VERSION property decides the dialect. For "2.1", values containing line breaks are written quoted\-printable and non\-ASCII values get CHARSET=UTF\-8, and lines are not folded. For other versions, line breaks in Value are written as \\n, parameter values are quoted where needed \(with RFC 6868 escapes for "4.0"\), and lines are folded at 75 octets without splitting a UTF\-8 sequence. Binary values \(ENCODING=B or BASE64\) are written without their CR and LF characters, which base64 decoders skip, in every version.
+The card's VERSION property decides the dialect. For "2.1", values containing line breaks are written quoted\-printable and non\-ASCII values get CHARSET=UTF\-8, and lines are not folded. For other versions, line breaks in Value are written as \\n, parameter values are quoted where needed (with RFC 6868 escapes for "4.0"), and lines are folded at 75 octets without splitting a UTF\-8 sequence. Binary values (ENCODING=B or BASE64) are written without their CR and LF characters, which base64 decoders skip, in every version.
 
 WriteTo returns an error, and writes nothing, if a property name or group is not made of letters, digits, '\-' and '\_', or a parameter value contains a double quote or line break in a version that cannot express it.
 
@@ -378,7 +378,7 @@ type Decoder struct {
 <details><summary>Example</summary>
 <p>
 
-Read a phonebook as a phone sends it over Bluetooth PBAP \(vCard 2.1\).
+Read a phonebook as a phone sends it over Bluetooth PBAP (vCard 2.1).
 
 ```go
 package main
@@ -432,10 +432,10 @@ Jürgen Müller
 func NewDecoder(r io.Reader, opt *Options) *Decoder
 ```
 
-NewDecoder returns a Decoder reading from r with the limits in opt \(nil means the defaults\). It reads ahead, buffering up to one line.
+NewDecoder returns a Decoder reading from r with the limits in opt (nil means the defaults). It reads ahead, buffering up to one line.
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode() (*Card, error)
@@ -496,13 +496,13 @@ type Params map[string][]string
 ```
 
 <a name="Params.Get"></a>
-### func \(Params\) Get
+### func (Params) Get
 
 ```go
 func (p Params) Get(key string) string
 ```
 
-Get returns the first value of the parameter key \(any case\), or "".
+Get returns the first value of the parameter key (any case), or "".
 
 <a name="Property"></a>
 ## type Property
@@ -525,7 +525,7 @@ type Property struct {
 ```
 
 <a name="Property.Components"></a>
-### func \(\*Property\) Components
+### func (\*Property) Components
 
 ```go
 func (p *Property) Components() []string
@@ -534,43 +534,43 @@ func (p *Property) Components() []string
 Components splits a structured value such as N or ADR on unescaped semicolons and unescapes each part.
 
 <a name="Property.Data"></a>
-### func \(\*Property\) Data
+### func (\*Property) Data
 
 ```go
 func (p *Property) Data() ([]byte, error)
 ```
 
-Data decodes a base64 value \(ENCODING=b in vCard 3.0, ENCODING=BASE64 in vCard 2.1\), such as an embedded PHOTO. It returns ErrNotBase64 for any other value, including vCard 4.0 data: URIs.
+Data decodes a base64 value (ENCODING=b in vCard 3.0, ENCODING=BASE64 in vCard 2.1), such as an embedded PHOTO. It returns ErrNotBase64 for any other value, including vCard 4.0 data: URIs.
 
 <a name="Property.HasType"></a>
-### func \(\*Property\) HasType
+### func (\*Property) HasType
 
 ```go
 func (p *Property) HasType(t string) bool
 ```
 
-HasType reports whether t \(any case\) is one of the property's types.
+HasType reports whether t (any case) is one of the property's types.
 
 <a name="Property.Text"></a>
-### func \(\*Property\) Text
+### func (\*Property) Text
 
 ```go
 func (p *Property) Text() string
 ```
 
-Text returns Value with backslash escapes removed \(\\n and \\N become a newline; \\, \\; \\: and \\\\ become the character\).
+Text returns Value with backslash escapes removed (\\n and \\N become a newline; \\, \\; \\: and \\\\ become the character).
 
 <a name="Property.Types"></a>
-### func \(\*Property\) Types
+### func (\*Property) Types
 
 ```go
 func (p *Property) Types() []string
 ```
 
-Types returns the TYPE parameter values in lower case, with comma\-separated lists split \(TYPE=home,voice\) and duplicates removed, in order of appearance. vCard 2.1 bare types \(TEL;CELL\) are included.
+Types returns the TYPE parameter values in lower case, with comma\-separated lists split (TYPE=home,voice) and duplicates removed, in order of appearance. vCard 2.1 bare types (TEL;CELL) are included.
 
 <a name="Property.Values"></a>
-### func \(\*Property\) Values
+### func (\*Property) Values
 
 ```go
 func (p *Property) Values() []string
@@ -591,7 +591,7 @@ type SyntaxError struct {
 ```
 
 <a name="SyntaxError.Error"></a>
-### func \(\*SyntaxError\) Error
+### func (\*SyntaxError) Error
 
 ```go
 func (e *SyntaxError) Error() string

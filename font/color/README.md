@@ -6,17 +6,17 @@
 import "git.radon.win/radon/radlib-go/font/color"
 ```
 
-Package color reads the colour glyph tables of OpenType fonts: COLR \(versions 0 and 1\) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps.
+Package color reads the colour glyph tables of OpenType fonts: COLR (versions 0 and 1) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps.
 
 The package is named after the font feature; import it under another name, such as fontcolor, next to image/color.
 
-[Font.Paint](<#Font.Paint>) walks a glyph's colour description and reports it to a [Painter](<#Painter>) as a sequence of transforms, clips, fills, gradients, groups and images, the same calls in the same order as HarfBuzz's hb\-paint API \(hb\_font\_paint\_glyph\). A renderer implements Painter once and draws every kind of colour glyph with it. Outlines are not drawn here: the painter receives glyph IDs and loads their outlines with font/sfnt.
+[Font.Paint](<#Font.Paint>) walks a glyph's colour description and reports it to a [Painter](<#Painter>) as a sequence of transforms, clips, fills, gradients, groups and images, the same calls in the same order as HarfBuzz's hb\-paint API (hb\_font\_paint\_glyph). A renderer implements Painter once and draws every kind of colour glyph with it. Outlines are not drawn here: the painter receives glyph IDs and loads their outlines with font/sfnt.
 
-The COLR, CPAL, CBDT and sbix code is a port of HarfBuzz \(MIT licence; Copyright © 2018 Ebrahim Byagowi, © 2020 Google, Inc., © 2022 Matthias Clasen and the other HarfBuzz authors\).
+The COLR, CPAL, CBDT and sbix code is a port of HarfBuzz (MIT licence; Copyright © 2018 Ebrahim Byagowi, © 2020 Google, Inc., © 2022 Matthias Clasen and the other HarfBuzz authors).
 
 ### Variable fonts
 
-New\(sf.Instance\(...\)\) paints that instance of a variable font: the PaintVar\* formats, VarColorStop and variable clip boxes \(ClipBox format 2\) take their deltas from COLR's item variation store, through its DeltaSetIndexMap, as HarfBuzz does, and PaintGlyph outlines and the extents of painted areas come from the instance's varied outlines. Results match HarfBuzz's. A Font from New\(sf\) with sf from sfnt.Parse is the default instance.
+New(sf.Instance(...)) paints that instance of a variable font: the PaintVar\* formats, VarColorStop and variable clip boxes (ClipBox format 2) take their deltas from COLR's item variation store, through its DeltaSetIndexMap, as HarfBuzz does, and PaintGlyph outlines and the extents of painted areas come from the instance's varied outlines. Results match HarfBuzz's. A Font from New(sf) with sf from sfnt.Parse is the default instance.
 
 All tables come from untrusted files. Reads are bounds checked, the paint graph is walked with HarfBuzz's limits on depth, edges, cycles and total work, and nothing in this package panics on malformed data.
 
@@ -33,12 +33,12 @@ cf.Paint(glyph, painter, nil) // painter implements color.Painter
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Paint walks a COLR glyph's paint graph \(v0 layers or v1 paints\) and calls the Painter; PaintOptions picks the palette.
+Paint walks a COLR glyph's paint graph (v0 layers or v1 paints) and calls the Painter; PaintOptions picks the palette.
 
 ```go
 package main
@@ -114,31 +114,31 @@ fill glyph 3 {0 0 0 255}
 
 ## Index
 
-- [func NormalizeColorLine\(stops \[\]ColorStop\) \(lo, hi float32\)](<#NormalizeColorLine>)
-- [func ReduceLinearAnchors\(x0, y0, x1, y1, x2, y2 float32\) \(rx0, ry0, rx1, ry1 float32\)](<#ReduceLinearAnchors>)
+- [func NormalizeColorLine(stops []ColorStop) (lo, hi float32)](<#NormalizeColorLine>)
+- [func ReduceLinearAnchors(x0, y0, x1, y1, x2, y2 float32) (rx0, ry0, rx1, ry1 float32)](<#ReduceLinearAnchors>)
 - [type ColorLine](<#ColorLine>)
-  - [func \(cl \*ColorLine\) Extend\(\) Extend](<#ColorLine.Extend>)
-  - [func \(cl \*ColorLine\) Len\(\) int](<#ColorLine.Len>)
-  - [func \(cl \*ColorLine\) Stops\(dst \[\]ColorStop\) \[\]ColorStop](<#ColorLine.Stops>)
+  - [func (cl \*ColorLine) Extend() Extend](<#ColorLine.Extend>)
+  - [func (cl \*ColorLine) Len() int](<#ColorLine.Len>)
+  - [func (cl \*ColorLine) Stops(dst []ColorStop) []ColorStop](<#ColorLine.Stops>)
 - [type ColorStop](<#ColorStop>)
 - [type CompositeMode](<#CompositeMode>)
 - [type Extend](<#Extend>)
 - [type Extents](<#Extents>)
 - [type Font](<#Font>)
-  - [func New\(f \*sfnt.Font\) \*Font](<#New>)
-  - [func \(f \*Font\) Extents\(g sfnt.GlyphID, opt \*PaintOptions\) \(Extents, bool\)](<#Font.Extents>)
-  - [func \(f \*Font\) HasBitmaps\(\) bool](<#Font.HasBitmaps>)
-  - [func \(f \*Font\) HasCOLR\(\) \(version int, ok bool\)](<#Font.HasCOLR>)
-  - [func \(f \*Font\) IsColorGlyph\(g sfnt.GlyphID\) bool](<#Font.IsColorGlyph>)
-  - [func \(f \*Font\) Layers\(g sfnt.GlyphID\) \[\]Layer](<#Font.Layers>)
-  - [func \(f \*Font\) NumPaletteEntries\(\) int](<#Font.NumPaletteEntries>)
-  - [func \(f \*Font\) NumPalettes\(\) int](<#Font.NumPalettes>)
-  - [func \(f \*Font\) PNG\(g sfnt.GlyphID, ppem int\) \[\]byte](<#Font.PNG>)
-  - [func \(f \*Font\) Paint\(g sfnt.GlyphID, p Painter, opt \*PaintOptions\) bool](<#Font.Paint>)
-  - [func \(f \*Font\) Palette\(i int\) \[\]stdcolor.NRGBA](<#Font.Palette>)
-  - [func \(f \*Font\) PaletteEntryName\(i int\) sfnt.NameID](<#Font.PaletteEntryName>)
-  - [func \(f \*Font\) PaletteFlags\(i int\) PaletteFlags](<#Font.PaletteFlags>)
-  - [func \(f \*Font\) PaletteName\(i int\) sfnt.NameID](<#Font.PaletteName>)
+  - [func New(f \*sfnt.Font) \*Font](<#New>)
+  - [func (f \*Font) Extents(g sfnt.GlyphID, opt \*PaintOptions) (Extents, bool)](<#Font.Extents>)
+  - [func (f \*Font) HasBitmaps() bool](<#Font.HasBitmaps>)
+  - [func (f \*Font) HasCOLR() (version int, ok bool)](<#Font.HasCOLR>)
+  - [func (f \*Font) IsColorGlyph(g sfnt.GlyphID) bool](<#Font.IsColorGlyph>)
+  - [func (f \*Font) Layers(g sfnt.GlyphID) []Layer](<#Font.Layers>)
+  - [func (f \*Font) NumPaletteEntries() int](<#Font.NumPaletteEntries>)
+  - [func (f \*Font) NumPalettes() int](<#Font.NumPalettes>)
+  - [func (f \*Font) PNG(g sfnt.GlyphID, ppem int) []byte](<#Font.PNG>)
+  - [func (f \*Font) Paint(g sfnt.GlyphID, p Painter, opt \*PaintOptions) bool](<#Font.Paint>)
+  - [func (f \*Font) Palette(i int) []stdcolor.NRGBA](<#Font.Palette>)
+  - [func (f \*Font) PaletteEntryName(i int) sfnt.NameID](<#Font.PaletteEntryName>)
+  - [func (f \*Font) PaletteFlags(i int) PaletteFlags](<#Font.PaletteFlags>)
+  - [func (f \*Font) PaletteName(i int) sfnt.NameID](<#Font.PaletteName>)
 - [type Image](<#Image>)
 - [type Layer](<#Layer>)
 - [type PaintOptions](<#PaintOptions>)
@@ -153,7 +153,7 @@ fill glyph 3 {0 0 0 255}
 func NormalizeColorLine(stops []ColorStop) (lo, hi float32)
 ```
 
-NormalizeColorLine sorts stops by offset, keeping the order of equal offsets \(hard stops\), and rescales their offsets to 0..1, as hb\_paint\_normalize\_color\_line. It returns the original offsets of the first and last stop, so the gradient's geometry can be moved to match: the point at original offset t moves to \(t\-lo\)/\(hi\-lo\).
+NormalizeColorLine sorts stops by offset, keeping the order of equal offsets (hard stops), and rescales their offsets to 0..1, as hb\_paint\_normalize\_color\_line. It returns the original offsets of the first and last stop, so the gradient's geometry can be moved to match: the point at original offset t moves to (t\-lo)/(hi\-lo).
 
 <a name="ReduceLinearAnchors"></a>
 ## func ReduceLinearAnchors
@@ -162,7 +162,7 @@ NormalizeColorLine sorts stops by offset, keeping the order of equal offsets \(h
 func ReduceLinearAnchors(x0, y0, x1, y1, x2, y2 float32) (rx0, ry0, rx1, ry1 float32)
 ```
 
-ReduceLinearAnchors turns a COLR linear gradient's three points into the two of an ordinary linear gradient \(stop 0 at p0, stop 1 at p1\), projecting p1 onto the normal of p0\-p2, as hb\_paint\_reduce\_linear\_anchors.
+ReduceLinearAnchors turns a COLR linear gradient's three points into the two of an ordinary linear gradient (stop 0 at p0, stop 1 at p1), projecting p1 onto the normal of p0\-p2, as hb\_paint\_reduce\_linear\_anchors.
 
 <a name="ColorLine"></a>
 ## type ColorLine
@@ -176,7 +176,7 @@ type ColorLine struct {
 ```
 
 <a name="ColorLine.Extend"></a>
-### func \(\*ColorLine\) Extend
+### func (\*ColorLine) Extend
 
 ```go
 func (cl *ColorLine) Extend() Extend
@@ -185,7 +185,7 @@ func (cl *ColorLine) Extend() Extend
 Extend returns how the gradient continues outside its stops.
 
 <a name="ColorLine.Len"></a>
-### func \(\*ColorLine\) Len
+### func (\*ColorLine) Len
 
 ```go
 func (cl *ColorLine) Len() int
@@ -194,13 +194,13 @@ func (cl *ColorLine) Len() int
 Len returns the number of stops.
 
 <a name="ColorLine.Stops"></a>
-### func \(\*ColorLine\) Stops
+### func (\*ColorLine) Stops
 
 ```go
 func (cl *ColorLine) Stops(dst []ColorStop) []ColorStop
 ```
 
-Stops appends the colour stops, in table order \(not necessarily sorted by offset\), to dst.
+Stops appends the colour stops, in table order (not necessarily sorted by offset), to dst.
 
 <a name="ColorStop"></a>
 ## type ColorStop
@@ -219,7 +219,7 @@ type ColorStop struct {
 <a name="CompositeMode"></a>
 ## type CompositeMode
 
-CompositeMode is a COLR PaintComposite mode \(the W3C compositing and blending modes\).
+CompositeMode is a COLR PaintComposite mode (the W3C compositing and blending modes).
 
 ```go
 type CompositeMode uint8
@@ -309,10 +309,10 @@ type Font struct {
 func New(f *sfnt.Font) *Font
 ```
 
-New reads the colour tables of f. Missing or malformed tables are treated as absent. For an instance of a variable font \(sfnt.Font.Instance\), COLR paints are drawn at that instance.
+New reads the colour tables of f. Missing or malformed tables are treated as absent. For an instance of a variable font (sfnt.Font.Instance), COLR paints are drawn at that instance.
 
 <a name="Font.Extents"></a>
-### func \(\*Font\) Extents
+### func (\*Font) Extents
 
 ```go
 func (f *Font) Extents(g sfnt.GlyphID, opt *PaintOptions) (Extents, bool)
@@ -323,7 +323,7 @@ Extents returns the bounds of colour glyph g in font units, as HarfBuzz's hb\_fo
 The extents of COLR glyphs without a clip box, and the outline bounds they are computed from, are cached in f, at most one entry per glyph.
 
 <a name="Font.HasBitmaps"></a>
-### func \(\*Font\) HasBitmaps
+### func (\*Font) HasBitmaps
 
 ```go
 func (f *Font) HasBitmaps() bool
@@ -332,16 +332,16 @@ func (f *Font) HasBitmaps() bool
 HasBitmaps reports whether the font has PNG colour bitmaps in CBDT or sbix.
 
 <a name="Font.HasCOLR"></a>
-### func \(\*Font\) HasCOLR
+### func (\*Font) HasCOLR
 
 ```go
 func (f *Font) HasCOLR() (version int, ok bool)
 ```
 
-HasCOLR reports whether the font has COLR colour glyphs, and of which version \(0 or 1; 1 also covers version\-0 glyphs\).
+HasCOLR reports whether the font has COLR colour glyphs, and of which version (0 or 1; 1 also covers version\-0 glyphs).
 
 <a name="Font.IsColorGlyph"></a>
-### func \(\*Font\) IsColorGlyph
+### func (\*Font) IsColorGlyph
 
 ```go
 func (f *Font) IsColorGlyph(g sfnt.GlyphID) bool
@@ -350,7 +350,7 @@ func (f *Font) IsColorGlyph(g sfnt.GlyphID) bool
 IsColorGlyph reports whether glyph g has a colour description that [Font.Paint](<#Font.Paint>) draws.
 
 <a name="Font.Layers"></a>
-### func \(\*Font\) Layers
+### func (\*Font) Layers
 
 ```go
 func (f *Font) Layers(g sfnt.GlyphID) []Layer
@@ -359,7 +359,7 @@ func (f *Font) Layers(g sfnt.GlyphID) []Layer
 Layers returns the layers of a COLR version 0 glyph, bottom first, or nil.
 
 <a name="Font.NumPaletteEntries"></a>
-### func \(\*Font\) NumPaletteEntries
+### func (\*Font) NumPaletteEntries
 
 ```go
 func (f *Font) NumPaletteEntries() int
@@ -368,7 +368,7 @@ func (f *Font) NumPaletteEntries() int
 NumPaletteEntries returns the number of colours in each palette.
 
 <a name="Font.NumPalettes"></a>
-### func \(\*Font\) NumPalettes
+### func (\*Font) NumPalettes
 
 ```go
 func (f *Font) NumPalettes() int
@@ -377,16 +377,16 @@ func (f *Font) NumPalettes() int
 NumPalettes returns the number of CPAL palettes.
 
 <a name="Font.PNG"></a>
-### func \(\*Font\) PNG
+### func (\*Font) PNG
 
 ```go
 func (f *Font) PNG(g sfnt.GlyphID, ppem int) []byte
 ```
 
-PNG returns the PNG image of bitmap glyph g from the strike PPEM selects \(0 for the largest\), from sbix or else CBDT, as hb\_ot\_color\_glyph\_reference\_png, or nil. The slice aliases the font data.
+PNG returns the PNG image of bitmap glyph g from the strike PPEM selects (0 for the largest), from sbix or else CBDT, as hb\_ot\_color\_glyph\_reference\_png, or nil. The slice aliases the font data.
 
 <a name="Font.Paint"></a>
-### func \(\*Font\) Paint
+### func (\*Font) Paint
 
 ```go
 func (f *Font) Paint(g sfnt.GlyphID, p Painter, opt *PaintOptions) bool
@@ -395,7 +395,7 @@ func (f *Font) Paint(g sfnt.GlyphID, p Painter, opt *PaintOptions) bool
 Paint draws glyph g's colour description with p and reports whether g has one. COLR glyphs come first, then sbix, then CBDT, as HarfBuzz. When it returns false p has not been called; draw the outline in the text colour instead.
 
 <a name="Font.Palette"></a>
-### func \(\*Font\) Palette
+### func (\*Font) Palette
 
 ```go
 func (f *Font) Palette(i int) []stdcolor.NRGBA
@@ -445,7 +445,7 @@ true 4
 </details>
 
 <a name="Font.PaletteEntryName"></a>
-### func \(\*Font\) PaletteEntryName
+### func (\*Font) PaletteEntryName
 
 ```go
 func (f *Font) PaletteEntryName(i int) sfnt.NameID
@@ -454,22 +454,22 @@ func (f *Font) PaletteEntryName(i int) sfnt.NameID
 PaletteEntryName returns the name ID of the label for colour index i in every palette, or 0xFFFF.
 
 <a name="Font.PaletteFlags"></a>
-### func \(\*Font\) PaletteFlags
+### func (\*Font) PaletteFlags
 
 ```go
 func (f *Font) PaletteFlags(i int) PaletteFlags
 ```
 
-PaletteFlags returns the flags of palette i \(CPAL version 1\).
+PaletteFlags returns the flags of palette i (CPAL version 1).
 
 <a name="Font.PaletteName"></a>
-### func \(\*Font\) PaletteName
+### func (\*Font) PaletteName
 
 ```go
 func (f *Font) PaletteName(i int) sfnt.NameID
 ```
 
-PaletteName returns the name ID of palette i's label, or 0xFFFF. Look the name up with \[sfnt.Font.Name\].
+PaletteName returns the name ID of palette i's label, or 0xFFFF. Look the name up with [sfnt.Font.Name].
 
 <a name="Image"></a>
 ## type Image
@@ -535,7 +535,7 @@ type PaintOptions struct {
 
 Painter receives a colour glyph as drawing operations, in the order and with the meaning of HarfBuzz's hb\_paint\_funcs\_t. Coordinates are in font units, y up. Every Push has a matching Pop.
 
-The current transform maps the coordinates of later calls into glyph space; clips and groups nest within it. Paint calls \(Color, the gradients, Image\) fill the whole current clip.
+The current transform maps the coordinates of later calls into glyph space; clips and groups nest within it. Paint calls (Color, the gradients, Image) fill the whole current clip.
 
 ```go
 type Painter interface {

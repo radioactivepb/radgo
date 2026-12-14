@@ -8,30 +8,30 @@ import "git.radon.win/radon/radlib-go/image/svg"
 
 Package svg parses SVG images and renders them with image/gfx.
 
-Parsing happens in two steps. The XML is read into an [Element](<#Element>) tree \(the source document, which implements selector.Element so the CSS cascade can match it\). [Build](<#Build>) then resolves that tree into a render tree, a [Document](<#Document>) of [Group](<#Group>), [Path](<#Path>) and [Image](<#Image>) nodes in which everything has been worked out: \<style\> sheets and presentation attributes cascaded through web/css/cascade, lengths and percentages converted to px, transforms, viewBox and preserveAspectRatio applied, \<use\> and \<symbol\> instantiated, and paint servers \(gradients and patterns\), clip paths and masks looked up. [Parse](<#Parse>) does both steps.
+Parsing happens in two steps. The XML is read into an [Element](<#Element>) tree (the source document, which implements selector.Element so the CSS cascade can match it). [Build](<#Build>) then resolves that tree into a render tree, a [Document](<#Document>) of [Group](<#Group>), [Path](<#Path>) and [Image](<#Image>) nodes in which everything has been worked out: \<style\> sheets and presentation attributes cascaded through web/css/cascade, lengths and percentages converted to px, transforms, viewBox and preserveAspectRatio applied, \<use\> and \<symbol\> instantiated, and paint servers (gradients and patterns), clip paths and masks looked up. [Parse](<#Parse>) does both steps.
 
 ```
 doc, err := svg.Parse(f, nil)
 img := doc.Rasterize(256, 256) // *gfx.Surface, an image.Image
 ```
 
-The render tree is plain data, so a caller can inspect or change it \(recolour paths, drop groups\) before drawing, or draw it with its own backend: [Document.Render](<#Document.Render>) and [RenderNode](<#RenderNode>) draw onto any gfx.Canvas, and every field a renderer needs is exported.
+The render tree is plain data, so a caller can inspect or change it (recolour paths, drop groups) before drawing, or draw it with its own backend: [Document.Render](<#Document.Render>) and [RenderNode](<#RenderNode>) draw onto any gfx.Canvas, and every field a renderer needs is exported.
 
 [FromHTML](<#FromHTML>) resolves inline \<svg\> from a web/html document, taking the page's style sheets through [Options](<#Options>).
 
 ### Status
 
-Experimental: the renderer passes 1,025 of the 1,815 resvg tests, and most of the other non\-filter, non\-text cases match Chrome instead. Structure, shapes, paths, gradients, patterns, clipping, masks, markers and images are in; filters and text are not \(see Conformance\), and the API may still change.
+Experimental: the renderer passes 1,025 of the 1,815 resvg tests, and most of the other non\-filter, non\-text cases match Chrome instead. Structure, shapes, paths, gradients, patterns, clipping, masks, markers and images are in; filters and text are not (see Conformance), and the API may still change.
 
 ### Conformance
 
-Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite \(testdata/resvg\-pass.txt lists the tests that match its reference images\), with Chrome deciding where the two disagree. Unsupported for now: filters \(filtered elements draw unfiltered\) and text. SMIL animation is not planned.
+Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite (testdata/resvg\-pass.txt lists the tests that match its reference images), with Chrome deciding where the two disagree. Unsupported for now: filters (filtered elements draw unfiltered) and text. SMIL animation is not planned.
 
-\<image\> decodes PNG, JPEG, GIF and WebP through image.Decode \(and any other format the program registers\) and SVG, from data: URLs or through [Options](<#Options>).Load. Like a browser's SVG\-in\-\<img\>, an SVG used as an image gets no outside style sheets and loads only data: URLs.
+\<image\> decodes PNG, JPEG, GIF and WebP through image.Decode (and any other format the program registers) and SVG, from data: URLs or through [Options](<#Options>).Load. Like a browser's SVG\-in\-\<img\>, an SVG used as an image gets no outside style sheets and loads only data: URLs.
 
 ### Limits
 
-[Options](<#Options>).MaxNodes \(default 100,000; negative for no limit, trusted input only\) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, and a rendering caches their pixels and stops drawing offscreen content \(masks, clips, pattern tiles\) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks \(at least 2^24 pixels\) further groups that need one are left out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken, a raster \<image\> may have at most 2^26 pixels, SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
+[Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, and a rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks (at least 2^24 pixels) further groups that need one are left out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken, a raster \<image\> may have at most 2^26 pixels, SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
 
 <details><summary>Example</summary>
 <p>
@@ -137,33 +137,33 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func ParsePathData\(d string\) \(p \*gfx.Path, ok bool\)](<#ParsePathData>)
-- [func ParseTransform\(v string\) \(gfx.Affine, bool\)](<#ParseTransform>)
-- [func RenderNode\(cv gfx.Canvas, n Node\)](<#RenderNode>)
+- [func ParsePathData(d string) (p \*gfx.Path, ok bool)](<#ParsePathData>)
+- [func ParseTransform(v string) (gfx.Affine, bool)](<#ParseTransform>)
+- [func RenderNode(cv gfx.Canvas, n Node)](<#RenderNode>)
 - [type ClipPath](<#ClipPath>)
 - [type Color](<#Color>)
 - [type Content](<#Content>)
 - [type Document](<#Document>)
-  - [func Build\(root \*Element, opts \*Options\) \(\*Document, error\)](<#Build>)
-  - [func FromHTML\(n \*html.Node, opts \*Options\) \(\*Document, error\)](<#FromHTML>)
-  - [func Parse\(r io.Reader, opts \*Options\) \(\*Document, error\)](<#Parse>)
-  - [func ParseString\(s string, opts \*Options\) \(\*Document, error\)](<#ParseString>)
-  - [func \(d \*Document\) Rasterize\(w, h int\) \*gfx.Surface](<#Document.Rasterize>)
-  - [func \(d \*Document\) Render\(cv gfx.Canvas\)](<#Document.Render>)
+  - [func Build(root \*Element, opts \*Options) (\*Document, error)](<#Build>)
+  - [func FromHTML(n \*html.Node, opts \*Options) (\*Document, error)](<#FromHTML>)
+  - [func Parse(r io.Reader, opts \*Options) (\*Document, error)](<#Parse>)
+  - [func ParseString(s string, opts \*Options) (\*Document, error)](<#ParseString>)
+  - [func (d \*Document) Rasterize(w, h int) \*gfx.Surface](<#Document.Rasterize>)
+  - [func (d \*Document) Render(cv gfx.Canvas)](<#Document.Render>)
 - [type Element](<#Element>)
-  - [func ParseElement\(r io.Reader\) \(\*Element, error\)](<#ParseElement>)
-  - [func \(e \*Element\) Attrib\(space, name string\) \(string, bool\)](<#Element.Attrib>)
-  - [func \(e \*Element\) EachAttr\(fn func\(namespace, name, value string\) bool\)](<#Element.EachAttr>)
-  - [func \(e \*Element\) FirstChild\(\) selector.Element](<#Element.FirstChild>)
-  - [func \(e \*Element\) ID\(\) string](<#Element.ID>)
-  - [func \(e \*Element\) IsEmpty\(\) bool](<#Element.IsEmpty>)
-  - [func \(e \*Element\) LocalName\(\) string](<#Element.LocalName>)
-  - [func \(e \*Element\) Namespace\(\) string](<#Element.Namespace>)
-  - [func \(e \*Element\) NextSibling\(\) selector.Element](<#Element.NextSibling>)
-  - [func \(e \*Element\) Parent\(\) selector.Element](<#Element.Parent>)
-  - [func \(e \*Element\) ParentElement\(\) \*Element](<#Element.ParentElement>)
-  - [func \(e \*Element\) PrevSibling\(\) selector.Element](<#Element.PrevSibling>)
-  - [func \(e \*Element\) TextContent\(\) string](<#Element.TextContent>)
+  - [func ParseElement(r io.Reader) (\*Element, error)](<#ParseElement>)
+  - [func (e \*Element) Attrib(space, name string) (string, bool)](<#Element.Attrib>)
+  - [func (e \*Element) EachAttr(fn func(namespace, name, value string) bool)](<#Element.EachAttr>)
+  - [func (e \*Element) FirstChild() selector.Element](<#Element.FirstChild>)
+  - [func (e \*Element) ID() string](<#Element.ID>)
+  - [func (e \*Element) IsEmpty() bool](<#Element.IsEmpty>)
+  - [func (e \*Element) LocalName() string](<#Element.LocalName>)
+  - [func (e \*Element) Namespace() string](<#Element.Namespace>)
+  - [func (e \*Element) NextSibling() selector.Element](<#Element.NextSibling>)
+  - [func (e \*Element) Parent() selector.Element](<#Element.Parent>)
+  - [func (e \*Element) ParentElement() \*Element](<#Element.ParentElement>)
+  - [func (e \*Element) PrevSibling() selector.Element](<#Element.PrevSibling>)
+  - [func (e \*Element) TextContent() string](<#Element.TextContent>)
 - [type Fill](<#Fill>)
 - [type Filter](<#Filter>)
 - [type Group](<#Group>)
@@ -174,7 +174,7 @@ func main() {
 - [type Options](<#Options>)
 - [type Paint](<#Paint>)
 - [type PaintOrder](<#PaintOrder>)
-  - [func \(o PaintOrder\) Parts\(\) \[3\]PaintPart](<#PaintOrder.Parts>)
+  - [func (o PaintOrder) Parts() [3]PaintPart](<#PaintOrder.Parts>)
 - [type PaintPart](<#PaintPart>)
 - [type Path](<#Path>)
 - [type Pattern](<#Pattern>)
@@ -198,7 +198,7 @@ const (
 
 ## Variables
 
-<a name="ErrEntityExpansion"></a>ErrEntityExpansion reports a document whose internal DTD entities expand past 16 MB \(an "XML bomb"\).
+<a name="ErrEntityExpansion"></a>ErrEntityExpansion reports a document whose internal DTD entities expand past 16 MB (an "XML bomb").
 
 ```go
 var ErrEntityExpansion = errors.New("svg: entity expansion too large")
@@ -217,7 +217,7 @@ var ErrNotSVG = errors.New("svg: root element is not <svg>")
 func ParsePathData(d string) (p *gfx.Path, ok bool)
 ```
 
-ParsePathData parses SVG path data \(the d attribute\). As SVG requires, a path with an error renders up to the error: the returned path holds the commands before it, and ok is false.
+ParsePathData parses SVG path data (the d attribute). As SVG requires, a path with an error renders up to the error: the returned path holds the commands before it, and ok is false.
 
 <a name="ParseTransform"></a>
 ## func ParseTransform
@@ -226,7 +226,7 @@ ParsePathData parses SVG path data \(the d attribute\). As SVG requires, a path 
 func ParseTransform(v string) (gfx.Affine, bool)
 ```
 
-ParseTransform parses an SVG transform attribute \("translate\(10 20\) rotate\(45\)"\). An invalid list gives the identity and false, as SVG treats it as if the attribute were absent.
+ParseTransform parses an SVG transform attribute ("translate(10 20) rotate(45)"). An invalid list gives the identity and false, as SVG treats it as if the attribute were absent.
 
 <a name="RenderNode"></a>
 ## func RenderNode
@@ -235,7 +235,7 @@ ParseTransform parses an SVG transform attribute \("translate\(10 20\) rotate\(4
 func RenderNode(cv gfx.Canvas, n Node)
 ```
 
-RenderNode draws one node of a tree, in the canvas's current transform \(which stands for the node's parent coordinates\).
+RenderNode draws one node of a tree, in the canvas's current transform (which stands for the node's parent coordinates).
 
 <a name="ClipPath"></a>
 ## type ClipPath
@@ -278,7 +278,7 @@ type Content struct {
 <a name="Document"></a>
 ## type Document
 
-A Document is a parsed and resolved SVG image: a tree of groups, paths and images in which styles, units, references \(use, paint servers, clip paths, masks, markers\) and text have been resolved, so that rendering only draws. Callers may walk or change the tree, or render it with their own backend.
+A Document is a parsed and resolved SVG image: a tree of groups, paths and images in which styles, units, references (use, paint servers, clip paths, masks, markers) and text have been resolved, so that rendering only draws. Callers may walk or change the tree, or render it with their own backend.
 
 ```go
 type Document struct {
@@ -308,7 +308,7 @@ Build resolves a parsed element tree whose root is an \<svg\> element.
 func FromHTML(n *html.Node, opts *Options) (*Document, error)
 ```
 
-FromHTML resolves an \<svg\> element of a parsed HTML document \(inline SVG\) into a render tree. Pass the HTML document's style sheets in opts.Sheets for them to apply.
+FromHTML resolves an \<svg\> element of a parsed HTML document (inline SVG) into a render tree. Pass the HTML document's style sheets in opts.Sheets for them to apply.
 
 <a name="Parse"></a>
 ### func Parse
@@ -329,7 +329,7 @@ func ParseString(s string, opts *Options) (*Document, error)
 ParseString is Parse on a string.
 
 <a name="Document.Rasterize"></a>
-### func \(\*Document\) Rasterize
+### func (\*Document) Rasterize
 
 ```go
 func (d *Document) Rasterize(w, h int) *gfx.Surface
@@ -338,7 +338,7 @@ func (d *Document) Rasterize(w, h int) *gfx.Surface
 Rasterize renders the document into a new w by h surface, scaling the image to fill it.
 
 <a name="Document.Render"></a>
-### func \(\*Document\) Render
+### func (\*Document) Render
 
 ```go
 func (d *Document) Render(cv gfx.Canvas)
@@ -375,16 +375,16 @@ func ParseElement(r io.Reader) (*Element, error)
 ParseElement reads an SVG document into its element tree without resolving it, for callers that inspect or edit the source before passing it to Build.
 
 <a name="Element.Attrib"></a>
-### func \(\*Element\) Attrib
+### func (\*Element) Attrib
 
 ```go
 func (e *Element) Attrib(space, name string) (string, bool)
 ```
 
-Attrib returns the value of the attribute with the given local name and namespace \("" for none\).
+Attrib returns the value of the attribute with the given local name and namespace ("" for none).
 
 <a name="Element.EachAttr"></a>
-### func \(\*Element\) EachAttr
+### func (\*Element) EachAttr
 
 ```go
 func (e *Element) EachAttr(fn func(namespace, name, value string) bool)
@@ -393,7 +393,7 @@ func (e *Element) EachAttr(fn func(namespace, name, value string) bool)
 EachAttr calls fn for each attribute until fn returns false.
 
 <a name="Element.FirstChild"></a>
-### func \(\*Element\) FirstChild
+### func (\*Element) FirstChild
 
 ```go
 func (e *Element) FirstChild() selector.Element
@@ -402,7 +402,7 @@ func (e *Element) FirstChild() selector.Element
 FirstChild returns the first child element, or nil.
 
 <a name="Element.ID"></a>
-### func \(\*Element\) ID
+### func (\*Element) ID
 
 ```go
 func (e *Element) ID() string
@@ -411,7 +411,7 @@ func (e *Element) ID() string
 ID returns the id attribute.
 
 <a name="Element.IsEmpty"></a>
-### func \(\*Element\) IsEmpty
+### func (\*Element) IsEmpty
 
 ```go
 func (e *Element) IsEmpty() bool
@@ -420,7 +420,7 @@ func (e *Element) IsEmpty() bool
 IsEmpty reports whether the element has no child elements and no text, for the :empty selector.
 
 <a name="Element.LocalName"></a>
-### func \(\*Element\) LocalName
+### func (\*Element) LocalName
 
 ```go
 func (e *Element) LocalName() string
@@ -429,16 +429,16 @@ func (e *Element) LocalName() string
 LocalName returns the element's local name, such as "rect".
 
 <a name="Element.Namespace"></a>
-### func \(\*Element\) Namespace
+### func (\*Element) Namespace
 
 ```go
 func (e *Element) Namespace() string
 ```
 
-Namespace returns the element's namespace URL \(NS for SVG elements\).
+Namespace returns the element's namespace URL (NS for SVG elements).
 
 <a name="Element.NextSibling"></a>
-### func \(\*Element\) NextSibling
+### func (\*Element) NextSibling
 
 ```go
 func (e *Element) NextSibling() selector.Element
@@ -447,7 +447,7 @@ func (e *Element) NextSibling() selector.Element
 NextSibling returns the next sibling element, or nil.
 
 <a name="Element.Parent"></a>
-### func \(\*Element\) Parent
+### func (\*Element) Parent
 
 ```go
 func (e *Element) Parent() selector.Element
@@ -456,7 +456,7 @@ func (e *Element) Parent() selector.Element
 Parent returns the parent element, or nil at the root.
 
 <a name="Element.ParentElement"></a>
-### func \(\*Element\) ParentElement
+### func (\*Element) ParentElement
 
 ```go
 func (e *Element) ParentElement() *Element
@@ -465,7 +465,7 @@ func (e *Element) ParentElement() *Element
 ParentElement returns the parent element, or nil.
 
 <a name="Element.PrevSibling"></a>
-### func \(\*Element\) PrevSibling
+### func (\*Element) PrevSibling
 
 ```go
 func (e *Element) PrevSibling() selector.Element
@@ -474,7 +474,7 @@ func (e *Element) PrevSibling() selector.Element
 PrevSibling returns the previous sibling element, or nil.
 
 <a name="Element.TextContent"></a>
-### func \(\*Element\) TextContent
+### func (\*Element) TextContent
 
 ```go
 func (e *Element) TextContent() string
@@ -562,7 +562,7 @@ type Image struct {
 <a name="LinearGradient"></a>
 ## type LinearGradient
 
-A LinearGradient paints along the line from \(X1, Y1\) to \(X2, Y2\), in the coordinates given by Transform applied to the user space of the painted element \(objectBoundingBox units are resolved into Transform\).
+A LinearGradient paints along the line from (X1, Y1) to (X2, Y2), in the coordinates given by Transform applied to the user space of the painted element (objectBoundingBox units are resolved into Transform).
 
 ```go
 type LinearGradient struct {
@@ -677,7 +677,7 @@ const (
 ```
 
 <a name="PaintOrder.Parts"></a>
-### func \(PaintOrder\) Parts
+### func (PaintOrder) Parts
 
 ```go
 func (o PaintOrder) Parts() [3]PaintPart
@@ -780,7 +780,7 @@ type Primitive struct {
 <a name="RadialGradient"></a>
 ## type RadialGradient
 
-A RadialGradient paints between the focal circle \(FX, FY, FR\) and the end circle \(CX, CY, R\).
+A RadialGradient paints between the focal circle (FX, FY, FR) and the end circle (CX, CY, R).
 
 ```go
 type RadialGradient struct {

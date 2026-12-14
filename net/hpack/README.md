@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/hpack"
 ```
 
-Package hpack implements HPACK header compression for HTTP/2 \(RFC 7541\), plus the prefixed\-integer and Huffman primitives that QPACK \(RFC 9204\) shares with it.
+Package hpack implements HPACK header compression for HTTP/2 (RFC 7541), plus the prefixed\-integer and Huffman primitives that QPACK (RFC 9204) shares with it.
 
 ### Quick start
 
@@ -20,7 +20,7 @@ fmt.Println(fields) // [{:method GET}]
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -68,33 +68,33 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func AppendHuffman\(dst \[\]byte, s string\) \[\]byte](<#AppendHuffman>)
-- [func AppendInt\(dst \[\]byte, first byte, n uint, v uint64\) \[\]byte](<#AppendInt>)
-- [func AppendString\(dst \[\]byte, first, hbit byte, n uint, s string\) \[\]byte](<#AppendString>)
-- [func HuffmanDecode\(p \[\]byte\) \(string, error\)](<#HuffmanDecode>)
-- [func HuffmanEncodedLen\(s string\) int](<#HuffmanEncodedLen>)
-- [func ReadInt\(p \[\]byte, n uint\) \(uint64, \[\]byte, error\)](<#ReadInt>)
-- [func ReadString\(p \[\]byte, hbit byte, n uint, maxLen int\) \(string, \[\]byte, error\)](<#ReadString>)
+- [func AppendHuffman(dst []byte, s string) []byte](<#AppendHuffman>)
+- [func AppendInt(dst []byte, first byte, n uint, v uint64) []byte](<#AppendInt>)
+- [func AppendString(dst []byte, first, hbit byte, n uint, s string) []byte](<#AppendString>)
+- [func HuffmanDecode(p []byte) (string, error)](<#HuffmanDecode>)
+- [func HuffmanEncodedLen(s string) int](<#HuffmanEncodedLen>)
+- [func ReadInt(p []byte, n uint) (uint64, []byte, error)](<#ReadInt>)
+- [func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error)](<#ReadString>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder\(maxSize int\) \*Decoder](<#NewDecoder>)
-  - [func \(d \*Decoder\) Decode\(p \[\]byte\) \(\[\]HeaderField, error\)](<#Decoder.Decode>)
+  - [func NewDecoder(maxSize int) \*Decoder](<#NewDecoder>)
+  - [func (d \*Decoder) Decode(p []byte) ([]HeaderField, error)](<#Decoder.Decode>)
 - [type Encoder](<#Encoder>)
-  - [func NewEncoder\(\) \*Encoder](<#NewEncoder>)
-  - [func \(e \*Encoder\) AppendField\(dst \[\]byte, f HeaderField, sensitive bool\) \[\]byte](<#Encoder.AppendField>)
-  - [func \(e \*Encoder\) SetMaxDynamicTableSize\(v int\)](<#Encoder.SetMaxDynamicTableSize>)
+  - [func NewEncoder() \*Encoder](<#NewEncoder>)
+  - [func (e \*Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte](<#Encoder.AppendField>)
+  - [func (e \*Encoder) SetMaxDynamicTableSize(v int)](<#Encoder.SetMaxDynamicTableSize>)
 - [type HeaderField](<#HeaderField>)
-  - [func \(f HeaderField\) Size\(\) int](<#HeaderField.Size>)
+  - [func (f HeaderField) Size() int](<#HeaderField.Size>)
 
 
 ## Constants
 
-<a name="DefaultMaxListSize"></a>DefaultMaxListSize is the decoded header list limit, in bytes counted as in RFC 7541 4.1, used when Decoder.MaxListSize is zero \(1 MiB, Go's net/http default for header bytes\).
+<a name="DefaultMaxListSize"></a>DefaultMaxListSize is the decoded header list limit, in bytes counted as in RFC 7541 4.1, used when Decoder.MaxListSize is zero (1 MiB, Go's net/http default for header bytes).
 
 ```go
 const DefaultMaxListSize = 1 << 20
 ```
 
-<a name="DefaultMaxString"></a>DefaultMaxString is the string literal limit, in bytes, used when Decoder.MaxString is zero \(16 MiB\).
+<a name="DefaultMaxString"></a>DefaultMaxString is the string literal limit, in bytes, used when Decoder.MaxString is zero (16 MiB).
 
 ```go
 const DefaultMaxString = 16 << 20
@@ -120,7 +120,7 @@ var ErrListTooLarge error = tooLarge("hpack: header list too large")
 var ErrStringTooLarge error = tooLarge("hpack: string too large")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is matched \(errors.Is\) by every limit error of the package: ErrStringTooLarge and ErrListTooLarge. Check it to handle any hpack limit; check those to tell them apart.
+<a name="ErrTooLarge"></a>ErrTooLarge is matched (errors.Is) by every limit error of the package: ErrStringTooLarge and ErrListTooLarge. Check it to handle any hpack limit; check those to tell them apart.
 
 ```go
 var ErrTooLarge = errors.New("hpack: too large")
@@ -418,7 +418,7 @@ var HuffmanCodes = [256]uint32{
 }
 ```
 
-<a name="StaticTable"></a>StaticTable is the HPACK static table \(index 1 is StaticTable\[0\]\).
+<a name="StaticTable"></a>StaticTable is the HPACK static table (index 1 is StaticTable[0]).
 
 ```go
 var StaticTable = []HeaderField{
@@ -580,7 +580,7 @@ ReadInt decodes an n\-bit prefixed integer from p and returns it with the remain
 func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error)
 ```
 
-ReadString reads a string literal with an n\-bit length prefix; hbit is the Huffman flag in the first byte. maxLen bounds the literal's encoded length in bytes \(a Huffman\-coded string decodes to at most 1.6 times that\); zero or negative means no limit. A longer literal gives an error wrapping ErrStringTooLarge.
+ReadString reads a string literal with an n\-bit length prefix; hbit is the Huffman flag in the first byte. maxLen bounds the literal's encoded length in bytes (a Huffman\-coded string decodes to at most 1.6 times that); zero or negative means no limit. A longer literal gives an error wrapping ErrStringTooLarge.
 
 <a name="Decoder"></a>
 ## type Decoder
@@ -617,7 +617,7 @@ func NewDecoder(maxSize int) *Decoder
 NewDecoder returns a Decoder whose table may grow to maxSize bytes.
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode(p []byte) ([]HeaderField, error)
@@ -646,7 +646,7 @@ func NewEncoder() *Encoder
 NewEncoder returns an Encoder.
 
 <a name="Encoder.AppendField"></a>
-### func \(\*Encoder\) AppendField
+### func (\*Encoder) AppendField
 
 ```go
 func (e *Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte
@@ -655,7 +655,7 @@ func (e *Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte
 AppendField appends one header field. sensitive fields are encoded as never\-indexed literals.
 
 <a name="Encoder.SetMaxDynamicTableSize"></a>
-### func \(\*Encoder\) SetMaxDynamicTableSize
+### func (\*Encoder) SetMaxDynamicTableSize
 
 ```go
 func (e *Encoder) SetMaxDynamicTableSize(v int)
@@ -675,12 +675,12 @@ type HeaderField struct {
 ```
 
 <a name="HeaderField.Size"></a>
-### func \(HeaderField\) Size
+### func (HeaderField) Size
 
 ```go
 func (f HeaderField) Size() int
 ```
 
-Size is the entry size used for dynamic table accounting \(RFC 7541 4.1\).
+Size is the entry size used for dynamic table accounting (RFC 7541 4.1).
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/hash/xxhash"
 ```
 
-Package xxhash implements the XXH32, XXH64, XXH3 \(64\-bit\) and XXH128 non\-cryptographic hash functions \(https://github.com/Cyan4973/xxHash\). XXH32 and XXH64 are the checksums of LZ4 and Zstandard frames; XXH3 and XXH128 are the faster modern variants. Digests implement hash.Hash32, hash.Hash64 or hash.Hash, and produce big\-endian Sum output like the standard library's hashes.
+Package xxhash implements the XXH32, XXH64, XXH3 (64\-bit) and XXH128 non\-cryptographic hash functions (https://github.com/Cyan4973/xxHash). XXH32 and XXH64 are the checksums of LZ4 and Zstandard frames; XXH3 and XXH128 are the faster modern variants. Digests implement hash.Hash32, hash.Hash64 or hash.Hash, and produce big\-endian Sum output like the standard library's hashes.
 
 ### Quick start
 
@@ -19,7 +19,7 @@ h.Sum64() == sum     // true once all the bytes are written
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -64,44 +64,44 @@ true
 
 ## Index
 
-- [func Sum3\(b \[\]byte, seed uint64\) uint64](<#Sum3>)
-- [func Sum32\(b \[\]byte, seed uint32\) uint32](<#Sum32>)
-- [func Sum64\(b \[\]byte, seed uint64\) uint64](<#Sum64>)
+- [func Sum3(b []byte, seed uint64) uint64](<#Sum3>)
+- [func Sum32(b []byte, seed uint32) uint32](<#Sum32>)
+- [func Sum64(b []byte, seed uint64) uint64](<#Sum64>)
 - [type Digest128](<#Digest128>)
-  - [func New128\(seed uint64\) \*Digest128](<#New128>)
-  - [func \(d \*Digest128\) BlockSize\(\) int](<#Digest128.BlockSize>)
-  - [func \(d \*Digest128\) Reset\(\)](<#Digest128.Reset>)
-  - [func \(d \*Digest128\) Size\(\) int](<#Digest128.Size>)
-  - [func \(d \*Digest128\) Sum\(b \[\]byte\) \[\]byte](<#Digest128.Sum>)
-  - [func \(d \*Digest128\) Sum128\(\) Uint128](<#Digest128.Sum128>)
-  - [func \(d \*Digest128\) Write\(p \[\]byte\) \(int, error\)](<#Digest128.Write>)
+  - [func New128(seed uint64) \*Digest128](<#New128>)
+  - [func (d \*Digest128) BlockSize() int](<#Digest128.BlockSize>)
+  - [func (d \*Digest128) Reset()](<#Digest128.Reset>)
+  - [func (d \*Digest128) Size() int](<#Digest128.Size>)
+  - [func (d \*Digest128) Sum(b []byte) []byte](<#Digest128.Sum>)
+  - [func (d \*Digest128) Sum128() Uint128](<#Digest128.Sum128>)
+  - [func (d \*Digest128) Write(p []byte) (int, error)](<#Digest128.Write>)
 - [type Digest3](<#Digest3>)
-  - [func New3\(seed uint64\) \*Digest3](<#New3>)
-  - [func \(d \*Digest3\) BlockSize\(\) int](<#Digest3.BlockSize>)
-  - [func \(d \*Digest3\) Reset\(\)](<#Digest3.Reset>)
-  - [func \(d \*Digest3\) Size\(\) int](<#Digest3.Size>)
-  - [func \(d \*Digest3\) Sum\(b \[\]byte\) \[\]byte](<#Digest3.Sum>)
-  - [func \(d \*Digest3\) Sum64\(\) uint64](<#Digest3.Sum64>)
-  - [func \(d \*Digest3\) Write\(p \[\]byte\) \(int, error\)](<#Digest3.Write>)
+  - [func New3(seed uint64) \*Digest3](<#New3>)
+  - [func (d \*Digest3) BlockSize() int](<#Digest3.BlockSize>)
+  - [func (d \*Digest3) Reset()](<#Digest3.Reset>)
+  - [func (d \*Digest3) Size() int](<#Digest3.Size>)
+  - [func (d \*Digest3) Sum(b []byte) []byte](<#Digest3.Sum>)
+  - [func (d \*Digest3) Sum64() uint64](<#Digest3.Sum64>)
+  - [func (d \*Digest3) Write(p []byte) (int, error)](<#Digest3.Write>)
 - [type Digest32](<#Digest32>)
-  - [func New32\(seed uint32\) \*Digest32](<#New32>)
-  - [func \(d \*Digest32\) BlockSize\(\) int](<#Digest32.BlockSize>)
-  - [func \(d \*Digest32\) Reset\(\)](<#Digest32.Reset>)
-  - [func \(d \*Digest32\) Size\(\) int](<#Digest32.Size>)
-  - [func \(d \*Digest32\) Sum\(b \[\]byte\) \[\]byte](<#Digest32.Sum>)
-  - [func \(d \*Digest32\) Sum32\(\) uint32](<#Digest32.Sum32>)
-  - [func \(d \*Digest32\) Write\(p \[\]byte\) \(int, error\)](<#Digest32.Write>)
+  - [func New32(seed uint32) \*Digest32](<#New32>)
+  - [func (d \*Digest32) BlockSize() int](<#Digest32.BlockSize>)
+  - [func (d \*Digest32) Reset()](<#Digest32.Reset>)
+  - [func (d \*Digest32) Size() int](<#Digest32.Size>)
+  - [func (d \*Digest32) Sum(b []byte) []byte](<#Digest32.Sum>)
+  - [func (d \*Digest32) Sum32() uint32](<#Digest32.Sum32>)
+  - [func (d \*Digest32) Write(p []byte) (int, error)](<#Digest32.Write>)
 - [type Digest64](<#Digest64>)
-  - [func New64\(seed uint64\) \*Digest64](<#New64>)
-  - [func \(d \*Digest64\) BlockSize\(\) int](<#Digest64.BlockSize>)
-  - [func \(d \*Digest64\) Reset\(\)](<#Digest64.Reset>)
-  - [func \(d \*Digest64\) Size\(\) int](<#Digest64.Size>)
-  - [func \(d \*Digest64\) Sum\(b \[\]byte\) \[\]byte](<#Digest64.Sum>)
-  - [func \(d \*Digest64\) Sum64\(\) uint64](<#Digest64.Sum64>)
-  - [func \(d \*Digest64\) Write\(p \[\]byte\) \(int, error\)](<#Digest64.Write>)
+  - [func New64(seed uint64) \*Digest64](<#New64>)
+  - [func (d \*Digest64) BlockSize() int](<#Digest64.BlockSize>)
+  - [func (d \*Digest64) Reset()](<#Digest64.Reset>)
+  - [func (d \*Digest64) Size() int](<#Digest64.Size>)
+  - [func (d \*Digest64) Sum(b []byte) []byte](<#Digest64.Sum>)
+  - [func (d \*Digest64) Sum64() uint64](<#Digest64.Sum64>)
+  - [func (d \*Digest64) Write(p []byte) (int, error)](<#Digest64.Write>)
 - [type Uint128](<#Uint128>)
-  - [func Sum128\(b \[\]byte, seed uint64\) Uint128](<#Sum128>)
-  - [func \(u Uint128\) Bytes\(\) \[\]byte](<#Uint128.Bytes>)
+  - [func Sum128(b []byte, seed uint64) Uint128](<#Sum128>)
+  - [func (u Uint128) Bytes() []byte](<#Uint128.Bytes>)
 
 
 <a name="Sum3"></a>
@@ -152,7 +152,7 @@ func New128(seed uint64) *Digest128
 New128 returns a Digest128 with the given seed.
 
 <a name="Digest128.BlockSize"></a>
-### func \(\*Digest128\) BlockSize
+### func (\*Digest128) BlockSize
 
 ```go
 func (d *Digest128) BlockSize() int
@@ -161,7 +161,7 @@ func (d *Digest128) BlockSize() int
 BlockSize implements hash.Hash.
 
 <a name="Digest128.Reset"></a>
-### func \(\*Digest128\) Reset
+### func (\*Digest128) Reset
 
 ```go
 func (d *Digest128) Reset()
@@ -170,7 +170,7 @@ func (d *Digest128) Reset()
 Reset implements hash.Hash: it returns the hash to its initial state.
 
 <a name="Digest128.Size"></a>
-### func \(\*Digest128\) Size
+### func (\*Digest128) Size
 
 ```go
 func (d *Digest128) Size() int
@@ -179,7 +179,7 @@ func (d *Digest128) Size() int
 Size implements hash.Hash: the number of bytes Sum appends.
 
 <a name="Digest128.Sum"></a>
-### func \(\*Digest128\) Sum
+### func (\*Digest128) Sum
 
 ```go
 func (d *Digest128) Sum(b []byte) []byte
@@ -188,7 +188,7 @@ func (d *Digest128) Sum(b []byte) []byte
 Sum appends the canonical big\-endian hash to b.
 
 <a name="Digest128.Sum128"></a>
-### func \(\*Digest128\) Sum128
+### func (\*Digest128) Sum128
 
 ```go
 func (d *Digest128) Sum128() Uint128
@@ -197,7 +197,7 @@ func (d *Digest128) Sum128() Uint128
 Sum128 returns the hash of everything written so far.
 
 <a name="Digest128.Write"></a>
-### func \(\*Digest128\) Write
+### func (\*Digest128) Write
 
 ```go
 func (d *Digest128) Write(p []byte) (int, error)
@@ -226,7 +226,7 @@ func New3(seed uint64) *Digest3
 New3 returns a Digest3 with the given seed.
 
 <a name="Digest3.BlockSize"></a>
-### func \(\*Digest3\) BlockSize
+### func (\*Digest3) BlockSize
 
 ```go
 func (d *Digest3) BlockSize() int
@@ -235,7 +235,7 @@ func (d *Digest3) BlockSize() int
 BlockSize implements hash.Hash.
 
 <a name="Digest3.Reset"></a>
-### func \(\*Digest3\) Reset
+### func (\*Digest3) Reset
 
 ```go
 func (d *Digest3) Reset()
@@ -244,7 +244,7 @@ func (d *Digest3) Reset()
 Reset implements hash.Hash: it returns the hash to its initial state.
 
 <a name="Digest3.Size"></a>
-### func \(\*Digest3\) Size
+### func (\*Digest3) Size
 
 ```go
 func (d *Digest3) Size() int
@@ -253,7 +253,7 @@ func (d *Digest3) Size() int
 Size implements hash.Hash: the number of bytes Sum appends.
 
 <a name="Digest3.Sum"></a>
-### func \(\*Digest3\) Sum
+### func (\*Digest3) Sum
 
 ```go
 func (d *Digest3) Sum(b []byte) []byte
@@ -262,7 +262,7 @@ func (d *Digest3) Sum(b []byte) []byte
 Sum appends the big\-endian hash to b.
 
 <a name="Digest3.Sum64"></a>
-### func \(\*Digest3\) Sum64
+### func (\*Digest3) Sum64
 
 ```go
 func (d *Digest3) Sum64() uint64
@@ -271,7 +271,7 @@ func (d *Digest3) Sum64() uint64
 Sum64 returns the hash of everything written so far.
 
 <a name="Digest3.Write"></a>
-### func \(\*Digest3\) Write
+### func (\*Digest3) Write
 
 ```go
 func (d *Digest3) Write(p []byte) (int, error)
@@ -300,7 +300,7 @@ func New32(seed uint32) *Digest32
 New32 returns a streaming XXH32 digest with the given seed.
 
 <a name="Digest32.BlockSize"></a>
-### func \(\*Digest32\) BlockSize
+### func (\*Digest32) BlockSize
 
 ```go
 func (d *Digest32) BlockSize() int
@@ -309,7 +309,7 @@ func (d *Digest32) BlockSize() int
 BlockSize implements hash.Hash.
 
 <a name="Digest32.Reset"></a>
-### func \(\*Digest32\) Reset
+### func (\*Digest32) Reset
 
 ```go
 func (d *Digest32) Reset()
@@ -318,7 +318,7 @@ func (d *Digest32) Reset()
 Reset implements hash.Hash.
 
 <a name="Digest32.Size"></a>
-### func \(\*Digest32\) Size
+### func (\*Digest32) Size
 
 ```go
 func (d *Digest32) Size() int
@@ -327,7 +327,7 @@ func (d *Digest32) Size() int
 Size implements hash.Hash.
 
 <a name="Digest32.Sum"></a>
-### func \(\*Digest32\) Sum
+### func (\*Digest32) Sum
 
 ```go
 func (d *Digest32) Sum(b []byte) []byte
@@ -336,7 +336,7 @@ func (d *Digest32) Sum(b []byte) []byte
 Sum appends the big\-endian hash to b.
 
 <a name="Digest32.Sum32"></a>
-### func \(\*Digest32\) Sum32
+### func (\*Digest32) Sum32
 
 ```go
 func (d *Digest32) Sum32() uint32
@@ -345,7 +345,7 @@ func (d *Digest32) Sum32() uint32
 Sum32 returns the hash of the data written so far.
 
 <a name="Digest32.Write"></a>
-### func \(\*Digest32\) Write
+### func (\*Digest32) Write
 
 ```go
 func (d *Digest32) Write(p []byte) (int, error)
@@ -374,7 +374,7 @@ func New64(seed uint64) *Digest64
 New64 returns a streaming XXH64 digest with the given seed.
 
 <a name="Digest64.BlockSize"></a>
-### func \(\*Digest64\) BlockSize
+### func (\*Digest64) BlockSize
 
 ```go
 func (d *Digest64) BlockSize() int
@@ -383,7 +383,7 @@ func (d *Digest64) BlockSize() int
 BlockSize implements hash.Hash.
 
 <a name="Digest64.Reset"></a>
-### func \(\*Digest64\) Reset
+### func (\*Digest64) Reset
 
 ```go
 func (d *Digest64) Reset()
@@ -392,7 +392,7 @@ func (d *Digest64) Reset()
 Reset implements hash.Hash.
 
 <a name="Digest64.Size"></a>
-### func \(\*Digest64\) Size
+### func (\*Digest64) Size
 
 ```go
 func (d *Digest64) Size() int
@@ -401,7 +401,7 @@ func (d *Digest64) Size() int
 Size implements hash.Hash.
 
 <a name="Digest64.Sum"></a>
-### func \(\*Digest64\) Sum
+### func (\*Digest64) Sum
 
 ```go
 func (d *Digest64) Sum(b []byte) []byte
@@ -410,7 +410,7 @@ func (d *Digest64) Sum(b []byte) []byte
 Sum appends the big\-endian hash to b.
 
 <a name="Digest64.Sum64"></a>
-### func \(\*Digest64\) Sum64
+### func (\*Digest64) Sum64
 
 ```go
 func (d *Digest64) Sum64() uint64
@@ -419,7 +419,7 @@ func (d *Digest64) Sum64() uint64
 Sum64 returns the hash of the data written so far.
 
 <a name="Digest64.Write"></a>
-### func \(\*Digest64\) Write
+### func (\*Digest64) Write
 
 ```go
 func (d *Digest64) Write(p []byte) (int, error)
@@ -445,7 +445,7 @@ type Uint128 struct {
 func Sum128(b []byte, seed uint64) Uint128
 ```
 
-Sum128 returns the 128\-bit XXH3 hash \(XXH128\) of b with the given seed.
+Sum128 returns the 128\-bit XXH3 hash (XXH128) of b with the given seed.
 
 <details><summary>Example</summary>
 <p>
@@ -477,7 +477,7 @@ func main() {
 </details>
 
 <a name="Uint128.Bytes"></a>
-### func \(Uint128\) Bytes
+### func (Uint128) Bytes
 
 ```go
 func (u Uint128) Bytes() []byte

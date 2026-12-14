@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/crypto/ocsp"
 ```
 
-Package ocsp parses and verifies OCSP responses \(RFC 6960\), such as the ones a TLS server staples to its handshake.
+Package ocsp parses and verifies OCSP responses (RFC 6960), such as the ones a TLS server staples to its handshake.
 
 ### Quick start
 
@@ -22,12 +22,12 @@ if resp.Status == ocsp.Good {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-A response \(from an OCSP responder or a stapled TLS response, see tls.ConnectionState.OCSPResponse\) is checked against the certificate and its issuer before its status is trusted.
+A response (from an OCSP responder or a stapled TLS response, see tls.ConnectionState.OCSPResponse) is checked against the certificate and its issuer before its status is trusted.
 
 ```go
 package main
@@ -78,11 +78,11 @@ revoked 1
 ## Index
 
 - [type Response](<#Response>)
-  - [func ParseResponseForCert\(der \[\]byte, cert, issuer \*x509.Certificate\) \(\*Response, error\)](<#ParseResponseForCert>)
+  - [func ParseResponseForCert(der []byte, cert, issuer \*x509.Certificate) (\*Response, error)](<#ParseResponseForCert>)
 - [type ResponseError](<#ResponseError>)
-  - [func \(e ResponseError\) Error\(\) string](<#ResponseError.Error>)
+  - [func (e ResponseError) Error() string](<#ResponseError.Error>)
 - [type Status](<#Status>)
-  - [func \(s Status\) String\(\) string](<#Status.String>)
+  - [func (s Status) String() string](<#Status.String>)
 
 
 <a name="Response"></a>
@@ -146,7 +146,7 @@ type ResponseError struct{ Status int }
 ```
 
 <a name="ResponseError.Error"></a>
-### func \(ResponseError\) Error
+### func (ResponseError) Error
 
 ```go
 func (e ResponseError) Error() string
@@ -174,7 +174,7 @@ const (
 ```
 
 <a name="Status.String"></a>
-### func \(Status\) String
+### func (Status) String
 
 ```go
 func (s Status) String() string

@@ -8,11 +8,11 @@ import "git.radon.win/radon/radlib-go/archive/zipx"
 
 Package zipx extends the standard library's archive/zip, which reads and writes ZIP64 but only stores and deflates and cannot decrypt. It adds:
 
-- the other compression methods in common use: Deflate64 \(9\), bzip2 \(12\), LZMA \(14\), Zstandard \(93\), xz \(95\) and PPMd \(98\) for reading, and bzip2, LZMA, Zstandard, xz and PPMd for writing;
-- decryption of traditional PKWARE \("ZipCrypto"\) and WinZip AES entries, and writing AES\-256 entries;
+- the other compression methods in common use: Deflate64 (9), bzip2 (12), LZMA (14), Zstandard (93), xz (95) and PPMd (98) for reading, and bzip2, LZMA, Zstandard, xz and PPMd for writing;
+- decryption of traditional PKWARE ("ZipCrypto") and WinZip AES entries, and writing AES\-256 entries;
 - safe extraction to a directory, through package [git.radon.win/radon/radlib\\\-go/archive/extract](<https://pkg.go.dev/git.radon.win/radon/radlib-go/archive/extract/>).
 
-Use Open instead of \(\*zip.File\).Open so that encrypted entries and LZMA streams without an end marker work.
+Use Open instead of (\*zip.File).Open so that encrypted entries and LZMA streams without an end marker work.
 
 ### Quick start
 
@@ -29,7 +29,7 @@ io.Copy(os.Stdout, rc)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -98,11 +98,11 @@ true
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func CreateEncrypted\(w \*zip.Writer, fh \*zip.FileHeader, password string\) \(io.WriteCloser, error\)](<#CreateEncrypted>)
-- [func CreateHeader\(w \*zip.Writer, fh \*zip.FileHeader\) \(io.Writer, error\)](<#CreateHeader>)
-- [func Open\(f \*zip.File, password string\) \(io.ReadCloser, error\)](<#Open>)
-- [func RegisterCompressors\(w \*zip.Writer\)](<#RegisterCompressors>)
-- [func RegisterDecompressors\(\)](<#RegisterDecompressors>)
+- [func CreateEncrypted(w \*zip.Writer, fh \*zip.FileHeader, password string) (io.WriteCloser, error)](<#CreateEncrypted>)
+- [func CreateHeader(w \*zip.Writer, fh \*zip.FileHeader) (io.Writer, error)](<#CreateHeader>)
+- [func Open(f \*zip.File, password string) (io.ReadCloser, error)](<#Open>)
+- [func RegisterCompressors(w \*zip.Writer)](<#RegisterCompressors>)
+- [func RegisterDecompressors()](<#RegisterDecompressors>)
 
 
 ## Constants
@@ -141,7 +141,7 @@ var (
 func CreateEncrypted(w *zip.Writer, fh *zip.FileHeader, password string) (io.WriteCloser, error)
 ```
 
-CreateEncrypted adds an entry encrypted with WinZip AES\-256 \(AE\-2\) and compressed with fh.Method \(Store, Deflate, or one registered with RegisterCompressors\). The returned writer must be closed before the next entry is created.
+CreateEncrypted adds an entry encrypted with WinZip AES\-256 (AE\-2) and compressed with fh.Method (Store, Deflate, or one registered with RegisterCompressors). The returned writer must be closed before the next entry is created.
 
 <a name="CreateHeader"></a>
 ## func CreateHeader
@@ -150,7 +150,7 @@ CreateEncrypted adds an entry encrypted with WinZip AES\-256 \(AE\-2\) and compr
 func CreateHeader(w *zip.Writer, fh *zip.FileHeader) (io.Writer, error)
 ```
 
-CreateHeader is w.CreateHeader that also sets the flags the method needs \(the end\-marker flag for LZMA\). Call RegisterCompressors first.
+CreateHeader is w.CreateHeader that also sets the flags the method needs (the end\-marker flag for LZMA). Call RegisterCompressors first.
 
 <a name="Open"></a>
 ## func Open
@@ -159,7 +159,7 @@ CreateHeader is w.CreateHeader that also sets the flags the method needs \(the e
 func Open(f *zip.File, password string) (io.ReadCloser, error)
 ```
 
-Open opens an entry for reading, decrypting it with password if it is encrypted, and decompressing any method this package knows. The reader checks the CRC\-32 \(and, for AES, the authentication code\) at the end.
+Open opens an entry for reading, decrypting it with password if it is encrypted, and decompressing any method this package knows. The reader checks the CRC\-32 (and, for AES, the authentication code) at the end.
 
 <details><summary>Example</summary>
 <p>
@@ -219,9 +219,9 @@ secret.txt true
 func RegisterCompressors(w *zip.Writer)
 ```
 
-RegisterCompressors registers bzip2, LZMA, Zstandard, xz and PPMd on w, so that w.CreateHeader with those methods compresses. LZMA streams end with an end marker; set bit 1 of the header's Flags \(CreateHeader does\).
+RegisterCompressors registers bzip2, LZMA, Zstandard, xz and PPMd on w, so that w.CreateHeader with those methods compresses. LZMA streams end with an end marker; set bit 1 of the header's Flags (CreateHeader does).
 
-Every entry written this way is checked against 7\-Zip 26, which reads all of them, with one quirk: for an empty entry compressed with xz \(a valid 32\-byte stream with no blocks\), 7\-Zip reports "data after the end of the payload". 7\-Zip itself stores empty files, so use zip.Store for them.
+Every entry written this way is checked against 7\-Zip 26, which reads all of them, with one quirk: for an empty entry compressed with xz (a valid 32\-byte stream with no blocks), 7\-Zip reports "data after the end of the payload". 7\-Zip itself stores empty files, so use zip.Store for them.
 
 <a name="RegisterDecompressors"></a>
 ## func RegisterDecompressors
@@ -230,6 +230,6 @@ Every entry written this way is checked against 7\-Zip 26, which reads all of th
 func RegisterDecompressors()
 ```
 
-RegisterDecompressors registers Deflate64, bzip2, LZMA, Zstandard, xz and PPMd with archive/zip globally, so \(\*zip.File\).Open handles them. LZMA entries then need an end marker \(bit 1 of the flags\), which 7\-Zip writes; Open does not have that limit. Calling it again does nothing.
+RegisterDecompressors registers Deflate64, bzip2, LZMA, Zstandard, xz and PPMd with archive/zip globally, so (\*zip.File).Open handles them. LZMA entries then need an end marker (bit 1 of the flags), which 7\-Zip writes; Open does not have that limit. Calling it again does nothing.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

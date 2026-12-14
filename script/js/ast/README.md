@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/script/js/ast"
 
 Package ast defines the syntax tree produced by the script/js/parser package for ECMAScript source text.
 
-String values \(identifier names, string literal values, template strings\) are stored as Go strings in WTF\-8: UTF\-8 extended so that lone UTF\-16 surrogates, which ECMAScript strings may contain, are encoded as three\-byte sequences. Use the wtf8 helpers in this package to convert to and from UTF\-16.
+String values (identifier names, string literal values, template strings) are stored as Go strings in WTF\-8: UTF\-8 extended so that lone UTF\-16 surrogates, which ECMAScript strings may contain, are encoded as three\-byte sequences. Use the wtf8 helpers in this package to convert to and from UTF\-16.
 
 ### Status
 
@@ -73,8 +73,8 @@ operator: +
 
 ## Index
 
-- [func DecodeWTF8\(s string\) \[\]uint16](<#DecodeWTF8>)
-- [func EncodeWTF8\(u \[\]uint16\) string](<#EncodeWTF8>)
+- [func DecodeWTF8(s string) []uint16](<#DecodeWTF8>)
+- [func EncodeWTF8(u []uint16) string](<#EncodeWTF8>)
 - [type ArrayLit](<#ArrayLit>)
 - [type ArrayPattern](<#ArrayPattern>)
 - [type ArrowFunc](<#ArrowFunc>)
@@ -138,13 +138,13 @@ operator: +
 - [type RegExpLit](<#RegExpLit>)
 - [type ReturnStmt](<#ReturnStmt>)
 - [type Scope](<#Scope>)
-  - [func \(s \*Scope\) Declare\(b \*Binding\)](<#Scope.Declare>)
-  - [func \(s \*Scope\) Lookup\(name string\) \*Binding](<#Scope.Lookup>)
+  - [func (s \*Scope) Declare(b \*Binding)](<#Scope.Declare>)
+  - [func (s \*Scope) Lookup(name string) \*Binding](<#Scope.Lookup>)
 - [type ScopeKind](<#ScopeKind>)
 - [type SeqExpr](<#SeqExpr>)
 - [type Span](<#Span>)
-  - [func \(s Span\) End\(\) Pos](<#Span.End>)
-  - [func \(s Span\) Start\(\) Pos](<#Span.Start>)
+  - [func (s Span) End() Pos](<#Span.End>)
+  - [func (s Span) Start() Pos](<#Span.Start>)
 - [type Spread](<#Spread>)
 - [type Stmt](<#Stmt>)
 - [type StrLit](<#StrLit>)
@@ -156,9 +156,9 @@ operator: +
 - [type ThisExpr](<#ThisExpr>)
 - [type ThrowStmt](<#ThrowStmt>)
 - [type Token](<#Token>)
-  - [func \(t Token\) BinaryOf\(\) Token](<#Token.BinaryOf>)
-  - [func \(t Token\) IsAssign\(\) bool](<#Token.IsAssign>)
-  - [func \(t Token\) String\(\) string](<#Token.String>)
+  - [func (t Token) BinaryOf() Token](<#Token.BinaryOf>)
+  - [func (t Token) IsAssign() bool](<#Token.IsAssign>)
+  - [func (t Token) String() string](<#Token.String>)
 - [type TryStmt](<#TryStmt>)
 - [type UnaryExpr](<#UnaryExpr>)
 - [type UpdateExpr](<#UpdateExpr>)
@@ -300,7 +300,7 @@ type AwaitExpr struct {
 <a name="BigIntLit"></a>
 ## type BigIntLit
 
-BigIntLit holds the decimal digits of a BigInt literal \(without 'n'\).
+BigIntLit holds the decimal digits of a BigInt literal (without 'n').
 
 ```go
 type BigIntLit struct {
@@ -495,7 +495,7 @@ type ClassMember struct {
 <a name="CondExpr"></a>
 ## type CondExpr
 
-CondExpr is a conditional \(ternary\) expression.
+CondExpr is a conditional (ternary) expression.
 
 ```go
 type CondExpr struct {
@@ -563,7 +563,7 @@ type EmptyStmt struct{ Span }
 <a name="ExportDecl"></a>
 ## type ExportDecl
 
-ExportDecl covers export var/let/const/function/class, export default, export \{ a as b \} \[from "m"\], export \* \[as ns\] from "m".
+ExportDecl covers export var/let/const/function/class, export default, export \{ a as b \} [from "m"], export \* [as ns] from "m".
 
 ```go
 type ExportDecl struct {
@@ -775,7 +775,7 @@ type Ident struct {
 <a name="IfStmt"></a>
 ## type IfStmt
 
-IfStmt is an if statement. For the Annex B form if \(x\) function f\(\) \{\} \(sloppy only, B.3.4\), the parser wraps the function declaration in a synthetic \*BlockStmt with the declaration's span, so Cons and Alt are never a bare \*FuncDecl.
+IfStmt is an if statement. For the Annex B form if (x) function f() \{\} (sloppy only, B.3.4), the parser wraps the function declaration in a synthetic \*BlockStmt with the declaration's span, so Cons and Alt are never a bare \*FuncDecl.
 
 ```go
 type IfStmt struct {
@@ -789,7 +789,7 @@ type IfStmt struct {
 <a name="ImportCall"></a>
 ## type ImportCall
 
-ImportCall is import\(specifier\[, options\]\).
+ImportCall is import(specifier[, options]).
 
 ```go
 type ImportCall struct {
@@ -863,7 +863,7 @@ type LogicalExpr struct {
 <a name="Member"></a>
 ## type Member
 
-Member is obj.prop, obj\[prop\] or obj.\#priv.
+Member is obj.prop, obj[prop] or obj.\#priv.
 
 ```go
 type Member struct {
@@ -1002,7 +1002,7 @@ type OptionalChain struct {
 <a name="ParenExpr"></a>
 ## type ParenExpr
 
-ParenExpr records parenthesised expressions \(needed for early errors and function name inference\); the compiler treats it transparently. As a Pattern it is a parenthesised simple assignment target such as the \(a\) in \(a\) = 1 or \[\(o.p\)\] = xs: X is then an \*Ident, \*Member, \*CallExpr or another \*ParenExpr, never a binding or a destructuring pattern.
+ParenExpr records parenthesised expressions (needed for early errors and function name inference); the compiler treats it transparently. As a Pattern it is a parenthesised simple assignment target such as the (a) in (a) = 1 or [(o.p)] = xs: X is then an \*Ident, \*Member, \*CallExpr or another \*ParenExpr, never a binding or a destructuring pattern.
 
 ```go
 type ParenExpr struct {
@@ -1014,7 +1014,7 @@ type ParenExpr struct {
 <a name="Pattern"></a>
 ## type Pattern
 
-Pattern is a binding or assignment target: \*Ident, \*ArrayPattern, \*ObjectPattern, \*AssignPattern \(target with default\) and, for assignment targets only, \*Member, \*CallExpr \(sloppy web compatibility\) and \*ParenExpr around a simple target. The parentheses are kept because \(f\) = function \(\) \{\} does not name the function \(IsIdentifierRef is false for a parenthesised target\) while f = function \(\) \{\} does.
+Pattern is a binding or assignment target: \*Ident, \*ArrayPattern, \*ObjectPattern, \*AssignPattern (target with default) and, for assignment targets only, \*Member, \*CallExpr (sloppy web compatibility) and \*ParenExpr around a simple target. The parentheses are kept because (f) = function () \{\} does not name the function (IsIdentifierRef is false for a parenthesised target) while f = function () \{\} does.
 
 ```go
 type Pattern interface {
@@ -1040,7 +1040,7 @@ type PatternProp struct {
 <a name="Pos"></a>
 ## type Pos
 
-Pos is a byte offset into the source text \(Program.Source\), so a source is at most math.MaxInt32 bytes.
+Pos is a byte offset into the source text (Program.Source), so a source is at most math.MaxInt32 bytes.
 
 ```go
 type Pos int32
@@ -1074,7 +1074,7 @@ const (
 <a name="PrivateName"></a>
 ## type PrivateName
 
-PrivateName is \#name \(used in member access and \`\#x in obj\`\).
+PrivateName is \#name (used in member access and \`\#x in obj\`).
 
 ```go
 type PrivateName struct {
@@ -1250,7 +1250,7 @@ true
 </details>
 
 <a name="Scope.Declare"></a>
-### func \(\*Scope\) Declare
+### func (\*Scope) Declare
 
 ```go
 func (s *Scope) Declare(b *Binding)
@@ -1259,7 +1259,7 @@ func (s *Scope) Declare(b *Binding)
 Declare adds b to s. It does not check for redeclaration: declaring a name twice appends both bindings to Bindings, and Lookup then returns the later one.
 
 <a name="Scope.Lookup"></a>
-### func \(\*Scope\) Lookup
+### func (\*Scope) Lookup
 
 ```go
 func (s *Scope) Lookup(name string) *Binding
@@ -1303,7 +1303,7 @@ const (
 <a name="SeqExpr"></a>
 ## type SeqExpr
 
-SeqExpr is a comma \(sequence\) expression.
+SeqExpr is a comma (sequence) expression.
 
 ```go
 type SeqExpr struct {
@@ -1322,7 +1322,7 @@ type Span struct{ From, To Pos }
 ```
 
 <a name="Span.End"></a>
-### func \(Span\) End
+### func (Span) End
 
 ```go
 func (s Span) End() Pos
@@ -1331,7 +1331,7 @@ func (s Span) End() Pos
 End returns the offset just past the last byte of the node.
 
 <a name="Span.Start"></a>
-### func \(Span\) Start
+### func (Span) Start
 
 ```go
 func (s Span) Start() Pos
@@ -1430,7 +1430,7 @@ type TaggedTemplate struct {
 <a name="TemplateLit"></a>
 ## type TemplateLit
 
-TemplateLit is \`a$\{b\}c\`. Cooked\[i\] is nil\-like \(Invalid\[i\]=true\) when the segment contains an invalid escape \(only allowed in tagged templates\).
+TemplateLit is \`a$\{b\}c\`. Cooked[i] is nil\-like (Invalid[i]=true) when the segment contains an invalid escape (only allowed in tagged templates).
 
 ```go
 type TemplateLit struct {
@@ -1576,7 +1576,7 @@ const (
 ```
 
 <a name="Token.BinaryOf"></a>
-### func \(Token\) BinaryOf
+### func (Token) BinaryOf
 
 ```go
 func (t Token) BinaryOf() Token
@@ -1617,7 +1617,7 @@ func main() {
 </details>
 
 <a name="Token.IsAssign"></a>
-### func \(Token\) IsAssign
+### func (Token) IsAssign
 
 ```go
 func (t Token) IsAssign() bool
@@ -1626,7 +1626,7 @@ func (t Token) IsAssign() bool
 IsAssign reports whether t is = or a compound assignment operator.
 
 <a name="Token.String"></a>
-### func \(Token\) String
+### func (Token) String
 
 ```go
 func (t Token) String() string

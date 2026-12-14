@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/text/highlight"
 ```
 
-Package highlight is a syntax highlighter for TextMate grammars and VS Code colour themes: the same grammars \(.tmLanguage.json or XML .tmLanguage\) and themes \(.json or .tmTheme\) that VS Code, Sublime Text, Shiki and GitHub's Linguist use, so any language with a grammar works.
+Package highlight is a syntax highlighter for TextMate grammars and VS Code colour themes: the same grammars (.tmLanguage.json or XML .tmLanguage) and themes (.json or .tmTheme) that VS Code, Sublime Text, Shiki and GitHub's Linguist use, so any language with a grammar works.
 
 The tokenizer is a port of vscode\-textmate and gives the same tokens and scopes, and the theme matcher gives the same styles as VS Code. Grammar regular expressions use Oniguruma syntax; they are compiled with text/regex's CompileOniguruma, so no C library is involved.
 
 ### Use
 
-Subpackage grammars bundles grammars for common languages \(Markdown, Go, JSON, JavaScript/TypeScript, Python, Rust, shell, YAML, TOML, HTML, CSS, C, diff\) and subpackage themes bundles Dark\+, Light\+ and others:
+Subpackage grammars bundles grammars for common languages (Markdown, Go, JSON, JavaScript/TypeScript, Python, Rust, shell, YAML, TOML, HTML, CSS, C, diff) and subpackage themes bundles Dark\+, Light\+ and others:
 
 ```
 g := grammars.ForFile("main.go", "")
@@ -27,7 +27,7 @@ reg.Add(goGrammarJSON)
 g := reg.ForFile("main.go", firstLine)
 ```
 
-Tokenize line by line, passing each line's end State to the next line. Tokens give byte offsets into the line and the scope stack, outermost first \("source.go", "string.quoted.double.go"\):
+Tokenize line by line, passing each line's end State to the next line. Tokens give byte offsets into the line and the scope stack, outermost first ("source.go", "string.quoted.double.go"):
 
 ```
 var st *highlight.State
@@ -38,7 +38,7 @@ for _, line := range lines {
 }
 ```
 
-Grammar.Tokenize does the same for a whole text. A Theme turns scopes into a Style \(colours and font style\): Theme.Style for one token, Theme.Spans for a line, WriteHTML for a whole text as HTML.
+Grammar.Tokenize does the same for a whole text. A Theme turns scopes into a Style (colours and font style): Theme.Style for one token, Theme.Spans for a line, WriteHTML for a whole text as HTML.
 
 ### Editors
 
@@ -46,11 +46,11 @@ A Highlighter keeps the tokens of a text/buffer Buffer current as it is edited. 
 
 ### Limits
 
-Lines longer than DefaultMaxLineLength bytes \(Highlighter.MaxLineLength\) are not tokenized by the Highlighter and come back as one token with the scopes open at the start of the line \(the grammar's root scope on the first line\), as VS Code does; the state carries over to the next line unchanged. Each regular expression search is bounded, so a pathological grammar pattern makes a token plain rather than stalling; Registry.Errors lists patterns that failed to compile.
+Lines longer than DefaultMaxLineLength bytes (Highlighter.MaxLineLength) are not tokenized by the Highlighter and come back as one token with the scopes open at the start of the line (the grammar's root scope on the first line), as VS Code does; the state carries over to the next line unchanged. Each regular expression search is bounded, so a pathological grammar pattern makes a token plain rather than stalling; Registry.Errors lists patterns that failed to compile.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -118,46 +118,46 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Hex\(c color.NRGBA\) string](<#Hex>)
-- [func WriteHTML\(w io.Writer, g \*Grammar, th \*Theme, text string\) error](<#WriteHTML>)
+- [func Hex(c color.NRGBA) string](<#Hex>)
+- [func WriteHTML(w io.Writer, g \*Grammar, th \*Theme, text string) error](<#WriteHTML>)
 - [type FontStyle](<#FontStyle>)
 - [type Grammar](<#Grammar>)
-  - [func \(g \*Grammar\) Name\(\) string](<#Grammar.Name>)
-  - [func \(g \*Grammar\) ScopeName\(\) string](<#Grammar.ScopeName>)
-  - [func \(g \*Grammar\) Tokenize\(text string\) \[\]\[\]Token](<#Grammar.Tokenize>)
-  - [func \(g \*Grammar\) TokenizeLine\(line string, prev \*State\) \(\[\]Token, \*State\)](<#Grammar.TokenizeLine>)
+  - [func (g \*Grammar) Name() string](<#Grammar.Name>)
+  - [func (g \*Grammar) ScopeName() string](<#Grammar.ScopeName>)
+  - [func (g \*Grammar) Tokenize(text string) [][]Token](<#Grammar.Tokenize>)
+  - [func (g \*Grammar) TokenizeLine(line string, prev \*State) ([]Token, \*State)](<#Grammar.TokenizeLine>)
 - [type Highlighter](<#Highlighter>)
-  - [func NewHighlighter\(g \*Grammar, buf \*buffer.Buffer\) \*Highlighter](<#NewHighlighter>)
-  - [func \(h \*Highlighter\) Advance\(n int\) bool](<#Highlighter.Advance>)
-  - [func \(h \*Highlighter\) Close\(\)](<#Highlighter.Close>)
-  - [func \(h \*Highlighter\) Line\(i int\) \[\]Token](<#Highlighter.Line>)
-  - [func \(h \*Highlighter\) State\(i int\) \*State](<#Highlighter.State>)
-  - [func \(h \*Highlighter\) ValidLines\(\) int](<#Highlighter.ValidLines>)
+  - [func NewHighlighter(g \*Grammar, buf \*buffer.Buffer) \*Highlighter](<#NewHighlighter>)
+  - [func (h \*Highlighter) Advance(n int) bool](<#Highlighter.Advance>)
+  - [func (h \*Highlighter) Close()](<#Highlighter.Close>)
+  - [func (h \*Highlighter) Line(i int) []Token](<#Highlighter.Line>)
+  - [func (h \*Highlighter) State(i int) \*State](<#Highlighter.State>)
+  - [func (h \*Highlighter) ValidLines() int](<#Highlighter.ValidLines>)
 - [type Registry](<#Registry>)
-  - [func NewRegistry\(\) \*Registry](<#NewRegistry>)
-  - [func \(r \*Registry\) Add\(data \[\]byte\) \(scopeName string, err error\)](<#Registry.Add>)
-  - [func \(r \*Registry\) AddFileTypes\(scopeName string, types ...string\)](<#Registry.AddFileTypes>)
-  - [func \(r \*Registry\) AddInjection\(target, injector string\)](<#Registry.AddInjection>)
-  - [func \(r \*Registry\) Errors\(\) \[\]string](<#Registry.Errors>)
-  - [func \(r \*Registry\) ForFile\(name, firstLine string\) \*Grammar](<#Registry.ForFile>)
-  - [func \(r \*Registry\) Grammar\(scopeName string\) \(\*Grammar, error\)](<#Registry.Grammar>)
-  - [func \(r \*Registry\) Scopes\(\) \[\]string](<#Registry.Scopes>)
+  - [func NewRegistry() \*Registry](<#NewRegistry>)
+  - [func (r \*Registry) Add(data []byte) (scopeName string, err error)](<#Registry.Add>)
+  - [func (r \*Registry) AddFileTypes(scopeName string, types ...string)](<#Registry.AddFileTypes>)
+  - [func (r \*Registry) AddInjection(target, injector string)](<#Registry.AddInjection>)
+  - [func (r \*Registry) Errors() []string](<#Registry.Errors>)
+  - [func (r \*Registry) ForFile(name, firstLine string) \*Grammar](<#Registry.ForFile>)
+  - [func (r \*Registry) Grammar(scopeName string) (\*Grammar, error)](<#Registry.Grammar>)
+  - [func (r \*Registry) Scopes() []string](<#Registry.Scopes>)
 - [type Span](<#Span>)
 - [type State](<#State>)
-  - [func \(s \*State\) Equal\(o \*State\) bool](<#State.Equal>)
-  - [func \(s \*State\) Scopes\(\) \[\]string](<#State.Scopes>)
+  - [func (s \*State) Equal(o \*State) bool](<#State.Equal>)
+  - [func (s \*State) Scopes() []string](<#State.Scopes>)
 - [type Style](<#Style>)
 - [type Theme](<#Theme>)
-  - [func ParseTheme\(data \[\]byte\) \(\*Theme, error\)](<#ParseTheme>)
-  - [func \(th \*Theme\) Default\(\) Style](<#Theme.Default>)
-  - [func \(th \*Theme\) Spans\(toks \[\]Token\) \[\]Span](<#Theme.Spans>)
-  - [func \(th \*Theme\) Style\(scopes \[\]string\) Style](<#Theme.Style>)
+  - [func ParseTheme(data []byte) (\*Theme, error)](<#ParseTheme>)
+  - [func (th \*Theme) Default() Style](<#Theme.Default>)
+  - [func (th \*Theme) Spans(toks []Token) []Span](<#Theme.Spans>)
+  - [func (th \*Theme) Style(scopes []string) Style](<#Theme.Style>)
 - [type Token](<#Token>)
 
 
 ## Constants
 
-<a name="DefaultMaxLineLength"></a>DefaultMaxLineLength is the line length past which a Highlighter does not tokenize a line, as VS Code does: very long lines \(minified code\) get one token with the scopes open at their start.
+<a name="DefaultMaxLineLength"></a>DefaultMaxLineLength is the line length past which a Highlighter does not tokenize a line, as VS Code does: very long lines (minified code) get one token with the scopes open at their start.
 
 ```go
 const DefaultMaxLineLength = 20000
@@ -275,7 +275,7 @@ type Grammar struct {
 ```
 
 <a name="Grammar.Name"></a>
-### func \(\*Grammar\) Name
+### func (\*Grammar) Name
 
 ```go
 func (g *Grammar) Name() string
@@ -284,7 +284,7 @@ func (g *Grammar) Name() string
 Name returns the grammar's display name, such as "Go", if it has one.
 
 <a name="Grammar.ScopeName"></a>
-### func \(\*Grammar\) ScopeName
+### func (\*Grammar) ScopeName
 
 ```go
 func (g *Grammar) ScopeName() string
@@ -293,7 +293,7 @@ func (g *Grammar) ScopeName() string
 ScopeName returns the grammar's scope name, such as "source.go".
 
 <a name="Grammar.Tokenize"></a>
-### func \(\*Grammar\) Tokenize
+### func (\*Grammar) Tokenize
 
 ```go
 func (g *Grammar) Tokenize(text string) [][]Token
@@ -302,13 +302,13 @@ func (g *Grammar) Tokenize(text string) [][]Token
 Tokenize tokenizes a whole text and returns the tokens of each line. Lines are split at "\\n", and a "\\r" before it is not part of the line.
 
 <a name="Grammar.TokenizeLine"></a>
-### func \(\*Grammar\) TokenizeLine
+### func (\*Grammar) TokenizeLine
 
 ```go
 func (g *Grammar) TokenizeLine(line string, prev *State) ([]Token, *State)
 ```
 
-TokenizeLine tokenizes one line \(without its line terminator\) that follows state prev \(nil for the first line\), and returns its tokens and the state after it.
+TokenizeLine tokenizes one line (without its line terminator) that follows state prev (nil for the first line), and returns its tokens and the state after it.
 
 <details><summary>Example</summary>
 <p>
@@ -479,7 +479,7 @@ func NewHighlighter(g *Grammar, buf *buffer.Buffer) *Highlighter
 NewHighlighter returns a highlighter for buf using grammar g.
 
 <a name="Highlighter.Advance"></a>
-### func \(\*Highlighter\) Advance
+### func (\*Highlighter) Advance
 
 ```go
 func (h *Highlighter) Advance(n int) bool
@@ -488,7 +488,7 @@ func (h *Highlighter) Advance(n int) bool
 Advance tokenizes up to n more lines ahead of what has been asked for, for idle\-time work, and reports whether every line is now up to date.
 
 <a name="Highlighter.Close"></a>
-### func \(\*Highlighter\) Close
+### func (\*Highlighter) Close
 
 ```go
 func (h *Highlighter) Close()
@@ -497,7 +497,7 @@ func (h *Highlighter) Close()
 Close stops the highlighter from watching its buffer.
 
 <a name="Highlighter.Line"></a>
-### func \(\*Highlighter\) Line
+### func (\*Highlighter) Line
 
 ```go
 func (h *Highlighter) Line(i int) []Token
@@ -506,7 +506,7 @@ func (h *Highlighter) Line(i int) []Token
 Line returns the tokens of line i, tokenizing up to it if needed.
 
 <a name="Highlighter.State"></a>
-### func \(\*Highlighter\) State
+### func (\*Highlighter) State
 
 ```go
 func (h *Highlighter) State(i int) *State
@@ -515,7 +515,7 @@ func (h *Highlighter) State(i int) *State
 State returns the tokenizer state at the end of line i.
 
 <a name="Highlighter.ValidLines"></a>
-### func \(\*Highlighter\) ValidLines
+### func (\*Highlighter) ValidLines
 
 ```go
 func (h *Highlighter) ValidLines() int
@@ -526,7 +526,7 @@ ValidLines returns how many leading lines are up to date.
 <a name="Registry"></a>
 ## type Registry
 
-A Registry holds TextMate grammars by scope name, resolves references between them \(a Markdown grammar embedding "source.go", say\), and compiles each on first use. A Registry and its Grammars are safe for concurrent use.
+A Registry holds TextMate grammars by scope name, resolves references between them (a Markdown grammar embedding "source.go", say), and compiles each on first use. A Registry and its Grammars are safe for concurrent use.
 
 ```go
 type Registry struct {
@@ -544,25 +544,25 @@ func NewRegistry() *Registry
 NewRegistry returns an empty registry.
 
 <a name="Registry.Add"></a>
-### func \(\*Registry\) Add
+### func (\*Registry) Add
 
 ```go
 func (r *Registry) Add(data []byte) (scopeName string, err error)
 ```
 
-Add adds a grammar from its JSON \(.tmLanguage.json\) or XML property list \(.tmLanguage\) source and returns its scope name. A grammar with the same scope name replaces the old one for grammars compiled afterwards. An "injectTo" list in the grammar registers it as an injection, as AddInjection does.
+Add adds a grammar from its JSON (.tmLanguage.json) or XML property list (.tmLanguage) source and returns its scope name. A grammar with the same scope name replaces the old one for grammars compiled afterwards. An "injectTo" list in the grammar registers it as an injection, as AddInjection does.
 
 <a name="Registry.AddFileTypes"></a>
-### func \(\*Registry\) AddFileTypes
+### func (\*Registry) AddFileTypes
 
 ```go
 func (r *Registry) AddFileTypes(scopeName string, types ...string)
 ```
 
-AddFileTypes makes ForFile choose the grammar with the given scope name for files with these extensions \("go", without the dot\) or whole names \("Makefile"\), on top of the grammar's own fileTypes. VS Code's grammars leave fileTypes out \(their extensions are in the extension's package.json\), so this is how to hook them up.
+AddFileTypes makes ForFile choose the grammar with the given scope name for files with these extensions ("go", without the dot) or whole names ("Makefile"), on top of the grammar's own fileTypes. VS Code's grammars leave fileTypes out (their extensions are in the extension's package.json), so this is how to hook them up.
 
 <a name="Registry.AddInjection"></a>
-### func \(\*Registry\) AddInjection
+### func (\*Registry) AddInjection
 
 ```go
 func (r *Registry) AddInjection(target, injector string)
@@ -571,22 +571,22 @@ func (r *Registry) AddInjection(target, injector string)
 AddInjection makes the grammar with scope name injector inject its rules, where its injectionSelector matches, into grammars whose scope name is target. This is what a VS Code extension's "injectTo" declares.
 
 <a name="Registry.Errors"></a>
-### func \(\*Registry\) Errors
+### func (\*Registry) Errors
 
 ```go
 func (r *Registry) Errors() []string
 ```
 
-Errors lists regular expressions in the grammars that failed to compile \(with the reason\). Rules using them never match; a well\-formed grammar that vscode\-textmate accepts has none.
+Errors lists regular expressions in the grammars that failed to compile (with the reason). Rules using them never match; a well\-formed grammar that vscode\-textmate accepts has none.
 
 <a name="Registry.ForFile"></a>
-### func \(\*Registry\) ForFile
+### func (\*Registry) ForFile
 
 ```go
 func (r *Registry) ForFile(name, firstLine string) *Grammar
 ```
 
-ForFile returns the grammar for a file, chosen by the grammars' fileTypes and those added with AddFileTypes \(an extension such as "go", or a whole name such as "Makefile"; the longest match wins\) and, failing that, by their firstLineMatch against firstLine \(a "\#\!/bin/sh" line, say\). It returns nil if none fits.
+ForFile returns the grammar for a file, chosen by the grammars' fileTypes and those added with AddFileTypes (an extension such as "go", or a whole name such as "Makefile"; the longest match wins) and, failing that, by their firstLineMatch against firstLine (a "\#\!/bin/sh" line, say). It returns nil if none fits.
 
 <details><summary>Example</summary>
 <p>
@@ -645,7 +645,7 @@ notes.txt no grammar
 </details>
 
 <a name="Registry.Grammar"></a>
-### func \(\*Registry\) Grammar
+### func (\*Registry) Grammar
 
 ```go
 func (r *Registry) Grammar(scopeName string) (*Grammar, error)
@@ -654,7 +654,7 @@ func (r *Registry) Grammar(scopeName string) (*Grammar, error)
 Grammar returns the compiled grammar for a scope name.
 
 <a name="Registry.Scopes"></a>
-### func \(\*Registry\) Scopes
+### func (\*Registry) Scopes
 
 ```go
 func (r *Registry) Scopes() []string
@@ -686,7 +686,7 @@ type State struct {
 ```
 
 <a name="State.Equal"></a>
-### func \(\*State\) Equal
+### func (\*State) Equal
 
 ```go
 func (s *State) Equal(o *State) bool
@@ -695,7 +695,7 @@ func (s *State) Equal(o *State) bool
 Equal reports whether two states would tokenize the following lines the same way. Incremental highlighters stop re\-tokenizing once the state at the end of a line equals the one they had before an edit.
 
 <a name="State.Scopes"></a>
-### func \(\*State\) Scopes
+### func (\*State) Scopes
 
 ```go
 func (s *State) Scopes() []string
@@ -742,10 +742,10 @@ type Theme struct {
 func ParseTheme(data []byte) (*Theme, error)
 ```
 
-ParseTheme reads a VS Code color theme \(JSON with "tokenColors"\) or a TextMate theme \(.tmTheme property list, or JSON with "settings"\).
+ParseTheme reads a VS Code color theme (JSON with "tokenColors") or a TextMate theme (.tmTheme property list, or JSON with "settings").
 
 <a name="Theme.Default"></a>
-### func \(\*Theme\) Default
+### func (\*Theme) Default
 
 ```go
 func (th *Theme) Default() Style
@@ -754,7 +754,7 @@ func (th *Theme) Default() Style
 Default returns the style of text with no scope: the theme's foreground and background.
 
 <a name="Theme.Spans"></a>
-### func \(\*Theme\) Spans
+### func (\*Theme) Spans
 
 ```go
 func (th *Theme) Spans(toks []Token) []Span
@@ -763,13 +763,13 @@ func (th *Theme) Spans(toks []Token) []Span
 Spans styles a line's tokens, joining neighbours that look the same.
 
 <a name="Theme.Style"></a>
-### func \(\*Theme\) Style
+### func (\*Theme) Style
 
 ```go
 func (th *Theme) Style(scopes []string) Style
 ```
 
-Style returns the style of a token with the given scopes \(outermost first, as Token.Scopes has them\).
+Style returns the style of a token with the given scopes (outermost first, as Token.Scopes has them).
 
 <a name="Token"></a>
 ## type Token

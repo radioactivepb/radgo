@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/app/update"
 ```
 
-Package update keeps a desktop program up to date from a signed release manifest: it checks for a newer version, downloads it \(or a small binary patch against the installed version\), verifies it, and swaps it in atomically.
+Package update keeps a desktop program up to date from a signed release manifest: it checks for a newer version, downloads it (or a small binary patch against the installed version), verifies it, and swaps it in atomically.
 
-A release is described by a JSON Manifest published at a fixed URL, signed with minisign \(crypto/minisign\) in a file next to it \(URL \+ ".minisig"\). The program carries the public key, so a compromised server or mirror cannot push anything the release key did not sign; every download is also checked against the SHA\-256 the manifest lists. TLS still matters for privacy, but not for integrity. Only prehashed minisign signatures \(what current minisign writes by default, and what SignManifest writes\) are accepted unless Updater.AllowLegacySignature is set. Apply hashes the staged update again before swapping it in, so one staged early and applied later \(for example when the program quits\) is refused if it was changed in between.
+A release is described by a JSON Manifest published at a fixed URL, signed with minisign (crypto/minisign) in a file next to it (URL \+ ".minisig"). The program carries the public key, so a compromised server or mirror cannot push anything the release key did not sign; every download is also checked against the SHA\-256 the manifest lists. TLS still matters for privacy, but not for integrity. Only prehashed minisign signatures (what current minisign writes by default, and what SignManifest writes) are accepted unless Updater.AllowLegacySignature is set. Apply hashes the staged update again before swapping it in, so one staged early and applied later (for example when the program quits) is refused if it was changed in between.
 
 ```
 u := &update.Updater{
@@ -28,17 +28,17 @@ if ask("Update to " + rel.Version + "?\n\n" + rel.Notes) {
 }
 ```
 
-What gets replaced is the running executable, the AppImage file, or the enclosing .app bundle \(see Target\). Executables may be published compressed \(gzip, xz or Zstandard, detected from the content\); a .app bundle is published as an archive \(tar, compressed tar, or ZIP\) and replaces the whole directory. Programs installed by Flatpak or Snap update through those, and Install returns ErrManaged.
+What gets replaced is the running executable, the AppImage file, or the enclosing .app bundle (see Target). Executables may be published compressed (gzip, xz or Zstandard, detected from the content); a .app bundle is published as an archive (tar, compressed tar, or ZIP) and replaces the whole directory. Programs installed by Flatpak or Snap update through those, and Install returns ErrManaged.
 
-Patches. An Asset may list patches from earlier versions in bsdiff \(compress/bsdiff\) or Zstandard \(\`zstd \-\-patch\-from\`\) format. When the running version has one and the installed file is exactly the one the patch was made from, the patch is downloaded instead of the full file; if anything about it fails, the full file is used. MakePatch makes them; SignManifest signs the manifest at release time.
+Patches. An Asset may list patches from earlier versions in bsdiff (compress/bsdiff) or Zstandard (\`zstd \-\-patch\-from\`) format. When the running version has one and the installed file is exactly the one the patch was made from, the patch is downloaded instead of the full file; if anything about it fails, the full file is used. MakePatch makes them; SignManifest signs the manifest at release time.
 
-One key for several programs. The signature covers the manifest only, not its URL, so set Manifest.Name and Updater.Name when a key signs more than one program; otherwise a server could answer one program's check with another's \(correctly signed\) manifest.
+One key for several programs. The signature covers the manifest only, not its URL, so set Manifest.Name and Updater.Name when a key signs more than one program; otherwise a server could answer one program's check with another's (correctly signed) manifest.
 
-Limits: a version is offered only when it is newer than the running one \(Compare\), which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
+Limits: a version is offered only when it is newer than the running one (Compare), which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -88,24 +88,24 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Compare\(a, b string\) int](<#Compare>)
-- [func HashFile\(name string\) \(sum string, size int64, err error\)](<#HashFile>)
-- [func MakePatch\(format string, old, new \[\]byte\) \(\[\]byte, error\)](<#MakePatch>)
-- [func Managed\(\) string](<#Managed>)
-- [func Restart\(\) error](<#Restart>)
-- [func SignManifest\(m \*Manifest, key \*minisign.PrivateKey\) \(manifest, sig \[\]byte, err error\)](<#SignManifest>)
-- [func Target\(\) \(string, error\)](<#Target>)
+- [func Compare(a, b string) int](<#Compare>)
+- [func HashFile(name string) (sum string, size int64, err error)](<#HashFile>)
+- [func MakePatch(format string, old, new []byte) ([]byte, error)](<#MakePatch>)
+- [func Managed() string](<#Managed>)
+- [func Restart() error](<#Restart>)
+- [func SignManifest(m \*Manifest, key \*minisign.PrivateKey) (manifest, sig []byte, err error)](<#SignManifest>)
+- [func Target() (string, error)](<#Target>)
 - [type Asset](<#Asset>)
 - [type Manifest](<#Manifest>)
 - [type Patch](<#Patch>)
 - [type Release](<#Release>)
-  - [func \(r \*Release\) Apply\(\) error](<#Release.Apply>)
-  - [func \(r \*Release\) Discard\(\) error](<#Release.Discard>)
-  - [func \(r \*Release\) Download\(ctx context.Context, progress func\(done, total int64\)\) error](<#Release.Download>)
-  - [func \(r \*Release\) Install\(ctx context.Context, progress func\(done, total int64\)\) error](<#Release.Install>)
-  - [func \(r \*Release\) Staged\(\) string](<#Release.Staged>)
+  - [func (r \*Release) Apply() error](<#Release.Apply>)
+  - [func (r \*Release) Discard() error](<#Release.Discard>)
+  - [func (r \*Release) Download(ctx context.Context, progress func(done, total int64)) error](<#Release.Download>)
+  - [func (r \*Release) Install(ctx context.Context, progress func(done, total int64)) error](<#Release.Install>)
+  - [func (r \*Release) Staged() string](<#Release.Staged>)
 - [type Updater](<#Updater>)
-  - [func \(u \*Updater\) Check\(ctx context.Context\) \(\*Release, error\)](<#Updater.Check>)
+  - [func (u \*Updater) Check(ctx context.Context) (\*Release, error)](<#Updater.Check>)
 
 
 ## Constants
@@ -140,7 +140,7 @@ var (
 func Compare(a, b string) int
 ```
 
-Compare compares two version strings by Semantic Versioning precedence and returns \-1, 0 or \+1. A leading "v" is ignored, missing components count as zero \("1.2" equals "1.2.0"\), a pre\-release sorts before its release \("1.0.0\-rc.1" \< "1.0.0"\), and build metadata after "\+" is ignored. Strings that are not semantic versions are compared component by component, numbers numerically, so "2024.10" \> "2024.9".
+Compare compares two version strings by Semantic Versioning precedence and returns \-1, 0 or \+1. A leading "v" is ignored, missing components count as zero ("1.2" equals "1.2.0"), a pre\-release sorts before its release ("1.0.0\-rc.1" \< "1.0.0"), and build metadata after "\+" is ignored. Strings that are not semantic versions are compared component by component, numbers numerically, so "2024.10" \> "2024.9".
 
 <a name="HashFile"></a>
 ## func HashFile
@@ -158,7 +158,7 @@ HashFile returns the hex SHA\-256 and size of a file, for Asset and Patch fields
 func MakePatch(format string, old, new []byte) ([]byte, error)
 ```
 
-MakePatch makes a patch from old to new in the given format \(Bsdiff or Zstd\). Bsdiff patches are usually smaller; Zstd patches are much faster to make for large files. Zstd needs old and new together under 128 MiB.
+MakePatch makes a patch from old to new in the given format (Bsdiff or Zstd). Bsdiff patches are usually smaller; Zstd patches are much faster to make for large files. Zstd needs old and new together under 128 MiB.
 
 <a name="Managed"></a>
 ## func Managed
@@ -176,7 +176,7 @@ Managed reports whether the running program is installed by something that does 
 func Restart() error
 ```
 
-Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first \(exec keeps the process ID, and descriptors without close\-on\-exec stay open\).
+Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open).
 
 <a name="SignManifest"></a>
 ## func SignManifest
@@ -247,7 +247,7 @@ func main() {
 func Target() (string, error)
 ```
 
-Target returns what an update replaces for the running program: the AppImage file when running from one \($APPIMAGE\), the enclosing .app bundle on macOS, or the executable itself, with symlinks resolved.
+Target returns what an update replaces for the running program: the AppImage file when running from one (\$APPIMAGE), the enclosing .app bundle on macOS, or the executable itself, with symlinks resolved.
 
 <a name="Asset"></a>
 ## type Asset
@@ -326,7 +326,7 @@ type Release struct {
 ```
 
 <a name="Release.Apply"></a>
-### func \(\*Release\) Apply
+### func (\*Release) Apply
 
 ```go
 func (r *Release) Apply() error
@@ -334,12 +334,12 @@ func (r *Release) Apply() error
 
 Apply swaps the staged update into place. A file is replaced with one rename, so the target is never missing or half written; the running program keeps the old file open and is unaffected until it restarts. A directory is moved aside, replaced, and the old one removed.
 
-On Windows, which refuses to replace a running executable but lets it be renamed, a file is moved aside first \(to a hidden ".\<name\>.old\-..." next to it\), then the new one moved in; if that fails the old one is moved back. The aside file cannot be removed while the old program runs, so the next Download or Apply for the same target removes it.
+On Windows, which refuses to replace a running executable but lets it be renamed, a file is moved aside first (to a hidden ".\<name\>.old\-..." next to it), then the new one moved in; if that fails the old one is moved back. The aside file cannot be removed while the old program runs, so the next Download or Apply for the same target removes it.
 
-Apply first hashes the staged file \(or every file, symlink and mode in a staged directory\) again and compares it with what Download verified and wrote, so an update staged long before it is applied cannot have been edited or swapped in between. If it was, Apply returns an error wrapping ErrChecksum, removes the staged copy and leaves the installed program alone; call Download again. The check guards the time between Download and Apply, not a process that can write to the target's directory while Apply runs \(such a process could replace the target itself\).
+Apply first hashes the staged file (or every file, symlink and mode in a staged directory) again and compares it with what Download verified and wrote, so an update staged long before it is applied cannot have been edited or swapped in between. If it was, Apply returns an error wrapping ErrChecksum, removes the staged copy and leaves the installed program alone; call Download again. The check guards the time between Download and Apply, not a process that can write to the target's directory while Apply runs (such a process could replace the target itself).
 
 <a name="Release.Discard"></a>
-### func \(\*Release\) Discard
+### func (\*Release) Discard
 
 ```go
 func (r *Release) Discard() error
@@ -348,18 +348,18 @@ func (r *Release) Discard() error
 Discard removes a staged update.
 
 <a name="Release.Download"></a>
-### func \(\*Release\) Download
+### func (\*Release) Download
 
 ```go
 func (r *Release) Download(ctx context.Context, progress func(done, total int64)) error
 ```
 
-Download fetches and verifies the release and stages it next to the target, without changing what is installed. Call Apply to swap it in \(for example when the program quits\), or Discard to drop it.
+Download fetches and verifies the release and stages it next to the target, without changing what is installed. Call Apply to swap it in (for example when the program quits), or Discard to drop it.
 
 A patch is used when one applies to the installed file; otherwise, or if the patch fails, the full download.
 
 <a name="Release.Install"></a>
-### func \(\*Release\) Install
+### func (\*Release) Install
 
 ```go
 func (r *Release) Install(ctx context.Context, progress func(done, total int64)) error
@@ -368,7 +368,7 @@ func (r *Release) Install(ctx context.Context, progress func(done, total int64))
 Install downloads, verifies and applies the release: Download followed by Apply. progress, if not nil, is called as bytes arrive.
 
 <a name="Release.Staged"></a>
-### func \(\*Release\) Staged
+### func (\*Release) Staged
 
 ```go
 func (r *Release) Staged() string
@@ -424,7 +424,7 @@ type Updater struct {
 ```
 
 <a name="Updater.Check"></a>
-### func \(\*Updater\) Check
+### func (\*Updater) Check
 
 ```go
 func (u *Updater) Check(ctx context.Context) (*Release, error)

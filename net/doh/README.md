@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/net/doh"
 ```
 
-Package doh is a DNS\-over\-HTTPS stub resolver \(RFC 8484\). It looks up addresses and HTTPS/SVCB records \(RFC 9460, for HTTP/3 hints and Encrypted Client Hello keys\), caches answers by TTL, and can stand in for the system resolver through a \*net.Resolver so that net/http and every other net user resolve over HTTPS.
+Package doh is a DNS\-over\-HTTPS stub resolver (RFC 8484). It looks up addresses and HTTPS/SVCB records (RFC 9460, for HTTP/3 hints and Encrypted Client Hello keys), caches answers by TTL, and can stand in for the system resolver through a \*net.Resolver so that net/http and every other net user resolve over HTTPS.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -51,13 +51,13 @@ func main() {
 
 - [Constants](<#constants>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
 - [type Resolver](<#Resolver>)
-  - [func \(r \*Resolver\) Exchange\(ctx context.Context, msg \[\]byte\) \(\[\]byte, error\)](<#Resolver.Exchange>)
-  - [func \(r \*Resolver\) LookupHTTPS\(ctx context.Context, host string\) \(\[\]dnsmsg.SVCB, error\)](<#Resolver.LookupHTTPS>)
-  - [func \(r \*Resolver\) LookupIP\(ctx context.Context, host string\) \(\[\]net.IP, error\)](<#Resolver.LookupIP>)
-  - [func \(r \*Resolver\) NetResolver\(\) \*net.Resolver](<#Resolver.NetResolver>)
-  - [func \(r \*Resolver\) Query\(ctx context.Context, name string, qtype uint16\) \(\*dnsmsg.Message, error\)](<#Resolver.Query>)
+  - [func (r \*Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error)](<#Resolver.Exchange>)
+  - [func (r \*Resolver) LookupHTTPS(ctx context.Context, host string) ([]dnsmsg.SVCB, error)](<#Resolver.LookupHTTPS>)
+  - [func (r \*Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error)](<#Resolver.LookupIP>)
+  - [func (r \*Resolver) NetResolver() \*net.Resolver](<#Resolver.NetResolver>)
+  - [func (r \*Resolver) Query(ctx context.Context, name string, qtype uint16) (\*dnsmsg.Message, error)](<#Resolver.Query>)
 
 
 ## Constants
@@ -86,7 +86,7 @@ type Error struct {
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -129,25 +129,25 @@ type Resolver struct {
 ```
 
 <a name="Resolver.Exchange"></a>
-### func \(\*Resolver\) Exchange
+### func (\*Resolver) Exchange
 
 ```go
 func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error)
 ```
 
-Exchange sends a DNS message and returns the response bytes. The message ID is sent as 0 \(RFC 8484 4.1\) and restored in the response. It fails if the server does not answer 200 with Content\-Type application/dns\-message, or if the response is shorter than a DNS header or longer than 65535 bytes, the largest DNS message. The returned slice is the caller's. Exchange is safe for concurrent use.
+Exchange sends a DNS message and returns the response bytes. The message ID is sent as 0 (RFC 8484 4.1) and restored in the response. It fails if the server does not answer 200 with Content\-Type application/dns\-message, or if the response is shorter than a DNS header or longer than 65535 bytes, the largest DNS message. The returned slice is the caller's. Exchange is safe for concurrent use.
 
 <a name="Resolver.LookupHTTPS"></a>
-### func \(\*Resolver\) LookupHTTPS
+### func (\*Resolver) LookupHTTPS
 
 ```go
 func (r *Resolver) LookupHTTPS(ctx context.Context, host string) ([]dnsmsg.SVCB, error)
 ```
 
-LookupHTTPS returns the HTTPS records of host \(RFC 9460\), following CNAMEs within the answer, sorted by priority. Alias\-mode records \(priority 0\) are followed up to 8 times. An empty result is not an error.
+LookupHTTPS returns the HTTPS records of host (RFC 9460), following CNAMEs within the answer, sorted by priority. Alias\-mode records (priority 0) are followed up to 8 times. An empty result is not an error.
 
 <a name="Resolver.LookupIP"></a>
-### func \(\*Resolver\) LookupIP
+### func (\*Resolver) LookupIP
 
 ```go
 func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error)
@@ -156,21 +156,21 @@ func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error)
 LookupIP returns the IPv4 and IPv6 addresses of host, querying A and AAAA in parallel. IPv6 addresses come first, as RFC 6724 usually prefers them.
 
 <a name="Resolver.NetResolver"></a>
-### func \(\*Resolver\) NetResolver
+### func (\*Resolver) NetResolver
 
 ```go
 func (r *Resolver) NetResolver() *net.Resolver
 ```
 
-NetResolver returns a \*net.Resolver that sends every query of Go's built\-in resolver over this DoH resolver. Use it in net.Dialer.Resolver to make an http.Transport resolve over HTTPS. Keep the DoH client's own connections off it \(see Bootstrap\).
+NetResolver returns a \*net.Resolver that sends every query of Go's built\-in resolver over this DoH resolver. Use it in net.Dialer.Resolver to make an http.Transport resolve over HTTPS. Keep the DoH client's own connections off it (see Bootstrap).
 
 <a name="Resolver.Query"></a>
-### func \(\*Resolver\) Query
+### func (\*Resolver) Query
 
 ```go
 func (r *Resolver) Query(ctx context.Context, name string, qtype uint16) (*dnsmsg.Message, error)
 ```
 
-Query looks up records of qtype for name and returns the parsed response, using the cache. A name with non\-ASCII characters is converted to its A\-label form \(UTS \#46, as browsers do\) before it is sent. Each call returns its own Message, which the caller may modify.
+Query looks up records of qtype for name and returns the parsed response, using the cache. A name with non\-ASCII characters is converted to its A\-label form (UTS \#46, as browsers do) before it is sent. Each call returns its own Message, which the caller may modify.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

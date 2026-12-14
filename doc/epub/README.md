@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/doc/epub"
 ```
 
-Package epub reads and writes EPUB e\-books \(EPUB 2 and 3\).
+Package epub reads and writes EPUB e\-books (EPUB 2 and 3).
 
 ### Reading
 
-Open or OpenFile reads a book's metadata \(title, authors, language, identifier, publisher, dates, subjects, cover\), its manifest of files, its reading order \(the spine\) and its table of contents, from the EPUB 3 navigation document or the EPUB 2 NCX. Item contents are read on demand; Item.Text and Book.Text extract readable text from the XHTML chapters, for search indexes and previews:
+Open or OpenFile reads a book's metadata (title, authors, language, identifier, publisher, dates, subjects, cover), its manifest of files, its reading order (the spine) and its table of contents, from the EPUB 3 navigation document or the EPUB 2 NCX. Item contents are read on demand; Item.Text and Book.Text extract readable text from the XHTML chapters, for search indexes and previews:
 
 ```
 b, err := epub.OpenFile("book.epub", nil)
@@ -27,7 +27,7 @@ Fonts obfuscated with the IDPF or Adobe algorithm are de\-obfuscated; items unde
 
 ### Writing
 
-NewWriter writes an EPUB 3 book that EPUB 2 reading systems open too \(it carries an NCX\). Chapters are XHTML fragments or Markdown; images, fonts and other files are added by path and referred to from the chapters:
+NewWriter writes an EPUB 3 book that EPUB 2 reading systems open too (it carries an NCX). Chapters are XHTML fragments or Markdown; images, fonts and other files are added by path and referred to from the chapters:
 
 ```
 w := epub.NewWriter(f, &epub.Metadata{Title: "Notes", Authors: []string{"Me"}})
@@ -37,11 +37,11 @@ w.AddMarkdown([]byte("# Next\n\nMore *text*."))
 err := w.Close()
 ```
 
-Not supported: media overlays, fixed\-layout properties and page lists on write; rendering \(pair the chapters with an HTML/CSS engine\).
+Not supported: media overlays, fixed\-layout properties and page lists on write; rendering (pair the chapters with an HTML/CSS engine).
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -102,26 +102,26 @@ Clear skies.
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Book](<#Book>)
-  - [func Open\(r io.ReaderAt, size int64, opt \*Options\) \(\*Book, error\)](<#Open>)
-  - [func OpenFile\(name string, opt \*Options\) \(\*Book, error\)](<#OpenFile>)
-  - [func \(b \*Book\) Close\(\) error](<#Book.Close>)
-  - [func \(b \*Book\) Item\(path string\) \*Item](<#Book.Item>)
-  - [func \(b \*Book\) Text\(\) \(string, error\)](<#Book.Text>)
+  - [func Open(r io.ReaderAt, size int64, opt \*Options) (\*Book, error)](<#Open>)
+  - [func OpenFile(name string, opt \*Options) (\*Book, error)](<#OpenFile>)
+  - [func (b \*Book) Close() error](<#Book.Close>)
+  - [func (b \*Book) Item(path string) \*Item](<#Book.Item>)
+  - [func (b \*Book) Text() (string, error)](<#Book.Text>)
 - [type Item](<#Item>)
-  - [func \(it \*Item\) HasProperty\(p string\) bool](<#Item.HasProperty>)
-  - [func \(it \*Item\) Read\(\) \(\[\]byte, error\)](<#Item.Read>)
-  - [func \(it \*Item\) Text\(\) \(string, error\)](<#Item.Text>)
+  - [func (it \*Item) HasProperty(p string) bool](<#Item.HasProperty>)
+  - [func (it \*Item) Read() ([]byte, error)](<#Item.Read>)
+  - [func (it \*Item) Text() (string, error)](<#Item.Text>)
 - [type Metadata](<#Metadata>)
 - [type Options](<#Options>)
 - [type TOCEntry](<#TOCEntry>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, meta \*Metadata\) \*Writer](<#NewWriter>)
-  - [func \(w \*Writer\) AddChapter\(title, body string\) error](<#Writer.AddChapter>)
-  - [func \(w \*Writer\) AddFile\(name, mediaType string, data \[\]byte\) error](<#Writer.AddFile>)
-  - [func \(w \*Writer\) AddMarkdown\(src \[\]byte\) error](<#Writer.AddMarkdown>)
-  - [func \(w \*Writer\) AddSubchapter\(level int, title, body string\) error](<#Writer.AddSubchapter>)
-  - [func \(w \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(w \*Writer\) SetCover\(data \[\]byte, mediaType string\) error](<#Writer.SetCover>)
+  - [func NewWriter(w io.Writer, meta \*Metadata) \*Writer](<#NewWriter>)
+  - [func (w \*Writer) AddChapter(title, body string) error](<#Writer.AddChapter>)
+  - [func (w \*Writer) AddFile(name, mediaType string, data []byte) error](<#Writer.AddFile>)
+  - [func (w \*Writer) AddMarkdown(src []byte) error](<#Writer.AddMarkdown>)
+  - [func (w \*Writer) AddSubchapter(level int, title, body string) error](<#Writer.AddSubchapter>)
+  - [func (w \*Writer) Close() error](<#Writer.Close>)
+  - [func (w \*Writer) SetCover(data []byte, mediaType string) error](<#Writer.SetCover>)
 
 
 ## Constants
@@ -165,7 +165,7 @@ var ErrNotXHTML = errors.New("epub: chapter body is not well-formed XHTML")
 <a name="Book"></a>
 ## type Book
 
-Book is an EPUB publication \(EPUB 2 or 3\): its metadata, the files it holds \(manifest\), its reading order \(spine\) and its table of contents.
+Book is an EPUB publication (EPUB 2 or 3): its metadata, the files it holds (manifest), its reading order (spine) and its table of contents.
 
 ```go
 type Book struct {
@@ -251,7 +251,7 @@ func main() {
 </details>
 
 <a name="Book.Close"></a>
-### func \(\*Book\) Close
+### func (\*Book) Close
 
 ```go
 func (b *Book) Close() error
@@ -260,7 +260,7 @@ func (b *Book) Close() error
 Close closes the file OpenFile opened; for books from Open it does nothing.
 
 <a name="Book.Item"></a>
-### func \(\*Book\) Item
+### func (\*Book) Item
 
 ```go
 func (b *Book) Item(path string) *Item
@@ -269,7 +269,7 @@ func (b *Book) Item(path string) *Item
 Item returns the manifest item at a container path, or nil.
 
 <a name="Book.Text"></a>
-### func \(\*Book\) Text
+### func (\*Book) Text
 
 ```go
 func (b *Book) Text() (string, error)
@@ -300,7 +300,7 @@ type Item struct {
 ```
 
 <a name="Item.HasProperty"></a>
-### func \(\*Item\) HasProperty
+### func (\*Item) HasProperty
 
 ```go
 func (it *Item) HasProperty(p string) bool
@@ -309,7 +309,7 @@ func (it *Item) HasProperty(p string) bool
 HasProperty reports whether the item has the given manifest property.
 
 <a name="Item.Read"></a>
-### func \(\*Item\) Read
+### func (\*Item) Read
 
 ```go
 func (it *Item) Read() ([]byte, error)
@@ -318,13 +318,13 @@ func (it *Item) Read() ([]byte, error)
 Read returns the item's contents. Fonts obfuscated by the IDPF or Adobe algorithm are de\-obfuscated; DRM\-encrypted items give ErrEncrypted.
 
 <a name="Item.Text"></a>
-### func \(\*Item\) Text
+### func (\*Item) Text
 
 ```go
 func (it *Item) Text() (string, error)
 ```
 
-Text returns the readable text of an XHTML \(or HTML\-like\) content document: paragraphs, headings and list items on their own lines, table cells separated by tabs, preformatted text kept as is, and head, script, style and ruby annotations left out. Images show their alt text in brackets.
+Text returns the readable text of an XHTML (or HTML\-like) content document: paragraphs, headings and list items on their own lines, table cells separated by tabs, preformatted text kept as is, and head, script, style and ruby annotations left out. Images show their alt text in brackets.
 
 <a name="Metadata"></a>
 ## type Metadata
@@ -388,7 +388,7 @@ type TOCEntry struct {
 <a name="Writer"></a>
 ## type Writer
 
-Writer writes an EPUB 3 book that EPUB 2 reading systems can also open \(it includes an NCX table of contents\). Add chapters in reading order and files they refer to, then Close.
+Writer writes an EPUB 3 book that EPUB 2 reading systems can also open (it includes an NCX table of contents). Add chapters in reading order and files they refer to, then Close.
 
 ```go
 type Writer struct {
@@ -406,25 +406,25 @@ func NewWriter(w io.Writer, meta *Metadata) *Writer
 NewWriter starts a book written to w; Metadata may be nil.
 
 <a name="Writer.AddChapter"></a>
-### func \(\*Writer\) AddChapter
+### func (\*Writer) AddChapter
 
 ```go
 func (w *Writer) AddChapter(title, body string) error
 ```
 
-AddChapter adds a chapter: title for the table of contents and the page title, and body, the XHTML content of its body element \(for example "\<h1\>One\</h1\>\<p\>Text\</p\>"\). The body must be well\-formed XML; HTML named character references other than the five XML ones are not allowed \(write the characters themselves\).
+AddChapter adds a chapter: title for the table of contents and the page title, and body, the XHTML content of its body element (for example "\<h1\>One\</h1\>\<p\>Text\</p\>"). The body must be well\-formed XML; HTML named character references other than the five XML ones are not allowed (write the characters themselves).
 
 <a name="Writer.AddFile"></a>
-### func \(\*Writer\) AddFile
+### func (\*Writer) AddFile
 
 ```go
 func (w *Writer) AddFile(name, mediaType string, data []byte) error
 ```
 
-AddFile adds a resource such as an image, font or style sheet. Name is its path relative to the chapters \("images/fig1.png"\), which is how chapters refer to it. Media types are guessed from the extension when mediaType is "".
+AddFile adds a resource such as an image, font or style sheet. Name is its path relative to the chapters ("images/fig1.png"), which is how chapters refer to it. Media types are guessed from the extension when mediaType is "".
 
 <a name="Writer.AddMarkdown"></a>
-### func \(\*Writer\) AddMarkdown
+### func (\*Writer) AddMarkdown
 
 ```go
 func (w *Writer) AddMarkdown(src []byte) error
@@ -433,16 +433,16 @@ func (w *Writer) AddMarkdown(src []byte) error
 AddMarkdown adds a chapter written in GitHub Flavored Markdown. Its title is the first heading's text. Raw HTML in the Markdown is dropped; images refer to files added with AddFile by the same path.
 
 <a name="Writer.AddSubchapter"></a>
-### func \(\*Writer\) AddSubchapter
+### func (\*Writer) AddSubchapter
 
 ```go
 func (w *Writer) AddSubchapter(level int, title, body string) error
 ```
 
-AddSubchapter adds a chapter nested level deep in the table of contents under the previous chapter of a lower level \(0 is the top\).
+AddSubchapter adds a chapter nested level deep in the table of contents under the previous chapter of a lower level (0 is the top).
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (w *Writer) Close() error
@@ -451,7 +451,7 @@ func (w *Writer) Close() error
 Close writes the navigation document, the NCX and the package document and finishes the file. It does not close the underlying writer.
 
 <a name="Writer.SetCover"></a>
-### func \(\*Writer\) SetCover
+### func (\*Writer) SetCover
 
 ```go
 func (w *Writer) SetCover(data []byte, mediaType string) error

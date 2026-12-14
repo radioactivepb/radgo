@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/memfd"
 ```
 
-Package memfd creates anonymous, memory\-backed files with memfd\_create and maps them into the process. The file descriptor can be passed to another process \(for example a Wayland compositor\) that maps the same pages. It builds on Linux only: on other systems it has no Go files to compile.
+Package memfd creates anonymous, memory\-backed files with memfd\_create and maps them into the process. The file descriptor can be passed to another process (for example a Wayland compositor) that maps the same pages. It builds on Linux only: on other systems it has no Go files to compile.
 
 ### Quick start
 
@@ -20,7 +20,7 @@ copy(f.Data, pixels)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -59,11 +59,11 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func Open\(name string, flags int\) \(int, error\)](<#Open>)
+- [func Open(name string, flags int) (int, error)](<#Open>)
 - [type File](<#File>)
-  - [func Create\(name string, size int\) \(\*File, error\)](<#Create>)
-  - [func \(f \*File\) Close\(\) error](<#File.Close>)
-  - [func \(f \*File\) Resize\(size int\) error](<#File.Resize>)
+  - [func Create(name string, size int) (\*File, error)](<#Create>)
+  - [func (f \*File) Close() error](<#File.Close>)
+  - [func (f \*File) Resize(size int) error](<#File.Resize>)
 
 
 ## Constants
@@ -105,12 +105,12 @@ type File struct {
 func Create(name string, size int) (*File, error)
 ```
 
-Create makes an anonymous file named name \(for debugging only; it does not appear in the file system\), sizes it and maps it shared and read\-write. The descriptor is close\-on\-exec and allows sealing. Where the kernel supports it the file is also sealed against being made executable \(MFD\_NOEXEC\_SEAL\), which kernels with vm.memfd\_noexec=2 require.
+Create makes an anonymous file named name (for debugging only; it does not appear in the file system), sizes it and maps it shared and read\-write. The descriptor is close\-on\-exec and allows sealing. Where the kernel supports it the file is also sealed against being made executable (MFD\_NOEXEC\_SEAL), which kernels with vm.memfd\_noexec=2 require.
 
-Without memfd\_create \(Linux before 3.17, or a seccomp filter that refuses it with ENOSYS or EPERM\) Create falls back to a file it creates and at once removes in XDG\_RUNTIME\_DIR, /dev/shm or the temporary directory: shared the same way, but not sealable.
+Without memfd\_create (Linux before 3.17, or a seccomp filter that refuses it with ENOSYS or EPERM) Create falls back to a file it creates and at once removes in XDG\_RUNTIME\_DIR, /dev/shm or the temporary directory: shared the same way, but not sealable.
 
 <a name="File.Close"></a>
-### func \(\*File\) Close
+### func (\*File) Close
 
 ```go
 func (f *File) Close() error
@@ -119,7 +119,7 @@ func (f *File) Close() error
 Close unmaps and closes the file.
 
 <a name="File.Resize"></a>
-### func \(\*File\) Resize
+### func (\*File) Resize
 
 ```go
 func (f *File) Resize(size int) error

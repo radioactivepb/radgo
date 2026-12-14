@@ -12,9 +12,9 @@ EXPERIMENTAL, WORK IN PROGRESS: the builtin engine is unimplemented in practice,
 
 Two engines implement the Engine interface:
 
-- Builtin is a pure\-Go recognizer meant to carry an embedded character model \(a small convolutional network\) trained on sans\-serif and single\-stroke CAD lettering in Latin letters, digits and common technical symbols \(° ± Ω µ Ø\). It would need no files and run everywhere. It expects dark text on a light background with even lighting \(see image/docscan\) and reads horizontal lines; rotate the image for vertical text.
+- Builtin is a pure\-Go recognizer meant to carry an embedded character model (a small convolutional network) trained on sans\-serif and single\-stroke CAD lettering in Latin letters, digits and common technical symbols (° ± Ω µ Ø). It would need no files and run everywhere. It expects dark text on a light background with even lighting (see image/docscan) and reads horizontal lines; rotate the image for vertical text.
 
-- Windows uses the Windows.Media.Ocr engine built into Windows 10 and 11, called through WinRT without cgo. It needs an installed OCR language \(Settings, Time and language, Language\). On other systems NewWindows returns ErrUnsupported.
+- Windows uses the Windows.Media.Ocr engine built into Windows 10 and 11, called through WinRT without cgo. It needs an installed OCR language (Settings, Time and language, Language). On other systems NewWindows returns ErrUnsupported.
 
 Usage:
 
@@ -31,7 +31,7 @@ Positions are in pixels of the input image.
 
 ### Finding text
 
-FindText finds the blocks and lines of text in a drawing, horizontal and vertical, without reading them, so they can be cropped for any Engine \(the Windows one included\):
+FindText finds the blocks and lines of text in a drawing, horizontal and vertical, without reading them, so they can be cropped for any Engine (the Windows one included):
 
 ```
 blocks, err := ocr.FindText(ctx, img, nil)
@@ -45,21 +45,21 @@ for _, b := range blocks {
 }
 ```
 
-Line finding is bounded: Options.MaxWork \(DefaultMaxWork\) caps the comparisons between ink shapes and lines, and FindText and Builtin.Recognize return ErrWorkBudget past it.
+Line finding is bounded: Options.MaxWork (DefaultMaxWork) caps the comparisons between ink shapes and lines, and FindText and Builtin.Recognize return ErrWorkBudget past it.
 
 ### Status
 
-Experimental: EXPERIMENTAL, WORK IN PROGRESS. Builtin has no trained model, so NewBuiltin returns ErrModel until one is added; the line finding, character splitting and network code around it have only been checked on synthetic photos of electrical drawings. It does not read handwriting, joined scripts or non\-Latin text. Windows has not been run on Windows yet. Its tests cover the error paths, the no\-model state, and the Builtin pipeline run with an untrained all\-zero stand\-in network \(so they check that it runs safely, not what it reads\). FindText has been tested on synthetic drawings only.
+Experimental: EXPERIMENTAL, WORK IN PROGRESS. Builtin has no trained model, so NewBuiltin returns ErrModel until one is added; the line finding, character splitting and network code around it have only been checked on synthetic photos of electrical drawings. It does not read handwriting, joined scripts or non\-Latin text. Windows has not been run on Windows yet. Its tests cover the error paths, the no\-model state, and the Builtin pipeline run with an untrained all\-zero stand\-in network (so they check that it runs safely, not what it reads). FindText has been tested on synthetic drawings only.
 
 ### Known issues
 
 - Builtin is unreachable today: NewBuiltin returns ErrModel until a trained model is added.
 - Builtin.Recognize checks ctx during line finding and between text lines, not within a line.
-- FindText cannot tell which way vertical text reads \(up or down\). A shape that fits a horizontal and a vertical line goes with the line whose shapes are taller across it \(median\), so text set in characters as wide as they are tall or wider \(a column of W, M or wide symbols\) can come out in the wrong direction.
+- FindText cannot tell which way vertical text reads (up or down). A shape that fits a horizontal and a vertical line goes with the line whose shapes are taller across it (median), so text set in characters as wide as they are tall or wider (a column of W, M or wide symbols) can come out in the wrong direction.
 - The Windows engine has never been run on Windows.
 - The licences of the fonts used for training are an open question to settle before any model is merged.
 
-The Python scripts in tools/train generate training samples and train the model \(they need numpy, scipy, Pillow and PyTorch, and font files given on the command line\). They are training aids only; the Go code does not use them.
+The Python scripts in tools/train generate training samples and train the model (they need numpy, scipy, Pillow and PyTorch, and font files given on the command line). They are training aids only; the Go code does not use them.
 
 <details><summary>Example</summary>
 <p>
@@ -108,20 +108,20 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Block](<#Block>)
-  - [func FindText\(ctx context.Context, img image.Image, opt \*Options\) \(\[\]Block, error\)](<#FindText>)
+  - [func FindText(ctx context.Context, img image.Image, opt \*Options) ([]Block, error)](<#FindText>)
 - [type Builtin](<#Builtin>)
-  - [func NewBuiltin\(opt \*Options\) \(\*Builtin, error\)](<#NewBuiltin>)
-  - [func \(e \*Builtin\) Recognize\(ctx context.Context, img image.Image\) \(\[\]Line, error\)](<#Builtin.Recognize>)
+  - [func NewBuiltin(opt \*Options) (\*Builtin, error)](<#NewBuiltin>)
+  - [func (e \*Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error)](<#Builtin.Recognize>)
 - [type Direction](<#Direction>)
-  - [func \(d Direction\) String\(\) string](<#Direction.String>)
+  - [func (d Direction) String() string](<#Direction.String>)
 - [type Engine](<#Engine>)
 - [type Line](<#Line>)
-  - [func \(l Line\) Text\(\) string](<#Line.Text>)
+  - [func (l Line) Text() string](<#Line.Text>)
 - [type LineBox](<#LineBox>)
 - [type Options](<#Options>)
 - [type Windows](<#Windows>)
-  - [func NewWindows\(opt \*Options\) \(\*Windows, error\)](<#NewWindows>)
-  - [func \(\*Windows\) Recognize\(ctx context.Context, img image.Image\) \(\[\]Line, error\)](<#Windows.Recognize>)
+  - [func NewWindows(opt \*Options) (\*Windows, error)](<#NewWindows>)
+  - [func (\*Windows) Recognize(ctx context.Context, img image.Image) ([]Line, error)](<#Windows.Recognize>)
 - [type Word](<#Word>)
 
 
@@ -133,7 +133,7 @@ func main() {
 const DefaultMaxPixels = 1 << 27
 ```
 
-<a name="DefaultMaxWork"></a>DefaultMaxWork is the default Options.MaxWork: 2²⁶ comparisons, about half a second of line finding on a current PC. A dense page of 9,000 characters needs about 100,000; the limit stops images in which most ink shapes are near hundreds of others \(dense noise, hatching\) from running much longer.
+<a name="DefaultMaxWork"></a>DefaultMaxWork is the default Options.MaxWork: 2²⁶ comparisons, about half a second of line finding on a current PC. A dense page of 9,000 characters needs about 100,000; the limit stops images in which most ink shapes are near hundreds of others (dense noise, hatching) from running much longer.
 
 ```go
 const DefaultMaxWork = 1 << 26
@@ -186,13 +186,13 @@ type Block struct {
 func FindText(ctx context.Context, img image.Image, opt *Options) ([]Block, error)
 ```
 
-FindText finds the blocks and lines of text in img, both horizontal and vertical, without reading them. It is meant for flattened drawings and scans with dark text on a light background \(see image/docscan\), in front of any Engine: crop each block or line from the image and pass the crop to Recognize.
+FindText finds the blocks and lines of text in img, both horizontal and vertical, without reading them. It is meant for flattened drawings and scans with dark text on a light background (see image/docscan), in front of any Engine: crop each block or line from the image and pass the crop to Recognize.
 
-It uses Options.MaxPixels, MinHeight, MaxHeight \(the cap height range of text to find\) and MaxWork; MinConfidence and Language are ignored. A nil opt gives the defaults.
+It uses Options.MaxPixels, MinHeight, MaxHeight (the cap height range of text to find) and MaxWork; MinConfidence and Language are ignored. A nil opt gives the defaults.
 
-FindText cannot tell vertical text that reads bottom to top \(turned 90° counterclockwise, the usual drawing convention\) from text that reads top to bottom. Rotate a Vertical crop 90° clockwise before recognizing it, and the other way if that reads nothing useful. An ink shape that fits both a horizontal and a vertical line goes with the one whose shapes measure the larger median cap height across it \(characters are taller than they are wide\), so the direction does not depend on how many lines are stacked; a Vertical line needs at least two shapes, so a single character is always Horizontal. Text of characters as wide as they are tall \(or wider, such as a column of W\) can come out in the wrong direction.
+FindText cannot tell vertical text that reads bottom to top (turned 90° counterclockwise, the usual drawing convention) from text that reads top to bottom. Rotate a Vertical crop 90° clockwise before recognizing it, and the other way if that reads nothing useful. An ink shape that fits both a horizontal and a vertical line goes with the one whose shapes measure the larger median cap height across it (characters are taller than they are wide), so the direction does not depend on how many lines are stacked; a Vertical line needs at least two shapes, so a single character is always Horizontal. Text of characters as wide as they are tall (or wider, such as a column of W) can come out in the wrong direction.
 
-Blocks are sorted by the top, then the left of their Bounds, in img's own coordinates \(relative to the parent for a SubImage\). It returns ErrTooLarge for images over MaxPixels, ErrWorkBudget when the layout needs more than MaxWork comparisons, an error wrapping ctx.Err\(\) when ctx ends, and an error for a nil or malformed image. It does no I/O and is safe to call concurrently.
+Blocks are sorted by the top, then the left of their Bounds, in img's own coordinates (relative to the parent for a SubImage). It returns ErrTooLarge for images over MaxPixels, ErrWorkBudget when the layout needs more than MaxWork comparisons, an error wrapping ctx.Err() when ctx ends, and an error for a nil or malformed image. It does no I/O and is safe to call concurrently.
 
 <details><summary>Example</summary>
 <p>
@@ -269,13 +269,13 @@ func NewBuiltin(opt *Options) (*Builtin, error)
 NewBuiltin returns the pure\-Go engine. It fails with ErrModel if the embedded model is missing or damaged. No model has been trained yet, so for now it always returns ErrModel.
 
 <a name="Builtin.Recognize"></a>
-### func \(\*Builtin\) Recognize
+### func (\*Builtin) Recognize
 
 ```go
 func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error)
 ```
 
-Recognize reads the horizontal text lines in img. Positions are in img's own coordinates \(relative to the parent for a SubImage\). It returns ErrTooLarge for images over Options.MaxPixels, ErrWorkBudget when finding the lines needs more than Options.MaxWork comparisons, an error wrapping ctx.Err\(\) when ctx ends, and an error for a nil or malformed image.
+Recognize reads the horizontal text lines in img. Positions are in img's own coordinates (relative to the parent for a SubImage). It returns ErrTooLarge for images over Options.MaxPixels, ErrWorkBudget when finding the lines needs more than Options.MaxWork comparisons, an error wrapping ctx.Err() when ctx ends, and an error for a nil or malformed image.
 
 <a name="Direction"></a>
 ## type Direction
@@ -299,7 +299,7 @@ const (
 ```
 
 <a name="Direction.String"></a>
-### func \(Direction\) String
+### func (Direction) String
 
 ```go
 func (d Direction) String() string
@@ -336,7 +336,7 @@ type Line struct {
 ```
 
 <a name="Line.Text"></a>
-### func \(Line\) Text
+### func (Line) Text
 
 ```go
 func (l Line) Text() string
@@ -393,7 +393,7 @@ type LineBox struct {
 <a name="Options"></a>
 ## type Options
 
-Options adjusts the engines. The zero value \(or nil\) gives the defaults.
+Options adjusts the engines. The zero value (or nil) gives the defaults.
 
 ```go
 type Options struct {
@@ -442,7 +442,7 @@ func NewWindows(opt *Options) (*Windows, error)
 NewWindows returns ErrUnsupported on this system.
 
 <a name="Windows.Recognize"></a>
-### func \(\*Windows\) Recognize
+### func (\*Windows) Recognize
 
 ```go
 func (*Windows) Recognize(ctx context.Context, img image.Image) ([]Line, error)

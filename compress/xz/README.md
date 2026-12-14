@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/compress/xz"
 ```
 
-Package xz reads and writes the .xz file format \(https://tukaani.org/xz/xz-file-format.txt\): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA\-256 integrity checks, multiple blocks and concatenated streams.
+Package xz reads and writes the .xz file format (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA\-256 integrity checks, multiple blocks and concatenated streams.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -64,32 +64,32 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(src \[\]byte\) \(\[\]byte, error\)](<#Decode>)
-- [func Encode\(src \[\]byte, opt \*WriterOptions\) \(\[\]byte, error\)](<#Encode>)
+- [func Decode(src []byte) ([]byte, error)](<#Decode>)
+- [func Encode(src []byte, opt \*WriterOptions) ([]byte, error)](<#Encode>)
 - [type Check](<#Check>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \(\*Reader, error\)](<#NewReader>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
+  - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type SeekableReader](<#SeekableReader>)
-  - [func NewSeekableReader\(ra io.ReaderAt, size int64\) \(\*SeekableReader, error\)](<#NewSeekableReader>)
-  - [func NewSeekableReaderOptions\(ra io.ReaderAt, size int64, opt \*ReaderOptions\) \(\*SeekableReader, error\)](<#NewSeekableReaderOptions>)
-  - [func \(z \*SeekableReader\) Close\(\) error](<#SeekableReader.Close>)
-  - [func \(z \*SeekableReader\) Read\(p \[\]byte\) \(int, error\)](<#SeekableReader.Read>)
-  - [func \(z \*SeekableReader\) ReadAt\(p \[\]byte, off int64\) \(int, error\)](<#SeekableReader.ReadAt>)
-  - [func \(z \*SeekableReader\) Seek\(offset int64, whence int\) \(int64, error\)](<#SeekableReader.Seek>)
-  - [func \(z \*SeekableReader\) Segments\(\) int](<#SeekableReader.Segments>)
-  - [func \(z \*SeekableReader\) Size\(\) int64](<#SeekableReader.Size>)
+  - [func NewSeekableReader(ra io.ReaderAt, size int64) (\*SeekableReader, error)](<#NewSeekableReader>)
+  - [func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt \*ReaderOptions) (\*SeekableReader, error)](<#NewSeekableReaderOptions>)
+  - [func (z \*SeekableReader) Close() error](<#SeekableReader.Close>)
+  - [func (z \*SeekableReader) Read(p []byte) (int, error)](<#SeekableReader.Read>)
+  - [func (z \*SeekableReader) ReadAt(p []byte, off int64) (int, error)](<#SeekableReader.ReadAt>)
+  - [func (z \*SeekableReader) Seek(offset int64, whence int) (int64, error)](<#SeekableReader.Seek>)
+  - [func (z \*SeekableReader) Segments() int](<#SeekableReader.Segments>)
+  - [func (z \*SeekableReader) Size() int64](<#SeekableReader.Size>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 - [type WriterOptions](<#WriterOptions>)
 
 
 ## Constants
 
-<a name="DefaultMaxBlocks"></a>DefaultMaxBlocks is the most blocks, over all streams, that NewSeekableReader accepts \(1,048,576\), and that NewSeekableReaderOptions accepts when ReaderOptions.MaxBlocks is zero. It allows a file of 1 TiB in 1 MiB blocks; the index of that many blocks takes at most about 100 MiB of memory while it is read and kept. The same number bounds the streams of the file \(a stream holds at least one block in any real file\), so the work of opening a file is linear in the limit.
+<a name="DefaultMaxBlocks"></a>DefaultMaxBlocks is the most blocks, over all streams, that NewSeekableReader accepts (1,048,576), and that NewSeekableReaderOptions accepts when ReaderOptions.MaxBlocks is zero. It allows a file of 1 TiB in 1 MiB blocks; the index of that many blocks takes at most about 100 MiB of memory while it is read and kept. The same number bounds the streams of the file (a stream holds at least one block in any real file), so the work of opening a file is linear in the limit.
 
 ```go
 const DefaultMaxBlocks = 1 << 20
@@ -107,7 +107,7 @@ var (
 )
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, by NewSeekableReader and NewSeekableReaderOptions for a file whose indexes list more blocks, or that holds more streams, than the limit allows \(DefaultMaxBlocks, ReaderOptions.MaxBlocks\).
+<a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, by NewSeekableReader and NewSeekableReaderOptions for a file whose indexes list more blocks, or that holds more streams, than the limit allows (DefaultMaxBlocks, ReaderOptions.MaxBlocks).
 
 ```go
 var ErrTooLarge = errors.New("xz: index too large")
@@ -176,7 +176,7 @@ func NewReader(r io.Reader) (*Reader, error)
 NewReader reads the stream header from r and returns a reader for the decompressed data.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
@@ -278,7 +278,7 @@ func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*
 NewSeekableReaderOptions is NewSeekableReader with the limits in opt; a nil opt is the zero ReaderOptions.
 
 <a name="SeekableReader.Close"></a>
-### func \(\*SeekableReader\) Close
+### func (\*SeekableReader) Close
 
 ```go
 func (z *SeekableReader) Close() error
@@ -287,7 +287,7 @@ func (z *SeekableReader) Close() error
 Close releases the open block decoder. It does not close the source. The reader stays usable: a later read opens a decoder again.
 
 <a name="SeekableReader.Read"></a>
-### func \(\*SeekableReader\) Read
+### func (\*SeekableReader) Read
 
 ```go
 func (z *SeekableReader) Read(p []byte) (int, error)
@@ -296,16 +296,16 @@ func (z *SeekableReader) Read(p []byte) (int, error)
 Read reads uncompressed bytes from the current position, decoding blocks as needed, and returns io.EOF at the end of the data.
 
 <a name="SeekableReader.ReadAt"></a>
-### func \(\*SeekableReader\) ReadAt
+### func (\*SeekableReader) ReadAt
 
 ```go
 func (z *SeekableReader) ReadAt(p []byte, off int64) (int, error)
 ```
 
-ReadAt reads len\(p\) uncompressed bytes from offset off, independent of the position Read and Seek use. It returns io.EOF if fewer bytes remain. ReadAt calls are serialized, so the source is never read concurrently, and the decoder of the block read last is kept, so reading forward decodes each block once; reading backward within a block decodes it again from its start.
+ReadAt reads len(p) uncompressed bytes from offset off, independent of the position Read and Seek use. It returns io.EOF if fewer bytes remain. ReadAt calls are serialized, so the source is never read concurrently, and the decoder of the block read last is kept, so reading forward decodes each block once; reading backward within a block decodes it again from its start.
 
 <a name="SeekableReader.Seek"></a>
-### func \(\*SeekableReader\) Seek
+### func (\*SeekableReader) Seek
 
 ```go
 func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
@@ -314,7 +314,7 @@ func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
 Seek sets the position for the next Read, in uncompressed bytes, as io.Seeker does. Seeking past the end is allowed; Read there returns io.EOF. Nothing is decoded until the next Read.
 
 <a name="SeekableReader.Segments"></a>
-### func \(\*SeekableReader\) Segments
+### func (\*SeekableReader) Segments
 
 ```go
 func (z *SeekableReader) Segments() int
@@ -323,7 +323,7 @@ func (z *SeekableReader) Segments() int
 Segments returns the number of non\-empty blocks, the units that are decoded independently.
 
 <a name="SeekableReader.Size"></a>
-### func \(\*SeekableReader\) Size
+### func (\*SeekableReader) Size
 
 ```go
 func (z *SeekableReader) Size() int64
@@ -349,10 +349,10 @@ type Writer struct {
 func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
 ```
 
-NewWriter writes the stream header to w and returns a Writer. Invalid options, such as a Level out of range or a DictSize over 1 GiB \(over 32 MiB on 32\-bit platforms\), fail here, before anything is written or an encoder is allocated.
+NewWriter writes the stream header to w and returns a Writer. Invalid options, such as a Level out of range or a DictSize over 1 GiB (over 32 MiB on 32\-bit platforms), fail here, before anything is written or an encoder is allocated.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -361,7 +361,7 @@ func (z *Writer) Close() error
 Close finishes the stream: the last block, the index and the footer. It does not close the underlying writer.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)

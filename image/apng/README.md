@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/image/apng"
 ```
 
-Package apng decodes animated PNG \(APNG\) files on top of the standard library's image/png, which only returns the default image.
+Package apng decodes animated PNG (APNG) files on top of the standard library's image/png, which only returns the default image.
 
-Each frame is rebuilt as a standalone PNG stream \(the file's IHDR with the frame's size, the shared ancillary chunks, and the frame's image data\) and decoded by image/png, so pixel decoding is the standard library's. Frames come back in the shared image/anim model; use anim.Compositor to render them.
+Each frame is rebuilt as a standalone PNG stream (the file's IHDR with the frame's size, the shared ancillary chunks, and the frame's image data) and decoded by image/png, so pixel decoding is the standard library's. Frames come back in the shared image/anim model; use anim.Compositor to render them.
 
-As browsers do, and as the APNG specification asks, a file whose animation chunks are malformed decodes as its still default image rather than failing. A well\-formed animation that is too large is different: it is a limit hit, not a broken file, so DecodeAll returns ErrTooLarge \(as image/webp and image/gifanim do\) and a caller can tell it from a still PNG.
+As browsers do, and as the APNG specification asks, a file whose animation chunks are malformed decodes as its still default image rather than failing. A well\-formed animation that is too large is different: it is a limit hit, not a broken file, so DecodeAll returns ErrTooLarge (as image/webp and image/gifanim do) and a caller can tell it from a still PNG.
 
 ### Quick start
 
@@ -27,12 +27,12 @@ for canvas, d, ok := c.Next(); ok; canvas, d, ok = c.Next() {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-DecodeAll gives every frame of an animated PNG \(a plain PNG is one frame\); image.Decode, with this package imported, gives the first.
+DecodeAll gives every frame of an animated PNG (a plain PNG is one frame); image.Decode, with this package imported, gives the first.
 
 ```go
 package main
@@ -71,22 +71,22 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(r io.Reader\) \(image.Image, error\)](<#Decode>)
+- [func Decode(r io.Reader) (image.Image, error)](<#Decode>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) DecodeAll\(data \[\]byte\) \(\*anim.Animation, \*Info, error\)](<#Decoder.DecodeAll>)
-  - [func \(d \*Decoder\) Parse\(data \[\]byte\) \(\*Info, error\)](<#Decoder.Parse>)
+  - [func (d \*Decoder) DecodeAll(data []byte) (\*anim.Animation, \*Info, error)](<#Decoder.DecodeAll>)
+  - [func (d \*Decoder) Parse(data []byte) (\*Info, error)](<#Decoder.Parse>)
 - [type Info](<#Info>)
 
 
 ## Constants
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the canvas, and so every frame. It applies when Decoder.MaxPixels is zero: 2^26 pixels \(8192 x 8192 fits\), 256 MiB as NRGBA.
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the canvas, and so every frame. It applies when Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
 
 ```go
 const DefaultMaxPixels = 1 << 26
 ```
 
-<a name="DefaultMaxTotalBytes"></a>DefaultMaxTotalBytes bounds the decoded bytes of all animation frames DecodeAll returns together \(4 bytes per pixel, NRGBA\) when a Decoder sets neither MaxTotalBytes nor MaxPixels: 512 MiB. A canvas\-sized frame that repeats one row compresses to a few dozen bytes.
+<a name="DefaultMaxTotalBytes"></a>DefaultMaxTotalBytes bounds the decoded bytes of all animation frames DecodeAll returns together (4 bytes per pixel, NRGBA) when a Decoder sets neither MaxTotalBytes nor MaxPixels: 512 MiB. A canvas\-sized frame that repeats one row compresses to a few dozen bytes.
 
 ```go
 const DefaultMaxTotalBytes = 1 << 29
@@ -114,7 +114,7 @@ var (
 func Decode(r io.Reader) (image.Image, error)
 ```
 
-Decode returns the first frame of an animation, composited on a transparent canvas, or the image of a still PNG. For an APNG whose default image is hidden that is the first animation frame, not the default image \(image/png returns the latter\).
+Decode returns the first frame of an animation, composited on a transparent canvas, or the image of a still PNG. For an APNG whose default image is hidden that is the first animation frame, not the default image (image/png returns the latter).
 
 Decode decodes only that one frame, under DefaultMaxPixels; the other frames are not decoded, so MaxTotalBytes does not apply and a broken later frame does not matter. Malformed animation chunks, or a first frame that fails to decode, give the default image.
 
@@ -185,7 +185,7 @@ type Decoder struct {
 ```
 
 <a name="Decoder.DecodeAll"></a>
-### func \(\*Decoder\) DecodeAll
+### func (\*Decoder) DecodeAll
 
 ```go
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
@@ -193,10 +193,10 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
 
 DecodeAll decodes every frame.
 
-A still PNG, or an APNG whose animation chunks are malformed or whose frames fail to decode, gives one frame: the default image \(Info.Animated is false\), as the APNG specification asks. A canvas over MaxPixels, or a well\-formed animation whose frames together exceed MaxTotalBytes, is ErrTooLarge; the budget is checked from the frame headers before any pixel is decoded.
+A still PNG, or an APNG whose animation chunks are malformed or whose frames fail to decode, gives one frame: the default image (Info.Animated is false), as the APNG specification asks. A canvas over MaxPixels, or a well\-formed animation whose frames together exceed MaxTotalBytes, is ErrTooLarge; the budget is checked from the frame headers before any pixel is decoded.
 
 <a name="Decoder.Parse"></a>
-### func \(\*Decoder\) Parse
+### func (\*Decoder) Parse
 
 ```go
 func (d *Decoder) Parse(data []byte) (*Info, error)

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/encoding/desktopentry"
 
 Package desktopentry reads and writes freedesktop.org desktop entry files: the .desktop files that put programs in application menus, register URL schemes and file types, and start programs at login, and files in the same format such as mimeapps.list.
 
-File keeps the groups, keys, comments and order of a file, so editing and saving one leaves the rest as it was. Entry is a typed view of the common keys of an application's \[Desktop Entry\] group:
+File keeps the groups, keys, comments and order of a file, so editing and saving one leaves the rest as it was. Entry is a typed view of the common keys of an application's [Desktop Entry] group:
 
 ```
 e := desktopentry.Entry{
@@ -20,47 +20,47 @@ e := desktopentry.Entry{
 err := os.WriteFile(path, e.File().Bytes(), 0o644)
 ```
 
-Values are escaped as the specification asks \(\\s, \\n, \\t, \\r, \\\\, and \\; in lists\). SplitExec and Expand handle the Exec key's quoting and field codes.
+Values are escaped as the specification asks (\\s, \\n, \\t, \\r, \\\\, and \\; in lists). SplitExec and Expand handle the Exec key's quoting and field codes.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Variables](<#variables>)
-- [func Escape\(s string\) string](<#Escape>)
-- [func Expand\(exec string, targets \[\]string, icon, name, path string\) \(\[\]string, error\)](<#Expand>)
-- [func JoinList\(vs \[\]string\) string](<#JoinList>)
-- [func QuoteArgs\(args \[\]string\) string](<#QuoteArgs>)
-- [func QuoteExec\(args \[\]string\) string](<#QuoteExec>)
-- [func SplitExec\(s string\) \(\[\]string, error\)](<#SplitExec>)
-- [func SplitList\(v string\) \[\]string](<#SplitList>)
-- [func Unescape\(s string\) string](<#Unescape>)
+- [func Escape(s string) string](<#Escape>)
+- [func Expand(exec string, targets []string, icon, name, path string) ([]string, error)](<#Expand>)
+- [func JoinList(vs []string) string](<#JoinList>)
+- [func QuoteArgs(args []string) string](<#QuoteArgs>)
+- [func QuoteExec(args []string) string](<#QuoteExec>)
+- [func SplitExec(s string) ([]string, error)](<#SplitExec>)
+- [func SplitList(v string) []string](<#SplitList>)
+- [func Unescape(s string) string](<#Unescape>)
 - [type Action](<#Action>)
 - [type Entry](<#Entry>)
-  - [func \(e \*Entry\) File\(\) \*File](<#Entry.File>)
+  - [func (e \*Entry) File() \*File](<#Entry.File>)
 - [type File](<#File>)
-  - [func Parse\(r io.Reader\) \(\*File, error\)](<#Parse>)
-  - [func ParseBytes\(b \[\]byte\) \(\*File, error\)](<#ParseBytes>)
-  - [func \(f \*File\) AddGroup\(name string\) \*Group](<#File.AddGroup>)
-  - [func \(f \*File\) Bytes\(\) \[\]byte](<#File.Bytes>)
-  - [func \(f \*File\) Entry\(\) \*Entry](<#File.Entry>)
-  - [func \(f \*File\) Group\(name string\) \*Group](<#File.Group>)
-  - [func \(f \*File\) RemoveGroup\(name string\)](<#File.RemoveGroup>)
-  - [func \(f \*File\) WriteTo\(w io.Writer\) \(int64, error\)](<#File.WriteTo>)
+  - [func Parse(r io.Reader) (\*File, error)](<#Parse>)
+  - [func ParseBytes(b []byte) (\*File, error)](<#ParseBytes>)
+  - [func (f \*File) AddGroup(name string) \*Group](<#File.AddGroup>)
+  - [func (f \*File) Bytes() []byte](<#File.Bytes>)
+  - [func (f \*File) Entry() \*Entry](<#File.Entry>)
+  - [func (f \*File) Group(name string) \*Group](<#File.Group>)
+  - [func (f \*File) RemoveGroup(name string)](<#File.RemoveGroup>)
+  - [func (f \*File) WriteTo(w io.Writer) (int64, error)](<#File.WriteTo>)
 - [type Group](<#Group>)
-  - [func \(g \*Group\) Bool\(key string\) bool](<#Group.Bool>)
-  - [func \(g \*Group\) Delete\(key string\)](<#Group.Delete>)
-  - [func \(g \*Group\) Get\(key string\) \(string, bool\)](<#Group.Get>)
-  - [func \(g \*Group\) GetLocale\(key, locale string\) \(string, bool\)](<#Group.GetLocale>)
-  - [func \(g \*Group\) Keys\(\) \[\]string](<#Group.Keys>)
-  - [func \(g \*Group\) Localized\(key, locale string\) string](<#Group.Localized>)
-  - [func \(g \*Group\) Set\(key, value string\)](<#Group.Set>)
-  - [func \(g \*Group\) SetBool\(key string, v bool\)](<#Group.SetBool>)
-  - [func \(g \*Group\) SetLocale\(key, locale, value string\)](<#Group.SetLocale>)
-  - [func \(g \*Group\) SetStrings\(key string, vs \[\]string\)](<#Group.SetStrings>)
-  - [func \(g \*Group\) Strings\(key string\) \[\]string](<#Group.Strings>)
+  - [func (g \*Group) Bool(key string) bool](<#Group.Bool>)
+  - [func (g \*Group) Delete(key string)](<#Group.Delete>)
+  - [func (g \*Group) Get(key string) (string, bool)](<#Group.Get>)
+  - [func (g \*Group) GetLocale(key, locale string) (string, bool)](<#Group.GetLocale>)
+  - [func (g \*Group) Keys() []string](<#Group.Keys>)
+  - [func (g \*Group) Localized(key, locale string) string](<#Group.Localized>)
+  - [func (g \*Group) Set(key, value string)](<#Group.Set>)
+  - [func (g \*Group) SetBool(key string, v bool)](<#Group.SetBool>)
+  - [func (g \*Group) SetLocale(key, locale, value string)](<#Group.SetLocale>)
+  - [func (g \*Group) SetStrings(key string, vs []string)](<#Group.SetStrings>)
+  - [func (g \*Group) Strings(key string) []string](<#Group.Strings>)
 
 
 ## Variables
@@ -78,7 +78,7 @@ var ErrExec = errors.New("desktopentry: malformed Exec value")
 func Escape(s string) string
 ```
 
-Escape escapes a value for writing: \\s for a leading space, \\n, \\t, \\r and \\\\. "\\;" is left as it is \(see SplitList\).
+Escape escapes a value for writing: \\s for a leading space, \\n, \\t, \\r and \\\\. "\\;" is left as it is (see SplitList).
 
 <a name="Expand"></a>
 ## func Expand
@@ -87,7 +87,7 @@ Escape escapes a value for writing: \\s for a leading space, \\n, \\t, \\r and \
 func Expand(exec string, targets []string, icon, name, path string) ([]string, error)
 ```
 
-Expand turns an Exec value into a command line for opening targets \(file paths or URLs\). %f and %u take the first target \(the command would be run once per target\), %F and %U all of them; %i becomes "\-\-icon \<icon\>", %c the name, %k the desktop file's path; deprecated codes are dropped \(an argument made only of them is removed\) and %% is a percent sign.
+Expand turns an Exec value into a command line for opening targets (file paths or URLs). %f and %u take the first target (the command would be run once per target), %F and %U all of them; %i becomes "\-\-icon \<icon\>", %c the name, %k the desktop file's path; deprecated codes are dropped (an argument made only of them is removed) and %% is a percent sign.
 
 Each target becomes exactly one argument; nothing is split again or passed to a shell. A target that begins with "\-" may still be read as an option by the program, so pass absolute paths or URLs.
 
@@ -194,7 +194,7 @@ func main() {
 func QuoteExec(args []string) string
 ```
 
-QuoteExec joins arguments into an Exec value, quoting those that need it. Field codes \(%f, %U, ...\) are passed through as they are; a literal percent sign must be written "%%". Use QuoteArgs for arguments that may contain percent signs, such as paths and URLs.
+QuoteExec joins arguments into an Exec value, quoting those that need it. Field codes (%f, %U, ...) are passed through as they are; a literal percent sign must be written "%%". Use QuoteArgs for arguments that may contain percent signs, such as paths and URLs.
 
 <a name="SplitExec"></a>
 ## func SplitExec
@@ -203,7 +203,7 @@ QuoteExec joins arguments into an Exec value, quoting those that need it. Field 
 func SplitExec(s string) ([]string, error)
 ```
 
-SplitExec splits an Exec value \(as Get returns it\) into arguments, following the specification's quoting: arguments containing reserved characters are double\-quoted, with \\", \\\`, \\$ and \\\\ inside quotes. Field codes such as %f stay in the arguments; see Expand.
+SplitExec splits an Exec value (as Get returns it) into arguments, following the specification's quoting: arguments containing reserved characters are double\-quoted, with \\", \\\`, \\$ and \\\\ inside quotes. Field codes such as %f stay in the arguments; see Expand.
 
 <a name="SplitList"></a>
 ## func SplitList
@@ -212,7 +212,7 @@ SplitExec splits an Exec value \(as Get returns it\) into arguments, following t
 func SplitList(v string) []string
 ```
 
-SplitList splits a list value \(as Get returns it\) at semicolons not escaped as "\\;". A trailing semicolon ends the last item.
+SplitList splits a list value (as Get returns it) at semicolons not escaped as "\\;". A trailing semicolon ends the last item.
 
 <a name="Unescape"></a>
 ## func Unescape
@@ -237,7 +237,7 @@ type Action struct {
 <a name="Entry"></a>
 ## type Entry
 
-Entry is the common content of an application's \[Desktop Entry\] group. Fields left empty are not written.
+Entry is the common content of an application's [Desktop Entry] group. Fields left empty are not written.
 
 ```go
 type Entry struct {
@@ -312,13 +312,13 @@ MimeType=x-scheme-handler/example;application/x-example;
 </details>
 
 <a name="Entry.File"></a>
-### func \(\*Entry\) File
+### func (\*Entry) File
 
 ```go
 func (e *Entry) File() *File
 ```
 
-File converts e to a File with a \[Desktop Entry\] group \(Version 1.5\) and its actions.
+File converts e to a File with a [Desktop Entry] group (Version 1.5) and its actions.
 
 <a name="File"></a>
 ## type File
@@ -352,7 +352,7 @@ func ParseBytes(b []byte) (*File, error)
 ParseBytes is Parse for a byte slice.
 
 <a name="File.AddGroup"></a>
-### func \(\*File\) AddGroup
+### func (\*File) AddGroup
 
 ```go
 func (f *File) AddGroup(name string) *Group
@@ -361,7 +361,7 @@ func (f *File) AddGroup(name string) *Group
 AddGroup returns the named group, adding it at the end if missing.
 
 <a name="File.Bytes"></a>
-### func \(\*File\) Bytes
+### func (\*File) Bytes
 
 ```go
 func (f *File) Bytes() []byte
@@ -370,16 +370,16 @@ func (f *File) Bytes() []byte
 Bytes returns the file's text.
 
 <a name="File.Entry"></a>
-### func \(\*File\) Entry
+### func (\*File) Entry
 
 ```go
 func (f *File) Entry() *Entry
 ```
 
-Entry reads the \[Desktop Entry\] group of f \(unlocalised values\), or returns nil if there is none. An action listed twice in Actions is returned once.
+Entry reads the [Desktop Entry] group of f (unlocalised values), or returns nil if there is none. An action listed twice in Actions is returned once.
 
 <a name="File.Group"></a>
-### func \(\*File\) Group
+### func (\*File) Group
 
 ```go
 func (f *File) Group(name string) *Group
@@ -388,7 +388,7 @@ func (f *File) Group(name string) *Group
 Group returns the named group, or nil.
 
 <a name="File.RemoveGroup"></a>
-### func \(\*File\) RemoveGroup
+### func (\*File) RemoveGroup
 
 ```go
 func (f *File) RemoveGroup(name string)
@@ -397,7 +397,7 @@ func (f *File) RemoveGroup(name string)
 RemoveGroup removes the named group.
 
 <a name="File.WriteTo"></a>
-### func \(\*File\) WriteTo
+### func (\*File) WriteTo
 
 ```go
 func (f *File) WriteTo(w io.Writer) (int64, error)
@@ -408,7 +408,7 @@ WriteTo writes the file.
 <a name="Group"></a>
 ## type Group
 
-Group is a \[Group Name\] section.
+Group is a [Group Name] section.
 
 ```go
 type Group struct {
@@ -418,7 +418,7 @@ type Group struct {
 ```
 
 <a name="Group.Bool"></a>
-### func \(\*Group\) Bool
+### func (\*Group) Bool
 
 ```go
 func (g *Group) Bool(key string) bool
@@ -427,7 +427,7 @@ func (g *Group) Bool(key string) bool
 Bool returns a boolean key: true only for "true".
 
 <a name="Group.Delete"></a>
-### func \(\*Group\) Delete
+### func (\*Group) Delete
 
 ```go
 func (g *Group) Delete(key string)
@@ -436,7 +436,7 @@ func (g *Group) Delete(key string)
 Delete removes a key and all its localised values.
 
 <a name="Group.Get"></a>
-### func \(\*Group\) Get
+### func (\*Group) Get
 
 ```go
 func (g *Group) Get(key string) (string, bool)
@@ -445,16 +445,16 @@ func (g *Group) Get(key string) (string, bool)
 Get returns a key's value without a locale, and whether it is set.
 
 <a name="Group.GetLocale"></a>
-### func \(\*Group\) GetLocale
+### func (\*Group) GetLocale
 
 ```go
 func (g *Group) GetLocale(key, locale string) (string, bool)
 ```
 
-GetLocale returns key\[locale\] exactly.
+GetLocale returns key[locale] exactly.
 
 <a name="Group.Keys"></a>
-### func \(\*Group\) Keys
+### func (\*Group) Keys
 
 ```go
 func (g *Group) Keys() []string
@@ -463,16 +463,16 @@ func (g *Group) Keys() []string
 Keys lists the group's keys in order, without locales or repeats.
 
 <a name="Group.Localized"></a>
-### func \(\*Group\) Localized
+### func (\*Group) Localized
 
 ```go
 func (g *Group) Localized(key, locale string) string
 ```
 
-Localized returns the best value of key for a POSIX locale such as "de\_AT.UTF\-8@euro", following the specification's matching order \(lang\_COUNTRY@MODIFIER, lang\_COUNTRY, lang@MODIFIER, lang, unlocalised\).
+Localized returns the best value of key for a POSIX locale such as "de\_AT.UTF\-8@euro", following the specification's matching order (lang\_COUNTRY@MODIFIER, lang\_COUNTRY, lang@MODIFIER, lang, unlocalised).
 
 <a name="Group.Set"></a>
-### func \(\*Group\) Set
+### func (\*Group) Set
 
 ```go
 func (g *Group) Set(key, value string)
@@ -481,7 +481,7 @@ func (g *Group) Set(key, value string)
 Set sets a key's unlocalised value, replacing it in place or adding it at the end.
 
 <a name="Group.SetBool"></a>
-### func \(\*Group\) SetBool
+### func (\*Group) SetBool
 
 ```go
 func (g *Group) SetBool(key string, v bool)
@@ -490,16 +490,16 @@ func (g *Group) SetBool(key string, v bool)
 SetBool sets a boolean key.
 
 <a name="Group.SetLocale"></a>
-### func \(\*Group\) SetLocale
+### func (\*Group) SetLocale
 
 ```go
 func (g *Group) SetLocale(key, locale, value string)
 ```
 
-SetLocale sets key\[locale\].
+SetLocale sets key[locale].
 
 <a name="Group.SetStrings"></a>
-### func \(\*Group\) SetStrings
+### func (\*Group) SetStrings
 
 ```go
 func (g *Group) SetStrings(key string, vs []string)
@@ -508,7 +508,7 @@ func (g *Group) SetStrings(key string, vs []string)
 SetStrings sets a list key; an empty list deletes it.
 
 <a name="Group.Strings"></a>
-### func \(\*Group\) Strings
+### func (\*Group) Strings
 
 ```go
 func (g *Group) Strings(key string) []string

@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/web/sri"
 ```
 
-Package sri implements Subresource Integrity \(W3C SRI\): parsing integrity metadata such as "sha384\-oqVu...", checking fetched bytes against it, and computing it for a file.
+Package sri implements Subresource Integrity (W3C SRI): parsing integrity metadata such as "sha384\-oqVu...", checking fetched bytes against it, and computing it for a file.
 
-Checking follows the specification's "do bytes match metadataList": unknown algorithms are ignored, metadata that names no known algorithm accepts anything, and only the strongest algorithm present counts \(a sha512 entry makes the sha256 entries beside it irrelevant\). Like Chrome, the digest may be written in base64 or base64url, with or without padding, and options after "?" are ignored.
+Checking follows the specification's "do bytes match metadataList": unknown algorithms are ignored, metadata that names no known algorithm accepts anything, and only the strongest algorithm present counts (a sha512 entry makes the sha256 entries beside it irrelevant). Like Chrome, the digest may be written in base64 or base64url, with or without padding, and options after "?" are ignored.
 
 ```
 if err := sri.Verify(body, `sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC`); err != nil {
@@ -20,7 +20,7 @@ For streamed bodies, write them to a [Verifier](<#Verifier>).
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -64,17 +64,17 @@ sri: integrity mismatch
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Match\(data \[\]byte, integrity string\) bool](<#Match>)
-- [func Sum\(alg string, data \[\]byte\) string](<#Sum>)
-- [func Verify\(data \[\]byte, integrity string\) error](<#Verify>)
+- [func Match(data []byte, integrity string) bool](<#Match>)
+- [func Sum(alg string, data []byte) string](<#Sum>)
+- [func Verify(data []byte, integrity string) error](<#Verify>)
 - [type Metadata](<#Metadata>)
-  - [func Parse\(integrity string\) \[\]Metadata](<#Parse>)
-  - [func Strongest\(ms \[\]Metadata\) \[\]Metadata](<#Strongest>)
-  - [func \(m Metadata\) String\(\) string](<#Metadata.String>)
+  - [func Parse(integrity string) []Metadata](<#Parse>)
+  - [func Strongest(ms []Metadata) []Metadata](<#Strongest>)
+  - [func (m Metadata) String() string](<#Metadata.String>)
 - [type Verifier](<#Verifier>)
-  - [func NewVerifier\(integrity string\) \*Verifier](<#NewVerifier>)
-  - [func \(v \*Verifier\) Verify\(\) error](<#Verifier.Verify>)
-  - [func \(v \*Verifier\) Write\(p \[\]byte\) \(int, error\)](<#Verifier.Write>)
+  - [func NewVerifier(integrity string) \*Verifier](<#NewVerifier>)
+  - [func (v \*Verifier) Verify() error](<#Verifier.Verify>)
+  - [func (v \*Verifier) Write(p []byte) (int, error)](<#Verifier.Write>)
 
 
 ## Constants
@@ -163,7 +163,7 @@ func Strongest(ms []Metadata) []Metadata
 Strongest returns the entries that use the strongest algorithm in ms.
 
 <a name="Metadata.String"></a>
-### func \(Metadata\) String
+### func (Metadata) String
 
 ```go
 func (m Metadata) String() string
@@ -231,7 +231,7 @@ func NewVerifier(integrity string) *Verifier
 NewVerifier returns a Verifier for integrity metadata.
 
 <a name="Verifier.Verify"></a>
-### func \(\*Verifier\) Verify
+### func (\*Verifier) Verify
 
 ```go
 func (v *Verifier) Verify() error
@@ -240,7 +240,7 @@ func (v *Verifier) Verify() error
 Verify reports whether the bytes written so far match: nil, or ErrMismatch.
 
 <a name="Verifier.Write"></a>
-### func \(\*Verifier\) Write
+### func (\*Verifier) Write
 
 ```go
 func (v *Verifier) Write(p []byte) (int, error)

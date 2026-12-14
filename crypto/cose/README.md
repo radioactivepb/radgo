@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/crypto/cose"
 ```
 
-Package cose implements the parts of CBOR Object Signing and Encryption \(RFC 9052, RFC 9053\) that apps meet most: COSE\_Key public keys \(as WebAuthn, passkeys and CWTs carry them\) and COSE\_Sign1 signed messages.
+Package cose implements the parts of CBOR Object Signing and Encryption (RFC 9052, RFC 9053) that apps meet most: COSE\_Key public keys (as WebAuthn, passkeys and CWTs carry them) and COSE\_Sign1 signed messages.
 
-Supported algorithms: ES256, ES384, ES512, EdDSA/Ed25519, PS256, PS384, PS512, RS256, RS384, RS512 and RS1 \(verification only, for TPM attestations\). ES256K and Ed448 are not supported: the standard library has neither curve.
+Supported algorithms: ES256, ES384, ES512, EdDSA/Ed25519, PS256, PS384, PS512, RS256, RS384, RS512 and RS1 (verification only, for TPM attestations). ES256K and Ed448 are not supported: the standard library has neither curve.
 
 ### Quick start
 
@@ -25,7 +25,7 @@ if err == nil {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -77,25 +77,25 @@ true hello
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func SignSign1\(signer crypto.Signer, alg int, payload, externalAAD \[\]byte, extraProtected, unprotected map\[any\]any\) \(\[\]byte, error\)](<#SignSign1>)
-- [func SignWith\(signer crypto.Signer, alg int, data \[\]byte, format SignatureFormat, rnd io.Reader\) \(\[\]byte, error\)](<#SignWith>)
-- [func VerifyWith\(pub crypto.PublicKey, alg int, data, sig \[\]byte, format SignatureFormat\) error](<#VerifyWith>)
+- [func SignSign1(signer crypto.Signer, alg int, payload, externalAAD []byte, extraProtected, unprotected map[any]any) ([]byte, error)](<#SignSign1>)
+- [func SignWith(signer crypto.Signer, alg int, data []byte, format SignatureFormat, rnd io.Reader) ([]byte, error)](<#SignWith>)
+- [func VerifyWith(pub crypto.PublicKey, alg int, data, sig []byte, format SignatureFormat) error](<#VerifyWith>)
 - [type Key](<#Key>)
-  - [func NewKey\(pub crypto.PublicKey, alg int\) \(\*Key, error\)](<#NewKey>)
-  - [func ParseKey\(data \[\]byte\) \(\*Key, error\)](<#ParseKey>)
-  - [func ParseKeyPrefix\(data \[\]byte\) \(\*Key, \[\]byte, error\)](<#ParseKeyPrefix>)
-  - [func \(k \*Key\) Marshal\(\) \(\[\]byte, error\)](<#Key.Marshal>)
-  - [func \(k \*Key\) Verify\(alg int, data, sig \[\]byte, format SignatureFormat\) error](<#Key.Verify>)
+  - [func NewKey(pub crypto.PublicKey, alg int) (\*Key, error)](<#NewKey>)
+  - [func ParseKey(data []byte) (\*Key, error)](<#ParseKey>)
+  - [func ParseKeyPrefix(data []byte) (\*Key, []byte, error)](<#ParseKeyPrefix>)
+  - [func (k \*Key) Marshal() ([]byte, error)](<#Key.Marshal>)
+  - [func (k \*Key) Verify(alg int, data, sig []byte, format SignatureFormat) error](<#Key.Verify>)
 - [type Sign1](<#Sign1>)
-  - [func ParseSign1\(data \[\]byte\) \(\*Sign1, error\)](<#ParseSign1>)
-  - [func \(s \*Sign1\) Algorithm\(\) int](<#Sign1.Algorithm>)
-  - [func \(s \*Sign1\) Verify\(key \*Key, externalAAD \[\]byte\) error](<#Sign1.Verify>)
+  - [func ParseSign1(data []byte) (\*Sign1, error)](<#ParseSign1>)
+  - [func (s \*Sign1) Algorithm() int](<#Sign1.Algorithm>)
+  - [func (s \*Sign1) Verify(key \*Key, externalAAD []byte) error](<#Sign1.Verify>)
 - [type SignatureFormat](<#SignatureFormat>)
 
 
 ## Constants
 
-<a name="ES256"></a>Algorithm identifiers \(IANA COSE Algorithms registry\).
+<a name="ES256"></a>Algorithm identifiers (IANA COSE Algorithms registry).
 
 ```go
 const (
@@ -140,7 +140,7 @@ const MaxRSABits = 16384
 
 ## Variables
 
-<a name="ErrUnsupported"></a>ErrUnsupported is returned \(wrapped\) for keys and algorithms this package cannot use.
+<a name="ErrUnsupported"></a>ErrUnsupported is returned (wrapped) for keys and algorithms this package cannot use.
 
 ```go
 var ErrUnsupported = errs.Unsupported("cose: unsupported")
@@ -201,7 +201,7 @@ type Key struct {
 func NewKey(pub crypto.PublicKey, alg int) (*Key, error)
 ```
 
-NewKey wraps a Go public key for algorithm alg \(0 to leave alg out\).
+NewKey wraps a Go public key for algorithm alg (0 to leave alg out).
 
 <a name="ParseKey"></a>
 ### func ParseKey
@@ -210,7 +210,7 @@ NewKey wraps a Go public key for algorithm alg \(0 to leave alg out\).
 func ParseKey(data []byte) (*Key, error)
 ```
 
-ParseKey parses a CBOR\-encoded COSE\_Key holding a public key. Private key members are rejected, as are trailing bytes, unsupported key types and curves, EC points not on the curve, RSA moduli over MaxRSABits and RSA exponents that are even, below 3 or over 2^31\-1 \(the largest crypto/rsa verifies with\).
+ParseKey parses a CBOR\-encoded COSE\_Key holding a public key. Private key members are rejected, as are trailing bytes, unsupported key types and curves, EC points not on the curve, RSA moduli over MaxRSABits and RSA exponents that are even, below 3 or over 2^31\-1 (the largest crypto/rsa verifies with).
 
 <a name="ParseKeyPrefix"></a>
 ### func ParseKeyPrefix
@@ -219,10 +219,10 @@ ParseKey parses a CBOR\-encoded COSE\_Key holding a public key. Private key memb
 func ParseKeyPrefix(data []byte) (*Key, []byte, error)
 ```
 
-ParseKeyPrefix parses a COSE\_Key at the start of data and returns the rest \(WebAuthn authenticator data puts extensions after the key\). It applies the checks of ParseKey except the one for trailing bytes. The rest aliases data.
+ParseKeyPrefix parses a COSE\_Key at the start of data and returns the rest (WebAuthn authenticator data puts extensions after the key). It applies the checks of ParseKey except the one for trailing bytes. The rest aliases data.
 
 <a name="Key.Marshal"></a>
-### func \(\*Key\) Marshal
+### func (\*Key) Marshal
 
 ```go
 func (k *Key) Marshal() ([]byte, error)
@@ -231,18 +231,18 @@ func (k *Key) Marshal() ([]byte, error)
 Marshal returns the CBOR encoding of the key.
 
 <a name="Key.Verify"></a>
-### func \(\*Key\) Verify
+### func (\*Key) Verify
 
 ```go
 func (k *Key) Verify(alg int, data, sig []byte, format SignatureFormat) error
 ```
 
-Verify checks sig over data with the key and algorithm alg \(the key's own Algorithm when alg is 0\). format matters only for ECDSA.
+Verify checks sig over data with the key and algorithm alg (the key's own Algorithm when alg is 0). format matters only for ECDSA.
 
 <a name="Sign1"></a>
 ## type Sign1
 
-Sign1 is a COSE\_Sign1 message \(RFC 9052 section 4.2\).
+Sign1 is a COSE\_Sign1 message (RFC 9052 section 4.2).
 
 ```go
 type Sign1 struct {
@@ -307,16 +307,16 @@ true true
 </details>
 
 <a name="Sign1.Algorithm"></a>
-### func \(\*Sign1\) Algorithm
+### func (\*Sign1) Algorithm
 
 ```go
 func (s *Sign1) Algorithm() int
 ```
 
-Algorithm returns the "alg" header \(label 1\), from the protected header or, failing that, the unprotected one. It returns 0 when alg is absent, not an integer or does not fit an int.
+Algorithm returns the "alg" header (label 1), from the protected header or, failing that, the unprotected one. It returns 0 when alg is absent, not an integer or does not fit an int.
 
 <a name="Sign1.Verify"></a>
-### func \(\*Sign1\) Verify
+### func (\*Sign1) Verify
 
 ```go
 func (s *Sign1) Verify(key *Key, externalAAD []byte) error

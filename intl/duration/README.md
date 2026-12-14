@@ -6,20 +6,20 @@
 import "git.radon.win/radon/radlib-go/intl/duration"
 ```
 
-Package duration formats durations for a locale as ECMA\-402 Intl.DurationFormat does \("1 hr, 2 min and 3 sec", "1:02:03"\), built on intl/number \(unit formatting\) and intl/list \(unit lists\), with the digital\-style separator from CLDR's time separator symbol.
+Package duration formats durations for a locale as ECMA\-402 Intl.DurationFormat does ("1 hr, 2 min and 3 sec", "1:02:03"), built on intl/number (unit formatting) and intl/list (unit lists), with the digital\-style separator from CLDR's time separator symbol.
 
-The algorithm is the ECMA\-402 text \(PartitionDurationFormatPattern and friends\). Like V8 and JavaScriptCore, digital hours are never padded to two digits, whatever the locale's hours pattern says.
+The algorithm is the ECMA\-402 text (PartitionDurationFormatPattern and friends). Like V8 and JavaScriptCore, digital hours are never padded to two digits, whatever the locale's hours pattern says.
 
-A locale is available when Intl.NumberFormat's is \(see intl/number\), as V8 decides for Intl.DurationFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale \(en\-US in Node with no LANG set\): "zz\-QQ", "und", "jbo", "lag". A partial match \("fr\-QQ"\) uses its language's data. Unit lists use the resolved locale's ICU list patterns, or root's where ICU has none \("bo"\), as ICU's ListFormatter does, not Intl.ListFormat's en\-US.
+A locale is available when Intl.NumberFormat's is (see intl/number), as V8 decides for Intl.DurationFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale (en\-US in Node with no LANG set): "zz\-QQ", "und", "jbo", "lag". A partial match ("fr\-QQ") uses its language's data. Unit lists use the resolved locale's ICU list patterns, or root's where ICU has none ("bo"), as ICU's ListFormatter does, not Intl.ListFormat's en\-US.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-A duration in the default \(short\) style.
+A duration in the default (short) style.
 
 ```go
 package main
@@ -49,14 +49,14 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Int\(n int\) \*int](<#Int>)
+- [func Int(n int) \*int](<#Int>)
 - [type Duration](<#Duration>)
 - [type Formatter](<#Formatter>)
-  - [func New\(tag string, o Options\) \(\*Formatter, error\)](<#New>)
-  - [func \(f \*Formatter\) Format\(d Duration\) \(string, error\)](<#Formatter.Format>)
-  - [func \(f \*Formatter\) FormatToParts\(d Duration\) \(\[\]Part, error\)](<#Formatter.FormatToParts>)
-  - [func \(f \*Formatter\) Locale\(\) string](<#Formatter.Locale>)
-  - [func \(f \*Formatter\) Resolved\(\) Resolved](<#Formatter.Resolved>)
+  - [func New(tag string, o Options) (\*Formatter, error)](<#New>)
+  - [func (f \*Formatter) Format(d Duration) (string, error)](<#Formatter.Format>)
+  - [func (f \*Formatter) FormatToParts(d Duration) ([]Part, error)](<#Formatter.FormatToParts>)
+  - [func (f \*Formatter) Locale() string](<#Formatter.Locale>)
+  - [func (f \*Formatter) Resolved() Resolved](<#Formatter.Resolved>)
 - [type Options](<#Options>)
 - [type Part](<#Part>)
 - [type Resolved](<#Resolved>)
@@ -116,7 +116,7 @@ func New(tag string, o Options) (*Formatter, error)
 New returns a Formatter for a BCP 47 locale tag.
 
 <a name="Formatter.Format"></a>
-### func \(\*Formatter\) Format
+### func (\*Formatter) Format
 
 ```go
 func (f *Formatter) Format(d Duration) (string, error)
@@ -127,7 +127,7 @@ Format formats a duration.
 <details><summary>Example (Invalid)</summary>
 <p>
 
-Invalid durations \(mixed signs, fractions\) are reported as errors.
+Invalid durations (mixed signs, fractions) are reported as errors.
 
 ```go
 package main
@@ -155,7 +155,7 @@ duration: invalid duration: mixed signs
 </details>
 
 <a name="Formatter.FormatToParts"></a>
-### func \(\*Formatter\) FormatToParts
+### func (\*Formatter) FormatToParts
 
 ```go
 func (f *Formatter) FormatToParts(d Duration) ([]Part, error)
@@ -200,16 +200,16 @@ unit "s" "second"
 </details>
 
 <a name="Formatter.Locale"></a>
-### func \(\*Formatter\) Locale
+### func (\*Formatter) Locale
 
 ```go
 func (f *Formatter) Locale() string
 ```
 
-Locale returns the resolved locale: "en\-US" for a locale that is not available \(see the package doc\).
+Locale returns the resolved locale: "en\-US" for a locale that is not available (see the package doc).
 
 <a name="Formatter.Resolved"></a>
-### func \(\*Formatter\) Resolved
+### func (\*Formatter) Resolved
 
 ```go
 func (f *Formatter) Resolved() Resolved
@@ -268,7 +268,7 @@ func main() {
 <a name="Part"></a>
 ## type Part
 
-Part is one piece of output. Type is "literal" or a NumberFormat part type \("integer", "decimal", "fraction", "minusSign", "unit", ...\). Unit is the singular unit \("hour"\) a number or unit part belongs to, empty for literals.
+Part is one piece of output. Type is "literal" or a NumberFormat part type ("integer", "decimal", "fraction", "minusSign", "unit", ...). Unit is the singular unit ("hour") a number or unit part belongs to, empty for literals.
 
 ```go
 type Part struct{ Type, Value, Unit string }
@@ -277,7 +277,7 @@ type Part struct{ Type, Value, Unit string }
 <a name="Resolved"></a>
 ## type Resolved
 
-Resolved holds the options a Formatter uses, like resolvedOptions\(\) in JavaScript. Units whose style is fractional report "numeric"; FractionalDigits is \-1 when unset.
+Resolved holds the options a Formatter uses, like resolvedOptions() in JavaScript. Units whose style is fractional report "numeric"; FractionalDigits is \-1 when unset.
 
 ```go
 type Resolved struct {

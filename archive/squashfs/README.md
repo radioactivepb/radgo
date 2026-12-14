@@ -8,23 +8,23 @@ import "git.radon.win/radon/radlib-go/archive/squashfs"
 
 Package squashfs writes SquashFS 4.0 file system images, the format of AppImages, Snap packages and many live and embedded systems. Images follow the on\-disk format the Linux kernel, squashfuse and the AppImage runtime read; the tests check them with unsquashfs.
 
-Write builds an image from any fs.FS \(directories, regular files and, when the file system can read links, symlinks\); WriteDir builds one from a directory on disk, symlinks included:
+Write builds an image from any fs.FS (directories, regular files and, when the file system can read links, symlinks); WriteDir builds one from a directory on disk, symlinks included:
 
 ```
 f, _ := os.Create("app.squashfs")
 err := squashfs.WriteDir(f, "AppDir", &squashfs.Options{Compression: squashfs.Zstd})
 ```
 
-Every file is owned by root \(uid and gid 0\), as \`mksquashfs \-all\-root\` does; permissions are kept. Data is compressed in 128 KiB blocks with zlib \("gzip"\) or Zstandard; a block that does not shrink is stored as is. Fragments \(packing small file tails together\), extended attributes, hard links, device files and the NFS export table are not written; reading images is not supported yet.
+Every file is owned by root (uid and gid 0), as \`mksquashfs \-all\-root\` does; permissions are kept. Data is compressed in 128 KiB blocks with zlib ("gzip") or Zstandard; a block that does not shrink is stored as is. Fragments (packing small file tails together), extended attributes, hard links, device files and the NFS export table are not written; reading images is not supported yet.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
-- [func Write\(w io.WriteSeeker, fsys fs.FS, opt \*Options\) error](<#Write>)
-- [func WriteDir\(w io.WriteSeeker, dir string, opt \*Options\) error](<#WriteDir>)
+- [func Write(w io.WriteSeeker, fsys fs.FS, opt \*Options) error](<#Write>)
+- [func WriteDir(w io.WriteSeeker, dir string, opt \*Options) error](<#WriteDir>)
 - [type Compression](<#Compression>)
 - [type Options](<#Options>)
 - [type ReadLinkFS](<#ReadLinkFS>)
@@ -37,7 +37,7 @@ Stable: inside the v1 compatibility promise \(API.md, "Stability and experimenta
 func Write(w io.WriteSeeker, fsys fs.FS, opt *Options) error
 ```
 
-Write writes an image of fsys to w, starting at w's current offset \(so it can follow other data, as in an AppImage\), and leaves w positioned at the end of the image. The root "." must be a directory \(a symlink root is followed\). Write returns an error, with the image incomplete, for a name longer than 256 bytes, a symlink target longer than 4096 bytes, a file type other than directory, regular file or symlink, an invalid Options value, or any error from fsys or w. Write does not keep fsys or w after it returns; it is safe to call concurrently with different writers.
+Write writes an image of fsys to w, starting at w's current offset (so it can follow other data, as in an AppImage), and leaves w positioned at the end of the image. The root "." must be a directory (a symlink root is followed). Write returns an error, with the image incomplete, for a name longer than 256 bytes, a symlink target longer than 4096 bytes, a file type other than directory, regular file or symlink, an invalid Options value, or any error from fsys or w. Write does not keep fsys or w after it returns; it is safe to call concurrently with different writers.
 
 <a name="WriteDir"></a>
 ## func WriteDir
@@ -46,7 +46,7 @@ Write writes an image of fsys to w, starting at w's current offset \(so it can f
 func WriteDir(w io.WriteSeeker, dir string, opt *Options) error
 ```
 
-WriteDir writes an image of the directory dir, symlinks included, to w, as Write does. Symlinks inside dir are stored as links; dir itself may be a symlink to a directory and is followed. Modes come from the disk: on Windows, which has no Unix permissions, that is 0666 \(0444 if read\-only\) for every file, so nothing in the image is executable; to choose modes, call Write with an fs.FS whose Stat and Lstat report them.
+WriteDir writes an image of the directory dir, symlinks included, to w, as Write does. Symlinks inside dir are stored as links; dir itself may be a symlink to a directory and is followed. Modes come from the disk: on Windows, which has no Unix permissions, that is 0666 (0444 if read\-only) for every file, so nothing in the image is executable; to choose modes, call Write with an fs.FS whose Stat and Lstat report them.
 
 <details><summary>Example</summary>
 <p>
@@ -87,7 +87,7 @@ Compression selects the compressor.
 type Compression int
 ```
 
-<a name="Gzip"></a>Compressors. Gzip is zlib \(what SquashFS calls gzip\); Zstd gives smaller images that decompress faster and is what appimagetool uses.
+<a name="Gzip"></a>Compressors. Gzip is zlib (what SquashFS calls gzip); Zstd gives smaller images that decompress faster and is what appimagetool uses.
 
 ```go
 const (
@@ -118,7 +118,7 @@ type Options struct {
 <a name="ReadLinkFS"></a>
 ## type ReadLinkFS
 
-ReadLinkFS is implemented by file systems that can report symlinks \(os.DirFS from Go 1.25 does\). Write stores symlinks only from such file systems; others' symlinks are followed.
+ReadLinkFS is implemented by file systems that can report symlinks (os.DirFS from Go 1.25 does). Write stores symlinks only from such file systems; others' symlinks are followed.
 
 ```go
 type ReadLinkFS interface {

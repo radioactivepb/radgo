@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/web/css/selector"
 ```
 
-Package selector parses and matches CSS selectors \(Selectors Level 4, with CSS Nesting and CSS Namespaces\), as browsers do for style rules and querySelectorAll.
+Package selector parses and matches CSS selectors (Selectors Level 4, with CSS Nesting and CSS Namespaces), as browsers do for style rules and querySelectorAll.
 
 ### Parsing
 
@@ -16,78 +16,78 @@ Package selector parses and matches CSS selectors \(Selectors Level 4, with CSS 
 l, err := selector.Parse("nav > a:not(.active), :is(h1, h2)::before", nil)
 ```
 
-Supported: type, universal, class, ID and attribute selectors \(all operators, i and s flags\), the four combinators, :is\(\), :where\(\), :not\(\) with selector lists, :has\(\) with relative selectors, :nth\-child\(An\+B of S\) and the other structural pseudo\-classes, :lang\(\) with extended ranges, :dir\(\), :heading and :heading\(\) \(HTML heading levels, with headingoffset\), :scope, "&", pseudo\-elements, and the element\-state pseudo\-classes, which a [Context](<#Context>) or the element decides. [Options](<#Options>) declare namespace prefixes, the parent selector for nested rules, and extra pseudo\-classes the caller wants to match itself. Parsing is bounded: nesting depth is capped and invalid input returns [ErrSyntax](<#ErrSyntax>), [ErrUnknown](<#ErrSyntax>) or [ErrPrefix](<#ErrSyntax>) rather than panicking.
+Supported: type, universal, class, ID and attribute selectors (all operators, i and s flags), the four combinators, :is(), :where(), :not() with selector lists, :has() with relative selectors, :nth\-child(An\+B of S) and the other structural pseudo\-classes, :lang() with extended ranges, :dir(), :heading and :heading() (HTML heading levels, with headingoffset), :scope, "&", pseudo\-elements, and the element\-state pseudo\-classes, which a [Context](<#Context>) or the element decides. [Options](<#Options>) declare namespace prefixes, the parent selector for nested rules, and extra pseudo\-classes the caller wants to match itself. Parsing is bounded: nesting depth is capped and invalid input returns [ErrSyntax](<#ErrSyntax>), [ErrUnknown](<#ErrSyntax>) or [ErrPrefix](<#ErrSyntax>) rather than panicking.
 
 ### Matching
 
-Matching works on any tree that implements [Element](<#Element>). [HTML](<#HTML>) adapts a web/html node, and [QueryAll](<#QueryAll>), [Query](<#Query>), [List.QueryAll](<#List.QueryAll>) and [List.MatchNode](<#List.MatchNode>) do the common HTML cases in one call, with the HTML Standard's rules for case sensitivity, quirks mode and form\-control state \(:checked, :disabled, :placeholder\-shown, ...\). A \[Context.PseudoClass\] hook supplies dynamic state such as :hover and :focus, and custom pseudo\-classes; an [Element](<#Element>) can also implement [StateMatcher](<#StateMatcher>) to answer for itself.
+Matching works on any tree that implements [Element](<#Element>). [HTML](<#HTML>) adapts a web/html node, and [QueryAll](<#QueryAll>), [Query](<#Query>), [List.QueryAll](<#List.QueryAll>) and [List.MatchNode](<#List.MatchNode>) do the common HTML cases in one call, with the HTML Standard's rules for case sensitivity, quirks mode and form\-control state (:checked, :disabled, :placeholder\-shown, ...). A [Context.PseudoClass] hook supplies dynamic state such as :hover and :focus, and custom pseudo\-classes; an [Element](<#Element>) can also implement [StateMatcher](<#StateMatcher>) to answer for itself.
 
-Matching runs right to left with WebKit\-style early exits, so descendant chains stay linear in the tree depth. :has\(\) and :nth\-child\(... of S\) are not cached, so querying them over a whole document costs up to the square of its size.
+Matching runs right to left with WebKit\-style early exits, so descendant chains stay linear in the tree depth. :has() and :nth\-child(... of S) are not cached, so querying them over a whole document costs up to the square of its size.
 
 ### Specificity
 
-[Complex.Specificity](<#Complex.Specificity>) computes specificity for the cascade, with the Selectors 4 rules for :is\(\), :not\(\), :has\(\), :where\(\), "&" and :nth\-child\(of S\).
+[Complex.Specificity](<#Complex.Specificity>) computes specificity for the cascade, with the Selectors 4 rules for :is(), :not(), :has(), :where(), "&" and :nth\-child(of S).
 
-The results were checked against Chrome 158 on WPT's selector test document \(testdata/chrome.sh\). Where Chrome departs from the specifications this package follows the specifications: it accepts the s attribute flag, :lang\(\) lists and wildcard ranges, and it matches SVG element and attribute names case\-sensitively in HTML documents.
+The results were checked against Chrome 158 on WPT's selector test document (testdata/chrome.sh). Where Chrome departs from the specifications this package follows the specifications: it accepts the s attribute flag, :lang() lists and wildcard ranges, and it matches SVG element and attribute names case\-sensitively in HTML documents.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func FormatAnB\(a, b int\) string](<#FormatAnB>)
-- [func Query\(root \*html.Node, selector string\) \(\*html.Node, error\)](<#Query>)
-- [func QueryAll\(root \*html.Node, selector string\) \(\[\]\*html.Node, error\)](<#QueryAll>)
+- [func FormatAnB(a, b int) string](<#FormatAnB>)
+- [func Query(root \*html.Node, selector string) (\*html.Node, error)](<#Query>)
+- [func QueryAll(root \*html.Node, selector string) ([]\*html.Node, error)](<#QueryAll>)
 - [type AttrOp](<#AttrOp>)
 - [type Combinator](<#Combinator>)
-  - [func \(c Combinator\) String\(\) string](<#Combinator.String>)
+  - [func (c Combinator) String() string](<#Combinator.String>)
 - [type Complex](<#Complex>)
-  - [func \(c \*Complex\) Match\(e Element, ctx \*Context\) bool](<#Complex.Match>)
-  - [func \(c \*Complex\) Specificity\(\) Specificity](<#Complex.Specificity>)
-  - [func \(c \*Complex\) String\(\) string](<#Complex.String>)
+  - [func (c \*Complex) Match(e Element, ctx \*Context) bool](<#Complex.Match>)
+  - [func (c \*Complex) Specificity() Specificity](<#Complex.Specificity>)
+  - [func (c \*Complex) String() string](<#Complex.String>)
 - [type Compound](<#Compound>)
-  - [func \(cp \*Compound\) String\(\) string](<#Compound.String>)
+  - [func (cp \*Compound) String() string](<#Compound.String>)
 - [type Context](<#Context>)
-  - [func HTMLContext\(n \*html.Node\) \*Context](<#HTMLContext>)
+  - [func HTMLContext(n \*html.Node) \*Context](<#HTMLContext>)
 - [type Element](<#Element>)
-  - [func HTML\(n \*html.Node\) Element](<#HTML>)
+  - [func HTML(n \*html.Node) Element](<#HTML>)
 - [type HTMLElement](<#HTMLElement>)
-  - [func \(e HTMLElement\) EachAttr\(fn func\(namespace, name, value string\) bool\)](<#HTMLElement.EachAttr>)
-  - [func \(e HTMLElement\) FirstChild\(\) Element](<#HTMLElement.FirstChild>)
-  - [func \(e HTMLElement\) IsEmpty\(\) bool](<#HTMLElement.IsEmpty>)
-  - [func \(e HTMLElement\) LocalName\(\) string](<#HTMLElement.LocalName>)
-  - [func \(e HTMLElement\) MatchPseudoClass\(s \*Simple, ctx \*Context\) \(match, known bool\)](<#HTMLElement.MatchPseudoClass>)
-  - [func \(e HTMLElement\) Namespace\(\) string](<#HTMLElement.Namespace>)
-  - [func \(e HTMLElement\) NextSibling\(\) Element](<#HTMLElement.NextSibling>)
-  - [func \(e HTMLElement\) Parent\(\) Element](<#HTMLElement.Parent>)
-  - [func \(e HTMLElement\) PrevSibling\(\) Element](<#HTMLElement.PrevSibling>)
+  - [func (e HTMLElement) EachAttr(fn func(namespace, name, value string) bool)](<#HTMLElement.EachAttr>)
+  - [func (e HTMLElement) FirstChild() Element](<#HTMLElement.FirstChild>)
+  - [func (e HTMLElement) IsEmpty() bool](<#HTMLElement.IsEmpty>)
+  - [func (e HTMLElement) LocalName() string](<#HTMLElement.LocalName>)
+  - [func (e HTMLElement) MatchPseudoClass(s \*Simple, ctx \*Context) (match, known bool)](<#HTMLElement.MatchPseudoClass>)
+  - [func (e HTMLElement) Namespace() string](<#HTMLElement.Namespace>)
+  - [func (e HTMLElement) NextSibling() Element](<#HTMLElement.NextSibling>)
+  - [func (e HTMLElement) Parent() Element](<#HTMLElement.Parent>)
+  - [func (e HTMLElement) PrevSibling() Element](<#HTMLElement.PrevSibling>)
 - [type List](<#List>)
-  - [func MustParse\(s string\) List](<#MustParse>)
-  - [func Parse\(s string, opts \*Options\) \(List, error\)](<#Parse>)
-  - [func ParseValues\(vs \[\]css.Value, opts \*Options\) \(List, error\)](<#ParseValues>)
-  - [func \(l List\) Match\(e Element, ctx \*Context\) bool](<#List.Match>)
-  - [func \(l List\) MatchNode\(n \*html.Node\) bool](<#List.MatchNode>)
-  - [func \(l List\) Query\(root \*html.Node\) \*html.Node](<#List.Query>)
-  - [func \(l List\) QueryAll\(root \*html.Node\) \[\]\*html.Node](<#List.QueryAll>)
-  - [func \(l List\) Select\(root Element, ctx \*Context, fn func\(Element\) bool\)](<#List.Select>)
-  - [func \(l List\) Specificity\(\) Specificity](<#List.Specificity>)
-  - [func \(l List\) String\(\) string](<#List.String>)
+  - [func MustParse(s string) List](<#MustParse>)
+  - [func Parse(s string, opts \*Options) (List, error)](<#Parse>)
+  - [func ParseValues(vs []css.Value, opts \*Options) (List, error)](<#ParseValues>)
+  - [func (l List) Match(e Element, ctx \*Context) bool](<#List.Match>)
+  - [func (l List) MatchNode(n \*html.Node) bool](<#List.MatchNode>)
+  - [func (l List) Query(root \*html.Node) \*html.Node](<#List.Query>)
+  - [func (l List) QueryAll(root \*html.Node) []\*html.Node](<#List.QueryAll>)
+  - [func (l List) Select(root Element, ctx \*Context, fn func(Element) bool)](<#List.Select>)
+  - [func (l List) Specificity() Specificity](<#List.Specificity>)
+  - [func (l List) String() string](<#List.String>)
 - [type Options](<#Options>)
 - [type Simple](<#Simple>)
-  - [func \(s \*Simple\) String\(\) string](<#Simple.String>)
+  - [func (s \*Simple) String() string](<#Simple.String>)
 - [type SimpleKind](<#SimpleKind>)
 - [type Specificity](<#Specificity>)
-  - [func \(s Specificity\) Compare\(o Specificity\) int](<#Specificity.Compare>)
-  - [func \(s Specificity\) String\(\) string](<#Specificity.String>)
+  - [func (s Specificity) Compare(o Specificity) int](<#Specificity.Compare>)
+  - [func (s Specificity) String() string](<#Specificity.String>)
 - [type StateMatcher](<#StateMatcher>)
 
 
 ## Constants
 
-<a name="AnyNamespace"></a>Namespace constraint values for \[Compound.Namespace\] and \[Simple.Namespace\].
+<a name="AnyNamespace"></a>Namespace constraint values for [Compound.Namespace] and [Simple.Namespace].
 
 ```go
 const (
@@ -137,7 +137,7 @@ Query is QueryAll returning only the first match, or nil.
 func QueryAll(root *html.Node, selector string) ([]*html.Node, error)
 ```
 
-QueryAll parses a selector string and returns the matching descendants of root \(a document, fragment or element\) in document order, as querySelectorAll does.
+QueryAll parses a selector string and returns the matching descendants of root (a document, fragment or element) in document order, as querySelectorAll does.
 
 <details><summary>Example</summary>
 <p>
@@ -221,7 +221,7 @@ const (
 ```
 
 <a name="Combinator.String"></a>
-### func \(Combinator\) String
+### func (Combinator) String
 
 ```go
 func (c Combinator) String() string
@@ -256,25 +256,25 @@ type Complex struct {
 ```
 
 <a name="Complex.Match"></a>
-### func \(\*Complex\) Match
+### func (\*Complex) Match
 
 ```go
 func (c *Complex) Match(e Element, ctx *Context) bool
 ```
 
-Match reports whether e is the subject of the selector, ignoring a trailing pseudo\-element: for "p::before" it reports whether e is a p \(the originating element\). A relative selector \("\> p"\) matches when its leading combinator relates e to ctx.Scope.
+Match reports whether e is the subject of the selector, ignoring a trailing pseudo\-element: for "p::before" it reports whether e is a p (the originating element). A relative selector ("\> p") matches when its leading combinator relates e to ctx.Scope.
 
 <a name="Complex.Specificity"></a>
-### func \(\*Complex\) Specificity
+### func (\*Complex) Specificity
 
 ```go
 func (c *Complex) Specificity() Specificity
 ```
 
-Specificity returns the selector's specificity. :is\(\), :not\(\), :has\(\) and "&" count as their most specific argument, :where\(\) as zero, and :nth\-child\(An\+B of S\) as a pseudo\-class plus the most specific selector in S.
+Specificity returns the selector's specificity. :is(), :not(), :has() and "&" count as their most specific argument, :where() as zero, and :nth\-child(An\+B of S) as a pseudo\-class plus the most specific selector in S.
 
 <a name="Complex.String"></a>
-### func \(\*Complex\) String
+### func (\*Complex) String
 
 ```go
 func (c *Complex) String() string
@@ -285,7 +285,7 @@ String serializes the complex selector.
 <a name="Compound"></a>
 ## type Compound
 
-A Compound selector is a type selector and subclass selectors with no combinator between them: "svg|rect.a\[b\]:hover".
+A Compound selector is a type selector and subclass selectors with no combinator between them: "svg|rect.a[b]:hover".
 
 ```go
 type Compound struct {
@@ -305,7 +305,7 @@ type Compound struct {
 ```
 
 <a name="Compound.String"></a>
-### func \(\*Compound\) String
+### func (\*Compound) String
 
 ```go
 func (cp *Compound) String() string
@@ -396,9 +396,9 @@ HTMLContext returns the matching context for nodes of n's document: HTML rules o
 <a name="Element"></a>
 ## type Element
 
-Element is the document tree as the matcher sees it. Implement it to match selectors against any tree \(a widget tree, an SVG or XML DOM\); [HTML](<#HTML>) adapts a parsed web/html document.
+Element is the document tree as the matcher sees it. Implement it to match selectors against any tree (a widget tree, an SVG or XML DOM); [HTML](<#HTML>) adapts a parsed web/html document.
 
-The navigation methods return only elements: Parent is the parent element \(nil at the top of the tree or when the parent is a document\), and the sibling and child methods skip text and comments. They must return a nil interface, not a typed nil pointer, when there is no such element. Element values are compared with ==, so use a comparable type such as a pointer.
+The navigation methods return only elements: Parent is the parent element (nil at the top of the tree or when the parent is a document), and the sibling and child methods skip text and comments. They must return a nil interface, not a typed nil pointer, when there is no such element. Element values are compared with ==, so use a comparable type such as a pointer.
 
 ```go
 type Element interface {
@@ -522,16 +522,16 @@ HTML returns n as an Element. n must be an element node.
 <a name="HTMLElement"></a>
 ## type HTMLElement
 
-HTMLElement adapts a web/html element node to [Element](<#Element>). Make one with [HTML](<#HTML>) or HTMLElement\{node\}; matchers hand it back to hooks as an Element, so e.\(selector.HTMLElement\).Node gets the node.
+HTMLElement adapts a web/html element node to [Element](<#Element>). Make one with [HTML](<#HTML>) or HTMLElement\{node\}; matchers hand it back to hooks as an Element, so e.(selector.HTMLElement).Node gets the node.
 
-It implements [StateMatcher](<#StateMatcher>) with the static parts of the HTML Standard's pseudo\-class definitions, from attributes alone: :link and :any\-link, :checked \(including the default selected option\), :default, :indeterminate, :enabled and :disabled \(with disabled fieldsets\), :required and :optional, :read\-only and :read\-write, :placeholder\-shown, :open, :defined, :root, and :dir\(\) with dir=auto. Dynamic state \(:hover, :focus, :target, :visited, constraint validation\) never matches unless a \[Context.PseudoClass\] hook says so.
+It implements [StateMatcher](<#StateMatcher>) with the static parts of the HTML Standard's pseudo\-class definitions, from attributes alone: :link and :any\-link, :checked (including the default selected option), :default, :indeterminate, :enabled and :disabled (with disabled fieldsets), :required and :optional, :read\-only and :read\-write, :placeholder\-shown, :open, :defined, :root, and :dir() with dir=auto. Dynamic state (:hover, :focus, :target, :visited, constraint validation) never matches unless a [Context.PseudoClass] hook says so.
 
 ```go
 type HTMLElement struct{ Node *html.Node }
 ```
 
 <a name="HTMLElement.EachAttr"></a>
-### func \(HTMLElement\) EachAttr
+### func (HTMLElement) EachAttr
 
 ```go
 func (e HTMLElement) EachAttr(fn func(namespace, name, value string) bool)
@@ -540,7 +540,7 @@ func (e HTMLElement) EachAttr(fn func(namespace, name, value string) bool)
 EachAttr implements Element.
 
 <a name="HTMLElement.FirstChild"></a>
-### func \(HTMLElement\) FirstChild
+### func (HTMLElement) FirstChild
 
 ```go
 func (e HTMLElement) FirstChild() Element
@@ -549,7 +549,7 @@ func (e HTMLElement) FirstChild() Element
 FirstChild implements Element.
 
 <a name="HTMLElement.IsEmpty"></a>
-### func \(HTMLElement\) IsEmpty
+### func (HTMLElement) IsEmpty
 
 ```go
 func (e HTMLElement) IsEmpty() bool
@@ -558,7 +558,7 @@ func (e HTMLElement) IsEmpty() bool
 IsEmpty implements Element.
 
 <a name="HTMLElement.LocalName"></a>
-### func \(HTMLElement\) LocalName
+### func (HTMLElement) LocalName
 
 ```go
 func (e HTMLElement) LocalName() string
@@ -567,7 +567,7 @@ func (e HTMLElement) LocalName() string
 LocalName implements Element.
 
 <a name="HTMLElement.MatchPseudoClass"></a>
-### func \(HTMLElement\) MatchPseudoClass
+### func (HTMLElement) MatchPseudoClass
 
 ```go
 func (e HTMLElement) MatchPseudoClass(s *Simple, ctx *Context) (match, known bool)
@@ -576,7 +576,7 @@ func (e HTMLElement) MatchPseudoClass(s *Simple, ctx *Context) (match, known boo
 MatchPseudoClass implements [StateMatcher](<#StateMatcher>) with the HTML Standard's static pseudo\-class rules.
 
 <a name="HTMLElement.Namespace"></a>
-### func \(HTMLElement\) Namespace
+### func (HTMLElement) Namespace
 
 ```go
 func (e HTMLElement) Namespace() string
@@ -585,7 +585,7 @@ func (e HTMLElement) Namespace() string
 Namespace implements Element.
 
 <a name="HTMLElement.NextSibling"></a>
-### func \(HTMLElement\) NextSibling
+### func (HTMLElement) NextSibling
 
 ```go
 func (e HTMLElement) NextSibling() Element
@@ -594,7 +594,7 @@ func (e HTMLElement) NextSibling() Element
 NextSibling implements Element.
 
 <a name="HTMLElement.Parent"></a>
-### func \(HTMLElement\) Parent
+### func (HTMLElement) Parent
 
 ```go
 func (e HTMLElement) Parent() Element
@@ -603,7 +603,7 @@ func (e HTMLElement) Parent() Element
 Parent implements Element.
 
 <a name="HTMLElement.PrevSibling"></a>
-### func \(HTMLElement\) PrevSibling
+### func (HTMLElement) PrevSibling
 
 ```go
 func (e HTMLElement) PrevSibling() Element
@@ -636,7 +636,7 @@ MustParse is Parse that panics on error, for selector constants.
 func Parse(s string, opts *Options) (List, error)
 ```
 
-Parse parses a selector list from text, as querySelectorAll\(\) does.
+Parse parses a selector list from text, as querySelectorAll() does.
 
 <details><summary>Example</summary>
 <p>
@@ -683,7 +683,7 @@ func ParseValues(vs []css.Value, opts *Options) (List, error)
 ParseValues parses a selector list from component values, such as a style rule's prelude.
 
 <a name="List.Match"></a>
-### func \(List\) Match
+### func (List) Match
 
 ```go
 func (l List) Match(e Element, ctx *Context) bool
@@ -692,7 +692,7 @@ func (l List) Match(e Element, ctx *Context) bool
 Match reports whether the element matches any selector in the list. Selectors that end in a pseudo\-element never match an element; use [Complex.Match](<#Complex.Match>) to match their originating element.
 
 <a name="List.MatchNode"></a>
-### func \(List\) MatchNode
+### func (List) MatchNode
 
 ```go
 func (l List) MatchNode(n *html.Node) bool
@@ -701,7 +701,7 @@ func (l List) MatchNode(n *html.Node) bool
 MatchNode reports whether the element node n matches the list, with [HTMLContext](<#HTMLContext>) rules.
 
 <a name="List.Query"></a>
-### func \(List\) Query
+### func (List) Query
 
 ```go
 func (l List) Query(root *html.Node) *html.Node
@@ -710,34 +710,34 @@ func (l List) Query(root *html.Node) *html.Node
 Query returns the first descendant of root that matches, or nil.
 
 <a name="List.QueryAll"></a>
-### func \(List\) QueryAll
+### func (List) QueryAll
 
 ```go
 func (l List) QueryAll(root *html.Node) []*html.Node
 ```
 
-QueryAll returns the descendants of root \(a document, fragment or element\) that match the list, in document order. Template contents are not searched. :scope is root when root is an element.
+QueryAll returns the descendants of root (a document, fragment or element) that match the list, in document order. Template contents are not searched. :scope is root when root is an element.
 
 <a name="List.Select"></a>
-### func \(List\) Select
+### func (List) Select
 
 ```go
 func (l List) Select(root Element, ctx *Context, fn func(Element) bool)
 ```
 
-Select calls fn for each descendant of root \(not root itself\) that matches the list, in document order, until fn returns false. It is querySelectorAll on an element; ctx.Scope defaults to root.
+Select calls fn for each descendant of root (not root itself) that matches the list, in document order, until fn returns false. It is querySelectorAll on an element; ctx.Scope defaults to root.
 
 <a name="List.Specificity"></a>
-### func \(List\) Specificity
+### func (List) Specificity
 
 ```go
 func (l List) Specificity() Specificity
 ```
 
-Specificity returns the highest specificity of the list's selectors, which is what :is\(list\) and "&" contribute.
+Specificity returns the highest specificity of the list's selectors, which is what :is(list) and "&" contribute.
 
 <a name="List.String"></a>
-### func \(List\) String
+### func (List) String
 
 ```go
 func (l List) String() string
@@ -839,7 +839,7 @@ type Simple struct {
 ```
 
 <a name="Simple.String"></a>
-### func \(\*Simple\) String
+### func (\*Simple) String
 
 ```go
 func (s *Simple) String() string
@@ -871,14 +871,14 @@ const (
 <a name="Specificity"></a>
 ## type Specificity
 
-Specificity is a selector's specificity \(Selectors 4, section 17\): counts of ID selectors \(A\), of class, attribute and pseudo\-class selectors \(B\), and of type selectors and pseudo\-elements \(C\).
+Specificity is a selector's specificity (Selectors 4, section 17): counts of ID selectors (A), of class, attribute and pseudo\-class selectors (B), and of type selectors and pseudo\-elements (C).
 
 ```go
 type Specificity struct{ A, B, C int }
 ```
 
 <a name="Specificity.Compare"></a>
-### func \(Specificity\) Compare
+### func (Specificity) Compare
 
 ```go
 func (s Specificity) Compare(o Specificity) int
@@ -887,18 +887,18 @@ func (s Specificity) Compare(o Specificity) int
 Compare returns \-1, 0 or \+1 as s is lower than, equal to or higher than o.
 
 <a name="Specificity.String"></a>
-### func \(Specificity\) String
+### func (Specificity) String
 
 ```go
 func (s Specificity) String() string
 ```
 
-String formats the specificity as "\(a,b,c\)".
+String formats the specificity as "(a,b,c)".
 
 <a name="StateMatcher"></a>
 ## type StateMatcher
 
-StateMatcher is an optional interface for elements that match some pseudo\-classes themselves, such as :checked or :hover. The matcher asks it before using its own rules, so it can also override the built\-in structural pseudo\-classes \(:root, :dir\(\)\).
+StateMatcher is an optional interface for elements that match some pseudo\-classes themselves, such as :checked or :hover. The matcher asks it before using its own rules, so it can also override the built\-in structural pseudo\-classes (:root, :dir()).
 
 ```go
 type StateMatcher interface {

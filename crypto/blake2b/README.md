@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/crypto/blake2b"
 ```
 
-Package blake2b implements the BLAKE2b hash \(RFC 7693\), with optional keying \(as a MAC\) and any digest size from 1 to 64 bytes.
+Package blake2b implements the BLAKE2b hash (RFC 7693), with optional keying (as a MAC) and any digest size from 1 to 64 bytes.
 
 The digests match libsodium's crypto\_generichash and Python's hashlib.blake2b. Signature formats such as minisign and Argon2 build on it. New256 and New512 have the golang.org/x/crypto/blake2b signatures:
 
@@ -21,18 +21,18 @@ digest := h.Sum(nil)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
-- [func New\(size int, key \[\]byte\) \(hash.Hash, error\)](<#New>)
-- [func New256\(key \[\]byte\) \(hash.Hash, error\)](<#New256>)
-- [func New384\(key \[\]byte\) \(hash.Hash, error\)](<#New384>)
-- [func New512\(key \[\]byte\) \(hash.Hash, error\)](<#New512>)
-- [func Sum256\(data \[\]byte\) \[Size256\]byte](<#Sum256>)
-- [func Sum384\(data \[\]byte\) \[Size384\]byte](<#Sum384>)
-- [func Sum512\(data \[\]byte\) \[Size\]byte](<#Sum512>)
+- [func New(size int, key []byte) (hash.Hash, error)](<#New>)
+- [func New256(key []byte) (hash.Hash, error)](<#New256>)
+- [func New384(key []byte) (hash.Hash, error)](<#New384>)
+- [func New512(key []byte) (hash.Hash, error)](<#New512>)
+- [func Sum256(data []byte) [Size256]byte](<#Sum256>)
+- [func Sum384(data []byte) [Size384]byte](<#Sum384>)
+- [func Sum512(data []byte) [Size]byte](<#Sum512>)
 
 
 ## Constants
@@ -56,7 +56,7 @@ const (
 func New(size int, key []byte) (hash.Hash, error)
 ```
 
-New returns a BLAKE2b hash with a digest of size bytes \(1 to 64\), keyed with key if it is not empty \(up to MaxKey bytes\). It returns an error if size is outside 1 to 64 or key is longer than MaxKey.
+New returns a BLAKE2b hash with a digest of size bytes (1 to 64), keyed with key if it is not empty (up to MaxKey bytes). It returns an error if size is outside 1 to 64 or key is longer than MaxKey.
 
 <details><summary>Example</summary>
 <p>
@@ -95,7 +95,7 @@ func main() {
 func New256(key []byte) (hash.Hash, error)
 ```
 
-New256 returns a BLAKE2b\-256 hash, keyed with key if it is not empty \(a MAC\). A nil key gives the plain hash. It returns an error only if key is longer than MaxKey bytes. The signature matches golang.org/x/crypto/blake2b.
+New256 returns a BLAKE2b\-256 hash, keyed with key if it is not empty (a MAC). A nil key gives the plain hash. It returns an error only if key is longer than MaxKey bytes. The signature matches golang.org/x/crypto/blake2b.
 
 <details><summary>Example</summary>
 <p>
@@ -137,7 +137,7 @@ func main() {
 func New384(key []byte) (hash.Hash, error)
 ```
 
-New384 returns a BLAKE2b\-384 hash, keyed with key if it is not empty \(a MAC\). A nil key gives the plain hash. It returns an error only if key is longer than MaxKey bytes. The signature matches golang.org/x/crypto/blake2b.
+New384 returns a BLAKE2b\-384 hash, keyed with key if it is not empty (a MAC). A nil key gives the plain hash. It returns an error only if key is longer than MaxKey bytes. The signature matches golang.org/x/crypto/blake2b.
 
 <a name="New512"></a>
 ## func New512
@@ -146,7 +146,7 @@ New384 returns a BLAKE2b\-384 hash, keyed with key if it is not empty \(a MAC\).
 func New512(key []byte) (hash.Hash, error)
 ```
 
-New512 returns a BLAKE2b\-512 hash, keyed with key if it is not empty \(a MAC\). A nil key gives the plain hash. It returns an error only if key is longer than MaxKey bytes. The signature matches golang.org/x/crypto/blake2b.
+New512 returns a BLAKE2b\-512 hash, keyed with key if it is not empty (a MAC). A nil key gives the plain hash. It returns an error only if key is longer than MaxKey bytes. The signature matches golang.org/x/crypto/blake2b.
 
 <a name="Sum256"></a>
 ## func Sum256

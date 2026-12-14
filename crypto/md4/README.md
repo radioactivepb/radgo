@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/crypto/md4"
 ```
 
-Package md4 implements MD4 \(RFC 1320\). MD4 is broken; it exists here only for protocols that still require it, such as NTLM.
+Package md4 implements MD4 (RFC 1320). MD4 is broken; it exists here only for protocols that still require it, such as NTLM.
 
 ### Quick start
 
@@ -19,7 +19,7 @@ digest := h.Sum(nil)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -52,8 +52,8 @@ a448017aaf21d8525fc10ae87aa6729d
 ## Index
 
 - [Constants](<#constants>)
-- [func New\(\) hash.Hash](<#New>)
-- [func Sum\(data \[\]byte\) \[Size\]byte](<#Sum>)
+- [func New() hash.Hash](<#New>)
+- [func Sum(data []byte) [Size]byte](<#Sum>)
 
 
 ## Constants

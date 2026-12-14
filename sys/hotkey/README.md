@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/sys/hotkey"
 
 Package hotkey registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push\-to\-talk key or a "show the quick\-entry window" key.
 
-On Linux it uses the XDG desktop portal's GlobalShortcuts interface \(KDE Plasma 5.27\+, GNOME 48\+, Hyprland and others\). There the user is in charge: the desktop may ask them to confirm or change each key, and the key a program asks for is only a suggestion. On macOS it uses Carbon's RegisterEventHotKey.
+On Linux it uses the XDG desktop portal's GlobalShortcuts interface (KDE Plasma 5.27\+, GNOME 48\+, Hyprland and others). There the user is in charge: the desktop may ask them to confirm or change each key, and the key a program asks for is only a suggestion. On macOS it uses Carbon's RegisterEventHotKey.
 
 ```
 hk, err := hotkey.Register(ctx, hotkey.Options{AppID: "org.example.App"},
@@ -19,7 +19,7 @@ for ev := range hk.Events() {
 }
 ```
 
-Keys are written as modifiers and a key joined by "\+": modifiers are Ctrl, Alt \(Option on a Mac\), Shift and Super \(the Windows/Command key; Cmd and Meta mean the same\); keys are letters, digits, F1 to F24 \(F20 on a Mac, where F21 to F24 give ErrBadKeys\), and Space, Tab, Return, Escape, Backspace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left, Right, and punctuation such as Minus, Equal, Comma, Period, Slash.
+Keys are written as modifiers and a key joined by "\+": modifiers are Ctrl, Alt (Option on a Mac), Shift and Super (the Windows/Command key; Cmd and Meta mean the same); keys are letters, digits, F1 to F24 (F20 on a Mac, where F21 to F24 give ErrBadKeys), and Space, Tab, Return, Escape, Backspace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left, Right, and punctuation such as Minus, Equal, Comma, Period, Slash.
 
 ### Status
 
@@ -80,12 +80,12 @@ func main() {
 - [type Event](<#Event>)
 - [type Hotkey](<#Hotkey>)
 - [type Manager](<#Manager>)
-  - [func Register\(ctx context.Context, o Options, keys ...Hotkey\) \(\*Manager, error\)](<#Register>)
-  - [func \(m \*Manager\) Bindings\(\) \[\]Binding](<#Manager.Bindings>)
-  - [func \(m \*Manager\) Close\(\) error](<#Manager.Close>)
-  - [func \(m \*Manager\) Configure\(ctx context.Context, parent string\) error](<#Manager.Configure>)
-  - [func \(m \*Manager\) Events\(\) \<\-chan Event](<#Manager.Events>)
-  - [func \(m \*Manager\) HandleEvent\(uintptr\) bool](<#Manager.HandleEvent>)
+  - [func Register(ctx context.Context, o Options, keys ...Hotkey) (\*Manager, error)](<#Register>)
+  - [func (m \*Manager) Bindings() []Binding](<#Manager.Bindings>)
+  - [func (m \*Manager) Close() error](<#Manager.Close>)
+  - [func (m \*Manager) Configure(ctx context.Context, parent string) error](<#Manager.Configure>)
+  - [func (m \*Manager) Events() \<\-chan Event](<#Manager.Events>)
+  - [func (m \*Manager) HandleEvent(uintptr) bool](<#Manager.HandleEvent>)
 - [type Options](<#Options>)
 
 
@@ -164,7 +164,7 @@ func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error)
 Register asks for the hotkeys. On Linux the desktop may show a dialog first, so this can take until the user answers; Bindings then lists what was bound.
 
 <a name="Manager.Bindings"></a>
-### func \(\*Manager\) Bindings
+### func (\*Manager) Bindings
 
 ```go
 func (m *Manager) Bindings() []Binding
@@ -173,7 +173,7 @@ func (m *Manager) Bindings() []Binding
 Bindings lists the hotkeys as the desktop bound them.
 
 <a name="Manager.Close"></a>
-### func \(\*Manager\) Close
+### func (\*Manager) Close
 
 ```go
 func (m *Manager) Close() error
@@ -182,16 +182,16 @@ func (m *Manager) Close() error
 Close unregisters the hotkeys.
 
 <a name="Manager.Configure"></a>
-### func \(\*Manager\) Configure
+### func (\*Manager) Configure
 
 ```go
 func (m *Manager) Configure(ctx context.Context, parent string) error
 ```
 
-Configure opens the desktop's settings for these hotkeys, where the user can change the keys \(KDE; other desktops may not offer it\).
+Configure opens the desktop's settings for these hotkeys, where the user can change the keys (KDE; other desktops may not offer it).
 
 <a name="Manager.Events"></a>
-### func \(\*Manager\) Events
+### func (\*Manager) Events
 
 ```go
 func (m *Manager) Events() <-chan Event
@@ -200,7 +200,7 @@ func (m *Manager) Events() <-chan Event
 Events delivers presses and releases. It is closed by Close. Events are dropped while its 32\-entry buffer is full.
 
 <a name="Manager.HandleEvent"></a>
-### func \(\*Manager\) HandleEvent
+### func (\*Manager) HandleEvent
 
 ```go
 func (m *Manager) HandleEvent(uintptr) bool

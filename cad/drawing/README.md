@@ -6,19 +6,19 @@
 import "git.radon.win/radon/radlib-go/cad/drawing"
 ```
 
-Package drawing is a neutral 2D CAD drawing model: entities \(lines, polylines with bulges, arcs, circles, ellipses, splines, single\-line text and solid hatches\) with their layer, colour and line style, plus the layer, linetype and text style tables they refer to.
+Package drawing is a neutral 2D CAD drawing model: entities (lines, polylines with bulges, arcs, circles, ellipses, splines, single\-line text and solid hatches) with their layer, colour and line style, plus the layer, linetype and text style tables they refer to.
 
-Use it to build a drawing in memory and hand it to a writer, such as [git.radon.win/radon/radlib\\\-go/cad/dxf.Write](<https://pkg.go.dev/git.radon.win/radon/radlib-go/cad/dxf/#Write>), or to inspect what [git.radon.win/radon/radlib\\\-go/cad/dxf.Read](<https://pkg.go.dev/git.radon.win/radon/radlib-go/cad/dxf/#Read>) returns. It is plain data with a few helpers. It does not render, measure, transform or validate geometry, and it does not read or write files. Do not use it as a general vector graphics model. To draw pictures on screen or into an image, use image/gfx \(paths, fills, transforms, rasterisation\), or image/svg to read and render SVG. To turn raw geometry, such as PDF paths, into clean lines, arcs and polylines first, use cad/cleanup.
+Use it to build a drawing in memory and hand it to a writer, such as [git.radon.win/radon/radlib\\\-go/cad/dxf.Write](<https://pkg.go.dev/git.radon.win/radon/radlib-go/cad/dxf/#Write>), or to inspect what [git.radon.win/radon/radlib\\\-go/cad/dxf.Read](<https://pkg.go.dev/git.radon.win/radon/radlib-go/cad/dxf/#Read>) returns. It is plain data with a few helpers. It does not render, measure, transform or validate geometry, and it does not read or write files. Do not use it as a general vector graphics model. To draw pictures on screen or into an image, use image/gfx (paths, fills, transforms, rasterisation), or image/svg to read and render SVG. To turn raw geometry, such as PDF paths, into clean lines, arcs and polylines first, use cad/cleanup.
 
 ### Conventions
 
 The model follows DXF and DWG, so cad/dxf stores it without conversion:
 
-- Coordinates and lengths are in drawing units, which \[Drawing.Units\] names \(millimetres by default\). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
+- Coordinates and lengths are in drawing units, which [Drawing.Units] names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
 - Arc, text rotation and oblique angles are in degrees, counter\-clockwise from \+X. Ellipse parameters are in radians.
-- A polyline bulge is tan\(sweep/4\) of the arc to the next vertex: positive counter\-clockwise, zero straight, 1 a half circle. [BulgeArc](<#BulgeArc>) converts one segment to centre, radius and angles.
-- Text alignment uses the DXF TEXT group 72/73 values \([HAlign](<#HAlign>), [VAlign](<#VAlign>)\).
-- Colours are 24\-bit RGB \([Color](<#Color>)\) plus an AutoCAD Color Index \([Style](<#Style>).ACI\). The ACI palette \([ACIColor](<#ACIColor>), [NearestACI](<#NearestACI>), [BaseACI](<#BaseACI>)\) and the standard lineweights in 1/100 mm \([Lineweights](<#Lineweights>), [NearestLineweight](<#NearestLineweight>)\) are here.
+- A polyline bulge is tan(sweep/4) of the arc to the next vertex: positive counter\-clockwise, zero straight, 1 a half circle. [BulgeArc](<#BulgeArc>) converts one segment to centre, radius and angles.
+- Text alignment uses the DXF TEXT group 72/73 values ([HAlign](<#HAlign>), [VAlign](<#VAlign>)).
+- Colours are 24\-bit RGB ([Color](<#Color>)) plus an AutoCAD Color Index ([Style](<#Style>).ACI). The ACI palette ([ACIColor](<#ACIColor>), [NearestACI](<#NearestACI>), [BaseACI](<#BaseACI>)) and the standard lineweights in 1/100 mm ([Lineweights](<#Lineweights>), [NearestLineweight](<#NearestLineweight>)) are here.
 
 ### Quick start
 
@@ -34,7 +34,7 @@ d.Entities = append(d.Entities,
 fmt.Println(len(d.Layers), len(d.Entities), d.Units) // 1 2 mm
 ```
 
-Then write it, for example with dxf.WriteFile\("out.dxf", d, nil\).
+Then write it, for example with dxf.WriteFile("out.dxf", d, nil).
 
 ### Validity
 
@@ -210,54 +210,54 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func BaseACI\(c Color\) int](<#BaseACI>)
-- [func IsBlackOrWhite\(c Color, whiteThreshold int\) bool](<#IsBlackOrWhite>)
-- [func Lineweights\(\) \[\]int](<#Lineweights>)
-- [func NearestACI\(c Color\) int](<#NearestACI>)
-- [func NearestLineweight\(mm float64\) int](<#NearestLineweight>)
+- [func BaseACI(c Color) int](<#BaseACI>)
+- [func IsBlackOrWhite(c Color, whiteThreshold int) bool](<#IsBlackOrWhite>)
+- [func Lineweights() []int](<#Lineweights>)
+- [func NearestACI(c Color) int](<#NearestACI>)
+- [func NearestLineweight(mm float64) int](<#NearestLineweight>)
 - [type Arc](<#Arc>)
-  - [func \(e \*Arc\) EntityStyle\(\) \*Style](<#Arc.EntityStyle>)
+  - [func (e \*Arc) EntityStyle() \*Style](<#Arc.EntityStyle>)
 - [type Circle](<#Circle>)
-  - [func \(e \*Circle\) EntityStyle\(\) \*Style](<#Circle.EntityStyle>)
+  - [func (e \*Circle) EntityStyle() \*Style](<#Circle.EntityStyle>)
 - [type Color](<#Color>)
-  - [func ACIColor\(i int\) Color](<#ACIColor>)
-  - [func ColorOf\(c color.Color\) Color](<#ColorOf>)
-  - [func \(c Color\) RGBA\(\) \(r, g, b, a uint32\)](<#Color.RGBA>)
+  - [func ACIColor(i int) Color](<#ACIColor>)
+  - [func ColorOf(c color.Color) Color](<#ColorOf>)
+  - [func (c Color) RGBA() (r, g, b, a uint32)](<#Color.RGBA>)
 - [type Drawing](<#Drawing>)
-  - [func \(d \*Drawing\) EnsureLayer\(name string, c Color\)](<#Drawing.EnsureLayer>)
-  - [func \(d \*Drawing\) EnsureLinetype\(lt Linetype\)](<#Drawing.EnsureLinetype>)
-  - [func \(d \*Drawing\) EnsureTextStyle\(ts TextStyle\)](<#Drawing.EnsureTextStyle>)
+  - [func (d \*Drawing) EnsureLayer(name string, c Color)](<#Drawing.EnsureLayer>)
+  - [func (d \*Drawing) EnsureLinetype(lt Linetype)](<#Drawing.EnsureLinetype>)
+  - [func (d \*Drawing) EnsureTextStyle(ts TextStyle)](<#Drawing.EnsureTextStyle>)
 - [type Ellipse](<#Ellipse>)
-  - [func \(e \*Ellipse\) EntityStyle\(\) \*Style](<#Ellipse.EntityStyle>)
+  - [func (e \*Ellipse) EntityStyle() \*Style](<#Ellipse.EntityStyle>)
 - [type Entity](<#Entity>)
 - [type HAlign](<#HAlign>)
 - [type Hatch](<#Hatch>)
-  - [func \(e \*Hatch\) EntityStyle\(\) \*Style](<#Hatch.EntityStyle>)
+  - [func (e \*Hatch) EntityStyle() \*Style](<#Hatch.EntityStyle>)
 - [type Layer](<#Layer>)
 - [type Line](<#Line>)
-  - [func \(e \*Line\) EntityStyle\(\) \*Style](<#Line.EntityStyle>)
+  - [func (e \*Line) EntityStyle() \*Style](<#Line.EntityStyle>)
 - [type Linetype](<#Linetype>)
 - [type Point](<#Point>)
-  - [func BulgeArc\(p1, p2 Point, bulge float64\) \(c Point, r, a1, a2 float64\)](<#BulgeArc>)
-  - [func \(p Point\) Add\(q Point\) Point](<#Point.Add>)
-  - [func \(p Point\) Cross\(q Point\) float64](<#Point.Cross>)
-  - [func \(p Point\) Dist\(q Point\) float64](<#Point.Dist>)
-  - [func \(p Point\) Dot\(q Point\) float64](<#Point.Dot>)
-  - [func \(p Point\) Len\(\) float64](<#Point.Len>)
-  - [func \(p Point\) Lerp\(q Point, t float64\) Point](<#Point.Lerp>)
-  - [func \(p Point\) Scale\(s float64\) Point](<#Point.Scale>)
-  - [func \(p Point\) Sub\(q Point\) Point](<#Point.Sub>)
+  - [func BulgeArc(p1, p2 Point, bulge float64) (c Point, r, a1, a2 float64)](<#BulgeArc>)
+  - [func (p Point) Add(q Point) Point](<#Point.Add>)
+  - [func (p Point) Cross(q Point) float64](<#Point.Cross>)
+  - [func (p Point) Dist(q Point) float64](<#Point.Dist>)
+  - [func (p Point) Dot(q Point) float64](<#Point.Dot>)
+  - [func (p Point) Len() float64](<#Point.Len>)
+  - [func (p Point) Lerp(q Point, t float64) Point](<#Point.Lerp>)
+  - [func (p Point) Scale(s float64) Point](<#Point.Scale>)
+  - [func (p Point) Sub(q Point) Point](<#Point.Sub>)
 - [type Polyline](<#Polyline>)
-  - [func \(e \*Polyline\) EntityStyle\(\) \*Style](<#Polyline.EntityStyle>)
+  - [func (e \*Polyline) EntityStyle() \*Style](<#Polyline.EntityStyle>)
 - [type Spline](<#Spline>)
-  - [func \(e \*Spline\) EntityStyle\(\) \*Style](<#Spline.EntityStyle>)
+  - [func (e \*Spline) EntityStyle() \*Style](<#Spline.EntityStyle>)
 - [type Style](<#Style>)
 - [type Text](<#Text>)
-  - [func \(e \*Text\) EntityStyle\(\) \*Style](<#Text.EntityStyle>)
+  - [func (e \*Text) EntityStyle() \*Style](<#Text.EntityStyle>)
 - [type TextStyle](<#TextStyle>)
 - [type Units](<#Units>)
-  - [func \(u Units\) PerPoint\(\) float64](<#Units.PerPoint>)
-  - [func \(u Units\) String\(\) string](<#Units.String>)
+  - [func (u Units) PerPoint() float64](<#Units.PerPoint>)
+  - [func (u Units) String() string](<#Units.String>)
 - [type VAlign](<#VAlign>)
 - [type Vertex](<#Vertex>)
 
@@ -288,7 +288,7 @@ const (
 func BaseACI(c Color) int
 ```
 
-BaseACI returns the closest of the nine base colour indexes 1 to 9, using the same distance as [NearestACI](<#NearestACI>). Dark and light colours \(every channel below 40, or every channel above 215\) give 7; no other colour gives 7.
+BaseACI returns the closest of the nine base colour indexes 1 to 9, using the same distance as [NearestACI](<#NearestACI>). Dark and light colours (every channel below 40, or every channel above 215) give 7; no other colour gives 7.
 
 <details><summary>Example</summary>
 <p>
@@ -325,7 +325,7 @@ func main() {
 func IsBlackOrWhite(c Color, whiteThreshold int) bool
 ```
 
-IsBlackOrWhite reports whether c is pure black, or has every component at least whiteThreshold \(clamped to 0..255\), so it should be drawn as index 7. A whiteThreshold of 0 or less makes every colour count.
+IsBlackOrWhite reports whether c is pure black, or has every component at least whiteThreshold (clamped to 0..255), so it should be drawn as index 7. A whiteThreshold of 0 or less makes every colour count.
 
 <details><summary>Example</summary>
 <p>
@@ -366,7 +366,7 @@ true true false
 func Lineweights() []int
 ```
 
-Lineweights returns the 24 standard lineweights in 1/100 mm that DXF and DWG allow, 0 \(0.00 mm\) to 211 \(2.11 mm\), in increasing order. The slice is a new copy on every call, which the caller may change.
+Lineweights returns the 24 standard lineweights in 1/100 mm that DXF and DWG allow, 0 (0.00 mm) to 211 (2.11 mm), in increasing order. The slice is a new copy on every call, which the caller may change.
 
 <a name="NearestACI"></a>
 ## func NearestACI
@@ -375,7 +375,7 @@ Lineweights returns the 24 standard lineweights in 1/100 mm that DXF and DWG all
 func NearestACI(c Color) int
 ```
 
-NearestACI returns the colour index, 1 to 255, closest to c by a weighted RGB distance \(green counts most\). Near\-black and near\-white \(every channel below 16, or every channel above 240\) give 7, which CAD programs show in the contrast colour of the background; no other colour gives 7. Exact palette colours give their own index, except where the palette repeats a colour \(10, 20, ... repeat base hues and 255 is white\) and for palette colours that count as near\-black or near\-white.
+NearestACI returns the colour index, 1 to 255, closest to c by a weighted RGB distance (green counts most). Near\-black and near\-white (every channel below 16, or every channel above 240) give 7, which CAD programs show in the contrast colour of the background; no other colour gives 7. Exact palette colours give their own index, except where the palette repeats a colour (10, 20, ... repeat base hues and 255 is white) and for palette colours that count as near\-black or near\-white.
 
 <details><summary>Example</summary>
 <p>
@@ -414,9 +414,9 @@ func main() {
 func NearestLineweight(mm float64) int
 ```
 
-NearestLineweight returns the standard lineweight in 1/100 mm nearest to a width in millimetres. It never returns 0, which [Style](<#Style>) reads as the default weight: widths below 0.07 mm, negative widths and NaN give 5, and widths of 2.11 mm or more \(\+Inf included\) give 211.
+NearestLineweight returns the standard lineweight in 1/100 mm nearest to a width in millimetres. It never returns 0, which [Style](<#Style>) reads as the default weight: widths below 0.07 mm, negative widths and NaN give 5, and widths of 2.11 mm or more (\+Inf included) give 211.
 
-A width exactly halfway between two standard weights rounds up, to the thicker one: 0.07 mm gives 9 and 0.11 mm gives 13. The width is rounded to 1e\-6 hundredths of a millimetre first, so float error in the input \(0.07\*100 is 7.000000000000001\) does not decide the tie.
+A width exactly halfway between two standard weights rounds up, to the thicker one: 0.07 mm gives 9 and 0.11 mm gives 13. The width is rounded to 1e\-6 hundredths of a millimetre first, so float error in the input (0.07\*100 is 7.000000000000001) does not decide the tie.
 
 <details><summary>Example</summary>
 <p>
@@ -451,7 +451,7 @@ func main() {
 <a name="Arc"></a>
 ## type Arc
 
-Arc is a circular arc drawn counter\-clockwise from StartAngle to EndAngle. EndAngle may be less than StartAngle: the arc then passes through 0 degrees. The sweep is EndAngle\-StartAngle, plus 360 when negative. cad/dxf writes an arc whose angles differ by 360 or more either way, or whose sweep is a full turn to within rounding, as a CIRCLE, and leaves out arcs with no positive Radius or that sweep nothing \(equal angles, or a sliver lost to rounding\).
+Arc is a circular arc drawn counter\-clockwise from StartAngle to EndAngle. EndAngle may be less than StartAngle: the arc then passes through 0 degrees. The sweep is EndAngle\-StartAngle, plus 360 when negative. cad/dxf writes an arc whose angles differ by 360 or more either way, or whose sweep is a full turn to within rounding, as a CIRCLE, and leaves out arcs with no positive Radius or that sweep nothing (equal angles, or a sliver lost to rounding).
 
 ```go
 type Arc struct {
@@ -465,7 +465,7 @@ type Arc struct {
 ```
 
 <a name="Arc.EntityStyle"></a>
-### func \(\*Arc\) EntityStyle
+### func (\*Arc) EntityStyle
 
 ```go
 func (e *Arc) EntityStyle() *Style
@@ -488,7 +488,7 @@ type Circle struct {
 ```
 
 <a name="Circle.EntityStyle"></a>
-### func \(\*Circle\) EntityStyle
+### func (\*Circle) EntityStyle
 
 ```go
 func (e *Circle) EntityStyle() *Style
@@ -499,9 +499,9 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="Color"></a>
 ## type Color
 
-Color is a 24\-bit RGB colour, 8 bits per channel, with no alpha. It implements \[color.Color\] as an opaque colour, so it can be passed to image code. The zero Color is black.
+Color is a 24\-bit RGB colour, 8 bits per channel, with no alpha. It implements [color.Color] as an opaque colour, so it can be passed to image code. The zero Color is black.
 
-In CAD files most colours are an AutoCAD Color Index instead \(see [Style](<#Style>).ACI\). Use [NearestACI](<#NearestACI>) or [BaseACI](<#BaseACI>) to get one from a Color and [ACIColor](<#ACIColor>) to go back.
+In CAD files most colours are an AutoCAD Color Index instead (see [Style](<#Style>).ACI). Use [NearestACI](<#NearestACI>) or [BaseACI](<#BaseACI>) to get one from a Color and [ACIColor](<#ACIColor>) to go back.
 
 ```go
 type Color struct{ R, G, B uint8 }
@@ -514,7 +514,7 @@ type Color struct{ R, G, B uint8 }
 func ACIColor(i int) Color
 ```
 
-ACIColor returns the RGB colour of AutoCAD Color Index i, 0 to 255, from AutoCAD's standard palette: 1 to 9 are the named colours \(red, yellow, green, cyan, blue, magenta, white, dark and light grey\), 10 to 249 are 24 hues of 10 shades each, and 250 to 255 are greys. Index 7, black or white depending on the background, is given as white; index 0 \(ByBlock\), 256 \(ByLayer\) and any other value outside 0 to 255 as black.
+ACIColor returns the RGB colour of AutoCAD Color Index i, 0 to 255, from AutoCAD's standard palette: 1 to 9 are the named colours (red, yellow, green, cyan, blue, magenta, white, dark and light grey), 10 to 249 are 24 hues of 10 shades each, and 250 to 255 are greys. Index 7, black or white depending on the background, is given as white; index 0 (ByBlock), 256 (ByLayer) and any other value outside 0 to 255 as black.
 
 <details><summary>Example</summary>
 <p>
@@ -551,7 +551,7 @@ func main() {
 func ColorOf(c color.Color) Color
 ```
 
-ColorOf converts any colour to a Color, keeping the top 8 bits of each channel. Translucent colours come out composited over black, because \[color.Color\] returns alpha\-premultiplied values; the alpha itself is dropped.
+ColorOf converts any colour to a Color, keeping the top 8 bits of each channel. Translucent colours come out composited over black, because [color.Color] returns alpha\-premultiplied values; the alpha itself is dropped.
 
 <details><summary>Example</summary>
 <p>
@@ -584,18 +584,18 @@ func main() {
 </details>
 
 <a name="Color.RGBA"></a>
-### func \(Color\) RGBA
+### func (Color) RGBA
 
 ```go
 func (c Color) RGBA() (r, g, b, a uint32)
 ```
 
-RGBA implements \[color.Color\]: each channel scaled to 16 bits, alpha 0xffff.
+RGBA implements [color.Color]: each channel scaled to 16 bits, alpha 0xffff.
 
 <a name="Drawing"></a>
 ## type Drawing
 
-Drawing is one drawing: its entities and the tables they use. The zero Drawing is an empty drawing in millimetres. Entities are drawn in order; the tables need not list every name an entity uses \(see [Style](<#Style>)\). Use the Ensure methods to add table entries without duplicates, or append to the slices directly.
+Drawing is one drawing: its entities and the tables they use. The zero Drawing is an empty drawing in millimetres. Entities are drawn in order; the tables need not list every name an entity uses (see [Style](<#Style>)). Use the Ensure methods to add table entries without duplicates, or append to the slices directly.
 
 ```go
 type Drawing struct {
@@ -613,13 +613,13 @@ type Drawing struct {
 ```
 
 <a name="Drawing.EnsureLayer"></a>
-### func \(\*Drawing\) EnsureLayer
+### func (\*Drawing) EnsureLayer
 
 ```go
 func (d *Drawing) EnsureLayer(name string, c Color)
 ```
 
-EnsureLayer appends a layer named name with colour c to d.Layers unless a layer with exactly that name \(case\-sensitive\) exists; an existing layer keeps its colour. It takes linear time in the number of layers. d must not be nil.
+EnsureLayer appends a layer named name with colour c to d.Layers unless a layer with exactly that name (case\-sensitive) exists; an existing layer keeps its colour. It takes linear time in the number of layers. d must not be nil.
 
 <details><summary>Example</summary>
 <p>
@@ -654,29 +654,29 @@ func main() {
 </details>
 
 <a name="Drawing.EnsureLinetype"></a>
-### func \(\*Drawing\) EnsureLinetype
+### func (\*Drawing) EnsureLinetype
 
 ```go
 func (d *Drawing) EnsureLinetype(lt Linetype)
 ```
 
-EnsureLinetype appends lt to d.Linetypes unless a linetype with exactly its name \(case\-sensitive\) exists. The new entry shares lt.Pattern with the caller. d must not be nil.
+EnsureLinetype appends lt to d.Linetypes unless a linetype with exactly its name (case\-sensitive) exists. The new entry shares lt.Pattern with the caller. d must not be nil.
 
 <a name="Drawing.EnsureTextStyle"></a>
-### func \(\*Drawing\) EnsureTextStyle
+### func (\*Drawing) EnsureTextStyle
 
 ```go
 func (d *Drawing) EnsureTextStyle(ts TextStyle)
 ```
 
-EnsureTextStyle appends ts to d.TextStyles unless a text style with exactly its name \(case\-sensitive\) exists. d must not be nil.
+EnsureTextStyle appends ts to d.TextStyles unless a text style with exactly its name (case\-sensitive) exists. d must not be nil.
 
 <a name="Ellipse"></a>
 ## type Ellipse
 
 Ellipse is an ellipse or elliptical arc, drawn counter\-clockwise from StartParam to EndParam. A point at parameter t is Center \+ MajorAxis·cos t \+ MinorAxis·sin t, where MinorAxis is MajorAxis turned 90 degrees counter\-clockwise and scaled by Ratio.
 
-cad/dxf leaves out ellipses with a zero MajorAxis, a Ratio below 1e\-10 or NaN, or parameters that are equal after reducing them to \[0, 2π\). The zero Ellipse is therefore not written: use 0 and 2π for a full ellipse.
+cad/dxf leaves out ellipses with a zero MajorAxis, a Ratio below 1e\-10 or NaN, or parameters that are equal after reducing them to [0, 2π). The zero Ellipse is therefore not written: use 0 and 2π for a full ellipse.
 
 ```go
 type Ellipse struct {
@@ -697,7 +697,7 @@ type Ellipse struct {
 ```
 
 <a name="Ellipse.EntityStyle"></a>
-### func \(\*Ellipse\) EntityStyle
+### func (\*Ellipse) EntityStyle
 
 ```go
 func (e *Ellipse) EntityStyle() *Style
@@ -708,7 +708,7 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="Entity"></a>
 ## type Entity
 
-Entity is any drawable object. Every entity type in this package \(Line, Polyline, Arc, Circle, Ellipse, Spline, Text and Hatch\) is a pointer type that implements it. Writers switch on the concrete type and reject others: cad/dxf returns an error for a nil entity or a type it does not know. A typed nil pointer \(for example \(\*Line\)\(nil\)\) is not a nil entity to it: cad/dxf panics on it, so do not put one in a Drawing.
+Entity is any drawable object. Every entity type in this package (Line, Polyline, Arc, Circle, Ellipse, Spline, Text and Hatch) is a pointer type that implements it. Writers switch on the concrete type and reject others: cad/dxf returns an error for a nil entity or a type it does not know. A typed nil pointer (for example (\*Line)(nil)) is not a nil entity to it: cad/dxf panics on it, so do not put one in a Drawing.
 
 ```go
 type Entity interface {
@@ -721,7 +721,7 @@ type Entity interface {
 <a name="HAlign"></a>
 ## type HAlign
 
-HAlign is a horizontal text alignment, the value of DXF TEXT group 72. The DXF values 3 \(aligned\) and 4 \(middle\) have no constant here but are written as given; cad/dxf writes values outside 0 to 5 as AlignLeft.
+HAlign is a horizontal text alignment, the value of DXF TEXT group 72. The DXF values 3 (aligned) and 4 (middle) have no constant here but are written as given; cad/dxf writes values outside 0 to 5 as AlignLeft.
 
 ```go
 type HAlign int
@@ -742,7 +742,7 @@ const (
 <a name="Hatch"></a>
 ## type Hatch
 
-Hatch is a solid fill bounded by one or more closed loops, filled with the even\-odd rule, so a loop inside another makes a hole. Each loop is a ring of vertices like a closed [Polyline](<#Polyline>): the last vertex joins the first using its bulge, and the first vertex is not repeated. cad/dxf drops loops with fewer than three vertices \(two are allowed when one has a bulge, as for a circle\) and leaves out a hatch with no loop left.
+Hatch is a solid fill bounded by one or more closed loops, filled with the even\-odd rule, so a loop inside another makes a hole. Each loop is a ring of vertices like a closed [Polyline](<#Polyline>): the last vertex joins the first using its bulge, and the first vertex is not repeated. cad/dxf drops loops with fewer than three vertices (two are allowed when one has a bulge, as for a circle) and leaves out a hatch with no loop left.
 
 ```go
 type Hatch struct {
@@ -752,7 +752,7 @@ type Hatch struct {
 ```
 
 <a name="Hatch.EntityStyle"></a>
-### func \(\*Hatch\) EntityStyle
+### func (\*Hatch) EntityStyle
 
 ```go
 func (e *Hatch) EntityStyle() *Style
@@ -763,7 +763,7 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="Layer"></a>
 ## type Layer
 
-Layer is a layer table entry. Entities refer to it by Name through [Style](<#Style>).Layer. DXF layer names are case\-insensitive. cad/dxf keeps the first of names that differ only in case, always has a layer "0" \(white; an entry here named "0" does not change it\), and writes Color as its nearest colour index \([NearestACI](<#NearestACI>)\), not as a true colour.
+Layer is a layer table entry. Entities refer to it by Name through [Style](<#Style>).Layer. DXF layer names are case\-insensitive. cad/dxf keeps the first of names that differ only in case, always has a layer "0" (white; an entry here named "0" does not change it), and writes Color as its nearest colour index ([NearestACI](<#NearestACI>)), not as a true colour.
 
 ```go
 type Layer struct {
@@ -785,7 +785,7 @@ type Line struct {
 ```
 
 <a name="Line.EntityStyle"></a>
-### func \(\*Line\) EntityStyle
+### func (\*Line) EntityStyle
 
 ```go
 func (e *Line) EntityStyle() *Style
@@ -825,7 +825,7 @@ type Point struct{ X, Y float64 }
 func BulgeArc(p1, p2 Point, bulge float64) (c Point, r, a1, a2 float64)
 ```
 
-BulgeArc returns the centre c, radius r and start and end angles a1 and a2 of the polyline arc segment from p1 to p2 with the given bulge \(see [Vertex](<#Vertex>)\). The angles are in degrees in \[\-180, 180\], and the arc runs counter\-clockwise from a1 to a2, as an [Arc](<#Arc>) does. For a negative bulge \(a clockwise segment\) a1 is therefore the angle of p2 and a2 that of p1.
+BulgeArc returns the centre c, radius r and start and end angles a1 and a2 of the polyline arc segment from p1 to p2 with the given bulge (see [Vertex](<#Vertex>)). The angles are in degrees in [\-180, 180], and the arc runs counter\-clockwise from a1 to a2, as an [Arc](<#Arc>) does. For a negative bulge (a clockwise segment) a1 is therefore the angle of p2 and a2 that of p1.
 
 The bulge must not be zero and p1 must differ from p2. BulgeArc does not check this: a zero bulge gives an infinite radius and equal points give NaN. It does not panic.
 
@@ -863,7 +863,7 @@ func main() {
 </details>
 
 <a name="Point.Add"></a>
-### func \(Point\) Add
+### func (Point) Add
 
 ```go
 func (p Point) Add(q Point) Point
@@ -872,7 +872,7 @@ func (p Point) Add(q Point) Point
 Add returns p\+q.
 
 <a name="Point.Cross"></a>
-### func \(Point\) Cross
+### func (Point) Cross
 
 ```go
 func (p Point) Cross(q Point) float64
@@ -881,7 +881,7 @@ func (p Point) Cross(q Point) float64
 Cross returns the z component of the cross product of p and q: positive when q is counter\-clockwise from p.
 
 <a name="Point.Dist"></a>
-### func \(Point\) Dist
+### func (Point) Dist
 
 ```go
 func (p Point) Dist(q Point) float64
@@ -890,7 +890,7 @@ func (p Point) Dist(q Point) float64
 Dist returns the distance from p to q.
 
 <a name="Point.Dot"></a>
-### func \(Point\) Dot
+### func (Point) Dot
 
 ```go
 func (p Point) Dot(q Point) float64
@@ -899,7 +899,7 @@ func (p Point) Dot(q Point) float64
 Dot returns the dot product of p and q.
 
 <a name="Point.Len"></a>
-### func \(Point\) Len
+### func (Point) Len
 
 ```go
 func (p Point) Len() float64
@@ -908,16 +908,16 @@ func (p Point) Len() float64
 Len returns the length of p as a vector. It uses [math.Hypot](<https://pkg.go.dev/math/#Hypot>), so it does not overflow for large components.
 
 <a name="Point.Lerp"></a>
-### func \(Point\) Lerp
+### func (Point) Lerp
 
 ```go
 func (p Point) Lerp(q Point, t float64) Point
 ```
 
-Lerp returns the point a fraction t of the way from p to q: p at 0, q at 1. A t outside \[0, 1\] extrapolates.
+Lerp returns the point a fraction t of the way from p to q: p at 0, q at 1. A t outside [0, 1] extrapolates.
 
 <a name="Point.Scale"></a>
-### func \(Point\) Scale
+### func (Point) Scale
 
 ```go
 func (p Point) Scale(s float64) Point
@@ -926,7 +926,7 @@ func (p Point) Scale(s float64) Point
 Scale returns p scaled by s.
 
 <a name="Point.Sub"></a>
-### func \(Point\) Sub
+### func (Point) Sub
 
 ```go
 func (p Point) Sub(q Point) Point
@@ -950,7 +950,7 @@ type Polyline struct {
 ```
 
 <a name="Polyline.EntityStyle"></a>
-### func \(\*Polyline\) EntityStyle
+### func (\*Polyline) EntityStyle
 
 ```go
 func (e *Polyline) EntityStyle() *Style
@@ -961,9 +961,9 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="Spline"></a>
 ## type Spline
 
-Spline is a non\-rational B\-spline. cad/dxf leaves out splines that do not satisfy 1 \<= Degree \<= 25, len\(ControlPoints\) \>= Degree\+1, len\(Knots\) == len\(ControlPoints\)\+Degree\+1, non\-decreasing knots and a last knot greater than the first.
+Spline is a non\-rational B\-spline. cad/dxf leaves out splines that do not satisfy 1 \<= Degree \<= 25, len(ControlPoints) \>= Degree\+1, len(Knots) == len(ControlPoints)\+Degree\+1, non\-decreasing knots and a last knot greater than the first.
 
-A chain of n cubic Bézier segments is stored with Degree 3, the 3n\+1 control points in order \(shared end points once\) and the clamped knots 0,0,0,0, 1,1,1, 2,2,2, ..., n,n,n,n.
+A chain of n cubic Bézier segments is stored with Degree 3, the 3n\+1 control points in order (shared end points once) and the clamped knots 0,0,0,0, 1,1,1, 2,2,2, ..., n,n,n,n.
 
 ```go
 type Spline struct {
@@ -981,7 +981,7 @@ type Spline struct {
 ```
 
 <a name="Spline.EntityStyle"></a>
-### func \(\*Spline\) EntityStyle
+### func (\*Spline) EntityStyle
 
 ```go
 func (e *Spline) EntityStyle() *Style
@@ -992,7 +992,7 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="Style"></a>
 ## type Style
 
-Style carries the attributes every entity has. The zero Style is layer "0", the colour index nearest to black \(7, which CAD programs show as black or white to contrast with the background\), the default lineweight and the ByLayer linetype.
+Style carries the attributes every entity has. The zero Style is layer "0", the colour index nearest to black (7, which CAD programs show as black or white to contrast with the background), the default lineweight and the ByLayer linetype.
 
 ```go
 type Style struct {
@@ -1070,7 +1070,7 @@ func main() {
 <a name="Text"></a>
 ## type Text
 
-Text is a single line of text \(a DXF TEXT entity\). The DXF writer cuts Value at 255 characters \(the limit of a TEXT entity\), so split longer runs into several Text entities. cad/dxf leaves out text with no positive, finite Height or with a Value that is empty or only white space.
+Text is a single line of text (a DXF TEXT entity). The DXF writer cuts Value at 255 characters (the limit of a TEXT entity), so split longer runs into several Text entities. cad/dxf leaves out text with no positive, finite Height or with a Value that is empty or only white space.
 
 ```go
 type Text struct {
@@ -1108,7 +1108,7 @@ type Text struct {
 ```
 
 <a name="Text.EntityStyle"></a>
-### func \(\*Text\) EntityStyle
+### func (\*Text) EntityStyle
 
 ```go
 func (e *Text) EntityStyle() *Style
@@ -1119,7 +1119,7 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="TextStyle"></a>
 ## type TextStyle
 
-TextStyle is a text style table entry. Every drawing written by cad/dxf also has "Standard" \(arial.ttf\); an entry here with that name is ignored.
+TextStyle is a text style table entry. Every drawing written by cad/dxf also has "Standard" (arial.ttf); an entry here with that name is ignored.
 
 ```go
 type TextStyle struct {
@@ -1162,13 +1162,13 @@ const (
 ```
 
 <a name="Units.PerPoint"></a>
-### func \(Units\) PerPoint
+### func (Units) PerPoint
 
 ```go
 func (u Units) PerPoint() float64
 ```
 
-PerPoint returns how many drawing units one PostScript point \(1/72 inch\) is: 25.4/72 for Millimeters, 1/72 for Inches and 1 for Points. Multiply a length in points, such as a PDF coordinate, by it to get drawing units.
+PerPoint returns how many drawing units one PostScript point (1/72 inch) is: 25.4/72 for Millimeters, 1/72 for Inches and 1 for Points. Multiply a length in points, such as a PDF coordinate, by it to get drawing units.
 
 <details><summary>Example</summary>
 <p>
@@ -1204,7 +1204,7 @@ func main() {
 </details>
 
 <a name="Units.String"></a>
-### func \(Units\) String
+### func (Units) String
 
 ```go
 func (u Units) String() string
@@ -1235,7 +1235,7 @@ const (
 <a name="Vertex"></a>
 ## type Vertex
 
-Vertex is a polyline vertex. Bulge is tan\(sweep/4\) of the arc from this vertex to the next one, positive counter\-clockwise; zero is a straight segment, 1 a half circle and \-1 a clockwise half circle. This is the DXF and DWG LWPOLYLINE convention. [BulgeArc](<#BulgeArc>) gives the arc's centre, radius and angles.
+Vertex is a polyline vertex. Bulge is tan(sweep/4) of the arc from this vertex to the next one, positive counter\-clockwise; zero is a straight segment, 1 a half circle and \-1 a clockwise half circle. This is the DXF and DWG LWPOLYLINE convention. [BulgeArc](<#BulgeArc>) gives the arc's centre, radius and angles.
 
 ```go
 type Vertex struct {

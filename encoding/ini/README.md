@@ -8,13 +8,13 @@ import "git.radon.win/radon/radlib-go/encoding/ini"
 
 Package ini reads and writes INI files.
 
-INI has no standard; this package follows the conventions that most readers share and lets Options choose where they differ. By default a file is a list of "\[section\]" headers and "key = value" or "key: value" lines, whole\-line comments start with ";" or "\#", surrounding blanks are trimmed, keys before the first header belong to an unnamed global section, lines end at "\\n" or "\\r\\n", a key may repeat \(all values are kept\), a key with no delimiter is allowed \(Key.HasValue is false\), and lines indented deeper than their key continue its value after a newline, as in Python's configparser.
+INI has no standard; this package follows the conventions that most readers share and lets Options choose where they differ. By default a file is a list of "[section]" headers and "key = value" or "key: value" lines, whole\-line comments start with ";" or "\#", surrounding blanks are trimmed, keys before the first header belong to an unnamed global section, lines end at "\\n" or "\\r\\n", a key may repeat (all values are kept), a key with no delimiter is allowed (Key.HasValue is false), and lines indented deeper than their key continue its value after a newline, as in Python's configparser.
 
-Parse returns the ordered tree; Unmarshal and Marshal map files to Go structs and maps. The default dialect agrees with configparser on a corpus of mutated files \(see TestDiffConfigparser\).
+Parse returns the ordered tree; Unmarshal and Marshal map files to Go structs and maps. The default dialect agrees with configparser on a corpus of mutated files (see TestDiffConfigparser).
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -71,24 +71,24 @@ demo example.org 8080 [a.conf b.conf]
 
 ## Index
 
-- [func Marshal\(v any\) \(\[\]byte, error\)](<#Marshal>)
-- [func Unmarshal\(data \[\]byte, v any\) error](<#Unmarshal>)
+- [func Marshal(v any) ([]byte, error)](<#Marshal>)
+- [func Unmarshal(data []byte, v any) error](<#Unmarshal>)
 - [type DecodeError](<#DecodeError>)
-  - [func \(e \*DecodeError\) Error\(\) string](<#DecodeError.Error>)
+  - [func (e \*DecodeError) Error() string](<#DecodeError.Error>)
 - [type EncodeError](<#EncodeError>)
-  - [func \(e \*EncodeError\) Error\(\) string](<#EncodeError.Error>)
+  - [func (e \*EncodeError) Error() string](<#EncodeError.Error>)
 - [type File](<#File>)
-  - [func Parse\(data \[\]byte, o Options\) \(\*File, error\)](<#Parse>)
-  - [func \(f \*File\) Section\(name string\) \*Section](<#File.Section>)
+  - [func Parse(data []byte, o Options) (\*File, error)](<#Parse>)
+  - [func (f \*File) Section(name string) \*Section](<#File.Section>)
 - [type Key](<#Key>)
 - [type Options](<#Options>)
-  - [func \(o Options\) Marshal\(v any\) \(\[\]byte, error\)](<#Options.Marshal>)
-  - [func \(o Options\) Unmarshal\(data \[\]byte, v any\) error](<#Options.Unmarshal>)
+  - [func (o Options) Marshal(v any) ([]byte, error)](<#Options.Marshal>)
+  - [func (o Options) Unmarshal(data []byte, v any) error](<#Options.Unmarshal>)
 - [type ParseError](<#ParseError>)
-  - [func \(e \*ParseError\) Error\(\) string](<#ParseError.Error>)
+  - [func (e \*ParseError) Error() string](<#ParseError.Error>)
 - [type Section](<#Section>)
-  - [func \(s \*Section\) All\(name string\) \[\]string](<#Section.All>)
-  - [func \(s \*Section\) Get\(name string\) \(string, bool\)](<#Section.Get>)
+  - [func (s \*Section) All(name string) []string](<#Section.All>)
+  - [func (s \*Section) Get(name string) (string, bool)](<#Section.Get>)
 
 
 <a name="Marshal"></a>
@@ -123,7 +123,7 @@ type DecodeError struct {
 ```
 
 <a name="DecodeError.Error"></a>
-### func \(\*DecodeError\) Error
+### func (\*DecodeError) Error
 
 ```go
 func (e *DecodeError) Error() string
@@ -141,7 +141,7 @@ type EncodeError struct{ Msg string }
 ```
 
 <a name="EncodeError.Error"></a>
-### func \(\*EncodeError\) Error
+### func (\*EncodeError) Error
 
 ```go
 func (e *EncodeError) Error() string
@@ -218,13 +218,13 @@ func main() {
 </details>
 
 <a name="File.Section"></a>
-### func \(\*File\) Section
+### func (\*File) Section
 
 ```go
 func (f *File) Section(name string) *Section
 ```
 
-Section returns the first section with the given name \("" is the global section\), or nil.
+Section returns the first section with the given name ("" is the global section), or nil.
 
 <a name="Key"></a>
 ## type Key
@@ -275,16 +275,16 @@ type Options struct {
 ```
 
 <a name="Options.Marshal"></a>
-### func \(Options\) Marshal
+### func (Options) Marshal
 
 ```go
 func (o Options) Marshal(v any) ([]byte, error)
 ```
 
-Marshal returns the INI encoding of v, a struct or a map \(see Unmarshal for the layout\). Global keys come first, then one section per section field, in field order \(maps are sorted\). Nil pointers and omitempty zero fields are left out; a slice becomes repeated keys. Values that the dialect cannot represent \(leading or trailing blanks, comment characters that would be read as a comment, newlines before a line that looks like a comment\) are quoted when o.Quotes is set and are an error otherwise.
+Marshal returns the INI encoding of v, a struct or a map (see Unmarshal for the layout). Global keys come first, then one section per section field, in field order (maps are sorted). Nil pointers and omitempty zero fields are left out; a slice becomes repeated keys. Values that the dialect cannot represent (leading or trailing blanks, comment characters that would be read as a comment, newlines before a line that looks like a comment) are quoted when o.Quotes is set and are an error otherwise.
 
 <a name="Options.Unmarshal"></a>
-### func \(Options\) Unmarshal
+### func (Options) Unmarshal
 
 ```go
 func (o Options) Unmarshal(data []byte, v any) error
@@ -292,7 +292,7 @@ func (o Options) Unmarshal(data []byte, v any) error
 
 Unmarshal parses data and stores the result in the value v points to.
 
-v is a pointer to a struct, to a map\[string\]string \(the global keys\) or to a map\[string\]map\[string\]string \(all sections; the global section is ""\). In a struct, a field of struct or map type is a section and any other field a global key. Fields are matched by their "ini" tag name, then by field name, then case\-insensitively; "\-" skips a field. Keys that match nothing are ignored, and fields without a key keep their values. Slices collect every value of a repeated key. Booleans accept true/false, yes/no, on/off and 1/0, and a key without a value is true. Numbers, time.Duration, time.Time \(RFC 3339\) and encoding.TextUnmarshaler types are decoded from the text.
+v is a pointer to a struct, to a map[string]string (the global keys) or to a map[string]map[string]string (all sections; the global section is ""). In a struct, a field of struct or map type is a section and any other field a global key. Fields are matched by their "ini" tag name, then by field name, then case\-insensitively; "\-" skips a field. Keys that match nothing are ignored, and fields without a key keep their values. Slices collect every value of a repeated key. Booleans accept true/false, yes/no, on/off and 1/0, and a key without a value is true. Numbers, time.Duration, time.Time (RFC 3339) and encoding.TextUnmarshaler types are decoded from the text.
 
 <a name="ParseError"></a>
 ## type ParseError
@@ -307,7 +307,7 @@ type ParseError struct {
 ```
 
 <a name="ParseError.Error"></a>
-### func \(\*ParseError\) Error
+### func (\*ParseError) Error
 
 ```go
 func (e *ParseError) Error() string
@@ -318,7 +318,7 @@ Error returns the error message.
 <a name="Section"></a>
 ## type Section
 
-Section is a "\[name\]" block and its keys in file order.
+Section is a "[name]" block and its keys in file order.
 
 ```go
 type Section struct {
@@ -329,7 +329,7 @@ type Section struct {
 ```
 
 <a name="Section.All"></a>
-### func \(\*Section\) All
+### func (\*Section) All
 
 ```go
 func (s *Section) All(name string) []string
@@ -338,7 +338,7 @@ func (s *Section) All(name string) []string
 All returns the values of every key with the given name, in order.
 
 <a name="Section.Get"></a>
-### func \(\*Section\) Get
+### func (\*Section) Get
 
 ```go
 func (s *Section) Get(name string) (string, bool)

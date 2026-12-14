@@ -6,21 +6,21 @@
 import "git.radon.win/radon/radlib-go/crypto/pkcs12"
 ```
 
-Package pkcs12 reads PKCS\#12 \(.p12 / .pfx\) files: the private key, its certificate and any CA certificates. Decode returns the key and its certificate, as golang.org/x/crypto/pkcs12 does, and fails with an error wrapping ErrExtraCertificates when the file holds other certificates too; DecodeChain also returns the CA certificates:
+Package pkcs12 reads PKCS\#12 (.p12 / .pfx) files: the private key, its certificate and any CA certificates. Decode returns the key and its certificate, as golang.org/x/crypto/pkcs12 does, and fails with an error wrapping ErrExtraCertificates when the file holds other certificates too; DecodeChain also returns the CA certificates:
 
 ```
 key, cert, caCerts, err := pkcs12.DecodeChain(pfxData, password)
 ```
 
-It understands the modern OpenSSL 3 layout \(PBES2 with PBKDF2 and AES, HMAC\-SHA256 MAC\) and the legacy one \(pbeWithSHAAnd3\-KeyTripleDES\-CBC, pbeWithSHAAnd40BitRC2\-CBC, SHA\-1 MAC\).
+It understands the modern OpenSSL 3 layout (PBES2 with PBKDF2 and AES, HMAC\-SHA256 MAC) and the legacy one (pbeWithSHAAnd3\-KeyTripleDES\-CBC, pbeWithSHAAnd40BitRC2\-CBC, SHA\-1 MAC).
 
-A file must carry a MAC \(password integrity\); files without one are rejected with ErrNoMAC unless DecodeOptions.AllowNoMAC is set. Key derivation work is bounded per derivation and for the whole file, and the number of bags is bounded \(see DecodeOptions\).
+A file must carry a MAC (password integrity); files without one are rejected with ErrNoMAC unless DecodeOptions.AllowNoMAC is set. Key derivation work is bounded per derivation and for the whole file, and the number of bags is bounded (see DecodeOptions).
 
-PBMAC1 integrity \(RFC 9579, written by OpenSSL 3.4 and later with \-pbmac1\_pbkdf2\) is not supported: such files are rejected with an error wrapping ErrUnsupported, as are other unknown MAC algorithms.
+PBMAC1 integrity (RFC 9579, written by OpenSSL 3.4 and later with \-pbmac1\_pbkdf2) is not supported: such files are rejected with an error wrapping ErrUnsupported, as are other unknown MAC algorithms.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -67,9 +67,9 @@ true
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(pfxData \[\]byte, password string\) \(privateKey any, certificate \*x509.Certificate, err error\)](<#Decode>)
-- [func DecodeChain\(pfxData \[\]byte, password string\) \(privateKey any, certificate \*x509.Certificate, caCerts \[\]\*x509.Certificate, err error\)](<#DecodeChain>)
-- [func DecodeChainWith\(pfxData \[\]byte, password string, opt \*DecodeOptions\) \(privateKey any, certificate \*x509.Certificate, caCerts \[\]\*x509.Certificate, err error\)](<#DecodeChainWith>)
+- [func Decode(pfxData []byte, password string) (privateKey any, certificate \*x509.Certificate, err error)](<#Decode>)
+- [func DecodeChain(pfxData []byte, password string) (privateKey any, certificate \*x509.Certificate, caCerts []\*x509.Certificate, err error)](<#DecodeChain>)
+- [func DecodeChainWith(pfxData []byte, password string, opt \*DecodeOptions) (privateKey any, certificate \*x509.Certificate, caCerts []\*x509.Certificate, err error)](<#DecodeChainWith>)
 - [type DecodeOptions](<#DecodeOptions>)
 
 
@@ -97,7 +97,7 @@ const (
 
 ## Variables
 
-<a name="ErrExtraCertificates"></a>ErrExtraCertificates is wrapped by the error Decode returns when the file holds certificates other than the private key's own \(usually the CA chain\). Decode never drops them silently; use DecodeChain to get them.
+<a name="ErrExtraCertificates"></a>ErrExtraCertificates is wrapped by the error Decode returns when the file holds certificates other than the private key's own (usually the CA chain). Decode never drops them silently; use DecodeChain to get them.
 
 ```go
 var ErrExtraCertificates = errors.New("pkcs12: file holds more certificates than the key's own; use DecodeChain")
@@ -109,7 +109,7 @@ var ErrExtraCertificates = errors.New("pkcs12: file holds more certificates than
 var ErrIncorrectPassword = errors.New("pkcs12: wrong password")
 ```
 
-<a name="ErrNoMAC"></a>ErrNoMAC is returned when a file has no MAC \(no MacData\), so nothing protects its contents from tampering. DecodeChainWith with DecodeOptions.AllowNoMAC accepts such files.
+<a name="ErrNoMAC"></a>ErrNoMAC is returned when a file has no MAC (no MacData), so nothing protects its contents from tampering. DecodeChainWith with DecodeOptions.AllowNoMAC accepts such files.
 
 ```go
 var ErrNoMAC = errors.New("pkcs12: no MAC in data")
@@ -121,7 +121,7 @@ var ErrNoMAC = errors.New("pkcs12: no MAC in data")
 var ErrTooLarge = errors.New("pkcs12: too large")
 ```
 
-<a name="ErrUnsupported"></a>ErrUnsupported is wrapped by the error returned when a file's MAC algorithm is not supported, PBMAC1 \(RFC 9579\) among them. Such a file is rejected even with DecodeOptions.AllowNoMAC: a MAC that cannot be checked is not treated as a missing one.
+<a name="ErrUnsupported"></a>ErrUnsupported is wrapped by the error returned when a file's MAC algorithm is not supported, PBMAC1 (RFC 9579) among them. Such a file is rejected even with DecodeOptions.AllowNoMAC: a MAC that cannot be checked is not treated as a missing one.
 
 ```go
 var ErrUnsupported = errs.Unsupported("pkcs12: unsupported")
@@ -134,9 +134,9 @@ var ErrUnsupported = errs.Unsupported("pkcs12: unsupported")
 func Decode(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, err error)
 ```
 
-Decode reads a PKCS\#12 file and returns its private key and the certificate that belongs to it, like golang.org/x/crypto/pkcs12.Decode. A file that holds any other certificates \(usually the CA chain\) is rejected with an error wrapping ErrExtraCertificates, as x/crypto rejects it, so a chain is never dropped silently; use DecodeChain for such files.
+Decode reads a PKCS\#12 file and returns its private key and the certificate that belongs to it, like golang.org/x/crypto/pkcs12.Decode. A file that holds any other certificates (usually the CA chain) is rejected with an error wrapping ErrExtraCertificates, as x/crypto rejects it, so a chain is never dropped silently; use DecodeChain for such files.
 
-Decode is DecodeChainWith\(pfxData, password, nil\) for a file with no CA certificates: a file must carry a MAC \(a file without one is rejected with an error wrapping ErrNoMAC\) and the default limits apply \(DefaultMaxIterations per key derivation, DefaultMaxTotalIterations for the whole file, DefaultMaxBags bags\); going over a limit returns an error wrapping ErrTooLarge. A wrong password returns ErrIncorrectPassword. Decode is safe for concurrent use.
+Decode is DecodeChainWith(pfxData, password, nil) for a file with no CA certificates: a file must carry a MAC (a file without one is rejected with an error wrapping ErrNoMAC) and the default limits apply (DefaultMaxIterations per key derivation, DefaultMaxTotalIterations for the whole file, DefaultMaxBags bags); going over a limit returns an error wrapping ErrTooLarge. A wrong password returns ErrIncorrectPassword. Decode is safe for concurrent use.
 
 <details><summary>Example</summary>
 <p>
@@ -191,7 +191,7 @@ true
 func DecodeChain(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error)
 ```
 
-DecodeChain reads a PKCS\#12 file. It returns the private key, the certificate that belongs to it and the remaining certificates \(usually the CA chain\), like software.sslmate.com/src/go\-pkcs12.DecodeChain. It is DecodeChainWith\(pfxData, password, nil\), with the same MAC requirement, limits and errors as Decode, except that other certificates are returned in caCerts instead of being an error. It is safe for concurrent use.
+DecodeChain reads a PKCS\#12 file. It returns the private key, the certificate that belongs to it and the remaining certificates (usually the CA chain), like software.sslmate.com/src/go\-pkcs12.DecodeChain. It is DecodeChainWith(pfxData, password, nil), with the same MAC requirement, limits and errors as Decode, except that other certificates are returned in caCerts instead of being an error. It is safe for concurrent use.
 
 <a name="DecodeChainWith"></a>
 ## func DecodeChainWith
@@ -247,13 +247,13 @@ true
 <a name="DecodeOptions"></a>
 ## type DecodeOptions
 
-DecodeOptions changes how DecodeChainWith reads a file. The zero value \(and a nil \*DecodeOptions\) is what Decode and DecodeChain use: a MAC is required and the Default limits apply. A zero limit means its default and a negative one means no limit.
+DecodeOptions changes how DecodeChainWith reads a file. The zero value (and a nil \*DecodeOptions) is what Decode and DecodeChain use: a MAC is required and the Default limits apply. A zero limit means its default and a negative one means no limit.
 
-No iteration limit \(a negative MaxIterations or MaxTotalIterations\) is for trusted files only. A file names its own iteration counts, up to math.MaxInt, and DecodeChainWith takes no context and cannot be cancelled, so a hostile file can then make it run key derivations for hours or longer: a denial of service on the CPU. The MAC key is derived before the password is checked, so this needs no password. PBES2 \(AES\) bags stay capped at 10,000,000 iterations each by crypto/pkcs8; the MAC and the legacy \(3DES, RC2\) schemes are not. No MaxBags limit is less costly, since the bags are in the file, but a hostile file can then make DecodeChainWith decrypt and parse as many bags as it holds.
+No iteration limit (a negative MaxIterations or MaxTotalIterations) is for trusted files only. A file names its own iteration counts, up to math.MaxInt, and DecodeChainWith takes no context and cannot be cancelled, so a hostile file can then make it run key derivations for hours or longer: a denial of service on the CPU. The MAC key is derived before the password is checked, so this needs no password. PBES2 (AES) bags stay capped at 10,000,000 iterations each by crypto/pkcs8; the MAC and the legacy (3DES, RC2) schemes are not. No MaxBags limit is less costly, since the bags are in the file, but a hostile file can then make DecodeChainWith decrypt and parse as many bags as it holds.
 
-Key\-derivation work is counted in iterations: each derivation is charged its iteration count, and the legacy PKCS\#12 encryption schemes \(3DES, RC2\) run two derivations, a key and an IV. With an empty password the MAC may be checked twice \(OpenSSL writes the empty password two ways\), and the second check is charged too. PBES2 \(AES\) bags are also limited to 10,000,000 iterations by crypto/pkcs8, whatever MaxIterations says.
+Key\-derivation work is counted in iterations: each derivation is charged its iteration count, and the legacy PKCS\#12 encryption schemes (3DES, RC2) run two derivations, a key and an IV. With an empty password the MAC may be checked twice (OpenSSL writes the empty password two ways), and the second check is charged too. PBES2 (AES) bags are also limited to 10,000,000 iterations by crypto/pkcs8, whatever MaxIterations says.
 
-The unit is approximate: an iteration costs one hash in the PKCS\#12 KDF but one HMAC \(two hashes\) in PBKDF2, and a key longer than the hash \(AES\-256 with HMAC\-SHA1, or a 3DES key with SHA\-1\) repeats the work per block without being charged again, so the real cost varies by up to about 4x between files that are charged the same. As a guide, 2,000,000 PBKDF2\-HMAC\-SHA1 iterations for an AES\-256 key take about 1.2 s on a current x86\-64 core and a 2,000,000\-iteration SHA\-512 MAC about 0.6 s, so with the defaults a hostile file costs at most roughly 1\-1.5 s of CPU when the password is known \(only the MAC derivation runs before a wrong password is detected\). Lower the limits for untrusted input that must be decoded faster.
+The unit is approximate: an iteration costs one hash in the PKCS\#12 KDF but one HMAC (two hashes) in PBKDF2, and a key longer than the hash (AES\-256 with HMAC\-SHA1, or a 3DES key with SHA\-1) repeats the work per block without being charged again, so the real cost varies by up to about 4x between files that are charged the same. As a guide, 2,000,000 PBKDF2\-HMAC\-SHA1 iterations for an AES\-256 key take about 1.2 s on a current x86\-64 core and a 2,000,000\-iteration SHA\-512 MAC about 0.6 s, so with the defaults a hostile file costs at most roughly 1\-1.5 s of CPU when the password is known (only the MAC derivation runs before a wrong password is detected). Lower the limits for untrusted input that must be decoded faster.
 
 ```go
 type DecodeOptions struct {

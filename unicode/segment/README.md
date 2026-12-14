@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/unicode/segment"
 ```
 
-Package segment finds grapheme cluster, word and sentence boundaries in UTF\-8 text, following UAX \#29 \(Unicode Text Segmentation\).
+Package segment finds grapheme cluster, word and sentence boundaries in UTF\-8 text, following UAX \#29 (Unicode Text Segmentation).
 
 Use it whenever "a character" should mean what a user sees, not a byte or a rune: moving a cursor, deleting with backspace, truncating with an ellipsis, counting characters for a limit, selecting a word on double click, or splitting text into sentences. A grapheme cluster is one user\-perceived character, such as "e" plus a combining accent, a flag made of two regional indicators, or an emoji ZWJ sequence; it may be many code points and many bytes.
 
@@ -29,13 +29,13 @@ for w := range segment.Words("Don't stop, 3.14!") {
 
 ### Units and ownership
 
-Every function accepts a string or a byte slice \([Text](<#Text>)\). The First\* functions return the byte length of the first segment \(0 only for empty input; at least one code point otherwise\); the iterator functions yield successive segments as subslices of the input, which alias a \[\]byte input rather than copy it. Segments are never empty and concatenated they give the input exactly. Invalid UTF\-8 is not an error: each invalid byte counts as one code point of class Other. It starts its own grapheme cluster, but combining marks after it still attach to it \(rule GB9\), so "a\\xff\\u0301b" is the clusters "a", "\\xff\\u0301" and "b".
+Every function accepts a string or a byte slice ([Text](<#Text>)). The First\* functions return the byte length of the first segment (0 only for empty input; at least one code point otherwise); the iterator functions yield successive segments as subslices of the input, which alias a []byte input rather than copy it. Segments are never empty and concatenated they give the input exactly. Invalid UTF\-8 is not an error: each invalid byte counts as one code point of class Other. It starts its own grapheme cluster, but combining marks after it still attach to it (rule GB9), so "a\\xff\\u0301b" is the clusters "a", "\\xff\\u0301" and "b".
 
-To step backwards \(for backspace\), segment from a known boundary, such as the start of the line, and keep the last cluster before the cursor.
+To step backwards (for backspace), segment from a known boundary, such as the start of the line, and keep the last cluster before the cursor.
 
 ### One code point at a time
 
-When text arrives a code point at a time \(a terminal, a stream\) keep a [GraphemeState](<#GraphemeState>) and call its Next method for each code point; it reports the same boundaries as the string functions.
+When text arrives a code point at a time (a terminal, a stream) keep a [GraphemeState](<#GraphemeState>) and call its Next method for each code point; it reports the same boundaries as the string functions.
 
 ### Concurrency
 
@@ -43,11 +43,11 @@ All functions are pure and safe for concurrent use. Time is linear in the length
 
 ### Conformance
 
-The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) \(gen.go\). The tests run GraphemeBreakTest.txt \(853 cases\), WordBreakTest.txt \(1,944\) and SentenceBreakTest.txt \(512\) of that version with no failures. Grapheme clusters are the extended clusters \(with rule GB9c for Indic conjuncts\).
+The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) (gen.go). The tests run GraphemeBreakTest.txt (853 cases), WordBreakTest.txt (1,944) and SentenceBreakTest.txt (512) of that version with no failures. Grapheme clusters are the extended clusters (with rule GB9c for Indic conjuncts).
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -86,23 +86,23 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func FirstGrapheme\[T Text\]\(s T\) int](<#FirstGrapheme>)
-- [func FirstSentence\[T Text\]\(s T\) int](<#FirstSentence>)
-- [func FirstWord\[T Text\]\(s T\) int](<#FirstWord>)
-- [func GraphemeCount\[T Text\]\(s T\) int](<#GraphemeCount>)
-- [func Graphemes\[T Text\]\(s T\) iter.Seq\[T\]](<#Graphemes>)
-- [func IsExtendedPictographic\(r rune\) bool](<#IsExtendedPictographic>)
-- [func IsWordLike\[T Text\]\(seg T\) bool](<#IsWordLike>)
-- [func Sentences\[T Text\]\(s T\) iter.Seq\[T\]](<#Sentences>)
-- [func Words\[T Text\]\(s T\) iter.Seq\[T\]](<#Words>)
+- [func FirstGrapheme[T Text](s T) int](<#FirstGrapheme>)
+- [func FirstSentence[T Text](s T) int](<#FirstSentence>)
+- [func FirstWord[T Text](s T) int](<#FirstWord>)
+- [func GraphemeCount[T Text](s T) int](<#GraphemeCount>)
+- [func Graphemes[T Text](s T) iter.Seq[T]](<#Graphemes>)
+- [func IsExtendedPictographic(r rune) bool](<#IsExtendedPictographic>)
+- [func IsWordLike[T Text](seg T) bool](<#IsWordLike>)
+- [func Sentences[T Text](s T) iter.Seq[T]](<#Sentences>)
+- [func Words[T Text](s T) iter.Seq[T]](<#Words>)
 - [type GraphemeState](<#GraphemeState>)
-  - [func \(s GraphemeState\) Next\(r rune\) \(next GraphemeState, boundary bool\)](<#GraphemeState.Next>)
+  - [func (s GraphemeState) Next(r rune) (next GraphemeState, boundary bool)](<#GraphemeState.Next>)
 - [type Text](<#Text>)
 
 
 ## Constants
 
-<a name="GraphemePlain"></a>GraphemePlain is the state after an ordinary code point such as an ASCII letter, digit or punctuation mark: one that only an Extend, ZWJ or SpacingMark code point continues. From GraphemePlain, Next reports a boundary before every code point of Grapheme\_Cluster\_Break Other. In particular, for every printable ASCII r \(U\+0020 to U\+007E\), GraphemePlain.Next\(r\) returns \(GraphemePlain, true\), so a caller can skip Next for a run of printable ASCII while the state is GraphemePlain.
+<a name="GraphemePlain"></a>GraphemePlain is the state after an ordinary code point such as an ASCII letter, digit or punctuation mark: one that only an Extend, ZWJ or SpacingMark code point continues. From GraphemePlain, Next reports a boundary before every code point of Grapheme\_Cluster\_Break Other. In particular, for every printable ASCII r (U\+0020 to U\+007E), GraphemePlain.Next(r) returns (GraphemePlain, true), so a caller can skip Next for a run of printable ASCII while the state is GraphemePlain.
 
 ```go
 const GraphemePlain = GraphemeState(gOther + 1)
@@ -169,7 +169,7 @@ FirstSentence returns the length in bytes of the first sentence in s, or 0 if s 
 func FirstWord[T Text](s T) int
 ```
 
-FirstWord returns the length in bytes of the first word segment in s, or 0 if s is empty. Word segments include runs of spaces and punctuation; use [IsWordLike](<#IsWordLike>) on a segment to keep only words. Rule WB3d keeps a run of spaces \(Word\_Break WSegSpace, not tabs\) together as one segment.
+FirstWord returns the length in bytes of the first word segment in s, or 0 if s is empty. Word segments include runs of spaces and punctuation; use [IsWordLike](<#IsWordLike>) on a segment to keep only words. Rule WB3d keeps a run of spaces (Word\_Break WSegSpace, not tabs) together as one segment.
 
 <a name="GraphemeCount"></a>
 ## func GraphemeCount
@@ -178,7 +178,7 @@ FirstWord returns the length in bytes of the first word segment in s, or 0 if s 
 func GraphemeCount[T Text](s T) int
 ```
 
-GraphemeCount returns the number of extended grapheme clusters in s \(0 for empty s\), without allocating.
+GraphemeCount returns the number of extended grapheme clusters in s (0 for empty s), without allocating.
 
 <a name="Graphemes"></a>
 ## func Graphemes
@@ -196,7 +196,7 @@ Graphemes yields the extended grapheme clusters of s in order, as subslices of s
 func IsExtendedPictographic(r rune) bool
 ```
 
-IsExtendedPictographic reports whether r has the Extended\_Pictographic property \(emoji and similar symbols, including unassigned code points reserved for future emoji\), as used by grapheme rule GB11.
+IsExtendedPictographic reports whether r has the Extended\_Pictographic property (emoji and similar symbols, including unassigned code points reserved for future emoji), as used by grapheme rule GB11.
 
 <details><summary>Example</summary>
 <p>
@@ -233,7 +233,7 @@ true false
 func IsWordLike[T Text](seg T) bool
 ```
 
-IsWordLike reports whether a word segment contains a letter, digit, ideograph or other word character, as opposed to only spaces, symbols and punctuation. It accepts any text, not only a segment from [Words](<#Words>): it reports whether any code point has Word\_Break ALetter, Hebrew\_Letter, Numeric, Katakana or ExtendNumLet \("\_"\), or is a letter or number by Go's [unicode.IsLetter](<https://pkg.go.dev/unicode/#IsLetter>) / [unicode.IsNumber](<https://pkg.go.dev/unicode/#IsNumber>) \(which covers ideographs, Hiragana and Thai\). Empty input gives false.
+IsWordLike reports whether a word segment contains a letter, digit, ideograph or other word character, as opposed to only spaces, symbols and punctuation. It accepts any text, not only a segment from [Words](<#Words>): it reports whether any code point has Word\_Break ALetter, Hebrew\_Letter, Numeric, Katakana or ExtendNumLet ("\_"), or is a letter or number by Go's [unicode.IsLetter](<https://pkg.go.dev/unicode/#IsLetter>) / [unicode.IsNumber](<https://pkg.go.dev/unicode/#IsNumber>) (which covers ideographs, Hiragana and Thai). Empty input gives false.
 
 <a name="Sentences"></a>
 ## func Sentences
@@ -283,7 +283,7 @@ func main() {
 func Words[T Text](s T) iter.Seq[T]
 ```
 
-Words yields the word segments of s in order, as subslices of s, including segments of spaces and punctuation \(filter them with [IsWordLike](<#IsWordLike>)\). Empty s yields nothing.
+Words yields the word segments of s in order, as subslices of s, including segments of spaces and punctuation (filter them with [IsWordLike](<#IsWordLike>)). Empty s yields nothing.
 
 <details><summary>Example</summary>
 <p>
@@ -324,7 +324,7 @@ func main() {
 <a name="GraphemeState"></a>
 ## type GraphemeState
 
-GraphemeState is what must be remembered of the text so far to tell whether the next code point starts a new extended grapheme cluster or continues the one before it. It segments text one code point at a time, for input that arrives piece by piece \(a terminal, a stream decoder\) where the string functions cannot be used:
+GraphemeState is what must be remembered of the text so far to tell whether the next code point starts a new extended grapheme cluster or continues the one before it. It segments text one code point at a time, for input that arrives piece by piece (a terminal, a stream decoder) where the string functions cannot be used:
 
 ```
 var st segment.GraphemeState
@@ -335,7 +335,7 @@ for _, r := range text {
 }
 ```
 
-The zero value is the start of text. A GraphemeState is a small value: copy it, store it, compare it with ==. Its bit layout is unspecified and may change with [UnicodeVersion](<#UnicodeVersion>): only the zero value, [GraphemePlain](<#GraphemePlain>) and values returned by Next are meaningful, so do not build, inspect or persist other values. Fed the code points of a string in order, Next reports a boundary before exactly the code points at which [FirstGrapheme](<#FirstGrapheme>) and [Graphemes](<#Graphemes>) start a cluster, for every rule \(GB3 to GB13, GB9c conjuncts, GB11 emoji ZWJ sequences, GB12 and GB13 regional indicator pairs\) and the same [UnicodeVersion](<#UnicodeVersion>).
+The zero value is the start of text. A GraphemeState is a small value: copy it, store it, compare it with ==. Its bit layout is unspecified and may change with [UnicodeVersion](<#UnicodeVersion>): only the zero value, [GraphemePlain](<#GraphemePlain>) and values returned by Next are meaningful, so do not build, inspect or persist other values. Fed the code points of a string in order, Next reports a boundary before exactly the code points at which [FirstGrapheme](<#FirstGrapheme>) and [Graphemes](<#Graphemes>) start a cluster, for every rule (GB3 to GB13, GB9c conjuncts, GB11 emoji ZWJ sequences, GB12 and GB13 regional indicator pairs) and the same [UnicodeVersion](<#UnicodeVersion>).
 
 ```go
 type GraphemeState uint32
@@ -383,7 +383,7 @@ func main() {
 </details>
 
 <a name="GraphemeState.Next"></a>
-### func \(GraphemeState\) Next
+### func (GraphemeState) Next
 
 ```go
 func (s GraphemeState) Next(r rune) (next GraphemeState, boundary bool)
@@ -391,12 +391,12 @@ func (s GraphemeState) Next(r rune) (next GraphemeState, boundary bool)
 
 Next takes the next code point of the text. It returns the state after r and whether a grapheme cluster boundary lies before r; false means r belongs to the cluster of the code point before it. The first code point after the zero state always reports a boundary.
 
-A value that is not a valid code point \(a surrogate, a negative value or one past U\+10FFFF\) is taken as U\+FFFD, as the string functions take a byte of invalid UTF\-8.
+A value that is not a valid code point (a surrogate, a negative value or one past U\+10FFFF) is taken as U\+FFFD, as the string functions take a byte of invalid UTF\-8.
 
 <a name="Text"></a>
 ## type Text
 
-Text is the input type of the functions here: a string or a byte slice holding UTF\-8 text \(any type whose underlying type is string or \[\]byte\).
+Text is the input type of the functions here: a string or a byte slice holding UTF\-8 text (any type whose underlying type is string or []byte).
 
 ```go
 type Text = utf8g.Text

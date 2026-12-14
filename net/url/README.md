@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/net/url"
 ```
 
-Package url implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x\-www\-form\-urlencoded parsing \(see Params\).
+Package url implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x\-www\-form\-urlencoded parsing (see Params).
 
-It differs from net/url, which follows RFC 3986: inputs are parsed the way browsers parse them \(backslashes, tabs and newlines, IPv4 shorthand, IDNA hosts and so on\), and the result always reserializes to the same string.
+It differs from net/url, which follows RFC 3986: inputs are parsed the way browsers parse them (backslashes, tabs and newlines, IPv4 shorthand, IDNA hosts and so on), and the result always reserializes to the same string.
 
 ### Quick start
 
@@ -21,12 +21,12 @@ d, err := u.Resolve("../c")
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Parse follows the WHATWG URL Standard, as browsers do, unlike the standard library's net/url \(RFC 3986\).
+Parse follows the WHATWG URL Standard, as browsers do, unlike the standard library's net/url (RFC 3986).
 
 ```go
 package main
@@ -68,56 +68,56 @@ xn--bcher-kva.example
 ## Index
 
 - [Variables](<#variables>)
-- [func DefaultPort\(scheme string\) int](<#DefaultPort>)
-- [func DomainToASCII\(domain string, beStrict bool\) \(string, error\)](<#DomainToASCII>)
-- [func DomainToUnicode\(domain string\) string](<#DomainToUnicode>)
-- [func IsSpecialScheme\(scheme string\) bool](<#IsSpecialScheme>)
-- [func PercentDecode\(s string\) \[\]byte](<#PercentDecode>)
-- [func PercentEncode\(s string, set \*EncodeSet\) string](<#PercentEncode>)
+- [func DefaultPort(scheme string) int](<#DefaultPort>)
+- [func DomainToASCII(domain string, beStrict bool) (string, error)](<#DomainToASCII>)
+- [func DomainToUnicode(domain string) string](<#DomainToUnicode>)
+- [func IsSpecialScheme(scheme string) bool](<#IsSpecialScheme>)
+- [func PercentDecode(s string) []byte](<#PercentDecode>)
+- [func PercentEncode(s string, set \*EncodeSet) string](<#PercentEncode>)
 - [type EncodeSet](<#EncodeSet>)
 - [type Host](<#Host>)
-  - [func ParseHost\(input string, opaque bool\) \(Host, error\)](<#ParseHost>)
-  - [func \(h \*Host\) String\(\) string](<#Host.String>)
+  - [func ParseHost(input string, opaque bool) (Host, error)](<#ParseHost>)
+  - [func (h \*Host) String() string](<#Host.String>)
 - [type HostKind](<#HostKind>)
 - [type Param](<#Param>)
 - [type Params](<#Params>)
-  - [func ParseQuery\(s string\) Params](<#ParseQuery>)
-  - [func \(ps \*Params\) Append\(name, value string\)](<#Params.Append>)
-  - [func \(ps \*Params\) Delete\(name string\)](<#Params.Delete>)
-  - [func \(ps Params\) Get\(name string\) \(string, bool\)](<#Params.Get>)
-  - [func \(ps Params\) GetAll\(name string\) \[\]string](<#Params.GetAll>)
-  - [func \(ps Params\) Has\(name string\) bool](<#Params.Has>)
-  - [func \(ps \*Params\) Set\(name, value string\)](<#Params.Set>)
-  - [func \(ps Params\) Sort\(\)](<#Params.Sort>)
-  - [func \(ps Params\) String\(\) string](<#Params.String>)
+  - [func ParseQuery(s string) Params](<#ParseQuery>)
+  - [func (ps \*Params) Append(name, value string)](<#Params.Append>)
+  - [func (ps \*Params) Delete(name string)](<#Params.Delete>)
+  - [func (ps Params) Get(name string) (string, bool)](<#Params.Get>)
+  - [func (ps Params) GetAll(name string) []string](<#Params.GetAll>)
+  - [func (ps Params) Has(name string) bool](<#Params.Has>)
+  - [func (ps \*Params) Set(name, value string)](<#Params.Set>)
+  - [func (ps Params) Sort()](<#Params.Sort>)
+  - [func (ps Params) String() string](<#Params.String>)
 - [type URL](<#URL>)
-  - [func Parse\(input string\) \(\*URL, error\)](<#Parse>)
-  - [func ParseRef\(input string, base \*URL\) \(\*URL, error\)](<#ParseRef>)
-  - [func \(u \*URL\) Clone\(\) \*URL](<#URL.Clone>)
-  - [func \(u \*URL\) Hash\(\) string](<#URL.Hash>)
-  - [func \(u \*URL\) HostPort\(\) string](<#URL.HostPort>)
-  - [func \(u \*URL\) Hostname\(\) string](<#URL.Hostname>)
-  - [func \(u \*URL\) Href\(\) string](<#URL.Href>)
-  - [func \(u \*URL\) Origin\(\) string](<#URL.Origin>)
-  - [func \(u \*URL\) Pathname\(\) string](<#URL.Pathname>)
-  - [func \(u \*URL\) PortString\(\) string](<#URL.PortString>)
-  - [func \(u \*URL\) Protocol\(\) string](<#URL.Protocol>)
-  - [func \(u \*URL\) Resolve\(ref string\) \(\*URL, error\)](<#URL.Resolve>)
-  - [func \(u \*URL\) Search\(\) string](<#URL.Search>)
-  - [func \(u \*URL\) SearchParams\(\) Params](<#URL.SearchParams>)
-  - [func \(u \*URL\) SetHash\(v string\)](<#URL.SetHash>)
-  - [func \(u \*URL\) SetHostPort\(v string\)](<#URL.SetHostPort>)
-  - [func \(u \*URL\) SetHostname\(v string\)](<#URL.SetHostname>)
-  - [func \(u \*URL\) SetHref\(href string\) error](<#URL.SetHref>)
-  - [func \(u \*URL\) SetPassword\(v string\)](<#URL.SetPassword>)
-  - [func \(u \*URL\) SetPathname\(v string\)](<#URL.SetPathname>)
-  - [func \(u \*URL\) SetPort\(v string\)](<#URL.SetPort>)
-  - [func \(u \*URL\) SetProtocol\(v string\)](<#URL.SetProtocol>)
-  - [func \(u \*URL\) SetSearch\(v string\)](<#URL.SetSearch>)
-  - [func \(u \*URL\) SetSearchParams\(ps Params\)](<#URL.SetSearchParams>)
-  - [func \(u \*URL\) SetUsername\(v string\)](<#URL.SetUsername>)
-  - [func \(u \*URL\) String\(\) string](<#URL.String>)
-  - [func \(u \*URL\) StringNoFragment\(\) string](<#URL.StringNoFragment>)
+  - [func Parse(input string) (\*URL, error)](<#Parse>)
+  - [func ParseRef(input string, base \*URL) (\*URL, error)](<#ParseRef>)
+  - [func (u \*URL) Clone() \*URL](<#URL.Clone>)
+  - [func (u \*URL) Hash() string](<#URL.Hash>)
+  - [func (u \*URL) HostPort() string](<#URL.HostPort>)
+  - [func (u \*URL) Hostname() string](<#URL.Hostname>)
+  - [func (u \*URL) Href() string](<#URL.Href>)
+  - [func (u \*URL) Origin() string](<#URL.Origin>)
+  - [func (u \*URL) Pathname() string](<#URL.Pathname>)
+  - [func (u \*URL) PortString() string](<#URL.PortString>)
+  - [func (u \*URL) Protocol() string](<#URL.Protocol>)
+  - [func (u \*URL) Resolve(ref string) (\*URL, error)](<#URL.Resolve>)
+  - [func (u \*URL) Search() string](<#URL.Search>)
+  - [func (u \*URL) SearchParams() Params](<#URL.SearchParams>)
+  - [func (u \*URL) SetHash(v string)](<#URL.SetHash>)
+  - [func (u \*URL) SetHostPort(v string)](<#URL.SetHostPort>)
+  - [func (u \*URL) SetHostname(v string)](<#URL.SetHostname>)
+  - [func (u \*URL) SetHref(href string) error](<#URL.SetHref>)
+  - [func (u \*URL) SetPassword(v string)](<#URL.SetPassword>)
+  - [func (u \*URL) SetPathname(v string)](<#URL.SetPathname>)
+  - [func (u \*URL) SetPort(v string)](<#URL.SetPort>)
+  - [func (u \*URL) SetProtocol(v string)](<#URL.SetProtocol>)
+  - [func (u \*URL) SetSearch(v string)](<#URL.SetSearch>)
+  - [func (u \*URL) SetSearchParams(ps Params)](<#URL.SetSearchParams>)
+  - [func (u \*URL) SetUsername(v string)](<#URL.SetUsername>)
+  - [func (u \*URL) String() string](<#URL.String>)
+  - [func (u \*URL) StringNoFragment() string](<#URL.StringNoFragment>)
 
 
 ## Variables
@@ -184,7 +184,7 @@ DomainToUnicode implements the URL Standard's "domain to Unicode".
 func IsSpecialScheme(scheme string) bool
 ```
 
-IsSpecialScheme reports whether scheme is one of the URL Standard's special schemes \(ftp, file, http, https, ws, wss\).
+IsSpecialScheme reports whether scheme is one of the URL Standard's special schemes (ftp, file, http, https, ws, wss).
 
 <a name="PercentDecode"></a>
 ## func PercentDecode
@@ -239,7 +239,7 @@ func ParseHost(input string, opaque bool) (Host, error)
 ParseHost runs the URL Standard host parser. opaque selects the opaque host parser used by non\-special schemes.
 
 <a name="Host.String"></a>
-### func \(\*Host\) String
+### func (\*Host) String
 
 ```go
 func (h *Host) String() string
@@ -296,7 +296,7 @@ func ParseQuery(s string) Params
 ParseQuery parses application/x\-www\-form\-urlencoded input. A leading '?' is not stripped; remove it first when parsing a URL's search.
 
 <a name="Params.Append"></a>
-### func \(\*Params\) Append
+### func (\*Params) Append
 
 ```go
 func (ps *Params) Append(name, value string)
@@ -305,7 +305,7 @@ func (ps *Params) Append(name, value string)
 Append adds a pair at the end.
 
 <a name="Params.Delete"></a>
-### func \(\*Params\) Delete
+### func (\*Params) Delete
 
 ```go
 func (ps *Params) Delete(name string)
@@ -314,7 +314,7 @@ func (ps *Params) Delete(name string)
 Delete removes every pair with the given name.
 
 <a name="Params.Get"></a>
-### func \(Params\) Get
+### func (Params) Get
 
 ```go
 func (ps Params) Get(name string) (string, bool)
@@ -323,7 +323,7 @@ func (ps Params) Get(name string) (string, bool)
 Get returns the first value for name.
 
 <a name="Params.GetAll"></a>
-### func \(Params\) GetAll
+### func (Params) GetAll
 
 ```go
 func (ps Params) GetAll(name string) []string
@@ -332,7 +332,7 @@ func (ps Params) GetAll(name string) []string
 GetAll returns every value for name.
 
 <a name="Params.Has"></a>
-### func \(Params\) Has
+### func (Params) Has
 
 ```go
 func (ps Params) Has(name string) bool
@@ -341,7 +341,7 @@ func (ps Params) Has(name string) bool
 Has reports whether name is present.
 
 <a name="Params.Set"></a>
-### func \(\*Params\) Set
+### func (\*Params) Set
 
 ```go
 func (ps *Params) Set(name, value string)
@@ -350,7 +350,7 @@ func (ps *Params) Set(name, value string)
 Set replaces the first pair named name with value and removes the others, or appends the pair if there is none.
 
 <a name="Params.Sort"></a>
-### func \(Params\) Sort
+### func (Params) Sort
 
 ```go
 func (ps Params) Sort()
@@ -359,7 +359,7 @@ func (ps Params) Sort()
 Sort sorts pairs by name in UTF\-16 code unit order, keeping the relative order of pairs with equal names.
 
 <a name="Params.String"></a>
-### func \(Params\) String
+### func (Params) String
 
 ```go
 func (ps Params) String() string
@@ -411,7 +411,7 @@ func ParseRef(input string, base *URL) (*URL, error)
 ParseRef parses input relative to base, which may be nil.
 
 <a name="URL.Clone"></a>
-### func \(\*URL\) Clone
+### func (\*URL) Clone
 
 ```go
 func (u *URL) Clone() *URL
@@ -420,7 +420,7 @@ func (u *URL) Clone() *URL
 Clone returns a deep copy of u.
 
 <a name="URL.Hash"></a>
-### func \(\*URL\) Hash
+### func (\*URL) Hash
 
 ```go
 func (u *URL) Hash() string
@@ -429,16 +429,16 @@ func (u *URL) Hash() string
 Hash returns "\#" and the fragment, or "" when it is null or empty.
 
 <a name="URL.HostPort"></a>
-### func \(\*URL\) HostPort
+### func (\*URL) HostPort
 
 ```go
 func (u *URL) HostPort() string
 ```
 
-HostPort returns the serialized host and, if set, ':' and the port \(the "host" getter of the URL interface\).
+HostPort returns the serialized host and, if set, ':' and the port (the "host" getter of the URL interface).
 
 <a name="URL.Hostname"></a>
-### func \(\*URL\) Hostname
+### func (\*URL) Hostname
 
 ```go
 func (u *URL) Hostname() string
@@ -447,7 +447,7 @@ func (u *URL) Hostname() string
 Hostname returns the serialized host.
 
 <a name="URL.Href"></a>
-### func \(\*URL\) Href
+### func (\*URL) Href
 
 ```go
 func (u *URL) Href() string
@@ -456,16 +456,16 @@ func (u *URL) Href() string
 Href returns the serialized URL.
 
 <a name="URL.Origin"></a>
-### func \(\*URL\) Origin
+### func (\*URL) Origin
 
 ```go
 func (u *URL) Origin() string
 ```
 
-Origin returns the serialized origin: "scheme://host\[:port\]" for tuple origins, or "null" for opaque ones.
+Origin returns the serialized origin: "scheme://host[:port]" for tuple origins, or "null" for opaque ones.
 
 <a name="URL.Pathname"></a>
-### func \(\*URL\) Pathname
+### func (\*URL) Pathname
 
 ```go
 func (u *URL) Pathname() string
@@ -474,7 +474,7 @@ func (u *URL) Pathname() string
 Pathname returns the serialized path.
 
 <a name="URL.PortString"></a>
-### func \(\*URL\) PortString
+### func (\*URL) PortString
 
 ```go
 func (u *URL) PortString() string
@@ -483,7 +483,7 @@ func (u *URL) PortString() string
 PortString returns the port, or "" when it is null.
 
 <a name="URL.Protocol"></a>
-### func \(\*URL\) Protocol
+### func (\*URL) Protocol
 
 ```go
 func (u *URL) Protocol() string
@@ -492,7 +492,7 @@ func (u *URL) Protocol() string
 Protocol returns the scheme followed by ':'.
 
 <a name="URL.Resolve"></a>
-### func \(\*URL\) Resolve
+### func (\*URL) Resolve
 
 ```go
 func (u *URL) Resolve(ref string) (*URL, error)
@@ -539,7 +539,7 @@ https://cdn.example.net/x.js
 </details>
 
 <a name="URL.Search"></a>
-### func \(\*URL\) Search
+### func (\*URL) Search
 
 ```go
 func (u *URL) Search() string
@@ -548,7 +548,7 @@ func (u *URL) Search() string
 Search returns "?" and the query, or "" when the query is null or empty.
 
 <a name="URL.SearchParams"></a>
-### func \(\*URL\) SearchParams
+### func (\*URL) SearchParams
 
 ```go
 func (u *URL) SearchParams() Params
@@ -557,7 +557,7 @@ func (u *URL) SearchParams() Params
 SearchParams returns the URL's query parsed as Params.
 
 <a name="URL.SetHash"></a>
-### func \(\*URL\) SetHash
+### func (\*URL) SetHash
 
 ```go
 func (u *URL) SetHash(v string)
@@ -566,7 +566,7 @@ func (u *URL) SetHash(v string)
 SetHash implements the hash setter.
 
 <a name="URL.SetHostPort"></a>
-### func \(\*URL\) SetHostPort
+### func (\*URL) SetHostPort
 
 ```go
 func (u *URL) SetHostPort(v string)
@@ -575,7 +575,7 @@ func (u *URL) SetHostPort(v string)
 SetHostPort implements the host setter.
 
 <a name="URL.SetHostname"></a>
-### func \(\*URL\) SetHostname
+### func (\*URL) SetHostname
 
 ```go
 func (u *URL) SetHostname(v string)
@@ -584,7 +584,7 @@ func (u *URL) SetHostname(v string)
 SetHostname implements the hostname setter.
 
 <a name="URL.SetHref"></a>
-### func \(\*URL\) SetHref
+### func (\*URL) SetHref
 
 ```go
 func (u *URL) SetHref(href string) error
@@ -593,7 +593,7 @@ func (u *URL) SetHref(href string) error
 SetHref replaces u with the result of parsing href.
 
 <a name="URL.SetPassword"></a>
-### func \(\*URL\) SetPassword
+### func (\*URL) SetPassword
 
 ```go
 func (u *URL) SetPassword(v string)
@@ -602,7 +602,7 @@ func (u *URL) SetPassword(v string)
 SetPassword implements the password setter.
 
 <a name="URL.SetPathname"></a>
-### func \(\*URL\) SetPathname
+### func (\*URL) SetPathname
 
 ```go
 func (u *URL) SetPathname(v string)
@@ -611,7 +611,7 @@ func (u *URL) SetPathname(v string)
 SetPathname implements the pathname setter.
 
 <a name="URL.SetPort"></a>
-### func \(\*URL\) SetPort
+### func (\*URL) SetPort
 
 ```go
 func (u *URL) SetPort(v string)
@@ -620,7 +620,7 @@ func (u *URL) SetPort(v string)
 SetPort implements the port setter.
 
 <a name="URL.SetProtocol"></a>
-### func \(\*URL\) SetProtocol
+### func (\*URL) SetProtocol
 
 ```go
 func (u *URL) SetProtocol(v string)
@@ -629,7 +629,7 @@ func (u *URL) SetProtocol(v string)
 SetProtocol implements the protocol setter.
 
 <a name="URL.SetSearch"></a>
-### func \(\*URL\) SetSearch
+### func (\*URL) SetSearch
 
 ```go
 func (u *URL) SetSearch(v string)
@@ -638,7 +638,7 @@ func (u *URL) SetSearch(v string)
 SetSearch implements the search setter.
 
 <a name="URL.SetSearchParams"></a>
-### func \(\*URL\) SetSearchParams
+### func (\*URL) SetSearchParams
 
 ```go
 func (u *URL) SetSearchParams(ps Params)
@@ -647,7 +647,7 @@ func (u *URL) SetSearchParams(ps Params)
 SetSearchParams replaces the URL's query with ps, as URLSearchParams does when modified: an empty list sets the query to null.
 
 <a name="URL.SetUsername"></a>
-### func \(\*URL\) SetUsername
+### func (\*URL) SetUsername
 
 ```go
 func (u *URL) SetUsername(v string)
@@ -656,16 +656,16 @@ func (u *URL) SetUsername(v string)
 SetUsername implements the username setter.
 
 <a name="URL.String"></a>
-### func \(\*URL\) String
+### func (\*URL) String
 
 ```go
 func (u *URL) String() string
 ```
 
-String returns the serialized URL \(the href\).
+String returns the serialized URL (the href).
 
 <a name="URL.StringNoFragment"></a>
-### func \(\*URL\) StringNoFragment
+### func (\*URL) StringNoFragment
 
 ```go
 func (u *URL) StringNoFragment() string

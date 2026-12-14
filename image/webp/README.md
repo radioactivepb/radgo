@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/image/webp"
 ```
 
-Package webp decodes WebP images: lossy \(VP8\), lossless \(VP8L\), alpha \(ALPH\), animation \(ANIM/ANMF\) and the ICC, EXIF and XMP metadata chunks.
+Package webp decodes WebP images: lossy (VP8), lossless (VP8L), alpha (ALPH), animation (ANIM/ANMF) and the ICC, EXIF and XMP metadata chunks.
 
 Lossy output matches libwebp bit for bit, including its "fancy" chroma upsampling, so pixels are what Chrome shows. Decode registers with the standard image package, so image.Decode handles "webp" once this package is imported.
 
@@ -23,7 +23,7 @@ fmt.Println(img.Bounds(), info.Lossless)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -71,24 +71,24 @@ anim_ll.webp 80 60 true true true 6
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Decode\(r io.Reader\) \(image.Image, error\)](<#Decode>)
-- [func DecodeConfig\(r io.Reader\) \(image.Config, error\)](<#DecodeConfig>)
+- [func Decode(r io.Reader) (image.Image, error)](<#Decode>)
+- [func DecodeConfig(r io.Reader) (image.Config, error)](<#DecodeConfig>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) DecodeAll\(data \[\]byte\) \(\*anim.Animation, \*Info, error\)](<#Decoder.DecodeAll>)
-  - [func \(d \*Decoder\) DecodeImage\(data \[\]byte\) \(\*image.NRGBA, \*Info, error\)](<#Decoder.DecodeImage>)
-  - [func \(d \*Decoder\) Parse\(data \[\]byte\) \(\*Info, error\)](<#Decoder.Parse>)
+  - [func (d \*Decoder) DecodeAll(data []byte) (\*anim.Animation, \*Info, error)](<#Decoder.DecodeAll>)
+  - [func (d \*Decoder) DecodeImage(data []byte) (\*image.NRGBA, \*Info, error)](<#Decoder.DecodeImage>)
+  - [func (d \*Decoder) Parse(data []byte) (\*Info, error)](<#Decoder.Parse>)
 - [type Info](<#Info>)
 
 
 ## Constants
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the canvas and every frame. It applies when Decoder.MaxPixels is zero: 2^26 pixels \(8192 x 8192 fits\), 256 MiB as NRGBA.
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the canvas and every frame. It applies when Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
 
 ```go
 const DefaultMaxPixels = 1 << 26
 ```
 
-<a name="DefaultMaxTotalBytes"></a>DefaultMaxTotalBytes bounds the decoded bytes of all frames DecodeAll returns together \(4 bytes per pixel, NRGBA\) when a Decoder sets neither MaxTotalBytes nor MaxPixels: 512 MiB. A canvas\-sized frame of one colour takes a few dozen bytes of file, so frame count alone cannot bound it.
+<a name="DefaultMaxTotalBytes"></a>DefaultMaxTotalBytes bounds the decoded bytes of all frames DecodeAll returns together (4 bytes per pixel, NRGBA) when a Decoder sets neither MaxTotalBytes nor MaxPixels: 512 MiB. A canvas\-sized frame of one colour takes a few dozen bytes of file, so frame count alone cannot bound it.
 
 ```go
 const DefaultMaxTotalBytes = 1 << 29
@@ -115,7 +115,7 @@ var (
 func Decode(r io.Reader) (image.Image, error)
 ```
 
-Decode decodes a WebP image from r \(see Decoder.DecodeImage\).
+Decode decodes a WebP image from r (see Decoder.DecodeImage).
 
 <a name="DecodeConfig"></a>
 ## func DecodeConfig
@@ -152,16 +152,16 @@ type Decoder struct {
 ```
 
 <a name="Decoder.DecodeAll"></a>
-### func \(\*Decoder\) DecodeAll
+### func (\*Decoder) DecodeAll
 
 ```go
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
 ```
 
-DecodeAll decodes every frame. A still image gives one frame covering the canvas. It returns an error, before decoding any pixels, when the canvas or a frame exceeds MaxPixels or the frames together exceed MaxTotalBytes \(ErrTooLarge\), and fails as a whole if any frame fails. The returned frames and Info are owned by the caller; Info's ICC, EXIF and XMP alias data. Safe for concurrent use: a Decoder is only read.
+DecodeAll decodes every frame. A still image gives one frame covering the canvas. It returns an error, before decoding any pixels, when the canvas or a frame exceeds MaxPixels or the frames together exceed MaxTotalBytes (ErrTooLarge), and fails as a whole if any frame fails. The returned frames and Info are owned by the caller; Info's ICC, EXIF and XMP alias data. Safe for concurrent use: a Decoder is only read.
 
 <a name="Decoder.DecodeImage"></a>
-### func \(\*Decoder\) DecodeImage
+### func (\*Decoder) DecodeImage
 
 ```go
 func (d *Decoder) DecodeImage(data []byte) (*image.NRGBA, *Info, error)
@@ -217,7 +217,7 @@ refused: true
 </details>
 
 <a name="Decoder.Parse"></a>
-### func \(\*Decoder\) Parse
+### func (\*Decoder) Parse
 
 ```go
 func (d *Decoder) Parse(data []byte) (*Info, error)

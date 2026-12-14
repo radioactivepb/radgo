@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/image/xmp"
 ```
 
-Package xmp reads and writes XMP metadata packets \(ISO 16684\-1\): the RDF/XML that cameras, photo editors and PDF tools embed for titles, descriptions, keywords, creators, rights, ratings and much more.
+Package xmp reads and writes XMP metadata packets (ISO 16684\-1): the RDF/XML that cameras, photo editors and PDF tools embed for titles, descriptions, keywords, creators, rights, ratings and much more.
 
-Parse turns a packet into a list of properties with their values: simple text, structures, and arrays \(unordered Bag, ordered Seq, and Alt, used for language alternatives\). Text, Strings and LangAlt read the common shapes in one call:
+Parse turns a packet into a list of properties with their values: simple text, structures, and arrays (unordered Bag, ordered Seq, and Alt, used for language alternatives). Text, Strings and LangAlt read the common shapes in one call:
 
 ```
 p, err := xmp.Parse(data)
@@ -21,29 +21,29 @@ A Packet can be changed with Set and Delete and written back with Marshal; locat
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Kind](<#Kind>)
-  - [func \(k Kind\) String\(\) string](<#Kind.String>)
+  - [func (k Kind) String() string](<#Kind.String>)
 - [type Packet](<#Packet>)
-  - [func Parse\(data \[\]byte\) \(\*Packet, error\)](<#Parse>)
-  - [func \(p \*Packet\) Delete\(ns, name string\) bool](<#Packet.Delete>)
-  - [func \(p \*Packet\) Get\(ns, name string\) \*Value](<#Packet.Get>)
-  - [func \(p \*Packet\) LangAlt\(ns, name string\) map\[string\]string](<#Packet.LangAlt>)
-  - [func \(p \*Packet\) Marshal\(\) \[\]byte](<#Packet.Marshal>)
-  - [func \(p \*Packet\) Set\(ns, name string, v Value\)](<#Packet.Set>)
-  - [func \(p \*Packet\) Strings\(ns, name string\) \[\]string](<#Packet.Strings>)
-  - [func \(p \*Packet\) Text\(ns, name string\) string](<#Packet.Text>)
+  - [func Parse(data []byte) (\*Packet, error)](<#Parse>)
+  - [func (p \*Packet) Delete(ns, name string) bool](<#Packet.Delete>)
+  - [func (p \*Packet) Get(ns, name string) \*Value](<#Packet.Get>)
+  - [func (p \*Packet) LangAlt(ns, name string) map[string]string](<#Packet.LangAlt>)
+  - [func (p \*Packet) Marshal() []byte](<#Packet.Marshal>)
+  - [func (p \*Packet) Set(ns, name string, v Value)](<#Packet.Set>)
+  - [func (p \*Packet) Strings(ns, name string) []string](<#Packet.Strings>)
+  - [func (p \*Packet) Text(ns, name string) string](<#Packet.Text>)
 - [type Property](<#Property>)
 - [type Value](<#Value>)
-  - [func ArrayValue\(kind Kind, items ...string\) Value](<#ArrayValue>)
-  - [func LangAltValue\(text string\) Value](<#LangAltValue>)
-  - [func SimpleValue\(s string\) Value](<#SimpleValue>)
-  - [func \(v \*Value\) Field\(ns, name string\) \*Value](<#Value.Field>)
+  - [func ArrayValue(kind Kind, items ...string) Value](<#ArrayValue>)
+  - [func LangAltValue(text string) Value](<#LangAltValue>)
+  - [func SimpleValue(s string) Value](<#SimpleValue>)
+  - [func (v \*Value) Field(ns, name string) \*Value](<#Value.Field>)
 
 
 ## Constants
@@ -105,7 +105,7 @@ const (
 ```
 
 <a name="Kind.String"></a>
-### func \(Kind\) String
+### func (Kind) String
 
 ```go
 func (k Kind) String() string
@@ -136,7 +136,7 @@ type Packet struct {
 func Parse(data []byte) (*Packet, error)
 ```
 
-Parse parses an XMP packet: an \<x:xmpmeta\> or bare \<rdf:RDF\> element, with or without the \<?xpacket?\> wrapper. Leading and trailing bytes around the XML \(padding, a byte\-order mark\) are ignored.
+Parse parses an XMP packet: an \<x:xmpmeta\> or bare \<rdf:RDF\> element, with or without the \<?xpacket?\> wrapper. Leading and trailing bytes around the XML (padding, a byte\-order mark) are ignored.
 
 <details><summary>Example</summary>
 <p>
@@ -185,7 +185,7 @@ Harbor at dusk
 </details>
 
 <a name="Packet.Delete"></a>
-### func \(\*Packet\) Delete
+### func (\*Packet) Delete
 
 ```go
 func (p *Packet) Delete(ns, name string) bool
@@ -194,7 +194,7 @@ func (p *Packet) Delete(ns, name string) bool
 Delete removes a property and reports whether it was there.
 
 <a name="Packet.Get"></a>
-### func \(\*Packet\) Get
+### func (\*Packet) Get
 
 ```go
 func (p *Packet) Get(ns, name string) *Value
@@ -203,16 +203,16 @@ func (p *Packet) Get(ns, name string) *Value
 Get returns the value of a top\-level property, or nil.
 
 <a name="Packet.LangAlt"></a>
-### func \(\*Packet\) LangAlt
+### func (\*Packet) LangAlt
 
 ```go
 func (p *Packet) LangAlt(ns, name string) map[string]string
 ```
 
-LangAlt returns a language alternative as a map from language tag to text \("x\-default" is the default language\).
+LangAlt returns a language alternative as a map from language tag to text ("x\-default" is the default language).
 
 <a name="Packet.Marshal"></a>
-### func \(\*Packet\) Marshal
+### func (\*Packet) Marshal
 
 ```go
 func (p *Packet) Marshal() []byte
@@ -265,7 +265,7 @@ func main() {
 </details>
 
 <a name="Packet.Set"></a>
-### func \(\*Packet\) Set
+### func (\*Packet) Set
 
 ```go
 func (p *Packet) Set(ns, name string, v Value)
@@ -274,7 +274,7 @@ func (p *Packet) Set(ns, name string, v Value)
 Set adds a property or replaces its value.
 
 <a name="Packet.Strings"></a>
-### func \(\*Packet\) Strings
+### func (\*Packet) Strings
 
 ```go
 func (p *Packet) Strings(ns, name string) []string
@@ -283,13 +283,13 @@ func (p *Packet) Strings(ns, name string) []string
 Strings returns the items of an array property as text, or a simple property as a one\-item slice; nil when absent.
 
 <a name="Packet.Text"></a>
-### func \(\*Packet\) Text
+### func (\*Packet) Text
 
 ```go
 func (p *Packet) Text(ns, name string) string
 ```
 
-Text returns a property as one string: a simple value's text, the "x\-default" \(else the first\) entry of a language alternative, or the first item of an array. It returns "" when the property is absent.
+Text returns a property as one string: a simple value's text, the "x\-default" (else the first) entry of a language alternative, or the first item of an array. It returns "" when the property is absent.
 
 <a name="Property"></a>
 ## type Property
@@ -349,7 +349,7 @@ func SimpleValue(s string) Value
 SimpleValue returns a text value.
 
 <a name="Value.Field"></a>
-### func \(\*Value\) Field
+### func (\*Value) Field
 
 ```go
 func (v *Value) Field(ns, name string) *Value

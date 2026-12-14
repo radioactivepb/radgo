@@ -25,7 +25,7 @@ for ev := range w {
 }
 ```
 
-On Linux the battery comes from /sys/class/power\_supply, sleep events from systemd\-logind, power saver mode from the XDG desktop portal \(or power\-profiles\-daemon\), and inhibitors from the portal \(in a sandbox\), org.freedesktop.ScreenSaver \(idle\) and logind \(sleep\). On macOS they come from IOKit's power sources and power assertions and NSProcessInfo. Resumption is also detected everywhere from the wall clock jumping ahead of the monotonic clock, which stops while the system sleeps.
+On Linux the battery comes from /sys/class/power\_supply, sleep events from systemd\-logind, power saver mode from the XDG desktop portal (or power\-profiles\-daemon), and inhibitors from the portal (in a sandbox), org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they come from IOKit's power sources and power assertions and NSProcessInfo. Resumption is also detected everywhere from the wall clock jumping ahead of the monotonic clock, which stops while the system sleeps.
 
 ### Status
 
@@ -34,16 +34,16 @@ Experimental: the Linux backend has been tested against sysfs fixtures and a fak
 ## Index
 
 - [Variables](<#variables>)
-- [func Inhibit\(ctx context.Context, what Inhibition, reason string\) \(release func\(\), err error\)](<#Inhibit>)
-- [func Watch\(ctx context.Context, interval time.Duration\) \(\<\-chan Event, error\)](<#Watch>)
+- [func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error)](<#Inhibit>)
+- [func Watch(ctx context.Context, interval time.Duration) (\<\-chan Event, error)](<#Watch>)
 - [type Battery](<#Battery>)
 - [type Event](<#Event>)
 - [type EventKind](<#EventKind>)
 - [type Inhibition](<#Inhibition>)
 - [type State](<#State>)
-  - [func \(s State\) String\(\) string](<#State.String>)
+  - [func (s State) String() string](<#State.String>)
 - [type Status](<#Status>)
-  - [func Read\(ctx context.Context\) \(Status, error\)](<#Read>)
+  - [func Read(ctx context.Context) (Status, error)](<#Read>)
 
 
 ## Variables
@@ -61,7 +61,7 @@ var ErrUnsupported = errs.Unsupported("power: not supported on this system")
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error)
 ```
 
-Inhibit keeps the system from going idle or sleeping until release is called. reason is shown to the user \(in the desktop's power settings or a logout dialog\).
+Inhibit keeps the system from going idle or sleeping until release is called. reason is shown to the user (in the desktop's power settings or a logout dialog).
 
 <details><summary>Example</summary>
 <p>
@@ -99,7 +99,7 @@ func main() {
 func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error)
 ```
 
-Watch reports power events until ctx ends, which closes the channel. The status is read every interval \(at most once a second; 0 means a minute\) and Changed sent when it differs.
+Watch reports power events until ctx ends, which closes the channel. The status is read every interval (at most once a second; 0 means a minute) and Changed sent when it differs.
 
 <details><summary>Example</summary>
 <p>
@@ -144,7 +144,7 @@ func main() {
 <a name="Battery"></a>
 ## type Battery
 
-Battery is one battery of the system \(not of a mouse or headset\).
+Battery is one battery of the system (not of a mouse or headset).
 
 ```go
 type Battery struct {
@@ -237,7 +237,7 @@ const (
 ```
 
 <a name="State.String"></a>
-### func \(State\) String
+### func (State) String
 
 ```go
 func (s State) String() string

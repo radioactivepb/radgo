@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/doc/xlsx"
 ```
 
-Package xlsx reads and writes Excel workbooks \(.xlsx, Office Open XML SpreadsheetML\).
+Package xlsx reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML).
 
 ### Reading
 
-Open or OpenFile reads the sheet list, shared strings and styles; a sheet's cells are read when asked for, row by row with Sheet.Rows \(so big sheets need not fit in memory\) or all at once with Sheet.ReadAll:
+Open or OpenFile reads the sheet list, shared strings and styles; a sheet's cells are read when asked for, row by row with Sheet.Rows (so big sheets need not fit in memory) or all at once with Sheet.ReadAll:
 
 ```
 wb, err := xlsx.OpenFile("report.xlsx", nil)
@@ -19,11 +19,11 @@ defer wb.Close()
 rows, err := wb.Sheets[0].ReadAll() // [][]string, as Excel shows them
 ```
 
-A Cell holds the stored value, its type, its formula and its number format. Cell.String formats numbers the way Excel shows them in the en\-US locale \(FormatNumber: digit placeholders, thousands separators, percentages, fractions, scientific notation, conditions and sections, dates and times, elapsed times\), and Cell.Time converts dates. Shared formulas are expanded with their references moved, so every formula cell has its own formula text. Formula results are the values Excel saved; nothing is recalculated.
+A Cell holds the stored value, its type, its formula and its number format. Cell.String formats numbers the way Excel shows them in the en\-US locale (FormatNumber: digit placeholders, thousands separators, percentages, fractions, scientific notation, conditions and sections, dates and times, elapsed times), and Cell.Time converts dates. Shared formulas are expanded with their references moved, so every formula cell has its own formula text. Formula results are the values Excel saved; nothing is recalculated.
 
 ### Writing
 
-NewWriter starts a workbook; NewSheet adds sheets, and WriteRow writes rows of Go values: strings, numbers, bools, time.Time, Formula, Link, and Styled to give a value a Style \(fonts, colours, fills, borders, alignment, number formats\). Sheets can merge cells, freeze panes, add filter buttons and set or fit column widths:
+NewWriter starts a workbook; NewSheet adds sheets, and WriteRow writes rows of Go values: strings, numbers, bools, time.Time, Formula, Link, and Styled to give a value a Style (fonts, colours, fills, borders, alignment, number formats). Sheets can merge cells, freeze panes, add filter buttons and set or fit column widths:
 
 ```
 w := xlsx.NewWriter(file, nil)
@@ -38,7 +38,7 @@ Not supported: charts, pivot tables, images, comments, conditional formatting, d
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -104,62 +104,62 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func CellName\(col, row int\) string](<#CellName>)
-- [func ColumnName\(col int\) string](<#ColumnName>)
-- [func FormatNumber\(v float64, code string, date1904 bool\) string](<#FormatNumber>)
-- [func ParseCell\(name string\) \(col, row int, err error\)](<#ParseCell>)
-- [func SerialTime\(serial float64, date1904 bool\) time.Time](<#SerialTime>)
-- [func TimeSerial\(t time.Time\) float64](<#TimeSerial>)
+- [func CellName(col, row int) string](<#CellName>)
+- [func ColumnName(col int) string](<#ColumnName>)
+- [func FormatNumber(v float64, code string, date1904 bool) string](<#FormatNumber>)
+- [func ParseCell(name string) (col, row int, err error)](<#ParseCell>)
+- [func SerialTime(serial float64, date1904 bool) time.Time](<#SerialTime>)
+- [func TimeSerial(t time.Time) float64](<#TimeSerial>)
 - [type Align](<#Align>)
 - [type Cell](<#Cell>)
-  - [func \(c Cell\) Bool\(\) bool](<#Cell.Bool>)
-  - [func \(c Cell\) Float\(\) \(float64, bool\)](<#Cell.Float>)
-  - [func \(c Cell\) IsDate\(\) bool](<#Cell.IsDate>)
-  - [func \(c Cell\) Name\(\) string](<#Cell.Name>)
-  - [func \(c Cell\) String\(\) string](<#Cell.String>)
-  - [func \(c Cell\) Time\(\) \(time.Time, bool\)](<#Cell.Time>)
+  - [func (c Cell) Bool() bool](<#Cell.Bool>)
+  - [func (c Cell) Float() (float64, bool)](<#Cell.Float>)
+  - [func (c Cell) IsDate() bool](<#Cell.IsDate>)
+  - [func (c Cell) Name() string](<#Cell.Name>)
+  - [func (c Cell) String() string](<#Cell.String>)
+  - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
 - [type CellType](<#CellType>)
 - [type Formula](<#Formula>)
 - [type Link](<#Link>)
 - [type Options](<#Options>)
 - [type Range](<#Range>)
-  - [func ParseRange\(s string\) \(Range, error\)](<#ParseRange>)
-  - [func \(r Range\) Contains\(col, row int\) bool](<#Range.Contains>)
-  - [func \(r Range\) String\(\) string](<#Range.String>)
+  - [func ParseRange(s string) (Range, error)](<#ParseRange>)
+  - [func (r Range) Contains(col, row int) bool](<#Range.Contains>)
+  - [func (r Range) String() string](<#Range.String>)
 - [type Row](<#Row>)
-  - [func \(r Row\) Strings\(\) \[\]string](<#Row.Strings>)
+  - [func (r Row) Strings() []string](<#Row.Strings>)
 - [type Rows](<#Rows>)
-  - [func \(r \*Rows\) Close\(\) error](<#Rows.Close>)
-  - [func \(r \*Rows\) Err\(\) error](<#Rows.Err>)
-  - [func \(r \*Rows\) Merged\(\) \[\]Range](<#Rows.Merged>)
-  - [func \(r \*Rows\) Next\(\) bool](<#Rows.Next>)
-  - [func \(r \*Rows\) Row\(\) Row](<#Rows.Row>)
+  - [func (r \*Rows) Close() error](<#Rows.Close>)
+  - [func (r \*Rows) Err() error](<#Rows.Err>)
+  - [func (r \*Rows) Merged() []Range](<#Rows.Merged>)
+  - [func (r \*Rows) Next() bool](<#Rows.Next>)
+  - [func (r \*Rows) Row() Row](<#Rows.Row>)
 - [type Sheet](<#Sheet>)
-  - [func \(s \*Sheet\) ReadAll\(\) \(\[\]\[\]string, error\)](<#Sheet.ReadAll>)
-  - [func \(s \*Sheet\) Rows\(\) \(\*Rows, error\)](<#Sheet.Rows>)
+  - [func (s \*Sheet) ReadAll() ([][]string, error)](<#Sheet.ReadAll>)
+  - [func (s \*Sheet) Rows() (\*Rows, error)](<#Sheet.Rows>)
 - [type SheetWriter](<#SheetWriter>)
-  - [func \(s \*SheetWriter\) AutoFilter\(r Range\)](<#SheetWriter.AutoFilter>)
-  - [func \(s \*SheetWriter\) AutoFit\(\)](<#SheetWriter.AutoFit>)
-  - [func \(s \*SheetWriter\) FreezePanes\(rows, cols int\)](<#SheetWriter.FreezePanes>)
-  - [func \(s \*SheetWriter\) Hide\(\)](<#SheetWriter.Hide>)
-  - [func \(s \*SheetWriter\) Merge\(r Range\)](<#SheetWriter.Merge>)
-  - [func \(s \*SheetWriter\) Name\(\) string](<#SheetWriter.Name>)
-  - [func \(s \*SheetWriter\) NextRow\(\) int](<#SheetWriter.NextRow>)
-  - [func \(s \*SheetWriter\) SetColWidth\(col int, width float64\)](<#SheetWriter.SetColWidth>)
-  - [func \(s \*SheetWriter\) SkipRows\(n int\)](<#SheetWriter.SkipRows>)
-  - [func \(s \*SheetWriter\) WriteRow\(values ...any\) error](<#SheetWriter.WriteRow>)
-  - [func \(s \*SheetWriter\) WriteStyledRow\(style \*Style, values ...any\) error](<#SheetWriter.WriteStyledRow>)
+  - [func (s \*SheetWriter) AutoFilter(r Range)](<#SheetWriter.AutoFilter>)
+  - [func (s \*SheetWriter) AutoFit()](<#SheetWriter.AutoFit>)
+  - [func (s \*SheetWriter) FreezePanes(rows, cols int)](<#SheetWriter.FreezePanes>)
+  - [func (s \*SheetWriter) Hide()](<#SheetWriter.Hide>)
+  - [func (s \*SheetWriter) Merge(r Range)](<#SheetWriter.Merge>)
+  - [func (s \*SheetWriter) Name() string](<#SheetWriter.Name>)
+  - [func (s \*SheetWriter) NextRow() int](<#SheetWriter.NextRow>)
+  - [func (s \*SheetWriter) SetColWidth(col int, width float64)](<#SheetWriter.SetColWidth>)
+  - [func (s \*SheetWriter) SkipRows(n int)](<#SheetWriter.SkipRows>)
+  - [func (s \*SheetWriter) WriteRow(values ...any) error](<#SheetWriter.WriteRow>)
+  - [func (s \*SheetWriter) WriteStyledRow(style \*Style, values ...any) error](<#SheetWriter.WriteStyledRow>)
 - [type Style](<#Style>)
 - [type Styled](<#Styled>)
 - [type Workbook](<#Workbook>)
-  - [func Open\(r io.ReaderAt, size int64, opt \*Options\) \(\*Workbook, error\)](<#Open>)
-  - [func OpenFile\(name string, opt \*Options\) \(\*Workbook, error\)](<#OpenFile>)
-  - [func \(wb \*Workbook\) Close\(\) error](<#Workbook.Close>)
-  - [func \(wb \*Workbook\) Sheet\(name string\) \*Sheet](<#Workbook.Sheet>)
+  - [func Open(r io.ReaderAt, size int64, opt \*Options) (\*Workbook, error)](<#Open>)
+  - [func OpenFile(name string, opt \*Options) (\*Workbook, error)](<#OpenFile>)
+  - [func (wb \*Workbook) Close() error](<#Workbook.Close>)
+  - [func (wb \*Workbook) Sheet(name string) \*Sheet](<#Workbook.Sheet>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \*Writer](<#NewWriter>)
-  - [func \(w \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(w \*Writer\) NewSheet\(name string\) \(\*SheetWriter, error\)](<#Writer.NewSheet>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) \*Writer](<#NewWriter>)
+  - [func (w \*Writer) Close() error](<#Writer.Close>)
+  - [func (w \*Writer) NewSheet(name string) (\*SheetWriter, error)](<#Writer.NewSheet>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -174,7 +174,7 @@ const (
 )
 ```
 
-<a name="MaxReadAllCells"></a>MaxReadAllCells is the most cells ReadAll returns, counting the empty ones that pad rows to their last cell and each empty row as one. A small file can describe a vast sparse grid \(one cell in column XFD on each of many rows\); ReadAll refuses such sheets with ErrTooLarge rather than allocate gigabytes. Sheet.Rows reads any sheet with memory proportional to its cells.
+<a name="MaxReadAllCells"></a>MaxReadAllCells is the most cells ReadAll returns, counting the empty ones that pad rows to their last cell and each empty row as one. A small file can describe a vast sparse grid (one cell in column XFD on each of many rows); ReadAll refuses such sheets with ErrTooLarge rather than allocate gigabytes. Sheet.Rows reads any sheet with memory proportional to its cells.
 
 ```go
 const MaxReadAllCells = 1 << 24
@@ -207,7 +207,7 @@ var ErrTooLarge = errors.New("xlsx: sheet too large for ReadAll; use Sheet.Rows"
 func CellName(col, row int) string
 ```
 
-CellName returns the A1\-style name of a cell, from 0\-based column and row: CellName\(0, 0\) is "A1".
+CellName returns the A1\-style name of a cell, from 0\-based column and row: CellName(0, 0) is "A1".
 
 <a name="ColumnName"></a>
 ## func ColumnName
@@ -225,7 +225,7 @@ ColumnName returns the letters of a column, from 0: 0 is "A", 26 is "AA".
 func FormatNumber(v float64, code string, date1904 bool) string
 ```
 
-FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders \(0 \# ?\), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, literals, dates and times \(including elapsed \[h\]:mm\), and General. Colors are ignored, and fractions are shown as decimals.
+FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored, and fractions are shown as decimals.
 
 <details><summary>Example</summary>
 <p>
@@ -272,7 +272,7 @@ Tuesday, December 9, 2025 12:00 PM
 func ParseCell(name string) (col, row int, err error)
 ```
 
-ParseCell parses an A1\-style cell name \(dollar signs allowed\) into 0\-based column and row.
+ParseCell parses an A1\-style cell name (dollar signs allowed) into 0\-based column and row.
 
 <a name="SerialTime"></a>
 ## func SerialTime
@@ -281,7 +281,7 @@ ParseCell parses an A1\-style cell name \(dollar signs allowed\) into 0\-based c
 func SerialTime(serial float64, date1904 bool) time.Time
 ```
 
-SerialTime converts an Excel serial date \(days since 1899\-12\-30, or since 1904\-01\-01 in the 1904 system\) to a time in UTC. Serials before 1900\-03\-01 account for Excel treating 1900 as a leap year.
+SerialTime converts an Excel serial date (days since 1899\-12\-30, or since 1904\-01\-01 in the 1904 system) to a time in UTC. Serials before 1900\-03\-01 account for Excel treating 1900 as a leap year.
 
 <a name="TimeSerial"></a>
 ## func TimeSerial
@@ -290,7 +290,7 @@ SerialTime converts an Excel serial date \(days since 1899\-12\-30, or since 190
 func TimeSerial(t time.Time) float64
 ```
 
-TimeSerial converts a time to an Excel serial date in the 1900 system; the time zone is ignored \(the wall clock time is kept\).
+TimeSerial converts a time to an Excel serial date in the 1900 system; the time zone is ignored (the wall clock time is kept).
 
 <a name="Align"></a>
 ## type Align
@@ -335,7 +335,7 @@ type Cell struct {
 ```
 
 <a name="Cell.Bool"></a>
-### func \(Cell\) Bool
+### func (Cell) Bool
 
 ```go
 func (c Cell) Bool() bool
@@ -344,7 +344,7 @@ func (c Cell) Bool() bool
 Bool returns a boolean cell's value.
 
 <a name="Cell.Float"></a>
-### func \(Cell\) Float
+### func (Cell) Float
 
 ```go
 func (c Cell) Float() (float64, bool)
@@ -353,7 +353,7 @@ func (c Cell) Float() (float64, bool)
 Float returns a number cell's value.
 
 <a name="Cell.IsDate"></a>
-### func \(Cell\) IsDate
+### func (Cell) IsDate
 
 ```go
 func (c Cell) IsDate() bool
@@ -362,7 +362,7 @@ func (c Cell) IsDate() bool
 IsDate reports whether the cell is a number shown as a date or time.
 
 <a name="Cell.Name"></a>
-### func \(Cell\) Name
+### func (Cell) Name
 
 ```go
 func (c Cell) Name() string
@@ -371,7 +371,7 @@ func (c Cell) Name() string
 Name returns the cell's A1\-style name.
 
 <a name="Cell.String"></a>
-### func \(Cell\) String
+### func (Cell) String
 
 ```go
 func (c Cell) String() string
@@ -380,7 +380,7 @@ func (c Cell) String() string
 String returns the cell's value as Excel shows it: numbers and dates through their format, booleans as TRUE or FALSE, text as is.
 
 <a name="Cell.Time"></a>
-### func \(Cell\) Time
+### func (Cell) Time
 
 ```go
 func (c Cell) Time() (time.Time, bool)
@@ -397,7 +397,7 @@ CellType is the kind of value a cell holds.
 type CellType int
 ```
 
-<a name="Empty"></a>Cell types. Dates are numbers with a date format \(Cell.IsDate\).
+<a name="Empty"></a>Cell types. Dates are numbers with a date format (Cell.IsDate).
 
 ```go
 const (
@@ -412,7 +412,7 @@ const (
 <a name="Formula"></a>
 ## type Formula
 
-Formula is a cell formula without the leading "=", such as "SUM\(B2:B10\)". Excel and LibreOffice calculate it when they open the file.
+Formula is a cell formula without the leading "=", such as "SUM(B2:B10)". Excel and LibreOffice calculate it when they open the file.
 
 ```go
 type Formula string
@@ -421,7 +421,7 @@ type Formula string
 <a name="Link"></a>
 ## type Link
 
-Link is a cell showing Text that links to URL \(a web or mailto address\).
+Link is a cell showing Text that links to URL (a web or mailto address).
 
 ```go
 type Link struct {
@@ -465,7 +465,7 @@ func ParseRange(s string) (Range, error)
 ParseRange parses "A1:C3" or a single cell "B2".
 
 <a name="Range.Contains"></a>
-### func \(Range\) Contains
+### func (Range) Contains
 
 ```go
 func (r Range) Contains(col, row int) bool
@@ -474,7 +474,7 @@ func (r Range) Contains(col, row int) bool
 Contains reports whether the range holds the cell.
 
 <a name="Range.String"></a>
-### func \(Range\) String
+### func (Range) String
 
 ```go
 func (r Range) String() string
@@ -495,13 +495,13 @@ type Row struct {
 ```
 
 <a name="Row.Strings"></a>
-### func \(Row\) Strings
+### func (Row) Strings
 
 ```go
 func (r Row) Strings() []string
 ```
 
-Strings returns the row's cells as displayed \(Cell.String\), with empty strings for columns without a cell, from column A to the last cell.
+Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last cell.
 
 <a name="Rows"></a>
 ## type Rows
@@ -526,7 +526,7 @@ type Rows struct {
 ```
 
 <a name="Rows.Close"></a>
-### func \(\*Rows\) Close
+### func (\*Rows) Close
 
 ```go
 func (r *Rows) Close() error
@@ -535,7 +535,7 @@ func (r *Rows) Close() error
 Close stops reading.
 
 <a name="Rows.Err"></a>
-### func \(\*Rows\) Err
+### func (\*Rows) Err
 
 ```go
 func (r *Rows) Err() error
@@ -544,7 +544,7 @@ func (r *Rows) Err() error
 Err returns the error that stopped Next, if any.
 
 <a name="Rows.Merged"></a>
-### func \(\*Rows\) Merged
+### func (\*Rows) Merged
 
 ```go
 func (r *Rows) Merged() []Range
@@ -553,16 +553,16 @@ func (r *Rows) Merged() []Range
 Merged returns the merged cell ranges, which follow the rows in the file: complete once Next has returned false.
 
 <a name="Rows.Next"></a>
-### func \(\*Rows\) Next
+### func (\*Rows) Next
 
 ```go
 func (r *Rows) Next() bool
 ```
 
-Next reads the next row that has cells \(or is listed in the file\); it returns false at the end of the sheet or on error.
+Next reads the next row that has cells (or is listed in the file); it returns false at the end of the sheet or on error.
 
 <a name="Rows.Row"></a>
-### func \(\*Rows\) Row
+### func (\*Rows) Row
 
 ```go
 func (r *Rows) Row() Row
@@ -585,16 +585,16 @@ type Sheet struct {
 ```
 
 <a name="Sheet.ReadAll"></a>
-### func \(\*Sheet\) ReadAll
+### func (\*Sheet) ReadAll
 
 ```go
 func (s *Sheet) ReadAll() ([][]string, error)
 ```
 
-ReadAll reads a whole sheet as displayed \(Cell.String\): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells.
+ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells.
 
 <a name="Sheet.Rows"></a>
-### func \(\*Sheet\) Rows
+### func (\*Sheet) Rows
 
 ```go
 func (s *Sheet) Rows() (*Rows, error)
@@ -667,7 +667,7 @@ type SheetWriter struct {
 ```
 
 <a name="SheetWriter.AutoFilter"></a>
-### func \(\*SheetWriter\) AutoFilter
+### func (\*SheetWriter) AutoFilter
 
 ```go
 func (s *SheetWriter) AutoFilter(r Range)
@@ -676,25 +676,25 @@ func (s *SheetWriter) AutoFilter(r Range)
 AutoFilter adds filter buttons to the range's first row.
 
 <a name="SheetWriter.AutoFit"></a>
-### func \(\*SheetWriter\) AutoFit
+### func (\*SheetWriter) AutoFit
 
 ```go
 func (s *SheetWriter) AutoFit()
 ```
 
-AutoFit sets the width of every column written so far, and not given a width, from its longest text or number \(an estimate: real widths depend on the font\).
+AutoFit sets the width of every column written so far, and not given a width, from its longest text or number (an estimate: real widths depend on the font).
 
 <a name="SheetWriter.FreezePanes"></a>
-### func \(\*SheetWriter\) FreezePanes
+### func (\*SheetWriter) FreezePanes
 
 ```go
 func (s *SheetWriter) FreezePanes(rows, cols int)
 ```
 
-FreezePanes keeps the top rows and left columns in view while scrolling, such as a header row: FreezePanes\(1, 0\).
+FreezePanes keeps the top rows and left columns in view while scrolling, such as a header row: FreezePanes(1, 0).
 
 <a name="SheetWriter.Hide"></a>
-### func \(\*SheetWriter\) Hide
+### func (\*SheetWriter) Hide
 
 ```go
 func (s *SheetWriter) Hide()
@@ -703,7 +703,7 @@ func (s *SheetWriter) Hide()
 Hide hides the sheet in Excel's tabs.
 
 <a name="SheetWriter.Merge"></a>
-### func \(\*SheetWriter\) Merge
+### func (\*SheetWriter) Merge
 
 ```go
 func (s *SheetWriter) Merge(r Range)
@@ -712,7 +712,7 @@ func (s *SheetWriter) Merge(r Range)
 Merge merges a range of cells into one, showing the top\-left cell's value.
 
 <a name="SheetWriter.Name"></a>
-### func \(\*SheetWriter\) Name
+### func (\*SheetWriter) Name
 
 ```go
 func (s *SheetWriter) Name() string
@@ -721,7 +721,7 @@ func (s *SheetWriter) Name() string
 Name returns the sheet's name.
 
 <a name="SheetWriter.NextRow"></a>
-### func \(\*SheetWriter\) NextRow
+### func (\*SheetWriter) NextRow
 
 ```go
 func (s *SheetWriter) NextRow() int
@@ -730,7 +730,7 @@ func (s *SheetWriter) NextRow() int
 NextRow returns the 0\-based index of the row the next WriteRow writes.
 
 <a name="SheetWriter.SetColWidth"></a>
-### func \(\*SheetWriter\) SetColWidth
+### func (\*SheetWriter) SetColWidth
 
 ```go
 func (s *SheetWriter) SetColWidth(col int, width float64)
@@ -739,7 +739,7 @@ func (s *SheetWriter) SetColWidth(col int, width float64)
 SetColWidth sets a column's width, in characters of the default font.
 
 <a name="SheetWriter.SkipRows"></a>
-### func \(\*SheetWriter\) SkipRows
+### func (\*SheetWriter) SkipRows
 
 ```go
 func (s *SheetWriter) SkipRows(n int)
@@ -748,16 +748,16 @@ func (s *SheetWriter) SkipRows(n int)
 SkipRows leaves n rows empty.
 
 <a name="SheetWriter.WriteRow"></a>
-### func \(\*SheetWriter\) WriteRow
+### func (\*SheetWriter) WriteRow
 
 ```go
 func (s *SheetWriter) WriteRow(values ...any) error
 ```
 
-WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil \(an empty cell\), Formula, Link, or Styled to give any of them a style; other types are written as fmt.Sprint text.
+WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, or Styled to give any of them a style; other types are written as fmt.Sprint text.
 
 <a name="SheetWriter.WriteStyledRow"></a>
-### func \(\*SheetWriter\) WriteStyledRow
+### func (\*SheetWriter) WriteStyledRow
 
 ```go
 func (s *SheetWriter) WriteStyledRow(style *Style, values ...any) error
@@ -802,7 +802,7 @@ type Styled struct {
 <a name="Workbook"></a>
 ## type Workbook
 
-Workbook is an open XLSX \(or XLSM\) file.
+Workbook is an open XLSX (or XLSM) file.
 
 ```go
 type Workbook struct {
@@ -834,7 +834,7 @@ func OpenFile(name string, opt *Options) (*Workbook, error)
 OpenFile opens an XLSX file. Close it when done.
 
 <a name="Workbook.Close"></a>
-### func \(\*Workbook\) Close
+### func (\*Workbook) Close
 
 ```go
 func (wb *Workbook) Close() error
@@ -843,7 +843,7 @@ func (wb *Workbook) Close() error
 Close closes the file opened by OpenFile; for Open it does nothing.
 
 <a name="Workbook.Sheet"></a>
-### func \(\*Workbook\) Sheet
+### func (\*Workbook) Sheet
 
 ```go
 func (wb *Workbook) Sheet(name string) *Sheet
@@ -872,7 +872,7 @@ func NewWriter(w io.Writer, opt *WriterOptions) *Writer
 NewWriter returns a Writer that writes a workbook to w.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (w *Writer) Close() error
@@ -881,13 +881,13 @@ func (w *Writer) Close() error
 Close writes the workbook. It does not close the underlying writer.
 
 <a name="Writer.NewSheet"></a>
-### func \(\*Writer\) NewSheet
+### func (\*Writer) NewSheet
 
 ```go
 func (w *Writer) NewSheet(name string) (*SheetWriter, error)
 ```
 
-NewSheet adds a sheet. Names are 1 to 31 characters, cannot contain : \\ / ? \* \[ \] or start or end with an apostrophe, and must be unique \(ignoring case\). After Close it returns ErrClosed.
+NewSheet adds a sheet. Names are 1 to 31 characters, cannot contain : \\ / ? \* [ ] or start or end with an apostrophe, and must be unique (ignoring case). After Close it returns ErrClosed.
 
 <a name="WriterOptions"></a>
 ## type WriterOptions

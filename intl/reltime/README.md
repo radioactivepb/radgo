@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/intl/reltime"
 ```
 
-Package reltime formats relative times for a locale as ECMA\-402 Intl.RelativeTimeFormat does \("in 3 days", "yesterday"\), from CLDR 48.2 dateFields.
+Package reltime formats relative times for a locale as ECMA\-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields.
 
-A locale is available when ICU ships it, as V8 decides for Intl.RelativeTimeFormat \(it takes DateTimeFormat's locales\). Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale \(en\-US in Node with no LANG set\): one CLDR does not know \("zz\-QQ", "und"\) or one ICU does not ship \("jbo", "la"\). A partial match \("fr\-QQ", or "az\-Arab" for "az"\) uses its language's data.
+A locale is available when ICU ships it, as V8 decides for Intl.RelativeTimeFormat (it takes DateTimeFormat's locales). Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale (en\-US in Node with no LANG set): one CLDR does not know ("zz\-QQ", "und") or one ICU does not ship ("jbo", "la"). A partial match ("fr\-QQ", or "az\-Arab" for "az") uses its language's data.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -84,9 +84,9 @@ dans 2 semaines
 ## Index
 
 - [type Formatter](<#Formatter>)
-  - [func New\(tag string, o Options\) \(\*Formatter, error\)](<#New>)
-  - [func \(f \*Formatter\) Format\(value float64, unit string\) \(string, error\)](<#Formatter.Format>)
-  - [func \(f \*Formatter\) FormatToParts\(value float64, unit string\) \(\[\]Part, error\)](<#Formatter.FormatToParts>)
+  - [func New(tag string, o Options) (\*Formatter, error)](<#New>)
+  - [func (f \*Formatter) Format(value float64, unit string) (string, error)](<#Formatter.Format>)
+  - [func (f \*Formatter) FormatToParts(value float64, unit string) ([]Part, error)](<#Formatter.FormatToParts>)
 - [type Options](<#Options>)
 - [type Part](<#Part>)
 
@@ -109,19 +109,19 @@ type Formatter struct {
 func New(tag string, o Options) (*Formatter, error)
 ```
 
-New returns a Formatter for a BCP 47 locale tag. A malformed tag gives the error of locale.Parse \(matching locale.ErrSyntax\); an unknown Style or Numeric is an error too.
+New returns a Formatter for a BCP 47 locale tag. A malformed tag gives the error of locale.Parse (matching locale.ErrSyntax); an unknown Style or Numeric is an error too.
 
 <a name="Formatter.Format"></a>
-### func \(\*Formatter\) Format
+### func (\*Formatter) Format
 
 ```go
 func (f *Formatter) Format(value float64, unit string) (string, error)
 ```
 
-Format formats value units from now: Format\(\-1, "day"\) is "1 day ago", or "yesterday" with Numeric "auto". unit is year, quarter, month, week, day, hour, minute or second, singular or plural. An unknown unit, or a NaN or infinite value, gives "" and an error.
+Format formats value units from now: Format(\-1, "day") is "1 day ago", or "yesterday" with Numeric "auto". unit is year, quarter, month, week, day, hour, minute or second, singular or plural. An unknown unit, or a NaN or infinite value, gives "" and an error.
 
 <a name="Formatter.FormatToParts"></a>
-### func \(\*Formatter\) FormatToParts
+### func (\*Formatter) FormatToParts
 
 ```go
 func (f *Formatter) FormatToParts(value float64, unit string) ([]Part, error)
@@ -188,7 +188,7 @@ type Options struct {
 <a name="Part"></a>
 ## type Part
 
-Part is one piece of output: Type is "literal" or a number part type \("integer", "group", "decimal", "fraction", ...\), and Unit is set \(to the singular unit\) on number parts.
+Part is one piece of output: Type is "literal" or a number part type ("integer", "group", "decimal", "fraction", ...), and Unit is set (to the singular unit) on number parts.
 
 ```go
 type Part struct{ Type, Value, Unit string }

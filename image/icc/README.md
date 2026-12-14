@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/image/icc"
 ```
 
-Package icc reads ICC colour profiles \(versions 2 and 4\) and converts colours between them.
+Package icc reads ICC colour profiles (versions 2 and 4) and converts colours between them.
 
-Profile reading, pipeline construction, rendering intents, black point detection and black point compensation are a port of LittleCMS 2 \(Copyright \(c\) 1998\-2024 Marti Maria Saguer, MIT licence\), so conversions agree with LittleCMS, the colour engine used by GIMP, Firefox's fallback paths, Pillow and most Linux software.
+Profile reading, pipeline construction, rendering intents, black point detection and black point compensation are a port of LittleCMS 2 (Copyright (c) 1998\-2024 Marti Maria Saguer, MIT licence), so conversions agree with LittleCMS, the colour engine used by GIMP, Firefox's fallback paths, Pillow and most Linux software.
 
-Matrix/TRC, LUT\-based \(lut8, lut16, lutAtoB, lutBtoA\) and floating\-point \(DToBx/BToDx multi\-processing element\) profiles of any device colour space are supported, with XYZ or Lab connection spaces. Named\-colour and ICC v5 profiles are not.
+Matrix/TRC, LUT\-based (lut8, lut16, lutAtoB, lutBtoA) and floating\-point (DToBx/BToDx multi\-processing element) profiles of any device colour space are supported, with XYZ or Lab connection spaces. Named\-colour and ICC v5 profiles are not.
 
 ### Quick start
 
@@ -27,7 +27,7 @@ if err != nil {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -76,27 +76,27 @@ sP3 [255 0 0 0 130 0]
 ## Index
 
 - [Variables](<#variables>)
-- [func Channels\(s Signature\) int](<#Channels>)
-- [func ToSRGB\(img image.Image, profile \[\]byte\) \(image.Image, error\)](<#ToSRGB>)
+- [func Channels(s Signature) int](<#Channels>)
+- [func ToSRGB(img image.Image, profile []byte) (image.Image, error)](<#ToSRGB>)
 - [type Flags](<#Flags>)
 - [type Intent](<#Intent>)
-  - [func \(i Intent\) String\(\) string](<#Intent.String>)
+  - [func (i Intent) String() string](<#Intent.String>)
 - [type Profile](<#Profile>)
-  - [func Parse\(b \[\]byte\) \(\*Profile, error\)](<#Parse>)
-  - [func SRGB\(\) \*Profile](<#SRGB>)
-  - [func \(p \*Profile\) IsMatrixShaper\(\) bool](<#Profile.IsMatrixShaper>)
+  - [func Parse(b []byte) (\*Profile, error)](<#Parse>)
+  - [func SRGB() \*Profile](<#SRGB>)
+  - [func (p \*Profile) IsMatrixShaper() bool](<#Profile.IsMatrixShaper>)
 - [type Signature](<#Signature>)
-  - [func \(s Signature\) String\(\) string](<#Signature.String>)
+  - [func (s Signature) String() string](<#Signature.String>)
 - [type Transform](<#Transform>)
-  - [func NewTransform\(src, dst \*Profile, intent Intent, flags Flags\) \(\*Transform, error\)](<#NewTransform>)
-  - [func \(t \*Transform\) Bytes\(dst, src \[\]byte\) int](<#Transform.Bytes>)
-  - [func \(t \*Transform\) DstChannels\(\) int](<#Transform.DstChannels>)
-  - [func \(t \*Transform\) DstSpace\(\) Signature](<#Transform.DstSpace>)
-  - [func \(t \*Transform\) Float\(dst, src \[\]float64\) int](<#Transform.Float>)
-  - [func \(t \*Transform\) Image\(img image.Image\) \(image.Image, error\)](<#Transform.Image>)
-  - [func \(t \*Transform\) SrcChannels\(\) int](<#Transform.SrcChannels>)
-  - [func \(t \*Transform\) SrcSpace\(\) Signature](<#Transform.SrcSpace>)
-  - [func \(t \*Transform\) Words\(dst, src \[\]uint16\) int](<#Transform.Words>)
+  - [func NewTransform(src, dst \*Profile, intent Intent, flags Flags) (\*Transform, error)](<#NewTransform>)
+  - [func (t \*Transform) Bytes(dst, src []byte) int](<#Transform.Bytes>)
+  - [func (t \*Transform) DstChannels() int](<#Transform.DstChannels>)
+  - [func (t \*Transform) DstSpace() Signature](<#Transform.DstSpace>)
+  - [func (t \*Transform) Float(dst, src []float64) int](<#Transform.Float>)
+  - [func (t \*Transform) Image(img image.Image) (image.Image, error)](<#Transform.Image>)
+  - [func (t \*Transform) SrcChannels() int](<#Transform.SrcChannels>)
+  - [func (t \*Transform) SrcSpace() Signature](<#Transform.SrcSpace>)
+  - [func (t \*Transform) Words(dst, src []uint16) int](<#Transform.Words>)
 
 
 ## Variables
@@ -197,7 +197,7 @@ const (
 ```
 
 <a name="Intent.String"></a>
-### func \(Intent\) String
+### func (Intent) String
 
 ```go
 func (i Intent) String() string
@@ -287,13 +287,13 @@ func SRGB() *Profile
 SRGB returns the built\-in sRGB profile, identical to LittleCMS's cmsCreate\_sRGBProfile.
 
 <a name="Profile.IsMatrixShaper"></a>
-### func \(\*Profile\) IsMatrixShaper
+### func (\*Profile) IsMatrixShaper
 
 ```go
 func (p *Profile) IsMatrixShaper() bool
 ```
 
-IsMatrixShaper reports whether the profile has a matrix/TRC \(or gray TRC\) model, which LittleCMS uses when no LUT applies.
+IsMatrixShaper reports whether the profile has a matrix/TRC (or gray TRC) model, which LittleCMS uses when no LUT applies.
 
 <a name="Signature"></a>
 ## type Signature
@@ -305,7 +305,7 @@ type Signature uint32
 ```
 
 <a name="Signature.String"></a>
-### func \(Signature\) String
+### func (Signature) String
 
 ```go
 func (s Signature) String() string
@@ -334,16 +334,16 @@ func NewTransform(src, dst *Profile, intent Intent, flags Flags) (*Transform, er
 NewTransform links src to dst with the given rendering intent. When a profile lacks a table for the intent, LittleCMS's fallbacks apply: the perceptual table, then the matrix/TRC model.
 
 <a name="Transform.Bytes"></a>
-### func \(\*Transform\) Bytes
+### func (\*Transform) Bytes
 
 ```go
 func (t *Transform) Bytes(dst, src []byte) int
 ```
 
-Bytes converts interleaved 8\-bit pixels from src to dst \(SrcChannels and DstChannels bytes per pixel; Lab is LittleCMS's 8\-bit v4 encoding with L\* scaled to 0..255 and a\*, b\* offset by 128\). Results are within one level of the exact conversion. It returns the number of pixels converted.
+Bytes converts interleaved 8\-bit pixels from src to dst (SrcChannels and DstChannels bytes per pixel; Lab is LittleCMS's 8\-bit v4 encoding with L\* scaled to 0..255 and a\*, b\* offset by 128). Results are within one level of the exact conversion. It returns the number of pixels converted.
 
 <a name="Transform.DstChannels"></a>
-### func \(\*Transform\) DstChannels
+### func (\*Transform) DstChannels
 
 ```go
 func (t *Transform) DstChannels() int
@@ -352,7 +352,7 @@ func (t *Transform) DstChannels() int
 DstChannels returns the number of channels of a destination pixel.
 
 <a name="Transform.DstSpace"></a>
-### func \(\*Transform\) DstSpace
+### func (\*Transform) DstSpace
 
 ```go
 func (t *Transform) DstSpace() Signature
@@ -361,16 +361,16 @@ func (t *Transform) DstSpace() Signature
 DstSpace returns the colour space the transform converts to.
 
 <a name="Transform.Float"></a>
-### func \(\*Transform\) Float
+### func (\*Transform) Float
 
 ```go
 func (t *Transform) Float(dst, src []float64) int
 ```
 
-Float converts interleaved pixels from src to dst, which hold SrcChannels and DstChannels values per pixel. Device values are 0..1 \(CMYK included, unlike LittleCMS's 0..100\), Lab is L\* 0..100 with a\* and b\* around 0, and XYZ is relative to a D50 white of Y = 1. Results are not clipped. It returns the number of pixels converted.
+Float converts interleaved pixels from src to dst, which hold SrcChannels and DstChannels values per pixel. Device values are 0..1 (CMYK included, unlike LittleCMS's 0..100), Lab is L\* 0..100 with a\* and b\* around 0, and XYZ is relative to a D50 white of Y = 1. Results are not clipped. It returns the number of pixels converted.
 
 <a name="Transform.Image"></a>
-### func \(\*Transform\) Image
+### func (\*Transform) Image
 
 ```go
 func (t *Transform) Image(img image.Image) (image.Image, error)
@@ -379,13 +379,13 @@ func (t *Transform) Image(img image.Image) (image.Image, error)
 Image converts img from the transform's source space and returns a new image:
 
 - an RGB source accepts any image; \*image.Paletted keeps its pixels and gets a converted palette, and 16\-bit images stay 16\-bit;
-- a GRAY source accepts \*image.Gray, \*image.Gray16, and other images through their luminance \(grey\+alpha PNGs decode to \*image.NRGBA\);
+- a GRAY source accepts \*image.Gray, \*image.Gray16, and other images through their luminance (grey\+alpha PNGs decode to \*image.NRGBA);
 - a CMYK source accepts \*image.CMYK.
 
-An RGB destination gives \*image.NRGBA or \*image.NRGBA64 \(alpha is kept\), GRAY gives \*image.Gray or \*image.Gray16 \(or \*image.NRGBA when the source has alpha\), CMYK gives \*image.CMYK.
+An RGB destination gives \*image.NRGBA or \*image.NRGBA64 (alpha is kept), GRAY gives \*image.Gray or \*image.Gray16 (or \*image.NRGBA when the source has alpha), CMYK gives \*image.CMYK.
 
 <a name="Transform.SrcChannels"></a>
-### func \(\*Transform\) SrcChannels
+### func (\*Transform) SrcChannels
 
 ```go
 func (t *Transform) SrcChannels() int
@@ -394,7 +394,7 @@ func (t *Transform) SrcChannels() int
 SrcChannels returns the number of channels of a source pixel.
 
 <a name="Transform.SrcSpace"></a>
-### func \(\*Transform\) SrcSpace
+### func (\*Transform) SrcSpace
 
 ```go
 func (t *Transform) SrcSpace() Signature
@@ -403,7 +403,7 @@ func (t *Transform) SrcSpace() Signature
 SrcSpace returns the colour space the transform converts from.
 
 <a name="Transform.Words"></a>
-### func \(\*Transform\) Words
+### func (\*Transform) Words
 
 ```go
 func (t *Transform) Words(dst, src []uint16) int

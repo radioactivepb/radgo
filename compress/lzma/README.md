@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/compress/lzma"
 ```
 
-Package lzma implements LZMA and LZMA2, the compression methods of the xz and 7z formats: raw streams, the legacy .lzma \("LZMA\_Alone"\) file format, and LZMA2 chunk streams. compress/xz wraps LZMA2 in the .xz container.
+Package lzma implements LZMA and LZMA2, the compression methods of the xz and 7z formats: raw streams, the legacy .lzma ("LZMA\_Alone") file format, and LZMA2 chunk streams. compress/xz wraps LZMA2 in the .xz container.
 
 The decoder's dictionary grows with the output, up to the dictionary size the stream declares, so a header that claims a huge dictionary costs nothing until that much data has been produced.
 
@@ -22,12 +22,12 @@ io.Copy(dst, r)
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-NewWriter and NewReader use the .lzma \("LZMA alone"\) format, with its 13\-byte header.
+NewWriter and NewReader use the .lzma ("LZMA alone") format, with its 13\-byte header.
 
 ```go
 package main
@@ -71,23 +71,23 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func DictSize2\(b byte\) \(uint32, error\)](<#DictSize2>)
-- [func DictSize2Byte\(d uint32\) byte](<#DictSize2Byte>)
+- [func DictSize2(b byte) (uint32, error)](<#DictSize2>)
+- [func DictSize2Byte(d uint32) byte](<#DictSize2Byte>)
 - [type Props](<#Props>)
 - [type Reader](<#Reader>)
-  - [func NewRawReader\(r io.Reader, p Props, size int64\) \(\*Reader, error\)](<#NewRawReader>)
-  - [func NewReader\(r io.Reader\) \(\*Reader, error\)](<#NewReader>)
-  - [func NewReader2\(r io.Reader, dictSize uint32\) \*Reader](<#NewReader2>)
-  - [func \(z \*Reader\) Close\(\) error](<#Reader.Close>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
-  - [func \(z \*Reader\) WriteTo\(dst io.Writer\) \(int64, error\)](<#Reader.WriteTo>)
+  - [func NewRawReader(r io.Reader, p Props, size int64) (\*Reader, error)](<#NewRawReader>)
+  - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
+  - [func NewReader2(r io.Reader, dictSize uint32) \*Reader](<#NewReader2>)
+  - [func (z \*Reader) Close() error](<#Reader.Close>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (z \*Reader) WriteTo(dst io.Writer) (int64, error)](<#Reader.WriteTo>)
 - [type Writer](<#Writer>)
-  - [func NewRawWriter\(w io.Writer, opt \*WriterOptions, eos bool\) \(\*Writer, error\)](<#NewRawWriter>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func NewWriter2\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter2>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Props\(\) Props](<#Writer.Props>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewRawWriter(w io.Writer, opt \*WriterOptions, eos bool) (\*Writer, error)](<#NewRawWriter>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func NewWriter2(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter2>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Props() Props](<#Writer.Props>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -159,7 +159,7 @@ NewRawReader returns a reader for a raw LZMA stream, as stored in 7z archives an
 func NewReader(r io.Reader) (*Reader, error)
 ```
 
-NewReader returns a reader for the legacy .lzma file format: a 13\-byte header \(properties, dictionary size, uncompressed size or \-1\) followed by an LZMA stream. Streams of unknown size must end with an end marker.
+NewReader returns a reader for the legacy .lzma file format: a 13\-byte header (properties, dictionary size, uncompressed size or \-1) followed by an LZMA stream. Streams of unknown size must end with an end marker.
 
 <details><summary>Example (Truncated)</summary>
 <p>
@@ -212,10 +212,10 @@ true
 func NewReader2(r io.Reader, dictSize uint32) *Reader
 ```
 
-NewReader2 returns a reader for an LZMA2 stream with the given dictionary size \(from the xz or 7z container\).
+NewReader2 returns a reader for an LZMA2 stream with the given dictionary size (from the xz or 7z container).
 
 <a name="Reader.Close"></a>
-### func \(\*Reader\) Close
+### func (\*Reader) Close
 
 ```go
 func (z *Reader) Close() error
@@ -224,7 +224,7 @@ func (z *Reader) Close() error
 Close implements io.Closer; it releases nothing and returns any error other than io.EOF.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
@@ -233,7 +233,7 @@ func (z *Reader) Read(p []byte) (int, error)
 Read implements io.Reader.
 
 <a name="Reader.WriteTo"></a>
-### func \(\*Reader\) WriteTo
+### func (\*Reader) WriteTo
 
 ```go
 func (z *Reader) WriteTo(dst io.Writer) (int64, error)
@@ -280,7 +280,7 @@ func NewWriter2(w io.Writer, opt *WriterOptions) (*Writer, error)
 NewWriter2 returns a Writer for a raw LZMA2 stream, as used inside xz and 7z. DictSize2Byte gives the matching one\-byte dictionary property.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -289,7 +289,7 @@ func (z *Writer) Close() error
 Close finishes the stream. It does not close the underlying writer.
 
 <a name="Writer.Props"></a>
-### func \(\*Writer\) Props
+### func (\*Writer) Props
 
 ```go
 func (z *Writer) Props() Props
@@ -298,7 +298,7 @@ func (z *Writer) Props() Props
 Props returns the encoder's properties.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)

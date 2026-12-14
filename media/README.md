@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/media"
 ```
 
-Package media holds the types shared by the container packages \(media/mp4, media/matroska, media/ogg\) and the codecs: tracks, packets and the codec names that tie a track to its decoder.
+Package media holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder.
 
-A demuxer returns Packets in file order; Packet.Track matches Track.ID. Timestamps are in the track's time base \(Track.Timescale ticks per second\), so seconds are PTS / Timescale.
+A demuxer returns Packets in file order; Packet.Track matches Track.ID. Timestamps are in the track's time base (Track.Timescale ticks per second), so seconds are PTS / Timescale.
 
 ### Quick start
 
@@ -20,12 +20,12 @@ fmt.Println(media.ToDuration(pts, timescale))     // 2s
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Timestamps are kept in each track's time base \(Track.Timescale ticks per second\), as containers store them; convert at the edges.
+Timestamps are kept in each track's time base (Track.Timescale ticks per second), as containers store them; convert at the edges.
 
 ```go
 package main
@@ -59,12 +59,12 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func FromDuration\(d time.Duration, timescale int64\) int64](<#FromDuration>)
-- [func ToDuration\(ticks, timescale int64\) time.Duration](<#ToDuration>)
+- [func FromDuration(d time.Duration, timescale int64) int64](<#FromDuration>)
+- [func ToDuration(ticks, timescale int64) time.Duration](<#ToDuration>)
 - [type ColorInfo](<#ColorInfo>)
 - [type Demuxer](<#Demuxer>)
 - [type Kind](<#Kind>)
-  - [func \(k Kind\) String\(\) string](<#Kind.String>)
+  - [func (k Kind) String() string](<#Kind.String>)
 - [type Muxer](<#Muxer>)
 - [type PCMFormat](<#PCMFormat>)
 - [type Packet](<#Packet>)
@@ -74,7 +74,7 @@ func main() {
 
 ## Constants
 
-<a name="CodecOpus"></a>Codec names. Containers map their own identifiers \(MP4 sample entry types, Matroska CodecIDs, Ogg header magic\) to these.
+<a name="CodecOpus"></a>Codec names. Containers map their own identifiers (MP4 sample entry types, Matroska CodecIDs, Ogg header magic) to these.
 
 ```go
 const (
@@ -97,7 +97,7 @@ const (
 
 ## Variables
 
-<a name="ErrTooLarge"></a>ErrTooLarge is matched \(through errors.Is\) by every container reader's limit error: matroska.ErrTooLarge, mp4.ErrTooLarge and ogg.ErrTooLarge wrap it, so one check covers any Demuxer. The containers' NewReaderOptions set the limits.
+<a name="ErrTooLarge"></a>ErrTooLarge is matched (through errors.Is) by every container reader's limit error: matroska.ErrTooLarge, mp4.ErrTooLarge and ogg.ErrTooLarge wrap it, so one check covers any Demuxer. The containers' NewReaderOptions set the limits.
 
 ```go
 var ErrTooLarge = errors.New("media: too large")
@@ -130,7 +130,7 @@ ToDuration converts ticks in the given time base to a time.Duration, without ove
 <a name="ColorInfo"></a>
 ## type ColorInfo
 
-ColorInfo is the colour description stored by the container \(MP4 colr nclx, Matroska Colour\), using the ITU\-T H.273 code points. Zero values mean unspecified. Readers report the code points a file stores, so a stored 2 \(H.273 "unspecified"\) is also unspecified; decoders such as video/av1 report it as 0 so a frame's colour equals that of a track with no colour description.
+ColorInfo is the colour description stored by the container (MP4 colr nclx, Matroska Colour), using the ITU\-T H.273 code points. Zero values mean unspecified. Readers report the code points a file stores, so a stored 2 (H.273 "unspecified") is also unspecified; decoders such as video/av1 report it as 0 so a frame's colour equals that of a track with no colour description.
 
 ```go
 type ColorInfo struct {
@@ -175,7 +175,7 @@ const (
 ```
 
 <a name="Kind.String"></a>
-### func \(Kind\) String
+### func (Kind) String
 
 ```go
 func (k Kind) String() string
@@ -248,7 +248,7 @@ type PCMFormat struct {
 <a name="Packet"></a>
 ## type Packet
 
-Packet is one coded frame \(or a group of them, for codecs that pack several frames per packet such as Opus\).
+Packet is one coded frame (or a group of them, for codecs that pack several frames per packet such as Opus).
 
 ```go
 type Packet struct {
@@ -268,7 +268,7 @@ type Packet struct {
 <a name="Seeker"></a>
 ## type Seeker
 
-Seeker is implemented by demuxers that can seek. Seek moves to the last key frame at or before t on the given track \(or the first video track, or the first track, when track is 0\) so the next ReadPacket starts there.
+Seeker is implemented by demuxers that can seek. Seek moves to the last key frame at or before t on the given track (or the first video track, or the first track, when track is 0) so the next ReadPacket starts there.
 
 ```go
 type Seeker interface {

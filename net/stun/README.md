@@ -6,79 +6,79 @@
 import "git.radon.win/radon/radlib-go/net/stun"
 ```
 
-Package stun encodes and decodes STUN messages \(RFC 8489\) and provides a small Binding client. It covers the attributes ICE \(RFC 8445\) and TURN \(RFC 8656\) need: XOR\-MAPPED\-ADDRESS, USERNAME, MESSAGE\-INTEGRITY and MESSAGE\-INTEGRITY\-SHA256, FINGERPRINT, ERROR\-CODE, REALM, NONCE, PRIORITY, USE\-CANDIDATE, ICE\-CONTROLLED/CONTROLLING and the TURN attributes.
+Package stun encodes and decodes STUN messages (RFC 8489) and provides a small Binding client. It covers the attributes ICE (RFC 8445) and TURN (RFC 8656) need: XOR\-MAPPED\-ADDRESS, USERNAME, MESSAGE\-INTEGRITY and MESSAGE\-INTEGRITY\-SHA256, FINGERPRINT, ERROR\-CODE, REALM, NONCE, PRIORITY, USE\-CANDIDATE, ICE\-CONTROLLED/CONTROLLING and the TURN attributes.
 
 Messages are built with a Builder and parsed with Parse. Parsed messages keep a reference to their input; Clone copies it.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Checked against the RFC 5769 vectors.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Checked against the RFC 5769 vectors.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Discover\(ctx context.Context, server string\) \(netip.AddrPort, error\)](<#Discover>)
-- [func IsMessage\(b \[\]byte\) bool](<#IsMessage>)
-- [func LongTermKey\(username, realm, password string\) \[\]byte](<#LongTermKey>)
-- [func LongTermKeySHA256\(username, realm, password string\) \[\]byte](<#LongTermKeySHA256>)
-- [func MessageLength\(b \[\]byte\) \(int, bool\)](<#MessageLength>)
-- [func NewTransactionID\(\) \(id \[12\]byte\)](<#NewTransactionID>)
-- [func Serve\(conn net.PacketConn\) error](<#Serve>)
+- [func Discover(ctx context.Context, server string) (netip.AddrPort, error)](<#Discover>)
+- [func IsMessage(b []byte) bool](<#IsMessage>)
+- [func LongTermKey(username, realm, password string) []byte](<#LongTermKey>)
+- [func LongTermKeySHA256(username, realm, password string) []byte](<#LongTermKeySHA256>)
+- [func MessageLength(b []byte) (int, bool)](<#MessageLength>)
+- [func NewTransactionID() (id [12]byte)](<#NewTransactionID>)
+- [func Serve(conn net.PacketConn) error](<#Serve>)
 - [type AttrType](<#AttrType>)
-  - [func \(t AttrType\) Required\(\) bool](<#AttrType.Required>)
+  - [func (t AttrType) Required() bool](<#AttrType.Required>)
 - [type Attribute](<#Attribute>)
 - [type Builder](<#Builder>)
-  - [func New\(t Type, tid \[12\]byte\) \*Builder](<#New>)
-  - [func NewRequest\(m Method\) \*Builder](<#NewRequest>)
-  - [func NewResponse\(req \*Message, c Class\) \*Builder](<#NewResponse>)
-  - [func \(b \*Builder\) Add\(t AttrType, v \[\]byte\) \*Builder](<#Builder.Add>)
-  - [func \(b \*Builder\) AddAddress\(t AttrType, a netip.AddrPort\) \*Builder](<#Builder.AddAddress>)
-  - [func \(b \*Builder\) AddChannelNumber\(n uint16\) \*Builder](<#Builder.AddChannelNumber>)
-  - [func \(b \*Builder\) AddError\(code int, reason string\) \*Builder](<#Builder.AddError>)
-  - [func \(b \*Builder\) AddFingerprint\(\) \*Builder](<#Builder.AddFingerprint>)
-  - [func \(b \*Builder\) AddFlag\(t AttrType\) \*Builder](<#Builder.AddFlag>)
-  - [func \(b \*Builder\) AddIntegrity\(key \[\]byte\) \*Builder](<#Builder.AddIntegrity>)
-  - [func \(b \*Builder\) AddIntegritySHA256\(key \[\]byte\) \*Builder](<#Builder.AddIntegritySHA256>)
-  - [func \(b \*Builder\) AddRequestedTransport\(proto byte\) \*Builder](<#Builder.AddRequestedTransport>)
-  - [func \(b \*Builder\) AddString\(t AttrType, s string\) \*Builder](<#Builder.AddString>)
-  - [func \(b \*Builder\) AddUint32\(t AttrType, v uint32\) \*Builder](<#Builder.AddUint32>)
-  - [func \(b \*Builder\) AddUint64\(t AttrType, v uint64\) \*Builder](<#Builder.AddUint64>)
-  - [func \(b \*Builder\) AddXORAddress\(t AttrType, a netip.AddrPort\) \*Builder](<#Builder.AddXORAddress>)
-  - [func \(b \*Builder\) Bytes\(\) \[\]byte](<#Builder.Bytes>)
-  - [func \(b \*Builder\) Message\(\) \*Message](<#Builder.Message>)
+  - [func New(t Type, tid [12]byte) \*Builder](<#New>)
+  - [func NewRequest(m Method) \*Builder](<#NewRequest>)
+  - [func NewResponse(req \*Message, c Class) \*Builder](<#NewResponse>)
+  - [func (b \*Builder) Add(t AttrType, v []byte) \*Builder](<#Builder.Add>)
+  - [func (b \*Builder) AddAddress(t AttrType, a netip.AddrPort) \*Builder](<#Builder.AddAddress>)
+  - [func (b \*Builder) AddChannelNumber(n uint16) \*Builder](<#Builder.AddChannelNumber>)
+  - [func (b \*Builder) AddError(code int, reason string) \*Builder](<#Builder.AddError>)
+  - [func (b \*Builder) AddFingerprint() \*Builder](<#Builder.AddFingerprint>)
+  - [func (b \*Builder) AddFlag(t AttrType) \*Builder](<#Builder.AddFlag>)
+  - [func (b \*Builder) AddIntegrity(key []byte) \*Builder](<#Builder.AddIntegrity>)
+  - [func (b \*Builder) AddIntegritySHA256(key []byte) \*Builder](<#Builder.AddIntegritySHA256>)
+  - [func (b \*Builder) AddRequestedTransport(proto byte) \*Builder](<#Builder.AddRequestedTransport>)
+  - [func (b \*Builder) AddString(t AttrType, s string) \*Builder](<#Builder.AddString>)
+  - [func (b \*Builder) AddUint32(t AttrType, v uint32) \*Builder](<#Builder.AddUint32>)
+  - [func (b \*Builder) AddUint64(t AttrType, v uint64) \*Builder](<#Builder.AddUint64>)
+  - [func (b \*Builder) AddXORAddress(t AttrType, a netip.AddrPort) \*Builder](<#Builder.AddXORAddress>)
+  - [func (b \*Builder) Bytes() []byte](<#Builder.Bytes>)
+  - [func (b \*Builder) Message() \*Message](<#Builder.Message>)
 - [type Class](<#Class>)
-  - [func \(c Class\) String\(\) string](<#Class.String>)
+  - [func (c Class) String() string](<#Class.String>)
 - [type Client](<#Client>)
-  - [func NewClient\(conn net.PacketConn\) \*Client](<#NewClient>)
-  - [func \(c \*Client\) Bind\(ctx context.Context, server net.Addr\) \(netip.AddrPort, error\)](<#Client.Bind>)
-  - [func \(c \*Client\) Close\(\) error](<#Client.Close>)
-  - [func \(c \*Client\) Do\(ctx context.Context, server net.Addr, req \[\]byte\) \(\*Message, error\)](<#Client.Do>)
-  - [func \(c \*Client\) Transactor\(\) \*Transactor](<#Client.Transactor>)
+  - [func NewClient(conn net.PacketConn) \*Client](<#NewClient>)
+  - [func (c \*Client) Bind(ctx context.Context, server net.Addr) (netip.AddrPort, error)](<#Client.Bind>)
+  - [func (c \*Client) Close() error](<#Client.Close>)
+  - [func (c \*Client) Do(ctx context.Context, server net.Addr, req []byte) (\*Message, error)](<#Client.Do>)
+  - [func (c \*Client) Transactor() \*Transactor](<#Client.Transactor>)
 - [type ErrorCode](<#ErrorCode>)
-  - [func \(e \*ErrorCode\) Error\(\) string](<#ErrorCode.Error>)
+  - [func (e \*ErrorCode) Error() string](<#ErrorCode.Error>)
 - [type Message](<#Message>)
-  - [func Parse\(b \[\]byte\) \(\*Message, error\)](<#Parse>)
-  - [func \(m \*Message\) Address\(t AttrType\) \(netip.AddrPort, error\)](<#Message.Address>)
-  - [func \(m \*Message\) CheckFingerprint\(\) error](<#Message.CheckFingerprint>)
-  - [func \(m \*Message\) CheckIntegrity\(key \[\]byte\) error](<#Message.CheckIntegrity>)
-  - [func \(m \*Message\) Clone\(\) \*Message](<#Message.Clone>)
-  - [func \(m \*Message\) Covered\(\) \[\]Attribute](<#Message.Covered>)
-  - [func \(m \*Message\) Error\(\) \(\*ErrorCode, error\)](<#Message.Error>)
-  - [func \(m \*Message\) Get\(t AttrType\) \(\[\]byte, bool\)](<#Message.Get>)
-  - [func \(m \*Message\) Has\(t AttrType\) bool](<#Message.Has>)
-  - [func \(m \*Message\) MappedAddress\(\) \(netip.AddrPort, error\)](<#Message.MappedAddress>)
-  - [func \(m \*Message\) String\(t AttrType\) \(string, bool\)](<#Message.String>)
-  - [func \(m \*Message\) Uint32\(t AttrType\) \(uint32, error\)](<#Message.Uint32>)
-  - [func \(m \*Message\) Uint64\(t AttrType\) \(uint64, error\)](<#Message.Uint64>)
-  - [func \(m \*Message\) XORAddress\(t AttrType\) \(netip.AddrPort, error\)](<#Message.XORAddress>)
+  - [func Parse(b []byte) (\*Message, error)](<#Parse>)
+  - [func (m \*Message) Address(t AttrType) (netip.AddrPort, error)](<#Message.Address>)
+  - [func (m \*Message) CheckFingerprint() error](<#Message.CheckFingerprint>)
+  - [func (m \*Message) CheckIntegrity(key []byte) error](<#Message.CheckIntegrity>)
+  - [func (m \*Message) Clone() \*Message](<#Message.Clone>)
+  - [func (m \*Message) Covered() []Attribute](<#Message.Covered>)
+  - [func (m \*Message) Error() (\*ErrorCode, error)](<#Message.Error>)
+  - [func (m \*Message) Get(t AttrType) ([]byte, bool)](<#Message.Get>)
+  - [func (m \*Message) Has(t AttrType) bool](<#Message.Has>)
+  - [func (m \*Message) MappedAddress() (netip.AddrPort, error)](<#Message.MappedAddress>)
+  - [func (m \*Message) String(t AttrType) (string, bool)](<#Message.String>)
+  - [func (m \*Message) Uint32(t AttrType) (uint32, error)](<#Message.Uint32>)
+  - [func (m \*Message) Uint64(t AttrType) (uint64, error)](<#Message.Uint64>)
+  - [func (m \*Message) XORAddress(t AttrType) (netip.AddrPort, error)](<#Message.XORAddress>)
 - [type Method](<#Method>)
-  - [func \(m Method\) String\(\) string](<#Method.String>)
+  - [func (m Method) String() string](<#Method.String>)
 - [type Transactor](<#Transactor>)
-  - [func \(t \*Transactor\) Deliver\(m \*Message\) bool](<#Transactor.Deliver>)
-  - [func \(t \*Transactor\) Do\(ctx context.Context, req \[\]byte, send func\(\[\]byte\) error\) \(\*Message, error\)](<#Transactor.Do>)
+  - [func (t \*Transactor) Deliver(m \*Message) bool](<#Transactor.Deliver>)
+  - [func (t \*Transactor) Do(ctx context.Context, req []byte, send func([]byte) error) (\*Message, error)](<#Transactor.Do>)
 - [type Type](<#Type>)
-  - [func \(t Type\) String\(\) string](<#Type.String>)
+  - [func (t Type) String() string](<#Type.String>)
 
 
 ## Constants
@@ -156,7 +156,7 @@ var ErrTimeout = errors.New("stun: transaction timed out")
 func Discover(ctx context.Context, server string) (netip.AddrPort, error)
 ```
 
-Discover opens a UDP socket, asks server \(host:port\) for the mapped address and closes the socket. It is a convenience for diagnostics; ICE uses the socket it gathers on.
+Discover opens a UDP socket, asks server (host:port) for the mapped address and closes the socket. It is a convenience for diagnostics; ICE uses the socket it gathers on.
 
 <details><summary>Example</summary>
 <p>
@@ -196,7 +196,7 @@ func main() {
 func IsMessage(b []byte) bool
 ```
 
-IsMessage reports whether b looks like a STUN message: it has at least a header, the first two bits are zero, the magic cookie is present, and the length field is a multiple of 4 and fits in b \(extra bytes after the message are allowed\).
+IsMessage reports whether b looks like a STUN message: it has at least a header, the first two bits are zero, the magic cookie is present, and the length field is a multiple of 4 and fits in b (extra bytes after the message are allowed).
 
 <a name="LongTermKey"></a>
 ## func LongTermKey
@@ -205,7 +205,7 @@ IsMessage reports whether b looks like a STUN message: it has at least a header,
 func LongTermKey(username, realm, password string) []byte
 ```
 
-LongTermKey returns the long\-term credential key MD5\(username ":" realm ":" password\) of RFC 8489 section 9.2.2. The inputs should already be processed with the OpaqueString profile \(RFC 8265\); for ASCII credentials this is the identity.
+LongTermKey returns the long\-term credential key MD5(username ":" realm ":" password) of RFC 8489 section 9.2.2. The inputs should already be processed with the OpaqueString profile (RFC 8265); for ASCII credentials this is the identity.
 
 <a name="LongTermKeySHA256"></a>
 ## func LongTermKeySHA256
@@ -223,7 +223,7 @@ LongTermKeySHA256 is the SHA\-256 long\-term key used with PASSWORD\-ALGORITHM S
 func MessageLength(b []byte) (int, bool)
 ```
 
-MessageLength returns the total length of the STUN message at the start of b \(header included\), for framing over streams. It needs 4 bytes.
+MessageLength returns the total length of the STUN message at the start of b (header included), for framing over streams. It needs 4 bytes.
 
 <a name="NewTransactionID"></a>
 ## func NewTransactionID
@@ -241,7 +241,7 @@ NewTransactionID returns a random transaction ID.
 func Serve(conn net.PacketConn) error
 ```
 
-Serve answers Binding requests \(a minimal RFC 8489 server, useful for tests and for ICE peer reflexive checks\). It is not a TURN server. It reads datagrams of up to 1500 bytes, ignores anything that is not a valid Binding request or does not come from a UDP address, and returns only when reading from conn fails \(for example, when conn is closed\).
+Serve answers Binding requests (a minimal RFC 8489 server, useful for tests and for ICE peer reflexive checks). It is not a TURN server. It reads datagrams of up to 1500 bytes, ignores anything that is not a valid Binding request or does not come from a UDP address, and returns only when reading from conn fails (for example, when conn is closed).
 
 <a name="AttrType"></a>
 ## type AttrType
@@ -292,13 +292,13 @@ const (
 ```
 
 <a name="AttrType.Required"></a>
-### func \(AttrType\) Required
+### func (AttrType) Required
 
 ```go
 func (t AttrType) Required() bool
 ```
 
-Required reports whether the attribute is comprehension\-required \(type below 0x8000\).
+Required reports whether the attribute is comprehension\-required (type below 0x8000).
 
 <a name="Attribute"></a>
 ## type Attribute
@@ -397,7 +397,7 @@ func NewResponse(req *Message, c Class) *Builder
 NewResponse starts a response to req with the same transaction ID.
 
 <a name="Builder.Add"></a>
-### func \(\*Builder\) Add
+### func (\*Builder) Add
 
 ```go
 func (b *Builder) Add(t AttrType, v []byte) *Builder
@@ -406,7 +406,7 @@ func (b *Builder) Add(t AttrType, v []byte) *Builder
 Add appends a raw attribute, padded to four bytes.
 
 <a name="Builder.AddAddress"></a>
-### func \(\*Builder\) AddAddress
+### func (\*Builder) AddAddress
 
 ```go
 func (b *Builder) AddAddress(t AttrType, a netip.AddrPort) *Builder
@@ -415,7 +415,7 @@ func (b *Builder) AddAddress(t AttrType, a netip.AddrPort) *Builder
 AddAddress appends a plain address attribute.
 
 <a name="Builder.AddChannelNumber"></a>
-### func \(\*Builder\) AddChannelNumber
+### func (\*Builder) AddChannelNumber
 
 ```go
 func (b *Builder) AddChannelNumber(n uint16) *Builder
@@ -424,7 +424,7 @@ func (b *Builder) AddChannelNumber(n uint16) *Builder
 AddChannelNumber appends CHANNEL\-NUMBER.
 
 <a name="Builder.AddError"></a>
-### func \(\*Builder\) AddError
+### func (\*Builder) AddError
 
 ```go
 func (b *Builder) AddError(code int, reason string) *Builder
@@ -433,7 +433,7 @@ func (b *Builder) AddError(code int, reason string) *Builder
 AddError appends ERROR\-CODE.
 
 <a name="Builder.AddFingerprint"></a>
-### func \(\*Builder\) AddFingerprint
+### func (\*Builder) AddFingerprint
 
 ```go
 func (b *Builder) AddFingerprint() *Builder
@@ -442,7 +442,7 @@ func (b *Builder) AddFingerprint() *Builder
 AddFingerprint appends FINGERPRINT. It must be the last attribute.
 
 <a name="Builder.AddFlag"></a>
-### func \(\*Builder\) AddFlag
+### func (\*Builder) AddFlag
 
 ```go
 func (b *Builder) AddFlag(t AttrType) *Builder
@@ -451,43 +451,43 @@ func (b *Builder) AddFlag(t AttrType) *Builder
 AddFlag appends an empty attribute such as USE\-CANDIDATE.
 
 <a name="Builder.AddIntegrity"></a>
-### func \(\*Builder\) AddIntegrity
+### func (\*Builder) AddIntegrity
 
 ```go
 func (b *Builder) AddIntegrity(key []byte) *Builder
 ```
 
-AddIntegrity appends MESSAGE\-INTEGRITY \(HMAC\-SHA1\) computed with key.
+AddIntegrity appends MESSAGE\-INTEGRITY (HMAC\-SHA1) computed with key.
 
 <a name="Builder.AddIntegritySHA256"></a>
-### func \(\*Builder\) AddIntegritySHA256
+### func (\*Builder) AddIntegritySHA256
 
 ```go
 func (b *Builder) AddIntegritySHA256(key []byte) *Builder
 ```
 
-AddIntegritySHA256 appends MESSAGE\-INTEGRITY\-SHA256 \(full 32 bytes\).
+AddIntegritySHA256 appends MESSAGE\-INTEGRITY\-SHA256 (full 32 bytes).
 
 <a name="Builder.AddRequestedTransport"></a>
-### func \(\*Builder\) AddRequestedTransport
+### func (\*Builder) AddRequestedTransport
 
 ```go
 func (b *Builder) AddRequestedTransport(proto byte) *Builder
 ```
 
-AddRequestedTransport appends REQUESTED\-TRANSPORT \(17 is UDP\).
+AddRequestedTransport appends REQUESTED\-TRANSPORT (17 is UDP).
 
 <a name="Builder.AddString"></a>
-### func \(\*Builder\) AddString
+### func (\*Builder) AddString
 
 ```go
 func (b *Builder) AddString(t AttrType, s string) *Builder
 ```
 
-AddString appends a string attribute \(USERNAME, REALM, NONCE, SOFTWARE\).
+AddString appends a string attribute (USERNAME, REALM, NONCE, SOFTWARE).
 
 <a name="Builder.AddUint32"></a>
-### func \(\*Builder\) AddUint32
+### func (\*Builder) AddUint32
 
 ```go
 func (b *Builder) AddUint32(t AttrType, v uint32) *Builder
@@ -496,7 +496,7 @@ func (b *Builder) AddUint32(t AttrType, v uint32) *Builder
 AddUint32 appends a 32\-bit attribute.
 
 <a name="Builder.AddUint64"></a>
-### func \(\*Builder\) AddUint64
+### func (\*Builder) AddUint64
 
 ```go
 func (b *Builder) AddUint64(t AttrType, v uint64) *Builder
@@ -505,7 +505,7 @@ func (b *Builder) AddUint64(t AttrType, v uint64) *Builder
 AddUint64 appends a 64\-bit attribute.
 
 <a name="Builder.AddXORAddress"></a>
-### func \(\*Builder\) AddXORAddress
+### func (\*Builder) AddXORAddress
 
 ```go
 func (b *Builder) AddXORAddress(t AttrType, a netip.AddrPort) *Builder
@@ -514,7 +514,7 @@ func (b *Builder) AddXORAddress(t AttrType, a netip.AddrPort) *Builder
 AddXORAddress appends an XOR\-encoded address attribute.
 
 <a name="Builder.Bytes"></a>
-### func \(\*Builder\) Bytes
+### func (\*Builder) Bytes
 
 ```go
 func (b *Builder) Bytes() []byte
@@ -523,7 +523,7 @@ func (b *Builder) Bytes() []byte
 Bytes returns the encoded message. The Builder must not be used after.
 
 <a name="Builder.Message"></a>
-### func \(\*Builder\) Message
+### func (\*Builder) Message
 
 ```go
 func (b *Builder) Message() *Message
@@ -552,7 +552,7 @@ const (
 ```
 
 <a name="Class.String"></a>
-### func \(Class\) String
+### func (Class) String
 
 ```go
 func (c Class) String() string
@@ -581,25 +581,25 @@ func NewClient(conn net.PacketConn) *Client
 NewClient returns a client that reads from conn. Close the client to stop its reader; it does not close conn.
 
 <a name="Client.Bind"></a>
-### func \(\*Client\) Bind
+### func (\*Client) Bind
 
 ```go
 func (c *Client) Bind(ctx context.Context, server net.Addr) (netip.AddrPort, error)
 ```
 
-Bind sends a Binding request to server and returns the reflexive \(mapped\) address the server saw.
+Bind sends a Binding request to server and returns the reflexive (mapped) address the server saw.
 
 <a name="Client.Close"></a>
-### func \(\*Client\) Close
+### func (\*Client) Close
 
 ```go
 func (c *Client) Close() error
 ```
 
-Close stops the reader by setting a past read deadline on the socket. The deadline stays set, so reads on the socket fail until the owner clears it with SetReadDeadline\(time.Time\{\}\). Close is safe to call more than once.
+Close stops the reader by setting a past read deadline on the socket. The deadline stays set, so reads on the socket fail until the owner clears it with SetReadDeadline(time.Time\{\}). Close is safe to call more than once.
 
 <a name="Client.Do"></a>
-### func \(\*Client\) Do
+### func (\*Client) Do
 
 ```go
 func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message, error)
@@ -608,7 +608,7 @@ func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message,
 Do sends req to server and waits for the response.
 
 <a name="Client.Transactor"></a>
-### func \(\*Client\) Transactor
+### func (\*Client) Transactor
 
 ```go
 func (c *Client) Transactor() *Transactor
@@ -629,7 +629,7 @@ type ErrorCode struct {
 ```
 
 <a name="ErrorCode.Error"></a>
-### func \(\*ErrorCode\) Error
+### func (\*ErrorCode) Error
 
 ```go
 func (e *ErrorCode) Error() string
@@ -659,19 +659,19 @@ type Message struct {
 func Parse(b []byte) (*Message, error)
 ```
 
-Parse decodes a STUN message. b must hold exactly one message \(trailing bytes are an error\). The returned message references b.
+Parse decodes a STUN message. b must hold exactly one message (trailing bytes are an error). The returned message references b.
 
 <a name="Message.Address"></a>
-### func \(\*Message\) Address
+### func (\*Message) Address
 
 ```go
 func (m *Message) Address(t AttrType) (netip.AddrPort, error)
 ```
 
-Address decodes a plain address attribute \(MAPPED\-ADDRESS, ALTERNATE\-SERVER, RESPONSE\-ORIGIN, OTHER\-ADDRESS\).
+Address decodes a plain address attribute (MAPPED\-ADDRESS, ALTERNATE\-SERVER, RESPONSE\-ORIGIN, OTHER\-ADDRESS).
 
 <a name="Message.CheckFingerprint"></a>
-### func \(\*Message\) CheckFingerprint
+### func (\*Message) CheckFingerprint
 
 ```go
 func (m *Message) CheckFingerprint() error
@@ -680,16 +680,16 @@ func (m *Message) CheckFingerprint() error
 CheckFingerprint verifies the FINGERPRINT attribute, which must be last.
 
 <a name="Message.CheckIntegrity"></a>
-### func \(\*Message\) CheckIntegrity
+### func (\*Message) CheckIntegrity
 
 ```go
 func (m *Message) CheckIntegrity(key []byte) error
 ```
 
-CheckIntegrity verifies the first MESSAGE\-INTEGRITY or MESSAGE\-INTEGRITY\-SHA256 attribute in the message \(whichever comes first, not a preference for SHA\-256\) with key, and returns ErrNoAttribute if there is neither. A SHA\-256 value may be truncated to 16, 20, ..., 32 bytes. For short\-term credentials the key is the password; for long\-term credentials use LongTermKey. Attributes after the checked attribute are not part of the MAC, as RFC 8489 section 14.5 requires; use Covered to see only the protected attributes.
+CheckIntegrity verifies the first MESSAGE\-INTEGRITY or MESSAGE\-INTEGRITY\-SHA256 attribute in the message (whichever comes first, not a preference for SHA\-256) with key, and returns ErrNoAttribute if there is neither. A SHA\-256 value may be truncated to 16, 20, ..., 32 bytes. For short\-term credentials the key is the password; for long\-term credentials use LongTermKey. Attributes after the checked attribute are not part of the MAC, as RFC 8489 section 14.5 requires; use Covered to see only the protected attributes.
 
 <a name="Message.Clone"></a>
-### func \(\*Message\) Clone
+### func (\*Message) Clone
 
 ```go
 func (m *Message) Clone() *Message
@@ -698,16 +698,16 @@ func (m *Message) Clone() *Message
 Clone returns a deep copy of m that does not share memory with the input.
 
 <a name="Message.Covered"></a>
-### func \(\*Message\) Covered
+### func (\*Message) Covered
 
 ```go
 func (m *Message) Covered() []Attribute
 ```
 
-Covered returns the attributes protected by message integrity: those before the first MESSAGE\-INTEGRITY\(\-SHA256\). Without one, it returns all.
+Covered returns the attributes protected by message integrity: those before the first MESSAGE\-INTEGRITY(\-SHA256). Without one, it returns all.
 
 <a name="Message.Error"></a>
-### func \(\*Message\) Error
+### func (\*Message) Error
 
 ```go
 func (m *Message) Error() (*ErrorCode, error)
@@ -716,7 +716,7 @@ func (m *Message) Error() (*ErrorCode, error)
 Error returns the ERROR\-CODE attribute.
 
 <a name="Message.Get"></a>
-### func \(\*Message\) Get
+### func (\*Message) Get
 
 ```go
 func (m *Message) Get(t AttrType) ([]byte, bool)
@@ -725,7 +725,7 @@ func (m *Message) Get(t AttrType) ([]byte, bool)
 Get returns the value of the first attribute of type t.
 
 <a name="Message.Has"></a>
-### func \(\*Message\) Has
+### func (\*Message) Has
 
 ```go
 func (m *Message) Has(t AttrType) bool
@@ -734,7 +734,7 @@ func (m *Message) Has(t AttrType) bool
 Has reports whether m has an attribute of type t.
 
 <a name="Message.MappedAddress"></a>
-### func \(\*Message\) MappedAddress
+### func (\*Message) MappedAddress
 
 ```go
 func (m *Message) MappedAddress() (netip.AddrPort, error)
@@ -743,7 +743,7 @@ func (m *Message) MappedAddress() (netip.AddrPort, error)
 MappedAddress returns XOR\-MAPPED\-ADDRESS, falling back to MAPPED\-ADDRESS as RFC 8489 section 14.1 allows for old servers.
 
 <a name="Message.String"></a>
-### func \(\*Message\) String
+### func (\*Message) String
 
 ```go
 func (m *Message) String(t AttrType) (string, bool)
@@ -752,7 +752,7 @@ func (m *Message) String(t AttrType) (string, bool)
 String returns the attribute value as a string.
 
 <a name="Message.Uint32"></a>
-### func \(\*Message\) Uint32
+### func (\*Message) Uint32
 
 ```go
 func (m *Message) Uint32(t AttrType) (uint32, error)
@@ -761,7 +761,7 @@ func (m *Message) Uint32(t AttrType) (uint32, error)
 Uint32 returns a 32\-bit attribute such as PRIORITY or LIFETIME.
 
 <a name="Message.Uint64"></a>
-### func \(\*Message\) Uint64
+### func (\*Message) Uint64
 
 ```go
 func (m *Message) Uint64(t AttrType) (uint64, error)
@@ -770,13 +770,13 @@ func (m *Message) Uint64(t AttrType) (uint64, error)
 Uint64 returns a 64\-bit attribute such as ICE\-CONTROLLING.
 
 <a name="Message.XORAddress"></a>
-### func \(\*Message\) XORAddress
+### func (\*Message) XORAddress
 
 ```go
 func (m *Message) XORAddress(t AttrType) (netip.AddrPort, error)
 ```
 
-XORAddress decodes an XOR\-encoded address attribute \(XOR\-MAPPED\-ADDRESS, XOR\-PEER\-ADDRESS, XOR\-RELAYED\-ADDRESS\).
+XORAddress decodes an XOR\-encoded address attribute (XOR\-MAPPED\-ADDRESS, XOR\-PEER\-ADDRESS, XOR\-RELAYED\-ADDRESS).
 
 <a name="Method"></a>
 ## type Method
@@ -787,7 +787,7 @@ Method is a STUN method.
 type Method uint16
 ```
 
-<a name="MethodBinding"></a>Methods \(RFC 8489, RFC 8656\).
+<a name="MethodBinding"></a>Methods (RFC 8489, RFC 8656).
 
 ```go
 const (
@@ -802,7 +802,7 @@ const (
 ```
 
 <a name="Method.String"></a>
-### func \(Method\) String
+### func (Method) String
 
 ```go
 func (m Method) String() string
@@ -813,7 +813,7 @@ String returns the Method as readable text.
 <a name="Transactor"></a>
 ## type Transactor
 
-Transactor matches responses to outstanding requests and retransmits requests over unreliable transports \(RFC 8489 section 6.2.1\). It does not read from the network: whoever owns the socket passes every parsed STUN response to Deliver. This lets ICE and TURN share one socket.
+Transactor matches responses to outstanding requests and retransmits requests over unreliable transports (RFC 8489 section 6.2.1). It does not read from the network: whoever owns the socket passes every parsed STUN response to Deliver. This lets ICE and TURN share one socket.
 
 The zero value uses RTO 500 ms, Rc 7 and Rm 16.
 
@@ -832,16 +832,16 @@ type Transactor struct {
 ```
 
 <a name="Transactor.Deliver"></a>
-### func \(\*Transactor\) Deliver
+### func (\*Transactor) Deliver
 
 ```go
 func (t *Transactor) Deliver(m *Message) bool
 ```
 
-Deliver hands a response \(success or error class\) to the transaction waiting for it. It reports whether a transaction took it. The message is cloned, so the caller may reuse its buffer.
+Deliver hands a response (success or error class) to the transaction waiting for it. It reports whether a transaction took it. The message is cloned, so the caller may reuse its buffer.
 
 <a name="Transactor.Do"></a>
-### func \(\*Transactor\) Do
+### func (\*Transactor) Do
 
 ```go
 func (t *Transactor) Do(ctx context.Context, req []byte, send func([]byte) error) (*Message, error)
@@ -862,7 +862,7 @@ type Type struct {
 ```
 
 <a name="Type.String"></a>
-### func \(Type\) String
+### func (Type) String
 
 ```go
 func (t Type) String() string

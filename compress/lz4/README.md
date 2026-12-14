@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radlib-go/compress/lz4"
 ```
 
-Package lz4 implements the LZ4 block format and the LZ4 frame format \(https://github.com/lz4/lz4/tree/dev/doc\), compatible with the lz4 command\-line tool and liblz4.
+Package lz4 implements the LZ4 block format and the LZ4 frame format (https://github.com/lz4/lz4/tree/dev/doc), compatible with the lz4 command\-line tool and liblz4.
 
-Blocks are compressed with a fast single\-probe matcher \(like LZ4\_compress at acceleration 1\) or, at higher levels, with hash chains and lazy matching \(like LZ4HC\). Frames are read with linked or independent blocks, block and content checksums, and the legacy format written by \`lz4 \-l\`.
+Blocks are compressed with a fast single\-probe matcher (like LZ4\_compress at acceleration 1) or, at higher levels, with hash chains and lazy matching (like LZ4HC). Frames are read with linked or independent blocks, block and content checksums, and the legacy format written by \`lz4 \-l\`.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -57,25 +57,25 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func CompressBlock\(dst, src \[\]byte, level int\) \[\]byte](<#CompressBlock>)
-- [func CompressBlockBound\(n int\) int](<#CompressBlockBound>)
-- [func Decode\(src \[\]byte\) \(\[\]byte, error\)](<#Decode>)
-- [func DecodeBlock\(dst, src \[\]byte\) \(int, error\)](<#DecodeBlock>)
-- [func DecodeBlockDict\(dst, src, dict \[\]byte\) \(int, error\)](<#DecodeBlockDict>)
-- [func Encode\(src \[\]byte, opt \*WriterOptions\) \(\[\]byte, error\)](<#Encode>)
+- [func CompressBlock(dst, src []byte, level int) []byte](<#CompressBlock>)
+- [func CompressBlockBound(n int) int](<#CompressBlockBound>)
+- [func Decode(src []byte) ([]byte, error)](<#Decode>)
+- [func DecodeBlock(dst, src []byte) (int, error)](<#DecodeBlock>)
+- [func DecodeBlockDict(dst, src, dict []byte) (int, error)](<#DecodeBlockDict>)
+- [func Encode(src []byte, opt \*WriterOptions) ([]byte, error)](<#Encode>)
 - [type Compressor](<#Compressor>)
-  - [func \(c \*Compressor\) CompressBlock\(dst, src \[\]byte, level int\) \[\]byte](<#Compressor.CompressBlock>)
+  - [func (c \*Compressor) CompressBlock(dst, src []byte, level int) []byte](<#Compressor.CompressBlock>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \*Reader](<#NewReader>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
-  - [func \(z \*Reader\) Reset\(r io.Reader\)](<#Reader.Reset>)
-  - [func \(z \*Reader\) WriteTo\(w io.Writer\) \(int64, error\)](<#Reader.WriteTo>)
+  - [func NewReader(r io.Reader) \*Reader](<#NewReader>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (z \*Reader) Reset(r io.Reader)](<#Reader.Reset>)
+  - [func (z \*Reader) WriteTo(w io.Writer) (int64, error)](<#Reader.WriteTo>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Flush\(\) error](<#Writer.Flush>)
-  - [func \(z \*Writer\) Reset\(w io.Writer\)](<#Writer.Reset>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Flush() error](<#Writer.Flush>)
+  - [func (z \*Writer) Reset(w io.Writer)](<#Writer.Reset>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -193,7 +193,7 @@ type Compressor struct {
 ```
 
 <a name="Compressor.CompressBlock"></a>
-### func \(\*Compressor\) CompressBlock
+### func (\*Compressor) CompressBlock
 
 ```go
 func (c *Compressor) CompressBlock(dst, src []byte, level int) []byte
@@ -204,7 +204,7 @@ CompressBlock compresses src as one independent LZ4 block appended to dst. Level
 <a name="Reader"></a>
 ## type Reader
 
-Reader decompresses a sequence of LZ4 frames \(modern, legacy and skippable\) from an io.Reader.
+Reader decompresses a sequence of LZ4 frames (modern, legacy and skippable) from an io.Reader.
 
 ```go
 type Reader struct {
@@ -222,7 +222,7 @@ func NewReader(r io.Reader) *Reader
 NewReader returns a reader that decompresses LZ4 frames from r.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
@@ -231,7 +231,7 @@ func (z *Reader) Read(p []byte) (int, error)
 Read implements io.Reader.
 
 <a name="Reader.Reset"></a>
-### func \(\*Reader\) Reset
+### func (\*Reader) Reset
 
 ```go
 func (z *Reader) Reset(r io.Reader)
@@ -240,7 +240,7 @@ func (z *Reader) Reset(r io.Reader)
 Reset makes the reader read from r, keeping its buffers.
 
 <a name="Reader.WriteTo"></a>
-### func \(\*Reader\) WriteTo
+### func (\*Reader) WriteTo
 
 ```go
 func (z *Reader) WriteTo(w io.Writer) (int64, error)
@@ -269,7 +269,7 @@ func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
 NewWriter returns a Writer that writes one LZ4 frame to w. opt may be nil.
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -278,7 +278,7 @@ func (z *Writer) Close() error
 Close flushes buffered data and writes the end of the frame. It does not close the underlying writer.
 
 <a name="Writer.Flush"></a>
-### func \(\*Writer\) Flush
+### func (\*Writer) Flush
 
 ```go
 func (z *Writer) Flush() error
@@ -287,7 +287,7 @@ func (z *Writer) Flush() error
 Flush compresses and writes any buffered data as a block. It shortens the block, so calling it often costs compression ratio.
 
 <a name="Writer.Reset"></a>
-### func \(\*Writer\) Reset
+### func (\*Writer) Reset
 
 ```go
 func (z *Writer) Reset(w io.Writer)
@@ -296,7 +296,7 @@ func (z *Writer) Reset(w io.Writer)
 Reset discards the writer's state and makes it write a new frame to w with the same options.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)
@@ -307,7 +307,7 @@ Write implements io.Writer.
 <a name="WriterOptions"></a>
 ## type WriterOptions
 
-WriterOptions configure a Writer. The zero value gives level 0 \(fast\), 4 MiB blocks and a content checksum, like the lz4 command's defaults.
+WriterOptions configure a Writer. The zero value gives level 0 (fast), 4 MiB blocks and a content checksum, like the lz4 command's defaults.
 
 ```go
 type WriterOptions struct {

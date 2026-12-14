@@ -6,23 +6,23 @@
 import "git.radon.win/radon/radlib-go/sys/ffi"
 ```
 
-Package ffi calls C functions in system libraries from pure Go, without cgo. On macOS, Go binaries already link libSystem dynamically, so dlopen and dlsym can be imported with //go:cgo\_import\_dynamic, and calls run on the system stack through the runtime's libc call path \(syscall.syscall6\).
+Package ffi calls C functions in system libraries from pure Go, without cgo. On macOS, Go binaries already link libSystem dynamically, so dlopen and dlsym can be imported with //go:cgo\_import\_dynamic, and calls run on the system stack through the runtime's libc call path (syscall.syscall6).
 
-Calls go through a small assembly trampoline that loads the full C argument registers \(8 integer and 8 floating\-point on arm64; 6 and 8 on amd64\) plus stack slots, and captures integer and floating\-point results.
+Calls go through a small assembly trampoline that loads the full C argument registers (8 integer and 8 floating\-point on arm64; 6 and 8 on amd64) plus stack slots, and captures integer and floating\-point results.
 
-32\-bit arguments and results: a C float parameter takes Frame.Float32, not Frame.Float \(the callee reads only the low 32 bits, so a double there is a different number\), and a C float result is Frame.Float32Result. Frame.Int32 and Frame.Uint32 add int and unsigned int arguments, sign\- or zero\-extended, and Frame.Int32Result and Frame.Uint32Result read int results, whose upper register bits the callee may leave undefined. These work the same on every backend.
+32\-bit arguments and results: a C float parameter takes Frame.Float32, not Frame.Float (the callee reads only the low 32 bits, so a double there is a different number), and a C float result is Frame.Float32Result. Frame.Int32 and Frame.Uint32 add int and unsigned int arguments, sign\- or zero\-extended, and Frame.Int32Result and Frame.Uint32Result read int results, whose upper register bits the callee may leave undefined. These work the same on every backend.
 
-Limitations: Int, Bool and Stack arguments occupy 8\-byte stack slots. Apple's arm64 ABI packs stack arguments smaller than 8 bytes: Float32, Int32 and Uint32 follow that rule \(two in a row share a slot\), but an 8\- or 16\-bit argument on the stack \(char, short, bool\) must be packed by hand with Frame.Stack. Variadic float arguments are promoted to double by C, so they take Frame.Float; on darwin/arm64 a variadic int also goes through Frame.Stack \(a full 8\-byte slot\), not Frame.Int32.
+Limitations: Int, Bool and Stack arguments occupy 8\-byte stack slots. Apple's arm64 ABI packs stack arguments smaller than 8 bytes: Float32, Int32 and Uint32 follow that rule (two in a row share a slot), but an 8\- or 16\-bit argument on the stack (char, short, bool) must be packed by hand with Frame.Stack. Variadic float arguments are promoted to double by C, so they take Frame.Float; on darwin/arm64 a variadic int also goes through Frame.Stack (a full 8\-byte slot), not Frame.Int32.
 
-C must not call back into Go. For the common case of Objective\-C asking an object questions and telling it things, Stub is a C function that answers from replies set ahead of time and records calls for Go to read afterwards \(see stub\_darwin.go\).
+C must not call back into Go. For the common case of Objective\-C asking an object questions and telling it things, Stub is a C function that answers from replies set ahead of time and records calls for Go to read afterwards (see stub\_darwin.go).
 
-Variadic arguments: on darwin/arm64 every variadic argument goes on the stack \(Frame.Stack\), unlike the generic AAPCS64; on amd64 they go in registers as usual \(the trampoline sets AL to 8\).
+Variadic arguments: on darwin/arm64 every variadic argument goes on the stack (Frame.Stack), unlike the generic AAPCS64; on amd64 they go in registers as usual (the trampoline sets AL to 8).
 
-Structs: on arm64 a homogeneous float aggregate of up to four doubles \(CGRect, CGPoint, CGSize\) is passed in consecutive float registers and returned in F. On amd64 a struct larger than 16 bytes is passed in memory \(its words as stack slots\) and returned through a hidden pointer passed as the first integer argument.
+Structs: on arm64 a homogeneous float aggregate of up to four doubles (CGRect, CGPoint, CGSize) is passed in consecutive float registers and returned in F. On amd64 a struct larger than 16 bytes is passed in memory (its words as stack slots) and returned through a hidden pointer passed as the first integer argument.
 
 ### Panics
 
-Call panics when the call cannot be made \(the error Frame.Call would have returned\); use Frame.Call to get the error instead. MustSym panics when the symbol is missing.
+Call panics when the call cannot be made (the error Frame.Call would have returned); use Frame.Call to get the error instead. MustSym panics when the symbol is missing.
 
 ### State
 
@@ -30,9 +30,9 @@ Stub, SetStubReply, SetStubNotify and StubCalls share one process\-global table 
 
 ### Linux
 
-EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in applications. The conditions it is built and tested under are listed in package sys/ffi/dynlink \("Requirements and testing"\): linux/amd64 and linux/386, glibc 2.34 or later, the Go releases in dynlink.Verified. It has been live\-tested only on linux/amd64 with Mesa's software drivers \(llvmpipe EGL/GLES and lavapipe Vulkan\), not on GPU hardware. Other Linux architectures have no backend yet \(linux/arm64: radlib\-go\#120\).
+EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in applications. The conditions it is built and tested under are listed in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64 and linux/386, glibc 2.34 or later, the Go releases in dynlink.Verified. It has been live\-tested only on linux/amd64 with Mesa's software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU hardware. Other Linux architectures have no backend yet (linux/arm64: radlib\-go\#120).
 
-On Linux \(amd64 and 386\) the package has the darwin API plus Frame.Errno, Int64 and Int64Result, which pass and read 64\-bit integers the same way on both, but it needs a dynamic loader, which a static Go binary does not have: a program that calls C must also link package sys/ffi/dynlink, with
+On Linux (amd64 and 386) the package has the darwin API plus Frame.Errno, Int64 and Int64Result, which pass and read 64\-bit integers the same way on both, but it needs a dynamic loader, which a static Go binary does not have: a program that calls C must also link package sys/ffi/dynlink, with
 
 ```
 import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
@@ -40,11 +40,11 @@ import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
 
 Until then Open and Call fail with ErrNoLoader, and the program stays a static, cgo\-free binary. Only GPU programs are meant to link dynlink; see its documentation for what it does to the binary. Calls run through runtime.cgocall, so a C call that blocks hands its P to another thread.
 
-On linux/386 calls follow the i386 System V ABI \(cdecl\) as glibc uses it: every argument goes on the stack in 4\-byte slots, so Int, Ptr and Float32 take one slot and Float and Int64 two \(low half first\); at most 32 slots. Integer results are in R0 \(EAX\) and R1 \(EDX\); a float or double result comes from the x87 register st0 into F\[0\], widened to a double. Every struct result, however small, is returned through a hidden pointer: add it first with Ptr \(the callee pops it\). Structs passed by pointer work as on amd64.
+On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses it: every argument goes on the stack in 4\-byte slots, so Int, Ptr and Float32 take one slot and Float and Int64 two (low half first); at most 32 slots. Integer results are in R0 (EAX) and R1 (EDX); a float or double result comes from the x87 register st0 into F[0], widened to a double. Every struct result, however small, is returned through a hidden pointer: add it first with Ptr (the callee pops it). Structs passed by pointer work as on amd64.
 
 ### Status
 
-Experimental: a low\-level binding for the packages built on it. Live tests \(live\_darwin\_test.go\) pass on macOS 27 on darwin/arm64 and on darwin/amd64 under Rosetta, except the 32\-bit arguments and results \(Float32, Int32, Uint32 and their results\): those are live\-tested on linux/amd64 and linux/386 only; on darwin they are built and vetted, and the darwin/arm64 stack packing is checked only at frame level. The Linux backend \(linux/amd64 and linux/386\) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on both; on linux/amd64 also a hand\-assembled register recorder, Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe \(surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels\), with fake cgo and real cgo. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
+Experimental: a low\-level binding for the packages built on it. Live tests (live\_darwin\_test.go) pass on macOS 27 on darwin/arm64 and on darwin/amd64 under Rosetta, except the 32\-bit arguments and results (Float32, Int32, Uint32 and their results): those are live\-tested on linux/amd64 and linux/386 only; on darwin they are built and vetted, and the darwin/arm64 stack packing is checked only at frame level. The Linux backend (linux/amd64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on both; on linux/amd64 also a hand\-assembled register recorder, Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
 
 <details><summary>Example</summary>
 <p>
@@ -80,36 +80,36 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func CString\(s string\) \[\]byte](<#CString>)
-- [func Call\(fn uintptr, args ...uintptr\) uintptr](<#Call>)
-- [func Deref\(p uintptr\) uintptr](<#Deref>)
-- [func GoString\(p uintptr\) string](<#GoString>)
+- [func CString(s string) []byte](<#CString>)
+- [func Call(fn uintptr, args ...uintptr) uintptr](<#Call>)
+- [func Deref(p uintptr) uintptr](<#Deref>)
+- [func GoString(p uintptr) string](<#GoString>)
 - [type Frame](<#Frame>)
-  - [func \(f \*Frame\) Bool\(v bool\) \*Frame](<#Frame.Bool>)
-  - [func \(f \*Frame\) Call\(fn uintptr\) error](<#Frame.Call>)
-  - [func \(f \*Frame\) Errno\(\) syscall.Errno](<#Frame.Errno>)
-  - [func \(f \*Frame\) Float\(v float64\) \*Frame](<#Frame.Float>)
-  - [func \(f \*Frame\) Float32\(v float32\) \*Frame](<#Frame.Float32>)
-  - [func \(f \*Frame\) Float32Result\(\) float32](<#Frame.Float32Result>)
-  - [func \(f \*Frame\) Int\(v uintptr\) \*Frame](<#Frame.Int>)
-  - [func \(f \*Frame\) Int32\(v int32\) \*Frame](<#Frame.Int32>)
-  - [func \(f \*Frame\) Int32Result\(\) int32](<#Frame.Int32Result>)
-  - [func \(f \*Frame\) Int64\(v int64\) \*Frame](<#Frame.Int64>)
-  - [func \(f \*Frame\) Int64Result\(\) int64](<#Frame.Int64Result>)
-  - [func \(f \*Frame\) Ptr\(p unsafe.Pointer\) \*Frame](<#Frame.Ptr>)
-  - [func \(f \*Frame\) Reset\(\)](<#Frame.Reset>)
-  - [func \(f \*Frame\) Stack\(v uintptr\) \*Frame](<#Frame.Stack>)
-  - [func \(f \*Frame\) Uint32\(v uint32\) \*Frame](<#Frame.Uint32>)
-  - [func \(f \*Frame\) Uint32Result\(\) uint32](<#Frame.Uint32Result>)
+  - [func (f \*Frame) Bool(v bool) \*Frame](<#Frame.Bool>)
+  - [func (f \*Frame) Call(fn uintptr) error](<#Frame.Call>)
+  - [func (f \*Frame) Errno() syscall.Errno](<#Frame.Errno>)
+  - [func (f \*Frame) Float(v float64) \*Frame](<#Frame.Float>)
+  - [func (f \*Frame) Float32(v float32) \*Frame](<#Frame.Float32>)
+  - [func (f \*Frame) Float32Result() float32](<#Frame.Float32Result>)
+  - [func (f \*Frame) Int(v uintptr) \*Frame](<#Frame.Int>)
+  - [func (f \*Frame) Int32(v int32) \*Frame](<#Frame.Int32>)
+  - [func (f \*Frame) Int32Result() int32](<#Frame.Int32Result>)
+  - [func (f \*Frame) Int64(v int64) \*Frame](<#Frame.Int64>)
+  - [func (f \*Frame) Int64Result() int64](<#Frame.Int64Result>)
+  - [func (f \*Frame) Ptr(p unsafe.Pointer) \*Frame](<#Frame.Ptr>)
+  - [func (f \*Frame) Reset()](<#Frame.Reset>)
+  - [func (f \*Frame) Stack(v uintptr) \*Frame](<#Frame.Stack>)
+  - [func (f \*Frame) Uint32(v uint32) \*Frame](<#Frame.Uint32>)
+  - [func (f \*Frame) Uint32Result() uint32](<#Frame.Uint32Result>)
 - [type Library](<#Library>)
-  - [func Open\(path string, mode int\) \(Library, error\)](<#Open>)
-  - [func \(l Library\) MustSym\(name string\) uintptr](<#Library.MustSym>)
-  - [func \(l Library\) Sym\(name string\) \(uintptr, error\)](<#Library.Sym>)
+  - [func Open(path string, mode int) (Library, error)](<#Open>)
+  - [func (l Library) MustSym(name string) uintptr](<#Library.MustSym>)
+  - [func (l Library) Sym(name string) (uintptr, error)](<#Library.Sym>)
 
 
 ## Constants
 
-<a name="RTLD_LAZY"></a>dlopen modes \(glibc values\).
+<a name="RTLD_LAZY"></a>dlopen modes (glibc values).
 
 ```go
 const (
@@ -150,7 +150,7 @@ CString returns a NUL\-terminated copy of s on the Go heap. Keep the returned sl
 func Call(fn uintptr, args ...uintptr) uintptr
 ```
 
-Call is a convenience for functions that take only integer arguments and return an integer or pointer. As with syscall.Syscall, a pointer passed as uintptr\(unsafe.Pointer\(p\)\) written in the call itself is moved to the heap and kept alive until Call returns; a uintptr computed earlier is not.
+Call is a convenience for functions that take only integer arguments and return an integer or pointer. As with syscall.Syscall, a pointer passed as uintptr(unsafe.Pointer(p)) written in the call itself is moved to the heap and kept alive until Call returns; a uintptr computed earlier is not.
 
 <a name="Deref"></a>
 ## func Deref
@@ -184,7 +184,7 @@ type Frame struct {
 ```
 
 <a name="Frame.Bool"></a>
-### func \(\*Frame\) Bool
+### func (\*Frame) Bool
 
 ```go
 func (f *Frame) Bool(v bool) *Frame
@@ -193,7 +193,7 @@ func (f *Frame) Bool(v bool) *Frame
 Bool adds a C bool argument.
 
 <a name="Frame.Call"></a>
-### func \(\*Frame\) Call
+### func (\*Frame) Call
 
 ```go
 func (f *Frame) Call(fn uintptr) error
@@ -202,7 +202,7 @@ func (f *Frame) Call(fn uintptr) error
 Call invokes fn with the arguments added so far and stores the results in R0, R1, F and Errno.
 
 <a name="Frame.Errno"></a>
-### func \(\*Frame\) Errno
+### func (\*Frame) Errno
 
 ```go
 func (f *Frame) Errno() syscall.Errno
@@ -211,16 +211,16 @@ func (f *Frame) Errno() syscall.Errno
 Errno is the C errno of the thread right after the last Call. The trampoline sets errno to 0 before calling and reads it back on the same thread, so it belongs to this call only.
 
 <a name="Frame.Float"></a>
-### func \(\*Frame\) Float
+### func (\*Frame) Float
 
 ```go
 func (f *Frame) Float(v float64) *Frame
 ```
 
-Float adds a C double argument \(for a C float, use Float32\). Arguments past the eighth go to the stack.
+Float adds a C double argument (for a C float, use Float32). Arguments past the eighth go to the stack.
 
 <a name="Frame.Float32"></a>
-### func \(\*Frame\) Float32
+### func (\*Frame) Float32
 
 ```go
 func (f *Frame) Float32(v float32) *Frame
@@ -229,16 +229,16 @@ func (f *Frame) Float32(v float32) *Frame
 Float32 adds a C float argument. On amd64 it goes in the low half of a vector register, or of a stack slot past the eighth float.
 
 <a name="Frame.Float32Result"></a>
-### func \(\*Frame\) Float32Result
+### func (\*Frame) Float32Result
 
 ```go
 func (f *Frame) Float32Result() float32
 ```
 
-Float32Result is a C float result: the low half of F\[0\] \(XMM0\) on amd64; on 386 F\[0\] holds it widened to a double.
+Float32Result is a C float result: the low half of F[0] (XMM0) on amd64; on 386 F[0] holds it widened to a double.
 
 <a name="Frame.Int"></a>
-### func \(\*Frame\) Int
+### func (\*Frame) Int
 
 ```go
 func (f *Frame) Int(v uintptr) *Frame
@@ -247,43 +247,43 @@ func (f *Frame) Int(v uintptr) *Frame
 Int adds an integer argument. Arguments past the sixth go to the stack.
 
 <a name="Frame.Int32"></a>
-### func \(\*Frame\) Int32
+### func (\*Frame) Int32
 
 ```go
 func (f *Frame) Int32(v int32) *Frame
 ```
 
-Int32 adds a C int \(int32\_t\) argument, sign\-extended to the register width. Arguments past the last integer register go to the stack: one 8\-byte slot each on amd64, while on darwin/arm64 two Int32, Uint32 or Float32 stack arguments in a row share one slot, as the ABI packs them \(a Stack, Int, Ptr, Bool or Float argument after them starts a new slot\).
+Int32 adds a C int (int32\_t) argument, sign\-extended to the register width. Arguments past the last integer register go to the stack: one 8\-byte slot each on amd64, while on darwin/arm64 two Int32, Uint32 or Float32 stack arguments in a row share one slot, as the ABI packs them (a Stack, Int, Ptr, Bool or Float argument after them starts a new slot).
 
 <a name="Frame.Int32Result"></a>
-### func \(\*Frame\) Int32Result
+### func (\*Frame) Int32Result
 
 ```go
 func (f *Frame) Int32Result() int32
 ```
 
-Int32Result is the integer result as a C int \(int32\_t\): the low 32 bits of R0. The callee may leave the upper bits of a 64\-bit register undefined, so convert R0 this way rather than reading it whole.
+Int32Result is the integer result as a C int (int32\_t): the low 32 bits of R0. The callee may leave the upper bits of a 64\-bit register undefined, so convert R0 this way rather than reading it whole.
 
 <a name="Frame.Int64"></a>
-### func \(\*Frame\) Int64
+### func (\*Frame) Int64
 
 ```go
 func (f *Frame) Int64(v int64) *Frame
 ```
 
-Int64 adds a 64\-bit integer argument: one integer argument on amd64, two 4\-byte stack slots \(low half first\) on 386.
+Int64 adds a 64\-bit integer argument: one integer argument on amd64, two 4\-byte stack slots (low half first) on 386.
 
 <a name="Frame.Int64Result"></a>
-### func \(\*Frame\) Int64Result
+### func (\*Frame) Int64Result
 
 ```go
 func (f *Frame) Int64Result() int64
 ```
 
-Int64Result is a 64\-bit integer result: R0 on amd64, R1:R0 \(EDX:EAX\) on 386.
+Int64Result is a 64\-bit integer result: R0 on amd64, R1:R0 (EDX:EAX) on 386.
 
 <a name="Frame.Ptr"></a>
-### func \(\*Frame\) Ptr
+### func (\*Frame) Ptr
 
 ```go
 func (f *Frame) Ptr(p unsafe.Pointer) *Frame
@@ -292,7 +292,7 @@ func (f *Frame) Ptr(p unsafe.Pointer) *Frame
 Ptr adds a pointer argument. What p points to is moved to the heap, so that a growing goroutine stack cannot move it before the call, and the frame keeps it alive until Call returns. A pointer added as a uintptr with Int or Stack gets neither guarantee.
 
 <a name="Frame.Reset"></a>
-### func \(\*Frame\) Reset
+### func (\*Frame) Reset
 
 ```go
 func (f *Frame) Reset()
@@ -301,7 +301,7 @@ func (f *Frame) Reset()
 Reset clears the frame for reuse.
 
 <a name="Frame.Stack"></a>
-### func \(\*Frame\) Stack
+### func (\*Frame) Stack
 
 ```go
 func (f *Frame) Stack(v uintptr) *Frame
@@ -310,22 +310,22 @@ func (f *Frame) Stack(v uintptr) *Frame
 Stack adds a raw 8\-byte stack slot.
 
 <a name="Frame.Uint32"></a>
-### func \(\*Frame\) Uint32
+### func (\*Frame) Uint32
 
 ```go
 func (f *Frame) Uint32(v uint32) *Frame
 ```
 
-Uint32 adds a C unsigned int \(uint32\_t\) argument, zero\-extended to the register width. Stack arguments are placed as for Int32.
+Uint32 adds a C unsigned int (uint32\_t) argument, zero\-extended to the register width. Stack arguments are placed as for Int32.
 
 <a name="Frame.Uint32Result"></a>
-### func \(\*Frame\) Uint32Result
+### func (\*Frame) Uint32Result
 
 ```go
 func (f *Frame) Uint32Result() uint32
 ```
 
-Uint32Result is the integer result as a C unsigned int \(uint32\_t\): the low 32 bits of R0.
+Uint32Result is the integer result as a C unsigned int (uint32\_t): the low 32 bits of R0.
 
 <a name="Library"></a>
 ## type Library
@@ -346,7 +346,7 @@ func Open(path string, mode int) (Library, error)
 Open loads a shared library with the system's dlopen.
 
 <a name="Library.MustSym"></a>
-### func \(Library\) MustSym
+### func (Library) MustSym
 
 ```go
 func (l Library) MustSym(name string) uintptr
@@ -355,7 +355,7 @@ func (l Library) MustSym(name string) uintptr
 MustSym is Sym that panics on failure, for symbols that always exist.
 
 <a name="Library.Sym"></a>
-### func \(Library\) Sym
+### func (Library) Sym
 
 ```go
 func (l Library) Sym(name string) (uintptr, error)

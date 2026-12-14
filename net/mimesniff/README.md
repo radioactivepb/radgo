@@ -19,7 +19,7 @@ fmt.Println(m.Essence(), m.IsHTML()) // text/html true
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -62,38 +62,38 @@ text/html utf-8 true text/html;charset=utf-8
 ## Index
 
 - [Constants](<#constants>)
-- [func IsApacheBugType\(contentType string\) bool](<#IsApacheBugType>)
-- [func Sniff\(header \[\]byte, supplied string, opt Options\) string](<#Sniff>)
-- [func SniffArchive\(b \[\]byte\) string](<#SniffArchive>)
-- [func SniffAudioVideo\(b \[\]byte\) string](<#SniffAudioVideo>)
-- [func SniffFont\(b \[\]byte\) string](<#SniffFont>)
-- [func SniffImage\(b \[\]byte\) string](<#SniffImage>)
-- [func SniffTextOrBinary\(b \[\]byte\) string](<#SniffTextOrBinary>)
-- [func SniffUnknown\(b \[\]byte, sniffScriptable bool\) string](<#SniffUnknown>)
+- [func IsApacheBugType(contentType string) bool](<#IsApacheBugType>)
+- [func Sniff(header []byte, supplied string, opt Options) string](<#Sniff>)
+- [func SniffArchive(b []byte) string](<#SniffArchive>)
+- [func SniffAudioVideo(b []byte) string](<#SniffAudioVideo>)
+- [func SniffFont(b []byte) string](<#SniffFont>)
+- [func SniffImage(b []byte) string](<#SniffImage>)
+- [func SniffTextOrBinary(b []byte) string](<#SniffTextOrBinary>)
+- [func SniffUnknown(b []byte, sniffScriptable bool) string](<#SniffUnknown>)
 - [type MIMEType](<#MIMEType>)
-  - [func ParseMIMEType\(input string\) \(\*MIMEType, bool\)](<#ParseMIMEType>)
-  - [func \(m \*MIMEType\) Essence\(\) string](<#MIMEType.Essence>)
-  - [func \(m \*MIMEType\) IsArchive\(\) bool](<#MIMEType.IsArchive>)
-  - [func \(m \*MIMEType\) IsAudioOrVideo\(\) bool](<#MIMEType.IsAudioOrVideo>)
-  - [func \(m \*MIMEType\) IsFont\(\) bool](<#MIMEType.IsFont>)
-  - [func \(m \*MIMEType\) IsHTML\(\) bool](<#MIMEType.IsHTML>)
-  - [func \(m \*MIMEType\) IsImage\(\) bool](<#MIMEType.IsImage>)
-  - [func \(m \*MIMEType\) IsJSON\(\) bool](<#MIMEType.IsJSON>)
-  - [func \(m \*MIMEType\) IsJavaScript\(\) bool](<#MIMEType.IsJavaScript>)
-  - [func \(m \*MIMEType\) IsScriptable\(\) bool](<#MIMEType.IsScriptable>)
-  - [func \(m \*MIMEType\) IsXML\(\) bool](<#MIMEType.IsXML>)
-  - [func \(m \*MIMEType\) IsZIP\(\) bool](<#MIMEType.IsZIP>)
-  - [func \(m \*MIMEType\) Minimize\(supported func\(essence string\) bool\) string](<#MIMEType.Minimize>)
-  - [func \(m \*MIMEType\) Param\(name string\) \(string, bool\)](<#MIMEType.Param>)
-  - [func \(m \*MIMEType\) SetParam\(name, value string\)](<#MIMEType.SetParam>)
-  - [func \(m \*MIMEType\) String\(\) string](<#MIMEType.String>)
+  - [func ParseMIMEType(input string) (\*MIMEType, bool)](<#ParseMIMEType>)
+  - [func (m \*MIMEType) Essence() string](<#MIMEType.Essence>)
+  - [func (m \*MIMEType) IsArchive() bool](<#MIMEType.IsArchive>)
+  - [func (m \*MIMEType) IsAudioOrVideo() bool](<#MIMEType.IsAudioOrVideo>)
+  - [func (m \*MIMEType) IsFont() bool](<#MIMEType.IsFont>)
+  - [func (m \*MIMEType) IsHTML() bool](<#MIMEType.IsHTML>)
+  - [func (m \*MIMEType) IsImage() bool](<#MIMEType.IsImage>)
+  - [func (m \*MIMEType) IsJSON() bool](<#MIMEType.IsJSON>)
+  - [func (m \*MIMEType) IsJavaScript() bool](<#MIMEType.IsJavaScript>)
+  - [func (m \*MIMEType) IsScriptable() bool](<#MIMEType.IsScriptable>)
+  - [func (m \*MIMEType) IsXML() bool](<#MIMEType.IsXML>)
+  - [func (m \*MIMEType) IsZIP() bool](<#MIMEType.IsZIP>)
+  - [func (m \*MIMEType) Minimize(supported func(essence string) bool) string](<#MIMEType.Minimize>)
+  - [func (m \*MIMEType) Param(name string) (string, bool)](<#MIMEType.Param>)
+  - [func (m \*MIMEType) SetParam(name, value string)](<#MIMEType.SetParam>)
+  - [func (m \*MIMEType) String() string](<#MIMEType.String>)
 - [type Options](<#Options>)
 - [type Param](<#Param>)
 
 
 ## Constants
 
-<a name="HeaderSize"></a>HeaderSize is the number of leading bytes of a resource the sniffing algorithms look at \(the "resource header"\).
+<a name="HeaderSize"></a>HeaderSize is the number of leading bytes of a resource the sniffing algorithms look at (the "resource header").
 
 ```go
 const HeaderSize = 1445
@@ -115,7 +115,7 @@ IsApacheBugType reports whether a Content\-Type header value is one of those tha
 func Sniff(header []byte, supplied string, opt Options) string
 ```
 
-Sniff implements the "MIME type sniffing algorithm" for a resource loaded in a browsing context. supplied is the Content\-Type header value \("" if absent\). It returns the computed MIME type, serialized.
+Sniff implements the "MIME type sniffing algorithm" for a resource loaded in a browsing context. supplied is the Content\-Type header value ("" if absent). It returns the computed MIME type, serialized.
 
 <a name="SniffArchive"></a>
 ## func SniffArchive
@@ -193,7 +193,7 @@ func ParseMIMEType(input string) (*MIMEType, bool)
 ParseMIMEType implements "parse a MIME type". It reports false on failure.
 
 <a name="MIMEType.Essence"></a>
-### func \(\*MIMEType\) Essence
+### func (\*MIMEType) Essence
 
 ```go
 func (m *MIMEType) Essence() string
@@ -202,7 +202,7 @@ func (m *MIMEType) Essence() string
 Essence returns "type/subtype".
 
 <a name="MIMEType.IsArchive"></a>
-### func \(\*MIMEType\) IsArchive
+### func (\*MIMEType) IsArchive
 
 ```go
 func (m *MIMEType) IsArchive() bool
@@ -211,7 +211,7 @@ func (m *MIMEType) IsArchive() bool
 IsArchive reports application/x\-rar\-compressed, application/zip or application/x\-gzip.
 
 <a name="MIMEType.IsAudioOrVideo"></a>
-### func \(\*MIMEType\) IsAudioOrVideo
+### func (\*MIMEType) IsAudioOrVideo
 
 ```go
 func (m *MIMEType) IsAudioOrVideo() bool
@@ -220,7 +220,7 @@ func (m *MIMEType) IsAudioOrVideo() bool
 IsAudioOrVideo reports audio/\*, video/\* or application/ogg.
 
 <a name="MIMEType.IsFont"></a>
-### func \(\*MIMEType\) IsFont
+### func (\*MIMEType) IsFont
 
 ```go
 func (m *MIMEType) IsFont() bool
@@ -229,7 +229,7 @@ func (m *MIMEType) IsFont() bool
 IsFont reports font/\* and the legacy application font types.
 
 <a name="MIMEType.IsHTML"></a>
-### func \(\*MIMEType\) IsHTML
+### func (\*MIMEType) IsHTML
 
 ```go
 func (m *MIMEType) IsHTML() bool
@@ -238,7 +238,7 @@ func (m *MIMEType) IsHTML() bool
 IsHTML reports text/html.
 
 <a name="MIMEType.IsImage"></a>
-### func \(\*MIMEType\) IsImage
+### func (\*MIMEType) IsImage
 
 ```go
 func (m *MIMEType) IsImage() bool
@@ -247,7 +247,7 @@ func (m *MIMEType) IsImage() bool
 IsImage reports whether the type is image/\*.
 
 <a name="MIMEType.IsJSON"></a>
-### func \(\*MIMEType\) IsJSON
+### func (\*MIMEType) IsJSON
 
 ```go
 func (m *MIMEType) IsJSON() bool
@@ -256,7 +256,7 @@ func (m *MIMEType) IsJSON() bool
 IsJSON reports a subtype ending in "\+json", application/json or text/json.
 
 <a name="MIMEType.IsJavaScript"></a>
-### func \(\*MIMEType\) IsJavaScript
+### func (\*MIMEType) IsJavaScript
 
 ```go
 func (m *MIMEType) IsJavaScript() bool
@@ -265,7 +265,7 @@ func (m *MIMEType) IsJavaScript() bool
 IsJavaScript reports the JavaScript MIME type essences.
 
 <a name="MIMEType.IsScriptable"></a>
-### func \(\*MIMEType\) IsScriptable
+### func (\*MIMEType) IsScriptable
 
 ```go
 func (m *MIMEType) IsScriptable() bool
@@ -274,7 +274,7 @@ func (m *MIMEType) IsScriptable() bool
 IsScriptable reports XML, HTML and application/pdf.
 
 <a name="MIMEType.IsXML"></a>
-### func \(\*MIMEType\) IsXML
+### func (\*MIMEType) IsXML
 
 ```go
 func (m *MIMEType) IsXML() bool
@@ -283,7 +283,7 @@ func (m *MIMEType) IsXML() bool
 IsXML reports a subtype ending in "\+xml", text/xml or application/xml.
 
 <a name="MIMEType.IsZIP"></a>
-### func \(\*MIMEType\) IsZIP
+### func (\*MIMEType) IsZIP
 
 ```go
 func (m *MIMEType) IsZIP() bool
@@ -292,25 +292,25 @@ func (m *MIMEType) IsZIP() bool
 IsZIP reports a subtype ending in "\+zip" or application/zip.
 
 <a name="MIMEType.Minimize"></a>
-### func \(\*MIMEType\) Minimize
+### func (\*MIMEType) Minimize
 
 ```go
 func (m *MIMEType) Minimize(supported func(essence string) bool) string
 ```
 
-Minimize implements "minimize a supported MIME type" for a user agent that supports the types it is asked about \(supported reports whether an essence is supported; nil means all are\).
+Minimize implements "minimize a supported MIME type" for a user agent that supports the types it is asked about (supported reports whether an essence is supported; nil means all are).
 
 <a name="MIMEType.Param"></a>
-### func \(\*MIMEType\) Param
+### func (\*MIMEType) Param
 
 ```go
 func (m *MIMEType) Param(name string) (string, bool)
 ```
 
-Param returns the value of the named parameter \(name in lowercase\).
+Param returns the value of the named parameter (name in lowercase).
 
 <a name="MIMEType.SetParam"></a>
-### func \(\*MIMEType\) SetParam
+### func (\*MIMEType) SetParam
 
 ```go
 func (m *MIMEType) SetParam(name, value string)
@@ -354,7 +354,7 @@ text/plain
 </details>
 
 <a name="MIMEType.String"></a>
-### func \(\*MIMEType\) String
+### func (\*MIMEType) String
 
 ```go
 func (m *MIMEType) String() string

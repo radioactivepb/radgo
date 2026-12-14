@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/mpris"
 ```
 
-Package mpris makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command\-line tools such as playerctl. It implements the player side of MPRIS 2.2, the Media Player Remote Interfacing Specification \(https://specifications.freedesktop.org/mpris-spec/2.2/\), on the D\-Bus session bus with sys/dbus.
+Package mpris makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command\-line tools such as playerctl. It implements the player side of MPRIS 2.2, the Media Player Remote Interfacing Specification (https://specifications.freedesktop.org/mpris-spec/2.2/), on the D\-Bus session bus with sys/dbus.
 
 A Player claims the bus name org.mpris.MediaPlayer2.\<name\> and exports the org.mpris.MediaPlayer2 and org.mpris.MediaPlayer2.Player interfaces. The program reports what it is playing with the setters; the desktop's requests arrive through the On… callbacks in Options:
 
@@ -35,7 +35,7 @@ Capabilities follow the callbacks: the player tells the desktop it can go to the
 
 Positions and lengths are time.Duration values; the package converts them to the specification's microseconds.
 
-Not supported: the optional TrackList and Playlists interfaces, Fullscreen, and playback rates other than 1 \(Rate, MinimumRate and MaximumRate are always 1\).
+Not supported: the optional TrackList and Playlists interfaces, Fullscreen, and playback rates other than 1 (Rate, MinimumRate and MaximumRate are always 1).
 
 ### Status
 
@@ -104,21 +104,21 @@ func main() {
 - [type Metadata](<#Metadata>)
 - [type Options](<#Options>)
 - [type Player](<#Player>)
-  - [func New\(ctx context.Context, name string, o \*Options\) \(\*Player, error\)](<#New>)
-  - [func \(p \*Player\) BusName\(\) string](<#Player.BusName>)
-  - [func \(p \*Player\) Close\(\) error](<#Player.Close>)
-  - [func \(p \*Player\) Seeked\(pos time.Duration\) error](<#Player.Seeked>)
-  - [func \(p \*Player\) SetCanGoNext\(ok bool\) error](<#Player.SetCanGoNext>)
-  - [func \(p \*Player\) SetCanGoPrevious\(ok bool\) error](<#Player.SetCanGoPrevious>)
-  - [func \(p \*Player\) SetCanPause\(ok bool\) error](<#Player.SetCanPause>)
-  - [func \(p \*Player\) SetCanPlay\(ok bool\) error](<#Player.SetCanPlay>)
-  - [func \(p \*Player\) SetCanSeek\(ok bool\) error](<#Player.SetCanSeek>)
-  - [func \(p \*Player\) SetLoop\(l Loop\) error](<#Player.SetLoop>)
-  - [func \(p \*Player\) SetMetadata\(m Metadata\) error](<#Player.SetMetadata>)
-  - [func \(p \*Player\) SetPosition\(pos time.Duration\) error](<#Player.SetPosition>)
-  - [func \(p \*Player\) SetShuffle\(on bool\) error](<#Player.SetShuffle>)
-  - [func \(p \*Player\) SetStatus\(s Status\) error](<#Player.SetStatus>)
-  - [func \(p \*Player\) SetVolume\(v float64\) error](<#Player.SetVolume>)
+  - [func New(ctx context.Context, name string, o \*Options) (\*Player, error)](<#New>)
+  - [func (p \*Player) BusName() string](<#Player.BusName>)
+  - [func (p \*Player) Close() error](<#Player.Close>)
+  - [func (p \*Player) Seeked(pos time.Duration) error](<#Player.Seeked>)
+  - [func (p \*Player) SetCanGoNext(ok bool) error](<#Player.SetCanGoNext>)
+  - [func (p \*Player) SetCanGoPrevious(ok bool) error](<#Player.SetCanGoPrevious>)
+  - [func (p \*Player) SetCanPause(ok bool) error](<#Player.SetCanPause>)
+  - [func (p \*Player) SetCanPlay(ok bool) error](<#Player.SetCanPlay>)
+  - [func (p \*Player) SetCanSeek(ok bool) error](<#Player.SetCanSeek>)
+  - [func (p \*Player) SetLoop(l Loop) error](<#Player.SetLoop>)
+  - [func (p \*Player) SetMetadata(m Metadata) error](<#Player.SetMetadata>)
+  - [func (p \*Player) SetPosition(pos time.Duration) error](<#Player.SetPosition>)
+  - [func (p \*Player) SetShuffle(on bool) error](<#Player.SetShuffle>)
+  - [func (p \*Player) SetStatus(s Status) error](<#Player.SetStatus>)
+  - [func (p \*Player) SetVolume(v float64) error](<#Player.SetVolume>)
 - [type Status](<#Status>)
 
 
@@ -228,7 +228,7 @@ type Metadata struct {
 
 Options configure a Player. A nil \*Options means all defaults: a player that only reports what plays and accepts no commands.
 
-The On… callbacks are the desktop's requests. A nil callback means the player does not support that request, and the matching capability \(CanRaise, CanGoNext, CanSeek, …\) is false. Callbacks run one at a time on the bus connection's handler goroutine \(see dbus.Client\), so they should return quickly, for example by posting the work to the program's own event loop; they may call the Player's methods.
+The On… callbacks are the desktop's requests. A nil callback means the player does not support that request, and the matching capability (CanRaise, CanGoNext, CanSeek, …) is false. Callbacks run one at a time on the bus connection's handler goroutine (see dbus.Client), so they should return quickly, for example by posting the work to the program's own event loop; they may call the Player's methods.
 
 ```go
 type Options struct {
@@ -313,12 +313,12 @@ type Player struct {
 func New(ctx context.Context, name string, o *Options) (*Player, error)
 ```
 
-New connects to the session bus \(or uses o.Bus\), exports the player and claims the bus name org.mpris.MediaPlayer2.\<name\>. The name is the player's short name, such as "vlc" or "example"; it may contain dots. ctx bounds connecting and claiming the name. New copies o.
+New connects to the session bus (or uses o.Bus), exports the player and claims the bus name org.mpris.MediaPlayer2.\<name\>. The name is the player's short name, such as "vlc" or "example"; it may contain dots. ctx bounds connecting and claiming the name. New copies o.
 
-Errors: ErrInvalidName, ErrUnavailable \(wrapping the connection error\), ErrNameTaken, or an error from the bus.
+Errors: ErrInvalidName, ErrUnavailable (wrapping the connection error), ErrNameTaken, or an error from the bus.
 
 <a name="Player.BusName"></a>
-### func \(\*Player\) BusName
+### func (\*Player) BusName
 
 ```go
 func (p *Player) BusName() string
@@ -327,7 +327,7 @@ func (p *Player) BusName() string
 BusName returns the bus name the player owns, including the instance suffix of Options.Unique.
 
 <a name="Player.Close"></a>
-### func \(\*Player\) Close
+### func (\*Player) Close
 
 ```go
 func (p *Player) Close() error
@@ -336,13 +336,13 @@ func (p *Player) Close() error
 Close releases the bus name and stops serving requests. It closes the bus connection unless it came from Options.Bus. Calling Close again does nothing.
 
 <a name="Player.Seeked"></a>
-### func \(\*Player\) Seeked
+### func (\*Player) Seeked
 
 ```go
 func (p *Player) Seeked(pos time.Duration) error
 ```
 
-Seeked reports that the position jumped to pos \(after a seek, or a restart of the track\) and sends the Seeked signal.
+Seeked reports that the position jumped to pos (after a seek, or a restart of the track) and sends the Seeked signal.
 
 <details><summary>Example</summary>
 <p>
@@ -377,52 +377,52 @@ func main() {
 </details>
 
 <a name="Player.SetCanGoNext"></a>
-### func \(\*Player\) SetCanGoNext
+### func (\*Player) SetCanGoNext
 
 ```go
 func (p *Player) SetCanGoNext(ok bool) error
 ```
 
-SetCanGoNext turns the CanGoNext capability off \(at the end of the queue, say\) or on again. It is never on while Options.OnNext is nil. The other SetCan… methods do the same for their capabilities; all start on.
+SetCanGoNext turns the CanGoNext capability off (at the end of the queue, say) or on again. It is never on while Options.OnNext is nil. The other SetCan… methods do the same for their capabilities; all start on.
 
 <a name="Player.SetCanGoPrevious"></a>
-### func \(\*Player\) SetCanGoPrevious
+### func (\*Player) SetCanGoPrevious
 
 ```go
 func (p *Player) SetCanGoPrevious(ok bool) error
 ```
 
-SetCanGoPrevious turns CanGoPrevious off or on \(see SetCanGoNext\).
+SetCanGoPrevious turns CanGoPrevious off or on (see SetCanGoNext).
 
 <a name="Player.SetCanPause"></a>
-### func \(\*Player\) SetCanPause
+### func (\*Player) SetCanPause
 
 ```go
 func (p *Player) SetCanPause(ok bool) error
 ```
 
-SetCanPause turns CanPause off or on \(see SetCanGoNext\), for example for a live stream.
+SetCanPause turns CanPause off or on (see SetCanGoNext), for example for a live stream.
 
 <a name="Player.SetCanPlay"></a>
-### func \(\*Player\) SetCanPlay
+### func (\*Player) SetCanPlay
 
 ```go
 func (p *Player) SetCanPlay(ok bool) error
 ```
 
-SetCanPlay turns CanPlay off or on \(see SetCanGoNext\), for example while nothing is queued.
+SetCanPlay turns CanPlay off or on (see SetCanGoNext), for example while nothing is queued.
 
 <a name="Player.SetCanSeek"></a>
-### func \(\*Player\) SetCanSeek
+### func (\*Player) SetCanSeek
 
 ```go
 func (p *Player) SetCanSeek(ok bool) error
 ```
 
-SetCanSeek turns CanSeek off or on \(see SetCanGoNext\).
+SetCanSeek turns CanSeek off or on (see SetCanGoNext).
 
 <a name="Player.SetLoop"></a>
-### func \(\*Player\) SetLoop
+### func (\*Player) SetLoop
 
 ```go
 func (p *Player) SetLoop(l Loop) error
@@ -431,7 +431,7 @@ func (p *Player) SetLoop(l Loop) error
 SetLoop reports the repeat mode. It returns ErrInvalidValue for a Loop that is not one of the constants.
 
 <a name="Player.SetMetadata"></a>
-### func \(\*Player\) SetMetadata
+### func (\*Player) SetMetadata
 
 ```go
 func (p *Player) SetMetadata(m Metadata) error
@@ -440,7 +440,7 @@ func (p *Player) SetMetadata(m Metadata) error
 SetMetadata reports the current track, replacing all of the previous track's metadata. The player keeps m's slices and map; don't modify them afterwards.
 
 <a name="Player.SetPosition"></a>
-### func \(\*Player\) SetPosition
+### func (\*Player) SetPosition
 
 ```go
 func (p *Player) SetPosition(pos time.Duration) error
@@ -449,7 +449,7 @@ func (p *Player) SetPosition(pos time.Duration) error
 SetPosition reports the playback position in the current track. As the specification asks, it sends no signal: desktops read the position when they need it. Use Seeked when the position jumps.
 
 <a name="Player.SetShuffle"></a>
-### func \(\*Player\) SetShuffle
+### func (\*Player) SetShuffle
 
 ```go
 func (p *Player) SetShuffle(on bool) error
@@ -458,7 +458,7 @@ func (p *Player) SetShuffle(on bool) error
 SetShuffle reports whether shuffle is on.
 
 <a name="Player.SetStatus"></a>
-### func \(\*Player\) SetStatus
+### func (\*Player) SetStatus
 
 ```go
 func (p *Player) SetStatus(s Status) error
@@ -467,7 +467,7 @@ func (p *Player) SetStatus(s Status) error
 SetStatus reports whether the player is playing, paused or stopped. It returns ErrInvalidValue for a Status that is not one of the constants.
 
 <a name="Player.SetVolume"></a>
-### func \(\*Player\) SetVolume
+### func (\*Player) SetVolume
 
 ```go
 func (p *Player) SetVolume(v float64) error

@@ -8,11 +8,11 @@ import "git.radon.win/radon/radlib-go/cad/cleanup"
 
 Package cleanup turns raw vector geometry, such as the paths of a PDF drawing, into clean CAD geometry, so that one line drawn in the source becomes one entity: it recognises arcs and circles in flattened polylines and Bézier curves, merges collinear, overlapping and duplicate segments and touching arcs, joins connected pieces into chains for polylines, and merges polygons that tile a region into its outline.
 
-Use it between a reader of untidy vector data \(a PDF or plotter file importer\) and a CAD model such as cad/drawing. Do not use it for geometry that is already clean, such as entities read from a DXF file or built by a program: put those in a \[drawing.Drawing\] directly. It is not a general polygon library either: [UnionRings](<#UnionRings>) only merges rings that share edges, and there are no booleans of overlapping polygons, no offsetting and no clipping.
+Use it between a reader of untidy vector data (a PDF or plotter file importer) and a CAD model such as cad/drawing. Do not use it for geometry that is already clean, such as entities read from a DXF file or built by a program: put those in a [drawing.Drawing] directly. It is not a general polygon library either: [UnionRings](<#UnionRings>) only merges rings that share edges, and there are no booleans of overlapping polygons, no offsetting and no clipping.
 
 ### Pieces, units and tolerances
 
-The unit of work is a [Piece](<#Piece>): a line, circular arc or cubic Bézier with a \[drawing.Style\]. Points are \[drawing.Point\] values in drawing units, in a y\-up coordinate system \(as in PDF and DXF\), so a positive \[Piece.Sweep\] is counter\-clockwise. Angles are in radians. Every tolerance \(tol, eps, absTol, \[ArcOptions.Tolerance\]\) is a distance in drawing units; deviations given in percent are percent of a radius.
+The unit of work is a [Piece](<#Piece>): a line, circular arc or cubic Bézier with a [drawing.Style]. Points are [drawing.Point] values in drawing units, in a y\-up coordinate system (as in PDF and DXF), so a positive [Piece.Sweep] is counter\-clockwise. Angles are in radians. Every tolerance (tol, eps, absTol, [ArcOptions.Tolerance]) is a distance in drawing units; deviations given in percent are percent of a radius.
 
 ### Quick start
 
@@ -35,19 +35,19 @@ for _, ch := range cleanup.Join(pieces, tol) {
 }
 ```
 
-Before that, [ArcsFromSegments](<#ArcsFromSegments>) turns a flattened polyline into lines and arcs, and [BezierToArc](<#BezierToArc>) turns a Bézier that is really a circular arc into one; [MergeArcs](<#MergeArcs>) then merges arcs that continue each other. [MergeNearCollinear](<#MergeNearCollinear>) merges lines that continue each other almost straight, as the pieces of a line traced from a scan do. Pass only lines to [MergeCollinear](<#MergeCollinear>) and only arcs \(or pieces with no radius, which it keeps as they are\) to [MergeArcs](<#MergeArcs>). [FitCircle](<#FitCircle>) and [FitEllipseAxis](<#FitEllipseAxis>) are the least\-squares fits underneath.
+Before that, [ArcsFromSegments](<#ArcsFromSegments>) turns a flattened polyline into lines and arcs, and [BezierToArc](<#BezierToArc>) turns a Bézier that is really a circular arc into one; [MergeArcs](<#MergeArcs>) then merges arcs that continue each other. [MergeNearCollinear](<#MergeNearCollinear>) merges lines that continue each other almost straight, as the pieces of a line traced from a scan do. Pass only lines to [MergeCollinear](<#MergeCollinear>) and only arcs (or pieces with no radius, which it keeps as they are) to [MergeArcs](<#MergeArcs>). [FitCircle](<#FitCircle>) and [FitEllipseAxis](<#FitEllipseAxis>) are the least\-squares fits underneath.
 
 ### Inputs, outputs and limits
 
-No function modifies its input slices, and results are new slices that the caller owns, with one exception: [PurgeCollinear](<#PurgeCollinear>) returns a chain of fewer than two pieces as it is, sharing the input's Pieces slice. Pieces that are passed through unchanged are copies of the input pieces. NaN, infinite and huge values do not panic or hang: they leave a piece unchanged or end a merge, as each function says \(a NaN in [ArcOptions](<#ArcOptions>) is not rejected: see there\).
+No function modifies its input slices, and results are new slices that the caller owns, with one exception: [PurgeCollinear](<#PurgeCollinear>) returns a chain of fewer than two pieces as it is, sharing the input's Pieces slice. Pieces that are passed through unchanged are copies of the input pieces. NaN, infinite and huge values do not panic or hang: they leave a piece unchanged or end a merge, as each function says (a NaN in [ArcOptions](<#ArcOptions>) is not rejected: see there).
 
-The same input gives the same output within one build of the program; amd64 and arm64 builds may differ in the last bits of a float result \(fused multiply\-add\).
+The same input gives the same output within one build of the program; amd64 and arm64 builds may differ in the last bits of a float result (fused multiply\-add).
 
-Work is linear in the input apart from documented bounds: \[ArcOptions.MaxArcSegments\] for arc growth \(quadratic when it is negative, which means no limit\), [DefaultMaxUnionEdges](<#DefaultMaxUnionEdges>) for [UnionRings](<#UnionRings>), at most 64 ends looked at per point \(within about 4·tol\) in [Join](<#Join>), and the grid and run limits of [MergeNearCollinear](<#MergeNearCollinear>).
+Work is linear in the input apart from documented bounds: [ArcOptions.MaxArcSegments] for arc growth (quadratic when it is negative, which means no limit), [DefaultMaxUnionEdges](<#DefaultMaxUnionEdges>) for [UnionRings](<#UnionRings>), at most 64 ends looked at per point (within about 4·tol) in [Join](<#Join>), and the grid and run limits of [MergeNearCollinear](<#MergeNearCollinear>).
 
 ### Status
 
-Experimental: the tolerances were tuned on one plotter\-style PDF with its AutoCAD original as ground truth \(circles 101/101, ellipses 31/31, line recall and precision 95%\) and on PDFs from reportlab, matplotlib and LibreOffice; there is no reference implementation to compare with.
+Experimental: the tolerances were tuned on one plotter\-style PDF with its AutoCAD original as ground truth (circles 101/101, ellipses 31/31, line recall and precision 95%) and on PDFs from reportlab, matplotlib and LibreOffice; there is no reference implementation to compare with.
 
 The functions keep no state and are safe for concurrent use, as long as no goroutine modifies a slice while a function reads it.
 
@@ -98,33 +98,33 @@ closed: false
 ## Index
 
 - [Constants](<#constants>)
-- [func BezierPoint\(p0, c1, c2, p1 drawing.Point, t float64\) drawing.Point](<#BezierPoint>)
-- [func FitCircle\(pts \[\]drawing.Point\) \(drawing.Point, float64, bool\)](<#FitCircle>)
-- [func FitEllipseAxis\(pts \[\]drawing.Point\) \(c drawing.Point, ax, ay, maxDev float64, ok bool\)](<#FitEllipseAxis>)
-- [func UnionRings\(rings \[\]\[\]drawing.Point, eps float64\) \(loops \[\]\[\]drawing.Point, ok bool\)](<#UnionRings>)
+- [func BezierPoint(p0, c1, c2, p1 drawing.Point, t float64) drawing.Point](<#BezierPoint>)
+- [func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool)](<#FitCircle>)
+- [func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float64, ok bool)](<#FitEllipseAxis>)
+- [func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, ok bool)](<#UnionRings>)
 - [type ArcOptions](<#ArcOptions>)
 - [type Chain](<#Chain>)
-  - [func Join\(pieces \[\]Piece, tol float64\) \[\]Chain](<#Join>)
-  - [func PurgeCollinear\(c Chain, tol float64\) Chain](<#PurgeCollinear>)
+  - [func Join(pieces []Piece, tol float64) []Chain](<#Join>)
+  - [func PurgeCollinear(c Chain, tol float64) Chain](<#PurgeCollinear>)
 - [type Kind](<#Kind>)
 - [type NearCollinearOptions](<#NearCollinearOptions>)
 - [type Piece](<#Piece>)
-  - [func ArcsFromSegments\(pts \[\]drawing.Point, st drawing.Style, opt \*ArcOptions\) \[\]Piece](<#ArcsFromSegments>)
-  - [func BezierToArc\(p Piece, devPct, absTol float64\) \(Piece, bool\)](<#BezierToArc>)
-  - [func MergeArcs\(arcs \[\]Piece, tol float64\) \[\]Piece](<#MergeArcs>)
-  - [func MergeCollinear\(lines \[\]Piece, tol float64\) \[\]Piece](<#MergeCollinear>)
-  - [func MergeNearCollinear\(lines \[\]Piece, o NearCollinearOptions\) \[\]Piece](<#MergeNearCollinear>)
-  - [func \(p Piece\) Bulge\(\) float64](<#Piece.Bulge>)
-  - [func \(p Piece\) Flatten\(tol float64\) \[\]drawing.Point](<#Piece.Flatten>)
-  - [func \(p Piece\) IsFullCircle\(\) bool](<#Piece.IsFullCircle>)
-  - [func \(p Piece\) Length\(\) float64](<#Piece.Length>)
-  - [func \(p Piece\) Reverse\(\) Piece](<#Piece.Reverse>)
-  - [func \(p Piece\) StartAngle\(\) float64](<#Piece.StartAngle>)
+  - [func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt \*ArcOptions) []Piece](<#ArcsFromSegments>)
+  - [func BezierToArc(p Piece, devPct, absTol float64) (Piece, bool)](<#BezierToArc>)
+  - [func MergeArcs(arcs []Piece, tol float64) []Piece](<#MergeArcs>)
+  - [func MergeCollinear(lines []Piece, tol float64) []Piece](<#MergeCollinear>)
+  - [func MergeNearCollinear(lines []Piece, o NearCollinearOptions) []Piece](<#MergeNearCollinear>)
+  - [func (p Piece) Bulge() float64](<#Piece.Bulge>)
+  - [func (p Piece) Flatten(tol float64) []drawing.Point](<#Piece.Flatten>)
+  - [func (p Piece) IsFullCircle() bool](<#Piece.IsFullCircle>)
+  - [func (p Piece) Length() float64](<#Piece.Length>)
+  - [func (p Piece) Reverse() Piece](<#Piece.Reverse>)
+  - [func (p Piece) StartAngle() float64](<#Piece.StartAngle>)
 
 
 ## Constants
 
-<a name="DefaultMaxArcSegments"></a>DefaultMaxArcSegments is the default for \[ArcOptions.MaxArcSegments\]. Growing an arc re\-checks every vertex it spans, so this bounds the work per vertex.
+<a name="DefaultMaxArcSegments"></a>DefaultMaxArcSegments is the default for [ArcOptions.MaxArcSegments]. Growing an arc re\-checks every vertex it spans, so this bounds the work per vertex.
 
 ```go
 const DefaultMaxArcSegments = 128
@@ -136,7 +136,7 @@ const DefaultMaxArcSegments = 128
 const DefaultMaxUnionEdges = 4000
 ```
 
-<a name="DefaultNearAngle"></a>DefaultNearAngle is the largest difference in direction, in radians \(2°\), between two pieces that [MergeNearCollinear](<#MergeNearCollinear>) merges when \[NearCollinearOptions.Angle\] is zero.
+<a name="DefaultNearAngle"></a>DefaultNearAngle is the largest difference in direction, in radians (2°), between two pieces that [MergeNearCollinear](<#MergeNearCollinear>) merges when [NearCollinearOptions.Angle] is zero.
 
 ```go
 const DefaultNearAngle = 2 * math.Pi / 180
@@ -149,7 +149,7 @@ const DefaultNearAngle = 2 * math.Pi / 180
 func BezierPoint(p0, c1, c2, p1 drawing.Point, t float64) drawing.Point
 ```
 
-BezierPoint evaluates the cubic Bézier from p0 to p1 with control points c1 and c2 at parameter t: p0 at t = 0, p1 at t = 1. A t outside \[0, 1\] extrapolates.
+BezierPoint evaluates the cubic Bézier from p0 to p1 with control points c1 and c2 at parameter t: p0 at t = 0, p1 at t = 1. A t outside [0, 1] extrapolates.
 
 <a name="FitCircle"></a>
 ## func FitCircle
@@ -158,7 +158,7 @@ BezierPoint evaluates the cubic Bézier from p0 to p1 with control points c1 and
 func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool)
 ```
 
-FitCircle returns the least\-squares \(Kåsa\) circle through the points: its centre and radius in drawing units, and true. It returns false \(and zeros\) if there are fewer than three points, they are collinear \(to within a tolerance relative to their spread\) or a value is not finite.
+FitCircle returns the least\-squares (Kåsa) circle through the points: its centre and radius in drawing units, and true. It returns false (and zeros) if there are fewer than three points, they are collinear (to within a tolerance relative to their spread) or a value is not finite.
 
 <a name="FitEllipseAxis"></a>
 ## func FitEllipseAxis
@@ -167,7 +167,7 @@ FitCircle returns the least\-squares \(Kåsa\) circle through the points: its ce
 func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float64, ok bool)
 ```
 
-FitEllipseAxis fits an axis\-aligned ellipse to points \(least squares on A·x² \+ C·y² \+ D·x \+ E·y = 1 around the centroid\) and returns its centre and semi\-axes along x and y, plus the largest deviation of a point from it \(an approximate distance, measured along the line through the centre\), all in drawing units, and true. It does not fit rotated ellipses. It returns zeros and false if there are fewer than six points, they do not lie on an ellipse \(the fit is not one\) or a value is not finite.
+FitEllipseAxis fits an axis\-aligned ellipse to points (least squares on A·x² \+ C·y² \+ D·x \+ E·y = 1 around the centroid) and returns its centre and semi\-axes along x and y, plus the largest deviation of a point from it (an approximate distance, measured along the line through the centre), all in drawing units, and true. It does not fit rotated ellipses. It returns zeros and false if there are fewer than six points, they do not lie on an ellipse (the fit is not one) or a value is not finite.
 
 <a name="UnionRings"></a>
 ## func UnionRings
@@ -176,9 +176,9 @@ FitEllipseAxis fits an axis\-aligned ellipse to points \(least squares on A·x²
 func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, ok bool)
 ```
 
-UnionRings merges polygons that tile a region \(sharing edges, as plotter drivers cut filled shapes\) into the region's outline loops: shared edges cancel, the remaining edges are chained into loops. Edges are split at vertices lying on them first, so T\-junctions cancel too. ok is false if the boundary cannot be chained cleanly, which includes an eps that is not positive and finite, a coordinate that is not finite, and coordinates too large for eps to resolve.
+UnionRings merges polygons that tile a region (sharing edges, as plotter drivers cut filled shapes) into the region's outline loops: shared edges cancel, the remaining edges are chained into loops. Edges are split at vertices lying on them first, so T\-junctions cancel too. ok is false if the boundary cannot be chained cleanly, which includes an eps that is not positive and finite, a coordinate that is not finite, and coordinates too large for eps to resolve.
 
-eps is a distance in drawing units: points within it are the same. Rings are open \(the last point is not repeated; a repeated one is ignored\) and may run either way; rings of fewer than three points are skipped. Each loop is a new slice of points with collinear vertices removed and the first point not repeated: a vertex is removed only while every point dropped between two kept vertices stays within eps of the segment joining them, so a finely drawn curve keeps its shape, and a loop that lies within eps of a single segment \(flat or smaller than eps\) is left out. Loops are oriented by nesting: a loop inside an even number of other loops is an outer boundary and runs counter\-clockwise, one inside an odd number is a hole and runs clockwise \(y up\). For tiles this is the side the region lies on; rings that do not share edges but nest, such as an outline and its hole given as two rings, come out as an even\-odd fill would draw them. More than [DefaultMaxUnionEdges](<#DefaultMaxUnionEdges>) edges in all return ok false. rings is not modified.
+eps is a distance in drawing units: points within it are the same. Rings are open (the last point is not repeated; a repeated one is ignored) and may run either way; rings of fewer than three points are skipped. Each loop is a new slice of points with collinear vertices removed and the first point not repeated: a vertex is removed only while every point dropped between two kept vertices stays within eps of the segment joining them, so a finely drawn curve keeps its shape, and a loop that lies within eps of a single segment (flat or smaller than eps) is left out. Loops are oriented by nesting: a loop inside an even number of other loops is an outer boundary and runs counter\-clockwise, one inside an odd number is a hole and runs clockwise (y up). For tiles this is the side the region lies on; rings that do not share edges but nest, such as an outline and its hole given as two rings, come out as an even\-odd fill would draw them. More than [DefaultMaxUnionEdges](<#DefaultMaxUnionEdges>) edges in all return ok false. rings is not modified.
 
 <details><summary>Example</summary>
 <p>
@@ -215,7 +215,7 @@ true [[{0 0} {20 0} {20 10} {0 10}]]
 <a name="ArcOptions"></a>
 ## type ArcOptions
 
-ArcOptions are options for [ArcsFromSegments](<#ArcsFromSegments>). The zero value and nil are the defaults; a field that is zero or negative takes its default, except MaxArcSegments, where a negative value means no limit. NaN is neither, so it is not replaced: a NaN Tolerance or MaxDeviationPct turns the deviation check off \(every vertex passes, and a spiral growing 30% per step can become one arc\), so do not pass NaN.
+ArcOptions are options for [ArcsFromSegments](<#ArcsFromSegments>). The zero value and nil are the defaults; a field that is zero or negative takes its default, except MaxArcSegments, where a negative value means no limit. NaN is neither, so it is not replaced: a NaN Tolerance or MaxDeviationPct turns the deviation check off (every vertex passes, and a spiral growing 30% per step can become one arc), so do not pass NaN.
 
 ```go
 type ArcOptions struct {
@@ -270,9 +270,9 @@ type Chain struct {
 func Join(pieces []Piece, tol float64) []Chain
 ```
 
-Join links pieces with coincident end points \(within tol, in drawing units\) into chains. Pieces are only joined through nodes where exactly two piece ends meet and the styles match, so junctions \(T\-joints, wire branch points\) remain separate entities. A point where more than 64 ends crowd together counts as a junction. The 64 counts the ends in the neighbouring grid cells around the point, that is, within about 4·tol of it, not only the ends at the point itself. A tol of 0 joins only exactly equal ends; a negative or NaN tol joins nothing.
+Join links pieces with coincident end points (within tol, in drawing units) into chains. Pieces are only joined through nodes where exactly two piece ends meet and the styles match, so junctions (T\-joints, wire branch points) remain separate entities. A point where more than 64 ends crowd together counts as a junction. The 64 counts the ends in the neighbouring grid cells around the point, that is, within about 4·tol of it, not only the ends at the point itself. A tol of 0 joins only exactly equal ends; a negative or NaN tol joins nothing.
 
-Every piece appears in exactly one chain, as a copy: reversed where the chain runs through it backwards, and with its P0 moved onto the previous piece's P1 \(and, for a closed chain, the last P1 onto the first P0\) so the joints are exact. A full circle is a chain of its own. Chains come in the order of their first input piece. The result and its Pieces slices are new; pieces is not modified.
+Every piece appears in exactly one chain, as a copy: reversed where the chain runs through it backwards, and with its P0 moved onto the previous piece's P1 (and, for a closed chain, the last P1 onto the first P0) so the joints are exact. A full circle is a chain of its own. Chains come in the order of their first input piece. The result and its Pieces slices are new; pieces is not modified.
 
 <a name="PurgeCollinear"></a>
 ### func PurgeCollinear
@@ -281,7 +281,7 @@ Every piece appears in exactly one chain, as a copy: reversed where the chain ru
 func PurgeCollinear(c Chain, tol float64) Chain
 ```
 
-PurgeCollinear merges consecutive straight pieces in a chain that are collinear within tol \(drawing units\): a run of lines that keep going the same way becomes one line from the first P0 to the last P1, as long as every vertex removed stays within tol of it. At most 4096 vertices are removed from one line. Arcs and Béziers are kept, and the joint between the last and the first piece of a closed chain is kept too. Styles are not compared \([Join](<#Join>) only chains pieces of one style\).
+PurgeCollinear merges consecutive straight pieces in a chain that are collinear within tol (drawing units): a run of lines that keep going the same way becomes one line from the first P0 to the last P1, as long as every vertex removed stays within tol of it. At most 4096 vertices are removed from one line. Arcs and Béziers are kept, and the joint between the last and the first piece of a closed chain is kept too. Styles are not compared ([Join](<#Join>) only chains pieces of one style).
 
 It returns c with a new Pieces slice and the same Closed; c.Pieces is not modified. The exception is a chain of fewer than two pieces, which is returned as it is, sharing c's Pieces slice: changing a piece of the result then changes the input.
 
@@ -307,7 +307,7 @@ const (
 <a name="NearCollinearOptions"></a>
 ## type NearCollinearOptions
 
-NearCollinearOptions says how far from collinear two line pieces may be for [MergeNearCollinear](<#MergeNearCollinear>) to merge them. Offset and Gap are distances in drawing units. For lines traced from a scan \(image/vectorize\), half the stroke width for Offset and two stroke widths for Gap are a good start.
+NearCollinearOptions says how far from collinear two line pieces may be for [MergeNearCollinear](<#MergeNearCollinear>) to merge them. Offset and Gap are distances in drawing units. For lines traced from a scan (image/vectorize), half the stroke width for Offset and two stroke widths for Gap are a good start.
 
 ```go
 type NearCollinearOptions struct {
@@ -330,7 +330,7 @@ type NearCollinearOptions struct {
 
 Piece is one elementary curve: a line, a circular arc or a cubic Bézier. Which fields matter depends on Kind; the others are ignored and are zero in pieces this package makes. The zero value is a zero\-length line at the origin. Coordinates are in drawing units, y up.
 
-For an arc, P0 and P1 lie on the circle \(Center, Radius\) and Sweep is the signed angle from P0 to P1; a full circle has P0 == P1 and a Sweep of ±2π. Nothing checks that the fields agree.
+For an arc, P0 and P1 lie on the circle (Center, Radius) and Sweep is the signed angle from P0 to P1; a full circle has P0 == P1 and a Sweep of ±2π. Nothing checks that the fields agree.
 
 ```go
 type Piece struct {
@@ -351,9 +351,9 @@ type Piece struct {
 func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []Piece
 ```
 
-ArcsFromSegments scans a run of straight segments \(a flattened polyline, given as consecutive points\) and replaces the sub\-runs that lie on a circle with arc pieces; the rest become line pieces. Every piece gets style st. opt may be nil for the defaults \(see [ArcOptions](<#ArcOptions>)\).
+ArcsFromSegments scans a run of straight segments (a flattened polyline, given as consecutive points) and replaces the sub\-runs that lie on a circle with arc pieces; the rest become line pieces. Every piece gets style st. opt may be nil for the defaults (see [ArcOptions](<#ArcOptions>)).
 
-The pieces run in order from pts\[0\] to the last point, each starting where the previous one ends: P0 of an arc is its first vertex and P1 its last, and a run that closes within opt.Tolerance becomes one full circle. Zero\-length segments are dropped, so fewer than two distinct points give no pieces. The result is a new slice; pts is neither modified nor kept.
+The pieces run in order from pts[0] to the last point, each starting where the previous one ends: P0 of an arc is its first vertex and P1 its last, and a run that closes within opt.Tolerance becomes one full circle. Zero\-length segments are dropped, so fewer than two distinct points give no pieces. The result is a new slice; pts is neither modified nor kept.
 
 <details><summary>Example</summary>
 <p>
@@ -400,9 +400,9 @@ kind 1 radius 10.000 sweep 90.0°
 func BezierToArc(p Piece, devPct, absTol float64) (Piece, bool)
 ```
 
-BezierToArc tests whether the cubic Bézier p \(its P0, C1, C2 and P1; Kind is not checked\) is a circular arc and, if so, returns it as a [KindArc](<#KindLine>) piece with p's Style and true. CAD programs export arcs as one Bézier per span of at most 90°, which this recovers exactly.
+BezierToArc tests whether the cubic Bézier p (its P0, C1, C2 and P1; Kind is not checked) is a circular arc and, if so, returns it as a [KindArc](<#KindLine>) piece with p's Style and true. CAD programs export arcs as one Bézier per span of at most 90°, which this recovers exactly.
 
-devPct is the largest deviation allowed from the circle at the sampled points, in percent of the radius. The curve must also leave P0 tangent to the circle. An arc of more than about 182° is accepted only when P0 and P1 are within absTol \(drawing units\) of each other. Curves whose radius would exceed 1e7, collinear or non\-finite points, and S\-curves return p unchanged and false.
+devPct is the largest deviation allowed from the circle at the sampled points, in percent of the radius. The curve must also leave P0 tangent to the circle. An arc of more than about 182° is accepted only when P0 and P1 are within absTol (drawing units) of each other. Curves whose radius would exceed 1e7, collinear or non\-finite points, and S\-curves return p unchanged and false.
 
 <details><summary>Example</summary>
 <p>
@@ -453,9 +453,9 @@ func MergeArcs(arcs []Piece, tol float64) []Piece
 
 MergeArcs merges arcs of the same style, centre and radius whose angular ranges touch or overlap; complete 360° coverage becomes a full circle.
 
-tol is a distance in drawing units: centre and radius are compared after rounding to a multiple of tol \(so two arcs whose centres straddle a rounding edge are not merged\), and ranges merge when the gap between them is at most tol along the circle. A negative, NaN or infinite tol means 0: only arcs with exactly the same centre and radius whose ranges touch exactly merge.
+tol is a distance in drawing units: centre and radius are compared after rounding to a multiple of tol (so two arcs whose centres straddle a rounding edge are not merged), and ranges merge when the gap between them is at most tol along the circle. A negative, NaN or infinite tol means 0: only arcs with exactly the same centre and radius whose ranges touch exactly merge.
 
-The result is a new slice; arcs is not modified. Kind is not checked: pieces with no positive radius \(lines and Béziers as this package makes them\) or a non\-finite centre, radius, sweep or P0 are returned unchanged, as is an arc with no other arc on its circle. The arcs of a circle with more than one arc are replaced by new [KindArc](<#KindLine>) pieces with the first one's centre, radius and style that run counter\-clockwise \(Sweep \> 0\), whatever the input direction; a full circle starts and ends at angle 0. Output order: the pieces passed through unchanged \(no positive radius, or non\-finite\) come first, in input order, then the merged and single arcs ordered by circle in order of first appearance. Merged arcs with zero sweep in the input can have Sweep 0. With tol 0, centres \+0 and \-0 are different circles \(they are compared by their bits\), so such arcs do not merge.
+The result is a new slice; arcs is not modified. Kind is not checked: pieces with no positive radius (lines and Béziers as this package makes them) or a non\-finite centre, radius, sweep or P0 are returned unchanged, as is an arc with no other arc on its circle. The arcs of a circle with more than one arc are replaced by new [KindArc](<#KindLine>) pieces with the first one's centre, radius and style that run counter\-clockwise (Sweep \> 0), whatever the input direction; a full circle starts and ends at angle 0. Output order: the pieces passed through unchanged (no positive radius, or non\-finite) come first, in input order, then the merged and single arcs ordered by circle in order of first appearance. Merged arcs with zero sweep in the input can have Sweep 0. With tol 0, centres \+0 and \-0 are different circles (they are compared by their bits), so such arcs do not merge.
 
 <a name="MergeCollinear"></a>
 ### func MergeCollinear
@@ -464,13 +464,13 @@ The result is a new slice; arcs is not modified. Kind is not checked: pieces wit
 func MergeCollinear(lines []Piece, tol float64) []Piece
 ```
 
-MergeCollinear merges line pieces of the same style that lie on the same infinite line and overlap or touch \(within tol\) into single lines. This removes duplicated strokes and re\-unites lines that the PDF producer split into many short segments.
+MergeCollinear merges line pieces of the same style that lie on the same infinite line and overlap or touch (within tol) into single lines. This removes duplicated strokes and re\-unites lines that the PDF producer split into many short segments.
 
-The direction a piece was drawn in does not matter, and lines near the x axis merge across the 0/π direction seam. Pieces are grouped by direction in buckets of about 1e\-5 rad; two pieces whose directions differ by more than about half a bucket \(5 µrad\) may not be merged; for pieces traced from a scan, whose directions differ by far more, use [MergeNearCollinear](<#MergeNearCollinear>). A NaN, negative or infinite tol is treated as 0. Pieces with NaN or infinite coordinates are returned unchanged. Pieces no longer than tol/100, including zero\-length ones, are dropped. The output is deterministic: the same input always gives the same output. Reordering the input can change which near\-parallel pieces merge, because each piece is compared with the first piece of its group.
+The direction a piece was drawn in does not matter, and lines near the x axis merge across the 0/π direction seam. Pieces are grouped by direction in buckets of about 1e\-5 rad; two pieces whose directions differ by more than about half a bucket (5 µrad) may not be merged; for pieces traced from a scan, whose directions differ by far more, use [MergeNearCollinear](<#MergeNearCollinear>). A NaN, negative or infinite tol is treated as 0. Pieces with NaN or infinite coordinates are returned unchanged. Pieces no longer than tol/100, including zero\-length ones, are dropped. The output is deterministic: the same input always gives the same output. Reordering the input can change which near\-parallel pieces merge, because each piece is compared with the first piece of its group.
 
 tol is a distance in drawing units: both ends of one line must be within tol of the other's line, and the gap between them along it at most tol. Kind is not checked: every piece is treated as the line from P0 to P1, so pass only [KindLine](<#KindLine>) pieces. Pieces whose coordinates overflow when projected are also returned unchanged; the unchanged pieces come first in the output, then the rest grouped by style in order of first appearance and sorted by direction and offset, not in input order.
 
-The result is a new slice; lines is not modified. A piece that merges with nothing is returned as it was. A merged line is a new [KindLine](<#KindLine>) piece with only P0, P1 and the style set, recomputed on the first piece's carrier \(so they may differ from the input in the last bits\), and its direction may be reversed.
+The result is a new slice; lines is not modified. A piece that merges with nothing is returned as it was. A merged line is a new [KindLine](<#KindLine>) piece with only P0, P1 and the style set, recomputed on the first piece's carrier (so they may differ from the input in the last bits), and its direction may be reversed.
 
 <a name="MergeNearCollinear"></a>
 ### func MergeNearCollinear
@@ -479,11 +479,11 @@ The result is a new slice; lines is not modified. A piece that merges with nothi
 func MergeNearCollinear(lines []Piece, o NearCollinearOptions) []Piece
 ```
 
-MergeNearCollinear merges line pieces of the same style that continue one another almost in a straight line, as the pieces of one line traced from a scan do, into single lines. [MergeCollinear](<#MergeCollinear>) needs directions equal to within about 5 µrad; here two pieces merge when their directions differ by at most o.Angle, both ends of the shorter lie within o.Offset of the longer one's line, and the gap between them along it is at most o.Gap \(or they overlap\). Each merged line replaces a run of such pieces, each joined to the run through one of these pairs, and is fitted through their ends: the least\-squares line \(weighted by length\), moved across to midway between the farthest ends on either side when an end is more than o.Offset from it. A run takes a piece only while every one of its ends stays within o.Offset of that line, so a gently curving run of pieces \(an arc traced as lines\) is merged in stretches that stay that straight, close to the fewest that fit. Runs are grown greedily, each from the pieces next to the last, so the count may be one or two above the fewest. A merged line runs from the first to the last of the ends as projected onto it, in the direction of the first piece it replaces.
+MergeNearCollinear merges line pieces of the same style that continue one another almost in a straight line, as the pieces of one line traced from a scan do, into single lines. [MergeCollinear](<#MergeCollinear>) needs directions equal to within about 5 µrad; here two pieces merge when their directions differ by at most o.Angle, both ends of the shorter lie within o.Offset of the longer one's line, and the gap between them along it is at most o.Gap (or they overlap). Each merged line replaces a run of such pieces, each joined to the run through one of these pairs, and is fitted through their ends: the least\-squares line (weighted by length), moved across to midway between the farthest ends on either side when an end is more than o.Offset from it. A run takes a piece only while every one of its ends stays within o.Offset of that line, so a gently curving run of pieces (an arc traced as lines) is merged in stretches that stay that straight, close to the fewest that fit. Runs are grown greedily, each from the pieces next to the last, so the count may be one or two above the fewest. A merged line runs from the first to the last of the ends as projected onto it, in the direction of the first piece it replaces.
 
-A NaN, negative or infinite Offset or Gap is treated as 0, and a NaN, negative or infinite Angle as zero \(the default\). Kind is not checked: pass only [KindLine](<#KindLine>) pieces. Pieces with NaN or infinite coordinates or zero length are returned unchanged. The output keeps the input order: a piece that merges with nothing is returned as it was, at its place, and a merged line \(a new [KindLine](<#KindLine>) piece with only P0, P1 and the style set\) takes the place of the first piece it replaces. The result is a new slice; lines is not modified.
+A NaN, negative or infinite Offset or Gap is treated as 0, and a NaN, negative or infinite Angle as zero (the default). Kind is not checked: pass only [KindLine](<#KindLine>) pieces. Pieces with NaN or infinite coordinates or zero length are returned unchanged. The output keeps the input order: a piece that merges with nothing is returned as it was, at its place, and a merged line (a new [KindLine](<#KindLine>) piece with only P0, P1 and the style set) takes the place of the first piece it replaces. The result is a new slice; lines is not modified.
 
-Work is linear in the input: pieces are found through a grid, each piece is entered in it at most 256 times, each piece looks at most at the 64 entries that follow it in one grid cell and keeps at most 16 neighbours \(so in very crowded places some pieces that could merge may not\), and at most 256 pieces are merged into one line.
+Work is linear in the input: pieces are found through a grid, each piece is entered in it at most 256 times, each piece looks at most at the 64 entries that follow it in one grid cell and keeps at most 16 neighbours (so in very crowded places some pieces that could merge may not), and at most 256 pieces are merged into one line.
 
 <details><summary>Example</summary>
 <p>
@@ -525,25 +525,25 @@ func main() {
 </details>
 
 <a name="Piece.Bulge"></a>
-### func \(Piece\) Bulge
+### func (Piece) Bulge
 
 ```go
 func (p Piece) Bulge() float64
 ```
 
-Bulge returns the DXF LWPOLYLINE bulge \(tan\(Sweep/4\), positive counter\-clockwise\) for the piece in its current direction, and 0 for a line or Bézier. A full circle has no usable bulge \(about ±1.6e16\): split it into two arcs first.
+Bulge returns the DXF LWPOLYLINE bulge (tan(Sweep/4), positive counter\-clockwise) for the piece in its current direction, and 0 for a line or Bézier. A full circle has no usable bulge (about ±1.6e16): split it into two arcs first.
 
 <a name="Piece.Flatten"></a>
-### func \(Piece\) Flatten
+### func (Piece) Flatten
 
 ```go
 func (p Piece) Flatten(tol float64) []drawing.Point
 ```
 
-Flatten approximates a piece with points, excluding P0 and ending exactly at P1, in a new slice. A line gives one point. An arc gives at most 256 points, enough for its chords to stay within tol \(drawing units\) of the circle: one when the radius is at most tol \(also when both are 0\), 4 when tol is not positive and the radius is more than tol or is not finite. A Bézier gives 2 to 64 points spaced evenly in t, more for a longer control polygon relative to tol; their deviation is not guaranteed. If a Bézier coordinate is infinite, the last point can be NaN instead of P1.
+Flatten approximates a piece with points, excluding P0 and ending exactly at P1, in a new slice. A line gives one point. An arc gives at most 256 points, enough for its chords to stay within tol (drawing units) of the circle: one when the radius is at most tol (also when both are 0), 4 when tol is not positive and the radius is more than tol or is not finite. A Bézier gives 2 to 64 points spaced evenly in t, more for a longer control polygon relative to tol; their deviation is not guaranteed. If a Bézier coordinate is infinite, the last point can be NaN instead of P1.
 
 <a name="Piece.IsFullCircle"></a>
-### func \(Piece\) IsFullCircle
+### func (Piece) IsFullCircle
 
 ```go
 func (p Piece) IsFullCircle() bool
@@ -552,7 +552,7 @@ func (p Piece) IsFullCircle() bool
 IsFullCircle reports whether p is an arc whose sweep is ±2π to within 1e\-6 radians.
 
 <a name="Piece.Length"></a>
-### func \(Piece\) Length
+### func (Piece) Length
 
 ```go
 func (p Piece) Length() float64
@@ -561,7 +561,7 @@ func (p Piece) Length() float64
 Length returns the length of the piece in drawing units; for a Bézier, the length of its control polygon, which is at least the length of the curve.
 
 <a name="Piece.Reverse"></a>
-### func \(Piece\) Reverse
+### func (Piece) Reverse
 
 ```go
 func (p Piece) Reverse() Piece
@@ -570,12 +570,12 @@ func (p Piece) Reverse() Piece
 Reverse returns the piece traversed in the opposite direction: P0 and P1 swapped, C1 and C2 swapped and Sweep negated.
 
 <a name="Piece.StartAngle"></a>
-### func \(Piece\) StartAngle
+### func (Piece) StartAngle
 
 ```go
 func (p Piece) StartAngle() float64
 ```
 
-StartAngle returns the angle of P0 around Center, in radians in \[\-π, π\], counter\-clockwise from \+X. It is meaningful only for an arc.
+StartAngle returns the angle of P0 around Center, in radians in [\-π, π], counter\-clockwise from \+X. It is meaningful only for an arc.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

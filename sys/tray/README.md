@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/sys/tray"
 ```
 
-Package tray puts an icon with a menu in the system tray \(the notification area on Linux desktops, the menu bar's status items on macOS\).
+Package tray puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS).
 
 On Linux and the BSDs it implements the StatusNotifierItem protocol with a com.canonical.dbusmenu menu, which KDE Plasma, most other desktops and GNOME with the AppIndicator extension show. On macOS it creates an NSStatusItem.
 
@@ -27,7 +27,7 @@ t, err := tray.New(tray.Options{
 })
 ```
 
-The setters \(SetIcon, SetTooltip, SetMenu, ...\) update the item while it shows. Callbacks run on a goroutine of the tray's own on Linux and the BSDs. On macOS, AppKit requires New and the setters to run on the main thread, and clicks are queued until the program calls Poll, which runs their callbacks; Poll does nothing elsewhere, so a portable program can always call it.
+The setters (SetIcon, SetTooltip, SetMenu, ...) update the item while it shows. Callbacks run on a goroutine of the tray's own on Linux and the BSDs. On macOS, AppKit requires New and the setters to run on the main thread, and clicks are queued until the program calls Poll, which runs their callbacks; Poll does nothing elsewhere, so a portable program can always call it.
 
 Nothing calls Poll for you: radui does not, and until something does, menu clicks and OnActivate never run on macOS. Call it from the main thread's event loop. In a radui app, a repeating timer on the widget.Root does it, since its callbacks run on the UI goroutine, which radui keeps on the main thread on macOS:
 
@@ -100,21 +100,21 @@ func main() {
 - [type Options](<#Options>)
 - [type Status](<#Status>)
 - [type Tray](<#Tray>)
-  - [func New\(o Options\) \(\*Tray, error\)](<#New>)
-  - [func \(t \*Tray\) Close\(\) error](<#Tray.Close>)
-  - [func \(t \*Tray\) Poll\(\)](<#Tray.Poll>)
-  - [func \(t \*Tray\) SetAttention\(name string, img image.Image\)](<#Tray.SetAttention>)
-  - [func \(t \*Tray\) SetIcon\(name string\)](<#Tray.SetIcon>)
-  - [func \(t \*Tray\) SetImage\(img image.Image, template bool\)](<#Tray.SetImage>)
-  - [func \(t \*Tray\) SetMenu\(items \[\]\*MenuItem\)](<#Tray.SetMenu>)
-  - [func \(t \*Tray\) SetStatus\(s Status\)](<#Tray.SetStatus>)
-  - [func \(t \*Tray\) SetTitle\(title string\)](<#Tray.SetTitle>)
-  - [func \(t \*Tray\) SetTooltip\(text string\)](<#Tray.SetTooltip>)
+  - [func New(o Options) (\*Tray, error)](<#New>)
+  - [func (t \*Tray) Close() error](<#Tray.Close>)
+  - [func (t \*Tray) Poll()](<#Tray.Poll>)
+  - [func (t \*Tray) SetAttention(name string, img image.Image)](<#Tray.SetAttention>)
+  - [func (t \*Tray) SetIcon(name string)](<#Tray.SetIcon>)
+  - [func (t \*Tray) SetImage(img image.Image, template bool)](<#Tray.SetImage>)
+  - [func (t \*Tray) SetMenu(items []\*MenuItem)](<#Tray.SetMenu>)
+  - [func (t \*Tray) SetStatus(s Status)](<#Tray.SetStatus>)
+  - [func (t \*Tray) SetTitle(title string)](<#Tray.SetTitle>)
+  - [func (t \*Tray) SetTooltip(text string)](<#Tray.SetTooltip>)
 
 
 ## Variables
 
-<a name="ErrUnavailable"></a>ErrUnavailable is returned when the desktop has no tray: on Linux, when no StatusNotifierWatcher runs \(GNOME without the AppIndicator extension, for instance\).
+<a name="ErrUnavailable"></a>ErrUnavailable is returned when the desktop has no tray: on Linux, when no StatusNotifierWatcher runs (GNOME without the AppIndicator extension, for instance).
 
 ```go
 var ErrUnavailable = errors.New("tray: no system tray")
@@ -245,7 +245,7 @@ func New(o Options) (*Tray, error)
 New shows an item in the tray.
 
 <a name="Tray.Close"></a>
-### func \(\*Tray\) Close
+### func (\*Tray) Close
 
 ```go
 func (t *Tray) Close() error
@@ -254,7 +254,7 @@ func (t *Tray) Close() error
 Close removes the item from the tray.
 
 <a name="Tray.Poll"></a>
-### func \(\*Tray\) Poll
+### func (\*Tray) Poll
 
 ```go
 func (t *Tray) Poll()
@@ -263,7 +263,7 @@ func (t *Tray) Poll()
 Poll does nothing on Linux, where callbacks run on their own goroutine. See the package doc.
 
 <a name="Tray.SetAttention"></a>
-### func \(\*Tray\) SetAttention
+### func (\*Tray) SetAttention
 
 ```go
 func (t *Tray) SetAttention(name string, img image.Image)
@@ -272,7 +272,7 @@ func (t *Tray) SetAttention(name string, img image.Image)
 SetAttention changes the icon shown in the NeedsAttention state: a theme name, or an image if img is not nil.
 
 <a name="Tray.SetIcon"></a>
-### func \(\*Tray\) SetIcon
+### func (\*Tray) SetIcon
 
 ```go
 func (t *Tray) SetIcon(name string)
@@ -281,7 +281,7 @@ func (t *Tray) SetIcon(name string)
 SetIcon changes the icon to a theme icon, dropping any Image.
 
 <a name="Tray.SetImage"></a>
-### func \(\*Tray\) SetImage
+### func (\*Tray) SetImage
 
 ```go
 func (t *Tray) SetImage(img image.Image, template bool)
@@ -290,7 +290,7 @@ func (t *Tray) SetImage(img image.Image, template bool)
 SetImage changes the icon to a picture. Template marks a monochrome image that macOS should tint for the menu bar.
 
 <a name="Tray.SetMenu"></a>
-### func \(\*Tray\) SetMenu
+### func (\*Tray) SetMenu
 
 ```go
 func (t *Tray) SetMenu(items []*MenuItem)
@@ -299,7 +299,7 @@ func (t *Tray) SetMenu(items []*MenuItem)
 SetMenu replaces the menu.
 
 <a name="Tray.SetStatus"></a>
-### func \(\*Tray\) SetStatus
+### func (\*Tray) SetStatus
 
 ```go
 func (t *Tray) SetStatus(s Status)
@@ -308,7 +308,7 @@ func (t *Tray) SetStatus(s Status)
 SetStatus changes how prominently the item shows.
 
 <a name="Tray.SetTitle"></a>
-### func \(\*Tray\) SetTitle
+### func (\*Tray) SetTitle
 
 ```go
 func (t *Tray) SetTitle(title string)
@@ -317,7 +317,7 @@ func (t *Tray) SetTitle(title string)
 SetTitle changes the item's title.
 
 <a name="Tray.SetTooltip"></a>
-### func \(\*Tray\) SetTooltip
+### func (\*Tray) SetTooltip
 
 ```go
 func (t *Tray) SetTooltip(text string)

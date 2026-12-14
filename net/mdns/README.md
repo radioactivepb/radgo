@@ -6,15 +6,15 @@
 import "git.radon.win/radon/radlib-go/net/mdns"
 ```
 
-Package mdns implements the address part of Multicast DNS \(RFC 6762\): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link.
+Package mdns implements the address part of Multicast DNS (RFC 6762): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link.
 
-WebRTC uses this to hide host addresses behind random names \(draft\-ietf\-mmusic\-mdns\-ice\-candidates\): an ICE agent registers "\<uuid\>.local" for its address and signals the name instead of the IP.
+WebRTC uses this to hide host addresses behind random names (draft\-ietf\-mmusic\-mdns\-ice\-candidates): an ICE agent registers "\<uuid\>.local" for its address and signals the name instead of the IP.
 
-The Responder shares UDP port 5353 with other mDNS software on the host \(SO\_REUSEADDR/SO\_REUSEPORT\). Service discovery \(DNS\-SD\) is not part of this package yet.
+The Responder shares UDP port 5353 with other mDNS software on the host (SO\_REUSEADDR/SO\_REUSEPORT). Service discovery (DNS\-SD) is not part of this package yet.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Not yet checked against another mDNS implementation \(Avahi, Bonjour\).
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Not yet checked against another mDNS implementation (Avahi, Bonjour).
 
 <details><summary>Example</summary>
 <p>
@@ -56,12 +56,12 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Resolve\(ctx context.Context, name string\) \(netip.Addr, error\)](<#Resolve>)
+- [func Resolve(ctx context.Context, name string) (netip.Addr, error)](<#Resolve>)
 - [type Responder](<#Responder>)
-  - [func NewResponder\(\) \(\*Responder, error\)](<#NewResponder>)
-  - [func \(r \*Responder\) Close\(\) error](<#Responder.Close>)
-  - [func \(r \*Responder\) Register\(name string, addrs ...netip.Addr\)](<#Responder.Register>)
-  - [func \(r \*Responder\) Unregister\(name string\)](<#Responder.Unregister>)
+  - [func NewResponder() (\*Responder, error)](<#NewResponder>)
+  - [func (r \*Responder) Close() error](<#Responder.Close>)
+  - [func (r \*Responder) Register(name string, addrs ...netip.Addr)](<#Responder.Register>)
+  - [func (r \*Responder) Unregister(name string)](<#Responder.Unregister>)
 
 
 ## Constants
@@ -96,7 +96,7 @@ var ErrNotFound = errors.New("mdns: name not found")
 func Resolve(ctx context.Context, name string) (netip.Addr, error)
 ```
 
-Resolve looks up a ".local" name with a multicast ANY query sent on IPv4 and IPv6, and returns the first A or AAAA address that answers. It resends the query every second until an answer arrives or ctx is done, so give ctx a deadline: without one Resolve waits forever. If the deadline passes, it returns ErrNotFound; if ctx is cancelled, it returns ctx.Err\(\). The name is compared case\-insensitively and a trailing dot is ignored. The package does not check that the name ends in ".local".
+Resolve looks up a ".local" name with a multicast ANY query sent on IPv4 and IPv6, and returns the first A or AAAA address that answers. It resends the query every second until an answer arrives or ctx is done, so give ctx a deadline: without one Resolve waits forever. If the deadline passes, it returns ErrNotFound; if ctx is cancelled, it returns ctx.Err(). The name is compared case\-insensitively and a trailing dot is ignored. The package does not check that the name ends in ".local".
 
 <a name="Responder"></a>
 ## type Responder
@@ -116,10 +116,10 @@ type Responder struct {
 func NewResponder() (*Responder, error)
 ```
 
-NewResponder starts a responder on the IPv4 and \(when available\) IPv6 groups. It fails only when neither family works.
+NewResponder starts a responder on the IPv4 and (when available) IPv6 groups. It fails only when neither family works.
 
 <a name="Responder.Close"></a>
-### func \(\*Responder\) Close
+### func (\*Responder) Close
 
 ```go
 func (r *Responder) Close() error
@@ -128,16 +128,16 @@ func (r *Responder) Close() error
 Close stops the responder.
 
 <a name="Responder.Register"></a>
-### func \(\*Responder\) Register
+### func (\*Responder) Register
 
 ```go
 func (r *Responder) Register(name string, addrs ...netip.Addr)
 ```
 
-Register makes the responder answer for name \(for example "1f2e3d4c\-....local"\) with addrs, and announces it once.
+Register makes the responder answer for name (for example "1f2e3d4c\-....local") with addrs, and announces it once.
 
 <a name="Responder.Unregister"></a>
-### func \(\*Responder\) Unregister
+### func (\*Responder) Unregister
 
 ```go
 func (r *Responder) Unregister(name string)

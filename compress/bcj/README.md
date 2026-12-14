@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/compress/bcj"
 ```
 
-Package bcj implements the branch/call/jump \(BCJ\) filters of xz and 7z, which make machine code compress better by turning relative branch targets into absolute ones, and the Delta filter for sampled data.
+Package bcj implements the branch/call/jump (BCJ) filters of xz and 7z, which make machine code compress better by turning relative branch targets into absolute ones, and the Delta filter for sampled data.
 
 The converters follow liblzma's simple filters exactly, so data filtered here round\-trips through xz and 7\-Zip.
 
@@ -23,7 +23,7 @@ err = w.Close()
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -73,16 +73,16 @@ true
 ## Index
 
 - [Variables](<#variables>)
-- [func NewDeltaReader\(r io.Reader, dist int\) \(io.Reader, error\)](<#NewDeltaReader>)
-- [func NewReader\(r io.Reader, kind Kind, start uint32\) \(io.Reader, error\)](<#NewReader>)
-- [func NewWriter\(w io.Writer, kind Kind, start uint32\) \(io.WriteCloser, error\)](<#NewWriter>)
+- [func NewDeltaReader(r io.Reader, dist int) (io.Reader, error)](<#NewDeltaReader>)
+- [func NewReader(r io.Reader, kind Kind, start uint32) (io.Reader, error)](<#NewReader>)
+- [func NewWriter(w io.Writer, kind Kind, start uint32) (io.WriteCloser, error)](<#NewWriter>)
 - [type Converter](<#Converter>)
-  - [func New\(kind Kind, start uint32, encode bool\) \(\*Converter, error\)](<#New>)
-  - [func \(c \*Converter\) Convert\(buf \[\]byte\) int](<#Converter.Convert>)
+  - [func New(kind Kind, start uint32, encode bool) (\*Converter, error)](<#New>)
+  - [func (c \*Converter) Convert(buf []byte) int](<#Converter.Convert>)
 - [type Delta](<#Delta>)
-  - [func NewDelta\(dist int\) \(\*Delta, error\)](<#NewDelta>)
-  - [func \(d \*Delta\) Decode\(buf \[\]byte\)](<#Delta.Decode>)
-  - [func \(d \*Delta\) Encode\(buf \[\]byte\)](<#Delta.Encode>)
+  - [func NewDelta(dist int) (\*Delta, error)](<#NewDelta>)
+  - [func (d \*Delta) Decode(buf []byte)](<#Delta.Decode>)
+  - [func (d \*Delta) Encode(buf []byte)](<#Delta.Encode>)
 - [type Kind](<#Kind>)
 
 
@@ -139,10 +139,10 @@ type Converter struct {
 func New(kind Kind, start uint32, encode bool) (*Converter, error)
 ```
 
-New returns a converter for kind whose first byte is at stream offset start \(usually 0\). encode selects the direction.
+New returns a converter for kind whose first byte is at stream offset start (usually 0). encode selects the direction.
 
 <a name="Converter.Convert"></a>
-### func \(\*Converter\) Convert
+### func (\*Converter) Convert
 
 ```go
 func (c *Converter) Convert(buf []byte) int
@@ -213,7 +213,7 @@ true
 </details>
 
 <a name="Delta.Decode"></a>
-### func \(\*Delta\) Decode
+### func (\*Delta) Decode
 
 ```go
 func (d *Delta) Decode(buf []byte)
@@ -222,7 +222,7 @@ func (d *Delta) Decode(buf []byte)
 Decode undoes the filter in place.
 
 <a name="Delta.Encode"></a>
-### func \(\*Delta\) Encode
+### func (\*Delta) Encode
 
 ```go
 func (d *Delta) Encode(buf []byte)

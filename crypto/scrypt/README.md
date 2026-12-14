@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/crypto/scrypt"
 ```
 
-Package scrypt implements the scrypt key derivation function \(RFC 7914\).
+Package scrypt implements the scrypt key derivation function (RFC 7914).
 
-Key matches golang.org/x/crypto/scrypt.Key, OpenSSL and libsodium's crypto\_pwhash\_scryptsalsa208sha256\_ll. Memory use is 128·N·r bytes plus 128·r·p; N = 1\<\<15, r = 8, p = 1 \(32 MiB\) is the usual interactive choice, and minisign keys use N = 1\<\<20 \(1 GiB\).
+Key matches golang.org/x/crypto/scrypt.Key, OpenSSL and libsodium's crypto\_pwhash\_scryptsalsa208sha256\_ll. Memory use is 128·N·r bytes plus 128·r·p; N = 1\<\<15, r = 8, p = 1 (32 MiB) is the usual interactive choice, and minisign keys use N = 1\<\<20 (1 GiB).
 
 ### Quick start
 
@@ -22,11 +22,11 @@ if err != nil {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
-- [func Key\(password, salt \[\]byte, N, r, p, keyLen int\) \(\[\]byte, error\)](<#Key>)
+- [func Key(password, salt []byte, N, r, p, keyLen int) ([]byte, error)](<#Key>)
 
 
 <a name="Key"></a>
@@ -36,7 +36,7 @@ Stable: inside the v1 compatibility promise \(API.md, "Stability and experimenta
 func Key(password, salt []byte, N, r, p, keyLen int) ([]byte, error)
 ```
 
-Key derives a keyLen\-byte key from password and salt. N is the CPU and memory cost \(a power of two greater than 1\), r the block size and p the parallelism; r·p must be below 1\<\<30, and parameters that need 2 GiB or more of memory are refused. Key allocates 128·N·r bytes at once and runs for time proportional to N·r·p, so bound all three before passing parameters that come from a file or the network.
+Key derives a keyLen\-byte key from password and salt. N is the CPU and memory cost (a power of two greater than 1), r the block size and p the parallelism; r·p must be below 1\<\<30, and parameters that need 2 GiB or more of memory are refused. Key allocates 128·N·r bytes at once and runs for time proportional to N·r·p, so bound all three before passing parameters that come from a file or the network.
 
 <details><summary>Example</summary>
 <p>

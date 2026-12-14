@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/net/httpcache"
 ```
 
-Package httpcache is a private HTTP cache \(RFC 9111\) as an http.RoundTripper. It stores responses to GET requests, serves them while fresh, revalidates stale ones with conditional requests, honours Vary, stale\-while\-revalidate and stale\-if\-error \(RFC 5861\), invalidates on unsafe methods, and supports the Fetch Standard's cache modes per request.
+Package httpcache is a private HTTP cache (RFC 9111) as an http.RoundTripper. It stores responses to GET requests, serves them while fresh, revalidates stale ones with conditional requests, honours Vary, stale\-while\-revalidate and stale\-if\-error (RFC 5861), invalidates on unsafe methods, and supports the Fetch Standard's cache modes per request.
 
 ### When to use it
 
-Use it to give an http.Client the cache a single user agent keeps: a browser, a crawler, or a command\-line tool that fetches the same URLs again. It is a private cache: it stores responses marked private and responses to requests with credentials, so do not put one Transport in front of several users, as a shared proxy or CDN cache would need \(RFC 9111 "shared cache" rules are not applied\). It caches only GET \(HEAD is answered from GET entries\); other methods pass through and invalidate. It does not decode bodies: what is stored and returned is the body as the Base transport returned it.
+Use it to give an http.Client the cache a single user agent keeps: a browser, a crawler, or a command\-line tool that fetches the same URLs again. It is a private cache: it stores responses marked private and responses to requests with credentials, so do not put one Transport in front of several users, as a shared proxy or CDN cache would need (RFC 9111 "shared cache" rules are not applied). It caches only GET (HEAD is answered from GET entries); other methods pass through and invalidate. It does not decode bodies: what is stored and returned is the body as the Base transport returned it.
 
 ### Quick start
 
@@ -21,13 +21,13 @@ client := &http.Client{Transport: &httpcache.Transport{}}
 resp, err := client.Get("https://example.com/")
 ```
 
-The zero Transport sends requests with http.DefaultTransport and keeps up to 64 MiB in memory \(MemoryStore\); set Store to a DiskStore to keep entries across runs. Set the Transport's fields before its first use and do not change them afterwards; RoundTrip may then be called from many goroutines at once. To choose a Fetch cache mode for one request, pass its context through WithMode; to keep sites apart, through WithPartition. Call Close when done with a Transport to stop its background revalidations and release its default store. Each response says how it was answered in its Cache\-Status field: read it with CacheStatusMember\(resp.Header, CacheStatusName\), which gives, for example, "radlib; hit" or "radlib; fwd=miss; stored".
+The zero Transport sends requests with http.DefaultTransport and keeps up to 64 MiB in memory (MemoryStore); set Store to a DiskStore to keep entries across runs. Set the Transport's fields before its first use and do not change them afterwards; RoundTrip may then be called from many goroutines at once. To choose a Fetch cache mode for one request, pass its context through WithMode; to keep sites apart, through WithPartition. Call Close when done with a Transport to stop its background revalidations and release its default store. Each response says how it was answered in its Cache\-Status field: read it with CacheStatusMember(resp.Header, CacheStatusName), which gives, for example, "radlib; hit" or "radlib; fwd=miss; stored".
 
-A response is stored only once the caller has read its body to the end \(io.EOF\) and only if the Store accepts it. "stored" in Cache\-Status therefore means "will be stored if the body is read fully": a body that is closed early, grows past MaxEntryBytes, or that the Store refuses \(MemoryStore and DiskStore refuse entries over an eighth of their MaxBytes\) leaves nothing stored, and the response still says "stored". Store errors are never reported to the caller; a failed Get is a miss.
+A response is stored only once the caller has read its body to the end (io.EOF) and only if the Store accepts it. "stored" in Cache\-Status therefore means "will be stored if the body is read fully": a body that is closed early, grows past MaxEntryBytes, or that the Store refuses (MemoryStore and DiskStore refuse entries over an eighth of their MaxBytes) leaves nothing stored, and the response still says "stored". Store errors are never reported to the caller; a failed Get is a miss.
 
 ### An HTTP client for an application
 
-Most programs that fetch from the web \(a feed reader, an API client, a downloader\) want net/http's client with this cache and a cookie jar. This is the recipe; it is not a browser loader \(web/fetch is the browser's, with page origins, CORS and Referrer\-Policy\):
+Most programs that fetch from the web (a feed reader, an API client, a downloader) want net/http's client with this cache and a cookie jar. This is the recipe; it is not a browser loader (web/fetch is the browser's, with page origins, CORS and Referrer\-Policy):
 
 ```
 client := &http.Client{
@@ -42,24 +42,24 @@ req, err := http.NewRequestWithContext(ctx, "GET", feedURL, nil)
 resp, err := client.Do(req)
 ```
 
-Read each body to the end \(or the response is not stored\) and close it. Use MemoryStore, or the zero Transport, for a cache that does not outlive the process. To keep cookies across runs, save and load the Jar \(see net/cookiejar\). The Transport's Base is http.DefaultTransport unless set, so proxy settings from the environment apply.
+Read each body to the end (or the response is not stored) and close it. Use MemoryStore, or the zero Transport, for a cache that does not outlive the process. To keep cookies across runs, save and load the Jar (see net/cookiejar). The Transport's Base is http.DefaultTransport unless set, so proxy settings from the environment apply.
 
 ### Cache\\\-Status
 
-Every response the Transport returns carries a Cache\-Status field \(RFC 9211\), a structured\-field List \(RFC 9651\) with one member per cache that handled the response, the cache closest to the user last. The Transport combines the field lines the origin server and upstream caches sent into one line \(RFC 9110 5.3\) and appends its own member, named CacheStatusName, such as "Upstream; hit, radlib; fwd=miss; stored". CacheStatusMember reads a member by name and CutCacheStatus removes one.
+Every response the Transport returns carries a Cache\-Status field (RFC 9211), a structured\-field List (RFC 9651) with one member per cache that handled the response, the cache closest to the user last. The Transport combines the field lines the origin server and upstream caches sent into one line (RFC 9110 5.3) and appends its own member, named CacheStatusName, such as "Upstream; hit, radlib; fwd=miss; stored". CacheStatusMember reads a member by name and CutCacheStatus removes one.
 
-A stored response keeps the Cache\-Status it arrived with. The Transport's member is added to each response it returns and never stored, so every returned response has exactly one member from this Transport, at the end, describing that response. A 304 that validates a stored response replaces the stored Cache\-Status if it carries one, as it does any other field \(RFC 9111 3.2\).
+A stored response keeps the Cache\-Status it arrived with. The Transport's member is added to each response it returns and never stored, so every returned response has exactly one member from this Transport, at the end, describing that response. A 304 that validates a stored response replaces the stored Cache\-Status if it carries one, as it does any other field (RFC 9111 3.2).
 
-Upstream members are not re\-serialized or validated: a malformed upstream value is kept byte for byte \(field lines that are empty or only whitespace are skipped\) and the member is still appended, so a strict parser rejects the combined field just as it would the upstream one. The exception is an upstream value that ends inside an unterminated sf\-string: any list parser, CutCacheStatus included, would read the Transport's member as part of that string, so a caller could neither see nor remove it. That value is dropped and the Transport's member is the whole field.
+Upstream members are not re\-serialized or validated: a malformed upstream value is kept byte for byte (field lines that are empty or only whitespace are skipped) and the member is still appended, so a strict parser rejects the combined field just as it would the upstream one. The exception is an upstream value that ends inside an unterminated sf\-string: any list parser, CutCacheStatus included, would read the Transport's member as part of that string, so a caller could neither see nor remove it. That value is dropped and the Transport's member is the whole field.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-A caching http.RoundTripper \(RFC 9111\): the second request is answered from the cache.
+A caching http.RoundTripper (RFC 9111): the second request is answered from the cache.
 
 ```go
 package main
@@ -182,34 +182,34 @@ cookies: 1 server hits: 2
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func CacheStatusMember\(h http.Header, name string\) \(string, bool\)](<#CacheStatusMember>)
-- [func CutCacheStatus\(h http.Header, name string\) \(member string, ok bool\)](<#CutCacheStatus>)
-- [func Key\(u \*url.URL\) string](<#Key>)
-- [func PartitionKey\(p string, u \*url.URL\) string](<#PartitionKey>)
-- [func WithMode\(ctx context.Context, mode Mode\) context.Context](<#WithMode>)
-- [func WithPartition\(ctx context.Context, p string\) context.Context](<#WithPartition>)
+- [func CacheStatusMember(h http.Header, name string) (string, bool)](<#CacheStatusMember>)
+- [func CutCacheStatus(h http.Header, name string) (member string, ok bool)](<#CutCacheStatus>)
+- [func Key(u \*url.URL) string](<#Key>)
+- [func PartitionKey(p string, u \*url.URL) string](<#PartitionKey>)
+- [func WithMode(ctx context.Context, mode Mode) context.Context](<#WithMode>)
+- [func WithPartition(ctx context.Context, p string) context.Context](<#WithPartition>)
 - [type DiskStore](<#DiskStore>)
-  - [func \(s \*DiskStore\) Delete\(key string\) error](<#DiskStore.Delete>)
-  - [func \(s \*DiskStore\) Get\(key string\) \(\*Meta, io.ReadCloser, error\)](<#DiskStore.Get>)
-  - [func \(s \*DiskStore\) Put\(key string, m \*Meta, body \[\]byte\) error](<#DiskStore.Put>)
-  - [func \(s \*DiskStore\) UpdateMeta\(key string, m \*Meta\) error](<#DiskStore.UpdateMeta>)
+  - [func (s \*DiskStore) Delete(key string) error](<#DiskStore.Delete>)
+  - [func (s \*DiskStore) Get(key string) (\*Meta, io.ReadCloser, error)](<#DiskStore.Get>)
+  - [func (s \*DiskStore) Put(key string, m \*Meta, body []byte) error](<#DiskStore.Put>)
+  - [func (s \*DiskStore) UpdateMeta(key string, m \*Meta) error](<#DiskStore.UpdateMeta>)
 - [type MemoryStore](<#MemoryStore>)
-  - [func \(s \*MemoryStore\) Delete\(key string\) error](<#MemoryStore.Delete>)
-  - [func \(s \*MemoryStore\) Get\(key string\) \(\*Meta, io.ReadCloser, error\)](<#MemoryStore.Get>)
-  - [func \(s \*MemoryStore\) Put\(key string, m \*Meta, body \[\]byte\) error](<#MemoryStore.Put>)
-  - [func \(s \*MemoryStore\) UpdateMeta\(key string, m \*Meta\) error](<#MemoryStore.UpdateMeta>)
+  - [func (s \*MemoryStore) Delete(key string) error](<#MemoryStore.Delete>)
+  - [func (s \*MemoryStore) Get(key string) (\*Meta, io.ReadCloser, error)](<#MemoryStore.Get>)
+  - [func (s \*MemoryStore) Put(key string, m \*Meta, body []byte) error](<#MemoryStore.Put>)
+  - [func (s \*MemoryStore) UpdateMeta(key string, m \*Meta) error](<#MemoryStore.UpdateMeta>)
 - [type Meta](<#Meta>)
 - [type Mode](<#Mode>)
 - [type Store](<#Store>)
 - [type Transport](<#Transport>)
-  - [func \(t \*Transport\) Close\(\) error](<#Transport.Close>)
-  - [func \(t \*Transport\) CloseIdleConnections\(\)](<#Transport.CloseIdleConnections>)
-  - [func \(t \*Transport\) RoundTrip\(req \*http.Request\) \(\*http.Response, error\)](<#Transport.RoundTrip>)
+  - [func (t \*Transport) Close() error](<#Transport.Close>)
+  - [func (t \*Transport) CloseIdleConnections()](<#Transport.CloseIdleConnections>)
+  - [func (t \*Transport) RoundTrip(req \*http.Request) (\*http.Response, error)](<#Transport.RoundTrip>)
 
 
 ## Constants
 
-<a name="CacheStatusName"></a>CacheStatusName is the cache identifier, an sf\-token, of the member a Transport appends to the Cache\-Status field of every response it returns \(see the package documentation\). Pass it to CacheStatusMember or CutCacheStatus to find that member. An origin server or another cache may send a member with the same name; the Transport's own is the last.
+<a name="CacheStatusName"></a>CacheStatusName is the cache identifier, an sf\-token, of the member a Transport appends to the Cache\-Status field of every response it returns (see the package documentation). Pass it to CacheStatusMember or CutCacheStatus to find that member. An origin server or another cache may send a member with the same name; the Transport's own is the last.
 
 ```go
 const CacheStatusName = "radlib"
@@ -235,7 +235,7 @@ var ErrNoDir = errors.New("httpcache: DiskStore.Dir is empty")
 var ErrNotFound = errors.New("httpcache: not found")
 ```
 
-<a name="ErrOnlyIfCached"></a>ErrOnlyIfCached is returned by RoundTrip for an only\-if\-cached request when nothing usable is stored \(the Fetch Standard's network error; an HTTP cache would answer 504\).
+<a name="ErrOnlyIfCached"></a>ErrOnlyIfCached is returned by RoundTrip for an only\-if\-cached request when nothing usable is stored (the Fetch Standard's network error; an HTTP cache would answer 504).
 
 ```go
 var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
@@ -248,9 +248,9 @@ var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 func CacheStatusMember(h http.Header, name string) (string, bool)
 ```
 
-CacheStatusMember returns the last member of h's Cache\-Status field \(RFC 9211\) whose cache identifier is name, as text trimmed of surrounding whitespace, and true. If there is none \(including when h is nil or has no Cache\-Status field\), it returns "", false; there are no other errors, and a malformed field is searched as far as it can be split. On a response a Transport returned, CacheStatusMember\(resp.Header, CacheStatusName\) is the Transport's own member, such as "radlib; hit" or "radlib; fwd=stale; fwd\-status=304"; the parameters after the name follow RFC 9211 2 \(hit, fwd, fwd\-status, stored, detail and so on; ttl would be in seconds\).
+CacheStatusMember returns the last member of h's Cache\-Status field (RFC 9211) whose cache identifier is name, as text trimmed of surrounding whitespace, and true. If there is none (including when h is nil or has no Cache\-Status field), it returns "", false; there are no other errors, and a malformed field is searched as far as it can be split. On a response a Transport returned, CacheStatusMember(resp.Header, CacheStatusName) is the Transport's own member, such as "radlib; hit" or "radlib; fwd=stale; fwd\-status=304"; the parameters after the name follow RFC 9211 2 (hit, fwd, fwd\-status, stored, detail and so on; ttl would be in seconds).
 
-The field lines \(under the canonical key "Cache\-Status", as net/http stores them\) are combined into one list \(RFC 9110 5.3\). The cache identifier is the member's leading sf\-token or sf\-string \(radlib or "radlib", compared with name exactly, case\-sensitively, after unescaping\), followed directly by the end of the member or by ";" and its parameters, as RFC 9651 requires \(no whitespace before ";"\). Commas inside sf\-strings do not split members; an unterminated string runs to the end of the field.
+The field lines (under the canonical key "Cache\-Status", as net/http stores them) are combined into one list (RFC 9110 5.3). The cache identifier is the member's leading sf\-token or sf\-string (radlib or "radlib", compared with name exactly, case\-sensitively, after unescaping), followed directly by the end of the member or by ";" and its parameters, as RFC 9651 requires (no whitespace before ";"). Commas inside sf\-strings do not split members; an unterminated string runs to the end of the field.
 
 CacheStatusMember only reads h and keeps no reference to it; the result is a new string. Like any use of an http.Header, it must not run concurrently with a change to h.
 
@@ -261,14 +261,14 @@ CacheStatusMember only reads h and keeps no reference to it; the result is a new
 func CutCacheStatus(h http.Header, name string) (member string, ok bool)
 ```
 
-CutCacheStatus removes from h's Cache\-Status field the member that CacheStatusMember\(h, name\) returns, and returns it and true. Applied with CacheStatusName to a response a Transport returned, it takes out the Transport's own member, which is always last, and leaves any member the origin server or an upstream cache sent under the same name; a caller that shows responses to untrusted code, such as a browser's Fetch API handing a response to a script, can use it to hide the cache's internals.
+CutCacheStatus removes from h's Cache\-Status field the member that CacheStatusMember(h, name) returns, and returns it and true. Applied with CacheStatusName to a response a Transport returned, it takes out the Transport's own member, which is always last, and leaves any member the origin server or an upstream cache sent under the same name; a caller that shows responses to untrusted code, such as a browser's Fetch API handing a response to a script, can use it to hide the cache's internals.
 
-CutCacheStatus changes h in place: the field lines are replaced by one line holding the combined field without that member and the comma before it \(after it, in the first list segment\); the other members' text is kept byte for byte. The field is deleted when nothing but whitespace is left. If no member is named name \(including when h is nil\), h is unchanged and CutCacheStatus returns "", false; there are no other errors. It keeps no reference to h, and the returned member is a new string. h must not be used by other goroutines during the call.
+CutCacheStatus changes h in place: the field lines are replaced by one line holding the combined field without that member and the comma before it (after it, in the first list segment); the other members' text is kept byte for byte. The field is deleted when nothing but whitespace is left. If no member is named name (including when h is nil), h is unchanged and CutCacheStatus returns "", false; there are no other errors. It keeps no reference to h, and the returned member is a new string. h must not be used by other goroutines during the call.
 
 <details><summary>Example</summary>
 <p>
 
-Reading and removing the Transport's own Cache\-Status member. The origin server's \(or an upstream cache's\) members come first and are kept.
+Reading and removing the Transport's own Cache\-Status member. The origin server's (or an upstream cache's) members come first and are kept.
 
 ```go
 package main
@@ -335,7 +335,7 @@ Key returns the cache key of a request outside any partition: the URL without it
 func PartitionKey(p string, u *url.URL) string
 ```
 
-PartitionKey returns the cache key of a request in partition p. It is Key\(u\) when p is "".
+PartitionKey returns the cache key of a request in partition p. It is Key(u) when p is "".
 
 <a name="WithMode"></a>
 ## func WithMode
@@ -353,14 +353,14 @@ WithMode returns a context that makes requests use mode.
 func WithPartition(ctx context.Context, p string) context.Context
 ```
 
-WithPartition returns a context whose requests read and write only the cache partition p. A browser passes the top\-level site of the document that makes the request \(such as "https://example.com", the Fetch Standard's network partition key\) so that one site cannot tell from cache timing what another site's pages loaded. Entries in one partition are invisible to every other and to requests without a partition; unsafe methods invalidate only within their own partition. "" is the shared, unpartitioned cache.
+WithPartition returns a context whose requests read and write only the cache partition p. A browser passes the top\-level site of the document that makes the request (such as "https://example.com", the Fetch Standard's network partition key) so that one site cannot tell from cache timing what another site's pages loaded. Entries in one partition are invisible to every other and to requests without a partition; unsafe methods invalidate only within their own partition. "" is the shared, unpartitioned cache.
 
 <a name="DiskStore"></a>
 ## type DiskStore
 
-DiskStore keeps entries as files in a directory, one per key \(named by the key's SHA\-256 in hex, in subdirectories named by its first byte\), and evicts the least recently used ones past MaxBytes; other files in the directory are left alone. Files are written to a temporary name and renamed, so a reader never sees half an entry; a file that is corrupt or cut short is deleted and reads as a miss. If an entry subdirectory is a symbolic link, Put writes through it, but the size scan and eviction do not follow it, so those entries are neither counted nor evicted.
+DiskStore keeps entries as files in a directory, one per key (named by the key's SHA\-256 in hex, in subdirectories named by its first byte), and evicts the least recently used ones past MaxBytes; other files in the directory are left alone. Files are written to a temporary name and renamed, so a reader never sees half an entry; a file that is corrupt or cut short is deleted and reads as a miss. If an entry subdirectory is a symbolic link, Put writes through it, but the size scan and eviction do not follow it, so those entries are neither counted nor evicted.
 
-Dir must be set: with an empty Dir every method returns ErrNoDir \(a Transport then caches nothing\). It is safe for concurrent use by the goroutines of one process and must not be copied after first use. It takes no lock on the directory, so only one process may use a directory at a time: two would miscount its size and may evict each other's entries. Get returns a freshly decoded Meta and the open file, positioned at the body, which the caller must close.
+Dir must be set: with an empty Dir every method returns ErrNoDir (a Transport then caches nothing). It is safe for concurrent use by the goroutines of one process and must not be copied after first use. It takes no lock on the directory, so only one process may use a directory at a time: two would miscount its size and may evict each other's entries. Get returns a freshly decoded Meta and the open file, positioned at the body, which the caller must close.
 
 ```go
 type DiskStore struct {
@@ -386,7 +386,7 @@ type DiskStore struct {
 ```
 
 <a name="DiskStore.Delete"></a>
-### func \(\*DiskStore\) Delete
+### func (\*DiskStore) Delete
 
 ```go
 func (s *DiskStore) Delete(key string) error
@@ -395,7 +395,7 @@ func (s *DiskStore) Delete(key string) error
 Delete implements Store.
 
 <a name="DiskStore.Get"></a>
-### func \(\*DiskStore\) Get
+### func (\*DiskStore) Get
 
 ```go
 func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error)
@@ -404,7 +404,7 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error)
 Get implements Store.
 
 <a name="DiskStore.Put"></a>
-### func \(\*DiskStore\) Put
+### func (\*DiskStore) Put
 
 ```go
 func (s *DiskStore) Put(key string, m *Meta, body []byte) error
@@ -413,7 +413,7 @@ func (s *DiskStore) Put(key string, m *Meta, body []byte) error
 Put implements Store.
 
 <a name="DiskStore.UpdateMeta"></a>
-### func \(\*DiskStore\) UpdateMeta
+### func (\*DiskStore) UpdateMeta
 
 ```go
 func (s *DiskStore) UpdateMeta(key string, m *Meta) error
@@ -442,7 +442,7 @@ type MemoryStore struct {
 ```
 
 <a name="MemoryStore.Delete"></a>
-### func \(\*MemoryStore\) Delete
+### func (\*MemoryStore) Delete
 
 ```go
 func (s *MemoryStore) Delete(key string) error
@@ -451,7 +451,7 @@ func (s *MemoryStore) Delete(key string) error
 Delete implements Store.
 
 <a name="MemoryStore.Get"></a>
-### func \(\*MemoryStore\) Get
+### func (\*MemoryStore) Get
 
 ```go
 func (s *MemoryStore) Get(key string) (*Meta, io.ReadCloser, error)
@@ -460,7 +460,7 @@ func (s *MemoryStore) Get(key string) (*Meta, io.ReadCloser, error)
 Get implements Store.
 
 <a name="MemoryStore.Put"></a>
-### func \(\*MemoryStore\) Put
+### func (\*MemoryStore) Put
 
 ```go
 func (s *MemoryStore) Put(key string, m *Meta, body []byte) error
@@ -469,7 +469,7 @@ func (s *MemoryStore) Put(key string, m *Meta, body []byte) error
 Put implements Store.
 
 <a name="MemoryStore.UpdateMeta"></a>
-### func \(\*MemoryStore\) UpdateMeta
+### func (\*MemoryStore) UpdateMeta
 
 ```go
 func (s *MemoryStore) UpdateMeta(key string, m *Meta) error
@@ -536,7 +536,7 @@ const (
 
 Store keeps cache entries for a Transport, by the keys PartitionKey returns. Implementations must be safe for concurrent use.
 
-The Transport treats any error from Get as a miss and ignores errors from Put, UpdateMeta and Delete, so a Store may refuse or lose entries at any time \(to bound its size, say\) without breaking requests.
+The Transport treats any error from Get as a miss and ignores errors from Put, UpdateMeta and Delete, so a Store may refuse or lose entries at any time (to bound its size, say) without breaking requests.
 
 ```go
 type Store interface {
@@ -592,18 +592,18 @@ type Transport struct {
 ```
 
 <a name="Transport.Close"></a>
-### func \(\*Transport\) Close
+### func (\*Transport) Close
 
 ```go
 func (t *Transport) Close() error
 ```
 
-Close shuts the Transport down. It cancels background \(stale\-while\-revalidate\) revalidations and waits for them to return, stops all later writes to the Store \(a response body still being read is no longer stored\), calls CloseIdleConnections, empties the default MemoryStore if the Transport made one, and closes Store if it has a Close method \(io.Closer\), returning that error. After Close, RoundTrip returns ErrClosed; RoundTrip calls already running finish, reading the Store but not writing to it. A Store set by the caller is not emptied, so a DiskStore keeps its entries for the next run. Close is safe to call more than once and concurrently with RoundTrip; later calls return nil.
+Close shuts the Transport down. It cancels background (stale\-while\-revalidate) revalidations and waits for them to return, stops all later writes to the Store (a response body still being read is no longer stored), calls CloseIdleConnections, empties the default MemoryStore if the Transport made one, and closes Store if it has a Close method (io.Closer), returning that error. After Close, RoundTrip returns ErrClosed; RoundTrip calls already running finish, reading the Store but not writing to it. A Store set by the caller is not emptied, so a DiskStore keeps its entries for the next run. Close is safe to call more than once and concurrently with RoundTrip; later calls return nil.
 
 Do not share a Store that has a Close method between Transports: closing one Transport closes the Store under the others. To share one, wrap it in a Store without a Close method and close it yourself after the last Transport.
 
 <a name="Transport.CloseIdleConnections"></a>
-### func \(\*Transport\) CloseIdleConnections
+### func (\*Transport) CloseIdleConnections
 
 ```go
 func (t *Transport) CloseIdleConnections()
@@ -612,7 +612,7 @@ func (t *Transport) CloseIdleConnections()
 CloseIdleConnections calls Base's CloseIdleConnections method, if it has one, so that http.Client.CloseIdleConnections reaches the network transport through the cache.
 
 <a name="Transport.RoundTrip"></a>
-### func \(\*Transport\) RoundTrip
+### func (\*Transport) RoundTrip
 
 ```go
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
@@ -620,13 +620,13 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
 
 RoundTrip implements http.RoundTripper. It answers req from the Store when it may, and otherwise sends it, or a conditional request built from it, with Base.
 
-Only GET responses are stored. A HEAD request is answered from a stored GET response; a HEAD miss goes to the network and is not stored, and a HEAD whose revalidation gets a full response removes the stored entry. Other methods are sent as they are; an unsafe one \(not GET, HEAD, OPTIONS or TRACE\) answered below 400 invalidates the stored entries for its URL and for a same\-origin Location or Content\-Location. A request with a Range field, in ModeNoStore, or with Cache\-Control: no\-store bypasses the cache: it is sent as is, nothing is read or stored, and Cache\-Status says fwd=bypass.
+Only GET responses are stored. A HEAD request is answered from a stored GET response; a HEAD miss goes to the network and is not stored, and a HEAD whose revalidation gets a full response removes the stored entry. Other methods are sent as they are; an unsafe one (not GET, HEAD, OPTIONS or TRACE) answered below 400 invalidates the stored entries for its URL and for a same\-origin Location or Content\-Location. A request with a Range field, in ModeNoStore, or with Cache\-Control: no\-store bypasses the cache: it is sent as is, nothing is read or stored, and Cache\-Status says fwd=bypass.
 
-The mode comes from WithMode \(ModeDefault without it\). In ModeDefault the request's own fields can change it: Cache\-Control: no\-cache \(or Pragma: no\-cache with no Cache\-Control\) acts as ModeNoCache, and Cache\-Control: only\-if\-cached as ModeOnlyIfCached. The request's max\-age, min\-fresh and max\-stale directives are honoured.
+The mode comes from WithMode (ModeDefault without it). In ModeDefault the request's own fields can change it: Cache\-Control: no\-cache (or Pragma: no\-cache with no Cache\-Control) acts as ModeNoCache, and Cache\-Control: only\-if\-cached as ModeOnlyIfCached. The request's max\-age, min\-fresh and max\-stale directives are honoured.
 
-A stale response within its stale\-while\-revalidate window is returned at once and revalidated in the background: that request is detached from req's context \(it is not cancelled with it, but keeps its values\), times out after one minute, and runs at most once per key at a time.
+A stale response within its stale\-while\-revalidate window is returned at once and revalidated in the background: that request is detached from req's context (it is not cancelled with it, but keeps its values), times out after one minute, and runs at most once per key at a time.
 
-Errors: ErrOnlyIfCached in ModeOnlyIfCached \(or for an only\-if\-cached request\) when nothing usable is stored; otherwise Base's error, returned unchanged, unless a stored response may be served under stale\-if\-error. A 5xx response is not an error: it is returned \(or, during revalidation within stale\-if\-error, replaced by the stored response\). Store errors are not returned; see the package documentation.
+Errors: ErrOnlyIfCached in ModeOnlyIfCached (or for an only\-if\-cached request) when nothing usable is stored; otherwise Base's error, returned unchanged, unless a stored response may be served under stale\-if\-error. A 5xx response is not an error: it is returned (or, during revalidation within stale\-if\-error, replaced by the stored response). Store errors are not returned; see the package documentation.
 
 As with any RoundTripper, the caller owns the returned response and must read and close its Body. A response marked "stored" is stored only when its Body is read to the end.
 

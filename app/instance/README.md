@@ -26,13 +26,13 @@ go func() {
 }()
 ```
 
-Messages can also carry arbitrary Data and get a reply, so the same channel serves a command\-line remote control \(Call\).
+Messages can also carry arbitrary Data and get a reply, so the same channel serves a command\-line remote control (Call).
 
 The lock is an advisory flock on a file next to the socket, so a crashed instance never leaves the program unable to start.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -75,16 +75,16 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Call\(ctx context.Context, id string, o \*Options, m Message\) \(\[\]byte, error\)](<#Call>)
-- [func Send\(ctx context.Context, id string, o \*Options, m Message\) error](<#Send>)
+- [func Call(ctx context.Context, id string, o \*Options, m Message) ([]byte, error)](<#Call>)
+- [func Send(ctx context.Context, id string, o \*Options, m Message) error](<#Send>)
 - [type Instance](<#Instance>)
-  - [func Lock\(id string, o \*Options\) \(\*Instance, error\)](<#Lock>)
-  - [func Start\(id string, args \[\]string\) \(\*Instance, error\)](<#Start>)
-  - [func \(in \*Instance\) Close\(\) error](<#Instance.Close>)
-  - [func \(in \*Instance\) Messages\(\) \<\-chan \*Message](<#Instance.Messages>)
+  - [func Lock(id string, o \*Options) (\*Instance, error)](<#Lock>)
+  - [func Start(id string, args []string) (\*Instance, error)](<#Start>)
+  - [func (in \*Instance) Close() error](<#Instance.Close>)
+  - [func (in \*Instance) Messages() \<\-chan \*Message](<#Instance.Messages>)
 - [type Message](<#Message>)
-  - [func NewMessage\(args \[\]string\) Message](<#NewMessage>)
-  - [func \(m \*Message\) Reply\(data \[\]byte\)](<#Message.Reply>)
+  - [func NewMessage(args []string) Message](<#NewMessage>)
+  - [func (m \*Message) Reply(data []byte)](<#Message.Reply>)
 - [type Options](<#Options>)
 
 
@@ -172,7 +172,7 @@ type Instance struct {
 func Lock(id string, o *Options) (*Instance, error)
 ```
 
-Lock makes this process the instance for id, or returns ErrRunning. id is usually the app ID \("org.example.App"\); o may be nil.
+Lock makes this process the instance for id, or returns ErrRunning. id is usually the app ID ("org.example.App"); o may be nil.
 
 <a name="Start"></a>
 ### func Start
@@ -181,10 +181,10 @@ Lock makes this process the instance for id, or returns ErrRunning. id is usuall
 func Start(id string, args []string) (*Instance, error)
 ```
 
-Start takes the lock for id or, if another instance has it, sends it args \(with NewMessage\) and returns ErrRunning once it has answered, so the caller can exit.
+Start takes the lock for id or, if another instance has it, sends it args (with NewMessage) and returns ErrRunning once it has answered, so the caller can exit.
 
 <a name="Instance.Close"></a>
-### func \(\*Instance\) Close
+### func (\*Instance) Close
 
 ```go
 func (in *Instance) Close() error
@@ -193,13 +193,13 @@ func (in *Instance) Close() error
 Close stops listening and releases the lock. It interrupts connections that are still waiting to read a message, so a peer whose message Close cuts off is dropped: its Call fails, and the program never sees the message. Messages already delivered keep their reply path, and unanswered ones get an empty reply.
 
 <a name="Instance.Messages"></a>
-### func \(\*Instance\) Messages
+### func (\*Instance) Messages
 
 ```go
 func (in *Instance) Messages() <-chan *Message
 ```
 
-Messages delivers what later launches send. It is closed by Close. Read it promptly: senders wait \(up to their timeout\) until a message is taken.
+Messages delivers what later launches send. It is closed by Close. Read it promptly: senders wait (up to their timeout) until a message is taken.
 
 <a name="Message"></a>
 ## type Message
@@ -232,7 +232,7 @@ func NewMessage(args []string) Message
 NewMessage returns a Message holding args, the working directory and the activation token from the environment.
 
 <a name="Message.Reply"></a>
-### func \(\*Message\) Reply
+### func (\*Message) Reply
 
 ```go
 func (m *Message) Reply(data []byte)

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/image/anim"
 ```
 
-Package anim holds the animation model shared by the animated image decoders \(image/gifanim, image/apng, image/webp\) and a compositor that turns a sequence of frames into full canvases.
+Package anim holds the animation model shared by the animated image decoders (image/gifanim, image/apng, image/webp) and a compositor that turns a sequence of frames into full canvases.
 
 A decoder returns each frame as it is stored: a rectangle of pixels at an offset on the canvas, with a disposal and blend rule. Compositor applies those rules in order and yields what a viewer should show at each step.
 
@@ -22,12 +22,12 @@ for canvas, d, ok := c.Next(); ok; canvas, d, ok = c.Next() {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-A Compositor turns stored frames \(which may be partial and use dispose and blend modes\) into full canvases to show, whatever format the animation came from \(GIF, APNG, WebP, AVIF\).
+A Compositor turns stored frames (which may be partial and use dispose and blend modes) into full canvases to show, whatever format the animation came from (GIF, APNG, WebP, AVIF).
 
 ```go
 package main
@@ -77,14 +77,14 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func EffectiveDuration\(d time.Duration\) time.Duration](<#EffectiveDuration>)
-- [func Over\(dst, src \*image.NRGBA, r image.Rectangle\)](<#Over>)
+- [func EffectiveDuration(d time.Duration) time.Duration](<#EffectiveDuration>)
+- [func Over(dst, src \*image.NRGBA, r image.Rectangle)](<#Over>)
 - [type Animation](<#Animation>)
 - [type Blend](<#Blend>)
 - [type Compositor](<#Compositor>)
-  - [func NewCompositor\(a \*Animation\) \*Compositor](<#NewCompositor>)
-  - [func \(c \*Compositor\) Next\(\) \(canvas \*image.NRGBA, d time.Duration, ok bool\)](<#Compositor.Next>)
-  - [func \(c \*Compositor\) Reset\(\)](<#Compositor.Reset>)
+  - [func NewCompositor(a \*Animation) \*Compositor](<#NewCompositor>)
+  - [func (c \*Compositor) Next() (canvas \*image.NRGBA, d time.Duration, ok bool)](<#Compositor.Next>)
+  - [func (c \*Compositor) Reset()](<#Compositor.Reset>)
 - [type Dispose](<#Dispose>)
 - [type Frame](<#Frame>)
 
@@ -173,16 +173,16 @@ func NewCompositor(a *Animation) *Compositor
 NewCompositor returns a Compositor positioned before the first frame.
 
 <a name="Compositor.Next"></a>
-### func \(\*Compositor\) Next
+### func (\*Compositor) Next
 
 ```go
 func (c *Compositor) Next() (canvas *image.NRGBA, d time.Duration, ok bool)
 ```
 
-Next draws the next frame and returns the canvas, which stays owned by the Compositor and changes on the next call \(copy it to keep it\), and the frame's stored duration. It returns ok == false after the last frame.
+Next draws the next frame and returns the canvas, which stays owned by the Compositor and changes on the next call (copy it to keep it), and the frame's stored duration. It returns ok == false after the last frame.
 
 <a name="Compositor.Reset"></a>
-### func \(\*Compositor\) Reset
+### func (\*Compositor) Reset
 
 ```go
 func (c *Compositor) Reset()

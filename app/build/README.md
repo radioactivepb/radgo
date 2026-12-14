@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/app/build"
 ```
 
-Package build replaces a Makefile with an ordinary Go program. A project keeps a build.go at its root that describes its build as a graph of steps \(compile, test, generate, package, sign, publish\), and runs it with
+Package build replaces a Makefile with an ordinary Go program. A project keeps a build.go at its root that describes its build as a graph of steps (compile, test, generate, package, sign, publish), and runs it with
 
 ```
 go run build.go [flags] [step...]
@@ -51,7 +51,7 @@ go run build.go package       # Pad.app, AppImages, Flatpak manifest, archives, 
 go run build.go -n package    # print the plan without running it
 ```
 
-[Builder.App](<#Builder.App>) adds the usual steps for a program \(see [AppSteps](<#AppSteps>)\), builds for Linux, macOS and Windows, takes the version from the nearest v1.2.3 tag \([Builder.Version](<#Builder.Version>): other tag schemes through Options.TagPrefix, \-Dversion=... overrides it; shallow CI clones need their tags fetched\) and stamps packages with the last commit's time \([Builder.SourceDate](<#Builder.SourceDate>)\), so the same commit gives the same files. With AppSpec.Release it also signs and publishes a Forgejo or Gitea release.
+[Builder.App](<#Builder.App>) adds the usual steps for a program (see [AppSteps](<#AppSteps>)), builds for Linux, macOS and Windows, takes the version from the nearest v1.2.3 tag ([Builder.Version](<#Builder.Version>): other tag schemes through Options.TagPrefix, \-Dversion=... overrides it; shallow CI clones need their tags fetched) and stamps packages with the last commit's time ([Builder.SourceDate](<#Builder.SourceDate>)), so the same commit gives the same files. With AppSpec.Release it also signs and publishes a Forgejo or Gitea release.
 
 The //go:build ignore line keeps build.go out of the module's own packages; go run still compiles it with the module's go.mod.
 
@@ -73,19 +73,19 @@ b.Main()
 
 ### Steps
 
-A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries \([Step.Binary](<#Step.Binary>)\) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go.
+A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go.
 
-[Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time \(default: the number of CPUs\). A step that fails cancels the context of the others, and the run reports every failure.
+[Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time (default: the number of CPUs). A step that fails cancels the context of the others, and the run reports every failure.
 
 ### Caching
 
-The go tool caches compiling and testing itself, so the go steps always run and are fast when nothing changed. Other steps are skipped when nothing they read has changed: a step that declares [Step.Inputs](<#Step.Inputs>) \(file patterns\) or [Step.Key](<#Step.Key>) \(strings\) is cacheable. Its key hashes the step's name, its key strings, the contents of its input files and of the outputs of the steps it depends on. When the key matches the one stored after its last successful run, and every [Step.Outputs](<#Step.Outputs>) path exists, the step is skipped and reported as "• name \(up to date\)". \-f runs everything. Keys live in the cache directory \(default .build\-cache\), which belongs in .gitignore along with the output directory \(default dist\).
+The go tool caches compiling and testing itself, so the go steps always run and are fast when nothing changed. Other steps are skipped when nothing they read has changed: a step that declares [Step.Inputs](<#Step.Inputs>) (file patterns) or [Step.Key](<#Step.Key>) (strings) is cacheable. Its key hashes the step's name, its key strings, the contents of its input files and of the outputs of the steps it depends on. When the key matches the one stored after its last successful run, and every [Step.Outputs](<#Step.Outputs>) path exists, the step is skipped and reported as "• name (up to date)". \-f runs everything. Keys live in the cache directory (default .build\-cache), which belongs in .gitignore along with the output directory (default dist).
 
 The cache only sees what a step declares: a step that reads a file it does not list will not rerun when that file changes. Packaging steps declare their own inputs.
 
 ### Output
 
-Each step's output \(commands it runs, [Run.Logf](<#Run.Logf>)\) is kept and shown only if the step fails; a line reports each step as it ends, with its time, and a summary with the slowest steps closes the run. On a terminal, running steps show as live lines below. \-v streams all output instead and prints each command. [Run.Printf](<#Run.Printf>) writes output that is the point of a step \(a version, a list\) straight away.
+Each step's output (commands it runs, [Run.Logf](<#Run.Logf>)) is kept and shown only if the step fails; a line reports each step as it ends, with its time, and a summary with the slowest steps closes the run. On a terminal, running steps show as live lines below. \-v streams all output instead and prints each command. [Run.Printf](<#Run.Printf>) writes output that is the point of a step (a version, a list) straight away.
 
 ### Options
 
@@ -108,7 +108,7 @@ A [Builder](<#Builder>) is described from one goroutine, then run once with [Bui
 
 ### Status
 
-Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad \(git.radon.win/radon/notepad\). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented.
+Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad (git.radon.win/radon/notepad). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented.
 
 <details><summary>Example</summary>
 <p>
@@ -168,36 +168,36 @@ radlib
 - [type AppSteps](<#AppSteps>)
 - [type ArchiveOptions](<#ArchiveOptions>)
 - [type Builder](<#Builder>)
-  - [func New\(opt \*Options\) \*Builder](<#New>)
-  - [func \(b \*Builder\) App\(spec \*AppSpec\) \*AppSteps](<#Builder.App>)
-  - [func \(b \*Builder\) AppImage\(name string, exe \*Step, app \*pack.App, opt \*AppImageOptions\) \*Step](<#Builder.AppImage>)
-  - [func \(b \*Builder\) Archive\(name string, exe \*Step, opt \*ArchiveOptions\) \*Step](<#Builder.Archive>)
-  - [func \(b \*Builder\) Bool\(name string, def bool, usage string\) bool](<#Builder.Bool>)
-  - [func \(b \*Builder\) CacheDir\(\) string](<#Builder.CacheDir>)
-  - [func \(b \*Builder\) Checksums\(name string, from ...\*Step\) \*Step](<#Builder.Checksums>)
-  - [func \(b \*Builder\) Cmd\(name string, argv ...string\) \*Step](<#Builder.Cmd>)
-  - [func \(b \*Builder\) Default\(steps ...\*Step\)](<#Builder.Default>)
-  - [func \(b \*Builder\) Dir\(\) string](<#Builder.Dir>)
-  - [func \(b \*Builder\) DryRun\(\) bool](<#Builder.DryRun>)
-  - [func \(b \*Builder\) Exe\(name, pkg string, opt \*ExeOptions\) \*Step](<#Builder.Exe>)
-  - [func \(b \*Builder\) Flatpak\(name string, exe \*Step, app \*pack.App, opt \*FlatpakOptions\) \*Step](<#Builder.Flatpak>)
-  - [func \(b \*Builder\) Fmt\(name string, opt \*FmtOptions\) \*Step](<#Builder.Fmt>)
-  - [func \(b \*Builder\) Generate\(name string, opt \*GenerateOptions\) \*Step](<#Builder.Generate>)
-  - [func \(b \*Builder\) Group\(name string, steps ...\*Step\) \*Step](<#Builder.Group>)
-  - [func \(b \*Builder\) Int\(name string, def int, usage string\) int](<#Builder.Int>)
-  - [func \(b \*Builder\) MacApp\(name string, exe \*Step, app \*pack.App, opt \*MacAppOptions\) \*Step](<#Builder.MacApp>)
-  - [func \(b \*Builder\) Main\(\)](<#Builder.Main>)
-  - [func \(b \*Builder\) OutDir\(\) string](<#Builder.OutDir>)
-  - [func \(b \*Builder\) Publish\(name string, rel \*ForgejoRelease, from ...\*Step\) \*Step](<#Builder.Publish>)
-  - [func \(b \*Builder\) Run\(ctx context.Context\) error](<#Builder.Run>)
-  - [func \(b \*Builder\) Sign\(name string, opt \*SignOptions, from ...\*Step\) \*Step](<#Builder.Sign>)
-  - [func \(b \*Builder\) SourceDate\(\) time.Time](<#Builder.SourceDate>)
-  - [func \(b \*Builder\) Step\(name string, fn func\(ctx context.Context, r \*Run\) error\) \*Step](<#Builder.Step>)
-  - [func \(b \*Builder\) String\(name, def, usage string\) string](<#Builder.String>)
-  - [func \(b \*Builder\) Test\(name string, opt \*TestOptions\) \*Step](<#Builder.Test>)
-  - [func \(b \*Builder\) Verbose\(\) bool](<#Builder.Verbose>)
-  - [func \(b \*Builder\) Version\(\) string](<#Builder.Version>)
-  - [func \(b \*Builder\) Vet\(name string, opt \*VetOptions\) \*Step](<#Builder.Vet>)
+  - [func New(opt \*Options) \*Builder](<#New>)
+  - [func (b \*Builder) App(spec \*AppSpec) \*AppSteps](<#Builder.App>)
+  - [func (b \*Builder) AppImage(name string, exe \*Step, app \*pack.App, opt \*AppImageOptions) \*Step](<#Builder.AppImage>)
+  - [func (b \*Builder) Archive(name string, exe \*Step, opt \*ArchiveOptions) \*Step](<#Builder.Archive>)
+  - [func (b \*Builder) Bool(name string, def bool, usage string) bool](<#Builder.Bool>)
+  - [func (b \*Builder) CacheDir() string](<#Builder.CacheDir>)
+  - [func (b \*Builder) Checksums(name string, from ...\*Step) \*Step](<#Builder.Checksums>)
+  - [func (b \*Builder) Cmd(name string, argv ...string) \*Step](<#Builder.Cmd>)
+  - [func (b \*Builder) Default(steps ...\*Step)](<#Builder.Default>)
+  - [func (b \*Builder) Dir() string](<#Builder.Dir>)
+  - [func (b \*Builder) DryRun() bool](<#Builder.DryRun>)
+  - [func (b \*Builder) Exe(name, pkg string, opt \*ExeOptions) \*Step](<#Builder.Exe>)
+  - [func (b \*Builder) Flatpak(name string, exe \*Step, app \*pack.App, opt \*FlatpakOptions) \*Step](<#Builder.Flatpak>)
+  - [func (b \*Builder) Fmt(name string, opt \*FmtOptions) \*Step](<#Builder.Fmt>)
+  - [func (b \*Builder) Generate(name string, opt \*GenerateOptions) \*Step](<#Builder.Generate>)
+  - [func (b \*Builder) Group(name string, steps ...\*Step) \*Step](<#Builder.Group>)
+  - [func (b \*Builder) Int(name string, def int, usage string) int](<#Builder.Int>)
+  - [func (b \*Builder) MacApp(name string, exe \*Step, app \*pack.App, opt \*MacAppOptions) \*Step](<#Builder.MacApp>)
+  - [func (b \*Builder) Main()](<#Builder.Main>)
+  - [func (b \*Builder) OutDir() string](<#Builder.OutDir>)
+  - [func (b \*Builder) Publish(name string, rel \*ForgejoRelease, from ...\*Step) \*Step](<#Builder.Publish>)
+  - [func (b \*Builder) Run(ctx context.Context) error](<#Builder.Run>)
+  - [func (b \*Builder) Sign(name string, opt \*SignOptions, from ...\*Step) \*Step](<#Builder.Sign>)
+  - [func (b \*Builder) SourceDate() time.Time](<#Builder.SourceDate>)
+  - [func (b \*Builder) Step(name string, fn func(ctx context.Context, r \*Run) error) \*Step](<#Builder.Step>)
+  - [func (b \*Builder) String(name, def, usage string) string](<#Builder.String>)
+  - [func (b \*Builder) Test(name string, opt \*TestOptions) \*Step](<#Builder.Test>)
+  - [func (b \*Builder) Verbose() bool](<#Builder.Verbose>)
+  - [func (b \*Builder) Version() string](<#Builder.Version>)
+  - [func (b \*Builder) Vet(name string, opt \*VetOptions) \*Step](<#Builder.Vet>)
 - [type ExeOptions](<#ExeOptions>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 - [type FmtOptions](<#FmtOptions>)
@@ -206,42 +206,42 @@ radlib
 - [type MacAppOptions](<#MacAppOptions>)
 - [type Options](<#Options>)
 - [type Run](<#Run>)
-  - [func \(r \*Run\) Command\(ctx context.Context, name string, args ...string\) \*exec.Cmd](<#Run.Command>)
-  - [func \(r \*Run\) Dir\(\) string](<#Run.Dir>)
-  - [func \(r \*Run\) Exec\(ctx context.Context, name string, args ...string\) error](<#Run.Exec>)
-  - [func \(r \*Run\) Logf\(format string, args ...any\)](<#Run.Logf>)
-  - [func \(r \*Run\) Name\(\) string](<#Run.Name>)
-  - [func \(r \*Run\) OutDir\(\) string](<#Run.OutDir>)
-  - [func \(r \*Run\) Path\(p string\) string](<#Run.Path>)
-  - [func \(r \*Run\) Printf\(format string, args ...any\)](<#Run.Printf>)
+  - [func (r \*Run) Command(ctx context.Context, name string, args ...string) \*exec.Cmd](<#Run.Command>)
+  - [func (r \*Run) Dir() string](<#Run.Dir>)
+  - [func (r \*Run) Exec(ctx context.Context, name string, args ...string) error](<#Run.Exec>)
+  - [func (r \*Run) Logf(format string, args ...any)](<#Run.Logf>)
+  - [func (r \*Run) Name() string](<#Run.Name>)
+  - [func (r \*Run) OutDir() string](<#Run.OutDir>)
+  - [func (r \*Run) Path(p string) string](<#Run.Path>)
+  - [func (r \*Run) Printf(format string, args ...any)](<#Run.Printf>)
 - [type SignOptions](<#SignOptions>)
 - [type Step](<#Step>)
-  - [func \(s \*Step\) Binary\(t Target\) string](<#Step.Binary>)
-  - [func \(s \*Step\) DependOn\(deps ...\*Step\) \*Step](<#Step.DependOn>)
-  - [func \(s \*Step\) Describe\(text string\) \*Step](<#Step.Describe>)
-  - [func \(s \*Step\) Inputs\(patterns ...string\) \*Step](<#Step.Inputs>)
-  - [func \(s \*Step\) Key\(values ...string\) \*Step](<#Step.Key>)
-  - [func \(s \*Step\) Name\(\) string](<#Step.Name>)
-  - [func \(s \*Step\) OutputPaths\(\) \[\]string](<#Step.OutputPaths>)
-  - [func \(s \*Step\) Outputs\(paths ...string\) \*Step](<#Step.Outputs>)
-  - [func \(s \*Step\) Targets\(\) \[\]Target](<#Step.Targets>)
+  - [func (s \*Step) Binary(t Target) string](<#Step.Binary>)
+  - [func (s \*Step) DependOn(deps ...\*Step) \*Step](<#Step.DependOn>)
+  - [func (s \*Step) Describe(text string) \*Step](<#Step.Describe>)
+  - [func (s \*Step) Inputs(patterns ...string) \*Step](<#Step.Inputs>)
+  - [func (s \*Step) Key(values ...string) \*Step](<#Step.Key>)
+  - [func (s \*Step) Name() string](<#Step.Name>)
+  - [func (s \*Step) OutputPaths() []string](<#Step.OutputPaths>)
+  - [func (s \*Step) Outputs(paths ...string) \*Step](<#Step.Outputs>)
+  - [func (s \*Step) Targets() []Target](<#Step.Targets>)
 - [type StepError](<#StepError>)
-  - [func \(e \*StepError\) Error\(\) string](<#StepError.Error>)
-  - [func \(e \*StepError\) Unwrap\(\) error](<#StepError.Unwrap>)
+  - [func (e \*StepError) Error() string](<#StepError.Error>)
+  - [func (e \*StepError) Unwrap() error](<#StepError.Unwrap>)
 - [type Target](<#Target>)
-  - [func DefaultAppTargets\(\) \[\]Target](<#DefaultAppTargets>)
-  - [func Host\(\) Target](<#Host>)
-  - [func MustTargets\(s ...string\) \[\]Target](<#MustTargets>)
-  - [func ParseTarget\(s string\) \(Target, error\)](<#ParseTarget>)
-  - [func \(t Target\) ExeName\(name string\) string](<#Target.ExeName>)
-  - [func \(t Target\) String\(\) string](<#Target.String>)
+  - [func DefaultAppTargets() []Target](<#DefaultAppTargets>)
+  - [func Host() Target](<#Host>)
+  - [func MustTargets(s ...string) []Target](<#MustTargets>)
+  - [func ParseTarget(s string) (Target, error)](<#ParseTarget>)
+  - [func (t Target) ExeName(name string) string](<#Target.ExeName>)
+  - [func (t Target) String() string](<#Target.String>)
 - [type TestOptions](<#TestOptions>)
 - [type VetOptions](<#VetOptions>)
 
 
 ## Constants
 
-<a name="DefaultAppImageRuntimeURL"></a>DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name \(x86\_64, aarch64, i686, armhf\).
+<a name="DefaultAppImageRuntimeURL"></a>DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf).
 
 ```go
 const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-%s"
@@ -352,7 +352,7 @@ type AppSpec struct {
 <a name="AppSteps"></a>
 ## type AppSteps
 
-AppSteps are the steps [Builder.App](<#Builder.App>) adds, for customizing them \(DependOn, Describe\) or building more on top. Steps for platforms that are not targets are nil.
+AppSteps are the steps [Builder.App](<#Builder.App>) adds, for customizing them (DependOn, Describe) or building more on top. Steps for platforms that are not targets are nil.
 
 ```go
 type AppSteps struct {
@@ -415,16 +415,16 @@ type Builder struct {
 func New(opt *Options) *Builder
 ```
 
-New returns a Builder for opt \(nil means all defaults\) and parses its command line. Parse errors are kept and returned by [Builder.Run](<#Builder.Run>), so that options declared later can still be listed.
+New returns a Builder for opt (nil means all defaults) and parses its command line. Parse errors are kept and returned by [Builder.Run](<#Builder.Run>), so that options declared later can still be listed.
 
 <a name="Builder.App"></a>
-### func \(\*Builder\) App
+### func (\*Builder) App
 
 ```go
 func (b *Builder) App(spec *AppSpec) *AppSteps
 ```
 
-App adds the usual steps for a desktop program in one call: checks, builds for every target, packages for each platform \(a .app for macOS, AppImages and a Flatpak manifest for Linux, archives for all, SHA256SUMS\) and, with spec.Release, signing and publishing. A whole build.go can be:
+App adds the usual steps for a desktop program in one call: checks, builds for every target, packages for each platform (a .app for macOS, AppImages and a Flatpak manifest for Linux, archives for all, SHA256SUMS) and, with spec.Release, signing and publishing. A whole build.go can be:
 
 ```
 b := build.New(nil)
@@ -435,12 +435,12 @@ b.App(&build.AppSpec{
 b.Main()
 ```
 
-Then go run build.go runs check and build \(the defaults\), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them \(for example b.Default\(st.Check, st.Package\)\). App declares the options \-Dappimage\-runtimes \(see AppImageOptions.RuntimeDir\) and, with Release, \-Dsign\-key \(a minisign secret key file; empty means no signatures\). Outputs: OutDir/EXE \(build\), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz \(.zip for Windows\) and OutDir/SHA256SUMS. App panics if App.ID or App.Name is empty, and if a step name is already used.
+Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows) and OutDir/SHA256SUMS. App panics if App.ID or App.Name is empty, and if a step name is already used.
 
 <details><summary>Example</summary>
 <p>
 
-A complete build.go for a desktop program: go run build.go package builds the .app, AppImages, Flatpak manifest and archives; go run build.go release checks, signs \(with \-Dsign\-key\) and uploads.
+A complete build.go for a desktop program: go run build.go package builds the .app, AppImages, Flatpak manifest and archives; go run build.go release checks, signs (with \-Dsign\-key) and uploads.
 
 ```go
 package main
@@ -483,16 +483,16 @@ func main() {
 </details>
 
 <a name="Builder.AppImage"></a>
-### func \(\*Builder\) AppImage
+### func (\*Builder) AppImage
 
 ```go
 func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step
 ```
 
-AppImage adds a step that writes an AppImage of exe for each Linux target it is built for, as OutDir/Name\-Version\-ARCH.AppImage \(ARCH is x86\_64, aarch64, i686 or armhf\), with app/pack. app is copied when the step is made; an empty Version means [Builder.Version](<#Builder.Version>), and a Version with characters other than letters, digits and ". \+ \-" makes Run fail when the step is to run. A zero ReleaseDate means [Builder.SourceDate](<#Builder.SourceDate>), which also fixes the file times inside the image. The step depends on exe and is cacheable: it reruns when the binary, the icons or the app description change. It panics if exe is not an Exe step, if it has no Linux target, for an architecture AppImages do not support, and like [Builder.Step](<#Builder.Step>).
+AppImage adds a step that writes an AppImage of exe for each Linux target it is built for, as OutDir/Name\-Version\-ARCH.AppImage (ARCH is x86\_64, aarch64, i686 or armhf), with app/pack. app is copied when the step is made; an empty Version means [Builder.Version](<#Builder.Version>), and a Version with characters other than letters, digits and ". \+ \-" makes Run fail when the step is to run. A zero ReleaseDate means [Builder.SourceDate](<#Builder.SourceDate>), which also fixes the file times inside the image. The step depends on exe and is cacheable: it reruns when the binary, the icons or the app description change. It panics if exe is not an Exe step, if it has no Linux target, for an architecture AppImages do not support, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Archive"></a>
-### func \(\*Builder\) Archive
+### func (\*Builder) Archive
 
 ```go
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
@@ -501,7 +501,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
 Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Bool"></a>
-### func \(\*Builder\) Bool
+### func (\*Builder) Bool
 
 ```go
 func (b *Builder) Bool(name string, def bool, usage string) bool
@@ -510,7 +510,7 @@ func (b *Builder) Bool(name string, def bool, usage string) bool
 Bool declares a boolean option and returns its value. \-Dname alone means true; values are parsed with strconv.ParseBool. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
 <a name="Builder.CacheDir"></a>
-### func \(\*Builder\) CacheDir
+### func (\*Builder) CacheDir
 
 ```go
 func (b *Builder) CacheDir() string
@@ -519,16 +519,16 @@ func (b *Builder) CacheDir() string
 CacheDir returns the absolute cache directory.
 
 <a name="Builder.Checksums"></a>
-### func \(\*Builder\) Checksums
+### func (\*Builder) Checksums
 
 ```go
 func (b *Builder) Checksums(name string, from ...*Step) *Step
 ```
 
-Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output \(directories are skipped\), named relative to OutDir. It depends on from and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Cmd"></a>
-### func \(\*Builder\) Cmd
+### func (\*Builder) Cmd
 
 ```go
 func (b *Builder) Cmd(name string, argv ...string) *Step
@@ -537,16 +537,16 @@ func (b *Builder) Cmd(name string, argv ...string) *Step
 Cmd adds a step that runs the command argv in the project root with the environment of the build. The arguments are part of the step's cache key when it is cacheable. It panics if argv is empty and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Default"></a>
-### func \(\*Builder\) Default
+### func (\*Builder) Default
 
 ```go
 func (b *Builder) Default(steps ...*Step)
 ```
 
-Default sets the steps run when the command line names none, replacing those of an earlier call \(including the defaults [Builder.App](<#Builder.App>) sets\); Default\(\) with no steps clears them. Without defaults, running with no step names lists the steps.
+Default sets the steps run when the command line names none, replacing those of an earlier call (including the defaults [Builder.App](<#Builder.App>) sets); Default() with no steps clears them. Without defaults, running with no step names lists the steps.
 
 <a name="Builder.Dir"></a>
-### func \(\*Builder\) Dir
+### func (\*Builder) Dir
 
 ```go
 func (b *Builder) Dir() string
@@ -555,7 +555,7 @@ func (b *Builder) Dir() string
 Dir returns the absolute project root.
 
 <a name="Builder.DryRun"></a>
-### func \(\*Builder\) DryRun
+### func (\*Builder) DryRun
 
 ```go
 func (b *Builder) DryRun() bool
@@ -564,43 +564,43 @@ func (b *Builder) DryRun() bool
 DryRun reports whether \-n was given.
 
 <a name="Builder.Exe"></a>
-### func \(\*Builder\) Exe
+### func (\*Builder) Exe
 
 ```go
 func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
 ```
 
-Exe adds a step named name that builds the main package pkg \(an import path or a "./" path relative to the project root\) with go build, once per target, all at once, with CGO\_ENABLED=0. Each binary is written to OutDir/bin/OS\-ARCH/BASE, where BASE is the last element of name \(with ".exe" for Windows\); [Step.Binary](<#Step.Binary>) returns the path. Packaging steps use that base name for the program inside the package. The go command caches compiling, so the step always runs and is quick when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
+Exe adds a step named name that builds the main package pkg (an import path or a "./" path relative to the project root) with go build, once per target, all at once, with CGO\_ENABLED=0. Each binary is written to OutDir/bin/OS\-ARCH/BASE, where BASE is the last element of name (with ".exe" for Windows); [Step.Binary](<#Step.Binary>) returns the path. Packaging steps use that base name for the program inside the package. The go command caches compiling, so the step always runs and is quick when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Flatpak"></a>
-### func \(\*Builder\) Flatpak
+### func (\*Builder) Flatpak
 
 ```go
 func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step
 ```
 
-Flatpak adds a step that writes a flatpak\-builder manifest for one Linux build of exe, as Dir/ID.json with the files it installs under Dir/app \(see pack.App.Flatpak\). Building the Flatpak itself is left to flatpak\-builder. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe is not built for the target, and like [Builder.Step](<#Builder.Step>).
+Flatpak adds a step that writes a flatpak\-builder manifest for one Linux build of exe, as Dir/ID.json with the files it installs under Dir/app (see pack.App.Flatpak). Building the Flatpak itself is left to flatpak\-builder. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe is not built for the target, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Fmt"></a>
-### func \(\*Builder\) Fmt
+### func (\*Builder) Fmt
 
 ```go
 func (b *Builder) Fmt(name string, opt *FmtOptions) *Step
 ```
 
-Fmt adds a step that checks that Go files are formatted as gofmt formats them \(go/format\), and fails listing those that are not; with Write it reformats them instead. It skips directories named testdata or starting with "." or "\_", as the go command does, and the output and cache directories. A file that does not parse fails the step. It panics like [Builder.Step](<#Builder.Step>).
+Fmt adds a step that checks that Go files are formatted as gofmt formats them (go/format), and fails listing those that are not; with Write it reformats them instead. It skips directories named testdata or starting with "." or "\_", as the go command does, and the output and cache directories. A file that does not parse fails the step. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Generate"></a>
-### func \(\*Builder\) Generate
+### func (\*Builder) Generate
 
 ```go
 func (b *Builder) Generate(name string, opt *GenerateOptions) *Step
 ```
 
-Generate adds a step that runs go generate. go generate has no cache of its own: declare the generators' inputs with [Step.Inputs](<#Step.Inputs>) \(and what they write with [Step.Outputs](<#Step.Outputs>)\) to skip it when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
+Generate adds a step that runs go generate. go generate has no cache of its own: declare the generators' inputs with [Step.Inputs](<#Step.Inputs>) (and what they write with [Step.Outputs](<#Step.Outputs>)) to skip it when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Group"></a>
-### func \(\*Builder\) Group
+### func (\*Builder) Group
 
 ```go
 func (b *Builder) Group(name string, steps ...*Step) *Step
@@ -609,7 +609,7 @@ func (b *Builder) Group(name string, steps ...*Step) *Step
 Group adds a step that does nothing itself and depends on steps, so that one name runs them all. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Int"></a>
-### func \(\*Builder\) Int
+### func (\*Builder) Int
 
 ```go
 func (b *Builder) Int(name string, def int, usage string) int
@@ -618,25 +618,25 @@ func (b *Builder) Int(name string, def int, usage string) int
 Int declares an integer option and returns its value. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
 <a name="Builder.MacApp"></a>
-### func \(\*Builder\) MacApp
+### func (\*Builder) MacApp
 
 ```go
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
 ```
 
-MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several \(amd64 and arm64\) are merged into a universal binary first \(pack.Universal\). The bundle is ad\-hoc signed by the Go linker, which runs locally; Developer ID signing and notarization need Apple's tools on a Mac, after this step. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
+MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). The bundle is ad\-hoc signed by the Go linker, which runs locally; Developer ID signing and notarization need Apple's tools on a Mac, after this step. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Main"></a>
-### func \(\*Builder\) Main
+### func (\*Builder) Main
 
 ```go
 func (b *Builder) Main()
 ```
 
-Main runs the build from the command line and exits: with status 0 on success, 1 if a step failed, 2 for a usage error. Interrupting the program \(Ctrl\+C\) cancels the steps' context.
+Main runs the build from the command line and exits: with status 0 on success, 1 if a step failed, 2 for a usage error. Interrupting the program (Ctrl\+C) cancels the steps' context.
 
 <a name="Builder.OutDir"></a>
-### func \(\*Builder\) OutDir
+### func (\*Builder) OutDir
 
 ```go
 func (b *Builder) OutDir() string
@@ -645,13 +645,13 @@ func (b *Builder) OutDir() string
 OutDir returns the absolute output directory.
 
 <a name="Builder.Publish"></a>
-### func \(\*Builder\) Publish
+### func (\*Builder) Publish
 
 ```go
 func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...*Step) *Step
 ```
 
-Publish adds a step that uploads the regular files the steps in from output \(including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step\) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
+Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
 
 <details><summary>Example</summary>
 <p>
@@ -697,13 +697,13 @@ func main() {
 </details>
 
 <a name="Builder.Run"></a>
-### func \(\*Builder\) Run
+### func (\*Builder) Run
 
 ```go
 func (b *Builder) Run(ctx context.Context) error
 ```
 
-Run runs the steps named on the command line \(or the defaults\) and everything they depend on, and returns when all have finished. It returns an error wrapping [ErrUsage](<#ErrUsage>), [ErrUnknownStep](<#ErrUsage>) or [ErrCycle](<#ErrUsage>) before running anything, the [\\\*StepError](<#StepError>) of each step to run that cannot \(an archive or AppImage step whose version is not valid in a file name, see [Builder.Version](<#Builder.Version>)\) also before running anything, ctx's error if ctx is cancelled first, and otherwise the failed steps' [\\\*StepError](<#StepError>) values, joined with errors.Join. With \-l it prints the listing and runs nothing. Run may be called once.
+Run runs the steps named on the command line (or the defaults) and everything they depend on, and returns when all have finished. It returns an error wrapping [ErrUsage](<#ErrUsage>), [ErrUnknownStep](<#ErrUsage>) or [ErrCycle](<#ErrUsage>) before running anything, the [\\\*StepError](<#StepError>) of each step to run that cannot (an archive or AppImage step whose version is not valid in a file name, see [Builder.Version](<#Builder.Version>)) also before running anything, ctx's error if ctx is cancelled first, and otherwise the failed steps' [\\\*StepError](<#StepError>) values, joined with errors.Join. With \-l it prints the listing and runs nothing. Run may be called once.
 
 <details><summary>Example (Dry Run)</summary>
 <p>
@@ -741,25 +741,25 @@ check (group)
 </details>
 
 <a name="Builder.Sign"></a>
-### func \(\*Builder\) Sign
+### func (\*Builder) Sign
 
 ```go
 func (b *Builder) Sign(name string, opt *SignOptions, from ...*Step) *Step
 ```
 
-Sign adds a step that signs each regular file the steps in from output with minisign \(crypto/minisign, prehashed signatures as the minisign tool writes them\), writing FILE.minisig next to it. Verify with minisign \-Vm FILE \-p KEY.pub, or app/update. It depends on from and is cacheable; the key file is one of its inputs. Signing fails if the key cannot be read or decrypted. It panics if opt or opt.KeyFile is empty, and like [Builder.Step](<#Builder.Step>).
+Sign adds a step that signs each regular file the steps in from output with minisign (crypto/minisign, prehashed signatures as the minisign tool writes them), writing FILE.minisig next to it. Verify with minisign \-Vm FILE \-p KEY.pub, or app/update. It depends on from and is cacheable; the key file is one of its inputs. Signing fails if the key cannot be read or decrypted. It panics if opt or opt.KeyFile is empty, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.SourceDate"></a>
-### func \(\*Builder\) SourceDate
+### func (\*Builder) SourceDate
 
 ```go
 func (b *Builder) SourceDate() time.Time
 ```
 
-SourceDate returns the time to stamp into packages and archives, so that building the same commit twice gives the same files: the SOURCE\_DATE\_EPOCH environment variable \(Unix seconds\) when set, else the time of the last commit, else the zero Time outside a git repository \(each file then keeps its own time\). SOURCE\_DATE\_EPOCH is read by [New](<#New>), and a malformed value makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>) whether or not anything asks for the date. It runs git at most once and is safe for concurrent use.
+SourceDate returns the time to stamp into packages and archives, so that building the same commit twice gives the same files: the SOURCE\_DATE\_EPOCH environment variable (Unix seconds) when set, else the time of the last commit, else the zero Time outside a git repository (each file then keeps its own time). SOURCE\_DATE\_EPOCH is read by [New](<#New>), and a malformed value makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>) whether or not anything asks for the date. It runs git at most once and is safe for concurrent use.
 
 <a name="Builder.Step"></a>
-### func \(\*Builder\) Step
+### func (\*Builder) Step
 
 ```go
 func (b *Builder) Step(name string, fn func(ctx context.Context, r *Run) error) *Step
@@ -768,25 +768,25 @@ func (b *Builder) Step(name string, fn func(ctx context.Context, r *Run) error) 
 Step adds a step that calls fn. fn runs on its own goroutine, possibly at the same time as other steps; ctx is cancelled when another step fails or the build is interrupted. A nil fn makes a step that only groups its dependencies. Step names are letters, digits and "\-\_./:"; Step panics on an invalid name or one already used.
 
 <a name="Builder.String"></a>
-### func \(\*Builder\) String
+### func (\*Builder) String
 
 ```go
 func (b *Builder) String(name, def, usage string) string
 ```
 
-String declares a string option and returns its value: the \-Dname=value given on the command line, or def. It panics if name is not made of letters, digits and "\-\_./:", or was declared before \("version" is always declared: see [Builder.Version](<#Builder.Version>)\).
+String declares a string option and returns its value: the \-Dname=value given on the command line, or def. It panics if name is not made of letters, digits and "\-\_./:", or was declared before ("version" is always declared: see [Builder.Version](<#Builder.Version>)).
 
 <a name="Builder.Test"></a>
-### func \(\*Builder\) Test
+### func (\*Builder) Test
 
 ```go
 func (b *Builder) Test(name string, opt *TestOptions) *Step
 ```
 
-Test adds a step that runs go test with CGO\_ENABLED=0 \(so \-race, which needs cgo, is not available\). The go command caches passing results. It panics like [Builder.Step](<#Builder.Step>).
+Test adds a step that runs go test with CGO\_ENABLED=0 (so \-race, which needs cgo, is not available). The go command caches passing results. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Verbose"></a>
-### func \(\*Builder\) Verbose
+### func (\*Builder) Verbose
 
 ```go
 func (b *Builder) Verbose() bool
@@ -795,27 +795,27 @@ func (b *Builder) Verbose() bool
 Verbose reports whether \-v was given.
 
 <a name="Builder.Version"></a>
-### func \(\*Builder\) Version
+### func (\*Builder) Version
 
 ```go
 func (b *Builder) Version() string
 ```
 
-Version returns the project's version, without the tag prefix \(Options.TagPrefix, "v" by default\):
+Version returns the project's version, without the tag prefix (Options.TagPrefix, "v" by default):
 
-- the \-Dversion=... value when given, with a leading TagPrefix followed by a digit removed \(\-Dversion=v1.2.0 gives "1.2.0"\);
+- the \-Dversion=... value when given, with a leading TagPrefix followed by a digit removed (\-Dversion=v1.2.0 gives "1.2.0");
 - else \`git describe \-\-tags \-\-match 'v\[0\-9\]\*' \-\-dirty\` with the "v" removed: "1.2.0" on the tag v1.2.0, "1.2.0\-3\-g1a2b3c4" three commits after it, with "\-dirty" for uncommitted changes. Only tags that are TagPrefix followed by a digit count, so a tag such as notes\-v0.3.0 or release/1.0 is ignored;
-- else "0.0.0\-1a2b3c4" \(the commit hash\) when no such tag is reachable;
+- else "0.0.0\-1a2b3c4" (the commit hash) when no such tag is reachable;
 - else "dev" outside a git repository.
 
-A shallow clone, as CI systems make by default \(git clone \-\-depth 1, actions/checkout without fetch\-depth: 0\), usually has no tags, so it gives "0.0.0\-HASH" even on a tagged commit. Fetch the tags \(git fetch \-\-tags, or a full clone: fetch\-depth: 0\) before building, or pass \-Dversion. The release step of [Builder.App](<#Builder.App>) refuses such a version, so an untagged build is never published.
+A shallow clone, as CI systems make by default (git clone \-\-depth 1, actions/checkout without fetch\-depth: 0), usually has no tags, so it gives "0.0.0\-HASH" even on a tagged commit. Fetch the tags (git fetch \-\-tags, or a full clone: fetch\-depth: 0) before building, or pass \-Dversion. The release step of [Builder.App](<#Builder.App>) refuses such a version, so an untagged build is never published.
 
 The version goes into file names and release tags, so the archive and AppImage steps accept only letters, digits and ". \+ \-", starting with a letter or digit: an invalid \-Dversion makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>), and a tag such as v1.0\_rc1 makes Run fail before running anything when one of those steps is to run. The version is not changed to fit.
 
 The packaging and archive steps use it when no version is set. It runs git at most twice and is safe for concurrent use.
 
 <a name="Builder.Vet"></a>
-### func \(\*Builder\) Vet
+### func (\*Builder) Vet
 
 ```go
 func (b *Builder) Vet(name string, opt *VetOptions) *Step
@@ -1005,7 +1005,7 @@ type Run struct {
 ```
 
 <a name="Run.Command"></a>
-### func \(\*Run\) Command
+### func (\*Run) Command
 
 ```go
 func (r *Run) Command(ctx context.Context, name string, args ...string) *exec.Cmd
@@ -1014,7 +1014,7 @@ func (r *Run) Command(ctx context.Context, name string, args ...string) *exec.Cm
 Command returns an exec.Cmd for name and args that runs in the project root, writes to the step's Stdout and Stderr, inherits the build's environment, and is killed when ctx is cancelled. Change its fields before starting it as needed.
 
 <a name="Run.Dir"></a>
-### func \(\*Run\) Dir
+### func (\*Run) Dir
 
 ```go
 func (r *Run) Dir() string
@@ -1023,7 +1023,7 @@ func (r *Run) Dir() string
 Dir returns the absolute project root.
 
 <a name="Run.Exec"></a>
-### func \(\*Run\) Exec
+### func (\*Run) Exec
 
 ```go
 func (r *Run) Exec(ctx context.Context, name string, args ...string) error
@@ -1032,16 +1032,16 @@ func (r *Run) Exec(ctx context.Context, name string, args ...string) error
 Exec runs name with args like [Run.Command](<#Run.Command>) and waits for it. With \-v it prints the command first. The error says which command failed.
 
 <a name="Run.Logf"></a>
-### func \(\*Run\) Logf
+### func (\*Run) Logf
 
 ```go
 func (r *Run) Logf(format string, args ...any)
 ```
 
-Logf writes a line to the step's log \(see Stdout and Stderr\).
+Logf writes a line to the step's log (see Stdout and Stderr).
 
 <a name="Run.Name"></a>
-### func \(\*Run\) Name
+### func (\*Run) Name
 
 ```go
 func (r *Run) Name() string
@@ -1050,7 +1050,7 @@ func (r *Run) Name() string
 Name returns the running step's name.
 
 <a name="Run.OutDir"></a>
-### func \(\*Run\) OutDir
+### func (\*Run) OutDir
 
 ```go
 func (r *Run) OutDir() string
@@ -1059,7 +1059,7 @@ func (r *Run) OutDir() string
 OutDir returns the absolute output directory. It may not exist yet.
 
 <a name="Run.Path"></a>
-### func \(\*Run\) Path
+### func (\*Run) Path
 
 ```go
 func (r *Run) Path(p string) string
@@ -1068,7 +1068,7 @@ func (r *Run) Path(p string) string
 Path returns p made absolute against the project root; an absolute p is returned cleaned.
 
 <a name="Run.Printf"></a>
-### func \(\*Run\) Printf
+### func (\*Run) Printf
 
 ```go
 func (r *Run) Printf(format string, args ...any)
@@ -1114,7 +1114,7 @@ type Step struct {
 ```
 
 <a name="Step.Binary"></a>
-### func \(\*Step\) Binary
+### func (\*Step) Binary
 
 ```go
 func (s *Step) Binary(t Target) string
@@ -1123,7 +1123,7 @@ func (s *Step) Binary(t Target) string
 Binary returns the absolute path an [Builder.Exe](<#Builder.Exe>) step writes its program to for t, or "" if s is not an Exe step or does not build for t.
 
 <a name="Step.DependOn"></a>
-### func \(\*Step\) DependOn
+### func (\*Step) DependOn
 
 ```go
 func (s *Step) DependOn(deps ...*Step) *Step
@@ -1132,7 +1132,7 @@ func (s *Step) DependOn(deps ...*Step) *Step
 DependOn makes s run after each of deps has finished successfully. It panics if a dependency belongs to another Builder.
 
 <a name="Step.Describe"></a>
-### func \(\*Step\) Describe
+### func (\*Step) Describe
 
 ```go
 func (s *Step) Describe(text string) *Step
@@ -1141,13 +1141,13 @@ func (s *Step) Describe(text string) *Step
 Describe sets the one\-line description shown by \-l.
 
 <a name="Step.Inputs"></a>
-### func \(\*Step\) Inputs
+### func (\*Step) Inputs
 
 ```go
 func (s *Step) Inputs(patterns ...string) *Step
 ```
 
-Inputs declares the files the step reads, as patterns relative to the project root \(or absolute\): a file, a directory \(every file under it\), or a pattern in [path.Match](<https://pkg.go.dev/path/#Match>) syntax per element, where an element "\*\*" matches any number of directories \("gfx/\*\*/\*.go"\). Declaring inputs makes the step cacheable \(see the package doc\). Directories named .git, the output directory and the cache directory are never searched. A pattern that matches nothing is not an error.
+Inputs declares the files the step reads, as patterns relative to the project root (or absolute): a file, a directory (every file under it), or a pattern in [path.Match](<https://pkg.go.dev/path/#Match>) syntax per element, where an element "\*\*" matches any number of directories ("gfx/\*\*/\*.go"). Declaring inputs makes the step cacheable (see the package doc). Directories named .git, the output directory and the cache directory are never searched. A pattern that matches nothing is not an error.
 
 <details><summary>Example</summary>
 <p>
@@ -1200,7 +1200,7 @@ copying
 </details>
 
 <a name="Step.Key"></a>
-### func \(\*Step\) Key
+### func (\*Step) Key
 
 ```go
 func (s *Step) Key(values ...string) *Step
@@ -1209,7 +1209,7 @@ func (s *Step) Key(values ...string) *Step
 Key adds strings to the step's cache key, such as a version or the settings a step function uses, and makes the step cacheable.
 
 <a name="Step.Name"></a>
-### func \(\*Step\) Name
+### func (\*Step) Name
 
 ```go
 func (s *Step) Name() string
@@ -1218,7 +1218,7 @@ func (s *Step) Name() string
 Name returns the step's name, the one used on the command line.
 
 <a name="Step.OutputPaths"></a>
-### func \(\*Step\) OutputPaths
+### func (\*Step) OutputPaths
 
 ```go
 func (s *Step) OutputPaths() []string
@@ -1227,16 +1227,16 @@ func (s *Step) OutputPaths() []string
 OutputPaths returns the step's declared outputs as absolute paths. The returned slice is a copy.
 
 <a name="Step.Outputs"></a>
-### func \(\*Step\) Outputs
+### func (\*Step) Outputs
 
 ```go
 func (s *Step) Outputs(paths ...string) *Step
 ```
 
-Outputs declares the files or directories the step writes, relative to the project root \(or absolute\). A cacheable step is only skipped when they all exist, and steps that depend on it hash their contents into their own keys.
+Outputs declares the files or directories the step writes, relative to the project root (or absolute). A cacheable step is only skipped when they all exist, and steps that depend on it hash their contents into their own keys.
 
 <a name="Step.Targets"></a>
-### func \(\*Step\) Targets
+### func (\*Step) Targets
 
 ```go
 func (s *Step) Targets() []Target
@@ -1257,7 +1257,7 @@ type StepError struct {
 ```
 
 <a name="StepError.Error"></a>
-### func \(\*StepError\) Error
+### func (\*StepError) Error
 
 ```go
 func (e *StepError) Error() string
@@ -1266,7 +1266,7 @@ func (e *StepError) Error() string
 Error returns "build: STEP: ERR".
 
 <a name="StepError.Unwrap"></a>
-### func \(\*StepError\) Unwrap
+### func (\*StepError) Unwrap
 
 ```go
 func (e *StepError) Unwrap() error
@@ -1352,7 +1352,7 @@ windows arm64 app.exe <nil>
 </details>
 
 <a name="Target.ExeName"></a>
-### func \(Target\) ExeName
+### func (Target) ExeName
 
 ```go
 func (t Target) ExeName(name string) string
@@ -1361,7 +1361,7 @@ func (t Target) ExeName(name string) string
 ExeName returns name with ".exe" added for Windows.
 
 <a name="Target.String"></a>
-### func \(Target\) String
+### func (Target) String
 
 ```go
 func (t Target) String() string

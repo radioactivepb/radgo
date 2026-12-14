@@ -6,11 +6,11 @@
 import "git.radon.win/radon/radlib-go/net/dtls"
 ```
 
-Package dtls implements DTLS 1.2 \(RFC 6347\) clients and servers on the standard library's cryptography, with the extensions WebRTC needs: use\_srtp \(RFC 5764\) with keying material export \(RFC 5705\), extended master secret \(RFC 7627, required by default\), ALPN and mutual certificate authentication.
+Package dtls implements DTLS 1.2 (RFC 6347) clients and servers on the standard library's cryptography, with the extensions WebRTC needs: use\_srtp (RFC 5764) with keying material export (RFC 5705), extended master secret (RFC 7627, required by default), ALPN and mutual certificate authentication.
 
-The API follows crypto/tls: wrap a datagram net.Conn \(one Read returns one datagram, as from net.DialUDP or an ICE connection\) with Client or Server, then Read and Write application data. Each Write sends one record; each Read returns one record's data. As with a UDP socket, a Read into a buffer smaller than the record drops the rest of it, so read into a buffer of at least 16384 bytes, or the largest message the application protocol allows.
+The API follows crypto/tls: wrap a datagram net.Conn (one Read returns one datagram, as from net.DialUDP or an ICE connection) with Client or Server, then Read and Write application data. Each Write sends one record; each Read returns one record's data. As with a UDP socket, a Read into a buffer smaller than the record drops the rest of it, so read into a buffer of at least 16384 bytes, or the largest message the application protocol allows.
 
-Keep a Read running \(or call Read regularly\) after the handshake even if the application only sends: Read is what answers the peer's retransmitted final flight when this side's Finished was lost, and what notices alerts.
+Keep a Read running (or call Read regularly) after the handshake even if the application only sends: Read is what answers the peer's retransmitted final flight when this side's Finished was lost, and what notices alerts.
 
 ```
 conn, err := dtls.Client(udpConn, &dtls.Config{
@@ -21,37 +21,37 @@ conn, err := dtls.Client(udpConn, &dtls.Config{
 })
 ```
 
-Supported: ECDHE key exchange over X25519, P\-256 and P\-384; AES\-GCM and ChaCha20\-Poly1305 cipher suites; ECDSA, Ed25519 and RSA \(PKCS \#1 v1.5 and PSS\) certificates. Not supported: session resumption, renegotiation \(refused\), PSK suites, CBC suites, DTLS 1.0 and DTLS 1.3.
+Supported: ECDHE key exchange over X25519, P\-256 and P\-384; AES\-GCM and ChaCha20\-Poly1305 cipher suites; ECDSA, Ed25519 and RSA (PKCS \#1 v1.5 and PSS) certificates. Not supported: session resumption, renegotiation (refused), PSK suites, CBC suites, DTLS 1.0 and DTLS 1.3.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Checked against Pion DTLS and OpenSSL, and reviewed closely.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Checked against Pion DTLS and OpenSSL, and reviewed closely.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func CipherSuiteName\(id uint16\) string](<#CipherSuiteName>)
+- [func CipherSuiteName(id uint16) string](<#CipherSuiteName>)
 - [type Alert](<#Alert>)
-  - [func \(a \*Alert\) Error\(\) string](<#Alert.Error>)
-  - [func \(a \*Alert\) Unwrap\(\) error](<#Alert.Unwrap>)
+  - [func (a \*Alert) Error() string](<#Alert.Error>)
+  - [func (a \*Alert) Unwrap() error](<#Alert.Unwrap>)
 - [type Config](<#Config>)
 - [type Conn](<#Conn>)
-  - [func Client\(conn net.Conn, cfg \*Config\) \*Conn](<#Client>)
-  - [func Server\(conn net.Conn, cfg \*Config\) \*Conn](<#Server>)
-  - [func \(c \*Conn\) Close\(\) error](<#Conn.Close>)
-  - [func \(c \*Conn\) ConnectionState\(\) ConnectionState](<#Conn.ConnectionState>)
-  - [func \(c \*Conn\) Handshake\(\) error](<#Conn.Handshake>)
-  - [func \(c \*Conn\) HandshakeContext\(ctx context.Context\) error](<#Conn.HandshakeContext>)
-  - [func \(c \*Conn\) LocalAddr\(\) net.Addr](<#Conn.LocalAddr>)
-  - [func \(c \*Conn\) Read\(p \[\]byte\) \(int, error\)](<#Conn.Read>)
-  - [func \(c \*Conn\) RemoteAddr\(\) net.Addr](<#Conn.RemoteAddr>)
-  - [func \(c \*Conn\) SetDeadline\(t time.Time\) error](<#Conn.SetDeadline>)
-  - [func \(c \*Conn\) SetReadDeadline\(t time.Time\) error](<#Conn.SetReadDeadline>)
-  - [func \(c \*Conn\) SetWriteDeadline\(t time.Time\) error](<#Conn.SetWriteDeadline>)
-  - [func \(c \*Conn\) Write\(p \[\]byte\) \(int, error\)](<#Conn.Write>)
+  - [func Client(conn net.Conn, cfg \*Config) \*Conn](<#Client>)
+  - [func Server(conn net.Conn, cfg \*Config) \*Conn](<#Server>)
+  - [func (c \*Conn) Close() error](<#Conn.Close>)
+  - [func (c \*Conn) ConnectionState() ConnectionState](<#Conn.ConnectionState>)
+  - [func (c \*Conn) Handshake() error](<#Conn.Handshake>)
+  - [func (c \*Conn) HandshakeContext(ctx context.Context) error](<#Conn.HandshakeContext>)
+  - [func (c \*Conn) LocalAddr() net.Addr](<#Conn.LocalAddr>)
+  - [func (c \*Conn) Read(p []byte) (int, error)](<#Conn.Read>)
+  - [func (c \*Conn) RemoteAddr() net.Addr](<#Conn.RemoteAddr>)
+  - [func (c \*Conn) SetDeadline(t time.Time) error](<#Conn.SetDeadline>)
+  - [func (c \*Conn) SetReadDeadline(t time.Time) error](<#Conn.SetReadDeadline>)
+  - [func (c \*Conn) SetWriteDeadline(t time.Time) error](<#Conn.SetWriteDeadline>)
+  - [func (c \*Conn) Write(p []byte) (int, error)](<#Conn.Write>)
 - [type ConnectionState](<#ConnectionState>)
-  - [func \(cs \*ConnectionState\) ExportKeyingMaterial\(label string, context \[\]byte, length int\) \(\[\]byte, error\)](<#ConnectionState.ExportKeyingMaterial>)
+  - [func (cs \*ConnectionState) ExportKeyingMaterial(label string, context []byte, length int) ([]byte, error)](<#ConnectionState.ExportKeyingMaterial>)
 - [type SRTPProtectionProfile](<#SRTPProtectionProfile>)
 
 
@@ -72,7 +72,7 @@ const (
 
 ## Variables
 
-<a name="ErrHandshakeTimeout"></a>ErrHandshakeTimeout is returned by the handshake when a flight got no answer after every retransmission \(about four minutes with the default RetransmitInterval\). Use HandshakeContext or a deadline to give up sooner.
+<a name="ErrHandshakeTimeout"></a>ErrHandshakeTimeout is returned by the handshake when a flight got no answer after every retransmission (about four minutes with the default RetransmitInterval). Use HandshakeContext or a deadline to give up sooner.
 
 ```go
 var ErrHandshakeTimeout = errors.New("dtls: handshake timed out")
@@ -109,7 +109,7 @@ type Alert struct {
 ```
 
 <a name="Alert.Error"></a>
-### func \(\*Alert\) Error
+### func (\*Alert) Error
 
 ```go
 func (a *Alert) Error() string
@@ -118,7 +118,7 @@ func (a *Alert) Error() string
 Error returns the error message.
 
 <a name="Alert.Unwrap"></a>
-### func \(\*Alert\) Unwrap
+### func (\*Alert) Unwrap
 
 ```go
 func (a *Alert) Unwrap() error
@@ -209,7 +209,7 @@ Client returns a client\-side DTLS connection over conn. The handshake runs on t
 <details><summary>Example</summary>
 <p>
 
-A WebRTC\-style DTLS client: no CA verification, but the peer certificate must match the SHA\-256 fingerprint received out of band \(in SDP\).
+A WebRTC\-style DTLS client: no CA verification, but the peer certificate must match the SHA\-256 fingerprint received out of band (in SDP).
 
 ```go
 package main
@@ -286,16 +286,16 @@ func Server(conn net.Conn, cfg *Config) *Conn
 Server returns a server\-side DTLS connection over conn.
 
 <a name="Conn.Close"></a>
-### func \(\*Conn\) Close
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close() error
 ```
 
-Close sends close\_notify \(if the handshake completed\) and closes the underlying connection.
+Close sends close\_notify (if the handshake completed) and closes the underlying connection.
 
 <a name="Conn.ConnectionState"></a>
-### func \(\*Conn\) ConnectionState
+### func (\*Conn) ConnectionState
 
 ```go
 func (c *Conn) ConnectionState() ConnectionState
@@ -304,7 +304,7 @@ func (c *Conn) ConnectionState() ConnectionState
 ConnectionState returns the negotiated parameters.
 
 <a name="Conn.Handshake"></a>
-### func \(\*Conn\) Handshake
+### func (\*Conn) Handshake
 
 ```go
 func (c *Conn) Handshake() error
@@ -313,7 +313,7 @@ func (c *Conn) Handshake() error
 Handshake runs the handshake if it has not run yet.
 
 <a name="Conn.HandshakeContext"></a>
-### func \(\*Conn\) HandshakeContext
+### func (\*Conn) HandshakeContext
 
 ```go
 func (c *Conn) HandshakeContext(ctx context.Context) error
@@ -322,7 +322,7 @@ func (c *Conn) HandshakeContext(ctx context.Context) error
 HandshakeContext runs the handshake, giving up when ctx is done.
 
 <a name="Conn.LocalAddr"></a>
-### func \(\*Conn\) LocalAddr
+### func (\*Conn) LocalAddr
 
 ```go
 func (c *Conn) LocalAddr() net.Addr
@@ -331,7 +331,7 @@ func (c *Conn) LocalAddr() net.Addr
 LocalAddr returns the underlying connection's local address.
 
 <a name="Conn.Read"></a>
-### func \(\*Conn\) Read
+### func (\*Conn) Read
 
 ```go
 func (c *Conn) Read(p []byte) (int, error)
@@ -340,7 +340,7 @@ func (c *Conn) Read(p []byte) (int, error)
 Read reads the data of one application data record. It returns io.EOF after the peer sends close\_notify.
 
 <a name="Conn.RemoteAddr"></a>
-### func \(\*Conn\) RemoteAddr
+### func (\*Conn) RemoteAddr
 
 ```go
 func (c *Conn) RemoteAddr() net.Addr
@@ -349,7 +349,7 @@ func (c *Conn) RemoteAddr() net.Addr
 RemoteAddr returns the underlying connection's remote address.
 
 <a name="Conn.SetDeadline"></a>
-### func \(\*Conn\) SetDeadline
+### func (\*Conn) SetDeadline
 
 ```go
 func (c *Conn) SetDeadline(t time.Time) error
@@ -358,16 +358,16 @@ func (c *Conn) SetDeadline(t time.Time) error
 SetDeadline sets the read and write deadlines. See SetReadDeadline for how the read deadline applies to the handshake.
 
 <a name="Conn.SetReadDeadline"></a>
-### func \(\*Conn\) SetReadDeadline
+### func (\*Conn) SetReadDeadline
 
 ```go
 func (c *Conn) SetReadDeadline(t time.Time) error
 ```
 
-SetReadDeadline sets the read deadline. A handshake that is still running when the deadline passes fails with a timeout error, and like every handshake error that is final for the connection \(as in crypto/tls\). A deadline set before the handshake also applies to the Read that started it.
+SetReadDeadline sets the read deadline. A handshake that is still running when the deadline passes fails with a timeout error, and like every handshake error that is final for the connection (as in crypto/tls). A deadline set before the handshake also applies to the Read that started it.
 
 <a name="Conn.SetWriteDeadline"></a>
-### func \(\*Conn\) SetWriteDeadline
+### func (\*Conn) SetWriteDeadline
 
 ```go
 func (c *Conn) SetWriteDeadline(t time.Time) error
@@ -376,7 +376,7 @@ func (c *Conn) SetWriteDeadline(t time.Time) error
 SetWriteDeadline sets the write deadline on the underlying connection.
 
 <a name="Conn.Write"></a>
-### func \(\*Conn\) Write
+### func (\*Conn) Write
 
 ```go
 func (c *Conn) Write(p []byte) (int, error)
@@ -408,18 +408,18 @@ type ConnectionState struct {
 ```
 
 <a name="ConnectionState.ExportKeyingMaterial"></a>
-### func \(\*ConnectionState\) ExportKeyingMaterial
+### func (\*ConnectionState) ExportKeyingMaterial
 
 ```go
 func (cs *ConnectionState) ExportKeyingMaterial(label string, context []byte, length int) ([]byte, error)
 ```
 
-ExportKeyingMaterial derives keying material \(RFC 5705\), for example label "EXTRACTOR\-dtls\_srtp" with nil context for SRTP keys.
+ExportKeyingMaterial derives keying material (RFC 5705), for example label "EXTRACTOR\-dtls\_srtp" with nil context for SRTP keys.
 
 <a name="SRTPProtectionProfile"></a>
 ## type SRTPProtectionProfile
 
-SRTPProtectionProfile is a DTLS\-SRTP protection profile \(RFC 5764\).
+SRTPProtectionProfile is a DTLS\-SRTP protection profile (RFC 5764).
 
 ```go
 type SRTPProtectionProfile uint16

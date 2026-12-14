@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/rtcp"
 ```
 
-Package rtcp implements the RTP Control Protocol \(RFC 3550\) and the feedback messages real\-time media uses: sender and receiver reports, SDES, BYE, generic NACK \(RFC 4585\), PLI and FIR \(RFC 5104\), REMB and transport\-wide congestion control feedback \(draft\-holmer\-rmcat\-transport\-wide\-cc\-extensions\).
+Package rtcp implements the RTP Control Protocol (RFC 3550) and the feedback messages real\-time media uses: sender and receiver reports, SDES, BYE, generic NACK (RFC 4585), PLI and FIR (RFC 5104), REMB and transport\-wide congestion control feedback (draft\-holmer\-rmcat\-transport\-wide\-cc\-extensions).
 
 It also has the machinery around those messages: ReceiverStats builds reception reports, NACKGenerator and RetransmitBuffer implement retransmission, TWCCRecorder produces transport\-wide feedback and BandwidthEstimator turns that feedback into a target send bitrate.
 
@@ -25,7 +25,7 @@ b, err = rtcp.Marshal(&rtcp.ReceiverReport{SSRC: me, Reports: reports})
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished \(there is no SCTP or peer connection yet\), so the API may change when it is. Checked against Pion RTCP.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Checked against Pion RTCP.
 
 <details><summary>Example</summary>
 <p>
@@ -82,76 +82,76 @@ retransmit: [102]
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Marshal\(pkts ...Packet\) \(\[\]byte, error\)](<#Marshal>)
-- [func NTPTime\(t time.Time\) uint64](<#NTPTime>)
-- [func TimeFromNTP\(ntp uint64\) time.Time](<#TimeFromNTP>)
+- [func Marshal(pkts ...Packet) ([]byte, error)](<#Marshal>)
+- [func NTPTime(t time.Time) uint64](<#NTPTime>)
+- [func TimeFromNTP(ntp uint64) time.Time](<#TimeFromNTP>)
 - [type BandwidthEstimator](<#BandwidthEstimator>)
-  - [func NewBandwidthEstimator\(initial, min, max int\) \*BandwidthEstimator](<#NewBandwidthEstimator>)
-  - [func \(e \*BandwidthEstimator\) OnFeedback\(fb \*TransportCC, now time.Time\)](<#BandwidthEstimator.OnFeedback>)
-  - [func \(e \*BandwidthEstimator\) OnSent\(seq uint16, size int, at time.Time\)](<#BandwidthEstimator.OnSent>)
-  - [func \(e \*BandwidthEstimator\) TargetBitrate\(\) int](<#BandwidthEstimator.TargetBitrate>)
+  - [func NewBandwidthEstimator(initial, min, max int) \*BandwidthEstimator](<#NewBandwidthEstimator>)
+  - [func (e \*BandwidthEstimator) OnFeedback(fb \*TransportCC, now time.Time)](<#BandwidthEstimator.OnFeedback>)
+  - [func (e \*BandwidthEstimator) OnSent(seq uint16, size int, at time.Time)](<#BandwidthEstimator.OnSent>)
+  - [func (e \*BandwidthEstimator) TargetBitrate() int](<#BandwidthEstimator.TargetBitrate>)
 - [type FIREntry](<#FIREntry>)
 - [type FullIntraRequest](<#FullIntraRequest>)
-  - [func \(p \*FullIntraRequest\) DestinationSSRC\(\) \[\]uint32](<#FullIntraRequest.DestinationSSRC>)
-  - [func \(p \*FullIntraRequest\) Marshal\(\) \(\[\]byte, error\)](<#FullIntraRequest.Marshal>)
+  - [func (p \*FullIntraRequest) DestinationSSRC() []uint32](<#FullIntraRequest.DestinationSSRC>)
+  - [func (p \*FullIntraRequest) Marshal() ([]byte, error)](<#FullIntraRequest.Marshal>)
 - [type Goodbye](<#Goodbye>)
-  - [func \(p \*Goodbye\) DestinationSSRC\(\) \[\]uint32](<#Goodbye.DestinationSSRC>)
-  - [func \(p \*Goodbye\) Marshal\(\) \(\[\]byte, error\)](<#Goodbye.Marshal>)
+  - [func (p \*Goodbye) DestinationSSRC() []uint32](<#Goodbye.DestinationSSRC>)
+  - [func (p \*Goodbye) Marshal() ([]byte, error)](<#Goodbye.Marshal>)
 - [type NACKGenerator](<#NACKGenerator>)
-  - [func \(g \*NACKGenerator\) Missing\(now time.Time\) \[\]uint16](<#NACKGenerator.Missing>)
-  - [func \(g \*NACKGenerator\) Received\(seq uint16\)](<#NACKGenerator.Received>)
+  - [func (g \*NACKGenerator) Missing(now time.Time) []uint16](<#NACKGenerator.Missing>)
+  - [func (g \*NACKGenerator) Received(seq uint16)](<#NACKGenerator.Received>)
 - [type NACKPair](<#NACKPair>)
 - [type Packet](<#Packet>)
-  - [func Unmarshal\(b \[\]byte\) \(\[\]Packet, error\)](<#Unmarshal>)
+  - [func Unmarshal(b []byte) ([]Packet, error)](<#Unmarshal>)
 - [type PictureLossIndication](<#PictureLossIndication>)
-  - [func \(p \*PictureLossIndication\) DestinationSSRC\(\) \[\]uint32](<#PictureLossIndication.DestinationSSRC>)
-  - [func \(p \*PictureLossIndication\) Marshal\(\) \(\[\]byte, error\)](<#PictureLossIndication.Marshal>)
+  - [func (p \*PictureLossIndication) DestinationSSRC() []uint32](<#PictureLossIndication.DestinationSSRC>)
+  - [func (p \*PictureLossIndication) Marshal() ([]byte, error)](<#PictureLossIndication.Marshal>)
 - [type REMB](<#REMB>)
-  - [func \(p \*REMB\) DestinationSSRC\(\) \[\]uint32](<#REMB.DestinationSSRC>)
-  - [func \(p \*REMB\) Marshal\(\) \(\[\]byte, error\)](<#REMB.Marshal>)
+  - [func (p \*REMB) DestinationSSRC() []uint32](<#REMB.DestinationSSRC>)
+  - [func (p \*REMB) Marshal() ([]byte, error)](<#REMB.Marshal>)
 - [type RawPacket](<#RawPacket>)
-  - [func \(p \*RawPacket\) DestinationSSRC\(\) \[\]uint32](<#RawPacket.DestinationSSRC>)
-  - [func \(p \*RawPacket\) Marshal\(\) \(\[\]byte, error\)](<#RawPacket.Marshal>)
-  - [func \(p \*RawPacket\) String\(\) string](<#RawPacket.String>)
-  - [func \(p \*RawPacket\) Type\(\) uint8](<#RawPacket.Type>)
+  - [func (p \*RawPacket) DestinationSSRC() []uint32](<#RawPacket.DestinationSSRC>)
+  - [func (p \*RawPacket) Marshal() ([]byte, error)](<#RawPacket.Marshal>)
+  - [func (p \*RawPacket) String() string](<#RawPacket.String>)
+  - [func (p \*RawPacket) Type() uint8](<#RawPacket.Type>)
 - [type ReceiverReport](<#ReceiverReport>)
-  - [func \(p \*ReceiverReport\) DestinationSSRC\(\) \[\]uint32](<#ReceiverReport.DestinationSSRC>)
-  - [func \(p \*ReceiverReport\) Marshal\(\) \(\[\]byte, error\)](<#ReceiverReport.Marshal>)
+  - [func (p \*ReceiverReport) DestinationSSRC() []uint32](<#ReceiverReport.DestinationSSRC>)
+  - [func (p \*ReceiverReport) Marshal() ([]byte, error)](<#ReceiverReport.Marshal>)
 - [type ReceiverStats](<#ReceiverStats>)
-  - [func NewReceiverStats\(ssrc uint32, clockRate uint32\) \*ReceiverStats](<#NewReceiverStats>)
-  - [func \(s \*ReceiverStats\) Received\(seq uint16, rtpTime uint32, arrival time.Time\)](<#ReceiverStats.Received>)
-  - [func \(s \*ReceiverStats\) Report\(now time.Time\) \(r ReceptionReport, ok bool\)](<#ReceiverStats.Report>)
-  - [func \(s \*ReceiverStats\) SenderReport\(sr \*SenderReport, arrival time.Time\)](<#ReceiverStats.SenderReport>)
+  - [func NewReceiverStats(ssrc uint32, clockRate uint32) \*ReceiverStats](<#NewReceiverStats>)
+  - [func (s \*ReceiverStats) Received(seq uint16, rtpTime uint32, arrival time.Time)](<#ReceiverStats.Received>)
+  - [func (s \*ReceiverStats) Report(now time.Time) (r ReceptionReport, ok bool)](<#ReceiverStats.Report>)
+  - [func (s \*ReceiverStats) SenderReport(sr \*SenderReport, arrival time.Time)](<#ReceiverStats.SenderReport>)
 - [type ReceptionReport](<#ReceptionReport>)
-  - [func \(r \*ReceptionReport\) RoundTripTime\(arrival time.Time\) time.Duration](<#ReceptionReport.RoundTripTime>)
+  - [func (r \*ReceptionReport) RoundTripTime(arrival time.Time) time.Duration](<#ReceptionReport.RoundTripTime>)
 - [type RetransmitBuffer](<#RetransmitBuffer>)
-  - [func NewRetransmitBuffer\(size int\) \*RetransmitBuffer](<#NewRetransmitBuffer>)
-  - [func \(b \*RetransmitBuffer\) Add\(seq uint16, pkt \[\]byte\)](<#RetransmitBuffer.Add>)
-  - [func \(b \*RetransmitBuffer\) Get\(seq uint16\) \(\[\]byte, bool\)](<#RetransmitBuffer.Get>)
+  - [func NewRetransmitBuffer(size int) \*RetransmitBuffer](<#NewRetransmitBuffer>)
+  - [func (b \*RetransmitBuffer) Add(seq uint16, pkt []byte)](<#RetransmitBuffer.Add>)
+  - [func (b \*RetransmitBuffer) Get(seq uint16) ([]byte, bool)](<#RetransmitBuffer.Get>)
 - [type SDESChunk](<#SDESChunk>)
 - [type SDESItem](<#SDESItem>)
 - [type SenderReport](<#SenderReport>)
-  - [func \(p \*SenderReport\) DestinationSSRC\(\) \[\]uint32](<#SenderReport.DestinationSSRC>)
-  - [func \(p \*SenderReport\) Marshal\(\) \(\[\]byte, error\)](<#SenderReport.Marshal>)
+  - [func (p \*SenderReport) DestinationSSRC() []uint32](<#SenderReport.DestinationSSRC>)
+  - [func (p \*SenderReport) Marshal() ([]byte, error)](<#SenderReport.Marshal>)
 - [type SourceDescription](<#SourceDescription>)
-  - [func NewCNAME\(ssrc uint32, cname string\) \*SourceDescription](<#NewCNAME>)
-  - [func \(p \*SourceDescription\) CNAME\(ssrc uint32\) \(string, bool\)](<#SourceDescription.CNAME>)
-  - [func \(p \*SourceDescription\) DestinationSSRC\(\) \[\]uint32](<#SourceDescription.DestinationSSRC>)
-  - [func \(p \*SourceDescription\) Marshal\(\) \(\[\]byte, error\)](<#SourceDescription.Marshal>)
+  - [func NewCNAME(ssrc uint32, cname string) \*SourceDescription](<#NewCNAME>)
+  - [func (p \*SourceDescription) CNAME(ssrc uint32) (string, bool)](<#SourceDescription.CNAME>)
+  - [func (p \*SourceDescription) DestinationSSRC() []uint32](<#SourceDescription.DestinationSSRC>)
+  - [func (p \*SourceDescription) Marshal() ([]byte, error)](<#SourceDescription.Marshal>)
 - [type TWCCPacket](<#TWCCPacket>)
 - [type TWCCRecorder](<#TWCCRecorder>)
-  - [func NewTWCCRecorder\(senderSSRC, mediaSSRC uint32\) \*TWCCRecorder](<#NewTWCCRecorder>)
-  - [func \(r \*TWCCRecorder\) Feedback\(\) \[\]\*TransportCC](<#TWCCRecorder.Feedback>)
-  - [func \(r \*TWCCRecorder\) Record\(seq uint16, arrival time.Time\)](<#TWCCRecorder.Record>)
+  - [func NewTWCCRecorder(senderSSRC, mediaSSRC uint32) \*TWCCRecorder](<#NewTWCCRecorder>)
+  - [func (r \*TWCCRecorder) Feedback() []\*TransportCC](<#TWCCRecorder.Feedback>)
+  - [func (r \*TWCCRecorder) Record(seq uint16, arrival time.Time)](<#TWCCRecorder.Record>)
 - [type TransportCC](<#TransportCC>)
-  - [func \(p \*TransportCC\) DestinationSSRC\(\) \[\]uint32](<#TransportCC.DestinationSSRC>)
-  - [func \(p \*TransportCC\) Marshal\(\) \(\[\]byte, error\)](<#TransportCC.Marshal>)
-  - [func \(p \*TransportCC\) ReferenceDuration\(\) time.Duration](<#TransportCC.ReferenceDuration>)
+  - [func (p \*TransportCC) DestinationSSRC() []uint32](<#TransportCC.DestinationSSRC>)
+  - [func (p \*TransportCC) Marshal() ([]byte, error)](<#TransportCC.Marshal>)
+  - [func (p \*TransportCC) ReferenceDuration() time.Duration](<#TransportCC.ReferenceDuration>)
 - [type TransportLayerNACK](<#TransportLayerNACK>)
-  - [func NewNACK\(sender, media uint32, lost \[\]uint16\) \*TransportLayerNACK](<#NewNACK>)
-  - [func \(p \*TransportLayerNACK\) DestinationSSRC\(\) \[\]uint32](<#TransportLayerNACK.DestinationSSRC>)
-  - [func \(p \*TransportLayerNACK\) Marshal\(\) \(\[\]byte, error\)](<#TransportLayerNACK.Marshal>)
-  - [func \(p \*TransportLayerNACK\) Sequences\(\) \[\]uint16](<#TransportLayerNACK.Sequences>)
+  - [func NewNACK(sender, media uint32, lost []uint16) \*TransportLayerNACK](<#NewNACK>)
+  - [func (p \*TransportLayerNACK) DestinationSSRC() []uint32](<#TransportLayerNACK.DestinationSSRC>)
+  - [func (p \*TransportLayerNACK) Marshal() ([]byte, error)](<#TransportLayerNACK.Marshal>)
+  - [func (p \*TransportLayerNACK) Sequences() []uint16](<#TransportLayerNACK.Sequences>)
 
 
 ## Constants
@@ -224,9 +224,9 @@ TimeFromNTP converts a 64\-bit NTP timestamp to a time.Time.
 <a name="BandwidthEstimator"></a>
 ## type BandwidthEstimator
 
-BandwidthEstimator is a send\-side congestion controller in the style of Google Congestion Control \(draft\-ietf\-rmcat\-gcc\): a delay\-based estimator that watches the trend of one\-way delay variation in transport\-wide feedback, combined with a loss\-based estimator. It is a compact version of the algorithm, enough to keep a call from flooding a link and to ramp up when the path allows.
+BandwidthEstimator is a send\-side congestion controller in the style of Google Congestion Control (draft\-ietf\-rmcat\-gcc): a delay\-based estimator that watches the trend of one\-way delay variation in transport\-wide feedback, combined with a loss\-based estimator. It is a compact version of the algorithm, enough to keep a call from flooding a link and to ramp up when the path allows.
 
-Tell it about every packet sent with a transport\-wide sequence number, feed it every TransportCC packet received, and read TargetBitrate to configure encoders. It is safe for concurrent use. The target is the lower of the delay\-based and loss\-based rates, clamped to \[min, max\].
+Tell it about every packet sent with a transport\-wide sequence number, feed it every TransportCC packet received, and read TargetBitrate to configure encoders. It is safe for concurrent use. The target is the lower of the delay\-based and loss\-based rates, clamped to [min, max].
 
 ```go
 type BandwidthEstimator struct {
@@ -241,10 +241,10 @@ type BandwidthEstimator struct {
 func NewBandwidthEstimator(initial, min, max int) *BandwidthEstimator
 ```
 
-NewBandwidthEstimator starts at initial bits per second and stays within \[min, max\].
+NewBandwidthEstimator starts at initial bits per second and stays within [min, max].
 
 <a name="BandwidthEstimator.OnFeedback"></a>
-### func \(\*BandwidthEstimator\) OnFeedback
+### func (\*BandwidthEstimator) OnFeedback
 
 ```go
 func (e *BandwidthEstimator) OnFeedback(fb *TransportCC, now time.Time)
@@ -253,7 +253,7 @@ func (e *BandwidthEstimator) OnFeedback(fb *TransportCC, now time.Time)
 OnFeedback processes one transport\-wide feedback packet.
 
 <a name="BandwidthEstimator.OnSent"></a>
-### func \(\*BandwidthEstimator\) OnSent
+### func (\*BandwidthEstimator) OnSent
 
 ```go
 func (e *BandwidthEstimator) OnSent(seq uint16, size int, at time.Time)
@@ -262,7 +262,7 @@ func (e *BandwidthEstimator) OnSent(seq uint16, size int, at time.Time)
 OnSent records a packet of size bytes sent with transport\-wide sequence number seq.
 
 <a name="BandwidthEstimator.TargetBitrate"></a>
-### func \(\*BandwidthEstimator\) TargetBitrate
+### func (\*BandwidthEstimator) TargetBitrate
 
 ```go
 func (e *BandwidthEstimator) TargetBitrate() int
@@ -285,7 +285,7 @@ type FIREntry struct {
 <a name="FullIntraRequest"></a>
 ## type FullIntraRequest
 
-FullIntraRequest asks for a decoder refresh point \(RFC 5104 4.3.1\).
+FullIntraRequest asks for a decoder refresh point (RFC 5104 4.3.1).
 
 ```go
 type FullIntraRequest struct {
@@ -296,7 +296,7 @@ type FullIntraRequest struct {
 ```
 
 <a name="FullIntraRequest.DestinationSSRC"></a>
-### func \(\*FullIntraRequest\) DestinationSSRC
+### func (\*FullIntraRequest) DestinationSSRC
 
 ```go
 func (p *FullIntraRequest) DestinationSSRC() []uint32
@@ -305,7 +305,7 @@ func (p *FullIntraRequest) DestinationSSRC() []uint32
 DestinationSSRC returns the sources asked to refresh.
 
 <a name="FullIntraRequest.Marshal"></a>
-### func \(\*FullIntraRequest\) Marshal
+### func (\*FullIntraRequest) Marshal
 
 ```go
 func (p *FullIntraRequest) Marshal() ([]byte, error)
@@ -326,7 +326,7 @@ type Goodbye struct {
 ```
 
 <a name="Goodbye.DestinationSSRC"></a>
-### func \(\*Goodbye\) DestinationSSRC
+### func (\*Goodbye) DestinationSSRC
 
 ```go
 func (p *Goodbye) DestinationSSRC() []uint32
@@ -335,7 +335,7 @@ func (p *Goodbye) DestinationSSRC() []uint32
 DestinationSSRC returns the departing sources.
 
 <a name="Goodbye.Marshal"></a>
-### func \(\*Goodbye\) Marshal
+### func (\*Goodbye) Marshal
 
 ```go
 func (p *Goodbye) Marshal() ([]byte, error)
@@ -346,7 +346,7 @@ Marshal encodes the BYE.
 <a name="NACKGenerator"></a>
 ## type NACKGenerator
 
-NACKGenerator finds missing packets in a received stream and decides which to request again \(RFC 4585 generic NACK\). Each missing packet is requested up to MaxRetries times, no more often than every RetryInterval. A zero or negative field means its default. A jump of more than 1000 sequence numbers ahead of the newest packet is taken as a stream restart: the missing list is cleared instead of requesting the gap. It is safe for concurrent use; the zero value is ready to use.
+NACKGenerator finds missing packets in a received stream and decides which to request again (RFC 4585 generic NACK). Each missing packet is requested up to MaxRetries times, no more often than every RetryInterval. A zero or negative field means its default. A jump of more than 1000 sequence numbers ahead of the newest packet is taken as a stream restart: the missing list is cleared instead of requesting the gap. It is safe for concurrent use; the zero value is ready to use.
 
 ```go
 type NACKGenerator struct {
@@ -363,7 +363,7 @@ type NACKGenerator struct {
 ```
 
 <a name="NACKGenerator.Missing"></a>
-### func \(\*NACKGenerator\) Missing
+### func (\*NACKGenerator) Missing
 
 ```go
 func (g *NACKGenerator) Missing(now time.Time) []uint16
@@ -372,7 +372,7 @@ func (g *NACKGenerator) Missing(now time.Time) []uint16
 Missing returns the sequence numbers to request now, oldest first. It counts each returned number as one request and drops packets that are older than MaxAge or have used up MaxRetries.
 
 <a name="NACKGenerator.Received"></a>
-### func \(\*NACKGenerator\) Received
+### func (\*NACKGenerator) Received
 
 ```go
 func (g *NACKGenerator) Received(seq uint16)
@@ -413,12 +413,12 @@ type Packet interface {
 func Unmarshal(b []byte) ([]Packet, error)
 ```
 
-Unmarshal parses a compound RTCP packet. Unknown packet types are returned as \*RawPacket. Reduced\-size RTCP \(RFC 5506\), which need not start with a report, is accepted.
+Unmarshal parses a compound RTCP packet. Unknown packet types are returned as \*RawPacket. Reduced\-size RTCP (RFC 5506), which need not start with a report, is accepted.
 
 <a name="PictureLossIndication"></a>
 ## type PictureLossIndication
 
-PictureLossIndication asks the sender for a key frame \(RFC 4585 6.3.1\).
+PictureLossIndication asks the sender for a key frame (RFC 4585 6.3.1).
 
 ```go
 type PictureLossIndication struct {
@@ -428,7 +428,7 @@ type PictureLossIndication struct {
 ```
 
 <a name="PictureLossIndication.DestinationSSRC"></a>
-### func \(\*PictureLossIndication\) DestinationSSRC
+### func (\*PictureLossIndication) DestinationSSRC
 
 ```go
 func (p *PictureLossIndication) DestinationSSRC() []uint32
@@ -437,7 +437,7 @@ func (p *PictureLossIndication) DestinationSSRC() []uint32
 DestinationSSRC returns the media source.
 
 <a name="PictureLossIndication.Marshal"></a>
-### func \(\*PictureLossIndication\) Marshal
+### func (\*PictureLossIndication) Marshal
 
 ```go
 func (p *PictureLossIndication) Marshal() ([]byte, error)
@@ -448,7 +448,7 @@ Marshal encodes the PLI.
 <a name="REMB"></a>
 ## type REMB
 
-REMB is the receiver estimated maximum bitrate message \(draft\-alvestrand\-rmcat\-remb\).
+REMB is the receiver estimated maximum bitrate message (draft\-alvestrand\-rmcat\-remb).
 
 ```go
 type REMB struct {
@@ -460,7 +460,7 @@ type REMB struct {
 ```
 
 <a name="REMB.DestinationSSRC"></a>
-### func \(\*REMB\) DestinationSSRC
+### func (\*REMB) DestinationSSRC
 
 ```go
 func (p *REMB) DestinationSSRC() []uint32
@@ -469,7 +469,7 @@ func (p *REMB) DestinationSSRC() []uint32
 DestinationSSRC returns the SSRCs the estimate applies to.
 
 <a name="REMB.Marshal"></a>
-### func \(\*REMB\) Marshal
+### func (\*REMB) Marshal
 
 ```go
 func (p *REMB) Marshal() ([]byte, error)
@@ -489,7 +489,7 @@ type RawPacket struct {
 ```
 
 <a name="RawPacket.DestinationSSRC"></a>
-### func \(\*RawPacket\) DestinationSSRC
+### func (\*RawPacket) DestinationSSRC
 
 ```go
 func (p *RawPacket) DestinationSSRC() []uint32
@@ -498,7 +498,7 @@ func (p *RawPacket) DestinationSSRC() []uint32
 DestinationSSRC returns nil.
 
 <a name="RawPacket.Marshal"></a>
-### func \(\*RawPacket\) Marshal
+### func (\*RawPacket) Marshal
 
 ```go
 func (p *RawPacket) Marshal() ([]byte, error)
@@ -507,7 +507,7 @@ func (p *RawPacket) Marshal() ([]byte, error)
 Marshal returns the raw bytes.
 
 <a name="RawPacket.String"></a>
-### func \(\*RawPacket\) String
+### func (\*RawPacket) String
 
 ```go
 func (p *RawPacket) String() string
@@ -516,7 +516,7 @@ func (p *RawPacket) String() string
 String returns the RawPacket as readable text.
 
 <a name="RawPacket.Type"></a>
-### func \(\*RawPacket\) Type
+### func (\*RawPacket) Type
 
 ```go
 func (p *RawPacket) Type() uint8
@@ -537,7 +537,7 @@ type ReceiverReport struct {
 ```
 
 <a name="ReceiverReport.DestinationSSRC"></a>
-### func \(\*ReceiverReport\) DestinationSSRC
+### func (\*ReceiverReport) DestinationSSRC
 
 ```go
 func (p *ReceiverReport) DestinationSSRC() []uint32
@@ -546,7 +546,7 @@ func (p *ReceiverReport) DestinationSSRC() []uint32
 DestinationSSRC returns the reported sources.
 
 <a name="ReceiverReport.Marshal"></a>
-### func \(\*ReceiverReport\) Marshal
+### func (\*ReceiverReport) Marshal
 
 ```go
 func (p *ReceiverReport) Marshal() ([]byte, error)
@@ -557,7 +557,7 @@ Marshal encodes the RR.
 <a name="ReceiverStats"></a>
 ## type ReceiverStats
 
-ReceiverStats tracks one received RTP stream and produces the reception report block for it \(RFC 3550 appendix A.3 and A.8\). It is safe for concurrent use.
+ReceiverStats tracks one received RTP stream and produces the reception report block for it (RFC 3550 appendix A.3 and A.8). It is safe for concurrent use.
 
 ```go
 type ReceiverStats struct {
@@ -575,7 +575,7 @@ func NewReceiverStats(ssrc uint32, clockRate uint32) *ReceiverStats
 NewReceiverStats returns statistics for the stream ssrc with the given RTP clock rate.
 
 <a name="ReceiverStats.Received"></a>
-### func \(\*ReceiverStats\) Received
+### func (\*ReceiverStats) Received
 
 ```go
 func (s *ReceiverStats) Received(seq uint16, rtpTime uint32, arrival time.Time)
@@ -584,7 +584,7 @@ func (s *ReceiverStats) Received(seq uint16, rtpTime uint32, arrival time.Time)
 Received records a packet.
 
 <a name="ReceiverStats.Report"></a>
-### func \(\*ReceiverStats\) Report
+### func (\*ReceiverStats) Report
 
 ```go
 func (s *ReceiverStats) Report(now time.Time) (r ReceptionReport, ok bool)
@@ -593,7 +593,7 @@ func (s *ReceiverStats) Report(now time.Time) (r ReceptionReport, ok bool)
 Report returns the reception report block as of now and starts a new reporting interval. ok is false before any packet arrived.
 
 <a name="ReceiverStats.SenderReport"></a>
-### func \(\*ReceiverStats\) SenderReport
+### func (\*ReceiverStats) SenderReport
 
 ```go
 func (s *ReceiverStats) SenderReport(sr *SenderReport, arrival time.Time)
@@ -627,13 +627,13 @@ type ReceptionReport struct {
 ```
 
 <a name="ReceptionReport.RoundTripTime"></a>
-### func \(\*ReceptionReport\) RoundTripTime
+### func (\*ReceptionReport) RoundTripTime
 
 ```go
 func (r *ReceptionReport) RoundTripTime(arrival time.Time) time.Duration
 ```
 
-RoundTripTime computes the RTT from a report block about our stream \(RFC 3550 section 6.4.1\), given the time the report arrived. It returns 0 when the block has no SR reference.
+RoundTripTime computes the RTT from a report block about our stream (RFC 3550 section 6.4.1), given the time the report arrived. It returns 0 when the block has no SR reference.
 
 <a name="RetransmitBuffer"></a>
 ## type RetransmitBuffer
@@ -653,7 +653,7 @@ type RetransmitBuffer struct {
 func NewRetransmitBuffer(size int) *RetransmitBuffer
 ```
 
-NewRetransmitBuffer keeps the last size packets \(rounded up to a power of two; 512 is typical for video\).
+NewRetransmitBuffer keeps the last size packets (rounded up to a power of two; 512 is typical for video).
 
 <details><summary>Example</summary>
 <p>
@@ -693,7 +693,7 @@ func main() {
 </details>
 
 <a name="RetransmitBuffer.Add"></a>
-### func \(\*RetransmitBuffer\) Add
+### func (\*RetransmitBuffer) Add
 
 ```go
 func (b *RetransmitBuffer) Add(seq uint16, pkt []byte)
@@ -702,7 +702,7 @@ func (b *RetransmitBuffer) Add(seq uint16, pkt []byte)
 Add stores a copy of an outgoing RTP packet.
 
 <a name="RetransmitBuffer.Get"></a>
-### func \(\*RetransmitBuffer\) Get
+### func (\*RetransmitBuffer) Get
 
 ```go
 func (b *RetransmitBuffer) Get(seq uint16) ([]byte, bool)
@@ -753,7 +753,7 @@ type SenderReport struct {
 ```
 
 <a name="SenderReport.DestinationSSRC"></a>
-### func \(\*SenderReport\) DestinationSSRC
+### func (\*SenderReport) DestinationSSRC
 
 ```go
 func (p *SenderReport) DestinationSSRC() []uint32
@@ -762,7 +762,7 @@ func (p *SenderReport) DestinationSSRC() []uint32
 DestinationSSRC returns the reported sources.
 
 <a name="SenderReport.Marshal"></a>
-### func \(\*SenderReport\) Marshal
+### func (\*SenderReport) Marshal
 
 ```go
 func (p *SenderReport) Marshal() ([]byte, error)
@@ -791,7 +791,7 @@ func NewCNAME(ssrc uint32, cname string) *SourceDescription
 NewCNAME returns an SDES packet with one CNAME item.
 
 <a name="SourceDescription.CNAME"></a>
-### func \(\*SourceDescription\) CNAME
+### func (\*SourceDescription) CNAME
 
 ```go
 func (p *SourceDescription) CNAME(ssrc uint32) (string, bool)
@@ -800,7 +800,7 @@ func (p *SourceDescription) CNAME(ssrc uint32) (string, bool)
 CNAME returns the CNAME of ssrc, if described.
 
 <a name="SourceDescription.DestinationSSRC"></a>
-### func \(\*SourceDescription\) DestinationSSRC
+### func (\*SourceDescription) DestinationSSRC
 
 ```go
 func (p *SourceDescription) DestinationSSRC() []uint32
@@ -809,7 +809,7 @@ func (p *SourceDescription) DestinationSSRC() []uint32
 DestinationSSRC returns the described sources.
 
 <a name="SourceDescription.Marshal"></a>
-### func \(\*SourceDescription\) Marshal
+### func (\*SourceDescription) Marshal
 
 ```go
 func (p *SourceDescription) Marshal() ([]byte, error)
@@ -835,7 +835,7 @@ type TWCCPacket struct {
 <a name="TWCCRecorder"></a>
 ## type TWCCRecorder
 
-TWCCRecorder collects arrival times of transport\-wide sequence numbers \(the transport\-cc RTP header extension\) and builds feedback packets, which should be sent about every 100 ms.
+TWCCRecorder collects arrival times of transport\-wide sequence numbers (the transport\-cc RTP header extension) and builds feedback packets, which should be sent about every 100 ms.
 
 ```go
 type TWCCRecorder struct {
@@ -853,7 +853,7 @@ func NewTWCCRecorder(senderSSRC, mediaSSRC uint32) *TWCCRecorder
 NewTWCCRecorder returns a recorder that signs feedback with senderSSRC and addresses it to mediaSSRC.
 
 <a name="TWCCRecorder.Feedback"></a>
-### func \(\*TWCCRecorder\) Feedback
+### func (\*TWCCRecorder) Feedback
 
 ```go
 func (r *TWCCRecorder) Feedback() []*TransportCC
@@ -862,7 +862,7 @@ func (r *TWCCRecorder) Feedback() []*TransportCC
 Feedback returns feedback packets covering everything recorded since the last call, or nil when there is nothing new.
 
 <a name="TWCCRecorder.Record"></a>
-### func \(\*TWCCRecorder\) Record
+### func (\*TWCCRecorder) Record
 
 ```go
 func (r *TWCCRecorder) Record(seq uint16, arrival time.Time)
@@ -873,7 +873,7 @@ Record notes the arrival of transport\-wide sequence number seq.
 <a name="TransportCC"></a>
 ## type TransportCC
 
-TransportCC is transport\-wide congestion control feedback \(draft\-holmer\-rmcat\-transport\-wide\-cc\-extensions\-01 section 3.1\).
+TransportCC is transport\-wide congestion control feedback (draft\-holmer\-rmcat\-transport\-wide\-cc\-extensions\-01 section 3.1).
 
 ```go
 type TransportCC struct {
@@ -889,7 +889,7 @@ type TransportCC struct {
 ```
 
 <a name="TransportCC.DestinationSSRC"></a>
-### func \(\*TransportCC\) DestinationSSRC
+### func (\*TransportCC) DestinationSSRC
 
 ```go
 func (p *TransportCC) DestinationSSRC() []uint32
@@ -898,7 +898,7 @@ func (p *TransportCC) DestinationSSRC() []uint32
 DestinationSSRC returns the media source.
 
 <a name="TransportCC.Marshal"></a>
-### func \(\*TransportCC\) Marshal
+### func (\*TransportCC) Marshal
 
 ```go
 func (p *TransportCC) Marshal() ([]byte, error)
@@ -907,7 +907,7 @@ func (p *TransportCC) Marshal() ([]byte, error)
 Marshal encodes the feedback, choosing run\-length or status vector chunks.
 
 <a name="TransportCC.ReferenceDuration"></a>
-### func \(\*TransportCC\) ReferenceDuration
+### func (\*TransportCC) ReferenceDuration
 
 ```go
 func (p *TransportCC) ReferenceDuration() time.Duration
@@ -918,7 +918,7 @@ ReferenceDuration returns the reference time as a duration.
 <a name="TransportLayerNACK"></a>
 ## type TransportLayerNACK
 
-TransportLayerNACK is a generic NACK \(RFC 4585 section 6.2.1\).
+TransportLayerNACK is a generic NACK (RFC 4585 section 6.2.1).
 
 ```go
 type TransportLayerNACK struct {
@@ -938,7 +938,7 @@ func NewNACK(sender, media uint32, lost []uint16) *TransportLayerNACK
 NewNACK builds a NACK for the given lost sequence numbers.
 
 <a name="TransportLayerNACK.DestinationSSRC"></a>
-### func \(\*TransportLayerNACK\) DestinationSSRC
+### func (\*TransportLayerNACK) DestinationSSRC
 
 ```go
 func (p *TransportLayerNACK) DestinationSSRC() []uint32
@@ -947,7 +947,7 @@ func (p *TransportLayerNACK) DestinationSSRC() []uint32
 DestinationSSRC returns the media source.
 
 <a name="TransportLayerNACK.Marshal"></a>
-### func \(\*TransportLayerNACK\) Marshal
+### func (\*TransportLayerNACK) Marshal
 
 ```go
 func (p *TransportLayerNACK) Marshal() ([]byte, error)
@@ -956,7 +956,7 @@ func (p *TransportLayerNACK) Marshal() ([]byte, error)
 Marshal encodes the NACK.
 
 <a name="TransportLayerNACK.Sequences"></a>
-### func \(\*TransportLayerNACK\) Sequences
+### func (\*TransportLayerNACK) Sequences
 
 ```go
 func (p *TransportLayerNACK) Sequences() []uint16

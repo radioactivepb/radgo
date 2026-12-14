@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/compress/brotli"
 ```
 
-Package brotli implements a Brotli encoder and decoder \(RFC 7932\) using only the Go standard library.
+Package brotli implements a Brotli encoder and decoder (RFC 7932) using only the Go standard library.
 
 ```
 zr := brotli.NewReader(resp.Body)
@@ -18,7 +18,7 @@ A Reader decodes in a goroutine of its own; read it to the end or Close it.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -66,18 +66,18 @@ true
 ## Index
 
 - [Variables](<#variables>)
-- [func Decode\(src \[\]byte\) \(\[\]byte, error\)](<#Decode>)
-- [func Encode\(src \[\]byte, opt \*WriterOptions\) \(\[\]byte, error\)](<#Encode>)
+- [func Decode(src []byte) ([]byte, error)](<#Decode>)
+- [func Encode(src []byte, opt \*WriterOptions) ([]byte, error)](<#Encode>)
 - [type Reader](<#Reader>)
-  - [func NewReader\(r io.Reader\) \*Reader](<#NewReader>)
-  - [func \(z \*Reader\) Close\(\) error](<#Reader.Close>)
-  - [func \(z \*Reader\) Read\(p \[\]byte\) \(int, error\)](<#Reader.Read>)
+  - [func NewReader(r io.Reader) \*Reader](<#NewReader>)
+  - [func (z \*Reader) Close() error](<#Reader.Close>)
+  - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
 - [type Writer](<#Writer>)
-  - [func NewWriter\(w io.Writer, opt \*WriterOptions\) \(\*Writer, error\)](<#NewWriter>)
-  - [func \(z \*Writer\) Close\(\) error](<#Writer.Close>)
-  - [func \(z \*Writer\) Flush\(\) error](<#Writer.Flush>)
-  - [func \(z \*Writer\) Reset\(w io.Writer\)](<#Writer.Reset>)
-  - [func \(z \*Writer\) Write\(p \[\]byte\) \(int, error\)](<#Writer.Write>)
+  - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
+  - [func (z \*Writer) Close() error](<#Writer.Close>)
+  - [func (z \*Writer) Flush() error](<#Writer.Flush>)
+  - [func (z \*Writer) Reset(w io.Writer)](<#Writer.Reset>)
+  - [func (z \*Writer) Write(p []byte) (int, error)](<#Writer.Write>)
 - [type WriterOptions](<#WriterOptions>)
 
 
@@ -112,7 +112,7 @@ Encode compresses src in one call.
 
 Reader decompresses a Brotli stream. Make one with NewReader; a Reader is for use by one goroutine at a time.
 
-The decoder runs in a goroutine of its own, started by NewReader, that reads from the source and hands decoded bytes to Read. It ends when the stream ends, when the stream is found corrupt, or when Close is called. Read the stream to the end or call Close, or the goroutine stays blocked and keeps its memory \(the stream's window, up to 16 MiB\).
+The decoder runs in a goroutine of its own, started by NewReader, that reads from the source and hands decoded bytes to Read. It ends when the stream ends, when the stream is found corrupt, or when Close is called. Read the stream to the end or call Close, or the goroutine stays blocked and keeps its memory (the stream's window, up to 16 MiB).
 
 ```go
 type Reader struct {
@@ -130,7 +130,7 @@ func NewReader(r io.Reader) *Reader
 NewReader returns a Reader that decompresses the Brotli stream in r. Close it to release the decoder if the stream is not read to the end. If r is not an io.ByteReader it is buffered, so the decoder may read past the end of the stream.
 
 <a name="Reader.Close"></a>
-### func \(\*Reader\) Close
+### func (\*Reader) Close
 
 ```go
 func (z *Reader) Close() error
@@ -139,13 +139,13 @@ func (z *Reader) Close() error
 Close stops the decoder. The goroutine exits once it next hands over output; if it is blocked reading the source, it exits when that read returns. Close does not close the source. Read after Close returns io.ErrClosedPipe. Close always returns nil.
 
 <a name="Reader.Read"></a>
-### func \(\*Reader\) Read
+### func (\*Reader) Read
 
 ```go
 func (z *Reader) Read(p []byte) (int, error)
 ```
 
-Read reads decompressed bytes into p. It returns io.EOF at the end of the stream, and ErrCorrupt for malformed data \(or the source's error\) after the bytes decoded before it.
+Read reads decompressed bytes into p. It returns io.EOF at the end of the stream, and ErrCorrupt for malformed data (or the source's error) after the bytes decoded before it.
 
 <a name="Writer"></a>
 ## type Writer
@@ -214,7 +214,7 @@ chunk 3
 </details>
 
 <a name="Writer.Close"></a>
-### func \(\*Writer\) Close
+### func (\*Writer) Close
 
 ```go
 func (z *Writer) Close() error
@@ -223,16 +223,16 @@ func (z *Writer) Close() error
 Close ends the stream. It does not close the underlying writer.
 
 <a name="Writer.Flush"></a>
-### func \(\*Writer\) Flush
+### func (\*Writer) Flush
 
 ```go
 func (z *Writer) Flush() error
 ```
 
-Flush compresses pending data and writes it out on a byte boundary \(an empty metadata block pads the stream\), so a reader can decode everything written so far.
+Flush compresses pending data and writes it out on a byte boundary (an empty metadata block pads the stream), so a reader can decode everything written so far.
 
 <a name="Writer.Reset"></a>
-### func \(\*Writer\) Reset
+### func (\*Writer) Reset
 
 ```go
 func (z *Writer) Reset(w io.Writer)
@@ -241,7 +241,7 @@ func (z *Writer) Reset(w io.Writer)
 Reset starts a new stream to w with the same options.
 
 <a name="Writer.Write"></a>
-### func \(\*Writer\) Write
+### func (\*Writer) Write
 
 ```go
 func (z *Writer) Write(p []byte) (int, error)

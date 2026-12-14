@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/auth/jwt"
 ```
 
-Package jwt implements JSON Web Tokens \(RFC 7519\) on top of auth/jose, following the JWT best current practices of RFC 8725: the verifier names the accepted algorithms, "alg": "none" is never accepted, the "typ" header can be required \(explicit typing\), and claims are validated with a small, explicit clock skew.
+Package jwt implements JSON Web Tokens (RFC 7519) on top of auth/jose, following the JWT best current practices of RFC 8725: the verifier names the accepted algorithms, "alg": "none" is never accepted, the "typ" header can be required (explicit typing), and claims are validated with a small, explicit clock skew.
 
 Claims are ordinary Go structs. Embed Claims to get the registered claims and add your own fields with json tags:
 
@@ -19,11 +19,11 @@ type MyClaims struct {
 
 Sign makes a token; a Parser verifies one and fills the struct.
 
-Claim names are case\-sensitive \(RFC 7519 section 4\), but encoding/json matches JSON names to struct fields case\-insensitively. So that "EXP" cannot stand in for "exp", Parse and ParseUnverified reject claims that hold two names differing only in case, or a name that differs from a registered claim \(iss, sub, aud, exp, nbf, iat, jti\) only in case, as they reject duplicate names.
+Claim names are case\-sensitive (RFC 7519 section 4), but encoding/json matches JSON names to struct fields case\-insensitively. So that "EXP" cannot stand in for "exp", Parse and ParseUnverified reject claims that hold two names differing only in case, or a name that differs from a registered claim (iss, sub, aud, exp, nbf, iat, jti) only in case, as they reject duplicate names.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -95,29 +95,29 @@ user-42 notes:read
 ## Index
 
 - [Variables](<#variables>)
-- [func ParseUnverified\(token string, dst any\) \(\*jose.Header, error\)](<#ParseUnverified>)
-- [func Sign\(claims any, alg string, key any, opts \*SignOptions\) \(string, error\)](<#Sign>)
-- [func SignAndEncrypt\(claims any, alg string, signKey any, sopts \*SignOptions, e EncryptOptions\) \(string, error\)](<#SignAndEncrypt>)
+- [func ParseUnverified(token string, dst any) (\*jose.Header, error)](<#ParseUnverified>)
+- [func Sign(claims any, alg string, key any, opts \*SignOptions) (string, error)](<#Sign>)
+- [func SignAndEncrypt(claims any, alg string, signKey any, sopts \*SignOptions, e EncryptOptions) (string, error)](<#SignAndEncrypt>)
 - [type Audience](<#Audience>)
-  - [func \(a Audience\) Contains\(aud string\) bool](<#Audience.Contains>)
-  - [func \(a Audience\) MarshalJSON\(\) \(\[\]byte, error\)](<#Audience.MarshalJSON>)
-  - [func \(a \*Audience\) UnmarshalJSON\(b \[\]byte\) error](<#Audience.UnmarshalJSON>)
+  - [func (a Audience) Contains(aud string) bool](<#Audience.Contains>)
+  - [func (a Audience) MarshalJSON() ([]byte, error)](<#Audience.MarshalJSON>)
+  - [func (a \*Audience) UnmarshalJSON(b []byte) error](<#Audience.UnmarshalJSON>)
 - [type Claims](<#Claims>)
 - [type EncryptOptions](<#EncryptOptions>)
 - [type NumericDate](<#NumericDate>)
-  - [func NewNumericDate\(t time.Time\) \*NumericDate](<#NewNumericDate>)
-  - [func \(d NumericDate\) MarshalJSON\(\) \(\[\]byte, error\)](<#NumericDate.MarshalJSON>)
-  - [func \(d \*NumericDate\) UnmarshalJSON\(b \[\]byte\) error](<#NumericDate.UnmarshalJSON>)
+  - [func NewNumericDate(t time.Time) \*NumericDate](<#NewNumericDate>)
+  - [func (d NumericDate) MarshalJSON() ([]byte, error)](<#NumericDate.MarshalJSON>)
+  - [func (d \*NumericDate) UnmarshalJSON(b []byte) error](<#NumericDate.UnmarshalJSON>)
 - [type Parser](<#Parser>)
-  - [func \(p \*Parser\) Parse\(token string, dst any\) \(\*Token, error\)](<#Parser.Parse>)
-  - [func \(p \*Parser\) ParseContext\(ctx context.Context, token string, dst any\) \(\*Token, error\)](<#Parser.ParseContext>)
+  - [func (p \*Parser) Parse(token string, dst any) (\*Token, error)](<#Parser.Parse>)
+  - [func (p \*Parser) ParseContext(ctx context.Context, token string, dst any) (\*Token, error)](<#Parser.ParseContext>)
 - [type SignOptions](<#SignOptions>)
 - [type Token](<#Token>)
 
 
 ## Variables
 
-<a name="ErrExpired"></a>Errors returned \(wrapped\) by Parser.Parse when a claim check fails.
+<a name="ErrExpired"></a>Errors returned (wrapped) by Parser.Parse when a claim check fails.
 
 ```go
 var (
@@ -140,7 +140,7 @@ var (
 func ParseUnverified(token string, dst any) (*jose.Header, error)
 ```
 
-ParseUnverified decodes a token's header and claims without checking the signature. Use it only to route a token \(for example to find its issuer\) before verifying it with a Parser.
+ParseUnverified decodes a token's header and claims without checking the signature. Use it only to route a token (for example to find its issuer) before verifying it with a Parser.
 
 <a name="Sign"></a>
 ## func Sign
@@ -158,7 +158,7 @@ Sign marshals claims to JSON and signs them, returning a compact JWS. claims is 
 func SignAndEncrypt(claims any, alg string, signKey any, sopts *SignOptions, e EncryptOptions) (string, error)
 ```
 
-SignAndEncrypt makes a nested JWT \(RFC 7519 section 5.2\): the signed token is encrypted with "cty": "JWT".
+SignAndEncrypt makes a nested JWT (RFC 7519 section 5.2): the signed token is encrypted with "cty": "JWT".
 
 <a name="Audience"></a>
 ## type Audience
@@ -170,7 +170,7 @@ type Audience []string
 ```
 
 <a name="Audience.Contains"></a>
-### func \(Audience\) Contains
+### func (Audience) Contains
 
 ```go
 func (a Audience) Contains(aud string) bool
@@ -179,7 +179,7 @@ func (a Audience) Contains(aud string) bool
 Contains reports whether aud is in the audience.
 
 <a name="Audience.MarshalJSON"></a>
-### func \(Audience\) MarshalJSON
+### func (Audience) MarshalJSON
 
 ```go
 func (a Audience) MarshalJSON() ([]byte, error)
@@ -188,7 +188,7 @@ func (a Audience) MarshalJSON() ([]byte, error)
 MarshalJSON implements json.Marshaler.
 
 <a name="Audience.UnmarshalJSON"></a>
-### func \(\*Audience\) UnmarshalJSON
+### func (\*Audience) UnmarshalJSON
 
 ```go
 func (a *Audience) UnmarshalJSON(b []byte) error
@@ -216,7 +216,7 @@ type Claims struct {
 <a name="EncryptOptions"></a>
 ## type EncryptOptions
 
-EncryptOptions describe the outer JWE of a nested \(signed, then encrypted\) JWT. Every field is required, so SignAndEncrypt takes it by value: it is a group of parameters, not optional settings.
+EncryptOptions describe the outer JWE of a nested (signed, then encrypted) JWT. Every field is required, so SignAndEncrypt takes it by value: it is a group of parameters, not optional settings.
 
 ```go
 type EncryptOptions struct {
@@ -247,7 +247,7 @@ func NewNumericDate(t time.Time) *NumericDate
 NewNumericDate returns t truncated to whole seconds.
 
 <a name="NumericDate.MarshalJSON"></a>
-### func \(NumericDate\) MarshalJSON
+### func (NumericDate) MarshalJSON
 
 ```go
 func (d NumericDate) MarshalJSON() ([]byte, error)
@@ -256,7 +256,7 @@ func (d NumericDate) MarshalJSON() ([]byte, error)
 MarshalJSON implements json.Marshaler.
 
 <a name="NumericDate.UnmarshalJSON"></a>
-### func \(\*NumericDate\) UnmarshalJSON
+### func (\*NumericDate) UnmarshalJSON
 
 ```go
 func (d *NumericDate) UnmarshalJSON(b []byte) error
@@ -318,7 +318,7 @@ type Parser struct {
 ```
 
 <a name="Parser.Parse"></a>
-### func \(\*Parser\) Parse
+### func (\*Parser) Parse
 
 ```go
 func (p *Parser) Parse(token string, dst any) (*Token, error)
@@ -326,18 +326,18 @@ func (p *Parser) Parse(token string, dst any) (*Token, error)
 
 Parse verifies token, checks its claims and, when dst is not nil, unmarshals the claims into dst.
 
-A signature or authentication tag that does not verify gives an error matching jose.ErrVerification; a claim that fails a check, one of the Err values of this package \(ErrExpired, ErrAudience and the others\); a token over a jose limit, jose.ErrTooLarge. Other errors \(a malformed token, an algorithm not in Algorithms\) have no sentinel. A Key that is a jose.KeyFunc runs inside Parse with no context: bound its own I/O, or use a jose.KeyFuncContext with ParseContext. A Parser may be used by several goroutines at once if none changes it and its Key \(a KeyFunc, for example\) is safe for concurrent use.
+A signature or authentication tag that does not verify gives an error matching jose.ErrVerification; a claim that fails a check, one of the Err values of this package (ErrExpired, ErrAudience and the others); a token over a jose limit, jose.ErrTooLarge. Other errors (a malformed token, an algorithm not in Algorithms) have no sentinel. A Key that is a jose.KeyFunc runs inside Parse with no context: bound its own I/O, or use a jose.KeyFuncContext with ParseContext. A Parser may be used by several goroutines at once if none changes it and its Key (a KeyFunc, for example) is safe for concurrent use.
 
-Parse is ParseContext with context.Background\(\).
+Parse is ParseContext with context.Background().
 
 <a name="Parser.ParseContext"></a>
-### func \(\*Parser\) ParseContext
+### func (\*Parser) ParseContext
 
 ```go
 func (p *Parser) ParseContext(ctx context.Context, token string, dst any) (*Token, error)
 ```
 
-ParseContext is Parse with a context. A Key or DecryptionKey that is a jose.KeyFuncContext is called with ctx, so a key lookup that blocks \(a JWKS fetch, for example\) honours its cancellation and deadline. Once ctx is done, ParseContext stops and returns an error wrapping ctx.Err\(\).
+ParseContext is Parse with a context. A Key or DecryptionKey that is a jose.KeyFuncContext is called with ctx, so a key lookup that blocks (a JWKS fetch, for example) honours its cancellation and deadline. Once ctx is done, ParseContext stops and returns an error wrapping ctx.Err().
 
 <details><summary>Example</summary>
 <p>

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/sys/notify"
 
 Package notify shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click.
 
-On Linux and the BSDs it speaks the freedesktop.org notification protocol \(org.freedesktop.Notifications on the session bus, served by KDE Plasma, GNOME Shell, dunst, mako and others\) and, inside a Flatpak or Snap sandbox or when no notification server answers, the XDG desktop portal's Notification interface. On macOS it uses the UserNotifications framework when the program runs from an .app bundle, and AppleScript's display notification otherwise.
+On Linux and the BSDs it speaks the freedesktop.org notification protocol (org.freedesktop.Notifications on the session bus, served by KDE Plasma, GNOME Shell, dunst, mako and others) and, inside a Flatpak or Snap sandbox or when no notification server answers, the XDG desktop portal's Notification interface. On macOS it uses the UserNotifications framework when the program runs from an .app bundle, and AppleScript's display notification otherwise.
 
 Basic use:
 
@@ -26,7 +26,7 @@ for ev := range n.Events() {
 }
 ```
 
-With a context that has no deadline, such as context.Background\(\), a stuck server makes Send, Withdraw and Capabilities wait without limit, unless Options.CallTimeout is set; the recommended setting is
+With a context that has no deadline, such as context.Background(), a stuck server makes Send, Withdraw and Capabilities wait without limit, unless Options.CallTimeout is set; the recommended setting is
 
 ```
 notify.New(notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
@@ -103,20 +103,20 @@ func main() {
 - [type Event](<#Event>)
 - [type Notification](<#Notification>)
 - [type Notifier](<#Notifier>)
-  - [func New\(o Options\) \(\*Notifier, error\)](<#New>)
-  - [func \(n \*Notifier\) Backend\(\) Backend](<#Notifier.Backend>)
-  - [func \(n \*Notifier\) Capabilities\(ctx context.Context\) \(\[\]string, error\)](<#Notifier.Capabilities>)
-  - [func \(n \*Notifier\) Close\(\) error](<#Notifier.Close>)
-  - [func \(n \*Notifier\) Events\(\) \<\-chan Event](<#Notifier.Events>)
-  - [func \(n \*Notifier\) Send\(ctx context.Context, msg Notification\) \(string, error\)](<#Notifier.Send>)
-  - [func \(n \*Notifier\) Withdraw\(ctx context.Context, id string\) error](<#Notifier.Withdraw>)
+  - [func New(o Options) (\*Notifier, error)](<#New>)
+  - [func (n \*Notifier) Backend() Backend](<#Notifier.Backend>)
+  - [func (n \*Notifier) Capabilities(ctx context.Context) ([]string, error)](<#Notifier.Capabilities>)
+  - [func (n \*Notifier) Close() error](<#Notifier.Close>)
+  - [func (n \*Notifier) Events() \<\-chan Event](<#Notifier.Events>)
+  - [func (n \*Notifier) Send(ctx context.Context, msg Notification) (string, error)](<#Notifier.Send>)
+  - [func (n \*Notifier) Withdraw(ctx context.Context, id string) error](<#Notifier.Withdraw>)
 - [type Options](<#Options>)
 - [type Urgency](<#Urgency>)
 
 
 ## Constants
 
-<a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID \(its label is usually not shown\) to be told about such clicks; macOS and the portal always report them.
+<a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID (its label is usually not shown) to be told about such clicks; macOS and the portal always report them.
 
 ```go
 const DefaultAction = "default"
@@ -278,7 +278,7 @@ func New(o Options) (*Notifier, error)
 New connects to the platform's notification service.
 
 <a name="Notifier.Backend"></a>
-### func \(\*Notifier\) Backend
+### func (\*Notifier) Backend
 
 ```go
 func (n *Notifier) Backend() Backend
@@ -287,7 +287,7 @@ func (n *Notifier) Backend() Backend
 Backend reports which backend New chose.
 
 <a name="Notifier.Capabilities"></a>
-### func \(\*Notifier\) Capabilities
+### func (\*Notifier) Capabilities
 
 ```go
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
@@ -296,7 +296,7 @@ func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
 Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal and macOS report a fixed list.
 
 <a name="Notifier.Close"></a>
-### func \(\*Notifier\) Close
+### func (\*Notifier) Close
 
 ```go
 func (n *Notifier) Close() error
@@ -305,7 +305,7 @@ func (n *Notifier) Close() error
 Close disconnects and closes Events. Notifications already shown stay.
 
 <a name="Notifier.Events"></a>
-### func \(\*Notifier\) Events
+### func (\*Notifier) Events
 
 ```go
 func (n *Notifier) Events() <-chan Event
@@ -314,7 +314,7 @@ func (n *Notifier) Events() <-chan Event
 Events delivers clicks and closes. It is closed by Close. The channel holds 64 events; past that the oldest are dropped.
 
 <a name="Notifier.Send"></a>
-### func \(\*Notifier\) Send
+### func (\*Notifier) Send
 
 ```go
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error)
@@ -360,7 +360,7 @@ func main() {
 </details>
 
 <a name="Notifier.Withdraw"></a>
-### func \(\*Notifier\) Withdraw
+### func (\*Notifier) Withdraw
 
 ```go
 func (n *Notifier) Withdraw(ctx context.Context, id string) error

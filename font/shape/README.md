@@ -6,17 +6,17 @@
 import "git.radon.win/radon/radlib-go/font/shape"
 ```
 
-Package shape turns text into positioned glyphs using a font's OpenType layout tables \(GSUB, GPOS, GDEF and the legacy kern table\).
+Package shape turns text into positioned glyphs using a font's OpenType layout tables (GSUB, GPOS, GDEF and the legacy kern table).
 
-It is a port of HarfBuzz's OpenType shaper \(hb\-ot\-shape and friends\), checked glyph for glyph against HarfBuzz itself. It includes Unicode normalization against the font's coverage, mark reordering, default ignorable handling, fractions, vertical forms, fallback spacing for Unicode spaces, fallback mark positioning for fonts without GPOS, and script\-specific shapers.
+It is a port of HarfBuzz's OpenType shaper (hb\-ot\-shape and friends), checked glyph for glyph against HarfBuzz itself. It includes Unicode normalization against the font's coverage, mark reordering, default ignorable handling, fractions, vertical forms, fallback spacing for Unicode spaces, fallback mark positioning for fonts without GPOS, and script\-specific shapers.
 
 All positions are in font units. Shaping is safe for concurrent use; the Font caches compiled shaping plans.
 
 ### Variable fonts
 
-To shape an instance of a variable font, pass the instance to NewFont: NewFont\(sf.Instance\(map\[string\]float64\{"wght": 700\}\)\). One Font serves one instance. Advances then come from HVAR \(or the gvar phantom points\), GPOS values and anchors get the deltas of their VariationIndex tables from GDEF's item variation store, glyph extents come from the varied outlines, and GSUB and GPOS FeatureVariations \(such as rvrn\) swap in the feature tables chosen by their conditions. Results match HarfBuzz's. Not covered: vertical metrics \(VVAR, and the vertical phantom points\), and the draft FeatureVariations 1.1 lookup records.
+To shape an instance of a variable font, pass the instance to NewFont: NewFont(sf.Instance(map[string]float64\{"wght": 700\})). One Font serves one instance. Advances then come from HVAR (or the gvar phantom points), GPOS values and anchors get the deltas of their VariationIndex tables from GDEF's item variation store, glyph extents come from the varied outlines, and GSUB and GPOS FeatureVariations (such as rvrn) swap in the feature tables chosen by their conditions. Results match HarfBuzz's. Not covered: vertical metrics (VVAR, and the vertical phantom points), and the draft FeatureVariations 1.1 lookup records.
 
-Portions are derived from HarfBuzz \(https://github.com/harfbuzz/harfbuzz\), under its MIT \("Old MIT"\) license:
+Portions are derived from HarfBuzz (https://github.com/harfbuzz/harfbuzz), under its MIT ("Old MIT") license:
 
 ```
 Permission is hereby granted, without written agreement and without
@@ -42,7 +42,7 @@ The full copyright notices are in the NOTICE file at the repository root; keep i
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -95,23 +95,23 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func ScriptOf\(r rune\) string](<#ScriptOf>)
+- [func ScriptOf(r rune) string](<#ScriptOf>)
 - [type Direction](<#Direction>)
-  - [func ScriptDirection\(script string\) Direction](<#ScriptDirection>)
-  - [func \(d Direction\) IsBackward\(\) bool](<#Direction.IsBackward>)
-  - [func \(d Direction\) IsForward\(\) bool](<#Direction.IsForward>)
-  - [func \(d Direction\) IsHorizontal\(\) bool](<#Direction.IsHorizontal>)
-  - [func \(d Direction\) IsVertical\(\) bool](<#Direction.IsVertical>)
-  - [func \(d Direction\) Reverse\(\) Direction](<#Direction.Reverse>)
-  - [func \(d Direction\) String\(\) string](<#Direction.String>)
+  - [func ScriptDirection(script string) Direction](<#ScriptDirection>)
+  - [func (d Direction) IsBackward() bool](<#Direction.IsBackward>)
+  - [func (d Direction) IsForward() bool](<#Direction.IsForward>)
+  - [func (d Direction) IsHorizontal() bool](<#Direction.IsHorizontal>)
+  - [func (d Direction) IsVertical() bool](<#Direction.IsVertical>)
+  - [func (d Direction) Reverse() Direction](<#Direction.Reverse>)
+  - [func (d Direction) String() string](<#Direction.String>)
 - [type Feature](<#Feature>)
-  - [func ParseFeature\(s string\) \(Feature, error\)](<#ParseFeature>)
+  - [func ParseFeature(s string) (Feature, error)](<#ParseFeature>)
 - [type Font](<#Font>)
-  - [func NewFont\(f \*sfnt.Font\) \*Font](<#NewFont>)
-  - [func \(f \*Font\) SFNT\(\) \*sfnt.Font](<#Font.SFNT>)
+  - [func NewFont(f \*sfnt.Font) \*Font](<#NewFont>)
+  - [func (f \*Font) SFNT() \*sfnt.Font](<#Font.SFNT>)
 - [type Glyph](<#Glyph>)
-  - [func Shape\(f \*Font, text \[\]rune, opt \*Options\) \[\]Glyph](<#Shape>)
-  - [func ShapeString\(f \*Font, s string, opt \*Options\) \[\]Glyph](<#ShapeString>)
+  - [func Shape(f \*Font, text []rune, opt \*Options) []Glyph](<#Shape>)
+  - [func ShapeString(f \*Font, s string, opt \*Options) []Glyph](<#ShapeString>)
 - [type Options](<#Options>)
 
 
@@ -135,7 +135,7 @@ const (
 func ScriptOf(r rune) string
 ```
 
-ScriptOf returns the ISO 15924 code of r's Unicode Script property, such as "Latn" or "Arab": "Zyyy" for characters common to many scripts \(spaces, digits, punctuation\), "Zinh" for those that take the script of the character before \(combining marks\), and "Zzzz" for unassigned code points. Text is shaped one script at a time, so callers use it to split text into runs, attaching Zyyy and Zinh characters to a neighbouring run.
+ScriptOf returns the ISO 15924 code of r's Unicode Script property, such as "Latn" or "Arab": "Zyyy" for characters common to many scripts (spaces, digits, punctuation), "Zinh" for those that take the script of the character before (combining marks), and "Zzzz" for unassigned code points. Text is shaped one script at a time, so callers use it to split text into runs, attaching Zyyy and Zinh characters to a neighbouring run.
 
 <details><summary>Example</summary>
 <p>
@@ -198,7 +198,7 @@ func ScriptDirection(script string) Direction
 ScriptDirection returns the direction a script is written in horizontally: RTL for Arabic, Hebrew and the like, LTR for most, and 0 for scripts written both ways.
 
 <a name="Direction.IsBackward"></a>
-### func \(Direction\) IsBackward
+### func (Direction) IsBackward
 
 ```go
 func (d Direction) IsBackward() bool
@@ -207,7 +207,7 @@ func (d Direction) IsBackward() bool
 IsBackward reports whether d is RTL or BTT.
 
 <a name="Direction.IsForward"></a>
-### func \(Direction\) IsForward
+### func (Direction) IsForward
 
 ```go
 func (d Direction) IsForward() bool
@@ -216,7 +216,7 @@ func (d Direction) IsForward() bool
 IsForward reports whether d is LTR or TTB.
 
 <a name="Direction.IsHorizontal"></a>
-### func \(Direction\) IsHorizontal
+### func (Direction) IsHorizontal
 
 ```go
 func (d Direction) IsHorizontal() bool
@@ -225,7 +225,7 @@ func (d Direction) IsHorizontal() bool
 IsHorizontal reports whether d is LTR or RTL.
 
 <a name="Direction.IsVertical"></a>
-### func \(Direction\) IsVertical
+### func (Direction) IsVertical
 
 ```go
 func (d Direction) IsVertical() bool
@@ -234,7 +234,7 @@ func (d Direction) IsVertical() bool
 IsVertical reports whether d is TTB or BTT.
 
 <a name="Direction.Reverse"></a>
-### func \(Direction\) Reverse
+### func (Direction) Reverse
 
 ```go
 func (d Direction) Reverse() Direction
@@ -243,7 +243,7 @@ func (d Direction) Reverse() Direction
 Reverse returns the opposite direction.
 
 <a name="Direction.String"></a>
-### func \(Direction\) String
+### func (Direction) String
 
 ```go
 func (d Direction) String() string
@@ -274,7 +274,7 @@ type Feature struct {
 func ParseFeature(s string) (Feature, error)
 ```
 
-ParseFeature parses a feature in HarfBuzz's syntax: "kern", "\+kern", "\-kern", "kern=0", "aalt=2", "kern\[3:5\]", "kern\[3\]", "kern\[:5\]=0", "kern\[3:\]".
+ParseFeature parses a feature in HarfBuzz's syntax: "kern", "\+kern", "\-kern", "kern=0", "aalt=2", "kern[3:5]", "kern[3]", "kern[:5]=0", "kern[3:]".
 
 <a name="Font"></a>
 ## type Font
@@ -294,7 +294,7 @@ type Font struct {
 func NewFont(f *sfnt.Font) *Font
 ```
 
-NewFont prepares f for shaping. For an instance of a variable font \(sfnt.Font.Instance\), shaping applies that instance's variations; see "Variable fonts" in the package documentation.
+NewFont prepares f for shaping. For an instance of a variable font (sfnt.Font.Instance), shaping applies that instance's variations; see "Variable fonts" in the package documentation.
 
 <details><summary>Example (Variable)</summary>
 <p>
@@ -343,7 +343,7 @@ wght 900: 3920 units
 </details>
 
 <a name="Font.SFNT"></a>
-### func \(\*Font\) SFNT
+### func (\*Font) SFNT
 
 ```go
 func (f *Font) SFNT() *sfnt.Font

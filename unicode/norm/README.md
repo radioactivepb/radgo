@@ -6,15 +6,15 @@
 import "git.radon.win/radon/radlib-go/unicode/norm"
 ```
 
-Package norm implements the Unicode normalization forms NFC, NFD, NFKC and NFKD \(UAX \#15\).
+Package norm implements the Unicode normalization forms NFC, NFD, NFKC and NFKD (UAX \#15).
 
 The same visible text can be stored as different code point sequences: "é" is either U\+00E9 or "e" followed by U\+0301 COMBINING ACUTE ACCENT. Normalize text before comparing, hashing, indexing or storing it so that equivalent strings get equal bytes. Pick the form by purpose:
 
-- [NFC](<#NFC>) \(composed\) for storage and interchange; most text already is.
-- [NFD](<#NFC>) \(decomposed\) when processing accents separately.
-- [NFKC](<#NFC>) and [NFKD](<#NFC>) also fold compatibility variants \(the "ﬁ" ligature to "fi", full\-width "Ａ" to "A", "①" to "1"\). They change meaning and lose formatting: use them for search keys and identifiers, never to rewrite a user's document.
+- [NFC](<#NFC>) (composed) for storage and interchange; most text already is.
+- [NFD](<#NFC>) (decomposed) when processing accents separately.
+- [NFKC](<#NFC>) and [NFKD](<#NFC>) also fold compatibility variants (the "ﬁ" ligature to "fi", full\-width "Ａ" to "A", "①" to "1"). They change meaning and lose formatting: use them for search keys and identifiers, never to rewrite a user's document.
 
-Normalization is not case folding: "A" and "a" stay different \(fold case with [strings.ToLower](<https://pkg.go.dev/strings/#ToLower>) or a collator first\). It is not enough to secure identifiers either: for IDNA host names use [git.radon.win/radon/radlib\\\-go/net/idna](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/idna/>), which normalizes as part of its own mapping.
+Normalization is not case folding: "A" and "a" stay different (fold case with [strings.ToLower](<https://pkg.go.dev/strings/#ToLower>) or a collator first). It is not enough to secure identifiers either: for IDNA host names use [git.radon.win/radon/radlib\\\-go/net/idna](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/idna/>), which normalizes as part of its own mapping.
 
 ### Quick start
 
@@ -27,17 +27,17 @@ fmt.Println(norm.NFC.String(a) == norm.NFC.String(b)) // true
 
 ### Input, units and ownership
 
-Input is UTF\-8 \(string or \[\]byte\). Invalid UTF\-8 bytes are copied through unchanged and are never an error; each acts as a starter that never composes. All lengths are in bytes; [Decomposition](<#Decomposition>) works in code points. The forms are values \(a [Form](<#Form>) is an int\), and every method is safe for concurrent use; the composition table is built once on first use.
+Input is UTF\-8 (string or []byte). Invalid UTF\-8 bytes are copied through unchanged and are never an error; each acts as a starter that never composes. All lengths are in bytes; [Decomposition](<#Decomposition>) works in code points. The forms are values (a [Form](<#Form>) is an int), and every method is safe for concurrent use; the composition table is built once on first use.
 
-When the input is already normal, [Form.String](<#Form.String>) returns s itself and [Form.Bytes](<#Form.Bytes>) returns b itself \(same backing array\): copy the result before modifying b if you need both. The Append methods follow the \[append\] convention: they return the extended dst, which may have been reallocated.
+When the input is already normal, [Form.String](<#Form.String>) returns s itself and [Form.Bytes](<#Form.Bytes>) returns b itself (same backing array): copy the result before modifying b if you need both. The Append methods follow the [append] convention: they return the extended dst, which may have been reallocated.
 
 ### Conformance
 
-The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) \(gen.go\). The tests run all 403,420 checks of NormalizationTest.txt of that version with no failures. Time is linear in the input for realistic text; a run of n combining marks is sorted in O\(n log n\). There is no stream\-safe limit on the length of a run of combining marks \(UAX \#15 section 13\), so memory for one run grows with it.
+The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) (gen.go). The tests run all 403,420 checks of NormalizationTest.txt of that version with no failures. Time is linear in the input for realistic text; a run of n combining marks is sorted in O(n log n). There is no stream\-safe limit on the length of a run of combining marks (UAX \#15 section 13), so memory for one run grows with it.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -76,16 +76,16 @@ true
 ## Index
 
 - [Constants](<#constants>)
-- [func CombiningClass\(r rune\) uint8](<#CombiningClass>)
-- [func Compose\(a, b rune\) \(composite rune, ok bool\)](<#Compose>)
-- [func Decomposition\(r rune, compat bool\) \[\]rune](<#Decomposition>)
+- [func CombiningClass(r rune) uint8](<#CombiningClass>)
+- [func Compose(a, b rune) (composite rune, ok bool)](<#Compose>)
+- [func Decomposition(r rune, compat bool) []rune](<#Decomposition>)
 - [type Form](<#Form>)
-  - [func \(f Form\) Append\(dst, b \[\]byte\) \[\]byte](<#Form.Append>)
-  - [func \(f Form\) AppendString\(dst \[\]byte, s string\) \[\]byte](<#Form.AppendString>)
-  - [func \(f Form\) Bytes\(b \[\]byte\) \[\]byte](<#Form.Bytes>)
-  - [func \(f Form\) IsNormal\(b \[\]byte\) bool](<#Form.IsNormal>)
-  - [func \(f Form\) IsNormalString\(s string\) bool](<#Form.IsNormalString>)
-  - [func \(f Form\) String\(s string\) string](<#Form.String>)
+  - [func (f Form) Append(dst, b []byte) []byte](<#Form.Append>)
+  - [func (f Form) AppendString(dst []byte, s string) []byte](<#Form.AppendString>)
+  - [func (f Form) Bytes(b []byte) []byte](<#Form.Bytes>)
+  - [func (f Form) IsNormal(b []byte) bool](<#Form.IsNormal>)
+  - [func (f Form) IsNormalString(s string) bool](<#Form.IsNormalString>)
+  - [func (f Form) String(s string) string](<#Form.String>)
 
 
 ## Constants
@@ -103,7 +103,7 @@ const UnicodeVersion = "18.0.0"
 func CombiningClass(r rune) uint8
 ```
 
-CombiningClass returns the Canonical\_Combining\_Class of r, 0 for starters \(most characters, including invalid code points\) and 1 to 254 for combining marks, such as 230 for marks drawn above.
+CombiningClass returns the Canonical\_Combining\_Class of r, 0 for starters (most characters, including invalid code points) and 1 to 254 for combining marks, such as 230 for marks drawn above.
 
 <a name="Compose"></a>
 ## func Compose
@@ -112,9 +112,9 @@ CombiningClass returns the Canonical\_Combining\_Class of r, 0 for starters \(mo
 func Compose(a, b rune) (composite rune, ok bool)
 ```
 
-Compose returns the primary composite of the pair a, b: the single code point canonically equivalent to a followed by b that form NFC writes in their place. "e" and U\+0301 COMBINING ACUTE ACCENT give U\+00E9 "é"; a Hangul leading consonant and vowel give an LV syllable, and an LV syllable and a trailing consonant give an LVT syllable. ok is false when the pair has no primary composite, which includes the composites that NFC never produces \(Full\_Composition\_Exclusion, such as U\+0958 DEVANAGARI LETTER QA from U\+0915 U\+093C\). Invalid code points never compose.
+Compose returns the primary composite of the pair a, b: the single code point canonically equivalent to a followed by b that form NFC writes in their place. "e" and U\+0301 COMBINING ACUTE ACCENT give U\+00E9 "é"; a Hangul leading consonant and vowel give an LV syllable, and an LV syllable and a trailing consonant give an LVT syllable. ok is false when the pair has no primary composite, which includes the composites that NFC never produces (Full\_Composition\_Exclusion, such as U\+0958 DEVANAGARI LETTER QA from U\+0915 U\+093C). Invalid code points never compose.
 
-Compose is one step of composition, for callers that build text a code point at a time \(a terminal joining a combining mark to the character before it\). It does not normalize: NFC also decomposes, puts marks into canonical order and composes a starter with a mark that follows marks of other classes. So "e", U\+0302, U\+0323 normalizes to U\+1EC7 "ệ", while Compose\('e', 0x0302\) gives U\+00EA "ê" and Compose\(0x00EA, 0x0323\) finds nothing. Use [Form.String](<#Form.String>) to normalize text.
+Compose is one step of composition, for callers that build text a code point at a time (a terminal joining a combining mark to the character before it). It does not normalize: NFC also decomposes, puts marks into canonical order and composes a starter with a mark that follows marks of other classes. So "e", U\+0302, U\+0323 normalizes to U\+1EC7 "ệ", while Compose('e', 0x0302) gives U\+00EA "ê" and Compose(0x00EA, 0x0323) finds nothing. Use [Form.String](<#Form.String>) to normalize text.
 
 <details><summary>Example</summary>
 <p>
@@ -159,7 +159,7 @@ false
 func Decomposition(r rune, compat bool) []rune
 ```
 
-Decomposition returns the full canonical \(or, if compat is true, compatibility\) decomposition of r as code points, applied recursively, or nil if r does not decompose. Hangul syllables decompose algorithmically into their jamo. The marks in the result are in canonical order. The slice is newly allocated on each call.
+Decomposition returns the full canonical (or, if compat is true, compatibility) decomposition of r as code points, applied recursively, or nil if r does not decompose. Hangul syllables decompose algorithmically into their jamo. The marks in the result are in canonical order. The slice is newly allocated on each call.
 
 <details><summary>Example</summary>
 <p>
@@ -198,7 +198,7 @@ func main() {
 <a name="Form"></a>
 ## type Form
 
-Form is a Unicode normalization form. Use one of the four constants; other values are not valid forms and give unspecified \(but non\-panicking\) results. The zero value is [NFC](<#NFC>).
+Form is a Unicode normalization form. Use one of the four constants; other values are not valid forms and give unspecified (but non\-panicking) results. The zero value is [NFC](<#NFC>).
 
 ```go
 type Form int
@@ -221,7 +221,7 @@ const (
 ```
 
 <a name="Form.Append"></a>
-### func \(Form\) Append
+### func (Form) Append
 
 ```go
 func (f Form) Append(dst, b []byte) []byte
@@ -230,13 +230,13 @@ func (f Form) Append(dst, b []byte) []byte
 Append appends b in form f to dst and returns the extended slice; see [Form.AppendString](<#Form.AppendString>).
 
 <a name="Form.AppendString"></a>
-### func \(Form\) AppendString
+### func (Form) AppendString
 
 ```go
 func (f Form) AppendString(dst []byte, s string) []byte
 ```
 
-AppendString appends s in form f to dst and returns the extended slice. dst is never inspected for context: the result equals append\(dst, f.String\(s\)...\), and a combining mark at the start of s does not compose with the end of dst. To normalize text that arrives in pieces, join the pieces first.
+AppendString appends s in form f to dst and returns the extended slice. dst is never inspected for context: the result equals append(dst, f.String(s)...), and a combining mark at the start of s does not compose with the end of dst. To normalize text that arrives in pieces, join the pieces first.
 
 <details><summary>Example</summary>
 <p>
@@ -269,16 +269,16 @@ func main() {
 </details>
 
 <a name="Form.Bytes"></a>
-### func \(Form\) Bytes
+### func (Form) Bytes
 
 ```go
 func (f Form) Bytes(b []byte) []byte
 ```
 
-Bytes returns b in form f. When b passes the quick check for f it returns b itself \(the same slice, sharing storage\), so modifying the result modifies b; otherwise the result is newly allocated.
+Bytes returns b in form f. When b passes the quick check for f it returns b itself (the same slice, sharing storage), so modifying the result modifies b; otherwise the result is newly allocated.
 
 <a name="Form.IsNormal"></a>
-### func \(Form\) IsNormal
+### func (Form) IsNormal
 
 ```go
 func (f Form) IsNormal(b []byte) bool
@@ -287,13 +287,13 @@ func (f Form) IsNormal(b []byte) bool
 IsNormal reports whether b is already in form f; see [Form.IsNormalString](<#Form.IsNormalString>). It copies b to a string first.
 
 <a name="Form.IsNormalString"></a>
-### func \(Form\) IsNormalString
+### func (Form) IsNormalString
 
 ```go
 func (f Form) IsNormalString(s string) bool
 ```
 
-IsNormalString reports whether s is already in form f, that is, whether f.String\(s\) == s. Most inputs are decided by a quick check without allocating; ambiguous ones \(NFC\_Quick\_Check Maybe\) are normalized and compared.
+IsNormalString reports whether s is already in form f, that is, whether f.String(s) == s. Most inputs are decided by a quick check without allocating; ambiguous ones (NFC\_Quick\_Check Maybe) are normalized and compared.
 
 <details><summary>Example</summary>
 <p>
@@ -324,7 +324,7 @@ false true
 </details>
 
 <a name="Form.String"></a>
-### func \(Form\) String
+### func (Form) String
 
 ```go
 func (f Form) String(s string) string

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/auth/oauth2"
 ```
 
-Package oauth2 is an OAuth 2.0 client \(RFC 6749\) for apps and services: the authorization code grant with PKCE \(RFC 7636\), refresh tokens, client credentials, the device authorization grant \(RFC 8628\) for TVs and CLIs, a loopback redirect listener for desktop apps \(RFC 8252\), token revocation \(RFC 7009\), introspection \(RFC 7662\) and authorization server metadata \(RFC 8414\).
+Package oauth2 is an OAuth 2.0 client (RFC 6749) for apps and services: the authorization code grant with PKCE (RFC 7636), refresh tokens, client credentials, the device authorization grant (RFC 8628) for TVs and CLIs, a loopback redirect listener for desktop apps (RFC 8252), token revocation (RFC 7009), introspection (RFC 7662) and authorization server metadata (RFC 8414).
 
 Tokens plug into net/http: Config.Client returns an \*http.Client whose requests carry the access token and refresh it when it expires.
 
@@ -20,56 +20,56 @@ client := cfg.Client(ctx, tok)
 
 ### Status
 
-Experimental: tested against an in\-repo fake authorization server only, not yet against real providers \(Google, Microsoft, GitHub, Keycloak\). The API may still change.
+Experimental: tested against an in\-repo fake authorization server only, not yet against real providers (Google, Microsoft, GitHub, Keycloak). The API may still change.
 
 ## Index
 
-- [func GenerateState\(\) string](<#GenerateState>)
-- [func GenerateVerifier\(\) string](<#GenerateVerifier>)
-- [func NewClient\(ctx context.Context, src TokenSource\) \*http.Client](<#NewClient>)
-- [func ParseRedirect\(u \*url.URL, state, issuer string\) \(string, error\)](<#ParseRedirect>)
-- [func S256Challenge\(verifier string\) string](<#S256Challenge>)
+- [func GenerateState() string](<#GenerateState>)
+- [func GenerateVerifier() string](<#GenerateVerifier>)
+- [func NewClient(ctx context.Context, src TokenSource) \*http.Client](<#NewClient>)
+- [func ParseRedirect(u \*url.URL, state, issuer string) (string, error)](<#ParseRedirect>)
+- [func S256Challenge(verifier string) string](<#S256Challenge>)
 - [type AuthCodeOption](<#AuthCodeOption>)
-  - [func S256ChallengeOption\(verifier string\) AuthCodeOption](<#S256ChallengeOption>)
-  - [func SetParam\(key, value string\) AuthCodeOption](<#SetParam>)
-  - [func VerifierOption\(verifier string\) AuthCodeOption](<#VerifierOption>)
+  - [func S256ChallengeOption(verifier string) AuthCodeOption](<#S256ChallengeOption>)
+  - [func SetParam(key, value string) AuthCodeOption](<#SetParam>)
+  - [func VerifierOption(verifier string) AuthCodeOption](<#VerifierOption>)
 - [type AuthStyle](<#AuthStyle>)
 - [type Config](<#Config>)
-  - [func \(c \*Config\) AuthCodeURL\(state string, opts ...AuthCodeOption\) string](<#Config.AuthCodeURL>)
-  - [func \(c \*Config\) AuthorizeLoopback\(ctx context.Context, open func\(authURL string\) error, opts ...AuthCodeOption\) \(\*Token, error\)](<#Config.AuthorizeLoopback>)
-  - [func \(c \*Config\) Client\(ctx context.Context, tok \*Token\) \*http.Client](<#Config.Client>)
-  - [func \(c \*Config\) ClientCredentials\(ctx context.Context, opts ...AuthCodeOption\) \(\*Token, error\)](<#Config.ClientCredentials>)
-  - [func \(c \*Config\) ClientCredentialsSource\(\) TokenSource](<#Config.ClientCredentialsSource>)
-  - [func \(c \*Config\) DeviceAccessToken\(ctx context.Context, da \*DeviceAuth, opts ...AuthCodeOption\) \(\*Token, error\)](<#Config.DeviceAccessToken>)
-  - [func \(c \*Config\) DeviceAuth\(ctx context.Context, opts ...AuthCodeOption\) \(\*DeviceAuth, error\)](<#Config.DeviceAuth>)
-  - [func \(c \*Config\) Exchange\(ctx context.Context, code string, opts ...AuthCodeOption\) \(\*Token, error\)](<#Config.Exchange>)
-  - [func \(c \*Config\) Introspect\(ctx context.Context, token, hint string\) \(\*Introspection, error\)](<#Config.Introspect>)
-  - [func \(c \*Config\) PasswordCredentials\(ctx context.Context, username, password string\) \(\*Token, error\)](<#Config.PasswordCredentials>)
-  - [func \(c \*Config\) Refresh\(ctx context.Context, refreshToken string, opts ...AuthCodeOption\) \(\*Token, error\)](<#Config.Refresh>)
-  - [func \(c \*Config\) Revoke\(ctx context.Context, token, hint string\) error](<#Config.Revoke>)
-  - [func \(c \*Config\) TokenSource\(tok \*Token\) \*RefreshingSource](<#Config.TokenSource>)
+  - [func (c \*Config) AuthCodeURL(state string, opts ...AuthCodeOption) string](<#Config.AuthCodeURL>)
+  - [func (c \*Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opts ...AuthCodeOption) (\*Token, error)](<#Config.AuthorizeLoopback>)
+  - [func (c \*Config) Client(ctx context.Context, tok \*Token) \*http.Client](<#Config.Client>)
+  - [func (c \*Config) ClientCredentials(ctx context.Context, opts ...AuthCodeOption) (\*Token, error)](<#Config.ClientCredentials>)
+  - [func (c \*Config) ClientCredentialsSource() TokenSource](<#Config.ClientCredentialsSource>)
+  - [func (c \*Config) DeviceAccessToken(ctx context.Context, da \*DeviceAuth, opts ...AuthCodeOption) (\*Token, error)](<#Config.DeviceAccessToken>)
+  - [func (c \*Config) DeviceAuth(ctx context.Context, opts ...AuthCodeOption) (\*DeviceAuth, error)](<#Config.DeviceAuth>)
+  - [func (c \*Config) Exchange(ctx context.Context, code string, opts ...AuthCodeOption) (\*Token, error)](<#Config.Exchange>)
+  - [func (c \*Config) Introspect(ctx context.Context, token, hint string) (\*Introspection, error)](<#Config.Introspect>)
+  - [func (c \*Config) PasswordCredentials(ctx context.Context, username, password string) (\*Token, error)](<#Config.PasswordCredentials>)
+  - [func (c \*Config) Refresh(ctx context.Context, refreshToken string, opts ...AuthCodeOption) (\*Token, error)](<#Config.Refresh>)
+  - [func (c \*Config) Revoke(ctx context.Context, token, hint string) error](<#Config.Revoke>)
+  - [func (c \*Config) TokenSource(tok \*Token) \*RefreshingSource](<#Config.TokenSource>)
 - [type DeviceAuth](<#DeviceAuth>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
 - [type Introspection](<#Introspection>)
 - [type Loopback](<#Loopback>)
-  - [func NewLoopback\(state, issuer string\) \(\*Loopback, error\)](<#NewLoopback>)
-  - [func \(l \*Loopback\) Close\(\) error](<#Loopback.Close>)
-  - [func \(l \*Loopback\) Wait\(ctx context.Context\) \(string, error\)](<#Loopback.Wait>)
+  - [func NewLoopback(state, issuer string) (\*Loopback, error)](<#NewLoopback>)
+  - [func (l \*Loopback) Close() error](<#Loopback.Close>)
+  - [func (l \*Loopback) Wait(ctx context.Context) (string, error)](<#Loopback.Wait>)
 - [type RefreshingSource](<#RefreshingSource>)
-  - [func \(s \*RefreshingSource\) ForceRefresh\(ctx context.Context\) \(\*Token, error\)](<#RefreshingSource.ForceRefresh>)
-  - [func \(s \*RefreshingSource\) Token\(ctx context.Context\) \(\*Token, error\)](<#RefreshingSource.Token>)
+  - [func (s \*RefreshingSource) ForceRefresh(ctx context.Context) (\*Token, error)](<#RefreshingSource.ForceRefresh>)
+  - [func (s \*RefreshingSource) Token(ctx context.Context) (\*Token, error)](<#RefreshingSource.Token>)
 - [type ServerMetadata](<#ServerMetadata>)
-  - [func FetchMetadata\(ctx context.Context, client \*http.Client, issuer, wellKnown string\) \(\*ServerMetadata, error\)](<#FetchMetadata>)
-  - [func \(m \*ServerMetadata\) Config\(clientID, clientSecret, redirectURL string, scopes ...string\) \*Config](<#ServerMetadata.Config>)
+  - [func FetchMetadata(ctx context.Context, client \*http.Client, issuer, wellKnown string) (\*ServerMetadata, error)](<#FetchMetadata>)
+  - [func (m \*ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) \*Config](<#ServerMetadata.Config>)
 - [type Token](<#Token>)
-  - [func \(t \*Token\) SetAuthHeader\(r \*http.Request\)](<#Token.SetAuthHeader>)
-  - [func \(t \*Token\) Type\(\) string](<#Token.Type>)
-  - [func \(t \*Token\) Valid\(\) bool](<#Token.Valid>)
+  - [func (t \*Token) SetAuthHeader(r \*http.Request)](<#Token.SetAuthHeader>)
+  - [func (t \*Token) Type() string](<#Token.Type>)
+  - [func (t \*Token) Valid() bool](<#Token.Valid>)
 - [type TokenSource](<#TokenSource>)
-  - [func StaticSource\(tok \*Token\) TokenSource](<#StaticSource>)
+  - [func StaticSource(tok \*Token) TokenSource](<#StaticSource>)
 - [type Transport](<#Transport>)
-  - [func \(t \*Transport\) RoundTrip\(req \*http.Request\) \(\*http.Response, error\)](<#Transport.RoundTrip>)
+  - [func (t \*Transport) RoundTrip(req \*http.Request) (\*http.Response, error)](<#Transport.RoundTrip>)
 
 
 <a name="GenerateState"></a>
@@ -88,7 +88,7 @@ GenerateState returns a random value for the "state" parameter.
 func GenerateVerifier() string
 ```
 
-GenerateVerifier returns a new PKCE code verifier: 32 random bytes, base64url\-encoded \(43 characters\).
+GenerateVerifier returns a new PKCE code verifier: 32 random bytes, base64url\-encoded (43 characters).
 
 <a name="NewClient"></a>
 ## func NewClient
@@ -106,7 +106,7 @@ NewClient returns an HTTP client that adds tokens from src. The transport comes 
 func ParseRedirect(u *url.URL, state, issuer string) (string, error)
 ```
 
-ParseRedirect checks an authorization redirect \(the request to the redirect URI\) and returns the code. It checks state, reports an error response as \*Error, and, when issuer is not empty, checks the RFC 9207 "iss" parameter against it \(a mix\-up attack defence\).
+ParseRedirect checks an authorization redirect (the request to the redirect URI) and returns the code. It checks state, reports an error response as \*Error, and, when issuer is not empty, checks the RFC 9207 "iss" parameter against it (a mix\-up attack defence).
 
 <a name="S256Challenge"></a>
 ## func S256Challenge
@@ -205,13 +205,13 @@ type Config struct {
 ```
 
 <a name="Config.AuthCodeURL"></a>
-### func \(\*Config\) AuthCodeURL
+### func (\*Config) AuthCodeURL
 
 ```go
 func (c *Config) AuthCodeURL(state string, opts ...AuthCodeOption) string
 ```
 
-AuthCodeURL returns the URL to send the user to. state protects against CSRF and must be checked when the redirect comes back; pass S256ChallengeOption for PKCE \(which every client should use\).
+AuthCodeURL returns the URL to send the user to. state protects against CSRF and must be checked when the redirect comes back; pass S256ChallengeOption for PKCE (which every client should use).
 
 <details><summary>Example</summary>
 <p>
@@ -263,16 +263,16 @@ func main() {
 </details>
 
 <a name="Config.AuthorizeLoopback"></a>
-### func \(\*Config\) AuthorizeLoopback
+### func (\*Config) AuthorizeLoopback
 
 ```go
 func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opts ...AuthCodeOption) (*Token, error)
 ```
 
-AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener, builds an authorization URL with state and PKCE, calls open with it \(open the system browser there\), waits for the redirect and exchanges the code. The Config's RedirectURL is ignored; a copy with the loopback URL is used.
+AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener, builds an authorization URL with state and PKCE, calls open with it (open the system browser there), waits for the redirect and exchanges the code. The Config's RedirectURL is ignored; a copy with the loopback URL is used.
 
 <a name="Config.Client"></a>
-### func \(\*Config\) Client
+### func (\*Config) Client
 
 ```go
 func (c *Config) Client(ctx context.Context, tok *Token) *http.Client
@@ -281,16 +281,16 @@ func (c *Config) Client(ctx context.Context, tok *Token) *http.Client
 Client returns an HTTP client that authenticates with tok and refreshes it when it expires. The client uses c.HTTPClient's transport, if any.
 
 <a name="Config.ClientCredentials"></a>
-### func \(\*Config\) ClientCredentials
+### func (\*Config) ClientCredentials
 
 ```go
 func (c *Config) ClientCredentials(ctx context.Context, opts ...AuthCodeOption) (*Token, error)
 ```
 
-ClientCredentials gets a token for the client itself \(RFC 6749 section 4.4\), using c.Scopes.
+ClientCredentials gets a token for the client itself (RFC 6749 section 4.4), using c.Scopes.
 
 <a name="Config.ClientCredentialsSource"></a>
-### func \(\*Config\) ClientCredentialsSource
+### func (\*Config) ClientCredentialsSource
 
 ```go
 func (c *Config) ClientCredentialsSource() TokenSource
@@ -299,16 +299,16 @@ func (c *Config) ClientCredentialsSource() TokenSource
 ClientCredentialsSource returns a TokenSource that fetches a new client credentials token whenever the current one expires.
 
 <a name="Config.DeviceAccessToken"></a>
-### func \(\*Config\) DeviceAccessToken
+### func (\*Config) DeviceAccessToken
 
 ```go
 func (c *Config) DeviceAccessToken(ctx context.Context, da *DeviceAuth, opts ...AuthCodeOption) (*Token, error)
 ```
 
-DeviceAccessToken polls the token endpoint until the user approves or denies the request, the code expires or ctx ends. It follows the server's interval and backs off on slow\_down \(RFC 8628 section 3.5\).
+DeviceAccessToken polls the token endpoint until the user approves or denies the request, the code expires or ctx ends. It follows the server's interval and backs off on slow\_down (RFC 8628 section 3.5).
 
 <a name="Config.DeviceAuth"></a>
-### func \(\*Config\) DeviceAuth
+### func (\*Config) DeviceAuth
 
 ```go
 func (c *Config) DeviceAuth(ctx context.Context, opts ...AuthCodeOption) (*DeviceAuth, error)
@@ -359,7 +359,7 @@ func main() {
 </details>
 
 <a name="Config.Exchange"></a>
-### func \(\*Config\) Exchange
+### func (\*Config) Exchange
 
 ```go
 func (c *Config) Exchange(ctx context.Context, code string, opts ...AuthCodeOption) (*Token, error)
@@ -368,16 +368,16 @@ func (c *Config) Exchange(ctx context.Context, code string, opts ...AuthCodeOpti
 Exchange trades an authorization code for a token. Pass VerifierOption with the PKCE verifier used for the authorization URL.
 
 <a name="Config.Introspect"></a>
-### func \(\*Config\) Introspect
+### func (\*Config) Introspect
 
 ```go
 func (c *Config) Introspect(ctx context.Context, token, hint string) (*Introspection, error)
 ```
 
-Introspect asks the server about a token \(RFC 7662\).
+Introspect asks the server about a token (RFC 7662).
 
 <a name="Config.PasswordCredentials"></a>
-### func \(\*Config\) PasswordCredentials
+### func (\*Config) PasswordCredentials
 
 ```go
 func (c *Config) PasswordCredentials(ctx context.Context, username, password string) (*Token, error)
@@ -386,7 +386,7 @@ func (c *Config) PasswordCredentials(ctx context.Context, username, password str
 PasswordCredentials uses the resource owner password grant. It is deprecated by OAuth 2.1 and only here for legacy servers.
 
 <a name="Config.Refresh"></a>
-### func \(\*Config\) Refresh
+### func (\*Config) Refresh
 
 ```go
 func (c *Config) Refresh(ctx context.Context, refreshToken string, opts ...AuthCodeOption) (*Token, error)
@@ -395,16 +395,16 @@ func (c *Config) Refresh(ctx context.Context, refreshToken string, opts ...AuthC
 Refresh uses a refresh token to get a new token. When the server does not send a new refresh token, the old one is kept in the result.
 
 <a name="Config.Revoke"></a>
-### func \(\*Config\) Revoke
+### func (\*Config) Revoke
 
 ```go
 func (c *Config) Revoke(ctx context.Context, token, hint string) error
 ```
 
-Revoke revokes a token \(RFC 7009\). hint is "access\_token", "refresh\_token" or "".
+Revoke revokes a token (RFC 7009). hint is "access\_token", "refresh\_token" or "".
 
 <a name="Config.TokenSource"></a>
-### func \(\*Config\) TokenSource
+### func (\*Config) TokenSource
 
 ```go
 func (c *Config) TokenSource(tok *Token) *RefreshingSource
@@ -415,7 +415,7 @@ TokenSource returns a refreshing source starting with tok.
 <a name="DeviceAuth"></a>
 ## type DeviceAuth
 
-DeviceAuth is a device authorization response \(RFC 8628 section 3.2\). Show the user VerificationURI and UserCode \(or VerificationURIComplete, for example as a QR code\), then call DeviceAccessToken.
+DeviceAuth is a device authorization response (RFC 8628 section 3.2). Show the user VerificationURI and UserCode (or VerificationURIComplete, for example as a QR code), then call DeviceAccessToken.
 
 ```go
 type DeviceAuth struct {
@@ -431,7 +431,7 @@ type DeviceAuth struct {
 <a name="Error"></a>
 ## type Error
 
-Error is an error response from an OAuth endpoint \(RFC 6749 section 5.2\).
+Error is an error response from an OAuth endpoint (RFC 6749 section 5.2).
 
 ```go
 type Error struct {
@@ -444,7 +444,7 @@ type Error struct {
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -504,7 +504,7 @@ func NewLoopback(state, issuer string) (*Loopback, error)
 NewLoopback listens on 127.0.0.1 on a free port. state is the value the authorization request carries; issuer, if not empty, is checked against the RFC 9207 "iss" response parameter.
 
 <a name="Loopback.Close"></a>
-### func \(\*Loopback\) Close
+### func (\*Loopback) Close
 
 ```go
 func (l *Loopback) Close() error
@@ -513,7 +513,7 @@ func (l *Loopback) Close() error
 Close stops the listener.
 
 <a name="Loopback.Wait"></a>
-### func \(\*Loopback\) Wait
+### func (\*Loopback) Wait
 
 ```go
 func (l *Loopback) Wait(ctx context.Context) (string, error)
@@ -537,16 +537,16 @@ type RefreshingSource struct {
 ```
 
 <a name="RefreshingSource.ForceRefresh"></a>
-### func \(\*RefreshingSource\) ForceRefresh
+### func (\*RefreshingSource) ForceRefresh
 
 ```go
 func (s *RefreshingSource) ForceRefresh(ctx context.Context) (*Token, error)
 ```
 
-ForceRefresh refreshes the token even if it looks valid \(for example after the resource server rejected it\).
+ForceRefresh refreshes the token even if it looks valid (for example after the resource server rejected it).
 
 <a name="RefreshingSource.Token"></a>
-### func \(\*RefreshingSource\) Token
+### func (\*RefreshingSource) Token
 
 ```go
 func (s *RefreshingSource) Token(ctx context.Context) (*Token, error)
@@ -557,7 +557,7 @@ Token returns a valid token, refreshing it first if it has expired.
 <a name="ServerMetadata"></a>
 ## type ServerMetadata
 
-ServerMetadata is OAuth 2.0 authorization server metadata \(RFC 8414\). OpenID Connect discovery documents use the same members.
+ServerMetadata is OAuth 2.0 authorization server metadata (RFC 8414). OpenID Connect discovery documents use the same members.
 
 ```go
 type ServerMetadata struct {
@@ -589,12 +589,12 @@ type ServerMetadata struct {
 func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown string) (*ServerMetadata, error)
 ```
 
-FetchMetadata fetches and checks a metadata document. wellKnown is the suffix, "oauth\-authorization\-server" \(RFC 8414\) or "openid\-configuration" \(OpenID Connect Discovery\). The document's issuer must equal issuer.
+FetchMetadata fetches and checks a metadata document. wellKnown is the suffix, "oauth\-authorization\-server" (RFC 8414) or "openid\-configuration" (OpenID Connect Discovery). The document's issuer must equal issuer.
 
 RFC 8414 inserts the well\-known path before the issuer's path; OpenID Connect appends it. For an issuer with a path, both are tried.
 
 <a name="ServerMetadata.Config"></a>
-### func \(\*ServerMetadata\) Config
+### func (\*ServerMetadata) Config
 
 ```go
 func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) *Config
@@ -625,7 +625,7 @@ type Token struct {
 ```
 
 <a name="Token.SetAuthHeader"></a>
-### func \(\*Token\) SetAuthHeader
+### func (\*Token) SetAuthHeader
 
 ```go
 func (t *Token) SetAuthHeader(r *http.Request)
@@ -634,7 +634,7 @@ func (t *Token) SetAuthHeader(r *http.Request)
 SetAuthHeader sets the Authorization header on r.
 
 <a name="Token.Type"></a>
-### func \(\*Token\) Type
+### func (\*Token) Type
 
 ```go
 func (t *Token) Type() string
@@ -643,13 +643,13 @@ func (t *Token) Type() string
 Type returns the token type for the Authorization header, "Bearer" by default, with the canonical case for "bearer", "mac" and "dpop".
 
 <a name="Token.Valid"></a>
-### func \(\*Token\) Valid
+### func (\*Token) Valid
 
 ```go
 func (t *Token) Valid() bool
 ```
 
-Valid reports whether the token has an access token that has not expired \(with a small safety margin\).
+Valid reports whether the token has an access token that has not expired (with a small safety margin).
 
 <a name="TokenSource"></a>
 ## type TokenSource
@@ -676,7 +676,7 @@ StaticSource returns a TokenSource that always returns tok.
 
 Transport is an http.RoundTripper that adds the token from Source to each request. When a response is 401 with a Bearer "invalid\_token" challenge and Source is a \*RefreshingSource, the token is refreshed and a request without a body is retried once.
 
-When an http.Client follows a redirect, the token is added only if every hop so far, the new one included, has the same scheme, host and port as the request the caller made. A redirect to another host \(a subdomain included\), another port, or from https to http is sent without the token, and so is every later hop of that chain, even one back to the first host. This is stricter than net/http's rule for an Authorization header the caller set, which also allows subdomains. The chain is read from Request.Response, which http.Client sets on redirected requests.
+When an http.Client follows a redirect, the token is added only if every hop so far, the new one included, has the same scheme, host and port as the request the caller made. A redirect to another host (a subdomain included), another port, or from https to http is sent without the token, and so is every later hop of that chain, even one back to the first host. This is stricter than net/http's rule for an Authorization header the caller set, which also allows subdomains. The chain is read from Request.Response, which http.Client sets on redirected requests.
 
 ```go
 type Transport struct {
@@ -686,7 +686,7 @@ type Transport struct {
 ```
 
 <a name="Transport.RoundTrip"></a>
-### func \(\*Transport\) RoundTrip
+### func (\*Transport) RoundTrip
 
 ```go
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)

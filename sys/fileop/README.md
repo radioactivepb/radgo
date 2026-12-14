@@ -19,21 +19,21 @@ err := fileop.Copy(ctx, []string{"/home/me/a.txt", "/home/me/Photos"}, "/mnt/bac
 })
 ```
 
-Copy and Move take several sources and one destination folder; each source keeps its base name there. Before any work they count the files and bytes so progress has a total. When a destination already exists Options.OnConflict picks a Resolution: Replace \(overwrite a file, merge into a folder\), KeepBoth \(write "name \(2\).ext"\), Skip or Cancel. Copying or moving into the source's own folder makes a duplicate named like KeepBoth \(Copy\) or does nothing \(Move\), as Dolphin and Nautilus do.
+Copy and Move take several sources and one destination folder; each source keeps its base name there. Before any work they count the files and bytes so progress has a total. When a destination already exists Options.OnConflict picks a Resolution: Replace (overwrite a file, merge into a folder), KeepBoth (write "name (2).ext"), Skip or Cancel. Copying or moving into the source's own folder makes a duplicate named like KeepBoth (Copy) or does nothing (Move), as Dolphin and Nautilus do.
 
 Move renames when it can. When the rename fails because source and destination are on different file systems it copies and then removes the source. Merging a folder into an existing one renames entry by entry, copying only what has to cross file systems.
 
-What Copy copies: regular files with their permission bits \(made writable for the owner\) and modification time, where the destination file system allows setting them, and folders \(made readable, writable and searchable for the owner; their modification time is not kept\). Symbolic links to files are followed and the target's content is copied; symbolic links to folders and dangling links are skipped, so link loops cannot make a copy endless. Sockets, devices, named pipes and Windows junctions or other reparse points are skipped. Ownership, extended attributes, ACLs and sparse regions are not copied, nor Windows alternate data streams; so a copy loses the "downloaded from the internet" mark \(Mark of the Web, the Zone.Identifier stream on Windows, the quarantine attribute on macOS\) and the warning the system shows before opening such a file. When Move has to copy, it recreates symbolic links as links instead, and refuses \(ErrNotMovable\) a source holding a socket, named pipe, device or reparse point, so removing the source never loses anything.
+What Copy copies: regular files with their permission bits (made writable for the owner) and modification time, where the destination file system allows setting them, and folders (made readable, writable and searchable for the owner; their modification time is not kept). Symbolic links to files are followed and the target's content is copied; symbolic links to folders and dangling links are skipped, so link loops cannot make a copy endless. Sockets, devices, named pipes and Windows junctions or other reparse points are skipped. Ownership, extended attributes, ACLs and sparse regions are not copied, nor Windows alternate data streams; so a copy loses the "downloaded from the internet" mark (Mark of the Web, the Zone.Identifier stream on Windows, the quarantine attribute on macOS) and the warning the system shows before opening such a file. When Move has to copy, it recreates symbolic links as links instead, and refuses (ErrNotMovable) a source holding a socket, named pipe, device or reparse point, so removing the source never loses anything.
 
 How data is kept safe:
 
 - Each file is written to a temporary file in the destination folder and renamed into place, so replacing a file keeps the old one until the new one is complete, and a link at the destination is replaced, never written through.
-- Replacing an item of another type \(a file with a folder, or a link\) first moves the old item into a hidden folder next to it; it is removed once the new item is complete and put back if the operation fails or is cancelled.
-- Merging never writes through a link inside the destination: a folder or file meeting such a link is written next to it as with KeepBoth, and a link meeting it replaces it \(see Replace\).
-- A destination that is the source itself \(through a linked folder or a hard link\) is treated as the source's own folder. ErrIntoItself is checked on paths and then by file identity over the whole source tree, so a destination reached through a bind mount, a macOS firmlink, another letter case or a Windows subst drive is refused too.
-- When Move has to copy, it syncs each copied file and \(except on Windows\) each destination folder it wrote to disk, and removes the sources only after the whole top\-level source is in place. A source file changed since it was copied is kept \(ErrSourceChanged\), and so is a folder that gained new entries.
+- Replacing an item of another type (a file with a folder, or a link) first moves the old item into a hidden folder next to it; it is removed once the new item is complete and put back if the operation fails or is cancelled.
+- Merging never writes through a link inside the destination: a folder or file meeting such a link is written next to it as with KeepBoth, and a link meeting it replaces it (see Replace).
+- A destination that is the source itself (through a linked folder or a hard link) is treated as the source's own folder. ErrIntoItself is checked on paths and then by file identity over the whole source tree, so a destination reached through a bind mount, a macOS firmlink, another letter case or a Windows subst drive is refused too.
+- When Move has to copy, it syncs each copied file and (except on Windows) each destination folder it wrote to disk, and removes the sources only after the whole top\-level source is in place. A source file changed since it was copied is kept (ErrSourceChanged), and so is a folder that gained new entries.
 
-Cancelling the context stops the operation between chunks \(at most Options.BufferSize bytes\) or between entries of a folder being counted or checked, and removes the partly written file. Files already finished stay where they are \(a folder copied part\-way stays too, so a retry meets it as a conflict\); a Move that is cancelled leaves each source either moved or still in place, never both missing. A panic or runtime.Goexit in a callback is treated like a failure: the partly written file is removed and a replaced item is put back.
+Cancelling the context stops the operation between chunks (at most Options.BufferSize bytes) or between entries of a folder being counted or checked, and removes the partly written file. Files already finished stay where they are (a folder copied part\-way stays too, so a retry meets it as a conflict); a Move that is cancelled leaves each source either moved or still in place, never both missing. A panic or runtime.Goexit in a callback is treated like a failure: the partly written file is removed and a replaced item is put back.
 
 Temporary names: files are written as ".fileop\-N" and items being replaced are kept in a ".fileop\-old\-N" folder, both next to the destination. Only a killed process, a power cut, or a restore that fails after a panic in a callback leaves them behind; a ".fileop\-old\-N/old" then holds the user's old item.
 
@@ -41,7 +41,7 @@ Known limits: the standard library has no rename that refuses to replace, so a d
 
 ### Status
 
-Experimental: tested on Linux only \(cross\-device moves are simulated there\). The cross\-device fallback on Windows \(ERROR\_NOT\_SAME\_DEVICE\) and macOS, Windows rename rules \(read\-only or open files, junctions\) and real removable or network file systems have not been checked on a real system. A cross\-device Move drops what a copy does not carry \(ownership, extended attributes, ACLs, Windows alternate data streams including the Mark of the Web; on macOS also Finder tags, quarantine flags and resource forks\) before it removes the source.
+Experimental: tested on Linux only (cross\-device moves are simulated there). The cross\-device fallback on Windows (ERROR\_NOT\_SAME\_DEVICE) and macOS, Windows rename rules (read\-only or open files, junctions) and real removable or network file systems have not been checked on a real system. A cross\-device Move drops what a copy does not carry (ownership, extended attributes, ACLs, Windows alternate data streams including the Mark of the Web; on macOS also Finder tags, quarantine flags and resource forks) before it removes the source.
 
 <details><summary>Example</summary>
 <p>
@@ -98,10 +98,10 @@ hello
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Copy\(ctx context.Context, srcs \[\]string, destDir string, opt \*Options\) error](<#Copy>)
-- [func Move\(ctx context.Context, srcs \[\]string, destDir string, opt \*Options\) error](<#Move>)
-- [func Remove\(ctx context.Context, paths \[\]string, opt \*Options\) error](<#Remove>)
-- [func UniqueName\(p string\) string](<#UniqueName>)
+- [func Copy(ctx context.Context, srcs []string, destDir string, opt \*Options) error](<#Copy>)
+- [func Move(ctx context.Context, srcs []string, destDir string, opt \*Options) error](<#Move>)
+- [func Remove(ctx context.Context, paths []string, opt \*Options) error](<#Remove>)
+- [func UniqueName(p string) string](<#UniqueName>)
 - [type Options](<#Options>)
 - [type Progress](<#Progress>)
 - [type Resolution](<#Resolution>)
@@ -123,7 +123,7 @@ const DefaultBufferSize = 1 << 20
 var ErrIntoItself = errors.New("fileop: cannot copy or move a folder into itself")
 ```
 
-<a name="ErrLinkToReplaced"></a>ErrLinkToReplaced is returned by Move when Replace would put a symbolic link in place of an item its chain of links leads to \(the item itself, a link on the way, or something inside it\), which would leave a link to itself and lose the item or the old link's target. Nothing is changed for that source.
+<a name="ErrLinkToReplaced"></a>ErrLinkToReplaced is returned by Move when Replace would put a symbolic link in place of an item its chain of links leads to (the item itself, a link on the way, or something inside it), which would leave a link to itself and lose the item or the old link's target. Nothing is changed for that source.
 
 ```go
 var ErrLinkToReplaced = errors.New("fileop: cannot replace an item with a link to it")
@@ -148,7 +148,7 @@ var ErrSourceChanged = errors.New("fileop: source changed while it was moved")
 func Copy(ctx context.Context, srcs []string, destDir string, opt *Options) error
 ```
 
-Copy copies each source \(a file or a folder tree\) into the folder destDir, which must exist. It returns ErrIntoItself \(wrapped, naming the source\) when destDir is inside a source folder, an error wrapping ctx.Err\(\) when ctx is cancelled, an error wrapping context.Canceled when OnConflict returns Cancel, and otherwise the first file system error, as an \*fs.PathError or \*os.LinkError. Callbacks run on the calling goroutine.
+Copy copies each source (a file or a folder tree) into the folder destDir, which must exist. It returns ErrIntoItself (wrapped, naming the source) when destDir is inside a source folder, an error wrapping ctx.Err() when ctx is cancelled, an error wrapping context.Canceled when OnConflict returns Cancel, and otherwise the first file system error, as an \*fs.PathError or \*os.LinkError. Callbacks run on the calling goroutine.
 
 <a name="Move"></a>
 ## func Move
@@ -157,7 +157,7 @@ Copy copies each source \(a file or a folder tree\) into the folder destDir, whi
 func Move(ctx context.Context, srcs []string, destDir string, opt *Options) error
 ```
 
-Move moves each source into the folder destDir, which must exist. It renames where it can and otherwise copies and then removes the source. A source inside an earlier source \(or named twice\) is moved with that source and not again. Errors and callbacks are as for Copy; in addition it returns an error wrapping ErrNotMovable or ErrSourceChanged as described in the package doc.
+Move moves each source into the folder destDir, which must exist. It renames where it can and otherwise copies and then removes the source. A source inside an earlier source (or named twice) is moved with that source and not again. Errors and callbacks are as for Copy; in addition it returns an error wrapping ErrNotMovable or ErrSourceChanged as described in the package doc.
 
 <details><summary>Example</summary>
 <p>
@@ -211,7 +211,7 @@ func main() {
 func Remove(ctx context.Context, paths []string, opt *Options) error
 ```
 
-Remove removes each path and everything under it, like os.RemoveAll. A path that does not exist is not an error. OnProgress counts paths: it is called before each one and once at the end; OnConflict and BufferSize are not used. It stops between paths when ctx is cancelled, returning an error wrapping ctx.Err\(\).
+Remove removes each path and everything under it, like os.RemoveAll. A path that does not exist is not an error. OnProgress counts paths: it is called before each one and once at the end; OnConflict and BufferSize are not used. It stops between paths when ctx is cancelled, returning an error wrapping ctx.Err().
 
 <a name="UniqueName"></a>
 ## func UniqueName
@@ -220,7 +220,7 @@ Remove removes each path and everything under it, like os.RemoveAll. A path that
 func UniqueName(p string) string
 ```
 
-UniqueName returns a path next to p that does not exist yet: "name \(2\).ext", "name \(3\).ext", and so on. A name that already ends in " \(N\)" is continued \("a \(2\).txt" gives "a \(3\).txt"\) rather than nested. Folders and dot files \(".bashrc"\) get the number at the end. If p itself does not exist it is still numbered, starting at 2. The result can be taken by another process before it is used.
+UniqueName returns a path next to p that does not exist yet: "name (2).ext", "name (3).ext", and so on. A name that already ends in " (N)" is continued ("a (2).txt" gives "a (3).txt") rather than nested. Folders and dot files (".bashrc") get the number at the end. If p itself does not exist it is still numbered, starting at 2. The result can be taken by another process before it is used.
 
 <details><summary>Example</summary>
 <p>

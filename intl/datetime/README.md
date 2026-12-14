@@ -6,34 +6,34 @@
 import "git.radon.win/radon/radlib-go/intl/datetime"
 ```
 
-Package datetime formats dates and times for a locale as ECMA\-402 Intl.DateTimeFormat does in V8 \(Node, Chrome\): the same option model, ICU's DateTimePatternGenerator skeleton matching, and ICU's SimpleDateFormat field formatting and time zone names, over CLDR 48.2 Gregorian calendar and time zone data.
+Package datetime formats dates and times for a locale as ECMA\-402 Intl.DateTimeFormat does in V8 (Node, Chrome): the same option model, ICU's DateTimePatternGenerator skeleton matching, and ICU's SimpleDateFormat field formatting and time zone names, over CLDR 48.2 Gregorian calendar and time zone data.
 
-Only the Gregorian calendar \(proleptic, as in ECMAScript\) is implemented: locales whose default calendar is another one \(th, fa, ar\-SA\) and \-u\-ca\-/Calendar requests for other calendars format in Gregorian, and Resolved reports "gregory".
+Only the Gregorian calendar (proleptic, as in ECMAScript) is implemented: locales whose default calendar is another one (th, fa, ar\-SA) and \-u\-ca\-/Calendar requests for other calendars format in Gregorian, and Resolved reports "gregory".
 
-Time zones come from the Go time package, so the system tzdata \(or an embedded time/tzdata\) must know the zone.
+Time zones come from the Go time package, so the system tzdata (or an embedded time/tzdata) must know the zone.
 
-A locale is available when ICU ships it, as V8 decides for Intl.DateTimeFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale \(en\-US in Node with no LANG set\): one CLDR does not know \("zz\-QQ", "und"\) or one ICU does not ship \("jbo", "la", even "gn", for which CLDR has month names\). A partial match \("fr\-QQ", or "az\-Arab" for "az"\) uses its language's data and keeps its own tag, and so its region's \(or its likely region's\) hour cycle: "az\-Arab\-IQ" gives h12 where Node, which reports "az", gives h23, and "en\-Shaw" gives h23 \(from GB\) where Node, which reports "en", gives h12.
+A locale is available when ICU ships it, as V8 decides for Intl.DateTimeFormat. Any other locale formats as "en\-US" and drops its \-u\- keywords, as Intl does when it falls back to its default locale (en\-US in Node with no LANG set): one CLDR does not know ("zz\-QQ", "und") or one ICU does not ship ("jbo", "la", even "gn", for which CLDR has month names). A partial match ("fr\-QQ", or "az\-Arab" for "az") uses its language's data and keeps its own tag, and so its region's (or its likely region's) hour cycle: "az\-Arab\-IQ" gives h12 where Node, which reports "az", gives h23, and "en\-Shaw" gives h23 (from GB) where Node, which reports "en", gives h12.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Variables](<#variables>)
-- [func Bool\(b bool\) \*bool](<#Bool>)
+- [func Bool(b bool) \*bool](<#Bool>)
 - [type Formatter](<#Formatter>)
-  - [func New\(tag string, o Options\) \(\*Formatter, error\)](<#New>)
-  - [func \(f \*Formatter\) Format\(t time.Time\) string](<#Formatter.Format>)
-  - [func \(f \*Formatter\) FormatMillis\(ms float64\) \(string, error\)](<#Formatter.FormatMillis>)
-  - [func \(f \*Formatter\) FormatMillisToParts\(ms float64\) \(\[\]Part, error\)](<#Formatter.FormatMillisToParts>)
-  - [func \(f \*Formatter\) FormatRange\(x, y time.Time\) string](<#Formatter.FormatRange>)
-  - [func \(f \*Formatter\) FormatRangeMillis\(x, y float64\) \(string, error\)](<#Formatter.FormatRangeMillis>)
-  - [func \(f \*Formatter\) FormatRangeMillisToParts\(x, y float64\) \(\[\]RangePart, error\)](<#Formatter.FormatRangeMillisToParts>)
-  - [func \(f \*Formatter\) FormatRangeToParts\(x, y time.Time\) \[\]RangePart](<#Formatter.FormatRangeToParts>)
-  - [func \(f \*Formatter\) FormatToParts\(t time.Time\) \[\]Part](<#Formatter.FormatToParts>)
-  - [func \(f \*Formatter\) Pattern\(\) string](<#Formatter.Pattern>)
-  - [func \(f \*Formatter\) Resolved\(\) Resolved](<#Formatter.Resolved>)
+  - [func New(tag string, o Options) (\*Formatter, error)](<#New>)
+  - [func (f \*Formatter) Format(t time.Time) string](<#Formatter.Format>)
+  - [func (f \*Formatter) FormatMillis(ms float64) (string, error)](<#Formatter.FormatMillis>)
+  - [func (f \*Formatter) FormatMillisToParts(ms float64) ([]Part, error)](<#Formatter.FormatMillisToParts>)
+  - [func (f \*Formatter) FormatRange(x, y time.Time) string](<#Formatter.FormatRange>)
+  - [func (f \*Formatter) FormatRangeMillis(x, y float64) (string, error)](<#Formatter.FormatRangeMillis>)
+  - [func (f \*Formatter) FormatRangeMillisToParts(x, y float64) ([]RangePart, error)](<#Formatter.FormatRangeMillisToParts>)
+  - [func (f \*Formatter) FormatRangeToParts(x, y time.Time) []RangePart](<#Formatter.FormatRangeToParts>)
+  - [func (f \*Formatter) FormatToParts(t time.Time) []Part](<#Formatter.FormatToParts>)
+  - [func (f \*Formatter) Pattern() string](<#Formatter.Pattern>)
+  - [func (f \*Formatter) Resolved() Resolved](<#Formatter.Resolved>)
 - [type Options](<#Options>)
 - [type Part](<#Part>)
 - [type RangePart](<#RangePart>)
@@ -90,7 +90,7 @@ func New(tag string, o Options) (*Formatter, error)
 New returns a Formatter for a BCP 47 locale tag.
 
 <a name="Formatter.Format"></a>
-### func \(\*Formatter\) Format
+### func (\*Formatter) Format
 
 ```go
 func (f *Formatter) Format(t time.Time) string
@@ -99,16 +99,16 @@ func (f *Formatter) Format(t time.Time) string
 Format formats t in the Formatter's time zone.
 
 <a name="Formatter.FormatMillis"></a>
-### func \(\*Formatter\) FormatMillis
+### func (\*Formatter) FormatMillis
 
 ```go
 func (f *Formatter) FormatMillis(ms float64) (string, error)
 ```
 
-FormatMillis formats an ECMAScript time value \(milliseconds since the epoch\). It fails for NaN, infinities and values beyond ±8.64e15.
+FormatMillis formats an ECMAScript time value (milliseconds since the epoch). It fails for NaN, infinities and values beyond ±8.64e15.
 
 <a name="Formatter.FormatMillisToParts"></a>
-### func \(\*Formatter\) FormatMillisToParts
+### func (\*Formatter) FormatMillisToParts
 
 ```go
 func (f *Formatter) FormatMillisToParts(ms float64) ([]Part, error)
@@ -117,7 +117,7 @@ func (f *Formatter) FormatMillisToParts(ms float64) ([]Part, error)
 FormatMillisToParts is FormatMillis returning parts.
 
 <a name="Formatter.FormatRange"></a>
-### func \(\*Formatter\) FormatRange
+### func (\*Formatter) FormatRange
 
 ```go
 func (f *Formatter) FormatRange(x, y time.Time) string
@@ -158,7 +158,7 @@ func main() {
 </details>
 
 <a name="Formatter.FormatRangeMillis"></a>
-### func \(\*Formatter\) FormatRangeMillis
+### func (\*Formatter) FormatRangeMillis
 
 ```go
 func (f *Formatter) FormatRangeMillis(x, y float64) (string, error)
@@ -167,7 +167,7 @@ func (f *Formatter) FormatRangeMillis(x, y float64) (string, error)
 FormatRangeMillis is FormatRange for ECMAScript time values. It fails for NaN, infinities and values beyond ±8.64e15.
 
 <a name="Formatter.FormatRangeMillisToParts"></a>
-### func \(\*Formatter\) FormatRangeMillisToParts
+### func (\*Formatter) FormatRangeMillisToParts
 
 ```go
 func (f *Formatter) FormatRangeMillisToParts(x, y float64) ([]RangePart, error)
@@ -176,7 +176,7 @@ func (f *Formatter) FormatRangeMillisToParts(x, y float64) ([]RangePart, error)
 FormatRangeMillisToParts is FormatRangeMillis returning parts.
 
 <a name="Formatter.FormatRangeToParts"></a>
-### func \(\*Formatter\) FormatRangeToParts
+### func (\*Formatter) FormatRangeToParts
 
 ```go
 func (f *Formatter) FormatRangeToParts(x, y time.Time) []RangePart
@@ -223,7 +223,7 @@ day "12" endRange
 </details>
 
 <a name="Formatter.FormatToParts"></a>
-### func \(\*Formatter\) FormatToParts
+### func (\*Formatter) FormatToParts
 
 ```go
 func (f *Formatter) FormatToParts(t time.Time) []Part
@@ -232,7 +232,7 @@ func (f *Formatter) FormatToParts(t time.Time) []Part
 FormatToParts formats t into typed parts.
 
 <a name="Formatter.Pattern"></a>
-### func \(\*Formatter\) Pattern
+### func (\*Formatter) Pattern
 
 ```go
 func (f *Formatter) Pattern() string
@@ -241,7 +241,7 @@ func (f *Formatter) Pattern() string
 Pattern returns the LDML date pattern the Formatter uses.
 
 <a name="Formatter.Resolved"></a>
-### func \(\*Formatter\) Resolved
+### func (\*Formatter) Resolved
 
 ```go
 func (f *Formatter) Resolved() Resolved
@@ -314,7 +314,7 @@ type RangePart struct{ Type, Value, Source string }
 <a name="Resolved"></a>
 ## type Resolved
 
-Resolved reports the options in effect, as resolvedOptions\(\) does. Locale is "en\-US" for a locale that is not available \(see the package doc\).
+Resolved reports the options in effect, as resolvedOptions() does. Locale is "en\-US" for a locale that is not available (see the package doc).
 
 ```go
 type Resolved struct {

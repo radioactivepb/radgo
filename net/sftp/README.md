@@ -6,20 +6,20 @@
 import "git.radon.win/radon/radlib-go/net/sftp"
 ```
 
-Package sftp is an SFTP version 3 client \(draft\-ietf\-secsh\-filexfer\-02\), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel.
+Package sftp is an SFTP version 3 client (draft\-ietf\-secsh\-filexfer\-02), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel.
 
 ### Context variants
 
-Every blocking Client method has a Context variant \(StatContext, DownloadContext and so on\) whose ctx bounds the wait for the server's reply; the plain method uses context.Background\(\). When ctx ends first the method returns ctx.Err\(\) and the request is abandoned, not cancelled: the server may still carry it out, and its reply is dropped when it arrives. A write to the underlying stream that is blocked is not interrupted; close the stream \(or Client\) for that.
+Every blocking Client method has a Context variant (StatContext, DownloadContext and so on) whose ctx bounds the wait for the server's reply; the plain method uses context.Background(). When ctx ends first the method returns ctx.Err() and the request is abandoned, not cancelled: the server may still carry it out, and its reply is dropped when it arrives. A write to the underlying stream that is blocked is not interrupted; close the stream (or Client) for that.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-SFTP runs over an SSH session's "sftp" subsystem \(or any byte stream\).
+SFTP runs over an SSH session's "sftp" subsystem (or any byte stream).
 
 ```go
 package main
@@ -76,54 +76,54 @@ func main() {
 
 - [Constants](<#constants>)
 - [type Attrs](<#Attrs>)
-  - [func \(a \*Attrs\) IsDir\(\) bool](<#Attrs.IsDir>)
-  - [func \(a \*Attrs\) IsRegular\(\) bool](<#Attrs.IsRegular>)
+  - [func (a \*Attrs) IsDir() bool](<#Attrs.IsDir>)
+  - [func (a \*Attrs) IsRegular() bool](<#Attrs.IsRegular>)
 - [type Client](<#Client>)
-  - [func NewClient\(rw io.ReadWriteCloser\) \(\*Client, error\)](<#NewClient>)
-  - [func NewClientContext\(ctx context.Context, rw io.ReadWriteCloser\) \(\*Client, error\)](<#NewClientContext>)
-  - [func \(c \*Client\) Close\(\) error](<#Client.Close>)
-  - [func \(c \*Client\) CloseHandle\(h string\) error](<#Client.CloseHandle>)
-  - [func \(c \*Client\) CloseHandleContext\(ctx context.Context, h string\) error](<#Client.CloseHandleContext>)
-  - [func \(c \*Client\) Download\(h string, off uint64, limit int64, w io.Writer\) \(int64, error\)](<#Client.Download>)
-  - [func \(c \*Client\) DownloadContext\(ctx context.Context, h string, off uint64, limit int64, w io.Writer\) \(int64, error\)](<#Client.DownloadContext>)
-  - [func \(c \*Client\) Extended\(name string, body \[\]byte\) \(\[\]byte, error\)](<#Client.Extended>)
-  - [func \(c \*Client\) ExtendedContext\(ctx context.Context, name string, body \[\]byte\) \(\[\]byte, error\)](<#Client.ExtendedContext>)
-  - [func \(c \*Client\) Fstat\(h string\) \(\*Attrs, error\)](<#Client.Fstat>)
-  - [func \(c \*Client\) FstatContext\(ctx context.Context, h string\) \(\*Attrs, error\)](<#Client.FstatContext>)
-  - [func \(c \*Client\) Lstat\(p string\) \(\*Attrs, error\)](<#Client.Lstat>)
-  - [func \(c \*Client\) LstatContext\(ctx context.Context, p string\) \(\*Attrs, error\)](<#Client.LstatContext>)
-  - [func \(c \*Client\) Mkdir\(p string, perm uint32\) error](<#Client.Mkdir>)
-  - [func \(c \*Client\) MkdirContext\(ctx context.Context, p string, perm uint32\) error](<#Client.MkdirContext>)
-  - [func \(c \*Client\) Open\(p string, flags uint32, a \*Attrs\) \(string, error\)](<#Client.Open>)
-  - [func \(c \*Client\) OpenContext\(ctx context.Context, p string, flags uint32, a \*Attrs\) \(string, error\)](<#Client.OpenContext>)
-  - [func \(c \*Client\) OpenDir\(p string\) \(string, error\)](<#Client.OpenDir>)
-  - [func \(c \*Client\) OpenDirContext\(ctx context.Context, p string\) \(string, error\)](<#Client.OpenDirContext>)
-  - [func \(c \*Client\) ReadAt\(h string, off uint64, n uint32\) \(\[\]byte, error\)](<#Client.ReadAt>)
-  - [func \(c \*Client\) ReadAtContext\(ctx context.Context, h string, off uint64, n uint32\) \(\[\]byte, error\)](<#Client.ReadAtContext>)
-  - [func \(c \*Client\) ReadDir\(h string\) \(\[\]DirEntry, error\)](<#Client.ReadDir>)
-  - [func \(c \*Client\) ReadDirContext\(ctx context.Context, h string\) \(\[\]DirEntry, error\)](<#Client.ReadDirContext>)
-  - [func \(c \*Client\) ReadLink\(p string\) \(string, error\)](<#Client.ReadLink>)
-  - [func \(c \*Client\) ReadLinkContext\(ctx context.Context, p string\) \(string, error\)](<#Client.ReadLinkContext>)
-  - [func \(c \*Client\) RealPath\(p string\) \(string, error\)](<#Client.RealPath>)
-  - [func \(c \*Client\) RealPathContext\(ctx context.Context, p string\) \(string, error\)](<#Client.RealPathContext>)
-  - [func \(c \*Client\) Remove\(p string\) error](<#Client.Remove>)
-  - [func \(c \*Client\) RemoveContext\(ctx context.Context, p string\) error](<#Client.RemoveContext>)
-  - [func \(c \*Client\) Rename\(from, to string\) error](<#Client.Rename>)
-  - [func \(c \*Client\) RenameContext\(ctx context.Context, from, to string\) error](<#Client.RenameContext>)
-  - [func \(c \*Client\) Rmdir\(p string\) error](<#Client.Rmdir>)
-  - [func \(c \*Client\) RmdirContext\(ctx context.Context, p string\) error](<#Client.RmdirContext>)
-  - [func \(c \*Client\) SetStat\(p string, a \*Attrs\) error](<#Client.SetStat>)
-  - [func \(c \*Client\) SetStatContext\(ctx context.Context, p string, a \*Attrs\) error](<#Client.SetStatContext>)
-  - [func \(c \*Client\) Stat\(p string\) \(\*Attrs, error\)](<#Client.Stat>)
-  - [func \(c \*Client\) StatContext\(ctx context.Context, p string\) \(\*Attrs, error\)](<#Client.StatContext>)
-  - [func \(c \*Client\) Symlink\(target, link string\) error](<#Client.Symlink>)
-  - [func \(c \*Client\) SymlinkContext\(ctx context.Context, target, link string\) error](<#Client.SymlinkContext>)
-  - [func \(c \*Client\) Upload\(h string, off uint64, r io.Reader\) \(int64, error\)](<#Client.Upload>)
-  - [func \(c \*Client\) UploadContext\(ctx context.Context, h string, off uint64, r io.Reader\) \(int64, error\)](<#Client.UploadContext>)
+  - [func NewClient(rw io.ReadWriteCloser) (\*Client, error)](<#NewClient>)
+  - [func NewClientContext(ctx context.Context, rw io.ReadWriteCloser) (\*Client, error)](<#NewClientContext>)
+  - [func (c \*Client) Close() error](<#Client.Close>)
+  - [func (c \*Client) CloseHandle(h string) error](<#Client.CloseHandle>)
+  - [func (c \*Client) CloseHandleContext(ctx context.Context, h string) error](<#Client.CloseHandleContext>)
+  - [func (c \*Client) Download(h string, off uint64, limit int64, w io.Writer) (int64, error)](<#Client.Download>)
+  - [func (c \*Client) DownloadContext(ctx context.Context, h string, off uint64, limit int64, w io.Writer) (int64, error)](<#Client.DownloadContext>)
+  - [func (c \*Client) Extended(name string, body []byte) ([]byte, error)](<#Client.Extended>)
+  - [func (c \*Client) ExtendedContext(ctx context.Context, name string, body []byte) ([]byte, error)](<#Client.ExtendedContext>)
+  - [func (c \*Client) Fstat(h string) (\*Attrs, error)](<#Client.Fstat>)
+  - [func (c \*Client) FstatContext(ctx context.Context, h string) (\*Attrs, error)](<#Client.FstatContext>)
+  - [func (c \*Client) Lstat(p string) (\*Attrs, error)](<#Client.Lstat>)
+  - [func (c \*Client) LstatContext(ctx context.Context, p string) (\*Attrs, error)](<#Client.LstatContext>)
+  - [func (c \*Client) Mkdir(p string, perm uint32) error](<#Client.Mkdir>)
+  - [func (c \*Client) MkdirContext(ctx context.Context, p string, perm uint32) error](<#Client.MkdirContext>)
+  - [func (c \*Client) Open(p string, flags uint32, a \*Attrs) (string, error)](<#Client.Open>)
+  - [func (c \*Client) OpenContext(ctx context.Context, p string, flags uint32, a \*Attrs) (string, error)](<#Client.OpenContext>)
+  - [func (c \*Client) OpenDir(p string) (string, error)](<#Client.OpenDir>)
+  - [func (c \*Client) OpenDirContext(ctx context.Context, p string) (string, error)](<#Client.OpenDirContext>)
+  - [func (c \*Client) ReadAt(h string, off uint64, n uint32) ([]byte, error)](<#Client.ReadAt>)
+  - [func (c \*Client) ReadAtContext(ctx context.Context, h string, off uint64, n uint32) ([]byte, error)](<#Client.ReadAtContext>)
+  - [func (c \*Client) ReadDir(h string) ([]DirEntry, error)](<#Client.ReadDir>)
+  - [func (c \*Client) ReadDirContext(ctx context.Context, h string) ([]DirEntry, error)](<#Client.ReadDirContext>)
+  - [func (c \*Client) ReadLink(p string) (string, error)](<#Client.ReadLink>)
+  - [func (c \*Client) ReadLinkContext(ctx context.Context, p string) (string, error)](<#Client.ReadLinkContext>)
+  - [func (c \*Client) RealPath(p string) (string, error)](<#Client.RealPath>)
+  - [func (c \*Client) RealPathContext(ctx context.Context, p string) (string, error)](<#Client.RealPathContext>)
+  - [func (c \*Client) Remove(p string) error](<#Client.Remove>)
+  - [func (c \*Client) RemoveContext(ctx context.Context, p string) error](<#Client.RemoveContext>)
+  - [func (c \*Client) Rename(from, to string) error](<#Client.Rename>)
+  - [func (c \*Client) RenameContext(ctx context.Context, from, to string) error](<#Client.RenameContext>)
+  - [func (c \*Client) Rmdir(p string) error](<#Client.Rmdir>)
+  - [func (c \*Client) RmdirContext(ctx context.Context, p string) error](<#Client.RmdirContext>)
+  - [func (c \*Client) SetStat(p string, a \*Attrs) error](<#Client.SetStat>)
+  - [func (c \*Client) SetStatContext(ctx context.Context, p string, a \*Attrs) error](<#Client.SetStatContext>)
+  - [func (c \*Client) Stat(p string) (\*Attrs, error)](<#Client.Stat>)
+  - [func (c \*Client) StatContext(ctx context.Context, p string) (\*Attrs, error)](<#Client.StatContext>)
+  - [func (c \*Client) Symlink(target, link string) error](<#Client.Symlink>)
+  - [func (c \*Client) SymlinkContext(ctx context.Context, target, link string) error](<#Client.SymlinkContext>)
+  - [func (c \*Client) Upload(h string, off uint64, r io.Reader) (int64, error)](<#Client.Upload>)
+  - [func (c \*Client) UploadContext(ctx context.Context, h string, off uint64, r io.Reader) (int64, error)](<#Client.UploadContext>)
 - [type DirEntry](<#DirEntry>)
 - [type StatusError](<#StatusError>)
-  - [func \(e \*StatusError\) Error\(\) string](<#StatusError.Error>)
-  - [func \(e \*StatusError\) Is\(target error\) bool](<#StatusError.Is>)
+  - [func (e \*StatusError) Error() string](<#StatusError.Error>)
+  - [func (e \*StatusError) Is(target error) bool](<#StatusError.Is>)
 
 
 ## Constants
@@ -185,7 +185,7 @@ type Attrs struct {
 ```
 
 <a name="Attrs.IsDir"></a>
-### func \(\*Attrs\) IsDir
+### func (\*Attrs) IsDir
 
 ```go
 func (a *Attrs) IsDir() bool
@@ -194,7 +194,7 @@ func (a *Attrs) IsDir() bool
 IsDir reports whether the permissions say directory.
 
 <a name="Attrs.IsRegular"></a>
-### func \(\*Attrs\) IsRegular
+### func (\*Attrs) IsRegular
 
 ```go
 func (a *Attrs) IsRegular() bool
@@ -205,7 +205,7 @@ IsRegular reports whether the permissions say regular file.
 <a name="Client"></a>
 ## type Client
 
-Client is an SFTP session. Its methods may be called from several goroutines at once \(requests are pipelined\); Close fails every pending request. Version and Ext are set by NewClient and are read\-only.
+Client is an SFTP session. Its methods may be called from several goroutines at once (requests are pipelined); Close fails every pending request. Version and Ext are set by NewClient and are read\-only.
 
 ```go
 type Client struct {
@@ -231,10 +231,10 @@ NewClient performs the INIT/VERSION exchange.
 func NewClientContext(ctx context.Context, rw io.ReadWriteCloser) (*Client, error)
 ```
 
-NewClientContext is NewClient with a context that bounds the INIT/VERSION exchange. If ctx ends first, NewClientContext closes rw and returns ctx.Err\(\).
+NewClientContext is NewClient with a context that bounds the INIT/VERSION exchange. If ctx ends first, NewClientContext closes rw and returns ctx.Err().
 
 <a name="Client.Close"></a>
-### func \(\*Client\) Close
+### func (\*Client) Close
 
 ```go
 func (c *Client) Close() error
@@ -243,7 +243,7 @@ func (c *Client) Close() error
 Close ends the session.
 
 <a name="Client.CloseHandle"></a>
-### func \(\*Client\) CloseHandle
+### func (\*Client) CloseHandle
 
 ```go
 func (c *Client) CloseHandle(h string) error
@@ -252,7 +252,7 @@ func (c *Client) CloseHandle(h string) error
 CloseHandle closes a file or directory handle.
 
 <a name="Client.CloseHandleContext"></a>
-### func \(\*Client\) CloseHandleContext
+### func (\*Client) CloseHandleContext
 
 ```go
 func (c *Client) CloseHandleContext(ctx context.Context, h string) error
@@ -261,7 +261,7 @@ func (c *Client) CloseHandleContext(ctx context.Context, h string) error
 CloseHandleContext is CloseHandle with a context.
 
 <a name="Client.Download"></a>
-### func \(\*Client\) Download
+### func (\*Client) Download
 
 ```go
 func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64, error)
@@ -270,16 +270,16 @@ func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64
 Download copies the file behind h from offset off to w, keeping several reads in flight. limit \< 0 means to the end of the file. It returns the number of bytes written.
 
 <a name="Client.DownloadContext"></a>
-### func \(\*Client\) DownloadContext
+### func (\*Client) DownloadContext
 
 ```go
 func (c *Client) DownloadContext(ctx context.Context, h string, off uint64, limit int64, w io.Writer) (int64, error)
 ```
 
-DownloadContext is Download with a context. If ctx ends first it returns the bytes written so far and ctx.Err\(\); the replies to reads still in flight are dropped as they arrive.
+DownloadContext is Download with a context. If ctx ends first it returns the bytes written so far and ctx.Err(); the replies to reads still in flight are dropped as they arrive.
 
 <a name="Client.Extended"></a>
-### func \(\*Client\) Extended
+### func (\*Client) Extended
 
 ```go
 func (c *Client) Extended(name string, body []byte) ([]byte, error)
@@ -288,7 +288,7 @@ func (c *Client) Extended(name string, body []byte) ([]byte, error)
 Extended sends an extended request and returns the reply body.
 
 <a name="Client.ExtendedContext"></a>
-### func \(\*Client\) ExtendedContext
+### func (\*Client) ExtendedContext
 
 ```go
 func (c *Client) ExtendedContext(ctx context.Context, name string, body []byte) ([]byte, error)
@@ -297,7 +297,7 @@ func (c *Client) ExtendedContext(ctx context.Context, name string, body []byte) 
 ExtendedContext is Extended with a context.
 
 <a name="Client.Fstat"></a>
-### func \(\*Client\) Fstat
+### func (\*Client) Fstat
 
 ```go
 func (c *Client) Fstat(h string) (*Attrs, error)
@@ -306,7 +306,7 @@ func (c *Client) Fstat(h string) (*Attrs, error)
 Fstat stats an open handle.
 
 <a name="Client.FstatContext"></a>
-### func \(\*Client\) FstatContext
+### func (\*Client) FstatContext
 
 ```go
 func (c *Client) FstatContext(ctx context.Context, h string) (*Attrs, error)
@@ -315,7 +315,7 @@ func (c *Client) FstatContext(ctx context.Context, h string) (*Attrs, error)
 FstatContext is Fstat with a context.
 
 <a name="Client.Lstat"></a>
-### func \(\*Client\) Lstat
+### func (\*Client) Lstat
 
 ```go
 func (c *Client) Lstat(p string) (*Attrs, error)
@@ -324,7 +324,7 @@ func (c *Client) Lstat(p string) (*Attrs, error)
 Lstat does not follow symlinks.
 
 <a name="Client.LstatContext"></a>
-### func \(\*Client\) LstatContext
+### func (\*Client) LstatContext
 
 ```go
 func (c *Client) LstatContext(ctx context.Context, p string) (*Attrs, error)
@@ -333,7 +333,7 @@ func (c *Client) LstatContext(ctx context.Context, p string) (*Attrs, error)
 LstatContext is Lstat with a context.
 
 <a name="Client.Mkdir"></a>
-### func \(\*Client\) Mkdir
+### func (\*Client) Mkdir
 
 ```go
 func (c *Client) Mkdir(p string, perm uint32) error
@@ -342,7 +342,7 @@ func (c *Client) Mkdir(p string, perm uint32) error
 Mkdir creates a directory.
 
 <a name="Client.MkdirContext"></a>
-### func \(\*Client\) MkdirContext
+### func (\*Client) MkdirContext
 
 ```go
 func (c *Client) MkdirContext(ctx context.Context, p string, perm uint32) error
@@ -351,7 +351,7 @@ func (c *Client) MkdirContext(ctx context.Context, p string, perm uint32) error
 MkdirContext is Mkdir with a context.
 
 <a name="Client.Open"></a>
-### func \(\*Client\) Open
+### func (\*Client) Open
 
 ```go
 func (c *Client) Open(p string, flags uint32, a *Attrs) (string, error)
@@ -360,7 +360,7 @@ func (c *Client) Open(p string, flags uint32, a *Attrs) (string, error)
 Open opens a file and returns its handle.
 
 <a name="Client.OpenContext"></a>
-### func \(\*Client\) OpenContext
+### func (\*Client) OpenContext
 
 ```go
 func (c *Client) OpenContext(ctx context.Context, p string, flags uint32, a *Attrs) (string, error)
@@ -369,7 +369,7 @@ func (c *Client) OpenContext(ctx context.Context, p string, flags uint32, a *Att
 OpenContext is Open with a context. If ctx ends before the reply, a handle the server opens is not closed: the server holds it until the session ends.
 
 <a name="Client.OpenDir"></a>
-### func \(\*Client\) OpenDir
+### func (\*Client) OpenDir
 
 ```go
 func (c *Client) OpenDir(p string) (string, error)
@@ -378,7 +378,7 @@ func (c *Client) OpenDir(p string) (string, error)
 OpenDir opens a directory for ReadDir.
 
 <a name="Client.OpenDirContext"></a>
-### func \(\*Client\) OpenDirContext
+### func (\*Client) OpenDirContext
 
 ```go
 func (c *Client) OpenDirContext(ctx context.Context, p string) (string, error)
@@ -387,7 +387,7 @@ func (c *Client) OpenDirContext(ctx context.Context, p string) (string, error)
 OpenDirContext is OpenDir with a context; as with OpenContext, a handle opened after ctx ended is not closed.
 
 <a name="Client.ReadAt"></a>
-### func \(\*Client\) ReadAt
+### func (\*Client) ReadAt
 
 ```go
 func (c *Client) ReadAt(h string, off uint64, n uint32) ([]byte, error)
@@ -396,7 +396,7 @@ func (c *Client) ReadAt(h string, off uint64, n uint32) ([]byte, error)
 ReadAt reads up to n bytes at off; io.EOF at end of file.
 
 <a name="Client.ReadAtContext"></a>
-### func \(\*Client\) ReadAtContext
+### func (\*Client) ReadAtContext
 
 ```go
 func (c *Client) ReadAtContext(ctx context.Context, h string, off uint64, n uint32) ([]byte, error)
@@ -405,7 +405,7 @@ func (c *Client) ReadAtContext(ctx context.Context, h string, off uint64, n uint
 ReadAtContext is ReadAt with a context.
 
 <a name="Client.ReadDir"></a>
-### func \(\*Client\) ReadDir
+### func (\*Client) ReadDir
 
 ```go
 func (c *Client) ReadDir(h string) ([]DirEntry, error)
@@ -414,7 +414,7 @@ func (c *Client) ReadDir(h string) ([]DirEntry, error)
 ReadDir returns the next batch of entries, or io.EOF.
 
 <a name="Client.ReadDirContext"></a>
-### func \(\*Client\) ReadDirContext
+### func (\*Client) ReadDirContext
 
 ```go
 func (c *Client) ReadDirContext(ctx context.Context, h string) ([]DirEntry, error)
@@ -423,7 +423,7 @@ func (c *Client) ReadDirContext(ctx context.Context, h string) ([]DirEntry, erro
 ReadDirContext is ReadDir with a context.
 
 <a name="Client.ReadLink"></a>
-### func \(\*Client\) ReadLink
+### func (\*Client) ReadLink
 
 ```go
 func (c *Client) ReadLink(p string) (string, error)
@@ -432,7 +432,7 @@ func (c *Client) ReadLink(p string) (string, error)
 ReadLink reads a symlink.
 
 <a name="Client.ReadLinkContext"></a>
-### func \(\*Client\) ReadLinkContext
+### func (\*Client) ReadLinkContext
 
 ```go
 func (c *Client) ReadLinkContext(ctx context.Context, p string) (string, error)
@@ -441,16 +441,16 @@ func (c *Client) ReadLinkContext(ctx context.Context, p string) (string, error)
 ReadLinkContext is ReadLink with a context.
 
 <a name="Client.RealPath"></a>
-### func \(\*Client\) RealPath
+### func (\*Client) RealPath
 
 ```go
 func (c *Client) RealPath(p string) (string, error)
 ```
 
-RealPath canonicalises a path \("." is the home directory\).
+RealPath canonicalises a path ("." is the home directory).
 
 <a name="Client.RealPathContext"></a>
-### func \(\*Client\) RealPathContext
+### func (\*Client) RealPathContext
 
 ```go
 func (c *Client) RealPathContext(ctx context.Context, p string) (string, error)
@@ -459,7 +459,7 @@ func (c *Client) RealPathContext(ctx context.Context, p string) (string, error)
 RealPathContext is RealPath with a context.
 
 <a name="Client.Remove"></a>
-### func \(\*Client\) Remove
+### func (\*Client) Remove
 
 ```go
 func (c *Client) Remove(p string) error
@@ -468,7 +468,7 @@ func (c *Client) Remove(p string) error
 Remove deletes a file.
 
 <a name="Client.RemoveContext"></a>
-### func \(\*Client\) RemoveContext
+### func (\*Client) RemoveContext
 
 ```go
 func (c *Client) RemoveContext(ctx context.Context, p string) error
@@ -477,7 +477,7 @@ func (c *Client) RemoveContext(ctx context.Context, p string) error
 RemoveContext is Remove with a context.
 
 <a name="Client.Rename"></a>
-### func \(\*Client\) Rename
+### func (\*Client) Rename
 
 ```go
 func (c *Client) Rename(from, to string) error
@@ -486,7 +486,7 @@ func (c *Client) Rename(from, to string) error
 Rename renames a file.
 
 <a name="Client.RenameContext"></a>
-### func \(\*Client\) RenameContext
+### func (\*Client) RenameContext
 
 ```go
 func (c *Client) RenameContext(ctx context.Context, from, to string) error
@@ -495,7 +495,7 @@ func (c *Client) RenameContext(ctx context.Context, from, to string) error
 RenameContext is Rename with a context.
 
 <a name="Client.Rmdir"></a>
-### func \(\*Client\) Rmdir
+### func (\*Client) Rmdir
 
 ```go
 func (c *Client) Rmdir(p string) error
@@ -504,7 +504,7 @@ func (c *Client) Rmdir(p string) error
 Rmdir removes a directory.
 
 <a name="Client.RmdirContext"></a>
-### func \(\*Client\) RmdirContext
+### func (\*Client) RmdirContext
 
 ```go
 func (c *Client) RmdirContext(ctx context.Context, p string) error
@@ -513,7 +513,7 @@ func (c *Client) RmdirContext(ctx context.Context, p string) error
 RmdirContext is Rmdir with a context.
 
 <a name="Client.SetStat"></a>
-### func \(\*Client\) SetStat
+### func (\*Client) SetStat
 
 ```go
 func (c *Client) SetStat(p string, a *Attrs) error
@@ -522,7 +522,7 @@ func (c *Client) SetStat(p string, a *Attrs) error
 SetStat changes attributes.
 
 <a name="Client.SetStatContext"></a>
-### func \(\*Client\) SetStatContext
+### func (\*Client) SetStatContext
 
 ```go
 func (c *Client) SetStatContext(ctx context.Context, p string, a *Attrs) error
@@ -531,7 +531,7 @@ func (c *Client) SetStatContext(ctx context.Context, p string, a *Attrs) error
 SetStatContext is SetStat with a context.
 
 <a name="Client.Stat"></a>
-### func \(\*Client\) Stat
+### func (\*Client) Stat
 
 ```go
 func (c *Client) Stat(p string) (*Attrs, error)
@@ -540,25 +540,25 @@ func (c *Client) Stat(p string) (*Attrs, error)
 Stat follows symlinks.
 
 <a name="Client.StatContext"></a>
-### func \(\*Client\) StatContext
+### func (\*Client) StatContext
 
 ```go
 func (c *Client) StatContext(ctx context.Context, p string) (*Attrs, error)
 ```
 
-StatContext is Stat with a context \(see "Context variants" in the package documentation\).
+StatContext is Stat with a context (see "Context variants" in the package documentation).
 
 <a name="Client.Symlink"></a>
-### func \(\*Client\) Symlink
+### func (\*Client) Symlink
 
 ```go
 func (c *Client) Symlink(target, link string) error
 ```
 
-Symlink creates link pointing at target. Arguments go in OpenSSH's \(reversed from the draft\) order.
+Symlink creates link pointing at target. Arguments go in OpenSSH's (reversed from the draft) order.
 
 <a name="Client.SymlinkContext"></a>
-### func \(\*Client\) SymlinkContext
+### func (\*Client) SymlinkContext
 
 ```go
 func (c *Client) SymlinkContext(ctx context.Context, target, link string) error
@@ -567,7 +567,7 @@ func (c *Client) SymlinkContext(ctx context.Context, target, link string) error
 SymlinkContext is Symlink with a context.
 
 <a name="Client.Upload"></a>
-### func \(\*Client\) Upload
+### func (\*Client) Upload
 
 ```go
 func (c *Client) Upload(h string, off uint64, r io.Reader) (int64, error)
@@ -576,13 +576,13 @@ func (c *Client) Upload(h string, off uint64, r io.Reader) (int64, error)
 Upload writes r to the file behind h starting at off, pipelining writes.
 
 <a name="Client.UploadContext"></a>
-### func \(\*Client\) UploadContext
+### func (\*Client) UploadContext
 
 ```go
 func (c *Client) UploadContext(ctx context.Context, h string, off uint64, r io.Reader) (int64, error)
 ```
 
-UploadContext is Upload with a context. If ctx ends first it returns ctx.Err\(\) and the number of bytes sent so far, some of which the server may not have written; a Read on r that is blocked is not interrupted.
+UploadContext is Upload with a context. If ctx ends first it returns ctx.Err() and the number of bytes sent so far, some of which the server may not have written; a Read on r that is blocked is not interrupted.
 
 <a name="DirEntry"></a>
 ## type DirEntry
@@ -610,7 +610,7 @@ type StatusError struct {
 ```
 
 <a name="StatusError.Error"></a>
-### func \(\*StatusError\) Error
+### func (\*StatusError) Error
 
 ```go
 func (e *StatusError) Error() string
@@ -619,7 +619,7 @@ func (e *StatusError) Error() string
 Error returns the error message.
 
 <a name="StatusError.Is"></a>
-### func \(\*StatusError\) Is
+### func (\*StatusError) Is
 
 ```go
 func (e *StatusError) Is(target error) bool

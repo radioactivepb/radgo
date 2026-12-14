@@ -6,17 +6,17 @@
 import "git.radon.win/radon/radlib-go/font/sfnt"
 ```
 
-Package sfnt parses TrueType and OpenType font files \(.ttf, .otf and .ttc collections\): glyph outlines from both glyf and CFF tables, character mapping, metrics, kerning and names. It reads everything lazily from the byte slice it is given and never panics on malformed input.
+Package sfnt parses TrueType and OpenType font files (.ttf, .otf and .ttc collections): glyph outlines from both glyf and CFF tables, character mapping, metrics, kerning and names. It reads everything lazily from the byte slice it is given and never panics on malformed input.
 
-Coordinates are in font units \(see UnitsPerEm\) with y pointing up, as in the font file. WOFF and WOFF2 must be unwrapped to plain sfnt bytes first.
+Coordinates are in font units (see UnitsPerEm) with y pointing up, as in the font file. WOFF and WOFF2 must be unwrapped to plain sfnt bytes first.
 
 ### Variable fonts
 
-Axes reads a variable font's fvar axes, and Instance returns the font at chosen axis values, normalized through avar \(versions 1 and 2\). At an instance, TrueType outlines have the gvar deltas applied \(with interpolation of untouched points, and the phantom points that place the glyph\) and CFF2 outlines are blended; advances have the HVAR deltas \(or, for TrueType without HVAR, come from the phantom points\); Metrics has the MVAR deltas and Style the wght, ital and slnt values. The coordinates, TrueType outlines, advances and x\-height are checked against HarfBuzz 15 on two OFL test fonts. Not yet checked against a reference \(no test font has them\): HVAR left side bearing maps, the MVAR ascender, descender, line gap and cap height records, and the slnt and ital axes in Style. Not covered: variations of Kern and of the GDEF, GPOS, GSUB and COLR tables \(font/shape and font/color read those\), vertical metrics \(VVAR\), and Subset, which always writes the default instance. A font with more than 64 axes is treated as not variable.
+Axes reads a variable font's fvar axes, and Instance returns the font at chosen axis values, normalized through avar (versions 1 and 2). At an instance, TrueType outlines have the gvar deltas applied (with interpolation of untouched points, and the phantom points that place the glyph) and CFF2 outlines are blended; advances have the HVAR deltas (or, for TrueType without HVAR, come from the phantom points); Metrics has the MVAR deltas and Style the wght, ital and slnt values. The coordinates, TrueType outlines, advances and x\-height are checked against HarfBuzz 15 on two OFL test fonts. Not yet checked against a reference (no test font has them): HVAR left side bearing maps, the MVAR ascender, descender, line gap and cap height records, and the slnt and ital axes in Style. Not covered: variations of Kern and of the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read those), vertical metrics (VVAR), and Subset, which always writes the default instance. A font with more than 64 axes is treated as not variable.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -70,45 +70,45 @@ true 1401 true
 - [Variables](<#variables>)
 - [type Axis](<#Axis>)
 - [type Collection](<#Collection>)
-  - [func ParseCollection\(b \[\]byte\) \(\*Collection, error\)](<#ParseCollection>)
-  - [func \(c \*Collection\) Font\(i int\) \(\*Font, error\)](<#Collection.Font>)
-  - [func \(c \*Collection\) NumFonts\(\) int](<#Collection.NumFonts>)
+  - [func ParseCollection(b []byte) (\*Collection, error)](<#ParseCollection>)
+  - [func (c \*Collection) Font(i int) (\*Font, error)](<#Collection.Font>)
+  - [func (c \*Collection) NumFonts() int](<#Collection.NumFonts>)
 - [type Font](<#Font>)
-  - [func Parse\(b \[\]byte\) \(\*Font, error\)](<#Parse>)
-  - [func \(f \*Font\) AdvanceWidth\(g GlyphID\) int](<#Font.AdvanceWidth>)
-  - [func \(f \*Font\) Axes\(\) \[\]Axis](<#Font.Axes>)
-  - [func \(f \*Font\) Coverage\(\) RangeSet](<#Font.Coverage>)
-  - [func \(f \*Font\) GlyphAdvance\(g GlyphID\) \(advance, lsb int\)](<#Font.GlyphAdvance>)
-  - [func \(f \*Font\) GlyphCID\(g GlyphID\) \(int, bool\)](<#Font.GlyphCID>)
-  - [func \(f \*Font\) GlyphIndex\(r rune\) GlyphID](<#Font.GlyphIndex>)
-  - [func \(f \*Font\) HasOutlines\(\) bool](<#Font.HasOutlines>)
-  - [func \(f \*Font\) HasTable\(t string\) bool](<#Font.HasTable>)
-  - [func \(f \*Font\) Instance\(loc map\[string\]float64\) \*Font](<#Font.Instance>)
-  - [func \(f \*Font\) IsCFF\(\) bool](<#Font.IsCFF>)
-  - [func \(f \*Font\) Kern\(a, b GlyphID\) int](<#Font.Kern>)
-  - [func \(f \*Font\) LoadGlyph\(g GlyphID, o \*Outline\) error](<#Font.LoadGlyph>)
-  - [func \(f \*Font\) Metrics\(\) Metrics](<#Font.Metrics>)
-  - [func \(f \*Font\) Name\(id NameID\) string](<#Font.Name>)
-  - [func \(f \*Font\) NormalizedCoords\(\) \[\]float64](<#Font.NormalizedCoords>)
-  - [func \(f \*Font\) NumGlyphs\(\) int](<#Font.NumGlyphs>)
-  - [func \(f \*Font\) Style\(\) Style](<#Font.Style>)
-  - [func \(f \*Font\) Subset\(glyphs \[\]GlyphID\) \(\[\]byte, error\)](<#Font.Subset>)
-  - [func \(f \*Font\) SubsetRenumbered\(order \[\]GlyphID\) \(\[\]byte, \[\]GlyphID, error\)](<#Font.SubsetRenumbered>)
-  - [func \(f \*Font\) Table\(t string\) \[\]byte](<#Font.Table>)
-  - [func \(f \*Font\) UnitsPerEm\(\) int](<#Font.UnitsPerEm>)
+  - [func Parse(b []byte) (\*Font, error)](<#Parse>)
+  - [func (f \*Font) AdvanceWidth(g GlyphID) int](<#Font.AdvanceWidth>)
+  - [func (f \*Font) Axes() []Axis](<#Font.Axes>)
+  - [func (f \*Font) Coverage() RangeSet](<#Font.Coverage>)
+  - [func (f \*Font) GlyphAdvance(g GlyphID) (advance, lsb int)](<#Font.GlyphAdvance>)
+  - [func (f \*Font) GlyphCID(g GlyphID) (int, bool)](<#Font.GlyphCID>)
+  - [func (f \*Font) GlyphIndex(r rune) GlyphID](<#Font.GlyphIndex>)
+  - [func (f \*Font) HasOutlines() bool](<#Font.HasOutlines>)
+  - [func (f \*Font) HasTable(t string) bool](<#Font.HasTable>)
+  - [func (f \*Font) Instance(loc map[string]float64) \*Font](<#Font.Instance>)
+  - [func (f \*Font) IsCFF() bool](<#Font.IsCFF>)
+  - [func (f \*Font) Kern(a, b GlyphID) int](<#Font.Kern>)
+  - [func (f \*Font) LoadGlyph(g GlyphID, o \*Outline) error](<#Font.LoadGlyph>)
+  - [func (f \*Font) Metrics() Metrics](<#Font.Metrics>)
+  - [func (f \*Font) Name(id NameID) string](<#Font.Name>)
+  - [func (f \*Font) NormalizedCoords() []float64](<#Font.NormalizedCoords>)
+  - [func (f \*Font) NumGlyphs() int](<#Font.NumGlyphs>)
+  - [func (f \*Font) Style() Style](<#Font.Style>)
+  - [func (f \*Font) Subset(glyphs []GlyphID) ([]byte, error)](<#Font.Subset>)
+  - [func (f \*Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error)](<#Font.SubsetRenumbered>)
+  - [func (f \*Font) Table(t string) []byte](<#Font.Table>)
+  - [func (f \*Font) UnitsPerEm() int](<#Font.UnitsPerEm>)
 - [type GlyphID](<#GlyphID>)
 - [type Info](<#Info>)
-  - [func ReadInfo\(r io.ReaderAt, i int\) \(Info, int, error\)](<#ReadInfo>)
+  - [func ReadInfo(r io.ReaderAt, i int) (Info, int, error)](<#ReadInfo>)
 - [type Metrics](<#Metrics>)
 - [type NameID](<#NameID>)
 - [type Op](<#Op>)
 - [type Outline](<#Outline>)
-  - [func \(o \*Outline\) Area\(\) float64](<#Outline.Area>)
-  - [func \(o \*Outline\) Bounds\(\) \(xMin, yMin, xMax, yMax float32\)](<#Outline.Bounds>)
+  - [func (o \*Outline) Area() float64](<#Outline.Area>)
+  - [func (o \*Outline) Bounds() (xMin, yMin, xMax, yMax float32)](<#Outline.Bounds>)
 - [type Point](<#Point>)
 - [type RangeSet](<#RangeSet>)
-  - [func ReadCoverage\(r io.ReaderAt, i int, maxGroups int\) \(RangeSet, error\)](<#ReadCoverage>)
-  - [func \(s RangeSet\) Contains\(r rune\) bool](<#RangeSet.Contains>)
+  - [func ReadCoverage(r io.ReaderAt, i int, maxGroups int) (RangeSet, error)](<#ReadCoverage>)
+  - [func (s RangeSet) Contains(r rune) bool](<#RangeSet.Contains>)
 - [type RuneRange](<#RuneRange>)
 - [type Segment](<#Segment>)
 - [type Style](<#Style>)
@@ -116,7 +116,7 @@ true 1401 true
 
 ## Constants
 
-<a name="DefaultMaxCmapGroups"></a>DefaultMaxCmapGroups is the ReadCoverage limit on character map groups and on the ranges of the result when maxGroups is 0. Real fonts stay far below it \(a full CJK font has a few thousand groups\).
+<a name="DefaultMaxCmapGroups"></a>DefaultMaxCmapGroups is the ReadCoverage limit on character map groups and on the ranges of the result when maxGroups is 0. Real fonts stay far below it (a full CJK font has a few thousand groups).
 
 ```go
 const DefaultMaxCmapGroups = 1 << 16
@@ -161,7 +161,7 @@ type Axis struct {
 <a name="Collection"></a>
 ## type Collection
 
-Collection is a TrueType/OpenType collection \(.ttc or .otc\).
+Collection is a TrueType/OpenType collection (.ttc or .otc).
 
 ```go
 type Collection struct {
@@ -179,7 +179,7 @@ func ParseCollection(b []byte) (*Collection, error)
 ParseCollection parses a font collection. A single font file is accepted too and treated as a collection of one.
 
 <a name="Collection.Font"></a>
-### func \(\*Collection\) Font
+### func (\*Collection) Font
 
 ```go
 func (c *Collection) Font(i int) (*Font, error)
@@ -188,7 +188,7 @@ func (c *Collection) Font(i int) (*Font, error)
 Font parses the i\-th font of the collection.
 
 <a name="Collection.NumFonts"></a>
-### func \(\*Collection\) NumFonts
+### func (\*Collection) NumFonts
 
 ```go
 func (c *Collection) NumFonts() int
@@ -217,7 +217,7 @@ func Parse(b []byte) (*Font, error)
 Parse parses a single TrueType or OpenType font. For a collection it returns the first font.
 
 <a name="Font.AdvanceWidth"></a>
-### func \(\*Font\) AdvanceWidth
+### func (\*Font) AdvanceWidth
 
 ```go
 func (f *Font) AdvanceWidth(g GlyphID) int
@@ -226,7 +226,7 @@ func (f *Font) AdvanceWidth(g GlyphID) int
 AdvanceWidth returns the horizontal advance width of a glyph, the first result of GlyphAdvance. At an instance of a variable font it has the HVAR delta added, clamped to 0..65535 as an hmtx advance is. A TrueType instance without HVAR takes the advance from the varied phantom points, as HarfBuzz does, which costs a glyph load; otherwise AdvanceWidth is a table lookup, cheaper than GlyphAdvance where that has to load the glyph for its side bearing.
 
 <a name="Font.Axes"></a>
-### func \(\*Font\) Axes
+### func (\*Font) Axes
 
 ```go
 func (f *Font) Axes() []Axis
@@ -235,7 +235,7 @@ func (f *Font) Axes() []Axis
 Axes returns the variation axes of a variable font, in fvar order, or nil for a font that is not variable. A font that declares more than 64 axes is treated as not variable.
 
 <a name="Font.Coverage"></a>
-### func \(\*Font\) Coverage
+### func (\*Font) Coverage
 
 ```go
 func (f *Font) Coverage() RangeSet
@@ -244,25 +244,25 @@ func (f *Font) Coverage() RangeSet
 Coverage returns the characters, up to U\+10FFFF, for which GlyphIndex returns a glyph other than 0. It is computed from the cmap each call; callers that test many characters keep the result.
 
 <a name="Font.GlyphAdvance"></a>
-### func \(\*Font\) GlyphAdvance
+### func (\*Font) GlyphAdvance
 
 ```go
 func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int)
 ```
 
-GlyphAdvance returns the horizontal advance width and left side bearing of a glyph. At an instance of a variable font \(see Instance\) the advance is AdvanceWidth's, and the left side bearing has the HVAR delta added or, when HVAR has no left side bearing map, is the varied TrueType outline's xMin; that costs a glyph load, so call AdvanceWidth when only the advance is needed. Varied side bearings are clamped to \-32768..32767, as in hmtx.
+GlyphAdvance returns the horizontal advance width and left side bearing of a glyph. At an instance of a variable font (see Instance) the advance is AdvanceWidth's, and the left side bearing has the HVAR delta added or, when HVAR has no left side bearing map, is the varied TrueType outline's xMin; that costs a glyph load, so call AdvanceWidth when only the advance is needed. Varied side bearings are clamped to \-32768..32767, as in hmtx.
 
 <a name="Font.GlyphCID"></a>
-### func \(\*Font\) GlyphCID
+### func (\*Font) GlyphCID
 
 ```go
 func (f *Font) GlyphCID(g GlyphID) (int, bool)
 ```
 
-GlyphCID returns the CID of a glyph in a CID\-keyed CFF font, from its charset, and false for other fonts \(where documents use the glyph ID\).
+GlyphCID returns the CID of a glyph in a CID\-keyed CFF font, from its charset, and false for other fonts (where documents use the glyph ID).
 
 <a name="Font.GlyphIndex"></a>
-### func \(\*Font\) GlyphIndex
+### func (\*Font) GlyphIndex
 
 ```go
 func (f *Font) GlyphIndex(r rune) GlyphID
@@ -271,16 +271,16 @@ func (f *Font) GlyphIndex(r rune) GlyphID
 GlyphIndex returns the glyph for a character, or 0 if the font lacks it. A cmap entry naming a glyph past NumGlyphs counts as lacking it, as in FreeType: such a glyph has no outline or advance, and 0 lets callers fall back to another font instead of drawing nothing.
 
 <a name="Font.HasOutlines"></a>
-### func \(\*Font\) HasOutlines
+### func (\*Font) HasOutlines
 
 ```go
 func (f *Font) HasOutlines() bool
 ```
 
-HasOutlines reports whether the font has glyph outlines \(glyf or CFF\). Bitmap\-only fonts have none: every glyph loads as an empty outline, and the bitmaps come from font/color.
+HasOutlines reports whether the font has glyph outlines (glyf or CFF). Bitmap\-only fonts have none: every glyph loads as an empty outline, and the bitmaps come from font/color.
 
 <a name="Font.HasTable"></a>
-### func \(\*Font\) HasTable
+### func (\*Font) HasTable
 
 ```go
 func (f *Font) HasTable(t string) bool
@@ -289,15 +289,15 @@ func (f *Font) HasTable(t string) bool
 HasTable reports whether the font contains a table, such as "GSUB".
 
 <a name="Font.Instance"></a>
-### func \(\*Font\) Instance
+### func (\*Font) Instance
 
 ```go
 func (f *Font) Instance(loc map[string]float64) *Font
 ```
 
-Instance returns a copy of f that draws at the given axis values, keyed by axis tag \(such as \{"wght": 700\}\) in design units; values outside an axis's range are clamped to it, NaN values and tags the font has no axis for are ignored, and axes not given take their defaults \(not f's values, when f is itself an instance\). f itself is not changed, and both may be used at once. On a font that is not variable Instance returns a copy of f.
+Instance returns a copy of f that draws at the given axis values, keyed by axis tag (such as \{"wght": 700\}) in design units; values outside an axis's range are clamped to it, NaN values and tags the font has no axis for are ignored, and axes not given take their defaults (not f's values, when f is itself an instance). f itself is not changed, and both may be used at once. On a font that is not variable Instance returns a copy of f.
 
-At an instance, LoadGlyph applies the gvar deltas \(TrueType\) or the CFF2 blend; GlyphAdvance and AdvanceWidth apply the HVAR deltas or, for a TrueType font without HVAR, use the gvar phantom points; Metrics applies the MVAR deltas; Style reports the wght, ital and slnt values; NormalizedCoords reports the coordinates. Kern, the names, Subset and SubsetRenumbered keep the default instance's values. Instance does its set\-up in time proportional to the variation tables' header sizes, so call it once per instance, not per glyph.
+At an instance, LoadGlyph applies the gvar deltas (TrueType) or the CFF2 blend; GlyphAdvance and AdvanceWidth apply the HVAR deltas or, for a TrueType font without HVAR, use the gvar phantom points; Metrics applies the MVAR deltas; Style reports the wght, ital and slnt values; NormalizedCoords reports the coordinates. Kern, the names, Subset and SubsetRenumbered keep the default instance's values. Instance does its set\-up in time proportional to the variation tables' header sizes, so call it once per instance, not per glyph.
 
 <details><summary>Example</summary>
 <p>
@@ -401,7 +401,7 @@ wdth 62.5 100 100
 </details>
 
 <a name="Font.IsCFF"></a>
-### func \(\*Font\) IsCFF
+### func (\*Font) IsCFF
 
 ```go
 func (f *Font) IsCFF() bool
@@ -410,7 +410,7 @@ func (f *Font) IsCFF() bool
 IsCFF reports whether outlines are cubic CFF or CFF2 charstrings rather than quadratic glyf contours.
 
 <a name="Font.Kern"></a>
-### func \(\*Font\) Kern
+### func (\*Font) Kern
 
 ```go
 func (f *Font) Kern(a, b GlyphID) int
@@ -419,43 +419,43 @@ func (f *Font) Kern(a, b GlyphID) int
 Kern returns the horizontal kerning adjustment between two glyphs in font units, from GPOS pair positioning or, failing that, the kern table. A GPOS 'kern' lookup whose pair tables run past their subtable counts as no GPOS kerning, as HarfBuzz drops such a GPOS table.
 
 <a name="Font.LoadGlyph"></a>
-### func \(\*Font\) LoadGlyph
+### func (\*Font) LoadGlyph
 
 ```go
 func (f *Font) LoadGlyph(g GlyphID, o *Outline) error
 ```
 
-LoadGlyph replaces o's contents with the outline of glyph g. At an instance of a variable font \(see Instance\) the gvar deltas are applied.
+LoadGlyph replaces o's contents with the outline of glyph g. At an instance of a variable font (see Instance) the gvar deltas are applied.
 
 <a name="Font.Metrics"></a>
-### func \(\*Font\) Metrics
+### func (\*Font) Metrics
 
 ```go
 func (f *Font) Metrics() Metrics
 ```
 
-Metrics returns the font's vertical metrics. It uses the OS/2 typographic values when the font asks for them \(USE\_TYPO\_METRICS\), otherwise hhea. At an instance of a variable font the MVAR deltas for the ascender, descender, line gap, cap height and x\-height are added, as HarfBuzz adds them \(the x\-height and cap height whenever OS/2 is version 2 or later, even from a default of 0\), each clamped to \-32768..32767 as in the tables; Bounds stays the default instance's head table box.
+Metrics returns the font's vertical metrics. It uses the OS/2 typographic values when the font asks for them (USE\_TYPO\_METRICS), otherwise hhea. At an instance of a variable font the MVAR deltas for the ascender, descender, line gap, cap height and x\-height are added, as HarfBuzz adds them (the x\-height and cap height whenever OS/2 is version 2 or later, even from a default of 0), each clamped to \-32768..32767 as in the tables; Bounds stays the default instance's head table box.
 
 <a name="Font.Name"></a>
-### func \(\*Font\) Name
+### func (\*Font) Name
 
 ```go
 func (f *Font) Name(id NameID) string
 ```
 
-Name returns a string from the name table, or "" when absent. Records are preferred in this order: Unicode\-platform records and English \(US\) Windows records \(Unicode or symbol encodings\), then English Mac Roman ones, then Windows records in other languages, then Mac Roman ones in other languages.
+Name returns a string from the name table, or "" when absent. Records are preferred in this order: Unicode\-platform records and English (US) Windows records (Unicode or symbol encodings), then English Mac Roman ones, then Windows records in other languages, then Mac Roman ones in other languages.
 
 <a name="Font.NormalizedCoords"></a>
-### func \(\*Font\) NormalizedCoords
+### func (\*Font) NormalizedCoords
 
 ```go
 func (f *Font) NormalizedCoords() []float64
 ```
 
-NormalizedCoords returns the normalized design coordinates f draws at, one per axis in fvar order, after avar: from \-1 to 1, 0 at an axis's default, each an exact multiple of 1/16384 \(the F2Dot14 values that the item variation stores of GDEF, GPOS, COLR and HVAR are evaluated at, as HarfBuzz's hb\_font\_get\_var\_coords\_normalized gives them\). It returns nil for a font that is not variable and at the default instance.
+NormalizedCoords returns the normalized design coordinates f draws at, one per axis in fvar order, after avar: from \-1 to 1, 0 at an axis's default, each an exact multiple of 1/16384 (the F2Dot14 values that the item variation stores of GDEF, GPOS, COLR and HVAR are evaluated at, as HarfBuzz's hb\_font\_get\_var\_coords\_normalized gives them). It returns nil for a font that is not variable and at the default instance.
 
 <a name="Font.NumGlyphs"></a>
-### func \(\*Font\) NumGlyphs
+### func (\*Font) NumGlyphs
 
 ```go
 func (f *Font) NumGlyphs() int
@@ -464,38 +464,38 @@ func (f *Font) NumGlyphs() int
 NumGlyphs returns the number of glyphs.
 
 <a name="Font.Style"></a>
-### func \(\*Font\) Style
+### func (\*Font) Style
 
 ```go
 func (f *Font) Style() Style
 ```
 
-Style returns the font's style flags. At an instance of a variable font \(see Instance\) other than the default one, the axes override the tables, as fontTools' instancer writes them into a static instance: Weight is the "wght" value and ItalicAngle the "slnt" one, and when the font has an "ital" or "slnt" axis, Italic is whether ital is at least 0.5 or slnt is not 0. Axes the font lacks leave the tables' values.
+Style returns the font's style flags. At an instance of a variable font (see Instance) other than the default one, the axes override the tables, as fontTools' instancer writes them into a static instance: Weight is the "wght" value and ItalicAngle the "slnt" one, and when the font has an "ital" or "slnt" axis, Italic is whether ital is at least 0.5 or slnt is not 0. Axes the font lacks leave the tables' values.
 
 <a name="Font.Subset"></a>
-### func \(\*Font\) Subset
+### func (\*Font) Subset
 
 ```go
 func (f *Font) Subset(glyphs []GlyphID) ([]byte, error)
 ```
 
-Subset returns a font file holding only what is needed to draw the given glyphs, for embedding in documents such as PDF. Glyph IDs do not change: the other glyphs are kept as empty outlines, so text encoded with the original glyph IDs still works. Glyph 0 \(.notdef\), the components of composite glyphs and the base and accent glyphs of CFF seac glyphs are always kept. A CFF2 font cannot be subset yet: Subset and SubsetRenumbered return an error wrapping ErrUnsupported.
+Subset returns a font file holding only what is needed to draw the given glyphs, for embedding in documents such as PDF. Glyph IDs do not change: the other glyphs are kept as empty outlines, so text encoded with the original glyph IDs still works. Glyph 0 (.notdef), the components of composite glyphs and the base and accent glyphs of CFF seac glyphs are always kept. A CFF2 font cannot be subset yet: Subset and SubsetRenumbered return an error wrapping ErrUnsupported.
 
-The result keeps the tables that rendering needs \(outlines, metrics and hinting programs, plus OS/2, post and name\) and drops character maps, layout features, kerning and variations; a variable font becomes its default instance, also when f is another instance \(see Instance\).
+The result keeps the tables that rendering needs (outlines, metrics and hinting programs, plus OS/2, post and name) and drops character maps, layout features, kerning and variations; a variable font becomes its default instance, also when f is another instance (see Instance).
 
 <a name="Font.SubsetRenumbered"></a>
-### func \(\*Font\) SubsetRenumbered
+### func (\*Font) SubsetRenumbered
 
 ```go
 func (f *Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error)
 ```
 
-SubsetRenumbered is like Subset, but the result holds only the given glyphs, renumbered: order\[i\] becomes glyph i of the result. This makes much smaller files than Subset for fonts with many glyphs. Glyph IDs in order must be below NumGlyphs, and .notdef should normally come first. A glyph may appear more than once \(each copy becomes its own glyph\), which lets a document give each missing character its own .notdef. The components of composite glyphs, and the base and accent glyphs of CFF seac glyphs, are appended after the glyphs of order when order lacks them, so the returned slice, the complete new order, can be longer than order.
+SubsetRenumbered is like Subset, but the result holds only the given glyphs, renumbered: order[i] becomes glyph i of the result. This makes much smaller files than Subset for fonts with many glyphs. Glyph IDs in order must be below NumGlyphs, and .notdef should normally come first. A glyph may appear more than once (each copy becomes its own glyph), which lets a document give each missing character its own .notdef. The components of composite glyphs, and the base and accent glyphs of CFF seac glyphs, are appended after the glyphs of order when order lacks them, so the returned slice, the complete new order, can be longer than order.
 
 In a CID\-keyed CFF font the charset is rewritten so that every glyph's CID equals its new glyph ID, and the Encoding of a name\-keyed CFF font is dropped: address the result's glyphs by glyph ID.
 
 <a name="Font.Table"></a>
-### func \(\*Font\) Table
+### func (\*Font) Table
 
 ```go
 func (f *Font) Table(t string) []byte
@@ -504,7 +504,7 @@ func (f *Font) Table(t string) []byte
 Table returns the raw bytes of a table, or nil. The slice aliases the font data.
 
 <a name="Font.UnitsPerEm"></a>
-### func \(\*Font\) UnitsPerEm
+### func (\*Font) UnitsPerEm
 
 ```go
 func (f *Font) UnitsPerEm() int
@@ -544,7 +544,7 @@ type Info struct {
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error)
 ```
 
-ReadInfo reads the names and style of font i in a font file or collection, loading only the table directory, the name table and the headers of a few others. It also returns the number of fonts in the file. This is much cheaper than Parse for scanning many fonts. It refuses what Parse refuses for missing or unsupported tables, such as a CFF2 table of another major version, so that a font it accepts can be opened \(a font whose glyph data is corrupt can still fail Parse\). If r has a Size\(\) int64 method, its result is taken as the file size.
+ReadInfo reads the names and style of font i in a font file or collection, loading only the table directory, the name table and the headers of a few others. It also returns the number of fonts in the file. This is much cheaper than Parse for scanning many fonts. It refuses what Parse refuses for missing or unsupported tables, such as a CFF2 table of another major version, so that a font it accepts can be opened (a font whose glyph data is corrupt can still fail Parse). If r has a Size() int64 method, its result is taken as the file size.
 
 <a name="Metrics"></a>
 ## type Metrics
@@ -570,7 +570,7 @@ NameID identifies a string in the name table.
 type NameID uint16
 ```
 
-<a name="NameCopyright"></a>Name IDs of the commonly used name table strings \(OpenType name table, name IDs 0 to 17\).
+<a name="NameCopyright"></a>Name IDs of the commonly used name table strings (OpenType name table, name IDs 0 to 17).
 
 ```go
 const (
@@ -609,7 +609,7 @@ const (
 <a name="Outline"></a>
 ## type Outline
 
-Outline is a glyph outline. Reuse one across LoadGlyph calls to avoid allocation. An Outline holds scratch buffers once used, so do not copy one after first use \(copy its Segments instead\), and do not load into one from two goroutines at once.
+Outline is a glyph outline. Reuse one across LoadGlyph calls to avoid allocation. An Outline holds scratch buffers once used, so do not copy one after first use (copy its Segments instead), and do not load into one from two goroutines at once.
 
 ```go
 type Outline struct {
@@ -619,16 +619,16 @@ type Outline struct {
 ```
 
 <a name="Outline.Area"></a>
-### func \(\*Outline\) Area
+### func (\*Outline) Area
 
 ```go
 func (o *Outline) Area() float64
 ```
 
-Area returns the signed area enclosed by the outline, exact for the Bézier segments: positive for counter\-clockwise contours \(y up\).
+Area returns the signed area enclosed by the outline, exact for the Bézier segments: positive for counter\-clockwise contours (y up).
 
 <a name="Outline.Bounds"></a>
-### func \(\*Outline\) Bounds
+### func (\*Outline) Bounds
 
 ```go
 func (o *Outline) Bounds() (xMin, yMin, xMax, yMax float32)
@@ -661,12 +661,12 @@ type RangeSet []RuneRange
 func ReadCoverage(r io.ReaderAt, i int, maxGroups int) (RangeSet, error)
 ```
 
-ReadCoverage returns what Font.Coverage returns for font i in a font file or collection, reading only the table directory, maxp and cmap \(at most 16 MiB of it\). Like ReadInfo, it is much cheaper than Parse for scanning many fonts, but it does not check that the font has the other tables Parse needs. A font with no cmap covers nothing.
+ReadCoverage returns what Font.Coverage returns for font i in a font file or collection, reading only the table directory, maxp and cmap (at most 16 MiB of it). Like ReadInfo, it is much cheaper than Parse for scanning many fonts, but it does not check that the font has the other tables Parse needs. A font with no cmap covers nothing.
 
-maxGroups bounds the work and the result: a character map subtable with more than maxGroups groups \(format 12 or 13\) or segments \(format 4\), or a result of more than maxGroups ranges, gives an error wrapping ErrTooLarge. Zero means DefaultMaxCmapGroups; a negative value means no limit. If r has a Size\(\) int64 method, its result is taken as the file size.
+maxGroups bounds the work and the result: a character map subtable with more than maxGroups groups (format 12 or 13) or segments (format 4), or a result of more than maxGroups ranges, gives an error wrapping ErrTooLarge. Zero means DefaultMaxCmapGroups; a negative value means no limit. If r has a Size() int64 method, its result is taken as the file size.
 
 <a name="RangeSet.Contains"></a>
-### func \(RangeSet\) Contains
+### func (RangeSet) Contains
 
 ```go
 func (s RangeSet) Contains(r rune) bool

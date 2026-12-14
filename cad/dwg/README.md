@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/cad/dwg"
 
 Package dwg writes AutoCAD DWG files from the model in cad/drawing, and reads them back.
 
-[Write](<#Write>) produces R2000 files \(version AC1015\) holding LINE, CIRCLE, ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use. Its interface mirrors cad/dxf, so an application can choose the format with a flag:
+[Write](<#Write>) produces R2000 files (version AC1015) holding LINE, CIRCLE, ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use. Its interface mirrors cad/dxf, so an application can choose the format with a flag:
 
 ```
 var d drawing.Drawing
@@ -23,23 +23,23 @@ fromDWG, err := dwg.ReadFile("a.dwg", nil)
 fromDXF, err := dxf.ReadFile("a.dxf", nil)
 ```
 
-Read is for the files Write produces. Files from other programs read where they hold only what Write stores; anything else in model space \(blocks, MTEXT, 3D entities, pattern hatches and so on\) returns an error wrapping ErrUnsupported. Its default limits \([ReadOptions](<#ReadOptions>)\) are safe for untrusted input; a negative limit, which means no limit, is not.
+Read is for the files Write produces. Files from other programs read where they hold only what Write stores; anything else in model space (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an error wrapping ErrUnsupported. Its default limits ([ReadOptions](<#ReadOptions>)) are safe for untrusted input; a negative limit, which means no limit, is not.
 
-Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND entities, which DWG gives fixed type codes, rather than as LWPOLYLINE. Colours are colour indexes \(R2000 has no true colour\), and strings are ASCII, with other characters written as \\U\+XXXX escapes \(a surrogate pair of them beyond U\+FFFF\), as cad/dxf does for R2000. Output is deterministic: the same drawing gives the same bytes, dated 2000\-01\-01.
+Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND entities, which DWG gives fixed type codes, rather than as LWPOLYLINE. Colours are colour indexes (R2000 has no true colour), and strings are ASCII, with other characters written as \\U\+XXXX escapes (a surrogate pair of them beyond U\+FFFF), as cad/dxf does for R2000. Output is deterministic: the same drawing gives the same bytes, dated 2000\-01\-01.
 
 EXPERIMENTAL, WORK IN PROGRESS: see Status below.
 
-This package is a clean\-room implementation written only from the Open Design Alliance's "Open Design Specification for .dwg files" \(version 5.4.1\). Every structure, constant and checksum it uses is cited in PROVENANCE.md next to this file, with the spec section and page. Its tests use the spec's worked examples and a strict form of Read, written from the same spec by the same author \(so it checks the writer's consistency more than its reading of the spec\), that checks every section, CRC, handle reference and object of the output and reads the drawing back.
+This package is a clean\-room implementation written only from the Open Design Alliance's "Open Design Specification for .dwg files" (version 5.4.1). Every structure, constant and checksum it uses is cited in PROVENANCE.md next to this file, with the spec section and page. Its tests use the spec's worked examples and a strict form of Read, written from the same spec by the same author (so it checks the writer's consistency more than its reading of the spec), that checks every section, CRC, handle reference and object of the output and reads the drawing back.
 
 Write and WriteFile are safe for concurrent use with different arguments; Read and ReadFile are safe for concurrent use.
 
 ### Status
 
-Experimental: EXPERIMENTAL, WORK IN PROGRESS. No AutoCAD or ODA viewer has opened the output yet. The spec leaves some values open; until a check in AutoCAD settles them they are educated choices, listed under "Open items" in PROVENANCE.md. In particular, lineweights are PROVISIONAL \(see Lineweights below\), and the class records written for HATCH, LAYOUT and the plot style objects use names from Autodesk's DXF Reference that are unverified for DWG, as is giving those objects class\-based type numbers \(the spec lists them both ways\). Also UNVERIFIED: the object map and classes CRC seeds, the size of the empty preview area, the layer "on" bit, the layer's trailing handle, the string item of a TrueType text style's extended data, and the multiline style's linetype index. The second file header of R13\-R15 files is not written. Only R2000 is written and read; R2004 and later are not implemented. Read has only been run on files Write produced.
+Experimental: EXPERIMENTAL, WORK IN PROGRESS. No AutoCAD or ODA viewer has opened the output yet. The spec leaves some values open; until a check in AutoCAD settles them they are educated choices, listed under "Open items" in PROVENANCE.md. In particular, lineweights are PROVISIONAL (see Lineweights below), and the class records written for HATCH, LAYOUT and the plot style objects use names from Autodesk's DXF Reference that are unverified for DWG, as is giving those objects class\-based type numbers (the spec lists them both ways). Also UNVERIFIED: the object map and classes CRC seeds, the size of the empty preview area, the layer "on" bit, the layer's trailing handle, the string item of a TrueType text style's extended data, and the multiline style's linetype index. The second file header of R13\-R15 files is not written. Only R2000 is written and read; R2004 and later are not implemented. Read has only been run on files Write produced.
 
 ### Lineweights
 
-PROVISIONAL until calibrated \(issue \#15, planned for v1.1.0\). The API is settled: lineweights go in and come out only as \[drawing.Style\] values \(Lineweight in 1/100 mm, \[drawing.LineweightByLayer\], \[drawing.LineweightByBlock\], zero for the default weight, Hairline for 0.00 mm\), the same values cad/dxf reads and writes, and no exported name holds the codes DWG stores on disk. What is provisional is those codes. The spec gives the size of the lineweight fields but not what their values mean, so Write stores this package's own placeholder codes \(unexported; see PROVENANCE.md, "Open items"\) for entity lineweights, layer lineweights \(always the default weight\) and the CELWEIGHT header variable \(ByLayer\). Write and Read agree with each other, so a file Write produced reads back with the lineweights it was given, but AutoCAD may show the weights wrong, or fix them in an AUDIT, and Read may give the wrong lineweights for a file from another program. When a check in AutoCAD settles the codes, only the stored codes change: the same drawing will give different bytes, files written before then keep the placeholder codes \(write them again to correct them\), and no exported name or documented Style value changes. Until then, do not rely on DWG lineweights; write DXF \(cad/dxf\) where lineweights matter.
+PROVISIONAL until calibrated (issue \#15, planned for v1.1.0). The API is settled: lineweights go in and come out only as [drawing.Style] values (Lineweight in 1/100 mm, [drawing.LineweightByLayer], [drawing.LineweightByBlock], zero for the default weight, Hairline for 0.00 mm), the same values cad/dxf reads and writes, and no exported name holds the codes DWG stores on disk. What is provisional is those codes. The spec gives the size of the lineweight fields but not what their values mean, so Write stores this package's own placeholder codes (unexported; see PROVENANCE.md, "Open items") for entity lineweights, layer lineweights (always the default weight) and the CELWEIGHT header variable (ByLayer). Write and Read agree with each other, so a file Write produced reads back with the lineweights it was given, but AutoCAD may show the weights wrong, or fix them in an AUDIT, and Read may give the wrong lineweights for a file from another program. When a check in AutoCAD settles the codes, only the stored codes change: the same drawing will give different bytes, files written before then keep the placeholder codes (write them again to correct them), and no exported name or documented Style value changes. Until then, do not rely on DWG lineweights; write DXF (cad/dxf) where lineweights matter.
 
 <details><summary>Example</summary>
 <p>
@@ -85,14 +85,14 @@ AC1015
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Read\(r io.Reader, opt \*ReadOptions\) \(\*drawing.Drawing, error\)](<#Read>)
-- [func ReadFile\(path string, opt \*ReadOptions\) \(\*drawing.Drawing, error\)](<#ReadFile>)
-- [func Write\(out io.Writer, d \*drawing.Drawing, opt \*Options\) error](<#Write>)
-- [func WriteFile\(path string, d \*drawing.Drawing, opt \*Options\) \(err error\)](<#WriteFile>)
+- [func Read(r io.Reader, opt \*ReadOptions) (\*drawing.Drawing, error)](<#Read>)
+- [func ReadFile(path string, opt \*ReadOptions) (\*drawing.Drawing, error)](<#ReadFile>)
+- [func Write(out io.Writer, d \*drawing.Drawing, opt \*Options) error](<#Write>)
+- [func WriteFile(path string, d \*drawing.Drawing, opt \*Options) (err error)](<#WriteFile>)
 - [type Options](<#Options>)
 - [type ReadOptions](<#ReadOptions>)
 - [type Version](<#Version>)
-  - [func ParseVersion\(name string\) \(Version, error\)](<#ParseVersion>)
+  - [func ParseVersion(name string) (Version, error)](<#ParseVersion>)
 
 
 ## Constants
@@ -164,15 +164,15 @@ var (
 func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
 ```
 
-Read reads an R2000 \(AC1015\) DWG file into a drawing. It is meant for checking files that [Write](<#Write>) produced, for example against the DXF of the same drawing, and reads back what Write stores: the model space LINE, CIRCLE, ARC, 2D POLYLINE \(with its VERTEX and SEQEND entities\), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER, LTYPE and STYLE tables, and the INSUNITS, EXTMIN and EXTMAX header variables. Paper space and the other objects of the file \(block records, layouts, dictionaries, the dimension and multiline styles\) are skipped.
+Read reads an R2000 (AC1015) DWG file into a drawing. It is meant for checking files that [Write](<#Write>) produced, for example against the DXF of the same drawing, and reads back what Write stores: the model space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER, LTYPE and STYLE tables, and the INSUNITS, EXTMIN and EXTMAX header variables. Paper space and the other objects of the file (block records, layouts, dictionaries, the dimension and multiline styles) are skipped.
 
-The result follows what cad/dxf's Read returns for the same drawing written as DXF, so the two can be compared: Style.Layer is empty for layer "0", Style.Color is the palette colour of an ACI from 1 to 255, a TEXT that names the Standard style has an empty TextStyle, the Standard style and the ByLayer, ByBlock and Continuous linetypes are left out of the tables, units other than inches \(INSUNITS 1\) and unitless \(0\) read as millimetres, \\U\+XXXX escapes are expanded, the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a TEXT of height 0 takes its style's fixed height. Arc angles, stored in radians, read in degrees \(so they can differ from the DXF values in the last bits\), and a TEXT width factor of 0, which Write stores as 1, reads as 1. A polyline's constant width is kept in Style.LineWidth \(cad/dxf does not store it\). Bytes outside ASCII, which Write never stores, are read as Windows\-1252. Escapes have four hex digits, with characters beyond U\+FFFF as surrogate pairs, as cad/dxf and Write store them.
+The result follows what cad/dxf's Read returns for the same drawing written as DXF, so the two can be compared: Style.Layer is empty for layer "0", Style.Color is the palette colour of an ACI from 1 to 255, a TEXT that names the Standard style has an empty TextStyle, the Standard style and the ByLayer, ByBlock and Continuous linetypes are left out of the tables, units other than inches (INSUNITS 1) and unitless (0) read as millimetres, \\U\+XXXX escapes are expanded, the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a TEXT of height 0 takes its style's fixed height. Arc angles, stored in radians, read in degrees (so they can differ from the DXF values in the last bits), and a TEXT width factor of 0, which Write stores as 1, reads as 1. A polyline's constant width is kept in Style.LineWidth (cad/dxf does not store it). Bytes outside ASCII, which Write never stores, are read as Windows\-1252. Escapes have four hex digits, with characters beyond U\+FFFF as surrogate pairs, as cad/dxf and Write store them.
 
-Two values read without an error although cad/dxf's Read keeps them: an entity colour index outside 0 to 256 reads as ByLayer, and a lineweight code that is not one of the standard lineweights or ByLayer, ByBlock or Default reads as the default lineweight \(the zero Style.Lineweight\).
+Two values read without an error although cad/dxf's Read keeps them: an entity colour index outside 0 to 256 reads as ByLayer, and a lineweight code that is not one of the standard lineweights or ByLayer, ByBlock or Default reads as the default lineweight (the zero Style.Lineweight).
 
-Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, an entity with thickness or a non\-default extrusion, or relative handle references. Files from other programs commonly hold some of these. It returns an error wrapping ErrFormat for a malformed file \(including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too\), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote \(20,000 circles, or lines, text and circles\), Read allocates in total about 12 times the file size at the default limits when r's size is known \(a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer\) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more \(up to about 23 times in total\). A crafted object map adds no more than an honest file of the same size costs \(about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc\).
+Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, an entity with thickness or a non\-default extrusion, or relative handle references. Files from other programs commonly hold some of these. It returns an error wrapping ErrFormat for a malformed file (including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote (20,000 circles, or lines, text and circles), Read allocates in total about 12 times the file size at the default limits when r's size is known (a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more (up to about 23 times in total). A crafted object map adds no more than an honest file of the same size costs (about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc).
 
-The header, entity and object CRCs are checked \(the spec gives their seeds\); the object map and class section CRCs are not, because the seeds Write uses for them are unverified \(see PROVENANCE.md\).
+The header, entity and object CRCs are checked (the spec gives their seeds); the object map and class section CRCs are not, because the seeds Write uses for them are unverified (see PROVENANCE.md).
 
 Read reads all of r into memory first. It is safe for concurrent use.
 
@@ -239,15 +239,15 @@ ReadFile reads the DWG file at path, as [Read](<#Read>) does.
 func Write(out io.Writer, d *drawing.Drawing, opt *Options) error
 ```
 
-Write writes d to out as a DWG file. The file holds the drawing's entities in model space and the layer, linetype and text style tables they use, along with the objects every drawing needs \(block records for model and paper space, layouts, the standard dimension and multiline styles, the root dictionaries\).
+Write writes d to out as a DWG file. The file holds the drawing's entities in model space and the layer, linetype and text style tables they use, along with the objects every drawing needs (block records for model and paper space, layouts, the standard dimension and multiline styles, the root dictionaries).
 
 Write does not modify d. It builds the whole file in memory and writes it to out in one call, so nothing is written when it returns an encoding error.
 
-Strings are stored as ASCII bytes \(R2000 has no Unicode strings\): other characters are written as the \\U\+XXXX escapes DXF readers use \(a surrogate pair of them for a character beyond U\+FFFF\), and control characters as spaces. Table names \(layers, linetypes, text styles\) are matched case\-insensitively after this escaping.
+Strings are stored as ASCII bytes (R2000 has no Unicode strings): other characters are written as the \\U\+XXXX escapes DXF readers use (a surrogate pair of them for a character beyond U\+FFFF), and control characters as spaces. Table names (layers, linetypes, text styles) are matched case\-insensitively after this escaping.
 
-A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as cad/dxf stores them: an arc whose angles differ by 360 degrees or more either way \(|EndAngle\-StartAngle| \>= 360\) is stored as a circle. Otherwise the counterclockwise sweep is taken from the angle difference before the angles are reduced to one turn, so a near\-full turn whose stored angles round to equal \(such as 0 to \-1e\-15, or \-10 to \-10\-1e\-14\) is stored as a circle, and an arc that sweeps nothing or a sliver whose stored angles round to equal \(10 to 10, \-1e\-15 to 0\) is stored as an arc with equal angles.
+A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as cad/dxf stores them: an arc whose angles differ by 360 degrees or more either way (|EndAngle\-StartAngle| \>= 360) is stored as a circle. Otherwise the counterclockwise sweep is taken from the angle difference before the angles are reduced to one turn, so a near\-full turn whose stored angles round to equal (such as 0 to \-1e\-15, or \-10 to \-10\-1e\-14) is stored as a circle, and an arc that sweeps nothing or a sliver whose stored angles round to equal (10 to 10, \-1e\-15 to 0) is stored as an arc with equal angles.
 
-It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store \(a non\-finite number, a string or list too long for the format, a degenerate entity\), or the error from out.
+It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity), or the error from out.
 
 Write and WriteFile are safe for concurrent use with different arguments.
 
@@ -321,7 +321,7 @@ type Options struct {
 
 ReadOptions are options for [Read](<#Read>). The zero value and nil are the defaults, which are safe for untrusted input.
 
-The memory Read uses follows these limits, not the file size alone: a decoded entity takes more memory than its bytes in the file. With MaxFileSize set to 1 MiB and the other limits at their defaults, a file can still make Read allocate 20 MiB or more \(a 0.6 MB file of 20,000 circles allocates about 13 MB\). Lower MaxEntities and MaxVertices too to bound memory more tightly.
+The memory Read uses follows these limits, not the file size alone: a decoded entity takes more memory than its bytes in the file. With MaxFileSize set to 1 MiB and the other limits at their defaults, a file can still make Read allocate 20 MiB or more (a 0.6 MB file of 20,000 circles allocates about 13 MB). Lower MaxEntities and MaxVertices too to bound memory more tightly.
 
 A negative limit means no limit, for trusted files only: a hostile file can then make Read use up memory. With no MaxFileSize, Read reads the whole stream into memory, however long it is; with no MaxObjects, MaxEntities or MaxVertices, a small file can still decode into far more memory than its size. Read's cap on decoding work for overlapping objects, which grows with the file size, applies whatever the limits.
 
@@ -352,7 +352,7 @@ type ReadOptions struct {
 <a name="Version"></a>
 ## type Version
 
-Version is a DWG file version, named by the six\-byte version ID at the start of the file \(ODA spec §3.2.1 p. 19\).
+Version is a DWG file version, named by the six\-byte version ID at the start of the file (ODA spec §3.2.1 p. 19).
 
 ```go
 type Version string

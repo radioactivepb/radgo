@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radlib-go/encoding/plist"
 ```
 
-Package plist reads and writes Apple property lists in the XML and binary \(bplist00\) formats: Info.plist files in app bundles, launchd job definitions, and preference files.
+Package plist reads and writes Apple property lists in the XML and binary (bplist00) formats: Info.plist files in app bundles, launchd job definitions, and preference files.
 
-Marshal and Unmarshal work like encoding/json's, with struct fields named by a \`plist:"Key"\` tag \(or the field name\), ",omitempty", and "\-" to skip a field:
+Marshal and Unmarshal work like encoding/json's, with struct fields named by a \`plist:"Key"\` tag (or the field name), ",omitempty", and "\-" to skip a field:
 
 ```
 type Info struct {
@@ -22,13 +22,13 @@ var back Info
 format, err := plist.Unmarshal(b, &back)
 ```
 
-Values decoded into an interface \(any\) use these Go types: string, int64 \(uint64 for integers above MaxInt64\), float64, bool, time.Time, \[\]byte, \[\]any, map\[string\]any, and UID \(binary property lists' NSKeyedArchiver references\).
+Values decoded into an interface (any) use these Go types: string, int64 (uint64 for integers above MaxInt64), float64, bool, time.Time, []byte, []any, map[string]any, and UID (binary property lists' NSKeyedArchiver references).
 
-In XML, an \<integer\> is decimal, or hexadecimal with a 0x prefix, with an optional sign that may be followed by white space; leading zeros do not mean octal \("010" is 10\), and underscores and 0b or 0o prefixes are errors. Values above MaxInt64 up to MaxUint64 decode as uint64. White space around the number is accepted, including trailing white space, which Apple's parser rejects.
+In XML, an \<integer\> is decimal, or hexadecimal with a 0x prefix, with an optional sign that may be followed by white space; leading zeros do not mean octal ("010" is 10), and underscores and 0b or 0o prefixes are errors. Values above MaxInt64 up to MaxUint64 decode as uint64. White space around the number is accepted, including trailing white space, which Apple's parser rejects.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -89,10 +89,10 @@ org.example.App
 
 ## Index
 
-- [func Marshal\(v any, f Format\) \(\[\]byte, error\)](<#Marshal>)
+- [func Marshal(v any, f Format) ([]byte, error)](<#Marshal>)
 - [type Format](<#Format>)
-  - [func Unmarshal\(data \[\]byte, v any\) \(Format, error\)](<#Unmarshal>)
-  - [func \(f Format\) String\(\) string](<#Format.String>)
+  - [func Unmarshal(data []byte, v any) (Format, error)](<#Unmarshal>)
+  - [func (f Format) String() string](<#Format.String>)
 - [type Marshaler](<#Marshaler>)
 - [type UID](<#UID>)
 - [type Unmarshaler](<#Unmarshaler>)
@@ -107,7 +107,7 @@ func Marshal(v any, f Format) ([]byte, error)
 
 Marshal encodes v in the given format.
 
-Nesting is limited to 512 levels, the same as Unmarshal accepts, and a value that contains itself \(a map, slice or pointer cycle\) is an error, as is a MarshalPlist method whose results keep nesting. An XML property list holds dates only in the years 0000 to 9999: a time.Time outside them is an error for XML \(the binary format has no such limit\).
+Nesting is limited to 512 levels, the same as Unmarshal accepts, and a value that contains itself (a map, slice or pointer cycle) is an error, as is a MarshalPlist method whose results keep nesting. An XML property list holds dates only in the years 0000 to 9999: a time.Time outside them is an error for XML (the binary format has no such limit).
 
 <a name="Format"></a>
 ## type Format
@@ -173,7 +173,7 @@ xml 3 [a]
 </details>
 
 <a name="Format.String"></a>
-### func \(Format\) String
+### func (Format) String
 
 ```go
 func (f Format) String() string
@@ -204,7 +204,7 @@ type UID uint64
 <a name="Unmarshaler"></a>
 ## type Unmarshaler
 
-Unmarshaler is implemented by types that decode themselves from a generic value \(see the package doc for its types\).
+Unmarshaler is implemented by types that decode themselves from a generic value (see the package doc for its types).
 
 ```go
 type Unmarshaler interface {

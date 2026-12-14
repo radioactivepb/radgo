@@ -6,15 +6,15 @@
 import "git.radon.win/radon/radlib-go/net/psl"
 ```
 
-Package psl answers Public Suffix List questions: the public suffix \("effective TLD"\) of a domain and its registrable domain \(eTLD\+1\), as used for cookie scoping and same\-site checks.
+Package psl answers Public Suffix List questions: the public suffix ("effective TLD") of a domain and its registrable domain (eTLD\+1), as used for cookie scoping and same\-site checks.
 
-The list is embedded \(see data/\) and parsed on first use. To update it:
+The list is embedded (see data/) and parsed on first use. To update it:
 
 ```
 curl -s https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat | gzip -9 > data/public_suffix_list.dat.gz
 ```
 
-Domains may be given in Unicode or ASCII \(Punycode\) form; results keep the form of the input, lowercased.
+Domains may be given in Unicode or ASCII (Punycode) form; results keep the form of the input, lowercased.
 
 ### Quick start
 
@@ -25,7 +25,7 @@ site, _ := psl.RegistrableDomain("www.example.co.uk")     // "example.co.uk"
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -66,9 +66,9 @@ true
 ## Index
 
 - [Variables](<#variables>)
-- [func IsPublicSuffix\(domain string\) bool](<#IsPublicSuffix>)
-- [func PublicSuffix\(domain string\) \(suffix string, icann bool, err error\)](<#PublicSuffix>)
-- [func RegistrableDomain\(domain string\) \(string, error\)](<#RegistrableDomain>)
+- [func IsPublicSuffix(domain string) bool](<#IsPublicSuffix>)
+- [func PublicSuffix(domain string) (suffix string, icann bool, err error)](<#PublicSuffix>)
+- [func RegistrableDomain(domain string) (string, error)](<#RegistrableDomain>)
 
 
 ## Variables
@@ -95,7 +95,7 @@ IsPublicSuffix reports whether domain is exactly a public suffix.
 func PublicSuffix(domain string) (suffix string, icann bool, err error)
 ```
 
-PublicSuffix returns the public suffix of domain and whether it comes from the ICANN section of the list \(false for private suffixes such as "github.io" and for the implicit "\*" rule\).
+PublicSuffix returns the public suffix of domain and whether it comes from the ICANN section of the list (false for private suffixes such as "github.io" and for the implicit "\*" rule).
 
 <a name="RegistrableDomain"></a>
 ## func RegistrableDomain
@@ -104,7 +104,7 @@ PublicSuffix returns the public suffix of domain and whether it comes from the I
 func RegistrableDomain(domain string) (string, error)
 ```
 
-RegistrableDomain returns the public suffix of domain plus one more label \(eTLD\+1\). It returns "" with no error when domain is itself a public suffix.
+RegistrableDomain returns the public suffix of domain plus one more label (eTLD\+1). It returns "" with no error when domain is itself a public suffix.
 
 <details><summary>Example</summary>
 <p>

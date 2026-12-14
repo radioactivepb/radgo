@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/doc/odf"
 ```
 
-Package odf reads OpenDocument text documents and spreadsheets \(.odt, .ods, their templates, and the flat XML .fodt and .fods\), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office.
+Package odf reads OpenDocument text documents and spreadsheets (.odt, .ods, their templates, and the flat XML .fodt and .fods), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office.
 
 Text documents are read into the doc/docx document model, which gives plain text, Markdown and DOCX output for free:
 
@@ -27,30 +27,30 @@ Not supported: presentations and drawings, writing, encrypted files, and recalcu
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func ReadText\(r io.ReaderAt, size int64, opt \*Options\) \(\*docx.Document, error\)](<#ReadText>)
-- [func ReadTextFile\(name string, opt \*Options\) \(\*docx.Document, error\)](<#ReadTextFile>)
+- [func ReadText(r io.ReaderAt, size int64, opt \*Options) (\*docx.Document, error)](<#ReadText>)
+- [func ReadTextFile(name string, opt \*Options) (\*docx.Document, error)](<#ReadTextFile>)
 - [type Cell](<#Cell>)
-  - [func \(c Cell\) Bool\(\) \(bool, bool\)](<#Cell.Bool>)
-  - [func \(c Cell\) Duration\(\) \(time.Duration, bool\)](<#Cell.Duration>)
-  - [func \(c Cell\) Float\(\) \(float64, bool\)](<#Cell.Float>)
-  - [func \(c Cell\) Time\(\) \(time.Time, bool\)](<#Cell.Time>)
+  - [func (c Cell) Bool() (bool, bool)](<#Cell.Bool>)
+  - [func (c Cell) Duration() (time.Duration, bool)](<#Cell.Duration>)
+  - [func (c Cell) Float() (float64, bool)](<#Cell.Float>)
+  - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
 - [type Options](<#Options>)
 - [type Sheet](<#Sheet>)
-  - [func \(s \*Sheet\) Strings\(\) \[\]\[\]string](<#Sheet.Strings>)
+  - [func (s \*Sheet) Strings() [][]string](<#Sheet.Strings>)
 - [type Spreadsheet](<#Spreadsheet>)
-  - [func ReadSpreadsheet\(r io.ReaderAt, size int64, opt \*Options\) \(\*Spreadsheet, error\)](<#ReadSpreadsheet>)
-  - [func ReadSpreadsheetFile\(name string, opt \*Options\) \(\*Spreadsheet, error\)](<#ReadSpreadsheetFile>)
+  - [func ReadSpreadsheet(r io.ReaderAt, size int64, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheet>)
+  - [func ReadSpreadsheetFile(name string, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheetFile>)
 
 
 ## Constants
 
-<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into, counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this \(about four million, half a gigabyte of Cell values\), reading fails with ErrTooLarge.
+<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into, counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge.
 
 ```go
 const MaxCells = 1 << 22
@@ -77,7 +77,7 @@ var ErrTooLarge = errors.New("odf: spreadsheet too large")
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
 ```
 
-ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text \(Document.Text\), Markdown \(Document.Markdown\) or a Word file \(Document.Write\). It reads headings, paragraphs with character formatting resolved through styles, lists \(nesting, numbering, start values\), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, and the document properties. Tracked deletions, comments, headers and footers are left out.
+ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, and the document properties. Tracked deletions, comments, headers and footers are left out.
 
 <a name="ReadTextFile"></a>
 ## func ReadTextFile
@@ -86,7 +86,7 @@ ReadText reads an OpenDocument text document into the docx package's document mo
 func ReadTextFile(name string, opt *Options) (*docx.Document, error)
 ```
 
-ReadTextFile reads an OpenDocument text file \(.odt, .ott or flat .fodt\); see ReadText.
+ReadTextFile reads an OpenDocument text file (.odt, .ott or flat .fodt); see ReadText.
 
 <details><summary>Example</summary>
 <p>
@@ -150,7 +150,7 @@ type Cell struct {
 ```
 
 <a name="Cell.Bool"></a>
-### func \(Cell\) Bool
+### func (Cell) Bool
 
 ```go
 func (c Cell) Bool() (bool, bool)
@@ -159,25 +159,25 @@ func (c Cell) Bool() (bool, bool)
 Bool returns a boolean cell's value.
 
 <a name="Cell.Duration"></a>
-### func \(Cell\) Duration
+### func (Cell) Duration
 
 ```go
 func (c Cell) Duration() (time.Duration, bool)
 ```
 
-Duration returns a time cell's value \(an ISO 8601 duration\).
+Duration returns a time cell's value (an ISO 8601 duration).
 
 <a name="Cell.Float"></a>
-### func \(Cell\) Float
+### func (Cell) Float
 
 ```go
 func (c Cell) Float() (float64, bool)
 ```
 
-Float returns a numeric cell's value \(float, percentage, currency\).
+Float returns a numeric cell's value (float, percentage, currency).
 
 <a name="Cell.Time"></a>
-### func \(Cell\) Time
+### func (Cell) Time
 
 ```go
 func (c Cell) Time() (time.Time, bool)
@@ -219,7 +219,7 @@ type Sheet struct {
 ```
 
 <a name="Sheet.Strings"></a>
-### func \(\*Sheet\) Strings
+### func (\*Sheet) Strings
 
 ```go
 func (s *Sheet) Strings() [][]string
@@ -254,7 +254,7 @@ ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with thei
 func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheetFile reads an OpenDocument spreadsheet \(.ods, .ots or flat .fods\); see ReadSpreadsheet.
+ReadSpreadsheetFile reads an OpenDocument spreadsheet (.ods, .ots or flat .fods); see ReadSpreadsheet.
 
 <details><summary>Example</summary>
 <p>

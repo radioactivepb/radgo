@@ -8,9 +8,9 @@ import "git.radon.win/radon/radlib-go/video/av1"
 
 Package av1 is a pure\-Go AV1 video decoder.
 
-It is a port of the decoding process in the AV1 Bitstream & Decoding Process Specification \(version 1.0.0 with Errata 1\): every function follows the specification's pseudocode, keeping its variable names where that helps checking one against the other. Output is bit\-exact with the specification, and so with libaom and dav1d.
+It is a port of the decoding process in the AV1 Bitstream & Decoding Process Specification (version 1.0.0 with Errata 1): every function follows the specification's pseudocode, keeping its variable names where that helps checking one against the other. Output is bit\-exact with the specification, and so with libaom and dav1d.
 
-The decoder takes temporal units in the low\-overhead bitstream format \(Section 5 of the specification\), as stored in ISOBMFF/MP4, Matroska and AVIF, and returns the frames they show. Annex B streams need their length fields removed first.
+The decoder takes temporal units in the low\-overhead bitstream format (Section 5 of the specification), as stored in ISOBMFF/MP4, Matroska and AVIF, and returns the frames they show. Annex B streams need their length fields removed first.
 
 ### Quick start
 
@@ -25,12 +25,12 @@ for _, f := range frames {
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-Feed the decoder temporal units, as an MP4, Matroska or WebM reader returns them as packets \(media/mp4, media/matroska\). Here a raw OBU stream is decoded in one call.
+Feed the decoder temporal units, as an MP4, Matroska or WebM reader returns them as packets (media/mp4, media/matroska). Here a raw OBU stream is decoded in one call.
 
 ```go
 package main
@@ -75,15 +75,15 @@ true 0
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) Decode\(data \[\]byte\) \(frames \[\]\*Frame, err error\)](<#Decoder.Decode>)
+  - [func (d \*Decoder) Decode(data []byte) (frames []\*Frame, err error)](<#Decoder.Decode>)
 - [type Frame](<#Frame>)
 - [type SequenceHeader](<#SequenceHeader>)
-  - [func ParseSequenceHeader\(b \[\]byte\) \(\*SequenceHeader, error\)](<#ParseSequenceHeader>)
+  - [func ParseSequenceHeader(b []byte) (\*SequenceHeader, error)](<#ParseSequenceHeader>)
 
 
 ## Constants
 
-<a name="KeyFrame"></a>Frame types, the values of Frame.FrameType \(frame\_type in the specification\).
+<a name="KeyFrame"></a>Frame types, the values of Frame.FrameType (frame\_type in the specification).
 
 ```go
 const (
@@ -143,13 +143,13 @@ type Decoder struct {
 ```
 
 <a name="Decoder.Decode"></a>
-### func \(\*Decoder\) Decode
+### func (\*Decoder) Decode
 
 ```go
 func (d *Decoder) Decode(data []byte) (frames []*Frame, err error)
 ```
 
-Decode decodes one temporal unit: a sequence of OBUs in the low\-overhead format, each with obu\_has\_size\_field set \(the last OBU may omit its size\). It returns the frames shown by the temporal unit, usually one.
+Decode decodes one temporal unit: a sequence of OBUs in the low\-overhead format, each with obu\_has\_size\_field set (the last OBU may omit its size). It returns the frames shown by the temporal unit, usually one.
 
 Corrupt or hostile data gives an error, never a panic.
 

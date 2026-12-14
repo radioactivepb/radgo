@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/dataurl"
 ```
 
-Package dataurl decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving\-base64 \(the Infra Standard's base64 used by data: URLs and atob\).
+Package dataurl decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving\-base64 (the Infra Standard's base64 used by data: URLs and atob).
 
 ### Quick start
 
@@ -20,7 +20,7 @@ fmt.Println(d.MIMEType, string(d.Body)) // text/plain hi
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -61,10 +61,10 @@ text/plain;charset=US-ASCII a b
 ## Index
 
 - [Variables](<#variables>)
-- [func ForgivingBase64Decode\(s string\) \(\[\]byte, error\)](<#ForgivingBase64Decode>)
+- [func ForgivingBase64Decode(s string) ([]byte, error)](<#ForgivingBase64Decode>)
 - [type Data](<#Data>)
-  - [func Decode\(u \*url.URL\) \(\*Data, error\)](<#Decode>)
-  - [func Parse\(s string\) \(\*Data, error\)](<#Parse>)
+  - [func Decode(u \*url.URL) (\*Data, error)](<#Decode>)
+  - [func Parse(s string) (\*Data, error)](<#Parse>)
 
 
 ## Variables
@@ -93,7 +93,7 @@ ForgivingBase64Decode implements the Infra Standard's forgiving\-base64 decode: 
 <details><summary>Example</summary>
 <p>
 
-ForgivingBase64Decode accepts input without padding or with embedded whitespace, as atob\(\) does, and rejects input no base64 length can give.
+ForgivingBase64Decode accepts input without padding or with embedded whitespace, as atob() does, and rejects input no base64 length can give.
 
 ```go
 package main
@@ -142,7 +142,7 @@ type Data struct {
 func Decode(u *url.URL) (*Data, error)
 ```
 
-Decode runs the data: URL processor \(Fetch Standard 4.2.1\) on a parsed URL.
+Decode runs the data: URL processor (Fetch Standard 4.2.1) on a parsed URL.
 
 <a name="Parse"></a>
 ### func Parse

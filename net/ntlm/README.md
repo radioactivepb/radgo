@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/ntlm"
 ```
 
-Package ntlm builds NTLM authentication messages \(MS\-NLMP\): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security \(as curl does\) and NTLMv1 otherwise.
+Package ntlm builds NTLM authentication messages (MS\-NLMP): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security (as curl does) and NTLMv1 otherwise.
 
 ### Quick start
 
@@ -20,7 +20,7 @@ auth := ntlm.Authenticate(ch, ntlm.Credentials{
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -62,14 +62,14 @@ a4f49c406510bdcab6824ee7c30fd852
 ## Index
 
 - [Constants](<#constants>)
-- [func Authenticate\(ch \*Challenge, cr Credentials\) \[\]byte](<#Authenticate>)
-- [func LMHash\(password string\) \[\]byte](<#LMHash>)
-- [func NTHash\(password string\) \[\]byte](<#NTHash>)
-- [func NTLMv2Hash\(user, domain, password string\) \[\]byte](<#NTLMv2Hash>)
-- [func Negotiate\(\) \[\]byte](<#Negotiate>)
-- [func SplitUser\(s string\) \(domain, user string\)](<#SplitUser>)
+- [func Authenticate(ch \*Challenge, cr Credentials) []byte](<#Authenticate>)
+- [func LMHash(password string) []byte](<#LMHash>)
+- [func NTHash(password string) []byte](<#NTHash>)
+- [func NTLMv2Hash(user, domain, password string) []byte](<#NTLMv2Hash>)
+- [func Negotiate() []byte](<#Negotiate>)
+- [func SplitUser(s string) (domain, user string)](<#SplitUser>)
 - [type Challenge](<#Challenge>)
-  - [func ParseChallenge\(msg \[\]byte\) \(\*Challenge, error\)](<#ParseChallenge>)
+  - [func ParseChallenge(msg []byte) (\*Challenge, error)](<#ParseChallenge>)
 - [type Credentials](<#Credentials>)
 
 
@@ -96,7 +96,7 @@ const (
 func Authenticate(ch *Challenge, cr Credentials) []byte
 ```
 
-Authenticate builds the type\-3 message answering ch. Like curl, it answers with NTLMv2 when the server negotiated extended session security \(NTLM2 key\) and with NTLMv1 otherwise, and echoes the server's flags.
+Authenticate builds the type\-3 message answering ch. Like curl, it answers with NTLMv2 when the server negotiated extended session security (NTLM2 key) and with NTLMv1 otherwise, and echoes the server's flags.
 
 <a name="LMHash"></a>
 ## func LMHash
@@ -114,7 +114,7 @@ LMHash is LMOWFv1.
 func NTHash(password string) []byte
 ```
 
-NTHash is MD4 of the UTF\-16LE password \(NTOWFv1\).
+NTHash is MD4 of the UTF\-16LE password (NTOWFv1).
 
 <a name="NTLMv2Hash"></a>
 ## func NTLMv2Hash
@@ -132,7 +132,7 @@ NTLMv2Hash is NTOWFv2.
 func Negotiate() []byte
 ```
 
-Negotiate returns the type\-1 message \(as curl sends it\).
+Negotiate returns the type\-1 message (as curl sends it).
 
 <a name="SplitUser"></a>
 ## func SplitUser

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/net/bloburl"
 ```
 
-Package bloburl is a blob URL store \(W3C File API 8\): it mints "blob:\<origin\>/\<uuid\>" URLs for in\-memory or file\-backed data, resolves them, and revokes them. A browser keeps one Store per agent cluster; other programs can use it to hand out opaque, revocable URLs.
+Package bloburl is a blob URL store (W3C File API 8): it mints "blob:\<origin\>/\<uuid\>" URLs for in\-memory or file\-backed data, resolves them, and revokes them. A browser keeps one Store per agent cluster; other programs can use it to hand out opaque, revocable URLs.
 
 ### Quick start
 
@@ -22,12 +22,12 @@ s.Revoke(u, "https://example.com")
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
 
-A Store hands out blob: URLs \(as URL.createObjectURL does\) and resolves them for the same origin.
+A Store hands out blob: URLs (as URL.createObjectURL does) and resolves them for the same origin.
 
 ```go
 package main
@@ -72,25 +72,25 @@ bloburl: not found
 ## Index
 
 - [Variables](<#variables>)
-- [func Origin\(raw string\) string](<#Origin>)
-- [func SliceReader\(b Blob, r Range\) io.Reader](<#SliceReader>)
+- [func Origin(raw string) string](<#Origin>)
+- [func SliceReader(b Blob, r Range) io.Reader](<#SliceReader>)
 - [type Blob](<#Blob>)
 - [type Bytes](<#Bytes>)
-  - [func \(b \*Bytes\) ReadAt\(p \[\]byte, off int64\) \(int, error\)](<#Bytes.ReadAt>)
-  - [func \(b \*Bytes\) Size\(\) int64](<#Bytes.Size>)
-  - [func \(b \*Bytes\) Type\(\) string](<#Bytes.Type>)
+  - [func (b \*Bytes) ReadAt(p []byte, off int64) (int, error)](<#Bytes.ReadAt>)
+  - [func (b \*Bytes) Size() int64](<#Bytes.Size>)
+  - [func (b \*Bytes) Type() string](<#Bytes.Type>)
 - [type Entry](<#Entry>)
 - [type Range](<#Range>)
 - [type Store](<#Store>)
-  - [func \(s \*Store\) Create\(origin string, b Blob\) string](<#Store.Create>)
-  - [func \(s \*Store\) Resolve\(raw string\) \(Entry, error\)](<#Store.Resolve>)
-  - [func \(s \*Store\) Revoke\(raw, origin string\)](<#Store.Revoke>)
-  - [func \(s \*Store\) RevokeOrigin\(origin string\)](<#Store.RevokeOrigin>)
+  - [func (s \*Store) Create(origin string, b Blob) string](<#Store.Create>)
+  - [func (s \*Store) Resolve(raw string) (Entry, error)](<#Store.Resolve>)
+  - [func (s \*Store) Revoke(raw, origin string)](<#Store.Revoke>)
+  - [func (s \*Store) RevokeOrigin(origin string)](<#Store.RevokeOrigin>)
 
 
 ## Variables
 
-<a name="ErrNotFound"></a>ErrNotFound is returned when a URL is not registered \(or was revoked\).
+<a name="ErrNotFound"></a>ErrNotFound is returned when a URL is not registered (or was revoked).
 
 ```go
 var ErrNotFound = errors.New("bloburl: not found")
@@ -103,7 +103,7 @@ var ErrNotFound = errors.New("bloburl: not found")
 func Origin(raw string) string
 ```
 
-Origin returns the origin encoded in a blob URL: the origin of the URL after "blob:" if it is http\(s\), else "null" \(URL Standard 4.7\).
+Origin returns the origin encoded in a blob URL: the origin of the URL after "blob:" if it is http(s), else "null" (URL Standard 4.7).
 
 <a name="SliceReader"></a>
 ## func SliceReader
@@ -112,7 +112,7 @@ Origin returns the origin encoded in a blob URL: the origin of the URL after "bl
 func SliceReader(b Blob, r Range) io.Reader
 ```
 
-SliceReader returns a reader over \[start, end\) of b.
+SliceReader returns a reader over [start, end) of b.
 
 <a name="Blob"></a>
 ## type Blob
@@ -143,7 +143,7 @@ type Bytes struct {
 ```
 
 <a name="Bytes.ReadAt"></a>
-### func \(\*Bytes\) ReadAt
+### func (\*Bytes) ReadAt
 
 ```go
 func (b *Bytes) ReadAt(p []byte, off int64) (int, error)
@@ -152,7 +152,7 @@ func (b *Bytes) ReadAt(p []byte, off int64) (int, error)
 ReadAt implements io.ReaderAt.
 
 <a name="Bytes.Size"></a>
-### func \(\*Bytes\) Size
+### func (\*Bytes) Size
 
 ```go
 func (b *Bytes) Size() int64
@@ -161,7 +161,7 @@ func (b *Bytes) Size() int64
 Size implements Blob: the length of Data.
 
 <a name="Bytes.Type"></a>
-### func \(\*Bytes\) Type
+### func (\*Bytes) Type
 
 ```go
 func (b *Bytes) Type() string
@@ -202,16 +202,16 @@ type Store struct {
 ```
 
 <a name="Store.Create"></a>
-### func \(\*Store\) Create
+### func (\*Store) Create
 
 ```go
 func (s *Store) Create(origin string, b Blob) string
 ```
 
-Create registers b for origin and returns its URL \("blob:" \+ origin \+ "/" \+ UUID\). An opaque origin is given as "null".
+Create registers b for origin and returns its URL ("blob:" \+ origin \+ "/" \+ UUID). An opaque origin is given as "null".
 
 <a name="Store.Resolve"></a>
-### func \(\*Store\) Resolve
+### func (\*Store) Resolve
 
 ```go
 func (s *Store) Resolve(raw string) (Entry, error)
@@ -220,7 +220,7 @@ func (s *Store) Resolve(raw string) (Entry, error)
 Resolve returns the entry for a blob URL; a fragment is ignored.
 
 <a name="Store.Revoke"></a>
-### func \(\*Store\) Revoke
+### func (\*Store) Revoke
 
 ```go
 func (s *Store) Revoke(raw, origin string)
@@ -229,7 +229,7 @@ func (s *Store) Revoke(raw, origin string)
 Revoke removes a blob URL. As in URL.revokeObjectURL, only the origin that created it may revoke it; other calls do nothing.
 
 <a name="Store.RevokeOrigin"></a>
-### func \(\*Store\) RevokeOrigin
+### func (\*Store) RevokeOrigin
 
 ```go
 func (s *Store) RevokeOrigin(origin string)

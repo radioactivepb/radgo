@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/image/iptc"
 
 Package iptc reads and writes IPTC\-IIM metadata, the record format news agencies defined and Photoshop embeds in JPEG and TIFF files: titles, captions, keywords, bylines, copyright notices and locations.
 
-IIM data usually sits inside a Photoshop image resource block \(a JPEG APP13 segment\); FromPhotoshop extracts it and ToPhotoshop puts it back. Parse decodes the data sets, and Data's methods read text with the character set the data declares:
+IIM data usually sits inside a Photoshop image resource block (a JPEG APP13 segment); FromPhotoshop extracts it and ToPhotoshop puts it back. Parse decodes the data sets, and Data's methods read text with the character set the data declares:
 
 ```
 d, err := iptc.Parse(iim)
@@ -16,11 +16,11 @@ title := d.Text(iptc.ObjectName)
 keywords := d.Texts(iptc.Keywords)
 ```
 
-Newer software writes the same fields as XMP \(image/xmp, the Iptc4xmpCore and dc schemas\); image/meta merges the two.
+Newer software writes the same fields as XMP (image/xmp, the Iptc4xmpCore and dc schemas); image/meta merges the two.
 
 ### Status
 
-Stable: inside the v1 compatibility promise \(API.md, "Stability and experimental packages"\).
+Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -65,21 +65,21 @@ Harbor at dusk [harbor boats] Jane Doe
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func EncodeResources\(rs \[\]Resource\) \[\]byte](<#EncodeResources>)
-- [func FromPhotoshop\(b \[\]byte\) \(\[\]byte, error\)](<#FromPhotoshop>)
-- [func ToPhotoshop\(old, iim \[\]byte\) \(\[\]byte, error\)](<#ToPhotoshop>)
+- [func EncodeResources(rs []Resource) []byte](<#EncodeResources>)
+- [func FromPhotoshop(b []byte) ([]byte, error)](<#FromPhotoshop>)
+- [func ToPhotoshop(old, iim []byte) ([]byte, error)](<#ToPhotoshop>)
 - [type Data](<#Data>)
-  - [func Parse\(b \[\]byte\) \(\*Data, error\)](<#Parse>)
-  - [func \(d \*Data\) Encode\(\) \[\]byte](<#Data.Encode>)
-  - [func \(d \*Data\) Set\(t Tag, values ...string\)](<#Data.Set>)
-  - [func \(d \*Data\) Text\(t Tag\) string](<#Data.Text>)
-  - [func \(d \*Data\) Texts\(t Tag\) \[\]string](<#Data.Texts>)
-  - [func \(d \*Data\) UTF8\(\) bool](<#Data.UTF8>)
+  - [func Parse(b []byte) (\*Data, error)](<#Parse>)
+  - [func (d \*Data) Encode() []byte](<#Data.Encode>)
+  - [func (d \*Data) Set(t Tag, values ...string)](<#Data.Set>)
+  - [func (d \*Data) Text(t Tag) string](<#Data.Text>)
+  - [func (d \*Data) Texts(t Tag) []string](<#Data.Texts>)
+  - [func (d \*Data) UTF8() bool](<#Data.UTF8>)
 - [type DataSet](<#DataSet>)
 - [type Resource](<#Resource>)
-  - [func ParseResources\(b \[\]byte\) \(\[\]Resource, error\)](<#ParseResources>)
+  - [func ParseResources(b []byte) ([]Resource, error)](<#ParseResources>)
 - [type Tag](<#Tag>)
-  - [func \(t Tag\) String\(\) string](<#Tag.String>)
+  - [func (t Tag) String() string](<#Tag.String>)
 
 
 ## Constants
@@ -95,7 +95,7 @@ const (
 
 ## Variables
 
-<a name="CodedCharacterSet"></a>Common data sets of the envelope \(1\) and application \(2\) records.
+<a name="CodedCharacterSet"></a>Common data sets of the envelope (1) and application (2) records.
 
 ```go
 var (
@@ -149,7 +149,7 @@ EncodeResources returns a Photoshop image resource block, without the APP13 head
 func FromPhotoshop(b []byte) ([]byte, error)
 ```
 
-FromPhotoshop returns the IIM stream in a Photoshop image resource block \(the payload of a JPEG APP13 segment\), or nil if it has none.
+FromPhotoshop returns the IIM stream in a Photoshop image resource block (the payload of a JPEG APP13 segment), or nil if it has none.
 
 <a name="ToPhotoshop"></a>
 ## func ToPhotoshop
@@ -158,7 +158,7 @@ FromPhotoshop returns the IIM stream in a Photoshop image resource block \(the p
 func ToPhotoshop(old, iim []byte) ([]byte, error)
 ```
 
-ToPhotoshop returns a JPEG APP13 payload \("Photoshop 3.0" header and resource block\) with iim as its IPTC resource, keeping the other resources of old \(which may be nil\) and dropping the stale IPTC digest. A nil iim removes the IPTC resource.
+ToPhotoshop returns a JPEG APP13 payload ("Photoshop 3.0" header and resource block) with iim as its IPTC resource, keeping the other resources of old (which may be nil) and dropping the stale IPTC digest. A nil iim removes the IPTC resource.
 
 <a name="Data"></a>
 ## type Data
@@ -178,10 +178,10 @@ type Data struct {
 func Parse(b []byte) (*Data, error)
 ```
 
-Parse decodes an IIM stream: a sequence of data sets, each 0x1C, record, number, a length and the data. Trailing padding \(zero bytes\) is ignored.
+Parse decodes an IIM stream: a sequence of data sets, each 0x1C, record, number, a length and the data. Trailing padding (zero bytes) is ignored.
 
 <a name="Data.Encode"></a>
-### func \(\*Data\) Encode
+### func (\*Data) Encode
 
 ```go
 func (d *Data) Encode() []byte
@@ -190,13 +190,13 @@ func (d *Data) Encode() []byte
 Encode returns the IIM stream.
 
 <a name="Data.Set"></a>
-### func \(\*Data\) Set
+### func (\*Data) Set
 
 ```go
 func (d *Data) Set(t Tag, values ...string)
 ```
 
-Set replaces all values of a data set with the given text values \(none removes it\). Text is stored as UTF\-8, and Set adds the UTF\-8 marker \(1:90\) when it is missing, converting existing Windows\-1252 values so they keep their meaning.
+Set replaces all values of a data set with the given text values (none removes it). Text is stored as UTF\-8, and Set adds the UTF\-8 marker (1:90) when it is missing, converting existing Windows\-1252 values so they keep their meaning.
 
 <details><summary>Example</summary>
 <p>
@@ -238,7 +238,7 @@ Copyright 2026 Jane Doe
 </details>
 
 <a name="Data.Text"></a>
-### func \(\*Data\) Text
+### func (\*Data) Text
 
 ```go
 func (d *Data) Text(t Tag) string
@@ -247,7 +247,7 @@ func (d *Data) Text(t Tag) string
 Text returns the first value of a data set as text, or "".
 
 <a name="Data.Texts"></a>
-### func \(\*Data\) Texts
+### func (\*Data) Texts
 
 ```go
 func (d *Data) Texts(t Tag) []string
@@ -256,13 +256,13 @@ func (d *Data) Texts(t Tag) []string
 Texts returns every value of a repeatable data set, such as Keywords or Byline, as text.
 
 <a name="Data.UTF8"></a>
-### func \(\*Data\) UTF8
+### func (\*Data) UTF8
 
 ```go
 func (d *Data) UTF8() bool
 ```
 
-UTF8 reports whether the data declares UTF\-8 \(1:90 is ESC % G\).
+UTF8 reports whether the data declares UTF\-8 (1:90 is ESC % G).
 
 <a name="DataSet"></a>
 ## type DataSet
@@ -308,7 +308,7 @@ type Tag struct{ Record, Number uint8 }
 ```
 
 <a name="Tag.String"></a>
-### func \(Tag\) String
+### func (Tag) String
 
 ```go
 func (t Tag) String() string

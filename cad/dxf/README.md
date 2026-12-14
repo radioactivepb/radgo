@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/cad/dxf"
 
 Package dxf reads and writes AutoCAD DXF files in the ASCII form, from and to the model in cad/drawing.
 
-[Write](<#Write>) produces R2000 to R2018 files \(AC1015 to AC1032\) that AutoCAD, BricsCAD, LibreCAD and ezdxf open without a recovery prompt: LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use.
+[Write](<#Write>) produces R2000 to R2018 files (AC1015 to AC1032) that AutoCAD, BricsCAD, LibreCAD and ezdxf open without a recovery prompt: LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use.
 
 ```
 var d drawing.Drawing
@@ -16,13 +16,13 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dxf.Write(w, &d, nil)
 ```
 
-[Read](<#Read>) reads the same entity types back from any ASCII DXF file, along with the layer, linetype and text style tables and the drawing units and extents, and skips what it does not model \(blocks, inserts, dimensions, paper space, objects\). It is bounded by [ReadOptions](<#ReadOptions>) limits, so with its default limits it is safe on untrusted input; a negative limit, which means no limit, is not.
+[Read](<#Read>) reads the same entity types back from any ASCII DXF file, along with the layer, linetype and text style tables and the drawing units and extents, and skips what it does not model (blocks, inserts, dimensions, paper space, objects). It is bounded by [ReadOptions](<#ReadOptions>) limits, so with its default limits it is safe on untrusted input; a negative limit, which means no limit, is not.
 
-The reference is Autodesk's DXF Reference for AutoCAD 2018. Writer output is checked with ezdxf's auditor \(an interop test, gated by DXF\_EZDXF=1\) and read back by [Read](<#Read>).
+The reference is Autodesk's DXF Reference for AutoCAD 2018. Writer output is checked with ezdxf's auditor (an interop test, gated by DXF\_EZDXF=1) and read back by [Read](<#Read>).
 
 ### Status
 
-Experimental: not yet opened in AutoCAD by an automated test; Read does not handle binary DXF, polyline HATCH edges other than polyline loops, or the old POLYLINE/VERTEX entities. Entities in a plane tilted from world XY are read as their projection on it \(see [Read](<#Read>)\), which has not been checked against another reader.
+Experimental: not yet opened in AutoCAD by an automated test; Read does not handle binary DXF, polyline HATCH edges other than polyline loops, or the old POLYLINE/VERTEX entities. Entities in a plane tilted from world XY are read as their projection on it (see [Read](<#Read>)), which has not been checked against another reader.
 
 Write and Read are safe for concurrent use with different arguments.
 
@@ -74,16 +74,16 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Read\(r io.Reader, opt \*ReadOptions\) \(\*drawing.Drawing, error\)](<#Read>)
-- [func ReadFile\(path string, opt \*ReadOptions\) \(\*drawing.Drawing, error\)](<#ReadFile>)
-- [func Write\(out io.Writer, d \*drawing.Drawing, opt \*WriteOptions\) error](<#Write>)
-- [func WriteFile\(path string, d \*drawing.Drawing, opt \*WriteOptions\) error](<#WriteFile>)
+- [func Read(r io.Reader, opt \*ReadOptions) (\*drawing.Drawing, error)](<#Read>)
+- [func ReadFile(path string, opt \*ReadOptions) (\*drawing.Drawing, error)](<#ReadFile>)
+- [func Write(out io.Writer, d \*drawing.Drawing, opt \*WriteOptions) error](<#Write>)
+- [func WriteFile(path string, d \*drawing.Drawing, opt \*WriteOptions) error](<#WriteFile>)
 - [type Options](<#Options>)
 - [type ReadOptions](<#ReadOptions>)
 - [type SyntaxError](<#SyntaxError>)
-  - [func \(e \*SyntaxError\) Error\(\) string](<#SyntaxError.Error>)
+  - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 - [type Version](<#Version>)
-  - [func ParseVersion\(name string\) \(Version, error\)](<#ParseVersion>)
+  - [func ParseVersion(name string) (Version, error)](<#ParseVersion>)
 - [type WriteOptions](<#WriteOptions>)
 
 
@@ -138,9 +138,9 @@ var ErrTooLarge = errors.New("dxf: file too large")
 func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
 ```
 
-Read reads an ASCII DXF file into a drawing. It keeps the model space entities of the types cad/drawing models \(LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT, and HATCH with polyline boundary loops\), the LAYER, LTYPE and STYLE tables, and the $INSUNITS, $EXTMIN and $EXTMAX header variables; everything else is skipped. Strings in files before R2007 are decoded from the $DWGCODEPAGE code page, \\U\+XXXX escapes are expanded, and the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %. A TEXT height of 0, which DXF reads as the height of the text style, becomes the fixed height of the STYLE entry the text names \(Standard if none; the first entry of a name counts, and shape file entries do not\) when that is positive; otherwise, for a style with no fixed height or one the file does not define, the height stays 0.
+Read reads an ASCII DXF file into a drawing. It keeps the model space entities of the types cad/drawing models (LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT, and HATCH with polyline boundary loops), the LAYER, LTYPE and STYLE tables, and the \$INSUNITS, \$EXTMIN and \$EXTMAX header variables; everything else is skipped. Strings in files before R2007 are decoded from the \$DWGCODEPAGE code page, \\U\+XXXX escapes are expanded, and the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %. A TEXT height of 0, which DXF reads as the height of the text style, becomes the fixed height of the STYLE entry the text names (Standard if none; the first entry of a name counts, and shape file entries do not) when that is positive; otherwise, for a style with no fixed height or one the file does not define, the height stays 0.
 
-ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the entity's object coordinate system \(OCS, set by its extrusion, groups 210/220/230\) to the world by the DXF arbitrary axis algorithm, and ELLIPSE parameters follow its extrusion, so mirrored entities \(extrusion 0,0,\-1\) read where CAD programs draw them: angles and the direction of arcs and bulges turn. The drawing is the world XY plane; an entity in a plane tilted from it reads as its projection: a circle or arc becomes an Ellipse, and polylines and hatches with only straight segments keep their projected vertices. Read leaves out what a projection cannot keep: tilted polylines and hatches with bulges, tilted TEXT, circles, arcs and ellipses whose plane is seen edge on, and entities with a zero extrusion. Mirrored TEXT reads in the form AutoCAD draws with MIRRTEXT=0: readable, over the same box, with the rotation negated, left and right alignment swapped and the text anchored at the other end of its box.
+ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the entity's object coordinate system (OCS, set by its extrusion, groups 210/220/230) to the world by the DXF arbitrary axis algorithm, and ELLIPSE parameters follow its extrusion, so mirrored entities (extrusion 0,0,\-1) read where CAD programs draw them: angles and the direction of arcs and bulges turn. The drawing is the world XY plane; an entity in a plane tilted from it reads as its projection: a circle or arc becomes an Ellipse, and polylines and hatches with only straight segments keep their projected vertices. Read leaves out what a projection cannot keep: tilted polylines and hatches with bulges, tilted TEXT, circles, arcs and ellipses whose plane is seen edge on, and entities with a zero extrusion. Mirrored TEXT reads in the form AutoCAD draws with MIRRTEXT=0: readable, over the same box, with the rotation negated, left and right alignment swapped and the text anchored at the other end of its box.
 
 Read streams r; it returns a \*SyntaxError for malformed input, an error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported for a binary DXF file, or the error from r.
 
@@ -160,11 +160,11 @@ ReadFile reads the DXF file at path, as [Read](<#Read>) does.
 func Write(out io.Writer, d *drawing.Drawing, opt *WriteOptions) error
 ```
 
-Write writes d to out as an ASCII DXF file. The file has the header variables, tables \(layers, linetypes, text styles, block records\), model and paper space blocks and the objects \(root dictionary, layouts, plot style placeholder\) that AutoCAD needs to open it without a recovery prompt; every handle is unique and every owner reference resolves.
+Write writes d to out as an ASCII DXF file. The file has the header variables, tables (layers, linetypes, text styles, block records), model and paper space blocks and the objects (root dictionary, layouts, plot style placeholder) that AutoCAD needs to open it without a recovery prompt; every handle is unique and every owner reference resolves.
 
-Write does not modify d. Strings are written as UTF\-8 for R2007 and later, and with \\U\+XXXX escapes for non\-ASCII characters before that \(a surrogate pair for a character beyond U\+FFFF\). Control characters in strings become spaces, and a TEXT value is cut at 255 characters.
+Write does not modify d. Strings are written as UTF\-8 for R2007 and later, and with \\U\+XXXX escapes for non\-ASCII characters before that (a surrogate pair for a character beyond U\+FFFF). Control characters in strings become spaces, and a TEXT value is cut at 255 characters.
 
-The file is valid for every drawing Write accepts: names of layers, linetypes and styles lose the characters DXF forbids \(they become underscores\), duplicates \(names compare without regard to case\) and empty names are dropped, and a layer an entity uses that the drawing does not list is added. An entity that names a linetype or text style the drawing does not list is written with the ByLayer linetype or the Standard style. Lineweights become the nearest standard weight. An arc whose angles differ by 360 degrees or more either way, or that is a full turn to within a rounding step of the written angles, is written as a circle, and an ellipse with a ratio over 1 with its axes swapped. Entities that have no valid form are left out: polylines with fewer than two vertices, hatches with no loop of three vertices, circles and arcs without a positive radius or a sweep, ellipses with no axis, ratio or sweep, splines whose degree, point count or knots do not fit, and text with no characters or a negative height. TEXT with height 0 \(the text style's height; [Read](<#Read>) gives it the style's fixed height where the file has one\) is written at \[WriteOptions.TextHeight\], since the styles Write emits have no fixed height.
+The file is valid for every drawing Write accepts: names of layers, linetypes and styles lose the characters DXF forbids (they become underscores), duplicates (names compare without regard to case) and empty names are dropped, and a layer an entity uses that the drawing does not list is added. An entity that names a linetype or text style the drawing does not list is written with the ByLayer linetype or the Standard style. Lineweights become the nearest standard weight. An arc whose angles differ by 360 degrees or more either way, or that is a full turn to within a rounding step of the written angles, is written as a circle, and an ellipse with a ratio over 1 with its axes swapped. Entities that have no valid form are left out: polylines with fewer than two vertices, hatches with no loop of three vertices, circles and arcs without a positive radius or a sweep, ellipses with no axis, ratio or sweep, splines whose degree, point count or knots do not fit, and text with no characters or a negative height. TEXT with height 0 (the text style's height; [Read](<#Read>) gives it the style's fixed height where the file has one) is written at [WriteOptions.TextHeight], since the styles Write emits have no fixed height.
 
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a non\-finite number, or the error from out.
 
@@ -195,7 +195,7 @@ type Options = WriteOptions
 
 ReadOptions are options for [Read](<#Read>). The zero value and nil are the defaults, which are safe for untrusted input.
 
-A negative limit means no limit, for trusted files only: Read keeps what it reads in memory, so a hostile file can then make it use up memory \(with no line limit, one line of the whole file is held at once\).
+A negative limit means no limit, for trusted files only: Read keeps what it reads in memory, so a hostile file can then make it use up memory (with no line limit, one line of the whole file is held at once).
 
 ```go
 type ReadOptions struct {
@@ -228,7 +228,7 @@ type SyntaxError struct {
 ```
 
 <a name="SyntaxError.Error"></a>
-### func \(\*SyntaxError\) Error
+### func (\*SyntaxError) Error
 
 ```go
 func (e *SyntaxError) Error() string
@@ -239,7 +239,7 @@ Error returns the message with its line number.
 <a name="Version"></a>
 ## type Version
 
-Version is a DXF file version, named by its $ACADVER value.
+Version is a DXF file version, named by its \$ACADVER value.
 
 ```go
 type Version string
@@ -265,7 +265,7 @@ const (
 func ParseVersion(name string) (Version, error)
 ```
 
-ParseVersion returns the version named by a release name such as "R2000" or "2013", or by an $ACADVER value such as "AC1015". Case is ignored. It returns an error wrapping ErrUnsupported for other names.
+ParseVersion returns the version named by a release name such as "R2000" or "2013", or by an \$ACADVER value such as "AC1015". Case is ignored. It returns an error wrapping ErrUnsupported for other names.
 
 <details><summary>Example</summary>
 <p>

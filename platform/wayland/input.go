@@ -61,7 +61,7 @@ func (s *Seat) GetKeyboard() (*Keyboard, error) {
 // had touch is a protocol error.
 func (s *Seat) GetTouch() (*Touch, error) {
 	t := &Touch{}
-	s.newChild(&t.Proxy, t)
+	s.NewChild(&t.Proxy, t)
 	return t, s.Send(2, func(e *Encoder) { e.Uint(t.id) })
 }
 
@@ -225,22 +225,23 @@ type Touch struct {
 	OnOrientation func(id int32, orientation Fixed)
 }
 
-// Dispatch decodes event op for the Touch (Object).
+// Dispatch decodes event op for the Touch (Object). A short event calls
+// no handler; Conn reports the decoding error.
 func (t *Touch) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
 		serial, tm, surf, id, x, y := m.Uint(), m.Uint(), m.Uint(), m.Int(), m.Fixed(), m.Fixed()
-		if t.OnDown != nil {
+		if m.Err == nil && t.OnDown != nil {
 			t.OnDown(serial, tm, surf, id, x, y)
 		}
 	case 1:
 		serial, tm, id := m.Uint(), m.Uint(), m.Int()
-		if t.OnUp != nil {
+		if m.Err == nil && t.OnUp != nil {
 			t.OnUp(serial, tm, id)
 		}
 	case 2:
 		tm, id, x, y := m.Uint(), m.Int(), m.Fixed(), m.Fixed()
-		if t.OnMotion != nil {
+		if m.Err == nil && t.OnMotion != nil {
 			t.OnMotion(tm, id, x, y)
 		}
 	case 3:
@@ -253,12 +254,12 @@ func (t *Touch) Dispatch(op uint16, m *Decoder) error {
 		}
 	case 5:
 		id, major, minor := m.Int(), m.Fixed(), m.Fixed()
-		if t.OnShape != nil {
+		if m.Err == nil && t.OnShape != nil {
 			t.OnShape(id, major, minor)
 		}
 	case 6:
 		id, o := m.Int(), m.Fixed()
-		if t.OnOrientation != nil {
+		if m.Err == nil && t.OnOrientation != nil {
 			t.OnOrientation(id, o)
 		}
 	}

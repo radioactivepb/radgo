@@ -1156,3 +1156,21 @@ func FuzzReply(f *testing.F) {
 		}
 	})
 }
+
+// N8: a Read on a Retrieve reader after Conn.Close reports ErrClosed, not
+// the network's "use of closed network connection".
+func TestReaderReadAfterClose(t *testing.T) {
+	fs := newFakeServer(t, map[string][]byte{"/f": bytes.Repeat([]byte("x"), 1<<20)}, nil)
+	c := dial(t, fs.addr(), bob)
+	r, err := c.Retrieve(context.Background(), "f", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if _, err := io.ReadAll(r); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Read after Close: %v, want ErrClosed", err)
+	}
+	if err := r.Close(); !errors.Is(err, ErrClosed) {
+		t.Fatalf("reader Close: %v", err)
+	}
+}

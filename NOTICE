@@ -16,6 +16,9 @@ Package map
   doc/pdf      Adobe core-14 AFM widths  MustRead notice, section 4
   font/shape, unicode/*, intl/*  Unicode UCD and CLDR  Unicode License V3
   text/fuzzy   fzf v0.65.0               MIT
+  text/vt      kitty graphics protocol spec, rowcolumn-diacritics.txt
+               (list of 297 code points only, no code)
+               https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
 
 
 1. HarfBuzz (font/shape, font/sfnt, font/internal/varstore, font/color)
@@ -261,3 +264,15 @@ text/fuzzy/testdata/fzf/LICENSE):
     CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
     TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
     SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+7. kitty Unicode placeholder diacritics (text/vt)
+-------------------------------------------------
+text/vt/placeholder_table.go lists, in order, the 297 combining characters
+that the kitty graphics protocol's Unicode placeholders use to number rows
+and columns (kitty's rowcolumn-diacritics.txt, as referenced by the protocol
+specification at
+https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders).
+The list is factual interoperability data taken from the protocol
+specification: only the code points and their order are used, a terminal
+must use exactly these to interoperate, and no kitty code or text is copied.

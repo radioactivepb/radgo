@@ -1,6 +1,7 @@
 package sixel
 
 import (
+	"image"
 	"image/color"
 	"strconv"
 	"strings"
@@ -84,18 +85,48 @@ func TestDecodeLimits(t *testing.T) {
 	}
 }
 
+// DecodeOptions bounds the pixel count, not only the sides: drawing past
+// MaxPixels is dropped, and what was drawn before it is kept.
+func TestDecodePixelBudget(t *testing.T) {
+	const maxPixels = 300 * 300
+	for _, s := range []string{
+		"\"1;1;9999;9999#0~",
+		strings.Repeat("!9999~-", 1666),
+		strings.Repeat("!300~-", 100),
+		strings.Repeat("~", 400) + "-" + strings.Repeat("!1000~$!50~-", 200),
+	} {
+		img := DecodeOptions([]byte(s), &Options{MaxPixels: maxPixels})
+		if img == nil {
+			continue
+		}
+		b := img.Bounds()
+		if b.Dx()*b.Dy() > maxPixels || len(img.Pix) != b.Dx()*b.Dy()*4 {
+			t.Errorf("%.20q: %v (%d bytes) over %d pixels", s, b, len(img.Pix), maxPixels)
+		}
+	}
+	// The drawing that fits stays: 300 wide, as many bands as fit.
+	img := DecodeOptions([]byte(strings.Repeat("#2!300~-", 100)), &Options{MaxPixels: maxPixels})
+	if img == nil || img.Bounds() != image.Rect(0, 0, 300, 300) || img.RGBAAt(299, 299).A != 255 {
+		t.Fatalf("image %v", img)
+	}
+	// Defaults: nil options.
+	if img := DecodeOptions([]byte("#1~"), nil); img == nil || img.Bounds() != image.Rect(0, 0, 1, 6) {
+		t.Fatalf("nil options: %v", img)
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	f.Add([]byte("#0;2;100;0;0#0~~~~$-#1;2;0;100;0!10~"))
 	f.Add([]byte("\"1;1;20;20#3!20~-!20~"))
 	f.Add([]byte("!999999999~"))
 	f.Add([]byte("#255;1;360;50;100~"))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		img := Decode(data, 500)
+		img := DecodeOptions(data, &Options{MaxSide: 500, MaxPixels: 300 * 300})
 		if img == nil {
 			return
 		}
 		b := img.Bounds()
-		if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > 500 || b.Dy() > 500 {
+		if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > 500 || b.Dy() > 500 || b.Dx()*b.Dy() > 300*300 {
 			t.Fatalf("image %v is over the limit", b)
 		}
 		if len(img.Pix) < b.Dx()*b.Dy()*4 {

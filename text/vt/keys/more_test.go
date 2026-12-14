@@ -1,0 +1,99 @@
+package keys
+
+import "testing"
+
+func TestIsModifier(t *testing.T) {
+	for _, k := range []uint32{KeyLeftCtrl, KeyRightCtrl, KeyLeftShift, KeyRightShift, KeyLeftAlt, KeyRightAlt, KeyLeftMeta, KeyRightMeta, KeyCapsLock} {
+		if !IsModifier(k) {
+			t.Errorf("%d is a modifier", k)
+		}
+	}
+	for _, k := range []uint32{30, KeyEnter, KeyEsc, KeyF1} {
+		if IsModifier(k) {
+			t.Errorf("%d is not a modifier", k)
+		}
+	}
+}
+
+func TestCtrlBytes(t *testing.T) {
+	for c, want := range map[byte]byte{
+		'a': 1, 'z': 26, ' ': 0, '2': 0, '@': 0, '[': 0x1b, '3': 0x1b, '\\': 0x1c, '4': 0x1c,
+		']': 0x1d, '5': 0x1d, '6': 0x1e, '/': 0x1f, '-': 0x1f, '7': 0x1f, '8': 0x7f,
+	} {
+		if got, ok := ctrlByte(c); !ok || got != want {
+			t.Errorf("ctrlByte(%q) = %#x, %v; want %#x", c, got, ok, want)
+		}
+	}
+	for _, c := range []byte{'1', '9', '0', '.', ';'} {
+		if _, ok := ctrlByte(c); ok {
+			t.Errorf("ctrlByte(%q) has a control code", c)
+		}
+	}
+}
+
+func TestKeyForRune(t *testing.T) {
+	for r, want := range map[rune]uint32{'a': 30, 'A': 30, '1': 2, '!': 2, '/': 53, ' ': KeySpace, '*': 9, 'é': 0} {
+		if got := KeyForRune(r); got != want {
+			t.Errorf("KeyForRune(%q) = %d, want %d", r, got, want)
+		}
+	}
+	for _, c := range []struct {
+		r       rune
+		key     uint32
+		shifted bool
+	}{
+		{'a', 30, false}, {'A', 30, true}, {'!', 2, true}, {'1', 2, false}, {'+', 13, true}, {' ', KeySpace, false}, {'é', 0, false},
+	} {
+		if k, s := KeyForRuneShifted(c.r); k != c.key || s != c.shifted {
+			t.Errorf("KeyForRuneShifted(%q) = %d, %v; want %d, %v", c.r, k, s, c.key, c.shifted)
+		}
+	}
+}
+
+func TestItoa(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 7: "7", 42: "42", 1234567: "1234567"} {
+		if got := itoa(n); got != want {
+			t.Errorf("itoa(%d) = %q", n, got)
+		}
+	}
+}
+
+func TestEncodeRuneMore(t *testing.T) {
+	for _, c := range []struct {
+		r         rune
+		ctrl, alt bool
+		want      string
+	}{
+		{'[', true, false, "\x1b"},
+		{'1', true, false, ""},
+		{'a', true, true, "\x1b\x01"},
+		{'€', false, false, "€"},
+	} {
+		if got := string(EncodeRune(c.r, c.ctrl, c.alt)); got != c.want {
+			t.Errorf("EncodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
+		}
+	}
+}
+
+func TestEncodeMouseFormats(t *testing.T) {
+	tests := []struct {
+		f          MouseFormat
+		code, x, y int
+		press      bool
+		want       string
+	}{
+		{FormatURXVT, MouseLeft, 4, 2, true, "\x1b[32;5;3M"},
+		{FormatURXVT, MouseLeft, 4, 2, false, "\x1b[35;5;3M"},
+		{FormatURXVT, MouseWheelUp, 4, 2, false, ""},
+		{FormatUTF8, MouseLeft, 300, 2, true, "\x1b[M ō#"},
+		{FormatUTF8, MouseLeft, 2100, 2, true, ""},
+		{FormatSGRPixels, MouseRight, 120, 33, true, "\x1b[<2;121;34M"},
+		{FormatSGRPixels, MouseRight, 120, 33, false, "\x1b[<2;121;34m"},
+		{FormatX10, MouseWheelLeft, 0, 0, true, "\x1b[Mb!!"},
+	}
+	for _, tt := range tests {
+		if got := string(EncodeMouseAs(tt.f, tt.code, tt.x, tt.y, tt.press)); got != tt.want {
+			t.Errorf("%d %d at %d,%d press %v: %q, want %q", tt.f, tt.code, tt.x, tt.y, tt.press, got, tt.want)
+		}
+	}
+}

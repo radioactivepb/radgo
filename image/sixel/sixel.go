@@ -16,6 +16,24 @@ import (
 // when no limit is given.
 const DefaultMaxSide = 10000
 
+// DefaultMaxPixels is the most pixels (width times height) DecodeOptions
+// lets an image have when Options.MaxPixels is zero: 16 Mi pixels, 64 MiB
+// as RGBA.
+const DefaultMaxPixels = 16 << 20
+
+// Options bounds what DecodeOptions allocates. The zero value means the
+// defaults.
+type Options struct {
+	// MaxSide is the largest width or height, in pixels, the image grows
+	// to. Zero or less means DefaultMaxSide.
+	MaxSide int
+	// MaxPixels is the most pixels (width times height) the image may
+	// have; it is also a bound on the working canvas, so at most about
+	// twice MaxPixels*4 bytes are allocated at once. Zero means
+	// DefaultMaxPixels, negative means no limit beyond MaxSide.
+	MaxPixels int
+}
+
 // vt340Palette is the VT340 default palette for the first 16 registers.
 var vt340Palette = [16][3]uint8{
 	{0, 0, 0}, {51, 51, 204}, {204, 33, 33}, {51, 204, 51},
@@ -33,9 +51,33 @@ var vt340Palette = [16][3]uint8{
 //
 // Colour registers start with the VT340's 16-colour palette, repeated over
 // all 256 registers, and accept both RGB (2) and HLS (1) definitions.
+//
+// Decode bounds only the sides, so an image can take maxSide*maxSide*4
+// bytes (381 MiB at DefaultMaxSide). For data from an untrusted source use
+// DecodeOptions, which also bounds the pixel count.
 func Decode(data []byte, maxSide int) *image.RGBA {
+	return DecodeOptions(data, &Options{MaxSide: maxSide, MaxPixels: -1})
+}
+
+// DecodeOptions is Decode with limits on the image size: neither side
+// grows past o.MaxSide, and the image does not grow past o.MaxPixels
+// pixels; drawing that would need more is dropped, as is a raster
+// attribute asking for more. o may be nil for the defaults.
+func DecodeOptions(data []byte, o *Options) *image.RGBA {
+	var opt Options
+	if o != nil {
+		opt = *o
+	}
+	maxSide := opt.MaxSide
 	if maxSide <= 0 {
 		maxSide = DefaultMaxSide
+	}
+	maxPixels := int64(opt.MaxPixels)
+	switch {
+	case maxPixels == 0:
+		maxPixels = DefaultMaxPixels
+	case maxPixels < 0:
+		maxPixels = int64(maxSide) * int64(maxSide)
 	}
 	var pal [256][4]uint8
 	for i := range pal {
@@ -57,6 +99,10 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 		if nw <= stride && nh <= rows {
 			return true
 		}
+		// The image will be at least max(w, nw) by max(h, nh).
+		if int64(max(w, nw))*int64(max(h, nh)) > maxPixels {
+			return false
+		}
 		ns, nr := max(stride, nw, 64), max(rows, nh, 6)
 		if nw > stride {
 			ns = max(nw, stride*2)
@@ -65,9 +111,18 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 			nr = max(nh, rows*2)
 		}
 		ns, nr = min(ns, maxSide), min(nr, maxSide)
+		if int64(ns)*int64(nr) > maxPixels {
+			// Doubling would pass the budget: grow only as far as needed.
+			ns, nr = max(stride, nw), max(rows, nh)
+			if int64(ns)*int64(nr) > maxPixels {
+				ns, nr = max(w, nw), max(h, nh)
+			}
+		}
 		np := make([]uint8, ns*nr*4)
-		for r := 0; r < rows; r++ {
-			copy(np[r*ns*4:], pixels[r*stride*4:(r+1)*stride*4])
+		// Only the w by h corner holds anything, and the new canvas
+		// holds at least that.
+		for r := 0; r < h; r++ {
+			copy(np[r*ns*4:r*ns*4+w*4], pixels[r*stride*4:r*stride*4+w*4])
 		}
 		pixels, stride, rows = np, ns, nr
 		return true
@@ -168,6 +223,9 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 	}
 	if w == 0 || h == 0 {
 		return nil
+	}
+	if stride == w && rows == h {
+		return &image.RGBA{Pix: pixels[:w*h*4], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for r := 0; r < h; r++ {

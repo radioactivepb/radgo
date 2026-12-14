@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // A FIFO, or a symlink to an endless device, put where the staged file
@@ -50,7 +52,7 @@ func TestApplyRefusesSpecialFiles(t *testing.T) {
 				if !errors.Is(err, ErrChecksum) {
 					t.Fatalf("Apply = %v, want ErrChecksum", err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(testutil.Scale(5 * time.Second)):
 				// Unblock a FIFO open so the goroutine can finish.
 				if w, err := os.OpenFile(staged, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 					w.Close()

@@ -8,17 +8,22 @@
 //
 // # Variable fonts
 //
-// Variable TrueType fonts are supported: Axes and NamedInstances read
-// fvar, and Instance returns the font at chosen axis values (normalized
-// through avar, versions 1 and 2), whose outlines have the gvar deltas
-// applied (with interpolation of untouched points and the phantom
-// points), whose advances have the HVAR deltas (or the phantom points'
-// when there is no HVAR) and whose Metrics have the MVAR deltas. The
-// results match HarfBuzz's. A Font from Parse is the default instance.
-// font/shape (GDEF, GPOS, GSUB) and font/color (COLR) vary when given an
-// instance. Not covered: CFF2 outlines (Parse refuses CFF2-only fonts),
-// variations of Kern, vertical metrics (VVAR) and Subset, which always
-// writes the default instance.
+// Axes reads a variable font's fvar axes, and Instance returns the font
+// at chosen axis values, normalized through avar (versions 1 and 2). At
+// an instance, TrueType outlines have the gvar deltas applied (with
+// interpolation of untouched points, and the phantom points that place
+// the glyph) and CFF2 outlines are blended; advances have the HVAR
+// deltas (or, for TrueType without HVAR, come from the phantom points);
+// Metrics has the MVAR deltas and Style the wght, ital and slnt values.
+// The coordinates, TrueType outlines, advances and x-height are checked
+// against HarfBuzz 15 on two OFL test fonts. Not yet checked against a
+// reference (no test font has them): HVAR left side bearing maps, the
+// MVAR ascender, descender, line gap and cap height records, and the
+// slnt and ital axes in Style. Not covered: variations of Kern and of
+// the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read
+// those), vertical metrics (VVAR), and Subset, which always writes the
+// default instance. A font with more than 64 axes is treated as not
+// variable.
 //
 // # Status
 //
@@ -122,8 +127,8 @@ type Font struct {
 	kern                  data
 	gpos                  *gposKern
 
-	vf   *varFont  // variation tables, nil for a static font
-	inst *instance // nil for a Font from Parse
+	vf   *varFont  // variation tables, nil when the font is not variable
+	inst *instance // nil at the default instance
 }
 
 // Collection is a TrueType/OpenType collection (.ttc or .otc).
@@ -194,6 +199,11 @@ func parseAt(src data, off int) (*Font, error) {
 	for i := 0; i < n; i++ {
 		rec := off + 12 + 16*i
 		t := src.u32(rec)
+		// The directory is sorted by tag, so a tag appears once; a
+		// repeat is malformed (as golang.org/x/image/font/sfnt has it).
+		if _, dup := f.tables[t]; dup {
+			return nil, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
+		}
 		toff, tlen := int(src.u32(rec+8)), int(src.u32(rec+12))
 		td := src.slice(toff, tlen)
 		if td == nil {
@@ -234,7 +244,9 @@ func (f *Font) usable() error {
 	switch {
 	case f.tables[tag("CFF ")] != nil:
 	case f.tables[tag("CFF2")] != nil:
-		return fmt.Errorf("%w: CFF2 outlines", ErrUnsupported)
+		if v := f.tables[tag("CFF2")].u8(0); v != 2 {
+			return fmt.Errorf("%w: CFF2 version %d", ErrUnsupported, v)
+		}
 	case f.tables[tag("glyf")] != nil && f.tables[tag("loca")] != nil:
 	case !f.hasBitmaps():
 		return fmt.Errorf("%w: glyf/loca or CFF", ErrMissing)
@@ -274,6 +286,12 @@ func (f *Font) parseTables() error {
 			return err
 		}
 		f.cff = c
+	} else if cff2 := f.tables[tag("CFF2")]; cff2 != nil {
+		c, err := parseCFF2(cff2, f.numGlyphs, f.unitsPerEm)
+		if err != nil {
+			return err
+		}
+		f.cff = c
 	} else if f.tables[tag("glyf")] != nil && f.tables[tag("loca")] != nil {
 		f.glyf, f.loca = f.tables[tag("glyf")], f.tables[tag("loca")]
 	}
@@ -283,6 +301,7 @@ func (f *Font) parseTables() error {
 	if g := f.tables[tag("GPOS")]; g != nil {
 		f.gpos = parseGPOSKern(g)
 	}
+	// Parsed once here rather than on every Instance call (#198).
 	f.vf = parseVariations(f)
 	return nil
 }
@@ -325,8 +344,8 @@ func (f *Font) hasBitmaps() bool {
 	return false
 }
 
-// IsCFF reports whether outlines are cubic CFF charstrings rather than
-// quadratic glyf contours.
+// IsCFF reports whether outlines are cubic CFF or CFF2 charstrings rather
+// than quadratic glyf contours.
 func (f *Font) IsCFF() bool { return f.cff != nil }
 
 // Metrics are font-wide vertical metrics in font units. Descent is
@@ -343,7 +362,8 @@ type Metrics struct {
 // values when the font asks for them (USE_TYPO_METRICS), otherwise hhea.
 // At an instance of a variable font the MVAR deltas for the ascender,
 // descender, line gap, cap height and x-height are added, as HarfBuzz
-// adds them; Bounds stays the default instance's head table box.
+// adds them, each clamped to -32768..32767 as in the tables; Bounds
+// stays the default instance's head table box.
 func (f *Font) Metrics() Metrics {
 	m := Metrics{
 		Ascent:  int(f.hhea.i16(4)),
@@ -361,7 +381,7 @@ func (f *Font) Metrics() Metrics {
 	}
 	if f.varied() && f.vf.mvar != nil {
 		add := func(v *int, t string) {
-			*v = int(roundf(float32(*v) + f.vf.mvar.delta(tag(t), f.inst.mvar)))
+			*v = addDelta(*v, f.vf.mvar.delta(tag(t), f.inst.mvar), -32768, 32767)
 		}
 		add(&m.Ascent, "hasc")
 		add(&m.Descent, "hdsc")
@@ -387,9 +407,11 @@ type Style struct {
 }
 
 // Style returns the font's style flags. At an instance of a variable font
-// (see Instance), Weight is the "wght" axis value and ItalicAngle the
-// "slnt" one, when the font has those axes, as fontTools' instancer
-// writes them into a static instance.
+// (see Instance) other than the default one, the axes override the
+// tables, as fontTools' instancer writes them into a static instance:
+// Weight is the "wght" value and ItalicAngle the "slnt" one, and when the
+// font has an "ital" or "slnt" axis, Italic is whether ital is at least
+// 0.5 or slnt is not 0. Axes the font lacks leave the tables' values.
 func (f *Font) Style() Style {
 	s := Style{Weight: 400, Italic: f.macStyle&2 != 0}
 	if len(f.os2) >= 64 {
@@ -402,14 +424,22 @@ func (f *Font) Style() Style {
 		s.ItalicAngle = float64(int32(f.post.u32(4))) / 65536
 		s.FixedPitch = f.post.u32(12) != 0
 	}
-	if f.inst != nil {
+	if f.varied() {
+		slanted, italAxis := false, false
 		for i, a := range f.vf.axes {
+			v := f.inst.user[i]
 			switch a.Tag {
 			case "wght":
-				s.Weight = int(math.Round(min(max(f.inst.user[i], 1), 1000)))
+				s.Weight = int(math.Round(min(max(v, 1), 1000)))
 			case "slnt":
-				s.ItalicAngle = min(max(f.inst.user[i], -90), 90)
+				s.ItalicAngle = min(max(v, -90), 90)
+				slanted, italAxis = slanted || v != 0, true
+			case "ital":
+				slanted, italAxis = slanted || v >= 0.5, true
 			}
+		}
+		if italAxis {
+			s.Italic = slanted
 		}
 	}
 	return s
@@ -417,28 +447,40 @@ func (f *Font) Style() Style {
 
 // GlyphAdvance returns the horizontal advance width and left side bearing
 // of a glyph. At an instance of a variable font (see Instance) the
-// advance has the HVAR delta added or, without HVAR, comes from the gvar
-// phantom points, and the left side bearing is the varied outline's
-// xMin unless HVAR has a left side bearing map; that costs a glyph load,
-// so call AdvanceWidth when only the advance is needed.
+// advance is AdvanceWidth's, and the left side bearing has the HVAR
+// delta added or, when HVAR has no left side bearing map, is the varied
+// TrueType outline's xMin; that costs a glyph load, so call AdvanceWidth
+// when only the advance is needed. Varied side bearings are clamped to
+// -32768..32767, as in hmtx.
 func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 	if !f.varied() || int(g) >= f.numGlyphs {
 		return f.hmtxMetrics(g)
 	}
-	advance = f.AdvanceWidth(g)
-	_, lsb = f.hmtxMetrics(g)
-	if h := f.vf.hvar; h != nil && h.lsbMap != nil {
-		o, i := h.lsbMap.Lookup(int(g))
-		return advance, lsb + int(roundf(h.store.Delta(o, i, f.inst.hvar)))
+	advance, lsb = f.hmtxMetrics(g)
+	if h := f.vf.hvar; h != nil {
+		advance = f.AdvanceWidth(g)
+		if h.lsbMap != nil {
+			o, i := h.lsbMap.Lookup(int(g))
+			return advance, addDelta(lsb, h.store.Delta(o, i, f.inst.hvar), -32768, 32767)
+		}
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
 		return advance, lsb
 	}
+	// One varied glyph load gives the advance (without HVAR) and the
+	// left side bearing.
 	o := outlinePool.Get().(*Outline)
 	defer outlinePool.Put(o)
-	if err := f.LoadGlyph(g, o); err == nil && len(o.Segments) > 0 {
+	ph, err := f.loadGlyf(g, o)
+	if err != nil {
+		return advance, lsb
+	}
+	if f.vf.hvar == nil {
+		advance = roundClamp(ph[1]-ph[0], 0, 65535)
+	}
+	if len(o.Segments) > 0 {
 		xMin, _, _, _ := o.Bounds()
-		lsb = int(roundf(xMin))
+		lsb = roundClamp(xMin, -32768, 32767)
 	}
 	return advance, lsb
 }
@@ -446,8 +488,12 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 var outlinePool = sync.Pool{New: func() any { return new(Outline) }}
 
 // AdvanceWidth returns the horizontal advance width of a glyph, the first
-// result of GlyphAdvance, without the cost of a left side bearing that
-// GlyphAdvance has at some instances of variable fonts.
+// result of GlyphAdvance. At an instance of a variable font it has the
+// HVAR delta added, clamped to 0..65535 as an hmtx advance is. A
+// TrueType instance without HVAR takes the advance from the varied
+// phantom points, as HarfBuzz does, which costs a glyph load; otherwise
+// AdvanceWidth is a table lookup, cheaper than GlyphAdvance where that
+// has to load the glyph for its side bearing.
 func (f *Font) AdvanceWidth(g GlyphID) int {
 	adv, _ := f.hmtxMetrics(g)
 	if !f.varied() || int(g) >= f.numGlyphs {
@@ -455,7 +501,7 @@ func (f *Font) AdvanceWidth(g GlyphID) int {
 	}
 	if h := f.vf.hvar; h != nil {
 		o, i := h.advMap.Lookup(int(g))
-		return max(0, adv+int(roundf(h.store.Delta(o, i, f.inst.hvar))))
+		return addDelta(adv, h.store.Delta(o, i, f.inst.hvar), 0, 65535)
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
 		return adv
@@ -468,7 +514,7 @@ func (f *Font) AdvanceWidth(g GlyphID) int {
 	if err != nil {
 		return adv
 	}
-	return max(0, int(roundf(ph[1]-ph[0])))
+	return roundClamp(ph[1]-ph[0], 0, 65535)
 }
 
 // hmtxMetrics returns the default instance's advance and left side
@@ -479,10 +525,12 @@ func (f *Font) hmtxMetrics(g GlyphID) (advance, lsb int) {
 		return 0, 0
 	}
 	if i < f.numHMetrics {
-		return int(f.hmtx.u16(4 * i)), int(f.hmtx.i16(4*i + 2))
+		advance, lsb = int(f.hmtx.u16(4*i)), int(f.hmtx.i16(4*i+2))
+	} else {
+		advance = int(f.hmtx.u16(4 * (f.numHMetrics - 1)))
+		lsb = int(f.hmtx.i16(4*f.numHMetrics + 2*(i-f.numHMetrics)))
 	}
-	adv := int(f.hmtx.u16(4 * (f.numHMetrics - 1)))
-	return adv, int(f.hmtx.i16(4*f.numHMetrics + 2*(i-f.numHMetrics)))
+	return advance, lsb
 }
 
 // GlyphIndex returns the glyph for a character, or 0 if the font lacks it.

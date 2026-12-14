@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // knownDiffs are tags where CLDR 48.2's JSON data, which this package uses,
@@ -163,24 +165,29 @@ func ExampleTag_WeekInfo() {
 // length is valid BCP 47) is canonicalized and printed in linear time.
 // Pairing every variant with every other for two-variant alias rules,
 // and building the base name with repeated concatenation, took 42 s for
-// 16,000 variants.
+// 16,000 variants. The time is checked to grow at most as n^1.6 from
+// 2,000 to 16,000 variants (testutil.CheckGrowth), not bounded
+// absolutely.
 func TestManyVariantsLinear(t *testing.T) {
-	b := []byte("en")
-	for i := 0; i < 16000; i++ {
-		b = fmt.Appendf(b, "-v%06d", i)
+	mk := func(n int) ([]byte, Tag) {
+		b := []byte("en")
+		for i := 0; i < n; i++ {
+			b = fmt.Appendf(b, "-v%06d", i)
+		}
+		tag, err := Parse(string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b, tag
 	}
-	tag, err := Parse(string(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	c := tag.Canonical()
-	if s := c.String(); len(s) != len(b) {
+	b, tag := mk(16000)
+	if s := tag.Canonical().String(); len(s) != len(b) {
 		t.Fatalf("String has %d bytes, want %d", len(s), len(b))
 	}
-	if d := time.Since(start); d > 3*time.Second {
-		t.Fatalf("Canonical and String of 16,000 variants took %v", d)
-	}
+	testutil.CheckGrowth(t, 2000, 16000, 1.6, func(n int) func() {
+		_, tag := mk(n)
+		return func() { _ = tag.Canonical().String() }
+	})
 	// The two-variant rule still applies among many variants.
 	tag, _ = Parse("und-aaaaa-hepburn-heploc-zzzzz")
 	if got := tag.Canonical().String(); got != "und-aaaaa-alalc97-zzzzz" {

@@ -3,7 +3,10 @@ package sfnt
 import (
 	"fmt"
 	"math"
+	"sort"
 	"sync"
+
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
 )
 
 // cffFont holds the parsed parts of a CFF table needed to draw glyphs.
@@ -14,11 +17,18 @@ type cffFont struct {
 	fdSubrs     []cffIndex // CID fonts: local subrs per Font DICT
 	fdSelect    data
 	fdFormat    uint8
+	fdSorted    bool // fdSelect's ranges are in order: binary search applies
 	numGlyphs   int
 	scale       float32 // FontMatrix scale to font units; 0 means 1
 	cid         bool    // CID-keyed
 	charset     data    // custom charset: glyph to SID, or to CID in CID fonts
 	charsetOff  int     // Top DICT charset operand: 0 to 2 name a predefined one
+
+	// CFF2 (v2): the Font DICTs' default vsindex and the variation
+	// store blend reads its region counts from (nil when there is none).
+	v2        bool
+	fdVsindex []int
+	vstore    *varstore.Store
 
 	// std maps StandardEncoding codes to glyphs for seac accents; it is
 	// built on the first seac.
@@ -91,13 +101,47 @@ func (x cffIndex) get(i int) data {
 // dict is a parsed CFF DICT: operator to operands.
 type dict map[int][]float64
 
-func parseDict(d data) (dict, error) {
+func parseDict(d data) (dict, error) { return parseDictV(d, false, nil) }
+
+// parseDictV parses a CFF DICT, or with v2 a CFF2 one, which adds the
+// operators vsindex (22), blend (23), vstore (24) and maxstack (25).
+// Blended operands keep their default values; vs, which may be nil, gives
+// the region counts blend needs.
+func parseDictV(d data, v2 bool, vs *varstore.Store) (dict, error) {
 	out := dict{}
 	var ops []float64
+	vsindex := 0
 	for i := 0; i < len(d); {
 		b0 := d[i]
 		switch {
-		case b0 <= 21:
+		case v2 && b0 == 23: // blend: n defaults, n*k deltas, n
+			i++
+			k := 0
+			if vs != nil {
+				if _, k = vs.DataRegions(vsindex); k < 0 {
+					return nil, fmt.Errorf("%w: CFF2 DICT vsindex", ErrMalformed)
+				}
+			}
+			if len(ops) < 1 {
+				return nil, fmt.Errorf("%w: CFF2 DICT blend", ErrMalformed)
+			}
+			n := int(ops[len(ops)-1])
+			ops = ops[:len(ops)-1]
+			if n < 0 || n > len(ops) || n*(k+1) > len(ops) {
+				return nil, fmt.Errorf("%w: CFF2 DICT blend", ErrMalformed)
+			}
+			base := len(ops) - n*(k+1)
+			ops = append(ops[:base], ops[base:base+n]...)
+			continue
+		case v2 && b0 == 22: // vsindex
+			i++
+			if len(ops) > 0 {
+				vsindex = int(ops[0])
+			}
+			out[22] = ops
+			ops = nil
+			continue
+		case b0 <= 21 || v2 && b0 >= 22 && b0 <= 25:
 			op := int(b0)
 			i++
 			if b0 == 12 {
@@ -129,7 +173,7 @@ func parseDict(d data) (dict, error) {
 		default:
 			return nil, fmt.Errorf("%w: CFF DICT byte %d", ErrMalformed, b0)
 		}
-		if len(ops) > 48 {
+		if len(ops) > 48 && !v2 || len(ops) > cff2MaxStack {
 			return nil, fmt.Errorf("%w: CFF DICT operand stack", ErrMalformed)
 		}
 	}
@@ -260,6 +304,7 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		if c.fdFormat != 0 && c.fdFormat != 3 {
 			return nil, fmt.Errorf("%w: FDSelect format %d", ErrUnsupported, c.fdFormat)
 		}
+		c.fdSorted = fdSelectSorted(int(c.fdFormat), c.fdSelect)
 	} else if c.subrs, err = privateSubrs(top); err != nil {
 		return nil, err
 	}
@@ -404,22 +449,87 @@ func charsetLookup(cs data, g int) int {
 	return g
 }
 
-// fdSelectLookup returns a glyph's Font DICT index from an FDSelect in
-// format 0 or 3 (fdsel without its format byte), or -1.
-func fdSelectLookup(format int, fdsel data, g int) int {
+// fdSelectRanges returns the layout of an FDSelect in format 3 or 4
+// (fdsel without its format byte): the number of ranges the lookup
+// reads, where the first range record starts, the record size, and the
+// size of a glyph ID. ok is false for other formats.
+func fdSelectRanges(format int, fdsel data) (n, start, rec, gidSize int, ok bool) {
 	switch format {
-	case 0:
+	case 3:
+		return int(fdsel.u16(0)), 2, 3, 2, true
+	case 4: // CFF2: 32-bit range count and glyph IDs, 16-bit FD indexes
+		n = int(fdsel.u32(0))
+		// Only ranges whose record and the next range's first glyph
+		// are inside the data count.
+		if len(fdsel) < 14 {
+			return 0, 4, 6, 4, true
+		}
+		return min(n, (len(fdsel)-14)/6+1), 4, 6, 4, true
+	}
+	return 0, 0, 0, 0, false
+}
+
+// rangeFirst returns the first glyph of range i (i == n is the sentinel).
+func rangeFirst(fdsel data, start, rec, gidSize, i int) int {
+	if gidSize == 4 {
+		return int(fdsel.u32(start + rec*i))
+	}
+	return int(fdsel.u16(start + rec*i))
+}
+
+// rangeFD returns the Font DICT index of range i.
+func rangeFD(fdsel data, start, rec, gidSize, i int) int {
+	if gidSize == 4 {
+		return int(fdsel.u16(start + rec*i + 4))
+	}
+	return int(fdsel.u8(start + rec*i + 2))
+}
+
+// fdSelectSorted reports whether the ranges of an FDSelect in format 3
+// or 4, the sentinel included, start at glyphs in non-decreasing order,
+// as the CFF and CFF2 specifications require. Then a binary search
+// finds the same range as a scan from the start; a font that breaks the
+// rule is scanned.
+func fdSelectSorted(format int, fdsel data) bool {
+	n, start, rec, gs, ok := fdSelectRanges(format, fdsel)
+	if !ok {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if rangeFirst(fdsel, start, rec, gs, i) > rangeFirst(fdsel, start, rec, gs, i+1) {
+			return false
+		}
+	}
+	return true
+}
+
+// fdSelectLookup returns a glyph's Font DICT index from an FDSelect in
+// format 0, 3 or (CFF2) 4 (fdsel without its format byte), or -1: the
+// first range that holds g. sorted is fdSelectSorted's result.
+func fdSelectLookup(format int, fdsel data, g int, sorted bool) int {
+	if format == 0 {
 		if g < len(fdsel) {
 			return int(fdsel[g])
 		}
-	case 3:
-		n := int(fdsel.u16(0))
-		for i := 0; i < n; i++ {
-			first := int(fdsel.u16(2 + 3*i))
-			next := int(fdsel.u16(2 + 3*(i+1)))
-			if g >= first && g < next {
-				return int(fdsel.u8(4 + 3*i))
-			}
+		return -1
+	}
+	n, start, rec, gs, ok := fdSelectRanges(format, fdsel)
+	if !ok {
+		return -1
+	}
+	if sorted {
+		// The range holding g, if any, is the last one starting at or
+		// before g (#198: format 4 has up to 65,535 ranges, and this
+		// runs twice per LoadGlyph).
+		i := sort.Search(n, func(i int) bool { return rangeFirst(fdsel, start, rec, gs, i) > g }) - 1
+		if i >= 0 && g < rangeFirst(fdsel, start, rec, gs, i+1) {
+			return rangeFD(fdsel, start, rec, gs, i)
+		}
+		return -1
+	}
+	for i := 0; i < n; i++ {
+		if g >= rangeFirst(fdsel, start, rec, gs, i) && g < rangeFirst(fdsel, start, rec, gs, i+1) {
+			return rangeFD(fdsel, start, rec, gs, i)
 		}
 	}
 	return -1
@@ -430,7 +540,7 @@ func (c *cffFont) localSubrs(g int) cffIndex {
 	if c.fdSubrs == nil {
 		return c.subrs
 	}
-	fd := fdSelectLookup(int(c.fdFormat), c.fdSelect, g)
+	fd := c.fdIndex(g)
 	if fd < 0 || fd >= len(c.fdSubrs) {
 		return cffIndex{}
 	}
@@ -455,7 +565,8 @@ type t2 struct {
 	o        *Outline
 	gsubrs   cffIndex
 	lsubrs   cffIndex
-	stack    [48]float32
+	stack    [cff2MaxStack]float32
+	max      int // stack limit: 48 for CFF, cff2MaxStack for CFF2
 	n        int
 	x, y     float32
 	nStems   int
@@ -464,13 +575,28 @@ type t2 struct {
 	trans    [32]float32
 	scale    float32
 	ops      int
+	vsindex  int       // CFF2: ItemVariationData blend uses
+	scalars  []float32 // CFF2: each region's scalar; nil draws the default
 }
 
-func (c *cffFont) load(g int, o *Outline) error {
+// init sets t up to run glyph g's charstring into o at the variation
+// region scalars sc (nil for the default instance).
+func (t *t2) init(c *cffFont, g int, o *Outline, sc []float32) {
+	*t = t2{c: c, o: o, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale, max: 48}
+	if c.v2 {
+		// CFF2 charstrings have no advance width operand, and a
+		// longer stack.
+		t.max, t.sawWidth, t.scalars = cff2MaxStack, true, sc
+		t.vsindex = c.defaultVsindex(g)
+	}
+}
+
+func (c *cffFont) load(g int, o *Outline, sc []float32) error {
 	if g >= c.numGlyphs {
 		return ErrNoGlyph
 	}
-	t := &t2{c: c, o: o, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale}
+	var t t2
+	t.init(c, g, o, sc)
 	if err := t.run(c.charStrings.get(g), 0); err != nil && err != errEndChar {
 		o.Segments = o.Segments[:0]
 		return err
@@ -492,11 +618,13 @@ func (c *cffFont) load(g int, o *Outline) error {
 // seacComponents returns the base and accent glyphs glyph g draws through
 // seac, or nil.
 func (c *cffFont) seacComponents(g int) []int {
-	if g >= c.numGlyphs {
-		return nil
+	if g >= c.numGlyphs || c.v2 {
+		return nil // CFF2 has no seac
 	}
 	var out []int
-	t := &t2{c: c, o: &Outline{}, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale, seacOut: &out}
+	var t t2
+	t.init(c, g, &Outline{}, nil)
+	t.seacOut = &out
 	t.run(c.charStrings.get(g), 0)
 	return out
 }
@@ -521,8 +649,9 @@ func (t *t2) seac(adx, ady, bchar, achar float32) error {
 		g    int
 		x, y float32
 	}{{base, 0, 0}, {accent, adx, ady}} {
-		sub := &t2{c: t.c, inSeac: true, o: t.o, gsubrs: t.c.gsubrs, lsubrs: t.c.localSubrs(p.g),
-			scale: t.scale, x: p.x, y: p.y, ops: t.ops}
+		var sub t2
+		sub.init(t.c, p.g, t.o, nil)
+		sub.inSeac, sub.x, sub.y, sub.ops = true, p.x, p.y, t.ops
 		err := sub.run(t.c.charStrings.get(p.g), 0)
 		t.ops = sub.ops
 		if err != nil && err != errEndChar {
@@ -605,7 +734,7 @@ func (t *t2) run(cs data, depth int) error {
 				v = float32(int32(cs.u32(i))) / 65536
 				i += 4
 			}
-			if t.n >= len(t.stack) {
+			if t.n >= t.max {
 				return t.err("stack overflow")
 			}
 			t.stack[t.n] = v
@@ -732,8 +861,29 @@ func (t *t2) run(cs data, depth int) error {
 			}
 			clear = false
 		case 11: // return
+			if t.c.v2 {
+				return t.err("operator 11") // CFF2 subroutines end with their data
+			}
 			return nil
+		case 15, 16: // CFF2 vsindex, blend
+			if !t.c.v2 {
+				return t.err(fmt.Sprintf("operator %d", b0))
+			}
+			if b0 == 15 {
+				if t.n < 1 {
+					return t.err("vsindex")
+				}
+				t.vsindex = int(t.stack[t.n-1])
+			} else {
+				if err := t.blend(); err != nil {
+					return err
+				}
+				clear = false
+			}
 		case 14: // endchar
+			if t.c.v2 {
+				return t.err("operator 14") // no endchar in CFF2
+			}
 			t.width(t.n == 1 || t.n == 5)
 			if t.n >= 4 {
 				s := t.stack[t.n-4 : t.n]
@@ -770,8 +920,12 @@ func (t *t2) escape(op uint8) (bool, error) {
 		return nil
 	}
 	pop := func() float32 { t.n--; return t.stack[t.n] }
+	if t.c.v2 && (op < 34 || op > 37) {
+		// CFF2 keeps only the flex operators.
+		return true, t.err(fmt.Sprintf("operator 12 %d", op))
+	}
 	push := func(v float32) {
-		if t.n < len(t.stack) {
+		if t.n < t.max {
 			t.stack[t.n] = v
 			t.n++
 		}

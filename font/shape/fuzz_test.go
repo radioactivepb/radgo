@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // Table-level fuzz targets: the input replaces one layout table of the
@@ -52,7 +53,7 @@ func checkShape(t *testing.T, f *Font) {
 		for _, opt := range []*Options{nil, {Direction: RTL}, {Direction: TTB}, {Features: []Feature{{Tag: "smcp", Value: 1}, {Tag: "liga", Value: 0, Start: 1, End: 3}}}} {
 			start := time.Now()
 			out := ShapeString(f, s, opt)
-			if d := time.Since(start); d > 5*time.Second {
+			if d := time.Since(start); d > testutil.Scale(5*time.Second) {
 				t.Fatalf("%q took %v", s, d)
 			}
 			// The buffer stops growing once past its limit, which it
@@ -228,7 +229,7 @@ func fuzzVarBase(t testing.TB) *sfnt.Font {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fuzzVarSF = sf.Instance(sfnt.Variation{Tag: "wght", Value: 900}, sfnt.Variation{Tag: "wdth", Value: 75})
+		fuzzVarSF = sf.Instance(map[string]float64{"wght": 900, "wdth": 75})
 	})
 	return fuzzVarSF
 }

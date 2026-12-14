@@ -337,7 +337,9 @@ func parseGDEF(d data) *gdefTable {
 		}
 	}
 	if d.u16(2) >= 3 && len(d) >= 18 {
-		g.store = varstore.Parse(d.off32(14))
+		// A store that does not parse has no deltas, as HarfBuzz's sanitizer
+		// neuters it.
+		g.store, _ = varstore.Parse(d.off32(14))
 	}
 	return g
 }

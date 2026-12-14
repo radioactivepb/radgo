@@ -61,7 +61,9 @@ func parseCOLR(b []byte) colrTable {
 			t.clipList = l
 		}
 		t.varMap = varstore.ParseDeltaSetMap(d.from(d.u32(26)))
-		t.store = varstore.Parse(d.from(d.u32(30)))
+		// A store that does not parse has no deltas, as HarfBuzz's sanitizer
+		// neuters it.
+		t.store, _ = varstore.Parse(d.from(d.u32(30)))
 	}
 	return t
 }

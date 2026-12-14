@@ -25,19 +25,39 @@ type root struct {
 	snap map[string]entry // by name; a watched file has one entry named ""
 }
 
-func statEntry(info fs.FileInfo) entry {
-	return entry{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode(),
-		id: idOf(info), dir: info.IsDir()}
+// fallbackPollInterval is how often the native backend polls where the
+// system has no notification API it uses (Windows, among others).
+const fallbackPollInterval = 500 * time.Millisecond
+
+// reuseIDs makes scans keep the identity of an entry whose name, size,
+// modification time and mode are unchanged instead of reading it again. It
+// is on where reading an identity costs opening the file (idCostly); a
+// variable so tests on other systems can exercise it.
+var reuseIDs = idCostly
+
+// statEntry describes the file at path. prev is what the last scan saw under
+// the same name, if anything.
+func statEntry(path string, info fs.FileInfo, prev entry, hadPrev bool) entry {
+	e := entry{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode(), dir: info.IsDir()}
+	if reuseIDs && hadPrev && prev.id.valid() && prev.size == e.size && prev.mtime == e.mtime &&
+		prev.mode == e.mode && prev.dir == e.dir {
+		e.id = prev.id
+	} else {
+		e.id = idOf(path, info)
+	}
+	return e
 }
 
-// scanRoot reads the current contents of a root.
-func scanRoot(path string, wantDir bool) (map[string]entry, error) {
+// scanRoot reads the current contents of a root. old is the previous scan,
+// or nil.
+func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry, error) {
 	if !wantDir {
 		info, err := os.Lstat(path)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]entry{"": statEntry(info)}, nil
+		prev, ok := old[""]
+		return map[string]entry{"": statEntry(path, info, prev, ok)}, nil
 	}
 	des, err := os.ReadDir(path)
 	if err != nil {
@@ -49,7 +69,8 @@ func scanRoot(path string, wantDir bool) (map[string]entry, error) {
 		if err != nil {
 			continue // removed since the listing
 		}
-		m[d.Name()] = statEntry(info)
+		prev, ok := old[d.Name()]
+		m[d.Name()] = statEntry(filepath.Join(path, d.Name()), info, prev, ok)
 	}
 	return m, nil
 }
@@ -63,7 +84,7 @@ func diff(old, cur map[string]entry) []Event {
 		switch {
 		case !ok:
 			removed = append(removed, n)
-		case o.id != c.id || o.dir != c.dir || o.mode&fs.ModeType != c.mode&fs.ModeType:
+		case o.id.valid() && c.id.valid() && o.id != c.id, o.dir != c.dir || o.mode&fs.ModeType != c.mode&fs.ModeType:
 			removed = append(removed, n)
 			created = append(created, n)
 		default:
@@ -145,7 +166,7 @@ func (s *scanner) add(path string) error {
 	if err != nil {
 		return err
 	}
-	snap, err := scanRoot(path, info.IsDir())
+	snap, err := scanRoot(path, info.IsDir(), nil)
 	if err != nil {
 		return err
 	}
@@ -190,7 +211,7 @@ func (s *scanner) rescan(path string) {
 	}
 	old := r.snap
 	s.mu.Unlock()
-	cur, err := scanRoot(r.path, r.dir)
+	cur, err := scanRoot(r.path, r.dir, old)
 	var evs []Event
 	gone := false
 	if err != nil {
@@ -232,14 +253,15 @@ func (s *scanner) rescan(path string) {
 // poller rescans every root on a timer.
 type poller struct {
 	*scanner
-	stop chan struct{}
+	every time.Duration
+	stop  chan struct{}
 }
 
 func newPoller(w *Watcher, every time.Duration) (backend, error) {
 	if every < 10*time.Millisecond {
 		every = 10 * time.Millisecond
 	}
-	p := &poller{scanner: newScanner(w), stop: make(chan struct{})}
+	p := &poller{scanner: newScanner(w), every: every, stop: make(chan struct{})}
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()

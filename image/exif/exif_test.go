@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 type entry struct {
@@ -290,7 +292,7 @@ func TestEntryBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if el := time.Since(start); el > 500*time.Millisecond {
+	if el := time.Since(start); el > testutil.Scale(500*time.Millisecond) {
 		t.Errorf("parsing took %v for %d tags", el, len(d.Tags))
 	}
 }

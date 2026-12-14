@@ -17,3 +17,16 @@ func Example() {
 	}
 	fmt.Println(f.Path)
 }
+
+// Find a fallback font for a character the chosen font lacks, the way a
+// terminal does: prefer the monospace families, then any installed font
+// that has it. Results depend on the system.
+func ExampleIndex() {
+	idx := sysfont.NewIndex(sysfont.Scan(), nil) // keep it: lookups are cached
+	f, ok := idx.Match('☃', sysfont.Monospace(), 400, false)
+	if !ok {
+		fmt.Println("no installed font has U+2603")
+		return
+	}
+	fmt.Println(f.Family, f.Path)
+}

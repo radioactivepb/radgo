@@ -17,6 +17,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/media"
 )
 
 // Header type flags.
@@ -30,11 +33,15 @@ const (
 // values and 255*255 data bytes.
 const MaxPageSize = 27 + 255 + 255*255
 
-// Errors returned, possibly wrapped, for damaged or unsupported pages.
+// Errors returned, possibly wrapped, for damaged, unsupported or
+// oversized data.
 var (
 	ErrCRC     = errors.New("ogg: page CRC mismatch")
 	ErrVersion = errors.New("ogg: unsupported stream structure version")
 	ErrFormat  = errors.New("ogg: malformed page")
+	// ErrTooLarge is wrapped by the error for a packet over
+	// Reader.MaxPacket.
+	ErrTooLarge = errs.Kind("ogg: packet too large", media.ErrTooLarge)
 )
 
 // Page is one Ogg page.

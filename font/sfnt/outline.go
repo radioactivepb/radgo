@@ -1,5 +1,7 @@
 package sfnt
 
+import "fmt"
+
 // Op is a path segment operation.
 type Op uint8
 
@@ -21,7 +23,9 @@ type Segment struct {
 }
 
 // Outline is a glyph outline. Reuse one across LoadGlyph calls to avoid
-// allocation.
+// allocation. An Outline holds scratch buffers once used, so do not copy
+// one after first use (copy its Segments instead), and do not load into
+// one from two goroutines at once.
 type Outline struct {
 	Segments []Segment
 	pts      []Point      // scratch for point-matched composite glyphs
@@ -124,7 +128,11 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 		return ErrNoGlyph
 	}
 	if f.cff != nil {
-		return f.cff.load(int(g), o)
+		var sc []float32
+		if f.inst != nil {
+			sc = f.inst.cff
+		}
+		return f.cff.load(int(g), o, sc)
 	}
 	if f.glyf == nil {
 		return nil
@@ -172,8 +180,24 @@ func (f *Font) loadGlyf(g GlyphID, o *Outline) ([2]float32, error) {
 			a[2].X += dx
 		}
 	}
+	// Nested 2x2 component transforms can overflow float32 (each of four
+	// 0x7FFF entries doubles the scale), and Inf - Inf gives NaN. As for
+	// CFF, a glyph whose points are not finite is malformed: such points
+	// would reach rasterizers as loop bounds and give side bearings that
+	// differ by architecture.
+	for _, s := range o.Segments {
+		for _, p := range s.Args {
+			if !finite(p.X) || !finite(p.Y) {
+				o.Segments = o.Segments[:0]
+				return ph, fmt.Errorf("%w: glyph coordinate overflow", ErrMalformed)
+			}
+		}
+	}
 	return ph, nil
 }
+
+// finite reports whether x is neither infinite nor NaN.
+func finite(x float32) bool { return x-x == 0 }
 
 // leftSideBearing returns glyph g's left side bearing from hmtx, and
 // whether the table actually holds one for it.

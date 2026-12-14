@@ -410,10 +410,13 @@ func (t *TabBar) Event(e Event) bool {
 			case e.Button == window.ButtonLeft && onClose:
 				t.pressClose = i
 			case e.Button == window.ButtonLeft:
-				t.pick(i)
+				// Note the press before OnSelect runs: if it adds or
+				// removes a tab, cancelDrag drops the press instead of
+				// leaving a stale index that would drag another tab.
 				if t.Reorderable {
 					t.pressTab, t.pressX = i, t.logicalX(e.Pos.X)
 				}
+				t.pick(i)
 			case e.Button == window.ButtonMiddle:
 				t.pressClose = i
 			}

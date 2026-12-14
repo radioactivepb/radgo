@@ -35,7 +35,7 @@ func TestScreenSaver(t *testing.T) {
 		"GetSessionIdleTime": {Out: "u", Call: func(*dbus.Message, []any) ([]any, error) { return []any{idleSecs.Load()}, nil }},
 		"GetActive":          {Out: "b", Call: func(*dbus.Message, []any) ([]any, error) { return []any{active.Load()}, nil }},
 	}})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(20*time.Second, 80*time.Second))
 	defer cancel()
 	ss.RequestName(ctx, ssName, dbus.NameFlagDoNotQueue)
 	idleSecs.Store(42)

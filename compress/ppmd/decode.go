@@ -4,14 +4,15 @@ import (
 	"bufio"
 	"errors"
 	"io"
-	"math/bits"
+
+	"git.radon.win/radon/radlib-go/internal/ppmdopt"
 )
 
 var (
 	// ErrCorrupt reports invalid compressed data.
 	ErrCorrupt = errors.New("ppmd: corrupt data")
 	// ErrProps reports an order or memory size outside the allowed range.
-	ErrProps = errors.New("ppmd: invalid order or memory size")
+	ErrProps = ppmdopt.ErrProps // "ppmd: invalid order or memory size"
 )
 
 const (
@@ -183,15 +184,7 @@ func (p *model) decodeSymbol(rc *rangeDecoder) int {
 	}
 }
 
-func checkProps(order int, memSize uint32) error {
-	if order < MinOrder || order > MaxOrder || memSize < MinMemSize || memSize > MaxMemSize {
-		return ErrProps
-	}
-	if bits.UintSize == 32 && memSize > 1<<30 {
-		return ErrProps
-	}
-	return nil
-}
+func checkProps(order int, memSize uint32) error { return ppmdopt.CheckProps(order, memSize) }
 
 // Reader decompresses a PPMdH stream in 7-Zip's format.
 type Reader struct {

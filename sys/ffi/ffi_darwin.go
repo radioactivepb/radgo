@@ -66,6 +66,10 @@ type Frame struct {
 	ni, nf int
 	err    error
 
+	// half is set when the last stack slot holds one 4-byte argument
+	// and its upper half is free for the next (darwin/arm64 only).
+	half bool
+
 	// keep holds the pointers given to Ptr, so that what they point to
 	// stays alive until Call returns.
 	keep  [maxInt + maxStack]unsafe.Pointer
@@ -130,8 +134,8 @@ func (f *Frame) Bool(v bool) *Frame {
 	return f.Int(0)
 }
 
-// Float adds a double argument. Arguments past the last float register go
-// to the stack.
+// Float adds a C double argument (for a C float, use Float32).
+// Arguments past the last float register go to the stack.
 func (f *Frame) Float(v float64) *Frame {
 	if f.nf < maxFloat {
 		f.floats[f.nf] = v
@@ -149,6 +153,7 @@ func (f *Frame) Stack(v uintptr) *Frame {
 	}
 	f.stack[f.nstack] = v
 	f.nstack++
+	f.half = false
 	return f
 }
 

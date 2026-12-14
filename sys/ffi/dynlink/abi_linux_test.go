@@ -50,6 +50,36 @@ func TestFloat32ArgsAndResult(t *testing.T) {
 	}
 }
 
+// A float and a negative C int in one call, and a C int result
+// (radlib-go#118): float ldexpf(float, int) and int ilogbf(float).
+func TestFloat32WithInt32(t *testing.T) {
+	m := libm(t)
+	var f ffi.Frame
+	f.Float32(48).Int32(-4)
+	if err := f.Call(m.MustSym("ldexpf")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Float32Result(); got != 3 {
+		t.Errorf("ldexpf(48, -4) = %v, want 3", got)
+	}
+	f.Reset()
+	f.Float32(0.125)
+	if err := f.Call(m.MustSym("ilogbf")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Int32Result(); got != -3 {
+		t.Errorf("ilogbf(0.125) = %d, want -3", got)
+	}
+	f.Reset()
+	f.Float32(-0.5).Uint32(3)
+	if err := f.Call(m.MustSym("scalbnf")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Float32Result(); got != -4 {
+		t.Errorf("scalbnf(-0.5, 3) = %v, want -4", got)
+	}
+}
+
 // A double and an int in one call, and a double result.
 func TestDoubleAndIntArgs(t *testing.T) {
 	var f ffi.Frame

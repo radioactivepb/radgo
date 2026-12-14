@@ -65,6 +65,9 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   of one document. Past it Parse keeps the rest as plain text (a block cut: one final paragraph; an inline cut: the
   rest of the block); Parse has no error result. Hostile input at the default: about 200 MB, was 350-500 B per input
   byte. Also: GFM `www.` autolinks were quadratic in a text of many of them. Branch fix/209-markdown-node-budget.
+- #210 doc/markdown: runs of blank lines in deeply nested lists and footnote definitions parse in linear time (64 KB
+  took about 24 s, now about 10 ms): as in cmark, a blank line after another stops at the first list it reaches. No
+  API or output change; no depth cap needed. Branch fix/210-markdown-nested-lists.
 - #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or
   phantom-point advances, MVAR metrics, avar 2, Style from wght/ital/slnt; new `Font.AdvanceWidth` and
   `Font.NormalizedCoords`. Branch takeover/162-sfnt-variations (PR #162). Behaviour changes against v1.1:
@@ -83,10 +86,18 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   FeatureVariations. No new API. Behaviour changes: shaping an instance varies positions and may pick other feature
   tables (rvrn), also at the default instance when a record holds there; static fonts are unchanged. Branch
   takeover/163-shape-variations.
+  Hostile stores (review fix round): a store that HarfBuzz's sanitizer would charge more than 64 per byte (at least
+  16,384; aliased or overlapping item data) has no deltas in shape/color; many-region rows are computed once and
+  only rows that exist are remembered. An item variation store of 6 or 7 bytes is now ErrMalformed in sfnt (was
+  a store with no items), as HarfBuzz's minimum size of 8.
 - #124 font/color (PR #166): `color.New(sf.Instance(...))` paints that instance as HarfBuzz does: PaintVar* formats,
   VarColorStop and ClipBox format 2 take their deltas from COLR's item variation store (through its DeltaSetIndexMap).
   No new API. Behaviour change: variable COLR v1 fonts at an instance no longer paint the default instance. Branch
   takeover/166-color-variations.
+- #176 image/gfx (RadTerm radterm#16, PR #177): `RasterizeMaskClip(p, m, tol, clip)` and a reusable `Rasterizer`
+  (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
+  RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
+  are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

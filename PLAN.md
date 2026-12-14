@@ -27,6 +27,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 - #119 (locked break U2): radui-go/v2 imports radlib-go/v2; go.mod pins a radlib v2 pseudo-version (re-pin to radlib v2's merge commit, then v2.0.0 before the tag). apps/notes uses `notify.New(ctx, &...)` and `tray.New(ctx, &...)` (radlib #192). The radlib types in radui's API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are now radlib/v2 types: apps must import radlib-go/v2 with radui-go/v2. Branch `v2-119-radlib-v2`.
 - #120 (locked break U3): widget `Grid.Grow` (column weights) is renamed `Grid.ColGrow`, beside `ColGap`; `grid.Grow` is now `Base.Grow`, the grid's flex share in its parent, as on every widget. Migration: rename `g.Grow = []float64{...}` to `g.ColGrow`. Branch `v2-120-grid-colgrow`.
 - #121 (locked break U4): widget `NewDialog(title, body)` takes no buttons; add them with `Dialog.AddButton` and `AddCancelButton`, which close the dialog. Old calls with buttons stop compiling. `Root.Alert`, `Confirm` and `Prompt` are rebuilt on them (same behaviour: the dialog closes before the callback; Escape cancels). Callers fixed: apps/notes shortcuts dialog, examples/widgets custom dialog, tests. Branch `v2-121-dialog-buttons`.
+- apps/notes bug hunt V2 (branch `v2-notes-notify`): notify.New gets context.Background() and a zero CallTimeout, so each backend attempt has its own 5 s bound (needs radlib bug hunt V1, branch v2-bughunt-notify; go.mod re-pin after it merges).
 
 ## v1.2.0
 

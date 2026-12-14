@@ -53,6 +53,15 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   Help menu gets the help search. Shortcuts are shown as key equivalents (keypad keys excepted) but reach the focused
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
+- Inline images (#108, remainder of #92, `feat/108-inline-images`): `text.Style.Inline` (`text.Inline` box: Width,
+  Height, Descent) lays a span out as one U+FFFC character (`text.ObjectReplacement`) of the box's width: neutral for
+  bidi, break opportunity on both sides, never split, the line grows to hold it; `RichLayout.InlineRect` and
+  `SpanStart`. `widget.Span.Image` (`widget.InlineImage`: Image, Src, Width, Height, Descent) shows a picture in a
+  RichText on the baseline, scaled down to the paragraph's width; carets, hit tests and selection treat it as one
+  character, copying gives its alternative text (the span's Text), screen readers get an image node (or a link node
+  when linked). Markdown `![alt](src)` inside text becomes such a span; DocView loads it through `LoadImage` /
+  `LoadImageAsync` (nothing is fetched by default; without a loader the alternative text links to src, as before).
+  PDF export draws the pictures. Not done: HTMLBlocks still breaks a paragraph at `<img>`.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
 - Wayland cursor images (#35; PR #46, `takeover/46-xcursor`), Linux: `NewShmImage` copies an `*image.RGBA` into a wl_shm buffer of its own; `Pointer.SetCursorImage` shows it as the cursor with buffer scale and hotspot (refuses a size not a multiple of the scale). With radlib `image/xcursor` this is the XCursor theme fallback for compositors without cursor-shape-v1. Wire-tested only.
 - AT-SPI and IBus peer-uid checks (#107, #80 follow-up, `fix/107-atspi-peer-uid`): the accessibility bus is refused

@@ -8,6 +8,8 @@
 // package window and gfx; to render without a window, give a Root an
 // offscreen Host (see Host) or print with package widget/pdfexport.
 //
+// # Quick start
+//
 // A Root binds a widget tree to a window. Feed it the window's events and
 // call Frame once per loop iteration; it lays out, paints and presents
 // only when something changed:
@@ -33,6 +35,8 @@
 //			widget.NewButton("Quit", root.Close),
 //		)
 //	})
+//
+// # Writing widgets
 //
 // Widgets embed Base, which holds the tree links, the widget's rectangle
 // and its layout hints, and supplies defaults for the Widget methods. A

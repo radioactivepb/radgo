@@ -10,9 +10,11 @@
 // view, catching up between frames. The copy is its own, not the
 // editor's buffer, so the text is held in memory twice.
 //
+// # Quick start
+//
 // Grammars for common languages come with radlib-go's
 // text/highlight/grammars, and VS Code's and other themes with
-// text/highlight/themes:
+// text/highlight/themes. Highlight a TextArea as Markdown:
 //
 //	g := grammars.ForFile("notes.md", "")
 //	editor.SetStyler(syntax.New(g, themes.ForMode(dark)))

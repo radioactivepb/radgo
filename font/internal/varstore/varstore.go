@@ -331,8 +331,11 @@ const (
 //   - A store whose items, charged as HarfBuzz's sanitizer charges them
 //     (header, region indexes and present rows, once per data offset even
 //     when several offsets point at the same bytes), exceed the budget has
-//     no deltas at all: NewInstance returns nil. HarfBuzz rejects such a
-//     store when it sanitizes the table, and then varies nothing either.
+//     no deltas at all: NewInstance returns nil. HarfBuzz's sanitizer
+//     runs out of its budget on such a store and neuters it (offset 0) or
+//     drops the whole table, so it varies nothing either; here only the
+//     deltas go, and the rest of the table (GDEF classes, COLR paints) is
+//     still read.
 //     Since a row of k regions holds at least k bytes, a store within the
 //     budget cannot ask for more remembered work than the budget.
 //   - Each remembered computation is also charged to the Instance's own

@@ -1,0 +1,543 @@
+package ftp
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// keepConn marks an error after which the control connection is still
+// in a known state (the transfer's final reply has been read).
+type keepConn struct{ err error }
+
+func (k *keepConn) Error() string { return k.err.Error() }
+func (k *keepConn) Unwrap() error { return k.err }
+
+// pending is a data connection being set up: dialed (passive) or
+// listening (active).
+type pending struct {
+	conn net.Conn
+	ln   net.Listener
+}
+
+func (p *pending) close() {
+	if p.conn != nil {
+		p.conn.Close()
+	}
+	if p.ln != nil {
+		p.ln.Close()
+	}
+}
+
+// watch bounds I/O on conn by ctx; the returned func ends the watch.
+func watch(ctx context.Context, conn net.Conn) func() bool {
+	if dl, ok := ctx.Deadline(); ok {
+		conn.SetDeadline(dl)
+	}
+	return context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+}
+
+func (c *Conn) openData(ctx context.Context) (*pending, error) {
+	if c.opt.Active {
+		ln, err := c.active()
+		if err != nil {
+			return nil, err
+		}
+		return &pending{ln: ln}, nil
+	}
+	conn, err := c.passive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &pending{conn: conn}, nil
+}
+
+// dataHost is where passive data connections go (see Options.Dial).
+func (c *Conn) dataHost() string {
+	if c.customDial {
+		return c.host
+	}
+	h, _, err := net.SplitHostPort(c.ctrl.RemoteAddr().String())
+	if err != nil {
+		return c.host
+	}
+	return h
+}
+
+func (c *Conn) passive(ctx context.Context) (net.Conn, error) {
+	host := c.dataHost()
+	var port int
+	if !c.noEPSV && !c.opt.DisableEPSV {
+		r, err := c.cmd("EPSV")
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case r.Code == 229:
+			if port = parseEPSV(r.Text); port == 0 {
+				return nil, fmt.Errorf("%w: EPSV %q", ErrProtocol, truncate(r.Text))
+			}
+		case r.Code/100 == 5:
+			c.noEPSV = true // not understood: use PASV from now on
+		default:
+			return nil, &ReplyError{Command: "EPSV", Code: r.Code, Text: r.Text}
+		}
+	}
+	if port == 0 {
+		r, err := c.expect("PASV", 227)
+		if err != nil {
+			return nil, err
+		}
+		ip, p := parsePASV(r.Text)
+		if p == 0 {
+			return nil, fmt.Errorf("%w: PASV %q", ErrProtocol, truncate(r.Text))
+		}
+		port = p
+		if c.opt.UsePASVAddress {
+			host = ip
+		}
+	}
+	conn, err := c.opt.Dial(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return nil, fmt.Errorf("ftp: data connection: %w", err)
+	}
+	return conn, nil
+}
+
+// parseEPSV returns the port of "Entering Extended Passive Mode
+// (|||port|)" (RFC 2428 section 3), or 0.
+func parseEPSV(text string) int {
+	i := strings.IndexByte(text, '(')
+	j := strings.LastIndexByte(text, ')')
+	if i < 0 || j < i+6 {
+		return 0
+	}
+	in := text[i+1 : j]
+	d := in[0]
+	if d < 33 || d > 126 || (d >= '0' && d <= '9') {
+		return 0
+	}
+	parts := strings.Split(in, string(d))
+	if len(parts) != 5 || parts[0] != "" || parts[1] != "" || parts[2] != "" || parts[4] != "" {
+		return 0
+	}
+	p, err := strconv.Atoi(parts[3])
+	if err != nil || p < 1 || p > 65535 {
+		return 0
+	}
+	return p
+}
+
+// parsePASV returns the address and port of "Entering Passive Mode
+// (h1,h2,h3,h4,p1,p2)", or a zero port. The parentheses are optional, as
+// servers vary.
+func parsePASV(text string) (string, int) {
+	start := strings.IndexAny(text, "0123456789")
+	if start < 0 {
+		return "", 0
+	}
+	end := start
+	for end < len(text) && (text[end] == ',' || (text[end] >= '0' && text[end] <= '9')) {
+		end++
+	}
+	nums := strings.Split(text[start:end], ",")
+	if len(nums) != 6 {
+		return "", 0
+	}
+	var v [6]int
+	for i, n := range nums {
+		x, err := strconv.Atoi(n)
+		if err != nil || x > 255 || len(n) > 3 {
+			return "", 0
+		}
+		v[i] = x
+	}
+	return fmt.Sprintf("%d.%d.%d.%d", v[0], v[1], v[2], v[3]), v[4]<<8 | v[5]
+}
+
+func (c *Conn) active() (net.Listener, error) {
+	local, ok := c.ctrl.LocalAddr().(*net.TCPAddr)
+	if !ok {
+		return nil, errors.New("ftp: active mode needs a TCP control connection")
+	}
+	addr := net.JoinHostPort(local.IP.String(), "0")
+	if a := c.opt.ActiveAddr; a != "" {
+		if _, _, err := net.SplitHostPort(a); err == nil {
+			addr = a
+		} else {
+			addr = net.JoinHostPort(strings.TrimSuffix(strings.TrimPrefix(a, "["), "]"), "0")
+		}
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("ftp: active mode: %w", err)
+	}
+	la := ln.Addr().(*net.TCPAddr)
+	ip := la.IP
+	if ip.IsUnspecified() {
+		ip = local.IP // tell the server an address it can reach
+	}
+	af := 1
+	if ip.To4() == nil {
+		af = 2
+	}
+	r, err := c.cmd(fmt.Sprintf("EPRT |%d|%s|%d|", af, ip, la.Port))
+	if err == nil && r.Code/100 != 2 {
+		ip4 := ip.To4()
+		if ip4 == nil {
+			err = &ReplyError{Command: "EPRT", Code: r.Code, Text: r.Text}
+		} else {
+			_, err = c.expect(fmt.Sprintf("PORT %d,%d,%d,%d,%d,%d", ip4[0], ip4[1], ip4[2], ip4[3], la.Port>>8, la.Port&255))
+		}
+	}
+	if err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+// ready finishes a data connection after the server's 1xx reply: accepts
+// an active one (only from the control connection's server) and starts
+// TLS when the session uses it.
+func (c *Conn) ready(ctx context.Context, p *pending) (net.Conn, error) {
+	conn := p.conn
+	if p.ln != nil {
+		stop := context.AfterFunc(ctx, func() { p.ln.Close() })
+		ac, err := p.ln.Accept()
+		stop()
+		p.ln.Close()
+		p.ln = nil
+		if err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				err = cerr
+			}
+			return nil, fmt.Errorf("ftp: active data connection: %w", err)
+		}
+		want, _, _ := net.SplitHostPort(c.ctrl.RemoteAddr().String())
+		got, _, _ := net.SplitHostPort(ac.RemoteAddr().String())
+		if !sameIP(want, got) {
+			ac.Close()
+			return nil, fmt.Errorf("%w: active data connection from %s, not the server %s", ErrProtocol, got, want)
+		}
+		conn = ac
+	}
+	p.conn = conn
+	if c.tlsCfg != nil {
+		stop := watch(ctx, conn)
+		tc, err := c.handshake(ctx, conn)
+		stop()
+		if err != nil {
+			return nil, err
+		}
+		conn = tc
+		p.conn = tc
+	}
+	return conn, nil
+}
+
+func sameIP(a, b string) bool {
+	x, y := net.ParseIP(a), net.ParseIP(b)
+	return x != nil && y != nil && x.Equal(y)
+}
+
+// startTransfer opens a data connection and sends cmd (after TYPE typ and
+// an optional REST offset), returning the connection once the server
+// has answered 1xx. Called inside begin/end.
+func (c *Conn) startTransfer(ctx context.Context, typ byte, cmd string, offset int64) (net.Conn, error) {
+	if err := c.setType(typ); err != nil {
+		return nil, err
+	}
+	p, err := c.openData(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			p.close()
+		}
+	}()
+	if offset > 0 {
+		if _, err := c.expect("REST "+strconv.FormatInt(offset, 10), 350); err != nil {
+			return nil, err
+		}
+	}
+	r, err := c.cmd(cmd)
+	if err != nil {
+		return nil, err
+	}
+	if r.Code/100 != 1 {
+		verb, _, _ := strings.Cut(cmd, " ")
+		return nil, &ReplyError{Command: verb, Code: r.Code, Text: r.Text}
+	}
+	conn, err := c.ready(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	ok = true
+	return conn, nil
+}
+
+// finishTransfer reads a transfer's final reply, which must be 2xx.
+func (c *Conn) finishTransfer(verb string) error {
+	r, err := c.readReply()
+	if err != nil {
+		return err
+	}
+	if r.Code/100 != 2 {
+		return &ReplyError{Command: verb, Code: r.Code, Text: r.Text}
+	}
+	return nil
+}
+
+// Retrieve starts downloading a file (RETR, in binary mode) from byte
+// offset (REST; 0 means the start) and returns its contents. Read the
+// reader to io.EOF and Close it; until it is closed, other calls on c
+// return ErrBusy. A Read at the end of the data returns a *ReplyError
+// instead of io.EOF when the server reports a failed transfer. Closing
+// the reader early abandons the transfer.
+//
+// ctx bounds the whole transfer, including the reads.
+func (c *Conn) Retrieve(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {
+	if err := checkArg(path); err != nil {
+		return nil, err
+	}
+	if offset < 0 {
+		return nil, fmt.Errorf("ftp: negative offset %d", offset)
+	}
+	end, err := c.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.startTransfer(ctx, 'I', "RETR "+path, offset)
+	if err != nil {
+		end(&err)
+		return nil, err
+	}
+	c.busy = true
+	c.data = data
+	r := &reader{c: c, ctx: ctx, data: data, ctrl: c.ctrl}
+	// keep the ctx watch running past end: the reader owns the transfer
+	r.stop = context.AfterFunc(ctx, func() {
+		data.SetDeadline(time.Unix(1, 0))
+		r.ctrl.SetDeadline(time.Unix(1, 0))
+	})
+	if dl, ok := ctx.Deadline(); ok {
+		data.SetDeadline(dl)
+	}
+	end(&err)
+	return r, nil
+}
+
+// reader is the body of one RETR.
+type reader struct {
+	c    *Conn
+	ctx  context.Context
+	data net.Conn
+	ctrl net.Conn
+	stop func() bool
+	done bool
+	err  error // returned by Read once done
+}
+
+func (r *reader) Read(p []byte) (int, error) {
+	if r.done {
+		return 0, r.err
+	}
+	n, err := r.data.Read(p)
+	if err == nil {
+		return n, nil
+	}
+	if errors.Is(err, io.EOF) {
+		err = r.finish(true)
+		if err == nil {
+			err = io.EOF
+		}
+	} else {
+		if cerr := r.ctx.Err(); cerr != nil {
+			err = cerr
+		}
+		err = fmt.Errorf("ftp: RETR: %w", err)
+		r.finish(false)
+	}
+	r.done, r.err = true, err
+	return n, err
+}
+
+// Close ends the transfer. Closing before io.EOF abandons it: the data
+// connection is closed and the server's answer read and discarded.
+func (r *reader) Close() error {
+	if r.done {
+		if errors.Is(r.err, ErrClosed) {
+			return ErrClosed
+		}
+		return nil
+	}
+	err := r.finish(false)
+	r.done, r.err = true, ErrClosed
+	return err
+}
+
+// finish closes the data connection and reads the final reply; complete
+// says the data reached EOF, so the reply must be 2xx.
+func (r *reader) finish(complete bool) error {
+	r.data.Close()
+	c := r.c
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.busy = false
+	c.data = nil
+	if c.err != nil { // closed or failed meanwhile
+		r.stop()
+		return c.err
+	}
+	if cerr := r.ctx.Err(); cerr != nil {
+		r.stop()
+		err := fmt.Errorf("ftp: %w", cerr)
+		c.fail(err)
+		return err
+	}
+	if dl, ok := r.ctx.Deadline(); ok {
+		r.ctrl.SetDeadline(dl)
+	}
+	var err error
+	if complete {
+		err = c.finishTransfer("RETR")
+	} else {
+		_, err = c.readReply() // 226, or 426/451 for the abandoned transfer
+	}
+	r.stop()
+	if err != nil {
+		var re *ReplyError
+		if !errors.As(err, &re) {
+			if cerr := r.ctx.Err(); cerr != nil {
+				err = fmt.Errorf("ftp: %w", cerr)
+			}
+			c.fail(err)
+			return err
+		}
+	}
+	r.ctrl.SetDeadline(time.Time{})
+	return err
+}
+
+// Store uploads r to a file (STOR, in binary mode), replacing it if it
+// exists. ctx bounds the whole transfer.
+func (c *Conn) Store(ctx context.Context, path string, r io.Reader) error {
+	return c.store(ctx, "STOR", path, r)
+}
+
+// Append uploads r to the end of a file (APPE, in binary mode), creating
+// it if needed. Resume an upload by reading the remote size with Size
+// and appending the rest. ctx bounds the whole transfer.
+func (c *Conn) Append(ctx context.Context, path string, r io.Reader) error {
+	return c.store(ctx, "APPE", path, r)
+}
+
+func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) error {
+	if err := checkArg(path); err != nil {
+		return err
+	}
+	return c.do(ctx, func() error {
+		data, err := c.startTransfer(ctx, 'I', verb+" "+path, 0)
+		if err != nil {
+			return err
+		}
+		c.data = data
+		stop := watch(ctx, data)
+		_, werr := io.Copy(data, readerOnly{src})
+		stop()
+		cerr := data.Close()
+		c.data = nil
+		if werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			if ctx.Err() != nil {
+				return werr // end reports ctx
+			}
+			// the server answers the cut-short upload; after that the
+			// control connection is usable again
+			if _, err := c.readReply(); err != nil {
+				return err
+			}
+			return &keepConn{fmt.Errorf("ftp: %s: %w", verb, werr)}
+		}
+		return c.finishTransfer(verb)
+	})
+}
+
+// readerOnly hides a source's WriterTo, so io.Copy reads it into the
+// connection's ReadFrom (and errors keep their origin).
+type readerOnly struct{ io.Reader }
+
+// List returns the lines of a directory listing (LIST) of path, or of the
+// current directory when path is empty. The format of the lines is the
+// server's (usually like "ls -l"). A 450 reply, which some servers give
+// for an empty directory, returns no lines and no error.
+func (c *Conn) List(ctx context.Context, path string) ([]string, error) {
+	return c.list(ctx, "LIST", path)
+}
+
+// NameList returns the names in a directory (NLST) of path, or of the
+// current directory when path is empty. A 450 reply returns no names and
+// no error, as for List.
+func (c *Conn) NameList(ctx context.Context, path string) ([]string, error) {
+	return c.list(ctx, "NLST", path)
+}
+
+func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err error) {
+	if err := checkArg(path); err != nil {
+		return nil, err
+	}
+	cmd := verb
+	if path != "" {
+		cmd += " " + path
+	}
+	err = c.do(ctx, func() error {
+		data, err := c.startTransfer(ctx, 'A', cmd, 0)
+		var re *ReplyError
+		if errors.As(err, &re) && re.Code == 450 {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		c.data = data
+		stop := watch(ctx, data)
+		var src io.Reader = data
+		if c.maxList >= 0 {
+			src = io.LimitReader(data, c.maxList+1)
+		}
+		b, rerr := io.ReadAll(src)
+		stop()
+		data.Close()
+		c.data = nil
+		if rerr != nil {
+			return fmt.Errorf("ftp: %s: %w", verb, rerr)
+		}
+		if c.maxList >= 0 && int64(len(b)) > c.maxList {
+			if _, err := c.readReply(); err != nil {
+				return err
+			}
+			return &keepConn{fmt.Errorf("%w: %s over %d bytes", ErrTooLarge, verb, c.maxList)}
+		}
+		if err := c.finishTransfer(verb); err != nil {
+			return err
+		}
+		for _, l := range bytes.Split(b, []byte{'\n'}) {
+			if l = bytes.TrimSuffix(l, []byte{'\r'}); len(l) > 0 {
+				lines = append(lines, string(l))
+			}
+		}
+		return nil
+	})
+	return lines, err
+}

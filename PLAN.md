@@ -30,6 +30,9 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- sys/fileop (PR #133, Experimental): new package. File-manager `Copy`, `Move`, `Remove` with progress, cancellation,
+  conflict `Resolution`s and a cross-device copy-and-delete fallback; built so no case loses data (temp file + rename,
+  replaced items set aside until the new one is complete, Move removes sources last). Branch takeover/133-fileop.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

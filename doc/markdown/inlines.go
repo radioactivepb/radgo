@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"html"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -135,6 +136,9 @@ type inlineParser struct {
 	block    *Node
 	base     int // subject offset 0 is block content offset base
 	smap     []span
+	// cellMap is smap in a table cell with "\\|" escapes, else nil:
+	// parseString ends its runs at its spans (see runEnd).
+	cellMap []span
 	// backticks maps each backtick run length to the start of its last
 	// run in the subject; backticksDone reports that it has been built.
 	backticks     map[int]int
@@ -191,6 +195,10 @@ func (p *inlineParser) parse(block *Node) {
 	p.subject = strings.TrimRight(c[lead:], " \t\n\r\v\f")
 	p.base = lead
 	p.smap = block.contentMap
+	p.cellMap = nil
+	if block.Kind == TableCell && len(p.smap) > 1 {
+		p.cellMap = p.smap
+	}
 	p.pos = 0
 	p.delims = nil
 	p.brackets = nil
@@ -364,7 +372,8 @@ func isSpecial(c byte, o Options) bool {
 
 func (p *inlineParser) parseString(block *Node) bool {
 	start := p.pos
-	for p.pos < len(p.subject) && !isSpecial(p.subject[p.pos], p.opt) {
+	end := p.runEnd(start)
+	for p.pos < end && !isSpecial(p.subject[p.pos], p.opt) {
 		p.pos++
 	}
 	if p.pos == start {
@@ -375,6 +384,25 @@ func (p *inlineParser) parseString(block *Node) bool {
 	}
 	block.AppendChild(p.text(p.subject[start:p.pos], start, p.pos))
 	return true
+}
+
+// runEnd returns where a run of plain text from subject offset start
+// must end: the end of the subject, or in a table cell the next "|"
+// that was "\\|" in the source, or the byte after it. The escaped "|"
+// is then a Text of its own whose source is the two bytes "\\|", and
+// the runs around it are verbatim, so the GFM autolinks and task
+// lists find the source offsets of their bytes (radlib-go #223).
+func (p *inlineParser) runEnd(start int) int {
+	m := p.cellMap
+	if m == nil {
+		return len(p.subject)
+	}
+	at := start + p.base
+	i := sort.Search(len(m), func(i int) bool { return m[i].at > at })
+	if i == len(m) {
+		return len(p.subject)
+	}
+	return min(m[i].at-p.base, len(p.subject))
 }
 
 func (p *inlineParser) parseSmartPunct(block *Node) bool {

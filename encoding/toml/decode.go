@@ -57,7 +57,7 @@ type DecodeError struct {
 // Unwrap returns the *DecodeError an Unmarshaler returned when e is the
 // decoder's positioned copy of it, and nil otherwise.
 func (e *DecodeError) Unwrap() error {
-	if e.orig == nil {
+	if e == nil || e.orig == nil {
 		return nil // a plain nil, not a nil *DecodeError in an error
 	}
 	return e.orig

@@ -209,3 +209,11 @@ func TestDecodeErrorUnmarshalerTypedNil(t *testing.T) {
 		t.Fatalf("DecodeMetadata: err = %#v, want the nil *DecodeError", err)
 	}
 }
+
+// A nil *DecodeError must not panic in errors.Is/As (re-review R1 of #132).
+func TestDecodeErrorUnwrapNilReceiver(t *testing.T) {
+	var e *DecodeError
+	if got := e.Unwrap(); got != nil {
+		t.Fatalf("nil receiver Unwrap = %v, want nil", got)
+	}
+}

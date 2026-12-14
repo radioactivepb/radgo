@@ -17,12 +17,16 @@ type node struct {
 
 var errTooComplex = errors.New("odf: XML nested too deeply or too large")
 
+// maxSpaceBudget bounds the total spaces a part's text:s elements expand to.
+const maxSpaceBudget = 16 << 20
+
 func parseTree(r io.Reader, maxNodes int) (*node, error) {
 	d := xml.NewDecoder(r)
 	d.Strict = false
 	root := &node{}
 	stack := []*node{root}
 	n := 0
+	budget := maxSpaceBudget // total spaces text:s elements may expand to
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
@@ -39,6 +43,11 @@ func parseTree(r io.Reader, maxNodes int) (*node, error) {
 				return nil, errTooComplex
 			}
 			e := &node{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}
+			if e.is(nsText, "s") {
+				if budget -= spaces(e); budget < 0 {
+					return nil, errTooComplex
+				}
+			}
 			top.kids = append(top.kids, e)
 			stack = append(stack, e)
 		case xml.EndElement:

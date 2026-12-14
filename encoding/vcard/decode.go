@@ -340,17 +340,53 @@ func isCardBoundary(b []byte) bool {
 	return ok && strings.EqualFold(val, "VCARD") && (name == "BEGIN" || name == "END")
 }
 
-// isQP reports whether the line's parameters mark it quoted-printable.
+// isQP reports whether the line's parameters mark it quoted-printable. It
+// reads the parameters the way parseLine does (the colon and the semicolons
+// outside quotes; the first ENCODING parameter, whether written
+// ENCODING=QUOTED-PRINTABLE or as the bare 2.1 word), so that line joining
+// and decoding agree.
 func isQP(b []byte) bool {
-	i := bytes.IndexByte(b, ':')
-	if i < 0 {
+	s := string(b)
+	colon := -1
+	inQ := false
+	for i := 0; i < len(s) && colon < 0; i++ {
+		switch s[i] {
+		case '"':
+			inQ = !inQ
+		case ':':
+			if !inQ {
+				colon = i
+			}
+		}
+	}
+	if colon < 0 {
 		return false
 	}
-	const qp = "QUOTED-PRINTABLE"
-	for j := 0; j+len(qp) <= i; j++ {
-		if (b[j] == 'Q' || b[j] == 'q') && strings.EqualFold(string(b[j:j+len(qp)]), qp) {
-			return true
+	_, rest, more := cutQuoted(s[:colon], ';')
+	for more {
+		var f string
+		f, rest, more = cutQuoted(rest, ';')
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
 		}
+		k, v, ok := strings.Cut(f, "=")
+		k = strings.ToUpper(strings.TrimSpace(k))
+		if !ok {
+			switch k {
+			case "QUOTED-PRINTABLE", "BASE64", "7BIT", "8BIT", "B":
+				return k == "QUOTED-PRINTABLE"
+			}
+			continue
+		}
+		if k != "ENCODING" {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+			v = v[1 : len(v)-1]
+		}
+		return strings.EqualFold(v, "QUOTED-PRINTABLE")
 	}
 	return false
 }

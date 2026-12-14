@@ -152,14 +152,16 @@ func (db *DB) readCell(p *bpage, i int, withPayload bool) (cell, error) {
 	buf = append(buf, d[o:o+local]...)
 	next := binary.BigEndian.Uint32(d[o+local:])
 	hops := 0
+	seen := map[uint32]struct{}{}
 	for uint64(len(buf)) < size {
 		if next == 0 {
 			return c, corrupt("overflow chain ends early")
 		}
 		hops++
-		if hops > db.info.PageCount {
+		if _, dup := seen[next]; dup || hops > db.info.PageCount {
 			return c, corrupt("overflow chain loops")
 		}
+		seen[next] = struct{}{}
 		op, err := db.rawPage(next)
 		if err != nil {
 			return c, err

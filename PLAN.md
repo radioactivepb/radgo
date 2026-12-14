@@ -42,6 +42,10 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #118 sys/ffi (Experimental, PR #129): `Frame.Float32` and `Float32Result` on darwin too (darwin/arm64 packs
   4-byte stack arguments two to a slot), plus `Frame.Int32`, `Uint32`, `Int32Result` and `Uint32Result` on every
   backend. Darwin is built and vetted only (not run on a Mac). Branch takeover/129-ffi-float32.
+- #119 sys/ffi/dynlink (Experimental, PR #142): live EGL/GLES 2 test on Mesa llvmpipe (surfaceless; glClearColor,
+  glUniform4f, glReadPixels) and a CI `ffi-live` job with Mesa installed (`RADLIB_FFI_LIVE=require` fails instead of
+  skipping, EGL and Vulkan). Docs list the tested platforms, glibc and Go releases; still "not ready for use in
+  applications" (Josh, 2026-12-12). Branch takeover/142-ffi-linux-promote.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.

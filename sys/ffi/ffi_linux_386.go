@@ -66,6 +66,13 @@ func (f *Frame) Float32(v float32) *Frame {
 	return f.Stack(uintptr(math.Float32bits(v)))
 }
 
+// Int32 adds a C int (int32_t) argument: one 4-byte stack slot on 386.
+func (f *Frame) Int32(v int32) *Frame { return f.Stack(uintptr(v)) }
+
+// Uint32 adds a C unsigned int (uint32_t) argument: one 4-byte stack
+// slot on 386.
+func (f *Frame) Uint32(v uint32) *Frame { return f.Stack(uintptr(v)) }
+
 // Stack adds a raw 4-byte stack slot.
 func (f *Frame) Stack(v uintptr) *Frame {
 	if f.nstack >= maxStack {

@@ -45,6 +45,12 @@
 // To step backwards (for backspace), segment from a known boundary, such as
 // the start of the line, and keep the last cluster before the cursor.
 //
+// # One code point at a time
+//
+// When text arrives a code point at a time (a terminal, a stream) keep a
+// [GraphemeState] and call its Next method for each code point; it
+// reports the same boundaries as the string functions.
+//
 // # Concurrency
 //
 // All functions are pure and safe for concurrent use. Time is linear in the

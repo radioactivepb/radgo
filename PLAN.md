@@ -18,20 +18,45 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
 ## v1.2.0 (milestone v1.2.0)
 
+- #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`
+  segments text one code point at a time with exactly the boundaries of `FirstGrapheme`/`Graphemes`; `GraphemePlain`
+  is the state after an ordinary character (printable ASCII keeps it). Additive. Branch takeover/136-grapheme-state.
+- #126 font/sysfont, font/sfnt: `sysfont.Index` (`NewIndex(fonts, *IndexOptions)`, `Fonts(r)`, `Match(r, families, weight,
+  italic)`) finds installed fonts whose cmap has a character, for fallback without `fc-match :charset=`; sfnt gets
+  `RuneRange`, `RangeSet.Contains`, `Font.Coverage`, `ReadCoverage(r, i, maxGroups)`, `DefaultMaxCmapGroups`,
+  `ErrTooLarge` (fontset sketch P1). Additive. Branch takeover/141-sysfont-coverage.
 - #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
   OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.
+- #208 net/ssh: the first transport write error fails the whole Client and closes the conn; pending and later calls
+  return that error (a server *DisconnectError read first is kept). Behaviour changes: any write error fails the
+  Client, including a timeout from the caller's own conn deadline; a second Close (or Close after the Client closed
+  the conn) returns nil instead of "use of closed network connection"; NewClient/NewClientContext may close the
+  caller's conn on a failed handshake or auth write (closing it again is safe). Branch fix/208-ssh-write-fail.
 - #199 sys/dbus: `(*Conn).PeerUID() (int, error)`, the bus daemon's uid from SO_PEERCRED on the connection's own socket
   (Linux; errors.ErrUnsupported elsewhere; `ErrNotUnixSocket` for a non-Unix connection). For radui #80 (IBus) and #107 (AT-SPI) peer checks. Branch feat/199-dbus-peercred.
 - sys/ffi, sys/ffi/dynlink (#161, Experimental): linux/386 backend (i386 System V cdecl, x87 float results, struct
   results through a hidden pointer) with the same API as linux/amd64, plus `Frame.Int64`, `Frame.Float32`,
   `Frame.Int64Result` and `Frame.Float32Result` on both Linux backends. dynlink's fake cgo runs on linux/386 and
   binds versioned i386 glibc symbols. Tests call 32-bit libc and libm.
+- #118 sys/ffi (Experimental, PR #129): `Frame.Float32` and `Float32Result` on darwin too (darwin/arm64 packs
+  4-byte stack arguments two to a slot), plus `Frame.Int32`, `Uint32`, `Int32Result` and `Uint32Result` on every
+  backend. Darwin is built and vetted only (not run on a Mac). Branch takeover/129-ffi-float32.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- #206 auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries
+  per recipient, like Verify. Behaviour change: Decrypt of a token without kid against a KeySet with more than 16
+  fitting keys now fails with ErrTooLarge.
+- #207 auth/oidc: RemoteKeySet runs one JWKS fetch at a time, detached from the caller's ctx (bounded by Client.Timeout
+  or new `DefaultFetchTimeout`, 30 s); callers wait only until their ctx is done. An expired cache is served at once
+  while it refreshes in the background (behaviour change: before, the caller waited for the refresh).
+- #209 doc/markdown: `Options.MaxNodes` (default `DefaultMaxNodes` = 524,288; negative = no limit) bounds the nodes
+  of one document. Past it Parse keeps the rest as plain text (a block cut: one final paragraph; an inline cut: the
+  rest of the block); Parse has no error result. Hostile input at the default: about 200 MB, was 350-500 B per input
+  byte. Also: GFM `www.` autolinks were quadratic in a text of many of them. Branch fix/209-markdown-node-budget.
 - sys/fileop (PR #133, Experimental): new package. File-manager `Copy`, `Move`, `Remove` with progress, cancellation,
-  conflict `Resolution`s and a cross-device copy-and-delete fallback; built so no case loses data (temp file + rename,
+  conflict `Resolution`s and a cross-device copy-and-delete fallback; built to avoid data loss (temp file + rename,
   replaced items set aside until the new one is complete, Move removes sources last). Branch takeover/133-fileop.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)

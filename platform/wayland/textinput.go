@@ -24,7 +24,7 @@ func (*TextInputManager) Dispatch(uint16, *Decoder) error { return nil }
 // GetTextInput creates the text input object of a seat.
 func (m *TextInputManager) GetTextInput(seat *Seat) (*TextInput, error) {
 	t := &TextInput{}
-	m.newChild(&t.Proxy, t)
+	m.NewChild(&t.Proxy, t)
 	return t, m.Send(1, func(e *Encoder) { e.Uint(t.id); e.Uint(seat.id) })
 }
 

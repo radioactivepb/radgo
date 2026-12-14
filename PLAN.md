@@ -52,6 +52,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+- Wayland raw layer for outside bindings (#31, #32, #33; PR #41, `takeover/41-wayland-ext-proxy`): `Proxy.SendDestructor` (destructor request; later events to the object are dropped, id freed on delete_id; events carrying fds not supported yet), `Proxy.NewChild` (registers a child with its parent's version), `Encoder.NullString` (allow-null strings).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

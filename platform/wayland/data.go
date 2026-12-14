@@ -37,14 +37,14 @@ func (*DataDeviceManager) Dispatch(uint16, *Decoder) error { return nil }
 // CreateDataSource creates a source the client offers data from.
 func (m *DataDeviceManager) CreateDataSource() (*DataSource, error) {
 	s := &DataSource{}
-	m.newChild(&s.Proxy, s)
+	m.NewChild(&s.Proxy, s)
 	return s, m.Send(0, func(e *Encoder) { e.Uint(s.id) })
 }
 
 // GetDataDevice creates the data device of a seat.
 func (m *DataDeviceManager) GetDataDevice(seat *Seat) (*DataDevice, error) {
 	d := &DataDevice{}
-	m.newChild(&d.Proxy, d)
+	m.NewChild(&d.Proxy, d)
 	return d, m.Send(1, func(e *Encoder) { e.Uint(d.id); e.Uint(seat.id) })
 }
 
@@ -310,14 +310,14 @@ func (*PrimarySelectionManager) Dispatch(uint16, *Decoder) error { return nil }
 // CreateSource creates a primary selection source.
 func (m *PrimarySelectionManager) CreateSource() (*PrimarySource, error) {
 	s := &PrimarySource{}
-	m.newChild(&s.Proxy, s)
+	m.NewChild(&s.Proxy, s)
 	return s, m.Send(0, func(e *Encoder) { e.Uint(s.id) })
 }
 
 // GetDevice creates the primary selection device of a seat.
 func (m *PrimarySelectionManager) GetDevice(seat *Seat) (*PrimaryDevice, error) {
 	d := &PrimaryDevice{}
-	m.newChild(&d.Proxy, d)
+	m.NewChild(&d.Proxy, d)
 	return d, m.Send(1, func(e *Encoder) { e.Uint(d.id); e.Uint(seat.id) })
 }
 

@@ -146,18 +146,20 @@ func FormatDateTime(t time.Time) string { return t.UTC().Format("20060102T150405
 // TimeProperty returns a property called name holding t. A Date is
 // written with VALUE=DATE; a Floating time as its wall clock reading;
 // a time in UTC with a Z; any other with a TZID parameter set to the
-// location's name and the wall clock reading in it. The TZID is only
-// meaningful to readers that know the zone: add a matching VTIMEZONE to
-// the calendar, or write UTC.
+// location's name and the wall clock reading in it. A time in time.Local
+// (such as one from time.Now) or in a zone without a name is written in
+// UTC with a Z, since "Local" and "" name no zone a reader can find. The
+// TZID is only meaningful to readers that know the zone: add a matching
+// VTIMEZONE to the calendar, or write UTC.
 func TimeProperty(name string, t Time) *Property {
 	p := &Property{Name: strings.ToUpper(name)}
-	switch {
+	switch loc := t.Location(); {
 	case t.Date:
 		p.Params = Params{"VALUE": {"DATE"}}
 		p.Value = FormatDate(t.Time)
 	case t.Floating:
 		p.Value = t.Time.Format("20060102T150405")
-	case t.Location() == time.UTC:
+	case loc == time.UTC || loc == time.Local || loc.String() == "" || loc.String() == "Local":
 		p.Value = FormatDateTime(t.Time)
 	default:
 		p.Params = Params{"TZID": {t.Location().String()}}

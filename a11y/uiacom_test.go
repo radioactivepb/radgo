@@ -41,7 +41,7 @@ func lParamRoot() uintptr {
 // IUnknown, and that a dead object answers the same.
 func TestUIAQueryInterfaceSets(t *testing.T) {
 	checkLive(t)
-	for r := RoleNone; r <= RoleToolBar+1; r++ {
+	for r := RoleNone; r <= RoleTerminal+1; r++ {
 		for _, root := range []bool{false, true} {
 			o := newElement(elemKey{hwnd: 1, id: 9, role: r}, root, nil)
 			want := ifacesOf(r, root)

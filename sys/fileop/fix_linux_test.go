@@ -24,6 +24,11 @@ func TestIntoItselfThroughBindMount(t *testing.T) {
 		if err != nil {
 			t.Skip("needs unshare")
 		}
+		// Root without CAP_SYS_ADMIN (CI containers) cannot make a
+		// mount namespace: skip rather than fail.
+		if out, err := exec.Command(unshare, "-m", "true").CombinedOutput(); err != nil {
+			t.Skipf("cannot create a mount namespace: %v %s", err, out)
+		}
 		cmd := exec.Command(unshare, "-m", "--propagation", "private", os.Args[0],
 			"-test.run=^TestIntoItselfThroughBindMount$", "-test.v", "-test.count=1")
 		cmd.Env = append(os.Environ(), "FILEOP_BIND_CHILD=1")

@@ -401,14 +401,9 @@ func (d *DocView) setupRich(t *RichText) {
 }
 
 // para returns a paragraph of spans whose inline images are loaded
-// through LoadImage and LoadImageAsync: the paragraph and the widget
-// to put in the tree for it, which holds the paragraph.
-func (d *DocView) para(spans []Span) (*RichText, Widget) {
+// through LoadImage and LoadImageAsync.
+func (d *DocView) para(spans []Span) *RichText {
 	spans, waiting := d.inlineImages(spans)
-	if len(waiting) == 0 {
-		t := d.rich(spans)
-		return t, t
-	}
 	t := d.rich(spans)
 	var loads []*docLoad
 	for _, i := range waiting {
@@ -432,7 +427,7 @@ func (d *DocView) para(spans []Span) (*RichText, Widget) {
 			l.attached(t.Root())
 		}
 	}
-	return t, t
+	return t
 }
 
 // waitingLink is the link of an inline image's alternative text while
@@ -494,8 +489,7 @@ func (d *DocView) typeScale() TypeScale {
 func (d *DocView) buildDefault(b *Block) Widget {
 	switch b.Kind {
 	case BlockParagraph:
-		_, w := d.para(b.Spans)
-		return w
+		return d.para(b.Spans)
 	case BlockHeading:
 		lv := min(max(b.Level, 1), 6)
 		d.heads = d.typeScale()
@@ -518,12 +512,12 @@ func (d *DocView) buildDefault(b *Block) Widget {
 			}
 			spans[i] = s
 		}
-		t, w := d.para(spans)
+		t := d.para(spans)
 		t.HeadingLevel = lv
 		if lv <= 2 {
-			return newDocBox(docUnderline, w)
+			return newDocBox(docUnderline, t)
 		}
-		return w
+		return t
 	case BlockQuote:
 		box := d.column(b.Children, 0.8)
 		q := newDocBox(docQuote, box)
@@ -982,13 +976,13 @@ func (d *DocView) table(b *Block) Widget {
 				}
 				spans = sp
 			}
-			t, w := d.para(spans)
+			t := d.para(spans)
 			if ci < len(b.Align) {
 				t.Align = b.Align[ci]
 			}
 			cell := &docCell{head: head, stripe: !head && (ri-b.HeaderRows)%2 == 1}
 			cell.Axis = Vertical
-			cell.SetChildren(w)
+			cell.SetChildren(t)
 			if cb != nil {
 				d.addBuilt(&docBuilt{cb, cell})
 			}

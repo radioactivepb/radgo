@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || (386 && dynlink386))
+//go:build linux && (amd64 || arm64 || (386 && dynlink386))
 
 package dynlink_test
 

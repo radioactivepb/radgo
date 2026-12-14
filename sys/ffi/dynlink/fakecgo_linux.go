@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || 386) && !cgo
+//go:build linux && (amd64 || arm64 || 386) && !cgo
 
 // Adapted: from the Go runtime's runtime/cgo, Go 1.24.7 (BSD-style
 // license; see NOTICE for the parts and the license text).

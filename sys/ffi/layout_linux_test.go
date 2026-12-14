@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || 386)
+//go:build linux && (amd64 || arm64 || 386)
 
 package ffi
 
@@ -21,7 +21,7 @@ func TestFrameLayout(t *testing.T) {
 		"errnoFn": unsafe.Offsetof(f.errnoFn),
 		"errno":   unsafe.Offsetof(f.errno),
 	}
-	want := map[string]uintptr{ // trampoline_linux_amd64.s
+	want := map[string]uintptr{ // trampoline_linux_amd64.s and _arm64.s (see also layout_linux_arm64_test.go)
 		"fn": 0, "nstack": 136, "stack": 144, "R0": 272, "R1": 280,
 		"F": 288, "errnoFn": 320, "errno": 328,
 	}

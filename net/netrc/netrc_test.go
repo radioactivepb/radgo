@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -110,8 +111,13 @@ func TestLookupDefaultPath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "_netrc"), []byte("machine a login under"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if e, _, _ := Lookup("a", nil); e.Login != "under" {
-		t.Errorf("_netrc: %+v", e)
+	e, ok, _ := Lookup("a", nil)
+	if runtime.GOOS == "windows" {
+		if e.Login != "under" {
+			t.Errorf("_netrc on Windows: %+v", e)
+		}
+	} else if ok {
+		t.Errorf("_netrc read on %s: %+v", runtime.GOOS, e)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine a login dot"), 0o600); err != nil {
 		t.Fatal(err)
@@ -126,6 +132,16 @@ func TestLookupDefaultPath(t *testing.T) {
 	t.Setenv("NETRC", env)
 	if e, _, _ := Lookup("a", nil); e.Login != "env" {
 		t.Errorf("$NETRC: %+v", e)
+	}
+}
+
+func TestFindEmptyHost(t *testing.T) {
+	data := []byte("machine \"\" login empty\nmachine a login a\ndefault login def\n")
+	if e, ok := Find(data, ""); !ok || e.Login != "def" {
+		t.Errorf("empty host = %+v, %v; want the default entry", e, ok)
+	}
+	if _, ok := Find([]byte("machine"), ""); ok {
+		t.Error("bare machine matched an empty host")
 	}
 }
 

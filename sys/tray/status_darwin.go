@@ -4,6 +4,7 @@ package tray
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/png"
@@ -24,8 +25,14 @@ type Tray struct {
 	parents map[int][]*MenuItem
 }
 
-// New adds a status item to the menu bar.
-func New(o Options) (*Tray, error) {
+// New adds a status item to the menu bar. A nil o means all defaults.
+// New keeps a copy of *o; changing it afterwards has no effect. ctx is
+// accepted for symmetry with the other platforms; creating the item
+// does no waiting I/O.
+func New(_ context.Context, o *Options) (*Tray, error) {
+	if o == nil {
+		o = &Options{}
+	}
 	if err := objc.Framework("AppKit"); err != nil {
 		return nil, ErrUnavailable
 	}
@@ -35,7 +42,7 @@ func New(o Options) (*Tray, error) {
 	if bar == 0 {
 		return nil, ErrUnavailable
 	}
-	t := &Tray{o: o, sink: objc.NewCollector()}
+	t := &Tray{o: *o, sink: objc.NewCollector()}
 	t.item = bar.Send("statusItemWithLength:", float64(-1)).Retain() // NSVariableStatusItemLength
 	if t.item == 0 {
 		return nil, errors.New("tray: could not create the status item")

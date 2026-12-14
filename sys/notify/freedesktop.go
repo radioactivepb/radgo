@@ -21,26 +21,26 @@ const (
 	fdIface = "org.freedesktop.Notifications"
 )
 
-func open(o Options, emit func(Event)) (backend, Backend, error) {
+func open(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
 	switch o.Backend {
 	case Freedesktop:
-		return openFreedesktop(o, emit)
+		return openFreedesktop(ctx, o, emit)
 	case Portal:
-		return openPortal(o, emit)
+		return openPortal(ctx, o, emit)
 	case "":
 	default:
 		return nil, "", ErrUnavailable
 	}
 	if sandboxed() {
-		if b, kind, err := openPortal(o, emit); err == nil {
+		if b, kind, err := openPortal(ctx, o, emit); err == nil {
 			return b, kind, nil
 		}
 	}
-	b, kind, err := openFreedesktop(o, emit)
+	b, kind, err := openFreedesktop(ctx, o, emit)
 	if err == nil {
 		return b, kind, nil
 	}
-	if b, kind, err2 := openPortal(o, emit); err2 == nil {
+	if b, kind, err2 := openPortal(ctx, o, emit); err2 == nil {
 		return b, kind, nil
 	}
 	return nil, "", err
@@ -67,17 +67,18 @@ type freedesktop struct {
 	tokens map[uint32]string // activation tokens waiting for their action
 }
 
-func openFreedesktop(o Options, emit func(Event)) (backend, Backend, error) {
+func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
 	bus, err := dbus.SessionClient()
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}
 	f := &freedesktop{bus: bus, o: o, emit: emit, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	// The server is usually started on demand; GetCapabilities starts it
 	// and tells us it works.
-	if _, err := f.capabilities(ctx); err != nil {
+	cctx, cancel := bound(ctx, o.CallTimeout)
+	_, err = f.capabilities(cctx)
+	cancel()
+	if err != nil {
 		bus.Close()
 		return nil, "", ErrUnavailable
 	}
@@ -86,7 +87,9 @@ func openFreedesktop(o Options, emit func(Event)) (backend, Backend, error) {
 		"NotificationClosed": f.onClosed,
 		"ActivationToken":    f.onToken,
 	} {
-		stop, err := bus.Subscribe(ctx, dbus.Match{Sender: fdName, Path: fdPath, Iface: fdIface, Member: member}, h)
+		sctx, cancel := bound(ctx, o.CallTimeout)
+		stop, err := bus.Subscribe(sctx, dbus.Match{Sender: fdName, Path: fdPath, Iface: fdIface, Member: member}, h)
+		cancel()
 		if err != nil {
 			bus.Close()
 			return nil, "", err

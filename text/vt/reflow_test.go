@@ -59,7 +59,7 @@ func rows(s *Screen) []string {
 		var b strings.Builder
 		for _, c := range s.AbsLine(n) {
 			if c.Width != 0 {
-				b.WriteString(c.Text())
+				b.WriteString(s.CellText(c))
 			}
 		}
 		out = append(out, strings.TrimRight(b.String(), " "))
@@ -242,7 +242,7 @@ func TestReflowKeepsCells(t *testing.T) {
 			}
 			for _, c := range l[:end] {
 				if c.Width != 0 && !isSpacer(c) {
-					out = append(out, cell{c.Text(), c.Style, LinkURI(c.Link)})
+					out = append(out, cell{s.CellText(c), c.Style, s.LinkURI(c.Link)})
 				}
 			}
 		}

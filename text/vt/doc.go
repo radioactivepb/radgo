@@ -16,7 +16,7 @@
 //	s.Write(outputFromThePty)
 //	for y := range 24 {
 //		for x, c := range s.Line(y) {
-//			draw(x, y, c.Text(), c.Style) // Width 0: the right half of a wide character
+//			draw(x, y, s.CellText(c), c.Style) // Width 0: the right half of a wide character
 //		}
 //	}
 //
@@ -58,11 +58,16 @@
 // when [Options.FileMedia] allows it, and then only regular files outside
 // /proc, /sys and /dev.
 //
-// Grapheme clusters and OSC 8 link URIs are interned in process-wide
-// tables shared by every Screen, so a Cell stays 20 bytes: up to 2^20
-// clusters and 65535 links (16 MiB of URIs). The tables only grow; once
-// one is full, a mark that would make a new cluster is dropped and new
-// links show as plain text. [ClusterText] and [LinkURI] read them.
+// Grapheme clusters and OSC 8 link URIs are interned in tables of each
+// Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster])
+// and its Link are ids in the Screen that produced the cell, and mean
+// nothing in another; [Screen.CellText], [Screen.ClusterText] and
+// [Screen.LinkURI] read them. Each table holds up to 2^20 clusters, and
+// 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to
+// any more are reclaimed (on the screens, in the history, and for links in
+// the cursors); if none can be, a mark that would make a new cluster is
+// dropped and a new link shows as plain text. One pane filling its tables
+// does not affect another.
 //
 // # Status
 //

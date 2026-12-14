@@ -14,8 +14,8 @@ func TestOSC8Links(t *testing.T) {
 		t.Error("text outside the link has one")
 	}
 	id := l[1].Link
-	if id == 0 || LinkURI(id) != "https://example.com/x" {
-		t.Fatalf("link id %d uri %q", id, LinkURI(id))
+	if id == 0 || s.LinkURI(id) != "https://example.com/x" {
+		t.Fatalf("link id %d uri %q", id, s.LinkURI(id))
 	}
 	for x := 1; x <= 4; x++ {
 		if l[x].Link != id {
@@ -37,7 +37,7 @@ func TestOSC8Links(t *testing.T) {
 	}
 	// Scrolled into history, the link is still there.
 	s.Write([]byte("\r\n\r\n\r\n\r\n"))
-	if got := s.ViewLine(0, s.HistoryLen()); LinkURI(got[1].Link) != "https://example.com/x" {
+	if got := s.ViewLine(0, s.HistoryLen()); s.LinkURI(got[1].Link) != "https://example.com/x" {
 		t.Error("link lost in history")
 	}
 }
@@ -51,7 +51,7 @@ func TestOSC8Rejects(t *testing.T) {
 		s := NewScreen(10, 1, nil)
 		s.Write([]byte("\x1b]8;;https://ok\x1b\\" + seq + "x"))
 		if l := s.Line(0); l[0].Link != 0 {
-			t.Errorf("%q: text got link %q", seq, LinkURI(l[0].Link))
+			t.Errorf("%q: text got link %q", seq, s.LinkURI(l[0].Link))
 		}
 	}
 }

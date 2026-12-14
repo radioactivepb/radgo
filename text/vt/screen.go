@@ -8,12 +8,18 @@ import (
 
 // Cell is one grid position. A wide character occupies two cells: the first
 // has Width 2, the second has Width 0 and Rune 0.
+//
+// Rune, when it is a cluster (see IsCluster), and Link are ids in the
+// tables of the Screen the cell came from: read them with that Screen's
+// CellText, ClusterText and LinkURI. In another Screen they mean nothing.
 type Cell struct {
+	// Rune is the character, or a cluster id (see Screen.ClusterText).
 	Rune    rune
 	Width   uint8
 	Wrapped bool // set on a line's last cell when the text continues on the next line
-	// Link is the OSC 8 hyperlink the cell belongs to (see LinkURI), 0 for
-	// none. It fits in padding, so cells stay 20 bytes.
+	// Link is the OSC 8 hyperlink the cell belongs to, an id in the
+	// Screen's link table (see Screen.LinkURI); 0 for none. It fits in
+	// padding, so cells stay 20 bytes.
 	Link  uint16
 	Style Style
 }
@@ -250,6 +256,8 @@ type Screen struct {
 	ptyCols           int            // see PtySized; 0 until it is called
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
+	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
+	links             linkTable      // OSC 8 links in cells (links.go)
 	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
 
 	clearKeeps bool   // ED 2 pushes the screen into history: SetClearKeeps

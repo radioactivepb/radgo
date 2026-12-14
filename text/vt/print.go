@@ -173,7 +173,7 @@ func (s *Screen) cluster(r rune, w int) bool {
 		return true
 	}
 	old := line[x].Rune
-	joined := combine(old, r)
+	joined := s.combine(old, r)
 	if joined == old {
 		return true // the cluster is full
 	}
@@ -185,7 +185,7 @@ func (s *Screen) cluster(r rune, w int) bool {
 	}
 	switch {
 	case r == uw.EmojiSelector && uw.EmojiVariation(old),
-		uw.EmojiModifier(r) && segment.IsExtendedPictographic(Base(old)),
+		uw.EmojiModifier(r) && segment.IsExtendedPictographic(s.Base(old)),
 		w != 0 && segment.IsExtendedPictographic(r),
 		w != 0 && isRegionalIndicator(r):
 		if line[x].Width == 1 {
@@ -278,7 +278,7 @@ func (s *Screen) attachMark(r rune) {
 	if line[x].Rune == ' ' && s.lastRune != ' ' {
 		return
 	}
-	line[x].Rune = combine(line[x].Rune, r)
+	line[x].Rune = s.combine(line[x].Rune, r)
 	s.lastCell = line[x].Rune
 	s.dirty[s.cur.y] = true
 }

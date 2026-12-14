@@ -29,7 +29,7 @@ func row(s *Screen, y int) []string {
 		case c.Width == 0:
 			out = append(out, "")
 		default:
-			out = append(out, c.Text())
+			out = append(out, s.CellText(c))
 		}
 	}
 	for len(out) > 0 && out[len(out)-1] == " " {
@@ -237,10 +237,10 @@ func TestWideOverWide(t *testing.T) {
 func TestGraphemeClusterIsBounded(t *testing.T) {
 	s, _ := newTest(20, 1)
 	feed(s, on2027+"👨"+strings.Repeat(zwj+"👨", 40)+"x")
-	if n := len([]rune(s.Cell(0, 0).Text())); n != maxRunes {
+	if n := len([]rune(s.CellText(s.Cell(0, 0)))); n != maxRunes {
 		t.Errorf("cluster of %d characters, want %d", n, maxRunes)
 	}
-	checkRow(t, "bounded", s, 0, []string{s.Cell(0, 0).Text(), "", "x"}, 3)
+	checkRow(t, "bounded", s, 0, []string{s.CellText(s.Cell(0, 0)), "", "x"}, 3)
 }
 
 // REP, resize and the alternate screen must not confuse the cluster state.
@@ -369,7 +369,7 @@ func TestGraphemeEmojiLines(t *testing.T) {
 			}
 			// The | lands in the column before the cursor, on both rows.
 			for y := range 2 {
-				if got := s.Cell(mode.want-1, y).Text(); got != "|" {
+				if got := s.CellText(s.Cell(mode.want-1, y)); got != "|" {
 					t.Errorf("%q (2027 %v) row %d: %q where | should be", c.text, mode.on, y, got)
 				}
 			}

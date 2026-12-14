@@ -18,8 +18,6 @@ var (
 	procSHBrowseForFolderW   = shell32.Proc("SHBrowseForFolderW")
 	procSHGetPathFromIDListW = shell32.Proc("SHGetPathFromIDListW")
 	procCoTaskMemFree        = ole32.Proc("CoTaskMemFree")
-	procCoInitializeEx       = ole32.Proc("CoInitializeEx")
-	procCoUninitialize       = ole32.Proc("CoUninitialize")
 )
 
 // ErrCancelled is returned when the user closes a dialog without
@@ -166,7 +164,7 @@ func BrowseForFolder(owner HWND, title string) (string, error) {
 	// thread with a COM apartment back to the scheduler.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if hr, _, _ := procCoInitializeEx.Call(0, 0x2|0x4); int32(hr) >= 0 { // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+	if hr, _, _ := procCoInitializeEx.Call(0, COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE); int32(hr) >= 0 {
 		defer procCoUninitialize.Call()
 	}
 	name := make([]uint16, MAX_PATH)

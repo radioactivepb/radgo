@@ -667,9 +667,9 @@ const maxFormulaBytes = 64 << 20
 // memory proportional to its cells.
 const MaxReadAllCells = 1 << 24
 
-// ErrTooLarge reports a sheet whose grid is too big for ReadAll; read
-// it with Sheet.Rows instead.
-var ErrTooLarge = errors.New("xlsx: sheet too large for ReadAll; use Sheet.Rows")
+// ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll
+// returns it for a grid too big to hold; Sheet.Rows reads such sheets.
+var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per
 // row from the first row, each as long as its last non-empty cell, with

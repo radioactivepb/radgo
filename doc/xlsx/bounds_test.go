@@ -52,3 +52,11 @@ func TestFormulaConcatLinear(t *testing.T) {
 		t.Errorf("allocated %d MiB for a 100 KB formula", a>>20)
 	}
 }
+
+// ErrTooLarge is also returned by Rows, so its text must not tell the
+// caller to use Rows.
+func TestErrTooLargeText(t *testing.T) {
+	if strings.Contains(ErrTooLarge.Error(), "Sheet.Rows") {
+		t.Errorf("ErrTooLarge text %q mentions Sheet.Rows", ErrTooLarge)
+	}
+}

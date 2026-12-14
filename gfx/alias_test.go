@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"testing"
 
-	rgfx "git.radon.win/radon/radlib-go/image/gfx"
+	rgfx "git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // TestAliasCurrent fails when alias.go no longer matches radlib-go's

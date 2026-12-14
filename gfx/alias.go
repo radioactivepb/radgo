@@ -5,7 +5,7 @@ package gfx
 import (
 	"image"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
 )
 
 // Affine is a 2D affine transform. It maps (x, y) to

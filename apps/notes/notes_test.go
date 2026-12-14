@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radlib-go/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/v2/widget"

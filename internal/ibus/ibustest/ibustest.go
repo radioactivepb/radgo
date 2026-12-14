@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
 

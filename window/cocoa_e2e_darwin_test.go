@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )

@@ -19,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/app/instance"
-	"git.radon.win/radon/radlib-go/sys/fswatch"
-	"git.radon.win/radon/radlib-go/sys/notify"
-	"git.radon.win/radon/radlib-go/sys/tray"
+	"git.radon.win/radon/radlib-go/v2/app/instance"
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radlib-go/v2/sys/notify"
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
 	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/window"
@@ -137,7 +137,13 @@ func main() {
 	watch(store.Root)
 	a.onFolder = watch
 
-	if n, err := notify.New(notify.Options{AppName: "Notes", AppIcon: "accessories-text-editor", DesktopEntry: appID}); err == nil {
+	// Setup is bounded like v1's fixed 5 s, so a stuck notification
+	// server cannot hold up the window. (tray.New bounds its own setup
+	// by 5 s when ctx has no deadline.)
+	nctx, ncancel := context.WithTimeout(context.Background(), 5*time.Second)
+	n, err := notify.New(nctx, &notify.Options{AppName: "Notes", AppIcon: "accessories-text-editor", DesktopEntry: appID})
+	ncancel()
+	if err == nil {
 		defer n.Close()
 		a.notify = func(title, body string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -147,7 +153,7 @@ func main() {
 	}
 
 	if set.Tray {
-		t, err := tray.New(tray.Options{
+		t, err := tray.New(context.Background(), &tray.Options{
 			ID: appID, Title: "Notes", Icon: "accessories-text-editor", Image: brand.Icon(64), Tooltip: "Notes",
 			Menu: []*tray.MenuItem{
 				{Label: "_New Note", OnClick: func() { root.Post(func() { a.newNote() }) }},

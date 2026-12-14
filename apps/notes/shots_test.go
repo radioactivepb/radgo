@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/text/spell"
+	"git.radon.win/radon/radlib-go/v2/text/spell"
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 // TestLivePoolStaysOnItsThread runs PoolPush and PoolPop on an ordinary

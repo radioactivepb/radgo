@@ -59,7 +59,7 @@ func main() {
 	if flag.NArg() > 0 {
 		dir = flag.Arg(0)
 	} else {
-		out, err := exec.Command("go", "list", "-f", "{{.Dir}}", "git.radon.win/radon/radlib-go/image/gfx").Output()
+		out, err := exec.Command("go", "list", "-f", "{{.Dir}}", "git.radon.win/radon/radlib-go/v2/image/gfx").Output()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "genalias: finding radlib-go image/gfx:", err)
 			os.Exit(1)
@@ -215,7 +215,7 @@ func generate(dir string) ([]byte, error) {
 	if regexp.MustCompile(`\bimage\.[A-Z]`).MatchString(body.String()) {
 		out.WriteString("\"image\"\n\n")
 	}
-	out.WriteString("\"git.radon.win/radon/radlib-go/image/gfx\"\n)\n\n")
+	out.WriteString("\"git.radon.win/radon/radlib-go/v2/image/gfx\"\n)\n\n")
 	out.WriteString(body.String())
 	src, err := format.Source([]byte(out.String()))
 	if err != nil {

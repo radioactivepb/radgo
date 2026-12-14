@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/icon"

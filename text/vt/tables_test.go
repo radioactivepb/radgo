@@ -90,3 +90,58 @@ func TestTablesFullInUse(t *testing.T) {
 		t.Error("no wait: a full table would be scanned on every miss")
 	}
 }
+
+// churn interns n new links, so that a table of four collects and reuses
+// every id nothing refers to.
+func churn(s *Screen, n int) {
+	for i := 0; i < n; i++ {
+		s.internLink(nil, []byte(fmt.Sprintf("https://churn/%d", i)))
+	}
+}
+
+// Review S5: a collection keeps the link of a saved cursor, of the line
+// being edited that a resize cut down, and of a decoded history line the
+// caller still holds. Each case has no other holder of the id; removing
+// its marking in collectRefs makes the id read as another link.
+func TestTablesReclaimSavedCursor(t *testing.T) {
+	setTableLimits(t, 4, 4)
+	s := NewScreen(20, 3, nil)
+	// Open a link, save the cursor, close the link, erase the line.
+	feed(s, "\x1b]8;;https://saved\x1b\\\x1b7\x1b]8;;\x1b\\\x1b[2K")
+	churn(s, 12)
+	feed(s, "\x1b8Z")
+	if got := s.LinkURI(s.Cell(0, 0).Link); got != "https://saved" {
+		t.Errorf("link restored by DECRC reads %q", got)
+	}
+}
+
+func TestTablesReclaimEditStash(t *testing.T) {
+	setTableLimits(t, 4, 4)
+	s := NewScreen(20, 4, nil)
+	s.SetShellEditing(true)
+	feed(s, "out\r\n$ abcdefgh\x1b]8;;https://stash\x1b\\LLLLLLLLLL\x1b]8;;\x1b\\")
+	if s.Cell(12, 1).Link == 0 {
+		t.Fatal("no link on the edited line")
+	}
+	s.Resize(6, 4) // cuts the link off the grid; only the stash has it now
+	churn(s, 12)
+	s.Resize(20, 4)
+	if got := s.LinkURI(s.Cell(12, 1).Link); got != "https://stash" {
+		t.Errorf("link given back by the stash reads %q", got)
+	}
+}
+
+func TestTablesReclaimDecodedLines(t *testing.T) {
+	setTableLimits(t, 4, 4)
+	s := NewScreen(20, 2, &Options{Scrollback: 2})
+	feed(s, "\x1b]8;;https://cached\x1b\\K\x1b]8;;\x1b\\\r\n\r\n")
+	l := s.AbsLine(s.FirstLine()) // decoded into the cache
+	if s.LinkURI(l[0].Link) != "https://cached" {
+		t.Fatalf("history line holds %q", s.LinkURI(l[0].Link))
+	}
+	feed(s, "\r\n\r\n\r\n\r\n") // the line leaves the history; its cache slot stays
+	churn(s, 12)
+	if got := s.LinkURI(l[0].Link); got != "https://cached" {
+		t.Errorf("cached line holds %q", got)
+	}
+}

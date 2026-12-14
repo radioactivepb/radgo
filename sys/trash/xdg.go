@@ -19,10 +19,17 @@ import (
 // maxTries bounds the search for a free name in a trash folder.
 const maxTries = 100000
 
+// testHookBeforeRename, when set by a test, runs just before the item is
+// renamed into files/.
+var testHookBeforeRename func(dst string)
+
 // nameMax is the longest file name most file systems allow, in bytes.
 const nameMax = 255
 
 func move(abs string) error {
+	if sandboxed() {
+		return movePortal(abs)
+	}
 	return moveXDG(abs, dirs.Default().DataHome(), os.Getuid(), time.Now())
 }
 
@@ -250,8 +257,16 @@ func toTrash(abs, t, top string, now time.Time) error {
 			os.Remove(infoPath)
 			return fmt.Errorf("trash: %w", werr)
 		}
-		if err := os.Rename(abs, dst); err != nil {
+		if testHookBeforeRename != nil {
+			testHookBeforeRename(dst)
+		}
+		if err := rename(abs, dst); err != nil {
 			os.Remove(infoPath)
+			if errors.Is(err, syscall.EEXIST) {
+				// dst appeared after the Lstat above (a program that
+				// does not reserve a .trashinfo first) and was kept.
+				continue
+			}
 			if errors.Is(err, syscall.EXDEV) {
 				// Same device number, different mount (a bind mount):
 				// the trash cannot be reached without copying.
@@ -262,6 +277,16 @@ func toTrash(abs, t, top string, now time.Time) error {
 		return nil
 	}
 	return fmt.Errorf("trash: %s: no free name in %s", abs, files)
+}
+
+// rename renames src to dst without replacing an existing dst where the
+// system allows it (renameat2 RENAME_NOREPLACE on Linux), and otherwise
+// with os.Rename, which refuses to replace a folder but replaces a file.
+func rename(src, dst string) error {
+	if ok, err := renameNoReplace(src, dst); ok {
+		return err
+	}
+	return os.Rename(src, dst)
 }
 
 // trashName returns the name for the i-th try (1 is the name itself,

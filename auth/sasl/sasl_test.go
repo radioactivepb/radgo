@@ -127,6 +127,11 @@ func TestOAuthBearer(t *testing.T) {
 	if string(ir) != "n,,\x01auth=Bearer t\x01\x01" {
 		t.Errorf("no user: %q", ir)
 	}
+	for _, port := range []int{-1, 65536} {
+		if _, err := NewClient(OAuthBearer, Credentials{Token: "t", Port: port}); !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("port %d: err = %v, want ErrInvalidCredentials", port, err)
+		}
+	}
 	if _, err := NewClient(OAuthBearer, Credentials{Token: "t\x01"}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("0x01 accepted: %v", err)
 	}

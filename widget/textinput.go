@@ -286,7 +286,7 @@ func (f *TextField) Event(e Event) bool {
 // "12 34" reads "34 12", as in Qt's QTextEdit and an HTML textarea
 // with dir=rtl. Unlike TextField, which keeps them left to right.
 // Without wrapping (SetWrap(false)) lines still start at the left and
-// scroll from there, as code does.
+// scroll from there, as code does, clear of the scroll bar.
 type TextArea struct {
 	Base
 	ed          editor
@@ -572,7 +572,7 @@ func (a *TextArea) textWidth() float64 {
 
 func (a *TextArea) textOrigin() (float64, float64) {
 	x := a.pad() - a.s.off.X
-	if a.rtl() && !a.noWrap {
+	if a.rtl() {
 		x += barWide // the scroll bar is at the left
 	}
 	return x, a.pad() - a.s.off.Y

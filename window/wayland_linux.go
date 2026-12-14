@@ -194,8 +194,9 @@ func (b *wlBackend) seatCaps(caps uint32) {
 		}
 	} else if caps&wayland.SeatKeyboard == 0 && b.keyboard != nil {
 		b.keyboard.Release()
-		b.keyboard, b.kbFocus = nil, nil
-		b.repeatCode = 0
+		// The old keyboard may never send leave, so do what OnLeave does.
+		b.keyboardLost()
+		b.keyboard = nil
 	}
 }
 
@@ -727,9 +728,15 @@ func newShmBuffer(shm *wayland.Shm, w, h int) (*shmBuffer, error) {
 	return sb, nil
 }
 
+// destroy releases the buffer and its memory. A second call does nothing:
+// the id and the fd may belong to other objects by then.
 func (sb *shmBuffer) destroy() {
+	if sb.buf == nil {
+		return
+	}
 	sb.buf.Destroy()
 	sb.file.Close()
+	sb.buf = nil
 }
 
 // --- keyboard ---
@@ -765,14 +772,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnLeave = func(_, surf uint32) {
 		if ww := b.windows[surf]; ww != nil {
-			// Keys still down when focus goes are released, so the app
-			// never sees a modifier or key stuck down.
-			for _, code := range b.keysDown {
-				b.keyEvent(ww, code, false, false)
-			}
-			b.mods = 0
-			ww.w.focused = false
-			b.app.push(FocusEvent{ww.w, false})
+			b.keyboardLeft(ww)
 		}
 		b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
 		b.compose.Reset()
@@ -809,6 +809,28 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 			b.repeatCode = 0
 		}
 	}
+}
+
+// keyboardLeft is the focus loss of ww: keys still down are released, so
+// the app never sees a modifier or key stuck down, and it hears that the
+// window lost focus.
+func (b *wlBackend) keyboardLeft(ww *wlWindow) {
+	for _, code := range b.keysDown {
+		b.keyEvent(ww, code, false, false)
+	}
+	b.mods = 0
+	ww.w.focused = false
+	b.app.push(FocusEvent{ww.w, false})
+}
+
+// keyboardLost cleans up after the seat drops its keyboard without a
+// leave event.
+func (b *wlBackend) keyboardLost() {
+	if b.kbFocus != nil {
+		b.keyboardLeft(b.kbFocus)
+	}
+	b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
+	b.compose.Reset()
 }
 
 // keyEvent reports a key and, for presses, the text it types after Caps
@@ -1072,6 +1094,7 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 		}
 		if b.cursorBuf != nil {
 			b.cursorBuf.destroy()
+			b.cursorBuf = nil // a failure below must not leave it to be destroyed again
 		}
 		size := 24 * scale
 		sb, err := newShmBuffer(b.shm, size, size)

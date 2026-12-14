@@ -87,10 +87,11 @@ func (o *Output) done() {
 	}
 }
 
-// Release destroys the output object (v3+).
+// Release destroys the output object (v3+); events still on their way are
+// dropped.
 func (o *Output) Release() error {
 	if o.ver < 3 {
 		return nil
 	}
-	return o.Send(0, nil)
+	return o.destroy(0)
 }

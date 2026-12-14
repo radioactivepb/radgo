@@ -312,3 +312,29 @@ func TestTextAreaWrappedLineEnd(t *testing.T) {
 		t.Errorf("click right of the wrapped line: caret %d, want %d", c, want)
 	}
 }
+
+// An unwrapped TextArea right to left keeps its lines at the left, clear
+// of the vertical bar at the left edge (bughunt W3).
+func TestTextAreaNoWrapRTLBarClear(t *testing.T) {
+	a := NewTextArea()
+	a.SetWrap(false)
+	a.SetText(strings.Repeat("line of text\n", 200))
+	r, _ := newTestRoot(t, 600, 400, a)
+	r.SetDirection(DirRTL)
+	r.Layout()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	strip := a.s.vbarStrip(gfx.Rect{W: a.rect.W, H: a.rect.H})
+	x, y := a.textOrigin()
+	if strip.X != 0 || x < strip.X+strip.W {
+		t.Errorf("text starts at %v, bar strip %v..%v", x, strip.X, strip.X+strip.W)
+	}
+	// A click just right of the strip lands before the first character.
+	wr := a.WindowRect()
+	move(r, wr.X+strip.X+strip.W/2, wr.Y+y+2) // the bar widens on hover
+	click(r, wr.X+x+0.5, wr.Y+y+2)
+	if s, _ := a.ed.selection(); s != 0 {
+		t.Errorf("click at the line start: caret %d, want 0", s)
+	}
+}

@@ -76,10 +76,21 @@ type LazyStyler interface {
 // Not supported: code folding, a minimap, language-server features
 // (completion, diagnostics, go to definition), multiple cursors, soft
 // wrapping, and right-to-left lines beyond what the text layout does on
-// its own (each line is laid out left to right). Lines are laid out and
-// drawn whole, so on a very long line (minified code of megabytes) each
-// keystroke and caret move inside it costs time in proportion to the
-// line's length, about a second for a 2 MB line (radui-go issue #114).
+// its own (each line is laid out left to right). In a right-to-left
+// layout the gutter stays at the left; the vertical scroll bar is at the
+// left edge too, and the gutter starts clear of it.
+//
+// A line longer than a few kilobytes (minified code, a data URL) is laid
+// out in chunks of one to four kilobytes, cut where the content says so
+// that an edit lays out only the chunk it touches, and only the chunks
+// in view are drawn. Typing or moving the caret in a 2 MB line takes
+// milliseconds, not the second it took when such a line was laid out
+// whole (radui-go issue #114), but each edit still reads the whole line
+// once (a few milliseconds for 2 MB), and so does a styler's StyleLine.
+// Chunks are shaped on their own: kerning and right-to-left reordering
+// do not cross a chunk boundary, which only falls between two ASCII
+// characters that are not both punctuation (or, in a stretch of more
+// than four kilobytes of other text, at any grapheme cluster boundary).
 //
 // Offsets in the API are byte offsets into the UTF-8 text. Use a
 // CodeEditor from the UI goroutine. Make one with NewCodeEditor; the
@@ -150,6 +161,17 @@ type CodeEditor struct {
 	digits   [10]*text.Layout
 	maxCols  int // widest line seen, in columns (grows until SetText)
 	idleStop func()
+	// chunks holds the laid-out chunks of long lines by content (see
+	// codelong.go). chunkLays and chunksDrawn count chunk layouts and
+	// draws, noCull draws every chunk and noChunks lays every line out
+	// whole, for tests. chunksNew counts chunks added since trimChunks
+	// last ran.
+	chunks      map[string]*codeChunk
+	chunksNew   int
+	chunkLays   int
+	chunksDrawn int
+	noCull      bool
+	noChunks    bool
 }
 
 // codeRow is one line laid out for display.
@@ -166,6 +188,12 @@ type codeRow struct {
 	// line (the composing line only).
 	at, shift int
 	lazy      bool // shown plain until a LazyStyler reaches it
+	// pieces is set, and lay and rich are not, for a line longer than
+	// codeLongLine, laid out in chunks (codelong.go); asc, h and width
+	// are then its text's ascent, height and width, and marks are in
+	// the line's display offsets.
+	pieces        []codePiece
+	asc, h, width float64
 }
 
 type codeTab struct{ src, extra int }
@@ -376,7 +404,7 @@ func (c *CodeEditor) LineHeight() float64 {
 
 // ThemeChanged drops the cached line layouts (ThemeChanger).
 func (c *CodeEditor) ThemeChanged() {
-	c.rows, c.pool, c.rowFace = nil, nil, nil
+	c.rows, c.pool, c.rowFace, c.chunks = nil, nil, nil, nil
 	c.digits = [10]*text.Layout{}
 }
 
@@ -443,6 +471,11 @@ func (c *CodeEditor) lineText(i int) string { return string(c.buf.Line(i)) }
 func columns(s string, tw int) int {
 	col := 0
 	for len(s) > 0 {
+		if asciiCell(s, 0) { // the common case, without segmenting
+			col++
+			s = s[1:]
+			continue
+		}
 		n := segment.FirstGrapheme(s)
 		if n == 0 {
 			break
@@ -535,7 +568,7 @@ func (c *CodeEditor) dropRows(from int) {
 			if c.pool == nil {
 				c.pool = map[string]*codeRow{}
 			}
-			if !r.lazy && r.shift == 0 {
+			if !r.lazy && r.shift == 0 && r.pieces == nil {
 				c.pool[r.key] = r
 			}
 			delete(c.rows, i)
@@ -663,10 +696,15 @@ func closer(open byte) byte {
 func (c *CodeEditor) tab(out bool) {
 	a, b := c.Selection()
 	la, lb := c.buf.LineOf(a), c.buf.LineOf(b)
+	withBreak := false
 	if lb > la && b == c.buf.LineStart(lb) {
 		lb-- // a selection ending at a line start leaves that line out
+		withBreak = true
 	}
-	if !out && la == lb && !(a != b && a == c.buf.LineStart(la) && b == c.buf.LineEnd(la)) {
+	// A whole line, with or without its break (triple-click and a click
+	// on the line number take the break too), is indented, not replaced.
+	whole := a != b && a == c.buf.LineStart(la) && (b == c.buf.LineEnd(la) || withBreak)
+	if !out && la == lb && !whole {
 		s := "\t"
 		if !c.UseTabs {
 			tw := c.tabWidth()
@@ -733,12 +771,12 @@ func (c *CodeEditor) backspace(word bool) {
 	if p == 0 {
 		return
 	}
-	from := c.buf.PrevGrapheme(p)
+	from := c.prevGrapheme(p)
 	ls := c.buf.LineStart(c.buf.LineOf(p))
 	before := string(c.buf.Slice(ls, p))
 	switch {
 	case word:
-		from = c.buf.PrevWord(p)
+		from = c.prevWord(p)
 	case p > ls && strings.TrimLeft(before, " ") == "" && !c.UseTabs:
 		tw := c.tabWidth()
 		n := len(before) % tw
@@ -776,9 +814,8 @@ func (c *CodeEditor) move(to int, extend bool) {
 func (c *CodeEditor) vertical(n int, extend bool) {
 	p := c.caret.Offset()
 	tw := c.tabWidth()
-	snap := c.buf.Snapshot()
 	if !c.hasPrefer {
-		c.preferCol, c.hasPrefer = snap.Column(p, tw), true
+		c.preferCol, c.hasPrefer = c.column(p, tw), true
 	}
 	ln := c.buf.LineOf(p) + n
 	col := c.preferCol
@@ -788,7 +825,7 @@ func (c *CodeEditor) vertical(n int, extend bool) {
 	case ln >= c.buf.LineCount():
 		c.move(c.buf.Len(), extend)
 	default:
-		c.move(snap.OffsetAtColumn(ln, col, tw), extend)
+		c.move(c.offsetAtColumn(ln, col, tw), extend)
 	}
 	c.preferCol, c.hasPrefer = col, true
 }
@@ -840,13 +877,19 @@ func (c *CodeEditor) cellW() float64 { return c.face().Advance("0") }
 
 func (c *CodeEditor) pad() float64 { return c.Theme().Padding * 0.5 }
 
-// gutterW is the width of the line-number gutter, border included.
+// gutterW is the right edge of the line-number gutter, border
+// included. Right to left it takes in the vertical scroll bar's strip
+// at the left edge, so the bar never covers a line number.
 func (c *CodeEditor) gutterW() float64 {
+	lead := 0.0
+	if c.s.rtl() {
+		lead = barWide + barGap
+	}
 	if c.HideLineNumbers {
-		return 1
+		return lead + 1
 	}
 	d := max(3, len(strconv.Itoa(c.buf.LineCount())))
-	return 1 + math.Ceil(float64(d+2)*c.cellW())
+	return lead + 1 + math.Ceil(float64(d+2)*c.cellW())
 }
 
 // textLeft is where the text starts, in the editor's coordinates,
@@ -950,7 +993,7 @@ func (c *CodeEditor) selMoved() {
 func (c *CodeEditor) row(i int) *codeRow {
 	f := c.face()
 	if f != c.rowFace || c.tabWidth() != c.rowTab {
-		c.rows, c.pool, c.rowFace, c.rowTab = nil, nil, f, c.tabWidth()
+		c.rows, c.pool, c.chunks, c.rowFace, c.rowTab = nil, nil, nil, f, c.tabWidth()
 	}
 	composing := c.preedit != "" && i == c.buf.LineOf(c.caret.Offset())
 	if r, ok := c.rows[i]; ok && !composing {
@@ -973,9 +1016,25 @@ func (c *CodeEditor) row(i int) *codeRow {
 		}
 	}
 	disp, tabs := codeExpandTabs(src, c.tabWidth())
-	key := disp
 	if len(styles) > 0 {
 		styles = mapStyles(styles, tabs)
+	}
+	if len(disp) > codeLongLine && !c.noChunks {
+		// Laid out in chunks, which are cached; the row itself is not
+		// pooled, as its key would be the whole line.
+		r := c.longRow(disp, styles, f)
+		r.tabs, r.at, r.shift, r.lazy = tabs, at, shift, lazy
+		if composing || lazy {
+			return r
+		}
+		if c.rows == nil {
+			c.rows = map[int]*codeRow{}
+		}
+		c.rows[i] = r
+		return r
+	}
+	key := disp
+	if len(styles) > 0 {
 		key = styleKey(disp, styles)
 	}
 	r := c.pool[key]
@@ -990,7 +1049,9 @@ func (c *CodeEditor) row(i int) *codeRow {
 			r.lay = f.Layout(disp, o)
 		}
 	}
-	r.at, r.shift, r.lazy = at, shift, lazy
+	// A pooled row matched on the display text only: "\tx" and "    x"
+	// share one layout but not the map from source to display bytes.
+	r.tabs, r.at, r.shift, r.lazy = tabs, at, shift, lazy
 	if composing {
 		return r
 	}
@@ -1018,9 +1079,16 @@ func codeExpandTabs(s string, tw int) (string, []codeTab) {
 		return s, nil
 	}
 	var b strings.Builder
+	b.Grow(len(s))
 	var tabs []codeTab
 	col := 0
 	for i := 0; i < len(s); {
+		if asciiCell(s, i) { // the common case, without segmenting
+			b.WriteByte(s[i])
+			col++
+			i++
+			continue
+		}
 		n := segment.FirstGrapheme(s[i:])
 		if n == 0 {
 			n = 1
@@ -1098,8 +1166,7 @@ func (c *CodeEditor) srcToDisp(r *codeRow, ln, off int) int {
 // caretX returns the x of offset off in line ln, in layout coordinates.
 func (c *CodeEditor) caretX(ln, off int) float64 {
 	r := c.row(ln)
-	x, _, _ := r.lay.Caret(c.srcToDisp(r, ln, off))
-	return x
+	return r.caretAt(c.srcToDisp(r, ln, off))
 }
 
 // offsetAt returns the text offset nearest the point p of the editor's
@@ -1108,7 +1175,7 @@ func (c *CodeEditor) offsetAt(p gfx.Point) int {
 	ln := c.lineAtY(p.Y)
 	r := c.row(ln)
 	ox, _ := c.origin()
-	d := r.lay.Index(p.X-ox, c.lineH()/2)
+	d := r.indexAt(p.X-ox, c.lineH()/2)
 	i := r.fromDisp(d)
 	if r.shift > 0 && i > r.at {
 		i = max(r.at, i-r.shift)
@@ -1174,8 +1241,8 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
 		if a, b := max(sa, ls), min(sb, le); sa != sb && a <= b && sa <= le && sb >= ls {
-			x0, _, _ := row.lay.Caret(c.srcToDisp(row, ln, a))
-			x1, _, _ := row.lay.Caret(c.srcToDisp(row, ln, b))
+			x0 := row.caretAt(c.srcToDisp(row, ln, a))
+			x1 := row.caretAt(c.srcToDisp(row, ln, b))
 			if sb > le && ln < c.buf.LineCount()-1 {
 				x1 += c.cellW() * 0.6 // the line break
 			}
@@ -1183,16 +1250,19 @@ func (c *CodeEditor) Paint(p *Painter) {
 				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
 			}
 		}
-		ty := y + (lh-row.lay.Height)/2
-		if row.rich != nil {
+		ty := y + (lh-row.height())/2
+		switch {
+		case row.pieces != nil:
+			c.drawLong(p, row, ox, ty, gw-ox, r.W-ox, col)
+		case row.rich != nil:
 			p.Text.DrawRich(p.Canvas, row.rich, ox, ty, col)
-			c.drawMarks(p, row, ox, ty)
-		} else {
+			c.drawMarks(p, row.lay, row.rich, row.marks, ox, ty)
+		default:
 			p.DrawLayout(row.lay, ox, ty, col)
 		}
 		if ln == caretLine && c.preedit != "" {
-			x0, _, _ := row.lay.Caret(row.toDisp(row.at))
-			x1, _, _ := row.lay.Caret(row.toDisp(row.at + row.shift))
+			x0 := row.caretAt(row.toDisp(row.at))
+			x1 := row.caretAt(row.toDisp(row.at + row.shift))
 			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
 		}
 	}
@@ -1202,7 +1272,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 		if c.preedit != "" {
 			d = row.toDisp(row.at + min(c.preeditCursor, row.shift))
 		}
-		cx, _, _ := row.lay.Caret(d)
+		cx := row.caretAt(d)
 		p.Fill(gfx.Rect{X: ox + cx - 0.5, Y: oy + float64(caretLine)*lh, W: 1.5, H: lh}, t.Text)
 	}
 	p.Restore()
@@ -1244,12 +1314,12 @@ func (c *CodeEditor) digit(d byte) *text.Layout {
 	return c.digits[d]
 }
 
-// drawMarks draws a row's wavy underlines.
-func (c *CodeEditor) drawMarks(p *Painter, r *codeRow, x, y float64) {
-	if len(r.marks) == 0 {
+// drawMarks draws the wavy underlines of a row or chunk.
+func (c *CodeEditor) drawMarks(p *Painter, lay *text.Layout, rich *text.RichLayout, marks []wavyMark, x, y float64) {
+	if len(marks) == 0 {
 		return
 	}
-	pl := &paraLayout{paras: []paraBox{{paraEntry: paraEntry{lay: r.lay, rich: r.rich, marks: r.marks}}}}
+	pl := &paraLayout{paras: []paraBox{{paraEntry: paraEntry{lay: lay, rich: rich, marks: marks}}}}
 	pl.drawWavy(p, x, y, 0)
 }
 
@@ -1267,6 +1337,7 @@ func (c *CodeEditor) trimRows(first, last int) {
 	if len(c.pool) > 2*n+64 {
 		c.pool = nil
 	}
+	c.trimChunks()
 }
 
 // styleLater styles lines between frames until the lines in view are
@@ -1367,24 +1438,24 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 		case macKeys && m == window.ModSuper:
 			c.home(shift)
 		case word:
-			c.move(c.buf.PrevWord(p), shift)
+			c.move(c.prevWord(p), shift)
 		case c.hasSelection() && !shift:
 			a, _ := c.Selection()
 			c.move(a, false)
 		default:
-			c.move(c.buf.PrevGrapheme(p), shift)
+			c.move(c.prevGrapheme(p), shift)
 		}
 	case e.Key == window.KeyRight && (m == 0 || word || (macKeys && m == window.ModSuper)):
 		switch {
 		case macKeys && m == window.ModSuper:
 			c.move(c.buf.LineEnd(c.buf.LineOf(p)), shift)
 		case word:
-			c.move(c.buf.NextWord(p), shift)
+			c.move(c.nextWord(p), shift)
 		case c.hasSelection() && !shift:
 			_, b := c.Selection()
 			c.move(b, false)
 		default:
-			n := c.buf.NextGrapheme(p)
+			n := c.nextGrapheme(p)
 			if ln := c.buf.LineOf(p); p == c.buf.LineEnd(ln) && ln+1 < c.buf.LineCount() {
 				n = c.buf.LineStart(ln + 1) // over "\r\n" in one step
 			}
@@ -1426,9 +1497,9 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 		if c.hasSelection() {
 			c.insert("")
 		} else if p < c.buf.Len() {
-			to := c.buf.NextGrapheme(p)
+			to := c.nextGrapheme(p)
 			if word {
-				to = c.buf.NextWord(p)
+				to = c.nextWord(p)
 			} else if ln := c.buf.LineOf(p); p == c.buf.LineEnd(ln) && ln+1 < c.buf.LineCount() {
 				to = c.buf.LineStart(ln + 1)
 			}
@@ -1502,7 +1573,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch {
 		case e.Clicks == 2:
-			a, b := c.buf.Snapshot().WordAt(i)
+			a, b := c.wordAt(i)
 			c.dragWord, c.dragUnit = [2]int{a, b}, 2
 			c.anchor.Set(a)
 			c.caret.Set(b)
@@ -1527,7 +1598,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch c.dragUnit {
 		case 2, 3:
-			a, b := c.buf.Snapshot().WordAt(i)
+			a, b := c.wordAt(i)
 			if c.dragUnit == 3 {
 				a, b = c.lineBounds(i)
 			}
@@ -1620,16 +1691,28 @@ func (c *CodeEditor) CaretRect() gfx.Rect {
 
 // TextInputSpec describes the editor to the input method. The
 // surrounding text is the caret's line, as offsets into the whole text
-// would make the input method copy a large file for every keystroke.
+// would make the input method copy a large file for every keystroke;
+// in a line longer than a few kilobytes, it is the codeNavReach bytes
+// either side of the caret.
 func (c *CodeEditor) TextInputSpec() window.TextInputSpec {
 	cr := c.CaretRect()
 	sp := window.TextInputSpec{CaretX: cr.X, CaretY: cr.Y, CaretW: max(1, cr.W), CaretH: cr.H, Multiline: true}
-	ln := c.buf.LineOf(c.caret.Offset())
+	a, b := c.anchor.Offset(), c.caret.Offset()
+	ln := c.buf.LineOf(b)
 	ls := c.buf.LineStart(ln)
 	le := c.buf.LineEnd(ln)
-	a, b := c.anchor.Offset(), c.caret.Offset()
+	if le-ls > codeLongLine {
+		snap := c.buf.Snapshot()
+		ls, le = max(ls, b-codeNavReach), min(le, b+codeNavReach)
+		for ls < b && !utf8.RuneStart(snap.ByteAt(ls)) {
+			ls++
+		}
+		for le > b && le < snap.Len() && !utf8.RuneStart(snap.ByteAt(le)) {
+			le--
+		}
+	}
 	if a >= ls && a <= le {
-		sp.Surrounding, sp.Cursor, sp.Anchor = c.lineText(ln), b-ls, a-ls
+		sp.Surrounding, sp.Cursor, sp.Anchor = string(c.buf.Slice(ls, le)), b-ls, a-ls
 	}
 	return sp
 }
@@ -1708,14 +1791,19 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 	for ln := c.lineAtY(0); ln <= c.lineAtY(c.rect.H); ln++ {
 		r := c.row(ln)
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
-		var xs []float64
+		xs := make([]float64, 0, le-ls+1)
+		car := r.carets()
+		ti, extra := 0, 0 // the tabs before i, and their extra display bytes
 		for i := 0; i <= le-ls; i++ {
-			x, _, _ := r.lay.Caret(r.toDisp(i))
-			xs = append(xs, wr.X+ox+x)
+			for ti < len(r.tabs) && r.tabs[ti].src < i {
+				extra += r.tabs[ti].extra
+				ti++
+			}
+			xs = append(xs, wr.X+ox+car(i+extra))
 		}
 		n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
 			Start: ls, End: le, X: xs,
-			Bounds: gfx.Rect{X: wr.X + ox, Y: wr.Y + oy + float64(ln)*lh, W: r.lay.Width, H: lh},
+			Bounds: gfx.Rect{X: wr.X + ox, Y: wr.Y + oy + float64(ln)*lh, W: r.textWidth(), H: lh},
 		})
 	}
 }

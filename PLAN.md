@@ -33,6 +33,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.
 - platform/wayland wl_touch (#30, PR #44 from RadTerm): `Seat.GetTouch` and `Touch` (down, up, motion, frame, cancel; v6 shape and orientation); `Touch.Release` drops events still on their way; a short event calls no handler. Wire-tested only; package window does not use touch yet.
 - Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+- Right-to-left mirroring, ColorPicker (#27, branch fix/27-colorpicker-rtl): the hue and opacity sliders follow Slider's rule in an RTL layout (Min at the right, Left raises, pointer maps mirrored); LTR unchanged.
 - Right-to-left mirroring, third slice (#27, branch feat/27-rtl-slice3): List rows, Table columns (resize by the left edge, sort arrow left), Tree indent/arrow/keys, Slider (Min at the right, Left raises), Calendar/DatePicker follow the layout direction instead of the locale, toasts pinned by test; new `widget.DirectionalIcon`, `Painter.Direction`, `icon.Back`/`icon.Forward`, and `icon.Undo`/`icon.Redo` mirror in RTL. LTR output byte-identical to main.
   Behaviour change (release notes; Josh asked to confirm): Calendar and DatePicker now mirror by layout direction,
   not by locale (since v1.0.0 an ar/he locale mirrored the grid in an LTR layout; an en Calendar in an RTL layout
@@ -47,14 +48,35 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   only up to the lines in view, catching up to them between frames. Not in scope: folding, minimap, LSP, multiple cursors
   (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
   highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
-  snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
-  costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
+  snapshot later), the a11y node carries the whole text.
+- CodeEditor long lines (#114, `fix/114-codeeditor-long-lines`): a line over 4 KB is laid out in content-defined
+  chunks (1-4 KB, gear rolling hash, cut only between two ASCII characters that are not both punctuation, else at a
+  grapheme boundary every 4 KB), cached by content, with their x positions kept on the row: caret x is a binary search
+  plus one chunk, hit testing likewise, and painting draws only the chunks in view (wavy marks too). Grapheme and word
+  moves, double-click words, columns for Up/Down and the IME surrounding text read only a few KB around the caret in a
+  long line of ASCII-punctuated text (other text, and the line's ends, fall back to reading the line: 10-27 ms on 2 MB).
+  2 MB line, Linux amd64 (cloud VM): keystroke plus frame 1.3 s to 15 ms, Left/Right plus frame 1 s to
+  5 ms, open plus first paint 2.1 s to 0.4 s (BenchmarkCodeEditorLongLine*). Left: each edit still reads the line
+  once (copy, tab expansion, chunk cuts, a few ms for 2 MB), and a styler's StyleLine gets the whole line; kerning
+  and right-to-left reordering do not cross chunk boundaries.
+- #114 review S1/S2 (`fix/widget-bughunt`): TestCodeEditorLongLineNav covers words and space runs longer than the
+  navigation window (kills a mutant that drops navAround's edge fallback); the long-line chunk cache is trimmed once 256
+  chunks were added since the last trim (or it holds 256 more than the rows use), not at twice the live count plus 256:
+  2 MB line, 3000 keys typed mid-line, sampled heap peak 397 MB to 186 MB (TestCodeEditorLongLineChunkTrim).
+- Widget bug-hunt fixes (`fix/widget-bughunt`, on #114; bughunt-v1.2-radui-widget W1-W4): W1 CodeEditor takes the
+  tab map from the line itself when it reuses a pooled layout ("\tx" and "    x" share one), so caret, clicks and
+  selection are right after tab/space changes. W2 Tab on a whole line selected with its break (triple-click, line
+  number click) indents it instead of replacing it. W3 right to left the vertical bar stays at the left edge but no
+  longer covers content: CodeEditor's gutter and an unwrapped TextArea's text start past the bar's strip (LTR
+  unchanged). W4 MenuBar: Left/Right in an open menu after AddMenu no longer panics; a title added since the last
+  Measure is skipped until the next frame.
 - Superscript and subscript text (#29, `feat/29-superscript`): `text.Style.Position` (`text.Superscript`,
   `text.Subscript`) and `widget.Span.Position`. The span is shaped smaller and raised or lowered, with size and
   offset from the primary font's OS/2 superscript/subscript fields (each checked for plausibility) or synthesized
   (0.65 em size, 0.35 em up, 0.15 em down). A line grows to hold the moved text; carets, hit testing, selection,
   backgrounds and underlines follow. Markdown footnote references use it. The OpenType `sups`/`subs` features are
   not used: none of the test fonts has them, so that path could not be checked, and fonts often cover only digits.
+- Bug hunt fixes (platform): P1 `fallbackCursor` no longer destroys a failed cursor buffer twice (`shmBuffer.destroy` is idempotent); P2 `Seat`, `Pointer`, `Keyboard`, `Output` and `DataDevice` `Release` now zombify like `Touch.Release`, so late events are dropped; P3 losing the Wayland keyboard capability releases held keys, clears modifiers and sends `FocusEvent{false}` like a leave (untested on a real compositor); D1 `MenuItem.Shortcut`/`SetMenu` docs say that on macOS with no key window the menu chooses the item (MenuEvent).
 - Native macOS menu bar (#94, `feat/94-macos-menubar`): a `widget.MenuBar` goes into the system menu bar on macOS
   (the Root syncs it through the new `window.Window.SetMenu`, `MenuItem`, `MenuEvent`) and takes no room in the
   window; `MenuBar.InWindow` keeps it in the window. The application menu has About, Settings, Services, Hide,

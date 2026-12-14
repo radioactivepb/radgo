@@ -241,3 +241,46 @@ func TestCaseSensitiveExistingVariantIsAsked(t *testing.T) {
 		t.Errorf("Readme=%q; dst holds %v", got, names(t, filepath.Join(d, "dst")))
 	}
 }
+
+// N3: a file system whose case table goes beyond Unicode simple folding
+// (NTFS maps U+0131, dotless i, to I) finds "I" as the "ı" this call wrote;
+// the identity is compared with every name written in the folder.
+func TestDotlessIFoldStandIn(t *testing.T) {
+	fold := func(s string) string { return strings.ReplaceAll(s, "ı", "I") }
+	foldLookups(t, true, func(a, b string) bool { return strings.EqualFold(fold(a), fold(b)) })
+	d := t.TempDir()
+	needExactNames(t, d)
+	write(t, filepath.Join(d, "src/P/I"), "upper")
+	write(t, filepath.Join(d, "src/P/ı"), "dotless")
+	os.Mkdir(filepath.Join(d, "dst"), 0o755)
+	if err := Copy(bg, []string{filepath.Join(d, "src/P")}, filepath.Join(d, "dst"), answer(Replace, true)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(d, "dst/P/I")); got != "upper" {
+		t.Errorf("I=%q; dst/P holds %q", got, names(t, filepath.Join(d, "dst/P")))
+	}
+	if got := read(t, filepath.Join(d, "dst/P/ı (2)")); got != "dotless" {
+		t.Errorf("dotless i (2)=%q; dst/P holds %q", got, names(t, filepath.Join(d, "dst/P")))
+	}
+}
+
+// N4: non-ASCII case variants meet through the metadata fallback when the
+// file system numbers items per name (stable false), which needs foldKey
+// to put "Äpfel" and "äpfel" under one key.
+func TestNonASCIICaseFoldFallback(t *testing.T) {
+	caseFoldLookups(t, false)
+	d := t.TempDir()
+	needExactNames(t, d)
+	write(t, filepath.Join(d, "src/P/Äpfel"), "upper")
+	write(t, filepath.Join(d, "src/P/äpfel"), "lower")
+	os.Mkdir(filepath.Join(d, "dst"), 0o755)
+	if err := Copy(bg, []string{filepath.Join(d, "src/P")}, filepath.Join(d, "dst"), answer(Replace, true)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(d, "dst/P/Äpfel")); got != "upper" {
+		t.Errorf("Äpfel=%q; dst/P holds %q", got, names(t, filepath.Join(d, "dst/P")))
+	}
+	if got := read(t, filepath.Join(d, "dst/P/äpfel (2)")); got != "lower" {
+		t.Errorf("äpfel (2)=%q; dst/P holds %q", got, names(t, filepath.Join(d, "dst/P")))
+	}
+}

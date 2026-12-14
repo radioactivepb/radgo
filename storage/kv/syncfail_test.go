@@ -117,9 +117,14 @@ func TestSyncFailureAfterMeta(t *testing.T) {
 	if !errors.Is(err, errEIO) {
 		t.Errorf("write after failed commit: %v, want the commit's error", err)
 	}
+	if !errors.Is(err, ErrNeedsReopen) {
+		t.Errorf("failed commit error %v does not wrap ErrNeedsReopen", err)
+	}
 	if tx, err := db.Begin(true); err == nil {
 		tx.Rollback()
 		t.Error("Begin(true) after failed commit succeeded")
+	} else if !errors.Is(err, ErrNeedsReopen) {
+		t.Errorf("Begin(true) after failed commit: %v does not wrap ErrNeedsReopen", err)
 	}
 	// Reads still work and see the state before commit 2.
 	if err := db.View(func(tx *Tx) error {

@@ -78,8 +78,13 @@ func checkTree(t *testing.T, src []byte, doc *Node) {
 		if !entering {
 			return true
 		}
-		if n.End > n.Start && (n.Start < 0 || n.End > len(src)) {
+		// Every offset is within the source, also for nodes without
+		// source text (End <= Start); a caller may slice src with it.
+		if n.Start < 0 || n.Start > len(src) || n.End < 0 || n.End > len(src) {
 			t.Fatalf("%v: range %d..%d outside source of %d bytes", n.Kind, n.Start, n.End, len(src))
+		}
+		if n.End < n.Start && (n.Kind == Text || n.Kind == Link) {
+			t.Fatalf("%v: range %d..%d ends before it starts", n.Kind, n.Start, n.End)
 		}
 		if n.Line < 1 && n.Kind.IsBlock() {
 			t.Fatalf("%v: line %d", n.Kind, n.Line)
@@ -111,14 +116,19 @@ func FuzzParse(f *testing.F) {
 		"www.example.com ~~s~~ a@b.co\n",
 		"[ref]\n\n[ref]: /u \"t\"\n",
 		"\t- a\n  \t- b\r\n\r\n***\n",
+		"\"a\" www.a.co",
+		"\"a\" www.a.co -- x@y.co &amp; http://b.co\n",
+		"- [&#32;] &quot;q&quot; www.a.co\n",
 	} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
 		budgetGFM := GFM
 		budgetGFM.MaxNodes = 24
+		smartGFM := GFM
+		smartGFM.Smart = true
 		for _, o := range []*Options{&CommonMark, &GFM, {Smart: true, SafeHTML: true, HardBreaks: true}, {Tables: true, MaxPaddedCells: 1},
-			{MaxNodes: 3}, {Smart: true, MaxNodes: 9}, &budgetGFM} {
+			{MaxNodes: 3}, {Smart: true, MaxNodes: 9}, &budgetGFM, &smartGFM, {Smart: true, Autolinks: true, TaskLists: true, MaxNodes: 12}} {
 			doc, p := parse(src, o)
 			checkTree(t, src, doc)
 			if n := countNodes(doc); p.nodes > p.maxNodes || n > p.maxNodes {

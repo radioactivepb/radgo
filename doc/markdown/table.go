@@ -168,6 +168,7 @@ func (p *blockParser) addTableRow(t *Node) {
 			// Over the padding budget: the table ends here and the
 			// line starts a paragraph, so a hostile table of many
 			// columns and short rows stays linear in the input.
+			p.padCut = true
 			p.addChild(Paragraph, p.offset)
 			p.advanceNextNonspace()
 			p.addLine()

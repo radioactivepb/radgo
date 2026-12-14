@@ -2,6 +2,8 @@ package markdown
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"sort"
@@ -31,7 +33,7 @@ type Options struct {
 	// table and starts a paragraph instead, similar to cmark-gfm's
 	// per-table limit (which is per table and overshoots by one row); cells
 	// written in the source are not counted, so tables without short
-	// rows are never affected.
+	// rows are never affected. ParseErr reports an ended table.
 	MaxPaddedCells int
 
 	// MaxNodes bounds the nodes Parse creates for one document, counting
@@ -48,7 +50,8 @@ type Options struct {
 	// inline content is one plain Text, emphasis not yet matched stays
 	// literal, and later blocks get one plain Text each. GFM extended
 	// autolinks are found in document order while the bound allows. The
-	// result depends only on the source and the options.
+	// result depends only on the source and the options. ParseErr reports
+	// a cut.
 	MaxNodes int
 }
 
@@ -107,6 +110,9 @@ type blockParser struct {
 	// while parsing a block's inlines.
 	reserve int
 	cutAt   int // source offset of the block that met the budget
+	// cut reports that the node budget changed the tree, padCut that
+	// MaxPaddedCells ended a table (see ParseErr).
+	cut, padCut bool
 	// notBreak remembers, per marker ('*', '-', '_'), the offset in the
 	// current line of a byte that rules out a thematic break of that
 	// marker starting anywhere before it (0 means none found yet). It
@@ -117,6 +123,14 @@ type blockParser struct {
 	// unlinks counts paragraphs removed for holding only link reference
 	// definitions; see incorporateLine.
 	unlinks int32 // wraps after 2^32 removals; see Node.blankRun
+	// segs and maps map the Literals of Text nodes back to the source
+	// (see textmap.go) during the inline phase, when task lists or
+	// autolinks may split Texts later; recordLits says to keep them.
+	maps       [][]litMap // chunks of litChunk
+	nmaps      int
+	oneMap     litMap
+	oneSeg     [1]litSeg
+	recordLits bool
 }
 
 // thematicBreak reports whether the line from nextNonspace on is a
@@ -164,10 +178,36 @@ type linkRef struct {
 
 // Parse parses Markdown source into a document tree. opt selects the
 // extensions; nil means GFM. A document that needs more than
-// Options.MaxNodes nodes is cut as Options.MaxNodes describes.
+// Options.MaxNodes nodes is cut as Options.MaxNodes describes. Use
+// ParseErr to learn whether that happened.
 func Parse(src []byte, opt *Options) *Node {
 	doc, _ := parse(src, opt)
 	return doc
+}
+
+// ErrTooLarge is wrapped by the error ParseErr returns when a document
+// reached Options.MaxNodes or Options.MaxPaddedCells.
+var ErrTooLarge = errors.New("markdown: document too large")
+
+// ParseErr is Parse with an error. It returns the same tree as Parse,
+// never nil, and an error wrapping ErrTooLarge when the document reached
+// a limit: Options.MaxNodes stopped the parser making a block, an inline,
+// an emphasis or a GFM autolink, or Options.MaxPaddedCells ended a table
+// early. The tree then usually differs from a parse without limits (the
+// rest is plain text, as the options describe), though it can come out
+// the same when what was left was plain text anyway. A nil error means
+// no limit changed the tree; Markdown has no syntax errors. The tree is
+// safe to render either way, so a viewer can show it with a notice and a
+// converter can refuse the document.
+func ParseErr(src []byte, opt *Options) (*Node, error) {
+	doc, p := parse(src, opt)
+	switch {
+	case p.cut:
+		return doc, fmt.Errorf("%w: more than %d nodes (Options.MaxNodes)", ErrTooLarge, p.maxNodes)
+	case p.padCut:
+		return doc, fmt.Errorf("%w: more than %d padded table cells (Options.MaxPaddedCells)", ErrTooLarge, p.maxPadded)
+	}
+	return doc, nil
 }
 
 // errCut is the panic value that stops block parsing at the node budget.
@@ -283,6 +323,7 @@ func (p *blockParser) spend(k, at int) {
 func (p *blockParser) check(k, at int) {
 	if p.nodes+k+p.reserve > p.maxNodes {
 		p.cutAt = at
+		p.cut = true
 		panic(errCut{})
 	}
 }

@@ -165,15 +165,17 @@ func (p *inlineParser) processAll(doc *Node) {
 		}
 		return true
 	})
+	p.bp.recordLits = p.opt.TaskLists || p.opt.Autolinks
 	for _, n := range targets {
 		p.parse(n)
 	}
 	if p.opt.TaskLists {
-		markTasks(doc)
+		markTasks(doc, p.bp)
 	}
 	if p.opt.Autolinks {
 		autolinkTree(doc, p.bp)
 	}
+	p.bp.recordLits, p.bp.maps, p.bp.nmaps = false, nil, 0
 }
 
 func (p *inlineParser) parse(block *Node) {
@@ -204,12 +206,13 @@ func (p *inlineParser) parse(block *Node) {
 	if p.pos < len(p.subject) {
 		// The budget cut this block (or the block phase cut the
 		// document here): the rest is plain text.
+		bp.cut = true
 		block.AppendChild(p.text(p.subject[p.pos:], p.pos, len(p.subject)))
 	}
 	block.content = nil
 	block.contentMap = nil
 	p.processEmphasis(nil)
-	mergeText(block)
+	bp.mergeText(block)
 }
 
 // maxStepNodes is the most nodes one parseInline call makes, not counting
@@ -228,24 +231,53 @@ func (p *blockParser) take(k int) bool {
 	return true
 }
 
-// mergeText joins adjacent Text nodes.
-func mergeText(n *Node) {
+// mergeText joins adjacent Text nodes. When p.recordLits is set it
+// records where each piece of a joined Literal came from.
+func (p *blockParser) mergeText(n *Node) {
 	for c := n.FirstChild; c != nil; c = c.Next {
 		if c.Kind == Text {
 			if c.Next == nil || c.Next.Kind != Text {
 				continue
 			}
+			// The pieces go to one until a second, not joined to it,
+			// needs segs, allocated then for the rest of the run.
+			var one litSeg
+			var segs []litSeg
+			if p.recordLits {
+				one = p.seg(c, 0)
+			}
 			var b strings.Builder
 			b.WriteString(c.Literal)
 			for c.Next != nil && c.Next.Kind == Text {
 				nx := c.Next
+				switch {
+				case !p.recordLits:
+				case segs != nil:
+					segs = appendSeg(segs, p.seg(nx, b.Len()))
+				default:
+					if s := p.seg(nx, b.Len()); !joinSeg(&one, s) {
+						k := 2
+						for n := nx.Next; n != nil && n.Kind == Text; n = n.Next {
+							k++
+						}
+						segs = append(make([]litSeg, 0, k), one, s)
+					}
+				}
 				b.WriteString(nx.Literal)
 				c.End = max(c.End, nx.End)
 				nx.Unlink()
 			}
 			c.Literal = b.String()
+			switch {
+			case !p.recordLits || segs == nil && one.verbatim:
+				// No map: litMapOf maps a Text of one verbatim piece.
+			case segs == nil:
+				p.addLitMap(c, []litSeg{one})
+			default:
+				p.addLitMap(c, segs)
+			}
 		} else if c.FirstChild != nil {
-			mergeText(c)
+			p.mergeText(c)
 		}
 	}
 }
@@ -607,6 +639,7 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 		if found && (cc == '*' || cc == '_' || cc == '~') && !p.bp.take(1) {
 			// No room for the emphasis node: the delimiters stay text.
 			found = false
+			p.bp.cut = true
 		}
 		oldCloser := closer
 		switch cc {
@@ -1116,7 +1149,7 @@ func (bp *blockParser) parseReference(s string) int {
 
 // markTasks turns "[ ] " and "[x] " at the start of a list item's first
 // paragraph into task markers.
-func markTasks(doc *Node) {
+func markTasks(doc *Node, bp *blockParser) {
 	doc.Walk(func(n *Node, entering bool) bool {
 		if !entering || n.Kind != Item {
 			return true
@@ -1140,8 +1173,10 @@ func markTasks(doc *Node) {
 		n.Checked = s[1] != ' '
 		rest := strings.TrimLeft(s[3:], " \t")
 		consumed := len(s) - len(rest)
+		m := bp.litMapOf(t)
+		m.base += consumed
 		t.Literal = rest
-		t.Start += consumed
+		t.Start = m.src(0, false)
 		if rest == "" {
 			t.Unlink()
 		}

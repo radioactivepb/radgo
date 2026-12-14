@@ -154,6 +154,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+| `net/netrc` | **Experimental.** Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) with curl's rules: first matching machine, else default; quoted tokens; macro definitions skipped. Contributed from gurl. |
 
 ### net: WebRTC building blocks (experimental)
 

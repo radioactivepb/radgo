@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,13 +173,31 @@ func BenchmarkCodeEditorBig(b *testing.B) {
 	}
 }
 
+// wavyMatches is a MatchStyler that also puts a wavy underline under
+// the matches of odd length.
+type wavyMatches struct{ *MatchStyler }
+
+func (w wavyMatches) StyleLine(i int, line string) []TextStyle {
+	st := w.MatchStyler.StyleLine(i, line)
+	for k := range st {
+		if (st[k].End-st[k].Start)%2 == 1 {
+			st[k].Wavy = gfx.RGB(255, 0, 0)
+		}
+	}
+	return st
+}
+
 // checkLongRow compares line ln's cached row, kept up to date by edits,
 // with the line laid out afresh: the same chunks at the same places.
 func checkLongRow(t *testing.T, c *CodeEditor, ln int, what string) {
 	t.Helper()
 	got := c.row(ln)
 	disp, _ := codeExpandTabs(c.lineText(ln), c.tabWidth())
-	want := c.longRow(disp, nil, c.face())
+	styles, _ := c.lineStyles(ln, c.lineText(ln))
+	want := c.longRow(disp, styles, c.face())
+	if !slices.Equal(got.marks, want.marks) {
+		t.Fatalf("%s: marks %v, afresh %v", what, got.marks, want.marks)
+	}
 	if len(got.pieces) != len(want.pieces) {
 		t.Fatalf("%s: %d chunks, laid out afresh %d", what, len(got.pieces), len(want.pieces))
 	}
@@ -203,11 +223,17 @@ func checkLongRow(t *testing.T, c *CodeEditor, ln int, what string) {
 func TestCodeEditorLongLinePatch(t *testing.T) {
 	ins := []string{"x", "語", "\u0301", "=>", "abc def", "👍🏽", " ", strings.Repeat("q", 5000), "a(b)", "\t", "+", ")"}
 	for name, src := range map[string]string{
-		"ascii": longLine(60000),
-		"mixed": strings.ReplaceAll(mixedLine(60000, 5, true), "\t", " "),
-		"wide":  strings.Repeat("日本語の文字列", 3000),
+		"ascii":  longLine(60000),
+		"mixed":  strings.ReplaceAll(mixedLine(60000, 5, true), "\t", " "),
+		"wide":   strings.Repeat("日本語の文字列", 3000),
+		"styled": longLine(60000),
 	} {
 		c, r, h := newTestCode(t, "first\n"+src+"\nlast")
+		if name == "styled" {
+			// Matches that an edit can grow, shrink, join or split, and
+			// a wavy mark, which belongs to the row.
+			c.SetStyler(wavyMatches{&MatchStyler{Pattern: regexp.MustCompile(`q+|ret|a\(b|x[^;]*;`)}})
+		}
 		const ln = 1
 		c.row(ln)
 		rnd := rand.New(rand.NewSource(7))

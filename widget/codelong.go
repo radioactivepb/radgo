@@ -229,46 +229,64 @@ func (c *CodeEditor) longRow(disp string, styles []TextStyle, f *text.Face) *cod
 		if k+1 < len(bounds) {
 			b = bounds[k+1]
 		}
-		s := disp[a:b]
-		local = local[:0]
-		if len(styles) > 0 {
-			// Styles come sorted by start; skip those that ended.
-			for si < len(styles) && styles[si].End <= a {
-				si++
-			}
-			for _, st := range styles[si:] {
-				if st.Start >= b {
-					break
-				}
-				if st.End <= a {
-					continue
-				}
-				st.Start, st.End = max(st.Start, a)-a, min(st.End, b)-a
-				local = append(local, st)
-			}
-		}
-		key := paraKey(s, local)
-		ch := c.chunks[key]
-		if ch == nil {
-			s = strings.Clone(s) // do not keep the whole line alive
-			if len(local) == 0 {
-				key = s
-			}
-			ch = c.newChunk(key, s, slices.Clone(local), f)
-		}
+		local = localStyles(styles, &si, a, b, local[:0])
+		ch := c.chunkFor(disp[a:b], local, f)
 		r.pieces = append(r.pieces, codePiece{at: a, x: x, codeChunk: ch})
 		x += ch.adv
 		asc, desc = max(asc, ch.top), max(desc, ch.h-ch.top)
 	}
 	r.width, r.asc, r.h = x, asc, asc+desc
-	// Wavy marks belong to the row, not its chunks, so a mark across a
-	// chunk boundary is one wave.
+	r.marks = codeMarks(styles, len(disp))
+	return r
+}
+
+// codeMarks returns the wavy marks of a long line's styles. They belong
+// to the row, not its chunks, so a mark across a chunk boundary is one
+// wave.
+func codeMarks(styles []TextStyle, n int) []wavyMark {
+	var marks []wavyMark
 	for _, st := range styles {
-		if st.Wavy.A != 0 && st.Start < min(st.End, len(disp)) {
-			r.marks = append(r.marks, wavyMark{st.Start, min(st.End, len(disp)), st.Wavy})
+		if st.Wavy.A != 0 && st.Start < min(st.End, n) {
+			marks = append(marks, wavyMark{st.Start, min(st.End, n), st.Wavy})
 		}
 	}
-	return r
+	return marks
+}
+
+// localStyles appends to out the styles that cover part of [a, b) of
+// a line, clipped to it and moved to start at a. styles are sorted by
+// start; *si is where to start looking, and is moved past the styles
+// that end at or before a, so calls for chunks in order cost the
+// styles once.
+func localStyles(styles []TextStyle, si *int, a, b int, out []TextStyle) []TextStyle {
+	for *si < len(styles) && styles[*si].End <= a {
+		*si++
+	}
+	for _, st := range styles[*si:] {
+		if st.Start >= b {
+			break
+		}
+		if st.End <= a {
+			continue
+		}
+		st.Start, st.End = max(st.Start, a)-a, min(st.End, b)-a
+		out = append(out, st)
+	}
+	return out
+}
+
+// chunkFor returns the chunk of display text s with the styles local,
+// from the cache or laid out now.
+func (c *CodeEditor) chunkFor(s string, local []TextStyle, f *text.Face) *codeChunk {
+	key := paraKey(s, local)
+	if ch := c.chunks[key]; ch != nil {
+		return ch
+	}
+	s = strings.Clone(s) // do not keep the whole line alive
+	if len(local) == 0 {
+		key = paraKey(s, nil)
+	}
+	return c.newChunk(key, s, slices.Clone(local), f)
 }
 
 // newChunk lays out a chunk's text s with its styles, notes its
@@ -626,6 +644,34 @@ func (c *CodeEditor) offsetAtColumn(line, col, tw int) int {
 
 // --- edits in long lines (radui-go issue #115) ---
 
+// restyleLong gives each piece of the long row r, n display bytes, its
+// share of styles: a piece whose styles changed takes the chunk of the
+// same text with the new styles, and the pieces' x positions are
+// worked out again if any did.
+func (c *CodeEditor) restyleLong(r *codeRow, styles []TextStyle, n int, f *text.Face) {
+	si, changed := 0, false
+	var local []TextStyle
+	for k := range r.pieces {
+		p := &r.pieces[k]
+		b := n
+		if k+1 < len(r.pieces) {
+			b = r.pieces[k+1].at
+		}
+		local = localStyles(styles, &si, p.at, b, local[:0])
+		if !slices.Equal(local, p.styles) {
+			p.codeChunk = c.chunkFor(p.s, local, f)
+			changed = true
+		}
+	}
+	if changed {
+		x := 0.0
+		for k := range r.pieces {
+			r.pieces[k].x = x
+			x += r.pieces[k].adv
+		}
+	}
+}
+
 // patchLong lays out line ln again after an edit inside it, from its
 // laid-out row r as it was before the edit: bytes [lo, hi) of the line
 // (line offsets, as it is now) replace hi-lo-delta bytes at lo. It reads
@@ -638,8 +684,13 @@ func (c *CodeEditor) offsetAtColumn(line, col, tw int) int {
 // that: the line has tabs or is no longer long, or no old boundary turns
 // up within a few chunks (then the caller lays out the whole line).
 //
-// r must have been laid out without styles, tabs or preedit.
-func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, f *text.Face) *codeRow {
+// styles are the line's styles now. Every chunk whose share of them
+// changed (a match before the edit that now reaches further, say) is
+// taken from the cache or laid out with its new styles, the others
+// stay: that costs a pass over the styles, not a layout of the line.
+//
+// r must have been laid out without tabs or preedit.
+func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, styles []TextStyle, f *text.Face) *codeRow {
 	snap := c.buf.Snapshot()
 	ls, le := snap.LineStart(ln), snap.LineEnd(ln)
 	n := le - ls
@@ -702,17 +753,15 @@ func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, f *text.Fa
 		nr.pieces = append(nr.pieces, old[:k0]...)
 		x := old[k0].x
 		starts := append([]int{c0}, cuts...)
+		si := 0
+		var local []TextStyle
 		for k, a := range starts {
 			b := end
 			if k+1 < len(starts) {
 				b = starts[k+1]
 			}
-			s := w[a-c0 : b-c0]
-			ch := c.chunks[s]
-			if ch == nil {
-				s = strings.Clone(s)
-				ch = c.newChunk(s, s, nil, f)
-			}
+			local = localStyles(styles, &si, a, b, local[:0])
+			ch := c.chunkFor(w[a-c0:b-c0], local, f)
 			nr.pieces = append(nr.pieces, codePiece{at: a, x: x, codeChunk: ch})
 			x += ch.adv
 		}
@@ -723,6 +772,10 @@ func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, f *text.Fa
 				p.x += dx
 				nr.pieces = append(nr.pieces, p)
 			}
+		}
+		if len(styles) > 0 || r.styled {
+			c.restyleLong(nr, styles, n, f)
+			nr.marks = codeMarks(styles, n)
 		}
 		asc, desc := 0.0, 0.0
 		for _, p := range nr.pieces {

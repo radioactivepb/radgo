@@ -251,8 +251,9 @@ func (c *Conn) ready(ctx context.Context, p *pending, verb string) (net.Conn, er
 // 425, and that reply ends the wait as a *ReplyError, leaving the Conn
 // usable. A 2xx reply there means the server connected and is done (and
 // a further 1xx that it is going on), so the wait goes on and the reply
-// stays buffered for the transfer. A server that neither connects nor answers is waited for until
-// ctx ends or Close is called, as for any silent server.
+// stays buffered for the transfer. A server that neither connects nor
+// answers is waited for until ctx ends or Close is called, as for any
+// silent server.
 func (c *Conn) accept(ctx context.Context, ln net.Listener, verb string) (net.Conn, error) {
 	type accepted struct {
 		conn net.Conn
@@ -444,6 +445,9 @@ func (r *reader) Read(p []byte) (int, error) {
 	} else {
 		if cerr := r.ctx.Err(); cerr != nil {
 			err = cerr
+		}
+		if r.c.isClosed() {
+			err = ErrClosed // Conn.Close ended the transfer
 		}
 		err = fmt.Errorf("ftp: RETR: %w", err)
 		r.finish(false)

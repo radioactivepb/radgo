@@ -58,6 +58,9 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 - Wayland fd leak fix (#64, PR #66, `takeover/66-zombie-fds`): events still on their way to a destroyed object
   have their file descriptors taken and closed (DataSource/PrimarySource send, Keyboard keymap), so the next
   fd-carrying event gets its own fd and a pasting client sees end of file. No API change.
+- `a11y.RoleTerminal` (#36, PR #45, `takeover/45-role-terminal`): a terminal emulator's screen as one node with a
+  Text. AT-SPI terminal (60); macOS AXTextArea (no terminal role; unverified on a Mac); UIA Edit with Value
+  (read-only) and Text, like RoleTextArea. Appended after RoleToolBar, so existing Role values are unchanged.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

@@ -27,11 +27,25 @@
 // the item's .trashinfo file first, created exclusively (O_EXCL), with the
 // original path percent-encoded (relative to $topdir for a $topdir
 // trash) and the deletion time in local time, and then renames the item
-// into files/. When the name is taken, it tries "name.2", "name.3", and so
-// on; names are shortened to fit the 255-byte limit. File managers such
+// into files/; on Linux the rename uses renameat2 RENAME_NOREPLACE, so an
+// entry another program puts at that name meanwhile is never replaced
+// (where the kernel or file system lacks it, a plain rename is used).
+// When the name is taken, it tries "name.2", "name.3", and so on; names
+// are shortened to fit the 255-byte limit. File managers such
 // as Nautilus, Dolphin and Thunar show and restore these items. The
 // directorysizes cache of the specification is not written (it is
 // optional).
+//
+// Inside a Flatpak or Snap sandbox (/.flatpak-info exists, or $SNAP is
+// set) the app's $XDG_DATA_HOME is private, so its Trash is one no file
+// manager shows. There Move calls TrashFile on the
+// org.freedesktop.portal.Trash portal over the session bus instead,
+// passing the item opened by file descriptor. Anything but success from
+// the portal (no session bus, no portal, a refusal) gives ErrNoTrash. The
+// portal resolves the descriptor to the file it names, so it cannot trash
+// a symbolic link itself: Move returns ErrNoTrash for a link in a
+// sandbox. A Snap app (which may not pass O_PATH descriptors) can trash
+// files it may write but not folders.
 //
 // # Windows
 //
@@ -51,7 +65,9 @@
 // # Status
 //
 // Experimental. The freedesktop.org implementation is tested on Linux
-// (home trash, $topdir trash rules, collisions, encoding). The Windows
+// (home trash, $topdir trash rules, collisions, encoding); the sandbox
+// route is tested against a fake portal only, not in a real Flatpak or
+// Snap. The Windows
 // and macOS implementations are written to their documentation and
 // compile-checked, but have not yet been run on a real Windows or macOS
 // machine. On other systems Move returns an error matching ErrUnsupported.

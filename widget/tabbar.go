@@ -79,6 +79,7 @@ func (t *TabBar) Insert(i int, title string) {
 	} else if i <= t.sel {
 		t.sel++
 	}
+	t.pressClose = -1 // the pressed tab's index moved: the release closes nothing
 	t.changed()
 }
 
@@ -97,6 +98,7 @@ func (t *TabBar) Remove(i int) {
 		t.sel--
 	}
 	t.hover = -1
+	t.pressClose = -1 // the pressed tab's index moved or it is gone
 	t.changed()
 }
 

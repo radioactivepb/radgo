@@ -230,7 +230,6 @@ func (c *CodeEditor) longRow(disp string, styles []TextStyle, f *text.Face) *cod
 			b = bounds[k+1]
 		}
 		s := disp[a:b]
-		key := s
 		local = local[:0]
 		if len(styles) > 0 {
 			// Styles come sorted by start; skip those that ended.
@@ -247,10 +246,8 @@ func (c *CodeEditor) longRow(disp string, styles []TextStyle, f *text.Face) *cod
 				st.Start, st.End = max(st.Start, a)-a, min(st.End, b)-a
 				local = append(local, st)
 			}
-			if len(local) > 0 {
-				key = styleKey(s, local)
-			}
 		}
+		key := paraKey(s, local)
 		ch := c.chunks[key]
 		if ch == nil {
 			s = strings.Clone(s) // do not keep the whole line alive

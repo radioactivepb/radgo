@@ -1159,10 +1159,7 @@ func (c *CodeEditor) row(i int) *codeRow {
 		c.rows[i] = r
 		return r
 	}
-	key := disp
-	if len(styles) > 0 {
-		key = styleKey(disp, styles)
-	}
+	key := paraKey(disp, styles)
 	r := c.pool[key]
 	if r == nil || composing {
 		r = &codeRow{key: key, tabs: tabs}

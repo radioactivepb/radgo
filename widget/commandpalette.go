@@ -1,0 +1,419 @@
+package widget
+
+import (
+	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
+	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Command is one entry of a CommandPalette.
+type Command struct {
+	// Title is the command's name, what the user types to find it and
+	// what screen readers read out ("Save File", "View: Zoom In").
+	Title string
+	// Shortcut is shown opposite the title, in the form MenuItem.Shortcut
+	// takes ("Primary+S" shows as "⌘S" on macOS and "Ctrl+S" elsewhere).
+	// It is a label only; the palette binds no key.
+	Shortcut string
+	// Run is called when the user picks the command, after the palette
+	// has closed, so it may show a dialog or open another palette. A
+	// nil Run just closes the palette.
+	Run func()
+	// Disabled commands are listed muted and cannot be run.
+	Disabled bool
+}
+
+// DefaultPaletteWidth is the width cap, in logical pixels, of a
+// CommandPalette whose MaxWidth is zero.
+const DefaultPaletteWidth = 560
+
+// DefaultPaletteRows is how many results a CommandPalette shows at once
+// when its MaxRows is zero; more scroll.
+const DefaultPaletteRows = 8
+
+// CommandPalette is a searchable list of commands in a popup near the
+// top of the window, for "run any command": a text field filters the
+// commands as the user types, with the best match first and the matched
+// letters highlighted (fuzzy matching by radlib's text/fuzzy). Make one
+// with NewCommandPalette and show it with Root.ShowCommandPalette.
+//
+// Keys, with focus staying in the field: Up and Down move through the
+// results (wrapping at the ends), Page Up and Page Down move by a page,
+// Home and End jump to the first and last result (so they do not move
+// the caret in the search text; Left and Right still do), Enter runs the
+// chosen command and Escape closes the palette. A click on a result runs
+// it; a click outside closes the palette. With no text, every command
+// shows in the order given.
+//
+// In a right-to-left layout (Base.Direction) the title is at the right
+// and the shortcut at the left. To screen readers the palette is a
+// dialog holding a text field and a list whose items are the results.
+type CommandPalette struct {
+	Base
+	// Commands is what the palette offers. After changing it call
+	// SetCommands, which also refreshes the results.
+	Commands []Command
+	// MaxWidth is the widest the palette may be, in logical pixels. Zero
+	// means DefaultPaletteWidth. It shrinks to fit a smaller window.
+	MaxWidth float64
+	// MaxRows is how many results show before the list scrolls. Zero
+	// means DefaultPaletteRows.
+	MaxRows int
+	// OnClose, if set, is called when the palette closes, however it
+	// closed (a command ran, Escape, a click outside, Close), before the
+	// chosen command's Run.
+	OnClose func()
+
+	field *TextField
+	list  *List
+	empty *Label
+	layer *Layer
+
+	hits  []int                // indices into Commands, best first
+	spans map[int][]fuzzy.Span // highlight of each shown command
+	query string
+	m     *fuzzy.Matcher
+}
+
+// NewCommandPalette returns a palette of cmds. placeholder in the search
+// field reads "Type a command".
+func NewCommandPalette(cmds []Command) *CommandPalette {
+	p := &CommandPalette{Commands: cmds}
+	p.field = NewTextField("Type a command")
+	p.field.Label = "Command"
+	p.field.OnChange = func(string) { p.refilter() }
+	p.field.OnKey = p.key
+	p.list = NewList(0, p.rowText)
+	p.list.Label = "Commands"
+	p.list.SetFocusable(false) // the keyboard stays in the field
+	p.list.PaintRow = p.paintRow
+	p.list.OnSelect = func() {
+		if i := p.list.SelectedIndex(); i >= 0 {
+			p.run(i)
+		}
+	}
+	p.empty = NewLabel("No matching commands")
+	p.empty.SetHidden(true)
+	p.SetChildren(Column(p.field, p.list, p.empty).WithPadding(Pad(8)).WithGap(6))
+	p.refilter()
+	return p
+}
+
+// SetCommands replaces the commands and refreshes the results for the
+// text in the field.
+func (p *CommandPalette) SetCommands(cmds []Command) {
+	p.Commands = cmds
+	p.refilter()
+}
+
+// Query returns the text typed in the search field.
+func (p *CommandPalette) Query() string { return p.field.Text() }
+
+// SetQuery sets the text in the search field and refreshes the results.
+func (p *CommandPalette) SetQuery(s string) { p.field.SetText(s) }
+
+// Results returns the commands shown now, best match first. The slice
+// is a copy.
+func (p *CommandPalette) Results() []Command {
+	out := make([]Command, len(p.hits))
+	for i, h := range p.hits {
+		out[i] = p.Commands[h]
+	}
+	return out
+}
+
+// Close closes the palette and gives the keyboard back to the widget
+// that had it before ShowCommandPalette. It does nothing when the
+// palette is not showing.
+func (p *CommandPalette) Close() {
+	r := p.Root()
+	l := p.layer
+	if l == nil || r == nil {
+		return
+	}
+	p.layer = nil
+	r.Pop(l)
+	if p.OnClose != nil {
+		p.OnClose()
+	}
+}
+
+// ShowCommandPalette shows p near the top of the window, centred, with
+// the search field emptied and focused. Showing a palette that is
+// already showing does nothing.
+func (r *Root) ShowCommandPalette(p *CommandPalette) {
+	if p.layer != nil {
+		return
+	}
+	p.field.SetText("")
+	p.refilter()
+	p.layer = &Layer{Widget: p, Dismiss: p.Close}
+	p.layer.Place = func(layer, win Size) gfx.Point {
+		return gfx.Point{X: max(0, (win.W-layer.W)/2), Y: win.H / 8}
+	}
+	r.Push(p.layer)
+	r.SetFocus(p.field)
+}
+
+// refilter ranks the commands against the query and shows the result.
+func (p *CommandPalette) refilter() {
+	q := p.field.Text()
+	p.query = q
+	p.hits = p.hits[:0]
+	p.spans = map[int][]fuzzy.Span{}
+	pat, err := fuzzy.Compile(q, nil)
+	if err != nil || pat.Empty() {
+		p.m = nil
+		for i := range p.Commands {
+			p.hits = append(p.hits, i)
+		}
+	} else {
+		if p.m == nil {
+			p.m = pat.NewMatcher()
+		} else {
+			p.m.Reset(pat)
+		}
+		ranked, err := p.m.RankFunc(len(p.Commands), func(i int) string { return p.Commands[i].Title }, nil)
+		if err == nil {
+			for _, h := range ranked {
+				p.hits = append(p.hits, h.Index)
+			}
+		}
+	}
+	p.list.SetCount(len(p.hits))
+	p.list.Select(0)
+	rows := p.MaxRows
+	if rows <= 0 {
+		rows = DefaultPaletteRows
+	}
+	rows = min(rows, len(p.hits))
+	p.list.SetHidden(len(p.hits) == 0)
+	p.empty.SetHidden(len(p.hits) != 0)
+	h := float64(rows) * p.list.rowH()
+	p.list.MinH, p.list.MaxH = h, h
+	p.Relayout()
+	p.Invalidate()
+}
+
+func (p *CommandPalette) rowText(i int) string {
+	if i < 0 || i >= len(p.hits) {
+		return ""
+	}
+	return p.Commands[p.hits[i]].Title
+}
+
+// matchSpans returns the highlight of result i.
+func (p *CommandPalette) matchSpans(i int) []fuzzy.Span {
+	cmd := p.hits[i]
+	if s, ok := p.spans[cmd]; ok {
+		return s
+	}
+	var out []fuzzy.Span
+	if p.m != nil {
+		if _, pos, ok := p.m.MatchPositions(p.Commands[cmd].Title, nil); ok {
+			out = fuzzy.AppendSpans(nil, p.Commands[cmd].Title, pos)
+		}
+	}
+	p.spans[cmd] = out
+	return out
+}
+
+// run runs result i, if enabled, after closing the palette.
+func (p *CommandPalette) run(i int) {
+	if i < 0 || i >= len(p.hits) {
+		return
+	}
+	c := p.Commands[p.hits[i]]
+	if c.Disabled {
+		return
+	}
+	p.Close()
+	if c.Run != nil {
+		c.Run()
+	}
+}
+
+// move selects result i, clamped to the results.
+func (p *CommandPalette) move(i int) {
+	if len(p.hits) == 0 {
+		return
+	}
+	p.list.Select(max(0, min(i, len(p.hits)-1)))
+}
+
+// key handles the navigation keys; it runs before the field sees them.
+func (p *CommandPalette) key(e *KeyEvent) bool {
+	if !e.Pressed || e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0 {
+		return false
+	}
+	n := len(p.hits)
+	cur := p.list.SelectedIndex()
+	page := max(1, int(p.list.Size().H/p.list.rowH())-1)
+	switch e.Key {
+	case window.KeyDown:
+		if n > 0 {
+			p.move((cur + 1) % n)
+		}
+	case window.KeyUp:
+		if n > 0 {
+			p.move((cur - 1 + n) % n)
+		}
+	case window.KeyPageDown:
+		p.move(cur + page)
+	case window.KeyPageUp:
+		p.move(cur - page)
+	case window.KeyHome:
+		p.move(0)
+	case window.KeyEnd:
+		p.move(n - 1)
+	case window.KeyEnter, window.KeyKPEnter:
+		p.run(cur)
+	case window.KeyEscape:
+		p.Close()
+	default:
+		return false
+	}
+	return true
+}
+
+// paintRow draws result i: the title with its matched letters
+// highlighted, and the shortcut at the other end.
+func (p *CommandPalette) paintRow(pt *Painter, i int, r gfx.Rect, st RowState) {
+	if i >= len(p.hits) {
+		return
+	}
+	t := pt.Theme
+	c := p.Commands[p.hits[i]]
+	rtl := pt.Direction() == DirRTL
+	col := t.Text
+	if c.Disabled {
+		col = t.TextDisabled
+	} else if st.Selected {
+		col = t.SelectionText
+	}
+	face := t.Body()
+	pad := t.Padding
+	right := r.X + r.W - pad
+	left := r.X + pad
+	avail := r.W - 2*pad
+	if c.Shortcut != "" {
+		lay := face.Layout(shortcutText(c.Shortcut), text.Options{})
+		kc := t.TextMuted
+		if c.Disabled {
+			kc = t.TextDisabled
+		} else if st.Selected {
+			kc = col
+		}
+		x := right - lay.Width
+		if rtl {
+			x = left
+		}
+		pt.DrawLayout(lay, x, r.Y+(r.H-lay.Height)/2, kc)
+		avail -= lay.Width + 2*pad
+	}
+	o := text.Options{MaxWidth: max(1, avail), Align: text.AlignLeft, Dir: bidi.LeftToRight}
+	if rtl {
+		o.Dir, o.Align = bidi.RightToLeft, text.AlignRight
+	}
+	hl := t.Highlight
+	if hl.A == 0 {
+		hl = LightPalette.Highlight
+		if t.Scheme == Dark {
+			hl = DarkPalette.Highlight
+		}
+	}
+	rich := text.LayoutRich(p.titleSpans(face, c.Title, p.matchSpans(i), hl), o)
+	x := left
+	if rtl {
+		x = right - max(1, avail)
+	}
+	pt.Save()
+	pt.Clip(gfx.Rect{X: x, Y: r.Y, W: max(1, avail), H: r.H})
+	pt.Text.DrawRich(pt.Canvas, rich, x, r.Y+(r.H-rich.Height)/2, col)
+	pt.Restore()
+}
+
+// titleSpans splits title into plain and highlighted spans.
+func (p *CommandPalette) titleSpans(face *text.Face, title string, hit []fuzzy.Span, hl gfx.Color) []text.Span {
+	plain := text.Style{Face: face}
+	mark := text.Style{Face: face, Background: hl}
+	var out []text.Span
+	at := 0
+	for _, s := range hit {
+		if s.Start > at {
+			out = append(out, text.Span{Text: title[at:s.Start], Style: plain})
+		}
+		out = append(out, text.Span{Text: title[s.Start:s.End], Style: mark})
+		at = s.End
+	}
+	if at < len(title) || len(out) == 0 {
+		out = append(out, text.Span{Text: title[at:], Style: plain})
+	}
+	return out
+}
+
+// Measure returns the size the palette wants within c (Widget).
+func (p *CommandPalette) Measure(c Constraints) Size {
+	w := p.MaxWidth
+	if w <= 0 {
+		w = DefaultPaletteWidth
+	}
+	s := MeasureChild(p.children[0], Constraints{MaxW: max(1, min(c.MaxW-40, w)), MaxH: c.MaxH - 40})
+	return c.Clamp(Size{max(s.W, min(w, c.MaxW-40)), s.H})
+}
+
+// Overflows reports that the palette draws outside its rectangle (Overflower).
+func (p *CommandPalette) Overflows() bool { return true }
+
+// Paint draws the palette's panel (Widget).
+func (p *CommandPalette) Paint(pt *Painter) {
+	t := pt.Theme
+	r := p.Bounds()
+	pt.Shadow(r, 10, 18, t.Shadow)
+	pt.FillRound(r, 10, t.Surface)
+	pt.StrokeRound(r, 10, 1, t.Border)
+}
+
+// Event keeps clicks on the panel itself from reaching what is below (Widget).
+func (p *CommandPalette) Event(e Event) bool {
+	_, ok := e.(*PointerEvent)
+	return ok
+}
+
+// MenuCommands returns the commands for items, as a command palette's
+// source from an app's menus: every item that has an Action becomes a
+// Command titled "Menu: Item" (submenus add their titles, "File: Recent:
+// a.txt"), keeping its Shortcut, with Disabled copied. Separators and
+// items without an Action are left out.
+func MenuCommands(title string, items []*MenuItem) []Command {
+	var out []Command
+	for _, it := range items {
+		if it.Separator {
+			continue
+		}
+		name := it.Label
+		if title != "" {
+			name = title + ": " + it.Label
+		}
+		if it.Submenu != nil {
+			out = append(out, MenuCommands(name, it.Submenu)...)
+		}
+		if it.Action != nil {
+			out = append(out, Command{Title: name, Shortcut: it.Shortcut, Run: it.Action, Disabled: it.Disabled})
+		}
+	}
+	return out
+}
+
+// Commands returns the commands of the bar's menus (see MenuCommands),
+// each titled with its menu's title.
+func (b *MenuBar) Commands() []Command {
+	var out []Command
+	for i, items := range b.menus {
+		out = append(out, MenuCommands(b.titles[i], items)...)
+	}
+	return out
+}

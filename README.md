@@ -303,6 +303,10 @@ variable declared before its buttons.
 `Theme.ScrimBlur` (off by default) blurs the window behind modal
 dialogs; the blurred backdrop is cached while the dialog is open, so
 typing in the dialog does not blur again.
+`NewCommandPalette(cmds)` with `Root.ShowCommandPalette` is a searchable
+list of commands (fuzzy matching, highlighted letters, shortcut labels;
+Up, Down, Page Up and Down, Home, End, Enter and Escape); `MenuBar.Commands`
+builds the commands from an app's menus.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
 the answer. `go run ./examples/widgets` is a gallery of every widget.
 Widgets are not safe for concurrent use: change them on the goroutine

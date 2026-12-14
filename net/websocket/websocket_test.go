@@ -526,3 +526,32 @@ func TestCloseWithPartiallyReadMessage(t *testing.T) {
 		t.Fatalf("rerr %v", err)
 	}
 }
+
+// Close from another goroutine while ReadMessage is in the middle of a
+// message used to start the drain goroutine on the same bufio.Reader as
+// the user's read (bug hunt 2 C2). Run under -race.
+func TestCloseDuringMessageRead(t *testing.T) {
+	cc, sc := net.Pipe()
+	defer sc.Close()
+	c := newConn(cc, true, "", nil, 0, 0)
+	sent := make(chan struct{})
+	go func() {
+		// A binary frame claiming 100 bytes; send only 10.
+		sc.Write([]byte{0x82, 100})
+		sc.Write(make([]byte, 10))
+		close(sent)
+		io.Copy(io.Discard, sc) // the client's close frame
+	}()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.ReadMessage()
+		done <- err
+	}()
+	<-sent
+	if err := c.Close(StatusNormal, ""); err != nil {
+		t.Logf("Close: %v", err)
+	}
+	if err := <-done; err == nil {
+		t.Fatal("ReadMessage of a cut-off message returned no error")
+	}
+}

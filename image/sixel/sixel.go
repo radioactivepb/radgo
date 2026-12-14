@@ -72,13 +72,16 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 		pixels, stride, rows = np, ns, nr
 		return true
 	}
+	// advance moves the column right, clamped just past maxSide so repeated
+	// huge repeat counts cannot overflow int (32-bit platforms).
+	advance := func(n int) { x = min(x+n, maxSide+1) }
 	put := func(bits byte, n int) {
 		if bits == 0 {
-			x += n
+			advance(n)
 			return
 		}
 		if !grow(x+n, y+6) {
-			x += n
+			advance(n)
 			return
 		}
 		c := pal[color]
@@ -91,7 +94,7 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 				copy(pixels[off+i*4:off+i*4+4], c[:])
 			}
 		}
-		x += n
+		advance(n)
 		w = max(w, x)
 		h = max(h, y+6)
 	}
@@ -160,7 +163,7 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 			i++
 		case b == '-':
 			x = 0
-			y += 6
+			y = min(y+6, maxSide+1)
 			i++
 		default:
 			i++
@@ -180,7 +183,7 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 // 0-100) to RGB.
 func hls(hue, lum, sat int) (uint8, uint8, uint8) {
 	h := math.Mod(float64(hue)+240, 360) / 360 // DEC puts blue at 0°
-	l, s := float64(lum)/100, float64(sat)/100
+	l, s := float64(min(max(lum, 0), 100))/100, float64(min(max(sat, 0), 100))/100
 	if s == 0 {
 		v := uint8(l * 255)
 		return v, v, v

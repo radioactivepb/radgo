@@ -123,6 +123,7 @@ types come from the standard library; these packages add the protocols.
 | `auth/jwt` | JSON Web Tokens (RFC 7519) with the RFC 8725 practices: struct claims with an embedded `jwt.Claims`, a `Parser` that checks issuer, audience, subject, `typ`, expiry, not-before and age with a leeway, and nested signed-then-encrypted tokens. |
 | `auth/oauth2` | **Experimental.** OAuth 2.0 client: authorization code with PKCE, refresh (thread-safe, with rotation callback), client credentials, the device grant for TVs and CLIs, a loopback redirect listener and one-call `AuthorizeLoopback` for desktop apps, revocation, introspection, server metadata. `Client` returns an `*http.Client` that adds and refreshes tokens. |
 | `auth/oidc` | **Experimental.** OpenID Connect relying party: discovery, a JWKS cache that follows key rotation (and rate-limits refetches), ID token checks (nonce, at_hash/c_hash, azp, max_age), UserInfo and logout URLs. |
+| `auth/sasl` | **Experimental.** Client side of the SASL mechanisms (RFC 4422) mail and chat servers offer: PLAIN, LOGIN, CRAM-MD5, XOAUTH2 and OAUTHBEARER, as a `Client` (Start/Next) the protocol code drives, plus `Choose` to pick one from the server's list. Contributed from gurl. |
 | `auth/webauthn` | WebAuthn Level 3 relying party for passkeys and security keys: options and responses in the browser's JSON form, attestation formats none, packed, fido-u2f, apple, android-key and tpm, optional attestation roots, sign-count clone detection, backup flags. |
 
 ### net

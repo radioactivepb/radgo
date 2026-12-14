@@ -3,6 +3,7 @@
 package trash
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"unicode/utf8"
@@ -15,7 +16,10 @@ import (
 // trashItemAtURL gives for a volume without a Trash.
 const nsFeatureUnsupportedError = 3328
 
-func move(abs string) error {
+func move(ctx context.Context, abs string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("trash: %w", err)
+	}
 	// objc.String would turn invalid UTF-8 into U+FFFD and so name a
 	// different item; refuse instead.
 	if !utf8.ValidString(abs) {

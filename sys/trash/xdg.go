@@ -3,6 +3,7 @@
 package trash
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -26,9 +27,9 @@ var testHookBeforeRename func(dst string)
 // nameMax is the longest file name most file systems allow, in bytes.
 const nameMax = 255
 
-func move(abs string) error {
+func move(ctx context.Context, abs string) error {
 	if sandboxed() {
-		return movePortal(abs)
+		return movePortal(ctx, abs)
 	}
 	return moveXDG(abs, dirs.Default().DataHome(), os.Getuid(), time.Now())
 }

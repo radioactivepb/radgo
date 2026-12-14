@@ -130,6 +130,15 @@ type Point = gfx.Point
 // It is an alias of [gfx.RadialGradient].
 type RadialGradient = gfx.RadialGradient
 
+// A Rasterizer fills paths into masks like RasterizeMask and
+// RasterizeMaskClip, but keeps its scratch buffers (flattened points, the
+// coverage accumulator) between calls and can write into a caller's
+// mask, so rasterizing many glyphs or shapes allocates only when one
+// needs more room than any before it.
+//
+// It is an alias of [gfx.Rasterizer].
+type Rasterizer = gfx.Rasterizer
+
 // Rect is an axis-aligned rectangle given by its top-left corner and size.
 //
 // It is an alias of [gfx.Rect].
@@ -401,10 +410,22 @@ func Radial(c Point, r float64, stops ...Stop) RadialGradient { return gfx.Radia
 // the pixels it touches. The path's coordinates after m are device pixels
 // relative to the mask origin. tol is the curve flattening tolerance in
 // pixels (0 means DefaultTolerance). It returns nil when nothing is
-// covered.
+// covered, or when the path is wider or taller than 16384 pixels; use
+// RasterizeMaskClip when only part of a large path is needed.
 //
 // It calls [gfx.RasterizeMask].
 func RasterizeMask(p *Path, m Affine, tol float64) *Mask { return gfx.RasterizeMask(p, m, tol) }
+
+// RasterizeMaskClip is RasterizeMask limited to the device pixels in
+// clip: the mask covers only the part of the path's pixels inside clip.
+// A path far larger than 16384 pixels is fine as long as its part inside
+// clip is not. It returns nil when the path covers nothing in clip, or
+// when that part is wider or taller than 16384 pixels.
+//
+// It calls [gfx.RasterizeMaskClip].
+func RasterizeMaskClip(p *Path, m Affine, tol float64, clip image.Rectangle) *Mask {
+	return gfx.RasterizeMaskClip(p, m, tol, clip)
+}
 
 // RectFrom converts an integer rectangle.
 //

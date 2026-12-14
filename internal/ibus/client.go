@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -209,6 +210,9 @@ var ErrNotUser = peercred.ErrNotUser
 // Tests replace it.
 var peerUID = (*dbus.Conn).PeerUID
 
+// goos is runtime.GOOS; tests change it to check the non-Linux policy.
+var goos = runtime.GOOS
+
 // checkDaemonUser refuses an IBus address (from IBUS_ADDRESS or the
 // address file, not the session bus) whose socket is held by a process
 // of another user (security audit finding I1, issue #80). An old IBus
@@ -218,15 +222,16 @@ var peerUID = (*dbus.Conn).PeerUID
 // could type text into the app. uid and err are c.PeerUID()'s answer
 // for the connection to addr. On Linux the peer's user comes from
 // SO_PEERCRED; when it can't be read the address is refused (fail
-// closed). Where peer credentials are not supported (errors.ErrUnsupported,
-// non-Linux) a file-system socket is allowed and an abstract one is
-// refused; only Linux has abstract names. A current IBus puts its socket
+// closed), errors.ErrUnsupported included. Where peer credentials are
+// not supported (errors.ErrUnsupported, off Linux only) a file-system
+// socket is allowed and an abstract one is refused; only Linux has abstract names. A current IBus puts its socket
 // file in a per-user directory (~/.cache/ibus) that other users can't
 // write to; an older one (unix:tmpdir=/tmp) on a BSD leaves it in /tmp,
 // mode 1777, where another user could create the name while no daemon
 // runs. That case is allowed, since the peer's user can't be read there.
 // A connection that is not a Unix socket (dbus.ErrNotUnixSocket) is
-// always refused.
+// always refused; that is defence in depth, since radlib's ParseAddress
+// accepts only unix: addresses today.
 //
 // The check is made on the D-Bus connection itself, right after the
 // handshake and Hello and before any other message, so the daemon that
@@ -239,7 +244,9 @@ func checkDaemonUser(addr string, uid int, err error) error {
 		} else {
 			return nil
 		}
-	} else if errors.Is(err, errors.ErrUnsupported) && !strings.HasPrefix(addr, "@") {
+	} else if goos != "linux" && errors.Is(err, errors.ErrUnsupported) && !strings.HasPrefix(addr, "@") {
+		// On Linux SO_PEERCRED always works on a Unix socket; an errno
+		// that matches ErrUnsupported (ENOTSUP, ENOSYS) is a failure.
 		return nil
 	}
 	return fmt.Errorf("ibus: refusing the daemon at %s: %w", addr, err)

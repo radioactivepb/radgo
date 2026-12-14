@@ -77,9 +77,13 @@ func TestDaemonOtherUser(t *testing.T) {
 
 // TestCheckDaemonUser: the decision on PeerUID's answer. Same user is
 // allowed; another user, a non-Unix socket and any other error are
-// refused; where peer credentials can't be read (errors.ErrUnsupported)
-// a socket file is allowed and an abstract name is not.
+// refused; where peer credentials can't be read (errors.ErrUnsupported,
+// off Linux) a socket file is allowed and an abstract name is not. On
+// Linux ErrUnsupported refuses like any other error.
 func TestCheckDaemonUser(t *testing.T) {
+	saved := goos
+	t.Cleanup(func() { goos = saved })
+	goos = "freebsd"
 	self := os.Getuid()
 	other := fmt.Errorf("dbus: peer credentials: %w", syscall.EBADF)
 	for _, tc := range []struct {
@@ -102,6 +106,16 @@ func TestCheckDaemonUser(t *testing.T) {
 		if (err == nil) != tc.ok || tc.is != nil && !errors.Is(err, tc.is) {
 			t.Errorf("checkDaemonUser(%q, %d, %v) = %v", tc.addr, tc.uid, tc.err, err)
 		}
+	}
+
+	goos = "linux"
+	for _, e := range []error{errors.ErrUnsupported, fmt.Errorf("dbus: peer credentials: %w", syscall.ENOTSUP)} {
+		if err := checkDaemonUser("/run/ibus", -1, e); err == nil {
+			t.Errorf("linux: checkDaemonUser(/run/ibus, %v) allowed", e)
+		}
+	}
+	if err := checkDaemonUser("/run/ibus", self, nil); err != nil {
+		t.Errorf("linux: same user refused: %v", err)
 	}
 }
 

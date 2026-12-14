@@ -160,9 +160,14 @@ func (im importer) ImportFrom(path, srcDir string, _ types.ImportMode) (*types.P
 			}
 		}
 	}
+	// Packages of the root module and of required modules are
+	// type-checked without their module's major-version suffix, so a
+	// dependency type (radlib-go/image/gfx.Rect in a v1 tree,
+	// radlib-go/v2/image/gfx.Rect in a v2 tree) is the same type on
+	// both sides.
 	cpath := path
-	if ok && m.Path == im.t.Root.Path {
-		cpath = im.t.canon(path)
+	if ok {
+		cpath = canonIn(m.Path, path)
 	}
 	l := im.w.load(im, cpath, dir, goVersion, module)
 	if l.err != nil {

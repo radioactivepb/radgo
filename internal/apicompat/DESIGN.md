@@ -42,3 +42,10 @@ gaps. This file records the choices behind it (2026-12-09).
   Allowlist PACKAGE is module-relative, so v2 lines are written exactly
   like v1 lines (`web/sri: Foo: removed ...`), never with the module path
   or /v2. testdata/major is the module pair.
+- Required modules too (2026-12-14, radui #119): radui-go/v2 requires
+  radlib-go/v2, and its signatures are full of radlib types; with only the
+  root module stripped every one of them changed path (626 false breaks).
+  Each package of a required module is also type-checked under its path
+  without that module's /vN (canonIn). Cost: a tree requiring both m and
+  m/v2 would see one path for both; no tree here does.
+  testdata/depmajor is the module pair.

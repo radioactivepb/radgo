@@ -26,6 +26,10 @@ type TextField struct {
 	Base
 	ed          editor
 	Placeholder string // shown, muted, while the field is empty
+
+	// accDesc, if set, is the field's accessible description (CommandPalette
+	// uses it to announce the selected result).
+	accDesc string
 	// OnChange, if set, is called after every change to the text,
 	// SetText and Replace included; OnSubmit, if set, when Enter is
 	// pressed. If the field was composing with an input method when it

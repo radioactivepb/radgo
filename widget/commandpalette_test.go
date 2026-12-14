@@ -355,3 +355,42 @@ func TestPaletteAccessRows(t *testing.T) {
 		t.Fatalf("Close Window not disabled to screen readers")
 	}
 }
+
+// TestPaletteAnnouncesSelection: the search field's description follows
+// the selected row, so a screen reader hears the arrow keys' target.
+func TestPaletteAnnouncesSelection(t *testing.T) {
+	var ran []string
+	r, p := showPalette(t, paletteCmds(&ran))
+	desc := func() string {
+		for _, n := range r.AccessTree("t").Nodes {
+			if n.Role == a11y.RoleTextField {
+				return n.Description
+			}
+		}
+		t.Fatal("no text field node")
+		return ""
+	}
+	if got, want := desc(), "Open File, "+shortcutText("Primary+O"); got != want {
+		t.Fatalf("initial description %q, want %q", got, want)
+	}
+	p.move(1)
+	if got, want := desc(), "Save File, "+shortcutText("Primary+S"); got != want {
+		t.Fatalf("after move(1): %q, want %q", got, want)
+	}
+	p.move(2)
+	if got := desc(); got != "Save All" {
+		t.Fatalf("no shortcut: %q", got)
+	}
+	p.move(3)
+	if got := desc(); got != "Close Window, disabled" {
+		t.Fatalf("disabled row: %q", got)
+	}
+	p.SetQuery("toggle")
+	if got := desc(); got != "Toggle Sidebar" {
+		t.Fatalf("after query: %q", got)
+	}
+	p.SetQuery("zzzzqq")
+	if got := desc(); got != "" {
+		t.Fatalf("no results: %q", got)
+	}
+}

@@ -6,6 +6,12 @@
 // Timestamps are in the track's time base (Track.Timescale ticks per
 // second), so seconds are PTS / Timescale.
 //
+// # Quick start
+//
+//	const timescale = 90000
+//	pts := media.FromDuration(2*time.Second, timescale) // 180000 ticks
+//	fmt.Println(media.ToDuration(pts, timescale))     // 2s
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

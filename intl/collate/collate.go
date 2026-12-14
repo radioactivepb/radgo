@@ -13,6 +13,13 @@
 // Output was checked against the CLDR CollationTest files and against
 // Node 22's Intl.Collator.
 //
+// # Quick start
+//
+//	c, _ := collate.New([]string{"sv"}, collate.Options{})
+//	words := []string{"zebra", "ärlig", "apa"}
+//	sort.Slice(words, func(i, j int) bool { return c.Compare(words[i], words[j]) < 0 })
+//	// words is now [apa zebra ärlig]: Swedish sorts ä after z.
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

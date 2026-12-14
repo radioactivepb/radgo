@@ -17,6 +17,15 @@
 //   - the NETSCAPE2.0 loop count n means n+1 plays, and no loop extension
 //     means one play.
 //
+// # Quick start
+//
+//	a, info, err := gifanim.DecodeAll(data)
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(info.Width, info.Height, len(a.Frames))
+//	c := anim.NewCompositor(a) // render each frame as a viewer shows it
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

@@ -6,6 +6,14 @@
 // offset on the canvas, with a disposal and blend rule. Compositor applies
 // those rules in order and yields what a viewer should show at each step.
 //
+// # Quick start
+//
+//	a, _, err := apng.Decoder{}.DecodeAll(data) // or gifanim, webp
+//	c := anim.NewCompositor(a)
+//	for canvas, d, ok := c.Next(); ok; canvas, d, ok = c.Next() {
+//		show(canvas, d) // canvas is reused by the next call
+//	}
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

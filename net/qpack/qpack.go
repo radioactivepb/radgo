@@ -2,6 +2,13 @@
 // only the static table. Peers are told the dynamic table capacity is 0, so
 // conforming encoders never refer to a dynamic table.
 //
+// # Quick start
+//
+//	p := qpack.AppendFieldSection(nil, []qpack.HeaderField{
+//		{Name: ":status", Value: "200"},
+//	})
+//	fields, err := qpack.DecodeFieldSection(p, 0)
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

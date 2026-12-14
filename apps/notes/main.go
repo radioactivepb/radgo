@@ -137,12 +137,12 @@ func main() {
 	watch(store.Root)
 	a.onFolder = watch
 
-	// Setup is bounded like v1's fixed 5 s, so a stuck notification
-	// server cannot hold up the window. (tray.New bounds its own setup
-	// by 5 s when ctx has no deadline.)
-	nctx, ncancel := context.WithTimeout(context.Background(), 5*time.Second)
-	n, err := notify.New(nctx, &notify.Options{AppName: "Notes", AppIcon: "accessories-text-editor", DesktopEntry: appID})
-	ncancel()
+	// With no ctx deadline and a zero CallTimeout, notify.New bounds each
+	// backend attempt by its own 5 s (as v1 did), so a stuck notification
+	// server cannot hold up the window and the fallback still gets its
+	// turn. A ctx deadline would cover all attempts, so none is set. (tray.New
+	// bounds its own setup by 5 s when ctx has no deadline.)
+	n, err := notify.New(context.Background(), &notify.Options{AppName: "Notes", AppIcon: "accessories-text-editor", DesktopEntry: appID})
 	if err == nil {
 		defer n.Close()
 		a.notify = func(title, body string) {

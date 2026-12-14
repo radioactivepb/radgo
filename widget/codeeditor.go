@@ -76,7 +76,9 @@ type LazyStyler interface {
 // Not supported: code folding, a minimap, language-server features
 // (completion, diagnostics, go to definition), multiple cursors, soft
 // wrapping, and right-to-left lines beyond what the text layout does on
-// its own (each line is laid out left to right).
+// its own (each line is laid out left to right). In a right-to-left
+// layout the gutter stays at the left; the vertical scroll bar is at the
+// left edge too, and the gutter starts clear of it.
 //
 // A line longer than a few kilobytes (minified code, a data URL) is laid
 // out in chunks of one to four kilobytes, cut where the content says so
@@ -692,10 +694,15 @@ func closer(open byte) byte {
 func (c *CodeEditor) tab(out bool) {
 	a, b := c.Selection()
 	la, lb := c.buf.LineOf(a), c.buf.LineOf(b)
+	withBreak := false
 	if lb > la && b == c.buf.LineStart(lb) {
 		lb-- // a selection ending at a line start leaves that line out
+		withBreak = true
 	}
-	if !out && la == lb && !(a != b && a == c.buf.LineStart(la) && b == c.buf.LineEnd(la)) {
+	// A whole line, with or without its break (triple-click and a click
+	// on the line number take the break too), is indented, not replaced.
+	whole := a != b && a == c.buf.LineStart(la) && (b == c.buf.LineEnd(la) || withBreak)
+	if !out && la == lb && !whole {
 		s := "\t"
 		if !c.UseTabs {
 			tw := c.tabWidth()
@@ -868,13 +875,19 @@ func (c *CodeEditor) cellW() float64 { return c.face().Advance("0") }
 
 func (c *CodeEditor) pad() float64 { return c.Theme().Padding * 0.5 }
 
-// gutterW is the width of the line-number gutter, border included.
+// gutterW is the right edge of the line-number gutter, border
+// included. Right to left it takes in the vertical scroll bar's strip
+// at the left edge, so the bar never covers a line number.
 func (c *CodeEditor) gutterW() float64 {
+	lead := 0.0
+	if c.s.rtl() {
+		lead = barWide + barGap
+	}
 	if c.HideLineNumbers {
-		return 1
+		return lead + 1
 	}
 	d := max(3, len(strconv.Itoa(c.buf.LineCount())))
-	return 1 + math.Ceil(float64(d+2)*c.cellW())
+	return lead + 1 + math.Ceil(float64(d+2)*c.cellW())
 }
 
 // textLeft is where the text starts, in the editor's coordinates,
@@ -1034,7 +1047,9 @@ func (c *CodeEditor) row(i int) *codeRow {
 			r.lay = f.Layout(disp, o)
 		}
 	}
-	r.at, r.shift, r.lazy = at, shift, lazy
+	// A pooled row matched on the display text only: "\tx" and "    x"
+	// share one layout but not the map from source to display bytes.
+	r.tabs, r.at, r.shift, r.lazy = tabs, at, shift, lazy
 	if composing {
 		return r
 	}

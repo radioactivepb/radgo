@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"strings"
 	"testing"
@@ -607,5 +608,106 @@ func TestCodeEditorScrollRepaint(t *testing.T) {
 		}
 		typeText(r, "x")
 		frame("typing")
+	}
+}
+
+// A line whose tab becomes spaces (or the other way round) displays the
+// same, so its layout comes from the pool; the tab map must still be
+// the new line's (bughunt W1).
+func TestCodeEditorPooledRowTabs(t *testing.T) {
+	c, r, _ := newTestCode(t, "\tx\n    y")
+	cw := c.cellW()
+	c.Replace(0, 1, "    ") // tab to four spaces
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := c.row(0).tabs; len(tabs) != 0 {
+		t.Errorf("spaces line kept a tab map: %+v", tabs)
+	}
+	if x := c.caretX(0, 1); x > 1.5*cw {
+		t.Errorf("caret after one space at %v, want about %v", x, cw)
+	}
+	// And back: spaces to a tab, with an edit above so both lines go
+	// through the pool.
+	c.SetText("    x\n\tx")
+	r.Frame()
+	c.Replace(0, 0, "a\n")
+	r.Frame()
+	// "a\n    x\n\tx": line 1 starts at byte 2, line 2 at byte 8.
+	if x1, x4 := c.caretX(1, 6), c.caretX(2, 9); x1 < x4-0.5 || x1 > x4+0.5 {
+		t.Errorf("four spaces end at %v, the tab at %v", x1, x4)
+	}
+	if x := c.caretX(1, 3); x > 1.5*cw {
+		t.Errorf("caret after one space at %v, want about %v", x, cw)
+	}
+	if tabs := c.row(2).tabs; len(tabs) != 1 {
+		t.Errorf("tab line has tab map %+v", tabs)
+	}
+}
+
+// Tab on a whole line selected with its break (triple-click, a click on
+// the line number) indents it rather than replacing it (bughunt W2).
+func TestCodeEditorTabWholeLineWithBreak(t *testing.T) {
+	c, r, _ := newTestCode(t, "alpha\nbeta\ngamma")
+	a, b := c.lineBounds(6) // "beta\n"
+	c.Select(a, b)
+	press(r, window.KeyTab, 0)
+	if got, want := c.Text(), "alpha\n    beta\ngamma"; got != want {
+		t.Fatalf("Tab: %q, want %q", got, want)
+	}
+	press(r, window.KeyTab, window.ModShift)
+	if got, want := c.Text(), "alpha\nbeta\ngamma"; got != want {
+		t.Fatalf("Shift+Tab: %q, want %q", got, want)
+	}
+	// An empty line with its break: nothing to indent, nothing deleted.
+	c.SetText("a\n\nb")
+	c.Select(2, 3)
+	press(r, window.KeyTab, 0)
+	if got := c.Text(); got != "a\n\nb" {
+		t.Errorf("Tab on an empty line: %q", got)
+	}
+}
+
+// Right to left the vertical bar is at the left edge; the gutter starts
+// clear of it, so it covers no line number and a click on the first
+// digit selects the line (bughunt W3).
+func TestCodeEditorRTLBarClearOfGutter(t *testing.T) {
+	c := NewCodeEditor()
+	c.SetText(bigCode(50000))
+	r, _ := newTestRoot(t, 600, 400, c)
+	r.SetDirection(DirRTL)
+	r.Layout()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	strip := c.s.vbarStrip(gfx.Rect{W: c.rect.W, H: c.rect.H})
+	if strip.X != 0 {
+		t.Fatalf("bar strip at %v, want the left edge", strip)
+	}
+	cw, lh := c.cellW(), c.LineHeight()
+	digits := len(fmt.Sprint(c.buf.LineCount()))
+	first := c.gutterW() - 1 - cw - float64(digits)*cw // as Paint draws them
+	if first < strip.X+strip.W {
+		t.Errorf("line numbers start at %v, under the bar strip %v..%v", first, strip.X, strip.X+strip.W)
+	}
+	if c.textLeft() < c.gutterW() {
+		t.Errorf("text at %v starts inside the gutter (%v)", c.textLeft(), c.gutterW())
+	}
+	wr := c.WindowRect()
+	_, oy := c.origin()
+	move(r, wr.X+strip.X+strip.W/2, wr.Y+oy+1.5*lh) // the bar widens on hover
+	if c.s.hoverBar != 1 {
+		t.Fatalf("pointer on the strip does not hover the bar")
+	}
+	click(r, wr.X+first+0.5, wr.Y+oy+1.5*lh)
+	if s, e := c.Selection(); s != c.buf.LineStart(1) || e != c.buf.LineStart(2) {
+		t.Errorf("click on line 2's first digit selected %d..%d", s, e)
+	}
+	// Left to right nothing moves.
+	r.SetDirection(DirLTR)
+	r.Layout()
+	r.Frame()
+	if want := 1 + math.Ceil(float64(digits+2)*cw); c.gutterW() != want {
+		t.Errorf("LTR gutter %v, want %v", c.gutterW(), want)
 	}
 }

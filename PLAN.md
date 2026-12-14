@@ -135,6 +135,8 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   folders of an earlier source are dropped. Branch fix/fileop-bughunt.
 - sys/fileop review S3: a merge keeps only the written names (no FileInfo, no extra Lstat per item): ~70 B instead of
   ~315 B per item over main. Branch fix/fileop-bughunt.
+- sys/fileop review N3/N4: when dst is not listed in the folder, `ours` compares identity with every name written
+  there (NTFS dotless i); a default-run stand-in test covers non-ASCII case folding. Branch fix/fileop-fold-nits.
 - sys/fileop bug hunt L4: the counting and movability walks stop on cancel. Branch fix/fileop-bughunt.
 - sys/fileop bug hunt L5: doc says Copy and cross-device Move drop alternate data streams and the Mark of the Web /
   macOS quarantine. Branch fix/fileop-bughunt.

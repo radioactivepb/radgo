@@ -30,14 +30,19 @@
 // afterwards (see stub_darwin.go).
 //
 // Variadic arguments: on darwin/arm64 every variadic argument goes on the
-// stack (Frame.Stack), unlike the generic AAPCS64; on amd64 they go in
-// registers as usual (the trampoline sets AL to 8).
+// stack (Frame.Stack), unlike the generic AAPCS64 that linux/arm64 uses;
+// on amd64 and linux/arm64 they go in registers as usual (the amd64
+// trampoline sets AL to 8).
 //
 // Structs: on arm64 a homogeneous float aggregate of up to four doubles
 // (CGRect, CGPoint, CGSize) is passed in consecutive float registers and
 // returned in F. On amd64 a struct larger than 16 bytes is passed in
 // memory (its words as stack slots) and returned through a hidden pointer
-// passed as the first integer argument.
+// passed as the first integer argument. On linux/arm64 a struct larger
+// than 16 bytes (other than such an aggregate) is passed as a pointer to
+// a copy, an ordinary integer argument, and returned through the address
+// given to Frame.IndirectResult, which goes in x8; darwin/arm64 cannot
+// pass x8.
 //
 // # Panics
 //
@@ -56,15 +61,20 @@
 //
 // EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in
 // applications. The conditions it is built and tested under are listed
-// in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64
-// and linux/386, glibc 2.34 or later, the Go releases in
+// in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64,
+// linux/arm64 and linux/386, glibc 2.34 or later, the Go releases in
 // dynlink.Verified. It has been live-tested only on linux/amd64 with Mesa's
 // software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU
-// hardware.
-// Other Linux architectures have no backend yet (linux/arm64:
-// radlib-go#120).
+// hardware; linux/arm64 has run only under qemu-aarch64 user-mode
+// emulation, never on an arm64 machine. Other Linux architectures have
+// no backend.
 //
-// On Linux (amd64 and 386) the package has the darwin API plus
+// On linux/arm64 calls follow the generic AAPCS64 (not Apple's variant):
+// x0-x7 and d0-d7 as on darwin/arm64, every stack argument in its own
+// 8-byte slot, variadic arguments in registers, and Frame.IndirectResult
+// for x8.
+//
+// On Linux (amd64, arm64 and 386) the package has the darwin API plus
 // Frame.Errno, Int64 and Int64Result, which pass and read 64-bit
 // integers the same way on both, but it needs a dynamic loader, which a
 // static Go binary does not have: a program that calls C must also link
@@ -92,13 +102,17 @@
 // tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
 // darwin/amd64 under Rosetta, except the 32-bit arguments and results
 // (Float32, Int32, Uint32 and their results): those are live-tested on
-// linux/amd64 and linux/386 only; on darwin they are built and vetted,
-// and the darwin/arm64 stack packing is checked only at frame level.
-// The Linux backend (linux/amd64 and linux/386) is experimental and is
-// live-tested by sys/ffi/dynlink's tests: glibc's libc and libm on both;
-// on linux/amd64 also a hand-assembled register recorder, Vulkan on
+// linux/amd64 and linux/386, and on linux/arm64 under qemu; on darwin
+// they are built and vetted, and the darwin/arm64 stack packing is
+// checked only at frame level.
+// The Linux backend (linux/amd64, linux/arm64 and linux/386) is
+// experimental and is live-tested by sys/ffi/dynlink's tests: glibc's
+// libc and libm on all three; on linux/amd64 and linux/arm64 also a
+// hand-assembled register recorder; on linux/amd64 also Vulkan on
 // lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform,
 // pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and
-// real cgo. These need the libraries installed and skip without them.
+// real cgo. linux/arm64 runs under qemu-aarch64 user-mode emulation only
+// (glibc 2.39), with fake cgo and real cgo. These need the libraries
+// installed and skip without them.
 // On other systems the package is empty, so nothing runs there.
 package ffi

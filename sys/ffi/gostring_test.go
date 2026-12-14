@@ -1,4 +1,4 @@
-//go:build (linux && (amd64 || 386)) || darwin
+//go:build (linux && (amd64 || arm64 || 386)) || darwin
 
 package ffi
 

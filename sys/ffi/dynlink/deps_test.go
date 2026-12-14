@@ -27,10 +27,10 @@ func TestOnlyGPUImportersLinkDynlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shim is live on amd64 and 386; check both, so a package that
-	// imports it from an arch-specific file is caught too.
+	// The shim is live on amd64, arm64 and 386; check each, so a package
+	// that imports it from an arch-specific file is caught too.
 	n := 0
-	for _, arch := range []string{"amd64", "386"} {
+	for _, arch := range []string{"amd64", "arm64", "386"} {
 		cmd := exec.Command(gobin, "list", "-deps=false", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
 		cmd.Dir = root
 		cmd.Env = append(cmd.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOFLAGS=-mod=mod")

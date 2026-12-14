@@ -220,7 +220,14 @@ type polyline struct {
 // flatten converts the path to polylines after transforming it by m.
 // Curves are subdivided so no point strays more than tol from the curve.
 func (p *Path) flatten(m Affine, tol float64) []polyline {
-	var out []polyline
+	return p.flattenInto(nil, m, tol)
+}
+
+// flattenInto is flatten appending to out[:0], reusing the point slices
+// of out's polylines (up to its capacity) so repeated calls allocate only
+// when a path needs more than any before it.
+func (p *Path) flattenInto(out []polyline, m Affine, tol float64) []polyline {
+	out = out[:0]
 	var cur *polyline
 	add := func(pt Point) {
 		if !finite(pt) {
@@ -238,7 +245,12 @@ func (p *Path) flatten(m Affine, tol float64) []polyline {
 	for _, v := range p.verbs {
 		switch v {
 		case verbMove:
-			out = append(out, polyline{})
+			if len(out) < cap(out) {
+				out = out[:len(out)+1]
+				out[len(out)-1] = polyline{pts: out[len(out)-1].pts[:0]}
+			} else {
+				out = append(out, polyline{})
+			}
 			cur = &out[len(out)-1]
 			last = m.Apply(p.pts[i])
 			add(last)

@@ -811,8 +811,6 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 }
 
-// keyEvent reports a key and, for presses, the text it types after Caps
-// Lock and Compose (dead keys) are applied. code is an XKB keycode.
 // keyboardLeft is the focus loss of ww: keys still down are released, so
 // the app never sees a modifier or key stuck down, and it hears that the
 // window lost focus.
@@ -835,6 +833,8 @@ func (b *wlBackend) keyboardLost() {
 	b.compose.Reset()
 }
 
+// keyEvent reports a key and, for presses, the text it types after Caps
+// Lock and Compose (dead keys) are applied. code is an XKB keycode.
 func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	key := KeyUnknown
 	var base uint32

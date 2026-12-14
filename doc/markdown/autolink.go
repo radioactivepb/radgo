@@ -5,8 +5,9 @@ import (
 )
 
 // autolinkTree finds GFM extended autolinks (www., http://, https://,
-// ftp://, e-mail addresses, mailto: and xmpp:) in text outside links.
-func autolinkTree(doc *Node) {
+// ftp://, e-mail addresses, mailto: and xmpp:) in text outside links,
+// in document order while the node budget of bp allows.
+func autolinkTree(doc *Node, bp *blockParser) {
 	var texts []*Node
 	doc.Walk(func(n *Node, entering bool) bool {
 		if !entering {
@@ -21,7 +22,9 @@ func autolinkTree(doc *Node) {
 		return true
 	})
 	for _, t := range texts {
-		autolinkText(t)
+		if !autolinkText(t, bp) {
+			return
+		}
 	}
 }
 
@@ -95,7 +98,22 @@ func linkEnd(s string) int {
 	return end
 }
 
-func autolinkText(t *Node) {
+// autolinkText links the autolinks in t. It reports false if the node
+// budget ran out. It loops rather than recursing on the text after each
+// link, so a text of many links does not grow the stack.
+func autolinkText(t *Node, bp *blockParser) bool {
+	for t != nil {
+		var ok bool
+		if t, ok = autolinkFirst(t, bp); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// autolinkFirst links the first autolink in t and returns the Text after
+// it (nil if none); ok is false if the node budget ran out.
+func autolinkFirst(t *Node, bp *blockParser) (rest *Node, ok bool) {
 	s := t.Literal
 	for i := 0; i < len(s); i++ {
 		var linkLen int
@@ -104,7 +122,9 @@ func autolinkText(t *Node) {
 		c := s[i]
 		boundary := i == 0 || strings.IndexByte(" \t\n*_~(", s[i-1]) >= 0
 		switch {
-		case (c == 'w' || c == 'W') && boundary && strings.HasPrefix(strings.ToLower(s[i:]), "www."):
+		case (c == 'w' || c == 'W') && boundary && len(s)-i >= 4 && strings.EqualFold(s[i:i+4], "www."):
+			// EqualFold on four bytes: lowering the rest of s at every
+			// "w" made a text of many "www." links quadratic.
 			if validDomain(s[i:], true) == 0 {
 				continue
 			}
@@ -173,11 +193,14 @@ func autolinkText(t *Node) {
 		}
 		// Split the text node around the link.
 		before, link, after := s[:start], s[start:start+linkLen], s[start+linkLen:]
+		if !bp.take(2 + b2i(after != "")) {
+			return nil, false
+		}
 		ln := &Node{Kind: Link, Destination: dest, Start: t.Start + start, End: t.Start + start + linkLen, Line: t.Line}
 		ln.AppendChild(&Node{Kind: Text, Literal: link, Start: ln.Start, End: ln.End, Line: t.Line})
 		t.InsertAfter(ln)
-		rest := &Node{Kind: Text, Literal: after, Start: ln.End, End: t.End, Line: t.Line}
 		if after != "" {
+			rest = &Node{Kind: Text, Literal: after, Start: ln.End, End: t.End, Line: t.Line}
 			ln.InsertAfter(rest)
 		}
 		t.Literal = before
@@ -185,11 +208,9 @@ func autolinkText(t *Node) {
 		if before == "" {
 			t.Unlink()
 		}
-		if after != "" {
-			autolinkText(rest)
-		}
-		return
+		return rest, true
 	}
+	return nil, true
 }
 
 func validEmailDomain(s string) int {

@@ -534,7 +534,7 @@ func TestSharedBus(t *testing.T) {
 
 func TestUnavailable(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "none"))
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	if _, err := New(ctx, "x", nil); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)

@@ -80,7 +80,7 @@ func testPion(t *testing.T, weControl bool) {
 			}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(15*time.Second, 60*time.Second))
 	defer cancel()
 	conn, err := a.Connect(ctx, weControl)
 	if err != nil {

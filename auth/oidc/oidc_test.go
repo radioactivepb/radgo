@@ -385,16 +385,22 @@ func TestVerifyRejectsOutOfRangeDates(t *testing.T) {
 }
 
 // TestVerifyCancelStopsKeyFetch is issue #200: Verify passes its ctx to
-// the JWKS fetch, so cancelling it ends a fetch the provider never
-// answers.
+// the key function, so cancelling it returns at once while the provider
+// never answers. (Since #207 the fetch itself runs on, detached, until
+// its own timeout.)
 func TestVerifyCancelStopsKeyFetch(t *testing.T) {
 	entered := make(chan struct{})
+	stop := make(chan struct{})
 	var once sync.Once
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		once.Do(func() { close(entered) })
-		<-r.Context().Done() // never answers
+		select { // never answers
+		case <-r.Context().Done():
+		case <-stop:
+		}
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(stop) }) // runs first, so Close does not wait for the fetch
 	issuer := "https://op.example"
 	key := newKey("k1")
 	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
@@ -440,5 +446,365 @@ func TestVerifyNoKidCapsCandidateKeys(t *testing.T) {
 	_, err := verifier(s).Verify(ctx, f.token(t, last, nil))
 	if !errors.Is(err, jose.ErrTooLarge) || !strings.Contains(err.Error(), "no \"kid\"") {
 		t.Fatalf("%d keys, no kid: err = %v, want jose.ErrTooLarge", jose.DefaultMaxCandidateKeys+1, err)
+	}
+}
+
+// slowJWKS is a JWKS endpoint whose requests block until release is
+// closed (or the request's ctx is done), so tests can hold a fetch in
+// flight.
+type slowJWKS struct {
+	*httptest.Server
+	keys    atomic.Pointer[jose.KeySet]
+	hits    atomic.Int32
+	entered chan struct{} // gets a value as each request starts
+	release chan struct{}
+	block   atomic.Bool
+	// releaseOnce closes release; safe to call more than once.
+	releaseOnce func()
+}
+
+func newSlowJWKS(t *testing.T, keys *jose.KeySet) *slowJWKS {
+	s := &slowJWKS{entered: make(chan struct{}, 64), release: make(chan struct{})}
+	s.keys.Store(keys)
+	s.block.Store(true)
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.hits.Add(1)
+		s.entered <- struct{}{}
+		if s.block.Load() {
+			select {
+			case <-s.release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.Header().Set("Cache-Control", "max-age=3600")
+		json.NewEncoder(w).Encode(s.keys.Load())
+	}))
+	var once sync.Once
+	s.releaseOnce = func() { once.Do(func() { close(s.release) }) }
+	t.Cleanup(func() {
+		s.releaseOnce()
+		s.Close()
+	})
+	return s
+}
+
+// waitForJoined waits until n callers have joined rk's in-flight fetch.
+func waitForJoined(t *testing.T, rk *RemoteKeySet, n int) {
+	t.Helper()
+	for {
+		rk.mu.Lock()
+		got := 0
+		if rk.fetching != nil {
+			got = rk.fetching.joined
+		}
+		rk.mu.Unlock()
+		if got >= n {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// waitForFetchDone waits until rk has no fetch in flight.
+func waitForFetchDone(t *testing.T, rk *RemoteKeySet) {
+	t.Helper()
+	for {
+		rk.mu.Lock()
+		busy := rk.fetching != nil
+		rk.mu.Unlock()
+		if !busy {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestKeySetWaitHonoursContext is issue #207: a Verify whose ctx is done
+// stops waiting for a JWKS fetch instead of blocking until it ends.
+func TestKeySetWaitHonoursContext(t *testing.T) {
+	issuer := "https://op.example"
+	key := newKey("k1")
+	srv := newSlowJWKS(t, &jose.KeySet{Keys: []*jose.Key{key.Public()}})
+	rk := NewRemoteKeySet(srv.URL, srv.Client())
+	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
+	tok := f.token(t, key, nil)
+	v := &Verifier{Issuer: issuer, ClientID: "client", Algorithms: []string{jose.ES256}, Keys: rk}
+
+	// The first caller has no deadline and its fetch hangs.
+	first := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(context.Background(), tok)
+		first <- err
+	}()
+	<-srv.entered
+
+	ctx, cancel := context.WithCancel(context.Background())
+	second := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(ctx, tok)
+		second <- err
+	}()
+	waitForJoined(t, rk, 2)
+	cancel()
+	if err := <-second; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting Verify = %v, want an error wrapping context.Canceled", err)
+	}
+	select {
+	case err := <-first:
+		t.Fatalf("first Verify returned (%v) before its fetch was released", err)
+	default:
+	}
+	srv.releaseOnce()
+	if err := <-first; err != nil {
+		t.Fatalf("first Verify: %v", err)
+	}
+	if n := srv.hits.Load(); n != 1 {
+		t.Fatalf("%d JWKS requests, want 1", n)
+	}
+	// A caller whose ctx is already done still gets cached keys.
+	if _, err := rk.KeySet(ctx); err != nil {
+		t.Fatalf("cached KeySet with a done ctx: %v", err)
+	}
+}
+
+// TestExpiredCacheRefreshesDetached is issue #207 after review: with an
+// expired cache, KeySet returns the old keys at once, even to a caller
+// whose ctx is already done, and the refresh it starts runs detached
+// and caches the provider's new keys. A token with the new kid waits for
+// that refresh.
+func TestExpiredCacheRefreshesDetached(t *testing.T) {
+	issuer := "https://op.example"
+	oldKey, newK := newKey("old"), newKey("new")
+	srv := newSlowJWKS(t, &jose.KeySet{Keys: []*jose.Key{oldKey.Public()}})
+	srv.block.Store(false)
+	rk := NewRemoteKeySet(srv.URL, srv.Client())
+	rk.MinRefresh = time.Hour
+	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
+	v := &Verifier{Issuer: issuer, ClientID: "client", Algorithms: []string{jose.ES256}, Keys: rk}
+	if _, err := v.Verify(context.Background(), f.token(t, oldKey, nil)); err != nil {
+		t.Fatal(err)
+	}
+	<-srv.entered
+
+	// The cache goes stale and the provider rotates its key.
+	rk.mu.Lock()
+	rk.expires = time.Now().Add(-time.Second)
+	rk.mu.Unlock()
+	srv.keys.Store(&jose.KeySet{Keys: []*jose.Key{newK.Public()}})
+	srv.block.Store(true)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	set, err := rk.KeySet(ctx)
+	if err != nil || set == nil || len(set.LookupKeyID("old")) != 1 {
+		t.Fatalf("KeySet on an expired cache with a done ctx = %v, %v; want the old keys", set, err)
+	}
+	<-srv.entered // the refresh started regardless
+
+	verified := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(context.Background(), f.token(t, newK, nil))
+		verified <- err
+	}()
+	waitForJoined(t, rk, 1)
+	srv.releaseOnce()
+	if err := <-verified; err != nil {
+		t.Fatalf("Verify with the rotated key: %v", err)
+	}
+	if h := srv.hits.Load(); h != 2 {
+		t.Fatalf("%d JWKS requests, want 2", h)
+	}
+}
+
+// TestWaiterGetsResultOfCancelledCallersFetch is issue #207 after
+// review: the caller that started a fetch giving up does not end the
+// fetch; the other callers get its result and no second request is made.
+func TestWaiterGetsResultOfCancelledCallersFetch(t *testing.T) {
+	key := newKey("k1")
+	srv := newSlowJWKS(t, &jose.KeySet{Keys: []*jose.Key{key.Public()}})
+	rk := NewRemoteKeySet(srv.URL, srv.Client())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	leader := make(chan error, 1)
+	go func() {
+		_, err := rk.KeySet(ctx)
+		leader <- err
+	}()
+	<-srv.entered
+	type result struct {
+		set *jose.KeySet
+		err error
+	}
+	waiter := make(chan result, 1)
+	go func() {
+		set, err := rk.KeySet(context.Background())
+		waiter <- result{set, err}
+	}()
+	waitForJoined(t, rk, 2)
+	cancel()
+	if err := <-leader; !errors.Is(err, context.Canceled) {
+		t.Fatalf("leader = %v, want an error wrapping context.Canceled", err)
+	}
+	srv.releaseOnce()
+	r := <-waiter
+	if r.err != nil || r.set == nil || len(r.set.LookupKeyID("k1")) != 1 {
+		t.Fatalf("waiter = %v, %v; want the keys", r.set, r.err)
+	}
+	if n := srv.hits.Load(); n != 1 {
+		t.Fatalf("%d JWKS requests, want 1", n)
+	}
+}
+
+// TestForgedKidDisconnectingCallersBackoff is the blocker from the #207
+// review: callers that send a token with an unknown kid and disconnect
+// at once must not get around MinRefresh. All of them share one fetch,
+// and once it ends the back-off holds.
+func TestForgedKidDisconnectingCallersBackoff(t *testing.T) {
+	issuer := "https://op.example"
+	good := newKey("k1")
+	srv := newSlowJWKS(t, &jose.KeySet{Keys: []*jose.Key{good.Public()}})
+	srv.block.Store(false)
+	rk := NewRemoteKeySet(srv.URL, srv.Client())
+	v := &Verifier{Issuer: issuer, ClientID: "client", Algorithms: []string{jose.ES256}, Keys: rk}
+	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
+	if _, err := v.Verify(context.Background(), f.token(t, good, nil)); err != nil {
+		t.Fatal(err)
+	}
+	<-srv.entered
+	rk.mu.Lock()
+	rk.fetched = time.Now().Add(-2 * time.Minute) // past MinRefresh; cache still fresh
+	rk.mu.Unlock()
+	srv.block.Store(true)
+	forged := f.token(t, newKey("attacker"), nil)
+
+	const n = 20
+	disconnect := func(i int, inFlight bool) {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			_, err := v.Verify(ctx, forged)
+			done <- err
+		}()
+		for inFlight {
+			// Wait until this caller has joined the hanging refetch,
+			// failing at once if it started a request of its own.
+			if h := srv.hits.Load(); h > 2 {
+				t.Fatalf("forged token %d started JWKS request %d while a refetch was in flight", i, h)
+			}
+			rk.mu.Lock()
+			joined := rk.fetching != nil && rk.fetching.joined > i
+			rk.mu.Unlock()
+			if joined {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+		if err := <-done; err == nil {
+			t.Fatal("forged token verified")
+		}
+	}
+	// While the refetch hangs, every forged token joins it.
+	for i := 0; i < n; i++ {
+		disconnect(i, true)
+	}
+	srv.releaseOnce()
+	waitForFetchDone(t, rk)
+	// After it, MinRefresh holds.
+	for i := 0; i < n; i++ {
+		disconnect(i, false)
+	}
+	if h := srv.hits.Load(); h != 2 {
+		t.Fatalf("%d JWKS requests for %d forged tokens from disconnecting callers, want 2 (the first fetch and one refetch)", h, 2*n)
+	}
+}
+
+// TestHungProviderServesStaleKeys is the should-fix from the #207
+// review: with an expired cache and a provider that never answers,
+// callers with a deadline get the old keys at once instead of failing,
+// only one request is made, and the fetch ends at Client.Timeout and
+// keeps the old keys for another MinRefresh.
+func TestHungProviderServesStaleKeys(t *testing.T) {
+	issuer := "https://op.example"
+	good := newKey("k1")
+	srv := newSlowJWKS(t, &jose.KeySet{Keys: []*jose.Key{good.Public()}})
+	srv.block.Store(false)
+	client := srv.Client()
+	rk := NewRemoteKeySet(srv.URL, client)
+	v := &Verifier{Issuer: issuer, ClientID: "client", Algorithms: []string{jose.ES256}, Keys: rk}
+	f := &fakeOP{Server: &httptest.Server{URL: issuer}}
+	tok := f.token(t, good, nil)
+	if _, err := v.Verify(context.Background(), tok); err != nil {
+		t.Fatal(err)
+	}
+	<-srv.entered
+	rk.mu.Lock()
+	rk.expires = time.Now().Add(-time.Second)
+	rk.fetched = time.Now().Add(-2 * time.Hour)
+	// Bound the hanging fetch so the test sees it end.
+	rk.Client = &http.Client{Transport: client.Transport, Timeout: 3 * time.Second}
+	rk.mu.Unlock()
+	srv.block.Store(true) // never released: the request hangs
+
+	for i := 0; i < 5; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		_, err := v.Verify(ctx, tok)
+		cancel()
+		if err != nil {
+			t.Fatalf("Verify %d with a hung provider and stale keys: %v", i, err)
+		}
+	}
+	waitForFetchDone(t, rk)
+	rk.mu.Lock()
+	fresh := time.Now().Before(rk.expires)
+	rk.mu.Unlock()
+	if !fresh {
+		t.Fatal("a timed-out fetch did not keep the old keys for MinRefresh")
+	}
+	if _, err := v.Verify(context.Background(), tok); err != nil {
+		t.Fatal(err)
+	}
+	if h := srv.hits.Load(); h != 2 {
+		t.Fatalf("%d JWKS requests, want 2", h)
+	}
+}
+
+// TestFetchPanicIsError: the fetch runs in its own goroutine, so a panic
+// in it (here from the client's transport) becomes a fetch error instead
+// of crashing the program.
+func TestFetchPanicIsError(t *testing.T) {
+	rk := NewRemoteKeySet("https://op.example/jwks", &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		panic("transport bug")
+	})})
+	if _, err := rk.KeySet(context.Background()); err == nil || !strings.Contains(err.Error(), "panicked") {
+		t.Fatalf("KeySet = %v, want a fetch-panicked error", err)
+	}
+}
+
+// TestConcurrentKeySetSharesFetch: callers that need keys at the same
+// time share one request.
+func TestConcurrentKeySetSharesFetch(t *testing.T) {
+	key := newKey("k1")
+	srv := newSlowJWKS(t, &jose.KeySet{Keys: []*jose.Key{key.Public()}})
+	rk := NewRemoteKeySet(srv.URL, srv.Client())
+	const n = 8
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			_, err := rk.KeySet(context.Background())
+			errs <- err
+		}()
+	}
+	waitForJoined(t, rk, n)
+	srv.releaseOnce()
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h := srv.hits.Load(); h != 1 {
+		t.Fatalf("%d JWKS requests, want 1", h)
 	}
 }

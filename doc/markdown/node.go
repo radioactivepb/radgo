@@ -127,6 +127,7 @@ type Node struct {
 	fenceOffset     int
 	htmlBlockType   int
 	cellText        string
+	literal         bool // a Paragraph cut at the node budget: its content is one plain Text
 }
 
 // span maps content bytes [at, at+len) to source offset src.

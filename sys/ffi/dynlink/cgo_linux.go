@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || 386) && cgo
+//go:build linux && (amd64 || arm64 || 386) && cgo
 
 package dynlink
 

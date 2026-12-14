@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || (386 && dynlink386))
+//go:build linux && (amd64 || arm64 || (386 && dynlink386))
 
 package dynlink_test
 
@@ -177,7 +177,7 @@ func TestStructByPointer(t *testing.T) {
 
 // A struct result: div_t div(int, int). On 386 every struct comes back
 // through a hidden pointer passed first, which the callee pops; on amd64
-// an 8-byte struct comes back in RAX.
+// and arm64 an 8-byte struct comes back in RAX or x0.
 func TestStructResult(t *testing.T) {
 	div := libc(t).MustSym("div")
 	var f ffi.Frame
@@ -189,7 +189,7 @@ func TestStructResult(t *testing.T) {
 	if err := f.Call(div); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOARCH == "amd64" {
+	if runtime.GOARCH != "386" {
 		res[0], res[1] = int32(f.R0), int32(f.R0>>32)
 	}
 	if res != [2]int32{-3, -2} {

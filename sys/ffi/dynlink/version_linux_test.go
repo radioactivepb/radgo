@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || (386 && dynlink386)) && !ffi_unverified_go
+//go:build linux && (amd64 || arm64 || (386 && dynlink386)) && !ffi_unverified_go
 
 package dynlink_test
 

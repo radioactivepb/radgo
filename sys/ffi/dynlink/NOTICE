@@ -1,5 +1,5 @@
-fakecgo_linux_amd64.s, fakecgo_linux_386.s and fakecgo_linux.go are Go
-assembly and Go translations of parts of the Go runtime's runtime/cgo package (Go 1.24.7,
+fakecgo_linux_amd64.s, fakecgo_linux_arm64.s, fakecgo_linux_386.s and
+fakecgo_linux.go are Go assembly and Go translations of parts of the Go runtime's runtime/cgo package (Go 1.24.7,
 https://go.dev/src/runtime/cgo/), which is under the BSD-style license
 below. No code was copied or adapted from github.com/ebitengine/purego;
 any fix ported from purego later gets its own Apache-2.0 attribution here
@@ -22,6 +22,10 @@ Adapted:
   and _cgo_sys_thread_start in gcc_linux.c, threadentry in gcc_linux.c and
   crosscall1 in gcc_386.S, plus the gcc_libinit.c, gcc_stack_unix.c and
   gcc_setenv.c parts named above.
+- fakecgo_linux_arm64.s: the same functions for linux/arm64, from
+  x_cgo_init, _cgo_sys_thread_start and threadentry in gcc_linux_arm64.c
+  and crosscall1 in gcc_arm64.S, plus the gcc_libinit.c, gcc_stack_unix.c
+  and gcc_setenv.c parts named above.
 
 Copyright 2009 The Go Authors.
 

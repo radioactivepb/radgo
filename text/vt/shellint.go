@@ -121,8 +121,9 @@ func (s *Screen) oscPrompt(data []byte) {
 		e := CommandEvent{Done: true}
 		if len(data) > 2 && data[1] == ';' {
 			st, _, _ := strings.Cut(string(data[2:]), ";")
-			if n, err := strconv.Atoi(st); err == nil {
-				e.Exit, e.HasExit = n, true
+			// 32 bits: what PromptMark keeps, and all a 386 int holds.
+			if n, err := strconv.ParseInt(st, 10, 32); err == nil {
+				e.Exit, e.HasExit = int(n), true
 			}
 		}
 		if in := last(); in != nil {
@@ -269,6 +270,9 @@ func (s *Screen) LastOutput() (a, b Pos, ok bool) {
 	first := s.FirstLine()
 	if s.outputState == 2 {
 		a, b = s.output[0], s.output[1]
+		if a == b {
+			return Pos{}, Pos{}, false // C and D in the same place: no output
+		}
 		// D comes where the cursor is after the output: at the start of
 		// the line after it, usually. That line isn't part of it.
 		if b.Col == 0 && b.Line > a.Line {

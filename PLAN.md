@@ -16,6 +16,12 @@ renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0
 needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
 needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
+## 2.0 (milestone v2.0.0, branch v2)
+
+Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the API decisions per package):
+
+- auth/sasl (PR #217, branch v2-217-sasl, Experimental): SASL client mechanisms from gurl, moved from net/sasl to auth/ and reworked to a `Client` interface (`Start`, `Next`) over raw bytes; `NewClient(mech, Credentials)`, `Choose(offered, Credentials)`; OAUTHBEARER now escapes ',' and '=' in the user name (RFC 5801).
+
 ## v1.2.0 (milestone v1.2.0)
 
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`

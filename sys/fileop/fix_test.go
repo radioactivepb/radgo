@@ -1,6 +1,7 @@
 package fileop
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -101,11 +102,11 @@ func TestMeasureFindsDestinationByIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := measure(filepath.Join(d, "x/a"), dest); !errors.Is(err, ErrIntoItself) {
+	if _, _, err := measure(context.Background(), filepath.Join(d, "x/a"), dest); !errors.Is(err, ErrIntoItself) {
 		t.Fatalf("err=%v", err)
 	}
 	other, _ := os.Stat(d)
-	if _, _, err := measure(filepath.Join(d, "x/a"), other); err != nil {
+	if _, _, err := measure(context.Background(), filepath.Join(d, "x/a"), other); err != nil {
 		t.Fatalf("unrelated destination: %v", err)
 	}
 }

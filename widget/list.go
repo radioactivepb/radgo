@@ -77,6 +77,7 @@ type List struct {
 	moveHook     func(rows []int, to int)  // the wrapper reorders its data
 	movedHook    func(rows []int, to int)  // runs after the selection follows the move
 	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
+	leftPickOnly bool                      // only a left press picks (the wrapper runs a row on select)
 
 	selected  map[int]bool
 	cursor    int
@@ -475,7 +476,9 @@ func (l *List) Event(e Event) bool {
 			// A press on a row of a multiple selection may start a drag
 			// of all of them, so it picks only on release.
 			deferPick := l.Reorderable && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
-			if (e.Button == window.ButtonLeft || !l.selected[i]) && !deferPick {
+			// Another button picks an unselected row, for its context
+			// menu, unless picking a row runs it.
+			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 			}
 			if e.Clicks == 2 && e.Button == window.ButtonLeft {

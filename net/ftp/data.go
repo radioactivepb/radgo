@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -171,7 +173,7 @@ func (c *Conn) active() (net.Listener, error) {
 	if !ok {
 		return nil, errors.New("ftp: active mode needs a TCP control connection")
 	}
-	addr := net.JoinHostPort(local.IP.String(), "0")
+	addr := net.JoinHostPort(local.IP.String()+zoneSuffix(local.Zone), "0")
 	if a := c.opt.ActiveAddr; a != "" {
 		if _, _, err := net.SplitHostPort(a); err == nil {
 			addr = a
@@ -425,13 +427,24 @@ type reader struct {
 	data net.Conn
 	ctrl net.Conn
 	stop func() bool
+
+	once sync.Once // finish runs once, whichever of Read and Close gets there first
+	ferr error     // finish's result, set inside once
+
+	mu   sync.Mutex // guards done and err
 	done bool
 	err  error // returned by Read once done
 }
 
+func (r *reader) finished() (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.done, r.err
+}
+
 func (r *reader) Read(p []byte) (int, error) {
-	if r.done {
-		return 0, r.err
+	if done, err := r.finished(); done {
+		return 0, err
 	}
 	n, err := r.data.Read(p)
 	if err == nil {
@@ -452,21 +465,38 @@ func (r *reader) Read(p []byte) (int, error) {
 		err = fmt.Errorf("ftp: RETR: %w", err)
 		r.finish(false)
 	}
-	r.done, r.err = true, err
+	r.mu.Lock()
+	if r.done { // Close ended the transfer meanwhile
+		err = r.err
+	} else {
+		r.done, r.err = true, err
+	}
+	r.mu.Unlock()
 	return n, err
 }
 
 // Close ends the transfer. Closing before io.EOF abandons it: the data
 // connection is closed and the server's answer read and discarded.
+//
+// Close may be called from another goroutine to abort a Read in progress;
+// that Read then returns an error.
 func (r *reader) Close() error {
+	r.mu.Lock()
 	if r.done {
-		if errors.Is(r.err, ErrClosed) {
+		err := r.err
+		r.mu.Unlock()
+		if errors.Is(err, ErrClosed) {
 			return ErrClosed
 		}
 		return nil
 	}
+	r.mu.Unlock()
 	err := r.finish(false)
-	r.done, r.err = true, ErrClosed
+	r.mu.Lock()
+	if !r.done {
+		r.done, r.err = true, ErrClosed
+	}
+	r.mu.Unlock()
 	return err
 }
 
@@ -474,6 +504,11 @@ func (r *reader) Close() error {
 // says the data reached EOF, so the reply must be 2xx.
 func (r *reader) finish(complete bool) error {
 	r.data.Close()
+	r.once.Do(func() { r.ferr = r.doFinish(complete) })
+	return r.ferr
+}
+
+func (r *reader) doFinish(complete bool) error {
 	c := r.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -606,7 +641,7 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 		stop := watch(ctx, data)
 		var src io.Reader = data
 		if c.maxList >= 0 {
-			src = io.LimitReader(data, c.maxList+1)
+			src = io.LimitReader(data, min(c.maxList, math.MaxInt64-1)+1)
 		}
 		b, rerr := io.ReadAll(src)
 		stop()
@@ -632,4 +667,12 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 		return nil
 	})
 	return lines, err
+}
+
+// zoneSuffix is "%zone" for a non-empty IPv6 zone (link-local addresses).
+func zoneSuffix(z string) string {
+	if z == "" {
+		return ""
+	}
+	return "%" + z
 }

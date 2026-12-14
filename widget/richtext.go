@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image"
 	"math"
 	"strings"
 	"unicode"
@@ -38,6 +39,74 @@ type Span struct {
 	// colour and underlined, with a hand cursor, and passed to
 	// RichText.OnLink when clicked.
 	Link any
+	// Image, if not nil, makes the span an inline picture that flows
+	// with the text (see InlineImage); Text is then the picture's
+	// alternative text. While Image.Image is nil the span shows Text
+	// instead, in the muted colour unless Color or Link says otherwise.
+	Image *InlineImage
+}
+
+// InlineImage is a picture inside a paragraph (Span.Image). It is laid
+// out as one character: it sits on the baseline, the line grows to
+// hold it, lines may break before and after it, and it is selected,
+// hit and passed over by the caret as a whole. In RichText.Text it is
+// U+FFFC (text.ObjectReplacement); copying a selection gives the
+// span's Text, its alternative text, in its place, and screen readers
+// read that text as the picture's name (an empty Text marks a
+// decorative picture, which they skip). A linked picture follows its
+// span's Link like linked text.
+//
+// RichText reads an InlineImage when it lays out; to change one, set a
+// new value with SetSpans.
+type InlineImage struct {
+	// Image is the picture. Nil shows the span's Text in its place, as
+	// while a picture loads; DocView fills it in from Src.
+	Image image.Image
+	// Src is where the picture comes from, such as a Markdown image's
+	// destination: DocView passes it to LoadImage and LoadImageAsync.
+	// RichText does not read it.
+	Src any
+	// Width and Height are the size the picture is shown at, in logical
+	// pixels. Zero for both means the picture's own size, one image
+	// pixel to a logical pixel; zero for one keeps the picture's aspect
+	// ratio. A picture wider than the paragraph is scaled down to its
+	// width, keeping the aspect ratio.
+	Width, Height float64
+	// Descent is how far the picture reaches below the baseline, in
+	// logical pixels (text.Inline.Descent). Zero sets its bottom on the
+	// baseline, as browsers set images.
+	Descent float64
+}
+
+// shown reports whether the span is laid out as a picture.
+func (s *Span) shown() bool { return s.Image != nil && s.Image.Image != nil }
+
+// imageSize returns the size picture im is shown at in a paragraph
+// maxW wide (0 for no limit).
+func imageSize(im *InlineImage, maxW float64) (w, h float64) {
+	b := im.Image.Bounds()
+	nw, nh := float64(b.Dx()), float64(b.Dy())
+	ok := func(v float64) bool { return v > 0 && !math.IsInf(v, 1) }
+	switch {
+	case ok(im.Width) && ok(im.Height):
+		w, h = im.Width, im.Height
+	case ok(im.Width):
+		w = im.Width
+		if nw > 0 {
+			h = w * nh / nw
+		}
+	case ok(im.Height):
+		h = im.Height
+		if nh > 0 {
+			w = h * nw / nh
+		}
+	default:
+		w, h = nw, nh
+	}
+	if maxW > 0 && w > maxW {
+		h, w = h*maxW/w, maxW
+	}
+	return w, h
 }
 
 // Plain, B, I and Code return spans in the regular, bold, italic and
@@ -78,6 +147,7 @@ type RichText struct {
 	HeadingLevel int
 
 	spans  []Span
+	pics   []*gfx.Surface // the shown pictures, by span, converted when first drawn
 	lay    *text.RichLayout
 	layW   float64
 	hover  int // span under the pointer, or -1
@@ -98,18 +168,49 @@ func (t *RichText) Spans() []Span { return t.spans }
 // SetSpans replaces the content and clears the selection.
 func (t *RichText) SetSpans(spans ...Span) {
 	t.spans = spans
-	t.lay = nil
+	t.lay, t.pics = nil, nil
 	t.anchor, t.caret, t.hover = 0, 0, -1
 	t.Relayout()
 }
 
-// Text returns the plain text of all spans.
+// Text returns the plain text of all spans, the text that Selection
+// and Select count in. A span showing a picture (Span.Image) counts as
+// U+FFFC, text.ObjectReplacement; one whose picture is not there yet
+// counts as its Text.
 func (t *RichText) Text() string {
 	var b strings.Builder
-	for _, s := range t.spans {
-		b.WriteString(s.Text)
+	for i := range t.spans {
+		if s := &t.spans[i]; s.shown() {
+			b.WriteString(text.ObjectReplacement)
+		} else {
+			b.WriteString(s.Text)
+		}
 	}
 	return b.String()
+}
+
+// altText returns bytes [a, b) of Text with each picture replaced by
+// its alternative text: what is copied and read aloud.
+func (t *RichText) altText(a, b int) string {
+	var out strings.Builder
+	pos := 0
+	for i := range t.spans {
+		s := &t.spans[i]
+		st := s.Text
+		if s.shown() {
+			st = text.ObjectReplacement
+		}
+		lo, hi := max(a, pos), min(b, pos+len(st))
+		if lo < hi {
+			if s.shown() {
+				out.WriteString(s.Text) // the whole picture is one character
+			} else {
+				out.WriteString(st[lo-pos : hi-pos])
+			}
+		}
+		pos += len(st)
+	}
+	return out.String()
 }
 
 // Selection returns the selected byte range of Text; start == end when
@@ -125,10 +226,11 @@ func (t *RichText) Select(start, end int) {
 	t.Invalidate()
 }
 
-// SelectedText returns the selected text.
+// SelectedText returns the selected text, with the alternative text
+// of each selected picture in its place.
 func (t *RichText) SelectedText() string {
 	a, b := t.Selection()
-	return t.Text()[a:b]
+	return t.altText(a, b)
 }
 
 func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }
@@ -159,12 +261,16 @@ func (t *RichText) layoutFor(w float64) *text.RichLayout {
 			switch {
 			case s.Link != nil:
 				st.Color = th.Accent
-			case s.Muted:
+			case s.Muted || s.Image != nil:
 				st.Color = th.TextMuted
 			}
 		}
 		if s.Link != nil {
 			st.Underline = true
+		}
+		if s.shown() {
+			iw, ih := imageSize(s.Image, w)
+			st.Inline = &text.Inline{Width: iw, Height: ih, Descent: s.Image.Descent}
 		}
 		ts[i] = text.Span{Text: s.Text, Style: st}
 	}
@@ -232,6 +338,38 @@ func (t *RichText) Paint(p *Painter) {
 		color = th.TextDisabled
 	}
 	p.Text.DrawRich(p.Canvas, l, 0, 0, color)
+	t.paintPictures(p, l)
+}
+
+// paintPictures draws the shown pictures in their boxes, tinted with
+// the selection colour where selected.
+func (t *RichText) paintPictures(p *Painter, l *text.RichLayout) {
+	a, b := t.Selection()
+	for k := range t.spans {
+		s := &t.spans[k]
+		if !s.shown() {
+			continue
+		}
+		box, ok := l.InlineRect(k)
+		if !ok || box.Empty() {
+			continue
+		}
+		if len(t.pics) != len(t.spans) {
+			t.pics = make([]*gfx.Surface, len(t.spans))
+		}
+		if t.pics[k] == nil {
+			if sf, ok := s.Image.Image.(*gfx.Surface); ok {
+				t.pics[k] = sf
+			} else {
+				t.pics[k] = gfx.FromImage(s.Image.Image)
+			}
+		}
+		p.Canvas.DrawImage(t.pics[k], box)
+		if i := l.SpanStart(k); a <= i && i < b {
+			sel := p.Theme.Selection
+			p.Fill(box, gfx.RGBA(sel.R, sel.G, sel.B, 128))
+		}
+	}
 }
 
 // Cursor is a hand over links and the text cursor over selectable text.
@@ -368,10 +506,13 @@ func (t *RichText) Event(e Event) bool {
 }
 
 // Access describes the paragraph as a label holding its text, with its
-// links as link nodes.
+// links as link nodes and its pictures as image nodes named by their
+// alternative text (pictures with none are decorative and left out;
+// a linked picture is a link node). In the label's text each picture
+// reads as its alternative text.
 func (t *RichText) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleLabel
-	c.Node.Name = t.Text()
+	c.Node.Name = joinSpans(t.spans)
 	if t.HeadingLevel > 0 {
 		c.Node.Role, c.Node.Level = a11y.RoleHeading, t.HeadingLevel
 	}
@@ -380,6 +521,11 @@ func (t *RichText) Access(c *AccessContext) {
 	}
 	for k, s := range t.spans {
 		if s.Link == nil {
+			if box, ok := t.lay.InlineRect(k); ok && s.shown() && strings.TrimSpace(s.Text) != "" {
+				n := c.Virtual(k, box)
+				n.Role = a11y.RoleImage
+				n.Name = s.Text
+			}
 			continue
 		}
 		// The link's box: the union of its runs.
@@ -399,6 +545,9 @@ func (t *RichText) Access(c *AccessContext) {
 		n := c.Virtual(k, box)
 		n.Role = a11y.RoleLink
 		n.Name = s.Text
+		if s.shown() && strings.TrimSpace(s.Text) == "" {
+			n.Name = linkName(s.Link)
+		}
 		n.Actions = []a11y.Action{a11y.Click}
 	}
 }

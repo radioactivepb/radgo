@@ -4,44 +4,14 @@ package wayland
 
 import (
 	"fmt"
-	"io"
-	"net"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 )
 
-func touchPair(t *testing.T) (*Conn, *net.UnixConn) {
-	t.Helper()
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := fileConn(t, fds[0])
-	server := fileConn(t, fds[1])
-	d := NewConn(client)
-	t.Cleanup(func() { d.Conn().Close(); server.Close() })
-	return d.Conn(), server
-}
-
-func readReq(t *testing.T, server *net.UnixConn) (id uint32, op uint16, body []byte) {
-	t.Helper()
-	server.SetReadDeadline(time.Now().Add(5 * time.Second))
-	h := make([]byte, headerSize)
-	if _, err := io.ReadFull(server, h); err != nil {
-		t.Fatal(err)
-	}
-	id, w := order.Uint32(h), order.Uint32(h[4:])
-	body = make([]byte, int(w>>16)-headerSize)
-	if _, err := io.ReadFull(server, body); err != nil {
-		t.Fatal(err)
-	}
-	return id, uint16(w), body
-}
+// The socket helpers pipeConn and readRequest are in extproxy_test.go.
 
 func TestTouch(t *testing.T) {
-	c, server := touchPair(t)
+	c, server := pipeConn(t)
 	seat := &Seat{}
 	c.Register(&seat.Proxy, seat)
 	seat.ver = 9
@@ -58,7 +28,7 @@ func TestTouch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, op, body := readReq(t, server); id != seat.ID() || op != 2 || len(body) != 4 || order.Uint32(body) != touch.ID() {
+	if id, op, body := readRequest(t, server); id != seat.ID() || op != 2 || len(body) != 4 || order.Uint32(body) != touch.ID() {
 		t.Fatalf("get_touch = id %d op %d body %v", id, op, body)
 	}
 	if touch.Version() != 9 {
@@ -119,25 +89,53 @@ func TestTouch(t *testing.T) {
 	}
 
 	// A short event is a decoding error, not a call with zero values.
-	server.Write(msg(touch.ID(), 1, order.AppendUint32(nil, 13)))
-	if err := c.Dispatch(); err == nil {
-		t.Error("short up event: no error")
+	shorts := []struct {
+		name string
+		op   uint16
+		body []byte
+	}{
+		{"down", 0, order.AppendUint32(nil, 11)},
+		{"up", 1, order.AppendUint32(nil, 13)},
+		{"motion", 2, order.AppendUint32(nil, 1048)},
+		{"shape", 5, order.AppendUint32(nil, 1)},
+		{"orientation", 6, order.AppendUint32(nil, 1)},
+	}
+	for _, sc := range shorts {
+		c, server := pipeConn(t)
+		seat := &Seat{}
+		c.Register(&seat.Proxy, seat)
+		seat.ver = 9
+		touch, _ := seat.GetTouch()
+		readRequest(t, server)
+		called := false
+		touch.OnDown = func(uint32, uint32, uint32, int32, Fixed, Fixed) { called = true }
+		touch.OnUp = func(uint32, uint32, int32) { called = true }
+		touch.OnMotion = func(uint32, int32, Fixed, Fixed) { called = true }
+		touch.OnShape = func(int32, Fixed, Fixed) { called = true }
+		touch.OnOrientation = func(int32, Fixed) { called = true }
+		server.Write(msg(touch.ID(), sc.op, sc.body))
+		if err := c.Dispatch(); err == nil {
+			t.Errorf("short %s event: no error", sc.name)
+		}
+		if called {
+			t.Errorf("short %s event called its handler", sc.name)
+		}
 	}
 }
 
 func TestTouchRelease(t *testing.T) {
-	c, server := touchPair(t)
+	c, server := pipeConn(t)
 	seat := &Seat{}
 	c.Register(&seat.Proxy, seat)
 	seat.ver = 7
 	touch, _ := seat.GetTouch()
-	readReq(t, server)
+	readRequest(t, server)
 	frames := 0
 	touch.OnFrame = func() { frames++ }
 	if err := touch.Release(); err != nil {
 		t.Fatal(err)
 	}
-	if id, op, body := readReq(t, server); id != touch.ID() || op != 0 || len(body) != 0 {
+	if id, op, body := readRequest(t, server); id != touch.ID() || op != 0 || len(body) != 0 {
 		t.Fatalf("release = id %d op %d body %v", id, op, body)
 	}
 	server.Write(msg(touch.ID(), 3, nil)) // a frame already on its way
@@ -153,12 +151,12 @@ func TestTouchRelease(t *testing.T) {
 	c.Register(&old.Proxy, old)
 	old.ver = 2
 	ot, _ := old.GetTouch()
-	readReq(t, server)
+	readRequest(t, server)
 	if err := ot.Release(); err != nil {
 		t.Fatal(err)
 	}
 	old.Send(9, nil) // marker: the next thing on the wire
-	if id, op, _ := readReq(t, server); id != old.ID() || op != 9 {
+	if id, op, _ := readRequest(t, server); id != old.ID() || op != 9 {
 		t.Errorf("v2 Release sent a request (id %d op %d)", id, op)
 	}
 }

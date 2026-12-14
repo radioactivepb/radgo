@@ -314,6 +314,9 @@ func TestParseDateTime(t *testing.T) {
 		{"", nil, time.Time{}, false},
 		{"20261214T12000", nil, time.Time{}, false},
 		{"2026121aT120000", nil, time.Time{}, false},
+		{"20161231T235960Z", nil, time.Date(2017, 1, 1, 0, 0, 0, 0, time.UTC), true},
+		{"20161231T235960", berlin, time.Date(2017, 1, 1, 0, 0, 0, 0, berlin), true},
+		{"20261214T120061Z", nil, time.Time{}, false},
 	}
 	for _, tt := range tests {
 		got, err := ParseDateTime(tt.in, tt.loc)
@@ -417,6 +420,9 @@ func TestDuration(t *testing.T) {
 		{"P1H", 0, false, ""},
 		{"PT1D", 0, false, ""},
 		{"P1DT", 0, false, ""},
+		{"P1W2D", 0, false, ""},
+		{"P1WT1H", 0, false, ""},
+		{"P1WT", 0, false, ""},
 		{"PT1M1H", 0, false, ""},
 		{"PT1.5H", 0, false, ""},
 		{"P1", 0, false, ""},

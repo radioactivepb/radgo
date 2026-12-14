@@ -1244,9 +1244,8 @@ at once instead of once in a thousand runs on a user's machine (section
 12.1, item 10).
 
 Fallback, if gate A0 or a later run on Windows shows free-threaded calls
-misbehaving: set `UseComThreading` and call `CoInitializeEx` with
-`COINIT_APARTMENTTHREADED` from the hook the first time it runs (it runs
-on the UI thread). The providers keep their locking, and the lock rule
+misbehaving: set `UseComThreading`; no apartment change is needed, because package
+window already makes the UI thread an STA (above). The providers keep their locking, and the lock rule
 above already covers calls that arrive on the UI thread, so this is a
 small change, not a redesign. Its cost is the one named above: every
 provider call, not only the three cases, then waits for `Poll`. The

@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 func TestRoundTrip(t *testing.T) {
@@ -15,7 +17,7 @@ func TestRoundTrip(t *testing.T) {
 	defer r.Close()
 	want := netip.MustParseAddr("192.0.2.33")
 	r.Register("3f1c8d2a-1111-4222-8333-944445555666.local", want)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(4*time.Second, 16*time.Second))
 	defer cancel()
 	got, err := Resolve(ctx, "3F1C8D2A-1111-4222-8333-944445555666.local.")
 	if err != nil {

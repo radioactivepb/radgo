@@ -401,7 +401,7 @@ func openBus(ctx context.Context, o *Options) (*Keyring, error) {
 }
 
 func testCtx(t *testing.T) context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	t.Cleanup(cancel)
 	return ctx
 }

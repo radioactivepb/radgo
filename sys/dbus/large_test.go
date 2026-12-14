@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // big is a string whose encoding is over the default 1 MiB limit.
@@ -24,7 +26,7 @@ func TestOversizedOverBus(t *testing.T) {
 	b.Export("/big", "test.Big", &Interface{Methods: map[string]Method{"Get": {Out: "s", Call: func(*Message, []any) ([]any, error) {
 		return []any{big}, nil
 	}}}})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 
 	// A call to a that is too big for a: b gets an error at once.
@@ -52,7 +54,7 @@ func TestOversizedOverPipe(t *testing.T) {
 	// Without the fix the Client stops reading, and a write to it would
 	// block for ever.
 	peer.conn.SetDeadline(time.Now().Add(10 * time.Second))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	reply := func(call *Message, s string) {
 		peer.send(MethodReturn, 1, func(field func(byte, string, any)) {

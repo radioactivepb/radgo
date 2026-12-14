@@ -20,6 +20,7 @@ import (
 	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
 	"git.radon.win/radon/radlib-go/v2/internal/lzmaopt"
+	"git.radon.win/radon/radlib-go/v2/internal/ppmdopt"
 )
 
 // Method is a compression method for Writer.
@@ -413,9 +414,15 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 1, 1}, props: props})
 		return lw, nil
 	case PPMd:
+		if check {
+			// Without building a model, which allocates its whole
+			// memory up front (#201).
+			_, _, err := ppmdopt.Resolve(ppmdopt.Options{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
+			return nil, err
+		}
 		pw, err := ppmd.NewWriter(w, &ppmd.WriterOptions{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
-		if err != nil || check {
-			return pw, err
+		if err != nil {
+			return nil, err
 		}
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 4, 1}, props: pw.Props()})
 		return pw, nil

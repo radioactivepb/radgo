@@ -27,27 +27,31 @@ func TestOnlyGPUImportersLinkDynlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(gobin, "list", "-deps=false", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
-	cmd.Dir = root
-	cmd.Env = append(cmd.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=-mod=mod")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("go list: %v", err)
-	}
-	const shim = "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+	// The shim is live on amd64 and 386; check both, so a package that
+	// imports it from an arch-specific file is caught too.
 	n := 0
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		pkg, deps, _ := strings.Cut(line, " ")
-		n++
-		if !strings.Contains(" "+deps+" ", " "+shim+" ") {
-			continue
+	for _, arch := range []string{"amd64", "386"} {
+		cmd := exec.Command(gobin, "list", "-deps=false", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
+		cmd.Dir = root
+		cmd.Env = append(cmd.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOFLAGS=-mod=mod")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list (%s): %v", arch, err)
 		}
-		ok := false
-		for _, a := range allowedImporters {
-			ok = ok || pkg == a || strings.HasPrefix(pkg, a+"/")
-		}
-		if !ok {
-			t.Errorf("%s links sys/ffi/dynlink; only GPU packages may", pkg)
+		const shim = "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			pkg, deps, _ := strings.Cut(line, " ")
+			n++
+			if !strings.Contains(" "+deps+" ", " "+shim+" ") {
+				continue
+			}
+			ok := false
+			for _, a := range allowedImporters {
+				ok = ok || pkg == a || strings.HasPrefix(pkg, a+"/")
+			}
+			if !ok {
+				t.Errorf("%s links sys/ffi/dynlink on linux/%s; only GPU packages may", pkg, arch)
+			}
 		}
 	}
 	t.Logf("%d packages checked", n)

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"errors"
 	"io"
+
+	"git.radon.win/radon/radlib-go/v2/internal/ppmdopt"
 )
 
 type rangeEncoder struct {
@@ -179,27 +181,11 @@ type WriterOptions struct {
 	EndMarker bool
 }
 
-var levelOrders = [10]int{3, 4, 4, 5, 5, 6, 8, 16, 24, 32}
-
 func (o *WriterOptions) resolve() (int, uint32, error) {
 	if o == nil {
 		o = &WriterOptions{}
 	}
-	lvl := o.Level
-	if lvl == 0 {
-		lvl = 5
-	}
-	if lvl < 1 || lvl > 9 {
-		return 0, 0, errors.New("ppmd: level out of range")
-	}
-	order, mem := o.Order, o.MemSize
-	if order == 0 {
-		order = levelOrders[lvl]
-	}
-	if mem == 0 {
-		mem = 1 << (19 + lvl)
-	}
-	return order, mem, checkProps(order, mem)
+	return ppmdopt.Resolve(ppmdopt.Options{Level: o.Level, Order: o.Order, MemSize: o.MemSize})
 }
 
 // Writer compresses to a PPMdH stream in 7-Zip's format.

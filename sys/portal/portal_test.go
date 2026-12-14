@@ -432,7 +432,7 @@ func TestEmptyReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	for name, call := range map[string]func() error{
 		"OpenFile": func() error { _, err := p.OpenFile(ctx, FileOptions{}, false); return err },

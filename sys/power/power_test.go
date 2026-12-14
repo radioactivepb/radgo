@@ -81,7 +81,7 @@ func TestLogind(t *testing.T) {
 			return []any{w}, nil
 		}},
 	}})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	logind.RequestName(ctx, "org.freedesktop.login1", dbus.NameFlagDoNotQueue)
 

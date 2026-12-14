@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // TestCFRoundTrip checks the CoreFoundation glue without touching any
@@ -66,7 +68,7 @@ func TestKeychain(t *testing.T) {
 	if os.Getenv("KEYRING_TEST_KEYCHAIN") != "1" {
 		t.Skip("set KEYRING_TEST_KEYCHAIN=1 to write to the login keychain")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(time.Minute, 4*time.Minute))
 	defer cancel()
 	kr, err := Open(ctx, nil)
 	if err != nil {

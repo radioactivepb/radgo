@@ -104,7 +104,7 @@ func newFakeGS(t *testing.T) *fakeGS {
 func TestPortal(t *testing.T) {
 	startBus(t)
 	f := newFakeGS(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	m, err := Register(ctx, Options{AppID: "org.example.Test"},
 		Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},

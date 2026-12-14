@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // buildImage makes a database image with several buckets, overflow values and
@@ -119,7 +121,7 @@ func TestMutations(t *testing.T) {
 			go func() { defer close(done); exercise(img) }()
 			select {
 			case <-done:
-			case <-time.After(10 * time.Second):
+			case <-time.After(testutil.Scale(10 * time.Second)):
 				t.Fatalf("ps %d round %d: hung", ps, i)
 			}
 		}

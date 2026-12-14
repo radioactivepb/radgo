@@ -12,20 +12,23 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/ffi/dynlink/internal/vkprobe"
 )
 
 // TestVulkan is the de-risking proof: dlopen libvulkan.so.1, enumerate
 // instance extensions, then with a driver installed (lavapipe in CI)
 // create an instance and a device, and signal the process while the
-// driver's own threads exist.
+// driver's own threads exist. It skips without a Vulkan driver, or fails
+// with RADLIB_FFI_LIVE=require.
 func TestVulkan(t *testing.T) {
 	r, err := vkprobe.Run()
 	if errors.Is(err, vkprobe.ErrNoVulkan) {
 		if r != nil {
 			t.Logf("loader %s, %d instance extensions", r.LoaderVersion, len(r.InstanceExts))
 		}
-		t.Skip(err)
+		skip, _ := liveSkip(t)
+		skip(err) // a failure with RADLIB_FFI_LIVE=require
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +54,7 @@ func TestVulkan(t *testing.T) {
 	}
 	select {
 	case <-ch:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.Scale(2 * time.Second)):
 		t.Fatal("no signal delivered")
 	}
 	runtime.GC()

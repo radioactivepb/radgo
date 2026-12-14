@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -160,7 +161,7 @@ func TestFullAndCompressed(t *testing.T) {
 		if !bytes.Equal(got, v2) || last != int64(len(dl)) {
 			t.Fatalf("%s: wrong content (progress %d)", comp, last)
 		}
-		if st, _ := os.Stat(f.target); st.Mode().Perm() != 0o751 {
+		if st, _ := os.Stat(f.target); runtime.GOOS != "windows" && st.Mode().Perm() != 0o751 { // Windows has no Unix modes
 			t.Fatalf("%s: mode %v", comp, st.Mode())
 		}
 		if ents, _ := os.ReadDir(filepath.Dir(f.target)); len(ents) != 1 {

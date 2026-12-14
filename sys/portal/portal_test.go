@@ -5,8 +5,6 @@ package portal
 import (
 	"context"
 	"errors"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -14,31 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
+// startBus runs a private session bus for the test, one that starts no
+// services (#187), and points DBUS_SESSION_BUS_ADDRESS at it.
 func startBus(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
 }
 
 // fakePortal implements enough of xdg-desktop-portal for the tests.
@@ -73,7 +55,7 @@ func newFakePortal(t *testing.T) *fakePortal {
 	go f.serve(owned)
 	select {
 	case <-owned:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("fake portal never owned its name")
 	}
 	t.Cleanup(func() { bus.Close() })
@@ -224,7 +206,7 @@ func TestSettings(t *testing.T) {
 		if c != Light {
 			t.Errorf("changed to %v", c)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no SettingChanged")
 	}
 	stop()
@@ -326,7 +308,7 @@ func TestCancelDuringCall(t *testing.T) {
 	if _, err := p.OpenFile(ctx, FileOptions{Title: "slow"}, false); err != context.DeadlineExceeded {
 		t.Fatalf("slow: %v", err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testutil.Scale(3 * time.Second))
 	for {
 		f.mu.Lock()
 		closed := append([]string(nil), f.closed...)
@@ -354,7 +336,7 @@ func TestInhibitClose(t *testing.T) {
 	defer p.Close()
 	waitClosed := func(n int) []string {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(testutil.Scale(3 * time.Second))
 		for {
 			f.mu.Lock()
 			closed := append([]string(nil), f.closed...)

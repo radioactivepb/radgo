@@ -5,13 +5,12 @@ package netmon
 import (
 	"context"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -41,28 +40,11 @@ func TestDefaultRoute(t *testing.T) {
 	}
 }
 
+// startBus runs a private bus for the test, one that starts no services
+// (#187), and points env at it.
 func startBus(t *testing.T, env string) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	sock := filepath.Join(t.TempDir(), "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv(env, "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.DialAddr("unix", sock); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, env)
 }
 
 func next(t *testing.T, m *Monitor) Status {
@@ -70,7 +52,7 @@ func next(t *testing.T, m *Monitor) Status {
 	select {
 	case st := <-m.Changes():
 		return st
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no change")
 	}
 	return Status{}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -172,7 +173,7 @@ func TestWriter7Zip(t *testing.T) {
 				if !fi.ModTime().Equal(mtime) {
 					t.Fatalf("%s %s: mtime %v", name, e.name, fi.ModTime())
 				}
-				if fi.Mode().Perm() != e.mode.Perm() {
+				if runtime.GOOS != "windows" && fi.Mode().Perm() != e.mode.Perm() { // no Unix modes on Windows
 					t.Fatalf("%s %s: mode %v, want %v", name, e.name, fi.Mode(), e.mode)
 				}
 			}

@@ -152,6 +152,9 @@ func TestStepCostIsBounded(t *testing.T) {
 	run := func(pattern string) func() {
 		re := MustCompile(pattern, "")
 		re.BacktrackLimit, re.SearchLimit = 1<<21, 1<<21
+		if testutil.RaceEnabled {
+			re.BacktrackLimit, re.SearchLimit = 1<<20, 1<<20 // #143
+		}
 		return func() {
 			if _, err := re.ExecUTF16(in, 0); !errors.Is(err, ErrBacktrackLimit) {
 				t.Fatalf("/%.20s.../: err = %v, want ErrBacktrackLimit", pattern, err)

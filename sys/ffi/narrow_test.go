@@ -93,13 +93,13 @@ func TestNarrowResults(t *testing.T) {
 	// Undefined upper bits, as a callee may leave them.
 	f.F[0] = math.Float64frombits(0xdeadbeef_00000000 | uint64(math.Float32bits(-0.25)))
 	f.R0 = 0xdeadbeef_fffffff9
-	if got := f.ResultFloat32(0); got != -0.25 {
-		t.Errorf("ResultFloat32 = %v", got)
+	if got := f.Float32Result(); got != -0.25 {
+		t.Errorf("Float32Result = %v", got)
 	}
-	if got := f.ResultInt32(); got != -7 {
-		t.Errorf("ResultInt32 = %d", got)
+	if got := f.Int32Result(); got != -7 {
+		t.Errorf("Int32Result = %d", got)
 	}
-	if got := f.ResultUint32(); got != 0xfffffff9 {
-		t.Errorf("ResultUint32 = %#x", got)
+	if got := f.Uint32Result(); got != 0xfffffff9 {
+		t.Errorf("Uint32Result = %#x", got)
 	}
 }

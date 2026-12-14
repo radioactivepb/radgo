@@ -9,7 +9,9 @@ import (
 // Render writes the HTML serialization of n to w: a document or fragment
 // renders its children, an element renders itself (its outerHTML), and
 // other nodes render as they would inside an element. It follows the
-// HTML fragment serialization algorithm (HTML Standard 13.3).
+// HTML fragment serialization algorithm (HTML Standard 13.3). Render,
+// OuterHTML and InnerHTML do not recurse, so trees of any depth
+// serialize.
 func Render(w io.Writer, n *Node) error {
 	bw, ok := w.(*bufio.Writer)
 	if !ok {
@@ -59,20 +61,67 @@ func servesAsVoid(n *Node) bool {
 	return false
 }
 
+// renderChildren writes the serialization of n's children (a
+// template's contents for a template element).
 func renderChildren(b *strings.Builder, n *Node) {
-	if n.Type == ElementNode && servesAsVoid(n) {
-		return
+	renderTree(b, n, nil, true)
+}
+
+// renderNode writes the serialization of n itself, whose parent (for
+// the raw-text rule) is parent.
+func renderNode(b *strings.Builder, n, parent *Node) {
+	renderTree(b, n, parent, false)
+}
+
+// renderFrame is a node whose children are being serialized.
+type renderFrame struct {
+	n    *Node // the node, which is the parent for its children's rules
+	next *Node // the next child to serialize
+	end  bool  // write n's end tag when done
+}
+
+// renderTree serializes n (or only its children when inner is set)
+// without recursion, so trees of any depth serialize.
+func renderTree(b *strings.Builder, n, parent *Node, inner bool) {
+	var stack []renderFrame
+	push := func(n *Node, end bool) {
+		if n.Type == ElementNode && servesAsVoid(n) {
+			return
+		}
+		src := n
+		if n.Content != nil {
+			src = n.Content
+		}
+		stack = append(stack, renderFrame{n: n, next: src.FirstChild, end: end})
 	}
-	parent := n
-	if n.Content != nil {
-		parent = n.Content
+	if inner {
+		push(n, false)
+	} else if renderOpen(b, n, parent) {
+		push(n, n.Type == ElementNode)
 	}
-	for c := parent.FirstChild; c != nil; c = c.NextSibling {
-		renderNode(b, c, n)
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		c := f.next
+		if c == nil {
+			if f.end {
+				b.WriteString("</")
+				b.WriteString(f.n.Data)
+				b.WriteByte('>')
+			}
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		f.next = c.NextSibling
+		if renderOpen(b, c, f.n) {
+			push(c, c.Type == ElementNode)
+		}
 	}
 }
 
-func renderNode(b *strings.Builder, n, parent *Node) {
+// renderOpen writes n's start tag, or all of n when it has no children
+// to serialize, and reports whether its children (and end tag, for an
+// element) are still to be written.
+func renderOpen(b *strings.Builder, n, parent *Node) bool {
 	switch n.Type {
 	case ElementNode:
 		b.WriteByte('<')
@@ -100,13 +149,7 @@ func renderNode(b *strings.Builder, n, parent *Node) {
 			b.WriteByte('"')
 		}
 		b.WriteByte('>')
-		if servesAsVoid(n) {
-			return
-		}
-		renderChildren(b, n)
-		b.WriteString("</")
-		b.WriteString(n.Data)
-		b.WriteByte('>')
+		return !servesAsVoid(n)
 	case TextNode:
 		if parent != nil && parent.IsHTML("style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext", "noscript") {
 			b.WriteString(n.Data)
@@ -128,8 +171,9 @@ func renderNode(b *strings.Builder, n, parent *Node) {
 		b.WriteString(n.Data)
 		b.WriteByte('>')
 	case DocumentNode, DocumentFragmentNode:
-		renderChildren(b, n)
+		return true
 	}
+	return false
 }
 
 // escape implements "escaping a string" (in attribute mode when attr).

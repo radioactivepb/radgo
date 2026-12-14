@@ -33,8 +33,15 @@ type Reader struct {
 	// over any number of pages, so a hostile stream can then make the
 	// Reader hold a packet as large as the stream. NewReader sets it to
 	// DefaultMaxPacket and reads the stream headers under that limit, so
-	// a change applies only to later packets.
+	// a change applies only to later packets; NewReaderOptions sets it
+	// from ReaderOptions.MaxPacket before reading anything.
 	MaxPacket int
+	// Duration is the length of the longest track NewReader found, from
+	// the last granule position of each stream (Track.Duration), or 0
+	// when unknown: r is not an io.ReadSeeker, or no stream's last page
+	// was found in the final 4 MiB. Tracks of a chained file that start
+	// after NewReader returns are not counted.
+	Duration time.Duration
 }
 
 // DefaultMaxPacket is the packet size limit, in bytes, used when
@@ -77,7 +84,30 @@ func (rd *Reader) maxPacket() int {
 // NewReader reads the stream headers of r and returns a Reader. If r is
 // an io.ReadSeeker, Seek and duration discovery are available.
 func NewReader(r io.Reader) (*Reader, error) {
+	return NewReaderOptions(r, nil)
+}
+
+// ReaderOptions bounds what a Reader loads into memory. A nil
+// *ReaderOptions or a zero field means the default; a negative field
+// means no limit, for trusted input only. Going over a limit gives an
+// error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
+type ReaderOptions struct {
+	// MaxPacket bounds the size of one packet, stream headers included,
+	// in bytes; it becomes Reader.MaxPacket. Zero means DefaultMaxPacket;
+	// a negative value means no limit, for trusted input only (see
+	// Reader.MaxPacket). It is an int, not an int64 as in matroska and
+	// mp4, because Reader.MaxPacket is an int.
+	MaxPacket int
+}
+
+// NewReaderOptions is NewReader with limits on what the Reader loads
+// into memory; nil means the defaults, as for NewReader. The limits
+// apply from the first page.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	rd := &Reader{st: map[uint32]*stream{}, MaxPacket: DefaultMaxPacket}
+	if opt != nil && opt.MaxPacket != 0 {
+		rd.MaxPacket = opt.MaxPacket
+	}
 	if rs, ok := r.(io.ReadSeeker); ok {
 		start, err := rs.Seek(0, io.SeekCurrent)
 		if err == nil {
@@ -108,6 +138,9 @@ func NewReader(r io.Reader) (*Reader, error) {
 	}
 	if rd.rs != nil {
 		rd.findDurations()
+		for _, t := range rd.tracks {
+			rd.Duration = max(rd.Duration, media.ToDuration(t.Duration, t.Timescale))
+		}
 	}
 	return rd, nil
 }
@@ -382,7 +415,7 @@ func vorbisComments(p []byte, magic string) []string {
 	}
 	p = p[len(magic):]
 	vl := int(binary.LittleEndian.Uint32(p))
-	if vl < 0 || 4+vl+4 > len(p) {
+	if vl < 0 || vl > len(p)-8 { // no 4+vl+4: it wraps on 32-bit
 		return nil
 	}
 	p = p[4+vl:]
@@ -391,7 +424,7 @@ func vorbisComments(p []byte, magic string) []string {
 	var out []string
 	for i := 0; i < n && len(p) >= 4; i++ {
 		l := int(binary.LittleEndian.Uint32(p))
-		if l < 0 || 4+l > len(p) {
+		if l < 0 || l > len(p)-4 {
 			break
 		}
 		out = append(out, string(p[4:4+l]))
@@ -555,6 +588,11 @@ func XiphUnlace(b []byte) ([][]byte, error) {
 			}
 			v := int(b[0])
 			b = b[1:]
+			// Bound each step by the bytes left so sizes[i] and
+			// total cannot wrap int on 32-bit targets (#165).
+			if v > len(b)-total-sizes[i] {
+				return nil, ErrFormat
+			}
 			sizes[i] += v
 			if v < 255 {
 				break

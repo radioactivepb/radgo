@@ -161,6 +161,13 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - bughunt2 C4 net/httpcache: an empty `Request.Method` is GET (was forwarded as unsafe and deleted the cached entry). Branch fix/h2-net.
 - bughunt2 C5 net/httpcache: a HEAD that revalidates and gets a 200 keeps the stored GET response. Branch fix/h2-net.
 - bughunt2 C6 net/turn: Close no longer writes the Transactor's Rc while maintain or a channel bind is in `Do` (data race); its 2 s context bounds the final Refresh. Branch fix/h2-net.
+- bughunt2 K1 storage/kv: a commit whose meta page write or the sync after it fails leaves the DB refusing writes (Begin(true) returns that error) until it is closed and reopened; before, the next write reused the failed commit's pages, which a reopen could read (Check: page used by a bucket and the free list). Reads keep working. Branch fix/h2-sys.
+- bughunt2 M1 sys/idle, sys/power: an empty D-Bus reply (screen saver, Mutter, logind) no longer panics Time, Locked or Inhibit. Branch fix/h2-sys.
+- bughunt2 M2 app/update: on Windows, Apply moves the target aside before moving the update in (a running exe cannot be replaced, only renamed); the next Download or Apply removes the aside file. **Josh (Windows):** build `GOOS=windows go test -c -o update.test.exe ./app/update`, run `update.test.exe -test.run "ApplyRunningExecutable|ApplyAside" -test.v` from a normal folder; both must PASS (the first replaces the running test exe). Untested on real Windows. Branch fix/h2-sys.
+- bughunt2 L1 sys/idle: Watch keeps one bus connection per bus between polls (was a new session, and on fallback system, connection every poll). Branch fix/h2-sys.
+- bughunt2 L2 sys/power: a tiny POWER_NOW/CURRENT_NOW no longer gives a wrapped TimeToEmpty/TimeToFull (-2562047h on amd64); out-of-range, NaN or negative estimates are 0 (unknown). Branch fix/h2-sys.
+- bughunt2 L3 sys/netmon: the netlink/routing-socket reader keeps going after ENOBUFS (buffer overflow in a burst) and reports a change; before, events stopped silently. Branch fix/h2-sys.
+- bughunt2 L4 intl/number: FormatString exponents saturate: past float64's range is infinity whatever the exponent, a zero mantissa is zero, a nonzero value below 1e-100000 formats by fraction-digit rounding (still an error with significant digits or scientific notation). Branch fix/h2-sys.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

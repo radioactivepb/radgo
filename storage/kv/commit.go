@@ -2,12 +2,19 @@ package kv
 
 import (
 	"encoding/binary"
+	"fmt"
 	"sort"
 )
 
 // Commit makes the transaction's changes durable and visible to
 // transactions that begin afterwards. On error the transaction is rolled
-// back and the database is as it was.
+// back and the database is as it was, with one exception: if writing the
+// meta page or the sync after it fails, the commit may or may not be on
+// disk (a failed fsync does not take back the write). The DB then refuses
+// further write transactions: Begin(true), Update and Commit return an
+// error that wraps the original one, and the caller must Close and Open the
+// database again, which reads whichever version the file holds. Read
+// transactions still work and see the database as before the commit.
 func (tx *Tx) Commit() (err error) {
 	if tx.done {
 		return ErrClosed
@@ -118,11 +125,14 @@ func (tx *Tx) Commit() (err error) {
 	if npages > 0 {
 		m.freeStart = fl[0]
 	}
+	// From here a failure leaves the file in doubt: the meta page may have
+	// reached the disk. Reusing this commit's pages as free pages could then
+	// overwrite a version a reopen would read, so stop all writes.
 	if _, err := db.f.WriteAt(m.encode(tx.ps()), int64(txid%2)*int64(tx.ps())); err != nil {
-		return err
+		return db.fail(err)
 	}
 	if err := db.sync(); err != nil {
-		return err
+		return db.fail(err)
 	}
 
 	db.mu.Lock()
@@ -142,6 +152,16 @@ func (tx *Tx) Commit() (err error) {
 	}
 	tx.finish()
 	return nil
+}
+
+// fail marks the DB as unusable for writes after err, and returns the error
+// that write transactions now get.
+func (db *DB) fail(err error) error {
+	err = fmt.Errorf("kv: commit failed after the meta page was written, close and reopen the database: %w", err)
+	db.mu.Lock()
+	db.failed = err
+	db.mu.Unlock()
+	return err
 }
 
 // flush writes pages, joining neighbours into single writes.

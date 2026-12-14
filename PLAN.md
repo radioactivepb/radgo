@@ -19,6 +19,7 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 ## v1.2.0 (milestone v1.2.0)
 
 - #201 archive/sevenzip: the PPMd option check in NewWriter resolves options through new `internal/ppmdopt` instead of building a full ppmd.Writer (no allocation; error texts and `ppmd.ErrProps` unchanged). Branch fix/201-sevenzip-ppmd-check.
+- bughunt2 H2 doc/epub: `Book.Text` emits a repeated spine item once. H3 doc/odf: total `text:s` expansion per part capped at 16 Mi spaces. H4 doc/xlsx: over-long (>8192 byte) shared-formula copies are charged to a 64 MiB per-reader budget (ErrTooLarge). M2 doc/docx, M3 doc/xlsx, M4 image/svg: linear text accumulation (was quadratic per CharData token); docx field instructions capped at 1 MiB. Branch fix/h2-doc-bounds.
 - #98 docs accuracy pass (net/* WebRTC packages, text/fuzzy, image/svg, compress/bsdiff); doc only. Branch docs/v1.2-sweep.
 - #202 tests: remaining context.WithTimeout bounds go through testutil.ScaleMax. #54 tests: table tests for nine low-coverage packages. Test only.
 - bughunt-v2 T1 image/sixel: the column advance is clamped past maxSide, so repeated huge `!n` counts no longer overflow int and panic on 32-bit (GOARCH=386). Branch fix/sixel-386.

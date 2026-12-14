@@ -257,3 +257,53 @@ func FuzzParse(f *testing.F) {
 		_, _ = ParseClipboard(b, b, b, opt)
 	})
 }
+
+// TestFilePathLocalOnly is issue #203: the LocalOnly option refuses
+// non-local hosts (UNC paths on Windows) and leaves local URIs alone.
+// The Windows path forms run on every system through filePath.
+func TestFilePathLocalOnly(t *testing.T) {
+	type tc struct {
+		uri  string
+		win  bool
+		unc  string // want with UNC allowed ("" = ErrNotFile)
+		only string // want with LocalOnly ("" = ErrNotFile)
+	}
+	for _, c := range []tc{
+		{"file://server/share/x", true, `\\server\share\x`, ""},
+		{"file://SERVER/share/x", true, `\\SERVER\share\x`, ""},
+		{"file://server/share/x", false, "", ""},
+		{"file:///C:/Users/me/a%20b.txt", true, `C:\Users\me\a b.txt`, `C:\Users\me\a b.txt`},
+		{"file://localhost/C:/x", true, `C:\x`, `C:\x`},
+		{"file:///C:", true, `C:\`, `C:\`},
+		{"file://./C:/x", true, "", ""},
+		{"file://u@server/share/x", true, "", ""},
+		{"file:///etc/x", false, "/etc/x", "/etc/x"},
+		{"file://localhost/etc/x", false, "/etc/x", "/etc/x"},
+	} {
+		for _, only := range []bool{false, true} {
+			want := c.unc
+			if only {
+				want = c.only
+			}
+			got, err := filePath(c.uri, c.win, !only)
+			if want == "" {
+				if !errors.Is(err, ErrNotFile) {
+					t.Errorf("filePath(%q, win %v, localOnly %v) = %q, %v; want ErrNotFile", c.uri, c.win, only, got, err)
+				}
+			} else if err != nil || got != want {
+				t.Errorf("filePath(%q, win %v, localOnly %v) = %q, %v; want %q", c.uri, c.win, only, got, err, want)
+			}
+		}
+	}
+	// The exported function: nil and zero options act as FilePath.
+	for _, o := range []*PathOptions{nil, {}} {
+		a, errA := FilePath("file://server/share/x")
+		b, errB := FilePathWith("file://server/share/x", o)
+		if a != b || (errA == nil) != (errB == nil) {
+			t.Errorf("FilePathWith(%v) = %q, %v; FilePath = %q, %v", o, b, errB, a, errA)
+		}
+	}
+	if p, err := FilePathWith("file://server/share/x", &PathOptions{LocalOnly: true}); !errors.Is(err, ErrNotFile) {
+		t.Errorf("LocalOnly remote host = %q, %v; want ErrNotFile", p, err)
+	}
+}

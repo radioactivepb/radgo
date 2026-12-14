@@ -3,6 +3,7 @@ package widget
 import (
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/window"
 )
 
@@ -197,4 +198,19 @@ func (b *Base) visualKey(k window.Key) window.Key {
 		}
 	}
 	return k
+}
+
+// visualAlign returns a with start and end resolved to the right and
+// left in a right-to-left subtree. Left to right it is a unchanged, so
+// a right-to-left paragraph there still aligns by its own direction.
+func (b *Base) visualAlign(a text.Align) text.Align {
+	if b.rtl() {
+		switch a {
+		case text.AlignStart:
+			return text.AlignRight
+		case text.AlignEnd:
+			return text.AlignLeft
+		}
+	}
+	return a
 }

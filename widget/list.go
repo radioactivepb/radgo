@@ -36,7 +36,9 @@ type RowState struct {
 // list selects the rows at their new place.
 //
 // In a right-to-left layout (Base.Direction) the scroll bar is at the
-// left, but rows are not mirrored yet (#27).
+// left and the default rows align their text to the right; Row widgets
+// mirror themselves (a Row of them starts at the right), and a PaintRow
+// callback can ask Painter.Direction.
 //
 // Make one with NewList; the zero List is not usable.
 type List struct {
@@ -81,6 +83,7 @@ type List struct {
 	rows      map[int]Widget // visible row widgets
 	spare     []Widget
 	textCache map[int]*text.Layout
+	cacheRTL  bool   // the direction textCache was laid out for
 	table     *Table // the table whose rows these are, if any
 
 	// dragging rows to reorder them
@@ -368,13 +371,13 @@ func (l *List) Paint(p *Painter) {
 }
 
 func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
-	if l.textCache == nil || len(l.textCache) > 512 {
-		l.textCache = map[int]*text.Layout{}
+	if rtl := l.rtl(); l.textCache == nil || len(l.textCache) > 512 || rtl != l.cacheRTL {
+		l.textCache, l.cacheRTL = map[int]*text.Layout{}, rtl
 	}
 	if lay := l.textCache[i]; lay != nil {
 		return lay
 	}
-	lay := face.Layout(l.Text(i), text.Options{MaxWidth: max(1, l.rect.W-2*l.Theme().Padding), Truncate: true})
+	lay := face.Layout(l.Text(i), text.Options{MaxWidth: max(1, l.rect.W-2*l.Theme().Padding), Truncate: true, Align: l.visualAlign(text.AlignStart)})
 	l.textCache[i] = lay
 	return lay
 }
@@ -386,7 +389,11 @@ func (l *List) PaintOver(p *Painter) {
 		y := float64(l.dragGap)*l.rowH() - l.s.off.Y
 		y = clamp(y, 1, l.rect.H-1)
 		p.Fill(gfx.Rect{X: 4, Y: y - 1, W: l.rect.W - 8, H: 2}, t.Accent)
-		p.FillCircle(5, y, 3, t.Accent)
+		dot := 5.0 // at the start of the line
+		if l.rtl() {
+			dot = l.rect.W - 5
+		}
+		p.FillCircle(dot, y, 3, t.Accent)
 	}
 	l.s.paintBars(p)
 	p.StrokeRound(l.Bounds(), p.Theme.Radius, 1, p.Theme.Border)

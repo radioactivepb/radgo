@@ -39,7 +39,15 @@ func TestCalendarWeekLayout(t *testing.T) {
 		}
 	}
 	cal := NewCalendar(date(2026, 12, 8), nil)
-	snapshot(t, calRoot(t, "ar-EG", cal), "calendar-ar")
+	r := calRoot(t, "ar-EG", cal)
+	// The grid follows the layout direction, not the locale (#27): an
+	// Arabic locale in a left-to-right layout keeps Saturday at the left.
+	if a, b := cal.cellRect(0), cal.cellRect(6); a.X >= b.X {
+		t.Errorf("ar-EG in a left-to-right layout: first column at %v, last at %v", a.X, b.X)
+	}
+	r.SetDirection(LocaleDirection(r.Locale()))
+	r.Layout()
+	snapshot(t, r, "calendar-ar")
 	if n := cal.localeData(); n.days[8] != "٨" {
 		t.Errorf("ar-EG day 8 = %q", n.days[8])
 	}

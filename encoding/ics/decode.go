@@ -47,7 +47,8 @@ type Options struct {
 	// Zero means DefaultMaxProperties.
 	MaxProperties int
 	// MaxParams is the most parameters in one top-level component; each
-	// name=value field counts once. Zero means DefaultMaxParams.
+	// name=value field counts once, and so does each value after the first
+	// in a comma-separated list. Zero means DefaultMaxParams.
 	MaxParams int
 	// MaxComponents is the most components in one top-level component.
 	// Zero means DefaultMaxComponents.
@@ -310,7 +311,7 @@ func (d *Decoder) logical() (string, int, error) {
 			if over(len(line)+len(cont)-1, d.lim.MaxLineLength) {
 				return "", 0, fmt.Errorf("ics: line %d: unfolded line longer than %d bytes: %w", ln, d.lim.MaxLineLength, ErrTooLarge)
 			}
-			line = append(line[:len(line):len(line)], cont[1:]...)
+			line = append(line, cont[1:]...) // physical returns a fresh slice, so this never writes into the reader's buffer
 		}
 		if strings.TrimSpace(string(line)) == "" {
 			continue
@@ -348,7 +349,15 @@ func parseLine(s string, maxParams int) (p *Property, msg string, n int) {
 		if !ok || !validName(k) {
 			return nil, "bad parameter " + quote(f), n
 		}
-		for more2 := true; more2; {
+		for first, more2 := true, true; more2; first = false {
+			if !first {
+				// Every extra value of a list counts as a parameter, or a
+				// line of commas would allocate a string header per byte.
+				n++
+				if maxParams >= 0 && n > maxParams {
+					return nil, "", n
+				}
+			}
 			var one string
 			one, v, more2 = cutQuoted(v, ',')
 			one = strings.TrimSpace(one)

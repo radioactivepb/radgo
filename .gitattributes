@@ -51,6 +51,7 @@
 *.ogg binary
 *.opus binary
 
-# Committed with CRLF on purpose (vCard requires CRLF; keep license byte-identical).
+# Committed with CRLF on purpose (vCard and iCalendar require CRLF; keep license byte-identical).
 *.vcf -text
+*.ics -text
 font/shape/testdata/LICENSE-jetbrainsmono.txt -text

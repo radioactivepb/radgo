@@ -53,6 +53,14 @@ type transport struct {
 	sigAlgs         []string // server-sig-algs from EXT_INFO
 	kexDone         int
 	strictViolation bool
+
+	// werr is the first write error. A failed write may have sent part
+	// of a packet and has used up a sequence number, so the stream is out
+	// of sync: every later write returns werr without writing. werrMu is
+	// separate from wmu so the reader can check werr while a writer
+	// holds wmu.
+	werrMu sync.Mutex
+	werr   error
 }
 
 func (t *transport) readRaw() ([]byte, error) {
@@ -67,10 +75,32 @@ func (t *transport) readRaw() ([]byte, error) {
 	return p, nil
 }
 
+// writeLocked writes one packet. wmu is held. After the first write
+// error it writes nothing more: it records the error, closes the
+// connection (which ends the Client's reader, and so fails the Client and
+// wakes every waiter, see Client.loop) and returns that error from then on.
 func (t *transport) writeLocked(p []byte) error {
+	if err := t.writeErr(); err != nil {
+		return err
+	}
 	err := t.wc.writePacket(t.wseq, t.conn, p)
 	t.wseq++
+	if err != nil {
+		t.werrMu.Lock()
+		if t.werr == nil {
+			t.werr = err
+		}
+		t.werrMu.Unlock()
+		t.conn.Close()
+	}
 	return err
+}
+
+// writeErr returns the first write error, or nil.
+func (t *transport) writeErr() error {
+	t.werrMu.Lock()
+	defer t.werrMu.Unlock()
+	return t.werr
 }
 
 func (t *transport) write(p []byte) error {

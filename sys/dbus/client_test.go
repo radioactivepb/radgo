@@ -28,7 +28,7 @@ func client(t *testing.T) *Client {
 
 func TestClient(t *testing.T) {
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	srv, cli := client(t), client(t)
 
@@ -154,7 +154,7 @@ func TestClient(t *testing.T) {
 
 func TestClientFiles(t *testing.T) {
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	srv, cli := client(t), client(t)
 	if !srv.Conn().CanPassFiles() {
@@ -205,7 +205,7 @@ func TestClientFiles(t *testing.T) {
 // send a method return with any reply serial.
 func TestReplySpoof(t *testing.T) {
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	srv, cli := client(t), client(t)
 	release := make(chan struct{})
@@ -433,7 +433,7 @@ func TestUnreferencedFilesClosed(t *testing.T) {
 	}
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	startBus(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	cli := client(t)
 	if !cli.Conn().CanPassFiles() {
@@ -504,7 +504,7 @@ func TestUnreferencedFilesClosed(t *testing.T) {
 func TestExportWhileServing(t *testing.T) {
 	startBus(t)
 	srv, cli := client(t), client(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	ping := &Interface{Methods: map[string]Method{"Ping": {Call: func(*Message, []any) ([]any, error) { return nil, nil }}}}
 	srv.Export("/obj", "a.A", ping)

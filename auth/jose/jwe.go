@@ -78,9 +78,11 @@ const DefaultMaxRecipients = 16
 // ErrTooLarge is wrapped by the error Decrypt returns when a token goes
 // over one of the limits in DecryptOptions: a PBES2 count over
 // MaxPBES2Count, PBES2 iterations over MaxPBES2Total, more recipients
-// than MaxRecipients, or a decompressed plaintext over MaxDecompressed.
+// than MaxRecipients, more candidate keys for a recipient than
+// MaxCandidateKeys, or a decompressed plaintext over MaxDecompressed.
 // Verify wraps it too for a JWS with more signatures than
-// VerifyOptions.MaxSignatures.
+// VerifyOptions.MaxSignatures or more candidate keys for a signature
+// than VerifyOptions.MaxCandidateKeys.
 var ErrTooLarge = errors.New("jose: too large")
 
 // DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext, in
@@ -1015,6 +1017,21 @@ type DecryptOptions struct {
 	// limit, for trusted senders only. Compact tokens always have one
 	// recipient.
 	MaxRecipients int
+	// MaxCandidateKeys caps the number of keys Decrypt tries for one
+	// recipient. Zero means DefaultMaxCandidateKeys. A *KeySet key (given
+	// directly or returned by a key function) yields every key whose type
+	// fits the "alg" when the header has no "kid", or every key with that
+	// "kid" otherwise; each one costs a private-key operation (an RSA
+	// decryption or an ECDH agreement, or a PBKDF2 run) before the token
+	// is authenticated, so a large set and a token without a "kid" would
+	// otherwise multiply the work, once more for each recipient. The key
+	// function is still called first (so a JWKS fetch can happen); then,
+	// when more keys fit, that recipient is skipped before any of them is
+	// tried, with an error wrapping ErrTooLarge. The error is returned
+	// when no other recipient opens the token and it was the last
+	// recipient tried (always, for a compact token). Give keys a "kid" or
+	// raise the limit. A negative value means no limit.
+	MaxCandidateKeys int
 	// MaxDecompressed caps the plaintext size of compressed ("zip":
 	// "DEF") content, in bytes. Zero means DefaultMaxDecompressed. A
 	// negative value means no limit, for trusted senders only:
@@ -1028,8 +1045,10 @@ type DecryptOptions struct {
 // Decrypt decrypts the JWE for the first recipient that key can open and
 // returns the plaintext and that recipient's merged header.
 //
-// key is a *Key, *KeySet, KeyFunc, KeyFuncContext (called with
-// context.Background()), private key (*rsa.PrivateKey,
+// key is a *Key, *KeySet (keys are tried by "kid" when the header has
+// one, else every key whose type fits; at most
+// DecryptOptions.MaxCandidateKeys of them), KeyFunc, KeyFuncContext
+// (called with context.Background()), private key (*rsa.PrivateKey,
 // *ecdsa.PrivateKey, *ecdh.PrivateKey, or an RSA crypto.Decrypter), a
 // []byte symmetric key, or a []byte/string password for PBES2.
 //
@@ -1093,6 +1112,10 @@ func (j *JWE) DecryptContext(ctx context.Context, key any, opts *DecryptOptions)
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, nil, fmt.Errorf("jose: decrypt: %w", ctxErr)
 			}
+			lastErr = err
+			continue
+		}
+		if err := checkCandidateCount(len(keys), opts.MaxCandidateKeys, h, "a recipient", "DecryptOptions"); err != nil {
 			lastErr = err
 			continue
 		}

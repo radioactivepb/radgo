@@ -2,9 +2,9 @@
 
 // Linux backend notes (the package documentation is in doc.go). On Linux
 // (amd64 and 386, experimental) it has the darwin API plus Frame.Errno,
-// Int64, Float32, Int64Result and Float32Result, but it
-// needs a dynamic loader, which a static Go binary does not have: a
-// program that calls C must also link package sys/ffi/dynlink, with
+// Int64 and Int64Result, but it needs a dynamic loader, which a static
+// Go binary does not have: a program that calls C must also link package
+// sys/ffi/dynlink, with
 //
 //	import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
 //

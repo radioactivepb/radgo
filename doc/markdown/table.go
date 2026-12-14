@@ -122,6 +122,7 @@ func (p *blockParser) tryTable(para *Node, rest []byte) bool {
 	if len(header) != len(delims) || (!dpipes && !hpipes) {
 		return false
 	}
+	p.spend(2+len(header)*blockCost(TableCell), p.lineStart+p.nextNonspace)
 	p.closeUnmatched()
 	t := &Node{Kind: Table, open: true, Align: aligns, Start: hsrc, Line: para.Line + bytes.Count(body[:lastStart], []byte{'\n'})}
 	if lastStart == 0 {
@@ -174,6 +175,7 @@ func (p *blockParser) addTableRow(t *Node) {
 		}
 		p.padded += pad
 	}
+	p.spend(1+len(t.Align)*blockCost(TableCell), p.lineStart+p.offset)
 	row := p.tableRow(cells, len(t.Align), t.Align, p.lineStart+p.offset, p.lineNum)
 	row.End = p.lineStart + len(p.line)
 	t.AppendChild(row)

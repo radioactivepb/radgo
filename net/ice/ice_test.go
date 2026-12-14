@@ -79,7 +79,7 @@ func link(t *testing.T, ca, cb Config) (*Agent, *Agent) {
 }
 
 func connectBoth(t *testing.T, a, b *Agent, aCtl, bCtl bool) (*Conn, *Conn) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(15*time.Second, 60*time.Second))
 	defer cancel()
 	type res struct {
 		c   *Conn
@@ -269,7 +269,7 @@ func TestFailure(t *testing.T) {
 	a.AddRemoteCandidate(c)
 	a.checkTr.RTO = 10 * time.Millisecond
 	a.checkTr.Rm = 2
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	if _, err := a.Connect(ctx, true); err != ErrFailed {
 		t.Fatalf("err %v", err)

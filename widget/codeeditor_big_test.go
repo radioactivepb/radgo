@@ -304,6 +304,26 @@ func TestCodeEditorLongLineWorkEnds(t *testing.T) {
 	}
 }
 
+// TestCodeEditorLongLineOpenHeld checks that opening a long line, which
+// lays out every chunk once for its metrics, does not keep all those
+// layouts until a later paint trims them: the first frame would hold
+// some 100 KB per chunk, hundreds of megabytes for a 5 MB line.
+func TestCodeEditorLongLineOpenHeld(t *testing.T) {
+	c, _, _ := newTestCode(t, longLine(1<<20))
+	if n := len(c.row(0).pieces); n < 4*codeLaidMax {
+		t.Fatalf("only %d chunks", n)
+	}
+	held := 0
+	for _, p := range c.row(0).pieces {
+		if p.lay != nil {
+			held++
+		}
+	}
+	if held > 2*codeLaidMax+1 || len(c.laidOut) > 2*codeLaidMax+1 {
+		t.Errorf("after the first frame %d chunks hold a layout (%d listed)", held, len(c.laidOut))
+	}
+}
+
 // TestCodeEditorChunkAdvance checks codeAdvance, the caret after a
 // chunk's text, against Layout.Caret.
 func TestCodeEditorChunkAdvance(t *testing.T) {

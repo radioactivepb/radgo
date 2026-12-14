@@ -281,6 +281,16 @@ func (c *CodeEditor) newChunk(key, s string, styles []TextStyle, f *text.Face) *
 	lay := ch.layout()
 	ch.adv = codeAdvance(lay)
 	ch.top, ch.h = lay.Lines[0].Y, lay.Height
+	if n := len(c.laidOut); n > 2*codeLaidMax {
+		// Laying out a long line lays out every chunk once, for its
+		// metrics; keeping all those layouts until trimChunks drops
+		// them (two paints later) would hold hundreds of megabytes for
+		// a 5 MB line, for good if nothing paints again. Drop this one
+		// now: the few chunks in view are laid out again when drawn.
+		ch.lay, ch.rich = nil, nil
+		c.laidOut[n-1] = nil
+		c.laidOut = c.laidOut[:n-1]
+	}
 	if c.chunks == nil {
 		c.chunks = map[string]*codeChunk{}
 	}

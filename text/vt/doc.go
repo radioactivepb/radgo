@@ -36,13 +36,19 @@
 //   - CSI parameters are capped at 32 a sequence and each at about a
 //     million; a sequence with more than four intermediate bytes is
 //     ignored.
-//   - An OSC string over 8 MiB, and a DCS or APC string over 96 MiB, is
-//     dropped whole.
-//   - Images: at most [DefaultMaxImageBytes] of decoded pixels a screen
-//     ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096
-//     virtual placements, 10000 pixels a side, 1000 frames an image, and
-//     1000 cells either way for one placement. The oldest images and
-//     placements are dropped first.
+//   - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB
+//     (the largest image payload in base64), is dropped whole. The
+//     parser lets go of a big string's buffer once the string ends.
+//   - Images: at most [DefaultMaxImageBytes] (64 MiB) of decoded pixels a
+//     screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and
+//     4096 virtual placements, 1000 frames an image, and 1000 cells either
+//     way for one placement. The oldest images and placements are dropped
+//     first. One image may take at most the smaller of DefaultMaxImageBytes
+//     and Options.MaxImageBytes as RGBA (4 bytes a pixel); its size is
+//     checked before it is decoded and a larger one is refused (kitty:
+//     EFBIG; sixel: drawing past the limit is dropped), so decoding one
+//     allocates at most a few times that. A zlib stream that inflates past
+//     the limit is refused too.
 //   - Titles, notifications, user variables, colour, title and pointer
 //     stacks, prompt marks and command events are each bounded; history is
 //     [Options.Scrollback] lines.

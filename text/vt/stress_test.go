@@ -111,8 +111,11 @@ func FuzzScreen(f *testing.F) {
 	f.Add([]byte("\x1b]8;id=a;http://x\x1b\\link\x1b]8;;\x1b\\e\u0301\u0302 \U0001F468\u200d\U0001F469 a\x1b[999999b"), uint8(8), uint8(3))
 	f.Add([]byte("\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07out\r\n\x1b]133;D;0\x07\x1b[?2027h\x1b[6n\x1bP+q544e\x1b\\"), uint8(10), uint8(4))
 	f.Add([]byte("\x1b]52;c;aGVsbG8=\x07\x1b]99;i=1:d=0;hi\x1b\\\x1b]1337;SetUserVar=a=Yg==\x07\x1b[22;0t\x1b[#P\x1b[#Q"), uint8(10), uint8(4))
+	// Each over the fuzz targets' image budget (B1 of the v2-219-vt review).
+	f.Add([]byte("\x1bPq\"1;1;300;300#1!300~-!300~\x1b\\"), uint8(20), uint8(10))
+	f.Add([]byte("\x1b_Ga=T,f=32,s=200,v=200,o=z;eNrtwYEAAAAAw6D5U1/hAFUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwGcR4AAQ==\x1b\\"), uint8(20), uint8(10))
 	f.Fuzz(func(t *testing.T, data []byte, cols, rows uint8) {
-		s := NewScreen(int(cols)%200+1, int(rows)%100+1, &Options{OnReply: func([]byte) {}, Scrollback: 100})
+		s := NewScreen(int(cols)%200+1, int(rows)%100+1, &Options{OnReply: func([]byte) {}, Scrollback: 100, MaxImageBytes: fuzzImageBytes})
 		s.SetCellPixels(int(cols)%20, int(rows)%40)
 		half := len(data) / 2
 		s.Write(data[:half])
@@ -121,7 +124,8 @@ func FuzzScreen(f *testing.F) {
 		if n := len(s.parser.inter); n > maxInter {
 			t.Fatalf("%d intermediates", n)
 		}
-		if s.gfx.bytes > DefaultMaxImageBytes || len(s.gfx.images) > maxImages ||
+		checkImageBytes(t, s, fuzzImageBytes)
+		if len(s.gfx.images) > maxImages ||
 			len(s.gfx.placements) > maxPlacements || len(s.gfx.virtual) > maxPlacements {
 			t.Fatalf("images: %d bytes, %d images, %d+%d placements",
 				s.gfx.bytes, len(s.gfx.images), len(s.gfx.placements), len(s.gfx.virtual))

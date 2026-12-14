@@ -99,6 +99,16 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 - #210 doc/markdown: runs of blank lines in deeply nested lists and footnote definitions parse in linear time (64 KB
   took about 24 s, now about 10 ms): as in cmark, a blank line after another stops at the first list it reaches. No
   API or output change; no depth cap needed. Branch fix/210-markdown-nested-lists.
+- #211 doc/markdown: new `ParseErr(src, opt) (*Node, error)` returns Parse's tree plus an error wrapping new
+  `ErrTooLarge` when `Options.MaxNodes` cut the document or `Options.MaxPaddedCells` ended a table. Additive.
+- #212 doc/markdown: with GFM autolinks, Link and Text offsets are right after entities, backslash escapes and Smart
+  punctuation (they could point past the end of the source with Smart on, or at the wrong bytes), and in table cells
+  after an escaped `\|` (#223); task-list text after an entity too. No output change. Branch fix/211-212-markdown
+  (both; tables: fix/223-table-escape-offsets).
+- #223 doc/markdown: in a table cell with escaped `\|`, TableCell End and Text/Link offsets after the escape are no
+  longer one byte early per escape (the cell's content map now has spans around each escape, and plain text runs end
+  at them). No API or output change (HTML byte-identical to main on 400,000 random table inputs x 2 option sets).
+  Branch fix/223-table-escape-offsets.
 - #170 net/mimesniff: isMP4 no longer matches ftyp box sizes of 2^31 and over on 32-bit platforms; 386 seed tests for
   snappy, apng, mimesniff. Branch test/170-386-length-seeds.
 - #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or
@@ -131,6 +141,9 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
   (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
   are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
+- bughunt F1 font/sfnt: gvar glyph offsets are computed in 64 bits, so offsets of 2^31 and up no longer wrap on 386 into bytes inside the table (same result as amd64). Branch fix/bughunt-lows.
+- bughunt F2 font/sfnt: `Metrics` at a variable instance adds the MVAR xhgt/cpht deltas whenever OS/2 is v2+ and long enough, even from a default of 0, as HarfBuzz does. Branch fix/bughunt-lows.
+- bughunt L6 sys/ffi: `Open` and `Sym` pin the OS thread around dlopen/dlsym and the dlerror read (linux and darwin). Branch fix/bughunt-lows.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

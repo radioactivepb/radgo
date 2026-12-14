@@ -139,7 +139,8 @@
 // RankOptions.Tiebreak when given, so its scores can then differ from
 // Match's.
 //
-// Other term kinds (Options.Extended) score as follows. An exact term
+// Other term kinds (Options.Extended, not implemented yet: see Status; this
+// is the planned scoring) score as follows. An exact term
 // takes the first occurrence whose first rune's bonus is 8 or more, or
 // failing that the earliest occurrence with the highest first-rune bonus
 // (at the very start of the candidate that bonus is 10, or 8 under

@@ -15,7 +15,8 @@ import (
 //
 // Tell it about every packet sent with a transport-wide sequence number,
 // feed it every TransportCC packet received, and read TargetBitrate to
-// configure encoders.
+// configure encoders. It is safe for concurrent use. The target is the
+// lower of the delay-based and loss-based rates, clamped to [min, max].
 type BandwidthEstimator struct {
 	mu       sync.Mutex
 	min, max float64

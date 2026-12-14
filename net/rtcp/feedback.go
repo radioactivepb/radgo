@@ -100,6 +100,10 @@ func (s *ReceiverStats) Report(now time.Time) (r ReceptionReport, ok bool) {
 // NACKGenerator finds missing packets in a received stream and decides
 // which to request again (RFC 4585 generic NACK). Each missing packet is
 // requested up to MaxRetries times, no more often than every RetryInterval.
+// A zero or negative field means its default. A jump of more than 1000
+// sequence numbers ahead of the newest packet is taken as a stream restart:
+// the missing list is cleared instead of requesting the gap. It is safe for
+// concurrent use; the zero value is ready to use.
 type NACKGenerator struct {
 	// MaxRetries per packet (default 10).
 	MaxRetries int
@@ -149,7 +153,9 @@ func (g *NACKGenerator) Received(seq uint16) {
 	}
 }
 
-// Missing returns the sequence numbers to request now, in order.
+// Missing returns the sequence numbers to request now, oldest first. It
+// counts each returned number as one request and drops packets that are
+// older than MaxAge or have used up MaxRetries.
 func (g *NACKGenerator) Missing(now time.Time) []uint16 {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -180,7 +186,9 @@ func (g *NACKGenerator) Missing(now time.Time) []uint16 {
 }
 
 // RetransmitBuffer keeps recently sent packets so that NACKed ones can be
-// sent again. Packets are stored by sequence number in a ring.
+// sent again. Packets are stored by sequence number in a ring, so a newer
+// packet whose number maps to the same slot replaces an older one. It is
+// safe for concurrent use.
 type RetransmitBuffer struct {
 	mu   sync.Mutex
 	pkts [][]byte

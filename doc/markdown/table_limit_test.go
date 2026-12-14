@@ -118,3 +118,22 @@ func TestTablePaddingLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestTableCellEscapeRange checks a cell's source range when it has
+// "\|" escapes (radlib-go #223: its End was one byte early per escape).
+func TestTableCellEscapeRange(t *testing.T) {
+	src := "| a | b |\n|-|-|\n| x \\| y \\|| \\|z |\n"
+	doc := Parse([]byte(src), &GFM)
+	checkTree(t, []byte(src), doc)
+	var cells []string
+	doc.Walk(func(n *Node, entering bool) bool {
+		if entering && n.Kind == TableCell {
+			cells = append(cells, src[n.Start:n.End])
+		}
+		return true
+	})
+	want := []string{"a", "b", `x \| y \|`, `\|z`}
+	if strings.Join(cells, "^") != strings.Join(want, "^") {
+		t.Errorf("cells at %q, want %q", cells, want)
+	}
+}

@@ -281,3 +281,43 @@ func TestMoveReplaceLinkByLinkToIt(t *testing.T) {
 	}
 	noLeftovers(t, d)
 }
+
+// Re-review 2 B1: a link reached through a linked folder (home/lnk ->
+// data/a) is resolved by the kernel, not lexically, so moving it over the
+// file it points at is still refused. The same when a later hop of the
+// chain goes through a linked folder, and when the replaced item is
+// itself a link.
+func TestMoveReplaceLinkThroughLinkedFolder(t *testing.T) {
+	for _, tc := range []struct{ name, src, dst, want string }{
+		{"one hop", "home/lnk/x", "data/b/x", "T"},
+		{"two hops", "data/c/x", "data/b/x", "T"},
+		{"link over link", "home/lnk/y", "data/b/y", "U"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			for _, dir := range []string{"data/a", "data/b", "data/c", "home"} {
+				os.MkdirAll(filepath.Join(d, dir), 0o755)
+			}
+			write(t, filepath.Join(d, "data/b/x"), "T")
+			write(t, filepath.Join(d, "data/U"), "U")
+			symlinkOrSkip(t, filepath.Join("..", "b", "x"), filepath.Join(d, "data/a/x"))
+			symlinkOrSkip(t, filepath.Join("..", "U"), filepath.Join(d, "data/b/y"))
+			symlinkOrSkip(t, filepath.Join("..", "b", "y"), filepath.Join(d, "data/a/y"))
+			symlinkOrSkip(t, filepath.Join(d, "data/a"), filepath.Join(d, "home/lnk"))
+			// data/c/x -> home/lnk/x (= data/a/x) -> ../b/x: the second
+			// hop's folder is the linked one.
+			symlinkOrSkip(t, filepath.Join("..", "..", "home", "lnk", "x"), filepath.Join(d, "data/c/x"))
+			err := Move(bg, []string{filepath.Join(d, tc.src)}, filepath.Join(d, "data/b"), answer(Replace, false))
+			if !errors.Is(err, ErrLinkToReplaced) {
+				t.Fatalf("err=%v", err)
+			}
+			if read(t, filepath.Join(d, tc.dst)) != tc.want {
+				t.Fatalf("%s lost", tc.dst)
+			}
+			if _, err := os.Lstat(filepath.Join(d, tc.src)); err != nil {
+				t.Fatalf("source gone: %v", err)
+			}
+			noLeftovers(t, d)
+		})
+	}
+}

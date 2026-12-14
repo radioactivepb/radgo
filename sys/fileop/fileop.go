@@ -485,7 +485,16 @@ const maxLinkHops = 40
 
 // linkLeadsTo reports whether following the symbolic link src, one hop at
 // a time, reaches the item d (compared by identity, links included).
+//
+// The kernel check (os.Stat) catches a chain that ends at d. The hop walk
+// catches d being a link inside the chain. Each relative target is joined
+// to its link's folder after that folder is resolved: filepath.Join cleans
+// ".." lexically, which goes wrong when the folder is reached through a
+// linked folder (src = home/lnk/x with home/lnk -> data/a).
 func linkLeadsTo(src string, d fs.FileInfo) bool {
+	if st, err := os.Stat(src); err == nil && os.SameFile(st, d) {
+		return true
+	}
 	p := src
 	for range maxLinkHops {
 		t, err := os.Readlink(p)
@@ -493,7 +502,11 @@ func linkLeadsTo(src string, d fs.FileInfo) bool {
 			return false
 		}
 		if !filepath.IsAbs(t) {
-			t = filepath.Join(filepath.Dir(p), t)
+			dir, err := filepath.EvalSymlinks(filepath.Dir(p))
+			if err != nil {
+				return false
+			}
+			t = filepath.Join(dir, t)
 		}
 		li, err := os.Lstat(t)
 		if err != nil {

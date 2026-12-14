@@ -49,6 +49,12 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #200 auth/oidc, auth/jose: Verify passes the caller's ctx to key fetching (jose.VerifyContext/KeyFuncContext); new
   `jose.VerifyOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys` = 16; negative = no limit). Behaviour change: a
   token without kid whose KeySet offers more than 16 fitting keys now fails with ErrTooLarge.
+- #115, #116, #117 encoding/toml (PR #132, RadTerm): new `Decoder.DecodeMetadata(v) (*Metadata, error)` with
+  `Metadata.Keys`, `Undecoded`, `IsDefined` and `Key{Line, Column}`/`Path()`; `*DecodeError` gains `Line`/`Column`.
+  Behaviour changes: the DecodeError message starts "toml: line N, column M: " when known; a *DecodeError returned by
+  an Unmarshaler comes back as a positioned copy that unwraps to it (errors.Is matches, == does not); a failing Unmarshal parses twice to
+  find the position; finite floats past float64's range (`1e400`) are a ParseError (were ±Inf). Branch
+  takeover/132-toml-metadata.
 - #206 auth/jose: `DecryptOptions.MaxCandidateKeys` (default `DefaultMaxCandidateKeys`, 16) caps the keys Decrypt tries
   per recipient, like Verify. Behaviour change: Decrypt of a token without kid against a KeySet with more than 16
   fitting keys now fails with ErrTooLarge.

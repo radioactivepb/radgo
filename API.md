@@ -218,7 +218,7 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
 
       # Status
 
-      Stable: inside the v1 compatibility promise (API.md, "Stability and
+      Stable: inside the v2 compatibility promise (API.md, "Stability and
       experimental packages").
 
   or the `Experimental:` section below. A line starting `Stable:` or
@@ -236,7 +236,7 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
   change or be removed without the deprecation steps below, and other
   packages here must not depend on one for anything they document as
   working.
-- No experimental package is inside the v1 compatibility promise (Josh,
+- No experimental package is inside the v2 compatibility promise (Josh,
   2026-12-11, radlib #33). The rule, as the README states it:
   "Experimental: may change in any release; packages graduate one at a
   time in a minor release." A package graduates by dropping its
@@ -254,7 +254,7 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
 
 ## Compatibility and deprecation
 
-The repositories are before v1, but callers' code must keep compiling
+Under the v2 compatibility promise, callers' code must keep compiling
 and behaving the same:
 
 - Add rather than change. A new field, method, function or optional

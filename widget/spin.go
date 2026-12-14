@@ -31,8 +31,11 @@ type SpinBox struct {
 	// LocaleFormat shows the value the way the locale writes numbers
 	// (digits, decimal and grouping separators, minus sign and its
 	// placement, from intl/number) and reads typed text the same way.
-	// Plain ASCII input such as "1234.5" or "-3,5" is still accepted. The
-	// zero value keeps the ASCII display.
+	// Plain ASCII input such as "1234.5" or "-3,5" is still accepted,
+	// except where it is also a valid grouped number: in a locale that
+	// groups with "." (de), "1.234" is read as 1234, not 1.234. Without
+	// a Root the locale comes from LC_ALL, LC_NUMERIC or LANG. The zero
+	// value keeps the ASCII display.
 	LocaleFormat bool
 	// Locale is the BCP 47 tag LocaleFormat uses (for example "de-DE" or
 	// "ar-EG"). Empty means the Root's locale; an invalid tag is ignored.

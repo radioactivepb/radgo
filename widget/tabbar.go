@@ -427,6 +427,11 @@ func (t *TabBar) Event(e Event) bool {
 			t.finishDrag(false)
 			t.pressTab = -1
 		case PointerUp:
+			if t.pressTab >= 0 && e.Button != window.ButtonLeft {
+				// Only the button that started the drag ends it: a
+				// right or middle release mid-drag is not a drop.
+				return true
+			}
 			if t.pressTab >= 0 {
 				t.finishDrag(true)
 				t.pressTab = -1

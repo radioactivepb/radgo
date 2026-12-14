@@ -219,7 +219,7 @@ func (n *calNames) weekNum(w int) string {
 }
 
 func (c *Calendar) localeData() *calNames {
-	tag := resolveLocale(c.Locale, c.Root())
+	tag := resolveLocale(c.Locale, c.Root(), "LC_TIME")
 	if c.names == nil || c.names.tag != tag.String() {
 		c.names = newCalNames(tag)
 	}
@@ -228,7 +228,11 @@ func (c *Calendar) localeData() *calNames {
 
 // resolveLocale returns the locale a widget uses: override if it is a
 // valid tag, else the Root's, else the environment's.
-func resolveLocale(override string, r *Root) locale.Tag {
+//
+// env is the environment variable that gives the locale when there is
+// no Root: LC_TIME for dates, LC_NUMERIC for numbers (LC_ALL wins, then
+// LANG, see locale.FromEnv).
+func resolveLocale(override string, r *Root, env string) locale.Tag {
 	if override != "" {
 		if t, err := locale.Parse(override); err == nil {
 			return t.Canonical()
@@ -237,7 +241,7 @@ func resolveLocale(override string, r *Root) locale.Tag {
 	if r != nil {
 		return r.Locale()
 	}
-	return locale.FromEnv("LC_TIME")
+	return locale.FromEnv(env)
 }
 
 // ThemeChanged drops the cached locale data, since the locale may have

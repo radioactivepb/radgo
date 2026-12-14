@@ -23,7 +23,7 @@ type portalBackend struct {
 }
 
 func openPortal(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
-	bus, err := dbus.SessionClient()
+	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}

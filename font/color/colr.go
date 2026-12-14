@@ -23,12 +23,12 @@ type colrTable struct {
 	layerList data // LayerList
 	clipList  data // ClipList
 	// Variations (version 1): the DeltaSetIndexMap (nil: indices are
-	// used as they are), the item variation store, and its region
-	// scalars at the font's instance (nil at the default instance, where
-	// nothing varies).
-	varMap  *varstore.DeltaSetMap
-	store   *varstore.Store
-	scalars []float32
+	// used as they are), the item variation store, and the store at the
+	// font's instance (nil at the default instance, where nothing
+	// varies).
+	varMap *varstore.DeltaSetMap
+	store  *varstore.Store
+	vars   *varstore.Instance
 }
 
 func parseCOLR(b []byte) colrTable {
@@ -71,10 +71,10 @@ func parseCOLR(b []byte) colrTable {
 // setCoords sets the instance's normalized coordinates (F2Dot14, one per
 // axis); nil or all zero is the default instance.
 func (t *colrTable) setCoords(coords []int16) {
-	t.scalars = nil
+	t.vars = nil
 	for _, c := range coords {
 		if c != 0 {
-			t.scalars = t.store.Scalars(coords)
+			t.vars = varstore.NewInstance(t.store, coords)
 			return
 		}
 	}
@@ -85,7 +85,7 @@ func (t *colrTable) setCoords(coords []int16) {
 // ItemVarStoreInstancer (base+i, through the DeltaSetIndexMap if there is
 // one). It is 0 at the default instance and for noVar.
 func (t *colrTable) delta(base uint32, i int) float32 {
-	if t.scalars == nil || base == noVar {
+	if t.vars == nil || base == noVar {
 		return 0
 	}
 	idx := base + uint32(i) // wraps like HarfBuzz's unsigned sum
@@ -95,7 +95,7 @@ func (t *colrTable) delta(base uint32, i int) float32 {
 	} else {
 		outer, inner = int(idx>>16), int(idx&0xFFFF)
 	}
-	return t.store.Delta(outer, inner, t.scalars)
+	return t.vars.Delta(outer, inner)
 }
 
 func (t *colrTable) hasData() bool { return t.d != nil && (t.numBase > 0 || t.version > 0) }
@@ -187,7 +187,7 @@ func (t *colrTable) clipBox(g uint32) (Extents, bool) {
 				return Extents{}, false
 			}
 			xMin, yMin, xMax, yMax := int32(b.i16(1)), int32(b.i16(3)), int32(b.i16(5)), int32(b.i16(7))
-			if f == 2 && t.scalars != nil {
+			if f == 2 && t.vars != nil {
 				// A variable box grows outward to whole units.
 				base := b.u32(9)
 				xMin = satAdd32(xMin, floorInt32(t.delta(base, 0)))

@@ -57,8 +57,9 @@
 //     drive is refused too.
 //   - When Move has to copy, it syncs each copied file and (except on
 //     Windows) each destination folder it wrote to disk, and removes the
-//     sources only after the whole top-level source is in place. A source file changed since it was copied is kept
-//     (ErrSourceChanged), and so is a folder that gained new entries.
+//     sources only after the whole top-level source is in place. A source
+//     file changed since it was copied is kept (ErrSourceChanged), and so
+//     is a folder that gained new entries.
 //
 // Cancelling the context stops the operation between chunks (at most
 // Options.BufferSize bytes) and removes the partly written file. Files
@@ -179,9 +180,9 @@ var ErrNotMovable = errors.New("fileop: cannot move a special file to another fi
 
 // ErrLinkToReplaced is returned by Move when Replace would put a
 // symbolic link in place of an item its chain of links leads to (the
-// item itself, or a link on the way), which would leave a link to itself
-// and lose the item or the old link's target. Nothing is changed for
-// that source.
+// item itself, a link on the way, or something inside it), which would
+// leave a link to itself and lose the item or the old link's target.
+// Nothing is changed for that source.
 var ErrLinkToReplaced = errors.New("fileop: cannot replace an item with a link to it")
 
 // ErrSourceChanged is returned by Move when a source that had to be
@@ -484,13 +485,16 @@ func kind(m fs.FileMode) int {
 const maxLinkHops = 40
 
 // linkLeadsTo reports whether following the symbolic link src, one hop at
-// a time, reaches the item d (compared by identity, links included).
+// a time, reaches the item d or something inside it (compared by
+// identity, links included).
 //
 // The kernel check (os.Stat) catches a chain that ends at d. The hop walk
-// catches d being a link inside the chain. Each relative target is joined
-// to its link's folder after that folder is resolved: filepath.Join cleans
-// ".." lexically, which goes wrong when the folder is reached through a
-// linked folder (src = home/lnk/x with home/lnk -> data/a).
+// catches d being a link inside the chain, and a hop that lies inside d
+// (which Replace would remove). Each hop is placed by the file system:
+// its target is appended to its link's folder without cleaning, and every
+// link in the folder part is resolved before ".." is applied, because
+// lexical cleaning goes wrong when a folder on the way is a link
+// (data/a/y -> ../q/../y with data/q -> data/b/sub names data/b/y).
 func linkLeadsTo(src string, d fs.FileInfo) bool {
 	if st, err := os.Stat(src); err == nil && os.SameFile(st, d) {
 		return true
@@ -502,25 +506,52 @@ func linkLeadsTo(src string, d fs.FileInfo) bool {
 			return false
 		}
 		if !filepath.IsAbs(t) {
-			dir, err := filepath.EvalSymlinks(filepath.Dir(p))
-			if err != nil {
-				return false
-			}
-			t = filepath.Join(dir, t)
+			dir, _ := filepath.Split(p)
+			t = dir + t // not Join: it would clean ".." lexically
 		}
-		li, err := os.Lstat(t)
+		loc, err := locate(t)
 		if err != nil {
 			return false
 		}
-		if os.SameFile(li, d) {
-			return true
+		// loc's folder part has no links left, so filepath.Dir walks
+		// its real parents.
+		for a := loc; ; a = filepath.Dir(a) {
+			if ai, err := os.Lstat(a); err == nil && os.SameFile(ai, d) {
+				return true
+			}
+			if a == filepath.Dir(a) {
+				break
+			}
 		}
-		if li.Mode()&fs.ModeSymlink == 0 {
+		li, err := os.Lstat(loc)
+		if err != nil || li.Mode()&fs.ModeSymlink == 0 {
 			return false
 		}
-		p = t
+		p = loc
 	}
 	return false
+}
+
+// locate returns p with every link in its folder part resolved by the
+// file system; the last element is kept as it is (it may be a link).
+// When the last element is "." or ".." the whole path is resolved.
+func locate(p string) (string, error) {
+	vol := len(filepath.VolumeName(p))
+	for len(p) > vol+1 && os.IsPathSeparator(p[len(p)-1]) {
+		p = p[:len(p)-1]
+	}
+	dir, base := filepath.Split(p)
+	if base == "" || base == "." || base == ".." {
+		return filepath.EvalSymlinks(p)
+	}
+	if dir == "" {
+		dir = "."
+	}
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, base), nil
 }
 
 // replaceAside sets the existing dst aside, puts src there and then

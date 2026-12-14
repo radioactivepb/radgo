@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -164,3 +165,50 @@ type swatch struct {
 
 func (s *swatch) Measure(c Constraints) Size { return c.Clamp(Size{c.MaxW, 0}) }
 func (s *swatch) Paint(p *Painter)           { p.Fill(s.Bounds(), s.c) }
+
+// A TextArea without wrapping, with both scroll bars showing, matches a
+// full repaint after every scroll, at whole and fractional scales and in
+// both directions (#113: a vertical scroll copied the horizontal bar's
+// top row up into the text, a 1 px stripe; a sideways one copied the
+// vertical bar into the text).
+func TestTextAreaNoWrapScrollRepaint(t *testing.T) {
+	for _, tc := range []struct {
+		scale float64
+		dir   Direction
+	}{{1, DirLTR}, {1.5, DirLTR}, {2, DirLTR}, {1, DirRTL}, {1.5, DirRTL}} {
+		t.Run(fmt.Sprint(tc.scale, tc.dir == DirRTL), func(t *testing.T) {
+			ah := newAgedHost(400, 260, 1)
+			ah.scale = tc.scale
+			r := NewRoot(copyHost{ah}, testTheme(t, Light))
+			r.SetDirection(tc.dir)
+			a := NewTextArea()
+			a.SetWrap(false)
+			var long string
+			for i := 0; i < 80; i++ {
+				long += fmt.Sprintf("line %d of the text area, long enough to scroll sideways %s\n", i, strings.Repeat("w", i%7*9))
+			}
+			a.SetText(long)
+			a.Grow = 1
+			r.SetContent(Padded(Pad(8), a))
+			frame := func(what string) {
+				t.Helper()
+				if err := r.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				want := gfx.NewSurface(ah.shown.W, ah.shown.H)
+				r.Paint(want)
+				if n, at := diffPixels(ah.shown, want); n > 0 {
+					t.Fatalf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
+				}
+			}
+			frame("start")
+			if _, _, ok := a.s.thumb(2); !ok {
+				t.Fatal("no horizontal scroll bar")
+			}
+			for i, d := range []gfx.Point{{Y: 13}, {Y: 40}, {X: 30}, {Y: -9}, {X: -12, Y: 7}, {X: 5}, {Y: 300}, {Y: -50}} {
+				a.s.scrollBy(d, false)
+				frame(fmt.Sprint("scroll ", i, " by ", d))
+			}
+		})
+	}
+}

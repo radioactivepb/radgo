@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Store is a folder of Markdown notes: every .md file under Root is a
@@ -235,7 +236,13 @@ func safeName(s, fallback string) string {
 	s = strings.TrimLeft(strings.TrimSpace(s), ".")
 	s = strings.TrimSpace(s)
 	if len(s) > 120 {
-		s = s[:120]
+		// Cut on a character boundary: half a character makes a name
+		// that is not valid UTF-8, which macOS refuses.
+		n := 120
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = strings.TrimSpace(s[:n])
 	}
 	if s == "" {
 		return fallback

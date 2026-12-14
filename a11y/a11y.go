@@ -244,7 +244,8 @@ type Text struct {
 	SelStart, SelEnd int // equal when nothing is selected
 	// Lines, if set, are the visual lines of the text as shown, soft
 	// wraps included, for character extents, hit testing and line
-	// navigation.
+	// navigation. They are in text order (by Start) and may be only
+	// the lines on screen.
 	Lines []TextLine
 }
 

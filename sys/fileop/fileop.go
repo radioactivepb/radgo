@@ -25,14 +25,18 @@
 // entry, copying only what has to cross file systems.
 //
 // What Copy copies: regular files with their permission bits (made
-// writable for the owner) and modification time, and folders (made
+// writable for the owner) and modification time, where the destination
+// file system allows setting them, and folders (made
 // readable, writable and searchable for the owner; their modification
 // time is not kept). Symbolic links to files are followed
 // and the target's content is copied; symbolic links to folders and
 // dangling links are skipped, so link loops cannot make a copy endless.
 // Sockets, devices, named pipes and Windows junctions or other reparse
 // points are skipped. Ownership, extended attributes, ACLs and sparse
-// regions are not copied. When Move has to copy, it recreates symbolic
+// regions are not copied, nor Windows alternate data streams; so a copy
+// loses the "downloaded from the internet" mark (Mark of the Web, the
+// Zone.Identifier stream on Windows, the quarantine attribute on macOS)
+// and the warning the system shows before opening such a file. When Move has to copy, it recreates symbolic
 // links as links instead, and refuses (ErrNotMovable) a source holding a
 // socket, named pipe, device or reparse point, so removing the source
 // never loses anything.
@@ -62,7 +66,8 @@
 //     is a folder that gained new entries.
 //
 // Cancelling the context stops the operation between chunks (at most
-// Options.BufferSize bytes) and removes the partly written file. Files
+// Options.BufferSize bytes) or between entries of a folder being counted
+// or checked, and removes the partly written file. Files
 // already finished stay where they are (a folder copied part-way stays
 // too, so a retry meets it as a conflict); a Move that is cancelled
 // leaves each source either moved or still in place, never both missing.
@@ -90,8 +95,9 @@
 // and macOS, Windows rename rules (read-only or open files, junctions)
 // and real removable or network file systems have not been checked on a
 // real system. A cross-device Move drops what a copy does not carry
-// (ownership, extended attributes, ACLs; on macOS also Finder tags,
-// quarantine flags and resource forks) before it removes the source.
+// (ownership, extended attributes, ACLs, Windows alternate data streams
+// including the Mark of the Web; on macOS also Finder tags, quarantine
+// flags and resource forks) before it removes the source.
 package fileop
 
 import (
@@ -125,8 +131,15 @@ const (
 	// of different kinds is resolved as KeepBoth without asking, so a
 	// "Replace all" given for files never removes a folder, nor the other
 	// way round.
+	//
+	// Replace never removes or merges into an item that the same call
+	// wrote: two sources with the same name, or names that the destination
+	// file system treats as the same ("README" and "Readme" on a
+	// case-insensitive drive), are both kept, the later one written next to
+	// the first as with KeepBoth, without asking.
 	Replace Resolution = iota
-	// KeepBoth writes the new item as "name (2).ext" (see UniqueName).
+	// KeepBoth writes the new item as "name (2).ext" (see UniqueName; a
+	// folder is numbered at the end, whatever kind the existing item is).
 	KeepBoth
 	// Skip leaves the destination alone and goes on with the next source.
 	Skip
@@ -193,6 +206,10 @@ var ErrSourceChanged = errors.New("fileop: source changed while it was moved")
 // rename is os.Rename; tests replace it to simulate EXDEV.
 var rename = os.Rename
 
+// chmod is os.Chmod; tests replace it to simulate a file system that
+// refuses it.
+var chmod = os.Chmod
+
 // syncFolder is syncDir; tests replace it to see when folders are synced.
 var syncFolder = syncDir
 
@@ -209,6 +226,8 @@ func Copy(ctx context.Context, srcs []string, destDir string, opt *Options) erro
 
 // Move moves each source into the folder destDir, which must exist. It
 // renames where it can and otherwise copies and then removes the source.
+// A source inside an earlier source (or named twice) is moved with that
+// source and not again.
 // Errors and callbacks are as for Copy; in addition it returns an error
 // wrapping ErrNotMovable or ErrSourceChanged as described in the package
 // doc.
@@ -260,6 +279,161 @@ type op struct {
 	// their folder), the sources a Move copied instead of renaming. They
 	// are removed only after the whole top-level source is in place.
 	pending []copied
+	// made holds, by destination folder, the items this call wrote
+	// there, so a later conflict with one of them is never resolved by
+	// replacing it (see Replace). The entry of a folder this call
+	// created is dropped once the folder is complete: nothing is placed
+	// there again.
+	made map[string]*madeIn
+}
+
+// madeIn is what this call wrote in one destination folder.
+type madeIn struct {
+	names map[string]bool
+	// items are the Lstats taken right after writing, by metadata, so a
+	// conflict compares identities only with items that look the same.
+	items map[metaKey][]fs.FileInfo
+	// listing is the folder's entry names, read the first time the
+	// fallback in ours needs it and kept up to date by record.
+	listing map[string]bool
+	// merged are the existing folders here that this call merged into,
+	// by the name first used and their Lstat.
+	merged []mergedDir
+}
+
+type mergedDir struct {
+	name string
+	info fs.FileInfo
+}
+
+// in returns what this call wrote in the folder dir, creating the entry.
+func (o *op) in(dir string) *madeIn {
+	if o.made == nil {
+		o.made = map[string]*madeIn{}
+	}
+	m := o.made[dir]
+	if m == nil {
+		m = &madeIn{names: map[string]bool{}, items: map[metaKey][]fs.FileInfo{}}
+		o.made[dir] = m
+	}
+	return m
+}
+
+// mergeTarget returns the path to merge into for the existing folder d at
+// dst: the name it is listed under in its folder, or the name this call
+// first merged into it by. On a case-insensitive file system "Sub" and
+// "sub" so give one path, and what this call wrote inside the folder is
+// found again by that path.
+func (o *op) mergeTarget(dst string, d fs.FileInfo) string {
+	dir, name := filepath.Dir(dst), filepath.Base(dst)
+	m := o.in(dir)
+	for _, md := range m.merged {
+		if md.name == name || os.SameFile(md.info, d) {
+			return filepath.Join(dir, md.name)
+		}
+	}
+	if m.listing == nil {
+		m.listing = listNames(dir)
+	}
+	if m.listing != nil && !m.listing[name] {
+		// Found under another name; some FUSE file systems number items
+		// per name, so take the listed name that folds to it.
+		for n := range m.listing {
+			if strings.EqualFold(n, name) {
+				name = n
+				break
+			}
+		}
+	}
+	for _, md := range m.merged {
+		if md.name == name {
+			return filepath.Join(dir, name)
+		}
+	}
+	m.merged = append(m.merged, mergedDir{name, d})
+	return filepath.Join(dir, name)
+}
+
+// record notes that this call wrote dst.
+func (o *op) record(dst string) {
+	m := o.in(filepath.Dir(dst))
+	name := filepath.Base(dst)
+	m.names[name] = true
+	if info, err := os.Lstat(dst); err == nil {
+		k := keyOf(info)
+		m.items[k] = append(m.items[k], info)
+	}
+	if m.listing != nil {
+		m.listing[name] = true
+	}
+}
+
+// ours reports whether the existing item d at dst is one this call wrote:
+// by name, or by identity when the destination file system maps another
+// name (another letter case, another Unicode normalisation) to it.
+//
+// Some FUSE file systems number items per name, so an item looked up by
+// another name has another identity. As a fallback, d counts as ours when
+// it looks like an item this call wrote in the same folder (same mode;
+// for files also size and modification time) and the folder has no entry
+// named exactly like dst, so the file system found d under another name.
+// A wrong guess only writes "name (2)" instead of replacing, never the
+// other way round.
+func (o *op) ours(dst string, d fs.FileInfo) bool {
+	m := o.made[filepath.Dir(dst)]
+	if m == nil {
+		return false
+	}
+	name := filepath.Base(dst)
+	if m.names[name] {
+		return true
+	}
+	same := m.items[keyOf(d)]
+	for _, a := range same {
+		if os.SameFile(a, d) {
+			return true
+		}
+	}
+	if len(same) == 0 {
+		return false
+	}
+	if m.listing == nil {
+		m.listing = listNames(filepath.Dir(dst))
+	}
+	return m.listing == nil || !m.listing[name]
+}
+
+// metaKey is the metadata that an item seen under two names shares.
+type metaKey struct {
+	mode  fs.FileMode
+	size  int64
+	mtime int64 // Unix nanoseconds
+}
+
+func keyOf(fi fs.FileInfo) metaKey {
+	if realDir(fi.Mode()) {
+		return metaKey{mode: fi.Mode()} // a folder's size and time change as it fills
+	}
+	return metaKey{fi.Mode(), fi.Size(), fi.ModTime().UnixNano()}
+}
+
+// listNames returns the entry names of the folder dir, or nil when it
+// cannot be read.
+func listNames(dir string) map[string]bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(-1)
+	if err != nil {
+		return nil
+	}
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		set[n] = true
+	}
+	return set
 }
 
 // copied is a Move source that was copied, with its Lstat from before
@@ -291,10 +465,19 @@ func run(ctx context.Context, move bool, srcs []string, destDir string, opt *Opt
 	}
 	o.destInfo = destInfo
 	abs := make([]string, 0, len(srcs))
+srcLoop:
 	for _, s := range srcs {
 		a, err := filepath.Abs(s)
 		if err != nil {
 			return err
+		}
+		if move {
+			// Moving an earlier source moves this one too.
+			for _, e := range abs {
+				if a == e || within(a, e) {
+					continue srcLoop
+				}
+			}
 		}
 		if err := intoItself(a, dest, realDest); err != nil {
 			return err
@@ -302,7 +485,7 @@ func run(ctx context.Context, move bool, srcs []string, destDir string, opt *Opt
 		abs = append(abs, a)
 	}
 	for _, s := range abs {
-		n, b, err := measure(s, destInfo)
+		n, b, err := measure(ctx, s, destInfo)
 		if err != nil {
 			if errors.Is(err, ErrIntoItself) {
 				return fmt.Errorf("fileop: %s: %w", s, ErrIntoItself)
@@ -372,7 +555,7 @@ func (o *op) one(ctx context.Context, src, destDir string) error {
 	}
 	if same {
 		if o.move {
-			return o.skip(src) // moving onto itself: nothing to do
+			return o.skip(ctx, src) // moving onto itself: nothing to do
 		}
 		dst = UniqueName(dst) // duplicate in place
 	}
@@ -421,7 +604,13 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 		}
 		// Below a merged folder Replace applies without asking.
 		res, remembered := Replace, false
-		if top {
+		switch {
+		case o.ours(dst, d):
+			// This call wrote dst a moment ago, from another source: it
+			// did not exist when the caller started, and replacing it
+			// would lose that source (see Replace).
+			res = KeepBoth
+		case top:
 			res, remembered = o.resolve(dst, srcDir)
 		}
 		if res == Replace && (!top || remembered) && kind(info.Mode()) != kind(d.Mode()) {
@@ -433,13 +622,22 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 		case Cancel:
 			return fmt.Errorf("fileop: %w", context.Canceled)
 		case Skip:
-			return o.skip(src)
+			return o.skip(ctx, src)
 		case KeepBoth:
-			dst = UniqueName(dst)
+			dst = uniqueName(dst, srcDir)
 		case Replace:
 			switch {
+			case o.move && os.SameFile(li, d):
+				// dst is another hard link to the source: renaming one
+				// link over another does nothing (POSIX), so the move
+				// is done by removing the source's name.
+				if err := o.skip(ctx, src); err != nil {
+					return err
+				}
+				return os.Remove(src)
 			case srcDir && dDir:
 				merge = true
+				dst = o.mergeTarget(dst, d)
 			case d.Mode().IsRegular() && info.Mode().IsRegular():
 				// A file over a file: the final rename replaces it in
 				// one step, so the old file stays until the new one is
@@ -591,9 +789,13 @@ func (o *op) put(ctx context.Context, src, dst string, li, info fs.FileInfo, mer
 	isLink := li.Mode()&fs.ModeSymlink != 0
 	srcDir := realDir(info.Mode())
 	if o.move && canRename && !merge {
-		n, b, _ := measure(src, nil)
-		err := rename(src, dst)
+		n, b, err := measure(ctx, src, nil)
+		if err != nil && ctx.Err() != nil {
+			return false, err
+		}
+		err = rename(src, dst)
 		if err == nil {
+			o.record(dst)
 			o.prog.FilesDone += n
 			o.prog.BytesDone += b
 			o.prog.Name = filepath.Base(src)
@@ -604,7 +806,7 @@ func (o *op) put(ctx context.Context, src, dst string, li, info fs.FileInfo, mer
 		}
 		// Copy instead. Refuse up front a tree holding anything a copy
 		// cannot carry, so nothing is copied or removed for it.
-		if err := checkMovable(src); err != nil {
+		if err := checkMovable(ctx, src); err != nil {
 			return false, err
 		}
 		canRename = false
@@ -615,6 +817,7 @@ func (o *op) put(ctx context.Context, src, dst string, li, info fs.FileInfo, mer
 		if err := o.copyLink(src, dst); err != nil {
 			return false, err
 		}
+		o.record(dst)
 	case srcDir:
 		// Second line of defence against copying a folder into itself
 		// (run checks the whole tree first): never descend into the
@@ -626,6 +829,7 @@ func (o *op) put(ctx context.Context, src, dst string, li, info fs.FileInfo, mer
 			if err := os.Mkdir(dst, info.Mode().Perm()|0o700); err != nil {
 				return false, err
 			}
+			o.record(dst)
 		}
 		ents, err := os.ReadDir(src)
 		if err != nil {
@@ -641,10 +845,14 @@ func (o *op) put(ctx context.Context, src, dst string, li, info fs.FileInfo, mer
 				return false, err
 			}
 		}
+		if !merge {
+			delete(o.made, dst) // a folder this call created is not placed into again
+		}
 	case info.Mode().IsRegular():
 		if err := o.copyFile(ctx, src, dst, info); err != nil {
 			return false, err
 		}
+		o.record(dst)
 	default:
 		return false, fmt.Errorf("fileop: %s: %w", src, ErrNotMovable)
 	}
@@ -742,10 +950,13 @@ func (o *op) removeCopied() error {
 // checkMovable returns an error wrapping ErrNotMovable if the tree at
 // src holds a socket, named pipe, device or reparse point, which a copy
 // cannot carry.
-func checkMovable(src string) error {
+func checkMovable(ctx context.Context, src string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("fileop: %w", err)
 		}
 		t := d.Type()
 		if t&fs.ModeSymlink == 0 && (t&fs.ModeIrregular != 0 || !(t.IsDir() || t.IsRegular())) {
@@ -774,8 +985,11 @@ func (o *op) resolve(dst string, isDir bool) (r Resolution, remembered bool) {
 	return r, false
 }
 
-func (o *op) skip(src string) error {
-	n, b, _ := measure(src, nil)
+func (o *op) skip(ctx context.Context, src string) error {
+	n, b, err := measure(ctx, src, nil)
+	if err != nil && ctx.Err() != nil {
+		return err
+	}
 	o.prog.FilesDone += n
 	o.prog.BytesDone += b
 	o.prog.Name = filepath.Base(src)
@@ -845,9 +1059,9 @@ func (o *op) copyFile(ctx context.Context, src, dst string, info fs.FileInfo) (e
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp, info.Mode().Perm()|0o200); err != nil {
-		return err
-	}
+	// Some file systems refuse both (MTP phones and SMB through gvfs,
+	// some sshfs servers); the content matters more, as for cp.
+	_ = chmod(tmp, info.Mode().Perm()|0o200)
 	_ = os.Chtimes(tmp, info.ModTime(), info.ModTime())
 	if err := os.Rename(tmp, dst); err != nil {
 		return err
@@ -885,11 +1099,15 @@ func (o *op) report() {
 // measure counts regular files and their bytes under p, following links
 // to files but not to folders. Dangling links are ignored. When dest is
 // not nil and a folder in the tree (not reached through a link) is the
-// same folder as dest, it returns ErrIntoItself.
-func measure(p string, dest fs.FileInfo) (files int, bytes int64, err error) {
+// same folder as dest, it returns ErrIntoItself. It stops with an error
+// wrapping ctx.Err() when ctx is cancelled.
+func measure(ctx context.Context, p string, dest fs.FileInfo) (files int, bytes int64, err error) {
 	err = filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("fileop: %w", err)
 		}
 		info, err := os.Stat(q)
 		if err != nil {
@@ -918,9 +1136,16 @@ func measure(p string, dest fs.FileInfo) (files int, bytes int64, err error) {
 // itself does not exist it is still numbered, starting at 2. The result
 // can be taken by another process before it is used.
 func UniqueName(p string) string {
+	info, err := os.Stat(p)
+	return uniqueName(p, err == nil && info.IsDir())
+}
+
+// uniqueName is UniqueName for a new item that is a folder when isDir is
+// true, whatever the item at p is.
+func uniqueName(p string, isDir bool) string {
 	dir, base := filepath.Split(p)
 	ext := ""
-	if info, err := os.Stat(p); err != nil || !info.IsDir() {
+	if !isDir {
 		ext = filepath.Ext(base)
 		if ext == base {
 			ext = ""

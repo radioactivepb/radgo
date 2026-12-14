@@ -10,6 +10,10 @@
 // RichText (and so in MarkdownView) become clickable, the headings of a
 // DocView become the PDF's bookmarks, and pages can be numbered.
 //
+// # Quick start
+//
+// Print a Markdown note to a PDF file:
+//
 //	view := widget.NewMarkdownView(src)
 //	f, _ := os.Create("note.pdf")
 //	err := pdfexport.Write(f, view, &pdfexport.Options{

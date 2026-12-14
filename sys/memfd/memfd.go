@@ -5,6 +5,14 @@
 // process (for example a Wayland compositor) that maps the same pages. It
 // builds on Linux only: on other systems it has no Go files to compile.
 //
+// # Quick start
+//
+//	f, err := memfd.Create("buffer", 4096)
+//	if err != nil { ... }
+//	defer f.Close()
+//	copy(f.Data, pixels)
+//	// send f.FD to another process, for example over a Unix socket
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

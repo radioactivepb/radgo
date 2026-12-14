@@ -11,6 +11,13 @@
 // decompression bombs; they are on by default (DefaultMaxBytes,
 // DefaultMaxFiles), and only a negative Options value turns one off.
 //
+// # Quick start
+//
+//	err := extract.File("out", "release.tar.gz", nil)
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

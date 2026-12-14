@@ -49,3 +49,34 @@ func TestSubmenuClick(t *testing.T) {
 		}
 	}
 }
+
+// A menu added while another is open has no place in the bar until the
+// next Measure; Left/Right in the open menu must not step onto it
+// (bughunt W4: index out of range).
+func TestMenuBarAddWhileOpen(t *testing.T) {
+	b := NewMenuBar()
+	b.InWindow = true
+	b.AddMenu("File", &MenuItem{Label: "Open"})
+	b.AddMenu("Edit", &MenuItem{Label: "Copy"})
+	r, _ := newTestRoot(t, 600, 400, Column(b, NewLabel("x")))
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	b.openMenu(0)
+	b.AddMenu("Help", &MenuItem{Label: "About"})
+	press(r, window.KeyLeft, 0)
+	if b.open != 1 {
+		t.Errorf("Left from File opened %d, want 1 (Edit)", b.open)
+	}
+	b.openMenu(2) // not laid out yet: ignored
+	if b.open != 1 {
+		t.Errorf("openMenu on an unmeasured title: open %d", b.open)
+	}
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	press(r, window.KeyRight, 0)
+	if b.open != 2 {
+		t.Errorf("after a frame, Right from Edit opened %d, want 2 (Help)", b.open)
+	}
+}

@@ -1,5 +1,7 @@
 package sfnt
 
+import "fmt"
+
 // Op is a path segment operation.
 type Op uint8
 
@@ -178,8 +180,24 @@ func (f *Font) loadGlyf(g GlyphID, o *Outline) ([2]float32, error) {
 			a[2].X += dx
 		}
 	}
+	// Nested 2x2 component transforms can overflow float32 (each of four
+	// 0x7FFF entries doubles the scale), and Inf - Inf gives NaN. As for
+	// CFF, a glyph whose points are not finite is malformed: such points
+	// would reach rasterizers as loop bounds and give side bearings that
+	// differ by architecture.
+	for _, s := range o.Segments {
+		for _, p := range s.Args {
+			if !finite(p.X) || !finite(p.Y) {
+				o.Segments = o.Segments[:0]
+				return ph, fmt.Errorf("%w: glyph coordinate overflow", ErrMalformed)
+			}
+		}
+	}
 	return ph, nil
 }
+
+// finite reports whether x is neither infinite nor NaN.
+func finite(x float32) bool { return x-x == 0 }
 
 // leftSideBearing returns glyph g's left side bearing from hmtx, and
 // whether the table actually holds one for it.

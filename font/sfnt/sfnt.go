@@ -381,7 +381,7 @@ func (f *Font) Metrics() Metrics {
 	}
 	if f.varied() && f.vf.mvar != nil {
 		add := func(v *int, t string) {
-			*v = roundClamp(float32(*v)+f.vf.mvar.delta(tag(t), f.inst.mvar), -32768, 32767)
+			*v = addDelta(*v, f.vf.mvar.delta(tag(t), f.inst.mvar), -32768, 32767)
 		}
 		add(&m.Ascent, "hasc")
 		add(&m.Descent, "hdsc")
@@ -461,7 +461,7 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 		advance = f.AdvanceWidth(g)
 		if h.lsbMap != nil {
 			o, i := h.lsbMap.lookup(int(g))
-			return advance, roundClamp(float32(lsb)+h.store.delta(o, i, f.inst.hvar), -32768, 32767)
+			return advance, addDelta(lsb, h.store.delta(o, i, f.inst.hvar), -32768, 32767)
 		}
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
@@ -501,7 +501,7 @@ func (f *Font) AdvanceWidth(g GlyphID) int {
 	}
 	if h := f.vf.hvar; h != nil {
 		o, i := h.advMap.lookup(int(g))
-		return roundClamp(float32(adv)+h.store.delta(o, i, f.inst.hvar), 0, 65535)
+		return addDelta(adv, h.store.delta(o, i, f.inst.hvar), 0, 65535)
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
 		return adv

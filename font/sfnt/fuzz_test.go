@@ -26,6 +26,11 @@ func fontTables(t testing.TB, name string) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return splitTables(b)
+}
+
+// splitTables splits a font file into its tables.
+func splitTables(b []byte) map[string][]byte {
 	d := data(b)
 	out := map[string][]byte{}
 	for i := range int(d.u16(4)) {

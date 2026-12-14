@@ -27,6 +27,7 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - Additive, merged into v2 (no API break): #118 `widget.CommandPalette`, `Command`, `Root.ShowCommandPalette`, `MenuCommands`, `MenuBar.Commands`; #117 `TabBar.Reorderable` and `OnReorder` (drag, Ctrl+Shift+Page Up/Down; `to` is the new index, unlike `List.OnMove`'s gap); #123 `SpinBox.LocaleFormat` and `SpinBox.Locale` (opt-in locale display and input). All untested on real machines.
 - 2.0 release notes: none yet (no release/v2.0.0-notes.md). They must cover the four breaks above with migration lines, the radlib-go/v2 requirement, the additive items, and the radlib 2.0 behaviour changes apps see (notify/keyring CallTimeout zero value).
 - apps/notes bug hunt V2 (branch `v2-notes-notify`): notify.New gets context.Background() and a zero CallTimeout, so each backend attempt has its own 5 s bound (needs radlib bug hunt V1, branch v2-bughunt-notify; go.mod re-pin after it merges).
+- Bug hunt 2 v2-only fixes (`fix/h2-radui-v2`, reviews/bughunt2-radui.md): B4 a right or middle click on a CommandPalette result no longer runs it (unexported `List.leftPickOnly`); B5 TabBar notes the press before OnSelect, so an OnSelect that adds or removes a tab drops the drag instead of dragging another tab; B11 SpinBox locale parse decodes one rune at a time (was O(n²)). The main-side fixes (B1-B3, B6-B10) come in with the next main merge from `fix/h2-radui`.
 
 ## v1.2.0
 

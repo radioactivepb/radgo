@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/v2/intl/number"
 )
@@ -127,8 +128,7 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 			rest = rest[len(sf.group):]
 			continue
 		}
-		r := []rune(rest)[0]
-		n := len(string(r))
+		r, n := utf8.DecodeRuneInString(rest)
 		if d, ok := sf.digits[r]; ok {
 			b.WriteRune(d)
 		} else if r >= '0' && r <= '9' {

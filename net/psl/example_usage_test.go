@@ -3,7 +3,7 @@ package psl_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/psl"
+	"git.radon.win/radon/radlib-go/v2/net/psl"
 )
 
 // A bare public suffix has no registrable domain, so RegistrableDomain

@@ -5,7 +5,7 @@ import (
 	"image"
 	"math"
 
-	"git.radon.win/radon/radlib-go/image/vectorize"
+	"git.radon.win/radon/radlib-go/v2/image/vectorize"
 )
 
 // Trace a ring drawn as one circle of radius 40, three pixels wide.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/qpack"
+	"git.radon.win/radon/radlib-go/v2/net/qpack"
 )
 
 // maxString limits each string in a field section. Zero selects the

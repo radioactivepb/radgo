@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/highlight"
-	"git.radon.win/radon/radlib-go/text/highlight/themes"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
 )
 
 func ExampleGet() {

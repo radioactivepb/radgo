@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/net/cookiejar"
+	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
 )
 
 // Save writes the jar to a writer and Load restores it, so cookies can

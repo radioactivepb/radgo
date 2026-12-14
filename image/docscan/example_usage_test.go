@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/image/docscan"
+	"git.radon.win/radon/radlib-go/v2/image/docscan"
 )
 
 // A scan larger than Options.MaxPixels is refused with ErrTooLarge.

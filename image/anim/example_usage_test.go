@@ -5,7 +5,7 @@ import (
 	"image"
 	"time"
 
-	"git.radon.win/radon/radlib-go/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
 )
 
 func ExampleCompositor_Reset() {

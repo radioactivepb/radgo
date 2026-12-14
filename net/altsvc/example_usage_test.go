@@ -3,7 +3,7 @@ package altsvc_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/altsvc"
+	"git.radon.win/radon/radlib-go/v2/net/altsvc"
 )
 
 // Format serializes parsed services back into a header value, for

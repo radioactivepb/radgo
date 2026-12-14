@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/color"
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/color"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // Palette returns the colours of palette i. A Layer's PaletteIndex

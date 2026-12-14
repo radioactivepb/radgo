@@ -3,7 +3,7 @@ package rtp_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/rtp"
+	"git.radon.win/radon/radlib-go/v2/net/rtp"
 )
 
 // RTXEncode wraps a lost packet in an RFC 4588 retransmission packet on

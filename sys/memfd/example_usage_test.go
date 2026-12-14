@@ -5,7 +5,7 @@ package memfd_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/memfd"
+	"git.radon.win/radon/radlib-go/v2/sys/memfd"
 )
 
 // Resize changes the size of a memory file and remaps Data; the prefix

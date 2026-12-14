@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/srtp"
+	"git.radon.win/radon/radlib-go/v2/net/srtp"
 )
 
 // RTCP is protected by its own Context methods, with the same keys.

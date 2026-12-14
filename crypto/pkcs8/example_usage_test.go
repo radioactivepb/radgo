@@ -5,7 +5,7 @@ import (
 	"encoding/pem"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/pkcs8"
+	"git.radon.win/radon/radlib-go/v2/crypto/pkcs8"
 )
 
 // DecryptPKCS8 works on the DER body of an encrypted key. A wrong password

@@ -31,18 +31,15 @@
 // # Timeouts
 //
 // A deadline on the context a method is given bounds the whole method.
-// With a context that has no deadline, such as
-// context.Background(), a stuck service makes a method wait without
-// limit, unless Options.CallTimeout is set; the recommended setting is
-//
-//	keyring.Open(ctx, &keyring.Options{CallTimeout: keyring.RecommendedCallTimeout})
-//
-// CallTimeout then bounds each request to the service, and a stuck
-// service gives context.DeadlineExceeded instead of hanging. The bound is
-// per request: one Get or Set makes several requests, so a slow but live
-// service can make a method take several times CallTimeout. A deadline on
-// the context replaces CallTimeout, longer or shorter. The wait for the
-// user at a prompt is bounded only by the context.
+// With a context that has no deadline, such as context.Background(),
+// each request to the service is bounded by Options.CallTimeout, which
+// defaults to DefaultCallTimeout (25 seconds), so a stuck service gives
+// context.DeadlineExceeded instead of hanging. The bound is per request:
+// one Get or Set makes several requests, so a slow but live service can
+// make a method take several times CallTimeout. A deadline on the context
+// replaces CallTimeout, longer or shorter. A negative CallTimeout turns
+// the bound off. The wait for the user at a prompt is bounded only by the
+// context.
 //
 // # macOS
 //
@@ -115,10 +112,10 @@ func (e *Error) Error() string {
 	return "keyring: " + e.Name
 }
 
-// RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds,
-// the reply timeout libdbus and GDBus (and so libsecret) use. It is not
-// applied unless set, so that zero keeps its old meaning of no bound.
-const RecommendedCallTimeout = 25 * time.Second
+// DefaultCallTimeout is the bound a zero Options.CallTimeout (or nil
+// Options) gives each request to the service: 25 seconds, the reply
+// timeout libdbus and GDBus (and so libsecret) use.
+const DefaultCallTimeout = 25 * time.Second
 
 // Options configure Open.
 type Options struct {
@@ -131,16 +128,16 @@ type Options struct {
 	Window string
 	// RequireEncryption refuses services that only offer plain sessions.
 	RequireEncryption bool
-	// CallTimeout, if positive, bounds each request to the service when
-	// the context a method was given has no deadline, so a call with
+	// CallTimeout bounds each request to the service when the context a
+	// method was given has no deadline, so a call with
 	// context.Background() cannot hang on a stuck service. The bound is
 	// per request, not per method: a method that makes several requests
 	// can take longer. It never shortens or lengthens a deadline the
 	// caller set, and it does not bound the wait for the user to answer
 	// an unlock or create prompt, which only the caller's context does.
-	// Zero or negative means no bound; RecommendedCallTimeout is the
-	// recommended value. It has no effect on the macOS Keychain, whose
-	// calls do not take a context.
+	// Zero means DefaultCallTimeout (25 s); negative means no bound. It
+	// has no effect on the macOS Keychain, whose calls do not take a
+	// context.
 	CallTimeout time.Duration
 
 	plainOnly bool // tests: ask for a plain session
@@ -361,10 +358,13 @@ func (k *Keyring) read() {
 }
 
 // bound returns ctx with the CallTimeout deadline when it has none and
-// timeout is positive.
+// timeout is not negative; zero means DefaultCallTimeout.
 func bound(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok || timeout <= 0 {
+	if _, ok := ctx.Deadline(); ok || timeout < 0 {
 		return ctx, func() {}
+	}
+	if timeout == 0 {
+		timeout = DefaultCallTimeout
 	}
 	return context.WithTimeout(ctx, timeout)
 }

@@ -24,15 +24,13 @@
 //		if ev.ID == id && ev.Action == "open" { ... }
 //	}
 //
-// With a context that has no deadline, such as context.Background(), a
-// stuck server makes New, Send, Withdraw and Capabilities wait without
-// limit, unless Options.CallTimeout is set; the recommended setting is
-//
-//	notify.New(ctx, &notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
-//
-// Send, Withdraw and Capabilities then stop after CallTimeout with
-// context.DeadlineExceeded rather than hang; the bound covers the whole
-// method call. New bounds each setup request to the server separately
+// With a context that has no deadline, such as context.Background(),
+// New, Send, Withdraw and Capabilities are bounded by
+// Options.CallTimeout, which defaults to DefaultCallTimeout (25 seconds):
+// on a stuck server, Send, Withdraw and Capabilities stop after
+// CallTimeout with context.DeadlineExceeded rather than hang; the bound
+// covers the whole method call. A negative CallTimeout turns the bound
+// off. New bounds each setup request to the server separately
 // (so a stuck portal does not use up the time the freedesktop fallback
 // needs), and reports a server that does not answer in time as
 // ErrUnavailable. A deadline on the context replaces the bound, longer
@@ -161,21 +159,20 @@ type Options struct {
 	DesktopEntry string
 	// Backend forces a backend; empty picks one (see the package doc).
 	Backend Backend
-	// CallTimeout, if positive, bounds New's setup requests (each one
+	// CallTimeout bounds New's setup requests (each one
 	// separately) and Send, Withdraw and Capabilities when the context
 	// they were given has no deadline, so a call with
 	// context.Background() cannot hang on a stuck notification server.
-	// It never shortens or lengthens a deadline the caller set. Zero or
-	// negative means no bound; RecommendedCallTimeout is the recommended
-	// value. (It is not Notification.Timeout, which is how long a
-	// notification stays on screen.)
+	// It never shortens or lengthens a deadline the caller set. Zero
+	// means DefaultCallTimeout (25 s); negative means no bound. (It is
+	// not Notification.Timeout, which is how long a notification stays
+	// on screen.)
 	CallTimeout time.Duration
 }
 
-// RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds,
-// the reply timeout libdbus and GDBus use. It is not applied unless set,
-// so that zero keeps its old meaning of no bound.
-const RecommendedCallTimeout = 25 * time.Second
+// DefaultCallTimeout is the bound a zero Options.CallTimeout (or nil
+// Options) gives: 25 seconds, the reply timeout libdbus and GDBus use.
+const DefaultCallTimeout = 25 * time.Second
 
 // Backend names a way of showing notifications.
 type Backend string
@@ -216,10 +213,10 @@ type Notifier struct {
 // New connects to the platform's notification service. A nil o means
 // all defaults. ctx bounds the connection and setup calls (not later
 // Send calls); cancel it or give it a deadline to stop a stuck
-// notification server from blocking New. When ctx has no deadline and
-// o.CallTimeout is positive, each setup request is bounded by
-// CallTimeout, as in keyring.Open; with a zero CallTimeout and no
-// deadline, a stuck server blocks New. The macOS backend does no
+// notification server from blocking New. When ctx has no deadline, each
+// setup request is bounded by o.CallTimeout (zero means
+// DefaultCallTimeout), as in keyring.Open; only a negative CallTimeout
+// and no deadline let a stuck server block New. The macOS backend does no
 // waiting I/O and ignores ctx.
 func New(ctx context.Context, o *Options) (*Notifier, error) {
 	if o == nil {
@@ -283,16 +280,19 @@ func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 }
 
 // bound returns ctx with the CallTimeout deadline when it has none and
-// CallTimeout is positive.
+// CallTimeout is not negative.
 func (n *Notifier) bound(ctx context.Context) (context.Context, context.CancelFunc) {
 	return bound(ctx, n.timeout)
 }
 
 // bound returns ctx with the timeout deadline when ctx has none and
-// timeout is positive.
+// timeout is not negative; zero means DefaultCallTimeout.
 func bound(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok || timeout <= 0 {
+	if _, ok := ctx.Deadline(); ok || timeout < 0 {
 		return ctx, func() {}
+	}
+	if timeout == 0 {
+		timeout = DefaultCallTimeout
 	}
 	return context.WithTimeout(ctx, timeout)
 }

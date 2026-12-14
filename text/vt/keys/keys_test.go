@@ -7,31 +7,31 @@ func TestEncode(t *testing.T) {
 		name string
 		key  uint32
 		m    Mods
-		o    Options
+		o    Modes
 		want string
 	}{
-		{"a", 30, Mods{}, Options{}, "a"},
-		{"shift a", 30, Mods{Shift: true}, Options{}, "A"},
-		{"caps a", 30, Mods{Caps: true}, Options{}, "A"},
-		{"caps shift a", 30, Mods{Caps: true, Shift: true}, Options{}, "a"},
-		{"caps 1", 2, Mods{Caps: true}, Options{}, "1"},
-		{"shift 1", 2, Mods{Shift: true}, Options{}, "!"},
-		{"ctrl c", 46, Mods{Ctrl: true}, Options{}, "\x03"},
-		{"ctrl [", 26, Mods{Ctrl: true}, Options{}, "\x1b"},
-		{"ctrl space", KeySpace, Mods{Ctrl: true}, Options{}, "\x00"},
-		{"alt x", 45, Mods{Alt: true}, Options{}, "\x1bx"},
-		{"enter", KeyEnter, Mods{}, Options{}, "\r"},
-		{"backspace", KeyBackspace, Mods{}, Options{}, "\x7f"},
-		{"shift tab", KeyTab, Mods{Shift: true}, Options{}, "\x1b[Z"},
-		{"up", KeyUp, Mods{}, Options{}, "\x1b[A"},
-		{"up app", KeyUp, Mods{}, Options{AppCursor: true}, "\x1bOA"},
-		{"ctrl right", KeyRight, Mods{Ctrl: true}, Options{}, "\x1b[1;5C"},
-		{"delete", KeyDelete, Mods{}, Options{}, "\x1b[3~"},
-		{"shift pgup", KeyPageUp, Mods{Shift: true}, Options{}, "\x1b[5;2~"},
-		{"f1", KeyF1, Mods{}, Options{}, "\x1bOP"},
-		{"f5", KeyF1 + 4, Mods{}, Options{}, "\x1b[15~"},
-		{"f12", KeyF12, Mods{}, Options{}, "\x1b[24~"},
-		{"shift alone", KeyLeftShift, Mods{}, Options{}, ""},
+		{"a", 30, Mods{}, Modes{}, "a"},
+		{"shift a", 30, Mods{Shift: true}, Modes{}, "A"},
+		{"caps a", 30, Mods{Caps: true}, Modes{}, "A"},
+		{"caps shift a", 30, Mods{Caps: true, Shift: true}, Modes{}, "a"},
+		{"caps 1", 2, Mods{Caps: true}, Modes{}, "1"},
+		{"shift 1", 2, Mods{Shift: true}, Modes{}, "!"},
+		{"ctrl c", 46, Mods{Ctrl: true}, Modes{}, "\x03"},
+		{"ctrl [", 26, Mods{Ctrl: true}, Modes{}, "\x1b"},
+		{"ctrl space", KeySpace, Mods{Ctrl: true}, Modes{}, "\x00"},
+		{"alt x", 45, Mods{Alt: true}, Modes{}, "\x1bx"},
+		{"enter", KeyEnter, Mods{}, Modes{}, "\r"},
+		{"backspace", KeyBackspace, Mods{}, Modes{}, "\x7f"},
+		{"shift tab", KeyTab, Mods{Shift: true}, Modes{}, "\x1b[Z"},
+		{"up", KeyUp, Mods{}, Modes{}, "\x1b[A"},
+		{"up app", KeyUp, Mods{}, Modes{AppCursor: true}, "\x1bOA"},
+		{"ctrl right", KeyRight, Mods{Ctrl: true}, Modes{}, "\x1b[1;5C"},
+		{"delete", KeyDelete, Mods{}, Modes{}, "\x1b[3~"},
+		{"shift pgup", KeyPageUp, Mods{Shift: true}, Modes{}, "\x1b[5;2~"},
+		{"f1", KeyF1, Mods{}, Modes{}, "\x1bOP"},
+		{"f5", KeyF1 + 4, Mods{}, Modes{}, "\x1b[15~"},
+		{"f12", KeyF12, Mods{}, Modes{}, "\x1b[24~"},
+		{"shift alone", KeyLeftShift, Mods{}, Modes{}, ""},
 	}
 	for _, tc := range tests {
 		if got := string(Encode(tc.key, tc.m, tc.o)); got != tc.want {

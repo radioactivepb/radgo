@@ -29,7 +29,7 @@ var kittySyms = map[uint32]rune{
 }
 
 // KittyCodeForSym returns the kitty key code of a key that is not a
-// character, given its X11 keysym, or 0.
+// character, given its X11 keysym (not an evdev code), or 0.
 func KittyCodeForSym(sym uint32) rune {
 	switch {
 	case sym >= 0xffbe && sym <= 0xffe0: // F1-F35
@@ -60,7 +60,7 @@ var kittyEvdev = map[uint32]rune{
 	77: KittyKP0 + 6, 79: KittyKP0 + 1, 80: KittyKP0 + 2, 81: KittyKP0 + 3, 82: KittyKP0,
 }
 
-// KittyKey describes an evdev key for EncodeKitty on a US layout: its
+// KittyKey describes a key, given its evdev code, for EncodeKitty on a US layout: its
 // code, what Shift makes of it, and the text it types with m held. It is
 // for when there is no keymap; with one, the layout decides all three.
 func KittyKey(key uint32, m Mods) Key {
@@ -138,8 +138,8 @@ func EncodeModifyOther(code rune, m Mods, level uint8) []byte {
 	return []byte("\x1b[27;" + itoa(modParam(m)) + ";" + itoa(int(code)) + "~")
 }
 
-// USRune returns the character the key types on a US layout without
-// modifiers, or 0 for a key that types none.
+// USRune returns the character the key, an evdev code, types on a US
+// layout without modifiers, or 0 for a key that types none.
 func USRune(key uint32) rune { return rune(printable[key][0]) }
 
 // KittyKeypadText returns the character a keypad key types (the digits
@@ -154,8 +154,8 @@ func KittyKeypadText(code rune) string {
 	return ""
 }
 
-// USText is the text key types on a US layout, shifted or not, or "" for
-// a key that types nothing. It stands in for a keymap that didn't parse.
+// USText is the text key, an evdev code, types on a US layout, shifted or
+// not, or "" for a key that types nothing. It stands in for a keymap that didn't parse.
 func USText(key uint32, shift bool) string {
 	p, ok := printable[key]
 	if !ok {

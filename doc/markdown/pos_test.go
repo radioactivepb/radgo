@@ -115,9 +115,15 @@ func FuzzParse(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
-		for _, o := range []*Options{&CommonMark, &GFM, {Smart: true, SafeHTML: true, HardBreaks: true}, {Tables: true, MaxPaddedCells: 1}} {
-			doc := Parse(src, o)
+		budgetGFM := GFM
+		budgetGFM.MaxNodes = 24
+		for _, o := range []*Options{&CommonMark, &GFM, {Smart: true, SafeHTML: true, HardBreaks: true}, {Tables: true, MaxPaddedCells: 1},
+			{MaxNodes: 3}, {Smart: true, MaxNodes: 9}, &budgetGFM} {
+			doc, p := parse(src, o)
 			checkTree(t, src, doc)
+			if n := countNodes(doc); p.nodes > p.maxNodes || n > p.maxNodes {
+				t.Fatalf("MaxNodes %d: %d nodes counted, %d in the tree", o.MaxNodes, p.nodes, n)
+			}
 			var b strings.Builder
 			if err := RenderHTML(&b, doc, o); err != nil {
 				t.Fatal(err)
@@ -221,6 +227,7 @@ func TestPathological(t *testing.T) {
 		"nested inlines":            linear(func(n int) string { return r("*", n/2) + "a" + r("*", n/2) }),
 		"many footnote refs":        linear(func(n int) string { return r("[^a]", n) + "\n\n[^a]: b\n" }),
 		"autolinks":                 linear(func(n int) string { return r("www.a.", n) + " " + r("a@b.", n) }),
+		"many www autolinks":        linear(func(n int) string { return r("www.a.co ", n) }),
 		"hard line breaks":          linear(func(n int) string { return r("a  \n", n) }),
 		"lazy continuation":         linear(func(n int) string { return "> " + r("a\n", n) }),
 		"emphasis with underscores": linear(func(n int) string { return r("_a ", n) + r("b_ ", n) }),

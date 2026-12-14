@@ -322,3 +322,95 @@ func TestVerifyMaxCandidateKeys(t *testing.T) {
 		t.Fatalf("%d keys, no kid: %v", DefaultMaxCandidateKeys, err)
 	}
 }
+
+// TestDecryptMaxCandidateKeys is issue #206: Decrypt goes through the same
+// candidate-key lookup as Verify, and each candidate costs a private-key
+// operation before the token is authenticated, so it gets the same cap.
+func TestDecryptMaxCandidateKeys(t *testing.T) {
+	set := func(n int, kid func(i int) string) *KeySet {
+		s := &KeySet{}
+		for i := 0; i < n; i++ {
+			k, err := NewKey(bytes.Repeat([]byte{byte(i + 1)}, 16))
+			if err != nil {
+				t.Fatal(err)
+			}
+			k.KeyID = kid(i)
+			s.Keys = append(s.Keys, k)
+		}
+		return s
+	}
+	distinct := func(i int) string { return fmt.Sprint("k", i) }
+	n := DefaultMaxCandidateKeys + 1
+	over := set(n, distinct)
+	lastKey := over.Keys[n-1].Key.([]byte)
+	opts := func(max int) *DecryptOptions {
+		return &DecryptOptions{KeyAlgorithms: []string{A128KW}, MaxCandidateKeys: max}
+	}
+	noKid, err := EncryptCompact([]byte("secret"), A128KW, A128GCM, lastKey, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := DecryptCompact(noKid, over, opts(0)); !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), "DecryptOptions.MaxCandidateKeys") {
+		t.Fatalf("no kid, %d keys: err = %v, want ErrTooLarge naming DecryptOptions.MaxCandidateKeys", n, err)
+	}
+	// The same set through a key function is capped too.
+	kf := KeyFunc(func(*Header) (any, error) { return over, nil })
+	if _, _, err := DecryptCompact(noKid, kf, opts(0)); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("key function returning the set: err = %v, want ErrTooLarge", err)
+	}
+	// A kid narrows the candidates to one.
+	withKid, err := EncryptCompact([]byte("secret"), A128KW, A128GCM, lastKey, &Header{KeyID: fmt.Sprint("k", n-1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pt, _, err := DecryptCompact(withKid, over, opts(0)); err != nil || string(pt) != "secret" {
+		t.Fatalf("with kid: %q, %v", pt, err)
+	}
+	// Many keys sharing one kid are capped as well.
+	same := set(n, func(int) string { return "dup" })
+	dupKid, err := EncryptCompact([]byte("secret"), A128KW, A128GCM, lastKey, &Header{KeyID: "dup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := DecryptCompact(dupKid, same, opts(0)); !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), `"kid" "dup"`) {
+		t.Fatalf("%d keys with one kid: err = %v, want ErrTooLarge naming the kid", n, err)
+	}
+	for _, tc := range []struct {
+		max int
+		ok  bool
+	}{
+		{0, false},
+		{DefaultMaxCandidateKeys, false},
+		{n, true},
+		{-1, true},
+	} {
+		pt, _, err := DecryptCompact(noKid, over, opts(tc.max))
+		if tc.ok && (err != nil || string(pt) != "secret") {
+			t.Errorf("MaxCandidateKeys %d: %q, %v", tc.max, pt, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrTooLarge) {
+			t.Errorf("MaxCandidateKeys %d: err = %v, want ErrTooLarge", tc.max, err)
+		}
+	}
+	// At the default cap the keys are tried and the last one opens it.
+	atCap := set(DefaultMaxCandidateKeys, distinct)
+	tok, err := EncryptCompact([]byte("secret"), A128KW, A128GCM, atCap.Keys[DefaultMaxCandidateKeys-1].Key.([]byte), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pt, _, err := DecryptCompact(tok, atCap, opts(0)); err != nil || string(pt) != "secret" {
+		t.Fatalf("%d keys, no kid: %q, %v", DefaultMaxCandidateKeys, pt, err)
+	}
+
+	// A JSON JWE whose first recipient is over the cap (no kid) and whose
+	// second names its key: the first is skipped, the second opens it.
+	j, err := Encrypt([]byte("secret"), &EncryptOptions{Encryption: A128GCM},
+		Recipient{Algorithm: A128KW, Key: make([]byte, 16), Header: &Header{}},
+		Recipient{Algorithm: A128KW, Key: lastKey, Header: &Header{KeyID: fmt.Sprint("k", n-1)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pt, _, err := j.Decrypt(over, opts(0)); err != nil || string(pt) != "secret" {
+		t.Fatalf("capped recipient then a good one: %q, %v", pt, err)
+	}
+}

@@ -456,7 +456,9 @@ Real exported APIs used (main at 35395dc, v0.4.0 plus):
 
 **Add-only proposals** (no behaviour change for existing callers):
 
-- **P1 sfnt**: `func (f *Font) CharRanges(yield func(lo, hi rune, g0
+- **P1 sfnt** (landed for v1.2.0 by #126 as `sfnt.RangeSet`, `Font.Coverage`,
+  `ReadCoverage(r, i, maxGroups)`; fontset reuses `sfnt.RuneRange`/`RangeSet`; DECISIONS.md
+  2026-12-13): `func (f *Font) CharRanges(yield func(lo, hi rune, g0
   GlyphID) bool)` enumerating the chosen cmap subtable's groups (format
   4/12/13, bounded), so Coverage builds without probing 1.1M code points;
   and `func ReadCoverage(r io.ReaderAt, i int, maxGroups int)` that loads

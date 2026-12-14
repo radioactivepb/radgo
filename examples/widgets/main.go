@@ -1,9 +1,17 @@
 // Command widgets is a gallery of radui-go's widget toolkit.
+//
+// Flags:
+//
+//	-dir rtl     lay the gallery out right to left (mirrored), as for Arabic or Hebrew
+//	-dir locale  right to left when the locale (LANG, LC_ALL) is written right to left
+//
+// View > Right to left switches the direction while it runs.
 package main
 
 import (
 	"cmp"
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"sort"
@@ -19,6 +27,8 @@ import (
 )
 
 func main() {
+	dir := flag.String("dir", "ltr", "layout direction: ltr, rtl, or locale (right to left for an Arabic, Hebrew, Persian or Urdu locale)")
+	flag.Parse()
 	app := window.NewApp()
 	w, err := app.NewWindow(window.Options{Title: "radui-go widgets", AppID: "win.radon.radui.widgets", Width: 820, Height: 600, MinWidth: 480, MinHeight: 360})
 	if err != nil {
@@ -29,6 +39,16 @@ func main() {
 		log.Fatal(err)
 	}
 	root := widget.NewRoot(w, th)
+	switch *dir {
+	case "rtl":
+		root.SetDirection(widget.DirRTL)
+	case "locale":
+		// What a translated app does: mirror for a right-to-left locale.
+		root.SetDirection(widget.LocaleDirection(root.Locale()))
+	case "ltr":
+	default:
+		log.Fatalf("-dir %q: want ltr, rtl or locale", *dir)
+	}
 	root.SetContent(build(root, th))
 	// widget.Run(app, root) would do; naming the app for screen readers
 	// takes an Access of our own, passed to RunWith.
@@ -49,6 +69,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	say := func(s string) { status.SetText(s) }
 
 	darkMode := false
+	rtl := root.Direction() == widget.DirRTL
 	bar := widget.NewMenuBar().
 		AddMenu("File",
 			&widget.MenuItem{Label: "New", Shortcut: "Primary+N", Action: func() { say("New") }},
@@ -95,6 +116,16 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 					lk.scheme = widget.Dark
 				}
 				lk.apply()
+			}},
+			&widget.MenuItem{Label: "Right to left", Checked: &rtl, Action: func() {
+				rtl = !rtl
+				if rtl {
+					root.SetDirection(widget.DirRTL)
+					say("Right to left: rows, forms, tabs, menus and scroll bars are mirrored")
+				} else {
+					root.SetDirection(widget.DirLTR)
+					say("Left to right")
+				}
 			}},
 		).
 		AddMenu("Help",
@@ -278,12 +309,14 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Column(widget.NewHeading("Options"), form).WithPadding(widget.Pad(12))))
 
 	more, moreTheme := morePage(root, say)
+	code, codeTheme := codePage(say)
 	tabs := widget.NewTabs().
 		AddTab("Controls", widget.NewScrollView(controls)).
 		AddTab("Text", textPage).
 		AddTab("Lists", listsPage).
 		AddTab("Data", dataPage).
 		AddTab("Markdown", markdownPage(say)).
+		AddTab("Code", code).
 		AddTab("More", more).
 		AddTab("Theme", themePage(lk, say))
 	lk.onChange = append(lk.onChange, func() { darkMode = lk.scheme == widget.Dark })
@@ -291,6 +324,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		lk.scheme = t.Scheme
 		darkMode = t.Scheme == widget.Dark
 		moreTheme(t)
+		codeTheme(t)
 	}
 
 	content := widget.Column(

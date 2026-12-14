@@ -252,7 +252,8 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 
 // Dropdown shows the chosen option and opens a menu of all options when
 // clicked (or with Space, Enter, or Alt+Down). Make one with
-// NewDropdown.
+// NewDropdown. In a right-to-left layout (Base.Direction) the choice is
+// at the right and the arrow at the left.
 type Dropdown struct {
 	Button
 	options  []string
@@ -342,8 +343,14 @@ func (d *Dropdown) Paint(p *Painter) {
 	if d.Disabled() {
 		col = th.TextDisabled
 	}
-	p.DrawText(th.Body(), d.text, th.Padding, (d.rect.H-th.Body().Metrics().LineHeight())/2, col)
-	p.Chevron(d.rect.W-th.Padding-3, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
+	y := (d.rect.H - th.Body().Metrics().LineHeight()) / 2
+	tx, cx := th.Padding, d.rect.W-th.Padding-3
+	if d.rtl() {
+		// The choice at the right (the start), the arrow at the left.
+		tx, cx = d.rect.W-th.Padding-th.Body().Advance(d.text), th.Padding+3
+	}
+	p.DrawText(th.Body(), d.text, tx, y, col)
+	p.Chevron(cx, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
 }
 
 // Event handles an input event for the Dropdown and reports whether it used it (Widget).

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 const mdSample = `# Notes
@@ -63,7 +64,7 @@ func TestMarkdownBlocks(t *testing.T) {
 	if !styles["struck"].Strikethrough || styles["code"].Style != Mono || styles["link"].Link != "https://example.com" {
 		t.Errorf("inline styles: %+v", p.Spans)
 	}
-	if styles["1"].Link != "footnote:1" {
+	if fr := styles["1"]; fr.Link != "footnote:1" || fr.Position != text.Superscript || fr.Scale != 0 {
 		t.Errorf("footnote reference: %+v", p.Spans)
 	}
 	if got := mdSample[p.Source:p.SourceEnd]; !strings.HasPrefix(got, "Some *emphasis*") || !strings.HasSuffix(got, "footnote[^1].") {

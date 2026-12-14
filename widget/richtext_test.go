@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/text"
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
@@ -71,5 +72,39 @@ func TestRichText(t *testing.T) {
 	rt.SetSpans(Plain("short"))
 	if a, b := rt.Selection(); a != 0 || b != 0 {
 		t.Errorf("selection after SetSpans: %d-%d", a, b)
+	}
+}
+
+// A superscript link (a footnote reference) is shaped smaller and
+// raised, and a click on the raised digit follows it.
+func TestRichTextSuperscript(t *testing.T) {
+	var links []any
+	ref := Link("1", "footnote:1")
+	ref.Position = text.Superscript
+	rt := NewRichText(Plain("A claim"), ref, Plain(" and more."))
+	rt.OnLink = func(v any) { links = append(links, v) }
+	r, _ := newTestRoot(t, 220, 100, Column(rt).WithPadding(Pad(10)))
+	var sup, body *text.Run
+	ln := rt.lay.Lines[0]
+	for i := range ln.Runs {
+		switch ln.Runs[i].Span {
+		case 0:
+			body = &ln.Runs[i]
+		case 1:
+			sup = &ln.Runs[i]
+		}
+	}
+	if sup == nil || body == nil {
+		t.Fatalf("runs %+v", ln.Runs)
+	}
+	if sup.Size >= body.Size || len(sup.Glyphs) == 0 || sup.Glyphs[0].Y >= 0 {
+		t.Fatalf("superscript run size %v (body %v), glyphs %+v", sup.Size, body.Size, sup.Glyphs)
+	}
+	wr := rt.WindowRect()
+	px := wr.X + ln.X + sup.X + sup.Advance/2
+	py := wr.Y + ln.Y + sup.Glyphs[0].Y - sup.Size*0.3 // inside the raised digit
+	click(r, px, py)
+	if len(links) != 1 || links[0] != "footnote:1" {
+		t.Errorf("links = %v", links)
 	}
 }

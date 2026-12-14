@@ -22,6 +22,37 @@ checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
+## v1.2.0
+
+- Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+- Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
+  marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
+  time in the mono face, cached by content and only for the lines in view; tabs are expanded to real tab stops for
+  display. Gutter, current-line highlight, Tab/Shift+Tab (selected lines together, one undo step), auto-indent with an
+  extra level after `{ ( [`, soft-tab Backspace, smart Home, CRLF kept, selection/clipboard/primary/drop/IME/a11y as
+  TextArea. `widget.LazyStyler` (`StyledLines`, `Advance`; `syntax.Highlighter` implements it) lets the editor style
+  only up to the lines in view, catching up to them between frames. Not in scope: folding, minimap, LSP, multiple cursors
+  (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
+  highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
+  snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
+  costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
+- Superscript and subscript text (#29, `feat/29-superscript`): `text.Style.Position` (`text.Superscript`,
+  `text.Subscript`) and `widget.Span.Position`. The span is shaped smaller and raised or lowered, with size and
+  offset from the primary font's OS/2 superscript/subscript fields (each checked for plausibility) or synthesized
+  (0.65 em size, 0.35 em up, 0.15 em down). A line grows to hold the moved text; carets, hit testing, selection,
+  backgrounds and underlines follow. Markdown footnote references use it. The OpenType `sups`/`subs` features are
+  not used: none of the test fonts has them, so that path could not be checked, and fonts often cover only digits.
+- Native macOS menu bar (#94, `feat/94-macos-menubar`): a `widget.MenuBar` goes into the system menu bar on macOS
+  (the Root syncs it through the new `window.Window.SetMenu`, `MenuItem`, `MenuEvent`) and takes no room in the
+  window; `MenuBar.InWindow` keeps it in the window. The application menu has About, Settings, Services, Hide,
+  Hide Others, Show All and Quit; `MenuItem.Role` (`window.MenuRoleAbout`, `MenuRoleSettings`, `MenuRoleQuit`) moves
+  an app's item there. The standard Edit (Emoji & Symbols) and Window menus stay, merged into the app's own Edit
+  and Window menus (`MenuBar.AddRoleMenu` with `window.MenuRoleEdit`/`Window`/`Help`, else the English titles); the
+  Help menu gets the help search. Shortcuts are shown as key equivalents (keypad keys excepted) but reach the focused
+  widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
+  items run on the UI goroutine. Other platforms unchanged.
+  Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
@@ -241,7 +272,7 @@ radlib-go PLAN.md, "Outstanding work". Tags need Josh's yes.
   "Windows backend".
 - **Widgets, "Later":** mirrored layouts for right-to-left locales, a code
   editor widget on radlib text/buffer (huge files, multiple cursors),
-  superscript in text layout (footnote refs), other platforms if wanted.
+  other platforms if wanted. (Superscript in text layout: v1.2.0, #29.)
 - **v0.1-era snags:** see "Notes app: known snags".
 
 ## Josh's review list (2026-12-08 10:51 PM CST; checked against main)
@@ -613,8 +644,8 @@ Widgets (cloud thread), in order:
 - [x] `text.LayoutRich`, `RichText`, theme italics.
 - [x] Markdown view on radlib-go `doc/markdown`: `DocView` (Blocks,
   hooks, source mapping), `MarkdownBlocks`, `MarkdownView` (task boxes
-  edit the source). Footnote references are small text on the
-  baseline (no superscript in text layout yet); raw HTML shows as code.
+  edit the source). Footnote references are superscript (v1.2.0,
+  #29); raw HTML shows as code.
 - [x] Reorderable lists (`List.Reorderable`, `OnMove`, `MoveRows`).
 - [x] Common widgets for the notes app: `widget/icon` (43 line icons),
   `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,
@@ -668,9 +699,9 @@ Widgets (cloud thread), in order:
   under headless Weston); the aarch64 one is built, not run.
 - Tabs after other text advance by TabWidth spaces instead of snapping
   to tab stops; leading tabs (indentation) line up.
-- `[[Wiki links]]` are not Markdown and show as typed; footnote
-  references are small text on the baseline (no superscript yet); raw
-  HTML shows as code.
+- `[[Wiki links]]` are not Markdown and show as typed (footnote
+  references are superscript since v1.2.0, #29); raw HTML shows as
+  code.
 - Search snippets run a heading into the next paragraph (fts.Snippet
   joins lines with spaces).
 - The editor context menu (spelling fixes, Cut/Copy/Paste) is tested
@@ -888,10 +919,9 @@ Wine + Xvfb for screenshots -> IME, popups, desktop -> file dialogs
 also needs a Windows sys/portal stand-in before it builds for Windows.
 
 ### Later
-- Mirror layouts (rows, forms, tabs) for right-to-left locales: core on
-  feat/27-rtl-layout (Direction, Root/Base.SetDirection, Flex, Grid/Form,
-  Stack, Padding, Label alignment, Tabs, Toolbar and radio arrows); the
-  remaining widgets are listed on issue #27.
+- Mirror layouts (rows, forms, tabs) for right-to-left locales: core
+  merged (59fe84d); second slice on feat/27-rtl-mirroring (see v1.2.0);
+  List/Table/Tree, Slider, Calendar and toasts are still listed on #27.
 - Other platforms if wanted.
 
 ## Reviewer notes: v0.2.2 (2026-12-08, US Central time)

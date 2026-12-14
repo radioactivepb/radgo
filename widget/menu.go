@@ -15,7 +15,8 @@ type MenuItem struct {
 	// Label is the item's text. Action, if set, runs when the item is
 	// chosen; Disabled items are drawn muted and cannot be chosen.
 	Label string
-	// Shortcut is shown at the right, e.g. "Primary+S". In a MenuBar it
+	// Shortcut is shown at the right (the left in a right-to-left
+	// layout), e.g. "Primary+S". In a MenuBar it
 	// also binds the key: a press no widget or Root.OnKey used runs
 	// Action (see MenuBar.Shortcut). Context menus only show it.
 	//
@@ -37,6 +38,11 @@ type MenuItem struct {
 	Separator bool
 	// Submenu opens to the side.
 	Submenu []*MenuItem
+	// Role marks an item the platform keeps a place for. In a MenuBar
+	// shown in the macOS menu bar (see MenuBar), items with a role move
+	// to the application menu: About, Settings and Quit items (see
+	// window.MenuRole). In menus drawn in the window it changes nothing.
+	Role window.MenuRole
 }
 
 // Sep returns a separator item.
@@ -293,6 +299,16 @@ func (m *menu) Paint(p *Painter) {
 		defer p.Restore()
 		p.Clip(gfx.Rect{Y: top, W: r.W, H: vh})
 	}
+	// Right to left, the row is the mirror image: the check mark or icon
+	// and the label at the right, the shortcut and submenu arrow at the
+	// left. The icon itself is not mirrored.
+	rtl := m.rtl()
+	mx := func(x gfx.Rect) gfx.Rect {
+		if rtl {
+			return mirrorX(x, r.W)
+		}
+		return x
+	}
 	for i, it := range m.items {
 		if i+1 >= len(m.rowY) || i >= len(m.lays) {
 			break
@@ -313,21 +329,27 @@ func (m *menu) Paint(p *Painter) {
 			col = th.AccentText
 		}
 		if it.Checked != nil && *it.Checked {
-			p.Check(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}, 1.8, col)
+			p.Check(mx(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}), 1.8, col)
 		} else if it.Icon != nil {
-			it.Icon(p, gfx.Rect{X: row.X + 5, Y: row.Y + (row.H-16)/2, W: 16, H: 16}, col)
+			it.Icon(p, mx(gfx.Rect{X: row.X + 5, Y: row.Y + (row.H-16)/2, W: 16, H: 16}), col)
 		}
 		l := m.lays[i]
-		p.DrawLayout(l, row.X+28, row.Y+(row.H-l.Height)/2, col)
+		lr := mx(gfx.Rect{X: row.X + 28, W: l.Width})
+		p.DrawLayout(l, lr.X, row.Y+(row.H-l.Height)/2, col)
 		if k := m.keys[i]; k != nil {
 			kc := th.TextMuted
 			if i == m.hover && !it.Disabled {
 				kc = col
 			}
-			p.DrawLayout(k, row.X+row.W-k.Width-th.Padding, row.Y+(row.H-k.Height)/2, kc)
+			kr := mx(gfx.Rect{X: row.X + row.W - k.Width - th.Padding, W: k.Width})
+			p.DrawLayout(k, kr.X, row.Y+(row.H-k.Height)/2, kc)
 		}
 		if it.Submenu != nil {
-			p.Chevron(row.X+row.W-10, row.Y+row.H/2, 8, 0, 1.5, col)
+			cr, dir := mx(gfx.Rect{X: row.X + row.W - 10}), 0
+			if rtl {
+				dir = 2 // the submenu opens to the left
+			}
+			p.Chevron(cr.X, row.Y+row.H/2, 8, dir, 1.5, col)
 		}
 	}
 }
@@ -382,8 +404,12 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		wr := m.WindowRect()
 		c := &menu{items: it.Submenu, hover: -1, parent: m, onDone: m.onDone}
 		// Beside the item, overlapping the menu by its padding so the
-		// first item lines up with this one.
+		// first item lines up with this one. Right to left the layer
+		// mirrors PopupRight and the submenu opens to the left.
 		row := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
+		if m.rtl() {
+			row.X += 4
+		}
 		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
 		m.child = c
 		m.Root().Push(c.layer)
@@ -516,7 +542,9 @@ func (m *menu) Event(e Event) bool {
 		if !e.Pressed {
 			return true
 		}
-		switch e.Key {
+		// Right to left, submenus open to the left, so Left opens one
+		// and Right goes back, as in the menu bar's mirrored order.
+		switch m.visualKey(e.Key) {
 		case window.KeyDown:
 			m.move(1)
 		case window.KeyUp:
@@ -629,18 +657,46 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 	return m.onDone
 }
 
-// MenuBar is a row of menu titles, each opening a menu.
+// MenuBar is a row of menu titles, each opening a menu. In a
+// right-to-left layout (Base.Direction) the titles run from the right
+// edge, each menu hangs from the right edge of its title, submenus open
+// to the left, and Left and Right move along the titles in that order.
+//
+// On macOS the menus go into the system menu bar instead (the native
+// menu bar), after the application menu, while the bar's window is the
+// key window, and the bar takes no room in the window and draws nothing.
+// The Root keeps the native menus in step with the items: a change to
+// Label, Disabled, Checked, Shortcut, Role or the menus' items shows at
+// the next frame. Chosen items run their Action on the UI goroutine, as
+// in the window; items with a window.MenuRole move to the application
+// menu (put Settings… there with window.MenuRoleSettings), and the
+// standard items whose keys the app's items use give them up (see
+// window.Window.SetMenu). Shortcuts are shown the Mac way (Command-S for
+// "Primary+S") and work from the keyboard as in the window: the focused
+// widget and Root.OnKey see the keys first, so Command-C in a text field
+// copies even when an Edit menu item has "Primary+C". Mark a translated
+// Edit, Window or Help menu with AddRoleMenu. Icons are not shown.
+// While a modal layer (a dialog) is open the app's native items are
+// disabled, as menu bar shortcuts are. Only the first such bar of a Root
+// that is shown and is not InWindow goes native; the others stay in the
+// window. Elsewhere, and with InWindow, the bar is drawn in the window.
 //
 // Make one with NewMenuBar; the zero MenuBar is not usable.
 type MenuBar struct {
 	Base
+	// InWindow keeps the bar in the window on macOS too, instead of
+	// moving its menus into the system menu bar.
+	InWindow bool
+
 	titles []string
+	roles  []window.MenuRole // of each menu, for the native menu bar
 	menus  [][]*MenuItem
 	lays   []*text.Layout
 	x      []float64
 	open   int
 	hover  int
 	close  func()
+	native bool // the menus are in the system menu bar (Root.syncMenu)
 }
 
 // NewMenuBar returns an empty menu bar.
@@ -648,7 +704,19 @@ func NewMenuBar() *MenuBar { return &MenuBar{open: -1, hover: -1} }
 
 // AddMenu appends a menu and returns b.
 func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
+	return b.AddRoleMenu(window.MenuRoleNone, title, items...)
+}
+
+// AddRoleMenu appends a menu with a role and returns b. The role
+// (window.MenuRoleEdit, MenuRoleWindow or MenuRoleHelp) tells the macOS
+// menu bar which menu is the app's Edit, Window or Help menu whatever
+// its title, so a translated "Bearbeiten" menu gets the standard Edit
+// items; without one, menus titled "Edit", "Window" and "Help" are
+// taken to be those (see window.MenuRole). In the window the role
+// changes nothing.
+func (b *MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...*MenuItem) *MenuBar {
 	b.titles = append(b.titles, title)
+	b.roles = append(b.roles, role)
 	b.menus = append(b.menus, items)
 	b.lays = nil
 	b.Relayout()
@@ -658,8 +726,35 @@ func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
 // ThemeChanged drops the cached title layouts.
 func (b *MenuBar) ThemeChanged() { b.lays = nil }
 
-// Measure returns the size the MenuBar wants within c (Widget).
+// Attached makes the bar known to its Root, which shows it in the
+// system menu bar where there is one (Attacher).
+func (b *MenuBar) Attached() {
+	if r := b.Root(); r != nil {
+		r.addMenuBar(b)
+	}
+}
+
+// setNative moves the bar into the system menu bar (on) or back into
+// the window.
+func (b *MenuBar) setNative(on bool) {
+	if b.native == on {
+		return
+	}
+	if on && b.open >= 0 {
+		b.openMenu(-1)
+	}
+	b.native = on
+	b.hover = -1
+	b.Relayout()
+}
+
+// Measure returns the size the MenuBar wants within c (Widget): none
+// while its menus are in the system menu bar.
 func (b *MenuBar) Measure(c Constraints) Size {
+	if b.native {
+		b.x = b.x[:0]
+		return c.Clamp(Size{})
+	}
 	th := b.Theme()
 	if len(b.lays) != len(b.titles) {
 		b.lays = b.lays[:0]
@@ -679,6 +774,9 @@ func (b *MenuBar) Measure(c Constraints) Size {
 
 // Paint draws the MenuBar (Widget).
 func (b *MenuBar) Paint(p *Painter) {
+	if b.native {
+		return
+	}
 	th := p.Theme
 	p.Fill(b.Bounds(), th.Window)
 	p.Fill(gfx.Rect{Y: b.rect.H - 1, W: b.rect.W, H: 1}, th.Border)
@@ -686,7 +784,8 @@ func (b *MenuBar) Paint(p *Painter) {
 		if i+1 >= len(b.x) {
 			break
 		}
-		r := gfx.Rect{X: b.x[i], Y: 2, W: b.x[i+1] - b.x[i], H: b.rect.H - 5}
+		r := b.titleRect(i)
+		r.Y, r.H = 2, b.rect.H-5
 		if i == b.open {
 			p.FillRound(r, th.Radius, th.ControlPress)
 		} else if i == b.hover {
@@ -696,9 +795,19 @@ func (b *MenuBar) Paint(p *Painter) {
 	}
 }
 
+// titleRect returns title i's rectangle, full height, in the bar's
+// coordinates. Right to left the titles run from the right edge.
+func (b *MenuBar) titleRect(i int) gfx.Rect {
+	r := gfx.Rect{X: b.x[i], W: b.x[i+1] - b.x[i], H: b.rect.H}
+	if b.rtl() {
+		r = mirrorX(r, b.rect.W)
+	}
+	return r
+}
+
 func (b *MenuBar) titleAt(p gfx.Point) int {
 	for i := 0; i+1 < len(b.x); i++ {
-		if p.X >= b.x[i] && p.X < b.x[i+1] && p.Y >= 0 && p.Y < b.rect.H {
+		if r := b.titleRect(i); p.X >= r.X && p.X < r.X+r.W && p.Y >= 0 && p.Y < b.rect.H {
 			return i
 		}
 	}
@@ -717,7 +826,8 @@ func (b *MenuBar) openMenu(i int) {
 		return
 	}
 	wr := b.WindowRect()
-	title := gfx.Rect{X: wr.X + b.x[i], Y: wr.Y, W: b.x[i+1] - b.x[i], H: wr.H - 1}
+	tr := b.titleRect(i)
+	title := gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}
 	b.close = b.Root().popupMenu(b, b.menus[i], title, window.PopupBelow, func() {
 		if b.open == i {
 			b.open = -1
@@ -730,7 +840,7 @@ func (b *MenuBar) openMenu(i int) {
 // Event handles an input event for the MenuBar and reports whether it used it (Widget).
 func (b *MenuBar) Event(e Event) bool {
 	pe, ok := e.(*PointerEvent)
-	if !ok {
+	if !ok || b.native {
 		return false
 	}
 	switch pe.Kind {

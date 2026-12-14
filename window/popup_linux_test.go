@@ -136,7 +136,7 @@ func TestX11PopupRectAnchorMatchesWayland(t *testing.T) {
 	}
 	for _, m := range []float64{0, 4} {
 		for _, a := range anchors {
-			for _, side := range []PopupSide{PopupBelow, PopupAbove, PopupRight, PopupLeft} {
+			for _, side := range []PopupSide{PopupBelow, PopupAbove, PopupRight, PopupLeft, PopupBelowAlignRight, PopupAboveAlignRight} {
 				wx, wy, ww, wh := anchorRect(a, side, 0, 0, gw, gh)
 				gx, gy := x11PopupPos(a, side, size, size, screen, m)
 				gx, gy = gx+m, gy+m
@@ -150,6 +150,10 @@ func TestX11PopupRectAnchorMatchesWayland(t *testing.T) {
 					wantX, wantY = float64(wx+ww), float64(wy)
 				case PopupLeft:
 					wantX, wantY = float64(wx)-size, float64(wy)
+				case PopupBelowAlignRight:
+					wantX, wantY = float64(wx+ww)-size, float64(wy+wh)
+				case PopupAboveAlignRight:
+					wantX, wantY = float64(wx+ww)-size, float64(wy)-size
 				}
 				if gx != wantX || gy != wantY {
 					t.Errorf("anchor %v side %v m=%v: X11 (%v,%v), Wayland (%v,%v)", a, side, m, gx, gy, wantX, wantY)

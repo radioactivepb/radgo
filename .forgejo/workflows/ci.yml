@@ -94,8 +94,8 @@ jobs:
           git -C radui-go remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
           git -C radui-go fetch -q --tags origin "${{ github.sha }}"
           git -C radui-go checkout -q FETCH_HEAD
-          # radlib-go main, for internal/apicompat
-          git clone -q --branch main https://git.radon.win/radon/radlib-go.git radlib-go
+          # radlib-go v2 branch, for internal/apicompat
+          git clone -q --branch v2 https://git.radon.win/radon/radlib-go.git radlib-go
           (cd radui-go && go mod download)
       - name: environment
         working-directory: radui-go

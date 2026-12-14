@@ -1061,8 +1061,10 @@ package stops and returns an error instead.
   `AddFont` refuses an instance other than the default one
   (`ErrUnsupported`). WOFF and WOFF2
   are unwrapped with `font/woff`.
-- `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
-  variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
+- `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no unsafe-to-break
+  flags. Variable fonts shape at an instance (`NewFont(sf.Instance(...))`),
+  but vertical advances (VVAR) stay at the default instance and the draft
+  FeatureVariations 1.1 lookup records are not read. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
   Traditional Arabic) is missing.
 - `font/color`: no `SVG ` table, no font variations (variable COLR paints

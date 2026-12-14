@@ -1,0 +1,135 @@
+radui-go third-party notices
+============================
+
+radui-go itself is licensed under the MIT License, see LICENSE. This file
+records the protocol definitions the Wayland packages are written from.
+
+No protocol XML file is shipped, generated from or copied into this
+module. platform/wayland and platform/wayland/staging are written by hand
+(this repository has no binding generator); from each XML file they take
+only what a client needs to interoperate: interface, request, event and
+enum names, opcodes, argument order and types, nullability and enum
+values. Doc comments are our own words. The notices are recorded here so
+the sources and their licences are known.
+
+Package map
+-----------
+  platform/wayland          wayland.xml (Wayland core)       MIT (Expat)
+  platform/wayland          wayland-protocols, see 2         MIT (Expat), one HPND
+  platform/wayland/staging  wayland-protocols staging, see 3 MIT (Expat)
+  platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
+
+
+1. Wayland core protocol (platform/wayland)
+-------------------------------------------
+protocol/wayland.xml from https://gitlab.freedesktop.org/wayland/wayland
+
+Copyright © 2008-2011 Kristian Høgsberg
+Copyright © 2010-2011 Intel Corporation
+Copyright © 2012-2013 Collabora, Ltd.
+
+Licensed under the MIT "Expat" License (text in section 5).
+
+
+2. wayland-protocols (platform/wayland)
+---------------------------------------
+From https://gitlab.freedesktop.org/wayland/wayland-protocols:
+  stable/xdg-shell/xdg-shell.xml
+    Copyright © 2008-2013 Kristian Høgsberg, © 2013 Rafael Antognolli,
+    © 2013 Jasper St. Pierre, © 2010-2013 Intel Corporation,
+    © 2015-2017 Samsung Electronics Co., Ltd, © 2015-2017 Red Hat Inc.
+  stable/viewporter/viewporter.xml
+    Copyright © 2013-2016 Collabora, Ltd.
+  staging/fractional-scale/fractional-scale-v1.xml
+    Copyright © 2022 Kenny Levinsen
+  staging/cursor-shape/cursor-shape-v1.xml
+    Copyright 2018 The Chromium Authors, 2023 Simon Ser
+  unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+    Copyright © 2018 Simon Ser
+  unstable/primary-selection/primary-selection-unstable-v1.xml
+    Copyright © 2015, 2016 Red Hat
+  unstable/xdg-foreign/xdg-foreign-unstable-v2.xml
+    Copyright © 2015-2016 Red Hat Inc.
+  unstable/text-input/text-input-unstable-v3.xml
+    Copyright © 2012, 2013 Intel Corporation, © 2015, 2016 Jan Arne
+    Petersen, © 2017, 2018 Red Hat, Inc., © 2018 Purism SPC
+
+All are under the MIT "Expat" License (section 5) except
+text-input-unstable-v3.xml, which is under this permission notice (HPND):
+
+    Permission to use, copy, modify, distribute, and sell this
+    software and its documentation for any purpose is hereby granted
+    without fee, provided that the above copyright notice appear in
+    all copies and that both that copyright notice and this permission
+    notice appear in supporting documentation, and that the name of
+    the copyright holders not be used in advertising or publicity
+    pertaining to distribution of the software without specific,
+    written prior permission.  The copyright holders make no
+    representations about the suitability of this software for any
+    purpose.  It is provided "as is" without express or implied
+    warranty.
+
+    THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
+    SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+    FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+    AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+    THIS SOFTWARE.
+
+
+3. wayland-protocols staging (platform/wayland/staging)
+-------------------------------------------------------
+From https://gitlab.freedesktop.org/wayland/wayland-protocols, checked
+against the copy vendored in the wayland-protocols 0.32.13 crate
+(crates.io), because gitlab.freedesktop.org was not reachable from the
+build machine:
+  staging/xdg-activation/xdg-activation-v1.xml
+    Copyright © 2020 Aleix Pol Gonzalez, © 2020 Carlos Garnacho
+  staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml
+    Copyright © 2023-2024 Matthias Klumpp, © 2024 David Edmundson
+  staging/ext-background-effect/ext-background-effect-v1.xml
+    Copyright (C) 2015 Martin Gräßlin, (C) 2015 Marco Martin,
+    (C) 2020 Vlad Zahorodnii, (C) 2024 Xaver Hugl
+  staging/xdg-session-management/xdg-session-management-v1.xml
+    Copyright 2018 Mike Blumenkrantz, 2018 Samsung Electronics Co., Ltd,
+    2018 Red Hat Inc.
+
+All are under the MIT "Expat" License (section 5).
+
+
+4. KDE plasma-wayland-protocols blur.xml (platform/wayland/staging)
+-------------------------------------------------------------------
+src/protocols/blur.xml from https://invent.kde.org/libraries/plasma-wayland-protocols
+(checked against KDE's GitHub mirror, github.com/KDE/plasma-wayland-protocols)
+
+SPDX-FileCopyrightText: 2015 Martin Gräßlin
+SPDX-FileCopyrightText: 2015 Marco Martin
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Only the interface definition (two interfaces, five requests, no events)
+is used, to interoperate with KWin; no text of the file is copied. The
+LGPL text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+
+
+5. MIT "Expat" License (as used by Wayland and wayland-protocols)
+-----------------------------------------------------------------
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

@@ -15,14 +15,14 @@ type Display struct {
 // earlier requests are processed.
 func (d *Display) Sync() (*Callback, error) {
 	cb := &Callback{}
-	d.newChild(&cb.Proxy, cb)
+	d.NewChild(&cb.Proxy, cb)
 	return cb, d.Send(0, func(e *Encoder) { e.Uint(cb.id) })
 }
 
 // GetRegistry creates the global registry object.
 func (d *Display) GetRegistry() (*Registry, error) {
 	r := &Registry{}
-	d.newChild(&r.Proxy, r)
+	d.NewChild(&r.Proxy, r)
 	return r, d.Send(1, func(e *Encoder) { e.Uint(r.id) })
 }
 
@@ -126,7 +126,7 @@ func (c *Compositor) Dispatch(uint16, *Decoder) error { return nil }
 // CreateSurface creates a new wl_surface.
 func (c *Compositor) CreateSurface() (*Surface, error) {
 	s := &Surface{}
-	c.newChild(&s.Proxy, s)
+	c.NewChild(&s.Proxy, s)
 	return s, c.Send(0, func(e *Encoder) { e.Uint(s.id) })
 }
 
@@ -175,7 +175,7 @@ func (s *Surface) Attach(b *Buffer, x, y int32) error {
 // Frame requests a callback when it is a good time to draw the next frame.
 func (s *Surface) Frame() (*Callback, error) {
 	cb := &Callback{}
-	s.newChild(&cb.Proxy, cb)
+	s.NewChild(&cb.Proxy, cb)
 	return cb, s.Send(3, func(e *Encoder) { e.Uint(cb.id) })
 }
 
@@ -221,7 +221,7 @@ func (s *Shm) Dispatch(op uint16, m *Decoder) error {
 // CreatePool creates a wl_shm_pool backed by fd, which the caller still owns.
 func (s *Shm) CreatePool(fd int, size int32) (*ShmPool, error) {
 	p := &ShmPool{}
-	s.newChild(&p.Proxy, p)
+	s.NewChild(&p.Proxy, p)
 	return p, s.Send(0, func(e *Encoder) { e.Uint(p.id); e.FD(fd); e.Int(size) })
 }
 
@@ -234,7 +234,7 @@ func (p *ShmPool) Dispatch(uint16, *Decoder) error { return nil }
 // CreateBuffer creates a buffer from part of the pool.
 func (p *ShmPool) CreateBuffer(offset, width, height, stride int32, format uint32) (*Buffer, error) {
 	b := &Buffer{}
-	p.newChild(&b.Proxy, b)
+	p.NewChild(&b.Proxy, b)
 	return b, p.Send(0, func(e *Encoder) {
 		e.Uint(b.id)
 		e.Int(offset)
@@ -271,7 +271,7 @@ func (b *Buffer) Destroy() error { return b.destroy(0) }
 // CreateRegion creates a new wl_region, empty until rectangles are added.
 func (c *Compositor) CreateRegion() (*Region, error) {
 	r := &Region{}
-	c.newChild(&r.Proxy, r)
+	c.NewChild(&r.Proxy, r)
 	return r, c.Send(1, func(e *Encoder) { e.Uint(r.id) })
 }
 

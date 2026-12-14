@@ -45,15 +45,24 @@ func (s *Seat) Dispatch(op uint16, m *Decoder) error {
 // GetPointer creates the seat's pointer object.
 func (s *Seat) GetPointer() (*Pointer, error) {
 	p := &Pointer{}
-	s.newChild(&p.Proxy, p)
+	s.NewChild(&p.Proxy, p)
 	return p, s.Send(0, func(e *Encoder) { e.Uint(p.id) })
 }
 
 // GetKeyboard creates the seat's keyboard object.
 func (s *Seat) GetKeyboard() (*Keyboard, error) {
 	k := &Keyboard{}
-	s.newChild(&k.Proxy, k)
+	s.NewChild(&k.Proxy, k)
 	return k, s.Send(1, func(e *Encoder) { e.Uint(k.id) })
+}
+
+// GetTouch creates the seat's touch object. Call it only once the seat
+// has announced SeatTouch in its capabilities; asking a seat that never
+// had touch is a protocol error.
+func (s *Seat) GetTouch() (*Touch, error) {
+	t := &Touch{}
+	s.NewChild(&t.Proxy, t)
+	return t, s.Send(2, func(e *Encoder) { e.Uint(t.id) })
 }
 
 // Release destroys the seat object (v5+).
@@ -192,6 +201,80 @@ func (p *Pointer) Release() error {
 	return p.Send(1, nil)
 }
 
+// Touch is wl_touch. Each touch point has an id that is unique while
+// the point is down; it is reused after OnUp or OnCancel. Events that
+// happen together end with OnFrame. Positions are surface-local.
+type Touch struct {
+	Proxy
+	// OnDown starts touch point id on surface (an object id) at x, y.
+	OnDown func(serial, time, surface uint32, id int32, x, y Fixed)
+	// OnUp ends touch point id.
+	OnUp func(serial, time uint32, id int32)
+	// OnMotion moves touch point id to x, y.
+	OnMotion func(time uint32, id int32, x, y Fixed)
+	// OnFrame ends a group of events that belong together.
+	OnFrame func()
+	// OnCancel tells that the compositor took over the touch sequence
+	// (for a gesture): every current point is gone, with no OnUp.
+	OnCancel func()
+	// OnShape gives the size of touch point id's contact as an ellipse:
+	// the major and minor axis lengths in surface-local units (v6+).
+	OnShape func(id int32, major, minor Fixed)
+	// OnOrientation gives the angle of touch point id's major axis in
+	// degrees, clockwise from the surface's y axis (v6+).
+	OnOrientation func(id int32, orientation Fixed)
+}
+
+// Dispatch decodes event op for the Touch (Object). A short event calls
+// no handler; Conn reports the decoding error.
+func (t *Touch) Dispatch(op uint16, m *Decoder) error {
+	switch op {
+	case 0:
+		serial, tm, surf, id, x, y := m.Uint(), m.Uint(), m.Uint(), m.Int(), m.Fixed(), m.Fixed()
+		if m.Err == nil && t.OnDown != nil {
+			t.OnDown(serial, tm, surf, id, x, y)
+		}
+	case 1:
+		serial, tm, id := m.Uint(), m.Uint(), m.Int()
+		if m.Err == nil && t.OnUp != nil {
+			t.OnUp(serial, tm, id)
+		}
+	case 2:
+		tm, id, x, y := m.Uint(), m.Int(), m.Fixed(), m.Fixed()
+		if m.Err == nil && t.OnMotion != nil {
+			t.OnMotion(tm, id, x, y)
+		}
+	case 3:
+		if t.OnFrame != nil {
+			t.OnFrame()
+		}
+	case 4:
+		if t.OnCancel != nil {
+			t.OnCancel()
+		}
+	case 5:
+		id, major, minor := m.Int(), m.Fixed(), m.Fixed()
+		if m.Err == nil && t.OnShape != nil {
+			t.OnShape(id, major, minor)
+		}
+	case 6:
+		id, o := m.Int(), m.Fixed()
+		if m.Err == nil && t.OnOrientation != nil {
+			t.OnOrientation(id, o)
+		}
+	}
+	return nil
+}
+
+// Release destroys the touch object (v3+); events still on their way are
+// dropped. Before v3 there is no request for it and Release does nothing.
+func (t *Touch) Release() error {
+	if t.ver < 3 {
+		return nil
+	}
+	return t.destroy(0)
+}
+
 // Keymap formats and key states.
 const (
 	KeymapNone  = 0
@@ -262,6 +345,14 @@ func (k *Keyboard) Dispatch(op uint16, m *Decoder) error {
 		}
 	}
 	return nil
+}
+
+// eventFDs: keymap (0) carries an fd.
+func (*Keyboard) eventFDs(op uint16) int {
+	if op == 0 {
+		return 1
+	}
+	return 0
 }
 
 // Release destroys the keyboard object (v3+).

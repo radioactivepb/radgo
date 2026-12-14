@@ -1,0 +1,656 @@
+package vt
+
+import (
+	"encoding/binary"
+	"strings"
+	"unsafe"
+)
+
+// history is a ring buffer of lines that scrolled off the top of the
+// primary screen. Lines are kept compact (see cline) and decoded when they
+// are read.
+type history struct {
+	// lines is the ring. It grows as lines arrive, up to limit, so a pane
+	// that has printed little holds little; until it has reached limit
+	// the ring has not wrapped and start is 0.
+	lines []cline
+	limit int // most lines kept
+	start int // index of the oldest line
+	n     int
+	// total is the stable number of the line after the newest: every push
+	// adds one. A reflow renumbers from the oldest line (see reflow.go).
+	total int64
+
+	encRuns, encCells []byte           // scratch for encoding
+	slab              []byte           // where encoded lines go (see store)
+	fill              []Cell           // a line of one blank cell (see trimFill)
+	fillFrom          int              // see push
+	cache             *[cacheSize]slot // recently decoded lines, by number
+}
+
+// cline is a history line in compact form: the cells up to where the line
+// ends in blanks, as a list of style runs and a byte or so per cell. A
+// 20-byte Cell is mostly padding and blanks in shell output; this keeps
+// about a tenth of it.
+//
+// data is, all as uvarints unless said otherwise:
+//
+//	tail BG       the background of the blanks the line ends in
+//	runs          how many style runs follow
+//	runs × {n, link, FG, BG, Attr, UL}
+//	cells         to the end, one per cell:
+//	                0x20..0x7e   that ASCII character, Width 1
+//	                0x01         Rune 0, Width 0 (the right half of a wide one)
+//	                0x02 f r     anything else: f = Width | Wrapped<<7, r the rune
+//
+// No runs means every cell has the default style and no link.
+type cline struct {
+	data  string
+	n     int32  // cells in the line
+	off   uint16 // where the cells start in data
+	flags uint8
+}
+
+const (
+	clineWrapped = 1 << iota // the last cell is Wrapped
+	clineASCII               // every cell is one ASCII character (off is valid)
+)
+
+const (
+	cellHalf  = 0x01
+	cellOther = 0x02
+)
+
+// cacheSize is how many decoded lines are kept. It must be a power of two.
+// Lines are cached by number modulo cacheSize, so a slice returned for a
+// line stays valid until a line cacheSize away is read.
+const cacheSize = 256
+
+type slot struct {
+	num   int64
+	ok    bool
+	cells []Cell
+	k     int // cells[k:] are all tail blanks
+	tail  Color
+}
+
+func (h *history) setCap(c int) {
+	if c == h.limit {
+		return
+	}
+	h.limit = c
+	// Keep the newest lines that still fit. A ring with room for more is
+	// only straightened out, for push to grow.
+	keep := min(h.n, c)
+	size := min(c, len(h.lines))
+	if size == len(h.lines) && h.start == 0 {
+		return
+	}
+	nl := make([]cline, size)
+	for i := 0; i < keep; i++ {
+		nl[i] = h.lines[(h.start+h.n-keep+i)%len(h.lines)]
+	}
+	h.lines, h.start, h.n = nl, 0, keep
+}
+
+// push adds a copy of l as the newest line and returns l for reuse.
+// h.fillFrom is then where the cells equal to l's last one, that end it,
+// start (len(l) when not known), so reusing l need only blank l[:fillFrom].
+func (h *history) push(l []Cell) []Cell {
+	h.total++
+	h.fillFrom = len(l)
+	if h.limit == 0 {
+		return l
+	}
+	cl := h.encode(l)
+	if h.n == len(h.lines) && h.n < h.limit {
+		h.grow()
+	}
+	if h.n < len(h.lines) {
+		h.lines[(h.start+h.n)%len(h.lines)] = cl
+		h.n++
+		return l
+	}
+	h.lines[h.start] = cl
+	h.start = (h.start + 1) % len(h.lines)
+	return l
+}
+
+// historyChunk is how many lines the ring starts with.
+const historyChunk = 256
+
+// grow doubles a full ring that is still under limit. The ring has not
+// wrapped yet (see lines), so the lines keep their places.
+func (h *history) grow() {
+	nl := make([]cline, min(max(2*len(h.lines), historyChunk), h.limit))
+	copy(nl, h.lines)
+	h.lines = nl
+}
+
+func (h *history) encode(l []Cell) cline {
+	var tail Color
+	k := len(l)
+	if k > 0 && isFill(l[k-1]) {
+		tail = l[k-1].Style.BG
+		k = h.trimFill(l)
+		h.fillFrom = k
+	}
+	// One pass over the cells: their bytes go to cells, and a style run
+	// is written to runs whenever the style or link changes.
+	runs, cells := h.encRuns[:0], h.encCells[:0]
+	if cap(cells) < k {
+		cells = make([]byte, 0, 2*k)
+	}
+	nruns, plain, ascii := 0, true, true
+	runStart := 0
+	var cur *Cell
+	var key [4]uint32 // the current run's link and style words
+	for i := 0; i < k; {
+		c := &l[i]
+		w := cellWords(c)
+		// Word 1 is Width, Wrapped and Link; words 2-4 the style.
+		if cur == nil || w[1]>>16 != key[0] || w[2] != key[1] || w[3] != key[2] || w[4] != key[3] {
+			if cur != nil {
+				runs = appendRun(runs, cur, i-runStart)
+				nruns++
+			}
+			cur, runStart = c, i
+			key = [4]uint32{w[1] >> 16, w[2], w[3], w[4]}
+		}
+		switch {
+		case w[1]&0xffff == 1 && w[0]-0x20 < 0x5f: // Width 1, not Wrapped, ASCII
+			cells = append(cells, byte(w[0]))
+		case c.Width == 0 && !c.Wrapped && c.Rune == 0:
+			cells = append(cells, cellHalf)
+			ascii = false
+		default:
+			ascii = false
+			f := c.Width & 0x7f
+			if c.Wrapped {
+				f |= 0x80
+			}
+			cells = append(cells, cellOther, f)
+			cells = binary.AppendUvarint(cells, uint64(uint32(c.Rune)))
+		}
+		i++
+		// The common case, in a loop of its own: more ASCII in the same
+		// style.
+		cells, i = asciiRun(cells, l[:k], i, key[0]<<16|1, key[1], key[2], key[3])
+	}
+	if cur != nil {
+		plain = nruns == 0 && cur.Link == 0 && cur.Style == (Style{})
+		if !plain {
+			runs = appendRun(runs, cur, k-runStart)
+			nruns++
+		}
+	}
+	h.encRuns, h.encCells = runs, cells
+
+	var hdr [2 * binary.MaxVarintLen64]byte
+	b := binary.AppendUvarint(hdr[:0], uint64(tail))
+	if plain {
+		b = append(b, 0)
+	} else {
+		b = binary.AppendUvarint(b, uint64(nruns))
+	}
+	off := len(b) + len(runs)
+	if plain {
+		off = len(b)
+		runs = nil
+	}
+	data := h.store(b, runs, cells)
+	cl := cline{data: data, n: int32(len(l))}
+	if wrappedLine(l) {
+		cl.flags |= clineWrapped
+	}
+	if ascii && off <= 0xffff {
+		cl.flags |= clineASCII
+		cl.off = uint16(off)
+	}
+	return cl
+}
+
+// trimFill returns where the run of cells equal to l's last one, which
+// ends l, starts. It compares blocks of cells against a line of that cell
+// as memory, which is many times faster than cell by cell.
+func (h *history) trimFill(l []Cell) int {
+	t := l[len(l)-1]
+	if len(h.fill) < len(l) || h.fill[0] != t {
+		h.fill = make([]Cell, max(len(l), 256))
+		fillCells(h.fill, t)
+	}
+	asBytes := func(c []Cell) string {
+		return unsafe.String((*byte)(unsafe.Pointer(unsafe.SliceData(c))), len(c)*int(unsafe.Sizeof(Cell{})))
+	}
+	// Blocks double in size while they match, then halve to find the
+	// first cell that doesn't.
+	k, n := len(l)-1, 8
+	for ; k > 0; n *= 2 {
+		m := min(n, k)
+		if asBytes(l[k-m:k]) != asBytes(h.fill[:m]) {
+			break
+		}
+		k -= m
+	}
+	for n /= 2; n >= 1 && k > 0; n /= 2 {
+		if m := min(n, k); asBytes(l[k-m:k]) == asBytes(h.fill[:m]) {
+			k -= m
+		}
+	}
+	return k
+}
+
+// asciiRun appends the ASCII characters of l from i on that have word 1
+// w1 (Width 1, not wrapped, the run's link) and the run's style, and
+// returns where they stop.
+func asciiRun(cells []byte, l []Cell, i int, w1, s0, s1, s2 uint32) ([]byte, int) {
+	for ; i < len(l); i++ {
+		w := cellWords(&l[i])
+		if w[1] != w1 || w[2] != s0 || w[3] != s1 || w[4] != s2 || w[0]-0x20 >= 0x5f {
+			break
+		}
+		cells = append(cells, byte(w[0]))
+	}
+	return cells, i
+}
+
+func appendRun(b []byte, c *Cell, n int) []byte {
+	b = binary.AppendUvarint(b, uint64(n))
+	b = binary.AppendUvarint(b, uint64(c.Link))
+	b = binary.AppendUvarint(b, uint64(c.Style.FG))
+	b = binary.AppendUvarint(b, uint64(c.Style.BG))
+	b = binary.AppendUvarint(b, uint64(c.Style.Attr))
+	return binary.AppendUvarint(b, uint64(c.Style.UL))
+}
+
+// cellWords lets a Cell (20 bytes, no padding) be compared as words:
+// much faster than field by field.
+func cellWords(c *Cell) *[5]uint32 { return (*[5]uint32)(unsafe.Pointer(c)) }
+
+// slabSize is how much encoded history is allocated at a time. Lines are
+// pushed and dropped in order, so a slab is freed (by the collector) soon
+// after the last of its lines leaves the history.
+const slabSize = 64 << 10
+
+// store returns the concatenation of parts as a string in the current
+// slab, starting a new slab when it doesn't fit. Bytes in a slab are never
+// written again once a string refers to them.
+func (h *history) store(parts ...[]byte) string {
+	n := 0
+	for _, p := range parts {
+		n += len(p)
+	}
+	if n == 0 {
+		return ""
+	}
+	if n > slabSize/4 {
+		buf := make([]byte, 0, n) // a long line gets its own
+		for _, p := range parts {
+			buf = append(buf, p...)
+		}
+		return unsafe.String(&buf[0], n)
+	}
+	if cap(h.slab)-len(h.slab) < n {
+		h.slab = make([]byte, 0, slabSize)
+	}
+	at := len(h.slab)
+	for _, p := range parts {
+		h.slab = append(h.slab, p...)
+	}
+	return unsafe.String(&h.slab[at], n)
+}
+
+// decode writes cl's cells into dst, which has room for them, up to where
+// the tail blanks start. It returns that point and the tail background.
+func (cl cline) decode(dst []Cell) (int, Color) {
+	d := cl.data
+	uv := func() uint64 {
+		v, n := uvarintString(d)
+		d = d[n:]
+		return v
+	}
+	tail := Color(uv())
+	runs := int(uv())
+	type run struct {
+		n    int
+		link uint16
+		st   Style
+	}
+	var buf [8]run
+	rs := buf[:0]
+	for range runs {
+		var r run
+		r.n = int(uv())
+		r.link = uint16(uv())
+		r.st.FG = Color(uv())
+		r.st.BG = Color(uv())
+		r.st.Attr = Attr(uv())
+		r.st.UL = uint16(uv())
+		rs = append(rs, r)
+	}
+	var st Style
+	var link uint16
+	left := -1 // cells left in the current run; -1: no runs
+	if len(rs) > 0 {
+		st, link, left = rs[0].st, rs[0].link, rs[0].n
+		rs = rs[1:]
+	}
+	x := 0
+	for i := 0; i < len(d); {
+		if left == 0 {
+			st, link, left = rs[0].st, rs[0].link, rs[0].n
+			rs = rs[1:]
+		}
+		c := &dst[x]
+		switch b := d[i]; {
+		case b >= 0x20:
+			*c = Cell{Rune: rune(b), Width: 1, Link: link, Style: st}
+			i++
+		case b == cellHalf:
+			*c = Cell{Link: link, Style: st}
+			i++
+		default:
+			f := d[i+1]
+			r, n := uvarintString(d[i+2:])
+			*c = Cell{Rune: rune(uint32(r)), Width: f & 0x7f, Wrapped: f&0x80 != 0, Link: link, Style: st}
+			i += 2 + n
+		}
+		x++
+		left--
+	}
+	return x, tail
+}
+
+// eachUnderline calls f with the underline colour id of each style run.
+func (cl cline) eachUnderline(f func(uint16)) {
+	d := cl.data
+	uv := func() uint64 {
+		v, n := uvarintString(d)
+		d = d[n:]
+		return v
+	}
+	uv() // tail
+	for range int(uv()) {
+		uv() // n
+		uv() // link
+		uv() // FG
+		uv() // BG
+		uv() // Attr
+		f(uint16(uv()))
+	}
+}
+
+// uvarintString is binary.Uvarint for a string.
+func uvarintString(s string) (uint64, int) {
+	var v uint64
+	var shift uint
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < 0x80 {
+			return v | uint64(b)<<shift, i + 1
+		}
+		v |= uint64(b&0x7f) << shift
+		shift += 7
+	}
+	return v, len(s)
+}
+
+func fillTail(l []Cell, bg Color) { fillCells(l, Cell{Rune: ' ', Width: 1, Style: Style{BG: bg}}) }
+
+// at returns line i, 0 being the oldest, as a new slice.
+func (h *history) at(i int) []Cell {
+	cl := h.lines[(h.start+i)%len(h.lines)]
+	l := make([]Cell, cl.n)
+	k, tail := cl.decode(l)
+	fillTail(l[k:], tail)
+	return l
+}
+
+// get returns line i, 0 being the oldest, from the cache of decoded lines.
+// The slice must not be changed, and it holds another line once one
+// cacheSize lines away has been read.
+func (h *history) get(i int) []Cell {
+	num := h.total - int64(h.n) + int64(i)
+	if h.cache == nil {
+		h.cache = new([cacheSize]slot)
+	}
+	sl := &h.cache[num&(cacheSize-1)]
+	if sl.ok && sl.num == num {
+		return sl.cells
+	}
+	cl := h.lines[(h.start+i)%len(h.lines)]
+	n := int(cl.n)
+	same := sl.ok && len(sl.cells) == n
+	if cap(sl.cells) < n {
+		sl.cells, same = make([]Cell, n), false
+	}
+	sl.cells = sl.cells[:n]
+	k, tail := cl.decode(sl.cells)
+	// Only the part that held text before has to be blanked again when the
+	// old line's tail was the same.
+	end := n
+	if same && sl.tail == tail {
+		end = max(k, sl.k)
+	}
+	fillTail(sl.cells[k:end], tail)
+	sl.num, sl.ok, sl.k, sl.tail = num, true, k, tail
+	return sl.cells
+}
+
+// pop takes the newest line off again.
+func (h *history) pop() []Cell {
+	l := h.at(h.n - 1)
+	h.n--
+	h.total--
+	h.cache = nil // its numbers will be used again
+	return l
+}
+
+func (h *history) line(i int) *cline { return &h.lines[(h.start+i)%len(h.lines)] }
+
+func (h *history) clear() {
+	for i := range h.lines {
+		h.lines[i] = cline{}
+	}
+	h.start, h.n = 0, 0
+	h.cache = nil
+}
+
+// Trim frees what the screen keeps only to draw its history faster: the
+// decoded lines last shown. A pane out of view has no use for them, and
+// they are decoded again when it is next scrolled back.
+func (s *Screen) Trim() { s.hist.cache = nil }
+
+// CachedHistory reports how many decoded history lines the screen holds.
+func (s *Screen) CachedHistory() int {
+	n := 0
+	if s.hist.cache != nil {
+		for i := range s.hist.cache {
+			if s.hist.cache[i].ok {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// memory returns roughly how many bytes the history holds.
+func (h *history) memory() int {
+	m := len(h.lines) * 24
+	for i := range h.n {
+		m += len(h.lines[(h.start+i)%len(h.lines)].data)
+	}
+	return m
+}
+
+// SetScrollback sets how many lines of history the primary screen keeps.
+func (s *Screen) SetScrollback(lines int) { s.hist.setCap(max(lines, 0)) }
+
+// HistoryLen returns how many lines of history are available.
+func (s *Screen) HistoryLen() int { return s.hist.n }
+
+// TakeScrolled returns how many lines went into history since the last
+// call. The front end uses it to keep a scrolled-back view still.
+func (s *Screen) TakeScrolled() int {
+	n := s.scrolled
+	s.scrolled = 0
+	return n
+}
+
+// ViewLine returns the line shown at screen row y when the view is scrolled
+// back by offset lines (0 = live screen).
+func (s *Screen) ViewLine(y, offset int) []Cell {
+	i := y - offset
+	if i >= 0 {
+		return s.buf.lines[i]
+	}
+	if s.buf != s.primary {
+		return nil
+	}
+	hi := s.hist.n + i
+	if hi < 0 {
+		return nil
+	}
+	return s.hist.get(hi)
+}
+
+// Pos is a position in the combined history+screen buffer. Line numbers are
+// stable while new output arrives: the first screen row is line
+// History.total, the newest history line is total-1, and so on. A change of
+// width renumbers them; see Resize.
+type Pos struct {
+	Line int64
+	Col  int
+}
+
+// Less reports whether p comes before q.
+func (p Pos) Less(q Pos) bool {
+	return p.Line < q.Line || (p.Line == q.Line && p.Col < q.Col)
+}
+
+// ViewToPos converts a screen cell under a scrolled view into a Pos.
+func (s *Screen) ViewToPos(x, y, offset int) Pos {
+	return Pos{Line: s.hist.total + int64(y-offset), Col: x}
+}
+
+// PosToView converts a Pos into a screen row under a scrolled view. The row
+// may be outside 0..rows-1.
+func (s *Screen) PosToView(p Pos, offset int) int {
+	return int(p.Line-s.hist.total) + offset
+}
+
+// AbsLine returns the line with stable number n, or nil if it is gone.
+func (s *Screen) AbsLine(n int64) []Cell {
+	rel := n - s.hist.total
+	if rel >= 0 {
+		if rel < int64(s.rows) {
+			return s.buf.lines[rel]
+		}
+		return nil
+	}
+	if s.buf != s.primary {
+		return nil
+	}
+	hi := int64(s.hist.n) + rel
+	if hi < 0 {
+		return nil
+	}
+	return s.hist.get(int(hi))
+}
+
+// histIndex returns the history index of line n, or false when n is not
+// a history line that is there.
+func (s *Screen) histIndex(n int64) (int, bool) {
+	rel := n - s.hist.total
+	if rel >= 0 || s.buf != s.primary {
+		return 0, false
+	}
+	hi := int64(s.hist.n) + rel
+	return int(hi), hi >= 0
+}
+
+// lineWrapped reports whether line n goes on in the next one.
+func (s *Screen) lineWrapped(n int64) bool {
+	if i, ok := s.histIndex(n); ok {
+		return s.hist.line(i).flags&clineWrapped != 0
+	}
+	return wrappedLine(s.AbsLine(n))
+}
+
+// asciiLine returns line n's text when it is a history line of nothing but
+// single-cell ASCII characters, one byte per cell, without the blanks it
+// ends in.
+func (s *Screen) asciiLine(n int64) (string, bool) {
+	i, ok := s.histIndex(n)
+	if !ok {
+		return "", false
+	}
+	cl := s.hist.line(i)
+	if cl.flags&clineASCII == 0 {
+		return "", false
+	}
+	return cl.data[cl.off:], true
+}
+
+// Text returns the text between a and b inclusive, in reading order.
+// Trailing blanks on each line are dropped; lines are joined with newlines
+// unless the line was soft-wrapped.
+func (s *Screen) Text(a, b Pos) string {
+	if b.Less(a) {
+		a, b = b, a
+	}
+	var out strings.Builder
+	for n := a.Line; n <= b.Line; n++ {
+		line := s.AbsLine(n)
+		from, to := 0, len(line)-1
+		if n == a.Line {
+			from = a.Col
+		}
+		if n == b.Line {
+			to = min(b.Col, len(line)-1)
+		}
+		var l strings.Builder
+		for x := max(from, 0); x <= to; x++ {
+			c := line[x]
+			if c.Width == 0 || c.Rune == 0 {
+				continue // half of a wide character, or a spacer
+			}
+			if IsCluster(c.Rune) {
+				l.WriteString(ClusterText(c.Rune))
+			} else {
+				l.WriteRune(c.Rune)
+			}
+		}
+		text := l.String()
+		wrapped := len(line) > 0 && line[len(line)-1].Wrapped
+		if !wrapped || n == b.Line {
+			text = strings.TrimRight(text, " ")
+		}
+		out.WriteString(text)
+		if n != b.Line && !wrapped {
+			out.WriteByte('\n')
+		}
+	}
+	return out.String()
+}
+
+// WordAt returns the start and end of the word around p on its line, for
+// double-click selection.
+func (s *Screen) WordAt(p Pos) (Pos, Pos) {
+	line := s.AbsLine(p.Line)
+	if p.Col < 0 || p.Col >= len(line) {
+		return p, p
+	}
+	isWord := s.isWordRune
+	if !isWord(line[p.Col].Rune) && line[p.Col].Width != 0 {
+		return p, p
+	}
+	a, b := p.Col, p.Col
+	for a > 0 && (isWord(line[a-1].Rune) || line[a-1].Width == 0) {
+		a--
+	}
+	for b < len(line)-1 && (isWord(line[b+1].Rune) || line[b+1].Width == 0) {
+		b++
+	}
+	return Pos{p.Line, a}, Pos{p.Line, b}
+}

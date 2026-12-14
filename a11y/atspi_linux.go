@@ -1527,12 +1527,15 @@ func (a *Adapter) editable(t target, member string, vs []any) (string, []any, *R
 
 // lineOf returns the line holding byte offset b: the last line that
 // starts at or before b. An offset at a soft wrap belongs to the line
-// it starts. lines are in text order, so this is a binary search (the
-// range calls look up every character of a range).
+// it starts. An offset before the first line belongs to the first line
+// (index 0), so the extents of text scrolled above the visible rows are
+// the top row's, not the bottom's. With no lines it returns 0, which the
+// caller must not index. lines are in text order, so this is a binary
+// search (the range calls look up every character of a range).
 func lineOf(lines []TextLine, b int) int {
 	k := sort.Search(len(lines), func(i int) bool { return lines[i].Start > b }) - 1
 	if k < 0 {
-		return max(len(lines)-1, 0)
+		return 0
 	}
 	return k
 }

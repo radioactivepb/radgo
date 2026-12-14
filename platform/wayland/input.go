@@ -45,14 +45,14 @@ func (s *Seat) Dispatch(op uint16, m *Decoder) error {
 // GetPointer creates the seat's pointer object.
 func (s *Seat) GetPointer() (*Pointer, error) {
 	p := &Pointer{}
-	s.newChild(&p.Proxy, p)
+	s.NewChild(&p.Proxy, p)
 	return p, s.Send(0, func(e *Encoder) { e.Uint(p.id) })
 }
 
 // GetKeyboard creates the seat's keyboard object.
 func (s *Seat) GetKeyboard() (*Keyboard, error) {
 	k := &Keyboard{}
-	s.newChild(&k.Proxy, k)
+	s.NewChild(&k.Proxy, k)
 	return k, s.Send(1, func(e *Encoder) { e.Uint(k.id) })
 }
 

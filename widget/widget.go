@@ -400,6 +400,16 @@ func attach(w Widget, r *Root) {
 	if a, ok := w.(Attacher); ok {
 		a.Attached()
 	}
+	if h, ok := w.(attachHooker); ok {
+		h.attachHook()
+	}
+}
+
+// attachHooker is Attacher for exported widgets that act on joining a
+// tree only when the package set them up so (RichText in a DocView),
+// without an exported Attached method.
+type attachHooker interface {
+	attachHook()
 }
 
 func detach(w Widget, r *Root) {

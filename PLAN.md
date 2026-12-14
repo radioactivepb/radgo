@@ -61,7 +61,12 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   character, copying gives its alternative text (the span's Text), screen readers get an image node (or a link node
   when linked). Markdown `![alt](src)` inside text becomes such a span; DocView loads it through `LoadImage` /
   `LoadImageAsync` (nothing is fetched by default; without a loader the alternative text links to src, as before).
-  PDF export draws the pictures. Not done: HTMLBlocks still breaks a paragraph at `<img>`.
+  PDF export draws the pictures. Not done: HTMLBlocks still breaks a paragraph at `<img>`. A picture is shown at
+  most `widget.MaxInlineImageSide` (8192 px) on a side; `Descent` is clamped to [-Height, Height].
+  Behaviour change (release notes): `MarkdownBlocks` gives an inline image span no `Muted` style and no `Link` of its
+  own (v1.1: muted alt text linked to the image); its `Link` is the link around the image, if any, so
+  `[![a](i.png)](href)` now links to href. DocView still links alt text to the image while no picture is shown; apps
+  building their own RichText from `MarkdownBlocks` get unlinked alt text unless they set a loader.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
 - Wayland cursor images (#35; PR #46, `takeover/46-xcursor`), Linux: `NewShmImage` copies an `*image.RGBA` into a wl_shm buffer of its own; `Pointer.SetCursorImage` shows it as the cursor with buffer scale and hotspot (refuses a size not a multiple of the scale). With radlib `image/xcursor` this is the XCursor theme fallback for compositors without cursor-shape-v1. Wire-tested only.
 - AT-SPI and IBus peer-uid checks (#107, #80 follow-up, `fix/107-atspi-peer-uid`): the accessibility bus is refused

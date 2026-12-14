@@ -43,6 +43,9 @@ type Span struct {
 	// with the text (see InlineImage); Text is then the picture's
 	// alternative text. While Image.Image is nil the span shows Text
 	// instead, in the muted colour unless Color or Link says otherwise.
+	// A shown picture ignores Color, Underline, Strikethrough and
+	// Position (a superscript picture still sits on the baseline; a
+	// linked one is not underlined).
 	Image *InlineImage
 }
 
@@ -69,17 +72,27 @@ type InlineImage struct {
 	// Width and Height are the size the picture is shown at, in logical
 	// pixels. Zero for both means the picture's own size, one image
 	// pixel to a logical pixel; zero for one keeps the picture's aspect
-	// ratio. A picture wider than the paragraph is scaled down to its
-	// width, keeping the aspect ratio.
+	// ratio; negative, infinite and NaN values count as zero. A picture
+	// wider than the paragraph is scaled down to its width, and one
+	// larger than MaxInlineImageSide on either side is scaled down to
+	// fit, keeping the aspect ratio.
 	Width, Height float64
 	// Descent is how far the picture reaches below the baseline, in
-	// logical pixels (text.Inline.Descent). Zero sets its bottom on the
-	// baseline, as browsers set images.
+	// logical pixels (text.Inline.Descent), clamped to [-h, h] for the
+	// shown height h. Zero sets its bottom on the baseline, as browsers
+	// set images.
 	Descent float64
 }
 
 // shown reports whether the span is laid out as a picture.
 func (s *Span) shown() bool { return s.Image != nil && s.Image.Image != nil }
+
+// MaxInlineImageSide is the largest width or height, in logical
+// pixels, an InlineImage is shown at; a larger one is scaled down to
+// fit, keeping its aspect ratio, so an absurd size or a decoded picture
+// of extreme shape cannot make a paragraph (or an exported PDF)
+// millions of pixels tall.
+const MaxInlineImageSide = 8192
 
 // imageSize returns the size picture im is shown at in a paragraph
 // maxW wide (0 for no limit).
@@ -93,18 +106,28 @@ func imageSize(im *InlineImage, maxW float64) (w, h float64) {
 	case ok(im.Width):
 		w = im.Width
 		if nw > 0 {
-			h = w * nh / nw
+			h = w * (nh / nw)
 		}
 	case ok(im.Height):
 		h = im.Height
 		if nh > 0 {
-			w = h * nw / nh
+			w = h * (nw / nh)
 		}
 	default:
 		w, h = nw, nh
 	}
-	if maxW > 0 && w > maxW {
-		h, w = h*maxW/w, maxW
+	if math.IsInf(w, 0) || math.IsInf(h, 0) {
+		w, h = nw, nh // overflowed: the picture's own size
+	}
+	limW := float64(MaxInlineImageSide)
+	if maxW > 0 {
+		limW = min(limW, maxW)
+	}
+	if w > limW {
+		h, w = h*(limW/w), limW
+	}
+	if h > MaxInlineImageSide {
+		w, h = w*(MaxInlineImageSide/h), MaxInlineImageSide
 	}
 	return w, h
 }
@@ -155,6 +178,15 @@ type RichText struct {
 	caret  int
 	press  int // span pressed, for link clicks
 	drag   bool
+
+	onAttach func() // DocView: runs when the paragraph joins a Root's tree
+}
+
+// attachHook runs onAttach; see attach.
+func (t *RichText) attachHook() {
+	if t.onAttach != nil {
+		t.onAttach()
+	}
 }
 
 // NewRichText returns a paragraph of spans.

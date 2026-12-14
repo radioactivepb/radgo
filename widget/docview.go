@@ -101,6 +101,8 @@ type DocView struct {
 	// nil, or a nil result, shows the alternative text instead. An
 	// inline image's alternative text links to its Src when the span
 	// has no Link of its own, so the picture can still be opened.
+	// Each paragraph keeps its own full-size copy of an inline picture,
+	// so return pictures near the size they are shown at.
 	LoadImage func(src any) image.Image
 	// LoadImageAsync, if set, loads pictures in the background. For an
 	// image block or inline image that LoadImage does not answer
@@ -407,12 +409,12 @@ func (d *DocView) para(spans []Span) (*RichText, Widget) {
 		t := d.rich(spans)
 		return t, t
 	}
-	t := &docRich{RichText: RichText{spans: spans, hover: -1, press: -1}}
-	d.setupRich(&t.RichText)
+	t := d.rich(spans)
+	var loads []*docLoad
 	for _, i := range waiting {
 		orig := spans[i]
 		spans[i].Link = waitingLink(orig.Link, orig.Image.Src) // the alternative text until the picture comes
-		t.loads = append(t.loads, d.startLoad(orig.Image.Src, func() bool { return t.Root() != nil }, func(img image.Image) {
+		loads = append(loads, d.startLoad(orig.Image.Src, func() bool { return t.Root() != nil }, func(img image.Image) {
 			im := *orig.Image
 			im.Image = img
 			sp := orig
@@ -421,7 +423,16 @@ func (d *DocView) para(spans []Span) (*RichText, Widget) {
 			t.SetSpans(t.spans...) // the text changed: the selection goes
 		}))
 	}
-	return &t.RichText, t
+	// The paragraph stays a plain *RichText in the tree, so exporters
+	// and apps that look for one (pdfexport's links and page breaks)
+	// find it; the hook posts pictures that came before it was in a
+	// window.
+	t.onAttach = func() {
+		for _, l := range loads {
+			l.attached(t.Root())
+		}
+	}
+	return t, t
 }
 
 // waitingLink is the link of an inline image's alternative text while
@@ -823,21 +834,6 @@ func (l *docLoad) apply() {
 		return
 	}
 	l.show(img)
-}
-
-// docRich is a paragraph of a DocView with inline images being loaded
-// by LoadImageAsync.
-type docRich struct {
-	RichText
-	loads []*docLoad
-}
-
-// Attached posts pictures that came before the paragraph was in a
-// window.
-func (t *docRich) Attached() {
-	for _, l := range t.loads {
-		l.attached(t.Root())
-	}
 }
 
 // expandTabs replaces tabs with spaces to the next multiple of four

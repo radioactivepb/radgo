@@ -49,6 +49,21 @@ func (f *Font) Extents(g sfnt.GlyphID, opt *PaintOptions) (Extents, bool) {
 	return c.ext, c.ok
 }
 
+// ClipBox returns the COLRv1 ClipBox of glyph g in font units, in the
+// same convention as [Extents] (YBearing is the top edge, Height is
+// negative). It returns false when the font has no ClipList or the glyph
+// has no clip box; unlike [Font.Extents] it never falls back to the
+// painted area or to bitmaps.
+//
+// ClipBox formats 1 and 2 are read. A format 2 box takes its deltas from
+// the font's instance, as the PaintVar* formats do (see the package
+// documentation) and grows outward to whole units; at the default
+// instance, or when New was given a font without variation data, it is the
+// default box. Malformed or truncated tables give false, never a panic.
+func (f *Font) ClipBox(g sfnt.GlyphID) (Extents, bool) {
+	return f.colr.clipBox(uint32(g))
+}
+
 // colrExtents is a cached result of Extents for a COLR glyph without a
 // clip box. It does not depend on PaintOptions: the paint graph is
 // walked with the defaults.

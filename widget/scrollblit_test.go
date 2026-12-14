@@ -166,21 +166,19 @@ type swatch struct {
 func (s *swatch) Measure(c Constraints) Size { return c.Clamp(Size{c.MaxW, 0}) }
 func (s *swatch) Paint(p *Painter)           { p.Fill(s.Bounds(), s.c) }
 
-// A TextArea without wrapping, with both scroll bars showing, matches a
-// full repaint after every scroll, at whole and fractional scales and in
-// both directions (#113: a vertical scroll copied the horizontal bar's
-// top row up into the text, a 1 px stripe; a sideways one copied the
-// vertical bar into the text).
-func TestTextAreaNoWrapScrollRepaint(t *testing.T) {
-	for _, tc := range []struct {
-		scale float64
-		dir   Direction
-	}{{1, DirLTR}, {1.5, DirLTR}, {2, DirLTR}, {1, DirRTL}, {1.5, DirRTL}} {
-		t.Run(fmt.Sprint(tc.scale, tc.dir == DirRTL), func(t *testing.T) {
-			ah := newAgedHost(400, 260, 1)
-			ah.scale = tc.scale
-			r := NewRoot(copyHost{ah}, testTheme(t, Light))
-			r.SetDirection(tc.dir)
+// A TextArea without wrapping and a two-axis ScrollView, with both
+// scroll bars showing, match a full repaint after every scroll, at whole
+// and fractional scales and in both directions (#113: a vertical scroll
+// copied the horizontal bar's top row up into the content, a 1 px
+// stripe; a sideways one copied the vertical bar into it). Scrolls on
+// both axes in one frame still merge into one copy rather than a
+// repaint of the whole view.
+func TestTwoAxisScrollRepaint(t *testing.T) {
+	owners := []struct {
+		name string
+		make func() (Widget, *scrollState)
+	}{
+		{"TextArea", func() (Widget, *scrollState) {
 			a := NewTextArea()
 			a.SetWrap(false)
 			var long string
@@ -189,26 +187,74 @@ func TestTextAreaNoWrapScrollRepaint(t *testing.T) {
 			}
 			a.SetText(long)
 			a.Grow = 1
-			r.SetContent(Padded(Pad(8), a))
-			frame := func(what string) {
-				t.Helper()
-				if err := r.Frame(); err != nil {
-					t.Fatal(err)
+			return a, &a.s
+		}},
+		{"ScrollView", func() (Widget, *scrollState) {
+			var rows []Widget
+			for i := 0; i < 40; i++ {
+				var cells []Widget
+				for j := 0; j < 40; j++ {
+					c := gfx.RGB(uint8(50*(i%5)), uint8(40*(j%6)), 200)
+					cells = append(cells, WithSize(&swatch{c: c}, 23, 17))
 				}
-				want := gfx.NewSurface(ah.shown.W, ah.shown.H)
-				r.Paint(want)
-				if n, at := diffPixels(ah.shown, want); n > 0 {
-					t.Fatalf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
+				rows = append(rows, Row(cells...))
+			}
+			sv := NewScrollView(Column(rows...))
+			sv.SetAxes(true, true)
+			sv.Grow = 1
+			return sv, &sv.s
+		}},
+	}
+	for _, o := range owners {
+		for _, tc := range []struct {
+			scale float64
+			dir   Direction
+		}{{1, DirLTR}, {1.5, DirLTR}, {2, DirLTR}, {1, DirRTL}, {1.5, DirRTL}, {2, DirRTL}} {
+			t.Run(fmt.Sprint(o.name, " ", tc.scale, " ", tc.dir == DirRTL), func(t *testing.T) {
+				ah := newAgedHost(400, 260, 1)
+				ah.scale = tc.scale
+				r := NewRoot(copyHost{ah}, testTheme(t, Light))
+				r.SetDirection(tc.dir)
+				w, s := o.make()
+				r.SetContent(Padded(Pad(8), w))
+				frame := func(what string) {
+					t.Helper()
+					if err := r.Frame(); err != nil {
+						t.Fatal(err)
+					}
+					want := gfx.NewSurface(ah.shown.W, ah.shown.H)
+					r.Paint(want)
+					if n, at := diffPixels(ah.shown, want); n > 0 {
+						t.Fatalf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
+					}
 				}
-			}
-			frame("start")
-			if _, _, ok := a.s.thumb(2); !ok {
-				t.Fatal("no horizontal scroll bar")
-			}
-			for i, d := range []gfx.Point{{Y: 13}, {Y: 40}, {X: 30}, {Y: -9}, {X: -12, Y: 7}, {X: 5}, {Y: 300}, {Y: -50}} {
-				a.s.scrollBy(d, false)
-				frame(fmt.Sprint("scroll ", i, " by ", d))
-			}
-		})
+				painted := func() (a float64) {
+					for _, rc := range r.lastRects {
+						a += rc.W * rc.H
+					}
+					return a
+				}
+				frame("start")
+				full := painted()
+				if _, _, ok := s.thumb(2); !ok {
+					t.Fatal("no horizontal scroll bar")
+				}
+				if _, _, ok := s.thumb(1); !ok {
+					t.Fatal("no vertical scroll bar")
+				}
+				for i, d := range []gfx.Point{{Y: 13}, {Y: 40}, {X: 30}, {Y: -9}, {X: -12, Y: 7}, {X: 5}, {Y: 300}, {Y: -50}} {
+					s.scrollBy(d, false)
+					frame(fmt.Sprint("scroll ", i, " by ", d))
+				}
+				// A touchpad may send a vertical and a sideways move in
+				// one frame: they share one copy area and merge.
+				s.scrollBy(gfx.Point{Y: 5}, false)
+				s.scrollBy(gfx.Point{X: 4}, false)
+				frame("mixed-axis frame")
+				if p := painted(); p > full/3 {
+					t.Errorf("mixed-axis frame painted %.0f of %.0f: the moves did not merge into one copy", p, full)
+				}
+			})
+		}
 	}
 }

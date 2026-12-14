@@ -1,6 +1,5 @@
 fakecgo_linux_amd64.s, fakecgo_linux_arm64.s, fakecgo_linux_386.s and
-fakecgo_linux.go are Go
-assembly and Go translations of parts of the Go runtime's runtime/cgo package (Go 1.24.7,
+fakecgo_linux.go are Go assembly and Go translations of parts of the Go runtime's runtime/cgo package (Go 1.24.7,
 https://go.dev/src/runtime/cgo/), which is under the BSD-style license
 below. No code was copied or adapted from github.com/ebitengine/purego;
 any fix ported from purego later gets its own Apache-2.0 attribution here

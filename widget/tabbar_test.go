@@ -364,3 +364,33 @@ func TestTabBarRemoveDuringDrag(t *testing.T) {
 		})
 	}
 }
+
+// Only the button that started a drag ends it: a right-button release
+// mid-drag neither drops nor cancels it.
+func TestTabBarOtherButtonDoesNotEndDrag(t *testing.T) {
+	tb := NewTabBar()
+	tb.Reorderable = true
+	for _, s := range []string{"a", "b", "c", "d"} {
+		tb.Add(s)
+	}
+	var got [][2]int
+	tb.OnReorder = func(f, to int) { got = append(got, [2]int{f, to}) }
+	r, _ := newTestRoot(t, 600, 80, Column(tb, NewSpacer()))
+	wr := tb.WindowRect()
+	tr0, tr3 := tb.tabRect(0), tb.tabRect(3)
+	y := wr.Y + tr0.H/2
+	x0, x3 := wr.X+tr0.X+10, wr.X+tr3.X+10
+	move(r, x0, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+	move(r, x0+20, y)
+	move(r, x3, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: true, X: x3, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: false, X: x3, Y: y})
+	if !tb.dragging || len(got) != 0 {
+		t.Fatalf("right release ended the drag: dragging=%v reorders=%v", tb.dragging, got)
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x3, Y: y})
+	if len(got) != 1 || got[0] != [2]int{0, 2} {
+		t.Fatalf("left release: reorders = %v, want [[0 2]]", got)
+	}
+}

@@ -134,3 +134,26 @@ func TestSpinBoxLocaleOffKeepsASCII(t *testing.T) {
 		t.Errorf("text %q", sb.Field().Text())
 	}
 }
+
+// A detached SpinBox reads LC_NUMERIC, not LC_TIME.
+func TestSpinBoxDetachedUsesLCNumeric(t *testing.T) {
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LANG", "en_US.UTF-8")
+	t.Setenv("LC_TIME", "en_US.UTF-8")
+	t.Setenv("LC_NUMERIC", "de_DE.UTF-8")
+	sb := NewSpinBox(0, 100000, 0, 1, nil)
+	sb.Decimals, sb.LocaleFormat = 1, true
+	if f := sb.localeFmt(); f == nil || f.format(1234.5) != "1.234,5" {
+		t.Fatalf("detached format = %v, want de notation", f)
+	}
+}
+
+// Swiss grouping typed with the ASCII apostrophe parses.
+func TestSpinBoxSwissApostrophe(t *testing.T) {
+	sf := newSpinFmt("de-CH", 0)
+	for _, in := range []string{"1’234", "1'234", "1‘234"} {
+		if v, ok := sf.parse(in); !ok || v != 1234 {
+			t.Errorf("parse(%q) = %v %v, want 1234", in, v, ok)
+		}
+	}
+}

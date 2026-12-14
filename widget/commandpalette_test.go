@@ -394,3 +394,53 @@ func TestPaletteAnnouncesSelection(t *testing.T) {
 		t.Fatalf("no results: %q", got)
 	}
 }
+
+// Up and Down skip disabled commands (and wrap past them).
+func TestPaletteArrowsSkipDisabled(t *testing.T) {
+	var ran []string
+	_, p := showPalette(t, paletteCmds(&ran)) // "Close Window" (3) is disabled
+	sel := func() string { return p.Results()[p.list.SelectedIndex()].Title }
+	p.list.Select(2)
+	p.key(&KeyEvent{Key: window.KeyDown, Pressed: true})
+	if got := sel(); got != "Toggle Sidebar" {
+		t.Fatalf("down from Save All = %q, want Toggle Sidebar", got)
+	}
+	p.key(&KeyEvent{Key: window.KeyUp, Pressed: true})
+	if got := sel(); got != "Save All" {
+		t.Fatalf("up = %q, want Save All", got)
+	}
+	all := []Command{{Title: "a", Disabled: true}, {Title: "b", Disabled: true}}
+	p.SetCommands(all)
+	p.list.Select(0)
+	p.key(&KeyEvent{Key: window.KeyDown, Pressed: true}) // must terminate
+	if p.list.SelectedIndex() != 0 {
+		t.Fatal("moved with every row disabled")
+	}
+}
+
+// Close with no Root still clears the layer, so the palette can show again.
+func TestPaletteCloseDetached(t *testing.T) {
+	p := NewCommandPalette(nil)
+	p.layer = &Layer{Widget: p}
+	p.Close()
+	if p.layer != nil {
+		t.Fatal("layer kept after Close with no Root")
+	}
+}
+
+// Shortening Commands without SetCommands must not panic.
+func TestPaletteShortenedCommandsNoPanic(t *testing.T) {
+	var ran []string
+	r, p := showPalette(t, paletteCmds(&ran))
+	p.Commands = p.Commands[:1]
+	if n := len(p.Results()); n != 1 {
+		t.Fatalf("Results = %d, want 1", n)
+	}
+	_ = p.rowText(4)
+	_ = p.matchSpans(4)
+	p.accessRow(4, &a11y.Node{})
+	p.run(4)
+	p.announceSelection()
+	r.Layout()
+	r.Frame() // paints every row
+}

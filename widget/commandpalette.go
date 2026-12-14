@@ -42,7 +42,7 @@ const DefaultPaletteRows = 8
 // with NewCommandPalette and show it with Root.ShowCommandPalette.
 //
 // Keys, with focus staying in the field: Up and Down move through the
-// results (wrapping at the ends), Page Up and Page Down move by a page,
+// results (wrapping at the ends, skipping disabled commands), Page Up and Page Down move by a page,
 // Home and End jump to the first and last result (so they do not move
 // the caret in the search text; Left and Right still do), Enter runs the
 // chosen command and Escape closes the palette. A click on a result runs
@@ -55,7 +55,9 @@ const DefaultPaletteRows = 8
 type CommandPalette struct {
 	Base
 	// Commands is what the palette offers. After changing it call
-	// SetCommands, which also refreshes the results.
+	// SetCommands, which also refreshes the results. (A shortened
+	// Commands that skipped SetCommands does not panic, but the results
+	// are stale until the next refresh.)
 	Commands []Command
 	// MaxWidth is the widest the palette may be, in logical pixels. Zero
 	// means DefaultPaletteWidth. It shrinks to fit a smaller window.
@@ -119,13 +121,27 @@ func (p *CommandPalette) Query() string { return p.field.Text() }
 func (p *CommandPalette) SetQuery(s string) { p.field.SetText(s) }
 
 // Results returns the commands shown now, best match first. The slice
-// is a copy.
+// is a copy. If Commands was shortened without SetCommands, results
+// that no longer exist are left out.
 func (p *CommandPalette) Results() []Command {
-	out := make([]Command, len(p.hits))
-	for i, h := range p.hits {
-		out[i] = p.Commands[h]
+	out := make([]Command, 0, len(p.hits))
+	for i := range p.hits {
+		if c, ok := p.cmd(i); ok {
+			out = append(out, c)
+		}
 	}
 	return out
+}
+
+// cmd returns result i. It reports false when i is not a result, or
+// when Commands was shortened without SetCommands and the result's
+// command is gone (the palette then shows nothing for it instead of
+// panicking).
+func (p *CommandPalette) cmd(i int) (Command, bool) {
+	if i < 0 || i >= len(p.hits) || p.hits[i] < 0 || p.hits[i] >= len(p.Commands) {
+		return Command{}, false
+	}
+	return p.Commands[p.hits[i]], true
 }
 
 // Close closes the palette and gives the keyboard back to the widget
@@ -134,11 +150,13 @@ func (p *CommandPalette) Results() []Command {
 func (p *CommandPalette) Close() {
 	r := p.Root()
 	l := p.layer
-	if l == nil || r == nil {
+	if l == nil {
 		return
 	}
-	p.layer = nil
-	r.Pop(l)
+	p.layer = nil // also with no Root, so the palette can be shown again
+	if r != nil {
+		r.Pop(l)
+	}
 	if p.OnClose != nil {
 		p.OnClose()
 	}
@@ -210,22 +228,24 @@ func (p *CommandPalette) sizeList() {
 }
 
 func (p *CommandPalette) rowText(i int) string {
-	if i < 0 || i >= len(p.hits) {
-		return ""
-	}
-	return p.Commands[p.hits[i]].Title
+	c, _ := p.cmd(i)
+	return c.Title
 }
 
 // matchSpans returns the highlight of result i.
 func (p *CommandPalette) matchSpans(i int) []fuzzy.Span {
+	c, ok := p.cmd(i)
+	if !ok {
+		return nil
+	}
 	cmd := p.hits[i]
 	if s, ok := p.spans[cmd]; ok {
 		return s
 	}
 	var out []fuzzy.Span
 	if p.m != nil {
-		if _, pos, ok := p.m.MatchPositions(p.Commands[cmd].Title, nil); ok {
-			out = fuzzy.AppendSpans(nil, p.Commands[cmd].Title, pos)
+		if _, pos, ok := p.m.MatchPositions(c.Title, nil); ok {
+			out = fuzzy.AppendSpans(nil, c.Title, pos)
 		}
 	}
 	p.spans[cmd] = out
@@ -235,10 +255,10 @@ func (p *CommandPalette) matchSpans(i int) []fuzzy.Span {
 // accessRow tells screen readers what a result row shows besides its
 // title: the shortcut, as a menu item's, and whether it is disabled.
 func (p *CommandPalette) accessRow(i int, n *a11y.Node) {
-	if i < 0 || i >= len(p.hits) {
+	c, ok := p.cmd(i)
+	if !ok {
 		return
 	}
-	c := p.Commands[p.hits[i]]
 	if c.Shortcut != "" {
 		n.Description = shortcutText(c.Shortcut)
 	}
@@ -249,11 +269,8 @@ func (p *CommandPalette) accessRow(i int, n *a11y.Node) {
 
 // run runs result i, if enabled, after closing the palette.
 func (p *CommandPalette) run(i int) {
-	if i < 0 || i >= len(p.hits) {
-		return
-	}
-	c := p.Commands[p.hits[i]]
-	if c.Disabled {
+	c, ok := p.cmd(i)
+	if !ok || c.Disabled {
 		return
 	}
 	p.Close()
@@ -278,8 +295,7 @@ func (p *CommandPalette) move(i int) {
 // be the active descendant of the field.
 func (p *CommandPalette) announceSelection() {
 	d := ""
-	if i := p.list.SelectedIndex(); i >= 0 && i < len(p.hits) {
-		c := p.Commands[p.hits[i]]
+	if c, ok := p.cmd(p.list.SelectedIndex()); ok {
 		d = c.Title
 		if c.Shortcut != "" {
 			d += ", " + shortcutText(c.Shortcut)
@@ -294,6 +310,21 @@ func (p *CommandPalette) announceSelection() {
 	}
 }
 
+// step moves the selection one result in direction d (+1 or -1),
+// wrapping at the ends and skipping disabled commands. If every result is
+// disabled the selection stays.
+func (p *CommandPalette) step(d int) {
+	n := len(p.hits)
+	cur := p.list.SelectedIndex()
+	for k := 1; k <= n; k++ {
+		i := ((cur+d*k)%n + n) % n
+		if c, ok := p.cmd(i); ok && !c.Disabled {
+			p.move(i)
+			return
+		}
+	}
+}
+
 // key handles the navigation keys; it runs before the field sees them.
 func (p *CommandPalette) key(e *KeyEvent) bool {
 	if !e.Pressed || e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0 {
@@ -305,11 +336,11 @@ func (p *CommandPalette) key(e *KeyEvent) bool {
 	switch e.Key {
 	case window.KeyDown:
 		if n > 0 {
-			p.move((cur + 1) % n)
+			p.step(1)
 		}
 	case window.KeyUp:
 		if n > 0 {
-			p.move((cur - 1 + n) % n)
+			p.step(-1)
 		}
 	case window.KeyPageDown:
 		p.move(cur + page)
@@ -332,11 +363,11 @@ func (p *CommandPalette) key(e *KeyEvent) bool {
 // paintRow draws result i: the title with its matched letters
 // highlighted, and the shortcut at the other end.
 func (p *CommandPalette) paintRow(pt *Painter, i int, r gfx.Rect, st RowState) {
-	if i >= len(p.hits) {
+	c, ok := p.cmd(i)
+	if !ok {
 		return
 	}
 	t := pt.Theme
-	c := p.Commands[p.hits[i]]
 	rtl := pt.Direction() == DirRTL
 	col := t.Text
 	if c.Disabled {
@@ -364,7 +395,9 @@ func (p *CommandPalette) paintRow(pt *Painter, i int, r gfx.Rect, st RowState) {
 		pt.DrawLayout(lay, x, r.Y+(r.H-lay.Height)/2, kc)
 		avail -= lay.Width + 2*pad
 	}
-	o := text.Options{MaxWidth: max(1, avail), Align: text.AlignLeft, Dir: bidi.LeftToRight}
+	// LTR: the paragraph direction is the title's first strong letter,
+	// so a Hebrew title in an English UI gets its punctuation right.
+	o := text.Options{MaxWidth: max(1, avail), Align: text.AlignLeft}
 	if rtl {
 		o.Dir, o.Align = bidi.RightToLeft, text.AlignRight
 	}
@@ -437,8 +470,11 @@ func (p *CommandPalette) Event(e Event) bool {
 // MenuCommands returns the commands for items, as a command palette's
 // source from an app's menus: every item that has an Action becomes a
 // Command titled "Menu: Item" (submenus add their titles, "File: Recent:
-// a.txt"), keeping its Shortcut, with Disabled copied. Separators and
-// items without an Action are left out.
+// a.txt"), keeping its Shortcut. Disabled is copied when MenuCommands
+// runs, and Checked and Role are not carried over, so call MenuCommands
+// (or MenuBar.Commands) again, and SetCommands, each time before showing
+// a palette built from menus whose state changes. Separators and items
+// without an Action are left out.
 func MenuCommands(title string, items []*MenuItem) []Command {
 	var out []Command
 	for _, it := range items {

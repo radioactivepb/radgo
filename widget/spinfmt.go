@@ -83,6 +83,11 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 	if t == "" {
 		return 0, false
 	}
+	if strings.ContainsAny(sf.group, "'‘’ʼ") && sf.group != "" {
+		// Swiss grouping is an apostrophe, ASCII or U+2019 depending on
+		// the data; keyboards type either, so they all mean the group.
+		t = strings.NewReplacer("'", sf.group, "‘", sf.group, "’", sf.group, "ʼ", sf.group).Replace(t)
+	}
 	// Sign: the locale's minus or "-" or U+2212, before or after the
 	// digits; "+" is accepted at the start.
 	neg := false
@@ -185,12 +190,13 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 // localeFmt returns the formatter for the current locale and decimals,
 // or nil if the locale has none.
 func (s *SpinBox) localeFmt() *spinFmt {
-	tag := resolveLocale(s.Locale, s.Root()).String()
+	tag := resolveLocale(s.Locale, s.Root(), "LC_NUMERIC").String()
 	d := max(0, s.Decimals)
 	if s.nf == nil || s.nf.tag != tag || s.nf.decimals != d {
-		if f := newSpinFmt(tag, d); f != nil {
-			s.nf = f
-		}
+		// On failure drop the old formatter: the previous locale's
+		// notation must not outlive the change, so the SpinBox falls
+		// back to ASCII.
+		s.nf = newSpinFmt(tag, d)
 	}
 	return s.nf
 }

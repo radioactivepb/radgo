@@ -44,7 +44,7 @@ func TestVariableGolden(t *testing.T) {
 			fonts[parts[0]] = sf
 		}
 		opt := &Options{}
-		var vs []sfnt.Variation
+		var vs map[string]float64
 		for _, o := range strings.Fields(parts[1]) {
 			k, v, _ := strings.Cut(o, "=")
 			switch k {
@@ -70,7 +70,7 @@ func TestVariableGolden(t *testing.T) {
 			}
 			text = append(text, rune(v))
 		}
-		f := NewFont(sf.Instance(vs...))
+		f := NewFont(sf.Instance(vs))
 		if got := formatGlyphs(Shape(f, text, opt)); got != parts[3] {
 			t.Errorf("%s %q %q:\n got  %s\n want %s", parts[0], parts[1], string(text), got, parts[3])
 		}
@@ -81,7 +81,7 @@ func TestVariableGolden(t *testing.T) {
 	}
 }
 
-func loadVariable(t testing.TB, name string, vs ...sfnt.Variation) *Font {
+func loadVariable(t testing.TB, name string, vs map[string]float64) *Font {
 	t.Helper()
 	bs, err := os.ReadFile("testdata/" + name)
 	if err != nil {
@@ -91,11 +91,11 @@ func loadVariable(t testing.TB, name string, vs ...sfnt.Variation) *Font {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewFont(sf.Instance(vs...))
+	return NewFont(sf.Instance(vs))
 }
 
-func parseVariations(t testing.TB, s string) []sfnt.Variation {
-	var vs []sfnt.Variation
+func parseVariations(t testing.TB, s string) map[string]float64 {
+	vs := map[string]float64{}
 	for _, kv := range strings.Split(s, ",") {
 		if kv == "" {
 			continue
@@ -105,7 +105,7 @@ func parseVariations(t testing.TB, s string) []sfnt.Variation {
 		if err != nil {
 			t.Fatal(err)
 		}
-		vs = append(vs, sfnt.Variation{Tag: tag, Value: x})
+		vs[tag] = x
 	}
 	return vs
 }
@@ -123,7 +123,7 @@ func TestVariableExtents(t *testing.T) {
 		if len(parts) != 3 {
 			t.Fatalf("bad golden line %q", line)
 		}
-		f := loadVariable(t, parts[0], parseVariations(t, parts[1])...)
+		f := loadVariable(t, parts[0], parseVariations(t, parts[1]))
 		for g, want := range strings.Fields(parts[2]) {
 			e, _ := f.extents(uint32(g))
 			if got := fmt.Sprintf("%d,%d,%d,%d", e.xBearing, e.yBearing, e.width, e.height); got != want {
@@ -141,7 +141,7 @@ func TestVariableExtents(t *testing.T) {
 // R of Noto Sans at wght 300): HarfBuzz rounds half toward +infinity, so
 // the advance is 622-22 = 600, not 599.
 func TestVariableAdvanceRounding(t *testing.T) {
-	f := loadVariable(t, "notosans-vf-layout.ttf", sfnt.Variation{Tag: "wght", Value: 300})
+	f := loadVariable(t, "notosans-vf-layout.ttf", map[string]float64{"wght": 300})
 	g, _ := f.nominalGlyph('R')
 	if got := f.hAdvance(g); got != 600 {
 		t.Errorf("advance of R at wght 300 = %d, want 600 (HarfBuzz)", got)

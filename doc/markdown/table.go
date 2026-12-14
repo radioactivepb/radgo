@@ -122,6 +122,7 @@ func (p *blockParser) tryTable(para *Node, rest []byte) bool {
 	if len(header) != len(delims) || (!dpipes && !hpipes) {
 		return false
 	}
+	p.spend(2+len(header)*blockCost(TableCell), p.lineStart+p.nextNonspace)
 	p.closeUnmatched()
 	t := &Node{Kind: Table, open: true, Align: aligns, Start: hsrc, Line: para.Line + bytes.Count(body[:lastStart], []byte{'\n'})}
 	if lastStart == 0 {
@@ -162,6 +163,19 @@ func (p *blockParser) tableRow(cells []cell, n int, aligns []Align, start, line 
 func (p *blockParser) addTableRow(t *Node) {
 	line := p.line[min(p.offset, len(p.line)):]
 	cells, _ := splitRow(line, p.lineStart+p.offset)
+	if pad := len(t.Align) - len(cells); pad > 0 {
+		if pad > p.maxPadded-p.padded {
+			// Over the padding budget: the table ends here and the
+			// line starts a paragraph, so a hostile table of many
+			// columns and short rows stays linear in the input.
+			p.addChild(Paragraph, p.offset)
+			p.advanceNextNonspace()
+			p.addLine()
+			return
+		}
+		p.padded += pad
+	}
+	p.spend(1+len(t.Align)*blockCost(TableCell), p.lineStart+p.offset)
 	row := p.tableRow(cells, len(t.Align), t.Align, p.lineStart+p.offset, p.lineNum)
 	row.End = p.lineStart + len(p.line)
 	t.AppendChild(row)

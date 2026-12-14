@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // TestLive runs against a real Secret Service on the bus named by
@@ -24,17 +26,26 @@ func TestLive(t *testing.T) {
 	}
 	for _, plain := range []bool{false, true} {
 		t.Run(fmt.Sprint("plain=", plain), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(30*time.Second, 120*time.Second))
 			defer cancel()
 			kr, err := OpenAddr(ctx, addr, &Options{plainOnly: plain})
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer kr.Close()
+			t.Cleanup(func() { kr.Close() }) // runs after the Delete cleanup below
 			if kr.Encrypted() == plain {
 				t.Fatalf("encrypted = %v", kr.Encrypted())
 			}
 			svc := fmt.Sprintf("radlib-test-%v-%d", plain, time.Now().UnixNano())
+			// Registered before the first Set so a failure part-way leaves
+			// nothing behind. It uses its own context: ctx may be done.
+			t.Cleanup(func() {
+				cctx, ccancel := context.WithTimeout(context.Background(), testutil.ScaleMax(30*time.Second, 120*time.Second))
+				defer ccancel()
+				if _, err := kr.Delete(cctx, map[string]string{"service": svc}); err != nil {
+					t.Errorf("cleanup Delete: %v", err)
+				}
+			})
 			// Every length around the AES block size, and binary content.
 			for n := 0; n <= 70; n++ {
 				secret := bytes.Repeat([]byte{byte(n), 0, 0xff}, n)[:n]

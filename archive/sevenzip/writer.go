@@ -19,6 +19,8 @@ import (
 	"git.radon.win/radon/radlib-go/compress/bzip2"
 	"git.radon.win/radon/radlib-go/compress/lzma"
 	"git.radon.win/radon/radlib-go/compress/ppmd"
+	"git.radon.win/radon/radlib-go/internal/lzmaopt"
+	"git.radon.win/radon/radlib-go/internal/ppmdopt"
 )
 
 // Method is a compression method for Writer.
@@ -97,7 +99,8 @@ type FileHeader struct {
 }
 
 // Writer writes a 7z archive. It needs an io.WriteSeeker because the
-// archive starts with a pointer to the header, which comes last.
+// archive starts with a pointer to the header, which comes last. A Writer
+// is for use by one goroutine at a time.
 type Writer struct {
 	ws    io.WriteSeeker
 	bw    *bufio.Writer
@@ -384,19 +387,25 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 	o := &z.opt
 	switch o.Method {
 	case LZMA2, LZMA:
+		if check {
+			// Without building an encoder, which would allocate about
+			// 9 times the dictionary (#197).
+			_, err := lzmaopt.Resolve(lzmaopt.Options{Level: o.Level, DictSize: o.DictSize, LZMA2: o.Method == LZMA2})
+			return nil, err
+		}
 		lo := &lzma.WriterOptions{Level: o.Level, DictSize: o.DictSize}
 		if o.Method == LZMA2 {
 			lw, err := lzma.NewWriter2(w, lo)
-			if err != nil || check {
-				return lw, err
+			if err != nil {
+				return nil, err
 			}
 			d := lw.Props().DictSize
 			z.cur.coders = append(z.cur.coders, wcoder{id: []byte{0x21}, props: []byte{lzma.DictSize2Byte(d)}})
 			return lw, nil
 		}
 		lw, err := lzma.NewRawWriter(w, lo, false)
-		if err != nil || check {
-			return lw, err
+		if err != nil {
+			return nil, err
 		}
 		p := lw.Props()
 		props := make([]byte, 5)
@@ -405,9 +414,15 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 1, 1}, props: props})
 		return lw, nil
 	case PPMd:
+		if check {
+			// Without building a model, which allocates its whole
+			// memory up front (#201).
+			_, _, err := ppmdopt.Resolve(ppmdopt.Options{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
+			return nil, err
+		}
 		pw, err := ppmd.NewWriter(w, &ppmd.WriterOptions{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
-		if err != nil || check {
-			return pw, err
+		if err != nil {
+			return nil, err
 		}
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 4, 1}, props: pw.Props()})
 		return pw, nil

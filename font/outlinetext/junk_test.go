@@ -8,16 +8,20 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // junkPolys returns n random filled polygons of 3 to 9 corners, 2 to 8
 // units across, scattered over an A3-sized page: hatch dots, arrowheads
 // and pieces of symbols rather than text.
-func junkPolys(seed int64, n int) []Poly {
+func junkPolys(seed int64, n int) []Poly { return junkPolysOn(seed, n, 1150, 800) }
+
+// junkPolysOn is junkPolys on a w by h page.
+func junkPolysOn(seed int64, n int, w, h float64) []Poly {
 	rnd := rand.New(rand.NewSource(seed))
 	var polys []Poly
 	for i := 0; i < n; i++ {
-		x, y, s := rnd.Float64()*1150+20, rnd.Float64()*800+20, 2+rnd.Float64()*6
+		x, y, s := rnd.Float64()*w+20, rnd.Float64()*h+20, 2+rnd.Float64()*6
 		k := 3 + rnd.Intn(7)
 		var q []drawing.Point
 		for j := 0; j < k; j++ {
@@ -32,6 +36,27 @@ func junkPolys(seed int64, n int) []Poly {
 
 var junkOpts = Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 1, TouchEps: 0.03}
 
+// TestJunkDense reads 400 junk polygons at the density of 2,000 on A3
+// (a page a fifth the area). It is cheap enough for every run, including
+// -race and -short, and its crowded lines have overlapping blobs that
+// recognizeLine must merge into one character, which TestJunkShapes's
+// smaller -race page does not reach (#143).
+func TestJunkDense(t *testing.T) {
+	rz, err := New(&junkOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := math.Sqrt(5)
+	runs, err := rz.Recognize(junkPolysOn(1, 400, 1150/k, 800/k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("400 dense junk polygons: %d runs", len(runs))
+	if len(runs) > 30 {
+		t.Errorf("400 dense junk polygons read as %d runs, want at most 30", len(runs))
+	}
+}
+
 // Random filled polygons are mostly not read as text. Measured over seeds
 // 1-3 (6,000 polygons): 3,342 runs without the hole and shape checks, 341
 // with them; what remains is mostly "v" for triangles, which an
@@ -41,13 +66,19 @@ func TestJunkShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs, err := rz.Recognize(junkPolys(1, 2000))
+	n := 2000
+	if testutil.RaceEnabled {
+		// The checks-off pass below took over 100 s under -race at
+		// 2,000 polygons (#143). At 400 (seed 1): 18 runs on, 334 off.
+		n = 400
+	}
+	runs, err := rz.Recognize(junkPolys(1, n))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("2,000 junk polygons: %d runs", len(runs))
-	if len(runs) > 150 {
-		t.Errorf("2,000 junk polygons read as %d runs, want at most 150", len(runs))
+	t.Logf("%d junk polygons: %d runs", n, len(runs))
+	if limit := 150 * n / 2000; len(runs) > limit {
+		t.Errorf("%d junk polygons read as %d runs, want at most %d", n, len(runs), limit)
 	}
 	if testing.Short() {
 		return
@@ -57,7 +88,7 @@ func TestJunkShapes(t *testing.T) {
 	off := junkOpts
 	off.ShapeTol, off.MaxPairSolidity, off.NoHoleMatch = -1, 1, true
 	rz0, _ := New(&off)
-	runs0, _ := rz0.Recognize(junkPolys(1, 2000))
+	runs0, _ := rz0.Recognize(junkPolys(1, n))
 	t.Logf("checks off: %d runs", len(runs0))
 	if len(runs0) <= 3*len(runs) {
 		t.Errorf("checks off %d runs, on %d: expected the checks to remove most", len(runs0), len(runs))

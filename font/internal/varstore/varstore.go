@@ -1,14 +1,28 @@
 // Package varstore reads the OpenType item variation store and
 // delta-set index map ("OpenType font variations common table formats"),
-// which HVAR, MVAR, avar version 2, GDEF and COLR share. It is internal to
-// radlib's font packages: font/sfnt, font/shape and font/color evaluate
-// the same structures the same way, as HarfBuzz does.
+// which CFF2, HVAR, MVAR, avar version 2, GDEF and COLR share. It is
+// internal to radlib's font packages: font/sfnt, font/shape and
+// font/color evaluate the same structures the same way, as HarfBuzz does
+// (VarRegionAxis::evaluate, ItemVariationStore::get_delta).
 //
-// Everything reads lazily from the table bytes, and every accessor
-// tolerates truncated or hostile data: a missing or malformed item has no
-// delta. Per instance only the region scalars are computed, once (see
-// Store.Scalars), so a lookup costs one row read and a short dot product.
+// A store is parsed once (Parse) and then read lazily from the table
+// bytes; every accessor tolerates truncated or hostile data, and a
+// missing or malformed item has no delta. Per instance only the region
+// scalars are computed, once (Store.Scalars), so a lookup costs one row
+// read and a short dot product.
 package varstore
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Errors returned by Parse. Callers wrap them in their own package's
+// sentinel errors.
+var (
+	ErrMalformed   = errors.New("varstore: malformed item variation store")
+	ErrUnsupported = errors.New("varstore: unsupported item variation store format")
+)
 
 // data is a byte slice whose accessors return zero instead of panicking
 // when an offset is out of range.
@@ -37,6 +51,7 @@ func (d data) u32(off int) uint32 {
 	return uint32(d[off])<<24 | uint32(d[off+1])<<16 | uint32(d[off+2])<<8 | uint32(d[off+3])
 }
 
+// slice returns d[off:off+n], or nil when that is out of range.
 func (d data) slice(off, n int) data {
 	if off < 0 || n < 0 || off > len(d) || n > len(d)-off {
 		return nil
@@ -44,6 +59,8 @@ func (d data) slice(off, n int) data {
 	return d[off : off+n]
 }
 
+// from returns d[off:], or nil when off is out of range (a u32 offset
+// that is negative as an int on 32-bit platforms included).
 func (d data) from(off int) data {
 	if off < 0 || off > len(d) {
 		return nil
@@ -60,68 +77,94 @@ func Fits(d []byte, off, n, size int) bool {
 	return size == 0 || n <= (len(d)-off)/size
 }
 
-// Store is an item variation store. A nil *Store is valid and has no
+// Store is an ItemVariationStore. A nil *Store is valid and has no
 // deltas.
 type Store struct {
-	d       data
-	regions data // the variation region list
-	nAxes   int  // axes per region
-	nReg    int  // regions
-	nData   int  // item variation data subtables
+	axisCount   int
+	regionCount int
+	regions     data   // regionCount records of axisCount (start, peak, end)
+	items       []data // each ItemVariationData
 }
 
-// Parse parses an item variation store that starts at b[0]. It returns
-// nil when b does not hold one (format other than 1, or a header that
-// does not fit).
-func Parse(b []byte) *Store {
+// Parse parses an ItemVariationStore that starts at b[0]. The error
+// wraps ErrUnsupported for a format other than 1 and ErrMalformed for a
+// region list or data offset that does not fit.
+func Parse(b []byte) (*Store, error) {
 	d := data(b)
-	if len(d) < 8 || d.u16(0) != 1 {
-		return nil
+	if d.u16(0) != 1 {
+		return nil, fmt.Errorf("%w: format %d", ErrUnsupported, d.u16(0))
 	}
-	s := &Store{d: d, nData: int(d.u16(6))}
-	if 8+4*s.nData > len(d) {
-		return nil
+	v := &Store{}
+	rl := d.from(int(d.u32(2)))
+	v.axisCount, v.regionCount = int(rl.u16(0)), int(rl.u16(2))
+	// Compare before multiplying: 6*axisCount*regionCount reaches 2.6e10
+	// and wraps on 32-bit platforms.
+	if len(rl) < 4 || v.regionCount > 0 && (v.axisCount == 0 || v.regionCount > (len(rl)-4)/(6*v.axisCount)) {
+		return nil, fmt.Errorf("%w: VariationRegionList", ErrMalformed)
 	}
-	if off := int(d.u32(2)); off != 0 {
-		r := d.from(off)
-		s.nAxes, s.nReg = int(r.u16(0)), int(r.u16(2))
-		if !Fits(r, 4, s.nReg, 6*s.nAxes) {
-			s.nAxes, s.nReg = 0, 0
-		} else {
-			s.regions = r
+	v.regions = rl.slice(4, 6*v.axisCount*v.regionCount)
+	if v.regions == nil {
+		return nil, fmt.Errorf("%w: VariationRegionList", ErrMalformed)
+	}
+	n := int(d.u16(6))
+	if !Fits(d, 8, n, 4) {
+		return nil, fmt.Errorf("%w: ItemVariationData", ErrMalformed)
+	}
+	v.items = make([]data, n)
+	for i := range v.items {
+		it := d.from(int(d.u32(8 + 4*i)))
+		if len(it) < 6 {
+			return nil, fmt.Errorf("%w: ItemVariationData", ErrMalformed)
 		}
+		v.items[i] = it
 	}
-	return s
+	return v, nil
 }
 
 // NumRegions returns the number of variation regions, the length of the
 // slice Scalars returns.
-func (s *Store) NumRegions() int {
-	if s == nil {
+func (v *Store) NumRegions() int {
+	if v == nil {
 		return 0
 	}
-	return s.nReg
+	return v.regionCount
 }
 
-// Scalars returns the scalar of every region at the normalized
-// coordinates c (F2Dot14, one per axis in fvar order; missing axes are
-// 0). It returns nil when the store has no regions.
-func (s *Store) Scalars(c []int16) []float32 {
-	if s == nil || s.nReg == 0 {
+// DataRegions returns the region indexes of ItemVariationData i (16 bits
+// each, big-endian) and their count, or -1 when there is no such data.
+func (v *Store) DataRegions(i int) ([]byte, int) {
+	if v == nil || i < 0 || i >= len(v.items) {
+		return nil, -1
+	}
+	it := v.items[i]
+	k := int(it.u16(4))
+	r := it.slice(6, 2*k)
+	if r == nil {
+		return nil, -1
+	}
+	return r, k
+}
+
+// Scalars returns how much each region applies at the normalized
+// coordinates (F2Dot14, one per fvar axis; missing axes are 0): the
+// product over its axes of the tent function each (start, peak, end)
+// describes.
+func (v *Store) Scalars(coords []int16) []float32 {
+	if v == nil {
 		return nil
 	}
-	out := make([]float32, s.nReg)
+	out := make([]float32, v.regionCount)
 	for r := range out {
-		v := float32(1)
-		for a := 0; a < s.nAxes && v != 0; a++ {
-			o := 4 + 6*(r*s.nAxes+a)
-			var coord int16
-			if a < len(c) {
-				coord = c[a]
+		s := float32(1)
+		for a := 0; a < v.axisCount && s != 0; a++ {
+			p := 6 * (r*v.axisCount + a)
+			var c int16
+			if a < len(coords) {
+				c = coords[a]
 			}
-			v *= RegionAxisScalar(int(coord), int(s.regions.i16(o)), int(s.regions.i16(o+2)), int(s.regions.i16(o+4)))
+			s *= RegionAxisScalar(int(c), int(v.regions.i16(p)), int(v.regions.i16(p+2)), int(v.regions.i16(p+4)))
 		}
-		out[r] = v
+		out[r] = s
 	}
 	return out
 }
@@ -148,52 +191,49 @@ func RegionAxisScalar(coord, start, peak, end int) float32 {
 	}
 }
 
-// Delta returns the delta of item (outer, inner) given the region
-// scalars sc from Scalars, summed in float32 in the store's order as
-// HarfBuzz does. A missing item has no delta.
-func (s *Store) Delta(outer, inner int, sc []float32) float32 {
-	if s == nil || outer < 0 || inner < 0 || outer >= s.nData || len(sc) == 0 {
+// Delta returns the delta of item (outer, inner) at the region scalars
+// sc from Scalars, summed in float32 in the store's order as HarfBuzz
+// does. A missing item has no delta.
+func (v *Store) Delta(outer, inner int, sc []float32) float32 {
+	if v == nil || outer < 0 || outer >= len(v.items) {
 		return 0
 	}
-	v := s.d.from(int(s.d.u32(8 + 4*outer)))
-	if len(v) < 6 {
+	it := v.items[outer]
+	words := int(it.u16(2))
+	long := words&0x8000 != 0
+	words &= 0x7FFF
+	regions, k := v.DataRegions(outer)
+	if k <= 0 || inner < 0 || inner >= int(it.u16(0)) || words > k {
 		return 0
 	}
-	items, wc, nIdx := int(v.u16(0)), int(v.u16(2)), int(v.u16(4))
-	long := wc&0x8000 != 0
-	wc &= 0x7FFF
-	if inner >= items || wc > nIdx {
-		return 0
-	}
-	// A row holds wc words then nIdx-wc bytes, or with LONG_WORDS wc
-	// 32-bit values then 16-bit ones.
 	big, small := 2, 1
 	if long {
 		big, small = 4, 2
 	}
-	rowSize := wc*big + (nIdx-wc)*small
-	idx := v.slice(6, 2*nIdx)
-	if idx == nil || !Fits(v, 6+2*nIdx, inner+1, rowSize) {
+	rowSize := words*big + (k-words)*small
+	if inner > len(it)/rowSize {
+		return 0 // and inner*rowSize cannot overflow
+	}
+	row := it.slice(6+2*k+inner*rowSize, rowSize)
+	if row == nil {
 		return 0
 	}
-	row := v.slice(6+2*nIdx+inner*rowSize, rowSize)
+	rd := data(regions)
 	var sum float32
-	off := 0
-	for i := 0; i < nIdx; i++ {
+	for j := 0; j < k; j++ {
 		var d int32
 		switch {
-		case i < wc && long:
-			d = int32(row.u32(off))
-			off += 4
-		case i < wc || long:
-			d = int32(row.i16(off))
-			off += 2
+		case j < words && long:
+			d = int32(row.u32(4 * j))
+		case j < words:
+			d = int32(row.i16(2 * j))
+		case long:
+			d = int32(row.i16(words*4 + 2*(j-words)))
 		default:
-			d = int32(int8(row[off]))
-			off++
+			d = int32(int8(row.u8(words*2 + (j - words))))
 		}
-		if r := int(idx.u16(2 * i)); r < len(sc) {
-			sum += sc[r] * float32(d)
+		if r := int(rd.u16(2 * j)); r < len(sc) {
+			sum += float32(d) * sc[r]
 		}
 	}
 	return sum
@@ -202,11 +242,11 @@ func (s *Store) Delta(outer, inner int, sc []float32) float32 {
 // DeltaIndex is Delta for a 32-bit variation index: outer in the high
 // 16 bits, inner in the low 16. The index 0xFFFFFFFF (NO_VARIATION_INDEX)
 // has no delta.
-func (s *Store) DeltaIndex(idx uint32, sc []float32) float32 {
+func (v *Store) DeltaIndex(idx uint32, sc []float32) float32 {
 	if idx == 0xFFFFFFFF {
 		return 0
 	}
-	return s.Delta(int(idx>>16), int(idx&0xFFFF), sc)
+	return v.Delta(int(idx>>16), int(idx&0xFFFF), sc)
 }
 
 // DeltaSetMap is a DeltaSetIndexMap: it maps an index (a glyph ID, an
@@ -247,7 +287,7 @@ func ParseDeltaSetMap(b []byte) *DeltaSetMap {
 	return m
 }
 
-// Lookup maps i, clamping it to the last entry as the specification
+// Lookup maps i, clamping it to the map's entries as the specification
 // says. A missing or empty map is the identity, which HarfBuzz takes as
 // outer i>>16, inner i&0xFFFF.
 func (m *DeltaSetMap) Lookup(i int) (outer, inner int) {

@@ -7,7 +7,7 @@ import (
 )
 
 func ExampleFormatter_Format() {
-	f, err := message.New("en")
+	f, err := message.New("en", message.Options{})
 	if err != nil {
 		panic(err)
 	}

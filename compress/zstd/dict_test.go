@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func loadDicts(t *testing.T) (*Dict, *Dict) {
@@ -139,7 +141,14 @@ func TestBuildDictRef(t *testing.T) {
 }
 
 func TestBuildDict(t *testing.T) {
-	train := trainingSamples(2000, 1)
+	n := 2000
+	if testutil.RaceEnabled {
+		// BuildDict's k and d search on 2,000 samples took 96 s under
+		// -race (#143); 300 still trains a dictionary that halves the
+		// test samples and runs the same search.
+		n = 300
+	}
+	train := trainingSamples(n, 1)
 	test := trainingSamples(200, 2)
 	b, err := BuildDict(train, &DictOptions{Size: 8192})
 	if err != nil {

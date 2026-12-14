@@ -21,7 +21,7 @@
 // the home trash, $XDG_DATA_HOME/Trash. An item on another file system
 // goes to the trash at the top of that file system: $topdir/.Trash/$uid
 // when the administrator made $topdir/.Trash a sticky folder (not a
-// symbolic link), otherwise $topdir/.Trash-$uid. Trash folders Move
+// symbolic link, owned by root or the user), otherwise $topdir/.Trash-$uid. Trash folders Move
 // creates are private to the user (mode 0700); a $topdir trash folder that
 // is a symbolic link or belongs to another user is not used. Move writes
 // the item's .trashinfo file first, created exclusively (O_EXCL), with the

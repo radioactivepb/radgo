@@ -121,12 +121,12 @@ func topdir(dir string, dev uint64) (string, error) {
 
 // topTrash returns the trash folder for the file system mounted at top:
 // $top/.Trash/$uid when $top/.Trash is a sticky folder that is not a
-// symbolic link (method 1), else $top/.Trash-$uid (method 2), creating it
+// symbolic link and belongs to root or uid (method 1), else $top/.Trash-$uid (method 2), creating it
 // when missing.
 func topTrash(top string, uid int) (string, error) {
 	u := strconv.Itoa(uid)
 	admin := filepath.Join(top, ".Trash")
-	if fi, err := os.Lstat(admin); err == nil && fi.IsDir() && fi.Mode()&os.ModeSticky != 0 {
+	if fi, err := os.Lstat(admin); err == nil && fi.IsDir() && fi.Mode()&os.ModeSticky != 0 && adminOwned(fi, uid) {
 		if t := filepath.Join(admin, u); ownDir(t, uid) == nil {
 			return t, nil
 		}
@@ -136,6 +136,18 @@ func topTrash(top string, uid int) (string, error) {
 		return "", err
 	}
 	return t, nil
+}
+
+// adminOwned reports whether $topdir/.Trash belongs to root or to uid.
+// The specification only asks for the sticky bit, but on a file system
+// where anyone may create folders at the top (a /tmp on tmpfs, a shared
+// data drive) another user could make a sticky .Trash; as its owner they
+// may rename the $uid folder inside it and put a link in its place
+// between the checks and the rename, redirecting the item into a folder
+// they control. Such a .Trash is skipped for $topdir/.Trash-$uid.
+func adminOwned(fi os.FileInfo, uid int) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && (st.Uid == 0 || int64(st.Uid) == int64(uid))
 }
 
 // ownDir creates dir (mode 0700) if missing and checks that it is a real

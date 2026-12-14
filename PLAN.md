@@ -78,6 +78,11 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   - a region axis with coordinate 0 and an invalid (start, peak, end) now scales by 0, as in HarfBuzz (was 1);
   - a glyf outline whose points overflow float32 (nested 2x2 transforms) is now ErrMalformed, as CFF already was;
   - doc/pdf `AddFont` refuses a non-default instance (ErrUnsupported).
+- #124 font/shape (PR #163): `NewFont(sf.Instance(...))` shapes that instance as HarfBuzz does: varied advances,
+  GPOS ValueRecord and anchor VariationIndex deltas (GDEF 1.3 store), varied glyph extents, GSUB/GPOS
+  FeatureVariations. No new API. Behaviour changes: shaping an instance varies positions and may pick other feature
+  tables (rvrn), also at the default instance when a record holds there; static fonts are unchanged. Branch
+  takeover/163-shape-variations.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

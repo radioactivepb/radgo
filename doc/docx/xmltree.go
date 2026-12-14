@@ -26,9 +26,20 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 	root := &elem{}
 	stack := []*elem{root}
 	nodes := 0
+	// Text accumulates in buf for cur, so character data split into many
+	// tokens (comments, CDATA) is linear, not quadratic.
+	var cur *elem
+	var buf []byte
+	flush := func() {
+		if cur != nil {
+			cur.text = string(buf)
+			cur, buf = nil, buf[:0]
+		}
+	}
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
+			flush()
 			break
 		}
 		if err != nil {
@@ -36,6 +47,7 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			flush()
 			nodes++
 			if len(stack) > 256 || nodes > maxNodes {
 				return nil, errTooComplex
@@ -45,13 +57,18 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 			top.kids = append(top.kids, e)
 			stack = append(stack, e)
 		case xml.EndElement:
+			flush()
 			if len(stack) > 1 {
 				stack = stack[:len(stack)-1]
 			}
 		case xml.CharData:
 			top := stack[len(stack)-1]
 			if top.name == "t" || top.name == "instrText" || top.name == "delText" || top.space == nsDC || top.space == nsDCTerms || top.space == nsCP {
-				top.text += string(t)
+				if cur != top {
+					flush()
+					cur, buf = top, append(buf[:0], top.text...)
+				}
+				buf = append(buf, t...)
 			}
 		}
 	}

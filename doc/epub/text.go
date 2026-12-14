@@ -24,10 +24,12 @@ func (it *Item) Text() (string, error) {
 // order, each followed by a blank line; see Item.Text.
 func (b *Book) Text() (string, error) {
 	var sb strings.Builder
+	seen := map[*Item]bool{} // a spine may repeat one item; emit it once
 	for _, it := range b.Spine {
-		if !it.Linear || !isContent(it.MediaType) {
+		if !it.Linear || !isContent(it.MediaType) || seen[it] {
 			continue
 		}
+		seen[it] = true
 		t, err := it.Text()
 		if err != nil {
 			return sb.String(), err

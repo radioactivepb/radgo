@@ -92,3 +92,34 @@ func TestPromptMarksExpire(t *testing.T) {
 		t.Error("a prompt that fell out of the history is still found")
 	}
 }
+
+func TestLastOutputNoOutput(t *testing.T) {
+	s := NewScreen(20, 5, nil)
+	s.Write([]byte("\x1b]133;A\x07$ \x1b]133;B\x07true\r\n\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07$ "))
+	if a, b, ok := s.LastOutput(); ok {
+		t.Fatalf("LastOutput = %v %v, true for a command with no output", a, b)
+	}
+}
+
+func TestExitStatusRange(t *testing.T) {
+	s := NewScreen(20, 5, nil)
+	s.Write([]byte("\x1b]133;A\x07$ \x1b]133;B\x07x\r\n\x1b]133;C\x07out\r\n\x1b]133;D;4294967297\x07\x1b]133;A\x07$ "))
+	for _, e := range s.TakeCommandEvents() {
+		if e.Done && e.HasExit {
+			t.Errorf("event Exit = %d, HasExit with an out-of-range status", e.Exit)
+		}
+	}
+	for _, m := range s.PromptMarks(0, 10) {
+		if m.HasExit {
+			t.Errorf("mark Exit = %d, HasExit with an out-of-range status", m.Exit)
+		}
+	}
+}
+
+func TestTextStaleSpacer(t *testing.T) {
+	s := NewScreen(10, 2, nil)
+	s.Write([]byte("abcdefghi世\x1b[1;1H\x1b[P\x1b[1;10HX"))
+	if got := s.Text(Pos{}, Pos{Col: 9}); got != "bcdefghi X" {
+		t.Errorf("Text = %q, want %q", got, "bcdefghi X")
+	}
+}

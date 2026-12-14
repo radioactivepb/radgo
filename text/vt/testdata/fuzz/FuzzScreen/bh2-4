@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("line1\x0d\x0aline2 long long long long long long\x0d\x0a\x1b[3J\x1b[2J\x1b[H\x1b[?1047h\x1b[?1047l\x1b[?47h\x1b[?47l\x1b[S\x1b[T\x1b[100T")
+uint8(4)
+uint8(3)

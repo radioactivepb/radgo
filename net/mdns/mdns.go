@@ -48,7 +48,8 @@ const (
 	ttl        = 120
 )
 
-// ErrNotFound is returned by Resolve when nobody answered in time.
+// ErrNotFound is returned by Resolve when nobody answered before the
+// context's deadline passed.
 var ErrNotFound = errors.New("mdns: name not found")
 
 // question is one parsed question.
@@ -376,9 +377,13 @@ func (r *Responder) Close() error {
 	return nil
 }
 
-// Resolve looks up a ".local" name with a one-shot multicast query on IPv4
-// and IPv6 and returns the first address that answers. It retries every
-// second until ctx is done.
+// Resolve looks up a ".local" name with a multicast ANY query sent on IPv4
+// and IPv6, and returns the first A or AAAA address that answers. It resends
+// the query every second until an answer arrives or ctx is done, so give ctx
+// a deadline: without one Resolve waits forever. If the deadline passes, it
+// returns ErrNotFound; if ctx is cancelled, it returns ctx.Err(). The name
+// is compared case-insensitively and a trailing dot is ignored. The package
+// does not check that the name ends in ".local".
 func Resolve(ctx context.Context, name string) (netip.Addr, error) {
 	name = canonical(name)
 	found := make(chan netip.Addr, 1)

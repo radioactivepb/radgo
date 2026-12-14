@@ -194,8 +194,10 @@ var (
 	ErrAttributeAfterMI = errors.New("stun: attribute after message integrity")
 )
 
-// IsMessage reports whether b looks like a STUN message: the first two bits
-// are zero, the magic cookie is present and the length fits.
+// IsMessage reports whether b looks like a STUN message: it has at least a
+// header, the first two bits are zero, the magic cookie is present, and the
+// length field is a multiple of 4 and fits in b (extra bytes after the
+// message are allowed).
 func IsMessage(b []byte) bool {
 	if len(b) < HeaderSize || b[0]&0xc0 != 0 {
 		return false
@@ -421,12 +423,14 @@ func (m *Message) attrOffset(idx int) int {
 	return off
 }
 
-// CheckIntegrity verifies MESSAGE-INTEGRITY-SHA256 if present, else
-// MESSAGE-INTEGRITY, with key. For short-term credentials the key is the
-// password; for long-term credentials use LongTermKey. Attributes after the
-// integrity attribute other than FINGERPRINT (and after SHA256, the SHA1
-// one) are ignored, as RFC 8489 section 14.5 requires; use
-// AttributesBeforeIntegrity to see only covered attributes.
+// CheckIntegrity verifies the first MESSAGE-INTEGRITY or
+// MESSAGE-INTEGRITY-SHA256 attribute in the message (whichever comes first,
+// not a preference for SHA-256) with key, and returns ErrNoAttribute if
+// there is neither. A SHA-256 value may be truncated to 16, 20, ..., 32
+// bytes. For short-term credentials the key is the password; for long-term
+// credentials use LongTermKey. Attributes after the checked attribute are
+// not part of the MAC, as RFC 8489 section 14.5 requires; use Covered to
+// see only the protected attributes.
 func (m *Message) CheckIntegrity(key []byte) error {
 	for i, a := range m.Attributes {
 		var mac []byte

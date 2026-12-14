@@ -341,12 +341,16 @@ type Packetizer struct {
 	Sequence  uint16
 	Timestamp uint32
 	// Extensions are added to every packet (for example audio level or
-	// a mid). Packetizers do not modify them.
+	// a mid). Packetizers do not modify them, but every packet from one
+	// Packetize call shares this slice; Clone a packet before changing its
+	// extensions.
 	Extensions []Extension
 }
 
-// NewPacketizer returns a packetizer whose payloads fit mtu bytes after
-// the 12-byte header.
+// NewPacketizer returns a packetizer whose packets fit mtu bytes: the
+// payload size limit is mtu minus the 12-byte header and the size of the
+// header extensions in Extensions, if any. Sequence and Timestamp start at
+// random values.
 func NewPacketizer(mtu int, pt uint8, ssrc uint32, p Payloader, clockRate uint32) *Packetizer {
 	var b [6]byte
 	rand.Read(b[:])

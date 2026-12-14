@@ -759,8 +759,10 @@ func (a *Agent) gatherRelay(s serverURL) {
 }
 
 // AddRemoteCandidate adds a candidate received from the peer. mDNS names
-// are resolved in the background. Candidates of unsupported protocols are
-// ignored.
+// are resolved in the background, with a 10 second limit; a name that does
+// not resolve is dropped (and logged at debug level). Candidates that are
+// not UDP or not component 1 are ignored without an error, and so are
+// ".local" candidates when Config.MDNS is MDNSOff.
 func (a *Agent) AddRemoteCandidate(c Candidate) error {
 	if c.Protocol != "udp" || c.Component != 1 {
 		return nil
@@ -846,9 +848,12 @@ func (a *Agent) addPairLocked(l *local, r *remote) *pair {
 }
 
 // Connect runs connectivity checks in the given role and returns the
-// connection once a pair is selected. It may be called once; the role can
-// still change if the peer claims the same role (RFC 8445 section 7.3.1.1).
-// ctx bounds only the wait, not the connection.
+// connection once a pair is selected. Only the first call starts the checks
+// and sets the role; a later call ignores controlling and waits for the same
+// result. The role can still change if the peer claims the same role (RFC
+// 8445 section 7.3.1.1). ctx bounds only the wait, not the connection.
+// It returns ErrFailed if no pair could be selected and ErrClosed if the
+// agent is closed.
 func (a *Agent) Connect(ctx context.Context, controlling bool) (*Conn, error) {
 	a.mu.Lock()
 	if a.closed {

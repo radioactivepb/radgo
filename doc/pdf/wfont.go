@@ -80,7 +80,9 @@ func (w *Writer) StandardFont(name StandardFont) *Font {
 }
 
 // LoadFont loads a TrueType or OpenType font (the first font of a
-// collection) for embedding. Only the glyphs drawn are embedded.
+// collection) for embedding. Only the glyphs drawn are embedded. A font
+// with CFF2 outlines (a variable OpenType font) cannot be embedded yet:
+// the error wraps errors.ErrUnsupported.
 func (w *Writer) LoadFont(data []byte) (*Font, error) {
 	sf, err := sfnt.Parse(data)
 	if err != nil {
@@ -94,6 +96,11 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
+	}
+	if sf.HasTable("CFF2") && !sf.HasTable("CFF ") {
+		// font/sfnt cannot subset CFF2 (variable) outlines; callers
+		// such as radui's pdfcanvas then draw the glyphs as paths.
+		return nil, fmt.Errorf("pdf: embedding CFF2 fonts: %w", errors.ErrUnsupported)
 	}
 	if os2 := sf.Table("OS/2"); len(os2) >= 10 && os2[8]&0x0F == 2 && os2[9]&0x03 == 0 {
 		// fsType "restricted license embedding" without the bitmap or

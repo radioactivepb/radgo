@@ -3,6 +3,7 @@ package jose
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
@@ -78,6 +79,8 @@ const DefaultMaxRecipients = 16
 // over one of the limits in DecryptOptions: a PBES2 count over
 // MaxPBES2Count, PBES2 iterations over MaxPBES2Total, more recipients
 // than MaxRecipients, or a decompressed plaintext over MaxDecompressed.
+// Verify wraps it too for a JWS with more signatures than
+// VerifyOptions.MaxSignatures.
 var ErrTooLarge = errors.New("jose: too large")
 
 // DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext, in
@@ -986,8 +989,8 @@ type DecryptOptions struct {
 	// senders only: the key is derived before the token can be
 	// authenticated, so anyone can send a token whose "p2c" (up to
 	// math.MaxInt) makes Decrypt run PBKDF2 for hours or longer, and
-	// Decrypt cannot be cancelled. That is a denial of service on the
-	// CPU, without knowing the password.
+	// one derivation cannot be cancelled, even by DecryptContext. That
+	// is a denial of service on the CPU, without knowing the password.
 	MaxPBES2Count int
 	// MaxPBES2Total caps the PBES2 iterations one Decrypt runs, summed
 	// over every derivation it tries (one per PBES2 recipient and
@@ -1025,10 +1028,23 @@ type DecryptOptions struct {
 // Decrypt decrypts the JWE for the first recipient that key can open and
 // returns the plaintext and that recipient's merged header.
 //
-// key is a *Key, *KeySet, KeyFunc, private key (*rsa.PrivateKey,
+// key is a *Key, *KeySet, KeyFunc, KeyFuncContext (called with
+// context.Background()), private key (*rsa.PrivateKey,
 // *ecdsa.PrivateKey, *ecdh.PrivateKey, or an RSA crypto.Decrypter), a
 // []byte symmetric key, or a []byte/string password for PBES2.
+//
+// Decrypt is DecryptContext with context.Background().
 func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
+	return j.DecryptContext(context.Background(), key, opts)
+}
+
+// DecryptContext is Decrypt with a context. A KeyFuncContext key is
+// called with ctx. ctx is checked before each recipient and each
+// candidate key is tried; once it is done, DecryptContext stops and
+// returns an error wrapping ctx.Err(). One key derivation (a PBKDF2 run,
+// for example) is not interrupted, so the DecryptOptions limits still
+// bound the work between checks.
+func (j *JWE) DecryptContext(ctx context.Context, key any, opts *DecryptOptions) ([]byte, *Header, error) {
 	if opts == nil || len(opts.KeyAlgorithms) == 0 {
 		return nil, nil, errors.New("jose: DecryptOptions.KeyAlgorithms is required")
 	}
@@ -1043,6 +1059,9 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 	budget := newPBES2Budget(opts)
 	lastErr := error(ErrVerification)
 	for i := range j.Recipients {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, fmt.Errorf("jose: decrypt: %w", err)
+		}
 		all, _ := mergeHeaders(j.rawProtected, j.rawShared, j.Recipients[i].raw)
 		h, err := all.decode()
 		if err != nil {
@@ -1069,12 +1088,18 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 			lastErr = fmt.Errorf("jose: unsupported compression %q", h.Compression)
 			continue
 		}
-		keys, err := candidateKeys(key, h, func(k any) bool { return encKeyFits(h.Algorithm, k) })
+		keys, err := candidateKeys(ctx, key, h, func(k any) bool { return encKeyFits(h.Algorithm, k) })
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, nil, fmt.Errorf("jose: decrypt: %w", ctxErr)
+			}
 			lastErr = err
 			continue
 		}
 		for _, k := range keys {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, fmt.Errorf("jose: decrypt: %w", err)
+			}
 			cek, err := j.unwrapCEK(h, ca, k, j.Recipients[i].encryptedKey, budget)
 			if err != nil {
 				lastErr = err
@@ -1261,11 +1286,18 @@ func (j *JWE) unwrapCEK(h *Header, ca contentAlg, key any, ek []byte, budget *pb
 	return nil, fmt.Errorf("jose: unsupported key management algorithm %q", h.Algorithm)
 }
 
-// DecryptCompact parses a compact JWE and decrypts it in one step.
+// DecryptCompact parses a compact JWE and decrypts it in one step. It is
+// DecryptCompactContext with context.Background().
 func DecryptCompact(token string, key any, opts *DecryptOptions) ([]byte, *Header, error) {
+	return DecryptCompactContext(context.Background(), token, key, opts)
+}
+
+// DecryptCompactContext is DecryptCompact with a context, passed to
+// DecryptContext.
+func DecryptCompactContext(ctx context.Context, token string, key any, opts *DecryptOptions) ([]byte, *Header, error) {
 	j, err := ParseJWE([]byte(token))
 	if err != nil {
 		return nil, nil, err
 	}
-	return j.Decrypt(key, opts)
+	return j.DecryptContext(ctx, key, opts)
 }

@@ -3,6 +3,8 @@ package deadline
 import (
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func TestTimer(t *testing.T) {
@@ -15,7 +17,7 @@ func TestTimer(t *testing.T) {
 	d.Set(time.Now().Add(10 * time.Millisecond))
 	select {
 	case <-d.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testutil.Scale(time.Second)):
 		t.Fatal("did not fire")
 	}
 	d.Set(time.Time{})
@@ -34,7 +36,7 @@ func TestTimer(t *testing.T) {
 	d.Set(time.Now().Add(5 * time.Millisecond))
 	select {
 	case <-d.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testutil.Scale(time.Second)):
 		t.Fatal("shortened deadline did not fire")
 	}
 }

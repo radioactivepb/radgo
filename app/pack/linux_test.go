@@ -147,12 +147,17 @@ func TestAppImageLayout(t *testing.T) {
 	if got := string(bytes.TrimRight(data, "\x00")); got != upd {
 		t.Errorf("update info %q", got)
 	}
-	if st, _ := os.Stat(out); st.Mode().Perm()&0o111 == 0 {
+	// Windows files have no executable bit (#185); the modes that matter,
+	// those inside the image, are checked by TestAppDirFSModes.
+	if st, _ := os.Stat(out); runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0 {
 		t.Error("AppImage not executable")
 	}
 	us, err := exec.LookPath("unsquashfs")
 	if err != nil {
 		t.Skip("unsquashfs not installed")
+	}
+	if err := exec.Command(us, "-version").Run(); err != nil {
+		t.Skipf("unsquashfs does not run: %v", err)
 	}
 	x := filepath.Join(dir, "x")
 	if b, err := exec.Command(us, "-no-progress", "-d", x, "-o", strconv.FormatInt(rtSize.Size(), 10), out).CombinedOutput(); err != nil {

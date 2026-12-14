@@ -21,9 +21,9 @@ var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (content,
 	// styles, images), and of a flat XML file, in bytes; 0 means 256 MiB.
-	// A negative value means no limit, for trusted files only: a zip
-	// entry of a few KiB can then decompress to more bytes than memory
-	// holds.
+	// A negative value or math.MaxInt64 means no limit, for trusted files
+	// only: a zip entry of a few KiB can then decompress to more bytes
+	// than memory holds.
 	MaxPartSize int64
 	// NoImages skips loading image data.
 	NoImages bool
@@ -203,7 +203,7 @@ func maxPartSize(o *Options) int64 {
 	switch {
 	case o.MaxPartSize == 0:
 		return 256 << 20
-	case o.MaxPartSize < 0:
+	case o.MaxPartSize < 0, o.MaxPartSize == math.MaxInt64: // MaxInt64: +1 would wrap
 		return math.MaxInt64 - 1 // no limit
 	}
 	return o.MaxPartSize

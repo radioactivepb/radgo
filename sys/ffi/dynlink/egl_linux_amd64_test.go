@@ -74,6 +74,16 @@ func (g *gl) noErr(what string) {
 	}
 }
 
+// liveSkip returns t.Skip and t.Skipf, or t.Fatal and t.Fatalf when
+// RADLIB_FFI_LIVE=require is set (as CI's ffi-live job does), for live
+// tests whose library or driver may be missing.
+func liveSkip(t *testing.T) (skip func(...any), skipf func(string, ...any)) {
+	if os.Getenv("RADLIB_FFI_LIVE") == "require" {
+		return t.Fatal, t.Fatalf
+	}
+	return t.Skip, t.Skipf
+}
+
 // TestEGLSurfacelessGLES drives Mesa's EGL on the surfaceless platform
 // (no window system, no GPU needed: llvmpipe): it creates a GLES 2
 // context on a pbuffer, clears it with glClearColor (four C float
@@ -86,11 +96,7 @@ func (g *gl) noErr(what string) {
 // With RADLIB_FFI_LIVE=require in the environment (as CI sets it) a
 // missing library or platform fails the test instead of skipping it.
 func TestEGLSurfacelessGLES(t *testing.T) {
-	skip := t.Skip
-	skipf := t.Skipf
-	if os.Getenv("RADLIB_FFI_LIVE") == "require" {
-		skip, skipf = t.Fatal, t.Fatalf
-	}
+	skip, skipf := liveSkip(t)
 	egl, err := ffi.Open("libEGL.so.1", ffi.RTLD_NOW)
 	if err != nil {
 		skip("no libEGL:", err)

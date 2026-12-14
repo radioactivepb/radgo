@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,8 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // udpServerConn turns a listening UDP socket into a connected net.Conn
@@ -104,7 +108,7 @@ func (p *proc) line(t *testing.T, prefix string) string {
 			t.Fatalf("no %q line", prefix)
 		}
 		return l
-	case <-time.After(20 * time.Second):
+	case <-time.After(testutil.Scale(20 * time.Second)):
 		t.Fatalf("timeout waiting for %q", prefix)
 	}
 	return ""
@@ -241,11 +245,22 @@ func TestOpenSSLServer(t *testing.T) {
 	l.Close()
 	p := startProc(t, "openssl", "s_server", "-dtls1_2", "-accept", fmt.Sprint(port), "-cert", cert, "-key", key,
 		"-use_srtp", "SRTP_AEAD_AES_128_GCM:SRTP_AES128_CM_SHA1_80", "-verify", "1", "-quiet")
-	time.Sleep(300 * time.Millisecond)
-	uc, _ := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
-	c := Client(uc, ourConfig(t, false))
-	if err := c.Handshake(); err != nil {
-		t.Fatal(err)
+	// openssl may not be listening yet, more so on a loaded machine: a
+	// refused port means try again, up to a deadline (#143).
+	var c *Conn
+	deadline := time.Now().Add(testutil.Scale(10 * time.Second))
+	for {
+		time.Sleep(100 * time.Millisecond)
+		uc, _ := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		c = Client(uc, ourConfig(t, false))
+		err := c.Handshake()
+		if err == nil {
+			break
+		}
+		c.Close()
+		if !errors.Is(err, syscall.ECONNREFUSED) || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
 	}
 	defer c.Close()
 	if c.ConnectionState().SRTPProtectionProfile != SRTP_AEAD_AES_128_GCM {

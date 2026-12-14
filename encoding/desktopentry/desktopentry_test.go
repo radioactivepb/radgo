@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 const sample = `# A comment
@@ -134,33 +136,40 @@ func FuzzParse(f *testing.F) {
 }
 
 // TestEntryLinear checks that Entry is not quadratic in the number of
-// keys or actions: a hostile 1 MB file used to take minutes.
+// keys or actions: a hostile 1 MB file used to take minutes (3707323:
+// Get and Group were linear scans per key and per action). It checks
+// the result at 40,000 keys and actions and that the time grows at most
+// as n^1.6 from an eighth of that (testutil.CheckGrowth), not the time
+// itself, so a slow or busy machine does not fail it.
 func TestEntryLinear(t *testing.T) {
-	var b strings.Builder
-	b.WriteString("[Desktop Entry]\nActions=")
+	hostile := func(n int) *File {
+		var b strings.Builder
+		b.WriteString("[Desktop Entry]\nActions=")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "a%d;a%d;", i, i)
+		}
+		b.WriteString("\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "K%d=v\n", i)
+		}
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "[Desktop Action a%d]\nName=x\n", i)
+		}
+		f, err := ParseBytes([]byte(b.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
 	const n = 40000
-	for i := 0; i < n; i++ {
-		fmt.Fprintf(&b, "a%d;a%d;", i, i)
-	}
-	b.WriteString("\n")
-	for i := 0; i < n; i++ {
-		fmt.Fprintf(&b, "K%d=v\n", i)
-	}
-	for i := 0; i < n; i++ {
-		fmt.Fprintf(&b, "[Desktop Action a%d]\nName=x\n", i)
-	}
-	f, err := ParseBytes([]byte(b.String()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	e := f.Entry()
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("Entry took %v", d)
-	}
+	e := hostile(n).Entry()
 	if len(e.Extra) != n || len(e.Actions) != n || e.Extra["K7"] != "v" || e.Actions[7].Name != "x" {
 		t.Fatalf("got %d extra, %d actions", len(e.Extra), len(e.Actions))
 	}
+	testutil.CheckGrowth(t, n/8, n, 1.6, func(n int) func() {
+		f := hostile(n)
+		return func() { f.Entry() }
+	})
 }
 
 // TestQuoteArgsPercent checks that literal arguments with percent signs

@@ -106,6 +106,11 @@ func TestPython(t *testing.T) {
 	if err != nil {
 		t.Skip("no python3")
 	}
+	// On Windows "python3" can be the Microsoft Store alias, which exists
+	// but exits with 9009 instead of running Python.
+	if err := exec.Command(py, "-I", "-c", "import plistlib").Run(); err != nil {
+		t.Skipf("python3 does not run: %v", err)
+	}
 	dir := t.TempDir()
 	for _, f := range []Format{XML, Binary} {
 		b, err := Marshal(sample, f)

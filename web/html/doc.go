@@ -32,8 +32,11 @@
 // The result is a tree of *Node values linked through Parent, FirstChild,
 // LastChild, PrevSibling and NextSibling. Elements have Data (the local
 // name), Namespace (HTMLNS, SVGNS or MathMLNS) and Attr. A template's
-// children are in its Content fragment. The tree is plain data: walk it,
-// edit it, and serialize it again with Render, OuterHTML or InnerHTML.
+// children are in its Content fragment. The tree is plain data: walk it
+// (Node.Descendants, the Node.All iterator, or Node.Find for the first
+// match), edit it, and serialize it again with Render, OuterHTML or
+// InnerHTML. Walking, Text, Clone and serialization do not recurse, so
+// they work on trees of any depth.
 //
 // This package does not implement the DOM API, CSS selectors or scripts;
 // it is the parsing layer for those. web/css matches selectors against

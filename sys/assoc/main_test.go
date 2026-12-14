@@ -1,0 +1,12 @@
+package assoc
+
+import (
+	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
+)
+
+// TestMain cuts the tests off from the user's desktop session: no
+// session or system bus, no display (#187). Tests that need a bus start
+// their own with testutil.StartBus.
+func TestMain(m *testing.M) { testutil.IsolatedMain(m) }

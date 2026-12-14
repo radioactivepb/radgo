@@ -31,7 +31,25 @@
 // private-key operation and a pass over the ciphertext). Zero means the
 // default; a negative value removes the limit, which is safe only for
 // tokens from trusted senders: a hostile JSON JWE can then keep Decrypt
-// busy for minutes or hours, and Decrypt cannot be cancelled.
+// busy for minutes or hours, and one key derivation cannot be cancelled.
+//
+// Verify likewise refuses a JWS with more signatures than
+// VerifyOptions.MaxSignatures (DefaultMaxSignatures when zero), before any
+// key work, since each signature it tries can cost a key lookup and a
+// public-key operation. For each signature it tries at most
+// VerifyOptions.MaxCandidateKeys keys from a key set
+// (DefaultMaxCandidateKeys when zero), which matters for a header with no
+// "kid", where every key of the right type is a candidate. Over-limit
+// errors wrap ErrTooLarge.
+//
+// # Contexts
+//
+// VerifyContext, DecryptContext, VerifyCompactContext and
+// DecryptCompactContext take a context.Context: a KeyFuncContext key is
+// called with it (for a JWKS fetch, for example), and the loop over
+// signatures, recipients and candidate keys stops with an error wrapping
+// ctx.Err() once it is done. Verify, Decrypt, VerifyCompact and
+// DecryptCompact are the same calls with context.Background().
 //
 // ES256K, Ed448 and X448 are not supported: the standard library has no
 // secp256k1 or Curve448.

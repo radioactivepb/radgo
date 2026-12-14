@@ -256,7 +256,7 @@ func TestSearchPathOrder(t *testing.T) {
 	if len(p) < 4 || p[0] != "/x/one" || p[1] != "/x/two" {
 		t.Fatalf("DICPATH entries must come first: %q", p)
 	}
-	if i, j := slices.Index(p, "/xdg/hunspell"), slices.Index(p, "/usr/share/hunspell"); i < 2 || j < i {
+	if i, j := slices.Index(p, filepath.Join("/xdg", "hunspell")), slices.Index(p, "/usr/share/hunspell"); i < 2 || j < i {
 		t.Errorf("want DICPATH, then $XDG_DATA_HOME/hunspell, then system folders: %q", p)
 	}
 }

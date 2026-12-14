@@ -27,10 +27,13 @@ func packedFilesBomb(t *testing.T, n uint32) []byte {
 }
 
 // packHeader returns a 7z archive whose header is hdr, LZMA-packed.
+// It packs at level 1: the bombs are megabytes of zeros, and at the
+// default level packing them took most of this package's time under
+// -race (#143). The reader decodes any level the same way.
 func packHeader(t *testing.T, hdr []byte) []byte {
 	t.Helper()
 	var packed bytes.Buffer
-	w, err := lzma.NewRawWriter(&packed, nil, true)
+	w, err := lzma.NewRawWriter(&packed, &lzma.WriterOptions{Level: 1}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

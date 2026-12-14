@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || 386)
 
 package dynlink
 
@@ -6,5 +6,8 @@ package dynlink
 // been checked against with rc-check.sh, all tests passing (go1.24.7,
 // go1.25.0, go1.26.0 and go1.27.0 on 2026-12-09, lavapipe 25.2.8; again
 // with go1.24.7, go1.25.0, go1.26.12 and go1.27.0 on 2026-12-12, adding
-// the EGL/GLES 2 test on Mesa 25.2.8 llvmpipe, Ubuntu 24.04, glibc 2.39).
+// the EGL/GLES 2 test on Mesa 25.2.8 llvmpipe, Ubuntu 24.04, glibc 2.39;
+// on linux/386, GOARCH=386 go test ./sys/ffi/... with go1.24.7, go1.25.0,
+// go1.26.12 and go1.27.5 on 2026-12-13: libc and libm only, as there is
+// no 32-bit Vulkan driver).
 var Verified = []string{"go1.24", "go1.25", "go1.26", "go1.27"}

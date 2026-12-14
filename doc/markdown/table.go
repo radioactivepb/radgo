@@ -162,6 +162,18 @@ func (p *blockParser) tableRow(cells []cell, n int, aligns []Align, start, line 
 func (p *blockParser) addTableRow(t *Node) {
 	line := p.line[min(p.offset, len(p.line)):]
 	cells, _ := splitRow(line, p.lineStart+p.offset)
+	if pad := len(t.Align) - len(cells); pad > 0 {
+		if pad > p.maxPadded-p.padded {
+			// Over the padding budget: the table ends here and the
+			// line starts a paragraph, so a hostile table of many
+			// columns and short rows stays linear in the input.
+			p.addChild(Paragraph, p.offset)
+			p.advanceNextNonspace()
+			p.addLine()
+			return
+		}
+		p.padded += pad
+	}
 	row := p.tableRow(cells, len(t.Align), t.Align, p.lineStart+p.offset, p.lineNum)
 	row.End = p.lineStart + len(p.line)
 	t.AppendChild(row)

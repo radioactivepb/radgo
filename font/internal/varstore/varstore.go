@@ -15,6 +15,7 @@ package varstore
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // Errors returned by Parse. Callers wrap them in their own package's
@@ -247,6 +248,71 @@ func (v *Store) DeltaIndex(idx uint32, sc []float32) float32 {
 		return 0
 	}
 	return v.Delta(int(idx>>16), int(idx&0xFFFF), sc)
+}
+
+// memoRegions is the region count above which Instance remembers an
+// item's delta. Real fonts use a few dozen regions per item; a hostile
+// one can use 65,535, about 80 µs a delta, and ask for the same few items
+// from every glyph and paint.
+const memoRegions = 64
+
+// Instance is a Store evaluated at one instance's region scalars. It
+// remembers the deltas of items with more than memoRegions regions, so
+// that, however often they are asked for, the work of computing them is
+// bounded by the store's size: each such row holds at least that many
+// bytes, and so is the memo's memory. Smaller items cost at most
+// memoRegions steps each. It is safe
+// for concurrent use. A nil *Instance has no deltas.
+type Instance struct {
+	s  *Store
+	sc []float32
+
+	mu       sync.Mutex
+	memo     map[uint32]float32
+	computed int // memoized items computed; for tests
+}
+
+// NewInstance returns s evaluated at the normalized coordinates coords
+// (as Scalars takes them), or nil when s is nil.
+func NewInstance(s *Store, coords []int16) *Instance {
+	if s == nil {
+		return nil
+	}
+	return &Instance{s: s, sc: s.Scalars(coords)}
+}
+
+// Delta returns the delta of item (outer, inner), as Store.Delta does.
+func (in *Instance) Delta(outer, inner int) float32 {
+	if in == nil {
+		return 0
+	}
+	// Only items that exist are remembered, so the memo holds at most one
+	// entry per row of the store.
+	if _, k := in.s.DataRegions(outer); k <= memoRegions || inner < 0 || inner >= int(in.s.items[outer].u16(0)) {
+		return in.s.Delta(outer, inner, in.sc)
+	}
+	// outer and inner are below 65,536: both counts are 16-bit.
+	key := uint32(outer)<<16 | uint32(inner)
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if d, ok := in.memo[key]; ok {
+		return d
+	}
+	if in.memo == nil {
+		in.memo = map[uint32]float32{}
+	}
+	d := in.s.Delta(outer, inner, in.sc)
+	in.memo[key] = d
+	in.computed++
+	return d
+}
+
+// DeltaIndex is Delta for a 32-bit variation index, as Store.DeltaIndex.
+func (in *Instance) DeltaIndex(idx uint32) float32 {
+	if idx == 0xFFFFFFFF {
+		return 0
+	}
+	return in.Delta(int(idx>>16), int(idx&0xFFFF))
 }
 
 // DeltaSetMap is a DeltaSetIndexMap: it maps an index (a glyph ID, an

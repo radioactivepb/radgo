@@ -47,11 +47,13 @@
 // DefaultMaxNodes, 524,288): hostile input can make about one node per
 // byte at roughly 350-450 bytes each, so past the bound Parse keeps the
 // rest of the source as plain text instead of parsing it, which bounds
-// nesting depth too. Other parsing costs grow with the input, and deeply
-// nested list items separated by blank lines still parse super-linearly
-// (about 24 s for 64 KB; radlib-go #210), so a caller must cap the size
-// of untrusted input. The empty cells
-// added to pad short table rows are bounded per document as well
+// nesting depth too. Other parsing costs grow linearly with the input in
+// every pathological case tested, including runs of blank lines in deeply
+// nested lists and footnote definitions (as in cmark, a blank line after
+// another skips the open containers; 64 KB took about 24 s before
+// radlib-go #210 and now takes about 10 ms), but they still grow with the
+// input, so a caller should cap the size of untrusted input. The empty
+// cells added to pad short table rows are bounded per document as well
 // (Options.MaxPaddedCells, DefaultMaxPaddedCells); past that bound a short
 // row ends its table and starts a paragraph instead.
 //

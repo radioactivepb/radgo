@@ -110,6 +110,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Resolution is the answer to "the destination already exists".
@@ -279,22 +281,24 @@ type op struct {
 	// their folder), the sources a Move copied instead of renaming. They
 	// are removed only after the whole top-level source is in place.
 	pending []copied
-	// made holds, by destination folder, the items this call wrote
-	// there, so a later conflict with one of them is never resolved by
-	// replacing it (see Replace). The entry of a folder this call
-	// created is dropped once the folder is complete: nothing is placed
-	// there again.
+	// made holds, by destination folder, the names of the items this
+	// call wrote there, so a later conflict with one of them is never
+	// resolved by replacing it (see Replace). The entry of a folder this
+	// call created is dropped once the folder is complete: nothing is
+	// placed there again.
 	made map[string]*madeIn
 }
 
-// madeIn is what this call wrote in one destination folder.
+// madeIn is what this call wrote in one destination folder. Only names
+// are kept: identities are checked when a conflict needs them.
 type madeIn struct {
-	names map[string]bool
-	// items are the Lstats taken right after writing, by metadata, so a
-	// conflict compares identities only with items that look the same.
-	items map[metaKey][]fs.FileInfo
-	// listing is the folder's entry names, read the first time the
-	// fallback in ours needs it and kept up to date by record.
+	// names are the names written here, by foldKey, so the names that
+	// differ only by letter case are found without a scan; more names
+	// with one key (only on a case-sensitive destination) are in more.
+	names map[string]string
+	more  map[string][]string
+	// listing is the folder's entry names, read the first time a check
+	// needs it and kept up to date by record.
 	listing map[string]bool
 	// merged are the existing folders here that this call merged into,
 	// by the name first used and their Lstat.
@@ -306,6 +310,10 @@ type mergedDir struct {
 	info fs.FileInfo
 }
 
+// lstatDest is os.Lstat for looking up destination entries; tests
+// replace it to simulate a case-insensitive file system.
+var lstatDest = os.Lstat
+
 // in returns what this call wrote in the folder dir, creating the entry.
 func (o *op) in(dir string) *madeIn {
 	if o.made == nil {
@@ -313,10 +321,19 @@ func (o *op) in(dir string) *madeIn {
 	}
 	m := o.made[dir]
 	if m == nil {
-		m = &madeIn{names: map[string]bool{}, items: map[metaKey][]fs.FileInfo{}}
+		m = &madeIn{names: map[string]string{}}
 		o.made[dir] = m
 	}
 	return m
+}
+
+// listed reports whether the folder dir has an entry named exactly name.
+// When the folder cannot be read it reports false.
+func (m *madeIn) listed(dir, name string) bool {
+	if m.listing == nil {
+		m.listing = listNames(dir)
+	}
+	return m.listing != nil && m.listing[name]
 }
 
 // mergeTarget returns the path to merge into for the existing folder d at
@@ -332,10 +349,7 @@ func (o *op) mergeTarget(dst string, d fs.FileInfo) string {
 			return filepath.Join(dir, md.name)
 		}
 	}
-	if m.listing == nil {
-		m.listing = listNames(dir)
-	}
-	if m.listing != nil && !m.listing[name] {
+	if !m.listed(dir, name) && m.listing != nil {
 		// Found under another name; some FUSE file systems number items
 		// per name, so take the listed name that folds to it.
 		for n := range m.listing {
@@ -357,11 +371,15 @@ func (o *op) mergeTarget(dst string, d fs.FileInfo) string {
 // record notes that this call wrote dst.
 func (o *op) record(dst string) {
 	m := o.in(filepath.Dir(dst))
-	name := filepath.Base(dst)
-	m.names[name] = true
-	if info, err := os.Lstat(dst); err == nil {
-		k := keyOf(info)
-		m.items[k] = append(m.items[k], info)
+	name := strings.Clone(filepath.Base(dst)) // not the whole path
+	k := foldKey(name)
+	if first, ok := m.names[k]; !ok {
+		m.names[k] = name
+	} else if first != name {
+		if m.more == nil {
+			m.more = map[string][]string{}
+		}
+		m.more[k] = append(m.more[k], name)
 	}
 	if m.listing != nil {
 		m.listing[name] = true
@@ -369,38 +387,82 @@ func (o *op) record(dst string) {
 }
 
 // ours reports whether the existing item d at dst is one this call wrote:
-// by name, or by identity when the destination file system maps another
-// name (another letter case, another Unicode normalisation) to it.
+// by name, or by identity (os.SameFile) when the destination file system
+// maps the name to an item this call wrote under another letter case or,
+// for names that are not ASCII, another Unicode normalisation.
 //
 // Some FUSE file systems number items per name, so an item looked up by
 // another name has another identity. As a fallback, d counts as ours when
-// it looks like an item this call wrote in the same folder (same mode;
-// for files also size and modification time) and the folder has no entry
-// named exactly like dst, so the file system found d under another name.
-// A wrong guess only writes "name (2)" instead of replacing, never the
-// other way round.
+// this call wrote a name in the same folder that differs from dst's only
+// by letter case (strings.EqualFold), the item under that name looks like
+// d (same mode; for files also size and modification time), and the
+// folder has no entry named exactly like dst, so the file system found d
+// under another name. An item that existed before the call and was not
+// replaced by it is never taken for ours: its name is not one this call
+// wrote, and an item listed exactly under dst's name is checked by
+// identity only.
 func (o *op) ours(dst string, d fs.FileInfo) bool {
-	m := o.made[filepath.Dir(dst)]
+	dir := filepath.Dir(dst)
+	m := o.made[dir]
 	if m == nil {
 		return false
 	}
 	name := filepath.Base(dst)
-	if m.names[name] {
-		return true
-	}
-	same := m.items[keyOf(d)]
-	for _, a := range same {
-		if os.SameFile(a, d) {
+	folded := m.folded(foldKey(name))
+	for _, n := range folded {
+		if n == name {
 			return true
 		}
 	}
-	if len(same) == 0 {
+	nonASCII := !isASCII(name)
+	if len(folded) == 0 && !nonASCII {
+		return false // the common case: no name to compare with
+	}
+	infos := make([]fs.FileInfo, 0, len(folded))
+	for _, n := range folded {
+		if a, err := lstatDest(filepath.Join(dir, n)); err == nil {
+			if os.SameFile(a, d) {
+				return true
+			}
+			infos = append(infos, a)
+		}
+	}
+	if m.listed(dir, name) {
 		return false
 	}
-	if m.listing == nil {
-		m.listing = listNames(filepath.Dir(dst))
+	if nonASCII {
+		// Another normalisation of the name (NFC and NFD, as on macOS):
+		// without normalisation tables, compare identities with the
+		// other non-ASCII names written here. This runs only when the
+		// file system found dst under a name it does not list, which is
+		// rare.
+		k := foldKey(name)
+		for fk := range m.names {
+			if fk == k || isASCII(fk) {
+				continue
+			}
+			for _, n := range m.folded(fk) {
+				if a, err := lstatDest(filepath.Join(dir, n)); err == nil && os.SameFile(a, d) {
+					return true
+				}
+			}
+		}
 	}
-	return m.listing == nil || !m.listing[name]
+	for _, a := range infos {
+		if keyOf(a) == keyOf(d) {
+			return true
+		}
+	}
+	return false
+}
+
+// folded returns the names written here whose foldKey is k.
+func (m *madeIn) folded(k string) []string {
+	first, ok := m.names[k]
+	if !ok {
+		return nil
+	}
+	return append([]string{first}, m.more[k]...)
 }
 
 // metaKey is the metadata that an item seen under two names shares.
@@ -415,6 +477,58 @@ func keyOf(fi fs.FileInfo) metaKey {
 		return metaKey{mode: fi.Mode()} // a folder's size and time change as it fills
 	}
 	return metaKey{fi.Mode(), fi.Size(), fi.ModTime().UnixNano()}
+}
+
+// foldKey returns a key that is the same for two names exactly when
+// strings.EqualFold reports them equal: each rune is replaced by one
+// member of its Unicode simple folding orbit (the ASCII lower-case
+// letter when the orbit has one, else the smallest). A name that is
+// already its own key is returned as is, so it shares its storage.
+func foldKey(s string) string {
+	same := true
+	for _, r := range s {
+		if foldRune(r) != r {
+			same = false
+			break
+		}
+	}
+	if same {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		b.WriteRune(foldRune(r))
+	}
+	return b.String()
+}
+
+func foldRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}
+	m := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		if f < m {
+			m = f
+		}
+	}
+	if 'A' <= m && m <= 'Z' {
+		m += 'a' - 'A'
+	}
+	return m
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // listNames returns the entry names of the folder dir, or nil when it
@@ -472,9 +586,12 @@ srcLoop:
 			return err
 		}
 		if move {
-			// Moving an earlier source moves this one too.
+			// Moving an earlier source moves this one too, but only
+			// when it lies inside that source through real folders: a
+			// link is moved as a link, so what is reached through it
+			// stays where it is.
 			for _, e := range abs {
-				if a == e || within(a, e) {
+				if a == e || (within(a, e) && insideRealFolders(a, e)) {
 					continue srcLoop
 				}
 			}
@@ -595,7 +712,7 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 	srcDir := realDir(info.Mode())
 
 	merge := false
-	d, lerr := os.Lstat(dst)
+	d, lerr := lstatDest(dst)
 	switch {
 	case lerr == nil:
 		dDir := realDir(d.Mode())
@@ -1169,6 +1286,21 @@ func uniqueName(p string, isDir bool) string {
 func exists(p string) bool {
 	_, err := os.Lstat(p)
 	return err == nil
+}
+
+// insideRealFolders reports whether every folder from dir down to the
+// parent of p (p strictly inside dir) is a real folder, not a symbolic
+// link or junction, so moving dir carries p with it.
+func insideRealFolders(p, dir string) bool {
+	for q := filepath.Dir(p); ; q = filepath.Dir(q) {
+		li, err := os.Lstat(q)
+		if err != nil || !realDir(li.Mode()) {
+			return false
+		}
+		if q == dir || len(q) <= len(dir) {
+			return q == dir
+		}
+	}
 }
 
 // within reports whether p is strictly inside dir.

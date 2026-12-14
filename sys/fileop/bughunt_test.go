@@ -92,6 +92,7 @@ func TestOwnItemIsNotAConflict(t *testing.T) {
 func TestCaseFoldStandIn(t *testing.T) {
 	for _, move := range []bool{false, true} {
 		d := t.TempDir()
+		needExactNames(t, d)
 		write(t, filepath.Join(d, "src/P/README"), "upper")
 		write(t, filepath.Join(d, "src/P/Readme"), "lower")
 		os.Mkdir(filepath.Join(d, "dst"), 0o755)
@@ -323,5 +324,48 @@ func TestCancelDuringWalks(t *testing.T) {
 	}
 	if err := checkMovable(ctx, filepath.Join(d, "src")); !errors.Is(err, context.Canceled) {
 		t.Errorf("checkMovable: %v", err)
+	}
+}
+
+// S1 of the review on a real case-insensitive destination: after the call
+// made "Docs", the user's existing "Photos" is still asked about when
+// "photos" arrives, and Replace merges into it. Opt-in like
+// TestCaseInsensitiveDestination.
+func TestCaseInsensitiveExistingFolderIsAsked(t *testing.T) {
+	root := os.Getenv("RADLIB_FILEOP_CASEFOLD_DIR")
+	if root == "" {
+		t.Skip("RADLIB_FILEOP_CASEFOLD_DIR not set")
+	}
+	for _, move := range []bool{false, true} {
+		dst, err := os.MkdirTemp(root, "fileop-test-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dst) })
+		write(t, filepath.Join(dst, "Photos/old.jpg"), "old")
+		if _, err := os.Stat(filepath.Join(dst, "PHOTOS")); err != nil {
+			t.Skip("RADLIB_FILEOP_CASEFOLD_DIR is case-sensitive")
+		}
+		d := t.TempDir()
+		write(t, filepath.Join(d, "x/Docs/a"), "a")
+		write(t, filepath.Join(d, "y/photos/new.jpg"), "new")
+		asked := 0
+		opt := &Options{OnConflict: func(string, bool) (Resolution, bool) {
+			asked++
+			return Replace, false
+		}}
+		srcs := []string{filepath.Join(d, "x/Docs"), filepath.Join(d, "y/photos")}
+		if err := run(bg, move, srcs, dst, opt); err != nil {
+			t.Fatalf("move=%v: %v", move, err)
+		}
+		if asked != 1 {
+			t.Errorf("move=%v: asked %d times, want 1", move, asked)
+		}
+		if got := names(t, dst); len(got) != 2 {
+			t.Errorf("move=%v: dst holds %v, want Docs and Photos", move, got)
+		}
+		if got := names(t, filepath.Join(dst, "Photos")); len(got) != 2 {
+			t.Errorf("move=%v: Photos holds %v, want new.jpg and old.jpg", move, got)
+		}
 	}
 }

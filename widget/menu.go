@@ -598,10 +598,12 @@ func (m *menu) barStep(d int) {
 		return
 	}
 	b, ok := top.layer.Owner.(*MenuBar)
-	if !ok || b.open < 0 || len(b.menus) < 2 {
+	// Step over the titles laid out at the last Measure: a menu added
+	// since then has no place in the bar yet.
+	n := min(len(b.menus), len(b.x)-1)
+	if !ok || b.open < 0 || n < 2 {
 		return
 	}
-	n := len(b.menus)
 	b.openMenu((b.open + d + n) % n)
 	if r := b.Root(); r != nil {
 		if nm, ok := r.Focus().(*menu); ok {
@@ -815,6 +817,9 @@ func (b *MenuBar) titleAt(p gfx.Point) int {
 }
 
 func (b *MenuBar) openMenu(i int) {
+	if i >= 0 && (i >= len(b.menus) || i+1 >= len(b.x)) {
+		return // not laid out yet (added since the last Measure)
+	}
 	if b.close != nil {
 		c := b.close
 		b.close = nil

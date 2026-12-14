@@ -51,6 +51,13 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   5 ms, open plus first paint 2.1 s to 0.4 s (BenchmarkCodeEditorLongLine*). Left: each edit still reads the line
   once (copy, tab expansion, chunk cuts, a few ms for 2 MB), and a styler's StyleLine gets the whole line; kerning
   and right-to-left reordering do not cross chunk boundaries.
+- Widget bug-hunt fixes (`fix/widget-bughunt`, on #114; bughunt-v1.2-radui-widget W1-W4): W1 CodeEditor takes the
+  tab map from the line itself when it reuses a pooled layout ("\tx" and "    x" share one), so caret, clicks and
+  selection are right after tab/space changes. W2 Tab on a whole line selected with its break (triple-click, line
+  number click) indents it instead of replacing it. W3 right to left the vertical bar stays at the left edge but no
+  longer covers content: CodeEditor's gutter and an unwrapped TextArea's text start past the bar's strip (LTR
+  unchanged). W4 MenuBar: Left/Right in an open menu after AddMenu no longer panics; a title added since the last
+  Measure is skipped until the next frame.
 - Superscript and subscript text (#29, `feat/29-superscript`): `text.Style.Position` (`text.Superscript`,
   `text.Subscript`) and `widget.Span.Position`. The span is shaped smaller and raised or lowered, with size and
   offset from the primary font's OS/2 superscript/subscript fields (each checked for plausibility) or synthesized

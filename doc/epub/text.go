@@ -21,7 +21,8 @@ func (it *Item) Text() (string, error) {
 }
 
 // Text returns the text of the book's linear spine items in reading
-// order, each followed by a blank line; see Item.Text.
+// order, each followed by a blank line; see Item.Text. An item that the
+// spine lists more than once is emitted once, at its first position.
 func (b *Book) Text() (string, error) {
 	var sb strings.Builder
 	seen := map[*Item]bool{} // a spine may repeat one item; emit it once

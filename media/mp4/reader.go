@@ -1003,6 +1003,11 @@ func (rd *Reader) streamMoof(b box) error {
 	}
 	rd.scanPos = b.data + b.size
 	var added []sampleRef
+	if rd.size < 0 {
+		// An unbounded stream has no file size to cap the total, so the
+		// bare-sample budget applies to one fragment at a time.
+		rd.bareSamples = 0
+	}
 	// Drop samples already returned so memory stays flat.
 	for _, ts := range rd.ti {
 		ts.samples = ts.samples[:0]

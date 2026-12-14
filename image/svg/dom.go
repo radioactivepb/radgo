@@ -268,6 +268,16 @@ func parseXML(r io.Reader) (*Element, error) {
 	var root *Element
 	var stack []*Element
 	count := 0
+	// Adjacent character data tokens (split by comments or CDATA) are
+	// gathered in ptext and stored once, so the cost stays linear.
+	var pel *Element
+	var ptext []byte
+	flush := func() {
+		if pel != nil {
+			pel.Content = append(pel.Content, Content{Text: string(ptext)})
+			pel, ptext = nil, nil
+		}
+	}
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
@@ -289,6 +299,7 @@ func parseXML(r io.Reader) (*Element, error) {
 				d.Entity[string(m[1])] = v
 			}
 		case xml.StartElement:
+			flush()
 			count++
 			if count > maxElements {
 				return nil, errors.New("svg: too many elements")
@@ -307,20 +318,18 @@ func parseXML(r io.Reader) (*Element, error) {
 			}
 			stack = append(stack, e)
 		case xml.EndElement:
+			flush()
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
 		case xml.CharData:
 			if len(stack) > 0 {
-				p := stack[len(stack)-1]
-				if n := len(p.Content); n > 0 && p.Content[n-1].Child == nil {
-					p.Content[n-1].Text += string(t)
-				} else {
-					p.Content = append(p.Content, Content{Text: string(t)})
-				}
+				pel = stack[len(stack)-1]
+				ptext = append(ptext, t...)
 			}
 		}
 	}
+	flush()
 	if root == nil {
 		return nil, ErrNotSVG
 	}

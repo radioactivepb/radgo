@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"hash/crc32"
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,5 +158,28 @@ func TestDecodeMatchesFirstFrame(t *testing.T) {
 		if !ok || g.Rect != want.Rect || !bytes.Equal(g.Pix, want.Pix) {
 			t.Errorf("%s: Decode differs from the first composited frame", fn)
 		}
+	}
+}
+
+// A play count above 2^31-1 is outside the PNG integer range; it must not
+// go negative on 32-bit platforms.
+func TestNumPlaysClamped(t *testing.T) {
+	data, err := os.ReadFile("testdata/a_RGBA_d0_b1.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append([]byte(nil), data...)
+	i := bytes.Index(data, []byte("acTL"))
+	if i < 0 {
+		t.Fatal("no acTL")
+	}
+	binary.BigEndian.PutUint32(data[i+8:], 0xFFFFFFFF)
+	binary.BigEndian.PutUint32(data[i+12:], crc32.ChecksumIEEE(data[i:i+12]))
+	_, info, err := (&Decoder{}).DecodeAll(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.NumPlays != math.MaxInt32 {
+		t.Fatalf("NumPlays = %d, want %d", info.NumPlays, math.MaxInt32)
 	}
 }

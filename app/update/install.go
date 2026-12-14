@@ -15,6 +15,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"git.radon.win/radon/radlib-go/v2/archive/extract"
 	"git.radon.win/radon/radlib-go/v2/compress/bsdiff"
@@ -50,6 +52,7 @@ func (r *Release) Download(ctx context.Context, progress func(done, total int64)
 	}
 	r.Discard()
 	r.target = target
+	removeAside(target)
 	if !r.Asset.Archive {
 		if err := r.tryPatch(ctx, progress); err == nil {
 			return nil
@@ -440,6 +443,12 @@ func (r *Release) reverify() error {
 // program keeps the old file open and is unaffected until it restarts.
 // A directory is moved aside, replaced, and the old one removed.
 //
+// On Windows, which refuses to replace a running executable but lets it
+// be renamed, a file is moved aside first (to a hidden ".<name>.old-..."
+// next to it), then the new one moved in; if that fails the old one is
+// moved back. The aside file cannot be removed while the old program
+// runs, so the next Download or Apply for the same target removes it.
+//
 // Apply first hashes the staged file (or every file, symlink and mode in
 // a staged directory) again and compares it with what Download verified
 // and wrote, so an update staged long before it is applied cannot have
@@ -461,7 +470,8 @@ func (r *Release) Apply() error {
 	if err != nil {
 		return err
 	}
-	if !st.IsDir() {
+	removeAside(r.target)
+	if !st.IsDir() && !replaceAside {
 		if err := os.Rename(r.staged, r.target); err != nil {
 			return err
 		}
@@ -469,7 +479,7 @@ func (r *Release) Apply() error {
 		syncDir(filepath.Dir(r.target))
 		return nil
 	}
-	old := tempName(r.target, "old")
+	old := tempName(r.target, asideTag)
 	if err := os.Rename(r.target, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -481,6 +491,36 @@ func (r *Release) Apply() error {
 	syncDir(filepath.Dir(r.target))
 	os.RemoveAll(old)
 	return nil
+}
+
+// replaceAside makes Apply move a file target aside before moving the
+// update in, as Windows needs for a running executable. A variable so
+// that tests can take that path on any system.
+var replaceAside = runtime.GOOS == "windows"
+
+// asideTag is the tempName tag of a target moved aside by Apply.
+const asideTag = "old"
+
+// removeAside removes what an earlier Apply moved aside from target and
+// could not remove then: on Windows the old executable, which was still
+// running. Errors are ignored: it may still be running.
+func removeAside(target string) {
+	dir := filepath.Dir(target)
+	prefix := "." + filepath.Base(target) + "." + asideTag + "-"
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		rest, ok := strings.CutPrefix(e.Name(), prefix)
+		if !ok || len(rest) != 12 {
+			continue
+		}
+		if _, err := hex.DecodeString(rest); err != nil {
+			continue
+		}
+		os.RemoveAll(filepath.Join(dir, e.Name()))
+	}
 }
 
 func syncDir(dir string) {

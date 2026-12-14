@@ -54,11 +54,17 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 ## v1.2.0 (milestone v1.2.0)
 
 - #201 archive/sevenzip: the PPMd option check in NewWriter resolves options through new `internal/ppmdopt` instead of building a full ppmd.Writer (no allocation; error texts and `ppmd.ErrProps` unchanged). Branch fix/201-sevenzip-ppmd-check.
+- bughunt2 H2 doc/epub: `Book.Text` emits a repeated spine item once. H3 doc/odf: total `text:s` expansion per part capped at 16 Mi spaces. H4 doc/xlsx: over-long (>8192 byte) shared-formula copies are charged to a 64 MiB per-reader budget (ErrTooLarge). M2 doc/docx, M3 doc/xlsx, M4 image/svg: linear text accumulation (was quadratic per CharData token); docx field instructions capped at 1 MiB. Branch fix/h2-doc-bounds.
 - #98 docs accuracy pass (net/* WebRTC packages, text/fuzzy, image/svg, compress/bsdiff); doc only. Branch docs/v1.2-sweep.
 - #202 tests: remaining context.WithTimeout bounds go through testutil.ScaleMax. #54 tests: table tests for nine low-coverage packages. Test only.
 - bughunt-v2 T1 image/sixel: the column advance is clamped past maxSide, so repeated huge `!n` counts no longer overflow int and panic on 32-bit (GOARCH=386). Branch fix/sixel-386.
 - bughunt-v2 T4 image/sixel: HLS lightness and saturation are clamped to 0..100 before conversion (no out-of-range float to uint8). Branch fix/sixel-386.
 - bughunt-v2 V5 text/atom: NewTable doc now states that a duplicate name keeps its own atom number (Lookup returns the first). Doc only. Branch fix/sixel-386.
+- bughunt-2 H1 encoding/sqlite: a header page count larger than the file is no longer believed, and an overflow chain tracks visited pages, so a 1 KB file with a self-pointing overflow page returns an error instead of exhausting memory. Branch fix/h2-binary-bounds.
+- bughunt-2 H5 media/mp4: samples from `trun` boxes with no per-sample fields are counted across the whole file against the file-size limit. Branch fix/h2-binary-bounds.
+- bughunt-2 M1 media/mp4: `stsc` runs with zero samples per chunk are skipped, not walked chunk by chunk (was quadratic). Branch fix/h2-binary-bounds.
+- bughunt-2 L1 encoding/vcard: 2.1 quoted-printable line joining uses the same parameter parse as the decoder (a parameter that only contains the words no longer counts). Branch fix/h2-binary-bounds.
+- bughunt-2 L2 image/apng: `NumPlays` is clamped to 2^31-1 (was negative on 386). Branch fix/h2-binary-bounds.
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`
   segments text one code point at a time with exactly the boundaries of `FirstGrapheme`/`Graphemes`; `GraphemePlain`
   is the state after an ordinary character (printable ASCII keeps it). Additive. Branch takeover/136-grapheme-state.
@@ -184,6 +190,19 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
 - bughunt F1 font/sfnt: gvar glyph offsets are computed in 64 bits, so offsets of 2^31 and up no longer wrap on 386 into bytes inside the table (same result as amd64). Branch fix/bughunt-lows.
 - bughunt F2 font/sfnt: `Metrics` at a variable instance adds the MVAR xhgt/cpht deltas whenever OS/2 is v2+ and long enough, even from a default of 0, as HarfBuzz does. Branch fix/bughunt-lows.
 - bughunt L6 sys/ffi: `Open` and `Sym` pin the OS thread around dlopen/dlsym and the dlerror read (linux and darwin). Branch fix/bughunt-lows.
+- bughunt2 C1 net/turn (high): over TCP/TLS a STUN length field over 65524 no longer panics the reader goroutine (buffer sized for 20+65535). Branch fix/h2-net.
+- bughunt2 C2 net/websocket: the message reader holds the read lock, so Close from another goroutine no longer drains the stream beside a reader that is mid-message (data race); it closes without waiting, as documented. Branch fix/h2-net.
+- bughunt2 C3 net/doh: `LookupIP` of an internationalized name matches answers against the A-label it sent (was always "no such host"). Branch fix/h2-net.
+- bughunt2 C4 net/httpcache: an empty `Request.Method` is GET (was forwarded as unsafe and deleted the cached entry). Branch fix/h2-net.
+- bughunt2 C5 net/httpcache: a HEAD that revalidates and gets a 200 keeps the stored GET response. Branch fix/h2-net.
+- bughunt2 C6 net/turn: Close no longer writes the Transactor's Rc while maintain or a channel bind is in `Do` (data race); its 2 s context bounds the final Refresh. Branch fix/h2-net.
+- bughunt2 K1 storage/kv: a commit whose meta page write or the sync after it fails leaves the DB refusing writes (Begin(true) returns that error) until it is closed and reopened; before, the next write reused the failed commit's pages, which a reopen could read (Check: page used by a bucket and the free list). Reads keep working. Branch fix/h2-sys.
+- bughunt2 M1 sys/idle, sys/power: an empty D-Bus reply (screen saver, Mutter, logind) no longer panics Time, Locked or Inhibit. Branch fix/h2-sys.
+- bughunt2 M2 app/update: on Windows, Apply moves the target aside before moving the update in (a running exe cannot be replaced, only renamed); the next Download or Apply removes the aside file. **Josh (Windows):** build `GOOS=windows go test -c -o update.test.exe ./app/update`, run `update.test.exe -test.run "ApplyRunningExecutable|ApplyAside" -test.v` from a normal folder; both must PASS (the first replaces the running test exe). Untested on real Windows. Branch fix/h2-sys.
+- bughunt2 L1 sys/idle: Watch keeps one bus connection per bus between polls (was a new session, and on fallback system, connection every poll). Branch fix/h2-sys.
+- bughunt2 L2 sys/power: a tiny POWER_NOW/CURRENT_NOW no longer gives a wrapped TimeToEmpty/TimeToFull (-2562047h on amd64); out-of-range, NaN or negative estimates are 0 (unknown). Branch fix/h2-sys.
+- bughunt2 L3 sys/netmon: the netlink/routing-socket reader keeps going after ENOBUFS (buffer overflow in a burst) and reports a change; before, events stopped silently. Branch fix/h2-sys.
+- bughunt2 L4 intl/number: FormatString exponents saturate: past float64's range is infinity whatever the exponent, a zero mantissa is zero, a nonzero value below 1e-100000 formats by fraction-digit rounding (still an error with significant digits or scientific notation). Branch fix/h2-sys.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

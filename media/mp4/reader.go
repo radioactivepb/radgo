@@ -56,13 +56,14 @@ type Reader struct {
 	byID    map[uint32]*trackState
 	movieTS uint32
 
-	fragmented bool
-	samples    []sampleRef // file-order queue (progressive files and loaded fragments)
-	next       int
-	scanPos    int64 // next top-level box to scan (fragmented)
-	scanDone   bool
-	moofStart  int64
-	pending    []sampleRef // streaming: samples of the current fragment
+	bareSamples int // samples from truns with no per-sample fields, all fragments
+	fragmented  bool
+	samples     []sampleRef // file-order queue (progressive files and loaded fragments)
+	next        int
+	scanPos     int64 // next top-level box to scan (fragmented)
+	scanDone    bool
+	moofStart   int64
+	pending     []sampleRef // streaming: samples of the current fragment
 
 	maxMoov, maxMoof, maxSample int64 // resolved ReaderOptions
 	maxSamples                  int
@@ -644,6 +645,9 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 				last = uint32(len(chunks))
 			}
 		}
+		if ru.per == 0 {
+			continue // no samples: do not walk the chunks
+		}
 		for c := ru.first; c <= last && si < count; c++ {
 			off := chunks[c-1]
 			for k := uint32(0); k < ru.per && si < count; k++ {
@@ -822,8 +826,13 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 					per += 4
 				}
 			}
-			if n < 0 || (per > 0 && n > r.left()/per) || (per == 0 && n > rd.sampleLimit()) {
+			if n < 0 || (per > 0 && n > r.left()/per) || (per == 0 && n > 0 && n > rd.sampleLimit()-rd.bareSamples) {
 				return ErrFormat
+			}
+			if per == 0 {
+				// Nothing in the file backs these samples, so count them
+				// across every trun, not one at a time.
+				rd.bareSamples += n
 			}
 			for i := 0; i < n; i++ {
 				s := sample{dur: dur, size: size}

@@ -47,10 +47,15 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   grapheme boundary every 4 KB), cached by content, with their x positions kept on the row: caret x is a binary search
   plus one chunk, hit testing likewise, and painting draws only the chunks in view (wavy marks too). Grapheme and word
   moves, double-click words, columns for Up/Down and the IME surrounding text read only a few KB around the caret in a
-  long line. 2 MB line, Linux amd64 (cloud VM): keystroke plus frame 1.3 s to 15 ms, Left/Right plus frame 1 s to
+  long line of ASCII-punctuated text (other text, and the line's ends, fall back to reading the line: 10-27 ms on 2 MB).
+  2 MB line, Linux amd64 (cloud VM): keystroke plus frame 1.3 s to 15 ms, Left/Right plus frame 1 s to
   5 ms, open plus first paint 2.1 s to 0.4 s (BenchmarkCodeEditorLongLine*). Left: each edit still reads the line
   once (copy, tab expansion, chunk cuts, a few ms for 2 MB), and a styler's StyleLine gets the whole line; kerning
   and right-to-left reordering do not cross chunk boundaries.
+- #114 review S1/S2 (`fix/widget-bughunt`): TestCodeEditorLongLineNav covers words and space runs longer than the
+  navigation window (kills a mutant that drops navAround's edge fallback); the long-line chunk cache is trimmed once 256
+  chunks were added since the last trim (or it holds 256 more than the rows use), not at twice the live count plus 256:
+  2 MB line, 3000 keys typed mid-line, sampled heap peak 397 MB to 186 MB (TestCodeEditorLongLineChunkTrim).
 - Widget bug-hunt fixes (`fix/widget-bughunt`, on #114; bughunt-v1.2-radui-widget W1-W4): W1 CodeEditor takes the
   tab map from the line itself when it reuses a pooled layout ("\tx" and "    x" share one), so caret, clicks and
   selection are right after tab/space changes. W2 Tab on a whole line selected with its break (triple-click, line

@@ -164,8 +164,10 @@ type CodeEditor struct {
 	// chunks holds the laid-out chunks of long lines by content (see
 	// codelong.go). chunkLays and chunksDrawn count chunk layouts and
 	// draws, noCull draws every chunk and noChunks lays every line out
-	// whole, for tests.
+	// whole, for tests. chunksNew counts chunks added since trimChunks
+	// last ran.
 	chunks      map[string]*codeChunk
+	chunksNew   int
 	chunkLays   int
 	chunksDrawn int
 	noCull      bool

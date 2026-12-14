@@ -294,6 +294,42 @@ func TestCodeEditorLongLineNav(t *testing.T) {
 			}
 		}
 	}
+
+	// Words and runs of spaces longer than the window: the answer lies
+	// beyond the text read around the caret, so the window's edge must
+	// not be taken for it (navAround's edge fallback). Every offset near
+	// where one part meets the next (the answers that end at the
+	// window's edge lie just before a long word), a stride elsewhere.
+	big := strings.Repeat("ab1", 2000)
+	parts := []string{"x=", big, "(y)", strings.Repeat(" ", 3000), "z+", big, "א", big, "\nq"}
+	src := strings.Join(parts, "")
+	var near []int
+	at := 0
+	for _, s := range parts {
+		for p := max(0, at-8); p <= at+8; p++ {
+			near = append(near, p)
+		}
+		at += len(s)
+	}
+	for p := 0; p <= len(src); p += 97 {
+		near = append(near, p)
+	}
+	c := NewCodeEditor()
+	c.SetText(src)
+	snap := c.buf.Snapshot()
+	for _, p := range near {
+		p := c.snapOff(min(p, len(src)))
+		if got, want := c.nextWord(p), snap.NextWord(p); got != want {
+			t.Fatalf("long words: nextWord(%d) = %d, want %d", p, got, want)
+		}
+		if got, want := c.prevWord(p), snap.PrevWord(p); got != want {
+			t.Fatalf("long words: prevWord(%d) = %d, want %d", p, got, want)
+		}
+		a, b := c.wordAt(p)
+		if wa, wb := snap.WordAt(p); a != wa || b != wb {
+			t.Fatalf("long words: wordAt(%d) = %d,%d, want %d,%d", p, a, b, wa, wb)
+		}
+	}
 }
 
 // TestCodeEditorLongLineIME checks that the input method gets the text
@@ -371,4 +407,32 @@ func TestCodeEditorLongLineStyled(t *testing.T) {
 			t.Fatalf("line %d: %d pixels differ from the line laid out whole, first at %s", ln, n, at)
 		}
 	}
+}
+
+// Typing in a long line replaces a chunk per key; the chunks left
+// behind are dropped after a fixed number, not a share of the line
+// (radui-go #114 review S2).
+func TestCodeEditorLongLineChunkTrim(t *testing.T) {
+	c, r, h := newTestCode(t, longLine(300<<10))
+	mid := c.Buffer().Len() / 2
+	c.Select(mid, mid)
+	r.Frame()
+	r.Paint(h.Framebuffer())
+	worst := 0
+	for i := 0; i < 2*codeChunkSlack+100; i++ {
+		typeText(r, "x")
+		r.Frame()
+		r.Paint(h.Framebuffer())
+		live := map[string]bool{}
+		for _, row := range c.rows {
+			for _, p := range row.pieces {
+				live[p.key] = true
+			}
+		}
+		worst = max(worst, len(c.chunks)-len(live))
+	}
+	if worst > codeChunkSlack+1 {
+		t.Fatalf("cache held %d chunks no row uses, want at most %d", worst, codeChunkSlack+1)
+	}
+	t.Logf("at most %d unused chunks", worst)
 }

@@ -34,6 +34,10 @@
 //		)
 //	})
 //
+// A CommandPalette (Root.ShowCommandPalette) is a searchable list of
+// commands for "run any command"; MenuBar.Commands builds its commands
+// from the app's menus.
+//
 // Widgets embed Base, which holds the tree links, the widget's rectangle
 // and its layout hints, and supplies defaults for the Widget methods. A
 // custom widget embeds Base and overrides what it needs: Measure and

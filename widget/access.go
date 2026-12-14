@@ -1028,3 +1028,12 @@ func (s *Spinner) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleProgressBar
 	c.Node.States |= a11y.Busy
 }
+
+// Access describes the CommandPalette to assistive technology (Accessible).
+func (p *CommandPalette) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleDialog
+	c.Node.Name = "Command palette"
+	if p.Label != "" {
+		c.Node.Name = p.Label
+	}
+}

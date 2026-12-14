@@ -135,9 +135,13 @@ func (cl *ColorLine) Len() int { return cl.n }
 // by offset), to dst.
 func (cl *ColorLine) Stops(dst []ColorStop) []ColorStop {
 	for i := 0; i < cl.n; i++ {
-		s := cl.d[3+cl.stride*i:]
-		c, fg := cl.c.color(data(s).u16(2), data(s).f2dot14(4))
-		dst = append(dst, ColorStop{Offset: data(s).f2dot14(0), Color: c, Foreground: fg})
+		s := data(cl.d[3+cl.stride*i:])
+		var v uint32 = noVar
+		if cl.stride == 10 { // VarColorStop
+			v = s.u32(6)
+		}
+		c, fg := cl.c.color(s.u16(2), cl.c.f2dot14(s, 4, v, 1))
+		dst = append(dst, ColorStop{Offset: cl.c.f2dot14(s, 0, v, 0), Color: c, Foreground: fg})
 	}
 	// A gradient is one graph edge however long its colour line is, and
 	// colour lines can be shared, so the stops are charged to the budget.

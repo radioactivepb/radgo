@@ -5,10 +5,11 @@
 #   sys/ffi/dynlink/rc-check.sh go1.27rc1
 #
 # Run it from anywhere in radlib-go on linux/amd64 with lavapipe installed
-# (Debian/Ubuntu: mesa-vulkan-drivers) and, for the linux/386 checks,
-# 32-bit glibc with /lib/ld-linux.so.2 (Debian/Ubuntu: dpkg
-# --add-architecture i386 && apt-get install libc6:i386). The
-# toolchain is fetched through GOTOOLCHAIN. Do it when each Go RC lands (about two months before the
+# (Debian/Ubuntu: mesa-vulkan-drivers), Mesa EGL (libegl1 libgles2
+# libegl-mesa0) and, for the linux/386 checks, 32-bit glibc with
+# /lib/ld-linux.so.2 (Debian/Ubuntu: dpkg --add-architecture i386 &&
+# apt-get install libc6:i386). The toolchain is fetched through
+# GOTOOLCHAIN. Do it when each Go RC lands (about two months before the
 # release) and before adding a release to Verified in versions.go. The
 # ffi_unverified_go tag lifts the version guard for this run only.
 #
@@ -20,6 +21,7 @@ export GOTOOLCHAIN=$tc CGO_ENABLED=0 GOFLAGS=-tags=ffi_unverified_go
 echo "== $(go version)"
 [ "$(go env GOOS)/$(go env GOARCH)" = linux/amd64 ] || { echo "needs linux/amd64"; exit 2; }
 ls /usr/share/vulkan/icd.d/lvp_icd*.json >/dev/null 2>&1 || echo "warning: lavapipe ICD not found; the Vulkan checks will skip"
+ldconfig -p 2>/dev/null | grep -q "libEGL.so.1 " || echo "warning: libEGL.so.1 not found (Debian/Ubuntu: libegl1 libgles2 libegl-mesa0); the EGL check will skip"
 fail=0
 echo "== fake cgo (CGO_ENABLED=0)"
 go vet ./sys/ffi/... || fail=1

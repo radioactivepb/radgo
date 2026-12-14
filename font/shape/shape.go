@@ -11,6 +11,18 @@
 // All positions are in font units. Shaping is safe for concurrent use;
 // the Font caches compiled shaping plans.
 //
+// # Variable fonts
+//
+// To shape an instance of a variable font, pass the instance to NewFont:
+// NewFont(sf.Instance(map[string]float64{"wght": 700})). One Font
+// serves one instance. Advances then come from HVAR (or the gvar phantom
+// points), GPOS values and anchors get the deltas of their VariationIndex
+// tables from GDEF's item variation store, glyph extents come from the
+// varied outlines, and GSUB and GPOS FeatureVariations (such as rvrn)
+// swap in the feature tables chosen by their conditions. Results match
+// HarfBuzz's. Not covered: vertical metrics (VVAR, and the vertical
+// phantom points), and the draft FeatureVariations 1.1 lookup records.
+//
 // Portions are derived from HarfBuzz (https://github.com/harfbuzz/harfbuzz),
 // under its MIT ("Old MIT") license:
 //

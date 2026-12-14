@@ -2,6 +2,7 @@ package gfx_test
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 
 	"git.radon.win/radon/radlib-go/v2/image/gfx"
@@ -61,4 +62,28 @@ func ExampleResize() {
 	fmt.Println(r>>8, g>>8, b>>8, a>>8)
 	// Output:
 	// 128 128 128 255
+}
+
+// Rasterize glyph-like shapes with one Rasterizer and one Mask, so a run
+// of cache misses allocates nothing once the buffers have grown, then
+// fill a cell from a background rectangle far larger than RasterizeMask
+// accepts by clipping it to the cell.
+func ExampleRasterizer() {
+	var z gfx.Rasterizer
+	var buf gfx.Mask
+	for _, r := range []float64{3, 6, 4} {
+		m := z.Rasterize(&buf, gfx.NewPath().Circle(0, 0, r), gfx.Identity, 0)
+		fmt.Println(m.W, m.H, m.X, m.Y, m.Pix[int(r)*m.Stride+int(r)])
+	}
+
+	bg := gfx.NewPath().Rect(gfx.Rect{X: -1e6, Y: -1e6, W: 2e6, H: 2e6})
+	fmt.Println(gfx.RasterizeMask(bg, gfx.Identity, 0) == nil)
+	cell := z.RasterizeClip(&buf, bg, gfx.Rotate(0.3), 0, image.Rect(40, 20, 60, 44))
+	fmt.Println(cell.W, cell.H, cell.X, cell.Y, cell.Pix[0])
+	// Output:
+	// 6 6 -3 -3 255
+	// 12 12 -6 -6 255
+	// 8 8 -4 -4 255
+	// true
+	// 20 24 40 20 255
 }

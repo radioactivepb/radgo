@@ -3,8 +3,13 @@ package color
 import (
 	"math"
 
+	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
 	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
+
+// noVar is the VarIndexBase of a value that does not vary
+// (NO_VARIATION_INDEX).
+const noVar = 0xFFFFFFFF
 
 // colrTable is the COLR table.
 type colrTable struct {
@@ -17,6 +22,13 @@ type colrTable struct {
 	baseList  data // BaseGlyphList
 	layerList data // LayerList
 	clipList  data // ClipList
+	// Variations (version 1): the DeltaSetIndexMap (nil: indices are
+	// used as they are), the item variation store, and the store at the
+	// font's instance (nil at the default instance, where nothing
+	// varies).
+	varMap *varstore.DeltaSetMap
+	store  *varstore.Store
+	vars   *varstore.Instance
 }
 
 func parseCOLR(b []byte) colrTable {
@@ -48,8 +60,44 @@ func parseCOLR(b []byte) colrTable {
 		if l := d.from(d.u32(22)); len(l) >= 5 && uint64(5)+7*uint64(l.u32(1)) <= uint64(len(l)) {
 			t.clipList = l
 		}
+		t.varMap = varstore.ParseDeltaSetMap(d.from(d.u32(26)))
+		// A store that does not parse has no deltas, as HarfBuzz's sanitizer
+		// neuters it.
+		t.store, _ = varstore.Parse(d.from(d.u32(30)))
 	}
 	return t
+}
+
+// setCoords sets the instance's normalized coordinates (F2Dot14, one per
+// axis); nil or all zero is the default instance.
+func (t *colrTable) setCoords(coords []int16) {
+	t.vars = nil
+	for _, c := range coords {
+		if c != 0 {
+			t.vars = varstore.NewInstance(t.store, coords)
+			return
+		}
+	}
+}
+
+// delta returns the delta of value i of a variable record whose
+// VarIndexBase is base, at the font's instance: HarfBuzz's
+// ItemVarStoreInstancer (base+i, through the DeltaSetIndexMap if there is
+// one). It is 0 at the default instance and for noVar.
+func (t *colrTable) delta(base uint32, i int) float32 {
+	if t.vars == nil || base == noVar {
+		return 0
+	}
+	idx := base + uint32(i) // wraps like HarfBuzz's unsigned sum
+	var outer, inner int
+	if t.varMap != nil {
+		// Clamped so int(idx) stays non-negative on 386; Lookup clamps
+		// to the map's last entry anyway.
+		outer, inner = t.varMap.Lookup(int(min(idx, math.MaxInt32)))
+	} else {
+		outer, inner = int(idx>>16), int(idx&0xFFFF)
+	}
+	return t.vars.Delta(outer, inner)
 }
 
 func (t *colrTable) hasData() bool { return t.d != nil && (t.numBase > 0 || t.version > 0) }
@@ -136,14 +184,60 @@ func (t *colrTable) clipBox(g uint32) (Extents, bool) {
 			lo = m + 1
 		default:
 			b := l.from(l.u24(r + 4))
-			if f := b.u8(0); (f != 1 && f != 2) || len(b) < 9 || (f == 2 && len(b) < 13) {
+			f := b.u8(0)
+			if (f != 1 && f != 2) || len(b) < 9 || (f == 2 && len(b) < 13) {
 				return Extents{}, false
 			}
 			xMin, yMin, xMax, yMax := int32(b.i16(1)), int32(b.i16(3)), int32(b.i16(5)), int32(b.i16(7))
-			return Extents{XBearing: xMin, YBearing: yMax, Width: xMax - xMin, Height: yMin - yMax}, true
+			if f == 2 && t.vars != nil {
+				// A variable box grows outward to whole units.
+				base := b.u32(9)
+				xMin = satAdd32(xMin, floorInt32(t.delta(base, 0)))
+				yMin = satAdd32(yMin, floorInt32(t.delta(base, 1)))
+				xMax = satAdd32(xMax, ceilInt32(t.delta(base, 2)))
+				yMax = satAdd32(yMax, ceilInt32(t.delta(base, 3)))
+			}
+			return Extents{XBearing: xMin, YBearing: yMax, Width: satSub32(xMax, xMin), Height: satSub32(yMin, yMax)}, true
 		}
 	}
 	return Extents{}, false
+}
+
+func clamp32(v float64) int32 { return int32(min(max(v, math.MinInt32), math.MaxInt32)) }
+
+func satAdd32(a, b int32) int32 { return clamp32(float64(int64(a) + int64(b))) }
+func satSub32(a, b int32) int32 { return clamp32(float64(int64(a) - int64(b))) }
+
+func floorInt32(x float32) int32 { return clamp32(math.Floor(float64(x))) }
+func ceilInt32(x float32) int32  { return clamp32(math.Ceil(float64(x))) }
+
+// Values of variable records, with their deltas, computed in float32 as
+// HarfBuzz does: fword is an FWORD, ufword a UFWORD, f2dot14 and fixed
+// the fixed-point types (to_float with an offset).
+func (c *paintCtx) fword(p data, off int, base uint32, i int) float32 {
+	return float32(p.i16(off)) + c.f.colr.delta(base, i)
+}
+
+func (c *paintCtx) ufword(p data, off int, base uint32, i int) float32 {
+	return float32(p.u16(off)) + c.f.colr.delta(base, i)
+}
+
+func (c *paintCtx) f2dot14(p data, off int, base uint32, i int) float32 {
+	return (float32(p.i16(off)) + c.f.colr.delta(base, i)) / (1 << 14)
+}
+
+func (c *paintCtx) fixed(p data, off int, base uint32, i int) float32 {
+	return (float32(int32(p.u32(off))) + c.f.colr.delta(base, i)) / (1 << 16)
+}
+
+// varBase returns a Paint's VarIndexBase, its last field in the variable
+// formats (odd formats 3 to 31 but 13, whose index is in its
+// VarAffine2x3), or noVar.
+func varBase(p data, format int) uint32 {
+	if format < 3 || format > 31 || format%2 == 0 || format == 13 {
+		return noVar
+	}
+	return p.u32(paintSizes[format] - 4)
 }
 
 // paintSizes are the fixed sizes of Paint formats 1 to 32. A paint that
@@ -162,17 +256,18 @@ func (c *paintCtx) dispatch(p data) {
 		return
 	}
 	pt := c.p
+	v := varBase(p, format)
 	switch format {
 	case 1: // PaintColrLayers
 		c.paintColrLayers(p)
 	case 2, 3: // PaintSolid
-		col, fg := c.color(p.u16(1), p.f2dot14(3))
+		col, fg := c.color(p.u16(1), c.f2dot14(p, 3, v, 0))
 		pt.Color(col, fg)
 	case 4, 5: // PaintLinearGradient
 		cl := c.colorLine(child(p, 1), format == 5)
-		x0, y0 := float32(p.i16(4)), float32(p.i16(6))
-		x1, y1 := float32(p.i16(8)), float32(p.i16(10))
-		x2, y2 := float32(p.i16(12)), float32(p.i16(14))
+		x0, y0 := c.fword(p, 4, v, 0), c.fword(p, 6, v, 1)
+		x1, y1 := c.fword(p, 8, v, 2), c.fword(p, 10, v, 3)
+		x2, y2 := c.fword(p, 12, v, 4), c.fword(p, 14, v, 5)
 		// A gradient whose P1 or P2 is at its P0 is ill-formed.
 		if (x1 == x0 && y1 == y0) || (x2 == x0 && y2 == y0) {
 			return
@@ -180,12 +275,12 @@ func (c *paintCtx) dispatch(p data) {
 		pt.LinearGradient(cl, x0, y0, x1, y1, x2, y2)
 	case 6, 7: // PaintRadialGradient
 		cl := c.colorLine(child(p, 1), format == 7)
-		pt.RadialGradient(cl, float32(p.i16(4)), float32(p.i16(6)), float32(p.u16(8)),
-			float32(p.i16(10)), float32(p.i16(12)), float32(p.u16(14)))
+		pt.RadialGradient(cl, c.fword(p, 4, v, 0), c.fword(p, 6, v, 1), c.ufword(p, 8, v, 2),
+			c.fword(p, 10, v, 3), c.fword(p, 12, v, 4), c.ufword(p, 14, v, 5))
 	case 8, 9: // PaintSweepGradient
 		cl := c.colorLine(child(p, 1), format == 9)
-		pt.SweepGradient(cl, float32(p.i16(4)), float32(p.i16(6)),
-			(p.f2dot14(8)+1)*math.Pi, (p.f2dot14(10)+1)*math.Pi)
+		pt.SweepGradient(cl, c.fword(p, 4, v, 0), c.fword(p, 6, v, 1),
+			(c.f2dot14(p, 8, v, 2)+1)*math.Pi, (c.f2dot14(p, 10, v, 3)+1)*math.Pi)
 	case 10: // PaintGlyph
 		c.paintGlyph(child(p, 1), sfnt.GlyphID(p.u16(4)))
 	case 11: // PaintColrGlyph
@@ -195,46 +290,50 @@ func (c *paintCtx) dispatch(p data) {
 		if len(a) < 24 || (format == 13 && len(a) < 28) {
 			a = nil // a null transform is all zeros
 		}
-		pushTransform(pt, a.fixed(0), a.fixed(4), a.fixed(8), a.fixed(12), a.fixed(16), a.fixed(20))
+		if format == 13 && a != nil {
+			v = a.u32(24)
+		}
+		pushTransform(pt, c.fixed(a, 0, v, 0), c.fixed(a, 4, v, 1), c.fixed(a, 8, v, 2),
+			c.fixed(a, 12, v, 3), c.fixed(a, 16, v, 4), c.fixed(a, 20, v, 5))
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 14, 15: // PaintTranslate
-		pushTranslate(pt, float32(p.i16(4)), float32(p.i16(6)))
+		pushTranslate(pt, c.fword(p, 4, v, 0), c.fword(p, 6, v, 1))
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 16, 17: // PaintScale
-		pushTransform(pt, p.f2dot14(4), 0, 0, p.f2dot14(6), 0, 0)
+		pushTransform(pt, c.f2dot14(p, 4, v, 0), 0, 0, c.f2dot14(p, 6, v, 1), 0, 0)
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 18, 19: // PaintScaleAroundCenter
-		pushScaleAroundCenter(pt, p.f2dot14(4), p.f2dot14(6), float32(p.i16(8)), float32(p.i16(10)))
+		pushScaleAroundCenter(pt, c.f2dot14(p, 4, v, 0), c.f2dot14(p, 6, v, 1), c.fword(p, 8, v, 2), c.fword(p, 10, v, 3))
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 20, 21: // PaintScaleUniform
-		s := p.f2dot14(4)
+		s := c.f2dot14(p, 4, v, 0)
 		pushTransform(pt, s, 0, 0, s, 0, 0)
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 22, 23: // PaintScaleUniformAroundCenter
-		s := p.f2dot14(4)
-		pushScaleAroundCenter(pt, s, s, float32(p.i16(6)), float32(p.i16(8)))
+		s := c.f2dot14(p, 4, v, 0)
+		pushScaleAroundCenter(pt, s, s, c.fword(p, 6, v, 1), c.fword(p, 8, v, 2))
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 24, 25: // PaintRotate
-		sn, cs := sincos(p.f2dot14(4) * math.Pi)
+		sn, cs := sincos(c.f2dot14(p, 4, v, 0) * math.Pi)
 		pushTransform(pt, cs, sn, -sn, cs, 0, 0)
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 26, 27: // PaintRotateAroundCenter
-		pushRotateAroundCenter(pt, p.f2dot14(4), float32(p.i16(6)), float32(p.i16(8)))
+		pushRotateAroundCenter(pt, c.f2dot14(p, 4, v, 0), c.fword(p, 6, v, 1), c.fword(p, 8, v, 2))
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 28, 29: // PaintSkew
-		pushSkewAroundCenter(pt, p.f2dot14(4), p.f2dot14(6), 0, 0)
+		pushSkewAroundCenter(pt, c.f2dot14(p, 4, v, 0), c.f2dot14(p, 6, v, 1), 0, 0)
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 30, 31: // PaintSkewAroundCenter
-		pushSkewAroundCenter(pt, p.f2dot14(4), p.f2dot14(6), float32(p.i16(8)), float32(p.i16(10)))
+		pushSkewAroundCenter(pt, c.f2dot14(p, 4, v, 0), c.f2dot14(p, 6, v, 1), c.fword(p, 8, v, 2), c.fword(p, 10, v, 3))
 		c.recurse(child(p, 1))
 		pt.PopTransform()
 	case 32: // PaintComposite
@@ -284,7 +383,7 @@ func (c *paintCtx) paintGlyph(paint data, g sfnt.GlyphID) {
 	// A glyph filled with a solid colour is one FillGlyph.
 	if c.depthLeft > 0 && c.edgeCount > 0 && len(paint) >= 5 && (paint[0] == 2 || (paint[0] == 3 && len(paint) >= 9)) {
 		c.edgeCount--
-		col, fg := c.color(paint.u16(1), paint.f2dot14(3))
+		col, fg := c.color(paint.u16(1), c.f2dot14(paint, 3, varBase(paint, int(paint[0])), 0))
 		pt.PushTransform(1, 0, 0, 1, 0, 0) // inverse font transform
 		pt.FillGlyph(g, col, fg)
 		pt.PopTransform()

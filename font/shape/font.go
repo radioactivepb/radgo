@@ -4,6 +4,7 @@ import (
 	"math"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
 	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
@@ -74,18 +75,41 @@ type Font struct {
 	ascender   int32
 	descender  int32
 
+	// Variations, set when sf is a non-default instance of a variable
+	// font (sfnt.Font.Instance): the normalized coordinates and GDEF's
+	// item variation store at them (nil without one). varied is
+	// HarfBuzz's has_nonzero_coords.
+	varied bool
+	coords []int16
+	vars   *varstore.Instance
+
 	mu    sync.Mutex
 	plans map[string]*plan
 
 	cmapCache dmCache
 }
 
-// NewFont prepares f for shaping.
+// NewFont prepares f for shaping. For an instance of a variable font
+// (sfnt.Font.Instance), shaping applies that instance's variations; see
+// "Variable fonts" in the package documentation.
 func NewFont(f *sfnt.Font) *Font {
 	sf := &Font{sf: f, upem: int32(f.UnitsPerEm()), plans: map[string]*plan{}}
 	sf.gdef = parseGDEF(data(f.Table("GDEF")))
 	sf.gsub = parseLayout(data(f.Table("GSUB")), false)
 	sf.gpos = parseLayout(data(f.Table("GPOS")), true)
+	if nc := f.NormalizedCoords(); nc != nil {
+		sf.coords = make([]int16, len(nc))
+		for i, c := range nc {
+			// Exact: NormalizedCoords returns multiples of 1/16384.
+			sf.coords[i] = int16(math.Round(c * 16384))
+			sf.varied = sf.varied || sf.coords[i] != 0
+		}
+		if sf.varied {
+			sf.vars = varstore.NewInstance(sf.gdef.store, sf.coords)
+		}
+	}
+	sf.gsub.selectVariations(sf)
+	sf.gpos.selectVariations(sf)
 	sf.kern = data(f.Table("kern"))
 	sf.cmap14 = findCmap14(data(f.Table("cmap")))
 	if vhea := data(f.Table("vhea")); len(vhea) >= 36 {
@@ -224,9 +248,19 @@ func findCmap14(c data) data {
 	return nil
 }
 
+// hAdvance is the horizontal advance, varied at an instance (HVAR, or
+// the gvar phantom points).
 func (f *Font) hAdvance(g uint32) int32 {
-	a, _ := f.sf.GlyphAdvance(sfnt.GlyphID(g))
-	return int32(a)
+	return int32(f.sf.AdvanceWidth(sfnt.GlyphID(g)))
+}
+
+// varDelta returns the delta of a VariationIndex device table's item,
+// in font units, unrounded; 0 at the default instance.
+func (f *Font) varDelta(idx uint32) float32 {
+	if !f.varied {
+		return 0
+	}
+	return f.vars.DeltaIndex(idx)
 }
 
 // vAdvance is the vertical advance; negative, as y grows upward.
@@ -292,6 +326,21 @@ type extents struct {
 func (f *Font) extents(g uint32) (extents, bool) {
 	if int(g) >= f.numGlyphs() {
 		return extents{}, false
+	}
+	if f.glyf != nil && f.varied {
+		// At an instance HarfBuzz takes the box of the varied points,
+		// each side rounded.
+		var o sfnt.Outline
+		if err := f.sf.LoadGlyph(sfnt.GlyphID(g), &o); err != nil {
+			return extents{}, false
+		}
+		if len(o.Segments) == 0 {
+			return extents{}, true
+		}
+		x0, y0, x1, y1 := o.Bounds()
+		xmin, ymin := roundf(float64(x0)), roundf(float64(y0))
+		xmax, ymax := roundf(float64(x1)), roundf(float64(y1))
+		return extents{xBearing: xmin, yBearing: ymax, width: satSub(xmax, xmin), height: satSub(ymin, ymax)}, true
 	}
 	if f.glyf != nil {
 		// TrueType: the glyph header's box, as HarfBuzz uses.

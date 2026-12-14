@@ -92,10 +92,19 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 }
 
 // AddFont is LoadFont for a font already parsed, such as one found with
-// font/sysfont or shared with a font/shape.Font.
+// font/sysfont or shared with a font/shape.Font. A variable font's
+// instance other than the default one (see sfnt.Font.Instance) cannot be
+// embedded yet, because sfnt's subsets hold the default instance's
+// outlines: the error wraps errors.ErrUnsupported.
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
+	}
+	if sf.NormalizedCoords() != nil {
+		// Subset writes the default instance; its widths and outlines
+		// would not match the instance's. Callers such as radui's
+		// pdfcanvas then draw the glyphs as paths.
+		return nil, fmt.Errorf("pdf: embedding an instance of a variable font: %w", errors.ErrUnsupported)
 	}
 	if sf.HasTable("CFF2") && !sf.HasTable("CFF ") {
 		// font/sfnt cannot subset CFF2 (variable) outlines; callers
@@ -292,7 +301,7 @@ func (f *Font) simpleGlyphs(s string) []Glyph {
 	var out []Glyph
 	for _, r := range s {
 		id := f.sf.GlyphIndex(r)
-		adv, _ := f.sf.GlyphAdvance(id)
+		adv := f.sf.AdvanceWidth(id)
 		if n := len(out); n > 0 {
 			out[n-1].XAdvance += float64(f.sf.Kern(out[n-1].ID, id))
 		}
@@ -418,7 +427,7 @@ func (c *Canvas) Glyphs(f *Font, size, x, y float64, glyphs []Glyph) float64 {
 		pendingAdj -= g.XOffset * f.scale
 		flushAdj()
 		fmt.Fprintf(&b, "<%04X>", code)
-		adv, _ := f.sf.GlyphAdvance(g.ID)
+		adv := f.sf.AdvanceWidth(g.ID)
 		// PDF advances by the glyph's width; correct to XAdvance and
 		// undo the offset.
 		pendingAdj += (float64(adv) - g.XAdvance + g.XOffset) * f.scale
@@ -511,7 +520,7 @@ func (f *Font) write(w *Writer) error {
 		j := i
 		var ws Array
 		for j < len(codes) && (j == i || codes[j] == codes[j-1]+1) {
-			adv, _ := f.sf.GlyphAdvance(glyphOf(codes[j]))
+			adv := f.sf.AdvanceWidth(glyphOf(codes[j]))
 			ws = append(ws, float64(int(float64(adv)*f.scale+0.5)))
 			j++
 		}

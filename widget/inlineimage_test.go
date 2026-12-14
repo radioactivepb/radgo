@@ -134,7 +134,10 @@ func TestInlineImageSize(t *testing.T) {
 		// taller or wider than MaxInlineImageSide.
 		{"huge both", InlineImage{Image: pic, Width: 1e308, Height: 1e308}, 300, 300, 300},
 		{"huge width", InlineImage{Image: pic, Width: 1e308}, 0, MaxInlineImageSide, MaxInlineImageSide / 2},
-		{"overflow", InlineImage{Image: redPicture(1, 4), Width: 1e308}, 0, 1, 4}, // Inf: the natural size
+		// Only one side absurd (#108 re-review N1): scaled down to fit,
+		// keeping the ratio, not the natural size.
+		{"overflow width", InlineImage{Image: redPicture(1, 4), Width: 1e308}, 0, MaxInlineImageSide / 4, MaxInlineImageSide},
+		{"overflow height", InlineImage{Image: redPicture(4, 1), Height: 1e308}, 0, MaxInlineImageSide, MaxInlineImageSide / 4},
 		{"tall", InlineImage{Image: pic, Width: 10, Height: 1e9}, 0, 10 * (MaxInlineImageSide / 1e9), MaxInlineImageSide},
 		{"tall natural", InlineImage{Image: redPicture(1, 100000)}, 0, 1 * (MaxInlineImageSide / 100000.0), MaxInlineImageSide},
 	} {

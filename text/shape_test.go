@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 // TestShapeOpenType checks shaping against HarfBuzz (testdata/shape.py):

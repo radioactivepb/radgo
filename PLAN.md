@@ -22,6 +22,10 @@ checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
+## 2.0 (milestone v2.0.0, branch v2)
+
+- #119 (locked break U2): radui-go/v2 imports radlib-go/v2; go.mod pins a radlib v2 pseudo-version (re-pin to radlib v2's merge commit, then v2.0.0 before the tag). apps/notes uses `notify.New(ctx, &...)` and `tray.New(ctx, &...)` (radlib #192). The radlib types in radui's API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are now radlib/v2 types: apps must import radlib-go/v2 with radui-go/v2. Branch `v2-119-radlib-v2`.
+
 ## v1.2.0
 
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.

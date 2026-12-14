@@ -3,7 +3,7 @@ package text
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/unicode/bidi"
+	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
 )
 
 // TestEmptyForcedRTL: empty text laid out with a forced right-to-left

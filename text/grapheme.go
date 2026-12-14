@@ -1,6 +1,6 @@
 package text
 
-import "git.radon.win/radon/radlib-go/unicode/segment"
+import "git.radon.win/radon/radlib-go/v2/unicode/segment"
 
 // firstGrapheme returns the length of the grapheme cluster at the start
 // of s. Between two ASCII characters there is always a boundary except

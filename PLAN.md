@@ -149,6 +149,12 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - bughunt F1 font/sfnt: gvar glyph offsets are computed in 64 bits, so offsets of 2^31 and up no longer wrap on 386 into bytes inside the table (same result as amd64). Branch fix/bughunt-lows.
 - bughunt F2 font/sfnt: `Metrics` at a variable instance adds the MVAR xhgt/cpht deltas whenever OS/2 is v2+ and long enough, even from a default of 0, as HarfBuzz does. Branch fix/bughunt-lows.
 - bughunt L6 sys/ffi: `Open` and `Sym` pin the OS thread around dlopen/dlsym and the dlerror read (linux and darwin). Branch fix/bughunt-lows.
+- bughunt2 C1 net/turn (high): over TCP/TLS a STUN length field over 65524 no longer panics the reader goroutine (buffer sized for 20+65535). Branch fix/h2-net.
+- bughunt2 C2 net/websocket: the message reader holds the read lock, so Close from another goroutine no longer drains the stream beside a reader that is mid-message (data race); it closes without waiting, as documented. Branch fix/h2-net.
+- bughunt2 C3 net/doh: `LookupIP` of an internationalized name matches answers against the A-label it sent (was always "no such host"). Branch fix/h2-net.
+- bughunt2 C4 net/httpcache: an empty `Request.Method` is GET (was forwarded as unsafe and deleted the cached entry). Branch fix/h2-net.
+- bughunt2 C5 net/httpcache: a HEAD that revalidates and gets a 200 keeps the stored GET response. Branch fix/h2-net.
+- bughunt2 C6 net/turn: Close no longer writes the Transactor's Rc while maintain or a channel bind is in `Do` (data race); its 2 s context bounds the final Refresh. Branch fix/h2-net.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

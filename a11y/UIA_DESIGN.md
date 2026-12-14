@@ -539,7 +539,7 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleSpinButton` | Spinner (50016) | RangeValue |
 | `RoleSplitPane` | Separator (50038) | RangeValue when it has `Value`; `LocalizedControlType` "splitter" |
 | `RoleToolBar` | ToolBar (50021) | |
-| `RoleTerminal` (pending on `origin/feat/a11y-role-terminal`, not merged) | Edit (50004) | Value read-only, Text; like `RoleTextArea`. Add the row when that branch merges |
+| `RoleTerminal` | Edit (50004) | Value read-only, Text; like `RoleTextArea` |
 | unknown future role | Custom (50025) | a test fails when a role has no row, so a new role cannot be forgotten |
 
 The table rows (Row, Cell, ColumnHeader), Alert and SplitPane are

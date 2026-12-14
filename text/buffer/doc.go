@@ -10,7 +10,9 @@
 // The tree is persistent: an edit builds a few new nodes and shares the
 // rest, so the old version stays intact. That makes Buffer.Snapshot O(1)
 // and lets every undo step keep a whole earlier version for almost no
-// memory.
+// memory. Text is held only while some version uses it: once SetText
+// replaced it and the undo steps that held it are gone (ClearHistory,
+// UndoLimit), its memory is freed.
 //
 // # Edits and undo
 //

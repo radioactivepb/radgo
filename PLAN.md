@@ -27,6 +27,11 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.
 - platform/wayland wl_touch (#30, PR #44 from RadTerm): `Seat.GetTouch` and `Touch` (down, up, motion, frame, cancel; v6 shape and orientation); `Touch.Release` drops events still on their way; a short event calls no handler. Wire-tested only; package window does not use touch yet.
 - Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
+- Right-to-left mirroring, third slice (#27, branch feat/27-rtl-slice3): List rows, Table columns (resize by the left edge, sort arrow left), Tree indent/arrow/keys, Slider (Min at the right, Left raises), Calendar/DatePicker follow the layout direction instead of the locale, toasts pinned by test; new `widget.DirectionalIcon`, `Painter.Direction`, `icon.Back`/`icon.Forward`, and `icon.Undo`/`icon.Redo` mirror in RTL. LTR output byte-identical to main.
+  Behaviour change (release notes; Josh asked to confirm): Calendar and DatePicker now mirror by layout direction,
+  not by locale (since v1.0.0 an ar/he locale mirrored the grid in an LTR layout; an en Calendar in an RTL layout
+  now mirrors). To keep the old look: `root.SetDirection(widget.LocaleDirection(root.Locale()))`. `icon.Undo`/`Redo`
+  now swap in RTL layouts (v1.1 said icons are never flipped).
 - Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
   marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
   time in the mono face, cached by content and only for the lines in view; tabs are expanded to real tab stops for
@@ -950,7 +955,8 @@ also needs a Windows sys/portal stand-in before it builds for Windows.
 ### Later
 - Mirror layouts (rows, forms, tabs) for right-to-left locales: core
   merged (59fe84d); second slice on feat/27-rtl-mirroring (see v1.2.0);
-  List/Table/Tree, Slider, Calendar and toasts are still listed on #27.
+  List/Table/Tree, Slider, Calendar and toasts in the third slice
+  (feat/27-rtl-slice3); sign placement by locale is still open on #27.
 - Other platforms if wanted.
 
 ## Reviewer notes: v0.2.2 (2026-12-08, US Central time)

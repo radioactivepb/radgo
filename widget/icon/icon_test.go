@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/window"
 )
 
 // TestIconsDraw checks that every icon draws inside its square and
@@ -88,3 +90,85 @@ func TestIconSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The directional icons are listed, and left to right (a Painter made
+// by hand) draw their left-to-right picture: Back is ChevronLeft and
+// Undo the arrow turning back left, as before #27.
+func TestDirectionalIcons(t *testing.T) {
+	draw := func(ic widget.Icon) *gfx.Surface {
+		s := gfx.NewSurface(24, 24)
+		ic(&widget.Painter{Canvas: s, Scale: 1}, gfx.Rect{W: 24, H: 24}, gfx.RGB(0, 0, 0))
+		return s
+	}
+	same := func(a, b *gfx.Surface) bool { return string(a.Pix) == string(b.Pix) }
+	for _, c := range []struct {
+		name     string
+		ic, want widget.Icon
+	}{
+		{"back", icon.Back, icon.ChevronLeft},
+		{"forward", icon.Forward, icon.ChevronRight},
+	} {
+		if !same(draw(c.ic), draw(c.want)) {
+			t.Errorf("%s does not draw its left-to-right picture", c.name)
+		}
+		if ic, ok := icon.Lookup(c.name); !ok || !same(draw(ic), draw(c.want)) {
+			t.Errorf("Lookup(%q) = %v", c.name, ok)
+		}
+	}
+	if same(draw(icon.Undo), draw(icon.Redo)) {
+		t.Error("Undo and Redo draw the same")
+	}
+}
+
+// iconBox paints one icon filling its bounds.
+type iconBox struct {
+	widget.Base
+	ic widget.Icon
+}
+
+func (b *iconBox) Measure(c widget.Constraints) widget.Size {
+	return c.Clamp(widget.Size{W: 24, H: 24})
+}
+func (b *iconBox) Paint(p *widget.Painter) { b.ic(p, b.Bounds(), gfx.RGB(0, 0, 0)) }
+
+// In a right-to-left layout the directional icons draw their mirrored
+// picture: Back is ChevronRight and Forward ChevronLeft, and Undo draws
+// what Redo draws left to right.
+func TestDirectionalIconsRTL(t *testing.T) {
+	theme, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	draw := func(dir widget.Direction, ic widget.Icon) string {
+		h := &host{fb: gfx.NewSurface(24, 24)}
+		r := widget.NewRoot(h, theme)
+		r.SetDirection(dir)
+		r.SetContent(&iconBox{ic: ic})
+		r.Layout()
+		r.Paint(h.fb)
+		return string(h.fb.Pix)
+	}
+	for _, c := range []struct {
+		name     string
+		ic, want widget.Icon
+	}{
+		{"back", icon.Back, icon.ChevronRight},
+		{"forward", icon.Forward, icon.ChevronLeft},
+	} {
+		if draw(widget.DirRTL, c.ic) != draw(widget.DirLTR, c.want) {
+			t.Errorf("%s does not draw its right-to-left picture", c.name)
+		}
+	}
+	if draw(widget.DirRTL, icon.Undo) != draw(widget.DirLTR, icon.Redo) {
+		t.Error("Undo right to left does not draw Redo's left-to-right picture")
+	}
+}
+
+type host struct{ fb *gfx.Surface }
+
+func (h *host) Size() (int, int)          { return h.fb.W, h.fb.H }
+func (h *host) Scale() float64            { return 1 }
+func (h *host) Framebuffer() *gfx.Surface { return h.fb }
+func (h *host) Present() error            { return nil }
+func (h *host) FramePending() bool        { return false }
+func (h *host) SetCursor(window.Cursor)   {}

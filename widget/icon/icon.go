@@ -13,6 +13,11 @@
 // versions (widget.TintIcon) on an equal footing. Lookup finds an icon
 // by its name, for toolbars configured from a settings file.
 //
+// In a right-to-left layout (widget.Base.SetDirection) the icons that
+// point along the reading direction are mirrored: Back, Forward, Undo
+// and Redo (see widget.DirectionalIcon). All others, ChevronLeft and
+// ChevronRight included, are drawn the same in both directions.
+//
 // Icons are drawn, not bitmaps, so there is nothing to load and nothing
 // to free. They do not cover every need: for a brand logo or a file-type
 // picture use widget.ImageIcon.
@@ -34,8 +39,8 @@ var (
 	Remove       = wrap(icons.Remove)       // minus sign
 	Close        = wrap(icons.Close)        // diagonal cross
 	Check        = wrap(icons.Check)        // tick
-	ChevronLeft  = wrap(icons.ChevronLeft)  // back, previous
-	ChevronRight = wrap(icons.ChevronRight) // forward, next, collapsed
+	ChevronLeft  = wrap(icons.ChevronLeft)  // points left (Back follows the direction)
+	ChevronRight = wrap(icons.ChevronRight) // points right (Forward follows the direction)
 	ChevronUp    = wrap(icons.ChevronUp)    // collapse, move up
 	ChevronDown  = wrap(icons.ChevronDown)  // expand, move down
 	Menu         = wrap(icons.Menu)         // three bars: an app menu
@@ -47,8 +52,6 @@ var (
 	Edit         = wrap(icons.Edit)         // pencil
 	Delete       = wrap(icons.Delete)       // bin
 	Copy         = wrap(icons.Copy)         // two overlapping sheets
-	Undo         = wrap(icons.Undo)         // arrow turning back left
-	Redo         = wrap(icons.Redo)         // arrow turning back right
 	File         = wrap(icons.File)         // sheet with a folded corner
 	FileText     = wrap(icons.FileText)     // sheet with lines: a document or note
 	NewFile      = wrap(icons.NewFile)      // sheet with a plus
@@ -75,10 +78,54 @@ var (
 	Sidebar      = wrap(icons.Sidebar)      // window with a side panel: toggle the sidebar
 )
 
-var byName = func() map[string]widget.Icon {
-	m := make(map[string]widget.Icon, len(icons.All))
+// Icons that point along the reading direction: mirrored in a
+// right-to-left layout (see widget.DirectionalIcon). ChevronLeft and
+// ChevronRight always point the way they say.
+var (
+	Back    = widget.DirectionalIcon(ChevronLeft, ChevronRight)          // toward the start: left, or right in a right-to-left layout
+	Forward = widget.DirectionalIcon(ChevronRight, ChevronLeft)          // toward the end: next
+	Undo    = widget.DirectionalIcon(wrap(icons.Undo), wrap(icons.Redo)) // arrow turning back toward the start
+	Redo    = widget.DirectionalIcon(wrap(icons.Redo), wrap(icons.Undo)) // arrow turning back toward the end
+)
+
+// all lists every icon by name, in the order the gallery shows them:
+// the internal set, with the directional ones in place of the drawings
+// they choose between and Back and Forward after the chevrons.
+var all = func() []struct {
+	name string
+	ic   widget.Icon
+} {
+	var out []struct {
+		name string
+		ic   widget.Icon
+	}
+	add := func(n string, ic widget.Icon) {
+		out = append(out, struct {
+			name string
+			ic   widget.Icon
+		}{n, ic})
+	}
 	for _, e := range icons.All {
-		m[e.Name] = wrap(e.Draw)
+		switch e.Name {
+		case "undo":
+			add(e.Name, Undo)
+		case "redo":
+			add(e.Name, Redo)
+		default:
+			add(e.Name, wrap(e.Draw))
+		}
+		if e.Name == "chevron-down" {
+			add("back", Back)
+			add("forward", Forward)
+		}
+	}
+	return out
+}()
+
+var byName = func() map[string]widget.Icon {
+	m := make(map[string]widget.Icon, len(all))
+	for _, e := range all {
+		m[e.name] = e.ic
 	}
 	return m
 }()
@@ -94,9 +141,9 @@ func Lookup(name string) (widget.Icon, bool) {
 // Names returns every icon's name, grouped by use: arrows and
 // controls, actions, files, text formatting, status and the rest.
 func Names() []string {
-	out := make([]string, len(icons.All))
-	for i, e := range icons.All {
-		out[i] = e.Name
+	out := make([]string, len(all))
+	for i, e := range all {
+		out[i] = e.name
 	}
 	return out
 }

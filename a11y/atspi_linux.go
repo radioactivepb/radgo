@@ -178,8 +178,10 @@ var peerUID = (*dbus.Conn).PeerUID
 // check is made on the dialed connection itself, before anything other
 // than the handshake and Hello has been sent and before its reader
 // starts. This file builds only on Linux, where SO_PEERCRED always
-// works on a Unix socket, so every error refuses: a tcp: address gives
-// dbus.ErrNotUnixSocket. The session bus is not checked: its address
+// works on a Unix socket, so every error refuses, including
+// dbus.ErrNotUnixSocket (defence in depth: radlib's ParseAddress accepts
+// only unix: addresses today, so a tcp: address already fails before the
+// dial). The session bus is not checked: its address
 // comes from the environment, which the process already trusts.
 func checkBusPeer(c *dbus.Conn, addr string) error {
 	uid, err := peerUID(c)

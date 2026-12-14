@@ -162,6 +162,36 @@ func dial(ctx context.Context, network, addr string) (*dbus.Conn, error) {
 	return dbus.DialContext(ctx, network, addr)
 }
 
+// errForeignBus is wrapped in Open's error when the accessibility bus is
+// not run by this process's user.
+var errForeignBus = errors.New("a11y: the accessibility bus is not run by this user")
+
+// peerUID reads the user id of the process behind a bus connection.
+// Tests replace it.
+var peerUID = (*dbus.Conn).PeerUID
+
+// checkBusPeer refuses an accessibility bus whose daemon runs as another
+// user, or whose user can't be read (fail closed; issue #107). Its
+// address comes from AT_SPI_BUS_ADDRESS or the session bus's answer, and
+// whoever runs that bus would get every node's text (passwords excepted)
+// and could press buttons and set values through the app's actions. The
+// check is made on the dialed connection itself, before anything other
+// than the handshake and Hello has been sent and before its reader
+// starts. This file builds only on Linux, where SO_PEERCRED always
+// works on a Unix socket, so every error refuses: a tcp: address gives
+// dbus.ErrNotUnixSocket. The session bus is not checked: its address
+// comes from the environment, which the process already trusts.
+func checkBusPeer(c *dbus.Conn, addr string) error {
+	uid, err := peerUID(c)
+	if err != nil {
+		return fmt.Errorf("%w at %s: %w", errForeignBus, addr, err)
+	}
+	if self := os.Getuid(); uid != self {
+		return fmt.Errorf("%w at %s: it runs as uid %d, this process as uid %d", errForeignBus, addr, uid, self)
+	}
+	return nil
+}
+
 func (k *conn) close() {
 	k.c.Close()
 	<-k.done
@@ -170,7 +200,8 @@ func (k *conn) close() {
 // Open connects to the accessibility bus and registers the application.
 //
 // It fails with an error wrapping ErrUnsupported (test with errors.Is)
-// when there is no D-Bus session bus, no AT-SPI bus address, or the
+// when there is no D-Bus session bus, no AT-SPI bus address, an AT-SPI
+// bus run by another user (or whose user can't be read), or the
 // registry refuses the application; the text after it says which. Carry
 // on without accessibility then. Open may take a while as the desktop
 // starts the accessibility service, and may run on any goroutine.
@@ -238,6 +269,10 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if err == nil {
 		var bc *dbus.Conn
 		if bc, err = dial(ctx, network, address); err == nil {
+			if err := checkBusPeer(bc, addr); err != nil {
+				bc.Close()
+				return fail(a.session.close, fmt.Errorf("%w: %w", ErrUnsupported, err))
+			}
 			a.bus = newConn(bc, a.serve)
 		}
 	}

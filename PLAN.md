@@ -52,6 +52,10 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
   items run on the UI goroutine. Other platforms unchanged.
   Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
+- AT-SPI and IBus peer-uid checks (#107, #80 follow-up, `fix/107-atspi-peer-uid`): the accessibility bus is refused
+  unless its daemon runs as this user (SO_PEERCRED through radlib's new `dbus.Conn.PeerUID`, read on the bus
+  connection before registering); IBus's check now runs on the D-Bus connection itself (no check-then-connect race),
+  and a non-session tcp: IBus address is refused. Needs radlib-go v1.2.0 (go.mod pins radlib main f14f352 until then).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

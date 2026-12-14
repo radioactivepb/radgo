@@ -697,7 +697,7 @@ func (l *List) Access(c *AccessContext) {
 			return l.Text(i)
 		}
 		return ""
-	}, nil)
+	}, l.accessHook)
 }
 
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {

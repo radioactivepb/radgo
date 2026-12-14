@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -288,5 +289,78 @@ func TestTabBarEscapeStaysCancelled(t *testing.T) {
 
 	if calls != 0 {
 		t.Fatal("reordered after escape")
+	}
+}
+
+// TestTabBarReorderSnippet: the OnReorder snippet in the field's doc and
+// the README keeps an app's slice in step with the bar for every move.
+func TestTabBarReorderSnippet(t *testing.T) {
+	names := []string{"a", "b", "c", "d", "e"}
+	for from := range names {
+		for to := range names {
+			tb := NewTabBar()
+			tb.Reorderable = true
+			docs := slices.Clone(names)
+			for _, s := range names {
+				tb.Add(s)
+			}
+			tb.OnReorder = func(from, to int) {
+				d := docs[from] // before Delete shifts the slice
+				docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
+			}
+			tb.move(from, to)
+			for i := range docs {
+				if tb.Title(i) != docs[i] {
+					t.Fatalf("move %d to %d: docs %v, bar tab %d is %q", from, to, docs, i, tb.Title(i))
+				}
+			}
+		}
+	}
+}
+
+// TestTabBarRemoveDuringDrag: a tab removed or inserted while another is
+// being dragged ends the drag, so the release moves nothing (it would
+// have moved whichever tab now has the dragged tab's old index).
+func TestTabBarRemoveDuringDrag(t *testing.T) {
+	for _, change := range []string{"remove", "insert"} {
+		t.Run(change, func(t *testing.T) {
+			tb := NewTabBar()
+			tb.Reorderable = true
+			for _, s := range []string{"a", "b", "c", "d"} {
+				tb.Add(s)
+			}
+			moved := 0
+			tb.OnReorder = func(from, to int) { moved++ }
+			r, _ := newTestRoot(t, 600, 80, Column(tb, NewSpacer()))
+			wr := tb.WindowRect()
+			at := func(i int, f float64) (float64, float64) {
+				tr := tb.tabRect(i)
+				return wr.X + tr.X + tr.W*f, wr.Y + tr.H/2
+			}
+			x0, y := at(1, 0.5)
+			x1, _ := at(3, 0.9)
+			move(r, x0, y)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x0, Y: y})
+			for x := x0; x < x1; x += 4 {
+				move(r, x, y)
+			}
+			if !tb.dragging {
+				t.Fatal("no drag started")
+			}
+			if change == "remove" {
+				tb.Remove(0)
+			} else {
+				tb.Insert(0, "z")
+			}
+			move(r, x1, y)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x1, Y: y})
+			if moved != 0 {
+				s := ""
+				for i := 0; i < tb.Len(); i++ {
+					s += tb.Title(i)
+				}
+				t.Fatalf("release after %s moved a tab: %s", change, s)
+			}
+		})
 	}
 }

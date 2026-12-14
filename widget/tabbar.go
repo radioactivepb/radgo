@@ -48,7 +48,13 @@ type TabBar struct {
 	// (the first tab is at the right in a right-to-left bar). The bar
 	// has already reordered its own tabs and kept the selection on the
 	// same tab; OnSelect is not called. The application reorders its
-	// documents the same way.
+	// documents the same way. Unlike List.OnMove, to is the new index,
+	// not a gap counted before the move, so MoveRows does not fit:
+	//
+	//	tabs.OnReorder = func(from, to int) {
+	//		d := docs[from] // before Delete shifts the slice
+	//		docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
+	//	}
 	OnReorder func(from, to int)
 
 	tabs       []tabItem
@@ -102,6 +108,7 @@ func (t *TabBar) Add(title string) int {
 // selected. OnSelect is not called.
 func (t *TabBar) Insert(i int, title string) {
 	i = clampInt(i, 0, len(t.tabs))
+	t.cancelDrag()
 	t.tabs = append(t.tabs[:i], append([]tabItem{{title: title}}, t.tabs[i:]...)...)
 	if t.sel < 0 {
 		t.sel = 0
@@ -118,6 +125,7 @@ func (t *TabBar) Remove(i int) {
 	if i < 0 || i >= len(t.tabs) {
 		return
 	}
+	t.cancelDrag()
 	t.tabs = append(t.tabs[:i], t.tabs[i+1:]...)
 	switch {
 	case len(t.tabs) == 0:
@@ -569,6 +577,13 @@ func (t *TabBar) finishDrag(apply bool) {
 		}
 		t.move(t.pressTab, to)
 	}
+}
+
+// cancelDrag drops a press or drag on a tab, as Insert and Remove shift
+// the indices it holds: the release must not move another tab.
+func (t *TabBar) cancelDrag() {
+	t.finishDrag(false)
+	t.pressTab = -1
 }
 
 // move moves tab from to index to, keeps the selection on the same tab

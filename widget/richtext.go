@@ -104,12 +104,12 @@ func imageSize(im *InlineImage, maxW float64) (w, h float64) {
 	case ok(im.Width) && ok(im.Height):
 		w, h = im.Width, im.Height
 	case ok(im.Width):
-		w = im.Width
+		w = min(im.Width, MaxInlineImageSide) // so the ratio cannot overflow
 		if nw > 0 {
 			h = w * (nh / nw)
 		}
 	case ok(im.Height):
-		h = im.Height
+		h = min(im.Height, MaxInlineImageSide)
 		if nh > 0 {
 			w = h * (nw / nh)
 		}

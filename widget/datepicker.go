@@ -150,8 +150,10 @@ func (d *DatePicker) Paint(p *Painter) {
 	s := 14.0
 	tx, icon := th.Padding, gfx.Rect{X: d.rect.W - th.Padding - s, Y: (d.rect.H - s) / 2, W: s, H: s}
 	if d.rtl() {
-		// Too narrow (a tight constraint): the text runs under the icon
-		// at the end, as in LTR, not out past the start edge.
+		// The text ends at the start (right) padding edge. Too narrow (a
+		// tight constraint): it starts at the left padding and runs
+		// under the icon, which is now at the left, and out past the
+		// right edge, not out past the left edge.
 		tx, icon = max(th.Padding, d.rect.W-th.Padding-f.Advance(d.Text())), mirrorX(icon, d.rect.W)
 	}
 	p.DrawText(f, d.Text(), tx, (d.rect.H-f.Metrics().LineHeight())/2, col)

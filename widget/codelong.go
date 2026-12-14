@@ -4,12 +4,12 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
-	"git.radon.win/radon/radlib-go/unicode/bidi"
-	"git.radon.win/radon/radlib-go/unicode/segment"
-	"git.radon.win/radon/radlib-go/unicode/width"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/width"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // Long lines (radui-go issue #114).

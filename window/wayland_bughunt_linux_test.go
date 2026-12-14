@@ -8,8 +8,8 @@ import (
 	"syscall"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/sys/memfd"
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radlib-go/v2/sys/memfd"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 // A second destroy of a shmBuffer must not send a second wl_buffer.destroy

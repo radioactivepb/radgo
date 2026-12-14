@@ -3,7 +3,7 @@ package vt
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/image/sixel"
+	"git.radon.win/radon/radlib-go/v2/image/sixel"
 )
 
 // Fuzz targets for the image decoders and the kitty graphics command

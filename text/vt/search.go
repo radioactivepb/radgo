@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/unicode/norm"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
 )
 
 // Search over the history and the screen. Lines that were soft-wrapped are

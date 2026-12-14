@@ -1,8 +1,8 @@
 package vt
 
 import (
-	"git.radon.win/radon/radlib-go/unicode/segment"
-	uw "git.radon.win/radon/radlib-go/unicode/width"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	uw "git.radon.win/radon/radlib-go/v2/unicode/width"
 )
 
 // Printing: characters into cells, wide characters, combining marks and

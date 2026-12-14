@@ -3,7 +3,7 @@ package keys_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/vt/keys"
+	"git.radon.win/radon/radlib-go/v2/text/vt/keys"
 )
 
 // Encode Ctrl+C and a plain letter as a terminal sends them.

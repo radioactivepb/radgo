@@ -278,6 +278,95 @@ func TestResampleDegenerate(t *testing.T) {
 	}
 }
 
+// nearSingular is the device-to-source map of issue #179: each device
+// pixel is a long thin sliver whose bounding box covers the whole
+// source.
+func nearSingular() Affine {
+	k, eps := 1000.0, 0.001
+	return Affine{A: k, B: k, C: -k, D: -k + eps}
+}
+
+// TestResampleTapsBounded checks that a rotated or skewed draw reads at
+// most maxTaps2D source pixels per axis for each device pixel, however
+// large the bounding box of its footprint (issue #179: before the cap a
+// near-singular transform read all 1024×1024 source pixels per device
+// pixel, about 5 s for one draw).
+func TestResampleTapsBounded(t *testing.T) {
+	src := NewSurface(1024, 1024)
+	for _, r := range []Resample{ResampleArea, ResampleCatmullRom} {
+		p := newResamplePainter(src, nearSingular(), r)
+		if p.axis {
+			t.Fatal("near-singular map taken as axis-aligned")
+		}
+		dst := NewSurface(4, 4)
+		for _, d := range [][2]int{{0, 0}, {1, 1}, {3, 2}} {
+			p.span2D(dst, d[0], d[1], []uint8{255})
+			if nx, ny := len(p.xw), len(p.yw); nx > maxTaps2D || ny > maxTaps2D {
+				t.Errorf("filter %d device (%d,%d): %d×%d taps, want at most %d per axis",
+					r, d[0], d[1], nx, ny, maxTaps2D)
+			}
+		}
+	}
+
+	// End to end, the draw of the issue finishes and its pixels are
+	// valid premultiplied ones (a smaller source keeps it quick under
+	// the race detector).
+	src = randomSurface(256, 256, 3, false)
+	for _, r := range []Resample{ResampleArea, ResampleCatmullRom} {
+		inv, ok := nearSingular().Invert()
+		if !ok {
+			t.Fatal("map not invertible")
+		}
+		dst := NewSurface(256, 256)
+		dst.SetTransform(inv)
+		dst.DrawImageResampled(src, Rect{W: 256, H: 256}, r)
+		for i := 0; i < len(dst.Pix); i += 4 {
+			q := dst.Pix[i : i+4]
+			if q[0] > q[3] || q[1] > q[3] || q[2] > q[3] {
+				t.Fatalf("filter %d: pixel %d = %v not premultiplied", r, i/4, q)
+			}
+		}
+	}
+}
+
+// TestResampleCappedFootprint checks the sampled filter used above the
+// cap: a constant image stays exact, and a large rotated shrink of a
+// fine pattern still comes out near its mean grey.
+func TestResampleCappedFootprint(t *testing.T) {
+	for _, r := range []Resample{ResampleArea, ResampleCatmullRom} {
+		p := newResamplePainter(NewSurface(1, 1), Affine{}, r)
+		for _, f := range []float64{65, 100, 333.3, 5000} {
+			w, lo, step := p.weights(nil, 600.25, f, 1200, maxTaps2D)
+			if len(w) > maxTaps2D || step < 2 || lo < 0 || lo+(len(w)-1)*step >= 1200 {
+				t.Fatalf("filter %d f=%g: %d taps from %d step %d", r, f, len(w), lo, step)
+			}
+			var sum float64
+			for _, v := range w {
+				sum += float64(v)
+			}
+			if math.Abs(sum-1) > 1e-4 {
+				t.Errorf("filter %d f=%g: weights sum to %g", r, f, sum)
+			}
+		}
+	}
+
+	src := checkerboard(1024, 1)
+	for _, r := range []Resample{ResampleArea, ResampleCatmullRom} {
+		d := NewSurface(8, 8)
+		d.Translate(4, 4)
+		d.Rotate(math.Pi / 6)
+		d.DrawImageResampled(src, Rect{X: -6, Y: -6, W: 12, H: 12}, r)
+		for y := 3; y < 5; y++ {
+			for x := 3; x < 5; x++ {
+				q := d.Pix[y*d.Stride+x*4:]
+				if q[3] != 255 || q[1] < 64 || q[1] > 192 {
+					t.Errorf("filter %d (%d,%d) = %v, want opaque mid grey", r, x, y, q[:4])
+				}
+			}
+		}
+	}
+}
+
 func benchResize(b *testing.B, sw, w int, r Resample) {
 	src := randomSurface(sw, sw, 1, false)
 	dst := NewSurface(w, w)

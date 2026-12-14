@@ -8,10 +8,21 @@
 // argument registers (8 integer and 8 floating-point on arm64; 6 and 8 on
 // amd64) plus stack slots, and captures integer and floating-point results.
 //
-// Limitations: stack arguments occupy 8-byte slots. Apple's arm64 ABI packs
-// stack arguments smaller than 8 bytes, so a function that takes more than
-// eight integer arguments, some of them narrower than 64 bits, needs those
-// packed by hand with Frame.Stack.
+// 32-bit arguments and results: a C float parameter takes Frame.Float32,
+// not Frame.Float (the callee reads only the low 32 bits, so a double
+// there is a different number), and a C float result is
+// Frame.Float32Result. Frame.Int32 and Frame.Uint32 add int and unsigned
+// int arguments, sign- or zero-extended, and Frame.Int32Result and
+// Frame.Uint32Result read int results, whose upper register bits the
+// callee may leave undefined. These work the same on every backend.
+//
+// Limitations: Int, Bool and Stack arguments occupy 8-byte stack slots.
+// Apple's arm64 ABI packs stack arguments smaller than 8 bytes: Float32,
+// Int32 and Uint32 follow that rule (two in a row share a slot), but an
+// 8- or 16-bit argument on the stack (char, short, bool) must be packed
+// by hand with Frame.Stack. Variadic float arguments are promoted to
+// double by C, so they take Frame.Float; on darwin/arm64 a variadic int
+// also goes through Frame.Stack (a full 8-byte slot), not Frame.Int32.
 //
 // C must not call back into Go. For the common case of Objective-C asking
 // an object questions and telling it things, Stub is a C function that
@@ -44,11 +55,20 @@
 // # Linux
 //
 // EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in
-// applications.
+// applications. The conditions it is built and tested under are listed
+// in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64
+// and linux/386, glibc 2.34 or later, the Go releases in
+// dynlink.Verified. It has been live-tested only on linux/amd64 with Mesa's
+// software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU
+// hardware.
+// Other Linux architectures have no backend yet (linux/arm64:
+// radlib-go#120).
 //
-// On Linux (amd64) the package has the darwin API plus Frame.Errno, but it
-// needs a dynamic loader, which a static Go binary does not have: a
-// program that calls C must also link package sys/ffi/dynlink, with
+// On Linux (amd64 and 386) the package has the darwin API plus
+// Frame.Errno, Int64 and Int64Result, which pass and read 64-bit
+// integers the same way on both, but it needs a dynamic loader, which a
+// static Go binary does not have: a program that calls C must also link
+// package sys/ffi/dynlink, with
 //
 //	import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
 //
@@ -57,11 +77,28 @@
 // see its documentation for what it does to the binary. Calls run through
 // runtime.cgocall, so a C call that blocks hands its P to another thread.
 //
+// On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses
+// it: every argument goes on the stack in 4-byte slots, so Int, Ptr and
+// Float32 take one slot and Float and Int64 two (low half first); at most
+// 32 slots. Integer results are in R0 (EAX) and R1 (EDX); a float or
+// double result comes from the x87 register st0 into F[0], widened to a
+// double. Every struct result, however small, is returned through a
+// hidden pointer: add it first with Ptr (the callee pops it). Structs
+// passed by pointer work as on amd64.
+//
 // # Status
 //
 // Experimental: a low-level binding for the packages built on it. Live
 // tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
-// darwin/amd64 under Rosetta. The Linux backend (linux/amd64) is
-// experimental and has no live tests of its own beyond sys/ffi/dynlink's.
+// darwin/amd64 under Rosetta, except the 32-bit arguments and results
+// (Float32, Int32, Uint32 and their results): those are live-tested on
+// linux/amd64 and linux/386 only; on darwin they are built and vetted,
+// and the darwin/arm64 stack packing is checked only at frame level.
+// The Linux backend (linux/amd64 and linux/386) is experimental and is
+// live-tested by sys/ffi/dynlink's tests: glibc's libc and libm on both;
+// on linux/amd64 also a hand-assembled register recorder, Vulkan on
+// lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform,
+// pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and
+// real cgo. These need the libraries installed and skip without them.
 // On other systems the package is empty, so nothing runs there.
 package ffi

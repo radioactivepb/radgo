@@ -89,3 +89,12 @@ func TestCheckGrowthLoadBurst(t *testing.T) {
 		t.Error("quadratic work accepted after a burst of load on the small size")
 	}
 }
+
+func TestScaleMax(t *testing.T) {
+	if got := ScaleMax(time.Nanosecond, time.Hour); got != Scale(time.Nanosecond) {
+		t.Errorf("ScaleMax below limit = %v, want %v", got, Scale(time.Nanosecond))
+	}
+	if got := ScaleMax(time.Hour, time.Second); got != time.Second {
+		t.Errorf("ScaleMax above limit = %v, want 1s", got)
+	}
+}

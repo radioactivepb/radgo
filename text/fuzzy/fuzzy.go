@@ -3,6 +3,7 @@ package fuzzy
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"unicode"
@@ -202,19 +203,21 @@ type Options struct {
 	Exact bool
 
 	// MaxPatternRunes bounds the pattern, in runes as given. Longer
-	// patterns make Compile fail with a *LimitError. Zero or negative
-	// means DefaultMaxPatternRunes.
+	// patterns make Compile fail with a *LimitError. Zero means
+	// DefaultMaxPatternRunes and a negative value means no limit.
 	MaxPatternRunes int
 
 	// MaxTerms bounds the number of extended-syntax terms, counting
-	// each OR alternative. Zero or negative means DefaultMaxTerms.
+	// each OR alternative. Zero means DefaultMaxTerms and a negative
+	// value means no limit.
 	MaxTerms int
 
 	// MaxCandidateBytes bounds how much of each candidate is searched:
 	// the first MaxCandidateBytes bytes, cut at a rune boundary, and of
 	// those only as many as fold to at most MaxCandidateBytes runes.
-	// The rest is ignored and Result.Truncated is set. Zero or negative
-	// means DefaultMaxCandidateBytes.
+	// The rest is ignored and Result.Truncated is set. Zero means
+	// DefaultMaxCandidateBytes and a negative value means no limit, so
+	// a Match takes time and memory in proportion to the candidate.
 	MaxCandidateBytes int
 
 	// MaxCells bounds the optimal algorithm's table for one fuzzy term,
@@ -222,8 +225,9 @@ type Options struct {
 	// the candidate's runes before and after folding, whichever is
 	// more, over the whole searched candidate), or the term has more
 	// than 1000 runes, the term is matched by the greedy algorithm
-	// instead and Result.Greedy is set. Zero or negative means
-	// DefaultMaxCells.
+	// instead and Result.Greedy is set. Zero means DefaultMaxCells. A
+	// negative value means no limit other than that the table's cell
+	// count must fit in an int; a table takes 4 bytes a cell.
 	MaxCells int
 }
 
@@ -290,17 +294,16 @@ func Compile(pattern string, opt *Options) (*Pattern, error) {
 	if err := checkTiebreak(o.Tiebreak); err != nil {
 		return nil, err
 	}
-	if o.MaxPatternRunes <= 0 {
-		o.MaxPatternRunes = DefaultMaxPatternRunes
-	}
-	if o.MaxTerms <= 0 {
-		o.MaxTerms = DefaultMaxTerms
-	}
-	if o.MaxCandidateBytes <= 0 {
-		o.MaxCandidateBytes = DefaultMaxCandidateBytes
-	}
-	if o.MaxCells <= 0 {
+	// Zero means the default and a negative value no limit (DECISIONS.md,
+	// 2026-12-09). MaxCells keeps -1, which matchFuzzy reads as no limit.
+	o.MaxPatternRunes = limit(o.MaxPatternRunes, DefaultMaxPatternRunes)
+	o.MaxTerms = limit(o.MaxTerms, DefaultMaxTerms)
+	o.MaxCandidateBytes = limit(o.MaxCandidateBytes, DefaultMaxCandidateBytes)
+	switch {
+	case o.MaxCells == 0:
 		o.MaxCells = DefaultMaxCells
+	case o.MaxCells < 0:
+		o.MaxCells = -1
 	}
 	n := 0
 	for i := 0; i < len(pattern); n++ {
@@ -428,6 +431,17 @@ func (p *Pattern) Refines(prev *Pattern) bool {
 	}
 	a, b := prev.term.runes, p.term.runes
 	return len(a) <= len(b) && slices.Equal(a, b[:len(a)])
+}
+
+// limit returns def for zero and math.MaxInt for a negative v.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
 }
 
 func sameOptions(a, b *Options) bool {

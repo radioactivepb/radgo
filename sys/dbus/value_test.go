@@ -316,3 +316,56 @@ func TestDecodeBudget(t *testing.T) {
 		t.Errorf("one deep struct: %v", err)
 	}
 }
+
+// TestMaxDepth checks that MaxDepth is the exact limit: a value nested
+// in MaxDepth containers encodes and decodes, one more is refused both
+// ways, for structs and for variants (which a signature cannot bound).
+func TestMaxDepth(t *testing.T) {
+	// Structs: the signature itself carries the nesting.
+	sig, v := nested(MaxDepth, "y", byte(1))
+	var m Msg
+	if err := m.Value(sig, v); err != nil {
+		t.Fatalf("%d structs: encode: %v", MaxDepth, err)
+	}
+	if got, err := (&Message{Sig: sig, Body: m.b}).Values(); err != nil || !reflect.DeepEqual(got[0], v) {
+		t.Errorf("%d structs: decode: %v", MaxDepth, err)
+	}
+	sig, v = nested(MaxDepth+1, "y", byte(1))
+	var m2 Msg
+	if err := m2.Value(sig, v); err == nil {
+		t.Errorf("%d structs: encoded", MaxDepth+1)
+	}
+
+	// Variants: k nested variants, the outer one being the body's "v",
+	// the innermost holding a byte. Each is one container, so the byte
+	// sits inside k of them.
+	variants := func(k int) any {
+		var x any = Variant{Sig: "y", Value: byte(1)}
+		for i := 1; i < k; i++ {
+			x = Variant{Sig: "v", Value: x}
+		}
+		return x
+	}
+	for _, c := range []struct {
+		k  int
+		ok bool
+	}{{MaxDepth, true}, {MaxDepth + 1, false}} {
+		// Build the body by hand so the decoder meets the over-deep
+		// value even though the encoder would refuse it.
+		var b []byte
+		for i := 1; i < c.k; i++ {
+			b = append(b, 1, 'v', 0)
+		}
+		b = append(b, 1, 'y', 0, 1)
+		if _, err := (&Message{Sig: "v", Body: b}).Values(); c.ok != (err == nil) {
+			t.Errorf("%d nested variants: decode err %v", c.k, err)
+		}
+		var m Msg
+		if err := m.Value("v", variants(c.k)); c.ok != (err == nil) {
+			t.Errorf("%d nested variants: encode err %v", c.k, err)
+		}
+		if c.ok && !bytes.Equal(m.b, b) {
+			t.Errorf("%d nested variants: encoded % x, want % x", c.k, m.b, b)
+		}
+	}
+}

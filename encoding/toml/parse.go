@@ -38,6 +38,15 @@ type parser struct {
 	flags  flagNode
 	header []string
 	pend   []pending
+
+	// rec, when set, records keys and value positions (record.go); hdr
+	// is the node of the current header's table, cur that of the array or
+	// inline table being parsed, and keyAt the byte offset of each part
+	// of the last key.
+	rec   *recorder
+	hdr   *node
+	cur   *node
+	keyAt []int
 }
 
 func (p *parser) fail(format string, args ...any) {
@@ -59,6 +68,14 @@ func (p *parser) errorAt(pos int, format string, args ...any) *ParseError {
 
 // parse parses a whole document into nested map[string]any.
 func parse(src []byte, v11 bool) (m map[string]any, err error) {
+	m, _, err = parseRec(src, v11, false)
+	return m, err
+}
+
+// parseRec is parse that, when rec is set, also records the document's
+// keys and value positions. It returns the source as parsed (without a
+// byte order mark and with CRLF made LF), which positions refer to.
+func parseRec(src []byte, v11, rec bool) (m map[string]any, r *recorder, err error) {
 	if !utf8.Valid(src) {
 		i := 0
 		for i < len(src) {
@@ -68,13 +85,17 @@ func parse(src []byte, v11 bool) (m map[string]any, err error) {
 			}
 			i += n
 		}
-		return nil, (&parser{src: src}).errorAt(i, "invalid UTF-8")
+		return nil, nil, (&parser{src: src}).errorAt(i, "invalid UTF-8")
 	}
 	src = bytes.TrimPrefix(src, []byte("\xef\xbb\xbf"))
 	if bytes.Contains(src, []byte("\r\n")) {
 		src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
 	}
 	p := &parser{src: src, v11: v11, root: map[string]any{}}
+	if rec {
+		p.rec = newRecorder(src)
+		p.hdr = p.rec.root
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			pe, ok := r.(*ParseError)
@@ -85,7 +106,7 @@ func parse(src []byte, v11 bool) (m map[string]any, err error) {
 		}
 	}()
 	p.document()
-	return finish(p.root).(map[string]any), nil
+	return finish(p.root).(map[string]any), p.rec, nil
 }
 
 // finish converts arrays of tables to []any, recursively.
@@ -217,7 +238,11 @@ func (p *parser) runeAt() rune {
 // key parses a simple or dotted key.
 func (p *parser) key() []string {
 	var k []string
+	p.keyAt = p.keyAt[:0]
 	for {
+		if p.rec != nil {
+			p.keyAt = append(p.keyAt, p.pos)
+		}
 		k = append(k, p.simpleKey())
 		p.skipWS()
 		if p.peek() != '.' {
@@ -282,6 +307,9 @@ func (p *parser) tableHeader() {
 		p.failAt(at, "key %s is already a value, not a table", join(k))
 	}
 	p.header = k
+	if p.rec != nil {
+		p.recHeader(k, at)
+	}
 }
 
 func (p *parser) arrayTableHeader() {
@@ -315,6 +343,31 @@ func (p *parser) arrayTableHeader() {
 		p.failAt(at, "key %s is already defined and is not an array of tables", join(k))
 	}
 	p.header = k
+	if p.rec != nil {
+		p.recHeader(k, at)
+	}
+}
+
+// recHeader records table header k at byte offset at: the nodes on its
+// path, through the last element of each array of tables, and the key.
+func (p *parser) recHeader(k []string, at int) {
+	n, key := p.rec.root, p.rec.root
+	t := p.root
+	for _, s := range k {
+		n = n.child(s, false, at)
+		key = n
+		switch v := t[s].(type) {
+		case map[string]any:
+			t = v
+		case aot:
+			n = n.child(strconv.Itoa(len(v)-1), true, at)
+			t = v[len(v)-1]
+		default:
+			t = nil
+		}
+	}
+	p.rec.addKey(key, at)
+	p.hdr = n
 }
 
 // nest walks (creating tables as needed) from t along k; in arrays of
@@ -371,6 +424,9 @@ func (p *parser) keyValue() {
 		p.failAt(at, "tables nested too deeply")
 	}
 	p.depth = len(abs)
+	if p.rec != nil {
+		p.cur = p.rec.keyValue(p.hdr, k, p.keyAt, p.pos)
+	}
 	v := p.value()
 	p.depth = 0
 
@@ -494,7 +550,14 @@ func (p *parser) array() []any {
 		if p.eof() {
 			p.fail("unterminated array")
 		}
-		a = append(a, p.value())
+		if p.rec != nil {
+			cur := p.cur
+			p.cur = cur.child(strconv.Itoa(len(a)), true, p.pos)
+			a = append(a, p.value())
+			p.cur = cur
+		} else {
+			a = append(a, p.value())
+		}
 		p.skipWSCommentNewline()
 		switch p.peek() {
 		case ',':
@@ -541,7 +604,15 @@ func (p *parser) inlineTable() map[string]any {
 			p.failAt(at, "tables nested too deeply")
 		}
 		p.depth += len(k) - 1
-		v := p.value()
+		var v any
+		if p.rec != nil {
+			cur := p.cur
+			p.cur = p.rec.keyValue(cur, k, p.keyAt, p.pos)
+			v = p.value()
+			p.cur = cur
+		} else {
+			v = p.value()
+		}
 		p.depth -= len(k) - 1
 		if flags.is(k, flagFrozen) {
 			p.failAt(at, "cannot add to %s, which is already defined in this inline table", join(k[:len(k)-1]))
@@ -888,9 +959,15 @@ func (p *parser) number() any {
 	}
 	p.endOfValue()
 	if float {
-		// Out-of-range values round to ±Inf as IEEE 754 does (and as
-		// Python's tomllib does).
-		f, _ := strconv.ParseFloat(num, 64)
+		// A finite literal too large for a float64 is an error, as in
+		// TOML 1.0 ("accept and handle ... IEEE 754 binary64 values") and
+		// BurntSushi/toml; only inf spells infinity. A literal too small
+		// to represent rounds to zero (or the nearest subnormal), which
+		// is not an error.
+		f, err := strconv.ParseFloat(num, 64)
+		if err != nil {
+			p.failAt(at, "float out of range")
+		}
 		return f
 	}
 	n, err := strconv.ParseInt(num, 10, 64)

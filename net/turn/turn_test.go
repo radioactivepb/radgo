@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/net/stun"
 )
 
@@ -199,7 +200,7 @@ func (s *testServer) relayLoop(a *testAlloc) {
 
 // exercise allocates on server, then echoes through a local UDP peer.
 func exercise(t *testing.T, cfg Config) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
 	r, err := Allocate(ctx, cfg)
 	if err != nil {
@@ -270,7 +271,7 @@ func TestStaleNonce(t *testing.T) {
 
 func TestBadPassword(t *testing.T) {
 	s := newTestServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	_, err := Allocate(ctx, Config{Server: s.pc.LocalAddr().String(), Username: "user", Password: "nope"})
 	if err != ErrAuth {

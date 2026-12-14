@@ -889,3 +889,30 @@ On 386 a process has 2 to 3 GiB of address space, and running out of memory is f
 - Windows and macOS code (storage/kv `lock_windows.go`, sys/assoc darwin) was read, not run. `go test -race` was not run on the whole module.
 - Provenance and licensing of new code (cad/dwg `PROVENANCE.md` changed in the range) and whether merges were reviewed before landing were not audited in this pass.
 - Memory and time at the default limits on 386 (V5) were not measured.
+
+## Addendum 21 (2026-12-12): delta pass, `20e8908..main` (a10018e)
+
+Security auditor, linux/amd64 (4 cores), go1.26.12. Range: every non-test Go change in `git diff 20e8908..a10018e` (45 files, +5488/-216): the new Experimental packages sys/mpris, encoding/vcard, encoding/urilist, image/xcursor and text/fuzzy (PRs #130, #131, #134, #135, #137); the sys/dbus Export race fix; image/gfx resampling (#139); unicode/norm Compose (#138); and the fixes #164, #165, #167, #168. Tracking issue: #179.
+
+### Verdict
+
+**TAG.** The pass first rated the range Medium (W1) with six Low findings; all seven were fixed and re-verified by reproducer on 2026-12-12 (failing on a10018e, passing on the fixes): W1 in 2407b97; W2-W7 in b90767d (W5), 5d52626 (W2, W4), f65caef (W2, W6), 30104e0 (W2, W3), 4c294b5 (W7); NOTICE fzf entry in e44a63a. Overall risk after fixes: Low. Addendum 20's V1, V2 a-f and V3 are fixed on main (V1 and V2 by re-running their reproducers, V3 by reading the fix and its tests). Accepted residual: encoding/urilist `FilePath` still returns UNC paths on Windows for ordinary hosts (Experimental; documented, accepted by the lead 2026-12-12).
+
+### Findings
+
+- **W1 (Medium, conditional), image/gfx `resample.go`:** the footprint of a device pixel was the source-space bounding box clamped only to the whole source, so a near-singular transform made each pixel of a thin strip read the whole source (1024² ResampleArea 4.9 s vs 3.5 ms bilinear). Fixed: at most 64 taps per axis; footprints up to 64 are bit-identical (SHA-256 over 800 draws matched).
+- **W2 (Low):** encoding/vcard, encoding/urilist and text/fuzzy treated a negative limit as the default, not "no limit" (DECISIONS.md 2026-12-09); vcard computed `MaxLineLength+2`, which wraps at `math.MaxInt`. Fixed.
+- **W3 (Low), encoding/vcard:** no cap on parameters per property; a 16 MiB card of `A;x;x;…:` lines allocated about 1.5 GiB. Fixed with `Options.MaxParams` (per card, default 10000).
+- **W4 (Low, 32-bit), text/fuzzy `algo.go`:** `n*m` wrapped on 386 with a raised `MaxCandidateBytes` and panicked. Fixed (int64 compare).
+- **W5 (Low), image/xcursor:** with `MaxSide` and `MaxPixels` both negative, `n*4` wrapped and `image.NewRGBA` panicked. Fixed.
+- **W6 (Low, Windows), encoding/urilist:** any file URI host became a UNC path, including device paths (`\\.\pipe\…`); `ParseClipboard`'s doc promised other hosts were skipped. Fixed: device and odd hosts refused, `ParseClipboard` skips non-local hosts; `FilePath` keeps UNC for ordinary hosts with a security note in its doc.
+- **W7 (Low), encoding/vcard:** binary values were written with raw CR/LF, allowing property injection for readers that end lines at CR. Fixed: stripped on write in all versions.
+- **Informational:** xcursor accepts a hotspot equal to the width or height, as libXcursor does (now documented); compress/xz still reads a really large index whole (#174); sys/mpris `OpenUri`, `Raise` and `Quit` run for any session-bus peer, by design; NOTICE now credits fzf (MIT) for text/fuzzy.
+
+### Method
+
+`go vet` (amd64, 386), `go test -race`, `GOARCH=386 go test` on the 22 delta packages; `go test -fuzz` with 2 workers on vcard, urilist, xcursor, a local gfx resampler target, cbor, xz, fuzzy and mpris (30-120 s each, 0.3M-6.9M execs, no failures); govulncheck clean; secret-pattern scan of the range's history: 0 hits.
+
+### Not checked
+
+Windows and macOS behaviour (W6 tested through the unexported mapper on Linux); sys/mpris against a live bus under fuzzing; 386 runs of sys/dbus, image/gfx, doc/* and app/update; test-only files in the range. Follow-up nits (urilist non-ASCII and userinfo hosts, resampler sample placement comment) go to v1.1.

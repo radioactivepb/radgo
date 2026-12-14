@@ -23,10 +23,21 @@
 //	})
 //
 // The setters (SetIcon, SetTooltip, SetMenu, ...) update the item while
-// it shows. Callbacks run on a goroutine of the tray's own on Linux. On
-// macOS, AppKit requires New and the setters to run on the main thread,
-// and callbacks run from Poll, which the program's event loop must call
-// (radui does this); Poll does nothing elsewhere.
+// it shows. Callbacks run on a goroutine of the tray's own on Linux and
+// the BSDs. On macOS, AppKit requires New and the setters to run on the
+// main thread, and clicks are queued until the program calls Poll, which
+// runs their callbacks; Poll does nothing elsewhere, so a portable
+// program can always call it.
+//
+// Nothing calls Poll for you: radui does not, and until something does,
+// menu clicks and OnActivate never run on macOS. Call it from the main
+// thread's event loop. In a radui app, a repeating timer on the
+// widget.Root does it, since its callbacks run on the UI goroutine,
+// which radui keeps on the main thread on macOS:
+//
+//	var poll func()
+//	poll = func() { t.Poll(); root.After(200*time.Millisecond, poll) }
+//	poll()
 //
 // # Status
 //

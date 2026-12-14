@@ -4,11 +4,10 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"net/url"
-	"os/exec"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,33 +17,11 @@ import (
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
+// startBus runs a private session bus for the test, one that starts no
+// services (#187), and points DBUS_SESSION_BUS_ADDRESS at it.
 func startBus(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
-	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
-	// the test's own directory (#172).
-	rt := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", rt)
-	sock := filepath.Join(rt, "bus")
-	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
-	if err := daemon.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
-	for i := 0; ; i++ {
-		if c, err := dbus.Dial(); err == nil {
-			c.Close()
-			return
-		}
-		if i == 100 {
-			t.Fatal("dbus-daemon didn't come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.StartBus(t, testutil.SessionBusEnv)
 }
 
 type notifyCall struct {
@@ -265,7 +242,7 @@ func TestEmptyReplies(t *testing.T) {
 	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
 		t.Fatal("name", r, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	try := func(name string, f func() error) {
 		defer func() {
@@ -332,5 +309,102 @@ func TestIconPathEscaped(t *testing.T) {
 	u, err := url.Parse(icon)
 	if err != nil || u.Scheme != "file" || u.Path != "/x/a%20b #1?.png" {
 		t.Errorf("icon %q parses to %v %v", icon, u, err)
+	}
+}
+
+// TestCallTimeout checks Options.CallTimeout (#196): with no deadline on
+// the context, Send is bounded by it, so a server that never answers
+// gives DeadlineExceeded; a deadline the caller set replaces it.
+func TestCallTimeout(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	release := make(chan struct{})
+	var hang atomic.Bool
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Out: "as", Call: func(*dbus.Message, []any) ([]any, error) {
+			return []any{[]string{"body"}}, nil
+		}},
+		"Notify": {In: "susssasa{sv}i", Out: "u", Call: func(*dbus.Message, []any) ([]any, error) {
+			if hang.Load() {
+				<-release
+			}
+			return []any{uint32(1)}, nil
+		}},
+	}})
+	t.Cleanup(func() { close(release) }) // runs before bus.Close
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+
+	// A nanosecond CallTimeout would cut off any call it bounded; the
+	// caller's deadline replaces it. (Whether the nanosecond bound itself
+	// wins is a race with the reply, so the hung server below checks
+	// the bound instead.)
+	n, err := New(Options{AppName: "Test", Backend: Freedesktop, CallTimeout: time.Nanosecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(10*time.Second))
+	defer cancel()
+	if _, err := n.Send(ctx, Notification{Title: "x"}); err != nil {
+		t.Errorf("caller's deadline: %v", err)
+	}
+	if _, err := n.Capabilities(ctx); err != nil {
+		t.Errorf("caller's deadline: %v", err)
+	}
+
+	// A server that never answers, with an ordinary CallTimeout.
+	hang.Store(true)
+	n2, err := New(Options{AppName: "Test", Backend: Freedesktop, CallTimeout: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n2.Close()
+	if _, err := n2.Send(context.Background(), Notification{Title: "x"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("hung server: got %v", err)
+	}
+}
+
+// TestBound checks which deadline bound gives a call, without waiting.
+func TestBound(t *testing.T) {
+	far := time.Now().Add(time.Hour)
+	withDeadline, cancel := context.WithDeadline(context.Background(), far)
+	defer cancel()
+	for _, c := range []struct {
+		name    string
+		ctx     context.Context
+		timeout time.Duration
+		want    time.Duration // 0: no deadline; -1: the caller's
+	}{
+		{"zero is no bound", context.Background(), 0, 0},
+		{"negative is no bound", context.Background(), -1, 0},
+		{"set", context.Background(), time.Minute, time.Minute},
+		{"recommended", context.Background(), RecommendedCallTimeout, RecommendedCallTimeout},
+		{"caller's kept", withDeadline, time.Minute, -1},
+		{"caller's kept, zero", withDeadline, 0, -1},
+	} {
+		before := time.Now()
+		ctx, cancel := (&Notifier{timeout: c.timeout}).bound(c.ctx)
+		dl, ok := ctx.Deadline()
+		cancel()
+		switch {
+		case c.want == 0:
+			if ok {
+				t.Errorf("%s: deadline %v", c.name, dl)
+			}
+		case c.want < 0:
+			if !dl.Equal(far) {
+				t.Errorf("%s: deadline %v, want %v", c.name, dl, far)
+			}
+		default:
+			if !ok || dl.Before(before.Add(c.want)) || dl.After(time.Now().Add(c.want)) {
+				t.Errorf("%s: deadline %v (%v), want %v from now", c.name, dl, ok, c.want)
+			}
+		}
 	}
 }

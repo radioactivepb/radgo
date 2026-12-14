@@ -20,6 +20,9 @@
 //
 // File descriptors (type h) pass over Unix sockets as *os.File values.
 //
+// Conn.PeerUID, which checks that a bus belongs to the current user, works
+// on Linux only; elsewhere it returns an error matching errors.ErrUnsupported.
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

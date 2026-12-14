@@ -239,3 +239,25 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// TestDecodeHugeImageNoLimits is issue #179 W5: with MaxSide and
+// MaxPixels negative, a file of a few bytes claiming a 2^31 x 2^31 image
+// made the pixel byte count (n*4) wrap to 0, passed the bounds check
+// and panicked in image.NewRGBA.
+func TestDecodeHugeImageNoLimits(t *testing.T) {
+	w32 := func(b []byte, v ...uint32) []byte {
+		for _, x := range v {
+			b = binary.LittleEndian.AppendUint32(b, x)
+		}
+		return b
+	}
+	data := w32([]byte("Xcur"), 16, 0x10000, 1)
+	data = w32(data, imageType, 1, 28)
+	data = w32(data, 36, imageType, 1, 1, 1<<31, 1<<31, 0, 0, 0)
+	_, err := decodeBytes(data, &Options{MaxSide: -1, MaxPixels: -1})
+	// On 32-bit systems "no limit" is MaxInt32 a side, so the file is
+	// refused as too large before the pixel check.
+	if !errors.Is(err, ErrFormat) && !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrFormat", err)
+	}
+}

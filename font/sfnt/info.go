@@ -28,7 +28,7 @@ var infoTables = map[uint32]int64{
 	tag("maxp"): 6,
 	tag("hhea"): 36,
 	tag("CFF "): 0,
-	tag("CFF2"): 0,
+	tag("CFF2"): 1, // the major version
 	tag("glyf"): 0,
 	tag("loca"): 0,
 	tag("CBLC"): 0,
@@ -42,75 +42,13 @@ var infoTables = map[uint32]int64{
 // headers of a few others. It also returns the number of fonts in the
 // file. This is much cheaper than Parse for scanning many fonts. It
 // refuses what Parse refuses for missing or unsupported tables, such as a
-// CFF2-only font, so that a font it accepts can be opened (a font whose
-// glyph data is corrupt can still fail Parse). If r has a Size() int64
-// method, its result is taken as the file size.
+// CFF2 table of another major version, so that a font it accepts can be
+// opened (a font whose glyph data is corrupt can still fail Parse). If r
+// has a Size() int64 method, its result is taken as the file size.
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
-	hdr, err := readAt(r, 0, 12)
-	if err != nil {
-		return Info{}, 0, err
-	}
-	off, n := 0, 1
-	if hdr.u32(0) == tag("ttcf") {
-		n = int(hdr.u32(8))
-		if n <= 0 || n > 1<<16 {
-			return Info{}, 0, ErrMalformed
-		}
-		if i < 0 || i >= n {
-			return Info{}, n, fmt.Errorf("sfnt: collection has no font %d", i)
-		}
-		o, err := readAt(r, int64(12+4*i), 4)
-		if err != nil {
-			return Info{}, n, err
-		}
-		off = int(o.u32(0))
-		if hdr, err = readAt(r, int64(off), 12); err != nil {
-			return Info{}, n, err
-		}
-	} else if i != 0 {
-		return Info{}, 1, fmt.Errorf("sfnt: collection has no font %d", i)
-	}
-	switch hdr.u32(0) {
-	case 0x00010000, tag("true"), tag("OTTO"):
-	case tag("wOFF"), tag("wOF2"):
-		return Info{}, n, fmt.Errorf("%w: WOFF must be decoded to sfnt first", ErrUnsupported)
-	default:
-		return Info{}, n, ErrNotSfnt
-	}
-	nt := int(hdr.u16(4))
-	if nt == 0 {
-		return Info{}, n, ErrMalformed
-	}
-	dir, err := readAt(r, int64(off+12), 16*nt)
+	f, n, end, err := readDirectory(r, i, infoTables)
 	if err != nil {
 		return Info{}, n, err
-	}
-	f := &Font{tables: make(map[uint32]data, 8)}
-	size := readerSize(r)
-	seen := make(map[uint32]struct{}, nt)
-	var end int64 // the furthest table offset
-	for k := 0; k < nt; k++ {
-		rec := 16 * k
-		t := dir.u32(rec)
-		// A tag may appear once (the directory is sorted by tag); Parse
-		// refuses repeats too.
-		if _, dup := seen[t]; dup {
-			return Info{}, n, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
-		}
-		seen[t] = struct{}{}
-		toff, tlen := int64(dir.u32(rec+8)), int64(dir.u32(rec+12))
-		end = max(end, toff)
-		// Read the tables Info comes from, and the start of those Parse
-		// needs, so that ReadInfo fails where Parse would.
-		limit, ok := infoTables[t]
-		if !ok {
-			continue
-		}
-		td, err := readTable(r, toff, min(tlen, limit), size)
-		if err != nil {
-			return Info{}, n, fmt.Errorf("%w: table %q", ErrMalformed, tagString(t))
-		}
-		f.tables[t] = td
 	}
 	// Parse refuses a font with a table that starts past the end of the
 	// file.
@@ -144,6 +82,82 @@ func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 		info.Subfamily = f.Name(NameSubfamily)
 	}
 	return info, n, nil
+}
+
+// readDirectory reads the table directory of font i in a font file or
+// collection and, of the tables in want, the first want[tag] bytes (0:
+// none, but the table is recorded as present). It returns the font with
+// those tables, the number of fonts in the file and the furthest table
+// offset.
+func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int64, error) {
+	hdr, err := readAt(r, 0, 12)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	off, n := 0, 1
+	if hdr.u32(0) == tag("ttcf") {
+		n = int(hdr.u32(8))
+		if n <= 0 || n > 1<<16 {
+			return nil, 0, 0, ErrMalformed
+		}
+		if i < 0 || i >= n {
+			return nil, n, 0, fmt.Errorf("sfnt: collection has no font %d", i)
+		}
+		o, err := readAt(r, int64(12+4*i), 4)
+		if err != nil {
+			return nil, n, 0, err
+		}
+		off = int(o.u32(0))
+		if hdr, err = readAt(r, int64(off), 12); err != nil {
+			return nil, n, 0, err
+		}
+	} else if i != 0 {
+		return nil, 1, 0, fmt.Errorf("sfnt: collection has no font %d", i)
+	}
+	switch hdr.u32(0) {
+	case 0x00010000, tag("true"), tag("OTTO"):
+	case tag("wOFF"), tag("wOF2"):
+		return nil, n, 0, fmt.Errorf("%w: WOFF must be decoded to sfnt first", ErrUnsupported)
+	default:
+		return nil, n, 0, ErrNotSfnt
+	}
+	nt := int(hdr.u16(4))
+	if nt == 0 {
+		return nil, n, 0, ErrMalformed
+	}
+	dir, err := readAt(r, int64(off+12), 16*nt)
+	if err != nil {
+		return nil, n, 0, err
+	}
+	f := &Font{tables: make(map[uint32]data, 8)}
+	size := readerSize(r)
+	seen := make(map[uint32]struct{}, nt)
+	var end int64 // the furthest table offset
+	for k := 0; k < nt; k++ {
+		rec := 16 * k
+		t := dir.u32(rec)
+		// A tag may appear once (the directory is sorted by tag); Parse
+		// refuses repeats too.
+		if _, dup := seen[t]; dup {
+			return nil, n, 0, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
+		}
+		seen[t] = struct{}{}
+		toff, tlen := int64(dir.u32(rec+8)), int64(dir.u32(rec+12))
+		end = max(end, toff)
+		// Read the wanted tables (for ReadInfo, those Info comes from
+		// and the start of those Parse needs, so that it fails where
+		// Parse would).
+		limit, ok := want[t]
+		if !ok {
+			continue
+		}
+		td, err := readTable(r, toff, min(tlen, limit), size)
+		if err != nil {
+			return nil, n, 0, fmt.Errorf("%w: table %q", ErrMalformed, tagString(t))
+		}
+		f.tables[t] = td
+	}
+	return f, n, end, nil
 }
 
 // readTable reads up to n bytes at off: a table that runs past the end of

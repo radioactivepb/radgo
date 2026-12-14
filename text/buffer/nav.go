@@ -225,12 +225,13 @@ func (s Snapshot) WordAt(off int) (start, end int) {
 	})
 }
 
-// clusters calls f with each grapheme cluster of bytes [start, end) of
+// clusters calls f with the grapheme clusters of bytes [start, end) of
 // the text, which must start at a cluster boundary, in order, until f
-// returns false. It reads the text where the buffer keeps it, without
-// copying it, and passes runs of ASCII on a byte at a time without
-// segmenting them. f must not keep g.
-func (s Snapshot) clusters(start, end int, f func(g []byte) bool) {
+// returns false: one cluster at a time, or, with run set, a run of
+// printable ASCII characters, each a cluster of its own and one cell
+// wide. It reads the text where the buffer keeps it, without copying
+// it, and does not segment ASCII. f must not keep g.
+func (s Snapshot) clusters(start, end int, f func(g []byte, run bool) bool) {
 	var carry []byte // the start of a cluster that may go on in the next chunk
 	feed := func(ch []byte, last bool) bool {
 		buf := ch
@@ -241,8 +242,19 @@ func (s Snapshot) clusters(start, end int, f func(g []byte) bool) {
 		i := 0
 		for i < len(buf) {
 			// Between two ASCII bytes there is a boundary, but for CR LF.
+			j := i
+			for j < len(buf)-1 && buf[j] >= 0x20 && buf[j] < 0x7f && buf[j+1] < 0x80 {
+				j++
+			}
+			if j > i {
+				if !f(buf[i:j], true) {
+					return false
+				}
+				i = j
+				continue
+			}
 			if c := buf[i]; c < 0x80 && c != '\r' && i+1 < len(buf) && buf[i+1] < 0x80 {
-				if !f(buf[i : i+1]) {
+				if !f(buf[i:i+1], false) {
 					return false
 				}
 				i++
@@ -252,7 +264,7 @@ func (s Snapshot) clusters(start, end int, f func(g []byte) bool) {
 			if i+n >= len(buf) && !last {
 				break // the cluster may go on in the next chunk
 			}
-			if !f(buf[i : i+n]) {
+			if !f(buf[i:i+n], false) {
 				return false
 			}
 			i += n
@@ -300,8 +312,12 @@ func (s Snapshot) Column(off, tabWidth int) int {
 	off = s.clamp(off)
 	_, st, end := s.lineBounds(off)
 	col := 0
-	s.clusters(st, min(off, end), func(g []byte) bool {
-		col += cellWidth(g, col, tabWidth)
+	s.clusters(st, min(off, end), func(g []byte, run bool) bool {
+		if run {
+			col += len(g)
+		} else {
+			col += cellWidth(g, col, tabWidth)
+		}
 		return true
 	})
 	return col
@@ -321,9 +337,15 @@ func (s Snapshot) OffsetAtColumn(line, col, tabWidth int) int {
 	line = max(line, 0)
 	st, end := s.LineStart(line), s.LineEnd(line)
 	c, pos := 0, 0
-	s.clusters(st, end, func(g []byte) bool {
+	s.clusters(st, end, func(g []byte, run bool) bool {
 		if c >= col {
 			return false
+		}
+		if run {
+			n := min(len(g), col-c)
+			c += n
+			pos += n
+			return n == len(g)
 		}
 		w := cellWidth(g, c, tabWidth)
 		if c+w > col {

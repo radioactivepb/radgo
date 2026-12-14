@@ -65,12 +65,13 @@ func (s *Seat) GetTouch() (*Touch, error) {
 	return t, s.Send(2, func(e *Encoder) { e.Uint(t.id) })
 }
 
-// Release destroys the seat object (v5+).
+// Release destroys the seat object (v5+); events still on their way are
+// dropped.
 func (s *Seat) Release() error {
 	if s.ver < 5 {
 		return nil
 	}
-	return s.Send(3, nil)
+	return s.destroy(3)
 }
 
 // Pointer button states and axes.
@@ -193,12 +194,13 @@ func (p *Pointer) SetCursor(serial uint32, s *Surface, hotX, hotY int32) error {
 	})
 }
 
-// Release destroys the pointer object (v3+).
+// Release destroys the pointer object (v3+); events still on their way are
+// dropped.
 func (p *Pointer) Release() error {
 	if p.ver < 3 {
 		return nil
 	}
-	return p.Send(1, nil)
+	return p.destroy(1)
 }
 
 // Touch is wl_touch. Each touch point has an id that is unique while
@@ -355,12 +357,13 @@ func (*Keyboard) eventFDs(op uint16) int {
 	return 0
 }
 
-// Release destroys the keyboard object (v3+).
+// Release destroys the keyboard object (v3+); events still on their way are
+// dropped.
 func (k *Keyboard) Release() error {
 	if k.ver < 3 {
 		return nil
 	}
-	return k.Send(0, nil)
+	return k.destroy(0)
 }
 
 // ReadKeymap maps a keymap fd from OnKeymap read-only, copies the text

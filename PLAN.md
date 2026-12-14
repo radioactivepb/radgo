@@ -49,6 +49,7 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   (0.65 em size, 0.35 em up, 0.15 em down). A line grows to hold the moved text; carets, hit testing, selection,
   backgrounds and underlines follow. Markdown footnote references use it. The OpenType `sups`/`subs` features are
   not used: none of the test fonts has them, so that path could not be checked, and fonts often cover only digits.
+- Bug hunt fixes (platform): P1 `fallbackCursor` no longer destroys a failed cursor buffer twice (`shmBuffer.destroy` is idempotent); P2 `Seat`, `Pointer`, `Keyboard`, `Output` and `DataDevice` `Release` now zombify like `Touch.Release`, so late events are dropped; P3 losing the Wayland keyboard capability releases held keys, clears modifiers and sends `FocusEvent{false}` like a leave (untested on a real compositor); D1 `MenuItem.Shortcut`/`SetMenu` docs say that on macOS with no key window the menu chooses the item (MenuEvent).
 - Native macOS menu bar (#94, `feat/94-macos-menubar`): a `widget.MenuBar` goes into the system menu bar on macOS
   (the Root syncs it through the new `window.Window.SetMenu`, `MenuItem`, `MenuEvent`) and takes no room in the
   window; `MenuBar.InWindow` keeps it in the window. The application menu has About, Settings, Services, Hide,

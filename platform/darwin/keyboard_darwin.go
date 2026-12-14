@@ -5,7 +5,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 // NSEvent modifier flags.

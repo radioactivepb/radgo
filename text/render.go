@@ -4,7 +4,7 @@ import (
 	"container/list"
 	"math"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
 

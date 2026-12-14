@@ -1,6 +1,6 @@
 package text
 
-import "git.radon.win/radon/radlib-go/unicode/linebreak"
+import "git.radon.win/radon/radlib-go/v2/unicode/linebreak"
 
 // oldBreakLines is the measure-each-segment line breaker that the
 // one-pass measurer replaced, kept as a reference for TestBreakLinesMatchesOld.

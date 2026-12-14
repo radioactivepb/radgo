@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/doc/pdf"
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
 )

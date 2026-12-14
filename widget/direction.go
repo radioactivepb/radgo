@@ -1,7 +1,7 @@
 package widget
 
 import (
-	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"
 	"git.radon.win/radon/radui-go/v2/window"

@@ -4,8 +4,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/encoding/toml"
-	"git.radon.win/radon/radlib-go/sys/dirs"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
 	"git.radon.win/radon/radui-go/v2/widget"
 )
 

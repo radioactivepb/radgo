@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 // CFRelease releases a Core Foundation object.

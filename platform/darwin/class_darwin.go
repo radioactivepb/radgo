@@ -6,7 +6,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 // Classes defined at run time. Their methods are implemented by

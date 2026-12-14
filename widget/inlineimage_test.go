@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"

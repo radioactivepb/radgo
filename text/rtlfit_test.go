@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/unicode/bidi"
-	"git.radon.win/radon/radlib-go/unicode/linebreak"
+	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radlib-go/v2/unicode/linebreak"
 )
 
 // breakable reports whether s has a line break opportunity inside it

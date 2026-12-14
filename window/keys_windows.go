@@ -2,7 +2,7 @@
 
 package window
 
-import "git.radon.win/radon/radlib-go/sys/win32"
+import "git.radon.win/radon/radlib-go/v2/sys/win32"
 
 // winKey maps a virtual key to a Key. Letters and digits are already
 // laid out by Windows; punctuation goes through the layout's character

@@ -92,6 +92,7 @@ func NewCommandPalette(cmds []Command) *CommandPalette {
 	p.list.SetFocusable(false) // the keyboard stays in the field
 	p.list.PaintRow = p.paintRow
 	p.list.accessHook = p.accessRow
+	p.list.leftPickOnly = true // a right or middle click must not run a command
 	p.list.OnSelect = func() {
 		if i := p.list.SelectedIndex(); i >= 0 {
 			p.run(i)

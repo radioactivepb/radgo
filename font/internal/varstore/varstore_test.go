@@ -2,6 +2,7 @@ package varstore
 
 import (
 	"encoding/binary"
+	"errors"
 	"testing"
 )
 
@@ -156,4 +157,69 @@ func FuzzStore(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestParseHostile checks the store headers that must not parse: a
+// region list whose 6*axes*regions wraps int on 32-bit platforms, data
+// offsets past the end, and other formats.
+func TestParseHostile(t *testing.T) {
+	be := binary.BigEndian
+	hdr := func(regionOff uint32, nData uint16, tail ...byte) []byte {
+		b := be.AppendUint16(nil, 1)
+		b = be.AppendUint32(b, regionOff)
+		b = be.AppendUint16(b, nData)
+		return append(b, tail...)
+	}
+	for _, tc := range []struct {
+		name string
+		b    []byte
+		want error
+	}{
+		{"empty", nil, ErrUnsupported},
+		{"format 2", []byte{0, 2, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0}, ErrUnsupported},
+		// 6*32768*43691 = 65536 mod 2^32.
+		{"region wrap", hdr(8, 0, 0x80, 0x00, 0xAA, 0xAB), ErrMalformed},
+		{"regions without axes", hdr(8, 0, 0, 0, 0, 1), ErrMalformed},
+		{"region list past end", hdr(0xFFFFFFF0, 0), ErrMalformed},
+		{"data count past end", hdr(8, 0xFFFF, 0, 0, 0, 0), ErrMalformed},
+		{"data offset past end", hdr(8, 1, 0xFF, 0xFF, 0xFF, 0xF0, 0, 0, 0, 0), ErrMalformed},
+		{"data offset negative on 386", hdr(8, 1, 0x80, 0, 0, 0, 0, 0, 0, 0), ErrMalformed},
+	} {
+		if _, err := Parse(tc.b); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	var nilStore *Store
+	if nilStore.Delta(0, 0, []float32{1}) != 0 || nilStore.Scalars([]int16{1}) != nil || nilStore.NumRegions() != 0 {
+		t.Error("a nil store has deltas")
+	}
+	if _, k := nilStore.DataRegions(0); k != -1 {
+		t.Error("a nil store has data")
+	}
+}
+
+// TestDeltaHostileRows checks items whose rows lie past the data, with
+// inner indexes large enough that inner*rowSize would wrap int32.
+func TestDeltaHostileRows(t *testing.T) {
+	b := store(0x8002, [][]int32{{1, 2}})
+	// Claim 65535 items over a single row.
+	b[28], b[29] = 0xFF, 0xFF
+	s, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := s.Scalars([]int16{0x4000})
+	if d := s.Delta(0, 0, sc); d != 2 {
+		t.Errorf("row 0: delta %v, want 2", d)
+	}
+	for _, inner := range []int{1, 2, 0xFFFF, 1 << 30, -1} {
+		if d := s.Delta(0, inner, sc); d != 0 {
+			t.Errorf("row %d past the data: delta %v", inner, d)
+		}
+	}
+	var m DeltaSetMap
+	if o, in := m.Lookup(-5); o != -1 || in != 0xFFFB {
+		// An empty map is the identity, as in HarfBuzz.
+		t.Errorf("identity Lookup(-5) = (%d, %d)", o, in)
+	}
 }

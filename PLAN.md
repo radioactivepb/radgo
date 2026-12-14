@@ -12,7 +12,7 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 4. Josh folded the planned v1.1.1 into v1.2.0 (2026-12-14, 1:05 AM CT): no v1.1.1 release or tag; its items moved to v1.2.0.
 5. 2.0 milestones for API changes are set up; the sample app step is open.
 
-**Current status (2026-12-14):** radlib main 69aed1f and radui main 4e538e1 are v1.2.0 content complete, waiting on Josh's
+**Current status (2026-12-14):** radlib main 4ede687 and radui main 15feb36 are v1.2.0 content complete, waiting on Josh's
 smoke tests (`testing/v1.2.0-smoke-tests.md`), then release gates and tags (radlib v1.2.0 first, then radui re-pins to it
 and tags v1.2.0). Feature freeze is on (only v1.2.0, 2.0 and bug fixes). 2.0: radlib v2 d645313, radui v2 2f4126a; the
 locked API breaks are done; fold-ins (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt)
@@ -93,7 +93,9 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
   and Window menus (`MenuBar.AddRoleMenu` with `window.MenuRoleEdit`/`Window`/`Help`, else the English titles); the
   Help menu gets the help search. Shortcuts are shown as key equivalents (keypad keys excepted) but reach the focused
   widget first, then run the item; Disabled and Checked follow at the next frame (no per-frame cost while unchanged);
-  items run on the UI goroutine. Other platforms unchanged.
+  items run on the UI goroutine. Other platforms unchanged. Untested until a Mac run (the API is in Stable packages,
+  not marked Experimental). Native menus for Windows stay under "Outstanding work". Behaviour change: an existing
+  app's MenuBar moves into the system menu bar on macOS unless `InWindow` is set.
 - Inline images (#108, remainder of #92, `feat/108-inline-images`): `text.Style.Inline` (`text.Inline` box: Width,
   Height, Descent) lays a span out as one U+FFFC character (`text.ObjectReplacement`) of the box's width: neutral for
   bidi, break opportunity on both sides, never split, the line grows to hold it; `RichLayout.InlineRect` and
@@ -108,13 +110,12 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
   own (v1.1: muted alt text linked to the image); its `Link` is the link around the image, if any, so
   `[![a](i.png)](href)` now links to href. DocView still links alt text to the image while no picture is shown; apps
   building their own RichText from `MarkdownBlocks` get unlinked alt text unless they set a loader.
-  Experimental until checked on a Mac. Native menus for Windows stay under "Outstanding work".
 - Wayland cursor images (#35; PR #46, `takeover/46-xcursor`), Linux: `NewShmImage` copies an `*image.RGBA` into a wl_shm buffer of its own; `Pointer.SetCursorImage` shows it as the cursor with buffer scale and hotspot (refuses a size not a multiple of the scale). With radlib `image/xcursor` this is the XCursor theme fallback for compositors without cursor-shape-v1. Wire-tested only.
 - AT-SPI and IBus peer-uid checks (#107, #80 follow-up, `fix/107-atspi-peer-uid`): the accessibility bus is refused
   unless its daemon runs as this user (SO_PEERCRED through radlib's new `dbus.Conn.PeerUID`, read on the bus
   connection before registering); IBus's check now runs on the D-Bus connection itself (no check-then-connect race).
   (The ErrNotUnixSocket refusal is defence in depth: radlib's ParseAddress already rejects tcp:, so no change there.)
-  Release gate: go.mod pins radlib main f14f352; tag radlib v1.2.0 first, re-pin go.mod to it, then tag radui.
+  Release gate: go.mod pins radlib main 3bca2a7 (v1.1.1-0.20261214063731-3bca2a75eb99); tag radlib v1.2.0 first, re-pin go.mod to it, then tag radui.
 - Wayland raw layer for outside bindings (#31, #32, #33; PR #41, `takeover/41-wayland-ext-proxy`): `Proxy.SendDestructor` (destructor request; later events to the object are dropped, id freed on delete_id; events carrying fds not supported yet), `Proxy.NewChild` (registers a child with its parent's version), `Encoder.NullString` (allow-null strings).
 - Wayland fd leak fix (#64, PR #66, `takeover/66-zombie-fds`): events still on their way to a destroyed object
   have their file descriptors taken and closed (DataSource/PrimarySource send, Keyboard keymap), so the next
@@ -122,6 +123,14 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - `a11y.RoleTerminal` (#36, PR #45, `takeover/45-role-terminal`): a terminal emulator's screen as one node with a
   Text. AT-SPI terminal (60); macOS AXTextArea (no terminal role; unverified on a Mac); UIA Edit with Value
   (read-only) and Text, like RoleTextArea. Appended after RoleToolBar, so existing Role values are unchanged.
+- Bug hunt 2 B1 (`fix/h2-radui`, reviews/bughunt2-radui.md): AT-SPI replies and signals replace invalid UTF-8 and NUL with U+FFFD, one per byte so character offsets hold; dbus-daemon no longer drops the app's a11y connection over a Latin-1 file or file name.
+- Bug hunt 2 B2 (`fix/h2-radui`): GetRangeExtents walks the range once and `lineOf` is a binary search; `(0, -1)` on a big text no longer holds the adapter lock for minutes.
+- Bug hunt 2 B7 (`fix/h2-radui`): text-change events diff bytes and count characters only up to the change (no `[]rune` copies of the whole text per update).
+- Bug hunt 2 B3 (`fix/h2-radui`): apps/notes checks a picture's size with `image.DecodeConfig` (cap 50 MP) before decoding, and caches failures by mtime.
+- Bug hunt 2 B6 (`fix/h2-radui`): apps/notes `safeName` cuts a long title on a character boundary (no half-character file names).
+- Bug hunt 2 B8 (`fix/h2-radui`): paragraph cache keys (`paraKey`) are disjoint for plain and styled paragraphs, so a crafted line with NUL cannot take another line's layout.
+- Bug hunt 2 B9 (`fix/h2-radui`): Wayland `Decoder.Array` checks the length before rounding it up (no panic on 32-bit for a length near 1<<31).
+- Bug hunt 2 B10 (`fix/h2-radui`): TabBar `Insert`/`Remove` clear the pressed close button, so the release does not close the tab that slid under the pointer.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

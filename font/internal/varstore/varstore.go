@@ -401,6 +401,18 @@ func (in *Instance) Delta(outer, inner int) float32 {
 	return d
 }
 
+// Computed returns how many many-region rows in has computed and
+// remembered, for tests of the packages that use it (each costs at least
+// memoRegions+1 region steps). A nil *Instance has computed none.
+func (in *Instance) Computed() int {
+	if in == nil {
+		return 0
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.computed
+}
+
 // DeltaIndex is Delta for a 32-bit variation index, as Store.DeltaIndex.
 func (in *Instance) DeltaIndex(idx uint32) float32 {
 	if idx == 0xFFFFFFFF {

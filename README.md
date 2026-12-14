@@ -1068,8 +1068,7 @@ package stops and returns an error instead.
   FeatureVariations 1.1 lookup records are not read. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
   Traditional Arabic) is missing.
-- `font/color`: no `SVG ` table, no font variations (variable COLR paints
-  use the default instance). Bitmaps are PNG only: uncompressed EBDT-style
+- `font/color`: no `SVG ` table. Bitmaps are PNG only: uncompressed EBDT-style
   CBDT formats and `sbix` JPEG or TIFF are found but not painted, as in
   HarfBuzz.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and

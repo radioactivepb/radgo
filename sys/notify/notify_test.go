@@ -95,7 +95,7 @@ func next(t *testing.T, n *Notifier) Event {
 func TestFreedesktop(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)
-	n, err := New(Options{AppName: "Test", DesktopEntry: "org.example.Test"})
+	n, err := New(context.Background(), &Options{AppName: "Test", DesktopEntry: "org.example.Test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestPortal(t *testing.T) {
 	})
 	bus.RequestName(context.Background(), portalName, dbus.NameFlagDoNotQueue)
 
-	n, err := New(Options{AppName: "Test", Backend: Portal})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Portal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestPortal(t *testing.T) {
 
 func TestNoServer(t *testing.T) {
 	startBus(t)
-	if _, err := New(Options{AppName: "x"}); err != ErrUnavailable {
+	if _, err := New(context.Background(), &Options{AppName: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestEmptyReplies(t *testing.T) {
 	}
 	emptyCaps.Store(true)
 	try("New", func() error {
-		n, err := New(Options{AppName: "x", Backend: Freedesktop})
+		n, err := New(context.Background(), &Options{AppName: "x", Backend: Freedesktop})
 		if err == nil {
 			n.Close()
 		}
@@ -273,7 +273,7 @@ func TestEmptyReplies(t *testing.T) {
 func TestShortTimeout(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)
-	n, err := New(Options{AppName: "Test", Backend: Freedesktop})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestShortTimeout(t *testing.T) {
 func TestIconPathEscaped(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)
-	n, err := New(Options{AppName: "Test", Backend: Freedesktop})
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,9 @@ func TestCallTimeout(t *testing.T) {
 	// caller's deadline replaces it. (Whether the nanosecond bound itself
 	// wins is a race with the reply, so the hung server below checks
 	// the bound instead.)
-	n, err := New(Options{AppName: "Test", Backend: Freedesktop, CallTimeout: time.Nanosecond})
+	setup, cancelSetup := context.WithTimeout(context.Background(), testutil.Scale(10*time.Second))
+	defer cancelSetup()
+	n, err := New(setup, &Options{AppName: "Test", Backend: Freedesktop, CallTimeout: time.Nanosecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +362,7 @@ func TestCallTimeout(t *testing.T) {
 
 	// A server that never answers, with an ordinary CallTimeout.
 	hang.Store(true)
-	n2, err := New(Options{AppName: "Test", Backend: Freedesktop, CallTimeout: 50 * time.Millisecond})
+	n2, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop, CallTimeout: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,4 +409,97 @@ func TestBound(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestNilOptions checks that New(ctx, nil) means all defaults.
+func TestNilOptions(t *testing.T) {
+	startBus(t)
+	if _, err := New(context.Background(), nil); err != ErrUnavailable {
+		t.Errorf("no server: got %v", err)
+	}
+	newFakeServer(t)
+	n, err := New(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Close()
+}
+
+// TestNewCanceledContext checks that ctx bounds New's setup calls.
+func TestNewCanceledContext(t *testing.T) {
+	startBus(t)
+	newFakeServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if n, err := New(ctx, &Options{Backend: Freedesktop}); err == nil {
+		n.Close()
+		t.Error("New with a canceled context succeeded")
+	}
+}
+
+// TestNewStuckServer checks that New with a context that has no
+// deadline stops on a server that never answers, after CallTimeout, for
+// both backends, and that a stuck portal does not stop the freedesktop
+// fallback from being tried.
+func TestNewStuckServer(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	release := make(chan struct{})
+	var once sync.Once
+	unstick := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unstick) // runs before bus.Close
+	var hang atomic.Bool
+	hang.Store(true)
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Out: "as", Call: func(*dbus.Message, []any) ([]any, error) {
+			if hang.Load() {
+				<-release
+			}
+			return []any{[]string{"body"}}, nil
+		}},
+	}})
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+
+	// The test's own limit only keeps a regression from hanging the run.
+	limit := testutil.Scale(30 * time.Second)
+	run := func(o *Options) (*Notifier, error) {
+		type res struct {
+			n   *Notifier
+			err error
+		}
+		ch := make(chan res, 1)
+		go func() {
+			n, err := New(context.Background(), o)
+			ch <- res{n, err}
+		}()
+		select {
+		case r := <-ch:
+			return r.n, r.err
+		case <-time.After(limit):
+			t.Fatalf("New(Background, %+v) still blocked after %v", *o, limit)
+		}
+		return nil, nil
+	}
+	for _, b := range []Backend{Freedesktop, ""} {
+		n, err := run(&Options{AppName: "Test", Backend: b, CallTimeout: 50 * time.Millisecond})
+		if err == nil {
+			n.Close()
+			t.Fatalf("backend %q: New on a stuck server succeeded", b)
+		}
+	}
+
+	// A working server answers within the bound.
+	hang.Store(false)
+	unstick() // let the calls stuck above finish
+	n, err := run(&Options{AppName: "Test", Backend: Freedesktop, CallTimeout: testutil.Scale(10 * time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Close()
 }

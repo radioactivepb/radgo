@@ -2,13 +2,16 @@
 
 package tray
 
-import "image"
+import (
+	"context"
+	"image"
+)
 
 // Tray is unavailable on this system.
 type Tray struct{}
 
 // New returns ErrUnavailable.
-func New(Options) (*Tray, error) { return nil, ErrUnavailable }
+func New(context.Context, *Options) (*Tray, error) { return nil, ErrUnavailable }
 
 func (*Tray) Close() error                     { return nil }
 func (*Tray) Poll()                            {}

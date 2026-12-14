@@ -63,7 +63,7 @@ func TestSNI(t *testing.T) {
 	clicks := make(chan string, 8)
 	toggles := make(chan bool, 8)
 	activated := make(chan bool, 1)
-	tr, err := New(Options{
+	tr, err := New(context.Background(), &Options{
 		ID: "org.example.Test", Title: "Test", Icon: "mail-unread", Image: img, Tooltip: "tip",
 		OnActivate: func() { activated <- true },
 		Menu: []*MenuItem{
@@ -180,7 +180,7 @@ func TestSNI(t *testing.T) {
 func TestReregister(t *testing.T) {
 	startBus(t)
 	host, reg := startWatcher(t)
-	tr, err := New(Options{ID: "x", Icon: "y"})
+	tr, err := New(context.Background(), &Options{ID: "x", Icon: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestReregister(t *testing.T) {
 
 func TestNoWatcher(t *testing.T) {
 	startBus(t)
-	if _, err := New(Options{ID: "x"}); err != ErrUnavailable {
+	if _, err := New(context.Background(), &Options{ID: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
 	}
 }
@@ -230,5 +230,94 @@ func TestGroupPropertiesBounded(t *testing.T) {
 		if _, ok := f[1].(map[string]any)["icon-data"].([]byte); ok != (f[0] == int32(1)) {
 			t.Errorf("item %v: icon-data %v", f[0], ok)
 		}
+	}
+}
+
+// TestNilOptionsAndCopy checks that New(ctx, nil) means all defaults and
+// that New keeps its own copy of *o.
+func TestNilOptionsAndCopy(t *testing.T) {
+	startBus(t)
+	if _, err := New(context.Background(), nil); err != ErrUnavailable {
+		t.Errorf("no watcher: got %v", err)
+	}
+	_, reg := startWatcher(t)
+	tr, err := New(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.Close()
+	recv(t, reg)
+	o := &Options{ID: "x", Tooltip: "before"}
+	tr, err = New(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	o.Tooltip = "after"
+	if tr.o.Tooltip != "before" {
+		t.Errorf("tooltip %q: New did not copy *o", tr.o.Tooltip)
+	}
+}
+
+// TestNewCanceledContext checks that ctx bounds New's setup calls.
+func TestNewCanceledContext(t *testing.T) {
+	startBus(t)
+	startWatcher(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if tr, err := New(ctx, &Options{ID: "x"}); err == nil {
+		tr.Close()
+		t.Error("New with a canceled context succeeded")
+	}
+}
+
+// TestNewStuckWatcher checks that New with a context that has no
+// deadline stops on a watcher that accepts the registration but never
+// replies, and that a deadline on ctx replaces the default bound.
+func TestNewStuckWatcher(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) }) // runs before bus.Close
+	bus.Export(watcherPath, watcherIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"RegisterStatusNotifierItem": {In: "s", Call: func(*dbus.Message, []any) ([]any, error) {
+			<-release
+			return nil, nil
+		}},
+	}})
+	if _, err := bus.RequestName(context.Background(), watcherName, dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+
+	// A deadline on ctx replaces the default bound, so a short one ends
+	// New quickly.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if tr, err := New(ctx, &Options{ID: "x"}); err == nil {
+		tr.Close()
+		t.Fatal("New with a short deadline on a stuck watcher succeeded")
+	}
+
+	// No deadline: the default bound ends it. The limit only keeps a
+	// regression from hanging the run.
+	done := make(chan error, 1)
+	go func() {
+		tr, err := New(context.Background(), &Options{ID: "x"})
+		if err == nil {
+			tr.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("New on a stuck watcher succeeded")
+		}
+	case <-time.After(testutil.Scale(defaultSetupTimeout + 25*time.Second)):
+		t.Fatal("New(Background) still blocked on a stuck watcher")
 	}
 }

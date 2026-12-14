@@ -15,7 +15,7 @@ import (
 	"git.radon.win/radon/radlib-go/v2/sys/objc"
 )
 
-func open(o Options, emit func(Event)) (backend, Backend, error) {
+func open(_ context.Context, o Options, emit func(Event)) (backend, Backend, error) {
 	if o.Backend != "" && o.Backend != MacOS {
 		return nil, "", ErrUnavailable
 	}

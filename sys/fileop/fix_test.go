@@ -321,3 +321,65 @@ func TestMoveReplaceLinkThroughLinkedFolder(t *testing.T) {
 		})
 	}
 }
+
+// Re-review 3 N1: ".." in a link's own target is resolved by the file
+// system, not lexically. data/a/y -> ../q/../y with data/q -> data/b/sub
+// names data/b/y (a link), so moving it over data/b/y is refused. The
+// same with an absolute first target (data/a/y -> <d>/data/q/../m, with
+// data/b/m -> y): the ".." is then left in the path of the next hop.
+func TestMoveReplaceLinkDotDotThroughLinkedFolder(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, dst, want string
+		abs                  bool
+	}{
+		{"relative target", "data/a/y", "data/b/y", "U", false},
+		{"absolute target", "data/a/y", "data/b/y", "U", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			for _, dir := range []string{"data/a", "data/b/sub"} {
+				os.MkdirAll(filepath.Join(d, dir), 0o755)
+			}
+			write(t, filepath.Join(d, "data/U"), "U")
+			symlinkOrSkip(t, filepath.Join("..", "U"), filepath.Join(d, "data/b/y"))
+			symlinkOrSkip(t, "y", filepath.Join(d, "data/b/m"))
+			symlinkOrSkip(t, filepath.Join(d, "data/b/sub"), filepath.Join(d, "data/q"))
+			target := "../q/../y"
+			if tc.abs {
+				target = filepath.Join(d, "data/q") + string(filepath.Separator) + filepath.Join("..", "m")
+			}
+			symlinkOrSkip(t, filepath.FromSlash(target), filepath.Join(d, tc.src))
+			err := Move(bg, []string{filepath.Join(d, tc.src)}, filepath.Join(d, "data/b"), answer(Replace, false))
+			if !errors.Is(err, ErrLinkToReplaced) {
+				t.Fatalf("err=%v", err)
+			}
+			if read(t, filepath.Join(d, tc.dst)) != tc.want {
+				t.Fatalf("%s lost its target", tc.dst)
+			}
+			if _, err := os.Lstat(filepath.Join(d, tc.src)); err != nil {
+				t.Fatalf("source gone: %v", err)
+			}
+			noLeftovers(t, d)
+		})
+	}
+}
+
+// Re-review 3 N2: a link to something inside the folder it would replace
+// (a/x -> ../b/x/inner over folder b/x) is refused; the folder is kept.
+func TestMoveReplaceFolderByLinkIntoIt(t *testing.T) {
+	d := t.TempDir()
+	write(t, filepath.Join(d, "b/x/inner/precious"), "precious")
+	os.Mkdir(filepath.Join(d, "a"), 0o755)
+	symlinkOrSkip(t, filepath.Join("..", "b", "x", "inner"), filepath.Join(d, "a/x"))
+	err := Move(bg, []string{filepath.Join(d, "a/x")}, filepath.Join(d, "b"), answer(Replace, false))
+	if !errors.Is(err, ErrLinkToReplaced) {
+		t.Fatalf("err=%v", err)
+	}
+	if read(t, filepath.Join(d, "b/x/inner/precious")) != "precious" {
+		t.Fatal("folder lost")
+	}
+	if _, err := os.Lstat(filepath.Join(d, "a/x")); err != nil {
+		t.Fatalf("source gone: %v", err)
+	}
+	noLeftovers(t, d)
+}

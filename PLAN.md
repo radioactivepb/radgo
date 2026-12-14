@@ -36,8 +36,16 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   only up to the lines in view, catching up to them between frames. Not in scope: folding, minimap, LSP, multiple cursors
   (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
   highlighter keeps its own text/buffer copy fed by `TextChanged` (the text is held twice; share the editor's
-  snapshot later), a multi-megabyte single line is laid out and drawn whole, so every keystroke and caret move in it
-  costs time in proportion to the line (about 1 s for 2 MB; radui-go #114), the a11y node carries the whole text.
+  snapshot later), the a11y node carries the whole text.
+- CodeEditor long lines (#114, `fix/114-codeeditor-long-lines`): a line over 4 KB is laid out in content-defined
+  chunks (1-4 KB, gear rolling hash, cut only between two ASCII characters that are not both punctuation, else at a
+  grapheme boundary every 4 KB), cached by content, with their x positions kept on the row: caret x is a binary search
+  plus one chunk, hit testing likewise, and painting draws only the chunks in view (wavy marks too). Grapheme and word
+  moves, double-click words, columns for Up/Down and the IME surrounding text read only a few KB around the caret in a
+  long line. 2 MB line, Linux amd64 (cloud VM): keystroke plus frame 1.3 s to 15 ms, Left/Right plus frame 1 s to
+  5 ms, open plus first paint 2.1 s to 0.4 s (BenchmarkCodeEditorLongLine*). Left: each edit still reads the line
+  once (copy, tab expansion, chunk cuts, a few ms for 2 MB), and a styler's StyleLine gets the whole line; kerning
+  and right-to-left reordering do not cross chunk boundaries.
 - Superscript and subscript text (#29, `feat/29-superscript`): `text.Style.Position` (`text.Superscript`,
   `text.Subscript`) and `widget.Span.Position`. The span is shaped smaller and raised or lowered, with size and
   offset from the primary font's OS/2 superscript/subscript fields (each checked for plausibility) or synthesized

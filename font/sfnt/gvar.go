@@ -61,7 +61,7 @@ type gvarTable struct {
 	nGlyphs   int
 	long      bool
 	offsets   data
-	dataStart int
+	dataStart uint64 // uint64 so that offsets of 2^31 and up do not wrap on 386
 }
 
 func parseGvar(d data, nAxes int) *gvarTable {
@@ -74,7 +74,7 @@ func parseGvar(d data, nAxes int) *gvarTable {
 		nShared:   int(d.u16(6)),
 		nGlyphs:   int(d.u16(12)),
 		long:      d.u16(14)&1 != 0,
-		dataStart: int(d.u32(16)),
+		dataStart: uint64(d.u32(16)),
 	}
 	if t.nAxes != nAxes {
 		return nil // HarfBuzz ignores a gvar that disagrees with fvar
@@ -98,16 +98,22 @@ func (t *gvarTable) glyph(g int) data {
 	if g >= t.nGlyphs {
 		return nil
 	}
-	var start, end int
+	var start, end uint64
 	if t.long {
-		start, end = int(t.offsets.u32(4*g)), int(t.offsets.u32(4*g+4))
+		start, end = uint64(t.offsets.u32(4*g)), uint64(t.offsets.u32(4*g+4))
 	} else {
-		start, end = 2*int(t.offsets.u16(2*g)), 2*int(t.offsets.u16(2*g+2))
+		start, end = 2*uint64(t.offsets.u16(2*g)), 2*uint64(t.offsets.u16(2*g+2))
 	}
 	if end <= start {
 		return nil
 	}
-	return t.d.slice(t.dataStart+start, end-start)
+	// 64-bit arithmetic: on 386 an int would wrap for offsets of 2^31 and
+	// up and resolve to bytes inside the table.
+	first, n := t.dataStart+start, end-start
+	if first > uint64(len(t.d)) || n > uint64(len(t.d))-first {
+		return nil
+	}
+	return t.d.slice(int(first), int(n))
 }
 
 // tupleScalar is HarfBuzz's TupleVariationHeader::calculate_scalar. peak,

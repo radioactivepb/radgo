@@ -229,6 +229,8 @@ func Open(path string, mode int) (Library, error) {
 		return 0, errors.New("ffi: dlopen: path contains NUL")
 	}
 	p := CString(path)
+	runtime.LockOSThread() // dlerror is per thread
+	defer runtime.UnlockOSThread()
 	h, _, _ := syscall_syscall6(libc_dlopen_trampoline_addr, uintptr(unsafe.Pointer(&p[0])), uintptr(mode), 0, 0, 0, 0)
 	runtime.KeepAlive(p)
 	if h == 0 {
@@ -243,6 +245,8 @@ func (l Library) Sym(name string) (uintptr, error) {
 		return 0, errors.New("ffi: dlsym: name contains NUL")
 	}
 	p := CString(name)
+	runtime.LockOSThread() // dlerror is per thread
+	defer runtime.UnlockOSThread()
 	h, _, _ := syscall_syscall6(libc_dlsym_trampoline_addr, uintptr(l), uintptr(unsafe.Pointer(&p[0])), 0, 0, 0, 0)
 	runtime.KeepAlive(p)
 	if h == 0 {

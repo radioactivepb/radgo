@@ -24,6 +24,8 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
 ## v1.2.0
 
+- New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.
+- platform/wayland wl_touch (#30, PR #44 from RadTerm): `Seat.GetTouch` and `Touch` (down, up, motion, frame, cancel; v6 shape and orientation); `Touch.Release` drops events still on their way; a short event calls no handler. Wire-tested only; package window does not use touch yet.
 - Right-to-left mirroring, second slice (#27, branch feat/27-rtl-mirroring): menus (bar order, menus hang from the right, submenus open left, mirrored items and keys; a Layer's Side is mirrored through the new `window.PopupSide.Mirror`, `PopupBelowAlignRight`, `PopupAboveAlignRight`), TabBar, scroll bars on the left and ScrollView starting at the right, TextField/TextArea start and caret at the right, SplitView, Expander, Checkbox/Radio/Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar; pictures and icons are not flipped. `examples/widgets -dir rtl|locale` and View > Right to left show it. Left for later: List/Table/Tree, Slider, Calendar/DatePicker, toasts.
 - Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
   marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
@@ -56,6 +58,13 @@ Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
   unless its daemon runs as this user (SO_PEERCRED through radlib's new `dbus.Conn.PeerUID`, read on the bus
   connection before registering); IBus's check now runs on the D-Bus connection itself (no check-then-connect race),
   and a non-session tcp: IBus address is refused. Needs radlib-go v1.2.0 (go.mod pins radlib main f14f352 until then).
+- Wayland raw layer for outside bindings (#31, #32, #33; PR #41, `takeover/41-wayland-ext-proxy`): `Proxy.SendDestructor` (destructor request; later events to the object are dropped, id freed on delete_id; events carrying fds not supported yet), `Proxy.NewChild` (registers a child with its parent's version), `Encoder.NullString` (allow-null strings).
+- Wayland fd leak fix (#64, PR #66, `takeover/66-zombie-fds`): events still on their way to a destroyed object
+  have their file descriptors taken and closed (DataSource/PrimarySource send, Keyboard keymap), so the next
+  fd-carrying event gets its own fd and a pasting client sees end of file. No API change.
+- `a11y.RoleTerminal` (#36, PR #45, `takeover/45-role-terminal`): a terminal emulator's screen as one node with a
+  Text. AT-SPI terminal (60); macOS AXTextArea (no terminal role; unverified on a Mac); UIA Edit with Value
+  (read-only) and Text, like RoleTextArea. Appended after RoleToolBar, so existing Role values are unchanged.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

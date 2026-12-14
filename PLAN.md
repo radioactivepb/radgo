@@ -111,6 +111,9 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   (`Rasterize`, `RasterizeClip` into a caller's `*Mask`; 0 allocations warm). Clip-invariant: for paths within
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
   are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
+- bughunt F1 font/sfnt: gvar glyph offsets are computed in 64 bits, so offsets of 2^31 and up no longer wrap on 386 into bytes inside the table (same result as amd64). Branch fix/bughunt-lows.
+- bughunt F2 font/sfnt: `Metrics` at a variable instance adds the MVAR xhgt/cpht deltas whenever OS/2 is v2+ and long enough, even from a default of 0, as HarfBuzz does. Branch fix/bughunt-lows.
+- bughunt L6 sys/ffi: `Open` and `Sym` pin the OS thread around dlopen/dlsym and the dlerror read (linux and darwin). Branch fix/bughunt-lows.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

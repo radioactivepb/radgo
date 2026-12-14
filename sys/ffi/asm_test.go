@@ -11,7 +11,7 @@ import (
 )
 
 // TestAsmKeepsCalleeSaved assembles the C-callable functions for
-// darwin/arm64 and darwin/amd64, in a normal build and with -dynlink (as
+// darwin/arm64, darwin/amd64 and linux/arm64, in a normal build and with -dynlink (as
 // -buildmode=plugin builds them), and checks that they touch no register
 // the C caller expects back unchanged, except those they save on entry
 // and restore before returning.
@@ -61,6 +61,13 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 		{"trampoline_darwin_arm64.s", "arm64", arm64Saved, map[string][2]string{
 			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
 			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+		}, ""},
+		// linux/arm64 (radlib-go#120): x18 is not reserved on Linux, but
+		// the trampoline leaves it alone all the same.
+		{"trampoline_linux_arm64.s", "arm64", arm64Saved, map[string][2]string{
+			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+			"R21": {"MOVD\tR21, 32(RSP)", "MOVD\t32(RSP), R21"},
 		}, ""},
 		{"stub_darwin_amd64.s", "amd64", amd64Saved, map[string][2]string{
 			"BP":  {"PUSHQ\tBP", "POPQ\tBP"},
@@ -114,7 +121,11 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 				args = append(args, mode)
 			}
 			asm := exec.Command(gocmd, append(args, c.src)...)
-			asm.Env = append(os.Environ(), "GOOS=darwin", "GOARCH="+c.arch)
+			goos := "darwin"
+			if strings.Contains(c.src, "_linux_") {
+				goos = "linux"
+			}
+			asm.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+c.arch)
 			if out, err := asm.CombinedOutput(); err != nil {
 				t.Fatalf("assemble %s %s: %v\n%s", c.src, mode, err, out)
 			}

@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || 386)
+//go:build linux && (amd64 || arm64 || 386)
 
 package dynlink
 
@@ -9,5 +9,7 @@ package dynlink
 // the EGL/GLES 2 test on Mesa 25.2.8 llvmpipe, Ubuntu 24.04, glibc 2.39;
 // on linux/386, GOARCH=386 go test ./sys/ffi/... with go1.24.7, go1.25.0,
 // go1.26.12 and go1.27.5 on 2026-12-13: libc and libm only, as there is
-// no 32-bit Vulkan driver).
+// no 32-bit Vulkan driver; on linux/arm64 under qemu-aarch64,
+// GOARCH=arm64 go test ./sys/ffi/... with go1.24.7, go1.25.0, go1.26.12
+// and go1.27.5 on 2026-12-14: libc, libm and the register recorder).
 var Verified = []string{"go1.24", "go1.25", "go1.26", "go1.27"}

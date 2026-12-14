@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radui-go/widget/pdfexport"
 ```
 
-Package pdfexport prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. The widget is laid out at the page width and painted across as many pages as it needs, as vector graphics with real, searchable text \(package gfx/pdfcanvas over radlib\-go's doc/pdf writer\).
+Package pdfexport prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. The widget is laid out at the page width and painted across as many pages as it needs, as vector graphics with real, searchable text (package gfx/pdfcanvas over radlib\-go's doc/pdf writer).
 
-Pages break between lines and blocks, never through a line of text, leaving at least two lines of a paragraph on each page, and a heading at the bottom of a page moves to the next. Links in RichText \(and so in MarkdownView\) become clickable, the headings of a DocView become the PDF's bookmarks, and pages can be numbered.
+Pages break between lines and blocks, never through a line of text, leaving at least two lines of a paragraph on each page, and a heading at the bottom of a page moves to the next. Links in RichText (and so in MarkdownView) become clickable, the headings of a DocView become the PDF's bookmarks, and pages can be numbered.
 
 ### Quick start
 
@@ -29,7 +29,7 @@ Use it to print what an app already shows as widgets. For PDF drawing that is no
 
 ## Index
 
-- [func Write\(w io.Writer, content widget.Widget, opt \*Options\) error](<#Write>)
+- [func Write(w io.Writer, content widget.Widget, opt \*Options) error](<#Write>)
 - [type Options](<#Options>)
 
 
@@ -87,7 +87,7 @@ func main() {
 <a name="Options"></a>
 ## type Options
 
-Options configure Write. The zero value prints on A4 with 54 pt \(3/4 inch\) margins at 0.75 points per widget unit, so 14\-pixel text prints at 10.5 pt, as browsers print.
+Options configure Write. The zero value prints on A4 with 54 pt (3/4 inch) margins at 0.75 points per widget unit, so 14\-pixel text prints at 10.5 pt, as browsers print.
 
 ```go
 type Options struct {

@@ -8,15 +8,15 @@ import "git.radon.win/radon/radui-go/platform/wayland"
 
 Package wayland is a Wayland client that speaks the wire protocol directly over a Unix socket, using only the Go standard library.
 
-The package is split in two layers. The wire layer \(Conn, Encoder, Decoder, Proxy\) moves messages and file descriptors. The protocol layer \(Display, Registry, Compositor, Surface and friends\) gives typed requests and events for the core protocol and xdg\-shell, and for the extensions radui uses \(see the type list for which\).
+The package is split in two layers. The wire layer (Conn, Encoder, Decoder, Proxy) moves messages and file descriptors. The protocol layer (Display, Registry, Compositor, Surface and friends) gives typed requests and events for the core protocol and xdg\-shell, and for the extensions radui uses (see the type list for which).
 
 ### When to use it
 
-Apps should not import this package: package window opens windows, takes input and draws through it, and package widget builds on window. Use it when working on the Linux backend of window, or for a small Wayland tool of your own \(a clipboard helper, a compositor probe\) that needs only a few protocol objects. It is a client only, written by hand for the protocols radui needs; it is not a general binding generator and has no bindings for protocols that are not listed. It needs Unix sockets and file descriptor passing.
+Apps should not import this package: package window opens windows, takes input and draws through it, and package widget builds on window. Use it when working on the Linux backend of window, or for a small Wayland tool of your own (a clipboard helper, a compositor probe) that needs only a few protocol objects. It is a client only, written by hand for the protocols radui needs; it is not a general binding generator and has no bindings for protocols that are not listed. It needs Unix sockets and file descriptor passing.
 
 ### Quick start
 
-Connect, ask for the registry, wait for the compositor to announce its globals, and look one up \(Example has the same code\):
+Connect, ask for the registry, wait for the compositor to announce its globals, and look one up (Example has the same code):
 
 ```
 d, err := wayland.Dial() // $WAYLAND_DISPLAY in $XDG_RUNTIME_DIR
@@ -38,15 +38,15 @@ if g, ok := reg.Find("wl_compositor"); ok {
 
 ### Model
 
-Every protocol object is a struct that embeds a Proxy, which holds its id. A request is a method that writes one message to the socket; an event is a field of the form OnXxx, a func the application sets, which runs while Conn.Dispatch \(or DispatchTimeout or Roundtrip\) reads the socket. Handlers run on the goroutine that called Dispatch. Sizes and positions are in the units the Wayland protocol gives for each request \(surface\-local units, or buffer pixels where the request says so\), and Fixed is 24.8 fixed point \(FixedFrom, Fixed.Float\).
+Every protocol object is a struct that embeds a Proxy, which holds its id. A request is a method that writes one message to the socket; an event is a field of the form OnXxx, a func the application sets, which runs while Conn.Dispatch (or DispatchTimeout or Roundtrip) reads the socket. Handlers run on the goroutine that called Dispatch. Sizes and positions are in the units the Wayland protocol gives for each request (surface\-local units, or buffer pixels where the request says so), and Fixed is 24.8 fixed point (FixedFrom, Fixed.Float).
 
 ### Other protocols
 
-A protocol this package has no bindings for can be bound with the wire layer: a struct that embeds Proxy and has a Dispatch method, bound with Registry.Bind. Requests are Proxy.Send with the protocol's opcode and an Encoder for the arguments \(Encoder.NullString for a null string\); events are decoded with the Decoder passed to Dispatch. Register an object a request creates with Proxy.NewChild, so it gets its parent's version, and send a destructor request with Proxy.SendDestructor, so events that cross it on the wire are dropped. ExampleProxy\_SendDestructor shows a whole binding.
+A protocol this package has no bindings for can be bound with the wire layer: a struct that embeds Proxy and has a Dispatch method, bound with Registry.Bind. Requests are Proxy.Send with the protocol's opcode and an Encoder for the arguments (Encoder.NullString for a null string); events are decoded with the Decoder passed to Dispatch. Register an object a request creates with Proxy.NewChild, so it gets its parent's version, and send a destructor request with Proxy.SendDestructor, so events that cross it on the wire are dropped. ExampleProxy\_SendDestructor shows a whole binding.
 
 ### Errors and concurrency
 
-A request returns an error only when it could not be written \(a closed or broken socket, or a message over 64 KiB\); the compositor's complaints about a request arrive later, from Dispatch, as a \*ProtocolError, which is fatal. After Dispatch fails once, every later Dispatch returns the same error. Methods that create an object \(such as Compositor.CreateSurface\) return the new object registered on the connection; destructor requests \(Destroy, Release\) stop events for the object from reaching its handlers and free the id once the compositor confirms it.
+A request returns an error only when it could not be written (a closed or broken socket, or a message over 64 KiB); the compositor's complaints about a request arrive later, from Dispatch, as a \*ProtocolError, which is fatal. After Dispatch fails once, every later Dispatch returns the same error. Methods that create an object (such as Compositor.CreateSurface) return the new object registered on the connection; destructor requests (Destroy, Release) stop events for the object from reaching its handlers and free the id once the compositor confirms it.
 
 A Conn is not safe for concurrent use. Create objects, send requests and dispatch on one goroutine. Only Conn.Wake, which makes a waiting DispatchTimeout return, and Proxy.Send may be called from other goroutines. Objects belong to the Conn that made them; closing the Conn invalidates all of them.
 
@@ -94,247 +94,247 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func ReadKeymap\(fd int, size uint32\) \(string, error\)](<#ReadKeymap>)
+- [func ReadKeymap(fd int, size uint32) (string, error)](<#ReadKeymap>)
 - [type Buffer](<#Buffer>)
-  - [func \(b \*Buffer\) Destroy\(\) error](<#Buffer.Destroy>)
-  - [func \(b \*Buffer\) Dispatch\(op uint16, m \*Decoder\) error](<#Buffer.Dispatch>)
+  - [func (b \*Buffer) Destroy() error](<#Buffer.Destroy>)
+  - [func (b \*Buffer) Dispatch(op uint16, m \*Decoder) error](<#Buffer.Dispatch>)
 - [type Callback](<#Callback>)
-  - [func \(c \*Callback\) Dispatch\(op uint16, m \*Decoder\) error](<#Callback.Dispatch>)
+  - [func (c \*Callback) Dispatch(op uint16, m \*Decoder) error](<#Callback.Dispatch>)
 - [type Compositor](<#Compositor>)
-  - [func \(c \*Compositor\) CreateRegion\(\) \(\*Region, error\)](<#Compositor.CreateRegion>)
-  - [func \(c \*Compositor\) CreateSurface\(\) \(\*Surface, error\)](<#Compositor.CreateSurface>)
-  - [func \(c \*Compositor\) Dispatch\(uint16, \*Decoder\) error](<#Compositor.Dispatch>)
+  - [func (c \*Compositor) CreateRegion() (\*Region, error)](<#Compositor.CreateRegion>)
+  - [func (c \*Compositor) CreateSurface() (\*Surface, error)](<#Compositor.CreateSurface>)
+  - [func (c \*Compositor) Dispatch(uint16, \*Decoder) error](<#Compositor.Dispatch>)
 - [type Conn](<#Conn>)
-  - [func \(c \*Conn\) Close\(\) error](<#Conn.Close>)
-  - [func \(c \*Conn\) Dispatch\(\) error](<#Conn.Dispatch>)
-  - [func \(c \*Conn\) DispatchTimeout\(timeout time.Duration\) \(bool, error\)](<#Conn.DispatchTimeout>)
-  - [func \(c \*Conn\) Lookup\(id uint32\) Object](<#Conn.Lookup>)
-  - [func \(c \*Conn\) Register\(p \*Proxy, obj Object\)](<#Conn.Register>)
-  - [func \(c \*Conn\) Roundtrip\(\) error](<#Conn.Roundtrip>)
-  - [func \(c \*Conn\) Wake\(\)](<#Conn.Wake>)
+  - [func (c \*Conn) Close() error](<#Conn.Close>)
+  - [func (c \*Conn) Dispatch() error](<#Conn.Dispatch>)
+  - [func (c \*Conn) DispatchTimeout(timeout time.Duration) (bool, error)](<#Conn.DispatchTimeout>)
+  - [func (c \*Conn) Lookup(id uint32) Object](<#Conn.Lookup>)
+  - [func (c \*Conn) Register(p \*Proxy, obj Object)](<#Conn.Register>)
+  - [func (c \*Conn) Roundtrip() error](<#Conn.Roundtrip>)
+  - [func (c \*Conn) Wake()](<#Conn.Wake>)
 - [type CursorShapeDevice](<#CursorShapeDevice>)
-  - [func \(c \*CursorShapeDevice\) Destroy\(\) error](<#CursorShapeDevice.Destroy>)
-  - [func \(\*CursorShapeDevice\) Dispatch\(uint16, \*Decoder\) error](<#CursorShapeDevice.Dispatch>)
-  - [func \(c \*CursorShapeDevice\) SetShape\(serial, shape uint32\) error](<#CursorShapeDevice.SetShape>)
+  - [func (c \*CursorShapeDevice) Destroy() error](<#CursorShapeDevice.Destroy>)
+  - [func (\*CursorShapeDevice) Dispatch(uint16, \*Decoder) error](<#CursorShapeDevice.Dispatch>)
+  - [func (c \*CursorShapeDevice) SetShape(serial, shape uint32) error](<#CursorShapeDevice.SetShape>)
 - [type CursorShapeManager](<#CursorShapeManager>)
-  - [func \(c \*CursorShapeManager\) Destroy\(\) error](<#CursorShapeManager.Destroy>)
-  - [func \(\*CursorShapeManager\) Dispatch\(uint16, \*Decoder\) error](<#CursorShapeManager.Dispatch>)
-  - [func \(c \*CursorShapeManager\) GetPointer\(p \*Pointer\) \(\*CursorShapeDevice, error\)](<#CursorShapeManager.GetPointer>)
+  - [func (c \*CursorShapeManager) Destroy() error](<#CursorShapeManager.Destroy>)
+  - [func (\*CursorShapeManager) Dispatch(uint16, \*Decoder) error](<#CursorShapeManager.Dispatch>)
+  - [func (c \*CursorShapeManager) GetPointer(p \*Pointer) (\*CursorShapeDevice, error)](<#CursorShapeManager.GetPointer>)
 - [type DataDevice](<#DataDevice>)
-  - [func \(d \*DataDevice\) Dispatch\(op uint16, m \*Decoder\) error](<#DataDevice.Dispatch>)
-  - [func \(d \*DataDevice\) Release\(\) error](<#DataDevice.Release>)
-  - [func \(d \*DataDevice\) SetSelection\(source \*DataSource, serial uint32\) error](<#DataDevice.SetSelection>)
-  - [func \(d \*DataDevice\) StartDrag\(source \*DataSource, origin, icon \*Surface, serial uint32\) error](<#DataDevice.StartDrag>)
+  - [func (d \*DataDevice) Dispatch(op uint16, m \*Decoder) error](<#DataDevice.Dispatch>)
+  - [func (d \*DataDevice) Release() error](<#DataDevice.Release>)
+  - [func (d \*DataDevice) SetSelection(source \*DataSource, serial uint32) error](<#DataDevice.SetSelection>)
+  - [func (d \*DataDevice) StartDrag(source \*DataSource, origin, icon \*Surface, serial uint32) error](<#DataDevice.StartDrag>)
 - [type DataDeviceManager](<#DataDeviceManager>)
-  - [func \(m \*DataDeviceManager\) CreateDataSource\(\) \(\*DataSource, error\)](<#DataDeviceManager.CreateDataSource>)
-  - [func \(\*DataDeviceManager\) Dispatch\(uint16, \*Decoder\) error](<#DataDeviceManager.Dispatch>)
-  - [func \(m \*DataDeviceManager\) GetDataDevice\(seat \*Seat\) \(\*DataDevice, error\)](<#DataDeviceManager.GetDataDevice>)
+  - [func (m \*DataDeviceManager) CreateDataSource() (\*DataSource, error)](<#DataDeviceManager.CreateDataSource>)
+  - [func (\*DataDeviceManager) Dispatch(uint16, \*Decoder) error](<#DataDeviceManager.Dispatch>)
+  - [func (m \*DataDeviceManager) GetDataDevice(seat \*Seat) (\*DataDevice, error)](<#DataDeviceManager.GetDataDevice>)
 - [type DataOffer](<#DataOffer>)
-  - [func \(o \*DataOffer\) Accept\(serial uint32, mime string\) error](<#DataOffer.Accept>)
-  - [func \(o \*DataOffer\) Destroy\(\) error](<#DataOffer.Destroy>)
-  - [func \(o \*DataOffer\) Dispatch\(op uint16, m \*Decoder\) error](<#DataOffer.Dispatch>)
-  - [func \(o \*DataOffer\) Finish\(\) error](<#DataOffer.Finish>)
-  - [func \(o \*DataOffer\) Has\(mime string\) bool](<#DataOffer.Has>)
-  - [func \(o \*DataOffer\) Receive\(mime string, fd int\) error](<#DataOffer.Receive>)
-  - [func \(o \*DataOffer\) SetActions\(actions, preferred uint32\) error](<#DataOffer.SetActions>)
+  - [func (o \*DataOffer) Accept(serial uint32, mime string) error](<#DataOffer.Accept>)
+  - [func (o \*DataOffer) Destroy() error](<#DataOffer.Destroy>)
+  - [func (o \*DataOffer) Dispatch(op uint16, m \*Decoder) error](<#DataOffer.Dispatch>)
+  - [func (o \*DataOffer) Finish() error](<#DataOffer.Finish>)
+  - [func (o \*DataOffer) Has(mime string) bool](<#DataOffer.Has>)
+  - [func (o \*DataOffer) Receive(mime string, fd int) error](<#DataOffer.Receive>)
+  - [func (o \*DataOffer) SetActions(actions, preferred uint32) error](<#DataOffer.SetActions>)
 - [type DataSource](<#DataSource>)
-  - [func \(s \*DataSource\) Destroy\(\) error](<#DataSource.Destroy>)
-  - [func \(s \*DataSource\) Dispatch\(op uint16, m \*Decoder\) error](<#DataSource.Dispatch>)
-  - [func \(s \*DataSource\) Offer\(mime string\) error](<#DataSource.Offer>)
-  - [func \(s \*DataSource\) SetActions\(actions uint32\) error](<#DataSource.SetActions>)
+  - [func (s \*DataSource) Destroy() error](<#DataSource.Destroy>)
+  - [func (s \*DataSource) Dispatch(op uint16, m \*Decoder) error](<#DataSource.Dispatch>)
+  - [func (s \*DataSource) Offer(mime string) error](<#DataSource.Offer>)
+  - [func (s \*DataSource) SetActions(actions uint32) error](<#DataSource.SetActions>)
 - [type Decoder](<#Decoder>)
-  - [func \(d \*Decoder\) Array\(\) \[\]byte](<#Decoder.Array>)
-  - [func \(d \*Decoder\) FD\(\) int](<#Decoder.FD>)
-  - [func \(d \*Decoder\) Fixed\(\) Fixed](<#Decoder.Fixed>)
-  - [func \(d \*Decoder\) Int\(\) int32](<#Decoder.Int>)
-  - [func \(d \*Decoder\) String\(\) string](<#Decoder.String>)
-  - [func \(d \*Decoder\) Uint\(\) uint32](<#Decoder.Uint>)
+  - [func (d \*Decoder) Array() []byte](<#Decoder.Array>)
+  - [func (d \*Decoder) FD() int](<#Decoder.FD>)
+  - [func (d \*Decoder) Fixed() Fixed](<#Decoder.Fixed>)
+  - [func (d \*Decoder) Int() int32](<#Decoder.Int>)
+  - [func (d \*Decoder) String() string](<#Decoder.String>)
+  - [func (d \*Decoder) Uint() uint32](<#Decoder.Uint>)
 - [type DecorationManager](<#DecorationManager>)
-  - [func \(d \*DecorationManager\) Destroy\(\) error](<#DecorationManager.Destroy>)
-  - [func \(\*DecorationManager\) Dispatch\(uint16, \*Decoder\) error](<#DecorationManager.Dispatch>)
-  - [func \(d \*DecorationManager\) GetToplevelDecoration\(t \*Toplevel\) \(\*ToplevelDecoration, error\)](<#DecorationManager.GetToplevelDecoration>)
+  - [func (d \*DecorationManager) Destroy() error](<#DecorationManager.Destroy>)
+  - [func (\*DecorationManager) Dispatch(uint16, \*Decoder) error](<#DecorationManager.Dispatch>)
+  - [func (d \*DecorationManager) GetToplevelDecoration(t \*Toplevel) (\*ToplevelDecoration, error)](<#DecorationManager.GetToplevelDecoration>)
 - [type Display](<#Display>)
-  - [func Dial\(\) \(\*Display, error\)](<#Dial>)
-  - [func NewConn\(uc \*net.UnixConn\) \*Display](<#NewConn>)
-  - [func \(d \*Display\) Dispatch\(op uint16, m \*Decoder\) error](<#Display.Dispatch>)
-  - [func \(d \*Display\) GetRegistry\(\) \(\*Registry, error\)](<#Display.GetRegistry>)
-  - [func \(d \*Display\) Sync\(\) \(\*Callback, error\)](<#Display.Sync>)
+  - [func Dial() (\*Display, error)](<#Dial>)
+  - [func NewConn(uc \*net.UnixConn) \*Display](<#NewConn>)
+  - [func (d \*Display) Dispatch(op uint16, m \*Decoder) error](<#Display.Dispatch>)
+  - [func (d \*Display) GetRegistry() (\*Registry, error)](<#Display.GetRegistry>)
+  - [func (d \*Display) Sync() (\*Callback, error)](<#Display.Sync>)
 - [type Encoder](<#Encoder>)
-  - [func \(e \*Encoder\) Array\(b \[\]byte\)](<#Encoder.Array>)
-  - [func \(e \*Encoder\) FD\(fd int\)](<#Encoder.FD>)
-  - [func \(e \*Encoder\) Fixed\(v Fixed\)](<#Encoder.Fixed>)
-  - [func \(e \*Encoder\) Int\(v int32\)](<#Encoder.Int>)
-  - [func \(e \*Encoder\) NullString\(\)](<#Encoder.NullString>)
-  - [func \(e \*Encoder\) Object\(o Object\)](<#Encoder.Object>)
-  - [func \(e \*Encoder\) String\(s string\)](<#Encoder.String>)
-  - [func \(e \*Encoder\) Uint\(v uint32\)](<#Encoder.Uint>)
+  - [func (e \*Encoder) Array(b []byte)](<#Encoder.Array>)
+  - [func (e \*Encoder) FD(fd int)](<#Encoder.FD>)
+  - [func (e \*Encoder) Fixed(v Fixed)](<#Encoder.Fixed>)
+  - [func (e \*Encoder) Int(v int32)](<#Encoder.Int>)
+  - [func (e \*Encoder) NullString()](<#Encoder.NullString>)
+  - [func (e \*Encoder) Object(o Object)](<#Encoder.Object>)
+  - [func (e \*Encoder) String(s string)](<#Encoder.String>)
+  - [func (e \*Encoder) Uint(v uint32)](<#Encoder.Uint>)
 - [type Exported](<#Exported>)
-  - [func \(x \*Exported\) Destroy\(\) error](<#Exported.Destroy>)
-  - [func \(x \*Exported\) Dispatch\(op uint16, m \*Decoder\) error](<#Exported.Dispatch>)
+  - [func (x \*Exported) Destroy() error](<#Exported.Destroy>)
+  - [func (x \*Exported) Dispatch(op uint16, m \*Decoder) error](<#Exported.Dispatch>)
 - [type Exporter](<#Exporter>)
-  - [func \(x \*Exporter\) Destroy\(\) error](<#Exporter.Destroy>)
-  - [func \(\*Exporter\) Dispatch\(uint16, \*Decoder\) error](<#Exporter.Dispatch>)
-  - [func \(x \*Exporter\) ExportToplevel\(s \*Surface\) \(\*Exported, error\)](<#Exporter.ExportToplevel>)
+  - [func (x \*Exporter) Destroy() error](<#Exporter.Destroy>)
+  - [func (\*Exporter) Dispatch(uint16, \*Decoder) error](<#Exporter.Dispatch>)
+  - [func (x \*Exporter) ExportToplevel(s \*Surface) (\*Exported, error)](<#Exporter.ExportToplevel>)
 - [type Fixed](<#Fixed>)
-  - [func FixedFrom\(v float64\) Fixed](<#FixedFrom>)
-  - [func \(f Fixed\) Float\(\) float64](<#Fixed.Float>)
+  - [func FixedFrom(v float64) Fixed](<#FixedFrom>)
+  - [func (f Fixed) Float() float64](<#Fixed.Float>)
 - [type FractionalScale](<#FractionalScale>)
-  - [func \(f \*FractionalScale\) Destroy\(\) error](<#FractionalScale.Destroy>)
-  - [func \(f \*FractionalScale\) Dispatch\(op uint16, m \*Decoder\) error](<#FractionalScale.Dispatch>)
+  - [func (f \*FractionalScale) Destroy() error](<#FractionalScale.Destroy>)
+  - [func (f \*FractionalScale) Dispatch(op uint16, m \*Decoder) error](<#FractionalScale.Dispatch>)
 - [type FractionalScaleManager](<#FractionalScaleManager>)
-  - [func \(f \*FractionalScaleManager\) Destroy\(\) error](<#FractionalScaleManager.Destroy>)
-  - [func \(\*FractionalScaleManager\) Dispatch\(uint16, \*Decoder\) error](<#FractionalScaleManager.Dispatch>)
-  - [func \(f \*FractionalScaleManager\) GetFractionalScale\(s \*Surface\) \(\*FractionalScale, error\)](<#FractionalScaleManager.GetFractionalScale>)
+  - [func (f \*FractionalScaleManager) Destroy() error](<#FractionalScaleManager.Destroy>)
+  - [func (\*FractionalScaleManager) Dispatch(uint16, \*Decoder) error](<#FractionalScaleManager.Dispatch>)
+  - [func (f \*FractionalScaleManager) GetFractionalScale(s \*Surface) (\*FractionalScale, error)](<#FractionalScaleManager.GetFractionalScale>)
 - [type Global](<#Global>)
 - [type Keyboard](<#Keyboard>)
-  - [func \(k \*Keyboard\) Dispatch\(op uint16, m \*Decoder\) error](<#Keyboard.Dispatch>)
-  - [func \(k \*Keyboard\) Release\(\) error](<#Keyboard.Release>)
+  - [func (k \*Keyboard) Dispatch(op uint16, m \*Decoder) error](<#Keyboard.Dispatch>)
+  - [func (k \*Keyboard) Release() error](<#Keyboard.Release>)
 - [type Object](<#Object>)
 - [type Output](<#Output>)
-  - [func \(o \*Output\) Dispatch\(op uint16, m \*Decoder\) error](<#Output.Dispatch>)
-  - [func \(o \*Output\) Release\(\) error](<#Output.Release>)
+  - [func (o \*Output) Dispatch(op uint16, m \*Decoder) error](<#Output.Dispatch>)
+  - [func (o \*Output) Release() error](<#Output.Release>)
 - [type OutputInfo](<#OutputInfo>)
 - [type Pointer](<#Pointer>)
-  - [func \(p \*Pointer\) Dispatch\(op uint16, m \*Decoder\) error](<#Pointer.Dispatch>)
-  - [func \(p \*Pointer\) Release\(\) error](<#Pointer.Release>)
-  - [func \(p \*Pointer\) SetCursor\(serial uint32, s \*Surface, hotX, hotY int32\) error](<#Pointer.SetCursor>)
-  - [func \(p \*Pointer\) SetCursorImage\(serial uint32, s \*Surface, img \*ShmImage, scale int32, hot image.Point\) error](<#Pointer.SetCursorImage>)
+  - [func (p \*Pointer) Dispatch(op uint16, m \*Decoder) error](<#Pointer.Dispatch>)
+  - [func (p \*Pointer) Release() error](<#Pointer.Release>)
+  - [func (p \*Pointer) SetCursor(serial uint32, s \*Surface, hotX, hotY int32) error](<#Pointer.SetCursor>)
+  - [func (p \*Pointer) SetCursorImage(serial uint32, s \*Surface, img \*ShmImage, scale int32, hot image.Point) error](<#Pointer.SetCursorImage>)
 - [type Popup](<#Popup>)
-  - [func \(p \*Popup\) Destroy\(\) error](<#Popup.Destroy>)
-  - [func \(p \*Popup\) Dispatch\(op uint16, m \*Decoder\) error](<#Popup.Dispatch>)
-  - [func \(p \*Popup\) Grab\(seat \*Seat, serial uint32\) error](<#Popup.Grab>)
-  - [func \(p \*Popup\) Reposition\(pos \*Positioner, token uint32\) error](<#Popup.Reposition>)
+  - [func (p \*Popup) Destroy() error](<#Popup.Destroy>)
+  - [func (p \*Popup) Dispatch(op uint16, m \*Decoder) error](<#Popup.Dispatch>)
+  - [func (p \*Popup) Grab(seat \*Seat, serial uint32) error](<#Popup.Grab>)
+  - [func (p \*Popup) Reposition(pos \*Positioner, token uint32) error](<#Popup.Reposition>)
 - [type Positioner](<#Positioner>)
-  - [func \(p \*Positioner\) Destroy\(\) error](<#Positioner.Destroy>)
-  - [func \(p \*Positioner\) Dispatch\(uint16, \*Decoder\) error](<#Positioner.Dispatch>)
-  - [func \(p \*Positioner\) SetAnchor\(a uint32\) error](<#Positioner.SetAnchor>)
-  - [func \(p \*Positioner\) SetAnchorRect\(x, y, w, h int32\) error](<#Positioner.SetAnchorRect>)
-  - [func \(p \*Positioner\) SetConstraintAdjustment\(flags uint32\) error](<#Positioner.SetConstraintAdjustment>)
-  - [func \(p \*Positioner\) SetGravity\(g uint32\) error](<#Positioner.SetGravity>)
-  - [func \(p \*Positioner\) SetOffset\(x, y int32\) error](<#Positioner.SetOffset>)
-  - [func \(p \*Positioner\) SetReactive\(\) error](<#Positioner.SetReactive>)
-  - [func \(p \*Positioner\) SetSize\(w, h int32\) error](<#Positioner.SetSize>)
+  - [func (p \*Positioner) Destroy() error](<#Positioner.Destroy>)
+  - [func (p \*Positioner) Dispatch(uint16, \*Decoder) error](<#Positioner.Dispatch>)
+  - [func (p \*Positioner) SetAnchor(a uint32) error](<#Positioner.SetAnchor>)
+  - [func (p \*Positioner) SetAnchorRect(x, y, w, h int32) error](<#Positioner.SetAnchorRect>)
+  - [func (p \*Positioner) SetConstraintAdjustment(flags uint32) error](<#Positioner.SetConstraintAdjustment>)
+  - [func (p \*Positioner) SetGravity(g uint32) error](<#Positioner.SetGravity>)
+  - [func (p \*Positioner) SetOffset(x, y int32) error](<#Positioner.SetOffset>)
+  - [func (p \*Positioner) SetReactive() error](<#Positioner.SetReactive>)
+  - [func (p \*Positioner) SetSize(w, h int32) error](<#Positioner.SetSize>)
 - [type PrimaryDevice](<#PrimaryDevice>)
-  - [func \(d \*PrimaryDevice\) Destroy\(\) error](<#PrimaryDevice.Destroy>)
-  - [func \(d \*PrimaryDevice\) Dispatch\(op uint16, m \*Decoder\) error](<#PrimaryDevice.Dispatch>)
-  - [func \(d \*PrimaryDevice\) SetSelection\(source \*PrimarySource, serial uint32\) error](<#PrimaryDevice.SetSelection>)
+  - [func (d \*PrimaryDevice) Destroy() error](<#PrimaryDevice.Destroy>)
+  - [func (d \*PrimaryDevice) Dispatch(op uint16, m \*Decoder) error](<#PrimaryDevice.Dispatch>)
+  - [func (d \*PrimaryDevice) SetSelection(source \*PrimarySource, serial uint32) error](<#PrimaryDevice.SetSelection>)
 - [type PrimaryOffer](<#PrimaryOffer>)
-  - [func \(o \*PrimaryOffer\) Destroy\(\) error](<#PrimaryOffer.Destroy>)
-  - [func \(o \*PrimaryOffer\) Dispatch\(op uint16, m \*Decoder\) error](<#PrimaryOffer.Dispatch>)
-  - [func \(o \*PrimaryOffer\) Receive\(mime string, fd int\) error](<#PrimaryOffer.Receive>)
+  - [func (o \*PrimaryOffer) Destroy() error](<#PrimaryOffer.Destroy>)
+  - [func (o \*PrimaryOffer) Dispatch(op uint16, m \*Decoder) error](<#PrimaryOffer.Dispatch>)
+  - [func (o \*PrimaryOffer) Receive(mime string, fd int) error](<#PrimaryOffer.Receive>)
 - [type PrimarySelectionManager](<#PrimarySelectionManager>)
-  - [func \(m \*PrimarySelectionManager\) CreateSource\(\) \(\*PrimarySource, error\)](<#PrimarySelectionManager.CreateSource>)
-  - [func \(\*PrimarySelectionManager\) Dispatch\(uint16, \*Decoder\) error](<#PrimarySelectionManager.Dispatch>)
-  - [func \(m \*PrimarySelectionManager\) GetDevice\(seat \*Seat\) \(\*PrimaryDevice, error\)](<#PrimarySelectionManager.GetDevice>)
+  - [func (m \*PrimarySelectionManager) CreateSource() (\*PrimarySource, error)](<#PrimarySelectionManager.CreateSource>)
+  - [func (\*PrimarySelectionManager) Dispatch(uint16, \*Decoder) error](<#PrimarySelectionManager.Dispatch>)
+  - [func (m \*PrimarySelectionManager) GetDevice(seat \*Seat) (\*PrimaryDevice, error)](<#PrimarySelectionManager.GetDevice>)
 - [type PrimarySource](<#PrimarySource>)
-  - [func \(s \*PrimarySource\) Destroy\(\) error](<#PrimarySource.Destroy>)
-  - [func \(s \*PrimarySource\) Dispatch\(op uint16, m \*Decoder\) error](<#PrimarySource.Dispatch>)
-  - [func \(s \*PrimarySource\) Offer\(mime string\) error](<#PrimarySource.Offer>)
+  - [func (s \*PrimarySource) Destroy() error](<#PrimarySource.Destroy>)
+  - [func (s \*PrimarySource) Dispatch(op uint16, m \*Decoder) error](<#PrimarySource.Dispatch>)
+  - [func (s \*PrimarySource) Offer(mime string) error](<#PrimarySource.Offer>)
 - [type ProtocolError](<#ProtocolError>)
-  - [func \(e \*ProtocolError\) Error\(\) string](<#ProtocolError.Error>)
+  - [func (e \*ProtocolError) Error() string](<#ProtocolError.Error>)
 - [type Proxy](<#Proxy>)
-  - [func \(p \*Proxy\) Conn\(\) \*Conn](<#Proxy.Conn>)
-  - [func \(p \*Proxy\) ID\(\) uint32](<#Proxy.ID>)
-  - [func \(p \*Proxy\) NewChild\(c \*Proxy, obj Object\)](<#Proxy.NewChild>)
-  - [func \(p \*Proxy\) Send\(opcode uint16, build func\(e \*Encoder\)\) error](<#Proxy.Send>)
-  - [func \(p \*Proxy\) SendDestructor\(opcode uint16, build func\(e \*Encoder\)\) error](<#Proxy.SendDestructor>)
-  - [func \(p \*Proxy\) Version\(\) uint32](<#Proxy.Version>)
+  - [func (p \*Proxy) Conn() \*Conn](<#Proxy.Conn>)
+  - [func (p \*Proxy) ID() uint32](<#Proxy.ID>)
+  - [func (p \*Proxy) NewChild(c \*Proxy, obj Object)](<#Proxy.NewChild>)
+  - [func (p \*Proxy) Send(opcode uint16, build func(e \*Encoder)) error](<#Proxy.Send>)
+  - [func (p \*Proxy) SendDestructor(opcode uint16, build func(e \*Encoder)) error](<#Proxy.SendDestructor>)
+  - [func (p \*Proxy) Version() uint32](<#Proxy.Version>)
 - [type Region](<#Region>)
-  - [func \(r \*Region\) Add\(x, y, w, h int32\) error](<#Region.Add>)
-  - [func \(r \*Region\) Destroy\(\) error](<#Region.Destroy>)
-  - [func \(r \*Region\) Dispatch\(uint16, \*Decoder\) error](<#Region.Dispatch>)
-  - [func \(r \*Region\) Subtract\(x, y, w, h int32\) error](<#Region.Subtract>)
+  - [func (r \*Region) Add(x, y, w, h int32) error](<#Region.Add>)
+  - [func (r \*Region) Destroy() error](<#Region.Destroy>)
+  - [func (r \*Region) Dispatch(uint16, \*Decoder) error](<#Region.Dispatch>)
+  - [func (r \*Region) Subtract(x, y, w, h int32) error](<#Region.Subtract>)
 - [type Registry](<#Registry>)
-  - [func \(r \*Registry\) Bind\(g Global, v uint32, p \*Proxy, obj Object\) error](<#Registry.Bind>)
-  - [func \(r \*Registry\) Dispatch\(op uint16, m \*Decoder\) error](<#Registry.Dispatch>)
-  - [func \(r \*Registry\) Find\(iface string\) \(Global, bool\)](<#Registry.Find>)
+  - [func (r \*Registry) Bind(g Global, v uint32, p \*Proxy, obj Object) error](<#Registry.Bind>)
+  - [func (r \*Registry) Dispatch(op uint16, m \*Decoder) error](<#Registry.Dispatch>)
+  - [func (r \*Registry) Find(iface string) (Global, bool)](<#Registry.Find>)
 - [type Seat](<#Seat>)
-  - [func \(s \*Seat\) Dispatch\(op uint16, m \*Decoder\) error](<#Seat.Dispatch>)
-  - [func \(s \*Seat\) GetKeyboard\(\) \(\*Keyboard, error\)](<#Seat.GetKeyboard>)
-  - [func \(s \*Seat\) GetPointer\(\) \(\*Pointer, error\)](<#Seat.GetPointer>)
-  - [func \(s \*Seat\) GetTouch\(\) \(\*Touch, error\)](<#Seat.GetTouch>)
-  - [func \(s \*Seat\) Release\(\) error](<#Seat.Release>)
+  - [func (s \*Seat) Dispatch(op uint16, m \*Decoder) error](<#Seat.Dispatch>)
+  - [func (s \*Seat) GetKeyboard() (\*Keyboard, error)](<#Seat.GetKeyboard>)
+  - [func (s \*Seat) GetPointer() (\*Pointer, error)](<#Seat.GetPointer>)
+  - [func (s \*Seat) GetTouch() (\*Touch, error)](<#Seat.GetTouch>)
+  - [func (s \*Seat) Release() error](<#Seat.Release>)
 - [type Shm](<#Shm>)
-  - [func \(s \*Shm\) CreatePool\(fd int, size int32\) \(\*ShmPool, error\)](<#Shm.CreatePool>)
-  - [func \(s \*Shm\) Dispatch\(op uint16, m \*Decoder\) error](<#Shm.Dispatch>)
+  - [func (s \*Shm) CreatePool(fd int, size int32) (\*ShmPool, error)](<#Shm.CreatePool>)
+  - [func (s \*Shm) Dispatch(op uint16, m \*Decoder) error](<#Shm.Dispatch>)
 - [type ShmImage](<#ShmImage>)
-  - [func NewShmImage\(shm \*Shm, img \*image.RGBA\) \(\*ShmImage, error\)](<#NewShmImage>)
-  - [func \(s \*ShmImage\) Destroy\(\) error](<#ShmImage.Destroy>)
+  - [func NewShmImage(shm \*Shm, img \*image.RGBA) (\*ShmImage, error)](<#NewShmImage>)
+  - [func (s \*ShmImage) Destroy() error](<#ShmImage.Destroy>)
 - [type ShmPool](<#ShmPool>)
-  - [func \(p \*ShmPool\) CreateBuffer\(offset, width, height, stride int32, format uint32\) \(\*Buffer, error\)](<#ShmPool.CreateBuffer>)
-  - [func \(p \*ShmPool\) Destroy\(\) error](<#ShmPool.Destroy>)
-  - [func \(p \*ShmPool\) Dispatch\(uint16, \*Decoder\) error](<#ShmPool.Dispatch>)
-  - [func \(p \*ShmPool\) Resize\(size int32\) error](<#ShmPool.Resize>)
+  - [func (p \*ShmPool) CreateBuffer(offset, width, height, stride int32, format uint32) (\*Buffer, error)](<#ShmPool.CreateBuffer>)
+  - [func (p \*ShmPool) Destroy() error](<#ShmPool.Destroy>)
+  - [func (p \*ShmPool) Dispatch(uint16, \*Decoder) error](<#ShmPool.Dispatch>)
+  - [func (p \*ShmPool) Resize(size int32) error](<#ShmPool.Resize>)
 - [type Surface](<#Surface>)
-  - [func \(s \*Surface\) Attach\(b \*Buffer, x, y int32\) error](<#Surface.Attach>)
-  - [func \(s \*Surface\) Commit\(\) error](<#Surface.Commit>)
-  - [func \(s \*Surface\) Damage\(x, y, w, h int32\) error](<#Surface.Damage>)
-  - [func \(s \*Surface\) DamageBuffer\(x, y, w, h int32\) error](<#Surface.DamageBuffer>)
-  - [func \(s \*Surface\) Destroy\(\) error](<#Surface.Destroy>)
-  - [func \(s \*Surface\) Dispatch\(op uint16, m \*Decoder\) error](<#Surface.Dispatch>)
-  - [func \(s \*Surface\) Frame\(\) \(\*Callback, error\)](<#Surface.Frame>)
-  - [func \(s \*Surface\) SetBufferScale\(scale int32\) error](<#Surface.SetBufferScale>)
-  - [func \(s \*Surface\) SetInputRegion\(r \*Region\) error](<#Surface.SetInputRegion>)
+  - [func (s \*Surface) Attach(b \*Buffer, x, y int32) error](<#Surface.Attach>)
+  - [func (s \*Surface) Commit() error](<#Surface.Commit>)
+  - [func (s \*Surface) Damage(x, y, w, h int32) error](<#Surface.Damage>)
+  - [func (s \*Surface) DamageBuffer(x, y, w, h int32) error](<#Surface.DamageBuffer>)
+  - [func (s \*Surface) Destroy() error](<#Surface.Destroy>)
+  - [func (s \*Surface) Dispatch(op uint16, m \*Decoder) error](<#Surface.Dispatch>)
+  - [func (s \*Surface) Frame() (\*Callback, error)](<#Surface.Frame>)
+  - [func (s \*Surface) SetBufferScale(scale int32) error](<#Surface.SetBufferScale>)
+  - [func (s \*Surface) SetInputRegion(r \*Region) error](<#Surface.SetInputRegion>)
 - [type TextInput](<#TextInput>)
-  - [func \(t \*TextInput\) Commit\(\) error](<#TextInput.Commit>)
-  - [func \(t \*TextInput\) Commits\(\) uint32](<#TextInput.Commits>)
-  - [func \(t \*TextInput\) Destroy\(\) error](<#TextInput.Destroy>)
-  - [func \(t \*TextInput\) Disable\(\) error](<#TextInput.Disable>)
-  - [func \(t \*TextInput\) Dispatch\(op uint16, m \*Decoder\) error](<#TextInput.Dispatch>)
-  - [func \(t \*TextInput\) Enable\(\) error](<#TextInput.Enable>)
-  - [func \(t \*TextInput\) SetContentType\(hint, purpose uint32\) error](<#TextInput.SetContentType>)
-  - [func \(t \*TextInput\) SetCursorRectangle\(x, y, w, h int32\) error](<#TextInput.SetCursorRectangle>)
-  - [func \(t \*TextInput\) SetSurroundingText\(text string, cursor, anchor int32\) error](<#TextInput.SetSurroundingText>)
-  - [func \(t \*TextInput\) SetTextChangeCause\(cause uint32\) error](<#TextInput.SetTextChangeCause>)
+  - [func (t \*TextInput) Commit() error](<#TextInput.Commit>)
+  - [func (t \*TextInput) Commits() uint32](<#TextInput.Commits>)
+  - [func (t \*TextInput) Destroy() error](<#TextInput.Destroy>)
+  - [func (t \*TextInput) Disable() error](<#TextInput.Disable>)
+  - [func (t \*TextInput) Dispatch(op uint16, m \*Decoder) error](<#TextInput.Dispatch>)
+  - [func (t \*TextInput) Enable() error](<#TextInput.Enable>)
+  - [func (t \*TextInput) SetContentType(hint, purpose uint32) error](<#TextInput.SetContentType>)
+  - [func (t \*TextInput) SetCursorRectangle(x, y, w, h int32) error](<#TextInput.SetCursorRectangle>)
+  - [func (t \*TextInput) SetSurroundingText(text string, cursor, anchor int32) error](<#TextInput.SetSurroundingText>)
+  - [func (t \*TextInput) SetTextChangeCause(cause uint32) error](<#TextInput.SetTextChangeCause>)
 - [type TextInputManager](<#TextInputManager>)
-  - [func \(\*TextInputManager\) Dispatch\(uint16, \*Decoder\) error](<#TextInputManager.Dispatch>)
-  - [func \(m \*TextInputManager\) GetTextInput\(seat \*Seat\) \(\*TextInput, error\)](<#TextInputManager.GetTextInput>)
+  - [func (\*TextInputManager) Dispatch(uint16, \*Decoder) error](<#TextInputManager.Dispatch>)
+  - [func (m \*TextInputManager) GetTextInput(seat \*Seat) (\*TextInput, error)](<#TextInputManager.GetTextInput>)
 - [type TextInputState](<#TextInputState>)
 - [type Toplevel](<#Toplevel>)
-  - [func \(t \*Toplevel\) Destroy\(\) error](<#Toplevel.Destroy>)
-  - [func \(t \*Toplevel\) Dispatch\(op uint16, m \*Decoder\) error](<#Toplevel.Dispatch>)
-  - [func \(t \*Toplevel\) Move\(seat Object, serial uint32\) error](<#Toplevel.Move>)
-  - [func \(t \*Toplevel\) Resize\(seat \*Seat, serial, edges uint32\) error](<#Toplevel.Resize>)
-  - [func \(t \*Toplevel\) SetAppID\(s string\) error](<#Toplevel.SetAppID>)
-  - [func \(t \*Toplevel\) SetFullscreen\(output \*Output\) error](<#Toplevel.SetFullscreen>)
-  - [func \(t \*Toplevel\) SetMaxSize\(w, h int32\) error](<#Toplevel.SetMaxSize>)
-  - [func \(t \*Toplevel\) SetMaximized\(\) error](<#Toplevel.SetMaximized>)
-  - [func \(t \*Toplevel\) SetMinSize\(w, h int32\) error](<#Toplevel.SetMinSize>)
-  - [func \(t \*Toplevel\) SetMinimized\(\) error](<#Toplevel.SetMinimized>)
-  - [func \(t \*Toplevel\) SetParent\(parent \*Toplevel\) error](<#Toplevel.SetParent>)
-  - [func \(t \*Toplevel\) SetTitle\(s string\) error](<#Toplevel.SetTitle>)
-  - [func \(t \*Toplevel\) ShowWindowMenu\(seat \*Seat, serial uint32, x, y int32\) error](<#Toplevel.ShowWindowMenu>)
-  - [func \(t \*Toplevel\) UnsetFullscreen\(\) error](<#Toplevel.UnsetFullscreen>)
-  - [func \(t \*Toplevel\) UnsetMaximized\(\) error](<#Toplevel.UnsetMaximized>)
+  - [func (t \*Toplevel) Destroy() error](<#Toplevel.Destroy>)
+  - [func (t \*Toplevel) Dispatch(op uint16, m \*Decoder) error](<#Toplevel.Dispatch>)
+  - [func (t \*Toplevel) Move(seat Object, serial uint32) error](<#Toplevel.Move>)
+  - [func (t \*Toplevel) Resize(seat \*Seat, serial, edges uint32) error](<#Toplevel.Resize>)
+  - [func (t \*Toplevel) SetAppID(s string) error](<#Toplevel.SetAppID>)
+  - [func (t \*Toplevel) SetFullscreen(output \*Output) error](<#Toplevel.SetFullscreen>)
+  - [func (t \*Toplevel) SetMaxSize(w, h int32) error](<#Toplevel.SetMaxSize>)
+  - [func (t \*Toplevel) SetMaximized() error](<#Toplevel.SetMaximized>)
+  - [func (t \*Toplevel) SetMinSize(w, h int32) error](<#Toplevel.SetMinSize>)
+  - [func (t \*Toplevel) SetMinimized() error](<#Toplevel.SetMinimized>)
+  - [func (t \*Toplevel) SetParent(parent \*Toplevel) error](<#Toplevel.SetParent>)
+  - [func (t \*Toplevel) SetTitle(s string) error](<#Toplevel.SetTitle>)
+  - [func (t \*Toplevel) ShowWindowMenu(seat \*Seat, serial uint32, x, y int32) error](<#Toplevel.ShowWindowMenu>)
+  - [func (t \*Toplevel) UnsetFullscreen() error](<#Toplevel.UnsetFullscreen>)
+  - [func (t \*Toplevel) UnsetMaximized() error](<#Toplevel.UnsetMaximized>)
 - [type ToplevelDecoration](<#ToplevelDecoration>)
-  - [func \(d \*ToplevelDecoration\) Destroy\(\) error](<#ToplevelDecoration.Destroy>)
-  - [func \(d \*ToplevelDecoration\) Dispatch\(op uint16, m \*Decoder\) error](<#ToplevelDecoration.Dispatch>)
-  - [func \(d \*ToplevelDecoration\) SetMode\(mode uint32\) error](<#ToplevelDecoration.SetMode>)
-  - [func \(d \*ToplevelDecoration\) UnsetMode\(\) error](<#ToplevelDecoration.UnsetMode>)
+  - [func (d \*ToplevelDecoration) Destroy() error](<#ToplevelDecoration.Destroy>)
+  - [func (d \*ToplevelDecoration) Dispatch(op uint16, m \*Decoder) error](<#ToplevelDecoration.Dispatch>)
+  - [func (d \*ToplevelDecoration) SetMode(mode uint32) error](<#ToplevelDecoration.SetMode>)
+  - [func (d \*ToplevelDecoration) UnsetMode() error](<#ToplevelDecoration.UnsetMode>)
 - [type Touch](<#Touch>)
-  - [func \(t \*Touch\) Dispatch\(op uint16, m \*Decoder\) error](<#Touch.Dispatch>)
-  - [func \(t \*Touch\) Release\(\) error](<#Touch.Release>)
+  - [func (t \*Touch) Dispatch(op uint16, m \*Decoder) error](<#Touch.Dispatch>)
+  - [func (t \*Touch) Release() error](<#Touch.Release>)
 - [type Viewport](<#Viewport>)
-  - [func \(v \*Viewport\) Destroy\(\) error](<#Viewport.Destroy>)
-  - [func \(\*Viewport\) Dispatch\(uint16, \*Decoder\) error](<#Viewport.Dispatch>)
-  - [func \(v \*Viewport\) SetDestination\(w, h int32\) error](<#Viewport.SetDestination>)
-  - [func \(v \*Viewport\) SetSource\(x, y, w, h Fixed\) error](<#Viewport.SetSource>)
+  - [func (v \*Viewport) Destroy() error](<#Viewport.Destroy>)
+  - [func (\*Viewport) Dispatch(uint16, \*Decoder) error](<#Viewport.Dispatch>)
+  - [func (v \*Viewport) SetDestination(w, h int32) error](<#Viewport.SetDestination>)
+  - [func (v \*Viewport) SetSource(x, y, w, h Fixed) error](<#Viewport.SetSource>)
 - [type Viewporter](<#Viewporter>)
-  - [func \(v \*Viewporter\) Destroy\(\) error](<#Viewporter.Destroy>)
-  - [func \(\*Viewporter\) Dispatch\(uint16, \*Decoder\) error](<#Viewporter.Dispatch>)
-  - [func \(v \*Viewporter\) GetViewport\(s \*Surface\) \(\*Viewport, error\)](<#Viewporter.GetViewport>)
+  - [func (v \*Viewporter) Destroy() error](<#Viewporter.Destroy>)
+  - [func (\*Viewporter) Dispatch(uint16, \*Decoder) error](<#Viewporter.Dispatch>)
+  - [func (v \*Viewporter) GetViewport(s \*Surface) (\*Viewport, error)](<#Viewporter.GetViewport>)
 - [type WmBase](<#WmBase>)
-  - [func \(w \*WmBase\) CreatePositioner\(\) \(\*Positioner, error\)](<#WmBase.CreatePositioner>)
-  - [func \(w \*WmBase\) Destroy\(\) error](<#WmBase.Destroy>)
-  - [func \(w \*WmBase\) Dispatch\(op uint16, m \*Decoder\) error](<#WmBase.Dispatch>)
-  - [func \(w \*WmBase\) GetXdgSurface\(s \*Surface\) \(\*XdgSurface, error\)](<#WmBase.GetXdgSurface>)
+  - [func (w \*WmBase) CreatePositioner() (\*Positioner, error)](<#WmBase.CreatePositioner>)
+  - [func (w \*WmBase) Destroy() error](<#WmBase.Destroy>)
+  - [func (w \*WmBase) Dispatch(op uint16, m \*Decoder) error](<#WmBase.Dispatch>)
+  - [func (w \*WmBase) GetXdgSurface(s \*Surface) (\*XdgSurface, error)](<#WmBase.GetXdgSurface>)
 - [type XdgSurface](<#XdgSurface>)
-  - [func \(x \*XdgSurface\) AckConfigure\(serial uint32\) error](<#XdgSurface.AckConfigure>)
-  - [func \(x \*XdgSurface\) Destroy\(\) error](<#XdgSurface.Destroy>)
-  - [func \(x \*XdgSurface\) Dispatch\(op uint16, m \*Decoder\) error](<#XdgSurface.Dispatch>)
-  - [func \(x \*XdgSurface\) GetPopup\(parent \*XdgSurface, pos \*Positioner\) \(\*Popup, error\)](<#XdgSurface.GetPopup>)
-  - [func \(x \*XdgSurface\) GetToplevel\(\) \(\*Toplevel, error\)](<#XdgSurface.GetToplevel>)
-  - [func \(x \*XdgSurface\) SetWindowGeometry\(px, py, w, h int32\) error](<#XdgSurface.SetWindowGeometry>)
+  - [func (x \*XdgSurface) AckConfigure(serial uint32) error](<#XdgSurface.AckConfigure>)
+  - [func (x \*XdgSurface) Destroy() error](<#XdgSurface.Destroy>)
+  - [func (x \*XdgSurface) Dispatch(op uint16, m \*Decoder) error](<#XdgSurface.Dispatch>)
+  - [func (x \*XdgSurface) GetPopup(parent \*XdgSurface, pos \*Positioner) (\*Popup, error)](<#XdgSurface.GetPopup>)
+  - [func (x \*XdgSurface) GetToplevel() (\*Toplevel, error)](<#XdgSurface.GetToplevel>)
+  - [func (x \*XdgSurface) SetWindowGeometry(px, py, w, h int32) error](<#XdgSurface.SetWindowGeometry>)
 
 
 ## Constants
@@ -517,7 +517,7 @@ const (
 )
 ```
 
-<a name="ContentPurposeNormal"></a>Text input content purposes and hints \(a subset\).
+<a name="ContentPurposeNormal"></a>Text input content purposes and hints (a subset).
 
 ```go
 const (
@@ -567,7 +567,7 @@ const (
 )
 ```
 
-<a name="WMCapWindowMenu"></a>Window manager capabilities \(v5\+\).
+<a name="WMCapWindowMenu"></a>Window manager capabilities (v5\+).
 
 ```go
 const (
@@ -593,7 +593,7 @@ var ErrShortMessage = errors.New("wayland: short message")
 func ReadKeymap(fd int, size uint32) (string, error)
 ```
 
-ReadKeymap maps a keymap fd from OnKeymap read\-only, copies the text \(without the trailing NUL\) and closes the fd.
+ReadKeymap maps a keymap fd from OnKeymap read\-only, copies the text (without the trailing NUL) and closes the fd.
 
 <a name="Buffer"></a>
 ## type Buffer
@@ -608,7 +608,7 @@ type Buffer struct {
 ```
 
 <a name="Buffer.Destroy"></a>
-### func \(\*Buffer\) Destroy
+### func (\*Buffer) Destroy
 
 ```go
 func (b *Buffer) Destroy() error
@@ -617,13 +617,13 @@ func (b *Buffer) Destroy() error
 Destroy destroys the buffer.
 
 <a name="Buffer.Dispatch"></a>
-### func \(\*Buffer\) Dispatch
+### func (\*Buffer) Dispatch
 
 ```go
 func (b *Buffer) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Buffer \(Object\).
+Dispatch decodes event op for the Buffer (Object).
 
 <a name="Callback"></a>
 ## type Callback
@@ -638,13 +638,13 @@ type Callback struct {
 ```
 
 <a name="Callback.Dispatch"></a>
-### func \(\*Callback\) Dispatch
+### func (\*Callback) Dispatch
 
 ```go
 func (c *Callback) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Callback \(Object\).
+Dispatch decodes event op for the Callback (Object).
 
 <a name="Compositor"></a>
 ## type Compositor
@@ -656,7 +656,7 @@ type Compositor struct{ Proxy }
 ```
 
 <a name="Compositor.CreateRegion"></a>
-### func \(\*Compositor\) CreateRegion
+### func (\*Compositor) CreateRegion
 
 ```go
 func (c *Compositor) CreateRegion() (*Region, error)
@@ -665,7 +665,7 @@ func (c *Compositor) CreateRegion() (*Region, error)
 CreateRegion creates a new wl\_region, empty until rectangles are added.
 
 <a name="Compositor.CreateSurface"></a>
-### func \(\*Compositor\) CreateSurface
+### func (\*Compositor) CreateSurface
 
 ```go
 func (c *Compositor) CreateSurface() (*Surface, error)
@@ -674,13 +674,13 @@ func (c *Compositor) CreateSurface() (*Surface, error)
 CreateSurface creates a new wl\_surface.
 
 <a name="Compositor.Dispatch"></a>
-### func \(\*Compositor\) Dispatch
+### func (\*Compositor) Dispatch
 
 ```go
 func (c *Compositor) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the Compositor \(Object\).
+Dispatch decodes event op for the Compositor (Object).
 
 <a name="Conn"></a>
 ## type Conn
@@ -694,7 +694,7 @@ type Conn struct {
 ```
 
 <a name="Conn.Close"></a>
-### func \(\*Conn\) Close
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close() error
@@ -703,16 +703,16 @@ func (c *Conn) Close() error
 Close closes the socket and any received file descriptors nobody claimed. Do not use the Conn or its objects afterwards.
 
 <a name="Conn.Dispatch"></a>
-### func \(\*Conn\) Dispatch
+### func (\*Conn) Dispatch
 
 ```go
 func (c *Conn) Dispatch() error
 ```
 
-Dispatch blocks until at least one event arrives, then dispatches every complete event in the buffer. Event handlers run before it returns. It returns the read error \(a closed socket included\), a \*ProtocolError the compositor sent, or a decoding error; once it has failed, every later call returns the same error.
+Dispatch blocks until at least one event arrives, then dispatches every complete event in the buffer. Event handlers run before it returns. It returns the read error (a closed socket included), a \*ProtocolError the compositor sent, or a decoding error; once it has failed, every later call returns the same error.
 
 <a name="Conn.DispatchTimeout"></a>
-### func \(\*Conn\) DispatchTimeout
+### func (\*Conn) DispatchTimeout
 
 ```go
 func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error)
@@ -721,7 +721,7 @@ func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error)
 DispatchTimeout waits up to timeout for events and dispatches every complete event that arrived. A zero timeout only handles what is already readable; a negative one waits indefinitely. It reports whether anything was read; false with a nil error means it timed out or Wake interrupted it. Errors are as for Dispatch.
 
 <a name="Conn.Lookup"></a>
-### func \(\*Conn\) Lookup
+### func (\*Conn) Lookup
 
 ```go
 func (c *Conn) Lookup(id uint32) Object
@@ -730,7 +730,7 @@ func (c *Conn) Lookup(id uint32) Object
 Lookup returns the object with the given id, or nil. It is not safe for concurrent use.
 
 <a name="Conn.Register"></a>
-### func \(\*Conn\) Register
+### func (\*Conn) Register
 
 ```go
 func (c *Conn) Register(p *Proxy, obj Object)
@@ -739,7 +739,7 @@ func (c *Conn) Register(p *Proxy, obj Object)
 Register assigns the next free id to p and records obj as its event handler. obj is normally the struct that embeds p. It leaves p's version at 0; use Registry.Bind for globals and Proxy.NewChild for objects a request creates, which set it.
 
 <a name="Conn.Roundtrip"></a>
-### func \(\*Conn\) Roundtrip
+### func (\*Conn) Roundtrip
 
 ```go
 func (c *Conn) Roundtrip() error
@@ -748,7 +748,7 @@ func (c *Conn) Roundtrip() error
 Roundtrip sends wl\_display.sync and dispatches events until the server answers, so every request sent before it has been processed. Event handlers run while it waits. Errors are those of Dispatch, or of sending the request.
 
 <a name="Conn.Wake"></a>
-### func \(\*Conn\) Wake
+### func (\*Conn) Wake
 
 ```go
 func (c *Conn) Wake()
@@ -766,7 +766,7 @@ type CursorShapeDevice struct{ Proxy }
 ```
 
 <a name="CursorShapeDevice.Destroy"></a>
-### func \(\*CursorShapeDevice\) Destroy
+### func (\*CursorShapeDevice) Destroy
 
 ```go
 func (c *CursorShapeDevice) Destroy() error
@@ -775,16 +775,16 @@ func (c *CursorShapeDevice) Destroy() error
 Destroy destroys the device.
 
 <a name="CursorShapeDevice.Dispatch"></a>
-### func \(\*CursorShapeDevice\) Dispatch
+### func (\*CursorShapeDevice) Dispatch
 
 ```go
 func (*CursorShapeDevice) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the CursorShapeDevice \(Object\).
+Dispatch decodes event op for the CursorShapeDevice (Object).
 
 <a name="CursorShapeDevice.SetShape"></a>
-### func \(\*CursorShapeDevice\) SetShape
+### func (\*CursorShapeDevice) SetShape
 
 ```go
 func (c *CursorShapeDevice) SetShape(serial, shape uint32) error
@@ -802,7 +802,7 @@ type CursorShapeManager struct{ Proxy }
 ```
 
 <a name="CursorShapeManager.Destroy"></a>
-### func \(\*CursorShapeManager\) Destroy
+### func (\*CursorShapeManager) Destroy
 
 ```go
 func (c *CursorShapeManager) Destroy() error
@@ -811,16 +811,16 @@ func (c *CursorShapeManager) Destroy() error
 Destroy destroys the manager.
 
 <a name="CursorShapeManager.Dispatch"></a>
-### func \(\*CursorShapeManager\) Dispatch
+### func (\*CursorShapeManager) Dispatch
 
 ```go
 func (*CursorShapeManager) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the CursorShapeManager \(Object\).
+Dispatch decodes event op for the CursorShapeManager (Object).
 
 <a name="CursorShapeManager.GetPointer"></a>
-### func \(\*CursorShapeManager\) GetPointer
+### func (\*CursorShapeManager) GetPointer
 
 ```go
 func (c *CursorShapeManager) GetPointer(p *Pointer) (*CursorShapeDevice, error)
@@ -850,34 +850,34 @@ type DataDevice struct {
 ```
 
 <a name="DataDevice.Dispatch"></a>
-### func \(\*DataDevice\) Dispatch
+### func (\*DataDevice) Dispatch
 
 ```go
 func (d *DataDevice) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the DataDevice \(Object\).
+Dispatch decodes event op for the DataDevice (Object).
 
 <a name="DataDevice.Release"></a>
-### func \(\*DataDevice\) Release
+### func (\*DataDevice) Release
 
 ```go
 func (d *DataDevice) Release() error
 ```
 
-Release destroys the device \(v2\+\); events still on their way are dropped.
+Release destroys the device (v2\+); events still on their way are dropped.
 
 <a name="DataDevice.SetSelection"></a>
-### func \(\*DataDevice\) SetSelection
+### func (\*DataDevice) SetSelection
 
 ```go
 func (d *DataDevice) SetSelection(source *DataSource, serial uint32) error
 ```
 
-SetSelection makes source the clipboard \(nil clears it\). serial is that of the input event that caused it.
+SetSelection makes source the clipboard (nil clears it). serial is that of the input event that caused it.
 
 <a name="DataDevice.StartDrag"></a>
-### func \(\*DataDevice\) StartDrag
+### func (\*DataDevice) StartDrag
 
 ```go
 func (d *DataDevice) StartDrag(source *DataSource, origin, icon *Surface, serial uint32) error
@@ -895,7 +895,7 @@ type DataDeviceManager struct{ Proxy }
 ```
 
 <a name="DataDeviceManager.CreateDataSource"></a>
-### func \(\*DataDeviceManager\) CreateDataSource
+### func (\*DataDeviceManager) CreateDataSource
 
 ```go
 func (m *DataDeviceManager) CreateDataSource() (*DataSource, error)
@@ -904,16 +904,16 @@ func (m *DataDeviceManager) CreateDataSource() (*DataSource, error)
 CreateDataSource creates a source the client offers data from.
 
 <a name="DataDeviceManager.Dispatch"></a>
-### func \(\*DataDeviceManager\) Dispatch
+### func (\*DataDeviceManager) Dispatch
 
 ```go
 func (*DataDeviceManager) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the DataDeviceManager \(Object\).
+Dispatch decodes event op for the DataDeviceManager (Object).
 
 <a name="DataDeviceManager.GetDataDevice"></a>
-### func \(\*DataDeviceManager\) GetDataDevice
+### func (\*DataDeviceManager) GetDataDevice
 
 ```go
 func (m *DataDeviceManager) GetDataDevice(seat *Seat) (*DataDevice, error)
@@ -924,7 +924,7 @@ GetDataDevice creates the data device of a seat.
 <a name="DataOffer"></a>
 ## type DataOffer
 
-DataOffer is wl\_data\_offer: data another client \(or this one\) offers.
+DataOffer is wl\_data\_offer: data another client (or this one) offers.
 
 Its events update the fields and then call the matching handler, if set. The first mime types arrive right after DataDevice.OnDataOffer, so set OnOffer there to see every one; during a drag more types, and action changes, may follow at any time. Handlers run on the goroutine that dispatches.
 
@@ -947,16 +947,16 @@ type DataOffer struct {
 ```
 
 <a name="DataOffer.Accept"></a>
-### func \(\*DataOffer\) Accept
+### func (\*DataOffer) Accept
 
 ```go
 func (o *DataOffer) Accept(serial uint32, mime string) error
 ```
 
-Accept tells a drag source which mime type would be accepted \("" none\).
+Accept tells a drag source which mime type would be accepted ("" none).
 
 <a name="DataOffer.Destroy"></a>
-### func \(\*DataOffer\) Destroy
+### func (\*DataOffer) Destroy
 
 ```go
 func (o *DataOffer) Destroy() error
@@ -965,25 +965,25 @@ func (o *DataOffer) Destroy() error
 Destroy destroys the offer.
 
 <a name="DataOffer.Dispatch"></a>
-### func \(\*DataOffer\) Dispatch
+### func (\*DataOffer) Dispatch
 
 ```go
 func (o *DataOffer) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the DataOffer \(Object\).
+Dispatch decodes event op for the DataOffer (Object).
 
 <a name="DataOffer.Finish"></a>
-### func \(\*DataOffer\) Finish
+### func (\*DataOffer) Finish
 
 ```go
 func (o *DataOffer) Finish() error
 ```
 
-Finish ends a successful drop \(v3\).
+Finish ends a successful drop (v3).
 
 <a name="DataOffer.Has"></a>
-### func \(\*DataOffer\) Has
+### func (\*DataOffer) Has
 
 ```go
 func (o *DataOffer) Has(mime string) bool
@@ -992,7 +992,7 @@ func (o *DataOffer) Has(mime string) bool
 Has reports whether the offer includes mime.
 
 <a name="DataOffer.Receive"></a>
-### func \(\*DataOffer\) Receive
+### func (\*DataOffer) Receive
 
 ```go
 func (o *DataOffer) Receive(mime string, fd int) error
@@ -1001,13 +1001,13 @@ func (o *DataOffer) Receive(mime string, fd int) error
 Receive asks for the data in mime to be written to fd. The caller should close its copy of fd after the request is flushed.
 
 <a name="DataOffer.SetActions"></a>
-### func \(\*DataOffer\) SetActions
+### func (\*DataOffer) SetActions
 
 ```go
 func (o *DataOffer) SetActions(actions, preferred uint32) error
 ```
 
-SetActions sets the DnD actions the target accepts and prefers \(v3\).
+SetActions sets the DnD actions the target accepts and prefers (v3).
 
 <a name="DataSource"></a>
 ## type DataSource
@@ -1029,7 +1029,7 @@ type DataSource struct {
 ```
 
 <a name="DataSource.Destroy"></a>
-### func \(\*DataSource\) Destroy
+### func (\*DataSource) Destroy
 
 ```go
 func (s *DataSource) Destroy() error
@@ -1038,16 +1038,16 @@ func (s *DataSource) Destroy() error
 Destroy destroys the source.
 
 <a name="DataSource.Dispatch"></a>
-### func \(\*DataSource\) Dispatch
+### func (\*DataSource) Dispatch
 
 ```go
 func (s *DataSource) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the DataSource \(Object\).
+Dispatch decodes event op for the DataSource (Object).
 
 <a name="DataSource.Offer"></a>
-### func \(\*DataSource\) Offer
+### func (\*DataSource) Offer
 
 ```go
 func (s *DataSource) Offer(mime string) error
@@ -1056,13 +1056,13 @@ func (s *DataSource) Offer(mime string) error
 Offer adds a mime type the source can provide.
 
 <a name="DataSource.SetActions"></a>
-### func \(\*DataSource\) SetActions
+### func (\*DataSource) SetActions
 
 ```go
 func (s *DataSource) SetActions(actions uint32) error
 ```
 
-SetActions sets the DnD actions the source supports \(v3\).
+SetActions sets the DnD actions the source supports (v3).
 
 <a name="Decoder"></a>
 ## type Decoder
@@ -1077,7 +1077,7 @@ type Decoder struct {
 ```
 
 <a name="Decoder.Array"></a>
-### func \(\*Decoder\) Array
+### func (\*Decoder) Array
 
 ```go
 func (d *Decoder) Array() []byte
@@ -1086,7 +1086,7 @@ func (d *Decoder) Array() []byte
 Array reads an array argument. The returned slice aliases the read buffer and is only valid during the dispatch call.
 
 <a name="Decoder.FD"></a>
-### func \(\*Decoder\) FD
+### func (\*Decoder) FD
 
 ```go
 func (d *Decoder) FD() int
@@ -1095,7 +1095,7 @@ func (d *Decoder) FD() int
 FD takes the next received file descriptor. The caller owns it.
 
 <a name="Decoder.Fixed"></a>
-### func \(\*Decoder\) Fixed
+### func (\*Decoder) Fixed
 
 ```go
 func (d *Decoder) Fixed() Fixed
@@ -1104,7 +1104,7 @@ func (d *Decoder) Fixed() Fixed
 Fixed reads a fixed\-point argument.
 
 <a name="Decoder.Int"></a>
-### func \(\*Decoder\) Int
+### func (\*Decoder) Int
 
 ```go
 func (d *Decoder) Int() int32
@@ -1113,7 +1113,7 @@ func (d *Decoder) Int() int32
 Int reads a 32\-bit signed argument.
 
 <a name="Decoder.String"></a>
-### func \(\*Decoder\) String
+### func (\*Decoder) String
 
 ```go
 func (d *Decoder) String() string
@@ -1122,7 +1122,7 @@ func (d *Decoder) String() string
 String reads a string argument. The null string decodes as "".
 
 <a name="Decoder.Uint"></a>
-### func \(\*Decoder\) Uint
+### func (\*Decoder) Uint
 
 ```go
 func (d *Decoder) Uint() uint32
@@ -1140,7 +1140,7 @@ type DecorationManager struct{ Proxy }
 ```
 
 <a name="DecorationManager.Destroy"></a>
-### func \(\*DecorationManager\) Destroy
+### func (\*DecorationManager) Destroy
 
 ```go
 func (d *DecorationManager) Destroy() error
@@ -1149,16 +1149,16 @@ func (d *DecorationManager) Destroy() error
 Destroy destroys the manager.
 
 <a name="DecorationManager.Dispatch"></a>
-### func \(\*DecorationManager\) Dispatch
+### func (\*DecorationManager) Dispatch
 
 ```go
 func (*DecorationManager) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the DecorationManager \(Object\).
+Dispatch decodes event op for the DecorationManager (Object).
 
 <a name="DecorationManager.GetToplevelDecoration"></a>
-### func \(\*DecorationManager\) GetToplevelDecoration
+### func (\*DecorationManager) GetToplevelDecoration
 
 ```go
 func (d *DecorationManager) GetToplevelDecoration(t *Toplevel) (*ToplevelDecoration, error)
@@ -1184,7 +1184,7 @@ type Display struct {
 func Dial() (*Display, error)
 ```
 
-Dial connects to the compositor named by $WAYLAND\_SOCKET or $WAYLAND\_DISPLAY \(default "wayland\-0"\) under $XDG\_RUNTIME\_DIR; an absolute $WAYLAND\_DISPLAY is used as the socket path. It returns an error when $XDG\_RUNTIME\_DIR is needed and not set, when $WAYLAND\_SOCKET is not a number or not a Unix socket, or when the connection fails. The caller closes the connection with Conn\(\).Close.
+Dial connects to the compositor named by \\$WAYLAND\_SOCKET or \\$WAYLAND\_DISPLAY (default "wayland\-0") under \\$XDG\_RUNTIME\_DIR; an absolute \\$WAYLAND\_DISPLAY is used as the socket path. It returns an error when \\$XDG\_RUNTIME\_DIR is needed and not set, when \\$WAYLAND\_SOCKET is not a number or not a Unix socket, or when the connection fails. The caller closes the connection with Conn().Close.
 
 <a name="NewConn"></a>
 ### func NewConn
@@ -1196,16 +1196,16 @@ func NewConn(uc *net.UnixConn) *Display
 NewConn wraps an established socket. It returns the wl\_display object, which always has id 1. The Conn owns uc from here on and closes it in Close.
 
 <a name="Display.Dispatch"></a>
-### func \(\*Display\) Dispatch
+### func (\*Display) Dispatch
 
 ```go
 func (d *Display) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Display \(Object\).
+Dispatch decodes event op for the Display (Object).
 
 <a name="Display.GetRegistry"></a>
-### func \(\*Display\) GetRegistry
+### func (\*Display) GetRegistry
 
 ```go
 func (d *Display) GetRegistry() (*Registry, error)
@@ -1214,7 +1214,7 @@ func (d *Display) GetRegistry() (*Registry, error)
 GetRegistry creates the global registry object.
 
 <a name="Display.Sync"></a>
-### func \(\*Display\) Sync
+### func (\*Display) Sync
 
 ```go
 func (d *Display) Sync() (*Callback, error)
@@ -1234,7 +1234,7 @@ type Encoder struct {
 ```
 
 <a name="Encoder.Array"></a>
-### func \(\*Encoder\) Array
+### func (\*Encoder) Array
 
 ```go
 func (e *Encoder) Array(b []byte)
@@ -1243,7 +1243,7 @@ func (e *Encoder) Array(b []byte)
 Array appends an array argument.
 
 <a name="Encoder.FD"></a>
-### func \(\*Encoder\) FD
+### func (\*Encoder) FD
 
 ```go
 func (e *Encoder) FD(fd int)
@@ -1252,7 +1252,7 @@ func (e *Encoder) FD(fd int)
 FD queues a file descriptor to send with the message. It takes no space in the message body.
 
 <a name="Encoder.Fixed"></a>
-### func \(\*Encoder\) Fixed
+### func (\*Encoder) Fixed
 
 ```go
 func (e *Encoder) Fixed(v Fixed)
@@ -1261,7 +1261,7 @@ func (e *Encoder) Fixed(v Fixed)
 Fixed appends a fixed\-point argument.
 
 <a name="Encoder.Int"></a>
-### func \(\*Encoder\) Int
+### func (\*Encoder) Int
 
 ```go
 func (e *Encoder) Int(v int32)
@@ -1270,18 +1270,18 @@ func (e *Encoder) Int(v int32)
 Int appends a 32\-bit signed argument.
 
 <a name="Encoder.NullString"></a>
-### func \(\*Encoder\) NullString
+### func (\*Encoder) NullString
 
 ```go
 func (e *Encoder) NullString()
 ```
 
-NullString appends the null string, for a string argument the protocol marks allow\-null="true". It is not the same as String\(""\), which sends an empty, non\-null string.
+NullString appends the null string, for a string argument the protocol marks allow\-null="true". It is not the same as String(""), which sends an empty, non\-null string.
 
 <details><summary>Example</summary>
 <p>
 
-A string argument marked allow\-null="true" is sent as null with NullString, here session\_id in xdg\_session\_manager\_v1.get\_session \(opcode 1\), where null asks for a new session.
+A string argument marked allow\-null="true" is sent as null with NullString, here session\_id in xdg\_session\_manager\_v1.get\_session (opcode 1), where null asks for a new session.
 
 ```go
 package main
@@ -1310,7 +1310,7 @@ func main() {
 </details>
 
 <a name="Encoder.Object"></a>
-### func \(\*Encoder\) Object
+### func (\*Encoder) Object
 
 ```go
 func (e *Encoder) Object(o Object)
@@ -1319,7 +1319,7 @@ func (e *Encoder) Object(o Object)
 Object appends an object argument; nil encodes as the null object.
 
 <a name="Encoder.String"></a>
-### func \(\*Encoder\) String
+### func (\*Encoder) String
 
 ```go
 func (e *Encoder) String(s string)
@@ -1328,7 +1328,7 @@ func (e *Encoder) String(s string)
 String appends a string argument, including its terminating NUL.
 
 <a name="Encoder.Uint"></a>
-### func \(\*Encoder\) Uint
+### func (\*Encoder) Uint
 
 ```go
 func (e *Encoder) Uint(v uint32)
@@ -1350,7 +1350,7 @@ type Exported struct {
 ```
 
 <a name="Exported.Destroy"></a>
-### func \(\*Exported\) Destroy
+### func (\*Exported) Destroy
 
 ```go
 func (x *Exported) Destroy() error
@@ -1359,25 +1359,25 @@ func (x *Exported) Destroy() error
 Destroy revokes the export.
 
 <a name="Exported.Dispatch"></a>
-### func \(\*Exported\) Dispatch
+### func (\*Exported) Dispatch
 
 ```go
 func (x *Exported) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Exported \(Object\).
+Dispatch decodes event op for the Exported (Object).
 
 <a name="Exporter"></a>
 ## type Exporter
 
-Exporter is zxdg\_exporter\_v2 \(xdg\-foreign\-unstable\-v2\): it gives a toplevel a handle that another client, such as the desktop portal, can use to place a dialog over it.
+Exporter is zxdg\_exporter\_v2 (xdg\-foreign\-unstable\-v2): it gives a toplevel a handle that another client, such as the desktop portal, can use to place a dialog over it.
 
 ```go
 type Exporter struct{ Proxy }
 ```
 
 <a name="Exporter.Destroy"></a>
-### func \(\*Exporter\) Destroy
+### func (\*Exporter) Destroy
 
 ```go
 func (x *Exporter) Destroy() error
@@ -1386,16 +1386,16 @@ func (x *Exporter) Destroy() error
 Destroy destroys the exporter.
 
 <a name="Exporter.Dispatch"></a>
-### func \(\*Exporter\) Dispatch
+### func (\*Exporter) Dispatch
 
 ```go
 func (*Exporter) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the Exporter \(Object\).
+Dispatch decodes event op for the Exporter (Object).
 
 <a name="Exporter.ExportToplevel"></a>
-### func \(\*Exporter\) ExportToplevel
+### func (\*Exporter) ExportToplevel
 
 ```go
 func (x *Exporter) ExportToplevel(s *Surface) (*Exported, error)
@@ -1451,7 +1451,7 @@ func main() {
 </details>
 
 <a name="Fixed.Float"></a>
-### func \(Fixed\) Float
+### func (Fixed) Float
 
 ```go
 func (f Fixed) Float() float64
@@ -1473,7 +1473,7 @@ type FractionalScale struct {
 ```
 
 <a name="FractionalScale.Destroy"></a>
-### func \(\*FractionalScale\) Destroy
+### func (\*FractionalScale) Destroy
 
 ```go
 func (f *FractionalScale) Destroy() error
@@ -1482,13 +1482,13 @@ func (f *FractionalScale) Destroy() error
 Destroy destroys the object.
 
 <a name="FractionalScale.Dispatch"></a>
-### func \(\*FractionalScale\) Dispatch
+### func (\*FractionalScale) Dispatch
 
 ```go
 func (f *FractionalScale) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the FractionalScale \(Object\).
+Dispatch decodes event op for the FractionalScale (Object).
 
 <a name="FractionalScaleManager"></a>
 ## type FractionalScaleManager
@@ -1500,7 +1500,7 @@ type FractionalScaleManager struct{ Proxy }
 ```
 
 <a name="FractionalScaleManager.Destroy"></a>
-### func \(\*FractionalScaleManager\) Destroy
+### func (\*FractionalScaleManager) Destroy
 
 ```go
 func (f *FractionalScaleManager) Destroy() error
@@ -1509,16 +1509,16 @@ func (f *FractionalScaleManager) Destroy() error
 Destroy destroys the manager.
 
 <a name="FractionalScaleManager.Dispatch"></a>
-### func \(\*FractionalScaleManager\) Dispatch
+### func (\*FractionalScaleManager) Dispatch
 
 ```go
 func (*FractionalScaleManager) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the FractionalScaleManager \(Object\).
+Dispatch decodes event op for the FractionalScaleManager (Object).
 
 <a name="FractionalScaleManager.GetFractionalScale"></a>
-### func \(\*FractionalScaleManager\) GetFractionalScale
+### func (\*FractionalScaleManager) GetFractionalScale
 
 ```go
 func (f *FractionalScaleManager) GetFractionalScale(s *Surface) (*FractionalScale, error)
@@ -1562,22 +1562,22 @@ type Keyboard struct {
 ```
 
 <a name="Keyboard.Dispatch"></a>
-### func \(\*Keyboard\) Dispatch
+### func (\*Keyboard) Dispatch
 
 ```go
 func (k *Keyboard) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Keyboard \(Object\).
+Dispatch decodes event op for the Keyboard (Object).
 
 <a name="Keyboard.Release"></a>
-### func \(\*Keyboard\) Release
+### func (\*Keyboard) Release
 
 ```go
 func (k *Keyboard) Release() error
 ```
 
-Release destroys the keyboard object \(v3\+\); events still on their way are dropped.
+Release destroys the keyboard object (v3\+); events still on their way are dropped.
 
 <a name="Object"></a>
 ## type Object
@@ -1609,27 +1609,27 @@ type Output struct {
 ```
 
 <a name="Output.Dispatch"></a>
-### func \(\*Output\) Dispatch
+### func (\*Output) Dispatch
 
 ```go
 func (o *Output) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Output \(Object\).
+Dispatch decodes event op for the Output (Object).
 
 <a name="Output.Release"></a>
-### func \(\*Output\) Release
+### func (\*Output) Release
 
 ```go
 func (o *Output) Release() error
 ```
 
-Release destroys the output object \(v3\+\); events still on their way are dropped.
+Release destroys the output object (v3\+); events still on their way are dropped.
 
 <a name="OutputInfo"></a>
 ## type OutputInfo
 
-OutputInfo is the state of a wl\_output. Updates arrive as a batch that ends with done \(v2\+\); Output.Info holds the latest complete batch.
+OutputInfo is the state of a wl\_output. Updates arrive as a batch that ends with done (v2\+); Output.Info holds the latest complete batch.
 
 ```go
 type OutputInfo struct {
@@ -1671,25 +1671,25 @@ type Pointer struct {
 ```
 
 <a name="Pointer.Dispatch"></a>
-### func \(\*Pointer\) Dispatch
+### func (\*Pointer) Dispatch
 
 ```go
 func (p *Pointer) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Pointer \(Object\).
+Dispatch decodes event op for the Pointer (Object).
 
 <a name="Pointer.Release"></a>
-### func \(\*Pointer\) Release
+### func (\*Pointer) Release
 
 ```go
 func (p *Pointer) Release() error
 ```
 
-Release destroys the pointer object \(v3\+\); events still on their way are dropped.
+Release destroys the pointer object (v3\+); events still on their way are dropped.
 
 <a name="Pointer.SetCursor"></a>
-### func \(\*Pointer\) SetCursor
+### func (\*Pointer) SetCursor
 
 ```go
 func (p *Pointer) SetCursor(serial uint32, s *Surface, hotX, hotY int32) error
@@ -1698,19 +1698,19 @@ func (p *Pointer) SetCursor(serial uint32, s *Surface, hotX, hotY int32) error
 SetCursor sets the pointer image to a surface, or hides it when s is nil. serial is the serial of the latest enter event.
 
 <a name="Pointer.SetCursorImage"></a>
-### func \(\*Pointer\) SetCursorImage
+### func (\*Pointer) SetCursorImage
 
 ```go
 func (p *Pointer) SetCursorImage(serial uint32, s *Surface, img *ShmImage, scale int32, hot image.Point) error
 ```
 
-SetCursorImage shows img as the pointer's cursor, using s, a surface kept only for the cursor. scale is the image's buffer scale \(2 for an image drawn for a scale\-2 output\); hot is the hotspot in image pixels, such as an XCursor image's, and is divided by scale. serial is the serial of the latest pointer enter. It sets the buffer scale \(on wl\_surface v3 and later\), attaches, damages and commits s, then calls SetCursor.
+SetCursorImage shows img as the pointer's cursor, using s, a surface kept only for the cursor. scale is the image's buffer scale (2 for an image drawn for a scale\-2 output); hot is the hotspot in image pixels, such as an XCursor image's, and is divided by scale. serial is the serial of the latest pointer enter. It sets the buffer scale (on wl\_surface v3 and later), attaches, damages and commits s, then calls SetCursor.
 
-It returns an error, and sends nothing, when the image's width or height is not a multiple of scale \(on wl\_surface v3 and later\), since the compositor would treat that as a protocol error.
+It returns an error, and sends nothing, when the image's width or height is not a multiple of scale (on wl\_surface v3 and later), since the compositor would treat that as a protocol error.
 
 To animate a cursor, call it again with the next frame's image; keep each image until the next one is shown.
 
-With an XCursor theme \(radlib\-go image/xcursor\), for an output of integer scale n:
+With an XCursor theme (radlib\-go image/xcursor), for an output of integer scale n:
 
 ```
 name, size := xcursor.DefaultTheme()
@@ -1746,7 +1746,7 @@ type Popup struct {
 ```
 
 <a name="Popup.Destroy"></a>
-### func \(\*Popup\) Destroy
+### func (\*Popup) Destroy
 
 ```go
 func (p *Popup) Destroy() error
@@ -1755,16 +1755,16 @@ func (p *Popup) Destroy() error
 Destroy destroys the popup; it must be the topmost one.
 
 <a name="Popup.Dispatch"></a>
-### func \(\*Popup\) Dispatch
+### func (\*Popup) Dispatch
 
 ```go
 func (p *Popup) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Popup \(Object\).
+Dispatch decodes event op for the Popup (Object).
 
 <a name="Popup.Grab"></a>
-### func \(\*Popup\) Grab
+### func (\*Popup) Grab
 
 ```go
 func (p *Popup) Grab(seat *Seat, serial uint32) error
@@ -1773,13 +1773,13 @@ func (p *Popup) Grab(seat *Seat, serial uint32) error
 Grab makes the popup take pointer and keyboard input until it is dismissed. serial must come from a recent button press or key event, and the call must come before the popup's first commit.
 
 <a name="Popup.Reposition"></a>
-### func \(\*Popup\) Reposition
+### func (\*Popup) Reposition
 
 ```go
 func (p *Popup) Reposition(pos *Positioner, token uint32) error
 ```
 
-Reposition places the popup again with new rules \(v3\+\). A configure follows, after OnRepositioned with the same token.
+Reposition places the popup again with new rules (v3\+). A configure follows, after OnRepositioned with the same token.
 
 <a name="Positioner"></a>
 ## type Positioner
@@ -1791,7 +1791,7 @@ type Positioner struct{ Proxy }
 ```
 
 <a name="Positioner.Destroy"></a>
-### func \(\*Positioner\) Destroy
+### func (\*Positioner) Destroy
 
 ```go
 func (p *Positioner) Destroy() error
@@ -1800,16 +1800,16 @@ func (p *Positioner) Destroy() error
 Destroy destroys the positioner.
 
 <a name="Positioner.Dispatch"></a>
-### func \(\*Positioner\) Dispatch
+### func (\*Positioner) Dispatch
 
 ```go
 func (p *Positioner) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the Positioner \(Object\).
+Dispatch decodes event op for the Positioner (Object).
 
 <a name="Positioner.SetAnchor"></a>
-### func \(\*Positioner\) SetAnchor
+### func (\*Positioner) SetAnchor
 
 ```go
 func (p *Positioner) SetAnchor(a uint32) error
@@ -1818,7 +1818,7 @@ func (p *Positioner) SetAnchor(a uint32) error
 SetAnchor sets the point of the anchor rectangle the popup attaches to.
 
 <a name="Positioner.SetAnchorRect"></a>
-### func \(\*Positioner\) SetAnchorRect
+### func (\*Positioner) SetAnchorRect
 
 ```go
 func (p *Positioner) SetAnchorRect(x, y, w, h int32) error
@@ -1827,7 +1827,7 @@ func (p *Positioner) SetAnchorRect(x, y, w, h int32) error
 SetAnchorRect sets the rectangle, relative to the parent's window geometry and inside it, that the popup is placed against.
 
 <a name="Positioner.SetConstraintAdjustment"></a>
-### func \(\*Positioner\) SetConstraintAdjustment
+### func (\*Positioner) SetConstraintAdjustment
 
 ```go
 func (p *Positioner) SetConstraintAdjustment(flags uint32) error
@@ -1836,7 +1836,7 @@ func (p *Positioner) SetConstraintAdjustment(flags uint32) error
 SetConstraintAdjustment sets the Adjust\* flags.
 
 <a name="Positioner.SetGravity"></a>
-### func \(\*Positioner\) SetGravity
+### func (\*Positioner) SetGravity
 
 ```go
 func (p *Positioner) SetGravity(g uint32) error
@@ -1845,7 +1845,7 @@ func (p *Positioner) SetGravity(g uint32) error
 SetGravity sets the direction the popup extends from the anchor point.
 
 <a name="Positioner.SetOffset"></a>
-### func \(\*Positioner\) SetOffset
+### func (\*Positioner) SetOffset
 
 ```go
 func (p *Positioner) SetOffset(x, y int32) error
@@ -1854,16 +1854,16 @@ func (p *Positioner) SetOffset(x, y int32) error
 SetOffset moves the popup from the position the rules give.
 
 <a name="Positioner.SetReactive"></a>
-### func \(\*Positioner\) SetReactive
+### func (\*Positioner) SetReactive
 
 ```go
 func (p *Positioner) SetReactive() error
 ```
 
-SetReactive asks the compositor to place the popup again when the parent moves or resizes \(v3\+\).
+SetReactive asks the compositor to place the popup again when the parent moves or resizes (v3\+).
 
 <a name="Positioner.SetSize"></a>
-### func \(\*Positioner\) SetSize
+### func (\*Positioner) SetSize
 
 ```go
 func (p *Positioner) SetSize(w, h int32) error
@@ -1885,7 +1885,7 @@ type PrimaryDevice struct {
 ```
 
 <a name="PrimaryDevice.Destroy"></a>
-### func \(\*PrimaryDevice\) Destroy
+### func (\*PrimaryDevice) Destroy
 
 ```go
 func (d *PrimaryDevice) Destroy() error
@@ -1894,22 +1894,22 @@ func (d *PrimaryDevice) Destroy() error
 Destroy destroys the device.
 
 <a name="PrimaryDevice.Dispatch"></a>
-### func \(\*PrimaryDevice\) Dispatch
+### func (\*PrimaryDevice) Dispatch
 
 ```go
 func (d *PrimaryDevice) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the PrimaryDevice \(Object\).
+Dispatch decodes event op for the PrimaryDevice (Object).
 
 <a name="PrimaryDevice.SetSelection"></a>
-### func \(\*PrimaryDevice\) SetSelection
+### func (\*PrimaryDevice) SetSelection
 
 ```go
 func (d *PrimaryDevice) SetSelection(source *PrimarySource, serial uint32) error
 ```
 
-SetSelection sets the primary selection \(nil clears it\).
+SetSelection sets the primary selection (nil clears it).
 
 <a name="PrimaryOffer"></a>
 ## type PrimaryOffer
@@ -1924,7 +1924,7 @@ type PrimaryOffer struct {
 ```
 
 <a name="PrimaryOffer.Destroy"></a>
-### func \(\*PrimaryOffer\) Destroy
+### func (\*PrimaryOffer) Destroy
 
 ```go
 func (o *PrimaryOffer) Destroy() error
@@ -1933,16 +1933,16 @@ func (o *PrimaryOffer) Destroy() error
 Destroy destroys the offer.
 
 <a name="PrimaryOffer.Dispatch"></a>
-### func \(\*PrimaryOffer\) Dispatch
+### func (\*PrimaryOffer) Dispatch
 
 ```go
 func (o *PrimaryOffer) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the PrimaryOffer \(Object\).
+Dispatch decodes event op for the PrimaryOffer (Object).
 
 <a name="PrimaryOffer.Receive"></a>
-### func \(\*PrimaryOffer\) Receive
+### func (\*PrimaryOffer) Receive
 
 ```go
 func (o *PrimaryOffer) Receive(mime string, fd int) error
@@ -1960,7 +1960,7 @@ type PrimarySelectionManager struct{ Proxy }
 ```
 
 <a name="PrimarySelectionManager.CreateSource"></a>
-### func \(\*PrimarySelectionManager\) CreateSource
+### func (\*PrimarySelectionManager) CreateSource
 
 ```go
 func (m *PrimarySelectionManager) CreateSource() (*PrimarySource, error)
@@ -1969,16 +1969,16 @@ func (m *PrimarySelectionManager) CreateSource() (*PrimarySource, error)
 CreateSource creates a primary selection source.
 
 <a name="PrimarySelectionManager.Dispatch"></a>
-### func \(\*PrimarySelectionManager\) Dispatch
+### func (\*PrimarySelectionManager) Dispatch
 
 ```go
 func (*PrimarySelectionManager) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the PrimarySelectionManager \(Object\).
+Dispatch decodes event op for the PrimarySelectionManager (Object).
 
 <a name="PrimarySelectionManager.GetDevice"></a>
-### func \(\*PrimarySelectionManager\) GetDevice
+### func (\*PrimarySelectionManager) GetDevice
 
 ```go
 func (m *PrimarySelectionManager) GetDevice(seat *Seat) (*PrimaryDevice, error)
@@ -2000,7 +2000,7 @@ type PrimarySource struct {
 ```
 
 <a name="PrimarySource.Destroy"></a>
-### func \(\*PrimarySource\) Destroy
+### func (\*PrimarySource) Destroy
 
 ```go
 func (s *PrimarySource) Destroy() error
@@ -2009,16 +2009,16 @@ func (s *PrimarySource) Destroy() error
 Destroy destroys the source.
 
 <a name="PrimarySource.Dispatch"></a>
-### func \(\*PrimarySource\) Dispatch
+### func (\*PrimarySource) Dispatch
 
 ```go
 func (s *PrimarySource) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the PrimarySource \(Object\).
+Dispatch decodes event op for the PrimarySource (Object).
 
 <a name="PrimarySource.Offer"></a>
-### func \(\*PrimarySource\) Offer
+### func (\*PrimarySource) Offer
 
 ```go
 func (s *PrimarySource) Offer(mime string) error
@@ -2029,7 +2029,7 @@ Offer adds a mime type.
 <a name="ProtocolError"></a>
 ## type ProtocolError
 
-ProtocolError is a fatal error sent by the compositor about one object \(ObjectID, its protocol id\) with an interface\-specific Code and a Message for humans. Dispatch returns it; the connection is then unusable.
+ProtocolError is a fatal error sent by the compositor about one object (ObjectID, its protocol id) with an interface\-specific Code and a Message for humans. Dispatch returns it; the connection is then unusable.
 
 ```go
 type ProtocolError struct {
@@ -2040,7 +2040,7 @@ type ProtocolError struct {
 ```
 
 <a name="ProtocolError.Error"></a>
-### func \(\*ProtocolError\) Error
+### func (\*ProtocolError) Error
 
 ```go
 func (e *ProtocolError) Error() string
@@ -2060,7 +2060,7 @@ type Proxy struct {
 ```
 
 <a name="Proxy.Conn"></a>
-### func \(\*Proxy\) Conn
+### func (\*Proxy) Conn
 
 ```go
 func (p *Proxy) Conn() *Conn
@@ -2069,7 +2069,7 @@ func (p *Proxy) Conn() *Conn
 Conn returns the connection that owns the object.
 
 <a name="Proxy.ID"></a>
-### func \(\*Proxy\) ID
+### func (\*Proxy) ID
 
 ```go
 func (p *Proxy) ID() uint32
@@ -2078,16 +2078,16 @@ func (p *Proxy) ID() uint32
 ID returns the object's protocol id.
 
 <a name="Proxy.NewChild"></a>
-### func \(\*Proxy\) NewChild
+### func (\*Proxy) NewChild
 
 ```go
 func (p *Proxy) NewChild(c *Proxy, obj Object)
 ```
 
-NewChild registers obj, a new object that a request on p creates, on p's connection and gives it p's version, as the protocol does for objects made by a request. c is normally the Proxy embedded in obj. Bindings for protocols this package does not cover use it in place of Conn.Register for objects passed as a new\_id argument, so that c.Version\(\) reflects the version the object speaks. Call it before sending the request that creates the object.
+NewChild registers obj, a new object that a request on p creates, on p's connection and gives it p's version, as the protocol does for objects made by a request. c is normally the Proxy embedded in obj. Bindings for protocols this package does not cover use it in place of Conn.Register for objects passed as a new\_id argument, so that c.Version() reflects the version the object speaks. Call it before sending the request that creates the object.
 
 <a name="Proxy.Send"></a>
-### func \(\*Proxy\) Send
+### func (\*Proxy) Send
 
 ```go
 func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error
@@ -2096,15 +2096,15 @@ func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error
 Send writes a request for the object. build appends the arguments.
 
 <a name="Proxy.SendDestructor"></a>
-### func \(\*Proxy\) SendDestructor
+### func (\*Proxy) SendDestructor
 
 ```go
 func (p *Proxy) SendDestructor(opcode uint16, build func(e *Encoder)) error
 ```
 
-SendDestructor writes a destructor request for the object, as Send does, and then stops events for it: events the compositor sent before it saw the request are dropped instead of reaching the object's Dispatch. A client\-created object's id is freed for reuse once the compositor confirms it with wl\_display.delete\_id; a server\-created object \(one that arrived as a new\_id in an event\) is forgotten at once. Bindings for protocols this package does not cover use it for requests the protocol marks type="destructor". Call it once per object, and send no further requests on the object afterwards. The object is dropped even when the write fails, since the connection is then broken. Unlike Send, it must be called on the goroutine that dispatches.
+SendDestructor writes a destructor request for the object, as Send does, and then stops events for it: events the compositor sent before it saw the request are dropped instead of reaching the object's Dispatch. A client\-created object's id is freed for reuse once the compositor confirms it with wl\_display.delete\_id; a server\-created object (one that arrived as a new\_id in an event) is forgotten at once. Bindings for protocols this package does not cover use it for requests the protocol marks type="destructor". Call it once per object, and send no further requests on the object afterwards. The object is dropped even when the write fails, since the connection is then broken. Unlike Send, it must be called on the goroutine that dispatches.
 
-File descriptors carried by late events for a client\-created object are taken off the connection and closed \(see zombie\); for a server\-created object they are not yet, so outside bindings whose server\-created objects receive fd\-carrying events are not supported.
+File descriptors carried by late events for a client\-created object are taken off the connection and closed (see zombie); for a server\-created object they are not yet, so outside bindings whose server\-created objects receive fd\-carrying events are not supported.
 
 <details><summary>Example</summary>
 <p>
@@ -2187,7 +2187,7 @@ func main() {
 </details>
 
 <a name="Proxy.Version"></a>
-### func \(\*Proxy\) Version
+### func (\*Proxy) Version
 
 ```go
 func (p *Proxy) Version() uint32
@@ -2205,7 +2205,7 @@ type Region struct{ Proxy }
 ```
 
 <a name="Region.Add"></a>
-### func \(\*Region\) Add
+### func (\*Region) Add
 
 ```go
 func (r *Region) Add(x, y, w, h int32) error
@@ -2214,7 +2214,7 @@ func (r *Region) Add(x, y, w, h int32) error
 Add adds a rectangle.
 
 <a name="Region.Destroy"></a>
-### func \(\*Region\) Destroy
+### func (\*Region) Destroy
 
 ```go
 func (r *Region) Destroy() error
@@ -2223,16 +2223,16 @@ func (r *Region) Destroy() error
 Destroy destroys the region.
 
 <a name="Region.Dispatch"></a>
-### func \(\*Region\) Dispatch
+### func (\*Region) Dispatch
 
 ```go
 func (r *Region) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the Region \(Object\).
+Dispatch decodes event op for the Region (Object).
 
 <a name="Region.Subtract"></a>
-### func \(\*Region\) Subtract
+### func (\*Region) Subtract
 
 ```go
 func (r *Region) Subtract(x, y, w, h int32) error
@@ -2255,7 +2255,7 @@ type Registry struct {
 ```
 
 <a name="Registry.Bind"></a>
-### func \(\*Registry\) Bind
+### func (\*Registry) Bind
 
 ```go
 func (r *Registry) Bind(g Global, v uint32, p *Proxy, obj Object) error
@@ -2264,16 +2264,16 @@ func (r *Registry) Bind(g Global, v uint32, p *Proxy, obj Object) error
 Bind binds global g at version v to obj, which must embed p.
 
 <a name="Registry.Dispatch"></a>
-### func \(\*Registry\) Dispatch
+### func (\*Registry) Dispatch
 
 ```go
 func (r *Registry) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Registry \(Object\).
+Dispatch decodes event op for the Registry (Object).
 
 <a name="Registry.Find"></a>
-### func \(\*Registry\) Find
+### func (\*Registry) Find
 
 ```go
 func (r *Registry) Find(iface string) (Global, bool)
@@ -2298,16 +2298,16 @@ type Seat struct {
 ```
 
 <a name="Seat.Dispatch"></a>
-### func \(\*Seat\) Dispatch
+### func (\*Seat) Dispatch
 
 ```go
 func (s *Seat) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Seat \(Object\).
+Dispatch decodes event op for the Seat (Object).
 
 <a name="Seat.GetKeyboard"></a>
-### func \(\*Seat\) GetKeyboard
+### func (\*Seat) GetKeyboard
 
 ```go
 func (s *Seat) GetKeyboard() (*Keyboard, error)
@@ -2316,7 +2316,7 @@ func (s *Seat) GetKeyboard() (*Keyboard, error)
 GetKeyboard creates the seat's keyboard object.
 
 <a name="Seat.GetPointer"></a>
-### func \(\*Seat\) GetPointer
+### func (\*Seat) GetPointer
 
 ```go
 func (s *Seat) GetPointer() (*Pointer, error)
@@ -2325,7 +2325,7 @@ func (s *Seat) GetPointer() (*Pointer, error)
 GetPointer creates the seat's pointer object.
 
 <a name="Seat.GetTouch"></a>
-### func \(\*Seat\) GetTouch
+### func (\*Seat) GetTouch
 
 ```go
 func (s *Seat) GetTouch() (*Touch, error)
@@ -2378,13 +2378,13 @@ func main() {
 </details>
 
 <a name="Seat.Release"></a>
-### func \(\*Seat\) Release
+### func (\*Seat) Release
 
 ```go
 func (s *Seat) Release() error
 ```
 
-Release destroys the seat object \(v5\+\); events still on their way are dropped.
+Release destroys the seat object (v5\+); events still on their way are dropped.
 
 <a name="Shm"></a>
 ## type Shm
@@ -2399,7 +2399,7 @@ type Shm struct {
 ```
 
 <a name="Shm.CreatePool"></a>
-### func \(\*Shm\) CreatePool
+### func (\*Shm) CreatePool
 
 ```go
 func (s *Shm) CreatePool(fd int, size int32) (*ShmPool, error)
@@ -2408,18 +2408,18 @@ func (s *Shm) CreatePool(fd int, size int32) (*ShmPool, error)
 CreatePool creates a wl\_shm\_pool backed by fd, which the caller still owns.
 
 <a name="Shm.Dispatch"></a>
-### func \(\*Shm\) Dispatch
+### func (\*Shm) Dispatch
 
 ```go
 func (s *Shm) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Shm \(Object\).
+Dispatch decodes event op for the Shm (Object).
 
 <a name="ShmImage"></a>
 ## type ShmImage
 
-ShmImage is a still image in a wl\_shm buffer of its own, in ARGB8888. Use it for pictures the compositor reads but the app does not redraw: cursor images \(Pointer.SetCursorImage\) and toplevel icons \(xdg\-toplevel\-icon buffers\).
+ShmImage is a still image in a wl\_shm buffer of its own, in ARGB8888. Use it for pictures the compositor reads but the app does not redraw: cursor images (Pointer.SetCursorImage) and toplevel icons (xdg\-toplevel\-icon buffers).
 
 ```go
 type ShmImage struct {
@@ -2445,7 +2445,7 @@ The app keeps no file descriptor or mapping: the memory is closed on the client 
 It must be called on the goroutine that dispatches, since it adds objects to the connection's object map.
 
 <a name="ShmImage.Destroy"></a>
-### func \(\*ShmImage\) Destroy
+### func (\*ShmImage) Destroy
 
 ```go
 func (s *ShmImage) Destroy() error
@@ -2463,7 +2463,7 @@ type ShmPool struct{ Proxy }
 ```
 
 <a name="ShmPool.CreateBuffer"></a>
-### func \(\*ShmPool\) CreateBuffer
+### func (\*ShmPool) CreateBuffer
 
 ```go
 func (p *ShmPool) CreateBuffer(offset, width, height, stride int32, format uint32) (*Buffer, error)
@@ -2472,7 +2472,7 @@ func (p *ShmPool) CreateBuffer(offset, width, height, stride int32, format uint3
 CreateBuffer creates a buffer from part of the pool.
 
 <a name="ShmPool.Destroy"></a>
-### func \(\*ShmPool\) Destroy
+### func (\*ShmPool) Destroy
 
 ```go
 func (p *ShmPool) Destroy() error
@@ -2481,16 +2481,16 @@ func (p *ShmPool) Destroy() error
 Destroy destroys the pool. Buffers created from it stay valid.
 
 <a name="ShmPool.Dispatch"></a>
-### func \(\*ShmPool\) Dispatch
+### func (\*ShmPool) Dispatch
 
 ```go
 func (p *ShmPool) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the ShmPool \(Object\).
+Dispatch decodes event op for the ShmPool (Object).
 
 <a name="ShmPool.Resize"></a>
-### func \(\*ShmPool\) Resize
+### func (\*ShmPool) Resize
 
 ```go
 func (p *ShmPool) Resize(size int32) error
@@ -2512,7 +2512,7 @@ type Surface struct {
 ```
 
 <a name="Surface.Attach"></a>
-### func \(\*Surface\) Attach
+### func (\*Surface) Attach
 
 ```go
 func (s *Surface) Attach(b *Buffer, x, y int32) error
@@ -2521,7 +2521,7 @@ func (s *Surface) Attach(b *Buffer, x, y int32) error
 Attach sets the pending buffer. A nil buffer unmaps the surface.
 
 <a name="Surface.Commit"></a>
-### func \(\*Surface\) Commit
+### func (\*Surface) Commit
 
 ```go
 func (s *Surface) Commit() error
@@ -2530,7 +2530,7 @@ func (s *Surface) Commit() error
 Commit applies pending state.
 
 <a name="Surface.Damage"></a>
-### func \(\*Surface\) Damage
+### func (\*Surface) Damage
 
 ```go
 func (s *Surface) Damage(x, y, w, h int32) error
@@ -2539,16 +2539,16 @@ func (s *Surface) Damage(x, y, w, h int32) error
 Damage marks a region, in surface coordinates, as changed.
 
 <a name="Surface.DamageBuffer"></a>
-### func \(\*Surface\) DamageBuffer
+### func (\*Surface) DamageBuffer
 
 ```go
 func (s *Surface) DamageBuffer(x, y, w, h int32) error
 ```
 
-DamageBuffer marks a region, in buffer coordinates, as changed \(wl\_surface v4\+\).
+DamageBuffer marks a region, in buffer coordinates, as changed (wl\_surface v4\+).
 
 <a name="Surface.Destroy"></a>
-### func \(\*Surface\) Destroy
+### func (\*Surface) Destroy
 
 ```go
 func (s *Surface) Destroy() error
@@ -2557,16 +2557,16 @@ func (s *Surface) Destroy() error
 Destroy deletes the surface.
 
 <a name="Surface.Dispatch"></a>
-### func \(\*Surface\) Dispatch
+### func (\*Surface) Dispatch
 
 ```go
 func (s *Surface) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Surface \(Object\).
+Dispatch decodes event op for the Surface (Object).
 
 <a name="Surface.Frame"></a>
-### func \(\*Surface\) Frame
+### func (\*Surface) Frame
 
 ```go
 func (s *Surface) Frame() (*Callback, error)
@@ -2575,22 +2575,22 @@ func (s *Surface) Frame() (*Callback, error)
 Frame requests a callback when it is a good time to draw the next frame.
 
 <a name="Surface.SetBufferScale"></a>
-### func \(\*Surface\) SetBufferScale
+### func (\*Surface) SetBufferScale
 
 ```go
 func (s *Surface) SetBufferScale(scale int32) error
 ```
 
-SetBufferScale sets the buffer scale \(wl\_surface v3\+\).
+SetBufferScale sets the buffer scale (wl\_surface v3\+).
 
 <a name="Surface.SetInputRegion"></a>
-### func \(\*Surface\) SetInputRegion
+### func (\*Surface) SetInputRegion
 
 ```go
 func (s *Surface) SetInputRegion(r *Region) error
 ```
 
-SetInputRegion sets where the surface takes pointer and touch input. nil means everywhere \(the default\); an empty region means nowhere. The region is copied, so it may be destroyed right away.
+SetInputRegion sets where the surface takes pointer and touch input. nil means everywhere (the default); an empty region means nowhere. The region is copied, so it may be destroyed right away.
 
 <a name="TextInput"></a>
 ## type TextInput
@@ -2609,7 +2609,7 @@ type TextInput struct {
 ```
 
 <a name="TextInput.Commit"></a>
-### func \(\*TextInput\) Commit
+### func (\*TextInput) Commit
 
 ```go
 func (t *TextInput) Commit() error
@@ -2618,7 +2618,7 @@ func (t *TextInput) Commit() error
 Commit applies the requests sent since the last Commit.
 
 <a name="TextInput.Commits"></a>
-### func \(\*TextInput\) Commits
+### func (\*TextInput) Commits
 
 ```go
 func (t *TextInput) Commits() uint32
@@ -2627,7 +2627,7 @@ func (t *TextInput) Commits() uint32
 Commits returns how many Commit requests were sent; compare it with a done event's serial to see whether the event answers the latest state.
 
 <a name="TextInput.Destroy"></a>
-### func \(\*TextInput\) Destroy
+### func (\*TextInput) Destroy
 
 ```go
 func (t *TextInput) Destroy() error
@@ -2636,34 +2636,34 @@ func (t *TextInput) Destroy() error
 Destroy destroys the object.
 
 <a name="TextInput.Disable"></a>
-### func \(\*TextInput\) Disable
+### func (\*TextInput) Disable
 
 ```go
 func (t *TextInput) Disable() error
 ```
 
-Disable turns it off \(takes effect on Commit\).
+Disable turns it off (takes effect on Commit).
 
 <a name="TextInput.Dispatch"></a>
-### func \(\*TextInput\) Dispatch
+### func (\*TextInput) Dispatch
 
 ```go
 func (t *TextInput) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the TextInput \(Object\).
+Dispatch decodes event op for the TextInput (Object).
 
 <a name="TextInput.Enable"></a>
-### func \(\*TextInput\) Enable
+### func (\*TextInput) Enable
 
 ```go
 func (t *TextInput) Enable() error
 ```
 
-Enable asks for input method support \(takes effect on Commit\).
+Enable asks for input method support (takes effect on Commit).
 
 <a name="TextInput.SetContentType"></a>
-### func \(\*TextInput\) SetContentType
+### func (\*TextInput) SetContentType
 
 ```go
 func (t *TextInput) SetContentType(hint, purpose uint32) error
@@ -2672,7 +2672,7 @@ func (t *TextInput) SetContentType(hint, purpose uint32) error
 SetContentType describes the field.
 
 <a name="TextInput.SetCursorRectangle"></a>
-### func \(\*TextInput\) SetCursorRectangle
+### func (\*TextInput) SetCursorRectangle
 
 ```go
 func (t *TextInput) SetCursorRectangle(x, y, w, h int32) error
@@ -2681,7 +2681,7 @@ func (t *TextInput) SetCursorRectangle(x, y, w, h int32) error
 SetCursorRectangle places the candidate window, in surface coordinates.
 
 <a name="TextInput.SetSurroundingText"></a>
-### func \(\*TextInput\) SetSurroundingText
+### func (\*TextInput) SetSurroundingText
 
 ```go
 func (t *TextInput) SetSurroundingText(text string, cursor, anchor int32) error
@@ -2690,13 +2690,13 @@ func (t *TextInput) SetSurroundingText(text string, cursor, anchor int32) error
 SetSurroundingText describes the text around the cursor: cursor and anchor are byte offsets into text, which must be under 4000 bytes.
 
 <a name="TextInput.SetTextChangeCause"></a>
-### func \(\*TextInput\) SetTextChangeCause
+### func (\*TextInput) SetTextChangeCause
 
 ```go
 func (t *TextInput) SetTextChangeCause(cause uint32) error
 ```
 
-SetTextChangeCause says whether the last change came from the input method \(0\) or elsewhere \(1\).
+SetTextChangeCause says whether the last change came from the input method (0) or elsewhere (1).
 
 <a name="TextInputManager"></a>
 ## type TextInputManager
@@ -2708,16 +2708,16 @@ type TextInputManager struct{ Proxy }
 ```
 
 <a name="TextInputManager.Dispatch"></a>
-### func \(\*TextInputManager\) Dispatch
+### func (\*TextInputManager) Dispatch
 
 ```go
 func (*TextInputManager) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the TextInputManager \(Object\).
+Dispatch decodes event op for the TextInputManager (Object).
 
 <a name="TextInputManager.GetTextInput"></a>
-### func \(\*TextInputManager\) GetTextInput
+### func (\*TextInputManager) GetTextInput
 
 ```go
 func (m *TextInputManager) GetTextInput(seat *Seat) (*TextInput, error)
@@ -2761,7 +2761,7 @@ type Toplevel struct {
 ```
 
 <a name="Toplevel.Destroy"></a>
-### func \(\*Toplevel\) Destroy
+### func (\*Toplevel) Destroy
 
 ```go
 func (t *Toplevel) Destroy() error
@@ -2770,16 +2770,16 @@ func (t *Toplevel) Destroy() error
 Destroy destroys the toplevel.
 
 <a name="Toplevel.Dispatch"></a>
-### func \(\*Toplevel\) Dispatch
+### func (\*Toplevel) Dispatch
 
 ```go
 func (t *Toplevel) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Toplevel \(Object\).
+Dispatch decodes event op for the Toplevel (Object).
 
 <a name="Toplevel.Move"></a>
-### func \(\*Toplevel\) Move
+### func (\*Toplevel) Move
 
 ```go
 func (t *Toplevel) Move(seat Object, serial uint32) error
@@ -2788,7 +2788,7 @@ func (t *Toplevel) Move(seat Object, serial uint32) error
 Move starts an interactive move, from a pointer button press with the given serial.
 
 <a name="Toplevel.Resize"></a>
-### func \(\*Toplevel\) Resize
+### func (\*Toplevel) Resize
 
 ```go
 func (t *Toplevel) Resize(seat *Seat, serial, edges uint32) error
@@ -2797,7 +2797,7 @@ func (t *Toplevel) Resize(seat *Seat, serial, edges uint32) error
 Resize starts an interactive resize from the given edges.
 
 <a name="Toplevel.SetAppID"></a>
-### func \(\*Toplevel\) SetAppID
+### func (\*Toplevel) SetAppID
 
 ```go
 func (t *Toplevel) SetAppID(s string) error
@@ -2806,7 +2806,7 @@ func (t *Toplevel) SetAppID(s string) error
 SetAppID sets the application id, which compositors match to a .desktop file.
 
 <a name="Toplevel.SetFullscreen"></a>
-### func \(\*Toplevel\) SetFullscreen
+### func (\*Toplevel) SetFullscreen
 
 ```go
 func (t *Toplevel) SetFullscreen(output *Output) error
@@ -2815,7 +2815,7 @@ func (t *Toplevel) SetFullscreen(output *Output) error
 SetFullscreen asks for fullscreen, on output or wherever the compositor chooses when nil.
 
 <a name="Toplevel.SetMaxSize"></a>
-### func \(\*Toplevel\) SetMaxSize
+### func (\*Toplevel) SetMaxSize
 
 ```go
 func (t *Toplevel) SetMaxSize(w, h int32) error
@@ -2824,7 +2824,7 @@ func (t *Toplevel) SetMaxSize(w, h int32) error
 SetMaxSize sets the maximum window size; 0 means unlimited.
 
 <a name="Toplevel.SetMaximized"></a>
-### func \(\*Toplevel\) SetMaximized
+### func (\*Toplevel) SetMaximized
 
 ```go
 func (t *Toplevel) SetMaximized() error
@@ -2833,7 +2833,7 @@ func (t *Toplevel) SetMaximized() error
 SetMaximized asks for the window to be maximized.
 
 <a name="Toplevel.SetMinSize"></a>
-### func \(\*Toplevel\) SetMinSize
+### func (\*Toplevel) SetMinSize
 
 ```go
 func (t *Toplevel) SetMinSize(w, h int32) error
@@ -2842,7 +2842,7 @@ func (t *Toplevel) SetMinSize(w, h int32) error
 SetMinSize sets the minimum window size.
 
 <a name="Toplevel.SetMinimized"></a>
-### func \(\*Toplevel\) SetMinimized
+### func (\*Toplevel) SetMinimized
 
 ```go
 func (t *Toplevel) SetMinimized() error
@@ -2851,7 +2851,7 @@ func (t *Toplevel) SetMinimized() error
 SetMinimized asks for the window to be minimized.
 
 <a name="Toplevel.SetParent"></a>
-### func \(\*Toplevel\) SetParent
+### func (\*Toplevel) SetParent
 
 ```go
 func (t *Toplevel) SetParent(parent *Toplevel) error
@@ -2860,7 +2860,7 @@ func (t *Toplevel) SetParent(parent *Toplevel) error
 SetParent makes t a child of parent, or a top\-level window when nil.
 
 <a name="Toplevel.SetTitle"></a>
-### func \(\*Toplevel\) SetTitle
+### func (\*Toplevel) SetTitle
 
 ```go
 func (t *Toplevel) SetTitle(s string) error
@@ -2869,16 +2869,16 @@ func (t *Toplevel) SetTitle(s string) error
 SetTitle sets the window title.
 
 <a name="Toplevel.ShowWindowMenu"></a>
-### func \(\*Toplevel\) ShowWindowMenu
+### func (\*Toplevel) ShowWindowMenu
 
 ```go
 func (t *Toplevel) ShowWindowMenu(seat *Seat, serial uint32, x, y int32) error
 ```
 
-ShowWindowMenu asks for the compositor's window menu at \(x, y\).
+ShowWindowMenu asks for the compositor's window menu at (x, y).
 
 <a name="Toplevel.UnsetFullscreen"></a>
-### func \(\*Toplevel\) UnsetFullscreen
+### func (\*Toplevel) UnsetFullscreen
 
 ```go
 func (t *Toplevel) UnsetFullscreen() error
@@ -2887,7 +2887,7 @@ func (t *Toplevel) UnsetFullscreen() error
 UnsetFullscreen leaves fullscreen.
 
 <a name="Toplevel.UnsetMaximized"></a>
-### func \(\*Toplevel\) UnsetMaximized
+### func (\*Toplevel) UnsetMaximized
 
 ```go
 func (t *Toplevel) UnsetMaximized() error
@@ -2911,7 +2911,7 @@ type ToplevelDecoration struct {
 ```
 
 <a name="ToplevelDecoration.Destroy"></a>
-### func \(\*ToplevelDecoration\) Destroy
+### func (\*ToplevelDecoration) Destroy
 
 ```go
 func (d *ToplevelDecoration) Destroy() error
@@ -2920,16 +2920,16 @@ func (d *ToplevelDecoration) Destroy() error
 Destroy destroys the object.
 
 <a name="ToplevelDecoration.Dispatch"></a>
-### func \(\*ToplevelDecoration\) Dispatch
+### func (\*ToplevelDecoration) Dispatch
 
 ```go
 func (d *ToplevelDecoration) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the ToplevelDecoration \(Object\).
+Dispatch decodes event op for the ToplevelDecoration (Object).
 
 <a name="ToplevelDecoration.SetMode"></a>
-### func \(\*ToplevelDecoration\) SetMode
+### func (\*ToplevelDecoration) SetMode
 
 ```go
 func (d *ToplevelDecoration) SetMode(mode uint32) error
@@ -2938,7 +2938,7 @@ func (d *ToplevelDecoration) SetMode(mode uint32) error
 SetMode asks for a decoration mode.
 
 <a name="ToplevelDecoration.UnsetMode"></a>
-### func \(\*ToplevelDecoration\) UnsetMode
+### func (\*ToplevelDecoration) UnsetMode
 
 ```go
 func (d *ToplevelDecoration) UnsetMode() error
@@ -2975,22 +2975,22 @@ type Touch struct {
 ```
 
 <a name="Touch.Dispatch"></a>
-### func \(\*Touch\) Dispatch
+### func (\*Touch) Dispatch
 
 ```go
 func (t *Touch) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Touch \(Object\). A short event calls no handler; Conn reports the decoding error.
+Dispatch decodes event op for the Touch (Object). A short event calls no handler; Conn reports the decoding error.
 
 <a name="Touch.Release"></a>
-### func \(\*Touch\) Release
+### func (\*Touch) Release
 
 ```go
 func (t *Touch) Release() error
 ```
 
-Release destroys the touch object \(v3\+\); events still on their way are dropped. Before v3 there is no request for it and Release does nothing.
+Release destroys the touch object (v3\+); events still on their way are dropped. Before v3 there is no request for it and Release does nothing.
 
 <a name="Viewport"></a>
 ## type Viewport
@@ -3002,7 +3002,7 @@ type Viewport struct{ Proxy }
 ```
 
 <a name="Viewport.Destroy"></a>
-### func \(\*Viewport\) Destroy
+### func (\*Viewport) Destroy
 
 ```go
 func (v *Viewport) Destroy() error
@@ -3011,16 +3011,16 @@ func (v *Viewport) Destroy() error
 Destroy destroys the viewport.
 
 <a name="Viewport.Dispatch"></a>
-### func \(\*Viewport\) Dispatch
+### func (\*Viewport) Dispatch
 
 ```go
 func (*Viewport) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the Viewport \(Object\).
+Dispatch decodes event op for the Viewport (Object).
 
 <a name="Viewport.SetDestination"></a>
-### func \(\*Viewport\) SetDestination
+### func (\*Viewport) SetDestination
 
 ```go
 func (v *Viewport) SetDestination(w, h int32) error
@@ -3029,7 +3029,7 @@ func (v *Viewport) SetDestination(w, h int32) error
 SetDestination sets the surface size in surface\-local units. \-1, \-1 unsets it.
 
 <a name="Viewport.SetSource"></a>
-### func \(\*Viewport\) SetSource
+### func (\*Viewport) SetSource
 
 ```go
 func (v *Viewport) SetSource(x, y, w, h Fixed) error
@@ -3047,7 +3047,7 @@ type Viewporter struct{ Proxy }
 ```
 
 <a name="Viewporter.Destroy"></a>
-### func \(\*Viewporter\) Destroy
+### func (\*Viewporter) Destroy
 
 ```go
 func (v *Viewporter) Destroy() error
@@ -3056,16 +3056,16 @@ func (v *Viewporter) Destroy() error
 Destroy destroys the viewporter.
 
 <a name="Viewporter.Dispatch"></a>
-### func \(\*Viewporter\) Dispatch
+### func (\*Viewporter) Dispatch
 
 ```go
 func (*Viewporter) Dispatch(uint16, *Decoder) error
 ```
 
-Dispatch decodes event op for the Viewporter \(Object\).
+Dispatch decodes event op for the Viewporter (Object).
 
 <a name="Viewporter.GetViewport"></a>
-### func \(\*Viewporter\) GetViewport
+### func (\*Viewporter) GetViewport
 
 ```go
 func (v *Viewporter) GetViewport(s *Surface) (*Viewport, error)
@@ -3083,7 +3083,7 @@ type WmBase struct{ Proxy }
 ```
 
 <a name="WmBase.CreatePositioner"></a>
-### func \(\*WmBase\) CreatePositioner
+### func (\*WmBase) CreatePositioner
 
 ```go
 func (w *WmBase) CreatePositioner() (*Positioner, error)
@@ -3092,7 +3092,7 @@ func (w *WmBase) CreatePositioner() (*Positioner, error)
 CreatePositioner creates a positioner for placing popups.
 
 <a name="WmBase.Destroy"></a>
-### func \(\*WmBase\) Destroy
+### func (\*WmBase) Destroy
 
 ```go
 func (w *WmBase) Destroy() error
@@ -3101,16 +3101,16 @@ func (w *WmBase) Destroy() error
 Destroy destroys the object.
 
 <a name="WmBase.Dispatch"></a>
-### func \(\*WmBase\) Dispatch
+### func (\*WmBase) Dispatch
 
 ```go
 func (w *WmBase) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the WmBase \(Object\).
+Dispatch decodes event op for the WmBase (Object).
 
 <a name="WmBase.GetXdgSurface"></a>
-### func \(\*WmBase\) GetXdgSurface
+### func (\*WmBase) GetXdgSurface
 
 ```go
 func (w *WmBase) GetXdgSurface(s *Surface) (*XdgSurface, error)
@@ -3131,7 +3131,7 @@ type XdgSurface struct {
 ```
 
 <a name="XdgSurface.AckConfigure"></a>
-### func \(\*XdgSurface\) AckConfigure
+### func (\*XdgSurface) AckConfigure
 
 ```go
 func (x *XdgSurface) AckConfigure(serial uint32) error
@@ -3140,7 +3140,7 @@ func (x *XdgSurface) AckConfigure(serial uint32) error
 AckConfigure acknowledges a configure event.
 
 <a name="XdgSurface.Destroy"></a>
-### func \(\*XdgSurface\) Destroy
+### func (\*XdgSurface) Destroy
 
 ```go
 func (x *XdgSurface) Destroy() error
@@ -3149,25 +3149,25 @@ func (x *XdgSurface) Destroy() error
 Destroy destroys the object.
 
 <a name="XdgSurface.Dispatch"></a>
-### func \(\*XdgSurface\) Dispatch
+### func (\*XdgSurface) Dispatch
 
 ```go
 func (x *XdgSurface) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the XdgSurface \(Object\).
+Dispatch decodes event op for the XdgSurface (Object).
 
 <a name="XdgSurface.GetPopup"></a>
-### func \(\*XdgSurface\) GetPopup
+### func (\*XdgSurface) GetPopup
 
 ```go
 func (x *XdgSurface) GetPopup(parent *XdgSurface, pos *Positioner) (*Popup, error)
 ```
 
-GetPopup gives the surface the popup role. parent may be nil when another protocol \(layer\-shell\) provides it.
+GetPopup gives the surface the popup role. parent may be nil when another protocol (layer\-shell) provides it.
 
 <a name="XdgSurface.GetToplevel"></a>
-### func \(\*XdgSurface\) GetToplevel
+### func (\*XdgSurface) GetToplevel
 
 ```go
 func (x *XdgSurface) GetToplevel() (*Toplevel, error)
@@ -3176,7 +3176,7 @@ func (x *XdgSurface) GetToplevel() (*Toplevel, error)
 GetToplevel gives the surface the toplevel role.
 
 <a name="XdgSurface.SetWindowGeometry"></a>
-### func \(\*XdgSurface\) SetWindowGeometry
+### func (\*XdgSurface) SetWindowGeometry
 
 ```go
 func (x *XdgSurface) SetWindowGeometry(px, py, w, h int32) error

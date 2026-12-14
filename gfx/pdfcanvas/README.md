@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radui-go/gfx/pdfcanvas"
 ```
 
-Package pdfcanvas draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib\-go's doc/pdf writer. Paths, fills and strokes become PDF vector graphics, text becomes real text in embedded font subsets \(searchable and copyable\), and images are embedded. What PDF cannot express directly \(gradients, shadows, colour emoji glyph bitmaps\) is rasterized at the canvas's resolution and placed as an image, so everything a widget paints appears.
+Package pdfcanvas draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib\-go's doc/pdf writer. Paths, fills and strokes become PDF vector graphics, text becomes real text in embedded font subsets (searchable and copyable), and images are embedded. What PDF cannot express directly (gradients, shadows, colour emoji glyph bitmaps) is rasterized at the canvas's resolution and placed as an image, so everything a widget paints appears.
 
 ### Quick start
 
@@ -25,11 +25,11 @@ The canvas's device space is points times Resolution, so pixel\-based fallbacks 
 
 Package widget/pdfexport uses it to print widget trees, such as a Markdown document, across pages.
 
-Use it to draw your own vector graphics into a PDF. To print a widget tree with page breaks, use widget/pdfexport, which builds on it; to write PDF without gfx \(forms, raw page content\), use radlib\-go's doc/pdf directly. A Canvas and its Document are for one goroutine at a time, and the canvas draws only until the writer is closed.
+Use it to draw your own vector graphics into a PDF. To print a widget tree with page breaks, use widget/pdfexport, which builds on it; to write PDF without gfx (forms, raw page content), use radlib\-go's doc/pdf directly. A Canvas and its Document are for one goroutine at a time, and the canvas draws only until the writer is closed.
 
 ### Known limits
 
-The page text \(what search, copy and screen readers get\) comes from each font's ToUnicode map, filled per shaping cluster; no ActualText marked content is written. When one cluster's glyphs come from different fonts, such as a base letter from the primary font and its combining mark from a fallback font, the cluster's whole text is attached to its first glyph in glyph order, and the glyphs from the other font carry no text. Copying only the second font's glyphs copies nothing, and if the first font is not drawn as PDF text \(a colour font, say\) the cluster's text is missing. Glyphs not drawn as PDF text \(colour emoji, fonts that forbid embedding, rotated or non\-solid text\) carry no text at all. Each use of a glyph keeps its own text \(doc/pdf gives a glyph drawn with different texts a code for each\), so a letter or mark that is part of a cluster in one place and alone in another copies correctly in both, right\-to\-left text with marks included.
+The page text (what search, copy and screen readers get) comes from each font's ToUnicode map, filled per shaping cluster; no ActualText marked content is written. When one cluster's glyphs come from different fonts, such as a base letter from the primary font and its combining mark from a fallback font, the cluster's whole text is attached to its first glyph in glyph order, and the glyphs from the other font carry no text. Copying only the second font's glyphs copies nothing, and if the first font is not drawn as PDF text (a colour font, say) the cluster's text is missing. Glyphs not drawn as PDF text (colour emoji, fonts that forbid embedding, rotated or non\-solid text) carry no text at all. Each use of a glyph keeps its own text (doc/pdf gives a glyph drawn with different texts a code for each), so a letter or mark that is part of a cluster in one place and alone in another copies correctly in both, right\-to\-left text with marks included.
 
 <details><summary>Example</summary>
 <p>
@@ -74,38 +74,38 @@ true
 ## Index
 
 - [type Canvas](<#Canvas>)
-  - [func \(c \*Canvas\) BackdropFilter\(\*gfx.Path, gfx.Filter\)](<#Canvas.BackdropFilter>)
-  - [func \(c \*Canvas\) Clear\(col gfx.Color\)](<#Canvas.Clear>)
-  - [func \(c \*Canvas\) ClipPath\(p \*gfx.Path\)](<#Canvas.ClipPath>)
-  - [func \(c \*Canvas\) ClipRect\(r gfx.Rect\)](<#Canvas.ClipRect>)
-  - [func \(c \*Canvas\) Concat\(m gfx.Affine\)](<#Canvas.Concat>)
-  - [func \(c \*Canvas\) DrawGlyphs\(run text.Run, src string, x, y float64, paint gfx.Paint\) bool](<#Canvas.DrawGlyphs>)
-  - [func \(c \*Canvas\) DrawImage\(src \*gfx.Surface, dst gfx.Rect\)](<#Canvas.DrawImage>)
-  - [func \(c \*Canvas\) DrawMask\(m \*gfx.Mask, x, y int, paint gfx.Paint\)](<#Canvas.DrawMask>)
-  - [func \(c \*Canvas\) DrawShadow\(p \*gfx.Path, offset gfx.Point, blur float64, col gfx.Color\)](<#Canvas.DrawShadow>)
-  - [func \(c \*Canvas\) Fill\(p \*gfx.Path, paint gfx.Paint\)](<#Canvas.Fill>)
-  - [func \(c \*Canvas\) FillRect\(r gfx.Rect, paint gfx.Paint\)](<#Canvas.FillRect>)
-  - [func \(c \*Canvas\) Page\(\) \*pdf.Canvas](<#Canvas.Page>)
-  - [func \(c \*Canvas\) ResetClip\(\)](<#Canvas.ResetClip>)
-  - [func \(c \*Canvas\) Resolution\(\) float64](<#Canvas.Resolution>)
-  - [func \(c \*Canvas\) Restore\(\)](<#Canvas.Restore>)
-  - [func \(c \*Canvas\) Rotate\(rad float64\)](<#Canvas.Rotate>)
-  - [func \(c \*Canvas\) Save\(\)](<#Canvas.Save>)
-  - [func \(c \*Canvas\) SaveFilterLayer\(alpha float64, mode gfx.BlendMode, f gfx.Filter\)](<#Canvas.SaveFilterLayer>)
-  - [func \(c \*Canvas\) SaveLayer\(alpha float64, mode gfx.BlendMode\)](<#Canvas.SaveLayer>)
-  - [func \(c \*Canvas\) Scale\(sx, sy float64\)](<#Canvas.Scale>)
-  - [func \(c \*Canvas\) SetAlpha\(a float64\)](<#Canvas.SetAlpha>)
-  - [func \(c \*Canvas\) SetBlendMode\(gfx.BlendMode\)](<#Canvas.SetBlendMode>)
-  - [func \(c \*Canvas\) SetTransform\(m gfx.Affine\)](<#Canvas.SetTransform>)
-  - [func \(c \*Canvas\) Size\(\) \(w, h int\)](<#Canvas.Size>)
-  - [func \(c \*Canvas\) Stroke\(p \*gfx.Path, st gfx.StrokeStyle, paint gfx.Paint\)](<#Canvas.Stroke>)
-  - [func \(c \*Canvas\) ToPage\(p gfx.Point\) gfx.Point](<#Canvas.ToPage>)
-  - [func \(c \*Canvas\) Transform\(\) gfx.Affine](<#Canvas.Transform>)
-  - [func \(c \*Canvas\) Translate\(x, y float64\)](<#Canvas.Translate>)
+  - [func (c \*Canvas) BackdropFilter(\*gfx.Path, gfx.Filter)](<#Canvas.BackdropFilter>)
+  - [func (c \*Canvas) Clear(col gfx.Color)](<#Canvas.Clear>)
+  - [func (c \*Canvas) ClipPath(p \*gfx.Path)](<#Canvas.ClipPath>)
+  - [func (c \*Canvas) ClipRect(r gfx.Rect)](<#Canvas.ClipRect>)
+  - [func (c \*Canvas) Concat(m gfx.Affine)](<#Canvas.Concat>)
+  - [func (c \*Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Paint) bool](<#Canvas.DrawGlyphs>)
+  - [func (c \*Canvas) DrawImage(src \*gfx.Surface, dst gfx.Rect)](<#Canvas.DrawImage>)
+  - [func (c \*Canvas) DrawMask(m \*gfx.Mask, x, y int, paint gfx.Paint)](<#Canvas.DrawMask>)
+  - [func (c \*Canvas) DrawShadow(p \*gfx.Path, offset gfx.Point, blur float64, col gfx.Color)](<#Canvas.DrawShadow>)
+  - [func (c \*Canvas) Fill(p \*gfx.Path, paint gfx.Paint)](<#Canvas.Fill>)
+  - [func (c \*Canvas) FillRect(r gfx.Rect, paint gfx.Paint)](<#Canvas.FillRect>)
+  - [func (c \*Canvas) Page() \*pdf.Canvas](<#Canvas.Page>)
+  - [func (c \*Canvas) ResetClip()](<#Canvas.ResetClip>)
+  - [func (c \*Canvas) Resolution() float64](<#Canvas.Resolution>)
+  - [func (c \*Canvas) Restore()](<#Canvas.Restore>)
+  - [func (c \*Canvas) Rotate(rad float64)](<#Canvas.Rotate>)
+  - [func (c \*Canvas) Save()](<#Canvas.Save>)
+  - [func (c \*Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter)](<#Canvas.SaveFilterLayer>)
+  - [func (c \*Canvas) SaveLayer(alpha float64, mode gfx.BlendMode)](<#Canvas.SaveLayer>)
+  - [func (c \*Canvas) Scale(sx, sy float64)](<#Canvas.Scale>)
+  - [func (c \*Canvas) SetAlpha(a float64)](<#Canvas.SetAlpha>)
+  - [func (c \*Canvas) SetBlendMode(gfx.BlendMode)](<#Canvas.SetBlendMode>)
+  - [func (c \*Canvas) SetTransform(m gfx.Affine)](<#Canvas.SetTransform>)
+  - [func (c \*Canvas) Size() (w, h int)](<#Canvas.Size>)
+  - [func (c \*Canvas) Stroke(p \*gfx.Path, st gfx.StrokeStyle, paint gfx.Paint)](<#Canvas.Stroke>)
+  - [func (c \*Canvas) ToPage(p gfx.Point) gfx.Point](<#Canvas.ToPage>)
+  - [func (c \*Canvas) Transform() gfx.Affine](<#Canvas.Transform>)
+  - [func (c \*Canvas) Translate(x, y float64)](<#Canvas.Translate>)
 - [type Document](<#Document>)
-  - [func NewDocument\(w \*pdf.Writer\) \*Document](<#NewDocument>)
-  - [func \(d \*Document\) NewCanvas\(page \*pdf.Canvas, opt \*Options\) \*Canvas](<#Document.NewCanvas>)
-  - [func \(d \*Document\) Writer\(\) \*pdf.Writer](<#Document.Writer>)
+  - [func NewDocument(w \*pdf.Writer) \*Document](<#NewDocument>)
+  - [func (d \*Document) NewCanvas(page \*pdf.Canvas, opt \*Options) \*Canvas](<#Document.NewCanvas>)
+  - [func (d \*Document) Writer() \*pdf.Writer](<#Document.Writer>)
 - [type Options](<#Options>)
 
 
@@ -169,7 +169,7 @@ true true
 </details>
 
 <a name="Canvas.BackdropFilter"></a>
-### func \(\*Canvas\) BackdropFilter
+### func (\*Canvas) BackdropFilter
 
 ```go
 func (c *Canvas) BackdropFilter(*gfx.Path, gfx.Filter)
@@ -178,16 +178,16 @@ func (c *Canvas) BackdropFilter(*gfx.Path, gfx.Filter)
 BackdropFilter does nothing: a PDF page cannot be read back to blur what is behind.
 
 <a name="Canvas.Clear"></a>
-### func \(\*Canvas\) Clear
+### func (\*Canvas) Clear
 
 ```go
 func (c *Canvas) Clear(col gfx.Color)
 ```
 
-Clear fills the canvas's whole area \(Options.Width by Options.Height points from Options.Origin\) with col. The transform does not apply.
+Clear fills the canvas's whole area (Options.Width by Options.Height points from Options.Origin) with col. The transform does not apply.
 
 <a name="Canvas.ClipPath"></a>
-### func \(\*Canvas\) ClipPath
+### func (\*Canvas) ClipPath
 
 ```go
 func (c *Canvas) ClipPath(p *gfx.Path)
@@ -196,16 +196,16 @@ func (c *Canvas) ClipPath(p *gfx.Path)
 ClipPath intersects the clip with a path.
 
 <a name="Canvas.ClipRect"></a>
-### func \(\*Canvas\) ClipRect
+### func (\*Canvas) ClipRect
 
 ```go
 func (c *Canvas) ClipRect(r gfx.Rect)
 ```
 
-ClipRect narrows the clip to r, a rectangle in the current coordinates \(the transform applies\). It is ClipPath of a rectangle.
+ClipRect narrows the clip to r, a rectangle in the current coordinates (the transform applies). It is ClipPath of a rectangle.
 
 <a name="Canvas.Concat"></a>
-### func \(\*Canvas\) Concat
+### func (\*Canvas) Concat
 
 ```go
 func (c *Canvas) Concat(m gfx.Affine)
@@ -214,16 +214,16 @@ func (c *Canvas) Concat(m gfx.Affine)
 Concat applies m before the current transform.
 
 <a name="Canvas.DrawGlyphs"></a>
-### func \(\*Canvas\) DrawGlyphs
+### func (\*Canvas) DrawGlyphs
 
 ```go
 func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Paint) bool
 ```
 
-DrawGlyphs draws a run as PDF text in an embedded subset of its font \(text.GlyphDrawer\). Colour fonts, fonts that forbid embedding and rotated text return false and are drawn the usual way.
+DrawGlyphs draws a run as PDF text in an embedded subset of its font (text.GlyphDrawer). Colour fonts, fonts that forbid embedding and rotated text return false and are drawn the usual way.
 
 <a name="Canvas.DrawImage"></a>
-### func \(\*Canvas\) DrawImage
+### func (\*Canvas) DrawImage
 
 ```go
 func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect)
@@ -234,25 +234,25 @@ DrawImage draws src into dst, given in user coordinates. Under a rotation it fil
 Images are embedded once per distinct content: drawing the same pixels again, from any surface, reuses the embedded image, and a surface changed since it was last drawn is embedded anew. The Document keeps no reference to src.
 
 <a name="Canvas.DrawMask"></a>
-### func \(\*Canvas\) DrawMask
+### func (\*Canvas) DrawMask
 
 ```go
 func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint)
 ```
 
-DrawMask paints paint through a coverage mask at device pixel \(x, y\).
+DrawMask paints paint through a coverage mask at device pixel (x, y).
 
 <a name="Canvas.DrawShadow"></a>
-### func \(\*Canvas\) DrawShadow
+### func (\*Canvas) DrawShadow
 
 ```go
 func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx.Color)
 ```
 
-DrawShadow draws p's shadow with the arguments of gfx.Surface.DrawShadow \(offset and blur in the current coordinates, colour col\). A PDF has no blur, so the shadow is rasterized at the canvas's Resolution and placed as an image.
+DrawShadow draws p's shadow with the arguments of gfx.Surface.DrawShadow (offset and blur in the current coordinates, colour col). A PDF has no blur, so the shadow is rasterized at the canvas's Resolution and placed as an image.
 
 <a name="Canvas.Fill"></a>
-### func \(\*Canvas\) Fill
+### func (\*Canvas) Fill
 
 ```go
 func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint)
@@ -261,7 +261,7 @@ func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint)
 Fill fills a path: in PDF vector form for a colour, rasterized for other paints.
 
 <a name="Canvas.FillRect"></a>
-### func \(\*Canvas\) FillRect
+### func (\*Canvas) FillRect
 
 ```go
 func (c *Canvas) FillRect(r gfx.Rect, paint gfx.Paint)
@@ -270,7 +270,7 @@ func (c *Canvas) FillRect(r gfx.Rect, paint gfx.Paint)
 FillRect fills r, in the current coordinates, with paint: vector for a colour, rasterized for other paints, as Fill does.
 
 <a name="Canvas.Page"></a>
-### func \(\*Canvas\) Page
+### func (\*Canvas) Page
 
 ```go
 func (c *Canvas) Page() *pdf.Canvas
@@ -279,7 +279,7 @@ func (c *Canvas) Page() *pdf.Canvas
 Page returns the PDF page the canvas draws on, for adding links or drawing with doc/pdf directly.
 
 <a name="Canvas.ResetClip"></a>
-### func \(\*Canvas\) ResetClip
+### func (\*Canvas) ResetClip
 
 ```go
 func (c *Canvas) ResetClip()
@@ -288,7 +288,7 @@ func (c *Canvas) ResetClip()
 ResetClip removes every clip set so far.
 
 <a name="Canvas.Resolution"></a>
-### func \(\*Canvas\) Resolution
+### func (\*Canvas) Resolution
 
 ```go
 func (c *Canvas) Resolution() float64
@@ -297,7 +297,7 @@ func (c *Canvas) Resolution() float64
 Resolution returns the device pixels per point.
 
 <a name="Canvas.Restore"></a>
-### func \(\*Canvas\) Restore
+### func (\*Canvas) Restore
 
 ```go
 func (c *Canvas) Restore()
@@ -306,7 +306,7 @@ func (c *Canvas) Restore()
 Restore pops the state saved by the matching Save or SaveLayer.
 
 <a name="Canvas.Rotate"></a>
-### func \(\*Canvas\) Rotate
+### func (\*Canvas) Rotate
 
 ```go
 func (c *Canvas) Rotate(rad float64)
@@ -315,7 +315,7 @@ func (c *Canvas) Rotate(rad float64)
 Rotate turns what is drawn next by rad radians.
 
 <a name="Canvas.Save"></a>
-### func \(\*Canvas\) Save
+### func (\*Canvas) Save
 
 ```go
 func (c *Canvas) Save()
@@ -324,7 +324,7 @@ func (c *Canvas) Save()
 Save pushes the transform, clip and alpha; Restore pops them.
 
 <a name="Canvas.SaveFilterLayer"></a>
-### func \(\*Canvas\) SaveFilterLayer
+### func (\*Canvas) SaveFilterLayer
 
 ```go
 func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter)
@@ -333,7 +333,7 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 SaveFilterLayer is SaveLayer; the filter is not applied.
 
 <a name="Canvas.SaveLayer"></a>
-### func \(\*Canvas\) SaveLayer
+### func (\*Canvas) SaveLayer
 
 ```go
 func (c *Canvas) SaveLayer(alpha float64, mode gfx.BlendMode)
@@ -342,7 +342,7 @@ func (c *Canvas) SaveLayer(alpha float64, mode gfx.BlendMode)
 SaveLayer saves and dims what follows by alpha. Blend modes are not kept: PDF draws normally.
 
 <a name="Canvas.Scale"></a>
-### func \(\*Canvas\) Scale
+### func (\*Canvas) Scale
 
 ```go
 func (c *Canvas) Scale(sx, sy float64)
@@ -351,7 +351,7 @@ func (c *Canvas) Scale(sx, sy float64)
 Scale multiplies the scale of what is drawn next by sx horizontally and sy vertically, about the current origin.
 
 <a name="Canvas.SetAlpha"></a>
-### func \(\*Canvas\) SetAlpha
+### func (\*Canvas) SetAlpha
 
 ```go
 func (c *Canvas) SetAlpha(a float64)
@@ -360,7 +360,7 @@ func (c *Canvas) SetAlpha(a float64)
 SetAlpha sets the opacity applied to what is drawn next.
 
 <a name="Canvas.SetBlendMode"></a>
-### func \(\*Canvas\) SetBlendMode
+### func (\*Canvas) SetBlendMode
 
 ```go
 func (c *Canvas) SetBlendMode(gfx.BlendMode)
@@ -369,7 +369,7 @@ func (c *Canvas) SetBlendMode(gfx.BlendMode)
 SetBlendMode does nothing: PDF output always draws source over.
 
 <a name="Canvas.SetTransform"></a>
-### func \(\*Canvas\) SetTransform
+### func (\*Canvas) SetTransform
 
 ```go
 func (c *Canvas) SetTransform(m gfx.Affine)
@@ -378,7 +378,7 @@ func (c *Canvas) SetTransform(m gfx.Affine)
 SetTransform replaces the current transform.
 
 <a name="Canvas.Size"></a>
-### func \(\*Canvas\) Size
+### func (\*Canvas) Size
 
 ```go
 func (c *Canvas) Size() (w, h int)
@@ -387,7 +387,7 @@ func (c *Canvas) Size() (w, h int)
 Size returns the drawable area in device pixels.
 
 <a name="Canvas.Stroke"></a>
-### func \(\*Canvas\) Stroke
+### func (\*Canvas) Stroke
 
 ```go
 func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint)
@@ -396,16 +396,16 @@ func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint)
 Stroke strokes p with the style st and paint: in PDF vector form for a colour, rasterized for other paints, as Fill does. A zero st.Width strokes with width 1.
 
 <a name="Canvas.ToPage"></a>
-### func \(\*Canvas\) ToPage
+### func (\*Canvas) ToPage
 
 ```go
 func (c *Canvas) ToPage(p gfx.Point) gfx.Point
 ```
 
-ToPage converts a point in user coordinates \(under the current transform\) to page points, for placing links and destinations.
+ToPage converts a point in user coordinates (under the current transform) to page points, for placing links and destinations.
 
 <a name="Canvas.Transform"></a>
-### func \(\*Canvas\) Transform
+### func (\*Canvas) Transform
 
 ```go
 func (c *Canvas) Transform() gfx.Affine
@@ -414,13 +414,13 @@ func (c *Canvas) Transform() gfx.Affine
 Transform returns the current transform.
 
 <a name="Canvas.Translate"></a>
-### func \(\*Canvas\) Translate
+### func (\*Canvas) Translate
 
 ```go
 func (c *Canvas) Translate(x, y float64)
 ```
 
-Translate moves the origin by \(x, y\), in the canvas's current coordinates \(so after a Scale, the units are scaled\), for what is drawn next.
+Translate moves the origin by (x, y), in the canvas's current coordinates (so after a Scale, the units are scaled), for what is drawn next.
 
 <a name="Document"></a>
 ## type Document
@@ -443,7 +443,7 @@ func NewDocument(w *pdf.Writer) *Document
 NewDocument returns a Document drawing with w.
 
 <a name="Document.NewCanvas"></a>
-### func \(\*Document\) NewCanvas
+### func (\*Document) NewCanvas
 
 ```go
 func (d *Document) NewCanvas(page *pdf.Canvas, opt *Options) *Canvas
@@ -452,7 +452,7 @@ func (d *Document) NewCanvas(page *pdf.Canvas, opt *Options) *Canvas
 NewCanvas returns a canvas on page, a page of the document's writer.
 
 <a name="Document.Writer"></a>
-### func \(\*Document\) Writer
+### func (\*Document) Writer
 
 ```go
 func (d *Document) Writer() *pdf.Writer

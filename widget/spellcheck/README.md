@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radui-go/widget/spellcheck"
 ```
 
-Package spellcheck marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib\-go's text/spell \(Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them\).
+Package spellcheck marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib\-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them).
 
 ### Quick start
 
@@ -21,9 +21,9 @@ editor.ContextMenu = func() []*widget.MenuItem {
 }
 ```
 
-Lines are checked as they are laid out and the results kept by line text, so typing re\-checks only the line being edited. URLs and email addresses are skipped; Ignore skips anything else that is not prose, such as code \(syntax.Highlighter.HasScope tells where that is\).
+Lines are checked as they are laid out and the results kept by line text, so typing re\-checks only the line being edited. URLs and email addresses are skipped; Ignore skips anything else that is not prose, such as code (syntax.Highlighter.HasScope tells where that is).
 
-It needs a Hunspell dictionary on disk \(spell.OpenLang finds the installed ones\); without one there is nothing to check against. It checks words, not grammar.
+It needs a Hunspell dictionary on disk (spell.OpenLang finds the installed ones); without one there is nothing to check against. It checks words, not grammar.
 
 <details><summary>Example</summary>
 <p>
@@ -76,23 +76,23 @@ underlined: wrold
 ## Index
 
 - [type Checker](<#Checker>)
-  - [func New\(d \*spell.Dictionary\) \*Checker](<#New>)
-  - [func \(c \*Checker\) AddWord\(area \*widget.TextArea, word string\)](<#Checker.AddWord>)
-  - [func \(c \*Checker\) Dictionary\(\) \*spell.Dictionary](<#Checker.Dictionary>)
-  - [func \(c \*Checker\) Enabled\(\) bool](<#Checker.Enabled>)
-  - [func \(c \*Checker\) Forget\(\)](<#Checker.Forget>)
-  - [func \(c \*Checker\) Menu\(area \*widget.TextArea, onAdd func\(word string\)\) \[\]\*widget.MenuItem](<#Checker.Menu>)
-  - [func \(c \*Checker\) SetDictionary\(d \*spell.Dictionary\)](<#Checker.SetDictionary>)
-  - [func \(c \*Checker\) SetEnabled\(on bool\)](<#Checker.SetEnabled>)
-  - [func \(c \*Checker\) StyleLine\(i int, line string\) \[\]widget.TextStyle](<#Checker.StyleLine>)
-  - [func \(c \*Checker\) TextChanged\(start, end int, text string\)](<#Checker.TextChanged>)
-  - [func \(c \*Checker\) WordAt\(text string, i int\) \(start, end int, word string, ok bool\)](<#Checker.WordAt>)
+  - [func New(d \*spell.Dictionary) \*Checker](<#New>)
+  - [func (c \*Checker) AddWord(area \*widget.TextArea, word string)](<#Checker.AddWord>)
+  - [func (c \*Checker) Dictionary() \*spell.Dictionary](<#Checker.Dictionary>)
+  - [func (c \*Checker) Enabled() bool](<#Checker.Enabled>)
+  - [func (c \*Checker) Forget()](<#Checker.Forget>)
+  - [func (c \*Checker) Menu(area \*widget.TextArea, onAdd func(word string)) []\*widget.MenuItem](<#Checker.Menu>)
+  - [func (c \*Checker) SetDictionary(d \*spell.Dictionary)](<#Checker.SetDictionary>)
+  - [func (c \*Checker) SetEnabled(on bool)](<#Checker.SetEnabled>)
+  - [func (c \*Checker) StyleLine(i int, line string) []widget.TextStyle](<#Checker.StyleLine>)
+  - [func (c \*Checker) TextChanged(start, end int, text string)](<#Checker.TextChanged>)
+  - [func (c \*Checker) WordAt(text string, i int) (start, end int, word string, ok bool)](<#Checker.WordAt>)
 
 
 <a name="Checker"></a>
 ## type Checker
 
-Checker is a widget.TextStyler that underlines misspelled words. Use it from the UI goroutine \(it is not safe for concurrent use\). Make one with New; the zero Checker is not usable.
+Checker is a widget.TextStyler that underlines misspelled words. Use it from the UI goroutine (it is not safe for concurrent use). Make one with New; the zero Checker is not usable.
 
 ```go
 type Checker struct {
@@ -120,7 +120,7 @@ func New(d *spell.Dictionary) *Checker
 New returns a checker using dictionary d. With a nil d it marks nothing until SetDictionary gives it one.
 
 <a name="Checker.AddWord"></a>
-### func \(\*Checker\) AddWord
+### func (\*Checker) AddWord
 
 ```go
 func (c *Checker) AddWord(area *widget.TextArea, word string)
@@ -129,7 +129,7 @@ func (c *Checker) AddWord(area *widget.TextArea, word string)
 AddWord adds word to the dictionary for this run, forgets cached results and restyles area. Keep a personal word list yourself to add the words again at the next start. area may be nil. The checker must have a dictionary.
 
 <a name="Checker.Dictionary"></a>
-### func \(\*Checker\) Dictionary
+### func (\*Checker) Dictionary
 
 ```go
 func (c *Checker) Dictionary() *spell.Dictionary
@@ -138,7 +138,7 @@ func (c *Checker) Dictionary() *spell.Dictionary
 Dictionary returns the dictionary.
 
 <a name="Checker.Enabled"></a>
-### func \(\*Checker\) Enabled
+### func (\*Checker) Enabled
 
 ```go
 func (c *Checker) Enabled() bool
@@ -147,34 +147,34 @@ func (c *Checker) Enabled() bool
 Enabled reports whether marks are shown.
 
 <a name="Checker.Forget"></a>
-### func \(\*Checker\) Forget
+### func (\*Checker) Forget
 
 ```go
 func (c *Checker) Forget()
 ```
 
-Forget drops the cached results, after the word list changed \(Add, Remove\); call TextArea.Restyle afterwards. AddWord does both.
+Forget drops the cached results, after the word list changed (Add, Remove); call TextArea.Restyle afterwards. AddWord does both.
 
 <a name="Checker.Menu"></a>
-### func \(\*Checker\) Menu
+### func (\*Checker) Menu
 
 ```go
 func (c *Checker) Menu(area *widget.TextArea, onAdd func(word string)) []*widget.MenuItem
 ```
 
-Menu returns context menu items for the misspelled word at area's caret: up to five suggestions that replace it, and "Add to Dictionary", which calls onAdd \(to save the word\) after AddWord. It returns nil, so the menu shows only what else it holds, when the caret is not on a misspelled word.
+Menu returns context menu items for the misspelled word at area's caret: up to five suggestions that replace it, and "Add to Dictionary", which calls onAdd (to save the word) after AddWord. It returns nil, so the menu shows only what else it holds, when the caret is not on a misspelled word.
 
 <a name="Checker.SetDictionary"></a>
-### func \(\*Checker\) SetDictionary
+### func (\*Checker) SetDictionary
 
 ```go
 func (c *Checker) SetDictionary(d *spell.Dictionary)
 ```
 
-SetDictionary switches dictionaries \(another language\); call TextArea.Restyle afterwards.
+SetDictionary switches dictionaries (another language); call TextArea.Restyle afterwards.
 
 <a name="Checker.SetEnabled"></a>
-### func \(\*Checker\) SetEnabled
+### func (\*Checker) SetEnabled
 
 ```go
 func (c *Checker) SetEnabled(on bool)
@@ -183,16 +183,16 @@ func (c *Checker) SetEnabled(on bool)
 SetEnabled turns the marks off or on; call TextArea.Restyle afterwards.
 
 <a name="Checker.StyleLine"></a>
-### func \(\*Checker\) StyleLine
+### func (\*Checker) StyleLine
 
 ```go
 func (c *Checker) StyleLine(i int, line string) []widget.TextStyle
 ```
 
-StyleLine marks the misspelled words of line i \(widget.TextStyler\).
+StyleLine marks the misspelled words of line i (widget.TextStyler).
 
 <a name="Checker.TextChanged"></a>
-### func \(\*Checker\) TextChanged
+### func (\*Checker) TextChanged
 
 ```go
 func (c *Checker) TextChanged(start, end int, text string)
@@ -201,13 +201,13 @@ func (c *Checker) TextChanged(start, end int, text string)
 TextChanged is part of widget.TextStyler; lines are checked when styled, so it has nothing to do.
 
 <a name="Checker.WordAt"></a>
-### func \(\*Checker\) WordAt
+### func (\*Checker) WordAt
 
 ```go
 func (c *Checker) WordAt(text string, i int) (start, end int, word string, ok bool)
 ```
 
-WordAt returns the misspelled word of text at byte offset i, and where it is; ok is false if the word there is spelled right \(or there is none\).
+WordAt returns the misspelled word of text at byte offset i, and where it is; ok is false if the word there is spelled right (or there is none).
 
 <details><summary>Example</summary>
 <p>

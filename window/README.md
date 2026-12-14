@@ -6,15 +6,15 @@
 import "git.radon.win/radon/radui-go/window"
 ```
 
-Package window opens native windows and delivers their input events through one API on every supported platform \(Wayland on Linux, macOS, and experimentally Windows\). Linux sessions without a Wayland compositor fall back to X11 when DISPLAY is set, where input methods are IBus or Fcitx5 over D\-Bus \(password fields keep them out; XIM\-only frameworks are not supported\), drag and drop is XDND, and popups show their shadow margin only under a compositing manager. Apps never import the platform packages.
+Package window opens native windows and delivers their input events through one API on every supported platform (Wayland on Linux, macOS, and experimentally Windows). Linux sessions without a Wayland compositor fall back to X11 when DISPLAY is set, where input methods are IBus or Fcitx5 over D\-Bus (password fields keep them out; XIM\-only frameworks are not supported), drag and drop is XDND, and popups show their shadow margin only under a compositing manager. Apps never import the platform packages.
 
-Use it when the app draws its own content into a framebuffer: a canvas, a game, a terminal, a custom renderer. For buttons, text fields, lists and layout, use package widget, which runs on top of a Window \(widget.Run replaces the loop below\). To draw images without a screen, package gfx alone is enough.
+Use it when the app draws its own content into a framebuffer: a canvas, a game, a terminal, a custom renderer. For buttons, text fields, lists and layout, use package widget, which runs on top of a Window (widget.Run replaces the loop below). To draw images without a screen, package gfx alone is enough.
 
-Sizes and positions in events and Options are logical pixels; the framebuffer is in device pixels, Scale times larger \(FramebufferSize\).
+Sizes and positions in events and Options are logical pixels; the framebuffer is in device pixels, Scale times larger (FramebufferSize).
 
 ### Quick start
 
-The loop is explicit: the app polls for events, draws into the window's framebuffer \(a \*gfx.Surface in device pixels\) and presents it.
+The loop is explicit: the app polls for events, draws into the window's framebuffer (a \*gfx.Surface in device pixels) and presents it.
 
 ```
 app := window.NewApp()
@@ -32,7 +32,7 @@ for app.Running() {
 
 ### Keyboard shortcuts
 
-ParseShortcut reads shortcut strings such as "Primary\+S", where Primary is ModPrimary: Command on macOS, Control on Linux and Windows. "Ctrl" always means the Control key. Shortcut.Match tests a KeyEvent and Shortcut.String formats the shortcut for menus \("⌘S" or "Ctrl\+S"\). Package widget's MenuItem.Shortcut uses the same rules.
+ParseShortcut reads shortcut strings such as "Primary\+S", where Primary is ModPrimary: Command on macOS, Control on Linux and Windows. "Ctrl" always means the Control key. Shortcut.Match tests a KeyEvent and Shortcut.String formats the shortcut for menus ("⌘S" or "Ctrl\+S"). Package widget's MenuItem.Shortcut uses the same rules.
 
 ```
 save := window.MustParseShortcut("Primary+S")
@@ -44,11 +44,11 @@ for ev := range app.Poll() {
 fmt.Println(save) // "⌘S" on macOS, "Ctrl+S" elsewhere
 ```
 
-Backends exist for Wayland on Linux, macOS \(AppKit\) and Windows \(Win32\); on other systems App.Err and NewWindow return ErrUnsupported. Every method except App.Post must be called on the goroutine that called NewApp.
+Backends exist for Wayland on Linux, macOS (AppKit) and Windows (Win32); on other systems App.Err and NewWindow return ErrUnsupported. Every method except App.Post must be called on the goroutine that called NewApp.
 
-On macOS, call NewApp from main: AppKit only works on the main thread. Input methods, the Character Viewer \(Edit \> Emoji & Symbols, Ctrl\-Cmd\-Space\) and drag and drop work there as on Wayland. PLAN.md phase 4 lists what the macOS backend does and doesn't do yet.
+On macOS, call NewApp from main: AppKit only works on the main thread. Input methods, the Character Viewer (Edit \> Emoji & Symbols, Ctrl\-Cmd\-Space) and drag and drop work there as on Wayland. PLAN.md phase 4 lists what the macOS backend does and doesn't do yet.
 
-The Windows backend is experimental and has had little time on real Windows. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Not yet: NewPopup returns ErrNoPopups \(package widget then draws menus and tooltips inside the window\), drag and drop \(StartDrag reports false and nothing is dropped\), inline input method composition \(the input method shows its own composition window and commits arrive as TextEvents\), and a primary selection \(it is kept inside the app\). PLAN.md "Windows backend" has the details.
+The Windows backend is experimental and has had little time on real Windows. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Not yet: NewPopup returns ErrNoPopups (package widget then draws menus and tooltips inside the window), drag and drop (StartDrag reports false and nothing is dropped), inline input method composition (the input method shows its own composition window and commits arrive as TextEvents), and a primary selection (it is kept inside the app). PLAN.md "Windows backend" has the details.
 
 <details><summary>Example</summary>
 <p>
@@ -102,128 +102,128 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func ParseShortcut\(s string\) \(Shortcut, error\)](<#ParseShortcut>)
-- [func PlacePopup\(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect\) \(x, y float64\)](<#PlacePopup>)
+- [func ParseShortcut(s string) (Shortcut, error)](<#ParseShortcut>)
+- [func PlacePopup(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect) (x, y float64)](<#PlacePopup>)
 - [type App](<#App>)
-  - [func NewApp\(\) \*App](<#NewApp>)
-  - [func \(a \*App\) Appearance\(\) AppearanceEvent](<#App.Appearance>)
-  - [func \(a \*App\) Clipboard\(\) \(text string, ok bool\)](<#App.Clipboard>)
-  - [func \(a \*App\) Close\(\)](<#App.Close>)
-  - [func \(a \*App\) Err\(\) error](<#App.Err>)
-  - [func \(a \*App\) NewWindow\(o Options\) \(\*Window, error\)](<#App.NewWindow>)
-  - [func \(a \*App\) Poll\(\) iter.Seq\[Event\]](<#App.Poll>)
-  - [func \(a \*App\) PollTimeout\(timeout time.Duration\) iter.Seq\[Event\]](<#App.PollTimeout>)
-  - [func \(a \*App\) Post\(e Event\)](<#App.Post>)
-  - [func \(a \*App\) PrimarySelection\(\) \(text string, ok bool\)](<#App.PrimarySelection>)
-  - [func \(a \*App\) Running\(\) bool](<#App.Running>)
-  - [func \(a \*App\) SetClipboard\(text string\)](<#App.SetClipboard>)
-  - [func \(a \*App\) SetPrimarySelection\(text string\)](<#App.SetPrimarySelection>)
+  - [func NewApp() \*App](<#NewApp>)
+  - [func (a \*App) Appearance() AppearanceEvent](<#App.Appearance>)
+  - [func (a \*App) Clipboard() (text string, ok bool)](<#App.Clipboard>)
+  - [func (a \*App) Close()](<#App.Close>)
+  - [func (a \*App) Err() error](<#App.Err>)
+  - [func (a \*App) NewWindow(o Options) (\*Window, error)](<#App.NewWindow>)
+  - [func (a \*App) Poll() iter.Seq[Event]](<#App.Poll>)
+  - [func (a \*App) PollTimeout(timeout time.Duration) iter.Seq[Event]](<#App.PollTimeout>)
+  - [func (a \*App) Post(e Event)](<#App.Post>)
+  - [func (a \*App) PrimarySelection() (text string, ok bool)](<#App.PrimarySelection>)
+  - [func (a \*App) Running() bool](<#App.Running>)
+  - [func (a \*App) SetClipboard(text string)](<#App.SetClipboard>)
+  - [func (a \*App) SetPrimarySelection(text string)](<#App.SetPrimarySelection>)
 - [type AppearanceEvent](<#AppearanceEvent>)
-  - [func \(AppearanceEvent\) Target\(\) \*Window](<#AppearanceEvent.Target>)
+  - [func (AppearanceEvent) Target() \*Window](<#AppearanceEvent.Target>)
 - [type Button](<#Button>)
 - [type ButtonEvent](<#ButtonEvent>)
-  - [func \(e ButtonEvent\) Target\(\) \*Window](<#ButtonEvent.Target>)
+  - [func (e ButtonEvent) Target() \*Window](<#ButtonEvent.Target>)
 - [type CloseEvent](<#CloseEvent>)
-  - [func \(e CloseEvent\) Target\(\) \*Window](<#CloseEvent.Target>)
+  - [func (e CloseEvent) Target() \*Window](<#CloseEvent.Target>)
 - [type ColorScheme](<#ColorScheme>)
 - [type Cursor](<#Cursor>)
 - [type DragAction](<#DragAction>)
 - [type DragEndEvent](<#DragEndEvent>)
-  - [func \(e DragEndEvent\) Target\(\) \*Window](<#DragEndEvent.Target>)
+  - [func (e DragEndEvent) Target() \*Window](<#DragEndEvent.Target>)
 - [type DropEvent](<#DropEvent>)
-  - [func \(e DropEvent\) Target\(\) \*Window](<#DropEvent.Target>)
+  - [func (e DropEvent) Target() \*Window](<#DropEvent.Target>)
 - [type DropKind](<#DropKind>)
 - [type Event](<#Event>)
 - [type FileDialog](<#FileDialog>)
 - [type FileDialogEvent](<#FileDialogEvent>)
-  - [func \(e FileDialogEvent\) Target\(\) \*Window](<#FileDialogEvent.Target>)
+  - [func (e FileDialogEvent) Target() \*Window](<#FileDialogEvent.Target>)
 - [type FileDialogMode](<#FileDialogMode>)
 - [type FileFilter](<#FileFilter>)
 - [type FocusEvent](<#FocusEvent>)
-  - [func \(e FocusEvent\) Target\(\) \*Window](<#FocusEvent.Target>)
+  - [func (e FocusEvent) Target() \*Window](<#FocusEvent.Target>)
 - [type IMEEvent](<#IMEEvent>)
-  - [func \(e IMEEvent\) Target\(\) \*Window](<#IMEEvent.Target>)
+  - [func (e IMEEvent) Target() \*Window](<#IMEEvent.Target>)
 - [type Key](<#Key>)
-  - [func ParseKey\(name string\) \(Key, bool\)](<#ParseKey>)
-  - [func \(k Key\) String\(\) string](<#Key.String>)
+  - [func ParseKey(name string) (Key, bool)](<#ParseKey>)
+  - [func (k Key) String() string](<#Key.String>)
 - [type KeyEvent](<#KeyEvent>)
-  - [func \(e KeyEvent\) Target\(\) \*Window](<#KeyEvent.Target>)
+  - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
 - [type MenuEvent](<#MenuEvent>)
-  - [func \(e MenuEvent\) Target\(\) \*Window](<#MenuEvent.Target>)
+  - [func (e MenuEvent) Target() \*Window](<#MenuEvent.Target>)
 - [type MenuItem](<#MenuItem>)
 - [type MenuRole](<#MenuRole>)
 - [type Mods](<#Mods>)
-  - [func \(m Mods\) Has\(m2 Mods\) bool](<#Mods.Has>)
+  - [func (m Mods) Has(m2 Mods) bool](<#Mods.Has>)
 - [type MoveEvent](<#MoveEvent>)
-  - [func \(e MoveEvent\) Target\(\) \*Window](<#MoveEvent.Target>)
+  - [func (e MoveEvent) Target() \*Window](<#MoveEvent.Target>)
 - [type Options](<#Options>)
 - [type PointerEvent](<#PointerEvent>)
-  - [func \(e PointerEvent\) Target\(\) \*Window](<#PointerEvent.Target>)
+  - [func (e PointerEvent) Target() \*Window](<#PointerEvent.Target>)
 - [type PointerKind](<#PointerKind>)
 - [type PopupOptions](<#PopupOptions>)
 - [type PopupSide](<#PopupSide>)
-  - [func \(s PopupSide\) Mirror\(\) PopupSide](<#PopupSide.Mirror>)
+  - [func (s PopupSide) Mirror() PopupSide](<#PopupSide.Mirror>)
 - [type ResizeEvent](<#ResizeEvent>)
-  - [func \(e ResizeEvent\) Target\(\) \*Window](<#ResizeEvent.Target>)
+  - [func (e ResizeEvent) Target() \*Window](<#ResizeEvent.Target>)
 - [type ScaleEvent](<#ScaleEvent>)
-  - [func \(e ScaleEvent\) Target\(\) \*Window](<#ScaleEvent.Target>)
+  - [func (e ScaleEvent) Target() \*Window](<#ScaleEvent.Target>)
 - [type ScrollEvent](<#ScrollEvent>)
-  - [func \(e ScrollEvent\) Target\(\) \*Window](<#ScrollEvent.Target>)
+  - [func (e ScrollEvent) Target() \*Window](<#ScrollEvent.Target>)
 - [type Shortcut](<#Shortcut>)
-  - [func MustParseShortcut\(s string\) Shortcut](<#MustParseShortcut>)
-  - [func \(sc Shortcut\) Match\(e KeyEvent\) bool](<#Shortcut.Match>)
-  - [func \(sc Shortcut\) String\(\) string](<#Shortcut.String>)
+  - [func MustParseShortcut(s string) Shortcut](<#MustParseShortcut>)
+  - [func (sc Shortcut) Match(e KeyEvent) bool](<#Shortcut.Match>)
+  - [func (sc Shortcut) String() string](<#Shortcut.String>)
 - [type StateEvent](<#StateEvent>)
-  - [func \(e StateEvent\) Target\(\) \*Window](<#StateEvent.Target>)
+  - [func (e StateEvent) Target() \*Window](<#StateEvent.Target>)
 - [type TextEvent](<#TextEvent>)
-  - [func \(e TextEvent\) Target\(\) \*Window](<#TextEvent.Target>)
+  - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
 - [type Window](<#Window>)
-  - [func \(w \*Window\) AcceptDrop\(mime string\)](<#Window.AcceptDrop>)
-  - [func \(w \*Window\) App\(\) \*App](<#Window.App>)
-  - [func \(w \*Window\) Clipboard\(\) \(string, bool\)](<#Window.Clipboard>)
-  - [func \(w \*Window\) Close\(\)](<#Window.Close>)
-  - [func \(w \*Window\) Closed\(\) bool](<#Window.Closed>)
-  - [func \(w \*Window\) DisableTextInput\(\)](<#Window.DisableTextInput>)
-  - [func \(w \*Window\) EnableTextInput\(spec TextInputSpec\)](<#Window.EnableTextInput>)
-  - [func \(w \*Window\) Focused\(\) bool](<#Window.Focused>)
-  - [func \(w \*Window\) FramePending\(\) bool](<#Window.FramePending>)
-  - [func \(w \*Window\) Framebuffer\(\) \*gfx.Surface](<#Window.Framebuffer>)
-  - [func \(w \*Window\) FramebufferAge\(\) int](<#Window.FramebufferAge>)
-  - [func \(w \*Window\) FramebufferSize\(\) \(width, height int\)](<#Window.FramebufferSize>)
-  - [func \(w \*Window\) Margin\(\) int](<#Window.Margin>)
-  - [func \(w \*Window\) Minimize\(\)](<#Window.Minimize>)
-  - [func \(w \*Window\) Native\(\) uintptr](<#Window.Native>)
-  - [func \(w \*Window\) NewPopup\(o PopupOptions\) \(\*Window, error\)](<#Window.NewPopup>)
-  - [func \(w \*Window\) Parent\(\) \*Window](<#Window.Parent>)
-  - [func \(w \*Window\) Position\(\) \(x, y int\)](<#Window.Position>)
-  - [func \(w \*Window\) Present\(\) error](<#Window.Present>)
-  - [func \(w \*Window\) PresentDamage\(rs ...gfx.Rect\) error](<#Window.PresentDamage>)
-  - [func \(w \*Window\) PreviousFrame\(\) \*gfx.Surface](<#Window.PreviousFrame>)
-  - [func \(w \*Window\) PrimarySelection\(\) \(string, bool\)](<#Window.PrimarySelection>)
-  - [func \(w \*Window\) Reposition\(anchor gfx.Rect, side PopupSide, width, height int\) bool](<#Window.Reposition>)
-  - [func \(w \*Window\) Scale\(\) float64](<#Window.Scale>)
-  - [func \(w \*Window\) SetClipboard\(text string\)](<#Window.SetClipboard>)
-  - [func \(w \*Window\) SetCursor\(c Cursor\)](<#Window.SetCursor>)
-  - [func \(w \*Window\) SetFullscreen\(on bool\)](<#Window.SetFullscreen>)
-  - [func \(w \*Window\) SetMaximized\(on bool\)](<#Window.SetMaximized>)
-  - [func \(w \*Window\) SetMenu\(menus \[\]MenuItem\) bool](<#Window.SetMenu>)
-  - [func \(w \*Window\) SetPrimarySelection\(text string\)](<#Window.SetPrimarySelection>)
-  - [func \(w \*Window\) SetTitle\(t string\)](<#Window.SetTitle>)
-  - [func \(w \*Window\) ShowFileDialog\(d FileDialog\) int](<#Window.ShowFileDialog>)
-  - [func \(w \*Window\) Size\(\) \(width, height int\)](<#Window.Size>)
-  - [func \(w \*Window\) StartDrag\(data map\[string\]\[\]byte\) bool](<#Window.StartDrag>)
-  - [func \(w \*Window\) State\(\) WindowState](<#Window.State>)
-  - [func \(w \*Window\) Title\(\) string](<#Window.Title>)
-  - [func \(w \*Window\) Toplevel\(\) \*Window](<#Window.Toplevel>)
+  - [func (w \*Window) AcceptDrop(mime string)](<#Window.AcceptDrop>)
+  - [func (w \*Window) App() \*App](<#Window.App>)
+  - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
+  - [func (w \*Window) Close()](<#Window.Close>)
+  - [func (w \*Window) Closed() bool](<#Window.Closed>)
+  - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
+  - [func (w \*Window) EnableTextInput(spec TextInputSpec)](<#Window.EnableTextInput>)
+  - [func (w \*Window) Focused() bool](<#Window.Focused>)
+  - [func (w \*Window) FramePending() bool](<#Window.FramePending>)
+  - [func (w \*Window) Framebuffer() \*gfx.Surface](<#Window.Framebuffer>)
+  - [func (w \*Window) FramebufferAge() int](<#Window.FramebufferAge>)
+  - [func (w \*Window) FramebufferSize() (width, height int)](<#Window.FramebufferSize>)
+  - [func (w \*Window) Margin() int](<#Window.Margin>)
+  - [func (w \*Window) Minimize()](<#Window.Minimize>)
+  - [func (w \*Window) Native() uintptr](<#Window.Native>)
+  - [func (w \*Window) NewPopup(o PopupOptions) (\*Window, error)](<#Window.NewPopup>)
+  - [func (w \*Window) Parent() \*Window](<#Window.Parent>)
+  - [func (w \*Window) Position() (x, y int)](<#Window.Position>)
+  - [func (w \*Window) Present() error](<#Window.Present>)
+  - [func (w \*Window) PresentDamage(rs ...gfx.Rect) error](<#Window.PresentDamage>)
+  - [func (w \*Window) PreviousFrame() \*gfx.Surface](<#Window.PreviousFrame>)
+  - [func (w \*Window) PrimarySelection() (string, bool)](<#Window.PrimarySelection>)
+  - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
+  - [func (w \*Window) Scale() float64](<#Window.Scale>)
+  - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
+  - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
+  - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
+  - [func (w \*Window) SetMaximized(on bool)](<#Window.SetMaximized>)
+  - [func (w \*Window) SetMenu(menus []MenuItem) bool](<#Window.SetMenu>)
+  - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
+  - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
+  - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
+  - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
+  - [func (w \*Window) StartDrag(data map[string][]byte) bool](<#Window.StartDrag>)
+  - [func (w \*Window) State() WindowState](<#Window.State>)
+  - [func (w \*Window) Title() string](<#Window.Title>)
+  - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
 - [type WindowState](<#WindowState>)
 
 
 ## Constants
 
-<a name="ModPrimary"></a>ModPrimary is the platform's main shortcut modifier: Command \(ModSuper\) on macOS, Control \(ModCtrl\) on Linux and Windows. "Primary" in a shortcut string \(ParseShortcut\) means this modifier.
+<a name="ModPrimary"></a>ModPrimary is the platform's main shortcut modifier: Command (ModSuper) on macOS, Control (ModCtrl) on Linux and Windows. "Primary" in a shortcut string (ParseShortcut) means this modifier.
 
-Some Mac shortcuts stay on Control and are written with "Ctrl", not "Primary": tab switching \(Ctrl\+Tab, Ctrl\+Page Up/Down\), and Ctrl\+Space, which macOS takes for the input source switch. "Primary\+Tab" is Command\+Tab on a Mac, which the system takes for app switching.
+Some Mac shortcuts stay on Control and are written with "Ctrl", not "Primary": tab switching (Ctrl\+Tab, Ctrl\+Page Up/Down), and Ctrl\+Space, which macOS takes for the input source switch. "Primary\+Tab" is Command\+Tab on a Mac, which the system takes for app switching.
 
 ```go
 const ModPrimary = ModCtrl
@@ -267,16 +267,16 @@ func ParseShortcut(s string) (Shortcut, error)
 
 ParseShortcut reads a shortcut such as "Primary\+S", "Primary\+Shift\+Z", "Ctrl\+Tab", "Alt\+F4", "F5", "⌘S" or "⇧⌘S".
 
-Modifier names, any case, joined to each other and to the key with "\+": Primary \(ModPrimary: Command on macOS, Control elsewhere\), Ctrl or Control \(ModCtrl\), Shift \(ModShift\), Alt, Option or Opt \(ModAlt\), and Super, Cmd, Command, Win or Meta \(ModSuper\). The macOS glyphs ⌃ ⇧ ⌥ ⌘ may come first, with no "\+" after them. Ctrl always means the Control key, also on macOS; write Primary for "Command on a Mac, Control elsewhere". Primary and Ctrl name the same key on Linux and Windows, so "Primary\+Ctrl\+F" collapses to Ctrl\+F there \(and is Ctrl\+Command\+F on macOS\). Naming one modifier twice \("Ctrl\+Control\+S"\) is an error.
+Modifier names, any case, joined to each other and to the key with "\+": Primary (ModPrimary: Command on macOS, Control elsewhere), Ctrl or Control (ModCtrl), Shift (ModShift), Alt, Option or Opt (ModAlt), and Super, Cmd, Command, Win or Meta (ModSuper). The macOS glyphs ⌃ ⇧ ⌥ ⌘ may come first, with no "\+" after them. Ctrl always means the Control key, also on macOS; write Primary for "Command on a Mac, Control elsewhere". Primary and Ctrl name the same key on Linux and Windows, so "Primary\+Ctrl\+F" collapses to Ctrl\+F there (and is Ctrl\+Command\+F on macOS). Naming one modifier twice ("Ctrl\+Control\+S") is an error.
 
-The key is any name ParseKey takes or one of the Apple key glyphs String writes on macOS \(⌫ ⌦ ⎋ ↩ ⌤ ⇥ ⇞ ⇟ ↖ ↘ ← → ↑ ↓\), so "Page Down", "Esc", "KP\+" and "Num\+" work. "\+" and "Plus" \("Ctrl\+\+", "Ctrl\+Plus"\) give KeyEqual with Plus set; "KP\+" is the keypad plus alone, "Ctrl\+=" the Equal key alone.
+The key is any name ParseKey takes or one of the Apple key glyphs String writes on macOS (⌫ ⌦ ⎋ ↩ ⌤ ⇥ ⇞ ⇟ ↖ ↘ ← → ↑ ↓), so "Page Down", "Esc", "KP\+" and "Num\+" work. "\+" and "Plus" ("Ctrl\+\+", "Ctrl\+Plus") give KeyEqual with Plus set; "KP\+" is the keypad plus alone, "Ctrl\+=" the Equal key alone.
 
-It returns an error wrapping ErrBadShortcut for anything it can't read, including "" and a modifier with no key \("Primary\+"\).
+It returns an error wrapping ErrBadShortcut for anything it can't read, including "" and a modifier with no key ("Primary\+").
 
 <details><summary>Example</summary>
 <p>
 
-"Primary" is Command on macOS and Control elsewhere, so one string serves every platform. String formats the shortcut the platform's way \("⇧⌘Z" on macOS, "Ctrl\+Shift\+Z" on Linux and Windows\).
+"Primary" is Command on macOS and Control elsewhere, so one string serves every platform. String formats the shortcut the platform's way ("⇧⌘Z" on macOS, "Ctrl\+Shift\+Z" on Linux and Windows).
 
 ```go
 package main
@@ -316,7 +316,7 @@ window: bad shortcut: "Primary+"
 func PlacePopup(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect) (x, y float64)
 ```
 
-PlacePopup does what a Wayland compositor does with a positioner, for platforms that place popups themselves and for popups drawn inside a window: it puts a w×h rectangle next to anchor on side, flips it to the other side if it does not fit but would there, then slides it into screen. All values are in the same coordinates \(y down\); the result is the rectangle's top left.
+PlacePopup does what a Wayland compositor does with a positioner, for platforms that place popups themselves and for popups drawn inside a window: it puts a w×h rectangle next to anchor on side, flips it to the other side if it does not fit but would there, then slides it into screen. All values are in the same coordinates (y down); the result is the rectangle's top left.
 
 <a name="App"></a>
 ## type App
@@ -339,16 +339,16 @@ func NewApp() *App
 NewApp connects to the window system. A connection error is reported by Err and by the first NewWindow call, and Running then returns false.
 
 <a name="App.Appearance"></a>
-### func \(\*App\) Appearance
+### func (\*App) Appearance
 
 ```go
 func (a *App) Appearance() AppearanceEvent
 ```
 
-Appearance returns the latest appearance settings the app knows of \(all zero until the desktop has answered\).
+Appearance returns the latest appearance settings the app knows of (all zero until the desktop has answered).
 
 <a name="App.Clipboard"></a>
-### func \(\*App\) Clipboard
+### func (\*App) Clipboard
 
 ```go
 func (a *App) Clipboard() (text string, ok bool)
@@ -356,10 +356,10 @@ func (a *App) Clipboard() (text string, ok bool)
 
 Clipboard returns the clipboard's text, waiting briefly for the application that owns it to send it. ok is false when the clipboard holds no text, or the owner did not send it in time.
 
-The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all \(only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies\); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way.
+The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all (only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way.
 
 <a name="App.Close"></a>
-### func \(\*App\) Close
+### func (\*App) Close
 
 ```go
 func (a *App) Close()
@@ -368,7 +368,7 @@ func (a *App) Close()
 Close closes every window and the connection.
 
 <a name="App.Err"></a>
-### func \(\*App\) Err
+### func (\*App) Err
 
 ```go
 func (a *App) Err() error
@@ -377,18 +377,18 @@ func (a *App) Err() error
 Err returns the first fatal error, such as a lost connection.
 
 <a name="App.NewWindow"></a>
-### func \(\*App\) NewWindow
+### func (\*App) NewWindow
 
 ```go
 func (a *App) NewWindow(o Options) (*Window, error)
 ```
 
-NewWindow opens a window of o's size \(Width and Height in logical units, 640 by 480 where not positive\) and returns it. Call it on the goroutine that called NewApp.
+NewWindow opens a window of o's size (Width and Height in logical units, 640 by 480 where not positive) and returns it. Call it on the goroutine that called NewApp.
 
-It fails with the app's error when the app already has one \(App.Err\), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
+It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
 
 <a name="App.Poll"></a>
-### func \(\*App\) Poll
+### func (\*App) Poll
 
 ```go
 func (a *App) Poll() iter.Seq[Event]
@@ -401,7 +401,7 @@ for ev := range app.Poll() { ... }
 ```
 
 <a name="App.PollTimeout"></a>
-### func \(\*App\) PollTimeout
+### func (\*App) PollTimeout
 
 ```go
 func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event]
@@ -410,7 +410,7 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event]
 PollTimeout is Poll with a limit on how long it waits; a negative timeout waits indefinitely and zero never waits.
 
 <a name="App.Post"></a>
-### func \(\*App\) Post
+### func (\*App) Post
 
 ```go
 func (a *App) Post(e Event)
@@ -458,7 +458,7 @@ func main() {
 </details>
 
 <a name="App.PrimarySelection"></a>
-### func \(\*App\) PrimarySelection
+### func (\*App) PrimarySelection
 
 ```go
 func (a *App) PrimarySelection() (text string, ok bool)
@@ -467,7 +467,7 @@ func (a *App) PrimarySelection() (text string, ok bool)
 PrimarySelection returns the primary selection's text.
 
 <a name="App.Running"></a>
-### func \(\*App\) Running
+### func (\*App) Running
 
 ```go
 func (a *App) Running() bool
@@ -476,7 +476,7 @@ func (a *App) Running() bool
 Running reports whether the app should keep looping: it has a working connection and at least one open window.
 
 <a name="App.SetClipboard"></a>
-### func \(\*App\) SetClipboard
+### func (\*App) SetClipboard
 
 ```go
 func (a *App) SetClipboard(text string)
@@ -485,7 +485,7 @@ func (a *App) SetClipboard(text string)
 SetClipboard puts text on the system clipboard.
 
 <a name="App.SetPrimarySelection"></a>
-### func \(\*App\) SetPrimarySelection
+### func (\*App) SetPrimarySelection
 
 ```go
 func (a *App) SetPrimarySelection(text string)
@@ -510,13 +510,13 @@ type AppearanceEvent struct {
 ```
 
 <a name="AppearanceEvent.Target"></a>
-### func \(AppearanceEvent\) Target
+### func (AppearanceEvent) Target
 
 ```go
 func (AppearanceEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="Button"></a>
 ## type Button
@@ -543,7 +543,7 @@ const (
 <a name="ButtonEvent"></a>
 ## type ButtonEvent
 
-ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one \(another client grabbing the pointer, a workspace switch\): the window then reports the release itself, at the last known position, before the PointerLeave.
+ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave.
 
 ```go
 type ButtonEvent struct {
@@ -559,13 +559,13 @@ type ButtonEvent struct {
 ```
 
 <a name="ButtonEvent.Target"></a>
-### func \(ButtonEvent\) Target
+### func (ButtonEvent) Target
 
 ```go
 func (e ButtonEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="CloseEvent"></a>
 ## type CloseEvent
@@ -577,13 +577,13 @@ type CloseEvent struct{ Window *Window }
 ```
 
 <a name="CloseEvent.Target"></a>
-### func \(CloseEvent\) Target
+### func (CloseEvent) Target
 
 ```go
 func (e CloseEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="ColorScheme"></a>
 ## type ColorScheme
@@ -666,18 +666,18 @@ type DragEndEvent struct {
 ```
 
 <a name="DragEndEvent.Target"></a>
-### func \(DragEndEvent\) Target
+### func (DragEndEvent) Target
 
 ```go
 func (e DragEndEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="DropEvent"></a>
 ## type DropEvent
 
-DropEvent reports a drag from another application \(or this one\) over the window. To take the drop, call Window.AcceptDrop with one of the offered types while handling DropEnter or DropMove.
+DropEvent reports a drag from another application (or this one) over the window. To take the drop, call Window.AcceptDrop with one of the offered types while handling DropEnter or DropMove.
 
 ```go
 type DropEvent struct {
@@ -693,13 +693,13 @@ type DropEvent struct {
 ```
 
 <a name="DropEvent.Target"></a>
-### func \(DropEvent\) Target
+### func (DropEvent) Target
 
 ```go
 func (e DropEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="DropKind"></a>
 ## type DropKind
@@ -782,13 +782,13 @@ type FileDialogEvent struct {
 ```
 
 <a name="FileDialogEvent.Target"></a>
-### func \(FileDialogEvent\) Target
+### func (FileDialogEvent) Target
 
 ```go
 func (e FileDialogEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="FileDialogMode"></a>
 ## type FileDialogMode
@@ -813,7 +813,7 @@ const (
 <a name="FileFilter"></a>
 ## type FileFilter
 
-FileFilter is a named file type for a file dialog. A file matches when it matches any glob pattern \("\*.png"\) or MIME type \("image/png", "image/\*"\). macOS uses only the patterns of the form "\*.ext".
+FileFilter is a named file type for a file dialog. A file matches when it matches any glob pattern ("\*.png") or MIME type ("image/png", "image/\*"). macOS uses only the patterns of the form "\*.ext".
 
 ```go
 type FileFilter struct {
@@ -840,18 +840,18 @@ type FocusEvent struct {
 ```
 
 <a name="FocusEvent.Target"></a>
-### func \(FocusEvent\) Target
+### func (FocusEvent) Target
 
 ```go
 func (e FocusEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="IMEEvent"></a>
 ## type IMEEvent
 
-IMEEvent is an update from an input method \(IBus, Fcitx, the macOS text system\): delete DeleteBefore and DeleteAfter bytes around the caret, insert Commit at it, then show Preedit, uncommitted, at the caret. Only windows that called EnableTextInput get them; typed text the input method does not handle still arrives as TextEvent.
+IMEEvent is an update from an input method (IBus, Fcitx, the macOS text system): delete DeleteBefore and DeleteAfter bytes around the caret, insert Commit at it, then show Preedit, uncommitted, at the caret. Only windows that called EnableTextInput get them; typed text the input method does not handle still arrives as TextEvent.
 
 ```go
 type IMEEvent struct {
@@ -867,13 +867,13 @@ type IMEEvent struct {
 ```
 
 <a name="IMEEvent.Target"></a>
-### func \(IMEEvent\) Target
+### func (IMEEvent) Target
 
 ```go
 func (e IMEEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="Key"></a>
 ## type Key
@@ -1016,7 +1016,7 @@ const (
 func ParseKey(name string) (Key, bool)
 ```
 
-ParseKey returns the Key whose String is name, ignoring case, so ParseKey\(k.String\(\)\) gives k back. It also takes a few common spellings: "Esc", "Del", "Ins", "Return", "PgUp", "PgDn", "Plus", the names with spaces, hyphens or underscores in them \("Page Down", "Page\-Up", "Num Lock", "Caps Lock", "Print Screen", "Left Shift", "KP Enter"\), "Numpad"/"Keypad"/"Num" for "KP" \("Num\+", "Numpad 5", "Keypad Enter"\), and the symbol names "Equals", "Minus", "Comma", "Period", "Dot". Plus is the Equal key \(see the widget shortcut rules for matching "\+" typed with Shift\); "KP\+" is the keypad plus.
+ParseKey returns the Key whose String is name, ignoring case, so ParseKey(k.String()) gives k back. It also takes a few common spellings: "Esc", "Del", "Ins", "Return", "PgUp", "PgDn", "Plus", the names with spaces, hyphens or underscores in them ("Page Down", "Page\-Up", "Num Lock", "Caps Lock", "Print Screen", "Left Shift", "KP Enter"), "Numpad"/"Keypad"/"Num" for "KP" ("Num\+", "Numpad 5", "Keypad Enter"), and the symbol names "Equals", "Minus", "Comma", "Period", "Dot". Plus is the Equal key (see the widget shortcut rules for matching "\+" typed with Shift); "KP\+" is the keypad plus.
 
 <details><summary>Example</summary>
 <p>
@@ -1054,7 +1054,7 @@ Unknown false
 </details>
 
 <a name="Key.String"></a>
-### func \(Key\) String
+### func (Key) String
 
 ```go
 func (k Key) String() string
@@ -1085,13 +1085,13 @@ type KeyEvent struct {
 ```
 
 <a name="KeyEvent.Target"></a>
-### func \(KeyEvent\) Target
+### func (KeyEvent) Target
 
 ```go
 func (e KeyEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="MenuEvent"></a>
 ## type MenuEvent
@@ -1107,7 +1107,7 @@ type MenuEvent struct {
 ```
 
 <a name="MenuEvent.Target"></a>
-### func \(MenuEvent\) Target
+### func (MenuEvent) Target
 
 ```go
 func (e MenuEvent) Target() *Window
@@ -1118,7 +1118,7 @@ Target returns the window whose menus the item came from.
 <a name="MenuItem"></a>
 ## type MenuItem
 
-MenuItem describes an entry of a window's native menus \(Window.SetMenu\). The top\-level items passed to SetMenu are the menus themselves: their Label is the menu's title and Submenu its items.
+MenuItem describes an entry of a window's native menus (Window.SetMenu). The top\-level items passed to SetMenu are the menus themselves: their Label is the menu's title and Submenu its items.
 
 The zero MenuItem is an enabled item with no label that reports ID 0.
 
@@ -1159,9 +1159,9 @@ type MenuItem struct {
 <a name="MenuRole"></a>
 ## type MenuRole
 
-MenuRole says that a menu item is one the platform has a fixed place for. On macOS the items with a role move to the application menu \(the one named after the app\): MenuRoleAbout replaces the standard "About" item, MenuRoleSettings items go below it \(the first gets Command\-Comma when it has no Shortcut\), and MenuRoleQuit replaces the standard Quit item, so choosing it reports the item's ID instead of closing every window. A Settings or Quit item without a Shortcut gets Command\-Comma or Command\-Q, and those keys choose it like a click \(a MenuEvent\); a Shortcut of the app's own is a KeyEvent, as everywhere.
+MenuRole says that a menu item is one the platform has a fixed place for. On macOS the items with a role move to the application menu (the one named after the app): MenuRoleAbout replaces the standard "About" item, MenuRoleSettings items go below it (the first gets Command\-Comma when it has no Shortcut), and MenuRoleQuit replaces the standard Quit item, so choosing it reports the item's ID instead of closing every window. A Settings or Quit item without a Shortcut gets Command\-Comma or Command\-Q, and those keys choose it like a click (a MenuEvent); a Shortcut of the app's own is a KeyEvent, as everywhere.
 
-MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top\-level items \(the menus themselves\) and mark the app's Edit, Window and Help menus whatever their titles, so a localised "Bearbeiten" menu gets the standard Edit items instead of a second, English "Edit" menu beside it. Menus with none of these roles are recognised by their English titles "Edit", "Window" and "Help" as a fallback; a role wins over a title. On items inside a menu these three roles change nothing.
+MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top\-level items (the menus themselves) and mark the app's Edit, Window and Help menus whatever their titles, so a localised "Bearbeiten" menu gets the standard Edit items instead of a second, English "Edit" menu beside it. Menus with none of these roles are recognised by their English titles "Edit", "Window" and "Help" as a fallback; a role wins over a title. On items inside a menu these three roles change nothing.
 
 Where menus are drawn in the window, roles change nothing.
 
@@ -1206,7 +1206,7 @@ const (
 ```
 
 <a name="Mods.Has"></a>
-### func \(Mods\) Has
+### func (Mods) Has
 
 ```go
 func (m Mods) Has(m2 Mods) bool
@@ -1259,13 +1259,13 @@ type MoveEvent struct {
 ```
 
 <a name="MoveEvent.Target"></a>
-### func \(MoveEvent\) Target
+### func (MoveEvent) Target
 
 ```go
 func (e MoveEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="Options"></a>
 ## type Options
@@ -1318,13 +1318,13 @@ type PointerEvent struct {
 ```
 
 <a name="PointerEvent.Target"></a>
-### func \(PointerEvent\) Target
+### func (PointerEvent) Target
 
 ```go
 func (e PointerEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="PointerKind"></a>
 ## type PointerKind
@@ -1409,13 +1409,13 @@ const (
 ```
 
 <a name="PopupSide.Mirror"></a>
-### func \(PopupSide\) Mirror
+### func (PopupSide) Mirror
 
 ```go
 func (s PopupSide) Mirror() PopupSide
 ```
 
-Mirror returns the side a popup takes in a right\-to\-left layout: Right and Left swap, and Below and Above line up right edges instead of left ones \(and back\).
+Mirror returns the side a popup takes in a right\-to\-left layout: Right and Left swap, and Below and Above line up right edges instead of left ones (and back).
 
 <a name="ResizeEvent"></a>
 ## type ResizeEvent
@@ -1432,13 +1432,13 @@ type ResizeEvent struct {
 ```
 
 <a name="ResizeEvent.Target"></a>
-### func \(ResizeEvent\) Target
+### func (ResizeEvent) Target
 
 ```go
 func (e ResizeEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="ScaleEvent"></a>
 ## type ScaleEvent
@@ -1456,18 +1456,18 @@ type ScaleEvent struct {
 ```
 
 <a name="ScaleEvent.Target"></a>
-### func \(ScaleEvent\) Target
+### func (ScaleEvent) Target
 
 ```go
 func (e ScaleEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="ScrollEvent"></a>
 ## type ScrollEvent
 
-ScrollEvent reports scrolling. DX and DY are in lines \(one wheel notch is 1\); positive DY scrolls down, positive DX right. Precise is true for touchpads and other smooth sources, whose deltas can be fractional.
+ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch is 1); positive DY scrolls down, positive DX right. Precise is true for touchpads and other smooth sources, whose deltas can be fractional.
 
 ```go
 type ScrollEvent struct {
@@ -1482,13 +1482,13 @@ type ScrollEvent struct {
 ```
 
 <a name="ScrollEvent.Target"></a>
-### func \(ScrollEvent\) Target
+### func (ScrollEvent) Target
 
 ```go
 func (e ScrollEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="Shortcut"></a>
 ## type Shortcut
@@ -1519,20 +1519,20 @@ func MustParseShortcut(s string) Shortcut
 MustParseShortcut is ParseShortcut that panics on an error, for package\-level tables of fixed shortcuts.
 
 <a name="Shortcut.Match"></a>
-### func \(Shortcut\) Match
+### func (Shortcut) Match
 
 ```go
 func (sc Shortcut) Match(e KeyEvent) bool
 ```
 
-Match reports whether e is a press \(or auto\-repeat\) of sc with exactly sc's modifiers, ignoring Caps Lock and Num Lock. Releases never match, nor does the zero Shortcut.
+Match reports whether e is a press (or auto\-repeat) of sc with exactly sc's modifiers, ignoring Caps Lock and Num Lock. Releases never match, nor does the zero Shortcut.
 
-A Plus shortcut \("Ctrl\+\+"\) also matches the Equal key with Shift added \(how "\+" is typed on US layouts, Ctrl\+Shift\+=\) and the keypad plus \(KeyKPAdd\) with sc's own modifiers. Since its Key is KeyEqual it matches Ctrl\+= as well.
+A Plus shortcut ("Ctrl\+\+") also matches the Equal key with Shift added (how "\+" is typed on US layouts, Ctrl\+Shift\+=) and the keypad plus (KeyKPAdd) with sc's own modifiers. Since its Key is KeyEqual it matches Ctrl\+= as well.
 
 <details><summary>Example</summary>
 <p>
 
-Match a shortcut against key events in a poll loop; the menu or help text shows sc.String\(\).
+Match a shortcut against key events in a poll loop; the menu or help text shows sc.String().
 
 ```go
 package main
@@ -1563,13 +1563,13 @@ false
 </details>
 
 <a name="Shortcut.String"></a>
-### func \(Shortcut\) String
+### func (Shortcut) String
 
 ```go
 func (sc Shortcut) String() string
 ```
 
-String formats sc for this platform's menus and help text: "⇧⌘S" on macOS \(the glyphs in Apple's ⌃⌥⇧⌘ order, no separators\) and "Ctrl\+Shift\+S" on Linux and Windows \(order Ctrl, Alt, Shift, Super; Super reads "Win" on Windows\). On macOS keys such as Backspace, Escape, Return and the arrows are written as Apple glyphs \(⌘⌫, ⇧⌘↩\). A Plus shortcut's key is written "\+". The zero Shortcut formats as "". ParseShortcut\(sc.String\(\)\) gives sc back on the same platform.
+String formats sc for this platform's menus and help text: "⇧⌘S" on macOS (the glyphs in Apple's ⌃⌥⇧⌘ order, no separators) and "Ctrl\+Shift\+S" on Linux and Windows (order Ctrl, Alt, Shift, Super; Super reads "Win" on Windows). On macOS keys such as Backspace, Escape, Return and the arrows are written as Apple glyphs (⌘⌫, ⇧⌘↩). A Plus shortcut's key is written "\+". The zero Shortcut formats as "". ParseShortcut(sc.String()) gives sc back on the same platform.
 
 <a name="StateEvent"></a>
 ## type StateEvent
@@ -1585,13 +1585,13 @@ type StateEvent struct {
 ```
 
 <a name="StateEvent.Target"></a>
-### func \(StateEvent\) Target
+### func (StateEvent) Target
 
 ```go
 func (e StateEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="TextEvent"></a>
 ## type TextEvent
@@ -1608,13 +1608,13 @@ type TextEvent struct {
 ```
 
 <a name="TextEvent.Target"></a>
-### func \(TextEvent\) Target
+### func (TextEvent) Target
 
 ```go
 func (e TextEvent) Target() *Window
 ```
 
-Target returns the window the event is for \(Event\).
+Target returns the window the event is for (Event).
 
 <a name="TextInputSpec"></a>
 ## type TextInputSpec
@@ -1647,16 +1647,16 @@ type Window struct {
 ```
 
 <a name="Window.AcceptDrop"></a>
-### func \(\*Window\) AcceptDrop
+### func (\*Window) AcceptDrop
 
 ```go
 func (w *Window) AcceptDrop(mime string)
 ```
 
-AcceptDrop tells the source of a drag over the window which offered type the window would take \("" for none\). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
+AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
 
 <a name="Window.App"></a>
-### func \(\*Window\) App
+### func (\*Window) App
 
 ```go
 func (w *Window) App() *App
@@ -1665,16 +1665,16 @@ func (w *Window) App() *App
 App returns the app the window belongs to.
 
 <a name="Window.Clipboard"></a>
-### func \(\*Window\) Clipboard
+### func (\*Window) Clipboard
 
 ```go
 func (w *Window) Clipboard() (string, bool)
 ```
 
-Clipboard returns the clipboard's text \(App.Clipboard\).
+Clipboard returns the clipboard's text (App.Clipboard).
 
 <a name="Window.Close"></a>
-### func \(\*Window\) Close
+### func (\*Window) Close
 
 ```go
 func (w *Window) Close()
@@ -1683,7 +1683,7 @@ func (w *Window) Close()
 Close closes the window. Running becomes false when the last one closes.
 
 <a name="Window.Closed"></a>
-### func \(\*Window\) Closed
+### func (\*Window) Closed
 
 ```go
 func (w *Window) Closed() bool
@@ -1692,7 +1692,7 @@ func (w *Window) Closed() bool
 Closed reports whether the window has been closed and destroyed.
 
 <a name="Window.DisableTextInput"></a>
-### func \(\*Window\) DisableTextInput
+### func (\*Window) DisableTextInput
 
 ```go
 func (w *Window) DisableTextInput()
@@ -1701,7 +1701,7 @@ func (w *Window) DisableTextInput()
 DisableTextInput turns input method support off.
 
 <a name="Window.EnableTextInput"></a>
-### func \(\*Window\) EnableTextInput
+### func (\*Window) EnableTextInput
 
 ```go
 func (w *Window) EnableTextInput(spec TextInputSpec)
@@ -1709,10 +1709,10 @@ func (w *Window) EnableTextInput(spec TextInputSpec)
 
 EnableTextInput turns on input method support for the window while it has keyboard focus and describes the focused field; call it again when the caret or text changes. IMEEvents follow.
 
-With spec.Password set, macOS, Windows and X11 keep the input method out \(keys are typed with the keyboard layout and never reach it\); Wayland marks the field sensitive and leaves it to the compositor. On X11 the input method is IBus or Fcitx5, reached over D\-Bus the first time a field is enabled; until then, and with neither running, keys take the keyboard layout, dead keys and Compose.
+With spec.Password set, macOS, Windows and X11 keep the input method out (keys are typed with the keyboard layout and never reach it); Wayland marks the field sensitive and leaves it to the compositor. On X11 the input method is IBus or Fcitx5, reached over D\-Bus the first time a field is enabled; until then, and with neither running, keys take the keyboard layout, dead keys and Compose.
 
 <a name="Window.Focused"></a>
-### func \(\*Window\) Focused
+### func (\*Window) Focused
 
 ```go
 func (w *Window) Focused() bool
@@ -1721,7 +1721,7 @@ func (w *Window) Focused() bool
 Focused reports whether the window has keyboard focus.
 
 <a name="Window.FramePending"></a>
-### func \(\*Window\) FramePending
+### func (\*Window) FramePending
 
 ```go
 func (w *Window) FramePending() bool
@@ -1730,25 +1730,25 @@ func (w *Window) FramePending() bool
 FramePending reports whether a presented frame is still waiting for the window system to ask for the next one. Drawing again before then only replaces a frame nobody has seen yet; apps that redraw on demand can skip work while it is true, and Poll wakes when it becomes false.
 
 <a name="Window.Framebuffer"></a>
-### func \(\*Window\) Framebuffer
+### func (\*Window) Framebuffer
 
 ```go
 func (w *Window) Framebuffer() *gfx.Surface
 ```
 
-Framebuffer returns the surface to draw the next frame into, sized in device pixels \(FramebufferSize\). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present.
+Framebuffer returns the surface to draw the next frame into, sized in device pixels (FramebufferSize). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present.
 
 <a name="Window.FramebufferAge"></a>
-### func \(\*Window\) FramebufferAge
+### func (\*Window) FramebufferAge
 
 ```go
 func (w *Window) FramebufferAge() int
 ```
 
-FramebufferAge says what the framebuffer holds, after Framebuffer: 1 is the frame presented last, 2 the one before it, and so on; 0 means its contents are undefined \(a new buffer, or after a resize\). An app that tracks what changed in each frame redraws only the changes of the last age frames, as with EGL's buffer age.
+FramebufferAge says what the framebuffer holds, after Framebuffer: 1 is the frame presented last, 2 the one before it, and so on; 0 means its contents are undefined (a new buffer, or after a resize). An app that tracks what changed in each frame redraws only the changes of the last age frames, as with EGL's buffer age.
 
 <a name="Window.FramebufferSize"></a>
-### func \(\*Window\) FramebufferSize
+### func (\*Window) FramebufferSize
 
 ```go
 func (w *Window) FramebufferSize() (width, height int)
@@ -1757,7 +1757,7 @@ func (w *Window) FramebufferSize() (width, height int)
 FramebufferSize returns the content size in device pixels.
 
 <a name="Window.Margin"></a>
-### func \(\*Window\) Margin
+### func (\*Window) Margin
 
 ```go
 func (w *Window) Margin() int
@@ -1766,7 +1766,7 @@ func (w *Window) Margin() int
 Margin returns a popup's shadow margin.
 
 <a name="Window.Minimize"></a>
-### func \(\*Window\) Minimize
+### func (\*Window) Minimize
 
 ```go
 func (w *Window) Minimize()
@@ -1775,16 +1775,16 @@ func (w *Window) Minimize()
 Minimize asks for the window to be hidden to the dock or task bar.
 
 <a name="Window.Native"></a>
-### func \(\*Window\) Native
+### func (\*Window) Native
 
 ```go
 func (w *Window) Native() uintptr
 ```
 
-Native returns the platform's own handle for the window, for packages that talk to the platform about it \(package a11y on macOS\): the window's content NSView on macOS, its HWND on Windows, its window id \(XID\) on X11, 0 on Wayland and once the window is closed. The handle belongs to the window; don't release it.
+Native returns the platform's own handle for the window, for packages that talk to the platform about it (package a11y on macOS): the window's content NSView on macOS, its HWND on Windows, its window id (XID) on X11, 0 on Wayland and once the window is closed. The handle belongs to the window; don't release it.
 
 <a name="Window.NewPopup"></a>
-### func \(\*Window\) NewPopup
+### func (\*Window) NewPopup
 
 ```go
 func (w *Window) NewPopup(o PopupOptions) (*Window, error)
@@ -1792,10 +1792,10 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error)
 
 NewPopup opens a popup window over w: a borderless surface that may extend past w's edges, such as a menu or a tooltip. The desktop picks the final place, moving or flipping it to stay on screen; a MoveEvent reports it, and ResizeEvent the size. A CloseEvent means the desktop dismissed it. Popups close with their parent, and must be closed topmost first.
 
-Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups \(Windows today\), an error if w is closed, the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
+Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups (Windows today), an error if w is closed, the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
 
 <a name="Window.Parent"></a>
-### func \(\*Window\) Parent
+### func (\*Window) Parent
 
 ```go
 func (w *Window) Parent() *Window
@@ -1804,7 +1804,7 @@ func (w *Window) Parent() *Window
 Parent returns the window a popup belongs to, or nil for a top\-level window.
 
 <a name="Window.Position"></a>
-### func \(\*Window\) Position
+### func (\*Window) Position
 
 ```go
 func (w *Window) Position() (x, y int)
@@ -1813,7 +1813,7 @@ func (w *Window) Position() (x, y int)
 Position returns the top left of a popup, margin included, in the content coordinates of its top\-level window. It is 0, 0 for a top\-level window.
 
 <a name="Window.Present"></a>
-### func \(\*Window\) Present
+### func (\*Window) Present
 
 ```go
 func (w *Window) Present() error
@@ -1821,48 +1821,48 @@ func (w *Window) Present() error
 
 Present shows the framebuffer. The window becomes ready for another frame when the compositor asks for one, which wakes Poll. The surface from Framebuffer is not valid after this call; ask for it again.
 
-It returns the backend's error if the frame could not be handed to the desktop; the same error is then reported by App.Err \(which keeps the first error\) and the app stops running. On a closed window it does nothing and returns nil.
+It returns the backend's error if the frame could not be handed to the desktop; the same error is then reported by App.Err (which keeps the first error) and the app stops running. On a closed window it does nothing and returns nil.
 
 <a name="Window.PresentDamage"></a>
-### func \(\*Window\) PresentDamage
+### func (\*Window) PresentDamage
 
 ```go
 func (w *Window) PresentDamage(rs ...gfx.Rect) error
 ```
 
-PresentDamage is Present for a frame in which only the rectangles rs \(logical units, content coordinates\) changed since the frame before. The compositor then copies only those parts. The framebuffer must still be complete: see FramebufferAge for what an older buffer needs redrawn.
+PresentDamage is Present for a frame in which only the rectangles rs (logical units, content coordinates) changed since the frame before. The compositor then copies only those parts. The framebuffer must still be complete: see FramebufferAge for what an older buffer needs redrawn.
 
 Errors and the closed window are as for Present.
 
 <a name="Window.PreviousFrame"></a>
-### func \(\*Window\) PreviousFrame
+### func (\*Window) PreviousFrame
 
 ```go
 func (w *Window) PreviousFrame() *gfx.Surface
 ```
 
-PreviousFrame returns the pixels of the frame presented last, when the platform keeps them and the framebuffer size has not changed since; nil otherwise. It may be the framebuffer itself \(FramebufferAge 1\). Copying from it instead of redrawing is how a scrolled view moves its pixels. Read it only, and only until the next Present.
+PreviousFrame returns the pixels of the frame presented last, when the platform keeps them and the framebuffer size has not changed since; nil otherwise. It may be the framebuffer itself (FramebufferAge 1). Copying from it instead of redrawing is how a scrolled view moves its pixels. Read it only, and only until the next Present.
 
 <a name="Window.PrimarySelection"></a>
-### func \(\*Window\) PrimarySelection
+### func (\*Window) PrimarySelection
 
 ```go
 func (w *Window) PrimarySelection() (string, bool)
 ```
 
-PrimarySelection returns the primary selection \(App.PrimarySelection\).
+PrimarySelection returns the primary selection (App.PrimarySelection).
 
 <a name="Window.Reposition"></a>
-### func \(\*Window\) Reposition
+### func (\*Window) Reposition
 
 ```go
 func (w *Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool
 ```
 
-Reposition places a popup again against a new anchor, with a new size \(without the margin\). MoveEvent and ResizeEvent report the result. Where the desktop can't move popups \(xdg\-shell before version 3\) it does nothing and returns false; close and reopen the popup instead.
+Reposition places a popup again against a new anchor, with a new size (without the margin). MoveEvent and ResizeEvent report the result. Where the desktop can't move popups (xdg\-shell before version 3) it does nothing and returns false; close and reopen the popup instead.
 
 <a name="Window.Scale"></a>
-### func \(\*Window\) Scale
+### func (\*Window) Scale
 
 ```go
 func (w *Window) Scale() float64
@@ -1871,16 +1871,16 @@ func (w *Window) Scale() float64
 Scale returns how many device pixels make one logical unit. It may be fractional, for example 1.25.
 
 <a name="Window.SetClipboard"></a>
-### func \(\*Window\) SetClipboard
+### func (\*Window) SetClipboard
 
 ```go
 func (w *Window) SetClipboard(text string)
 ```
 
-SetClipboard puts text on the clipboard \(App.SetClipboard\).
+SetClipboard puts text on the clipboard (App.SetClipboard).
 
 <a name="Window.SetCursor"></a>
-### func \(\*Window\) SetCursor
+### func (\*Window) SetCursor
 
 ```go
 func (w *Window) SetCursor(c Cursor)
@@ -1889,7 +1889,7 @@ func (w *Window) SetCursor(c Cursor)
 SetCursor changes the pointer image while it is over the window.
 
 <a name="Window.SetFullscreen"></a>
-### func \(\*Window\) SetFullscreen
+### func (\*Window) SetFullscreen
 
 ```go
 func (w *Window) SetFullscreen(on bool)
@@ -1898,7 +1898,7 @@ func (w *Window) SetFullscreen(on bool)
 SetFullscreen asks for the window to fill its screen without decorations, or to leave fullscreen. A StateEvent reports the result.
 
 <a name="Window.SetMaximized"></a>
-### func \(\*Window\) SetMaximized
+### func (\*Window) SetMaximized
 
 ```go
 func (w *Window) SetMaximized(on bool)
@@ -1907,29 +1907,29 @@ func (w *Window) SetMaximized(on bool)
 SetMaximized asks the window manager to maximize or restore the window. It may refuse; a StateEvent reports what happened.
 
 <a name="Window.SetMenu"></a>
-### func \(\*Window\) SetMenu
+### func (\*Window) SetMenu
 
 ```go
 func (w *Window) SetMenu(menus []MenuItem) bool
 ```
 
-SetMenu makes menus the window's native menus and reports whether the platform has a native menu bar; it returns false, and does nothing, where it has none \(everywhere but macOS for now\). A true result does not mean the menus are showing right now: on macOS another window's may be. Each top\-level item is a menu: its Label is the title \(give each a non\-empty, distinct title; an empty one makes an invisible menu\) and its Submenu the items. Choosing an item with the mouse sends a MenuEvent with its ID; its Shortcut arrives as a KeyEvent \(see MenuItem.Shortcut; on macOS, with no window holding the keyboard, a shortcut chooses the item itself\).
+SetMenu makes menus the window's native menus and reports whether the platform has a native menu bar; it returns false, and does nothing, where it has none (everywhere but macOS for now). A true result does not mean the menus are showing right now: on macOS another window's may be. Each top\-level item is a menu: its Label is the title (give each a non\-empty, distinct title; an empty one makes an invisible menu) and its Submenu the items. Choosing an item with the mouse sends a MenuEvent with its ID; its Shortcut arrives as a KeyEvent (see MenuItem.Shortcut; on macOS, with no window holding the keyboard, a shortcut chooses the item itself).
 
-On macOS the menus go into the system menu bar while the window \(or a popup of it\) is the key window, after the application menu \(About, Settings, Services, Hide, Hide Others, Show All and Quit\) and with the standard Edit and Window menus kept: the Edit menu \(MenuRoleEdit, else the menu titled "Edit"\) gets the Emoji & Symbols item, the Window menu \(MenuRoleWindow or "Window"\) the Minimize, Zoom and Close items and the window list, and the Help menu \(MenuRoleHelp or "Help"\) the help search; when there is no Edit or Window menu the standard one is added \(Edit after the first menu, Window before Help or at the end\). A standard item whose key equivalent one of menus' items also uses gives the key up to that item. The standard items' and menus' titles are English for now. When another window is key the menus stay until a window with menus of its own takes over, and while no window is key the bar shows those of a window that has some; nil or empty menus give the window none, and closing it removes them. While a native file dialog is open the app's items \(and Quit and Close\) are disabled.
+On macOS the menus go into the system menu bar while the window (or a popup of it) is the key window, after the application menu (About, Settings, Services, Hide, Hide Others, Show All and Quit) and with the standard Edit and Window menus kept: the Edit menu (MenuRoleEdit, else the menu titled "Edit") gets the Emoji & Symbols item, the Window menu (MenuRoleWindow or "Window") the Minimize, Zoom and Close items and the window list, and the Help menu (MenuRoleHelp or "Help") the help search; when there is no Edit or Window menu the standard one is added (Edit after the first menu, Window before Help or at the end). A standard item whose key equivalent one of menus' items also uses gives the key up to that item. The standard items' and menus' titles are English for now. When another window is key the menus stay until a window with menus of its own takes over, and while no window is key the bar shows those of a window that has some; nil or empty menus give the window none, and closing it removes them. While a native file dialog is open the app's items (and Quit and Close) are disabled.
 
-Call SetMenu again to change the menus, also to enable, disable, check or uncheck items: when only those \(and labels\) change, the shown items are updated in place, so an open menu stays open. The window keeps a copy of menus.
+Call SetMenu again to change the menus, also to enable, disable, check or uncheck items: when only those (and labels) change, the shown items are updated in place, so an open menu stays open. The window keeps a copy of menus.
 
 <a name="Window.SetPrimarySelection"></a>
-### func \(\*Window\) SetPrimarySelection
+### func (\*Window) SetPrimarySelection
 
 ```go
 func (w *Window) SetPrimarySelection(text string)
 ```
 
-SetPrimarySelection sets the primary selection \(App.SetPrimarySelection\).
+SetPrimarySelection sets the primary selection (App.SetPrimarySelection).
 
 <a name="Window.SetTitle"></a>
-### func \(\*Window\) SetTitle
+### func (\*Window) SetTitle
 
 ```go
 func (w *Window) SetTitle(t string)
@@ -1938,16 +1938,16 @@ func (w *Window) SetTitle(t string)
 SetTitle changes the window title.
 
 <a name="Window.ShowFileDialog"></a>
-### func \(\*Window\) ShowFileDialog
+### func (\*Window) ShowFileDialog
 
 ```go
 func (w *Window) ShowFileDialog(d FileDialog) int
 ```
 
-ShowFileDialog opens the desktop's own file dialog for the window and returns at once \(on macOS, once the user has answered\). The answer comes as a FileDialogEvent carrying the returned ID. Closing the window closes its dialogs.
+ShowFileDialog opens the desktop's own file dialog for the window and returns at once (on macOS, once the user has answered). The answer comes as a FileDialogEvent carrying the returned ID. Closing the window closes its dialogs.
 
 <a name="Window.Size"></a>
-### func \(\*Window\) Size
+### func (\*Window) Size
 
 ```go
 func (w *Window) Size() (width, height int)
@@ -1956,16 +1956,16 @@ func (w *Window) Size() (width, height int)
 Size returns the window's content size in logical units.
 
 <a name="Window.StartDrag"></a>
-### func \(\*Window\) StartDrag
+### func (\*Window) StartDrag
 
 ```go
 func (w *Window) StartDrag(data map[string][]byte) bool
 ```
 
-StartDrag starts dragging data \(by mime type\) out of the window. Call it while a pointer button that went down in the window is held, such as from a PointerEvent after a press. It reports whether a drag started; a DragEndEvent follows.
+StartDrag starts dragging data (by mime type) out of the window. Call it while a pointer button that went down in the window is held, such as from a PointerEvent after a press. It reports whether a drag started; a DragEndEvent follows.
 
 <a name="Window.State"></a>
-### func \(\*Window\) State
+### func (\*Window) State
 
 ```go
 func (w *Window) State() WindowState
@@ -1974,7 +1974,7 @@ func (w *Window) State() WindowState
 Closed reports whether Close was called. State returns how the window manager is showing the window.
 
 <a name="Window.Title"></a>
-### func \(\*Window\) Title
+### func (\*Window) Title
 
 ```go
 func (w *Window) Title() string
@@ -1983,7 +1983,7 @@ func (w *Window) Title() string
 Title returns the window title.
 
 <a name="Window.Toplevel"></a>
-### func \(\*Window\) Toplevel
+### func (\*Window) Toplevel
 
 ```go
 func (w *Window) Toplevel() *Window

@@ -114,6 +114,7 @@ jobs:
           go install github.com/princjef/gomarkdoc/cmd/gomarkdoc@v1.1.0
           pk=$(go list ./... | grep -v -e /internal/ -e /team/ -e /apps/ -e /examples/ -e testdata | sed 's|git.radon.win/radon/radui-go|.|')
           GOFLAGS= "$(go env GOPATH)/bin/gomarkdoc" -o '{{.Dir}}/README.md' $pk 2>&1 | grep -v 'level=warning' || true
+          go run ./internal/docgen/fixmd $(for d in $pk; do echo "$d/README.md"; done)
           if [ -n "$(git status --porcelain -- '*README.md')" ]; then
             echo "generated README.md files are stale; regenerate (see this step) and commit:"
             git status --short -- '*README.md'

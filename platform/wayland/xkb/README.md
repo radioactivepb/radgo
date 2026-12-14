@@ -6,15 +6,15 @@
 import "git.radon.win/radon/radui-go/platform/wayland/xkb"
 ```
 
-Package xkb reads the text keymaps Wayland compositors send and maps key presses to keysyms and characters. It covers what a typical client needs: keycodes, key types, multiple groups \(layouts\) and virtual modifiers. It does not do compose sequences or dead keys; package compose does.
+Package xkb reads the text keymaps Wayland compositors send and maps key presses to keysyms and characters. It covers what a typical client needs: keycodes, key types, multiple groups (layouts) and virtual modifiers. It does not do compose sequences or dead keys; package compose does.
 
 ### When to use it
 
-Apps should not import this package: package window turns keyboard events into KeyEvent and TextEvent on every platform. Use it when working on the Wayland backend of window, or in a tool that reads wl\_keyboard keymaps. It is a reader for the keymap text compositors send, not an xkbcommon replacement: it keeps no modifier state \(the compositor sends the current modifiers, and the caller passes them to Lookup\) and has no compose or dead\-key logic.
+Apps should not import this package: package window turns keyboard events into KeyEvent and TextEvent on every platform. Use it when working on the Wayland backend of window, or in a tool that reads wl\_keyboard keymaps. It is a reader for the keymap text compositors send, not an xkbcommon replacement: it keeps no modifier state (the compositor sends the current modifiers, and the caller passes them to Lookup) and has no compose or dead\-key logic.
 
 ### Quick start
 
-Parse the keymap text the compositor sent, then look keys up as events arrive \(Example has a complete program\):
+Parse the keymap text the compositor sent, then look keys up as events arrive (Example has a complete program):
 
 ```
 km, err := xkb.Parse(keymapText) // from wl_keyboard.keymap
@@ -30,7 +30,7 @@ A Keymap is read\-only after Parse and may be used from several goroutines. The 
 <details><summary>Example</summary>
 <p>
 
-A compositor sends the keymap as text when the keyboard appears. Parse it once, then turn each key event's evdev code, the layout group and the modifier mask \(from wl\_keyboard.modifiers\) into a keysym.
+A compositor sends the keymap as text when the keyboard appears. Parse it once, then turn each key event's evdev code, the layout group and the modifier mask (from wl\_keyboard.modifiers) into a keysym.
 
 ```go
 package main
@@ -75,14 +75,14 @@ xkb_symbols "s" {
 ## Index
 
 - [Constants](<#constants>)
-- [func IsModifier\(sym uint32\) bool](<#IsModifier>)
-- [func KeysymFromName\(name string\) uint32](<#KeysymFromName>)
-- [func KeysymFromRune\(r rune\) uint32](<#KeysymFromRune>)
-- [func Rune\(sym uint32\) rune](<#Rune>)
-- [func ToUpper\(sym uint32\) uint32](<#ToUpper>)
+- [func IsModifier(sym uint32) bool](<#IsModifier>)
+- [func KeysymFromName(name string) uint32](<#KeysymFromName>)
+- [func KeysymFromRune(r rune) uint32](<#KeysymFromRune>)
+- [func Rune(sym uint32) rune](<#Rune>)
+- [func ToUpper(sym uint32) uint32](<#ToUpper>)
 - [type Keymap](<#Keymap>)
-  - [func Parse\(text string\) \(\*Keymap, error\)](<#Parse>)
-  - [func \(k \*Keymap\) Lookup\(evdev uint32, group uint32, mods uint32\) \(sym, consumed uint32\)](<#Keymap.Lookup>)
+  - [func Parse(text string) (\*Keymap, error)](<#Parse>)
+  - [func (k \*Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed uint32)](<#Keymap.Lookup>)
 
 
 ## Constants
@@ -118,7 +118,7 @@ IsModifier reports whether sym is a modifier key such as Shift\_L, Caps\_Lock or
 func KeysymFromName(name string) uint32
 ```
 
-KeysymFromName returns the keysym with an X11 name \("a", "dead\_acute", "Multi\_key", "U00E9"\), or 0.
+KeysymFromName returns the keysym with an X11 name ("a", "dead\_acute", "Multi\_key", "U00E9"), or 0.
 
 <a name="KeysymFromRune"></a>
 ## func KeysymFromRune
@@ -127,7 +127,7 @@ KeysymFromName returns the keysym with an X11 name \("a", "dead\_acute", "Multi\
 func KeysymFromRune(r rune) uint32
 ```
 
-KeysymFromRune returns the keysym for a character: the Latin\-1 or legacy keysym when one exists, otherwise the Unicode keysym 0x01000000\+r. Legacy keysyms whose character keysymdef.h calls approximate \(Rune still maps them\) are never returned, as in libxkbcommon's xkb\_utf32\_to\_keysym: KeysymFromRune\('─'\) is 0x9f1 \(horizlinescan5\), not 0x8a3, and KeysymFromRune\('•'\) is 0x1002022, not 0xae6.
+KeysymFromRune returns the keysym for a character: the Latin\-1 or legacy keysym when one exists, otherwise the Unicode keysym 0x01000000\+r. Legacy keysyms whose character keysymdef.h calls approximate (Rune still maps them) are never returned, as in libxkbcommon's xkb\_utf32\_to\_keysym: KeysymFromRune('─') is 0x9f1 (horizlinescan5), not 0x8a3, and KeysymFromRune('•') is 0x1002022, not 0xae6.
 
 <a name="Rune"></a>
 ## func Rune
@@ -165,21 +165,21 @@ type Keymap struct {
 func Parse(text string) (*Keymap, error)
 ```
 
-Parse compiles a keymap in xkb text v1 format, the form compositors send \(see wl\_keyboard.keymap and ReadKeymap in package wayland\). It accepts what compositors produce and skips statements it does not understand. It returns an error only when the text defines no keycodes or no symbols.
+Parse compiles a keymap in xkb text v1 format, the form compositors send (see wl\_keyboard.keymap and ReadKeymap in package wayland). It accepts what compositors produce and skips statements it does not understand. It returns an error only when the text defines no keycodes or no symbols.
 
 <a name="Keymap.Lookup"></a>
-### func \(\*Keymap\) Lookup
+### func (\*Keymap) Lookup
 
 ```go
 func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed uint32)
 ```
 
-Lookup returns the keysym for an evdev keycode \(the code from wl\_keyboard.key, which Lookup offsets to the keymap's own numbering\) in the given group \(layout index; a group the key lacks wraps round to the groups it has\) with the given real modifiers \(the Mod bits\), or 0 for a key the keymap does not map, plus the modifiers that were used up choosing the level. Consumed modifiers should not also be treated as shortcuts: with AltGr mapped to Mod1\+Mod5, AltGr\+Q gives "@" and Alt is consumed.
+Lookup returns the keysym for an evdev keycode (the code from wl\_keyboard.key, which Lookup offsets to the keymap's own numbering) in the given group (layout index; a group the key lacks wraps round to the groups it has) with the given real modifiers (the Mod bits), or 0 for a key the keymap does not map, plus the modifiers that were used up choosing the level. Consumed modifiers should not also be treated as shortcuts: with AltGr mapped to Mod1\+Mod5, AltGr\+Q gives "@" and Alt is consumed.
 
 <details><summary>Example</summary>
 <p>
 
-A keyboard with two layouts \(groups\) puts different characters on the same key. The compositor sends the active group with each key event.
+A keyboard with two layouts (groups) puts different characters on the same key. The compositor sends the active group with each key event.
 
 ```go
 package main

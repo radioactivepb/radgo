@@ -4,6 +4,7 @@ import (
 	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
 	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
 
+	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"
 	"git.radon.win/radon/radui-go/v2/window"
@@ -90,6 +91,7 @@ func NewCommandPalette(cmds []Command) *CommandPalette {
 	p.list.Label = "Commands"
 	p.list.SetFocusable(false) // the keyboard stays in the field
 	p.list.PaintRow = p.paintRow
+	p.list.accessHook = p.accessRow
 	p.list.OnSelect = func() {
 		if i := p.list.SelectedIndex(); i >= 0 {
 			p.run(i)
@@ -185,17 +187,24 @@ func (p *CommandPalette) refilter() {
 	}
 	p.list.SetCount(len(p.hits))
 	p.list.Select(0)
+	p.list.SetHidden(len(p.hits) == 0)
+	p.empty.SetHidden(len(p.hits) != 0)
+	p.sizeList()
+	p.Relayout()
+	p.Invalidate()
+}
+
+// sizeList makes the list MaxRows rows tall (fewer when fewer match). The
+// row height comes from the theme, so Measure calls it again: refilter
+// also runs while the palette is detached and has no theme.
+func (p *CommandPalette) sizeList() {
 	rows := p.MaxRows
 	if rows <= 0 {
 		rows = DefaultPaletteRows
 	}
 	rows = min(rows, len(p.hits))
-	p.list.SetHidden(len(p.hits) == 0)
-	p.empty.SetHidden(len(p.hits) != 0)
 	h := float64(rows) * p.list.rowH()
 	p.list.MinH, p.list.MaxH = h, h
-	p.Relayout()
-	p.Invalidate()
 }
 
 func (p *CommandPalette) rowText(i int) string {
@@ -219,6 +228,21 @@ func (p *CommandPalette) matchSpans(i int) []fuzzy.Span {
 	}
 	p.spans[cmd] = out
 	return out
+}
+
+// accessRow tells screen readers what a result row shows besides its
+// title: the shortcut, as a menu item's, and whether it is disabled.
+func (p *CommandPalette) accessRow(i int, n *a11y.Node) {
+	if i < 0 || i >= len(p.hits) {
+		return
+	}
+	c := p.Commands[p.hits[i]]
+	if c.Shortcut != "" {
+		n.Description = shortcutText(c.Shortcut)
+	}
+	if c.Disabled {
+		n.States |= a11y.Disabled
+	}
 }
 
 // run runs result i, if enabled, after closing the palette.
@@ -361,6 +385,7 @@ func (p *CommandPalette) Measure(c Constraints) Size {
 	if w <= 0 {
 		w = DefaultPaletteWidth
 	}
+	p.sizeList()
 	s := MeasureChild(p.children[0], Constraints{MaxW: max(1, min(c.MaxW-40, w)), MaxH: c.MaxH - 40})
 	return c.Clamp(Size{max(s.W, min(w, c.MaxW-40)), s.H})
 }

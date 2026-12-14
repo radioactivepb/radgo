@@ -304,3 +304,54 @@ func TestMenuCommands(t *testing.T) {
 		t.Fatal("Run not wired to Action")
 	}
 }
+
+// TestPaletteRowsFollowTheme: the list is MaxRows rows of the theme's row
+// height, not of the 28 px a detached list falls back to, both when first
+// shown and after the theme changes.
+func TestPaletteRowsFollowTheme(t *testing.T) {
+	var cmds []Command
+	for i := 0; i < 20; i++ {
+		cmds = append(cmds, Command{Title: "Command " + string(rune('A'+i))})
+	}
+	p := NewCommandPalette(cmds)
+	r, _ := newTestRoot(t, 800, 600, NewLabel("app"))
+	th := *r.Theme()
+	th.ControlHeight = 44
+	r.SetTheme(&th)
+	r.ShowCommandPalette(p)
+	r.Layout()
+	if want := float64(DefaultPaletteRows) * p.list.rowH(); p.list.Size().H != want {
+		t.Fatalf("list height = %v, want %d rows of %v = %v", p.list.Size().H, DefaultPaletteRows, p.list.rowH(), want)
+	}
+	th2 := th
+	th2.ControlHeight = 36
+	r.SetTheme(&th2)
+	r.Layout()
+	if want := float64(DefaultPaletteRows) * p.list.rowH(); p.list.Size().H != want {
+		t.Fatalf("after SetTheme: list height = %v, want %v", p.list.Size().H, want)
+	}
+}
+
+// TestPaletteAccessRows: result items carry the shortcut and the disabled
+// state, as menu items do.
+func TestPaletteAccessRows(t *testing.T) {
+	var ran []string
+	r, _ := showPalette(t, paletteCmds(&ran))
+	tree := r.AccessTree("t")
+	found := map[string]*a11y.Node{}
+	for _, n := range tree.Nodes {
+		if n.Role == a11y.RoleListItem {
+			found[n.Name] = n
+		}
+	}
+	open, cw := found["Open File"], found["Close Window"]
+	if open == nil || cw == nil {
+		t.Fatalf("items %v", found)
+	}
+	if open.Description != shortcutText("Primary+O") || open.States&a11y.Disabled != 0 {
+		t.Fatalf("Open File: description %q states %v", open.Description, open.States)
+	}
+	if cw.States&a11y.Disabled == 0 {
+		t.Fatalf("Close Window not disabled to screen readers")
+	}
+}

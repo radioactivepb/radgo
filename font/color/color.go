@@ -23,7 +23,8 @@
 // 2) take their deltas from COLR's item variation store, through its
 // DeltaSetIndexMap, as HarfBuzz does, and PaintGlyph outlines and the
 // extents of painted areas come from the instance's varied outlines.
-// Results match HarfBuzz's. A Font from New(sf) with sf from sfnt.Parse
+// [Font.ClipBox] returns a glyph's clip box at that instance. Results
+// match HarfBuzz's. A Font from New(sf) with sf from sfnt.Parse
 // is the default instance.
 //
 // All tables come from untrusted files. Reads are bounds checked, the

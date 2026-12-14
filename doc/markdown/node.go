@@ -132,6 +132,10 @@ type Node struct {
 	htmlBlockType int
 	cellText      string
 	literal       bool // a Paragraph cut at the node budget: its content is one plain Text
+	// textMap is, for a Text during the inline phase, 1 + the index of
+	// its litMap in blockParser.maps, or 0 for none. It fills padding
+	// after literal on 64-bit systems.
+	textMap int32
 }
 
 // span maps content bytes [at, at+len) to source offset src.

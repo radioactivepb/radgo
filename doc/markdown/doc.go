@@ -55,7 +55,10 @@
 // input, so a caller should cap the size of untrusted input. The empty
 // cells added to pad short table rows are bounded per document as well
 // (Options.MaxPaddedCells, DefaultMaxPaddedCells); past that bound a short
-// row ends its table and starts a paragraph instead.
+// row ends its table and starts a paragraph instead. ParseErr returns
+// the same tree as Parse plus an error wrapping ErrTooLarge when either
+// bound was reached, so a viewer can say the document is shown in part
+// and a converter can refuse it.
 //
 // # Status
 //

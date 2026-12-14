@@ -36,7 +36,9 @@
 // previous commit did not use), and syncs again. A crash at any point leaves
 // the previous meta page, and with it the previous version of the database,
 // intact; the newer meta page wins only if it is complete and its checksum
-// is right.
+// is right. If the meta page write or the sync after it fails, the commit
+// may or may not be on disk, so the DB refuses further writes until it is
+// closed and opened again (see Tx.Commit).
 //
 // Pages freed by a commit are reused after no read transaction can still see
 // them, and the list of free pages is itself kept in the file. A read

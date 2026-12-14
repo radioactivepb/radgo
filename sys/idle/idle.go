@@ -53,8 +53,10 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 	if threshold <= 0 {
 		return nil, errors.New("idle: threshold must be positive")
 	}
-	if _, err := Time(ctx); err != nil {
-		if _, lerr := Locked(ctx); lerr != nil {
+	src := newSource()
+	if _, err := src.idleTime(ctx); err != nil {
+		if _, lerr := src.locked(ctx); lerr != nil {
+			src.close()
 			return nil, err
 		}
 	}
@@ -63,17 +65,18 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 	go func() {
 		defer close(ch)
 		defer stop()
+		defer src.close()
 		poll := min(max(threshold/4, time.Second), 5*time.Second)
 		tick := time.NewTicker(poll)
 		defer tick.Stop()
 		var last Event
 		first := true
 		check := func(lockKnown *bool) {
-			d, err := Time(ctx)
+			d, err := src.idleTime(ctx)
 			ev := Event{For: d, Idle: err == nil && d >= threshold, Locked: last.Locked}
 			if lockKnown != nil {
 				ev.Locked = *lockKnown
-			} else if l, err := Locked(ctx); err == nil {
+			} else if l, err := src.locked(ctx); err == nil {
 				ev.Locked = l
 			}
 			if first || ev.Idle != last.Idle || ev.Locked != last.Locked {
@@ -103,3 +106,18 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 	}()
 	return ch, nil
 }
+
+// source gives Watch the idle time and lock state. The Linux one keeps its
+// bus connections between polls.
+type source interface {
+	idleTime(context.Context) (time.Duration, error)
+	locked(context.Context) (bool, error)
+	close()
+}
+
+// plainSource calls Time and Locked.
+type plainSource struct{}
+
+func (plainSource) idleTime(ctx context.Context) (time.Duration, error) { return Time(ctx) }
+func (plainSource) locked(ctx context.Context) (bool, error)            { return Locked(ctx) }
+func (plainSource) close()                                              {}

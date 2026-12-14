@@ -242,7 +242,9 @@ func (r *Relay) readPackets(pc net.PacketConn, server *net.UDPAddr) {
 func (r *Relay) readStream(c net.Conn) {
 	defer r.wg.Done()
 	var hdr [4]byte
-	buf := make([]byte, 65536+8)
+	// The largest frame is a STUN message: a 20-byte header plus a 16-bit
+	// length (ChannelData is at most 4+65536 after padding).
+	buf := make([]byte, stun.HeaderSize+0xffff)
 	for {
 		if _, err := io.ReadFull(c, hdr[:]); err != nil {
 			r.fail(err)
@@ -682,8 +684,10 @@ func (r *Relay) Close() error {
 		return nil
 	}
 	r.mu.Unlock()
+	// The 2-second context bounds retransmissions. Do not change r.tr's
+	// fields here: maintain or a bindChannel goroutine may be inside
+	// r.tr.Do, which reads them.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	r.tr.Rc = 2
 	r.request(ctx, stun.MethodRefresh, func(b *stun.Builder) {
 		b.AddUint32(stun.AttrLifetime, 0)
 	})

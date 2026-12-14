@@ -378,6 +378,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, ErrClosed
 	}
+	if req.Method == "" {
+		// net/http spells GET as an empty Method; never modify req.
+		req = req.WithContext(req.Context())
+		req.Method = http.MethodGet
+	}
 	mode := modeOf(req)
 	partition := partitionOf(req)
 	key := PartitionKey(partition, req.URL)
@@ -749,7 +754,11 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	if resp.StatusCode != http.StatusNotModified {
 		body.Close()
 		if !t.storable(req, resp) {
-			t.write(func() { t.Store.Delete(key) })
+			// A HEAD's 200 is never stored; it must not throw away the
+			// stored GET response either.
+			if req.Method == http.MethodGet {
+				t.write(func() { t.Store.Delete(key) })
+			}
 			setStatus(resp, "fwd=stale")
 			return resp, nil
 		}

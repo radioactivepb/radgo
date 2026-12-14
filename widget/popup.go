@@ -52,6 +52,15 @@ func (l *Layer) anchor() gfx.Rect {
 	return gfx.Rect{X: l.Pos.X, Y: l.Pos.Y}
 }
 
+// side returns the side the layer goes on: Side, mirrored in a
+// right-to-left layer.
+func (l *Layer) side() window.PopupSide {
+	if l.Widget != nil && l.Widget.WidgetBase().rtl() {
+		return l.Side.Mirror()
+	}
+	return l.Side
+}
+
 // wantsPopup reports whether a layer should get its own window.
 func (r *Root) wantsPopup(l *Layer) bool {
 	return r.NativePopups && r.newPopup != nil && !l.Modal && !l.Center && l.Place == nil && !l.Overlay
@@ -109,31 +118,42 @@ func (r *Root) popupParent(l *Layer) (parent popupWindow, topGrab bool) {
 func (r *Root) layoutPopup(l *Layer, s Size) bool {
 	w, h := int(math.Ceil(s.W)), int(math.Ceil(s.H))
 	if l.win != nil && l.win.Closed() {
+		r.popupClosed(l.win)
 		l.win = nil
 	}
-	if l.win != nil && (w != l.pw || h != l.ph) {
-		if !l.win.Reposition(l.anchor(), l.Side, w, h) {
+	side := l.side()
+	if l.win != nil && (w != l.pw || h != l.ph || side != l.pside) {
+		if !l.win.Reposition(l.anchor(), side, w, h) {
 			l.win.Close()
+			r.popupClosed(l.win)
 			l.win = nil
 		}
-		l.pw, l.ph = w, h
+		l.pw, l.ph, l.pside = w, h, side
 	}
 	if l.win == nil {
 		parent, canGrab := r.popupParent(l)
 		grab := canGrab && !l.passive && l.Dismiss != nil
 		win, err := r.newPopup(parent, window.PopupOptions{
-			Anchor: l.anchor(), Side: l.Side, Width: w, Height: h,
+			Anchor: l.anchor(), Side: side, Width: w, Height: h,
 			Margin: popupMargin, Grab: grab, Passive: l.passive,
 		})
 		if err != nil {
 			l.native = false
 			return false
 		}
-		l.win, l.grab, l.pw, l.ph, l.pdirty = win, grab, w, h, true
+		l.win, l.grab, l.pw, l.ph, l.pside, l.pdirty = win, grab, w, h, side, true
 	}
 	x, y := l.win.Position()
 	m := float64(l.win.Margin())
 	l.origin = gfx.Point{X: float64(x), Y: float64(y)}
+	// The desktop may make the popup smaller than asked, to fit it on
+	// the screen (Wayland's resize constraint adjustment, the screen cap
+	// on macOS). The widget then gets the smaller size; a menu scrolls
+	// (issue #56).
+	if pw, ph := l.win.Size(); pw > 0 && ph > 0 {
+		s.W = min(s.W, max(1, float64(pw)-2*m))
+		s.H = min(s.H, max(1, float64(ph)-2*m))
+	}
 	l.Widget.WidgetBase().SetRect(gfx.Rect{X: l.origin.X + m, Y: l.origin.Y + m, W: s.W, H: s.H})
 	return true
 }
@@ -151,9 +171,11 @@ func (r *Root) closePopup(l *Layer) {
 		}
 		if x.win != nil && !x.win.Closed() && isChildWindow(x.win, l.win) {
 			x.win.Close()
+			r.popupClosed(x.win)
 		}
 	}
 	l.win.Close()
+	r.popupClosed(l.win)
 	l.win, l.focused = nil, false
 }
 

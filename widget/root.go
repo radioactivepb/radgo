@@ -103,6 +103,11 @@ type Layer struct {
 	// side of it the layer goes. Where there is no room the layer flips
 	// to the other side, then slides to stay on screen (or inside the
 	// window, without a popup). A zero Anchor means the point Pos.
+	// In a right-to-left layer (its Widget's Direction, which it
+	// inherits from Owner) Side is mirrored (window.PopupSide.Mirror):
+	// PopupRight opens to the left, so submenus open toward the end of
+	// the row, and PopupBelow lines up right edges, so a menu bar's menu
+	// hangs from the right of its title.
 	Anchor gfx.Rect
 	Side   window.PopupSide
 	// Pos is the layer's top left in window coordinates when Anchor is
@@ -134,13 +139,14 @@ type Layer struct {
 	passive bool
 
 	// Shown in a popup window:
-	native  bool        // asked for one
-	win     popupWindow // the popup, once open
-	grab    bool        // it grabbed the pointer and keyboard
-	origin  gfx.Point   // its top left, margin included, in window coordinates
-	pw, ph  int         // its requested content size
-	pdirty  bool        // its content needs painting
-	focused bool        // it has the keyboard
+	native  bool             // asked for one
+	win     popupWindow      // the popup, once open
+	grab    bool             // it grabbed the pointer and keyboard
+	origin  gfx.Point        // its top left, margin included, in window coordinates
+	pw, ph  int              // its requested content size
+	pside   window.PopupSide // the side it was placed on
+	pdirty  bool             // its content needs painting
+	focused bool             // it has the keyboard
 
 	// prevFocus is the focused widget when the layer was pushed; Pop
 	// gives the keyboard back to it if the layer took it. Popping a
@@ -164,13 +170,27 @@ type Root struct {
 	// FollowSystem makes the root switch between the built-in light and
 	// dark palettes, and take the desktop's accent colour, as the
 	// desktop's appearance settings say (window.AppearanceEvent). It is
-	// on by default; turn it off to choose the theme yourself.
+	// on by default; turn it off to choose the theme yourself. Turning
+	// it back on applies the desktop's current settings at the next
+	// Frame, not only at the desktop's next change; SetFollowSystem
+	// applies them at once.
+	//
+	// While it is on, the desktop wins over the app: whenever the
+	// desktop states a light or dark preference, it replaces the scheme
+	// of the theme given to NewRoot or SetTheme (the Scheme passed to
+	// NewTheme is then only the look until the desktop answers, and
+	// where it states no preference). To show a scheme of the app's or
+	// the user's choosing, turn FollowSystem off and SetTheme;
+	// turning it off keeps the theme as it is.
 	FollowSystem bool
 	// KeepAccent keeps the theme's own accent colour while following the
 	// system: only light and dark follow the desktop. Set it when the
 	// accent is part of the app's brand or the user chose it.
 	KeepAccent bool
-	sysAccent  bool      // the theme's accent is the desktop's
+	sysAccent  bool                   // the theme's accent is the desktop's
+	following  bool                   // FollowSystem as the root last acted on it
+	look       window.AppearanceEvent // the latest the root was handed
+	hasLook    bool
 	sysColor   gfx.Color // the desktop accent the root applied
 	ownAccent  gfx.Color // the app's accent token from before
 	// OnThemeChange, if set, is called after the theme changed, by
@@ -229,7 +249,11 @@ type Root struct {
 	}
 
 	pressLayers int // layers open when the buttons went down
-	shifts      []shift
+	// pressWin is the popup the buttons went down on, nil for the
+	// window itself. A popup that closes while they are held never
+	// gets their release (issue #88), so closing it ends the press.
+	pressWin popupWindow
+	shifts   []shift
 
 	timers  []*timer
 	timerID int
@@ -246,8 +270,15 @@ type Root struct {
 	clipboard string // used when the host has no clipboard
 	primary   string
 
-	tiSent bool
-	tiLast window.TextInputSpec
+	tiSent    bool
+	tiLast    window.TextInputSpec
+	tiPreedit string // the preedit last sent to the focused client
+
+	// commits holds the commits of compositions ended by a focus move or
+	// by the focused client leaving the tree, delivered when the
+	// outermost hold ends (see endComposition); batch counts the holds.
+	commits []func()
+	batch   int
 
 	dialogs map[int]func(window.FileDialogEvent)
 
@@ -263,13 +294,17 @@ type Root struct {
 	accRemoved  []uint64
 	accVanished []Widget
 	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
-	accessWin   uint32   // this root's window number for the accessibility adapter
+	acc         *Access  // the Access the root was added to, or nil
+	accessWin   uint32   // this root's window number in acc
+	accSent     uint64   // accessStamp of the tree last sent to acc, 0 for none
 	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
 	lastRects   region   // what the last frame repainted
 
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string
+
+	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 
 	// OnKey sees key events no widget consumed. Return true to stop
 	// the default handling (menu bar shortcuts, then Tab moves focus,
@@ -279,7 +314,9 @@ type Root struct {
 	// false to keep it open. Nil closes.
 	OnClose func() bool
 	// OnEvent receives the events the root has no use for, such as the
-	// app's own events sent with window.App.Post.
+	// app's own events sent with window.App.Post. radui's own internal
+	// events (the loop's wake-ups and the accessibility events an
+	// Access posts) never reach it.
 	OnEvent func(window.Event)
 
 	locale *locale.Tag // nil until asked: the environment's
@@ -287,14 +324,89 @@ type Root struct {
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be
-// nil. FollowSystem and NativePopups start on.
+// nil. FollowSystem and NativePopups start on, so t's Scheme holds only
+// until the desktop states a light or dark preference (see
+// FollowSystem); call SetFollowSystem(false) to keep it.
 func NewRoot(h Host, t *Theme) *Root {
 	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, mainFocus: true,
-		FollowSystem: true, NativePopups: true}
+		FollowSystem: true, following: true, NativePopups: true}
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 	}
 	return r
+}
+
+// SetFollowSystem turns FollowSystem on or off. Turning it on applies
+// the desktop's current appearance at once (the latest
+// window.AppearanceEvent the Root was handed, else the window App's
+// Appearance), so Theme returns the desktop's look when it returns and
+// OnThemeChange has been called if the theme changed. This holds when
+// FollowSystem was on already, too: a theme set with SetTheme since
+// gives way to the desktop's. Turning it off keeps the current theme;
+// call SetTheme after it to choose one. See FollowSystem for how the
+// desktop's scheme and the theme's combine.
+func (r *Root) SetFollowSystem(on bool) {
+	r.FollowSystem = on
+	if on {
+		r.following = false // apply again even if already on
+	}
+	r.syncFollow()
+}
+
+// Window returns the window the Root draws into, or nil when its Host
+// is not a *window.Window (an offscreen host). Window().App() is the
+// app it belongs to.
+func (r *Root) Window() *window.Window {
+	w, _ := r.host.(*window.Window)
+	return w
+}
+
+// Close asks to close the Root's window, as the window's close button
+// does: OnClose is asked first, and when it is nil or returns true the
+// window closes and the Root leaves its Access. Run returns once the
+// last window has closed, so in a one-window app Close is Quit. To
+// close without asking OnClose, call Window().Close(): a "Discard"
+// button in a dialog that OnClose shows to confirm must do that, as
+// Close would ask OnClose, and show the dialog, again:
+//
+//	root.OnClose = func() bool {
+//		if !unsaved {
+//			return true
+//		}
+//		d := widget.NewDialog("Unsaved changes", widget.NewLabel("Discard them?"))
+//		d.AddCancelButton("", nil)
+//		d.AddButton("Discard", widget.ButtonDanger, func() bool {
+//			root.Window().Close() // not root.Close
+//			return true
+//		})
+//		root.ShowDialog(d)
+//		return false // the dialog decides
+//	}
+//
+// On a Host that is not a *window.Window, Close calls the Host's Close
+// method, if it has one, when OnClose allows, and asks OnClose on every
+// call. On a window, Close does nothing once the window is closed.
+// Call it on the UI goroutine, from a callback such as a button's or a
+// menu item's.
+func (r *Root) Close() {
+	if w := r.Window(); w != nil && w.Closed() {
+		return
+	}
+	if r.OnClose != nil && !r.OnClose() {
+		return
+	}
+	r.closeHost()
+}
+
+// closeHost closes the Root's window (or a Host with a Close method)
+// and takes the Root out of its Access.
+func (r *Root) closeHost() {
+	if c, ok := r.host.(interface{ Close() }); ok {
+		c.Close()
+	}
+	if r.acc != nil {
+		r.acc.remove(r)
+	}
 }
 
 // Host returns the Host the Root was made with: the window, or an
@@ -354,6 +466,8 @@ func (r *Root) Content() Widget { return r.content }
 // (which the caller may reuse), and relayouts. A nil w leaves the window
 // empty.
 func (r *Root) SetContent(w Widget) {
+	r.hold()
+	defer r.release()
 	if r.content != nil {
 		detach(r.content, r)
 	}
@@ -465,6 +579,8 @@ func (r *Root) Pop(l *Layer) {
 	if i < 0 {
 		return
 	}
+	r.hold()
+	defer r.release()
 	if l.win != nil {
 		r.closePopup(l)
 	} else {
@@ -504,9 +620,12 @@ func (r *Root) Layers() []*Layer { return r.layers }
 // Focus returns the focused widget, or nil.
 func (r *Root) Focus() Widget { return r.focus }
 
-// SetFocus moves keyboard focus to w (nil clears it). Clearing it while
-// a layer has the keyboard is on purpose: Pop of that layer then leaves
-// the focus cleared.
+// SetFocus moves keyboard focus to w (nil clears it). If the field that
+// had the focus was composing with an input method, the composed text is
+// committed into it and its OnChange is called before SetFocus returns;
+// inside an event handler (see Handle) that happens when the handler
+// returns instead. Clearing the focus while a layer has the keyboard is
+// on purpose: Pop of that layer then leaves the focus cleared.
 func (r *Root) SetFocus(w Widget) {
 	if l := r.keyLayer(); l != nil {
 		l.cleared = w == nil
@@ -526,11 +645,25 @@ func (r *Root) keyLayer() *Layer {
 
 // setFocus is SetFocus for the Root's own moves, which say nothing about
 // what the user wants.
-func (r *Root) setFocus(w Widget) {
+func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
+
+// setFocusReveal is setFocus; reveal says whether the scrolling ancestors
+// scroll to show w. A focus move the user did not ask for (a List
+// taking it from a row that scrolled away) passes false.
+func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w == r.focus {
 		return
 	}
+	// The commit of old's composition runs user code (OnChange), so it
+	// is queued and delivered by release: once the focus has fully
+	// moved, and after the event or tree change this move is part of. A
+	// Focus call from OnChange is then an ordinary focus move. The
+	// deferred release also delivers it when a FocusEvent handler
+	// panics, so the text the user saw is not lost.
+	r.hold()
+	defer r.release()
 	if old := r.focus; old != nil {
+		r.endComposition(old)
 		r.focus = nil
 		old.WidgetBase().focused = false
 		old.Event(&FocusEvent{false})
@@ -543,7 +676,7 @@ func (r *Root) setFocus(w Widget) {
 		w.WidgetBase().Invalidate()
 		// Every scrolling ancestor, innermost first, so a field in a
 		// view nested in another shows.
-		for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+		for p := w.WidgetBase().parent; reveal && p != nil; p = p.WidgetBase().parent {
 			if s, ok := p.(scroller); ok {
 				s.ScrollIntoView(w)
 			}
@@ -699,9 +832,24 @@ func radioStops(order []Widget, focus Widget) []Widget {
 	return out
 }
 
+// focusWithin reports whether the focused widget is w or one of its
+// descendants. A nil Root has no focus.
+func (r *Root) focusWithin(w Widget) bool {
+	if r == nil {
+		return false
+	}
+	for x := r.focus; x != nil; x = x.WidgetBase().parent {
+		if x == w {
+			return true
+		}
+	}
+	return false
+}
+
 // forget drops references to a widget leaving the tree.
 func (r *Root) forget(w Widget) {
 	if r.focus == w {
+		r.endComposition(w)
 		r.focus = nil
 	}
 	if r.capture == w {
@@ -717,9 +865,14 @@ func (r *Root) forget(w Widget) {
 			break
 		}
 	}
+	if b, ok := w.(*MenuBar); ok {
+		r.removeMenuBar(b)
+	}
 }
 
 func (r *Root) hiddenChanged(w Widget) {
+	r.hold()
+	defer r.release()
 	Walk(w, func(x Widget) bool {
 		if r.focus == x {
 			// To the nearest ancestor that can take it (the Tabs whose
@@ -856,6 +1009,103 @@ func (r *Root) setDropTarget(w Widget, mime string) {
 	}
 }
 
+// preediter is implemented by the package's text fields, which know the
+// preedit they show. holdPreedit returns it and marks it as held;
+// commitHeld(pre) commits it into the field unless the field's text was
+// replaced since. endComposition falls back to the preedit the Root last
+// sent for other TextInputClients.
+type preediter interface {
+	holdPreedit() string
+	commitHeld(pre string)
+}
+
+// endComposition runs when w, the focused widget, loses the focus or
+// leaves the tree (#62). As a native edit control does, the composition
+// the field shows is committed into it, and the host is told to turn
+// text input off at once, which cancels the input method's composition
+// (macOS discardMarkedText, IMM32 CPS_CANCEL, text-input-v3 disable), so
+// the input method can't commit it again into the next field. The next
+// Frame enables text input for the new field.
+//
+// The commit runs user code (OnChange), which may move the focus or
+// change the tree, so it never runs here, where the Root is half
+// updated: endComposition only reads the preedit, turns text input off
+// and queues the commit. release delivers the queue when the outermost
+// hold ends: after the event being handled, the tree change, the layout
+// pass or the focus move.
+//
+// A queued commit is for the text the field showed when the composition
+// ended. If the field's text is replaced before delivery (SetText: a
+// recycled List row bound to another row inside the same event), the
+// commit is dropped rather than inserted into text it does not belong
+// to; TextField and TextArea check that in commitHeld. An outside
+// TextInputClient gets IME(IMEEvent{Commit: preedit}) unchecked.
+//
+// When the window loses the focus, syncTextInput turns text input off
+// but the field keeps showing its preedit; it is committed here at the
+// next focus change, as that is the text the user sees.
+func (r *Root) endComposition(w Widget) {
+	c, ok := w.(TextInputClient)
+	if !ok {
+		return
+	}
+	pre := r.tiPreedit
+	p, held := w.(preediter)
+	if held {
+		pre = p.holdPreedit()
+	}
+	r.tiPreedit = ""
+	if h, ok := r.host.(TextInputHost); ok && r.tiSent {
+		h.DisableTextInput()
+		r.tiSent = false
+	}
+	if pre == "" {
+		return
+	}
+	if held {
+		r.commits = append(r.commits, func() { p.commitHeld(pre) })
+	} else {
+		r.commits = append(r.commits, func() { c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}) })
+	}
+	// Every caller holds. Should one not, Deadline asks for a Frame
+	// while the queue is not empty, and Frame delivers it.
+}
+
+// hold marks the start of something during which user code must not run
+// from a composition commit: an event dispatch (Handle), a tree change
+// (SetContent, Pop, Add, Remove, a List swapping its rows), a layout
+// pass or a focus move. release marks its end, and delivers the commits
+// queued meanwhile when the outermost one ends. They nest, and release
+// is always deferred, so a panic leaves the count right. A nil Root (a
+// subtree not in a window) does nothing.
+func (r *Root) hold() {
+	if r != nil {
+		r.batch++
+	}
+}
+
+func (r *Root) release() {
+	if r == nil {
+		return
+	}
+	r.batch--
+	r.flushCommits()
+}
+
+// flushCommits delivers the queued commits, oldest first, unless a hold
+// is in progress. Each is removed before it runs, so a panic in OnChange
+// can't deliver it twice. Frame calls it too, as a safety net.
+func (r *Root) flushCommits() {
+	for r.batch == 0 && len(r.commits) > 0 {
+		deliver := r.commits[0]
+		r.commits = r.commits[1:]
+		if len(r.commits) == 0 {
+			r.commits = nil
+		}
+		deliver()
+	}
+}
+
 // syncTextInput tells the host about the focused text field, if any.
 func (r *Root) syncTextInput() {
 	h, ok := r.host.(TextInputHost)
@@ -893,7 +1143,8 @@ func (r *Root) Post(fn func()) {
 	}
 }
 
-// wakeEvent only wakes the event loop; Run then calls Frame.
+// wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
+// frame.
 type wakeEvent struct{}
 
 // Target returns nil: a wake event belongs to no window.
@@ -943,7 +1194,7 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 // Frame again: 0 when there is work now, -1 when only input can create
 // work.
 func (r *Root) Deadline() time.Duration {
-	if (r.dirty || r.needLayout || len(r.anims) > 0) && !r.host.FramePending() || r.popupWork() {
+	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0) && !r.host.FramePending() || r.popupWork() {
 		return 0
 	}
 	d := time.Duration(-1)
@@ -1012,6 +1263,10 @@ func (r *Root) runAnims(now time.Time) {
 // Layout measures and arranges the tree now if anything asked for it.
 // Frame calls it; call it yourself to read sizes before painting.
 func (r *Root) Layout() {
+	// A List that drops its focused row while arranging ends that row's
+	// composition; the commit (OnChange) waits until the pass is over.
+	r.hold()
+	defer r.release()
 	w, h := r.host.Size()
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
@@ -1053,7 +1308,7 @@ func (r *Root) Layout() {
 		} else if l.Center {
 			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
 		} else {
-			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.Side, s.W, s.H, gfx.Rect{W: full.W, H: full.H})
+			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
 		}
 		pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
 		pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
@@ -1087,14 +1342,26 @@ func arrangeTree(w Widget) {
 // window, or of a popup window. The frame has been painted by then, and
 // the Root is still usable; Run stops at the first such error.
 func (r *Root) Frame() error {
+	r.flushCommits()
+	r.syncFollow()
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.syncMenu()
 	pending := r.host.FramePending()
 	if !pending {
 		r.runAnims(now)
 	}
-	r.Layout()
+	// Layout delivers the commit of a composition it ended (a List row
+	// dropped while composing) when it returns. Its OnChange may ask for
+	// another layout, done here so this frame paints the result; what
+	// is still asked for after that goes to the next Frame (Deadline).
+	for i := 0; i < 3; i++ {
+		r.Layout()
+		if !r.needLayout {
+			break
+		}
+	}
 	r.syncTextInput()
 	if err := r.framePopups(); err != nil {
 		return err
@@ -1353,9 +1620,24 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 
 // --- input ---
 
-// Handle feeds a window event to the tree. Events for other windows are
-// ignored.
+// Handle feeds a window event to the tree. When the root's host is a
+// *window.Window, events for other windows (not its popups) are
+// ignored; any other host cannot tell windows apart, so it gets every
+// event.
+//
+// If a field that was composing with an input method loses the focus
+// while the event is handled (a click, Tab, or a Focus or SetFocus call
+// from a handler), the composed text is committed into it and its
+// OnChange is called when Handle is about to return, after the
+// handler, not inside it. Outside Handle the commit is immediate.
 func (r *Root) Handle(ev window.Event) {
+	// A focus move during the event (a click, Tab) queues the old
+	// field's commit; it is delivered when the event has been handled,
+	// so its OnChange can't remove a widget the event is still on its
+	// way to (#62 review 6089 B2).
+	r.flushCommits()
+	r.hold()
+	defer r.release()
 	// Events from the root's popups are handled like the window's own,
 	// with positions moved into window coordinates.
 	var from *Layer
@@ -1415,7 +1697,7 @@ func (r *Root) Handle(ev window.Event) {
 		r.pointerMoved(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Kind)
 	case window.ButtonEvent:
 		r.mods = e.Mods
-		r.button(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
+		r.buttonOn(from, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
 	case window.ScrollEvent:
 		r.mods = e.Mods
 		r.scroll(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
@@ -1427,12 +1709,25 @@ func (r *Root) Handle(ev window.Event) {
 	case window.DropEvent:
 		r.drop(e)
 	case window.IMEEvent:
+		// While text input is off (after endComposition, until the next
+		// Frame enables it for the new field) an update can only belong
+		// to a composition already ended, so it is dropped.
+		if _, ok := r.host.(TextInputHost); ok && !r.tiSent {
+			break
+		}
 		if c, ok := r.focus.(TextInputClient); ok {
+			r.tiPreedit = e.Preedit
 			c.IME(e)
 		}
 	case window.AppearanceEvent:
+		r.look, r.hasLook = e, true
+		r.following = r.FollowSystem
 		if r.FollowSystem {
 			r.followAppearance(e)
+		}
+	case window.MenuEvent:
+		if !r.menuChosen(e) && r.OnEvent != nil {
+			r.OnEvent(e)
 		}
 	case window.FileDialogEvent:
 		if done := r.dialogs[e.ID]; done != nil {
@@ -1441,10 +1736,36 @@ func (r *Root) Handle(ev window.Event) {
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)
 		}
+	case wakeEvent, accessReady, accessRefresh, accessRequest:
+		// radui's own events: Step acts on them, the app never sees them.
 	default:
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
+	}
+}
+
+// syncFollow applies the desktop's current appearance when FollowSystem
+// was turned back on since the root last looked (issue #83): the latest
+// AppearanceEvent the root was handed, else what the window's App
+// knows. Without either nothing is known yet, and the desktop's first
+// event applies it.
+func (r *Root) syncFollow() {
+	if r.FollowSystem == r.following {
+		return
+	}
+	r.following = r.FollowSystem
+	if !r.FollowSystem {
+		return
+	}
+	look, ok := r.look, r.hasLook
+	if !ok {
+		if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
+			look, ok = w.App().Appearance(), true
+		}
+	}
+	if ok {
+		r.followAppearance(look)
 	}
 }
 
@@ -1679,6 +2000,39 @@ func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
 	}
 }
 
+// buttonOn is button for a press or release that arrived on layer
+// from's popup (nil: on the window itself).
+func (r *Root) buttonOn(from *Layer, p gfx.Point, btn window.Button, pressed bool) {
+	if pressed && r.buttons == 0 {
+		r.pressWin = nil
+		if from != nil {
+			r.pressWin = from.win
+		}
+	}
+	r.button(p, btn, pressed)
+}
+
+// popupClosed ends the press when w is the popup the buttons went down
+// on. The window system sends the release to the surface the press went
+// to, and that surface is gone: KWin, for one, does not move the pointer
+// focus while a button is held and drops the release, and the backends
+// drop events for closed popups too. Without this the Root would count
+// the button as held for good, keep the next press's capture after its
+// release, and send every later click to that one widget (issue #88).
+func (r *Root) popupClosed(w popupWindow) {
+	if w == nil || w != r.pressWin || r.buttons == 0 {
+		return
+	}
+	r.pressWin = nil
+	r.buttons = 0
+	if c := r.capture; c != nil {
+		r.capture = nil
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+	}
+}
+
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	r.pointer = p
 	r.hideTooltip()
@@ -1733,7 +2087,9 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 				}
 			}
 		}
-		if got != nil {
+		// A press that closed the popup it went down on (popupClosed)
+		// is over: its release will not come.
+		if got != nil && r.buttons > 0 {
 			r.capture = got
 			got.WidgetBase().pressed = true
 			got.WidgetBase().Invalidate()

@@ -21,29 +21,44 @@ type ShmImage struct {
 	// Width and Height are the size in buffer pixels.
 	Width, Height int
 
-	file *memfd.File
+	destroyed bool
 }
 
 // NewShmImage copies img into a new shared-memory buffer. img's pixels
 // are premultiplied by alpha, as image.RGBA's are and wl_shm's ARGB8888
-// expects. It fails for an empty image or one over 2 GiB of pixels.
+// expects. It fails for an empty image, one over 2 GiB of pixels, or an
+// image whose Pix is too short for its Rect and Stride.
+//
+// The app keeps no file descriptor or mapping: the memory is closed on
+// the client side once the pool is sent, and the compositor frees it
+// when the buffer is destroyed.
+//
+// It must be called on the goroutine that dispatches, since it adds
+// objects to the connection's object map.
 func NewShmImage(shm *Shm, img *image.RGBA) (*ShmImage, error) {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("wayland: empty image")
 	}
-	stride := w * 4
-	if stride > math.MaxInt32/h {
+	// w*4*h must fit in an int32 (the pool size); checked by division so
+	// that it cannot overflow a 32-bit int.
+	if w > math.MaxInt32/4/h {
 		return nil, fmt.Errorf("wayland: image %dx%d too large for a shm buffer", w, h)
 	}
+	stride := w * 4
 	size := stride * h
+	// The last row must lie inside Pix. In int64, since a malformed
+	// Stride could overflow int on 32-bit systems.
+	if img.Stride < stride || int64(h-1)*int64(img.Stride)+int64(stride) > int64(len(img.Pix)) {
+		return nil, fmt.Errorf("wayland: image %dx%d has Pix of %d bytes with stride %d", w, h, len(img.Pix), img.Stride)
+	}
 	f, err := memfd.Create("radui-image", size)
 	if err != nil {
 		return nil, fmt.Errorf("wayland: %w", err)
 	}
 	for y := 0; y < h; y++ {
-		src := img.Pix[img.PixOffset(b.Min.X, b.Min.Y+y):][:stride]
+		src := img.Pix[y*img.Stride:][:stride]
 		dst := f.Data[y*stride:][:stride]
 		for x := 0; x < stride; x += 4 {
 			// ARGB in a little-endian word: bytes B, G, R, A.
@@ -51,32 +66,36 @@ func NewShmImage(shm *Shm, img *image.RGBA) (*ShmImage, error) {
 		}
 	}
 	pool, err := shm.CreatePool(f.FD, int32(size))
+	// create_pool went out with sendmsg, which gave the compositor its
+	// own copy of the fd; ours and the mapping are no longer needed.
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
-		f.Close()
 		return nil, err
 	}
 	buf, err := pool.CreateBuffer(0, int32(w), int32(h), int32(stride), FormatARGB8888)
 	if err != nil {
-		f.Close()
 		return nil, err
 	}
 	// The buffer keeps the pool's memory alive in the compositor.
 	if err := pool.Destroy(); err != nil {
-		f.Close()
 		return nil, err
 	}
-	return &ShmImage{Buffer: buf, Width: w, Height: h, file: f}, nil
+	return &ShmImage{Buffer: buf, Width: w, Height: h}, nil
 }
 
-// Destroy destroys the buffer and frees the memory. A surface that
-// still shows the buffer keeps what the compositor already copied, if
-// anything; destroy an image only once nothing shows it.
+// Destroy destroys the buffer; the compositor then frees the memory. A
+// surface that still shows the buffer keeps what the compositor already
+// copied, if anything; destroy an image only once nothing shows it.
+// Calls after the first do nothing and return nil. It must be called on
+// the goroutine that dispatches, since it changes the object map.
 func (s *ShmImage) Destroy() error {
-	err := s.Buffer.Destroy()
-	if cerr := s.file.Close(); err == nil {
-		err = cerr
+	if s.destroyed {
+		return nil
 	}
-	return err
+	s.destroyed = true
+	return s.Buffer.Destroy()
 }
 
 // SetCursorImage shows img as the pointer's cursor, using s, a surface

@@ -81,6 +81,11 @@ func TestShmImageAndCursor(t *testing.T) {
 	}
 	var buf []byte
 	var rfds []int
+	t.Cleanup(func() {
+		for _, fd := range rfds[1:] { // rfds[0] is closed through f below
+			syscall.Close(fd)
+		}
+	})
 	id, op, body := readShmReq(t, srv, &buf, &rfds)
 	w := words(body)
 	if id != shm.id || op != 0 || len(w) != 2 || w[1] != 3*4*2 || len(rfds) != 1 {
@@ -197,8 +202,81 @@ func TestShmImageAndCursor(t *testing.T) {
 	}
 	expect("buffer destroy", req{si.Buffer.id, 0, nil})
 
+	// A second Destroy does nothing: it sends no second wl_buffer.destroy
+	// and closes no fd (an earlier version closed the memfd's number
+	// again, which by then could belong to someone else).
+	var p [2]int
+	if err := syscall.Pipe(p[:]); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Close(p[0]); syscall.Close(p[1]) })
+	if err := si.Destroy(); err != nil {
+		t.Errorf("second Destroy: %v", err)
+	}
+	if err := img4.Destroy(); err != nil {
+		t.Errorf("second Destroy: %v", err)
+	}
+	for _, fd := range p {
+		var st syscall.Stat_t
+		if err := syscall.Fstat(fd, &st); err != nil {
+			t.Errorf("pipe fd %d after second Destroy: %v", fd, err)
+		}
+	}
+	if err := s1.Commit(); err != nil { // marker: must be the next request
+		t.Fatal(err)
+	}
+	expect("after second Destroy", req{s1.id, 6, nil})
+
 	if _, err := NewShmImage(shm, image.NewRGBA(image.Rect(0, 0, 0, 4))); err == nil {
 		t.Error("empty image accepted")
+	}
+}
+
+// TestShmImageMalformed checks that an *image.RGBA whose Rect does not
+// match its Pix or Stride is refused with an error before anything is
+// sent, rather than wrapping the size on 32-bit systems (a size-0 pool
+// for a 1<<30-wide buffer) or panicking. Run it with GOARCH=386 too.
+func TestShmImageMalformed(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewConn(fileConn(t, fds[0]))
+	srv := fileConn(t, fds[1])
+	defer srv.Close()
+	defer d.Conn().Close()
+	c := d.Conn()
+	shm := &Shm{}
+	c.Register(&shm.Proxy, shm)
+
+	for _, tc := range []struct {
+		name string
+		img  *image.RGBA
+	}{
+		{"1<<30 x 1, no Pix", &image.RGBA{Rect: image.Rect(0, 0, 1<<30, 1)}},
+		{"1<<29 x 2, no Pix", &image.RGBA{Rect: image.Rect(0, 0, 1<<29, 2)}},
+		{"1<<28 x 2, no Pix", &image.RGBA{Rect: image.Rect(0, 0, 1<<28, 2)}},
+		{"over 2 GiB", &image.RGBA{Rect: image.Rect(0, 0, 1<<15, 1<<14)}},
+		{"short Pix", &image.RGBA{Pix: make([]byte, 60), Stride: 16, Rect: image.Rect(0, 0, 4, 4)}},
+		{"stride below width", &image.RGBA{Pix: make([]byte, 64), Stride: 8, Rect: image.Rect(0, 0, 4, 4)}},
+		{"huge stride", &image.RGBA{Pix: make([]byte, 64), Stride: 1 << 30, Rect: image.Rect(0, 0, 4, 4)}},
+		{"offset Rect, short Pix", &image.RGBA{Pix: make([]byte, 16), Stride: 16, Rect: image.Rect(5, 5, 9, 7)}},
+	} {
+		if si, err := NewShmImage(shm, tc.img); err == nil {
+			t.Errorf("%s: accepted as %dx%d", tc.name, si.Width, si.Height)
+		}
+	}
+
+	// Nothing was sent: the next request on the wire is the marker.
+	s := &Surface{}
+	c.Register(&s.Proxy, s)
+	if err := s.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var buf []byte
+	var rfds []int
+	if id, op, _ := readShmReq(t, srv, &buf, &rfds); id != s.id || op != 6 || len(rfds) != 0 {
+		t.Errorf("first request: id %d op %d fds %v, want the marker commit", id, op, rfds)
 	}
 }
 

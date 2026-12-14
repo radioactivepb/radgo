@@ -154,6 +154,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ftp` | **Experimental.** FTP and FTPS client (RFC 959, 4217 explicit and implicit TLS, 2428 EPSV/EPRT, 3659 SIZE/MDTM/REST): `Dial` logs in, `Conn` retrieves (with resume), stores, appends, lists, renames, deletes and makes directories, passive or active, through any dialer (such as `net/socks`). Contributed from gurl. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
 | `net/netrc` | **Experimental.** Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) with curl's rules: first matching machine, else default; quoted tokens; macro definitions skipped. Contributed from gurl. |
 

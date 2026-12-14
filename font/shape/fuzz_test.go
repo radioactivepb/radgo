@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
 	"git.radon.win/radon/radlib-go/font/sfnt"
 	"git.radon.win/radon/radlib-go/internal/testutil"
 )
@@ -271,6 +272,6 @@ func FuzzVariableGDEF(f *testing.F) {
 	sf := fuzzVarBase(f)
 	fuzzVarLayout(f, func(font *Font, b data) {
 		font.gdef = parseGDEF(b)
-		font.scalars = font.gdef.store.Scalars(font.coords)
+		font.vars = varstore.NewInstance(font.gdef.store, font.coords)
 	}, sf.Table("GDEF"))
 }

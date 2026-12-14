@@ -4,6 +4,7 @@ import (
 	"math"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
 	"git.radon.win/radon/radlib-go/font/sfnt"
 )
 
@@ -75,12 +76,12 @@ type Font struct {
 	descender  int32
 
 	// Variations, set when sf is a non-default instance of a variable
-	// font (sfnt.Font.Instance): the normalized coordinates and the
-	// region scalars of GDEF's item variation store at them. varied is
+	// font (sfnt.Font.Instance): the normalized coordinates and GDEF's
+	// item variation store at them (nil without one). varied is
 	// HarfBuzz's has_nonzero_coords.
-	varied  bool
-	coords  []int16
-	scalars []float32
+	varied bool
+	coords []int16
+	vars   *varstore.Instance
 
 	mu    sync.Mutex
 	plans map[string]*plan
@@ -104,7 +105,7 @@ func NewFont(f *sfnt.Font) *Font {
 			sf.varied = sf.varied || sf.coords[i] != 0
 		}
 		if sf.varied {
-			sf.scalars = sf.gdef.store.Scalars(sf.coords)
+			sf.vars = varstore.NewInstance(sf.gdef.store, sf.coords)
 		}
 	}
 	sf.gsub.selectVariations(sf)
@@ -259,7 +260,7 @@ func (f *Font) varDelta(idx uint32) float32 {
 	if !f.varied {
 		return 0
 	}
-	return f.gdef.store.DeltaIndex(idx, f.scalars)
+	return f.vars.DeltaIndex(idx)
 }
 
 // vAdvance is the vertical advance; negative, as y grows upward.

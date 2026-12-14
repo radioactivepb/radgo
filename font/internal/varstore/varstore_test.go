@@ -223,3 +223,62 @@ func TestDeltaHostileRows(t *testing.T) {
 		t.Errorf("identity Lookup(-5) = (%d, %d)", o, in)
 	}
 }
+
+// bigStore builds a store of one region and one item whose data names
+// that region k times, each with delta 1: k regions per row, the most
+// work one delta can take.
+func bigStore(k int) []byte {
+	be := binary.BigEndian
+	var b []byte
+	b = be.AppendUint16(b, 1)
+	b = be.AppendUint32(b, 12)
+	b = be.AppendUint16(b, 1)
+	b = be.AppendUint32(b, 12+4+6)
+	b = be.AppendUint16(b, 1) // axes
+	b = be.AppendUint16(b, 1) // regions
+	b = be.AppendUint16(b, 0)
+	b = be.AppendUint16(b, 0x4000)
+	b = be.AppendUint16(b, 0x4000)
+	b = be.AppendUint16(b, 1) // items
+	b = be.AppendUint16(b, 0) // no words
+	b = be.AppendUint16(b, uint16(k))
+	for range k {
+		b = be.AppendUint16(b, 0)
+	}
+	for range k {
+		b = append(b, 1)
+	}
+	return b
+}
+
+// TestInstanceMemo checks that an item with 65,535 regions (about 80 µs a
+// delta) is computed once per Instance however often it is asked for,
+// and that items past the data are not remembered.
+func TestInstanceMemo(t *testing.T) {
+	for _, k := range []int{memoRegions, 65535} {
+		s, err := Parse(bigStore(k))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := NewInstance(s, []int16{0x4000})
+		for range 10000 {
+			if d := in.DeltaIndex(0); d != float32(k) {
+				t.Fatalf("k=%d: delta %v", k, d)
+			}
+			if in.Delta(0, 1) != 0 || in.Delta(0, -1) != 0 || in.Delta(1, 0) != 0 || in.DeltaIndex(0xFFFFFFFF) != 0 {
+				t.Fatalf("k=%d: missing items have deltas", k)
+			}
+		}
+		want := 1
+		if k <= memoRegions {
+			want = 0
+		}
+		if in.computed != want || len(in.memo) != want {
+			t.Errorf("k=%d: %d computations, %d remembered; want %d", k, in.computed, len(in.memo), want)
+		}
+	}
+	var nilIn *Instance
+	if NewInstance(nil, nil) != nil || nilIn.DeltaIndex(0) != 0 {
+		t.Error("a nil Instance has deltas")
+	}
+}

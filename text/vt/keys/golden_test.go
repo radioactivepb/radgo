@@ -91,7 +91,7 @@ func TestGoldenKeys(t *testing.T) {
 				want = *r.app
 			}
 			for i, gm := range goldenMods {
-				got := string(Encode(r.key, gm.m, Options{AppCursor: app == 1}))
+				got := string(Encode(r.key, gm.m, Modes{AppCursor: app == 1}))
 				if got != want[i] {
 					t.Errorf("%s %s app=%v: got %q, want %q", gm.name, r.name, app == 1, got, want[i])
 				}
@@ -99,13 +99,13 @@ func TestGoldenKeys(t *testing.T) {
 		}
 	}
 	// Alt+Shift+Tab.
-	if got := string(Encode(KeyTab, Mods{Alt: true, Shift: true}, Options{})); got != "\x1b\x1b[Z" {
+	if got := string(Encode(KeyTab, Mods{Alt: true, Shift: true}, Modes{})); got != "\x1b\x1b[Z" {
 		t.Errorf("alt+shift tab: got %q", got)
 	}
 }
 
 func TestGoldenKeypad(t *testing.T) {
-	app := Options{AppKeypad: true}
+	app := Modes{AppKeypad: true}
 	for sym, want := range map[uint32]string{
 		0xffb0: "\x1bOp", 0xffb5: "\x1bOu", 0xffb9: "\x1bOy",
 		0xff8d: "\x1bOM", 0xffaa: "\x1bOj", 0xffab: "\x1bOk", 0xffad: "\x1bOm",
@@ -120,8 +120,8 @@ func TestGoldenKeypad(t *testing.T) {
 		// Normal keypad mode, or Ctrl/Alt held: the caller's usual path.
 		for _, c := range []struct {
 			m Mods
-			o Options
-		}{{Mods{}, Options{}}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
+			o Modes
+		}{{Mods{}, Modes{}}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
 			if got := EncodeKeypad(sym, c.m, c.o); got != nil {
 				t.Errorf("keysym %#x %+v %+v: got %q, want nil", sym, c.m, c.o, got)
 			}

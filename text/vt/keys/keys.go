@@ -2,6 +2,12 @@
 // the program running in it. It assumes a US QWERTY layout until real xkb
 // keymap support lands.
 //
+// Two key spaces are used, and each function says which it takes: Encode,
+// KittyKey, IsModifier, USRune, USText, KeyForRune and KeyForRuneShifted
+// use Linux evdev codes (the Key... constants); EncodeKeypad and
+// KittyCodeForSym take X11 keysyms. Modes, passed by value, are the
+// terminal modes in force at the key press.
+//
 // # Status
 //
 // Experimental: contributed from RadTerm (internal/keys) with package vt.
@@ -16,8 +22,10 @@ type Mods struct {
 	Super, Num bool
 }
 
-// Options are terminal modes that change what some keys send.
-type Options struct {
+// Modes are the terminal modes that change what some keys send. Pass them
+// by value: they are the state of the terminal at the key press, read
+// from the screen (vt.Screen's modes), not configuration.
+type Modes struct {
 	AppCursor bool // DECCKM: arrows send ESC O x instead of ESC [ x
 	AppKeypad bool // DECKPAM: the keypad sends ESC O x (see EncodeKeypad)
 	Newline   bool // LNM: Enter sends CR LF
@@ -79,7 +87,8 @@ var printable = map[uint32][2]byte{
 	79: {'1', '1'}, 80: {'2', '2'}, 81: {'3', '3'}, 82: {'0', '0'},
 }
 
-// IsModifier reports whether the key only changes modifier state.
+// IsModifier reports whether the key, an evdev code, only changes
+// modifier state.
 func IsModifier(key uint32) bool {
 	switch key {
 	case KeyLeftCtrl, KeyRightCtrl, KeyLeftShift, KeyRightShift,
@@ -90,8 +99,9 @@ func IsModifier(key uint32) bool {
 }
 
 // Encode returns the bytes to write to the pty for a key press, or nil if
-// the key produces nothing.
-func Encode(key uint32, m Mods, o Options) []byte {
+// the key produces nothing. key is an evdev code (KeyEsc, KeyUp, ...);
+// printable keys type what they type on a US layout.
+func Encode(key uint32, m Mods, modes Modes) []byte {
 	if p, ok := printable[key]; ok {
 		return encodePrintable(p, m)
 	}
@@ -100,7 +110,7 @@ func Encode(key uint32, m Mods, o Options) []byte {
 	switch key {
 	case KeyEnter, KeyKPEnter:
 		out = []byte{'\r'}
-		if o.Newline {
+		if modes.Newline {
 			out = []byte("\r\n")
 		}
 	case KeyBackspace:
@@ -118,7 +128,7 @@ func Encode(key uint32, m Mods, o Options) []byte {
 	case KeyEsc:
 		out = []byte{0x1b}
 	case KeyUp, KeyDown, KeyRight, KeyLeft, KeyHome, KeyEnd:
-		return cursorKey(key, m, o)
+		return cursorKey(key, m, modes)
 	case KeyInsert:
 		return tildeKey(2, m)
 	case KeyDelete:
@@ -198,12 +208,12 @@ var cursorFinal = map[uint32]byte{
 	KeyUp: 'A', KeyDown: 'B', KeyRight: 'C', KeyLeft: 'D', KeyHome: 'H', KeyEnd: 'F',
 }
 
-func cursorKey(key uint32, m Mods, o Options) []byte {
+func cursorKey(key uint32, m Mods, modes Modes) []byte {
 	final := cursorFinal[key]
 	if mp := modParam(m); mp > 1 {
 		return []byte("\x1b[1;" + itoa(mp) + string(final))
 	}
-	if o.AppCursor {
+	if modes.AppCursor {
 		return []byte{0x1b, 'O', final}
 	}
 	return []byte{0x1b, '[', final}
@@ -261,13 +271,13 @@ var keypadApp = map[uint32]byte{
 }
 
 // EncodeKeypad returns what a keypad key sends in application keypad mode
-// (DECKPAM), given its keysym, as xterm does: ESC O p for KP_0, ESC O M for
+// (DECKPAM), given its X11 keysym (not an evdev code), as xterm does: ESC O p for KP_0, ESC O M for
 // KP_Enter and so on. It returns nil when the mode doesn't change the key:
 // the mode is off, Ctrl or Alt is held, or the keysym is not one of the
 // keypad's digits, operators or Enter (with NumLock off the keypad's
 // arrows and Home/End keep their normal sequences).
-func EncodeKeypad(sym uint32, m Mods, o Options) []byte {
-	if !o.AppKeypad || m.Ctrl || m.Alt {
+func EncodeKeypad(sym uint32, m Mods, modes Modes) []byte {
+	if !modes.AppKeypad || m.Ctrl || m.Alt {
 		return nil
 	}
 	final, ok := keypadApp[sym]

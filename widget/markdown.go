@@ -207,7 +207,7 @@ func mdSpans(n *markdown.Node) []Span {
 			case markdown.FootnoteReference:
 				if entering {
 					sp := st.span(strconv.Itoa(x.Index))
-					sp.Scale, sp.Link = 0.75, "footnote:"+x.Label
+					sp.Position, sp.Link = text.Superscript, "footnote:"+x.Label
 					add(sp)
 				}
 			}

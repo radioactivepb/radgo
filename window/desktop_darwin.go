@@ -116,7 +116,11 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	// for a focused password field would stay on even after the user
 	// switches to another app. The next pollState turns it back on.
 	d.b.secure.set(false)
-	if panel.SendUint("runModal") == modalOK {
+	// The app's menu items stay disabled while the panel runs.
+	d.b.menus.setModal(true)
+	res := panel.SendUint("runModal")
+	d.b.menus.setModal(false)
+	if res == modalOK {
 		ev.Err = nil
 		if fd.Mode == SaveFile {
 			ev.Paths = []string{panel.Send("URL").Send("path").GoString()}

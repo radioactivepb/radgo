@@ -72,13 +72,27 @@ func (t *toggle) Measure(c Constraints) Size {
 // Overflows reports true: the focus ring is drawn past the widget's bounds.
 func (t *toggle) Overflows() bool { return true }
 
+// boxRect is the box, circle or switch track: at the left, or right to
+// left at the right with the label at its left. The check mark drawn in
+// it is not flipped.
+func (t *toggle) boxRect() gfx.Rect {
+	s := t.boxSize()
+	box := gfx.Rect{X: 0, Y: (t.rect.H - s) / 2, W: t.indicatorW(), H: s}
+	if t.rtl() {
+		box = mirrorX(box, t.rect.W)
+	}
+	return box
+}
+
 // Paint draws the checkbox, radio button or switch, its label and the focus
 // ring.
 func (t *toggle) Paint(p *Painter) {
 	th := p.Theme
 	s := t.boxSize()
 	iw := t.indicatorW()
-	box := gfx.Rect{X: 0, Y: (t.rect.H - s) / 2, W: iw, H: s}
+	box := t.boxRect()
+	// Right to left a switch is on with its knob at the left (the end).
+	rtl := t.rtl()
 	dis := t.Disabled()
 	accent := th.Accent
 	if dis {
@@ -115,7 +129,7 @@ func (t *toggle) Paint(p *Painter) {
 		}
 		p.FillRound(box, s/2, track)
 		kx := box.X + s/2
-		if t.checked {
+		if t.checked != rtl {
 			kx = box.X + iw - s/2
 		}
 		p.FillCircle(kx, box.Y+s/2, s/2-2, gfx.RGB(255, 255, 255))
@@ -126,7 +140,11 @@ func (t *toggle) Paint(p *Painter) {
 		if dis {
 			col = th.TextDisabled
 		}
-		p.DrawLayout(l, iw+8, (t.rect.H-l.Height)/2, col)
+		x := iw + 8
+		if rtl {
+			x = t.rect.W - x - l.Width
+		}
+		p.DrawLayout(l, x, (t.rect.H-l.Height)/2, col)
 	}
 	if t.focused && t.Root().WindowFocused() {
 		rad := 3.0

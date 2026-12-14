@@ -35,6 +35,9 @@ type RowState struct {
 // application moves its rows (MoveRows does it for a slice), and the
 // list selects the rows at their new place.
 //
+// In a right-to-left layout (Base.Direction) the scroll bar is at the
+// left, but rows are not mirrored yet (#27).
+//
 // Make one with NewList; the zero List is not usable.
 type List struct {
 	Base

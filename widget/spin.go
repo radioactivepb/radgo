@@ -155,6 +155,9 @@ func (s *SpinBox) Arrange() { s.field.SetRect(s.Bounds()) }
 // arrows returns the up and down button rectangles.
 func (s *SpinBox) arrows() (up, down gfx.Rect) {
 	x := s.rect.W - spinButtons
+	if s.rtl() {
+		x = 0 // at the end, the left
+	}
 	h := s.rect.H / 2
 	return gfx.Rect{X: x, Y: 0, W: spinButtons, H: h}, gfx.Rect{X: x, Y: h, W: spinButtons, H: s.rect.H - h}
 }
@@ -197,7 +200,11 @@ func (s *SpinBox) PaintOver(p *Painter) {
 		}
 		p.Chevron(r.X+r.W/2, r.Y+r.H/2, 8, a.dir, 1.5, c)
 	}
-	p.Fill(gfx.Rect{X: up.X, Y: 5, W: 1, H: s.rect.H - 10}, t.Border)
+	sep := up.X
+	if s.rtl() {
+		sep = up.X + up.W - 1
+	}
+	p.Fill(gfx.Rect{X: sep, Y: 5, W: 1, H: s.rect.H - 10}, t.Border)
 }
 
 func (s *SpinBox) stopRepeat() {

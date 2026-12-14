@@ -9,8 +9,9 @@ import (
 // Expander is a titled section whose content can be shown or hidden by
 // clicking the title, as in settings pages and sidebars ("Tags",
 // "Recent"). The header takes focus; Space or Enter toggles it, Right
-// opens and Left closes it. It is a vertical Flex of the header and the
-// content.
+// opens and Left closes it (the other way round in a right-to-left
+// layout, where the chevron is at the right and points left). It is a
+// vertical Flex of the header and the content.
 //
 // Make one with NewExpander; the zero Expander is not usable.
 type Expander struct {
@@ -126,11 +127,16 @@ func (h *expanderHeader) Measure(c Constraints) Size {
 	return c.Clamp(Size{s.W + cw + t.Padding*0.6, max(t.ControlHeight, s.H)})
 }
 
-// Arrange places the title row after the chevron.
+// Arrange places the title row after the chevron: at its right, or
+// right to left at its left.
 func (h *expanderHeader) Arrange() {
 	cw := h.chevronW()
 	x := cw + h.Theme().Padding*0.2
-	h.row.WidgetBase().SetRect(gfx.Rect{X: x, Y: 0, W: max(0, h.rect.W-x-h.Theme().Padding*0.4), H: h.rect.H})
+	r := gfx.Rect{X: x, Y: 0, W: max(0, h.rect.W-x-h.Theme().Padding*0.4), H: h.rect.H}
+	if h.rtl() {
+		r = mirrorX(r, h.rect.W)
+	}
+	h.row.WidgetBase().SetRect(r)
 }
 
 // PaintsHover reports true: the header draws its own hover highlight.
@@ -146,12 +152,14 @@ func (h *expanderHeader) Paint(p *Painter) {
 	if h.hovered {
 		p.FillRound(r, t.Radius, t.Hover)
 	}
-	dir := 0 // pointing right (forward for right-to-left too, for now)
+	dir, cx := 0, h.chevronW()/2+2 // closed, pointing toward the end
+	if h.rtl() {
+		dir, cx = 2, r.W-cx
+	}
 	if h.open {
 		dir = 1
 	}
-	cw := h.chevronW()
-	p.Chevron(cw/2+2, r.H/2, 9, dir, 1.6, t.TextMuted)
+	p.Chevron(cx, r.H/2, 9, dir, 1.6, t.TextMuted)
 	if h.focused && h.Root().WindowFocused() {
 		p.FocusRing(r, t.Radius)
 	}
@@ -175,7 +183,7 @@ func (h *expanderHeader) Event(e Event) bool {
 		if !e.Pressed || commandMods(e) {
 			return false
 		}
-		switch e.Key {
+		switch h.visualKey(e.Key) { // right to left, Left opens
 		case window.KeySpace, window.KeyEnter, window.KeyKPEnter:
 			if !e.Repeat { // holding the key toggles once
 				h.x.Toggle()

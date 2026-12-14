@@ -89,6 +89,17 @@
 // Padding.Left act as the start side), labels align to the right, and
 // Left and Right in Tabs, Toolbars and radio groups follow what is on
 // screen. Tab keeps moving focus in tree order, which is reading order.
+// The menu bar's titles start at the right, menus hang from the right
+// edge of their title and submenus open to the left (a Layer's Side is
+// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
+// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox
+// and ProgressBar are mirrored too. Scroll bars are at the left, and a
+// ScrollView that scrolls sideways starts at the content's right edge.
+// TextField and TextArea put their start, caret and placeholder at the
+// right; text with no letters (numbers, an empty field) is laid out
+// right to left there. Pictures and icons move with the layout but are
+// never flipped. Not mirrored yet: List, Table and Tree rows, Slider,
+// Calendar, toasts and tooltips placed by hand.
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
 //

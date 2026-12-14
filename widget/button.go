@@ -158,8 +158,12 @@ func (b *Button) Paint(p *Painter) {
 			total += 6 + l.Width
 		}
 		ix := (r.W - total) / 2
-		b.Icon(p, gfx.Rect{X: ix, Y: (r.H - is) / 2, W: is, H: is}, fg)
 		x = ix + is + 6
+		if b.rtl() {
+			// The icon goes at the start, the right; it is not flipped.
+			x, ix = ix, ix+total-is
+		}
+		b.Icon(p, gfx.Rect{X: ix, Y: (r.H - is) / 2, W: is, H: is}, fg)
 	}
 	if b.text != "" {
 		p.DrawLayout(l, x, (r.H-l.Height)/2, fg)

@@ -29,6 +29,36 @@ type scrollState struct {
 	// area, if set, is the part of the owner (its coordinates) whose
 	// pixels move rigidly with the offset, so scrolling can copy them.
 	area func() gfx.Rect
+	// startX makes off.X count from the start edge: from the right in
+	// a right-to-left owner (ScrollView). Otherwise off.X is always
+	// from the left.
+	startX bool
+}
+
+// rtl reports whether the owner lays out right to left: its vertical
+// bar is then at the left edge.
+func (s *scrollState) rtl() bool { return s.owner.rtl() }
+
+// fromRight reports whether off.X counts from the right edge.
+func (s *scrollState) fromRight() bool { return s.startX && s.h && s.rtl() }
+
+// physX returns how far the content is moved left: off.X, or, when the
+// offset counts from the right, the range less off.X.
+func (s *scrollState) physX() float64 {
+	if s.fromRight() {
+		return s.max().X - s.off.X
+	}
+	return s.off.X
+}
+
+// vbarStrip returns the strip of the owner (its coordinates) the
+// vertical bar is drawn in: the right edge, the left right to left.
+func (s *scrollState) vbarStrip(b gfx.Rect) gfx.Rect {
+	r := gfx.Rect{X: b.X + b.W - barWide - barGap, Y: b.Y, W: barWide + barGap, H: b.H}
+	if s.rtl() {
+		r.X = b.X
+	}
+	return r
 }
 
 const barThin, barWide, barGap = 4.0, 8.0, 2.0
@@ -78,12 +108,15 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 		return false
 	}
 	d := gfx.Point{X: p.X - s.off.X, Y: p.Y - s.off.Y}
+	if s.fromRight() {
+		d.X = -d.X // the pixels move the other way
+	}
 	s.off = p
 	s.owner.accessChanged() // the children's bounds moved
 	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.area(), d) {
 		// The pixels move; the bars drawn over them do not.
 		wr := s.owner.WindowRect()
-		r.damage(gfx.Rect{X: wr.X + wr.W - barWide - barGap, Y: wr.Y, W: barWide + barGap, H: wr.H})
+		r.damage(s.vbarStrip(wr))
 		r.damage(gfx.Rect{X: wr.X, Y: wr.Y + wr.H - barWide - barGap, W: wr.W, H: barWide + barGap})
 	} else {
 		s.owner.Invalidate()
@@ -165,6 +198,9 @@ func (s *scrollState) thumb(axis int) (track, thumb gfx.Rect, ok bool) {
 			return
 		}
 		track = gfx.Rect{X: b.W - wide - barGap, Y: barGap, W: wide, H: b.H - 2*barGap}
+		if s.rtl() {
+			track.X = barGap
+		}
 		frac := s.view.H / s.content.H
 		th := max(24, track.H*frac)
 		y := track.Y + (track.H-th)*(s.off.Y/max(1, s.content.H-s.view.H))
@@ -176,7 +212,7 @@ func (s *scrollState) thumb(axis int) (track, thumb gfx.Rect, ok bool) {
 	track = gfx.Rect{X: barGap, Y: b.H - wide - barGap, W: b.W - 2*barGap, H: wide}
 	frac := s.view.W / s.content.W
 	tw := max(24, track.W*frac)
-	x := track.X + (track.W-tw)*(s.off.X/max(1, s.content.W-s.view.W))
+	x := track.X + (track.W-tw)*(s.physX()/max(1, s.content.W-s.view.W))
 	return track, gfx.Rect{X: x, Y: track.Y, W: tw, H: wide}, true
 }
 
@@ -223,8 +259,11 @@ func (s *scrollState) event(e *PointerEvent) bool {
 	switch e.Kind {
 	case PointerScroll:
 		d := e.Scroll
+		if s.fromRight() {
+			d.X = -d.X // sideways input is physical; the offset runs from the right
+		}
 		if e.Mods.Has(window.ModShift) && d.X == 0 {
-			d.X, d.Y = d.Y, 0 // Shift turns the wheel sideways
+			d.X, d.Y = d.Y, 0 // Shift turns the wheel sideways, toward the end
 		}
 		if !s.v && d.X == 0 {
 			d.X = d.Y
@@ -245,7 +284,11 @@ func (s *scrollState) event(e *PointerEvent) bool {
 			} else {
 				span := track.W - th.W
 				if span > 0 {
-					s.setOffset(gfx.Point{X: s.dragOff + (e.Pos.X-s.dragFrom)/span*(s.content.W-s.view.W), Y: s.off.Y})
+					dx := (e.Pos.X - s.dragFrom) / span * (s.content.W - s.view.W)
+					if s.fromRight() {
+						dx = -dx
+					}
+					s.setOffset(gfx.Point{X: s.dragOff + dx, Y: s.off.Y})
 				}
 			}
 			return true
@@ -283,6 +326,9 @@ func (s *scrollState) event(e *PointerEvent) bool {
 			if pos < lo {
 				d = gfx.Point{X: -d.X, Y: -d.Y}
 			}
+			if s.fromRight() {
+				d.X = -d.X
+			}
 			s.scrollBy(d, true)
 			return true
 		}
@@ -315,10 +361,15 @@ func (s *scrollState) reveal(r gfx.Rect) {
 		}
 	}
 	if s.h {
-		if r.X < p.X {
-			p.X = r.X
-		} else if r.X+r.W > p.X+s.view.W {
-			p.X = min(r.X, r.X+r.W-s.view.W)
+		x := s.physX()
+		if r.X < x {
+			x = r.X
+		} else if r.X+r.W > x+s.view.W {
+			x = min(r.X, r.X+r.W-s.view.W)
+		}
+		p.X = x
+		if s.fromRight() {
+			p.X = s.max().X - x
 		}
 	}
 	if s.stopAnim != nil {
@@ -341,7 +392,11 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 		return false
 	}
 	var d gfx.Point
-	switch e.Key {
+	key := e.Key
+	if s.fromRight() {
+		key = s.owner.visualKey(key) // Right moves toward the left end's start
+	}
+	switch key {
 	case window.KeyPageDown:
 		d.Y = s.view.H * 0.9
 	case window.KeyPageUp:
@@ -369,6 +424,10 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 
 // ScrollView shows part of a larger child and scrolls it.
 //
+// In a right-to-left layout (Base.Direction) the vertical scroll bar is
+// at the left edge, and a view that scrolls sideways starts at the
+// content's right edge: Offset().X then counts from the right.
+//
 // Make one with NewScrollView; the zero ScrollView is not usable.
 type ScrollView struct {
 	Base
@@ -382,6 +441,7 @@ type ScrollView struct {
 func NewScrollView(w Widget) *ScrollView {
 	sv := &ScrollView{}
 	sv.s.owner = &sv.Base
+	sv.s.startX = true
 	sv.s.area = sv.Bounds
 	sv.s.v = true
 	sv.s.onScroll = func() {
@@ -401,7 +461,8 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
 }
 
 // Offset returns the scroll position: how far the content is moved up
-// and left, in logical pixels, never negative. An axis that does not
+// and left (right, in a right-to-left layout, where X counts from the
+// content's right edge), in logical pixels, never negative. An axis that does not
 // scroll (see SetAxes) is 0. It runs from 0 up to the content's size
 // less the view's, rounded down to a whole device pixel, and is always a
 // whole number of device pixels, so at a fractional scale it may be
@@ -419,7 +480,7 @@ func (sv *ScrollView) ScrollTo(p gfx.Point) {
 }
 
 // ChildOffset moves the content by the scroll position.
-func (sv *ScrollView) ChildOffset() gfx.Point { return gfx.Point{X: -sv.s.off.X, Y: -sv.s.off.Y} }
+func (sv *ScrollView) ChildOffset() gfx.Point { return gfx.Point{X: -sv.s.physX(), Y: -sv.s.off.Y} }
 
 func (sv *ScrollView) contentConstraints(c Constraints) Constraints {
 	cc := Constraints{MaxW: c.MaxW, MaxH: c.MaxH}

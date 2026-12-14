@@ -69,6 +69,12 @@
 // dropped and a new link shows as plain text. One pane filling its tables
 // does not affect another.
 //
+// Because ids are reclaimed once no cell of the Screen uses them, a Cell
+// copied out by the caller (a renderer's cache of the last frame, say) may
+// read as different text or another link after later Writes. Read ids only
+// from cells the Screen still holds, or copy the text out when the cell is
+// taken.
+//
 // # Status
 //
 // Experimental: contributed from RadTerm (internal/vt), where it is the

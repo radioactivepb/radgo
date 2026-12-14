@@ -13,10 +13,13 @@
 //
 // Open gives a bare pair; Start opens one and starts an exec.Cmd on it
 // as a session leader with the pty as its controlling terminal. The
-// controller side is an ordinary *os.File on the runtime's poller, so
-// Close unblocks a pending Read. Once every process has closed the
+// controller side is an ordinary *os.File on the runtime's poller. On
+// Linux, Close unblocks a pending Read; on macOS this is not yet
+// verified (Go's use of kqueue on a ptmx descriptor has a history of
+// trouble). Once every process has closed the
 // terminal side (the program and its children have exited), reads from
 // the controller fail: with an error matching syscall.EIO on Linux.
+// Callers should treat that EIO as the end of the stream.
 //
 // Systems:
 //
@@ -93,7 +96,8 @@ func Open() (ptm, tty *os.File, err error) { return open() }
 // opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which
 // it allocates if nil, and keeps its other fields. It returns the
 // controller side; its own copy of the terminal side is closed once c
-// has started. The caller waits for c with c.Wait and closes the
+// has started. If Start returns an error, c is unusable (its standard
+// streams may point at a closed terminal). The caller waits for c with c.Wait and closes the
 // controller.
 //
 // Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and

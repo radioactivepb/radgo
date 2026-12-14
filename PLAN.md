@@ -73,6 +73,8 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #210 doc/markdown: runs of blank lines in deeply nested lists and footnote definitions parse in linear time (64 KB
   took about 24 s, now about 10 ms): as in cmark, a blank line after another stops at the first list it reaches. No
   API or output change; no depth cap needed. Branch fix/210-markdown-nested-lists.
+- #170 net/mimesniff: isMP4 no longer matches ftyp box sizes of 2^31 and over on 32-bit platforms; 386 seed tests for
+  snappy, apng, mimesniff. Branch test/170-386-length-seeds.
 - #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or
   phantom-point advances, MVAR metrics, avar 2, Style from wght/ital/slnt; new `Font.AdvanceWidth` and
   `Font.NormalizedCoords`. Branch takeover/162-sfnt-variations (PR #162). Behaviour changes against v1.1:

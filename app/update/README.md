@@ -334,6 +334,8 @@ func (r *Release) Apply() error
 
 Apply swaps the staged update into place. A file is replaced with one rename, so the target is never missing or half written; the running program keeps the old file open and is unaffected until it restarts. A directory is moved aside, replaced, and the old one removed.
 
+On Windows, which refuses to replace a running executable but lets it be renamed, a file is moved aside first \(to a hidden ".\<name\>.old\-..." next to it\), then the new one moved in; if that fails the old one is moved back. The aside file cannot be removed while the old program runs, so the next Download or Apply for the same target removes it.
+
 Apply first hashes the staged file \(or every file, symlink and mode in a staged directory\) again and compares it with what Download verified and wrote, so an update staged long before it is applied cannot have been edited or swapped in between. If it was, Apply returns an error wrapping ErrChecksum, removes the staged copy and leaves the installed program alone; call Download again. The check guards the time between Download and Apply, not a process that can write to the target's directory while Apply runs \(such a process could replace the target itself\).
 
 <a name="Release.Discard"></a>

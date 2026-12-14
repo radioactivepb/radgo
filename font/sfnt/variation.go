@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"git.radon.win/radon/radlib-go/font/internal/varstore"
 )
@@ -396,7 +397,9 @@ func parseVarStore(d data) (*varstore.Store, error) {
 	case errors.Is(err, varstore.ErrUnsupported):
 		return nil, fmt.Errorf("%w: ItemVariationStore format %d", ErrUnsupported, d.u16(0))
 	case err != nil:
-		return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
+		// The part (VariationRegionList, ItemVariationData), as main's
+		// text had it, without varstore's own prefix.
+		return nil, fmt.Errorf("%w: %s", ErrMalformed, strings.TrimPrefix(err.Error(), varstore.ErrMalformed.Error()+": "))
 	}
 	return v, nil
 }

@@ -133,8 +133,12 @@ func TestVarStoreRegionCountOverflow(t *testing.T) {
 		{65535, 65535, 65536},
 		{0, 1, 64},
 	} {
-		if _, err := parseVarStore(varStoreBytes(tc.axes, tc.regions, tc.n, false, 1)); !errors.Is(err, ErrMalformed) {
+		_, err := parseVarStore(varStoreBytes(tc.axes, tc.regions, tc.n, false, 1))
+		if !errors.Is(err, ErrMalformed) {
 			t.Errorf("%d axes, %d regions over %d bytes: err %v, want ErrMalformed", tc.axes, tc.regions, tc.n, err)
+		} else if want := ErrMalformed.Error() + ": VariationRegionList"; err.Error() != want {
+			// main's text, without the internal package's prefix.
+			t.Errorf("error text %q, want %q", err, want)
 		}
 	}
 	for _, tc := range []struct{ axes, regions, n int }{{1, 2, 12}, {0, 0, 0}, {3, 0, 0}} {

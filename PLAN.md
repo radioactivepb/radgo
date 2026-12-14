@@ -83,6 +83,10 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   FeatureVariations. No new API. Behaviour changes: shaping an instance varies positions and may pick other feature
   tables (rvrn), also at the default instance when a record holds there; static fonts are unchanged. Branch
   takeover/163-shape-variations.
+  Hostile stores (review fix round): a store that HarfBuzz's sanitizer would charge more than 64 per byte (at least
+  16,384; aliased or overlapping item data) has no deltas in shape/color; many-region rows are computed once and
+  only rows that exist are remembered. An item variation store of 6 or 7 bytes is now ErrMalformed in sfnt (was
+  a store with no items), as HarfBuzz's minimum size of 8.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

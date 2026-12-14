@@ -232,7 +232,7 @@ for every stable package until v3:
   meaning for an old one is not.
 - To replace an API, add the new one and mark the old one with a
   paragraph `// Deprecated: use X instead.` in its doc comment. It
-  keeps working until v2 at least; the release notes mention the move.
+  keeps working until v3 at least; the release notes mention the move.
 - Bug fixes may change behaviour that was wrong; note visible ones in
   the release notes. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.

@@ -30,8 +30,9 @@ import (
 // cost what one chunk costs.
 //
 // Chunks break only between two ASCII characters that are not both
-// punctuation, so no grapheme cluster, Arabic joining or programming
-// ligature ("=>", "!=") is cut. A stretch with no such place (a long
+// punctuation, so no grapheme cluster, Arabic joining or punctuation
+// ligature ("=>", "!=") is cut; a font's letter ligatures ("fi", "0x")
+// may be. A stretch with no such place (a long
 // run of non-ASCII text) is cut at a grapheme cluster boundary every
 // codeChunkMax bytes. Each chunk is laid out left to right on its own:
 // kerning across a chunk boundary is lost, and a right-to-left run
@@ -87,6 +88,10 @@ type codePiece struct {
 	x  float64
 	*codeChunk
 }
+
+// codeChunkSlack is about how many chunks no row uses the cache may
+// hold before trimChunks drops them.
+const codeChunkSlack = 256
 
 // asciiCell reports whether s[i] is a printable ASCII character that is
 // a grapheme cluster of its own: one display column, and a cluster
@@ -181,6 +186,7 @@ func (c *CodeEditor) longRow(disp string, styles []TextStyle, f *text.Face) *cod
 			}
 			ch = c.layChunk(key, s, local, f)
 			c.chunks[key] = ch
+			c.chunksNew++
 		}
 		r.pieces = append(r.pieces, codePiece{at: a, x: x, codeChunk: ch})
 		x += ch.adv
@@ -313,16 +319,22 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 	}
 }
 
-// trimChunks drops cached chunks that no current row uses, once there
-// are many of them.
+// trimChunks drops cached chunks that no current row uses. A chunk
+// falls out of use when an edit replaces it, which adds a chunk, or
+// when its row is dropped; so the cache is trimmed once codeChunkSlack
+// chunks were added since the last trim, or once it holds that many
+// more chunks than the rows use. Either way the unused chunks kept are
+// a fixed number, not a share of the line, whose layouts take about
+// 100 KB each.
 func (c *CodeEditor) trimChunks() {
 	live := 0
 	for _, r := range c.rows {
 		live += len(r.pieces)
 	}
-	if len(c.chunks) <= 2*live+256 {
+	if c.chunksNew <= codeChunkSlack && len(c.chunks) <= live+codeChunkSlack {
 		return
 	}
+	c.chunksNew = 0
 	keep := make(map[string]*codeChunk, live)
 	for _, r := range c.rows {
 		for _, p := range r.pieces {

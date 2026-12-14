@@ -189,6 +189,7 @@ func (p *CommandPalette) refilter() {
 	p.list.Select(0)
 	p.list.SetHidden(len(p.hits) == 0)
 	p.empty.SetHidden(len(p.hits) != 0)
+	p.announceSelection()
 	p.sizeList()
 	p.Relayout()
 	p.Invalidate()
@@ -266,6 +267,30 @@ func (p *CommandPalette) move(i int) {
 		return
 	}
 	p.list.Select(max(0, min(i, len(p.hits)-1)))
+	p.announceSelection()
+}
+
+// announceSelection sets the search field's accessible description to the
+// selected result (title, shortcut, "disabled"), so a screen reader whose
+// focus stays in the field hears which row the arrow keys reached, and
+// tells the accessibility tree it changed. A stopgap until the list can
+// be the active descendant of the field.
+func (p *CommandPalette) announceSelection() {
+	d := ""
+	if i := p.list.SelectedIndex(); i >= 0 && i < len(p.hits) {
+		c := p.Commands[p.hits[i]]
+		d = c.Title
+		if c.Shortcut != "" {
+			d += ", " + shortcutText(c.Shortcut)
+		}
+		if c.Disabled {
+			d += ", disabled"
+		}
+	}
+	if d != p.field.accDesc {
+		p.field.accDesc = d
+		p.field.accessChanged()
+	}
 }
 
 // key handles the navigation keys; it runs before the field sees them.

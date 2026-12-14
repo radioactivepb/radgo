@@ -60,7 +60,7 @@ func (s *Screen) eraseUnprotected(y, from, to int) {
 }
 
 // queryModKeys answers XTQMODKEYS (CSI ? Pp m) with CSI > Pp ; Pv m for
-// the resources RadTerm has: modifyCursorKeys and modifyFunctionKeys are
+// the resources this terminal has: modifyCursorKeys and modifyFunctionKeys are
 // fixed at xterm's default (2: modifiers as a parameter), modifyKeyboard
 // at 0, and modifyOtherKeys is what the program set. No parameter asks
 // for all of them.
@@ -77,10 +77,6 @@ func (s *Screen) queryModKeys(p *params) {
 	}
 }
 
-// PointerShapeKnown reports whether the front end can show a pointer
-// shape, for OSC 22 queries. Left nil, every name is unknown.
-var PointerShapeKnown func(name string) bool
-
 // osc22Query answers kitty's OSC 22 ; ?name,name... with 1 or 0 for each:
 // whether the shape can be shown. __current__ and __default__ ask for the
 // shape in use and the default one, __grabbed__ for the one shown while
@@ -96,7 +92,7 @@ func (s *Screen) osc22Query(names string) {
 		case "__grabbed__":
 			out = append(out, "default")
 		default:
-			if PointerShapeKnown != nil && PointerShapeKnown(n) {
+			if s.pointerKnown != nil && s.pointerKnown(n) {
 				out = append(out, "1")
 			} else {
 				out = append(out, "0")
@@ -114,8 +110,8 @@ func cmpOr(a, b string) string {
 }
 
 // oscSpecialColor handles OSC 5 ; n ; spec: xterm's colours for bold,
-// underline, blink, reverse and italic text (0-4). RadTerm draws those in
-// the text's own colour, so a query is answered with the foreground and a
+// underline, blink, reverse and italic text (0-4). Those are drawn in the text's
+// own colour, so a query is answered with the foreground and a
 // set is ignored.
 func (s *Screen) oscSpecialColor(args []byte) {
 	fields := bytes.Split(args, []byte{';'})
@@ -144,7 +140,7 @@ func (s *Screen) oscPointerColor(code int, args []byte) {
 
 // osc21 is kitty's colour protocol: OSC 21 ; key=value ; ... where a value
 // of ? asks for the colour, an empty one resets it and anything else sets
-// it. The keys RadTerm has are foreground, background, cursor,
+// it. The keys known are foreground, background, cursor,
 // selection_background, selection_foreground and 0 to 255. Every query in
 // one request is answered in one reply, as kitty does; an unknown key is
 // answered with an empty value.
@@ -205,7 +201,7 @@ func (s *Screen) osc21(args []byte) {
 }
 
 // osc21Code maps a kitty colour key to an OSC 10-19 code, or to a palette
-// entry (palette true). 0 is a key RadTerm doesn't have.
+// entry (palette true). 0 is an unknown key.
 func osc21Code(key string) (int, bool) {
 	switch key {
 	case "foreground":

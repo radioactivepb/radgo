@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"fmt"
 	"regexp"
 	"unicode"
 	"unicode/utf8"
@@ -26,7 +27,8 @@ type Matcher struct {
 	fold bool
 }
 
-// NewMatcher compiles q. It fails only for an invalid regular expression.
+// NewMatcher compiles q. It fails only for an invalid regular expression,
+// with an error that wraps the *regexp/syntax.Error.
 // An empty query matches nothing.
 func NewMatcher(q Query) (*Matcher, error) {
 	m := &Matcher{fold: !q.CaseSensitive}
@@ -37,7 +39,7 @@ func NewMatcher(q Query) (*Matcher, error) {
 		}
 		re, err := regexp.Compile(src)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("vt: %w", err)
 		}
 		m.re, m.fold = re, false // (?i) does the folding
 		return m, nil

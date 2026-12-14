@@ -53,11 +53,29 @@ type ImageView struct {
 	Row int // screen row of the top-left cell; may be negative
 }
 
+// DefaultMaxImageBytes is how many bytes of decoded pixels (frames
+// included) a screen keeps for all its images together, when
+// Options.MaxImageBytes is zero. Past it the oldest images are dropped.
+const DefaultMaxImageBytes = 320 << 20
+
 const (
-	maxImageBytes = 320 << 20 // all images together
-	maxImageSide  = 10000
-	maxPayload    = 64 << 20
+	maxImageSide  = 10000    // pixels, either side of one image
+	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image
+	maxImages     = 4096     // images kept; past it the oldest are dropped
+	maxPlacements = 4096     // placements, and virtual ones, each
+	maxPlaceCells = 1000     // columns or rows asked for one placement
+	maxCellPixels = 1024     // either side of a cell (SetCellPixels)
+	// maxKittyInt bounds every number in a kitty graphics command, so sums
+	// of two stay inside an int on 32-bit systems.
+	maxKittyInt = 1 << 30
 )
+
+// mulDiv returns a*b/c without overflowing an int on 32-bit systems,
+// clamped to maxKittyInt. c must not be zero.
+func mulDiv(a, b, c int) int {
+	v := int64(a) * int64(b) / int64(c)
+	return int(max(min(v, maxKittyInt), -maxKittyInt))
+}
 
 type graphics struct {
 	images     map[uint32]*Image
@@ -77,7 +95,7 @@ type graphics struct {
 // SetCellPixels tells the screen the size of a cell in pixels, so images
 // can be sized in cells and size queries answered.
 func (s *Screen) SetCellPixels(w, h int) {
-	s.cellW, s.cellH = max(w, 1), max(h, 1)
+	s.cellW, s.cellH = min(max(w, 1), maxCellPixels), min(max(h, 1), maxCellPixels)
 }
 
 // Images returns the placements visible in a view scrolled back by offset,
@@ -161,7 +179,7 @@ func (s *Screen) addImage(img *Image) {
 	img.seq = g.seq
 	g.images[img.ID] = img
 	g.bytes += len(img.Pix.Pix)
-	for g.bytes > maxImageBytes {
+	for g.bytes > s.maxImageBytes || len(g.images) > maxImages {
 		var oldest *Image
 		for _, im := range g.images {
 			if im != img && (oldest == nil || im.seq < oldest.seq) {
@@ -237,6 +255,10 @@ func (s *Screen) place(p *Placement, stay bool) {
 	if p.ID != 0 {
 		s.deletePlacements(func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID })
 	}
+	if len(s.gfx.placements) >= maxPlacements {
+		s.gfx.placements[0] = nil
+		s.gfx.placements = append(s.gfx.placements[:0], s.gfx.placements[1:]...)
+	}
 	s.gfx.placements = append(s.gfx.placements, p)
 	for y := 0; y < p.Rows; y++ {
 		if r := s.cur.y + y; r < s.rows {
@@ -286,6 +308,9 @@ func parseKitty(ctrl string) *kittyCmd {
 			continue
 		}
 		n, _ := strconv.ParseInt(v, 10, 64)
+		if k[0] != 'i' && k[0] != 'I' && k[0] != 'p' && k[0] != 'z' && k[0] != 'Y' {
+			n = max(min(n, maxKittyInt), -maxKittyInt)
+		}
 		ch := byte(0)
 		if len(v) > 0 {
 			ch = v[0]
@@ -565,7 +590,8 @@ func decodeImage(c *kittyCmd, raw []byte) (*Image, error) {
 }
 
 // SetFileMedia sets whether programs may have images read from files and
-// shared memory (kitty graphics t=f, t=t, t=s). It is on by default.
+// shared memory (kitty graphics t=f, t=t, t=s). See Options.FileMedia;
+// it is off unless the options turned it on.
 func (s *Screen) SetFileMedia(allow bool) { s.noFileMedia = !allow }
 
 // shmDir is where shared memory objects (t=s) live. Tests point it at a
@@ -675,21 +701,29 @@ func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
 	if src.Empty() {
 		return fmt.Errorf("EINVAL:empty source rectangle")
 	}
-	p := &Placement{Image: img, ID: c.pid, Src: src, X: c.cx, Y: c.cy, Z: c.z, Cols: c.cols, Rows: c.rows}
+	if c.cols > maxPlaceCells || c.rows > maxPlaceCells {
+		return fmt.Errorf("EINVAL:placement too large")
+	}
 	cw, ch := s.cellW, s.cellH
+	// X and Y are offsets inside the first cell.
+	c.cx, c.cy = min(max(c.cx, 0), cw-1), min(max(c.cy, 0), ch-1)
+	p := &Placement{Image: img, ID: c.pid, Src: src, X: c.cx, Y: c.cy, Z: c.z, Cols: c.cols, Rows: c.rows}
 	switch {
 	case c.cols > 0 && c.rows > 0:
 		p.W, p.H = c.cols*cw-c.cx, c.rows*ch-c.cy
 	case c.cols > 0:
 		p.W = c.cols*cw - c.cx
-		p.H = src.Dy() * p.W / src.Dx()
+		p.H = mulDiv(src.Dy(), p.W, src.Dx())
 	case c.rows > 0:
 		p.H = c.rows*ch - c.cy
-		p.W = src.Dx() * p.H / src.Dy()
+		p.W = mulDiv(src.Dx(), p.H, src.Dy())
 	}
 	if p.W > 0 && p.H > 0 {
 		p.Cols = (c.cx + p.W + cw - 1) / cw
 		p.Rows = (c.cy + p.H + ch - 1) / ch
+	}
+	if p.Cols > maxPlaceCells || p.Rows > maxPlaceCells {
+		return fmt.Errorf("EINVAL:placement too large")
 	}
 	if c.virtual {
 		s.placeVirtual(p, c.cols, c.rows)

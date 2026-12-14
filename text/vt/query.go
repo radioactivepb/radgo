@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// Version is the terminal version reported by XTVERSION. The front end
-// sets it at start-up.
-var Version = "dev"
-
 // Colors are the theme colours programs may ask about (OSC 4, 10-12, 17, 19),
 // as 0xRRGGBB.
 type Colors struct {

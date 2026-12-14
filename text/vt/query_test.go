@@ -14,9 +14,6 @@ func testColors() *Colors {
 }
 
 func TestQueries(t *testing.T) {
-	old := Version
-	Version = "1.2.3"
-	defer func() { Version = old }()
 	tests := []struct{ in, want string }{
 		// Colours, answered with the terminator the query used.
 		{"\x1b]11;?\x1b\\", "\x1b]11;rgb:1d1d/1f1f/2121\x1b\\"},
@@ -41,8 +38,8 @@ func TestQueries(t *testing.T) {
 		{"\x1b[?9999$p", "\x1b[?9999;0$y"},
 		{"\x1b[4$p\x1b[4h\x1b[4$p\x1b[20$p", "\x1b[4;2$y\x1b[4;1$y\x1b[20;2$y"},
 		// XTVERSION and the kitty keyboard query.
-		{"\x1b[>q", "\x1bP>|radterm 1.2.3\x1b\\"},
-		{"\x1b[>0q", "\x1bP>|radterm 1.2.3\x1b\\"},
+		{"\x1b[>q", "\x1bP>|myterm 1.2.3\x1b\\"},
+		{"\x1b[>0q", "\x1bP>|myterm 1.2.3\x1b\\"},
 		{"\x1b[?u", "\x1b[?0u"},
 		// The colour scheme (the test theme is dark), and mode 2031.
 		{"\x1b[?996n", "\x1b[?997;1n"},
@@ -50,6 +47,7 @@ func TestQueries(t *testing.T) {
 	}
 	for _, tt := range tests {
 		s, rep := newTest(20, 5)
+		s.version = "myterm 1.2.3"
 		s.SetColors(testColors())
 		feed(s, tt.in)
 		if got := string(*rep); got != tt.want {
@@ -84,7 +82,7 @@ func TestSyncHold(t *testing.T) {
 	if !s.Modes().SyncOutput {
 		t.Fatal("mode not set")
 	}
-	if d := s.SyncHold(time.Now()); d <= 0 || d > syncTimeout {
+	if d := s.SyncHold(s.syncStart); d <= 0 || d > syncTimeout {
 		t.Errorf("hold %v right after begin, want up to %v", d, syncTimeout)
 	}
 	// Setting it again mid-update must not extend the hold.
@@ -121,7 +119,7 @@ func TestFocusReportMode(t *testing.T) {
 
 func TestAppKeypadMode(t *testing.T) {
 	var out []byte
-	s := NewScreen(10, 2, func(b []byte) { out = append(out, b...) })
+	s := NewScreen(10, 2, &Options{OnReply: func(b []byte) { out = append(out, b...) }})
 	s.Write([]byte("\x1b="))
 	if !s.Modes().AppKeypad {
 		t.Fatal("ESC = did not set application keypad mode")
@@ -146,7 +144,7 @@ func TestAppKeypadMode(t *testing.T) {
 
 func TestCursorStyle(t *testing.T) {
 	var out []byte
-	s := NewScreen(10, 2, func(b []byte) { out = append(out, b...) })
+	s := NewScreen(10, 2, &Options{OnReply: func(b []byte) { out = append(out, b...) }})
 	s.SetCursorDefault(CursorBar, false)
 	check := func(step string, shape CursorShape, blink bool) {
 		t.Helper()
@@ -189,7 +187,7 @@ func TestDECRQSS(t *testing.T) {
 		{"\x1bP$q q\x1b\\", "\x1bP1$r2 q\x1b\\"}, // steady block
 	} {
 		var out []byte
-		s := NewScreen(20, 10, func(b []byte) { out = append(out, b...) })
+		s := NewScreen(20, 10, &Options{OnReply: func(b []byte) { out = append(out, b...) }})
 		s.Write([]byte(tt.in))
 		if string(out) != tt.want {
 			t.Errorf("%q: got %q, want %q", tt.in, out, tt.want)

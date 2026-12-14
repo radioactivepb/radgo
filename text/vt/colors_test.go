@@ -77,7 +77,7 @@ func TestSetAndResetColors(t *testing.T) {
 func TestReviewQueries(t *testing.T) {
 	tests := []struct{ in, want string }{
 		// XTGETTCAP: TN, Co, a boolean and an unknown name.
-		{"\x1bP+q544e\x1b\\", "\x1bP1+r544e=787465726D2D7261647465726D\x1b\\"},
+		{"\x1bP+q544e\x1b\\", "\x1bP1+r544e=787465726D2D323536636F6C6F72\x1b\\"},
 		{"\x1bP+q436f;5463;7a7a\x1b\\", "\x1bP1+r436f=323536\x1b\\\x1bP1+r5463\x1b\\\x1bP0+r7a7a\x1b\\"},
 		{"\x1bP+q6c696e6573\x1b\\", "\x1bP1+r6c696e6573=35\x1b\\"},
 		// DECXCPR, DA3.

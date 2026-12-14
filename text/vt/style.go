@@ -96,7 +96,7 @@ func (a Attr) WithUnderline(u UnderlineStyle) Attr {
 type Style struct {
 	FG, BG Color
 	Attr   Attr
-	// UL is the underline colour (SGR 58) as an index into a process-wide
+	// UL is the underline colour (SGR 58) as an index into the screen's
 	// table (see UnderlineColor); 0 means the text colour. It fits in the
 	// padding after Attr, so cells stay 20 bytes.
 	UL uint16

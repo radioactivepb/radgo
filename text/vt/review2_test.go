@@ -89,8 +89,6 @@ func TestUnderlineColorsReclaimed(t *testing.T) {
 func itoa(i int) string { return strconv.Itoa(i) }
 
 func TestReview2VTGaps(t *testing.T) {
-	PointerShapeKnown = func(n string) bool { return n == "pointer" }
-	defer func() { PointerShapeKnown = nil }()
 	replies := []struct{ in, want string }{
 		{"\x1b[?4m", "\x1b[>4;0m"},
 		{"\x1b[>4;2m\x1b[?4m", "\x1b[>4;2m"},
@@ -105,6 +103,7 @@ func TestReview2VTGaps(t *testing.T) {
 	}
 	for _, tt := range replies {
 		s, rep := newTest(20, 5)
+		s.pointerKnown = func(n string) bool { return n == "pointer" }
 		s.SetColors(testColors())
 		feed(s, tt.in)
 		if got := string(*rep); got != tt.want {

@@ -20,7 +20,7 @@ func FuzzSixel(f *testing.F) {
 			return
 		}
 		b := img.Bounds()
-		if b.Dx() < 0 || b.Dy() < 0 || b.Dx()*b.Dy()*4 > maxImageBytes {
+		if b.Dx() < 0 || b.Dy() < 0 || b.Dx()*b.Dy()*4 > DefaultMaxImageBytes {
 			t.Fatalf("sixel image %v is over the limit", b)
 		}
 		if len(img.Pix) < b.Dx()*b.Dy()*4 {
@@ -60,7 +60,7 @@ func FuzzKittyAPC(f *testing.F) {
 		feed(s, "\x1b_G"+ctrl+";"+payload+"\x1b\\")
 		// A second chunk and a placement of whatever id was used.
 		feed(s, "\x1b_Gm=0;"+payload+"\x1b\\\x1b_Ga=p\x1b\\")
-		if s.gfx.bytes > maxImageBytes {
+		if s.gfx.bytes > DefaultMaxImageBytes {
 			t.Fatalf("%d bytes of images", s.gfx.bytes)
 		}
 		for _, v := range s.Images(0) {

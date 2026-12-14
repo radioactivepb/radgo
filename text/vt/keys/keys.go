@@ -4,8 +4,9 @@
 //
 // # Status
 //
-// Experimental: contributed from RadTerm (internal/keys) as-is, with
-// package vt. The API has not been reviewed against API.md yet.
+// Experimental: contributed from RadTerm (internal/keys) with package vt.
+// Keys are Linux evdev codes and text assumes US QWERTY; a key type that
+// fits Windows and macOS input too is not decided.
 package keys
 
 // Mods is the modifier state relevant to encoding.

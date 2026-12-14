@@ -78,7 +78,7 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 		if len(a.frames) >= maxFrames {
 			return fmt.Errorf("ENOSPC:too many frames")
 		}
-		if s.gfx.bytes+len(img.Pix.Pix) > maxImageBytes {
+		if s.gfx.bytes+len(img.Pix.Pix) > s.maxImageBytes {
 			return fmt.Errorf("ENOSPC:out of image memory")
 		}
 		dst = image.NewRGBA(b)

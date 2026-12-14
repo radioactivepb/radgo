@@ -28,7 +28,7 @@ func text(s *Screen) string {
 
 func newTest(cols, rows int) (*Screen, *[]byte) {
 	var replies []byte
-	s := NewScreen(cols, rows, func(b []byte) { replies = append(replies, b...) })
+	s := NewScreen(cols, rows, &Options{OnReply: func(b []byte) { replies = append(replies, b...) }})
 	return s, &replies
 }
 
@@ -236,7 +236,7 @@ func TestReverseIndex(t *testing.T) {
 }
 
 func TestCombiningMarks(t *testing.T) {
-	s := NewScreen(10, 2, func([]byte) {})
+	s := NewScreen(10, 2, &Options{OnReply: func([]byte) {}})
 	// e + acute composes to é; q + acute has no precomposed form.
 	s.Write([]byte("éq̣́x"))
 	if c := s.Cell(0, 0); c.Rune != 'é' {

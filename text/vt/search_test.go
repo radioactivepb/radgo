@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 func searchScreen(t *testing.T, cols, rows int, text string) *Screen {
@@ -180,12 +182,9 @@ func TestSearch100kLines(t *testing.T) {
 	if testing.Short() {
 		t.Skip("big history")
 	}
-	// The scan is bound by memory speed, so the test does not set a time:
-	// it compares a scan over 10k lines with one over 100k lines in the
-	// same run. A scan that is not linear would cost far more than 10 times
-	// as much; the limit of 30 leaves room for a noisy machine, and
-	// scalingRatio makes load on the machine slow both sizes alike.
-	const small, big, maxRatio = 10000, 100000, 30.0
+	// No time limit (#143): a scan over 10k lines and one over 80k lines,
+	// timed in the same run, must grow about linearly.
+	const small, big = 10000, 80000
 	build := func(n int) *Screen {
 		s := NewScreen(100, 40, nil)
 		s.SetScrollback(n)
@@ -197,20 +196,16 @@ func TestSearch100kLines(t *testing.T) {
 		s.Write([]byte(b.String()))
 		return s
 	}
-	sSmall, sBig := build(small), build(big)
+	screens := map[int]*Screen{small: build(small), big: build(big)}
 	for _, q := range []Query{{Text: "needle"}, {Text: "NEEDLE"}, {Text: "ne+dle", Regex: true}} {
 		m := matcher(t, q)
-		find := func(s *Screen) func() {
+		testutil.CheckGrowth(t, small, big, 1.6, func(n int) func() {
+			s := screens[n]
 			return func() {
 				if _, ok := s.Find(m, Pos{s.LastLine(), 0}, -1); !ok {
 					t.Errorf("%+v: not found at the top of the history", q)
 				}
 			}
-		}
-		dSmall, dBig, ratio := scalingRatio(7, find(sSmall), find(sBig))
-		t.Logf("%+v: %d lines %v, %d lines %v, ratio %.1f", q, small, dSmall, big, dBig, ratio)
-		if ratio > maxRatio {
-			t.Errorf("%+v: %d lines took %.1f times as long as %d (%v and %v), want under %.0f times", q, big, ratio, small, dBig, dSmall, maxRatio)
-		}
+		})
 	}
 }

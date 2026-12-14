@@ -1,9 +1,6 @@
 package vt
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 // Hostile parameters must not take long or allocate without bound.
 func TestHostileParameters(t *testing.T) {
@@ -23,13 +20,15 @@ func TestHostileParameters(t *testing.T) {
 		"\x1b[18t\x1b[14t\x1b[16t\x1b[c\x1b[>c\x1b[6n\x1b[5n",
 	}
 	for _, c := range cases {
-		s := NewScreen(80, 24, func([]byte) {})
+		s := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
 		s.SetScrollback(1000)
-		start := time.Now()
+		// No wall-clock bound (#143): work that does not end shows as
+		// the test binary's timeout, and the limits are checked by count
+		// in limits_test.go.
 		s.Write([]byte(c))
 		s.Images(0)
-		if d := time.Since(start); d > 500*time.Millisecond {
-			t.Errorf("%q took %v", c[:min(len(c), 40)], d)
+		if s.HistoryLen() > 1000 {
+			t.Errorf("%q: %d lines of history", c[:min(len(c), 40)], s.HistoryLen())
 		}
 	}
 }

@@ -12,11 +12,10 @@ import (
 // with DCS 0 + r name ST. This lets programs (vim, neovim, tmux) learn the
 // terminal's abilities over ssh, where its terminfo may be missing.
 
-// termcaps are the capabilities XTGETTCAP reports: RadTerm's terminfo
-// entry (internal/shell/terminfo) and the xterm-256color ones programs ask
-// about most. "" marks a boolean.
+// termcaps are the capabilities XTGETTCAP reports: what this terminal
+// does beyond xterm-256color, and the xterm-256color ones programs ask
+// about most. "" marks a boolean. TN and name are Options.TermName.
 var termcaps = map[string]string{
-	"TN": "xterm-radterm", "name": "xterm-radterm",
 	"Co": "256", "colors": "256", "RGB": "8/8/8", "Tc": "",
 	"Su": "", "am": "", "bce": "", "km": "", "mir": "", "msgr": "", "xenl": "", "ccc": "", "npc": "",
 	"setrgbf": "\x1b[38:2:%p1%d:%p2%d:%p3%dm", "setrgbb": "\x1b[48:2:%p1%d:%p2%d:%p3%dm",
@@ -69,6 +68,9 @@ func (s *Screen) xtgettcap(pt []byte) {
 			continue
 		}
 		v, ok := termcaps[string(name)]
+		if n := string(name); n == "TN" || n == "name" {
+			v, ok = s.termName, true
+		}
 		switch {
 		case !ok:
 			s.send("\x1bP0+r" + h + "\x1b\\")
@@ -82,7 +84,7 @@ func (s *Screen) xtgettcap(pt []byte) {
 					v = strconv.Itoa(s.rows)
 				}
 			}
-			s.send("\x1bP1+r" + h + "=" + strings.ToUpper(hex.EncodeToString([]byte(v))) + "\x1b\\")
+			s.send("\x1bP1+r"+h+"=", strings.ToUpper(hex.EncodeToString([]byte(v))), "\x1b\\")
 		}
 	}
 }

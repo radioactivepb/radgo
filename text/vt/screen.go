@@ -161,9 +161,10 @@ type cursorLook struct {
 }
 
 // SetGraphemeDefault sets whether mode 2027 (grapheme clusters, see
-// Screen.cluster) is on when the screen starts and after a reset, as
-// [shell] grapheme_width has it. Changing the default also sets the mode
-// now, and what XTSAVE saved; setting the same default again leaves alone what a program chose.
+// Modes.GraphemeCluster) is on when the screen starts and after a reset;
+// it is off unless set. Changing the default also sets the mode now, and
+// what XTSAVE saved; setting the same default again leaves alone what a
+// program chose.
 func (s *Screen) SetGraphemeDefault(on bool) {
 	if s.graphemeDef == on {
 		return
@@ -309,25 +310,46 @@ type Screen struct {
 	syncStart   time.Time         // when mode 2026 was last set
 	keys        [2]keyFlags       // kitty keyboard flags: main screen, alternate screen
 	// noFileMedia refuses kitty graphics that name a file or shm object.
-	noFileMedia bool
+	noFileMedia   bool
+	maxImageBytes int
+	version       string // XTVERSION answer
+	termName      string // XTGETTCAP TN
+	pointerKnown  func(name string) bool
 }
 
-// NewScreen makes a screen of the given size. reply is called with bytes the
-// terminal must send back to the program (answers to status queries).
-func NewScreen(cols, rows int, reply func([]byte)) *Screen {
+// NewScreen makes a screen of cols by rows cells (each at least 1). opt
+// may be nil for the defaults: no history, no replies, and no images read
+// from files.
+func NewScreen(cols, rows int, opt *Options) *Screen {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
 	if cols < 1 {
 		cols = 1
 	}
 	if rows < 1 {
 		rows = 1
 	}
-	s := &Screen{reply: reply, cellW: 8, cellH: 16}
+	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
+		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
+		pointerKnown: o.PointerShapeKnown}
+	if s.maxImageBytes <= 0 {
+		s.maxImageBytes = DefaultMaxImageBytes
+	}
+	if s.version == "" {
+		s.version = "vt"
+	}
+	if s.termName == "" {
+		s.termName = "xterm-256color"
+	}
 	s.cols, s.rows = cols, rows
 	s.primary = newBuffer(cols, rows)
 	s.alt = newBuffer(cols, rows)
 	s.buf = s.primary
 	s.reset()
 	s.parser = newParser(s)
+	s.SetScrollback(o.Scrollback)
 	return s
 }
 

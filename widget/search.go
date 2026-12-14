@@ -120,7 +120,11 @@ func (s *SearchField) clearRect() gfx.Rect {
 		return gfx.Rect{}
 	}
 	h := s.rect.H
-	return gfx.Rect{X: s.rect.W - h, Y: 0, W: h, H: h}
+	r := gfx.Rect{X: s.rect.W - h, Y: 0, W: h, H: h}
+	if s.rtl() {
+		r = mirrorX(r, s.rect.W)
+	}
+	return r
 }
 
 // Arrange recomputes the room kept for the icons.
@@ -139,7 +143,11 @@ func (s *SearchField) Paint(p *Painter) {
 	if ic == nil {
 		ic = searchIcon
 	}
-	ic(p, gfx.Rect{X: t.Padding * 0.6, Y: y, W: is, H: is}, t.TextMuted)
+	ir := gfx.Rect{X: t.Padding * 0.6, Y: y, W: is, H: is}
+	if s.rtl() {
+		ir = mirrorX(ir, s.rect.W) // at the start; the icon itself is not flipped
+	}
+	ic(p, ir, t.TextMuted)
 	if cr := s.clearRect(); !cr.Empty() {
 		col := t.TextMuted
 		if s.clearHover {

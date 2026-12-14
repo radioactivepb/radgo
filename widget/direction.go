@@ -134,23 +134,32 @@ func (b *Base) SetDirection(d Direction) {
 }
 
 // ownedLayersChanged tells the open layers that inherit their direction
-// from top's subtree (through Layer.Owner, also through a layer
-// opened from such a layer, like a submenu) that it changed, and repaints
+// from top's subtree (through their owner, also through a layer opened
+// from such a layer, like a submenu) that it changed, and repaints
 // them: a popup label whose alignment flips without a rect change would
-// otherwise not be repainted.
+// otherwise not be repainted. It follows the owner Base.Direction
+// resolves through (the one Push recorded, in the same Root), and loops
+// until no more layers join, so the order of the layers does not
+// matter.
 func (r *Root) ownedLayersChanged(top Widget) {
 	changed := []Widget{top}
-	for _, l := range r.layers {
-		if l.Owner == nil || l.Widget == nil || !underAny(l.Owner, changed) {
-			continue
+	done := map[*Layer]bool{}
+	for grew := true; grew; {
+		grew = false
+		for _, l := range r.layers {
+			if done[l] || l.Widget == nil {
+				continue
+			}
+			lb := l.Widget.WidgetBase()
+			if lb.dir != DirInherit || lb.owner == nil || lb.owner.WidgetBase().root != lb.root || !underAny(lb.owner, changed) {
+				continue // a direction of its own, or not from this subtree
+			}
+			done[l] = true
+			themeChanged(l.Widget)
+			lb.Relayout()
+			changed = append(changed, l.Widget)
+			grew = true
 		}
-		lb := l.Widget.WidgetBase()
-		if lb.dir != DirInherit {
-			continue // a direction of its own: neither it nor its subtree changes
-		}
-		themeChanged(l.Widget)
-		lb.Relayout()
-		changed = append(changed, l.Widget)
 	}
 }
 

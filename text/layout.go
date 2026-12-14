@@ -3,6 +3,7 @@ package text
 import (
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,8 +46,12 @@ type Line struct {
 	Y               float64 // baseline, from the top of the layout
 	Width           float64 // advance width without trailing white space
 	Ascent, Descent float64
-	Start, End      int  // byte range of the line in Layout.Text, line separator included
-	RTL             bool // the paragraph is right to left
+	// LineGap is the extra space the line's faces ask for between
+	// lines (the largest Metrics.LineGap among them). The gap between
+	// two lines is the larger of their LineGaps, before Options.LineSpacing.
+	LineGap    float64
+	Start, End int  // byte range of the line in Layout.Text, line separator included
+	RTL        bool // the paragraph is right to left
 }
 
 // Layout is text broken into lines and shaped, ready to draw or measure.
@@ -71,23 +76,16 @@ func (f *Face) Layout(s string, o Options) *Layout {
 	// Text with nothing at or above U+0590 has no right-to-left
 	// characters or bidi controls, so unless the caller forces a
 	// right-to-left base direction every line is one left-to-right run.
-	var res *bidi.Result
+	res := resolve(s, o.Dir)
 	var paras []bidi.Paragraph
-	if o.Dir == bidi.RightToLeft || !belowHebrew(s) {
-		res = bidi.Resolve(s, o.Dir)
+	if res != nil {
 		paras = res.Paragraphs()
 	}
 	maxW := o.MaxWidth
 	if o.Truncate {
 		maxW = 0
 	}
-	var lines [][2]int
-	for _, p := range breakLines(f, s, maxW) {
-		lines = append(lines, p)
-	}
-	if len(lines) == 0 {
-		lines = append(lines, [2]int{0, 0})
-	}
+	lines := f.wrapLines(s, res, maxW)
 	m := f.Metrics()
 	spacing := o.LineSpacing
 	if spacing <= 0 {
@@ -95,8 +93,9 @@ func (f *Face) Layout(s string, o Options) *Layout {
 	}
 	y := 0.0
 	pi := 0 // paragraph of the current line; lines and paragraphs both run forward
-	for i, se := range lines {
-		ln := Line{Start: se[0], End: se[1], Ascent: m.Ascent, Descent: m.Descent}
+	for i, sl := range lines {
+		ln := sl.Line
+		se := [2]int{ln.Start, ln.End}
 		for pi+1 < len(paras) && se[0] >= paras[pi].End {
 			pi++
 		}
@@ -104,40 +103,14 @@ func (f *Face) Layout(s string, o Options) *Layout {
 		// direction of the paragraph before it.
 		if len(paras) > 0 && (se[0] < paras[pi].End || se[0] == len(s) && se[0] > 0) {
 			ln.RTL = paras[pi].Level&1 == 1
+		} else if s == "" && o.Dir == bidi.RightToLeft {
+			ln.RTL = true // empty text has no paragraph; the forced direction still holds
 		}
-		vis := trimNewline(s, se[0], se[1])
-		ink := trimSpace(s, se[0], vis)
-		x := 0.0
-		trailing := 0.0
-		if vis > se[0] {
-			runs := []bidi.Run{{Start: se[0], End: vis}}
-			if res != nil {
-				runs = res.VisualRuns(se[0], vis)
-			}
-			for _, r := range runs {
-				run := f.shape(s, r.Start, r.End, res != nil && r.RTL(), nil)
-				run.X = x
-				x += run.Advance
-				var lastFont *Font
-				for _, g := range run.Glyphs {
-					if g.Cluster >= ink {
-						trailing += g.Advance
-					}
-					if g.Font != lastFont {
-						lastFont = g.Font
-						fm := f.fontMetrics(g.Font)
-						ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
-					}
-				}
-				ln.Runs = append(ln.Runs, run)
-			}
-		}
-		ln.Width = x - trailing
 		if ln.RTL {
 			// Trailing spaces sit at the visual left of a right-to-left
 			// line; shift them out so the ink is what gets aligned.
 			for k := range ln.Runs {
-				ln.Runs[k].X -= trailing
+				ln.Runs[k].X -= sl.trailing
 			}
 		}
 		if i == 0 {
@@ -197,61 +170,232 @@ func allLTR(ls []Line) bool {
 	return true
 }
 
-// breakLines returns the byte ranges of the lines of s, wrapping at
-// maxWidth when it is positive.
-func breakLines(f *Face, s string, maxWidth float64) [][2]int {
-	var out [][2]int
-	var m *measurer
-	if maxWidth > 0 {
-		m = newMeasurer(f, s)
+// resolve returns the bidi levels of s, or nil when every line of s is
+// one left-to-right run: nothing at or above U+0590 means no
+// right-to-left characters or bidi controls, unless dir forces a
+// right-to-left base direction.
+func resolve(s string, dir bidi.Direction) *bidi.Result {
+	if dir == bidi.RightToLeft || !belowHebrew(s) {
+		return bidi.Resolve(s, dir)
 	}
-	start, pos := 0, 0
-	for seg := range linebreak.Segments(s) {
-		end := pos + len(seg.Text)
-		segStart := pos
-		if maxWidth > 0 {
-			inkEnd := trimSpace(s, pos, trimNewline(s, pos, end))
+	return nil
+}
+
+// shapedLine is a line as it is drawn: shaped in its bidi runs, with
+// Runs, Width, Ascent, Descent and LineGap set. trailing is the width of
+// its trailing white space, which Width leaves out.
+type shapedLine struct {
+	Line
+	trailing float64
+}
+
+// shapeLine shapes line [start, end) of s as Layout draws it. res holds
+// the bidi levels of s, nil for text that is all left to right.
+func (f *Face) shapeLine(s string, res *bidi.Result, start, end int) shapedLine {
+	m := f.Metrics()
+	ln := shapedLine{Line: Line{Start: start, End: end, Ascent: m.Ascent, Descent: m.Descent, LineGap: m.LineGap}}
+	vis := trimNewline(s, start, end)
+	ink := trimSpace(s, start, vis)
+	if vis <= start {
+		return ln
+	}
+	runs := []bidi.Run{{Start: start, End: vis}}
+	if res != nil {
+		runs = res.VisualRuns(start, vis)
+	}
+	x := 0.0
+	for _, r := range runs {
+		run := f.shape(s, r.Start, r.End, res != nil && r.RTL(), nil)
+		run.X = x
+		x += run.Advance
+		var lastFont *Font
+		for _, g := range run.Glyphs {
+			if g.Cluster >= ink {
+				ln.trailing += g.Advance
+			}
+			if g.Font != lastFont {
+				lastFont = g.Font
+				fm := f.fontMetrics(g.Font)
+				ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
+			}
+		}
+		ln.Runs = append(ln.Runs, run)
+	}
+	ln.Width = x - ln.trailing
+	return ln
+}
+
+// wrapper is what wrap needs from a layout: a quick estimate to find
+// where a line might end, and the line shaped as it is drawn to decide.
+type wrapper struct {
+	// over estimates whether s[start:ink] is wider than w. pos is the
+	// start of the segment that ink ends; the estimate may use what
+	// advance was told about s[start:pos].
+	over func(start, pos, ink int, w float64) bool
+	// slack is how far, in pixels, over's estimate may be off from the
+	// width as drawn: an estimate within slack of the limit is checked
+	// against the line as drawn before breaking.
+	slack float64
+	// forced returns where to break s[pos:ink], a stretch with no break
+	// opportunity that is wider than the line: a cluster boundary after
+	// pos, or ink or past it when the rest fits.
+	forced func(pos, ink int) int
+	// advance says s[pos:vis] joined the line. Optional.
+	advance func(pos, vis int)
+	// newLine says a line starts at p, never before the last one.
+	newLine func(p int)
+	// shape shapes line [start, end) as it is drawn.
+	shape func(start, end int) shapedLine
+}
+
+// wrap breaks s into lines at its mandatory breaks and, when maxW is
+// positive, greedily at break opportunities so that lines fit maxW. It
+// returns the lines shaped as they are drawn.
+//
+// The estimate (w.over) finds where a line would overflow, and the
+// line as drawn has the last word (radui-go issue #112): the estimate
+// measures a stretch in one piece, but a line is drawn in bidi runs and
+// shaped from its own start, so kerning and itemization can differ from
+// it where runs meet. A line whose drawn width is over maxW is cut back
+// to its last break opportunity that fits (or its first one, when none
+// does), so a line is wider than maxW only when it has no break
+// opportunity. A break where the estimate is within w.slack of maxW is
+// taken only when the line with the next word, as drawn, is wider than
+// maxW, so lines do not break early unless the estimate is off by more
+// than the slack. Each line is shaped once more than it is drawn only
+// in those close calls.
+func wrap(s string, maxW float64, w wrapper) []shapedLine {
+	type seg struct {
+		start, end int
+		mandatory  bool
+	}
+	var segs []seg
+	pos := 0
+	for sg := range linebreak.Segments(s) {
+		segs = append(segs, seg{pos, pos + len(sg.Text), sg.Mandatory})
+		pos += len(sg.Text)
+	}
+	var out []shapedLine
+	start := 0
+	var opps []int // break opportunities inside the current line
+	// commit ends the current line at end, or at an earlier break
+	// opportunity if the line is too wide as drawn, and returns where
+	// it ended.
+	commit := func(end int) int {
+		ln := w.shape(start, end)
+		if maxW > 0 && ln.Width > maxW && len(opps) > 0 {
+			k := len(opps) - 1
+			for ; k > 0; k-- {
+				if ln = w.shape(start, opps[k]); ln.Width <= maxW {
+					break
+				}
+			}
+			if k == 0 {
+				ln = w.shape(start, opps[0])
+			}
+			end = opps[k]
+		}
+		out = append(out, ln)
+		start, opps = end, opps[:0]
+		w.newLine(start)
+		return end
+	}
+	// rewind returns the index of the segment that starts at p.
+	rewind := func(p int) int {
+		return sort.Search(len(segs), func(i int) bool { return segs[i].start >= p })
+	}
+	for i := 0; i <= len(segs); i++ {
+		if i == len(segs) {
+			if e := commit(len(s)); e < len(s) {
+				i = rewind(e) - 1
+				continue
+			}
+			break
+		}
+		pos, end := segs[i].start, segs[i].end
+		vis := trimNewline(s, pos, end)
+		ink := trimSpace(s, pos, vis)
+		if maxW > 0 {
 			// White space never starts a line: it hangs off the end of the
 			// one before, however far past the edge that already is.
-			if pos > start && pos < inkEnd {
-				if _, all := m.fit(start, inkEnd, maxWidth); !all {
-					out = append(out, [2]int{start, pos})
-					start = pos
-					m.startLine(start)
+			if pos > start && pos < ink {
+				if w.over(start, pos, ink, maxW) && (w.over(start, pos, ink, maxW+w.slack) || w.shape(start, end).Width > maxW) {
+					if e := commit(pos); e < pos {
+						i = rewind(e) - 1
+						continue
+					}
+				} else {
+					opps = append(opps, pos)
 				}
 			}
 			// A single segment wider than the line is broken between
-			// grapheme clusters. The measurer shapes only about a line
-			// past the start, so a megabyte with no break opportunity (a
-			// data URL, say) still wraps in linear time.
-			for pos == start && pos < inkEnd {
-				c, all := m.fit(pos, inkEnd, maxWidth)
-				if all {
+			// grapheme clusters, measuring only about a line past the
+			// start, so a megabyte with no break opportunity (a data
+			// URL, say) still wraps in linear time.
+			for pos == start && pos < ink && w.over(pos, pos, ink, maxW) {
+				c := w.forced(pos, ink)
+				if c >= ink {
 					break
 				}
-				if c == pos {
-					c = pos + firstGrapheme(s[pos:]) // at least one cluster
-					if c >= inkEnd {
-						break
-					}
-				}
-				out = append(out, [2]int{start, c})
+				out = append(out, w.shape(start, c))
 				pos, start = c, c
-				m.startLine(start)
+				w.newLine(start)
+			}
+			if w.advance != nil {
+				w.advance(pos, vis)
 			}
 		}
-		pos = end
-		if seg.Mandatory && (pos < len(s) || trimNewline(s, segStart, pos) != pos) {
-			out = append(out, [2]int{start, pos})
-			start = pos
-			if m != nil {
-				m.startLine(start)
+		if segs[i].mandatory && (end < len(s) || trimNewline(s, segs[i].start, end) != end) {
+			if e := commit(end); e < end {
+				i = rewind(e) - 1
+				continue
 			}
 		}
 	}
-	out = append(out, [2]int{start, len(s)})
-	// Text ending in a line separator gets an empty last line, where a
-	// caret after it belongs.
+	return out
+}
+
+// wrapLines returns the lines of s shaped as drawn, wrapping at maxW
+// when it is positive. res holds the bidi levels of s, or nil.
+func (f *Face) wrapLines(s string, res *bidi.Result, maxW float64) []shapedLine {
+	var m *measurer
+	if maxW > 0 {
+		m = newMeasurer(f, s)
+	}
+	return wrap(s, maxW, wrapper{
+		over: func(start, pos, ink int, w float64) bool {
+			_, all := m.fit(start, ink, w)
+			return !all
+		},
+		slack: f.Size / 2,
+		forced: func(pos, ink int) int {
+			c, all := m.fit(pos, ink, maxW)
+			if all {
+				return ink
+			}
+			if c == pos {
+				c = pos + firstGrapheme(s[pos:]) // at least one cluster
+			}
+			return c
+		},
+		newLine: func(p int) {
+			if m != nil {
+				m.startLine(p)
+			}
+		},
+		shape: func(start, end int) shapedLine { return f.shapeLine(s, res, start, end) },
+	})
+}
+
+// breakLines returns the byte ranges of the lines of s, wrapping at
+// maxWidth when it is positive, with the paragraph direction taken from
+// the text. Text ending in a line separator gets an empty last line,
+// where a caret after it belongs.
+func breakLines(f *Face, s string, maxWidth float64) [][2]int {
+	var out [][2]int
+	for _, ln := range f.wrapLines(s, resolve(s, bidi.Auto), maxWidth) {
+		out = append(out, [2]int{ln.Start, ln.End})
+	}
 	return out
 }
 
@@ -398,12 +542,27 @@ func (l *Layout) LineEnd(k int) int {
 	return trimNewline(l.Text, ln.Start, ln.End)
 }
 
-// endX is where the caret goes at the end of the line.
+// endX is where the caret goes at the end of the line's text: past its
+// trailing white space, which Width leaves out (so alignment places
+// the ink) but which a caret after a typed space or tab must step over
+// (radui-go issue #83). Trailing space hangs off the line's end: to the
+// right of a left-to-right line, to the left of a right-to-left one.
 func (ln *Line) endX() float64 {
-	if ln.RTL {
+	if len(ln.Runs) == 0 {
 		return ln.X
 	}
-	return ln.X + ln.Width
+	if ln.RTL {
+		x := ln.Runs[0].X
+		for _, r := range ln.Runs[1:] {
+			x = min(x, r.X)
+		}
+		return ln.X + min(x, 0)
+	}
+	x := 0.0
+	for _, r := range ln.Runs {
+		x = max(x, r.X+r.Advance)
+	}
+	return ln.X + max(x, ln.Width)
 }
 
 // carets returns the caret position before each byte offset of the
@@ -516,6 +675,12 @@ func (l *Layout) Index(x, y float64) int {
 		try(i)
 		i += max(1, firstGrapheme(l.Text[i:lineEnd]))
 	}
-	try(lineEnd)
+	// The end of a line wrapped where it hangs white space is the next
+	// line's start, and Caret draws it there: the nearest place on this
+	// line is before the white space, as the editor's End key puts it
+	// (issue #83 moved endX past that white space).
+	if lineEnd < ln.End || lineEnd == len(l.Text) || trimSpace(l.Text, ln.Start, lineEnd) == lineEnd {
+		try(lineEnd)
+	}
 	return best
 }

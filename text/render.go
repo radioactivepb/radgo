@@ -101,10 +101,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
 		for _, g := range run.Glyphs {
-			if g.Font.isColorGlyph(g.ID) {
-				k := run.Size / g.Font.upem
-				gx := gfx.Affine{A: k, D: -k, E: x + g.X, F: y + g.Y}
-				paintColor(c, g.Font, g.ID, gx.Then(m), run.Size*math.Hypot(m.A, m.B), fg)
+			if g.Font.isColorGlyph(g.ID) && g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
 				continue
 			}
 			r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
@@ -117,27 +114,35 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	}
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
-		px, py := math.Floor(p.X), math.Round(p.Y)
+		qx, qy := snapUnit(p.X), snapUnit(p.Y)
+		px, py := math.Floor(qx), math.Floor(qy+0.5)
 		var sub uint8
 		if size <= subpixelMax*64 {
-			q := math.Round((p.X - px) * 4)
+			q := math.Floor((qx-px)*4 + 0.5)
 			if q == 4 {
 				px++
 				q = 0
 			}
 			sub = uint8(q)
 		} else {
-			px = math.Round(p.X)
+			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
 			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24}
 			e := r.entry(k, fg)
-			if e.col == nil {
-				// Too big to cache: paint it in place.
-				gk := run.Size / g.Font.upem
-				gx := gfx.Affine{A: gk, D: -gk, E: x + g.X, F: y + g.Y}
-				paintColor(c, g.Font, g.ID, gx.Then(m), run.Size*scale, fg)
-			} else if img := e.col.img; img != nil {
+			switch {
+			case e.col == nil:
+				// Too big to cache: paint it in place, or its outline
+				// if it is over the colour budget.
+				if !g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
+					r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
+				}
+			case e.col.plain:
+				if e.mask != nil {
+					c.DrawMask(e.mask, int(px), int(py), paint)
+				}
+			case e.col.img != nil:
+				img := e.col.img
 				c.Save()
 				c.SetTransform(gfx.Identity)
 				c.DrawImage(img, gfx.Rect{X: px + float64(e.col.x), Y: py + float64(e.col.y), W: float64(img.W), H: float64(img.H)})
@@ -151,6 +156,17 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		}
 	}
 }
+
+// snapUnit rounds a device coordinate to 1/256 pixel before it is split
+// into a whole pixel and a subpixel offset. Without it a position that
+// is mathematically a tie (y.5 for the baseline, a quarter-pixel step
+// for x) falls either way with the last bits of float error, which
+// depend on the order the offsets were added in: the same text could
+// land a pixel apart at two scroll positions a whole number of pixels
+// apart, so a scrolled copy of it no longer matched a repaint (#87).
+// Ties then round up (floor of v+0.5), the same on both sides of zero,
+// so moving text by whole pixels moves its pixels by exactly as much.
+func snapUnit(v float64) float64 { return math.Round(v*256) / 256 }
 
 // entry returns the cached glyph for k, rasterizing it on a miss. A
 // colour glyph too big to cache comes back with col nil.
@@ -166,6 +182,11 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 			return ent
 		}
 		ent.col = col
+		if col.plain { // over the colour budget: the outline's mask
+			scale := float64(k.size) / 64 / k.font.upem
+			r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
+			ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+		}
 	} else {
 		scale := float64(k.size) / 64 / k.font.upem
 		r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)

@@ -1,8 +1,8 @@
 package pdfexport_test
 
 import (
+	"bytes"
 	"image/color"
-	"os"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
 	"git.radon.win/radon/radui-go/widget"
@@ -13,12 +13,8 @@ import (
 // every page.
 func ExampleWrite() {
 	view := widget.NewMarkdownView("# Trip\n\nPack the **tent**.\n")
-	f, err := os.Create("trip.pdf")
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	err = pdfexport.Write(f, view, &pdfexport.Options{
+	var f bytes.Buffer // write it to a file with os.Create in real code
+	err := pdfexport.Write(&f, view, &pdfexport.Options{
 		Size: pdf.Letter, PageNumbers: true,
 		Info: pdf.Info{Title: "Trip"},
 		Decorate: func(c *pdf.Canvas, page, pages int) {

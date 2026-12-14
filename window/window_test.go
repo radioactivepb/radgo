@@ -247,6 +247,19 @@ func TestPopups(t *testing.T) {
 	}
 }
 
+func TestPopupSideMirror(t *testing.T) {
+	for _, c := range [][2]PopupSide{
+		{PopupBelow, PopupBelowAlignRight}, {PopupAbove, PopupAboveAlignRight}, {PopupRight, PopupLeft},
+	} {
+		if got := c[0].Mirror(); got != c[1] {
+			t.Errorf("%v.Mirror() = %v, want %v", c[0], got, c[1])
+		}
+		if got := c[1].Mirror(); got != c[0] {
+			t.Errorf("%v.Mirror() = %v, want %v", c[1], got, c[0])
+		}
+	}
+}
+
 func TestPlacePopup(t *testing.T) {
 	screen := gfx.Rect{X: 0, Y: 0, W: 1000, H: 800}
 	for _, c := range []struct {
@@ -266,10 +279,54 @@ func TestPlacePopup(t *testing.T) {
 		{"above", gfx.Rect{X: 100, Y: 500, W: 50, H: 20}, PopupAbove, 200, 300, 100, 200},
 		{"above flips below", gfx.Rect{X: 100, Y: 100, W: 50, H: 20}, PopupAbove, 200, 300, 100, 120},
 		{"left flips right", gfx.Rect{X: 100, Y: 100, W: 50, H: 20}, PopupLeft, 200, 300, 150, 100},
+		// Right-to-left: right edges lined up.
+		{"below align right", gfx.Rect{X: 500, Y: 100, W: 50, H: 20}, PopupBelowAlignRight, 200, 300, 350, 120},
+		{"below align right flips above", gfx.Rect{X: 500, Y: 700, W: 50, H: 20}, PopupBelowAlignRight, 200, 300, 350, 400},
+		{"below align right slides x", gfx.Rect{X: 50, Y: 100, W: 50, H: 20}, PopupBelowAlignRight, 200, 300, 0, 120},
+		{"above align right", gfx.Rect{X: 500, Y: 500, W: 50, H: 20}, PopupAboveAlignRight, 200, 300, 350, 200},
+		{"above align right flips below", gfx.Rect{X: 500, Y: 100, W: 50, H: 20}, PopupAboveAlignRight, 200, 300, 350, 120},
+		{"point align right", gfx.Rect{X: 500, Y: 100}, PopupBelowAlignRight, 200, 300, 300, 100},
 	} {
 		x, y := PlacePopup(c.anchor, c.side, c.w, c.h, screen)
 		if x != c.x || y != c.y {
 			t.Errorf("%s: %v,%v want %v,%v", c.name, x, y, c.x, c.y)
 		}
+	}
+}
+
+// modalDesktop answers a file dialog before fileDialog returns, as the
+// Windows (and macOS) backend does: the dialog runs modally inside the
+// call and its answer is queued on the way out.
+type modalDesktop struct{ a *App }
+
+func (d modalDesktop) appearance() AppearanceEvent { return AppearanceEvent{} }
+func (d modalDesktop) fileDialog(w *Window, id int, _ FileDialog) {
+	d.a.push(FileDialogEvent{Window: w, ID: id, Filter: -1, Err: ErrDialogCancelled})
+}
+func (d modalDesktop) windowClosed(*Window) {}
+func (d modalDesktop) close()               {}
+
+// The answer of a modal dialog (Cancel included) is returned by the
+// next Poll without waiting for anything else to happen (#86).
+func TestFileDialogModalAnswerNoWait(t *testing.T) {
+	a, fb := newFakeApp()
+	a.desk = modalDesktop{a}
+	w, _ := a.NewWindow(Options{})
+	for range a.PollTimeout(0) { // the first frame
+	}
+	id := w.ShowFileDialog(FileDialog{Mode: OpenFile})
+	before := len(fb.waits)
+	var got []Event
+	for ev := range a.Poll() { // the fake records the timeout of each wait
+		got = append(got, ev)
+	}
+	if len(fb.waits) != before+1 || fb.waits[before] != 0 {
+		t.Errorf("Poll waited %v with the answer queued", fb.waits[before:])
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %+v, want the dialog's answer", got)
+	}
+	if e, ok := got[0].(FileDialogEvent); !ok || e.ID != id || e.Err != ErrDialogCancelled || e.Target() != w {
+		t.Errorf("got %+v", got[0])
 	}
 }

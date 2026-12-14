@@ -5,7 +5,9 @@ package window
 import (
 	"context"
 	"errors"
+	"log"
 	"math"
+	"os"
 	"sync"
 	"time"
 
@@ -20,9 +22,12 @@ type portalDesktop struct {
 	app    *App
 	ctx    context.Context
 	cancel context.CancelFunc
-	ready  chan struct{} // closed once p or err is set
-	p      *portal.Portal
-	err    error
+	// ready is closed once p or err is set: once the bus is connected,
+	// not after the appearance settings are read, which file dialogs do
+	// not wait for (issue #90).
+	ready chan struct{}
+	p     *portal.Portal
+	err   error
 
 	mu      sync.Mutex
 	look    AppearanceEvent
@@ -41,13 +46,28 @@ func newDesktop(a *App) desktop {
 	return d
 }
 
+// portalDebug logs to stderr how long each step of a file dialog takes
+// (RADUI_PORTAL_DEBUG=1), to tell a delay in this process from one in the
+// portal; RADUI_PORTAL_NOPARENT=1 leaves the parent window out of the
+// request, to tell whether a desktop is slow to import it (issue #90).
+var (
+	portalDebug    = os.Getenv("RADUI_PORTAL_DEBUG") != ""
+	portalNoParent = os.Getenv("RADUI_PORTAL_NOPARENT") != ""
+)
+
+// settingsTimeout bounds reading the appearance settings at startup. A
+// variable for tests.
+var settingsTimeout = 5 * time.Second
+
 func (d *portalDesktop) start() {
-	defer close(d.ready)
 	d.p, d.err = portal.Open()
+	close(d.ready)
 	if d.err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(d.ctx, 5*time.Second)
+	// A portal backend can be slow to answer Settings (the portal asks
+	// every backend that implements it); dialogs already go ahead.
+	ctx, cancel := context.WithTimeout(d.ctx, settingsTimeout)
 	defer cancel()
 	cs, err := d.p.ColorScheme(ctx)
 	if err != nil {
@@ -125,8 +145,16 @@ func (d *portalDesktop) appearance() AppearanceEvent {
 }
 
 func (d *portalDesktop) fileDialog(w *Window, id int, fd FileDialog) {
+	start := time.Now()
+	var parent string
+	if !portalNoParent {
+		parent = w.be.exportHandle()
+	}
+	if portalDebug {
+		log.Printf("radui: file dialog %d: parent %q after %v", id, parent, time.Since(start))
+	}
 	o := portal.FileOptions{
-		Parent: w.be.exportHandle(), Title: fd.Title, AcceptLabel: fd.AcceptLabel,
+		Parent: parent, Title: fd.Title, AcceptLabel: fd.AcceptLabel,
 		Filter: fd.Filter, Folder: fd.Folder,
 	}
 	for _, f := range fd.Filters {
@@ -142,6 +170,9 @@ func (d *portalDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 		select {
 		case <-d.ready:
 		case <-ctx.Done():
+		}
+		if portalDebug {
+			log.Printf("radui: file dialog %d: portal connected, request sent after %v", id, time.Since(start))
 		}
 		var res *portal.FileResult
 		var err error
@@ -161,6 +192,9 @@ func (d *portalDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 			default:
 				res, err = d.p.OpenFile(ctx, o, false)
 			}
+		}
+		if portalDebug {
+			log.Printf("radui: file dialog %d: answered after %v: %v", id, time.Since(start), err)
 		}
 		d.mu.Lock()
 		_, live := d.dialogs[id]

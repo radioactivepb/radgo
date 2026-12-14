@@ -1,0 +1,304 @@
+//go:build darwin
+
+package window
+
+import "git.radon.win/radon/radui-go/platform/darwin"
+
+// menuState keeps the main menu (the system menu bar while the app is
+// active): the application menu, the standard Edit and Window menus and
+// the menus windows set with SetMenu, as planned by planMenuBar
+// (menuplan.go). The bar shows the menus of the key window when it has
+// some, else those it showed last, while their window is open.
+//
+// Items that need the app (Quit, Close and the app's own items) are
+// pointed at the backend's actions array, like the windows' close
+// buttons; pollState hands their senders to chosen. Items AppKit handles
+// itself (Hide, Minimize, the About panel) keep their standard actions.
+type menuState struct {
+	b       *cocoaBackend
+	appName string
+	bar     darwin.ID // retained NSMenu set as the main menu
+	plan    []nativeItem
+	items   []darwin.ID // the bar's NSMenuItems, in plan order, depth first
+	acts    map[darwin.ID]menuRef
+	owner   *Window // whose menus the bar shows, nil for none
+	byWin   map[*Window][]MenuItem
+	dirty   bool // byWin changed since the bar was planned
+}
+
+// menuRef is what a chosen item routed to the actions array means.
+type menuRef struct {
+	act menuAction
+	id  int
+}
+
+func (m *menuState) init(b *cocoaBackend) {
+	m.b = b
+	m.byWin = map[*Window][]MenuItem{}
+	name := darwin.Class("NSBundle").Send("mainBundle").
+		Send("objectForInfoDictionaryKey:", darwin.String("CFBundleName")).GoString()
+	if name == "" {
+		name = darwin.Class("NSProcessInfo").Send("processInfo").Send("processName").GoString()
+	}
+	m.appName = name
+	m.show(planMenuBar(m.appName, nil))
+}
+
+// setMenu implements menuBackend.
+func (b *cocoaBackend) setMenu(w *Window, menus []MenuItem) bool {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	m := &b.menus
+	if len(menus) == 0 {
+		if _, ok := m.byWin[w]; !ok {
+			return true
+		}
+		delete(m.byWin, w)
+	} else {
+		m.byWin[w] = menus
+	}
+	m.dirty = true
+	m.update()
+	return true
+}
+
+// windowClosed forgets w's menus; the next update shows another's.
+func (m *menuState) windowClosed(w *Window) {
+	if _, ok := m.byWin[w]; ok {
+		delete(m.byWin, w)
+		m.dirty = true
+	}
+}
+
+// update shows the menus of the key window, if it has some, or keeps
+// showing the current owner's while that is open, else those of any
+// window with menus (also while no window is key), else none.
+func (m *menuState) update() {
+	owner := m.owner
+	if kf := m.b.kbFocus; kf != nil {
+		if k := kf.w.Toplevel(); m.byWin[k] != nil {
+			owner = k
+		}
+	}
+	if owner == nil || m.byWin[owner] == nil {
+		owner = nil
+		for _, cw := range m.b.windows {
+			if m.byWin[cw.w] != nil {
+				owner = cw.w
+				break
+			}
+		}
+	}
+	if owner == m.owner && !m.dirty {
+		return
+	}
+	m.owner, m.dirty = owner, false
+	var menus []MenuItem
+	if owner != nil {
+		menus = m.byWin[owner]
+	}
+	m.show(planMenuBar(m.appName, menus))
+}
+
+// chosen handles a sender from the actions array and reports whether it
+// was one of the bar's items.
+func (m *menuState) chosen(sender darwin.ID) bool {
+	r, ok := m.acts[sender]
+	if !ok {
+		return false
+	}
+	b := m.b
+	switch r.act {
+	case actApp:
+		if m.owner != nil && !m.owner.closed {
+			b.app.push(MenuEvent{Window: m.owner, ID: r.id})
+		}
+	case actQuit:
+		for _, cw := range b.windows {
+			b.app.push(CloseEvent{cw.w})
+		}
+	case actClose:
+		if b.kbFocus != nil {
+			b.app.push(CloseEvent{b.kbFocus.w})
+		}
+	}
+	return true
+}
+
+// appKey reports whether the key press ev (with key and mods as the
+// backend translated them) is one of the shown app items' key
+// equivalents, which handle delivers as a KeyEvent instead of letting
+// the menu choose the item (see appKey in menuplan.go).
+func (m *menuState) appKey(ev darwin.ID, key Key, mods Mods, flags uint64) bool {
+	if m.owner == nil {
+		return false
+	}
+	return appKey(m.plan, key, mods, ev.Send("charactersIgnoringModifiers").GoString(), flags)
+}
+
+// setModal disables the items that need the app (its own, Quit and
+// Close) while a native modal panel runs (on), and gives them their
+// planned state back afterwards. AppKit can't do it: the menus holding
+// app items don't auto-enable, and the actions array answers every
+// action, so a click or key equivalent during the panel would be queued
+// and acted on after it.
+func (m *menuState) setModal(on bool) {
+	i := 0
+	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
+		switch it.act {
+		case actApp, actQuit, actClose:
+			ni.Send("setEnabled:", !on && !it.disabled)
+		}
+	})
+}
+
+// walk calls f for each item of plan and its NSMenuItem, depth first,
+// as fill recorded them in m.items; i walks m.items.
+func (m *menuState) walk(plan []nativeItem, i *int, f func(it *nativeItem, ni darwin.ID)) {
+	for k := range plan {
+		ni := m.items[*i]
+		*i++
+		f(&plan[k], ni)
+		m.walk(plan[k].sub, i, f)
+	}
+}
+
+// close takes the bar down (App.Close).
+func (m *menuState) close() {
+	if m.bar == 0 {
+		return
+	}
+	m.b.nsapp.Send("setHelpMenu:", darwin.ID(0))
+	m.b.nsapp.Send("setMainMenu:", darwin.ID(0))
+	m.bar.Release()
+	m.bar, m.plan, m.items, m.acts = 0, nil, nil, nil
+}
+
+// show makes plan the main menu. When only titles and the enabled and
+// checked states differ from the bar shown, it changes those on the
+// shown items, so a menu the user has open stays open; otherwise it
+// builds the bar again.
+func (m *menuState) show(plan []nativeItem) {
+	if m.bar != 0 && sameShape(m.plan, plan) {
+		i := 0
+		m.patch(m.plan, plan, &i)
+		m.plan = plan
+		return
+	}
+	nsapp := m.b.nsapp
+	nsapp.Send("setHelpMenu:", darwin.ID(0))
+	bar := darwin.Alloc("NSMenu")
+	m.items = m.items[:0]
+	m.acts = map[darwin.ID]menuRef{}
+	m.fill(bar, plan)
+	nsapp.Send("setMainMenu:", bar)
+	if m.bar != 0 {
+		m.bar.Release()
+	}
+	m.bar, m.plan = bar, plan
+}
+
+// fill adds items to menu, recording each NSMenuItem in m.items.
+func (m *menuState) fill(menu darwin.ID, items []nativeItem) {
+	for _, it := range items {
+		if it.app {
+			// AppKit would enable every item whose target answers its
+			// action, as the actions array always does, and might
+			// enable a submenu parent the app disabled.
+			menu.Send("setAutoenablesItems:", false)
+			break
+		}
+	}
+	for _, it := range items {
+		if it.separator {
+			sep := darwin.Class("NSMenuItem").Send("separatorItem")
+			menu.Send("addItem:", sep)
+			m.items = append(m.items, sep)
+			continue
+		}
+		var sel darwin.SEL
+		var target darwin.ID
+		switch it.act {
+		case actApp, actQuit, actClose:
+			sel, target = darwin.Sel("addObject:"), m.b.actions
+		case actAbout:
+			sel, target = darwin.Sel("orderFrontStandardAboutPanel:"), m.b.nsapp
+		case actHide:
+			sel = darwin.Sel("hide:")
+		case actHideOthers:
+			sel = darwin.Sel("hideOtherApplications:")
+		case actShowAll:
+			sel = darwin.Sel("unhideAllApplications:")
+		case actMinimize:
+			sel = darwin.Sel("performMiniaturize:")
+		case actZoom:
+			sel = darwin.Sel("performZoom:")
+		case actEmoji:
+			sel, target = darwin.Sel("orderFrontCharacterPalette:"), m.b.nsapp
+		}
+		ni := darwin.Class("NSMenuItem").Send("alloc").Send("initWithTitle:action:keyEquivalent:",
+			darwin.String(it.title), sel, darwin.String(it.key))
+		if it.key != "" {
+			ni.Send("setKeyEquivalentModifierMask:", it.mask)
+		}
+		if target != 0 {
+			ni.Send("setTarget:", target)
+		}
+		if it.disabled {
+			ni.Send("setEnabled:", false)
+		}
+		if it.checked {
+			ni.Send("setState:", 1) // NSControlStateValueOn
+		}
+		switch it.act {
+		case actApp, actQuit, actClose:
+			m.acts[ni] = menuRef{it.act, it.id}
+		}
+		m.items = append(m.items, ni)
+		if it.hasSub {
+			sub := darwin.Class("NSMenu").Send("alloc").Send("initWithTitle:", darwin.String(it.title))
+			m.fill(sub, it.sub)
+			ni.Send("setSubmenu:", sub)
+			switch it.special {
+			case specialServices:
+				m.b.nsapp.Send("setServicesMenu:", sub)
+			case specialWindows:
+				m.b.nsapp.Send("setWindowsMenu:", sub)
+			case specialHelp:
+				m.b.nsapp.Send("setHelpMenu:", sub)
+			}
+			sub.Release()
+		}
+		menu.Send("addItem:", ni)
+		ni.Release()
+	}
+}
+
+// patch changes the shown items of old into those of plan, which has
+// the same shape (sameShape). i walks m.items.
+func (m *menuState) patch(old, plan []nativeItem, i *int) {
+	for k, it := range plan {
+		ni := m.items[*i]
+		*i++
+		was := old[k]
+		if !it.separator {
+			if it.title != was.title {
+				ni.Send("setTitle:", darwin.String(it.title))
+				if it.hasSub {
+					ni.Send("submenu").Send("setTitle:", darwin.String(it.title))
+				}
+			}
+			if it.disabled != was.disabled {
+				ni.Send("setEnabled:", !it.disabled)
+			}
+			if it.checked != was.checked {
+				state := 0
+				if it.checked {
+					state = 1
+				}
+				ni.Send("setState:", state)
+			}
+		}
+		m.patch(was.sub, it.sub, i)
+	}
+}

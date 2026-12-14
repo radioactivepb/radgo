@@ -108,18 +108,18 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	}
 	ox, oy := ww.parent.geomOrigin()
 	gw, gh := ww.parent.geomSize()
-	// The anchor must lie inside the parent's geometry.
-	x0 := clampInt(int(math.Floor(o.Anchor.X))-ox, 0, gw)
-	y0 := clampInt(int(math.Floor(o.Anchor.Y))-oy, 0, gh)
-	x1 := clampInt(int(math.Ceil(o.Anchor.X+o.Anchor.W))-ox, x0, gw)
-	y1 := clampInt(int(math.Ceil(o.Anchor.Y+o.Anchor.H))-oy, y0, gh)
+	ax, ay, aw, ah := anchorRect(o.Anchor, o.Side, ox, oy, gw, gh)
 	pos.SetSize(int32(o.Width), int32(o.Height))
-	pos.SetAnchorRect(int32(x0), int32(y0), int32(x1-x0), int32(y1-y0))
+	pos.SetAnchorRect(ax, ay, aw, ah)
 	anchor, gravity, adjust := uint32(wayland.AnchorBottomLeft), uint32(wayland.AnchorBottomRight),
 		uint32(wayland.AdjustFlipY|wayland.AdjustSlideX|wayland.AdjustSlideY)
 	switch o.Side {
 	case PopupAbove:
 		anchor, gravity = wayland.AnchorTopLeft, wayland.AnchorTopRight
+	case PopupBelowAlignRight:
+		anchor, gravity = wayland.AnchorBottomRight, wayland.AnchorBottomLeft
+	case PopupAboveAlignRight:
+		anchor, gravity = wayland.AnchorTopRight, wayland.AnchorTopLeft
 	case PopupRight:
 		anchor, gravity = wayland.AnchorTopRight, wayland.AnchorBottomRight
 		adjust = wayland.AdjustFlipX | wayland.AdjustSlideX | wayland.AdjustSlideY
@@ -129,8 +129,71 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	}
 	pos.SetAnchor(anchor)
 	pos.SetGravity(gravity)
+	// When flipping and sliding still leave the popup off screen (a menu
+	// taller than the screen), let the compositor shrink it along the
+	// axis it opens on (submenus: across too). applyPopupConfigure takes
+	// the smaller size and reports it in a ResizeEvent; menus then scroll
+	// (issue #56).
+	adjust |= wayland.AdjustResizeY
+	if o.Side == PopupRight || o.Side == PopupLeft {
+		adjust |= wayland.AdjustResizeX
+	}
 	pos.SetConstraintAdjustment(adjust)
 	return pos, nil
+}
+
+// anchorRect converts a popup anchor in top-level content coordinates
+// to the xdg_positioner anchor rectangle, relative to the parent's
+// geometry at (ox, oy) with size gw x gh. The protocol requires the
+// rectangle to lie inside the parent's geometry and to be at least 1x1:
+// compositors reject a zero width or height (invalid_positioner) and
+// disconnect the client (issue #55). So a point anchor, or one clipped
+// to nothing at the parent's edge, becomes a 1x1 rectangle pulled
+// inside the geometry. An axis that was empty grows away from the
+// popup, so the edge the popup attaches to stays on the point and,
+// when the compositor does not flip it, a point popup lands where
+// PlacePopup (X11, macOS, in-window) puts it (issue #70). With a 1x1
+// anchor one direction has to be off by one: if the compositor flips
+// the popup, it is one unit off (Below flipped above has its bottom at
+// y-1, Right flipped left its right edge at x-1). The clamp also moves
+// the popup by one unit at any parent edge it attaches past (Below at
+// y=0, Above at y=gh, Right at x=0, Left at x=gw), and so does the cross
+// axis at the far edge (Below and Above at x=gw, Right and Left at y=gh).
+// PopupBelowAlignRight and PopupAboveAlignRight line up the popup's
+// right edge with the point, so their empty x axis grows to the left,
+// as Right's does.
+func anchorRect(a gfx.Rect, side PopupSide, ox, oy, gw, gh int) (x, y, w, h int32) {
+	gw, gh = max(gw, 1), max(gh, 1)
+	xl, xh := axisSpan(a.X, a.W, ox)
+	yl, yh := axisSpan(a.Y, a.H, oy)
+	x0, x1 := anchorSpan(xl, xh, gw, side == PopupRight || side.alignRight())
+	y0, y1 := anchorSpan(yl, yh, gh, side.below())
+	return int32(x0), int32(y0), int32(x1 - x0), int32(y1 - y0)
+}
+
+// axisSpan returns the anchor's extent on one axis relative to the
+// parent origin o. An empty axis (a point) is rounded to the nearest
+// unit, as PlacePopup does, instead of widened to the unit around it.
+func axisSpan(pos, size float64, o int) (int, int) {
+	if size <= 0 {
+		p := int(math.Round(pos)) - o
+		return p, p
+	}
+	return int(math.Floor(pos)) - o, int(math.Ceil(pos+size)) - o
+}
+
+// anchorSpan returns lo..hi clamped to 0..size and at least one long.
+// When lo..hi is empty, the unit added goes before lo if back (the
+// popup attaches to the span's far edge) and after it otherwise.
+func anchorSpan(lo, hi, size int, back bool) (int, int) {
+	if hi <= lo {
+		hi = lo + 1
+		if back {
+			lo, hi = lo-1, lo
+		}
+	}
+	lo = clampInt(lo, 0, size-1)
+	return lo, clampInt(hi, lo+1, size)
 }
 
 func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }

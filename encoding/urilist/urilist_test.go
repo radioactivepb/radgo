@@ -274,6 +274,8 @@ func TestFilePathLocalOnly(t *testing.T) {
 		{"file://server/share/x", false, "", ""},
 		{"file:///C:/Users/me/a%20b.txt", true, `C:\Users\me\a b.txt`, `C:\Users\me\a b.txt`},
 		{"file://localhost/C:/x", true, `C:\x`, `C:\x`},
+		{"file://127.0.0.1/C:/x", true, `\\127.0.0.1\C:\x`, ""},
+		{"file://LOCALHOST./C:/x", true, `\\LOCALHOST.\C:\x`, ""}, // trailing dot is not "localhost"
 		{"file:///C:", true, `C:\`, `C:\`},
 		{"file://./C:/x", true, "", ""},
 		{"file://u@server/share/x", true, "", ""},
@@ -295,7 +297,10 @@ func TestFilePathLocalOnly(t *testing.T) {
 			}
 		}
 	}
-	// The exported function: nil and zero options act as FilePath.
+	// The exported function: nil and zero options act as FilePath. On
+	// Linux and macOS FilePath refuses the remote host too, so these only
+	// tell LocalOnly from the default on Windows; the filePath table above
+	// covers the logic on every system.
 	for _, o := range []*PathOptions{nil, {}} {
 		a, errA := FilePath("file://server/share/x")
 		b, errB := FilePathWith("file://server/share/x", o)

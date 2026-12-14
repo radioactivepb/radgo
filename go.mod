@@ -4,4 +4,4 @@ go 1.24
 
 toolchain go1.26.12
 
-require git.radon.win/radon/radlib-go/v2 v2.0.0-20261214062437-02fa0f811b71
+require git.radon.win/radon/radlib-go/v2 v2.0.0-20261214065809-d645313e5b55

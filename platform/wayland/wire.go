@@ -130,13 +130,16 @@ func (d *Decoder) String() string {
 // Array reads an array argument. The returned slice aliases the read buffer
 // and is only valid during the dispatch call.
 func (d *Decoder) Array() []byte {
-	n := int(d.Uint())
-	p := (n + 3) &^ 3
-	if d.Err != nil || p > len(d.b) || n < 0 {
+	u := d.Uint()
+	// Check the length against the buffer before rounding it up: on
+	// 32-bit, rounding a length near 1<<31 overflows int.
+	if d.Err != nil || uint64(u) > uint64(len(d.b)) || (int(u)+3)&^3 > len(d.b) {
 		d.Err = ErrShortMessage
 		d.b = nil
 		return nil
 	}
+	n := int(u)
+	p := (n + 3) &^ 3
 	v := d.b[:n:n]
 	d.b = d.b[p:]
 	return v

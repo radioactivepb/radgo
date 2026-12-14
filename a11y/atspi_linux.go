@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -432,7 +433,89 @@ func (a *Adapter) Remove(win uint32) {
 }
 
 func (a *Adapter) emit(path, iface, member, detail string, d1, d2 int32, data any) {
-	a.bus.c.EmitValues(path, iface, member, "siiva{sv}", detail, d1, d2, data, map[string]any{})
+	a.bus.c.EmitValues(path, iface, member, "siiva{sv}", validUTF8(detail), d1, d2, clean(data), map[string]any{})
+}
+
+func clean(v any) any {
+	c, _ := cleanValue(v)
+	return c
+}
+
+// validUTF8 returns s with each NUL and each byte that is not part of
+// valid UTF-8 replaced by U+FFFD. D-Bus allows neither in a string, and
+// dbus-daemon disconnects a sender of invalid UTF-8, which would take
+// the app off the accessibility bus. One replacement per byte keeps the
+// character count, since character offsets here count each such byte as
+// one character (as ranging over a Go string does).
+func validUTF8(s string) string {
+	if utf8.ValidString(s) && strings.IndexByte(s, 0) < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s {
+		if r == 0 {
+			r = utf8.RuneError
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// cleanValue returns v with validUTF8 applied to every string in it,
+// and whether that changed anything. It copies what it changes and
+// never changes v, which may be tree data.
+func cleanValue(v any) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		c := validUTF8(x)
+		return c, c != x
+	case dbus.Variant:
+		c, changed := cleanValue(x.Value)
+		x.Value = c
+		return x, changed
+	case []string:
+		return cleanList(x, func(e string) (string, bool) { c := validUTF8(e); return c, c != e })
+	case []any:
+		return cleanList(x, cleanValue)
+	case [][]any:
+		return cleanList(x, func(e []any) ([]any, bool) { return cleanList(e, cleanValue) })
+	case map[string]any:
+		var out map[string]any
+		for k, e := range x {
+			ck := validUTF8(k)
+			ce, changed := cleanValue(e)
+			if ck != k || changed {
+				if out == nil {
+					out = maps.Clone(x)
+				}
+				delete(out, k)
+				out[ck] = ce
+			}
+		}
+		if out != nil {
+			return out, true
+		}
+	}
+	return v, false
+}
+
+// cleanList applies f to each element of vs, copying vs on the
+// first change.
+func cleanList[T any](vs []T, f func(T) (T, bool)) ([]T, bool) {
+	var out []T
+	for i, e := range vs {
+		if c, changed := f(e); changed {
+			if out == nil {
+				out = slices.Clone(vs)
+			}
+			out[i] = c
+		}
+	}
+	if out != nil {
+		return out, true
+	}
+	return vs, false
 }
 
 func nullRef() []any { return []any{"", nullPath} }
@@ -564,20 +647,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 // textEvents reports the changed middle of the text, in characters.
 func (a *Adapter) textEvents(path string, o, n *Text) {
 	if o.Value != n.Value {
-		ov, nv := []rune(o.Value), []rune(n.Value)
-		p := 0
-		for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
-			p++
+		at, del, ins := textChange(o.Value, n.Value)
+		if del != "" {
+			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: del})
 		}
-		s := 0
-		for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
-			s++
-		}
-		if del := ov[p : len(ov)-s]; len(del) > 0 {
-			a.emit(path, evObject, "TextChanged", "delete", int32(p), int32(len(del)), dbus.Variant{Sig: "s", Value: string(del)})
-		}
-		if ins := nv[p : len(nv)-s]; len(ins) > 0 {
-			a.emit(path, evObject, "TextChanged", "insert", int32(p), int32(len(ins)), dbus.Variant{Sig: "s", Value: string(ins)})
+		if ins != "" {
+			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: ins})
 		}
 	}
 	if o.Caret != n.Caret || o.Value != n.Value {
@@ -586,6 +661,32 @@ func (a *Adapter) textEvents(path string, o, n *Text) {
 	if o.SelStart != n.SelStart || o.SelEnd != n.SelEnd {
 		a.emit(path, evObject, "TextSelectionChanged", "", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
+}
+
+// textChange returns the middle of ov that nv replaces: the character
+// offset where it starts, the text deleted and the text inserted. It
+// compares bytes and counts characters only up to the change, so a big
+// text costs no copies.
+func textChange(ov, nv string) (at int, del, ins string) {
+	// Each end is moved to a byte that starts a character in both
+	// texts. Any byte that is not a continuation byte does, whatever
+	// comes before it (also in invalid UTF-8), so the shared prefix and
+	// suffix hold the same characters in both texts.
+	p := 0
+	for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
+		p++
+	}
+	for p > 0 && (p < len(ov) && !utf8.RuneStart(ov[p]) || p < len(nv) && !utf8.RuneStart(nv[p])) {
+		p--
+	}
+	s := 0
+	for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
+		s++
+	}
+	for s > 0 && !utf8.RuneStart(ov[len(ov)-s]) {
+		s--
+	}
+	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
 }
 
 // runes converts a byte offset in s to a character offset.
@@ -683,6 +784,7 @@ func (a *Adapter) serve(m *dbus.Message) {
 		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
 		return
 	}
+	out, _ = cleanList(out, cleanValue)
 	if err := a.bus.c.ReplyValues(m, sig, out...); err != nil {
 		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.Failed")
 	}
@@ -1364,9 +1466,19 @@ func (a *Adapter) text(t target, member string, vs []any) (string, []any, *Reque
 			x, y, w, h := a.bounds(t, ct)
 			return "iiii", []any{x, y, w, h}, nil, true
 		}
-		r := charBox(tx, bytesAt(s, st))
-		for o := st + 1; o < en; o++ {
-			c := charBox(tx, bytesAt(s, o))
+		// One pass over the range's byte offsets, not a scan from the
+		// start of the text for each character.
+		b := bytesAt(s, st)
+		r := charBox(tx, b)
+		o := st
+		for i := range s[b:] {
+			if i == 0 {
+				continue
+			}
+			if o++; o >= en {
+				break
+			}
+			c := charBox(tx, b+i)
 			x0, y0 := min(r.X, c.X), min(r.Y, c.Y)
 			x1, y1 := max(r.X+r.W, c.X+c.W), max(r.Y+r.H, c.Y+c.H)
 			r = gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
@@ -1413,23 +1525,16 @@ func (a *Adapter) editable(t target, member string, vs []any) (string, []any, *R
 	return "b", []any{true}, r, true
 }
 
-// lineOf returns the line holding byte offset b. An offset at a soft
-// wrap belongs to the line it starts.
+// lineOf returns the line holding byte offset b: the last line that
+// starts at or before b. An offset at a soft wrap belongs to the line
+// it starts. lines are in text order, so this is a binary search (the
+// range calls look up every character of a range).
 func lineOf(lines []TextLine, b int) int {
-	k := len(lines) - 1
-	for i, ln := range lines {
-		if b < ln.Start {
-			break
-		}
-		if b < ln.End {
-			return i
-		}
-		k = i
-		if b == ln.End && (i+1 == len(lines) || lines[i+1].Start > b) {
-			return i
-		}
+	k := sort.Search(len(lines), func(i int) bool { return lines[i].Start > b }) - 1
+	if k < 0 {
+		return max(len(lines)-1, 0)
 	}
-	return max(k, 0)
+	return k
 }
 
 // charBox is the box of the character at byte offset b, in window

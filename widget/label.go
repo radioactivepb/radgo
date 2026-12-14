@@ -140,17 +140,7 @@ func (l *Label) Paint(p *Painter) {
 // align is Align with start and end resolved to the right and left in a
 // right-to-left subtree. Left to right it is Align unchanged, so a
 // right-to-left paragraph there still aligns by its own direction.
-func (l *Label) align() text.Align {
-	if l.rtl() {
-		switch l.Align {
-		case text.AlignStart:
-			return text.AlignRight
-		case text.AlignEnd:
-			return text.AlignLeft
-		}
-	}
-	return l.Align
-}
+func (l *Label) align() text.Align { return l.visualAlign(l.Align) }
 
 // ThemeChanged drops the cached text layout.
 func (l *Label) ThemeChanged() { l.layoutOK = false }

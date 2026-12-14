@@ -16,6 +16,10 @@ import (
 // Configure the calendar (Min, Max, DayDisabled, WeekNumbers, PaintDay)
 // through Calendar; its OnChange belongs to the picker.
 //
+// In a right-to-left layout (Base.Direction) the date is at the right,
+// the calendar icon at the left, and the calendar hangs from the
+// picker's right edge with a mirrored grid.
+//
 // Make one with NewDatePicker; the zero DatePicker is not usable.
 type DatePicker struct {
 	Button
@@ -143,13 +147,21 @@ func (d *DatePicker) Paint(p *Painter) {
 		col = th.TextMuted
 	}
 	f := th.Body()
-	p.DrawText(f, d.Text(), th.Padding, (d.rect.H-f.Metrics().LineHeight())/2, col)
+	s := 14.0
+	tx, icon := th.Padding, gfx.Rect{X: d.rect.W - th.Padding - s, Y: (d.rect.H - s) / 2, W: s, H: s}
+	if d.rtl() {
+		// The text ends at the start (right) padding edge. Too narrow (a
+		// tight constraint): it starts at the left padding and runs
+		// under the icon, which is now at the left, and out past the
+		// right edge, not out past the left edge.
+		tx, icon = max(th.Padding, d.rect.W-th.Padding-f.Advance(d.Text())), mirrorX(icon, d.rect.W)
+	}
+	p.DrawText(f, d.Text(), tx, (d.rect.H-f.Metrics().LineHeight())/2, col)
 	ic := th.TextMuted
 	if d.Disabled() {
 		ic = th.TextDisabled
 	}
-	s := 14.0
-	CalendarIcon(p, gfx.Rect{X: d.rect.W - th.Padding - s, Y: (d.rect.H - s) / 2, W: s, H: s}, ic)
+	CalendarIcon(p, icon, ic)
 }
 
 // CalendarIcon draws a small calendar sheet filling r in colour c.

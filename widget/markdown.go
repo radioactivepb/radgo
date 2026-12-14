@@ -13,7 +13,13 @@ import (
 // into Blocks for a DocView. Each block's Source range is its node's,
 // links carry their destination (a string) as the span's Link, an
 // image alone in a paragraph becomes a BlockImage whose Image is its
-// destination, and footnotes become a numbered list at the end.
+// destination, an image inside text becomes a span with an
+// InlineImage whose Src is its destination (the span has no Link of
+// its own unless the image is inside a link, whose destination it then
+// carries, and is not Muted), and footnotes become a numbered list at the
+// end. Nothing is fetched: DocView's LoadImage or LoadImageAsync turns
+// a destination into a picture, and without them the alternative text
+// is shown as a link to the destination.
 func MarkdownBlocks(doc *markdown.Node) []Block {
 	if doc == nil {
 		return nil
@@ -196,11 +202,11 @@ func mdSpans(n *markdown.Node) []Span {
 					st.link = st.link[:len(st.link)-1]
 				}
 			case markdown.Image:
-				// An image inside text shows its alternative text, as a link
-				// to the picture.
+				// An image inside text is an inline picture; its text is
+				// the alternative text.
 				if entering {
 					sp := st.span(x.Text())
-					sp.Muted, sp.Link = true, x.Destination
+					sp.Image = &InlineImage{Src: x.Destination}
 					add(sp)
 				}
 				return false

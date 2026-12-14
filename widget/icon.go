@@ -52,3 +52,28 @@ func ImageIcon(img image.Image) Icon {
 func TintIcon(ic Icon, c gfx.Color) Icon {
 	return func(p *Painter, r gfx.Rect, _ gfx.Color) { ic(p, r, c) }
 }
+
+// DirectionalIcon returns an Icon that draws ltr in a left-to-right
+// widget and rtl in a right-to-left one (Painter.Direction), for icons
+// that point along the reading direction: back and forward, undo and
+// redo, indent. Other icons are never mirrored in a right-to-left
+// layout. Package widget/icon has Back, Forward, Undo and Redo made
+// this way. A nil ltr or rtl draws the other one in both directions.
+func DirectionalIcon(ltr, rtl Icon) Icon {
+	if ltr == nil {
+		ltr = rtl
+	}
+	if rtl == nil {
+		rtl = ltr
+	}
+	return func(p *Painter, r gfx.Rect, c gfx.Color) {
+		if rtl == nil {
+			return
+		}
+		if p.Direction() == DirRTL {
+			rtl(p, r, c)
+			return
+		}
+		ltr(p, r, c)
+	}
+}

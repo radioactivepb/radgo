@@ -1046,3 +1046,62 @@ func waitGoroutines(t *testing.T, base int) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestForeignBus is issue #107: an accessibility bus whose daemon runs as
+// another user, or whose user can't be read, is refused before Open
+// registers anything on it, with an error wrapping ErrUnsupported. The
+// private bus really runs as this user, so the uid is faked through
+// peerUID; the last case leaves the real SO_PEERCRED read in place.
+func TestForeignBus(t *testing.T) {
+	privateBus(t)
+	embedded := make(chan struct{}, 4)
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			embedded <- struct{}{}
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+
+	for _, tc := range []struct {
+		name string
+		uid  func(*dbus.Conn) (int, error)
+	}{
+		{"other user", func(*dbus.Conn) (int, error) { return os.Getuid() + 1, nil }},
+		{"root", func(*dbus.Conn) (int, error) { return 0, nil }},
+		{"not a unix socket", func(*dbus.Conn) (int, error) { return -1, dbus.ErrNotUnixSocket }},
+		{"unreadable", func(*dbus.Conn) (int, error) { return -1, errors.ErrUnsupported }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "root" && os.Getuid() == 0 {
+				t.Skip("running as root")
+			}
+			old := peerUID
+			peerUID = tc.uid
+			defer func() { peerUID = old }()
+			a, err := Open(context.Background(), &Options{AppName: "test"})
+			if err == nil {
+				a.Close()
+				t.Fatal("opened on another user's bus")
+			}
+			if !errors.Is(err, ErrUnsupported) || !errors.Is(err, errForeignBus) {
+				t.Errorf("err = %v, want ErrUnsupported and errForeignBus", err)
+			}
+		})
+	}
+	t.Run("same user", func(t *testing.T) {
+		a, err := Open(context.Background(), &Options{AppName: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Close()
+	})
+	// Embed reached the registry exactly once: from "same user", and
+	// never from a refused Open. The same-user Open waited for Embed's
+	// reply, so the registry has already seen every Embed sent to it.
+	if n := len(embedded); n != 1 {
+		t.Errorf("registry saw %d Embed calls, want 1", n)
+	}
+}

@@ -162,6 +162,38 @@ func dial(ctx context.Context, network, addr string) (*dbus.Conn, error) {
 	return dbus.DialContext(ctx, network, addr)
 }
 
+// errForeignBus is wrapped in Open's error when the accessibility bus is
+// not run by this process's user.
+var errForeignBus = errors.New("a11y: the accessibility bus is not run by this user")
+
+// peerUID reads the user id of the process behind a bus connection.
+// Tests replace it.
+var peerUID = (*dbus.Conn).PeerUID
+
+// checkBusPeer refuses an accessibility bus whose daemon runs as another
+// user, or whose user can't be read (fail closed; issue #107). Its
+// address comes from AT_SPI_BUS_ADDRESS or the session bus's answer, and
+// whoever runs that bus would get every node's text (passwords excepted)
+// and could press buttons and set values through the app's actions. The
+// check is made on the dialed connection itself, before anything other
+// than the handshake and Hello has been sent and before its reader
+// starts. This file builds only on Linux, where SO_PEERCRED always
+// works on a Unix socket, so every error refuses, including
+// dbus.ErrNotUnixSocket (defence in depth: radlib's ParseAddress accepts
+// only unix: addresses today, so a tcp: address already fails before the
+// dial). The session bus is not checked: its address
+// comes from the environment, which the process already trusts.
+func checkBusPeer(c *dbus.Conn, addr string) error {
+	uid, err := peerUID(c)
+	if err != nil {
+		return fmt.Errorf("%w at %s: %w", errForeignBus, addr, err)
+	}
+	if self := os.Getuid(); uid != self {
+		return fmt.Errorf("%w at %s: it runs as uid %d, this process as uid %d", errForeignBus, addr, uid, self)
+	}
+	return nil
+}
+
 func (k *conn) close() {
 	k.c.Close()
 	<-k.done
@@ -170,7 +202,8 @@ func (k *conn) close() {
 // Open connects to the accessibility bus and registers the application.
 //
 // It fails with an error wrapping ErrUnsupported (test with errors.Is)
-// when there is no D-Bus session bus, no AT-SPI bus address, or the
+// when there is no D-Bus session bus, no AT-SPI bus address, an AT-SPI
+// bus run by another user (or whose user can't be read), or the
 // registry refuses the application; the text after it says which. Carry
 // on without accessibility then. Open may take a while as the desktop
 // starts the accessibility service, and may run on any goroutine.
@@ -238,6 +271,10 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if err == nil {
 		var bc *dbus.Conn
 		if bc, err = dial(ctx, network, address); err == nil {
+			if err := checkBusPeer(bc, addr); err != nil {
+				bc.Close()
+				return fail(a.session.close, fmt.Errorf("%w: %w", ErrUnsupported, err))
+			}
 			a.bus = newConn(bc, a.serve)
 		}
 	}
@@ -937,7 +974,7 @@ var roleMap = [...]uint32{
 	RoleMenuItem: 35, RoleCheckMenuItem: 8, RoleSeparator: 50, RoleDialog: 16, RoleAlert: 101,
 	RoleComboBox: 11, RoleScrollView: 49, RoleImage: 27, RoleTooltip: 64, RoleStatusBar: 54, RoleLink: 88,
 	RoleTable: 55, RoleTableRow: 90, RoleTableCell: 56, RoleColumnHeader: 57, RoleSpinButton: 52,
-	RoleSplitPane: 53, RoleToolBar: 63,
+	RoleSplitPane: 53, RoleToolBar: 63, RoleTerminal: 60,
 }
 
 var roleNames = map[uint32]string{
@@ -948,6 +985,7 @@ var roleNames = map[uint32]string{
 	50: "separator", 16: "dialog", 101: "notification", 11: "combo box", 49: "scroll pane", 27: "image",
 	64: "tool tip", 54: "status bar", 88: "link", 67: "unknown", 55: "table", 90: "table row",
 	56: "table cell", 57: "table column header", 52: "spin button", 53: "split pane", 63: "tool bar",
+	60: "terminal",
 }
 
 // AT-SPI state numbers.

@@ -359,6 +359,21 @@ func TestTimeProperty(t *testing.T) {
 	}
 }
 
+// A time in time.Local or in an unnamed zone has no TZID a reader can
+// resolve ("Local", ""), so it is written as UTC (same instant).
+func TestTimePropertyLocal(t *testing.T) {
+	at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	for name, loc := range map[string]*time.Location{
+		"local":   time.Local,
+		"unnamed": time.FixedZone("", -5*3600),
+	} {
+		p := TimeProperty("DTSTART", Time{Time: at.In(loc)})
+		if p.Params.Get("TZID") != "" || p.Value != "20261214T120000Z" {
+			t.Errorf("%s: params %v value %q, want 20261214T120000Z and no TZID", name, p.Params, p.Value)
+		}
+	}
+}
+
 func TestTimeErrors(t *testing.T) {
 	failing := func(string) (*time.Location, error) { return nil, errors.New("unknown zone") }
 	tests := []*Property{

@@ -64,18 +64,13 @@
 //
 // # Status
 //
-// Experimental. The freedesktop.org implementation is tested on Linux
-// (home trash, $topdir trash rules, collisions, encoding); the sandbox
-// route is tested against a fake portal only, not in a real Flatpak or
-// Snap. The Windows
-// and macOS implementations are written to their documentation and
-// compile-checked, but have not yet been run on a real Windows or macOS
-// machine. On other systems Move returns an error matching ErrUnsupported.
-//
-// # Status
-//
-// Experimental: run on Linux only; the Windows, macOS and sandbox
-// (portal) paths are untested on real machines.
+// Experimental: run on Linux only. The freedesktop.org implementation is
+// tested on Linux (home trash, $topdir trash rules, collisions,
+// encoding); the sandbox route is tested against a fake portal only, not
+// in a real Flatpak or Snap. The Windows and macOS implementations are
+// written to their documentation and compile-checked, but have not yet
+// been run on a real Windows or macOS machine. On other systems Move
+// returns an error matching ErrUnsupported.
 package trash
 
 import (

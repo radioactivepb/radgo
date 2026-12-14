@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/crypto/md4"
+	"git.radon.win/radon/radlib-go/v2/crypto/md4"
 )
 
 // New returns a hash.Hash for data that arrives in pieces.

@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/sqlite"
+	"git.radon.win/radon/radlib-go/v2/encoding/sqlite"
 )
 
 func ExampleOpen() {

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/archive/zipx"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
 )
 
 // Open reads an entry without a password when it is not encrypted, and

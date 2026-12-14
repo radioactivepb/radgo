@@ -3,7 +3,7 @@ package bloburl_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/bloburl"
+	"git.radon.win/radon/radlib-go/v2/net/bloburl"
 )
 
 // RevokeOrigin drops every URL minted for one origin and leaves the

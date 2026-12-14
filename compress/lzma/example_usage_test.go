@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 // A truncated .lzma stream fails with an error rather than returning

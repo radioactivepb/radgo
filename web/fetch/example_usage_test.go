@@ -3,7 +3,7 @@ package fetch_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/fetch"
+	"git.radon.win/radon/radlib-go/v2/web/fetch"
 )
 
 func ExampleIsBadPort() {

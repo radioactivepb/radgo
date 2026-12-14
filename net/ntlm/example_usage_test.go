@@ -3,7 +3,7 @@ package ntlm_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/ntlm"
+	"git.radon.win/radon/radlib-go/v2/net/ntlm"
 )
 
 // SplitUser separates a DOMAIN\user login into its parts.

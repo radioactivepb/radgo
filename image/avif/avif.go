@@ -15,7 +15,7 @@
 //
 // # Quick start
 //
-//	import _ "git.radon.win/radon/radlib-go/image/avif" // registers "avif"
+//	import _ "git.radon.win/radon/radlib-go/v2/image/avif" // registers "avif"
 //
 //	img, format, err := image.Decode(f)
 //	if err != nil {

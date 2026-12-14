@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/storage/kv"
+	"git.radon.win/radon/radlib-go/v2/storage/kv"
 )
 
 func ExampleOpen() {

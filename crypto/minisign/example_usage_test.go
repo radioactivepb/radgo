@@ -3,7 +3,7 @@ package minisign_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
 )
 
 // Verify rejects a file that differs from the one that was signed.

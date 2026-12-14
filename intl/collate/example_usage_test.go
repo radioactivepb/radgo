@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/intl/collate"
+	"git.radon.win/radon/radlib-go/v2/intl/collate"
 )
 
 // With Numeric set, runs of digits compare by value, so "report9" sorts

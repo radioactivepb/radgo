@@ -3,7 +3,7 @@ package fswatch_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/fswatch"
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
 )
 
 // Op is a set of flags; Has reports whether all the given flags are set.

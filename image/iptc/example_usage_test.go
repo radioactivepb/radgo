@@ -3,7 +3,7 @@ package iptc_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/iptc"
+	"git.radon.win/radon/radlib-go/v2/image/iptc"
 )
 
 func ExampleData_Set() {

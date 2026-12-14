@@ -4,7 +4,7 @@ import "git.radon.win/radon/radui-go/v2/gfx"
 
 // Grid lays its children out in rows of Cols cells, filled row by row.
 // Each column is as wide as its widest child and each row as tall as its
-// tallest; Grow shares spare width between the columns. Children fill
+// tallest; ColGrow shares spare width between the columns. Children fill
 // their cell's width and sit in its height by AlignSelf (centered by
 // default). Hidden children take no cell.
 //
@@ -18,9 +18,10 @@ type Grid struct {
 	// Cols is the number of columns; less than 1 means 1.
 	Cols           int
 	ColGap, RowGap float64 // 0 means the theme's spacing
-	// Grow weights each column's share of spare width; missing entries
-	// are 0.
-	Grow    []float64
+	// ColGrow weights each column's share of spare width; missing
+	// entries are 0. (Grow, from Base, is the grid's own share of its
+	// parent's spare space, as on every widget.)
+	ColGrow []float64
 	Padding Insets
 
 	sizes []Size
@@ -44,7 +45,7 @@ func NewGrid(cols int, children ...Widget) *Grid {
 // the spare width.
 func Form(pairs ...any) *Grid {
 	g := NewGrid(2)
-	g.Grow = []float64{0, 1}
+	g.ColGrow = []float64{0, 1}
 	label := ""
 	for _, p := range pairs {
 		switch v := p.(type) {
@@ -142,14 +143,14 @@ func (g *Grid) Arrange() {
 		if i > 0 {
 			used += cg
 		}
-		if i < len(g.Grow) && g.Grow[i] > 0 {
-			weight += g.Grow[i]
+		if i < len(g.ColGrow) && g.ColGrow[i] > 0 {
+			weight += g.ColGrow[i]
 		}
 	}
 	if spare := inner.W - used; spare > 0 && weight > 0 {
 		for i := range g.colW {
-			if i < len(g.Grow) && g.Grow[i] > 0 {
-				g.colW[i] += spare * g.Grow[i] / weight
+			if i < len(g.ColGrow) && g.ColGrow[i] > 0 {
+				g.colW[i] += spare * g.ColGrow[i] / weight
 			}
 		}
 	}

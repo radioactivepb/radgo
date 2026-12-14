@@ -147,7 +147,7 @@ func TestColumnRTLAlign(t *testing.T) {
 func TestGridRTLGolden(t *testing.T) {
 	l1, f1, l2, f2 := box(40, 10), box(30, 10), box(60, 10), box(20, 10)
 	g := NewGrid(2, l1, f1, l2, f2)
-	g.ColGap, g.RowGap, g.Grow = 10, 4, []float64{0, 1}
+	g.ColGap, g.RowGap, g.ColGrow = 10, 4, []float64{0, 1}
 	names := map[Widget]string{l1: "l1", f1: "f1", l2: "l2", f2: "f2"}
 	r, _ := newTestRoot(t, 200, 100, g)
 	checkRects(t, "ltr", map[Widget]gfx.Rect{

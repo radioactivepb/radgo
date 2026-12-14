@@ -598,10 +598,13 @@ func (m *menu) barStep(d int) {
 		return
 	}
 	b, ok := top.layer.Owner.(*MenuBar)
+	if !ok {
+		return
+	}
 	// Step over the titles laid out at the last Measure: a menu added
 	// since then has no place in the bar yet.
 	n := min(len(b.menus), len(b.x)-1)
-	if !ok || b.open < 0 || n < 2 {
+	if b.open < 0 || n < 2 {
 		return
 	}
 	b.openMenu((b.open + d + n) % n)

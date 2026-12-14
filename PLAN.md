@@ -106,6 +106,16 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
   are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
 
+## v2.0.0 (milestone v2.0.0)
+
+- PR #221 (RadTerm radterm#32, #52), new package encoding/terminfo, Experimental: `Parse` reads compiled entries in
+  both ncurses formats (classic 16-bit and the 32-bit format ncurses 6.1+ writes, which is what a current
+  /usr/share/terminfo/x/xterm-256color is) with the extended section; `Entry.Nums` is `[]int32`; extended booleans,
+  numbers and strings are maps of the capabilities that are set. `Install(dir, name, compiled)` validates the name and
+  the entry and writes inside dir only (os.Root, random O_EXCL temporary file, rename). Checked against ncurses 6.4
+  infocmp (TestInfocmp, gated on TERMINFO_INFOCMP_DIR): 41 installed entries plus the testdata entries. Branch
+  v2-221-terminfo.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

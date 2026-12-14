@@ -1,0 +1,12 @@
+# A small entry written for these tests (no ncurses data): standard and
+# extended capabilities of every kind, a number past 16 bits so tic
+# writes the 32-bit format, and cancelled extended capabilities.
+# Regenerate with ncurses 6.4:
+#   tic -x -o /tmp/ti radlib-test.ti && cp /tmp/ti/r/radlib-test radlib-test.compiled
+radlib-test|rt-alias|radlib test entry,
+	am, bce, xenl,
+	cols#80, it#8, lines#24, colors#0x1000000, pairs#0x10000,
+	bel=^G, clear=\E[H\E[2J, cr=\r,
+	Tc, Su@, AX,
+	U8#1, Xn#70000, Zz@,
+	Ss=\E[%p1%d q, Se=\E[2 q, Empty=, Gone@,

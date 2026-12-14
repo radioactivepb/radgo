@@ -92,7 +92,7 @@ func (d *DatePicker) picked(day time.Time) {
 // placeholder.
 func (d *DatePicker) Text() string {
 	sel := d.cal.Selected()
-	tag := resolveLocale(d.cal.Locale, d.Root()).String()
+	tag := resolveLocale(d.cal.Locale, d.Root(), "LC_TIME").String()
 	style := d.DateStyle
 	if style == "" {
 		style = "medium"

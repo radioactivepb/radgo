@@ -58,11 +58,18 @@
 // everything. Plain FTP has the same weakness. Check the length with
 // [Conn.Size] when it matters.
 //
-// In active mode, the data connection is accepted only from the control
-// connection's server. A server that cannot connect usually answers 425
+// In active mode, the client accepts exactly one data connection, and only
+// from the control connection's server. A connection from any other
+// address fails the transfer and closes the Conn, so active mode is for
+// trusted networks (EPRT and PORT travel in clear text without TLS). A server that cannot connect usually answers 425
 // on the control connection; that reply ends the wait for the data
 // connection. [Conn.Close] may be called from another goroutine to stop
-// a call that waits on a silent server.
+// a call that waits on a silent server. A [Conn.Retrieve] reader's Close
+// may also be called from another goroutine to abort a blocked Read.
+//
+// A server reply the client did not ask for, such as a 1xx reply to a
+// command that has no data transfer, makes the Conn unusable (its next
+// call returns the error) rather than read later replies out of step.
 //
 // # Status
 //

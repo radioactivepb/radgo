@@ -511,7 +511,7 @@ func (c *Conn) readLine(max int) (string, error) {
 	for {
 		frag, err := c.br.ReadSlice('\n')
 		b = append(b, frag...)
-		if max >= 0 && len(b) > max+2 {
+		if max >= 0 && len(b)-2 > max {
 			return "", fmt.Errorf("%w: reply line over %d bytes", ErrTooLarge, max)
 		}
 		if err == bufio.ErrBufferFull {
@@ -611,6 +611,12 @@ func (c *Conn) expect(line string, codes ...int) (Reply, error) {
 	}
 	if !ok {
 		verb, _, _ := strings.Cut(line, " ")
+		if r.Code/100 == 1 {
+			// A preliminary reply is followed by a final one this command
+			// does not read: later replies would pair with the wrong
+			// commands. Fail the connection (RFC 959 section 4.2).
+			c.fail(fmt.Errorf("ftp: %s: unexpected preliminary reply %d", strings.ToUpper(verb), r.Code))
+		}
 		return r, &ReplyError{Command: strings.ToUpper(verb), Code: r.Code, Text: r.Text}
 	}
 	return r, nil

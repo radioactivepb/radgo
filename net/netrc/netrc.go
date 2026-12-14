@@ -45,6 +45,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -121,7 +122,7 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 	defer f.Close()
 	var r io.Reader = f
 	if max > 0 {
-		r = io.LimitReader(f, max+1)
+		r = io.LimitReader(f, min(max, math.MaxInt64-1)+1)
 	}
 	data, err := io.ReadAll(r)
 	if err != nil {

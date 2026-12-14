@@ -101,7 +101,7 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 	if !neg {
 		t = strings.TrimPrefix(t, "+")
 	}
-	// Split at the decimal separator (the last one; more than one fails).
+	// Split at the decimal separator (the first; a second one fails).
 	ip, fp := t, ""
 	if sf.decimal != "" {
 		if i := strings.Index(t, sf.decimal); i >= 0 {

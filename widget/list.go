@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"
 	"git.radon.win/radon/radui-go/v2/window"
@@ -72,9 +73,10 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook func(i int) bool         // reports whether it handled it
-	moveHook     func(rows []int, to int) // the wrapper reorders its data
-	movedHook    func(rows []int, to int) // runs after the selection follows the move
+	activateHook func(i int) bool          // reports whether it handled it
+	moveHook     func(rows []int, to int)  // the wrapper reorders its data
+	movedHook    func(rows []int, to int)  // runs after the selection follows the move
+	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
 
 	selected  map[int]bool
 	cursor    int

@@ -60,10 +60,19 @@ func fromFloat(f float64) decimal {
 
 var errDecimal = errors.New("number: invalid decimal string")
 
+// errTiny is returned by parseDecimal for a nonzero value below 1e-100000.
+var errTiny = errors.New("number: decimal string too close to zero")
+
+// maxExp bounds a parsed exponent's size; larger ones saturate to it, which
+// is far past both float64's range and the 1e-100000 limit.
+const maxExp = 1e9
+
 // parseDecimal parses a decimal string as ECMA-402 accepts for exact
 // formatting: optional sign, digits with optional fraction, optional
 // exponent; also "Infinity" and "NaN". Leading/trailing white space is
-// trimmed. Nonzero values below 1e-100000 are rejected.
+// trimmed. A zero mantissa gives zero whatever the exponent. Values far
+// beyond the float64 range are infinite; nonzero values below 1e-100000
+// give errTiny, with x's sign set.
 func parseDecimal(s string) (decimal, error) {
 	var x decimal
 	s = strings.TrimSpace(s)
@@ -84,8 +93,8 @@ func parseDecimal(s string) (decimal, error) {
 	mant, e, hasE := strings.Cut(strings.ToLower(s), "e")
 	exp := 0
 	if hasE {
-		v, err := strconv.Atoi(e)
-		if err != nil || v > 1e8 || v < -1e8 {
+		v, ok := parseExp(e)
+		if !ok {
 			return x, errDecimal
 		}
 		exp = v
@@ -105,12 +114,47 @@ func parseDecimal(s string) (decimal, error) {
 	x.d = []byte(ip + fp)
 	x.exp = len(ip) + exp
 	x.trim()
-	if x.exp < -100000 {
+	switch {
+	case len(x.d) == 0:
+		// Zero, whatever the exponent.
+	case x.exp > 400:
+		// Far beyond float64's range (about 1.8e308).
+		return decimal{inf: true, neg: x.neg}, nil
+	case x.exp < -100000:
 		// Below 1e-100000 the output (which may show every digit)
 		// would be unreasonably long.
-		return x, errDecimal
+		return decimal{neg: x.neg}, errTiny
 	}
 	return x, nil
+}
+
+// parseExp parses an exponent: an optional sign and decimal digits. Values
+// beyond ±maxExp saturate.
+func parseExp(s string) (int, bool) {
+	neg := false
+	switch {
+	case strings.HasPrefix(s, "-"):
+		neg = true
+		s = s[1:]
+	case strings.HasPrefix(s, "+"):
+		s = s[1:]
+	}
+	if s == "" {
+		return 0, false
+	}
+	v := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if v < maxExp {
+			v = min(v*10+int(c-'0'), maxExp)
+		}
+	}
+	if neg {
+		v = -v
+	}
+	return v, true
 }
 
 // fromBig converts a big.Int.

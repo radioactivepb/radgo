@@ -8,6 +8,11 @@ const (
 	vfYPlacement = 0x0002
 	vfXAdvance   = 0x0004
 	vfYAdvance   = 0x0008
+	vfXPlaDevice = 0x0010
+	vfYPlaDevice = 0x0020
+	vfXAdvDevice = 0x0040
+	vfYAdvDevice = 0x0080
+	vfDevices    = 0x00F0
 )
 
 func valueLen(f uint16) int {
@@ -26,9 +31,10 @@ func satAdd(a, b int32) int32 {
 
 func satSub(a, b int32) int32 { return satAdd(a, -b) }
 
-// applyValue adds a ValueRecord; it reports whether any value was
-// non-zero. Device tables are ignored: positions are in font units with
-// no hinting or variations.
+// applyValue adds a ValueRecord whose offsets are from v; it reports
+// whether any value was non-zero. Positions are in font units with no
+// hinting, so device tables apply only at an instance of a variable font,
+// where VariationIndex tables add their GDEF deltas, as in HarfBuzz.
 func (c *applyCtx) applyValue(f uint16, v data, off int, p *glyphPos) bool {
 	ret := false
 	horizontal := c.dir.IsHorizontal()
@@ -58,15 +64,65 @@ func (c *applyCtx) applyValue(f uint16, v data, off int, p *glyphPos) bool {
 			p.yAdv = satSub(p.yAdv, y)
 		}
 	}
+	if f&vfDevices == 0 || !c.font.varied {
+		return ret
+	}
+	dev := func() int32 {
+		o := v.u16(off)
+		off += 2
+		if o != 0 {
+			ret = true
+		}
+		return roundf(float64(c.font.deviceDelta(v.off16(off - 2))))
+	}
+	if f&vfXPlaDevice != 0 {
+		p.xOff = satAdd(p.xOff, dev())
+	}
+	if f&vfYPlaDevice != 0 {
+		p.yOff = satAdd(p.yOff, dev())
+	}
+	if f&vfXAdvDevice != 0 {
+		x := dev()
+		if horizontal {
+			p.xAdv = satAdd(p.xAdv, x)
+		}
+	}
+	if f&vfYAdvDevice != 0 {
+		y := dev()
+		if !horizontal {
+			p.yAdv = satSub(p.yAdv, y)
+		}
+	}
 	return ret
 }
 
-func anchorXY(a data) (float64, float64) {
-	return float64(a.i16(2)), float64(a.i16(4))
+// deviceDelta returns the delta of a Device or VariationIndex table at
+// the font's instance, unrounded. Hinting device tables (formats 1 to 3)
+// apply only at a pixel size, which shaping in font units never has.
+func (f *Font) deviceDelta(d data) float32 {
+	if !f.varied || len(d) < 6 || d.u16(4) != 0x8000 {
+		return 0
+	}
+	return f.varDelta(d.u32(0))
 }
 
+// anchor returns an Anchor table's point, with the deltas of a format 3
+// anchor's VariationIndex tables at the font's instance. Format 2's
+// contour point applies only at a pixel size, as for device tables.
+// The arithmetic is float32, as HarfBuzz's, so that rounding agrees.
+func (c *applyCtx) anchor(a data) (float32, float32) {
+	x, y := float32(a.i16(2)), float32(a.i16(4))
+	if a.u16(0) == 3 && c.font.varied {
+		x += c.font.deviceDelta(a.off16(6))
+		y += c.font.deviceDelta(a.off16(8))
+	}
+	return x, y
+}
+
+// roundf rounds as HarfBuzz's roundf does, half toward +infinity
+// (hb-algs.hh defines it as floor(x + 0.5)), and saturates.
 func roundf(x float64) int32 {
-	r := math.Round(x)
+	r := math.Floor(x + 0.5)
 	return int32(max(math.MinInt32, min(math.MaxInt32, r)))
 }
 
@@ -238,34 +294,34 @@ func (c *applyCtx) applyCursive(st data) bool {
 		return false
 	}
 	i, j := s.idx, b.idx
-	exitX, exitY := anchorXY(exit)
-	entryX, entryY := anchorXY(entry)
+	exitX, exitY := c.anchor(exit)
+	entryX, entryY := c.anchor(entry)
 	pos := b.pos
 	switch c.dir {
 	case LTR:
-		pos[i].xAdv = satAdd(roundf(exitX), pos[i].xOff)
-		d := satAdd(roundf(entryX), pos[j].xOff)
+		pos[i].xAdv = satAdd(roundf(float64(exitX)), pos[i].xOff)
+		d := satAdd(roundf(float64(entryX)), pos[j].xOff)
 		pos[j].xAdv = satSub(pos[j].xAdv, d)
 		pos[j].xOff = satSub(pos[j].xOff, d)
 	case RTL:
-		d := satAdd(roundf(exitX), pos[i].xOff)
+		d := satAdd(roundf(float64(exitX)), pos[i].xOff)
 		pos[i].xAdv = satSub(pos[i].xAdv, d)
 		pos[i].xOff = satSub(pos[i].xOff, d)
-		pos[j].xAdv = satAdd(roundf(entryX), pos[j].xOff)
+		pos[j].xAdv = satAdd(roundf(float64(entryX)), pos[j].xOff)
 	case TTB:
-		pos[i].yAdv = satAdd(roundf(exitY), pos[i].yOff)
-		d := satAdd(roundf(entryY), pos[j].yOff)
+		pos[i].yAdv = satAdd(roundf(float64(exitY)), pos[i].yOff)
+		d := satAdd(roundf(float64(entryY)), pos[j].yOff)
 		pos[j].yAdv = satSub(pos[j].yAdv, d)
 		pos[j].yOff = satSub(pos[j].yOff, d)
 	case BTT:
-		d := satAdd(roundf(exitY), pos[i].yOff)
+		d := satAdd(roundf(float64(exitY)), pos[i].yOff)
 		pos[i].yAdv = satSub(pos[i].yAdv, d)
 		pos[i].yOff = satSub(pos[i].yOff, d)
-		pos[j].yAdv = roundf(entryY)
+		pos[j].yAdv = roundf(float64(entryY))
 	}
 	child, parent := i, j
-	xOff := roundf(entryX - exitX)
-	yOff := roundf(entryY - exitY)
+	xOff := roundf(float64(entryX - exitX))
+	yOff := roundf(float64(entryY - exitY))
 	if c.lookupProps&lookupRightToLeft == 0 {
 		child, parent = parent, child
 		xOff, yOff = -xOff, -yOff
@@ -342,16 +398,16 @@ func (c *applyCtx) markAttach(markArray data, markIndex int, matrix data, row, c
 		return false
 	}
 	baseAnchor := matrix.off16(o)
-	mx, my := anchorXY(markAnchor)
-	bx, by := anchorXY(baseAnchor)
+	mx, my := c.anchor(markAnchor)
+	bx, by := c.anchor(baseAnchor)
 	baseOffset := b.resolveCrossOffset(glyphPos)
 	p := &b.pos[b.idx]
 	d := glyphPos - b.idx
 	if d >= math.MinInt16 && d <= math.MaxInt16 {
 		p.chain = int16(d)
 		p.attachType = attachTypeMark
-		p.xOff = roundf(bx - mx)
-		p.yOff = roundf(by - my)
+		p.xOff = roundf(float64(bx - mx))
+		p.yOff = roundf(float64(by - my))
 		if b.dir.IsHorizontal() {
 			p.yOff = satAdd(p.yOff, baseOffset)
 		} else {

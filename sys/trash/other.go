@@ -2,4 +2,6 @@
 
 package trash
 
-func move(abs string) error { return ErrUnsupported }
+import "context"
+
+func move(_ context.Context, abs string) error { return ErrUnsupported }

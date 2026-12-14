@@ -3,6 +3,7 @@
 package trash
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -78,7 +79,7 @@ func TestMoveFileToHomeTrash(t *testing.T) {
 	src := filepath.Join(work, "a b%ü.txt")
 	write(t, src, "hello")
 	before := time.Now().Truncate(time.Second)
-	if err := Move(src); err != nil {
+	if err := Move(context.Background(), src); err != nil {
 		t.Fatal(err)
 	}
 	after := time.Now()
@@ -116,7 +117,7 @@ func TestMoveDefaultDataHome(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "") // falls back to $HOME/.local/share
 	src := filepath.Join(work, "f")
 	write(t, src, "x")
-	if err := Move(src); err != nil {
+	if err := Move(context.Background(), src); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(os.Getenv("HOME"), ".local/share/Trash/files/f")); got != "x" {
@@ -128,7 +129,7 @@ func TestMoveRelativePath(t *testing.T) {
 	work, tr := env(t)
 	write(t, filepath.Join(work, "rel"), "r")
 	t.Chdir(work)
-	if err := Move("rel"); err != nil {
+	if err := Move(context.Background(), "rel"); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := infoPath(t, filepath.Join(tr, "info", "rel.trashinfo")); p != escapePath(filepath.Join(work, "rel")) {
@@ -140,14 +141,14 @@ func TestMoveCollisions(t *testing.T) {
 	work, tr := env(t)
 	for i := 0; i < 2; i++ {
 		write(t, filepath.Join(work, "x"), strconv.Itoa(i))
-		if err := Move(filepath.Join(work, "x")); err != nil {
+		if err := Move(context.Background(), filepath.Join(work, "x")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// An entry in files/ with no .trashinfo keeps its name.
 	write(t, filepath.Join(tr, "files", "x.3"), "orphan")
 	write(t, filepath.Join(work, "x"), "2")
-	if err := Move(filepath.Join(work, "x")); err != nil {
+	if err := Move(context.Background(), filepath.Join(work, "x")); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"x": "0", "x.2": "1", "x.3": "orphan", "x.4": "2"} {
@@ -169,7 +170,7 @@ func TestMoveFolderAndLinks(t *testing.T) {
 	link(t, target, filepath.Join(work, "link"))
 	link(t, filepath.Join(work, "nowhere"), filepath.Join(work, "dangling"))
 	for _, n := range []string{"dir", "link", "dangling"} {
-		if err := Move(filepath.Join(work, n)); err != nil {
+		if err := Move(context.Background(), filepath.Join(work, n)); err != nil {
 			t.Fatalf("%s: %v", n, err)
 		}
 		gone(t, filepath.Join(work, n))
@@ -192,7 +193,7 @@ func TestMoveThroughLinkedFolder(t *testing.T) {
 	work, tr := env(t)
 	write(t, filepath.Join(work, "real", "f"), "x")
 	link(t, filepath.Join(work, "real"), filepath.Join(work, "via"))
-	if err := Move(filepath.Join(work, "via", "f")); err != nil {
+	if err := Move(context.Background(), filepath.Join(work, "via", "f")); err != nil {
 		t.Fatal(err)
 	}
 	gone(t, filepath.Join(work, "real", "f"))
@@ -203,29 +204,29 @@ func TestMoveThroughLinkedFolder(t *testing.T) {
 
 func TestMoveErrors(t *testing.T) {
 	work, tr := env(t)
-	if err := Move(filepath.Join(work, "missing")); !errors.Is(err, fs.ErrNotExist) {
+	if err := Move(context.Background(), filepath.Join(work, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing: %v", err)
 	}
-	if err := Move(""); err == nil {
+	if err := Move(context.Background(), ""); err == nil {
 		t.Error("empty path: no error")
 	}
-	if err := Move(filepath.Join(work, "a\x00b")); err == nil {
+	if err := Move(context.Background(), filepath.Join(work, "a\x00b")); err == nil {
 		t.Error("NUL: no error")
 	}
 	write(t, filepath.Join(work, "f"), "x")
-	if err := Move(filepath.Join(work, "f")); err != nil {
+	if err := Move(context.Background(), filepath.Join(work, "f")); err != nil {
 		t.Fatal(err)
 	}
 	// Items in the trash, the trash itself and folders holding it stay.
 	for _, p := range []string{filepath.Join(tr, "files", "f"), tr, filepath.Dir(tr)} {
-		if err := Move(p); err == nil || !strings.HasPrefix(err.Error(), "trash: ") {
-			t.Errorf("Move(%s) = %v, want a trash: error", p, err)
+		if err := Move(context.Background(), p); err == nil || !strings.HasPrefix(err.Error(), "trash: ") {
+			t.Errorf("Move(context.Background(), %s) = %v, want a trash: error", p, err)
 		}
 		if _, err := os.Lstat(p); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
-	if err := Move("/"); err == nil {
+	if err := Move(context.Background(), "/"); err == nil {
 		t.Error("root: no error")
 	}
 }
@@ -344,7 +345,7 @@ func TestLongName(t *testing.T) {
 	name := strings.Repeat("é", 127) // 254 bytes: fits a file name, not name.trashinfo
 	for i := 0; i < 2; i++ {
 		write(t, filepath.Join(work, name), strconv.Itoa(i))
-		if err := Move(filepath.Join(work, name)); err != nil {
+		if err := Move(context.Background(), filepath.Join(work, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -423,5 +424,21 @@ func TestTopTrashForeignAdmin(t *testing.T) {
 	got, err := topTrash(top, 0)
 	if err != nil || got != filepath.Join(top, ".Trash-0") {
 		t.Fatalf("got %q, %v; want .Trash-0", got, err)
+	}
+}
+
+func TestMoveCancelled(t *testing.T) {
+	work := t.TempDir()
+	f := filepath.Join(work, "f")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Move(ctx, f); !errors.Is(err, context.Canceled) {
+		t.Errorf("Move(cancelled ctx) = %v, want context.Canceled", err)
+	}
+	if _, err := os.Lstat(f); err != nil {
+		t.Errorf("item moved despite cancelled ctx: %v", err)
 	}
 }

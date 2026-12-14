@@ -131,8 +131,8 @@ func TestPortalTrashFileAndFolder(t *testing.T) {
 	// Through Move, as a Snap app would run it.
 	t.Setenv("SNAP", "/snap/test/1")
 	for _, item := range []string{file, dir} {
-		if err := Move(item); err != nil {
-			t.Fatalf("Move(%s) = %v", item, err)
+		if err := Move(context.Background(), item); err != nil {
+			t.Fatalf("Move(context.Background(), %s) = %v", item, err)
 		}
 		if _, err := os.Lstat(item); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s still there: %v", item, err)
@@ -162,7 +162,7 @@ func TestPortalRefused(t *testing.T) {
 	os.WriteFile(file, []byte("x"), 0o644)
 	os.Mkdir(dir, 0o755)
 	for _, item := range []string{file, dir} {
-		if err := movePortal(item); !errors.Is(err, ErrNoTrash) {
+		if err := movePortal(context.Background(), item); !errors.Is(err, ErrNoTrash) {
 			t.Errorf("movePortal(%s) = %v, want ErrNoTrash", item, err)
 		}
 		if _, err := os.Lstat(item); err != nil {
@@ -183,7 +183,7 @@ func TestPortalReadWrite(t *testing.T) {
 	startPortal(t, moveTo(t, bin, isRDWR))
 	file := filepath.Join(work, "f")
 	os.WriteFile(file, []byte("keep"), 0o644)
-	if err := movePortal(file); err != nil {
+	if err := movePortal(context.Background(), file); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(bin, "f")); err != nil || string(b) != "keep" {
@@ -199,8 +199,8 @@ func TestPortalLink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := movePortal(link); !errors.Is(err, ErrNoTrash) {
-		t.Errorf("movePortal(link) = %v, want ErrNoTrash", err)
+	if err := movePortal(context.Background(), link); !errors.Is(err, ErrNoTrash) {
+		t.Errorf("movePortal(context.Background(), link) = %v, want ErrNoTrash", err)
 	}
 	if _, err := os.Lstat(link); err != nil {
 		t.Error("link gone:", err)
@@ -218,18 +218,18 @@ func TestPortalMissing(t *testing.T) {
 	file := filepath.Join(work, "f")
 	os.WriteFile(file, []byte("x"), 0o644)
 	// No session bus at all (TestMain points it at nothing).
-	if err := movePortal(file); !errors.Is(err, ErrNoTrash) {
+	if err := movePortal(context.Background(), file); !errors.Is(err, ErrNoTrash) {
 		t.Errorf("no bus: %v, want ErrNoTrash", err)
 	}
 	// A bus without the portal.
 	startPortal(t, nil)
-	if err := movePortal(file); !errors.Is(err, ErrNoTrash) {
+	if err := movePortal(context.Background(), file); !errors.Is(err, ErrNoTrash) {
 		t.Errorf("no portal: %v, want ErrNoTrash", err)
 	}
 	if _, err := os.Lstat(file); err != nil {
 		t.Error("file gone:", err)
 	}
-	if err := movePortal(filepath.Join(work, "missing")); !errors.Is(err, os.ErrNotExist) {
+	if err := movePortal(context.Background(), filepath.Join(work, "missing")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing: %v", err)
 	}
 }

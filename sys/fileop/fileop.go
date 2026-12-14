@@ -46,8 +46,9 @@
 //     link) first moves the old item into a hidden folder next to it;
 //     it is removed once the new item is complete and put back if the
 //     operation fails or is cancelled.
-//   - Merging never writes through a link inside the destination: such
-//     a link is replaced like any other item of another type.
+//   - Merging never writes through a link inside the destination: a
+//     folder or file meeting such a link is written next to it as with
+//     KeepBoth, and a link meeting it replaces it (see Replace).
 //   - A destination that is the source itself (through a linked folder
 //     or a hard link) is treated as the source's own folder.
 //     ErrIntoItself is checked on paths and then by file identity over
@@ -69,8 +70,9 @@
 //
 // Temporary names: files are written as ".fileop-N" and items being
 // replaced are kept in a ".fileop-old-N" folder, both next to the
-// destination. Only a killed process or a power cut leaves them behind;
-// a ".fileop-old-N/old" then holds the user's old item.
+// destination. Only a killed process, a power cut, or a restore that
+// fails after a panic in a callback leaves them behind; a
+// ".fileop-old-N/old" then holds the user's old item.
 //
 // Known limits: the standard library has no rename that refuses to
 // replace, so a destination created by another process between the
@@ -109,11 +111,19 @@ type Resolution int
 // Resolutions, as returned by Options.OnConflict.
 const (
 	// Replace overwrites an existing file, or merges into an existing
-	// folder (files inside it with the same names are overwritten
-	// without asking again, as are items of another type inside it). A
-	// file replacing a folder, or a folder replacing a file, takes the
-	// place of what was there, which is kept until the new item is
-	// complete (see the package doc).
+	// folder. A file replacing a folder, or a folder replacing a file,
+	// takes the place of what was there, which is kept until the new item
+	// is complete (see the package doc).
+	//
+	// Replace removes only what the caller was asked about. Inside a
+	// merged folder, items of the same kind (file over file, link over
+	// link) are overwritten without asking again, but an item of another
+	// kind (a file, folder or link against one of the other two) is
+	// written next to it as with KeepBoth. The same holds for a
+	// remembered answer (applyAll true): a later conflict between items
+	// of different kinds is resolved as KeepBoth without asking, so a
+	// "Replace all" given for files never removes a folder, nor the other
+	// way round.
 	Replace Resolution = iota
 	// KeepBoth writes the new item as "name (2).ext" (see UniqueName).
 	KeepBoth
@@ -168,8 +178,10 @@ var ErrIntoItself = errors.New("fileop: cannot copy or move a folder into itself
 var ErrNotMovable = errors.New("fileop: cannot move a special file to another file system")
 
 // ErrLinkToReplaced is returned by Move when Replace would put a
-// symbolic link in place of the very item it points at, which would leave
-// a link to itself and lose the item. Nothing is changed for that source.
+// symbolic link in place of an item its chain of links leads to (the
+// item itself, or a link on the way), which would leave a link to itself
+// and lose the item or the old link's target. Nothing is changed for
+// that source.
 var ErrLinkToReplaced = errors.New("fileop: cannot replace an item with a link to it")
 
 // ErrSourceChanged is returned by Move when a source that had to be
@@ -283,7 +295,7 @@ func run(ctx context.Context, move bool, srcs []string, destDir string, opt *Opt
 		if err != nil {
 			return err
 		}
-		if err := intoItself(a, dest, realDest, move); err != nil {
+		if err := intoItself(a, dest, realDest); err != nil {
 			return err
 		}
 		abs = append(abs, a)
@@ -322,25 +334,15 @@ func run(ctx context.Context, move bool, srcs []string, destDir string, opt *Opt
 // symbolic links (bind mounts, macOS firmlinks, case variants of a path
 // on a case-insensitive volume, Windows subst drives).
 //
-// A source that is a symbolic link is not a folder to Copy or Move:
-// Copy skips a link to a folder and Move moves the link itself, so only
-// Copy checks where such a link points, and a dangling link is fine.
-func intoItself(a, dest, realDest string, move bool) error {
+// A source that is a symbolic link is never a folder to Copy or Move:
+// Copy skips a link to a folder and Move moves the link itself, so a link
+// source is never refused.
+func intoItself(a, dest, realDest string) error {
 	li, err := os.Lstat(a)
 	if err != nil {
 		return err
 	}
 	if li.Mode()&fs.ModeSymlink != 0 {
-		if move {
-			return nil
-		}
-		realSrc, err := filepath.EvalSymlinks(a)
-		if err != nil {
-			return nil // dangling: Copy skips it
-		}
-		if realDest == realSrc || within(realDest, realSrc) {
-			return fmt.Errorf("fileop: %s: %w", a, ErrIntoItself)
-		}
 		return nil
 	}
 	// Compare resolved paths too, so a link to a folder inside the source
@@ -417,9 +419,14 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 			return fmt.Errorf("fileop: %s: %w", src, ErrIntoItself) // a bind mount or similar
 		}
 		// Below a merged folder Replace applies without asking.
-		res := Replace
+		res, remembered := Replace, false
 		if top {
-			res = o.resolve(dst, srcDir)
+			res, remembered = o.resolve(dst, srcDir)
+		}
+		if res == Replace && (!top || remembered) && kind(info.Mode()) != kind(d.Mode()) {
+			// Never remove an item of another kind the user was not
+			// asked about (see Replace).
+			res = KeepBoth
 		}
 		switch res {
 		case Cancel:
@@ -437,12 +444,11 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 				// one step, so the old file stays until the new one is
 				// complete.
 			default:
-				if isLink && o.move {
-					// Moving a link over the item it points at would
-					// leave a link to itself and lose the item.
-					if st, err := os.Stat(src); err == nil && os.SameFile(st, d) {
-						return fmt.Errorf("fileop: %s: %w", src, ErrLinkToReplaced)
-					}
+				if isLink && o.move && linkLeadsTo(src, d) {
+					// Moving a link over an item its chain leads to
+					// would leave a link to itself and lose that item
+					// (or the old link's target).
+					return fmt.Errorf("fileop: %s: %w", src, ErrLinkToReplaced)
 				}
 				// Anything else (a type change, or a link that must not be
 				// written through) is set aside, removed once the new item
@@ -458,6 +464,50 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 		o.report()
 	}
 	return err
+}
+
+// kind sorts a file mode into the kinds Replace distinguishes: folder,
+// regular file, symbolic link, and anything else.
+func kind(m fs.FileMode) int {
+	switch {
+	case realDir(m):
+		return 0
+	case m.IsRegular():
+		return 1
+	case m&fs.ModeSymlink != 0:
+		return 2
+	}
+	return 3
+}
+
+// maxLinkHops bounds linkLeadsTo; it matches Linux's MAXSYMLINKS.
+const maxLinkHops = 40
+
+// linkLeadsTo reports whether following the symbolic link src, one hop at
+// a time, reaches the item d (compared by identity, links included).
+func linkLeadsTo(src string, d fs.FileInfo) bool {
+	p := src
+	for range maxLinkHops {
+		t, err := os.Readlink(p)
+		if err != nil {
+			return false
+		}
+		if !filepath.IsAbs(t) {
+			t = filepath.Join(filepath.Dir(p), t)
+		}
+		li, err := os.Lstat(t)
+		if err != nil {
+			return false
+		}
+		if os.SameFile(li, d) {
+			return true
+		}
+		if li.Mode()&fs.ModeSymlink == 0 {
+			return false
+		}
+		p = t
+	}
+	return false
 }
 
 // replaceAside sets the existing dst aside, puts src there and then
@@ -661,12 +711,14 @@ func checkMovable(src string) error {
 	})
 }
 
-func (o *op) resolve(dst string, isDir bool) Resolution {
+// resolve asks OnConflict, or reuses a remembered answer; remembered
+// reports the latter.
+func (o *op) resolve(dst string, isDir bool) (r Resolution, remembered bool) {
 	if r, ok := o.all[isDir]; ok {
-		return r
+		return r, true
 	}
 	if o.opt.OnConflict == nil {
-		return KeepBoth
+		return KeepBoth, false
 	}
 	r, all := o.opt.OnConflict(dst, isDir)
 	if r < Replace || r > Cancel {
@@ -675,7 +727,7 @@ func (o *op) resolve(dst string, isDir bool) Resolution {
 	if all && r != Cancel {
 		o.all[isDir] = r
 	}
-	return r
+	return r, false
 }
 
 func (o *op) skip(src string) error {

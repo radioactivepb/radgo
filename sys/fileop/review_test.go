@@ -70,10 +70,14 @@ func TestIntoItselfThroughLink(t *testing.T) {
 	if exists(filepath.Join(d, "a/sub/a")) {
 		t.Fatal("copied into itself")
 	}
-	// A link to the source given as the source is resolved as well.
+	// A link to the source given as the source is a link, which Copy
+	// skips (re-review nit 1): no error, nothing copied, no recursion.
 	symlinkOrSkip(t, filepath.Join(d, "a"), filepath.Join(d, "alink"))
-	if err := Copy(bg, []string{filepath.Join(d, "alink")}, filepath.Join(d, "a/sub"), nil); !errors.Is(err, ErrIntoItself) {
+	if err := Copy(bg, []string{filepath.Join(d, "alink")}, filepath.Join(d, "a/sub"), nil); err != nil {
 		t.Fatalf("linked source: err=%v", err)
+	}
+	if exists(filepath.Join(d, "a/sub/alink")) {
+		t.Fatal("linked source copied")
 	}
 }
 

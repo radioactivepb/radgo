@@ -124,6 +124,13 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   leaving it behind. Branch fix/fileop-bughunt.
 - sys/fileop bug hunt L3: Move drops a source inside an earlier source (or named twice) instead of failing after
   moving it. Branch fix/fileop-bughunt.
+- sys/fileop review S1 (fix/fileop-bughunt): a case-variant conflict with an item that existed before the call (the
+  user's "Photos" after the call made "Docs") is asked about again; only names this call wrote that differ by letter
+  case can count as its own. Branch fix/fileop-bughunt.
+- sys/fileop review S2: Move([link, link/x]) no longer returns nil with x left behind; only sources inside real
+  folders of an earlier source are dropped. Branch fix/fileop-bughunt.
+- sys/fileop review S3: a merge keeps only the written names (no FileInfo, no extra Lstat per item): ~70 B instead of
+  ~315 B per item over main. Branch fix/fileop-bughunt.
 - sys/fileop bug hunt L4: the counting and movability walks stop on cancel. Branch fix/fileop-bughunt.
 - sys/fileop bug hunt L5: doc says Copy and cross-device Move drop alternate data streams and the Mark of the Web /
   macOS quarantine. Branch fix/fileop-bughunt.

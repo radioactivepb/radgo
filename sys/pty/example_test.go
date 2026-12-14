@@ -1,27 +1,26 @@
-//go:build linux
-
 package pty_test
 
 import (
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
-	"strings"
 
-	"git.radon.win/radon/radlib-go/sys/pty"
+	"git.radon.win/radon/radlib-go/v2/sys/pty"
 )
 
-// Run a command on a pty and read what it writes to the terminal.
+// Run a command on a pty, copy what it writes to the terminal to
+// standard output, and follow a window resize.
 func Example() {
-	c := exec.Command("/bin/sh", "-c", "echo hello")
-	ptm, err := pty.Start(c, &pty.Winsize{Col: 80, Row: 24})
+	c := exec.Command("/bin/sh", "-c", "stty size")
+	ptm, err := pty.Start(c, &pty.Options{Size: pty.Winsize{Col: 80, Row: 24}})
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
 	defer ptm.Close()
-	out, _ := io.ReadAll(ptm) // ends with EIO when the child closes its side
+	// When the window changes size:
+	pty.SetSize(ptm, pty.Winsize{Col: 100, Row: 30})
+	io.Copy(os.Stdout, ptm) // ends with an error (EIO on Linux) when the program is done
 	c.Wait()
-	fmt.Println(strings.TrimSpace(string(out)))
-	// Output: hello
 }

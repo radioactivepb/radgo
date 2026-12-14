@@ -106,6 +106,16 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
   RasterizeMask's 16384 px limit the mask is exactly RasterizeMask's cut to clip; larger paths (COLRv1 backgrounds)
   are framed by clip, so memory follows clip. Additive. Branch takeover/177-gfx-clip-rasterizer.
 
+## v2.0.0 (milestone v2.0.0)
+
+- PR #220 (RadTerm radterm#32, #52), new package sys/pty, Experimental: `Open`, `Start(c, *Options)` (`Options.Size`,
+  `Options.NoCtty`; keeps the caller's other SysProcAttr fields; `ErrStdin` if c.Stdin is set with a controlling
+  terminal), `SetSize`/`Size` (Winsize by value), `ForegroundPgrp`. Linux tested; macOS backend added (ptmx ioctls
+  TIOCPTYGRANT/UNLK/GNAME, as creack/pty and libc do), builds, not run on a Mac. Every other system, Windows included,
+  returns `ErrUnsupported` (the PR built on Linux only, so importing it broke other builds). Windows ConPTY is not
+  done: os/exec cannot attach a pseudo console (PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE), so it needs its own process
+  start and handle type; open question for the lead. Branch v2-220-pty.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

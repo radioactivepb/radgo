@@ -1,37 +1,53 @@
-//go:build linux
-
-// Package pty opens Linux pseudo-terminals and starts programs on them.
-// It was handed over from RadTerm (internal/shell) as-is, apart from
-// exporting the functions RadTerm kept unexported, and uses only the
-// syscall package.
+// Package pty opens pseudo-terminals and starts programs on them, as a
+// terminal emulator does for its shell. It uses only the syscall
+// package: no cgo.
 //
 //	c := exec.Command("/bin/sh")
-//	ptm, err := pty.Start(c, &pty.Winsize{Col: 80, Row: 24})
+//	ptm, err := pty.Start(c, &pty.Options{Size: pty.Winsize{Col: 80, Row: 24}})
 //	if err != nil {
 //		return err
 //	}
 //	defer ptm.Close()
-//	// Read the program's output from ptm and write its input to ptm.
+//	// Read the program's output from ptm, write its input to ptm, and
+//	// call pty.SetSize when the window changes.
 //
-// It builds on Linux only: on other systems it has no Go files to
-// compile.
+// Open gives a bare pair; Start opens one and starts an exec.Cmd on it
+// as a session leader with the pty as its controlling terminal. The
+// controller side is an ordinary *os.File on the runtime's poller, so
+// Close unblocks a pending Read. Once every process has closed the
+// terminal side (the program and its children have exited), reads from
+// the controller fail: with an error matching syscall.EIO on Linux.
+//
+// Systems:
+//
+//   - Linux: /dev/ptmx and /dev/pts (TIOCGPTN, TIOCSPTLCK). Tested.
+//   - macOS: /dev/ptmx (TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME), as
+//     posix_openpt, grantpt, unlockpt and ptsname do. Builds; not yet run
+//     on a Mac.
+//   - Windows and every other system: every function returns
+//     ErrUnsupported. Windows pseudo consoles (ConPTY) are not
+//     supported: os/exec cannot attach one to a child, so they need
+//     their own way to start processes and a different API.
+//
+// The functions are safe for concurrent use.
 //
 // # Status
 //
-// Experimental: contributed from RadTerm, where it runs every shell. The
-// API has not been reviewed against API.md yet and may change.
+// Experimental: contributed from RadTerm (radterm #32, #52), where the
+// Linux code runs every shell. macOS has not run on a real Mac; Windows
+// ConPTY is missing.
 package pty
 
 import (
+	"errors"
 	"os"
 	"os/exec"
-	"strconv"
-	"syscall"
-	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
 
-// Winsize is struct winsize, the argument of TIOCGWINSZ and TIOCSWINSZ:
-// the size in character cells and, where known, in pixels.
+// Winsize is a terminal's size: struct winsize, the argument of
+// TIOCGWINSZ and TIOCSWINSZ.
 type Winsize struct {
 	Row    uint16 // rows, in cells
 	Col    uint16 // columns, in cells
@@ -39,111 +55,66 @@ type Winsize struct {
 	Ypixel uint16 // height, in pixels; 0 if unknown
 }
 
-// Open opens a new pty pair: the controller side (/dev/ptmx), unlocked,
-// and its /dev/pts peer, which is opened with O_NOCTTY.
-func Open() (ptm, tty *os.File, err error) {
-	ptm, err = os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() {
-		if err != nil {
-			ptm.Close()
-		}
-	}()
-	var n int32
-	if err = control(ptm, func(fd uintptr) error { return ioctl(fd, syscall.TIOCGPTN, unsafe.Pointer(&n)) }); err != nil {
-		return nil, nil, err
-	}
-	var unlock int32
-	if err = control(ptm, func(fd uintptr) error { return ioctl(fd, syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)) }); err != nil {
-		return nil, nil, err
-	}
-	tty, err = os.OpenFile("/dev/pts/"+strconv.Itoa(int(n)), os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	return ptm, tty, nil
+// Options are Start's settings. A nil *Options means all defaults.
+type Options struct {
+	// Size is the pty's size before the program starts. The zero value
+	// leaves the system's default, 0 by 0 on Linux and macOS, which many
+	// programs take as 80 by 24.
+	Size Winsize
+	// NoCtty leaves the pty free instead of making it the program's
+	// controlling terminal, for a program that hands the pty on to a
+	// process it starts elsewhere, such as flatpak-spawn --host. The
+	// program is still a session leader. False (the default) makes the
+	// pty its controlling terminal.
+	NoCtty bool
 }
 
-// Start opens a pty, sizes it (unless ws is nil), and starts c with the
-// pty as its standard input, output and error, in a new session with the
-// pty as its controlling terminal. It returns the controller side; the
-// child's side is closed once c has started.
-func Start(c *exec.Cmd, ws *Winsize) (*os.File, error) {
-	return StartWithAttrs(c, ws, &syscall.SysProcAttr{Setsid: true, Setctty: true})
+// Errors returned by this package. Errors from the system are returned
+// as they are (*os.PathError, *os.SyscallError or syscall.Errno).
+var (
+	// ErrUnsupported is returned by every function on systems other
+	// than Linux and macOS. It matches errors.ErrUnsupported.
+	ErrUnsupported = errs.Unsupported("pty: not supported on this system")
+	// ErrStdin is returned by Start when c.Stdin is set and the pty is
+	// to become the controlling terminal: the system takes the
+	// controlling terminal from standard input, so it must be the pty.
+	ErrStdin = errors.New("pty: Stdin must be nil to make the pty the controlling terminal")
+)
+
+// Open opens a new pty pair: ptm, the controller side, and tty, the
+// terminal side a program reads and writes as its terminal. tty is
+// opened with O_NOCTTY, so it does not become the caller's controlling
+// terminal. The caller closes both.
+func Open() (ptm, tty *os.File, err error) { return open() }
+
+// Start opens a pty, sizes it, and starts c with the pty as its standard
+// input, output and error (those c already sets are kept) in a new
+// session (Setsid), with the pty as its controlling terminal unless
+// opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which
+// it allocates if nil, and keeps its other fields. It returns the
+// controller side; its own copy of the terminal side is closed once c
+// has started. The caller waits for c with c.Wait and closes the
+// controller.
+//
+// Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and
+// ErrUnsupported on systems other than Linux and macOS.
+func Start(c *exec.Cmd, opt *Options) (*os.File, error) {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	return start(c, o)
 }
 
-// StartWithAttrs is Start with the caller's SysProcAttr. Standard input,
-// output and error that c already sets are kept. With Setctty, Ctty must
-// be 0: the child's standard input, which is the pty unless c set it.
-func StartWithAttrs(c *exec.Cmd, ws *Winsize, attrs *syscall.SysProcAttr) (*os.File, error) {
-	ptm, tty, err := Open()
-	if err != nil {
-		return nil, err
-	}
-	defer tty.Close()
-	if ws != nil {
-		if err := Setsize(ptm, ws); err != nil {
-			ptm.Close()
-			return nil, err
-		}
-	}
-	if c.Stdin == nil {
-		c.Stdin = tty
-	}
-	if c.Stdout == nil {
-		c.Stdout = tty
-	}
-	if c.Stderr == nil {
-		c.Stderr = tty
-	}
-	c.SysProcAttr = attrs
-	if err := c.Start(); err != nil {
-		ptm.Close()
-		return nil, err
-	}
-	return ptm, nil
-}
+// SetSize sets a pty's size (TIOCSWINSZ), which sends the foreground
+// process group SIGWINCH. f may be either side.
+func SetSize(f *os.File, ws Winsize) error { return setSize(f, ws) }
 
-// Setsize sets a pty's window size (TIOCSWINSZ), which sends the
-// foreground process group SIGWINCH. f may be either side.
-func Setsize(f *os.File, ws *Winsize) error {
-	return control(f, func(fd uintptr) error { return ioctl(fd, syscall.TIOCSWINSZ, unsafe.Pointer(ws)) })
-}
+// Size returns a pty's size (TIOCGWINSZ). f may be either side.
+func Size(f *os.File) (Winsize, error) { return size(f) }
 
-// Getsize returns a pty's window size (TIOCGWINSZ). f may be either side.
-func Getsize(f *os.File) (*Winsize, error) {
-	var ws Winsize
-	err := control(f, func(fd uintptr) error { return ioctl(fd, syscall.TIOCGWINSZ, unsafe.Pointer(&ws)) })
-	return &ws, err
-}
-
-// ForegroundPgrp returns the foreground process group of the terminal
-// (TIOCGPGRP), such as the job a shell is running.
-func ForegroundPgrp(f *os.File) (int, error) {
-	var pgrp int32
-	err := control(f, func(fd uintptr) error { return ioctl(fd, syscall.TIOCGPGRP, unsafe.Pointer(&pgrp)) })
-	return int(pgrp), err
-}
-
-func ioctl(fd uintptr, req uint, arg unsafe.Pointer) error {
-	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(req), uintptr(arg))
-	if e != 0 {
-		return e
-	}
-	return nil
-}
-
-// control runs fn on f's descriptor.
-func control(f *os.File, fn func(fd uintptr) error) error {
-	rc, err := f.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var ioErr error
-	if err := rc.Control(func(fd uintptr) { ioErr = fn(fd) }); err != nil {
-		return err
-	}
-	return ioErr
-}
+// ForegroundPgrp returns the process group in the foreground of the
+// terminal (TIOCGPGRP): the job a shell is running, or the shell itself
+// at its prompt. f may be either side; on the controller side it needs
+// the terminal to be some session's controlling terminal.
+func ForegroundPgrp(f *os.File) (int, error) { return foregroundPgrp(f) }

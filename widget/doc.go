@@ -97,9 +97,14 @@
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
 // right; text with no letters (numbers, an empty field) is laid out
-// right to left there. Pictures and icons move with the layout but are
-// never flipped. Not mirrored yet: List, Table and Tree rows, Slider,
-// Calendar, toasts and tooltips placed by hand.
+// right to left there. List rows, Table columns and Tree indents start
+// at the right (Left expands a Tree node), a Slider's Min is at the
+// right (pin a media position to DirLTR), and Calendar and DatePicker
+// follow the layout direction, not the locale. Pictures and icons move
+// with the layout but are never flipped, except the ones that point
+// along the reading direction: DirectionalIcon makes one (package
+// widget/icon's Back, Forward, Undo and Redo), and Painter.Direction
+// tells a PaintRow or an Icon which way the widget it paints runs.
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
 //

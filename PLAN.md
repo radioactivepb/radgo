@@ -16,6 +16,12 @@ renames (fix/v110-api-names) are merged (main 7668f99). Open on milestone v1.1.0
 needs Josh's Windows run) and #50 (real-desktop checks, needs Josh); seven app PRs wait on their authors. Draft notes: `release/v1.1.0-notes.md`. The tag
 needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
+## 2.0 (milestone v2.0.0, branch v2)
+
+Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the API decisions per package):
+
+- net/socks (PR #215, branch v2-215-socks, Experimental): SOCKS4/4a/5/5h client dialer from gurl, reworked to API.md: `NewDialer(proxy *url.URL, *Options)` (unknown schemes are an error, not SOCKS5), ctx bounds the setup, `ErrHandshake`, `ErrAuth`, `*ReplyError`. Tested against an in-process fake proxy only.
+
 ## v1.2.0 (milestone v1.2.0)
 
 - #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`

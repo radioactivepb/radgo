@@ -612,6 +612,9 @@ func (f *TextField) Access(c *AccessContext) {
 		x, y = f.textOrigin()
 	}
 	f.ed.access(c, a11y.RoleTextField, name, gfx.Point{X: x, Y: y}, ok)
+	if f.accDesc != "" {
+		c.Node.Description = f.accDesc
+	}
 	if s := f.spin; s != nil {
 		s.accessValue(c)
 		// The spin box's own label or form label names it, and its

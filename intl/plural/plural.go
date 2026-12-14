@@ -8,6 +8,14 @@
 // with cardinal rules and no ordinal ones ("haw") gets root's ordinals,
 // which select Other for every number, as in Intl.PluralRules.
 //
+// # Quick start
+//
+//	r := plural.Cardinal("pl")
+//	for _, n := range []string{"1", "2", "5"} {
+//		fmt.Println(n, r.SelectString(n))
+//	}
+//	// 1 one, 2 few, 5 many
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

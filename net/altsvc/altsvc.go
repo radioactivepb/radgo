@@ -2,6 +2,14 @@
 // alternative services a client has learned, such as an HTTP/3 endpoint
 // for an origin first reached over HTTP/1.1 or HTTP/2.
 //
+// # Quick start
+//
+//	var c altsvc.Cache
+//	c.Store("https://example.com:443", `h3=":443"; ma=86400`, time.Now())
+//	for _, e := range c.Lookup("https://example.com:443", "h3", time.Now()) {
+//		fmt.Println(e.Protocol, e.Port) // h3 443
+//	}
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

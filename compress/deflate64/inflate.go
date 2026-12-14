@@ -8,6 +8,12 @@
 // The decoder never reads past the end of a stream when its input is a
 // *bufio.Reader, and it reads only as far as it must to produce output.
 //
+// # Quick start
+//
+//	r := deflate64.NewReader(entry)
+//	defer r.Close()
+//	io.Copy(dst, r)
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

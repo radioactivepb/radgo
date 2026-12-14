@@ -5,6 +5,15 @@
 // The converters follow liblzma's simple filters exactly, so data filtered
 // here round-trips through xz and 7-Zip.
 //
+// # Quick start
+//
+//	w, err := bcj.NewWriter(f, bcj.X86, 0)
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	io.Copy(w, code)
+//	err = w.Close()
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

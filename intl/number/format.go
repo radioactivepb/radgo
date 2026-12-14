@@ -16,6 +16,11 @@
 // match ("fr-QQ", or "az-Arab", which ICU does not ship, for "az") uses
 // its language's data and keeps its own tag.
 //
+// # Quick start
+//
+//	f, _ := number.New("de-DE", number.Options{Style: "currency", Currency: "EUR"})
+//	fmt.Println(f.Format(1234.5)) // 1.234,50 €
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

@@ -12,6 +12,17 @@
 // space are supported, with XYZ or Lab connection spaces. Named-colour and
 // ICC v5 profiles are not.
 //
+// # Quick start
+//
+//	src, err := icc.Parse(profile)
+//	if err != nil {
+//		return err
+//	}
+//	t, err := icc.NewTransform(src, icc.SRGB(), icc.Perceptual, 0)
+//	if err != nil {
+//		return err
+//	}
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and

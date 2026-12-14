@@ -224,10 +224,16 @@ func majorBase(p string) string {
 // module: the module's major-version suffix is dropped, so the same package
 // has the same path in a v1 tree and a v2 tree. Other paths are unchanged.
 func (t *tree) canon(importPath string) string {
-	if !hasPathPrefix(importPath, t.Root.Path) {
+	return canonIn(t.Root.Path, importPath)
+}
+
+// canonIn returns importPath, a package of the module at modPath, with
+// the module's major-version suffix dropped. Other paths are unchanged.
+func canonIn(modPath, importPath string) string {
+	if !hasPathPrefix(importPath, modPath) {
 		return importPath
 	}
-	return majorBase(t.Root.Path) + importPath[len(t.Root.Path):]
+	return majorBase(modPath) + importPath[len(modPath):]
 }
 
 // hasPathPrefix reports whether import path p is prefix or inside it.

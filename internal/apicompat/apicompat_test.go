@@ -457,3 +457,12 @@ func TestMajorBase(t *testing.T) {
 		}
 	}
 }
+
+// TestDependencyMajorPath checks a module that moves to its dependency's
+// next major version (radui-go/v2 requiring radlib-go/v2): the
+// dependency's types keep their identity across example.com/lib and
+// example.com/lib/v2, and a real change of type is still reported.
+func TestDependencyMajorPath(t *testing.T) {
+	r := checkDirs(t, "depmajor", "")
+	diffLines(t, summarize(r), []string{". Pick signature break"})
+}

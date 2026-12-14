@@ -113,8 +113,12 @@
 // (N >= 2) is dropped from the root module's path on both sides, for
 // reported package paths and for named types in signatures alike, so
 // example.com/m/web/sri at v1.1.0 is the package example.com/m/v2/web/sri.
-// Reports show the path without the suffix. Only the module being checked
-// is treated this way; required modules keep their paths.
+// Reports show the path without the suffix. Required modules are treated
+// the same way, so a module that moves to a dependency's next major
+// version (radui-go/v2 requiring radlib-go/v2 instead of radlib-go) keeps
+// the dependency's types: radlib-go/v2/image/gfx.Rect in a signature is
+// the radlib-go/image/gfx.Rect of the old tree. A tree that requires two
+// major versions of one module would see their packages under one path.
 //
 // # Allowlist
 //

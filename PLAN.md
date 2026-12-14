@@ -18,6 +18,9 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 
 ## v1.2.0 (milestone v1.2.0)
 
+- #121 unicode/segment (RadTerm radterm#6): new `GraphemeState` (uint32; layout unspecified) with `Next(r) (GraphemeState, bool)`
+  segments text one code point at a time with exactly the boundaries of `FirstGrapheme`/`Graphemes`; `GraphemePlain`
+  is the state after an ordinary character (printable ASCII keeps it). Additive. Branch takeover/136-grapheme-state.
 - #204 net/ssh: a failed OpenSession no longer leaves its channel tracked by the Client. Behaviour change:
   OpenSession(Context) now returns a nil *Channel with the error when the connection fails right after the server
   confirms the open (before: a non-nil channel plus the error). Branch fix/204-ssh-opensession-leak.

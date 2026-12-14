@@ -388,8 +388,8 @@ func (o *op) record(dst string) {
 
 // ours reports whether the existing item d at dst is one this call wrote:
 // by name, or by identity (os.SameFile) when the destination file system
-// maps the name to an item this call wrote under another letter case or,
-// for names that are not ASCII, another Unicode normalisation.
+// maps the name to an item this call wrote under another letter case or
+// another Unicode normalisation or case table.
 //
 // Some FUSE file systems number items per name, so an item looked up by
 // another name has another identity. As a fallback, d counts as ours when
@@ -414,10 +414,6 @@ func (o *op) ours(dst string, d fs.FileInfo) bool {
 			return true
 		}
 	}
-	nonASCII := !isASCII(name)
-	if len(folded) == 0 && !nonASCII {
-		return false // the common case: no name to compare with
-	}
 	infos := make([]fs.FileInfo, 0, len(folded))
 	for _, n := range folded {
 		if a, err := lstatDest(filepath.Join(dir, n)); err == nil {
@@ -430,21 +426,18 @@ func (o *op) ours(dst string, d fs.FileInfo) bool {
 	if m.listed(dir, name) {
 		return false
 	}
-	if nonASCII {
-		// Another normalisation of the name (NFC and NFD, as on macOS):
-		// without normalisation tables, compare identities with the
-		// other non-ASCII names written here. This runs only when the
-		// file system found dst under a name it does not list, which is
-		// rare.
-		k := foldKey(name)
-		for fk := range m.names {
-			if fk == k || isASCII(fk) {
-				continue
-			}
-			for _, n := range m.folded(fk) {
-				if a, err := lstatDest(filepath.Join(dir, n)); err == nil && os.SameFile(a, d) {
-					return true
-				}
+	// The file system found dst under a name it does not list, so it
+	// folds names by a table of its own (another Unicode normalisation,
+	// as on macOS, or NTFS mapping U+0131 to I, which simple folding
+	// does not). Compare identities with every other name written here.
+	// This runs only at such a conflict, which is rare.
+	for fk := range m.names {
+		if fk == foldKey(name) {
+			continue // compared above
+		}
+		for _, n := range m.folded(fk) {
+			if a, err := lstatDest(filepath.Join(dir, n)); err == nil && os.SameFile(a, d) {
+				return true
 			}
 		}
 	}

@@ -211,15 +211,10 @@ func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 // call returns its own Message, which the caller may modify.
 func (r *Resolver) Query(ctx context.Context, name string, qtype uint16) (*dnsmsg.Message, error) {
 	r.init()
-	name = strings.TrimSuffix(name, ".")
-	if !isASCII(name) {
-		a, err := rurl.DomainToASCII(name, false)
-		if err != nil {
-			return nil, fmt.Errorf("doh: invalid name %q: %w", name, err)
-		}
-		name = a
+	name, err := queryName(name)
+	if err != nil {
+		return nil, err
 	}
-	name = strings.ToLower(name)
 	k := cacheKey{name, qtype}
 	now := r.Now()
 	if r.CacheSize > 0 {
@@ -302,6 +297,20 @@ func ttlOf(m *dnsmsg.Message) time.Duration {
 	return min(time.Duration(ttl)*time.Second, 24*time.Hour)
 }
 
+// queryName returns name as it is sent: without a trailing dot, in A-label
+// form and lower case.
+func queryName(name string) (string, error) {
+	name = strings.TrimSuffix(name, ".")
+	if !isASCII(name) {
+		a, err := rurl.DomainToASCII(name, false)
+		if err != nil {
+			return "", fmt.Errorf("doh: invalid name %q: %w", name, err)
+		}
+		name = a
+	}
+	return strings.ToLower(name), nil
+}
+
 func check(name string, m *dnsmsg.Message) error {
 	switch m.RCode {
 	case dnsmsg.RCodeSuccess:
@@ -319,6 +328,12 @@ func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error) 
 	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
 		return []net.IP{ip}, nil
 	}
+	// Match answers against the name that is sent (the A-label for an
+	// internationalized name), not the caller's spelling.
+	qname, err := queryName(host)
+	if err != nil {
+		return nil, err
+	}
 	type res struct {
 		ips []net.IP
 		err error
@@ -326,7 +341,7 @@ func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error) 
 	ch := make(chan res, 2)
 	for _, qt := range []uint16{dnsmsg.TypeAAAA, dnsmsg.TypeA} {
 		go func(qt uint16) {
-			m, err := r.Query(ctx, host, qt)
+			m, err := r.Query(ctx, qname, qt)
 			if err == nil {
 				err = check(host, m)
 			}
@@ -334,7 +349,7 @@ func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error) 
 				ch <- res{err: err}
 				return
 			}
-			ch <- res{ips: m.Addresses(host)}
+			ch <- res{ips: m.Addresses(qname)}
 		}(qt)
 	}
 	var v6, v4 []net.IP

@@ -384,9 +384,16 @@ func (s *colorSlider) Paint(pt *Painter) {
 		c := s.p.Color()
 		stops = []gfx.Stop{{Offset: 0, Color: c.WithAlpha(0)}, {Offset: 1, Color: c.WithAlpha(255)}}
 	}
-	pt.FillRoundPaint(r, rad, gfx.LinearGradient{Start: gfx.Point{X: r.X + rad, Y: 0}, End: gfx.Point{X: r.X + r.W - rad, Y: 0}, Stops: stops})
+	g0, g1 := r.X+rad, r.X+r.W-rad
+	if s.rtl() {
+		g0, g1 = g1, g0 // Min is at the right, as in Slider
+	}
+	pt.FillRoundPaint(r, rad, gfx.LinearGradient{Start: gfx.Point{X: g0, Y: 0}, End: gfx.Point{X: g1, Y: 0}, Stops: stops})
 	pt.StrokeRound(r, rad, 1, th.Border.WithAlpha(th.Border.A/2))
 	x := rad + s.value()*(r.W-2*rad)
+	if s.rtl() {
+		x = r.W - x
+	}
 	cy := r.H / 2
 	var knob gfx.Color
 	if s.hue {
@@ -409,7 +416,11 @@ func (s *colorSlider) at(x float64) float64 {
 	if w <= 0 {
 		return 0
 	}
-	return (x - rad) / w
+	f := (x - rad) / w
+	if s.rtl() {
+		f = 1 - f
+	}
+	return f
 }
 
 func (s *colorSlider) step() float64 {
@@ -448,7 +459,7 @@ func (s *colorSlider) Event(e Event) bool {
 			st *= 10
 		}
 		v := s.value()
-		switch e.Key {
+		switch s.visualKey(e.Key) { // right to left, Left raises (as Slider)
 		case window.KeyRight, window.KeyUp:
 			v += st
 		case window.KeyLeft, window.KeyDown:

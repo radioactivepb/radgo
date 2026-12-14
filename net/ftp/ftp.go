@@ -173,8 +173,8 @@ type Conn struct {
 	// mu is held by a call for all of its network I/O. Close must not
 	// wait for it, so what Close needs is guarded by cmu instead: closed,
 	// and the connections Close closes (ctrl, data, pend). Those are
-	// written with both locks held; with mu held they may be read without
-	// cmu.
+	// written with both locks held (ctrl is set only in Dial, before
+	// Close can be called); with mu held they may be read without cmu.
 	mu   sync.Mutex
 	cmu  sync.Mutex
 	ctrl net.Conn

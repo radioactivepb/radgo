@@ -8,7 +8,7 @@ package wayland
 // CreatePositioner creates a positioner for placing popups.
 func (w *WmBase) CreatePositioner() (*Positioner, error) {
 	p := &Positioner{}
-	w.newChild(&p.Proxy, p)
+	w.NewChild(&p.Proxy, p)
 	return p, w.Send(1, func(e *Encoder) { e.Uint(p.id) })
 }
 
@@ -87,7 +87,7 @@ func (p *Positioner) SetReactive() error { return p.Send(7, nil) }
 // another protocol (layer-shell) provides it.
 func (x *XdgSurface) GetPopup(parent *XdgSurface, pos *Positioner) (*Popup, error) {
 	p := &Popup{}
-	x.newChild(&p.Proxy, p)
+	x.NewChild(&p.Proxy, p)
 	return p, x.Send(2, func(e *Encoder) {
 		e.Uint(p.id)
 		if parent == nil {

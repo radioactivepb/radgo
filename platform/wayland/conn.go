@@ -36,8 +36,14 @@ func (p *Proxy) ID() uint32 { return p.id }
 // created them.
 func (p *Proxy) Version() uint32 { return p.ver }
 
-// newChild registers a new object created by a request on p.
-func (p *Proxy) newChild(c *Proxy, obj Object) {
+// NewChild registers obj, a new object that a request on p creates, on
+// p's connection and gives it p's version, as the protocol does for
+// objects made by a request. c is normally the Proxy embedded in obj.
+// Bindings for protocols this package does not cover use it in place of
+// Conn.Register for objects passed as a new_id argument, so that
+// c.Version() reflects the version the object speaks. Call it before
+// sending the request that creates the object.
+func (p *Proxy) NewChild(c *Proxy, obj Object) {
 	p.conn.Register(c, obj)
 	c.ver = p.ver
 }
@@ -50,16 +56,29 @@ func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error {
 	return p.conn.send(p.id, opcode, build)
 }
 
-// destroy sends a destructor request. Events still on their way to the
-// object, sent before the server saw the request, are dropped, so the
-// handlers never act on an object that is gone.
-func (p *Proxy) destroy(opcode uint16) error {
-	err := p.Send(opcode, nil)
-	if p.conn != nil && p.id < serverIDBase {
+// SendDestructor writes a destructor request for the object, as Send
+// does, and then stops events for it: events the compositor sent before
+// it saw the request are dropped instead of reaching the object's
+// Dispatch. A client-created object's id is freed for reuse once the
+// compositor confirms it with wl_display.delete_id; a server-created
+// object (one that arrived as a new_id in an event) is forgotten at once.
+// Bindings for protocols this package does not cover use it for requests
+// the protocol marks type="destructor". Call it once per object, and
+// send no further requests on the object afterwards. The object is
+// dropped even when the write fails, since the connection is then broken.
+// Unlike Send, it must be called on the goroutine that dispatches.
+func (p *Proxy) SendDestructor(opcode uint16, build func(e *Encoder)) error {
+	err := p.Send(opcode, build)
+	if p.id >= serverIDBase {
+		p.conn.dropServer(p.id)
+	} else {
 		p.conn.objects[p.id] = zombie{p.id}
 	}
 	return err
 }
+
+// destroy sends a destructor request with no arguments.
+func (p *Proxy) destroy(opcode uint16) error { return p.SendDestructor(opcode, nil) }
 
 // serverIDBase is the first id of the range the server allocates.
 const serverIDBase = 0xff000000
@@ -157,7 +176,9 @@ func NewConn(uc *net.UnixConn) *Display {
 }
 
 // Register assigns the next free id to p and records obj as its event
-// handler. obj is normally the struct that embeds p.
+// handler. obj is normally the struct that embeds p. It leaves p's
+// version at 0; use Registry.Bind for globals and Proxy.NewChild for
+// objects a request creates, which set it.
 func (c *Conn) Register(p *Proxy, obj Object) {
 	var id uint32
 	if n := len(c.freeIDs); n > 0 {

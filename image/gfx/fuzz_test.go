@@ -118,16 +118,23 @@ func FuzzDraw(f *testing.F) {
 			s.DrawMask(m, math.MaxInt32, math.MinInt32, c)
 		}
 		// A Rasterizer reused within the input: the first mask's buffers
-		// must not leak into the clipped one.
+		// must not leak into the clipped one, which is the first mask cut
+		// to the clip (RasterizeMaskClip is clip-invariant).
 		var z Rasterizer
 		var buf Mask
-		z.Rasterize(&buf, &p, s.Transform(), num())
+		tol := num()
+		full := z.Rasterize(&buf, &p, s.Transform(), tol)
 		clip := image.Rect(int(int8(sel>>8)), int(int8(sel>>16)), int(int8(sel>>24)), int(int8(sel>>32)))
-		if m := z.RasterizeClip(&buf, &p, s.Transform(), num(), clip); m != nil {
+		want := cropMask(full, clip) // a copy: buf is reused below
+		m := z.RasterizeClip(&buf, &p, s.Transform(), tol, clip)
+		if m != nil {
 			if !image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H).In(clip) || len(m.Pix) != m.W*m.H {
 				t.Fatalf("clipped mask %dx%d at (%d,%d) outside clip %v", m.W, m.H, m.X, m.Y, clip)
 			}
 			s.DrawMask(m, 0, 0, c)
+		}
+		if full != nil && !sameMask(m, want) {
+			t.Fatalf("clipped mask %s, want RasterizeMask's cut to %v: %s", maskString(m), clip, maskString(want))
 		}
 		s.DrawShadow(&p, Pt(num(), num()), num(), RGBA(1, 2, 3, uint8(sel)))
 		s.Blur(image.Rect(int(int8(sel>>8)), int(int8(sel>>16)), int(int8(sel>>24)), int(int8(sel>>32))), num())

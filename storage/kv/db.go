@@ -112,6 +112,7 @@ type DB struct {
 	free    []pgid            // pages free for reuse, ascending
 	flPages []pgid            // the pages holding the persisted free list
 	pending map[uint64][]pgid // pages freed by a transaction, not yet reusable
+	failed  error             // set when a commit failed at or after its meta write
 
 	cmu   sync.Mutex
 	cache map[pgid]*list.Element

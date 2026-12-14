@@ -28,7 +28,9 @@ type Tx struct {
 }
 
 // Begin starts a transaction. A write transaction waits for the previous one
-// to finish. Close it with Commit or Rollback.
+// to finish. Close it with Commit or Rollback. After a commit failed at its
+// meta page (see Commit), Begin(true) returns that commit's error until the
+// database is reopened.
 func (db *DB) Begin(writable bool) (*Tx, error) {
 	if writable {
 		if db.readOnly {
@@ -43,6 +45,12 @@ func (db *DB) Begin(writable bool) (*Tx, error) {
 			db.writer.Unlock()
 		}
 		return nil, ErrClosed
+	}
+	if writable && db.failed != nil {
+		err := db.failed
+		db.mu.Unlock()
+		db.writer.Unlock()
+		return nil, err
 	}
 	tx := &Tx{db: db, writable: writable, m: db.m, buckets: map[string]*Bucket{}}
 	tx.catalog, tx.high = db.m.catalog, db.m.high

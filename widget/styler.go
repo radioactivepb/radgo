@@ -98,11 +98,29 @@ type wavyMark struct {
 	color      gfx.Color
 }
 
-// styleKey encodes styles for the paragraph cache.
+// paraKey is the key of a paragraph laid out with styles in the
+// layout caches, which hold plain and styled paragraphs together. Keys
+// never collide: a plain paragraph is its own key unless it starts with
+// NUL, every other key starts with NUL and a kind byte, and a styled
+// key gives the paragraph's length before it, so the styles after it
+// cannot be read as part of it.
+func paraKey(para string, styles []TextStyle) string {
+	if len(styles) > 0 {
+		return styleKey(para, styles)
+	}
+	if para != "" && para[0] == 0 {
+		return "\x00p" + para
+	}
+	return para
+}
+
+// styleKey encodes a paragraph and its styles; see paraKey.
 func styleKey(para string, styles []TextStyle) string {
-	b := make([]byte, 0, len(para)+1+len(styles)*24)
+	b := make([]byte, 0, len(para)+16+len(styles)*24)
+	b = append(b, 0, 's')
+	b = strconv.AppendInt(b, int64(len(para)), 10)
+	b = append(b, ':')
 	b = append(b, para...)
-	b = append(b, 0)
 	for _, s := range styles {
 		b = strconv.AppendInt(b, int64(s.Start), 36)
 		b = append(b, ',')

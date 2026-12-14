@@ -105,6 +105,14 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - `a11y.RoleTerminal` (#36, PR #45, `takeover/45-role-terminal`): a terminal emulator's screen as one node with a
   Text. AT-SPI terminal (60); macOS AXTextArea (no terminal role; unverified on a Mac); UIA Edit with Value
   (read-only) and Text, like RoleTextArea. Appended after RoleToolBar, so existing Role values are unchanged.
+- Bug hunt 2 B1 (`fix/h2-radui`, reviews/bughunt2-radui.md): AT-SPI replies and signals replace invalid UTF-8 and NUL with U+FFFD, one per byte so character offsets hold; dbus-daemon no longer drops the app's a11y connection over a Latin-1 file or file name.
+- Bug hunt 2 B2 (`fix/h2-radui`): GetRangeExtents walks the range once and `lineOf` is a binary search; `(0, -1)` on a big text no longer holds the adapter lock for minutes.
+- Bug hunt 2 B7 (`fix/h2-radui`): text-change events diff bytes and count characters only up to the change (no `[]rune` copies of the whole text per update).
+- Bug hunt 2 B3 (`fix/h2-radui`): apps/notes checks a picture's size with `image.DecodeConfig` (cap 50 MP) before decoding, and caches failures by mtime.
+- Bug hunt 2 B6 (`fix/h2-radui`): apps/notes `safeName` cuts a long title on a character boundary (no half-character file names).
+- Bug hunt 2 B8 (`fix/h2-radui`): paragraph cache keys (`paraKey`) are disjoint for plain and styled paragraphs, so a crafted line with NUL cannot take another line's layout.
+- Bug hunt 2 B9 (`fix/h2-radui`): Wayland `Decoder.Array` checks the length before rounding it up (no panic on 32-bit for a length near 1<<31).
+- Bug hunt 2 B10 (`fix/h2-radui`): TabBar `Insert`/`Remove` clear the pressed close button, so the release does not close the tab that slid under the pointer.
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

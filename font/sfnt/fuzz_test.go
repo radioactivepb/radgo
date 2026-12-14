@@ -2,11 +2,15 @@ package sfnt
 
 import (
 	"bytes"
+	"encoding/hex"
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // Table-level fuzz targets. FuzzParse mutates whole fonts, so most of its
@@ -40,7 +44,15 @@ func fuzzTable(f *testing.F, table string, seeds ...string) {
 			f.Add(t)
 		}
 	}
+	fuzzBase(f, table, base)
+}
+
+// fuzzBase fuzzes one table of the font made of base's tables.
+func fuzzBase(f *testing.F, table string, base map[string][]byte) {
 	_, isCFF := base["CFF "]
+	if _, ok := base["CFF2"]; ok {
+		isCFF = true
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		tables := map[string][]byte{}
 		for k, v := range base {
@@ -70,52 +82,87 @@ func checkFont(t *testing.T, b []byte) {
 			t.Fatalf("GlyphIndex(%U) = %d of %d glyphs", r, g, f.NumGlyphs())
 		}
 	}
-	checkGlyphs(t, f)
-	if f.IsVariable() {
-		checkInstances(t, f)
-	}
-}
-
-// checkInstances exercises a variable font at its axis extremes and its
-// named instances.
-func checkInstances(t *testing.T, f *Font) {
-	axes := f.Axes()
-	var lo, hi []Variation
-	for _, a := range axes {
-		if math.IsNaN(a.Min) || a.Min > a.Default || a.Default > a.Max {
-			t.Fatalf("axis %+v", a)
-		}
-		lo = append(lo, Variation{a.Tag, a.Min})
-		hi = append(hi, Variation{a.Tag, a.Max})
-	}
-	insts := [][]Variation{lo, hi}
-	for i, ni := range f.NamedInstances() {
-		if i < 4 {
-			insts = append(insts, ni.Variations)
-		}
-	}
-	for _, vs := range insts {
-		v := f.Instance(vs...)
-		for _, c := range v.NormalizedCoords() {
-			if c < -1 || c > 1 {
-				t.Fatalf("coordinate %v", c)
-			}
-		}
-		v.Variations()
-		checkGlyphs(t, v)
-	}
-}
-
-// checkGlyphs loads the first glyphs of f and checks their outlines.
-func checkGlyphs(t *testing.T, f *Font) {
-	var o Outline
 	n := min(f.NumGlyphs(), 64)
+	checkGlyphs(t, f, n)
+	// Setting up an instance reads fvar, avar, the name table and the
+	// variation stores: it must be capped and quick too.
+	start := time.Now()
+	axes := f.Axes()
+	if len(axes) > maxAxes {
+		t.Fatalf("%d axes", len(axes))
+	}
+	// The far corner of the design space, and past it.
+	loc := map[string]float64{}
+	for i, a := range axes {
+		loc[a.Tag] = a.Max
+		if i%2 == 1 {
+			loc[a.Tag] = a.Min - 1
+		}
+	}
+	inst := f.Instance(loc)
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
+		t.Fatalf("Axes and Instance took %v", d)
+	}
+	if len(axes) > 0 {
+		// The near corner too, so that gvar, HVAR and MVAR are
+		// evaluated on both sides of every axis.
+		low := map[string]float64{}
+		for _, a := range axes {
+			if math.IsNaN(a.Min) || a.Min > a.Default || a.Default > a.Max {
+				t.Fatalf("axis %+v", a)
+			}
+			low[a.Tag] = a.Min
+		}
+		for _, in := range []*Font{inst, f.Instance(low)} {
+			checkInstance(t, in, n)
+		}
+	}
+	if n > 0 {
+		f.Subset([]GlyphID{0, GlyphID(n - 1)})
+		f.SubsetRenumbered([]GlyphID{0, GlyphID(n / 2)})
+	}
+}
+
+// checkInstance checks a variable font's instance: its coordinates, its
+// glyphs, and its advances and metrics, which must stay in the ranges
+// of the tables they vary.
+func checkInstance(t *testing.T, in *Font, n int) {
+	for _, c := range in.NormalizedCoords() {
+		if c < -1 || c > 1 || c*16384 != math.Trunc(c*16384) {
+			t.Fatalf("coordinate %v", c)
+		}
+	}
+	checkGlyphs(t, in, n)
+	for g := range n {
+		adv, lsb := in.GlyphAdvance(GlyphID(g))
+		if adv < 0 || adv > 65535 || lsb < -32768 || lsb > 32767 {
+			t.Fatalf("glyph %d: advance %d, lsb %d", g, adv, lsb)
+		}
+		if w := in.AdvanceWidth(GlyphID(g)); w != adv {
+			t.Fatalf("glyph %d: AdvanceWidth %d, GlyphAdvance %d", g, w, adv)
+		}
+	}
+	m := in.Metrics()
+	for _, v := range []int{m.Ascent, m.Descent, m.LineGap, m.XHeight, m.CapHeight} {
+		if v < -32768 || v > 32767 {
+			t.Fatalf("metrics %+v", m)
+		}
+	}
+	if s := in.Style(); s.Weight < 1 || s.Weight > 1000 {
+		t.Fatalf("style %+v", s)
+	}
+}
+
+// checkGlyphs loads the first n glyphs of f and checks their outlines.
+func checkGlyphs(t *testing.T, f *Font, n int) {
+	var o Outline
 	for g := range n {
 		start := time.Now()
 		if err := f.LoadGlyph(GlyphID(g), &o); err != nil && len(o.Segments) != 0 {
 			t.Fatalf("glyph %d: error %v with %d segments", g, err, len(o.Segments))
 		}
-		if d := time.Since(start); d > 2*time.Second {
+		// The glyf, gvar and CFF budgets keep a glyph to a few ms.
+		if d := time.Since(start); d > testutil.Scale(500*time.Millisecond) {
 			t.Fatalf("glyph %d took %v", g, d)
 		}
 		if len(o.Segments) > maxGlyfSegments+1<<16 {
@@ -136,12 +183,6 @@ func checkGlyphs(t *testing.T, f *Font) {
 		f.Kern(GlyphID(g), GlyphID(n-1-g))
 		f.GlyphCID(GlyphID(g))
 	}
-	f.Metrics()
-	f.Style()
-	if n > 0 {
-		f.Subset([]GlyphID{0, GlyphID(n - 1)})
-		f.SubsetRenumbered([]GlyphID{0, GlyphID(n / 2)})
-	}
 }
 
 func FuzzCmap(f *testing.F) { fuzzTable(f, "cmap", "dejavu-subset.ttf", "inter-subset.otf") }
@@ -149,6 +190,16 @@ func FuzzCmap(f *testing.F) { fuzzTable(f, "cmap", "dejavu-subset.ttf", "inter-s
 func FuzzGlyf(f *testing.F) { fuzzTable(f, "glyf", "dejavu-subset.ttf") }
 
 func FuzzLoca(f *testing.F) { fuzzTable(f, "loca", "dejavu-subset.ttf") }
+
+// FuzzCFF2 and the variation tables: the seeds are the variable
+// cff2-vf.otf and the static cantarell-cff2.otf.
+func FuzzCFF2(f *testing.F) { fuzzTable(f, "CFF2", "cff2-vf.otf", "cantarell-cff2.otf") }
+
+func FuzzFvarCFF2(f *testing.F) { fuzzTable(f, "fvar", "cff2-vf.otf") }
+
+func FuzzAvarCFF2(f *testing.F) { fuzzTable(f, "avar", "cff2-vf.otf") }
+
+func FuzzHVARCFF2(f *testing.F) { fuzzTable(f, "HVAR", "cff2-vf.otf") }
 
 func FuzzCFF(f *testing.F) {
 	fuzzTable(f, "CFF ", "cantarell-subset.otf", "inter-subset.otf", "seac.otf")
@@ -178,9 +229,36 @@ func FuzzComposite(f *testing.F) { fuzzTable(f, "glyf", "composite.ttf") }
 // font (Noto Sans Mono, two axes, with avar, HVAR and MVAR).
 func FuzzFvar(f *testing.F) { fuzzTable(f, "fvar", varSeeds...) }
 
-func FuzzAvar(f *testing.F) { fuzzTable(f, "avar", varSeeds...) }
+// FuzzAvar also starts from the avar version 2 table of TestAvar2.
+func FuzzAvar(f *testing.F) {
+	b, err := os.ReadFile(filepath.Join("testdata", "variable.golden.json"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	var g struct{ Avar2 struct{ Table string } }
+	if err := json.Unmarshal(b, &g); err != nil {
+		f.Fatal(err)
+	}
+	avar2, err := hex.DecodeString(g.Avar2.Table)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(avar2)
+	fuzzTable(f, "avar", varSeeds...)
+}
 
 func FuzzGvar(f *testing.F) { fuzzTable(f, "gvar", varSeeds...) }
+
+// FuzzGvarNoHVAR fuzzes gvar in a font without HVAR, where advances come
+// from the varied phantom points.
+func FuzzGvarNoHVAR(f *testing.F) {
+	base := fontTables(f, varSeeds[0])
+	delete(base, "HVAR")
+	for _, s := range varSeeds {
+		f.Add(fontTables(f, s)["gvar"])
+	}
+	fuzzBase(f, "gvar", base)
+}
 
 func FuzzHVAR(f *testing.F) { fuzzTable(f, "HVAR", varSeeds...) }
 

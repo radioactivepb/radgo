@@ -36,6 +36,13 @@ extend it through its own interfaces rather than beside them.
   parameters, everything optional in an `Options` struct, **nil meaning
   all defaults** (`cookiejar.New(nil)`, `fts.New(nil)`,
   `pdf.NewWriter(w, nil)`, `pdfexport.Write(w, view, nil)`).
+  The intl constructors are an exception on purpose: `datetime`,
+  `displaynames`, `duration`, `list`, `message`, `number` and `reltime`
+  take `New(tag string, o Options)` and `collate` takes
+  `New(tags []string, o Options)`, with `Options` by value and
+  `Options{}` meaning all defaults. They are consistent with each other
+  and frozen that way at v1 (DECISIONS.md, the intl/message `New` line);
+  do not "fix" them to `*Options`.
 - Each option field's doc says what its zero value means: "Zero means
   512 MB", "Empty means the system language". Zero always means the
   default; if zero must also be a real choice, add a separate flag
@@ -195,7 +202,7 @@ This section is a merge gate: reviewers reject a branch whose public API is undo
 - Default `go test ./...` is hermetic: no network, no services, no
   installed tools required. Interop tests are gated by environment
   variables and skip otherwise.
-- Check `GOOS=darwin`, `GOOS=windows` and linux/arm64 builds before
+- Check `GOOS=darwin`, `GOOS=windows`, linux/arm64 and `GOARCH=386` builds before
   pushing; never use cgo.
 
 ## Stability and experimental packages

@@ -12,7 +12,10 @@ type fileID struct{ dev, ino uint64 }
 
 func (f fileID) valid() bool { return f.ino != 0 }
 
-func idOf(info fs.FileInfo) fileID {
+// idCostly: the identity comes with the FileInfo, so scans read it afresh.
+const idCostly = false
+
+func idOf(_ string, info fs.FileInfo) fileID {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		return fileID{uint64(st.Dev), uint64(st.Ino)}
 	}

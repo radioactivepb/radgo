@@ -11,6 +11,7 @@ import (
 	"crypto/rsa"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -374,8 +375,8 @@ func TestDecryptLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := DecryptCompact(c, "pw", &DecryptOptions{KeyAlgorithms: []string{PBES2_HS256_A128}, MaxPBES2Count: 1000}); err == nil {
-		t.Fatal("p2c over the limit accepted")
+	if _, _, err := DecryptCompact(c, "pw", &DecryptOptions{KeyAlgorithms: []string{PBES2_HS256_A128}, MaxPBES2Count: 1000}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("p2c over the limit: %v, want ErrTooLarge", err)
 	}
 	// Decompression bomb.
 	k := make([]byte, 16)
@@ -385,8 +386,8 @@ func TestDecryptLimits(t *testing.T) {
 	if len(c) > 20000 {
 		t.Fatalf("compressed token is %d bytes", len(c))
 	}
-	if _, _, err := DecryptCompact(c, k, &DecryptOptions{KeyAlgorithms: []string{A128KW}, MaxDecompressed: 1 << 20}); err == nil {
-		t.Fatal("oversized plaintext accepted")
+	if _, _, err := DecryptCompact(c, k, &DecryptOptions{KeyAlgorithms: []string{A128KW}, MaxDecompressed: 1 << 20}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("oversized plaintext: %v, want ErrTooLarge", err)
 	}
 	if pt, _, err := DecryptCompact(c, k, &DecryptOptions{KeyAlgorithms: []string{A128KW}}); err != nil || len(pt) != len(big) {
 		t.Fatal(err)

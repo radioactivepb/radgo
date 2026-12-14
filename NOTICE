@@ -8,17 +8,22 @@ notices must be kept with any copy or binary that includes those packages.
 Package map
 -----------
   font/shape   HarfBuzz                  Old MIT
+  font/sfnt    HarfBuzz (variations)     Old MIT
   doc/pdf      pdf.js (src/core)         Apache-2.0
   doc/pdf      Adobe Glyph List          BSD-3-Clause
   doc/pdf      Adobe core-14 AFM widths  MustRead notice, section 4
   font/shape, unicode/*, intl/*  Unicode UCD and CLDR  Unicode License V3
+  text/fuzzy   fzf v0.65.0               MIT
 
 
-1. HarfBuzz (font/shape)
-------------------------
+1. HarfBuzz (font/shape, font/sfnt)
+-----------------------------------
 font/shape is a Go port of HarfBuzz's OpenType shaper, and its generated
 tables (arabic_table.go, langtags.go, syllabic_tables.go) come from HarfBuzz
-sources. https://github.com/harfbuzz/harfbuzz
+sources. In font/sfnt, the font variation arithmetic (variation.go:
+normalizeAxis, applyAvar, mapSegments, regionAxisScalar; gvar.go:
+tupleScalar) is ported from HarfBuzz's hb-ot-var-*.hh.
+https://github.com/harfbuzz/harfbuzz
 
 HarfBuzz is licensed under the so-called "Old MIT" license. Copyright
 notices as listed in HarfBuzz's COPYING (for full notices see the individual
@@ -217,3 +222,36 @@ quoted verbatim from HarfBuzz's COPYING.unicode
     not be used in advertising or otherwise to promote the sale, use or other
     dealings in these Data Files or Software without prior written
     authorization of the copyright holder.
+
+
+6. fzf (text/fuzzy)
+-------------------
+text/fuzzy follows fzf v0.65.0's matching and scoring (src/algo/algo.go,
+read for the algorithm and constants), and its table of letters with a
+stroke (text/fuzzy/stroke.go) is generated from fzf's src/algo/normalize.go.
+https://github.com/junegunn/fzf. fzf is licensed under the MIT License;
+the text below is quoted from its LICENSE (also kept in
+text/fuzzy/testdata/fzf/LICENSE):
+
+    The MIT License (MIT)
+
+    Copyright (c) 2013-2025 Junegunn Choi
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

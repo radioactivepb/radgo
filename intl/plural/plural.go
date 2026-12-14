@@ -320,11 +320,18 @@ func parseRelation(s string) (relation, error) {
 }
 
 // Rules are the plural rules of one locale and type. The zero Rules
-// select Other for every number, as CLDR's root rules do.
+// select Other for every number, as CLDR's root rules do. Cardinal and
+// Ordinal return Rules shared by every caller; they are read-only and
+// safe for concurrent use.
 type Rules struct {
-	rules   []rule // evaluated in order; "other" last
-	Samples map[Category]string
+	rules   []rule              // evaluated in order; "other" last
+	samples map[Category]string // CLDR sample strings by category
 }
+
+// Sample returns CLDR's sample string for category c, such as
+// "@integer 1" or "@integer 0, 2~16, 100, 1000, … @decimal 0.0~1.5, …",
+// or "" when the rules have no samples for c.
+func (r *Rules) Sample(c Category) string { return r.samples[c] }
 
 // Select returns the category of a number.
 func (r *Rules) Select(o Operands) Category {
@@ -393,13 +400,13 @@ func loadData() {
 				}
 				rs := m[f[1]]
 				if rs == nil {
-					rs = &Rules{Samples: map[Category]string{}}
+					rs = &Rules{samples: map[Category]string{}}
 					m[f[1]] = rs
 				}
 				cat, _ := ParseCategory(f[2])
 				cond, samples, _ := strings.Cut(f[3], "@")
 				if samples != "" {
-					rs.Samples[cat] = "@" + samples
+					rs.samples[cat] = "@" + samples
 				}
 				or, err := parseRule(cond)
 				if err != nil {

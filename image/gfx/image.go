@@ -10,6 +10,10 @@ import (
 // at 1:1 scale the pixels are copied directly; otherwise they are sampled
 // with bilinear filtering and the edges are anti-aliased.
 func (s *Surface) DrawImage(src *Surface, dst Rect) {
+	s.drawImage(src, dst, ResampleBilinear)
+}
+
+func (s *Surface) drawImage(src *Surface, dst Rect, r Resample) {
 	if src == nil || src.W == 0 || src.H == 0 || dst.Empty() {
 		return
 	}
@@ -30,7 +34,11 @@ func (s *Surface) DrawImage(src *Surface, dst Rect) {
 	if !ok {
 		return
 	}
-	s.compose(box, func() { s.fillPolys(polys, NonZero, &imagePainter{src: src, m: m}) })
+	var pt painter = &imagePainter{src: src, m: m}
+	if r == ResampleArea || r == ResampleCatmullRom {
+		pt = newResamplePainter(src, m, r)
+	}
+	s.compose(box, func() { s.fillPolys(polys, NonZero, pt) })
 }
 
 // blit composites src with its top-left corner at device pixel (x, y).

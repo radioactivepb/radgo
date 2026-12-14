@@ -7,11 +7,14 @@ import (
 	"testing"
 )
 
-func testInputs() map[string][]byte {
+func testInputs(t testing.TB) map[string][]byte {
 	rng := rand.New(rand.NewSource(1))
 	rnd := make([]byte, 200000)
 	rng.Read(rnd)
-	text, _ := os.ReadFile("../../README.md")
+	text, err := os.ReadFile("../lzma/testdata/text.raw")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var words bytes.Buffer
 	vocab := []string{"alpha", "beta", "gamma", "delta", "zstd", "window", "offset", "the", "a", "of"}
 	for words.Len() < 500000 {
@@ -35,7 +38,7 @@ func testInputs() map[string][]byte {
 }
 
 func TestRoundTrip(t *testing.T) {
-	for name, in := range testInputs() {
+	for name, in := range testInputs(t) {
 		for _, lv := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 15, 16, 19} {
 			c, err := Encode(in, &WriterOptions{Level: lv})
 			if err != nil {
@@ -62,7 +65,7 @@ func TestDump(t *testing.T) {
 	if dir == "" {
 		t.Skip("ZSTD_DUMP not set")
 	}
-	for name, in := range testInputs() {
+	for name, in := range testInputs(t) {
 		os.WriteFile(dir+"/"+name+".raw", in, 0o644)
 		for lv := 1; lv <= 22; lv++ {
 			c, err := Encode(in, &WriterOptions{Level: lv})

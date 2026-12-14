@@ -16,18 +16,41 @@ const (
 	tuplePrivPoints  = 0x2000
 	tupleIndexMask   = 0x0FFF
 
-	// maxGvarWork bounds the deltas one LoadGlyph applies, counted as
-	// points times tuples, composites included: about 5 ms of work.
-	// Real glyphs need well under 100,000 (500 points with 100 tuples
-	// is a lot); a hostile font could otherwise ask for 4095 tuples of
-	// 65,539 points for each of thousands of components.
+	// maxGvarWork bounds the work of the glyph variations of one glyph
+	// load, composites included: points times tuples applied, plus every
+	// tuple header times the axes it is evaluated over, plus every point
+	// number decoded. It is charged before the work is done. Real glyphs
+	// need well under 100,000 (500 points with 100 tuples over a dozen
+	// axes is a lot); a hostile font could otherwise ask for 4095 tuples
+	// of 65,539 points, or 4095 tuple headers over 64 axes, for each of
+	// thousands of components.
 	maxGvarWork = 1 << 20
 )
 
 var (
 	errGvarPoints = fmt.Errorf("%w: gvar point numbers", ErrMalformed)
 	errGvarDeltas = fmt.Errorf("%w: gvar deltas", ErrMalformed)
+	errGvarWork   = fmt.Errorf("%w: glyph variations too large", ErrMalformed)
 )
+
+// charge adds n to the work counter and reports whether it stays within
+// maxGvarWork.
+func charge(work *int, n int) bool {
+	*work += n
+	return *work <= maxGvarWork
+}
+
+// pointCount returns the number of point numbers that packed point data
+// declares, before decoding them.
+func pointCount(d data) int {
+	if len(d) < 1 {
+		return 0
+	}
+	if d[0]&0x80 != 0 {
+		return int(d[0]&0x7F)<<8 | int(d.u8(1))
+	}
+	return int(d[0])
+}
 
 // gvarTable is a parsed gvar header.
 type gvarTable struct {
@@ -162,9 +185,18 @@ func (f *Font) applyGvar(g int, pts []Point, ends []int, s *varScratch, work *in
 	if ser == nil {
 		return fmt.Errorf("%w: gvar glyph %d", ErrMalformed, g)
 	}
+	axes := gv.nAxes
+	// Charge the tuple headers (each is evaluated over every axis) and
+	// the points copied and summed below before any of it is done.
+	if !charge(work, (count&gvarCountMask)*(1+axes)+n) {
+		return errGvarWork
+	}
 	var err error
 	s.shared = s.shared[:0]
 	if count&gvarSharedPoints != 0 {
+		if !charge(work, pointCount(ser)) {
+			return errGvarWork
+		}
 		var used int
 		s.shared, used, err = packedPoints(ser, s.shared)
 		if err != nil {
@@ -176,7 +208,6 @@ func (f *Font) applyGvar(g int, pts []Point, ends []int, s *varScratch, work *in
 	s.orig = append(s.orig[:0], pts...)
 	s.dx, s.dy = grow(s.dx, n), grow(s.dy, n)
 	hdr := 4
-	axes := gv.nAxes
 	for range count {
 		if hdr+4 > len(gd) {
 			return fmt.Errorf("%w: gvar glyph %d tuple header", ErrMalformed, g)
@@ -226,6 +257,9 @@ func (f *Font) applyGvar(g int, pts []Point, ends []int, s *varScratch, work *in
 
 		points := s.shared
 		if idx&tuplePrivPoints != 0 {
+			if !charge(work, pointCount(tuple)) {
+				return errGvarWork
+			}
 			var used int
 			if s.priv, used, err = packedPoints(tuple, s.priv[:0]); err != nil {
 				return err
@@ -239,8 +273,8 @@ func (f *Font) applyGvar(g int, pts []Point, ends []int, s *varScratch, work *in
 		if all {
 			nd = n
 		}
-		if *work += max(nd, n); *work > maxGvarWork {
-			return fmt.Errorf("%w: glyph variations too large", ErrMalformed)
+		if !charge(work, max(nd, n)) {
+			return errGvarWork
 		}
 		var used int
 		if s.rx, used, err = packedDeltas(tuple, s.rx[:0], nd); err != nil {

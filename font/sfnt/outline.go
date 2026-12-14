@@ -21,7 +21,9 @@ type Segment struct {
 }
 
 // Outline is a glyph outline. Reuse one across LoadGlyph calls to avoid
-// allocation.
+// allocation. An Outline holds scratch buffers once used, so do not copy
+// one after first use (copy its Segments instead), and do not load into
+// one from two goroutines at once.
 type Outline struct {
 	Segments []Segment
 	pts      []Point      // scratch for point-matched composite glyphs
@@ -124,7 +126,11 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 		return ErrNoGlyph
 	}
 	if f.cff != nil {
-		return f.cff.load(int(g), o)
+		var sc []float32
+		if f.inst != nil {
+			sc = f.inst.cff
+		}
+		return f.cff.load(int(g), o, sc)
 	}
 	if f.glyf == nil {
 		return nil

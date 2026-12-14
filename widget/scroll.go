@@ -113,7 +113,7 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 	}
 	s.off = p
 	s.owner.accessChanged() // the children's bounds moved
-	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.area(), d) {
+	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.copyArea(d), d) {
 		// The pixels move; the bars drawn over them do not.
 		wr := s.owner.WindowRect()
 		r.damage(s.vbarStrip(wr))
@@ -125,6 +125,30 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 		s.onScroll()
 	}
 	return true
+}
+
+// copyArea returns the part of the owner whose pixels can be copied
+// for a move by d: area less the strip of a scroll bar the move would
+// carry across the content. The bars stay put and their strips are
+// repainted, but a bar copied up or sideways out of its strip would
+// leave a stripe in the content (#113).
+func (s *scrollState) copyArea(d gfx.Point) gfx.Rect {
+	a := s.area()
+	b := s.owner.Bounds()
+	if _, _, ok := s.thumb(2); ok && d.Y != 0 {
+		a.H = max(0, min(a.Y+a.H, b.H-barWide-barGap)-a.Y)
+	}
+	if _, _, ok := s.thumb(1); ok && d.X != 0 {
+		v := s.vbarStrip(b)
+		if s.rtl() {
+			x1 := a.X + a.W
+			a.X = max(a.X, v.X+v.W)
+			a.W = max(0, x1-a.X)
+		} else {
+			a.W = max(0, min(a.X+a.W, v.X)-a.X)
+		}
+	}
+	return a
 }
 
 // clampNow re-clamps after the content or view changed.

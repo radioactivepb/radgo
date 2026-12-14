@@ -247,3 +247,19 @@ func TestGridAndForm(t *testing.T) {
 		t.Error("hidden child kept its cell")
 	}
 }
+
+// TestGridGrowIsBase checks that grid.Grow is Base.Grow, the flex share
+// every widget has (#120): a grid in a column with Grow = 1 takes the
+// spare height. It did not compile while Grid.Grow was the column
+// weights (now ColGrow).
+func TestGridGrowIsBase(t *testing.T) {
+	top := WithSize(&Spacer{}, 10, 30)
+	g := NewGrid(1, WithSize(&Spacer{}, 10, 10))
+	g.Grow = 1
+	col := Column(top, g).WithGap(0)
+	r, _ := newTestRoot(t, 100, 200, col)
+	r.Frame()
+	if got := g.Rect(); got.Y != 30 || got.H != 170 {
+		t.Errorf("growing grid %+v, want y 30 h 170", got)
+	}
+}

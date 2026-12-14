@@ -13,3 +13,4 @@
 #   go run ./internal/apicompat -dir ../radui-go -only-breaks
 # It must report 0 failing before a release is tagged.
 widget: Tree.Label: field removed (use Tree.RowLabel for node names; Tree.Label is now Base.Label, the tree's accessible name, settable with SetLabel) — v2.0.0 — the deprecated func(N) string field hid Base.Label, so tree.Label = "Feeds" did not compile (issue #97)
+widget: Grid.Grow: renamed ColGrow (same []float64 column weights); grid.Grow is now Base.Grow, the grid's flex share like every widget's — v2.0.0 — the []float64 field hid Base.Grow, so grid.Grow = 1 did not compile (#120, same defect as #97)

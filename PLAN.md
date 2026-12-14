@@ -22,6 +22,10 @@ checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
+## 2.0 (milestone v2.0.0, branch v2)
+
+- #120 (locked break U3): widget `Grid.Grow` (column weights) is renamed `Grid.ColGrow`, beside `ColGap`; `grid.Grow` is now `Base.Grow`, the grid's flex share in its parent, as on every widget. Migration: rename `g.Grow = []float64{...}` to `g.ColGrow`. Branch `v2-120-grid-colgrow`.
+
 ## v1.2.0
 
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.

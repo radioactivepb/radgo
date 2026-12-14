@@ -383,3 +383,18 @@ func TestTableAlignRTL(t *testing.T) {
 		t.Errorf("rtl AlignRight -> %v", got)
 	}
 }
+
+// A DirectionalIcon with one side nil draws the other in both
+// directions, and with both nil draws nothing, instead of panicking.
+func TestDirectionalIconNil(t *testing.T) {
+	var got []string
+	one := DirectionalIcon(nil, func(p *Painter, r gfx.Rect, c gfx.Color) { got = append(got, "rtl") })
+	none := DirectionalIcon(nil, nil)
+	r, h := newTestRoot(t, 300, 100, Row(NewIconButton(one, "a", nil), NewIconButton(none, "b", nil)))
+	frameOf(r, h)
+	r.SetDirection(DirRTL)
+	frameOf(r, h)
+	if fmt.Sprint(got) != "[rtl rtl]" {
+		t.Errorf("drew %v", got)
+	}
+}

@@ -58,9 +58,18 @@ func TintIcon(ic Icon, c gfx.Color) Icon {
 // that point along the reading direction: back and forward, undo and
 // redo, indent. Other icons are never mirrored in a right-to-left
 // layout. Package widget/icon has Back, Forward, Undo and Redo made
-// this way.
+// this way. A nil ltr or rtl draws the other one in both directions.
 func DirectionalIcon(ltr, rtl Icon) Icon {
+	if ltr == nil {
+		ltr = rtl
+	}
+	if rtl == nil {
+		rtl = ltr
+	}
 	return func(p *Painter, r gfx.Rect, c gfx.Color) {
+		if rtl == nil {
+			return
+		}
 		if p.Direction() == DirRTL {
 			rtl(p, r, c)
 			return

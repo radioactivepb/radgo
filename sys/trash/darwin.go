@@ -4,6 +4,7 @@ package trash
 
 import (
 	"fmt"
+	"os"
 	"unicode/utf8"
 	"unsafe"
 
@@ -23,12 +24,21 @@ func move(abs string) error {
 	if err := objc.Load(); err != nil {
 		return fmt.Errorf("trash: %w", err)
 	}
+	// fileURLWithPath: alone asks the file system whether the path is a
+	// folder, following a symbolic link, and a link to a folder would get
+	// a trailing slash that names the folder it points to. Say it
+	// ourselves from Lstat, so a link is always trashed as the link.
+	fi, err := os.Lstat(abs)
+	if err != nil {
+		return fmt.Errorf("trash: %w", err)
+	}
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
 	fm := objc.Class("NSFileManager").Send("defaultManager")
 	var nserr objc.ID // receives an autoreleased NSError
+	url := objc.Class("NSURL").Send("fileURLWithPath:isDirectory:", objc.String(abs), fi.IsDir())
 	ok := fm.SendBool("trashItemAtURL:resultingItemURL:error:",
-		objc.FileURL(abs), objc.ID(0), unsafe.Pointer(&nserr))
+		url, objc.ID(0), unsafe.Pointer(&nserr))
 	if ok {
 		return nil
 	}

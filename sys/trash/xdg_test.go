@@ -394,3 +394,34 @@ func TestEscapePath(t *testing.T) {
 		}
 	}
 }
+
+// A sticky $topdir/.Trash made by another user is not used: its owner
+// could swap the $uid folder inside it for a link.
+func TestTopTrashForeignAdmin(t *testing.T) {
+	uid := os.Getuid()
+	other := uid + 1
+	top := t.TempDir()
+	admin := filepath.Join(top, ".Trash")
+	mkdir(t, admin, 0o777|os.ModeSticky)
+	fi, err := os.Lstat(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !adminOwned(fi, uid) {
+		t.Error("own .Trash refused")
+	}
+	if uid != 0 {
+		if adminOwned(fi, other) {
+			t.Errorf(".Trash of uid %d accepted for uid %d", uid, other)
+		}
+		return
+	}
+	// As root the folder can be handed to another user for real.
+	if err := os.Lchown(admin, 4242, 4242); err != nil {
+		t.Skip(err)
+	}
+	got, err := topTrash(top, 0)
+	if err != nil || got != filepath.Join(top, ".Trash-0") {
+		t.Fatalf("got %q, %v; want .Trash-0", got, err)
+	}
+}

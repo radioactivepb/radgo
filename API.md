@@ -217,15 +217,15 @@ A gap in an API is acceptable; incorrect behaviour is not.
   change or be removed without the deprecation steps below, and other
   packages here must not depend on one for anything they document as
   working.
-- No experimental package is inside the v1 compatibility promise (Josh, 2026-12-11, radlib #33; the same rule as radlib-go). Experimental packages may change in any release; they graduate one at a time in a minor release by dropping their `Experimental:` line, and the release notes name them. Every other public package is stable: from v1.0.0 it changes only in compatible ways until v2. Commands (`apps/notes`, `examples/`) and `internal/` are not API.
+- No experimental package is inside the v2 compatibility promise (Josh, 2026-12-11, radlib #33; the same rule as radlib-go). Experimental packages may change in any release; they graduate one at a time in a minor release by dropping their `Experimental:` line, and the release notes name them. Every other public package is stable: from v2.0.0 it changes only in compatible ways until v3. Commands (`apps/notes`, `examples/`) and `internal/` are not API.
 - What a package does not support is listed in its doc. Unsupported
   input returns an error or is documented as skipped; it is never
   silently handled wrongly.
 
 ## Compatibility and deprecation
 
-From v1.0.0, callers' code must keep compiling and behaving the same
-for every stable package until v2:
+From v2.0.0, callers' code must keep compiling and behaving the same
+for every stable package until v3:
 
 - Add rather than change. A new field, method, function or optional
   interface is fine; a changed signature, a removed identifier or a new

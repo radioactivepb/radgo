@@ -73,6 +73,12 @@ needs Josh's yes. The sample app and 2.0 milestones (steps 4 and 5) follow 1.1.
 - #210 doc/markdown: runs of blank lines in deeply nested lists and footnote definitions parse in linear time (64 KB
   took about 24 s, now about 10 ms): as in cmark, a blank line after another stops at the first list it reaches. No
   API or output change; no depth cap needed. Branch fix/210-markdown-nested-lists.
+- #211 doc/markdown: new `ParseErr(src, opt) (*Node, error)` returns Parse's tree plus an error wrapping new
+  `ErrTooLarge` when `Options.MaxNodes` cut the document or `Options.MaxPaddedCells` ended a table. Additive.
+- #212 doc/markdown: with GFM autolinks, Link and Text offsets are right after entities, backslash escapes and Smart
+  punctuation (they could point past the end of the source with Smart on, or at the wrong bytes); task-list text
+  after an entity too. Not covered: offsets after an escaped `\|` in a table cell (#223). No output change. Branch
+  fix/211-212-markdown (both).
 - #170 net/mimesniff: isMP4 no longer matches ftyp box sizes of 2^31 and over on 32-bit platforms; 386 seed tests for
   snappy, apng, mimesniff. Branch test/170-386-length-seeds.
 - #123 font/sfnt: variable TrueType fonts through main's `Font.Instance`: gvar outlines (IUP, phantom points), HVAR or

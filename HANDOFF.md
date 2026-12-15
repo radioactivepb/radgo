@@ -2,7 +2,15 @@
 
 Both repos carry the same file. It holds a short "Start here", the work that stopped mid-way, and how to get access. Standing rules and decisions are in DECISIONS.md, roles in TEAM.md. To-do items live in Forgejo issues and milestones, not in markdown.
 
-## STATE (Dec 15, 2026, ~10:20 AM CT) — read this first
+## STATE (Dec 15, 2026, ~12:30 PM CT) — read this first
+
+**1.3.0 is ready for Josh's smoke run.** Release review done (Opus high, radlib `reviews/release-review-1.3.0.md`): **Ready**, after its text fixes were applied and merged today. apicompat: radlib 0 changes; radui 3 compatible additions (a11y.TextLine.XStart, CodeEditor.Find, CodeEditor.ReplaceAll). Gates green on both mains: gofmt, vet, builds for linux/windows/darwin amd64+arm64 and linux/windows 386, `go test -short`, -race on packages changed since v1.2.0. Forgejo CI green on radlib dfc1e41 / radui 353b755 (later commits are docs only).
+- Smoke kit (`testing/v1.3.0-smoke-tests.md` + runners) re-pinned to radlib 3832f2f1 / radui 46b8e594; nothing in flight.
+- Josh, Dec 15 ~11:20 AM CT: radlib #51 #15 off v1.3.0 (no milestone); radui #157 second half goes to 2.0: fixed on radui v2 abe129b (libwayland-style delete_id), issue closed on v2.0.0. Open v1.3.0 issues: radlib #185 #50 #49; radui #109 #94 #85 #81 #61 (all real-machine checks in the kit).
+
+**Next:** Josh runs the kit on Mac, Windows 11 ARM, Fedora KDE → fix findings (Opus medium, reviewed) → tag on Josh's yes: radlib v1.3.0 (fill final sha + gates into release/v1.3.0-notes.md, date in CHANGELOG), release page via Forgejo API; then radui `go get git.radon.win/radon/radlib-go@v1.3.0 && go mod tidy`, gates, update notes line 3 (pin), tag radui v1.3.0 + release page → merge main into v2 both repos → 2.0 testing (re-pin `testing/v2.0.0-pre-merge-tests.md` to v2 heads first: radlib v2 4bf4b58, radui v2 abe129b at time of writing).
+
+## STATE (Dec 15, 2026, ~10:20 AM CT) — superseded by the section above
 
 **Where we are:** unchanged plan: the next step is **Josh runs the 1.3.0 smoke kit** (radlib `testing/v1.3.0-smoke-tests.md`; run blocks check out radlib origin/main). Nothing is in flight; no branch is half-done. Lead stopped on Josh's ~10:45 AM CT wind-down (tokens tight).
 

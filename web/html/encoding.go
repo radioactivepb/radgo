@@ -247,7 +247,7 @@ func lowerByte(c byte) byte {
 func charsetFromContent(s string) (string, bool) {
 	i := 0
 	for {
-		j := strings.Index(strings.ToLower(s[i:]), "charset")
+		j := strings.Index(asciiLower(s[i:]), "charset")
 		if j < 0 {
 			return "", false
 		}

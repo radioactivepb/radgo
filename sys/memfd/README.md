@@ -116,7 +116,7 @@ Without memfd\_create (Linux before 3.17, or a seccomp filter that refuses it wi
 func (f *File) Close() error
 ```
 
-Close unmaps and closes the file.
+Close unmaps and closes the file and sets FD to -1. Closing it again returns syscall.EBADF without closing anything.
 
 <a name="File.Resize"></a>
 ### func (\*File) Resize

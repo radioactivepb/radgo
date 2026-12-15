@@ -659,7 +659,20 @@ func aacConfig(rate, ch int) []byte {
 			idx = i
 		}
 	}
-	v := 2<<11 | idx<<7 | (ch&15)<<3
+	// channelConfiguration (ISO/IEC 14496-3 table 1.19) is not the
+	// channel count: 7.1 is 7, 6.1 is 11, 22.2 is 13; other counts get 0.
+	config := 0
+	switch ch {
+	case 1, 2, 3, 4, 5, 6:
+		config = ch
+	case 7:
+		config = 11
+	case 8:
+		config = 7
+	case 24:
+		config = 13
+	}
+	v := 2<<11 | idx<<7 | config<<3
 	return []byte{byte(v >> 8), byte(v)}
 }
 

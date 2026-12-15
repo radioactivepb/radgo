@@ -214,7 +214,8 @@ func parseEsds(p []byte) (oti uint8, dsi []byte) {
 }
 
 // aacInfo reads the sample rate and channel count from an
-// AudioSpecificConfig, using the SBR extension rate when signalled.
+// AudioSpecificConfig, using the SBR extension rate when signalled. The
+// channel count is 0 when the channelConfiguration does not give one.
 func aacInfo(asc []byte) (rate, ch int, ok bool) {
 	if len(asc) < 2 {
 		return 0, 0, false
@@ -236,11 +237,29 @@ func aacInfo(asc []byte) (rate, ch int, ok bool) {
 		ot = 32 + br.read(6)
 	}
 	rate = readRate()
-	ch = br.read(4)
+	ch = aacChannels(br.read(4))
 	if ot == 5 || ot == 29 {
 		rate = readRate() // explicit SBR: extension sampling frequency
 	}
 	return rate, ch, rate > 0 && !br.err
+}
+
+// aacChannels returns the channel count of an AAC channelConfiguration
+// (ISO/IEC 14496-3 table 1.19), or 0 for 0 (layout in a program config
+// element) and reserved values. It is not the configuration number: 7
+// is 7.1, eight channels.
+func aacChannels(config int) int {
+	switch config {
+	case 1, 2, 3, 4, 5, 6:
+		return config
+	case 7, 12, 14:
+		return 8
+	case 11:
+		return 7
+	case 13:
+		return 24
+	}
+	return 0
 }
 
 type bitReader struct {

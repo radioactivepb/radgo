@@ -85,3 +85,14 @@ func TestWriterSubtitleDuration(t *testing.T) {
 		}
 	}
 }
+
+// The A_AAC fallback CodecPrivate stores a channelConfiguration, not the
+// channel count (#291).
+func TestAACConfigChannels(t *testing.T) {
+	for ch, want := range map[int]int{1: 1, 2: 2, 6: 6, 7: 11, 8: 7, 9: 0, 24: 13} {
+		c := aacConfig(48000, ch)
+		if got := int(c[1]>>3) & 15; got != want {
+			t.Errorf("%d channels: channelConfiguration %d, want %d", ch, got, want)
+		}
+	}
+}

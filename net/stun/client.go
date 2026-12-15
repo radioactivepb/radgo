@@ -119,6 +119,8 @@ type Client struct {
 	once sync.Once
 	done chan struct{}
 	err  error
+
+	closeOnce sync.Once
 }
 
 // NewClient returns a client that reads from conn. Close the client to
@@ -166,13 +168,12 @@ func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message,
 // clears it with SetReadDeadline(time.Time{}). Close is safe to call more
 // than once.
 func (c *Client) Close() error {
-	select {
-	case <-c.done:
-		return nil
-	default:
-	}
-	close(c.done)
-	return c.conn.SetReadDeadline(time.Unix(1, 0))
+	var err error
+	c.closeOnce.Do(func() {
+		close(c.done)
+		err = c.conn.SetReadDeadline(time.Unix(1, 0))
+	})
+	return err
 }
 
 // Bind sends a Binding request to server and returns the reflexive

@@ -291,7 +291,9 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 	}
 }
 
-// WritePacket adds a frame.
+// WritePacket adds a frame. A packet may have a negative PTS (frames
+// before the start of an edit, for example) down to 32.768 seconds before
+// 0; an earlier PTS is an error.
 func (w *Writer) WritePacket(p media.Packet) error {
 	if w.closed {
 		return errors.New("matroska: write after Close")
@@ -312,12 +314,17 @@ func (w *Writer) WritePacket(p media.Packet) error {
 		ms-w.cTime > math.MaxInt16 || ms-w.cTime < math.MinInt16 ||
 		(ms-w.cTime >= w.ClusterDuration && (!w.hasVideo || isVideo && p.Key)) ||
 		ms-w.cTime >= 4*w.ClusterDuration
+	if newCluster && ms < math.MinInt16 {
+		// A cluster timestamp cannot be negative, so a block before 0
+		// is stored as a negative offset from a cluster at 0.
+		return fmt.Errorf("matroska: packet PTS %d is more than 32.768 s before 0", p.PTS)
+	}
 	if newCluster {
 		if err := w.flushCluster(); err != nil {
 			return err
 		}
 		w.cOpen = true
-		w.cTime = ms
+		w.cTime = max(ms, 0) // the stored Timestamp; blocks before 0 get negative offsets
 	}
 	if (isVideo && p.Key && (len(w.cues) == 0 || w.cues[len(w.cues)-1].pos != w.off-w.segData || w.cues[len(w.cues)-1].track != wt.num)) ||
 		(!w.hasVideo && newCluster) {
@@ -408,7 +415,7 @@ func (w *Writer) flushCluster() error {
 		return nil
 	}
 	var e ElementWriter
-	e.Uint(idTimestamp, uint64(max(w.cTime, 0)))
+	e.Uint(idTimestamp, uint64(w.cTime))
 	body := append(e.Buf, w.cluster...)
 	var c []byte
 	c = appendID(c, idCluster)

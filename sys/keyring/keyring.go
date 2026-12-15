@@ -157,12 +157,23 @@ type Keyring struct {
 	key     []byte // nil for a plain session
 
 	mu       sync.Mutex
-	replies  map[uint32]chan *dbus.Message
+	replies  map[uint32]pendingReply
 	prompts  map[string]chan *dbus.Message
 	err      error
 	done     chan struct{}
-	owner    string // the service's unique bus name; prompt signals must come from it
+	owner    string // the service's unique bus name; replies and prompt signals must come from it
 	collPath string // resolved collection, once known
+}
+
+// busDaemon is the bus's own name, the sender of its replies and errors.
+const busDaemon = "org.freedesktop.DBus"
+
+// pendingReply is a call waiting for its reply, which is taken only from
+// from (or from the bus, which answers with errors such as ServiceUnknown):
+// any client on the bus can send a reply with a matching serial.
+type pendingReply struct {
+	ch   chan *dbus.Message
+	from string
 }
 
 // Open connects to the session bus and opens a session with the Secret
@@ -199,7 +210,7 @@ func OpenAddr(ctx context.Context, address string, o *Options) (*Keyring, error)
 }
 
 func open(ctx context.Context, bus *dbus.Conn, o *Options) (*Keyring, error) {
-	k := &Keyring{bus: bus, replies: map[uint32]chan *dbus.Message{},
+	k := &Keyring{bus: bus, replies: map[uint32]pendingReply{},
 		prompts: map[string]chan *dbus.Message{}, done: make(chan struct{})}
 	if o != nil {
 		k.opts = *o
@@ -208,7 +219,7 @@ func open(ctx context.Context, bus *dbus.Conn, o *Options) (*Keyring, error) {
 		k.opts.Collection = "default"
 	}
 	go k.read()
-	if err := k.openSession(ctx); err != nil {
+	fail := func(err error) (*Keyring, error) {
 		k.Close()
 		var e *Error
 		if errors.As(err, &e) && (e.Name == "org.freedesktop.DBus.Error.ServiceUnknown" ||
@@ -217,12 +228,21 @@ func open(ctx context.Context, bus *dbus.Conn, o *Options) (*Keyring, error) {
 		}
 		return nil, err
 	}
-	// Prompts report through signals, which any client on the bus can
-	// send: only the service's own count.
-	vs, err := k.call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", busName)
+	// Replies and prompt signals can be sent by any client on the bus:
+	// only the service's own count. Learn its unique name before the first
+	// call to it, starting it first if it is activatable and not running.
+	getOwner := func() ([]any, error) {
+		return k.call(ctx, busDaemon, "/org/freedesktop/DBus", busDaemon, "GetNameOwner", "s", busName)
+	}
+	vs, err := getOwner()
+	if e := (*Error)(nil); errors.As(err, &e) && e.Name == "org.freedesktop.DBus.Error.NameHasNoOwner" {
+		if _, err := k.call(ctx, busDaemon, "/org/freedesktop/DBus", busDaemon, "StartServiceByName", "su", busName, uint32(0)); err != nil {
+			return fail(err)
+		}
+		vs, err = getOwner()
+	}
 	if err != nil {
-		k.Close()
-		return nil, err
+		return fail(err)
 	}
 	if len(vs) != 1 || str(vs[0]) == "" {
 		k.Close()
@@ -231,8 +251,11 @@ func open(ctx context.Context, bus *dbus.Conn, o *Options) (*Keyring, error) {
 	k.mu.Lock()
 	k.owner = str(vs[0])
 	k.mu.Unlock()
+	if err := k.openSession(ctx); err != nil {
+		return fail(err)
+	}
 	// Ask for the signals before any prompt can send one.
-	if _, err := k.call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+	if _, err := k.call(ctx, busDaemon, "/org/freedesktop/DBus", busDaemon, "AddMatch", "s",
 		"type='signal',interface='"+ifPrompt+"',member='Completed'"); err != nil {
 		k.Close()
 		return nil, err
@@ -323,8 +346,8 @@ func (k *Keyring) read() {
 		if err != nil {
 			k.mu.Lock()
 			k.err = ErrClosed
-			for s, ch := range k.replies {
-				close(ch)
+			for s, p := range k.replies {
+				close(p.ch)
 				delete(k.replies, s)
 			}
 			for p, ch := range k.prompts {
@@ -337,11 +360,15 @@ func (k *Keyring) read() {
 		switch m.Type {
 		case dbus.MethodReturn, dbus.Error:
 			k.mu.Lock()
-			ch := k.replies[m.ReplySerial]
-			delete(k.replies, m.ReplySerial)
+			p, ok := k.replies[m.ReplySerial]
+			if ok && m.Sender != "" && (m.Sender == p.from || m.Sender == busDaemon) {
+				delete(k.replies, m.ReplySerial)
+			} else {
+				p.ch = nil // not ours to take: a forged or stray reply
+			}
 			k.mu.Unlock()
-			if ch != nil {
-				ch <- m
+			if p.ch != nil {
+				p.ch <- m
 			}
 		case dbus.Signal:
 			if m.Iface == ifPrompt && m.Member == "Completed" {
@@ -383,7 +410,11 @@ func (k *Keyring) call(ctx context.Context, dest, path, iface, member, sig strin
 		k.mu.Unlock()
 		return nil, err
 	}
-	k.replies[serial] = ch
+	from := k.owner
+	if dest == busDaemon {
+		from = busDaemon
+	}
+	k.replies[serial] = pendingReply{ch: ch, from: from}
 	k.mu.Unlock()
 	select {
 	case m, ok := <-ch:

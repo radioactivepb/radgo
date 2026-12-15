@@ -49,9 +49,9 @@ func TestNestedRepeatedTablesBounded(t *testing.T) {
 	_, err := mfRead(t, mfODT(t, "", inner, nil))
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
-		if !strings.Contains(err.Error(), "document too large") {
-			t.Errorf("message %q is not generic", err)
-		}
+	}
+	if !strings.Contains(err.Error(), "document too large") {
+		t.Errorf("message %q is not generic", err)
 	}
 	// Two levels is 6400*6401 cells, also over the budget.
 	inner = mfTable(100, 64, mfTable(100, 64, `<text:p>x</text:p>`))

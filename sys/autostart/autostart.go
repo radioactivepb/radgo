@@ -20,7 +20,10 @@
 package autostart
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"strings"
 
 	"git.radon.win/radon/radlib-go/internal/errs"
 )
@@ -28,6 +31,9 @@ import (
 // App describes the program to start at login.
 type App struct {
 	// ID is the app ID ("org.example.App"), naming the autostart entry.
+	// It must not be empty, ".", "..", or contain a path separator or a
+	// control character: Enable, Disable and Enabled reject such an ID,
+	// which would name a file outside the autostart folder.
 	ID string
 	// Name is shown in the desktop's startup settings.
 	Name string
@@ -58,4 +64,17 @@ func (a App) command() ([]string, error) {
 		cmd = []string{exe}
 	}
 	return append(append([]string{}, cmd...), a.Args...), nil
+}
+
+// checkID rejects an ID that would name a file outside the autostart
+// folder.
+func checkID(id string) error {
+	if id == "" {
+		return errors.New("autostart: App.ID is empty")
+	}
+	if id == "." || id == ".." || strings.ContainsAny(id, `/\`) ||
+		strings.ContainsFunc(id, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return fmt.Errorf("autostart: invalid App.ID %q", id)
+	}
+	return nil
 }

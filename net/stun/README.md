@@ -403,7 +403,7 @@ NewResponse starts a response to req with the same transaction ID.
 func (b *Builder) Add(t AttrType, v []byte) *Builder
 ```
 
-Add appends a raw attribute, padded to four bytes.
+Add appends a raw attribute, padded to four bytes. Lengths are not checked: the caller must keep v within 65535 bytes and the message body within 65535 bytes, or the message is malformed.
 
 <a name="Builder.AddAddress"></a>
 ### func (\*Builder) AddAddress
@@ -605,7 +605,7 @@ Close stops the reader by setting a past read deadline on the socket. The deadli
 func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message, error)
 ```
 
-Do sends req to server and waits for the response.
+Do sends req to server and waits for the response. After Close it returns net.ErrClosed; if the reader has stopped on a socket error, it returns that error instead of waiting out the retransmission schedule.
 
 <a name="Client.Transactor"></a>
 ### func (\*Client) Transactor

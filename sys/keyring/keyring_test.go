@@ -78,6 +78,9 @@ type fakeService struct {
 	wrongSession bool          // GetSecret returns another session's secret
 	locked       bool          // the collection is locked
 	silent       string        // Iface.Member of a call never answered
+	hold         string        // Iface.Member of a call answered only after release
+	held         chan struct{} // gets a value when the held call arrives
+	release      chan struct{} // closed to answer the held call
 	promptDelay  time.Duration // prompts complete after this long
 
 	// State.
@@ -149,7 +152,17 @@ func (f *fakeService) serve(owned chan bool) {
 		}
 		f.mu.Lock()
 		f.calls = append(f.calls, m.Iface+"."+m.Member)
-		if f.silent != m.Iface+"."+m.Member {
+		switch m.Iface + "." + m.Member {
+		case f.silent:
+		case f.hold:
+			go func() {
+				f.held <- struct{}{}
+				<-f.release
+				f.mu.Lock()
+				f.handle(m, vs)
+				f.mu.Unlock()
+			}()
+		default:
 			f.handle(m, vs)
 		}
 		f.mu.Unlock()

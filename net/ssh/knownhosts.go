@@ -13,7 +13,8 @@ import (
 	"strings"
 )
 
-// KnownHosts holds parsed OpenSSH known_hosts files.
+// KnownHosts holds parsed OpenSSH known_hosts files. Host names match
+// case-insensitively, in plain and hashed (|1|) entries alike, as in OpenSSH.
 type KnownHosts struct {
 	entries []khEntry
 }
@@ -113,7 +114,11 @@ func matchHashed(p, host string) bool {
 	return hmac.Equal(m.Sum(nil), want)
 }
 
+// matches reports whether host (as built by hostString) matches e. Host names
+// are case-insensitive: like OpenSSH, the name is lowercased before it is
+// compared with a plain pattern or hashed for a |1| pattern.
 func (e *khEntry) matches(host string) bool {
+	host = strings.ToLower(host)
 	ok := false
 	for _, p := range e.patterns {
 		neg := strings.HasPrefix(p, "!")
@@ -122,7 +127,7 @@ func (e *khEntry) matches(host string) bool {
 		if strings.HasPrefix(p, "|1|") {
 			m = matchHashed(p, host)
 		} else {
-			m = wildMatch(strings.ToLower(p), strings.ToLower(host))
+			m = wildMatch(strings.ToLower(p), host)
 		}
 		if m && neg {
 			return false

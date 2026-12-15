@@ -131,8 +131,7 @@ type ParseError struct {
 // Error returns the error message.
 func (e *ParseError) Error() string { return fmt.Sprintf("ini: line %d: %s", e.Line, e.Msg) }
 
-// maxLine bounds the length of one logical value, so a hostile file of
-// endless continuation lines cannot grow without limit beyond its own size.
+// maxKeys bounds the number of keys in one section.
 const maxKeys = 1 << 24
 
 // Parse parses an INI file.
@@ -234,6 +233,15 @@ func (p *iniParser) stripComment(line string) (string, bool) {
 	if !p.o.InlineComments {
 		return line, false
 	}
+	// A quote opens a value when only blanks lie between the line's
+	// first delimiter and it. Find that span once: a
+	// test per quote made a line of quotes quadratic (#252).
+	delim, valStart := -1, -1
+	if p.o.Quotes {
+		if delim = strings.IndexAny(line, p.delims); delim >= 0 {
+			valStart = len(line) - len(strings.TrimLeft(line[delim+1:], blanks))
+		}
+	}
 	var quote byte
 	for i := 0; i < len(line); i++ {
 		c := line[i]
@@ -246,7 +254,7 @@ func (p *iniParser) stripComment(line string) (string, bool) {
 				}
 				continue
 			}
-			if (c == '"' || c == '\'') && p.afterDelimiter(line[:i]) {
+			if (c == '"' || c == '\'') && delim >= 0 && delim < i && i <= valStart {
 				quote = c
 				continue
 			}
@@ -256,13 +264,6 @@ func (p *iniParser) stripComment(line string) (string, bool) {
 		}
 	}
 	return line, false
-}
-
-// afterDelimiter reports whether s is a key and delimiter plus blanks, so
-// that a quote after it opens a value.
-func (p *iniParser) afterDelimiter(s string) bool {
-	i := strings.IndexAny(s, p.delims)
-	return i >= 0 && strings.Trim(s[i+1:], blanks) == ""
 }
 
 func (p *iniParser) line(line string, no int) error {

@@ -3,6 +3,7 @@ package xlsx
 import (
 	"bytes"
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,3 +84,11 @@ func TestB4CarriageReturnRoundTrip(t *testing.T) {
 	}
 }
 
+// DOC-4: the #285 cap lived in the reader only; FormatNumber was quadratic
+// in the decimals of a code.
+func TestB4FormatNumberHugeCode(t *testing.T) {
+	code := "0." + strings.Repeat("0", 1<<20)
+	if got := FormatNumber(1234.5678, code, false); got != "1234.5678" {
+		t.Errorf("got %.20q, want the General rendering", got)
+	}
+}

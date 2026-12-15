@@ -144,6 +144,8 @@ type DocView struct {
 	// so an application's OnTask does not replace that.
 	taskEdit func(item *Block, checked bool)
 
+	listLevel int // lists being built around the current one, for bullets
+
 	blocks []Block
 	top    []docTop    // one per top-level block
 	heads  TypeScale   // the type scale headings were built with
@@ -875,7 +877,9 @@ func (d *DocView) list(b *Block) Widget {
 	items := &docColumn{gapEm: gap}
 	items.Axis = Vertical
 	digits := len(strconv.Itoa(max(b.Start, 0) + len(b.Children)))
-	depth := d.listDepth(b)
+	depth := d.listLevel
+	d.listLevel++
+	defer func() { d.listLevel-- }()
 	var rows []Widget
 	for i := range b.Children {
 		it := &b.Children[i]
@@ -921,28 +925,6 @@ func (d *DocView) list(b *Block) Widget {
 	}
 	items.SetChildren(rows...)
 	return items
-}
-
-// listDepth counts the lists around b, for choosing bullets.
-func (d *DocView) listDepth(b *Block) int {
-	var walk func(bs []Block, depth int) int
-	walk = func(bs []Block, depth int) int {
-		for i := range bs {
-			x := &bs[i]
-			if x == b {
-				return depth
-			}
-			nd := depth
-			if x.Kind == BlockList {
-				nd++
-			}
-			if r := walk(x.Children, nd); r >= 0 {
-				return r
-			}
-		}
-		return -1
-	}
-	return max(0, walk(d.blocks, 0))
 }
 
 func (d *DocView) table(b *Block) Widget {

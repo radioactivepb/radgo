@@ -442,8 +442,10 @@ monospace tab stops, Tab/Shift+Tab indenting, Enter that keeps the
 indentation, undo, selection, the clipboard and input methods. A
 `syntax.Highlighter` is a `LazyStyler`: the editor has it tokenize only
 up to the lines in view, catching up between frames; it keeps its own
-copy of the text. Folding, a minimap, language-server features and
-multiple cursors are not part of it.
+copy of the text. `Find` and `ReplaceAll` search the buffer with a
+regexp without copying it, for a find bar over a large file (mark the
+hits with a `MatchStyler`). Folding, a minimap, language-server features
+and multiple cursors are not part of it.
 
 ```go
 code := widget.NewCodeEditor()

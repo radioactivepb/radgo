@@ -18,6 +18,47 @@ and tags v1.2.0). Feature freeze is on (only v1.2.0, 2.0 and bug fixes). 2.0: ra
 locked API breaks are done; fold-ins (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt)
 are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags: radlib v1.1.0, radui v1.1.0.
 
+## v1.2.1 (branches held until v1.2.0 ships)
+
+- CodeEditor big files (#115, `feat/115-editor-big-files`, on #114): an edit inside a long line lays out only the
+  chunks from the one before the edit to the first new cut that matches an old one past it (cuts depend only on the
+  text after the previous cut), splicing the old chunks back in, moved; it reads no more of the line. Chunk layouts
+  are dropped once more than 64 are held and they were not used in the last two paints, and laid out again on
+  demand (each chunk keeps its advance and metrics): a 5 MB line holds 14 MB after opening instead of 364 MB. Grapheme
+  and word moves at a long line's start or end, clicks (snapOff) and Backspace/Home in long lines read only around
+  the caret. The width is measured over the buffer's pieces without copying, counting columns only for lines that
+  could be the widest; an edit in one long line takes the width from its layout. Text, SelectedText and line reads
+  copy once, not twice. BenchmarkCodeEditorBig (Linux amd64 cloud VM, keystroke or edit plus frame and paint): 5 MB
+  line insert/delete at start/middle/end 32-121 ms to 5-6 ms, open plus first paint 1.38 s to 0.57 s; 10 MB
+  200k-line file open 42 to 28 ms, select-all plus Delete 12.5 to 6.9 ms; edits and scrolling in the 10 MB file stay
+  about 5 ms (the paint of the editor itself). Left: an edit in a long line holding tabs reads the line again;
+  forced 4 KB cuts in long non-ASCII runs move with every edit before them; a styler's StyleLine gets the whole line;
+  Up/Down in a long line counts columns from the line start; the a11y node carries the whole text and, for lines in
+  view, an x per byte; radlib `text/buffer` keeps the text of every SetText in its add buffer.
+- CodeEditor big files, part 2 (#115, `feat/115-big-files-2` on `feat/115-editor-big-files` + main; needs radlib
+  `fix/115-buffer`, pinned at 87dd6fa0 for testing): new `CodeEditor.Find(re, from, backward)` and
+  `ReplaceAll(re, repl)` search the buffer a line at a time without copying the text (10 MB, word at the end: 9 ms
+  and 15 KB, against 7 ms and 10 MB for Text plus regexp; `(?i)` 150 ms, regexp-bound; ReplaceAll of 50,000 matches
+  313 ms, mostly radlib buffer.Apply). Styled long lines are patched like plain ones: only chunks whose styles
+  changed are laid out again (TestCodeEditorLongLinePatch styled: 103 of 120 edits were whole layouts, now 2; a
+  MatchStyler on a 5 MB line 77 to 63 ms per keystroke, the rest is the styler's regexp over the line). Multi-line
+  styling was already incremental (only rows in view after the edit are restyled; 10 MB Go file with a Highlighter:
+  5-8 ms per keystroke plus frame). Access copies the text once per change (buffer version) and gives a long line
+  only its part in view; short rows take LineCarets once: AccessTree after a repaint 10 MB file 8.7 ms to 0.19 ms,
+  5 MB line 564 ms and 729 MB to 0.76 ms. AT-SPI TextChanged quotes at most 1 MiB (whole offset and length), so
+  opening a file over D-Bus's 128 MB limit no longer loses the signal. radlib buffer: SetText text freed (5 x 10 MB
+  SetText: 87 to 23 MB held), grapheme/word moves read a window (2 MB line: 15-20 ms to 4-6 us), Column 37 to 1.5 ms.
+  Left: a styler still gets the whole long line per edit; AT-SPI text methods convert offsets from the text start
+  (bytesAt); TextArea restyles every line per edit; highlight's validTo walk after an edit is O(lines).
+  Review fixes: a long line's access node keeps the whole line's Start and End (AT-SPI line reading reads the whole
+  line from any offset in it) and gives x positions only for the part in view through the new additive
+  `a11y.TextLine.XStart` (zero keeps the old meaning; the AT-SPI adapter pins offsets outside X to the view's edges
+  and walks only X; TestClippedLongLine). `Find(nil, ...)` reports no match and `ReplaceAll(nil, ...)` replaces
+  nothing, instead of panicking. ReplaceAll is linear in the matches (1 MB file, `return` to `RETURN`: 50,000
+  matches 0.38 s, 100,000 0.75 s, 200,000 1.6 s, 500,000 4.4 s; about 10 KB short-lived allocation per match, peak
+  Sys 58 to 443 MB), mostly radlib buffer.Apply splitting and joining its tree once per edit; left as is and
+  documented in its godoc.
+
 ## v1.2.0
 
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.

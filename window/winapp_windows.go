@@ -23,6 +23,9 @@ func (a winApp) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ww == nil { // the UI thread has stopped and ran nothing (#161)
+		return nil, errAppClosed
+	}
 	return winWin{ww}, nil
 }
 

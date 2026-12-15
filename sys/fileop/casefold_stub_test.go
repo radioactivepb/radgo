@@ -24,15 +24,25 @@ import (
 // stand-ins need cannot exist side by side.
 func needExactNames(t *testing.T, dir string) {
 	t.Helper()
+	if foldsNames(t, dir) {
+		t.Skip("the temporary folder folds names; the stand-in needs exact names")
+	}
+}
+
+// foldsNames reports whether dir's file system finds a name under another
+// letter case or Unicode normalisation, by writing a probe file there.
+func foldsNames(t *testing.T, dir string) bool {
+	t.Helper()
 	for _, pair := range [][2]string{{"a", "A"}, {"caf\u00e9", "cafe\u0301"}} {
 		p := filepath.Join(dir, pair[0])
 		write(t, p, "")
 		_, err := os.Lstat(filepath.Join(dir, pair[1]))
 		os.Remove(p)
 		if err == nil {
-			t.Skip("the temporary folder folds names; the stand-in needs exact names")
+			return true
 		}
 	}
+	return false
 }
 
 // foreign hides an item's identity from os.SameFile.

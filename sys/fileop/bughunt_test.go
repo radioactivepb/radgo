@@ -129,54 +129,120 @@ func TestCaseFoldStandIn(t *testing.T) {
 	}
 }
 
-// H1 on a real case-insensitive destination. Opt-in: set
-// RADLIB_FILEOP_CASEFOLD_DIR to a writable folder on a case-insensitive
-// file system (exFAT/FAT stick, a casefold ext4 folder, a FUSE stand-in).
-// The source is under t.TempDir(), so a Move there is usually a real
-// cross-device move.
-func TestCaseInsensitiveDestination(t *testing.T) {
+// caseFoldDir returns a new empty folder inside the folder named by
+// RADLIB_FILEOP_CASEFOLD_DIR, removed when the test ends, and skips the
+// test when that is not set or is case-sensitive.
+func caseFoldDir(t *testing.T) string {
+	t.Helper()
 	root := os.Getenv("RADLIB_FILEOP_CASEFOLD_DIR")
 	if root == "" {
 		t.Skip("RADLIB_FILEOP_CASEFOLD_DIR not set")
 	}
-	for _, move := range []bool{false, true} {
-		dst, err := os.MkdirTemp(root, "fileop-test-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.RemoveAll(dst) })
-		if _, err := os.Stat(filepath.Join(dst, "FILEOP-TEST")); err == nil {
-			t.Fatal("dst name already folded before the test")
-		}
-		probe := filepath.Join(dst, "probe")
-		write(t, probe, "")
-		if _, err := os.Stat(filepath.Join(dst, "PROBE")); err != nil {
-			t.Skip("RADLIB_FILEOP_CASEFOLD_DIR is case-sensitive")
-		}
-		os.Remove(probe)
-		d := t.TempDir()
+	dst, err := os.MkdirTemp(root, "fileop-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dst) })
+	if _, err := os.Stat(filepath.Join(dst, "FILEOP-TEST")); err == nil {
+		t.Fatal("dst name already folded before the test")
+	}
+	probe := filepath.Join(dst, "probe")
+	write(t, probe, "")
+	_, err = os.Stat(filepath.Join(dst, "PROBE"))
+	os.Remove(probe)
+	if err != nil {
+		t.Skip("RADLIB_FILEOP_CASEFOLD_DIR is case-sensitive")
+	}
+	return dst
+}
+
+// caseVariantSources writes under d files whose names differ only by
+// letter case and returns the sources to copy. Where d keeps exact names
+// (Linux) one folder P holds README and Readme, Sub/x and sub/x, and the
+// one source is P. Where d folds names (the temporary folder on macOS and
+// Windows) such files cannot exist side by side: writing "Readme" writes
+// over "README", which lost "upper" and "upper x" before any copy (M9 on
+// APFS). There each variant is a separate source from its own folder, and
+// the case-variant names meet only in the destination.
+func caseVariantSources(t *testing.T, d string, fold bool) []string {
+	t.Helper()
+	if !fold {
 		write(t, filepath.Join(d, "P/README"), "upper")
 		write(t, filepath.Join(d, "P/Readme"), "lower")
 		write(t, filepath.Join(d, "P/Sub/x"), "upper x")
 		write(t, filepath.Join(d, "P/sub/x"), "lower x")
-		if err := run(bg, move, []string{filepath.Join(d, "P")}, dst, nil); err != nil {
-			t.Fatalf("move=%v: %v", move, err)
+		return []string{filepath.Join(d, "P")}
+	}
+	write(t, filepath.Join(d, "a/README"), "upper")
+	write(t, filepath.Join(d, "b/Readme"), "lower")
+	write(t, filepath.Join(d, "a/Sub/x"), "upper x")
+	write(t, filepath.Join(d, "b/sub/x"), "lower x")
+	return []string{filepath.Join(d, "a/README"), filepath.Join(d, "b/Readme"),
+		filepath.Join(d, "a/Sub"), filepath.Join(d, "b/sub")}
+}
+
+// caseVariantMergeSources writes under d two folders "Sub" and "sub",
+// each holding a file x, to merge into a destination folder P that holds
+// "sub", and returns the sources. As in caseVariantSources, where d folds
+// names the two variants come from separate source folders a/P and b/P.
+func caseVariantMergeSources(t *testing.T, d string, fold bool) []string {
+	t.Helper()
+	if !fold {
+		write(t, filepath.Join(d, "P/Sub/x"), "upper x")
+		write(t, filepath.Join(d, "P/sub/x"), "lower x")
+		return []string{filepath.Join(d, "P")}
+	}
+	write(t, filepath.Join(d, "a/P/Sub/x"), "upper x")
+	write(t, filepath.Join(d, "b/P/sub/x"), "lower x")
+	return []string{filepath.Join(d, "a/P"), filepath.Join(d, "b/P")}
+}
+
+// contents maps the content of every regular file under dir to its path.
+func contents(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	got := map[string]string{}
+	filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err == nil && e.Type().IsRegular() {
+			got[read(t, p)] = p
 		}
-		got := map[string]string{}
-		filepath.WalkDir(dst, func(p string, e fs.DirEntry, err error) error {
-			if err == nil && e.Type().IsRegular() {
-				got[read(t, p)] = p
-			}
-			return nil
-		})
-		for _, c := range []string{"upper", "lower", "upper x", "lower x"} {
-			if got[c] == "" {
-				t.Errorf("move=%v: %q lost; dest holds %v", move, c, got)
-			}
+		return nil
+	})
+	return got
+}
+
+// checkCaseVariants copies or moves the case-variant sources into dst and
+// checks that no content was lost and that a Move removed every source.
+func checkCaseVariants(t *testing.T, move bool, srcs []string, dst string, opt *Options, want ...string) {
+	t.Helper()
+	if err := run(bg, move, srcs, dst, opt); err != nil {
+		t.Fatalf("move=%v: %v", move, err)
+	}
+	got := contents(t, dst)
+	for _, c := range want {
+		if got[c] == "" {
+			t.Errorf("move=%v: %q lost; dest holds %v", move, c, got)
 		}
-		_, err = os.Lstat(filepath.Join(d, "P"))
+	}
+	for _, s := range srcs {
+		_, err := os.Lstat(s)
 		if gone := errors.Is(err, os.ErrNotExist); gone != move {
-			t.Errorf("move=%v: source gone=%v", move, gone)
+			t.Errorf("move=%v: source %s gone=%v", move, s, gone)
+		}
+	}
+}
+
+// H1 on a real case-insensitive destination. Opt-in: set
+// RADLIB_FILEOP_CASEFOLD_DIR to a writable folder on a case-insensitive
+// file system (APFS, NTFS, exFAT/FAT stick, a casefold ext4 folder, a
+// FUSE stand-in). The source is under t.TempDir(), so a Move there is
+// often a real cross-device move.
+func TestCaseInsensitiveDestination(t *testing.T) {
+	for _, opt := range []*Options{nil, answer(Replace, true)} {
+		for _, move := range []bool{false, true} {
+			dst := caseFoldDir(t)
+			d := t.TempDir()
+			srcs := caseVariantSources(t, d, foldsNames(t, d))
+			checkCaseVariants(t, move, srcs, dst, opt, "upper", "lower", "upper x", "lower x")
 		}
 	}
 }
@@ -185,37 +251,42 @@ func TestCaseInsensitiveDestination(t *testing.T) {
 // that differ only in case both merge into it, and neither replaces what
 // the other wrote. Opt-in like TestCaseInsensitiveDestination.
 func TestCaseInsensitiveMerge(t *testing.T) {
-	root := os.Getenv("RADLIB_FILEOP_CASEFOLD_DIR")
-	if root == "" {
-		t.Skip("RADLIB_FILEOP_CASEFOLD_DIR not set")
-	}
 	for _, move := range []bool{false, true} {
-		dst, err := os.MkdirTemp(root, "fileop-test-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.RemoveAll(dst) })
+		dst := caseFoldDir(t)
 		write(t, filepath.Join(dst, "P/sub/old"), "old")
 		if _, err := os.Stat(filepath.Join(dst, "P/SUB/OLD")); err != nil {
-			t.Skip("RADLIB_FILEOP_CASEFOLD_DIR is case-sensitive")
+			t.Fatal("RADLIB_FILEOP_CASEFOLD_DIR folds only some names:", err)
 		}
 		d := t.TempDir()
-		write(t, filepath.Join(d, "P/Sub/x"), "upper x")
-		write(t, filepath.Join(d, "P/sub/x"), "lower x")
-		if err := run(bg, move, []string{filepath.Join(d, "P")}, dst, answer(Replace, true)); err != nil {
-			t.Fatalf("move=%v: %v", move, err)
-		}
-		got := map[string]string{}
-		filepath.WalkDir(dst, func(p string, e fs.DirEntry, err error) error {
-			if err == nil && e.Type().IsRegular() {
-				got[read(t, p)] = p
+		srcs := caseVariantMergeSources(t, d, foldsNames(t, d))
+		checkCaseVariants(t, move, srcs, dst, answer(Replace, true), "old", "upper x", "lower x")
+	}
+}
+
+// M9: the case-insensitive tests above, with the sources they use where
+// the temporary folder folds names (macOS, Windows), run by default
+// against stand-in case-insensitive lookups. Before the fix these tests
+// wrote both variants into one source folder, so on APFS and NTFS one of
+// each pair was lost before the copy began.
+func TestCaseFoldSeparateSources(t *testing.T) {
+	for _, stable := range []bool{true, false} {
+		for _, move := range []bool{false, true} {
+			caseFoldLookups(t, stable)
+			for _, opt := range []*Options{nil, answer(Replace, true)} {
+				d := t.TempDir()
+				dst := filepath.Join(d, "dst")
+				os.Mkdir(dst, 0o755)
+				srcs := caseVariantSources(t, filepath.Join(d, "s"), true)
+				checkCaseVariants(t, move, srcs, dst, opt, "upper", "lower", "upper x", "lower x")
+				noLeftovers(t, d)
 			}
-			return nil
-		})
-		for _, c := range []string{"old", "upper x", "lower x"} {
-			if got[c] == "" {
-				t.Errorf("move=%v: %q lost; dest holds %v", move, c, got)
-			}
+
+			d := t.TempDir()
+			dst := filepath.Join(d, "dst")
+			write(t, filepath.Join(dst, "P/sub/old"), "old")
+			srcs := caseVariantMergeSources(t, filepath.Join(d, "s"), true)
+			checkCaseVariants(t, move, srcs, dst, answer(Replace, true), "old", "upper x", "lower x")
+			noLeftovers(t, d)
 		}
 	}
 }

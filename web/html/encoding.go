@@ -109,8 +109,13 @@ func Prescan(b []byte) *textenc.Encoding {
 						}
 					}
 				case "charset":
-					charset = textenc.Lookup(val)
-					needPragma = 1
+					// Only while charset is still null (HTML 13.2.3.2):
+					// an earlier content= keeps its encoding and its
+					// need for an http-equiv pragma.
+					if charset == nil {
+						charset = textenc.Lookup(val)
+						needPragma = 1
+					}
 				}
 			}
 			if needPragma == 0 || needPragma == 2 && !gotPragma || charset == nil {

@@ -103,3 +103,41 @@ div { --pair: var(--v) var(--v); width: var(--v) }
 		return true
 	})
 }
+
+// TestHostileNestedVar is the regression test for #242: var() nested in
+// a function doubles a shared tree at each level, so the substitution
+// bound must count nested component values, not just the top level.
+func TestHostileNestedVar(t *testing.T) {
+	const levels = 40
+	var b strings.Builder
+	b.WriteString("p{--a0:x;")
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&b, "--a%d:f(var(--a%d) var(--a%d));", i, i-1, i-1)
+	}
+	fmt.Fprintf(&b, "width:var(--a%d)}", levels)
+	b.WriteString("b{--a0:x;--a1:f(var(--a0) var(--a0));--a2:f(var(--a1) var(--a1));--ok:calc(var(--a2) + 1px)}")
+	c := New(nil)
+	c.Add(NewSheet(b.String(), Author))
+	for n, s := range c.StyleDocument(html.ParseString("<p>x<b>y</b>")) {
+		if n.Data == "b" {
+			// Small nested values still substitute.
+			if v, ok := s.Custom("--ok"); !ok || css.Serialize(v) != "calc(f(f(x x) f(x x)) + 1px)" {
+				t.Errorf("--ok = %q, %v", css.Serialize(v), ok)
+			}
+			continue
+		}
+		if n.Data != "p" {
+			continue
+		}
+		for _, name := range s.CustomNames() {
+			v, _ := s.Custom(name)
+			if got := countValues(v, maxSubstituted); got > maxSubstituted {
+				t.Fatalf("%s has more than %d component values", name, maxSubstituted)
+			}
+		}
+		if v, ok := s.Custom(fmt.Sprintf("--a%d", levels)); ok {
+			t.Errorf("--a%d = %d values, want guaranteed-invalid", levels, countValues(v, maxSubstituted))
+		}
+		s.Value("width")
+	}
+}

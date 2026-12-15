@@ -35,9 +35,13 @@
 // [StateMatcher] to answer for itself.
 //
 // Matching runs right to left with WebKit-style early exits, so
-// descendant chains stay linear in the tree depth. :has() and
-// :nth-child(... of S) are not cached, so querying them over a whole
-// document costs up to the square of its size.
+// descendant chains stay linear in the tree depth. Selector lists nested
+// in :is(), :where(), :not(), :nth-child(... of S) and "&" are memoized
+// for the duration of one match, so nesting does not multiply the cost:
+// matching one element costs at most about the selector's size times the
+// tree depth plus the element's siblings. :has() and :nth-child(... of S)
+// scan subtrees or siblings, so querying them over a whole document
+// costs up to the square of its size.
 //
 // # Specificity
 //

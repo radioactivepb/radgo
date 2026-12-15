@@ -33,7 +33,7 @@ Values are nil (NULL), int64, float64, string or []byte. Text is converted to UT
 
 ### Hostile files
 
-A corrupt or malicious file produces an error, never a panic or an unbounded allocation: page numbers, cell offsets, payload sizes, record headers and overflow chains are all checked against the file, a B\-tree page may be visited once per scan (cycles and shared subtrees are errors), and the tree depth is bounded.
+A corrupt or malicious file produces an error, never a panic or an unbounded allocation: page numbers, cell offsets, payload sizes, record headers and overflow chains are all checked against the file, a B\-tree or overflow page may be visited once per scan (cycles, shared subtrees and shared overflow chains are errors), the cells of a page may not overlap, and the tree depth is bounded.
 
 A DB is safe for concurrent use.
 

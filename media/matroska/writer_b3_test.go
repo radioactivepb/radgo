@@ -54,3 +54,34 @@ func TestWriterNegativePTS(t *testing.T) {
 		t.Errorf("PTS read back %v, want %v", got, want)
 	}
 }
+
+// Subtitle packets keep their Duration, which nothing else can supply
+// (#295).
+func TestWriterSubtitleDuration(t *testing.T) {
+	ws := &memWS{}
+	w := NewWriter(ws)
+	id, _ := w.AddTrack(media.Track{Kind: media.KindSubtitle, Codec: media.CodecText})
+	in := []media.Packet{
+		{Track: id, PTS: 1000, Duration: 2500, Key: true, Data: []byte("hello")},
+		{Track: id, PTS: 9000, Duration: 1500, Key: true, Data: []byte("world")},
+		{Track: id, PTS: 12000, Key: true, Data: []byte("no duration")},
+	}
+	for _, p := range in {
+		if err := w.WritePacket(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got := readAllPackets(t, ws.b)
+	if len(got) != len(in) {
+		t.Fatalf("read %d packets, want %d", len(got), len(in))
+	}
+	for i, p := range got {
+		if p.PTS != in[i].PTS || p.Duration != in[i].Duration || string(p.Data) != string(in[i].Data) || !p.Key {
+			t.Errorf("packet %d: PTS %d Duration %d %q key %v, want PTS %d Duration %d %q key true",
+				i, p.PTS, p.Duration, p.Data, p.Key, in[i].PTS, in[i].Duration, in[i].Data)
+		}
+	}
+}

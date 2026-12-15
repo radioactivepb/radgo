@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
 
@@ -110,5 +111,35 @@ func TestOneLineFieldRejectsLineBreaks(t *testing.T) {
 	a.SetText("a\nb")
 	if a.Text() != "a\nb" {
 		t.Fatalf("TextArea: %q", a.Text())
+	}
+}
+
+// #149: a password is one word for double click and Ctrl+arrow.
+func TestPasswordIsOneWord(t *testing.T) {
+	f := NewPasswordField("")
+	r, _ := newTestRoot(t, 300, 60, f)
+	r.Frame()
+	f.SetText("hunter2 is my pass")
+	r.Frame()
+	x, y := f.textOrigin()
+	f.Event(&PointerEvent{Kind: PointerDown, Button: window.ButtonLeft, Clicks: 2, Pos: gfx.Point{X: x + 2, Y: y + 5}})
+	if a, b := f.Selection(); a != 0 || b != len(f.Text()) {
+		t.Fatalf("double click selected [%d,%d)", a, b)
+	}
+	f.Select(0, 0)
+	f.ed.key(&KeyEvent{Pressed: true, Key: window.KeyRight, Mods: ModWord}, 0)
+	if f.ed.caret != len(f.Text()) {
+		t.Fatalf("Ctrl+Right moved to %d", f.ed.caret)
+	}
+	f.ed.key(&KeyEvent{Pressed: true, Key: window.KeyLeft, Mods: ModWord}, 0)
+	if f.ed.caret != 0 {
+		t.Fatalf("Ctrl+Left moved to %d", f.ed.caret)
+	}
+	// A plain field still has words.
+	g := NewTextField("")
+	newTestRoot(t, 300, 60, g)
+	g.SetText("ab cd")
+	if g.ed.nextWord(0) != 2 {
+		t.Fatalf("plain nextWord %d", g.ed.nextWord(0))
 	}
 }

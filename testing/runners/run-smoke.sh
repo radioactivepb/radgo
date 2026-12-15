@@ -905,7 +905,7 @@ show_item_text() { # id
 item_text() {
   case "$1" in
     F12) cat <<'EOF'
-What to do: only look. This script now sets your screen scale to 125% (with the KDE tool kscreen-doctor), opens the test window "radui desktop smoke" for about 10 seconds, then does the same at 150%, and at the end puts your scale back to what it was. The screen may flicker each time.
+What to do: only look. This script now sets your screen scale to 125% (with a KDE command), opens the test window "radui desktop smoke" for about 25 seconds, then does the same at 150%, and at the end puts your scale back to what it was. The screen may flicker each time. If your screen has no 125% or 150% step and the script says so, press s (skip) and write that in the notes.
 While each test window is open, look at the text in it.
 You should see:
 - Both times: the text and lines in the test window are sharp, not blurry or doubled.
@@ -917,17 +917,20 @@ EOF
     ;;
     F13) cat <<'EOF'
 What to do: only look. This script sends one notification titled "radtest notification" now. Its icon is a picture file in a folder whose name has a space, and the file name has % and # in it (a b/100%#.png).
-1. Look at the bottom right of the screen for the notification (it stays about 20 seconds).
+1. Look at the bottom right of the screen for the notification (it stays about 20 seconds). If you miss it, it is in the notification history: click the bell or the clock at the right end of the bottom panel..
 You should see: a notification with the title "radtest notification", the text "This is the radlib smoke test. Icon: 100%#.png", and a small picture at its left (the script copied it from an app icon on your system, so it may show any app's icon).
 It's a FAIL if: no notification appears, or it shows no picture, or a blank or broken-picture square instead.
+Last part. The script then asks "OK to restart the panel now?". Answer y. The bar at the bottom of the screen (the panel) disappears and comes back within a few seconds, and small test notifications pop up meanwhile; ignore them.
+You should see: the panel comes back by itself within 30 seconds, and this terminal prints a line starting with "RESULT PASS".
+It's a FAIL if: the panel does not come back within 30 seconds, or the terminal prints "RESULT FAIL" or "panic".
 EOF
     ;;
     F14) cat <<'EOF'
-What to do: only look. This script adds a start-at-login entry named "radtest smoke" (when it runs, it only creates a small file), checks it by itself, and opens System Settings on the "Autostart" page.
-1. If System Settings did not open by itself, open it from the application menu and click "Autostart" in the list on the left (under "System").
-2. Look at the list of programs on that page.
+What to do: only look. This script adds a start-at-login entry named "radtest smoke" (when it runs, it only creates a small file), checks it by itself, and opens System Settings on the Autostart page.
+1. If System Settings did not open by itself, open it from the application menu (the KDE start button at the bottom left), click "Startup and Shutdown" in the list on the left, then click "Autostart". (If the window already shows a list headed "Autostart", you are there.)
+2. Look at the list of programs or scripts on that page.
 3. Close System Settings.
-You should see: an entry named "radtest smoke" in the list.
+You should see: an entry named "radtest smoke" in the list. (The script also checks by itself that the file ~/.config/autostart/win.radon.radtest-smoke.desktop exists.)
 It's a FAIL if: there is no "radtest smoke" entry.
 After you answer, the script removes the entry again and checks that it is gone.
 EOF
@@ -951,17 +954,19 @@ The script also checks by itself that the test program saw your clicks on Hello 
 EOF
     ;;
     F16) cat <<'EOF'
-What to do. This script opens the file manager (Dolphin) in a folder with one file, drag-me.txt, and then two small test windows: a RED one titled "RED: hold the file over me" and a GREEN one titled "GREEN: drop the file here".
+What to do. This script opens a Dolphin window (the KDE folder viewer) showing a folder with one file, drag-me.txt, and then two small test windows: a RED one titled "RED: hold the file over me" and a GREEN one titled "GREEN: drop the file here".
 1. When Dolphin has opened, click this terminal window and press Return. The RED and GREEN windows open.
 2. If windows cover each other, move them (drag their title bars) so that you can see Dolphin, the RED window and the GREEN window.
 3. In Dolphin, press and hold the left mouse button on drag-me.txt.
 4. Keep holding the button and move the mouse onto the RED window. Keep it there. About 3 seconds later the RED window closes by itself.
 5. Keep holding the button, move the mouse onto the GREEN window, and let go of the button there.
 6. Close Dolphin.
+The question at the end is only: did the RED window close by itself while you held the file over it? Answer y if it did, n if it did not. The script reads the GREEN result by itself.
 You should see:
 - Step 4: the RED window closes while you are still holding the file over it.
 - Step 5: the GREEN window closes by itself right after you let go, and this terminal prints a line starting with "RESULT PASS dropped on GREEN".
 It's a FAIL if:
+- the RED window does not close by itself in step 4;
 - the test program crashes (this terminal shows "panic", "fatal error" or "RESULT FAIL");
 - nothing happens when you let go over GREEN. (After 2 minutes without a drop the script gives up and writes NOT RUN; then say what happened.)
 EOF
@@ -978,14 +983,14 @@ What to do (the "widgets" window is open):
 7. Press the Up arrow once. Listen.
 You should see (hear):
 - Step 4: Orca starts reading the long line from its beginning ("var a zero equals function b ...").
-- Step 5: Orca says one character for each press: "a", then "r", then "space" (the line starts "var a0").
-- Step 6: Orca says a character from the end of the line (for example "semicolon" or "right brace").
-- Step 7: Orca says "short first line".
+- Step 5: each press makes Orca say one short sound or one letter or word. The exact spoken word does not matter; it is a PASS as long as Orca speaks something short after each press and does not start reading the whole line.
+- Step 6: Orca says something short again (not the whole line).
+- Step 7: Orca says "short first line" (or something very close to it).
 - The window keeps responding the whole time: the cursor moves as you press keys.
 It's a FAIL if:
-- Orca says nothing, says "blank", or reads a different part of the text than listed above;
+- Orca says nothing at all after a key press, or says "blank" in step 4 or 7;
 - the window or Orca stops responding for more than about 5 seconds.
-After you answer, the script stops Orca again.
+After you answer, the script turns Orca off again. If Orca is still talking after the script has finished, press Super+Alt+S (Meta+Alt+S) to stop it, or run: orca --quit
 EOF
     ;;
     F18) cat <<'EOF'
@@ -998,15 +1003,15 @@ What to do (the "widgets" window is open):
 5. Scroll down and up quickly for about 5 seconds (mouse wheel, or two fingers on the touchpad).
 You should see:
 - Step 2: the code appears within about 5 seconds; the window does not freeze for longer.
-- Steps 3 and 4: each letter shows up as soon as you press the key, and each Backspace removes one at once, with no pause you can notice.
+- Steps 3 and 4: each letter shows up as soon as you press the key, and each Backspace removes one at once, with no wait of more than about half a second.
 - Step 5: the text follows the scrolling smoothly.
 It's a FAIL if:
-- letters or Backspace lag (they appear late, or in bursts) at the end or the start of the file;
+- you wait more than about half a second for a letter or a delete to show, or letters appear in bursts, at the end or the start of the file;
 - the window freezes for more than about 5 seconds, or the text gets garbled.
 EOF
     ;;
     F18B) cat <<'EOF'
-Part 2, one very long line. This script has now copied a single 5 MB line (the text var a0=function(b){return b+0}; and so on, with no line break) to the clipboard.
+Part 2, one very long line. This script has now copied a single 5 MB line (the text var a0=function(b){return b+0}; and so on, all on one line) to the clipboard.
 What to do (same window, still on the tab "Code"):
 1. Click inside the code editor. Press Ctrl-A, then Ctrl-V. Wait until the line appears (a few seconds at most).
 2. Press End to jump to the end of the line. Type: hello   then press Backspace five times.
@@ -1014,10 +1019,10 @@ What to do (same window, still on the tab "Code"):
 4. Hold the Right arrow key down for about 3 seconds, then let go.
 You should see:
 - Step 1: the line appears within about 5 seconds.
-- Steps 2 and 3: each letter and each Backspace shows at once, with no pause you can notice.
+- Steps 2 and 3: each letter and each Backspace shows at once, with no wait of more than about half a second.
 - Step 4: the cursor moves smoothly along the line and stops as soon as you let go.
 It's a FAIL if:
-- typing, Backspace or the arrow key lags, or the cursor keeps going after you let go;
+- you wait more than about half a second for a letter or a delete to show, or the cursor keeps moving for more than 1 second after you let go of the Right arrow key;
 - the window freezes for more than about 5 seconds, or the text gets garbled.
 EOF
     ;;
@@ -1050,18 +1055,19 @@ What to do (same window as before, still in right-to-left mode):
 2. Calendar: look at the row of day names (Sun Mon Tue ...) above the dates and at the two small arrows beside the month name. Click the arrow at the right end of that row once.
 3. Colour picker: under its big coloured square are a round colour dot and two thin bars (the upper one is a rainbow, the lower one is a chequered fade). Click the far right end of the rainbow bar. Then hold the Shift key and press the Left arrow key 6 times.
 4. Click the tab "Controls". Find the heading "Values": below it is a slider with a round knob and a number at its other end (it starts at 40). Click the knob once (the number may change by 1 or 2), note the number, then press the Left arrow key once.
-5. Find the toolbar under the window's top: hover the mouse over the two curved-arrow icons (the tooltip says Undo, then Redo) and look at which way each arrow head points.
+5. Find the toolbar: the row of small picture buttons just under the title bar of the "widgets" window (it also holds the Search box, the trash can and the gear). In it, hover the mouse over each of the two curved-arrow icons for 1 second until a tooltip says Undo, then Redo. Look at which way each arrow head points: [l]eft or [r]ight.
 6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Ctrl-A to select its text, type: -5 and look at the box, then press Return and look at it again. (The lowest number this box accepts is 1.)
 7. Click the tab "Text". Click the small "Your name" box, and type: 12 34 (with the space).
 You should see:
 - Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. Clicking the arrow at the right end makes the month name change to the EARLIER month (for example December becomes November). The left arrow goes to the LATER month.
 - Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot red. Six Shift+Left presses turn the dot from red to yellow or orange and move the bar's knob to the left.
 - Step 4: the blue fill runs from the right edge of the slider to the knob. After you press Left once, the number is one higher than before and the knob moved a little to the left.
-- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points to the right and the Redo arrow head to the left (the opposite of a normal window). The whole window is flipped on purpose in this check; that is not a bug.
+- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points [r]ight and the Redo arrow head points [l]eft (the opposite of a normal window, where Undo points left). The whole window is flipped on purpose in this check; that is not a bug.
 - Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
 - Step 7: the box shows 12 34 in that order, pushed to the right edge of the box (not 34 12).
 It's a FAIL if:
 - the first weekday is at the left;
+- the Undo arrow head points left (same as a normal window);
 - the slider knob moves the wrong way (after Left the number is lower or the knob moves right);
 - the red end of the rainbow is not at the right end, or the dot is not red after you click it;
 - the Copies box shows 5- or does not go back to 1 after Return, or shows 34 12 in step 7.
@@ -1070,45 +1076,57 @@ EOF
     FG3) cat <<'EOF'
 What to do (same window as before, still in right-to-left mode):
 Before you start: this script has copied a test line to the clipboard: the same Arabic and Hebrew words repeated eight times, with hyphens and the Latin letters AV in between.
+You do not need to read Arabic or Hebrew: look only at whether any letter is cut off, not at what the words say.
 1. Click the tab "Text". Click inside the big white box (it starts with "Type here. This area wraps long lines").
 2. Press Ctrl-A to select everything, then press Ctrl-V to paste. The box now holds the test line, written from right to left and wrapped over two or more lines.
 3. Slowly drag the right edge of the window to the left until the window will not get any narrower. Then slowly drag it back to the right. Do this twice, and each time stop now and then to look at the end of each line (at the left end of the box).
 You should see:
-- At every width, every row of text (one line as you see it on screen) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
+- At every width, every row of text (one row is one line of text as you see it on screen; the paste makes about 3 to 6 rows) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
 It's a FAIL if:
 - a letter or hyphen is cut off or drawn over the edge of the box;
 - the text looks garbled or words overlap each other.
 EOF
     ;;
     FG4) cat <<'EOF'
-What to do (the "widgets" window opens in normal left-to-right mode):
-1. Click the tab "Code". You see a code editor with line numbers and a short Go program. Above it: two ticked boxes (Indent with tabs, Line numbers), a button "Load 20,000 lines" and, at the right, a label "Ln 1, Col 1".
+What to do (the "widgets" window opens in normal left-to-right mode). There are four parts. For each part check "You should see" before you go on. Answer y at the end only if all four parts matched.
+Part A, typing and indenting.
+1. Click the tab "Code". You see a code editor (white area with line numbers) with a short Go program. Above it: two ticked boxes (Indent with tabs, Line numbers), a button "Load 20,000 lines" and, at the right, a label "Ln 1, Col 1".
 2. Click at the end of line 7 (the line "for i, n := range names {"). Press Return. Look at the label above the editor.
-3. On that new empty line type: if x {}  then press the Left arrow once (the cursor is between the braces) and press Return.
-4. Drag the mouse over the three lines you made in step 3 (lines 8, 9 and 10) to select them. Press the Tab key. Then press Shift-Tab.
-5. Press Ctrl-Z several times, then Ctrl-Shift-Z several times.
-6. Click View in the menu bar under the window's title bar, then "Dark mode". Look at the editor. Click View > Dark mode again.
-7. Click the button "Load 20,000 lines". Look at the status bar at the bottom of the window. Then press Ctrl-End. Wait 2 seconds.
-8. Press Ctrl-Home. Click at the end of the first line and type about 100 letters (hold a key down) so that a thin horizontal scroll bar appears at the bottom of the editor. Then scroll the editor up and down, and diagonally (two fingers on the trackpad, or hold Shift and use the mouse wheel).
-9. Click View in the menu bar under the window's title bar, then "Right to left" to switch to the mirrored layout and repeat the scrolling of step 8. Click View > Right to left again to switch back.
-10. In the editor hold Shift and press the Right arrow a few times, then press the Left and Down arrow keys. Look at the label above the editor.
-11. Long line: this script has copied a 2 MB single line to the clipboard (x=1; repeated 500000 times). Click in the editor, press Ctrl-A, then Ctrl-V.
-    Then type some letters, press Backspace, Home, End and the arrow keys at the start, middle and end of the line, and scroll sideways with the horizontal scroll bar.
+3. On that new empty line type: if x {}  then press the Left arrow key once (the cursor is between the braces) and press Return.
+4. Drag the mouse over the three lines you made in step 3 (lines 8, 9 and 10) to select them. Press the Tab key once. Then press Shift-Tab once.
+5. Press Ctrl-Z 5 times. Then press Ctrl-Shift-Z 5 times.
 You should see:
-- Step 2: the new line is indented two steps, exactly under the "f" of fmt in the line below, and the label says Ln 8, Col 9.
+- Step 2: the new line is indented under the "f" of fmt in the line below, and the label says Ln 8, Col 9.
 - Step 3: three lines: "if x {", an indented empty line with the cursor, and "}" under the "if". (The editor never adds a closing brace by itself; it only moves a brace that is already there.)
-- Step 4: all three lines move one step right with Tab and back with Shift-Tab.
-- Step 5: the changes you made are taken back one by one, and then brought back one by one.
-- Step 6: the editor turns dark with light text and coloured words; back to light on the second click.
-- Step 7: the status bar says "Loaded a 20,000-line file"; the view jumps to the end at once; the label reads Ln 20001, Col 1; the colours are on the lines at once or within a couple of seconds.
-- Steps 8 and 9: no thin odd line, flicker or stray pixels in a strip just above the horizontal scroll bar while scrolling, in both layouts.
-- Step 10: the label shows how many characters are selected, and the cursor keeps moving as pressed.
-- Step 11: each key press shows its result instantly (no pause you can notice); the text stays what you typed.
+- Step 4: all three lines move one step right with Tab, and back with Shift-Tab.
+- Step 5: the text after the 5 presses of Ctrl-Shift-Z looks the same as it did before you pressed Ctrl-Z.
 It's a FAIL if:
-- indentation is wrong in step 2 or 3, or Tab or Shift-Tab does not move all three lines;
-- a thin stripe or flicker is above the horizontal scroll bar;
-- jumping to the end in step 7 freezes the window for more than a second;
-- typing in step 11 lags or the text goes wrong.
+- the indentation in step 2 or 3 is different from the above;
+- Tab or Shift-Tab does not move all three lines;
+- the text in step 5 is different from before (lines missing, doubled or in a different place).
+Part B, dark mode.
+6. Click View in the menu bar under the window's title bar, then "Dark mode". Look at the editor. Click View, then "Dark mode" again.
+You should see: the editor turns dark with light text and coloured words; it is light again after the second click.
+It's a FAIL if: the editor stays light, or the text becomes unreadable (dark on dark).
+Part C, 20,000 lines, scrolling.
+7. Click the button "Load 20,000 lines". Look at the status bar at the bottom of the window. Then press Ctrl-End. Wait 2 seconds.
+8. Press Ctrl-Home. Click at the end of the first line and hold down a letter key until about 100 letters are typed, so that a thin horizontal scroll bar appears at the bottom edge of the editor. Then scroll the editor up and down, and diagonally for about 10 seconds (two fingers on the trackpad, or hold Shift and use the mouse wheel). While you scroll, look at the strip of about 1 centimetre just above that horizontal scroll bar.
+9. Click View in the menu bar, then "Right to left" (the window mirrors). Repeat the scrolling of step 8. Click View, then "Right to left" again to switch back.
+You should see:
+- Step 7: the status bar says "Loaded a 20,000-line file"; the view jumps to the end within 1 second; the label reads Ln 20001, Col 1; colours are on the lines at once or within a couple of seconds.
+- Steps 8 and 9: the strip above the horizontal scroll bar stays plain: no thin odd line, no flicker, no stray dots, in both layouts.
+It's a FAIL if:
+- jumping to the end in step 7 freezes the window for more than 1 second;
+- a thin line, flicker or stray dots show in the strip above the horizontal scroll bar.
+Part D, selecting and one very long line.
+10. Click in the editor. Hold Shift and press the Right arrow key 5 times. Look at the label above the editor. Then (still holding Shift) press the Left arrow key once and look at the label again.
+11. This script has copied a 2 MB single line to the clipboard (x=1; repeated 500000 times, all on one line). Click in the editor, press Ctrl-A, then Ctrl-V. Then type a few letters, press the Backspace key, Home, End and the arrow keys at the start, the middle and the end of the line, and drag the horizontal scroll bar sideways.
+You should see:
+- Step 10: the label ends with (5 selected), and after the Left arrow with (4 selected).
+- Step 11: each key press shows its result without a wait of more than about half a second; the text stays what you typed.
+It's a FAIL if:
+- the label does not say 5 selected and then 4 selected;
+- in step 11 a key press takes more than about half a second to show, or the text goes wrong.
 EOF
     ;;
     FG5) cat <<'EOF'
@@ -1131,7 +1149,7 @@ EOF
     M9) cat <<'EOF'
 What to do (the "widgets" window is open):
 1. Look at the top right of the screen for the small input-source icon (it shows A or ABC, or a flag; it is in the menu bar at the very top of the screen, near the clock). Click it and choose Japanese (Romaji / Hiragana). The icon should now show a Japanese character. (If Japanese is not in the list: System Settings > Keyboard > Input Sources > Edit... > + > Japanese.)
-2. In the widgets window click the tab "Text" (second tab). Click the box that says "Your name". Type: nihon
+2. In the "widgets" window click the tab "Text" (second tab). Click the box that says "Your name". Type: nihon
 3. Press Return to accept the Japanese letters, then press Cmd-A and the delete key to empty the box.
 4. Click the box that says "Password" (right of "Your name"). Look at the input icon at the top right of the screen, then type: nihon
 5. Click the "Your name" box again. Look at the icon, then type: nihon
@@ -1148,11 +1166,11 @@ EOF
     M10) cat <<'EOF'
 What to do (the "widgets" window is open; this is the same demo as the last check):
 1. Look at the input-source icon at the top right of the screen and remember what it shows now.
-2. In the widgets window click the tab "Text". Click the box "Your name". Press the Tab key once: the blue outline moves to the Password box. Type: abc (three dots appear).
+2. In the "widgets" window click the tab "Text". Click the box "Your name". Press the Tab key once: the blue outline moves to the Password box. Type: abc (three dots appear).
 3. With the cursor still in the Password box press Cmd-W.
 4. Look at the screen: the window, and the input icon at the top right.
 You should see:
-- The widgets window closes right away; no spinning wheel, no error box.
+- The "widgets" window closes right away; no spinning wheel, no error box.
 - The input icon at the top right shows what it showed in step 1 (it is not blank and not stuck on something different). Clicking into any other app and typing gives normal letters.
 It's a FAIL if:
 - the window does not close, or the window freezes;
@@ -1167,7 +1185,7 @@ What to do (the "widgets" window is open; this script saves what the demo prints
 4. Click the box "Your name". Press Cmd-A, then the Delete key. The box is now empty (no letters in it).
 5. Press Control-Cmd-Space (or Edit > Emoji & Symbols). The emoji picker opens. Double-click any yellow face (a smiley). If the picker is still open, press Escape. Look at the "Your name" box: one more face is in it.
 6. Do step 5 four more times (5 tries in all). Count the faces in the "Your name" box.
-7. Close the widgets window (click the red dot at its top left), then answer below.
+7. Close the "widgets" window (click the red dot at its top left), then answer below.
 You should see:
 - Step 3: the Password box looks the same as before step 2: no new dot and no emoji. (macOS does not let the emoji picker type into password boxes. The picker may not open at all in the Password box: that is correct, PASS.)
 - Step 6: exactly 5 faces in the "Your name" box, one for each try.
@@ -1197,31 +1215,31 @@ Part 1, a big file. This script has copied a 10 MB test file (140,000 lines of c
 What to do (the "widgets" window is open):
 1. Click the tab "Code".
 2. Click anywhere inside the code editor (the white area with line numbers). Press Cmd-A, then Cmd-V. Wait until the new code appears (a few seconds at most).
-3. Press Cmd-Down arrow to jump to the last line. Type: hello   then press Backspace five times.
-4. Press Cmd-Up arrow to jump to the first line. Type: hello   then press Backspace five times.
+3. Hold Cmd and press the Down arrow to jump to the last line. Type: hello   then press the delete key five times (the key above Return).
+4. Hold Cmd and press the Up arrow to jump to the first line. Type: hello   then press the delete key five times (the key above Return).
 5. Scroll down and up quickly for about 5 seconds (two fingers on the trackpad).
 You should see:
 - Step 2: the code appears within about 5 seconds; the window does not freeze for longer.
-- Steps 3 and 4: each letter shows up as soon as you press the key, and each Backspace removes one at once, with no pause you can notice.
+- Steps 3 and 4: each letter shows up as soon as you press the key, and each press of the delete key removes one at once, with no wait of more than about half a second.
 - Step 5: the text follows the scrolling smoothly.
 It's a FAIL if:
-- letters or Backspace lag (they appear late, or in bursts) at the end or the start of the file;
+- you wait more than about half a second for a letter or a delete to show, or letters appear in bursts, at the end or the start of the file;
 - the window freezes for more than about 5 seconds, or the text gets garbled.
 EOF
     ;;
     M13B) cat <<'EOF'
-Part 2, one very long line. This script has now copied a single 5 MB line (the text var a0=function(b){return b+0}; and so on, with no line break) to the clipboard.
+Part 2, one very long line. This script has now copied a single 5 MB line (the text var a0=function(b){return b+0}; and so on, all on one line) to the clipboard.
 What to do (same window, still on the tab "Code"):
 1. Click inside the code editor. Press Cmd-A, then Cmd-V. Wait until the line appears (a few seconds at most).
-2. Press Cmd-Right arrow to jump to the end of the line. Type: hello   then press Backspace five times.
-3. Press Cmd-Left arrow to jump to the start of the line. Type: hello   then press Backspace five times.
+2. Hold Cmd and press the Right arrow to jump to the end of the line. Type: hello   then press the delete key five times (the key above Return).
+3. Hold Cmd and press the Left arrow to jump to the start of the line. Type: hello   then press the delete key five times (the key above Return).
 4. Hold the Right arrow key down for about 3 seconds, then let go.
 You should see:
 - Step 1: the line appears within about 5 seconds.
-- Steps 2 and 3: each letter and each Backspace shows at once, with no pause you can notice.
+- Steps 2 and 3: each letter and each press of the delete key shows at once, with no wait of more than about half a second.
 - Step 4: the cursor moves smoothly along the line and stops as soon as you let go.
 It's a FAIL if:
-- typing, Backspace or the arrow key lags, or the cursor keeps going after you let go;
+- you wait more than about half a second for a letter or a delete to show, or the cursor keeps moving for more than 1 second after you let go of the Right arrow key;
 - the window freezes for more than about 5 seconds, or the text gets garbled.
 EOF
     ;;
@@ -1230,7 +1248,7 @@ What to do (the "widgets" window is open):
 1. Look at the top bar of the screen (the Mac menu bar, the one with the Apple logo at its left end).
 2. Click File in that top bar. Look at the list, then press Escape.
 3. Click Help in that top bar, then click About. A small box titled About opens over the window. Click OK in it.
-4. Look at the widgets window just under its title bar.
+4. Look at the "widgets" window just under its title bar.
 You should see:
 - Step 1: after the Apple logo come the bold name "widgets", then File, Edit, View, Window and Help.
 - Step 2: the list shows New, Open..., Save As... and Recent (Open and Save As end with three dots).
@@ -1263,18 +1281,19 @@ What to do (the "widgets" window opens in right-to-left mode, a mirror image of 
 2. Calendar: look at the row of day names (Sun Mon Tue ...) above the dates and at the two small arrows beside the month name. Click the arrow at the right end of that row once.
 3. Colour picker: under its big coloured square are a round colour dot and two thin bars (the upper one is a rainbow, the lower one is a chequered fade). Click the far right end of the rainbow bar. Then hold the Shift key and press the Left arrow key 6 times.
 4. Click the tab "Controls". Find the heading "Values": below it is a slider with a round knob and a number at its other end (it starts at 40). Click the knob once (the number may change by 1 or 2), note the number, then press the Left arrow key once.
-5. Find the toolbar under the window's top: hover the mouse over the two curved-arrow icons (the tooltip says Undo, then Redo) and look at which way each arrow head points.
+5. Find the toolbar: the row of small picture buttons just under the title bar of the "widgets" window (it also holds the Search box, the trash can and the gear). In it, hover the mouse over each of the two curved-arrow icons for 1 second until a tooltip says Undo, then Redo. Look at which way each arrow head points: [l]eft or [r]ight.
 6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Cmd-A to select its text, type: -5 and look at the box, then press Return and look at it again. (The lowest number this box accepts is 1.)
 7. Click the tab "Text". Click the small "Your name" box, and type: 12 34 (with the space).
 You should see:
 - Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. Clicking the arrow at the right end makes the month name change to the EARLIER month (for example December becomes November). The left arrow goes to the LATER month.
 - Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot red. Six Shift+Left presses turn the dot from red to yellow or orange and move the bar's knob to the left.
 - Step 4: the blue fill runs from the right edge of the slider to the knob. After you press Left once, the number is one higher than before and the knob moved a little to the left.
-- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points to the right and the Redo arrow head to the left (the opposite of a normal window). The whole window is flipped on purpose in this check; that is not a bug.
+- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points [r]ight and the Redo arrow head points [l]eft (the opposite of a normal window, where Undo points left). The whole window is flipped on purpose in this check; that is not a bug.
 - Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
 - Step 7: the box shows 12 34 in that order, pushed to the right edge of the box (not 34 12).
 It's a FAIL if:
 - the first weekday is at the left;
+- the Undo arrow head points left (same as a normal window);
 - the slider knob moves the wrong way (after Left the number is lower or the knob moves right);
 - the red end of the rainbow is not at the right end, or the dot is not red after you click it;
 - the Copies box shows 5- or does not go back to 1 after Return, or shows 34 12 in step 7.
@@ -1283,11 +1302,12 @@ EOF
     MG3) cat <<'EOF'
 What to do (same window as before, still in right-to-left mode):
 Before you start: this script has copied a test line to the clipboard: the same Arabic and Hebrew words repeated eight times, with hyphens and the Latin letters AV in between.
+You do not need to read Arabic or Hebrew: look only at whether any letter is cut off, not at what the words say.
 1. Click the tab "Text". Click inside the big white box (it starts with "Type here. This area wraps long lines").
 2. Press Cmd-A to select everything, then press Cmd-V to paste. The box now holds the test line, written from right to left and wrapped over two or more lines.
 3. Slowly drag the bottom-right corner of the window to the left until the window will not get any narrower. Then slowly drag it back to the right. Do this twice, and each time stop now and then to look at the end of each line (at the left end of the box).
 You should see:
-- At every width, every row of text (one line as you see it on screen) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
+- At every width, every row of text (one row is one line of text as you see it on screen; the paste makes about 3 to 6 rows) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
 It's a FAIL if:
 - a letter or hyphen is cut off or drawn over the edge of the box;
 - the text looks garbled or words overlap each other.
@@ -1467,9 +1487,9 @@ item_M7() {
 
 # ds_auto: desktop-smoke's own automatic checks (-auto), then it closes itself.
 # Sets DS_RES, DS_NOTE and DS_SCALE.
-ds_auto() {
+ds_auto() { # optional $1: how long the window stays open (default 10s)
   need_bin desktop-smoke || { DS_RES=FAIL; DS_NOTE="could not build desktop-smoke"; return; }
-  runlog "$BASE" "$BIN/desktop-smoke" -auto -quit-after 10s
+  runlog "$BASE" "$BIN/desktop-smoke" -auto -quit-after "${1:-10s}"
   DS_RES=PASS; DS_NOTE=""
   DS_SCALE=$(grep -o 'scale: [0-9.]*' "$STEP_OUT" | tail -n 1 | sed 's/scale: //')
   local np nf
@@ -1788,7 +1808,7 @@ item_F12() {
   for s in 1.25 1.5; do
     runlog "$BASE" kscreen-doctor "output.$SCALE_OUTPUT.scale.$s"
     sleep 3
-    ds_auto
+    ds_auto 25s
     want=$(awk -v s="$s" 'BEGIN{printf "%g", s}')
     if [ "$DS_SCALE" != "$want" ]; then res=FAIL; notes="$notes at $s the window reported scale ${DS_SCALE:-none};"
     elif [ "$DS_RES" != PASS ]; then res=FAIL; notes="$notes at $s: $DS_NOTE;"

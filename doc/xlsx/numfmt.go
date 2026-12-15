@@ -283,6 +283,11 @@ func general(v float64) string {
 	}
 	e := strconv.FormatFloat(v, 'e', 14, 64)
 	r, _ := strconv.ParseFloat(e, 64) // rounded to 15 digits
+	if math.IsInf(r, 0) {
+		// Rounding to 15 digits overflowed (v is near MaxFloat64):
+		// show the 15 digits in scientific notation.
+		return sci(v, 14, 2, true)
+	}
 	exp := int(math.Floor(math.Log10(math.Abs(r))))
 	if exp <= -5 || exp >= 16 {
 		return sci(r, -1, 2, true)

@@ -1,0 +1,40 @@
+package html
+
+import "testing"
+
+// HTML 13.2.3.2 prescan: a charset attribute only counts "if charset is
+// still null", so a content attribute that came first wins, and without
+// http-equiv this <meta> declares nothing.
+func TestBugHuntPrescanCharsetAfterContent(t *testing.T) {
+	b := []byte(`<meta content="text/html; charset=utf-8" charset="iso-8859-2">`)
+	if enc := Prescan(b); enc != nil {
+		t.Errorf("Prescan = %s, want nil (need pragma is true, no http-equiv)", enc.Name())
+	}
+	b = []byte(`<meta http-equiv="content-type" content="text/html; charset=utf-8" charset="iso-8859-2">`)
+	if enc := Prescan(b); enc == nil || enc.Name() != "UTF-8" {
+		name := "nil"
+		if enc != nil {
+			name = enc.Name()
+		}
+		t.Errorf("Prescan = %s, want UTF-8 (content came first)", name)
+	}
+}
+
+// A tree parsed with scripting disabled has <noscript> children as
+// markup, so a text node there may hold "</noscript>". Render writes
+// noscript text raw (spec: only "if the scripting flag is enabled for the
+// node"), so the output re-parses, in a browser with scripting on, into an
+// <img onerror> that the scripting-disabled tree never had.
+func TestBugHuntNoscriptRenderMXSS(t *testing.T) {
+	p := Parser{ScriptingDisabled: true}
+	doc := p.ParseString(`<body><noscript>&lt;/noscript&gt;&lt;img src=x onerror=alert(1)&gt;</noscript>`)
+	if img := doc.Find(func(n *Node) bool { return n.IsHTML("img") }); img != nil {
+		t.Fatal("setup: tree already has an img")
+	}
+	out := OuterHTML(doc)
+	t.Logf("rendered: %s", out)
+	again := ParseString(out) // scripting enabled, as in a browser
+	if img := again.Find(func(n *Node) bool { return n.IsHTML("img") }); img != nil {
+		t.Errorf("re-parsing Render output created <img %v>", img.Attr)
+	}
+}

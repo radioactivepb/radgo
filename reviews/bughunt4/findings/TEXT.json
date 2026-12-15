@@ -1,0 +1,24 @@
+[
+ {
+  "id": "TEXT-1",
+  "severity": "low",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "text/highlight: a grammar whose patterns include themselves ($self at the root, or a #a/#b cycle) overflows the stack in Tokenize (fatal)",
+  "body": "`Grammar.collect` (text/highlight/rule.go:575-588) walks `kindInclude` rules recursively with no visited set, so any include cycle recurses forever. `scannerFor` calls it the first time a scanner is built (rule.go:604-609), i.e. on the first `Tokenize`/`TokenizeLine`; `Registry.Add` and `Grammar()` succeed.\n\nTrigger: root `patterns:[{\"include\":\"$self\"}]`, or `#a` including `#b` including `#a`, or a repository rule including itself.\n\n\nImpact: a TextMate grammar is data that editors load from users, extensions and downloaded packs (the same exposure as hunt 3 #260). A fatal `stack overflow` cannot be recovered, so one bad grammar kills the whole process at the first Tokenize/TokenizeLine, not at Registry.Add.\n\nSuggested fix: pass a visited set (rule ids on the current path) to `collect` and skip a rule already on the path; a cycle adds no new patterns. Same guard wherever `ruleID`/`patterns` resolve includes.\n\nRepro (text/highlight/zz_b4_text_test.go), tests `TestB4IncludeCycleSelf` and `TestB4IncludeCycleMutual`:\n\n```go\npackage highlight\n\nimport \"testing\"\n\nfunc b4tokenize(t *testing.T, grammar string) {\n\tt.Helper()\n\tr := NewRegistry()\n\tif _, err := r.Add([]byte(grammar)); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tg, err := r.Grammar(\"source.x\")\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tg.Tokenize(\"a\\n\")\n}\n\n// A rule that includes itself (directly, through $self or through a\n// second rule) crashes the process in Grammar.collect.\nfunc TestB4IncludeCycleSelf(t *testing.T) {\n\tb4tokenize(t, `{\"scopeName\":\"source.x\",\"patterns\":[{\"include\":\"$self\"}]}`)\n}\n\nfunc TestB4IncludeCycleMutual(t *testing.T) {\n\tb4tokenize(t, `{\"scopeName\":\"source.x\",\"patterns\":[{\"include\":\"#a\"}],\"repository\":{\"a\":{\"patterns\":[{\"include\":\"#b\"}]},\"b\":{\"patterns\":[{\"include\":\"#a\"},{\"match\":\"a\"}]}}}`)\n}\n\n// A capture whose patterns include $self re-tokenizes the captured text\n// with the rule that captured it, forever.\nfunc TestB4CaptureSelf(t *testing.T) {\n\tb4tokenize(t, `{\"scopeName\":\"source.x\",\"patterns\":[{\"match\":\"(a+)\",\"captures\":{\"1\":{\"patterns\":[{\"include\":\"$self\"}]}}}]}`)\n}\n```\n\nRun: `go test -count=1 -run 'TestB4IncludeCycle' ./text/highlight`\n\nOutput (each test): `fatal error: stack overflow` / `runtime: goroutine stack exceeds 1000000000-byte limit`, top frames `text/highlight/rule.go:578 (*Grammar).collect`, `rule.go:585 (*Grammar).collect` repeated."
+ },
+ {
+  "id": "TEXT-2",
+  "severity": "low",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "text/highlight: a capture whose patterns include $self re-tokenizes its own text without end (fatal stack overflow)",
+  "body": "`tokenizer.handleCaptures` (text/highlight/tokenize.go:692) tokenizes the text of a capture with `tokenizeString`, which can match the same rule on the same text again, and so on: `{\"match\":\"(a+)\",\"captures\":{\"1\":{\"patterns\":[{\"include\":\"$self\"}]}}}` on the line `a` recurses until the 1 GB stack limit. There is no depth limit and no check that the nested call covers a smaller range than the call that made it. The input is one character long, so this is not a size problem.\n\n\nImpact: a TextMate grammar is data that editors load from users, extensions and downloaded packs (the same exposure as hunt 3 #260). A fatal `stack overflow` cannot be recovered, so one bad grammar kills the whole process at the first Tokenize/TokenizeLine, not at Registry.Add.\n\nSuggested fix: cap capture nesting depth (for example 64 or 256; deeper captures stay as one plain token), or skip a nested tokenization of the same rule over the same (start, end) range.\n\nRepro: `TestB4CaptureSelf` in the same file as TEXT-1 (text/highlight/zz_b4_text_test.go, shown in TEXT-1).\n\nRun: `go test -count=1 -run 'TestB4CaptureSelf$' ./text/highlight`\n\nOutput: `fatal error: stack overflow`, frames `text/highlight/tokenize.go:614 matchRuleOrInjections`, `tokenize.go:507 tokenizeString`, `tokenize.go:692 handleCaptures` repeating, `rule.go:362 scanner.find`."
+ }
+]

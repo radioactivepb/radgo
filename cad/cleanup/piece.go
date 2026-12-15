@@ -123,11 +123,17 @@ func segmentsForArc(r, sweep, tol float64) int {
 	if r <= tol {
 		return 1
 	}
-	step := 2 * math.Acos(1-tol/r)
-	if step <= 0 || math.IsNaN(step) {
+	// 2*acos(1-tol/r), written so that a tol far below r does not round
+	// 1-tol/r to 1 (step 0 would mean 4 chords).
+	step := 4 * math.Asin(math.Sqrt(tol/(2*r)))
+	if tol <= 0 || step <= 0 || math.IsNaN(step) {
 		return 4
 	}
-	return max(1, min(int(math.Ceil(sweep/step)), 256))
+	n := math.Ceil(sweep / step)
+	if !(n < 256) { // also before int(), which is undefined past MaxInt
+		return 256
+	}
+	return max(1, int(n))
 }
 
 // circleThrough returns the circle through three points. The points are

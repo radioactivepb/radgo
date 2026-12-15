@@ -1,0 +1,62 @@
+package turn
+
+import (
+	"encoding/binary"
+	"net"
+	"net/netip"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/net/stun"
+)
+
+// Over TCP/TLS, WriteTo of more than 65535 bytes on a bound channel writes
+// a ChannelData header whose length wrapped, so the rest of the payload is
+// parsed by the server as further frames on the authenticated connection.
+func TestBughuntChannelDataLengthWrapInjects(t *testing.T) {
+	var sent []byte
+	peer := netip.MustParseAddrPort("192.0.2.1:5000")
+	ready := make(chan struct{})
+	close(ready)
+	r := &Relay{
+		stream:   true,
+		send:     func(b []byte) error { sent = append(sent, b...); return nil },
+		perms:    map[netip.Addr]*perm{peer.Addr(): {ready: ready}},
+		channels: map[netip.AddrPort]*channel{peer: {num: 0x4000, peer: peer, bound: true}},
+		byNum:    map[uint16]*channel{},
+		done:     make(chan struct{}),
+	}
+	// Payload: 65536+24 bytes. The header will claim 24 bytes; bytes 24..
+	// of the payload are then a frame of their own: a STUN request.
+	inj := stun.NewRequest(stun.MethodRefresh).AddUint32(stun.AttrLifetime, 0).Bytes()
+	p := make([]byte, 65536+24)
+	copy(p[24:], inj)
+	if _, err := r.WriteTo(p, net.UDPAddrFromAddrPort(peer)); err != nil {
+		t.Fatal(err)
+	}
+	// Parse the stream as a TURN server does (RFC 8656 frames over TCP).
+	b := sent
+	var frames []string
+	for len(b) >= 4 {
+		var n int
+		if b[0]&0xc0 == 0x40 {
+			n = 4 + (int(binary.BigEndian.Uint16(b[2:]))+3)&^3
+		} else {
+			n, _ = stun.MessageLength(b)
+		}
+		if n > len(b) {
+			break
+		}
+		if m, err := stun.Parse(b[:n]); err == nil {
+			frames = append(frames, "STUN "+m.Type.String())
+		} else {
+			frames = append(frames, "ChannelData")
+		}
+		b = b[n:]
+		if len(frames) > 3 {
+			break
+		}
+	}
+	if len(frames) != 1 {
+		t.Errorf("one WriteTo produced frames %q; the payload was injected as protocol messages", frames)
+	}
+}

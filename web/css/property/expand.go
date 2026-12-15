@@ -476,7 +476,7 @@ func expandFont(r *Registry, p *Property, vs []css.Value) ([][]css.Value, bool) 
 		case "font-variant-css2":
 			set("font-variant-caps", val)
 		case "font-width-css3":
-			set("font-stretch", val)
+			set("font-width", val) // font-stretch is its legacy alias
 		case "system-font-family-name":
 			// System fonts set every longhand from the platform; leave
 			// that to the caller's computed-value step.

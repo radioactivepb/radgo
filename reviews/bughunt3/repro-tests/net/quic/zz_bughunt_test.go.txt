@@ -1,0 +1,20 @@
+package quic
+
+import (
+	"testing"
+	"time"
+)
+
+// A huge max_idle_timeout (milliseconds) overflows time.Duration and can
+// wrap to a tiny positive value, which setPeerParams then adopts.
+func TestBughuntMaxIdleTimeoutOverflow(t *testing.T) {
+	const ms = 18446744073710 // about 584 million years
+	b := appendParam(nil, tpMaxIdleTimeout, ms)
+	p, err := parseParams(b)
+	if err != nil {
+		t.Skip(err)
+	}
+	if p.maxIdleTimeout > 0 && p.maxIdleTimeout < time.Second {
+		t.Errorf("max_idle_timeout of %d ms parsed as %v", uint64(ms), p.maxIdleTimeout)
+	}
+}

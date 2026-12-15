@@ -916,7 +916,8 @@ type ForgejoRelease struct {
     // Token is an access token with write access to the repository.
     // Read it from the environment in build.go; never commit it.
     Token string
-    // Client makes the requests. Nil means http.DefaultClient.
+    // Client makes the requests. Nil means http.DefaultClient. Redirects
+    // to plain http (except to localhost) are refused.
     Client *http.Client
 }
 ```

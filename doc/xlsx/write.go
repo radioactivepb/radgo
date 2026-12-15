@@ -486,7 +486,10 @@ func escapeCellText(t string) string {
 			b.WriteString("_x005F_")
 		case r < 0x20 && r != '\t' && r != '\n' && r != '\r', r == 0xFFFE, r == 0xFFFF:
 			fmt.Fprintf(&b, "_x%04X_", r)
-		case r == '\t' || r == '\n' || r == '\r':
+		case r == '\r':
+			// A raw CR would be normalized to LF by XML parsers.
+			b.WriteString("&#13;")
+		case r == '\t' || r == '\n':
 			b.WriteRune(r)
 		default:
 			b.WriteString(opc.Escape(string(r)))

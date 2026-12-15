@@ -391,6 +391,13 @@ func (m *lazyMatcher) btStep(h []byte, ip, end, maxDist int, collect bool) (int,
 			}
 		}
 		if l >= lenLimit {
+			if lenLimit < m.nice {
+				// Compared only up to the block end: the strings may
+				// differ after it, so grafting would put the tree out
+				// of order for a later block. Drop the rest (#299).
+				son[ptr0], son[ptr1] = 0, 0
+				break
+			}
 			son[ptr1] = son[pair]
 			son[ptr0] = son[pair+1]
 			break

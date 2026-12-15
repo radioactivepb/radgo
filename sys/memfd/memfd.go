@@ -119,13 +119,19 @@ func (f *File) Resize(size int) error {
 	return nil
 }
 
-// Close unmaps and closes the file.
+// Close unmaps and closes the file and sets FD to -1. Closing it again
+// returns syscall.EBADF without closing anything.
 func (f *File) Close() error {
 	if f.Data != nil {
 		syscall.Munmap(f.Data)
 		f.Data = nil
 	}
-	return syscall.Close(f.FD)
+	if f.FD < 0 {
+		return syscall.EBADF
+	}
+	fd := f.FD
+	f.FD = -1
+	return syscall.Close(fd)
 }
 
 var unlinkedSeq atomic.Uint64

@@ -240,6 +240,10 @@ type substKey struct {
 type substResult struct {
 	v  []css.Value
 	ok bool
+	// refs keeps the custom property values whose addresses are in the
+	// key's sig alive, so no new value can reuse an address while the
+	// entry exists and be handed this result.
+	refs []*css.Value
 }
 
 // maxMemoValues bounds what the memo holds before it starts over.
@@ -273,6 +277,7 @@ func memoRefs(vs []css.Value, names []string) ([]string, bool) {
 // with lookup.
 func (s *Style) substituteWith(vs []css.Value, lookup func(string) ([]css.Value, bool)) ([]css.Value, bool) {
 	var key substKey
+	var refs []*css.Value
 	memo := s.idx != nil && len(vs) > 0
 	if memo {
 		var names []string
@@ -283,6 +288,7 @@ func (s *Style) substituteWith(vs []css.Value, lookup func(string) ([]css.Value,
 				var p *css.Value
 				if len(val) > 0 {
 					p = &val[0]
+					refs = append(refs, p)
 				}
 				sig = fmt.Appendf(sig, "%p/%d/%t;", p, len(val), found)
 			}
@@ -304,7 +310,7 @@ func (s *Style) substituteWith(vs []css.Value, lookup func(string) ([]css.Value,
 		if m.m == nil || m.n > maxMemoValues {
 			m.m, m.n = map[substKey]substResult{}, 0
 		}
-		m.m[key] = substResult{out, ok}
+		m.m[key] = substResult{out, ok, refs}
 		m.n += len(out) + 1
 		m.mu.Unlock()
 	}

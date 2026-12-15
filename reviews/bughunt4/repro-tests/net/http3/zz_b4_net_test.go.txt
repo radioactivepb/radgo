@@ -1,0 +1,102 @@
+package h3srv
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"math/big"
+	"net"
+	"runtime"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/net/http3"
+	"git.radon.win/radon/radlib-go/net/qpack"
+	rq "git.radon.win/radon/radlib-go/net/quic"
+	"github.com/quic-go/quic-go"
+)
+
+func cert(t *testing.T) tls.Certificate {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), DNSNames: []string{"localhost"}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}
+}
+
+func frame(typ uint64, p []byte) []byte {
+	b := rq.AppendVarint(nil, typ)
+	b = rq.AppendVarint(b, uint64(len(p)))
+	return append(b, p...)
+}
+
+// A server sends N interim (103) responses before the final one; the
+// client keeps every one in Response.Interim, with no cap (net/http
+// stops after 5).
+func TestB4HTTP3UnboundedInterim(t *testing.T) {
+	const N = 200000
+	ln, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert(t)}, NextProtos: []string{"h3"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept(context.Background())
+		if err != nil {
+			return
+		}
+		s, err := c.AcceptStream(context.Background())
+		if err != nil {
+			return
+		}
+		big := make([]byte, 0, 1<<20)
+		hint := make([]byte, 400)
+		for i := range hint {
+			hint[i] = 'a'
+		}
+		h := frame(1, qpack.AppendFieldSection(nil, []http3.HeaderField{{Name: ":status", Value: "103"}, {Name: "link", Value: string(hint)}}))
+		for i := 0; i < N; i++ {
+			big = append(big, h...)
+			if len(big) > 1<<19 {
+				s.Write(big)
+				big = big[:0]
+			}
+		}
+		big = append(big, frame(1, qpack.AppendFieldSection(nil, []http3.HeaderField{{Name: ":status", Value: "200"}}))...)
+		s.Write(big)
+		s.Close()
+		time.Sleep(5 * time.Second)
+	}()
+	pc, err := net.Dial("udp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	qc, err := rq.Dial(ctx, pc, &tls.Config{InsecureSkipVerify: true, ServerName: "localhost", NextProtos: []string{"h3"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc, err := http3.NewClientConn(ctx, qc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"}, {Name: ":authority", Value: "localhost"}, {Name: ":path", Value: "/"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	t.Logf("status %d, %d interim responses retained, heap in use grew by %d MiB", resp.Status, len(resp.Interim), (int64(after.HeapInuse)-int64(before.HeapInuse))>>20)
+	if len(resp.Interim) > 100 {
+		t.Errorf("RoundTrip kept %d interim responses: no bound on 1xx responses from the server", len(resp.Interim))
+	}
+}

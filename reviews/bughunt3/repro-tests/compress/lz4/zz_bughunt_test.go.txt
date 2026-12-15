@@ -1,0 +1,33 @@
+package lz4
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"testing"
+)
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+// A skippable frame of 2 GiB (legal: the size field is 32 bits) followed
+// by a normal frame. On 32-bit platforms int(n) is negative and
+// bufio.Discard fails with "negative count".
+func TestBughuntSkippable2GiB(t *testing.T) {
+	if testing.Short() {
+		t.Skip("reads 2 GiB")
+	}
+	frame, err := Encode([]byte("hello"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h [8]byte
+	binary.LittleEndian.PutUint32(h[:], skippableMagic)
+	binary.LittleEndian.PutUint32(h[4:], 1<<31)
+	src := io.MultiReader(bytes.NewReader(h[:]), io.LimitReader(zeros{}, 1<<31), bytes.NewReader(frame))
+	got, err := io.ReadAll(NewReader(src))
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("got %q, %v; want \"hello\", nil", got, err)
+	}
+}

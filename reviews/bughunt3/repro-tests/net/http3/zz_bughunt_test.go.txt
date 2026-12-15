@@ -1,0 +1,52 @@
+package http3
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+)
+
+// A request waiting on another request's dial, plus CloseIdleConnections
+// during the dial, makes conn() write into the nil t.conns map.
+func TestBughuntCloseIdleDuringDialPanics(t *testing.T) {
+	release := make(chan struct{})
+	dialing := make(chan struct{}, 4)
+	tr := &Transport{dialConn: func(ctx context.Context, serverName, addr string) (h3Conn, error) {
+		dialing <- struct{}{}
+		<-release
+		return nil, errors.New("dial failed")
+	}}
+	req := func() error {
+		r, _ := http.NewRequest("GET", "https://example.com/", nil)
+		_, err := tr.RoundTrip(r)
+		return err
+	}
+	done := make(chan any, 2)
+	run := func() {
+		defer func() { done <- recover() }()
+		req()
+	}
+	go run()
+	<-dialing // first request is dialing
+	go run()  // second request finds the entry and waits on e.ready
+	time.Sleep(100 * time.Millisecond)
+	closed := make(chan struct{})
+	go func() { tr.CloseIdleConnections(); close(closed) }()
+	time.Sleep(100 * time.Millisecond) // t.conns is now nil
+	close(release)
+	for i := 0; i < 2; i++ {
+		select {
+		case p := <-done:
+			if p != nil {
+				t.Fatalf("panic: %v", p)
+			}
+		case <-dialing:
+			i-- // second request redialed; let it finish
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout")
+		}
+	}
+	<-closed
+}

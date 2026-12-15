@@ -1,0 +1,46 @@
+package vectorize
+
+import (
+	"image"
+	"image/color"
+	"testing"
+)
+
+func mk(r image.Rectangle) *image.Gray {
+	g := image.NewGray(r)
+	for y := r.Min.Y + 5; y < r.Max.Y-5; y++ {
+		for x := r.Min.X + 5; x < r.Max.X-5; x++ {
+			if (y-r.Min.Y) == (x-r.Min.X) || (y-r.Min.Y) == (x-r.Min.X)+1 {
+				g.SetGray(x, y, color.Gray{255})
+			}
+		}
+	}
+	return g
+}
+
+func TestZZNonZeroMin(t *testing.T) {
+	a, err := Trace(mk(image.Rect(0, 0, 60, 60)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Trace(mk(image.Rect(100, 200, 160, 260)), nil)
+	t.Logf("origin: %d shapes; offset: %d shapes err=%v", len(a.Shapes), len(b.Shapes), err)
+	if err == nil && len(a.Shapes) != len(b.Shapes) {
+		t.Errorf("different results for shifted bounds")
+	}
+	for _, r := range []image.Rectangle{image.Rect(0, 0, 0, 0), image.Rect(0, 0, 1, 1), image.Rect(0, 0, 1, 100), image.Rect(-5, -5, 3, 3), image.Rect(0, 0, 100, 1)} {
+		func() {
+			defer func() {
+				if x := recover(); x != nil {
+					t.Errorf("%v: panic %v", r, x)
+				}
+			}()
+			g := image.NewGray(r)
+			for i := range g.Pix {
+				g.Pix[i] = 255
+			}
+			res, err := Trace(g, nil)
+			t.Logf("%v: res=%v err=%v", r, res != nil, err)
+		}()
+	}
+}

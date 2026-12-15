@@ -1,0 +1,36 @@
+package css
+
+import (
+	"math"
+	"testing"
+)
+
+func mathOf(t *testing.T, src string) *Math {
+	t.Helper()
+	vs := ParseComponentValues(src)
+	m, err := ParseMath(vs[0])
+	if err != nil {
+		t.Fatalf("ParseMath(%q): %v", src, err)
+	}
+	return m
+}
+
+// Math.Serialize must give a calculation that evaluates to the same value.
+func TestBugHuntMathSerializeRoundTrip(t *testing.T) {
+	for _, src := range []string{
+		"calc(1px * 1px / (1px * 1px))",
+		"calc(8px / (2 * 1em))",
+		"calc(1px / 0)",
+		"calc(-1px / 0)",
+	} {
+		m := mathOf(t, src)
+		env := &MathEnv{Length: func(v float64, u string) (float64, bool) { return v * 16, true }}
+		want, werr := m.Eval(env)
+		ser := m.Serialize()
+		got, gerr := mathOf(t, ser).Eval(env)
+		same := werr == gerr && got.Unit == want.Unit && (got.Value == want.Value || math.IsNaN(got.Value) && math.IsNaN(want.Value))
+		if !same {
+			t.Errorf("%s = %v (%v); Serialize() = %s = %v (%v)", src, want, werr, ser, got, gerr)
+		}
+	}
+}

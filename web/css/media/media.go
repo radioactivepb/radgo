@@ -162,7 +162,7 @@ func nonWS(vs []css.Value) []css.Value {
 }
 
 func isKeyword(v css.Value, kw string) bool {
-	return v.Type == css.Ident && strings.EqualFold(v.Value, kw)
+	return v.Type == css.Ident && asciiEqualFold(v.Value, kw)
 }
 
 func parseQuery(vs []css.Value) (*Query, bool) {
@@ -192,7 +192,7 @@ func parseQuery(vs []css.Value) (*Query, bool) {
 			q.Cond = c
 			return q, true
 		}
-		t := strings.ToLower(ts[i].Value)
+		t := asciiLower(ts[i].Value)
 		switch t {
 		case "not", "and", "or", "only", "layer":
 			return nil, false
@@ -359,7 +359,7 @@ var features = map[string]featureDef{
 // splitName splits "min-width" into ("min", "width") when width is a
 // range feature.
 func splitName(name string) (prefix, base string, def featureDef, ok bool) {
-	name = strings.ToLower(name)
+	name = asciiLower(name)
 	if d, ok := features[name]; ok {
 		return "", name, d, true
 	}
@@ -386,7 +386,7 @@ func parseFeature(raw []css.Value) (*Feature, bool) {
 	}
 	// (name)
 	if len(ts) == 1 && ts[0].Type == css.Ident {
-		name := strings.ToLower(ts[0].Value)
+		name := asciiLower(ts[0].Value)
 		if _, ok := features[name]; !ok {
 			return nil, false
 		}
@@ -457,7 +457,7 @@ func parseRange(raw []css.Value) (*Feature, bool) {
 		if it.op != NoOp || len(it.vals) != 1 || it.vals[0].Type != css.Ident {
 			return "", featureDef{}, false
 		}
-		name := strings.ToLower(it.vals[0].Value)
+		name := asciiLower(it.vals[0].Value)
 		def, ok := features[name]
 		return name, def, ok && def.typ != discreteType
 	}
@@ -523,8 +523,8 @@ func parseValue(ts []css.Value, def featureDef) (*Value, bool) {
 	switch def.typ {
 	case lengthType:
 		switch {
-		case t.Type == css.Dimension && css.KindOf(strings.ToLower(t.Unit)) == css.LengthUnit:
-			return &Value{Kind: Dimension, Num: t.Num, Unit: strings.ToLower(t.Unit)}, true
+		case t.Type == css.Dimension && css.KindOf(asciiLower(t.Unit)) == css.LengthUnit:
+			return &Value{Kind: Dimension, Num: t.Num, Unit: asciiLower(t.Unit)}, true
 		case t.Type == css.Number && t.Num == 0:
 			return &Value{Kind: Number, Num: 0, Integer: t.Integer}, true
 		case css.IsMathFunction(t):
@@ -536,8 +536,8 @@ func parseValue(ts []css.Value, def featureDef) (*Value, bool) {
 		}
 	case resolutionType:
 		switch {
-		case t.Type == css.Dimension && css.KindOf(strings.ToLower(t.Unit)) == css.ResolutionUnit:
-			return &Value{Kind: Dimension, Num: t.Num, Unit: strings.ToLower(t.Unit)}, true
+		case t.Type == css.Dimension && css.KindOf(asciiLower(t.Unit)) == css.ResolutionUnit:
+			return &Value{Kind: Dimension, Num: t.Num, Unit: asciiLower(t.Unit)}, true
 		case isKeyword(t, "infinite"):
 			return &Value{Kind: Ident, Ident: "infinite"}, true
 		case css.IsMathFunction(t):
@@ -562,7 +562,7 @@ func parseValue(ts []css.Value, def featureDef) (*Value, bool) {
 			return nil, false
 		}
 		if t.Type == css.Ident {
-			kw := strings.ToLower(t.Value)
+			kw := asciiLower(t.Value)
 			for _, k := range def.keywords {
 				if k == kw {
 					return &Value{Kind: Ident, Ident: kw}, true
@@ -716,4 +716,37 @@ func (v *Value) String() string {
 		return v.Math.Serialize()
 	}
 	return ""
+}
+
+// asciiEqualFold reports whether a and b are equal under ASCII case
+// folding only (strings.EqualFold also folds U+017F to s and U+212A to k).
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		x, y := a[i], b[i]
+		if 'A' <= x && x <= 'Z' {
+			x += 'a' - 'A'
+		}
+		if 'A' <= y && y <= 'Z' {
+			y += 'a' - 'A'
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiLower lowers ASCII letters only (strings.ToLower also maps U+212A
+// to k).
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }

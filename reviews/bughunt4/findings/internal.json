@@ -1,0 +1,12 @@
+[
+ {
+  "id": "INTERNAL-1",
+  "severity": "medium",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "internal/apicompat: an exported interface gaining an unexported method is not reported as a break",
+  "body": "**What is wrong.** `internal/apicompat/diff.go` `diffPkg`/`typeDecl` (case \"interface\": \"Compared method by method\") only compares exported interface methods; `api.go:addMembers` records the unexported-method case only as `Sealed`, and `Sealed` is read only to classify an *added exported* method (`diff.go` KindSealedMethodAdded). An exported interface that gains an unexported method (becomes sealed) breaks every type outside the package that implements it, but no change is emitted. It is not in the doc.go \"Known gaps\" list.\n\n**Trigger.** old `type I interface{ M() }`, new `type I interface{ M(); m() }`.\n\n**Impact.** The release gate (`go run ./internal/apicompat -only-breaks`, exit 0) passes a source-breaking change of a Stable package, so it can ship in a minor release.\n\n**Suggested fix.** In typeDecl (or diffPkg), when the old interface is not Sealed and the new one is, emit a failing change (e.g. KindMethodAdded or a new \"sealed\" kind) for the type.\n\n**Repro** (fixture `internal/apicompat/testdata/b4/{old,new}/` each with `go.mod` = `module example.com/fx` / `go 1.24`, and `p/p.go`: old has `type I interface{ M() }`; new has `type I interface { M(); m() }`), plus `internal/apicompat/zz_b4_internal_test.go`:\n```go\nfunc TestB4InterfaceBecomesSealed(t *testing.T) {\n\tr := checkDirs(t, \"b4\", \"\")\n\tif r.Failing == 0 {\n\t\tt.Fatalf(\"interface I gained unexported method m (sealed): no break reported; changes: %v\", summarize(r))\n\t}\n}\n```\n`go test -count=1 -run TestB4 ./internal/apicompat` ->\n```\n--- FAIL: TestB4InterfaceBecomesSealed\n    zz_b4_internal_test.go:10: interface I gained unexported method m (sealed): no break reported; changes: []\n```\n"
+ }
+]

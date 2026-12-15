@@ -196,9 +196,10 @@ func isDateFormat(code string) bool {
 // thousands separators and scaling, percentages, scientific notation,
 // sections for positive, negative and zero values with conditions,
 // literals, dates and times (including elapsed [h]:mm), and General.
-// Colors are ignored, and fractions are shown as decimals.
+// Colors are ignored, and fractions are shown as decimals. A code longer
+// than 1024 bytes (Excel allows 255 characters) is treated as General.
 func FormatNumber(v float64, code string, date1904 bool) string {
-	if code == "" || strings.EqualFold(code, "General") || math.IsNaN(v) || math.IsInf(v, 0) {
+	if code == "" || len(code) > maxFormatCode || strings.EqualFold(code, "General") || math.IsNaN(v) || math.IsInf(v, 0) {
 		return general(v)
 	}
 	parts := splitSections(code)
@@ -283,6 +284,11 @@ func general(v float64) string {
 	}
 	e := strconv.FormatFloat(v, 'e', 14, 64)
 	r, _ := strconv.ParseFloat(e, 64) // rounded to 15 digits
+	if math.IsInf(r, 0) {
+		// Rounding to 15 digits overflowed (v is near MaxFloat64):
+		// show the 15 digits in scientific notation.
+		return sci(v, 14, 2, true)
+	}
 	exp := int(math.Floor(math.Log10(math.Abs(r))))
 	if exp <= -5 || exp >= 16 {
 		return sci(r, -1, 2, true)

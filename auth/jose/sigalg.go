@@ -36,8 +36,13 @@ const (
 )
 
 // MinRSABits is the smallest RSA modulus accepted for signing, verifying
-// and key management, from RFC 7518 sections 3.3 and 4.2.
+// and key management, from RFC 7518 sections 3.3 and 4.2. Moduli over
+// 16384 bits are rejected too (ParseKey, signing, verifying and key
+// management), so an attacker-supplied key cannot cost seconds of CPU.
 const MinRSABits = 2048
+
+// maxRSABits is the largest RSA modulus accepted (as crypto/cose.MaxRSABits).
+const maxRSABits = 16384
 
 type sigAlg struct {
 	family string // "HS", "RS", "PS", "ES", "Ed"
@@ -110,6 +115,9 @@ func unwrapKey(key any, alg, use, op string) (any, error) {
 func checkRSASize(pub *rsa.PublicKey) error {
 	if pub.N.BitLen() < MinRSABits {
 		return fmt.Errorf("jose: RSA key is %d bits; at least %d are required", pub.N.BitLen(), MinRSABits)
+	}
+	if pub.N.BitLen() > maxRSABits {
+		return fmt.Errorf("jose: RSA key is %d bits; at most %d are allowed", pub.N.BitLen(), maxRSABits)
 	}
 	return nil
 }

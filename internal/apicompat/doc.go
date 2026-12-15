@@ -74,7 +74,8 @@
 // that is no longer comparable (comparable); a constant's changed type
 // (const-type) or value (const-value); a changed number of type parameters
 // (type-params); a constraint that is tightened, or changed so that neither
-// side contains the other (constraint).
+// side contains the other (constraint); an interface that gained an
+// unexported method, so no type outside the package implements it (sealed).
 //
 // Compatible changes are listed for information: added packages,
 // identifiers, methods and fields (package-added, added), a method added

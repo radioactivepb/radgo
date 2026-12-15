@@ -13,6 +13,8 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 - radlib main merged into v2 (4bf4b58, build + compress tests green). radui main not merged into v2 (docs-only change since the last merge).
 - `testing/runners/run-smoke.ps1` parse-checked with PowerShell 7.5 on Linux: 0 parse errors, file is ASCII-only, no PS7-only operators (&&, ||, ??, ?.) found, so it should also parse in Windows PowerShell 5.1 (not run there).
 
+**Josh, Dec 15 11:18 AM CT:** radlib #51 and #15 (DWG calibration, lineweights) moved off v1.3.0 (no milestone). radui #157 open question sent to Josh.
+
 **Next (in order):** Josh's 1.3.0 smoke run → fix findings (Opus medium, reviewed) → release review (Opus high, include the notes) + QA/security sign-off → tag plan on Josh's yes (radlib v1.3.0, then radui re-pinned to it, then radui v1.3.0) → 2.0 testing (re-pin the pre-merge list first).
 
 ## STATE (Dec 15, 2026, ~3:50 AM CT) — superseded by the section above

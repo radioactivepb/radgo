@@ -605,7 +605,7 @@ Close stops the reader by setting a past read deadline on the socket. The deadli
 func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message, error)
 ```
 
-Do sends req to server and waits for the response.
+Do sends req to server and waits for the response. After Close it returns net.ErrClosed; if the reader has stopped on a socket error, it returns that error instead of waiting out the retransmission schedule.
 
 <a name="Client.Transactor"></a>
 ### func (\*Client) Transactor

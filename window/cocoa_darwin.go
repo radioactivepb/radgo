@@ -964,17 +964,23 @@ func (cw *cocoaWindow) close() {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]
 	}
-	if cw.text != nil && cw.text.Password {
+	password := cw.text != nil && cw.text.Password
+	composing := cw.text != nil && cw.marked != ""
+	cw.text = nil // calls for this view are dropped from here on
+	if composing {
+		// The marked-text replies are shared by every view: clear them,
+		// or the other windows keep reporting this composition (#165).
+		cw.discardMarked()
+	}
+	if password {
 		// Lift the Roman-only limit while the view still exists,
 		// release secure input, and give the user back the input
 		// source the password field switched away from (#61) if this is
 		// the key window; a window closed in the background only
 		// forgets it (passwordChanged).
-		cw.text = nil
 		cw.passwordChanged(false)
 		cw.sourceMemo.check = "" // no poll for a closed window
 	}
-	cw.text = nil
 	b.updateSecureInput()
 	if cw.cur != nil {
 		cw.cur.Unlock()

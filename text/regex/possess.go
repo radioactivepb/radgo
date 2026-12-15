@@ -165,9 +165,10 @@ func (s *charSet) intersects(o *charSet) bool {
 	return false
 }
 
-// leadLoop finds a possessive loop the pattern starts with, alone (C+)
-// or after one character of a subset of its class (C1 C2* with C1 in
-// C2). Before it there may be group openings, zero-width assertions and
+// leadLoop finds an unbounded possessive loop the pattern starts with,
+// alone (C+) or after one character of a subset of its class (C1 C2*
+// with C1 in C2); a bounded loop (C{1,2}) started later can end
+// elsewhere, so it does not qualify (#262). Before it there may be group openings, zero-width assertions and
 // optional single characters outside the loop's class (#? in
 // #?[a-z][a-z0-9]*). When an attempt from s fails after that loop ran
 // to e, every attempt from s+1 to e-1 can only enter the loop inside
@@ -206,7 +207,7 @@ func findLead(n *node, cx ctx, pre *[]*charSet, depth int) *node {
 	case nGroup:
 		return findLead(n.subs[0], cx, pre, depth+1)
 	case nRepeat:
-		if n.possessive && n.min >= 1 {
+		if n.possessive && n.min >= 1 && n.max == -1 {
 			return n
 		}
 		return nil
@@ -222,7 +223,7 @@ func findLead(n *node, cx ctx, pre *[]*charSet, depth int) *node {
 				}
 				*pre = append(*pre, fi.set)
 				continue
-			case i+1 < len(n.subs) && isSingle(sub) && n.subs[i+1].kind == nRepeat && n.subs[i+1].possessive:
+			case i+1 < len(n.subs) && isSingle(sub) && n.subs[i+1].kind == nRepeat && n.subs[i+1].possessive && n.subs[i+1].max == -1:
 				a, b := firstOf(sub, cx), firstOf(n.subs[i+1].subs[0], cx)
 				if !a.any && !b.any && !a.set.intersects(b.set.complement()) {
 					return n.subs[i+1]

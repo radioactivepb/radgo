@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"testing"
 )
 
@@ -31,3 +32,21 @@ func TestB4ColorCalcNaNIsNotNone(t *testing.T) {
 	}
 }
 
+// Gamut mapping a color whose components overflow when converted (huge
+// chroma, calc(infinity)) gives NaN sRGB components: SRGB documents
+// components in [0, 1].
+func TestB4ColorGamutMapNaN(t *testing.T) {
+	for _, s := range []string{
+		"oklch(0.5 1e300 0)",
+		"color(display-p3 calc(infinity) 0 0)",
+		"color(display-p3 1e300 0 0)",
+	} {
+		r, g, b, _ := resolveColor(t, s).SRGB()
+		for _, v := range []float64{r, g, b} {
+			if math.IsNaN(v) || v < 0 || v > 1 {
+				t.Errorf("%s: SRGB() = %v %v %v, want components in [0, 1]", s, r, g, b)
+				break
+			}
+		}
+	}
+}

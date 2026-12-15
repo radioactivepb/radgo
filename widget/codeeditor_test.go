@@ -206,8 +206,21 @@ func TestCodeEditorUndoClipboard(t *testing.T) {
 	if c.Text() != "" {
 		t.Fatalf("typing is one undo step: %q", c.Text())
 	}
-	press(r, window.KeyY, ModCommand)
-	press(r, window.KeyY, ModCommand)
+	// Primary+Shift+Z redoes on every platform; Ctrl+Y is the extra
+	// redo shortcut off macOS only (Cmd+Y is not redo on a Mac).
+	press(r, window.KeyZ, ModCommand|window.ModShift)
+	if c.Text() != "hey" {
+		t.Fatalf("redo (shift+z): %q", c.Text())
+	}
+	if macKeys {
+		press(r, window.KeyY, ModCommand)
+		if c.Text() != "hey" {
+			t.Fatalf("Cmd+Y redid on macOS: %q", c.Text())
+		}
+		press(r, window.KeyZ, ModCommand|window.ModShift)
+	} else {
+		press(r, window.KeyY, ModCommand)
+	}
 	if c.Text() != "hey!" || !c.CanUndo() || c.CanRedo() {
 		t.Fatalf("redo: %q", c.Text())
 	}

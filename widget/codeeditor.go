@@ -681,6 +681,9 @@ func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
 		c.rows[ln] = nr
 		c.longCols(nr)
 	}
+	if c.chunksNew > codeChunkSlack {
+		c.trimChunkCache() // also with no paint (radui-go issue #174)
+	}
 }
 
 // longCols widens maxCols for a line laid out in chunks, from its

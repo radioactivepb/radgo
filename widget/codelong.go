@@ -474,6 +474,16 @@ func (c *CodeEditor) trimChunks() {
 		clear(c.laidOut[len(keep):])
 		c.laidOut = keep
 	}
+	c.trimChunkCache()
+}
+
+// trimChunkCache drops the cached chunks no current row uses, once
+// codeChunkSlack chunks were added since it last ran or the cache holds
+// that many more than the rows use. trimChunks runs it on every paint,
+// and lineEdited once codeChunkSlack chunks were added, so edits to an editor
+// that is not painted (a hidden tab) do not grow the cache without
+// bound (radui-go issue #174).
+func (c *CodeEditor) trimChunkCache() {
 	live := 0
 	for _, r := range c.rows {
 		live += len(r.pieces)

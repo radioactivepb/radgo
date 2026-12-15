@@ -22,7 +22,7 @@ Supported: type, universal, class, ID and attribute selectors (all operators, i 
 
 Matching works on any tree that implements [Element](<#Element>). [HTML](<#HTML>) adapts a web/html node, and [QueryAll](<#QueryAll>), [Query](<#Query>), [List.QueryAll](<#List.QueryAll>) and [List.MatchNode](<#List.MatchNode>) do the common HTML cases in one call, with the HTML Standard's rules for case sensitivity, quirks mode and form\-control state (:checked, :disabled, :placeholder\-shown, ...). A [Context.PseudoClass] hook supplies dynamic state such as :hover and :focus, and custom pseudo\-classes; an [Element](<#Element>) can also implement [StateMatcher](<#StateMatcher>) to answer for itself.
 
-Matching runs right to left with WebKit\-style early exits, so descendant chains stay linear in the tree depth. :has() and :nth\-child(... of S) are not cached, so querying them over a whole document costs up to the square of its size.
+Matching runs right to left with WebKit\-style early exits, so descendant chains stay linear in the tree depth. Selector lists nested in :is(), :where(), :not(), :nth\-child(... of S) and "&" are memoized for the duration of one match, so nesting does not multiply the cost: matching one element costs at most about the selector's size times the tree depth plus the element's siblings. :has() and :nth\-child(... of S) scan subtrees or siblings, so querying them over a whole document costs up to the square of its size.
 
 ### Specificity
 

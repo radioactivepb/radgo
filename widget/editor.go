@@ -242,10 +242,11 @@ func (ed *editor) changed() {
 	}
 }
 
-// replace replaces text[a:b] with s, recording undo.
-func (ed *editor) replace(a, b int, s string, kind int) {
+// replace replaces text[a:b] with s, recording undo. It reports whether
+// the text was edited: not when the editor is read-only or nothing changes.
+func (ed *editor) replace(a, b int, s string, kind int) bool {
 	if ed.readOnly {
-		return
+		return false
 	}
 	if ed.maxLen > 0 {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
@@ -263,7 +264,7 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 		}
 	}
 	if a == b && s == "" {
-		return
+		return false
 	}
 	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
 	ed.text = ed.text[:a] + s + ed.text[b:]
@@ -281,14 +282,14 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
-			return
+			return true
 		case kind == kindDelete && e.ins == "" && p.ins == "" && b == p.pos:
 			p.pos, p.del = a, e.del+p.del
 			p.after = e.after
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
-			return
+			return true
 		}
 	}
 	ed.undo = append(ed.undo, e)
@@ -298,10 +299,12 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 	ed.redo = ed.redo[:0]
 	ed.lastKind, ed.coalesce = kind, now
 	ed.changed()
+	return true
 }
 
 // replaceKeep replaces text[a:b] with s as one undo step, leaving the
-// caret and anchor where they were (shifted when after the edit).
+// caret and anchor where they were (shifted when after the edit). It
+// edits a read-only editor too.
 func (ed *editor) replaceKeep(a, b int, s string) {
 	a, b = ed.snap(min(a, b)), ed.snap(max(a, b))
 	c, an := ed.caret, ed.anchor
@@ -314,7 +317,14 @@ func (ed *editor) replaceKeep(a, b int, s string) {
 		}
 		return i
 	}
-	ed.replace(a, b, s, kindNone)
+	// A program's edit, as SetText is: it applies to a read-only editor too.
+	ro := ed.readOnly
+	ed.readOnly = false
+	ok := ed.replace(a, b, s, kindNone)
+	ed.readOnly = ro
+	if !ok {
+		return // nothing changed: caret, anchor and undo stay as they were
+	}
 	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}

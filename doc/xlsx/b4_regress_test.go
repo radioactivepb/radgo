@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math"
 	"testing"
+	"time"
 )
 
 // DOC-1: a number that rounds past MaxFloat64 at 15 digits panics in General.
@@ -36,4 +37,32 @@ func TestB4ReadAllMaxFloatPanics(t *testing.T) {
 		}
 	}()
 	wb.Sheets[0].ReadAll()
+}
+
+// DOC-2: TimeSerial goes through time.Duration, which saturates at 292 years.
+func TestB4TimeSerialFarDates(t *testing.T) {
+	for _, tc := range []struct {
+		t    time.Time
+		want float64
+	}{
+		{time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC), 401769},
+		{time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), 2958465},
+	} {
+		if got := TimeSerial(tc.t); got != tc.want {
+			t.Errorf("TimeSerial(%s) = %v, want %v", tc.t.Format("2006-01-02"), got, tc.want)
+		}
+	}
+}
+
+func TestB4WriteTimeFarDate(t *testing.T) {
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	sh, _ := w.NewSheet("S")
+	sh.WriteRow(time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC))
+	w.Close()
+	wb, _ := Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	rows, _ := wb.Sheets[0].ReadAll()
+	if rows[0][0] != "9999-12-31" {
+		t.Errorf("read back %q, want 9999-12-31", rows[0][0])
+	}
 }

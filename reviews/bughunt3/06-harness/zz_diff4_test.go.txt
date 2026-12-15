@@ -1,0 +1,43 @@
+package regex
+
+import (
+	"math/rand"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestBHDiffOnig(t *testing.T) {
+	g := gen{rand.New(rand.NewSource(13))}
+	bad := 0
+	for it := 0; it < 100000 && bad < 8; it++ {
+		p := g.pattern()
+		re, err := CompileOniguruma(p, OnigOptions{})
+		gre, err2 := regexp.Compile(p)
+		if (err == nil) != (err2 == nil) {
+			t.Logf("compile mismatch %q: %v vs %v", p, err, err2)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		for k := 0; k < 4; k++ {
+			var sb strings.Builder
+			for i := g.r.Intn(9); i > 0; i-- {
+				sb.WriteByte("abcd"[g.r.Intn(4)])
+			}
+			s := sb.String()
+			got := re.FindStringSubmatchIndex(s)
+			want := gre.FindStringSubmatchIndex(s)
+			ok := len(got) == len(want)
+			for i := 0; ok && i < len(got); i++ {
+				ok = got[i] == want[i]
+			}
+			if !ok {
+				t.Errorf("%q on %q: got %v want %v", p, s, got, want)
+				bad++
+				break
+			}
+		}
+	}
+}

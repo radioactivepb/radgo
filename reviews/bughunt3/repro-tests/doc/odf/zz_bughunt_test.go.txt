@@ -1,0 +1,107 @@
+package odf
+
+import (
+	"strconv"
+	"archive/zip"
+	"bytes"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/doc/docx"
+)
+
+func TestBHImageAmplification(t *testing.T) {
+	const refs = 50
+	img := append([]byte("\x89PNG"), make([]byte, 4<<20)...)
+	var body strings.Builder
+	for i := 0; i < refs; i++ {
+		body.WriteString(`<text:p><draw:frame svg:width="1cm" svg:height="1cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame></text:p>`)
+	}
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	add := func(n, c string) { w, _ := zw.CreateHeader(&zip.FileHeader{Name: n, Method: zip.Deflate}); w.Write([]byte(c)) }
+	add("mimetype", "application/vnd.oasis.opendocument.text")
+	add("content.xml", `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink"><office:body><office:text>`+body.String()+`</office:text></office:body></office:document-content>`)
+	add("Pictures/a.png", string(img))
+	zw.Close()
+	d, err := ReadText(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, bl := range d.Blocks {
+		for _, r := range bl.(*docx.Paragraph).Runs {
+			if r.Image != nil {
+				total += len(r.Image.Data)
+			}
+		}
+	}
+	t.Logf("file %d bytes, retained %d", b.Len(), total)
+	if total > 10*len(img) {
+		t.Errorf("image copied %d times", total/len(img))
+	}
+}
+
+func TestBHTextPositionBlank(t *testing.T) {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	add := func(n, c string) { w, _ := zw.Create(n); w.Write([]byte(c)) }
+	add("mimetype", "application/vnd.oasis.opendocument.text")
+	add("content.xml", `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"><office:automatic-styles><style:style style:name="T1" style:family="text"><style:text-properties style:text-position=" "/></style:style></office:automatic-styles><office:body><office:text><text:p>a<text:span text:style-name="T1">b</text:span></text:p></office:text></office:body></office:document-content>`)
+	zw.Close()
+	_, err := ReadText(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	t.Log(err)
+}
+
+func TestBHNoteWithoutBody(t *testing.T) {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	add := func(n, c string) { w, _ := zw.Create(n); w.Write([]byte(c)) }
+	add("mimetype", "application/vnd.oasis.opendocument.text")
+	add("content.xml", `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p>a<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation></text:note></text:p></office:text></office:body></office:document-content>`)
+	zw.Close()
+	_, err := ReadText(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	t.Log(err)
+}
+
+func bhCountCells(bs []docx.Block) int {
+	n := 0
+	for _, b := range bs {
+		if t, ok := b.(*docx.Table); ok {
+			for _, r := range t.Rows {
+				for _, c := range r.Cells {
+					n += 1 + bhCountCells(c.Blocks)
+				}
+			}
+		}
+	}
+	return n
+}
+
+// Repeated rows/cells are re-read per repeat and nested tables multiply the
+// repeats; there is no total budget (unlike ReadSpreadsheet).
+func TestBHNestedRepeatedTables(t *testing.T) {
+	tbl := func(rows, cols int, inner string) string {
+		return `<table:table><table:table-row table:number-rows-repeated="` + strconv.Itoa(rows) + `"><table:table-cell table:number-columns-repeated="` + strconv.Itoa(cols) + `">` + inner + `</table:table-cell></table:table-row></table:table>`
+	}
+	for _, depth := range []int{1, 2} {
+		inner := `<text:p>x</text:p>`
+		for i := 0; i < depth; i++ {
+			inner = tbl(100, 64, inner)
+			if i == 0 && depth == 2 {
+				inner = tbl(3, 3, `<text:p>x</text:p>`) // keep the test small: inner level 3x3
+			}
+		}
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		add := func(n, c string) { w, _ := zw.Create(n); w.Write([]byte(c)) }
+		add("mimetype", "application/vnd.oasis.opendocument.text")
+		add("content.xml", `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:text>`+inner+`</office:text></office:body></office:document-content>`)
+		zw.Close()
+		d, err := ReadText(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("depth %d: file %d bytes -> %d table cells", depth, b.Len(), bhCountCells(d.Blocks))
+	}
+}

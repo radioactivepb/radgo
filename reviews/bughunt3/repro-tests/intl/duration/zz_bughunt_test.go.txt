@@ -1,0 +1,44 @@
+package duration
+
+import (
+	"math"
+	"testing"
+)
+
+func TestBugHuntExtremes(t *testing.T) {
+	vals := []float64{0, -0.0, 1, 0.5, -1, 1e15, 9007199254740991, 9007199254740992, 1e300, math.NaN(), math.Inf(1), 4294967295, 4294967296, math.Copysign(0, -1), 1e-300}
+	for _, loc := range []string{"en", "ar", "ja", "fi"} {
+		for _, style := range []string{"short", "long", "narrow", "digital"} {
+			f, err := New(loc, Options{Style: style})
+			if err != nil {
+				continue
+			}
+			for _, v := range vals {
+				for field := 0; field < 10; field++ {
+					var d Duration
+					p := []*float64{&d.Years, &d.Months, &d.Weeks, &d.Days, &d.Hours, &d.Minutes, &d.Seconds, &d.Milliseconds, &d.Microseconds, &d.Nanoseconds}
+					*p[field] = v
+					func() {
+						defer func() {
+							if r := recover(); r != nil {
+								t.Errorf("panic %s %s field %d v=%v: %v", loc, style, field, v, r)
+							}
+						}()
+						f.Format(d)
+						f.FormatToParts(d)
+					}()
+				}
+			}
+			var d Duration
+			d.Hours, d.Minutes, d.Seconds, d.Milliseconds, d.Microseconds, d.Nanoseconds = 9007199254740991, 9007199254740991, 9007199254740991, 9007199254740991, 9007199254740991, 9007199254740991
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Errorf("panic all-max %s %s: %v", loc, style, r)
+					}
+				}()
+				f.Format(d)
+			}()
+		}
+	}
+}

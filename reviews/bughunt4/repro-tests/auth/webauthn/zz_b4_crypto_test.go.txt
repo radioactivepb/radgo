@@ -1,0 +1,55 @@
+package webauthn
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/crypto/cose"
+	"git.radon.win/radon/radlib-go/encoding/cbor"
+)
+
+// A packed attestation's x5c leaf certificate is attacker-supplied and its
+// RSA key has no size bound: cose.VerifyWith (attestation.go, packed case)
+// checks only a 2048-bit minimum, so one registration response with a
+// huge-modulus certificate costs seconds of CPU before any trust check.
+// crypto/x509 does not verify the certificate's own signature at parse time,
+// so the attacker needs no private key for that modulus.
+func TestB4HugeRSAAttestationCert(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	co, sess, err := rp.BeginRegistration(User{ID: []byte("u"), Name: "a"}, &RegistrationOptions{Attestation: "direct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := newSoftKey()
+	signer, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	for _, bits := range []int{16384, 262144} {
+		n, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), uint(bits)))
+		n.SetBit(n, bits-1, 1)
+		n.SetBit(n, 0, 1)
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "x"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &rsa.PublicKey{N: n, E: 65537}, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig := make([]byte, len(n.Bytes()))
+		sig[len(sig)-1] = 2
+		ao, _ := cbor.Marshal(map[string]any{"fmt": "packed", "authData": key.authData(co.RP.ID, true),
+			"attStmt": map[string]any{"alg": cose.RS256, "sig": sig, "x5c": [][]byte{der}}})
+		cd := clientData("webauthn.create", co.Challenge, "https://example.com")
+		start := time.Now()
+		_, err = rp.VerifyRegistration(sess, cd, ao)
+		el := time.Since(start)
+		t.Logf("%d-bit attestation key (attestationObject %d bytes): %v, err %v", bits, len(ao), el, err)
+		if el > time.Second {
+			t.Errorf("one registration with a %d-bit attestation certificate key (%d-byte attestationObject) took %v", bits, len(ao), el)
+		}
+	}
+}

@@ -1,0 +1,49 @@
+package selector
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/web/html"
+)
+
+// Three nested :nth-child(... of S) (the maximum maxNthDepth allows) make
+// QueryAll cost siblings^4, not the documented "square of its size".
+func TestBugHuntNthOfQuartic(t *testing.T) {
+	sel := ":nth-child(odd of :nth-child(odd of :nth-child(odd of p)))"
+	var prev time.Duration
+	for _, n := range []int{50, 100, 200, 400} {
+		doc := html.ParseString("<body>" + strings.Repeat("<p>", n))
+		t0 := time.Now()
+		got, err := QueryAll(doc, sel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := time.Since(t0)
+		t.Logf("%d siblings (%d bytes): %d matches in %v (x%.1f)", n, 6+3*n, len(got), d, float64(d)/float64(prev))
+		prev = d
+	}
+}
+
+// :is() hides the failAll early exit, so each nested :is(X div) level
+// rescans all ancestors: depth^levels.
+func TestBugHuntNestedIsDescendant(t *testing.T) {
+	sel := "section"
+	for k := 1; k <= 4; k++ {
+		sel = ":is(" + sel + " div)"
+	}
+	t.Logf("selector %q (%d bytes)", sel, len(sel))
+	var prev time.Duration
+	for _, d := range []int{25, 50, 100, 200} {
+		doc := html.ParseString(strings.Repeat("<div>", d))
+		t0 := time.Now()
+		got, err := QueryAll(doc, sel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		el := time.Since(t0)
+		t.Logf("depth %d: %d matches in %v (x%.1f)", d, len(got), el, float64(el)/float64(prev))
+		prev = el
+	}
+}

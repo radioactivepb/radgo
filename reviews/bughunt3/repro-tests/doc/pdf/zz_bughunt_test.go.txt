@@ -1,0 +1,19 @@
+package pdf
+
+import "testing"
+
+// Overlapping/nested cidranges: sorted by hi, scanned until lo > code.
+func TestBHCIDRangeNested(t *testing.T) {
+	data := []byte(`1 begincodespacerange <0000> <ffff> endcodespacerange
+2 begincidrange
+<0064> <00c8> 1000
+<0032> <012c> 2000
+endcidrange`)
+	c := parseCMap(data, nil)
+	// 0x3c = 60 lies only in the second range (0x32..0x12c).
+	cid, ok := c.lookupCID(0x3c, 2)
+	t.Logf("cid=%d ok=%v", cid, ok)
+	if !ok {
+		t.Errorf("code 0x3c is inside <0032> <012c> but lookupCID finds nothing")
+	}
+}

@@ -1,0 +1,108 @@
+package icc
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func tryOne(b []byte) (res string) {
+	defer func() {
+		if r := recover(); r != nil {
+			buf := make([]byte, 2048)
+			buf = buf[:runtime.Stack(buf, false)]
+			res = fmt.Sprintf("PANIC %v\n%s", r, buf)
+		}
+	}()
+	p, err := Parse(b)
+	if err != nil {
+		return ""
+	}
+	for in := Intent(0); in <= 3; in++ {
+		for _, flags := range []Flags{0, BlackPointCompensation} {
+			for _, dir := range []int{0, 1} {
+				var t *Transform
+				if dir == 0 {
+					t, err = NewTransform(p, SRGB(), in, flags)
+				} else {
+					t, err = NewTransform(SRGB(), p, in, flags)
+				}
+				if err != nil {
+					continue
+				}
+				src := make([]byte, 4*t.nIn*16)
+				for i := range src {
+					src[i] = byte(i * 37)
+				}
+				dst := make([]byte, 2*t.nOut*16+64)
+				t.Bytes(dst, src)
+				w := make([]uint16, len(src))
+				for i := range w {
+					w[i] = uint16(i * 4099)
+				}
+				t.Words(make([]uint16, t.nOut*16+8), w)
+				f := make([]float64, t.nIn*4)
+				for i := range f {
+					f[i] = float64(i) / 7
+				}
+				t.Float(make([]float64, t.nOut*4), f)
+			}
+		}
+	}
+	return ""
+}
+
+func TestZZMutateICC(t *testing.T) {
+	files, _ := filepath.Glob("testdata/*.icc")
+	rng := rand.New(rand.NewSource(1))
+	deadline := time.Now().Add(100 * time.Second)
+	seen := map[string]bool{}
+	n := 0
+	for time.Now().Before(deadline) {
+		for _, f := range files {
+			orig, _ := os.ReadFile(f)
+			b := append([]byte(nil), orig...)
+			k := 1 + rng.Intn(4)
+			for i := 0; i < k; i++ {
+				pos := rng.Intn(len(b))
+				if rng.Intn(2) == 0 {
+					pos = 128 + rng.Intn(min(len(b)-128, 400))
+				}
+				switch rng.Intn(3) {
+				case 0:
+					b[pos] = byte(rng.Intn(256))
+				case 1:
+					b[pos] ^= 1 << rng.Intn(8)
+				case 2:
+					b[pos] = []byte{0, 0xFF, 0x80, 1}[rng.Intn(4)]
+				}
+			}
+			done := make(chan string, 1)
+			st := time.Now()
+			go func() { done <- tryOne(b) }()
+			select {
+			case r := <-done:
+				if r != "" {
+					key := r
+					if len(key) > 400 {
+						key = key[:400]
+					}
+					if !seen[key] {
+						seen[key] = true
+						os.WriteFile(fmt.Sprintf("/tmp/icc-crash-%d.icc", len(seen)), b, 0o644)
+						t.Errorf("%s: %s", f, r)
+					}
+				}
+			case <-time.After(20 * time.Second):
+				os.WriteFile("/tmp/icc-hang.icc", b, 0o644)
+				t.Fatalf("HANG %s after %v", f, time.Since(st))
+			}
+			n++
+		}
+	}
+	t.Logf("%d mutations", n)
+}

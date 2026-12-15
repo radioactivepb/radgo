@@ -668,7 +668,7 @@ type KeyboardInteractiveChallenge func(name, instruction string, prompts []strin
 <a name="KnownHosts"></a>
 ## type KnownHosts
 
-KnownHosts holds parsed OpenSSH known\_hosts files.
+KnownHosts holds parsed OpenSSH known\_hosts files. Host names match case\-insensitively, in plain and hashed (|1|) entries alike, as in OpenSSH.
 
 ```go
 type KnownHosts struct {

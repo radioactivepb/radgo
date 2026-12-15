@@ -138,7 +138,7 @@ Query builds a recursive query for name and qtype.
 func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock int) ([]byte, error)
 ```
 
-QueryEDNS builds a recursive query with an EDNS(0) OPT record advertising udpSize, padded (RFC 7830) to a multiple of padBlock bytes when padBlock \> 0. RFC 8467 recommends 128 for queries over encrypted transports such as DNS\-over\-HTTPS.
+QueryEDNS builds a recursive query with an EDNS(0) OPT record advertising udpSize, padded (RFC 7830) to a multiple of padBlock bytes when padBlock \> 0. RFC 8467 recommends 128 for queries over encrypted transports such as DNS\-over\-HTTPS. It returns an error if the padded query would exceed 65535 bytes, the largest DNS message.
 
 <details><summary>Example</summary>
 <p>

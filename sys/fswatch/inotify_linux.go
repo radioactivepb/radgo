@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 )
@@ -19,10 +20,23 @@ type inotify struct {
 	w *Watcher
 	f *os.File
 
+	// inotify gives one watch descriptor per inode, so a second path to a
+	// watched inode (a symlink, a bind mount, another spelling) shares the
+	// first path's descriptor: wd lists every path added for it, events
+	// are reported under each, and the kernel watch is removed only with
+	// the last path.
 	mu   sync.Mutex
-	wd   map[int]string // watch descriptor -> watched path
+	wd   map[int][]string // watch descriptor -> watched paths
 	path map[string]int
 	dir  map[int]bool
+}
+
+// moveFrom is the source of a rename, kept to pair IN_MOVED_FROM with
+// IN_MOVED_TO.
+type moveFrom struct {
+	wd   int
+	name string
+	full string // under the first path of wd
 }
 
 func newNative(w *Watcher) (backend, error) {
@@ -31,7 +45,7 @@ func newNative(w *Watcher) (backend, error) {
 		return nil, os.NewSyscallError("inotify_init1", err)
 	}
 	in := &inotify{w: w, f: os.NewFile(uintptr(fd), "inotify"),
-		wd: map[int]string{}, path: map[string]int{}, dir: map[int]bool{}}
+		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}}
 	w.wg.Add(1)
 	go in.loop()
 	return in, nil
@@ -47,22 +61,50 @@ func (in *inotify) add(path string) error {
 		return &fs.PathError{Op: "inotify_add_watch", Path: path, Err: err}
 	}
 	in.mu.Lock()
-	in.wd[wd], in.path[path], in.dir[wd] = path, wd, info.IsDir()
+	var stale int // a former watch of path (its inode was replaced), now unused
+	if old, ok := in.path[path]; ok && old != wd {
+		if in.dropPath(old, path) {
+			stale = old
+		}
+	}
+	if !slices.Contains(in.wd[wd], path) {
+		in.wd[wd] = append(in.wd[wd], path)
+	}
+	in.path[path], in.dir[wd] = wd, info.IsDir()
 	in.mu.Unlock()
+	if stale != 0 {
+		syscall.InotifyRmWatch(int(in.f.Fd()), uint32(stale))
+	}
 	return nil
+}
+
+// dropPath removes path from wd's list and reports whether wd has no
+// paths left (and so was forgotten). in.mu is held.
+func (in *inotify) dropPath(wd int, path string) bool {
+	ps := slices.DeleteFunc(in.wd[wd], func(p string) bool { return p == path })
+	if len(ps) > 0 {
+		in.wd[wd] = ps
+		return false
+	}
+	delete(in.wd, wd)
+	delete(in.dir, wd)
+	return true
 }
 
 func (in *inotify) remove(path string) error {
 	in.mu.Lock()
 	wd, ok := in.path[path]
+	last := false
 	if ok {
 		delete(in.path, path)
-		delete(in.wd, wd)
-		delete(in.dir, wd)
+		last = in.dropPath(wd, path)
 	}
 	in.mu.Unlock()
 	if !ok {
 		return &fs.PathError{Op: "fswatch remove", Path: path, Err: fs.ErrNotExist}
+	}
+	if !last {
+		return nil // other paths still use the watch
 	}
 	if _, err := syscall.InotifyRmWatch(int(in.f.Fd()), uint32(wd)); err != nil && err != syscall.EINVAL {
 		return &fs.PathError{Op: "inotify_rm_watch", Path: path, Err: err}
@@ -77,7 +119,7 @@ func (in *inotify) close() error {
 func (in *inotify) loop() {
 	defer in.w.wg.Done()
 	buf := make([]byte, 64<<10)
-	moves := map[uint32]string{}
+	moves := map[uint32]moveFrom{}
 	for {
 		n, err := in.f.Read(buf)
 		if err != nil {
@@ -109,28 +151,40 @@ func (in *inotify) loop() {
 	}
 }
 
-func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[uint32]string) {
+func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[uint32]moveFrom) {
 	if mask&syscall.IN_Q_OVERFLOW != 0 {
 		in.w.fail(ErrOverflow)
 		return
 	}
 	in.mu.Lock()
-	base, ok := in.wd[wd]
+	bases := slices.Clone(in.wd[wd])
 	selfDir := in.dir[wd]
 	in.mu.Unlock()
-	if !ok {
+	if len(bases) == 0 {
 		return // a watch we already removed
 	}
 	if mask&syscall.IN_IGNORED != 0 {
 		in.mu.Lock()
-		if in.path[base] == wd {
-			delete(in.path, base)
+		for _, base := range bases {
+			if in.path[base] == wd {
+				delete(in.path, base)
+			}
 		}
 		delete(in.wd, wd)
 		delete(in.dir, wd)
 		in.mu.Unlock()
 		return
 	}
+	if mask&syscall.IN_MOVED_FROM != 0 && len(moves) < 1024 {
+		moves[cookie] = moveFrom{wd: wd, name: name, full: filepath.Join(bases[0], name)}
+	}
+	for _, base := range bases {
+		in.emit(base, wd, mask, cookie, name, selfDir, moves)
+	}
+}
+
+// emit reports one inotify event under base, one of the paths of wd.
+func (in *inotify) emit(base string, wd int, mask, cookie uint32, name string, selfDir bool, moves map[uint32]moveFrom) {
 	full := base
 	if name != "" {
 		full = filepath.Join(base, name)
@@ -141,11 +195,17 @@ func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[ui
 	case mask&syscall.IN_CREATE != 0:
 		ev = Event{Name: full, Op: Create, IsDir: isDir}
 	case mask&syscall.IN_MOVED_TO != 0:
-		ev = Event{Name: full, Op: Create, IsDir: isDir, From: moves[cookie]}
-	case mask&syscall.IN_MOVED_FROM != 0:
-		if len(moves) < 1024 {
-			moves[cookie] = full
+		// A rename inside one watched folder is reported under the same
+		// path on both sides.
+		from := ""
+		if mf, ok := moves[cookie]; ok {
+			from = mf.full
+			if mf.wd == wd {
+				from = filepath.Join(base, mf.name)
+			}
 		}
+		ev = Event{Name: full, Op: Create, IsDir: isDir, From: from}
+	case mask&syscall.IN_MOVED_FROM != 0:
 		ev = Event{Name: full, Op: Rename, IsDir: isDir}
 	case mask&syscall.IN_DELETE != 0:
 		ev = Event{Name: full, Op: Remove, IsDir: isDir}

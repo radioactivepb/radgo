@@ -308,7 +308,8 @@ func parseSVCB(b []byte, off, rdlen int) (*SVCB, error) {
 // QueryEDNS builds a recursive query with an EDNS(0) OPT record
 // advertising udpSize, padded (RFC 7830) to a multiple of padBlock bytes
 // when padBlock > 0. RFC 8467 recommends 128 for queries over encrypted
-// transports such as DNS-over-HTTPS.
+// transports such as DNS-over-HTTPS. It returns an error if the padded
+// query would exceed 65535 bytes, the largest DNS message.
 func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock int) ([]byte, error) {
 	b, err := Query(id, name, qtype)
 	if err != nil {
@@ -325,6 +326,9 @@ func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock in
 	// RDLEN, then option 12 (padding) with its 4-byte header.
 	base := len(b) + 2 + 4
 	pad := (padBlock - base%padBlock) % padBlock
+	if base+pad > 0xffff {
+		return nil, errors.New("dnsmsg: padBlock too large: padded query exceeds 65535 bytes")
+	}
 	b = binary.BigEndian.AppendUint16(b, uint16(4+pad))
 	b = binary.BigEndian.AppendUint16(b, 12)
 	b = binary.BigEndian.AppendUint16(b, uint16(pad))

@@ -1,0 +1,51 @@
+package a11y
+
+import (
+	"math/rand"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestB4TextChangeFuzz(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	alpha := []string{"a", "b", "é", "€", "😀", "\xff", "\x80", "\n"}
+	gen := func(n int) string {
+		s := ""
+		for i := 0; i < n; i++ {
+			s += alpha[r.Intn(len(alpha))]
+		}
+		return s
+	}
+	for i := 0; i < 20000; i++ {
+		base := gen(r.Intn(12))
+		if i%50 == 0 {
+			base = gen(3000)
+		}
+		o := base
+		n := base[:len(base)/2] + gen(r.Intn(4)) + base[len(base)/2+min(len(base)/2, r.Intn(3)):]
+		if i%7 == 0 { n = gen(r.Intn(10)) }
+		at, del, ins := textChange(o, n)
+		// rebuild
+		bp := 0
+		for k := 0; k < at; k++ { _, w := utf8.DecodeRuneInString(o[bp:]); bp += w }
+		if o[:bp]+ins+o[bp+len(del):] != n || o[bp:bp+len(del)] != del {
+			t.Fatalf("mismatch %q -> %q: at=%d del=%q ins=%q", o, n, at, del, ins)
+		}
+	}
+}
+
+func TestB4PartialXPanics(t *testing.T) {
+	s := "héllo wörld\nsecond line"
+	for _, xs := range []int{-5, 0, 3, 11, 12, 100} {
+		for _, nx := range []int{0, 1, 5, 40} {
+			for _, st := range []int{0, 5, 12} {
+				ln := TextLine{Start: st, End: len(s), XStart: xs, X: make([]float64, nx)}
+				tx := &Text{Value: s, Lines: []TextLine{ln}}
+				for b := -3; b < len(s)+3; b++ {
+					func() { defer func() { if e := recover(); e != nil { t.Fatalf("panic xs=%d nx=%d st=%d b=%d: %v", xs, nx, st, b, e) } }(); charBox(tx, b) }()
+				}
+				offsetAt(tx, 3, 1)
+			}
+		}
+	}
+}

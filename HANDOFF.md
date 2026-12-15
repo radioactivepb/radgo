@@ -2,7 +2,170 @@
 
 Both repos carry the same file. It holds a short "Start here", the work that stopped mid-way, and how to get access. Standing rules and decisions are in DECISIONS.md, roles in TEAM.md. To-do items live in Forgejo issues and milestones, not in markdown.
 
+## STATE AT WIND-DOWN (Dec 15, 2026, ~2:30 AM CT) — read this first
+
+**Step 0 on resume (Josh, Dec 15 2:31-2:33 AM CT):** (a) The 9 proposed DECISIONS lines are approved and now in DECISIONS.md ("Decisions of 2026-12-15": radui lines here, radlib lines in radlib-go). (b) Releases that add new API are minor bumps: the next release is **1.3.0**, not 1.2.1 (also in DECISIONS.md). Relabel: milestones renamed v1.2.1 -> v1.3.0 (done Dec 15 2:35 AM CT); rename the smoke kit (v1.2.1-smoke-tests.md, ~/radtest-1.2.1, branch test/v1.2.1-smoke) and any notes to 1.3.0. Fixes already on main stay as they are. Read "1.2.1" below as "1.3.0".
+
+**Remaining plan (in order):** rename smoke kit to 1.3.0 → review + merge radui `fix/b4-radui` → radlib hunt-4 fixes #299-#327 (split by area, review, merge, merge main into v2) → finish the smoke kit (apply reviews/smoke-1.2.1-wording-review.md, add #178 and hunt-4 real-machine items, re-pin, second plain-wording read, merge) → full HANDOFF.md rewrite for a fresh team → internal handoff → idle until Josh says go. Then: Josh runs the 1.3.0 smoke tests → fix findings → release review (Opus high) + QA/security sign-off → 1.3.0 tag on Josh's yes (radlib first, radui re-pinned) → 2.0 testing.
+
+**Where things live (new folders, Dec 15):** `reviews/` in each repo holds what used to be only in the project's shared files. radlib-go: `reviews/bughunt3/` and `reviews/bughunt4/` (per-area reports NN-*.md, SUMMARY.md, FIX-BRIEF.md = the worker brief for fixing hunt issues, repro-tests/ and findings/), `reviews/smoke-1.2.1-wording-review.md` (fixes to apply to the smoke kit), `reviews/decisions-proposals-2026-12-15.md` (the approved lines, now in DECISIONS.md). radui-go: `reviews/bughunt3/` (radui-*.md area reports, radui-repro-tests/) and `reviews/bughunt4/`. Repro tests are renamed `*.go.txt` so they don't build; to run one, copy it into the matching package directory and drop the `.txt`. Testing kit: radlib-go `testing/` (1.2.0 list and runners on main; 1.3.0 kit on branch test/v1.2.1-smoke). Release notes: `release/` and CHANGELOG.md in each repo.
+
+Lead stopped on Josh's "almost out of tokens". Nothing is half-merged; every in-flight item is on a pushed branch.
+
+**Released:** v1.2.0 in both repos (Josh's yes, Dec 14 11:45 PM CT; a rollback point, shipped without the smoke rerun). radlib v1.2.0 = da5a2069, radui v1.2.0 = db7714a6 (go.mod pins radlib v1.2.0). Release pages and CHANGELOG.md exist. v1.2.0 milestones closed; open real-machine items moved to v1.2.1.
+
+**Heads now:** radlib main 99260141, radui main 812973c (pins radlib main 99260141 pseudo-version until radlib v1.2.1 is tagged). v2: radlib ccbe51ad, radui 0ac630c1 (main merged in; radui v2 pins radlib v2 ccbe51ad).
+
+**Done since v1.2.0 (on main, reviewed, gates green on the combined tree):** bug hunt 3 (radlib #229-#296 all closed; radui #137-#170 closed except #157 partly fixed, design question on delete_id), #115 CodeEditor big files (both branches + radlib fix/115-buffer), #152, #168 fix pending (see below). Merged branches deleted.
+
+**In flight (pushed, NOT merged):**
+1. radui `fix/b4-radui` @ 0db0ab1: hunt-4 #172-#178 plus #168. Gates passed by the author (Opus). Next: engineer-reviewer (Opus medium), then merge with gates on the combined tree, close issues. #178's test only compiles for Windows: add to the Windows smoke list (`go test -count=1 -run "CreatingPerWindow|TwoAppsCreate" ./window`, expect ok, no skip).
+2. radlib hunt 4: #299-#327 (29 issues, on v1.2.1) NOT started. Summary: project file reviews/bughunt4-radlib/SUMMARY.md (repro tests there). Split by area like hunt 3 (brief: reviews/bughunt3-radlib/FIX-BRIEF.md: own worktree, never git stash, check v2/other branches first, one commit per issue, gates, comment sha). Then review, merge, close, merge main into v2.
+3. radlib `test/v1.2.1-smoke` @ 5fa6bfe1: the 1.2.1 smoke kit (testing/v1.2.1-smoke-tests.md, runners updated in place for 1.2.1, work dir ~/radtest-1.2.1). Covers every open needs-josh item plus fixes verified only by reading. A plain-wording review found ~60 problems: project file reviews/smoke-1.2.1-wording-review.md. Next: apply those fixes, add hunt-4 items that need a real machine (#178 above), re-pin to final mains, separate non-developer read again, then merge (test kit, review first). Then give Josh one copy-paste command per machine.
+
+**Waiting on Josh:** (a) 9 proposed DECISIONS.md lines (project file reviews/decisions-proposals-2026-12-15.md) plus hunt-4 ones in the fix/b4-radui handoff (#173, #175, #177); (b) 1.2.1 adds new API (CodeEditor.Find/ReplaceAll, a11y.TextLine.XStart): ship as 1.2.1 (exception) or 1.3.0? Keep 1.2.1 until he answers; don't tag.
+
+**Josh's rules added Dec 14-15 (CT):** fixes merge to main once they pass review and gates (11:36 PM, "if they pass review, then merge to main"; reviews stay). Before fixing a bug-hunt issue, check whether it's already fixed on another branch (11:33 PM). Models (11:43 PM): Opus medium for most work, Sonnet for clear well-defined tasks, Haiku for simple docs, Opus high for release reviews, NO Fable at all. Smoke kit must cover everything that needs his attention, automate as much as possible so he only looks, and have its wording reviewed (11:41 PM). End state he wants: he runs the 1.2.1 smoke tests, the team fixes what they find, 1.2.1 is ready to release on his yes, then 2.0 testing starts. Planned after that: an internal handoff, then idle until he says go.
+
+**Remaining order:** finish 1-3 above → Josh runs 1.2.1 smoke → fix findings → release review (Opus high) + QA/security sign-off → 1.2.1 tag plan for Josh's yes (radlib first, then radui re-pinned to radlib v1.2.1) → 2.0 (radui release/v2.0.0-notes.md draft is on branch docs/v2-notes, unreviewed; issue #298 v2 READMEs show v1 paths; then testing/v2.0.0-pre-merge-tests.md).
+
+**Other open branches:** radui desk/* (Windows work waiting on Josh's Windows tests), docs/122-*, docs/v2-notes; radlib docs/224-*. Git: force-push and branch rewrites are blocked by auto mode; push new branch names instead.
+
+## FULL HANDOFF TO NEW TEAM (Dec 14, 2026, ~10:30 PM CT; partly superseded by the section above)
+
+This section is complete on its own. The new team cannot see the old project's shared files or memory, so everything needed is here and in `testing/` (radlib-go repo).
+
+### Repos, access, branches
+- Repos: https://git.radon.win/radon/radlib-go and https://git.radon.win/radon/radui-go (Forgejo). Owner: Josh (`radon`).
+- Access: Josh provides a token in env var `RADON_GIT_TOKEN`. Use a git credential helper that reads it. Never put the token in a URL, a log or a commit. Forgejo API base: `https://git.radon.win/api/v1/repos/radon/<repo>`, header `Authorization: token $RADON_GIT_TOKEN`.
+- Cloud sandboxes must allow host git.radon.win. Go modules come through `GOPROXY=https://proxy.golang.org,direct` with `GOPRIVATE=git.radon.win`. The toolchain is go1.26.12.
+- Heads at handoff:
+  - radlib: main 8829a367, v2 22029d60.
+  - radui: main 09ba441 (go.mod pins radlib 3bca2a7), v2 77ea005 (pins radlib/v2 22029d6).
+- `main` ships 1.x. `v2` is a long-lived branch with module paths `.../radlib-go/v2` and `.../radui-go/v2`. After each 1.x batch, merge main into v2, then rewrite imports with:
+  - `perl -pi -e 's#git\.radon\.win/radon/radlib-go(?!/v2)(?=[/\]"` ]|$)#git.radon.win/radon/radlib-go/v2#g'` on the changed .go files.
+  - Do the same for radui-go.
+- After any radlib v2 change, re-pin radui v2: `GOPRIVATE=git.radon.win GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha> && go mod tidy`, then `go generate ./...` in `gfx/`, because `gfx/alias.go` is generated and a stale one fails CI.
+- Branches still open:
+  - radlib: `fix/115-buffer` (approved, for 1.2.1), and the `docs/224-*` branches.
+  - radui:
+    - `feat/115-editor-big-files` (approved, for 1.2.1) and `feat/115-big-files-2` (CHANGES REQUESTED, see below).
+    - `desk/*` (Windows work waiting on Josh's Windows tests).
+    - `docs/122-*`.
+    - `v2-104-coinit`, which has no commits and can be deleted.
+
+### Gates (run before any push to main or v2)
+- `CGO_ENABLED=0 go build ./...` and `go vet ./...`.
+- `go test -short ./...`.
+- `CGO_ENABLED=1 go test -race` on touched packages (race needs cgo).
+- `GOARCH=386 go test -short` on touched packages.
+- apicompat:
+  - radlib: `go run ./internal/apicompat -only-breaks` must show 0 failing.
+  - radui: run it from a radlib checkout of the matching branch with `-dir <radui>`.
+- Always run the suite on the COMBINED merge before pushing.
+- CI is in `.forgejo/workflows/ci.yml`.
+  - The runner is root without CAP_SYS_ADMIN, so tests needing mount namespaces must skip.
+  - Cancel a run with POST `.../actions/runs/{API run id}/cancel`. Use the API id, not the web run number.
+- Docs-only changes don't need CI reruns.
+- The radui widget race run takes about 6-7 minutes. Use `-timeout 30m`.
+
+### Josh's standing rules (all leads, all workers)
+- **Process**
+  - Tags and releases happen only on Josh's explicit yes. Reviewed, gate-passing merges are the lead's call.
+  - Forgejo issues and milestones are THE tracker. Keep them current so Josh can check without asking. Issues are bugs and fixes; other teams file theirs there too. Milestones are releases.
+  - Ideas go only under the `idea` label, never on a release milestone.
+  - Delete every branch on git.radon.win as soon as it is merged, because server storage is low.
+- **Scope**
+  - FEATURE FREEZE: finish 1.2, 1.2.1 and 2.0 only, plus bug fixes.
+  - The 2.0 API break list is LOCKED (see v2 `api-breaks.txt` and the radlib v2 `release/v2.0.0-notes.md`). No new breaking changes; new 2.0 API must be additive.
+  - App projects (RadTerm, gurl, radlux, radlink) contribute library code only by opening PRs. We never pull code from app repos. For a fold-in PR, we rework it on a `v2-<pr>-<slug>` side branch and merge it into v2 only.
+  - Desktop only until 2.0. 32-bit builds must pass, because FFI needs them.
+- **Models and efficiency**
+  - Efficiency first. Run independent work in parallel.
+  - Use the cheapest model that fits: Haiku or Sonnet for mechanical work, docs and small reviews; Opus for hard work.
+  - No Fable unless you are about to release AND it is absolutely needed.
+  - Hand off at about 350K tokens of context.
+- **Testing**
+  - Smoke tests only for 1.x. A thorough bug hunt comes before 2.0.
+  - Josh tests only on his own machines: a MacBook Air (Apple silicon, zsh), Windows 11 ARM (PowerShell) and Fedora 45 KDE Plasma Wayland x86-64. Don't ask him to test others.
+  - X11 is permanently untested on real machines (Xvfb only).
+  - Behaviour not run on a real machine is marked "untested" in release notes.
+  - **Manual test steps must be plain and concrete:** exact clicks, then "You should see", then "It's a FAIL if". No jargon, no vague words. Josh pushed back hard on vague steps on Dec 14. The runner prints instructions in cyan.
+- **Communication:** show all times in US Central. Lead with what needs Josh, keep it short, and don't praise.
+
+### Where things stand
+- **1.2.0:** content is complete on both mains and the release notes are in `release/v1.2.0-notes.md`. It is waiting on Josh's smoke tests.
+  - Mac run on Dec 14 (`testing/reports/mac-smoke-2026-12-14.md`). Fixes merged since then:
+    - M1: test used the wrong redo key on Mac.
+    - M9: the test wrote case variants into a case-insensitive temp dir. This was not a library bug.
+    - M5 (#61): Japanese input source not restored after the password field. Restore order fixed, but untested on a Mac.
+  - M7 (#81): no password leak was found. The emoji picker is blocked in password fields by macOS design. Why the picker is unreliable in normal fields is unknown, so a `RADUI_COCOA_DEBUG` "dropped N calls" log line was added.
+  - **To do before Josh reruns:** the M7 step in `testing/v1.2.0-smoke-tests.md` and in `run-smoke.sh` (about line 324) is still the impossible "picker in password field shows chars hidden" check. Replace it with:
+    1. `RADUI_E2E=1 RADUI_COCOA_DEBUG=1 go test -count=1 -v -run TestCocoaPasswordE2E ./window 2>&1 | grep 'radui ime'`. Expect a line ending in `<1 chars hidden in password field>`.
+    2. A manual check: the picker types nothing in the password field, and puts an emoji in a normal field 5 out of 5 times. If it fails, send the `dropped` log lines.
+  - **Then:** Josh reruns M1, M5, M6, M7, M9 and the gallery items G2 and G3 on the Mac, with `bash run-smoke.sh --only M1,M5,M6,M7,M9,MG2,MG3`. He runs the Windows and Fedora lists too.
+- **Next:** fix what he finds, then present a tag plan to Josh: radlib v1.2.0 first, then re-pin radui go.mod to radlib v1.2.0 and tag radui v1.2.0. Create release pages with the Forgejo API (POST `.../releases`).
+- **Open on the v1.2.0 milestones, all waiting on Josh's machines:**
+  - radlib #185 #50 #49 #51 #15; #51 and #15 can move off.
+  - radui #94 #61 #81 #109 #85.
+- **1.2.1 (after the 1.2.0 tag):** #115 is CodeEditor big files.
+  - Merge order: radlib `fix/115-buffer`, then radui `feat/115-editor-big-files`, then `feat/115-big-files-2`.
+  - `feat/115-big-files-2` needs fixes first (review: `reviews` notes in its PLAN entry):
+    - A long-line a11y clip that breaks AT-SPI line reading. Proposed fix: an additive `a11y.TextLine.XStart`.
+    - A decision on the cost of ReplaceAll with a huge number of matches.
+    - Nil-pattern handling in Find and ReplaceAll.
+    - Re-pin radlib to the merged `fix/115-buffer`.
+- **2.0:** everything on v2 has passed two bug hunts and a big review.
+  - What it contains:
+    - The locked breaks.
+    - Fold-ins: socks, netrc, sasl, ftp, pty, terminfo, text/vt.
+    - New packages: encoding/ics, sys/trash, font/color ClipBox, linux/arm64 ffi (tested under qemu only).
+    - radui: CommandPalette, TabBar drag reorder, SpinBox locale.
+  - Still to do: radui `release/v2.0.0-notes.md` doesn't exist yet. Josh then runs `testing/v2.0.0-pre-merge-tests.md`, followed by fixes, a release review and the tag (Josh's yes).
+- **Docs:** issues #224 (radlib) and #122 (radui) are partly done by docs PRs. Josh said docs wait until later.
+- **Small follow-ups:**
+  - radui #76 (3 low X11 items).
+  - Switch radui v2 `window/com_windows.go` to radlib `win32.CoInitializeEx`.
+  - asm_test coverage for the fakecgo .s files.
+  - A CI qemu arm64 job.
+  - `Command.Checked` in CommandPalette.
+
+### Testing kit (in radlib-go `testing/`)
+- `v1.2.0-smoke-tests.md`: per-machine items M/W/F plus gallery G1-G5, with copy-paste commands.
+- `v2.0.0-pre-merge-tests.md`: the list for 2.0.
+- `runners/run-smoke.sh` (Mac and Fedora, bash 3.2 safe) and `runners/run-smoke.ps1` (Windows; run with `powershell -ExecutionPolicy Bypass -File .\run-smoke.ps1`).
+  - They work FAT-style: run the automatic items, prompt for manual ones, and write `~/radtest-1.2/smoke-report-<os>-<date>.md` for Josh to send back.
+  - Flags: `--auto-only`, `--manual-only`, `--only IDs`.
+  - Pinned commits: radlib 8829a367 and radui 09ba441. Update the pins whenever main moves before Josh runs them.
+- `reports/`: Josh's results.
+
 ## Start here
+
+### State at Dec 14, 2026, 8:45 AM CT (lead going idle on Josh's word)
+
+- **Heads.** radlib main 78de2ace, v2 22029d60. radui main f490ae3, v2 77ea005, which pins radlib v2 22029d6. All four have passed the gates: build, vet, short tests, 386 short, and apicompat with 0 failing.
+- **Done today.**
+  - Bug hunt 2 is done. Reports are in /mnt/project-files/reviews/bughunt2-*.md: 35 findings, all fixed with regression tests, reviewed, and merged to main and v2.
+  - The big review is done (reviews/bigreview-*.md). The v1.2.0 and v2.0.0 notes were rewritten.
+  - The unfreeze items are merged to v2: radlib #178, #213 encoding/ics, #214 sys/trash with Move(ctx, path), and #120 linux/arm64 ffi (qemu only). radui #117, #118 and #123.
+  - Also merged: radlib #54 tests (main), review lows, sys/win32 CoInitializeEx export (v2), and radui #104 docs.
+- **Held for v1.2.1 (do not merge before the v1.2.0 tag).**
+  - radui `feat/115-editor-big-files` is approved.
+  - radui `feat/115-big-files-2` needs changes:
+    - an a11y design fix: long-line clipped TextLine.Start breaks AT-SPI line reading. The proposal is an additive `a11y.TextLine.XStart`.
+    - a ReplaceAll cost decision.
+    - the nil-pattern fix from reviewer commit 2445cca in the reviewer worktree, which auto mode blocked from being pushed.
+  - radlib `fix/115-buffer` (76425366) is approved and must merge first; then re-pin radui.
+  - Reviews: reviews/radui-go-feat-115-*.md, reviews/radlib-go-fix-115-buffer.md.
+- **Follow-ups not done.**
+  - radui v2 `window/com_windows.go` can switch to radlib `win32.CoInitializeEx`.
+  - `asm_test` should cover the fakecgo .s files.
+  - TestStaticWithoutDynlink should skip under PIE.
+  - CI has no arm64 qemu job.
+  - CommandPalette has no `Command.Checked` or live Disabled (needs API).
+  - radui 2.0 release notes do not exist yet.
+  - radui #76 is retitled to 3 low X11 items.
+- **Next.** Josh's smoke tests (testing/v1.2.0-smoke-tests.md, needs refreshing with today's manual steps) → v1.2.0 tag plan (radlib v1.2.0, radui re-pin + v1.2.0) → pre-2.0 testing list → 2.0.
 
 **Lead state (2026-12-14 ~1:30 AM CT; next lead starts here).**
 - **State:** radlib main 4ede687, radui main 15feb36 (checked 2026-12-14 by the v1.2 readiness review): v1.2.0 content complete (includes the former v1.1.1 fixes; no v1.1.1 release or tag), waiting on Josh's smoke tests, then release gates and tags. radlib v2 d645313, radui v2 2f4126a: the 2.0 locked breaks are all done; fold-ins net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo and text/vt are merged into v2. radui v2 requires radlib-go/v2 and its CI apicompat clones radlib v2. Branch setup (DECISIONS 2026-12-13 3:40 PM CT): long-lived `v2` in each repo, module path `/v2`, 2.0 branches `v2-<issue>-<slug>`; merge main into v2 after each 1.x batch (main's side of conflicts, then re-run the `/v2` import rewrite).

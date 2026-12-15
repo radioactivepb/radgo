@@ -2,6 +2,7 @@ package widget
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -324,12 +325,13 @@ func formName(n *a11y.Node, label string) {
 // HandleAccess carries out an assistive technology's request, as
 // returned by an a11y.Adapter's OnRequest, for a node of the tree
 // AccessTree last returned. Requests for a node that is gone, or for a
-// widget that is disabled or hidden, or inside one, are ignored, as
-// clicks and keys would be; nothing reports that. Call it on the UI
+// widget that is disabled or hidden, or inside one, or covered by a
+// modal layer, are ignored, as clicks and keys would be; nothing reports
+// that. Call it on the UI
 // goroutine (widget.Run posts requests there).
 func (r *Root) HandleAccess(req a11y.Request) {
 	w := r.accessWidgets[uint32(req.Node>>32)]
-	if w == nil || w.WidgetBase().root != r || !accessLive(w) {
+	if w == nil || w.WidgetBase().root != r || !accessLive(w) || !r.inScope(w) {
 		return
 	}
 	key := int(uint32(req.Node)) - 1
@@ -578,12 +580,16 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if ed.readOnly {
 		return false, true
 	}
+	str := r.Str
+	if !ed.multiline {
+		str = oneLine(str)
+	}
 	switch r.Kind {
 	case a11y.SetText:
-		ed.replace(0, len(ed.text), r.Str, kindNone)
+		ed.replace(0, len(ed.text), str, kindNone)
 	case a11y.InsertText:
 		p := clampB(r.Start)
-		ed.replace(p, p, r.Str, kindNone)
+		ed.replace(p, p, str, kindNone)
 	case a11y.DeleteText:
 		a, b := clampB(r.Start), clampB(r.End)
 		if a > b {
@@ -641,10 +647,7 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	}
 	changed, ok := f.ed.accessRequest(r)
 	if changed {
-		f.reveal()
-		if f.OnChange != nil {
-			f.OnChange(f.ed.text)
-		}
+		f.reveal() // the edit has already called OnChange
 	}
 	return ok
 }
@@ -667,10 +670,7 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	}
 	changed, ok := a.ed.accessRequest(r)
 	if changed {
-		a.sync(true)
-		if a.OnChange != nil {
-			a.OnChange(a.ed.text)
-		}
+		a.sync(true) // the edit has already called OnChange
 	}
 	return ok
 }
@@ -843,7 +843,7 @@ func (m *menu) Access(c *AccessContext) {
 		if it.Disabled {
 			n.States |= a11y.Disabled
 		}
-		if it.Submenu != nil {
+		if len(it.Submenu) > 0 {
 			n.States |= a11y.HasPopup
 		}
 		n.States |= a11y.Selectable
@@ -963,7 +963,7 @@ func (h *splitHandle) Access(c *AccessContext) {
 }
 
 // AccessRequest moves the divider on a value or increment/decrement request
-// (AccessActor).
+// (AccessActor). A value that is NaN is refused.
 func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	s := h.s
 	if key != -1 || h.Disabled() {
@@ -971,6 +971,8 @@ func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	}
 	room := s.length() - splitBar
 	switch {
+	case r.Kind == a11y.SetValue && math.IsNaN(r.Number):
+		return false // radui-go issue #177
 	case r.Kind == a11y.SetValue:
 		s.moveTo(r.Number * room)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:

@@ -144,7 +144,13 @@ func (d *DataDevice) Dispatch(op uint16, m *Decoder) error {
 	case 0:
 		o := &DataOffer{}
 		o.ver = d.ver
-		d.conn.registerServer(m.Uint(), &o.Proxy, o)
+		id := m.Uint()
+		if m.Err != nil {
+			return nil // Conn reports the short event
+		}
+		if err := d.conn.registerServer(id, &o.Proxy, o); err != nil {
+			return err
+		}
 		if d.OnDataOffer != nil {
 			d.OnDataOffer(o)
 		}
@@ -388,7 +394,13 @@ func (d *PrimaryDevice) Dispatch(op uint16, m *Decoder) error {
 	case 0:
 		o := &PrimaryOffer{}
 		o.ver = d.ver
-		d.conn.registerServer(m.Uint(), &o.Proxy, o)
+		id := m.Uint()
+		if m.Err != nil {
+			return nil // Conn reports the short event
+		}
+		if err := d.conn.registerServer(id, &o.Proxy, o); err != nil {
+			return err
+		}
 		if d.OnDataOffer != nil {
 			d.OnDataOffer(o)
 		}

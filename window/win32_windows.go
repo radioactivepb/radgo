@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -69,8 +70,33 @@ var (
 	wndProc   uintptr
 	procErr   error
 	hwndTable sync.Map // win32.HWND -> msgHandler
-	creating  msgHandler
+
+	// creating holds the handlers of windows being created, by the
+	// token passed to CreateWindowEx as lpParam; WM_NCCREATE reads it
+	// back from CREATESTRUCT.lpCreateParams. One shared variable mixed
+	// up windows that two Apps' UI threads created at once (radui-go
+	// issue #178).
+	creating     sync.Map // uintptr token -> msgHandler
+	creatingNext atomic.Uintptr
 )
+
+// createWindow calls create with a token that makes globalProc give the
+// new window's messages, from WM_NCCREATE on, to mh.
+func createWindow(mh msgHandler, create func(token uintptr) (win32.HWND, error)) (win32.HWND, error) {
+	tok := creatingNext.Add(1)
+	creating.Store(tok, mh)
+	defer creating.Delete(tok)
+	return create(tok)
+}
+
+// creatingFor returns the handler of the window being created with
+// token tok, or nil.
+func creatingFor(tok uintptr) msgHandler {
+	if v, ok := creating.Load(tok); ok {
+		return v.(msgHandler)
+	}
+	return nil
+}
 
 // msgHandler is a window that handles its own messages.
 type msgHandler interface {
@@ -81,9 +107,10 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	var mh msgHandler
 	if v, ok := hwndTable.Load(h); ok {
 		mh = v.(msgHandler)
-	} else if msg == win32.WM_NCCREATE && creating != nil {
-		mh = creating
-		hwndTable.Store(h, mh)
+	} else if msg == win32.WM_NCCREATE {
+		if mh = creatingFor(win32.CreateParams(lp)); mh != nil {
+			hwndTable.Store(h, mh)
+		}
 	}
 	if mh != nil {
 		if r, done := mh.handle(h, msg, wp, lp); done {
@@ -161,9 +188,9 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	}
 	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}, ui: ui}
 	ui.pump = b.pump
-	creating = &msgWindow{b}
-	h, err := win32.CreateWindowEx(0, className, "", 0, 0, 0, 0, 0, win32.HWND(win32.HWND_MESSAGE), 0, b.inst, 0)
-	creating = nil
+	h, err := createWindow(&msgWindow{b}, func(tok uintptr) (win32.HWND, error) {
+		return win32.CreateWindowEx(0, className, "", 0, 0, 0, 0, 0, win32.HWND(win32.HWND_MESSAGE), 0, b.inst, tok)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("window: message window: %w", err)
 	}
@@ -300,6 +327,10 @@ type winWindow struct {
 	savedPlace win32.WindowPlacement
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
+
+	// ime records whether a password field has the input method
+	// detached; winWin.textInput reads and sets it on the app goroutine.
+	ime imeGate
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -307,10 +338,10 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	scale := float64(win32.GetDpiForSystem()) / 96
 	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
 	_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(scale*96))
-	creating = ww
-	h, err := win32.CreateWindowEx(win32.WS_EX_APPWINDOW, className, o.Title, ww.style,
-		win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, r.Width(), r.Height(), 0, 0, b.inst, 0)
-	creating = nil
+	h, err := createWindow(ww, func(tok uintptr) (win32.HWND, error) {
+		return win32.CreateWindowEx(win32.WS_EX_APPWINDOW, className, o.Title, ww.style,
+			win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, r.Width(), r.Height(), 0, 0, b.inst, tok)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("window: CreateWindowEx: %w", err)
 	}
@@ -759,12 +790,10 @@ func (ww *winWindow) freeDIB() {
 	}
 	win32.SelectObject(ww.memDC, ww.oldBmp)
 	win32.DeleteObject(win32.HGDIOBJ(ww.dib))
-	if ww.surf != nil {
-		// The Surface aliases the DIB's memory, which is now gone. Empty
-		// it so that a caller still holding it from before a resize or
-		// Close draws nothing instead of writing to freed memory.
-		ww.surf.Pix, ww.surf.W, ww.surf.H = nil, 0, 0
-	}
+	// The Surface aliases the DIB's memory, which is now gone. Empty it
+	// so that a caller still holding it from before a resize or Close
+	// draws nothing instead of writing to freed memory.
+	emptySurface(ww.surf)
 	ww.dib, ww.surf = 0, nil
 }
 
@@ -844,7 +873,33 @@ func (ww *winWindow) close() {
 
 func (ww *winWindow) reposition(PopupOptions) bool { return false }
 func (ww *winWindow) acceptDrop(string)            {}
-func (ww *winWindow) textInput(*TextInputSpec)     {}
+
+// detachIME keeps the input method out of a password field, as
+// ES_PASSWORD does for an edit control (#159): with off set the window's
+// input context is detached, so an IME or TSF text service neither shows
+// the password in its composition window nor learns it, and keys are
+// typed with the keyboard layout as WM_CHAR. Otherwise the default
+// context is attached again. Other fields need nothing more: the IME
+// composes in its own window and commits as WM_CHAR. winWin.textInput
+// decides when (imeGate); this runs on the window's thread, which Imm
+// calls need.
+func (ww *winWindow) detachIME(off bool) {
+	if ww.destroyed {
+		return
+	}
+	if off {
+		// Drop a composition begun in the field before, so that it is
+		// not committed into the password field.
+		if c := win32.ImmGetContext(ww.hwnd); c != 0 {
+			_ = win32.ImmNotifyIME(c, win32.NI_COMPOSITIONSTR, win32.CPS_CANCEL, 0)
+			win32.ImmReleaseContext(ww.hwnd, c)
+		}
+		_ = win32.ImmAssociateContextEx(ww.hwnd, 0, 0)
+		return
+	}
+	_ = win32.ImmAssociateContextEx(ww.hwnd, 0, win32.IACE_DEFAULT)
+}
+
 func (ww *winWindow) startDrag(map[string][]byte) bool {
 	return false
 }

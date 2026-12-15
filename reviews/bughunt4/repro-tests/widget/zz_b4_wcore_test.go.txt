@@ -1,0 +1,33 @@
+package widget
+
+import (
+	"math"
+	"testing"
+
+	"git.radon.win/radon/radui-go/gfx"
+
+	"git.radon.win/radon/radui-go/a11y"
+)
+
+func TestB4WcoreNaNSplit(t *testing.T) {
+	sv := NewSplitView(Horizontal, NewLabel("a"), NewLabel("b"))
+	newTestRoot(t, 400, 200, sv)
+	sv.handle.AccessRequest(-1, a11y.Request{Kind: a11y.SetValue, Number: math.NaN()})
+	if math.IsNaN(sv.Ratio) {
+		t.Fatalf("Ratio is NaN")
+	}
+}
+
+func TestB4WcoreNaNColor(t *testing.T) {
+	p := NewColorPicker(gfx.Color{R: 1, A: 1}, nil)
+	newTestRoot(t, 400, 400, p)
+	p.plane.AccessRequest(-1, a11y.Request{Kind: a11y.SetValue, Number: math.NaN()})
+	if math.IsNaN(p.hsv.S) || math.IsNaN(p.hsv.V) {
+		t.Fatalf("hsv has NaN: %+v", p.hsv)
+	}
+	p.hue.AccessRequest(-1, a11y.Request{Kind: a11y.SetValue, Number: math.NaN()})
+	p.alpha.AccessRequest(-1, a11y.Request{Kind: a11y.SetValue, Number: math.NaN()})
+	if math.IsNaN(p.hsv.H) || math.IsNaN(p.hsv.Alpha) {
+		t.Fatalf("hsv has NaN: %+v", p.hsv)
+	}
+}

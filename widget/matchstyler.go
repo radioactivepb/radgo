@@ -11,6 +11,7 @@ import (
 // pattern that spans lines marks nothing. After changing Pattern or the
 // colours, call TextArea.Restyle. Combine it with other stylers (syntax
 // colours) using CombineStylers; put it last so its background wins.
+// CodeEditor.Find and ReplaceAll step through the same matches.
 type MatchStyler struct {
 	// Pattern is what to mark; nil marks nothing.
 	Pattern *regexp.Regexp

@@ -114,3 +114,46 @@ func TestKeyWithOnlyALaterGroup(t *testing.T) {
 	check(t, km, kA, 1, ModShift, 'A')
 	check(t, km, kA, 3, ModShift, 'A') // groups wrap
 }
+
+// A group index past XKB's four groups is skipped. It used to size the
+// key's slices, so a 150-byte keymap could cost gigabytes (#155).
+func TestParseGroupIndexBounded(t *testing.T) {
+	km, err := Parse(`xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols {
+		key <A> { symbols[Group1] = [ a ], symbols[Group4] = [ d ],
+			symbols[Group1000000] = [ z ], type[Group1000001] = "X",
+			symbols[Group5] = [ e ] }; }; };`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := km.keys[38]
+	if k == nil {
+		t.Fatal("key <A> missing")
+	}
+	if len(k.groups) != maxGroups || len(k.typeNames) > maxGroups {
+		t.Fatalf("groups %d, type names %d; want %d and at most %d",
+			len(k.groups), len(k.typeNames), maxGroups, maxGroups)
+	}
+	for g, want := range []uint32{'a', 'a', 'a', 'd'} { // empty groups fall back to Group1
+		if sym, _ := km.Lookup(30, uint32(g), 0); sym != want {
+			t.Errorf("group %d: sym %#x, want %#x", g+1, sym, want)
+		}
+	}
+}
+
+// The group comes straight from wl_keyboard.modifiers. One of 2^31 or more
+// was a negative int on 32-bit platforms, and Lookup panicked (#156).
+func TestLookupHugeGroup(t *testing.T) {
+	km, err := Parse(`xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols {
+		key <A> { symbols[Group1] = [ a ], symbols[Group2] = [ b ], symbols[Group3] = [ c ] }; }; };`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		group uint32
+		want  uint32
+	}{{0x80000000, 'c'}, {0xffffffff, 'a'}, {0x80000001, 'a'}, {4, 'b'}} {
+		if sym, _ := km.Lookup(30, c.group, 0); sym != c.want {
+			t.Errorf("group %#x: sym %#x, want %#x", c.group, sym, c.want)
+		}
+	}
+}

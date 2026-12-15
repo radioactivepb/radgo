@@ -29,6 +29,47 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - apps/notes bug hunt V2 (branch `v2-notes-notify`): notify.New gets context.Background() and a zero CallTimeout, so each backend attempt has its own 5 s bound (needs radlib bug hunt V1, branch v2-bughunt-notify; go.mod re-pin after it merges).
 - Bug hunt 2 v2-only fixes (`fix/h2-radui-v2`, reviews/bughunt2-radui.md): B4 a right or middle click on a CommandPalette result no longer runs it (unexported `List.leftPickOnly`); B5 TabBar notes the press before OnSelect, so an OnSelect that adds or removes a tab drops the drag instead of dragging another tab; B11 SpinBox locale parse decodes one rune at a time (was O(n²)). The main-side fixes (B1-B3, B6-B10) come in with the next main merge from `fix/h2-radui`.
 
+## v1.2.1 (branches held until v1.2.0 ships)
+
+- CodeEditor big files (#115, `feat/115-editor-big-files`, on #114): an edit inside a long line lays out only the
+  chunks from the one before the edit to the first new cut that matches an old one past it (cuts depend only on the
+  text after the previous cut), splicing the old chunks back in, moved; it reads no more of the line. Chunk layouts
+  are dropped once more than 64 are held and they were not used in the last two paints, and laid out again on
+  demand (each chunk keeps its advance and metrics): a 5 MB line holds 14 MB after opening instead of 364 MB. Grapheme
+  and word moves at a long line's start or end, clicks (snapOff) and Backspace/Home in long lines read only around
+  the caret. The width is measured over the buffer's pieces without copying, counting columns only for lines that
+  could be the widest; an edit in one long line takes the width from its layout. Text, SelectedText and line reads
+  copy once, not twice. BenchmarkCodeEditorBig (Linux amd64 cloud VM, keystroke or edit plus frame and paint): 5 MB
+  line insert/delete at start/middle/end 32-121 ms to 5-6 ms, open plus first paint 1.38 s to 0.57 s; 10 MB
+  200k-line file open 42 to 28 ms, select-all plus Delete 12.5 to 6.9 ms; edits and scrolling in the 10 MB file stay
+  about 5 ms (the paint of the editor itself). Left: an edit in a long line holding tabs reads the line again;
+  forced 4 KB cuts in long non-ASCII runs move with every edit before them; a styler's StyleLine gets the whole line;
+  Up/Down in a long line counts columns from the line start; the a11y node carries the whole text and, for lines in
+  view, an x per byte; radlib `text/buffer` keeps the text of every SetText in its add buffer.
+- CodeEditor big files, part 2 (#115, `feat/115-big-files-2` on `feat/115-editor-big-files` + main; needs radlib
+  `fix/115-buffer`, pinned at 87dd6fa0 for testing): new `CodeEditor.Find(re, from, backward)` and
+  `ReplaceAll(re, repl)` search the buffer a line at a time without copying the text (10 MB, word at the end: 9 ms
+  and 15 KB, against 7 ms and 10 MB for Text plus regexp; `(?i)` 150 ms, regexp-bound; ReplaceAll of 50,000 matches
+  313 ms, mostly radlib buffer.Apply). Styled long lines are patched like plain ones: only chunks whose styles
+  changed are laid out again (TestCodeEditorLongLinePatch styled: 103 of 120 edits were whole layouts, now 2; a
+  MatchStyler on a 5 MB line 77 to 63 ms per keystroke, the rest is the styler's regexp over the line). Multi-line
+  styling was already incremental (only rows in view after the edit are restyled; 10 MB Go file with a Highlighter:
+  5-8 ms per keystroke plus frame). Access copies the text once per change (buffer version) and gives a long line
+  only its part in view; short rows take LineCarets once: AccessTree after a repaint 10 MB file 8.7 ms to 0.19 ms,
+  5 MB line 564 ms and 729 MB to 0.76 ms. AT-SPI TextChanged quotes at most 1 MiB (whole offset and length), so
+  opening a file over D-Bus's 128 MB limit no longer loses the signal. radlib buffer: SetText text freed (5 x 10 MB
+  SetText: 87 to 23 MB held), grapheme/word moves read a window (2 MB line: 15-20 ms to 4-6 us), Column 37 to 1.5 ms.
+  Left: a styler still gets the whole long line per edit; AT-SPI text methods convert offsets from the text start
+  (bytesAt); TextArea restyles every line per edit; highlight's validTo walk after an edit is O(lines).
+  Review fixes: a long line's access node keeps the whole line's Start and End (AT-SPI line reading reads the whole
+  line from any offset in it) and gives x positions only for the part in view through the new additive
+  `a11y.TextLine.XStart` (zero keeps the old meaning; the AT-SPI adapter pins offsets outside X to the view's edges
+  and walks only X; TestClippedLongLine). `Find(nil, ...)` reports no match and `ReplaceAll(nil, ...)` replaces
+  nothing, instead of panicking. ReplaceAll is linear in the matches (1 MB file, `return` to `RETURN`: 50,000
+  matches 0.38 s, 100,000 0.75 s, 200,000 1.6 s, 500,000 4.4 s; about 10 KB short-lived allocation per match, peak
+  Sys 58 to 443 MB), mostly radlib buffer.Apply splitting and joining its tree once per edit; left as is and
+  documented in its godoc.
+
 ## v1.2.0
 
 - New Experimental package `platform/wayland/staging` (#34, PR #42 from RadTerm): xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur, hand-written on #41's `NewChild`/`SendDestructor`/`NullString`; wire-tested only, not yet run from radui against a compositor. Protocol sources and licences in NOTICE.
@@ -124,6 +165,9 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - Bug hunt 2 B8 (`fix/h2-radui`): paragraph cache keys (`paraKey`) are disjoint for plain and styled paragraphs, so a crafted line with NUL cannot take another line's layout.
 - Bug hunt 2 B9 (`fix/h2-radui`): Wayland `Decoder.Array` checks the length before rounding it up (no panic on 32-bit for a length near 1<<31).
 - Bug hunt 2 B10 (`fix/h2-radui`): TabBar `Insert`/`Remove` clear the pressed close button, so the release does not close the tab that slid under the pointer.
+- Mac smoke M1 (`fix/mac-smoke`): `TestCodeEditorUndoClipboard` redid with Cmd+Y, which is not redo on macOS (the editor is right); the test now redoes with Primary+Shift+Z and checks Cmd+Y does nothing on macOS.
+- Mac smoke M5, #61 (`fix/mac-smoke`): leaving a password field selects the earlier input source only after secure event input is off, system-wide with `TISSelectInputSource` (and the input context), recorded with `TISCopyCurrentKeyboardInputSource`, checked once more at the next poll; order in `inputSourceMemo.passwordChanged`, tested with a fake TIS. Untested on a Mac.
+- Mac smoke M7, #81 (`fix/mac-smoke`): Josh's log shows no password text (the emoji lines were from a normal field); the emoji picker typing nothing in a password field is expected (Roman-only sources, as native password fields); docs check 103; `RADUI_COCOA_DEBUG` now logs calls dropped while no text field has the keyboard. Picker unreliability in normal fields not reproduced (no Mac).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

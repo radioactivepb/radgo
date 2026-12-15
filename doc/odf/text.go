@@ -125,6 +125,9 @@ type listCtx struct {
 }
 
 func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
+	if e == nil {
+		return nil
+	}
 	var out []docx.Block
 	for _, k := range e.kids {
 		switch {

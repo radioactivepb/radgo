@@ -42,3 +42,30 @@ func TestRenderRoundTrip(t *testing.T) {
 	}
 	t.Logf("%d documents, %d do not round-trip", n, bad)
 }
+
+// TestRenderNoscriptScriptingDisabled is the regression test for #247:
+// text under a noscript parsed with scripting disabled is escaped, so a
+// decoded "</noscript>" in it cannot become markup on re-parsing.
+func TestRenderNoscriptScriptingDisabled(t *testing.T) {
+	p := Parser{ScriptingDisabled: true}
+	doc := p.ParseString(`<body><noscript>&lt;/noscript&gt;&lt;img src=x onerror=alert(1)&gt;</noscript>`)
+	if img := doc.Find(func(n *Node) bool { return n.IsHTML("img") }); img != nil {
+		t.Fatal("setup: tree already has an img")
+	}
+	out := OuterHTML(doc)
+	for _, again := range []*Node{ParseString(out), p.ParseString(out)} {
+		if img := again.Find(func(n *Node) bool { return n.IsHTML("img") }); img != nil {
+			t.Errorf("re-parsing %q created <img %v>", out, img.Attr)
+		}
+	}
+	// Clones keep the flag.
+	ns := doc.Find(func(n *Node) bool { return n.IsHTML("noscript") })
+	if got, want := OuterHTML(ns.Clone(true)), OuterHTML(ns); got != want {
+		t.Errorf("clone renders %q, want %q", got, want)
+	}
+	// With scripting enabled, noscript text stays raw.
+	doc = ParseString(`<body><noscript><b>a & b</b></noscript>`)
+	if got, want := InnerHTML(doc.Find(func(n *Node) bool { return n.IsHTML("noscript") })), `<b>a & b</b>`; got != want {
+		t.Errorf("scripting-enabled noscript renders %q, want %q", got, want)
+	}
+}

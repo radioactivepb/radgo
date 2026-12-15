@@ -78,6 +78,11 @@ type Node struct {
 	Mode QuirksMode
 
 	onStack int32 // parser bookkeeping: times on the stack of open elements
+
+	// noscriptMarkup marks a noscript element parsed with scripting
+	// disabled: its contents are markup, so Render escapes its text
+	// instead of writing it raw (HTML 13.3).
+	noscriptMarkup bool
 }
 
 // AppendChild adds c as the last child of n. c must not have a parent.
@@ -204,7 +209,7 @@ func (n *Node) Text() string {
 // shallowClone copies n's own fields, without links or template
 // contents.
 func (n *Node) shallowClone() *Node {
-	m := &Node{Type: n.Type, Data: n.Data, Namespace: n.Namespace, PublicID: n.PublicID, SystemID: n.SystemID, Value: n.Value, Mode: n.Mode}
+	m := &Node{Type: n.Type, Data: n.Data, Namespace: n.Namespace, PublicID: n.PublicID, SystemID: n.SystemID, Value: n.Value, Mode: n.Mode, noscriptMarkup: n.noscriptMarkup}
 	if n.Attr != nil {
 		m.Attr = append([]Attribute(nil), n.Attr...)
 	}

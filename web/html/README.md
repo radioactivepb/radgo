@@ -160,7 +160,7 @@ Prescan runs the "prescan a byte stream to determine its encoding" algorithm ove
 func Render(w io.Writer, n *Node) error
 ```
 
-Render writes the HTML serialization of n to w: a document or fragment renders its children, an element renders itself (its outerHTML), and other nodes render as they would inside an element. It follows the HTML fragment serialization algorithm (HTML Standard 13.3). Render, OuterHTML and InnerHTML do not recurse, so trees of any depth serialize.
+Render writes the HTML serialization of n to w: a document or fragment renders its children, an element renders itself (its outerHTML), and other nodes render as they would inside an element. It follows the HTML fragment serialization algorithm (HTML Standard 13.3). Text in a noscript element is written raw, except under a noscript that was parsed with [Parser.ScriptingDisabled](<#Parser>), where it is escaped. Render, OuterHTML and InnerHTML do not recurse, so trees of any depth serialize.
 
 <a name="Attribute"></a>
 ## type Attribute

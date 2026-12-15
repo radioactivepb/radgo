@@ -324,12 +324,13 @@ func formName(n *a11y.Node, label string) {
 // HandleAccess carries out an assistive technology's request, as
 // returned by an a11y.Adapter's OnRequest, for a node of the tree
 // AccessTree last returned. Requests for a node that is gone, or for a
-// widget that is disabled or hidden, or inside one, are ignored, as
-// clicks and keys would be; nothing reports that. Call it on the UI
+// widget that is disabled or hidden, or inside one, or covered by a
+// modal layer, are ignored, as clicks and keys would be; nothing reports
+// that. Call it on the UI
 // goroutine (widget.Run posts requests there).
 func (r *Root) HandleAccess(req a11y.Request) {
 	w := r.accessWidgets[uint32(req.Node>>32)]
-	if w == nil || w.WidgetBase().root != r || !accessLive(w) {
+	if w == nil || w.WidgetBase().root != r || !accessLive(w) || !r.inScope(w) {
 		return
 	}
 	key := int(uint32(req.Node)) - 1
@@ -840,7 +841,7 @@ func (m *menu) Access(c *AccessContext) {
 		if it.Disabled {
 			n.States |= a11y.Disabled
 		}
-		if it.Submenu != nil {
+		if len(it.Submenu) > 0 {
 			n.States |= a11y.HasPopup
 		}
 		n.States |= a11y.Selectable

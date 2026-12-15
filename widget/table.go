@@ -367,7 +367,7 @@ func (t *Table) Event(e Event) bool {
 			t.OnSort(c, asc)
 		}
 		return true
-	case PointerUp:
+	case PointerUp, PointerCancel:
 		if t.drag >= 0 {
 			t.drag = -1
 			t.Invalidate()

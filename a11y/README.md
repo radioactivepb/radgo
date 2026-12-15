@@ -3,14 +3,14 @@
 # a11y
 
 ```go
-import "git.radon.win/radon/radui-go/a11y"
+import "git.radon.win/radon/radui-go/v2/a11y"
 ```
 
 Package a11y describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT\-SPI over D\-Bus on Linux, NSAccessibility on macOS. Elsewhere Open returns ErrUnsupported.
 
 The toolkit describes each window as a Tree of Nodes and hands a new tree to the Adapter whenever it changes. The adapter answers the assistive technology's questions from the latest tree on its own goroutine, sends events for what changed between trees, and passes the assistive technology's requests (press this button, move the caret) back through a callback, which runs on the adapter's goroutine: forward them to the UI goroutine (with window.App.Post, say).
 
-On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux and macOS, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), text has no per\-line or per\-character geometry, and assistive technologies cannot set values, text or focus directly; they press, increment and decrement. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. The disclosure command is untested on a Mac with VoiceOver (issue \#9).
+On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux and macOS, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), text has no per\-line or per\-character geometry, and assistive technologies cannot set values, text or focus directly; they press, increment and decrement. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. The disclosure command is untested on a Mac with VoiceOver (issue \#9).
 
 ### Opening and the context
 
@@ -53,8 +53,8 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 func main() {
@@ -458,6 +458,15 @@ type TextLine struct {
     // offset from Start to End, NaN where an offset is inside a
     // grapheme cluster.
     X   []float64
+    // XStart, when greater than Start, is the byte offset X[0] is for:
+    // X then covers only offsets XStart to XStart+len(X)-1, such as the
+    // part in view of a very long line, while Start and End still give
+    // the whole line, so line reading stays whole. Offsets outside X
+    // have no position of their own: the adapter places one before X at
+    // Bounds.X and one after X at X's last position. Bounds is then the
+    // box of the part X covers. Zero (or Start) means X starts at
+    // Start.
+    XStart int
 }
 ```
 
@@ -497,7 +506,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/v2/a11y"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # darwin
 
 ```go
-import "git.radon.win/radon/radui-go/platform/darwin"
+import "git.radon.win/radon/radui-go/v2/platform/darwin"
 ```
 
 Package darwin is the macOS layer under package window: an Objective\-C runtime bridge built on radlib\-go/sys/ffi (no cgo), plus the few C APIs the window backend needs (IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input). Apps use package window instead.
@@ -47,7 +47,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # text
 
 ```go
-import "git.radon.win/radon/radui-go/text"
+import "git.radon.win/radon/radui-go/v2/text"
 ```
 
 Package text rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. Font file parsing comes from radlib\-go/font/sfnt and Unicode segmentation, line breaking and bidi from radlib\-go/unicode.
@@ -49,8 +49,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 func main() {
@@ -272,7 +272,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 func main() {
@@ -398,8 +398,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 func main() {

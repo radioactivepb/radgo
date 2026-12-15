@@ -1003,6 +1003,10 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 		}
 		sizes[n-1] = len(p) - total
 	case 3: // EBML
+		if n == 1 { // one frame: no size fields
+			sizes[0] = len(p)
+			break
+		}
 		v, l, ok := vint(p)
 		if !ok || v < 0 || v > int64(len(p)) {
 			return nil, ErrFormat

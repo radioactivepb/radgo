@@ -878,10 +878,43 @@ func sortMath(kids []*mathNode) {
 	}
 }
 
+// writeDivisor writes the operand of an Invert node. A product there
+// needs parentheses: "a / (b * c)" is not "a / b * c" (CSS Values 4
+// 10.12 parenthesizes nested Product nodes).
+func writeDivisor(b *strings.Builder, n *mathNode) {
+	if n.op == '*' {
+		b.WriteByte('(')
+		writeMath(b, n, true)
+		b.WriteByte(')')
+		return
+	}
+	writeMath(b, n, true)
+}
+
+// writeQuantity writes q. A non-finite dimension or percentage keeps its
+// unit as "infinity * 1px" (CSS Values 4 10.13), in parentheses when
+// nested; [Quantity.String] alone would drop the unit and change the
+// value's type.
+func writeQuantity(b *strings.Builder, q Quantity, nested bool) {
+	if q.Unit == "" || !math.IsInf(q.Value, 0) && !math.IsNaN(q.Value) {
+		b.WriteString(q.String())
+		return
+	}
+	if nested {
+		b.WriteByte('(')
+	}
+	b.WriteString(Quantity{q.Value, ""}.String())
+	b.WriteString(" * 1")
+	b.WriteString(q.Unit)
+	if nested {
+		b.WriteByte(')')
+	}
+}
+
 func writeMath(b *strings.Builder, n *mathNode, nested bool) {
 	switch n.op {
 	case 'q':
-		b.WriteString(n.q.String())
+		writeQuantity(b, n.q, nested)
 	case 'k':
 		b.WriteString(n.name)
 	case '-':
@@ -890,7 +923,7 @@ func writeMath(b *strings.Builder, n *mathNode, nested bool) {
 		b.WriteByte(')')
 	case '/':
 		b.WriteString("(1 / ")
-		writeMath(b, n.args[0], true)
+		writeDivisor(b, n.args[0])
 		b.WriteByte(')')
 	case '+':
 		if nested {
@@ -905,7 +938,7 @@ func writeMath(b *strings.Builder, n *mathNode, nested bool) {
 				writeMath(b, a.args[0], true)
 			case a.op == 'q' && a.q.Value < 0:
 				b.WriteString(" - ")
-				b.WriteString(Quantity{-a.q.Value, a.q.Unit}.String())
+				writeQuantity(b, Quantity{-a.q.Value, a.q.Unit}, true)
 			default:
 				b.WriteString(" + ")
 				writeMath(b, a, true)
@@ -921,7 +954,7 @@ func writeMath(b *strings.Builder, n *mathNode, nested bool) {
 				writeMath(b, a, true)
 			case a.op == '/':
 				b.WriteString(" / ")
-				writeMath(b, a.args[0], true)
+				writeDivisor(b, a.args[0])
 			default:
 				b.WriteString(" * ")
 				writeMath(b, a, true)

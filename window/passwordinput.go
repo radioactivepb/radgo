@@ -123,3 +123,23 @@ func imeDebugText(text, class string, password bool) string {
 	}
 	return text + " (" + class + ")"
 }
+
+// imeGate tracks whether a password field has the platform input method
+// detached from a window (Windows: ImmAssociateContextEx with no
+// context, #159). It holds no platform code so the rule is tested on
+// every platform.
+type imeGate struct {
+	off bool // the input method is detached
+}
+
+// set records spec, the field EnableTextInput describes (nil when text
+// input is off), and reports whether the input method must now be
+// detached (off) and whether that differs from before (change). Only a
+// password field detaches it; any other field, or none, attaches it
+// again.
+func (g *imeGate) set(spec *TextInputSpec) (off, change bool) {
+	off = spec != nil && spec.Password
+	change = off != g.off
+	g.off = off
+	return off, change
+}

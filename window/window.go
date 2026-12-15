@@ -109,12 +109,17 @@ func (a *App) Running() bool {
 //
 // It fails with the app's error when the app already has one (App.Err),
 // such as no connection to the compositor, with ErrUnsupported on a
-// platform without a backend, or with the backend's error when the
-// desktop refuses the window. On failure no window is made. The App
-// owns the window until Close.
+// platform without a backend, with an error after App.Close, or with
+// the backend's error when the desktop refuses the window. On failure
+// no window is made. The App owns the window until Close.
 func (a *App) NewWindow(o Options) (*Window, error) {
 	if a.err != nil {
 		return nil, a.err
+	}
+	if a.closed {
+		// The backend is gone: Windows' UI thread has stopped and would
+		// return no window at all (#161).
+		return nil, errAppClosed
 	}
 	if o.Width <= 0 {
 		o.Width = 640
@@ -228,6 +233,9 @@ func (a *App) PrimarySelection() (text string, ok bool) {
 	return a.be.clipboard(true)
 }
 
+// errAppClosed is NewWindow's error after App.Close.
+var errAppClosed = errors.New("window: app is closed")
+
 // Close closes every window and the connection.
 func (a *App) Close() {
 	for len(a.windows) > 0 {
@@ -314,7 +322,9 @@ func (w *Window) SetCursor(c Cursor) {
 
 // Framebuffer returns the surface to draw the next frame into, sized in
 // device pixels (FramebufferSize). Its contents are an earlier frame, so
-// redraw everything you need. It stays valid until Present.
+// redraw everything you need. It stays valid until Present. A surface
+// still held when the window closes, or when a resize replaces its
+// memory, is emptied to 0x0 first, so drawing into it does nothing.
 func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)
@@ -325,6 +335,18 @@ func (w *Window) Framebuffer() *gfx.Surface {
 		return gfx.NewSurface(0, 0)
 	}
 	return fb
+}
+
+// emptySurface makes s a 0x0 surface before the memory it aliases is
+// freed, so that a caller still holding it draws nothing instead of
+// writing to unmapped memory (#158). ResetState shrinks the clip to the
+// new empty bounds and drops saved states that held the old clip.
+func emptySurface(s *gfx.Surface) {
+	if s == nil {
+		return
+	}
+	s.Pix, s.Stride, s.W, s.H = nil, 0, 0, 0
+	s.ResetState()
 }
 
 // Present shows the framebuffer. The window becomes ready for another

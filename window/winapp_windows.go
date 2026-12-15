@@ -23,6 +23,9 @@ func (a winApp) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ww == nil { // the UI thread has stopped and ran nothing (#161)
+		return nil, errAppClosed
+	}
 	return winWin{ww}, nil
 }
 
@@ -69,11 +72,18 @@ func (h winWin) setMaximized(on bool) { h.call(func() { h.ww.setMaximized(on) })
 func (h winWin) setFullscreen(on bool) {
 	h.call(func() { h.ww.setFullscreen(on) })
 }
-func (h winWin) minimize()                          { h.call(h.ww.minimize) }
-func (h winWin) reposition(o PopupOptions) bool     { return h.ww.reposition(o) }
-func (h winWin) pending() bool                      { return h.ww.pending() }
-func (h winWin) acceptDrop(mime string)             { h.ww.acceptDrop(mime) }
-func (h winWin) textInput(spec *TextInputSpec)      { h.ww.textInput(spec) }
+func (h winWin) minimize()                      { h.call(h.ww.minimize) }
+func (h winWin) reposition(o PopupOptions) bool { return h.ww.reposition(o) }
+func (h winWin) pending() bool                  { return h.ww.pending() }
+func (h winWin) acceptDrop(mime string)         { h.ww.acceptDrop(mime) }
+func (h winWin) textInput(spec *TextInputSpec) {
+	// Only a change of the password state needs Win32, and Imm calls
+	// must run on the thread that owns the window; caret updates stay
+	// on this goroutine.
+	if off, change := h.ww.ime.set(spec); change {
+		h.call(func() { h.ww.detachIME(off) })
+	}
+}
 func (h winWin) startDrag(d map[string][]byte) bool { return h.ww.startDrag(d) }
 func (h winWin) exportHandle() string               { return h.ww.exportHandle() }
 func (h winWin) native() uintptr                    { return h.ww.native() }

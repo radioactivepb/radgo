@@ -3,6 +3,7 @@
 package window
 
 import (
+	"errors"
 	"io"
 	"os"
 	"syscall"
@@ -164,8 +165,12 @@ func pickMime(have, want []string) string {
 	return ""
 }
 
+// maxReceive is the most receive reads: 64 MiB, as on X11.
+const maxReceive = 64 << 20
+
 // receive makes a pipe, has send hand the compositor its write end, and
-// reads everything from the read end, for at most two seconds.
+// reads everything from the read end, for at most two seconds. More than
+// maxReceive bytes is an error, not a silent cut (#163).
 func (b *wlBackend) receive(send func(fd int) error) ([]byte, error) {
 	var p [2]int
 	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {
@@ -182,5 +187,20 @@ func (b *wlBackend) receive(send func(fd int) error) ([]byte, error) {
 	f := os.NewFile(uintptr(p[0]), "clipboard")
 	defer f.Close()
 	f.SetReadDeadline(time.Now().Add(2 * time.Second))
-	return io.ReadAll(io.LimitReader(f, 64<<20))
+	return readAtMost(f, maxReceive)
 }
+
+// readAtMost reads r to the end, failing when it holds more than limit
+// bytes.
+func readAtMost(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errReceiveTooLarge
+	}
+	return data, nil
+}
+
+var errReceiveTooLarge = errors.New("wayland: clipboard or drop data too large")

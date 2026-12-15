@@ -63,6 +63,26 @@ func then(fi, follow firstInfo) firstInfo {
 	return firstInfo{set: s, nullable: follow.nullable}
 }
 
+// loopFollow is the follow set after a loop body that may run again:
+// the body's first set or the loop's follow. Like then, it shares
+// follow's set when the body's first set is already in it, so nullable
+// loops in front of a wide follow set do not copy it each (review of
+// #57).
+func loopFollow(fi, follow firstInfo) firstInfo {
+	if fi.any || follow.any || tooWide(fi.set) || tooWide(follow.set) {
+		return firstInfo{any: true, nullable: follow.nullable}
+	}
+	if fi.set.subsetOf(follow.set) {
+		return follow
+	}
+	s := follow.set.clone()
+	s.addSet(fi.set)
+	if tooWide(s) {
+		return firstInfo{any: true, nullable: follow.nullable}
+	}
+	return firstInfo{set: s, nullable: follow.nullable}
+}
+
 // possessify marks loops that can be possessive. follow describes what
 // may come after n; depth bounds the recursion like the other passes.
 func possessify(n *node, cx ctx, follow firstInfo, depth int) {
@@ -124,7 +144,13 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 				return
 			}
 		}
-		inner := then(firstOf(body, cx), follow)
+		// After the body comes another iteration or what follows the
+		// loop: then(first(body), follow) dropped the loop's own follow
+		// for a non-nullable body (#263).
+		inner := follow
+		if n.max != 1 {
+			inner = loopFollow(firstOf(body, cx), follow)
+		}
 		possessify(body, cx, inner, depth+1)
 	}
 }

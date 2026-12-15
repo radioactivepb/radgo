@@ -300,6 +300,10 @@ type winWindow struct {
 	savedPlace win32.WindowPlacement
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
+
+	// ime records whether a password field has the input method
+	// detached; winWin.textInput reads and sets it on the app goroutine.
+	ime imeGate
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -842,7 +846,33 @@ func (ww *winWindow) close() {
 
 func (ww *winWindow) reposition(PopupOptions) bool { return false }
 func (ww *winWindow) acceptDrop(string)            {}
-func (ww *winWindow) textInput(*TextInputSpec)     {}
+
+// detachIME keeps the input method out of a password field, as
+// ES_PASSWORD does for an edit control (#159): with off set the window's
+// input context is detached, so an IME or TSF text service neither shows
+// the password in its composition window nor learns it, and keys are
+// typed with the keyboard layout as WM_CHAR. Otherwise the default
+// context is attached again. Other fields need nothing more: the IME
+// composes in its own window and commits as WM_CHAR. winWin.textInput
+// decides when (imeGate); this runs on the window's thread, which Imm
+// calls need.
+func (ww *winWindow) detachIME(off bool) {
+	if ww.destroyed {
+		return
+	}
+	if off {
+		// Drop a composition begun in the field before, so that it is
+		// not committed into the password field.
+		if c := win32.ImmGetContext(ww.hwnd); c != 0 {
+			_ = win32.ImmNotifyIME(c, win32.NI_COMPOSITIONSTR, win32.CPS_CANCEL, 0)
+			win32.ImmReleaseContext(ww.hwnd, c)
+		}
+		_ = win32.ImmAssociateContextEx(ww.hwnd, 0, 0)
+		return
+	}
+	_ = win32.ImmAssociateContextEx(ww.hwnd, 0, win32.IACE_DEFAULT)
+}
+
 func (ww *winWindow) startDrag(map[string][]byte) bool {
 	return false
 }

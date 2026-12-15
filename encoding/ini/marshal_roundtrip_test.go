@@ -22,3 +22,27 @@ func TestMarshalInvalidUTF8(t *testing.T) {
 		t.Errorf("NUL round trip: %q, %v", back.A, err)
 	}
 }
+
+// Parse trims every line, so a blank at the end of the first line of a
+// multi-line value must not be written plain (#256).
+func TestMarshalMultilineTrailingBlank(t *testing.T) {
+	type S struct{ K string }
+	for _, o := range []Options{{}, {Quotes: true}} {
+		for _, v := range []string{"a \nb", "x\t\ny", "a\nb \nc"} {
+			b, err := o.Marshal(S{v})
+			if err != nil {
+				if o.Quotes {
+					t.Errorf("Quotes: %q: %v", v, err)
+				}
+				continue
+			}
+			var back S
+			if err := o.Unmarshal(b, &back); err != nil {
+				t.Fatal(err)
+			}
+			if back.K != v {
+				t.Errorf("Quotes=%v: %q written as %q reads back as %q", o.Quotes, v, b, back.K)
+			}
+		}
+	}
+}

@@ -238,9 +238,6 @@ func sha256Sum(data []byte) []byte {
 	return h[:]
 }
 
-// secureURL reports an error unless raw is an https URL, or an http URL
-// to this machine (for tests and local mirrors). Tokens and downloaded
-// programs must not cross the network in the clear.
 // secureClient returns a copy of c that also checks every redirect
 // target with secureURL, so an https URL cannot be redirected to plain
 // http (which would send the request, and any token, in the clear).
@@ -262,6 +259,9 @@ func secureClient(c *http.Client) *http.Client {
 	return &cc
 }
 
+// secureURL reports an error unless raw is an https URL, or an http URL
+// to this machine (for tests and local mirrors). Tokens and downloaded
+// programs must not cross the network in the clear.
 func secureURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {

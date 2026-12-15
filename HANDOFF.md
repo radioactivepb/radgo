@@ -2,7 +2,20 @@
 
 Both repos carry the same file. It holds a short "Start here", the work that stopped mid-way, and how to get access. Standing rules and decisions are in DECISIONS.md, roles in TEAM.md. To-do items live in Forgejo issues and milestones, not in markdown.
 
-## STATE (Dec 15, 2026, ~3:50 AM CT) — read this first
+## STATE (Dec 15, 2026, ~10:20 AM CT) — read this first
+
+**Where we are:** unchanged plan: the next step is **Josh runs the 1.3.0 smoke kit** (radlib `testing/v1.3.0-smoke-tests.md`; run blocks check out radlib origin/main). Nothing is in flight; no branch is half-done. Lead stopped on Josh's ~10:45 AM CT wind-down (tokens tight).
+
+**Done this session (Dec 15 morning, lead on Opus):**
+- radlib **#328** (high): LZMA encoder `btStep` had the zstd #299 tree-graft flaw (corrupt or silently wrong streams at a buffer refill, levels 2-9). Fixed 4247298, merged to main 0c7a294 (vet + `go test -short ./compress/... ./archive/...` green, 386 -short, -race on new tests), issue closed. LZMA2 with a small buffer not covered by the test (same match finder).
+- 1.3.0 release notes + CHANGELOG `v1.3.0 (unreleased)` drafted and merged in both repos (radlib main dfc1e41, radui main eab4146). Drafted by Sonnet from commits/summaries, not a full review: the release review (Opus high) must check them, esp. radui #147/#148 wording and the TextLine.XStart "unkeyed literals" behavior note. radlib adds no exported API (apicompat clean); the minor bump comes from radui's new API. Fill in date, tag shas and gates at tag time.
+- radlib `testing/v2.0.0-pre-merge-tests.md`: old "Optional, for 1.2.1" CodeEditor section removed, shas set to radlib v2 e6bcef7c / radui v2 610b7c6. **Re-pin again before Josh uses it** (radlib v2 is now 4bf4b58; radui v2 pins radlib v2 c0732a80).
+- radlib main merged into v2 (4bf4b58, build + compress tests green). radui main not merged into v2 (docs-only change since the last merge).
+- `testing/runners/run-smoke.ps1` parse-checked with PowerShell 7.5 on Linux: 0 parse errors, file is ASCII-only, no PS7-only operators (&&, ||, ??, ?.) found, so it should also parse in Windows PowerShell 5.1 (not run there).
+
+**Next (in order):** Josh's 1.3.0 smoke run → fix findings (Opus medium, reviewed) → release review (Opus high, include the notes) + QA/security sign-off → tag plan on Josh's yes (radlib v1.3.0, then radui re-pinned to it, then radui v1.3.0) → 2.0 testing (re-pin the pre-merge list first).
+
+## STATE (Dec 15, 2026, ~3:50 AM CT) — superseded by the section above
 
 **Where we are:** v1.2.0 released in both repos. Bug hunts 3 and 4 are fully fixed on main. Next release is **1.3.0** (new API = minor bump; milestones are named v1.3.0). Everything below is merged and pushed; no branch is half-done.
 

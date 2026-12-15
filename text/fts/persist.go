@@ -95,8 +95,10 @@ func (ix *Index) ReadFrom(r io.Reader) (int64, error) {
 	ix.mu.Lock()
 	ix.fields, ix.fieldN, ix.docs, ix.ids = nix.fields, nix.fieldN, nix.docs, nix.ids
 	ix.live, ix.total, ix.terms = nix.live, nix.total, nix.terms
-	ix.mu.Unlock()
+	// Drop the sorted-term cache before releasing mu: a Search that ran
+	// in between would pair the old term list with the new terms map.
 	ix.invalidateSorted()
+	ix.mu.Unlock()
 	return n, nil
 }
 

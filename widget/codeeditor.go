@@ -249,9 +249,10 @@ func (c *CodeEditor) SetText(s string) {
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, as a program's edit: the caret and selection stay where they
 // were, moved by the change when they are at or after start. OnChange is
-// called.
+// called. An offset inside a multi-byte character moves back to its
+// start, so the text stays valid UTF-8.
 func (c *CodeEditor) Replace(start, end int, s string) {
-	start, end = c.clampOff(min(start, end)), c.clampOff(max(start, end))
+	start, end = c.runeOff(min(start, end)), c.runeOff(max(start, end))
 	c.buf.Seal()
 	c.buf.ReplaceString(start, end-start, s)
 	c.buf.Seal()
@@ -436,6 +437,19 @@ func (c *CodeEditor) newline() string {
 }
 
 func (c *CodeEditor) clampOff(i int) int { return max(0, min(i, c.buf.Len())) }
+
+// runeOff clamps i and moves it back to the start of the character
+// (UTF-8 sequence) holding it; unlike snapOff it never reads the line.
+func (c *CodeEditor) runeOff(i int) int {
+	i = c.clampOff(i)
+	for k := 0; k < utf8.UTFMax && i > 0 && i < c.buf.Len(); k++ {
+		if b := c.buf.Slice(i, i+1); len(b) == 1 && utf8.RuneStart(b[0]) {
+			break
+		}
+		i--
+	}
+	return i
+}
 
 // snapOff clamps i and moves it back to the start of the grapheme
 // cluster holding it.

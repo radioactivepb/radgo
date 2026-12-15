@@ -30,6 +30,9 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // tables with merged cells, images, footnotes and endnotes, sections
 // and indexes, and the document properties. Tracked deletions,
 // comments, headers and footers are left out.
+//
+// An image file that several draw:image elements refer to is read once
+// and shared between them (do not modify the data).
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {

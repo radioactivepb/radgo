@@ -296,6 +296,7 @@ func (s *Store) Rename(rel, name string) (string, error) {
 }
 
 // Move puts a note or folder into folder dir and returns its new path.
+// Moving into the folder it is already in changes nothing.
 func (s *Store) Move(rel, dir string) (string, error) {
 	src, err := s.abs(rel)
 	if err != nil {
@@ -303,6 +304,9 @@ func (s *Store) Move(rel, dir string) (string, error) {
 	}
 	if dir == rel || strings.HasPrefix(dir+"/", rel+"/") {
 		return "", errors.New("notes: cannot move a folder into itself")
+	}
+	if path.Clean("/"+path.Dir(rel)) == path.Clean("/"+dir) {
+		return rel, nil // already there
 	}
 	base := path.Base(rel)
 	ext := path.Ext(base)

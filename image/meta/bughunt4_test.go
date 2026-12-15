@@ -87,3 +87,13 @@ func TestB4PNGInflateBudget(t *testing.T) {
 		t.Fatalf("after budget: %d bytes", len(out))
 	}
 }
+
+// TestB4SummaryXMPLatitudeRange: a latitude over 90 degrees is not a
+// position (#315).
+func TestB4SummaryXMPLatitudeRange(t *testing.T) {
+	x := `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="120,30,0N" exif:GPSLongitude="10,0,0E"/></rdf:RDF></x:xmpmeta>`
+	s := (&Metadata{XMP: []byte(x)}).Summary()
+	if s.HasGPS && (s.Latitude > 90 || s.Latitude < -90) {
+		t.Errorf("Summary accepted latitude %v", s.Latitude)
+	}
+}

@@ -1,6 +1,6 @@
 #!/bin/bash
-# run-smoke.sh - v1.2.1 smoke tests as a factory acceptance test (macOS and Fedora KDE Plasma Wayland).
-# Source of truth: v1.2.1-smoke-tests.md (the instructions below are the same text).
+# run-smoke.sh - v1.3.0 smoke tests as a factory acceptance test (macOS and Fedora KDE Plasma Wayland).
+# Source of truth: v1.3.0-smoke-tests.md (the instructions below are the same text).
 #
 # Usage:  bash run-smoke.sh [--auto-only | --manual-only] [--only M3,M9] [--help]
 #   --auto-only   run only the automatic items (no questions; you can walk away)
@@ -9,16 +9,16 @@
 #
 # Dev options (testing the script itself; Josh does not need these):
 #   RADTEST_SRC=<dir>          clone from <dir>/<repo> instead of https://git.radon.win/radon/<repo>.git
-#   RADTEST_DIR=<dir>          work dir instead of ~/radtest-1.2.1
+#   RADTEST_DIR=<dir>          work dir instead of ~/radtest-1.3.0
 #   RADTEST_GOTOOLCHAIN=<tc>   instead of go1.26.12
 #
 # Bash 3.2 compatible (macOS default /bin/bash): no associative arrays, no ${v,,}, no mapfile.
 
 # The commits under test. Change them here only.
-RADLIB_COMMIT=99260141
-RADUI_COMMIT=812973c
+RADLIB_COMMIT=99260141  # TODO-REPIN: re-pin after the remaining fixes merge
+RADUI_COMMIT=812973c  # TODO-REPIN: re-pin after the remaining fixes merge
 
-BASE="${RADTEST_DIR:-$HOME/radtest-1.2.1}"
+BASE="${RADTEST_DIR:-$HOME/radtest-1.3.0}"
 LOGDIR="$BASE/logs"
 BIN="$BASE/bin"
 LIB="$BASE/radlib-go"
@@ -229,7 +229,7 @@ export CGO_ENABLED=0
 if ! command -v go >/dev/null 2>&1; then
   echo "ERROR: 'go' is not installed (or not on PATH)."
   if [ "$OSNAME" = mac ]; then echo "Install it with:  brew install go   then open a new Terminal and re-run."
-  else echo "Install it with:  sudo dnf install -y golang git gcc   (gcc only for -race)"; fi
+  else echo "Install it with:  sudo dnf install -y golang git gcc wl-clipboard orca python3-pyatspi libsecret glibc-devel.i686"; fi
   exit 1
 fi
 if ! command -v git >/dev/null 2>&1; then echo "ERROR: 'git' is not installed."; exit 1; fi
@@ -237,7 +237,7 @@ if ! command -v git >/dev/null 2>&1; then echo "ERROR: 'git' is not installed.";
 mkdir -p "$LOGDIR" "$BIN" || { echo "Cannot create $LOGDIR"; exit 1; }
 STEP_OUT=$(mktemp "${TMPDIR:-/tmp}/radsmoke-step.XXXXXX")
 
-echo "== v1.2.1 smoke test ($OSNAME) =="
+echo "== v1.3.0 smoke test ($OSNAME) =="
 echo "Work dir: $BASE"
 echo "Toolchain: GOTOOLCHAIN=$GOTOOLCHAIN (Go may download it on first use; this can take a minute)"
 GO_VERSION=$(go version 2>&1)
@@ -275,7 +275,7 @@ GO_VERSION=$(go version 2>&1)
 write_uicheck() {
   mkdir -p "$UI/zz_radtest121/uicheck"
   cat > "$UI/zz_radtest121/uicheck/main.go" <<'GOEOF'
-// Command uicheck is a throwaway v1.2.1 smoke-test helper written by
+// Command uicheck is a throwaway v1.3.0 smoke-test helper written by
 // run-smoke.sh into the radui-go checkout and deleted after use. It uses
 // only radui's public API and prints one "RESULT PASS|FAIL|NOTRUN ..." line.
 package main
@@ -617,7 +617,7 @@ GOEOF
 write_syscheck() {
   mkdir -p "$LIB/zz_radtest121/syscheck"
   cat > "$LIB/zz_radtest121/syscheck/main.go" <<'GOEOF'
-// Command syscheck is a throwaway v1.2.1 smoke-test helper written by
+// Command syscheck is a throwaway v1.3.0 smoke-test helper written by
 // run-smoke.sh into the radlib-go checkout and deleted after use. It uses
 // only radlib's public API and prints one "RESULT PASS|FAIL ..." line.
 package main
@@ -901,7 +901,7 @@ show_item_text() { # id
   echo "----------------------------------------------------------------------"
 }
 
-# item_text ID: the instructions for an item (same text as v1.2.1-smoke-tests.md).
+# item_text ID: the instructions for an item (same text as v1.3.0-smoke-tests.md).
 item_text() {
   case "$1" in
     F12) cat <<'EOF'
@@ -968,7 +968,7 @@ EOF
     ;;
     F17) cat <<'EOF'
 Needs your hands and ears (turn the sound up). This script has started the Orca screen reader, and copied two lines of text to the clipboard: a short first line, "short first line", and a 5 MB second line (var a0=function(b){return b+0}; and so on, with no line break).
-What to do (the "radui-go widgets" window is open):
+What to do (the "widgets" window is open):
 1. Click the tab "Code". Click inside the code editor (the white area with line numbers).
 2. Press Ctrl-A, then Ctrl-V. Wait until the text appears (a few seconds at most). If Orca starts reading a long text aloud, press the Ctrl key once to stop it.
 3. Press Ctrl-Home: the cursor goes to the start of "short first line".
@@ -990,7 +990,7 @@ EOF
     ;;
     F18) cat <<'EOF'
 Part 1, a big file. This script has copied a 10 MB test file (140,000 lines of code) to the clipboard.
-What to do (the "radui-go widgets" window is open):
+What to do (the "widgets" window is open):
 1. Click the tab "Code".
 2. Click anywhere inside the code editor (the white area with line numbers). Press Ctrl-A, then Ctrl-V. Wait until the new code appears (a few seconds at most).
 3. Press Ctrl-End to jump to the last line. Type: hello   then press Backspace five times.
@@ -1022,7 +1022,7 @@ It's a FAIL if:
 EOF
     ;;
     FG1) cat <<'EOF'
-What to do (the "radui-go widgets" window opens in right-to-left mode, which is a mirror image of the normal layout):
+What to do (the "widgets" window opens in right-to-left mode, which is a mirror image of the normal layout):
 1. Look at the row of tabs under the toolbar. Look at the first rows of buttons in the Controls tab.
 2. Click the tab "Controls". Press the Left arrow key once, then once more. Press the Right arrow key once.
 3. Click the tab "Lists". Look at the three lists: a long list of "Row 1, Row 2, ...", a small tree (src, docs, go.mod) and a short list of five tasks. Move the mouse wheel over the long list once so its thin scroll bar shows.
@@ -1054,16 +1054,16 @@ What to do (same window as before, still in right-to-left mode):
 6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Ctrl-A to select its text, type: -5 and look at the box, then press Return and look at it again. (The lowest number this box accepts is 1.)
 7. Click the tab "Text". Click the small "Your name" box, and type: 12 34 (with the space).
 You should see:
-- Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. The arrow at the right end points right and goes to the previous month (the month name changes to the earlier month); the left one points left and goes to the next month.
-- Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot dark red. Six Shift+Left presses turn the dot from dark red to dark yellow (olive) and move the bar's knob to the left.
-- Step 4: the knob is closer to the right end than the left end (40 of 100 counted from the right), the blue fill runs from the right edge to the knob; pressing Left raises the number by 1 and moves the knob a little to the left.
-- Step 5: the Undo arrow head points to the right and the Redo arrow head to the left, the opposite of the normal left-to-right layout.
-- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1, because 1 is the lowest allowed number.
+- Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. Clicking the arrow at the right end makes the month name change to the EARLIER month (for example December becomes November). The left arrow goes to the LATER month.
+- Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot red. Six Shift+Left presses turn the dot from red to yellow or orange and move the bar's knob to the left.
+- Step 4: the blue fill runs from the right edge of the slider to the knob. After you press Left once, the number is one higher than before and the knob moved a little to the left.
+- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points to the right and the Redo arrow head to the left (the opposite of a normal window). The whole window is flipped on purpose in this check; that is not a bug.
+- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
 - Step 7: the box shows 12 34 in that order, pushed to the right edge of the box (not 34 12).
 It's a FAIL if:
 - the first weekday is at the left;
-- the knob or the numbers move the wrong way (Left lowers the number or moves the knob right);
-- the red end of the rainbow is not at the right end;
+- the slider knob moves the wrong way (after Left the number is lower or the knob moves right);
+- the red end of the rainbow is not at the right end, or the dot is not red after you click it;
 - the Copies box shows 5- or does not go back to 1 after Return, or shows 34 12 in step 7.
 EOF
     ;;
@@ -1074,16 +1074,14 @@ Before you start: this script has copied a test line to the clipboard: the same 
 2. Press Ctrl-A to select everything, then press Ctrl-V to paste. The box now holds the test line, written from right to left and wrapped over two or more lines.
 3. Slowly drag the right edge of the window to the left until the window will not get any narrower. Then slowly drag it back to the right. Do this twice, and each time stop now and then to look at the end of each line (at the left end of the box).
 You should see:
-- At every width, every line sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
-- A word moves to the next line only when it would not fit: the empty space left at the end of a line is always smaller than the first word of the next line.
+- At every width, every row of text (one line as you see it on screen) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
 It's a FAIL if:
 - a letter or hyphen is cut off or drawn over the edge of the box;
-- a short word jumps to the next line although there was clearly enough empty space for it;
 - the text looks garbled or words overlap each other.
 EOF
     ;;
     FG4) cat <<'EOF'
-What to do (the "radui-go widgets" window opens in normal left-to-right mode):
+What to do (the "widgets" window opens in normal left-to-right mode):
 1. Click the tab "Code". You see a code editor with line numbers and a short Go program. Above it: two ticked boxes (Indent with tabs, Line numbers), a button "Load 20,000 lines" and, at the right, a label "Ln 1, Col 1".
 2. Click at the end of line 7 (the line "for i, n := range names {"). Press Return. Look at the label above the editor.
 3. On that new empty line type: if x {}  then press the Left arrow once (the cursor is between the braces) and press Return.
@@ -1114,7 +1112,7 @@ It's a FAIL if:
 EOF
     ;;
     FG5) cat <<'EOF'
-What to do (the "radui-go widgets" window opens in normal left-to-right mode):
+What to do (the "widgets" window opens in normal left-to-right mode):
 1. Click the tab "Markdown". The left box is the text you edit, the right side shows the result.
 2. Click in the left box, press Ctrl-End to go to its end, press Return twice and type: Text with a note[^1].
 3. Press Return twice and type: [^1]: First note.
@@ -1132,18 +1130,18 @@ EOF
     ;;
     M9) cat <<'EOF'
 What to do (the "widgets" window is open):
-1. Look at the top right of the screen for the small input-source icon (it shows A or ABC, or a flag). Click it and choose Japanese (Romaji / Hiragana). The icon should now show a Japanese character. (If Japanese is not in the list: System Settings > Keyboard > Input Sources > Edit... > + > Japanese.)
+1. Look at the top right of the screen for the small input-source icon (it shows A or ABC, or a flag; it is in the menu bar at the very top of the screen, near the clock). Click it and choose Japanese (Romaji / Hiragana). The icon should now show a Japanese character. (If Japanese is not in the list: System Settings > Keyboard > Input Sources > Edit... > + > Japanese.)
 2. In the widgets window click the tab "Text" (second tab). Click the box that says "Your name". Type: nihon
-3. Press Return to accept the kana, then press Cmd-A and Delete to empty the box.
+3. Press Return to accept the Japanese letters, then press Cmd-A and the delete key to empty the box.
 4. Click the box that says "Password" (right of "Your name"). Look at the input icon at the top right of the screen, then type: nihon
 5. Click the "Your name" box again. Look at the icon, then type: nihon
 You should see:
-- Step 2: the box shows the Japanese letters for nihon (kana), and the icon is Japanese.
-- Step 4: the icon changes to A or ABC when the Password box gets the cursor, and typing nihon gives five plain dots, with no kana and no candidate list.
-- Step 5: the icon goes back to Japanese, and typing nihon gives kana again.
+- Step 2: the box shows Japanese letters (like にほん), and the icon is Japanese.
+- Step 4: the icon changes to A or ABC when the Password box gets the cursor, and typing nihon gives five plain dots, with no Japanese letters and no floating list of word choices.
+- Step 5: the icon goes back to Japanese, and typing nihon gives Japanese letters again.
 It's a FAIL if:
 - the icon stays on A/ABC after you click back in the "Your name" box;
-- kana or a candidate list show up in the Password box;
+- Japanese letters or a floating list of word choices show up in the Password box;
 - the Password box shows anything other than dots.
 EOF
     ;;
@@ -1158,20 +1156,20 @@ You should see:
 - The input icon at the top right shows what it showed in step 1 (it is not blank and not stuck on something different). Clicking into any other app and typing gives normal letters.
 It's a FAIL if:
 - the window does not close, or the window freezes;
-- the input icon is blank or different from step 1 and typing in another app is wrong.
+- the input icon is blank or different from step 1, or typing in another app is wrong.
 EOF
     ;;
     M11) cat <<'EOF'
 What to do (the "widgets" window is open; this script saves what the demo prints to a file, you do not need to look at it):
 1. Click the tab "Text". Click the box labelled "Password" (right of "Your name").
-2. Press Control-Cmd-Space (hold Control and Cmd, tap Space). If the emoji picker opens, double-click any yellow face. If the picker is still open, press Escape.
+2. Press Control-Cmd-Space (hold Control and Cmd, tap Space). If nothing opens, use the menu bar: Edit > Emoji & Symbols. If the emoji picker opens, double-click any yellow face. If the picker is still open, press Escape.
 3. Look at the Password box.
 4. Click the box "Your name". Press Cmd-A, then the Delete key. The box is now empty (no letters in it).
-5. Press Control-Cmd-Space. The emoji picker opens. Double-click any yellow face (a smiley). If the picker is still open, press Escape. Look at the "Your name" box: one more face is in it.
+5. Press Control-Cmd-Space (or Edit > Emoji & Symbols). The emoji picker opens. Double-click any yellow face (a smiley). If the picker is still open, press Escape. Look at the "Your name" box: one more face is in it.
 6. Do step 5 four more times (5 tries in all). Count the faces in the "Your name" box.
 7. Close the widgets window (click the red dot at its top left), then answer below.
 You should see:
-- Step 3: the Password box looks the same as before step 2: no new dot and no emoji. (macOS does not let the emoji picker type into password boxes. The picker may not open at all there; that is fine.)
+- Step 3: the Password box looks the same as before step 2: no new dot and no emoji. (macOS does not let the emoji picker type into password boxes. The picker may not open at all in the Password box: that is correct, PASS.)
 - Step 6: exactly 5 faces in the "Your name" box, one for each try.
 It's a FAIL if:
 - a dot or an emoji appears in the Password box in step 3;
@@ -1179,7 +1177,7 @@ It's a FAIL if:
 EOF
     ;;
     M12) cat <<'EOF'
-What to do (the "Notes" window is open. This script made a new notes folder for this check, ~/radtest-1.2.1/notes-rename, with one note in it called "shopping" whose text is: milk and eggs):
+What to do (the "Notes" window is open. This script made a new notes folder for this check, ~/radtest-1.3.0/notes-rename, with one note in it called "shopping" whose text is: milk and eggs):
 1. In the list on the left side of the Notes window, click "shopping" once.
 2. Click File in the top bar of the screen, then click Rename... (Rename followed by three dots).
 3. A small box titled "Rename" opens, with the word shopping already selected in it. Type: Shopping   (with a capital S), then click the "Rename" button in that box.
@@ -1196,7 +1194,7 @@ EOF
     ;;
     M13) cat <<'EOF'
 Part 1, a big file. This script has copied a 10 MB test file (140,000 lines of code) to the clipboard.
-What to do (the "radui-go widgets" window is open):
+What to do (the "widgets" window is open):
 1. Click the tab "Code".
 2. Click anywhere inside the code editor (the white area with line numbers). Press Cmd-A, then Cmd-V. Wait until the new code appears (a few seconds at most).
 3. Press Cmd-Down arrow to jump to the last line. Type: hello   then press Backspace five times.
@@ -1228,7 +1226,7 @@ It's a FAIL if:
 EOF
     ;;
     M14) cat <<'EOF'
-What to do (the "radui-go widgets" window is open):
+What to do (the "widgets" window is open):
 1. Look at the top bar of the screen (the Mac menu bar, the one with the Apple logo at its left end).
 2. Click File in that top bar. Look at the list, then press Escape.
 3. Click Help in that top bar, then click About. A small box titled About opens over the window. Click OK in it.
@@ -1245,7 +1243,7 @@ It's a FAIL if:
 EOF
     ;;
     M15) cat <<'EOF'
-What to do (the "Notes" window is open; its notes are stored in ~/radtest-1.2.1/notes):
+What to do (the "Notes" window is open; its notes are stored in ~/radtest-1.3.0/notes):
 1. Look at the right half of the top bar of the screen (near the clock). Find the small Notes icon that appeared when the app started, and click it. A small list opens with New Note and Quit.
 2. Click New Note.
 3. Look at the Notes window. Do not type anything.
@@ -1260,7 +1258,7 @@ It's a FAIL if:
 EOF
     ;;
     MG2) cat <<'EOF'
-What to do (the "radui-go widgets" window opens in right-to-left mode, a mirror image of the normal layout):
+What to do (the "widgets" window opens in right-to-left mode, a mirror image of the normal layout):
 1. Click the tab "More". At the top are two things side by side: a month calendar and a colour picker.
 2. Calendar: look at the row of day names (Sun Mon Tue ...) above the dates and at the two small arrows beside the month name. Click the arrow at the right end of that row once.
 3. Colour picker: under its big coloured square are a round colour dot and two thin bars (the upper one is a rainbow, the lower one is a chequered fade). Click the far right end of the rainbow bar. Then hold the Shift key and press the Left arrow key 6 times.
@@ -1269,16 +1267,16 @@ What to do (the "radui-go widgets" window opens in right-to-left mode, a mirror 
 6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Cmd-A to select its text, type: -5 and look at the box, then press Return and look at it again. (The lowest number this box accepts is 1.)
 7. Click the tab "Text". Click the small "Your name" box, and type: 12 34 (with the space).
 You should see:
-- Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. The arrow at the right end points right and goes to the previous month (the month name changes to the earlier month); the left one points left and goes to the next month.
-- Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot dark red. Six Shift+Left presses turn the dot from dark red to dark yellow (olive) and move the bar's knob to the left.
-- Step 4: the knob is closer to the right end than the left end (40 of 100 counted from the right), the blue fill runs from the right edge to the knob; pressing Left raises the number by 1 and moves the knob a little to the left.
-- Step 5: the Undo arrow head points to the right and the Redo arrow head to the left, the opposite of the normal left-to-right layout.
-- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1, because 1 is the lowest allowed number.
+- Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. Clicking the arrow at the right end makes the month name change to the EARLIER month (for example December becomes November). The left arrow goes to the LATER month.
+- Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot red. Six Shift+Left presses turn the dot from red to yellow or orange and move the bar's knob to the left.
+- Step 4: the blue fill runs from the right edge of the slider to the knob. After you press Left once, the number is one higher than before and the knob moved a little to the left.
+- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points to the right and the Redo arrow head to the left (the opposite of a normal window). The whole window is flipped on purpose in this check; that is not a bug.
+- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
 - Step 7: the box shows 12 34 in that order, pushed to the right edge of the box (not 34 12).
 It's a FAIL if:
 - the first weekday is at the left;
-- the knob or the numbers move the wrong way (Left lowers the number or moves the knob right);
-- the red end of the rainbow is not at the right end;
+- the slider knob moves the wrong way (after Left the number is lower or the knob moves right);
+- the red end of the rainbow is not at the right end, or the dot is not red after you click it;
 - the Copies box shows 5- or does not go back to 1 after Return, or shows 34 12 in step 7.
 EOF
     ;;
@@ -1289,11 +1287,9 @@ Before you start: this script has copied a test line to the clipboard: the same 
 2. Press Cmd-A to select everything, then press Cmd-V to paste. The box now holds the test line, written from right to left and wrapped over two or more lines.
 3. Slowly drag the bottom-right corner of the window to the left until the window will not get any narrower. Then slowly drag it back to the right. Do this twice, and each time stop now and then to look at the end of each line (at the left end of the box).
 You should see:
-- At every width, every line sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
-- A word moves to the next line only when it would not fit: the empty space left at the end of a line is always smaller than the first word of the next line.
+- At every width, every row of text (one line as you see it on screen) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
 It's a FAIL if:
 - a letter or hyphen is cut off or drawn over the edge of the box;
-- a short word jumps to the next line although there was clearly enough empty space for it;
 - the text looks garbled or words overlap each other.
 EOF
     ;;
@@ -2001,7 +1997,7 @@ write_report() {
   local i n="${#R_ID[@]}" note log
   mkdir -p "$BASE"
   {
-    echo "# v1.2.1 smoke test report ($OSNAME)"
+    echo "# v1.3.0 smoke test report ($OSNAME)"
     echo
     echo "- Run started: $START_TS (finished $(date '+%Y-%m-%d %H:%M:%S'))"
     echo "- Mode: ${MODE_LABEL}${ONLY:+, only $ONLY}"

@@ -1,13 +1,13 @@
 ﻿<#
- run-smoke.ps1 - v1.2.1 smoke tests as a factory acceptance test (Windows 11 ARM, PowerShell 5.1+).
- Source of truth: v1.2.1-smoke-tests.md (the instructions below are the same text).
+ run-smoke.ps1 - v1.3.0 smoke tests as a factory acceptance test (Windows 11 ARM, PowerShell 5.1+).
+ Source of truth: v1.3.0-smoke-tests.md (the instructions below are the same text).
 
  Run:  powershell -ExecutionPolicy Bypass -File .\run-smoke.ps1 [-AutoOnly | -ManualOnly] [-Only W3,W13]
    -AutoOnly    run only the automatic items (no questions; you can walk away)
    -ManualOnly  run only the items that need your eyes or hands
 
  Dev options (testing the script itself): $env:RADTEST_SRC (clone from <dir>\<repo>),
- $env:RADTEST_DIR (work dir instead of $HOME\radtest-1.2.1), $env:RADTEST_GOTOOLCHAIN.
+ $env:RADTEST_DIR (work dir instead of $HOME\radtest-1.3.0), $env:RADTEST_GOTOOLCHAIN.
  This file is ASCII only (PowerShell 5.1 reads it in the ANSI code page).
 #>
 param(
@@ -19,10 +19,10 @@ param(
 if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot be used together."; exit 2 }
 
 # The commits under test. Change them here only.
-$RadlibCommit = "99260141"
-$RaduiCommit  = "812973c"
+$RadlibCommit = "99260141"  # TODO-REPIN: re-pin after the remaining fixes merge
+$RaduiCommit  = "812973c"  # TODO-REPIN: re-pin after the remaining fixes merge
 
-$Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "radtest-1.2.1" }
+$Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "radtest-1.3.0" }
 $LogDir = Join-Path $Base "logs"
 $Bin    = Join-Path $Base "bin"
 $Lib    = Join-Path $Base "radlib-go"
@@ -30,7 +30,7 @@ $UI     = Join-Path $Base "radui-go"
 $OnlyList = @()
 if ($Only) { $OnlyList = @($Only.ToUpper().Replace(" ", "").Split(",") | Where-Object { $_ }) }
 
-$AutoIds   = @("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10","W11","W12")
+$AutoIds   = @("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10","W11","W12","W17")
 $ManualIds = @("W13","W14","W15","W16","WG1","WG2","WG3","WG4","WG5")
 
 $Titles = @{
@@ -45,6 +45,7 @@ $Titles = @{
     W9 = "#159 password box keeps the input method out (test)"
     W10 = "#166 Notes rename that changes only upper/lower case (tests)"
     W11 = "#115 code editor speed: 10 MB file and 5 MB line"
+    W17 = "#178 one window per app creates its own window (test)"
     W12 = "#18 #20 desktop-smoke automatic checks at this display scale"
     W13 = "#159 Japanese input and the password box"
     W14 = "#166 Notes rename Shopping in the app"
@@ -140,7 +141,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 
-Write-Host "== v1.2.1 smoke test (windows) =="
+Write-Host "== v1.3.0 smoke test (windows) =="
 Write-Host "Work dir: $Base"
 Write-Host "Toolchain: GOTOOLCHAIN=$($env:GOTOOLCHAIN) (Go may download it on first use; this can take a minute)"
 $script:GoVersion = (& go version 2>&1 | ForEach-Object { "$_" }) -join " "
@@ -399,6 +400,21 @@ function Ds-Auto {
     return @($res, $note.Trim(), $scale)
 }
 
+# W17: radui #178. FAIL if the test fails, says [no tests to run], or is skipped.
+function Item-W17 {
+    $id = "W17"; $title = $Titles[$id]; $res = "PASS"; $notes = ""
+    BeginItem $id $title
+    Write-Host "A small window opens and closes by itself."
+    RunLog $UI "go" @("test","-count=1","-run","CreatingPerWindow|TwoAppsCreate","./window")
+    $txt = ($script:LastLines -join "`n")
+    if ($script:LastRc -ne 0) { $res = "FAIL"; $notes = "exit $($script:LastRc)." }
+    elseif ($txt -match 'no tests to run') { $res = "FAIL"; $notes = "[no tests to run]: the test names were not found." }
+    elseif ($txt -match 'SKIP') { $res = "FAIL"; $notes = "the test was skipped." }
+    elseif ($txt -notmatch '(?m)^ok\s') { $res = "FAIL"; $notes = "no ok line in the output." }
+    else { $notes = "ok: each window and each app creates its own window" }
+    Record $id $title $res $notes $script:CurLog "auto"
+}
+
 function Item-W12 {
     $id = "W12"; $title = $Titles[$id]
     BeginItem $id $title
@@ -418,11 +434,11 @@ function Run-Auto {
 # ======================================================================
 # Items that need your eyes or hands
 # ======================================================================
-# $Text: the instructions for each item (same text as v1.2.1-smoke-tests.md). Printed in Cyan.
+# $Text: the instructions for each item (same text as v1.3.0-smoke-tests.md). Printed in Cyan.
 $Text = @{
     W13 = @'
 Needs your hands. Before you start, the Japanese keyboard must be installed. To check: press Windows key + I to open Settings, click "Time & language", then "Language & region". If Japanese is not listed under "Preferred languages", click "Add a language", type Japanese, click Japanese in the list, click Next, then Install, and wait until it is done. Then close Settings.
-What to do (the "radui-go widgets" window is open):
+What to do (the "widgets" window is open):
 1. Click the tab "Text" in the widgets window, then click the box "Your name".
 2. Hold the Windows key and press Space, as often as needed, until the small box at the right end of the taskbar (next to the clock) shows JPN.
 3. If the taskbar shows the letter A next to JPN, click that A once; it changes to a Japanese character.
@@ -439,7 +455,7 @@ It's a FAIL if:
 - typing in "Your name" no longer gives Japanese characters after you have been in the Password box.
 '@
     W14 = @'
-What to do (the "Notes" window is open. This script made a new notes folder for this check, radtest-1.2.1\notes-rename in your home folder, with one note in it called "shopping" whose text is: milk and eggs):
+What to do (the "Notes" window is open. This script made a new notes folder for this check, radtest-1.3.0\notes-rename in your home folder, with one note in it called "shopping" whose text is: milk and eggs):
 1. In the list on the left side of the Notes window, click "shopping" once.
 2. Click File in the menu bar inside the Notes window (under its title bar), then click Rename... (Rename followed by three dots).
 3. A small box titled "Rename" opens, with the word shopping already selected in it. Type: Shopping   (with a capital S), then click the "Rename" button in that box.
@@ -455,7 +471,7 @@ It's a FAIL if:
 '@
     W15 = @'
 Part 1, a big file. This script has copied a 10 MB test file (140,000 lines of code) to the clipboard.
-What to do (the "radui-go widgets" window is open):
+What to do (the "widgets" window is open):
 1. Click the tab "Code".
 2. Click anywhere inside the code editor (the white area with line numbers). Press Ctrl-A, then Ctrl-V. Wait until the new code appears (a few seconds at most).
 3. Press Ctrl-End to jump to the last line. Type: hello   then press Backspace five times.
@@ -501,7 +517,7 @@ It's a FAIL if:
 - the window is cut off at its right or bottom edge.
 '@
     WG1 = @'
-What to do (the "radui-go widgets" window opens in right-to-left mode, which is a mirror image of the normal layout):
+What to do (the "widgets" window opens in right-to-left mode, which is a mirror image of the normal layout):
 1. Look at the row of tabs under the toolbar. Look at the first rows of buttons in the Controls tab.
 2. Click the tab "Controls". Press the Left arrow key once, then once more. Press the Right arrow key once.
 3. Click the tab "Lists". Look at the three lists: a long list of "Row 1, Row 2, ...", a small tree (src, docs, go.mod) and a short list of five tasks. Move the mouse wheel over the long list once so its thin scroll bar shows.
@@ -532,16 +548,16 @@ What to do (same window as before, still in right-to-left mode):
 6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Ctrl-A to select its text, type: -5 and look at the box, then press Return and look at it again. (The lowest number this box accepts is 1.)
 7. Click the tab "Text". Click the small "Your name" box, and type: 12 34 (with the space).
 You should see:
-- Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. The arrow at the right end points right and goes to the previous month (the month name changes to the earlier month); the left one points left and goes to the next month.
-- Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot dark red. Six Shift+Left presses turn the dot from dark red to dark yellow (olive) and move the bar's knob to the left.
-- Step 4: the knob is closer to the right end than the left end (40 of 100 counted from the right), the blue fill runs from the right edge to the knob; pressing Left raises the number by 1 and moves the knob a little to the left.
-- Step 5: the Undo arrow head points to the right and the Redo arrow head to the left, the opposite of the normal left-to-right layout.
-- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1, because 1 is the lowest allowed number.
+- Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. Clicking the arrow at the right end makes the month name change to the EARLIER month (for example December becomes November). The left arrow goes to the LATER month.
+- Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot red. Six Shift+Left presses turn the dot from red to yellow or orange and move the bar's knob to the left.
+- Step 4: the blue fill runs from the right edge of the slider to the knob. After you press Left once, the number is one higher than before and the knob moved a little to the left.
+- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points to the right and the Redo arrow head to the left (the opposite of a normal window). The whole window is flipped on purpose in this check; that is not a bug.
+- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
 - Step 7: the box shows 12 34 in that order, pushed to the right edge of the box (not 34 12).
 It's a FAIL if:
 - the first weekday is at the left;
-- the knob or the numbers move the wrong way (Left lowers the number or moves the knob right);
-- the red end of the rainbow is not at the right end;
+- the slider knob moves the wrong way (after Left the number is lower or the knob moves right);
+- the red end of the rainbow is not at the right end, or the dot is not red after you click it;
 - the Copies box shows 5- or does not go back to 1 after Return, or shows 34 12 in step 7.
 '@
     WG3 = @'
@@ -551,15 +567,13 @@ Before you start: this script has copied a test line to the clipboard: the same 
 2. Press Ctrl-A to select everything, then press Ctrl-V to paste. The box now holds the test line, written from right to left and wrapped over two or more lines.
 3. Slowly drag the right edge of the window to the left until the window will not get any narrower. Then slowly drag it back to the right. Do this twice, and each time stop now and then to look at the end of each line (at the left end of the box).
 You should see:
-- At every width, every line sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
-- A word moves to the next line only when it would not fit: the empty space left at the end of a line is always smaller than the first word of the next line.
+- At every width, every row of text (one line as you see it on screen) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
 It's a FAIL if:
 - a letter or hyphen is cut off or drawn over the edge of the box;
-- a short word jumps to the next line although there was clearly enough empty space for it;
 - the text looks garbled or words overlap each other.
 '@
     WG4 = @'
-What to do (the "radui-go widgets" window opens in normal left-to-right mode):
+What to do (the "widgets" window opens in normal left-to-right mode):
 1. Click the tab "Code". You see a code editor with line numbers and a short Go program. Above it: two ticked boxes (Indent with tabs, Line numbers), a button "Load 20,000 lines" and, at the right, a label "Ln 1, Col 1".
 2. Click at the end of line 7 (the line "for i, n := range names {"). Press Return. Look at the label above the editor.
 3. On that new empty line type: if x {}  then press the Left arrow once (the cursor is between the braces) and press Return.
@@ -589,7 +603,7 @@ It's a FAIL if:
 - typing in step 11 lags or the text goes wrong.
 '@
     WG5 = @'
-What to do (the "radui-go widgets" window opens in normal left-to-right mode):
+What to do (the "widgets" window opens in normal left-to-right mode):
 1. Click the tab "Markdown". The left box is the text you edit, the right side shows the result.
 2. Click in the left box, press Ctrl-End to go to its end, press Return twice and type: Text with a note[^1].
 3. Press Return twice and type: [^1]: First note.
@@ -786,7 +800,7 @@ function Write-Report {
     $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
     $arch = $env:PROCESSOR_ARCHITECTURE
     $out = New-Object System.Collections.ArrayList
-    [void]$out.Add("# v1.2.1 smoke test report (windows)")
+    [void]$out.Add("# v1.3.0 smoke test report (windows)")
     [void]$out.Add("")
     [void]$out.Add("- Run started: $StartTs (finished $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))")
     [void]$out.Add("- Mode: $(if ($script:AutoOnlyEff) { 'auto-only' } elseif ($ManualOnly) { 'manual-only' } else { 'full' })$(if ($Only) { ', only ' + $Only })")

@@ -1,15 +1,22 @@
 package ssh
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // A hashed known_hosts entry must match a host name written in any case,
@@ -61,5 +68,44 @@ func TestHashedKnownHostsCase(t *testing.T) {
 		if n := len(hk.Keys(tc.host, tc.port)); n != 1 {
 			t.Errorf("Keys(%s, %d) = %d keys, want 1", tc.host, tc.port, n)
 		}
+	}
+}
+
+// A Write whose length is a multiple of 2^32 must not truncate the chunk
+// size to 0 and loop sending empty CHANNEL_DATA (#235). The window is 16
+// bytes, so a correct Write sends those 16 bytes (the only memory behind the
+// slice) and then waits for the window until ctx is cancelled.
+func TestWriteLengthMultipleOf4GiB(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("64-bit only")
+	}
+	if testutil.RaceEnabled {
+		t.Skip("checkptr (on with -race) refuses the oversized unsafe.Slice")
+	}
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		var b [4096]byte
+		for reads := 0; ; reads++ {
+			if _, err := c2.Read(b[:]); err != nil {
+				return
+			}
+			cancel()
+			if reads > 100 { // the bug: an endless stream of empty packets
+				c1.Close()
+			}
+		}
+	}()
+	cl := &Client{t: &transport{conn: c1, wc: plainCipher{}}, chans: map[uint32]*Channel{}}
+	ch := &Channel{c: cl, rwin: 16, rmax: 1 << 15, opened: true}
+	ch.cond = sync.NewCond(&ch.mu)
+	small := make([]byte, 16)
+	size := uint64(1) << 32
+	huge := unsafe.Slice(&small[0], size) // only huge[:16] is ever read
+	n, err := ch.WriteContext(ctx, huge)
+	if n != 16 || !errors.Is(err, context.Canceled) {
+		t.Errorf("WriteContext = %d, %v; want 16, context.Canceled", n, err)
 	}
 }

@@ -165,7 +165,7 @@ type Keymap struct {
 func Parse(text string) (*Keymap, error)
 ```
 
-Parse compiles a keymap in xkb text v1 format, the form compositors send (see wl\_keyboard.keymap and ReadKeymap in package wayland). It accepts what compositors produce and skips statements it does not understand. It returns an error only when the text defines no keycodes or no symbols.
+Parse compiles a keymap in xkb text v1 format, the form compositors send (see wl\_keyboard.keymap and ReadKeymap in package wayland). It accepts what compositors produce and skips statements it does not understand, and assignments to a group past the fourth, XKB's limit. It returns an error only when the text defines no keycodes or no symbols.
 
 <a name="Keymap.Lookup"></a>
 ### func (\*Keymap) Lookup

@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"math/rand"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/internal/testutil"
@@ -69,5 +70,43 @@ func TestCIDRangeManyWithWide(t *testing.T) {
 	}
 	if _, ok := c.lookupCID(7, 2); ok {
 		t.Error("two-byte code found in four-byte ranges")
+	}
+}
+
+// Random nested, overlapping and equal-start ranges agree with a brute-force
+// scan: among the ranges holding the code, the greatest start wins, and the
+// later range wins a tie.
+func TestCIDRangeRandomMatchesScan(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	for round := 0; round < 200; round++ {
+		c := &cmap{}
+		var orig []cidRange
+		for i := rng.Intn(12) + 1; i > 0; i-- {
+			lo := uint32(rng.Intn(64))
+			hi := lo + uint32(rng.Intn(16))
+			r := cidRange{lo, hi, 2, uint32(1000 * (len(orig) + 1))}
+			orig = append(orig, r)
+		}
+		c.cidR = append(c.cidR, orig...)
+		c.sortCID()
+		for code := uint32(0); code < 96; code++ {
+			want, wantOK := uint32(0), false
+			best := -1
+			for i, r := range orig {
+				if code < r.lo || code > r.hi {
+					continue
+				}
+				if best < 0 || r.lo >= orig[best].lo {
+					best = i
+				}
+			}
+			if best >= 0 {
+				want, wantOK = orig[best].cid+code-orig[best].lo, true
+			}
+			got, ok := c.lookupCID(code, 2)
+			if ok != wantOK || got != want {
+				t.Fatalf("round %d ranges %v: lookupCID(%d) = %d, %v; want %d, %v", round, orig, code, got, ok, want, wantOK)
+			}
+		}
 	}
 }

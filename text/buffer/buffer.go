@@ -40,7 +40,8 @@ type Buffer struct {
 	MergeTyping bool
 
 	cur      Snapshot
-	add      []byte
+	add      []byte // the current block of the add area (see appendText)
+	addBase  int    // the add area offset of add[0]
 	undo     []step
 	redo     []step
 	group    *step
@@ -221,23 +222,45 @@ func (b *Buffer) edit(off, n int, text []byte, kind stepKind) {
 	b.applied([]Change{c})
 }
 
-// appendText adds text to the add slice and returns l followed by it,
-// extending l's last piece when it ends where the add slice ends.
+// addBlock is the size of each block of the add area, where inserted
+// text is kept. A new block is started when the current one is full,
+// rather than growing it by copying: pieces hold slices of their block,
+// so a block lives as long as some version of the text (the current one
+// or an undo step) uses it, and no longer.
+var addBlock = 64 << 10
+
+// appendText adds text to the add area and returns l followed by it,
+// extending l's last piece when it ends where the add area ends. Text
+// longer than a quarter block (a pasted or loaded file, SetText) gets
+// an allocation of its own instead, freed with the last version that
+// holds it.
 func (b *Buffer) appendText(l *node, text []byte) *node {
-	start := len(b.add)
+	if len(text) > addBlock/4 {
+		own := make([]byte, len(text))
+		copy(own, text)
+		return join2(l, build(chunk(own, -1)))
+	}
+	if len(b.add)+len(text) > cap(b.add) {
+		// addOff counts from the start of the first block, so a piece
+		// of an old block never looks like it ends where this one does.
+		b.addBase += len(b.add)
+		b.add = make([]byte, 0, addBlock)
+	}
+	at := len(b.add)
+	start := b.addBase + at
 	b.add = append(b.add, text...)
 	if l != nil {
 		l2, last := splitLast(l)
-		if last.addOff >= 0 && last.addOff+len(last.data) == start && len(last.data)+len(text) <= maxPiece {
+		if last.addOff >= b.addBase && last.addOff+len(last.data) == start && len(last.data)+len(text) <= maxPiece {
 			ext := piece{
-				data:   b.add[last.addOff : start+len(text)],
+				data:   b.add[last.addOff-b.addBase : at+len(text)],
 				addOff: last.addOff,
 				nl:     last.nl + bytes.Count(text, nl),
 			}
 			return join(l2, ext, nil)
 		}
 	}
-	return join2(l, build(chunk(b.add[start:], start)))
+	return join2(l, build(chunk(b.add[at:], start)))
 }
 
 func (b *Buffer) record(before *node, c Change, kind stepKind) {

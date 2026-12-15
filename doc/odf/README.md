@@ -79,6 +79,8 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
 
 ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, and the document properties. Tracked deletions, comments, headers and footers are left out.
 
+An image file that several draw:image elements refer to is read once and shared between them (do not modify the data).
+
 <a name="ReadTextFile"></a>
 ## func ReadTextFile
 

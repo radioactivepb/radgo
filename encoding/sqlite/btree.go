@@ -100,6 +100,14 @@ func (db *DB) localSize(p *bpage, total uint64) int {
 }
 
 func (db *DB) readCell(p *bpage, i int, withPayload bool) (cell, error) {
+	return db.readCellSeen(p, i, withPayload, nil)
+}
+
+// readCellSeen is readCell that records the overflow pages it reads in
+// seen (a scan's set of visited pages, so that a page shared by two
+// cells is an error rather than read again; #249), or in a set of its
+// own when seen is nil.
+func (db *DB) readCellSeen(p *bpage, i int, withPayload bool, seen map[uint32]struct{}) (cell, error) {
 	o, err := db.cellOff(p, i)
 	if err != nil {
 		return cell{}, err
@@ -152,14 +160,16 @@ func (db *DB) readCell(p *bpage, i int, withPayload bool) (cell, error) {
 	buf = append(buf, d[o:o+local]...)
 	next := binary.BigEndian.Uint32(d[o+local:])
 	hops := 0
-	seen := map[uint32]struct{}{}
+	if seen == nil {
+		seen = map[uint32]struct{}{}
+	}
 	for uint64(len(buf)) < size {
 		if next == 0 {
 			return c, corrupt("overflow chain ends early")
 		}
 		hops++
 		if _, dup := seen[next]; dup || hops > db.info.PageCount {
-			return c, corrupt("overflow chain loops")
+			return c, corrupt("overflow chain loops or is shared")
 		}
 		seen[next] = struct{}{}
 		op, err := db.rawPage(next)
@@ -202,9 +212,12 @@ func (w *walker) walk(n uint32, depth int, wantTable bool, fn func(c cell) error
 	if p.isIndex() == wantTable {
 		return corrupt("page %d has the wrong B-tree type", n)
 	}
+	if err := w.db.checkCells(p, n); err != nil {
+		return err
+	}
 	for i := 0; i < p.ncell; i++ {
 		if p.interior() {
-			c, err := w.db.readCell(p, i, !wantTable)
+			c, err := w.db.readCellSeen(p, i, !wantTable, w.visited)
 			if err != nil {
 				return err
 			}
@@ -218,7 +231,7 @@ func (w *walker) walk(n uint32, depth int, wantTable bool, fn func(c cell) error
 			}
 			continue
 		}
-		c, err := w.db.readCell(p, i, true)
+		c, err := w.db.readCellSeen(p, i, true, w.visited)
 		if err != nil {
 			return err
 		}
@@ -228,6 +241,50 @@ func (w *walker) walk(n uint32, depth int, wantTable bool, fn func(c cell) error
 	}
 	if p.interior() {
 		return w.walk(p.right, depth+1, wantTable, fn)
+	}
+	return nil
+}
+
+// checkCells reports an error when two cells of page n overlap, as they
+// never do in a valid file: cell pointers that all point at one large
+// cell made a scan decode it once per pointer (#249).
+func (db *DB) checkCells(p *bpage, n uint32) error {
+	spans := make([][2]int, p.ncell)
+	d := p.data
+	for i := range spans {
+		o, err := db.cellOff(p, i)
+		if err != nil {
+			return err
+		}
+		e := o
+		if p.interior() {
+			e += 4
+		}
+		if p.typ == typeTableInterior {
+			_, k := varint(d[min(e, len(d)):])
+			e += k
+		} else {
+			size, k := varint(d[min(e, len(d)):])
+			e += k
+			if k > 0 && p.typ == typeTableLeaf {
+				_, k = varint(d[min(e, len(d)):])
+				e += k
+			}
+			if k > 0 {
+				local := db.localSize(p, size)
+				e += local
+				if uint64(local) < size {
+					e += 4
+				}
+			}
+		}
+		spans[i] = [2]int{o, e}
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i][0] < spans[j][0] })
+	for i := 1; i < len(spans); i++ {
+		if spans[i][0] < spans[i-1][1] {
+			return corrupt("page %d: cells overlap", n)
+		}
 	}
 	return nil
 }

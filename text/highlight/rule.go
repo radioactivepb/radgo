@@ -575,14 +575,20 @@ func (g *Grammar) external(scope string, rp repo) *grammarInst {
 
 // Scanners of rules.
 
-func (g *Grammar) collect(id int, out *regList) {
+// collect adds the patterns of rule id to out. seen holds the include rules already expanded into out, so a rule that
+// includes itself (through $self or a cycle of #names) ends.
+func (g *Grammar) collect(id int, out *regList, seen map[int]bool) {
 	r := g.rules[id]
 	switch r.kind {
 	case kindMatch:
 		out.push(r.match)
 	case kindInclude:
+		if seen[id] {
+			return
+		}
+		seen[id] = true
 		for _, p := range r.patterns {
-			g.collect(p, out)
+			g.collect(p, out, seen)
 		}
 	case kindBeginEnd, kindBeginWhile:
 		out.push(r.begin)
@@ -601,8 +607,9 @@ func (g *Grammar) scannerFor(r *rule, endSrc string, hasEnd bool, allowA, allowG
 		case kindMatch:
 			r.list.push(r.match)
 		case kindInclude, kindBeginEnd, kindBeginWhile:
+			seen := map[int]bool{}
 			for _, p := range r.patterns {
-				g.collect(p, r.list)
+				g.collect(p, r.list, seen)
 			}
 		}
 		if r.kind == kindBeginEnd {

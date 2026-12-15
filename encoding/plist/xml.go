@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const xmlHeader = `<?xml version="1.0" encoding="UTF-8"?>
@@ -28,17 +29,43 @@ func encodeXML(v any) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func escape(s string) string {
+// escape escapes s for XML text. A string holding a character XML 1.0
+// cannot carry (a control character other than tab, LF and CR, U+FFFE,
+// U+FFFF) or invalid UTF-8 is an error: xml.EscapeText would silently
+// write U+FFFD in its place (#311).
+func escape(s string) (string, error) {
+	for i, r := range s {
+		if r == utf8.RuneError {
+			if _, n := utf8.DecodeRuneInString(s[i:]); n == 1 {
+				return "", fmt.Errorf("plist: string %q is not valid UTF-8, which XML cannot hold", s)
+			}
+		}
+		if !isXMLChar(r) {
+			return "", fmt.Errorf("plist: string %q holds %U, which XML cannot hold", s, r)
+		}
+	}
 	var b strings.Builder
 	xml.EscapeText(&b, []byte(s))
-	return b.String()
+	return b.String(), nil
+}
+
+// isXMLChar reports whether r matches XML 1.0's Char production.
+func isXMLChar(r rune) bool {
+	return r == 0x09 || r == 0x0A || r == 0x0D ||
+		r >= 0x20 && r <= 0xD7FF ||
+		r >= 0xE000 && r <= 0xFFFD ||
+		r >= 0x10000 && r <= 0x10FFFF
 }
 
 func writeXML(b *bytes.Buffer, v any, depth int) error {
 	indent := strings.Repeat("\t", depth)
 	switch x := v.(type) {
 	case string:
-		fmt.Fprintf(b, "%s<string>%s</string>\n", indent, escape(x))
+		e, err := escape(x)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(b, "%s<string>%s</string>\n", indent, e)
 	case int64:
 		fmt.Fprintf(b, "%s<integer>%d</integer>\n", indent, x)
 	case uint64:
@@ -91,7 +118,11 @@ func writeXML(b *bytes.Buffer, v any, depth int) error {
 		}
 		fmt.Fprintf(b, "%s<dict>\n", indent)
 		for _, k := range sortedKeys(x) {
-			fmt.Fprintf(b, "%s\t<key>%s</key>\n", indent, escape(k))
+			ek, err := escape(k)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(b, "%s\t<key>%s</key>\n", indent, ek)
 			if err := writeXML(b, x[k], depth+1); err != nil {
 				return err
 			}

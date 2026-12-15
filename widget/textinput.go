@@ -89,7 +89,8 @@ func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
 
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, keeping the caret and selection where they were. Newlines in s
-// become spaces. OnChange is called.
+// become spaces. OnChange is called. Like SetText it works on a
+// read-only field.
 func (f *TextField) Replace(start, end int, s string) {
 	f.ed.replaceKeep(start, end, strings.ReplaceAll(s, "\n", " "))
 	f.reveal()
@@ -399,7 +400,7 @@ func (a *TextArea) SetText(s string) {
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, as a program's edit: the caret and selection stay where they
 // were, shifted by the change when they come after it. OnChange is
-// called.
+// called. Like SetText it works on a read-only area.
 func (a *TextArea) Replace(start, end int, s string) {
 	a.ed.replaceKeep(start, end, s)
 	a.sync(false)

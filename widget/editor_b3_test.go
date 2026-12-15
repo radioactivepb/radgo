@@ -37,3 +37,39 @@ func TestAccessRequestOnChangeOnce(t *testing.T) {
 		t.Fatalf("TextArea: OnChange called %d times, text %q", m, a.Text())
 	}
 }
+
+// #147: Replace is a program's edit, so it applies when read-only; a
+// Replace that changes nothing leaves the caret and undo alone.
+func TestReplaceReadOnly(t *testing.T) {
+	a := NewTextArea()
+	newTestRoot(t, 300, 100, a)
+	a.SetText("hello")
+	a.SetReadOnly(true)
+	a.Replace(0, 5, "world")
+	if a.Text() != "world" {
+		t.Fatalf("got %q", a.Text())
+	}
+	if !a.ed.readOnly {
+		t.Fatal("read-only lost")
+	}
+	f := NewTextField("")
+	newTestRoot(t, 300, 60, f)
+	f.SetText("abc")
+	f.SetReadOnly(true)
+	f.Replace(0, 1, "xy")
+	if f.Text() != "xybc" {
+		t.Fatalf("field got %q", f.Text())
+	}
+}
+
+func TestReplaceNoopKeepsCaretAndUndo(t *testing.T) {
+	a := NewTextArea()
+	newTestRoot(t, 300, 100, a)
+	a.SetText("hello")
+	a.ed.insert("!", kindType)
+	caret, undo, after := a.ed.caret, len(a.ed.undo), a.ed.undo[len(a.ed.undo)-1].after
+	a.Replace(0, 0, "")
+	if a.ed.caret != caret || len(a.ed.undo) != undo || a.ed.undo[undo-1].after != after {
+		t.Fatalf("no-op Replace changed state: caret %d->%d", caret, a.ed.caret)
+	}
+}

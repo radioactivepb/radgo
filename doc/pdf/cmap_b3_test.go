@@ -1,6 +1,10 @@
 package pdf
 
-import "testing"
+import (
+	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
+)
 
 // Nested or overlapping cidranges must not hide a range that contains the
 // code.
@@ -25,5 +29,45 @@ endcidrange`), nil)
 		if ok != tc.ok || ok && tc.code != 0x70 && cid != tc.cid {
 			t.Errorf("lookupCID(%#x) = %d, %v; want %d, %v", tc.code, cid, ok, tc.cid, tc.ok)
 		}
+	}
+}
+
+// A wide range early in the list must not make every lookup scan the
+// others: lookups go through non-overlapping segments and a binary search.
+func TestCIDRangeManyWithWide(t *testing.T) {
+	n := 100000
+	if testutil.RaceEnabled {
+		n = 10000
+	}
+	c := &cmap{}
+	c.cidR = append(c.cidR, cidRange{0, 0xfffffff, 4, 5}) // wide and early
+	for i := 0; i < n; i++ {
+		lo := uint32(2 * i)
+		c.cidR = append(c.cidR, cidRange{lo, lo, 4, 100000 + lo})
+	}
+	c.sortCID()
+	if len(c.cidSeg) > 2*len(c.cidR) {
+		t.Fatalf("%d segments for %d ranges", len(c.cidSeg), len(c.cidR))
+	}
+	for i := 1; i < len(c.cidSeg); i++ {
+		p, g := c.cidSeg[i-1], c.cidSeg[i]
+		if p.n == g.n && p.hi >= g.lo {
+			t.Fatalf("segments %v and %v overlap", p, g)
+		}
+	}
+	for _, code := range []uint32{0, 1, 2, 3, uint32(2*n - 2), uint32(2*n - 1), uint32(2 * n), 0xffff, 0xfffffff} {
+		want := 5 + code // the wide range
+		if code%2 == 0 && int(code) < 2*n {
+			want = 100000 + code // the single-code range inside it wins
+		}
+		if cid, ok := c.lookupCID(code, 4); !ok || cid != want {
+			t.Errorf("lookupCID(%d) = %d, %v; want %d", code, cid, ok, want)
+		}
+	}
+	if _, ok := c.lookupCID(0x10000000, 4); ok {
+		t.Error("code above all ranges found")
+	}
+	if _, ok := c.lookupCID(7, 2); ok {
+		t.Error("two-byte code found in four-byte ranges")
 	}
 }

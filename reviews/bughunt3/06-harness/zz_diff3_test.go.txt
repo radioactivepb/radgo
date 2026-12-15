@@ -1,0 +1,65 @@
+package regex
+
+import (
+	"math/rand"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+type ugen struct{ r *rand.Rand }
+
+func (g ugen) atom() string {
+	return []string{"a", "é", "€", "😀", "[éa]", "[^é]", ".", `\p{L}`, `\P{L}`, "[a-€]", `[^\x{1F600}]`, `\w`, `\W`, `\S`, `\D`, "[😀-😂]", `[à-ÿ]`}[g.r.Intn(17)]
+}
+func (g ugen) q() string {
+	return []string{"", "", "*", "+", "?", "{1,2}", "*?", "+?", "{2}"}[g.r.Intn(9)]
+}
+func (g ugen) pat() string {
+	var sb strings.Builder
+	for i := 1 + g.r.Intn(4); i > 0; i-- {
+		if g.r.Intn(5) == 0 {
+			sb.WriteString("(?:" + g.atom() + g.atom() + "|" + g.atom() + ")" + g.q())
+		} else {
+			sb.WriteString(g.atom() + g.q())
+		}
+	}
+	return sb.String()
+}
+
+func TestBHDiffUnicode(t *testing.T) {
+	g := ugen{rand.New(rand.NewSource(5))}
+	alpha := []string{"a", "é", "€", "😀", "b", "Z", "à", "\n", "😂", "1", " "}
+	bad := 0
+	for it := 0; it < 100000 && bad < 8; it++ {
+		p := g.pat()
+		gp := strings.ReplaceAll(strings.ReplaceAll(p, `\x{1F600}`, `\x{1F600}`), `à`, `\x{e0}`)
+		re, err := Compile(p, "u")
+		gre, err2 := regexp.Compile(gp)
+		if (err == nil) != (err2 == nil) {
+			t.Logf("compile mismatch %q: %v vs %v", p, err, err2)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		for k := 0; k < 4; k++ {
+			var sb strings.Builder
+			for i := g.r.Intn(8); i > 0; i-- {
+				sb.WriteString(alpha[g.r.Intn(len(alpha))])
+			}
+			s := sb.String()
+			got := re.FindStringSubmatchIndex(s)
+			want := gre.FindStringSubmatchIndex(s)
+			ok := len(got) == len(want)
+			for i := 0; ok && i < len(got); i++ {
+				ok = got[i] == want[i]
+			}
+			if !ok {
+				t.Errorf("%q on %q: got %v want %v", p, s, got, want)
+				bad++
+				break
+			}
+		}
+	}
+}

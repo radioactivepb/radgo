@@ -1,0 +1,38 @@
+package plist
+
+import (
+	"testing"
+)
+
+// Marshal(XML) writes a string holding a character XML 1.0 cannot carry
+// (a control character such as U+0001, or invalid UTF-8) as U+FFFD and
+// reports success, so the value read back differs with no error. The
+// binary format keeps such strings.
+func TestB4XMLStringSilentlyChanged(t *testing.T) {
+	for _, s := range []string{"a\x01b", "tab\x1bescape", "bad\xffutf8", "nul\x00"} {
+		for _, key := range []bool{false, true} {
+			var v any = map[string]any{"k": s}
+			if key {
+				v = map[string]any{s: "v"}
+			}
+			b, err := Marshal(v, XML)
+			if err != nil {
+				continue // refusing the value is fine
+			}
+			var back map[string]any
+			if _, err := Unmarshal(b, &back); err != nil {
+				t.Errorf("%q (key=%v): Marshal output does not parse: %v", s, key, err)
+				continue
+			}
+			ok := false
+			if key {
+				_, ok = back[s]
+			} else {
+				ok = back["k"] == s
+			}
+			if !ok {
+				t.Errorf("%q (key=%v): Marshal(XML) succeeded but reads back as %q", s, key, back)
+			}
+		}
+	}
+}

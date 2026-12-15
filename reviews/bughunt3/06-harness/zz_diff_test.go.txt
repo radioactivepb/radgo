@@ -1,0 +1,139 @@
+package regex
+
+import (
+	"math/rand"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+type gen struct{ r *rand.Rand }
+
+func (g gen) atom() string {
+	switch g.r.Intn(8) {
+	case 0, 1, 2:
+		return string("abc"[g.r.Intn(3)])
+	case 3:
+		return "[ab]"
+	case 4:
+		return "[^a]"
+	case 5:
+		return "."
+	case 6:
+		return "[a-c]"
+	}
+	return "\\w"
+}
+func (g gen) quant() string {
+	return []string{"", "", "*", "+", "?", "{1,2}", "*?", "+?", "??", "{2}", "{0,2}?"}[g.r.Intn(11)]
+}
+
+// seq returns a non-nullable concatenation.
+func (g gen) seq(depth int) string {
+	var sb strings.Builder
+	n := 1 + g.r.Intn(3)
+	req := g.r.Intn(n)
+	for i := 0; i < n; i++ {
+		if i == req {
+			if depth > 0 && g.r.Intn(3) == 0 {
+				sb.WriteString(g.group(depth - 1))
+			} else {
+				sb.WriteString(g.atom())
+			}
+			continue
+		}
+		if depth > 0 && g.r.Intn(4) == 0 {
+			sb.WriteString(g.group(depth - 1))
+		} else {
+			sb.WriteString(g.atom() + g.quant())
+		}
+	}
+	return sb.String()
+}
+func (g gen) group(depth int) string {
+	k := 1 + g.r.Intn(2)
+	var alts []string
+	capt := g.r.Intn(2) == 0
+	for i := 0; i < k; i++ {
+		alts = append(alts, g.seq(depth))
+	}
+	body := strings.Join(alts, "|")
+	if capt {
+		return "(" + body + ")"
+	}
+	q := g.quant()
+	if q != "" {
+		body = strings.NewReplacer("(?:", "\x00").Replace(body)
+		body = stripCaps(body)
+	}
+	return "(?:" + body + ")" + q
+}
+
+// stripCaps turns capturing groups into non-capturing ones.
+func stripCaps(s string) string {
+	var sb strings.Builder
+	for i := 0; i < len(s); i++ {
+		if strings.HasPrefix(s[i:], "\\x00") {
+			sb.WriteString("(?:")
+			i += 3
+			continue
+		}
+		if s[i] == '(' {
+			sb.WriteString("(?:")
+			continue
+		}
+		sb.WriteByte(s[i])
+	}
+	return sb.String()
+}
+func (g gen) pattern() string {
+	p := g.seq(2)
+	if g.r.Intn(4) == 0 {
+		p = "^" + p
+	}
+	if g.r.Intn(4) == 0 {
+		p += "$"
+	}
+	if g.r.Intn(6) == 0 {
+		p += "|" + g.seq(1)
+	}
+	return p
+}
+
+func TestBHDiff(t *testing.T) {
+	g := gen{rand.New(rand.NewSource(7))}
+	bad := 0
+	for it := 0; it < 200000 && bad < 5; it++ {
+		p := g.pattern()
+		re, err := Compile(p, "")
+		gre, err2 := regexp.Compile(p)
+		if (err == nil) != (err2 == nil) {
+			t.Logf("compile mismatch %q: %v vs %v", p, err, err2)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		for k := 0; k < 4; k++ {
+			var sb strings.Builder
+			for i := g.r.Intn(9); i > 0; i-- {
+				sb.WriteByte("abcd"[g.r.Intn(4)])
+			}
+			s := sb.String()
+			got := re.FindStringSubmatchIndex(s)
+			want := gre.FindStringSubmatchIndex(s)
+			if len(got) != len(want) {
+				t.Errorf("%q on %q: got %v want %v", p, s, got, want)
+				bad++
+				break
+			}
+			for i := range got {
+				if got[i] != want[i] {
+					t.Errorf("%q on %q: got %v want %v", p, s, got, want)
+					bad++
+					break
+				}
+			}
+		}
+	}
+}

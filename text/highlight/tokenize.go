@@ -420,7 +420,16 @@ type tokenizer struct {
 	g    *Grammar
 	toks []tok16
 	last int
+	// capDepth counts nested capture re-tokenizations; past
+	// maxCaptureDepth a capture only gets its scope name, so a capture
+	// whose patterns match its own text again ($self) ends.
+	capDepth int
+	// capBudget is how many more re-tokenizations the line may do, so
+	// several such captures cannot branch exponentially.
+	capBudget int
 }
+
+const maxCaptureDepth = 64
 
 func (t *tokenizer) produce(sc *scopeList, end int) {
 	if t.last >= end {
@@ -435,7 +444,7 @@ func (t *tokenizer) produce(sc *scopeList, end int) {
 // the state after it.
 func (g *Grammar) TokenizeLine(line string, prev *State) ([]Token, *State) {
 	g.init()
-	t := &tokenizer{g: g}
+	t := &tokenizer{g: g, capBudget: 4096 + 16*len(line)}
 	isFirst := prev == nil
 	if prev == nil {
 		rootName := g.rules[g.rootID].getName(nil, nil)
@@ -684,12 +693,15 @@ func (t *tokenizer) handleCaptures(line *lineText, isFirstLine bool, stack *Stat
 		} else {
 			t.produce(stack.content, cs)
 		}
-		if cr.retokenize != 0 {
+		if cr.retokenize != 0 && t.capDepth < maxCaptureDepth && t.capBudget > 0 {
 			names := stack.content.push(cr.getName(line.u, caps))
 			content := names.push(cr.getContentName(line.u, caps))
 			clone := stack.push(t, cr.retokenize, cs, -1, false, "", false, names, content)
 			sub := &lineText{u: line.u[:ce], cache: map[*scanner]*scanCache{}}
+			t.capDepth++
+			t.capBudget--
 			t.tokenizeString(sub, isFirstLine && cs == 0, cs, clone, false)
+			t.capDepth--
 			continue
 		}
 		if name := cr.getName(line.u, caps); name != "" {

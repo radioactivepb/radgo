@@ -1,0 +1,23 @@
+package yaml
+
+import (
+	"testing"
+)
+
+// A Go map key "<<" is written as a plain scalar, which reads back as a
+// merge key: with a mapping value the key silently disappears and its
+// entries are merged into the parent.
+func TestBughuntMergeKeyMarshal(t *testing.T) {
+	in := map[string]any{"<<": map[string]any{"a": "1"}, "b": "2"}
+	out, err := Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back map[string]any
+	if err := Unmarshal(out, &back); err != nil {
+		t.Fatalf("Marshal output %q does not parse: %v", out, err)
+	}
+	if _, ok := back["<<"]; !ok {
+		t.Errorf("key \"<<\" lost in round trip: %q read back as %#v", out, back)
+	}
+}

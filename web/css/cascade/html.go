@@ -49,7 +49,7 @@ func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, loa
 				base = resolve(base, strings.TrimSpace(href))
 			}
 		case "style":
-			if t, ok := n.Attrib("type"); ok && t != "" && !strings.EqualFold(strings.TrimSpace(t), "text/css") {
+			if t, ok := n.Attrib("type"); ok && t != "" && !asciiEqualFold(strings.TrimSpace(t), "text/css") {
 				return false
 			}
 			s := NewSheet(textContent(n), Author)
@@ -67,7 +67,7 @@ func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, loa
 			if _, disabled := n.Attrib("disabled"); disabled {
 				return false
 			}
-			if t, ok := n.Attrib("type"); ok && t != "" && !strings.EqualFold(strings.TrimSpace(t), "text/css") {
+			if t, ok := n.Attrib("type"); ok && t != "" && !asciiEqualFold(strings.TrimSpace(t), "text/css") {
 				return false
 			}
 			u := resolve(base, strings.TrimSpace(href))
@@ -149,7 +149,7 @@ func textContent(n *html.Node) string {
 // case-insensitively.
 func hasToken(list, tok string) bool {
 	for _, f := range strings.Fields(list) {
-		if strings.EqualFold(f, tok) {
+		if asciiEqualFold(f, tok) {
 			return true
 		}
 	}
@@ -171,4 +171,25 @@ func resolve(base, ref string) string {
 		return ref
 	}
 	return u.String()
+}
+
+// asciiEqualFold reports whether a and b are equal under ASCII case
+// folding only (strings.EqualFold also folds U+017F to s and U+212A to k).
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		x, y := a[i], b[i]
+		if 'A' <= x && x <= 'Z' {
+			x += 'a' - 'A'
+		}
+		if 'A' <= y && y <= 'Z' {
+			y += 'a' - 'A'
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
 }

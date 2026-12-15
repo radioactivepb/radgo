@@ -1,0 +1,37 @@
+package ogg
+
+import (
+	"bytes"
+	"io"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+func TestBugHuntTheoraGranule(t *testing.T) {
+	ident := make([]byte, 42)
+	ident[0] = 0x80
+	copy(ident[1:], "theora")
+	ident[40] = byte(6 << 5 >> 8) // shift 6 in bits 5..9 of the 16-bit field at [40:42]
+	ident[41] = byte(6 << 5)
+	priv := XiphLace([][]byte{ident, {0x81, 't', 'h', 'e', 'o', 'r', 'a'}, {0x82, 't', 'h', 'e', 'o', 'r', 'a'}})
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	id, err := w.AddTrack(media.Track{Kind: media.KindVideo, Codec: media.CodecTheora, FrameRate: 25, CodecPrivate: priv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// frame 0 is a key frame; frames 1 and 2 are inter frames
+	for i := 0; i < 3; i++ {
+		w.WritePacket(media.Packet{Track: id, PTS: int64(i), Key: i == 0, Data: []byte{byte(i * 0x40), 1, 2}})
+	}
+	w.Close()
+	pr := NewPageReader(bytes.NewReader(buf.Bytes()))
+	for {
+		pg, err := pr.ReadPage()
+		if err == io.EOF {
+			break
+		}
+		t.Logf("flags=%d granule=%d (key index %d, delta %d)", pg.Flags, pg.Granule, pg.Granule>>6, pg.Granule&63)
+	}
+}

@@ -1,0 +1,29 @@
+package deadline
+
+import (
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestBHRace(t *testing.T) {
+	var d Timer
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 2000; i++ {
+				d.Set(time.Now().Add(time.Duration(i%3) * time.Microsecond))
+				select {
+				case <-d.Done():
+				default:
+				}
+				if i%7 == 0 {
+					d.Set(time.Time{})
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}

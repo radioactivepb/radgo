@@ -225,7 +225,7 @@ ColumnName returns the letters of a column, from 0: 0 is "A", 26 is "AA".
 func FormatNumber(v float64, code string, date1904 bool) string
 ```
 
-FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored, and fractions are shown as decimals.
+FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored, and fractions are shown as decimals. A code longer than 1024 bytes (Excel allows 255 characters) is treated as General.
 
 <details><summary>Example</summary>
 <p>

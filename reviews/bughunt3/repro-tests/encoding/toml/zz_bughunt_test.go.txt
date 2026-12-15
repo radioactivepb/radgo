@@ -1,0 +1,34 @@
+package toml
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Every key/value under a deep table header re-walks the whole header path
+// (abs slice copy, nest, flags lookups), so cost is depth x keys.
+func TestBughuntDeepHeaderKeys(t *testing.T) {
+	run := func(depth, keys int) (int, time.Duration) {
+		var b strings.Builder
+		b.WriteString("[" + strings.TrimSuffix(strings.Repeat("a.", depth), ".") + "]\n")
+		for i := 0; i < keys; i++ {
+			fmt.Fprintf(&b, "k%d=1\n", i)
+		}
+		s := b.String()
+		var v map[string]any
+		start := time.Now()
+		if err := Unmarshal([]byte(s), &v); err != nil {
+			t.Fatal(err)
+		}
+		return len(s), time.Since(start)
+	}
+	n1, d1 := run(1, 100_000)
+	n2, d2 := run(999, 100_000)
+	t.Logf("depth 1: %d bytes in %v; depth 999: %d bytes in %v (%.0fx)", n1, d1, n2, d2, float64(d2)/float64(d1))
+	if d2 > 10*d1 && d2 > time.Second {
+		t.Errorf("same-size document with a 999-level header parses %.0fx slower (%v for %d bytes)", float64(d2)/float64(d1), d2, n2)
+	}
+}
+

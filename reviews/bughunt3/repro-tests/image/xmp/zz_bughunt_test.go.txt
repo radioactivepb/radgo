@@ -1,0 +1,22 @@
+package xmp
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestZZManyProps(t *testing.T) {
+	for _, n := range []int{25000, 50000, 100000} {
+		var b strings.Builder
+		b.WriteString(`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:a="urn:a"`)
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, ` a:p%d="1"`, i)
+		}
+		b.WriteString(`/></rdf:RDF></x:xmpmeta>`)
+		st := time.Now()
+		p, err := Parse([]byte(b.String()))
+		t.Logf("n=%d size=%dKB props=%d err=%v took %v", n, b.Len()/1024, len(p.Properties), err, time.Since(st))
+	}
+}

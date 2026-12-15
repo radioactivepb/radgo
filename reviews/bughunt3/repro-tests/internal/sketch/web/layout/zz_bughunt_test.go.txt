@@ -1,0 +1,11 @@
+package layout
+
+import "testing"
+
+func TestBHMulDivWrap(t *testing.T) {
+	// 31 * 1190112520884487201 = 2^65-1; divided by 2 = 2^64-1 rem 1: rounds up, q++ wraps to 0.
+	got := Unit(31).MulDiv(1190112520884487201, 2)
+	if got != MaxUnit {
+		t.Fatalf("MulDiv = %d, want MaxUnit", got)
+	}
+}

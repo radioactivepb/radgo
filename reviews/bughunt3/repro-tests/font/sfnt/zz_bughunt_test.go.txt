@@ -1,0 +1,144 @@
+package sfnt
+
+import (
+	"encoding/binary"
+	"io"
+	"testing"
+	"time"
+)
+
+func idx(items ...[]byte) []byte { return buildIndex(items) }
+
+func i29(v int) []byte {
+	return binary.BigEndian.AppendUint32([]byte{29}, uint32(int32(v)))
+}
+
+// cidCFFAliasedPrivate builds a CID CFF whose nfd Font DICTs all point at
+// one Private DICT of privSize bytes.
+func cidCFFAliasedPrivate(nfd, privSize int) []byte {
+	name := idx([]byte("A"))
+	str := idx()
+	gsub := idx()
+	cs := idx([]byte{14})
+	priv := make([]byte, privSize) // byte 0 = operator "version", empty operands
+	fdSel := []byte{0, 0}
+	// layout: header(4) name top str gsubr | fdselect | charstrings | fdarray | private
+	topLen := func(fdArray, fdSelect, csOff int) []byte {
+		var t []byte
+		t = append(t, i29(391)...)
+		t = append(t, i29(391)...)
+		t = append(t, i29(0)...)
+		t = append(t, 12, 30)
+		t = append(t, i29(csOff)...)
+		t = append(t, 17)
+		t = append(t, i29(fdArray)...)
+		t = append(t, 12, 36)
+		t = append(t, i29(fdSelect)...)
+		t = append(t, 12, 37)
+		return idx(t)
+	}
+	hdr := []byte{1, 0, 4, 1}
+	top0 := topLen(0, 0, 0)
+	p := 4 + len(name) + len(top0) + len(str) + len(gsub)
+	fdSelOff := p
+	csOff := fdSelOff + len(fdSel)
+	fdArrOff := csOff + len(cs)
+	// FD dict size is fixed length so the array length is known
+	fdDict := func(privOff int) []byte {
+		var t []byte
+		t = append(t, i29(privSize)...)
+		t = append(t, i29(privOff)...)
+		t = append(t, 18)
+		return t
+	}
+	var items [][]byte
+	for i := 0; i < nfd; i++ {
+		items = append(items, fdDict(0))
+	}
+	fda0 := idx(items...)
+	privOff := fdArrOff + len(fda0)
+	items = items[:0]
+	for i := 0; i < nfd; i++ {
+		items = append(items, fdDict(privOff))
+	}
+	fda := idx(items...)
+	var out []byte
+	out = append(out, hdr...)
+	out = append(out, name...)
+	out = append(out, topLen(fdArrOff, fdSelOff, csOff)...)
+	out = append(out, str...)
+	out = append(out, gsub...)
+	out = append(out, fdSel...)
+	out = append(out, cs...)
+	out = append(out, fda...)
+	out = append(out, priv...)
+	return out
+}
+
+func otto(cff []byte) []byte {
+	head := make([]byte, 54)
+	binary.BigEndian.PutUint16(head[18:], 1000)
+	maxp := []byte{0, 0, 0x50, 0, 0, 1}
+	hhea := make([]byte, 36)
+	return assemble(map[string][]byte{"head": head, "maxp": maxp, "hhea": hhea, "CFF ": cff}, true)
+}
+
+func TestCFFAliasedPrivateParse(t *testing.T) {
+	for _, nfd := range []int{100, 200} {
+		b := otto(cidCFFAliasedPrivate(nfd, 1<<20))
+		t0 := time.Now()
+		_, err := Parse(b)
+		t.Logf("fonts %d bytes, %d FDs: err=%v Parse took %v", len(b), nfd, err, time.Since(t0))
+	}
+}
+
+func TestNameAliasedRecords(t *testing.T) {
+	const count = 5460
+	const strLen = 65534
+	var n []byte
+	n = binary.BigEndian.AppendUint16(n, 0)
+	n = binary.BigEndian.AppendUint16(n, count)
+	n = binary.BigEndian.AppendUint16(n, uint16(6+12*count))
+	for i := 0; i < count; i++ {
+		n = binary.BigEndian.AppendUint16(n, 3)      // platform
+		n = binary.BigEndian.AppendUint16(n, 1)      // encoding
+		n = binary.BigEndian.AppendUint16(n, 0x409)  // language
+		n = binary.BigEndian.AppendUint16(n, 1)      // name id (family)
+		n = binary.BigEndian.AppendUint16(n, strLen) // length
+		n = binary.BigEndian.AppendUint16(n, 0)      // offset
+	}
+	n = append(n, make([]byte, strLen)...)
+	head := make([]byte, 54)
+	binary.BigEndian.PutUint16(head[18:], 1000)
+	b := assemble(map[string][]byte{"head": head, "maxp": {0, 0, 0x50, 0, 0, 1}, "hhea": make([]byte, 36),
+		"CFF ": cidCFFAliasedPrivate(1, 10), "name": n}, true)
+	t0 := time.Now()
+	info, _, err := ReadInfo(bytesReaderAt(b), 0)
+	t.Logf("font %d bytes, name table %d bytes: err=%v family len=%d ReadInfo took %v", len(b), len(n), err, len(info.Family), time.Since(t0))
+}
+
+type bytesReaderAt []byte
+
+func (b bytesReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if off >= int64(len(b)) {
+		return 0, io.EOF
+	}
+	n := copy(p, b[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func TestSubsetAliasedPrivate(t *testing.T) {
+	// Private DICT 1 KiB, whose Subrs operator points 1 MiB further on:
+	// each FD's region then spans to there.
+	cff := cidCFFAliasedPrivate(100, 1<<20)
+	b := otto(cff)
+	f, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Subset([]GlyphID{0})
+	t.Logf("font %d bytes -> subset %d bytes, err=%v", len(b), len(out), err)
+}

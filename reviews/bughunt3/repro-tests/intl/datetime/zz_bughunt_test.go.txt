@@ -1,0 +1,54 @@
+package datetime
+
+import (
+	"math"
+	"testing"
+	"time"
+)
+
+func TestBugHuntExtremes(t *testing.T) {
+	times := []time.Time{
+		{}, time.Unix(0, 0), time.Unix(math.MaxInt64/1000, 0), time.Unix(math.MinInt64/1000, 0),
+		time.Date(-292277022399, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(292277026596, 12, 4, 15, 30, 7, 0, time.UTC),
+		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-1, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(275760, 9, 13, 0, 0, 0, 1, time.UTC),
+	}
+	opts := []Options{
+		{}, {DateStyle: "full", TimeStyle: "full"}, {Era: "long", Year: "numeric", Month: "long", Day: "numeric", Weekday: "long", Hour: "numeric", Minute: "2-digit", Second: "2-digit", FractionalSecondDigits: 3, TimeZoneName: "long"},
+		{Year: "2-digit", Month: "narrow", TimeZone: "America/Sao_Paulo", TimeZoneName: "shortGeneric"},
+		{TimeZone: "+05:30", Hour: "numeric", HourCycle: "h24", TimeZoneName: "longOffset"},
+	}
+	for _, loc := range []string{"en-US", "ja-JP-u-ca-japanese", "ar-SA", "th", "he", "fa-IR"} {
+		for _, o := range opts {
+			f, err := New(loc, o)
+			if err != nil {
+				continue
+			}
+			for _, tm := range times {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Errorf("panic loc=%s opts=%+v time=%v: %v", loc, o, tm, r)
+						}
+					}()
+					f.Format(tm)
+					f.FormatToParts(tm)
+					f.FormatRange(tm, times[1])
+				}()
+			}
+			for _, ms := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 1e300, -1e300, 8.64e15, 8.64e15 + 1, -8.64e15, 0.5, -0.5} {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Errorf("panic FormatMillis loc=%s ms=%v: %v", loc, ms, r)
+						}
+					}()
+					f.FormatMillis(ms)
+					f.FormatMillisToParts(ms)
+					f.FormatRangeMillis(ms, 0)
+				}()
+			}
+		}
+	}
+}

@@ -1093,6 +1093,7 @@ func (a *Agent) check(p *pair, nominate bool) {
 		p.state = pairFailed
 		return
 	}
+	resp = authenticated(resp)
 	now := time.Now()
 	p.rtt = now.Sub(start)
 	p.lastConsent = now
@@ -1238,6 +1239,7 @@ func (a *Agent) handleRequest(b *base, src netip.AddrPort, m *stun.Message) {
 		reply(stun.NewResponse(m, stun.ClassError).AddError(stun.CodeUnauthorized, "Unauthorized").AddFingerprint().Bytes())
 		return
 	}
+	m = authenticated(m)
 	theirControlling, errC := m.Uint64(stun.AttrICEControlling)
 	theirControlled, errD := m.Uint64(stun.AttrICEControlled)
 	a.mu.Lock()
@@ -1361,4 +1363,14 @@ func (a *Agent) Pairs() []PairStats {
 		}
 	}
 	return out
+}
+
+// authenticated returns m with only the attributes MESSAGE-INTEGRITY
+// covers: RFC 8489 section 14.5 says attributes after it are ignored, and
+// an on-path attacker can append them (#309). Call it only after
+// CheckIntegrity succeeded.
+func authenticated(m *stun.Message) *stun.Message {
+	c := *m
+	c.Attributes = m.Covered()
+	return &c
 }

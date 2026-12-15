@@ -1,0 +1,25 @@
+package dnsmsg
+
+import (
+	"encoding/binary"
+	"testing"
+)
+
+func TestBughuntQueryEDNSLargePadBlock(t *testing.T) {
+	q, err := QueryEDNS(1, "example.com", TypeA, 4096, 70000)
+	if err != nil {
+		return // rejecting is fine
+	}
+	// The OPT RDATA length field must match the bytes that follow it.
+	// Find the OPT record: root name (0), type 41.
+	for i := 12; i+11 <= len(q); i++ {
+		if q[i] == 0 && binary.BigEndian.Uint16(q[i+1:]) == TypeOPT {
+			rdlen := int(binary.BigEndian.Uint16(q[i+9:]))
+			if got := len(q) - (i + 11); got != rdlen {
+				t.Fatalf("OPT RDLEN says %d bytes, message carries %d (len(q)=%d)", rdlen, got, len(q))
+			}
+			return
+		}
+	}
+	t.Fatal("no OPT record")
+}

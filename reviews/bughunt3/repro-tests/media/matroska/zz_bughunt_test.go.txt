@@ -1,0 +1,102 @@
+package matroska
+
+import (
+	"bytes"
+	"io"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+func TestBugHuntEBMLLaceOneFrame(t *testing.T) {
+	// lacing=3 (EBML), 1 frame: byte 0 = frames-1 = 0, then the frame data
+	// (there are no size fields when there is only one frame).
+	data := []byte{0x81, 0x02, 0x03, 0x04, 0x05}
+	p := append([]byte{0}, data...)
+	fr, err := unlace(p, 3)
+	t.Logf("frames=%v err=%v", fr, err)
+	if err != nil || len(fr) != 1 || string(fr[0]) != string(data) {
+		t.Fatalf("want one frame %v, got %v (err %v)", data, fr, err)
+	}
+}
+
+func TestBugHuntWriterNegativePTS(t *testing.T) {
+	var buf bytes.Buffer
+	ws := &seekBuf{}
+	_ = buf
+	w := NewWriter(ws)
+	id, _ := w.AddTrack(media.Track{Kind: media.KindVideo, Codec: media.CodecVP9, Width: 16, Height: 16})
+	for _, pts := range []int64{-40, 0, 40, 80} {
+		w.WritePacket(media.Packet{Track: id, PTS: pts, Key: pts == -40, Data: []byte{1, 2, 3}})
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(bytes.NewReader(ws.b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for {
+		p, err := r.ReadPacket()
+		if err != nil {
+			break
+		}
+		got = append(got, p.PTS)
+	}
+	t.Logf("PTS read back: %v, want [-40 0 40 80]", got)
+	if len(got) != 4 || got[0] != -40 {
+		t.Fail()
+	}
+}
+
+func TestBugHuntWriterSubtitleDuration(t *testing.T) {
+	ws := &seekBuf{}
+	w := NewWriter(ws)
+	id, _ := w.AddTrack(media.Track{Kind: media.KindSubtitle, Codec: media.CodecText})
+	w.WritePacket(media.Packet{Track: id, PTS: 1000, Duration: 2500, Key: true, Data: []byte("hello")})
+	w.WritePacket(media.Packet{Track: id, PTS: 9000, Duration: 1500, Key: true, Data: []byte("world")})
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(bytes.NewReader(ws.b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		p, err := r.ReadPacket()
+		if err != nil {
+			break
+		}
+		t.Logf("PTS %d Duration %d %q", p.PTS, p.Duration, p.Data)
+		if p.Duration == 0 {
+			t.Errorf("subtitle %q lost its duration", p.Data)
+		}
+	}
+}
+
+type seekBuf struct {
+	b   []byte
+	pos int
+}
+
+func (s *seekBuf) Write(p []byte) (int, error) {
+	if end := s.pos + len(p); end > len(s.b) {
+		s.b = append(s.b, make([]byte, end-len(s.b))...)
+	}
+	copy(s.b[s.pos:], p)
+	s.pos += len(p)
+	return len(p), nil
+}
+
+func (s *seekBuf) Seek(off int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekStart:
+		s.pos = int(off)
+	case io.SeekCurrent:
+		s.pos += int(off)
+	case io.SeekEnd:
+		s.pos = len(s.b) + int(off)
+	}
+	return int64(s.pos), nil
+}

@@ -1,0 +1,48 @@
+package segment
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBHPerf(t *testing.T) {
+	n := 200000
+	cases := map[string]string{
+		"a-mid-ext":   strings.Repeat("a'̀̀̀", n/4),
+		"a-mid-ext2":  "a'" + strings.Repeat("̀", n),
+		"a'ext-many":  strings.Repeat("a'", n/2) + strings.Repeat("̀", n),
+		"dots":        strings.Repeat(". ", n),
+		"dot-close":   "." + strings.Repeat("\"", n) + " " + strings.Repeat("1", n),
+		"dot-sp":      "." + strings.Repeat(" ", n) + "a",
+		"dot-sp-nolower": strings.Repeat(". 1", n/3),
+		"dot-then-num": strings.Repeat(".1", n),
+		"ri":          strings.Repeat("\U0001F1E6", n),
+		"zwj":         strings.Repeat("\U0001F468‍", n),
+		"ext":         "a" + strings.Repeat("̀", n),
+		"hebrew":      strings.Repeat("א\"", n),
+		"num":         strings.Repeat("1,", n),
+		"num-ext":     strings.Repeat("1,̀", n/3),
+		"incb":        strings.Repeat("क्", n),
+		"incb2":       "क" + strings.Repeat("्‍", n),
+		"lf-sp":       strings.Repeat("a. \n", n/4),
+		"sat-close-sp": "a." + strings.Repeat(")", n/2) + strings.Repeat(" ", n/2) + "b",
+		"sp-cr":       strings.Repeat("a. ", n/3) + "\r",
+	}
+	for name, s := range cases {
+		st := time.Now()
+		c := 0
+		for range Graphemes(s) {
+			c++
+		}
+		for range Words(s) {
+			c++
+		}
+		for range Sentences(s) {
+			c++
+		}
+		if el := time.Since(st); el > 700*time.Millisecond {
+			t.Errorf("%s: %v", name, el)
+		}
+	}
+}

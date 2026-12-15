@@ -76,7 +76,7 @@ const (
 	CrvEd448   = 7
 )
 
-// MaxRSABits is the largest RSA modulus ParseKey accepts.
+// MaxRSABits is the largest RSA modulus ParseKey and VerifyWith accept.
 const MaxRSABits = 16384
 
 // ErrUnsupported is returned (wrapped) for keys and algorithms this
@@ -368,7 +368,8 @@ func (k *Key) Verify(alg int, data, sig []byte, format SignatureFormat) error {
 	return VerifyWith(k.Public, alg, data, sig, format)
 }
 
-// VerifyWith checks sig over data with any supported Go public key.
+// VerifyWith checks sig over data with any supported Go public key. RSA
+// keys must have 2048 to MaxRSABits bits.
 func VerifyWith(pub crypto.PublicKey, alg int, data, sig []byte, format SignatureFormat) error {
 	a, err := lookupAlg(alg)
 	if err != nil {
@@ -413,6 +414,9 @@ func VerifyWith(pub crypto.PublicKey, alg int, data, sig []byte, format Signatur
 		}
 		if p.N.BitLen() < 2048 {
 			return fmt.Errorf("cose: RSA key is %d bits; 2048 is the minimum", p.N.BitLen())
+		}
+		if p.N.BitLen() > MaxRSABits {
+			return fmt.Errorf("cose: RSA key is %d bits; %d is the maximum", p.N.BitLen(), MaxRSABits)
 		}
 		h := a.hash.New()
 		h.Write(data)

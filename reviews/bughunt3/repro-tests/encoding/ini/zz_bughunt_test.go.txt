@@ -1,0 +1,64 @@
+package ini
+
+import (
+	"bytes"
+	"testing"
+	"time"
+)
+
+// With Quotes and InlineComments, stripComment calls afterDelimiter on the
+// whole line prefix for every quote character before a delimiter is seen,
+// so a line of quotes takes quadratic time.
+func TestBughuntQuoteQuadratic(t *testing.T) {
+	o := Options{Quotes: true, InlineComments: true}
+	for _, n := range []int{25_000, 50_000, 100_000} {
+		data := bytes.Repeat([]byte("'"), n)
+		start := time.Now()
+		_, err := Parse(data, o)
+		el := time.Since(start)
+		t.Logf("%d bytes: %v (err=%v)", n, el, err)
+		if el > time.Second {
+			t.Errorf("Parse of a %d-byte line took %v", n, el)
+		}
+	}
+}
+
+// Marshal with Quotes writes a string holding invalid UTF-8 as is, and
+// Parse refuses any file with invalid UTF-8, so the output cannot be read
+// back. Without Quotes the same value is an error, as documented.
+func TestBughuntMarshalInvalidUTF8(t *testing.T) {
+	o := Options{Quotes: true}
+	type S struct{ A string }
+	b, err := o.Marshal(S{A: "x\xffy"})
+	if err != nil {
+		t.Skipf("Marshal refused: %v", err)
+	}
+	var back S
+	if err := o.Unmarshal(b, &back); err != nil {
+		t.Errorf("Marshal output %q does not parse: %v", b, err)
+	}
+}
+
+// plainOK checks trailing blanks on the last line and on continuation lines,
+// but not on the first line of a multi-line value. The parser trims each
+// line, so "a \nb" is written plain and silently reads back as "a\nb",
+// with or without Quotes (where it should have been quoted).
+func TestBughuntMultilineTrailingBlank(t *testing.T) {
+	type S struct{ K string }
+	for _, o := range []Options{{}, {Quotes: true}} {
+		in := S{"a \nb"}
+		b, err := o.Marshal(in)
+		if err != nil {
+			t.Logf("Quotes=%v: Marshal refused (fine): %v", o.Quotes, err)
+			continue
+		}
+		var back S
+		if err := o.Unmarshal(b, &back); err != nil {
+			t.Fatal(err)
+		}
+		if back != in {
+			t.Errorf("Quotes=%v: %q written as %q reads back as %q", o.Quotes, in.K, b, back.K)
+		}
+	}
+}
+

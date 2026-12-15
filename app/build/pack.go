@@ -207,7 +207,7 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := secureClient(http.DefaultClient).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -236,6 +236,27 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 func sha256Sum(data []byte) []byte {
 	h := sha256.Sum256(data)
 	return h[:]
+}
+
+// secureClient returns a copy of c that also checks every redirect
+// target with secureURL, so an https URL cannot be redirected to plain
+// http (which would send the request, and any token, in the clear).
+func secureClient(c *http.Client) *http.Client {
+	cc := *c
+	check := c.CheckRedirect
+	cc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := secureURL(req.URL.String()); err != nil {
+			return fmt.Errorf("redirect: %w", err)
+		}
+		if check != nil {
+			return check(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &cc
 }
 
 // secureURL reports an error unless raw is an https URL, or an http URL

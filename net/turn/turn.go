@@ -349,7 +349,13 @@ func (r *Relay) request(ctx context.Context, method stun.Method, build func(*stu
 			return nil, err
 		}
 		if resp.Type.Class == stun.ClassSuccess {
-			if key != nil && resp.Has(stun.AttrMessageIntegrity) {
+			// An authenticated request's success response must carry a
+			// valid MESSAGE-INTEGRITY (RFC 8489 9.2.5); one without it,
+			// or with only MESSAGE-INTEGRITY-SHA256, is rejected (#316).
+			if key != nil {
+				if !resp.Has(stun.AttrMessageIntegrity) {
+					return nil, stun.ErrIntegrity
+				}
 				if err := resp.CheckIntegrity(key); err != nil {
 					return nil, err
 				}

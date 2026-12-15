@@ -148,7 +148,7 @@ const MaxCells = 1 << 22
 
 // ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a
 // text document whose tables expand to more than MaxCells cells.
-var ErrTooLarge = errors.New("odf: spreadsheet too large")
+var ErrTooLarge = errors.New("odf: document too large")
 
 // ReadSpreadsheetFile reads an OpenDocument spreadsheet (.ods, .ots or
 // flat .fods); see ReadSpreadsheet.

@@ -29,8 +29,8 @@ func agentPath(id string) (string, error) {
 // Enable starts the program at login from now on, through a launchd
 // agent. macOS lists it under Login Items in System Settings.
 func Enable(ctx context.Context, a App) error {
-	if a.ID == "" {
-		return errors.New("autostart: App.ID is empty")
+	if err := checkID(a.ID); err != nil {
+		return err
 	}
 	cmd, err := a.command()
 	if err != nil {
@@ -52,6 +52,9 @@ func Enable(ctx context.Context, a App) error {
 
 // Disable removes the launchd agent.
 func Disable(ctx context.Context, id string) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
 	path, err := agentPath(id)
 	if err != nil {
 		return err
@@ -64,6 +67,9 @@ func Disable(ctx context.Context, id string) error {
 
 // Enabled reports whether the launchd agent is installed.
 func Enabled(id string) (bool, error) {
+	if err := checkID(id); err != nil {
+		return false, err
+	}
 	path, err := agentPath(id)
 	if err != nil {
 		return false, err

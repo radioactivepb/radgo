@@ -1,0 +1,53 @@
+[
+ {
+  "id": "DOC-1",
+  "severity": "medium",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "doc/xlsx: Cell.String / Sheet.ReadAll / FormatNumber panic on a number near MaxFloat64 (index out of range in sci)",
+  "body": "**What:** `general()` (doc/xlsx/numfmt.go:280-292) rounds `v` to 15 digits with `FormatFloat(v,'e',14)` then `ParseFloat`. For `1.7976931348623157e308` (math.MaxFloat64, and anything that rounds up past it) the rounded value is `+Inf`; `math.Floor(math.Log10(Inf))` is huge so it calls `sci(+Inf, -1, 2, true)` (numfmt.go:361-373), where `FormatFloat(+Inf,'E')` is `\"+Inf\"`, `strings.Cut(s,\"E\")` finds no `E`, `exp` is `\"\"` and `exp[0]` panics.\n\n**Trigger:** any cell whose stored value is `1.7976931348623157E308` (General, empty or `@` format) read through `Cell.String`, `Row.Strings`, `Sheet.ReadAll` or `FormatNumber`. A 1 KB hostile .xlsx crashes the caller. The package's own `Writer` writes `math.MaxFloat64` happily, so a file written by this library cannot be read back by `ReadAll`.\n\n**Impact:** panic on untrusted input (DoS for any server that converts uploaded spreadsheets).\n\n**Fix:** in `general`, if `math.IsInf(r,0)` after rounding, format `v` itself (`sci(v,...)`), or make `sci` use `strconv.FormatFloat(v,'E',...)` only for finite values.\n\n**Repro** (doc/xlsx):\n```go\n// DOC-1: a number that rounds past MaxFloat64 at 15 digits panics in General.\nfunc TestB4GeneralMaxFloatPanics(t *testing.T) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tt.Fatalf(\"FormatNumber(MaxFloat64, \\\"General\\\") panics: %v\", r)\n\t\t}\n\t}()\n\tFormatNumber(math.MaxFloat64, \"General\", false)\n}\n\nfunc TestB4ReadAllMaxFloatPanics(t *testing.T) {\n\tvar b bytes.Buffer\n\tw := NewWriter(&b, nil)\n\tsh, _ := w.NewSheet(\"S\")\n\tsh.WriteRow(math.MaxFloat64)\n\tif err := w.Close(); err != nil {\n\t\tt.Fatal(err)\n\t}\n\twb, err := Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tt.Fatalf(\"ReadAll panics on a file this package wrote: %v\", r)\n\t\t}\n\t}()\n\twb.Sheets[0].ReadAll()\n}\n\n```\nRun: `go test -count=1 -run 'TestB4(GeneralMaxFloatPanics|ReadAllMaxFloatPanics)' ./doc/xlsx`\n\nOutput:\n```\n--- FAIL: TestB4GeneralMaxFloatPanics\n    FormatNumber(MaxFloat64, \"General\") panics: runtime error: index out of range [0] with length 0\n--- FAIL: TestB4ReadAllMaxFloatPanics\n    ReadAll panics on a file this package wrote: runtime error: index out of range [0] with length 0\n```"
+ },
+ {
+  "id": "DOC-2",
+  "severity": "medium",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "doc/xlsx: TimeSerial (and so the Writer) gives a wrong serial for any date after 2192-04-09",
+  "body": "**What:** `TimeSerial` (doc/xlsx/read.go:371-381) computes `day.Sub(base).Hours()/24`. `time.Time.Sub` saturates at the largest `time.Duration` (about 292 years), so every date from 2192-04-09 on gets serial 106752. Excel's range goes to 9999-12-31 (2958465). The same saturation clamps the early end (before about 1607).\n\n**Trigger:** `SheetWriter.WriteRow(time.Date(9999,12,31,...))` (placeholders such as 9999-12-31 for \"no end date\" are common) or `TimeSerial` directly.\n\n**Impact:** silently wrong output: the cell reads back as 2192-04-09, with no error.\n\n**Fix:** count days with integer calendar arithmetic (e.g. `civil days from date` algorithm on y/m/d, or `day.Unix()/86400 + 25569`) instead of a Duration.\n\n**Repro** (doc/xlsx):\n```go\n// DOC-2: TimeSerial goes through time.Duration, which saturates at 292 years.\nfunc TestB4TimeSerialFarDates(t *testing.T) {\n\tfor _, tc := range []struct {\n\t\tt    time.Time\n\t\twant float64\n\t}{\n\t\t{time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC), 401769},\n\t\t{time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), 2958465},\n\t} {\n\t\tif got := TimeSerial(tc.t); got != tc.want {\n\t\t\tt.Errorf(\"TimeSerial(%s) = %v, want %v\", tc.t.Format(\"2006-01-02\"), got, tc.want)\n\t\t}\n\t}\n}\n\nfunc TestB4WriteTimeFarDate(t *testing.T) {\n\tvar b bytes.Buffer\n\tw := NewWriter(&b, nil)\n\tsh, _ := w.NewSheet(\"S\")\n\tsh.WriteRow(time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC))\n\tw.Close()\n\twb, _ := Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)\n\trows, _ := wb.Sheets[0].ReadAll()\n\tif rows[0][0] != \"9999-12-31\" {\n\t\tt.Errorf(\"read back %q, want 9999-12-31\", rows[0][0])\n\t}\n}\n\n```\nRun: `go test -count=1 -run 'TestB4(TimeSerialFarDates|WriteTimeFarDate)' ./doc/xlsx`\n\nOutput:\n```\nTimeSerial(3000-01-01) = 106752, want 401769\nTimeSerial(9999-12-31) = 106752, want 2.958465e+06\nread back \"2192-04-09\", want 9999-12-31\n```"
+ },
+ {
+  "id": "DOC-3",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "doc/xlsx: Writer stores a carriage return raw, so it reads back as a line feed",
+  "body": "**What:** `escapeCellText` (doc/xlsx/write.go:481-495) writes `\\r` as a literal character in `<t>`. An XML parser normalises a raw CR (and CRLF) to LF (XML 1.0 2.11), so the text changes on read; Excel writes `_x000D_` for this. `\\t` and `\\n` survive, `\\r` does not.\n\n**Trigger:** `WriteRow(\"a\\rb\")` or `\"a\\r\\nb\"` then read back with `Open`/`ReadAll`.\n\n**Impact:** text changed by a round trip (CR lost, CRLF becomes LF). Low.\n\n**Fix:** encode `\\r` as `_x000D_` in `escapeCellText` (the reader's `unescapeX` already decodes it).\n\n**Repro** (doc/xlsx):\n```go\n// DOC-3: a carriage return is written raw, so the XML parser turns it into \\n.\nfunc TestB4CarriageReturnRoundTrip(t *testing.T) {\n\tfor _, s := range []string{\"a\\rb\", \"a\\r\\nb\"} {\n\t\tvar b bytes.Buffer\n\t\tw := NewWriter(&b, nil)\n\t\tsh, _ := w.NewSheet(\"S\")\n\t\tsh.WriteRow(s)\n\t\tw.Close()\n\t\twb, _ := Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)\n\t\trows, _ := wb.Sheets[0].ReadAll()\n\t\tif rows[0][0] != s {\n\t\t\tt.Errorf(\"%q read back as %q\", s, rows[0][0])\n\t\t}\n\t}\n}\n\n```\nRun: `go test -count=1 -run TestB4CarriageReturnRoundTrip ./doc/xlsx`\n\nOutput:\n```\n\"a\\rb\" read back as \"a\\nb\"\n\"a\\r\\nb\" read back as \"a\\nb\"\n```"
+ },
+ {
+  "id": "DOC-4",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "doc/xlsx: fix for #285 only caps the reader; exported FormatNumber is still quadratic in the decimals of a code (1 MiB code takes minutes)",
+  "body": "**What:** the #285 fix (9c8fe0d2) makes the *reader* treat codes over 1024 bytes as General (`Cell.Format`), but `FormatNumber(v, code, ...)` is exported and takes any code. With `\"0.\" + 0 x n` the time is quadratic: n=16384 takes 83 ms, n=131072 takes 2.7 s (32x for 8x the size); the hunt 3 repro `TestBHHugeFormatCode` (1 MiB codes) still does not finish in 60 s (600 s timeout under `go test`). The time is in `formatNum` (numfmt.go, `strings.Trim` over the growing output) and `fixed`.\n\n**Trigger:** any caller that formats with a code it did not take from `Cell.Format` (a user-typed or config-supplied format, or a code read from another format such as ODS) and passes a very long one. Reader paths are protected.\n\n**Impact:** CPU DoS for such callers. Low because the in-package reader path is capped; reported as an incomplete fix.\n\n**Fix:** apply the same 1024-byte cap (General) inside `FormatNumber`, or cap decimals at Excel's limit.\n\n**Repro** (doc/xlsx):\n```go\n// DOC-4: the #285 cap lives in the reader only; the exported FormatNumber is\n// quadratic in the number of decimals of a code.\nfunc TestB4FormatNumberDecimalsQuadratic(t *testing.T) {\n\ttime1 := func(n int) time.Duration {\n\t\tcode := \"0.\" + strings.Repeat(\"0\", n)\n\t\ts := time.Now()\n\t\tFormatNumber(1234.5678, code, false)\n\t\treturn time.Since(s)\n\t}\n\tsmall, large := time1(1<<14), time1(1<<17) // 8x the size\n\tt.Logf(\"n=16384: %v, n=131072: %v\", small, large)\n\tif large > 24*small+50*time.Millisecond {\n\t\tt.Errorf(\"8x the decimals took %.0fx as long\", float64(large)/float64(small))\n\t}\n}\n\n```\nRun: `go test -count=1 -run TestB4FormatNumberDecimalsQuadratic -v ./doc/xlsx`\n\nOutput:\n```\nn=16384: 83.144715ms, n=131072: 2.670028401s\n8x the decimals took 32x as long\n```"
+ },
+ {
+  "id": "DOC-5",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "cad/cleanup: Piece.Flatten gives 4 chords for a full circle when tol/radius is below about 1e-16 (a tighter tolerance gives fewer points)",
+  "body": "**What:** `segmentsForArc` (cad/cleanup/piece.go:122-131) computes `step = 2*math.Acos(1-tol/r)`. When `tol/r` < ~1.1e-16, `1-tol/r` rounds to 1, `step` is 0 and the function returns 4 (the branch documented only for a non-positive tol). So tol=1e-9 gives 256 points but tol=1e-12 on a radius-1e6 circle gives 4, a square, with chord error 0.29 r instead of at most tol. Doc says tol positive gives \"at most 256 points, enough for its chords to stay within tol\".\n\n**Trigger:** `Piece{Kind: KindArc, Radius: 1e6, Sweep: 2*math.Pi}.Flatten(1e-12)` (large drawing coordinates with a small fixed tolerance).\n\n**Impact:** badly faceted output where the caller asked for the finest tolerance.\n\n**Fix:** use `step = 4*math.Asin(math.Sqrt(tol/(2*r)))` (exact and stable for tiny ratios), and keep the 256 cap.\n\n**Repro** (cad/cleanup):\n```go\n// DOC-5: a positive tolerance far below the radius makes 1-tol/r round to 1,\n// so Flatten gives 4 chords (error 0.29 r) instead of the maximum 256.\nfunc TestB4FlattenTinyTolerance(t *testing.T) {\n\tpc := Piece{Kind: KindArc, P0: drawing.Point{X: 1e6}, P1: drawing.Point{X: 1e6}, Radius: 1e6, Sweep: 2 * math.Pi}\n\tloose := len(pc.Flatten(1e-9))\n\ttight := len(pc.Flatten(1e-12))\n\tif tight < loose {\n\t\tt.Errorf(\"tol 1e-12 gives %d points, tol 1e-9 gives %d: a tighter tolerance must not give fewer\", tight, loose)\n\t}\n}\n\n```\nRun: `go test -count=1 -run TestB4FlattenTinyTolerance ./cad/cleanup`\n\nOutput:\n```\ntol 1e-12 gives 4 points, tol 1e-9 gives 256: a tighter tolerance must not give fewer\n```"
+ }
+]

@@ -1,0 +1,35 @@
+package spell
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func FuzzBHSlow(f *testing.F) {
+	aff, _ := os.ReadFile("testdata/mini.aff")
+	dic, _ := os.ReadFile("testdata/mini.dic")
+	f.Add(string(aff), string(dic), "helo")
+	f.Add("SET ISO8859-1\nCOMPOUNDFLAG X\nCOMPOUNDRULE 1\nCOMPOUNDRULE X*\n", "2\nab/X\ncd/X\n", "abcdab")
+	f.Add("FLAG long\nSFX Aa Y 1\nSFX Aa 0 s .\nBREAK 1\nBREAK -\n", "1\nfoo/Aa\n", "foos-foo")
+	f.Fuzz(func(t *testing.T, aff, dic, word string) {
+		if len(aff) > 4000 || len(dic) > 4000 || len(word) > 200 {
+			return
+		}
+		st := time.Now()
+		d, err := Load([]byte(aff), []byte(dic))
+		if el := time.Since(st); el > 1500*time.Millisecond {
+			t.Fatalf("Load slow %v", el)
+		}
+		if err != nil {
+			return
+		}
+		st = time.Now()
+		d.Check(word)
+		d.Suggest(word)
+		d.Misspellings(word + " " + word)
+		if el := time.Since(st); el > 3*time.Second {
+			t.Fatalf("ops slow %v", el)
+		}
+	})
+}

@@ -1,0 +1,26 @@
+package highlight
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBHDeepJSON(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.Add([]byte(`{"scopeName":"x","patterns":` + strings.Repeat(`[{"patterns":`, 1_000_000)))
+	t.Log(err)
+}
+func TestBHDeepJSONArr(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.Add([]byte(`{"scopeName":"x","a":` + strings.Repeat(`[`, 8_000_000)))
+	t.Log(err)
+}
+func TestBHDeepTheme(t *testing.T) {
+	_, err := ParseTheme([]byte(`{"a":` + strings.Repeat(`[`, 8_000_000)))
+	t.Log(err)
+}
+func TestBHDeepPlist(t *testing.T) {
+	r := NewRegistry()
+	_, err := r.Add([]byte(`<plist><dict><key>scopeName</key><string>x</string><key>a</key>` + strings.Repeat(`<array>`, 3_000_000)))
+	t.Log(err)
+}

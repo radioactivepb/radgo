@@ -1,0 +1,75 @@
+package textenc
+
+import (
+	"bytes"
+	"math/rand"
+	"testing"
+)
+
+func TestBHChunking(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	for _, e := range All() {
+		for it := 0; it < 3000; it++ {
+			n := rng.Intn(24)
+			b := make([]byte, n)
+			for i := range b {
+				switch rng.Intn(3) {
+				case 0:
+					b[i] = byte(rng.Intn(256))
+				case 1:
+					b[i] = byte(0x80 + rng.Intn(128))
+				default:
+					b[i] = "\x1b$(B()J\x0e\x0f\x8e\x8f\x81\x30\x39 A"[rng.Intn(16)]
+				}
+			}
+			whole := e.NewDecoder().Decode(nil, b, true)
+			d := e.NewDecoder()
+			var out []byte
+			for i := 0; i < len(b); {
+				k := 1 + rng.Intn(3)
+				if i+k > len(b) {
+					k = len(b) - i
+				}
+				out = d.Decode(out, b[i:i+k], false)
+				i += k
+			}
+			out = d.Decode(out, nil, true)
+			if !bytes.Equal(whole, out) {
+				t.Fatalf("%s %x: whole %q chunked %q", e.Name(), b, whole, out)
+			}
+		}
+	}
+}
+
+func TestBHRoundTrip(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+	for _, e := range All() {
+		if e.newEnc == nil {
+			continue
+		}
+		for it := 0; it < 3000; it++ {
+			var rs []rune
+			for i := rng.Intn(10); i > 0; i-- {
+				switch rng.Intn(4) {
+				case 0:
+					rs = append(rs, rune(rng.Intn(128)))
+				case 1:
+					rs = append(rs, rune(0x80+rng.Intn(0x3000)))
+				case 2:
+					rs = append(rs, rune(0x4e00+rng.Intn(0x5000)))
+				default:
+					if e.Name() != "ISO-2022-JP" { rs = append(rs, rune(0xff61+rng.Intn(60))) }
+				}
+			}
+			s := string(rs)
+			b, err := e.EncodeFile(nil, s, Fatal)
+			if err != nil {
+				continue
+			}
+			got := e.NewDecoder().Decode(nil, b, true)
+			if string(got) != s {
+				t.Fatalf("%s: %q -> %x -> %q", e.Name(), s, b, got)
+			}
+		}
+	}
+}

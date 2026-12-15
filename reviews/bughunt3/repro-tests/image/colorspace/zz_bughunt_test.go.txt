@@ -1,0 +1,23 @@
+package colorspace
+
+import "testing"
+
+func TestZZHexControl(t *testing.T) {
+	for _, s := range []string{"#\x11\x11\x11", "#\x10\x10\x10\x10\x10\x10", "#12\x1a"} {
+		c, err := Parse(s)
+		t.Logf("%q -> %v err=%v", s, c, err)
+		if err == nil {
+			t.Errorf("Parse(%q) accepted", s)
+		}
+	}
+}
+
+func TestZZInfHue(t *testing.T) {
+	for _, s := range []string{"hsl(1e308turn 50% 50%)", "hsl(1e308rad 50% 50%)", "hwb(1e308turn 10% 10%)", "lch(50 50 1e308turn)", "oklch(0.5 0.1 1e308rad)", "hsl(1e300 50% 50%)", "hsl(1e300deg, 50%, 50%)", "rgb(1e308 0 0 / 1e308)"} {
+		c, err := Parse(s)
+		t.Logf("%-28s -> %+v err=%v hex=%s", s, c, err, c.Hex())
+		if err == nil && (c.R != c.R || c.G != c.G || c.B != c.B || c.Alpha != c.Alpha) {
+			t.Errorf("NaN from %q", s)
+		}
+	}
+}

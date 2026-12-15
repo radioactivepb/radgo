@@ -1,0 +1,125 @@
+package woff
+
+import (
+	"bytes"
+	"encoding/binary"
+	"runtime"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/compress/brotli"
+)
+
+func b128(v uint32) []byte {
+	var out []byte
+	var tmp []byte
+	for {
+		tmp = append([]byte{byte(v & 0x7f)}, tmp...)
+		v >>= 7
+		if v == 0 {
+			break
+		}
+	}
+	for i := range tmp {
+		if i < len(tmp)-1 {
+			tmp[i] |= 0x80
+		}
+	}
+	return append(out, tmp...)
+}
+
+func TestHugePtsAlloc(t *testing.T) {
+	const ncont = 763 // x 65535 points ~ 50M
+	total := ncont * 65535
+	var nc, np []byte
+	nc = binary.BigEndian.AppendUint16(nc, ncont)
+	for i := 0; i < ncont; i++ {
+		np = append(np, 253, 0xff, 0xff)
+	}
+	flags := make([]byte, total)
+	glyph := make([]byte, total+1) // triplets (0,0) + isize u255 = 0
+	bbox := make([]byte, 4)
+	streams := [][]byte{nc, np, flags, glyph, nil, bbox, nil}
+	var g []byte
+	g = binary.BigEndian.AppendUint16(g, 0)
+	g = binary.BigEndian.AppendUint16(g, 0)
+	g = binary.BigEndian.AppendUint16(g, 1) // numGlyphs
+	g = binary.BigEndian.AppendUint16(g, 0)
+	for _, s := range streams {
+		g = binary.BigEndian.AppendUint32(g, uint32(len(s)))
+	}
+	for _, s := range streams {
+		g = append(g, s...)
+	}
+	// loca (short) 2 entries = 4 bytes
+	comp, err := brotli.Encode(g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dir []byte
+	dir = append(dir, 10) // glyf, transform version 0
+	dir = append(dir, b128(uint32(len(g)))...)
+	dir = append(dir, b128(uint32(len(g)))...)
+	dir = append(dir, 11) // loca
+	dir = append(dir, b128(4)...)
+	dir = append(dir, b128(0)...)
+	need := len(g)/100 + 1
+	hdr := 48 + len(dir) + len(comp)
+	pad4 := func(n int) int { return (n + 3) &^ 3 }
+	compEnd := hdr
+	privOff := pad4(compEnd)
+	privLen := 0
+	if privOff+0 < need+100 {
+		privLen = need + 100 - privOff
+	}
+	length := privOff + privLen
+	var h []byte
+	h = append(h, "wOF2"...)
+	h = binary.BigEndian.AppendUint32(h, 0x00010000)
+	h = binary.BigEndian.AppendUint32(h, uint32(length))
+	h = binary.BigEndian.AppendUint16(h, 2)
+	h = binary.BigEndian.AppendUint16(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 1<<20)
+	h = binary.BigEndian.AppendUint32(h, uint32(len(comp)))
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, uint32(privOff))
+	h = binary.BigEndian.AppendUint32(h, uint32(privLen))
+	f := bytes.Join([][]byte{h, dir, comp}, nil)
+	f = append(f, make([]byte, length-len(f))...)
+	t.Logf("file %d bytes, uncompressed %d", len(f), len(g))
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	t0 := time.Now()
+	_, err = Decode(f, 0)
+	runtime.ReadMemStats(&m1)
+	t.Logf("err=%v alloc=%d MiB time=%v", err, (m1.TotalAlloc-m0.TotalAlloc)>>20, time.Since(t0))
+}
+
+func TestWOFF1AllocFromTinyFile(t *testing.T) {
+	const orig = 200 << 20
+	var b []byte
+	b = append(b, "wOFF"...)
+	b = binary.BigEndian.AppendUint32(b, 0x00010000)
+	b = binary.BigEndian.AppendUint32(b, 0) // length, patched
+	b = binary.BigEndian.AppendUint16(b, 1)
+	b = binary.BigEndian.AppendUint16(b, 0)
+	b = binary.BigEndian.AppendUint32(b, 12+16+orig) // totalSfntSize
+	b = append(b, make([]byte, 24)...)               // version, meta, priv
+	// directory entry: tag, offset, compLen, origLen, checksum
+	b = append(b, "abcd"...)
+	b = binary.BigEndian.AppendUint32(b, 64)
+	b = binary.BigEndian.AppendUint32(b, 8)
+	b = binary.BigEndian.AppendUint32(b, orig)
+	b = binary.BigEndian.AppendUint32(b, 0)
+	b = append(b, make([]byte, 64-len(b))...)
+	b = append(b, make([]byte, 8)...) // 8 bytes of garbage "zlib" data
+	binary.BigEndian.PutUint32(b[8:], uint32(len(b)))
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := Decode(b, 0)
+	runtime.ReadMemStats(&m1)
+	t.Logf("file %d bytes: err=%v alloc=%d MiB", len(b), err, (m1.TotalAlloc-m0.TotalAlloc)>>20)
+}

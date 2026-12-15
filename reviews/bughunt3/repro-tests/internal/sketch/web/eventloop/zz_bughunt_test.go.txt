@@ -1,0 +1,16 @@
+package eventloop
+
+import (
+	"testing"
+	"time"
+)
+
+func TestBHNestedAdvance(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	c := NewVirtualClock(t0)
+	c.AfterFunc(5*time.Second, func() { c.Advance(100 * time.Second) })
+	c.Advance(10 * time.Second)
+	if got := c.Now().Sub(t0); got < 105*time.Second {
+		t.Fatalf("clock went backwards: now = t0+%v, want >= 105s", got)
+	}
+}

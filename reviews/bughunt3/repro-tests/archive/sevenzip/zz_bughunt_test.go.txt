@@ -1,0 +1,58 @@
+package sevenzip
+
+import (
+	"bytes"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// bcj2TreeHeader builds a packed (EncodedHeader) header whose one folder
+// chains k BCJ2 coders; all four inputs of coder i are bound to the
+// output of coder i+1, the last BCJ2 reads a Copy coder fed by the one
+// pack stream. outStream rebuilds the shared sub-tree once per input,
+// so it creates 4^k BCJ2 readers.
+func bcj2TreeHeader(k int) []byte {
+	var f []byte
+	nc := k + 2 // k BCJ2, one Copy, one dummy to make numOut = 4k+1
+	f = append(f, byte(nc))
+	for i := 0; i < k; i++ {
+		f = append(f, 0x14, 0x03, 0x03, 0x01, 0x1B, 4, 1)
+	}
+	f = append(f, 0x01, 0x00)               // Copy: 1 in, 1 out
+	f = append(f, 0x11, 0x00, 0, byte(3*k)) // dummy: 0 in, 3k outs
+	// binds: in 4i+j -> out i+1
+	for i := 0; i < k; i++ {
+		for j := 0; j < 4; j++ {
+			f = append(f, byte(4*i+j), byte(i+1))
+		}
+	}
+	h := []byte{0x17, 0x06, 0x00, 0x01, 0x09, 0x01, 0x00, 0x07, 0x0B, 0x01, 0x00}
+	h = append(h, f...)
+	h = append(h, 0x0C)
+	for i := 0; i < 4*k+1; i++ {
+		h = append(h, 1)
+	}
+	h = append(h, 0x00, 0x00)
+	return h
+}
+
+func TestBughuntBCJ2BindTreeBlowup(t *testing.T) {
+	var prev uint64
+	for k := 3; k <= 6; k++ {
+		data := wrapHeader([]byte{0}, bcj2TreeHeader(k))
+		var m0, m1 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+		start := time.Now()
+		_, err := NewReader(bytes.NewReader(data), int64(len(data)), "")
+		runtime.ReadMemStats(&m1)
+		alloc := m1.TotalAlloc - m0.TotalAlloc
+		t.Logf("k=%d archive=%d bytes: NewReader err=%v, allocated %d MiB in %v", k, len(data), err, alloc>>20, time.Since(start))
+		if prev > 0 && alloc < 3*prev {
+			return
+		}
+		prev = alloc
+	}
+	t.Errorf("allocation grows 4x per coder: a %d-byte archive with 8 coders would allocate ~%d GiB", len(wrapHeader([]byte{0}, bcj2TreeHeader(8))), prev*16>>30)
+}

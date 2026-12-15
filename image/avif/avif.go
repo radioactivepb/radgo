@@ -718,10 +718,11 @@ func (d *Decoder) trackSource(data []byte, tracks []*track) (*source, error) {
 		}
 		s.premultiplied = color.refers("prem", alpha.id)
 	}
+	deltas := color.deltas(s.frames)
 	for i := 0; i < s.frames; i++ {
 		var dur time.Duration
 		if color.timescale > 0 {
-			dur = time.Duration(float64(color.delta(i)) / float64(color.timescale) * float64(time.Second))
+			dur = time.Duration(float64(deltas[i]) / float64(color.timescale) * float64(time.Second))
 		}
 		s.durations = append(s.durations, dur)
 	}

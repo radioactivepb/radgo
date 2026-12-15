@@ -274,14 +274,17 @@ func (w *writer) reconstructGlyf(src []byte, glyf, loca *table2, info *glyfInfo)
 		case nc > 0:
 			counts = counts[:0]
 			total := 0
-			for j := 0; j < nc && total < 1<<27; j++ {
-				// Checked each time: 0xFFFE counts of 65535 sum past
-				// 2^31 and wrap a 32-bit int.
+			// The last contour end is a 16-bit value, so a glyph has at
+			// most 65536 points; checking that while summing keeps the
+			// sum from wrapping a 32-bit int and the point slice below
+			// small (#274: it was sized before the check).
+			const maxPoints = 1 << 16
+			for j := 0; j < nc && total <= maxPoints; j++ {
 				n := nPoints.u255()
 				counts = append(counts, n)
 				total += n
 			}
-			if nPoints.bad || total > len(flagS.b)-flagS.off || total >= 1<<27 {
+			if nPoints.bad || total > len(flagS.b)-flagS.off || total > maxPoints {
 				return ErrCorrupt
 			}
 			if cap(pts) < total {

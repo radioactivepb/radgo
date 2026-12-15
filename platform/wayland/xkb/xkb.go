@@ -200,11 +200,19 @@ func Parse(text string) (*Keymap, error) {
 						case "map":
 							p.next()
 							p.expect("[")
+							p.vmodLost = false
 							m := p.modExpr(vmods)
+							lost := p.vmodLost
 							p.expect("]")
 							p.accept("=")
 							lvl := parseLevel(p.next())
-							t.entries = append(t.entries, typeEntry{mods: m, level: lvl})
+							// An entry naming a modifier with no
+							// placeholder bit can never be matched
+							// correctly; with that name dropped it
+							// would match the wrong state, so skip it.
+							if !lost {
+								t.entries = append(t.entries, typeEntry{mods: m, level: lvl})
+							}
 							t.levels = max(t.levels, lvl+1)
 						}
 						p.skipStatement()
@@ -304,9 +312,9 @@ func Parse(text string) (*Keymap, error) {
 	// Types were parsed before we knew the mapping; their virtual modifiers
 	// were recorded as placeholders. Re-resolve them.
 	for _, t := range types {
-		t.mods = resolveMask(t.mods, vmods)
+		t.mods = p.resolveMask(t.mods, vmods)
 		for i := range t.entries {
-			t.entries[i].mods = resolveMask(t.entries[i].mods, vmods)
+			t.entries[i].mods = p.resolveMask(t.entries[i].mods, vmods)
 		}
 	}
 
@@ -338,25 +346,29 @@ func Parse(text string) (*Keymap, error) {
 }
 
 // Virtual modifiers are tracked as bits above the 8 real ones until the
-// mapping is known. vmodBit assigns each name a placeholder bit.
-var vmodOrder = []string{}
-
-func vmodBit(name string) uint32 {
-	for i, n := range vmodOrder {
+// mapping is known. vmodBit assigns each name a placeholder bit. The
+// table belongs to one Parse (radui-go issue #175): a package table
+// leaked names from one keymap into the next and raced between
+// concurrent calls. Only 24 bits are free; vmodBit returns 0 for a name
+// past the 24th and sets p.vmodLost, so the caller can drop a type
+// entry that would otherwise match with no modifier held.
+func (p *parser) vmodBit(name string) uint32 {
+	for i, n := range p.vmodOrder {
 		if n == name {
 			return 1 << (8 + i)
 		}
 	}
-	if len(vmodOrder) >= 24 {
+	if len(p.vmodOrder) >= 24 {
+		p.vmodLost = true
 		return 0
 	}
-	vmodOrder = append(vmodOrder, name)
-	return 1 << (8 + len(vmodOrder) - 1)
+	p.vmodOrder = append(p.vmodOrder, name)
+	return 1 << (8 + len(p.vmodOrder) - 1)
 }
 
-func resolveMask(m uint32, vmods map[string]uint32) uint32 {
+func (p *parser) resolveMask(m uint32, vmods map[string]uint32) uint32 {
 	out := m & 0xff
-	for i, n := range vmodOrder {
+	for i, n := range p.vmodOrder {
 		if m&(1<<(8+i)) != 0 {
 			out |= vmods[n]
 		}
@@ -514,6 +526,11 @@ func isIdent(c byte) bool {
 type parser struct {
 	toks []string
 	i    int
+	// vmodOrder holds the virtual modifier names seen so far, in the
+	// order of their placeholder bits; vmodLost is set when a name did
+	// not get one (see vmodBit).
+	vmodOrder []string
+	vmodLost  bool
 }
 
 func (p *parser) eof() bool { return p.i >= len(p.toks) }
@@ -600,7 +617,7 @@ func (p *parser) virtualMods(vmods map[string]uint32) {
 		if name == "," {
 			continue
 		}
-		vmodBit(name)
+		p.vmodBit(name)
 		if _, ok := vmods[name]; !ok {
 			vmods[name] = 0
 		}
@@ -630,7 +647,7 @@ func (p *parser) modExpr(vmods map[string]uint32) uint32 {
 			if r, ok := realMods[t]; ok {
 				m |= r
 			} else {
-				m |= vmodBit(t)
+				m |= p.vmodBit(t)
 			}
 		}
 		if !p.accept("+") {

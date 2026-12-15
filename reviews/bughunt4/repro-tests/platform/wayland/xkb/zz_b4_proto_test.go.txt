@@ -1,0 +1,56 @@
+package xkb
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// PROTO-6: vmodOrder is package-global. A keymap naming 24 junk virtual
+// modifiers fills it for the life of the process, so every later keymap's
+// virtual modifiers (LevelThree for AltGr) resolve to nothing.
+func TestB4ProtoVmodOrderPoisoned(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_types { virtual_modifiers ")
+	for i := 0; i < 24; i++ {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, "Junk%d", i)
+	}
+	b.WriteString("; }; xkb_symbols { key <A> { [ a ] }; }; };")
+	if _, err := Parse(b.String()); err != nil {
+		t.Fatal(err)
+	}
+	km := load(t, "us-de.xkb")
+	for _, c := range []struct {
+		mods uint32
+		want rune
+	}{{0, 'q'}, {ModShift, 'Q'}, {ModMod1 | ModMod5, '@'}} {
+		sym, _ := km.Lookup(kQ, 1, c.mods)
+		if Rune(sym) != c.want {
+			t.Errorf("after a keymap with 24 virtual modifiers, us-de group 2 Q with mods %#x = %q, want %q", c.mods, Rune(sym), c.want)
+		}
+	}
+}
+
+// Parse is not safe for concurrent use: vmodOrder is written without a lock.
+func TestB4ProtoParseConcurrent(t *testing.T) {
+	data, err := os.ReadFile("testdata/us-de.xkb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			Parse(strings.ReplaceAll(text, "LevelThree", fmt.Sprintf("LvlX%d", i)))
+		}(i)
+	}
+	wg.Wait()
+}
+

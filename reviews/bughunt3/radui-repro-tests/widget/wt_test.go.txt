@@ -1,0 +1,164 @@
+package widget
+
+import (
+	"runtime"
+	"unicode/utf8"
+	"git.radon.win/radon/radui-go/gfx"
+	"strings"
+	"time"
+	"git.radon.win/radon/radlib-go/doc/markdown"
+	"testing"
+
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/window"
+)
+
+func TestWT_IMEDeleteAfterAtEnd(t *testing.T) {
+	f := NewTextField("")
+	r, _ := newTestRoot(t, 300, 60, f)
+	_ = r
+	f.SetText("abc")
+	f.IME(window.IMEEvent{DeleteAfter: 1, CursorBegin: -1, CursorEnd: -1})
+}
+
+func TestWT_A11yOnChangeTwice(t *testing.T) {
+	f := NewTextField("")
+	newTestRoot(t, 300, 60, f)
+	n := 0
+	f.OnChange = func(string) { n++ }
+	f.AccessRequest(-1, a11y.Request{Kind: a11y.SetText, Str: "hi"})
+	if n != 1 {
+		t.Fatalf("OnChange called %d times", n)
+	}
+}
+
+func TestWT_ReplaceReadOnly(t *testing.T) {
+	a := NewTextArea()
+	newTestRoot(t, 300, 100, a)
+	a.SetText("hello")
+	a.SetReadOnly(true)
+	a.Replace(0, 5, "world")
+	if a.Text() != "world" {
+		t.Fatalf("got %q", a.Text())
+	}
+}
+
+func TestWT_TabStylesScaling(t *testing.T) {
+	for _, n := range []int{40000} {
+		line := strings.Repeat("\tw", n)
+		start := time.Now()
+		c := NewCodeEditor()
+		c.SetText(line)
+		r, _ := newTestRoot(t, 600, 400, c)
+		c.SetStyler(&wordStyler{})
+		r.Frame()
+		t.Logf("n=%d tabs: %v", n, time.Since(start))
+	}
+}
+
+func TestWT_ListDepthScaling(t *testing.T) {
+	for _, n := range []int{2000, 4000, 8000} {
+		src := strings.Repeat("- a\n\ntext\n\n", n)
+		doc := markdown.Parse([]byte(src), nil)
+		bl := MarkdownBlocks(doc)
+		start := time.Now()
+		d := NewDocView(bl...)
+		_ = d
+		t.Logf("n=%d lists (%d blocks): build %v", n, len(bl), time.Since(start))
+	}
+}
+
+func TestWT_DeepQuote(t *testing.T) {
+	for _, n := range []int{1000, 10000, 100000} {
+		src := strings.Repeat(">", n) + " x\n"
+		start := time.Now()
+		doc := markdown.Parse([]byte(src), nil)
+		bl := MarkdownBlocks(doc)
+		t.Logf("quote n=%d parse+blocks %v", n, time.Since(start))
+		start = time.Now()
+		d := NewDocView(bl...)
+		_ = d
+		t.Logf("quote n=%d docview %v", n, time.Since(start))
+	}
+}
+
+func TestWT_DeepFrame(t *testing.T) {
+	for _, n := range []int{2000} {
+		for _, k := range []string{"- "} {
+			src := strings.Repeat(k, n) + "x\n"
+			v := NewMarkdownView(src)
+			start := time.Now()
+			r, _ := newTestRoot(t, 400, 300, v)
+			r.Frame()
+			t.Logf("%q x%d frame %v", k, n, time.Since(start))
+		}
+	}
+}
+
+func TestWT_PasswordWordSelect(t *testing.T) {
+	f := NewPasswordField("")
+	r, _ := newTestRoot(t, 300, 60, f)
+	r.Frame()
+	f.SetText("hunter2 is my pass")
+	r.Frame()
+	x, y := f.textOrigin()
+	// double click on the first bullet
+	f.Event(&PointerEvent{Kind: PointerDown, Button: window.ButtonLeft, Clicks: 2, Pos: gfxPt(x+2, y+5)})
+	a, b := f.Selection()
+	t.Logf("double click in password field selected bytes [%d,%d) of %q", a, b, f.Text())
+	f.Select(0, 0)
+	f.ed.key(&KeyEvent{Pressed: true, Key: window.KeyRight, Mods: ModWord}, 0)
+	t.Logf("Ctrl+Right moved caret to %d", f.ed.caret)
+}
+
+func TestWT_PasswordPreeditCaret(t *testing.T) {
+	f := NewPasswordField("")
+	r, _ := newTestRoot(t, 300, 60, f)
+	r.Frame()
+	f.SetText("ab")
+	f.SetPreedit("nihao", 5)
+	l := f.ed.layout(Inf)
+	got, _, _ := l.Caret(f.ed.toDisplay(f.ed.caret) + len(f.ed.preedit))
+	want, _, _ := l.Caret(f.ed.toDisplay(f.ed.caret) + 5*len("•"))
+	t.Logf("caret x used by reveal=%v, end of preedit=%v, len(displayText)=%d", got, want, len(l.Text))
+}
+
+func gfxPt(x, y float64) gfx.Point { return gfx.Point{X: x, Y: y} }
+
+func TestWT_CRInField(t *testing.T) {
+	f := NewTextField("")
+	r, _ := newTestRoot(t, 300, 60, f)
+	r.Frame()
+	f.SetText("ab")
+	h1 := f.ed.layout(Inf).Height
+	f.SetText("a\rb c")
+	l := f.ed.layout(Inf)
+	t.Logf("text %q lines=%d height %v vs %v", f.Text(), len(l.Lines()), l.Height, h1)
+	f.SetText("")
+	f.IME(window.IMEEvent{Commit: "x\ry", CursorBegin: -1, CursorEnd: -1})
+	t.Logf("after IME commit with CR: %q", f.Text())
+}
+
+func TestWT_CodeReplaceMidRune(t *testing.T) {
+	c, _, _ := newTestCode(t, "aé b")
+	c.Replace(2, 2, "X") // offset 2 is inside the 2-byte é
+	t.Logf("text %q valid=%v", c.Text(), utf8.ValidString(c.Text()))
+	a := NewTextArea()
+	newTestRoot(t, 300, 100, a)
+	a.SetText("aé b")
+	a.Replace(2, 2, "X")
+	t.Logf("TextArea text %q valid=%v", a.Text(), utf8.ValidString(a.Text()))
+}
+
+func TestWT_CodeAccessLongLine(t *testing.T) {
+	for _, n := range []int{250 << 10, 1 << 20} {
+		c, r, _ := newTestCode(t, longLine(n))
+		_ = c
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		start := time.Now()
+		r.AccessTree("x")
+		runtime.ReadMemStats(&m1)
+		t.Logf("%d-byte single line: AccessTree %v, %d MB allocated", n, time.Since(start), (m1.TotalAlloc-m0.TotalAlloc)>>20)
+	}
+}

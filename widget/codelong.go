@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -366,11 +367,17 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 	if !c.noCull {
 		k = sort.Search(len(r.pieces), func(k int) bool { return r.pieces[k].x+r.pieces[k].adv >= xl-m })
 	}
+	// [dlo, dhi) is the display text of the pieces drawn.
+	dlo, dhi := math.MaxInt, -1
+	if k < len(r.pieces) {
+		dlo = r.pieces[k].at
+	}
 	for ; k < len(r.pieces); k++ {
 		pc := r.pieces[k]
 		if !c.noCull && pc.x > xr+m {
 			break
 		}
+		dhi = pc.at + len(pc.s)
 		c.chunksDrawn++
 		y := ty + r.asc - pc.top
 		if lay := pc.layout(); pc.rich != nil {
@@ -381,12 +388,43 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 	}
 	// The wavy marks in view, as paraLayout.drawWavy draws them: a
 	// zigzag of step-wide segments from the mark's start.
+	//
+	// Marks are culled by display offset before any caret position is
+	// found, and the positions of those left come from one carets pass
+	// in offset order: a caretAt per mark rebuilt a chunk's caret table
+	// each time, and laid out again every chunk holding a mark, so a
+	// repaint of a long line full of spelling marks took seconds
+	// (radui-go issue #172).
+	var offs []int
+	for _, mk := range r.marks {
+		if c.noCull || mk.end >= dlo && mk.start <= dhi {
+			offs = append(offs, mk.start, mk.end)
+		}
+	}
+	if len(offs) == 0 {
+		return
+	}
+	slices.Sort(offs)
+	offs = slices.Compact(offs)
+	xs := make([]float64, len(offs))
+	at := r.carets()
+	for i, d := range offs {
+		xs[i] = at(d)
+	}
+	xOf := func(d int) float64 {
+		i, _ := slices.BinarySearch(offs, d)
+		return xs[i]
+	}
+	c.marksPlaced += len(offs)
 	const step = 2.0
 	base := ty + r.asc + 2
 	for _, mk := range r.marks {
-		x0, x1 := r.caretAt(mk.start), r.caretAt(mk.end)
+		if !c.noCull && (mk.end < dlo || mk.start > dhi) {
+			continue
+		}
+		x0, x1 := xOf(mk.start), xOf(mk.end)
 		if x1 < x0 {
-			x0, x1 = x1, x0
+			x0, x1 = x1, x0 // right-to-left text
 		}
 		k := 0
 		if !c.noCull {
@@ -439,6 +477,16 @@ func (c *CodeEditor) trimChunks() {
 		clear(c.laidOut[len(keep):])
 		c.laidOut = keep
 	}
+	c.trimChunkCache()
+}
+
+// trimChunkCache drops the cached chunks no current row uses, once
+// codeChunkSlack chunks were added since it last ran or the cache holds
+// that many more than the rows use. trimChunks runs it on every paint,
+// and lineEdited once codeChunkSlack chunks were added, so edits to an editor
+// that is not painted (a hidden tab) do not grow the cache without
+// bound (radui-go issue #174).
+func (c *CodeEditor) trimChunkCache() {
 	live := 0
 	for _, r := range c.rows {
 		live += len(r.pieces)
@@ -716,7 +764,7 @@ func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, styles []T
 	c0 := old[k0].at
 	for reach := 4 * codeChunkMax; ; reach *= 4 {
 		we := min(n, hi+64+reach)
-		w := c.slice(ls+c0, ls+we)
+		w := codeNoBreaks(c.slice(ls+c0, ls+we)) // as row shows it
 		if strings.IndexByte(w[lo-c0:hi-c0], '\t') >= 0 {
 			return nil // a tab came in: display offsets move
 		}

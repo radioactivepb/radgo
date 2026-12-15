@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"math"
+
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/window"
 )
@@ -172,8 +174,8 @@ func (s *SplitView) along(p gfx.Point) float64 {
 
 func (s *SplitView) moveTo(pos float64) {
 	room := s.length() - splitBar
-	if room <= 0 {
-		return
+	if room <= 0 || math.IsNaN(pos) {
+		return // a NaN position leaves the divider (radui-go issue #177)
 	}
 	lo, hi := s.MinFirst, room-s.MinSecond
 	if lo <= hi {

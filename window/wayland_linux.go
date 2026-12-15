@@ -647,6 +647,7 @@ func (ww *wlWindow) close() {
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
 	}
+	b.dndClosed(ww)
 	if ww.exported != nil {
 		ww.exported.Destroy()
 	}

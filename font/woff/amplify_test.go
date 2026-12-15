@@ -1,0 +1,114 @@
+package woff
+
+import (
+	"bytes"
+	"encoding/binary"
+	"runtime"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/compress/brotli"
+	"git.radon.win/radon/radlib-go/internal/testutil"
+)
+
+// b128 encodes v as a WOFF2 UIntBase128.
+func b128(v uint32) []byte {
+	var out []byte
+	var tmp []byte
+	for {
+		tmp = append([]byte{byte(v & 0x7f)}, tmp...)
+		v >>= 7
+		if v == 0 {
+			break
+		}
+	}
+	for i := range tmp {
+		if i < len(tmp)-1 {
+			tmp[i] |= 0x80
+		}
+	}
+	return append(out, tmp...)
+}
+
+// Regression test for #274: a simple glyph whose contour point counts sum
+// far past 65536 made reconstructGlyf allocate 24 bytes per claimed point
+// before the contour-end check rejected it (1.2 GiB from a 1 MB file).
+func TestWOFF2GlyfPointCountBeforeAlloc(t *testing.T) {
+	ncont := 100 // x 65535 points
+	if testutil.RaceEnabled {
+		ncont = 30
+	}
+	total := ncont * 65535
+	var nc, np []byte
+	nc = binary.BigEndian.AppendUint16(nc, uint16(ncont))
+	for i := 0; i < ncont; i++ {
+		np = append(np, 253, 0xff, 0xff)
+	}
+	flags := make([]byte, total)
+	glyph := make([]byte, total+1) // triplets (0,0) + isize u255 = 0
+	bbox := make([]byte, 4)
+	streams := [][]byte{nc, np, flags, glyph, nil, bbox, nil}
+	var g []byte
+	g = binary.BigEndian.AppendUint16(g, 0)
+	g = binary.BigEndian.AppendUint16(g, 0)
+	g = binary.BigEndian.AppendUint16(g, 1) // numGlyphs
+	g = binary.BigEndian.AppendUint16(g, 0)
+	for _, s := range streams {
+		g = binary.BigEndian.AppendUint32(g, uint32(len(s)))
+	}
+	for _, s := range streams {
+		g = append(g, s...)
+	}
+	// loca (short) 2 entries = 4 bytes
+	comp, err := brotli.Encode(g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dir []byte
+	dir = append(dir, 10) // glyf, transform version 0
+	dir = append(dir, b128(uint32(len(g)))...)
+	dir = append(dir, b128(uint32(len(g)))...)
+	dir = append(dir, 11) // loca
+	dir = append(dir, b128(4)...)
+	dir = append(dir, b128(0)...)
+	need := len(g)/100 + 1
+	hdr := 48 + len(dir) + len(comp)
+	pad4 := func(n int) int { return (n + 3) &^ 3 }
+	compEnd := hdr
+	privOff := pad4(compEnd)
+	privLen := 0
+	if privOff+0 < need+100 {
+		privLen = need + 100 - privOff
+	}
+	length := privOff + privLen
+	var h []byte
+	h = append(h, "wOF2"...)
+	h = binary.BigEndian.AppendUint32(h, 0x00010000)
+	h = binary.BigEndian.AppendUint32(h, uint32(length))
+	h = binary.BigEndian.AppendUint16(h, 2)
+	h = binary.BigEndian.AppendUint16(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 1<<20)
+	h = binary.BigEndian.AppendUint32(h, uint32(len(comp)))
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, 0)
+	h = binary.BigEndian.AppendUint32(h, uint32(privOff))
+	h = binary.BigEndian.AppendUint32(h, uint32(privLen))
+	f := bytes.Join([][]byte{h, dir, comp}, nil)
+	f = append(f, make([]byte, length-len(f))...)
+	t.Logf("file %d bytes, uncompressed %d", len(f), len(g))
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err = Decode(f, 0)
+	runtime.ReadMemStats(&m1)
+	alloc := m1.TotalAlloc - m0.TotalAlloc
+	t.Logf("err=%v alloc=%d MiB", err, alloc>>20)
+	if err != ErrCorrupt {
+		t.Fatalf("Decode: %v, want ErrCorrupt", err)
+	}
+	// The decompressed stream itself is len(g); the old code added 24
+	// bytes per claimed point on top.
+	if limit := 4*uint64(len(g)) + 16<<20; alloc > limit {
+		t.Fatalf("Decode allocated %d MiB for a %d-byte glyf stream", alloc>>20, len(g))
+	}
+}

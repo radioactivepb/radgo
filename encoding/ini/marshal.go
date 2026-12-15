@@ -697,7 +697,7 @@ func (w *writer) plainOK(s string) bool {
 		if i > 0 && l != "" && (isBlank(l[0]) || strings.IndexByte(w.comments, t[0]) >= 0) {
 			return false
 		}
-		if i > 0 && l != "" && isBlank(l[len(l)-1]) {
+		if l != "" && isBlank(l[len(l)-1]) { // Parse trims every line (#256)
 			return false
 		}
 		if w.o.InlineComments {

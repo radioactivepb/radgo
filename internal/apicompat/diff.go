@@ -26,6 +26,7 @@ const (
 	KindConstValue     = "const-value"     // constant's value changed
 	KindTypeParams     = "type-params"     // number of type parameters changed
 	KindConstraint     = "constraint"      // type parameter constraint tightened or changed
+	KindSealed         = "sealed"          // interface gained an unexported method
 
 	// Compatible.
 	KindPackageAdded      = "package-added"
@@ -332,7 +333,11 @@ func (d *differ) typeDecl(path, k string, oo, no *apiObj, q types.Qualifier, qui
 			d.emit(path, k, KindComparable, false, "struct is no longer comparable (== and map keys break)")
 		}
 	case "interface":
-		// Compared method by method.
+		// Compared method by method; an unexported method is not listed,
+		// so check for one appearing here (#307).
+		if !oo.Sealed && no.Sealed {
+			d.emit(path, k, KindSealed, false, "interface gained an unexported method; types outside the package no longer implement it")
+		}
 	case "constraint interface":
 		quiet[k] = true
 		switch compareConstraint(ou, nu, nil) {

@@ -1,0 +1,35 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestHuntRenameDots(t *testing.T) {
+	s := &Store{Root: t.TempDir()}
+	p, _ := s.Create("", "x", "body")
+	to, err := s.Rename(p, "Meeting 2024.05")
+	t.Logf("rename x.md -> %q err=%v", to, err)
+}
+
+func TestHuntRenameCaseOverwrite(t *testing.T) {
+	s := &Store{Root: t.TempDir()}
+	os.WriteFile(filepath.Join(s.Root, "a.md"), []byte("AAA"), 0o644)
+	os.WriteFile(filepath.Join(s.Root, "A.md"), []byte("BIG"), 0o644)
+	to, err := s.Rename("a.md", "A")
+	t.Logf("rename a.md -> %q err=%v", to, err)
+	b, _ := os.ReadFile(filepath.Join(s.Root, "A.md"))
+	ents, _ := os.ReadDir(s.Root)
+	for _, e := range ents {
+		t.Logf("file %s", e.Name())
+	}
+	t.Logf("A.md now %q", b)
+}
+
+func TestHuntMoveSame(t *testing.T) {
+	s := &Store{Root: t.TempDir()}
+	p, _ := s.Create("", "x", "body")
+	to, err := s.Move(p, "")
+	t.Logf("move %s -> %q err=%v", p, to, err)
+}

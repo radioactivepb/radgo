@@ -1,0 +1,79 @@
+//go:build linux
+
+package wayland
+
+import (
+	"errors"
+	"os"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// PROTO: DispatchTimeout(0) must handle what is already readable.
+func TestProtoDispatchTimeoutZeroReadsPending(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fileConn(t, fds[0])
+	server := fileConn(t, fds[1])
+	defer server.Close()
+	c := NewConn(client).conn
+	got := 0
+	cb := &Callback{OnDone: func(uint32) { got++ }}
+	c.Register(&cb.Proxy, cb)
+	server.Write(msg(cb.id, 0, order.AppendUint32(nil, 5)))
+	time.Sleep(50 * time.Millisecond)
+	for i := 0; i < 5; i++ {
+		ok, err := c.DispatchTimeout(0)
+		t.Logf("DispatchTimeout(0) #%d = %v, %v; callbacks=%d", i, ok, err, got)
+	}
+	if got != 1 {
+		t.Fatalf("event already readable was never dispatched by DispatchTimeout(0)")
+	}
+}
+
+// PROTO: keymap size larger than the file -> SIGBUS on read.
+func TestProtoReadKeymapSizeBeyondFile(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "km")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("xkb_keymap {};")
+	fd, err := syscall.Dup(int(f.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	s, err := ReadKeymap(fd, 1<<20) // compositor claims 1 MiB
+	t.Logf("len=%d err=%v", len(s), err)
+}
+
+// PROTO: a server new_id that names an existing client object replaces it.
+func TestProtoServerNewIDClobbersDisplay(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fileConn(t, fds[0])
+	server := fileConn(t, fds[1])
+	defer server.Close()
+	c := NewConn(client).conn
+	dev := &DataDevice{}
+	c.Register(&dev.Proxy, dev)
+	// data_offer with new_id 1 (wl_display), then wl_display.error.
+	server.Write(msg(dev.id, 0, order.AppendUint32(nil, 1)))
+	body := order.AppendUint32(nil, 1)
+	body = order.AppendUint32(body, 3)
+	body = order.AppendUint32(body, 5)
+	body = append(body, "boom\x00\x00\x00\x00"...)
+	server.Write(msg(1, 0, body))
+	time.Sleep(50 * time.Millisecond)
+	ok, err := c.DispatchTimeout(time.Second)
+	t.Logf("dispatched=%v err=%v; object 1 is now %T", ok, err, c.Lookup(1))
+	var pe *ProtocolError
+	if _, isDisplay := c.Lookup(1).(*Display); !isDisplay || !errors.As(err, &pe) {
+		t.Fatalf("server new_id 1 replaced wl_display; its error event was not reported as a ProtocolError")
+	}
+}

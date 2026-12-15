@@ -120,6 +120,9 @@ type reader struct {
 	nums          map[string]*numDef
 	doc           *Document
 	images        int
+	// imageData caches the bytes of each image part, so a part referenced
+	// many times is read and retained once.
+	imageData map[string][]byte
 }
 
 // style is a paragraph, character or table style.
@@ -770,9 +773,17 @@ func (rd *reader) image(rels map[string]opc.Rel, id string) *Image {
 	}
 	img := &Image{ContentType: rd.pkg.ContentType(rel.Target), Name: path.Base(rel.Target)}
 	if !rd.opt.NoImages {
-		data, err := rd.pkg.Read(rel.Target)
-		if err != nil {
-			return nil
+		data, ok := rd.imageData[rel.Target]
+		if !ok {
+			var err error
+			data, err = rd.pkg.Read(rel.Target)
+			if err != nil {
+				return nil
+			}
+			if rd.imageData == nil {
+				rd.imageData = map[string][]byte{}
+			}
+			rd.imageData[rel.Target] = data
 		}
 		img.Data = data
 	}

@@ -38,6 +38,11 @@ type parser struct {
 	flags  flagNode
 	header []string
 	pend   []pending
+	// htab and hflags are the current header's table and flags node
+	// (root and &flags before the first header), resolved once per
+	// header so each key does not walk the whole header path (#254).
+	htab   map[string]any
+	hflags *flagNode
 
 	// rec, when set, records keys and value positions (record.go); hdr
 	// is the node of the current header's table, cur that of the array or
@@ -92,6 +97,7 @@ func parseRec(src []byte, v11, rec bool) (m map[string]any, r *recorder, err err
 		src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
 	}
 	p := &parser{src: src, v11: v11, root: map[string]any{}}
+	p.htab, p.hflags = p.root, &p.flags
 	if rec {
 		p.rec = newRecorder(src)
 		p.hdr = p.rec.root
@@ -303,10 +309,11 @@ func (p *parser) tableHeader() {
 		p.failAt(at, "table %s is defined more than once", join(k))
 	}
 	p.flags.set(k, flagExplicit, false)
-	if p.nest(p.root, k, true) == nil {
+	t := p.nest(p.root, k, true)
+	if t == nil {
 		p.failAt(at, "key %s is already a value, not a table", join(k))
 	}
-	p.header = k
+	p.header, p.htab, p.hflags = k, t, p.flags.node(k)
 	if p.rec != nil {
 		p.recHeader(k, at)
 	}
@@ -334,15 +341,16 @@ func (p *parser) arrayTableHeader() {
 		p.failAt(at, "key %s is already a value, not a table", join(k[:len(k)-1]))
 	}
 	last := k[len(k)-1]
+	t := map[string]any{}
 	switch a := parent[last].(type) {
 	case nil:
-		parent[last] = aot{map[string]any{}}
+		parent[last] = aot{t}
 	case aot:
-		parent[last] = append(a, map[string]any{})
+		parent[last] = append(a, t)
 	default:
 		p.failAt(at, "key %s is already defined and is not an array of tables", join(k))
 	}
-	p.header = k
+	p.header, p.htab, p.hflags = k, t, p.flags.node(k)
 	if p.rec != nil {
 		p.recHeader(k, at)
 	}
@@ -396,12 +404,10 @@ func (p *parser) nest(t map[string]any, k []string, lists bool) map[string]any {
 
 func (p *parser) finalizePending() {
 	for _, pd := range p.pend {
-		n := &p.flags
-		for i, s := range pd.abs[:len(pd.abs)-1] {
+		n := pd.from
+		for _, s := range pd.key[:len(pd.key)-1] {
 			n = n.child(s, true)
-			if i+1 >= pd.from {
-				n.flags |= flagExplicit
-			}
+			n.flags |= flagExplicit
 		}
 	}
 	p.pend = p.pend[:0]
@@ -418,12 +424,15 @@ func (p *parser) keyValue() {
 	}
 	p.pos++
 	p.skipWS()
-	abs := make([]string, 0, len(p.header)+len(k))
-	abs = append(append(abs, p.header...), k...)
-	if len(abs) > maxDepth {
+	// abs is the key's full path, built only for error messages.
+	abs := func(n int) []string {
+		a := make([]string, 0, len(p.header)+n)
+		return append(append(a, p.header...), k[:n]...)
+	}
+	if len(p.header)+len(k) > maxDepth {
 		p.failAt(at, "tables nested too deeply")
 	}
-	p.depth = len(abs)
+	p.depth = len(p.header) + len(k)
 	if p.rec != nil {
 		p.cur = p.rec.keyValue(p.hdr, k, p.keyAt, p.pos)
 	}
@@ -433,41 +442,43 @@ func (p *parser) keyValue() {
 	// Dotted keys define tables: those must not be defined already, and
 	// become defined once the next table header starts.
 	if len(k) > 1 {
-		n := &p.flags
-		for i, s := range abs[:len(abs)-1] {
+		n := p.hflags
+		for i, s := range k[:len(k)-1] {
 			if n = n.child(s, false); n == nil {
 				break
 			}
-			if i >= len(p.header) && n.flags&flagExplicit != 0 {
-				p.failAt(at, "cannot use dotted keys to add to table %s, which is already defined", join(abs[:i+1]))
+			if n.flags&flagExplicit != 0 {
+				p.failAt(at, "cannot use dotted keys to add to table %s, which is already defined", join(abs(i+1)))
 			}
 		}
-		p.pend = append(p.pend, pending{abs, len(p.header) + 1})
+		p.pend = append(p.pend, pending{p.hflags, k})
 	}
-	parent := abs[:len(abs)-1]
-	if p.flags.is(parent, flagFrozen) {
-		p.failAt(at, "cannot add keys to %s, which is an inline table", join(parent))
+	// The header itself is never frozen (its header line checked that,
+	// and keys below it only freeze their own subtrees), so only the
+	// key's own path needs checking.
+	if p.hflags.is(k[:len(k)-1], flagFrozen) {
+		p.failAt(at, "cannot add keys to %s, which is an inline table", join(abs(len(k)-1)))
 	}
-	t := p.nest(p.root, parent, true)
+	t := p.nest(p.htab, k[:len(k)-1], true)
 	if t == nil {
-		p.failAt(at, "key %s is already a value, not a table", join(parent))
+		p.failAt(at, "key %s is already a value, not a table", join(abs(len(k)-1)))
 	}
-	stem := abs[len(abs)-1]
+	stem := k[len(k)-1]
 	if _, dup := t[stem]; dup {
-		p.failAt(at, "key %s is defined more than once", join(abs))
+		p.failAt(at, "key %s is defined more than once", join(abs(len(k))))
 	}
 	switch v.(type) {
 	case map[string]any, []any:
-		p.flags.set(abs, flagFrozen, true)
+		p.hflags.set(k, flagFrozen, true)
 	}
 	t[stem] = v
 }
 
-// pending marks the tables abs[:from] ... abs[:len(abs)-1] as defined at
-// the next table header.
+// pending marks the tables along key[:len(key)-1], below the flags node
+// from, as defined at the next table header.
 type pending struct {
-	abs  []string
-	from int
+	from *flagNode
+	key  []string
 }
 
 func (p *parser) value() any {
@@ -1167,6 +1178,15 @@ func (f *flagNode) unsetAll(key []string) {
 		}
 	}
 	delete(n.nested, key[len(key)-1])
+}
+
+// node returns the node at key, creating the path as needed.
+func (f *flagNode) node(key []string) *flagNode {
+	n := f
+	for _, k := range key {
+		n = n.child(k, true)
+	}
+	return n
 }
 
 func (f *flagNode) is(key []string, flag uint8) bool {

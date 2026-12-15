@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to radlib-go. Full notes for each release are in `release/vX.Y.Z-notes.md`. Versions follow semantic versioning; the tag is `vX.Y.Z`.
+
+## v1.2.0 (2026-12-14)
+
+Rollback point before 1.2.1. Includes the former v1.1.1 checks (no v1.1.1 tag). New API, fixes and behaviour changes: see [release/v1.2.0-notes.md](release/v1.2.0-notes.md). Real-machine checks still open (#185, #50, #49, #51, #15) moved to v1.2.1.
+
+## v1.1.0 (2026-12-13)
+
+See [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
+
+## v1.0.1, v1.0.0 and earlier
+
+See the `release/` notes and the closed milestones.

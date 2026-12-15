@@ -55,7 +55,8 @@ type qnode struct {
 // not matter with DefaultTokenizer, and a word that tokenizes to several
 // terms ("don't", "東京") is matched as a phrase. A query of only
 // excluded words matches every other document. A field name the index
-// has never seen is read as ordinary text.
+// has never seen is read as ordinary text. Parentheses nest at most
+// 1000 deep; deeper pairs are ignored.
 func ParseQuery(s string) *Query {
 	p := &qparser{src: s}
 	p.next()
@@ -199,10 +200,17 @@ type qtoken struct {
 	whole  string
 }
 
+// maxQueryDepth bounds how deep parentheses nest in a parsed query, so a
+// hostile query cannot exhaust the stack (#259). Parentheses deeper than
+// this are ignored, together with their matching ")".
+const maxQueryDepth = 1000
+
 type qparser struct {
-	src string
-	pos int
-	tok qtoken
+	src   string
+	pos   int
+	tok   qtoken
+	depth int // open groups
+	skip  int // ignored "(" whose ")" is still to come
 }
 
 func isQuerySpace(r rune) bool { return unicode.IsSpace(r) }
@@ -211,7 +219,9 @@ func (p *qparser) next() {
 	s := p.src
 	for p.pos < len(s) {
 		r, n := utf8.DecodeRuneInString(s[p.pos:])
-		if !isQuerySpace(r) {
+		if r == ')' && p.skip > 0 { // closes an ignored "("
+			p.skip--
+		} else if !isQuerySpace(r) {
 			break
 		}
 		p.pos += n
@@ -376,8 +386,15 @@ func (p *qparser) parseUnary() *qnode {
 func (p *qparser) parsePrimary() *qnode {
 	switch p.tok.kind {
 	case tkLParen:
+		if p.depth >= maxQueryDepth {
+			p.skip++
+			p.next()
+			return nil
+		}
+		p.depth++
 		p.next()
 		n := p.parseOr()
+		p.depth--
 		if p.tok.kind == tkRParen {
 			p.next()
 		}

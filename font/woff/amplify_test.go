@@ -112,3 +112,38 @@ func TestWOFF2GlyfPointCountBeforeAlloc(t *testing.T) {
 		t.Fatalf("Decode allocated %d MiB for a %d-byte glyf stream", alloc>>20, len(g))
 	}
 }
+
+// Regression test for #277: a 72-byte WOFF 1.0 file declaring a 200 MiB
+// table backed by 8 bytes of zlib data made Decode allocate 200 MiB (twice)
+// before inflating failed. No zlib stream expands more than 1032:1.
+func TestWOFF1DeclaredSizeBeyondZlibRatio(t *testing.T) {
+	const orig = 200 << 20
+	var b []byte
+	b = append(b, "wOFF"...)
+	b = binary.BigEndian.AppendUint32(b, 0x00010000)
+	b = binary.BigEndian.AppendUint32(b, 0) // length, patched
+	b = binary.BigEndian.AppendUint16(b, 1)
+	b = binary.BigEndian.AppendUint16(b, 0)
+	b = binary.BigEndian.AppendUint32(b, 12+16+orig) // totalSfntSize
+	b = append(b, make([]byte, 24)...)               // version, meta, priv
+	// directory entry: tag, offset, compLen, origLen, checksum
+	b = append(b, "abcd"...)
+	b = binary.BigEndian.AppendUint32(b, 64)
+	b = binary.BigEndian.AppendUint32(b, 8)
+	b = binary.BigEndian.AppendUint32(b, orig)
+	b = binary.BigEndian.AppendUint32(b, 0)
+	b = append(b, make([]byte, 64-len(b))...)
+	b = append(b, make([]byte, 8)...) // 8 bytes of garbage "zlib" data
+	binary.BigEndian.PutUint32(b[8:], uint32(len(b)))
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := Decode(b, 0)
+	runtime.ReadMemStats(&m1)
+	alloc := m1.TotalAlloc - m0.TotalAlloc
+	if err != ErrCorrupt {
+		t.Fatalf("Decode: %v, want ErrCorrupt", err)
+	}
+	if alloc > 1<<20 {
+		t.Fatalf("%d-byte file made Decode allocate %d MiB", len(b), alloc>>20)
+	}
+}

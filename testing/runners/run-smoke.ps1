@@ -19,8 +19,8 @@ param(
 if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot be used together."; exit 2 }
 
 # The commits under test. Change them here only.
-$RadlibCommit = "99260141"  # TODO-REPIN: re-pin after the remaining fixes merge
-$RaduiCommit  = "812973c"  # TODO-REPIN: re-pin after the remaining fixes merge
+$RadlibCommit = "0215e9f6"
+$RaduiCommit  = "353b755b"
 
 $Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "radtest-1.3.0" }
 $LogDir = Join-Path $Base "logs"

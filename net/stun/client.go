@@ -117,16 +117,18 @@ type Client struct {
 	conn net.PacketConn
 	tr   Transactor
 	once sync.Once
-	done chan struct{}
-	err  error
+	done chan struct{} // closed by Close
 
 	closeOnce sync.Once
+	exited    chan struct{} // closed when the reader stops
+	mu        sync.Mutex
+	err       error // why the reader stopped; guarded by mu
 }
 
 // NewClient returns a client that reads from conn. Close the client to
 // stop its reader; it does not close conn.
 func NewClient(conn net.PacketConn) *Client {
-	return &Client{conn: conn, done: make(chan struct{})}
+	return &Client{conn: conn, done: make(chan struct{}), exited: make(chan struct{})}
 }
 
 // Transactor returns the client's retransmission settings for tuning.
@@ -139,11 +141,10 @@ func (c *Client) start() {
 			for {
 				n, _, err := c.conn.ReadFrom(buf)
 				if err != nil {
-					select {
-					case <-c.done:
-					default:
-						c.err = err
-					}
+					c.mu.Lock()
+					c.err = err
+					c.mu.Unlock()
+					close(c.exited)
 					return
 				}
 				if m, err := Parse(buf[:n]); err == nil {
@@ -154,13 +155,53 @@ func (c *Client) start() {
 	})
 }
 
-// Do sends req to server and waits for the response.
+// Do sends req to server and waits for the response. After Close it
+// returns net.ErrClosed; if the reader has stopped on a socket error, it
+// returns that error instead of waiting out the retransmission schedule.
 func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message, error) {
+	if err := c.stopped(); err != nil {
+		return nil, err
+	}
 	c.start()
-	return c.tr.Do(ctx, req, func(b []byte) error {
+	tctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-c.done:
+		case <-c.exited:
+		case <-tctx.Done():
+			return
+		}
+		cancel()
+	}()
+	m, err := c.tr.Do(tctx, req, func(b []byte) error {
 		_, err := c.conn.WriteTo(b, server)
 		return err
 	})
+	if err != nil && ctx.Err() == nil {
+		if serr := c.stopped(); serr != nil {
+			return nil, serr
+		}
+	}
+	return m, err
+}
+
+// stopped returns net.ErrClosed after Close, the reader's error once the
+// reader has stopped, and nil while the client is usable.
+func (c *Client) stopped() error {
+	select {
+	case <-c.done:
+		return net.ErrClosed
+	default:
+	}
+	select {
+	case <-c.exited:
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.err
+	default:
+		return nil
+	}
 }
 
 // Close stops the reader by setting a past read deadline on the socket.

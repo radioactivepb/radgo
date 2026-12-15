@@ -117,6 +117,9 @@ App describes the program to start at login.
 ```go
 type App struct {
     // ID is the app ID ("org.example.App"), naming the autostart entry.
+    // It must not be empty, ".", "..", or contain a path separator or a
+    // control character: Enable, Disable and Enabled reject such an ID,
+    // which would name a file outside the autostart folder.
     ID  string
     // Name is shown in the desktop's startup settings.
     Name string

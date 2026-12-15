@@ -874,7 +874,7 @@ func (ed *editor) ime(e window.IMEEvent) {
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
 		a, b := ed.selection()
 		from, to := max(0, a-e.DeleteBefore), min(len(ed.text), b+e.DeleteAfter)
-		for from > 0 && !utf8.RuneStart(ed.text[from]) {
+		for from > 0 && from < len(ed.text) && !utf8.RuneStart(ed.text[from]) {
 			from--
 		}
 		for to < len(ed.text) && !utf8.RuneStart(ed.text[to]) {

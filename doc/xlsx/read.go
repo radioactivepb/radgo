@@ -231,6 +231,11 @@ func unescapeX(s string) string {
 	return b.String()
 }
 
+// maxFormatCode is the longest number format code read from a file, in
+// bytes. Excel limits codes to 255 characters; longer ones cost time for
+// every cell using them, so they are read as "General".
+const maxFormatCode = 1024
+
 // readStyles returns the number format code of each cell style (cellXfs).
 func readStyles(pkg *opc.Reader, part string) []string {
 	b, err := pkg.Read(part)
@@ -251,6 +256,9 @@ func readStyles(pkg *opc.Reader, part string) []string {
 	}
 	custom := map[int]string{}
 	for _, f := range doc.NumFmts {
+		if len(f.Code) > maxFormatCode {
+			continue // shown as General
+		}
 		custom[f.ID] = f.Code
 	}
 	out := make([]string, len(doc.Xfs))
@@ -290,7 +298,7 @@ type Cell struct {
 	// Formula is the cell's formula without the leading "=", or "".
 	Formula string
 	// Format is the number format code, such as "0.00%" or "yyyy-mm-dd";
-	// "General" when the cell has none.
+	// "General" when the cell has none or a code longer than 1024 bytes.
 	Format string
 
 	date1904 bool

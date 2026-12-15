@@ -260,7 +260,7 @@ New creates a Watcher.
 func (w *Watcher) Add(path string) error
 ```
 
-Add watches a file or a directory (its entries, not its subdirectories).
+Add watches a file or a directory (its entries, not its subdirectories). Two paths to the same file or directory, such as a symlink and its target, are watched separately: events are reported under each, and removing one leaves the other watched.
 
 <a name="Watcher.AddRecursive"></a>
 ### func (\*Watcher) AddRecursive

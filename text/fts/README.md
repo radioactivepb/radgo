@@ -403,7 +403,7 @@ aple~, aple~2     words within one (or two) edits: typos
 title:apple       the word in the title field; also title:"apple pie"
 ```
 
-Words are normalized by the index's Tokenizer, so case and accents do not matter with DefaultTokenizer, and a word that tokenizes to several terms ("don't", "東京") is matched as a phrase. A query of only excluded words matches every other document. A field name the index has never seen is read as ordinary text.
+Words are normalized by the index's Tokenizer, so case and accents do not matter with DefaultTokenizer, and a word that tokenizes to several terms ("don't", "東京") is matched as a phrase. A query of only excluded words matches every other document. A field name the index has never seen is read as ordinary text. Parentheses nest at most 1000 deep; deeper pairs are ignored.
 
 <details><summary>Example</summary>
 <p>

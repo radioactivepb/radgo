@@ -372,20 +372,25 @@ func TimeSerial(t time.Time) float64 {
 	return days + secs/86400
 }
 
-// Row is one row of a sheet: its cells that have content, in column
-// order.
+// Row is one row of a sheet: its cells that have content, in file order
+// (column order in files that follow the format).
 type Row struct {
 	Index int // 0-based
 	Cells []Cell
 }
 
 // Strings returns the row's cells as displayed (Cell.String), with empty
-// strings for columns without a cell, from column A to the last cell.
+// strings for columns without a cell, from column A to the last column
+// that has one.
 func (r Row) Strings() []string {
 	if len(r.Cells) == 0 {
 		return nil
 	}
-	out := make([]string, r.Cells[len(r.Cells)-1].Col+1)
+	n := 0
+	for _, c := range r.Cells {
+		n = max(n, c.Col+1)
+	}
+	out := make([]string, n)
 	for _, c := range r.Cells {
 		out[c.Col] = c.String()
 	}
@@ -692,7 +697,11 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 		// its own padded width. A row whose index goes backwards (the
 		// format wants them ascending) adds no rows, so it must not
 		// earn budget back.
-		budget -= max(r.Index-len(out), 0) + r.Cells[len(r.Cells)-1].Col + 1
+		width := 0
+		for _, c := range r.Cells {
+			width = max(width, c.Col+1)
+		}
+		budget -= max(r.Index-len(out), 0) + width
 		if budget < 0 {
 			return nil, ErrTooLarge
 		}

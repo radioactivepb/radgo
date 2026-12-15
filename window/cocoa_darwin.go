@@ -224,6 +224,9 @@ func (b *cocoaBackend) pollState() {
 		}
 	}
 	b.updateSecureInput()
+	for _, cw := range b.windows {
+		cw.pollSources()
+	}
 	b.checkGrab()
 	b.drainStub()
 	n := int(b.actions.SendUint("count"))
@@ -513,7 +516,7 @@ type cocoaWindow struct {
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
 	// sourceMemo is the input source to select again when a password
-	// field's Roman-only limit is lifted (romanInputOnly).
+	// field's Roman-only limit is lifted (passwordChanged).
 	sourceMemo inputSourceMemo
 }
 
@@ -937,11 +940,14 @@ func (cw *cocoaWindow) close() {
 		b.keysDown = b.keysDown[:0]
 	}
 	if cw.text != nil && cw.text.Password {
-		// Lift the Roman-only limit while the view still exists, and
-		// give the user back the input source the password field
-		// switched away from (#61) if this is the key window; a window
-		// closed in the background only forgets it (romanInputOnly).
-		cw.romanInputOnly(false)
+		// Lift the Roman-only limit while the view still exists,
+		// release secure input, and give the user back the input
+		// source the password field switched away from (#61) if this is
+		// the key window; a window closed in the background only
+		// forgets it (passwordChanged).
+		cw.text = nil
+		cw.passwordChanged(false)
+		cw.sourceMemo.check = "" // no poll for a closed window
 	}
 	cw.text = nil
 	b.updateSecureInput()

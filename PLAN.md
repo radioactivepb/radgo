@@ -113,6 +113,9 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
 - Bug hunt 2 B8 (`fix/h2-radui`): paragraph cache keys (`paraKey`) are disjoint for plain and styled paragraphs, so a crafted line with NUL cannot take another line's layout.
 - Bug hunt 2 B9 (`fix/h2-radui`): Wayland `Decoder.Array` checks the length before rounding it up (no panic on 32-bit for a length near 1<<31).
 - Bug hunt 2 B10 (`fix/h2-radui`): TabBar `Insert`/`Remove` clear the pressed close button, so the release does not close the tab that slid under the pointer.
+- Mac smoke M1 (`fix/mac-smoke`): `TestCodeEditorUndoClipboard` redid with Cmd+Y, which is not redo on macOS (the editor is right); the test now redoes with Primary+Shift+Z and checks Cmd+Y does nothing on macOS.
+- Mac smoke M5, #61 (`fix/mac-smoke`): leaving a password field selects the earlier input source only after secure event input is off, system-wide with `TISSelectInputSource` (and the input context), recorded with `TISCopyCurrentKeyboardInputSource`, checked once more at the next poll; order in `inputSourceMemo.passwordChanged`, tested with a fake TIS. Untested on a Mac.
+- Mac smoke M7, #81 (`fix/mac-smoke`): Josh's log shows no password text (the emoji lines were from a normal field); the emoji picker typing nothing in a password field is expected (Roman-only sources, as native password fields); docs check 103; `RADUI_COCOA_DEBUG` now logs calls dropped while no text field has the keyboard. Picker unreliability in normal fields not reproduced (no Mac).
 
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 

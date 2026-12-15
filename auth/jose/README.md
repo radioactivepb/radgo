@@ -298,7 +298,7 @@ const DefaultMaxSignatures = 16
 const DefaultPBES2Count = 600000
 ```
 
-<a name="MinRSABits"></a>MinRSABits is the smallest RSA modulus accepted for signing, verifying and key management, from RFC 7518 sections 3.3 and 4.2.
+<a name="MinRSABits"></a>MinRSABits is the smallest RSA modulus accepted for signing, verifying and key management, from RFC 7518 sections 3.3 and 4.2. Moduli over 16384 bits are rejected too (ParseKey, signing, verifying and key management), so an attacker\-supplied key cannot cost seconds of CPU.
 
 ```go
 const MinRSABits = 2048

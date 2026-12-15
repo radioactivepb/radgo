@@ -25,3 +25,18 @@ func TestParseHugeHueFinite(t *testing.T) {
 		}
 	}
 }
+
+// Regression test for #271: c|0x20 mapped control bytes 0x10-0x19 onto
+// '0'-'9', so "#\x11\x11\x11" parsed as black.
+func TestParseHexRejectsControlBytes(t *testing.T) {
+	for _, s := range []string{"#\x11\x11\x11", "#\x10\x10\x10\x10\x10\x10", "#12\x1a", "#\x19\x19\x19\x19"} {
+		if c, err := Parse(s); err == nil {
+			t.Errorf("Parse(%q) = %v, want an error", s, c)
+		}
+	}
+	for _, s := range []string{"#09aF", "#A0b1C2", "#fFfFfFfF"} {
+		if _, err := Parse(s); err != nil {
+			t.Errorf("Parse(%q): %v", s, err)
+		}
+	}
+}

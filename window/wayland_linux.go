@@ -697,7 +697,14 @@ func (sb *shmBuffer) setView(x, y, w, h int) {
 	at := [4]int{x, y, w, h}
 	if sb.view == nil || sb.viewAt != at {
 		stride := sb.w * 4
-		sb.view = gfx.NewSurfaceFrom(sb.file.Data[y*stride+x*4:], w, h, stride)
+		v := gfx.NewSurfaceFrom(sb.file.Data[y*stride+x*4:], w, h, stride)
+		if sb.view == nil {
+			sb.view = v
+		} else {
+			// Re-point the view the app may still hold rather than
+			// make a new one, so that destroy can empty it (#158).
+			sb.view.Pix, sb.view.Stride, sb.view.W, sb.view.H = v.Pix, v.Stride, v.W, v.H
+		}
 		sb.viewAt = at
 		sb.frame = 0
 	}
@@ -735,6 +742,10 @@ func (sb *shmBuffer) destroy() {
 		return
 	}
 	sb.buf.Destroy()
+	// The app may still hold the view, and the window the whole
+	// surface; empty both before the memory is unmapped (#158).
+	emptySurface(sb.view)
+	emptySurface(sb.surf)
 	sb.file.Close()
 	sb.buf = nil
 }

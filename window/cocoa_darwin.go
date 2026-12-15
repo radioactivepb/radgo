@@ -494,12 +494,15 @@ type cocoaWindow struct {
 
 	ownCloseKey bool // Options.HandleCloseKey
 
-	surfaces  []*darwin.Surface
-	frames    map[*darwin.Surface]uint64 // present count when each was last shown
-	presents  uint64
-	age       int
-	cur       *darwin.Surface
-	curView   *gfx.Surface
+	surfaces []*darwin.Surface
+	frames   map[*darwin.Surface]uint64 // present count when each was last shown
+	presents uint64
+	age      int
+	cur      *darwin.Surface
+	curView  *gfx.Surface
+	// views holds the one gfx.Surface handed out for each IOSurface,
+	// so that it can be emptied before the IOSurface is released (#158).
+	views     map[*darwin.Surface]*gfx.Surface
 	shown     *darwin.Surface
 	frameWait bool
 	nextFrame time.Time
@@ -824,6 +827,7 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	for _, s := range cw.surfaces {
 		if (s.W != fw || s.H != fh) && s != cw.shown && !s.InUse() {
 			delete(cw.frames, s)
+			cw.releaseView(s)
 			s.Release()
 			continue
 		}
@@ -869,12 +873,33 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 		return nil, err
 	}
 	cw.cur = pick
-	cw.curView = gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
+	v := gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
+	if old := cw.views[pick]; old != nil {
+		// Re-point the Surface the app may still hold from an earlier
+		// frame, so that releaseView can empty it.
+		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
+		old.ResetState()
+		v = old
+	} else {
+		if cw.views == nil {
+			cw.views = map[*darwin.Surface]*gfx.Surface{}
+		}
+		cw.views[pick] = v
+	}
+	cw.curView = v
 	cw.age = 0
 	if f := cw.frames[pick]; f != 0 {
 		cw.age = int(cw.presents + 1 - f)
 	}
 	return cw.curView, nil
+}
+
+// releaseView empties the Surface handed out for s before s is
+// released, so that a caller still holding it draws nothing instead of
+// writing to freed memory (#158).
+func (cw *cocoaWindow) releaseView(s *darwin.Surface) {
+	emptySurface(cw.views[s])
+	delete(cw.views, s)
 }
 
 // previousFrame is nil: the shown IOSurface may be in use by the window
@@ -973,9 +998,10 @@ func (cw *cocoaWindow) close() {
 	cw.win.Release()
 	cw.view.Release()
 	for _, s := range cw.surfaces {
+		cw.releaseView(s)
 		s.Release()
 	}
-	cw.surfaces = nil
+	cw.surfaces, cw.curView = nil, nil
 	for i, x := range b.windows {
 		if x == cw {
 			b.windows = append(b.windows[:i], b.windows[i+1:]...)

@@ -550,7 +550,7 @@ NewRegistry returns an empty registry.
 func (r *Registry) Add(data []byte) (scopeName string, err error)
 ```
 
-Add adds a grammar from its JSON (.tmLanguage.json) or XML property list (.tmLanguage) source and returns its scope name. A grammar with the same scope name replaces the old one for grammars compiled afterwards. An "injectTo" list in the grammar registers it as an injection, as AddInjection does.
+Add adds a grammar from its JSON (.tmLanguage.json) or XML property list (.tmLanguage) source and returns its scope name. A grammar with the same scope name replaces the old one for grammars compiled afterwards. An "injectTo" list in the grammar registers it as an injection, as AddInjection does. Arrays and objects nested more than 1000 deep are an error.
 
 <a name="Registry.AddFileTypes"></a>
 ### func (\*Registry) AddFileTypes
@@ -742,7 +742,7 @@ type Theme struct {
 func ParseTheme(data []byte) (*Theme, error)
 ```
 
-ParseTheme reads a VS Code color theme (JSON with "tokenColors") or a TextMate theme (.tmTheme property list, or JSON with "settings").
+ParseTheme reads a VS Code color theme (JSON with "tokenColors") or a TextMate theme (.tmTheme property list, or JSON with "settings"). Arrays and objects nested more than 1000 deep are an error.
 
 <a name="Theme.Default"></a>
 ### func (\*Theme) Default

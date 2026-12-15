@@ -71,8 +71,17 @@ func ParsePatterns(patterns, exceptions string, left, right int) (*Dict, error) 
 	}
 	byPrefix := map[string]int{}
 	var prefixes []prefix
+	long := 0
 	for _, p := range list {
-		for e := 1; e <= len(p.letters); e++ {
+		// A prefix line of more than maxChars-2 letters is longer than
+		// the loader accepts and would be skipped, so do not build it:
+		// that work is quadratic in the pattern's length (#261).
+		end := len(p.letters)
+		if end > maxChars-2 {
+			end = maxChars - 2
+			long++
+		}
+		for e := 1; e <= end; e++ {
 			k := -1
 			for a := 0; a < e; a++ {
 				sub, ok := byLetters[p.letters[a:e]]
@@ -116,6 +125,9 @@ func ParsePatterns(patterns, exceptions string, left, right int) (*Dict, error) 
 	d, err := parse([]byte(sb.String()), true)
 	if err != nil {
 		return nil, err
+	}
+	for ; long > 0 && len(d.warnings) < 100; long-- {
+		d.warnings = append(d.warnings, "skipped a pattern line longer than 98 bytes")
 	}
 	for _, tok := range strings.Fields(exceptions) {
 		var word []rune

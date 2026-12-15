@@ -423,21 +423,21 @@ It's a FAIL if:
 EOF
     ;;
     M7) cat <<'EOF'
-Before the window opened, this script ran a check by itself and printed its result above ("password check: ...").
+When you have read this, the script first runs a check by itself (a small window may flash; do not click anything). Its result prints below as "(password check: ...)". Then the widgets window opens.
 What to do (the "widgets" window is open; this script saves its Terminal text to a file, you do not need to look at it):
 1. Click the tab "Text". Click the box labelled "Password" (right of "Your name").
-2. Press Control-Cmd-Space (hold Control and Cmd, tap Space). If the emoji picker opens, double-click the smiley. If the picker is still open, press Escape.
+2. Press Control-Cmd-Space (hold Control and Cmd, tap Space). If the emoji picker opens, double-click any yellow face. If the picker is still open, press Escape.
 3. Look at the Password box.
-4. Click the box "Your name". Press Cmd-A, then the Delete key, so the box is empty.
-5. Press Control-Cmd-Space. The emoji picker opens. Double-click the smiley. If the picker is still open, press Escape. Look at the "Your name" box.
-6. Do step 5 four more times (5 tries in all). Count the smileys in the "Your name" box.
+4. Click the box "Your name". Press Cmd-A, then the Delete key. The box is now empty (no letters in it).
+5. Press Control-Cmd-Space. The emoji picker opens. Double-click any yellow face (a smiley). If the picker is still open, press Escape. Look at the "Your name" box: one more face is in it.
+6. Do step 5 four more times (5 tries in all). Count the faces in the "Your name" box.
 7. Close the widgets window (click the red dot at its top left), then answer below.
 You should see:
 - Step 3: the Password box looks the same as before step 2: no new dot and no emoji. (macOS does not let the emoji picker type into password boxes. The picker may not open at all there; that is fine.)
-- Step 6: exactly 5 smileys in the "Your name" box, one for each try.
+- Step 6: exactly 5 faces in the "Your name" box, one for each try.
 It's a FAIL if:
 - a dot or an emoji appears in the Password box in step 3;
-- there are fewer than 5 smileys in the "Your name" box at the end. Write how many there were in the notes. The script adds the matching log lines to the report by itself.
+- the "Your name" box holds any number of faces other than 5 at the end. Write how many there were in the notes. The script adds the matching log lines to the report by itself.
 EOF
     ;;
     M8) cat <<'EOF'
@@ -830,6 +830,9 @@ manual_item() { # id
     if [ "${ntext:-0}" -gt 0 ]; then
       ANS_NOTE="$ANS_NOTE [dropped lines: $(grep 'radui ime: dropped' "$APP_LOG" | head -n 10 | tr '\n' '|')]"
     fi
+    # The automatic check's output goes into the same log the report uses.
+    { echo "--- password check (TestCocoaPasswordE2E):"; cat "$LOGDIR/M7-auto.log"; } >> "$APP_LOG" 2>/dev/null
+    # A failed automatic check fails the item, even if the manual part was passed or skipped.
     [ "$M7_AUTO_RES" = FAIL ] && ANS_RES=FAIL
   fi
   record "$id" "$title" "$ANS_RES" "$ANS_NOTE" "$APP_LOG" manual

@@ -718,7 +718,7 @@ Dispatch blocks until at least one event arrives, then dispatches every complete
 func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error)
 ```
 
-DispatchTimeout waits up to timeout for events and dispatches every complete event that arrived. A zero timeout only handles what is already readable; a negative one waits indefinitely. It reports whether anything was read; false with a nil error means it timed out or Wake interrupted it. Errors are as for Dispatch.
+DispatchTimeout waits up to timeout for events and dispatches every complete event that arrived. A zero timeout reads only what is already waiting on the socket, without blocking, and clears a pending Wake; a negative one waits indefinitely. It reports whether anything was read; false with a nil error means it timed out, nothing was waiting, or Wake interrupted it. Errors are as for Dispatch.
 
 <a name="Conn.Lookup"></a>
 ### func (\*Conn) Lookup

@@ -299,6 +299,44 @@ func (c *Conn) read() error {
 	if err != nil {
 		return fmt.Errorf("wayland: read: %w", err)
 	}
+	return c.received(n, oobn, flags)
+}
+
+// errNothing reports that readNow found nothing waiting on the socket.
+var errNothing = errors.New("wayland: nothing to read")
+
+// readNow is read without blocking: it returns errNothing when no bytes
+// are waiting. It goes to the socket directly, because the net package
+// fails a read whose deadline has passed before it tries the socket.
+func (c *Conn) readNow() error {
+	rc, err := c.uc.SyscallConn()
+	if err != nil {
+		return fmt.Errorf("wayland: read: %w", err)
+	}
+	var n, oobn, flags int
+	var rerr error
+	err = rc.Control(func(fd uintptr) {
+		for {
+			n, oobn, flags, _, rerr = syscall.Recvmsg(int(fd), c.tmp, c.oob, syscall.MSG_DONTWAIT)
+			if rerr != syscall.EINTR {
+				return
+			}
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("wayland: read: %w", err)
+	}
+	if rerr == syscall.EAGAIN || rerr == syscall.EWOULDBLOCK {
+		return errNothing
+	}
+	if rerr != nil {
+		return fmt.Errorf("wayland: read: %w", rerr)
+	}
+	return c.received(n, oobn, flags)
+}
+
+// received appends what one recvmsg returned to rbuf and rfds.
+func (c *Conn) received(n, oobn, flags int) error {
 	if flags&syscall.MSG_CTRUNC != 0 {
 		// File descriptors were dropped, so later fd arguments would be
 		// matched to the wrong events.
@@ -361,20 +399,31 @@ func (c *Conn) Wake() {
 }
 
 // DispatchTimeout waits up to timeout for events and dispatches every
-// complete event that arrived. A zero timeout only handles what is
-// already readable; a negative one waits indefinitely. It reports whether
-// anything was read; false with a nil error means it timed out or Wake
+// complete event that arrived. A zero timeout reads only what is already
+// waiting on the socket, without blocking, and clears a pending Wake; a
+// negative one waits indefinitely. It reports whether anything was read;
+// false with a nil error means it timed out, nothing was waiting, or Wake
 // interrupted it. Errors are as for Dispatch.
 func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error) {
 	if c.err != nil {
 		return false, c.err
 	}
-	var deadline time.Time
-	if timeout >= 0 {
-		deadline = time.Now().Add(timeout)
-		if timeout == 0 {
-			deadline = time.Unix(1, 0) // already past: poll without blocking
+	if timeout == 0 {
+		// This call returns at once anyway, so it takes a pending Wake.
+		c.woken.Store(false)
+		err := c.readNow()
+		if err == errNothing {
+			return false, nil
 		}
+		if err != nil {
+			c.err = err
+			return false, err
+		}
+		return true, c.dispatchBuffered()
+	}
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
 	}
 	if err := c.uc.SetReadDeadline(deadline); err != nil {
 		return false, err

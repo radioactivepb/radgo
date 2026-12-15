@@ -423,19 +423,21 @@ It's a FAIL if:
 EOF
     ;;
     M7) cat <<'EOF'
-What to do (the "widgets" window is open and its Terminal text is being saved to a file by this script; you do not need to look at it):
-1. Click the tab "Text". Click the box labelled "Password".
-2. Press Control-Cmd-Space (hold Control and Cmd, tap Space). The emoji picker opens.
-3. Double-click one emoji (for example the smiley) to insert it. Do it twice.
-4. Close the emoji picker (press Escape). Look at the Password box.
-5. Close the widgets window (click the red dot at its top left), then answer the question below. After your answer the script looks in the saved text for the line "chars hidden in password field".
+Before the window opened, this script ran a check by itself and printed its result above ("password check: ...").
+What to do (the "widgets" window is open; this script saves its Terminal text to a file, you do not need to look at it):
+1. Click the tab "Text". Click the box labelled "Password" (right of "Your name").
+2. Press Control-Cmd-Space (hold Control and Cmd, tap Space). If the emoji picker opens, double-click the smiley. If the picker is still open, press Escape.
+3. Look at the Password box.
+4. Click the box "Your name". Press Cmd-A, then the Delete key, so the box is empty.
+5. Press Control-Cmd-Space. The emoji picker opens. Double-click the smiley. If the picker is still open, press Escape. Look at the "Your name" box.
+6. Do step 5 four more times (5 tries in all). Count the smileys in the "Your name" box.
+7. Close the widgets window (click the red dot at its top left), then answer below.
 You should see:
-- Step 4: the Password box shows one dot per emoji, not the emoji picture itself.
-- Step 5: after your answer the script prints "log has the 'chars hidden in password field' line".
+- Step 3: the Password box looks the same as before step 2: no new dot and no emoji. (macOS does not let the emoji picker type into password boxes. The picker may not open at all there; that is fine.)
+- Step 6: exactly 5 smileys in the "Your name" box, one for each try.
 It's a FAIL if:
-- the emoji picture itself shows in the Password box;
-- nothing is inserted at all, or the picker does not stay open;
-- the script says the log has NO 'chars hidden in password field' line (write down that it did).
+- a dot or an emoji appears in the Password box in step 3;
+- there are fewer than 5 smileys in the "Your name" box at the end. Write how many there were in the notes. The script adds the matching log lines to the report by itself.
 EOF
     ;;
     M8) cat <<'EOF'
@@ -735,6 +737,28 @@ ask_result() { # sets ANS_RES ANS_NOTE
 
 pause() { printf '%s' "$1"; read -r _x </dev/tty; }
 
+# m7_password_check: #81. The Cocoa password test types one letter into a password
+# field with RADUI_COCOA_DEBUG=1; the debug line must hide it. Sets M7_AUTO_RES/M7_AUTO_NOTE.
+M7_AUTO_RES=PASS; M7_AUTO_NOTE=""
+m7_password_check() {
+  local line
+  CUR_LOG="$LOGDIR/M7-auto.log"
+  : > "$CUR_LOG"
+  echo "Running the password check (a small window may flash; do not click anything) ..."
+  runlog "$UI" env RADUI_E2E=1 RADUI_COCOA_DEBUG=1 go test -count=1 -v -run TestCocoaPasswordE2E ./window
+  line=$(grep 'radui ime' "$STEP_OUT" | grep 'chars hidden in password field>' | head -n 1)
+  if grep -q 'window did not become key' "$STEP_OUT"; then
+    M7_AUTO_RES=FAIL; M7_AUTO_NOTE="password check skipped: its window did not come to the front (keep Terminal free and rerun M7)"
+  elif [ "$LAST_RC" -ne 0 ]; then
+    M7_AUTO_RES=FAIL; M7_AUTO_NOTE="password check: go test exit $LAST_RC"
+  elif [ -n "$line" ]; then
+    M7_AUTO_RES=PASS; M7_AUTO_NOTE="password check: PASS, log line has <1 chars hidden in password field>"
+  else
+    M7_AUTO_RES=FAIL; M7_AUTO_NOTE="password check: NO 'chars hidden in password field' line"
+  fi
+  echo "($M7_AUTO_NOTE)"
+}
+
 manual_item() { # id
   local id="$1" title key ntext n ph ph8
   title=$(manual_title "$id")
@@ -772,6 +796,7 @@ manual_item() { # id
       echo "(no pbcopy/wl-copy: install wl-clipboard, then run: python3 -c \"print('x=1;'*500000, end='')\" | wl-copy)"
     fi
   fi
+  if [ "$id" = M7 ]; then m7_password_check; fi
   ensure_app "$key"
   ask_result
   case "$id" in
@@ -800,11 +825,12 @@ manual_item() { # id
   esac
   if [ "$id" = M7 ]; then
     stop_app
-    if grep -q 'chars hidden in password field' "$APP_LOG" 2>/dev/null; then ntext="log has the 'chars hidden in password field' line"
-    else ntext="log has NO 'chars hidden in password field' line"; fi
-    echo "($ntext)"
-    ANS_NOTE="$ANS_NOTE [auto: $ntext]"
-    [ "$ANS_RES" = PASS ] && ! grep -q 'chars hidden in password field' "$APP_LOG" 2>/dev/null && ANS_NOTE="$ANS_NOTE [CHECK: marked pass without the log line]"
+    ntext=$(grep -c 'radui ime: dropped' "$APP_LOG" 2>/dev/null)
+    ANS_NOTE="$ANS_NOTE [auto: $M7_AUTO_NOTE; ${ntext:-0} 'dropped' log line(s)]"
+    if [ "${ntext:-0}" -gt 0 ]; then
+      ANS_NOTE="$ANS_NOTE [dropped lines: $(grep 'radui ime: dropped' "$APP_LOG" | head -n 10 | tr '\n' '|')]"
+    fi
+    [ "$M7_AUTO_RES" = FAIL ] && ANS_RES=FAIL
   fi
   record "$id" "$title" "$ANS_RES" "$ANS_NOTE" "$APP_LOG" manual
 }

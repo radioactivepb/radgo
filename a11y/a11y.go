@@ -257,6 +257,15 @@ type TextLine struct {
 	// offset from Start to End, NaN where an offset is inside a
 	// grapheme cluster.
 	X []float64
+	// XStart, when greater than Start, is the byte offset X[0] is for:
+	// X then covers only offsets XStart to XStart+len(X)-1, such as the
+	// part in view of a very long line, while Start and End still give
+	// the whole line, so line reading stays whole. Offsets outside X
+	// have no position of their own: the adapter places one before X at
+	// Bounds.X and one after X at X's last position. Bounds is then the
+	// box of the part X covers. Zero (or Start) means X starts at
+	// Start.
+	XStart int
 }
 
 // Node is one element of the interface.

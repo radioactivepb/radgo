@@ -1571,7 +1571,7 @@ func lineOf(lines []TextLine, b int) int {
 func charBox(tx *Text, b int) gfx.Rect {
 	ln := &tx.Lines[lineOf(tx.Lines, b)]
 	l, r := ln.caretX(b), ln.caretX(b)
-	for i := max(b, ln.Start) + 1; b < ln.End && i <= ln.End; i++ {
+	for i := max(b+1, ln.xStart()); b < ln.End && i <= min(ln.End, ln.xEnd()); i++ {
 		if x := ln.at(i); !math.IsNaN(x) {
 			r = x
 			break
@@ -1580,18 +1580,27 @@ func charBox(tx *Text, b int) gfx.Rect {
 	return gfx.Rect{X: min(l, r), Y: ln.Bounds.Y, W: math.Abs(r - l), H: ln.Bounds.H}
 }
 
+// xStart is the byte offset X[0] is for.
+func (ln *TextLine) xStart() int { return max(ln.Start, ln.XStart) }
+
+// xEnd is the last byte offset X covers (xStart-1 when X is empty).
+func (ln *TextLine) xEnd() int { return ln.xStart() + len(ln.X) - 1 }
+
 // at is the caret x before byte offset b of the line, NaN if unknown.
 func (ln *TextLine) at(b int) float64 {
-	if i := b - ln.Start; i >= 0 && i < len(ln.X) {
+	if i := b - ln.xStart(); i >= 0 && i < len(ln.X) {
 		return ln.X[i]
 	}
 	return math.NaN()
 }
 
 // caretX is the caret x at b, or at the start of the cluster holding b.
+// An offset before the part X covers is at Bounds.X, one after it at
+// X's last known position; the walk back stays within X, so a clipped
+// long line costs no more than its part in view.
 func (ln *TextLine) caretX(b int) float64 {
 	b = max(ln.Start, min(b, ln.End))
-	for i := b; i >= ln.Start; i-- {
+	for i := min(b, ln.xEnd()); i >= ln.xStart(); i-- {
 		if x := ln.at(i); !math.IsNaN(x) {
 			return x
 		}
@@ -1606,7 +1615,7 @@ func offsetAt(tx *Text, x, y float64) int {
 		if y < ln.Bounds.Y || y >= ln.Bounds.Y+ln.Bounds.H {
 			continue
 		}
-		for b := ln.Start; b < ln.End; b++ {
+		for b := ln.xStart(); b < min(ln.End, ln.xEnd()+1); b++ {
 			if math.IsNaN(ln.at(b)) {
 				continue
 			}

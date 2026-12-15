@@ -114,6 +114,27 @@ func TestCodeEditorFind(t *testing.T) {
 	}
 }
 
+// TestCodeEditorFindNil checks that a nil pattern finds and replaces
+// nothing, without a panic: a find bar with an empty or invalid
+// pattern may pass the nil regexp.Compile returns.
+func TestCodeEditorFindNil(t *testing.T) {
+	const text = "abc\ndef"
+	c, _, _ := newTestCode(t, text)
+	changes := 0
+	c.OnChange = func() { changes++ }
+	for _, back := range []bool{false, true} {
+		if s, e, ok := c.Find(nil, 3, back); ok || s != 0 || e != 0 {
+			t.Errorf("Find(nil, backward %v) = %d, %d, %v", back, s, e, ok)
+		}
+	}
+	if n := c.ReplaceAll(nil, "x"); n != 0 {
+		t.Errorf("ReplaceAll(nil) = %d", n)
+	}
+	if c.Text() != text || changes != 0 || c.CanUndo() {
+		t.Errorf("ReplaceAll(nil) changed the text to %q, OnChange %d times", c.Text(), changes)
+	}
+}
+
 // TestCodeEditorFindNoCopy checks that searching a large file does not
 // copy it: Find allocates about nothing for lines inside one piece.
 func TestCodeEditorFindNoCopy(t *testing.T) {

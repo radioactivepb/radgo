@@ -49,15 +49,21 @@ func TestCodeEditorAccessBig(t *testing.T) {
 		if ln == nil {
 			t.Fatalf("%s: the long line is not described", what)
 		}
-		if got := len(ln.X); got != ln.End-ln.Start+1 || got > 2000 {
-			t.Fatalf("%s: %d x positions for bytes [%d, %d)", what, got, ln.Start, ln.End)
+		// The line's offsets are the whole line (AT line reading);
+		// only X, from XStart, is clipped to the part in view.
+		if ln.Start != ls || ln.End != ls+len(long) {
+			t.Fatalf("%s: line [%d, %d), want the whole line [%d, %d)", what, ln.Start, ln.End, ls, ls+len(long))
 		}
-		if ln.Start > ls+wantNear || ln.End < ls+wantNear {
-			t.Fatalf("%s: bytes [%d, %d) described, want about %d", what, ln.Start-ls, ln.End-ls, wantNear)
+		xe := ln.XStart + len(ln.X) - 1
+		if got := len(ln.X); got > 2000 || ln.XStart < ln.Start || xe > ln.End {
+			t.Fatalf("%s: %d x positions from byte %d in [%d, %d)", what, got, ln.XStart, ln.Start, ln.End)
+		}
+		if ln.XStart > ls+wantNear || xe < ls+wantNear {
+			t.Fatalf("%s: bytes [%d, %d] described, want about %d", what, ln.XStart-ls, xe-ls, wantNear)
 		}
 		for i := 1; i < len(ln.X); i++ {
 			if ln.X[i] < ln.X[i-1] {
-				t.Fatalf("%s: x goes back at byte %d", what, ln.Start+i)
+				t.Fatalf("%s: x goes back at byte %d", what, ln.XStart+i)
 			}
 		}
 		if wr := c.WindowRect(); ln.X[0] > wr.X+c.gutterW()+c.cellW()*2 || ln.X[len(ln.X)-1] < wr.X+wr.W-c.cellW()*2 {

@@ -840,7 +840,7 @@ func (m *menu) Access(c *AccessContext) {
 		if it.Disabled {
 			n.States |= a11y.Disabled
 		}
-		if it.Submenu != nil {
+		if len(it.Submenu) > 0 {
 			n.States |= a11y.HasPopup
 		}
 		n.States |= a11y.Selectable

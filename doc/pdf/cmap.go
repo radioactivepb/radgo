@@ -28,6 +28,14 @@ type uniRange struct {
 	list   []string // explicit per-code strings, when given as an array
 }
 
+// cidSeg is a stretch of codes of one length that all resolve through one
+// cidrange; cid is the CID of lo.
+type cidSeg struct {
+	n      int
+	lo, hi uint32
+	cid    uint32
+}
+
 type cidRange struct {
 	lo, hi uint32
 	n      int
@@ -44,7 +52,7 @@ type cmap struct {
 	uniR     []uniRange
 	cid      map[uint64]uint32
 	cidR     []cidRange // sorted by lo; see sortCID
-	cidMaxHi []uint32   // cidMaxHi[i] is the largest hi among cidR[:i+1]
+	cidSeg   []cidSeg   // non-overlapping, sorted by (n, lo); see sortCID
 	parent   *cmap
 }
 
@@ -105,12 +113,14 @@ func (c *cmap) lookupCID(code uint32, n int) (uint32, bool) {
 		if v, ok := m.cid[codeKey(code, n)]; ok {
 			return v, true
 		}
-		// The last range starting at or below code, then back while some
-		// range so far still reaches code.
-		i := sort.Search(len(m.cidR), func(i int) bool { return m.cidR[i].lo > code }) - 1
-		for ; i >= 0 && m.cidMaxHi[i] >= code; i-- {
-			if r := m.cidR[i]; r.n == n && code <= r.hi {
-				return r.cid + code - r.lo, true
+		// The segment with the greatest (n, lo) at or below (n, code).
+		i := sort.Search(len(m.cidSeg), func(i int) bool {
+			g := m.cidSeg[i]
+			return g.n > n || g.n == n && g.lo > code
+		}) - 1
+		if i >= 0 {
+			if g := m.cidSeg[i]; g.n == n && code <= g.hi {
+				return g.cid + code - g.lo, true
 			}
 		}
 	}
@@ -361,17 +371,48 @@ done:
 	return c
 }
 
-// sortCID orders the CID ranges by their first code and records the running
-// maximum of their last codes, so lookupCID finds a range that contains a
-// code even when ranges nest or overlap.
+// sortCID orders the CID ranges by their first code and flattens them,
+// per code length, into non-overlapping segments for binary search. Where
+// ranges nest or overlap, the one starting last (the later one in the
+// stream among equal starts) answers, so a lookup costs O(log ranges)
+// however the ranges are laid out.
 func (c *cmap) sortCID() {
-	sort.SliceStable(c.cidR, func(i, j int) bool { return c.cidR[i].lo < c.cidR[j].lo })
-	c.cidMaxHi = make([]uint32, len(c.cidR))
-	var mx uint32
-	for i, r := range c.cidR {
-		mx = max(mx, r.hi)
-		c.cidMaxHi[i] = mx
+	sort.SliceStable(c.cidR, func(i, j int) bool {
+		a, b := c.cidR[i], c.cidR[j]
+		if a.n != b.n {
+			return a.n < b.n
+		}
+		return a.lo < b.lo
+	})
+	c.cidSeg = c.cidSeg[:0]
+	var stack []cidRange // active ranges; the top has the greatest start
+	var pos uint64       // first code not yet emitted
+	emit := func(to uint64, r cidRange) {
+		if pos <= to {
+			c.cidSeg = append(c.cidSeg, cidSeg{r.n, uint32(pos), uint32(to), r.cid + uint32(pos) - r.lo})
+			pos = to + 1
+		}
 	}
+	flush := func(below uint64) { // finish ranges ending before below
+		for len(stack) > 0 && uint64(stack[len(stack)-1].hi) < below {
+			r := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			emit(uint64(r.hi), r)
+		}
+	}
+	for i, r := range c.cidR {
+		if i > 0 && c.cidR[i-1].n != r.n {
+			flush(1 << 40)
+			pos = 0
+		}
+		flush(uint64(r.lo))
+		if len(stack) > 0 && r.lo > 0 {
+			emit(uint64(r.lo)-1, stack[len(stack)-1])
+		}
+		pos = max(pos, uint64(r.lo))
+		stack = append(stack, r)
+	}
+	flush(1 << 40)
 }
 
 // identityCMap is Identity-H / Identity-V: two-byte codes equal to CIDs.

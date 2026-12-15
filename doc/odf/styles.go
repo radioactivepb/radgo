@@ -174,6 +174,9 @@ func (s *styles) apply(rp *runProps, tp *node) {
 	}
 	if v := tp.attr(nsStyle, "text-position"); v != "" {
 		f := strings.Fields(v)
+		if len(f) == 0 {
+			f = []string{""}
+		}
 		rp.sup, rp.sub = false, false
 		switch {
 		case f[0] == "super":

@@ -67,7 +67,7 @@ var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 <a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a text document whose tables expand to more than MaxCells cells.
 
 ```go
-var ErrTooLarge = errors.New("odf: spreadsheet too large")
+var ErrTooLarge = errors.New("odf: document too large")
 ```
 
 <a name="ReadText"></a>

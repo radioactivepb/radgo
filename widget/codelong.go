@@ -423,6 +423,9 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 			continue
 		}
 		x0, x1 := xOf(mk.start), xOf(mk.end)
+		if x1 < x0 {
+			x0, x1 = x1, x0 // right-to-left text
+		}
 		k := 0
 		if !c.noCull {
 			if x0 > xr+m || x1 < xl-m {

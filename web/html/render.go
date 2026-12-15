@@ -9,7 +9,9 @@ import (
 // Render writes the HTML serialization of n to w: a document or fragment
 // renders its children, an element renders itself (its outerHTML), and
 // other nodes render as they would inside an element. It follows the
-// HTML fragment serialization algorithm (HTML Standard 13.3). Render,
+// HTML fragment serialization algorithm (HTML Standard 13.3). Text in a
+// noscript element is written raw, except under a noscript that was
+// parsed with [Parser.ScriptingDisabled], where it is escaped. Render,
 // OuterHTML and InnerHTML do not recurse, so trees of any depth
 // serialize.
 func Render(w io.Writer, n *Node) error {
@@ -151,7 +153,12 @@ func renderOpen(b *strings.Builder, n, parent *Node) bool {
 		b.WriteByte('>')
 		return !servesAsVoid(n)
 	case TextNode:
-		if parent != nil && parent.IsHTML("style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext", "noscript") {
+		// noscript text is raw only "if the scripting flag is enabled for
+		// the node" (HTML 13.3): in a tree parsed with scripting disabled
+		// it may hold a decoded "</noscript>", and writing that raw would
+		// turn text into markup.
+		if parent != nil && (parent.IsHTML("style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext") ||
+			parent.IsHTML("noscript") && !parent.noscriptMarkup) {
 			b.WriteString(n.Data)
 		} else {
 			escape(b, n.Data, false)

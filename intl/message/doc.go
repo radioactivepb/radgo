@@ -14,6 +14,11 @@
 // does: a locale without CLDR plural rules ("zz", "agq") selects plural
 // forms by en's rules (see intl/plural).
 //
+// A date or time argument is formatted in its own time zone: time.Local
+// as the local zone, an IANA Location by its name, and any other Location
+// (a time.FixedZone, or what time.Parse makes for "-07:00") at the time's
+// UTC offset, to the minute.
+//
 // A Formatter formats patterns for one locale:
 //
 //	f, err := message.New("en", message.Options{})

@@ -40,6 +40,9 @@ type pkg struct {
 	meta     *node // office:meta
 	files    map[string]*zip.File
 	opt      Options
+	// images caches package image files by name, so a file that many
+	// draw:image elements refer to is read and retained once.
+	images map[string][]byte
 }
 
 func openFile(name string, opt *Options, f func(io.ReaderAt, int64, *Options) error) error {
@@ -152,9 +155,18 @@ func (p *pkg) image(img *node) ([]byte, string) {
 	if href == "" || strings.Contains(href, "://") || p.files == nil {
 		return nil, ""
 	}
-	data, err := p.read(strings.TrimPrefix(href, "./"))
-	if err != nil {
-		return nil, ""
+	name := strings.TrimPrefix(href, "./")
+	data, ok := p.images[name]
+	if !ok {
+		var err error
+		data, err = p.read(name)
+		if err != nil {
+			return nil, ""
+		}
+		if p.images == nil {
+			p.images = map[string][]byte{}
+		}
+		p.images[name] = data
 	}
 	ct := img.attr(nsDraw, "mime-type")
 	if ct == "" {

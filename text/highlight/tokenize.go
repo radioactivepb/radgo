@@ -47,7 +47,8 @@ func NewRegistry() *Registry {
 // list (.tmLanguage) source and returns its scope name. A grammar with the
 // same scope name replaces the old one for grammars compiled afterwards.
 // An "injectTo" list in the grammar registers it as an injection, as
-// AddInjection does.
+// AddInjection does. Arrays and objects nested more than 1000 deep are
+// an error.
 func (r *Registry) Add(data []byte) (scopeName string, err error) {
 	g, err := parseGrammar(data)
 	if err != nil {

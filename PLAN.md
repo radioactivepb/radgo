@@ -186,6 +186,10 @@ Fold-ins from contributing projects, merged into `v2` only (DECISIONS.md has the
   ~315 B per item over main. Branch fix/fileop-bughunt.
 - sys/fileop review N3/N4: when dst is not listed in the folder, `ours` compares identity with every name written
   there (NTFS dotless i); a default-run stand-in test covers non-ASCII case folding. Branch fix/fileop-fold-nits.
+- sys/fileop M9 (Mac smoke 2026-12-14, test only): TestCaseInsensitiveDestination/Merge wrote "README" and "Readme"
+  into one source folder under t.TempDir(), which folds case on APFS (and NTFS), so "upper"/"upper x" were overwritten
+  before the copy; fileop itself copied what existed. Where the temp folder folds names the variants are now separate
+  sources; new default-run TestCaseFoldSeparateSources runs that form on stand-in lookups. Branch fix/m9-fileop-casefold.
 - sys/fileop bug hunt L4: the counting and movability walks stop on cancel. Branch fix/fileop-bughunt.
 - sys/fileop bug hunt L5: doc says Copy and cross-device Move drop alternate data streams and the Mark of the Web /
   macOS quarantine. Branch fix/fileop-bughunt.
@@ -454,7 +458,7 @@ Fixed (one commit each, each with a test that fails without it):
 
 Open:
 - regex: no default BacktrackLimit (documented; callers must set it). Compile cost is quadratic in the number of same-named duplicate groups (100,000: 37 s, 800 KB pattern) and memory is about 1 KB per group; callers should cap pattern size. {n,m} with both above 1<<30 is no longer an out-of-order error.
-- buffer: the append-only add area never shrinks (repeated SetText grows it without bound); NextGrapheme, NextWord, Column copy the whole line (a 50 MB single line costs that per cursor move).
+- buffer: the append-only add area never shrinks (repeated SetText grows it without bound); NextGrapheme, NextWord, Column copy the whole line (a 50 MB single line costs that per cursor move). FIXED on fix/115-buffer (2026-12-14, radui-go #115): 64 KB add blocks plus own allocations for inserts over 16 KB; moves segment a window around the offset; Column walks chunks.
 - fts, spell: NOT reviewed in this pass (only the earlier reviewers' work stands); highlight bundled grammars not timed on 20,000-character hostile lines (the probe was cut off).
 
 ## Reviewer notes: post-release review of v0.3.5..v0.4.0 (2026-12-09 12:20 AM CST)

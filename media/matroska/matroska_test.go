@@ -241,6 +241,13 @@ func TestLacing(t *testing.T) {
 	if err != nil || len(got) != 3 || string(got[2]) != "\x05\x06" {
 		t.Errorf("fixed: %v %q", err, got)
 	}
+	// One frame has no size fields in any lacing (#290).
+	for _, l := range []byte{1, 2, 3} {
+		got, err := unlace([]byte{0, 0x81, 2, 3, 4, 5}, l)
+		if err != nil || len(got) != 1 || !bytes.Equal(got[0], []byte{0x81, 2, 3, 4, 5}) {
+			t.Errorf("lacing %d, one frame: %v %v", l, err, got)
+		}
+	}
 }
 
 func FuzzReader(f *testing.F) {

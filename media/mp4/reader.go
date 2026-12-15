@@ -24,7 +24,11 @@ const (
 // *ReaderOptions or a zero field means the default; a negative field
 // means no limit (as far as an int can count on the platform), for
 // trusted input only. Going over a limit gives an error wrapping
-// ErrTooLarge, which also matches media.ErrTooLarge.
+// ErrTooLarge, which also matches media.ErrTooLarge. Samples that no
+// table lists one by one (a fixed sample size, or a trun with no
+// per-sample fields) are also capped, over all tracks together, at one
+// per byte of the file (2^22 for input of unknown size, per fragment),
+// whatever the options.
 type ReaderOptions struct {
 	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
 	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
@@ -56,7 +60,7 @@ type Reader struct {
 	byID    map[uint32]*trackState
 	movieTS uint32
 
-	bareSamples int // samples from truns with no per-sample fields, all fragments
+	bareSamples int // samples no table backs: fixed-size stsz of every track, and truns with no per-sample fields
 	fragmented  bool
 	samples     []sampleRef // file-order queue (progressive files and loaded fragments)
 	next        int
@@ -82,6 +86,7 @@ type trackState struct {
 	fragDTS                            int64 // decode time at the end of the last fragment
 	codec                              string
 	maxSamples                         int // per track; zero means DefaultMaxSamples
+	bare                               int // samples of a fixed-size stsz, which no table backs
 }
 
 type sample struct {
@@ -448,9 +453,12 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 		return nil, nil, nil
 	}
 	ts.codec = t.Codec
-	if err := ts.parseStbl(ss, rd.sampleLimit()); err != nil {
+	// Fixed-size samples are backed by no table, so they share one
+	// budget across every track (and fragment) of the file.
+	if err := ts.parseStbl(ss, rd.sampleLimit()-rd.bareSamples); err != nil {
 		return nil, nil, err
 	}
+	rd.bareSamples += ts.bare
 	// Edit list.
 	if edts := find(cs, "edts"); edts != nil {
 		es, _ := children(edts)
@@ -528,7 +536,8 @@ func (ts *trackState) sampleCap() int {
 	return ts.maxSamples
 }
 
-// parseStbl expands the sample tables.
+// parseStbl expands the sample tables. limit bounds the samples of a
+// fixed-size stsz (which no table backs); their number is left in ts.bare.
 func (ts *trackState) parseStbl(ss []child, limit int) error {
 	// Sample sizes.
 	var sizes []uint32
@@ -542,8 +551,9 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		if count > ts.sampleCap() || count < 0 {
 			return ErrTooLarge
 		}
-		if fixed > 0 && count > limit {
-			count = limit // more samples than bytes in the file
+		if fixed > 0 {
+			count = min(count, max(limit, 0)) // more samples than bytes in the file
+			ts.bare = count
 		}
 		if fixed == 0 {
 			if r.left() < 4*count {
@@ -713,7 +723,8 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 }
 
 // sampleLimit bounds sample counts that no table backs: every sample
-// has at least one byte in the file.
+// has at least one byte in the file, so the bound is for all tracks and
+// fragments together (Reader.bareSamples).
 func (rd *Reader) sampleLimit() int {
 	if rd.size >= 0 {
 		return int(min(rd.size, int64(rd.maxSamples)))

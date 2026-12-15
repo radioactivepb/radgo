@@ -26,8 +26,8 @@ func userPath(id string) string {
 
 // Enable starts the program at login from now on.
 func Enable(ctx context.Context, a App) error {
-	if a.ID == "" {
-		return errors.New("autostart: App.ID is empty")
+	if err := checkID(a.ID); err != nil {
+		return err
 	}
 	if sandboxed() {
 		return viaPortal(ctx, a, true)
@@ -93,6 +93,9 @@ func systemEntry(id string) string {
 // Disable stops starting the program at login. An entry installed for
 // all users (in /etc/xdg/autostart) is hidden for this user.
 func Disable(ctx context.Context, id string) error {
+	if err := checkID(id); err != nil {
+		return err
+	}
 	if sandboxed() {
 		return viaPortal(ctx, App{ID: id}, false)
 	}
@@ -112,6 +115,9 @@ func Disable(ctx context.Context, id string) error {
 
 // Enabled reports whether the program starts at login.
 func Enabled(id string) (bool, error) {
+	if err := checkID(id); err != nil {
+		return false, err
+	}
 	check := func(path string) (exists, on bool) {
 		b, err := os.ReadFile(path)
 		if err != nil {

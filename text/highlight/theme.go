@@ -67,6 +67,7 @@ type trieNode struct {
 
 // ParseTheme reads a VS Code color theme (JSON with "tokenColors") or a
 // TextMate theme (.tmTheme property list, or JSON with "settings").
+// Arrays and objects nested more than 1000 deep are an error.
 func ParseTheme(data []byte) (*Theme, error) {
 	o, err := decodeAny(data)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -222,9 +223,12 @@ func modelAdjust(off int, bias Bias, c Change) int {
 }
 
 func TestRandom(t *testing.T) {
-	defer func(m int) { maxPiece = m }(maxPiece)
+	defer func(m, a int) { maxPiece, addBlock = m, a }(maxPiece, addBlock)
 	for seed := uint64(0); seed < 60; seed++ {
 		maxPiece = []int{3, 7, 64, 4 << 10}[seed%4]
+		// Small add blocks start new blocks and give longer inserts
+		// their own allocation often.
+		addBlock = []int{8, 13, 40, 64 << 10, 64 << 10}[seed%5]
 		r := rand.New(rand.NewPCG(seed, 1))
 		init := randText(r, r.IntN(40))
 		b := New(bytes.Clone(init))
@@ -585,8 +589,8 @@ func BenchmarkLineStart(b *testing.B) {
 func FuzzEdits(f *testing.F) {
 	f.Add([]byte("hello\nworld"), []byte{0, 3, 1, 2, 5, 9})
 	f.Fuzz(func(t *testing.T, init, ops []byte) {
-		defer func(m int) { maxPiece = m }(maxPiece)
-		maxPiece = 4
+		defer func(m, a int) { maxPiece, addBlock = m, a }(maxPiece, addBlock)
+		maxPiece, addBlock = 4, 12
 		b := New(bytes.Clone(init))
 		model := bytes.Clone(init)
 		for len(ops) >= 3 {
@@ -634,4 +638,35 @@ func TestApplyOverflowIsAtomic(t *testing.T) {
 	if b.String() != "hello" || b.depth != 0 {
 		t.Errorf("text %q, depth %d after a rejected Apply", b.String(), b.depth)
 	}
+}
+
+// TestSetTextFrees checks that the text of earlier SetText calls is
+// freed once no undo step holds it (radui-go issue #115): the add area
+// used to keep every text ever inserted.
+func TestSetTextFrees(t *testing.T) {
+	const size = 4 << 20
+	b := New(nil)
+	b.UndoLimit = 1
+	heap := func() uint64 {
+		runtime.GC()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		return ms.HeapAlloc
+	}
+	text := bytes.Repeat([]byte("0123456789abcde\n"), size/16)
+	base := heap()
+	for i := 0; i < 8; i++ {
+		text[0] = byte('a' + i)
+		b.SetText(text)
+		b.InsertString(b.Len()/2, "typing")
+		b.ClearHistory()
+	}
+	// The buffer holds one text (plus pieces and tree nodes), not 8.
+	if got := heap() - min(base, heap()); got > 3*size {
+		t.Fatalf("heap grew by %d bytes after 8 SetText of %d bytes", got, size)
+	}
+	if b.ByteAt(0) != 'h' || b.Len() != len(text)+6 {
+		t.Fatal("text wrong after SetText")
+	}
+	runtime.KeepAlive(text)
 }

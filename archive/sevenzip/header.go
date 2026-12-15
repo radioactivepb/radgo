@@ -432,7 +432,37 @@ func (p *buf) folder() folder {
 			}
 		}
 	}
+	if p.err == nil && !f.wellFormed() {
+		p.fail()
+	}
 	return f
+}
+
+// wellFormed reports whether every in stream of f is bound or packed
+// exactly once and every out stream is bound at most once, as 7-Zip's
+// CheckStructure requires. Without it, binds that reuse one out stream
+// make outStream build a reader tree exponential in the coder count.
+func (f *folder) wellFormed() bool {
+	inUsed := make([]bool, f.numIn)
+	outUsed := make([]bool, f.numOut)
+	use := func(used []bool, i int) bool {
+		if i < 0 || i >= len(used) || used[i] {
+			return false
+		}
+		used[i] = true
+		return true
+	}
+	for _, b := range f.binds {
+		if !use(inUsed, b.in) || !use(outUsed, b.out) {
+			return false
+		}
+	}
+	for _, pi := range f.packed {
+		if !use(inUsed, pi) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *buf) unpackInfo(s *streams) {

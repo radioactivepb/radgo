@@ -3,6 +3,7 @@ package quic
 import (
 	"bytes"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -111,7 +112,13 @@ func parseParams(b []byte) (*transportParams, error) {
 		case tpOriginalDCID:
 			p.originalDCID, p.hasOriginalDCID = bytes.Clone(val), true
 		case tpMaxIdleTimeout:
-			p.maxIdleTimeout = time.Duration(num()) * time.Millisecond
+			// Clamp values that would overflow time.Duration: a timeout of
+			// hundreds of years means no practical limit from the peer.
+			if v := num(); v > uint64(math.MaxInt64/int64(time.Millisecond)) {
+				p.maxIdleTimeout = math.MaxInt64
+			} else {
+				p.maxIdleTimeout = time.Duration(v) * time.Millisecond
+			}
 		case tpStatelessReset:
 			if len(val) != 16 {
 				return nil, errBadParams

@@ -192,8 +192,9 @@ type parser struct {
 	nthDepth int // nesting of :nth-child(... of S)
 }
 
-// maxNthDepth bounds :nth-child(An+B of S) nesting: each level counts
-// siblings matching the next, so deep nesting costs siblings^depth.
+// maxNthDepth bounds :nth-child(An+B of S) nesting. Matching memoizes
+// the counts (see matchMemo), so the cost no longer grows with the
+// depth; the bound only keeps such selectors reasonable.
 const maxNthDepth = 3
 
 const maxDepth = 64

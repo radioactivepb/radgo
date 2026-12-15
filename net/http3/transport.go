@@ -212,9 +212,6 @@ func (t *Transport) drop(serverName, addr string, cc h3Conn) {
 func (t *Transport) conn(ctx context.Context, serverName, addr string) (h3Conn, error) {
 	key := connKey(serverName, addr)
 	t.mu.Lock()
-	if t.conns == nil {
-		t.conns = map[string]*connEntry{}
-	}
 	if e, ok := t.conns[key]; ok {
 		t.mu.Unlock()
 		select {
@@ -229,6 +226,11 @@ func (t *Transport) conn(ctx context.Context, serverName, addr string) (h3Conn, 
 		if t.conns[key] == e {
 			delete(t.conns, key)
 		}
+	}
+	// t.conns may have been set to nil by CloseIdleConnections while this
+	// request waited on another dial, so it is checked here, under t.mu.
+	if t.conns == nil {
+		t.conns = map[string]*connEntry{}
 	}
 	e := &connEntry{ready: make(chan struct{})}
 	t.conns[key] = e

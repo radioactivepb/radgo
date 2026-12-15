@@ -70,8 +70,11 @@ func (u Unit) MulDiv(n, d int64) Unit {
 		return sign(neg, MaxUnit)
 	}
 	q, r := bits.Div64(hi, lo, c)
+	if q > uint64(MaxUnit) {
+		return sign(neg, MaxUnit)
+	}
 	if r >= c-r {
-		q++
+		q++ // q <= MaxUnit here, so this cannot wrap
 	}
 	if q > uint64(MaxUnit) {
 		return sign(neg, MaxUnit)

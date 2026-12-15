@@ -214,6 +214,7 @@ func (t *Tag) SetKeyword(key, value string)
 ```
 
 SetKeyword sets or removes (value "\-") a \-u\- keyword, keeping order.
+It builds a new Keywords slice, so copies of t are not changed.
 
 <a name="Tag.String"></a>
 ### func (Tag) String

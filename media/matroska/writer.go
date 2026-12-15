@@ -291,7 +291,11 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 	}
 }
 
-// WritePacket adds a frame.
+// WritePacket adds a frame. The Duration of a subtitle or data packet is
+// stored (as a BlockGroup's BlockDuration); audio and video durations
+// come from the codec or the track's frame rate. A packet may have a negative PTS (frames
+// before the start of an edit, for example) down to 32.768 seconds before
+// 0; an earlier PTS is an error.
 func (w *Writer) WritePacket(p media.Packet) error {
 	if w.closed {
 		return errors.New("matroska: write after Close")
@@ -312,12 +316,17 @@ func (w *Writer) WritePacket(p media.Packet) error {
 		ms-w.cTime > math.MaxInt16 || ms-w.cTime < math.MinInt16 ||
 		(ms-w.cTime >= w.ClusterDuration && (!w.hasVideo || isVideo && p.Key)) ||
 		ms-w.cTime >= 4*w.ClusterDuration
+	if newCluster && ms < math.MinInt16 {
+		// A cluster timestamp cannot be negative, so a block before 0
+		// is stored as a negative offset from a cluster at 0.
+		return fmt.Errorf("matroska: packet PTS %d is more than 32.768 s before 0", p.PTS)
+	}
 	if newCluster {
 		if err := w.flushCluster(); err != nil {
 			return err
 		}
 		w.cOpen = true
-		w.cTime = ms
+		w.cTime = max(ms, 0) // the stored Timestamp; blocks before 0 get negative offsets
 	}
 	if (isVideo && p.Key && (len(w.cues) == 0 || w.cues[len(w.cues)-1].pos != w.off-w.segData || w.cues[len(w.cues)-1].track != wt.num)) ||
 		(!w.hasVideo && newCluster) {
@@ -328,7 +337,8 @@ func (w *Writer) WritePacket(p media.Packet) error {
 	blk = appendSize(blk, int64(wt.num), 0)
 	blk = append(blk, byte(rel>>8), byte(rel))
 	// Opus end trimming needs a BlockGroup with DiscardPadding; other
-	// short packets need nothing (decoders know their frame sizes).
+	// short audio and video packets need nothing (decoders know their
+	// frame sizes).
 	trim := int64(0)
 	if wt.t.Codec == media.CodecOpus && p.Duration > 0 {
 		full := opusSamples(p.Data)
@@ -336,12 +346,24 @@ func (w *Writer) WritePacket(p media.Packet) error {
 			trim = (full*wt.scale/48000 - p.Duration) * 1e9 / wt.scale
 		}
 	}
-	if trim > 0 {
-		blk = append(blk, 0)
+	// Subtitle and data blocks have no frame size or default duration to
+	// derive a duration from, so theirs is stored as BlockDuration.
+	keepDur := dur > 0 && wt.t.Kind != media.KindVideo && wt.t.Kind != media.KindAudio
+	if trim > 0 || keepDur {
+		flags := byte(0)
+		if p.Discard {
+			flags |= 0x08
+		}
+		blk = append(blk, flags)
 		blk = append(blk, p.Data...)
 		var g ElementWriter
 		g.Bytes(idBlock, blk)
-		g.Int(idDiscardPadding, trim)
+		if keepDur {
+			g.Uint(idBlockDuration, uint64(dur))
+		}
+		if trim > 0 {
+			g.Int(idDiscardPadding, trim)
+		}
 		var e ElementWriter
 		e.Bytes(idBlockGroup, g.Buf)
 		w.cluster = append(w.cluster, e.Buf...)
@@ -408,7 +430,7 @@ func (w *Writer) flushCluster() error {
 		return nil
 	}
 	var e ElementWriter
-	e.Uint(idTimestamp, uint64(max(w.cTime, 0)))
+	e.Uint(idTimestamp, uint64(w.cTime))
 	body := append(e.Buf, w.cluster...)
 	var c []byte
 	c = appendID(c, idCluster)

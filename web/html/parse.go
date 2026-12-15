@@ -2254,10 +2254,19 @@ func (p *treeBuilder) foreign() bool {
 	return true
 }
 
+// asciiLower lowers ASCII letters only, byte for byte (HTML's "ASCII
+// lowercase"): other bytes, including invalid UTF-8, are kept, so indexes
+// into the result are indexes into s.
 func asciiLower(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 'A' && s[i] <= 'Z' {
-			return strings.ToLower(s)
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if b[j] >= 'A' && b[j] <= 'Z' {
+					b[j] += 'a' - 'A'
+				}
+			}
+			return string(b)
 		}
 	}
 	return s

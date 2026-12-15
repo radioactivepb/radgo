@@ -209,15 +209,32 @@ func hue(a arg) (float64, bool) {
 	if a.pct {
 		return 0, false
 	}
-	switch a.unit {
-	case "rad":
-		return a.v * 180 / math.Pi, true
-	case "grad":
-		return a.v * 0.9, true
-	case "turn":
-		return a.v * 360, true
+	h := hueDegrees(a.v, a.unit)
+	if math.IsInf(h, 0) {
+		// A huge finite angle such as 1e308turn overflows when
+		// converted, and cos/sin of Inf is NaN (#270): reduce it to
+		// one turn first. Ordinary angles convert unchanged.
+		h = hueDegrees(math.Mod(a.v, 360/hueDegrees(1, a.unit)), a.unit)
 	}
-	return a.v, true
+	if math.IsInf(h, 0) || math.IsNaN(h) {
+		return 0, false
+	}
+	// Reduce to [0, 360): LCH and OKLCH convert the hue to radians,
+	// where a huge finite hue such as 1e308 would overflow too.
+	return normHue(h), true
+}
+
+// hueDegrees converts an angle in unit ("" means degrees) to degrees.
+func hueDegrees(v float64, unit string) float64 {
+	switch unit {
+	case "rad":
+		return v * 180 / math.Pi
+	case "grad":
+		return v * 0.9
+	case "turn":
+		return v * 360
+	}
+	return v
 }
 
 // num reads a number or percentage; pctScale is what 100% means.

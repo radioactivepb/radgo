@@ -73,3 +73,42 @@ func TestReplaceNoopKeepsCaretAndUndo(t *testing.T) {
 		t.Fatalf("no-op Replace changed state: caret %d->%d", caret, a.ed.caret)
 	}
 }
+
+// #148: a one-line field never holds a line break, whichever way the
+// text arrives.
+func TestOneLineFieldRejectsLineBreaks(t *testing.T) {
+	const in = "a\rb c d\u0085e\r\nf\ng"
+	const want = "a b c d e f g"
+	f := NewTextField("")
+	newTestRoot(t, 300, 60, f)
+	f.SetText(in)
+	if f.Text() != want {
+		t.Fatalf("SetText: %q", f.Text())
+	}
+	f.SetText("")
+	f.IME(window.IMEEvent{Commit: in, CursorBegin: -1, CursorEnd: -1})
+	if f.Text() != want {
+		t.Fatalf("IME: %q", f.Text())
+	}
+	f.SetText("xy")
+	f.Replace(1, 1, in)
+	if f.Text() != "x"+want+"y" {
+		t.Fatalf("Replace: %q", f.Text())
+	}
+	f.SetText("")
+	f.AccessRequest(-1, a11y.Request{Kind: a11y.InsertText, Str: in})
+	if f.Text() != want {
+		t.Fatalf("a11y insert: %q", f.Text())
+	}
+	f.AccessRequest(-1, a11y.Request{Kind: a11y.SetText, Str: in})
+	if f.Text() != want {
+		t.Fatalf("a11y set: %q", f.Text())
+	}
+	// A text area keeps its breaks.
+	a := NewTextArea()
+	newTestRoot(t, 300, 100, a)
+	a.SetText("a\nb")
+	if a.Text() != "a\nb" {
+		t.Fatalf("TextArea: %q", a.Text())
+	}
+}

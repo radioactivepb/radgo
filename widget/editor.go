@@ -361,9 +361,20 @@ func (ed *editor) doUndo(redo bool) {
 }
 
 // setText replaces everything and clears the history.
+// oneLine replaces every line break in s (CR LF, CR, LF, NEL, U+2028 and
+// U+2029) with one space, for a single-line field, whose layout would
+// otherwise break the line there.
+func oneLine(s string) string {
+	if !strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	return strings.NewReplacer("\r", " ", "\n", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(s)
+}
+
 func (ed *editor) setText(s string) {
 	if !ed.multiline {
-		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " ")
+		s = oneLine(s)
 	}
 	old := len(ed.text)
 	ed.text = s
@@ -700,9 +711,10 @@ func (ed *editor) paste(s string) {
 	if s == "" {
 		return
 	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if !ed.multiline {
-		s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\r", " ")
+	if ed.multiline {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+	} else {
+		s = oneLine(s)
 	}
 	ed.insert(s, kindNone)
 }
@@ -895,7 +907,7 @@ func (ed *editor) ime(e window.IMEEvent) {
 	if e.Commit != "" {
 		s := e.Commit
 		if !ed.multiline {
-			s = strings.ReplaceAll(s, "\n", " ")
+			s = oneLine(s)
 		}
 		ed.insert(s, kindType)
 	}

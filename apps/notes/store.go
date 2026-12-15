@@ -251,7 +251,8 @@ func safeName(s, fallback string) string {
 }
 
 // Rename gives a note or folder a new name in the same folder and
-// returns its new path. Notes keep their .md extension.
+// returns its new path. Notes keep their .md extension: a trailing .md
+// in name is not doubled, any other dot is part of the name.
 func (s *Store) Rename(rel, name string) (string, error) {
 	src, err := s.abs(rel)
 	if err != nil {
@@ -266,7 +267,10 @@ func (s *Store) Rename(rel, name string) (string, error) {
 		return "", errors.New("notes: empty name")
 	}
 	if !fi.IsDir() {
-		name = strings.TrimSuffix(name, path.Ext(name)) + ".md"
+		if strings.EqualFold(path.Ext(name), ".md") {
+			name = strings.TrimSuffix(name, path.Ext(name))
+		}
+		name += ".md"
 		if strings.EqualFold(path.Ext(name), ".md") && Title(name) == "" {
 			return "", errors.New("notes: empty name")
 		}

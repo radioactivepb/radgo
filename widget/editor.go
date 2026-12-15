@@ -402,8 +402,12 @@ func (ed *editor) prevGrapheme(i int) int {
 }
 
 // wordBounds returns the word-like segment around i, or the segment at
-// i when it is not a word.
+// i when it is not a word. A password is one word, so that the
+// selection does not show where its words are.
 func (ed *editor) wordAt(i int) (int, int) {
+	if ed.password {
+		return 0, len(ed.text)
+	}
 	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
 	p := start
 	for p < len(ed.text) {
@@ -421,6 +425,9 @@ func (ed *editor) wordAt(i int) (int, int) {
 
 // nextWord returns the end of the next word after i.
 func (ed *editor) nextWord(i int) int {
+	if ed.password {
+		return len(ed.text)
+	}
 	for i < len(ed.text) {
 		n := segment.FirstWord(ed.text[i:])
 		w := ed.text[i : i+n]
@@ -434,6 +441,9 @@ func (ed *editor) nextWord(i int) int {
 
 // prevWord returns the start of the word before i.
 func (ed *editor) prevWord(i int) int {
+	if ed.password {
+		return 0
+	}
 	// Collect word starts from the line start (or a bounded window).
 	start := strings.LastIndexByte(ed.text[:i], '\n')
 	if start < 0 || i-start <= 1 {

@@ -606,7 +606,10 @@ func scalarText(n *Node, flow, key bool) string {
 	}
 	switch tag {
 	case "", strTag:
-		if plainOK(s, flow) {
+		// A plain "<<" key reads back as a merge key, so the string is
+		// quoted unless the node asks for PlainStyle, as a decoded
+		// merge key does (#255).
+		if plainOK(s, flow) && (s != "<<" || n.Style == PlainStyle) {
 			if t, _ := resolve(s); t == strTag && !yaml11Special(s) {
 				return s
 			}

@@ -3,7 +3,7 @@
 # datetime
 
 ```go
-import "git.radon.win/radon/radlib-go/intl/datetime"
+import "git.radon.win/radon/radlib-go/v2/intl/datetime"
 ```
 
 Package datetime formats dates and times for a locale as ECMA\-402 Intl.DateTimeFormat does in V8 (Node, Chrome): the same option model, ICU's DateTimePatternGenerator skeleton matching, and ICU's SimpleDateFormat field formatting and time zone names, over CLDR 48.2 Gregorian calendar and time zone data.
@@ -16,7 +16,7 @@ A locale is available when ICU ships it, as V8 decides for Intl.DateTimeFormat. 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -137,7 +137,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/intl/datetime"
+	"git.radon.win/radon/radlib-go/v2/intl/datetime"
 )
 
 func main() {
@@ -196,7 +196,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/intl/datetime"
+	"git.radon.win/radon/radlib-go/v2/intl/datetime"
 )
 
 func main() {

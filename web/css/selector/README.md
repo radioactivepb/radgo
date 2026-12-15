@@ -3,7 +3,7 @@
 # selector
 
 ```go
-import "git.radon.win/radon/radlib-go/web/css/selector"
+import "git.radon.win/radon/radlib-go/v2/web/css/selector"
 ```
 
 Package selector parses and matches CSS selectors (Selectors Level 4, with CSS Nesting and CSS Namespaces), as browsers do for style rules and querySelectorAll.
@@ -32,7 +32,7 @@ The results were checked against Chrome 158 on WPT's selector test document (tes
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -150,8 +150,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css/selector"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -338,6 +338,7 @@ type Context struct {
     // and for custom pseudo-classes accepted with
     // [Options.PseudoClasses].
     PseudoClass func(e Element, s *Simple) (match, known bool)
+    // contains filtered or unexported fields
 }
 ```
 
@@ -352,8 +353,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css/selector"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -432,7 +433,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
 )
 
 // widget is a small custom tree: any tree can be matched by
@@ -649,7 +650,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
 )
 
 func main() {
@@ -782,7 +783,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # woff
 
 ```go
-import "git.radon.win/radon/radlib-go/font/woff"
+import "git.radon.win/radon/radlib-go/v2/font/woff"
 ```
 
 Package woff unwraps WOFF 1.0 and WOFF 2.0 web fonts into plain sfnt (TrueType/OpenType) bytes that font/sfnt can parse.
@@ -12,7 +12,7 @@ WOFF 1.0 tables are zlib streams (compress/zlib). WOFF 2.0 uses Brotli (radlib\-
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -26,8 +26,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/font/woff"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/woff"
 )
 
 func main() {
@@ -164,7 +164,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/woff"
+	"git.radon.win/radon/radlib-go/v2/font/woff"
 )
 
 func main() {

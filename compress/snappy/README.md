@@ -3,7 +3,7 @@
 # snappy
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/snappy"
+import "git.radon.win/radon/radlib-go/v2/compress/snappy"
 ```
 
 Package snappy implements Google's Snappy compression: the block format and the framing format (https://github.com/google/snappy), compatible with the reference library and with python\-snappy.
@@ -12,7 +12,7 @@ Encode and Decode handle single blocks, as used inside other formats (Parquet, L
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -27,7 +27,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/snappy"
+	"git.radon.win/radon/radlib-go/v2/compress/snappy"
 )
 
 func main() {
@@ -219,7 +219,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/snappy"
+	"git.radon.win/radon/radlib-go/v2/compress/snappy"
 )
 
 func main() {

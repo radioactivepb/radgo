@@ -3,14 +3,14 @@
 # xz
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/xz"
+import "git.radon.win/radon/radlib-go/v2/compress/xz"
 ```
 
 Package xz reads and writes the .xz file format (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA\-256 integrity checks, multiple blocks and concatenated streams.
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -26,7 +26,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
 )
 
 func main() {
@@ -237,7 +237,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # squashfs
 
 ```go
-import "git.radon.win/radon/radlib-go/archive/squashfs"
+import "git.radon.win/radon/radlib-go/v2/archive/squashfs"
 ```
 
 Package squashfs writes SquashFS 4.0 file system images, the format of AppImages, Snap packages and many live and embedded systems. Images follow the on\-disk format the Linux kernel, squashfuse and the AppImage runtime read; the tests check them with unsquashfs.
@@ -19,7 +19,7 @@ Every file is owned by root (uid and gid 0), as \`mksquashfs \-all\-root\` does;
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -60,7 +60,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/archive/squashfs"
+	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
 )
 
 func main() {

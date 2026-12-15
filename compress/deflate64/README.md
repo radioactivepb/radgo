@@ -3,7 +3,7 @@
 # deflate64
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/deflate64"
+import "git.radon.win/radon/radlib-go/v2/compress/deflate64"
 ```
 
 Package deflate64 decodes Deflate64, PKWARE's "enhanced deflate" (ZIP compression method 9), which 7\-Zip and Windows Explorer write for large ZIP files. The standard library's compress/flate does not read it.
@@ -22,7 +22,7 @@ io.Copy(dst, r)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -37,7 +37,7 @@ import (
 	"compress/flate"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/compress/deflate64"
+	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
 )
 
 func main() {
@@ -136,7 +136,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/deflate64"
+	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
 )
 
 func main() {

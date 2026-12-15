@@ -3,7 +3,7 @@
 # qr
 
 ```go
-import "git.radon.win/radon/radlib-go/image/qr"
+import "git.radon.win/radon/radlib-go/v2/image/qr"
 ```
 
 Package qr encodes and decodes QR codes (ISO/IEC 18004, Model 2, versions 1 to 40).
@@ -32,7 +32,7 @@ Not supported: Micro QR, rMQR, structured append (the parts are read one at a ti
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -48,7 +48,7 @@ import (
 	"image/png"
 	"log"
 
-	"git.radon.win/radon/radlib-go/image/qr"
+	"git.radon.win/radon/radlib-go/v2/image/qr"
 )
 
 func main() {
@@ -185,7 +185,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/qr"
+	"git.radon.win/radon/radlib-go/v2/image/qr"
 )
 
 func main() {
@@ -224,7 +224,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/qr"
+	"git.radon.win/radon/radlib-go/v2/image/qr"
 )
 
 func main() {
@@ -280,7 +280,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/image/qr"
+	"git.radon.win/radon/radlib-go/v2/image/qr"
 )
 
 func main() {
@@ -400,7 +400,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/image/qr"
+	"git.radon.win/radon/radlib-go/v2/image/qr"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # idna
 
 ```go
-import "git.radon.win/radon/radlib-go/net/idna"
+import "git.radon.win/radon/radlib-go/v2/net/idna"
 ```
 
 Package idna implements Unicode IDNA Compatibility Processing (UTS \#46): conversion of internationalized domain names to and from their ASCII (Punycode) form.
@@ -12,7 +12,7 @@ A Profile selects the UTS \#46 options. Lookup suits general use and WHATWG matc
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -25,7 +25,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/idna"
+	"git.radon.win/radon/radlib-go/v2/net/idna"
 )
 
 func main() {
@@ -149,7 +149,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/idna"
+	"git.radon.win/radon/radlib-go/v2/net/idna"
 )
 
 func main() {

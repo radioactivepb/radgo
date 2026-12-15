@@ -3,7 +3,7 @@
 # extract
 
 ```go
-import "git.radon.win/radon/radlib-go/archive/extract"
+import "git.radon.win/radon/radlib-go/v2/archive/extract"
 ```
 
 Package extract unpacks archives into a directory safely: ZIP (with the methods and encryption of archive/zipx), 7z, tar, and tar or single files compressed with gzip, bzip2, xz, Zstandard or LZ4. The format is detected from the content.
@@ -21,7 +21,7 @@ if err != nil {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -38,7 +38,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/archive/extract"
+	"git.radon.win/radon/radlib-go/v2/archive/extract"
 )
 
 func main() {
@@ -148,7 +148,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/archive/extract"
+	"git.radon.win/radon/radlib-go/v2/archive/extract"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # objc
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/objc"
+import "git.radon.win/radon/radlib-go/v2/sys/objc"
 ```
 
 Package objc calls Objective\-C and the macOS frameworks from pure Go, without cgo, on top of sys/ffi. It is darwin\-only; on other systems it is empty.
@@ -51,7 +51,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/objc"
+	"git.radon.win/radon/radlib-go/v2/sys/objc"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # zstd
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/zstd"
+import "git.radon.win/radon/radlib-go/v2/compress/zstd"
 ```
 
 Package zstd implements a Zstandard encoder and decoder (RFC 8878), including dictionaries, the seekable format and the dictionary\-compressed HTTP coding (dcz), using only the Go standard library.
@@ -54,7 +54,7 @@ EncodeDCZ and DecodeDCZ implement the "dcz" coding of RFC 9842: a 40\-byte heade
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -70,7 +70,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 func main() {
@@ -255,7 +255,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 func main() {
@@ -505,7 +505,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 func main() {
@@ -630,7 +630,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 )
 
 func main() {

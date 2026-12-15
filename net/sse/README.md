@@ -3,7 +3,7 @@
 # sse
 
 ```go
-import "git.radon.win/radon/radlib-go/net/sse"
+import "git.radon.win/radon/radlib-go/v2/net/sse"
 ```
 
 Package sse implements Server\-Sent Events: the text/event\-stream format and the EventSource processing model from the WHATWG HTML Standard (section 9.2).
@@ -39,7 +39,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -208,7 +208,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/sse"
+	"git.radon.win/radon/radlib-go/v2/net/sse"
 )
 
 func main() {
@@ -366,7 +366,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"git.radon.win/radon/radlib-go/net/sse"
+	"git.radon.win/radon/radlib-go/v2/net/sse"
 )
 
 func main() {

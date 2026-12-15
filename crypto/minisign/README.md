@@ -3,7 +3,7 @@
 # minisign
 
 ```go
-import "git.radon.win/radon/radlib-go/crypto/minisign"
+import "git.radon.win/radon/radlib-go/v2/crypto/minisign"
 ```
 
 Package minisign signs and verifies files in the format of Frank Denis's minisign tool, which signify, rsign2, Tauri's updater and many release pipelines also use.
@@ -29,7 +29,7 @@ comment, err := pub.Verify(file, sig)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -42,7 +42,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
 )
 
 func main() {
@@ -257,7 +257,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
 )
 
 func main() {

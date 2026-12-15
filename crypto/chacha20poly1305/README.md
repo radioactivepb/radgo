@@ -3,7 +3,7 @@
 # chacha20poly1305
 
 ```go
-import "git.radon.win/radon/radlib-go/crypto/chacha20poly1305"
+import "git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
 ```
 
 Package chacha20poly1305 implements the ChaCha20 stream cipher and the ChaCha20\-Poly1305 AEAD (RFC 8439) using only the Go standard library.
@@ -21,7 +21,7 @@ plain, err := aead.Open(nil, nonce, sealed, ad)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -35,7 +35,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/chacha20poly1305"
+	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
 )
 
 func main() {
@@ -125,7 +125,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/chacha20poly1305"
+	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # themes
 
 ```go
-import "git.radon.win/radon/radlib-go/text/highlight/themes"
+import "git.radon.win/radon/radlib-go/v2/text/highlight/themes"
 ```
 
 Package themes bundles color themes for text/highlight: VS Code's Dark\+ and Light\+ (its default themes), GitHub Dark and Light, and Solarized Dark and Light. All are MIT licensed; data/SOURCES.md names each upstream file and data/LICENSE.\* hold the licenses.
@@ -17,7 +17,7 @@ Each call parses the theme afresh, so the result is yours to change.
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -30,8 +30,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/highlight"
-	"git.radon.win/radon/radlib-go/text/highlight/themes"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
 )
 
 func main() {
@@ -118,8 +118,8 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/highlight"
-	"git.radon.win/radon/radlib-go/text/highlight/themes"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
 )
 
 func main() {

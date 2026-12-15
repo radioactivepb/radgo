@@ -3,7 +3,7 @@
 # markdown
 
 ```go
-import "git.radon.win/radon/radlib-go/doc/markdown"
+import "git.radon.win/radon/radlib-go/v2/doc/markdown"
 ```
 
 Package markdown parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML.
@@ -32,7 +32,7 @@ Raw HTML passes through by default, as the specs require. For untrusted input se
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -121,7 +121,7 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {
@@ -167,7 +167,7 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {
@@ -201,7 +201,7 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {
@@ -385,7 +385,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {
@@ -441,7 +441,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {
@@ -533,7 +533,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {
@@ -619,7 +619,7 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 )
 
 func main() {

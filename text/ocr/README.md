@@ -3,7 +3,7 @@
 # ocr
 
 ```go
-import "git.radon.win/radon/radlib-go/text/ocr"
+import "git.radon.win/radon/radlib-go/v2/text/ocr"
 ```
 
 Package ocr reads printed text from images.
@@ -75,7 +75,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/text/ocr"
+	"git.radon.win/radon/radlib-go/v2/text/ocr"
 )
 
 func main() {
@@ -208,7 +208,7 @@ import (
 	"image"
 	"image/draw"
 
-	"git.radon.win/radon/radlib-go/text/ocr"
+	"git.radon.win/radon/radlib-go/v2/text/ocr"
 )
 
 func main() {
@@ -355,7 +355,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/ocr"
+	"git.radon.win/radon/radlib-go/v2/text/ocr"
 )
 
 func main() {

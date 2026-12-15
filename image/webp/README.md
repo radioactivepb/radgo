@@ -3,7 +3,7 @@
 # webp
 
 ```go
-import "git.radon.win/radon/radlib-go/image/webp"
+import "git.radon.win/radon/radlib-go/v2/image/webp"
 ```
 
 Package webp decodes WebP images: lossy (VP8), lossless (VP8L), alpha (ALPH), animation (ANIM/ANMF) and the ICC, EXIF and XMP metadata chunks.
@@ -23,7 +23,7 @@ fmt.Println(img.Bounds(), info.Lossless)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -37,7 +37,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/webp"
+	"git.radon.win/radon/radlib-go/v2/image/webp"
 )
 
 func main() {
@@ -181,7 +181,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/webp"
+	"git.radon.win/radon/radlib-go/v2/image/webp"
 )
 
 func main() {

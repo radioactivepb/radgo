@@ -3,7 +3,7 @@
 # apng
 
 ```go
-import "git.radon.win/radon/radlib-go/image/apng"
+import "git.radon.win/radon/radlib-go/v2/image/apng"
 ```
 
 Package apng decodes animated PNG (APNG) files on top of the standard library's image/png, which only returns the default image.
@@ -27,7 +27,7 @@ for canvas, d, ok := c.Next(); ok; canvas, d, ok = c.Next() {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -41,7 +41,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/apng"
+	"git.radon.win/radon/radlib-go/v2/image/apng"
 )
 
 func main() {
@@ -130,7 +130,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/apng"
+	"git.radon.win/radon/radlib-go/v2/image/apng"
 )
 
 func main() {

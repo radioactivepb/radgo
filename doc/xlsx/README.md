@@ -328,7 +328,7 @@ type Cell struct {
     // Formula is the cell's formula without the leading "=", or "".
     Formula string
     // Format is the number format code, such as "0.00%" or "yyyy-mm-dd";
-    // "General" when the cell has none.
+    // "General" when the cell has none or a code longer than 1024 bytes.
     Format string
     // contains filtered or unexported fields
 }

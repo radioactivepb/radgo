@@ -106,3 +106,42 @@ func TestMathEval(t *testing.T) {
 		t.Errorf("calc(50%% - 10px) of 200px = %v, %v", q, err)
 	}
 }
+
+func mathOfSrc(t *testing.T, src string) *Math {
+	t.Helper()
+	vs := ParseComponentValues(src)
+	m, err := ParseMath(vs[0])
+	if err != nil {
+		t.Fatalf("ParseMath(%q): %v", src, err)
+	}
+	return m
+}
+
+// TestMathSerializeRoundTrip is the regression test for #243: Serialize
+// must keep the value and its type (a product under "/" keeps its
+// parentheses, an infinite dimension keeps its unit).
+func TestMathSerializeRoundTrip(t *testing.T) {
+	for _, src := range []string{
+		"calc(1px * 1px / (1px * 1px))",
+		"calc(8px / (2 * 1em))",
+		"calc(1px / 0)",
+		"calc(-1px / 0)",
+		"calc(1px + 1px / 0)",
+		"calc(1em - 1px / 0)",
+		"calc(1em + -1px / 0)",
+		"calc(1% / 0)",
+		"calc(1px * (0 / 0))",
+		"calc(1em / (1em * 2em) * 1px * 1px)",
+		"calc(1px + 2em)",
+	} {
+		m := mathOfSrc(t, src)
+		env := &MathEnv{Length: func(v float64, u string) (float64, bool) { return v * 16, true }}
+		want, werr := m.Eval(env)
+		ser := m.Serialize()
+		got, gerr := mathOfSrc(t, ser).Eval(env)
+		same := werr == gerr && got.Unit == want.Unit && (got.Value == want.Value || math.IsNaN(got.Value) && math.IsNaN(want.Value))
+		if !same {
+			t.Errorf("%s = %v (%v); Serialize() = %s = %v (%v)", src, want, werr, ser, got, gerr)
+		}
+	}
+}

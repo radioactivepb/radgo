@@ -854,32 +854,41 @@ func (d *decodeState) any(depth int) (any, error) {
 		}
 		return out, nil
 	case majorMap:
-		save := d.off
+		// With StringMaps, keys go into a map[string]any while they are
+		// all text strings; the first other key moves the entries to a
+		// map[any]any. Deciding up front re-scanned every value, which
+		// made nested maps cost depth x size (#251).
 		n := d.count()
-		if d.opts.StringMaps && d.allTextKeys(n) {
-			d.off = save
-			m := map[string]any{}
-			n = d.count()
-			for d.more(&n) {
-				kStart := d.off
-				k, _ := d.str()
-				if _, dup := m[string(k)]; dup && !d.opts.AllowDuplicateKeys {
-					return nil, &SyntaxError{kStart, "duplicate map key"}
-				}
-				x, err := d.any(depth + 1)
-				if err != nil {
-					return nil, err
-				}
-				m[string(k)] = x
-			}
-			return m, nil
+		var sm map[string]any
+		var m map[any]any
+		if d.opts.StringMaps {
+			sm = map[string]any{}
+		} else {
+			m = map[any]any{}
 		}
-		m := map[any]any{}
 		for d.more(&n) {
 			kStart := d.off
 			k, err := d.any(depth + 1)
 			if err != nil {
 				return nil, err
+			}
+			if sm != nil {
+				if s, ok := k.(string); ok && d.data[kStart]>>5 == majorText {
+					if _, dup := sm[s]; dup && !d.opts.AllowDuplicateKeys {
+						return nil, &SyntaxError{kStart, "duplicate map key"}
+					}
+					x, err := d.any(depth + 1)
+					if err != nil {
+						return nil, err
+					}
+					sm[s] = x
+					continue
+				}
+				m = make(map[any]any, len(sm)+1)
+				for kk, vv := range sm {
+					m[kk] = vv
+				}
+				sm = nil
 			}
 			k, ok := hashKey(k)
 			if !ok {
@@ -893,6 +902,9 @@ func (d *decodeState) any(depth int) (any, error) {
 				return nil, err
 			}
 			m[k] = x
+		}
+		if sm != nil {
+			return sm, nil
 		}
 		return m, nil
 	case majorTag:
@@ -948,19 +960,6 @@ func (d *decodeState) any(depth int) (any, error) {
 		return Simple(arg), nil
 	}
 	return nil, &SyntaxError{start, "invalid item"}
-}
-
-func (d *decodeState) allTextKeys(n int) bool {
-	save := d.off
-	defer func() { d.off = save }()
-	for d.more(&n) {
-		if d.data[d.off]>>5 != majorText {
-			return false
-		}
-		d.off = d.itemEnd()
-		d.off = d.itemEnd()
-	}
-	return true
 }
 
 // Decoder reads a stream of CBOR data items.

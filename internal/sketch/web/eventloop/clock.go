@@ -147,9 +147,11 @@ func (c *VirtualClock) Pending() int {
 
 // Advance moves the clock forward by d (negative counts as zero). It
 // runs each due callback in order, with Now set to that callback's
-// deadline and the clock's lock released, then sets Now to the end time.
-// Callbacks may register new ones; those due within the window run in
-// the same call.
+// deadline and the clock's lock released, then sets Now to the end time
+// unless the clock is already past it (a callback, or another goroutine,
+// may advance it further while the lock is released; Now never moves
+// backwards). Callbacks may register new ones; those due within the
+// window run in the same call.
 func (c *VirtualClock) Advance(d time.Duration) {
 	if d < 0 {
 		d = 0
@@ -165,6 +167,8 @@ func (c *VirtualClock) Advance(d time.Duration) {
 		t.f()
 		c.mu.Lock()
 	}
-	c.now = end
+	if end.After(c.now) {
+		c.now = end
+	}
 	c.mu.Unlock()
 }

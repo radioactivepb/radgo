@@ -30,8 +30,11 @@ func (f *Font) Name(id NameID) string {
 	n := f.tables[tag("name")]
 	count := int(n.u16(2))
 	strs := n.from(int(n.u16(4)))
-	best, bestScore := "", 0
-	for i := 0; i < count; i++ {
+	// Only the winning record is decoded: records may all alias one 64 KB
+	// string, and decoding each candidate cost records x 64 KB (#276).
+	var best data
+	bestScore, bestMac := 0, false
+	for i := 0; i < count && bestScore < 4; i++ {
 		r := 6 + 12*i
 		pid, eid, lang, nid := n.u16(r), n.u16(r+2), n.u16(r+4), NameID(n.u16(r+6))
 		if nid != id {
@@ -41,20 +44,17 @@ func (f *Font) Name(id NameID) string {
 		if raw == nil {
 			continue
 		}
-		score := 0
-		var s string
+		score, mac := 0, false
 		switch {
 		case pid == 3 && (eid == 0 || eid == 1 || eid == 10), pid == 0:
 			// Windows symbol fonts (encoding 0) name themselves in
 			// UTF-16 too, as HarfBuzz and fontconfig read them.
-			s = utf16BE(raw)
 			score = 2
 			if pid == 3 && lang == 0x409 || pid == 0 {
-				score = 4
+				score = 4 // the best possible: stop looking
 			}
 		case pid == 1 && eid == 0:
-			s = macRoman(raw)
-			score = 1
+			score, mac = 1, true
 			if lang == 0 {
 				score = 3
 			}
@@ -62,10 +62,16 @@ func (f *Font) Name(id NameID) string {
 			continue
 		}
 		if score > bestScore {
-			best, bestScore = s, score
+			best, bestScore, bestMac = raw, score, mac
 		}
 	}
-	return best
+	switch {
+	case bestScore == 0:
+		return ""
+	case bestMac:
+		return macRoman(best)
+	}
+	return utf16BE(best)
 }
 
 func utf16BE(b data) string {

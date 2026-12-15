@@ -182,6 +182,9 @@ func New(o *Options) (*Watcher, error) {
 }
 
 // Add watches a file or a directory (its entries, not its subdirectories).
+// Two paths to the same file or directory, such as a symlink and its
+// target, are watched separately: events are reported under each, and
+// removing one leaves the other watched.
 func (w *Watcher) Add(path string) error {
 	path = filepath.Clean(path)
 	if err := w.alive(); err != nil {

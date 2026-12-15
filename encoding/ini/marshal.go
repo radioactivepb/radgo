@@ -398,7 +398,8 @@ func setValue(rv reflect.Value, s *Section, k *Key) error {
 // Values that the dialect cannot represent (leading or trailing blanks,
 // comment characters that would be read as a comment, newlines before a
 // line that looks like a comment) are quoted when o.Quotes is set and are
-// an error otherwise.
+// an error otherwise. Strings that are not valid UTF-8 are always an
+// error, since Parse could not read them back.
 func (o Options) Marshal(v any) ([]byte, error) {
 	w := &writer{o: o, comments: o.comments(), delims: o.delimiters()}
 	rv := reflect.ValueOf(v)
@@ -638,10 +639,10 @@ func formatValue(v reflect.Value) (string, error) {
 
 // encodeValue returns the text to write after "key = " for value s.
 func (w *writer) encodeValue(s string) (string, error) {
+	// Invalid UTF-8 cannot be written in any form (Parse rejects it, and
+	// quoting has no escape for it); NUL only with Quotes, as \0 (#253).
 	if !utf8.ValidString(s) || strings.ContainsRune(s, 0) && !w.o.Quotes {
-		if !w.o.Quotes {
-			return "", fmt.Errorf("value %q cannot be written", s)
-		}
+		return "", fmt.Errorf("value %q cannot be written", s)
 	}
 	if w.plainOK(s) {
 		return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\n  "), nil
@@ -696,7 +697,7 @@ func (w *writer) plainOK(s string) bool {
 		if i > 0 && l != "" && (isBlank(l[0]) || strings.IndexByte(w.comments, t[0]) >= 0) {
 			return false
 		}
-		if i > 0 && l != "" && isBlank(l[len(l)-1]) {
+		if l != "" && isBlank(l[len(l)-1]) { // Parse trims every line (#256)
 			return false
 		}
 		if w.o.InlineComments {

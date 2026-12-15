@@ -220,6 +220,13 @@ func parseIloc(d []byte) map[uint32]iloc {
 		if !ok {
 			return out
 		}
+		// Each extent reads idxSize+offSize+lenSize bytes. When that is
+		// zero an extent consumes no input, so more than one is
+		// malformed; otherwise the count must fit in what is left.
+		// Without this, 2 bytes of count could append 65535 extents.
+		if per := uint64(idxSize + offSize + lenSize); per == 0 && n > 1 || n*per > uint64(len(d)) {
+			return out
+		}
 		for range n {
 			if idxSize > 0 {
 				if _, ok := get(idxSize); !ok {

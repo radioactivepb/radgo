@@ -405,19 +405,24 @@ func (t Tag) Keyword(key string) (string, bool) {
 }
 
 // SetKeyword sets or removes (value "-") a -u- keyword, keeping order.
+// It builds a new Keywords slice, so copies of t are not changed.
 func (t *Tag) SetKeyword(key, value string) {
 	for i, k := range t.Keywords {
 		if k.Key == key {
 			if value == "-" {
 				t.Keywords = append(t.Keywords[:i:i], t.Keywords[i+1:]...)
 			} else {
-				t.Keywords[i].Value = value
+				kw := append([]Keyword(nil), t.Keywords...)
+				kw[i].Value = value
+				t.Keywords = kw
 			}
 			return
 		}
 	}
 	if value != "-" {
-		t.Keywords = append(t.Keywords, Keyword{key, value})
+		kw := make([]Keyword, len(t.Keywords), len(t.Keywords)+1)
+		copy(kw, t.Keywords)
+		t.Keywords = append(kw, Keyword{key, value})
 		sort.SliceStable(t.Keywords, func(i, j int) bool { return t.Keywords[i].Key < t.Keywords[j].Key })
 	}
 }

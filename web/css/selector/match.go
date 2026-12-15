@@ -66,6 +66,10 @@ type Context struct {
 	// and for custom pseudo-classes accepted with
 	// [Options.PseudoClasses].
 	PseudoClass func(e Element, s *Simple) (match, known bool)
+
+	// memo, when set, caches nested selector list results for the
+	// match in progress; see matchMemo.
+	memo *matchMemo
 }
 
 // Match reports whether the element matches any selector in the list.
@@ -74,6 +78,11 @@ type Context struct {
 func (l List) Match(e Element, ctx *Context) bool {
 	if ctx == nil {
 		ctx = &Context{}
+	}
+	if ctx.memo == nil && l.nested() {
+		m := newMatchMemo(ctx)
+		defer m.release()
+		ctx = &m.ctx
 	}
 	for _, c := range l {
 		if c.PseudoElement == "" && c.matchElement(e, ctx, nil) {
@@ -97,6 +106,11 @@ func (c *Complex) Match(e Element, ctx *Context) bool {
 			return false
 		}
 		anchor = ctx.Scope
+	}
+	if ctx.memo == nil && c.nested() {
+		m := newMatchMemo(ctx)
+		defer m.release()
+		ctx = &m.ctx
 	}
 	return c.matchElement(e, ctx, anchor)
 }
@@ -290,7 +304,7 @@ func (s *Simple) match(e Element, ctx *Context) bool {
 		if s.Parent == nil {
 			return isScope(e, ctx)
 		}
-		return s.Parent.matchAny(e, ctx)
+		return s.Parent.matchNested(e, ctx)
 	case PseudoClass:
 		return s.matchPseudo(e, ctx)
 	}
@@ -413,9 +427,9 @@ func isScope(e Element, ctx *Context) bool {
 func (s *Simple) matchPseudo(e Element, ctx *Context) bool {
 	switch s.Name {
 	case "is", "where", "-webkit-any":
-		return s.Args.matchAny(e, ctx)
+		return s.Args.matchNested(e, ctx)
 	case "not":
-		return !s.Args.matchAny(e, ctx)
+		return !s.Args.matchNested(e, ctx)
 	case "has":
 		return s.matchHas(e, ctx)
 	case "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
@@ -530,7 +544,7 @@ func countType(e Element, next func(Element) Element) int {
 }
 
 func (s *Simple) matchNth(e Element, ctx *Context) bool {
-	if s.Args != nil && !s.Args.matchAny(e, ctx) {
+	if s.Args != nil && !s.Args.matchNested(e, ctx) {
 		return false
 	}
 	next := Element.PrevSibling
@@ -538,6 +552,9 @@ func (s *Simple) matchNth(e Element, ctx *Context) bool {
 		next = Element.NextSibling
 	}
 	ofType := strings.HasSuffix(s.Name, "of-type")
+	if !ofType && s.Args != nil && ctx.memo != nil {
+		return nthMatches(int64(s.A), int64(s.B), int64(1+ctx.memo.count(s, e, next, ctx)))
+	}
 	idx := 1
 	name, ns := e.LocalName(), e.Namespace()
 	for x := next(e); x != nil; x = next(x) {
@@ -547,7 +564,7 @@ func (s *Simple) matchNth(e Element, ctx *Context) bool {
 				idx++
 			}
 		case s.Args != nil:
-			if s.Args.matchAny(x, ctx) {
+			if s.Args.matchNested(x, ctx) {
 				idx++
 			}
 		default:

@@ -735,7 +735,13 @@ func (c *Client) RequestName(ctx context.Context, name string, flags uint32) (ui
 	if err != nil {
 		return 0, err
 	}
-	r, _ := vs[0].(uint32)
+	if len(vs) != 1 {
+		return 0, errors.New("dbus: bad RequestName reply")
+	}
+	r, ok := vs[0].(uint32)
+	if !ok {
+		return 0, errors.New("dbus: bad RequestName reply")
+	}
 	return r, nil
 }
 
@@ -751,7 +757,13 @@ func (c *Client) NameHasOwner(ctx context.Context, name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, _ := vs[0].(bool)
+	if len(vs) != 1 {
+		return false, errors.New("dbus: bad NameHasOwner reply")
+	}
+	b, ok := vs[0].(bool)
+	if !ok {
+		return false, errors.New("dbus: bad NameHasOwner reply")
+	}
 	return b, nil
 }
 

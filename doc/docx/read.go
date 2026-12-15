@@ -120,6 +120,9 @@ type reader struct {
 	nums          map[string]*numDef
 	doc           *Document
 	images        int
+	// imageData caches the bytes of each image part, so a part referenced
+	// many times is read and retained once.
+	imageData map[string][]byte
 }
 
 // style is a paragraph, character or table style.
@@ -154,6 +157,9 @@ func (rd *reader) readStyles(part string) {
 		return
 	}
 	st := root.child("styles")
+	if st == nil {
+		return
+	}
 	rd.defRPr = st.path("docDefaults", "rPrDefault", "rPr")
 	for _, s := range st.kids {
 		if s.name != "style" {
@@ -191,6 +197,9 @@ func (rd *reader) readNumbering(part string) {
 		return
 	}
 	n := root.child("numbering")
+	if n == nil {
+		return
+	}
 	abstract := map[string]numDef{}
 	for _, a := range n.kids {
 		if a.name != "abstractNum" {
@@ -250,6 +259,9 @@ func (rd *reader) readNotes(part, kind string) map[int][]Block {
 		relMap[r.ID] = r
 	}
 	notes := root.child(kind + "s")
+	if notes == nil {
+		return out
+	}
 	for _, n := range notes.kids {
 		if n.name != kind || (n.attr("type") != "" && n.attr("type") != "normal") {
 			continue
@@ -309,6 +321,9 @@ func (rd *reader) readCore() {
 // blocks reads the block-level content of a body, cell, footnote or
 // content control.
 func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
+	if e == nil {
+		return nil
+	}
 	var out []Block
 	var dropCap []Run
 	for _, k := range e.kids {
@@ -466,6 +481,9 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 
 // inline reads the inline content of a paragraph or of a container in it.
 func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
+	if e == nil {
+		return
+	}
 	for _, k := range e.kids {
 		switch k.name {
 		case "r":
@@ -755,9 +773,17 @@ func (rd *reader) image(rels map[string]opc.Rel, id string) *Image {
 	}
 	img := &Image{ContentType: rd.pkg.ContentType(rel.Target), Name: path.Base(rel.Target)}
 	if !rd.opt.NoImages {
-		data, err := rd.pkg.Read(rel.Target)
-		if err != nil {
-			return nil
+		data, ok := rd.imageData[rel.Target]
+		if !ok {
+			var err error
+			data, err = rd.pkg.Read(rel.Target)
+			if err != nil {
+				return nil
+			}
+			if rd.imageData == nil {
+				rd.imageData = map[string][]byte{}
+			}
+			rd.imageData[rel.Target] = data
 		}
 		img.Data = data
 	}

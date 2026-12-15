@@ -74,9 +74,10 @@ type Formatter struct {
 
 	card, ord *plural.Rules
 
-	mu   sync.Mutex
-	nums map[string]*number.Formatter
-	dts  map[string]*datetime.Formatter
+	mu    sync.Mutex
+	nums  map[string]*number.Formatter
+	dts   map[string]*datetime.Formatter
+	zones map[string]*time.Location // loaded IANA zones by name; nil = not loadable
 }
 
 // Options configure a Formatter. The zero value formats strictly.
@@ -93,7 +94,7 @@ func New(tag string, o Options) (*Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &Formatter{tag: t.String(), lenient: o.Lenient, nums: map[string]*number.Formatter{}, dts: map[string]*datetime.Formatter{}}
+	f := &Formatter{tag: t.String(), lenient: o.Lenient, nums: map[string]*number.Formatter{}, dts: map[string]*datetime.Formatter{}, zones: map[string]*time.Location{}}
 	f.card, f.ord = plural.Cardinal(f.tag), plural.Ordinal(f.tag)
 	// Fail early on a locale the number data does not know.
 	if _, err := f.numberFormatter(""); err != nil {
@@ -299,6 +300,47 @@ func (s *state) formatNumber(b *strings.Builder, n *argNode, v any, style string
 	return nil
 }
 
+// zoneFor returns the intl/datetime TimeZone that formats t in t's own
+// zone: "" for time.Local, the Location's name when it is an IANA zone
+// that has t's offset at t, and otherwise t's UTC offset as "+hh:mm"
+// (fixed zones such as those time.Parse makes for "-07:00", or a
+// time.FixedZone with a name like "CEST").
+func (f *Formatter) zoneFor(t time.Time) string {
+	loc := t.Location()
+	if loc == time.Local {
+		return ""
+	}
+	if loc == time.UTC {
+		return "UTC"
+	}
+	name := loc.String()
+	_, off := t.Zone()
+	if name != "" && name != "Local" && name[0] != '+' && name[0] != '-' {
+		f.mu.Lock()
+		l, seen := f.zones[name]
+		f.mu.Unlock()
+		if !seen {
+			l, _ = time.LoadLocation(name)
+			f.mu.Lock()
+			if len(f.zones) < maxCached {
+				f.zones[name] = l
+			}
+			f.mu.Unlock()
+		}
+		if l != nil {
+			if _, o := t.In(l).Zone(); o == off {
+				return name
+			}
+		}
+	}
+	sign := byte('+')
+	if off < 0 {
+		sign, off = '-', -off
+	}
+	off /= 60 // intl/datetime offsets have no seconds
+	return fmt.Sprintf("%c%02d:%02d", sign, off/60, off%60)
+}
+
 func (s *state) formatDate(b *strings.Builder, n *argNode, v any, kind, style string) error {
 	t, ok := v.(time.Time)
 	if !ok {
@@ -309,10 +351,7 @@ func (s *state) formatDate(b *strings.Builder, n *argNode, v any, kind, style st
 	if !ok {
 		return s.missing(b, n.name, fmt.Sprintf("%T is not a time", v))
 	}
-	zone := t.Location().String()
-	if zone == "Local" {
-		zone = ""
-	}
+	zone := s.f.zoneFor(t)
 	df, err := s.f.dateFormatter(kind, style, zone)
 	if err != nil {
 		return &FormatError{Arg: n.name, Msg: err.Error(), Err: err}

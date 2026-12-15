@@ -19,7 +19,10 @@ import (
 // frame rate numerator and Duration multiples of the denominator are not
 // needed: PTS counts frames). Each packet's end time (PTS + Duration) is
 // its granule position; Duration may be 0 for Opus, whose packets carry
-// their length.
+// their length. A Theora granule position also records the last key
+// frame, taken from the frame header (Packet.Key for packets that do not
+// have one); a frame further from its key frame than the header's granule
+// shift allows is an error.
 type Writer struct {
 	pw      *PageWriter
 	streams []*wstream
@@ -70,6 +73,7 @@ type wstream struct {
 	lastGran int64
 	rate     int64
 	nPkts    int
+	keyFrame int64 // Theora: number (from 1) of the last key frame; 0 before one
 	// cont is true when the last page written ended mid-packet, so the
 	// next page carries FlagContinued. It lives here, not in flush,
 	// because the rest of a split packet may wait for a later flush.
@@ -298,13 +302,28 @@ func (w *Writer) WritePacket(p media.Packet) error {
 	}
 	gran := p.PTS + d
 	if s.t.Codec == media.CodecTheora {
-		// Every packet is treated as a key frame for granule purposes:
-		// granule = frame index << shift (shift from the header).
+		// granule = key frame number << shift | frames since it, with
+		// frames numbered from 1 (Theora 3.2.1 and later), shift from
+		// the identification header.
 		shift := uint(0)
 		if len(s.headers[0]) >= 42 {
 			shift = uint(binary.BigEndian.Uint16(s.headers[0][40:])>>5) & 31
 		}
-		gran = (p.PTS + 1) << shift
+		key := p.Key
+		if len(p.Data) == 0 {
+			key = false // a dropped frame repeats the previous one
+		} else if p.Data[0]&0x80 == 0 {
+			key = p.Data[0]&0x40 == 0 // the frame header says
+		}
+		if key {
+			s.keyFrame = p.PTS + 1
+		}
+		since := p.PTS + 1 - s.keyFrame
+		if since < 0 || since >= 1<<shift {
+			return fmt.Errorf("ogg: Theora frame %d is %d frames after its key frame; the granule shift %d allows %d",
+				p.PTS, since, shift, int64(1)<<shift-1)
+		}
+		gran = s.keyFrame<<shift | since
 	}
 	if gran < s.lastGran {
 		gran = s.lastGran

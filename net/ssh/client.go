@@ -803,7 +803,7 @@ func (ch *Channel) WriteContext(ctx context.Context, p []byte) (int, error) {
 			}
 			return n, err
 		}
-		m := min(uint32(len(p)), ch.rwin, ch.rmax, chanMaxPacket)
+		m := uint32(min(uint64(len(p)), uint64(ch.rwin), uint64(ch.rmax), chanMaxPacket))
 		ch.rwin -= m
 		ch.mu.Unlock()
 		if err := ch.c.t.write(buf{msgChannelData}.u32(ch.remote).bytes(p[:m])); err != nil {

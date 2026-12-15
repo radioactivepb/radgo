@@ -249,8 +249,22 @@ type Cursor struct {
 }
 
 type cframe struct {
-	n *node
-	i int
+	n      *node
+	i      int
+	lo, hi []byte // the key range n's parents allow (nil: unbounded)
+}
+
+// kidRange returns the key range of the child at f.i, as Check computes
+// it.
+func (f *cframe) kidRange() (lo, hi []byte) {
+	lo, hi = f.lo, f.hi
+	if f.i > 0 {
+		lo = f.n.keys[f.i]
+	}
+	if f.i+1 < len(f.n.keys) {
+		hi = f.n.keys[f.i+1]
+	}
+	return lo, hi
 }
 
 func (c *Cursor) rootID() pgid {
@@ -271,7 +285,17 @@ func (c *Cursor) current() ([]byte, []byte, bool, error) {
 
 // descend pushes frames down to a leaf, to the first or last entry, or to
 // the one holding key.
+//
+// A leaf whose keys fall outside the range its parents give, or a stored
+// empty leaf below a branch, is corruption. Checking that here, as Check
+// does, keeps a crafted file whose branches list one child many times
+// from making a scan visit it fanout^depth times (#248): the children of
+// a branch have disjoint ranges, so a leaf fits under at most one.
 func (c *Cursor) descend(id pgid, mode int, key []byte) error {
+	var lo, hi []byte
+	if k := len(c.stack); k > 0 {
+		lo, hi = c.stack[k-1].kidRange()
+	}
 	for depth := 0; ; depth++ {
 		if depth > maxDepth {
 			return corruptf("tree is deeper than %d levels", maxDepth)
@@ -281,6 +305,15 @@ func (c *Cursor) descend(id pgid, mode int, key []byte) error {
 			return err
 		}
 		if n.leaf {
+			if len(n.keys) == 0 {
+				// Only a transaction's own modified pages may be empty.
+				if len(c.stack) > 0 && c.tx.dirty[n.id] != n {
+					return corruptf("page %d: empty leaf", n.id)
+				}
+			} else if lo != nil && bytes.Compare(n.keys[0], lo) < 0 ||
+				hi != nil && bytes.Compare(n.keys[len(n.keys)-1], hi) >= 0 {
+				return corruptf("page %d: keys outside the range of their branch", n.id)
+			}
 			i := 0
 			switch mode {
 			case 1:
@@ -288,7 +321,7 @@ func (c *Cursor) descend(id pgid, mode int, key []byte) error {
 			case 2:
 				i, _ = leafIndex(n, key)
 			}
-			c.stack = append(c.stack, cframe{n, i})
+			c.stack = append(c.stack, cframe{n, i, lo, hi})
 			return nil
 		}
 		if len(n.keys) == 0 {
@@ -301,7 +334,8 @@ func (c *Cursor) descend(id pgid, mode int, key []byte) error {
 		case 2:
 			i = childIndex(n, key)
 		}
-		c.stack = append(c.stack, cframe{n, i})
+		c.stack = append(c.stack, cframe{n, i, lo, hi})
+		lo, hi = c.stack[len(c.stack)-1].kidRange()
 		id = n.kids[i]
 	}
 }

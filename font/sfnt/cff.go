@@ -215,6 +215,12 @@ func (d dict) int(op, i int) (int, bool) {
 	return int(v[i]), true
 }
 
+// privateDictBudget bounds the total bytes of distinct Private DICTs that
+// Parse and Subset read from a CFF table, as a multiple of the table's
+// length. Real fonts' Private DICTs (with their Subrs) are disjoint parts
+// of the table, so they stay under 1.
+const privateDictBudget = 2
+
 func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 	if d.u8(0) != 1 {
 		return nil, fmt.Errorf("%w: CFF version %d", ErrUnsupported, d.u8(0))
@@ -254,21 +260,41 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 	if c.charStrings.count < numGlyphs {
 		c.numGlyphs = c.charStrings.count
 	}
+	// Up to 65535 Font DICTs may name the same Private DICT, or
+	// overlapping ones nearly the size of the table (#275). Each distinct
+	// one is parsed once, and their total size is held to
+	// privateDictBudget times the table: real fonts' Private DICTs are
+	// disjoint, so they never come near it.
+	type privKey struct{ off, size int }
+	privSeen := map[privKey]cffIndex{}
+	privBudget := privateDictBudget * len(d)
 	privateSubrs := func(pd dict) (cffIndex, error) {
 		size, ok1 := pd.int(18, 0)
 		poff, ok2 := pd.int(18, 1)
 		if !ok1 || !ok2 {
 			return cffIndex{}, nil
 		}
-		priv, err := parseDict(d.slice(poff, size))
+		k := privKey{poff, size}
+		if x, ok := privSeen[k]; ok {
+			return x, nil
+		}
+		pd2 := d.slice(poff, size)
+		if privBudget -= len(pd2); privBudget < 0 {
+			return cffIndex{}, fmt.Errorf("%w: CFF Private DICTs overlap", ErrMalformed)
+		}
+		priv, err := parseDict(pd2)
 		if err != nil {
 			return cffIndex{}, err
 		}
 		so, ok := priv.int(19, 0)
 		if !ok {
+			privSeen[k] = cffIndex{}
 			return cffIndex{}, nil
 		}
 		x, _, err := readIndex(d, poff+so)
+		if err == nil {
+			privSeen[k] = x
+		}
 		return x, err
 	}
 	if co, ok := top.int(15, 0); ok {

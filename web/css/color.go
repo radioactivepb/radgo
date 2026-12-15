@@ -551,6 +551,11 @@ func component(v Value, kinds compKind, pctRef float64, env *MathEnv) (float64, 
 		if err != nil {
 			return 0, 0, false
 		}
+		if math.IsNaN(q.Value) {
+			// A math result of NaN is censored to 0 (CSS Values 4); a
+			// NaN component would mean "none".
+			q.Value = 0
+		}
 		switch q.Unit {
 		case "":
 			if kinds&compNumber != 0 {

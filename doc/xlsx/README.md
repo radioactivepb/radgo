@@ -328,7 +328,7 @@ type Cell struct {
     // Formula is the cell's formula without the leading "=", or "".
     Formula string
     // Format is the number format code, such as "0.00%" or "yyyy-mm-dd";
-    // "General" when the cell has none.
+    // "General" when the cell has none or a code longer than 1024 bytes.
     Format string
     // contains filtered or unexported fields
 }
@@ -485,7 +485,7 @@ String returns the range in A1:C3 form.
 <a name="Row"></a>
 ## type Row
 
-Row is one row of a sheet: its cells that have content, in column order.
+Row is one row of a sheet: its cells that have content, in file order (column order in files that follow the format).
 
 ```go
 type Row struct {
@@ -501,7 +501,7 @@ type Row struct {
 func (r Row) Strings() []string
 ```
 
-Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last cell.
+Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last column that has one.
 
 <a name="Rows"></a>
 ## type Rows

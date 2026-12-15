@@ -1,6 +1,9 @@
 package widget
 
-import "testing"
+import (
+	"testing"
+	"unicode/utf8"
+)
 
 // #145: mapStyles agrees with codeRow.toDisp, and stays cheap with
 // very many tabs and styles (it was O(styles x tabs)).
@@ -23,5 +26,20 @@ func TestMapStylesMatchesToDisp(t *testing.T) {
 		if got[k].Start != w.Start || got[k].End != w.End {
 			t.Fatalf("style %d: got %d-%d want %d-%d", k, got[k].Start, got[k].End, w.Start, w.End)
 		}
+	}
+}
+
+// #150: Replace inside a multi-byte character keeps the text valid.
+func TestCodeEditorReplaceMidRune(t *testing.T) {
+	c := NewCodeEditor()
+	c.SetText("aé b")
+	c.Replace(2, 2, "X")
+	if got := c.Text(); got != "aXé b" || !utf8.ValidString(got) {
+		t.Fatalf("got %q", got)
+	}
+	c.SetText("日本語")
+	c.Replace(1, 4, "-")
+	if got := c.Text(); !utf8.ValidString(got) || got != "-本語" {
+		t.Fatalf("got %q", got)
 	}
 }

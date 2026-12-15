@@ -178,9 +178,10 @@ type CodeEditor struct {
 	maxCols  int // widest line seen, in columns (grows until SetText)
 	idleStop func()
 	// chunks holds the laid-out chunks of long lines by content (see
-	// codelong.go). chunkLays, longLays and chunksDrawn count chunk
-	// layouts, whole long-line layouts and chunk draws, noCull draws
-	// every chunk and noChunks lays every line out whole, for tests.
+	// codelong.go). chunkLays, longLays, chunksDrawn and marksPlaced
+	// count chunk layouts, whole long-line layouts, chunk draws and the
+	// offsets of wavy marks placed in long lines; noCull draws every
+	// chunk and noChunks lays every line out whole, for tests.
 	// chunksNew counts chunks added since trimChunks last ran.
 	chunks      map[string]*codeChunk
 	laidOut     []*codeChunk // the chunks that hold a layout
@@ -189,6 +190,7 @@ type CodeEditor struct {
 	chunkLays   int
 	longLays    int
 	chunksDrawn int
+	marksPlaced int
 	noCull      bool
 	noChunks    bool
 	// accText is the text as last given to assistive technology, at

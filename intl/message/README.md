@@ -16,6 +16,8 @@ A pattern is text with arguments in braces: \{name\}, \{count, number\}, \{when,
 
 Plural categories come from intl/plural, and numbers and dates are formatted by intl/number and intl/datetime, so the output follows the formatter's locale. Apostrophes quote syntax characters as in ICU's default (DOUBLE\_OPTIONAL) mode. Each part falls back as its package does: a locale without CLDR plural rules ("zz", "agq") selects plural forms by en's rules (see intl/plural).
 
+A date or time argument is formatted in its own time zone: time.Local as the local zone, an IANA Location by its name, and any other Location (a time.FixedZone, or what time.Parse makes for "\-07:00") at the time's UTC offset, to the minute.
+
 A Formatter formats patterns for one locale:
 
 ```

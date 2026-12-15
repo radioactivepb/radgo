@@ -2,6 +2,7 @@ package widget
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -959,7 +960,7 @@ func (h *splitHandle) Access(c *AccessContext) {
 }
 
 // AccessRequest moves the divider on a value or increment/decrement request
-// (AccessActor).
+// (AccessActor). A value that is NaN is refused.
 func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	s := h.s
 	if key != -1 || h.Disabled() {
@@ -967,6 +968,8 @@ func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	}
 	room := s.length() - splitBar
 	switch {
+	case r.Kind == a11y.SetValue && math.IsNaN(r.Number):
+		return false // radui-go issue #177
 	case r.Kind == a11y.SetValue:
 		s.moveTo(r.Number * room)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:

@@ -15,6 +15,13 @@ resp, err := ocsp.ParseResponseForCert(der, leaf, issuer)
 if err != nil {
 	return err
 }
+// Refuse a stale response: a captured "good" one could be replayed
+// after the certificate was revoked (RFC 6960 3.2).
+now, skew := time.Now(), 5*time.Minute
+if resp.ThisUpdate.After(now.Add(skew)) ||
+	!resp.NextUpdate.IsZero() && resp.NextUpdate.Before(now.Add(-skew)) {
+	return errors.New("stale OCSP response")
+}
 if resp.Status == ocsp.Good {
 	// the certificate is not revoked
 }
@@ -109,7 +116,7 @@ type Response struct {
 func ParseResponseForCert(der []byte, cert, issuer *x509.Certificate) (*Response, error)
 ```
 
-ParseResponseForCert parses a DER OCSP response, picks the entry for cert and checks the signature: by issuer itself, or by a responder certificate in the response that issuer signed for OCSP signing.
+ParseResponseForCert parses a DER OCSP response, picks the entry for cert and checks the signature: by issuer itself, or by a responder certificate in the response that issuer signed for OCSP signing. It does not compare ThisUpdate and NextUpdate with the current time, so that saved responses can still be read: before trusting the status, the caller must check that the response is current, as the package quick start shows, or an old response replayed by an attacker is accepted.
 
 <details><summary>Example</summary>
 <p>

@@ -281,7 +281,7 @@ type Options struct {
 func (o Options) Marshal(v any) ([]byte, error)
 ```
 
-Marshal returns the INI encoding of v, a struct or a map (see Unmarshal for the layout). Global keys come first, then one section per section field, in field order (maps are sorted). Nil pointers and omitempty zero fields are left out; a slice becomes repeated keys. Values that the dialect cannot represent (leading or trailing blanks, comment characters that would be read as a comment, newlines before a line that looks like a comment) are quoted when o.Quotes is set and are an error otherwise.
+Marshal returns the INI encoding of v, a struct or a map (see Unmarshal for the layout). Global keys come first, then one section per section field, in field order (maps are sorted). Nil pointers and omitempty zero fields are left out; a slice becomes repeated keys. Values that the dialect cannot represent (leading or trailing blanks, comment characters that would be read as a comment, newlines before a line that looks like a comment) are quoted when o.Quotes is set and are an error otherwise. Strings that are not valid UTF-8 are always an error, since Parse could not read them back.
 
 <a name="Options.Unmarshal"></a>
 ### func (Options) Unmarshal

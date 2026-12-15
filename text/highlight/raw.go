@@ -44,7 +44,7 @@ func (o *object) obj(k string) *object {
 func decodeJSON(data []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	v, err := jsonValue(dec)
+	v, err := jsonValue(dec, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -54,13 +54,23 @@ func decodeJSON(data []byte) (any, error) {
 	return v, nil
 }
 
-func jsonValue(dec *json.Decoder) (any, error) {
+// maxNest bounds how deep arrays and objects nest in a grammar or theme
+// file, so a hostile file cannot overflow the stack (#260). Real grammars
+// nest a few dozen levels at most.
+const maxNest = 1000
+
+var errTooDeep = errors.New("highlight: nesting too deep")
+
+func jsonValue(dec *json.Decoder, depth int) (any, error) {
 	t, err := dec.Token()
 	if err != nil {
 		return nil, err
 	}
 	switch t := t.(type) {
 	case json.Delim:
+		if depth >= maxNest {
+			return nil, errTooDeep
+		}
 		switch t {
 		case '{':
 			o := &object{vals: map[string]any{}}
@@ -70,7 +80,7 @@ func jsonValue(dec *json.Decoder) (any, error) {
 					return nil, err
 				}
 				k := kt.(string)
-				v, err := jsonValue(dec)
+				v, err := jsonValue(dec, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -84,7 +94,7 @@ func jsonValue(dec *json.Decoder) (any, error) {
 		case '[':
 			var a []any
 			for dec.More() {
-				v, err := jsonValue(dec)
+				v, err := jsonValue(dec, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -113,12 +123,15 @@ func decodePlist(data []byte) (any, error) {
 			if se.Name.Local == "plist" {
 				continue
 			}
-			return plistValue(dec, se)
+			return plistValue(dec, se, 0)
 		}
 	}
 }
 
-func plistValue(dec *xml.Decoder, se xml.StartElement) (any, error) {
+func plistValue(dec *xml.Decoder, se xml.StartElement, depth int) (any, error) {
+	if depth >= maxNest {
+		return nil, errTooDeep
+	}
 	switch se.Name.Local {
 	case "dict":
 		o := &object{vals: map[string]any{}}
@@ -139,7 +152,7 @@ func plistValue(dec *xml.Decoder, se xml.StartElement) (any, error) {
 					key, haveKey = s, true
 					continue
 				}
-				v, err := plistValue(dec, t)
+				v, err := plistValue(dec, t, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -163,7 +176,7 @@ func plistValue(dec *xml.Decoder, se xml.StartElement) (any, error) {
 			}
 			switch t := tok.(type) {
 			case xml.StartElement:
-				v, err := plistValue(dec, t)
+				v, err := plistValue(dec, t, depth+1)
 				if err != nil {
 					return nil, err
 				}

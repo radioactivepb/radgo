@@ -139,3 +139,21 @@ func TestParseGroupIndexBounded(t *testing.T) {
 		}
 	}
 }
+
+// The group comes straight from wl_keyboard.modifiers. One of 2^31 or more
+// was a negative int on 32-bit platforms, and Lookup panicked (#156).
+func TestLookupHugeGroup(t *testing.T) {
+	km, err := Parse(`xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols {
+		key <A> { symbols[Group1] = [ a ], symbols[Group2] = [ b ], symbols[Group3] = [ c ] }; }; };`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		group uint32
+		want  uint32
+	}{{0x80000000, 'c'}, {0xffffffff, 'a'}, {0x80000001, 'a'}, {4, 'b'}} {
+		if sym, _ := km.Lookup(30, c.group, 0); sym != c.want {
+			t.Errorf("group %#x: sym %#x, want %#x", c.group, sym, c.want)
+		}
+	}
+}

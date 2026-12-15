@@ -108,7 +108,7 @@ func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed 
 	if kk == nil || len(kk.groups) == 0 {
 		return 0, 0
 	}
-	g := int(group) % len(kk.groups)
+	g := int(group % uint32(len(kk.groups))) // int(group) is negative on 32-bit
 	syms := kk.groups[g]
 	if len(syms) == 0 {
 		syms, g = kk.groups[0], 0

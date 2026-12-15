@@ -117,3 +117,51 @@ func TestNestedIsDescendantQuadratic(t *testing.T) {
 		}
 	}
 }
+
+// Regression test for #244: nested :nth-child(... of S) cost siblings^4
+// per query. Doubling the siblings may at most about quadruple the work.
+func TestNestedNthOfQuadratic(t *testing.T) {
+	sel := ":nth-child(odd of :nth-child(odd of :nth-child(odd of p)))"
+	want := map[int]int{50: 7, 100: 13, 200: 25}
+	var prev int
+	for _, n := range []int{50, 100, 200} {
+		got, steps := queryWork(t, html.ParseString("<body>"+strings.Repeat("<p>", n)), sel)
+		if got != want[n] {
+			t.Errorf("%d siblings: %d matches, want %d", n, got, want[n])
+		}
+		if prev > 0 && steps > 5*prev {
+			t.Errorf("%d siblings: %d steps, %d at half as many (want at most x5)", n, steps, prev)
+		}
+		prev = steps
+	}
+	// The same with nth-last-child, and a mix with :not().
+	l, err := Parse(":nth-last-child(2n of :not(:nth-child(3n of p)))", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := html.ParseString("<body>" + strings.Repeat("<p>", 9))
+	var got []int
+	i := 0
+	for c := doc.Find(func(n *html.Node) bool { return n.IsHTML("p") }); c != nil; c = c.NextSibling {
+		i++
+		if l.MatchNode(c) {
+			got = append(got, i)
+		}
+	}
+	// Not 3n: 1 2 4 5 7 8; from the end 8,7,5,4,2,1 -> 2nd, 4th, 6th: 7 4 1.
+	if want := []int{1, 4, 7}; !slicesEqual(got, want) {
+		t.Errorf("nth-last-child(2n of :not(...)) matched %v, want %v", got, want)
+	}
+}
+
+func slicesEqual(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

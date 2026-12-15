@@ -8,17 +8,19 @@ import "sync"
 //
 // Without it, a nested list is matched afresh at every element an outer
 // combinator tries, so each level of nesting multiplies the cost: with
-// descendant combinators by the tree depth (":is(:is(a b) c) d"). With
-// it, every nested complex selector is matched at most once per
-// (compound, element), and the descendant and subsequent-sibling steps
-// reuse the answer for the element before, so one match costs
-// O(selector size x (depth + siblings)) whatever the nesting.
+// descendant combinators by the tree depth (":is(:is(a b) c) d"), with
+// :nth-child(of S) by the number of siblings. With it, every nested
+// complex selector is matched at most once per (compound, element), and
+// the descendant, subsequent-sibling and of-S counting steps reuse the
+// answers for the element before, so one match costs O(selector size x
+// (depth + siblings)) whatever the nesting.
 //
 // The memo is only valid while the tree and the context stay the same,
 // which holds within one top-level match; it is dropped afterwards.
 type matchMemo struct {
 	ctx Context // the caller's context, with memo set
 	res map[stepKey]bool
+	cnt map[nthKey]int
 }
 
 // stepKey names one memoized step of matching complex selector c.
@@ -35,6 +37,12 @@ const (
 	stepSibling         // stepMatch holds at e or one of its earlier siblings
 )
 
+// nthKey names the count of siblings before e that match s.Args.
+type nthKey struct {
+	s *Simple
+	e Element
+}
+
 var memoPool = sync.Pool{New: func() any { return new(matchMemo) }}
 
 func newMatchMemo(ctx *Context) *matchMemo {
@@ -50,6 +58,11 @@ func (m *matchMemo) release() {
 		m.res = nil
 	} else {
 		clear(m.res)
+	}
+	if len(m.cnt) > 1<<12 {
+		m.cnt = nil
+	} else {
+		clear(m.cnt)
 	}
 	m.ctx = Context{}
 	memoPool.Put(m)
@@ -147,4 +160,34 @@ func (m *matchMemo) any(c *Complex, i int, x Element, next func(Element) Element
 		m.res[stepKey{c, int32(i), kind, y}] = res
 	}
 	return res
+}
+
+// count returns how many siblings before e (in the direction of next)
+// match s.Args, reusing the count for the sibling before.
+func (m *matchMemo) count(s *Simple, e Element, next func(Element) Element, ctx *Context) int {
+	if m.cnt == nil {
+		m.cnt = map[nthKey]int{}
+	}
+	var path []Element // elements whose count is unknown, e first
+	n := 0
+	x := e
+	for x != nil {
+		if v, ok := m.cnt[nthKey{s, x}]; ok {
+			n = v
+			break
+		}
+		path = append(path, x)
+		x = next(x)
+	}
+	// x is nil (the last element of path has no siblings before it, so
+	// its count is 0) or has the known count n. Each element's count is
+	// the count of the one before it plus whether that one matches.
+	for j := len(path) - 1; j >= 0; j-- {
+		if x != nil && s.Args.matchNested(x, ctx) {
+			n++
+		}
+		m.cnt[nthKey{s, path[j]}] = n
+		x = path[j]
+	}
+	return n
 }

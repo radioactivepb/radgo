@@ -552,6 +552,9 @@ func (s *Simple) matchNth(e Element, ctx *Context) bool {
 		next = Element.NextSibling
 	}
 	ofType := strings.HasSuffix(s.Name, "of-type")
+	if !ofType && s.Args != nil && ctx.memo != nil {
+		return nthMatches(int64(s.A), int64(s.B), int64(1+ctx.memo.count(s, e, next, ctx)))
+	}
 	idx := 1
 	name, ns := e.LocalName(), e.Namespace()
 	for x := next(e); x != nil; x = next(x) {

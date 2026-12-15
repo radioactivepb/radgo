@@ -50,7 +50,8 @@ func (e *KeyMismatchError) Error() string {
 // ErrKeyRevoked means the host key is marked @revoked.
 var ErrKeyRevoked = errors.New("ssh: host key is revoked in known_hosts")
 
-// LoadKnownHosts reads known_hosts files; missing files are skipped.
+// LoadKnownHosts reads known_hosts files; missing files are skipped. A read
+// error or a line over 1 MiB is an error.
 func LoadKnownHosts(files ...string) (*KnownHosts, error) {
 	k := &KnownHosts{}
 	for _, f := range files {
@@ -87,7 +88,13 @@ func LoadKnownHosts(files ...string) (*KnownHosts, error) {
 			e.key = key
 			k.entries = append(k.entries, e)
 		}
+		err = sc.Err()
 		fh.Close()
+		if err != nil {
+			// Fail closed: entries after the bad line (@revoked ones
+			// too) would otherwise be dropped silently (#317).
+			return nil, fmt.Errorf("ssh: %s: line %d: %w", f, n+1, err)
+		}
 	}
 	return k, nil
 }

@@ -1349,8 +1349,22 @@ func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
 	}
 	b := bytesAt(s, off)
 	if g == 3 && len(lines) > 0 {
+		// Lines may be only those on screen (radui-go issue #168): the
+		// last one ends at its own break, and an offset outside them
+		// gets its "\n" line, cut where the supplied lines begin or end.
+		last := lines[len(lines)-1].End
+		last += lineBreak(s, last)
+		if b < lines[0].Start || b >= last && last < len(s) {
+			st, en := hardLine(s, b)
+			if b < lines[0].Start {
+				en = min(en, lines[0].Start)
+			} else {
+				st = max(st, last)
+			}
+			return runes(s, st), runes(s, en)
+		}
 		k := lineOf(lines, b)
-		st, en := lines[k].Start, len(s)
+		st, en := lines[k].Start, last
 		if k+1 < len(lines) {
 			en = lines[k+1].Start
 		}
@@ -1382,6 +1396,34 @@ func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
 		pos = e
 	}
 	return n, n
+}
+
+// lineBreak is the length of the line break at byte offset i of s: 2
+// for "\r\n", the character's length for "\n", "\r", VT, FF, NEL,
+// U+2028 or U+2029, and 0 for anything else or the end of s.
+func lineBreak(s string, i int) int {
+	if i < 0 || i >= len(s) {
+		return 0
+	}
+	if strings.HasPrefix(s[i:], "\r\n") {
+		return 2
+	}
+	switch r, n := utf8.DecodeRuneInString(s[i:]); r {
+	case '\n', '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
+		return n
+	}
+	return 0
+}
+
+// hardLine is the "\n"-ended line of s holding byte offset b, its break
+// included.
+func hardLine(s string, b int) (start, end int) {
+	start = strings.LastIndexByte(s[:b], '\n') + 1
+	end = len(s)
+	if i := strings.IndexByte(s[b:], '\n'); i >= 0 {
+		end = b + i + 1
+	}
+	return start, end
 }
 
 // boundary maps GetTextAtOffset's boundary types onto granularities.

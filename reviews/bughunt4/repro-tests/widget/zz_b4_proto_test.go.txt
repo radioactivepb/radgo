@@ -1,0 +1,31 @@
+package widget
+
+import (
+	"math"
+	"testing"
+
+	"git.radon.win/radon/radui-go/window"
+)
+
+// PROTO-7: delete_surrounding_text lengths are uint32 from the compositor
+// and become int; on 32-bit b+DeleteAfter overflows.
+func TestB4ProtoIMEDeleteAfterHuge(t *testing.T) {
+	f := NewTextField("")
+	newTestRoot(t, 300, 60, f)
+	f.SetText("abc")
+	f.IME(window.IMEEvent{DeleteAfter: math.MaxInt32, CursorBegin: -1, CursorEnd: -1})
+	if f.Text() != "abc" {
+		t.Errorf("TextField text %q, want \"abc\"", f.Text())
+	}
+}
+
+func TestB4ProtoCodeEditorIMEDeleteAfterHuge(t *testing.T) {
+	c := NewCodeEditor()
+	newTestRoot(t, 300, 100, c)
+	c.SetText("abc")
+	c.Select(1, 1)
+	c.IME(window.IMEEvent{DeleteAfter: math.MaxInt32, CursorBegin: -1, CursorEnd: -1})
+	if c.Text() != "a" {
+		t.Errorf("CodeEditor text %q, want \"a\"", c.Text())
+	}
+}

@@ -37,3 +37,21 @@ func TestLongStringNotSplitMidRune(t *testing.T) {
 		t.Errorf("len %d, replacement char %v", len(got), strings.Contains(got, "�"))
 	}
 }
+
+// A long run of continuation bytes must not walk the cut back to nothing.
+func TestLongContinuationRunKept(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf, nil)
+	sh, _ := w.NewSheet("S")
+	sh.WriteRow("a" + strings.Repeat("\x80", 40000))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := mfOpen(t, buf.Bytes()).Sheets[0].ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rows[0][0]); n < 32000 {
+		t.Errorf("string cut to %d bytes", n)
+	}
+}

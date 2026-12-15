@@ -150,6 +150,10 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
   ~315 B per item over main. Branch fix/fileop-bughunt.
 - sys/fileop review N3/N4: when dst is not listed in the folder, `ours` compares identity with every name written
   there (NTFS dotless i); a default-run stand-in test covers non-ASCII case folding. Branch fix/fileop-fold-nits.
+- sys/fileop M9 (Mac smoke 2026-12-14, test only): TestCaseInsensitiveDestination/Merge wrote "README" and "Readme"
+  into one source folder under t.TempDir(), which folds case on APFS (and NTFS), so "upper"/"upper x" were overwritten
+  before the copy; fileop itself copied what existed. Where the temp folder folds names the variants are now separate
+  sources; new default-run TestCaseFoldSeparateSources runs that form on stand-in lookups. Branch fix/m9-fileop-casefold.
 - sys/fileop bug hunt L4: the counting and movability walks stop on cancel. Branch fix/fileop-bughunt.
 - sys/fileop bug hunt L5: doc says Copy and cross-device Move drop alternate data streams and the Mark of the Web /
   macOS quarantine. Branch fix/fileop-bughunt.

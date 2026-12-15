@@ -385,9 +385,9 @@ function Item-W11 {
 
 # Ds-Auto: desktop-smoke's own automatic checks (-auto), then it closes itself.
 # Returns @(result, note, scale).
-function Ds-Auto {
+function Ds-Auto([string]$QuitAfter = "10s") {
     if (-not (Need-Bin "desktop-smoke")) { return @("FAIL", "could not build desktop-smoke", "") }
-    RunLog $Base (Join-Path $Bin "desktop-smoke.exe") @("-auto","-quit-after","10s")
+    RunLog $Base (Join-Path $Bin "desktop-smoke.exe") @("-auto","-quit-after",$QuitAfter)
     $res = "PASS"; $note = ""; $scale = ""
     foreach ($l in $script:LastLines) { if ($l -match 'scale: ([0-9.]+)') { $scale = $Matches[1] } }
     $np = CountMatch 'auto PASS:'
@@ -437,15 +437,15 @@ function Run-Auto {
 # $Text: the instructions for each item (same text as v1.3.0-smoke-tests.md). Printed in Cyan.
 $Text = @{
     W13 = @'
-Needs your hands. Before you start, the Japanese keyboard must be installed. To check: press Windows key + I to open Settings, click "Time & language", then "Language & region". If Japanese is not listed under "Preferred languages", click "Add a language", type Japanese, click Japanese in the list, click Next, then Install, and wait until it is done. Then close Settings.
+Needs your hands. This check types Japanese letters. Before you start, the Japanese keyboard must be installed. To check: press Windows key + I to open Settings, click "Time & language", then "Language & region". If Japanese is not listed under "Preferred languages", click "Add a language", type Japanese, click Japanese in the list, click Next, then Install, and wait until it is done. Then close Settings.
 What to do (the "widgets" window is open):
-1. Click the tab "Text" in the widgets window, then click the box "Your name".
-2. Hold the Windows key and press Space, as often as needed, until the small box at the right end of the taskbar (next to the clock) shows JPN.
-3. If the taskbar shows the letter A next to JPN, click that A once; it changes to a Japanese character.
-4. Type: nihon   You see Japanese characters with a line under them. Press Enter.
+1. Look at the right end of the taskbar (next to the clock) and remember the letters shown there (for example ENG). Click the tab "Text" in the "widgets" window, then click the box "Your name".
+2. Hold the Windows key and press Space, as often as needed, until that small box at the right end of the taskbar shows JPN (JPN means the Japanese keyboard is active).
+3. Next to JPN a small mark shows how the keyboard types: A means plain letters; a Japanese character in place of the A means Japanese letters. If you see A, click that A once; it changes to a Japanese character. (If you see no A and no Japanese character at all, write that in the notes and answer s.)
+4. Type: nihon   You see Japanese characters with a line under them. Press Enter. (The same words are checked by the script in W9; this step checks that you really see it.)
 5. Click the box "Password" (right of "Your name"). Type: nihon
 6. Click the box "Your name" again. Type: nihon   then press Enter.
-7. Hold the Windows key and press Space until the taskbar shows ENG again.
+7. Hold the Windows key and press Space until the taskbar shows again the letters you remembered in step 1 (for example ENG).
 You should see:
 - Step 4: underlined Japanese characters while you type, plain Japanese text after Enter.
 - Step 5: five dots in the Password box, and while you type there are no Japanese characters, nothing underlined and no small list of word choices anywhere on the screen.
@@ -479,14 +479,14 @@ What to do (the "widgets" window is open):
 5. Scroll down and up quickly for about 5 seconds (mouse wheel, or two fingers on the touchpad).
 You should see:
 - Step 2: the code appears within about 5 seconds; the window does not freeze for longer.
-- Steps 3 and 4: each letter shows up as soon as you press the key, and each Backspace removes one at once, with no pause you can notice.
+- Steps 3 and 4: each letter shows up as soon as you press the key, and each Backspace removes one at once, with no wait of more than about half a second.
 - Step 5: the text follows the scrolling smoothly.
 It's a FAIL if:
-- letters or Backspace lag (they appear late, or in bursts) at the end or the start of the file;
+- you wait more than about half a second for a letter or a delete to show, or letters appear in bursts, at the end or the start of the file;
 - the window freezes for more than about 5 seconds, or the text gets garbled.
 '@
     W15B = @'
-Part 2, one very long line. This script has now copied a single 5 MB line (the text var a0=function(b){return b+0}; and so on, with no line break) to the clipboard.
+Part 2, one very long line. This script has now copied a single 5 MB line (the text var a0=function(b){return b+0}; and so on, all on one line) to the clipboard.
 What to do (same window, still on the tab "Code"):
 1. Click inside the code editor. Press Ctrl-A, then Ctrl-V. Wait until the line appears (a few seconds at most).
 2. Press End to jump to the end of the line. Type: hello   then press Backspace five times.
@@ -494,10 +494,10 @@ What to do (same window, still on the tab "Code"):
 4. Hold the Right arrow key down for about 3 seconds, then let go.
 You should see:
 - Step 1: the line appears within about 5 seconds.
-- Steps 2 and 3: each letter and each Backspace shows at once, with no pause you can notice.
+- Steps 2 and 3: each letter and each Backspace shows at once, with no wait of more than about half a second.
 - Step 4: the cursor moves smoothly along the line and stops as soon as you let go.
 It's a FAIL if:
-- typing, Backspace or the arrow key lags, or the cursor keeps going after you let go;
+- you wait more than about half a second for a letter or a delete to show, or the cursor keeps moving for more than 1 second after you let go of the Right arrow key;
 - the window freezes for more than about 5 seconds, or the text gets garbled.
 '@
     W16 = @'
@@ -505,8 +505,8 @@ Needs your hands: this check changes the display scale twice and then you put it
 What to do:
 1. Right-click an empty spot on the desktop and click "Display settings".
 2. Under "Scale & layout", look at "Scale" and remember the value it shows now (for example 150%).
-3. Click the Scale box and choose 125%. If Windows offers to sign out, do NOT sign out; just go on.
-4. Click this PowerShell window and press Enter. A test window titled "radui desktop smoke" opens for about 10 seconds and closes by itself. Look at the text in it while it is open.
+3. Click the Scale box and choose 125%. If Windows offers to sign out, do NOT sign out; just go on. If the Scale box has no 125% (only some values are offered), pick the nearest value and write in the notes which one you used, then answer s at the end.
+4. Click this PowerShell window and press Enter. A test window titled "radui desktop smoke" opens for about 25 seconds and closes by itself. Look at the text in it while it is open.
 5. When the script asks, set Scale to 150% the same way, click this PowerShell window and press Enter; look at the test window again.
 6. When the script asks, set Scale back to the value you remembered in step 2.
 You should see:
@@ -544,63 +544,76 @@ What to do (same window as before, still in right-to-left mode):
 2. Calendar: look at the row of day names (Sun Mon Tue ...) above the dates and at the two small arrows beside the month name. Click the arrow at the right end of that row once.
 3. Colour picker: under its big coloured square are a round colour dot and two thin bars (the upper one is a rainbow, the lower one is a chequered fade). Click the far right end of the rainbow bar. Then hold the Shift key and press the Left arrow key 6 times.
 4. Click the tab "Controls". Find the heading "Values": below it is a slider with a round knob and a number at its other end (it starts at 40). Click the knob once (the number may change by 1 or 2), note the number, then press the Left arrow key once.
-5. Find the toolbar under the window's top: hover the mouse over the two curved-arrow icons (the tooltip says Undo, then Redo) and look at which way each arrow head points.
-6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Ctrl-A to select its text, type: -5 and look at the box, then press Return and look at it again. (The lowest number this box accepts is 1.)
+5. Find the toolbar: the row of small picture buttons just under the title bar of the "widgets" window (it also holds the Search box, the trash can and the gear). In it, hover the mouse over each of the two curved-arrow icons for 1 second until a tooltip says Undo, then Redo. Look at which way each arrow head points: [l]eft or [r]ight.
+6. Click the tab "Data". On the left of the page (the table of files is at the right) is a form named Options with a box labelled "Copies" (it shows 1). Click in the Copies box, press Ctrl-A to select its text, type: -5 and look at the box, then press Enter and look at it again. (The lowest number this box accepts is 1.)
 7. Click the tab "Text". Click the small "Your name" box, and type: 12 34 (with the space).
 You should see:
 - Step 2: the day names run from the right: the first weekday (Sun in the US; Mon in many other regions) is at the right end and the last at the left end. Clicking the arrow at the right end makes the month name change to the EARLIER month (for example December becomes November). The left arrow goes to the LATER month.
 - Step 3: the rainbow bar reads from the right: red at the right end, then yellow, green, blue, and pink or red again at the left end. Clicking the right end makes the dot red. Six Shift+Left presses turn the dot from red to yellow or orange and move the bar's knob to the left.
 - Step 4: the blue fill runs from the right edge of the slider to the knob. After you press Left once, the number is one higher than before and the knob moved a little to the left.
-- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points to the right and the Redo arrow head to the left (the opposite of a normal window). The whole window is flipped on purpose in this check; that is not a bug.
-- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Return the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
+- Step 5: in the row of small icons under the window's title bar, the Undo arrow head points [r]ight and the Redo arrow head points [l]eft (the opposite of a normal window, where Undo points left). The whole window is flipped on purpose in this check; that is not a bug.
+- Step 6: while typing, the box shows -5 with the minus sign at the left of the 5 (not 5-). After you press Enter the box changes to 1. That is correct, PASS: 1 is the lowest number the box accepts.
 - Step 7: the box shows 12 34 in that order, pushed to the right edge of the box (not 34 12).
 It's a FAIL if:
 - the first weekday is at the left;
+- the Undo arrow head points left (same as a normal window);
 - the slider knob moves the wrong way (after Left the number is lower or the knob moves right);
 - the red end of the rainbow is not at the right end, or the dot is not red after you click it;
-- the Copies box shows 5- or does not go back to 1 after Return, or shows 34 12 in step 7.
+- the Copies box shows 5- or does not go back to 1 after Enter, or shows 34 12 in step 7.
 '@
     WG3 = @'
 What to do (same window as before, still in right-to-left mode):
 Before you start: this script has copied a test line to the clipboard: the same Arabic and Hebrew words repeated eight times, with hyphens and the Latin letters AV in between.
+You do not need to read Arabic or Hebrew: look only at whether any letter is cut off, not at what the words say.
 1. Click the tab "Text". Click inside the big white box (it starts with "Type here. This area wraps long lines").
 2. Press Ctrl-A to select everything, then press Ctrl-V to paste. The box now holds the test line, written from right to left and wrapped over two or more lines.
 3. Slowly drag the right edge of the window to the left until the window will not get any narrower. Then slowly drag it back to the right. Do this twice, and each time stop now and then to look at the end of each line (at the left end of the box).
 You should see:
-- At every width, every row of text (one line as you see it on screen) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
+- At every width, every row of text (one row is one line of text as you see it on screen; the paste makes about 3 to 6 rows) sits completely inside the box: no letter is cut off or touches the box edge or the scroll bar.
 It's a FAIL if:
 - a letter or hyphen is cut off or drawn over the edge of the box;
 - the text looks garbled or words overlap each other.
 '@
     WG4 = @'
-What to do (the "widgets" window opens in normal left-to-right mode):
-1. Click the tab "Code". You see a code editor with line numbers and a short Go program. Above it: two ticked boxes (Indent with tabs, Line numbers), a button "Load 20,000 lines" and, at the right, a label "Ln 1, Col 1".
+What to do (the "widgets" window opens in normal left-to-right mode). There are four parts. For each part check "You should see" before you go on. Answer y at the end only if all four parts matched.
+Part A, typing and indenting.
+1. Click the tab "Code". You see a code editor (white area with line numbers) with a short Go program. Above it: two ticked boxes (Indent with tabs, Line numbers), a button "Load 20,000 lines" and, at the right, a label "Ln 1, Col 1".
 2. Click at the end of line 7 (the line "for i, n := range names {"). Press Return. Look at the label above the editor.
-3. On that new empty line type: if x {}  then press the Left arrow once (the cursor is between the braces) and press Return.
-4. Drag the mouse over the three lines you made in step 3 (lines 8, 9 and 10) to select them. Press the Tab key. Then press Shift-Tab.
-5. Press Ctrl-Z several times, then Ctrl-Shift-Z several times.
-6. Click View in the menu bar under the window's title bar, then "Dark mode". Look at the editor. Click View > Dark mode again.
-7. Click the button "Load 20,000 lines". Look at the status bar at the bottom of the window. Then press Ctrl-End. Wait 2 seconds.
-8. Press Ctrl-Home. Click at the end of the first line and type about 100 letters (hold a key down) so that a thin horizontal scroll bar appears at the bottom of the editor. Then scroll the editor up and down, and diagonally (two fingers on the trackpad, or hold Shift and use the mouse wheel).
-9. Click View in the menu bar under the window's title bar, then "Right to left" to switch to the mirrored layout and repeat the scrolling of step 8. Click View > Right to left again to switch back.
-10. In the editor hold Shift and press the Right arrow a few times, then press the Left and Down arrow keys. Look at the label above the editor.
-11. Long line: this script has copied a 2 MB single line to the clipboard (x=1; repeated 500000 times). Click in the editor, press Ctrl-A, then Ctrl-V.
-    Then type some letters, press Backspace, Home, End and the arrow keys at the start, middle and end of the line, and scroll sideways with the horizontal scroll bar.
+3. On that new empty line type: if x {}  then press the Left arrow key once (the cursor is between the braces) and press Return.
+4. Drag the mouse over the three lines you made in step 3 (lines 8, 9 and 10) to select them. Press the Tab key once. Then press Shift-Tab once.
+5. Press Ctrl-Z 5 times. Then press Ctrl-Shift-Z 5 times.
 You should see:
-- Step 2: the new line is indented two steps, exactly under the "f" of fmt in the line below, and the label says Ln 8, Col 9.
+- Step 2: the new line is indented under the "f" of fmt in the line below, and the label says Ln 8, Col 9.
 - Step 3: three lines: "if x {", an indented empty line with the cursor, and "}" under the "if". (The editor never adds a closing brace by itself; it only moves a brace that is already there.)
-- Step 4: all three lines move one step right with Tab and back with Shift-Tab.
-- Step 5: the changes you made are taken back one by one, and then brought back one by one.
-- Step 6: the editor turns dark with light text and coloured words; back to light on the second click.
-- Step 7: the status bar says "Loaded a 20,000-line file"; the view jumps to the end at once; the label reads Ln 20001, Col 1; the colours are on the lines at once or within a couple of seconds.
-- Steps 8 and 9: no thin odd line, flicker or stray pixels in a strip just above the horizontal scroll bar while scrolling, in both layouts.
-- Step 10: the label shows how many characters are selected, and the cursor keeps moving as pressed.
-- Step 11: each key press shows its result instantly (no pause you can notice); the text stays what you typed.
+- Step 4: all three lines move one step right with Tab, and back with Shift-Tab.
+- Step 5: the text after the 5 presses of Ctrl-Shift-Z looks the same as it did before you pressed Ctrl-Z.
 It's a FAIL if:
-- indentation is wrong in step 2 or 3, or Tab or Shift-Tab does not move all three lines;
-- a thin stripe or flicker is above the horizontal scroll bar;
-- jumping to the end in step 7 freezes the window for more than a second;
-- typing in step 11 lags or the text goes wrong.
+- the indentation in step 2 or 3 is different from the above;
+- Tab or Shift-Tab does not move all three lines;
+- the text in step 5 is different from before (lines missing, doubled or in a different place).
+Part B, dark mode.
+6. Click View in the menu bar under the window's title bar, then "Dark mode". Look at the editor. Click View, then "Dark mode" again.
+You should see: the editor turns dark with light text and coloured words; it is light again after the second click.
+It's a FAIL if: the editor stays light, or the text becomes unreadable (dark on dark).
+Part C, 20,000 lines, scrolling.
+7. Click the button "Load 20,000 lines". Look at the status bar at the bottom of the window. Then press Ctrl-End. Wait 2 seconds.
+8. Press Ctrl-Home. Click at the end of the first line and hold down a letter key until about 100 letters are typed, so that a thin horizontal scroll bar appears at the bottom edge of the editor. Then scroll the editor up and down, and diagonally for about 10 seconds (two fingers on the trackpad, or hold Shift and use the mouse wheel). While you scroll, look at the strip of about 1 centimetre just above that horizontal scroll bar.
+9. Click View in the menu bar, then "Right to left" (the window mirrors). Repeat the scrolling of step 8. Click View, then "Right to left" again to switch back.
+You should see:
+- Step 7: the status bar says "Loaded a 20,000-line file"; the view jumps to the end within 1 second; the label reads Ln 20001, Col 1; colours are on the lines at once or within a couple of seconds.
+- Steps 8 and 9: the strip above the horizontal scroll bar stays plain: no thin odd line, no flicker, no stray dots, in both layouts.
+It's a FAIL if:
+- jumping to the end in step 7 freezes the window for more than 1 second;
+- a thin line, flicker or stray dots show in the strip above the horizontal scroll bar.
+Part D, selecting and one very long line.
+10. Click in the editor. Hold Shift and press the Right arrow key 5 times. Look at the label above the editor. Then (still holding Shift) press the Left arrow key once and look at the label again.
+11. This script has copied a 2 MB single line to the clipboard (x=1; repeated 500000 times, all on one line). Click in the editor, press Ctrl-A, then Ctrl-V. Then type a few letters, press the Backspace key, Home, End and the arrow keys at the start, the middle and the end of the line, and drag the horizontal scroll bar sideways.
+You should see:
+- Step 10: the label ends with (5 selected), and after the Left arrow with (4 selected).
+- Step 11: each key press shows its result without a wait of more than about half a second; the text stays what you typed.
+It's a FAIL if:
+- the label does not say 5 selected and then 4 selected;
+- in step 11 a key press takes more than about half a second to show, or the text goes wrong.
 '@
     WG5 = @'
 What to do (the "widgets" window opens in normal left-to-right mode):
@@ -744,7 +757,7 @@ function Item-W16 {
     foreach ($s in @("1.25", "1.5")) {
         $pct = [int]([double]$s * 100)
         [void](Read-Host "Set Scale to $pct% now, then click here and press Enter")
-        $r = Ds-Auto
+        $r = Ds-Auto "25s"
         if ($r[2] -ne $s) { $res = "FAIL"; $notes += " at $pct% the window reported scale '$($r[2])';" }
         elseif ($r[0] -ne "PASS") { $res = "FAIL"; $notes += " at $($pct)%: $($r[1]);" }
         else { $notes += " $($pct)%: $($r[1]);" }

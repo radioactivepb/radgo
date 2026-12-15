@@ -322,12 +322,26 @@ func String(s string) ID {
 	return str.Send("autorelease")
 }
 
-// GoString converts an NSString to a Go string.
+// GoString converts an NSString to a Go string. NUL characters inside
+// it are kept, as String keeps them: the bytes come from an NSData of
+// known length, not the C string of UTF8String, which ends at the first
+// NUL (#164). It needs an autorelease pool, as UTF8String did.
 func (id ID) GoString() string {
 	if id == 0 {
 		return ""
 	}
-	return ffi.GoString(uintptr(id.Send("UTF8String")))
+	data := id.Send("dataUsingEncoding:", uintptr(4)) // NSUTF8StringEncoding
+	if data == 0 {
+		// Not convertible (a lone UTF-16 surrogate): what UTF8String
+		// makes of it, as before.
+		return ffi.GoString(uintptr(id.Send("UTF8String")))
+	}
+	n := int(data.SendUint("length"))
+	if n == 0 {
+		return ""
+	}
+	p := uintptr(data.Send("bytes"))
+	return string(unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), p)), n))
 }
 
 // Global returns the value of an exported pointer-sized C global, such as

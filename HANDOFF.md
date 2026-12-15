@@ -2,7 +2,25 @@
 
 Both repos carry the same file. It holds a short "Start here", the work that stopped mid-way, and how to get access. Standing rules and decisions are in DECISIONS.md, roles in TEAM.md. To-do items live in Forgejo issues and milestones, not in markdown.
 
-## STATE AT WIND-DOWN (Dec 15, 2026, ~2:30 AM CT) — read this first
+## STATE (Dec 15, 2026, ~3:50 AM CT) — read this first
+
+**Where we are:** v1.2.0 released in both repos. Bug hunts 3 and 4 are fully fixed on main. Next release is **1.3.0** (new API = minor bump; milestones are named v1.3.0). Everything below is merged and pushed; no branch is half-done.
+
+**Heads:** radlib main 5c29be02+ (code = 0215e9f6; 5c29be02 adds the 1.3.0 smoke kit), v2 c0732a80. radui main 353b755b (pins radlib main 0215e9f6), v2 a6af3b93 (pins radlib/v2 c0732a80). main has been merged into v2 in both repos after hunt 4.
+
+**Done Dec 15 (this lead):** radui hunt-4 #168 #172-#178 merged (bbdb3f5; reviewer restored an RTL wavy-mark order step, c18c7a0). radlib hunt-4 #299-#327 all fixed, reviewed (Opus) and merged (5a9fee8c, 0215e9f6); all 29 issues closed with the merge sha. Smoke kit renamed 1.3.0, wording review (reviews/smoke-1.2.1-wording-review.md) applied, re-pinned, merged to radlib main: `testing/v1.3.0-smoke-tests.md` + `testing/runners/`, work dir ~/radtest-1.3.0.
+
+**Next (in order):**
+1. **Josh runs the 1.3.0 smoke kit** on his three machines (Mac, Windows 11 ARM, Fedora KDE Wayland). Copy-paste blocks are in "How to run it" at the top of `testing/v1.3.0-smoke-tests.md` (they check out radlib origin/main). He sends back `~/radtest-1.3.0/smoke-report-<os>-<date>.md`.
+2. Fix what he finds (Opus medium, reviewed before merge), re-pin the kit if he must rerun items.
+3. Release review (Opus high) + QA/security sign-off, then a tag plan for **Josh's yes**: radlib v1.3.0 first, then radui go.mod re-pinned to radlib v1.3.0, then radui v1.3.0. Release pages via Forgejo API (POST .../releases). Release notes: `release/` + CHANGELOG.md (add 1.3.0 entries: hunt 3 + hunt 4 + #115 CodeEditor big files incl. CodeEditor.Find/ReplaceAll, a11y.TextLine.XStart).
+4. Then 2.0 testing: radui `release/v2.0.0-notes.md` reviewed and merged on v2 (refresh its pin/sha before tagging); #298 v2 READMEs fixed (radlib v2 e6bcef7c, radui v2 610b7c6); `testing/v2.0.0-pre-merge-tests.md` (still uses ~/radtest-1.2.1 paths; rename and re-pin to v2 heads first).
+
+**Known loose ends:** smoke kit's `run-smoke.ps1` has never been parse-checked (no pwsh in the cloud); wording-review item 13 (automate F2 dbus-monitor question, M9/W13 overlap) not done; F14 menu path "Startup and Shutdown > Autostart" is from KDE knowledge, not code; the Dec 14 -> new ID table in the kit is inferred. radui #157 partly fixed (delete_id design question). The LZMA `btStep` may share zstd #299's flaw (unchecked). v2 got the hunt-4 fixes only via the main merge. radui #178 test is Windows-only (W17 in the kit). Open branches (Dec 15 cleanup): only radui desk/* (unmerged Windows UIA/DnD/IME/popups work for #49-#52, ~340+ commits behind main, waits on Josh's Windows testing). Closed as done/duplicate: radlib #228 #96 #298, radui #54 #18 #47.
+
+**Rules (all in DECISIONS.md):** tags only on Josh's yes; reviewed + gate-passing merges are the lead's call; Opus medium default, Sonnet clear tasks, Haiku simple docs, Opus high release reviews, NO Fable; tokens are tight, use the fewest workers; times in US Central; plain concrete test steps, instructions in cyan.
+
+## STATE AT WIND-DOWN (Dec 15, 2026, ~2:30 AM CT) — superseded by the section above
 
 **Step 0 on resume (Josh, Dec 15 2:31-2:33 AM CT):** (a) The 9 proposed DECISIONS lines are approved and now in DECISIONS.md ("Decisions of 2026-12-15": radlib lines here, radui lines in radui-go). (b) Releases that add new API are minor bumps: the next release is **1.3.0**, not 1.2.1 (also in DECISIONS.md). Relabel: milestones renamed v1.2.1 -> v1.3.0 (done Dec 15 2:35 AM CT); rename the smoke kit (v1.2.1-smoke-tests.md, ~/radtest-1.2.1, branch test/v1.2.1-smoke) and any notes to 1.3.0. Fixes already on main stay as they are. Read "1.2.1" below as "1.3.0".
 

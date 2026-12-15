@@ -112,11 +112,16 @@ func (c Color) ToGamut(space ColorSpace) Color {
 	}
 	alpha := c.Alpha
 	clip := func(v vec3) vec3 {
-		return mapv(v, func(x float64) float64 { return math.Max(0, math.Min(1, x)) })
+		return mapv(v, func(x float64) float64 {
+			if math.IsNaN(x) { // from huge or infinite components
+				return 0
+			}
+			return math.Max(0, math.Min(1, x))
+		})
 	}
 	inGamut := func(v vec3) bool {
 		for _, x := range v {
-			if x < -0.000075 || x > 1.000075 {
+			if !(x >= -0.000075 && x <= 1.000075) { // NaN is out
 				return false
 			}
 		}
@@ -147,6 +152,9 @@ func (c Color) ToGamut(space ColorSpace) Color {
 		return Color{Space: space, C: clipped, Alpha: alpha}
 	}
 	lo, hi, loInGamut := 0.0, cur[1], true
+	if !(hi <= 1) {
+		hi = 1 // infinite or NaN chroma; 1 is far outside every RGB gamut
+	}
 	for hi-lo > eps {
 		cur[1] = (lo + hi) / 2
 		d := convertComponents(OKLCH, space, cur)

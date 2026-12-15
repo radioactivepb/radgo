@@ -252,7 +252,8 @@ func safeName(s, fallback string) string {
 
 // Rename gives a note or folder a new name in the same folder and
 // returns its new path. Notes keep their .md extension: a trailing .md
-// in name is not doubled, any other dot is part of the name.
+// in name is not doubled, any other dot is part of the name. It fails if
+// another file has the name, also one that differs only in case.
 func (s *Store) Rename(rel, name string) (string, error) {
 	src, err := s.abs(rel)
 	if err != nil {
@@ -284,8 +285,12 @@ func (s *Store) Rename(rel, name string) (string, error) {
 		return rel, nil
 	}
 	dst, _ := s.abs(to)
-	if _, err := os.Lstat(dst); err == nil && !strings.EqualFold(to, rel) {
-		return "", fmt.Errorf("notes: %s already exists", name)
+	if di, err := os.Lstat(dst); err == nil {
+		// A change of case only is allowed when dst is the note itself
+		// (case-insensitive file system); elsewhere it is another file.
+		if si, err := os.Lstat(src); !strings.EqualFold(to, rel) || err != nil || !os.SameFile(si, di) {
+			return "", fmt.Errorf("notes: %s already exists", name)
+		}
 	}
 	return to, os.Rename(src, dst)
 }

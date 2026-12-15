@@ -3,7 +3,7 @@
 # scrypt
 
 ```go
-import "git.radon.win/radon/radlib-go/crypto/scrypt"
+import "git.radon.win/radon/radlib-go/v2/crypto/scrypt"
 ```
 
 Package scrypt implements the scrypt key derivation function (RFC 7914).
@@ -22,7 +22,7 @@ if err != nil {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -49,7 +49,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/scrypt"
+	"git.radon.win/radon/radlib-go/v2/crypto/scrypt"
 )
 
 func main() {
@@ -84,7 +84,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/scrypt"
+	"git.radon.win/radon/radlib-go/v2/crypto/scrypt"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # dtls
 
 ```go
-import "git.radon.win/radon/radlib-go/net/dtls"
+import "git.radon.win/radon/radlib-go/v2/net/dtls"
 ```
 
 Package dtls implements DTLS 1.2 (RFC 6347) clients and servers on the standard library's cryptography, with the extensions WebRTC needs: use\_srtp (RFC 5764) with keying material export (RFC 5705), extended master secret (RFC 7627, required by default), ALPN and mutual certificate authentication.
@@ -228,7 +228,7 @@ import (
 	"net"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/dtls"
+	"git.radon.win/radon/radlib-go/v2/net/dtls"
 )
 
 // selfSigned makes the kind of throwaway certificate WebRTC endpoints use.

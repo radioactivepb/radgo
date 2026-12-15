@@ -3,7 +3,7 @@
 # exif
 
 ```go
-import "git.radon.win/radon/radlib-go/image/exif"
+import "git.radon.win/radon/radlib-go/v2/image/exif"
 ```
 
 Package exif reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image\-orientation: from\-image.
@@ -20,7 +20,7 @@ img = exif.Orient(img, d.Orientation())
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -34,8 +34,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/exif"
-	"git.radon.win/radon/radlib-go/image/jpegmeta"
+	"git.radon.win/radon/radlib-go/v2/image/exif"
+	"git.radon.win/radon/radlib-go/v2/image/jpegmeta"
 )
 
 func main() {
@@ -131,7 +131,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/image/exif"
+	"git.radon.win/radon/radlib-go/v2/image/exif"
 )
 
 func main() {

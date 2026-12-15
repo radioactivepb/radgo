@@ -3,7 +3,7 @@
 # bsdiff
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/bsdiff"
+import "git.radon.win/radon/radlib-go/v2/compress/bsdiff"
 ```
 
 Package bsdiff creates and applies binary patches in the BSDIFF40 format of Colin Percival's bsdiff 4, as written by bsdiff(1) and read by bspatch(1).
@@ -24,7 +24,7 @@ got, err := bsdiff.Patch(oldBin, patch) // got equals newBin
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -38,7 +38,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/compress/bsdiff"
+	"git.radon.win/radon/radlib-go/v2/compress/bsdiff"
 )
 
 func main() {
@@ -122,7 +122,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/compress/bsdiff"
+	"git.radon.win/radon/radlib-go/v2/compress/bsdiff"
 )
 
 func main() {

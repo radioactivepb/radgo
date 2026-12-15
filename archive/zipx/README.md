@@ -3,14 +3,14 @@
 # zipx
 
 ```go
-import "git.radon.win/radon/radlib-go/archive/zipx"
+import "git.radon.win/radon/radlib-go/v2/archive/zipx"
 ```
 
 Package zipx extends the standard library's archive/zip, which reads and writes ZIP64 but only stores and deflates and cannot decrypt. It adds:
 
 - the other compression methods in common use: Deflate64 (9), bzip2 (12), LZMA (14), Zstandard (93), xz (95) and PPMd (98) for reading, and bzip2, LZMA, Zstandard, xz and PPMd for writing;
 - decryption of traditional PKWARE ("ZipCrypto") and WinZip AES entries, and writing AES\-256 entries;
-- safe extraction to a directory, through package [git.radon.win/radon/radlib\\\-go/archive/extract](<https://pkg.go.dev/git.radon.win/radon/radlib-go/archive/extract/>).
+- safe extraction to a directory, through package [git.radon.win/radon/radlib\\\-go/v2/archive/extract](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/archive/extract/>).
 
 Use Open instead of (\*zip.File).Open so that encrypted entries and LZMA streams without an end marker work.
 
@@ -29,7 +29,7 @@ io.Copy(os.Stdout, rc)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -45,7 +45,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/archive/zipx"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
 )
 
 func main() {
@@ -175,7 +175,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/archive/zipx"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
 )
 
 func main() {

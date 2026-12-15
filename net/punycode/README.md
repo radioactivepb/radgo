@@ -3,7 +3,7 @@
 # punycode
 
 ```go
-import "git.radon.win/radon/radlib-go/net/punycode"
+import "git.radon.win/radon/radlib-go/v2/net/punycode"
 ```
 
 Package punycode implements Punycode (RFC 3492), the encoding used for internationalized domain name labels.
@@ -17,7 +17,7 @@ Encoding and decoding take time quadratic in a label's length, so labels are lim
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -30,7 +30,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/punycode"
+	"git.radon.win/radon/radlib-go/v2/net/punycode"
 )
 
 func main() {
@@ -154,7 +154,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/punycode"
+	"git.radon.win/radon/radlib-go/v2/net/punycode"
 )
 
 func main() {

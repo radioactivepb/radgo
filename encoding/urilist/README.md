@@ -3,7 +3,7 @@
 # urilist
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/urilist"
+import "git.radon.win/radon/radlib-go/v2/encoding/urilist"
 ```
 
 Package urilist reads and writes text/uri\-list (RFC 2483, section 5), the format of dragged and copied files on Linux desktops, together with the clipboard formats file managers use to tell "cut" from "copy".
@@ -42,7 +42,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/urilist"
+	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
 )
 
 func main() {
@@ -164,7 +164,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/urilist"
+	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
 )
 
 func main() {
@@ -239,7 +239,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/urilist"
+	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # colorspace
 
 ```go
-import "git.radon.win/radon/radlib-go/image/colorspace"
+import "git.radon.win/radon/radlib-go/v2/image/colorspace"
 ```
 
 Package colorspace converts sRGB colours to and from the cylindrical and perceptual models colour pickers and CSS use (HSV, HSL, HWB, OKLab, OKLCH, CIE Lab and LCH), and parses and formats CSS colours (CSS Color Module Level 4: hex, named colours, rgb(), hsl(), hwb(), lab(), lch(), oklab(), oklch()).
@@ -12,7 +12,7 @@ Colours are float64 values with straight (not premultiplied) alpha. RGB channels
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

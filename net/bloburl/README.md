@@ -3,7 +3,7 @@
 # bloburl
 
 ```go
-import "git.radon.win/radon/radlib-go/net/bloburl"
+import "git.radon.win/radon/radlib-go/v2/net/bloburl"
 ```
 
 Package bloburl is a blob URL store (W3C File API 8): it mints "blob:\<origin\>/\<uuid\>" URLs for in\-memory or file\-backed data, resolves them, and revokes them. A browser keeps one Store per agent cluster; other programs can use it to hand out opaque, revocable URLs.
@@ -22,7 +22,7 @@ s.Revoke(u, "https://example.com")
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -37,7 +37,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/net/bloburl"
+	"git.radon.win/radon/radlib-go/v2/net/bloburl"
 )
 
 func main() {
@@ -248,7 +248,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/bloburl"
+	"git.radon.win/radon/radlib-go/v2/net/bloburl"
 )
 
 func main() {

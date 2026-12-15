@@ -3,7 +3,7 @@
 # pack
 
 ```go
-import "git.radon.win/radon/radlib-go/app/pack"
+import "git.radon.win/radon/radlib-go/v2/app/pack"
 ```
 
 Package pack builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. It runs on any OS, so one CI machine can build every package.
@@ -42,7 +42,7 @@ Flatpak writes a flatpak\-builder manifest and the files it installs, for a preb
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -55,8 +55,8 @@ package main
 import (
 	"log"
 
-	"git.radon.win/radon/radlib-go/app/pack"
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
 func main() {
@@ -221,8 +221,8 @@ package main
 import (
 	"log"
 
-	"git.radon.win/radon/radlib-go/app/pack"
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
 func main() {

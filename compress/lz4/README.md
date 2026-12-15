@@ -3,7 +3,7 @@
 # lz4
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/lz4"
+import "git.radon.win/radon/radlib-go/v2/compress/lz4"
 ```
 
 Package lz4 implements the LZ4 block format and the LZ4 frame format (https://github.com/lz4/lz4/tree/dev/doc), compatible with the lz4 command\-line tool and liblz4.
@@ -12,7 +12,7 @@ Blocks are compressed with a fast single\-probe matcher (like LZ4\_compress at a
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -28,7 +28,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/lz4"
+	"git.radon.win/radon/radlib-go/v2/compress/lz4"
 )
 
 func main() {
@@ -115,7 +115,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/lz4"
+	"git.radon.win/radon/radlib-go/v2/compress/lz4"
 )
 
 func main() {

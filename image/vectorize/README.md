@@ -3,7 +3,7 @@
 # vectorize
 
 ```go
-import "git.radon.win/radon/radlib-go/image/vectorize"
+import "git.radon.win/radon/radlib-go/v2/image/vectorize"
 ```
 
 Package vectorize turns black\-and\-white line drawings into geometry: straight lines, circular arcs, full circles and filled dots, each one a single shape rather than a staircase of short segments.
@@ -187,7 +187,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/image/vectorize"
+	"git.radon.win/radon/radlib-go/v2/image/vectorize"
 )
 
 func main() {
@@ -235,7 +235,7 @@ import (
 	"image"
 	"math"
 
-	"git.radon.win/radon/radlib-go/image/vectorize"
+	"git.radon.win/radon/radlib-go/v2/image/vectorize"
 )
 
 func main() {

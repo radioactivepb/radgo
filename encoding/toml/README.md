@@ -3,7 +3,7 @@
 # toml
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/toml"
+import "git.radon.win/radon/radlib-go/v2/encoding/toml"
 ```
 
 Package toml reads and writes TOML 1.1 and 1.0 documents.
@@ -18,7 +18,7 @@ Nesting is bounded so that hostile input cannot exhaust the stack: on the path f
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -32,7 +32,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
 )
 
 type Config struct {
@@ -170,7 +170,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
 )
 
 func main() {
@@ -257,7 +257,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
 )
 
 type Config struct {
@@ -361,7 +361,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/toml"
+	"git.radon.win/radon/radlib-go/v2/encoding/toml"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # cleanup
 
 ```go
-import "git.radon.win/radon/radlib-go/cad/cleanup"
+import "git.radon.win/radon/radlib-go/v2/cad/cleanup"
 ```
 
 Package cleanup turns raw vector geometry, such as the paths of a PDF drawing, into clean CAD geometry, so that one line drawn in the source becomes one entity: it recognises arcs and circles in flattened polylines and Bézier curves, merges collinear, overlapping and duplicate segments and touching arcs, joins connected pieces into chains for polylines, and merges polygons that tile a region into its outline.
@@ -62,8 +62,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/cleanup"
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/cleanup"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func main() {
@@ -191,8 +191,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/cleanup"
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/cleanup"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func main() {
@@ -367,8 +367,8 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/cad/cleanup"
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/cleanup"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func main() {
@@ -416,8 +416,8 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/cad/cleanup"
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/cleanup"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func main() {
@@ -496,8 +496,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/cleanup"
-	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/cleanup"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
 )
 
 func main() {

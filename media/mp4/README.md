@@ -3,7 +3,7 @@
 # mp4
 
 ```go
-import "git.radon.win/radon/radlib-go/media/mp4"
+import "git.radon.win/radon/radlib-go/v2/media/mp4"
 ```
 
 Package mp4 reads and writes MP4 files (ISO/IEC 14496\-12 ISOBMFF and 14496\-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions.
@@ -14,7 +14,7 @@ Writer implements media.Muxer. Given an io.WriteSeeker it writes a progressive f
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -85,8 +85,8 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/mp4"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/mp4"
 )
 
 func main() {
@@ -159,8 +159,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/mp4"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/mp4"
 )
 
 func main() {
@@ -213,7 +213,7 @@ Tracks returns the tracks, in moov order. Timestamps are in each track's media t
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit (as far as an int can count on the platform), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge. Samples that no table lists one by one (a fixed sample size, or a trun with no per-sample fields) are also capped, over all tracks together, at one per byte of the file (2^22 for input of unknown size, per fragment), whatever the options.
+ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit (as far as an int can count on the platform), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge. Samples that no table lists one by one (a fixed sample size, or a trun with no per\-sample fields) are also capped, over all tracks together, at one per byte of the file (2^22 for input of unknown size, per fragment), whatever the options.
 
 ```go
 type ReaderOptions struct {
@@ -258,8 +258,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/mp4"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/mp4"
 )
 
 func main() {

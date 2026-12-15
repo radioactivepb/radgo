@@ -3,7 +3,7 @@
 # instance
 
 ```go
-import "git.radon.win/radon/radlib-go/app/instance"
+import "git.radon.win/radon/radlib-go/v2/app/instance"
 ```
 
 Package instance keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy.
@@ -32,7 +32,7 @@ The lock is an advisory flock on a file next to the socket, so a crashed instanc
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -48,7 +48,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/app/instance"
+	"git.radon.win/radon/radlib-go/v2/app/instance"
 )
 
 func main() {
@@ -125,7 +125,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/app/instance"
+	"git.radon.win/radon/radlib-go/v2/app/instance"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # vcard
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/vcard"
+import "git.radon.win/radon/radlib-go/v2/encoding/vcard"
 ```
 
 Package vcard reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350).
@@ -183,7 +183,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/encoding/vcard"
+	"git.radon.win/radon/radlib-go/v2/encoding/vcard"
 )
 
 func main() {
@@ -331,7 +331,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/vcard"
+	"git.radon.win/radon/radlib-go/v2/encoding/vcard"
 )
 
 func main() {
@@ -389,7 +389,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/vcard"
+	"git.radon.win/radon/radlib-go/v2/encoding/vcard"
 )
 
 func main() {

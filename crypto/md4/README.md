@@ -3,7 +3,7 @@
 # md4
 
 ```go
-import "git.radon.win/radon/radlib-go/crypto/md4"
+import "git.radon.win/radon/radlib-go/v2/crypto/md4"
 ```
 
 Package md4 implements MD4 (RFC 1320). MD4 is broken; it exists here only for protocols that still require it, such as NTLM.
@@ -19,7 +19,7 @@ digest := h.Sum(nil)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -32,7 +32,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/md4"
+	"git.radon.win/radon/radlib-go/v2/crypto/md4"
 )
 
 func main() {
@@ -91,7 +91,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/crypto/md4"
+	"git.radon.win/radon/radlib-go/v2/crypto/md4"
 )
 
 func main() {

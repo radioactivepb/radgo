@@ -3,7 +3,7 @@
 # matroska
 
 ```go
-import "git.radon.win/radon/radlib-go/media/matroska"
+import "git.radon.win/radon/radlib-go/v2/media/matroska"
 ```
 
 Package matroska reads and writes Matroska (.mkv, .mka) and WebM files.
@@ -29,7 +29,7 @@ The EBML layer (ElementReader, ElementWriter) is exported for other EBML\-based 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -331,7 +331,7 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/media/matroska"
+	"git.radon.win/radon/radlib-go/v2/media/matroska"
 )
 
 func main() {
@@ -424,8 +424,8 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/media"
-	"git.radon.win/radon/radlib-go/media/matroska"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/matroska"
 )
 
 func main() {
@@ -546,7 +546,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/media/matroska"
+	"git.radon.win/radon/radlib-go/v2/media/matroska"
 )
 
 func main() {

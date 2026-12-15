@@ -3,7 +3,7 @@
 # av1
 
 ```go
-import "git.radon.win/radon/radlib-go/video/av1"
+import "git.radon.win/radon/radlib-go/v2/video/av1"
 ```
 
 Package av1 is a pure\-Go AV1 video decoder.
@@ -25,7 +25,7 @@ for _, f := range frames {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -39,7 +39,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/video/av1"
+	"git.radon.win/radon/radlib-go/v2/video/av1"
 )
 
 func main() {
@@ -166,7 +166,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/video/av1"
+	"git.radon.win/radon/radlib-go/v2/video/av1"
 )
 
 func main() {

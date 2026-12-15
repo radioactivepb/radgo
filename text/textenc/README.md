@@ -3,7 +3,7 @@
 # textenc
 
 ```go
-import "git.radon.win/radon/radlib-go/text/textenc"
+import "git.radon.win/radon/radlib-go/v2/text/textenc"
 ```
 
 Package textenc implements the WHATWG Encoding Standard: every encoding a web browser supports, looked up by label, with streaming decoders and encoders that behave exactly as the standard specifies (including its error handling and index data).
@@ -25,7 +25,7 @@ Encoding values are immutable and safe for concurrent use; a Decoder is for one 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -38,7 +38,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 func main() {
@@ -135,7 +135,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 func main() {
@@ -221,7 +221,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 func main() {
@@ -355,7 +355,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/textenc"
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
 )
 
 func main() {

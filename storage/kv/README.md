@@ -3,7 +3,7 @@
 # kv
 
 ```go
-import "git.radon.win/radon/radlib-go/storage/kv"
+import "git.radon.win/radon/radlib-go/v2/storage/kv"
 ```
 
 Package kv is an embedded, single\-file, crash\-safe key\-value store.
@@ -50,7 +50,7 @@ Every commit rewrites the pages on the path from each changed leaf to the root a
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -65,7 +65,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/storage/kv"
+	"git.radon.win/radon/radlib-go/v2/storage/kv"
 )
 
 func main() {
@@ -177,6 +177,10 @@ var (
     ErrBucketExists   = errors.New("kv: bucket already exists")
     ErrBucketName     = errors.New("kv: bucket name is empty or too long")
     ErrValueTooLarge  = errors.New("kv: value is too large")
+    // ErrNeedsReopen is wrapped by the error of a commit that failed at or
+    // after its commit point, and by every later write transaction: the
+    // database refuses writes until it is closed and opened again.
+    ErrNeedsReopen = errors.New("kv: database must be closed and reopened")
 )
 ```
 
@@ -344,7 +348,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/storage/kv"
+	"git.radon.win/radon/radlib-go/v2/storage/kv"
 )
 
 func main() {

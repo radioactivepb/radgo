@@ -3,7 +3,7 @@
 # altsvc
 
 ```go
-import "git.radon.win/radon/radlib-go/net/altsvc"
+import "git.radon.win/radon/radlib-go/v2/net/altsvc"
 ```
 
 Package altsvc parses the Alt\-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2.
@@ -20,7 +20,7 @@ for _, e := range c.Lookup("https://example.com:443", "h3", time.Now()) {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -34,7 +34,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/altsvc"
+	"git.radon.win/radon/radlib-go/v2/net/altsvc"
 )
 
 func main() {
@@ -104,7 +104,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/altsvc"
+	"git.radon.win/radon/radlib-go/v2/net/altsvc"
 )
 
 func main() {

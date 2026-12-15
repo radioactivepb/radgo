@@ -3,7 +3,7 @@
 # ini
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/ini"
+import "git.radon.win/radon/radlib-go/v2/encoding/ini"
 ```
 
 Package ini reads and writes INI files.
@@ -14,7 +14,7 @@ Parse returns the ordered tree; Unmarshal and Marshal map files to Go structs an
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -27,7 +27,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/ini"
+	"git.radon.win/radon/radlib-go/v2/encoding/ini"
 )
 
 const conf = `; global keys come before any section
@@ -182,7 +182,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/ini"
+	"git.radon.win/radon/radlib-go/v2/encoding/ini"
 )
 
 const conf = `; global keys come before any section
@@ -281,7 +281,7 @@ type Options struct {
 func (o Options) Marshal(v any) ([]byte, error)
 ```
 
-Marshal returns the INI encoding of v, a struct or a map (see Unmarshal for the layout). Global keys come first, then one section per section field, in field order (maps are sorted). Nil pointers and omitempty zero fields are left out; a slice becomes repeated keys. Values that the dialect cannot represent (leading or trailing blanks, comment characters that would be read as a comment, newlines before a line that looks like a comment) are quoted when o.Quotes is set and are an error otherwise. Strings that are not valid UTF-8 are always an error, since Parse could not read them back.
+Marshal returns the INI encoding of v, a struct or a map (see Unmarshal for the layout). Global keys come first, then one section per section field, in field order (maps are sorted). Nil pointers and omitempty zero fields are left out; a slice becomes repeated keys. Values that the dialect cannot represent (leading or trailing blanks, comment characters that would be read as a comment, newlines before a line that looks like a comment) are quoted when o.Quotes is set and are an error otherwise. Strings that are not valid UTF\-8 are always an error, since Parse could not read them back.
 
 <a name="Options.Unmarshal"></a>
 ### func (Options) Unmarshal

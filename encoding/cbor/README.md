@@ -3,7 +3,7 @@
 # cbor
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/cbor"
+import "git.radon.win/radon/radlib-go/v2/encoding/cbor"
 ```
 
 Package cbor implements CBOR, the Concise Binary Object Representation (RFC 8949), with the same Marshal/Unmarshal shape as encoding/json.
@@ -44,7 +44,7 @@ Decoding into an interface\{\} gives bool, uint64 (non\-negative integers), int6
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -58,7 +58,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/encoding/cbor"
+	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
 )
 
 type Reading struct {
@@ -106,7 +106,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/cbor"
+	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
 )
 
 func main() {

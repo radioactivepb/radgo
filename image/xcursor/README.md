@@ -3,7 +3,7 @@
 # xcursor
 
 ```go
-import "git.radon.win/radon/radlib-go/image/xcursor"
+import "git.radon.win/radon/radlib-go/v2/image/xcursor"
 ```
 
 Package xcursor reads XCursor files, the cursor format of X11 and Wayland cursor themes, and finds cursors in installed themes the way libXcursor does.
@@ -43,7 +43,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/xcursor"
+	"git.radon.win/radon/radlib-go/v2/image/xcursor"
 )
 
 func main() {
@@ -182,7 +182,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/xcursor"
+	"git.radon.win/radon/radlib-go/v2/image/xcursor"
 )
 
 func main() {

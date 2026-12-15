@@ -3,7 +3,7 @@
 # hpack
 
 ```go
-import "git.radon.win/radon/radlib-go/net/hpack"
+import "git.radon.win/radon/radlib-go/v2/net/hpack"
 ```
 
 Package hpack implements HPACK header compression for HTTP/2 (RFC 7541), plus the prefixed\-integer and Huffman primitives that QPACK (RFC 9204) shares with it.
@@ -20,7 +20,7 @@ fmt.Println(fields) // [{:method GET}]
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -33,7 +33,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/hpack"
+	"git.radon.win/radon/radlib-go/v2/net/hpack"
 )
 
 func main() {
@@ -506,7 +506,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/hpack"
+	"git.radon.win/radon/radlib-go/v2/net/hpack"
 )
 
 func main() {

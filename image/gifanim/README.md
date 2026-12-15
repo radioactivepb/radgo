@@ -3,7 +3,7 @@
 # gifanim
 
 ```go
-import "git.radon.win/radon/radlib-go/image/gifanim"
+import "git.radon.win/radon/radlib-go/v2/image/gifanim"
 ```
 
 Package gifanim decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. Frame pixels are decoded by the standard library's image/gif; this package walks the block structure itself so that one bad or truncated frame does not lose the whole file.
@@ -29,7 +29,7 @@ c := anim.NewCompositor(a) // render each frame as a viewer shows it
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -43,7 +43,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/gifanim"
+	"git.radon.win/radon/radlib-go/v2/image/gifanim"
 )
 
 func main() {
@@ -217,7 +217,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/gifanim"
+	"git.radon.win/radon/radlib-go/v2/image/gifanim"
 )
 
 func main() {

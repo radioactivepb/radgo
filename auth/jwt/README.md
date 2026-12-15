@@ -3,7 +3,7 @@
 # jwt
 
 ```go
-import "git.radon.win/radon/radlib-go/auth/jwt"
+import "git.radon.win/radon/radlib-go/v2/auth/jwt"
 ```
 
 Package jwt implements JSON Web Tokens (RFC 7519) on top of auth/jose, following the JWT best current practices of RFC 8725: the verifier names the accepted algorithms, "alg": "none" is never accepted, the "typ" header can be required (explicit typing), and claims are validated with a small, explicit clock skew.
@@ -23,7 +23,7 @@ Claim names are case\-sensitive (RFC 7519 section 4), but encoding/json matches 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -40,8 +40,8 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/auth/jose"
-	"git.radon.win/radon/radlib-go/auth/jwt"
+	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radlib-go/v2/auth/jwt"
 )
 
 type sessionClaims struct {
@@ -355,8 +355,8 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/auth/jose"
-	"git.radon.win/radon/radlib-go/auth/jwt"
+	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radlib-go/v2/auth/jwt"
 )
 
 func main() {

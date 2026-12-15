@@ -3,7 +3,7 @@
 # memfd
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/memfd"
+import "git.radon.win/radon/radlib-go/v2/sys/memfd"
 ```
 
 Package memfd creates anonymous, memory\-backed files with memfd\_create and maps them into the process. The file descriptor can be passed to another process (for example a Wayland compositor) that maps the same pages. It builds on Linux only: on other systems it has no Go files to compile.
@@ -20,7 +20,7 @@ copy(f.Data, pixels)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -33,7 +33,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/memfd"
+	"git.radon.win/radon/radlib-go/v2/sys/memfd"
 )
 
 func main() {
@@ -116,7 +116,7 @@ Without memfd\_create (Linux before 3.17, or a seccomp filter that refuses it wi
 func (f *File) Close() error
 ```
 
-Close unmaps and closes the file and sets FD to -1. Closing it again returns syscall.EBADF without closing anything.
+Close unmaps and closes the file and sets FD to \-1. Closing it again returns syscall.EBADF without closing anything.
 
 <a name="File.Resize"></a>
 ### func (\*File) Resize
@@ -138,7 +138,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/memfd"
+	"git.radon.win/radon/radlib-go/v2/sys/memfd"
 )
 
 func main() {

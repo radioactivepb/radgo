@@ -3,7 +3,7 @@
 # xxhash
 
 ```go
-import "git.radon.win/radon/radlib-go/hash/xxhash"
+import "git.radon.win/radon/radlib-go/v2/hash/xxhash"
 ```
 
 Package xxhash implements the XXH32, XXH64, XXH3 (64\-bit) and XXH128 non\-cryptographic hash functions (https://github.com/Cyan4973/xxHash). XXH32 and XXH64 are the checksums of LZ4 and Zstandard frames; XXH3 and XXH128 are the faster modern variants. Digests implement hash.Hash32, hash.Hash64 or hash.Hash, and produce big\-endian Sum output like the standard library's hashes.
@@ -19,7 +19,7 @@ h.Sum64() == sum     // true once all the bytes are written
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -33,7 +33,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/hash/xxhash"
+	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
 )
 
 func main() {
@@ -458,7 +458,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/hash/xxhash"
+	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
 )
 
 func main() {

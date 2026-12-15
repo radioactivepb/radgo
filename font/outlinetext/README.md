@@ -3,7 +3,7 @@
 # outlinetext
 
 ```go
-import "git.radon.win/radon/radlib-go/font/outlinetext"
+import "git.radon.win/radon/radlib-go/v2/font/outlinetext"
 ```
 
 Package outlinetext recognises text that was drawn as filled glyph outlines rather than as text, as PDF plots of CAD drawings often are (AutoCAD through a PostScript printer driver, for one), and turns it back into characters with their position, size and angle.
@@ -43,8 +43,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/font/outlinetext"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/font/outlinetext"
 )
 
 func main() {
@@ -287,8 +287,8 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/font/outlinetext"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/font/outlinetext"
 )
 
 func main() {

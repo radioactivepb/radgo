@@ -3,7 +3,7 @@
 # tray
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/tray"
+import "git.radon.win/radon/radlib-go/v2/sys/tray"
 ```
 
 Package tray puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS).
@@ -11,7 +11,7 @@ Package tray puts an icon with a menu in the system tray (the notification area 
 On Linux and the BSDs it implements the StatusNotifierItem protocol with a com.canonical.dbusmenu menu, which KDE Plasma, most other desktops and GNOME with the AppIndicator extension show. On macOS it creates an NSStatusItem.
 
 ```
-t, err := tray.New(tray.Options{
+t, err := tray.New(ctx, &tray.Options{
 	ID:      "org.example.App",
 	Title:   "Example",
 	Icon:    "mail-unread",     // icon theme name (Linux)
@@ -50,15 +50,16 @@ A tray icon with a menu: a plain item, a checkbox, a radio group in a submenu an
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/tray"
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
 )
 
 func main() {
 	quit := make(chan struct{})
-	t, err := tray.New(tray.Options{
+	t, err := tray.New(context.Background(), &tray.Options{
 		ID:         "org.example.App",
 		Title:      "Example",
 		Icon:       "applications-internet",
@@ -100,7 +101,7 @@ func main() {
 - [type Options](<#Options>)
 - [type Status](<#Status>)
 - [type Tray](<#Tray>)
-  - [func New(o Options) (\*Tray, error)](<#New>)
+  - [func New(ctx context.Context, o \*Options) (\*Tray, error)](<#New>)
   - [func (t \*Tray) Close() error](<#Tray.Close>)
   - [func (t \*Tray) Poll()](<#Tray.Poll>)
   - [func (t \*Tray) SetAttention(name string, img image.Image)](<#Tray.SetAttention>)
@@ -239,10 +240,10 @@ type Tray struct {
 ### func New
 
 ```go
-func New(o Options) (*Tray, error)
+func New(ctx context.Context, o *Options) (*Tray, error)
 ```
 
-New shows an item in the tray.
+New shows an item in the tray. A nil o means all defaults. New keeps a copy of \*o; changing it afterwards has no effect. ctx bounds the registration calls on the session bus; cancel it or give it a deadline to stop a missing or stuck watcher from blocking New. When ctx has no deadline, such as context.Background(), New still stops after 5 seconds, so a watcher that accepts the registration but never replies cannot hang it; a deadline on ctx replaces that bound, longer or shorter. The bound covers the whole of New, including the dial of the session bus, which ctx also cancels. If ctx is canceled or expires, New returns an error wrapping ctx.Err(), not ErrUnavailable.
 
 <a name="Tray.Close"></a>
 ### func (\*Tray) Close

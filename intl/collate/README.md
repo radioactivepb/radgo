@@ -3,7 +3,7 @@
 # collate
 
 ```go
-import "git.radon.win/radon/radlib-go/intl/collate"
+import "git.radon.win/radon/radlib-go/v2/intl/collate"
 ```
 
 Package collate compares strings in language\-sensitive order, as ECMA\-402 Intl.Collator does: the Unicode Collation Algorithm with the CLDR root collation and CLDR/ICU locale tailorings.
@@ -23,7 +23,7 @@ sort.Slice(words, func(i, j int) bool { return c.Compare(words[i], words[j]) < 0
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -37,7 +37,7 @@ import (
 	"fmt"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/intl/collate"
+	"git.radon.win/radon/radlib-go/v2/intl/collate"
 )
 
 func main() {
@@ -190,7 +190,7 @@ import (
 	"fmt"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/intl/collate"
+	"git.radon.win/radon/radlib-go/v2/intl/collate"
 )
 
 func main() {

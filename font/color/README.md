@@ -3,7 +3,7 @@
 # color
 
 ```go
-import "git.radon.win/radon/radlib-go/font/color"
+import "git.radon.win/radon/radlib-go/v2/font/color"
 ```
 
 Package color reads the colour glyph tables of OpenType fonts: COLR (versions 0 and 1) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps.
@@ -16,7 +16,7 @@ The COLR, CPAL, CBDT and sbix code is a port of HarfBuzz (MIT licence; Copyright
 
 ### Variable fonts
 
-New(sf.Instance(...)) paints that instance of a variable font: the PaintVar\* formats, VarColorStop and variable clip boxes (ClipBox format 2) take their deltas from COLR's item variation store, through its DeltaSetIndexMap, as HarfBuzz does, and PaintGlyph outlines and the extents of painted areas come from the instance's varied outlines. Results match HarfBuzz's. A Font from New(sf) with sf from sfnt.Parse is the default instance.
+New(sf.Instance(...)) paints that instance of a variable font: the PaintVar\* formats, VarColorStop and variable clip boxes (ClipBox format 2) take their deltas from COLR's item variation store, through its DeltaSetIndexMap, as HarfBuzz does, and PaintGlyph outlines and the extents of painted areas come from the instance's varied outlines. [Font.ClipBox](<#Font.ClipBox>) returns a glyph's clip box at that instance. Results match HarfBuzz's. A Font from New(sf) with sf from sfnt.Parse is the default instance.
 
 All tables come from untrusted files. Reads are bounds checked, the paint graph is walked with HarfBuzz's limits on depth, edges, cycles and total work, and nothing in this package panics on malformed data.
 
@@ -33,7 +33,7 @@ cf.Paint(glyph, painter, nil) // painter implements color.Painter
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -48,8 +48,8 @@ import (
 	stdcolor "image/color"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/color"
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/color"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 // printer is a Painter that prints the operations of a colour glyph. A
@@ -126,6 +126,7 @@ fill glyph 3 {0 0 0 255}
 - [type Extents](<#Extents>)
 - [type Font](<#Font>)
   - [func New(f \*sfnt.Font) \*Font](<#New>)
+  - [func (f \*Font) ClipBox(g sfnt.GlyphID) (Extents, bool)](<#Font.ClipBox>)
   - [func (f \*Font) Extents(g sfnt.GlyphID, opt \*PaintOptions) (Extents, bool)](<#Font.Extents>)
   - [func (f \*Font) HasBitmaps() bool](<#Font.HasBitmaps>)
   - [func (f \*Font) HasCOLR() (version int, ok bool)](<#Font.HasCOLR>)
@@ -311,6 +312,17 @@ func New(f *sfnt.Font) *Font
 
 New reads the colour tables of f. Missing or malformed tables are treated as absent. For an instance of a variable font (sfnt.Font.Instance), COLR paints are drawn at that instance.
 
+<a name="Font.ClipBox"></a>
+### func (\*Font) ClipBox
+
+```go
+func (f *Font) ClipBox(g sfnt.GlyphID) (Extents, bool)
+```
+
+ClipBox returns the COLRv1 ClipBox of glyph g in font units, in the same convention as [Extents](<#Extents>) (YBearing is the top edge, Height is negative). It returns false when the font has no ClipList or the glyph has no clip box; unlike [Font.Extents](<#Font.Extents>) it never falls back to the painted area or to bitmaps.
+
+ClipBox formats 1 and 2 are read. A format 2 box takes its deltas from the font's instance, as the PaintVar\* formats do (see the package documentation) and grows outward to whole units; at the default instance, or when New was given a font without variation data, it is the default box. Malformed or truncated tables give false, never a panic.
+
 <a name="Font.Extents"></a>
 ### func (\*Font) Extents
 
@@ -415,8 +427,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/font/color"
-	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/color"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
 
 func main() {

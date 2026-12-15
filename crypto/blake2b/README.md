@@ -3,7 +3,7 @@
 # blake2b
 
 ```go
-import "git.radon.win/radon/radlib-go/crypto/blake2b"
+import "git.radon.win/radon/radlib-go/v2/crypto/blake2b"
 ```
 
 Package blake2b implements the BLAKE2b hash (RFC 7693), with optional keying (as a MAC) and any digest size from 1 to 64 bytes.
@@ -21,7 +21,7 @@ digest := h.Sum(nil)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -69,7 +69,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/blake2b"
+	"git.radon.win/radon/radlib-go/v2/crypto/blake2b"
 )
 
 func main() {
@@ -108,7 +108,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/blake2b"
+	"git.radon.win/radon/radlib-go/v2/crypto/blake2b"
 )
 
 func main() {
@@ -168,7 +168,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/crypto/blake2b"
+	"git.radon.win/radon/radlib-go/v2/crypto/blake2b"
 )
 
 func main() {

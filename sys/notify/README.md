@@ -3,7 +3,7 @@
 # notify
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/notify"
+import "git.radon.win/radon/radlib-go/v2/sys/notify"
 ```
 
 Package notify shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click.
@@ -13,7 +13,7 @@ On Linux and the BSDs it speaks the freedesktop.org notification protocol (org.f
 Basic use:
 
 ```
-n, err := notify.New(notify.Options{AppName: "Example"})
+n, err := notify.New(ctx, &notify.Options{AppName: "Example"})
 if err != nil { ... }
 defer n.Close()
 id, err := n.Send(ctx, notify.Notification{
@@ -26,13 +26,7 @@ for ev := range n.Events() {
 }
 ```
 
-With a context that has no deadline, such as context.Background(), a stuck server makes Send, Withdraw and Capabilities wait without limit, unless Options.CallTimeout is set; the recommended setting is
-
-```
-notify.New(notify.Options{AppName: "Example", CallTimeout: notify.RecommendedCallTimeout})
-```
-
-Each of them then stops after CallTimeout with context.DeadlineExceeded rather than hang; the bound covers the whole method call. A deadline on the context replaces that bound, longer or shorter.
+With a context that has no deadline, such as context.Background(), New, Send, Withdraw and Capabilities are bounded by Options.CallTimeout, which defaults to DefaultCallTimeout (25 seconds): on a stuck server, Send, Withdraw and Capabilities stop after CallTimeout with context.DeadlineExceeded rather than hang; the bound covers the whole method call. A negative CallTimeout turns the bound off. New bounds each setup request to the server separately (so a stuck portal does not use up the time the freedesktop fallback needs), and reports a server that does not answer in time as ErrUnavailable. A deadline on the context replaces the bound, longer or shorter.
 
 Clicks on the notification's body arrive as the action DefaultAction. Which features show depends on the notification server: some ignore actions, images, sounds or urgency, and Capabilities lists what the server says it supports.
 
@@ -53,11 +47,11 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/notify"
+	"git.radon.win/radon/radlib-go/v2/sys/notify"
 )
 
 func main() {
-	n, err := notify.New(notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
+	n, err := notify.New(context.Background(), &notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -103,7 +97,7 @@ func main() {
 - [type Event](<#Event>)
 - [type Notification](<#Notification>)
 - [type Notifier](<#Notifier>)
-  - [func New(o Options) (\*Notifier, error)](<#New>)
+  - [func New(ctx context.Context, o \*Options) (\*Notifier, error)](<#New>)
   - [func (n \*Notifier) Backend() Backend](<#Notifier.Backend>)
   - [func (n \*Notifier) Capabilities(ctx context.Context) ([]string, error)](<#Notifier.Capabilities>)
   - [func (n \*Notifier) Close() error](<#Notifier.Close>)
@@ -122,10 +116,10 @@ func main() {
 const DefaultAction = "default"
 ```
 
-<a name="RecommendedCallTimeout"></a>RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds, the reply timeout libdbus and GDBus use. It is not applied unless set, so that zero keeps its old meaning of no bound.
+<a name="DefaultCallTimeout"></a>DefaultCallTimeout is the bound a zero Options.CallTimeout (or nil Options) gives: 25 seconds, the reply timeout libdbus and GDBus use.
 
 ```go
-const RecommendedCallTimeout = 25 * time.Second
+const DefaultCallTimeout = 25 * time.Second
 ```
 
 ## Variables
@@ -272,10 +266,14 @@ type Notifier struct {
 ### func New
 
 ```go
-func New(o Options) (*Notifier, error)
+func New(ctx context.Context, o *Options) (*Notifier, error)
 ```
 
-New connects to the platform's notification service.
+New connects to the platform's notification service. A nil o means all defaults. ctx bounds the connection and setup calls (not later Send calls); cancel it or give it a deadline to stop a stuck notification server from blocking New.
+
+When ctx has no deadline and o.CallTimeout is zero, each backend attempt (freedesktop, then the portal, or the other way round in a sandbox) gets its own 5 seconds, as in 1.x, so a stuck server delays the fallback by 5 seconds rather than 25. A positive CallTimeout instead bounds each setup request; a negative one and no deadline let a stuck server block New. A deadline on ctx covers the whole of New, fallbacks included, and replaces these bounds.
+
+The session bus is dialled with ctx, so a ctx deadline also bounds the dial; without one the dial stops after 2 seconds (dbus.SessionClient). If ctx is canceled or expires, New returns an error wrapping ctx.Err() (check it with errors.Is(err, context.Canceled)), not ErrUnavailable. The macOS backend does no waiting I/O and ignores ctx.
 
 <a name="Notifier.Backend"></a>
 ### func (\*Notifier) Backend
@@ -335,11 +333,11 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/notify"
+	"git.radon.win/radon/radlib-go/v2/sys/notify"
 )
 
 func main() {
-	n, err := notify.New(notify.Options{AppName: "Example"})
+	n, err := notify.New(context.Background(), &notify.Options{AppName: "Example"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -385,13 +383,16 @@ type Options struct {
     DesktopEntry string
     // Backend forces a backend; empty picks one (see the package doc).
     Backend Backend
-    // CallTimeout, if positive, bounds Send, Withdraw and Capabilities
-    // when the context they were given has no deadline, so a call with
-    // context.Background() cannot hang on a stuck notification server.
-    // It never shortens or lengthens a deadline the caller set. Zero or
-    // negative means no bound; RecommendedCallTimeout is the recommended
-    // value. (It is not Notification.Timeout, which is how long a
-    // notification stays on screen.)
+    // CallTimeout bounds Send, Withdraw and Capabilities, and each of
+    // New's setup requests, when the context they were given has no
+    // deadline, so a call with context.Background() cannot hang on a
+    // stuck notification server. It never shortens or lengthens a
+    // deadline the caller set. Zero means DefaultCallTimeout (25 s) for
+    // Send, Withdraw and Capabilities, and for New a
+    // 5 s bound on each backend attempt; negative
+    // means no bound. (It is
+    // not Notification.Timeout, which is how long a notification stays
+    // on screen.)
     CallTimeout time.Duration
 }
 ```

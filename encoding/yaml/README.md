@@ -3,7 +3,7 @@
 # yaml
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/yaml"
+import "git.radon.win/radon/radlib-go/v2/encoding/yaml"
 ```
 
 Package yaml reads and writes YAML 1.2.
@@ -18,7 +18,7 @@ Known limits: comments are dropped; Marshal writes block style with no line fold
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -31,7 +31,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/yaml"
+	"git.radon.win/radon/radlib-go/v2/encoding/yaml"
 )
 
 func main() {
@@ -332,7 +332,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/yaml"
+	"git.radon.win/radon/radlib-go/v2/encoding/yaml"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # reltime
 
 ```go
-import "git.radon.win/radon/radlib-go/intl/reltime"
+import "git.radon.win/radon/radlib-go/v2/intl/reltime"
 ```
 
 Package reltime formats relative times for a locale as ECMA\-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields.
@@ -12,7 +12,7 @@ A locale is available when ICU ships it, as V8 decides for Intl.RelativeTimeForm
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -25,7 +25,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/reltime"
+	"git.radon.win/radon/radlib-go/v2/intl/reltime"
 )
 
 func main() {
@@ -140,7 +140,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/reltime"
+	"git.radon.win/radon/radlib-go/v2/intl/reltime"
 )
 
 func main() {

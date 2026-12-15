@@ -3,16 +3,16 @@
 # fetch
 
 ```go
-import "git.radon.win/radon/radlib-go/web/fetch"
+import "git.radon.win/radon/radlib-go/v2/web/fetch"
 ```
 
 Package fetch is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. It sends a request on behalf of a page (a [Client](<#Client>)) and applies the web's security rules on every hop: request modes and credentials modes, redirects with method rewriting and header stripping, response tainting and the filtered views a page may see, CORS with the preflight and its cache, Referrer\-Policy, the Origin and Sec\-Fetch\-\* request headers, cookies through net/cookiejar with SameSite and partition context, and the HTTP cache through net/httpcache.
 
-Looking for an HTTP client? This is not one. Use net/http with [git.radon.win/radon/radlib\\\-go/net/httpcache](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/httpcache/>) and [git.radon.win/radon/radlib\\\-go/net/cookiejar](<https://pkg.go.dev/git.radon.win/radon/radlib-go/net/cookiejar/>); the httpcache package documentation has the recipe ("An HTTP client for an application").
+Looking for an HTTP client? This is not one. Use net/http with [git.radon.win/radon/radlib\\\-go/v2/net/httpcache](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/net/httpcache/>) and [git.radon.win/radon/radlib\\\-go/v2/net/cookiejar](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/net/cookiejar/>); the httpcache package documentation has the recipe ("An HTTP client for an application").
 
 EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and their small helpers (NewUrgency, Tainting.Escalate, Referrer.Header), the header rules (ParseAllowList, ParseMaxAge, IsBadPort) and Client exist; the loader that runs a fetch is designed (DESIGN.md) but not written, so this package cannot load anything yet. Do not use it in applications.
 
-Origins, sites and how they compare come from [git.radon.win/radon/radlib\\\-go/web/origin](<https://pkg.go.dev/git.radon.win/radon/radlib-go/web/origin/>), whose package documentation is the canonical explanation of those terms; this package only uses them.
+Origins, sites and how they compare come from [git.radon.win/radon/radlib\\\-go/v2/web/origin](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/web/origin/>), whose package documentation is the canonical explanation of those terms; this package only uses them.
 
 ### When to use it
 
@@ -79,7 +79,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/web/fetch"
+	"git.radon.win/radon/radlib-go/v2/web/fetch"
 )
 
 func main() {
@@ -242,7 +242,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/fetch"
+	"git.radon.win/radon/radlib-go/v2/web/fetch"
 )
 
 func main() {

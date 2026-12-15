@@ -3,7 +3,7 @@
 # dwg
 
 ```go
-import "git.radon.win/radon/radlib-go/cad/dwg"
+import "git.radon.win/radon/radlib-go/v2/cad/dwg"
 ```
 
 Package dwg writes AutoCAD DWG files from the model in cad/drawing, and reads them back.
@@ -53,8 +53,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/cad/dwg"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/dwg"
 )
 
 func main() {
@@ -188,8 +188,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/cad/dwg"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/dwg"
 )
 
 func main() {
@@ -273,8 +273,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/cad/drawing"
-	"git.radon.win/radon/radlib-go/cad/dwg"
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/dwg"
 )
 
 func main() {
@@ -386,7 +386,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/cad/dwg"
+	"git.radon.win/radon/radlib-go/v2/cad/dwg"
 )
 
 func main() {

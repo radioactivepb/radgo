@@ -3,7 +3,7 @@
 # oidc
 
 ```go
-import "git.radon.win/radon/radlib-go/auth/oidc"
+import "git.radon.win/radon/radlib-go/v2/auth/oidc"
 ```
 
 Package oidc is an OpenID Connect relying party: discovery (OpenID Connect Discovery 1.0), a JWKS cache that follows key rotation, ID token validation (OpenID Connect Core 1.0 section 3.1.3.7, with nonce, at\_hash, c\_hash, azp and max\_age checks), the UserInfo endpoint, and RP\-initiated logout URLs.
@@ -35,8 +35,8 @@ import (
 	"log"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/auth/oauth2"
-	"git.radon.win/radon/radlib-go/auth/oidc"
+	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
+	"git.radon.win/radon/radlib-go/v2/auth/oidc"
 )
 
 func main() {

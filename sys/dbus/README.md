@@ -3,7 +3,7 @@
 # dbus
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/dbus"
+import "git.radon.win/radon/radlib-go/v2/sys/dbus"
 ```
 
 Package dbus is a small D\-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D\-Bus type maps to). It is meant for the jobs desktop programs need (notifications, portals, tray icons, BlueZ, UPower, accessibility) without a large library.
@@ -25,7 +25,7 @@ Conn.PeerUID, which checks that a bus belongs to the current user, works on Linu
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -348,7 +348,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 func main() {
@@ -446,7 +446,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 func main() {
@@ -562,7 +562,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
 
 func main() {

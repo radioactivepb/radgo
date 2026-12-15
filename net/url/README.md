@@ -3,7 +3,7 @@
 # url
 
 ```go
-import "git.radon.win/radon/radlib-go/net/url"
+import "git.radon.win/radon/radlib-go/v2/net/url"
 ```
 
 Package url implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x\-www\-form\-urlencoded parsing (see Params).
@@ -21,7 +21,7 @@ d, err := u.Resolve("../c")
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -34,7 +34,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 func main() {
@@ -511,7 +511,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/v2/net/url"
 )
 
 func main() {

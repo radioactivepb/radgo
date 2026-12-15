@@ -3,7 +3,7 @@
 # anim
 
 ```go
-import "git.radon.win/radon/radlib-go/image/anim"
+import "git.radon.win/radon/radlib-go/v2/image/anim"
 ```
 
 Package anim holds the animation model shared by the animated image decoders (image/gifanim, image/apng, image/webp) and a compositor that turns a sequence of frames into full canvases.
@@ -22,7 +22,7 @@ for canvas, d, ok := c.Next(); ok; canvas, d, ok = c.Next() {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -38,7 +38,7 @@ import (
 	"image/color"
 	"time"
 
-	"git.radon.win/radon/radlib-go/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
 )
 
 func main() {
@@ -203,7 +203,7 @@ import (
 	"image"
 	"time"
 
-	"git.radon.win/radon/radlib-go/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/anim"
 )
 
 func main() {

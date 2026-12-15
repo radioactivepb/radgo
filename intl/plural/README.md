@@ -3,7 +3,7 @@
 # plural
 
 ```go
-import "git.radon.win/radon/radlib-go/intl/plural"
+import "git.radon.win/radon/radlib-go/v2/intl/plural"
 ```
 
 Package plural selects CLDR plural categories (UTS \#35 Part 3 "Language Plural Rules"), cardinal and ordinal, from a number's decimal form, and resolves plural ranges. Data is CLDR 48.2.
@@ -22,7 +22,7 @@ for _, n := range []string{"1", "2", "5"} {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -35,7 +35,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
 )
 
 func main() {
@@ -264,7 +264,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
 )
 
 func main() {

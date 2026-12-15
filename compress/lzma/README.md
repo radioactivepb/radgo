@@ -3,7 +3,7 @@
 # lzma
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/lzma"
+import "git.radon.win/radon/radlib-go/v2/compress/lzma"
 ```
 
 Package lzma implements LZMA and LZMA2, the compression methods of the xz and 7z formats: raw streams, the legacy .lzma ("LZMA\_Alone") file format, and LZMA2 chunk streams. compress/xz wraps LZMA2 in the .xz container.
@@ -22,7 +22,7 @@ io.Copy(dst, r)
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -38,7 +38,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 func main() {
@@ -174,7 +174,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # ppmd
 
 ```go
-import "git.radon.win/radon/radlib-go/compress/ppmd"
+import "git.radon.win/radon/radlib-go/v2/compress/ppmd"
 ```
 
 Package ppmd implements PPMd variant H (PPMdH) with the range coder used by 7\-Zip (method 030401), and PPMd variant I revision 1 (PPMdI) with the carry\-less range coder used by ZIP method 98 (NewReaderI, NewWriterI), as encoders and decoders.
@@ -20,7 +20,7 @@ Writer options are passed by pointer; nil means level 5. The decoder's parameter
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -34,7 +34,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/ppmd"
+	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
 )
 
 func main() {
@@ -183,7 +183,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/compress/ppmd"
+	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
 )
 
 func main() {

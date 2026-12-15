@@ -3,7 +3,7 @@
 # ocsp
 
 ```go
-import "git.radon.win/radon/radlib-go/crypto/ocsp"
+import "git.radon.win/radon/radlib-go/v2/crypto/ocsp"
 ```
 
 Package ocsp parses and verifies OCSP responses (RFC 6960), such as the ones a TLS server staples to its handshake.
@@ -29,7 +29,7 @@ if resp.Status == ocsp.Good {
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -45,7 +45,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/crypto/ocsp"
+	"git.radon.win/radon/radlib-go/v2/crypto/ocsp"
 )
 
 func cert(file string) *x509.Certificate {
@@ -116,7 +116,7 @@ type Response struct {
 func ParseResponseForCert(der []byte, cert, issuer *x509.Certificate) (*Response, error)
 ```
 
-ParseResponseForCert parses a DER OCSP response, picks the entry for cert and checks the signature: by issuer itself, or by a responder certificate in the response that issuer signed for OCSP signing. It does not compare ThisUpdate and NextUpdate with the current time, so that saved responses can still be read: before trusting the status, the caller must check that the response is current, as the package quick start shows, or an old response replayed by an attacker is accepted.
+ParseResponseForCert parses a DER OCSP response, picks the entry for cert and checks the signature: by issuer itself, or by a responder certificate in the response that issuer signed for OCSP signing. It does not compare ThisUpdate and NextUpdate with the current time, so that saved responses can still be read: before trusting the status, the caller must check that the response is current, as the package example shows, or an old response replayed by an attacker is accepted.
 
 <details><summary>Example</summary>
 <p>

@@ -3,7 +3,7 @@
 # httpcache
 
 ```go
-import "git.radon.win/radon/radlib-go/net/httpcache"
+import "git.radon.win/radon/radlib-go/v2/net/httpcache"
 ```
 
 Package httpcache is a private HTTP cache (RFC 9111) as an http.RoundTripper. It stores responses to GET requests, serves them while fresh, revalidates stale ones with conditional requests, honours Vary, stale\-while\-revalidate and stale\-if\-error (RFC 5861), invalidates on unsafe methods, and supports the Fetch Standard's cache modes per request.
@@ -54,7 +54,7 @@ Upstream members are not re\-serialized or validated: a malformed upstream value
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -70,7 +70,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"git.radon.win/radon/radlib-go/net/httpcache"
+	"git.radon.win/radon/radlib-go/v2/net/httpcache"
 )
 
 func main() {
@@ -123,8 +123,8 @@ import (
 	"net/url"
 	"os"
 
-	"git.radon.win/radon/radlib-go/net/cookiejar"
-	"git.radon.win/radon/radlib-go/net/httpcache"
+	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
+	"git.radon.win/radon/radlib-go/v2/net/httpcache"
 )
 
 func main() {
@@ -279,7 +279,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"git.radon.win/radon/radlib-go/net/httpcache"
+	"git.radon.win/radon/radlib-go/v2/net/httpcache"
 )
 
 func main() {

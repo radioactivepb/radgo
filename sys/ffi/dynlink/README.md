@@ -3,18 +3,18 @@
 # dynlink
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+import "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 ```
 
 Package dynlink gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. Link it with a blank import from GPU code only:
 
 ```
-import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 ```
 
-EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications. It stays outside the v1 compatibility promise because the fake\-cgo shim relies on Go runtime internals that Go does not support. The conditions it is built and tested under are listed in "Requirements and testing" below.
+EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications. It stays outside the v2 compatibility promise because the fake\-cgo shim relies on Go runtime internals that Go does not support. The conditions it is built and tested under are listed in "Requirements and testing" below.
 
-Status: experimental, linux/amd64 and linux/386. Accepted by the lead PM on 2026\-12\-08 on four conditions (radlib PLAN.md, Browser readiness 7): it lives only inside sys/ffi; a cgo variant exists; Go versions are pinned; only GPU binaries are affected.
+Status: experimental, linux/amd64, linux/arm64 and linux/386. Accepted by the lead PM on 2026\-12\-08 on four conditions (radlib PLAN.md, Browser readiness 7): it lives only inside sys/ffi; a cgo variant exists; Go versions are pinned; only GPU binaries are affected.
 
 With CGO\_ENABLED=0 (the default for radlib and radui) it works like runtime/cgo, written in Go assembly ("fake cgo"):
 
@@ -26,7 +26,7 @@ With CGO\_ENABLED=1 the package uses real cgo instead (the escape hatch if a Go 
 
 What linking it means:
 
-- The binary is dynamically linked against glibc (glibc 2.34 or later, where dlopen is in libc.so.6). musl is not supported in v1. On 386 the libc functions with more than one symbol version are bound to their current versions (libc\_linux\_386.go).
+- The binary is dynamically linked against glibc (glibc 2.34 or later, where dlopen is in libc.so.6; on arm64 the interpreter is /lib/ld\-linux\-aarch64.so.1). musl is not supported in v1. On 386 the libc functions with more than one symbol version are bound to their current versions (libc\_linux\_386.go).
 - No \-race for GPU binaries in v1: the race detector needs cgo on Linux. sys/ffi itself can be race\-tested with CGO\_ENABLED=1.
 - Go versions are pinned: the shim depends on runtime internals that Go keeps reachable for github.com/ebitengine/purego but does not support. A Go release without a verified entry in versions.go fails the version test, and Go 1.28 or later fails to compile, unless built with \-tags ffi\_unverified\_go (used by rc\-check.sh).
 - On 386 the binary needs the i386 loader /lib/ld\-linux.so.2 (Debian/ Ubuntu: libc6:i386), and \-buildmode=pie does not link with CGO\_ENABLED=0 (Go needs external linking for a 386 PIE); the default exe mode works. The package's own 386 tests build only with \-tags dynlink386; internal/run386 runs them, or skips with a reason when the loader is missing.
@@ -39,7 +39,8 @@ Packages that do not link dynlink stay static and cgo\-free; deps\_test.go check
 
 These are facts about what is built and tested, not a promise that applications may rely on it (see the status line above).
 
-- Platform: linux/amd64 and linux/386, with glibc 2.34 or later (the first release with dlopen in libc.so.6). Tested on glibc 2.39 (Ubuntu 24.04). CI's ffi\-live job also runs the EGL/GLES and Vulkan tests on Debian bookworm (glibc 2.36, Mesa 22.3). Not musl, and no other architecture yet (linux/arm64 is radlib\-go\#120). On every other system sys/ffi and this package are empty, so code that calls ffi.Open needs its own build tags.
+- Platform: linux/amd64, linux/arm64 and linux/386, with glibc 2.34 or later (the first release with dlopen in libc.so.6). Tested on glibc 2.39 (Ubuntu 24.04). CI's ffi\-live job also runs the EGL/GLES and Vulkan tests on Debian bookworm (glibc 2.36, Mesa 22.3). Not musl, and no other architecture. On every other system sys/ffi and this package are empty, so code that calls ffi.Open needs its own build tags.
+- linux/arm64 (radlib\-go\#120) has run only under qemu\-aarch64 user\-mode emulation (QEMU 8.2, Ubuntu's libc6\-arm64\-cross glibc 2.39 as the sysroot), never on an arm64 machine or with a GPU driver: libc and libm calls, the register recorder, threads, GC, signals and stack moves, with fake cgo and real cgo. rc\-check.sh runs these when qemu\-aarch64\-static and the sysroot are installed.
 - Go releases: those in Verified, by major.minor (any patch release), each checked with rc\-check.sh: the sys/ffi tests with fake cgo and real cgo, including the live libc, libm, Vulkan (lavapipe) and EGL/GLES 2 (llvmpipe, surfaceless) tests on linux/amd64, and libc and libm on linux/386. go.mod's minimum is go1.24, the first verified release.
 - A new Go release is checked with rc\-check.sh when its first release candidate lands, then added to Verified and the compile guard moved to the release after it.
 - On an unverified release the failure is loud and early. With CGO\_ENABLED=0, Go 1.28 or later does not compile: the build stops at guard\_go1.28.go with "undefined: fake\_cgo\_not\_verified\_for\_this\_Go\_release\_see\_rc\_check\_sh", unless built with \-tags ffi\_unverified\_go (for rc\-check.sh only). With either setting, TestGoVersion fails for a release not in Verified.
@@ -62,8 +63,8 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 )
 
 func main() {
@@ -103,8 +104,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 )
 
 func main() {
@@ -129,7 +130,7 @@ true
 
 ## Variables
 
-<a name="Verified"></a>Verified lists the Go releases (major.minor) whose runtime the shim has been checked against with rc\-check.sh, all tests passing (go1.24.7, go1.25.0, go1.26.0 and go1.27.0 on 2026\-12\-09, lavapipe 25.2.8; again with go1.24.7, go1.25.0, go1.26.12 and go1.27.0 on 2026\-12\-12, adding the EGL/GLES 2 test on Mesa 25.2.8 llvmpipe, Ubuntu 24.04, glibc 2.39; on linux/386, GOARCH=386 go test ./sys/ffi/... with go1.24.7, go1.25.0, go1.26.12 and go1.27.5 on 2026\-12\-13: libc and libm only, as there is no 32\-bit Vulkan driver).
+<a name="Verified"></a>Verified lists the Go releases (major.minor) whose runtime the shim has been checked against with rc\-check.sh, all tests passing (go1.24.7, go1.25.0, go1.26.0 and go1.27.0 on 2026\-12\-09, lavapipe 25.2.8; again with go1.24.7, go1.25.0, go1.26.12 and go1.27.0 on 2026\-12\-12, adding the EGL/GLES 2 test on Mesa 25.2.8 llvmpipe, Ubuntu 24.04, glibc 2.39; on linux/386, GOARCH=386 go test ./sys/ffi/... with go1.24.7, go1.25.0, go1.26.12 and go1.27.5 on 2026\-12\-13: libc and libm only, as there is no 32\-bit Vulkan driver; on linux/arm64 under qemu\-aarch64, GOARCH=arm64 go test ./sys/ffi/... with go1.24.7, go1.25.0, go1.26.12 and go1.27.5 on 2026\-12\-14: libc, libm and the register recorder).
 
 ```go
 var Verified = []string{"go1.24", "go1.25", "go1.26", "go1.27"}

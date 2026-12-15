@@ -3,12 +3,12 @@
 # buffer
 
 ```go
-import "git.radon.win/radon/radlib-go/text/buffer"
+import "git.radon.win/radon/radlib-go/v2/text/buffer"
 ```
 
 Package buffer is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving.
 
-The text is a piece table kept in a balanced tree. Inserted text goes into an append\-only area and the tree records which runs of the original and inserted text make up the document, so an edit costs O(log n) whatever the file size, and loading a file copies nothing. The tree is persistent: an edit builds a few new nodes and shares the rest, so the old version stays intact. That makes Buffer.Snapshot O(1) and lets every undo step keep a whole earlier version for almost no memory.
+The text is a piece table kept in a balanced tree. Inserted text goes into an append\-only area and the tree records which runs of the original and inserted text make up the document, so an edit costs O(log n) whatever the file size, and loading a file copies nothing. The tree is persistent: an edit builds a few new nodes and shares the rest, so the old version stays intact. That makes Buffer.Snapshot O(1) and lets every undo step keep a whole earlier version for almost no memory. Text is held only while some version uses it: once SetText replaced it and the undo steps that held it are gone (ClearHistory, UndoLimit), its memory is freed.
 
 ### Edits and undo
 
@@ -30,7 +30,7 @@ A Buffer is for one goroutine. A Snapshot is immutable and can be read from any 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -43,7 +43,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -241,7 +241,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -318,7 +318,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -524,7 +524,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -736,7 +736,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -949,7 +949,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -1012,7 +1012,7 @@ ChunksBackward is Chunks from the end of the range to its start. Each slice is s
 func (s Snapshot) Column(off, tabWidth int) int
 ```
 
-Column returns the display column of off within its line, in monospace cells: grapheme clusters count by their width (East Asian wide characters and emoji take two cells) and a tab advances to the next multiple of tabWidth (8 if tabWidth \<= 0).
+Column returns the display column of off within its line, in monospace cells: grapheme clusters count by their width (East Asian wide characters and emoji take two cells) and a tab advances to the next multiple of tabWidth (8 if tabWidth \<= 0). It reads the line from its start to off, quickly where that is ASCII.
 
 <a name="Snapshot.Index"></a>
 ### func (Snapshot) Index
@@ -1125,7 +1125,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -1173,7 +1173,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {
@@ -1212,7 +1212,7 @@ Offset returns the offset of p, a line and byte column. A line past the end mean
 func (s Snapshot) OffsetAtColumn(line, col, tabWidth int) int
 ```
 
-OffsetAtColumn returns the offset in line closest to display column col (as Column counts it), never splitting a grapheme cluster: a column in the middle of a wide character or tab rounds to the nearer edge, ties going left.
+OffsetAtColumn returns the offset in line closest to display column col (as Column counts it), never splitting a grapheme cluster: a column in the middle of a wide character or tab rounds to the nearer edge, ties going left. It reads the line only up to that column.
 
 <a name="Snapshot.OffsetUnits"></a>
 ### func (Snapshot) OffsetUnits
@@ -1252,7 +1252,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
 )
 
 func main() {

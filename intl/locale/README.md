@@ -3,14 +3,14 @@
 # locale
 
 ```go
-import "git.radon.win/radon/radlib-go/intl/locale"
+import "git.radon.win/radon/radlib-go/v2/intl/locale"
 ```
 
 Package locale parses, canonicalizes and resolves Unicode locale identifiers (UTS \#35, as used by ECMA\-402 Intl): BCP 47 syntax with Unicode extensions, CLDR alias replacement, likely subtags (Maximize and Minimize), parent locales for data fallback, and lookup matching. Data is CLDR 48.2.
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -213,8 +213,7 @@ Minimize removes subtags that Maximize would add back (UTS \#35 "Remove Likely S
 func (t *Tag) SetKeyword(key, value string)
 ```
 
-SetKeyword sets or removes (value "\-") a \-u\- keyword, keeping order.
-It builds a new Keywords slice, so copies of t are not changed.
+SetKeyword sets or removes (value "\-") a \-u\- keyword, keeping order. It builds a new Keywords slice, so copies of t are not changed.
 
 <a name="Tag.String"></a>
 ### func (Tag) String

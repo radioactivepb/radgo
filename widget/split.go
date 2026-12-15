@@ -217,7 +217,7 @@ func (h *splitHandle) Event(e Event) bool {
 				h.Invalidate()
 				return true
 			}
-		case PointerUp:
+		case PointerUp, PointerCancel:
 			if s.dragging {
 				s.dragging = false
 				h.Invalidate()

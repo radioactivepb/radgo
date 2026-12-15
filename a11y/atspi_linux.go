@@ -644,15 +644,35 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 	}
 }
 
+// maxEventText is the most text, in bytes, a TextChanged signal
+// carries. The signal still gives the whole change's offset and length
+// in characters; only the text it quotes is cut, at a character
+// boundary. Opening a big file in an editor inserts all of it, and a
+// D-Bus message over 128 MB is not delivered at all; screen readers
+// speak the start of a big insertion, if any of it.
+const maxEventText = 1 << 20
+
+// eventText returns s cut to maxEventText bytes at a character boundary.
+func eventText(s string) string {
+	if len(s) <= maxEventText {
+		return s
+	}
+	n := maxEventText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // textEvents reports the changed middle of the text, in characters.
 func (a *Adapter) textEvents(path string, o, n *Text) {
 	if o.Value != n.Value {
 		at, del, ins := textChange(o.Value, n.Value)
 		if del != "" {
-			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: del})
+			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
 		}
 		if ins != "" {
-			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: ins})
+			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: eventText(ins)})
 		}
 	}
 	if o.Caret != n.Caret || o.Value != n.Value {
@@ -672,7 +692,13 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	// texts. Any byte that is not a continuation byte does, whatever
 	// comes before it (also in invalid UTF-8), so the shared prefix and
 	// suffix hold the same characters in both texts.
+	// Compare blocks first (string comparison is vectorised), then
+	// bytes: a keystroke in a 10 MB text compares 10 MB.
+	const block = 4096
 	p := 0
+	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
+		p += block
+	}
 	for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
 		p++
 	}
@@ -680,6 +706,9 @@ func textChange(ov, nv string) (at int, del, ins string) {
 		p--
 	}
 	s := 0
+	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
+		s += block
+	}
 	for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
 		s++
 	}
@@ -1545,7 +1574,7 @@ func lineOf(lines []TextLine, b int) int {
 func charBox(tx *Text, b int) gfx.Rect {
 	ln := &tx.Lines[lineOf(tx.Lines, b)]
 	l, r := ln.caretX(b), ln.caretX(b)
-	for i := max(b, ln.Start) + 1; b < ln.End && i <= ln.End; i++ {
+	for i := max(b+1, ln.xStart()); b < ln.End && i <= min(ln.End, ln.xEnd()); i++ {
 		if x := ln.at(i); !math.IsNaN(x) {
 			r = x
 			break
@@ -1554,18 +1583,27 @@ func charBox(tx *Text, b int) gfx.Rect {
 	return gfx.Rect{X: min(l, r), Y: ln.Bounds.Y, W: math.Abs(r - l), H: ln.Bounds.H}
 }
 
+// xStart is the byte offset X[0] is for.
+func (ln *TextLine) xStart() int { return max(ln.Start, ln.XStart) }
+
+// xEnd is the last byte offset X covers (xStart-1 when X is empty).
+func (ln *TextLine) xEnd() int { return ln.xStart() + len(ln.X) - 1 }
+
 // at is the caret x before byte offset b of the line, NaN if unknown.
 func (ln *TextLine) at(b int) float64 {
-	if i := b - ln.Start; i >= 0 && i < len(ln.X) {
+	if i := b - ln.xStart(); i >= 0 && i < len(ln.X) {
 		return ln.X[i]
 	}
 	return math.NaN()
 }
 
 // caretX is the caret x at b, or at the start of the cluster holding b.
+// An offset before the part X covers is at Bounds.X, one after it at
+// X's last known position; the walk back stays within X, so a clipped
+// long line costs no more than its part in view.
 func (ln *TextLine) caretX(b int) float64 {
 	b = max(ln.Start, min(b, ln.End))
-	for i := b; i >= ln.Start; i-- {
+	for i := min(b, ln.xEnd()); i >= ln.xStart(); i-- {
 		if x := ln.at(i); !math.IsNaN(x) {
 			return x
 		}
@@ -1580,7 +1618,7 @@ func offsetAt(tx *Text, x, y float64) int {
 		if y < ln.Bounds.Y || y >= ln.Bounds.Y+ln.Bounds.H {
 			continue
 		}
-		for b := ln.Start; b < ln.End; b++ {
+		for b := ln.xStart(); b < min(ln.End, ln.xEnd()+1); b++ {
 			if math.IsNaN(ln.at(b)) {
 				continue
 			}

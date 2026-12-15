@@ -17,17 +17,24 @@ import (
 // InlineImage whose Src is its destination (the span has no Link of
 // its own unless the image is inside a link, whose destination it then
 // carries, and is not Muted), and footnotes become a numbered list at the
-// end. Nothing is fetched: DocView's LoadImage or LoadImageAsync turns
+// end. Quotes, lists and items nest at most 100 levels deep (a deeper
+// one is shown as a paragraph of its plain text), so a hostile document
+// cannot build an arbitrarily deep widget tree. Nothing is fetched: DocView's LoadImage or LoadImageAsync turns
 // a destination into a picture, and without them the alternative text
 // is shown as a link to the destination.
 func MarkdownBlocks(doc *markdown.Node) []Block {
 	if doc == nil {
 		return nil
 	}
-	return mdBlocks(doc)
+	return mdBlocks(doc, 0)
 }
 
-func mdBlocks(parent *markdown.Node) []Block {
+// markdownMaxDepth is how many quotes, lists and items deep MarkdownBlocks
+// nests; the widget tree is as deep as the blocks and layout cost grows
+// quickly with depth.
+const markdownMaxDepth = 100
+
+func mdBlocks(parent *markdown.Node, depth int) []Block {
 	var out []Block
 	var notes []Block // consecutive footnote definitions
 	flush := func() {
@@ -41,12 +48,12 @@ func mdBlocks(parent *markdown.Node) []Block {
 	}
 	for n := parent.FirstChild; n != nil; n = n.Next {
 		if n.Kind == markdown.FootnoteDefinition {
-			notes = append(notes, Block{Kind: BlockItem, Start: n.Index, Children: mdBlocks(n),
+			notes = append(notes, Block{Kind: BlockItem, Start: n.Index, Children: mdBlocks(n, depth+1),
 				Source: n.Start, SourceEnd: n.End, Data: n})
 			continue
 		}
 		flush()
-		if b, ok := mdBlock(n); ok {
+		if b, ok := mdBlock(n, depth); ok {
 			out = append(out, b)
 		}
 	}
@@ -54,8 +61,16 @@ func mdBlocks(parent *markdown.Node) []Block {
 	return out
 }
 
-func mdBlock(n *markdown.Node) (Block, bool) {
+func mdBlock(n *markdown.Node, depth int) (Block, bool) {
 	b := Block{Source: n.Start, SourceEnd: n.End, Data: n}
+	if depth >= markdownMaxDepth {
+		switch n.Kind {
+		case markdown.BlockQuote, markdown.List, markdown.Item:
+			// Too deep to nest further: show the rest as plain text.
+			b.Kind, b.Spans = BlockParagraph, []Span{{Text: n.Text()}}
+			return b, true
+		}
+	}
 	switch n.Kind {
 	case markdown.Paragraph:
 		if img := n.FirstChild; img != nil && img == n.LastChild && img.Kind == markdown.Image {
@@ -67,15 +82,15 @@ func mdBlock(n *markdown.Node) (Block, bool) {
 	case markdown.Heading:
 		b.Kind, b.Level, b.Spans = BlockHeading, n.Level, mdSpans(n)
 	case markdown.BlockQuote:
-		b.Kind, b.Children = BlockQuote, mdBlocks(n)
+		b.Kind, b.Children = BlockQuote, mdBlocks(n, depth+1)
 	case markdown.List:
 		b.Kind = BlockList
 		if l := n.List; l != nil {
 			b.Ordered, b.Start, b.Tight = l.Ordered, l.Start, l.Tight
 		}
-		b.Children = mdBlocks(n)
+		b.Children = mdBlocks(n, depth+1)
 	case markdown.Item:
-		b.Kind, b.Task, b.Checked, b.Children = BlockItem, n.Task, n.Checked, mdBlocks(n)
+		b.Kind, b.Task, b.Checked, b.Children = BlockItem, n.Task, n.Checked, mdBlocks(n, depth+1)
 	case markdown.CodeBlock:
 		b.Kind, b.Code = BlockCode, n.Literal
 		if f := strings.Fields(n.Info); len(f) > 0 {

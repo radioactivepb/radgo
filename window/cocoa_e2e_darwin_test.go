@@ -512,6 +512,51 @@ func TestCocoaIMEE2E(t *testing.T) {
 	})
 }
 
+// TestCocoaCloseComposingE2E closes a window in the middle of a
+// composition: the marked-text replies, shared by every view, must not
+// keep reporting it to the other windows (#165).
+func TestCocoaCloseComposingE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		other, err := a.NewWindow(Options{Title: "other", Width: 200, Height: 100})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w, err := a.NewWindow(Options{Title: "composing", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(a, 300*time.Millisecond)
+		cw, ocw := w.be.(*cocoaWindow), other.be.(*cocoaWindow)
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("にほ"), uint64(2), uint64(0), uint64(nsNotFound), uint64(0))
+		pump(a, 100*time.Millisecond)
+		if !ocw.view.SendBool("hasMarkedText") {
+			t.Log("the replies are not shared here; nothing to check")
+			return
+		}
+		w.Close()
+		pump(a, 100*time.Millisecond)
+		if ocw.view.SendBool("hasMarkedText") {
+			t.Error("another window reports marked text after the composing window closed")
+		}
+		f := new(ffi.Frame)
+		f.Int(uintptr(ocw.view)).Int(uintptr(darwin.Sel("markedRange")))
+		f.Call(darwin.Func("objc_msgSend"))
+		if f.R0 != nsNotFound {
+			t.Errorf("markedRange = %d, %d after the composing window closed", f.R0, f.R1)
+		}
+	})
+}
+
 // TestCocoaPasswordE2E checks that a Password spec keeps the input
 // method out (issue #61): marked text is ignored, keys are typed with the
 // layout, the context allows only Roman sources, and secure event input
@@ -598,8 +643,11 @@ func TestCocoaPasswordE2E(t *testing.T) {
 		// had before it (#61, desktop-testing check 82). Needs a
 		// non-Roman input method (Japanese, Pinyin) in Input Sources;
 		// without one there is nothing to restore and this is skipped.
+		// The selection is read system-wide (Text Input Sources, as the
+		// menu bar shows it), not from the context's own record, which
+		// could say Japanese while the menu bar stayed on ABC.
 		ictx := cw.view.Send("inputContext")
-		orig := ictx.Send("selectedKeyboardInputSource").GoString()
+		orig := tisCurrentID()
 		im := ""
 		if srcs := ictx.Send("keyboardInputSources"); srcs != 0 {
 			for i := uint64(0); i < srcs.SendUint("count"); i++ {
@@ -612,20 +660,20 @@ func TestCocoaPasswordE2E(t *testing.T) {
 		if im == "" {
 			t.Log("no input method in Input Sources; source restore not checked")
 		} else {
-			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(im))
+			tisSelect(im)
 			pump(a, 100*time.Millisecond)
 			w.EnableTextInput(pw)
 			pump(a, 100*time.Millisecond)
-			inPw := ictx.Send("selectedKeyboardInputSource").GoString()
+			inPw := tisCurrentID()
 			if inPw == im {
 				t.Errorf("password field kept input method %s selected", im)
 			}
 			w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
 			pump(a, 100*time.Millisecond)
-			if got := ictx.Send("selectedKeyboardInputSource").GoString(); got != im {
+			if got := tisCurrentID(); got != im {
 				t.Errorf("after the password field: input source %s, want %s back (in the field: %s)", got, im, inPw)
 			}
-			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(orig))
+			tisSelect(orig)
 		}
 		w.EnableTextInput(pw)
 		w.DisableTextInput()

@@ -242,10 +242,11 @@ func (ed *editor) changed() {
 	}
 }
 
-// replace replaces text[a:b] with s, recording undo.
-func (ed *editor) replace(a, b int, s string, kind int) {
+// replace replaces text[a:b] with s, recording undo. It reports whether
+// the text was edited: not when the editor is read-only or nothing changes.
+func (ed *editor) replace(a, b int, s string, kind int) bool {
 	if ed.readOnly {
-		return
+		return false
 	}
 	if ed.maxLen > 0 {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
@@ -263,7 +264,7 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 		}
 	}
 	if a == b && s == "" {
-		return
+		return false
 	}
 	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
 	ed.text = ed.text[:a] + s + ed.text[b:]
@@ -281,14 +282,14 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
-			return
+			return true
 		case kind == kindDelete && e.ins == "" && p.ins == "" && b == p.pos:
 			p.pos, p.del = a, e.del+p.del
 			p.after = e.after
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
-			return
+			return true
 		}
 	}
 	ed.undo = append(ed.undo, e)
@@ -298,10 +299,12 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 	ed.redo = ed.redo[:0]
 	ed.lastKind, ed.coalesce = kind, now
 	ed.changed()
+	return true
 }
 
 // replaceKeep replaces text[a:b] with s as one undo step, leaving the
-// caret and anchor where they were (shifted when after the edit).
+// caret and anchor where they were (shifted when after the edit). It
+// edits a read-only editor too.
 func (ed *editor) replaceKeep(a, b int, s string) {
 	a, b = ed.snap(min(a, b)), ed.snap(max(a, b))
 	c, an := ed.caret, ed.anchor
@@ -314,7 +317,14 @@ func (ed *editor) replaceKeep(a, b int, s string) {
 		}
 		return i
 	}
-	ed.replace(a, b, s, kindNone)
+	// A program's edit, as SetText is: it applies to a read-only editor too.
+	ro := ed.readOnly
+	ed.readOnly = false
+	ok := ed.replace(a, b, s, kindNone)
+	ed.readOnly = ro
+	if !ok {
+		return // nothing changed: caret, anchor and undo stay as they were
+	}
 	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
@@ -351,9 +361,20 @@ func (ed *editor) doUndo(redo bool) {
 }
 
 // setText replaces everything and clears the history.
+// oneLine replaces every line break in s (CR LF, CR, LF, NEL, U+2028 and
+// U+2029) with one space, for a single-line field, whose layout would
+// otherwise break the line there.
+func oneLine(s string) string {
+	if !strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	return strings.NewReplacer("\r", " ", "\n", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(s)
+}
+
 func (ed *editor) setText(s string) {
 	if !ed.multiline {
-		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " ")
+		s = oneLine(s)
 	}
 	old := len(ed.text)
 	ed.text = s
@@ -381,8 +402,12 @@ func (ed *editor) prevGrapheme(i int) int {
 }
 
 // wordBounds returns the word-like segment around i, or the segment at
-// i when it is not a word.
+// i when it is not a word. A password is one word, so that the
+// selection does not show where its words are.
 func (ed *editor) wordAt(i int) (int, int) {
+	if ed.password {
+		return 0, len(ed.text)
+	}
 	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
 	p := start
 	for p < len(ed.text) {
@@ -400,6 +425,9 @@ func (ed *editor) wordAt(i int) (int, int) {
 
 // nextWord returns the end of the next word after i.
 func (ed *editor) nextWord(i int) int {
+	if ed.password {
+		return len(ed.text)
+	}
 	for i < len(ed.text) {
 		n := segment.FirstWord(ed.text[i:])
 		w := ed.text[i : i+n]
@@ -413,6 +441,9 @@ func (ed *editor) nextWord(i int) int {
 
 // prevWord returns the start of the word before i.
 func (ed *editor) prevWord(i int) int {
+	if ed.password {
+		return 0
+	}
 	// Collect word starts from the line start (or a bounded window).
 	start := strings.LastIndexByte(ed.text[:i], '\n')
 	if start < 0 || i-start <= 1 {
@@ -690,9 +721,10 @@ func (ed *editor) paste(s string) {
 	if s == "" {
 		return
 	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if !ed.multiline {
-		s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\r", " ")
+	if ed.multiline {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+	} else {
+		s = oneLine(s)
 	}
 	ed.insert(s, kindNone)
 }
@@ -874,7 +906,7 @@ func (ed *editor) ime(e window.IMEEvent) {
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
 		a, b := ed.selection()
 		from, to := max(0, a-e.DeleteBefore), min(len(ed.text), b+e.DeleteAfter)
-		for from > 0 && !utf8.RuneStart(ed.text[from]) {
+		for from > 0 && from < len(ed.text) && !utf8.RuneStart(ed.text[from]) {
 			from--
 		}
 		for to < len(ed.text) && !utf8.RuneStart(ed.text[to]) {
@@ -885,7 +917,7 @@ func (ed *editor) ime(e window.IMEEvent) {
 	if e.Commit != "" {
 		s := e.Commit
 		if !ed.multiline {
-			s = strings.ReplaceAll(s, "\n", " ")
+			s = oneLine(s)
 		}
 		ed.insert(s, kindType)
 	}

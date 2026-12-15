@@ -189,6 +189,12 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	mon := b.monitorAt(int(ax), int(ay))
 	screen := gfx.Rect{X: (mon.X - float64(ox)) / s, Y: (mon.Y - float64(oy)) / s, W: mon.W / s, H: mon.H / s}
 	m := float64(o.Margin)
+	// A popup larger than the monitor is cut to it, as macOS does and
+	// Wayland's resize adjustment does; the ResizeEvent reports the
+	// smaller size, and menus scroll (#56, #160). p.o keeps the size
+	// asked for.
+	o.Width = min(o.Width, max(1, int(math.Floor(screen.W))))
+	o.Height = min(o.Height, max(1, int(math.Floor(screen.H))))
 	lx, ly := x11PopupPos(anchor, o.Side, float64(o.Width), float64(o.Height), screen, m)
 	w.width, w.height = o.Width+2*o.Margin, o.Height+2*o.Margin
 	w.setPosition(int(lx), int(ly))

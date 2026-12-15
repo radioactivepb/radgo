@@ -700,6 +700,9 @@ func (p *treeBuilder) createElement(name, ns string, attr []Attribute) *Node {
 	if ns == HTMLNS && name == "template" {
 		n.Content = &Node{Type: DocumentFragmentNode}
 	}
+	if ns == HTMLNS && name == "noscript" && !p.scripting {
+		n.noscriptMarkup = true
+	}
 	return n
 }
 

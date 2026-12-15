@@ -3,7 +3,7 @@
 # pdfcanvas
 
 ```go
-import "git.radon.win/radon/radui-go/gfx/pdfcanvas"
+import "git.radon.win/radon/radui-go/v2/gfx/pdfcanvas"
 ```
 
 Package pdfcanvas draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib\-go's doc/pdf writer. Paths, fills and strokes become PDF vector graphics, text becomes real text in embedded font subsets (searchable and copyable), and images are embedded. What PDF cannot express directly (gradients, shadows, colour emoji glyph bitmaps) is rasterized at the canvas's resolution and placed as an image, so everything a widget paints appears.
@@ -43,9 +43,9 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/gfx/pdfcanvas"
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx/pdfcanvas"
 )
 
 func main() {

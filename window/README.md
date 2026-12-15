@@ -3,7 +3,7 @@
 # window
 
 ```go
-import "git.radon.win/radon/radui-go/window"
+import "git.radon.win/radon/radui-go/v2/window"
 ```
 
 Package window opens native windows and delivers their input events through one API on every supported platform (Wayland on Linux, macOS, and experimentally Windows). Linux sessions without a Wayland compositor fall back to X11 when DISPLAY is set, where input methods are IBus or Fcitx5 over D\-Bus (password fields keep them out; XIM\-only frameworks are not supported), drag and drop is XDND, and popups show their shadow margin only under a compositing manager. Apps never import the platform packages.
@@ -61,8 +61,8 @@ package main
 import (
 	"log"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -285,7 +285,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -430,7 +430,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // loaded is an app-defined event.
@@ -1029,7 +1029,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -1225,7 +1225,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -1540,7 +1540,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {

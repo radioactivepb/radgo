@@ -3,7 +3,7 @@
 # pdfexport
 
 ```go
-import "git.radon.win/radon/radui-go/widget/pdfexport"
+import "git.radon.win/radon/radui-go/v2/widget/pdfexport"
 ```
 
 Package pdfexport prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. The widget is laid out at the page width and painted across as many pages as it needs, as vector graphics with real, searchable text (package gfx/pdfcanvas over radlib\-go's doc/pdf writer).
@@ -56,9 +56,9 @@ import (
 	"bytes"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/pdfexport"
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
 )
 
 func main() {

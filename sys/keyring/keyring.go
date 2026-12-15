@@ -357,6 +357,12 @@ func (k *Keyring) read() {
 			k.mu.Unlock()
 			return
 		}
+		// The keyring never takes file descriptors (no reply it uses has
+		// type h), and any client on the bus can send them, so they are
+		// closed at once rather than left to the garbage collector.
+		for _, f := range m.Files {
+			f.Close()
+		}
 		switch m.Type {
 		case dbus.MethodReturn, dbus.Error:
 			k.mu.Lock()

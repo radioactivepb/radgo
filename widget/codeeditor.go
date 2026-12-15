@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -1141,10 +1142,19 @@ func mapStyles(st []TextStyle, tabs []codeTab) []TextStyle {
 	if len(tabs) == 0 {
 		return st
 	}
-	r := codeRow{tabs: tabs}
+	// cum[k] is the extra width of the first k tabs, so each offset costs
+	// one binary search instead of a pass over the line's tabs.
+	cum := make([]int, len(tabs)+1)
+	for k, t := range tabs {
+		cum[k+1] = cum[k] + t.extra
+	}
+	disp := func(i int) int {
+		k := sort.Search(len(tabs), func(k int) bool { return tabs[k].src >= i })
+		return i + cum[k]
+	}
 	out := make([]TextStyle, len(st))
 	for k, s := range st {
-		s.Start, s.End = r.toDisp(s.Start), r.toDisp(s.End)
+		s.Start, s.End = disp(s.Start), disp(s.End)
 		out[k] = s
 	}
 	return out

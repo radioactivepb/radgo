@@ -579,12 +579,16 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if ed.readOnly {
 		return false, true
 	}
+	str := r.Str
+	if !ed.multiline {
+		str = oneLine(str)
+	}
 	switch r.Kind {
 	case a11y.SetText:
-		ed.replace(0, len(ed.text), r.Str, kindNone)
+		ed.replace(0, len(ed.text), str, kindNone)
 	case a11y.InsertText:
 		p := clampB(r.Start)
-		ed.replace(p, p, r.Str, kindNone)
+		ed.replace(p, p, str, kindNone)
 	case a11y.DeleteText:
 		a, b := clampB(r.Start), clampB(r.End)
 		if a > b {
@@ -639,10 +643,7 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	}
 	changed, ok := f.ed.accessRequest(r)
 	if changed {
-		f.reveal()
-		if f.OnChange != nil {
-			f.OnChange(f.ed.text)
-		}
+		f.reveal() // the edit has already called OnChange
 	}
 	return ok
 }
@@ -665,10 +666,7 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	}
 	changed, ok := a.ed.accessRequest(r)
 	if changed {
-		a.sync(true)
-		if a.OnChange != nil {
-			a.OnChange(a.ed.text)
-		}
+		a.sync(true) // the edit has already called OnChange
 	}
 	return ok
 }

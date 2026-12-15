@@ -11,12 +11,13 @@ import (
 )
 
 // maxSubstituted bounds the size of a value after var() substitution,
-// in component values, so that custom properties that reference each
-// other repeatedly cannot grow values exponentially.
+// in component values (counting those nested in functions and blocks),
+// so that custom properties that reference each other repeatedly cannot
+// grow values exponentially.
 const maxSubstituted = 1 << 16
 
-// maxCopied bounds the component values that var() references copy in
-// all of one element's declarations together. maxSubstituted alone
+// maxCopied bounds the component values (nested ones included) that
+// var() references copy in all of one element's declarations together. maxSubstituted alone
 // limits one value, so a stylesheet of a few thousand declarations that
 // each repeat a long custom property would otherwise make gigabytes.
 const maxCopied = 1 << 15
@@ -335,15 +336,20 @@ func (s *Style) subst(vs []css.Value, lookup func(string) ([]css.Value, bool), n
 					return nil, false
 				}
 			}
-			*n += len(val)
+			// Count every node of val, not just its top level: a
+			// reference nested in a function would otherwise double a
+			// shared tree at each level while adding only 1 here.
+			size := countValues(val, maxSubstituted)
+			*n += size
 			if found {
-				s.copied += len(val)
+				s.copied += size
 			}
 			if *n > maxSubstituted || found && s.copied > maxCopied {
 				return nil, false
 			}
 			out = append(out, val...)
 		case len(v.Children) > 0 && hasSubstitution(v.Children):
+			*n++
 			ch, ok := s.subst(v.Children, lookup, n)
 			if !ok {
 				return nil, false
@@ -351,7 +357,7 @@ func (s *Style) subst(vs []css.Value, lookup func(string) ([]css.Value, bool), n
 			v.Children = ch
 			out = append(out, v)
 		default:
-			*n++
+			*n += countValues([]css.Value{v}, maxSubstituted)
 			if *n > maxSubstituted {
 				return nil, false
 			}
@@ -359,6 +365,27 @@ func (s *Style) subst(vs []css.Value, lookup func(string) ([]css.Value, bool), n
 		}
 	}
 	return out, true
+}
+
+// countValues returns the number of component values in vs, nested ones
+// included, stopping once it passes limit (so it returns at most
+// limit+1 and costs O(limit) even for a huge shared tree).
+func countValues(vs []css.Value, limit int) int {
+	n := 0
+	var walk func([]css.Value)
+	walk = func(vs []css.Value) {
+		for i := range vs {
+			if n > limit {
+				return
+			}
+			n++
+			if len(vs[i].Children) > 0 {
+				walk(vs[i].Children)
+			}
+		}
+	}
+	walk(vs)
+	return n
 }
 
 // splitVar splits var(--name, fallback) or env(name, fallback).

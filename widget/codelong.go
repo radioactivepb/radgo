@@ -761,7 +761,7 @@ func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, styles []T
 	c0 := old[k0].at
 	for reach := 4 * codeChunkMax; ; reach *= 4 {
 		we := min(n, hi+64+reach)
-		w := c.slice(ls+c0, ls+we)
+		w := codeNoBreaks(c.slice(ls+c0, ls+we)) // as row shows it
 		if strings.IndexByte(w[lo-c0:hi-c0], '\t') >= 0 {
 			return nil // a tab came in: display offsets move
 		}

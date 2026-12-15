@@ -512,6 +512,51 @@ func TestCocoaIMEE2E(t *testing.T) {
 	})
 }
 
+// TestCocoaCloseComposingE2E closes a window in the middle of a
+// composition: the marked-text replies, shared by every view, must not
+// keep reporting it to the other windows (#165).
+func TestCocoaCloseComposingE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		other, err := a.NewWindow(Options{Title: "other", Width: 200, Height: 100})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w, err := a.NewWindow(Options{Title: "composing", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(a, 300*time.Millisecond)
+		cw, ocw := w.be.(*cocoaWindow), other.be.(*cocoaWindow)
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("にほ"), uint64(2), uint64(0), uint64(nsNotFound), uint64(0))
+		pump(a, 100*time.Millisecond)
+		if !ocw.view.SendBool("hasMarkedText") {
+			t.Log("the replies are not shared here; nothing to check")
+			return
+		}
+		w.Close()
+		pump(a, 100*time.Millisecond)
+		if ocw.view.SendBool("hasMarkedText") {
+			t.Error("another window reports marked text after the composing window closed")
+		}
+		f := new(ffi.Frame)
+		f.Int(uintptr(ocw.view)).Int(uintptr(darwin.Sel("markedRange")))
+		f.Call(darwin.Func("objc_msgSend"))
+		if f.R0 != nsNotFound {
+			t.Errorf("markedRange = %d, %d after the composing window closed", f.R0, f.R1)
+		}
+	})
+}
+
 // TestCocoaPasswordE2E checks that a Password spec keeps the input
 // method out (issue #61): marked text is ignored, keys are typed with the
 // layout, the context allows only Roman sources, and secure event input

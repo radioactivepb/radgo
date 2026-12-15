@@ -75,6 +75,27 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 	}
 }
 
+// dndClosed forgets ww's part in drag and drop when it closes (#162), as
+// the X11 and macOS backends do: a drag over it is dropped, so that no
+// DropEvent comes for the closed window, and the app's own drag out of
+// it is cancelled with no DragEndEvent. Destroying the source makes the
+// compositor cancel the drag.
+func (b *wlBackend) dndClosed(ww *wlWindow) {
+	d := &b.clip.dnd
+	if d.win == ww {
+		if d.offer != nil && d.offer != b.clip.offer {
+			d.offer.Destroy()
+		}
+		d.offer, d.win, d.accepted = nil, nil, ""
+	}
+	if d.srcWin == ww {
+		if d.src != nil {
+			d.src.Destroy()
+		}
+		d.src, d.srcWin = nil, nil
+	}
+}
+
 // acceptDrop tells the drag source which type the window would take.
 func (ww *wlWindow) acceptDrop(mime string) {
 	d := &ww.b.clip.dnd

@@ -385,7 +385,7 @@ func (a *App) NewWindow(o Options) (*Window, error)
 
 NewWindow opens a window of o's size (Width and Height in logical units, 640 by 480 where not positive) and returns it. Call it on the goroutine that called NewApp.
 
-It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
+It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, with an error after App.Close, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
 
 <a name="App.Poll"></a>
 ### func (\*App) Poll
@@ -1736,7 +1736,7 @@ FramePending reports whether a presented frame is still waiting for the window s
 func (w *Window) Framebuffer() *gfx.Surface
 ```
 
-Framebuffer returns the surface to draw the next frame into, sized in device pixels (FramebufferSize). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present.
+Framebuffer returns the surface to draw the next frame into, sized in device pixels (FramebufferSize). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present. A surface still held when the window closes, or when a resize replaces its memory, is emptied to 0x0 first, so drawing into it does nothing.
 
 <a name="Window.FramebufferAge"></a>
 ### func (\*Window) FramebufferAge

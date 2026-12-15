@@ -182,3 +182,28 @@ func TestPasswordInputSourceRestore(t *testing.T) {
 		t.Errorf("unfocused poll selected %s", f.sel)
 	}
 }
+
+// Only a password field keeps the input method out; leaving it for a
+// plain field or for none lets it back in, and repeated calls for the
+// same field (caret moves) change nothing (#159).
+func TestIMEGate(t *testing.T) {
+	var g imeGate
+	steps := []struct {
+		spec         *TextInputSpec
+		off, changed bool
+	}{
+		{&TextInputSpec{}, false, false},
+		{&TextInputSpec{Password: true}, true, true},
+		{&TextInputSpec{Password: true, Cursor: 3}, true, false},
+		{nil, false, true},
+		{&TextInputSpec{Password: true}, true, true},
+		{&TextInputSpec{}, false, true},
+		{nil, false, false},
+	}
+	for i, s := range steps {
+		off, changed := g.set(s.spec)
+		if off != s.off || changed != s.changed {
+			t.Errorf("step %d: set(%+v) = %v, %v; want %v, %v", i, s.spec, off, changed, s.off, s.changed)
+		}
+	}
+}

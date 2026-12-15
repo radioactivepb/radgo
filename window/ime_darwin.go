@@ -118,20 +118,7 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 	wasPassword := cw.text != nil && cw.text.Password
 	password := spec != nil && spec.Password
 	if (spec == nil || password) && cw.text != nil && cw.marked != "" {
-		if ctx := cw.view.Send("inputContext"); ctx != 0 {
-			// Calls recorded before this one belong to the old spec.
-			cw.b.drainStub()
-			ctx.Send("discardMarkedText")
-			// An input method may answer discardMarkedText with
-			// insertText: (committing instead of dropping, as Korean
-			// ones are known to). Nothing it sends now may be typed into
-			// the password field (or into a field enabled before the
-			// next poll), so only drag and drop is kept.
-			calls, _ := darwin.Recorded()
-			releaseCallObjects(cw.b.splitDnD(darwin.Dispatch(calls)))
-		}
-		cw.marked = ""
-		setMarked("")
+		cw.discardMarked()
 		if spec != nil {
 			// A composition carried into the password field is dropped,
 			// not typed into it.
@@ -150,6 +137,28 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 		cw.b.updateSecureInput()
 	}
 	cw.updateCaret()
+}
+
+// discardMarked drops the composition in progress: the input context
+// discards it, and the replies every view shares stop reporting marked
+// text (setMarked), which would otherwise mislead input methods in the
+// other windows (#165).
+func (cw *cocoaWindow) discardMarked() {
+	if ctx := cw.view.Send("inputContext"); ctx != 0 {
+		// Calls recorded before this one belong to the old spec; with
+		// cw.text nil (close) they are dropped.
+		cw.b.drainStub()
+		ctx.Send("discardMarkedText")
+		// An input method may answer discardMarkedText with
+		// insertText: (committing instead of dropping, as Korean ones
+		// are known to). Nothing it sends now may be typed into the
+		// password field (or into a field enabled before the next
+		// poll), so only drag and drop is kept.
+		calls, _ := darwin.Recorded()
+		releaseCallObjects(cw.b.splitDnD(darwin.Dispatch(calls)))
+	}
+	cw.marked = ""
+	setMarked("")
 }
 
 // passwordChanged puts the Roman-only input source limit and secure

@@ -172,7 +172,7 @@ func newPage(img image.Image) *page {
 	paper := 255
 	for i := 255; i >= 0; i-- {
 		acc += hist[i]
-		if acc*2 >= total {
+		if acc >= total-acc { // not acc*2: no overflow on 32-bit
 			paper = i
 			break
 		}
@@ -193,7 +193,7 @@ func otsu(hist []int, lo, hi int) int {
 	total, sum := 0, 0.0
 	for i := lo; i <= hi; i++ {
 		total += hist[i]
-		sum += float64(i * hist[i])
+		sum += float64(i) * float64(hist[i]) // float64: i*hist[i] can overflow a 32-bit int
 	}
 	if total == 0 {
 		return (lo + hi) / 2
@@ -208,7 +208,7 @@ func otsu(hist []int, lo, hi int) int {
 		if wF == 0 {
 			break
 		}
-		sumB += float64(t * hist[t])
+		sumB += float64(t) * float64(hist[t])
 		mB, mF := sumB/float64(wB), (sum-sumB)/float64(wF)
 		if v := float64(wB) * float64(wF) * (mB - mF) * (mB - mF); v > best {
 			best, bestT = v, t

@@ -593,7 +593,7 @@ var ErrShortMessage = errors.New("wayland: short message")
 func ReadKeymap(fd int, size uint32) (string, error)
 ```
 
-ReadKeymap maps a keymap fd from OnKeymap read\-only, copies the text (without the trailing NUL) and closes the fd.
+ReadKeymap reads the keymap text from a keymap fd from OnKeymap (without the trailing NUL) and closes the fd. size is the size the compositor gave; when the file is shorter, ReadKeymap reads up to its end. The file is read rather than mapped, so a short file, or one that shrinks while it is read, cannot fault the process.
 
 <a name="Buffer"></a>
 ## type Buffer
@@ -718,7 +718,7 @@ Dispatch blocks until at least one event arrives, then dispatches every complete
 func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error)
 ```
 
-DispatchTimeout waits up to timeout for events and dispatches every complete event that arrived. A zero timeout only handles what is already readable; a negative one waits indefinitely. It reports whether anything was read; false with a nil error means it timed out or Wake interrupted it. Errors are as for Dispatch.
+DispatchTimeout waits up to timeout for events and dispatches every complete event that arrived. A zero timeout reads only what is already waiting on the socket, without blocking, and clears a pending Wake; a negative one waits indefinitely. It reports whether anything was read; false with a nil error means it timed out, nothing was waiting, or Wake interrupted it. Errors are as for Dispatch.
 
 <a name="Conn.Lookup"></a>
 ### func (\*Conn) Lookup

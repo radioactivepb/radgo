@@ -366,19 +366,35 @@ func (k *Keyboard) Release() error {
 	return k.destroy(0)
 }
 
-// ReadKeymap maps a keymap fd from OnKeymap read-only, copies the text
-// (without the trailing NUL) and closes the fd.
+// ReadKeymap reads the keymap text from a keymap fd from OnKeymap
+// (without the trailing NUL) and closes the fd. size is the size the
+// compositor gave; when the file is shorter, ReadKeymap reads up to its
+// end. The file is read rather than mapped, so a short file, or one that
+// shrinks while it is read, cannot fault the process.
 func ReadKeymap(fd int, size uint32) (string, error) {
 	defer syscall.Close(fd)
 	if size == 0 || size > 64<<20 {
 		return "", fmt.Errorf("wayland: implausible keymap size %d", size)
 	}
-	b, err := syscall.Mmap(fd, 0, int(size), syscall.PROT_READ, syscall.MAP_PRIVATE)
-	if err != nil {
-		return "", fmt.Errorf("wayland: mmap keymap: %w", err)
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return "", fmt.Errorf("wayland: stat keymap: %w", err)
 	}
-	defer syscall.Munmap(b)
-	n := len(b)
+	b := make([]byte, min(int64(size), max(st.Size, 0)))
+	n := 0
+	for n < len(b) {
+		m, err := syscall.Pread(fd, b[n:], int64(n))
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("wayland: read keymap: %w", err)
+		}
+		if m <= 0 {
+			break // the file shrank
+		}
+		n += m
+	}
 	for n > 0 && b[n-1] == 0 {
 		n--
 	}

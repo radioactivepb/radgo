@@ -68,12 +68,17 @@ func MustParse(s string) RGB {
 
 func parseHex(h string) (RGB, error) {
 	for i := 0; i < len(h); i++ {
-		c := h[i] | 0x20
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		// Test digits before folding case: c|0x20 maps the control
+		// bytes 0x10-0x19 onto '0'-'9' (#271).
+		c := h[i]
+		if !(c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'f') {
 			return RGB{}, fmt.Errorf("%w: #%s", ErrSyntax, h)
 		}
 	}
-	v, _ := strconv.ParseUint(h, 16, 64)
+	v, err := strconv.ParseUint(h, 16, 64)
+	if err != nil {
+		return RGB{}, fmt.Errorf("%w: #%s", ErrSyntax, h)
+	}
 	var r, g, b, a uint64
 	switch len(h) {
 	case 3:

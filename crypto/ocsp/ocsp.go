@@ -227,12 +227,17 @@ func ParseResponseForCert(der []byte, cert, issuer *x509.Certificate) (*Response
 			if bytes.Equal(rc.Raw, issuer.Raw) {
 				continue
 			}
+			// Check that the issuer signed rc before using rc's key: the
+			// issuer's key is trusted, rc's is attacker-chosen and may be
+			// huge (#303).
+			if err := rc.CheckSignatureFrom(issuer); err != nil {
+				if authErr == nil {
+					authErr = fmt.Errorf("ocsp: responder certificate not signed by the issuer: %w", err)
+				}
+				continue
+			}
 			if err := rc.CheckSignature(alg, b.TBS.FullBytes, sig); err != nil {
 				continue // not the signer
-			}
-			if err := rc.CheckSignatureFrom(issuer); err != nil {
-				authErr = fmt.Errorf("ocsp: responder certificate not signed by the issuer: %w", err)
-				continue
 			}
 			delegated := false
 			for _, eku := range rc.ExtKeyUsage {

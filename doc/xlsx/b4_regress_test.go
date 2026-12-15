@@ -66,3 +66,20 @@ func TestB4WriteTimeFarDate(t *testing.T) {
 		t.Errorf("read back %q, want 9999-12-31", rows[0][0])
 	}
 }
+
+// DOC-3: a carriage return is written raw, so the XML parser turns it into \n.
+func TestB4CarriageReturnRoundTrip(t *testing.T) {
+	for _, s := range []string{"a\rb", "a\r\nb"} {
+		var b bytes.Buffer
+		w := NewWriter(&b, nil)
+		sh, _ := w.NewSheet("S")
+		sh.WriteRow(s)
+		w.Close()
+		wb, _ := Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+		rows, _ := wb.Sheets[0].ReadAll()
+		if rows[0][0] != s {
+			t.Errorf("%q read back as %q", s, rows[0][0])
+		}
+	}
+}
+

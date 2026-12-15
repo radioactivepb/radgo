@@ -3,7 +3,7 @@
 # assoc
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/assoc"
+import "git.radon.win/radon/radlib-go/v2/sys/assoc"
 ```
 
 Package assoc makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers.
@@ -27,7 +27,7 @@ On Windows only Open works (through the shell, as a double click in Explorer doe
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -44,7 +44,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/assoc"
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
 func main() {

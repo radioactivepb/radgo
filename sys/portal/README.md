@@ -3,7 +3,7 @@
 # portal
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/portal"
+import "git.radon.win/radon/radlib-go/v2/sys/portal"
 ```
 
 Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
@@ -38,7 +38,7 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/portal"
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
 )
 
 func main() {

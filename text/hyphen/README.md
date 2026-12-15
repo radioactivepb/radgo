@@ -3,7 +3,7 @@
 # hyphen
 
 ```go
-import "git.radon.win/radon/radlib-go/text/hyphen"
+import "git.radon.win/radon/radlib-go/v2/text/hyphen"
 ```
 
 Package hyphen finds the places where words may be hyphenated, using Liang's pattern algorithm: the same patterns and results as TeX, and as libhyphen, the hyphenation library of LibreOffice, Firefox and many other programs.
@@ -30,7 +30,7 @@ The libhyphen engine is a port of libhyphen 2.8 and gives the same results on it
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -43,7 +43,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/hyphen/patterns"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
 )
 
 func main() {
@@ -209,8 +209,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/hyphen"
-	"git.radon.win/radon/radlib-go/text/hyphen/patterns"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
 )
 
 func main() {
@@ -257,7 +257,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/hyphen"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen"
 )
 
 func main() {
@@ -318,7 +318,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/hyphen"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen"
 )
 
 func main() {
@@ -403,7 +403,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/text/hyphen/patterns"
+	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
 )
 
 func main() {

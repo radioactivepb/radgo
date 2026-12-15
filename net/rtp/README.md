@@ -3,7 +3,7 @@
 # rtp
 
 ```go
-import "git.radon.win/radon/radlib-go/net/rtp"
+import "git.radon.win/radon/radlib-go/v2/net/rtp"
 ```
 
 Package rtp implements RTP packets (RFC 3550) with header extensions (RFC 8285), payload formats for Opus (RFC 7587), VP8 (RFC 7741) and H.264 (RFC 6184), retransmission packets (RFC 4588), and the receive side helpers real\-time media needs: sequence number unwrapping, a jitter buffer and a sample builder that turns packets back into frames.
@@ -41,7 +41,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/net/rtp"
+	"git.radon.win/radon/radlib-go/v2/net/rtp"
 )
 
 func main() {
@@ -544,7 +544,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/rtp"
+	"git.radon.win/radon/radlib-go/v2/net/rtp"
 )
 
 func main() {

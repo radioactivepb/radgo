@@ -3,7 +3,7 @@
 # ntlm
 
 ```go
-import "git.radon.win/radon/radlib-go/net/ntlm"
+import "git.radon.win/radon/radlib-go/v2/net/ntlm"
 ```
 
 Package ntlm builds NTLM authentication messages (MS\-NLMP): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security (as curl does) and NTLMv1 otherwise.
@@ -20,7 +20,7 @@ auth := ntlm.Authenticate(ch, ntlm.Credentials{
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -34,7 +34,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/ntlm"
+	"git.radon.win/radon/radlib-go/v2/net/ntlm"
 )
 
 func main() {
@@ -154,7 +154,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/ntlm"
+	"git.radon.win/radon/radlib-go/v2/net/ntlm"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # desktopentry
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/desktopentry"
+import "git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 ```
 
 Package desktopentry reads and writes freedesktop.org desktop entry files: the .desktop files that put programs in application menus, register URL schemes and file types, and start programs at login, and files in the same format such as mimeapps.list.
@@ -24,7 +24,7 @@ Values are escaped as the specification asks (\\s, \\n, \\t, \\r, \\\\, and \\; 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -104,7 +104,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 )
 
 func main() {
@@ -166,7 +166,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 )
 
 func main() {
@@ -280,7 +280,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 )
 
 func main() {

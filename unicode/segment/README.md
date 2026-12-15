@@ -3,14 +3,14 @@
 # segment
 
 ```go
-import "git.radon.win/radon/radlib-go/unicode/segment"
+import "git.radon.win/radon/radlib-go/v2/unicode/segment"
 ```
 
 Package segment finds grapheme cluster, word and sentence boundaries in UTF\-8 text, following UAX \#29 (Unicode Text Segmentation).
 
 Use it whenever "a character" should mean what a user sees, not a byte or a rune: moving a cursor, deleting with backspace, truncating with an ellipsis, counting characters for a limit, selecting a word on double click, or splitting text into sentences. A grapheme cluster is one user\-perceived character, such as "e" plus a combining accent, a flag made of two regional indicators, or an emoji ZWJ sequence; it may be many code points and many bytes.
 
-Do not use it to find where lines may wrap: that is [git.radon.win/radon/radlib\\\-go/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radlib-go/unicode/linebreak/>). For the display width of a cluster in terminal columns use [git.radon.win/radon/radlib\\\-go/unicode/width](<https://pkg.go.dev/git.radon.win/radon/radlib-go/unicode/width/>). Word segments here are the Unicode default rules: no dictionary, so Thai, Lao, Khmer, Chinese and Japanese text is not split into words; each ideograph, and each Thai grapheme cluster, is its own segment.
+Do not use it to find where lines may wrap: that is [git.radon.win/radon/radlib\\\-go/v2/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/unicode/linebreak/>). For the display width of a cluster in terminal columns use [git.radon.win/radon/radlib\\\-go/v2/unicode/width](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/unicode/width/>). Word segments here are the Unicode default rules: no dictionary, so Thai, Lao, Khmer, Chinese and Japanese text is not split into words; each ideograph, and each Thai grapheme cluster, is its own segment.
 
 ### Quick start
 
@@ -47,7 +47,7 @@ The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) (gen.go). 
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -60,7 +60,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 func main() {
@@ -134,7 +134,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 func main() {
@@ -209,7 +209,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 func main() {
@@ -255,7 +255,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 func main() {
@@ -296,7 +296,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 func main() {
@@ -352,7 +352,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 )
 
 func main() {

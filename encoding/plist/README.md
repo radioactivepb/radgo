@@ -3,7 +3,7 @@
 # plist
 
 ```go
-import "git.radon.win/radon/radlib-go/encoding/plist"
+import "git.radon.win/radon/radlib-go/v2/encoding/plist"
 ```
 
 Package plist reads and writes Apple property lists in the XML and binary (bplist00) formats: Info.plist files in app bundles, launchd job definitions, and preference files.
@@ -28,7 +28,7 @@ In XML, an \<integer\> is decimal, or hexadecimal with a 0x prefix, with an opti
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -42,7 +42,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/encoding/plist"
+	"git.radon.win/radon/radlib-go/v2/encoding/plist"
 )
 
 func main() {
@@ -148,7 +148,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/encoding/plist"
+	"git.radon.win/radon/radlib-go/v2/encoding/plist"
 )
 
 func main() {

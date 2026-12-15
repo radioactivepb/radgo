@@ -3,7 +3,7 @@
 # sftp
 
 ```go
-import "git.radon.win/radon/radlib-go/net/sftp"
+import "git.radon.win/radon/radlib-go/v2/net/sftp"
 ```
 
 Package sftp is an SFTP version 3 client (draft\-ietf\-secsh\-filexfer\-02), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel.
@@ -14,7 +14,7 @@ Every blocking Client method has a Context variant (StatContext, DownloadContext
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -29,8 +29,8 @@ import (
 	"net"
 	"os"
 
-	"git.radon.win/radon/radlib-go/net/sftp"
-	"git.radon.win/radon/radlib-go/net/ssh"
+	"git.radon.win/radon/radlib-go/v2/net/sftp"
+	"git.radon.win/radon/radlib-go/v2/net/ssh"
 )
 
 func main() {

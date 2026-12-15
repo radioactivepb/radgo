@@ -3,7 +3,7 @@
 # html
 
 ```go
-import "git.radon.win/radon/radlib-go/web/html"
+import "git.radon.win/radon/radlib-go/v2/web/html"
 ```
 
 Package html parses HTML the way browsers do. It implements the WHATWG HTML Standard's parsing section: encoding sniffing (13.2.3), the tokenizer (13.2.5), tree construction with every insertion mode, foreign content (SVG and MathML), template contents and the fragment parsing algorithm (13.2.6), and the serialization algorithm (13.3).
@@ -35,7 +35,7 @@ Declarative shadow roots (\<template shadowrootmode\>), template content patchin
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -160,7 +160,7 @@ Prescan runs the "prescan a byte stream to determine its encoding" algorithm ove
 func Render(w io.Writer, n *Node) error
 ```
 
-Render writes the HTML serialization of n to w: a document or fragment renders its children, an element renders itself (its outerHTML), and other nodes render as they would inside an element. It follows the HTML fragment serialization algorithm (HTML Standard 13.3). Text in a noscript element is written raw, except under a noscript that was parsed with [Parser.ScriptingDisabled](<#Parser>), where it is escaped. Render, OuterHTML and InnerHTML do not recurse, so trees of any depth serialize.
+Render writes the HTML serialization of n to w: a document or fragment renders its children, an element renders itself (its outerHTML), and other nodes render as they would inside an element. It follows the HTML fragment serialization algorithm (HTML Standard 13.3). Text in a noscript element is written raw, except under a noscript that was parsed with [Parser.ScriptingDisabled], where it is escaped. Render, OuterHTML and InnerHTML do not recurse, so trees of any depth serialize.
 
 <a name="Attribute"></a>
 ## type Attribute
@@ -230,7 +230,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -274,7 +274,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -314,7 +314,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -368,7 +368,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -450,7 +450,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -766,7 +766,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # keyring
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/keyring"
+import "git.radon.win/radon/radlib-go/v2/sys/keyring"
 ```
 
 Package keyring stores secrets in the desktop's keyring through the freedesktop.org Secret Service API (GNOME Keyring, KWallet, KeePassXC and others), over D\-Bus.
@@ -26,13 +26,7 @@ A locked collection or item is unlocked when needed, which may show the desktop'
 
 ### Timeouts
 
-A deadline on the context a method is given bounds the whole method. With a context that has no deadline, such as context.Background(), a stuck service makes a method wait without limit, unless Options.CallTimeout is set; the recommended setting is
-
-```
-keyring.Open(ctx, &keyring.Options{CallTimeout: keyring.RecommendedCallTimeout})
-```
-
-CallTimeout then bounds each request to the service, and a stuck service gives context.DeadlineExceeded instead of hanging. The bound is per request: one Get or Set makes several requests, so a slow but live service can make a method take several times CallTimeout. A deadline on the context replaces CallTimeout, longer or shorter. The wait for the user at a prompt is bounded only by the context.
+A deadline on the context a method is given bounds the whole method. With a context that has no deadline, such as context.Background(), each request to the service is bounded by Options.CallTimeout, which defaults to DefaultCallTimeout (25 seconds), so a stuck service gives context.DeadlineExceeded instead of hanging. The bound is per request: one Get or Set makes several requests, so a slow but live service can make a method take several times CallTimeout. A deadline on the context replaces CallTimeout, longer or shorter. A negative CallTimeout turns the bound off. The wait for the user at a prompt is bounded only by the context.
 
 ### macOS
 
@@ -42,7 +36,7 @@ Elsewhere, Open returns ErrUnavailable where there is no Secret Service.
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -56,7 +50,7 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/keyring"
+	"git.radon.win/radon/radlib-go/v2/sys/keyring"
 )
 
 func main() {
@@ -105,10 +99,10 @@ func main() {
 
 ## Constants
 
-<a name="RecommendedCallTimeout"></a>RecommendedCallTimeout is the recommended Options.CallTimeout: 25 seconds, the reply timeout libdbus and GDBus (and so libsecret) use. It is not applied unless set, so that zero keeps its old meaning of no bound.
+<a name="DefaultCallTimeout"></a>DefaultCallTimeout is the bound a zero Options.CallTimeout (or nil Options) gives each request to the service: 25 seconds, the reply timeout libdbus and GDBus (and so libsecret) use.
 
 ```go
-const RecommendedCallTimeout = 25 * time.Second
+const DefaultCallTimeout = 25 * time.Second
 ```
 
 ## Variables
@@ -303,16 +297,16 @@ type Options struct {
     Window string
     // RequireEncryption refuses services that only offer plain sessions.
     RequireEncryption bool
-    // CallTimeout, if positive, bounds each request to the service when
-    // the context a method was given has no deadline, so a call with
+    // CallTimeout bounds each request to the service when the context a
+    // method was given has no deadline, so a call with
     // context.Background() cannot hang on a stuck service. The bound is
     // per request, not per method: a method that makes several requests
     // can take longer. It never shortens or lengthens a deadline the
     // caller set, and it does not bound the wait for the user to answer
     // an unlock or create prompt, which only the caller's context does.
-    // Zero or negative means no bound; RecommendedCallTimeout is the
-    // recommended value. It has no effect on the macOS Keychain, whose
-    // calls do not take a context.
+    // Zero means DefaultCallTimeout (25 s); negative means no bound. It
+    // has no effect on the macOS Keychain, whose calls do not take a
+    // context.
     CallTimeout time.Duration
     // contains filtered or unexported fields
 }

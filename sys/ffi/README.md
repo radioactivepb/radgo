@@ -3,7 +3,7 @@
 # ffi
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/ffi"
+import "git.radon.win/radon/radlib-go/v2/sys/ffi"
 ```
 
 Package ffi calls C functions in system libraries from pure Go, without cgo. On macOS, Go binaries already link libSystem dynamically, so dlopen and dlsym can be imported with //go:cgo\_import\_dynamic, and calls run on the system stack through the runtime's libc call path (syscall.syscall6).
@@ -16,9 +16,9 @@ Limitations: Int, Bool and Stack arguments occupy 8\-byte stack slots. Apple's a
 
 C must not call back into Go. For the common case of Objective\-C asking an object questions and telling it things, Stub is a C function that answers from replies set ahead of time and records calls for Go to read afterwards (see stub\_darwin.go).
 
-Variadic arguments: on darwin/arm64 every variadic argument goes on the stack (Frame.Stack), unlike the generic AAPCS64; on amd64 they go in registers as usual (the trampoline sets AL to 8).
+Variadic arguments: on darwin/arm64 every variadic argument goes on the stack (Frame.Stack), unlike the generic AAPCS64 that linux/arm64 uses; on amd64 and linux/arm64 they go in registers as usual (the amd64 trampoline sets AL to 8).
 
-Structs: on arm64 a homogeneous float aggregate of up to four doubles (CGRect, CGPoint, CGSize) is passed in consecutive float registers and returned in F. On amd64 a struct larger than 16 bytes is passed in memory (its words as stack slots) and returned through a hidden pointer passed as the first integer argument.
+Structs: on arm64 a homogeneous float aggregate of up to four doubles (CGRect, CGPoint, CGSize) is passed in consecutive float registers and returned in F. On amd64 a struct larger than 16 bytes is passed in memory (its words as stack slots) and returned through a hidden pointer passed as the first integer argument. On linux/arm64 a struct larger than 16 bytes (other than such an aggregate) is passed as a pointer to a copy, an ordinary integer argument, and returned through the address given to Frame.IndirectResult, which goes in x8; darwin/arm64 cannot pass x8.
 
 ### Panics
 
@@ -30,12 +30,14 @@ Stub, SetStubReply, SetStubNotify and StubCalls share one process\-global table 
 
 ### Linux
 
-EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in applications. The conditions it is built and tested under are listed in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64 and linux/386, glibc 2.34 or later, the Go releases in dynlink.Verified. It has been live\-tested only on linux/amd64 with Mesa's software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU hardware. Other Linux architectures have no backend yet (linux/arm64: radlib\-go\#120).
+EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in applications. The conditions it is built and tested under are listed in package sys/ffi/dynlink ("Requirements and testing"): linux/amd64, linux/arm64 and linux/386, glibc 2.34 or later, the Go releases in dynlink.Verified. It has been live\-tested only on linux/amd64 with Mesa's software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU hardware; linux/arm64 has run only under qemu\-aarch64 user\-mode emulation, never on an arm64 machine. Other Linux architectures have no backend.
 
-On Linux (amd64 and 386) the package has the darwin API plus Frame.Errno, Int64 and Int64Result, which pass and read 64\-bit integers the same way on both, but it needs a dynamic loader, which a static Go binary does not have: a program that calls C must also link package sys/ffi/dynlink, with
+On linux/arm64 calls follow the generic AAPCS64 (not Apple's variant): x0\-x7 and d0\-d7 as on darwin/arm64, every stack argument in its own 8\-byte slot, variadic arguments in registers, and Frame.IndirectResult for x8.
+
+On Linux (amd64, arm64 and 386) the package has the darwin API plus Frame.Errno, Int64 and Int64Result, which pass and read 64\-bit integers the same way on both, but it needs a dynamic loader, which a static Go binary does not have: a program that calls C must also link package sys/ffi/dynlink, with
 
 ```
-import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
 ```
 
 Until then Open and Call fail with ErrNoLoader, and the program stays a static, cgo\-free binary. Only GPU programs are meant to link dynlink; see its documentation for what it does to the binary. Calls run through runtime.cgocall, so a C call that blocks hands its P to another thread.
@@ -44,7 +46,7 @@ On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses it: every 
 
 ### Status
 
-Experimental: a low\-level binding for the packages built on it. Live tests (live\_darwin\_test.go) pass on macOS 27 on darwin/arm64 and on darwin/amd64 under Rosetta, except the 32\-bit arguments and results (Float32, Int32, Uint32 and their results): those are live\-tested on linux/amd64 and linux/386 only; on darwin they are built and vetted, and the darwin/arm64 stack packing is checked only at frame level. The Linux backend (linux/amd64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on both; on linux/amd64 also a hand\-assembled register recorder, Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
+Experimental: a low\-level binding for the packages built on it. Live tests (live\_darwin\_test.go) pass on macOS 27 on darwin/arm64 and on darwin/amd64 under Rosetta, except the 32\-bit arguments and results (Float32, Int32, Uint32 and their results): those are live\-tested on linux/amd64 and linux/386, and on linux/arm64 under qemu; on darwin they are built and vetted, and the darwin/arm64 stack packing is checked only at frame level. The Linux backend (linux/amd64, linux/arm64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on all three; on linux/amd64 and linux/arm64 also a hand\-assembled register recorder; on linux/amd64 also Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. linux/arm64 runs under qemu\-aarch64 user\-mode emulation only (glibc 2.39), with fake cgo and real cgo. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
 
 <details><summary>Example</summary>
 <p>
@@ -58,7 +60,7 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
 )
 
 func main() {
@@ -131,7 +133,7 @@ const RTLD_DEFAULT = Library(0)
 <a name="ErrNoLoader"></a>ErrNoLoader is returned when sys/ffi/dynlink is not linked in.
 
 ```go
-var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radlib-go/sys/ffi/dynlink\"")
+var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink\"")
 ```
 
 <a name="CString"></a>
@@ -173,12 +175,12 @@ GoString copies a NUL\-terminated C string.
 <a name="Frame"></a>
 ## type Frame
 
-Frame holds the arguments and results of one C call. Its layout up to F is the darwin one and is shared with the assembly trampoline.
+Frame holds the arguments and results of one C call. Its layout up to F is the darwin one and is shared with the assembly trampolines (trampoline\_linux\_amd64.s, trampoline\_linux\_arm64.s).
 
 ```go
 type Frame struct {
-    R0, R1 uintptr    // 272, 280: RAX, RDX
-    F      [4]float64 // 288: XMM0, XMM1
+    R0, R1 uintptr    // 272, 280: RAX, RDX; x0, x1
+    F      [4]float64 // 288: XMM0, XMM1; d0-d3
     // contains filtered or unexported fields
 }
 ```
@@ -226,7 +228,7 @@ Float adds a C double argument (for a C float, use Float32). Arguments past the 
 func (f *Frame) Float32(v float32) *Frame
 ```
 
-Float32 adds a C float argument. On amd64 it goes in the low half of a vector register, or of a stack slot past the eighth float.
+Float32 adds a C float argument. On amd64 and arm64 it goes in the low half of a vector register, or of a stack slot past the eighth float.
 
 <a name="Frame.Float32Result"></a>
 ### func (\*Frame) Float32Result
@@ -235,7 +237,7 @@ Float32 adds a C float argument. On amd64 it goes in the low half of a vector re
 func (f *Frame) Float32Result() float32
 ```
 
-Float32Result is a C float result: the low half of F[0] (XMM0) on amd64; on 386 F[0] holds it widened to a double.
+Float32Result is a C float result: the low half of F[0] (XMM0 on amd64, s0 on arm64); on 386 F[0] holds it widened to a double.
 
 <a name="Frame.Int"></a>
 ### func (\*Frame) Int
@@ -244,7 +246,7 @@ Float32Result is a C float result: the low half of F[0] (XMM0) on amd64; on 386 
 func (f *Frame) Int(v uintptr) *Frame
 ```
 
-Int adds an integer argument. Arguments past the sixth go to the stack.
+Int adds an integer argument. Arguments past the sixth (amd64) or eighth (arm64) go to the stack.
 
 <a name="Frame.Int32"></a>
 ### func (\*Frame) Int32
@@ -271,7 +273,7 @@ Int32Result is the integer result as a C int (int32\_t): the low 32 bits of R0. 
 func (f *Frame) Int64(v int64) *Frame
 ```
 
-Int64 adds a 64\-bit integer argument: one integer argument on amd64, two 4\-byte stack slots (low half first) on 386.
+Int64 adds a 64\-bit integer argument: one integer argument on amd64 and arm64, two 4\-byte stack slots (low half first) on 386.
 
 <a name="Frame.Int64Result"></a>
 ### func (\*Frame) Int64Result
@@ -280,7 +282,7 @@ Int64 adds a 64\-bit integer argument: one integer argument on amd64, two 4\-byt
 func (f *Frame) Int64Result() int64
 ```
 
-Int64Result is a 64\-bit integer result: R0 on amd64, R1:R0 (EDX:EAX) on 386.
+Int64Result is a 64\-bit integer result: R0 on amd64 and arm64, R1:R0 (EDX:EAX) on 386.
 
 <a name="Frame.Ptr"></a>
 ### func (\*Frame) Ptr

@@ -3,7 +3,7 @@
 # fswatch
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/fswatch"
+import "git.radon.win/radon/radlib-go/v2/sys/fswatch"
 ```
 
 Package fswatch reports changes to files and directories.
@@ -41,7 +41,7 @@ The kqueue backend passes the full test suite on macOS 27 (arm64); on the BSDs i
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -57,7 +57,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/fswatch"
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
 )
 
 func main() {
@@ -189,7 +189,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/sys/fswatch"
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
 )
 
 func main() {

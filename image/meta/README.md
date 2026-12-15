@@ -3,7 +3,7 @@
 # meta
 
 ```go
-import "git.radon.win/radon/radlib-go/image/meta"
+import "git.radon.win/radon/radlib-go/v2/image/meta"
 ```
 
 Package meta finds the metadata in image files and reads it as one summary: title, description, keywords, creators, copyright, rating, capture time, GPS position, camera and exposure, merged from EXIF, XMP and IPTC the way the Metadata Working Group recommends. It can also rewrite a file's metadata or strip it before sharing.
@@ -18,7 +18,7 @@ Read understands JPEG, PNG, WebP, TIFF (and TIFF\-based camera raw files), HEIF/
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -86,8 +86,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/meta"
-	"git.radon.win/radon/radlib-go/image/xmp"
+	"git.radon.win/radon/radlib-go/v2/image/meta"
+	"git.radon.win/radon/radlib-go/v2/image/xmp"
 )
 
 func main() {
@@ -136,7 +136,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/meta"
+	"git.radon.win/radon/radlib-go/v2/image/meta"
 )
 
 func main() {
@@ -244,7 +244,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/image/meta"
+	"git.radon.win/radon/radlib-go/v2/image/meta"
 )
 
 func main() {

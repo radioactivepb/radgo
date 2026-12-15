@@ -3,7 +3,7 @@
 # css
 
 ```go
-import "git.radon.win/radon/radlib-go/web/css"
+import "git.radon.win/radon/radlib-go/v2/web/css"
 ```
 
 Package css parses CSS following CSS Syntax Module Level 3 (Editor's Draft, December 2026), including CSS Nesting: blocks mix declarations and nested rules, and declarations that follow a nested rule are kept in order as NestedDeclarations rules.
@@ -35,7 +35,7 @@ The parser passes the css\-parsing\-tests suite (testdata/parsing). That suite m
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -224,7 +224,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -307,7 +307,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -477,7 +477,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -602,7 +602,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -706,7 +706,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -796,7 +796,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -958,7 +958,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {
@@ -1101,7 +1101,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # xlsx
 
 ```go
-import "git.radon.win/radon/radlib-go/doc/xlsx"
+import "git.radon.win/radon/radlib-go/v2/doc/xlsx"
 ```
 
 Package xlsx reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML).
@@ -38,7 +38,7 @@ Not supported: charts, pivot tables, images, comments, conditional formatting, d
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -54,7 +54,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/doc/xlsx"
+	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
 )
 
 func main() {
@@ -194,10 +194,10 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet whose grid is too big for ReadAll; read it with Sheet.Rows instead.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets.
 
 ```go
-var ErrTooLarge = errors.New("xlsx: sheet too large for ReadAll; use Sheet.Rows")
+var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 ```
 
 <a name="CellName"></a>
@@ -238,7 +238,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/doc/xlsx"
+	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
 )
 
 func main() {
@@ -614,7 +614,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/doc/xlsx"
+	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
 )
 
 func main() {

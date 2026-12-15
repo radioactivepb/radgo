@@ -3,7 +3,7 @@
 # mimesniff
 
 ```go
-import "git.radon.win/radon/radlib-go/net/mimesniff"
+import "git.radon.win/radon/radlib-go/v2/net/mimesniff"
 ```
 
 Package mimesniff implements the WHATWG MIME Sniffing Standard: parsing and serializing MIME types, and determining the computed MIME type of a resource from its supplied Content\-Type and its first bytes.
@@ -19,7 +19,7 @@ fmt.Println(m.Essence(), m.IsHTML()) // text/html true
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -32,7 +32,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/mimesniff"
+	"git.radon.win/radon/radlib-go/v2/net/mimesniff"
 )
 
 func main() {
@@ -329,7 +329,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/net/mimesniff"
+	"git.radon.win/radon/radlib-go/v2/net/mimesniff"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # ast
 
 ```go
-import "git.radon.win/radon/radlib-go/script/js/ast"
+import "git.radon.win/radon/radlib-go/v2/script/js/ast"
 ```
 
 Package ast defines the syntax tree produced by the script/js/parser package for ECMAScript source text.
@@ -25,7 +25,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/script/js/ast"
+	"git.radon.win/radon/radlib-go/v2/script/js/ast"
 )
 
 func main() {
@@ -200,7 +200,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/script/js/ast"
+	"git.radon.win/radon/radlib-go/v2/script/js/ast"
 )
 
 func main() {
@@ -1202,7 +1202,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/script/js/ast"
+	"git.radon.win/radon/radlib-go/v2/script/js/ast"
 )
 
 func main() {
@@ -1595,7 +1595,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/script/js/ast"
+	"git.radon.win/radon/radlib-go/v2/script/js/ast"
 )
 
 func main() {

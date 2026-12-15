@@ -3,7 +3,7 @@
 # xmp
 
 ```go
-import "git.radon.win/radon/radlib-go/image/xmp"
+import "git.radon.win/radon/radlib-go/v2/image/xmp"
 ```
 
 Package xmp reads and writes XMP metadata packets (ISO 16684\-1): the RDF/XML that cameras, photo editors and PDF tools embed for titles, descriptions, keywords, creators, rights, ratings and much more.
@@ -21,7 +21,7 @@ A Packet can be changed with Set and Delete and written back with Marshal; locat
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -149,7 +149,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/xmp"
+	"git.radon.win/radon/radlib-go/v2/image/xmp"
 )
 
 const packet = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -231,7 +231,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/image/xmp"
+	"git.radon.win/radon/radlib-go/v2/image/xmp"
 )
 
 const packet = `<x:xmpmeta xmlns:x="adobe:ns:meta/">

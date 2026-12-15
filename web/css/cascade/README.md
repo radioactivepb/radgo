@@ -3,7 +3,7 @@
 # cascade
 
 ```go
-import "git.radon.win/radon/radlib-go/web/css/cascade"
+import "git.radon.win/radon/radlib-go/v2/web/css/cascade"
 ```
 
 Package cascade applies CSS style sheets to a document tree: it finds the declarations that apply to each element, resolves which one wins for every property, and produces the element's values.
@@ -56,7 +56,7 @@ Not implemented yet: @container, @scope and @starting\-style rules (they are rep
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -69,9 +69,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -309,9 +309,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -410,10 +410,10 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/css/selector"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -480,9 +480,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -743,9 +743,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {
@@ -865,9 +865,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/web/css"
-	"git.radon.win/radon/radlib-go/web/css/cascade"
-	"git.radon.win/radon/radlib-go/web/html"
+	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radlib-go/v2/web/html"
 )
 
 func main() {

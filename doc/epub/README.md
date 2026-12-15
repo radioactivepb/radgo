@@ -3,7 +3,7 @@
 # epub
 
 ```go
-import "git.radon.win/radon/radlib-go/doc/epub"
+import "git.radon.win/radon/radlib-go/v2/doc/epub"
 ```
 
 Package epub reads and writes EPUB e\-books (EPUB 2 and 3).
@@ -41,7 +41,7 @@ Not supported: media overlays, fixed\-layout properties and page lists on write;
 
 ### Status
 
-Stable: inside the v1 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -56,7 +56,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/doc/epub"
+	"git.radon.win/radon/radlib-go/v2/doc/epub"
 )
 
 func main() {
@@ -228,7 +228,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/doc/epub"
+	"git.radon.win/radon/radlib-go/v2/doc/epub"
 )
 
 func main() {
@@ -275,7 +275,7 @@ Item returns the manifest item at a container path, or nil.
 func (b *Book) Text() (string, error)
 ```
 
-Text returns the text of the book's linear spine items in reading order, each followed by a blank line; see Item.Text.
+Text returns the text of the book's linear spine items in reading order, each followed by a blank line; see Item.Text. An item that the spine lists more than once is emitted once, at its first position.
 
 <a name="Item"></a>
 ## type Item

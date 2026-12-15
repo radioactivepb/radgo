@@ -3,7 +3,7 @@
 # power
 
 ```go
-import "git.radon.win/radon/radlib-go/sys/power"
+import "git.radon.win/radon/radlib-go/v2/sys/power"
 ```
 
 Package power reports the battery and power state, keeps the system awake while it matters, and tells a program when the system sleeps and wakes.
@@ -75,7 +75,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/power"
+	"git.radon.win/radon/radlib-go/v2/sys/power"
 )
 
 func main() {
@@ -115,7 +115,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/sys/power"
+	"git.radon.win/radon/radlib-go/v2/sys/power"
 )
 
 func main() {
@@ -285,7 +285,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/sys/power"
+	"git.radon.win/radon/radlib-go/v2/sys/power"
 )
 
 func main() {

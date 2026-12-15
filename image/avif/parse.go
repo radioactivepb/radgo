@@ -523,6 +523,14 @@ func (m *meta) parseIloc(b []byte) error {
 		r.u16() // data_reference_index
 		base := r.uN(baseSize)
 		n := int(r.u16())
+		// Each extent reads idxSize+offSize+lenSize bytes. When that is
+		// zero an extent consumes no input, so more than one is
+		// malformed; otherwise the count must fit in what is left.
+		// Without this, 2 bytes of count could append 65535 extents.
+		per := idxSize + offSize + lenSize // idxSize is 0 before v1
+		if per == 0 && n > 1 || n*per > len(r.b) {
+			return errBox
+		}
 		for e := 0; e < n && !r.bad; e++ {
 			if v >= 1 && idxSize > 0 {
 				r.uN(idxSize)

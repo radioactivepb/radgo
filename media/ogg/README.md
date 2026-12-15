@@ -402,7 +402,7 @@ type ReaderOptions struct {
 
 Writer multiplexes tracks into an Ogg file. It implements media.Muxer for Opus, Vorbis, FLAC and Theora tracks.
 
-Packet timestamps must be in the track's granule units: 48 kHz samples for Opus (including pre\-skip, so the first packet has PTS 0), the sample rate for Vorbis and FLAC, frames for Theora (Timescale is the frame rate numerator and Duration multiples of the denominator are not needed: PTS counts frames). Each packet's end time (PTS \+ Duration) is its granule position; Duration may be 0 for Opus, whose packets carry their length.
+Packet timestamps must be in the track's granule units: 48 kHz samples for Opus (including pre\-skip, so the first packet has PTS 0), the sample rate for Vorbis and FLAC, frames for Theora (Timescale is the frame rate numerator and Duration multiples of the denominator are not needed: PTS counts frames). Each packet's end time (PTS \+ Duration) is its granule position; Duration may be 0 for Opus, whose packets carry their length. A Theora granule position also records the last key frame, taken from the frame header (Packet.Key for packets that do not have one); a frame further from its key frame than the header's granule shift allows is an error.
 
 ```go
 type Writer struct {

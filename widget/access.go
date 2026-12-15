@@ -578,12 +578,16 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if ed.readOnly {
 		return false, true
 	}
+	str := r.Str
+	if !ed.multiline {
+		str = oneLine(str)
+	}
 	switch r.Kind {
 	case a11y.SetText:
-		ed.replace(0, len(ed.text), r.Str, kindNone)
+		ed.replace(0, len(ed.text), str, kindNone)
 	case a11y.InsertText:
 		p := clampB(r.Start)
-		ed.replace(p, p, r.Str, kindNone)
+		ed.replace(p, p, str, kindNone)
 	case a11y.DeleteText:
 		a, b := clampB(r.Start), clampB(r.End)
 		if a > b {

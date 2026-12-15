@@ -132,7 +132,7 @@ const (
 )
 ```
 
-<a name="MaxRSABits"></a>MaxRSABits is the largest RSA modulus ParseKey accepts.
+<a name="MaxRSABits"></a>MaxRSABits is the largest RSA modulus ParseKey and VerifyWith accept.
 
 ```go
 const MaxRSABits = 16384
@@ -177,7 +177,7 @@ SignWith signs data with a crypto.Signer for algorithm alg. RS1 is refused.
 func VerifyWith(pub crypto.PublicKey, alg int, data, sig []byte, format SignatureFormat) error
 ```
 
-VerifyWith checks sig over data with any supported Go public key.
+VerifyWith checks sig over data with any supported Go public key. RSA keys must have 2048 to MaxRSABits bits.
 
 <a name="Key"></a>
 ## type Key

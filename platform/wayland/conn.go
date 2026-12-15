@@ -74,12 +74,26 @@ func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error {
 // server-created objects receive fd-carrying events are not supported.
 func (p *Proxy) SendDestructor(opcode uint16, build func(e *Encoder)) error {
 	err := p.Send(opcode, build)
-	if p.id >= serverIDBase {
-		p.conn.dropServer(p.id)
-	} else {
-		p.conn.objects[p.id] = newZombie(p.id, p.conn.objects[p.id])
-	}
+	p.conn.destroyed(p.id)
 	return err
+}
+
+// destroyed records that the client is done with object id: after a
+// destructor request, or after an event the protocol marks as a
+// destructor (wl_callback.done). A server-created object is forgotten. A
+// client-created object becomes a zombie until delete_id frees its id,
+// or has its id freed now if delete_id already came while it was live.
+func (c *Conn) destroyed(id uint32) {
+	switch {
+	case id >= serverIDBase:
+		c.dropServer(id)
+	case c.deleted[id]:
+		delete(c.deleted, id)
+		delete(c.objects, id)
+		c.freeIDs = append(c.freeIDs, id)
+	default:
+		c.objects[id] = newZombie(id, c.objects[id])
+	}
 }
 
 // destroy sends a destructor request with no arguments.
@@ -148,6 +162,7 @@ type Conn struct {
 	objects map[uint32]Object
 	nextID  uint32
 	freeIDs []uint32
+	deleted map[uint32]bool // live ids the server sent delete_id for
 
 	rbuf []byte // unparsed bytes
 	rfds []int  // received, not yet claimed fds
@@ -210,6 +225,7 @@ func NewConn(uc *net.UnixConn) *Display {
 	c := &Conn{
 		uc:      uc,
 		objects: make(map[uint32]Object),
+		deleted: make(map[uint32]bool),
 		nextID:  1,
 		oob:     make([]byte, syscall.CmsgSpace(28*4)),
 		tmp:     make([]byte, 4096),
@@ -264,17 +280,24 @@ func (c *Conn) dropServer(id uint32) { delete(c.objects, id) }
 // for concurrent use.
 func (c *Conn) Lookup(id uint32) Object { return c.objects[id] }
 
-// forget drops an id after the server confirms it with wl_display.delete_id.
-// It ignores wl_display's id and ids outside the client's range, which
-// the client never gives back: freeing them would let Register hand out
-// the display's id or a server id.
+// forget handles wl_display.delete_id. It frees the id of an object the
+// client destroyed (a zombie). For an object the client has not
+// destroyed it only marks the id, as libwayland does, and destroyed
+// frees it later: freeing it now would let Register give a live object's
+// id to a second object (#157). It ignores wl_display's id and ids
+// outside the client's range, which the client never gives back: freeing
+// them would let Register hand out the display's id or a server id.
 func (c *Conn) forget(id uint32) {
 	if id <= 1 || id >= serverIDBase {
 		return
 	}
-	if _, ok := c.objects[id]; ok {
+	switch c.objects[id].(type) {
+	case nil:
+	case zombie:
 		delete(c.objects, id)
 		c.freeIDs = append(c.freeIDs, id)
+	default:
+		c.deleted[id] = true
 	}
 }
 

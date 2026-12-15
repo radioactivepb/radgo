@@ -100,3 +100,92 @@ func TestDeleteIDOutsideClientRange(t *testing.T) {
 		t.Fatalf("Register handed out id %#x", cb.ID())
 	}
 }
+
+// wl_display.delete_id for a live client object does not free its id, as
+// in libwayland: it used to, so the next Register gave the id to a second
+// object and requests on the first acted on it (#157). The id is freed
+// when the client destroys the object.
+func TestDeleteIDLiveObject(t *testing.T) {
+	c, server := serverPair(t)
+	s := &Surface{}
+	c.Register(&s.Proxy, s)
+	id := s.ID()
+	server.Write(msg(1, 1, order.AppendUint32(nil, id))) // delete_id
+	if err := c.Dispatch(); err != nil {
+		t.Fatal(err)
+	}
+	if c.Lookup(id) != Object(s) {
+		t.Fatalf("live surface is %T after delete_id", c.Lookup(id))
+	}
+	r := &Region{}
+	c.Register(&r.Proxy, r)
+	if r.ID() == id {
+		t.Fatal("live surface's id reused after delete_id")
+	}
+	// Destroying it frees the id at once: no second delete_id comes.
+	s.Destroy()
+	if c.Lookup(id) != nil || c.deleted[id] {
+		t.Fatalf("destroyed surface still known: %T, deleted=%v", c.Lookup(id), c.deleted[id])
+	}
+	r2 := &Region{}
+	c.Register(&r2.Proxy, r2)
+	if r2.ID() != id {
+		t.Errorf("id %d not reused after destroy (got %d)", id, r2.ID())
+	}
+}
+
+// A delete_id for a destroyed object (a zombie) frees its id at once, as
+// before.
+func TestDeleteIDZombie(t *testing.T) {
+	c, server := serverPair(t)
+	s := &Surface{}
+	c.Register(&s.Proxy, s)
+	id := s.ID()
+	s.Destroy()
+	if _, ok := c.Lookup(id).(zombie); !ok {
+		t.Fatalf("destroyed surface is %T, want zombie", c.Lookup(id))
+	}
+	server.Write(msg(1, 1, order.AppendUint32(nil, id))) // delete_id
+	if err := c.Dispatch(); err != nil {
+		t.Fatal(err)
+	}
+	if c.Lookup(id) != nil || len(c.deleted) != 0 {
+		t.Fatalf("after delete_id: %T, deleted %v", c.Lookup(id), c.deleted)
+	}
+	r := &Region{}
+	c.Register(&r.Proxy, r)
+	if r.ID() != id {
+		t.Errorf("id %d not reused after delete_id (got %d)", id, r.ID())
+	}
+}
+
+// wl_callback.done destroys the callback, so frame callbacks, one per
+// frame, do not grow the object map or the id space, whichever order
+// done and delete_id come in.
+func TestCallbackChurn(t *testing.T) {
+	c, server := serverPair(t)
+	objects, next := len(c.objects), c.nextID
+	done := 0
+	for i := 0; i < 1000; i++ {
+		cb := &Callback{OnDone: func(uint32) { done++ }}
+		c.Register(&cb.Proxy, cb)
+		ev := [][]byte{
+			msg(cb.ID(), 0, order.AppendUint32(nil, uint32(i))), // done
+			msg(1, 1, order.AppendUint32(nil, cb.ID())),         // delete_id
+		}
+		if i%2 == 1 { // a compositor that deletes the id first
+			ev[0], ev[1] = ev[1], ev[0]
+		}
+		server.Write(append(ev[0], ev[1]...))
+		if err := c.Dispatch(); err != nil || len(c.rbuf) != 0 {
+			t.Fatalf("dispatch %d: %v, %d bytes left", i, err, len(c.rbuf))
+		}
+	}
+	if done != 1000 {
+		t.Errorf("%d done events delivered, want 1000", done)
+	}
+	if len(c.objects) != objects || len(c.deleted) != 0 || c.nextID > next+1 {
+		t.Errorf("leak: objects %d->%d, deleted %d, nextID %d->%d",
+			objects, len(c.objects), len(c.deleted), next, c.nextID)
+	}
+}

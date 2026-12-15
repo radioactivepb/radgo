@@ -34,7 +34,7 @@ func (b *wlBackend) setupTextInput(m *wayland.TextInputManager) {
 		}
 		b.app.push(IMEEvent{
 			Window: ww.w, Preedit: st.Preedit, CursorBegin: int(st.CursorBegin), CursorEnd: int(st.CursorEnd),
-			Commit: st.Commit, DeleteBefore: int(st.DeleteBefore), DeleteAfter: int(st.DeleteAfter),
+			Commit: st.Commit, DeleteBefore: imeLen(st.DeleteBefore), DeleteAfter: imeLen(st.DeleteAfter),
 		})
 	}
 }
@@ -102,3 +102,8 @@ func (ww *wlWindow) textInput(spec *TextInputSpec) {
 	ww.tiSpec = spec
 	ww.b.sendTextInput(ww)
 }
+
+// imeLen converts a delete_surrounding_text length, a uint32, to an
+// int that is never negative, also where int has 32 bits (radui-go
+// issue #176).
+func imeLen(n uint32) int { return int(min(n, math.MaxInt32)) }

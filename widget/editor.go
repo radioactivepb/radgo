@@ -898,6 +898,11 @@ func (ed *editor) spec(ox, oy float64) window.TextInputSpec {
 	return sp
 }
 
+// imeCount clamps an input method's delete count n to 0..room: a
+// negative count deletes nothing, and one past the text stops at its
+// end.
+func imeCount(n, room int) int { return max(0, min(n, room)) }
+
 // ime applies an input method update.
 func (ed *editor) ime(e window.IMEEvent) {
 	if ed.readOnly {
@@ -905,7 +910,9 @@ func (ed *editor) ime(e window.IMEEvent) {
 	}
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
 		a, b := ed.selection()
-		from, to := max(0, a-e.DeleteBefore), min(len(ed.text), b+e.DeleteAfter)
+		// Clamp the counts before adding, so a huge or negative count
+		// cannot overflow (radui-go issue #176).
+		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, len(ed.text)-b)
 		for from > 0 && from < len(ed.text) && !utf8.RuneStart(ed.text[from]) {
 			from--
 		}

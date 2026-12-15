@@ -1156,23 +1156,32 @@ func (t *track) av1Props() ([]*property, bool) {
 	return nil, false
 }
 
-// samplesPerChunk mirrors avifGetSampleCountOfChunk.
-func (t *track) samplesPerChunk(chunk int) uint32 {
-	for i := len(t.stsc) - 1; i >= 0; i-- {
-		if uint64(t.stsc[i][0]) <= uint64(chunk)+1 {
-			return t.stsc[i][1]
+// chunkCounts returns the number of samples in each chunk, mirroring
+// avifGetSampleCountOfChunk. The parser keeps stsc strictly ascending by
+// first chunk, so one forward walk finds each chunk's entry (the last one
+// whose first chunk is at most chunk+1) in O(len(chunks)+len(stsc)) total,
+// where a per-chunk search would be quadratic (#268).
+func (t *track) chunkCounts() []uint32 {
+	out := make([]uint32, len(t.chunks))
+	j := -1
+	for c := range out {
+		for j+1 < len(t.stsc) && uint64(t.stsc[j+1][0]) <= uint64(c)+1 {
+			j++
+		}
+		if j >= 0 {
+			out[c] = t.stsc[j][1]
 		}
 	}
-	return 0
+	return out
 }
 
 type sample struct{ off, n uint64 }
 
 // samples lists the track's samples (avifCodecDecodeInputFillFromSampleTable).
 func (t *track) samples(fileLen int) ([]sample, error) {
+	counts := t.chunkCounts()
 	total := uint64(0)
-	for c := range t.chunks {
-		n := t.samplesPerChunk(c)
+	for _, n := range counts {
 		if n == 0 {
 			return nil, errBox
 		}
@@ -1184,7 +1193,7 @@ func (t *track) samples(fileLen int) ([]sample, error) {
 	var ss []sample
 	si := 0
 	for c, off := range t.chunks {
-		n := t.samplesPerChunk(c)
+		n := counts[c]
 		for i := uint32(0); i < n; i++ {
 			size := t.allSize
 			if size == 0 {
@@ -1207,14 +1216,26 @@ func (t *track) samples(fileLen int) ([]sample, error) {
 	return ss, nil
 }
 
-// delta mirrors avifSampleTableGetImageDelta.
-func (t *track) delta(i int) uint32 {
-	max := 0
-	for k, e := range t.stts {
-		max += int(e[0])
-		if i < max || k == len(t.stts)-1 {
-			return e[1]
-		}
+// deltas returns the durations of the first n samples in timescale units,
+// mirroring avifSampleTableGetImageDelta for each index: past the end of
+// stts the last entry's delta repeats, and with no stts every delta is 1.
+// It walks stts once instead of once per sample (#268).
+func (t *track) deltas(n int) []uint32 {
+	out := make([]uint32, n)
+	k, end := 0, 0
+	if len(t.stts) > 0 {
+		end = int(t.stts[0][0])
 	}
-	return 1
+	for i := range out {
+		if len(t.stts) == 0 {
+			out[i] = 1
+			continue
+		}
+		for i >= end && k < len(t.stts)-1 {
+			k++
+			end += int(t.stts[k][0])
+		}
+		out[i] = t.stts[k][1]
+	}
+	return out
 }

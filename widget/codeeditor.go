@@ -1245,8 +1245,10 @@ func (c *CodeEditor) lineStyles(i int, src string) (styles []TextStyle, lazy boo
 }
 
 // codeExpandTabs replaces each tab in s with spaces up to the next tab
-// stop.
+// stop, and each line break that is not "\n" with a blank of the same
+// length (codeNoBreaks).
 func codeExpandTabs(s string, tw int) (string, []codeTab) {
+	s = codeNoBreaks(s)
 	if strings.IndexByte(s, '\t') < 0 {
 		return s, nil
 	}
@@ -1277,6 +1279,28 @@ func codeExpandTabs(s string, tw int) (string, []codeTab) {
 		i += n
 	}
 	return b.String(), tabs
+}
+
+// codeBreaks are the line breaks other than "\n" that text layout
+// breaks a line at, and codeBlanks what codeNoBreaks shows for each: a
+// blank of the same byte length, so display offsets stay source
+// offsets.
+var (
+	codeBreaks = "\r\v\f\u0085\u2028\u2029"
+	codeBlanks = strings.NewReplacer("\r", " ", "\v", " ", "\f", " ",
+		"\u0085", "\u00a0", "\u2028", "\u2007", "\u2029", "\u2007")
+)
+
+// codeNoBreaks returns the line s for display with each CR, VT, FF,
+// NEL, U+2028 and U+2029 replaced by a blank of the same length. The
+// buffer ends a line only at "\n", but the text layout would break the
+// row at these too, drawing its second half over the next line
+// (radui-go issue #173).
+func codeNoBreaks(s string) string {
+	if !strings.ContainsAny(s, codeBreaks) {
+		return s
+	}
+	return codeBlanks.Replace(s)
 }
 
 // toDisp maps a byte offset of the (composed) source line to the

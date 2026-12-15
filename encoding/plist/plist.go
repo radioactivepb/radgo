@@ -81,7 +81,9 @@ type Unmarshaler interface {
 // value that contains itself (a map, slice or pointer cycle) is an error,
 // as is a MarshalPlist method whose results keep nesting. An XML property
 // list holds dates only in the years 0000 to 9999: a time.Time outside
-// them is an error for XML (the binary format has no such limit).
+// them is an error for XML (the binary format has no such limit), and so
+// is a string or dictionary key holding invalid UTF-8 or a character XML
+// 1.0 cannot carry, such as a control character other than tab, LF and CR.
 func Marshal(v any, f Format) ([]byte, error) {
 	val, err := toValue(reflect.ValueOf(v), &toState{})
 	if err != nil {

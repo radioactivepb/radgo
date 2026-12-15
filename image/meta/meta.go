@@ -278,6 +278,9 @@ func readJPEG(br *bufio.Reader) (*Metadata, error) {
 
 func readPNG(b []byte) (*Metadata, error) {
 	m := &Metadata{Format: "png"}
+	// budget caps the bytes inflated from all compressed chunks of one
+	// file, so many large chunks cannot add up to gigabytes (#306).
+	budget := int64(maxPNGInflateTotal)
 	b = b[8:]
 	for len(b) >= 12 {
 		n := binary.BigEndian.Uint32(b)
@@ -294,15 +297,21 @@ func readPNG(b []byte) (*Metadata, error) {
 			}
 		case "iCCP":
 			if i := bytes.IndexByte(d, 0); i >= 0 && i+2 <= len(d) && m.ICC == nil {
-				m.ICC = inflate(d[i+2:])
+				m.ICC = inflate(d[i+2:], &budget)
 			}
 		case "iTXt":
-			key, text, ok := parseITXt(d)
-			if ok && key == "XML:com.adobe.xmp" && m.XMP == nil {
+			if m.XMP != nil || !bytes.HasPrefix(d, []byte("XML:com.adobe.xmp\x00")) {
+				continue // only XMP is used: never inflate other text
+			}
+			key, text, ok := parseITXt(d, &budget)
+			if ok && key == "XML:com.adobe.xmp" {
 				m.XMP = text
 			}
 		case "tEXt", "zTXt":
-			key, text, ok := parseText(typ, d)
+			if !bytes.HasPrefix(d, []byte("Raw profile type ")) {
+				continue // only raw profiles are used: never inflate other text
+			}
+			key, text, ok := parseText(typ, d, &budget)
 			if !ok || !strings.HasPrefix(key, "Raw profile type ") {
 				continue
 			}
@@ -336,12 +345,26 @@ func readPNG(b []byte) (*Metadata, error) {
 	return m, nil
 }
 
-func inflate(b []byte) []byte {
+// maxPNGInflate caps one inflated PNG chunk; maxPNGInflateTotal caps all
+// inflated chunks of one file together.
+const (
+	maxPNGInflate      = 1 << 26
+	maxPNGInflateTotal = 1 << 28
+)
+
+// inflate decompresses a zlib stream of at most maxPNGInflate bytes and
+// *budget bytes, and takes what it read from *budget.
+func inflate(b []byte, budget *int64) []byte {
+	lim := min(int64(maxPNGInflate), *budget)
+	if lim <= 0 {
+		return nil
+	}
 	zr, err := zlib.NewReader(bytes.NewReader(b))
 	if err != nil {
 		return nil
 	}
-	out, err := io.ReadAll(io.LimitReader(zr, 1<<26))
+	out, err := io.ReadAll(io.LimitReader(zr, lim))
+	*budget -= int64(len(out))
 	if err != nil {
 		return nil
 	}
@@ -349,7 +372,7 @@ func inflate(b []byte) []byte {
 }
 
 // parseITXt returns an iTXt chunk's keyword and text.
-func parseITXt(d []byte) (string, []byte, bool) {
+func parseITXt(d []byte, budget *int64) (string, []byte, bool) {
 	i := bytes.IndexByte(d, 0)
 	if i < 0 || i+3 > len(d) {
 		return "", nil, false
@@ -366,7 +389,7 @@ func parseITXt(d []byte) (string, []byte, bool) {
 		rest = rest[j+1:]
 	}
 	if compressed {
-		rest = inflate(rest)
+		rest = inflate(rest, budget)
 		if rest == nil {
 			return "", nil, false
 		}
@@ -374,7 +397,7 @@ func parseITXt(d []byte) (string, []byte, bool) {
 	return key, rest, true
 }
 
-func parseText(typ string, d []byte) (string, []byte, bool) {
+func parseText(typ string, d []byte, budget *int64) (string, []byte, bool) {
 	i := bytes.IndexByte(d, 0)
 	if i < 0 {
 		return "", nil, false
@@ -384,7 +407,7 @@ func parseText(typ string, d []byte) (string, []byte, bool) {
 		if len(rest) < 1 {
 			return "", nil, false
 		}
-		rest = inflate(rest[1:])
+		rest = inflate(rest[1:], budget)
 		if rest == nil {
 			return "", nil, false
 		}

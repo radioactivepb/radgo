@@ -79,6 +79,10 @@ const (
 	frameGoAway   = 0x07
 
 	maxFieldSection = 1 << 20
+
+	// maxInterim caps the 1xx responses RoundTrip keeps for one request;
+	// their fields together are also capped at maxFieldSection (#308).
+	maxInterim = 100
 )
 
 // HeaderField is one header field: Name (lower case for HTTP/3) and Value.
@@ -298,7 +302,8 @@ type Response struct {
 	// are removed).
 	Fields []HeaderField
 	// Interim are the 1xx responses received before this one, in order;
-	// their Body is nil.
+	// their Body is nil. RoundTrip fails if there are more than 100 or
+	// their fields total over 1 MiB.
 	Interim []*Response
 	// Body is the content. The caller must read it to io.EOF or Close
 	// it, or the stream stays open until the request's context ends.
@@ -404,54 +409,71 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 		}()
 	}
 	br := bufio.NewReaderSize(s, 32<<10)
+	resp, err := readResponseHead(br)
+	if err != nil {
+		return fail(err)
+	}
+	resp.Body = &Body{s: s, br: br, stop: stop}
+	return resp, nil
+}
+
+// readResponseHead reads frames up to the final response's HEADERS and
+// returns that response with its 1xx responses in Interim.
+func readResponseHead(br *bufio.Reader) (*Response, error) {
 	var interim []*Response
+	interimSize := 0
 	for {
 		typ, payload, err := readFrame(br, maxFieldSection)
 		if err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
-			return fail(err)
+			return nil, err
 		}
 		switch typ {
 		case frameHeaders:
 		case frameData:
-			return fail(errors.New("http3: DATA frame before HEADERS"))
+			return nil, errors.New("http3: DATA frame before HEADERS")
 		case 0x03, 0x04, 0x07, 0x0d, 0x02, 0x06, 0x08, 0x09, 0x05:
-			return fail(fmt.Errorf("http3: unexpected frame type 0x%x on request stream", typ))
+			return nil, fmt.Errorf("http3: unexpected frame type 0x%x on request stream", typ)
 		default:
 			continue
 		}
 		fields, err := qpack.DecodeFieldSection(payload, maxFieldSection)
 		if err != nil {
-			return fail(err)
+			return nil, err
 		}
 		resp := &Response{}
 		for _, f := range fields {
 			if f.Name == ":status" {
 				if resp.Status != 0 || len(f.Value) != 3 {
-					return fail(errors.New("http3: malformed :status"))
+					return nil, errors.New("http3: malformed :status")
 				}
 				resp.Status, err = strconv.Atoi(f.Value)
 				if err != nil {
-					return fail(errors.New("http3: malformed :status"))
+					return nil, errors.New("http3: malformed :status")
 				}
 				continue
 			}
 			if len(f.Name) > 0 && f.Name[0] == ':' {
-				return fail(fmt.Errorf("http3: unexpected pseudo-header %q", f.Name))
+				return nil, fmt.Errorf("http3: unexpected pseudo-header %q", f.Name)
 			}
 			resp.Fields = append(resp.Fields, f)
 		}
 		if resp.Status < 100 {
-			return fail(errors.New("http3: response without :status"))
+			return nil, errors.New("http3: response without :status")
 		}
 		if resp.Status < 200 {
+			for _, f := range resp.Fields {
+				interimSize += len(f.Name) + len(f.Value) + 32
+			}
+			if len(interim) >= maxInterim || interimSize > maxFieldSection {
+				return nil, errors.New("http3: too many interim (1xx) responses")
+			}
 			interim = append(interim, resp)
 			continue
 		}
 		resp.Interim = interim
-		resp.Body = &Body{s: s, br: br, stop: stop}
 		return resp, nil
 	}
 }

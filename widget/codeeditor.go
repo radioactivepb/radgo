@@ -1922,8 +1922,9 @@ func (c *CodeEditor) commitHeld(pre string) {
 
 // Access describes the CodeEditor to assistive technology as a
 // multi-line text (Accessible). Line geometry is given for the lines in
-// view; of a long line laid out in chunks, only the part in view is
-// given, with one x per byte of that part, not of the whole line. The
+// view; a long line laid out in chunks keeps the whole line's offsets
+// but gives x positions only for the part in view (a11y.TextLine's
+// XStart), one per byte of that part, not of the whole line. The
 // text itself is copied once per change to it, not on every update (a
 // caret blink or a scroll), as copying a 10 MB file costs milliseconds.
 func (c *CodeEditor) Access(ac *AccessContext) {
@@ -1972,8 +1973,11 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 		if r.pieces != nil {
 			bx, bw = xs[0], xs[len(xs)-1]-xs[0]
 		}
+		// Start and End are the whole line, so AT line reading and
+		// offsets stay true; X (from XStart) covers only the part
+		// described.
 		n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
-			Start: ls + s0, End: ls + s1, X: xs,
+			Start: ls, End: le, XStart: ls + s0, X: xs,
 			Bounds: gfx.Rect{X: bx, Y: wr.Y + oy + float64(ln)*lh, W: bw, H: lh},
 		})
 	}

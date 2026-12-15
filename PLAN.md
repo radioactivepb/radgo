@@ -50,6 +50,14 @@ are merged into v2 only. A thorough bug hunt comes before the 2.0 tag. Last tags
   SetText: 87 to 23 MB held), grapheme/word moves read a window (2 MB line: 15-20 ms to 4-6 us), Column 37 to 1.5 ms.
   Left: a styler still gets the whole long line per edit; AT-SPI text methods convert offsets from the text start
   (bytesAt); TextArea restyles every line per edit; highlight's validTo walk after an edit is O(lines).
+  Review fixes: a long line's access node keeps the whole line's Start and End (AT-SPI line reading reads the whole
+  line from any offset in it) and gives x positions only for the part in view through the new additive
+  `a11y.TextLine.XStart` (zero keeps the old meaning; the AT-SPI adapter pins offsets outside X to the view's edges
+  and walks only X; TestClippedLongLine). `Find(nil, ...)` reports no match and `ReplaceAll(nil, ...)` replaces
+  nothing, instead of panicking. ReplaceAll is linear in the matches (1 MB file, `return` to `RETURN`: 50,000
+  matches 0.38 s, 100,000 0.75 s, 200,000 1.6 s, 500,000 4.4 s; about 10 KB short-lived allocation per match, peak
+  Sys 58 to 443 MB), mostly radlib buffer.Apply splitting and joining its tree once per edit; left as is and
+  documented in its godoc.
 
 ## v1.2.0
 

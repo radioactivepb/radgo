@@ -44,10 +44,12 @@ type Callback struct {
 	OnDone func(data uint32)
 }
 
-// Dispatch decodes event op for the Callback (Object).
+// Dispatch decodes event op for the Callback (Object). done is a
+// destructor event: the callback is destroyed once it arrives.
 func (c *Callback) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		data := m.Uint()
+		c.conn.destroyed(c.id)
 		if c.OnDone != nil {
 			c.OnDone(data)
 		}

@@ -252,7 +252,10 @@ func TestDispatchTimeoutZeroReadsPending(t *testing.T) {
 	if ok, err := c.DispatchTimeout(0); !ok || err != nil || got != 1 {
 		t.Fatalf("waiting event: %v %v, callbacks %d", ok, err, got)
 	}
-	// A pending Wake does not stop it reading, and is taken.
+	// A pending Wake does not stop it reading, and is taken. done
+	// destroyed cb, so the next event goes to a new callback.
+	cb = &Callback{OnDone: func(uint32) { got++ }}
+	c.Register(&cb.Proxy, cb)
 	server.Write(msg(cb.id, 0, order.AppendUint32(nil, 6)))
 	c.Wake()
 	if ok, err := c.DispatchTimeout(0); !ok || err != nil || got != 2 {

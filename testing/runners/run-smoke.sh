@@ -15,8 +15,8 @@
 # Bash 3.2 compatible (macOS default /bin/bash): no associative arrays, no ${v,,}, no mapfile.
 
 # The commits under test. Change them here only.
-RADLIB_COMMIT=99260141  # TODO-REPIN: re-pin after the remaining fixes merge
-RADUI_COMMIT=812973c  # TODO-REPIN: re-pin after the remaining fixes merge
+RADLIB_COMMIT=0215e9f6
+RADUI_COMMIT=353b755b
 
 BASE="${RADTEST_DIR:-$HOME/radtest-1.3.0}"
 LOGDIR="$BASE/logs"

@@ -249,7 +249,9 @@ func (z *Reader) frameHeader() error {
 			if err != nil {
 				return err
 			}
-			if _, err := z.r.Discard(int(n)); err != nil {
+			// CopyN, not Discard(int(n)): on 32-bit platforms a size of
+			// 2 GiB or more would be a negative int.
+			if _, err := io.CopyN(io.Discard, z.r, int64(n)); err != nil {
 				return unexpected(err)
 			}
 		default:

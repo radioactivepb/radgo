@@ -132,9 +132,16 @@ func lockEvents(ctx context.Context) (<-chan bool, func()) {
 		stops = append(stops, func() { bus.Close() })
 	}
 	if bus, err := dbus.SystemClient(); err == nil {
+		// login1 emits Lock and Unlock from the session's real object
+		// path (not .../session/auto), and for every session on the
+		// machine: listen only on ours, and not at all if it is unknown.
+		path := ownSessionPath(ctx, bus)
 		for member, locked := range map[string]bool{"Lock": true, "Unlock": false} {
+			if path == "" {
+				break
+			}
 			locked := locked
-			if stop, err := bus.Subscribe(ctx, dbus.Match{Sender: login, Iface: sessIfc, Member: member}, func(*dbus.Message) { send(locked) }); err == nil {
+			if stop, err := bus.Subscribe(ctx, dbus.Match{Sender: login, Path: path, Iface: sessIfc, Member: member}, func(*dbus.Message) { send(locked) }); err == nil {
 				stops = append(stops, stop)
 			}
 		}
@@ -145,4 +152,20 @@ func lockEvents(ctx context.Context) (<-chan bool, func()) {
 			s()
 		}
 	}
+}
+
+// ownSessionPath returns the login1 object path of this process's session,
+// or "" if it cannot be found.
+func ownSessionPath(ctx context.Context, bus *dbus.Client) string {
+	v, err := bus.GetProperty(ctx, login, session, sessIfc, "Id")
+	id, _ := v.(string)
+	if err != nil || id == "" {
+		return ""
+	}
+	vs, err := bus.Call(ctx, login, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "GetSession", "s", id)
+	if err != nil || len(vs) != 1 {
+		return ""
+	}
+	p, _ := vs[0].(string)
+	return p
 }

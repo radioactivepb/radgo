@@ -372,7 +372,8 @@ func TimeSerial(t time.Time) float64 {
 	y, m, d := t.Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	base := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
-	days := math.Round(day.Sub(base).Hours() / 24)
+	// Unix seconds, not time.Duration, which saturates after 292 years.
+	days := float64((day.Unix() - base.Unix()) / 86400)
 	if days < 61 && days >= 1 {
 		days--
 	}

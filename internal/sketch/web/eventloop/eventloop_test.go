@@ -147,3 +147,15 @@ func TestTurnFlag(t *testing.T) {
 	}()
 	f.enter("Step")
 }
+
+// TestVirtualClockNestedAdvance is the regression test for #272: an
+// Advance called from a callback must not be undone by the outer one.
+func TestVirtualClockNestedAdvance(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	c := NewVirtualClock(t0)
+	c.AfterFunc(5*time.Second, func() { c.Advance(100 * time.Second) })
+	c.Advance(10 * time.Second)
+	if got := c.Now().Sub(t0); got != 105*time.Second {
+		t.Fatalf("Now = t0+%v, want t0+105s", got)
+	}
+}

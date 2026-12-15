@@ -43,7 +43,8 @@ type cmap struct {
 	uni      map[uint64]string
 	uniR     []uniRange
 	cid      map[uint64]uint32
-	cidR     []cidRange
+	cidR     []cidRange // sorted by lo; see sortCID
+	cidMaxHi []uint32   // cidMaxHi[i] is the largest hi among cidR[:i+1]
 	parent   *cmap
 }
 
@@ -104,9 +105,11 @@ func (c *cmap) lookupCID(code uint32, n int) (uint32, bool) {
 		if v, ok := m.cid[codeKey(code, n)]; ok {
 			return v, true
 		}
-		i := sort.Search(len(m.cidR), func(i int) bool { return m.cidR[i].hi >= code })
-		for ; i < len(m.cidR) && m.cidR[i].lo <= code; i++ {
-			if r := m.cidR[i]; r.n == n && code >= r.lo && code <= r.hi {
+		// The last range starting at or below code, then back while some
+		// range so far still reaches code.
+		i := sort.Search(len(m.cidR), func(i int) bool { return m.cidR[i].lo > code }) - 1
+		for ; i >= 0 && m.cidMaxHi[i] >= code; i-- {
+			if r := m.cidR[i]; r.n == n && code <= r.hi {
 				return r.cid + code - r.lo, true
 			}
 		}
@@ -354,8 +357,21 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 		}
 	}
 done:
-	sort.Slice(c.cidR, func(i, j int) bool { return c.cidR[i].hi < c.cidR[j].hi })
+	c.sortCID()
 	return c
+}
+
+// sortCID orders the CID ranges by their first code and records the running
+// maximum of their last codes, so lookupCID finds a range that contains a
+// code even when ranges nest or overlap.
+func (c *cmap) sortCID() {
+	sort.SliceStable(c.cidR, func(i, j int) bool { return c.cidR[i].lo < c.cidR[j].lo })
+	c.cidMaxHi = make([]uint32, len(c.cidR))
+	var mx uint32
+	for i, r := range c.cidR {
+		mx = max(mx, r.hi)
+		c.cidMaxHi[i] = mx
+	}
 }
 
 // identityCMap is Identity-H / Identity-V: two-byte codes equal to CIDs.
@@ -364,12 +380,14 @@ func identityCMap(vertical bool) *cmap {
 	if vertical {
 		name = "Identity-V"
 	}
-	return &cmap{
+	c := &cmap{
 		name:     name,
 		vertical: vertical,
 		space:    []codeRange{{[]byte{0, 0}, []byte{0xff, 0xff}}},
 		cidR:     []cidRange{{0, 0xffff, 2, 0}},
 	}
+	c.sortCID()
+	return c
 }
 
 // legacyCMap describes a predefined CJK CMap by the byte encoding its

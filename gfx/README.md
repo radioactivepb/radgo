@@ -3,10 +3,10 @@
 # gfx
 
 ```go
-import "git.radon.win/radon/radui-go/gfx"
+import "git.radon.win/radon/radui-go/v2/gfx"
 ```
 
-Package gfx is radui's 2D drawing API: the CPU rasterizer from radlib\-go's [git.radon.win/radon/radlib\\\-go/image/gfx](<https://pkg.go.dev/git.radon.win/radon/radlib-go/image/gfx/>), under the name radui has always used. Every type here is an alias of the radlib type of the same name, so values pass freely between the two packages and code written against either works with both. The full documentation, tests and Examples live in radlib\-go; this package only re\-exports them (alias.go is generated, see go generate).
+Package gfx is radui's 2D drawing API: the CPU rasterizer from radlib\-go's [git.radon.win/radon/radlib\\\-go/v2/image/gfx](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/image/gfx/>), under the name radui has always used. Every type here is an alias of the radlib type of the same name, so values pass freely between the two packages and code written against either works with both. The full documentation, tests and Examples live in radlib\-go; this package only re\-exports them (alias.go is generated, see go generate).
 
 A Surface holds premultiplied\-alpha pixels in B, G, R, A byte order (a little\-endian 0xAARRGGBB word). That matches Wayland's ARGB8888 and CoreGraphics' premultiplied\-first, 32\-bit little\-endian layout, so a window can hand its framebuffer to the compositor without converting it. Surface also implements image.Image and draw.Image.
 
@@ -44,7 +44,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 func main() {
@@ -605,7 +605,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 func main() {

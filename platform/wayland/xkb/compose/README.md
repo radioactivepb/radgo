@@ -3,7 +3,7 @@
 # compose
 
 ```go
-import "git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
+import "git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
 ```
 
 Package compose reads X11 Compose tables (the files behind dead keys and the Compose key) and runs the key sequences through them.
@@ -46,8 +46,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
-	"git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
 )
 
 func main() {
@@ -169,8 +169,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
-	"git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
 )
 
 func main() {
@@ -229,7 +229,7 @@ type Table struct {
 func Load() (*Table, error)
 ```
 
-Load reads the user's Compose file the way X11 and xkbcommon look for it: \\$XCOMPOSEFILE, \~/.XCompose, \\$XDG\_CONFIG\_HOME/XCompose, else the system table for the locale. The first existing file is used, with its include lines (a missing include is skipped). It returns an error when there is no system table for the locale, or when the file cannot be read; in the second case the Table holds what was read before the error. Run it once at start: it reads files.
+Load reads the user's Compose file the way X11 and xkbcommon look for it: \$XCOMPOSEFILE, \~/.XCompose, \$XDG\_CONFIG\_HOME/XCompose, else the system table for the locale. The first existing file is used, with its include lines (a missing include is skipped). It returns an error when there is no system table for the locale, or when the file cannot be read; in the second case the Table holds what was read before the error. Run it once at start: it reads files.
 
 <a name="Table.NewState"></a>
 ### func (\*Table) NewState

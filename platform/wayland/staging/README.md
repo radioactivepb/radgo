@@ -3,7 +3,7 @@
 # staging
 
 ```go
-import "git.radon.win/radon/radui-go/platform/wayland/staging"
+import "git.radon.win/radon/radui-go/v2/platform/wayland/staging"
 ```
 
 Package staging has Wayland bindings for protocols that are still settling: xdg\-activation\-v1, xdg\-toplevel\-icon\-v1, ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
@@ -134,8 +134,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
-	"git.radon.win/radon/radui-go/platform/wayland/staging"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
 )
 
 func main() {
@@ -640,7 +640,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland/staging"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
 )
 
 func main() {

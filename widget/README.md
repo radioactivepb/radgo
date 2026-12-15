@@ -3,7 +3,7 @@
 # widget
 
 ```go
-import "git.radon.win/radon/radui-go/widget"
+import "git.radon.win/radon/radui-go/v2/widget"
 ```
 
 Package widget is radui\-go's retained widget toolkit: a tree of widgets laid out with flex\-style rows and columns, themed (light and dark), and driven by the same explicit poll loop as package window.
@@ -39,6 +39,8 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
+A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
+
 ### Writing widgets
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
@@ -51,7 +53,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### The event loop
 
@@ -213,6 +215,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) Drop(mime string, data []byte, pos gfx.Point)](<#CodeEditor.Drop>)
   - [func (c \*CodeEditor) EditMenu() []\*MenuItem](<#CodeEditor.EditMenu>)
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
+  - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
@@ -223,6 +226,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) ReadOnly() bool](<#CodeEditor.ReadOnly>)
   - [func (c \*CodeEditor) Redo()](<#CodeEditor.Redo>)
   - [func (c \*CodeEditor) Replace(start, end int, s string)](<#CodeEditor.Replace>)
+  - [func (c \*CodeEditor) ReplaceAll(re \*regexp.Regexp, repl string) int](<#CodeEditor.ReplaceAll>)
   - [func (c \*CodeEditor) Restyle()](<#CodeEditor.Restyle>)
   - [func (c \*CodeEditor) ScrollTo(p gfx.Point)](<#CodeEditor.ScrollTo>)
   - [func (c \*CodeEditor) Select(anchor, caret int)](<#CodeEditor.Select>)
@@ -260,6 +264,20 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*ColorPicker) SetColor(c gfx.Color)](<#ColorPicker.SetColor>)
   - [func (p \*ColorPicker) SetHSV(h colorspace.HSV)](<#ColorPicker.SetHSV>)
   - [func (p \*ColorPicker) SetSwatches(cs []gfx.Color)](<#ColorPicker.SetSwatches>)
+- [type Command](<#Command>)
+  - [func MenuCommands(title string, items []\*MenuItem) []Command](<#MenuCommands>)
+- [type CommandPalette](<#CommandPalette>)
+  - [func NewCommandPalette(cmds []Command) \*CommandPalette](<#NewCommandPalette>)
+  - [func (p \*CommandPalette) Access(c \*AccessContext)](<#CommandPalette.Access>)
+  - [func (p \*CommandPalette) Close()](<#CommandPalette.Close>)
+  - [func (p \*CommandPalette) Event(e Event) bool](<#CommandPalette.Event>)
+  - [func (p \*CommandPalette) Measure(c Constraints) Size](<#CommandPalette.Measure>)
+  - [func (p \*CommandPalette) Overflows() bool](<#CommandPalette.Overflows>)
+  - [func (p \*CommandPalette) Paint(pt \*Painter)](<#CommandPalette.Paint>)
+  - [func (p \*CommandPalette) Query() string](<#CommandPalette.Query>)
+  - [func (p \*CommandPalette) Results() []Command](<#CommandPalette.Results>)
+  - [func (p \*CommandPalette) SetCommands(cmds []Command)](<#CommandPalette.SetCommands>)
+  - [func (p \*CommandPalette) SetQuery(s string)](<#CommandPalette.SetQuery>)
 - [type Constraints](<#Constraints>)
   - [func Loose(s Size) Constraints](<#Loose>)
   - [func Tight(s Size) Constraints](<#Tight>)
@@ -284,7 +302,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DatePicker) ThemeChanged()](<#DatePicker.ThemeChanged>)
 - [type DayState](<#DayState>)
 - [type Dialog](<#Dialog>)
-  - [func NewDialog(title string, body Widget, buttons ...\*Button) \*Dialog](<#NewDialog>)
+  - [func NewDialog(title string, body Widget) \*Dialog](<#NewDialog>)
   - [func (d \*Dialog) Access(c \*AccessContext)](<#Dialog.Access>)
   - [func (d \*Dialog) AddButton(label string, kind ButtonKind, fn func() bool) \*Button](<#Dialog.AddButton>)
   - [func (d \*Dialog) AddCancelButton(label string, fn func()) \*Button](<#Dialog.AddCancelButton>)
@@ -440,6 +458,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (b \*MenuBar) AddMenu(title string, items ...\*MenuItem) \*MenuBar](<#MenuBar.AddMenu>)
   - [func (b \*MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...\*MenuItem) \*MenuBar](<#MenuBar.AddRoleMenu>)
   - [func (b \*MenuBar) Attached()](<#MenuBar.Attached>)
+  - [func (b \*MenuBar) Commands() []Command](<#MenuBar.Commands>)
   - [func (b \*MenuBar) Event(e Event) bool](<#MenuBar.Event>)
   - [func (b \*MenuBar) Measure(c Constraints) Size](<#MenuBar.Measure>)
   - [func (b \*MenuBar) Paint(p \*Painter)](<#MenuBar.Paint>)
@@ -554,6 +573,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) SetLocale(t locale.Tag)](<#Root.SetLocale>)
   - [func (r \*Root) SetPrimarySelection(s string)](<#Root.SetPrimarySelection>)
   - [func (r \*Root) SetTheme(t \*Theme)](<#Root.SetTheme>)
+  - [func (r \*Root) ShowCommandPalette(p \*CommandPalette)](<#Root.ShowCommandPalette>)
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
   - [func (r \*Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Root.ShowPopoverAt>)
@@ -625,6 +645,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*SpinBox) Measure(c Constraints) Size](<#SpinBox.Measure>)
   - [func (s \*SpinBox) PaintOver(p \*Painter)](<#SpinBox.PaintOver>)
   - [func (s \*SpinBox) SetValue(v float64)](<#SpinBox.SetValue>)
+  - [func (s \*SpinBox) ThemeChanged()](<#SpinBox.ThemeChanged>)
   - [func (s \*SpinBox) Value() float64](<#SpinBox.Value>)
 - [type Spinner](<#Spinner>)
   - [func NewSpinner() \*Spinner](<#NewSpinner>)
@@ -866,6 +887,18 @@ const DefaultCodeUndoLimit = 10000
 const DefaultDialogWidth = 560
 ```
 
+<a name="DefaultPaletteRows"></a>DefaultPaletteRows is how many results a CommandPalette shows at once when its MaxRows is zero; more scroll.
+
+```go
+const DefaultPaletteRows = 8
+```
+
+<a name="DefaultPaletteWidth"></a>DefaultPaletteWidth is the width cap, in logical pixels, of a CommandPalette whose MaxWidth is zero.
+
+```go
+const DefaultPaletteWidth = 560
+```
+
 <a name="MaxInlineImageSide"></a>MaxInlineImageSide is the largest width or height, in logical pixels, an InlineImage is shown at; a larger one is scaled down to fit, keeping its aspect ratio, so an absurd size or a decoded picture of extreme shape cannot make a paragraph (or an exported PDF) millions of pixels tall.
 
 ```go
@@ -984,7 +1017,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -1024,7 +1057,7 @@ PlatformShortcut is deprecated: write "Primary\+S" instead, as in the MenuBar.Sh
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -1076,8 +1109,8 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -1134,8 +1167,8 @@ import (
 	"os"
 	"os/signal"
 
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -1242,9 +1275,9 @@ import (
 	"errors"
 	"log"
 
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -1287,8 +1320,8 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -1992,8 +2025,8 @@ import (
 	"image"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/web/html"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -2041,7 +2074,7 @@ image https://example.com/posts/pic.jpg
 func MarkdownBlocks(doc *markdown.Node) []Block
 ```
 
-MarkdownBlocks converts a document parsed by radlib\-go's doc/markdown into Blocks for a DocView. Each block's Source range is its node's, links carry their destination (a string) as the span's Link, an image alone in a paragraph becomes a BlockImage whose Image is its destination, an image inside text becomes a span with an InlineImage whose Src is its destination (the span has no Link of its own unless the image is inside a link, whose destination it then carries, and is not Muted), and footnotes become a numbered list at the end. Nothing is fetched: DocView's LoadImage or LoadImageAsync turns a destination into a picture, and without them the alternative text is shown as a link to the destination.
+MarkdownBlocks converts a document parsed by radlib\-go's doc/markdown into Blocks for a DocView. Each block's Source range is its node's, links carry their destination (a string) as the span's Link, an image alone in a paragraph becomes a BlockImage whose Image is its destination, an image inside text becomes a span with an InlineImage whose Src is its destination (the span has no Link of its own unless the image is inside a link, whose destination it then carries, and is not Muted), and footnotes become a numbered list at the end. Quotes, lists and items nest at most 100 levels deep (a deeper one is shown as a paragraph of its plain text), so a hostile document cannot build an arbitrarily deep widget tree. Nothing is fetched: DocView's LoadImage or LoadImageAsync turns a destination into a picture, and without them the alternative text is shown as a link to the destination.
 
 <a name="BlockKind"></a>
 ## type BlockKind
@@ -2299,7 +2332,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -2485,7 +2518,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -2571,7 +2604,9 @@ Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlight
 
 Not supported: code folding, a minimap, language\-server features (completion, diagnostics, go to definition), multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
-A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunk it touches, and only the chunks in view are drawn. Typing or moving the caret in a 2 MB line takes milliseconds, not the second it took when such a line was laid out whole (radui\-go issue \#114), but each edit still reads the whole line once (a few milliseconds for 2 MB), and so does a styler's StyleLine. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
+A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
+
+Find and ReplaceAll search with a regexp where the buffer keeps the text, a line at a time, so a find bar can search a large file on every keystroke without copying it; MatchStyler marks the same matches. For assistive technology the text is copied once per change and a long line in view is described only where it shows.
 
 Offsets in the API are byte offsets into the UTF\-8 text. Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
 
@@ -2633,7 +2668,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -2675,7 +2710,7 @@ AcceptDrop takes dropped text, or files as their paths.
 func (c *CodeEditor) Access(ac *AccessContext)
 ```
 
-Access describes the CodeEditor to assistive technology as a multi\-line text (Accessible). Line geometry is given for the lines in view.
+Access describes the CodeEditor to assistive technology as a multi\-line text (Accessible). Line geometry is given for the lines in view; a long line laid out in chunks keeps the whole line's offsets but gives x positions only for the part in view (a11y.TextLine's XStart), one per byte of that part, not of the whole line. The text itself is copied once per change to it, not on every update (a caret blink or a scroll), as copying a 10 MB file costs milliseconds.
 
 <a name="CodeEditor.AccessRequest"></a>
 ### func (\*CodeEditor) AccessRequest
@@ -2785,6 +2820,68 @@ func (c *CodeEditor) Event(e Event) bool
 
 Event handles an input event for the CodeEditor and reports whether it used it (Widget).
 
+<a name="CodeEditor.Find"></a>
+### func (\*CodeEditor) Find
+
+```go
+func (c *CodeEditor) Find(re *regexp.Regexp, from int, backward bool) (start, end int, ok bool)
+```
+
+Find returns the next match of re: forward, the first that starts at or after byte offset from; with backward, the last that starts before from. Matches are found a line at a time, as MatchStyler marks them, so a match does not span lines and an empty match does not count. ok is false when there is none that way, or re is nil; to wrap around, search again from 0 or from the end.
+
+It reads the text where the buffer keeps it, a line at a time, without copying the whole text: searching a 10 MB file costs about what the pattern costs (tens of milliseconds for a word), so a find bar can search as the user types.
+
+<details><summary>Example</summary>
+<p>
+
+A find bar steps through the matches of what the user typed with Find, wrapping at the end, and marks them all with a MatchStyler.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	code := widget.NewCodeEditor()
+	code.SetText("let x = 1\nlet y = x + 1\n")
+	re := regexp.MustCompile(regexp.QuoteMeta("x"))
+	code.SetStyler(&widget.MatchStyler{Pattern: re})
+	next := func() {
+		_, from := code.Selection()
+		start, end, ok := code.Find(re, from, false)
+		if !ok { // wrap around
+			start, end, ok = code.Find(re, 0, false)
+		}
+		if ok {
+			code.Select(start, end)
+			fmt.Println("match at", code.Buffer().Pos(start))
+		}
+	}
+	next()
+	next()
+	next()
+	fmt.Println(code.ReplaceAll(re, "z"), "replaced:", strings.ReplaceAll(code.Text(), "\n", " | "))
+}
+```
+
+#### Output
+
+```
+match at {0 4}
+match at {1 8}
+match at {0 4}
+2 replaced: let z = 1 | let y = z + 1 |
+```
+
+</p>
+</details>
+
 <a name="CodeEditor.IME"></a>
 ### func (\*CodeEditor) IME
 
@@ -2873,7 +2970,18 @@ Redo redoes the last undone edit, as Ctrl\+Shift\+Z does.
 func (c *CodeEditor) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, moved by the change when they are at or after start. OnChange is called.
+Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, moved by the change when they are at or after start. OnChange is called. An offset inside a multi\-byte character moves back to its start, so the text stays valid UTF\-8.
+
+<a name="CodeEditor.ReplaceAll"></a>
+### func (\*CodeEditor) ReplaceAll
+
+```go
+func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
+```
+
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+
+Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
 <a name="CodeEditor.Restyle"></a>
 ### func (\*CodeEditor) Restyle
@@ -3224,6 +3332,168 @@ func (p *ColorPicker) SetSwatches(cs []gfx.Color)
 
 SetSwatches sets the preset colours shown under the field; nil hides the row.
 
+<a name="Command"></a>
+## type Command
+
+Command is one entry of a CommandPalette.
+
+```go
+type Command struct {
+    // Title is the command's name, what the user types to find it and
+    // what screen readers read out ("Save File", "View: Zoom In").
+    Title string
+    // Shortcut is shown opposite the title, in the form MenuItem.Shortcut
+    // takes ("Primary+S" shows as "⌘S" on macOS and "Ctrl+S" elsewhere).
+    // It is a label only; the palette binds no key.
+    Shortcut string
+    // Run is called when the user picks the command, after the palette
+    // has closed, so it may show a dialog or open another palette. A
+    // nil Run just closes the palette.
+    Run func()
+    // Disabled commands are listed muted and cannot be run.
+    Disabled bool
+}
+```
+
+<a name="MenuCommands"></a>
+### func MenuCommands
+
+```go
+func MenuCommands(title string, items []*MenuItem) []Command
+```
+
+MenuCommands returns the commands for items, as a command palette's source from an app's menus: every item that has an Action becomes a Command titled "Menu: Item" (submenus add their titles, "File: Recent: a.txt"), keeping its Shortcut. Disabled is copied when MenuCommands runs, and Checked and Role are not carried over, so call MenuCommands (or MenuBar.Commands) again, and SetCommands, each time before showing a palette built from menus whose state changes. Separators and items without an Action are left out.
+
+<a name="CommandPalette"></a>
+## type CommandPalette
+
+CommandPalette is a searchable list of commands in a popup near the top of the window, for "run any command": a text field filters the commands as the user types, with the best match first and the matched letters highlighted (fuzzy matching by radlib's text/fuzzy). Make one with NewCommandPalette and show it with Root.ShowCommandPalette.
+
+Keys, with focus staying in the field: Up and Down move through the results (wrapping at the ends, skipping disabled commands), Page Up and Page Down move by a page, Home and End jump to the first and last result (so they do not move the caret in the search text; Left and Right still do), Enter runs the chosen command and Escape closes the palette. A click on a result runs it; a click outside closes the palette. With no text, every command shows in the order given.
+
+In a right\-to\-left layout (Base.Direction) the title is at the right and the shortcut at the left. To screen readers the palette is a dialog holding a text field and a list whose items are the results.
+
+```go
+type CommandPalette struct {
+    Base
+    // Commands is what the palette offers. After changing it call
+    // SetCommands, which also refreshes the results. (A shortened
+    // Commands that skipped SetCommands does not panic, but the results
+    // are stale until the next refresh.)
+    Commands []Command
+    // MaxWidth is the widest the palette may be, in logical pixels. Zero
+    // means DefaultPaletteWidth. It shrinks to fit a smaller window.
+    MaxWidth float64
+    // MaxRows is how many results show before the list scrolls. Zero
+    // means DefaultPaletteRows.
+    MaxRows int
+    // OnClose, if set, is called when the palette closes, however it
+    // closed (a command ran, Escape, a click outside, Close), before the
+    // chosen command's Run.
+    OnClose func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewCommandPalette"></a>
+### func NewCommandPalette
+
+```go
+func NewCommandPalette(cmds []Command) *CommandPalette
+```
+
+NewCommandPalette returns a palette of cmds. placeholder in the search field reads "Type a command".
+
+<a name="CommandPalette.Access"></a>
+### func (\*CommandPalette) Access
+
+```go
+func (p *CommandPalette) Access(c *AccessContext)
+```
+
+Access describes the CommandPalette to assistive technology (Accessible).
+
+<a name="CommandPalette.Close"></a>
+### func (\*CommandPalette) Close
+
+```go
+func (p *CommandPalette) Close()
+```
+
+Close closes the palette and gives the keyboard back to the widget that had it before ShowCommandPalette. It does nothing when the palette is not showing.
+
+<a name="CommandPalette.Event"></a>
+### func (\*CommandPalette) Event
+
+```go
+func (p *CommandPalette) Event(e Event) bool
+```
+
+Event keeps clicks on the panel itself from reaching what is below (Widget).
+
+<a name="CommandPalette.Measure"></a>
+### func (\*CommandPalette) Measure
+
+```go
+func (p *CommandPalette) Measure(c Constraints) Size
+```
+
+Measure returns the size the palette wants within c (Widget).
+
+<a name="CommandPalette.Overflows"></a>
+### func (\*CommandPalette) Overflows
+
+```go
+func (p *CommandPalette) Overflows() bool
+```
+
+Overflows reports that the palette draws outside its rectangle (Overflower).
+
+<a name="CommandPalette.Paint"></a>
+### func (\*CommandPalette) Paint
+
+```go
+func (p *CommandPalette) Paint(pt *Painter)
+```
+
+Paint draws the palette's panel (Widget).
+
+<a name="CommandPalette.Query"></a>
+### func (\*CommandPalette) Query
+
+```go
+func (p *CommandPalette) Query() string
+```
+
+Query returns the text typed in the search field.
+
+<a name="CommandPalette.Results"></a>
+### func (\*CommandPalette) Results
+
+```go
+func (p *CommandPalette) Results() []Command
+```
+
+Results returns the commands shown now, best match first. The slice is a copy. If Commands was shortened without SetCommands, results that no longer exist are left out.
+
+<a name="CommandPalette.SetCommands"></a>
+### func (\*CommandPalette) SetCommands
+
+```go
+func (p *CommandPalette) SetCommands(cmds []Command)
+```
+
+SetCommands replaces the commands and refreshes the results for the text in the field.
+
+<a name="CommandPalette.SetQuery"></a>
+### func (\*CommandPalette) SetQuery
+
+```go
+func (p *CommandPalette) SetQuery(s string)
+```
+
+SetQuery sets the text in the search field and refreshes the results.
+
 <a name="Constraints"></a>
 ## type Constraints
 
@@ -3464,7 +3734,7 @@ type DayState struct {
 <a name="Dialog"></a>
 ## type Dialog
 
-Dialog is a modal panel above the window's content: a title, a body and a row of buttons. Make one with NewDialog (the zero Dialog has no content) and show it with Root.ShowDialog. The buttons given to NewDialog do not close it: their OnClick calls Close. Buttons added with AddButton and AddCancelButton close it themselves. Root.Alert, Confirm and Prompt build and show common dialogs.
+Dialog is a modal panel above the window's content: a title, a body and a row of buttons. Make one with NewDialog (the zero Dialog has no content), add its buttons with AddButton and AddCancelButton, which close it themselves, and show it with Root.ShowDialog. Root.Alert, Confirm and Prompt build and show common dialogs.
 
 ```go
 type Dialog struct {
@@ -3474,7 +3744,7 @@ type Dialog struct {
     // Escape do nothing.
     OnCancel func()
     // Default is clicked by Enter when focus is not on another button.
-    // NewDialog sets it to the first ButtonPrimary among its buttons.
+    // AddButton sets it to the first ButtonPrimary button added.
     Default *Button
     // MaxWidth is the widest the dialog's content may be, in
     // logical pixels. Zero means DefaultDialogWidth. The dialog still
@@ -3488,10 +3758,17 @@ type Dialog struct {
 ### func NewDialog
 
 ```go
-func NewDialog(title string, body Widget, buttons ...*Button) *Dialog
+func NewDialog(title string, body Widget) *Dialog
 ```
 
-NewDialog builds a dialog. Buttons are placed right\-aligned in the given order.
+NewDialog builds a dialog with a title and a body and no buttons. Add them with AddButton and AddCancelButton, which place them right\-aligned in the order added and close the dialog when clicked.
+
+```
+d := widget.NewDialog("Delete note?", widget.NewParagraph("This cannot be undone."))
+d.AddCancelButton("", nil)
+d.AddButton("Delete", widget.ButtonPrimary, func() bool { del(); return true })
+root.ShowDialog(d)
+```
 
 <a name="Dialog.Access"></a>
 ### func (\*Dialog) Access
@@ -3520,7 +3797,7 @@ A dialog whose buttons close it themselves: no variable declared before the butt
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -3650,8 +3927,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/intl/locale"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -3768,8 +4045,8 @@ DocView renders blocks from any markup, here built by hand.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -4022,7 +4299,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -4133,8 +4410,8 @@ An expander whose header carries an add button.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
 )
 
 func main() {
@@ -4415,7 +4692,7 @@ type FrameCopier interface {
 <a name="Grid"></a>
 ## type Grid
 
-Grid lays its children out in rows of Cols cells, filled row by row. Each column is as wide as its widest child and each row as tall as its tallest; Grow shares spare width between the columns. Children fill their cell's width and sit in its height by AlignSelf (centered by default). Hidden children take no cell.
+Grid lays its children out in rows of Cols cells, filled row by row. Each column is as wide as its widest child and each row as tall as its tallest; ColGrow shares spare width between the columns. Children fill their cell's width and sit in its height by AlignSelf (centered by default). Hidden children take no cell.
 
 The zero Grid is usable: one column, with the theme's spacing.
 
@@ -4427,9 +4704,10 @@ type Grid struct {
     // Cols is the number of columns; less than 1 means 1.
     Cols           int
     ColGap, RowGap float64 // 0 means the theme's spacing
-    // Grow weights each column's share of spare width; missing entries
-    // are 0.
-    Grow    []float64
+    // ColGrow weights each column's share of spare width; missing
+    // entries are 0. (Grow, from Base, is the grid's own share of its
+    // parent's spare space, as on every widget.)
+    ColGrow []float64
     Padding Insets
     // contains filtered or unexported fields
 }
@@ -4554,9 +4832,9 @@ Any function with the Icon signature is an icon: here a filled dot, used for an 
 package main
 
 import (
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
 )
 
 func main() {
@@ -5109,7 +5387,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -5421,7 +5699,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -5475,7 +5753,7 @@ SetMarkdown parses and shows src.
 <a name="MatchStyler"></a>
 ## type MatchStyler
 
-MatchStyler is a TextStyler that marks every match of a pattern, as find bars highlight all hits. Matches are found a line at a time, so a pattern that spans lines marks nothing. After changing Pattern or the colours, call TextArea.Restyle. Combine it with other stylers (syntax colours) using CombineStylers; put it last so its background wins.
+MatchStyler is a TextStyler that marks every match of a pattern, as find bars highlight all hits. Matches are found a line at a time, so a pattern that spans lines marks nothing. After changing Pattern or the colours, call TextArea.Restyle. Combine it with other stylers (syntax colours) using CombineStylers; put it last so its background wins. CodeEditor.Find and ReplaceAll step through the same matches.
 
 ```go
 type MatchStyler struct {
@@ -5503,7 +5781,7 @@ package main
 import (
 	"regexp"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -5617,6 +5895,15 @@ func (b *MenuBar) Attached()
 
 Attached makes the bar known to its Root, which shows it in the system menu bar where there is one (Attacher).
 
+<a name="MenuBar.Commands"></a>
+### func (\*MenuBar) Commands
+
+```go
+func (b *MenuBar) Commands() []Command
+```
+
+Commands returns the commands of the bar's menus (see MenuCommands), each titled with its menu's title.
+
 <a name="MenuBar.Event"></a>
 ### func (\*MenuBar) Event
 
@@ -5664,8 +5951,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -5728,7 +6015,7 @@ type MenuItem struct {
     Icon Icon
     // Separator makes the item a divider line; other fields are ignored.
     Separator bool
-    // Submenu opens to the side.
+    // Submenu opens to the side. An empty Submenu is the same as none.
     Submenu []*MenuItem
     // Role marks an item the platform keeps a place for. In a MenuBar
     // shown in the macOS menu bar (see MenuBar), items with a role move
@@ -6670,7 +6957,7 @@ If a field that was composing with an input method loses the focus while the eve
 func (r *Root) HandleAccess(req a11y.Request)
 ```
 
-HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, are ignored, as clicks and keys would be; nothing reports that. Call it on the UI goroutine (widget.Run posts requests there).
+HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, or covered by a modal layer, are ignored, as clicks and keys would be; nothing reports that. Call it on the UI goroutine (widget.Run posts requests there).
 
 <a name="Root.Host"></a>
 ### func (\*Root) Host
@@ -6876,7 +7163,7 @@ A View menu's "Use the desktop's colours" item, and the light and dark items tha
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -6920,6 +7207,15 @@ func (r *Root) SetTheme(t *Theme)
 ```
 
 SetTheme switches themes and repaints everything.
+
+<a name="Root.ShowCommandPalette"></a>
+### func (\*Root) ShowCommandPalette
+
+```go
+func (r *Root) ShowCommandPalette(p *CommandPalette)
+```
+
+ShowCommandPalette shows p near the top of the window, centred, with the search field emptied and focused. Showing a palette that is already showing does nothing.
 
 <a name="Root.ShowDialog"></a>
 ### func (\*Root) ShowDialog
@@ -6966,8 +7262,8 @@ A toast with an Undo action, shown after deleting something.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
 )
 
 func main() {
@@ -7037,8 +7333,8 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {
@@ -7673,6 +7969,8 @@ widget.NewRichText(widget.Plain("Press "), widget.Code("Ctrl+S"), widget.Plain("
 
 SpinBox is a number field with step buttons. Type a number and press Enter (or leave the field), click the arrows (hold to repeat), or use Up/Down and Page Up/Down; the scroll wheel steps it while focused. Text that is not a number goes back to the value. Make one with NewSpinBox; the zero SpinBox has no field.
 
+By default the number is shown with ASCII digits and a point ("1234.5"), and typed text may use a point or a comma as the decimal separator. Set LocaleFormat to show and read it in the locale's digits, separators and sign placement instead.
+
 ```go
 type SpinBox struct {
     Base
@@ -7682,6 +7980,18 @@ type SpinBox struct {
     // Decimals is how many digits after the point it shows; values are
     // rounded to it.
     Decimals int
+    // LocaleFormat shows the value the way the locale writes numbers
+    // (digits, decimal and grouping separators, minus sign and its
+    // placement, from intl/number) and reads typed text the same way.
+    // Plain ASCII input such as "1234.5" or "-3,5" is still accepted,
+    // except where it is also a valid grouped number: in a locale that
+    // groups with "." (de), "1.234" is read as 1234, not 1.234. Without
+    // a Root the locale comes from LC_ALL, LC_NUMERIC or LANG. The zero
+    // value keeps the ASCII display.
+    LocaleFormat bool
+    // Locale is the BCP 47 tag LocaleFormat uses (for example "de-DE" or
+    // "ar-EG"). Empty means the Root's locale; an invalid tag is ignored.
+    Locale string
     // OnChange, if set, is called when the user changes the value.
     OnChange func(v float64)
     // contains filtered or unexported fields
@@ -7777,6 +8087,15 @@ func (s *SpinBox) SetValue(v float64)
 ```
 
 SetValue sets the value without calling OnChange.
+
+<a name="SpinBox.ThemeChanged"></a>
+### func (\*SpinBox) ThemeChanged
+
+```go
+func (s *SpinBox) ThemeChanged()
+```
+
+ThemeChanged follows a change of the Root's locale (Widget).
 
 <a name="SpinBox.Value"></a>
 ### func (\*SpinBox) Value
@@ -8053,6 +8372,8 @@ SetOn sets the state without calling OnChange.
 
 TabBar is a row of document tabs, as editors and browsers have: each tab has a title, an optional icon and a close button, and shows a dot while its document has unsaved changes. Unlike Tabs it holds no pages: the application shows what the selected tab stands for, which lets many tabs share one editor. Tabs shrink, then scroll, when they do not fit. Clicking the close button or middle\-clicking a tab calls OnClose; the application removes the tab (or asks first).
 
+With Reorderable set, tabs can be dragged to another place (a press that moves less than 5 pixels is still a click), scrolling the bar near its edges, with Escape cancelling the drag, or moved with Ctrl\+Shift\+Page Up and Ctrl\+Shift\+Page Down. The bar reorders its tabs itself, keeps the selection on the same tab and then calls OnReorder so the application can reorder what the tabs stand for.
+
 In a right\-to\-left layout (Base.Direction) the bar is the mirror image: the first tab is at the right, each tab's icon and title at its right and close button at its left, and Left and Right follow that order. Icons are drawn as given, not flipped.
 
 Make one with NewTabBar; the zero TabBar is not usable.
@@ -8066,6 +8387,23 @@ type TabBar struct {
     OnClose func(i int)
     // NoClose hides the close buttons.
     NoClose bool
+    // Reorderable lets the user move tabs; see OnReorder. The zero
+    // value keeps tabs fixed.
+    Reorderable bool
+    // OnReorder is called after the user moved tab from to index to
+    // (both in [0, Len), different): the tab that was at from is now at
+    // to and the tabs between shifted by one, in the bar's logical order
+    // (the first tab is at the right in a right-to-left bar). The bar
+    // has already reordered its own tabs and kept the selection on the
+    // same tab; OnSelect is not called. The application reorders its
+    // documents the same way. Unlike List.OnMove, to is the new index,
+    // not a gap counted before the move, so MoveRows does not fit:
+    //
+    //	tabs.OnReorder = func(from, to int) {
+    //		d := docs[from] // before Delete shifts the slice
+    //		docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
+    //	}
+    OnReorder func(from, to int)
     // contains filtered or unexported fields
 }
 ```
@@ -8090,7 +8428,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -8334,7 +8672,7 @@ A table with two columns; cell supplies the text for each row.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -8852,7 +9190,7 @@ Redo redoes the last undone edit, as Ctrl\+Shift\+Z does.
 func (a *TextArea) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, shifted by the change when they come after it. OnChange is called.
+Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, shifted by the change when they come after it. OnChange is called. Like SetText it works on a read\-only area.
 
 <a name="TextArea.Restyle"></a>
 ### func (\*TextArea) Restyle
@@ -8974,7 +9312,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -9090,6 +9428,7 @@ type TextField struct {
     Base
 
     Placeholder string // shown, muted, while the field is empty
+
     // OnChange, if set, is called after every change to the text,
     // SetText and Replace included; OnSubmit, if set, when Enter is
     // pressed. If the field was composing with an input method when it
@@ -9287,7 +9626,7 @@ PaintsHover reports that the widget paints its hover state.
 func (f *TextField) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Newlines in s become spaces. OnChange is called.
+Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Line breaks in s (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called. Like SetText it works on a read\-only field.
 
 <a name="TextField.Select"></a>
 ### func (\*TextField) Select
@@ -9341,7 +9680,7 @@ SetReadOnly stops edits but allows selecting and copying.
 func (f *TextField) SetText(s string)
 ```
 
-SetText replaces the text, puts the caret at its end and clears the undo history. Newlines become spaces. OnChange is called.
+SetText replaces the text, puts the caret at its end and clears the undo history. Line breaks (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called.
 
 <a name="TextField.Text"></a>
 ### func (\*TextField) Text
@@ -9638,8 +9977,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -9786,7 +10125,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -9840,7 +10179,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {
@@ -9902,8 +10241,8 @@ A toolbar of icon buttons with a search field pushed to the right.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
 )
 
 func main() {
@@ -9992,11 +10331,6 @@ type Tree[N comparable] struct {
     Children    func(N) []N
     HasChildren func(N) bool
     RowLabel    func(N) string
-    // Label names a node, like RowLabel, and wins when set.
-    //
-    // Deprecated: use RowLabel. This field hides Base.Label, the tree's
-    // own accessible name (reach that with SetLabel or WidgetBase().Label).
-    Label func(N) string
     // OnExpand, if set, is called when a node is expanded or collapsed,
     // by the user or by SetExpanded.
     OnExpand func(n N, expanded bool)
@@ -10165,7 +10499,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func main() {

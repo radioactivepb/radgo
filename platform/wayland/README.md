@@ -3,7 +3,7 @@
 # wayland
 
 ```go
-import "git.radon.win/radon/radui-go/platform/wayland"
+import "git.radon.win/radon/radui-go/v2/platform/wayland"
 ```
 
 Package wayland is a Wayland client that speaks the wire protocol directly over a Unix socket, using only the Go standard library.
@@ -61,7 +61,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 func main() {
@@ -1184,7 +1184,7 @@ type Display struct {
 func Dial() (*Display, error)
 ```
 
-Dial connects to the compositor named by \\$WAYLAND\_SOCKET or \\$WAYLAND\_DISPLAY (default "wayland\-0") under \\$XDG\_RUNTIME\_DIR; an absolute \\$WAYLAND\_DISPLAY is used as the socket path. It returns an error when \\$XDG\_RUNTIME\_DIR is needed and not set, when \\$WAYLAND\_SOCKET is not a number or not a Unix socket, or when the connection fails. The caller closes the connection with Conn().Close.
+Dial connects to the compositor named by \$WAYLAND\_SOCKET or \$WAYLAND\_DISPLAY (default "wayland\-0") under \$XDG\_RUNTIME\_DIR; an absolute \$WAYLAND\_DISPLAY is used as the socket path. It returns an error when \$XDG\_RUNTIME\_DIR is needed and not set, when \$WAYLAND\_SOCKET is not a number or not a Unix socket, or when the connection fails. The caller closes the connection with Conn().Close.
 
 <a name="NewConn"></a>
 ### func NewConn
@@ -1287,7 +1287,7 @@ A string argument marked allow\-null="true" is sent as null with NullString, her
 package main
 
 import (
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 func main() {
@@ -1432,7 +1432,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 func main() {
@@ -2117,7 +2117,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 // IdleNotifier binds a protocol this package has no bindings for,
@@ -2344,7 +2344,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 func main() {

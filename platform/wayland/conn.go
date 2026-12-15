@@ -240,11 +240,20 @@ func (c *Conn) Register(p *Proxy, obj Object) {
 }
 
 // registerServer records an object the server created with a new_id
-// argument in an event. Its id comes from the server's range.
-func (c *Conn) registerServer(id uint32, p *Proxy, obj Object) {
+// argument in an event. It refuses an id outside the server's range or
+// one already in use, as libwayland does, so a compositor cannot replace
+// a live object (wl_display included).
+func (c *Conn) registerServer(id uint32, p *Proxy, obj Object) error {
+	if id < serverIDBase {
+		return fmt.Errorf("wayland: server new_id %d is not in the server's range", id)
+	}
+	if c.objects[id] != nil {
+		return fmt.Errorf("wayland: server new_id %d is already in use", id)
+	}
 	p.conn = c
 	p.id = id
 	c.objects[id] = obj
+	return nil
 }
 
 // dropServer forgets a server-created object after the client destroyed
@@ -256,7 +265,13 @@ func (c *Conn) dropServer(id uint32) { delete(c.objects, id) }
 func (c *Conn) Lookup(id uint32) Object { return c.objects[id] }
 
 // forget drops an id after the server confirms it with wl_display.delete_id.
+// It ignores wl_display's id and ids outside the client's range, which
+// the client never gives back: freeing them would let Register hand out
+// the display's id or a server id.
 func (c *Conn) forget(id uint32) {
+	if id <= 1 || id >= serverIDBase {
+		return
+	}
 	if _, ok := c.objects[id]; ok {
 		delete(c.objects, id)
 		c.freeIDs = append(c.freeIDs, id)

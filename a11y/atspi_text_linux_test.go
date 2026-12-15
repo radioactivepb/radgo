@@ -194,6 +194,9 @@ func TestLineOfSearch(t *testing.T) {
 		k := len(lines) - 1
 		for i, ln := range lines {
 			if b < ln.Start {
+				if i == 0 {
+					return 0 // before the first line: the first line
+				}
 				break
 			}
 			if b < ln.End {

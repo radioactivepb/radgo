@@ -1903,7 +1903,7 @@ func (c *CodeEditor) IME(e window.IMEEvent) {
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
 		a, b := c.Selection()
 		snap := c.buf.Snapshot()
-		from, to := c.clampOff(a-e.DeleteBefore), c.clampOff(b+e.DeleteAfter)
+		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, snap.Len()-b)
 		for from > 0 && from < snap.Len() && !utf8.RuneStart(snap.ByteAt(from)) {
 			from--
 		}

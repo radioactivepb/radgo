@@ -622,6 +622,14 @@ func (e *encoder) btStep(i int, collect bool) {
 				e.pairs = append(e.pairs, l, delta)
 			}
 			if l >= lenLimit {
+				if lenLimit < e.nice {
+					// Compared only up to the buffered end: the strings
+					// may differ after it, so grafting would put the tree
+					// out of order once more input arrives. Drop the
+					// rest (LZMA analogue of #299).
+					son[ptr0], son[ptr1] = 0, 0
+					break
+				}
 				son[ptr1] = son[pair]
 				son[ptr0] = son[pair+1]
 				break

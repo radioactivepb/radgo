@@ -145,56 +145,134 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 		cw.text = &s
 	}
 	if password != wasPassword {
-		cw.romanInputOnly(password)
+		cw.passwordChanged(password)
+	} else {
+		cw.b.updateSecureInput()
 	}
-	cw.b.updateSecureInput()
 	cw.updateCaret()
 }
 
-// romanInputOnly limits the view's input context to Roman input sources
-// (on) or lifts the limit, like -[NSTextInputContext
-// setAllowedInputSourceLocales:] in NSSecureTextField's field editor.
-// While the context is active the system switches the keyboard to an
-// allowed source and back when the limit goes. This also shuts out
+// passwordChanged puts the Roman-only input source limit and secure
+// event input on (password) or takes them off, and gives the user back
+// the input source they had before the password field, in the order
+// inputSourceMemo.passwordChanged gives.
+//
+// The limit is -[NSTextInputContext setAllowedInputSourceLocales:], as
+// in NSSecureTextField's field editor: while the context is active the
+// system switches the keyboard to an allowed source. It also shuts out
 // non-Latin keyboard layouts (Russian, Greek, Hebrew), as in
 // NSSecureTextField and Firefox; kept on purpose (DECISIONS.md, #61).
 //
 // Lifting the limit doesn't by itself select the source the user had
 // before (check 82 on a real Mac, #61), so the source selected when the
 // limit goes on is remembered and selected again when it is lifted, as
-// NSSecureTextField does. That is only done while the window is the key
-// window of the active app (inputSourceMemo.lift): the source is global,
-// and a window without the keyboard would override a source the user
-// has picked elsewhere since.
+// NSSecureTextField does, after secure event input is off. That is only
+// done while the window is the key window of the active app
+// (inputSourceMemo.lift): the source is global, and a window without the
+// keyboard would override a source the user has picked elsewhere since.
+// The next poll checks once that it stayed selected (pollState).
 //
 // It runs in an autorelease pool of its own: the strings it makes are
 // autoreleased, and it is reached from EnableTextInput, DisableTextInput
 // and Close, which app code may call outside the run loop's pool.
-func (cw *cocoaWindow) romanInputOnly(on bool) {
+func (cw *cocoaWindow) passwordChanged(password bool) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	ctx := cw.view.Send("inputContext")
+	cw.sourceMemo.passwordChanged(cocoaSources{cw}, password)
+	if cw.sourceMemo.check != "" {
+		cw.b.wake() // run the recheck before the next key press is handled
+	}
+}
+
+// pollSources runs a window's input source recheck, if one is due.
+func (cw *cocoaWindow) pollSources() {
+	if cw.sourceMemo.check != "" {
+		cw.sourceMemo.poll(cocoaSources{cw})
+	}
+}
+
+// cocoaSources is inputSourceSys for one window: Text Input Sources for
+// the system-wide selection, the view's input context for the limit.
+type cocoaSources struct{ cw *cocoaWindow }
+
+func (s cocoaSources) current() string { return tisCurrentID() }
+
+func (s cocoaSources) focused() bool {
+	return s.cw.win.SendBool("isKeyWindow") && s.cw.b.nsapp.SendBool("isActive")
+}
+
+func (s cocoaSources) updateSecure() { s.cw.b.updateSecureInput() }
+
+// selectSource selects the source system-wide with TISSelectInputSource
+// and tells the view's input context, which keeps its own record of the
+// selected source (it reselects that one when it is activated with
+// per-document input sources on). Selecting through the context alone
+// only changed that record in some cases, leaving the menu bar on ABC.
+func (s cocoaSources) selectSource(id string) {
+	ok := tisSelect(id)
+	if ctx := s.cw.view.Send("inputContext"); ctx != 0 {
+		ctx.Send("setSelectedKeyboardInputSource:", darwin.String(id))
+	}
+	if cocoaDebug {
+		println("radui: input source restored:", id, "ok:", ok, "now:", tisCurrentID())
+	}
+}
+
+func (s cocoaSources) romanOnly(on bool) {
+	ctx := s.cw.view.Send("inputContext")
 	if ctx == 0 {
 		return
 	}
 	if !on {
 		ctx.Send("setAllowedInputSourceLocales:", darwin.ID(0))
-		cur := ctx.Send("selectedKeyboardInputSource").GoString()
-		focused := cw.win.SendBool("isKeyWindow") && cw.b.nsapp.SendBool("isActive")
-		if src, ok := cw.sourceMemo.lift(cur, focused); ok {
-			ctx.Send("setSelectedKeyboardInputSource:", darwin.String(src))
-			if cocoaDebug {
-				println("radui: input source restored:", src, "was", cur)
-			}
-		}
 		return
 	}
 	roman := darwin.Global("NSAllRomanInputSourcesLocaleIdentifier")
 	if roman == 0 {
 		return
 	}
-	cw.sourceMemo.limit(ctx.Send("selectedKeyboardInputSource").GoString())
 	ctx.Send("setAllowedInputSourceLocales:", darwin.Class("NSArray").Send("arrayWithObject:", roman))
+}
+
+// tisCurrentID returns the ID of the selected keyboard input source
+// (TISCopyCurrentKeyboardInputSource), or "" if it can't be read.
+func tisCurrentID() string {
+	f := darwin.Func("TISCopyCurrentKeyboardInputSource")
+	if f == 0 {
+		return ""
+	}
+	src := ffi.Call(f)
+	if src == 0 {
+		return ""
+	}
+	defer darwin.CFRelease(src)
+	get, key := darwin.Func("TISGetInputSourceProperty"), darwin.Global("kTISPropertyInputSourceID")
+	if get == 0 || key == 0 {
+		return ""
+	}
+	return darwin.ID(ffi.Call(get, src, uintptr(key))).GoString() // not owned: no release
+}
+
+// tisSelect selects the enabled input source with this ID
+// (TISCreateInputSourceList, TISSelectInputSource) and reports whether
+// the system took it.
+func tisSelect(id string) bool {
+	list, sel := darwin.Func("TISCreateInputSourceList"), darwin.Func("TISSelectInputSource")
+	key := darwin.Global("kTISPropertyInputSourceID")
+	if list == 0 || sel == 0 || key == 0 || id == "" {
+		return false
+	}
+	props := darwin.Class("NSDictionary").Send("dictionaryWithObject:forKey:", darwin.String(id), key)
+	arr := ffi.Call(list, uintptr(props), 0)
+	if arr == 0 {
+		return false
+	}
+	defer darwin.CFRelease(arr)
+	a := darwin.ID(arr)
+	if a.SendUint("count") == 0 {
+		return false
+	}
+	return int32(ffi.Call(sel, uintptr(a.Send("objectAtIndex:", uint64(0))))) == 0
 }
 
 // newSecureEventInput returns the secure event input switch: Carbon's
@@ -304,6 +382,13 @@ func (b *cocoaBackend) drainStub() {
 		calls = calls[n:]
 		cw := b.windowForView(run[0].Self)
 		if cw == nil || cw.text == nil {
+			if cocoaDebug {
+				// No text: the field may be gone or have been a
+				// password field. The count shows text that arrived
+				// (from the Character Viewer, say) while no text field
+				// had the keyboard.
+				println("radui ime: dropped", len(run), "calls: no text field has the keyboard in that window")
+			}
 			releaseCallObjects(run)
 			continue
 		}

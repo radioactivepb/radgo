@@ -38,6 +38,8 @@ func (b *Builder) setLen() {
 }
 
 // Add appends a raw attribute, padded to four bytes.
+// Lengths are not checked: the caller must keep v within 65535 bytes and
+// the message body within 65535 bytes, or the message is malformed.
 func (b *Builder) Add(t AttrType, v []byte) *Builder {
 	var h [4]byte
 	binary.BigEndian.PutUint16(h[:], uint16(t))

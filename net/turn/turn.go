@@ -66,6 +66,10 @@ var (
 	ErrAuth   = errors.New("turn: authentication failed")
 )
 
+// errTooLarge is returned by WriteTo for a payload whose length does not fit
+// the 16-bit length of a ChannelData message or STUN message.
+var errTooLarge = errors.New("turn: payload too large for one TURN message")
+
 // Relay is a TURN allocation used as a net.PacketConn. Addresses passed to
 // WriteTo and returned by ReadFrom are peer addresses (*net.UDPAddr).
 type Relay struct {
@@ -575,10 +579,16 @@ func (r *Relay) bindChannel(c *channel) {
 }
 
 // WriteTo sends p to the peer at addr (a *net.UDPAddr) through the relay.
+// A p too long for one ChannelData message or Send indication (both carry
+// a 16-bit length, so at most 65535 bytes, a little less for a Send
+// indication) is rejected with an error and nothing is sent.
 func (r *Relay) WriteTo(p []byte, addr net.Addr) (int, error) {
 	ua, ok := addr.(*net.UDPAddr)
 	if !ok {
 		return 0, fmt.Errorf("turn: unsupported address %T", addr)
+	}
+	if len(p) > 0xffff {
+		return 0, errTooLarge
 	}
 	peer := ua.AddrPort()
 	peer = netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port())
@@ -632,6 +642,9 @@ func (r *Relay) WriteTo(p []byte, addr net.Addr) (int, error) {
 	msg := stun.New(stun.Type{Method: stun.MethodSend, Class: stun.ClassIndication}, stun.NewTransactionID()).
 		AddXORAddress(stun.AttrXORPeerAddress, peer).
 		Add(stun.AttrData, p).Bytes()
+	if len(msg)-stun.HeaderSize > 0xffff {
+		return 0, errTooLarge
+	}
 	return len(p), r.send(msg)
 }
 

@@ -149,11 +149,18 @@ func (s *Store) Read(rel string) (string, error) {
 }
 
 // Write saves a note's text atomically: a temporary file in the same
-// folder, synced, then renamed over the note.
+// folder, synced, then renamed over the note. A symlinked note is
+// written through to its target; the link stays.
 func (s *Store) Write(rel, text string) error {
 	p, err := s.abs(rel)
 	if err != nil {
 		return err
+	}
+	// Save through a symlinked note to its target, not over the link.
+	if li, err := os.Lstat(p); err == nil && li.Mode()&os.ModeSymlink != 0 {
+		if t, err := filepath.EvalSymlinks(p); err == nil {
+			p = t
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

@@ -274,9 +274,15 @@ get the app's PID with `pgrep widgets-mac`.
     the ioreg check: no PID for the app. Start it again, focus the Password field, press
     Command-Q, and check again.
 
+103. (Numbered after check 102.) In the Password field, open Edit > Emoji & Symbols (or
+    press Control-Command-Space) and pick an emoji. Expected: nothing is typed. The emoji
+    picker is an input source too, and the password field allows only Roman ones, as
+    native password fields do. In a normal field the same steps type the emoji.
+
 If anything looks wrong, run it again with `RADUI_COCOA_DEBUG=1` and send the log.
 The log holds the text typed into ordinary fields (through the keyboard, input methods,
 the Character Viewer and dictation); text in password fields is shown only as a length.
+A `dropped N calls` line means text arrived while no text field had the keyboard.
 Type test text only while it runs, and read the log before you send it.
 
 ## 6. Windows 10 and 11
@@ -619,7 +625,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 67, 68) | #20 |
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
-| Mac password fields (checks 77–89) | #61 |
+| Mac password fields (checks 77–89, 103) | #61 |
 | X11 (checks 72–75, 90, 91, 99–102; untested by decision, optional) | #47 |
 | Everything else | #54 |
 

@@ -598,8 +598,11 @@ func TestCocoaPasswordE2E(t *testing.T) {
 		// had before it (#61, desktop-testing check 82). Needs a
 		// non-Roman input method (Japanese, Pinyin) in Input Sources;
 		// without one there is nothing to restore and this is skipped.
+		// The selection is read system-wide (Text Input Sources, as the
+		// menu bar shows it), not from the context's own record, which
+		// could say Japanese while the menu bar stayed on ABC.
 		ictx := cw.view.Send("inputContext")
-		orig := ictx.Send("selectedKeyboardInputSource").GoString()
+		orig := tisCurrentID()
 		im := ""
 		if srcs := ictx.Send("keyboardInputSources"); srcs != 0 {
 			for i := uint64(0); i < srcs.SendUint("count"); i++ {
@@ -612,20 +615,20 @@ func TestCocoaPasswordE2E(t *testing.T) {
 		if im == "" {
 			t.Log("no input method in Input Sources; source restore not checked")
 		} else {
-			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(im))
+			tisSelect(im)
 			pump(a, 100*time.Millisecond)
 			w.EnableTextInput(pw)
 			pump(a, 100*time.Millisecond)
-			inPw := ictx.Send("selectedKeyboardInputSource").GoString()
+			inPw := tisCurrentID()
 			if inPw == im {
 				t.Errorf("password field kept input method %s selected", im)
 			}
 			w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
 			pump(a, 100*time.Millisecond)
-			if got := ictx.Send("selectedKeyboardInputSource").GoString(); got != im {
+			if got := tisCurrentID(); got != im {
 				t.Errorf("after the password field: input source %s, want %s back (in the field: %s)", got, im, inPw)
 			}
-			ictx.Send("setSelectedKeyboardInputSource:", darwin.String(orig))
+			tisSelect(orig)
 		}
 		w.EnableTextInput(pw)
 		w.DisableTextInput()

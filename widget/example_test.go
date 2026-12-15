@@ -306,3 +306,32 @@ func ExampleNewCodeEditor() {
 	// Ln 2, Col 2
 	// 4 	println("hi")
 }
+
+// A find bar steps through the matches of what the user typed with
+// Find, wrapping at the end, and marks them all with a MatchStyler.
+func ExampleCodeEditor_Find() {
+	code := widget.NewCodeEditor()
+	code.SetText("let x = 1\nlet y = x + 1\n")
+	re := regexp.MustCompile(regexp.QuoteMeta("x"))
+	code.SetStyler(&widget.MatchStyler{Pattern: re})
+	next := func() {
+		_, from := code.Selection()
+		start, end, ok := code.Find(re, from, false)
+		if !ok { // wrap around
+			start, end, ok = code.Find(re, 0, false)
+		}
+		if ok {
+			code.Select(start, end)
+			fmt.Println("match at", code.Buffer().Pos(start))
+		}
+	}
+	next()
+	next()
+	next()
+	fmt.Println(code.ReplaceAll(re, "z"), "replaced:", strings.ReplaceAll(code.Text(), "\n", " | "))
+	// Output:
+	// match at {0 4}
+	// match at {1 8}
+	// match at {0 4}
+	// 2 replaced: let z = 1 | let y = z + 1 |
+}

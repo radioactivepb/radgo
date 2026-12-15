@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,10 +25,14 @@ import (
 // position is a binary search plus a lookup in one chunk, and painting
 // draws only the chunks in view.
 //
-// The line is still read whole on every change (copied out of the
-// buffer, its tabs expanded and its chunk boundaries found), which is
-// a few milliseconds for 2 MB; shaping, caret positions and drawing
-// cost what one chunk costs.
+// An edit inside the line lays out only the chunks around it
+// (patchLong, radui-go issue #115): chunk boundaries depend only on the
+// text after the previous boundary, so the old chunks come back once a
+// new boundary matches an old one past the edit. Shaping, caret
+// positions and drawing cost what one chunk costs. Only the chunks
+// drawn or asked about lately keep their layouts (trimChunks); the
+// rest keep their advance and metrics and are laid out again when
+// needed, so a 5 MB line holds megabytes, not hundreds of them.
 //
 // Chunks break only between two ASCII characters that are not both
 // punctuation, so no grapheme cluster, Arabic joining or punctuation
@@ -52,7 +57,7 @@ const (
 	// codeChunkMax move with every edit before them, so the looser test
 	// past codeChunkMid makes them rare (normalized chunking, as in
 	// FastCDC).
-	codeChunkMin  = 1024
+	codeChunkMin  = 1024 // at least 64, for patchLong
 	codeChunkMid  = 2048
 	codeChunkMax  = 4096
 	codeChunkBits = 10
@@ -73,13 +78,61 @@ var codeGear = func() (g [256]uint64) {
 	return g
 }()
 
-// codeChunk is a laid-out stretch of a long line, shared by every
-// place the same text (and styles) appears.
+// codeChunk is a stretch of a long line, shared by every place the
+// same text (and styles) appears. It keeps its advance and vertical
+// metrics always, but its layout (some 100 KB) only while it is in use:
+// trimChunks drops the layouts of chunks not drawn or asked about
+// lately, and layout lays a chunk out again when it is needed, so a
+// long line holds layouts for about the chunks in view, not all of
+// them (radui-go issue #115).
 type codeChunk struct {
-	key  string
-	lay  *text.Layout
-	rich *text.RichLayout
-	adv  float64 // where the caret goes after the chunk's text
+	key    string
+	s      string      // the chunk's display text
+	styles []TextStyle // its styles, relative to s
+	face   *text.Face
+	ed     *CodeEditor // whose counters and list of laid-out chunks
+	lay    *text.Layout
+	rich   *text.RichLayout
+	adv    float64 // where the caret goes after the chunk's text
+	top, h float64 // the layout's first baseline and height
+	used   uint64  // the editor's paint count when last used
+}
+
+// layout returns the chunk's layout, laying it out again if trimChunks
+// dropped it.
+func (ch *codeChunk) layout() *text.Layout {
+	c := ch.ed
+	ch.used = c.paints
+	if ch.lay != nil {
+		return ch.lay
+	}
+	c.chunkLays++
+	o := text.Options{Align: text.AlignLeft, Dir: bidi.LeftToRight}
+	if len(ch.styles) > 0 {
+		spans, _ := styledSpans(ch.s, ch.styles, ch.face, func(bool, bool) *text.Face { return ch.face })
+		ch.rich = text.LayoutRich(spans, o)
+		ch.lay = ch.rich.Layout
+	} else {
+		ch.lay = ch.face.Layout(ch.s, o)
+	}
+	c.laidOut = append(c.laidOut, ch)
+	return ch.lay
+}
+
+// codeAdvance returns where the caret goes after the text of lay, a
+// single left-to-right line: Layout.Caret at the end, without the
+// per-byte table Caret builds (as text.Line.endX finds it).
+func codeAdvance(lay *text.Layout) float64 {
+	if len(lay.Lines) != 1 || lay.Lines[0].RTL {
+		x, _, _ := lay.Caret(len(lay.Text))
+		return x
+	}
+	ln := &lay.Lines[0]
+	x := 0.0
+	for _, r := range ln.Runs {
+		x = max(x, r.X+r.Advance)
+	}
+	return ln.X + max(x, ln.Width)
 }
 
 // codePiece places a chunk in a row: at its display offset and x.
@@ -112,12 +165,29 @@ func codePunct(b byte) bool {
 // long line s start; the first is 0.
 func codeChunkBounds(s string) []int {
 	out := make([]int, 1, len(s)/codeChunkMin+2)
-	var h uint64
-	start := 0
-	for i := 0; i < len(s); {
+	codeCuts(s, 0, 0, 0, len(s), func(i int) bool {
+		out = append(out, i)
+		return true
+	})
+	return out
+}
+
+// codeCuts finds chunk cuts in s from offset i, which starts a grapheme
+// cluster, with the chunk in progress starting at start and h the gear
+// hash of the (up to 64) bytes before i. It calls cut with each cut at or
+// after i and before limit, and stops when cut returns false. It returns
+// where it stopped: at the cut that stopped it, or at the first cluster
+// start at or past limit. A cluster that reaches the end of s counts as
+// reaching limit too, as s may be a window that ends inside it; ok is
+// false then, unless limit is len(s).
+func codeCuts(s string, i, start int, h uint64, limit int, cut func(i int) bool) (at int, ok bool) {
+	for i < limit {
 		n := 1
-		if !asciiCell(s, i) {
+		if !asciiCell(s, i) || i+1 == len(s) {
 			n = max(1, segment.FirstGrapheme(s[i:]))
+			if i+n >= len(s) && limit < len(s) {
+				return i, false
+			}
 		}
 		// i starts a grapheme cluster.
 		if l := i - start; l >= codeChunkMin {
@@ -128,8 +198,10 @@ func codeChunkBounds(s string) []int {
 			}
 			ok := h>>(64-bits) == 0 && a >= 0x20 && a < 0x7f && b >= 0x20 && b < 0x7f && !(codePunct(a) && codePunct(b))
 			if ok || l >= codeChunkMax {
-				out = append(out, i)
 				start = i
+				if !cut(i) {
+					return i, true
+				}
 			}
 		}
 		for k := i; k < i+n; k++ {
@@ -137,12 +209,13 @@ func codeChunkBounds(s string) []int {
 		}
 		i += n
 	}
-	return out
+	return i, true
 }
 
 // longRow lays out the long display line disp, with styles already
 // moved onto it, from cached chunks where it can.
 func (c *CodeEditor) longRow(disp string, styles []TextStyle, f *text.Face) *codeRow {
+	c.longLays++
 	bounds := codeChunkBounds(disp)
 	r := &codeRow{pieces: make([]codePiece, 0, len(bounds))}
 	if c.chunks == nil {
@@ -156,64 +229,88 @@ func (c *CodeEditor) longRow(disp string, styles []TextStyle, f *text.Face) *cod
 		if k+1 < len(bounds) {
 			b = bounds[k+1]
 		}
-		s := disp[a:b]
-		local = local[:0]
-		if len(styles) > 0 {
-			// Styles come sorted by start; skip those that ended.
-			for si < len(styles) && styles[si].End <= a {
-				si++
-			}
-			for _, st := range styles[si:] {
-				if st.Start >= b {
-					break
-				}
-				if st.End <= a {
-					continue
-				}
-				st.Start, st.End = max(st.Start, a)-a, min(st.End, b)-a
-				local = append(local, st)
-			}
-		}
-		key := paraKey(s, local)
-		ch := c.chunks[key]
-		if ch == nil {
-			s = strings.Clone(s) // do not keep the whole line alive
-			if len(local) == 0 {
-				key = s
-			}
-			ch = c.layChunk(key, s, local, f)
-			c.chunks[key] = ch
-			c.chunksNew++
-		}
+		local = localStyles(styles, &si, a, b, local[:0])
+		ch := c.chunkFor(disp[a:b], local, f)
 		r.pieces = append(r.pieces, codePiece{at: a, x: x, codeChunk: ch})
 		x += ch.adv
-		top := ch.lay.Lines[0].Y
-		asc, desc = max(asc, top), max(desc, ch.lay.Height-top)
+		asc, desc = max(asc, ch.top), max(desc, ch.h-ch.top)
 	}
 	r.width, r.asc, r.h = x, asc, asc+desc
-	// Wavy marks belong to the row, not its chunks, so a mark across a
-	// chunk boundary is one wave.
-	for _, st := range styles {
-		if st.Wavy.A != 0 && st.Start < min(st.End, len(disp)) {
-			r.marks = append(r.marks, wavyMark{st.Start, min(st.End, len(disp)), st.Wavy})
-		}
-	}
+	r.marks = codeMarks(styles, len(disp))
 	return r
 }
 
-// layChunk lays out one chunk's text s with its styles.
-func (c *CodeEditor) layChunk(key, s string, styles []TextStyle, f *text.Face) *codeChunk {
-	c.chunkLays++
-	ch := &codeChunk{key: key}
-	o := text.Options{Align: text.AlignLeft, Dir: bidi.LeftToRight}
-	if len(styles) > 0 {
-		spans, _ := styledSpans(s, styles, f, func(bool, bool) *text.Face { return f })
-		ch.rich = text.LayoutRich(spans, o)
-		ch.lay = ch.rich.Layout
-	} else {
-		ch.lay = f.Layout(s, o)
+// codeMarks returns the wavy marks of a long line's styles. They belong
+// to the row, not its chunks, so a mark across a chunk boundary is one
+// wave.
+func codeMarks(styles []TextStyle, n int) []wavyMark {
+	var marks []wavyMark
+	for _, st := range styles {
+		if st.Wavy.A != 0 && st.Start < min(st.End, n) {
+			marks = append(marks, wavyMark{st.Start, min(st.End, n), st.Wavy})
+		}
 	}
-	ch.adv, _, _ = ch.lay.Caret(len(s))
+	return marks
+}
+
+// localStyles appends to out the styles that cover part of [a, b) of
+// a line, clipped to it and moved to start at a. styles are sorted by
+// start; *si is where to start looking, and is moved past the styles
+// that end at or before a, so calls for chunks in order cost the
+// styles once.
+func localStyles(styles []TextStyle, si *int, a, b int, out []TextStyle) []TextStyle {
+	for *si < len(styles) && styles[*si].End <= a {
+		*si++
+	}
+	for _, st := range styles[*si:] {
+		if st.Start >= b {
+			break
+		}
+		if st.End <= a {
+			continue
+		}
+		st.Start, st.End = max(st.Start, a)-a, min(st.End, b)-a
+		out = append(out, st)
+	}
+	return out
+}
+
+// chunkFor returns the chunk of display text s with the styles local,
+// from the cache or laid out now.
+func (c *CodeEditor) chunkFor(s string, local []TextStyle, f *text.Face) *codeChunk {
+	key := paraKey(s, local)
+	if ch := c.chunks[key]; ch != nil {
+		return ch
+	}
+	s = strings.Clone(s) // do not keep the whole line alive
+	if len(local) == 0 {
+		key = paraKey(s, nil)
+	}
+	return c.newChunk(key, s, slices.Clone(local), f)
+}
+
+// newChunk lays out a chunk's text s with its styles, notes its
+// metrics and adds it to the cache under key.
+func (c *CodeEditor) newChunk(key, s string, styles []TextStyle, f *text.Face) *codeChunk {
+	ch := &codeChunk{key: key, s: s, styles: styles, face: f, ed: c}
+	lay := ch.layout()
+	ch.adv = codeAdvance(lay)
+	ch.top, ch.h = lay.Lines[0].Y, lay.Height
+	if n := len(c.laidOut); n > 2*codeLaidMax {
+		// Laying out a long line lays out every chunk once, for its
+		// metrics; keeping all those layouts until trimChunks drops
+		// them (two paints later) would hold hundreds of megabytes for
+		// a 5 MB line, for good if nothing paints again. Drop this one
+		// now: the few chunks in view are laid out again when drawn.
+		ch.lay, ch.rich = nil, nil
+		c.laidOut[n-1] = nil
+		c.laidOut = c.laidOut[:n-1]
+	}
+	if c.chunks == nil {
+		c.chunks = map[string]*codeChunk{}
+	}
+	c.chunks[key] = ch
+	c.chunksNew++
 	return ch
 }
 
@@ -230,7 +327,7 @@ func (r *codeRow) caretAt(d int) float64 {
 		return x
 	}
 	p := r.pieces[r.piece(d)]
-	x, _, _ := p.lay.Caret(d - p.at)
+	x, _, _ := p.layout().Caret(d - p.at)
 	return p.x + x
 }
 
@@ -242,7 +339,7 @@ func (r *codeRow) indexAt(x, mid float64) int {
 	}
 	k := sort.Search(len(r.pieces), func(k int) bool { return r.pieces[k].x+r.pieces[k].adv > x })
 	p := r.pieces[min(k, len(r.pieces)-1)]
-	return p.at + p.lay.Index(x-p.x, p.lay.Height/2)
+	return p.at + p.layout().Index(x-p.x, p.h/2)
 }
 
 // height returns the height of the row's text.
@@ -275,11 +372,11 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 			break
 		}
 		c.chunksDrawn++
-		y := ty + r.asc - pc.lay.Lines[0].Y
-		if pc.rich != nil {
+		y := ty + r.asc - pc.top
+		if lay := pc.layout(); pc.rich != nil {
 			p.Text.DrawRich(p.Canvas, pc.rich, ox+pc.x, y, col)
 		} else {
-			p.DrawLayout(pc.lay, ox+pc.x, y, col)
+			p.DrawLayout(lay, ox+pc.x, y, col)
 		}
 	}
 	// The wavy marks in view, as paraLayout.drawWavy draws them: a
@@ -316,7 +413,13 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 	}
 }
 
-// trimChunks drops cached chunks that no current row uses. A chunk
+// codeLaidMax is about how many chunk layouts a CodeEditor keeps beyond
+// those used in the last two paints.
+const codeLaidMax = 64
+
+// trimChunks drops cached chunks that no current row uses, and the
+// layouts of chunks not used in the last two paints once more than
+// codeLaidMax chunks hold one. A chunk
 // falls out of use when an edit replaces it, which adds a chunk, or
 // when its row is dropped; so the cache is trimmed once codeChunkSlack
 // chunks were added since the last trim, or once it holds that many
@@ -324,6 +427,18 @@ func (c *CodeEditor) drawLong(p *Painter, r *codeRow, ox, ty, xl, xr float64, co
 // a fixed number, not a share of the line, whose layouts take about
 // 100 KB each.
 func (c *CodeEditor) trimChunks() {
+	if len(c.laidOut) > codeLaidMax {
+		keep := c.laidOut[:0]
+		for _, ch := range c.laidOut {
+			if ch.used+1 >= c.paints {
+				keep = append(keep, ch)
+			} else {
+				ch.lay, ch.rich = nil, nil
+			}
+		}
+		clear(c.laidOut[len(keep):])
+		c.laidOut = keep
+	}
 	live := 0
 	for _, r := range c.rows {
 		live += len(r.pieces)
@@ -346,18 +461,27 @@ func (c *CodeEditor) trimChunks() {
 // chunk rather than one per offset.
 func (r *codeRow) carets() func(d int) float64 {
 	if r.pieces == nil {
-		return r.caretAt
+		if len(r.lay.Lines) != 1 || r.lay.Lines[0].Start != 0 {
+			return r.caretAt
+		}
+		xs := r.lay.LineCarets(0)
+		return func(d int) float64 {
+			if d >= 0 && d < len(xs) && xs[d] == xs[d] { // not NaN
+				return xs[d]
+			}
+			return r.caretAt(d)
+		}
 	}
 	k, xs := -1, []float64(nil)
 	return func(d int) float64 {
 		if j := r.piece(d); j != k {
-			k, xs = j, r.pieces[j].lay.LineCarets(0)
+			k, xs = j, r.pieces[j].layout().LineCarets(0)
 		}
 		p := r.pieces[k]
 		if i := d - p.at; i >= 0 && i < len(xs) && xs[i] == xs[i] { // not NaN
 			return p.x + xs[i]
 		}
-		x, _, _ := p.lay.Caret(d - p.at)
+		x, _, _ := p.layout().Caret(d - p.at)
 		return p.x + x
 	}
 }
@@ -396,7 +520,7 @@ func (c *CodeEditor) navAround(off int, word bool, f func(s buffer.Snapshot, off
 	off = c.clampOff(off)
 	ln := snap.LineOf(off)
 	st, end := snap.LineStart(ln), snap.LineEnd(ln)
-	if end-st <= codeLongLine || off <= st || off >= end {
+	if end-st <= codeLongLine || off < st || off > end {
 		return f(snap, off)
 	}
 	a, b := max(st, off-codeNavReach), min(end, off+codeNavReach)
@@ -424,6 +548,12 @@ func (c *CodeEditor) navAround(off int, word bool, f func(s buffer.Snapshot, off
 		return f(snap, off)
 	}
 	r0, r1 := f(buffer.NewString(w[q:e]).Snapshot(), off-a-q)
+	// At the line's start or end the answer may be on the next or
+	// previous line, which the window does not hold; the buffer finds
+	// those without reading this line.
+	if (off == st || off == end) && r0 == off-a-q && r1 == r0 {
+		return f(snap, off)
+	}
 	// An answer at the window's edge may only be where the window
 	// ended: look at the whole line.
 	if (min(r0, r1) <= 0 && a+q > st) || (max(r0, r1) >= e-q && a+e < end) {
@@ -465,7 +595,7 @@ func (c *CodeEditor) column(off, tw int) int {
 	ln := snap.LineOf(off)
 	st := snap.LineStart(ln)
 	col := 0
-	s := string(snap.Slice(st, min(off, snap.LineEnd(ln))))
+	s := c.slice(st, min(off, snap.LineEnd(ln)))
 	for i := 0; i < len(s); {
 		if asciiCell(s, i) {
 			col++
@@ -519,4 +649,149 @@ func (c *CodeEditor) offsetAtColumn(line, col, tw int) int {
 		return snap.OffsetAtColumn(line, col, tw)
 	}
 	return st + pos
+}
+
+// --- edits in long lines (radui-go issue #115) ---
+
+// restyleLong gives each piece of the long row r, n display bytes, its
+// share of styles: a piece whose styles changed takes the chunk of the
+// same text with the new styles, and the pieces' x positions are
+// worked out again if any did.
+func (c *CodeEditor) restyleLong(r *codeRow, styles []TextStyle, n int, f *text.Face) {
+	si, changed := 0, false
+	var local []TextStyle
+	for k := range r.pieces {
+		p := &r.pieces[k]
+		b := n
+		if k+1 < len(r.pieces) {
+			b = r.pieces[k+1].at
+		}
+		local = localStyles(styles, &si, p.at, b, local[:0])
+		if !slices.Equal(local, p.styles) {
+			p.codeChunk = c.chunkFor(p.s, local, f)
+			changed = true
+		}
+	}
+	if changed {
+		x := 0.0
+		for k := range r.pieces {
+			r.pieces[k].x = x
+			x += r.pieces[k].adv
+		}
+	}
+}
+
+// patchLong lays out line ln again after an edit inside it, from its
+// laid-out row r as it was before the edit: bytes [lo, hi) of the line
+// (line offsets, as it is now) replace hi-lo-delta bytes at lo. It reads
+// and lays out only the text from the chunk before the edit to the
+// first chunk boundary after it that was a boundary before too. The
+// chunks after a boundary depend only on the text after it (the next
+// cut is codeChunkMin bytes on at least, and the hash it reads covers
+// the 64 bytes before it), so from there on they are the old ones,
+// moved. It returns nil when it cannot do
+// that: the line has tabs or is no longer long, or no old boundary turns
+// up within a few chunks (then the caller lays out the whole line).
+//
+// styles are the line's styles now. Every chunk whose share of them
+// changed (a match before the edit that now reaches further, say) is
+// taken from the cache or laid out with its new styles, the others
+// stay: that costs a pass over the styles, not a layout of the line.
+//
+// r must have been laid out without tabs or preedit.
+func (c *CodeEditor) patchLong(ln int, r *codeRow, lo, hi, delta int, styles []TextStyle, f *text.Face) *codeRow {
+	snap := c.buf.Snapshot()
+	ls, le := snap.LineStart(ln), snap.LineEnd(ln)
+	n := le - ls
+	if n <= codeLongLine || lo < 0 || hi > n || lo > hi {
+		return nil
+	}
+	old := r.pieces
+	// The last old chunk starting before lo: its start was a cut, and
+	// every decision up to lo-1 reads only bytes before lo.
+	k0 := 0
+	if lo > 0 {
+		k0 = r.piece(lo - 1)
+	}
+	c0 := old[k0].at
+	for reach := 4 * codeChunkMax; ; reach *= 4 {
+		we := min(n, hi+64+reach)
+		w := c.slice(ls+c0, ls+we)
+		if strings.IndexByte(w[lo-c0:hi-c0], '\t') >= 0 {
+			return nil // a tab came in: display offsets move
+		}
+		limit := len(w)
+		if we < n {
+			limit = len(w) - 64 // room to see a whole cluster
+		}
+		var cuts []int
+		m := -1 // the old piece that the resynchronizing cut starts
+		_, ok := codeCuts(w, 0, 0, 0, limit, func(i int) bool {
+			j := c0 + i
+			if j >= hi {
+				// The text from j on is as before, moved by delta: if
+				// the old line had a cut there, the rest is the same.
+				if k := sort.Search(len(old), func(k int) bool { return old[k].at >= j-delta }); k < len(old) && k > k0 && old[k].at == j-delta {
+					m = k
+					return false
+				}
+			}
+			cuts = append(cuts, j)
+			return true
+		})
+		if !ok {
+			if we == n {
+				return nil
+			}
+			continue
+		}
+		if m < 0 && we < n {
+			if reach >= 64*codeChunkMax {
+				return nil // a far-reaching change: lay the line out whole
+			}
+			continue
+		}
+		// Splice: old pieces before k0, new chunks from c0 to the
+		// resynchronizing cut (or the line end), then the old pieces
+		// from m, moved.
+		end := n
+		if m >= 0 {
+			end = old[m].at + delta
+		}
+		nr := &codeRow{pieces: make([]codePiece, 0, len(old)+len(cuts)+1)}
+		nr.pieces = append(nr.pieces, old[:k0]...)
+		x := old[k0].x
+		starts := append([]int{c0}, cuts...)
+		si := 0
+		var local []TextStyle
+		for k, a := range starts {
+			b := end
+			if k+1 < len(starts) {
+				b = starts[k+1]
+			}
+			local = localStyles(styles, &si, a, b, local[:0])
+			ch := c.chunkFor(w[a-c0:b-c0], local, f)
+			nr.pieces = append(nr.pieces, codePiece{at: a, x: x, codeChunk: ch})
+			x += ch.adv
+		}
+		if m >= 0 {
+			dx := x - old[m].x
+			for _, p := range old[m:] {
+				p.at += delta
+				p.x += dx
+				nr.pieces = append(nr.pieces, p)
+			}
+		}
+		if len(styles) > 0 || r.styled {
+			c.restyleLong(nr, styles, n, f)
+			nr.marks = codeMarks(styles, n)
+		}
+		asc, desc := 0.0, 0.0
+		for _, p := range nr.pieces {
+			asc, desc = max(asc, p.top), max(desc, p.h-p.top)
+		}
+		last := nr.pieces[len(nr.pieces)-1]
+		nr.width, nr.asc, nr.h = last.x+last.adv, asc, asc+desc
+		return nr
+	}
 }

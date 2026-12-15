@@ -314,7 +314,9 @@ func (w *Window) SetCursor(c Cursor) {
 
 // Framebuffer returns the surface to draw the next frame into, sized in
 // device pixels (FramebufferSize). Its contents are an earlier frame, so
-// redraw everything you need. It stays valid until Present.
+// redraw everything you need. It stays valid until Present. A surface
+// still held when the window closes, or when a resize replaces its
+// memory, is emptied to 0x0 first, so drawing into it does nothing.
 func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)
@@ -325,6 +327,18 @@ func (w *Window) Framebuffer() *gfx.Surface {
 		return gfx.NewSurface(0, 0)
 	}
 	return fb
+}
+
+// emptySurface makes s a 0x0 surface before the memory it aliases is
+// freed, so that a caller still holding it draws nothing instead of
+// writing to unmapped memory (#158). ResetState shrinks the clip to the
+// new empty bounds and drops saved states that held the old clip.
+func emptySurface(s *gfx.Surface) {
+	if s == nil {
+		return
+	}
+	s.Pix, s.Stride, s.W, s.H = nil, 0, 0, 0
+	s.ResetState()
 }
 
 // Present shows the framebuffer. The window becomes ready for another

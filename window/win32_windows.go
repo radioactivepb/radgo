@@ -759,12 +759,10 @@ func (ww *winWindow) freeDIB() {
 	}
 	win32.SelectObject(ww.memDC, ww.oldBmp)
 	win32.DeleteObject(win32.HGDIOBJ(ww.dib))
-	if ww.surf != nil {
-		// The Surface aliases the DIB's memory, which is now gone. Empty
-		// it so that a caller still holding it from before a resize or
-		// Close draws nothing instead of writing to freed memory.
-		ww.surf.Pix, ww.surf.W, ww.surf.H = nil, 0, 0
-	}
+	// The Surface aliases the DIB's memory, which is now gone. Empty it
+	// so that a caller still holding it from before a resize or Close
+	// draws nothing instead of writing to freed memory.
+	emptySurface(ww.surf)
 	ww.dib, ww.surf = 0, nil
 }
 

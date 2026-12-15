@@ -36,7 +36,7 @@ type MenuItem struct {
 	Icon Icon
 	// Separator makes the item a divider line; other fields are ignored.
 	Separator bool
-	// Submenu opens to the side.
+	// Submenu opens to the side. An empty Submenu is the same as none.
 	Submenu []*MenuItem
 	// Role marks an item the platform keeps a place for. In a MenuBar
 	// shown in the macOS menu bar (see MenuBar), items with a role move
@@ -98,7 +98,7 @@ func (m *menu) Measure(c Constraints) Size {
 				k = f.Layout(shortcutText(it.Shortcut), text.Options{})
 				lw += k.Width + 24
 			}
-			if it.Submenu != nil {
+			if len(it.Submenu) > 0 {
 				lw += 20
 			}
 			w = max(w, lw)
@@ -344,7 +344,7 @@ func (m *menu) Paint(p *Painter) {
 			kr := mx(gfx.Rect{X: row.X + row.W - k.Width - th.Padding, W: k.Width})
 			p.DrawLayout(k, kr.X, row.Y+(row.H-k.Height)/2, kc)
 		}
-		if it.Submenu != nil {
+		if len(it.Submenu) > 0 {
 			cr, dir := mx(gfx.Rect{X: row.X + row.W - 10}), 0
 			if rtl {
 				dir = 2 // the submenu opens to the left
@@ -375,7 +375,7 @@ func (m *menu) setHover(i int) {
 	}
 	m.hover = i
 	m.Invalidate()
-	if m.child != nil && (i < 0 || m.items[i].Submenu == nil || m.child.items[0] != m.items[i].Submenu[0]) {
+	if m.child != nil && (i < 0 || len(m.items[i].Submenu) == 0 || m.child.items[0] != m.items[i].Submenu[0]) {
 		m.closeChild()
 	}
 }
@@ -391,7 +391,7 @@ func (m *menu) closeChild() {
 
 func (m *menu) openSub(i int, focusFirst bool) {
 	it := m.items[i]
-	if it.Submenu == nil || it.Disabled {
+	if len(it.Submenu) == 0 || it.Disabled {
 		return
 	}
 	if m.child == nil {
@@ -427,7 +427,7 @@ func (m *menu) activate(i int) {
 	if it.Disabled || it.Separator {
 		return
 	}
-	if it.Submenu != nil {
+	if len(it.Submenu) > 0 {
 		m.openSub(i, true)
 		return
 	}
@@ -508,7 +508,7 @@ func (m *menu) Event(e Event) bool {
 			if i >= 0 || m.child == nil {
 				m.setHover(i)
 			}
-			if i >= 0 && m.items[i].Submenu != nil {
+			if i >= 0 && len(m.items[i].Submenu) > 0 {
 				m.openSub(i, false)
 			}
 		case PointerLeave:
@@ -558,7 +558,7 @@ func (m *menu) Event(e Event) bool {
 		case window.KeyPageUp:
 			m.page(-1)
 		case window.KeyRight:
-			if m.hover >= 0 && m.items[m.hover].Submenu != nil && !m.items[m.hover].Disabled {
+			if m.hover >= 0 && len(m.items[m.hover].Submenu) > 0 && !m.items[m.hover].Disabled {
 				m.openSub(m.hover, true)
 			} else {
 				m.barStep(1)

@@ -139,14 +139,15 @@ func (s *Sheet) Strings() [][]string {
 	return out
 }
 
-// MaxCells is the most cells ReadSpreadsheet expands a file into,
-// counting repeated and padding cells. Repeat counts let a tiny file
+// MaxCells is the most cells ReadSpreadsheet expands a file into (and
+// ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file
 // describe millions of cells; past this (about four million, half a
 // gigabyte of Cell values), reading fails with
 // ErrTooLarge.
 const MaxCells = 1 << 22
 
-// ErrTooLarge reports a spreadsheet with more than MaxCells cells.
+// ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a
+// text document whose tables expand to more than MaxCells cells.
 var ErrTooLarge = errors.New("odf: spreadsheet too large")
 
 // ReadSpreadsheetFile reads an OpenDocument spreadsheet (.ods, .ots or

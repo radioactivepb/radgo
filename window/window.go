@@ -109,12 +109,17 @@ func (a *App) Running() bool {
 //
 // It fails with the app's error when the app already has one (App.Err),
 // such as no connection to the compositor, with ErrUnsupported on a
-// platform without a backend, or with the backend's error when the
-// desktop refuses the window. On failure no window is made. The App
-// owns the window until Close.
+// platform without a backend, with an error after App.Close, or with
+// the backend's error when the desktop refuses the window. On failure
+// no window is made. The App owns the window until Close.
 func (a *App) NewWindow(o Options) (*Window, error) {
 	if a.err != nil {
 		return nil, a.err
+	}
+	if a.closed {
+		// The backend is gone: Windows' UI thread has stopped and would
+		// return no window at all (#161).
+		return nil, errAppClosed
 	}
 	if o.Width <= 0 {
 		o.Width = 640
@@ -227,6 +232,9 @@ func (a *App) PrimarySelection() (text string, ok bool) {
 	}
 	return a.be.clipboard(true)
 }
+
+// errAppClosed is NewWindow's error after App.Close.
+var errAppClosed = errors.New("window: app is closed")
 
 // Close closes every window and the connection.
 func (a *App) Close() {

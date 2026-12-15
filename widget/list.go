@@ -125,6 +125,7 @@ func (l *List) SetCount(n int) {
 		}
 	}
 	l.cursor = min(l.cursor, max(0, l.count-1))
+	l.anchor = min(l.anchor, max(0, l.count-1))
 	// Keep the scroll content in step so ScrollToRow before the next
 	// layout reveals against the new height (Arrange sets it again).
 	// After a shrink the offset may sit past the new maximum until then;
@@ -424,6 +425,7 @@ func (l *List) pick(i int, mods window.Mods, toggle bool) {
 	case l.Multi && mods.Has(window.ModShift):
 		clear(l.selected)
 		a, b := min(l.anchor, i), max(l.anchor, i)
+		b = min(b, l.count-1)
 		for k := a; k <= b; k++ {
 			l.selected[k] = true
 		}

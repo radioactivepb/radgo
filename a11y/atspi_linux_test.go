@@ -474,6 +474,44 @@ func TestTextExtents(t *testing.T) {
 	}
 }
 
+// Radui-go issue #168: Text.Lines may be only the lines on screen. The
+// last supplied line ended at the end of the whole text, and an offset
+// before the first supplied line got the last line's range.
+func TestSpanPartialLines(t *testing.T) {
+	s := "aaa\nbbb\nccc\nddd"
+	lines := []TextLine{{Start: 4, End: 7}, {Start: 8, End: 11}} // "bbb", "ccc"
+	for _, c := range []struct{ off, st, en int }{
+		{0, 0, 4}, {3, 0, 4}, // above the supplied lines: its own line
+		{4, 4, 8}, {7, 4, 8},
+		{8, 8, 12}, {9, 8, 12}, {11, 8, 12}, // the last supplied line ends at its break
+		{12, 12, 15}, {13, 12, 15}, {15, 12, 15}, // below: its own line
+	} {
+		if st, en := span(s, lines, c.off, 3); st != c.st || en != c.en {
+			t.Errorf("line span at %d = %d..%d %q, want %d..%d", c.off, st, en, sub(s, st, en), c.st, c.en)
+		}
+	}
+	// A soft-wrapped hard line partly on screen: rows "ef" and "gh" of
+	// "abcdefgh\nij" are supplied; text around them is cut at the rows.
+	s = "abcdefgh\nij"
+	lines = []TextLine{{Start: 4, End: 6}, {Start: 6, End: 8}}
+	for _, c := range []struct{ off, st, en int }{
+		{1, 0, 4}, {4, 4, 6}, {6, 6, 9}, {8, 6, 9}, {9, 9, 11},
+	} {
+		if st, en := span(s, lines, c.off, 3); st != c.st || en != c.en {
+			t.Errorf("wrapped line span at %d = %d..%d %q, want %d..%d", c.off, st, en, sub(s, st, en), c.st, c.en)
+		}
+	}
+	// "\r\n" breaks belong to the last supplied line.
+	s = "aa\r\nbb\r\ncc"
+	lines = []TextLine{{Start: 0, End: 2}}
+	if st, en := span(s, lines, 1, 3); st != 0 || en != 4 {
+		t.Errorf("CRLF line span = %d..%d, want 0..4", st, en)
+	}
+	if st, en := span(s, lines, 5, 3); st != 4 || en != 8 {
+		t.Errorf("line after CRLF span = %d..%d, want 4..8", st, en)
+	}
+}
+
 // An incremental tree patches the parent links to what a full update
 // makes.
 func TestIncrementalParents(t *testing.T) {

@@ -224,3 +224,46 @@ func TestArrayLengthOverflow(t *testing.T) {
 		}
 	}
 }
+
+// DispatchTimeout(0) dispatches events already waiting on the socket
+// (#153). The net package fails a read with a past deadline before trying
+// the socket, so an implementation that polls with one reads nothing.
+func TestDispatchTimeoutZeroReadsPending(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fileConn(t, fds[0])
+	server := fileConn(t, fds[1])
+	defer server.Close()
+	c := NewConn(client).conn
+	got := 0
+	cb := &Callback{OnDone: func(uint32) { got++ }}
+	c.Register(&cb.Proxy, cb)
+
+	// Nothing waiting: returns at once with nothing read.
+	if ok, err := c.DispatchTimeout(0); ok || err != nil {
+		t.Fatalf("empty socket: %v %v", ok, err)
+	}
+	// A write on a Unix socketpair is in the peer's queue when it returns.
+	if _, err := server.Write(msg(cb.id, 0, order.AppendUint32(nil, 5))); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.DispatchTimeout(0); !ok || err != nil || got != 1 {
+		t.Fatalf("waiting event: %v %v, callbacks %d", ok, err, got)
+	}
+	// A pending Wake does not stop it reading, and is taken.
+	server.Write(msg(cb.id, 0, order.AppendUint32(nil, 6)))
+	c.Wake()
+	if ok, err := c.DispatchTimeout(0); !ok || err != nil || got != 2 {
+		t.Fatalf("after Wake: %v %v, callbacks %d", ok, err, got)
+	}
+	if ok, err := c.DispatchTimeout(10 * time.Millisecond); ok || err != nil {
+		t.Fatalf("wait after zero poll: %v %v", ok, err)
+	}
+	// A closed peer is reported.
+	server.Close()
+	if _, err := c.DispatchTimeout(0); err == nil {
+		t.Fatal("closed peer: no error")
+	}
+}

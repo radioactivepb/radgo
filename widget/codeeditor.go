@@ -1,7 +1,9 @@
 package widget
 
 import (
+	"bytes"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -82,15 +84,29 @@ type LazyStyler interface {
 //
 // A line longer than a few kilobytes (minified code, a data URL) is laid
 // out in chunks of one to four kilobytes, cut where the content says so
-// that an edit lays out only the chunk it touches, and only the chunks
-// in view are drawn. Typing or moving the caret in a 2 MB line takes
-// milliseconds, not the second it took when such a line was laid out
-// whole (radui-go issue #114), but each edit still reads the whole line
-// once (a few milliseconds for 2 MB), and so does a styler's StyleLine.
-// Chunks are shaped on their own: kerning and right-to-left reordering
-// do not cross a chunk boundary, which only falls between two ASCII
-// characters that are not both punctuation (or, in a stretch of more
-// than four kilobytes of other text, at any grapheme cluster boundary).
+// that an edit lays out only the chunks around it, and only the chunks
+// in view are drawn and keep their layouts. Typing, deleting, or moving
+// the caret by character or word anywhere in a 5 MB line costs about
+// what it costs in a short line (radui-go issues #114 and #115): an
+// edit reads only the text from the chunk before it to the next
+// unchanged chunk boundary. Opening such a line shapes it once (about
+// half a second for 5 MB). A styler's StyleLine still gets the whole
+// line after each edit in it, but only the chunks whose styles changed
+// are laid out again. An edit in a line holding tabs reads the
+// whole line again (a few milliseconds per megabyte; unchanged chunks
+// still come from the cache), and one before a long run of text that is
+// not ASCII, whose chunks are all cut at four kilobytes, lays out again
+// every chunk of that run after the edit, as the cuts move. Chunks are
+// shaped on their own: kerning and right-to-left reordering do not
+// cross a chunk boundary, which only falls between two ASCII characters
+// that are not both punctuation (or, in a stretch of more than four
+// kilobytes of other text, at any grapheme cluster boundary).
+//
+// Find and ReplaceAll search with a regexp where the buffer keeps the
+// text, a line at a time, so a find bar can search a large file on
+// every keystroke without copying it; MatchStyler marks the same
+// matches. For assistive technology the text is copied once per change
+// and a long line in view is described only where it shows.
 //
 // Offsets in the API are byte offsets into the UTF-8 text. Use a
 // CodeEditor from the UI goroutine. Make one with NewCodeEditor; the
@@ -162,16 +178,26 @@ type CodeEditor struct {
 	maxCols  int // widest line seen, in columns (grows until SetText)
 	idleStop func()
 	// chunks holds the laid-out chunks of long lines by content (see
-	// codelong.go). chunkLays and chunksDrawn count chunk layouts and
-	// draws, noCull draws every chunk and noChunks lays every line out
-	// whole, for tests. chunksNew counts chunks added since trimChunks
-	// last ran.
+	// codelong.go). chunkLays, longLays, chunksDrawn and marksPlaced
+	// count chunk layouts, whole long-line layouts, chunk draws and the
+	// offsets of wavy marks placed in long lines; noCull draws every
+	// chunk and noChunks lays every line out whole, for tests.
+	// chunksNew counts chunks added since trimChunks last ran.
 	chunks      map[string]*codeChunk
+	laidOut     []*codeChunk // the chunks that hold a layout
+	paints      uint64       // Paint calls, to age chunk layouts
 	chunksNew   int
 	chunkLays   int
+	longLays    int
 	chunksDrawn int
+	marksPlaced int
 	noCull      bool
 	noChunks    bool
+	// accText is the text as last given to assistive technology, at
+	// buffer version accVer (valid when accOK).
+	accText string
+	accVer  uint64
+	accOK   bool
 }
 
 // codeRow is one line laid out for display.
@@ -194,6 +220,7 @@ type codeRow struct {
 	// the line's display offsets.
 	pieces        []codePiece
 	asc, h, width float64
+	styled        bool // laid out with styles (a long line only)
 }
 
 type codeTab struct{ src, extra int }
@@ -229,7 +256,7 @@ func (c *CodeEditor) Buffer() *buffer.Buffer { return c.buf }
 
 // Text returns the text. For a large text, Buffer().Snapshot() avoids
 // the copy.
-func (c *CodeEditor) Text() string { return c.buf.String() }
+func (c *CodeEditor) Text() string { return c.slice(0, c.buf.Len()) }
 
 // SetText replaces the text, puts the caret at the start, scrolls to the
 // top and clears the undo history. OnChange is called.
@@ -248,9 +275,10 @@ func (c *CodeEditor) SetText(s string) {
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, as a program's edit: the caret and selection stay where they
 // were, moved by the change when they are at or after start. OnChange is
-// called.
+// called. An offset inside a multi-byte character moves back to its
+// start, so the text stays valid UTF-8.
 func (c *CodeEditor) Replace(start, end int, s string) {
-	start, end = c.clampOff(min(start, end)), c.clampOff(max(start, end))
+	start, end = c.runeOff(min(start, end)), c.runeOff(max(start, end))
 	c.buf.Seal()
 	c.buf.ReplaceString(start, end-start, s)
 	c.buf.Seal()
@@ -261,7 +289,19 @@ func (c *CodeEditor) Replace(start, end int, s string) {
 // SelectedText returns the selected text.
 func (c *CodeEditor) SelectedText() string {
 	a, b := c.Selection()
-	return string(c.buf.Slice(a, b))
+	return c.slice(a, b)
+}
+
+// slice returns bytes [a, b) of the text as a string, copied once (not
+// to a byte slice and then to a string): a large selection or line is
+// megabytes.
+func (c *CodeEditor) slice(a, b int) string {
+	var sb strings.Builder
+	sb.Grow(max(0, b-a))
+	for ch := range c.buf.Snapshot().Chunks(a, b) {
+		sb.Write(ch)
+	}
+	return sb.String()
 }
 
 // Selection returns the selected byte range; start equals end for a bare
@@ -366,7 +406,7 @@ func (c *CodeEditor) SetStyler(s TextStyler) {
 	c.flush()
 	c.styler = s
 	if s != nil {
-		resetText(s, c.buf.String())
+		resetText(s, c.slice(0, c.buf.Len()))
 	}
 	c.Restyle()
 }
@@ -404,7 +444,7 @@ func (c *CodeEditor) LineHeight() float64 {
 
 // ThemeChanged drops the cached line layouts (ThemeChanger).
 func (c *CodeEditor) ThemeChanged() {
-	c.rows, c.pool, c.rowFace, c.chunks = nil, nil, nil, nil
+	c.rows, c.pool, c.rowFace, c.chunks, c.laidOut = nil, nil, nil, nil, nil
 	c.digits = [10]*text.Layout{}
 }
 
@@ -436,6 +476,19 @@ func (c *CodeEditor) newline() string {
 
 func (c *CodeEditor) clampOff(i int) int { return max(0, min(i, c.buf.Len())) }
 
+// runeOff clamps i and moves it back to the start of the character
+// (UTF-8 sequence) holding it; unlike snapOff it never reads the line.
+func (c *CodeEditor) runeOff(i int) int {
+	i = c.clampOff(i)
+	for k := 0; k < utf8.UTFMax && i > 0 && i < c.buf.Len(); k++ {
+		if b := c.buf.Slice(i, i+1); len(b) == 1 && utf8.RuneStart(b[0]) {
+			break
+		}
+		i--
+	}
+	return i
+}
+
 // snapOff clamps i and moves it back to the start of the grapheme
 // cluster holding it.
 func (c *CodeEditor) snapOff(i int) int {
@@ -449,6 +502,18 @@ func (c *CodeEditor) snapOff(i int) int {
 	}
 	if le := c.buf.LineEnd(c.buf.LineOf(i)); i > le {
 		return le // inside "\r\n"
+	}
+	if i-ls > codeNavReach {
+		// In a long line, segment from a place near i where clusters
+		// provably start afresh (codeRestart), not from the line start.
+		a := i - codeNavReach
+		w := string(c.buf.Slice(a, i))
+		for q := 1; q < len(w); q++ {
+			if codeRestart(w, q, false) {
+				ls = a + q
+				break
+			}
+		}
 	}
 	line := string(c.buf.Slice(ls, i+min(32, c.buf.Len()-i)))
 	p := 0
@@ -465,7 +530,9 @@ func (c *CodeEditor) snapOff(i int) int {
 func (c *CodeEditor) hasSelection() bool { return c.caret.Offset() != c.anchor.Offset() }
 
 // lineText returns line i's content without its line break.
-func (c *CodeEditor) lineText(i int) string { return string(c.buf.Line(i)) }
+func (c *CodeEditor) lineText(i int) string {
+	return c.slice(c.buf.LineStart(i), c.buf.LineEnd(i))
+}
 
 // columns counts the display columns of s, tabs going to the next stop.
 func columns(s string, tw int) int {
@@ -490,24 +557,45 @@ func columns(s string, tw int) int {
 	return col
 }
 
-// measureCols widens maxCols for the lines of text, which is whole
-// lines of the text separated by '\n'. It reads the text in one pass:
-// looking each line up in the buffer would cost a search per line.
-func (c *CodeEditor) measureCols(text string) {
+// measureRange widens maxCols for the lines in [start, end) of the
+// text, where start is a line start. It reads the text where the buffer
+// keeps it, without copying, and counts a line's columns only when its
+// length could make it the widest: a line has no more columns than
+// bytes, but for its tabs' extra columns.
+func (c *CodeEditor) measureRange(start, end int) {
 	tw := c.tabWidth()
-	for len(text) > 0 {
-		line := text
-		if i := strings.IndexByte(text, '\n'); i >= 0 {
-			line, text = text[:i], text[i+1:]
-		} else {
-			text = ""
-		}
-		// A line has no more columns than bytes, tabs aside.
-		if len(line)*tw > c.maxCols {
-			c.maxCols = max(c.maxCols, columns(line, tw))
+	snap := c.buf.Snapshot()
+	ls, n, tabs := start, 0, 0 // the line's start, bytes and tabs so far
+	measure := func(le int) {
+		if n+(tw-1)*tabs > c.maxCols {
+			c.maxCols = max(c.maxCols, columns(c.slice(ls, le), tw))
 		}
 	}
+	off := start
+	for ch := range snap.Chunks(start, end) {
+		for len(ch) > 0 {
+			part, i := ch, bytes.IndexByte(ch, '\n')
+			if i >= 0 {
+				part = ch[:i]
+			}
+			n += len(part)
+			tabs += bytes.Count(part, codeTabByte)
+			if i < 0 {
+				off += len(ch)
+				break
+			}
+			measure(off + i)
+			off += i + 1
+			ch = ch[i+1:]
+			ls, n, tabs = off, 0, 0
+		}
+	}
+	if n > 0 {
+		measure(end)
+	}
 }
+
+var codeTabByte = []byte{'\t'}
 
 // --- change tracking ---
 
@@ -528,6 +616,7 @@ func (c *CodeEditor) flush() bool {
 	// bytes [lo, hi-delta) of the text at the last flush. Each change is
 	// relative to the text after the ones before it.
 	lo, hi, delta := -1, 0, 0
+	breaks := false // a line break came or went
 	for _, ch := range c.pending {
 		if lo < 0 {
 			lo, hi = ch.Off, ch.Off+ch.Inserted
@@ -537,17 +626,70 @@ func (c *CodeEditor) flush() bool {
 			hi = end + ch.Inserted - ch.Removed
 		}
 		delta += ch.Inserted - ch.Removed
+		breaks = breaks || ch.InsertedLines != 0 || ch.RemovedLines != 0
 	}
 	c.pending = c.pending[:0]
 	lo, hi = c.clampOff(lo), c.clampOff(hi)
 	if c.styler != nil {
-		c.styler.TextChanged(lo, hi-delta, string(c.buf.Slice(lo, hi)))
+		c.styler.TextChanged(lo, hi-delta, c.slice(lo, hi))
 	}
 	first := c.buf.LineOf(lo)
+	if !breaks && c.buf.LineOf(hi) == first {
+		c.lineEdited(first, lo, hi, delta)
+		return true
+	}
 	c.dropRows(first)
-	snap := c.buf.Snapshot()
-	c.measureCols(string(snap.Slice(snap.LineStart(first), snap.LineEndFull(snap.LineOf(hi)))))
+	c.measureRange(c.buf.LineStart(first), c.buf.Snapshot().LineEndFull(c.buf.LineOf(hi)))
 	return true
+}
+
+// lineEdited brings the layouts and the width up to date after an edit
+// inside line ln that added or removed no line break: bytes [lo, hi) of
+// the text replace hi-lo-delta bytes. Only that line changed, so the
+// layouts of the others stay (but for a styler, whose styles for later
+// lines may change). A long line laid out in chunks is laid out again
+// from the chunks around the edit (patchLong), and its width is taken
+// from its layout, so neither reads the whole line.
+func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
+	if c.styler != nil {
+		c.dropRows(ln + 1)
+	}
+	ls := c.buf.LineStart(ln)
+	if c.buf.LineEnd(ln)-ls <= codeLongLine {
+		c.dropRow(ln)
+		c.measureRange(ls, c.buf.LineEnd(ln))
+		return
+	}
+	r := c.rows[ln]
+	delete(c.rows, ln)
+	if r == nil || r.pieces == nil || r.tabs != nil || r.shift != 0 || c.Theme() == nil || c.rowFace != c.face() {
+		return // laid out whole when it comes into view
+	}
+	var styles []TextStyle
+	if c.styler != nil {
+		st, lazy := c.lineStyles(ln, c.lineText(ln))
+		if lazy {
+			return
+		}
+		styles = st
+	}
+	if nr := c.patchLong(ln, r, lo-ls, hi-ls, delta, styles, c.rowFace); nr != nil {
+		nr.styled = len(styles) > 0
+		if c.rows == nil {
+			c.rows = map[int]*codeRow{}
+		}
+		c.rows[ln] = nr
+		c.longCols(nr)
+	}
+	if c.chunksNew > codeChunkSlack {
+		c.trimChunkCache() // also with no paint (radui-go issue #174)
+	}
+}
+
+// longCols widens maxCols for a line laid out in chunks, from its
+// layout's width: measuring its columns would read the whole line.
+func (c *CodeEditor) longCols(r *codeRow) {
+	c.maxCols = max(c.maxCols, int(math.Ceil(r.width/c.cellW())))
 }
 
 // edited finishes an edit made through the editor.
@@ -563,17 +705,26 @@ func (c *CodeEditor) edited() {
 
 // dropRows moves the layouts of lines from on to the pool.
 func (c *CodeEditor) dropRows(from int) {
-	for i, r := range c.rows {
+	for i := range c.rows {
 		if i >= from {
-			if c.pool == nil {
-				c.pool = map[string]*codeRow{}
-			}
-			if !r.lazy && r.shift == 0 && r.pieces == nil {
-				c.pool[r.key] = r
-			}
-			delete(c.rows, i)
+			c.dropRow(i)
 		}
 	}
+}
+
+// dropRow moves the layout of line i, if any, to the pool.
+func (c *CodeEditor) dropRow(i int) {
+	r, ok := c.rows[i]
+	if !ok {
+		return
+	}
+	if !r.lazy && r.shift == 0 && r.pieces == nil {
+		if c.pool == nil {
+			c.pool = map[string]*codeRow{}
+		}
+		c.pool[r.key] = r
+	}
+	delete(c.rows, i)
 }
 
 // --- editing ---
@@ -640,6 +791,20 @@ func (c *CodeEditor) publishPrimary() {
 	if c.hasSelection() && c.root != nil {
 		c.root.SetPrimarySelection(c.SelectedText())
 	}
+}
+
+// indentEnd returns where the spaces and tabs that start the text at ls
+// end, at most at end. It reads the text a piece at a time, so that it
+// costs the indentation, not the line.
+func (c *CodeEditor) indentEnd(ls, end int) int {
+	for p, n := ls, 64; p < end; n *= 2 {
+		b := c.buf.Slice(p, min(end, p+n))
+		if k := len(b) - len(bytes.TrimLeft(b, " \t")); k < len(b) {
+			return p + k
+		}
+		p += len(b)
+	}
+	return end
 }
 
 // leading returns the white space a line starts with.
@@ -773,13 +938,12 @@ func (c *CodeEditor) backspace(word bool) {
 	}
 	from := c.prevGrapheme(p)
 	ls := c.buf.LineStart(c.buf.LineOf(p))
-	before := string(c.buf.Slice(ls, p))
 	switch {
 	case word:
 		from = c.prevWord(p)
-	case p > ls && strings.TrimLeft(before, " ") == "" && !c.UseTabs:
+	case p > ls && !c.UseTabs && c.indentEnd(ls, p) == p && !bytes.ContainsRune(c.buf.Slice(ls, p), '\t'):
 		tw := c.tabWidth()
-		n := len(before) % tw
+		n := (p - ls) % tw
 		if n == 0 {
 			n = tw
 		}
@@ -834,8 +998,9 @@ func (c *CodeEditor) vertical(n int, extend bool) {
 // line start when already there.
 func (c *CodeEditor) home(extend bool) {
 	p := c.caret.Offset()
-	ls := c.buf.LineStart(c.buf.LineOf(p))
-	first := ls + len(leading(c.lineText(c.buf.LineOf(p))))
+	ln := c.buf.LineOf(p)
+	ls := c.buf.LineStart(ln)
+	first := c.indentEnd(ls, c.buf.LineEnd(ln))
 	if p == first {
 		first = ls
 	}
@@ -993,7 +1158,7 @@ func (c *CodeEditor) selMoved() {
 func (c *CodeEditor) row(i int) *codeRow {
 	f := c.face()
 	if f != c.rowFace || c.tabWidth() != c.rowTab {
-		c.rows, c.pool, c.chunks, c.rowFace, c.rowTab = nil, nil, nil, f, c.tabWidth()
+		c.rows, c.pool, c.chunks, c.laidOut, c.rowFace, c.rowTab = nil, nil, nil, nil, f, c.tabWidth()
 	}
 	composing := c.preedit != "" && i == c.buf.LineOf(c.caret.Offset())
 	if r, ok := c.rows[i]; ok && !composing {
@@ -1008,12 +1173,8 @@ func (c *CodeEditor) row(i int) *codeRow {
 	}
 	var styles []TextStyle
 	lazy := false
-	if c.styler != nil && !composing {
-		if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
-			lazy = true
-		} else {
-			styles = c.styler.StyleLine(i, src)
-		}
+	if !composing {
+		styles, lazy = c.lineStyles(i, src)
 	}
 	disp, tabs := codeExpandTabs(src, c.tabWidth())
 	if len(styles) > 0 {
@@ -1023,7 +1184,8 @@ func (c *CodeEditor) row(i int) *codeRow {
 		// Laid out in chunks, which are cached; the row itself is not
 		// pooled, as its key would be the whole line.
 		r := c.longRow(disp, styles, f)
-		r.tabs, r.at, r.shift, r.lazy = tabs, at, shift, lazy
+		r.tabs, r.at, r.shift, r.lazy, r.styled = tabs, at, shift, lazy, len(styles) > 0
+		c.longCols(r)
 		if composing || lazy {
 			return r
 		}
@@ -1069,9 +1231,24 @@ func (c *CodeEditor) row(i int) *codeRow {
 	return r
 }
 
+// lineStyles returns the styler's styles for line i, whose text is src,
+// or reports that the line is to show plain for now (lazy) as a
+// LazyStyler has not got that far.
+func (c *CodeEditor) lineStyles(i int, src string) (styles []TextStyle, lazy bool) {
+	if c.styler == nil {
+		return nil, false
+	}
+	if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
+		return nil, true
+	}
+	return c.styler.StyleLine(i, src), false
+}
+
 // codeExpandTabs replaces each tab in s with spaces up to the next tab
-// stop.
+// stop, and each line break that is not "\n" with a blank of the same
+// length (codeNoBreaks).
 func codeExpandTabs(s string, tw int) (string, []codeTab) {
+	s = codeNoBreaks(s)
 	if strings.IndexByte(s, '\t') < 0 {
 		return s, nil
 	}
@@ -1102,6 +1279,28 @@ func codeExpandTabs(s string, tw int) (string, []codeTab) {
 		i += n
 	}
 	return b.String(), tabs
+}
+
+// codeBreaks are the line breaks other than "\n" that text layout
+// breaks a line at, and codeBlanks what codeNoBreaks shows for each: a
+// blank of the same byte length, so display offsets stay source
+// offsets.
+var (
+	codeBreaks = "\r\v\f\u0085\u2028\u2029"
+	codeBlanks = strings.NewReplacer("\r", " ", "\v", " ", "\f", " ",
+		"\u0085", "\u00a0", "\u2028", "\u2007", "\u2029", "\u2007")
+)
+
+// codeNoBreaks returns the line s for display with each CR, VT, FF,
+// NEL, U+2028 and U+2029 replaced by a blank of the same length. The
+// buffer ends a line only at "\n", but the text layout would break the
+// row at these too, drawing its second half over the next line
+// (radui-go issue #173).
+func codeNoBreaks(s string) string {
+	if !strings.ContainsAny(s, codeBreaks) {
+		return s
+	}
+	return codeBlanks.Replace(s)
 }
 
 // toDisp maps a byte offset of the (composed) source line to the
@@ -1141,10 +1340,19 @@ func mapStyles(st []TextStyle, tabs []codeTab) []TextStyle {
 	if len(tabs) == 0 {
 		return st
 	}
-	r := codeRow{tabs: tabs}
+	// cum[k] is the extra width of the first k tabs, so each offset costs
+	// one binary search instead of a pass over the line's tabs.
+	cum := make([]int, len(tabs)+1)
+	for k, t := range tabs {
+		cum[k+1] = cum[k] + t.extra
+	}
+	disp := func(i int) int {
+		k := sort.Search(len(tabs), func(k int) bool { return tabs[k].src >= i })
+		return i + cum[k]
+	}
 	out := make([]TextStyle, len(st))
 	for k, s := range st {
-		s.Start, s.End = r.toDisp(s.Start), r.toDisp(s.End)
+		s.Start, s.End = disp(s.Start), disp(s.End)
 		out[k] = s
 	}
 	return out
@@ -1184,6 +1392,7 @@ func (c *CodeEditor) offsetAt(p gfx.Point) int {
 
 // Paint draws the CodeEditor (Widget).
 func (c *CodeEditor) Paint(p *Painter) {
+	c.paints++
 	c.flush()
 	c.scrollRange() // the fields (TabWidth, HideLineNumbers) may have changed
 	t := p.Theme
@@ -1723,7 +1932,7 @@ func (c *CodeEditor) IME(e window.IMEEvent) {
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
 		a, b := c.Selection()
 		snap := c.buf.Snapshot()
-		from, to := c.clampOff(a-e.DeleteBefore), c.clampOff(b+e.DeleteAfter)
+		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, snap.Len()-b)
 		for from > 0 && from < snap.Len() && !utf8.RuneStart(snap.ByteAt(from)) {
 			from--
 		}
@@ -1766,13 +1975,20 @@ func (c *CodeEditor) commitHeld(pre string) {
 
 // Access describes the CodeEditor to assistive technology as a
 // multi-line text (Accessible). Line geometry is given for the lines in
-// view.
+// view; a long line laid out in chunks keeps the whole line's offsets
+// but gives x positions only for the part in view (a11y.TextLine's
+// XStart), one per byte of that part, not of the whole line. The
+// text itself is copied once per change to it, not on every update (a
+// caret blink or a scroll), as copying a 10 MB file costs milliseconds.
 func (c *CodeEditor) Access(ac *AccessContext) {
 	c.flush()
 	n := ac.Node
 	n.Role = a11y.RoleTextArea
 	a, b := c.Selection()
-	n.Text = &a11y.Text{Value: c.buf.String(), Caret: c.caret.Offset(), SelStart: a, SelEnd: b}
+	if v := c.buf.Version(); !c.accOK || c.accVer != v {
+		c.accText, c.accVer, c.accOK = c.slice(0, c.buf.Len()), v, true
+	}
+	n.Text = &a11y.Text{Value: c.accText, Caret: c.caret.Offset(), SelStart: a, SelEnd: b}
 	if c.readOnly {
 		n.States |= a11y.ReadOnly
 	} else {
@@ -1788,19 +2004,34 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 	for ln := c.lineAtY(0); ln <= c.lineAtY(c.rect.H); ln++ {
 		r := c.row(ln)
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
-		xs := make([]float64, 0, le-ls+1)
+		// The source bytes [s0, s1) of the line to describe: all of
+		// it, or of a long line the part in view.
+		s0, s1 := 0, le-ls
+		if r.pieces != nil {
+			mid := r.height() / 2
+			s0 = min(s1, r.fromDisp(r.indexAt(c.gutterW()-ox, mid)))
+			s1 = max(s0, min(s1, r.fromDisp(r.indexAt(c.rect.W-ox, mid))))
+		}
+		xs := make([]float64, 0, s1-s0+1)
 		car := r.carets()
 		ti, extra := 0, 0 // the tabs before i, and their extra display bytes
-		for i := 0; i <= le-ls; i++ {
+		for i := s0; i <= s1; i++ {
 			for ti < len(r.tabs) && r.tabs[ti].src < i {
 				extra += r.tabs[ti].extra
 				ti++
 			}
 			xs = append(xs, wr.X+ox+car(i+extra))
 		}
+		bx, bw := wr.X+ox, r.textWidth()
+		if r.pieces != nil {
+			bx, bw = xs[0], xs[len(xs)-1]-xs[0]
+		}
+		// Start and End are the whole line, so AT line reading and
+		// offsets stay true; X (from XStart) covers only the part
+		// described.
 		n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
-			Start: ls, End: le, X: xs,
-			Bounds: gfx.Rect{X: wr.X + ox, Y: wr.Y + oy + float64(ln)*lh, W: r.textWidth(), H: lh},
+			Start: ls, End: le, XStart: ls + s0, X: xs,
+			Bounds: gfx.Rect{X: bx, Y: wr.Y + oy + float64(ln)*lh, W: bw, H: lh},
 		})
 	}
 }

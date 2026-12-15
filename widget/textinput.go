@@ -88,14 +88,16 @@ func NewPasswordField(placeholder string) *TextField {
 func (f *TextField) Text() string { return f.ed.text }
 
 // SetText replaces the text, puts the caret at its end and clears the
-// undo history. Newlines become spaces. OnChange is called.
+// undo history. Line breaks (LF, CR, U+0085, U+2028, U+2029) become
+// spaces. OnChange is called.
 func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
 
 // Replace replaces bytes [start, end) of the text with s as one undo
-// step, keeping the caret and selection where they were. Newlines in s
-// become spaces. OnChange is called.
+// step, keeping the caret and selection where they were. Line breaks in
+// s (LF, CR, U+0085, U+2028, U+2029) become spaces. OnChange is called.
+// Like SetText it works on a read-only field.
 func (f *TextField) Replace(start, end int, s string) {
-	f.ed.replaceKeep(start, end, strings.ReplaceAll(s, "\n", " "))
+	f.ed.replaceKeep(start, end, oneLine(s))
 	f.reveal()
 }
 
@@ -403,7 +405,7 @@ func (a *TextArea) SetText(s string) {
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, as a program's edit: the caret and selection stay where they
 // were, shifted by the change when they come after it. OnChange is
-// called.
+// called. Like SetText it works on a read-only area.
 func (a *TextArea) Replace(start, end int, s string) {
 	a.ed.replaceKeep(start, end, s)
 	a.sync(false)

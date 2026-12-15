@@ -1,12 +1,16 @@
 // Package icon is a set of line icons for widget.Button.Icon,
 // widget.MenuItem.Icon, toolbars and search fields.
 //
+// # Quick start
+//
+// Pass an icon to a button, a menu item or a toolbar:
+//
+//	b := widget.NewIconButton(icon.Search, "Search", find)
+//
 // The icons are drawn as vector strokes on a 24-unit grid with 2-unit
 // round lines, so they stay sharp at any size and scale and take the
 // colour the widget asks for (the text colour, or the accent text on a
-// hovered menu item). Use them directly:
-//
-//	b := widget.NewIconButton(icon.Search, "Search", find)
+// hovered menu item).
 //
 // Every icon is just a widget.Icon, a function, so an app mixes these
 // with its own drawings, bitmaps (widget.ImageIcon) or recoloured

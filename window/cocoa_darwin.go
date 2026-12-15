@@ -224,6 +224,9 @@ func (b *cocoaBackend) pollState() {
 		}
 	}
 	b.updateSecureInput()
+	for _, cw := range b.windows {
+		cw.pollSources()
+	}
 	b.checkGrab()
 	b.drainStub()
 	n := int(b.actions.SendUint("count"))
@@ -491,12 +494,15 @@ type cocoaWindow struct {
 
 	ownCloseKey bool // Options.HandleCloseKey
 
-	surfaces  []*darwin.Surface
-	frames    map[*darwin.Surface]uint64 // present count when each was last shown
-	presents  uint64
-	age       int
-	cur       *darwin.Surface
-	curView   *gfx.Surface
+	surfaces []*darwin.Surface
+	frames   map[*darwin.Surface]uint64 // present count when each was last shown
+	presents uint64
+	age      int
+	cur      *darwin.Surface
+	curView  *gfx.Surface
+	// views holds the one gfx.Surface handed out for each IOSurface,
+	// so that it can be emptied before the IOSurface is released (#158).
+	views     map[*darwin.Surface]*gfx.Surface
 	shown     *darwin.Surface
 	frameWait bool
 	nextFrame time.Time
@@ -513,7 +519,7 @@ type cocoaWindow struct {
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
 	// sourceMemo is the input source to select again when a password
-	// field's Roman-only limit is lifted (romanInputOnly).
+	// field's Roman-only limit is lifted (passwordChanged).
 	sourceMemo inputSourceMemo
 }
 
@@ -821,6 +827,7 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	for _, s := range cw.surfaces {
 		if (s.W != fw || s.H != fh) && s != cw.shown && !s.InUse() {
 			delete(cw.frames, s)
+			cw.releaseView(s)
 			s.Release()
 			continue
 		}
@@ -866,12 +873,33 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 		return nil, err
 	}
 	cw.cur = pick
-	cw.curView = gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
+	v := gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
+	if old := cw.views[pick]; old != nil {
+		// Re-point the Surface the app may still hold from an earlier
+		// frame, so that releaseView can empty it.
+		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
+		old.ResetState()
+		v = old
+	} else {
+		if cw.views == nil {
+			cw.views = map[*darwin.Surface]*gfx.Surface{}
+		}
+		cw.views[pick] = v
+	}
+	cw.curView = v
 	cw.age = 0
 	if f := cw.frames[pick]; f != 0 {
 		cw.age = int(cw.presents + 1 - f)
 	}
 	return cw.curView, nil
+}
+
+// releaseView empties the Surface handed out for s before s is
+// released, so that a caller still holding it draws nothing instead of
+// writing to freed memory (#158).
+func (cw *cocoaWindow) releaseView(s *darwin.Surface) {
+	emptySurface(cw.views[s])
+	delete(cw.views, s)
 }
 
 // previousFrame is nil: the shown IOSurface may be in use by the window
@@ -936,14 +964,23 @@ func (cw *cocoaWindow) close() {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]
 	}
-	if cw.text != nil && cw.text.Password {
-		// Lift the Roman-only limit while the view still exists, and
-		// give the user back the input source the password field
-		// switched away from (#61) if this is the key window; a window
-		// closed in the background only forgets it (romanInputOnly).
-		cw.romanInputOnly(false)
+	password := cw.text != nil && cw.text.Password
+	composing := cw.text != nil && cw.marked != ""
+	cw.text = nil // calls for this view are dropped from here on
+	if composing {
+		// The marked-text replies are shared by every view: clear them,
+		// or the other windows keep reporting this composition (#165).
+		cw.discardMarked()
 	}
-	cw.text = nil
+	if password {
+		// Lift the Roman-only limit while the view still exists,
+		// release secure input, and give the user back the input
+		// source the password field switched away from (#61) if this is
+		// the key window; a window closed in the background only
+		// forgets it (passwordChanged).
+		cw.passwordChanged(false)
+		cw.sourceMemo.check = "" // no poll for a closed window
+	}
 	b.updateSecureInput()
 	if cw.cur != nil {
 		cw.cur.Unlock()
@@ -967,9 +1004,10 @@ func (cw *cocoaWindow) close() {
 	cw.win.Release()
 	cw.view.Release()
 	for _, s := range cw.surfaces {
+		cw.releaseView(s)
 		s.Release()
 	}
-	cw.surfaces = nil
+	cw.surfaces, cw.curView = nil, nil
 	for i, x := range b.windows {
 		if x == cw {
 			b.windows = append(b.windows[:i], b.windows[i+1:]...)

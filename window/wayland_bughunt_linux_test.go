@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/sys/memfd"
+	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
@@ -90,4 +91,52 @@ func TestKeyboardLostReleasesKeys(t *testing.T) {
 	if !released || !lost {
 		t.Errorf("events %v: key released=%v focus lost=%v", app.queue, released, lost)
 	}
+}
+
+// Drawing into a framebuffer view, or the whole buffer, after the buffer
+// is destroyed (window Close, or an idle buffer dropped on a resize) must
+// do nothing rather than fault on the unmapped memfd (#158). The view is
+// also re-pointed in place when it moves, so the one the app holds is
+// the one destroy empties.
+func TestShmBufferDestroyEmptiesSurfaces(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf, sf := os.NewFile(uintptr(fds[0]), "c"), os.NewFile(uintptr(fds[1]), "s")
+	client, err := net.FileConn(cf)
+	cf.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := net.FileConn(sf)
+	sf.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	d := wayland.NewConn(client.(*net.UnixConn))
+	defer d.Conn().Close()
+	buf := &wayland.Buffer{}
+	d.Conn().Register(&buf.Proxy, buf)
+	const w, h = 64, 48
+	f, err := memfd.Create("radui-test", w*h*4)
+	if err != nil {
+		t.Skip(err)
+	}
+	sb := &shmBuffer{file: f, buf: buf, w: w, h: h}
+	sb.surf = gfx.NewSurfaceFrom(f.Data, w, h, w*4)
+	sb.setView(0, 0, w, h)
+	held := sb.view
+	sb.setView(2, 4, w-4, h-8) // the view moves, e.g. the title bar appears
+	if sb.view != held {
+		t.Fatal("setView made a new Surface instead of re-pointing the held one")
+	}
+	surf := sb.surf
+	sb.destroy()
+	if held.W != 0 || held.H != 0 || held.Pix != nil || surf.W != 0 || surf.H != 0 || surf.Pix != nil {
+		t.Fatalf("surfaces not emptied: view %dx%d, surf %dx%d", held.W, held.H, surf.W, surf.H)
+	}
+	held.Clear(gfx.RGB(255, 0, 0)) // would fault on the unmapped memory
+	surf.Clear(gfx.RGB(255, 0, 0))
 }

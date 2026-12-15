@@ -1246,16 +1246,20 @@ func (r *Root) runTimers(now time.Time) {
 }
 
 func (r *Root) runAnims(now time.Time) {
-	keep := r.anims[:0]
-	for _, a := range r.anims {
+	// Detach the list first: a callback may call Animate, and those
+	// animations must survive the pass.
+	list := r.anims
+	r.anims = nil
+	keep := list[:0]
+	for _, a := range list {
 		if !a.dead && a.fn(now) {
 			keep = append(keep, a)
 		}
 	}
-	for i := len(keep); i < len(r.anims); i++ {
-		r.anims[i] = nil
+	for i := len(keep); i < len(list); i++ {
+		list[i] = nil
 	}
-	r.anims = keep
+	r.anims = append(keep, r.anims...)
 }
 
 // --- layout and paint ---

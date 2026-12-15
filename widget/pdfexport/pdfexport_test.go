@@ -191,3 +191,30 @@ func TestInlineImageAsyncKeepsLink(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyWebLinksBecomeAnnotations: http, https and mailto links are
+// written; javascript:, file: and Markdown's footnote: targets are not
+// (#151).
+func TestOnlyWebLinksBecomeAnnotations(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	view := widget.NewMarkdownView("")
+	view.SetMarkdown("[a](https://example.com/ok) [b](mailto:x@example.com) [c](javascript:alert1) [d](file:///etc/passwd) [e](HTTP://example.com/up) note[^1]\n\n[^1]: the note\n")
+	var buf bytes.Buffer
+	if err := Write(&buf, view, &Options{Theme: th}); err != nil {
+		t.Fatal(err)
+	}
+	s := buf.String()
+	for _, want := range []string{"https://example.com/ok", "mailto:x@example.com", "HTTP://example.com/up"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("link %q missing", want)
+		}
+	}
+	for _, bad := range []string{"javascript:", "file:///", "footnote:"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("link %q written", bad)
+		}
+	}
+}

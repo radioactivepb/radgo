@@ -7,8 +7,13 @@
 // Pages break between lines and blocks, never through a line of text,
 // leaving at least two lines of a paragraph on each page, and a heading
 // at the bottom of a page moves to the next. Links in
-// RichText (and so in MarkdownView) become clickable, the headings of a
+// RichText (and so in MarkdownView) with an http, https or mailto
+// address become clickable, the headings of a
 // DocView become the PDF's bookmarks, and pages can be numbered.
+//
+// # Quick start
+//
+// Print a Markdown note to a PDF file:
 //
 //	view := widget.NewMarkdownView(src)
 //	f, _ := os.Create("note.pdf")
@@ -273,19 +278,20 @@ func links(page *pdf.Canvas, content widget.Widget, top, bottom float64, o Optio
 	})
 }
 
-// hasScheme reports URIs a PDF viewer can open: http, https, mailto
-// and the like.
+// hasScheme reports URIs worth a link annotation: http, https and
+// mailto only. Other schemes (javascript:, file:, a program's own
+// scheme, the footnote: targets of Markdown footnotes) are never
+// written, whatever the document says.
 func hasScheme(s string) bool {
 	i := strings.IndexByte(s, ':')
 	if i <= 0 {
 		return false
 	}
-	for _, r := range s[:i] {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.') {
-			return false
-		}
+	switch strings.ToLower(s[:i]) {
+	case "http", "https", "mailto":
+		return true
 	}
-	return true
+	return false
 }
 
 // docView is what outline needs of a DocView (MarkdownView embeds one).

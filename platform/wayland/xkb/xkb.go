@@ -108,7 +108,7 @@ func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed 
 	if kk == nil || len(kk.groups) == 0 {
 		return 0, 0
 	}
-	g := int(group) % len(kk.groups)
+	g := int(group % uint32(len(kk.groups))) // int(group) is negative on 32-bit
 	syms := kk.groups[g]
 	if len(syms) == 0 {
 		syms, g = kk.groups[0], 0
@@ -142,7 +142,8 @@ func Rune(sym uint32) rune {
 
 // Parse compiles a keymap in xkb text v1 format, the form compositors send
 // (see wl_keyboard.keymap and ReadKeymap in package wayland). It accepts what
-// compositors produce and skips statements it does not understand. It returns
+// compositors produce and skips statements it does not understand, and
+// assignments to a group past the fourth, XKB's limit. It returns
 // an error only when the text defines no keycodes or no symbols.
 func Parse(text string) (*Keymap, error) {
 	p := &parser{toks: tokenize(text)}
@@ -675,6 +676,12 @@ func (p *parser) keyBody(k *key) {
 			if !p.accept("=") {
 				continue
 			}
+			if group >= maxGroups {
+				// XKB has at most four groups (libxkbcommon refuses the
+				// keymap); skip the value rather than size the key's
+				// slices by an index from the text.
+				name = ""
+			}
 			switch name {
 			case "type":
 				v := unquote(p.next())
@@ -703,6 +710,12 @@ func (p *parser) keyBody(k *key) {
 	}
 }
 
+// maxGroups is the number of groups XKB allows (XkbNumKbdGroups).
+const maxGroups = 4
+
+// parseGroup returns the 0-based index of a group name such as "Group2",
+// 0 for a name it cannot read, or an index of at least maxGroups for one
+// past the last group.
 func parseGroup(s string) int {
 	s = strings.TrimPrefix(strings.ToLower(s), "group")
 	n, err := strconv.Atoi(s)

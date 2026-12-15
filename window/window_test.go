@@ -330,3 +330,18 @@ func TestFileDialogModalAnswerNoWait(t *testing.T) {
 		t.Errorf("got %+v", got[0])
 	}
 }
+
+// NewWindow after App.Close fails and adds no window, instead of
+// returning a Window around a backend that is gone (#161: on Windows it
+// had a nil backend and FramePending panicked).
+func TestNewWindowAfterClose(t *testing.T) {
+	a, _ := newFakeApp()
+	a.Close()
+	w, err := a.NewWindow(Options{})
+	if err == nil || w != nil {
+		t.Fatalf("NewWindow after Close = %v, %v; want an error", w, err)
+	}
+	if len(a.windows) != 0 {
+		t.Errorf("%d windows kept", len(a.windows))
+	}
+}

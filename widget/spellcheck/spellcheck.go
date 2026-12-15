@@ -3,6 +3,10 @@
 // (Hunspell dictionaries, as LibreOffice, Firefox and most Linux
 // desktops install them).
 //
+// # Quick start
+//
+// Check a TextArea against an installed dictionary:
+//
 //	d, err := spell.OpenLang("en_US")
 //	c := spellcheck.New(d)
 //	editor.SetStyler(c) // or widget.CombineStylers(highlighter, c)

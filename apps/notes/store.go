@@ -149,11 +149,18 @@ func (s *Store) Read(rel string) (string, error) {
 }
 
 // Write saves a note's text atomically: a temporary file in the same
-// folder, synced, then renamed over the note.
+// folder, synced, then renamed over the note. A symlinked note is
+// written through to its target; the link stays.
 func (s *Store) Write(rel, text string) error {
 	p, err := s.abs(rel)
 	if err != nil {
 		return err
+	}
+	// Save through a symlinked note to its target, not over the link.
+	if li, err := os.Lstat(p); err == nil && li.Mode()&os.ModeSymlink != 0 {
+		if t, err := filepath.EvalSymlinks(p); err == nil {
+			p = t
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -251,7 +258,9 @@ func safeName(s, fallback string) string {
 }
 
 // Rename gives a note or folder a new name in the same folder and
-// returns its new path. Notes keep their .md extension.
+// returns its new path. Notes keep their .md extension: a trailing .md
+// in name is not doubled, any other dot is part of the name. It fails if
+// another file has the name, also one that differs only in case.
 func (s *Store) Rename(rel, name string) (string, error) {
 	src, err := s.abs(rel)
 	if err != nil {
@@ -266,7 +275,10 @@ func (s *Store) Rename(rel, name string) (string, error) {
 		return "", errors.New("notes: empty name")
 	}
 	if !fi.IsDir() {
-		name = strings.TrimSuffix(name, path.Ext(name)) + ".md"
+		if strings.EqualFold(path.Ext(name), ".md") {
+			name = strings.TrimSuffix(name, path.Ext(name))
+		}
+		name += ".md"
 		if strings.EqualFold(path.Ext(name), ".md") && Title(name) == "" {
 			return "", errors.New("notes: empty name")
 		}
@@ -280,13 +292,18 @@ func (s *Store) Rename(rel, name string) (string, error) {
 		return rel, nil
 	}
 	dst, _ := s.abs(to)
-	if _, err := os.Lstat(dst); err == nil && !strings.EqualFold(to, rel) {
-		return "", fmt.Errorf("notes: %s already exists", name)
+	if di, err := os.Lstat(dst); err == nil {
+		// A change of case only is allowed when dst is the note itself
+		// (case-insensitive file system); elsewhere it is another file.
+		if si, err := os.Lstat(src); !strings.EqualFold(to, rel) || err != nil || !os.SameFile(si, di) {
+			return "", fmt.Errorf("notes: %s already exists", name)
+		}
 	}
 	return to, os.Rename(src, dst)
 }
 
 // Move puts a note or folder into folder dir and returns its new path.
+// Moving into the folder it is already in changes nothing.
 func (s *Store) Move(rel, dir string) (string, error) {
 	src, err := s.abs(rel)
 	if err != nil {
@@ -294,6 +311,9 @@ func (s *Store) Move(rel, dir string) (string, error) {
 	}
 	if dir == rel || strings.HasPrefix(dir+"/", rel+"/") {
 		return "", errors.New("notes: cannot move a folder into itself")
+	}
+	if path.Clean("/"+path.Dir(rel)) == path.Clean("/"+dir) {
+		return rel, nil // already there
 	}
 	base := path.Base(rel)
 	ext := path.Ext(base)

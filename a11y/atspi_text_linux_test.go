@@ -131,6 +131,13 @@ func TestTextChange(t *testing.T) {
 		if rng.Intn(3) == 0 {
 			nv = ov[:rng.Intn(len(ov)+1)] + gen() + ov[rng.Intn(len(ov)+1):]
 		}
+		if rng.Intn(8) == 0 {
+			// Long shared ends, which textChange compares a block at a
+			// time first.
+			pre := strings.Repeat("é日a", rng.Intn(3000))
+			suf := strings.Repeat("b😀", rng.Intn(3000))
+			ov, nv = pre+ov+suf, pre+nv+suf
+		}
 		at, del, ins := textChange(ov, nv)
 		// Rebuild both texts from the parts.
 		bp := bytesAt(ov, at)
@@ -165,6 +172,19 @@ func TestTextChange(t *testing.T) {
 				t.Fatalf("textChange(%q, %q) = %d %q %q, want %d %q %q", ov, nv, at, del, ins, p, string(or[p:len(or)-s]), string(nr[p:len(nr)-s]))
 			}
 		}
+	}
+}
+
+// eventText cuts long text at a character boundary, so a TextChanged
+// signal stays far below D-Bus's 128 MB message limit.
+func TestEventText(t *testing.T) {
+	if eventText("abc") != "abc" {
+		t.Fatal("short text cut")
+	}
+	s := strings.Repeat("a", maxEventText-1) + "日本"
+	got := eventText(s)
+	if len(got) != maxEventText-1 || !utf8.ValidString(got) {
+		t.Fatalf("cut to %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }
 
@@ -276,5 +296,69 @@ func TestRangeExtentsMultibyte(t *testing.T) {
 				t.Errorf("GetRangeExtents(%d, %d) = %v, want %v", st, en, out, []int32{x, y, w, h})
 			}
 		}
+	}
+}
+
+// A long line whose X covers only the part in view (TextLine.XStart,
+// radui-go issue #115) still reads as one whole line over AT-SPI, from
+// any offset in it, in view or not; characters in view have their own
+// boxes and points, and those out of view are pinned to the view's
+// edges.
+func TestClippedLongLine(t *testing.T) {
+	const long, from, in = 100000, 50000, 100 // line length, first byte in view, bytes in view
+	s := "short\n" + strings.Repeat("x", long) + "\nend"
+	ls := len("short\n")
+	xs := make([]float64, in+1)
+	for i := range xs {
+		xs[i] = 10 + float64(i*5)
+	}
+	tx := &Text{Value: s, Lines: []TextLine{
+		{Start: 0, End: 5, Bounds: gfx.Rect{X: 10, Y: 0, W: 25, H: 10}, X: []float64{10, 15, 20, 25, 30, 35}},
+		{Start: ls, End: ls + long, XStart: ls + from, X: xs, Bounds: gfx.Rect{X: 10, Y: 10, W: in * 5, H: 10}},
+		{Start: ls + long + 1, End: len(s), Bounds: gfx.Rect{X: 10, Y: 20, W: 15, H: 10}, X: []float64{10, 15, 20, 25}},
+	}}
+	tree := sampleTree("OK", "", 0)
+	tree.Nodes[3].Text = tx
+	a := &Adapter{windows: map[uint32]*window{}}
+	tg := target{win: 1, w: &window{tree: tree}, n: tree.Nodes[3]}
+	line := strings.Repeat("x", long) + "\n"
+	for _, off := range []int{ls, ls + 10, ls + from, ls + from + 50, ls + from + in + 10, ls + long - 1} {
+		// GetStringAtOffset's granularity 3 and GetTextAtOffset's
+		// boundary 5 are both "line".
+		for m, g := range map[string]uint32{"GetStringAtOffset": 3, "GetTextAtOffset": 5} {
+			_, out, _, _ := a.answer(tg, ifText, m, []any{int32(off), g})
+			if out[0] != line || out[1] != int32(ls) || out[2] != int32(ls+long+1) {
+				t.Fatalf("%s(%d, line) = %d..%d, want the whole line %d..%d", m, off, out[1], out[2], ls, ls+long+1)
+			}
+		}
+	}
+	_, out, _, _ := a.answer(tg, ifText, "GetTextAfterOffset", []any{int32(2), uint32(5)})
+	if out[0] != line {
+		t.Fatalf("line after the first: %d..%d", out[1], out[2])
+	}
+	_, out, _, _ = a.answer(tg, ifText, "GetTextBeforeOffset", []any{int32(ls + long + 2), uint32(5)})
+	if out[0] != line {
+		t.Fatalf("line before the last: %d..%d", out[1], out[2])
+	}
+	for _, c := range []struct {
+		b    int
+		want gfx.Rect
+	}{
+		{ls + from, gfx.Rect{X: 10, Y: 10, W: 5, H: 10}},
+		{ls + from + 3, gfx.Rect{X: 25, Y: 10, W: 5, H: 10}},
+		{ls + 5, gfx.Rect{X: 10, Y: 10, W: 0, H: 10}},              // before the view
+		{ls + from + in + 7, gfx.Rect{X: 510, Y: 10, W: 0, H: 10}}, // after it
+	} {
+		if got := charBox(tx, c.b); got != c.want {
+			t.Errorf("charBox(%d) = %v, want %v", c.b-ls, got, c.want)
+		}
+	}
+	if got := offsetAt(tx, 27, 15); got != ls+from+3 {
+		t.Errorf("offsetAt in view = %d, want %d", got-ls, from+3)
+	}
+	// The whole line's extents answer, walking only X's part for x.
+	_, out, _, ok := a.answer(tg, ifText, "GetRangeExtents", []any{int32(ls), int32(ls + long), uint32(0)})
+	if x, y, w, h := a.rel(tg, gfx.Rect{X: 10, Y: 10, W: in * 5, H: 10}, 0); !ok || out[0] != x || out[1] != y || out[2] != w || out[3] != h {
+		t.Errorf("GetRangeExtents of the line = %v", out)
 	}
 }

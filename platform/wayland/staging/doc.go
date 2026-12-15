@@ -10,6 +10,8 @@
 // Objects made by a request take their parent's version, and destroying
 // one drops the events the compositor sent before it saw the request.
 //
+// # Quick start
+//
 // Bind a global from the registry as with package wayland, then use its
 // methods:
 //

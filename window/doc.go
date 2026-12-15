@@ -16,6 +16,8 @@
 // Sizes and positions in events and Options are logical pixels; the
 // framebuffer is in device pixels, Scale times larger (FramebufferSize).
 //
+// # Quick start
+//
 // The loop is explicit: the app polls for events, draws into the window's
 // framebuffer (a *gfx.Surface in device pixels) and presents it.
 //
@@ -23,13 +25,11 @@
 //	w, _ := app.NewWindow(window.Options{Title: "demo", Width: 800, Height: 600})
 //	for app.Running() {
 //		for ev := range app.Poll() {
-//			switch ev.(type) {
-//			case window.CloseEvent:
+//			if _, ok := ev.(window.CloseEvent); ok {
 //				w.Close()
 //			}
 //		}
-//		fb := w.Framebuffer()
-//		fb.Clear(gfx.RGB(30, 30, 30))
+//		w.Framebuffer().Clear(gfx.RGB(30, 30, 30))
 //		w.Present()
 //	}
 //

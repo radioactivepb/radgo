@@ -771,6 +771,8 @@ func (ww *x11Window) freeBuffer() {
 		return
 	}
 	ww.buf.setIdle(ww.b.c)
+	// A caller may still hold the Surface from before a resize or Close.
+	emptySurface(ww.buf.surf)
 	if ww.buf.shared {
 		ww.buf.shm.Detach(ww.buf.seg)
 		syscall.Munmap(ww.buf.data)

@@ -30,6 +30,13 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // tables with merged cells, images, footnotes and endnotes, sections
 // and indexes, and the document properties. Tracked deletions,
 // comments, headers and footers are left out.
+//
+// Repeat counts let a tiny file describe vast tables, so a table cell
+// that is repeated, or sits in a repeated row, is read once and the
+// copies share its content (do not modify it); a document whose tables
+// expand to more than MaxCells cells, nested tables included, fails with
+// ErrTooLarge. An image file that several draw:image elements refer to
+// is likewise read once and shared.
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {
@@ -46,6 +53,9 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	t.readMeta()
 	t.readPage()
 	t.doc.Blocks = t.blocks(body, nil)
+	if t.tooLarge {
+		return nil, ErrTooLarge
+	}
 	return t.doc, nil
 }
 
@@ -57,6 +67,19 @@ type textReader struct {
 	end      int
 	lists    int
 	lastList map[string]int // list style -> last list ID, for continued numbering
+
+	// cells caches the content of each table cell element: a cell repeated
+	// by number-columns-repeated or inside a repeated row is read once and
+	// the copies share it. charged counts the cells made so far, copies
+	// and nested tables included, against MaxCells.
+	cells    map[*node]cachedCell
+	charged  int
+	tooLarge bool
+}
+
+type cachedCell struct {
+	blocks []docx.Block
+	cost   int // cells charged while reading it, nested tables included
 }
 
 func (t *textReader) readMeta() {
@@ -125,6 +148,9 @@ type listCtx struct {
 }
 
 func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
+	if e == nil {
+		return nil
+	}
 	var out []docx.Block
 	for _, k := range e.kids {
 		switch {
@@ -395,7 +421,7 @@ func (t *textReader) table(e *node) *docx.Table {
 					rep = min(n, 100)
 				}
 				for range rep {
-					if len(tbl.Rows) >= 10000 {
+					if len(tbl.Rows) >= 10000 || t.tooLarge {
 						return
 					}
 					tbl.Rows = append(tbl.Rows, t.row(k, header, &vspan))
@@ -405,6 +431,28 @@ func (t *textReader) table(e *node) *docx.Table {
 	}
 	rows(e, false)
 	return tbl
+}
+
+// cellBlocks returns the content of a table cell, reading each cell
+// element once and charging every use of it to the cell budget.
+func (t *textReader) cellBlocks(c *node) []docx.Block {
+	cc, ok := t.cells[c]
+	if ok {
+		t.charged += cc.cost
+	} else {
+		before := t.charged
+		cc = cachedCell{blocks: t.blocks(c, nil)}
+		cc.cost = t.charged - before
+		if t.cells == nil {
+			t.cells = map[*node]cachedCell{}
+		}
+		t.cells[c] = cc
+	}
+	t.charged++
+	if t.charged > MaxCells {
+		t.tooLarge = true
+	}
+	return cc.blocks
 }
 
 func (t *textReader) row(e *node, header bool, vspan *[]int) docx.TableRow {
@@ -420,6 +468,9 @@ func (t *textReader) row(e *node, header bool, vspan *[]int) docx.TableRow {
 			rep = min(n, 64)
 		}
 		for range rep {
+			if t.tooLarge {
+				return row
+			}
 			for len(*vspan) <= col {
 				*vspan = append(*vspan, 0)
 			}
@@ -427,12 +478,13 @@ func (t *textReader) row(e *node, header bool, vspan *[]int) docx.TableRow {
 				if (*vspan)[col] > 0 {
 					(*vspan)[col]--
 					row.Cells = append(row.Cells, docx.TableCell{Merged: true})
+					t.charged++
 				}
 				// Covered by a horizontal span: the spanning cell holds it.
 				col++
 				continue
 			}
-			cell := docx.TableCell{Blocks: t.blocks(c, nil)}
+			cell := docx.TableCell{Blocks: t.cellBlocks(c)}
 			if n, err := strconv.Atoi(c.attr(nsTable, "number-columns-spanned")); err == nil && n > 1 {
 				cell.Span = min(n, 1000)
 			}

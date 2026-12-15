@@ -282,10 +282,13 @@ func formatFloat(f float64, bits int) (string, bool) {
 // text writes a shared string cell.
 func (s *SheetWriter) text(ref, t string, st *Style) {
 	if len(t) > 32767 {
-		t = t[:32767] // Excel's limit
-		for !utf8.ValidString(t) {
-			t = t[:len(t)-1]
+		// Excel's limit; do not cut a rune in half (at most UTFMax-1 bytes back, so
+		// invalid UTF-8 keeps its length).
+		cut := 32767
+		for cut > 32767-utf8.UTFMax && !utf8.RuneStart(t[cut]) {
+			cut--
 		}
+		t = t[:cut]
 	}
 	idx, ok := s.w.strIdx[t]
 	if !ok {

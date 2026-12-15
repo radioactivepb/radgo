@@ -107,7 +107,8 @@ type Run struct {
 // Image is a picture in the document.
 type Image struct {
 	// Data is the image file (PNG, JPEG, GIF, ...), nil when read with
-	// Options.NoImages.
+	// Options.NoImages. Images that refer to the same part share one
+	// backing array; do not modify it.
 	Data        []byte
 	ContentType string // "image/png", "image/jpeg", ...
 	// Width and Height are the displayed size in points.

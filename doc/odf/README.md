@@ -50,7 +50,7 @@ Stable: inside the v1 compatibility promise (API.md, "Stability and experimental
 
 ## Constants
 
-<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into, counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge.
+<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into (and ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge.
 
 ```go
 const MaxCells = 1 << 22
@@ -64,10 +64,10 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a text document whose tables expand to more than MaxCells cells.
 
 ```go
-var ErrTooLarge = errors.New("odf: spreadsheet too large")
+var ErrTooLarge = errors.New("odf: document too large")
 ```
 
 <a name="ReadText"></a>
@@ -78,6 +78,8 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
 ```
 
 ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, and the document properties. Tracked deletions, comments, headers and footers are left out.
+
+Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, nested tables included, fails with ErrTooLarge. An image file that several draw:image elements refer to is likewise read once and shared.
 
 <a name="ReadTextFile"></a>
 ## func ReadTextFile

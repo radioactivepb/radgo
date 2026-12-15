@@ -681,7 +681,9 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 		top = setDictEntry(top, 16, false)
 	}
 	var fds []([]cffDictEntry)
-	var privates [][]byte // per FD (CID) or one
+	var privates [][]byte // distinct Private DICT regions (CID) or one
+	var fdPriv []int      // CID: index in privates per FD, or -1
+	var privFD []int      // CID: an FD naming each of privates
 	if cid {
 		fa, fs := dictInts(top, 1236), dictInts(top, 1237)
 		if len(fa) < 1 || len(fs) < 1 {
@@ -705,19 +707,43 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Font DICTs naming the same Private DICT share one copy of it,
+		// and distinct ones may total at most privateDictBudget times
+		// the table (#275: aliased or overlapping regions otherwise cost
+		// FDs x table size in time and output).
+		type privKey struct{ size, off int }
+		privSeen := map[privKey]int{} // -> index in privates
+		privBudget := privateDictBudget * len(d)
 		for i := 0; i < faX.count; i++ {
 			fd, err := parseDictRaw(faX.get(i))
 			if err != nil {
 				return nil, err
 			}
-			var priv []byte
-			if p := dictInts(fd, 18); len(p) >= 2 {
-				if priv, err = privateRegion(d, p[0], p[1], desubrd); err != nil {
-					return nil, err
-				}
-			}
 			fds = append(fds, fd)
+			fdPriv = append(fdPriv, -1)
+			p := dictInts(fd, 18)
+			if len(p) < 2 {
+				continue
+			}
+			k := privKey{p[0], p[1]}
+			if j, ok := privSeen[k]; ok {
+				fdPriv[i] = j
+				continue
+			}
+			if privBudget -= max(p[0], 0); privBudget < 0 {
+				return nil, fmt.Errorf("%w: CFF Private DICTs overlap", ErrMalformed)
+			}
+			priv, err := privateRegion(d, p[0], p[1], desubrd)
+			if err != nil {
+				return nil, err
+			}
+			if privBudget -= len(priv) - p[0]; privBudget < 0 {
+				return nil, fmt.Errorf("%w: CFF Private DICTs overlap", ErrMalformed)
+			}
+			privSeen[k] = len(privates)
+			fdPriv[i] = len(privates)
 			privates = append(privates, priv)
+			privFD = append(privFD, i)
 		}
 	} else if p := dictInts(top, 18); len(p) >= 2 {
 		priv, err := privateRegion(d, p[0], p[1], desubrd)
@@ -758,7 +784,7 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 				r[op] = v
 			}
 		}
-		if privates[i] != nil {
+		if fdPriv[i] >= 0 && privates[fdPriv[i]] != nil {
 			r[18] = []int{0, 0}
 		}
 		return r
@@ -792,7 +818,7 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 		}
 		var es []cffDictEntry
 		if cid {
-			es = fds[i]
+			es = fds[privFD[i]]
 		} else {
 			es = top
 		}
@@ -823,8 +849,8 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 		var fdItems [][]byte
 		for i, fd := range fds {
 			r := fdRepl(i)
-			if privates[i] != nil {
-				r[18] = []int{privSize(i), privOffs[i]}
+			if j := fdPriv[i]; j >= 0 && privates[j] != nil {
+				r[18] = []int{privSize(j), privOffs[j]}
 			}
 			fdItems = append(fdItems, encodeDict(fd, r))
 		}

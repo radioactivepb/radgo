@@ -216,6 +216,8 @@ func Parse(b []byte) (*Font, error)
 
 Parse parses a single TrueType or OpenType font. For a collection it returns the first font.
 
+Font DICTs of a CID\-keyed CFF font that name the same Private DICT share it; distinct Private DICTs totalling more than twice the CFF table's size are ErrMalformed (real fonts' Private DICTs are disjoint).
+
 <a name="Font.AdvanceWidth"></a>
 ### func (\*Font) AdvanceWidth
 

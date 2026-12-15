@@ -46,9 +46,10 @@ type Options struct {
 	// DefaultMaxSize. The decoded metadata XML is limited to MaxSize on
 	// its own (a larger one is ErrCorrupt), so the total memory returned
 	// can reach about twice MaxSize. A negative value means no limit
-	// (beyond math.MaxInt/2 bytes), for trusted input only: a WOFF file
-	// of a few hundred bytes can then declare tables and metadata of up
-	// to 4 GiB each, which are allocated before they are decompressed.
+	// (beyond math.MaxInt/2 bytes), for trusted input only: a small file
+	// can then declare fonts of up to about 1000 (WOFF 1.0) or 100 (WOFF2)
+	// times its size and WOFF2 metadata of up to 4 GiB, which are
+	// allocated before they are decompressed.
 	MaxSize int
 }
 
@@ -100,9 +101,10 @@ func DecodeMetadata(b []byte, maxSize int) ([]byte, *Metadata, error) {
 // The errors are the package's sentinels, returned as they are: ErrFormat
 // when b is not WOFF or WOFF2, ErrTooLarge when the font would decode to
 // more than Options.MaxSize bytes, and ErrCorrupt for anything else
-// malformed (including metadata declared larger than MaxSize, and a
-// WOFF2 font declaring over 100 times its file size, as google/woff2
-// refuses).
+// malformed (including metadata declared larger than MaxSize, a WOFF 1.0
+// table or metadata block declaring more than zlib can expand its
+// compressed bytes to (1032:1), and a WOFF2 font declaring over 100 times
+// its file size, as google/woff2 refuses).
 func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error) {
 	maxSize := 0
 	if opt != nil {
@@ -171,21 +173,45 @@ func offsetTable(dst []byte, flavor uint32, n int) {
 	binary.BigEndian.PutUint16(dst[10:], uint16(n<<4-sr))
 }
 
+// maxInflateRatio bounds what zlib can produce: a deflate stream yields at
+// most 258 bytes (one longest match) per 2 bits, 1032 bytes per input
+// byte. inflateSlack covers the first literal and rounding.
+const (
+	maxInflateRatio = 1032
+	inflateSlack    = 1 << 10
+)
+
+// inflatable reports whether comp bytes of zlib data can decode to orig
+// bytes. A WOFF 1.0 file declaring more is corrupt, and checking first
+// keeps a tiny file from making Decode allocate up to MaxSize (#277).
+func inflatable(comp, orig uint64) bool {
+	return orig <= comp*maxInflateRatio+inflateSlack
+}
+
 func inflate(src []byte, size int) ([]byte, error) {
+	out := make([]byte, size)
+	if err := inflateInto(src, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// inflateInto decompresses src, which must decode to exactly len(out)
+// bytes, into out.
+func inflateInto(src, out []byte) error {
 	zr, err := zlib.NewReader(bytes.NewReader(src))
 	if err != nil {
-		return nil, ErrCorrupt
+		return ErrCorrupt
 	}
 	defer zr.Close()
-	out := make([]byte, size)
 	if _, err := io.ReadFull(zr, out); err != nil {
-		return nil, ErrCorrupt
+		return ErrCorrupt
 	}
 	var one [1]byte
 	if n, _ := zr.Read(one[:]); n != 0 {
-		return nil, ErrCorrupt
+		return ErrCorrupt
 	}
-	return out, nil
+	return nil
 }
 
 // decode1 handles WOFF 1.0 (W3C Recommendation, 2012).
@@ -230,6 +256,9 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		if sum > uint64(maxSize) {
 			return nil, nil, ErrTooLarge
 		}
+		if comp < orig && !inflatable(uint64(comp), uint64(orig)) {
+			return nil, nil, ErrCorrupt
+		}
 		// off+comp <= len(b) and orig <= sum <= maxSize: all fit an int.
 		es[i] = entry{tag, int(off), int(comp), int(orig), u32(d[16:])}
 	}
@@ -243,11 +272,9 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		src := b[e.off : e.off+e.comp]
 		dst := out[pos : pos+e.orig]
 		if e.comp < e.orig {
-			t, err := inflate(src, e.orig)
-			if err != nil {
+			if err := inflateInto(src, dst); err != nil {
 				return nil, nil, err
 			}
-			copy(dst, t)
 		} else {
 			copy(dst, src)
 		}
@@ -260,7 +287,7 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 	}
 	md := &Metadata{}
 	if metaOff != 0 {
-		if !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) {
+		if !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) || !inflatable(uint64(metaLen), uint64(metaOrig)) {
 			return nil, nil, ErrCorrupt
 		}
 		off := int(metaOff)

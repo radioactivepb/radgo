@@ -261,6 +261,7 @@ func Parse(data []byte) (*Packet, error) {
 		return nil, fmt.Errorf("xmp: unsupported encoding %q", label)
 	}
 	p := &Packet{Prefixes: map[string]string{}}
+	idx := map[[2]string]int{} // (NS, Name) -> index in p.Properties
 	found := false
 	for {
 		tok, err := d.Token()
@@ -280,7 +281,7 @@ func Parse(data []byte) (*Packet, error) {
 		p.notePrefixes(se)
 		if se.Name.Space == NsRDF && se.Name.Local == "RDF" {
 			found = true
-			if err := p.parseRDF(d); err != nil {
+			if err := p.parseRDF(d, idx); err != nil {
 				return nil, err
 			}
 		}
@@ -301,7 +302,7 @@ func (p *Packet) notePrefixes(se xml.StartElement) {
 	}
 }
 
-func (p *Packet) parseRDF(d *xml.Decoder) error {
+func (p *Packet) parseRDF(d *xml.Decoder, idx map[[2]string]int) error {
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -323,7 +324,7 @@ func (p *Packet) parseRDF(d *xml.Decoder) error {
 					return err
 				}
 				for _, pr := range props {
-					p.merge(pr)
+					p.merge(pr, idx)
 				}
 			} else if err := d.Skip(); err != nil {
 				return fmt.Errorf("%w: %v", ErrFormat, err)
@@ -333,8 +334,16 @@ func (p *Packet) parseRDF(d *xml.Decoder) error {
 }
 
 // merge adds a top-level property; a repeated one replaces the earlier.
-func (p *Packet) merge(pr Property) {
-	p.Set(pr.NS, pr.Name, pr.Value)
+// idx indexes p.Properties by (NS, Name), so parsing N properties is
+// linear rather than a Get scan per property (#269).
+func (p *Packet) merge(pr Property, idx map[[2]string]int) {
+	k := [2]string{pr.NS, pr.Name}
+	if i, ok := idx[k]; ok {
+		p.Properties[i].Value = pr.Value
+		return
+	}
+	idx[k] = len(p.Properties)
+	p.Properties = append(p.Properties, pr)
 }
 
 // isPropAttr reports whether an attribute is a property (not RDF syntax,

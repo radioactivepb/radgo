@@ -149,7 +149,7 @@ func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error)
 
 DecodeOptions returns the sfnt bytes of a WOFF or WOFF2 font and its metadata blocks (nil when it has none). opt may be nil for the defaults.
 
-The errors are the package's sentinels, returned as they are: ErrFormat when b is not WOFF or WOFF2, ErrTooLarge when the font would decode to more than Options.MaxSize bytes, and ErrCorrupt for anything else malformed (including metadata declared larger than MaxSize, and a WOFF2 font declaring over 100 times its file size, as google/woff2 refuses).
+The errors are the package's sentinels, returned as they are: ErrFormat when b is not WOFF or WOFF2, ErrTooLarge when the font would decode to more than Options.MaxSize bytes, and ErrCorrupt for anything else malformed (including metadata declared larger than MaxSize, a WOFF 1.0 table or metadata block declaring more than zlib can expand its compressed bytes to (1032:1), and a WOFF2 font declaring over 100 times its file size, as google/woff2 refuses).
 
 <details><summary>Example</summary>
 <p>
@@ -200,9 +200,10 @@ type Options struct {
     // DefaultMaxSize. The decoded metadata XML is limited to MaxSize on
     // its own (a larger one is ErrCorrupt), so the total memory returned
     // can reach about twice MaxSize. A negative value means no limit
-    // (beyond math.MaxInt/2 bytes), for trusted input only: a WOFF file
-    // of a few hundred bytes can then declare tables and metadata of up
-    // to 4 GiB each, which are allocated before they are decompressed.
+    // (beyond math.MaxInt/2 bytes), for trusted input only: a small file
+    // can then declare fonts of up to about 1000 (WOFF 1.0) or 100 (WOFF2)
+    // times its size and WOFF2 metadata of up to 4 GiB, which are
+    // allocated before they are decompressed.
     MaxSize int
 }
 ```

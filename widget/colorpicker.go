@@ -112,8 +112,19 @@ func (p *ColorPicker) setHSV(h colorspace.HSV, notify bool) {
 	if p.noAlpha {
 		h.Alpha = 1
 	}
+	// A NaN component keeps the current one, so a NaN never reaches
+	// the stored colour (radui-go issue #177).
 	if math.IsNaN(h.H) {
 		h.H = 0
+	}
+	if math.IsNaN(h.S) {
+		h.S = p.hsv.S
+	}
+	if math.IsNaN(h.V) {
+		h.V = p.hsv.V
+	}
+	if math.IsNaN(h.Alpha) {
+		h.Alpha = p.hsv.Alpha
 	}
 	if h == p.hsv && p.field.Text() != "" {
 		return
@@ -320,13 +331,15 @@ func (c *colorPlane) Access(ac *AccessContext) {
 	ac.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
-// AccessRequest changes saturation.
+// AccessRequest changes saturation. A value that is NaN is refused.
 func (c *colorPlane) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 {
 		return false
 	}
 	h := c.p.hsv
 	switch {
+	case r.Kind == a11y.SetValue && math.IsNaN(r.Number):
+		return false // radui-go issue #177
 	case r.Kind == a11y.SetValue:
 		h.S = r.Number / 100
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
@@ -493,7 +506,7 @@ func (s *colorSlider) Access(ac *AccessContext) {
 	ac.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
-// AccessRequest sets or steps the value.
+// AccessRequest sets or steps the value. A value that is NaN is refused.
 func (s *colorSlider) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 {
 		return false
@@ -503,6 +516,8 @@ func (s *colorSlider) AccessRequest(key int, r a11y.Request) bool {
 		scale = 360
 	}
 	switch {
+	case r.Kind == a11y.SetValue && math.IsNaN(r.Number):
+		return false // radui-go issue #177
 	case r.Kind == a11y.SetValue:
 		s.set(r.Number / scale)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:

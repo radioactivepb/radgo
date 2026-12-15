@@ -128,8 +128,8 @@ func (m *Metadata) Summary() Summary {
 		}
 	}
 	if !s.HasGPS {
-		lat, ok1 := xmpCoord(x.Text(xmp.NsExif, "GPSLatitude"))
-		lon, ok2 := xmpCoord(x.Text(xmp.NsExif, "GPSLongitude"))
+		lat, ok1 := xmpCoord(x.Text(xmp.NsExif, "GPSLatitude"), 90)
+		lon, ok2 := xmpCoord(x.Text(xmp.NsExif, "GPSLongitude"), 180)
 		if ok1 && ok2 {
 			s.HasGPS, s.Latitude, s.Longitude = true, lat, lon
 		}
@@ -304,7 +304,7 @@ func exifCoord(e *exif.Data, refTag, valTag uint16) (float64, bool) {
 
 // xmpCoord parses XMP's "DDD,MM,SSk" or "DDD,MM.mmk" form (k is N, S, E
 // or W).
-func xmpCoord(s string) (float64, bool) {
+func xmpCoord(s string, limit float64) (float64, bool) {
 	s = strings.TrimSpace(s)
 	if len(s) < 2 {
 		return 0, false
@@ -329,5 +329,5 @@ func xmpCoord(s string) (float64, bool) {
 	default:
 		return 0, false
 	}
-	return deg, math.Abs(deg) <= 180
+	return deg, math.Abs(deg) <= limit
 }

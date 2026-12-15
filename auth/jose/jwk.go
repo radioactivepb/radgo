@@ -537,6 +537,9 @@ func keyFromMembers(m map[string]json.RawMessage) (*Key, error) {
 		if len(n) == 0 || n[0] == 0 && len(n) == 1 {
 			return nil, errors.New("jose: RSA modulus is zero")
 		}
+		if len(bytes.TrimLeft(n, "\x00")) > maxRSABits/8 {
+			return nil, fmt.Errorf("jose: RSA modulus over %d bits", maxRSABits)
+		}
 		if len(eb) == 0 || len(eb) > 4 {
 			return nil, errors.New("jose: RSA exponent out of range")
 		}

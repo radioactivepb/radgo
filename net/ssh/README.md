@@ -683,7 +683,7 @@ type KnownHosts struct {
 func LoadKnownHosts(files ...string) (*KnownHosts, error)
 ```
 
-LoadKnownHosts reads known\_hosts files; missing files are skipped.
+LoadKnownHosts reads known\_hosts files; missing files are skipped. A read error or a line over 1 MiB is an error.
 
 <a name="KnownHosts.Algorithms"></a>
 ### func (\*KnownHosts) Algorithms

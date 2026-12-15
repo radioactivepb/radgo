@@ -416,7 +416,8 @@ type Response struct {
     // are removed).
     Fields []HeaderField
     // Interim are the 1xx responses received before this one, in order;
-    // their Body is nil.
+    // their Body is nil. RoundTrip fails if there are more than 100 or
+    // their fields total over 1 MiB.
     Interim []*Response
     // Body is the content. The caller must read it to io.EOF or Close
     // it, or the stream stays open until the request's context ends.

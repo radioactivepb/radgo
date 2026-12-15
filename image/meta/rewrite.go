@@ -393,8 +393,8 @@ func rewriteWebP(b []byte, e Edit) ([]byte, error) {
 		case "VP8X":
 			if len(c.data) >= 10 {
 				vp8x = c.data
-				w = 1 + int(c.data[4]) | int(c.data[5])<<8 | int(c.data[6])<<16
-				h = 1 + int(c.data[7]) | int(c.data[8])<<8 | int(c.data[9])<<16
+				w = 1 + (int(c.data[4]) | int(c.data[5])<<8 | int(c.data[6])<<16)
+				h = 1 + (int(c.data[7]) | int(c.data[8])<<8 | int(c.data[9])<<16)
 				alpha = c.data[0]&0x10 != 0
 				anim = c.data[0]&0x02 != 0
 			}

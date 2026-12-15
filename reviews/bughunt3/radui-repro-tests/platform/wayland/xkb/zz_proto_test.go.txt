@@ -1,0 +1,22 @@
+package xkb
+
+import "testing"
+
+// PROTO: the group comes straight from wl_keyboard.modifiers.
+func TestProtoLookupHugeGroup(t *testing.T) {
+	km, err := Parse("xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols { key <A> { symbols[Group1] = [ a ], symbols[Group2] = [ b ], symbols[Group3] = [ c ] }; }; };")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sym, _ := km.Lookup(30, 0x80000000, 0)
+	t.Logf("sym=%#x", sym)
+}
+
+// PROTO: a group index from the keymap text sizes a slice.
+func TestProtoParseHugeGroupIndex(t *testing.T) {
+	var ms0, ms1 runtimeMem
+	ms0.read()
+	km, err := Parse(`xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols { key <A> { symbols[Group20000000] = [ a ], type[Group20000001] = "X" }; }; };`)
+	ms1.read()
+	t.Logf("err=%v km=%v, TotalAlloc grew by %d MiB", err, km != nil, (ms1.TotalAlloc-ms0.TotalAlloc)>>20)
+}

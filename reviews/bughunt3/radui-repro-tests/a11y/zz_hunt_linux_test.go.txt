@@ -1,0 +1,36 @@
+//go:build linux
+
+package a11y
+
+import "testing"
+
+func TestHuntPartialLines(t *testing.T) {
+	s := "aaa\nbbb\nccc\nddd"
+	lines := []TextLine{{Start: 4, End: 7}, {Start: 8, End: 11}} // only "bbb", "ccc" on screen
+	for _, off := range []int{0, 9, 13} {
+		st, en := span(s, lines, off, 3)
+		t.Logf("off=%d -> [%d,%d) %q", off, st, en, sub(s, st, en))
+	}
+}
+
+func TestHuntHugeOffsets(t *testing.T) {
+	a := &Adapter{}
+	tx := &Text{Value: "héllo\nwörld", Lines: []TextLine{{Start: 0, End: 6, X: []float64{0, 1, 2, 2, 3, 4, 5}}, {Start: 7, End: 13}}}
+	n := &Node{ID: 1, Text: tx}
+	tg := target{n: n}
+	for _, m := range []string{"GetText", "GetCharacterAtOffset", "GetStringAtOffset", "GetTextAtOffset", "GetTextBeforeOffset", "GetTextAfterOffset", "GetCharacterExtents", "GetRangeExtents", "GetOffsetAtPoint", "SetCaretOffset", "AddSelection", "SetSelection", "GetSelection"} {
+		for _, v := range []int32{-2147483648, -1, 0, 5, 1 << 30, 2147483647} {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Errorf("%s(%d) panicked: %v", m, v, r)
+					}
+				}()
+				a.text(tg, m, []any{v, v, uint32(1)})
+				a.text(tg, m, []any{int32(0), v, uint32(2)})
+				a.text(tg, m, []any{v, uint32(3), uint32(0)})
+				a.text(tg, m, []any{v, uint32(4), uint32(0)})
+			}()
+		}
+	}
+}

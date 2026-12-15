@@ -2,7 +2,30 @@
 
 Both repos carry the same file. It holds a short "Start here", the work that stopped mid-way, and how to get access. Standing rules and decisions are in DECISIONS.md, roles in TEAM.md. To-do items live in Forgejo issues and milestones, not in markdown.
 
-## FULL HANDOFF TO NEW TEAM (Dec 14, 2026, ~10:30 PM CT)
+## STATE AT WIND-DOWN (Dec 15, 2026, ~2:30 AM CT) — read this first
+
+Lead stopped on Josh's "almost out of tokens". Nothing is half-merged; every in-flight item is on a pushed branch.
+
+**Released:** v1.2.0 in both repos (Josh's yes, Dec 14 11:45 PM CT; a rollback point, shipped without the smoke rerun). radlib v1.2.0 = da5a2069, radui v1.2.0 = db7714a6 (go.mod pins radlib v1.2.0). Release pages and CHANGELOG.md exist. v1.2.0 milestones closed; open real-machine items moved to v1.2.1.
+
+**Heads now:** radlib main 99260141, radui main 812973c (pins radlib main 99260141 pseudo-version until radlib v1.2.1 is tagged). v2: radlib ccbe51ad, radui 0ac630c1 (main merged in; radui v2 pins radlib v2 ccbe51ad).
+
+**Done since v1.2.0 (on main, reviewed, gates green on the combined tree):** bug hunt 3 (radlib #229-#296 all closed; radui #137-#170 closed except #157 partly fixed, design question on delete_id), #115 CodeEditor big files (both branches + radlib fix/115-buffer), #152, #168 fix pending (see below). Merged branches deleted.
+
+**In flight (pushed, NOT merged):**
+1. radui `fix/b4-radui` @ 0db0ab1: hunt-4 #172-#178 plus #168. Gates passed by the author (Opus). Next: engineer-reviewer (Opus medium), then merge with gates on the combined tree, close issues. #178's test only compiles for Windows: add to the Windows smoke list (`go test -count=1 -run "CreatingPerWindow|TwoAppsCreate" ./window`, expect ok, no skip).
+2. radlib hunt 4: #299-#327 (29 issues, on v1.2.1) NOT started. Summary: project file reviews/bughunt4-radlib/SUMMARY.md (repro tests there). Split by area like hunt 3 (brief: reviews/bughunt3-radlib/FIX-BRIEF.md: own worktree, never git stash, check v2/other branches first, one commit per issue, gates, comment sha). Then review, merge, close, merge main into v2.
+3. radlib `test/v1.2.1-smoke` @ 5fa6bfe1: the 1.2.1 smoke kit (testing/v1.2.1-smoke-tests.md, runners updated in place for 1.2.1, work dir ~/radtest-1.2.1). Covers every open needs-josh item plus fixes verified only by reading. A plain-wording review found ~60 problems: project file reviews/smoke-1.2.1-wording-review.md. Next: apply those fixes, add hunt-4 items that need a real machine (#178 above), re-pin to final mains, separate non-developer read again, then merge (test kit, review first). Then give Josh one copy-paste command per machine.
+
+**Waiting on Josh:** (a) 9 proposed DECISIONS.md lines (project file reviews/decisions-proposals-2026-12-15.md) plus hunt-4 ones in the fix/b4-radui handoff (#173, #175, #177); (b) 1.2.1 adds new API (CodeEditor.Find/ReplaceAll, a11y.TextLine.XStart): ship as 1.2.1 (exception) or 1.3.0? Keep 1.2.1 until he answers; don't tag.
+
+**Josh's rules added Dec 14-15 (CT):** fixes merge to main once they pass review and gates (11:36 PM, "if they pass review, then merge to main"; reviews stay). Before fixing a bug-hunt issue, check whether it's already fixed on another branch (11:33 PM). Models (11:43 PM): Opus medium for most work, Sonnet for clear well-defined tasks, Haiku for simple docs, Opus high for release reviews, NO Fable at all. Smoke kit must cover everything that needs his attention, automate as much as possible so he only looks, and have its wording reviewed (11:41 PM). End state he wants: he runs the 1.2.1 smoke tests, the team fixes what they find, 1.2.1 is ready to release on his yes, then 2.0 testing starts. Planned after that: an internal handoff, then idle until he says go.
+
+**Remaining order:** finish 1-3 above → Josh runs 1.2.1 smoke → fix findings → release review (Opus high) + QA/security sign-off → 1.2.1 tag plan for Josh's yes (radlib first, then radui re-pinned to radlib v1.2.1) → 2.0 (radui release/v2.0.0-notes.md draft is on branch docs/v2-notes, unreviewed; issue #298 v2 READMEs show v1 paths; then testing/v2.0.0-pre-merge-tests.md).
+
+**Other open branches:** radui desk/* (Windows work waiting on Josh's Windows tests), docs/122-*, docs/v2-notes; radlib docs/224-*. Git: force-push and branch rewrites are blocked by auto mode; push new branch names instead.
+
+## FULL HANDOFF TO NEW TEAM (Dec 14, 2026, ~10:30 PM CT; partly superseded by the section above)
 
 This section is complete on its own. The new team cannot see the old project's shared files or memory, so everything needed is here and in `testing/` (radlib-go repo).
 

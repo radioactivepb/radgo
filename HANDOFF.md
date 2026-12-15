@@ -4,6 +4,8 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 
 ## STATE AT WIND-DOWN (Dec 15, 2026, ~2:30 AM CT) — read this first
 
+**Step 0 on resume (Josh, Dec 15 2:31-2:33 AM CT):** (a) Josh delegated the 9 proposed DECISIONS.md lines (project file reviews/decisions-proposals-2026-12-15.md) and the coordinator approved all 9: add them to DECISIONS.md in both repos, dated 2026-12-15. (b) Releases that add new API are minor bumps: the next release is **1.3.0**, not 1.2.1. Add that rule to DECISIONS.md. Relabel: milestones renamed v1.2.1 -> v1.3.0 (done Dec 15 2:35 AM CT); rename the smoke kit (v1.2.1-smoke-tests.md, ~/radtest-1.2.1, branch test/v1.2.1-smoke) and any notes to 1.3.0. Fixes already on main stay as they are. Read "1.2.1" below as "1.3.0".
+
 Lead stopped on Josh's "almost out of tokens". Nothing is half-merged; every in-flight item is on a pushed branch.
 
 **Released:** v1.2.0 in both repos (Josh's yes, Dec 14 11:45 PM CT; a rollback point, shipped without the smoke rerun). radlib v1.2.0 = da5a2069, radui v1.2.0 = db7714a6 (go.mod pins radlib v1.2.0). Release pages and CHANGELOG.md exist. v1.2.0 milestones closed; open real-machine items moved to v1.2.1.

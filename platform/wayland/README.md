@@ -593,7 +593,7 @@ var ErrShortMessage = errors.New("wayland: short message")
 func ReadKeymap(fd int, size uint32) (string, error)
 ```
 
-ReadKeymap maps a keymap fd from OnKeymap read\-only, copies the text (without the trailing NUL) and closes the fd.
+ReadKeymap reads the keymap text from a keymap fd from OnKeymap (without the trailing NUL) and closes the fd. size is the size the compositor gave; when the file is shorter, ReadKeymap reads up to its end. The file is read rather than mapped, so a short file, or one that shrinks while it is read, cannot fault the process.
 
 <a name="Buffer"></a>
 ## type Buffer

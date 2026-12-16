@@ -72,7 +72,12 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 		if f == nil {
 			return fmt.Errorf("ENOENT:no frame %d", c.rows)
 		}
-		f.pix = clonePix(f.pix)
+		if len(payload) > 0 || c.medium != 'd' { // otherwise only the gap changes
+			if !s.chargeFrameWork(len(f.pix.Pix)) {
+				return errFrameBusy
+			}
+			f.pix = clonePix(f.pix)
+		}
 		dst = f.pix
 	} else {
 		if len(a.frames) >= maxFrames {
@@ -80,6 +85,9 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 		}
 		if s.gfx.bytes+len(img.Pix.Pix) > s.maxImageBytes {
 			return fmt.Errorf("ENOSPC:out of image memory")
+		}
+		if !s.chargeFrameWork(len(img.Pix.Pix)) {
+			return errFrameBusy
 		}
 		dst = image.NewRGBA(b)
 		if base := a.frame(c.cols); base != nil { // c: the frame to start from
@@ -179,6 +187,9 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 	if c.stay { // C=1 replaces
 		op = draw.Src
 	}
+	if !s.chargeFrameWork(len(dst.pix.Pix) + 4*target.Dx()*target.Dy()) {
+		return errFrameBusy
+	}
 	from := src.pix // read before dst is copied, so a frame onto itself doesn't overlap
 	dst.pix = clonePix(dst.pix)
 	draw.Draw(dst.pix, target, from, r.Min, op)
@@ -186,6 +197,21 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 		s.frameChanged(img)
 	}
 	return nil
+}
+
+// errFrameBusy refuses a frame command past the frame work budget.
+var errFrameBusy = fmt.Errorf("EBUSY:too much frame work for the data sent so far")
+
+// chargeFrameWork spends n bytes of frame work (pixels copied or drawn),
+// reporting false, and spending nothing, if that would owe more than
+// frameWorkBurst times the image budget. Write pays the debt back by frameWorkPerByte a byte, so
+// frame work stays proportional to input.
+func (s *Screen) chargeFrameWork(n int) bool {
+	if s.gfx.frameDebt+int64(n) > frameWorkBurst*int64(max(s.maxImageBytes, DefaultMaxImageBytes)) {
+		return false
+	}
+	s.gfx.frameDebt += int64(n)
+	return true
 }
 
 // clonePix copies a frame about to be edited. Frames are copied on write,

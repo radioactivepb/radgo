@@ -73,11 +73,11 @@ const (
 	maxCellPixels = 1024     // either side of a cell (SetCellPixels)
 	// Frame work budget (a=f, a=c): each byte written pays back
 	// frameWorkPerByte bytes of frame copying or drawing, and at most
-	// frameWorkBurst may be owed. A frame command is a few bytes but can
-	// copy a whole 64 MiB frame, so without this a small stream of them
-	// keeps Write busy for minutes.
+	// frameWorkBurst times the screen's image budget (MaxImageBytes) may be
+	// owed. A frame command is a few bytes but can copy a whole frame, so
+	// without this a small stream of them keeps Write busy for minutes.
 	frameWorkPerByte = 256
-	frameWorkBurst   = 4 * DefaultMaxImageBytes
+	frameWorkBurst   = 4
 	// maxKittyInt bounds every number in a kitty graphics command, so sums
 	// of two stay inside an int on 32-bit systems.
 	maxKittyInt = 1 << 30

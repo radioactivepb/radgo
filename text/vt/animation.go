@@ -200,14 +200,14 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 }
 
 // errFrameBusy refuses a frame command past the frame work budget.
-var errFrameBusy = fmt.Errorf("EBUSY:too much frame work, send more slowly")
+var errFrameBusy = fmt.Errorf("EBUSY:too much frame work for the data sent so far")
 
 // chargeFrameWork spends n bytes of frame work (pixels copied or drawn),
 // reporting false, and spending nothing, if that would owe more than
-// frameWorkBurst. Write pays the debt back by frameWorkPerByte a byte, so
+// frameWorkBurst times the image budget. Write pays the debt back by frameWorkPerByte a byte, so
 // frame work stays proportional to input.
 func (s *Screen) chargeFrameWork(n int) bool {
-	if s.gfx.frameDebt+int64(n) > frameWorkBurst {
+	if s.gfx.frameDebt+int64(n) > frameWorkBurst*int64(max(s.maxImageBytes, DefaultMaxImageBytes)) {
 		return false
 	}
 	s.gfx.frameDebt += int64(n)

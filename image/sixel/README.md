@@ -123,6 +123,8 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA
 
 DecodeOptions is Decode with limits on the image size: neither side grows past o.MaxSide, and the image does not grow past o.MaxPixels pixels; drawing that would need more is dropped, as is a raster attribute asking for more. o may be nil for the defaults.
 
+Drawing is also bounded in work: pixels painted over and over \(a repeat count followed by a graphics carriage return, again and again\) stop being drawn once the decode has painted a few times the image's area.
+
 <details><summary>Example</summary>
 <p>
 
@@ -160,7 +162,7 @@ Options bounds what DecodeOptions allocates. The zero value means the defaults.
 ```go
 type Options struct {
     // MaxSide is the largest width or height, in pixels, the image grows
-    // to. Zero or less means DefaultMaxSide.
+    // to. Zero or less means DefaultMaxSide; more than 1<<20 means 1<<20.
     MaxSide int
     // MaxPixels is the most pixels (width times height) the image may
     // have; it is also a bound on the working canvas, so at most about

@@ -430,6 +430,7 @@ func (s *Screen) resetTabs() {
 // Write feeds program output into the terminal.
 func (s *Screen) Write(p []byte) (int, error) {
 	s.writes++
+	s.gfx.frameDebt = max(s.gfx.frameDebt-int64(len(p))*frameWorkPerByte, 0)
 	s.parser.write(p)
 	return len(p), nil
 }

@@ -15,6 +15,7 @@ package sixel
 import (
 	"image"
 	"math"
+	"math/bits"
 )
 
 // DefaultMaxSide is the largest width or height Decode grows an image to
@@ -30,7 +31,7 @@ const DefaultMaxPixels = 16 << 20
 // defaults.
 type Options struct {
 	// MaxSide is the largest width or height, in pixels, the image grows
-	// to. Zero or less means DefaultMaxSide.
+	// to. Zero or less means DefaultMaxSide; more than 1<<20 means 1<<20.
 	MaxSide int
 	// MaxPixels is the most pixels (width times height) the image may
 	// have; it is also a bound on the working canvas, so at most about
@@ -38,6 +39,20 @@ type Options struct {
 	// DefaultMaxPixels, negative means no limit beyond MaxSide.
 	MaxPixels int
 }
+
+// maxSideLimit caps MaxSide, so MaxSide squared and the column arithmetic
+// cannot overflow.
+const maxSideLimit = 1 << 20
+
+// Drawing work budget: a decode paints at most paintPerPixel times the
+// image's area plus paintPerByte pixels a byte of data; past it drawing
+// is dropped (parsing goes on). Real images paint each pixel about once;
+// without the budget a repeat plus a graphics carriage return ("!9999~$")
+// paints 60,000 pixels for 7 bytes, over and over.
+const (
+	paintPerPixel = 4
+	paintPerByte  = 64
+)
 
 // vt340Palette is the VT340 default palette for the first 16 registers.
 var vt340Palette = [16][3]uint8{
@@ -68,7 +83,17 @@ func Decode(data []byte, maxSide int) *image.RGBA {
 // grows past o.MaxSide, and the image does not grow past o.MaxPixels
 // pixels; drawing that would need more is dropped, as is a raster
 // attribute asking for more. o may be nil for the defaults.
+//
+// Drawing is also bounded in work: pixels painted over and over (a repeat
+// count followed by a graphics carriage return, again and again) stop
+// being drawn once the decode has painted a few times the image's area.
 func DecodeOptions(data []byte, o *Options) *image.RGBA {
+	img, _ := decode(data, o)
+	return img
+}
+
+// decode is DecodeOptions, also reporting how many pixels it painted.
+func decode(data []byte, o *Options) (*image.RGBA, int64) {
 	var opt Options
 	if o != nil {
 		opt = *o
@@ -77,6 +102,7 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA {
 	if maxSide <= 0 {
 		maxSide = DefaultMaxSide
 	}
+	maxSide = min(maxSide, maxSideLimit)
 	maxPixels := int64(opt.MaxPixels)
 	switch {
 	case maxPixels == 0:
@@ -84,6 +110,8 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA {
 	case maxPixels < 0:
 		maxPixels = int64(maxSide) * int64(maxSide)
 	}
+	// A canvas of maxPixels must be addressable as RGBA bytes in an int.
+	maxPixels = min(maxPixels, int64(math.MaxInt/4))
 	var pal [256][4]uint8
 	for i := range pal {
 		c := vt340Palette[i%16]
@@ -96,7 +124,9 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA {
 		pixels []uint8 // RGBA rows of width cap
 		stride int     // canvas width allocated
 		rows   int     // canvas height allocated
+		paint  int64   // pixels painted so far (the work budget)
 	)
+	paintBase := int64(paintPerByte) * int64(len(data))
 	grow := func(nw, nh int) bool {
 		if nw > maxSide || nh > maxSide {
 			return false
@@ -135,18 +165,20 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA {
 	// advance moves the column right, clamped just past maxSide so repeated
 	// huge repeat counts cannot overflow int (32-bit platforms).
 	advance := func(n int) { x = min(x+n, maxSide+1) }
-	put := func(bits byte, n int) {
-		if bits == 0 {
+	put := func(six byte, n int) {
+		if six == 0 {
 			advance(n)
 			return
 		}
-		if !grow(x+n, y+6) {
+		cost := int64(n) * int64(bits.OnesCount8(six))
+		if paint+cost > paintBase+paintPerPixel*int64(max(w, x+n))*int64(max(h, y+6)) || !grow(x+n, y+6) {
 			advance(n)
 			return
 		}
+		paint += cost
 		c := pal[color]
 		for b := 0; b < 6; b++ {
-			if bits&(1<<b) == 0 {
+			if six&(1<<b) == 0 {
 				continue
 			}
 			off := ((y+b)*stride + x) * 4
@@ -230,16 +262,16 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA {
 		}
 	}
 	if w == 0 || h == 0 {
-		return nil
+		return nil, paint
 	}
 	if stride == w && rows == h {
-		return &image.RGBA{Pix: pixels[:w*h*4], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+		return &image.RGBA{Pix: pixels[:w*h*4], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}, paint
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for r := 0; r < h; r++ {
 		copy(img.Pix[r*img.Stride:], pixels[r*stride*4:r*stride*4+w*4])
 	}
-	return img
+	return img, paint
 }
 
 // hls converts DEC HLS (hue 0-360 with blue at 0, lightness and saturation

@@ -48,7 +48,10 @@
 //     checked before it is decoded and a larger one is refused (kitty:
 //     EFBIG; sixel: drawing past the limit is dropped), so decoding one
 //     allocates at most a few times that. A zlib stream that inflates past
-//     the limit is refused too.
+//     the limit is refused too. Sixel drawing is bounded in work (pixels
+//     painted over and over stop being drawn), and kitty frame commands
+//     (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte
+//     written, after a 256 MiB allowance; past it they get EBUSY.
 //   - Titles, notifications, user variables, colour, title and pointer
 //     stacks, prompt marks and command events are each bounded; history is
 //     [Options.Scrollback] lines.

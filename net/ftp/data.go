@@ -88,6 +88,7 @@ func (c *Conn) passive(ctx context.Context) (net.Conn, error) {
 		case r.Code/100 == 5:
 			c.noEPSV = true // not understood: use PASV from now on
 		default:
+			c.failPrelim("EPSV", r)
 			return nil, &ReplyError{Command: "EPSV", Code: r.Code, Text: r.Text}
 		}
 	}
@@ -195,7 +196,10 @@ func (c *Conn) active() (net.Listener, error) {
 		af = 2
 	}
 	r, err := c.cmd(fmt.Sprintf("EPRT |%d|%s|%d|", af, ip, la.Port))
-	if err == nil && r.Code/100 != 2 {
+	if err == nil && r.Code/100 == 1 {
+		c.failPrelim("EPRT", r)
+		err = &ReplyError{Command: "EPRT", Code: r.Code, Text: r.Text}
+	} else if err == nil && r.Code/100 != 2 {
 		ip4 := ip.To4()
 		if ip4 == nil {
 			err = &ReplyError{Command: "EPRT", Code: r.Code, Text: r.Text}
@@ -366,9 +370,35 @@ func (c *Conn) startTransfer(ctx context.Context, typ byte, cmd string, offset i
 	return conn, nil
 }
 
+// maxPrelim bounds the extra 1xx replies (restart markers, a second
+// 150) skipped before a transfer's final reply.
+const maxPrelim = 8
+
+// failPrelim fails the connection after a 1xx reply to a command that
+// has no data transfer: its final reply is never read (see expect).
+func (c *Conn) failPrelim(verb string, r Reply) {
+	if r.Code/100 == 1 {
+		c.fail(fmt.Errorf("ftp: %s: unexpected preliminary reply %d", verb, r.Code))
+	}
+}
+
+// readFinal reads a transfer's final reply, skipping up to maxPrelim
+// further 1xx replies. More than that fails the connection.
+func (c *Conn) readFinal() (Reply, error) {
+	for i := 0; i <= maxPrelim; i++ {
+		r, err := c.readReply()
+		if err != nil || r.Code/100 != 1 {
+			return r, err
+		}
+	}
+	err := fmt.Errorf("%w: too many preliminary replies", ErrProtocol)
+	c.fail(err)
+	return Reply{}, err
+}
+
 // finishTransfer reads a transfer's final reply, which must be 2xx.
 func (c *Conn) finishTransfer(verb string) error {
-	r, err := c.readReply()
+	r, err := c.readFinal()
 	if err != nil {
 		return err
 	}
@@ -534,7 +564,7 @@ func (r *reader) doFinish(complete bool) error {
 	if complete {
 		err = c.finishTransfer("RETR")
 	} else {
-		_, err = c.readReply() // 226, or 426/451 for the abandoned transfer
+		_, err = c.readFinal() // 226, or 426/451 for the abandoned transfer
 	}
 	r.stop()
 	if err != nil {
@@ -590,7 +620,7 @@ func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) erro
 			}
 			// the server answers the cut-short upload; after that the
 			// control connection is usable again
-			if _, err := c.readReply(); err != nil {
+			if _, err := c.readFinal(); err != nil {
 				return err
 			}
 			return &keepConn{fmt.Errorf("ftp: %s: %w", verb, werr)}
@@ -651,7 +681,7 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 			return fmt.Errorf("ftp: %s: %w", verb, rerr)
 		}
 		if c.maxList >= 0 && int64(len(b)) > c.maxList {
-			if _, err := c.readReply(); err != nil {
+			if _, err := c.readFinal(); err != nil {
 				return err
 			}
 			return &keepConn{fmt.Errorf("%w: %s over %d bytes", ErrTooLarge, verb, c.maxList)}

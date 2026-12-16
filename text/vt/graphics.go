@@ -71,6 +71,13 @@ const (
 	maxPlacements = 4096     // placements, and virtual ones, each
 	maxPlaceCells = 1000     // columns or rows asked for one placement
 	maxCellPixels = 1024     // either side of a cell (SetCellPixels)
+	// Frame work budget (a=f, a=c): each byte written pays back
+	// frameWorkPerByte bytes of frame copying or drawing, and at most
+	// frameWorkBurst may be owed. A frame command is a few bytes but can
+	// copy a whole 64 MiB frame, so without this a small stream of them
+	// keeps Write busy for minutes.
+	frameWorkPerByte = 256
+	frameWorkBurst   = 4 * DefaultMaxImageBytes
 	// maxKittyInt bounds every number in a kitty graphics command, so sums
 	// of two stay inside an int on 32-bit systems.
 	maxKittyInt = 1 << 30
@@ -92,6 +99,10 @@ type graphics struct {
 	nextID  uint32
 	seq     uint64
 	bytes   int
+	// frameDebt is the frame work (bytes of pixels copied or drawn by
+	// a=f and a=c) spent and not yet paid back by input; see
+	// chargeFrameWork.
+	frameDebt int64
 
 	// A chunked (m=1) transmission in progress.
 	pending    *kittyCmd

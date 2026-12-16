@@ -82,6 +82,10 @@ func writeProp(b *strings.Builder, p *Property) error {
 		}
 		return errors.New("ics: bad property name " + quote(name))
 	}
+	if n := strings.ToUpper(p.Name); n == "BEGIN" || n == "END" {
+		// written, it would read back as a component boundary
+		return errors.New("ics: property name " + quote(p.Name) + " is reserved for component boundaries")
+	}
 	if badChars(p.Value) {
 		return errors.New("ics: value of " + p.Name + " contains a control character")
 	}

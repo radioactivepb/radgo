@@ -353,6 +353,14 @@ func itemData(data []byte, m *meta, it *item) ([]byte, error) {
 		}
 		return src[e.off : e.off+e.n : e.off+e.n], nil
 	}
+	// Extents may overlap, within an item and across items, so every
+	// grid tile could claim the whole file. Distinct bytes of the file
+	// can only be joined once: refuse a file whose joined copies
+	// together pass its size (#412). Single extents alias the file.
+	if it.size > uint64(len(data))-m.joined {
+		return nil, ErrTooLarge
+	}
+	m.joined += it.size
 	out := make([]byte, 0, it.size)
 	for _, e := range it.extents {
 		if e.off > uint64(len(src)) || e.n > uint64(len(src))-e.off {
@@ -596,27 +604,42 @@ func findAlpha(m *meta, color *item, g *gridInfo) (*item, []*item, error) {
 	}
 	n := g.rows * g.cols
 	tiles := make([]*item, n)
+	// Index the tiles and their alpha items once: a grid may have tens of
+	// thousands of tiles, and scanning every item for each one is
+	// quadratic (#411).
+	tileIdx := make(map[uint32]int, len(color.dimg))
+	for i, id := range color.dimg {
+		tileIdx[id] = i
+	}
+	alphas := map[uint32][]*item{}
+	for _, a := range m.items {
+		if p := findProp(a.props, "auxC"); p == nil || !isAlphaURN(p.auxType) {
+			continue
+		}
+		for _, r := range a.refs {
+			if _, ok := tileIdx[r.to]; !ok || r.typ != "auxl" {
+				continue
+			}
+			if l := alphas[r.to]; len(l) == 0 || l[len(l)-1] != a {
+				alphas[r.to] = append(l, a)
+			}
+		}
+	}
 	count := 0
 	for _, it := range m.items {
-		idx, ok := color.isDimgInput(it.id)
+		idx, ok := tileIdx[it.id]
 		if !ok {
 			continue
 		}
-		seen := false
-		for _, a := range m.items {
-			if !isAlphaOf(a, it.id) {
-				continue
-			}
-			if seen || idx >= n || tiles[idx] != nil {
-				return nil, nil, errGrid
-			}
-			tiles[idx] = a
-			count++
-			seen = true
-		}
-		if !seen {
+		as := alphas[it.id]
+		if len(as) == 0 {
 			return nil, nil, nil
 		}
+		if len(as) > 1 || idx >= n || tiles[idx] != nil {
+			return nil, nil, errGrid
+		}
+		tiles[idx] = as[0]
+		count++
 	}
 	if count != n {
 		return nil, nil, errGrid

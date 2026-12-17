@@ -67,8 +67,33 @@ func TestFontInstance(t *testing.T) {
 			t.Fatalf("instance %d weight %v", i, w)
 		}
 	}
-	if len(f.insts) != maxInstances {
-		t.Errorf("%d instances kept, want %d", len(f.insts), maxInstances)
+	if len(f.insts) != maxInstances || f.instLRU.Len() != maxInstances {
+		t.Errorf("%d instances kept (list %d), want %d", len(f.insts), f.instLRU.Len(), maxInstances)
+	}
+}
+
+// TestFontInstanceLRU checks that the instance cache evicts the least
+// recently used instance, so one in use survives a sweep through others.
+func TestFontInstanceLRU(t *testing.T) {
+	f := openVF(t)
+	inst := func(w int) *Font { return f.Instance(map[string]float64{"wght": float64(w)}) }
+	keep := inst(700)
+	first := inst(101)
+	var recent *Font
+	for i := range 2 * maxInstances {
+		if inst(700) != keep {
+			t.Fatalf("step %d: the instance in use was evicted", i)
+		}
+		recent = inst(200 + i)
+	}
+	if len(f.insts) != maxInstances || f.instLRU.Len() != maxInstances {
+		t.Fatalf("%d instances kept (list %d), want %d", len(f.insts), f.instLRU.Len(), maxInstances)
+	}
+	if inst(101) == first {
+		t.Error("the least recently used instance was not evicted")
+	}
+	if inst(200+2*maxInstances-1) != recent || len(f.insts) != maxInstances {
+		t.Error("the most recently used instance was not kept")
 	}
 }
 

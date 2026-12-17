@@ -34,7 +34,8 @@ func (e *EncodeError) Error() string { return "yaml: " + e.Msg }
 // omitempty, omitzero, flow (write the collection in flow style) and
 // inline (flatten a struct, or spread a map's keys into the parent);
 // untagged fields use their lower-cased names. []byte becomes !!binary,
-// time.Time a timestamp, time.Duration a string such as "1m30s", and types
+// time.Time a timestamp (in UTC when its zone offset has seconds, which
+// RFC 3339 cannot write), time.Duration a string such as "1m30s", and types
 // implementing encoding.TextMarshaler strings. *Node values are written
 // as they are, with their anchors, aliases, tags and styles. A string,
 // key or node text that is not valid UTF-8 is an error, and so are, since
@@ -86,6 +87,17 @@ var (
 	textMarType   = reflect.TypeFor[encoding.TextMarshaler]()
 )
 
+// rfc3339Time returns t, or t in UTC when its zone offset has seconds: RFC
+// 3339 writes offsets in whole minutes, so +00:09:21 would be written
+// +00:09 and the time read back 21 seconds off. In UTC the instant is kept
+// (#451).
+func rfc3339Time(t time.Time) time.Time {
+	if _, off := t.Zone(); off%60 != 0 {
+		return t.UTC()
+	}
+	return t
+}
+
 func scalar(tag, value string) *Node {
 	return &Node{Kind: ScalarNode, Tag: tag, Value: value}
 }
@@ -134,7 +146,7 @@ func (b *builder) node(rv reflect.Value, depth int) (*Node, error) {
 	t := rv.Type()
 	switch {
 	case t == timeType:
-		tm := rv.Interface().(time.Time)
+		tm := rfc3339Time(rv.Interface().(time.Time))
 		// A timestamp has a four-digit year, and Unmarshal reads no other
 		// (#448).
 		if y := tm.Year(); y < 0 || y > 9999 {

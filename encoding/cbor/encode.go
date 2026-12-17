@@ -23,9 +23,15 @@ func shortText(s string) string {
 }
 
 // EncOptions configure encoding. The zero value gives RFC 8949 core
-// deterministic encoding with times as tag 1 epoch numbers.
+// deterministic encoding with times as tag 1 epoch numbers: an integer
+// for whole seconds, otherwise a float64, which holds a present-day time
+// to within about a quarter of a microsecond, so the sub-microsecond
+// digits of the nanoseconds may change (RFC 8949 3.4.2). TimeRFC3339
+// keeps every digit.
 type EncOptions struct {
-	// TimeRFC3339 encodes time.Time as tag 0 RFC 3339 strings.
+	// TimeRFC3339 encodes time.Time as tag 0 RFC 3339 strings, with
+	// nanoseconds. A zone offset with seconds, which RFC 3339 cannot
+	// write, is written as the same instant in UTC.
 	TimeRFC3339 bool
 	// TimeUntagged leaves the tag off encoded times.
 	TimeUntagged bool
@@ -295,7 +301,7 @@ func (e *encodeState) encodeTime(t time.Time) error {
 		if !e.opts.TimeUntagged {
 			e.writeHead(majorTag, 0)
 		}
-		s := t.Format(time.RFC3339Nano)
+		s := rfc3339Time(t).Format(time.RFC3339Nano)
 		e.writeHead(majorText, uint64(len(s)))
 		e.buf = append(e.buf, s...)
 		return nil
@@ -309,6 +315,17 @@ func (e *encodeState) encodeTime(t time.Time) error {
 		e.writeFloat(float64(t.Unix())+float64(t.Nanosecond())/1e9, 64)
 	}
 	return nil
+}
+
+// rfc3339Time returns t, or t in UTC when its zone offset has seconds: RFC
+// 3339 writes offsets in whole minutes, so +00:09:21 would be written
+// +00:09 and the time read back 21 seconds off. In UTC the instant is kept
+// (#451).
+func rfc3339Time(t time.Time) time.Time {
+	if _, off := t.Zone(); off%60 != 0 {
+		return t.UTC()
+	}
+	return t
 }
 
 func (e *encodeState) encodeArray(v reflect.Value) error {

@@ -73,5 +73,8 @@
 // Drag and drop uses OLE (dnd_windows.go; untested on real Windows):
 // files and web links arrive as text/uri-list and text as
 // text/plain;charset=utf-8, and StartDrag drags text, files and links
-// out. PLAN.md "Windows backend" has the details.
+// out. A drop is always offered as a copy (files as a link where the
+// source allows no copy): Ctrl and Shift do not change the effect or the
+// cursor. Drop data is refused when it decodes to more than 64 MiB.
+// PLAN.md "Windows backend" has the details.
 package window

@@ -294,6 +294,34 @@ func pathFileURI(p string) string {
 	return u.String()
 }
 
+// dropFilesURIList is the text/uri-list of dropped file names, and false
+// when it would exceed maxDropMem. maxDropMem bounds the raw CF_HDROP,
+// but a UTF-16 unit can grow to nine bytes once percent-escaped, so the
+// decoded list is bounded too (API.md "Limits and budgets"); it is
+// refused while being built, never cut.
+func dropFilesURIList(names []string) (string, bool) {
+	var sb strings.Builder
+	for _, n := range names {
+		u := pathFileURI(n)
+		if sb.Len()+len(u)+2 > maxDropMem {
+			return "", false
+		}
+		sb.WriteString(u)
+		sb.WriteString("\r\n")
+	}
+	return sb.String(), true
+}
+
+// dropText is decoded drop text as DropEvent.Data, and false when it is
+// longer than maxDropMem: CF_UNICODETEXT grows up to 1.5 times and
+// CF_TEXT up to 3 times when decoded to UTF-8.
+func dropText(s string) ([]byte, bool) {
+	if len(s) > maxDropMem {
+		return nil, false
+	}
+	return []byte(s), true
+}
+
 // dropURIList joins URIs as text/uri-list (RFC 2483): CRLF after each line.
 func dropURIList(uris []string) string {
 	var sb strings.Builder

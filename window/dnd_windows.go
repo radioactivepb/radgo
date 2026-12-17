@@ -241,14 +241,24 @@ func (b *winBackend) oleEnter() { b.oleDepth++ }
 
 func (b *winBackend) oleExit() { b.oleDepth-- }
 
-// oleDone uninitialises OLE once the backend is closed and no OLE code
+// oleDone uninitialises OLE, then COM, once the backend is closed and no OLE code
 // is on the UI thread's stack. Call it only where the UI thread is at
 // its top level: close (outside any OLE bracket) and pump's return on
 // quit.
+//
+// COM (comInit) is uninitialised after OLE, as OleUninitialize must come
+// before the thread's last CoUninitialize (review 2, D2).
 func (b *winBackend) oleDone() {
-	if b.closed && b.ole && b.oleDepth == 0 {
+	if !b.closed || b.oleDepth > 0 {
+		return
+	}
+	if b.ole {
 		b.ole = false
 		oleUninit()
+	}
+	if b.com {
+		b.com = false
+		comUninit()
 	}
 }
 
@@ -464,20 +474,20 @@ func readDrop(data uintptr, mime string) ([]byte, bool) {
 			if err != nil || len(names) == 0 {
 				return nil, false
 			}
-			uris := make([]string, len(names))
-			for i, n := range names {
-				uris[i] = pathFileURI(n)
+			list, ok := dropFilesURIList(names)
+			if !ok {
+				return nil, false
 			}
-			return []byte(dropURIList(uris)), true
+			return []byte(list), true
 		})
 	}
 	if b, ok := readHGlobal(data, win32.CF_UNICODETEXT, func(mem []byte) ([]byte, bool) {
-		return []byte(utf16Text(mem)), true
+		return dropText(utf16Text(mem))
 	}); ok {
 		return b, true
 	}
 	return readHGlobal(data, win32.CF_TEXT, func(mem []byte) ([]byte, bool) {
-		return []byte(ansiString(cString(mem))), true
+		return dropText(ansiString(cString(mem)))
 	})
 }
 

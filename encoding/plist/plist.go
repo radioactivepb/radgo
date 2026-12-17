@@ -39,7 +39,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -118,7 +120,7 @@ func Unmarshal(data []byte, v any) (Format, error) {
 	if err != nil {
 		return f, err
 	}
-	return f, assign(rv.Elem(), val, "")
+	return f, assign(rv.Elem(), val, nil)
 }
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -318,15 +320,41 @@ func fieldsOf(t reflect.Type) []field {
 	return out
 }
 
+// valuePath is the path to a value being assigned, linked to its parent so
+// that stepping down costs O(1); its text is built only for an error
+// (#441). A nil *valuePath is the root.
+type valuePath struct {
+	parent *valuePath
+	key    string
+	idx    int // array index, or -1 for a dictionary key
+}
+
+func (p *valuePath) child(k string) *valuePath { return &valuePath{parent: p, key: k, idx: -1} }
+func (p *valuePath) index(i int) *valuePath    { return &valuePath{parent: p, idx: i} }
+
+// String returns the path as "/key[0]/key".
+func (p *valuePath) String() string {
+	var parts []string
+	for q := p; q != nil; q = q.parent {
+		if q.idx >= 0 {
+			parts = append(parts, "["+strconv.Itoa(q.idx)+"]")
+		} else {
+			parts = append(parts, "/"+q.key)
+		}
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "")
+}
+
 // assign stores the generic value val in rv.
-func assign(rv reflect.Value, val any, path string) error {
+func assign(rv reflect.Value, val any, path *valuePath) error {
 	if rv.CanAddr() {
 		if u, ok := rv.Addr().Interface().(Unmarshaler); ok {
 			return u.UnmarshalPlist(val)
 		}
 	}
 	bad := func() error {
-		return fmt.Errorf("plist: cannot store %T in %s (at %q)", val, rv.Type(), path)
+		return fmt.Errorf("plist: cannot store %T in %s (at %q)", val, rv.Type(), path.String())
 	}
 	switch rv.Kind() {
 	case reflect.Interface:
@@ -409,7 +437,7 @@ func assign(rv reflect.Value, val any, path string) error {
 		}
 		s := reflect.MakeSlice(rv.Type(), len(arr), len(arr))
 		for i, e := range arr {
-			if err := assign(s.Index(i), e, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			if err := assign(s.Index(i), e, path.index(i)); err != nil {
 				return err
 			}
 		}
@@ -424,7 +452,7 @@ func assign(rv reflect.Value, val any, path string) error {
 		}
 		for k, e := range d {
 			ev := reflect.New(rv.Type().Elem()).Elem()
-			if err := assign(ev, e, path+"/"+k); err != nil {
+			if err := assign(ev, e, path.child(k)); err != nil {
 				return err
 			}
 			rv.SetMapIndex(reflect.ValueOf(k).Convert(rv.Type().Key()), ev)
@@ -447,7 +475,7 @@ func assign(rv reflect.Value, val any, path string) error {
 			if !ok {
 				continue
 			}
-			if err := assign(rv.FieldByIndex(f.index), e, path+"/"+f.name); err != nil {
+			if err := assign(rv.FieldByIndex(f.index), e, path.child(f.name)); err != nil {
 				return err
 			}
 		}

@@ -113,6 +113,17 @@ func (ed *editor) toDisplay(i int) int {
 	return i
 }
 
+// preeditDisplay maps an offset in the preedit to how far it is past the
+// preedit's start in the displayed string: the same offset, or one bullet
+// for each rune before it in a password field.
+func (ed *editor) preeditDisplay(n int) int {
+	n = max(0, min(n, len(ed.preedit)))
+	if ed.password {
+		return utf8.RuneCountInString(ed.preedit[:n]) * len("•")
+	}
+	return n
+}
+
 // fromDisplay maps a displayed offset back to the text, snapping to a
 // grapheme boundary.
 func (ed *editor) fromDisplay(d int) int {
@@ -227,6 +238,11 @@ func (ed *editor) paraStyle() *paraStyle {
 
 // textChanged tells the styler that text[a:b] became s.
 func (ed *editor) textChanged(a, b int, s string) {
+	if ed.dragUnit > 1 {
+		// The offsets of the double- or triple-clicked word are of the
+		// old text. A drag still held goes on by characters.
+		ed.dragUnit = 1
+	}
 	if ed.styler != nil {
 		ed.styler.TextChanged(a, b, s)
 	}
@@ -857,10 +873,7 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 	}
 	if ed.preedit != "" {
 		a := ed.toDisplay(ed.caret)
-		b := a + len(ed.preedit)
-		if ed.password {
-			b = ed.toDisplay(ed.caret + 1)
-		}
+		b := a + ed.preeditDisplay(len(ed.preedit))
 		x0, _, bot := l.Caret(a)
 		x1, _, _ := l.Caret(b)
 		p.Fill(gfx.Rect{X: x + min(x0, x1), Y: y + bot - 2, W: absf(x1 - x0), H: 1}, col)
@@ -868,7 +881,7 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 	if focused && ed.blinkOn && !ed.readOnly {
 		ci := ed.toDisplay(ed.caret)
 		if ed.preedit != "" {
-			ci += min(ed.preeditCursor, len(ed.preedit))
+			ci += ed.preeditDisplay(ed.preeditCursor)
 		}
 		cx, top, bot := l.Caret(ci)
 		p.Fill(gfx.Rect{X: x + cx - 0.5, Y: y + top, W: 1.5, H: bot - top}, t.Text)

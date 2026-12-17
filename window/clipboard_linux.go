@@ -20,6 +20,9 @@ type wlClipboard struct {
 	offer *wayland.DataOffer // the current selection, from any client
 	src   *wayland.DataSource
 	text  string // what src serves
+	// data is what src serves when SetClipboardData set more than text
+	// (wlclipdata_linux.go), nil otherwise; text is then its MimeText.
+	data map[string][]byte
 
 	pdev   *wayland.PrimaryDevice
 	poffer *wayland.PrimaryOffer
@@ -99,6 +102,7 @@ func (b *wlBackend) setClipboard(primary bool, s string) {
 		c.pdev.SetSelection(src, b.serial)
 		return
 	}
+	c.data = nil
 	if b.dataMgr == nil || c.dev == nil {
 		c.text = s
 		return
@@ -141,6 +145,10 @@ func (b *wlBackend) clipboard(primary bool) (string, bool) {
 		return string(data), err == nil
 	}
 	if c.src != nil || c.dev == nil {
+		if c.data != nil {
+			_, ok := c.data[MimeText]
+			return c.text, ok
+		}
 		return c.text, c.src != nil || c.text != ""
 	}
 	if c.offer == nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"unicode/utf8"
 )
 
 // pathOp is a path segment in device space.
@@ -151,14 +152,18 @@ type interp struct {
 	inText      bool
 	fonts       map[Object]*font
 	direct      map[uintptr]directFont // direct font dictionaries loaded
+	extGS       map[uintptr]extGState  // ExtGState dictionaries parsed
+	props       map[uintptr]propsText  // named property lists' /ActualText decoded
 	depth       int
 	forms       map[Ref]bool // forms and glyph procedures being drawn
 	ops         int
 	maxOps      int
-	decoded     int64 // bytes of form and glyph streams decoded so far
-	err         error // first form or glyph stream skipped for a limit
-	ps          *pass // the page read decodes are charged to; nil for none
-	actual      []actualText
+	decoded     int64        // bytes of form and glyph streams decoded so far
+	err         error        // first form or glyph stream skipped for a limit
+	ps          *pass        // the page read decodes are charged to; nil for none
+	actual      []actualText // open marked-content spans, at most maxMarkedDepth
+	actualOver  int          // spans opened past maxMarkedDepth and not yet closed
+	actualTop   int          // 1 + index in actual of the innermost span with text; 0 for none
 	codes       []charCode
 }
 
@@ -172,6 +177,54 @@ type actualText struct {
 	text    string
 	emitted bool
 	active  bool
+	prevTop int // interp.actualTop when the span was opened
+}
+
+const (
+	// maxMarkedDepth bounds the marked-content stack, like the gstate
+	// stack (#405). Spans opened deeper are counted, not kept, so their
+	// EMC still pairs; their /ActualText is ignored.
+	maxMarkedDepth = 1024
+	// maxActualText bounds the bytes of text one /ActualText span gives
+	// (#404): about a page of prose, far more than real replacement text,
+	// and only about 2*maxActualText bytes of the string are read.
+	maxActualText = 4096
+	// maxDash bounds a dash array (d operator, ExtGState /D; #408).
+	maxDash = 64
+	// maxDeviceN is the colorant limit of a DeviceN space (ISO 32000-2
+	// Annex C; #408).
+	maxDeviceN = 32
+)
+
+// actualTextString decodes an /ActualText string, reading at most a
+// bounded prefix of it and giving at most maxActualText bytes.
+func actualTextString(s String) string {
+	// Room for a byte order mark and maxActualText UTF-16 units, or
+	// maxActualText bytes of PDFDocEncoding or UTF-8.
+	if lim := 3 + 2*maxActualText; len(s) > lim {
+		s = s[:lim]
+		if len(s) >= 2 && (s[0] == 0xfe && s[1] == 0xff || s[0] == 0xff && s[1] == 0xfe) {
+			s = s[:len(s)-len(s)%2] // whole UTF-16 units after the 2-byte mark
+			if n := len(s); n >= 4 {
+				hi := s[n-2]
+				if s[0] == 0xff {
+					hi = s[n-1]
+				}
+				if hi&0xfc == 0xd8 {
+					s = s[:n-2] // no lone high surrogate at the cut
+				}
+			}
+		}
+	}
+	t := TextString(s)
+	if len(t) > maxActualText {
+		n := maxActualText
+		for n > 0 && !utf8.RuneStart(t[n]) {
+			n--
+		}
+		t = t[:n]
+	}
+	return t
 }
 
 func newInterp(r *Reader, dev device, ctm Matrix) *interp {
@@ -339,6 +392,9 @@ func (in *interp) do(op Op, res Dict) {
 			arr, _ := in.r.Resolve(a[0]).(Array)
 			in.gs.dash = in.gs.dash[:0:0]
 			for _, e := range arr {
+				if len(in.gs.dash) == maxDash {
+					break
+				}
 				if v, ok := Num(e); ok && v >= 0 {
 					in.gs.dash = append(in.gs.dash, v)
 				}
@@ -616,27 +672,73 @@ func (in *interp) do(op Op, res Dict) {
 	// Marked content.
 	case "BDC":
 		at := actualText{}
-		if len(a) >= 2 {
-			var props Dict
+		if len(a) >= 2 && len(in.actual) < maxMarkedDepth {
 			switch v := a[1].(type) {
 			case Dict:
-				props = v
+				at.text, at.active = in.actualTextOf(v)
 			case Name:
-				props, _ = in.r.Resolve(in.res(res, "Properties", v)).(Dict)
-			}
-			if s, ok := in.r.Resolve(props["ActualText"]).(String); ok {
-				at.text, at.active = TextString(s), true
+				if props, ok := in.r.Resolve(in.res(res, "Properties", v)).(Dict); ok {
+					at.text, at.active = in.namedActualText(props)
+				}
 			}
 		}
-		in.actual = append(in.actual, at)
+		in.beginMarked(at)
 	case "BMC":
-		in.actual = append(in.actual, actualText{})
+		in.beginMarked(actualText{})
 	case "EMC":
-		if n := len(in.actual); n > 0 {
+		if in.actualOver > 0 {
+			in.actualOver--
+		} else if n := len(in.actual); n > 0 {
+			in.actualTop = in.actual[n-1].prevTop
 			in.actual = in.actual[:n-1]
 		}
 	case "d0", "d1":
 		// Type 3 glyph metrics: nothing to track.
+	}
+}
+
+// actualTextOf returns the /ActualText of a property list, if it has one.
+func (in *interp) actualTextOf(props Dict) (string, bool) {
+	if s, ok := in.r.Resolve(props["ActualText"]).(String); ok {
+		return actualTextString(s), true
+	}
+	return "", false
+}
+
+// namedActualText is actualTextOf for a property list named in the
+// resources, decoded once per pass and keyed by the dictionary's identity
+// (as directFont): one list may open any number of spans (#404).
+func (in *interp) namedActualText(props Dict) (string, bool) {
+	p := reflect.ValueOf(props).Pointer()
+	if e, ok := in.props[p]; ok {
+		return e.text, e.ok
+	}
+	text, ok := in.actualTextOf(props)
+	if in.props == nil {
+		in.props = map[uintptr]propsText{}
+	}
+	in.props[p] = propsText{props, text, ok}
+	return text, ok
+}
+
+// propsText is the /ActualText of property list d.
+type propsText struct {
+	d    Dict
+	text string
+	ok   bool
+}
+
+// beginMarked opens a marked-content span. show reads the innermost span
+// with /ActualText through actualTop in constant time (#405).
+func (in *interp) beginMarked(at actualText) {
+	if len(in.actual) >= maxMarkedDepth {
+		in.actualOver++
+		return
+	}
+	at.prevTop = in.actualTop
+	in.actual = append(in.actual, at)
+	if at.active {
+		in.actualTop = len(in.actual)
 	}
 }
 
@@ -702,11 +804,8 @@ func (in *interp) show(s []byte, res Dict) {
 	}
 	in.codes = f.codes(s, in.codes)
 	var at *actualText
-	for i := len(in.actual) - 1; i >= 0; i-- {
-		if in.actual[i].active {
-			at = &in.actual[i]
-			break
-		}
+	if in.actualTop > 0 {
+		at = &in.actual[in.actualTop-1]
 	}
 	pos := 0
 	for _, c := range in.codes {
@@ -874,84 +973,123 @@ func (in *interp) form(s *Stream, res Dict) {
 	in.restore()
 }
 
+// extGState is an ExtGState dictionary parsed once per interpreter pass:
+// the settings it makes, in the order found. The entry holds d, so its
+// address cannot be reused while the cache lives (as for directFont).
+type extGState struct {
+	d   Dict
+	set []func(in *interp)
+}
+
+// extGState applies an ExtGState dictionary (gs). The dictionary is parsed
+// once per pass, keyed by its identity: parsing it again on every gs costs
+// work in proportion to the dictionary and its /D array (#408).
 func (in *interp) extGState(o Object, res Dict) {
 	d, ok := o.(Dict)
 	if !ok {
 		return
 	}
+	p := reflect.ValueOf(d).Pointer()
+	e, ok := in.extGS[p]
+	if !ok {
+		e = extGState{d, in.parseExtGState(d)}
+		if in.extGS == nil {
+			in.extGS = map[uintptr]extGState{}
+		}
+		in.extGS[p] = e
+	}
+	for _, f := range e.set {
+		f(in)
+	}
+}
+
+// parseExtGState returns the settings an ExtGState dictionary makes.
+func (in *interp) parseExtGState(d Dict) []func(in *interp) {
 	r := in.r
+	var set []func(in *interp)
 	for k, v := range d {
 		v = r.Resolve(v)
 		switch k {
 		case "LW":
 			if f, ok := Num(v); ok {
-				in.gs.lineWidth = math.Abs(f)
+				f = math.Abs(f)
+				set = append(set, func(in *interp) { in.gs.lineWidth = f })
 			}
 		case "LC":
 			if f, ok := Num(v); ok {
-				in.gs.lineCap = int(f)
+				set = append(set, func(in *interp) { in.gs.lineCap = int(f) })
 			}
 		case "LJ":
 			if f, ok := Num(v); ok {
-				in.gs.lineJoin = int(f)
+				set = append(set, func(in *interp) { in.gs.lineJoin = int(f) })
 			}
 		case "ML":
 			if f, ok := Num(v); ok {
-				in.gs.miterLimit = f
+				set = append(set, func(in *interp) { in.gs.miterLimit = f })
 			}
 		case "D":
 			if a, ok := v.(Array); ok && len(a) >= 2 {
 				arr, _ := r.Resolve(a[0]).(Array)
-				in.gs.dash = nil
+				var dash []float64 // shared by every gstate it is set in: never changed in place
 				for _, e := range arr {
+					if len(dash) == maxDash {
+						break
+					}
 					if f, ok := Num(r.Resolve(e)); ok && f >= 0 {
-						in.gs.dash = append(in.gs.dash, f)
+						dash = append(dash, f)
 					}
 				}
-				in.gs.dashPhase, _ = Num(r.Resolve(a[1]))
+				phase, _ := Num(r.Resolve(a[1]))
+				set = append(set, func(in *interp) { in.gs.dash, in.gs.dashPhase = dash, phase })
 			}
 		case "CA":
 			if f, ok := Num(v); ok {
-				in.gs.strokeAlpha = clamp01(f)
+				f = clamp01(f)
+				set = append(set, func(in *interp) { in.gs.strokeAlpha = f })
 			}
 		case "ca":
 			if f, ok := Num(v); ok {
-				in.gs.fillAlpha = clamp01(f)
+				f = clamp01(f)
+				set = append(set, func(in *interp) { in.gs.fillAlpha = f })
 			}
 		case "BM":
 			switch b := v.(type) {
 			case Name:
-				in.gs.blend = b
+				set = append(set, func(in *interp) { in.gs.blend = b })
 			case Array:
 				if len(b) > 0 {
-					in.gs.blend, _ = r.Resolve(b[0]).(Name)
+					n, _ := r.Resolve(b[0]).(Name)
+					set = append(set, func(in *interp) { in.gs.blend = n })
 				}
 			}
 		case "SMask":
 			if n, ok := v.(Name); ok && n == "None" {
-				in.gs.softMask = nil
+				set = append(set, func(in *interp) { in.gs.softMask = nil })
 			} else if sd, ok := v.(Dict); ok {
-				in.gs.softMask = smaskState{dict: sd, ctm: in.gs.ctm}
+				set = append(set, func(in *interp) { in.gs.softMask = smaskState{dict: sd, ctm: in.gs.ctm} })
 			}
 		case "Font":
 			if a, ok := v.(Array); ok && len(a) >= 2 {
+				var f *font
 				if d, ok := a[0].(Dict); ok {
-					in.gs.font = in.directFont(d)
+					f = in.directFont(d)
 				} else {
-					in.gs.font = in.r.cachedFont(a[0], in.ps)
+					f = in.r.cachedFont(a[0], in.ps)
 				}
-				in.gs.fontSize, _ = Num(r.Resolve(a[1]))
+				size, _ := Num(r.Resolve(a[1]))
+				set = append(set, func(in *interp) { in.gs.font, in.gs.fontSize = f, size })
 			}
 		case "OP", "op":
 			if b, ok := v.(bool); ok {
-				in.gs.overprint = b
+				set = append(set, func(in *interp) { in.gs.overprint = b })
 			}
 		case "TK":
 			if b, ok := v.(bool); ok {
-				in.gs.knockout = b
+				set = append(set, func(in *interp) { in.gs.knockout = b })
 			}
 		}
 	}
+	return set
 }
 
 // smaskState is a soft mask with the CTM in effect when it was set.
@@ -1026,7 +1164,7 @@ func initialColor(r *Reader, space Object) []float64 {
 		case "DeviceN":
 			if len(s) > 1 {
 				names, _ := r.Resolve(s[1]).(Array)
-				out := make([]float64, len(names))
+				out := make([]float64, min(len(names), maxDeviceN))
 				for i := range out {
 					out[i] = 1
 				}

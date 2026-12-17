@@ -4,6 +4,7 @@ import (
 	"math"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/v2/font/color"
 	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
 	"git.radon.win/radon/radlib-go/v2/font/sfnt"
 )
@@ -70,6 +71,8 @@ type Font struct {
 	numVMetric int
 	vorg       data
 	hasGlyf    bool
+	outlines   bool        // glyf, CFF or CFF2 present
+	bitmaps    *color.Font // set when the font has sbix or CBDT bitmaps
 	glyf, loca data
 	locaLong   bool
 	ascender   int32
@@ -123,6 +126,12 @@ func NewFont(f *sfnt.Font) *Font {
 		sf.vorg = v
 	}
 	sf.hasGlyf = f.HasTable("glyf")
+	sf.outlines = sf.hasGlyf || f.HasTable("CFF ") || f.HasTable("CFF2")
+	if f.HasTable("sbix") || f.HasTable("CBDT") {
+		if c := color.New(f); c.HasBitmaps() {
+			sf.bitmaps = c
+		}
+	}
 	if sf.hasGlyf {
 		sf.glyf, sf.loca = data(f.Table("glyf")), data(f.Table("loca"))
 		sf.locaLong = data(f.Table("head")).u16(50) != 0
@@ -327,6 +336,13 @@ func (f *Font) extents(g uint32) (extents, bool) {
 	if int(g) >= f.numGlyphs() {
 		return extents{}, false
 	}
+	if f.bitmaps != nil {
+		// hb_ot_get_glyph_extents asks sbix and CBDT (largest strike,
+		// as with no ppem set) before COLR and the outlines (#353).
+		if e, ok := f.bitmaps.Extents(sfnt.GlyphID(g), nil); ok {
+			return extents{xBearing: e.XBearing, yBearing: e.YBearing, width: e.Width, height: e.Height}, true
+		}
+	}
 	if f.glyf != nil && f.varied {
 		// At an instance HarfBuzz takes the box of the varied points,
 		// each side rounded.
@@ -356,6 +372,10 @@ func (f *Font) extents(g uint32) (extents, bool) {
 		h := f.glyf[start:end]
 		x0, y0, x1, y1 := int32(h.i16(2)), int32(h.i16(4)), int32(h.i16(6)), int32(h.i16(8))
 		return extents{xBearing: min(x0, x1), yBearing: max(y0, y1), width: max(x0, x1) - min(x0, x1), height: min(y0, y1) - max(y0, y1)}, true
+	}
+	if !f.outlines {
+		// No outline table: HarfBuzz has no extents for the glyph.
+		return extents{}, false
 	}
 	var o sfnt.Outline
 	if err := f.sf.LoadGlyph(sfnt.GlyphID(g), &o); err != nil {

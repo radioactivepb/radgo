@@ -23,6 +23,10 @@ type Tray struct {
 	sink    *objc.Collector
 	items   map[int]*MenuItem // menu item tag -> item (the tray's copies)
 	parents map[int][]*MenuItem
+	// nextTag is the last tag given out. It keeps counting across
+	// SetMenu, so a click queued for an earlier menu finds no item
+	// instead of running another's callback (#376, as #339 for SNI).
+	nextTag int
 }
 
 // New adds a status item to the menu bar. A nil o means all defaults.
@@ -163,8 +167,7 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 		b.Send("setAction:", t.sink.Sel())
 		return
 	}
-	next := 0
-	t.item.Send("setMenu:", t.buildMenu(items, &next))
+	t.item.Send("setMenu:", t.buildMenu(items, &t.nextTag))
 }
 
 func (t *Tray) buildMenu(items []*MenuItem, next *int) objc.ID {

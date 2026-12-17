@@ -610,14 +610,16 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 		if err != nil {
 			return nil, err
 		}
-		if len(c.props) != 5 {
+		// 7-Zip reads the first 5 bytes and ignores the rest; py7zr
+		// writes 7 (#357).
+		if len(c.props) < 5 {
 			return nil, ErrFormat
 		}
 		// The model is allocated in full up front: check its size first.
 		if mem := binary.LittleEndian.Uint32(c.props[1:]); uint64(mem) > r.maxPPMd {
 			return nil, fmt.Errorf("%w: PPMd model of %d bytes, more than MaxPPMdMemory (%d)", ErrTooLarge, mem, r.maxPPMd)
 		}
-		z, err := ppmd.NewReaderProps(bufio.NewReaderSize(src, 64<<10), c.props, int64(size))
+		z, err := ppmd.NewReaderProps(bufio.NewReaderSize(src, 64<<10), c.props[:5], int64(size))
 		if err != nil {
 			return nil, ErrFormat
 		}

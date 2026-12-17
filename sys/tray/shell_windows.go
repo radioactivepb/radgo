@@ -36,7 +36,7 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	api := &winAPI{shared: map[win32.HICON]bool{}}
 	st := &shellTray{api: api, o: *o}
 	st.setMenu(copyMenu(o.Menu))
-	w, err := winshell.Start(st.handle)
+	w, err := winshell.Start(shellCallback, st.handle)
 	if err != nil {
 		return nil, ErrUnavailable
 	}

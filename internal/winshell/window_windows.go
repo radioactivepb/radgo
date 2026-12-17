@@ -53,15 +53,18 @@ func TaskbarCreated() uint32 { return taskbar }
 
 // Start creates the window and its message loop. handler gets every
 // message first (on the window's thread); when it returns false the
-// message goes to DefWindowProc.
-func Start(handler func(msg uint32, wp, lp uintptr) (uintptr, bool)) (*Window, error) {
+// message goes to DefWindowProc. callback is the message number the
+// window's notification area icons report to; it and TaskbarCreated
+// are let through from lower-integrity processes, so an elevated
+// program still hears from Explorer.
+func Start(callback uint32, handler func(msg uint32, wp, lp uintptr) (uintptr, bool)) (*Window, error) {
 	classOnce.Do(register)
 	if classErr != nil {
 		return nil, classErr
 	}
 	w := &Window{handler: handler, done: make(chan struct{})}
 	started := make(chan error, 1)
-	go w.loop(started)
+	go w.loop(callback, started)
 	if err := <-started; err != nil {
 		return nil, err
 	}
@@ -103,7 +106,7 @@ func wndProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	return win32.DefWindowProc(h, msg, wp, lp)
 }
 
-func (w *Window) loop(started chan<- error) {
+func (w *Window) loop(callback uint32, started chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(w.done)
@@ -118,6 +121,7 @@ func (w *Window) loop(started chan<- error) {
 	windowsMu.Unlock()
 	// An elevated program still hears from a normal Explorer.
 	_ = win32.ChangeWindowMessageFilterEx(hwnd, taskbar, win32.MSGFLT_ALLOW)
+	_ = win32.ChangeWindowMessageFilterEx(hwnd, callback, win32.MSGFLT_ALLOW)
 	started <- nil
 	var m win32.Msg
 	for {

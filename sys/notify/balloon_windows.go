@@ -22,7 +22,7 @@ func open(ctx context.Context, o Options, emit func(Event)) (backend, Backend, e
 		name = o.DesktopEntry
 	}
 	b := &balloon{api: api, emit: emit, appName: name}
-	w, err := winshell.Start(b.handle)
+	w, err := winshell.Start(balloonCallback, b.handle)
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}

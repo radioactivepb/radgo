@@ -170,8 +170,14 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 	} {
 		load([]string{fam})
 	}
+	// Last resort: the first installed family whose font opens. A file
+	// that cannot be read or parsed is skipped, as UI documents (#213).
 	if len(out) == 0 {
-		load(sysfont.Families(all))
+		for _, fam := range sysfont.Families(all) {
+			if load([]string{fam}); len(out) > 0 {
+				break
+			}
+		}
 	}
 	if len(out) == 0 {
 		return nil, errors.New("text: no usable font found")

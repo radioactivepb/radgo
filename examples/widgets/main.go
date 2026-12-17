@@ -321,6 +321,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		AddTab("Markdown", markdownPage(say)).
 		AddTab("Code", code).
 		AddTab("More", more).
+		AddTab("Clipboard", clipboardPage(root, say)).
 		AddTab("Theme", themePage(lk, say))
 	lk.onChange = append(lk.onChange, func() { darkMode = lk.scheme == widget.Dark })
 	root.OnThemeChange = func(t *widget.Theme) {

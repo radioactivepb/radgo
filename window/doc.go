@@ -33,6 +33,18 @@
 //		w.Present()
 //	}
 //
+// # Clipboard
+//
+// SetClipboard and Clipboard copy and paste text. SetClipboardData puts
+// one item on the clipboard in several types at once, keyed by MIME
+// type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and
+// ClipboardTypes and ClipboardData read what another app copied: a
+// screenshot, rich text from a browser, files from the file manager.
+// Each backend maps the MIME types to its own formats (Wayland and X11
+// use them as they are; Windows uses CF_UNICODETEXT, "HTML Format",
+// CF_HDROP and PNG or CF_DIBV5; macOS uses NSPasteboard types). Reads
+// are capped at 64 MiB. The primary selection stays text only.
+//
 // # Keyboard shortcuts
 //
 // ParseShortcut reads shortcut strings such as "Primary+S", where

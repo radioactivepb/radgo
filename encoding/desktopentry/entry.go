@@ -38,7 +38,8 @@ type Action struct {
 }
 
 // File converts e to a File with a [Desktop Entry] group (Version 1.5)
-// and its actions.
+// and its actions. An action whose ID has a line break is left out, and
+// File.WriteTo leaves out an Extra key that is not a writable key name.
 func (e *Entry) File() *File {
 	f := &File{}
 	g := f.AddGroup("Desktop Entry")
@@ -77,9 +78,14 @@ func (e *Entry) File() *File {
 	g.SetStrings("Keywords", e.Keywords)
 	g.SetStrings("OnlyShowIn", e.OnlyShowIn)
 	g.SetStrings("NotShowIn", e.NotShowIn)
+	// An action whose group could not be written is not listed either.
+	var actions []Action
 	var ids []string
 	for _, a := range e.Actions {
-		ids = append(ids, a.ID)
+		if writableGroup(a.ID) {
+			actions = append(actions, a)
+			ids = append(ids, a.ID)
+		}
 	}
 	g.SetStrings("Actions", ids)
 	// Set scans the group, so many extra keys would cost quadratic time.
@@ -96,7 +102,7 @@ func (e *Entry) File() *File {
 		g.lines = append(g.lines, line{key: k, value: e.Extra[k]})
 	}
 	made := map[string]*Group{}
-	for _, a := range e.Actions {
+	for _, a := range actions {
 		ag := made[a.ID]
 		if ag == nil {
 			ag = &Group{Name: "Desktop Action " + a.ID} // f is new: no scan for an existing one

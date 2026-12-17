@@ -43,6 +43,18 @@
 //     guard against its old "$2x$" bug; such hashes do not match here.
 //     Its "$2y$" hashes always match.
 //
+// # Limits
+//
+// The work CompareHashAndPassword does is set by the cost in the stored
+// hash: 2^cost key expansions. DefaultMaxCost (16) is about 5 s of CPU on
+// the shared test machine; each step up doubles it. A cost from 4 to 31
+// is valid (MinCost, MaxCost); a valid cost above the limit is an error
+// wrapping ErrTooLarge, before any work. Passwords are at most 72 bytes
+// (MaxPasswordLen), hashes exactly 60. An application that knows the
+// cost it writes should compare with CompareHashAndPasswordWith and
+// CompareOptions.MaxCost set to that cost. GenerateFromPassword takes the
+// caller's own cost and is not limited beyond MaxCost.
+//
 // # Status
 //
 // Experimental: checked against the OpenBSD/Openwall test vectors,

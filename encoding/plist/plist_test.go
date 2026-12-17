@@ -192,6 +192,9 @@ func FuzzUnmarshal(f *testing.F) {
 				if fm == XML && strings.Contains(err.Error(), "outside the years") {
 					continue // binary dates reach year 31,000,000
 				}
+				if fm == XML && strings.Contains(err.Error(), "which XML cannot hold") {
+					continue // binary strings may hold U+0000 and other characters XML cannot (#311)
+				}
 				t.Fatalf("decoded value doesn't encode: %v", err)
 			}
 			var back any

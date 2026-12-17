@@ -216,7 +216,11 @@ func (r *Reader) loadPages() {
 	// an indirect /Kids array is expanded once: otherwise nodes that share
 	// one /Kids array each push all of it again, and the copies pile up on
 	// the stack (256 x len(Kids) items, #386). Every push now comes from a
-	// distinct object, so the stack is bounded by the file.
+	// distinct object, so the stack is bounded by the file. /Kids is keyed
+	// by the last reference of its chain, the object that holds the array,
+	// so nodes naming distinct aliases of one array (N 0 obj 2 0 R) still
+	// expand it once: each array is scanned once, and the walk's time is
+	// linear in the file.
 	seen := map[Ref]bool{}
 	seenKids := map[Ref]bool{}
 	stack := []item{{node: root["Pages"]}}
@@ -239,16 +243,17 @@ func (r *Reader) loadPages() {
 				*dst = v
 			}
 		}
-		kids, isTree := r.resolve(d["Kids"]).(Array)
+		kidsRef, kidsObj := r.resolveRef(d["Kids"])
+		kids, isTree := kidsObj.(Array)
 		if t := d.Type(); t == "Page" || (t != "Pages" && !isTree) {
 			r.pages = append(r.pages, r.newPage(d, ref, it.res, it.media, it.crop, it.rotate))
 			continue
 		}
-		if kr, ok := d["Kids"].(Ref); ok {
-			if seenKids[kr] {
+		if kidsRef != nil {
+			if seenKids[*kidsRef] {
 				continue
 			}
-			seenKids[kr] = true
+			seenKids[*kidsRef] = true
 		}
 		// Keep the first occurrence of a repeated kid, in array order.
 		var push []Object
@@ -330,4 +335,20 @@ func (r *Reader) newPage(d Dict, ref Ref, res Dict, media, crop, rotate Object) 
 		p.UserUnit = u
 	}
 	return p
+}
+
+// resolveRef is resolve that also returns the last reference followed, the
+// one naming the object returned, or nil when o is not a reference. The
+// chain is bounded as in resolve.
+func (r *Reader) resolveRef(o Object) (*Ref, Object) {
+	var last *Ref
+	for i := 0; i < 32; i++ {
+		ref, ok := o.(Ref)
+		if !ok {
+			return last, o
+		}
+		last = &ref
+		o = r.object(ref)
+	}
+	return nil, nil
 }

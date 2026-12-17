@@ -56,6 +56,38 @@ func TestPageTreeSharedKids(t *testing.T) {
 	}
 }
 
+// #386: nodes that each name a distinct alias of one shared /Kids array
+// (N 0 obj 2 0 R endobj) expand it once: the walk is linear, not n x m.
+func TestPageTreeSharedKidsAlias(t *testing.T) {
+	tree := func(n int) []byte {
+		objs := []string{"<</Type/Catalog/Pages 3 0 R>>"}
+		var kids strings.Builder
+		kids.WriteString("[")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&kids, "%d 0 R ", 3+i)
+		}
+		kids.WriteString("]")
+		objs = append(objs, kids.String()) // object 2
+		for i := 0; i < n; i++ {
+			objs = append(objs, fmt.Sprintf("<</Type/Pages/Kids %d 0 R>>", 3+n+i))
+		}
+		for i := 0; i < n; i++ {
+			objs = append(objs, "2 0 R")
+		}
+		return budgetPDF(objs...)
+	}
+	testutil.CheckGrowth(t, 400, 3200, 1.6, func(n int) func() {
+		b := tree(n)
+		return func() {
+			r, err := Open(bytes.NewReader(b), int64(len(b)), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.NumPages()
+		}
+	})
+}
+
 // #387: the text of one code is capped (maxCodeText runes), so n codes
 // give at most n x maxCodeText characters, from a ToUnicode destination or
 // a "uni" glyph name of any length.
@@ -113,18 +145,26 @@ func TestCMapCodespaceRangesCapped(t *testing.T) {
 }
 
 // #396: a direct font dictionary is loaded once per page, not on every
-// Tf: 200 Tf cost about what one does.
+// Tf or on every gs whose ExtGState names it: 200 uses cost about what
+// one does.
 func TestDirectFontLoadedOnce(t *testing.T) {
-	page := func(n int) *Page {
-		content := "BT " + strings.Repeat("/F1 1 Tf ", n) + "ET"
-		font := "<</Type/Font/Subtype/Type0/BaseFont/A/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/A/W[0 65535 500]>>]>>"
-		return f4Page(t, budgetPDF(
-			"<</Type/Catalog/Pages 2 0 R>>",
-			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 "+font+">>>>/Contents 4 0 R>>",
-			fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content),
-		))
+	font := "<</Type/Font/Subtype/Type0/BaseFont/A/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/A/W[0 65535 500]>>]>>"
+	for _, tc := range []struct{ name, op, res string }{
+		{"Tf", "/F1 1 Tf ", "/Font<</F1 " + font + ">>"},
+		{"gs", "/G1 gs ", "/ExtGState<</G1<</Font[" + font + " 1]>>>>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := func(n int) *Page {
+				content := "BT " + strings.Repeat(tc.op, n) + "ET"
+				return f4Page(t, budgetPDF(
+					"<</Type/Catalog/Pages 2 0 R>>",
+					"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+					"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<<"+tc.res+">>/Contents 4 0 R>>",
+					fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content),
+				))
+			}
+			one, many := page(1), page(200)
+			testutil.CheckRatio(t, 10, func() { one.Text() }, func() { many.Text() })
+		})
 	}
-	one, many := page(1), page(200)
-	testutil.CheckRatio(t, 10, func() { one.Text() }, func() { many.Text() })
 }

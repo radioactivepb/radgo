@@ -664,19 +664,7 @@ func (in *interp) font(res Dict, n Name) *font {
 			return defaultFont()
 		}
 		if d, ok := o.(Dict); ok {
-			// Keyed by the dictionary's identity; the entry holds d, so
-			// its address cannot be reused while the cache lives. Loading
-			// a font again on every Tf costs its whole /W walk (#396).
-			p := reflect.ValueOf(d).Pointer()
-			if e, ok := in.direct[p]; ok {
-				return e.f
-			}
-			f := in.r.loadFont(d, in.ps)
-			if in.direct == nil {
-				in.direct = map[uintptr]directFont{}
-			}
-			in.direct[p] = directFont{d, f}
-			return f
+			return in.directFont(d)
 		}
 	}
 	if f, ok := in.fonts[key]; ok {
@@ -684,6 +672,23 @@ func (in *interp) font(res Dict, n Name) *font {
 	}
 	f := in.r.cachedFont(o, in.ps)
 	in.fonts[key] = f
+	return f
+}
+
+// directFont loads a direct font dictionary once per interpreter pass.
+// It is keyed by the dictionary's identity; the entry holds d, so its
+// address cannot be reused while the cache lives. Loading a font again on
+// every Tf or gs costs its whole /W walk (#396).
+func (in *interp) directFont(d Dict) *font {
+	p := reflect.ValueOf(d).Pointer()
+	if e, ok := in.direct[p]; ok {
+		return e.f
+	}
+	f := in.r.loadFont(d, in.ps)
+	if in.direct == nil {
+		in.direct = map[uintptr]directFont{}
+	}
+	in.direct[p] = directFont{d, f}
 	return f
 }
 
@@ -930,7 +935,11 @@ func (in *interp) extGState(o Object, res Dict) {
 			}
 		case "Font":
 			if a, ok := v.(Array); ok && len(a) >= 2 {
-				in.gs.font = in.r.cachedFont(a[0], in.ps)
+				if d, ok := a[0].(Dict); ok {
+					in.gs.font = in.directFont(d)
+				} else {
+					in.gs.font = in.r.cachedFont(a[0], in.ps)
+				}
 				in.gs.fontSize, _ = Num(r.Resolve(a[1]))
 			}
 		case "OP", "op":

@@ -39,6 +39,10 @@
 // word than the right minimum is dropped, and work on deeply compounded
 // words is bounded.
 //
+// The files of this package ported from libhyphen (engine.go, load.go
+// and dict.go) are licensed under the Mozilla Public License 2.0 (see the
+// SPDX header of each file and NOTICE); the rest of radlib is MIT.
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

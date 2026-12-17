@@ -133,10 +133,17 @@ type Highlighter struct {
 	cancel  func()
 }
 
+// An hlLine is one line of the table. The table keeps this true: a line
+// that is ok was tokenized from its current text and from a state equal
+// to the end stored for the line before it. That stored end may itself
+// be out of date (its line is then not ok, or is at or after validTo
+// behind a line that is not ok); it is kept so that, when its line is
+// tokenized again, the new end can be compared with the one the next
+// line was tokenized from.
 type hlLine struct {
 	toks []Token
 	end  *State
-	ok   bool // toks and end were computed from the previous line's end at the time
+	ok   bool
 }
 
 // NewHighlighter returns a highlighter for buf using grammar g.
@@ -159,13 +166,22 @@ func (h *Highlighter) changed(c buffer.Change) {
 	// Drop the removed lines after l, add the inserted ones, and mark l
 	// and the new lines for re-tokenizing.
 	end := min(l+1+c.RemovedLines, len(h.lines))
+	if end <= l {
+		return
+	}
+	// The line after the edit was tokenized from the end state of the
+	// last line the edit touched. The last new line keeps that state, so
+	// that advanceTo can tell whether the lines after it still hold.
+	carry := h.lines[end-1].end
 	// Edit the table in place: copying all of it for every keystroke
 	// costs megabytes in a large file.
-	if fresh := c.InsertedLines + 1; fresh == end-l {
+	fresh := c.InsertedLines + 1
+	if fresh == end-l {
 		clear(h.lines[l:end])
 	} else {
 		h.lines = slices.Replace(h.lines, l, end, make([]hlLine, fresh)...)
 	}
+	h.lines[l+fresh-1].end = carry
 	h.validTo = min(h.validTo, l)
 }
 
@@ -227,12 +243,20 @@ func (h *Highlighter) advanceTo(n int) {
 		old := h.lines[i]
 		h.lines[i] = hlLine{toks: toks, end: end, ok: true}
 		h.validTo = i + 1
-		if old.ok && old.end.Equal(end) {
+		if h.validTo == len(h.lines) {
+			break
+		}
+		if old.end.Equal(end) {
 			// The following cached lines were computed from this same
 			// state: they are still right up to the next line that changed.
 			for h.validTo < len(h.lines) && h.lines[h.validTo].ok {
 				h.validTo++
 			}
+		} else {
+			// The next line was tokenized from another state. Say so now:
+			// tokenizing may stop here, and a later edit above must not
+			// skip over that line. Its own end stays for the same check.
+			h.lines[h.validTo].ok = false
 		}
 	}
 }

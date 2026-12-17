@@ -12,7 +12,7 @@ import (
 // spinFmt formats and parses numbers for one locale and number of
 // decimals. There is no parser in intl/number, so the symbols are read
 // off its output once: digits from formatting 0 to 9, the separators from
-// 1234567.5 and the minus sign from -1.
+// 1234567.5, the group sizes from 12345678901 and the minus sign from -1.
 type spinFmt struct {
 	tag      string
 	decimals int
@@ -21,6 +21,9 @@ type spinFmt struct {
 	decimal  string
 	group    string
 	minus    string // the locale's minus sign, without bidi marks
+	// Digits in the last group and in the groups before it: 3 and 3 in
+	// most locales, 3 and 2 in en-IN, 2 and 2 in tok.
+	lastGroup, midGroup int
 }
 
 func isBidiMark(r rune) bool { return r == '‎' || r == '‏' || r == '؜' }
@@ -57,6 +60,18 @@ func newSpinFmt(tag string, decimals int) *spinFmt {
 			sf.group = stripBidi(p.Value)
 		}
 	}
+	// The integer parts of an 11-digit number: the last is the size of
+	// the last group, the one before it the size of the middle groups.
+	sf.lastGroup, sf.midGroup = 3, 3
+	var sizes []int
+	for _, p := range one.FormatToParts(12345678901) {
+		if p.Type == "integer" {
+			sizes = append(sizes, utf8.RuneCountInString(stripBidi(p.Value)))
+		}
+	}
+	if n := len(sizes); n >= 3 && sizes[n-1] > 0 && sizes[n-2] > 0 {
+		sf.lastGroup, sf.midGroup = sizes[n-1], sizes[n-2]
+	}
 	for _, p := range one.FormatToParts(-1) {
 		if p.Type == "minusSign" {
 			if m := stripBidi(p.Value); m != "" {
@@ -75,9 +90,10 @@ func isSpace(r rune) bool {
 }
 
 // parse reads text in the locale's notation. A group separator counts
-// only when groups of the right size follow it (the last of exactly
-// three digits), so "7.5" or "3.14" in a locale that groups with "." is
-// not read as 75 or 314; the caller then falls back to ASCII parsing.
+// only when groups of the right size follow it (the last of exactly the
+// locale's size, three digits nearly everywhere), so "7.5" or "3.14" in
+// a locale that groups with "." is not read as 75 or 314; the caller
+// then falls back to ASCII parsing.
 func (sf *spinFmt) parse(text string) (float64, bool) {
 	t := strings.TrimSpace(stripBidi(text))
 	if t == "" {
@@ -120,9 +136,11 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 	var b strings.Builder
 	digitsSince := -1 // digits since the last group separator
 	// A group between two separators has 2 or 3 digits (en-IN groups
-	// lakhs by two); the last has exactly 3, so "3.14" or "0.50" typed
-	// in a locale that groups with "." are not read as 314 and 50.
-	flush := func() bool { return digitsSince < 0 || (digitsSince >= 2 && digitsSince <= 3) }
+	// lakhs by two) or the locale's own size; the last has exactly the
+	// locale's size, 3 nearly everywhere, so "3.14" or "0.50" typed in a
+	// locale that groups with "." are not read as 314 and 50.
+	lo, hi := min(2, sf.midGroup, sf.lastGroup), max(3, sf.midGroup, sf.lastGroup)
+	flush := func() bool { return digitsSince < 0 || (digitsSince >= lo && digitsSince <= hi) }
 	rest := ip
 	for rest != "" {
 		if sf.group != "" && strings.HasPrefix(rest, sf.group) {
@@ -154,7 +172,7 @@ func (sf *spinFmt) parse(text string) (float64, bool) {
 		}
 		rest = rest[n:]
 	}
-	if digitsSince >= 0 && digitsSince != 3 {
+	if digitsSince >= 0 && digitsSince != sf.lastGroup {
 		return 0, false
 	}
 	var fb strings.Builder

@@ -464,7 +464,7 @@ measure:
 
 // truncate shortens s to fit on one line of o.MaxWidth with an ellipsis.
 func (f *Face) truncate(s string, o Options) string {
-	if i := strings.IndexAny(s, "\r\n  \u0085"); i >= 0 {
+	if i := strings.IndexAny(s, "\r\n\v\f\u2028\u2029\u0085"); i >= 0 { // all that wrap breaks at
 		s = s[:i] + "…"
 	}
 	// Measure only as much as could fit: a window title or a label may
@@ -616,20 +616,36 @@ func (l *Layout) carets(ln *Line) []float64 {
 				continue
 			}
 			e := exts[c]
-			// The grapheme boundaries the cluster covers.
-			n := 0
-			for b := c; b < next; b += max(1, firstGrapheme(l.Text[b:next])) {
-				n++
+			// The grapheme boundaries the cluster covers. A grapheme
+			// the shaper drew nothing for (ZWSP, a soft hyphen, LRM)
+			// takes none of the width: the caret before it and the
+			// one after it are in the same place (issue #182).
+			n, all := 0, 0
+			for b := c; b < next; {
+				g := max(1, firstGrapheme(l.Text[b:next]))
+				if !shaperDrops(l.Text[b : b+g]) {
+					n++
+				}
+				all++
+				b += g
+			}
+			skip := n > 0
+			if !skip {
+				n = all
 			}
 			k := 0
-			for b := c; b < next; b += max(1, firstGrapheme(l.Text[b:next])) {
+			for b := c; b < next; {
+				g := max(1, firstGrapheme(l.Text[b:next]))
 				f := float64(k) / float64(n)
 				if r.RTL {
 					xs[b-ln.Start] = e.hi - (e.hi-e.lo)*f
 				} else {
 					xs[b-ln.Start] = e.lo + (e.hi-e.lo)*f
 				}
-				k++
+				if !skip || !shaperDrops(l.Text[b:b+g]) {
+					k++
+				}
+				b += g
 			}
 		}
 	}
@@ -637,7 +653,51 @@ func (l *Layout) carets(ln *Line) []float64 {
 	if x := ln.endX(); math.IsNaN(xs[len(xs)-1]) {
 		xs[len(xs)-1] = x
 	}
+	// A grapheme boundary no glyph cluster covers: the shaper removed
+	// what follows it (a default-ignorable character at the start of a
+	// run, where no earlier cluster takes it in, or a run of nothing
+	// else). Its caret is where the next one in the text is: the
+	// leading edge of what comes after, so the start of a line is
+	// always a caret position (issue #182).
+	line := l.Text[ln.Start:vis]
+	var gaps []int
+	for b := 0; b < len(line); b += max(1, firstGrapheme(line[b:])) {
+		if math.IsNaN(xs[b]) {
+			gaps = append(gaps, b)
+		} else if len(gaps) > 0 {
+			for _, g := range gaps {
+				xs[g] = xs[b]
+			}
+			gaps = gaps[:0]
+		}
+	}
+	for _, g := range gaps {
+		xs[g] = xs[len(xs)-1]
+	}
 	return xs
+}
+
+// shaperDrops reports whether every character of s is one the shaper
+// removes (Face.shape sets RemoveDefaultIgnorables): the set is
+// font/shape's, which follows HarfBuzz.
+func shaperDrops(s string) bool {
+	for _, r := range s {
+		switch {
+		case r == 0xAD, r == 0x34F, r == 0x61C,
+			r >= 0x17B4 && r <= 0x17B5,
+			r >= 0x180B && r <= 0x180F,
+			r >= 0x200B && r <= 0x200F,
+			r >= 0x202A && r <= 0x202E,
+			r >= 0x2060 && r <= 0x206F,
+			r >= 0xFE00 && r <= 0xFE0F, r == 0xFEFF,
+			r >= 0xFFF0 && r <= 0xFFF8,
+			r >= 0x1D173 && r <= 0x1D17A,
+			r >= 0xE0000 && r <= 0xE0FFF:
+		default:
+			return false
+		}
+	}
+	return s != ""
 }
 
 // lineAt returns the line holding byte offset i; offsets past a line's
@@ -666,12 +726,11 @@ func (l *Layout) Index(x, y float64) int {
 	// over its glyphs; asking Caret per cluster is quadratic on a long
 	// line.
 	xs := l.carets(ln)
-	lineEdge := ln.endX()
 	best, bestD := ln.Start, -1.0
 	try := func(i int) {
 		cx := xs[i-ln.Start]
 		if math.IsNaN(cx) {
-			cx = lineEdge
+			return // not a caret position; carets fills every boundary
 		}
 		d := cx - x
 		if d < 0 {

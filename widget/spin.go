@@ -26,7 +26,8 @@ type SpinBox struct {
 	Min, Max float64
 	Step     float64 // 0 means 1
 	// Decimals is how many digits after the point it shows; values are
-	// rounded to it.
+	// rounded to it. NewSpinBox rounds its value with Decimals at 0, so
+	// set Decimals and then call SetValue to keep a fraction.
 	Decimals int
 	// LocaleFormat shows the value the way the locale writes numbers
 	// (digits, decimal and grouping separators, minus sign and its

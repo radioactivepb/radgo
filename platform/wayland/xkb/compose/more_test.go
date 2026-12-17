@@ -3,11 +3,24 @@ package compose
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
+// unixPaths skips a test that writes Unix paths into Compose files or
+// relies on $HOME being the home folder. Compose tables are an X11 and
+// Wayland (Linux and BSD) feature: on Windows a quoted path's backslashes
+// are Compose escapes and os.UserHomeDir reads USERPROFILE, not HOME.
+func unixPaths(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Compose files and $HOME are Unix-only")
+	}
+}
+
 func TestExpand(t *testing.T) {
+	unixPaths(t)
 	t.Setenv("HOME", "/home/x")
 	for in, want := range map[string]string{
 		"%H/.XCompose":           "/home/x/.XCompose",
@@ -39,6 +52,7 @@ func TestExpand(t *testing.T) {
 }
 
 func TestIncludes(t *testing.T) {
+	unixPaths(t)
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	inner := filepath.Join(dir, "inner")
@@ -70,6 +84,7 @@ func TestIncludes(t *testing.T) {
 }
 
 func TestLoadCandidates(t *testing.T) {
+	unixPaths(t)
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XCOMPOSEFILE", "")

@@ -48,7 +48,9 @@
 // input only) bounds the resolved tree so that nested <use> references
 // cannot multiply a small file into a huge tree. A source document is also
 // limited to 2^20 elements. Clip paths, masks and patterns referenced again
-// with the same bounding box are shared rather than copied, and a
+// with the same bounding box are shared rather than copied, as are the
+// Stops of a gradient used by several shapes or gradients (through href).
+// A paint server's href chain is followed for at most 64 elements. A
 // rendering caches their pixels and stops drawing offscreen content (masks, clips,
 // pattern tiles) past 32 times the canvas's pixels, so nested
 // references cannot multiply rendering work either. Offscreen layers
@@ -57,7 +59,9 @@
 // layers or clip masks (at least 2^24 pixels) further groups that need
 // one are left out. A clip path already in force is not applied again.
 // Past a limit, content is left out rather than drawn unclipped or
-// unmasked. Reference cycles are broken, a raster <image> may have at most 2^26 pixels, SVG images
-// nest at most 8 deep, and internal DTD entities are expanded at most 8
+// unmasked. Reference cycles are broken; the <image> content of a
+// document, nested SVG images included, may take at most 2^26 decoded
+// raster pixels and 64 MB of image data (after gzip) in total, and
+// images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8
 // levels deep and to at most 16 MB.
 package svg

@@ -19,6 +19,11 @@
 // \; in lists). SplitExec and Expand handle the Exec key's quoting and
 // field codes.
 //
+// Group names, keys and locales cannot be escaped. WriteTo leaves out a
+// group or key whose name would not read back as itself (a line break in
+// it, or "=" in a key); see File.WriteTo. Check names taken from outside
+// the program before using them if dropping them is not what you want.
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and
@@ -137,20 +142,39 @@ func (f *File) RemoveGroup(name string) {
 	}
 }
 
-// WriteTo writes the file.
+// WriteTo writes the file. Values are escaped. Names are written as they
+// are, so a name that would not read back as itself is left out rather
+// than written as something else (#430): a group whose name has a line
+// break is skipped with its keys, and so is a key that has a line break
+// or "=", starts with "[" or "#", or has white space at either end, or
+// whose locale has a line break, "=" or "]". A Header line that has a
+// line break or is neither blank nor a comment is skipped too. Nothing
+// Parse returns is affected, except a name with a carriage return inside
+// it.
 func (f *File) WriteTo(w io.Writer) (int64, error) {
 	var b bytes.Buffer
 	for _, h := range f.Header {
+		if t := strings.TrimSpace(h); hasLineBreak(h) || t != "" && t[0] != '#' {
+			continue
+		}
 		b.WriteString(h + "\n")
 	}
-	for i, g := range f.Groups {
-		if i > 0 && !bytes.HasSuffix(b.Bytes(), []byte("\n\n")) {
+	first := true
+	for _, g := range f.Groups {
+		if !writableGroup(g.Name) {
+			continue
+		}
+		if !first && !bytes.HasSuffix(b.Bytes(), []byte("\n\n")) {
 			b.WriteString("\n")
 		}
+		first = false
 		b.WriteString("[" + g.Name + "]\n")
 		for _, l := range g.lines {
 			if l.key == "" {
 				b.WriteString(l.raw + "\n")
+				continue
+			}
+			if !writableKey(l.key, l.locale) {
 				continue
 			}
 			b.WriteString(l.key)
@@ -162,6 +186,22 @@ func (f *File) WriteTo(w io.Writer) (int64, error) {
 	}
 	n, err := w.Write(b.Bytes())
 	return int64(n), err
+}
+
+func hasLineBreak(s string) bool { return strings.ContainsAny(s, "\r\n") }
+
+// writableGroup reports whether "[name]" reads back as one group header.
+func writableGroup(name string) bool { return !hasLineBreak(name) }
+
+// writableKey reports whether "key[locale]=" reads back as one line with
+// that key: no line break or "=" in either part,
+// and a key that Parse would neither trim nor take for a group header or
+// a comment.
+func writableKey(key, locale string) bool {
+	if strings.ContainsAny(key, "\r\n=") || strings.ContainsAny(locale, "\r\n=") {
+		return false
+	}
+	return key != "" && key[0] != '[' && key[0] != '#' && strings.TrimSpace(key) == key
 }
 
 // Bytes returns the file's text.

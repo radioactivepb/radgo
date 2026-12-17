@@ -2,6 +2,7 @@ package lzma
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"math/rand"
 	"os"
@@ -189,7 +190,8 @@ func TestCorruptNoPanic(t *testing.T) {
 	}
 }
 
-// A header claiming a 4 GiB dictionary must not allocate it.
+// A header claiming a 4 GiB dictionary must not allocate it. Since #432
+// such a stream needs ReaderOptions.MaxDictSize unless it states a size.
 func TestHugeDictHeader(t *testing.T) {
 	var buf bytes.Buffer
 	w, _ := NewWriter(&buf, &WriterOptions{Level: 1})
@@ -197,7 +199,10 @@ func TestHugeDictHeader(t *testing.T) {
 	w.Close()
 	b := buf.Bytes()
 	b[1], b[2], b[3], b[4] = 0xff, 0xff, 0xff, 0xff
-	r, err := NewReader(bytes.NewReader(b))
+	if _, err := NewReader(bytes.NewReader(b)); !errors.Is(err, ErrDictTooLarge) {
+		t.Fatalf("default limit: %v", err)
+	}
+	r, err := NewReaderOptions(bytes.NewReader(b), &ReaderOptions{MaxDictSize: -1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,12 +15,15 @@ import (
 // paragraphs in a Quote style, code blocks for paragraphs whose runs are
 // all monospaced, and footnotes. Images are written with imageURL's
 // result as their address; when imageURL is nil they become data: URIs.
+// Short table rows are padded to the widest row with at most 65,536
+// empty cells in all; past that they are written as they are.
 func (d *Document) Markdown(imageURL func(*Image) string) string {
-	m := &mdWriter{doc: d, imageURL: imageURL}
+	pad := maxPaddedCells
+	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad}
 	m.blocks(d.Blocks, "")
 	for i := 0; i < len(m.notes.order); i++ {
 		var nb strings.Builder
-		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes}
+		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad}
 		sub.blocks(d.note(m.notes.order[i]), "")
 		m.notes = sub.notes
 		body := strings.TrimSpace(sub.b.String())
@@ -40,7 +43,15 @@ type mdWriter struct {
 	counters map[int]map[int]int // list ID → level → last number
 	lastList *List
 	inCode   bool
+	pad      *int // empty cells left for padding short table rows (#392)
 }
+
+// maxPaddedCells bounds the empty cells Markdown adds to pad short table
+// rows to the widest row, for the whole document, as doc/markdown's
+// DefaultMaxPaddedCells does for Parse. Without it one wide row and many
+// short ones give rows x columns of output from a small file (#392). Past
+// the bound short rows are written unpadded, which GFM readers pad.
+const maxPaddedCells = 1 << 16
 
 // sep starts a new block: a blank line unless at the start.
 func (m *mdWriter) sep() {
@@ -248,10 +259,18 @@ func styled(r Run) string {
 		lead := t[:len(t)-len(strings.TrimLeft(t, " \t"))]
 		trail := t[len(strings.TrimRight(t, " \t")):]
 		core := strings.TrimSpace(t)
-		fence := "`"
-		for strings.Contains(core, fence) {
-			fence += "`"
+		// One backtick more than the longest run in core, found in one
+		// pass (growing the fence and searching again is quadratic, #399).
+		run, longest := 0, 0
+		for i := 0; i < len(core); i++ {
+			if core[i] == '`' {
+				run++
+				longest = max(longest, run)
+			} else {
+				run = 0
+			}
 		}
+		fence := strings.Repeat("`", longest+1)
 		pad := ""
 		if strings.HasPrefix(core, "`") || strings.HasSuffix(core, "`") {
 			pad = " "
@@ -295,9 +314,10 @@ func (m *mdWriter) table(t *Table, prefix string) {
 	}
 	m.sep()
 	for i, r := range t.Rows {
-		var cells []string
+		m.b.WriteString(prefix + "|")
+		n := 0
 		for _, c := range r.Cells {
-			sub := &mdWriter{doc: m.doc, imageURL: m.imageURL, notes: m.notes}
+			sub := &mdWriter{doc: m.doc, imageURL: m.imageURL, notes: m.notes, pad: m.pad}
 			for _, bl := range c.Blocks {
 				if p, ok := bl.(*Paragraph); ok {
 					if sub.b.Len() > 0 {
@@ -311,15 +331,25 @@ func (m *mdWriter) table(t *Table, prefix string) {
 				}
 			}
 			m.notes = sub.notes
-			cells = append(cells, strings.ReplaceAll(sub.b.String(), "\n", " "))
+			m.b.WriteString(" " + strings.ReplaceAll(sub.b.String(), "\n", " ") + " |")
 			for k := 1; k < c.Span; k++ {
-				cells = append(cells, "")
+				m.b.WriteString("  |")
 			}
+			n += max(c.Span, 1)
 		}
-		for len(cells) < cols {
-			cells = append(cells, "")
+		// The header row is always padded: it sets the column count. A
+		// row with no cells gets one even past the bound, so it stays a row.
+		if short := cols - n; short > 0 {
+			switch {
+			case i == 0:
+			case short <= *m.pad:
+				*m.pad -= short
+			default:
+				short = max(1-n, 0)
+			}
+			m.b.WriteString(strings.Repeat("  |", short))
 		}
-		m.b.WriteString(prefix + "| " + strings.Join(cells, " | ") + " |\n")
+		m.b.WriteString("\n")
 		if i == 0 {
 			m.b.WriteString(prefix + "|" + strings.Repeat(" --- |", cols) + "\n")
 		}

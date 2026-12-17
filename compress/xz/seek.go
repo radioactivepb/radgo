@@ -76,11 +76,26 @@ const DefaultMaxBlocks = 1 << 20
 // ReaderOptions.MaxBlocks).
 var ErrTooLarge = errors.New("xz: index too large")
 
-// ReaderOptions holds limits for reading xz files. Today only
-// NewSeekableReaderOptions takes it; the name matches zstd.ReaderOptions
-// so that later reader limits can join it. The zero value gives the
-// defaults.
+// ReaderOptions holds limits for reading xz files, for NewReaderOptions
+// and NewSeekableReaderOptions; the name matches zstd.ReaderOptions. The
+// zero value gives the defaults.
 type ReaderOptions struct {
+	// MaxDictSize is the largest LZMA2 dictionary, in bytes, a block may
+	// need. The limit is inclusive. The reader keeps its output in a
+	// buffer that grows to the dictionary size as a block is decoded,
+	// however fast the caller reads, so without a limit a file of a few
+	// hundred kilobytes that declares a 4 GiB dictionary makes the
+	// reader hold 2 GiB. A block that needs more makes Read (ReadAt for a
+	// seekable reader) fail with an error wrapping ErrDictTooLarge
+	// before any of the block is decoded. What a block needs is the
+	// dictionary size its header declares, or the uncompressed size the
+	// header states if that is smaller.
+	//
+	// Zero means DefaultMaxDictSize (128 MiB); a negative value means no
+	// limit other than the format's (4 GiB; the reader holds at most
+	// 2 GiB). The limit bounds the reader's memory, not the size of the
+	// output.
+	MaxDictSize int64
 	// MaxBlocks is the most blocks, counted over every stream of the
 	// file, that NewSeekableReaderOptions accepts. Their indexes are
 	// read into memory whole; a larger count fails with an error wrapping ErrTooLarge
@@ -100,9 +115,21 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 	return NewSeekableReaderOptions(ra, size, nil)
 }
 
+// maxDict returns the resolved MaxDictSize.
+func (o *ReaderOptions) maxDict() int64 {
+	switch {
+	case o == nil || o.MaxDictSize == 0:
+		return DefaultMaxDictSize
+	case o.MaxDictSize < 0:
+		return math.MaxInt64
+	}
+	return o.MaxDictSize
+}
+
 // NewSeekableReaderOptions is NewSeekableReader with the limits in opt; a
 // nil opt is the zero ReaderOptions.
 func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error) {
+	maxDict := opt.maxDict()
 	maxBlocks := int64(DefaultMaxBlocks)
 	if opt != nil && opt.MaxBlocks != 0 {
 		maxBlocks = int64(opt.MaxBlocks)
@@ -208,7 +235,7 @@ func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*
 	}
 	r, err := seekable.New(segs, func(i int) (io.Reader, error) {
 		l := locs[i]
-		z := &Reader{cr: &countReader{r: io.NewSectionReader(ra, l.off, l.size)}, chk: l.check, oneBlock: true}
+		z := &Reader{cr: &countReader{r: io.NewSectionReader(ra, l.off, l.size)}, chk: l.check, oneBlock: true, maxDict: maxDict}
 		z.br = bufio.NewReaderSize(z.cr, 64<<10)
 		return z, nil
 	})

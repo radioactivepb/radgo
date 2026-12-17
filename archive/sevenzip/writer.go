@@ -815,12 +815,14 @@ func (z *Writer) putFilesInfo(b []byte) []byte {
 }
 
 // Close finishes the archive: it writes the header and fills in the start
-// header. It does not close the underlying writer.
+// header. It does not close the underlying writer. Calling Close again
+// returns the first call's result.
 func (z *Writer) Close() error {
 	if z.done {
-		return nil
+		return z.err // the first Close's error, or nil (#453)
 	}
 	if err := z.finishFile(); err != nil {
+		z.done, z.err = true, err
 		return err
 	}
 	z.done = true

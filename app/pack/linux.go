@@ -12,8 +12,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
@@ -267,22 +269,33 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 		return "", err
 	}
 	name := filepath.Base(exe)
-	if err := os.Symlink("usr/bin/"+name, filepath.Join(root, "AppRun")); err != nil {
+	if err := appDirSymlink("usr/bin/"+name, filepath.Join(root, "AppRun")); err != nil {
 		return "", err
 	}
-	if err := os.Symlink("usr/share/applications/"+a.ID+".desktop", filepath.Join(root, a.ID+".desktop")); err != nil {
+	if err := appDirSymlink("usr/share/applications/"+a.ID+".desktop", filepath.Join(root, a.ID+".desktop")); err != nil {
 		return "", err
 	}
 	if icon != "" {
 		rel, _ := filepath.Rel(root, icon)
-		if err := os.Symlink(rel, filepath.Join(root, a.ID+".png")); err != nil {
+		if err := appDirSymlink(rel, filepath.Join(root, a.ID+".png")); err != nil {
 			return "", err
 		}
-		if err := os.Symlink(a.ID+".png", filepath.Join(root, ".DirIcon")); err != nil {
+		if err := appDirSymlink(a.ID+".png", filepath.Join(root, ".DirIcon")); err != nil {
 			return "", err
 		}
 	}
 	return root, os.Chmod(root, 0o755)
+}
+
+// appDirSymlink is os.Symlink with a clearer error on Windows, where a
+// normal user may not create symbolic links unless Developer Mode is on
+// (ERROR_PRIVILEGE_NOT_HELD).
+func appDirSymlink(target, link string) error {
+	err := os.Symlink(target, link)
+	if err != nil && runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(1314)) {
+		return fmt.Errorf("pack: an AppDir needs symbolic links, which Windows lets a user create only with Developer Mode on or as administrator: %w", err)
+	}
+	return err
 }
 
 // AppImageOptions configure App.AppImage.

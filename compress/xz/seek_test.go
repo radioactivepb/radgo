@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"strconv"
 	"testing"
 )
 
@@ -70,18 +71,27 @@ func TestSeekableWriter(t *testing.T) {
 }
 
 func TestSeekableXZTool(t *testing.T) {
-	if _, err := exec.LookPath("xz"); err != nil {
-		t.Skip("xz not installed")
-	}
+	findXZ()
 	want := seekInput()
-	for _, args := range [][]string{{"--block-size=65536"}, {"-T2", "--block-size=200000", "--check=crc32"}, {}} {
-		cmd := exec.Command("xz", append([]string{"-c", "-1"}, args...)...)
-		cmd.Stdin = bytes.NewReader(want)
-		comp, err := cmd.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkSeekable(t, "xz "+string(rune('0'+len(args))), comp, want)
+	for i, args := range [][]string{{"--block-size=65536"}, {"-T2", "--block-size=200000", "--check=crc32"}, {}} {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			xz := needXZ(t, 0, 0)
+			if len(args) > 0 {
+				xz = needXZ(t, 5, 2) // --block-size
+			}
+			cmd := exec.Command(xz, append([]string{"-c", "-1"}, args...)...)
+			cmd.Stdin = bytes.NewReader(want)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			comp, err := cmd.Output()
+			if err != nil && xzTooOld(stderr.Bytes()) {
+				t.Skipf("the installed xz does not know %q: %s", args, bytes.TrimSpace(stderr.Bytes()))
+			}
+			if err != nil {
+				t.Fatalf("xz %q: %v %s", args, err, stderr.Bytes())
+			}
+			checkSeekable(t, "xz "+string(rune('0'+len(args))), comp, want)
+		})
 	}
 }
 

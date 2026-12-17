@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -350,6 +351,15 @@ func TestMoveReplaceLinkDotDotThroughLinkedFolder(t *testing.T) {
 				target = filepath.Join(d, "data/q") + string(filepath.Separator) + filepath.Join("..", "m")
 			}
 			symlinkOrSkip(t, filepath.FromSlash(target), filepath.Join(d, tc.src))
+			if got, err := os.Readlink(filepath.Join(d, tc.src)); err != nil {
+				t.Fatal(err)
+			} else if !slices.Contains(strings.Split(got, string(filepath.Separator)), "..") {
+				// Windows (CreateSymbolicLinkW) cleans an absolute
+				// target lexically when the link is made, so the link
+				// really names <d>\data\m (absent), the ".." case cannot
+				// be built, and moving the link is an ordinary replace.
+				t.Skipf("the system cleaned the link's target to %q", got)
+			}
 			err := Move(bg, []string{filepath.Join(d, tc.src)}, filepath.Join(d, "data/b"), answer(Replace, false))
 			if !errors.Is(err, ErrLinkToReplaced) {
 				t.Fatalf("err=%v", err)

@@ -715,12 +715,21 @@ func (c *Conn) processRecord(h recordHeader, p []byte) error {
 	case typeApplicationData:
 		// Data that arrives before the handshake finishes is queued; Read
 		// returns it only once the peer's Finished has been verified.
+		// Until then the queue is bounded and further records are
+		// dropped, as DTLS allows (#365).
+		if !c.hsDone && len(c.appData) >= maxEarlyAppData {
+			return nil
+		}
 		c.appData = append(c.appData, append([]byte(nil), p...))
 	case typeHandshake:
 		return c.processHandshake(h, p)
 	}
 	return nil
 }
+
+// maxEarlyAppData is how many application data records are kept while
+// the handshake is unfinished (at most 512 KiB).
+const maxEarlyAppData = 32
 
 func (c *Conn) processHandshake(h recordHeader, p []byte) error {
 	for len(p) > 0 {

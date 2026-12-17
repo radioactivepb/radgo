@@ -24,22 +24,29 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 	d := xml.NewDecoder(r)
 	d.Strict = false
 	root := &elem{}
-	stack := []*elem{root}
+	// Each open element keeps its own text buffer, set as elem.text once
+	// at its end tag: text that resumes after a child element is appended,
+	// never copied again (issue #409), and text split into many tokens
+	// (comments, CDATA) stays linear.
+	type frame struct {
+		e    *elem
+		text []byte
+	}
+	stack := []frame{{e: root}}
 	nodes := 0
-	// Text accumulates in buf for cur, so character data split into many
-	// tokens (comments, CDATA) is linear, not quadratic.
-	var cur *elem
-	var buf []byte
-	flush := func() {
-		if cur != nil {
-			cur.text = string(buf)
-			cur, buf = nil, buf[:0]
+	pop := func() {
+		f := &stack[len(stack)-1]
+		if len(f.text) > 0 {
+			f.e.text = string(f.text)
 		}
+		stack = stack[:len(stack)-1]
 	}
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
-			flush()
+			for len(stack) > 1 {
+				pop()
+			}
 			break
 		}
 		if err != nil {
@@ -47,28 +54,22 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			flush()
 			nodes++
 			if len(stack) > 256 || nodes > maxNodes {
 				return nil, errTooComplex
 			}
 			e := &elem{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}
-			top := stack[len(stack)-1]
+			top := stack[len(stack)-1].e
 			top.kids = append(top.kids, e)
-			stack = append(stack, e)
+			stack = append(stack, frame{e: e})
 		case xml.EndElement:
-			flush()
 			if len(stack) > 1 {
-				stack = stack[:len(stack)-1]
+				pop()
 			}
 		case xml.CharData:
-			top := stack[len(stack)-1]
-			if top.name == "t" || top.name == "instrText" || top.name == "delText" || top.space == nsDC || top.space == nsDCTerms || top.space == nsCP {
-				if cur != top {
-					flush()
-					cur, buf = top, append(buf[:0], top.text...)
-				}
-				buf = append(buf, t...)
+			f := &stack[len(stack)-1]
+			if top := f.e; top.name == "t" || top.name == "instrText" || top.name == "delText" || top.space == nsDC || top.space == nsDCTerms || top.space == nsCP {
+				f.text = append(f.text, t...)
 			}
 		}
 	}

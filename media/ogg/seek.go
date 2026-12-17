@@ -150,6 +150,19 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	rd.pr.Reset(rd.rs, best)
 	rd.queue = rd.queue[:0]
 	rd.eof = false
+	// A stream is dropped from rd.st at its EOS page (so a chained file
+	// may reuse the serial): put back the sought stream's group, or the
+	// pages after best would be read as stray pages (#400).
+	clear(rd.st)
+	rd.sawData = false
+	for _, x := range rd.order {
+		if x.group == s.group {
+			rd.st[x.serial] = x
+			x.ended = false
+			x.replay = 0
+		}
+	}
+	rd.st[s.serial] = s
 	for _, x := range rd.order {
 		x.pending = x.pending[:0]
 		x.partial = nil

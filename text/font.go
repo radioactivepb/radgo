@@ -2,6 +2,7 @@ package text
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"sync"
 
@@ -32,6 +33,65 @@ type Font struct {
 
 	col     *fontcolor.Font // colour glyphs, nil for a font without any
 	bitmaps bitmapCache     // decoded bitmap colour glyphs
+
+	// Variable fonts: def is the default instance this Font is an
+	// Instance of (nil when it is the default itself), and the default's
+	// insts holds its Instances by normalized coordinates.
+	def    *Font
+	instMu sync.Mutex
+	insts  map[string]*Font
+}
+
+// maxInstances caps the Instances one variable font keeps, so that an
+// app stepping an axis through many values (an animation) cannot grow
+// it without bound. Past it, Instance still works but returns a new Font
+// for each call, with its own glyph cache entries.
+const maxInstances = 64
+
+// Instance returns f drawn at other variation axis values, keyed by axis
+// tag in the axis's design units, such as {"wght": 700} or {"wght": 300,
+// "wdth": 87.5}. As in sfnt.Font.Instance, values are clamped to their
+// axis's range, NaN values and tags the font has no axis for are
+// ignored, and axes not given take their defaults (not f's values, when
+// f is itself an instance). Sfnt().Axes lists the axes.
+//
+// Calls whose values give the same normalized coordinates return the
+// same *Font, so the Renderer, whose glyph cache is keyed by Font,
+// rasterizes each glyph once per instance. The default instance is the
+// Font the instances were made from, and a font that is not variable
+// returns f. Outlines (gvar, CFF2), advances (HVAR or gvar phantom
+// points), metrics (MVAR), shaping (GSUB and GPOS variations, through
+// radlib's font/shape) and colour glyphs (COLR, through font/color) vary
+// with the instance. Instance is safe for concurrent use.
+func (f *Font) Instance(axes map[string]float64) *Font {
+	d := f
+	if f.def != nil {
+		d = f.def
+	}
+	sf := d.sf.Instance(axes)
+	nc := sf.NormalizedCoords()
+	if nc == nil {
+		return d
+	}
+	key := make([]byte, 0, 2*len(nc))
+	for _, c := range nc {
+		v := uint16(int16(math.Round(c * 16384)))
+		key = append(key, byte(v>>8), byte(v))
+	}
+	d.instMu.Lock()
+	defer d.instMu.Unlock()
+	if g := d.insts[string(key)]; g != nil {
+		return g
+	}
+	g := newFont(sf)
+	g.def = d
+	if len(d.insts) < maxInstances {
+		if d.insts == nil {
+			d.insts = map[string]*Font{}
+		}
+		d.insts[string(key)] = g
+	}
+	return g
 }
 
 // shapeFont returns the font's shaper.

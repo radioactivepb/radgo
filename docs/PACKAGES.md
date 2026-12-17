@@ -147,7 +147,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/portal`](../sys/portal) | is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. |
 | [`sys/power`](../sys/power) | reports the battery and power state, keeps the system awake while it matters, and tells a program when the system sleeps and wakes. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
-| [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS). |
+| [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
 | [`text/atom`](../text/atom) | interns strings as small integers. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |

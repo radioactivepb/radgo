@@ -7,7 +7,10 @@ import (
 	"errors"
 	"image"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
@@ -256,4 +259,61 @@ func CreateIcon(img image.Image, size int) (win32.HICON, error) {
 	}
 	defer win32.DeleteObject(win32.HGDIOBJ(mask))
 	return win32.CreateIconIndirect(&win32.IconInfo{Icon: 1, Mask: mask, Color: color})
+}
+
+// ResourceIcon loads an icon of size×size pixels from the program's
+// resources: name is a resource name, or "#123" for a numeric ID. An
+// empty or unknown name gives the program's main icon (ID 1 or the name
+// APP, which resource tools usually give it), else the system's
+// application icon, which is shared: when shared is true the icon must
+// not be destroyed.
+func ResourceIcon(name string, size int) (h win32.HICON, shared bool) {
+	inst := win32.GetModuleHandle()
+	load := func(id uint16, name string) win32.HICON {
+		res, p := win32.MakeIntResource(id), (*uint16)(nil)
+		if name != "" {
+			p = win32.UTF16Ptr(name)
+			res = uintptr(unsafe.Pointer(p))
+		}
+		h, err := win32.LoadImage(inst, res, win32.IMAGE_ICON, int32(size), int32(size), 0)
+		runtime.KeepAlive(p)
+		if err != nil {
+			return 0
+		}
+		return win32.HICON(h)
+	}
+	if n, ok := strings.CutPrefix(name, "#"); ok {
+		if id, err := strconv.ParseUint(n, 10, 16); err == nil && id > 0 {
+			if h := load(uint16(id), ""); h != 0 {
+				return h, false
+			}
+		}
+	} else if name != "" && !strings.ContainsRune(name, 0) {
+		if h := load(0, name); h != 0 {
+			return h, false
+		}
+	}
+	if h := load(1, ""); h != 0 {
+		return h, false
+	}
+	if h := load(0, "APP"); h != 0 {
+		return h, false
+	}
+	h, err := win32.LoadIcon(0, win32.MakeIntResource(win32.IDI_APPLICATION))
+	if err != nil {
+		return 0, false
+	}
+	return h, true
+}
+
+// FileIcon loads an .ico file at size×size pixels. Free it with
+// win32.DestroyIcon.
+func FileIcon(path string, size int) (win32.HICON, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := win32.LoadImage(0, uintptr(unsafe.Pointer(p)), win32.IMAGE_ICON, int32(size), int32(size), win32.LR_LOADFROMFILE)
+	runtime.KeepAlive(p)
+	return win32.HICON(h), err
 }

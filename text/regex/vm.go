@@ -831,8 +831,21 @@ func (m *vm) run(start int) bool {
 			pc++
 		case opWordB:
 			cx := &p.ctxs[ins.arg]
-			a := pos > 0 && cx.isWordChar(rune(in[pos-1]))
-			b := pos < len(in) && cx.isWordChar(rune(in[pos]))
+			var a, b bool
+			if cx.onig {
+				// \w is Unicode here, so the character on each side is a
+				// whole code point: one code unit made a supplementary
+				// word character (a surrogate pair) a non-word one (#438).
+				if c, _, ok := readDir(in, pos, true, uni); ok {
+					a = cx.isWordChar(c)
+				}
+				if c, _, ok := readDir(in, pos, false, uni); ok {
+					b = cx.isWordChar(c)
+				}
+			} else {
+				a = pos > 0 && cx.isWordChar(rune(in[pos-1]))
+				b = pos < len(in) && cx.isWordChar(rune(in[pos]))
+			}
 			if cx.onig {
 				// Oniguruma's \w outside ASCII is a table lookup
 				// (onigWordTest), charged as a test.

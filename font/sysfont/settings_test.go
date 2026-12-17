@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/v2/font/fontconfig"
 	"git.radon.win/radon/radlib-go/v2/internal/testutil"
@@ -191,5 +193,31 @@ func TestSystemSettings(t *testing.T) {
 		if !strings.EqualFold(f.Family, string(out)) {
 			t.Errorf("%s: Match(Preferred) = %q, fc-match = %q", g, f.Family, out)
 		}
+	}
+}
+
+// A configuration naming 1024 long families that differ only at the end
+// made the case-insensitive dedupe in preferred quadratic (2.1 review 2).
+func TestPreferredManyLongFamilies(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<fontconfig><match><edit name="family" mode="append_last">`)
+	for i := range 1024 {
+		fmt.Fprintf(&b, "<string>%s%04d</string>", strings.Repeat("a", 1000), i)
+	}
+	b.WriteString(`</edit></match></fontconfig>`)
+	c, err := fontconfig.Parse("/etc/fonts/fonts.conf", []byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	useSettings(t, c, &fontconfig.Desktop{UI: fontconfig.DesktopFont{Family: "Inter"}}, "en")
+	start := time.Now()
+	got := preferred("linux", "system-ui", "")
+	d := time.Since(start)
+	t.Logf("preferred: %v", d)
+	if d > testutil.Scale(200*time.Millisecond) {
+		t.Errorf("preferred took %v", d)
+	}
+	if len(got) < 1024 {
+		t.Errorf("%d families", len(got))
 	}
 }

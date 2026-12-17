@@ -64,6 +64,7 @@ func TestParseAndFeed(t *testing.T) {
 }
 
 func TestIncludeAndOverride(t *testing.T) {
+	unixPaths(t)
 	dir := t.TempDir()
 	base := filepath.Join(dir, "base")
 	os.WriteFile(base, []byte(`<Multi_key> <a> <e> : "æ"`+"\n"+`<Multi_key> <o> <c> : "©"`+"\n"), 0o644)

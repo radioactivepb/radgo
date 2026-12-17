@@ -242,7 +242,7 @@ func (r *Root) paintPopup(l *Layer, c gfx.Canvas) {
 	s := l.win.Scale()
 	pw, ph := l.win.Size()
 	view := gfx.Rect{X: l.origin.X, Y: l.origin.Y, W: float64(pw), H: float64(ph)}
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: s, shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: s, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Identity)

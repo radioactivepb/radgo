@@ -42,6 +42,24 @@
 // very large and complex real one can be) is not painted:
 // DrawColorGlyph reports it and the Renderer fills its outline.
 //
+// # Text rendering
+//
+// The Renderer draws text in one colour with gamma-correct coverage: each
+// glyph mask is adjusted for the text colour's luminance (gamma 1.8,
+// contrast 0.5, the background taken to be the opposite extreme), so that
+// light text on a dark background has the same stem weight as dark text
+// on a light one, where plain blending in sRGB values makes it look thin.
+// Below 18 device pixels per em it also darkens stems, emboldening each
+// glyph by FreeType's default stem darkening curve (up to 0.4 px for
+// stems of half a pixel, nothing for stems of 2.333 px or more), as
+// native text on Linux and Windows does; macOS text needs none, so it is
+// off there. Renderer.NoGamma and NoStemDarkening (widget.Theme's
+// NoTextGamma and NoStemDarkening) switch them off. Text in a gradient or
+// pattern, rotated or skewed text and text over 1024 device pixels is
+// drawn without either. Both depend only on the glyph and colour, never
+// on where the glyph lands, so a partial repaint still matches a full one
+// pixel for pixel.
+//
 // # Units and concurrency
 //
 // Face sizes and every measurement (advances, metrics, layout positions)

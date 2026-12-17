@@ -256,6 +256,7 @@ func TestMaskMatchesFill(t *testing.T) {
 	run := NewFace(60, dv).Shape("Rg&@", false)
 	a, b := gfx.NewSurface(300, 100), gfx.NewSurface(300, 100)
 	r := NewRenderer()
+	r.NoGamma = true // the fill has no coverage adjustment (60 px: no darkening)
 	// Integer pen positions and a >48px size: no subpixel quantization.
 	for i := range run.Glyphs {
 		run.Glyphs[i].X = math.Round(run.Glyphs[i].X)

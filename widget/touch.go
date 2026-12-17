@@ -1,0 +1,460 @@
+package widget
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Touch input (#188). The window reports the first finger as the
+// pointer too (window.TouchEvent), so a tap is a click everywhere. On
+// top of that the Root:
+//
+//   - pans: a finger that moves more than touchSlop scrolls what is
+//     under it, as precise scroll events (so every scrolling widget
+//     follows the finger), and keeps gliding after it is lifted. The
+//     press the finger started is cancelled (PointerCancel), and the
+//     window's emulated pointer events for that finger are dropped.
+//     When nothing under the finger scrolls that way, the finger stays
+//     a pointer drag (a slider, a text selection).
+//   - pinches: two fingers send GestureEvents to the widget under
+//     them, as a touchpad pinch does.
+//   - long-presses: a finger held still for touchHold is a right click
+//     (a context menu).
+
+const (
+	touchSlop     = 10                     // logical pixels a finger moves before it pans
+	touchHold     = 500 * time.Millisecond // a still finger this long is a right click
+	touchFriction = 3.0                    // glide decay, per second
+	touchMinGlide = 30.0                   // logical pixels per second below which a glide stops
+)
+
+// GestureEvent is a pinch over a widget: from a touchpad
+// (window.GestureEvent) or two fingers on a touchscreen. The
+// GesturePinchBegin goes to the widget under the pinch's centre and its
+// ancestors until one handles it; that widget then gets the rest of the
+// pinch, ending with GesturePinchEnd. A pinch no widget takes reaches
+// Root.OnEvent as the window's event (only touchpad pinches; a
+// two-finger touch pinch no widget takes pans instead).
+type GestureEvent struct {
+	// Kind is GesturePinchBegin, GesturePinchUpdate or GesturePinchEnd.
+	Kind window.GestureKind
+	// Pos is the pinch's centre in the receiving widget's coordinates.
+	Pos gfx.Point
+	// Scale is the size relative to the start (2: fingers twice as far
+	// apart), Rotation the turn since the start in degrees clockwise,
+	// and Delta how far the centre moved since the previous event.
+	Scale    float64
+	Rotation float64
+	Delta    gfx.Point
+	Mods     window.Mods
+	// Cancelled is set on a GesturePinchEnd the system cancelled.
+	Cancelled bool
+}
+
+func (*GestureEvent) isEvent() {}
+
+// rootTouch is the Root's touch state.
+type rootTouch struct {
+	pts     []touchPt // fingers down, in the order they went down
+	primary int       // the finger the window reports as the pointer
+	emu     bool      // primary is set
+	claimed bool      // primary pans or pinches: its pointer events are dropped
+	panning bool
+	target  Widget // what the touch went down on
+	panner  Widget // the widget that scrolls
+	vel     gfx.Point
+	lastAt  time.Time
+	glide   func() // stops the glide
+	hold    func() // cancels the long-press timer
+	held    bool   // the long press fired
+	afterUp int    // emulated events still to drop after the primary's release
+	upPos   gfx.Point
+	pinchW  Widget // the widget taking the pinch (touch or touchpad)
+	pinchTP bool   // the pinch is the touchpad's
+	pinch0  float64
+	angle0  float64
+	centre  gfx.Point
+}
+
+type touchPt struct {
+	id    int
+	pos   gfx.Point // window coordinates
+	start gfx.Point
+}
+
+func (t *rootTouch) find(id int) int {
+	for i, p := range t.pts {
+		if p.id == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// touchFilter handles TouchEvents and GestureEvents, and drops the
+// window's emulated pointer events for a finger that pans or pinches.
+// off moves popup coordinates into the window's. It reports whether
+// Handle is done with ev.
+func (r *Root) touchFilter(ev window.Event, off gfx.Point) bool {
+	t := &r.touch
+	switch e := ev.(type) {
+	case window.TouchEvent:
+		r.touchEvent(e, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y})
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+		return true
+	case window.GestureEvent:
+		used := r.touchpadGesture(e, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y})
+		if !used && r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+		return true
+	case window.PointerEvent:
+		if t.afterUp > 0 && e.Kind == window.PointerLeave && t.upPos == (gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}) {
+			t.afterUp = 0
+			return true
+		}
+		t.afterUp = 0
+		return t.claimed && t.emu && e.Kind == window.PointerMove
+	case window.ButtonEvent:
+		if t.afterUp == 2 && !e.Pressed && e.Button == window.ButtonLeft && t.upPos == (gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}) {
+			t.afterUp = 1
+			return true
+		}
+		t.afterUp = 0
+		return t.claimed && t.emu && e.Button == window.ButtonLeft
+	}
+	return false
+}
+
+func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
+	t := &r.touch
+	i := t.find(e.ID)
+	switch e.Kind {
+	case window.TouchDown:
+		if i >= 0 {
+			return
+		}
+		r.stopGlide()
+		t.pts = append(t.pts, touchPt{id: e.ID, pos: p, start: p})
+		switch len(t.pts) {
+		case 1:
+			t.primary, t.emu, t.claimed, t.panning, t.held = e.ID, true, false, false, false
+			t.target, t.panner, t.vel, t.lastAt = r.hitTest(p), nil, gfx.Point{}, r.now()
+			t.afterUp = 0
+			id := e.ID
+			t.hold = r.After(touchHold, func() { r.longPress(id) })
+		case 2:
+			r.cancelHold()
+			r.claimTouch()
+			r.touchPinchBegin()
+		}
+	case window.TouchMove:
+		if i < 0 {
+			return
+		}
+		prev := t.pts[i].pos
+		t.pts[i].pos = p
+		if len(t.pts) >= 2 {
+			r.touchPinchUpdate()
+			return
+		}
+		if e.ID != t.primary || t.held {
+			return
+		}
+		if !t.panning {
+			d := gfx.Point{X: p.X - t.pts[i].start.X, Y: p.Y - t.pts[i].start.Y}
+			if math.Hypot(d.X, d.Y) < touchSlop {
+				return
+			}
+			r.cancelHold()
+			if t.claimed { // a pinch's finger left behind: no pan
+				return
+			}
+			// Scroll the whole way from where the finger went down, so
+			// the content point under it stays under it.
+			if w := r.panStart(t.target, p, d); w != nil {
+				t.panning, t.panner = true, w
+				r.claimTouch()
+			} else {
+				t.held = true // nothing scrolls: the finger stays a pointer drag
+			}
+			t.lastAt = r.now()
+			return
+		}
+		d := gfx.Point{X: p.X - prev.X, Y: p.Y - prev.Y}
+		r.panBy(d)
+		now := r.now()
+		if dt := now.Sub(t.lastAt).Seconds(); dt > 0 {
+			k := math.Min(1, dt/0.05) // follow the last ~50 ms
+			t.vel = gfx.Point{X: t.vel.X + (d.X/dt-t.vel.X)*k, Y: t.vel.Y + (d.Y/dt-t.vel.Y)*k}
+		}
+		t.lastAt = now
+	case window.TouchUp, window.TouchCancel:
+		if i < 0 {
+			return
+		}
+		wasPinch := len(t.pts) >= 2
+		t.pts = append(t.pts[:i], t.pts[i+1:]...)
+		if wasPinch && len(t.pts) == 1 {
+			r.touchPinchEnd(e.Kind == window.TouchCancel)
+		}
+		if e.ID == t.primary && t.emu {
+			r.cancelHold()
+			if t.claimed {
+				t.afterUp, t.upPos = 2, p // drop the window's release and leave
+			}
+			if t.panning && e.Kind == window.TouchUp && r.now().Sub(t.lastAt) < 100*time.Millisecond {
+				r.startGlide()
+			}
+			t.emu, t.panning = false, false
+		}
+		if len(t.pts) == 0 {
+			t.claimed, t.target = false, nil
+		}
+	}
+}
+
+// claimTouch takes the primary finger away from the pointer: the press
+// it started is cancelled, and its emulated pointer events are dropped
+// from now on.
+func (r *Root) claimTouch() {
+	t := &r.touch
+	if t.claimed {
+		return
+	}
+	t.claimed = true
+	if !t.emu {
+		return
+	}
+	r.buttons = 0
+	if c := r.capture; c != nil {
+		r.capture = nil
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+	}
+}
+
+// touchPanner is implemented by the widgets a finger pans: those that
+// scroll their content (not a slider or spin box, whose wheel input
+// changes a value).
+type touchPanner interface{ pansByTouch() }
+
+func (*ScrollView) pansByTouch() {}
+func (*List) pansByTouch()       {}
+func (*TextArea) pansByTouch()   {}
+func (*CodeEditor) pansByTouch() {}
+
+// panStart scrolls the innermost panning widget at or above w that can
+// scroll by a finger's motion d, and returns it, or nil.
+func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
+	e := PointerEvent{Kind: PointerScroll, Pos: p, Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true}
+	for ; w != nil; w = w.WidgetBase().parent {
+		if _, ok := w.(touchPanner); !ok || w.WidgetBase().Disabled() {
+			continue
+		}
+		if r.pointerEvent(w, e) {
+			return w
+		}
+	}
+	return nil
+}
+
+// panBy scrolls the panning widget with a finger that moved by d.
+func (r *Root) panBy(d gfx.Point) bool {
+	t := &r.touch
+	if t.panner == nil || (d.X == 0 && d.Y == 0) {
+		return false
+	}
+	return r.pointerEvent(t.panner, PointerEvent{Kind: PointerScroll, Pos: r.pointer,
+		Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true})
+}
+
+// startGlide keeps a lifted finger's pan going, slowing down.
+func (r *Root) startGlide() {
+	t := &r.touch
+	if math.Hypot(t.vel.X, t.vel.Y) < touchMinGlide*3 {
+		return
+	}
+	last := r.now()
+	t.glide = r.Animate(func(now time.Time) bool {
+		dt := now.Sub(last).Seconds()
+		last = now
+		if dt <= 0 {
+			return true
+		}
+		d := gfx.Point{X: t.vel.X * dt, Y: t.vel.Y * dt}
+		k := math.Exp(-touchFriction * dt)
+		t.vel = gfx.Point{X: t.vel.X * k, Y: t.vel.Y * k}
+		if !r.panBy(d) || math.Hypot(t.vel.X, t.vel.Y) < touchMinGlide {
+			t.glide, t.panner = nil, nil
+			return false
+		}
+		return true
+	})
+}
+
+func (r *Root) stopGlide() {
+	if t := &r.touch; t.glide != nil {
+		t.glide()
+		t.glide = nil
+	}
+}
+
+func (r *Root) cancelHold() {
+	if t := &r.touch; t.hold != nil {
+		t.hold()
+		t.hold = nil
+	}
+}
+
+// longPress is a finger held still: a right click where it is.
+func (r *Root) longPress(id int) {
+	t := &r.touch
+	t.hold = nil
+	i := t.find(id)
+	if i < 0 || len(t.pts) != 1 || t.panning || t.claimed || !t.emu || t.primary != id {
+		return
+	}
+	r.claimTouch()
+	t.held = true
+	p := t.pts[i].pos
+	r.button(p, window.ButtonRight, true)
+	r.button(p, window.ButtonRight, false)
+}
+
+// touchForget drops references to w, which is leaving the tree.
+func (r *Root) touchForget(w Widget) {
+	t := &r.touch
+	if t.target == w {
+		t.target = nil
+	}
+	if t.panner == w {
+		r.stopGlide()
+		t.panner = nil
+	}
+	if t.pinchW == w {
+		t.pinchW = nil
+	}
+}
+
+// --- pinches ---
+
+func (r *Root) twoFingers() (centre gfx.Point, dist, angle float64) {
+	a, b := r.touch.pts[0].pos, r.touch.pts[1].pos
+	centre = gfx.Point{X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2}
+	return centre, math.Hypot(b.X-a.X, b.Y-a.Y), math.Atan2(b.Y-a.Y, b.X-a.X) * 180 / math.Pi
+}
+
+func (r *Root) touchPinchBegin() {
+	t := &r.touch
+	if t.pinchW != nil && t.pinchTP {
+		return // a touchpad pinch is going on
+	}
+	t.panning = false
+	c, d, a := r.twoFingers()
+	t.pinch0, t.angle0, t.centre = max(d, 1), a, c
+	t.pinchW, t.pinchTP = r.gestureBubble(r.hitTest(c), GestureEvent{Kind: window.GesturePinchBegin, Pos: c, Scale: 1}), false
+	if t.pinchW == nil {
+		// Nothing zooms: the two fingers pan what is under them.
+		t.target, t.panner = r.hitTest(c), nil
+	}
+}
+
+func (r *Root) touchPinchUpdate() {
+	t := &r.touch
+	c, d, a := r.twoFingers()
+	delta := gfx.Point{X: c.X - t.centre.X, Y: c.Y - t.centre.Y}
+	t.centre = c
+	if t.pinchTP {
+		return
+	}
+	if t.pinchW == nil {
+		if t.panner == nil {
+			if w := r.panStart(t.target, c, delta); w != nil {
+				t.panner = w
+			}
+			return
+		}
+		r.panBy(delta)
+		return
+	}
+	rot := math.Remainder(a-t.angle0, 360)
+	r.gestureTo(t.pinchW, GestureEvent{Kind: window.GesturePinchUpdate, Pos: c, Scale: d / t.pinch0, Rotation: rot, Delta: delta})
+}
+
+func (r *Root) touchPinchEnd(cancelled bool) {
+	t := &r.touch
+	if t.pinchTP {
+		return
+	}
+	if w := t.pinchW; w != nil {
+		t.pinchW = nil
+		r.gestureTo(w, GestureEvent{Kind: window.GesturePinchEnd, Pos: t.centre, Scale: 1, Cancelled: cancelled})
+	}
+	t.panner = nil
+}
+
+// touchpadGesture handles a window.GestureEvent, and reports whether a
+// widget used it.
+func (r *Root) touchpadGesture(e window.GestureEvent, p gfx.Point) bool {
+	t := &r.touch
+	r.mods = e.Mods
+	ge := GestureEvent{Kind: e.Kind, Pos: p, Scale: e.Scale, Rotation: e.Rotation,
+		Delta: gfx.Point{X: e.DX, Y: e.DY}, Mods: e.Mods, Cancelled: e.Cancelled}
+	switch e.Kind {
+	case window.GesturePinchBegin:
+		r.stopGlide()
+		if t.pinchW != nil && !t.pinchTP {
+			return false // two fingers on the screen are pinching
+		}
+		t.pinchW = r.gestureBubble(r.hitTest(p), ge)
+		t.pinchTP = t.pinchW != nil
+		return t.pinchTP
+	case window.GesturePinchUpdate:
+		if t.pinchTP && t.pinchW != nil {
+			r.gestureTo(t.pinchW, ge)
+			return true
+		}
+	case window.GesturePinchEnd:
+		if t.pinchTP {
+			w := t.pinchW
+			t.pinchW, t.pinchTP = nil, false
+			if w != nil {
+				r.gestureTo(w, ge)
+			}
+			return true
+		}
+	case window.GestureHoldBegin:
+		r.stopGlide() // fingers resting on the touchpad stop a glide
+	}
+	return false
+}
+
+// gestureTo sends e (Pos in window coordinates) to w.
+func (r *Root) gestureTo(w Widget, e GestureEvent) bool {
+	e.Pos = w.WidgetBase().ToLocal(e.Pos)
+	if e.Mods == 0 {
+		e.Mods = r.mods
+	}
+	return w.Event(&e)
+}
+
+// gestureBubble sends e to w and its ancestors until one handles it, and
+// returns that widget.
+func (r *Root) gestureBubble(w Widget, e GestureEvent) Widget {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().Disabled() {
+			continue
+		}
+		if r.gestureTo(w, e) {
+			return w
+		}
+	}
+	return nil
+}

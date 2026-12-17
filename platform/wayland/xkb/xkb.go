@@ -186,7 +186,9 @@ func Parse(text string) (*Keymap, error) {
 		case "xkb_types":
 			p.skipUntil("{")
 			p.block(func() {
-				if strings.EqualFold(p.peek(), "type") {
+				// "type.field = value;" sets a default and is skipped
+				// like any other statement, as in compat (#212).
+				if strings.EqualFold(p.peek(), "type") && p.peekAt(1) != "." {
 					p.next()
 					name := unquote(p.next())
 					t := &keyType{levels: 1}
@@ -259,6 +261,13 @@ func Parse(text string) (*Keymap, error) {
 		case "xkb_symbols":
 			p.skipUntil("{")
 			p.block(func() {
+				// "key.field = value;" (and any other "name.field")
+				// sets a default: skip it, or "." is taken for a key
+				// name and the next key is lost (#212).
+				if p.peekAt(1) == "." {
+					p.skipStatement()
+					return
+				}
 				switch strings.ToLower(p.peek()) {
 				case "key":
 					p.next()

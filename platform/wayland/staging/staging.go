@@ -2,7 +2,28 @@
 
 package staging
 
-import "git.radon.win/radon/radui-go/v2/platform/wayland"
+import (
+	"errors"
+
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
+)
+
+// errTooLong reports a string argument too long for one request.
+var errTooLong = errors.New("staging: string too long for a Wayland request")
+
+// checkNewString refuses a string that would make a request of a header,
+// two uint/object/new_id words and the string itself longer than the
+// 4096 bytes wayland.Conn sends. It runs before NewChild: a request
+// refused after its new object was registered would leave that id
+// registered but never sent, and the compositor kills a client whose
+// next new id skips one (#211).
+func checkNewString(s string) error {
+	const maxRequest = 4096 // wayland's maxRequest (libwayland-server's buffer)
+	if 8+4+4+4+(len(s)+1+3)&^3 > maxRequest {
+		return errTooLong
+	}
+	return nil
+}
 
 // Activation is xdg_activation_v1. It passes focus between surfaces with
 // a token: an app asks for a token, hands it to the surface that should
@@ -294,8 +315,12 @@ func (m *SessionManager) Destroy() error { return m.SendDestructor(0, nil) }
 // GetSession opens the session named id, or a new one when id is "" (sent
 // as a null string). An unknown id also gives a new session. reason is a
 // SessionReason constant. The outcome arrives in Session.OnCreated or
-// Session.OnRestored.
+// Session.OnRestored. An id too long for one request gives an error and
+// a nil Session, and uses up no object id.
 func (m *SessionManager) GetSession(reason uint32, id string) (*Session, error) {
+	if err := checkNewString(id); err != nil {
+		return nil, err
+	}
 	o := &Session{SessionID: id}
 	m.NewChild(&o.Proxy, o)
 	return o, m.Send(1, func(e *wayland.Encoder) {
@@ -356,8 +381,12 @@ func (s *Session) Destroy() error { return s.SendDestructor(0, nil) }
 func (s *Session) Remove() error { return s.SendDestructor(1, nil) }
 
 // AddToplevel adds t to the session as name, starting from empty state.
-// name must be new in the session.
+// name must be new in the session. A name too long for one request gives
+// an error and a nil ToplevelSession, and uses up no object id.
 func (s *Session) AddToplevel(t *wayland.Toplevel, name string) (*ToplevelSession, error) {
+	if err := checkNewString(name); err != nil {
+		return nil, err
+	}
 	o := &ToplevelSession{}
 	s.NewChild(&o.Proxy, o)
 	return o, s.Send(2, func(e *wayland.Encoder) { e.Uint(o.ID()); e.Uint(t.ID()); e.String(name) })
@@ -366,7 +395,11 @@ func (s *Session) AddToplevel(t *wayland.Toplevel, name string) (*ToplevelSessio
 // RestoreToplevel adds t to the session as name and asks for its stored
 // state. It must come before the first commit of t's surface; when state
 // is restored, ToplevelSession.OnRestored runs before the first configure.
+// A name too long for one request fails as in AddToplevel.
 func (s *Session) RestoreToplevel(t *wayland.Toplevel, name string) (*ToplevelSession, error) {
+	if err := checkNewString(name); err != nil {
+		return nil, err
+	}
 	o := &ToplevelSession{}
 	s.NewChild(&o.Proxy, o)
 	return o, s.Send(3, func(e *wayland.Encoder) { e.Uint(o.ID()); e.Uint(t.ID()); e.String(name) })

@@ -48,3 +48,27 @@ func ExampleFont_DrawColorGlyph() {
 	fmt.Println(font.DrawColorGlyph(cell, id, size*k, x, y, gfx.RGB(220, 220, 220)))
 	// Output: true
 }
+
+// Draw a variable font at other axis values: a light condensed heading
+// and bold body text from one font file.
+func ExampleFont_Instance() {
+	font, err := text.Open("testdata/notosansmono-vf-subset.ttf", 0) // wght 100-900, wdth 62.5-100
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, a := range font.Sfnt().Axes() {
+		fmt.Printf("%s %v-%v\n", a.Tag, a.Min, a.Max)
+	}
+	narrow := font.Instance(map[string]float64{"wght": 300, "wdth": 75})
+	bold := font.Instance(map[string]float64{"wght": 700})
+	fmt.Println(bold == font.Instance(map[string]float64{"wght": 700})) // one Font per instance
+
+	s := gfx.NewSurface(200, 60)
+	r := text.NewRenderer()
+	r.DrawString(s, text.NewFace(20, narrow), "Wag", 4, 24, gfx.RGB(0, 0, 0))
+	r.DrawString(s, text.NewFace(14, bold), "Wag", 4, 50, gfx.RGB(0, 0, 0))
+	// Output:
+	// wght 100-900
+	// wdth 62.5-100
+	// true
+}

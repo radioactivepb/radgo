@@ -22,3 +22,12 @@ layout feature:
   scratch for tests, mapping A, B and U+65E5), renamed "Noto Sans CJK JP"
   and "Noto Sans CJK KR" to stand in for Fedora's `NotoSansCJK-VF.ttc`
   (issue #89). Made by `cjk-vf.py`.
+- `notosansmono-vf-subset.ttf` and `notosansmono-vf-w700-wd80.ttf`:
+  copied from radlib-go's `font/sfnt/testdata` (radlib-go e456347): Noto
+  Sans Mono variable (wght, wdth; glyf, gvar, avar, HVAR, MVAR) subset to
+  ` &.0AWaegilo`, and the static instance at wght 700, wdth 80 that
+  fontTools' instancer cuts from it. SIL Open Font License 1.1
+  ([LICENSE-notosansmono.txt](LICENSE-notosansmono.txt)). `variable/*.png`
+  are this package's own renderings at wght 300, 400 and 700
+  (`go test -run VariableWeightGolden -update`), kept as a regression
+  check after review by eye.

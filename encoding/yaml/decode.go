@@ -515,11 +515,16 @@ func (d *decoder) scalar(path []string, n *Node, rv reflect.Value) error {
 		switch x := v.(type) {
 		case int64:
 			f = float64(x)
-			if int64(f) != x {
+			// 2^63 is tested apart: converting it back to int64 is not
+			// defined. A float32 must hold the value too (#428).
+			if f == math.Exp2(63) || int64(f) != x || rv.Kind() == reflect.Float32 && float64(float32(f)) != f {
 				return d.errf(path, n, "%d is not exact in %s", x, t)
 			}
 		case uint64:
 			f = float64(x)
+			if f == math.Exp2(64) || uint64(f) != x || rv.Kind() == reflect.Float32 && float64(float32(f)) != f {
+				return d.errf(path, n, "%d is not exact in %s", x, t)
+			}
 		case float64:
 			f = x
 		default:

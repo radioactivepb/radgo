@@ -282,7 +282,11 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 			rv.SetUint(uint64(x))
 		case reflect.Float32, reflect.Float64:
 			f := float64(x)
-			if int64(f) != x || f == math.Exp2(63) || rv.OverflowFloat(f) {
+			exact := int64(f) == x && f != math.Exp2(63) && !rv.OverflowFloat(f)
+			if rv.Kind() == reflect.Float32 && float64(float32(f)) != f {
+				exact = false // float64 holds it, float32 rounds it (#428)
+			}
+			if !exact {
 				return decodeErr(path, fmt.Sprintf("%d is not exact in %s", x, t))
 			}
 			rv.SetFloat(f)

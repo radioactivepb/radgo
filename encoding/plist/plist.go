@@ -297,29 +297,77 @@ type field struct {
 	omitEmpty bool
 }
 
+// fieldsOf lists the fields of struct type t under their plist keys,
+// flattening embedded structs. Name conflicts are resolved like
+// encoding/json (#450): the shallowest field wins, then the only tagged one
+// among the shallowest; otherwise all fields of that name are dropped.
 func fieldsOf(t reflect.Type) []field {
-	var out []field
-	for i := 0; i < t.NumField(); i++ {
-		sf := t.Field(i)
-		if !sf.IsExported() {
-			continue
-		}
-		tag := sf.Tag.Get("plist")
-		if tag == "-" {
-			continue
-		}
-		name, opts, _ := strings.Cut(tag, ",")
-		if sf.Anonymous && name == "" && sf.Type.Kind() == reflect.Struct {
-			for _, f := range fieldsOf(sf.Type) {
-				f.index = append([]int{i}, f.index...)
-				out = append(out, f)
+	type cand struct {
+		f      field
+		depth  int
+		tagged bool
+	}
+	var cands []cand
+	var walk func(t reflect.Type, index []int, depth int)
+	walk = func(t reflect.Type, index []int, depth int) {
+		for i := 0; i < t.NumField(); i++ {
+			sf := t.Field(i)
+			if !sf.IsExported() {
+				continue
 			}
+			tag := sf.Tag.Get("plist")
+			if tag == "-" {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			idx := append(index[:len(index):len(index)], i)
+			if sf.Anonymous && name == "" && sf.Type.Kind() == reflect.Struct {
+				walk(sf.Type, idx, depth+1)
+				continue
+			}
+			tagged := name != ""
+			if name == "" {
+				name = sf.Name
+			}
+			cands = append(cands, cand{field{name: name, index: idx, omitEmpty: strings.Contains(","+opts+",", ",omitempty,")}, depth, tagged})
+		}
+	}
+	walk(t, nil, 0)
+	byName := map[string][]int{}
+	for i, c := range cands {
+		byName[c.f.name] = append(byName[c.f.name], i)
+	}
+	var out []field
+	for i, c := range cands {
+		g := byName[c.f.name]
+		if len(g) == 1 {
+			out = append(out, c.f)
 			continue
 		}
-		if name == "" {
-			name = sf.Name
+		if g[0] != i {
+			continue // the group is decided at its first field
 		}
-		out = append(out, field{name: name, index: []int{i}, omitEmpty: strings.Contains(","+opts+",", ",omitempty,")})
+		best, n := -1, 0
+		minDepth := cands[g[0]].depth
+		for _, j := range g {
+			minDepth = min(minDepth, cands[j].depth)
+		}
+		for _, j := range g {
+			if cands[j].depth == minDepth {
+				best, n = j, n+1
+			}
+		}
+		if n > 1 {
+			best, n = -1, 0
+			for _, j := range g {
+				if cands[j].depth == minDepth && cands[j].tagged {
+					best, n = j, n+1
+				}
+			}
+		}
+		if n == 1 {
+			out = append(out, cands[best].f)
+		}
 	}
 	return out
 }

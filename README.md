@@ -182,6 +182,9 @@ How the loop behaves:
 | `PointerEvent` | Motion, enter and leave, in logical units relative to the content area. |
 | `ButtonEvent` | A mouse button press or release with its position. |
 | `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input. |
+| `TouchEvent` | A finger on a touchscreen went down, moved, up or was cancelled, with its `ID`. The first finger is also reported as the pointer and left button unless `Options.NoTouchEmulation` is set. |
+| `PenEvent` | A pen came into range, moved, touched, lifted or left, with `Pressure`, `TiltX`, `TiltY`, `Eraser` and `BarrelButton`; also reported as the pointer unless `NoTouchEmulation`. |
+| `GestureEvent` | A touchpad pinch (`Scale`, `Rotation`), swipe or hold. Package widget turns two touchscreen fingers into pinches itself. |
 | `ResizeEvent` | New content size, in logical units and in device pixels. |
 | `ScaleEvent` | New HiDPI scale. It may be fractional, such as 1.5. |
 | `FocusEvent` | Keyboard focus gained or lost. |
@@ -778,7 +781,11 @@ useful under a headless compositor.
 - **Fonts.** No CFF2, and variable fonts render their default
   instance (COLR variations too). Colour glyphs ignore the text colour's
   alpha, as CSS does, except where they use the text colour.
-- **Window.** No touch or tablet input. Dialogs are drawn inside the
+- **Window.** Touch, pen and touchpad gesture input (`TouchEvent`,
+  `PenEvent`, `GestureEvent`) are not delivered on X11, where the X
+  server moves the mouse pointer for them instead (`App.TouchInput`
+  says so); package widget does not zoom `DocView` by pinch yet (only a
+  `Zoomable` `Image`). Dialogs are drawn inside the
   window rather than as separate windows. Popups on macOS are dismissed
   only when the app loses focus, not on a click in another of its
   windows.

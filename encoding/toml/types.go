@@ -66,21 +66,24 @@ func (dt LocalDateTime) In(loc *time.Location) time.Time {
 	return time.Date(dt.Year, dt.Month, dt.Day, dt.Hour, dt.Minute, dt.Second, dt.Nanosecond, loc)
 }
 
-// MarshalText implements encoding.TextMarshaler. A date that TOML cannot
-// write, such as month 13 or year 12345, is an error.
-func (d LocalDate) MarshalText() ([]byte, error) { return localText(d) }
+// MarshalText implements encoding.TextMarshaler. It returns the String
+// text, as encoding/json and other encoders expect, even for a date TOML
+// cannot hold, such as the zero LocalDate; Marshal refuses those (#449).
+func (d LocalDate) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
-// MarshalText implements encoding.TextMarshaler. A time that TOML cannot
-// write, such as hour 24, is an error.
-func (t LocalTime) MarshalText() ([]byte, error) { return localText(t) }
+// MarshalText implements encoding.TextMarshaler. It returns the String
+// text even for a time TOML cannot hold; Marshal refuses those (#449).
+func (t LocalTime) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
 
-// MarshalText implements encoding.TextMarshaler. A date-time that TOML
-// cannot write is an error.
-func (dt LocalDateTime) MarshalText() ([]byte, error) { return localText(dt) }
+// MarshalText implements encoding.TextMarshaler. It returns the String
+// text even for a date-time TOML cannot hold; Marshal refuses those
+// (#449).
+func (dt LocalDateTime) MarshalText() ([]byte, error) { return []byte(dt.String()), nil }
 
 // localText returns the text of a LocalDate, LocalTime or LocalDateTime,
 // or an error when that text would not read back as the same value (a
-// field out of range), so Marshal never writes invalid TOML (#449).
+// field out of range), so Marshal never writes invalid TOML (#449). Only
+// Marshal uses it: MarshalText and String never fail.
 func localText(v fmt.Stringer) ([]byte, error) {
 	s := v.String()
 	if back, err := parseDateTimeText([]byte(s)); err != nil || back != any(v) {

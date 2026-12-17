@@ -1,6 +1,8 @@
 package toml
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -8,7 +10,9 @@ import (
 
 // TestIssue449LocalRange checks that LocalTime.String does not panic for a
 // Nanosecond out of range, and that Marshal and MarshalText refuse local
-// dates and times TOML cannot hold instead of writing invalid TOML.
+// dates and times TOML cannot hold instead of writing invalid TOML, while
+// MarshalText keeps returning the String text (lead decision for #449), so
+// encoding/json of a struct with a zero LocalDate works as before.
 func TestIssue449LocalRange(t *testing.T) {
 	for _, ns := range []int{1e9, 2e9, -1e9, -1, math.MaxInt} {
 		_ = LocalTime{Nanosecond: ns}.String()
@@ -28,8 +32,9 @@ func TestIssue449LocalRange(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "out of range") {
 			t.Errorf("%d: Marshal(%#v) wrote %q, err %v", i, v, b, err)
 		}
-		if b, err := v.(interface{ MarshalText() ([]byte, error) }).MarshalText(); err == nil {
-			t.Errorf("%d: MarshalText wrote %q", i, b)
+		want := v.(fmt.Stringer).String()
+		if b, err := v.(interface{ MarshalText() ([]byte, error) }).MarshalText(); err != nil || string(b) != want {
+			t.Errorf("%d: MarshalText = %q, %v; want %q, nil", i, b, err, want)
 		}
 	}
 	type T struct {
@@ -48,5 +53,9 @@ func TestIssue449LocalRange(t *testing.T) {
 	var out T
 	if err := Unmarshal(b, &out); err != nil || out != in {
 		t.Errorf("read %+v, %v", out, err)
+	}
+	j, err := json.Marshal(T{})
+	if want := `{"D":"0000-00-00","T":"00:00:00","DT":"0000-00-00T00:00:00"}`; err != nil || string(j) != want {
+		t.Errorf("json.Marshal(T{}) = %s, %v; want %s", j, err, want)
 	}
 }

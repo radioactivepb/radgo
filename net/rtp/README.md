@@ -259,7 +259,7 @@ type H264Depacketizer struct {
 func (d *H264Depacketizer) Depacketize(p []byte) ([]byte, error)
 ```
 
-Depacketize returns Annex B data for the payload (nil while an FU\-A is incomplete).
+Depacketize returns Annex B data for the payload (nil while an FU\-A is incomplete). An FU\-A unit that grows past 8 MiB is dropped with ErrBadPayload; a STAP\-A or single NAL unit drops an unfinished one.
 
 <a name="H264Depacketizer.IsPartitionHead"></a>
 ### func (\*H264Depacketizer) IsPartitionHead

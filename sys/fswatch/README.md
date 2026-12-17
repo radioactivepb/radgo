@@ -269,7 +269,7 @@ Add watches a file or a directory (its entries, not its subdirectories). Two pat
 func (w *Watcher) AddRecursive(path string) error
 ```
 
-AddRecursive watches a directory and everything below it, including directories created later. Entries that already exist inside a directory created later are reported as Create events once it is being watched.
+AddRecursive watches a directory and everything below it, including directories created later. Entries that already exist inside a directory created later are reported as Create events once it is being watched. path may be a symbolic link to a directory: events are reported under the link's name. Symbolic links below path are not followed. A path that is not a directory is an error.
 
 <a name="Watcher.Close"></a>
 ### func (\*Watcher) Close

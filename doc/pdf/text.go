@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"strings"
 	"unicode/utf16"
 )
 
@@ -38,26 +39,25 @@ func TextString(o Object) string {
 // stripLangEscapes removes the U+001B language tags that may appear in
 // UTF-16 text strings.
 func stripLangEscapes(s string) string {
-	for {
-		i := -1
-		for k, r := range s {
-			if r == 0x1b {
-				i = k
-				break
-			}
-		}
-		if i < 0 {
-			return s
-		}
-		j := i + 1
-		for j < len(s) && s[j] != 0x1b {
-			j++
-		}
-		if j >= len(s) {
-			return s[:i]
-		}
-		s = s[:i] + s[j+1:]
+	i := strings.IndexByte(s, 0x1b)
+	if i < 0 {
+		return s
 	}
+	// One pass: copy the text between tags once (#407). U+001B is the
+	// byte 0x1b in UTF-8 and occurs in no other rune's encoding.
+	var b strings.Builder
+	b.Grow(len(s))
+	for i >= 0 {
+		b.WriteString(s[:i])
+		j := strings.IndexByte(s[i+1:], 0x1b)
+		if j < 0 {
+			return b.String() // an unterminated tag runs to the end
+		}
+		s = s[i+1+j+1:]
+		i = strings.IndexByte(s, 0x1b)
+	}
+	b.WriteString(s)
+	return b.String()
 }
 
 // pdfDocEncoding maps PDFDocEncoding bytes to Unicode (Annex D).

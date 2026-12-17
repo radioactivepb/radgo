@@ -1,10 +1,9 @@
 # text/semver design (API sketch, revision 2, 2026-12-09)
 
-Status: stage 1 sketch, revised after the independent review of 4ba7a9b
-and the documentation gate (section 12). The Go files hold the full
-documented API and the planned package doc (`doc.go`) in full; bodies
-that need real work panic with "unimplemented". Nothing is vendored yet;
-section 8 says what will be and under which licence.
+Status: implemented in `text/semver` (Experimental, radlib #343). This
+file is the design record (revision 2, after the review of 4ba7a9b);
+where the code and this file differ, the package doc (`doc.go`) and
+DECISIONS.md are right.
 
 ## 1. Purpose
 

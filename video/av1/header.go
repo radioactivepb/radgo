@@ -396,7 +396,7 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 	h := &d.fh
 	idLen := 0
 	if s.frameIDNumbersPresent {
-		idLen = s.additionalFrameIDLen + s.deltaFrameIDLen + 1
+		idLen = s.additionalFrameIDLen + s.deltaFrameIDLen // both already hold the full lengths (#355)
 	}
 	const allFrames = 1<<numRefFrames - 1
 	if s.ReducedStillPicture {

@@ -2,7 +2,7 @@
 // library's image/png, which only returns the default image.
 //
 // Each frame is rebuilt as a standalone PNG stream (the file's IHDR with
-// the frame's size, the shared ancillary chunks, and the frame's image
+// the frame's size, the shared PLTE and tRNS chunks, and the frame's image
 // data) and decoded by image/png, so pixel decoding is the standard
 // library's. Frames come back in the shared image/anim model; use
 // anim.Compositor to render them.
@@ -215,6 +215,13 @@ func parse(cs []chunk, info *Info) (shared []chunk, frames []frameSrc, ok bool) 
 	var cur *frameSrc
 	seq := uint32(0)
 	seenIDAT := false
+	seenICCP := false
+	// image/png reads only PLTE and tRNS of the ancillary chunks that come
+	// before IDAT, so only they are copied into each rebuilt frame. A
+	// second copy of either makes image/png refuse the stream; keep up to
+	// two so that still happens, but never more: every frame pays for
+	// what is shared (#410).
+	var nPLTE, ntRNS int
 	ok = true
 	for _, c := range cs[1:] {
 		switch c.typ {
@@ -249,20 +256,21 @@ func parse(cs []chunk, info *Info) (shared []chunk, frames []frameSrc, ok bool) 
 			seq++
 			cur.data = append(cur.data, c.data[4:])
 		case "iCCP":
-			if info.ICC == nil {
+			// PNG allows one iCCP chunk: read the first only, even when
+			// it does not decode, so a file of many large profiles is not
+			// inflated again and again (#414).
+			if !seenICCP {
+				seenICCP = true
 				info.ICC = iccp(c.data)
 			}
-			shared = append(shared, c)
 		case "sRGB":
 			if len(c.data) == 1 {
 				info.SRGB = int(c.data[0])
 			}
-			shared = append(shared, c)
 		case "gAMA":
 			if len(c.data) == 4 {
 				info.Gamma = binary.BigEndian.Uint32(c.data)
 			}
-			shared = append(shared, c)
 		case "cHRM":
 			if len(c.data) == 32 {
 				for i := range info.Chromaticities {
@@ -270,11 +278,18 @@ func parse(cs []chunk, info *Info) (shared []chunk, frames []frameSrc, ok bool) 
 				}
 				info.HasChromaticities = true
 			}
-			shared = append(shared, c)
 		case "eXIf":
 			info.EXIF = c.data
-		case "PLTE", "tRNS", "sBIT":
-			shared = append(shared, c)
+		case "PLTE":
+			if nPLTE < 2 {
+				nPLTE++
+				shared = append(shared, c)
+			}
+		case "tRNS":
+			if ntRNS < 2 {
+				ntRNS++
+				shared = append(shared, c)
+			}
 		}
 	}
 	if actl == nil {

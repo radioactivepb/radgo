@@ -86,7 +86,7 @@ Pages stay open until Close, so a table of contents or page\-count footers can b
 
 ### Hostile files
 
-Malformed input gives an error or a best\-effort result, never a panic. Nesting depth, operator counts, reference chains and form recursion are bounded, and so is decoding: each stream and each page's total by Options.MaxStreamSize, and what one pass over the whole document decodes by Options.MaxDecodeTotal (pages and streams read again are not charged again, so long\-lived Readers do not run out). Content left out for these limits or the operator and nesting caps, whether a page's content streams or the form XObjects and Type 3 glyph procedures it draws, is reported: Page.Contents, Chars and Text return what they read with an error wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it).
+Malformed input gives an error or a best\-effort result, never a panic. Nesting depth, operator counts, reference chains and form recursion are bounded, and so is decoding: each stream and each page's total by Options.MaxStreamSize, and what one pass over the whole document decodes by Options.MaxDecodeTotal (pages and streams read again are not charged again, so long\-lived Readers do not run out). Content left out for these limits or the operator and nesting caps, whether a page's content streams or the form XObjects and Type 3 glyph procedures it draws, is reported: Page.Contents, Chars and Text return what they read with an error wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it). The text of one character code is at most 32 characters (from a ToUnicode map or a glyph name), and an embedded CMap keeps at most 256 codespace ranges.
 
 ### Third\\\-party data
 

@@ -194,8 +194,13 @@ func newFormatter(tag string, o Options, icu bool) (*Formatter, error) {
 		for _, k := range []string{"Decimal", "Group"} {
 			if v, ok := numbersData.Get(f.loc, "sym."+f.nu+".currency"+k); ok {
 				f.sym[strings.ToLower(k)] = v
-			} else if v, ok := numbersData.Get(f.loc, "sym.latn.currency"+k); ok && f.nu == "latn" {
-				f.sym[strings.ToLower(k)] = v
+			} else if _, own := numbersData.Get(f.loc, "sym."+f.nu+"."+strings.ToLower(k)); !own {
+				// The numbering system took this symbol from the locale's
+				// latn set (nuGet), so its currency variant comes from
+				// there too (#379).
+				if v, ok := numbersData.Get(f.loc, "sym.latn.currency"+k); ok {
+					f.sym[strings.ToLower(k)] = v
+				}
 			}
 		}
 	}

@@ -34,8 +34,13 @@ func (d LocalDate) String() string {
 }
 
 // String formats t as HH:MM:SS with as many fractional digits as needed.
+// A Nanosecond outside 0-999999999 is written in full after the point.
 func (t LocalTime) String() string {
 	s := fmt.Sprintf("%02d:%02d:%02d", t.Hour, t.Minute, t.Second)
+	if t.Nanosecond < 0 || t.Nanosecond >= 1e9 {
+		// Out of range: the trimming below would run out of digits (#449).
+		return s + "." + strconv.Itoa(t.Nanosecond)
+	}
 	if t.Nanosecond != 0 {
 		f := strconv.Itoa(1000000000 + t.Nanosecond)[1:]
 		for f[len(f)-1] == '0' {
@@ -61,14 +66,31 @@ func (dt LocalDateTime) In(loc *time.Location) time.Time {
 	return time.Date(dt.Year, dt.Month, dt.Day, dt.Hour, dt.Minute, dt.Second, dt.Nanosecond, loc)
 }
 
-// MarshalText implements encoding.TextMarshaler.
+// MarshalText implements encoding.TextMarshaler. It returns the String
+// text, as encoding/json and other encoders expect, even for a date TOML
+// cannot hold, such as the zero LocalDate; Marshal refuses those (#449).
 func (d LocalDate) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
-// MarshalText implements encoding.TextMarshaler.
+// MarshalText implements encoding.TextMarshaler. It returns the String
+// text even for a time TOML cannot hold; Marshal refuses those (#449).
 func (t LocalTime) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
 
-// MarshalText implements encoding.TextMarshaler.
+// MarshalText implements encoding.TextMarshaler. It returns the String
+// text even for a date-time TOML cannot hold; Marshal refuses those
+// (#449).
 func (dt LocalDateTime) MarshalText() ([]byte, error) { return []byte(dt.String()), nil }
+
+// localText returns the text of a LocalDate, LocalTime or LocalDateTime,
+// or an error when that text would not read back as the same value (a
+// field out of range), so Marshal never writes invalid TOML (#449). Only
+// Marshal uses it: MarshalText and String never fail.
+func localText(v fmt.Stringer) ([]byte, error) {
+	s := v.String()
+	if back, err := parseDateTimeText([]byte(s)); err != nil || back != any(v) {
+		return nil, fmt.Errorf("toml: %T %s is out of range", v, s)
+	}
+	return []byte(s), nil
+}
 
 // UnmarshalText implements encoding.TextUnmarshaler.
 func (d *LocalDate) UnmarshalText(b []byte) error {

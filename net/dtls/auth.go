@@ -109,6 +109,11 @@ func verify(pub crypto.PublicKey, scheme uint16, msg, sig []byte) error {
 			return bad
 		}
 	case *rsa.PublicKey:
+		// Verifying costs time quadratic in the modulus size and the
+		// peer picks the key (#361); same cap as crypto/cose.MaxRSABits.
+		if k.N.BitLen() > maxRSABits {
+			return localAlert(alertBadCertificate)
+		}
 		switch scheme {
 		case sigRSAPKCS1SHA256, sigRSAPKCS1SHA384, sigRSAPKCS1SHA512:
 			if rsa.VerifyPKCS1v15(k, h, digest(h, msg), sig) != nil {
@@ -123,6 +128,22 @@ func verify(pub crypto.PublicKey, scheme uint16, msg, sig []byte) error {
 		}
 	default:
 		return localAlert(alertUnsupportedCertificate)
+	}
+	return nil
+}
+
+// maxRSABits is the largest RSA modulus accepted in a peer certificate.
+const maxRSABits = 16384
+
+// checkRSASizes refuses a peer chain with an RSA key over maxRSABits in
+// any certificate, before chain verification checks signatures made by
+// intermediates the peer chose (#361 review: the cap in verify covered
+// only the leaf's handshake signature).
+func checkRSASizes(certs []*x509.Certificate) error {
+	for _, x := range certs {
+		if k, ok := x.PublicKey.(*rsa.PublicKey); ok && k.N.BitLen() > maxRSABits {
+			return localAlert(alertBadCertificate)
+		}
 	}
 	return nil
 }
@@ -158,6 +179,9 @@ func (c *Conn) verifyChain(raw [][]byte, server bool) error {
 			return localAlertCause(alertBadCertificate, err)
 		}
 		certs[i] = x
+	}
+	if err := checkRSASizes(certs); err != nil {
+		return err
 	}
 	cfg := c.cfg
 	var chains [][]*x509.Certificate

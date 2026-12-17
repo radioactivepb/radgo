@@ -145,12 +145,13 @@ func decodeFile(f *File, rv reflect.Value) error {
 		fs := structFields(rv.Type())
 		for _, s := range f.Sections {
 			if s.Name == "" {
-				for _, k := range uniqueKeys(s) {
+				names, by := groupKeys(s)
+				for _, k := range names {
 					fl := lookupField(fs, k)
 					if fl == nil || isSection(rv.Type().Field(fl.index).Type) {
 						continue
 					}
-					if err := setKey(rv.Field(fl.index), s, k); err != nil {
+					if err := setKey(rv.Field(fl.index), s, by[k]); err != nil {
 						return err
 					}
 				}
@@ -227,16 +228,20 @@ func merge(old, ev reflect.Value) {
 	}
 }
 
-func uniqueKeys(s *Section) []string {
-	seen := map[string]bool{}
-	var out []string
+// groupKeys returns the distinct key names of s in file order and, for
+// each name, its keys in file order. Grouping once keeps a decode linear
+// in the number of keys (#427).
+func groupKeys(s *Section) ([]string, map[string][]*Key) {
+	by := make(map[string][]*Key, len(s.Keys))
+	var names []string
 	for _, k := range s.Keys {
-		if !seen[k.Name] {
-			seen[k.Name] = true
-			out = append(out, k.Name)
+		g, ok := by[k.Name]
+		if !ok {
+			names = append(names, k.Name)
 		}
+		by[k.Name] = append(g, k)
 	}
-	return out
+	return names, by
 }
 
 func decodeSection(s *Section, rv reflect.Value) error {
@@ -249,12 +254,13 @@ func decodeSection(s *Section, rv reflect.Value) error {
 	switch rv.Kind() {
 	case reflect.Struct:
 		fs := structFields(rv.Type())
-		for _, k := range uniqueKeys(s) {
+		names, by := groupKeys(s)
+		for _, k := range names {
 			fl := lookupField(fs, k)
 			if fl == nil {
 				continue
 			}
-			if err := setKey(rv.Field(fl.index), s, k); err != nil {
+			if err := setKey(rv.Field(fl.index), s, by[k]); err != nil {
 				return err
 			}
 		}
@@ -265,9 +271,10 @@ func decodeSection(s *Section, rv reflect.Value) error {
 		if rv.IsNil() {
 			rv.Set(reflect.MakeMap(rv.Type()))
 		}
-		for _, k := range uniqueKeys(s) {
+		names, by := groupKeys(s)
+		for _, k := range names {
 			ev := reflect.New(rv.Type().Elem()).Elem()
-			if err := setKey(ev, s, k); err != nil {
+			if err := setKey(ev, s, by[k]); err != nil {
 				return err
 			}
 			key := reflect.New(rv.Type().Key()).Elem()
@@ -280,14 +287,9 @@ func decodeSection(s *Section, rv reflect.Value) error {
 	return nil
 }
 
-// setKey stores the values of key name into rv.
-func setKey(rv reflect.Value, s *Section, name string) error {
-	var keys []*Key
-	for _, k := range s.Keys {
-		if k.Name == name {
-			keys = append(keys, k)
-		}
-	}
+// setKey stores the values of one key name, keys in file order (at least
+// one), into rv.
+func setKey(rv reflect.Value, s *Section, keys []*Key) error {
 	for rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			rv.Set(reflect.New(rv.Type().Elem()))

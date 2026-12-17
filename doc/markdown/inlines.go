@@ -114,6 +114,28 @@ type delimiter struct {
 	node              *Node
 	prev, next        *delimiter
 	canOpen, canClose bool
+	// pos orders the delimiters of one subject (a counter, increasing up
+	// the stack); openers_bottom bounds are positions, as in cmark, so a
+	// bound survives the removal of the delimiter it was taken from (#415).
+	pos int
+	// prevSame and nextSame link the delimiters of the same character, so
+	// an opener search visits no other kind (#417).
+	prevSame, nextSame *delimiter
+}
+
+// delimClass indexes inlineParser.lastDelim by delimiter character.
+func delimClass(cc byte) int {
+	switch cc {
+	case '*':
+		return 0
+	case '_':
+		return 1
+	case '~':
+		return 2
+	case '\'':
+		return 3
+	}
+	return 4 // '"'
 }
 
 type bracket struct {
@@ -124,18 +146,25 @@ type bracket struct {
 	image        bool
 	active       bool
 	bracketAfter bool
+	// swept is set once a link has closed above this opener: every "["
+	// opener at or below it is then inactive, and stays so.
+	swept bool
 }
 
 type inlineParser struct {
-	bp       *blockParser
-	opt      Options
-	subject  string
-	pos      int
-	delims   *delimiter
-	brackets *bracket
-	block    *Node
-	base     int // subject offset 0 is block content offset base
-	smap     []span
+	bp      *blockParser
+	opt     Options
+	subject string
+	pos     int
+	delims  *delimiter
+	// lastDelim is the top delimiter of each character (delimClass);
+	// delimPos numbers the delimiters of the subject.
+	lastDelim [5]*delimiter
+	delimPos  int
+	brackets  *bracket
+	block     *Node
+	base      int // subject offset 0 is block content offset base
+	smap      []span
 	// cellMap is smap in a table cell with "\\|" escapes, else nil:
 	// parseString ends its runs at its spans (see runEnd).
 	cellMap []span
@@ -201,6 +230,7 @@ func (p *inlineParser) parse(block *Node) {
 	}
 	p.pos = 0
 	p.delims = nil
+	p.lastDelim = [5]*delimiter{}
 	p.brackets = nil
 	p.block = block
 	p.backticks = nil
@@ -605,11 +635,17 @@ func (p *inlineParser) handleDelim(cc byte, block *Node) bool {
 	node := p.text(contents, start, p.pos)
 	block.AppendChild(node)
 	if canOpen || canClose {
-		d := &delimiter{cc: cc, numdelims: n, origdelims: n, node: node, prev: p.delims, canOpen: canOpen, canClose: canClose}
+		d := &delimiter{cc: cc, numdelims: n, origdelims: n, node: node, prev: p.delims, canOpen: canOpen, canClose: canClose, pos: p.delimPos}
+		p.delimPos++
 		if p.delims != nil {
 			p.delims.next = d
 		}
 		p.delims = d
+		k := delimClass(cc)
+		if d.prevSame = p.lastDelim[k]; d.prevSame != nil {
+			d.prevSame.nextSame = d
+		}
+		p.lastDelim[k] = d
 	}
 	return true
 }
@@ -623,12 +659,26 @@ func (p *inlineParser) removeDelim(d *delimiter) {
 	} else {
 		d.next.prev = d.prev
 	}
+	if d.prevSame != nil {
+		d.prevSame.nextSame = d.nextSame
+	}
+	if d.nextSame == nil {
+		p.lastDelim[delimClass(d.cc)] = d.prevSame
+	} else {
+		d.nextSame.prevSame = d.prevSame
+	}
 }
 
 func (p *inlineParser) processEmphasis(bottom *delimiter) {
-	var openersBottom [16]*delimiter
+	// Openers are searched above bottom and, per closer kind, at or above
+	// openersBottom: positions, as in cmark (#415).
+	bottomPos := -1
+	if bottom != nil {
+		bottomPos = bottom.pos
+	}
+	var openersBottom [16]int
 	for i := range openersBottom {
-		openersBottom[i] = bottom
+		openersBottom[i] = bottomPos + 1
 	}
 	if p.delims == bottom {
 		// Nothing above bottom; without this the search below would walk
@@ -658,18 +708,20 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 		case '~':
 			idx = 14 + b2i(closer.numdelims == 2)
 		}
-		opener := closer.prev
+		// Only openers of the closer's own character can match, so the
+		// search follows that character's chain (#417).
+		opener := closer.prevSame
 		found := false
-		for opener != nil && opener != bottom && opener != openersBottom[idx] {
+		for opener != nil && opener.pos > bottomPos && opener.pos >= openersBottom[idx] {
 			oddMatch := (closer.canOpen || opener.canClose) && closer.origdelims%3 != 0 && (opener.origdelims+closer.origdelims)%3 == 0
 			if cc == '~' {
 				oddMatch = opener.numdelims != closer.numdelims
 			}
-			if opener.cc == cc && opener.canOpen && !oddMatch {
+			if opener.canOpen && !oddMatch {
 				found = true
 				break
 			}
-			opener = opener.prev
+			opener = opener.prevSame
 		}
 		if found && (cc == '*' || cc == '_' || cc == '~') && !p.bp.take(1) {
 			// No room for the emphasis node: the delimiters stay text.
@@ -711,9 +763,10 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 			}
 			oi.InsertAfter(emph)
 			// Remove delimiters between opener and closer.
-			if opener.next != closer {
-				opener.next = closer
-				closer.prev = opener
+			for d := opener.next; d != closer; {
+				next := d.next
+				p.removeDelim(d) // each delimiter is removed once: linear overall
+				d = next
 			}
 			if opener.numdelims == 0 {
 				oi.Unlink()
@@ -727,19 +780,27 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 			}
 		case '\'':
 			closer.node.Literal = "’"
+			closer = closer.next
 			if found {
 				opener.node.Literal = "‘"
+				// A matched pair is done: drop both, as cmark 0.30 does,
+				// so later closers do not walk back over them (#394).
+				p.removeDelim(opener)
+				p.removeDelim(oldCloser)
 			}
-			closer = closer.next
 		case '"':
 			closer.node.Literal = "”"
+			closer = closer.next
 			if found {
 				opener.node.Literal = "“"
+				// A matched pair is done: drop both, as cmark 0.30 does,
+				// so later closers do not walk back over them (#394).
+				p.removeDelim(opener)
+				p.removeDelim(oldCloser)
 			}
-			closer = closer.next
 		}
 		if !found {
-			openersBottom[idx] = oldCloser.prev
+			openersBottom[idx] = oldCloser.pos
 			if !oldCloser.canOpen {
 				p.removeDelim(oldCloser)
 			}
@@ -1002,7 +1063,13 @@ func (p *inlineParser) parseCloseBracket(block *Node) bool {
 		p.brackets = opener.prev
 		opener.node.Unlink()
 		if !image {
-			for o := p.brackets; o != nil; o = o.prev {
+			// No links in links: every "[" still open becomes inactive.
+			// The openers an earlier link went over are skipped, since
+			// walking all of them for every link made unmatched "[" or
+			// "![" followed by links quadratic (#422). cmark stops at
+			// the first inactive "[", which does not help after "![".
+			for o := p.brackets; o != nil && !o.swept; o = o.prev {
+				o.swept = true
 				if !o.image {
 					o.active = false
 				}

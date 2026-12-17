@@ -3,8 +3,72 @@ package lzma
 import (
 	"bufio"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
+	"math"
 )
+
+// DefaultMaxDictSize is the largest dictionary a reader accepts by
+// default: 128 MiB, the default window limit of compress/zstd. xz -9 and
+// the presets of the encoders here use at most 64 MiB.
+const DefaultMaxDictSize = 128 << 20
+
+// ErrDictTooLarge reports a stream that needs a larger dictionary than
+// the reader accepts: [DefaultMaxDictSize], or
+// [ReaderOptions.MaxDictSize] when set. The stream is refused from its
+// header, before anything is allocated for the dictionary.
+var ErrDictTooLarge = errors.New("lzma: dictionary size too large")
+
+// ReaderOptions holds the limits of a reader made by NewReaderOptions,
+// NewRawReaderOptions or NewReader2Options. The zero value (and a nil
+// *ReaderOptions) gives the defaults, as NewReader, NewRawReader and
+// NewReader2 do. The reader reads the options once, when it is made.
+type ReaderOptions struct {
+	// MaxDictSize is the largest dictionary, in bytes, a stream may
+	// need. The limit is inclusive. The reader keeps its output in a
+	// buffer that grows to the dictionary size as data is produced,
+	// however fast the caller reads, so without a limit a stream of a
+	// few hundred kilobytes that declares a 4 GiB dictionary makes the
+	// reader hold 2 GiB. A stream that needs more fails with an error
+	// wrapping ErrDictTooLarge before any of it is decoded.
+	//
+	// What a stream needs is the dictionary size it declares, or its
+	// uncompressed size where that is known and smaller (a .lzma header
+	// with a size, NewRawReader with size >= 0): matches cannot reach
+	// further back than the output is long.
+	//
+	// Zero means DefaultMaxDictSize (128 MiB); a negative value means no
+	// limit other than the format's (4 GiB; the reader holds at most
+	// 2 GiB). The limit bounds the reader's memory, not the size of the
+	// output: limit what you read (for example with io.LimitReader) as
+	// well.
+	MaxDictSize int64
+}
+
+func (o *ReaderOptions) maxDict() int64 {
+	switch {
+	case o == nil || o.MaxDictSize == 0:
+		return DefaultMaxDictSize
+	case o.MaxDictSize < 0:
+		return math.MaxInt64
+	}
+	return o.MaxDictSize
+}
+
+// checkDict returns the dictionary to allocate up to for a stream that
+// declares dict bytes and produces size bytes (negative if unknown), or
+// an error wrapping ErrDictTooLarge if that is over the limit in o.
+func (o *ReaderOptions) checkDict(dict uint32, size int64) (int, error) {
+	need := int64(dict)
+	if size >= 0 && size < need {
+		need = size
+	}
+	if limit := o.maxDict(); need > limit {
+		return 0, fmt.Errorf("%w: the stream needs %d bytes, more than MaxDictSize (%d)", ErrDictTooLarge, need, limit)
+	}
+	return int(min(need, 1<<31-1)), nil
+}
 
 // Reader decompresses LZMA or LZMA2 data.
 type Reader struct {
@@ -34,8 +98,14 @@ func newBufReader(r io.Reader) *bufio.Reader {
 
 // NewReader returns a reader for the legacy .lzma file format: a 13-byte
 // header (properties, dictionary size, uncompressed size or -1) followed by
-// an LZMA stream. Streams of unknown size must end with an end marker.
-func NewReader(r io.Reader) (*Reader, error) {
+// an LZMA stream. Streams of unknown size must end with an end marker. A
+// stream that needs a dictionary over DefaultMaxDictSize fails with an
+// error wrapping ErrDictTooLarge; NewReaderOptions sets another limit.
+func NewReader(r io.Reader) (*Reader, error) { return NewReaderOptions(r, nil) }
+
+// NewReaderOptions is NewReader with the limits in opt; a nil opt is the
+// zero ReaderOptions.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	br := newBufReader(r)
 	var h [13]byte
 	if _, err := io.ReadFull(br, h[:]); err != nil {
@@ -53,20 +123,32 @@ func NewReader(r io.Reader) (*Reader, error) {
 	if size < -1 {
 		return nil, ErrProps
 	}
-	return NewRawReader(br, p, size)
+	return NewRawReaderOptions(br, p, size, opt)
 }
 
 // NewRawReader returns a reader for a raw LZMA stream, as stored in 7z
 // archives and ZIP method 14. size is the uncompressed size, or -1 if the
-// stream ends with an end marker instead.
+// stream ends with an end marker instead. A stream that needs a
+// dictionary over DefaultMaxDictSize fails with an error wrapping
+// ErrDictTooLarge; NewRawReaderOptions sets another limit.
 func NewRawReader(r io.Reader, p Props, size int64) (*Reader, error) {
+	return NewRawReaderOptions(r, p, size, nil)
+}
+
+// NewRawReaderOptions is NewRawReader with the limits in opt; a nil opt
+// is the zero ReaderOptions.
+func NewRawReaderOptions(r io.Reader, p Props, size int64, opt *ReaderOptions) (*Reader, error) {
 	if !p.valid() {
 		return nil, ErrProps
+	}
+	dict, err := opt.checkDict(p.DictSize, size)
+	if err != nil {
+		return nil, err
 	}
 	z := &Reader{br: newBufReader(r), remaining: size}
 	z.d.props = p
 	z.d.resetState()
-	z.w.reset(int(min(int64(p.DictSize), 1<<31-1)))
+	z.w.reset(dict)
 	z.d.rc.br = z.br
 	if size == 0 {
 		z.err = io.EOF
@@ -79,11 +161,29 @@ func NewRawReader(r io.Reader, p Props, size int64) (*Reader, error) {
 }
 
 // NewReader2 returns a reader for an LZMA2 stream with the given dictionary
-// size (from the xz or 7z container).
+// size (from the xz or 7z container). It has no error result, so a
+// dictionary size over DefaultMaxDictSize makes every Read fail with an
+// error wrapping ErrDictTooLarge; NewReader2Options reports it at once
+// and sets another limit.
 func NewReader2(r io.Reader, dictSize uint32) *Reader {
-	z := &Reader{br: newBufReader(r), lzma2: true, needDictReset: true, needProps: true}
-	z.dictSize = int(min(int64(dictSize), 1<<31-1))
+	z, err := NewReader2Options(r, dictSize, nil)
+	if err != nil {
+		return &Reader{lzma2: true, err: err}
+	}
 	return z
+}
+
+// NewReader2Options is NewReader2 with the limits in opt; a nil opt is
+// the zero ReaderOptions. It fails, without reading r, if dictSize is
+// over the limit.
+func NewReader2Options(r io.Reader, dictSize uint32, opt *ReaderOptions) (*Reader, error) {
+	dict, err := opt.checkDict(dictSize, -1)
+	if err != nil {
+		return nil, err
+	}
+	z := &Reader{br: newBufReader(r), lzma2: true, needDictReset: true, needProps: true}
+	z.dictSize = dict
+	return z, nil
 }
 
 // DictSize2 decodes the one-byte LZMA2 dictionary size property used by xz

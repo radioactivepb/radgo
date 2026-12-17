@@ -440,7 +440,11 @@ func (d *binDecoder) object(ref uint64, depth int) (any, error) {
 			return v
 		}
 		if typ == 0xA0 {
-			out := make([]any, 0, n)
+			// n is only known to fit the file as references. Objects
+			// may overlap, so nested arrays can each claim most of the
+			// file: room is made as elements are decoded, and those
+			// are counted by the object budget (#420).
+			out := make([]any, 0, min(n, 1024))
 			for i := uint64(0); i < n; i++ {
 				v, err := d.object(refAt(i), depth+1)
 				if err != nil {

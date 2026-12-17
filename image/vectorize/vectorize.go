@@ -600,6 +600,15 @@ func findDots(bm []uint8, dt []int32, w, h int, sw float64) []Shape {
 // (Zhang and Suen, 1984, with the 3 ≤ B condition of Lü and Wang, 1986:
 // the original 2 ≤ B erases two-pixel diagonal strokes entirely, so a
 // 45° line 3 px wide traced to nothing).
+//
+// A pixel's test in one of the two sub-iterations depends only on its
+// eight neighbours, so after the first pass a pixel is tested again in a
+// sub-iteration only if a neighbour went since its last test there (a
+// worklist per sub-iteration). Testing every remaining ink pixel on every
+// pass cost the ink area times half its thickness: 12.6 s for a filled
+// 2000x2000 image (#423). Each pixel goes at most once and queues at most
+// sixteen tests, so the work is linear in the ink, and the pixels removed
+// in each sub-iteration are the same as with whole passes.
 func thin(bm []uint8, w, h int) {
 	var pts []int
 	for i, v := range bm {
@@ -607,17 +616,24 @@ func thin(bm []uint8, w, h int) {
 			pts = append(pts, i)
 		}
 	}
+	// cand[step] holds the pixels to test in that sub-iteration; bit
+	// step of queued[i] is set while i is in cand[step].
+	cand := [2][]int{append([]int(nil), pts...), append([]int(nil), pts...)}
+	queued := make([]uint8, len(bm))
+	for _, i := range pts {
+		queued[i] = 3
+	}
 	var del []int
 	for changed := true; changed; {
 		changed = false
 		for step := 0; step < 2; step++ {
 			del = del[:0]
-			keep := pts[:0]
-			for _, i := range pts {
+			bit := uint8(1) << step
+			for _, i := range cand[step] {
+				queued[i] &^= bit
 				if bm[i] == 0 {
 					continue
 				}
-				keep = append(keep, i)
 				p2, p3, p4 := bm[i-w], bm[i-w+1], bm[i+1]
 				p5, p6, p7 := bm[i+w+1], bm[i+w], bm[i+w-1]
 				p8, p9 := bm[i-1], bm[i-w-1]
@@ -646,15 +662,38 @@ func thin(bm []uint8, w, h int) {
 				}
 				del = append(del, i)
 			}
-			pts = keep
+			cand[step] = cand[step][:0]
+			// The pixels go together, after all were tested against the
+			// same picture.
 			for _, i := range del {
 				bm[i] = 0
+			}
+			for _, i := range del {
+				for _, q := range [8]int{i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1} {
+					if bm[q] == 0 {
+						continue
+					}
+					for s := range cand {
+						if queued[q]&(1<<s) == 0 {
+							queued[q] |= 1 << s
+							cand[s] = append(cand[s], q)
+						}
+					}
+				}
 			}
 			if len(del) > 0 {
 				changed = true
 			}
 		}
 	}
+	// What is left, in pixel order as before.
+	keep := pts[:0]
+	for _, i := range pts {
+		if bm[i] != 0 {
+			keep = append(keep, i)
+		}
+	}
+	pts = keep
 	// Remove staircase corners so every interior pixel has exactly two
 	// neighbours. A pixel with two 4-neighbours at a right angle (say
 	// north and east) and nothing on the opposite side (south, west and

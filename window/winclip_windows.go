@@ -4,6 +4,7 @@ package window
 
 import (
 	"bytes"
+	"cmp"
 	"image/png"
 	"maps"
 	"slices"
@@ -135,7 +136,25 @@ func (b *winBackend) setClipboardData(data map[string][]byte) error {
 			bad = append(bad, m)
 		}
 	}
-	for _, m := range slices.Sorted(maps.Keys(data)) {
+	// The richest format first, then text: readers that honour the order
+	// take the first they understand.
+	rank := func(m string) int {
+		switch m {
+		case MimePNG:
+			return 0
+		case MimeURIList:
+			return 1
+		case MimeHTML:
+			return 2
+		case MimeText:
+			return 3
+		}
+		return 4
+	}
+	keys := slices.SortedFunc(maps.Keys(data), func(a, b string) int {
+		return cmp.Or(rank(a)-rank(b), strings.Compare(a, b))
+	})
+	for _, m := range keys {
 		d := data[m]
 		switch m {
 		case MimeText:

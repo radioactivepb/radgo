@@ -6,6 +6,7 @@ import (
 	"html"
 	"image/png"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -164,7 +165,7 @@ func (t *RichText) selectionHTML(a, b int) string {
 		}
 		var open, close []string
 		tag := func(o, c string) { open = append(open, o); close = append([]string{c}, close...) }
-		if href, ok := s.Link.(string); ok && href != "" {
+		if href, ok := s.Link.(string); ok && safeHref(href) {
 			tag(`<a href="`+html.EscapeString(href)+`">`, "</a>")
 		}
 		switch s.Style {
@@ -205,4 +206,22 @@ func (t *RichText) selectionHTML(a, b int) string {
 func cssColor(r, g, b uint8) string {
 	const hex = "0123456789abcdef"
 	return string([]byte{'#', hex[r>>4], hex[r&15], hex[g>>4], hex[g&15], hex[b>>4], hex[b&15]})
+}
+
+// safeHref reports whether a link may go into the HTML copy: a relative
+// reference or one with the scheme http, https or mailto. Rich-text targets
+// differ in how well they sanitize, so javascript: and the like are dropped.
+func safeHref(h string) bool {
+	if h == "" {
+		return false
+	}
+	u, err := url.Parse(h)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "", "http", "https", "mailto":
+		return true
+	}
+	return false
 }

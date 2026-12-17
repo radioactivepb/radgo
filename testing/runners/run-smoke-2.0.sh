@@ -48,7 +48,7 @@ while [ $# -gt 0 ]; do
     --with-optional) WITH_OPT=1 ;;
     --only) shift; ONLY=$(printf '%s' "$1" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
     --only=*) ONLY=$(printf '%s' "${1#--only=}" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
   esac
   shift
@@ -68,7 +68,8 @@ fi
 show_instr() {
   while IFS= read -r _l; do printf '%s%s%s\n' "$C_INSTR" "$_l" "$C_OFF"; done
 }
-say() { printf '%s\n' "$*" | show_instr; }
+# say: extra hints from the script itself. Plain text, never cyan (cyan is only for the .md text).
+say() { printf '%s\n' "$*"; }
 
 # ---------- OS detection ----------
 case "$(uname -s)" in

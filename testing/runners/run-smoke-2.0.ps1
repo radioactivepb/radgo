@@ -198,7 +198,8 @@ function Item-Text([string]$id) {
     while ($out.Count -gt 0 -and -not $out[$out.Count - 1].Trim()) { $out.RemoveAt($out.Count - 1) }
     return $out
 }
-function Say([string]$text) { Write-Host $text -ForegroundColor Cyan }
+# Say: extra hints from the script itself. Plain text, never cyan (cyan is only for the .md text).
+function Say([string]$text) { Write-Host $text }
 function Show-Text([string]$id) {
     foreach ($l in (Item-Text $id)) { Write-Host $l -ForegroundColor Cyan }
     Write-Host "----------------------------------------------------------------------"

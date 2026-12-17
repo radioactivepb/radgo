@@ -85,3 +85,22 @@ func ExampleFont_Instance_trueType() {
 	// 600 500 [-0.5 -1]
 	// 700
 }
+
+// List a variable font's named styles and draw one of them.
+func ExampleFont_NamedInstances() {
+	b, err := os.ReadFile("testdata/jetbrainsmono-vf-subset.ttf")
+	if err != nil {
+		panic(err)
+	}
+	f, err := sfnt.Parse(b)
+	if err != nil {
+		panic(err)
+	}
+	for _, ni := range f.NamedInstances() {
+		if ni.Name == "SemiBold" {
+			fmt.Println(ni.Name, ni.Coords, f.Instance(ni.Coords).Style().Weight)
+		}
+	}
+	// Output:
+	// SemiBold map[wght:600] 600
+}

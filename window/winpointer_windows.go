@@ -66,7 +66,7 @@ const (
 	piType     = 0
 	piFlags    = 12
 	piPixel    = 16 + 2*ptrSize // ptPixelLocation, screen pixels
-	piSize     = (16+2*ptrSize+48+8+4+7)/8*8
+	piSize     = (16 + 2*ptrSize + 48 + 8 + 4 + 7) / 8 * 8
 	penFlags   = piSize
 	penMask    = piSize + 4
 	penPress   = piSize + 8

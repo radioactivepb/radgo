@@ -1,6 +1,7 @@
 package text
 
 import (
+	"container/list"
 	"fmt"
 	"math"
 	"os"
@@ -36,16 +37,24 @@ type Font struct {
 
 	// Variable fonts: def is the default instance this Font is an
 	// Instance of (nil when it is the default itself), and the default's
-	// insts holds its Instances by normalized coordinates.
-	def    *Font
-	instMu sync.Mutex
-	insts  map[string]*Font
+	// insts holds its Instances by normalized coordinates, with instLRU
+	// ordering them most recently used first.
+	def     *Font
+	instMu  sync.Mutex
+	insts   map[string]*list.Element // of *instEntry
+	instLRU list.List
+}
+
+// instEntry is one cached Instance.
+type instEntry struct {
+	key string
+	f   *Font
 }
 
 // maxInstances caps the Instances one variable font keeps, so that an
 // app stepping an axis through many values (an animation) cannot grow
-// it without bound. Past it, Instance still works but returns a new Font
-// for each call, with its own glyph cache entries.
+// it without bound. Past it, the least recently used Instance is
+// dropped from the cache (a Font already returned keeps working).
 const maxInstances = 64
 
 // Instance returns f drawn at other variation axis values, keyed by axis
@@ -64,6 +73,11 @@ const maxInstances = 64
 // points), metrics (MVAR), shaping (GSUB and GPOS variations, through
 // radlib's font/shape) and colour glyphs (COLR, through font/color) vary
 // with the instance. Instance is safe for concurrent use.
+//
+// The default instance keeps the 64 most recently used instances. An
+// app that animates an axis should step it through a few dozen values
+// (round them) rather than a new value every frame, so that instances
+// and their glyphs are reused instead of made and rasterized afresh.
 func (f *Font) Instance(axes map[string]float64) *Font {
 	d := f
 	if f.def != nil {
@@ -81,17 +95,20 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 	}
 	d.instMu.Lock()
 	defer d.instMu.Unlock()
-	if g := d.insts[string(key)]; g != nil {
-		return g
+	if e := d.insts[string(key)]; e != nil {
+		d.instLRU.MoveToFront(e)
+		return e.Value.(*instEntry).f
 	}
 	g := newFont(sf)
 	g.def = d
-	if len(d.insts) < maxInstances {
-		if d.insts == nil {
-			d.insts = map[string]*Font{}
-		}
-		d.insts[string(key)] = g
+	if d.insts == nil {
+		d.insts = map[string]*list.Element{}
 	}
+	if len(d.insts) >= maxInstances {
+		old := d.instLRU.Back()
+		delete(d.insts, d.instLRU.Remove(old).(*instEntry).key)
+	}
+	d.insts[string(key)] = d.instLRU.PushFront(&instEntry{string(key), g})
 	return g
 }
 

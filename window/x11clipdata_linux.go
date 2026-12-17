@@ -90,6 +90,10 @@ func (b *x11Backend) ownRich() map[string][]byte {
 	return cd.data
 }
 
+// maxClipTargets caps the TARGETS atoms looked up for another client's
+// clipboard.
+const maxClipTargets = 1024
+
 func (b *x11Backend) clipboardTypes() []string {
 	if d := b.ownRich(); d != nil {
 		return ownTypes(d)
@@ -97,6 +101,7 @@ func (b *x11Backend) clipboardTypes() []string {
 	if b.sel != nil && !b.clip.has[0] {
 		// Another client's list (or our own text's targets).
 		if ts, err := b.sel.Targets(false); err == nil {
+			ts = ts[:min(len(ts), maxClipTargets)] // a buggy owner may list millions
 			names := make([]string, 0, len(ts))
 			for _, t := range ts {
 				if n := b.targetName(t); n != "" {

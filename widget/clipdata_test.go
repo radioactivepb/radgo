@@ -165,3 +165,14 @@ func TestRootOwnDataClipboard(t *testing.T) {
 		t.Error("PNG kept after SetClipboard")
 	}
 }
+
+func TestSafeHref(t *testing.T) {
+	for h, want := range map[string]bool{
+		"https://a.b/c": true, "HTTP://a.b": true, "mailto:x@y.z": true, "/rel/path": true, "a/b?c": true,
+		"javascript:alert(1)": false, "JavaScript:x": false, "data:text/html,x": false, "": false, "http://%zz": false,
+	} {
+		if got := safeHref(h); got != want {
+			t.Errorf("safeHref(%q) = %v, want %v", h, got, want)
+		}
+	}
+}

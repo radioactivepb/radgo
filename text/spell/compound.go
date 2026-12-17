@@ -150,8 +150,11 @@ func (d *Dictionary) cpdwordpairCheck(c *ctx, word string, wl int) bool {
 	return false
 }
 
-// defcpdCheck is AffixMgr::defcpd_check (COMPOUNDRULE).
-func (d *Dictionary) defcpdCheck(words *[]*entry, wnum, maxwordnum int, rv *entry, def []*entry, all bool) bool {
+// defcpdCheck is AffixMgr::defcpd_check (COMPOUNDRULE). Its
+// backtracking over "*" and "?" terms is exponential in their number,
+// so every step is charged to c's work budget, and the match fails
+// when the budget is gone (#402).
+func (d *Dictionary) defcpdCheck(c *ctx, words *[]*entry, wnum, maxwordnum int, rv *entry, def []*entry, all bool) bool {
 	w := false
 	if *words == nil {
 		w = true
@@ -198,7 +201,13 @@ func (d *Dictionary) defcpdCheck(words *[]*entry, wnum, maxwordnum int, rv *entr
 		ok2 := true
 		ok = true
 		for {
+			if !c.spend(1) {
+				return reset()
+			}
 			for pp < len(r) && wp <= wnum {
+				if !c.spend(1) {
+					return reset()
+				}
 				if pp+1 < len(r) && (r[pp+1] == '*' || r[pp+1] == '?') {
 					wend := wnum
 					if r[pp+1] == '?' {
@@ -209,6 +218,9 @@ func (d *Dictionary) defcpdCheck(words *[]*entry, wnum, maxwordnum int, rv *entr
 					btinfo[nbt].pp = pp
 					btinfo[nbt].wp = wp
 					for wp <= wend {
+						if !c.spend(1) {
+							return reset()
+						}
 						if ws[wp] == nil || len(ws[wp].flags) == 0 || !hasFlag(ws[wp].flags, r[pp-2]) {
 							ok2 = false
 							break
@@ -400,8 +412,8 @@ func (d *Dictionary) compoundCheck(c *ctx, word string, wordnum, numsyllable, ma
 							(d.compoundbegin != 0 && wordnum == 0 && onlycpdrule == 0 && has(rv, d.compoundbegin)) ||
 							(d.compoundmiddle != 0 && wordnum != 0 && words == nil && onlycpdrule == 0 && has(rv, d.compoundmiddle)) ||
 							(len(d.defcpd) > 0 && onlycpdrule != 0 &&
-								((words == nil && wordnum == 0 && d.defcpdCheck(&words, wnum, maxwordnum, rv, rwords, false)) ||
-									(words != nil && d.defcpdCheck(&words, wnum, maxwordnum, rv, rwords, false))))) ||
+								((words == nil && wordnum == 0 && d.defcpdCheck(c, &words, wnum, maxwordnum, rv, rwords, false)) ||
+									(words != nil && d.defcpdCheck(c, &words, wnum, maxwordnum, rv, rwords, false))))) ||
 						(scpd != 0 && cpd(scpd).cond != 0 && !has(rv, cpd(scpd).cond))) {
 					rv = next()
 				}
@@ -519,7 +531,7 @@ func (d *Dictionary) compoundCheck(c *ctx, word string, wordnum, numsyllable, ma
 							((d.needaffix != 0 && has(rv, d.needaffix)) ||
 								!((d.compoundflag != 0 && words == nil && has(rv, d.compoundflag)) ||
 									(d.compoundend != 0 && words == nil && has(rv, d.compoundend)) ||
-									(len(d.defcpd) > 0 && words != nil && d.defcpdCheck(&words, wnum+1, maxwordnum, rv, nil, true))) ||
+									(len(d.defcpd) > 0 && words != nil && d.defcpdCheck(c, &words, wnum+1, maxwordnum, rv, nil, true))) ||
 								(scpd != 0 && cpd(scpd).cond2 != 0 && !has(rv, cpd(scpd).cond2))) {
 							rv = next()
 						}
@@ -570,7 +582,7 @@ func (d *Dictionary) compoundCheck(c *ctx, word string, wordnum, numsyllable, ma
 							if i < len(word) {
 								rv = d.affixCheck(c, word[i:], 0, inCpdEnd, 0, nil, nil)
 							}
-							if rv != nil && d.defcpdCheck(&words, wnum+1, maxwordnum, rv, nil, true) {
+							if rv != nil && d.defcpdCheck(c, &words, wnum+1, maxwordnum, rv, nil, true) {
 								return rvFirst
 							}
 							rv = nil

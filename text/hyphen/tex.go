@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // ParseTeX reads TeX hyphenation patterns: a \patterns{...} group and an
@@ -39,17 +40,23 @@ func ParsePatterns(patterns, exceptions string, left, right int) (*Dict, error) 
 	byLetters := map[string]int{}
 	var list []pat
 	for _, tok := range strings.Fields(patterns) {
+		// Lower each letter before counting its bytes: a letter whose
+		// lowercase has another UTF-8 length (U+212A KELVIN SIGN is
+		// "k") would otherwise leave digits out of step (#401).
 		var letters []byte
 		digits := []byte{'0'}
-		for i := 0; i < len(tok); i++ {
-			if c := tok[i]; c >= '0' && c <= '9' {
-				digits[len(digits)-1] = c
-			} else {
-				letters = append(letters, c)
+		for _, r := range tok {
+			if r >= '0' && r <= '9' {
+				digits[len(digits)-1] = byte(r)
+				continue
+			}
+			n := len(letters)
+			letters = utf8.AppendRune(letters, unicode.ToLower(r))
+			for range len(letters) - n {
 				digits = append(digits, '0')
 			}
 		}
-		l := strings.ToLower(string(letters))
+		l := string(letters)
 		if l == "" {
 			continue
 		}

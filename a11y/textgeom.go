@@ -1,0 +1,240 @@
+package a11y
+
+// Text helpers shared by the platform adapters: byte, character and
+// line arithmetic on Text, and its geometry. No build tag, so AT-SPI
+// (atspi_linux.go) and UI Automation (uiatext.go) use the same code and
+// it is tested on every platform. Moved unchanged from atspi_linux.go
+// (radui #51, UIA_DESIGN.md slice 8).
+
+import (
+	"math"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radui-go/v2/gfx"
+)
+
+// textChange returns the middle of ov that nv replaces: the character
+// offset where it starts, the text deleted and the text inserted. It
+// compares bytes and counts characters only up to the change, so a big
+// text costs no copies.
+func textChange(ov, nv string) (at int, del, ins string) {
+	// Each end is moved to a byte that starts a character in both
+	// texts. Any byte that is not a continuation byte does, whatever
+	// comes before it (also in invalid UTF-8), so the shared prefix and
+	// suffix hold the same characters in both texts.
+	// Compare blocks first (string comparison is vectorised), then
+	// bytes: a keystroke in a 10 MB text compares 10 MB.
+	const block = 4096
+	p := 0
+	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
+		p += block
+	}
+	for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
+		p++
+	}
+	for p > 0 && (p < len(ov) && !utf8.RuneStart(ov[p]) || p < len(nv) && !utf8.RuneStart(nv[p])) {
+		p--
+	}
+	s := 0
+	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
+		s += block
+	}
+	for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
+		s++
+	}
+	for s > 0 && !utf8.RuneStart(ov[len(ov)-s]) {
+		s--
+	}
+	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+}
+
+// runes converts a byte offset in s to a character offset.
+func runes(s string, b int) int {
+	b = max(0, min(b, len(s)))
+	return utf8.RuneCountInString(s[:b])
+}
+
+// bytesAt converts a character offset in s to a byte offset.
+func bytesAt(s string, r int) int {
+	if r <= 0 {
+		return 0
+	}
+	for i := range s {
+		if r == 0 {
+			return i
+		}
+		r--
+	}
+	return len(s)
+}
+
+// span finds the segment of granularity g around character offset off:
+// 0 character, 1 word, 2 sentence, 3 line, 4 paragraph. Lines are the
+// visual lines when the text is laid out; otherwise a line ends at "\n".
+func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
+	n := utf8.RuneCountInString(s)
+	off = max(0, min(off, n))
+	if g == 0 {
+		if off >= n {
+			return n, n
+		}
+		return off, off + 1
+	}
+	b := bytesAt(s, off)
+	if g == 3 && len(lines) > 0 {
+		// Lines may be only those on screen (radui-go issue #168): the
+		// last one ends at its own break, and an offset outside them
+		// gets its "\n" line, cut where the supplied lines begin or end.
+		last := lines[len(lines)-1].End
+		last += lineBreak(s, last)
+		if b < lines[0].Start || b >= last && last < len(s) {
+			st, en := hardLine(s, b)
+			if b < lines[0].Start {
+				en = min(en, lines[0].Start)
+			} else {
+				st = max(st, last)
+			}
+			return runes(s, st), runes(s, en)
+		}
+		k := lineOf(lines, b)
+		st, en := lines[k].Start, last
+		if k+1 < len(lines) {
+			en = lines[k+1].Start
+		}
+		return runes(s, st), runes(s, en)
+	}
+	var segs func(string) func(func(string) bool)
+	switch g {
+	case 1:
+		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Words(s)(y) } }
+	case 2:
+		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Sentences(s)(y) } }
+	default:
+		segs = func(s string) func(func(string) bool) {
+			return func(y func(string) bool) {
+				for line := range strings.SplitAfterSeq(s, "\n") {
+					if !y(line) {
+						return
+					}
+				}
+			}
+		}
+	}
+	pos := 0
+	for seg := range segs(s) {
+		e := pos + len(seg)
+		if b < e || e == len(s) {
+			return runes(s, pos), runes(s, e)
+		}
+		pos = e
+	}
+	return n, n
+}
+
+// lineBreak is the length of the line break at byte offset i of s: 2
+// for "\r\n", the character's length for "\n", "\r", VT, FF, NEL,
+// U+2028 or U+2029, and 0 for anything else or the end of s.
+func lineBreak(s string, i int) int {
+	if i < 0 || i >= len(s) {
+		return 0
+	}
+	if strings.HasPrefix(s[i:], "\r\n") {
+		return 2
+	}
+	switch r, n := utf8.DecodeRuneInString(s[i:]); r {
+	case '\n', '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
+		return n
+	}
+	return 0
+}
+
+// hardLine is the "\n"-ended line of s holding byte offset b, its break
+// included.
+func hardLine(s string, b int) (start, end int) {
+	start = strings.LastIndexByte(s[:b], '\n') + 1
+	end = len(s)
+	if i := strings.IndexByte(s[b:], '\n'); i >= 0 {
+		end = b + i + 1
+	}
+	return start, end
+}
+
+// lineOf returns the line holding byte offset b: the last line that
+// starts at or before b. An offset at a soft wrap belongs to the line
+// it starts. An offset before the first line belongs to the first line
+// (index 0), so the extents of text scrolled above the visible rows are
+// the top row's, not the bottom's. With no lines it returns 0, which the
+// caller must not index. lines are in text order, so this is a binary
+// search (the range calls look up every character of a range).
+func lineOf(lines []TextLine, b int) int {
+	k := sort.Search(len(lines), func(i int) bool { return lines[i].Start > b }) - 1
+	if k < 0 {
+		return 0
+	}
+	return k
+}
+
+// charBox is the box of the character at byte offset b, in window
+// coordinates. A line break or the end of the text has zero width.
+func charBox(tx *Text, b int) gfx.Rect {
+	ln := &tx.Lines[lineOf(tx.Lines, b)]
+	l, r := ln.caretX(b), ln.caretX(b)
+	for i := max(b+1, ln.xStart()); b < ln.End && i <= min(ln.End, ln.xEnd()); i++ {
+		if x := ln.at(i); !math.IsNaN(x) {
+			r = x
+			break
+		}
+	}
+	return gfx.Rect{X: min(l, r), Y: ln.Bounds.Y, W: math.Abs(r - l), H: ln.Bounds.H}
+}
+
+// xStart is the byte offset X[0] is for.
+func (ln *TextLine) xStart() int { return max(ln.Start, ln.XStart) }
+
+// xEnd is the last byte offset X covers (xStart-1 when X is empty).
+func (ln *TextLine) xEnd() int { return ln.xStart() + len(ln.X) - 1 }
+
+// at is the caret x before byte offset b of the line, NaN if unknown.
+func (ln *TextLine) at(b int) float64 {
+	if i := b - ln.xStart(); i >= 0 && i < len(ln.X) {
+		return ln.X[i]
+	}
+	return math.NaN()
+}
+
+// caretX is the caret x at b, or at the start of the cluster holding b.
+// An offset before the part X covers is at Bounds.X, one after it at
+// X's last known position; the walk back stays within X, so a clipped
+// long line costs no more than its part in view.
+func (ln *TextLine) caretX(b int) float64 {
+	b = max(ln.Start, min(b, ln.End))
+	for i := min(b, ln.xEnd()); i >= ln.xStart(); i-- {
+		if x := ln.at(i); !math.IsNaN(x) {
+			return x
+		}
+	}
+	return ln.Bounds.X
+}
+
+// offsetAt returns the byte offset of the character at (x, y) in window
+// coordinates, or -1 when the point is on no character.
+func offsetAt(tx *Text, x, y float64) int {
+	for _, ln := range tx.Lines {
+		if y < ln.Bounds.Y || y >= ln.Bounds.Y+ln.Bounds.H {
+			continue
+		}
+		for b := ln.xStart(); b < min(ln.End, ln.xEnd()+1); b++ {
+			if math.IsNaN(ln.at(b)) {
+				continue
+			}
+			c := charBox(tx, b)
+			if x >= c.X && x < c.X+c.W {
+				return b
+			}
+		}
+	}
+	return -1
+}

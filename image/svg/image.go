@@ -24,10 +24,30 @@ const (
 	maxImageDepth  = 8 // SVG images inside SVG images
 )
 
+// imageBudget is what all the <image> content of a document, nested
+// SVG images included, may still take: maxImagePixels decoded pixels
+// and maxImageBytes of image data (after gzip) in total, so that many
+// small, highly compressed images cannot each take the per-image limit
+// (#389).
+type imageBudget struct {
+	pixels, bytes int64
+}
+
+// spend takes n from *left, reporting false (and taking nothing) when
+// it would go below zero.
+func spend(left *int64, n int64) bool {
+	if n > *left {
+		return false
+	}
+	*left -= n
+	return true
+}
+
 // nesting is the state an SVG <image>'s document shares with the
 // documents that reference it.
 type nesting struct {
 	budget *int
+	img    *imageBudget
 	depth  int // how many SVG images enclose this one
 }
 
@@ -174,23 +194,25 @@ func (c *conv) decodeImage(u string) *loaded {
 			return nil
 		}
 	}
-	if len(data) > maxImageBytes {
-		return nil
-	}
 	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
 		// svgz
 		zr, err := gzip.NewReader(bytes.NewReader(data))
 		if err != nil {
 			return nil
 		}
-		data, err = io.ReadAll(io.LimitReader(zr, maxImageBytes))
-		if err != nil {
+		// Read at most what is left of the budget, plus one byte to
+		// tell a document that would go over it.
+		data, err = io.ReadAll(io.LimitReader(zr, c.img.bytes+1))
+		if err != nil || !spend(&c.img.bytes, int64(len(data))) {
 			return nil
 		}
 		return c.svgImage(u, data)
 	}
+	if !spend(&c.img.bytes, int64(len(data))) {
+		return nil
+	}
 	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-		if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		if cfg.Width <= 0 || cfg.Height <= 0 || !spend(&c.img.pixels, int64(cfg.Width)*int64(cfg.Height)) {
 			return nil
 		}
 		img, _, err := image.Decode(bytes.NewReader(data))
@@ -221,7 +243,7 @@ func looksLikeSVG(data []byte) bool {
 func (c *conv) svgImage(u string, data []byte) *loaded {
 	n := c.opts.nest
 	if n == nil {
-		n = &nesting{budget: c.budget}
+		n = &nesting{budget: c.budget, img: c.img}
 	}
 	if n.depth >= maxImageDepth {
 		return nil
@@ -229,7 +251,7 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 	sub := &Options{
 		BaseURL:   u,
 		Languages: c.opts.Languages,
-		nest:      &nesting{budget: n.budget, depth: n.depth + 1},
+		nest:      &nesting{budget: n.budget, img: n.img, depth: n.depth + 1},
 	}
 	if strings.HasPrefix(strings.ToLower(u), "data:") {
 		sub.BaseURL = ""

@@ -221,6 +221,21 @@ func (d dict) int(op, i int) (int, bool) {
 // of the table, so they stay under 1.
 const privateDictBudget = 2
 
+// checkFDArray reports an error when the Font DICTs of an FDArray INDEX
+// total more than privateDictBudget times the table (tableLen bytes).
+// INDEX offsets need not increase, so entries may alias or overlap and
+// every Font DICT could span the whole payload (#390); real fonts' Font
+// DICTs are disjoint and total under the INDEX's payload.
+func checkFDArray(x cffIndex, tableLen int) error {
+	budget := int64(privateDictBudget) * int64(tableLen)
+	for i := 0; i < x.count; i++ {
+		if budget -= int64(len(x.get(i))); budget < 0 {
+			return fmt.Errorf("%w: CFF Font DICTs overlap", ErrMalformed)
+		}
+	}
+	return nil
+}
+
 func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 	if d.u8(0) != 1 {
 		return nil, fmt.Errorf("%w: CFF version %d", ErrUnsupported, d.u8(0))
@@ -311,6 +326,9 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 			return nil, fmt.Errorf("%w: CID font without FDArray/FDSelect", ErrMalformed)
 		}
 		fda, _, err := readIndex(d, fdaOff)
+		if err == nil {
+			err = checkFDArray(fda, len(d))
+		}
 		if err != nil {
 			return nil, err
 		}

@@ -99,6 +99,9 @@ func parseCFF2(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		return nil, fmt.Errorf("%w: CFF2 FDArray", ErrMissing)
 	}
 	fda, _, err := readIndex2(d, fdaOff)
+	if err == nil {
+		err = checkFDArray(fda, len(d))
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -631,7 +631,16 @@ func (rd *reader) resolve(rpr *elem, pStyle string) runProps {
 	return rp
 }
 
+// maxFontNameScan is how much of a font name isCodeFont examines. It is
+// called for every run (or style), and the name can come from one style
+// or table entry shared by all of them, so examining all of a long name
+// makes reading quadratic (#385). Real font names are far shorter.
+const maxFontNameScan = 256
+
 func isCodeFont(f string) bool {
+	if len(f) > maxFontNameScan {
+		f = f[:maxFontNameScan]
+	}
 	l := strings.ToLower(f)
 	for _, m := range []string{"courier", "consolas", "menlo", "monaco", "lucida console", "lucida sans typewriter", "inconsolata", "mono", "code", "andale"} {
 		if strings.Contains(l, m) {
@@ -756,10 +765,18 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 			}
 		case "AlternateContent":
 			// Prefer the fallback's content when the choice is unknown.
-			if fb := k.child("Fallback"); fb != nil {
-				rd.run(&elem{name: "r", kids: append([]*elem{e.child("rPr")}, fb.kids...)}, ctx, link)
-			} else if ch := k.child("Choice"); ch != nil {
-				rd.run(&elem{name: "r", kids: append([]*elem{e.child("rPr")}, ch.kids...)}, ctx, link)
+			// The synthetic run carries the outer run's rPr only when it
+			// has one: a nil kid would fault in elem.child (#383).
+			alt := k.child("Fallback")
+			if alt == nil {
+				alt = k.child("Choice")
+			}
+			if alt != nil {
+				kids := make([]*elem, 0, len(alt.kids)+1)
+				if rpr := e.child("rPr"); rpr != nil {
+					kids = append(kids, rpr)
+				}
+				rd.run(&elem{name: "r", kids: append(kids, alt.kids...)}, ctx, link)
 			}
 		}
 	}

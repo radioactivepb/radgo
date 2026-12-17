@@ -212,19 +212,21 @@ func (r *Reader) loadPages() {
 		rotate Object
 		depth  int
 	}
+	// A node is marked seen when it is pushed, not when it is popped, and
+	// an indirect /Kids array is expanded once: otherwise nodes that share
+	// one /Kids array each push all of it again, and the copies pile up on
+	// the stack (256 x len(Kids) items, #386). Every push now comes from a
+	// distinct object, so the stack is bounded by the file.
 	seen := map[Ref]bool{}
+	seenKids := map[Ref]bool{}
 	stack := []item{{node: root["Pages"]}}
+	if rf, ok := root["Pages"].(Ref); ok {
+		seen[rf] = true
+	}
 	for len(stack) > 0 && len(r.pages) < maxPages {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		var ref Ref
-		if rf, ok := it.node.(Ref); ok {
-			if seen[rf] {
-				continue
-			}
-			seen[rf] = true
-			ref = rf
-		}
+		ref, _ := it.node.(Ref)
 		d, ok := r.resolve(it.node).(Dict)
 		if !ok || it.depth > maxDepth {
 			continue
@@ -242,8 +244,25 @@ func (r *Reader) loadPages() {
 			r.pages = append(r.pages, r.newPage(d, ref, it.res, it.media, it.crop, it.rotate))
 			continue
 		}
-		for i := len(kids) - 1; i >= 0; i-- {
-			stack = append(stack, item{kids[i], it.res, it.media, it.crop, it.rotate, it.depth + 1})
+		if kr, ok := d["Kids"].(Ref); ok {
+			if seenKids[kr] {
+				continue
+			}
+			seenKids[kr] = true
+		}
+		// Keep the first occurrence of a repeated kid, in array order.
+		var push []Object
+		for _, k := range kids {
+			if rf, ok := k.(Ref); ok {
+				if seen[rf] {
+					continue
+				}
+				seen[rf] = true
+			}
+			push = append(push, k)
+		}
+		for i := len(push) - 1; i >= 0; i-- {
+			stack = append(stack, item{push[i], it.res, it.media, it.crop, it.rotate, it.depth + 1})
 		}
 	}
 	if len(r.pages) == 0 {

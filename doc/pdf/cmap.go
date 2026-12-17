@@ -15,7 +15,27 @@ const (
 	maxCMapEntries = 1 << 20 // single-code mappings in the maps
 	maxCMapRanges  = 2048    // long base-form bfranges, scanned for each code (code to Unicode)
 	maxCIDRanges   = 1 << 20 // searched by binary search
+	// maxCodespaceRanges bounds codespace ranges, which are scanned for
+	// each code (#395); real CMaps declare a few.
+	maxCodespaceRanges = 256
+	// maxCodeText bounds the text one code maps to, in runes (UTF-16
+	// units for a bfrange base). Every use of the code adds it to the
+	// page text, so without a bound a small file gives n codes x k
+	// characters (#387); real maps give a few (ligatures, decompositions).
+	maxCodeText = 32
 )
+
+// capCodeText cuts s to at most maxCodeText runes.
+func capCodeText(s string) string {
+	n := 0
+	for i := range s {
+		if n == maxCodeText {
+			return s[:i]
+		}
+		n++
+	}
+	return s
+}
 
 type codeRange struct {
 	lo, hi []byte
@@ -256,7 +276,17 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 			for i := 0; i+1 < len(stack); i += 2 {
 				lo, ok1 := stack[i].(String)
 				hi, ok2 := stack[i+1].(String)
-				if ok1 && ok2 && len(lo) == len(hi) && len(lo) >= 1 && len(lo) <= 4 {
+				if !ok1 || !ok2 || len(lo) != len(hi) || len(lo) < 1 || len(lo) > 4 || len(c.space) >= maxCodespaceRanges {
+					continue
+				}
+				dup := false
+				for _, r := range c.space {
+					if string(r.lo) == string(lo) && string(r.hi) == string(hi) {
+						dup = true
+						break
+					}
+				}
+				if !dup {
 					c.space = append(c.space, codeRange{[]byte(lo), []byte(hi)})
 				}
 			}
@@ -275,7 +305,7 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 					dst = glyphUnicode(string(v))
 				}
 				if len(c.uni) < maxCMapEntries {
-					c.uni[codeKey(bytesCode([]byte(src)), len(src))] = dst
+					c.uni[codeKey(bytesCode([]byte(src)), len(src))] = capCodeText(dst)
 				}
 			}
 			stack = stack[:0]
@@ -296,10 +326,13 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 					if len(v) == 1 {
 						r.base = []uint16{uint16(v[0])}
 					}
+					if len(r.base) > maxCodeText {
+						r.base = r.base[:maxCodeText]
+					}
 				case Array:
 					for _, e := range v {
 						s, _ := e.(String)
-						r.list = append(r.list, decodeUnicodeDst([]byte(s)))
+						r.list = append(r.list, capCodeText(decodeUnicodeDst([]byte(s))))
 					}
 				default:
 					continue

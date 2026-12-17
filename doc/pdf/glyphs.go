@@ -42,10 +42,22 @@ func loadGlyphs() {
 	}
 }
 
+// maxGlyphName is the longest glyph name glyphUnicode reads: the PDF
+// implementation limit for a name (ISO 32000-1 Annex C, 127 bytes), so at
+// most 31 UTF-16 units from a "uni" name.
+const maxGlyphName = 127
+
 // glyphUnicode maps a glyph name to text by the Adobe Glyph List
 // specification: AGL names, uniXXXX sequences, uXXXX[XX], with suffixes
 // after a period dropped and ligatures split on underscores.
+//
+// A name longer than maxGlyphName gives no text: it is called for every
+// glyph shown, and a "uni" name of any length would map one code to any
+// amount of text, parsed again for each glyph (#387).
 func glyphUnicode(name string) string {
+	if len(name) > maxGlyphName {
+		return ""
+	}
 	glyphOnce.Do(loadGlyphs)
 	if s, ok := glyphMap[name]; ok {
 		return s

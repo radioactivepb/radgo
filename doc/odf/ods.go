@@ -229,8 +229,9 @@ func readRowsIn(e *node, sh *Sheet, budget *int, empty *int) error {
 				rep = n
 			}
 			if len(row) == 0 {
-				// Empty rows count only when content follows.
-				*empty = min(*empty+rep, 1<<21)
+				// Empty rows count only when content follows. rep is
+				// clamped first so the sum cannot wrap (#393).
+				*empty = min(*empty+min(rep, 1<<21), 1<<21)
 				continue
 			}
 			if *empty > *budget {
@@ -271,7 +272,7 @@ func readRow(e *node, budget *int) ([]Cell, error) {
 			rep = n
 		}
 		if cell == (Cell{}) {
-			pending += rep
+			pending += min(rep, 1<<20) // clamped so the sum cannot wrap (#393)
 			if pending > 1<<20 {
 				pending = 1 << 20 // beyond the last column; only matters if content follows
 			}

@@ -151,7 +151,9 @@
 // page's content streams or the form XObjects and Type 3 glyph
 // procedures it draws, is reported:
 // Page.Contents, Chars and Text return what they read with an error
-// wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it).
+// wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it). The text
+// of one character code is at most 32 characters (from a ToUnicode map or
+// a glyph name), and an embedded CMap keeps at most 256 codespace ranges.
 //
 // # Third-party data
 //

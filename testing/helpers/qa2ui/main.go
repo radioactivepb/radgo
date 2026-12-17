@@ -68,6 +68,9 @@ func main() {
 		s.LocaleFormat = true
 		s.Locale = loc
 		s.Label = loc
+		// NewSpinBox rounded the value with Decimals at 0 (1234568):
+		// set it again now that Decimals is 2 (W7C, 2.0 Windows rerun).
+		s.SetValue(1234567.89)
 		return widget.Row(widget.NewLabel(loc), s).WithGap(8)
 	}
 

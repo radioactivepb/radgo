@@ -893,7 +893,7 @@ func (z *Reader) fill() {
 			return
 		}
 	}
-	for f.outPos == z.readPos && len(f.out)-f.outPos >= maxMatch*2 {
+	for f.pendLen == 0 && f.outPos == z.readPos && len(f.out)-f.outPos >= maxMatch*2 {
 		err := f.step()
 		switch err {
 		case nil:

@@ -105,6 +105,9 @@ type x11Backend struct {
 	// it (it could not be set up) they stay inside the app.
 	sel  *x11.Selections
 	clip x11Clip
+	// richClip is the data of SetClipboardData beyond text, nil after
+	// SetClipboard (x11clipdata_linux.go).
+	richClip *x11ClipData
 	// dnd is XDND drag and drop (x11dnd_linux.go); off without sel.
 	dnd x11Dnd
 	// ime is the input method connection and its state (x11ime_linux.go).
@@ -425,6 +428,9 @@ func (b *x11Backend) selections() x11Selection {
 // setClipboard takes the clipboard or the primary selection; like the
 // Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
+	if !primary {
+		b.richClip = nil
+	}
 	b.clip.set(b.selections(), primary, text)
 }
 

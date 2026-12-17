@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,7 +155,7 @@ type decoder struct {
 
 // enter marks a collection as being decoded; it fails when the collection
 // contains an alias to itself.
-func (d *decoder) enter(path []string, n *Node) (func(), error) {
+func (d *decoder) enter(path *pathNode, n *Node) (func(), error) {
 	if d.active[n] {
 		return nil, d.errf(path, n, "anchor %q refers to a collection that contains itself", n.Anchor)
 	}
@@ -176,8 +177,8 @@ var (
 	anySliceType  = reflect.TypeFor[[]any]()
 )
 
-func (d *decoder) errf(path []string, n *Node, format string, args ...any) error {
-	e := &DecodeError{Key: strings.Join(path, "."), Msg: fmt.Sprintf(format, args...)}
+func (d *decoder) errf(path *pathNode, n *Node, format string, args ...any) error {
+	e := &DecodeError{Key: path.String(), Msg: fmt.Sprintf(format, args...)}
 	if n != nil {
 		e.Line, e.Column = n.Line, n.Column
 	}
@@ -196,7 +197,7 @@ func kindName(n *Node) string {
 	return n.Kind.String()
 }
 
-func (d *decoder) mismatch(path []string, n *Node, t reflect.Type) error {
+func (d *decoder) mismatch(path *pathNode, n *Node, t reflect.Type) error {
 	return d.errf(path, n, "cannot decode %s %q into Go value of type %s", kindName(n), shorten(n.Value), t)
 }
 
@@ -207,7 +208,56 @@ func shorten(s string) string {
 	return s
 }
 
-func extend(path []string, k string) []string { return append(path[:len(path):len(path)], k) }
+// pathNode is one step of the key path to the node being decoded, linked to
+// its parent. Stepping down costs O(1); the path text is built only for an
+// error (#440). A nil *pathNode is the root.
+type pathNode struct {
+	parent *pathNode
+	name   string
+	idx    int // sequence index, or -1 for a mapping key
+}
+
+// key returns the path of the value under mapping key k.
+func (p *pathNode) key(k string) *pathNode { return &pathNode{parent: p, name: k, idx: -1} }
+
+// index returns the path of sequence element i.
+func (p *pathNode) index(i int) *pathNode { return &pathNode{parent: p, idx: i} }
+
+// keyNode returns the path of the value under the mapping key node k.
+func (p *pathNode) keyNode(k *Node) *pathNode {
+	if k.Kind == ScalarNode {
+		return p.key(k.Value)
+	}
+	return p.key("?")
+}
+
+// maxPathText bounds the key path text of an error; a longer path keeps
+// its last steps after "...".
+const maxPathText = 1024
+
+// String returns the dotted key path, at most about maxPathText bytes.
+func (p *pathNode) String() string {
+	var parts []string
+	n := 0
+	cut := false
+	for q := p; q != nil; q = q.parent {
+		s := q.name
+		if q.idx >= 0 {
+			s = strconv.Itoa(q.idx)
+		}
+		if n+len(s) > maxPathText && len(parts) > 0 {
+			cut = true
+			break
+		}
+		parts = append(parts, s)
+		n += len(s) + 1
+	}
+	if cut {
+		parts = append(parts, "...")
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, ".")
+}
 
 // countNodes returns the number of nodes in n's subtree, not following
 // aliases. It fails on a tree nested deeper than maxDepth, which also
@@ -245,7 +295,7 @@ func (d *decoder) treeSize(n *Node) (int, error) {
 
 // charge adds alias-expanded visits to the budget and fails once it is
 // exhausted.
-func (d *decoder) charge(path []string, n *Node, visits int) error {
+func (d *decoder) charge(path *pathNode, n *Node, visits int) error {
 	if d.budget == 0 {
 		d.budget = min(aliasCap, max(aliasFloor, aliasRatio*d.nodes))
 	}
@@ -256,7 +306,7 @@ func (d *decoder) charge(path []string, n *Node, visits int) error {
 	return nil
 }
 
-func (d *decoder) value(path []string, n *Node, rv reflect.Value) error {
+func (d *decoder) value(path *pathNode, n *Node, rv reflect.Value) error {
 	if d.inAlias > 0 {
 		if err := d.charge(path, n, 1); err != nil {
 			return err
@@ -330,7 +380,7 @@ func (d *decoder) value(path []string, n *Node, rv reflect.Value) error {
 	return d.mismatch(path, n, t)
 }
 
-func (d *decoder) wrap(path []string, n *Node, err error) error {
+func (d *decoder) wrap(path *pathNode, n *Node, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -399,7 +449,7 @@ func (d *decoder) scalarValue(n *Node) (any, string) {
 	return n.Value, strTag
 }
 
-func (d *decoder) scalarAny(path []string, n *Node, rv reflect.Value) error {
+func (d *decoder) scalarAny(path *pathNode, n *Node, rv reflect.Value) error {
 	if rv.NumMethod() != 0 {
 		return d.mismatch(path, n, rv.Type())
 	}
@@ -415,7 +465,7 @@ func (d *decoder) scalarAny(path []string, n *Node, rv reflect.Value) error {
 	return nil
 }
 
-func (d *decoder) scalar(path []string, n *Node, rv reflect.Value) error {
+func (d *decoder) scalar(path *pathNode, n *Node, rv reflect.Value) error {
 	t := rv.Type()
 	v, tag := d.scalarValue(n)
 
@@ -546,7 +596,7 @@ func (d *decoder) scalar(path []string, n *Node, rv reflect.Value) error {
 	return nil
 }
 
-func (d *decoder) sequence(path []string, n *Node, rv reflect.Value) error {
+func (d *decoder) sequence(path *pathNode, n *Node, rv reflect.Value) error {
 	t := rv.Type()
 	switch rv.Kind() {
 	case reflect.Interface:
@@ -561,7 +611,7 @@ func (d *decoder) sequence(path []string, n *Node, rv reflect.Value) error {
 	case reflect.Slice:
 		s := reflect.MakeSlice(t, len(n.Content), len(n.Content))
 		for i, c := range n.Content {
-			if err := d.value(extend(path, strconv.Itoa(i)), c, s.Index(i)); err != nil {
+			if err := d.value(path.index(i), c, s.Index(i)); err != nil {
 				return err
 			}
 		}
@@ -571,7 +621,7 @@ func (d *decoder) sequence(path []string, n *Node, rv reflect.Value) error {
 			return d.errf(path, n, "sequence of %d elements does not fit %s", len(n.Content), t)
 		}
 		for i, c := range n.Content {
-			if err := d.value(extend(path, strconv.Itoa(i)), c, rv.Index(i)); err != nil {
+			if err := d.value(path.index(i), c, rv.Index(i)); err != nil {
 				return err
 			}
 		}
@@ -595,7 +645,7 @@ type mergeSource struct {
 // (#419). A later use is charged the visits the first one
 // was, so the budget sees the same total as expanding again would give.
 // The result is shared; callers must not change it.
-func (d *decoder) mergePairs(path []string, n, s *Node) ([][2]*Node, error) {
+func (d *decoder) mergePairs(path *pathNode, n, s *Node) ([][2]*Node, error) {
 	if m, ok := d.merges[s]; ok {
 		if err := d.charge(path, s, m.visits); err != nil {
 			return nil, err
@@ -633,7 +683,7 @@ func (d *decoder) mergePairs(path []string, n, s *Node) ([][2]*Node, error) {
 
 // pairs returns a mapping's key/value nodes with merge keys expanded and
 // duplicate keys rejected.
-func (d *decoder) pairs(path []string, n *Node) ([][2]*Node, error) {
+func (d *decoder) pairs(path *pathNode, n *Node) ([][2]*Node, error) {
 	var out [][2]*Node
 	seen := map[string]bool{}
 	var merged [][2]*Node
@@ -687,14 +737,7 @@ func (d *decoder) pairs(path []string, n *Node) ([][2]*Node, error) {
 	return out, nil
 }
 
-func keyPath(path []string, k *Node) []string {
-	if k.Kind == ScalarNode {
-		return extend(path, k.Value)
-	}
-	return extend(path, "?")
-}
-
-func (d *decoder) mapping(path []string, n *Node, rv reflect.Value) error {
+func (d *decoder) mapping(path *pathNode, n *Node, rv reflect.Value) error {
 	t := rv.Type()
 	switch rv.Kind() {
 	case reflect.Interface:
@@ -728,11 +771,11 @@ func (d *decoder) mapping(path []string, n *Node, rv reflect.Value) error {
 		}
 		for _, p := range ps {
 			kv := reflect.New(t.Key()).Elem()
-			if err := d.value(keyPath(path, p[0]), p[0], kv); err != nil {
+			if err := d.value(path.keyNode(p[0]), p[0], kv); err != nil {
 				return err
 			}
 			ev := reflect.New(t.Elem()).Elem()
-			if err := d.value(keyPath(path, p[0]), p[1], ev); err != nil {
+			if err := d.value(path.keyNode(p[0]), p[1], ev); err != nil {
 				return err
 			}
 			if !kv.Comparable() {
@@ -760,15 +803,15 @@ func (d *decoder) mapping(path []string, n *Node, rv reflect.Value) error {
 					continue
 				}
 				if d.strict {
-					return d.errf(extend(path, k.Value), k, "unknown field")
+					return d.errf(path.key(k.Value), k, "unknown field")
 				}
 				continue
 			}
 			fv, err := fieldByIndex(rv, f.index)
 			if err != nil {
-				return d.errf(extend(path, k.Value), k, "%v", err)
+				return d.errf(path.key(k.Value), k, "%v", err)
 			}
-			if err := d.value(extend(path, k.Value), p[1], fv); err != nil {
+			if err := d.value(path.key(k.Value), p[1], fv); err != nil {
 				return err
 			}
 		}
@@ -778,7 +821,7 @@ func (d *decoder) mapping(path []string, n *Node, rv reflect.Value) error {
 	return nil
 }
 
-func (d *decoder) inlineMap(path []string, rv reflect.Value, f *field, p [2]*Node) error {
+func (d *decoder) inlineMap(path *pathNode, rv reflect.Value, f *field, p [2]*Node) error {
 	fv, err := fieldByIndex(rv, f.index)
 	if err != nil {
 		return d.errf(path, p[0], "%v", err)
@@ -787,11 +830,11 @@ func (d *decoder) inlineMap(path []string, rv reflect.Value, f *field, p [2]*Nod
 		fv.Set(reflect.MakeMap(fv.Type()))
 	}
 	kv := reflect.New(fv.Type().Key()).Elem()
-	if err := d.value(keyPath(path, p[0]), p[0], kv); err != nil {
+	if err := d.value(path.keyNode(p[0]), p[0], kv); err != nil {
 		return err
 	}
 	ev := reflect.New(fv.Type().Elem()).Elem()
-	if err := d.value(keyPath(path, p[0]), p[1], ev); err != nil {
+	if err := d.value(path.keyNode(p[0]), p[1], ev); err != nil {
 		return err
 	}
 	if !kv.Comparable() {

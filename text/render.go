@@ -121,7 +121,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if !r.NoGamma {
 		adj = gammaLevel(fg, solid)
 	}
-	if !r.NoStemDarkening && stemDarkenDefault {
+	if solid && !r.NoStemDarkening && stemDarkenDefault {
 		adj |= adjDarken
 	}
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {

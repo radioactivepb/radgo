@@ -279,3 +279,33 @@ func loadGray(t *testing.T, name string) *gfx.Surface {
 	}
 	return s
 }
+
+// TestGradientTextPlain checks that text in a gradient gets neither gamma
+// nor stem darkening, as doc.go says: drawn with the defaults it matches
+// the same text with both switched off.
+func TestGradientTextPlain(t *testing.T) {
+	old := stemDarkenDefault
+	stemDarkenDefault = true
+	defer func() { stemDarkenDefault = old }()
+	dv, _ := testFonts(t)
+	grad := gfx.LinearGradient{
+		End:   gfx.Point{X: 260},
+		Stops: []gfx.Stop{{Offset: 0, Color: gfx.RGB(0, 0, 0)}, {Offset: 1, Color: gfx.RGB(0, 0, 255)}},
+	}
+	draw := func(r *Renderer) *gfx.Surface {
+		s := gfx.NewSurface(260, 24)
+		s.Clear(gfx.RGB(255, 255, 255))
+		r.DrawString(s, NewFace(12, dv), sample, 4, 17, grad)
+		return s
+	}
+	on, off := draw(&Renderer{}), draw(&Renderer{NoGamma: true, NoStemDarkening: true})
+	diff := 0
+	for i := range on.Pix {
+		if on.Pix[i] != off.Pix[i] {
+			diff++
+		}
+	}
+	if diff != 0 {
+		t.Errorf("gradient text with the defaults differs from plain in %d bytes", diff)
+	}
+}

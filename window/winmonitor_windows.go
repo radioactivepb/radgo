@@ -22,7 +22,9 @@ import (
 // big icon sizes at the window's DPI, sent with WM_SETICON; the window
 // class icon (resource 1, or the system's) comes back with no images.
 // Monitors come from EnumDisplayMonitors and GetMonitorInfoW
-// (MONITORINFOEXW: the device name, such as \\.\DISPLAY1), their scale
+// (MONITORINFOEXW: the device name, such as \\.\DISPLAY1, which names the
+// monitor when EnumDisplayDevicesW knows no model), their name from
+// EnumDisplayDevicesW on that device (the monitor's DeviceString), their scale
 // from GetDpiForMonitor and refresh rate from EnumDisplaySettingsW. A
 // WM_DISPLAYCHANGE or WM_DPICHANGED that changes the list sends a
 // MonitorEvent; a window whose MonitorFromWindow changes after a move
@@ -35,6 +37,7 @@ var (
 	procEnumDisplayMonitors    = user32w.Proc("EnumDisplayMonitors")
 	procGetMonitorInfoW        = user32w.Proc("GetMonitorInfoW")
 	procEnumDisplaySettingsW   = user32w.Proc("EnumDisplaySettingsW")
+	procEnumDisplayDevicesW    = user32w.Proc("EnumDisplayDevicesW")
 	procCreateIconIndirect     = user32w.Proc("CreateIconIndirect")
 	procDestroyIcon            = user32w.Proc("DestroyIcon")
 	procGetSystemMetricsForDpi = user32w.Proc("GetSystemMetricsForDpi")
@@ -54,6 +57,38 @@ const (
 	devModeSize       = 220        // sizeof(DEVMODEW)
 	devModeFreq       = 184        // offsetof(DEVMODEW, dmDisplayFrequency)
 )
+
+const (
+	eddGetDeviceInterfaceName = 1 // EDD_GET_DEVICE_INTERFACE_NAME
+	displayDeviceActive       = 1 // DISPLAY_DEVICE_ACTIVE
+)
+
+// displayDevice is DISPLAY_DEVICEW.
+type displayDevice struct {
+	Size         uint32
+	DeviceName   [32]uint16
+	DeviceString [128]uint16
+	StateFlags   uint32
+	DeviceID     [128]uint16
+	DeviceKey    [128]uint16
+}
+
+// monitorModelName returns the friendly name of the monitor attached to
+// the adapter device (such as "\\.\DISPLAY1"): the DeviceString of its
+// first active monitor, for example "Generic PnP Monitor" or the model
+// from the EDID. It returns "" if Windows gives none.
+func monitorModelName(adapter *uint16) string {
+	for i := uint32(0); i < 8; i++ { // an adapter has few monitors
+		d := displayDevice{Size: uint32(unsafe.Sizeof(displayDevice{}))}
+		if r, _, _ := procEnumDisplayDevicesW.Call(uintptr(unsafe.Pointer(adapter)), uintptr(i), uintptr(unsafe.Pointer(&d)), eddGetDeviceInterfaceName); r == 0 {
+			return ""
+		}
+		if d.StateFlags&displayDeviceActive != 0 {
+			return syscall.UTF16ToString(d.DeviceString[:])
+		}
+	}
+	return ""
+}
 
 // monitorInfoEx is MONITORINFOEXW.
 type monitorInfoEx struct {
@@ -112,8 +147,12 @@ func describeMonitor(m win32.HMONITOR) (Monitor, bool) {
 	rect := func(r win32.Rect) gfx.Rect {
 		return gfx.Rect{X: float64(r.Left) / s, Y: float64(r.Top) / s, W: float64(r.Width()) / s, H: float64(r.Height()) / s}
 	}
+	name := monitorModelName(&mi.Device[0])
+	if name == "" { // fall back to the GDI device name
+		name = syscall.UTF16ToString(mi.Device[:])
+	}
 	mon := Monitor{
-		Name:     syscall.UTF16ToString(mi.Device[:]),
+		Name:     name,
 		Bounds:   rect(mi.Monitor),
 		WorkArea: rect(mi.Work),
 		Scale:    s,

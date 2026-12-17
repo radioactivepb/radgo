@@ -301,6 +301,29 @@ func (c *Conn) forget(id uint32) {
 	}
 }
 
+// maxRequest is the largest request a compositor takes: libwayland-server
+// reads requests into a 4096-byte buffer (fixed up to 1.22, the default
+// maximum since 1.23) and destroys a client that sends a longer one.
+// Like libwayland-client, which fails such a request instead of sending
+// it, send refuses it, so no binding can end the connection this way.
+const maxRequest = 4096
+
+// maxString is the longest string (without its NUL) that fits in a
+// request with only that argument: maxRequest less the header, the
+// length word and the NUL. GTK cuts titles to the same 4083 bytes.
+const maxString = maxRequest - headerSize - 4 - 1
+
+// clampString cuts s to at most n bytes, on a UTF-8 boundary.
+func clampString(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xc0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}
+
 func (c *Conn) send(id uint32, opcode uint16, build func(e *Encoder)) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
@@ -309,7 +332,7 @@ func (c *Conn) send(id uint32, opcode uint16, build func(e *Encoder)) error {
 		build(&c.enc)
 	}
 	size := headerSize + len(c.enc.buf)
-	if size > 0xffff {
+	if size > maxRequest {
 		return errors.New("wayland: request too large")
 	}
 	b := c.wbuf[:0]

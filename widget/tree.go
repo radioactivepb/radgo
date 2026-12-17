@@ -58,6 +58,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.List.s.onScroll = t.List.syncRows
 	t.PaintRow = t.paintRow
 	t.flatten()
+	t.count = len(t.flat)
 	return t
 }
 
@@ -125,7 +126,9 @@ func (t *Tree[N]) flatten() {
 		}
 	}
 	walk(t.roots, 0, -1)
-	t.count = len(t.flat)
+	// The row count goes through List.SetCount (Refresh, Attached), not
+	// set here: SetCount ends a reorder drag when the count changes,
+	// and would see no change if flatten had set it already (#209).
 }
 
 // Node returns the node shown on row i.
@@ -177,7 +180,10 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 }
 
 // Attached builds the rows once a theme is known.
-func (t *Tree[N]) Attached() { t.flatten() }
+func (t *Tree[N]) Attached() {
+	t.flatten()
+	t.List.SetCount(len(t.flat))
+}
 
 // paintRow draws row i, laid out left to right from the indent and
 // mirrored within r in a right-to-left tree.

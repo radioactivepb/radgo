@@ -157,11 +157,21 @@ func (t *Toplevel) Dispatch(op uint16, m *Decoder) error {
 // Destroy destroys the toplevel.
 func (t *Toplevel) Destroy() error { return t.destroy(0) }
 
-// SetTitle sets the window title.
-func (t *Toplevel) SetTitle(s string) error { return t.Send(2, func(e *Encoder) { e.String(s) }) }
+// SetTitle sets the window title. A title over 4083 bytes is cut there,
+// on a UTF-8 boundary, as GTK does: a longer request would make the
+// compositor close the connection.
+func (t *Toplevel) SetTitle(s string) error {
+	s = clampString(s, maxString)
+	return t.Send(2, func(e *Encoder) { e.String(s) })
+}
 
-// SetAppID sets the application id, which compositors match to a .desktop file.
-func (t *Toplevel) SetAppID(s string) error { return t.Send(3, func(e *Encoder) { e.String(s) }) }
+// SetAppID sets the application id, which compositors match to a .desktop
+// file. An id over 4083 bytes is cut there, on a UTF-8 boundary, like the
+// title.
+func (t *Toplevel) SetAppID(s string) error {
+	s = clampString(s, maxString)
+	return t.Send(3, func(e *Encoder) { e.String(s) })
+}
 
 // Move starts an interactive move, from a pointer button press with the given serial.
 func (t *Toplevel) Move(seat Object, serial uint32) error {

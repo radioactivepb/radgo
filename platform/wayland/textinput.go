@@ -5,13 +5,14 @@ package wayland
 // Bindings for text-input-unstable-v3 (input methods such as IBus and
 // Fcitx talk to applications through it).
 
-// Text input content purposes and hints (a subset).
+// Text input content purposes and hints (a subset), with the values of
+// the protocol's content_hint and content_purpose enums.
 const (
 	ContentPurposeNormal   = 0
 	ContentPurposePassword = 8
 	ContentHintNone        = 0
-	ContentHintSensitive   = 0x40
-	ContentHintHidden      = 0x80
+	ContentHintHidden      = 0x40 // hidden_text
+	ContentHintSensitive   = 0x80 // sensitive_data
 	ContentHintMultiline   = 0x200
 )
 

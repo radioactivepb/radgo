@@ -376,6 +376,10 @@ func TestGlob(t *testing.T) {
 		{"a*b*c", "aXbYbZ", false},
 		{"", "", true},
 		{"", "a", false},
+		{"*", "*0", true}, // a star is a star, even facing a '*'
+		{"a**?", "ab", true},
+		{"*a?b*c", "xxaxbyc", true},
+		{"*a?b*c", "xxaxxbc", false},
 	}
 	for _, tc := range cases {
 		if got := globMatch(tc.g, tc.s); got != tc.want {

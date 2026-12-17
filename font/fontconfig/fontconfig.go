@@ -26,12 +26,20 @@ const (
 	DefaultMaxDepth = 16      // levels of <include> nesting
 )
 
-// Internal bounds that no real configuration comes near.
+// Internal bounds that no real configuration comes near. A distribution's
+// whole configuration (fontconfig 2.15, 41 files) has about 2,300
+// elements, a few globs and names under 64 bytes.
 const (
-	maxNesting    = 64      // XML element nesting in one file
-	maxDirEntries = 10_000  // entries read from one included directory
-	maxValues     = 1024    // values of one property while rules run
-	maxWork       = 1 << 22 // values looked at or written by one run of the rules
+	maxNesting         = 64      // XML element nesting in one file
+	maxElements        = 1 << 18 // XML elements, summed over all files read
+	maxDirEntries      = 10_000  // entries read from one included directory
+	maxDirEntriesTotal = 100_000 // entries read from all included directories, plus one per directory
+	maxSkipped         = 1000    // Skipped lines kept; the rest are counted
+	maxString          = 1024    // bytes in a <string> or <family> value; longer ones are not used
+	maxGlobs           = 256     // <glob>s kept, accepting and rejecting
+	maxGlobBytes       = 64 << 10
+	maxValues          = 1024    // values of one property while rules run
+	maxWork            = 1 << 22 // work units (values, and string bytes / 8) per run of the rules
 )
 
 // Options control Load. The zero value reads the platform's default
@@ -71,9 +79,10 @@ type Options struct {
 type Config struct {
 	dirs    []string
 	rules   []rule
-	rejects []string
-	accepts []string
+	rejects []glob
+	accepts []glob
 	skipped []string
+	more    int // Skipped lines past maxSkipped
 	files   []string
 }
 
@@ -91,54 +100,35 @@ func (c *Config) Files() []string { return slices.Clone(c.files) }
 // missing or malformed, such as
 // "/etc/fonts/conf.d/10-scale-bitmap-fonts.conf:4: <match>: test on pixelsize".
 // It is for diagnostics and tests; nothing depends on its exact text.
-func (c *Config) Skipped() []string { return slices.Clone(c.skipped) }
+// After 1000 lines the rest are counted in a last line
+// ("... and N more").
+func (c *Config) Skipped() []string {
+	out := slices.Clone(c.skipped)
+	if c.more > 0 {
+		out = append(out, fmt.Sprintf("... and %d more", c.more))
+	}
+	return out
+}
 
 // Rejected reports whether a font file is excluded by <selectfont>:
 // matched by a <rejectfont><glob> and not by an <acceptfont><glob>, as
 // fontconfig decides (an accepting glob wins whatever the order). In a
 // glob "*" matches any run of characters, "/" included, and "?" any one
 // character. Patterns in <rejectfont><pattern> (by font property) are not
-// supported and reject nothing.
+// supported and reject nothing. A call costs time linear in the length
+// of path and of the globs, which are capped (see the package's Limits).
 func (c *Config) Rejected(path string) bool {
-	for _, g := range c.accepts {
-		if globMatch(g, path) {
+	for i := range c.accepts {
+		if c.accepts[i].match(path) {
 			return false
 		}
 	}
-	for _, g := range c.rejects {
-		if globMatch(g, path) {
+	for i := range c.rejects {
+		if c.rejects[i].match(path) {
 			return true
 		}
 	}
 	return false
-}
-
-// globMatch matches fontconfig's globs: '*' is any run of bytes (slashes
-// too), '?' one byte, everything else itself. Backtracking only to the
-// last '*' keeps it O(len(g)*len(s)).
-func globMatch(g, s string) bool {
-	gi, si := 0, 0
-	star, mark := -1, 0
-	for si < len(s) {
-		switch {
-		case gi < len(g) && (g[gi] == '?' || g[gi] == s[si]):
-			gi++
-			si++
-		case gi < len(g) && g[gi] == '*':
-			star, mark = gi, si
-			gi++
-		case star >= 0:
-			gi = star + 1
-			mark++
-			si = mark
-		default:
-			return false
-		}
-	}
-	for gi < len(g) && g[gi] == '*' {
-		gi++
-	}
-	return gi == len(g)
 }
 
 // Parse reads one configuration file's contents, with the default

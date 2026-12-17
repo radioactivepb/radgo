@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // kind is the type of a property value.
@@ -132,6 +134,9 @@ func parseValue(n *node) (value, bool) {
 	t := n.value()
 	switch n.name {
 	case "string":
+		if len(t) > maxString {
+			return value{}, false
+		}
 		return value{k: kString, s: t}, true
 	case "int", "double":
 		f, err := strconv.ParseFloat(t, 64)
@@ -268,7 +273,9 @@ func parseAlias(n *node) []rule {
 	for _, k := range n.kids {
 		switch k.name {
 		case "family":
-			fams = append(fams, k.value())
+			if v := k.value(); len(v) <= maxString {
+				fams = append(fams, v)
+			}
 		case "prefer", "accept", "default":
 			m := map[string]string{"prefer": "prepend", "accept": "append", "default": "append_last"}[k.name]
 			if e, ok := parseEdit(k, "family", m); ok && len(e.vals) > 0 {
@@ -384,13 +391,30 @@ func (t *test) match(p pattern) (bool, int) {
 	return false, -1
 }
 
+// strCost is the work charged for reading a string of n bytes: one unit
+// per value plus one per 8 bytes, so that long strings cost what
+// comparing them costs. Names in real configurations are short and cost
+// one to three units.
+func strCost(n int) int { return n >> 3 }
+
+// testCost is the work charged for running t over vals: each value is
+// read once and compared with t's value.
+func (t *test) cost(vals []value) int {
+	c := 1 + len(vals)*(1+strCost(len(t.v.s)))
+	for _, v := range vals {
+		c += strCost(len(v.s))
+	}
+	return c
+}
+
 // apply runs r over p, as FcConfigSubstituteWithPat does for one rule,
-// and returns its cost: the number of values it looked at or wrote.
+// and returns its cost in work units (see strCost): the values it looked
+// at or wrote, and the string bytes it compared.
 func (r *rule) apply(p pattern) (cost int) {
 	var at map[string]int // property -> matched value index
 	for i := range r.tests {
 		t := &r.tests[i]
-		cost += 1 + len(p[t.obj])
+		cost += t.cost(p[t.obj])
 		ok, idx := t.match(p)
 		if !ok {
 			return cost
@@ -531,8 +555,8 @@ func (p Pattern) pattern() pattern {
 	return q
 }
 
-// run applies the rules for one target in order, until maxWork value
-// operations have been spent.
+// run applies the rules for one target in order, until maxWork units of
+// work (see strCost) have been spent.
 func (c *Config) run(p pattern, font bool) {
 	work := 0
 	for i := range c.rules {
@@ -569,12 +593,44 @@ func (c *Config) Substitute(p Pattern) []string {
 	q := p.pattern()
 	c.run(q, false)
 	var out []string
+	seen := map[string]bool{}
 	for _, v := range q["family"] {
-		if !slices.ContainsFunc(out, func(s string) bool { return strings.EqualFold(s, v.s) }) {
+		if k := foldKey(v.s); !seen[k] {
+			seen[k] = true
 			out = append(out, v.s)
 		}
 	}
 	return out
+}
+
+// foldKey maps s to a key that is equal for two strings exactly when
+// strings.EqualFold says they are: each rune is replaced by the smallest
+// rune of its simple case-folding orbit (invalid bytes by U+FFFD, as
+// EqualFold decodes them). It lets a map stand in for pairwise
+// EqualFold, which is quadratic in the number of names.
+func foldKey(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		// Each ASCII letter's orbit ({k, K, U+212A}, {s, S, U+017F}, ...)
+		// has its upper case form as the smallest rune.
+		return strings.ToUpper(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		b.WriteRune(m)
+	}
+	return b.String()
 }
 
 // Switch is a setting that is on, off, or not set by the configuration.

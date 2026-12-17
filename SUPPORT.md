@@ -28,7 +28,7 @@ Anything not listed may build, but no fixes are promised.
 | Version | Support |
 | --- | --- |
 | 2.x (latest minor) | bug fixes and security fixes |
-| 1.x | critical and security fixes only, for 3 months after 2.0.0 (proposed; Josh to confirm) |
+| 1.x | none once 2.0.0 is released: everything that uses radlib and radui moves to v2 (Josh, 2026-12-17) |
 
 Vulnerabilities: see [SECURITY.md](SECURITY.md).
 

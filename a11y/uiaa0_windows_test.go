@@ -40,10 +40,10 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/image/gfx"
-	"git.radon.win/radon/radlib-go/sys/win32"
-	"git.radon.win/radon/radui-go/internal/winhook"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radui-go/v2/internal/winhook"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 var (

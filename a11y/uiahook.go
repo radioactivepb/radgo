@@ -8,7 +8,7 @@ package a11y
 import (
 	"runtime/debug"
 
-	"git.radon.win/radon/radui-go/internal/winhook"
+	"git.radon.win/radon/radui-go/v2/internal/winhook"
 )
 
 // hookFuncs is what the hook needs from its owner (the adapter in slice

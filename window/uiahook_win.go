@@ -1,6 +1,6 @@
 package window
 
-import "git.radon.win/radon/radui-go/internal/winhook"
+import "git.radon.win/radon/radui-go/v2/internal/winhook"
 
 // uiaHook gives the accessibility adapter (package a11y, through
 // internal/winhook) the messages UI Automation needs from a top-level

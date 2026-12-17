@@ -3,7 +3,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/internal/winhook"
+	"git.radon.win/radon/radui-go/v2/internal/winhook"
 )
 
 func TestUIAHook(t *testing.T) {

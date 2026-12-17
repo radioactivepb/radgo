@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radui-go/internal/winhook"
+	"git.radon.win/radon/radui-go/v2/internal/winhook"
 )
 
 // TestUIAHook drives the window procedure hook with the fake UIA, for a

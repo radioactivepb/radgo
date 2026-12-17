@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/sys/win32"
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
 )
 
 // TestUIAFindProcsMissing: a missing function or DLL gives an error that

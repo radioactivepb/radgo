@@ -42,7 +42,7 @@ type textHost struct {
 	text string
 }
 
-func (h *textHost) SetClipboard(s string)      { h.text = s }
+func (h *textHost) SetClipboard(s string)     { h.text = s }
 func (h *textHost) Clipboard() (string, bool) { return h.text, h.text != "" }
 
 func TestRichTextCopiesHTML(t *testing.T) {

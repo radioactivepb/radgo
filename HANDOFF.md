@@ -39,7 +39,7 @@ Read in this order: this file → `DECISIONS.md` (Josh's standing rules and ever
 
 **Policies:** the X11 backend is best-effort, tested under XWayland and Xvfb CI, not on native X11. No Intel Macs. Test files only under `~/Downloads/radtest-<version>`. Nightly fuzz and bench jobs run on v2.
 
-**Open:** Josh to confirm the SUPPORT.md 1.x window (proposed: 3 months of critical and security fixes). The bench job needs token write access for the bench-data branch.
+**Open:** The bench job needs token write access for the bench-data branch. (Decided Dec 17: no 1.x support after 2.0.0; final fuzz sweep of 109 parser targets on 744cd8f4 was clean.)
 
 **2.1 branches** are pushed but not merged until after the 2.0 tag: `v2-341-argon2-bcrypt` (needs a password-DB example) and `v2-343-semver-lru-glob`.
 

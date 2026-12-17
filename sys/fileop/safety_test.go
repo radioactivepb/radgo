@@ -303,7 +303,7 @@ func TestMoveMergeRenames(t *testing.T) {
 	d := t.TempDir()
 	write(t, filepath.Join(d, "src/P/sub/new"), "n")
 	write(t, filepath.Join(d, "dst/P/sub/old"), "o")
-	before := mustStat(t, filepath.Join(d, "src/P/sub/new"))
+	before := statHandle(t, filepath.Join(d, "src/P/sub/new"))
 	if err := Move(bg, []string{filepath.Join(d, "src/P")}, filepath.Join(d, "dst"), answer(Replace, true)); err != nil {
 		t.Fatal(err)
 	}

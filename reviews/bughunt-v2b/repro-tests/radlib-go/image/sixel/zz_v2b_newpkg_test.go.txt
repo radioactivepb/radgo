@@ -1,0 +1,35 @@
+package sixel
+
+import (
+	"math"
+	"testing"
+)
+
+// maxSide*maxSide is computed in int64 without an overflow check, so a
+// large MaxSide wraps maxPixels: a valid image decodes to nil, or the
+// decoder panics.
+func TestV2BHugeMaxSide(t *testing.T) {
+	data := []byte("#1~~~~-~~~~") // 4x12
+	check := func(name string, f func() any) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s: panic: %v", name, r)
+			}
+		}()
+		if f() == nil {
+			t.Errorf("%s: nil image", name)
+		}
+	}
+	check("Decode(data, 1<<32)", func() any {
+		if img := Decode(data, 1<<32); img != nil {
+			return img
+		}
+		return nil
+	})
+	check("DecodeOptions(MaxSide: MaxInt, MaxPixels: -1)", func() any {
+		if img := DecodeOptions(data, &Options{MaxSide: math.MaxInt, MaxPixels: -1}); img != nil {
+			return img
+		}
+		return nil
+	})
+}

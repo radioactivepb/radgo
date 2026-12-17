@@ -29,6 +29,24 @@ func TestSpinBoxLocaleFormat(t *testing.T) {
 	}
 }
 
+// The 2.0 smoke kit's qa2ui helper (W7C) shows 1234567.89 with two
+// decimals in ar-EG; Josh saw the last two digits as ٠٠. The helper set
+// Decimals after NewSpinBox without SetValue, so the value had already
+// been rounded to 1234568 (Decimals was 0). With SetValue the text ends
+// in ٨٩ (U+0668 U+0669); without it in ٠٠, which is what was on screen.
+func TestSpinBoxArabicDigitsQA2(t *testing.T) {
+	want := []rune{0x661, 0x66C, 0x662, 0x663, 0x664, 0x66C, 0x665, 0x666, 0x667, 0x66B, 0x668, 0x669}
+	sb := NewSpinBox(-10000000, 10000000, 1234567.89, 1, nil)
+	sb.Decimals, sb.LocaleFormat, sb.Locale = 2, true, "ar-EG"
+	if got := []rune(sb.format(sb.Value())); string(got) != "١٬٢٣٤٬٥٦٨٫٠٠" {
+		t.Errorf("without SetValue: %U, want the value rounded by NewSpinBox", got)
+	}
+	sb.SetValue(1234567.89)
+	if got := []rune(sb.Field().Text()); string(got) != string(want) {
+		t.Errorf("ar-EG 1234567.89: %U, want %U", got, want)
+	}
+}
+
 func TestSpinBoxLocaleRoundTrip(t *testing.T) {
 	for _, loc := range []string{"en", "de", "fr", "ar", "ar-EG", "he", "hi", "fa", "de-CH", "sv"} {
 		for _, v := range []float64{0, 5, -5, 1234.5, -1234567.25, 0.75} {

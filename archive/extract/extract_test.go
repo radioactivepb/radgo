@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 type entry struct {
@@ -60,6 +61,7 @@ func TestTarCompressed(t *testing.T) {
 	for name, data := range map[string][]byte{"x.tar": tb, "x.tar.gz": gz.Bytes(), "x.tar.xz": xzb} {
 		dst := t.TempDir()
 		if err := File(dst, writeFile(t, data, name), &Options{Symlinks: true}); err != nil {
+			testutil.SkipIfSymlinkPrivilege(t, err)
 			t.Fatalf("%s: %v", name, err)
 		}
 		for p, want := range map[string]string{"dir/a.txt": "alpha", "b.txt": "beta", "dir/hard": "alpha", "dir/sym": "alpha"} {

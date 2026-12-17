@@ -398,3 +398,35 @@ func TestURIListPathsNUL(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// TestDropDecodedCap: maxDropMem bounds the decoded drop, not only the
+// raw CF_HDROP (review 2, D1). Non-ASCII names grow about 4.5 times as
+// percent-escaped file URIs, so a CF_HDROP well under the cap decodes
+// past it and is refused.
+func TestDropDecodedCap(t *testing.T) {
+	name := `C:\` + strings.Repeat("日", 1<<15) // 64 KiB of UTF-16
+	names := make([]string, 512)               // 32 MiB of CF_HDROP
+	for i := range names {
+		names[i] = name
+	}
+	raw := buildDropFiles(names)
+	if len(raw) > maxDropMem {
+		t.Fatalf("raw CF_HDROP %d bytes, want under the cap", len(raw))
+	}
+	got, err := parseDropFiles(raw, latin1Decode)
+	if err != nil || len(got) != len(names) {
+		t.Fatalf("parseDropFiles: %d names, %v", len(got), err)
+	}
+	if list, ok := dropFilesURIList(got); ok {
+		t.Errorf("decoded list of %d bytes accepted", len(list))
+	}
+	if list, ok := dropFilesURIList(got[:2]); !ok || !strings.HasPrefix(list, "file:///C:/%E6%97%A5") {
+		t.Errorf("small list refused or wrong: %v %.30q", ok, list)
+	}
+	if _, ok := dropText(strings.Repeat("x", maxDropMem+1)); ok {
+		t.Error("text over the cap accepted")
+	}
+	if b, ok := dropText("hi"); !ok || string(b) != "hi" {
+		t.Errorf("dropText: %q %v", b, ok)
+	}
+}

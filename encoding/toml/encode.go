@@ -29,7 +29,8 @@ type Marshaler interface {
 // values are left out, since TOML has no null. Map keys are sorted.
 // Simple values come first in each table, then sub-tables, then arrays of
 // tables (slices whose elements are all tables). time.Time encodes as an
-// offset date-time, time.Duration as an integer of nanoseconds, and types
+// offset date-time (in UTC when its zone offset has seconds, which TOML
+// cannot write), time.Duration as an integer of nanoseconds, and types
 // implementing encoding.TextMarshaler as strings. A string or key that is
 // not valid UTF-8 is an error. The output is valid TOML 1.0 and 1.1.
 func Marshal(v any) ([]byte, error) {
@@ -368,7 +369,7 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 	t := rv.Type()
 	switch {
 	case t == timeType:
-		tm := rv.Interface().(time.Time)
+		tm := rfc3339Time(rv.Interface().(time.Time))
 		if y := tm.Year(); y < 0 || y > 9999 {
 			return &EncodeError{Key: join(path), Msg: "year outside 0000-9999"}
 		}
@@ -461,6 +462,17 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 // make two keys one (#446).
 func invalidUTF8(path []string, what string) error {
 	return &EncodeError{Key: join(path), Msg: what + " is not valid UTF-8 (TOML text must be UTF-8)"}
+}
+
+// rfc3339Time returns t, or t in UTC when its zone offset has seconds: RFC
+// 3339 writes offsets in whole minutes, so +00:09:21 would be written
+// +00:09 and the time read back 21 seconds off. In UTC the instant is kept
+// (#451).
+func rfc3339Time(t time.Time) time.Time {
+	if _, off := t.Zone(); off%60 != 0 {
+		return t.UTC()
+	}
+	return t
 }
 
 func formatFloat(f float64, bits int) string {

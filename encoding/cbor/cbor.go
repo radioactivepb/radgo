@@ -28,7 +28,7 @@
 //	slices, arrays             array
 //	maps, structs              map
 //	nil pointer, nil interface null
-//	time.Time                  tag 1 (epoch seconds)
+//	time.Time                  tag 1 (epoch seconds; a float64 keeps about a microsecond, see EncOptions)
 //	*big.Int, big.Int          integer, or tag 2/3 bignum when it is larger than 64 bits
 //	Tag, RawTag                any tag
 //	RawMessage                 copied as is

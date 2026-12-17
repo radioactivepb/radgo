@@ -668,12 +668,22 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 		old.WidgetBase().focused = false
 		old.Event(&FocusEvent{false})
 		old.WidgetBase().Invalidate()
+		// The focus-out handler ran user code (a SpinBox commits and
+		// calls OnChange) that may have moved the focus itself. That
+		// later, nested move wins: going on would leave two widgets
+		// focused (#210).
+		if r.focus != nil {
+			return
+		}
 	}
 	if w != nil && w.WidgetBase().root == r {
 		r.focus = w
 		w.WidgetBase().focused = true
 		w.Event(&FocusEvent{true})
 		w.WidgetBase().Invalidate()
+		// A focus-in handler that moved the focus on has unfocused w
+		// through the nested move; w is then not revealed.
+		reveal = reveal && r.focus == w
 		// Every scrolling ancestor, innermost first, so a field in a
 		// view nested in another shows.
 		for p := w.WidgetBase().parent; reveal && p != nil; p = p.WidgetBase().parent {

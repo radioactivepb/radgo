@@ -574,6 +574,12 @@ func (s *Selections) convert(clock *readClock, sel, target, t uint32) (uint32, [
 	}
 }
 
+// timeBefore reports whether server time a is earlier than b. Server
+// time is a 32-bit millisecond counter that wraps every 49.7 days, so
+// times are compared as the X protocol says: a is earlier when it is
+// less than 2^31 ms behind b, modulo the wrap.
+func timeBefore(a, b uint32) bool { return int32(a-b) < 0 }
+
 func minTime(a, b time.Time) time.Time {
 	if a.Before(b) {
 		return a
@@ -635,11 +641,11 @@ func (s *Selections) Handle(ev []byte) bool {
 		}
 		for i, a := range []uint32{s.atoms.clipboard, AtomPrimary} {
 			// A clear from before we took the selection again is stale.
-			if a == sel && s.own[i].ok && t >= s.own[i].time {
+			if a == sel && s.own[i].ok && !timeBefore(t, s.own[i].time) {
 				s.own[i] = ownedSel{}
 			}
 		}
-		if s.offer.ok && s.offer.sel == sel && t >= s.offer.time {
+		if s.offer.ok && s.offer.sel == sel && !timeBefore(t, s.offer.time) {
 			s.offer = offered{}
 		}
 		return true
@@ -832,7 +838,7 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 	if r.Requestor != s.win && (r.Requestor&^s.c.Setup.ResourceMask == s.c.Setup.ResourceIDBase || s.isRoot(r.Requestor)) {
 		return
 	}
-	if !o.ok || r.Owner != s.win || (r.Time != 0 && r.Time < o.time) {
+	if !o.ok || r.Owner != s.win || (r.Time != 0 && timeBefore(r.Time, o.time)) {
 		s.endOn(r.Requestor, prop)
 		return // refused: Property stays None
 	}

@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,18 @@ import (
 	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
+
+// busInDir reports whether the D-Bus address addr is a unix socket in
+// dir. The path is escaped as D-Bus addresses are: on Windows the drive
+// colon becomes %3a ("C%3a\\Users\\..."), so it is unescaped first.
+func busInDir(addr, dir string) bool {
+	p, ok := strings.CutPrefix(addr, "unix:path=")
+	if !ok {
+		return false
+	}
+	p, err := url.PathUnescape(p)
+	return err == nil && strings.HasPrefix(p, dir)
+}
 
 func TestIsolateSession(t *testing.T) {
 	t.Setenv(testutil.E2EEnv, "")
@@ -44,11 +57,15 @@ func TestIsolateSession(t *testing.T) {
 	if got := os.Getenv("XDG_CONFIG_HOME"); !strings.HasPrefix(got, rt) {
 		t.Errorf("XDG_CONFIG_HOME = %q, not in the test's runtime directory", got)
 	}
-	if st, err := os.Stat(rt); err != nil || st.Mode().Perm() != 0o700 {
+	// Windows has no Unix permission bits: Stat reports 0777 for a
+	// directory, and the directory is private through the per-user temp
+	// folder's ACL instead, so only check the mode elsewhere.
+	if st, err := os.Stat(rt); err != nil || !st.IsDir() ||
+		(runtime.GOOS != "windows" && st.Mode().Perm() != 0o700) {
 		t.Errorf("runtime dir: %v %v", st, err)
 	}
 	for _, k := range []string{testutil.SessionBusEnv, testutil.SystemBusEnv} {
-		if v := os.Getenv(k); !strings.HasPrefix(v, "unix:path="+rt) {
+		if v := os.Getenv(k); !busInDir(v, rt) {
 			t.Errorf("%s = %q, not in the test's runtime directory", k, v)
 		}
 	}
@@ -359,7 +376,7 @@ func TestIsolateSessionE2EKeepsDisplay(t *testing.T) {
 	if os.Getenv("DISPLAY") != ":99" || os.Getenv("WAYLAND_DISPLAY") != "wayland-1" {
 		t.Errorf("display variables changed: DISPLAY=%q WAYLAND_DISPLAY=%q", os.Getenv("DISPLAY"), os.Getenv("WAYLAND_DISPLAY"))
 	}
-	if v := os.Getenv(testutil.SessionBusEnv); !strings.HasPrefix(v, "unix:path="+rt) {
+	if v := os.Getenv(testutil.SessionBusEnv); !busInDir(v, rt) {
 		t.Errorf("session bus %q, not in the test's runtime directory", v)
 	}
 }

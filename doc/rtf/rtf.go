@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 
 	"git.radon.win/radon/radlib-go/v2/doc/docx"
@@ -615,7 +616,16 @@ func (p *parser) runFor() docx.Run {
 	return r
 }
 
+// maxFontNameScan is how much of a font name isCodeFont examines. It is
+// called for every run (or style), and the name can come from one style
+// or table entry shared by all of them, so examining all of a long name
+// makes reading quadratic (#385). Real font names are far shorter.
+const maxFontNameScan = 256
+
 func isCodeFont(f string) bool {
+	if len(f) > maxFontNameScan {
+		f = f[:maxFontNameScan]
+	}
 	l := strings.ToLower(f)
 	for _, m := range []string{"courier", "consolas", "menlo", "monaco", "lucida console", "lucida sans typewriter", "inconsolata", "mono", "code", "andale"} {
 		if strings.Contains(l, m) {
@@ -661,7 +671,10 @@ func hyperlink(instr string) string {
 	}
 	// Re-split respecting quotes.
 	var args []string
-	s := strings.TrimSpace(instr[strings.Index(strings.ToUpper(instr), "HYPERLINK")+9:])
+	// Drop the first word from instr itself: an index found in an
+	// upper-cased copy need not be a valid offset in instr (#384).
+	// f[0] is the first run of non-space bytes of instr, cut at a quote.
+	s := strings.TrimSpace(strings.TrimLeftFunc(instr, unicode.IsSpace)[len(f[0]):])
 	for s != "" {
 		s = strings.TrimSpace(s)
 		if s == "" {

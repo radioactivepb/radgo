@@ -136,10 +136,12 @@ func (o Options) Encode(s string) (string, error) {
 		for _, r := range rs {
 			c := int(r)
 			if c < n {
-				delta++
-				if delta == 0 || delta > maxInt {
+				// Check before incrementing: with a 32-bit int the
+				// increment itself would wrap (#370).
+				if delta >= maxInt {
 					return "", ErrOverflow
 				}
+				delta++
 			}
 			if c == n {
 				q := delta
@@ -174,7 +176,11 @@ func (o Options) Decode(s string) (string, error) {
 	max := o.maxLength()
 	var out []rune
 	b := strings.LastIndexByte(s, '-')
-	if b < 0 {
+	if b <= 0 {
+		// RFC 3492 section 6.2 consumes the last delimiter only "if more
+		// than zero code points were consumed" before it. A delimiter at
+		// index 0 is therefore read as a digit, which it is not, and the
+		// loop below fails: "-tda" must not decode like "tda".
 		b = 0
 	} else {
 		for i := 0; i < b; i++ {

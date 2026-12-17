@@ -205,11 +205,13 @@ func buildStructInfo(t reflect.Type) *structInfo {
 
 // fieldByIndex returns the field value, allocating nil embedded pointers
 // when alloc is set; ok is false if a nil embedded pointer blocks the way.
+// A nil embedded pointer to an unexported struct type cannot be allocated
+// (#443), so it blocks the way even with alloc.
 func fieldByIndex(v reflect.Value, index []int, alloc bool) (reflect.Value, bool) {
 	for i, x := range index {
 		if i > 0 && v.Kind() == reflect.Pointer {
 			if v.IsNil() {
-				if !alloc {
+				if !alloc || !v.CanSet() {
 					return reflect.Value{}, false
 				}
 				v.Set(reflect.New(v.Type().Elem()))

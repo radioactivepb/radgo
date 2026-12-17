@@ -5,7 +5,12 @@
 //
 // The decoder's dictionary grows with the output, up to the dictionary size
 // the stream declares, so a header that claims a huge dictionary costs
-// nothing until that much data has been produced.
+// nothing until that much data has been produced. It is kept however fast
+// the output is read, so the readers refuse a stream that needs more than
+// DefaultMaxDictSize (128 MiB) with an error wrapping ErrDictTooLarge;
+// ReaderOptions.MaxDictSize raises or lowers that limit:
+//
+//	r, err := lzma.NewReaderOptions(f, &lzma.ReaderOptions{MaxDictSize: 1 << 30})
 //
 // # Quick start
 //
@@ -132,8 +137,11 @@ func (w *window) put(b byte) {
 }
 
 // valid reports whether a match distance (0-based) reaches real history.
+// The compares are in int64: int(dist) is negative on 32-bit platforms
+// for a distance of 2^31 or more, which then passed as inside any
+// dictionary (#431).
 func (w *window) valid(dist uint32) bool {
-	return int64(dist) < w.total && int(dist) < w.size
+	return int64(dist) < w.total && int64(dist) < int64(w.size)
 }
 
 // copyMatch copies up to n bytes from dist back and returns how many fit.

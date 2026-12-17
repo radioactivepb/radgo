@@ -101,11 +101,8 @@ const (
 )
 
 // mark records that the value at path was decoded, as how says.
-func (d *decodeState) mark(path []string, how uint8) {
-	if d.rec == nil {
-		return
-	}
-	if n := d.rec.lookup(path); n != nil {
+func (d *decodeState) mark(path *pathNode, how uint8) {
+	if n := d.recNode(path); n != nil {
 		n.mark |= how
 	}
 }

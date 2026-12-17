@@ -145,8 +145,10 @@ func decodeUTF8(b []byte) string {
 // DomainToASCII implements the URL Standard's "domain to ASCII".
 func DomainToASCII(domain string, beStrict bool) (string, error) {
 	var res string
-	// The URL Standard skips UTS #46 processing for ASCII input when not
-	// strict, so ASCII labels such as "xn--a" are kept as they are.
+	// The URL Standard returns an ASCII domain lowercased when not strict,
+	// "regardless of Unicode ToASCII's outcome, due to web compatibility",
+	// so ASCII labels such as "xn--a" are kept as they are (WPT agrees;
+	// browsers and Node reject them, see #369).
 	if !beStrict && isASCII(domain) {
 		res = strings.ToLower(domain)
 	} else {

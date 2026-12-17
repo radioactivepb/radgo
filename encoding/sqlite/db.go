@@ -175,6 +175,12 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 		return nil, corrupt("reserved space leaves %d usable bytes", db.usable)
 	}
 	in.Encoding = int(binary.BigEndian.Uint32(h[56:]))
+	if in.Encoding == 0 {
+		// SQLite leaves the encoding (and the schema format) at 0 until
+		// the first table is created, and reads such a file as an empty
+		// UTF-8 database.
+		in.Encoding = UTF8
+	}
 	if in.Encoding < UTF8 || in.Encoding > UTF16BE {
 		return nil, corrupt("unknown text encoding %d", in.Encoding)
 	}
@@ -186,7 +192,7 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 	in.UserVersion = int32(binary.BigEndian.Uint32(h[60:]))
 	in.ApplicationID = binary.BigEndian.Uint32(h[68:])
 	in.SQLiteVersion = binary.BigEndian.Uint32(h[96:])
-	if in.SchemaFormat < 1 || in.SchemaFormat > 4 {
+	if in.SchemaFormat > 4 { // 0: no schema written yet
 		return nil, corrupt("unknown schema format %d", in.SchemaFormat)
 	}
 	// The page count: from the log's last commit, else from the header when

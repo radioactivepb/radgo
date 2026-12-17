@@ -40,6 +40,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"git.radon.win/radon/radlib-go/v2/internal/errs"
@@ -91,7 +92,10 @@ var (
 
 // Targets sorts command-line arguments into URLs (with a scheme other
 // than file) and file paths (made absolute against dir; file: URLs are
-// converted to paths). Arguments starting with "-" are skipped.
+// converted to paths: file:///C:/a.txt to C:\a.txt and
+// file://server/share/a.txt to \\server\share\a.txt on Windows). A file:
+// URL naming another host is returned with the URLs on systems without
+// UNC paths. Arguments starting with "-" are skipped.
 func Targets(args []string, dir string) (urls []*url.URL, files []string) {
 	for _, a := range args {
 		if a == "" || strings.HasPrefix(a, "-") {
@@ -99,8 +103,10 @@ func Targets(args []string, dir string) (urls []*url.URL, files []string) {
 		}
 		if u, err := url.Parse(a); err == nil && len(u.Scheme) > 1 && !filepath.IsAbs(a) {
 			if u.Scheme == "file" {
-				if u.Host == "" || u.Host == "localhost" {
-					files = append(files, filepath.FromSlash(u.Path))
+				if p, ok := fileURLPath(u, runtime.GOOS); ok {
+					files = append(files, p)
+				} else {
+					urls = append(urls, u)
 				}
 				continue
 			}
@@ -114,6 +120,26 @@ func Targets(args []string, dir string) (urls []*url.URL, files []string) {
 	}
 	return urls, files
 }
+
+// fileURLPath turns a file: URL into a path for goos (#378). On Windows
+// "/C:/dir" loses its leading slash and a host other than localhost
+// makes a UNC path; elsewhere such a host has no path (ok false).
+func fileURLPath(u *url.URL, goos string) (string, bool) {
+	local := u.Host == "" || u.Host == "localhost"
+	if goos != "windows" {
+		return u.Path, local
+	}
+	p := strings.ReplaceAll(u.Path, "/", `\`)
+	if !local {
+		return `\\` + u.Host + p, true
+	}
+	if len(p) >= 3 && p[0] == '\\' && p[2] == ':' && isLetter(p[1]) {
+		p = p[1:]
+	}
+	return p, true
+}
+
+func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 
 // checkID reports an App.ID that cannot be a file name: Register and
 // Unregister put it in paths (<ID>.desktop, <ID>.xml) and in

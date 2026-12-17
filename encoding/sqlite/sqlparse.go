@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // A small tokenizer and parser for the CREATE TABLE and CREATE INDEX
@@ -204,6 +206,33 @@ func identName(t token) (string, bool) {
 	return "", false
 }
 
+// foldKey returns a string that is the same for exactly the names that
+// strings.EqualFold calls equal: each character is replaced by the
+// smallest one of its case-folding orbit.
+func foldKey(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		// The smallest of an ASCII letter's orbit is its upper case.
+		return strings.ToUpper(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		b.WriteRune(m)
+	}
+	return b.String()
+}
+
 // parseCreateTable parses a stored CREATE TABLE statement.
 func parseCreateTable(sql string) (*tableDef, error) {
 	toks := tokenize(sql)
@@ -266,7 +295,7 @@ func parseCreateTable(sql string) (*tableDef, error) {
 		}
 	}
 	var tablePK []int
-	var tablePKdesc []bool
+	colIndex := map[string]int{} // foldKey(name) to the last column of that name
 	for _, it := range items {
 		if len(it) == 0 {
 			return nil, corrupt("CREATE TABLE %q: empty column definition", name)
@@ -290,20 +319,19 @@ func parseCreateTable(sql string) (*tableDef, error) {
 							continue
 						}
 						n, _ := identName(part[0])
-						idx := -1
-						for ci := range td.cols {
-							if strings.EqualFold(td.cols[ci].Name, n) {
-								idx = ci
-							}
+						// The last column of that name so far, by a map: a
+						// walk over the columns for every key part made a
+						// schema row cost columns x key parts (#421).
+						idx, ok := colIndex[foldKey(n)]
+						if !ok {
+							idx = -1
 						}
-						desc := false
-						for _, t := range part[1:] {
-							if t.is("DESC") {
-								desc = true
-							}
-						}
+						// ASC or DESC here does not matter: unlike the
+						// column constraint "INTEGER PRIMARY KEY DESC", a
+						// table constraint PRIMARY KEY(x DESC) still makes
+						// x the rowid alias (lang_createtable.html, "ROWIDs
+						// and the INTEGER PRIMARY KEY").
 						tablePK = append(tablePK, idx)
-						tablePKdesc = append(tablePKdesc, desc)
 					}
 				}
 			}
@@ -315,6 +343,7 @@ func parseCreateTable(sql string) (*tableDef, error) {
 			if col.PrimaryKey {
 				td.pk = append(td.pk, len(td.cols))
 			}
+			colIndex[foldKey(col.Name)] = len(td.cols)
 			td.cols = append(td.cols, col)
 			if len(it) > 0 {
 				for _, t := range it {
@@ -328,12 +357,12 @@ func parseCreateTable(sql string) (*tableDef, error) {
 	if len(tablePK) > 0 {
 		// A table-level PRIMARY KEY replaces any column-level one.
 		td.pk = nil
-		for k, idx := range tablePK {
+		for _, idx := range tablePK {
 			if idx < 0 {
 				return nil, corrupt("CREATE TABLE %q: primary key names an unknown column", name)
 			}
 			td.cols[idx].PrimaryKey = true
-			td.cols[idx].desc = tablePKdesc[k]
+			td.cols[idx].desc = false
 			td.pk = append(td.pk, idx)
 		}
 	}

@@ -53,7 +53,7 @@ func TestIssue430FileNames(t *testing.T) {
 	g.SetLocale("Name", "a=b", "v")
 	g.SetLocale("Name", "a]b", "v")
 	g.SetLocale("Name", "sr@latin", "ime")
-	want := "# ok\n\n[Desktop Entry]\nName=n\nName[sr@latin]=ime\n"
+	want := "# ok\n\n[Desktop Entry]\nName=n\nName[a]b]=v\nName[sr@latin]=ime\n"
 	if got := string(f.Bytes()); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -69,5 +69,15 @@ func TestIssue430RoundTripUnchanged(t *testing.T) {
 	}
 	if got := f.Bytes(); !bytes.Equal(got, []byte(in)) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, in)
+	}
+}
+
+func TestIssue430LocaleWithBracketKept(t *testing.T) {
+	f, err := Parse(bytes.NewReader([]byte("[Desktop Entry]\nK[a]b]=v\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(f.Bytes()); !bytes.Contains([]byte(got), []byte("K[a]b]=v")) {
+		t.Fatalf("Bytes dropped the key: %q", got)
 	}
 }

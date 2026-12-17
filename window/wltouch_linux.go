@@ -69,6 +69,9 @@ func (ww *wlWindow) toContent(x, y float64) (float64, float64) {
 // capabilities change.
 func (b *wlBackend) touchCaps(caps uint32) {
 	ti := &b.touchIn
+	if b.reg == nil || b.seat == nil {
+		return // a backend made by hand in a test
+	}
 	if !ti.bound {
 		ti.bound = true
 		if g, ok := b.reg.Find("zwp_pointer_gestures_v1"); ok {

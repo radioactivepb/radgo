@@ -254,6 +254,7 @@ type Root struct {
 	// gets their release (issue #88), so closing it ends the press.
 	pressWin popupWindow
 	shifts   []shift
+	touch    rootTouch // touch pans, pinches and long presses (touch.go)
 
 	timers  []*timer
 	timerID int
@@ -874,6 +875,7 @@ func (r *Root) forget(w Widget) {
 	if r.tipFor == w {
 		r.hideTooltip()
 	}
+	r.touchForget(w)
 	for i, h := range r.hover {
 		if h == w {
 			r.hover = r.hover[:i]
@@ -1677,6 +1679,9 @@ func (r *Root) Handle(ev window.Event) {
 			return // a popup already closed
 		}
 		off = from.origin
+	}
+	if r.touchFilter(ev, off) {
+		return
 	}
 	switch e := ev.(type) {
 	case window.ResizeEvent, window.ScaleEvent, window.MoveEvent:

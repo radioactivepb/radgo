@@ -3,6 +3,7 @@ package pdf
 import (
 	"errors"
 	"math"
+	"reflect"
 )
 
 // pathOp is a path segment in device space.
@@ -149,6 +150,7 @@ type interp struct {
 	tm, tlm     Matrix
 	inText      bool
 	fonts       map[Object]*font
+	direct      map[uintptr]directFont // direct font dictionaries loaded
 	depth       int
 	forms       map[Ref]bool // forms and glyph procedures being drawn
 	ops         int
@@ -158,6 +160,12 @@ type interp struct {
 	ps          *pass // the page read decodes are charged to; nil for none
 	actual      []actualText
 	codes       []charCode
+}
+
+// directFont is a font loaded from a direct font dictionary, d.
+type directFont struct {
+	d Dict
+	f *font
 }
 
 type actualText struct {
@@ -656,7 +664,18 @@ func (in *interp) font(res Dict, n Name) *font {
 			return defaultFont()
 		}
 		if d, ok := o.(Dict); ok {
+			// Keyed by the dictionary's identity; the entry holds d, so
+			// its address cannot be reused while the cache lives. Loading
+			// a font again on every Tf costs its whole /W walk (#396).
+			p := reflect.ValueOf(d).Pointer()
+			if e, ok := in.direct[p]; ok {
+				return e.f
+			}
 			f := in.r.loadFont(d, in.ps)
+			if in.direct == nil {
+				in.direct = map[uintptr]directFont{}
+			}
+			in.direct[p] = directFont{d, f}
 			return f
 		}
 	}

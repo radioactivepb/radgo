@@ -207,7 +207,16 @@ func (s *styles) apply(rp *runProps, tp *node) {
 	}
 }
 
+// maxFontNameScan is how much of a font name isCodeFont examines. It is
+// called for every run (or style), and the name can come from one style
+// or table entry shared by all of them, so examining all of a long name
+// makes reading quadratic (#385). Real font names are far shorter.
+const maxFontNameScan = 256
+
 func isCodeFont(f string) bool {
+	if len(f) > maxFontNameScan {
+		f = f[:maxFontNameScan]
+	}
 	l := strings.ToLower(f)
 	for _, m := range []string{"courier", "consolas", "menlo", "monaco", "lucida console", "lucida sans typewriter", "inconsolata", "mono", "code", "andale"} {
 		if strings.Contains(l, m) {

@@ -727,16 +727,24 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 			}
 		case '\'':
 			closer.node.Literal = "’"
+			closer = closer.next
 			if found {
 				opener.node.Literal = "‘"
+				// A matched pair is done: drop both, as cmark 0.30 does,
+				// so later closers do not walk back over them (#394).
+				p.removeDelim(opener)
+				p.removeDelim(oldCloser)
 			}
-			closer = closer.next
 		case '"':
 			closer.node.Literal = "”"
+			closer = closer.next
 			if found {
 				opener.node.Literal = "“"
+				// A matched pair is done: drop both, as cmark 0.30 does,
+				// so later closers do not walk back over them (#394).
+				p.removeDelim(opener)
+				p.removeDelim(oldCloser)
 			}
-			closer = closer.next
 		}
 		if !found {
 			openersBottom[idx] = oldCloser.prev

@@ -125,6 +125,14 @@ hostile file cannot take unbounded memory, time or stack.
   covers it. Recursive descent has a depth limit.
 - Tightening a default limit for safety is not a breaking change; note
   it in the README and PLAN.
+- A streaming decoder that keeps history bounds it too, whatever the
+  stream declares: `zstd.ReaderOptions.MaxWindow`, and
+  `lzma.ReaderOptions.MaxDictSize` and `xz.ReaderOptions.MaxDictSize`
+  (all 128 MiB by default; zero means the default). A stream that needs
+  more is refused from its header, before the history is allocated, with
+  `zstd.ErrWindowTooLarge`, `lzma.ErrDictTooLarge` or
+  `xz.ErrDictTooLarge`. For lzma and xz a negative value removes the
+  limit; zstd's can only be lowered.
 
 ## I/O
 

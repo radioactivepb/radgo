@@ -537,7 +537,11 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 			return nil, ErrFormat
 		}
 		p := lzma.Props{LC: d % 9, LP: d / 9 % 5, PB: d / 45, DictSize: binary.LittleEndian.Uint32(c.props[1:])}
-		z, err := lzma.NewRawReader(bufio.NewReaderSize(src, 64<<10), p, int64(size))
+		// No dictionary limit of our own: the folder's unpack size bounds
+		// the dictionary (lzma allocates the smaller of the two, as the
+		// output grows), and 7-Zip's own presets go past
+		// lzma.DefaultMaxDictSize (#432).
+		z, err := lzma.NewRawReaderOptions(bufio.NewReaderSize(src, 64<<10), p, int64(size), &lzma.ReaderOptions{MaxDictSize: -1})
 		if err != nil {
 			return nil, err
 		}
@@ -554,7 +558,14 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 		if err != nil {
 			return nil, ErrFormat
 		}
-		out = lzma.NewReader2(bufio.NewReaderSize(src, 64<<10), dict)
+		// As for LZMA: at most the folder's unpack size is kept.
+		if uint64(dict) > size {
+			dict = uint32(size)
+		}
+		out, err = lzma.NewReader2Options(bufio.NewReaderSize(src, 64<<10), dict, &lzma.ReaderOptions{MaxDictSize: -1})
+		if err != nil {
+			return nil, err
+		}
 	case "\x04\x01\x08": // Deflate
 		src, err := one()
 		if err != nil {

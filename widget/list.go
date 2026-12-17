@@ -116,9 +116,15 @@ func (l *List) Count() int { return l.count }
 
 // SetCount changes the number of rows (the model changed). Selections
 // past the end are dropped, without calling OnSelect, and visible rows
-// rebuilt.
+// rebuilt. A change of the count ends a reorder drag without moving
+// anything, since the rows it was moving may be gone.
 func (l *List) SetCount(n int) {
-	l.count = max(0, n)
+	if n = max(0, n); n != l.count {
+		// The pressed row named a row of the old model (#200).
+		l.finishDrag(false)
+		l.pressRow = -1
+	}
+	l.count = n
 	for i := range l.selected {
 		if i >= l.count {
 			delete(l.selected, i)

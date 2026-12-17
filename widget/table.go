@@ -312,6 +312,11 @@ func (t *Table) Event(e Event) bool {
 	h := t.headerH()
 	switch pe.Kind {
 	case PointerMove, PointerEnter:
+		if t.drag >= len(t.Columns) {
+			// The app took the column away during the resize (#199).
+			t.drag = -1
+			t.Invalidate()
+		}
 		if t.drag >= 0 {
 			d := pe.Pos.X - t.dragX
 			if t.rtl() {
@@ -349,7 +354,9 @@ func (t *Table) Event(e Event) bool {
 		if pe.Pos.Y >= h || pe.Button != window.ButtonLeft {
 			return false
 		}
-		if i := t.edgeAt(pe.Pos.X); i >= 0 {
+		// The widths are those of the last layout; Columns may have
+		// become shorter since (#199).
+		if i := t.edgeAt(pe.Pos.X); i >= 0 && i < len(t.Columns) {
 			t.drag, t.dragX, t.dragW = i, pe.Pos.X, t.widths[i]
 			// Columns before it keep their widths while it changes.
 			for k := 0; k < i; k++ {
@@ -357,7 +364,7 @@ func (t *Table) Event(e Event) bool {
 			}
 			return true
 		}
-		if c := t.colAt(pe.Pos.X); c >= 0 && t.OnSort != nil {
+		if c := t.colAt(pe.Pos.X); c >= 0 && c < len(t.Columns) && t.OnSort != nil {
 			asc := true
 			if c == t.sortCol {
 				asc = !t.sortAsc

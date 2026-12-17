@@ -134,7 +134,7 @@ func (s *SpinBox) change(v float64) {
 func (s *SpinBox) commit() {
 	if s.LocaleFormat {
 		if f := s.localeFmt(); f != nil {
-			if v, ok := f.parse(s.field.Text()); ok {
+			if v, ok := f.parse(s.field.Text()); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
 				s.change(v)
 				return
 			}
@@ -142,7 +142,7 @@ func (s *SpinBox) commit() {
 	}
 	t := strings.TrimSpace(strings.ReplaceAll(s.field.Text(), ",", "."))
 	v, err := strconv.ParseFloat(t, 64)
-	if err != nil || math.IsInf(v, 0) {
+	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) { // ParseFloat takes "nan" (#198)
 		s.show()
 		return
 	}
@@ -265,7 +265,9 @@ func (s *SpinBox) startRepeat(delay time.Duration) {
 			return
 		}
 		s.stepBy(float64(s.press))
-		s.startRepeat(60 * time.Millisecond)
+		if s.press != 0 { // OnChange may have hidden or disabled it (#201)
+			s.startRepeat(60 * time.Millisecond)
+		}
 	})
 }
 
@@ -297,7 +299,9 @@ func (s *SpinBox) Event(e Event) bool {
 		s.stepBy(float64(a))
 		s.startRepeat(400 * time.Millisecond)
 		return true
-	case PointerUp:
+	case PointerUp, PointerCancel:
+		// PointerCancel: the capture ended without a release (hidden,
+		// disabled or removed); the repeat must stop (#201, #202).
 		if s.press != 0 {
 			s.press = 0
 			s.stopRepeat()

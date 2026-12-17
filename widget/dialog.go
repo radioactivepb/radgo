@@ -108,6 +108,7 @@ func (d *Dialog) Close() {
 	}
 	// Pop gives the keyboard back to where it was (Root.Pop).
 	r.Pop(d.layer)
+	d.layer = nil
 }
 
 // Measure returns the size the Dialog wants within c (Widget).
@@ -150,8 +151,20 @@ func (d *Dialog) Event(e Event) bool {
 }
 
 // ShowDialog shows d centered over the content and focuses its first
-// focusable widget (the default button if none comes first).
+// focusable widget (the default button if none comes first). Showing
+// a dialog that is already showing in r does nothing; one showing in
+// another window is closed there first.
 func (r *Root) ShowDialog(d *Dialog) {
+	if d.layer != nil {
+		// A second layer would orphan the first, modal and impossible
+		// to close (#204).
+		if o := d.Root(); o != nil && o.hasLayer(d.layer) {
+			if o == r {
+				return
+			}
+			d.Close()
+		}
+	}
 	d.layer = &Layer{Widget: d, Center: true, Modal: true}
 	d.layer.Dismiss = func() {
 		if d.OnCancel != nil {

@@ -31,10 +31,11 @@
 // optionally with the predictor, in the layout of the image's type (see
 // Encode).
 //
-// Metadata: [Page] carries the ICC profile and the XMP packet. For EXIF,
+// Metadata: [File.ICC] and [File.XMP] read a page's ICC profile and XMP
+// packet when asked for (Open records only where they are). For EXIF,
 // pass the file's bytes to image/exif's Parse: a TIFF file is the TIFF
 // structure it reads, and IFD0's EXIF and GPS IFDs are found from there.
-// Colours are returned as stored; convert with image/icc and Page.ICC.
+// Colours are returned as stored; convert with image/icc and File.ICC.
 //
 // Not supported (ErrUnsupported): BigTIFF, old-style JPEG (compression
 // 6), CCITT fax compressions, old-style (pre-5.0) LZW, floating-point
@@ -54,11 +55,20 @@
 //   - At most 4096 entries per IFD and 2^20 strips or tiles per page.
 //   - Decompression stops at each strip or tile's expected size, so LZW,
 //     Deflate and PackBits bombs cannot expand past it; at most twice that
-//     size plus 64 KiB of stored data is read per strip or tile.
+//     size plus 4 KiB of stored data is read per strip or tile, and at
+//     most twice the page's decoded bytes plus the file's size for the
+//     whole page, so strips that share their data cannot multiply the
+//     reading (ErrTooLarge).
 //   - [Decode] and [DecodeConfig] given a plain io.Reader (not an
 //     io.ReaderAt and io.Seeker) read it into memory, at most
 //     8*DefaultMaxPixels + 16 MiB bytes; past that, ErrTooLarge.
-//   - ICC, XMP and JPEGTables values over 16 MiB are ignored.
+//   - Open keeps no metadata values, so its memory does not grow with
+//     what the pages point at. File.ICC and File.XMP read at most 16 MiB
+//     (ErrTooLarge past that), into a new slice each call.
+//   - JPEGTables over 64 KiB are ErrTooLarge. The value is parsed once
+//     per page and only its DQT and DHT segments (at most about 2.7 KiB)
+//     go to image/jpeg with each strip or tile; the bytes image/jpeg
+//     parses count against the page's decompression work bound.
 //
 // # Concurrency
 //

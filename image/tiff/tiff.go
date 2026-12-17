@@ -18,7 +18,11 @@ const DefaultMaxPages = 1024
 const (
 	maxIFDEntries = 4096     // entries in one IFD
 	maxChunks     = 1 << 20  // strips or tiles in one page
-	maxMetaBytes  = 16 << 20 // ICC, XMP, JPEGTables
+	maxMetaBytes  = 16 << 20 // ICC and XMP, read by File.ICC and File.XMP
+	// maxJPEGTables bounds a page's JPEGTables. Real tables are under
+	// 1 KiB; only the DQT and DHT segments are kept and handed to
+	// image/jpeg with each strip or tile.
+	maxJPEGTables = 64 << 10
 )
 
 var (
@@ -98,14 +102,14 @@ type Page struct {
 	// 3 centimetre, 1 none); zero when absent.
 	XResolution, YResolution float64
 	ResolutionUnit           int
-	// ICC is the embedded colour profile (tag 34675) and XMP the XMP
-	// packet (tag 700), copied; nil when absent or over 16 MiB.
-	ICC, XMP []byte
 
 	sampleFormat int
 	fillOrder2   bool
 	offsets      entry // StripOffsets or TileOffsets
 	counts       entry // StripByteCounts or TileByteCounts
-	jpegTables   []byte
-	bpsErr       error // BitsPerSample values that differ
+	// Where the ICC profile, XMP packet and JPEGTables are; read only
+	// when asked for (File.ICC, File.XMP, File.Decode), so Open's memory
+	// does not grow with what every page points at.
+	icc, xmp, jpegTables entry
+	bpsErr               error // BitsPerSample values that differ
 }

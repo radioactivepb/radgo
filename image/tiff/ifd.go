@@ -230,17 +230,47 @@ func (f *File) rational(tags map[uint16]entry, tag uint16) float64 {
 	return float64(num) / float64(den)
 }
 
-// blob reads a byte-valued tag of at most maxMetaBytes, or nil.
-func (f *File) blob(tags map[uint16]entry, tag uint16) []byte {
+// blobEntry returns a byte-valued tag's entry, or the zero entry when it
+// is absent or not bytes. Open records only where the value is; the
+// bytes are read when asked for.
+func blobEntry(tags map[uint16]entry, tag uint16) entry {
 	e, ok := tags[tag]
-	if !ok || (e.typ != tByte && e.typ != tUndefined && e.typ != tASCII) || e.count > maxMetaBytes {
-		return nil
+	if !ok || (e.typ != tByte && e.typ != tUndefined && e.typ != tASCII) {
+		return entry{}
 	}
-	b, err := f.readAt(e.off, e.count)
-	if err != nil {
-		return nil
+	return e
+}
+
+// blob reads a byte-valued entry of at most max bytes: nil when absent,
+// ErrTooLarge when longer.
+func (f *File) blob(e entry, max int64) ([]byte, error) {
+	if e.typ == 0 || e.count == 0 {
+		return nil, nil
 	}
-	return b
+	if e.count > max {
+		return nil, fmt.Errorf("%w: %d-byte metadata value, limit %d", ErrTooLarge, e.count, max)
+	}
+	return f.readAt(e.off, e.count)
+}
+
+// ICC reads page i's embedded colour profile (tag 34675): nil when it
+// has none. Each call reads it from the file into a new slice. Errors:
+// ErrTooLarge over 16 MiB, ErrFormat when it lies past the end of the
+// file, or the reader's error.
+func (f *File) ICC(i int) ([]byte, error) {
+	if i < 0 || i >= len(f.Pages) {
+		return nil, fmt.Errorf("tiff: page %d out of range", i)
+	}
+	return f.blob(f.Pages[i].icc, maxMetaBytes)
+}
+
+// XMP reads page i's XMP packet (tag 700): nil when it has none. Each
+// call reads it from the file into a new slice. Errors as for ICC.
+func (f *File) XMP(i int) ([]byte, error) {
+	if i < 0 || i >= len(f.Pages) {
+		return nil, fmt.Errorf("tiff: page %d out of range", i)
+	}
+	return f.blob(f.Pages[i].xmp, maxMetaBytes)
 }
 
 // Tags this package reads.
@@ -335,9 +365,9 @@ func (f *File) page(tags map[uint16]entry) (Page, error) {
 	}
 	p.XResolution = f.rational(tags, tagXRes)
 	p.YResolution = f.rational(tags, tagYRes)
-	p.ICC = f.blob(tags, tagICC)
-	p.XMP = f.blob(tags, tagXMP)
-	p.jpegTables = f.blob(tags, tagJPEGTables)
+	p.icc = blobEntry(tags, tagICC)
+	p.xmp = blobEntry(tags, tagXMP)
+	p.jpegTables = blobEntry(tags, tagJPEGTables)
 
 	if to, ok := tags[tagTileOffsets]; ok {
 		p.Tiled = true

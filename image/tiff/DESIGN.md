@@ -18,8 +18,8 @@ Goals:
 - Write uncompressed, LZW and Deflate, with the horizontal predictor,
   for Gray, Gray16, Paletted, RGBA/NRGBA (and 16-bit), CMYK.
 - Register with `image.Decode` ("tiff", both byte orders).
-- Metadata: the ICC profile (tag 34675) and XMP packet (700) on each
-  `Page`; EXIF through `image/exif.Parse` on the file bytes (a TIFF file
+- Metadata: the ICC profile (tag 34675) and XMP packet (700) of each
+  page, read on demand by `File.ICC(i)` and `File.XMP(i)`; EXIF through `image/exif.Parse` on the file bytes (a TIFF file
   is a TIFF structure, which is what exif reads).
 - Limits on everything a hostile file controls (section 5).
 
@@ -50,7 +50,9 @@ type File struct{ Pages []Page; ... }
 func (f *File) Decode(i int) (image.Image, error)
 type Page struct{ Width, Height, BitsPerSample, SamplesPerPixel int;
     Photometric Photometric; Compression Compression; Tiled bool;
-    ExtraSamples int (alpha kind); ICC, XMP []byte; ... }
+    ExtraSamples int (alpha kind); ... }
+func (f *File) ICC(i int) ([]byte, error)  // read on demand
+func (f *File) XMP(i int) ([]byte, error)
 func Decode(r io.Reader) (image.Image, error)        // first page
 func DecodeConfig(r io.Reader) (image.Config, error)
 func Encode(w io.Writer, m image.Image, o *Options) error
@@ -99,7 +101,13 @@ image/jpeg gives.
 - `Decode` from a plain `io.Reader` reads at most 8*MaxPixels + 16 MiB
   bytes (`ErrTooLarge` past it): enough for any uncompressed page
   within the pixel limit plus metadata.
-- ICC and XMP values over 16 MiB are ignored.
+- Open keeps no metadata bytes (review 1: 1024 IFDs sharing one blob
+  cost 3 GiB). ICC and XMP over 16 MiB are `ErrTooLarge` from
+  `File.ICC`/`File.XMP`; JPEGTables over 64 KiB are `ErrTooLarge`, and
+  are reduced once per page to their DQT/DHT segments.
+- Stored bytes read for a page: at most 2x its decoded bytes plus the
+  file size in all (4 KiB slack per chunk), so strips sharing data
+  cannot multiply reading.
 
 ## 6. Tests
 

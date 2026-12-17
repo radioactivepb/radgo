@@ -258,6 +258,15 @@ func (d *decodeState) itemEnd() int {
 	return end
 }
 
+// skipMismatch moves past the item at d.off and returns the type error
+// for it. Every UnmarshalTypeError must leave d.off at the end of its
+// item: the container decoders remember the error and carry on with the
+// next key or element (#418).
+func (d *decodeState) skipMismatch(cborType, goType string) error {
+	d.off = d.itemEnd()
+	return &UnmarshalTypeError{CBORType: cborType, GoType: goType}
+}
+
 func typeName(major byte) string {
 	return [...]string{"unsigned integer", "negative integer", "byte string", "text string", "array", "map", "tag", "simple value"}[major]
 }
@@ -312,7 +321,7 @@ func (d *decodeState) value(v reflect.Value) error {
 		if !v.IsNil() && v.Elem().Kind() == reflect.Pointer {
 			return d.value(v.Elem())
 		}
-		return &UnmarshalTypeError{CBORType: typeName(b >> 5), GoType: v.Type().String()}
+		return d.skipMismatch(typeName(b>>5), v.Type().String())
 	}
 
 	switch v.Type() {
@@ -330,7 +339,7 @@ func (d *decodeState) value(v reflect.Value) error {
 	case rawTagType:
 		major, _, arg, next, _ := head(d.data, d.off)
 		if major != majorTag {
-			return &UnmarshalTypeError{CBORType: typeName(major), GoType: "cbor.RawTag"}
+			return d.skipMismatch(typeName(major), "cbor.RawTag")
 		}
 		d.off = next
 		end := d.itemEnd()
@@ -360,14 +369,14 @@ func (d *decodeState) value(v reflect.Value) error {
 	case simpleType:
 		major, ai, arg, next, _ := head(d.data, d.off)
 		if major != majorSimple || ai > 24 {
-			return &UnmarshalTypeError{CBORType: typeName(major), GoType: "cbor.Simple"}
+			return d.skipMismatch(typeName(major), "cbor.Simple")
 		}
 		d.off = next
 		v.SetUint(arg)
 		return nil
 	case undefinedType:
 		if b != 0xf7 {
-			return &UnmarshalTypeError{CBORType: typeName(b >> 5), GoType: "cbor.Undefined"}
+			return d.skipMismatch(typeName(b>>5), "cbor.Undefined")
 		}
 		d.off++
 		return nil
@@ -383,8 +392,7 @@ func (d *decodeState) value(v reflect.Value) error {
 		return d.value(v)
 	}
 	mismatch := func() error {
-		d.off = d.itemEnd()
-		return &UnmarshalTypeError{CBORType: typeName(major), GoType: v.Type().String()}
+		return d.skipMismatch(typeName(major), v.Type().String())
 	}
 	switch v.Kind() {
 	case reflect.Bool:
@@ -763,7 +771,7 @@ func (d *decodeState) decodeTime(v reflect.Value) error {
 	major, _, arg, next, _ := head(d.data, d.off)
 	if major == majorTag {
 		if arg != 0 && arg != 1 {
-			return &UnmarshalTypeError{CBORType: fmt.Sprintf("tag %d", arg), GoType: "time.Time"}
+			return d.skipMismatch(fmt.Sprintf("tag %d", arg), "time.Time")
 		}
 		d.off = next
 	}

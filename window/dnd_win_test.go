@@ -2,10 +2,10 @@ package window
 
 import (
 	"encoding/binary"
-	"math"
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -167,7 +167,7 @@ func TestURIListPaths(t *testing.T) {
 	if got := uriListPaths(list); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := uriList([]string{"a", "b"}); got != "a\r\nb\r\n" {
+	if got := dropURIList([]string{"a", "b"}); got != "a\r\nb\r\n" {
 		t.Errorf("uriList: %q", got)
 	}
 }
@@ -243,21 +243,66 @@ func TestQueryContinue(t *testing.T) {
 }
 
 func TestDragSourceData(t *testing.T) {
-	text, hasText, paths, allowed := dragSourceData(map[string][]byte{
+	o := dragSourceData(map[string][]byte{
 		"text/plain":           []byte("plain"),
 		mimeUTF8:               []byte("utf8"),
 		mimeURIList:            []byte("file:///C:/a\r\nhttps://x/\r\n"),
 		"application/x-whatev": []byte("?"),
 	})
-	if text != "utf8" || !hasText || !slices.Equal(paths, []string{`C:\a`}) || allowed != dropEffectCopy {
-		t.Errorf("files and text: %q %v %q %#x", text, hasText, paths, allowed)
+	if o.text != "utf8" || !o.hasText || !slices.Equal(o.paths, []string{`C:\a`}) || o.url != "" || o.allowed != dropEffectCopy {
+		t.Errorf("files and text: %+v", o)
 	}
-	text, hasText, paths, allowed = dragSourceData(map[string][]byte{"UTF8_STRING": []byte("")})
-	if text != "" || !hasText || paths != nil || allowed != dropEffectCopy|dropEffectMove {
-		t.Errorf("empty text: %q %v %q %#x", text, hasText, paths, allowed)
+	o = dragSourceData(map[string][]byte{"UTF8_STRING": []byte("")})
+	if o.text != "" || !o.hasText || o.paths != nil || o.allowed != dropEffectCopy|dropEffectMove {
+		t.Errorf("empty text: %+v", o)
 	}
-	if _, _, _, allowed = dragSourceData(map[string][]byte{"image/png": {1}, mimeURIList: []byte("https://x/")}); allowed != 0 {
-		t.Errorf("nothing Windows takes: %#x", allowed)
+	// A link with no text: the URL goes as a link and as text.
+	o = dragSourceData(map[string][]byte{"image/png": {1}, mimeURIList: []byte("# c\r\nhttps://x/a?b=1\r\nhttps://y/\r\n")})
+	if o.url != "https://x/a?b=1" || o.text != o.url || !o.hasText || o.paths != nil || o.allowed != dropEffectCopy|dropEffectLink {
+		t.Errorf("link: %+v", o)
+	}
+	// A link with text keeps the app's text.
+	o = dragSourceData(map[string][]byte{mimeUTF8: []byte("label"), mimeURIList: []byte("https://x/")})
+	if o.url != "https://x/" || o.text != "label" || o.allowed != dropEffectCopy|dropEffectLink {
+		t.Errorf("link and text: %+v", o)
+	}
+	// Nothing Windows takes: a relative reference is not a link.
+	if o = dragSourceData(map[string][]byte{"image/png": {1}, mimeURIList: []byte("a/b")}); o.allowed != 0 {
+		t.Errorf("nothing Windows takes: %+v", o)
+	}
+}
+
+func TestDropURL(t *testing.T) {
+	long := "https://x/" + strings.Repeat("a", maxDropURL)
+	for _, c := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"https://example.com/a?b=c#d", "https://example.com/a?b=c#d", true},
+		{"  https://x/ \r\n", "https://x/", true},
+		{"mailto:a@b", "mailto:a@b", true},
+		{"", "", false},
+		{"   ", "", false},
+		{"a/b", "", false},                                // relative
+		{"https://x/\r\nfile:///C:/Windows/x", "", false}, // a second line
+		{"https://x/\x00y", "", false},
+		{"https://x/\x7f", "", false},
+		{"http://[::1", "", false}, // malformed
+		{long, "", false},
+		{long[:maxDropURL], long[:maxDropURL], true},
+	} {
+		if got, ok := dropURL(c.in); got != c.want || ok != c.ok {
+			t.Errorf("dropURL(%.40q) = %.40q, %v; want %.40q, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestURIListURL(t *testing.T) {
+	if got := uriListURL("file:///C:/a\r\n#x\r\nrel\r\nhttps://x/\r\n"); got != "https://x/" {
+		t.Errorf("got %q", got)
+	}
+	if got := uriListURL("file:///C:/a\r\n"); got != "" {
+		t.Errorf("files only: %q", got)
 	}
 }
 
@@ -335,11 +380,14 @@ func TestDropMemLen(t *testing.T) {
 	if n, ok := dropMemLen(0); !ok || n != 0 {
 		t.Errorf("0: %d, %v", n, ok)
 	}
-	if n, ok := dropMemLen(math.MaxInt32); !ok || n != math.MaxInt32 {
-		t.Errorf("MaxInt32: %d, %v", n, ok)
+	if n, ok := dropMemLen(64 << 20); !ok || n != 64<<20 {
+		t.Errorf("64 MiB: %d, %v", n, ok)
 	}
-	if _, ok := dropMemLen(uintptr(math.MaxInt32) + 1); ok {
-		t.Error("MaxInt32+1 accepted")
+	if _, ok := dropMemLen(64<<20 + 1); ok {
+		t.Error("64 MiB + 1 accepted")
+	}
+	if _, ok := dropMemLen(^uintptr(0)); ok {
+		t.Error("max uintptr accepted")
 	}
 }
 

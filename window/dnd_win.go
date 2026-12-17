@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"math"
 	"net/url"
 	"strings"
 	"unicode/utf16"
@@ -210,10 +209,38 @@ func cString(b []byte) []byte {
 	return b
 }
 
-// maxDropMem is the largest global memory block a drop is read from: a
-// slice over more would panic on 32-bit Windows (len is an int), and a
-// panic in an OLE callback ends the process.
-const maxDropMem = math.MaxInt32
+// maxDropMem is the largest global memory block a drop is read from:
+// 64 MiB, the same bound as a Wayland or X11 clipboard or drop read
+// (maxReceive). The drag source is another process, so its data is
+// untrusted; a larger block is refused, not cut. It also keeps the slice
+// in range on 32-bit Windows, where a panic in an OLE callback would end
+// the process.
+const maxDropMem = 64 << 20
+
+// maxDropURL is the longest URL, in bytes, that a URL drag (a link from
+// a browser's address bar or page) is taken as.
+const maxDropURL = 64 << 10
+
+// dropURL checks the text of a UniformResourceLocatorW (or ANSI
+// UniformResourceLocator) drag: one absolute URL. Surrounding space is
+// trimmed; empty text, a control character (which would split the
+// text/uri-list line), a relative reference or more than maxDropURL
+// bytes is refused.
+func dropURL(text string) (string, bool) {
+	u := strings.TrimSpace(text)
+	if u == "" || len(u) > maxDropURL {
+		return "", false
+	}
+	for i := 0; i < len(u); i++ {
+		if u[i] < 0x20 || u[i] == 0x7f {
+			return "", false
+		}
+	}
+	if p, err := url.Parse(u); err != nil || p.Scheme == "" {
+		return "", false
+	}
+	return u, true
+}
 
 // dropMemLen is the slice length for a global memory block of size
 // bytes, and false when it is too large to read.
@@ -267,8 +294,8 @@ func pathFileURI(p string) string {
 	return u.String()
 }
 
-// uriList joins URIs as text/uri-list (RFC 2483): CRLF after each line.
-func uriList(uris []string) string {
+// dropURIList joins URIs as text/uri-list (RFC 2483): CRLF after each line.
+func dropURIList(uris []string) string {
 	var sb strings.Builder
 	for _, u := range uris {
 		sb.WriteString(u)
@@ -380,27 +407,66 @@ func dragAction(hr, effect uint32) DragAction {
 var dragTextMimes = []string{mimeUTF8, "text/plain", "UTF8_STRING", "TEXT", "STRING"}
 
 // dragSourceData picks what a drag out of the app carries on Windows:
-// text for CF_UNICODETEXT and file paths for CF_HDROP, from the app's
-// MIME types. allowed is the DROPEFFECTs offered: copy only when files
-// go, since Explorer moves files by default on the same drive; copy or
-// move for text.
-func dragSourceData(data map[string][]byte) (text string, hasText bool, paths []string, allowed uint32) {
+// text for CF_UNICODETEXT, file paths for CF_HDROP, and else the first
+// web link of a text/uri-list for UniformResourceLocatorW (and as text
+// when there is none), from the app's MIME types. allowed is the
+// DROPEFFECTs offered: copy only when files go, since Explorer moves
+// files by default on the same drive; copy or link for a link (Explorer
+// makes a shortcut for a link); copy or move for text.
+func dragSourceData(data map[string][]byte) (o dragOffer) {
 	for _, m := range dragTextMimes {
 		if b, ok := data[m]; ok {
-			text, hasText = string(b), true
+			o.text, o.hasText = string(b), true
 			break
 		}
 	}
 	if b, ok := data[mimeURIList]; ok {
-		paths = uriListPaths(string(b))
+		o.paths = uriListPaths(string(b))
+		if len(o.paths) == 0 {
+			o.url = uriListURL(string(b))
+		}
+	}
+	if o.url != "" && !o.hasText {
+		// Targets that take only text (Notepad, a search box) get
+		// the URL as text, as a browser's link drag offers it.
+		o.text, o.hasText = o.url, true
 	}
 	switch {
-	case len(paths) > 0:
-		allowed = dropEffectCopy
-	case hasText:
-		allowed = dropEffectCopy | dropEffectMove
+	case len(o.paths) > 0:
+		o.allowed = dropEffectCopy
+	case o.url != "":
+		o.allowed = dropEffectCopy | dropEffectLink
+	case o.hasText:
+		o.allowed = dropEffectCopy | dropEffectMove
 	}
-	return text, hasText, paths, allowed
+	return o
+}
+
+// dragOffer is what a drag out of the app carries on Windows.
+type dragOffer struct {
+	text    string   // CF_UNICODETEXT, when hasText
+	hasText bool     // text may be empty
+	paths   []string // CF_HDROP
+	url     string   // UniformResourceLocatorW: a non-file URI, when no paths
+	allowed uint32   // the DROPEFFECTs offered
+}
+
+// uriListURL is the first URI of a text/uri-list that is not a file
+// path and passes dropURL, or "".
+func uriListURL(list string) string {
+	for line := range strings.SplitSeq(list, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if _, ok := fileURIPath(line); ok {
+			continue
+		}
+		if u, ok := dropURL(line); ok {
+			return u
+		}
+	}
+	return ""
 }
 
 // dragButtons is the grfKeyState mask for the buttons held when a drag

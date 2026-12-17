@@ -1,5 +1,5 @@
 <#
- run-smoke-2.0.ps1 - v2.0.0 smoke tests as a factory acceptance test (Windows 11 ARM, PowerShell 5.1+).
+ run-smoke-2.0.ps1 - v2.0.0 smoke tests as a factory acceptance test (Windows 11 x86_64, PowerShell 5.1+).
  Source of truth: ..\v2.0.0-smoke-tests.md. The instructions for you are read from that file.
 
  Run:  powershell -ExecutionPolicy Bypass -File .\run-smoke-2.0.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]

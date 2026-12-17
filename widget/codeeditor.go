@@ -602,6 +602,13 @@ var codeTabByte = []byte{'\t'}
 // watch records a change to the buffer, whoever made it.
 func (c *CodeEditor) watch(ch buffer.Change) {
 	c.pending = append(c.pending, ch)
+	if c.dragUnit > 1 {
+		// The offsets of the double- or triple-clicked word (dragWord)
+		// are of the old text, and may now be inside a character. A drag
+		// still held goes on by characters, as in the other editors
+		// (issues #180, #184).
+		c.dragUnit = 1
+	}
 	c.Invalidate()
 }
 

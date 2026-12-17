@@ -3,6 +3,7 @@
 package window
 
 import (
+	"image"
 	"time"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -42,6 +43,11 @@ func (a winApp) clipboard(primary bool) (s string, ok bool) {
 	return s, ok
 }
 
+func (a winApp) monitorList() (ms []Monitor) {
+	a.b.ui.call(func() { ms = a.b.monitorList() })
+	return ms
+}
+
 func (a winApp) wait(timeout time.Duration) error { return a.b.ui.waitEvents(timeout) }
 
 // wake may be called from any goroutine; PostMessage is safe there.
@@ -71,6 +77,22 @@ func (h winWin) setCursor(c Cursor)   { h.call(func() { h.ww.setCursor(c) }) }
 func (h winWin) setMaximized(on bool) { h.call(func() { h.ww.setMaximized(on) }) }
 func (h winWin) setFullscreen(on bool) {
 	h.call(func() { h.ww.setFullscreen(on) })
+}
+func (h winWin) setSize(width, height int) (err error) {
+	h.call(func() { err = h.ww.setSize(width, height) })
+	return err
+}
+func (h winWin) setSizeLimits(minW, minH, maxW, maxH int) (err error) {
+	h.call(func() { err = h.ww.setSizeLimits(minW, minH, maxW, maxH) })
+	return err
+}
+func (h winWin) setIcon(icons []*image.NRGBA) (err error) {
+	h.call(func() { err = h.ww.setIcon(icons) })
+	return err
+}
+func (h winWin) monitor() (m Monitor, ok bool) {
+	h.call(func() { m, ok = h.ww.monitor() })
+	return m, ok
 }
 func (h winWin) minimize()                      { h.call(h.ww.minimize) }
 func (h winWin) reposition(o PopupOptions) bool { return h.ww.reposition(o) }

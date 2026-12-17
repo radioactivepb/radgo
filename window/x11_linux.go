@@ -100,6 +100,8 @@ type x11Backend struct {
 	monitors     []x11.Monitor
 	rootW, rootH int
 	monDirty     bool
+	atomNames    map[uint32]string // monitor name atoms read so far
+	atomIcon     uint32            // _NET_WM_ICON, once interned
 
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.

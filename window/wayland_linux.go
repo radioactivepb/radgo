@@ -35,6 +35,14 @@ type wlBackend struct {
 	exporter   *wayland.Exporter
 	cursorDev  *wayland.CursorShapeDevice
 	outputs    map[uint32]*wayland.Output // by object id
+	// Monitors (wlmonitor_linux.go): xdg-output for logical geometry
+	// (nil without it), each output's xdg_output and registry name by
+	// its object id, and whether setup is done (MonitorEvents start then).
+	xdgOutMgr  *wayland.XdgOutputManager
+	xdgOutputs map[uint32]*wayland.XdgOutput
+	outGlobals map[uint32]uint32 // object id by registry name
+	ready      bool
+	iconMgr    *wayland.ToplevelIconManager // xdg-toplevel-icon-v1, or nil
 	dataMgr    *wayland.DataDeviceManager
 	primaryMgr *wayland.PrimarySelectionManager
 	clip       wlClipboard
@@ -86,6 +94,7 @@ func newWayland(a *App) (*wlBackend, error) {
 	b := &wlBackend{
 		app: a, display: display, conn: display.Conn(),
 		outputs: map[uint32]*wayland.Output{}, windows: map[uint32]*wlWindow{},
+		xdgOutputs: map[uint32]*wayland.XdgOutput{}, outGlobals: map[uint32]uint32{},
 		repeatRate: 25, repeatDelay: 600,
 	}
 	if b.reg, err = display.GetRegistry(); err != nil {
@@ -125,7 +134,13 @@ func newWayland(a *App) (*wlBackend, error) {
 	if x := (&wayland.Exporter{}); bind("zxdg_exporter_v2", 1, &x.Proxy, x) {
 		b.exporter = x
 	}
-	for _, g := range b.reg.Globals {
+	if xm := (&wayland.XdgOutputManager{}); bind("zxdg_output_manager_v1", 3, &xm.Proxy, xm) {
+		b.xdgOutMgr = xm
+	}
+	if im := (&wayland.ToplevelIconManager{}); bind("xdg_toplevel_icon_manager_v1", 1, &im.Proxy, im) {
+		b.iconMgr = im
+	}
+	for _, g := range sortedGlobals(b.reg.Globals) {
 		if g.Interface == "wl_output" {
 			b.bindOutput(g)
 		}
@@ -135,6 +150,7 @@ func newWayland(a *App) (*wlBackend, error) {
 			b.bindOutput(g)
 		}
 	}
+	b.reg.OnGlobalRemove = b.globalRemoved
 	if s := (&wayland.Seat{}); bind("wl_seat", 9, &s.Proxy, s) {
 		b.seat = s
 		s.OnCapabilities = b.seatCaps
@@ -154,20 +170,8 @@ func newWayland(a *App) (*wlBackend, error) {
 		b.conn.Close()
 		return nil, err
 	}
+	b.ready = true
 	return b, nil
-}
-
-func (b *wlBackend) bindOutput(g wayland.Global) {
-	o := &wayland.Output{}
-	if b.reg.Bind(g, 4, &o.Proxy, o) != nil {
-		return
-	}
-	b.outputs[o.ID()] = o
-	o.OnDone = func() {
-		for _, w := range b.windows {
-			w.updateScale()
-		}
-	}
 }
 
 func (b *wlBackend) seatCaps(caps uint32) {
@@ -253,8 +257,17 @@ func (b *wlBackend) close() {
 	if b.seat != nil {
 		b.seat.Release()
 	}
-	for _, o := range b.outputs {
+	for id, o := range b.outputs {
+		if x := b.xdgOutputs[id]; x != nil {
+			x.Destroy()
+		}
 		o.Release()
+	}
+	if b.xdgOutMgr != nil {
+		b.xdgOutMgr.Destroy()
+	}
+	if b.iconMgr != nil {
+		b.iconMgr.Destroy()
 	}
 	b.conn.Roundtrip()
 	b.conn.Close()
@@ -285,8 +298,14 @@ type wlWindow struct {
 	frameWait bool
 	cursor    Cursor
 	exported  *wayland.Exported // xdg-foreign export, made on first use
-	presents  uint64            // frames presented
-	age       int               // of the current buffer's contents
+	// cfgW and cfgH are the size of the last configure applied; sizeSet
+	// means SetSize changed the size since (wlmonitor_linux.go).
+	cfgW, cfgH int
+	sizeSet    bool
+	icons      []*wayland.ShmImage // buffers of the icon set last
+	mon        uint32              // output object id of Monitor, 0 none
+	presents   uint64              // frames presented
+	age        int                 // of the current buffer's contents
 
 	// Client-side decorations, used when the compositor will not draw
 	// a title bar for us.
@@ -297,7 +316,7 @@ type wlWindow struct {
 	grab                                    int          // buttons held that went down over the content
 	held                                    []heldButton // those buttons, to release on a cancelled grab
 	lastTitleClick                          time.Time
-	minW, minH                              int
+	minW, minH, maxW, maxH                  int
 	tiSpec                                  *TextInputSpec
 
 	// Popups.
@@ -312,14 +331,14 @@ type wlWindow struct {
 
 func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	ww := &wlWindow{b: b, w: w, entered: map[uint32]bool{}, bufferScale: 1, csd: b.decoMgr == nil,
-		minW: o.MinWidth, minH: o.MinHeight}
+		minW: o.MinWidth, minH: o.MinHeight, maxW: o.MaxWidth, maxH: o.MaxHeight}
 	var err error
 	if ww.surface, err = b.comp.CreateSurface(); err != nil {
 		return nil, err
 	}
 	b.windows[ww.surface.ID()] = ww
-	ww.surface.OnEnter = func(id uint32) { ww.entered[id] = true; ww.updateScale() }
-	ww.surface.OnLeave = func(id uint32) { delete(ww.entered, id); ww.updateScale() }
+	ww.surface.OnEnter = func(id uint32) { ww.entered[id] = true; ww.updateScale(); ww.updateMonitor() }
+	ww.surface.OnLeave = func(id uint32) { delete(ww.entered, id); ww.updateScale(); ww.updateMonitor() }
 	ww.surface.OnPreferredBufferScale = func(s int32) { ww.preferredScale = s; ww.updateScale() }
 	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
 		return nil, err
@@ -352,9 +371,7 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 		ww.top.SetAppID(o.AppID)
 	}
 	ww.sendMinSize()
-	if o.MaxWidth > 0 || o.MaxHeight > 0 {
-		ww.top.SetMaxSize(int32(o.MaxWidth), int32(o.MaxHeight))
-	}
+	ww.sendMaxSize()
 	if b.decoMgr != nil {
 		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
 			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
@@ -412,7 +429,10 @@ func (ww *wlWindow) applyConfigure() {
 	first := !ww.configured
 	ww.configured = true
 	nw, nh := w.width, w.height
-	if ww.pendW > 0 && ww.pendH > 0 {
+	if ww.keepSetSize() {
+		// The compositor repeats the size of its last configure while
+		// the window floats; SetSize has replaced it.
+	} else if ww.pendW > 0 && ww.pendH > 0 {
 		// The configured size is the window geometry, title bar included.
 		nw, nh = ww.pendW, max(1, ww.pendH-ww.titleH())
 	}
@@ -424,6 +444,7 @@ func (ww *wlWindow) applyConfigure() {
 	w.frameReady = true // decorations may need redrawing too
 	w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscreen, Tiled: ww.tiled})
 	ww.sendMinSize()
+	ww.sendMaxSize()
 	m := ww.marginW()
 	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w.width), int32(w.height+ww.titleH()))
 }
@@ -672,6 +693,7 @@ func (ww *wlWindow) close() {
 		sb.destroy()
 	}
 	ww.buffers, ww.cur = nil, nil
+	ww.freeIcons()
 	delete(b.windows, ww.surface.ID())
 	b.conn.Roundtrip()
 }

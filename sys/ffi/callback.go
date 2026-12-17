@@ -21,7 +21,9 @@ import (
 // handler therefore runs on a goroutine, not on the calling thread, and
 // that thread waits until it returns: a handler must not wait for
 // anything that needs the calling thread (on macOS, the main thread
-// when AppKit calls back there).
+// when AppKit calls back there). For the same reason it must not call
+// into a library that still holds a lock while it calls back: re-entry
+// happens on a different thread, so even a recursive lock deadlocks.
 
 // MaxCallbacks is the number of callbacks that can be live at once.
 const MaxCallbacks = 1024
@@ -139,6 +141,7 @@ func NewCallback(fn func(*CallbackArgs)) (*Callback, error) {
 			cbFree[i] = i
 		}
 		cbInit = true
+		cbStart()
 		go cbDispatch()
 	}
 	if len(cbFree) == 0 {

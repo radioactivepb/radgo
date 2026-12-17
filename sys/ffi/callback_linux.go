@@ -12,6 +12,9 @@ const (
 	futexWakePrivate = 129 // FUTEX_WAKE | FUTEX_PRIVATE_FLAG
 )
 
+// cbStart has nothing to set up: futexes need no initialization.
+func cbStart() {}
+
 // cbWait sleeps until *p is no longer val, or a wake or signal ends the
 // wait early; the caller checks again. It is a blocking system call, so
 // the goroutine's P goes to other goroutines meanwhile.

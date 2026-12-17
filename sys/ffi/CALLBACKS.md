@@ -61,12 +61,16 @@ later without changing this one.
   caller's stack arguments and the slot number in a 208-byte request on
   its own stack, and pushes it on a lock-free list (`cbQueue`, a
   compare-and-swap stack).
-- **Wake and wait.** It increments `cbSeq` and wakes the dispatcher
-  (Linux: `futex(FUTEX_WAKE_PRIVATE)` by raw system call; macOS:
-  `__ulock_wake` from libSystem), then sleeps on the request's state
-  word until it is non-zero (`FUTEX_WAIT_PRIVATE` / `__ulock_wait`,
-  looping on spurious or interrupted wakes), loads the results into
-  the return registers and returns. It does not touch errno.
+- **Wake and wait.** It increments `cbSeq` and wakes the dispatcher,
+  then sleeps until the request's state word is non-zero, loads the
+  results into the return registers and returns. Linux:
+  `futex(FUTEX_WAKE_PRIVATE)` on `cbSeq` and `FUTEX_WAIT_PRIVATE` on
+  the state word, by raw system call, so errno is not touched. macOS:
+  public libSystem API only, one pthread mutex and condition variable
+  (`cbPMu`, `cbPCond`) shared by the dispatcher and every waiting C
+  thread; under the mutex it broadcasts, then waits until its state
+  word is set, and it saves and restores errno (`__error`) around the
+  pthread calls. Both loop on spurious or interrupted wakes.
 - **Dispatcher.** One goroutine, started by the first NewCallback,
   takes the whole list, and starts one goroutine per request (so a
   handler that blocks, or calls C that calls back again, does not hold
@@ -76,7 +80,11 @@ later without changing this one.
   handler still releases the C thread (with zero results).
 
 Cost: two thread switches per call (tens of microseconds), which
-matters only for callbacks made many thousands of times a second.
+matters only for callbacks made many thousands of times a second. On
+macOS every wake is a broadcast that wakes every waiting C thread to
+check its word, so N concurrent callbacks cost O(N) wake-ups each.
+After the first NewCallback the dispatcher keeps one OS thread blocked
+in its wait (futex or pthread_cond_wait) for the life of the process.
 
 ## Thread rules
 
@@ -88,6 +96,16 @@ matters only for callbacks made many thousands of times a second.
   AppKit calls back on the main thread, the handler must not wait for
   the main goroutine or do work that has to run on the main thread
   (dispatch_sync to the main queue). Answer from state and queue work.
+- **Locks held by the caller.** The handler must not call into a
+  library that is still holding a lock while it calls back. With real
+  re-entry (cgo) the handler runs on the calling thread, so a recursive
+  mutex lets it in; here it runs on another thread, so any lock the
+  caller holds, recursive or not, deadlocks as soon as the handler
+  calls an API of the same library that takes it. Examples:
+  CoreFoundation and AppKit internals, GLib main-context dispatch on
+  some paths, and libraries that serialize every call with one
+  (recursive) mutex. Read such state from the callback's arguments and
+  defer the calls until the outer call has returned.
 - Callbacks may come from any thread, Go-made or C-made (pthreads a
   library starts), and concurrently; each call gets its own goroutine.
 - Calls from C made inside an ffi call from Go work: that thread is in
@@ -122,7 +140,7 @@ never crosses into C and does not stop the program.
 
 | GOOS/GOARCH | callbacks | notes |
 |---|---|---|
-| darwin/arm64, darwin/amd64 | yes | `__ulock_wait`/`__ulock_wake` (libSystem, macOS 10.12+; the public `os_sync_wait_on_address` needs 14.4) |
+| darwin/arm64, darwin/amd64 | yes | public libSystem API only (pthread mutex and condition variable, `__error`); no private symbols, so nothing for Mac App Store review to flag |
 | linux/amd64, linux/arm64 | yes | needs C in the process: sys/ffi/dynlink (fake cgo or real cgo) |
 | linux/386 | no | NewCallback returns an error matching errors.ErrUnsupported (cdecl float results in x87 st0 and callee-popped struct pointers need a signature; no 32-bit loader to test on here) |
 | windows | no sys/ffi | use `syscall.NewCallback`: real re-entry on the calling thread, but at most 2000 per process, never freed, uintptr-sized arguments only (no float arguments) and one uintptr result |
@@ -130,6 +148,10 @@ never crosses into C and does not stop the program.
 Go's darwin runtime has no callback path without cgo (`cgocallback`
 needs runtime/cgo's extra M, which only Windows sets up without cgo),
 so the hand-off is the only way there that uses no runtime internals.
+
+The slots start with no ENDBR64 (x86 IBT) or BTI landing pad. Go
+binaries do not opt in to user-space indirect-branch enforcement, so
+nothing checks for one today; a binary that did opt in would need them.
 
 ## Tests
 
@@ -141,5 +163,7 @@ panicking handler; NewCallback until ErrTooManyCallbacks, the last slot
 called live, Free and reuse. sys/ffi (no C): slot bookkeeping.
 Run on linux/amd64 (fake cgo, real cgo, -race with real cgo) and on
 linux/arm64 under qemu-aarch64 user-mode emulation (fake cgo; not an
-arm64 machine). darwin (callback_darwin_test.go, ExampleNewCallback)
-is built and vetted only; the real-machine list is on issue #346.
+arm64 machine). darwin (callback_darwin_test.go, ExampleNewCallback;
+TestLiveCallbackKeepsErrno checks the errno save around the pthread
+wait) is built, linked and vetted only (go tool nm shows no __ulock
+import); the real-machine list is on issue #346.

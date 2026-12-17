@@ -122,3 +122,21 @@ func TestLiveCallbackPanic(t *testing.T) {
 		t.Fatalf("result %d", r)
 	}
 }
+
+// The wait uses pthread calls that may set errno; the C caller's errno
+// must come back unchanged.
+func TestLiveCallbackKeepsErrno(t *testing.T) {
+	errnoAddr := libSystem(t).MustSym("__error")
+	cb := newTestCallback(t, func(a *CallbackArgs) { a.R0 = 5 })
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	ep := Call(errnoAddr) // libSystem's per-thread errno, not Go memory
+	p := *(**int32)(unsafe.Pointer(&ep))
+	*p = 1234
+	if r := Call(cb.Addr()); r != 5 {
+		t.Fatalf("result %d", r)
+	}
+	if *p != 1234 {
+		t.Fatalf("errno %d after a callback, want 1234", *p)
+	}
+}

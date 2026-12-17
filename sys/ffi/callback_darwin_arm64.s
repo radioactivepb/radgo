@@ -24,7 +24,7 @@ GLOBL	·cbslotsABI0(SB), RODATA, $8
 DATA	·cbslotsABI0(SB)/8, $·cbslots(SB)
 
 // Frame (256 bytes): 0 fp, 8 lr (the C caller's), 16 x19, 24 x20,
-// 32 x27, 48 the request (cbRequest, 208 bytes).
+// 32 x27, 40 the caller's errno, 48 the request (cbRequest, 208 bytes).
 TEXT ·cbcommon(SB),NOSPLIT|NOFRAME,$0-0
 	MOVD	R30, R9		// slot entry + 8
 	SUB	$256, RSP
@@ -64,28 +64,38 @@ push:
 	STLXR	R19, (R20), R11
 	CBNZ	R11, push
 
-	// cbSeq++, __ulock_wake(UL_COMPARE_AND_WAIT|ULF_NO_ERRNO, &cbSeq, 0)
+	// Keep errno: the pthread calls may set it, and C must not see
+	// a change.
+	BL	libc___error(SB)
+	MOVWU	(R0), R10
+	MOVW	R10, 40(RSP)
+
+	// cbSeq++, then under cbPMu: broadcast on cbPCond (wakes the
+	// dispatcher) and wait on it until Go sets state.
 	MOVD	$·cbSeq(SB), R1
 inc:
 	LDAXRW	(R1), R10
 	ADDW	$1, R10
 	STLXRW	R10, (R1), R11
 	CBNZ	R11, inc
-	MOVD	$0x01000001, R0	// UL_COMPARE_AND_WAIT|ULF_NO_ERRNO
-	MOVD	$0, R2
-	BL	libc___ulock_wake(SB)
-
-	// Sleep until Go sets state: __ulock_wait(op, &state, 0, 0). errno
-	// is left alone (ULF_NO_ERRNO).
+	MOVD	$·cbPMu(SB), R0
+	BL	libc_pthread_mutex_lock(SB)
+	MOVD	$·cbPCond(SB), R0
+	BL	libc_pthread_cond_broadcast(SB)
 wait:
 	ADD	$16, R19, R1
 	LDARW	(R1), R10
-	CBNZW	R10, done
-	MOVD	$0x01000001, R0
-	MOVD	$0, R2
-	MOVD	$0, R3
-	BL	libc___ulock_wait(SB)
+	CBNZW	R10, ready
+	MOVD	$·cbPCond(SB), R0
+	MOVD	$·cbPMu(SB), R1
+	BL	libc_pthread_cond_wait(SB)
 	B	wait
+ready:
+	MOVD	$·cbPMu(SB), R0
+	BL	libc_pthread_mutex_unlock(SB)
+	BL	libc___error(SB)
+	MOVWU	40(RSP), R10
+	MOVW	R10, (R0)
 
 done:
 	MOVD	160(R19), R0
@@ -100,13 +110,33 @@ done:
 	ADD	$256, RSP
 	RET
 
-// For Go (cbWait, cbWake), through syscall.syscall6.
-TEXT libc___ulock_wait_trampoline<>(SB),NOSPLIT,$0-0
-	JMP	libc___ulock_wait(SB)
-GLOBL	·libc___ulock_wait_trampoline_addr(SB), RODATA, $8
-DATA	·libc___ulock_wait_trampoline_addr(SB)/8, $libc___ulock_wait_trampoline<>(SB)
+// For Go (cbStart, cbWait, cbWake), through syscall.syscall6.
+TEXT libc_pthread_mutex_init_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_pthread_mutex_init(SB)
+GLOBL	·libc_pthread_mutex_init_trampoline_addr(SB), RODATA, $8
+DATA	·libc_pthread_mutex_init_trampoline_addr(SB)/8, $libc_pthread_mutex_init_trampoline<>(SB)
 
-TEXT libc___ulock_wake_trampoline<>(SB),NOSPLIT,$0-0
-	JMP	libc___ulock_wake(SB)
-GLOBL	·libc___ulock_wake_trampoline_addr(SB), RODATA, $8
-DATA	·libc___ulock_wake_trampoline_addr(SB)/8, $libc___ulock_wake_trampoline<>(SB)
+TEXT libc_pthread_mutex_lock_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_pthread_mutex_lock(SB)
+GLOBL	·libc_pthread_mutex_lock_trampoline_addr(SB), RODATA, $8
+DATA	·libc_pthread_mutex_lock_trampoline_addr(SB)/8, $libc_pthread_mutex_lock_trampoline<>(SB)
+
+TEXT libc_pthread_mutex_unlock_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_pthread_mutex_unlock(SB)
+GLOBL	·libc_pthread_mutex_unlock_trampoline_addr(SB), RODATA, $8
+DATA	·libc_pthread_mutex_unlock_trampoline_addr(SB)/8, $libc_pthread_mutex_unlock_trampoline<>(SB)
+
+TEXT libc_pthread_cond_init_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_pthread_cond_init(SB)
+GLOBL	·libc_pthread_cond_init_trampoline_addr(SB), RODATA, $8
+DATA	·libc_pthread_cond_init_trampoline_addr(SB)/8, $libc_pthread_cond_init_trampoline<>(SB)
+
+TEXT libc_pthread_cond_wait_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_pthread_cond_wait(SB)
+GLOBL	·libc_pthread_cond_wait_trampoline_addr(SB), RODATA, $8
+DATA	·libc_pthread_cond_wait_trampoline_addr(SB)/8, $libc_pthread_cond_wait_trampoline<>(SB)
+
+TEXT libc_pthread_cond_broadcast_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	libc_pthread_cond_broadcast(SB)
+GLOBL	·libc_pthread_cond_broadcast_trampoline_addr(SB), RODATA, $8
+DATA	·libc_pthread_cond_broadcast_trampoline_addr(SB)/8, $libc_pthread_cond_broadcast_trampoline<>(SB)

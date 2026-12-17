@@ -54,7 +54,9 @@
 // results (two thread switches per call). The handler therefore runs
 // on a goroutine, not on the calling thread, and must not wait for
 // anything that needs that thread (on macOS, the main thread when
-// AppKit calls back there). The handler sees the argument registers
+// AppKit calls back there), nor call into a library that holds a lock
+// while it calls back: the handler is on another thread, so even a
+// recursive lock deadlocks. The handler sees the argument registers
 // and sets the result registers (CallbackArgs), a panic in it is
 // recovered (Callback.Err), and at most MaxCallbacks are live at once.
 // On linux/386 NewCallback returns an error matching

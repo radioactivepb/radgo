@@ -329,14 +329,17 @@ func (d *decoder) value(path *pathNode, n *Node, rv reflect.Value) error {
 	}
 	// Allocate pointers; look for decoding interfaces.
 	for {
-		if rv.Kind() == reflect.Interface && !rv.IsNil() && rv.NumMethod() == 0 {
+		// A pointer held in an interface is decoded into, except for null,
+		// which sets the interface itself to nil (as encoding/json does):
+		// the pointer is not settable (#442).
+		if rv.Kind() == reflect.Interface && !rv.IsNil() && rv.NumMethod() == 0 && !isNull(n) {
 			if e := rv.Elem(); e.Kind() == reflect.Pointer && !e.IsNil() {
 				rv = e
 				continue
 			}
 		}
 		if rv.Kind() == reflect.Pointer {
-			if n.Kind == ScalarNode && n.ShortTag() == nullTag {
+			if isNull(n) {
 				rv.SetZero()
 				return nil
 			}
@@ -379,6 +382,8 @@ func (d *decoder) value(path *pathNode, n *Node, rv reflect.Value) error {
 	}
 	return d.mismatch(path, n, t)
 }
+
+func isNull(n *Node) bool { return n.Kind == ScalarNode && n.ShortTag() == nullTag }
 
 func (d *decoder) wrap(path *pathNode, n *Node, err error) error {
 	if err == nil {

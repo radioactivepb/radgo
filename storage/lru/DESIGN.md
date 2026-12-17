@@ -274,7 +274,10 @@ the caller sets, and they are always enforced:
   (`context.WithoutCancel` + its own cancel) and is cancelled when the
   last waiter leaves. A generation counter bumped by `Add`, `Remove`,
   `Purge` (for the key) decides whether the result is stored. A panic in
-  load ends the program (not recovered; open question 6).
+  load is recovered (review 1, open question 6 settled): the starting
+  caller panics with a `*PanicError` (value and stack), other waiters get
+  it as their error, nothing is stored; `runtime.Goexit` gives
+  `ErrLoadExited`.
 
 ## 9. Conformance plan
 

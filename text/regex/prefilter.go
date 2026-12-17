@@ -69,7 +69,15 @@ func firstOfNode(n *node, cx ctx) firstInfo {
 		if cx.dotAll {
 			return firstInfo{any: true}
 		}
+		// The same characters charTest leaves out for '.': ECMAScript's
+		// line terminators, but only '\n' in Oniguruma mode. With the
+		// ECMAScript set there, the prefilter, the alternation guards
+		// and automatic possessification dropped matches of '.' on \r,
+		// U+2028 and U+2029 (#437).
 		lt := &charSet{r: [][2]rune{{'\n', '\n'}, {'\r', '\r'}, {0x2028, 0x2029}}}
+		if cx.onig {
+			lt = &charSet{r: [][2]rune{{'\n', '\n'}}}
+		}
 		return firstInfo{set: lt.complement()}
 	case nClass:
 		if n.invert {

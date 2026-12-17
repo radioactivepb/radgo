@@ -194,11 +194,11 @@ func hasLineBreak(s string) bool { return strings.ContainsAny(s, "\r\n") }
 func writableGroup(name string) bool { return !hasLineBreak(name) }
 
 // writableKey reports whether "key[locale]=" reads back as one line with
-// that key: no line break or "=" in either part, no "]" in the locale,
+// that key: no line break or "=" in either part,
 // and a key that Parse would neither trim nor take for a group header or
 // a comment.
 func writableKey(key, locale string) bool {
-	if strings.ContainsAny(key, "\r\n=") || strings.ContainsAny(locale, "\r\n=]") {
+	if strings.ContainsAny(key, "\r\n=") || strings.ContainsAny(locale, "\r\n=") {
 		return false
 	}
 	return key != "" && key[0] != '[' && key[0] != '#' && strings.TrimSpace(key) == key

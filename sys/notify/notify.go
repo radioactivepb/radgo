@@ -74,6 +74,7 @@
 //   - Image, or else an Icon that is an absolute path to an .ico file,
 //     becomes the balloon's large icon; icon theme names are not used.
 //   - Withdraw works only on the notification showing.
+//   - Close removes the notification showing, with its icon.
 //
 // Real toasts (Windows.UI.Notifications, with buttons) need an
 // AppUserModelID registered with a Start-menu shortcut or a package and
@@ -383,7 +384,10 @@ func (n *Notifier) Capabilities(ctx context.Context) ([]string, error) {
 	return n.b.capabilities(ctx)
 }
 
-// Close disconnects and closes Events. Notifications already shown stay.
+// Close disconnects and closes Events. Notifications already shown stay,
+// except on Windows, where the balloon showing is removed with its
+// notification area icon (an icon left behind would linger after the
+// program exits).
 func (n *Notifier) Close() error {
 	n.mu.Lock()
 	if n.closed {

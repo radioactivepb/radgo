@@ -1,12 +1,26 @@
 # image/bmp: API sketch
 
-Status: sketch for independent review, 2026-12-08 9:30 PM CST. Branch
-`sketch/image-ico-bmp-incremental`. Bodies panic; nothing imports the
-package. Companion sketches in the same branch: `image/ico` (uses this
-package for BMP entries) and `image/incremental` (uses `DecodePrefix`).
+Status: implemented in `image/bmp` (Experimental, radlib #342,
+2026-12-17). This file is the design record; where it and the package
+doc differ, the package doc is right. Changes made at implementation:
 
-PLAN.md "Browser readiness", Images row: "No ICO or BMP decoder (not in
-stdlib either) ... ICO+BMP S". Build order step 6.
+- **Encoding added** (#342 asks for it): `Encode` and `EncodeDIB` write
+  24-bit BI_RGB for opaque images and 32-bit BITMAPV5HEADER BI_BITFIELDS
+  with an alpha mask otherwise (CF_DIB / CF_DIBV5 for `EncodeDIB`).
+- **RLE runs past the end of a row are cut there** (Firefox), not a
+  failure: Chromium's exact tolerated cases could not be checked without
+  its source or the oracle, and cutting never shows wrong pixels inside
+  the row.
+- **Registered** with `image.RegisterFormat("bmp", "BM", ...)`.
+- `icc.NewRGB` (section 6, open question 4) is added to image/icc, so
+  `Info.Profile` builds calibrated-RGB profiles.
+- `Decode` from an `io.Reader` refuses pixel data that starts more than
+  about 4 MiB into the file (ErrTooLarge), so a hostile offset cannot
+  make it buffer gigabytes of gap.
+- **Not done yet:** the bmpsuite files and the Chrome/Firefox oracle
+  (section 8; the sandbox could not reach either). Tests use files made
+  by Pillow 13 and ImageMagick 6.9 (testdata/gen.py) and hand-built
+  headers for each rule in section 3.
 
 ## 1. Goals and non-goals
 

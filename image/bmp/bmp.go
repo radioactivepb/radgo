@@ -2,14 +2,10 @@ package bmp
 
 import (
 	"errors"
-	"image"
-	"io"
 
 	"git.radon.win/radon/radlib-go/v2/image/icc"
 	"git.radon.win/radon/radlib-go/v2/internal/errs"
 )
-
-const sketch = "bmp: API sketch, not implemented"
 
 // DefaultMaxPixels is the largest width times height a Decoder with no
 // MaxPixels allows: 2^26 pixels, 256 MiB as NRGBA. It matches
@@ -151,90 +147,3 @@ type Info struct {
 	// leaves it false; the decode functions set it.
 	HasAlpha bool
 }
-
-// Profile returns the colour profile browsers apply to the pixels: the
-// parsed embedded profile, a matrix/TRC profile built from Calibrated, or
-// icc.SRGB() for every other ColorSpace. An embedded or calibrated
-// profile that does not parse or build gives icc.SRGB() and the error, so
-// callers can log it and still convert (both browsers fall back to sRGB).
-// A nil Info gives icc.SRGB().
-//
-// Building the calibrated profile needs the add-only icc.NewRGB proposed
-// in DESIGN.md.
-func (in *Info) Profile() (*icc.Profile, error) { panic(sketch) }
-
-// DIBKind says where a headerless DIB comes from, which changes the
-// browser rules applied to it. The zero value is rejected.
-type DIBKind uint8
-
-const (
-	// DIBIcon is an ICO or CUR entry: the stored height covers the colour
-	// (XOR) bitmap and the 1 bpp AND mask that follows it, OS/2 headers
-	// and top-down rows are invalid, 32 bpp BITMAPINFOHEADER alpha is
-	// honoured, and the AND mask makes pixels transparent when the colour
-	// data has no alpha (Chromium and Firefox).
-	DIBIcon DIBKind = 1 + iota
-	// DIBClipboard is CF_DIB or CF_DIBV5 data: a standalone DIB with no
-	// file header; the pixel data follows the masks and palette directly.
-	DIBClipboard
-)
-
-// Decoder holds limits and options. The zero value is ready to use and
-// behaves as Chromium does.
-type Decoder struct {
-	// MaxPixels bounds width times height. Zero or less means
-	// DefaultMaxPixels. MaxDimension applies regardless.
-	MaxPixels int64
-	// AllowEmbedded decodes BI_JPEG and BI_PNG pixel data with the
-	// standard library's image/jpeg and image/png (the embedded image must
-	// have the header's size, else ErrFormat). False, the zero value,
-	// rejects them with ErrUnsupported, as Chromium and Firefox do.
-	AllowEmbedded bool
-}
-
-// Parse reads the file header, info header, masks and colour table of a
-// BMP file without decoding pixels. It reads data only up to the pixel
-// data offset, plus the embedded profile range of a V5 header.
-func (d *Decoder) Parse(data []byte) (*Info, error) { panic(sketch) }
-
-// DecodeImage decodes a whole BMP file. The result is always NRGBA, in the
-// file's colour space (see Info.Profile). A file cut short is not an
-// error: rows not present are transparent, as in both browsers, and
-// DecodePrefix tells how much arrived. Errors are ErrFormat, ErrTooLarge
-// (with the Info) and ErrUnsupported.
-func (d *Decoder) DecodeImage(data []byte) (*image.NRGBA, *Info, error) { panic(sketch) }
-
-// DecodePrefix decodes a prefix of a BMP file that is still arriving, for
-// progressive display. It returns the image allocated at full size, the
-// rectangle of rows decoded so far (bottom rows first for bottom-up files;
-// the run of complete rows for RLE), and io.ErrUnexpectedEOF while more
-// data is needed. A nil error means the image is complete and valid is
-// its bounds. Before the headers are complete it returns a nil image and
-// io.ErrUnexpectedEOF. The work is proportional to len(data); callers
-// re-run it on longer prefixes (see image/incremental).
-func (d *Decoder) DecodePrefix(data []byte) (img *image.NRGBA, valid image.Rectangle, info *Info, err error) {
-	panic(sketch)
-}
-
-// DecodeDIB decodes a headerless DIB (info header first) under the rules
-// of kind. For DIBIcon, Info.Height is the image height (half the stored
-// height) and the AND mask has been applied. Errors are as DecodeImage,
-// plus ErrUnsupported for a zero kind.
-func (d *Decoder) DecodeDIB(data []byte, kind DIBKind) (*image.NRGBA, *Info, error) {
-	panic(sketch)
-}
-
-// Decode reads a BMP file from r with the default limits. It reads only
-// the bytes the headers say the image needs (see DESIGN.md "Limits"),
-// never the rest of r. It is not yet registered with image.Decode.
-func Decode(r io.Reader) (image.Image, error) { panic(sketch) }
-
-// DecodeConfig returns the size and image/color.NRGBAModel of a BMP file,
-// reading only its headers.
-func DecodeConfig(r io.Reader) (image.Config, error) { panic(sketch) }
-
-// DecodeMax is Decode with a limit of maxPixels (width times height) in
-// place of DefaultMaxPixels, and with the Info. maxPixels of zero or less
-// means DefaultMaxPixels. Over the limit it returns ErrTooLarge and the
-// Info, having read only the headers.
-func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) { panic(sketch) }

@@ -31,10 +31,13 @@ func (n *node) get(attr string) string {
 func (n *node) value() string { return strings.TrimSpace(n.text.String()) }
 
 // parseXML reads a whole file into a tree. encoding/xml expands only the
-// five predefined entities and numeric references (never external ones),
-// and the tree is no larger than the file, so the bounds are the file
-// size and maxNesting.
-func parseXML(data []byte) (*node, error) {
+// five predefined entities and numeric references (never external ones).
+// The tree is not bounded by the file size: an element of four bytes
+// ("<a/>") becomes a node of a few hundred, and its Skipped line more.
+// So *nelems counts the elements read, summed over a Load, and past
+// maxElements parsing stops with ErrTooLarge; nesting stops at
+// maxNesting.
+func parseXML(data []byte, nelems *int) (*node, error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = true
 	var root *node
@@ -51,6 +54,9 @@ func parseXML(data []byte) (*node, error) {
 		case xml.StartElement:
 			if len(stack) >= maxNesting {
 				return nil, fmt.Errorf("%w: elements nested over %d deep", ErrTooLarge, maxNesting)
+			}
+			if *nelems++; *nelems > maxElements {
+				return nil, fmt.Errorf("%w: over %d elements", ErrTooLarge, maxElements)
 			}
 			line, _ := d.InputPos()
 			n := &node{name: t.Name.Local, attr: t.Attr, line: line}

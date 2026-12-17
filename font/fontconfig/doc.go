@@ -56,13 +56,20 @@
 // Configuration files are local but may be written by anyone who can
 // write to the user's home directory, so reading is bounded:
 // Options.MaxFiles (default 1024 files), MaxBytes (8 MiB in all, so also
-// per file) and MaxDepth (16 levels of <include>), elements nested at
-// most 64 deep, at most 10,000 entries read from an included directory,
-// at most 1024 values per property while rules run, and at most about
-// four million value operations per Substitute or Rendering call (rules
-// past that budget are not applied; real configurations use a few
-// tens of thousands). Past a limit Load
-// returns what it read with an error wrapping ErrTooLarge. Each kdeglobals
+// per file) and MaxDepth (16 levels of <include>); elements nested at
+// most 64 deep and at most 262,144 elements in all; at most 10,000
+// entries read from an included directory and 100,000 from all of them
+// (each directory and each file is read once, however often and under
+// whatever names it is included); <string> and <family> values of at
+// most 1 KiB (longer ones are not used); at most 256 globs of at most
+// 1 KiB each and 64 KiB in all; at most 1000 Skipped lines (the rest are
+// counted). Past a limit Load returns what it read with an error
+// wrapping ErrTooLarge. While rules run, a property has at most 1024
+// values, and one Substitute or Rendering call does at most about four
+// million units of work, a unit being a value looked at or written or
+// eight bytes of a string compared; rules past that budget are not
+// applied (a distribution's configuration uses a few tens of thousands).
+// Rejected costs time linear in the path and the globs. Each kdeglobals
 // file is read only if it is at most 1 MiB.
 //
 // # Concurrency

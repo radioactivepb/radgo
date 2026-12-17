@@ -55,13 +55,17 @@ type loader struct {
 	follow     bool // follow includes (Load) or list them (Parse)
 	nfiles     int
 	nbytes     int64
-	seen       map[string]bool
-	configDirs []string // for relative includes
+	nelems     int // XML elements read, all files
+	nentries   int // directory entries read, plus one per directory
+	globBytes  int
+	seen       map[string]bool // cleaned paths of files and directories read
+	seenID     map[fileID]bool // the same, by file identity where known
+	configDirs []string        // for relative includes
 	cfg        *Config
 }
 
 func newLoader(opt *Options) *loader {
-	l := &loader{follow: true, seen: map[string]bool{}, cfg: &Config{},
+	l := &loader{follow: true, seen: map[string]bool{}, seenID: map[fileID]bool{}, cfg: &Config{},
 		maxFiles: DefaultMaxFiles, maxBytes: DefaultMaxBytes, maxDepth: DefaultMaxDepth}
 	if opt == nil {
 		opt = &Options{}
@@ -158,12 +162,9 @@ func (l *loader) exists(p string) bool {
 	return err == nil
 }
 
-// readFile reads a regular file within the byte budget.
-func (l *loader) readFile(p string) ([]byte, error) {
-	fi, err := l.stat(p)
-	if err != nil {
-		return nil, err
-	}
+// readFile reads a regular file, which stat returned fi for, within the
+// byte budget.
+func (l *loader) readFile(p string, fi fs.FileInfo) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s: not a regular file", p)
 	}
@@ -172,6 +173,7 @@ func (l *loader) readFile(p string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s would pass %d bytes in all", ErrTooLarge, p, l.maxBytes)
 	}
 	var f fs.File
+	var err error
 	if l.fsys != nil {
 		f, err = l.fsys.Open(fsPath(p))
 	} else {
@@ -218,6 +220,10 @@ func (l *loader) readDir(p string) ([]string, error) {
 	for {
 		batch, err := d.ReadDir(256)
 		read += len(batch)
+		l.nentries += len(batch)
+		if l.nentries > maxDirEntriesTotal {
+			return nil, fmt.Errorf("%w: over %d directory entries in all", ErrTooLarge, maxDirEntriesTotal)
+		}
 		for _, e := range batch {
 			n := e.Name()
 			if n != "" && n[0] >= '0' && n[0] <= '9' && strings.HasSuffix(n, ".conf") && len(n) > len(".conf") {
@@ -241,13 +247,21 @@ func (l *loader) readDir(p string) ([]string, error) {
 // loadFile reads and interprets one file. top marks the top-level file,
 // whose errors are returned rather than listed in Skipped.
 func (l *loader) loadFile(p string, depth int, top bool) error {
+	p = filepath.Clean(p)
 	if l.seen[p] {
 		return nil
 	}
 	if l.nfiles >= l.maxFiles {
 		return fmt.Errorf("%w: more than %d files", ErrTooLarge, l.maxFiles)
 	}
-	data, err := l.readFile(p)
+	fi, err := l.stat(p)
+	if err == nil && l.seenFile(p, fi) {
+		return nil
+	}
+	var data []byte
+	if err == nil {
+		data, err = l.readFile(p, fi)
+	}
 	if err != nil {
 		if top || errors.Is(err, ErrTooLarge) {
 			return err
@@ -255,7 +269,6 @@ func (l *loader) loadFile(p string, depth int, top bool) error {
 		l.skip(p, 0, "not read: "+err.Error())
 		return nil
 	}
-	l.seen[p] = true
 	l.nfiles++
 	l.cfg.files = append(l.cfg.files, p)
 	err = l.parseFile(p, data, depth)
@@ -266,7 +279,26 @@ func (l *loader) loadFile(p string, depth int, top bool) error {
 	return err
 }
 
+// seenFile reports whether the file or directory p, with info fi, was
+// read already, under this or another name (a symbolic link, "..", a
+// second $FONTCONFIG_PATH directory), and marks it read.
+func (l *loader) seenFile(p string, fi fs.FileInfo) bool {
+	id, ok := idOf(fi)
+	if l.seen[p] || ok && l.seenID[id] {
+		return true
+	}
+	l.seen[p] = true
+	if ok {
+		l.seenID[id] = true
+	}
+	return false
+}
+
 func (l *loader) skip(file string, line int, why string) {
+	if len(l.cfg.skipped) >= maxSkipped {
+		l.cfg.more++
+		return
+	}
 	if line > 0 {
 		l.cfg.skipped = append(l.cfg.skipped, fmt.Sprintf("%s:%d: %s", file, line, why))
 	} else {
@@ -277,7 +309,7 @@ func (l *loader) skip(file string, line int, why string) {
 // parseFile interprets one file's elements in document order, following
 // includes where they stand.
 func (l *loader) parseFile(name string, data []byte, depth int) error {
-	root, err := parseXML(data)
+	root, err := parseXML(data, &l.nelems)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -319,7 +351,7 @@ func (l *loader) parseFile(name string, data []byte, depth int) error {
 
 func (l *loader) selectfont(file string, n *node) {
 	for _, k := range n.kids {
-		var list *[]string
+		var list *[]glob
 		switch k.name {
 		case "rejectfont":
 			list = &l.cfg.rejects
@@ -331,8 +363,19 @@ func (l *loader) selectfont(file string, n *node) {
 		for _, g := range k.kids {
 			switch g.name {
 			case "glob":
-				if v := l.expandHome(g.value()); v != "" {
-					*list = append(*list, v)
+				v := l.expandHome(g.value())
+				if v == "" {
+					continue
+				}
+				c, ok := compileGlob(v)
+				switch {
+				case len(l.cfg.accepts)+len(l.cfg.rejects) >= maxGlobs || l.globBytes+len(v) > maxGlobBytes:
+					l.skip(file, g.line, "<glob>: over the limit of globs")
+				case len(v) > maxString || !ok:
+					l.skip(file, g.line, "<glob>: not supported")
+				default:
+					l.globBytes += len(v)
+					*list = append(*list, c)
 				}
 			default:
 				l.skip(file, g.line, "<"+k.name+"><"+g.name+">")
@@ -441,6 +484,14 @@ func (l *loader) include(file string, n *node, depth int) error {
 	if !fi.IsDir() {
 		return l.loadFile(target, depth+1, false)
 	}
+	// A directory already read adds nothing (its files were seen), and
+	// listing it again for every <include> of it is what an attacker
+	// would repeat.
+	target = filepath.Clean(target)
+	if l.seenFile(target, fi) {
+		return nil
+	}
+	l.nentries++ // opening a directory costs, even an empty one
 	names, err := l.readDir(target)
 	if err != nil {
 		if errors.Is(err, ErrTooLarge) {

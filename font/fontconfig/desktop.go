@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
@@ -69,8 +70,10 @@ type DesktopOptions struct {
 // portal only when those name no font. Elsewhere it asks the settings
 // portal (org.freedesktop.portal.Settings) for the
 // org.gnome.desktop.interface keys. It never runs a program and reads no
-// dconf database. ctx bounds the D-Bus calls; when ctx has no deadline
-// each call is bounded by sys/dbus's default.
+// dconf database. ctx bounds the whole read, which can take up to seven
+// D-Bus calls one after another; when ctx has no deadline the whole read
+// is bounded by 25 seconds (not 25 seconds per call). Pass a short
+// deadline at program start.
 //
 // The org.freedesktop.appearance namespace has no font keys (it holds
 // color-scheme, accent-color and contrast), so it is not read.
@@ -83,8 +86,17 @@ func ReadDesktop(ctx context.Context, opt *DesktopOptions) (*Desktop, error) {
 	if opt == nil {
 		opt = &DesktopOptions{}
 	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, desktopReadTimeout)
+		defer cancel()
+	}
 	return readDesktop(ctx, opt)
 }
+
+// desktopReadTimeout bounds a ReadDesktop whose ctx has no deadline, all
+// of its calls together (2.1 review 2: seven calls could each wait).
+const desktopReadTimeout = 25 * time.Second
 
 // isKDE reports whether XDG_CURRENT_DESKTOP (a colon-separated list)
 // names KDE.
@@ -132,7 +144,11 @@ func readKDE(opt *DesktopOptions, getenv func(string) string, d *Desktop) (found
 	general := map[string]string{}
 	for _, f := range kdeFiles(getenv) {
 		l.nbytes = 0
-		data, err := l.readFile(f)
+		fi, err := l.stat(f)
+		if err != nil {
+			continue
+		}
+		data, err := l.readFile(f, fi)
 		if err != nil {
 			continue
 		}

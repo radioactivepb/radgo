@@ -185,6 +185,11 @@ func (z *Reader) streamHeader() error {
 
 // Read implements io.Reader.
 func (z *Reader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		// The block reader gives (0, nil) for an empty buffer, and the
+		// loop below would ask again for ever (#434).
+		return 0, z.err
+	}
 	for {
 		if z.err != nil {
 			return 0, z.err

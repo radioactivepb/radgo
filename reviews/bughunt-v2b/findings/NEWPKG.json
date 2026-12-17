@@ -1,0 +1,25 @@
+[
+ {
+  "id": "NEWPKG-1",
+  "repo": "radlib-go",
+  "severity": "medium",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "encoding/ics: a property named BEGIN or END survives Parse, but WriteTo writes it as a component boundary",
+  "body": "**What is wrong.** `beginEnd` (encoding/ics/decode.go:233-247) compares only the text before the first `:` with BEGIN/END, so a line `END;:VEVENT` or `BEGIN;:VEVENT` is parsed as a property named END/BEGIN; `parseLine` (decode.go:301-308) skips the empty parameter field, leaving Params nil. `writeProp` (encode.go:77-120) accepts the names BEGIN and END and writes `END:VEVENT` / `BEGIN:VEVENT`, which the decoder then reads as component boundaries.\n\n**Trigger.** Parse untrusted input containing `END;:VEVENT` and `BEGIN;:VEVENT` (or `BEGIN;:VALARM`, `END;:VCALENDAR`), then write it with WriteTo/Bytes.\n\n**Impact.** parse -> write -> parse changes the tree: a server that inspects/sanitises a parsed calendar and re-serialises it emits components it never saw (an injected VEVENT or VALARM, an early END:VCALENDAR). A hand-built `Property{Name: \"END\"}` also gives broken output with no error.\n\n**Fix (S).** writeProp returns an error for property names BEGIN and END (any case); optionally the decoder reports such lines as a SyntaxError.\n\n**Repro** (encoding/ics/zz_v2b_newpkg_test.go):\n```go\npackage ics\n\nimport (\n\t\"testing\"\n)\n\n// A property named BEGIN or END survives Parse, but WriteTo writes it as\n// a component boundary, so parse -> write -> parse changes the structure.\nfunc TestV2BRoundTripBeginEndProperty(t *testing.T) {\n\tin := \"BEGIN:VCALENDAR\\r\\n\" +\n\t\t\"BEGIN:VEVENT\\r\\n\" +\n\t\t\"SUMMARY:Lunch\\r\\n\" +\n\t\t\"END;:VEVENT\\r\\n\" +\n\t\t\"BEGIN;:VEVENT\\r\\n\" +\n\t\t\"SUMMARY:Injected\\r\\n\" +\n\t\t\"END:VEVENT\\r\\n\" +\n\t\t\"END:VCALENDAR\\r\\n\"\n\tcals, err := Parse([]byte(in), nil)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tn1 := len(cals[0].Subs(\"VEVENT\"))\n\tout, err := cals[0].Bytes()\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tagain, err := Parse(out, nil)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tn2 := len(again[0].Subs(\"VEVENT\"))\n\tif n1 != n2 {\n\t\tt.Errorf(\"VEVENTs: %d after Parse, %d after Bytes and Parse again; written:\\n%s\", n1, n2, out)\n\t}\n}\n```\n\n`go test -count=1 -run V2B ./encoding/ics`\n```\n--- FAIL: TestV2BRoundTripBeginEndProperty (0.00s)\n    zz_v2b_newpkg_test.go:33: VEVENTs: 1 after Parse, 2 after Bytes and Parse again; written:\n        BEGIN:VCALENDAR\n        BEGIN:VEVENT\n        SUMMARY:Lunch\n        END:VEVENT\n        BEGIN:VEVENT\n        SUMMARY:Injected\n        END:VEVENT\n        END:VCALENDAR\nFAIL\n```"
+ },
+ {
+  "id": "NEWPKG-2",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "image/sixel: a large MaxSide overflows maxPixels: Decode returns nil, DecodeOptions panics",
+  "body": "**What is wrong.** image/sixel/sixel.go:83-85 (v2-only) computes `maxPixels = int64(maxSide) * int64(maxSide)` with no overflow check, and `advance` (sixel.go:140) computes `maxSide+1`, which wraps at math.MaxInt.\n\n**Trigger.** `Decode(data, 1<<32)`: 2^64 wraps to 0, every grow fails and a valid 4x12 image decodes to nil (main returns (0,0)-(4,12), so this is a v2 regression in Decode). `DecodeOptions(data, &Options{MaxSide: math.MaxInt, MaxPixels: -1})`: MaxInt^2 wraps to 1, a zero-width canvas is allocated, x wraps to MinInt and the next put panics.\n\n**Impact.** Caller-chosen limits (\"no side limit\"), not hostile data: wrong output or a crash.\n\n**Fix (S).** Clamp maxSide (for example to 1<<20 or math.MaxInt32) before use, and saturate maxSide*maxSide.\n\n**Repro** (image/sixel/zz_v2b_newpkg_test.go):\n```go\npackage sixel\n\nimport (\n\t\"math\"\n\t\"testing\"\n)\n\n// maxSide*maxSide is computed in int64 without an overflow check, so a\n// large MaxSide wraps maxPixels: a valid image decodes to nil, or the\n// decoder panics.\nfunc TestV2BHugeMaxSide(t *testing.T) {\n\tdata := []byte(\"#1~~~~-~~~~\") // 4x12\n\tcheck := func(name string, f func() any) {\n\t\tdefer func() {\n\t\t\tif r := recover(); r != nil {\n\t\t\t\tt.Errorf(\"%s: panic: %v\", name, r)\n\t\t\t}\n\t\t}()\n\t\tif f() == nil {\n\t\t\tt.Errorf(\"%s: nil image\", name)\n\t\t}\n\t}\n\tcheck(\"Decode(data, 1<<32)\", func() any {\n\t\tif img := Decode(data, 1<<32); img != nil {\n\t\t\treturn img\n\t\t}\n\t\treturn nil\n\t})\n\tcheck(\"DecodeOptions(MaxSide: MaxInt, MaxPixels: -1)\", func() any {\n\t\tif img := DecodeOptions(data, &Options{MaxSide: math.MaxInt, MaxPixels: -1}); img != nil {\n\t\t\treturn img\n\t\t}\n\t\treturn nil\n\t})\n}\n```\n\n`go test -count=1 -run V2B ./image/sixel`\n```\n--- FAIL: TestV2BHugeMaxSide (0.00s)\n    zz_v2b_newpkg_test.go:20: Decode(data, 1<<32): nil image\n    zz_v2b_newpkg_test.go:16: DecodeOptions(MaxSide: MaxInt, MaxPixels: -1): panic: runtime error: slice bounds out of range [:4] with capacity 0\nFAIL\n```"
+ }
+]

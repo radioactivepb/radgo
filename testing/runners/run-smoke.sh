@@ -15,8 +15,8 @@
 # Bash 3.2 compatible (macOS default /bin/bash): no associative arrays, no ${v,,}, no mapfile.
 
 # The commits under test. Change them here only.
-RADLIB_COMMIT=0215e9f6
-RADUI_COMMIT=353b755b
+RADLIB_COMMIT=3832f2f1
+RADUI_COMMIT=46b8e594
 
 BASE="${RADTEST_DIR:-$HOME/radtest-1.3.0}"
 LOGDIR="$BASE/logs"

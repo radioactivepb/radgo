@@ -1,0 +1,154 @@
+#178 [closed] B4 WIN-1 window (Windows): global `creating` handler is shared by different Apps' UI threads without a lock
+#177 [closed] B4 WCORE-1 widget: a11y SetValue with NaN stores NaN in SplitView.Ratio and ColorPicker HSV
+#176 [closed] B4 PROTO-7 widget: on 32-bit, a huge IME DeleteAfter (delete_surrounding_text) overflows and panics TextField, TextArea and CodeEditor
+#175 [closed] B4 PROTO-6 platform/wayland/xkb: package-global vmodOrder lets one keymap with 24 virtual modifiers corrupt every later keymap; concurrent Parse races
+#174 [closed] B4 WTEXT-3 widget: CodeEditor long-line chunk cache grows without bound while edits arrive with no paint
+#173 [closed] B4 WTEXT-2 widget: CodeEditor lays out a line holding a lone CR, U+2028, U+2029 or U+0085 as two lines
+#172 [closed] B4 WTEXT-1 widget: CodeEditor repaint of a long line with wavy (spell-check) marks takes seconds
+#171 [closed] Mac smoke Dec 14, M1: TestCodeEditorUndoClipboard fails on macOS (test used Cmd+Y for redo)
+#170 [closed] B3 TGA-5 apps/notes: saving through a symlinked note replaces the link with a regular file
+#169 [closed] B3 TGA-4 apps/notes: Store.Move into the note's own folder renames it to "name 2"
+#168 [closed] B3 TGA-3 a11y (AT-SPI): line granularity with partial Text.Lines returns the wrong range
+#167 [closed] B3 TGA-2 apps/notes: Rename drops everything after the last dot of the new name
+#166 [closed] B3 TGA-1 apps/notes: Store.Rename overwrites another note whose name differs only by case
+#165 [closed] B3 WIN-8 window (macOS): closing a window mid-composition leaves the shared hasMarkedText replies set
+#164 [closed] B3 WIN-7 platform/darwin: GoString stops at the first NUL, so clipboard and IME text is cut there
+#163 [closed] B3 WIN-6 window (Wayland): clipboard and drop data over 64 MiB is silently truncated and reported as success
+#162 [closed] B3 WIN-5 window (Wayland): closing a window doesn't clear drag-and-drop state
+#161 [closed] B3 WIN-4 window (Windows): NewWindow after App.Close returns a Window with a nil backend that panics
+#160 [closed] B3 WIN-3 window (X11): popups larger than the monitor are not shrunk, so long menus run off screen (#56 on X11)
+#159 [closed] B3 WIN-2 window (Windows): password fields don't keep the IME out (TextInputSpec.Password ignored)
+#158 [closed] B3 WIN-1 window (X11, Wayland, macOS): drawing into a Framebuffer after Close or resize crashes the process (SIGSEGV)
+#157 [closed] B3 PROTO-5 platform/wayland: server-supplied object ids are trusted (new_id overwrites live objects, delete_id frees live ids)
+#156 [closed] B3 PROTO-4 platform/wayland/xkb: Keymap.Lookup panics on 32-bit when the group is 2^31 or more
+#155 [closed] B3 PROTO-3 platform/wayland/xkb: keymap group index sizes slices without a cap (150-byte keymap costs 4 GiB)
+#154 [closed] B3 PROTO-2 platform/wayland: ReadKeymap maps the claimed size without checking the file; a short fd kills the process with SIGBUS
+#153 [closed] B3 PROTO-1 platform/wayland: DispatchTimeout(0) never reads the socket, so PollTimeout(0) gets no Wayland events
+#152 [closed] B3 WTEXT-11 widget: CodeEditor.Access builds a per-byte caret array per visible line (1 MB line = 139 MB per AccessTree)
+#151 [closed] B3 WTEXT-10 widget/pdfexport: link annotations are written for any URI scheme (javascript:, file:)
+#150 [closed] B3 WTEXT-9 widget: CodeEditor.Replace does not snap to rune boundaries and can write invalid UTF-8
+#149 [closed] B3 WTEXT-8 widget: password field double-click and Ctrl+arrow reveal the real text's word boundaries
+#148 [closed] B3 WTEXT-7 widget: one-line TextField accepts CR and U+2028 and then lays out several lines
+#147 [closed] B3 WTEXT-6 widget: Replace on a read-only TextField/TextArea is dropped but still moves the caret and rewrites undo
+#146 [closed] B3 WTEXT-5 widget: TextField/TextArea AccessRequest calls OnChange twice per change
+#145 [closed] B3 WTEXT-4 widget: CodeEditor.mapStyles is O(styles x tabs) on long lines (80k tabs = 10 s per frame)
+#144 [closed] B3 WTEXT-3 widget: DocView.list calls listDepth per list, so many lists are quadratic
+#143 [closed] B3 WTEXT-2 widget: MarkdownBlocks and DocView have no nesting limit (deep lists/quotes take minutes)
+#142 [closed] B3 WTEXT-1 widget: editor IME DeleteAfter at the end of the text panics (index out of range)
+#141 [closed] B3 WCORE-5 widget: List.SetCount clamps the cursor but not the anchor, so Shift selection selects rows past Count()
+#140 [closed] B3 WCORE-4 widget: SplitView divider and Table column resize stay in drag mode after PointerCancel
+#139 [closed] B3 WCORE-3 widget: Root.HandleAccess ignores the modal scope; a11y clients can activate widgets behind a modal
+#138 [closed] B3 WCORE-2 widget: menu panics (index out of range) on an item with an empty non-nil Submenu
+#137 [closed] B3 WCORE-1 widget: Root.Animate called from inside an animation callback is silently dropped
+#123 [closed] Idea: SpinBox locale-aware number display and input
+#122 [open] Docs: overview, examples and getting-started for every package
+#121 [closed] v2: NewDialog(title, body) drops the buttons... parameter
+#120 [closed] v2: rename Grid.Grow to Grid.ColGrow
+#119 [closed] v2: radui-go/v2 imports radlib-go/v2
+#118 [closed] Idea: widget.CommandPalette (searchable action list)
+#117 [closed] Idea: drag to reorder in widget.List and widget.TabBar
+#116 [open] Idea: multiple cursors in widget.CodeEditor
+#115 [closed] widget.CodeEditor: fast editing of very long lines and big files
+#114 [closed] widget.CodeEditor: very long single lines are O(line) per keystroke and caret move
+#113 [closed] widget.TextArea: SetWrap(false) leaves a 1px stripe when scrolling with the horizontal bar showing
+#112 [closed] text: measurer breaks can differ from segment-by-segment shaping next to RTL text (fractions of a pixel)
+#111 [closed] widget: MarkdownBlocks merges same-style spans by string concatenation (quadratic on hostile input)
+#110 [closed] text: Layout/LayoutRich panic on invalid UTF-8 (presentation uses RuneLen of U+FFFD)
+#109 [open] apps/notes: tray menu does nothing on macOS (never calls tray.Poll)
+#108 [closed] widget: inline images in Span (remainder of #92)
+#107 [closed] a11y: AT-SPI bus connection has no peer-uid check
+#106 [closed] text: LayoutRich is quadratic on long unbreakable words (hostile HTML/feed text can freeze the UI)
+#105 [closed] text: create per-weight font instances only for fonts that actually vary
+#104 [closed] docs: UIA_DESIGN.md 9.2 is out of date now that window owns a COM apartment
+#103 [closed] widget: paraLayout should use the per-line gap of the faces on adjacent lines
+#102 [closed] Tests start the stock session dbus-daemon and can activate real desktop services
+#101 [closed] widget.Root: SetFollowSystem that applies at once; document scheme vs follow precedence
+#100 [closed] widget: one-call app startup
+#99 [closed] widget: a theme constructor that cannot fail
+#98 [closed] widget: value-based Dropdown and List (no parallel index/label/value slices)
+#97 [closed] widget.Tree.Label: the deprecated field hides Base.Label (accessible name)
+#96 [closed] widget.Root: no way to close or quit from the Root
+#95 [closed] widget.Dialog: buttons don't close it, so every dialog needs a forward-declared variable
+#94 [open] widget.MenuBar: draws inside the window on macOS; app menus can't join the native menu bar
+#93 [closed] widget.DocView.LoadImage: synchronous, with no way to load in the background
+#92 [closed] widget.Span / widget.BlockImage: images are block-only
+#91 [closed] widget.DocView / radlib-go web/html: no HTML-to-Blocks conversion
+#90 [closed] linux: file dialog takes very long to open
+#89 [closed] linux: CJK text shows as boxes inside the app (font fallback)
+#88 [closed] linux: after Tab navigation, mouse clicks and menus stop working
+#87 [closed] Linux desktop-session test failures (AT-SPI, IBus, float compares, scroll blit)
+#86 [closed] windows: app stays frozen for a few seconds after cancelling the file dialog
+#85 [open] window: test binary crashes with 0xc0000409 on windows/386
+#84 [closed] Add .gitattributes and fix Windows-only test failures
+#83 [closed] macOS smoke: spaces/tabs in Text area appear only after the next character; Follow desktop doesn't reapply the desktop theme
+#82 [closed] Tests fail on macOS: notes shortcut list, status bar float compare, paragraph layout height
+#81 [open] D1 macOS: RADUI_COCOA_DEBUG prints inserted text even in password fields
+#80 [closed] I1 ibus: peer behind the IBus address is not checked to be the same user
+#79 [closed] X1 x11: DISPLAY=:N falls back to abstract and TCP sockets and sends the Xauthority cookie
+#78 [closed] T2 text: bitmap colour glyphs decode a PNG up to 4096x4096 on every uncached draw
+#77 [closed] T1 text: hostile COLR v1 font costs minutes of CPU and GiBs of memory per glyph
+#76 [open] x11: remaining low follow-ups (N2 profile, N22 flood test flakiness, N23 buttons 8/9)
+#75 [closed] x11: RandR e2e tests collide when ./window and ./internal/x11 run in parallel on one Xvfb
+#74 [closed] x11: rect popup anchors with fractional edges land one unit apart from Wayland
+#73 [closed] x11: after a failed ShmPutImage the lost frame area stays stale until a full present
+#72 [closed] x11: popup position rounds a negative half away from zero near the parent's left/top edge
+#71 [closed] widget: focused List row scrolled out of view leaves no focus (follow-ups from #62)
+#70 [closed] x11: TestPopupPointAnchorE2E fails on the X11 backend (point popup off by one pixel)
+#69 [closed] x11: any client can zero our event mask on the root window via a SelectionRequest naming root
+#68 [closed] widget: Tree panics when its scroll offset changes (End key, SelectNode after expand)
+#65 [closed] platform/wayland: DataOffer has no callback for offer and action events
+#64 [closed] platform/wayland: events for a destroyed object are dropped without taking their file descriptors
+#63 [closed] tests: never leave files behind (audit every radui test)
+#62 [closed] widget: live IME composition carries over to the next field on focus change
+#61 [open] macos: input method can compose and learn passwords (TextInputSpec.Password ignored)
+#60 [closed] x11: clipboard follow-ups from the slice 2 review
+#59 [closed] xkb: KeysymFromRune prefers approximate/legacy keysyms after PR 39
+#58 [closed] x11: SHM completion/fence follow-ups from the #47 review
+#57 [closed] widget: List.ScrollToRow right after SetCount does not reach the new rows
+#56 [closed] widget/window: menus taller than the screen are cut off; no scrolling or resize
+#55 [closed] window (Wayland): a context menu (popup with a point anchor) disconnects the app
+#54 [closed] desktop smoke example and real-machine checklist for Josh
+#53 [closed] ci: cross-build every desktop target, 64-bit and 32-bit
+#52 [open] windows: drag and drop
+#51 [open] windows: accessibility (UI Automation provider)
+#50 [open] windows: IME candidate window placement
+#49 [open] windows: native popup windows (menus, tooltips, combo lists)
+#48 [closed] windows: app stops drawing while a window is resized or moved
+#47 [closed] linux: X11 backend (radui does not start on X11-only sessions)
+#40 [open] Coordination: RadTerm team PRs for radui-go gaps
+#38 [closed] platform/wayland/xkb: 40 keysym-to-character mappings lost in the generated table
+#37 [closed] text: export the COLR/bitmap colour-glyph painter onto gfx
+#36 [closed] a11y: RoleTerminal (AT-SPI role 60)
+#35 [closed] XCursor theme loader (fallback when cursor-shape-v1 is missing)
+#34 [closed] platform/wayland: xdg_activation_v1, xdg_toplevel_icon_v1, ext_background_effect_v1, org_kde_kwin_blur, xdg_session_management_v1
+#33 [closed] platform/wayland: child objects created outside the package should inherit their parent's version
+#32 [closed] platform/wayland: Encoder method for a nullable string
+#31 [closed] platform/wayland: exported destructor for externally defined proxies
+#30 [closed] platform/wayland: wl_touch bindings
+#29 [closed] text: superscript in text layout (footnote refs)
+#28 [closed] widget: code editor widget on radlib text/buffer
+#27 [closed] widget: mirrored layouts (rows, forms, tabs) for right-to-left locales
+#26 [closed] window: macOS shortcut labels use key names instead of Apple glyphs
+#25 [closed] Add MIT LICENSE (Copyright (c) 2026 Joshua Casady)
+#24 [closed] a11y (macOS): after an Adapter closes, its views keep answering and retaining the last focused element
+#23 [closed] widget: popover and popup-menu close restore saved focus unconditionally
+#22 [closed] widget: later widgets
+#21 [closed] a11y: VoiceOver announcements and spin button value on a real Mac
+#20 [open] window: HiDPI keys on real KDE at 125%/150% and on Windows and macOS
+#19 [closed] platform/darwin: RadPad real-Mac checks (menus, submenu click, Cmd+W on last tab, VoiceOver)
+#18 [closed] platform/windows: check the Windows backend on a real machine
+#17 [closed] window: Primary+ shortcut token
+#16 [closed] gfx/pdfcanvas: image cache keyed by *gfx.Surface pointer is stale-prone
+#15 [closed] ci: .forgejo/workflows/ci.yml with release gates
+#14 [closed] build: build and release with Go 1.26.12 or later
+#13 [closed] apps/notes/brand: run the documentation gate
+#12 [closed] apicompat: add radui api-breaks.txt for v1.0.0
+#11 [closed] window, a11y: ErrUnsupported sentinels should wrap errors.ErrUnsupported
+#10 [closed] widget: Pop re-focuses after the user cleared focus and loses focus when modals close out of order
+#9 [closed] a11y (macOS): Expand/Collapse actions missing and the gap is undocumented
+#8 [closed] platform/darwin: class_darwin.go leaks the class pair if addMethods fails
+#7 [closed] a11y: two macOS Adapters share the global accessibilityFocusedUIElement stub reply
+#6 [closed] platform/darwin: doc says 'Experimental, with ...' which apicompat does not recognise
+#5 [closed] a11y/widget: Open(ctx, *Options), widget.Run options (RunWith), Root.Step(ev)
+#4 [closed] deps: pin radlib-go v0.5.1 once tagged
+#3 [closed] widget: partial repaint differs from full repaint at fractional and integer scales

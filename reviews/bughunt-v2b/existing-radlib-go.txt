@@ -1,0 +1,290 @@
+#328 [closed] compress/lzma: encoder can write corrupt or wrong-data streams at a buffer refill (analogue of #299)
+#327 [closed] B4 WEB-6 web/css/cascade, web/css/media: Unicode case folding where HTML/CSS require ASCII case-insensitivity (rel="ſtylesheet", type="text/cſſ", darK)
+#326 [closed] B4 WEB-5 web/html: Prescan misses the charset in a meta content attribute when a non-UTF-8 byte comes before it
+#325 [closed] B4 WEB-4 web/css: Color.SRGB/RGBA return NaN components for colors with huge or infinite channels (gamut mapping treats NaN as in gamut)
+#324 [closed] B4 WEB-3 web/css: calc() that evaluates to NaN in a color channel becomes "none" (missing) instead of 0
+#323 [closed] B4 WEB-2 web/css/property: font shorthand drops its width keyword (font: condensed 12px serif resets font-width)
+#322 [closed] B4 TEXT-2 text/highlight: a capture whose patterns include $self re-tokenizes its own text without end (fatal stack overflow)
+#321 [closed] B4 TEXT-1 text/highlight: a grammar whose patterns include themselves ($self at the root, or a #a/#b cycle) overflows the stack in Tokenize (fatal)
+#320 [closed] B4 SYSAPP-3 sys/memfd: a second File.Close closes an unrelated descriptor
+#319 [closed] B4 SYSAPP-2 sys/idle: Watch reports another session's logind Lock/Unlock as this session's
+#318 [closed] B4 SYSAPP-1 app/build: Publish and the AppImage runtime download follow https to http redirects (token sent in the clear)
+#317 [closed] B4 NET-4 net/ssh: LoadKnownHosts ignores the scanner error, so a line over 1 MiB silently drops the rest of the file (including @revoked entries)
+#316 [closed] B4 NET-3 net/turn: authenticated requests accept success responses with no MESSAGE-INTEGRITY, or with only MESSAGE-INTEGRITY-SHA256 (never checked)
+#315 [closed] B4 IMAGE-3 image/meta: Summary accepts XMP GPSLatitude beyond +-90 degrees (xmpCoord uses one 180 limit for both axes)
+#314 [closed] B4 DOC-5 cad/cleanup: Piece.Flatten gives 4 chords for a full circle when tol/radius is below about 1e-16 (a tighter tolerance gives fewer points)
+#313 [closed] B4 DOC-4 doc/xlsx: fix for #285 only caps the reader; exported FormatNumber is still quadratic in the decimals of a code (1 MiB code takes minutes)
+#312 [closed] B4 DOC-3 doc/xlsx: Writer stores a carriage return raw, so it reads back as a line feed
+#311 [closed] B4 CRYPTO-4 encoding/plist: Marshal(XML) silently replaces control characters and invalid UTF-8 in strings and keys with U+FFFD
+#310 [closed] B4 WEB-1 web/css/cascade: var() substitution memo keys on value addresses it does not keep alive, so a restyle can return another element's stale value
+#309 [closed] B4 NET-2 net/ice: Binding requests are read with attributes that follow MESSAGE-INTEGRITY, so unauthenticated ICE-CONTROLLING / USE-CANDIDATE are obeyed
+#308 [closed] B4 NET-1 net/http3: RoundTrip keeps every 1xx interim response with no limit, so a server can grow client memory without bound
+#307 [closed] B4 INTERNAL-1 internal/apicompat: an exported interface gaining an unexported method is not reported as a break
+#306 [closed] B4 IMAGE-2 image/meta: PNG reader inflates every compressed text chunk (64 MiB each) regardless of keyword: 6 MB file = 20 s and 15 GB allocated
+#305 [closed] B4 DOC-2 doc/xlsx: TimeSerial (and so the Writer) gives a wrong serial for any date after 2192-04-09
+#304 [closed] B4 DOC-1 doc/xlsx: Cell.String / Sheet.ReadAll / FormatNumber panic on a number near MaxFloat64 (index out of range in sci)
+#303 [closed] B4 CRYPTO-3 crypto/ocsp: ParseResponseForCert runs each embedded responder certificate's signature check before checking the issuer signed it (CPU DoS)
+#302 [closed] B4 CRYPTO-2 auth/webauthn: an attestation certificate with a huge RSA key costs seconds per registration (cose.VerifyWith has no RSA size cap)
+#301 [closed] B4 CRYPTO-1 auth/jose: RSA JWKs have no maximum modulus size, so one Verify with an attacker-supplied "jwk" costs seconds of CPU
+#300 [closed] B4 IMAGE-1 image/meta: Rewrite/Strip corrupt the VP8X canvas size of WebP files (operator precedence in width/height decode)
+#299 [closed] B4 COMPRESS-1 compress/zstd: levels 13-22 write corrupt frames when a match is cut short by a block end (binary tree grafted out of order)
+#298 [closed] v2: per-package README.md files from main still show v1 import paths
+#297 [open] Idea: crypto/ocsp Response.CheckFresh helper
+#296 [closed] media/matroska: Writer: negative PTS shifts every block in the cluster
+#295 [closed] media/matroska: Writer drops packet Duration (no BlockDuration), so subtitle cues lose their end time
+#294 [closed] media/ogg: Writer: Theora granule positions ignore Packet.Key, so seeking players land on inter frames
+#293 [closed] intl/message: time.Time with a fixed-offset Location is formatted in the wrong zone or fails
+#292 [closed] intl/locale: Tag.SetKeyword mutates the Keywords array shared with copies of the Tag
+#291 [closed] media/mp4: stsd: AAC channelConfiguration used as channel count (7.1 reported as 7 channels)
+#290 [closed] media/matroska: unlace: EBML lacing with a single frame eats the frame's first bytes
+#289 [closed] media/mp4: Reader: tiny file with many tracks allocates ~40 bytes per file byte per track (multi-GB from 200 KiB)
+#288 [closed] doc/odf: odf.ReadText: repeated rows/cells are re-parsed per repeat and nest multiplicatively (no total budget): 500-byte file -> billions of cells
+#287 [closed] doc/odf: odf.ReadText panics on text:note without text:note-body
+#286 [closed] doc/docx: docx.Read panics on <w:sdt> without <w:sdtContent> (block level and inline)
+#285 [closed] doc/xlsx: FormatNumber: super-linear time in the format code length, parsed again for every cell, no cap on code length
+#284 [closed] doc/odf: odf.ReadText panics on style:text-position containing only whitespace
+#283 [closed] doc/xlsx: SheetWriter.text truncates a string longer than 32767 bytes back to its first invalid UTF-8 byte
+#282 [closed] doc/pdf: cmap.lookupCID misses a code when cidranges are nested or overlap
+#281 [closed] doc/odf: odf.ReadText copies an image's bytes once per draw:image reference (same amplification as docx)
+#280 [closed] doc/xlsx: Row.Strings / Sheet.ReadAll panic when a row's cells are not in column order
+#279 [closed] doc/docx: docx.Read re-reads and retains an image once per reference (memory amplification, 39000x)
+#278 [closed] doc/docx: docx.Read panics on a styles, numbering, footnotes or endnotes part whose root element is not the expected one
+#277 [closed] font/woff: WOFF 1.0 Decode allocates the full declared size (up to 256 MiB) from a 72-byte file
+#276 [closed] font/sfnt: Name/ReadInfo: every matching name record is decoded even when it cannot win (CPU DoS from a 130 KB font, hits sysfont.Scan)
+#275 [closed] font/sfnt: sfnt.Parse of a CID-keyed CFF: Private DICT parsed once per Font DICT, aliasing makes it quadratic (minutes of CPU from a 2 MB font)
+#274 [closed] font/woff: WOFF2 glyf: point slice allocated before the 65535-point limit is checked (about 12x memory amplification)
+#273 [closed] internal/sketch/web/layout: Unit.MulDiv returns 0 instead of saturating when the rounded quotient wraps uint64
+#272 [closed] internal/sketch/web/eventloop: VirtualClock.Advance moves the clock backwards when a callback calls Advance
+#271 [closed] image/colorspace: colorspace.Parse accepts control characters 0x10-0x19 in hex colours
+#270 [closed] image/colorspace: colorspace.Parse returns NaN channels for lch()/oklch() with a huge hue (code comment says Parse must not)
+#269 [closed] image/xmp: Parse is quadratic in the number of distinct top-level properties (1.2 MB packet = 37 s)
+#268 [closed] image/avif: track.samples is quadratic in the stsc/chunk count (CPU DoS from a ~3 MB file)
+#267 [closed] image/avif: iloc extent loop amplifies a few KB into GBs (offset/length size 0)
+#266 [closed] image/meta: HEIF iloc parser amplifies 3 KB into 1.5 GB (extent count with zero-size fields)
+#265 [closed] text/fts: fts.Index.ReadFrom: stale sorted-term cache is invalidated after the lock is released, so a concurrent prefix/fuzzy Search can panic (nil pointer)
+#264 [closed] text/ocr: ocr.Builtin / FindText: Otsu threshold uses int arithmetic that overflows on 32-bit platforms
+#263 [closed] text/regex: possessification of an inner loop ignores what may follow the enclosing counted loop
+#262 [closed] text/regex: leading-loop skip (leadLoop) is applied to bounded loops, so leftmost matches are missed or the match is not found at all
+#261 [closed] text/hyphen: hyphen.ParsePatterns / ParseTeX: quadratic-to-cubic time and quadratic memory in pattern length
+#260 [closed] text/highlight: highlight.Registry.Add / ParseTheme: unbounded recursion on nested JSON or plist (fatal stack overflow)
+#259 [closed] text/fts: fts.ParseQuery overflows the goroutine stack on deeply nested parentheses (unrecoverable crash)
+#258 [closed] compress/lz4: skippable frame of 2 GiB or more fails on 32-bit ("bufio: negative count")
+#257 [closed] archive/sevenzip: bind pairs that reuse one out stream make outStream build an exponential reader tree (memory/CPU bomb from a ~200-byte archive)
+#256 [closed] encoding/ini: Marshal silently drops blanks at the end of the first line of a multi-line value
+#255 [closed] encoding/yaml: Marshal writes a map key "<<" plain, so it reads back as a merge key (data silently changed)
+#254 [closed] encoding/toml: each key under a deep table header re-walks the whole header path (depth x keys CPU)
+#253 [closed] encoding/ini: Marshal with Options.Quotes writes invalid UTF-8 that Parse then refuses
+#252 [closed] encoding/ini: Quotes + InlineComments parse a line of quote characters in quadratic time
+#251 [closed] encoding/cbor: DecOptions.StringMaps re-scans every nested map's subtree (depth x size CPU)
+#250 [closed] crypto/ocsp: expired responses (nextUpdate in the past) are accepted as Good
+#249 [closed] encoding/sqlite: shared cells and overflow chains give quadratic scan work from a small file
+#248 [closed] storage/kv: a crafted 8-page file makes Scan run ~4 billion steps (shared subtrees are only detected by Check)
+#247 [closed] web/html: Render writes <noscript> text raw even for trees parsed with scripting disabled: mutation XSS
+#246 [closed] web/html: html.Prescan: a charset attribute after content= overrides it and clears "need pragma"
+#245 [closed] web/css/selector: Nested :is()/:where()/:not() with descendant combinators: matching costs depth^levels (43-byte selector, 1 KB document, 52 s)
+#244 [closed] web/css/selector: Nested :nth-child(... of S) makes matching cost siblings^4: a 1.2 KB document takes 4 s, 6 KB about 40 minutes
+#243 [closed] web/css: css.Math.Serialize changes the value: product under "/" loses its parentheses, and infinite dimensions lose their unit
+#242 [closed] web/css/cascade: var() nested inside a function or block bypasses the substitution bound: exponential CPU from a 1.2 KB stylesheet
+#241 [closed] sys/autostart: App.ID is not checked, so ".." in it writes (and Disable removes) files outside the autostart folder
+#240 [closed] sys/dbus: Client.RequestName and Client.NameHasOwner panic on an empty reply
+#239 [closed] sys/fswatch (inotify): a second path to a watched inode hijacks the first path's watch
+#238 [closed] sys/keyring: leaks every file descriptor another bus peer sends it
+#237 [closed] sys/keyring: accepts method replies from any bus peer (reply spoofing)
+#236 [closed] net/turn: WriteTo of more than 65535 bytes wraps the ChannelData / DATA length; over TCP/TLS the rest of the payload is parsed by the server as further frames
+#235 [closed] net/ssh: Channel.Write of a slice whose length is a multiple of 2^32 loops forever sending empty CHANNEL_DATA
+#234 [closed] net/dnsmsg: QueryEDNS with padBlock above 65531 writes a wrong OPT RDLEN (malformed query)
+#233 [closed] net/quic: peer max_idle_timeout overflows time.Duration and can wrap to a sub-millisecond idle timeout
+#232 [closed] net/http3: Transport.conn panics "assignment to entry in nil map" when CloseIdleConnections runs while a request waits on a dial
+#231 [closed] net/stun: Client swallows its reader's error; Do/Bind after Close or after a socket error waits out the whole timeout
+#230 [closed] net/stun: concurrent Client.Close panics (close of closed channel)
+#229 [closed] net/ssh: hashed known_hosts entries are matched case-sensitively, so a MITM key is reported as "unknown" instead of "mismatch"
+#228 [closed] Smoke kit: unclear steps in the Dec 14 Mac run (M2, M4, M6, M7, M8, MG2, MG3)
+#227 [closed] Mac smoke Dec 14, M9: sys/fileop case-insensitive tests lose case-variant sources on APFS
+#224 [open] Docs: overview and runnable examples for every package
+#223 [closed] doc/markdown: offsets after an escaped \| in a table cell are shifted by one per backslash
+#222 [closed] v2: sys/keyring and sys/notify zero CallTimeout means a 25 s default; rename RecommendedCallTimeout to DefaultCallTimeout
+#214 [closed] Idea: sys/trash (move files to the Trash or Recycle Bin)
+#213 [closed] Idea: encoding/ics (iCalendar read and write)
+#212 [closed] doc/markdown: Smart + Autolinks gives source offsets past the end of the source
+#211 [closed] doc/markdown: callers cannot tell that Parse cut the document at MaxNodes
+#210 [closed] doc/markdown: deeply nested list items with blank lines parse super-linearly
+#209 [closed] doc/markdown: no total node budget (about 350-500 bytes allocated per input byte)
+#208 [closed] net/ssh: a failed transport write does not mark the client failed
+#207 [closed] auth/oidc: RemoteKeySet fetch mutex ignores ctx; a cancelled fetch serves stale keys for MinRefresh
+#206 [closed] auth/jose: JWE Decrypt has no candidate-key cap
+#205 [closed] doc/markdown: GFM table padding is unbounded (2000 cols x 2000 rows from 12 KB -> 4M cells, 1.5 GiB)
+#204 [closed] net/ssh: OpenSession failure leaves the channel in c.chans
+#203 [closed] encoding/urilist: local-only FilePath option before the package goes Stable
+#202 [closed] Tests: sweep the remaining ~40 context.WithTimeout bounds with testutil.ScaleMax
+#201 [closed] archive/sevenzip: PPMd option check still builds a full ppmd.Writer
+#200 [closed] auth/oidc: use jose.VerifyContext/KeyFuncContext; cap candidate keys tried when a KeySet header has no kid
+#199 [closed] sys/dbus: expose peer credentials (PeerUID) or build a Conn from an existing net.Conn
+#198 [closed] font/sfnt: avoid re-parsing HVAR per Instance and linear FDSelect format 4 lookups
+#197 [closed] compress: check xz/7z writer options up front without allocating an encoder
+#196 [closed] sys/keyring, sys/notify: default timeouts so local calls don't each need context.WithTimeout
+#195 [closed] text/atom: the name suggests the Atom feed format
+#194 [closed] web/html.Node.Descendants: no early stop and no Find
+#193 [closed] sys/dirs.Dirs.App: name convention differs by OS, so the caller branches
+#192 [closed] sys/notify.New, sys/tray.New: Options by value, against API.md
+#191 [closed] text/textenc: no io.Reader adapter
+#190 [closed] web/fetch: v1.0.0 ships a package that cannot load anything
+#189 [closed] sys/tray.Tray.Poll: doc says radui calls Poll on macOS; it does not
+#188 [closed] sys/keyring: binary secrets rejected by KWallet (content type always text/plain)
+#187 [closed] Tests reach the real desktop session on Linux and leave files and FUSE mounts behind
+#186 [closed] compress/lzma: TestRoundTrip runs out of memory on windows/386 (512 MiB hash table)
+#185 [open] Windows test portability (paths, modes, missing tools, wall-clock bound) + possible fswatch/httpcache/exec-bit bugs
+#184 [closed] Add .gitattributes so Windows checkouts keep LF/binary testdata
+#183 [closed] app/instance: tests fail on macOS (socket path over 104 bytes; /var vs /private/var)
+#182 [closed] font/color: Extents walks up to 16 Mi segments, uncached (about 0.5 s per hostile glyph)
+#181 [open] Idea: Option and Result types
+#180 [closed] #179 follow-up nits: urilist host checks, resampler sample placement
+#179 [closed] Security delta pass (Addendum 21): fix W1-W7 before the 1.0 tag
+#178 [closed] font/color: ClipBox accessor for COLRv1 clip boxes
+#176 [closed] image/gfx: clipped, reusable RasterizeMask
+#175 [closed] Tests: cap four scaled time bounds below library timeouts
+#174 [closed] compress/xz: seekable reader reads a very large index whole into memory
+#173 [closed] media/mp4: pasp DisplayWidth overflows int on 32-bit
+#172 [closed] Tests must not leave temp files behind (audit every test)
+#171 [closed] text/fuzzy: Rank cannot be cancelled (add RankContext or a cell budget)
+#170 [closed] CI: 386 fuzz step or seed corpora with lengths near 2^31
+#169 [closed] image/gfx: resampling cost on near-singular transforms
+#168 [closed] compress/xz: index size up to 2^34 reaches make on 32-bit
+#167 [closed] font/sfnt: duplicate table directory entries make ReadInfo and readTable slow; cmap lookupCode wraps
+#165 [closed] 32-bit: input lengths wrap int and panic in six parsers
+#164 [closed] encoding/cbor: stream Decoder is quadratic in the item size
+#161 [closed] sys/ffi: no 386 (i386 cdecl) backend
+#160 [closed] encoding/toml: no input-size limit (depth only); add a MaxBytes-style option
+#159 [closed] auth/jose: cap the number of signatures in a JWS JSON serialization
+#158 [closed] net/quic: Dial panics on a nil tlsConf; should return an error
+#157 [closed] net/sse: Client reconnect loop when the server keeps sending an oversized event
+#156 [closed] web/css/property: add DefaultMaxSteps
+#155 [closed] video/av1: add Frame.Color (colour info on decoded frames)
+#154 [closed] sys/dbus: export the nesting MaxDepth
+#153 [closed] web/html: iterative (non-recursive) Render, Text and Clone for deep trees
+#152 [closed] web/css/cascade: add ContextLoader
+#151 [closed] net/sftp and net/ssh: add Context variants of blocking calls
+#150 [closed] net/httpcache: add Transport.Close
+#149 [closed] net/quic: add Stream.WriteContext
+#148 [closed] media/matroska and media/ogg: add Duration fields
+#147 [closed] media: add NewReaderOptions and a media.ErrTooLarge sentinel
+#146 [closed] auth/webauthn: add FinishLoginContext
+#145 [closed] auth/jwt: add ParseContext
+#144 [closed] auth/jose: add KeyFuncContext, VerifyContext and DecryptContext
+#143 [closed] radlib 1.0 release gates
+#128 [open] Coordination: RadTerm team PRs for radlib-go / radui-go gaps
+#127 [closed] font/shape: calt chained-contextual ligature goldens for a code-ligature font
+#126 [closed] font/sysfont: coverage query (fonts that contain rune r)
+#125 [closed] image/gfx: high-quality downscale filter for DrawImage
+#124 [closed] font/shape and font/color: honour variation coordinates
+#123 [closed] font/sfnt: variable font instances (fvar, avar, gvar, HVAR/MVAR)
+#122 [closed] unicode/norm: export pairwise Compose(a, b)
+#121 [closed] unicode/segment: incremental grapheme state (one rune at a time)
+#120 [closed] sys/ffi/dynlink: linux/arm64 support
+#119 [closed] sys/ffi: promote the linux/amd64 backend for app use (live EGL test on Mesa)
+#118 [closed] sys/ffi: Frame.Float32 arguments and float32 results
+#117 [closed] encoding/toml: reject out-of-range floats such as 1e400
+#116 [closed] encoding/toml: DecodeError should carry Line/Column
+#115 [closed] encoding/toml: report undecoded and defined keys (MetaData equivalent)
+#114 [closed] auth/jose: JSON JWE with many PBES2 recipients runs PBKDF2 once per recipient before authentication
+#113 [closed] media/ogg: Writer dropped FlagContinued on a packet tail page written by a later flush
+#112 [closed] compress/bsdiff: error says larger than 2 GiB but refuses from 2^31-1 bytes
+#111 [closed] storage/kv: read transactions after Close return cached pages; solaris does not build
+#110 [closed] storage/kv: database file is not locked on Windows, so two writers can corrupt it
+#109 [closed] sys/dbus: one message over 1 MiB from any bus peer ends a Client's connection
+#108 [closed] Limits: align negative values with DECISIONS (negative means unlimited for size/count limits)
+#107 [closed] intl: per-service locale fallback and CLDR locales ICU lacks give root output
+#106 [closed] net/hpack: negative Decoder.MaxString disables the limit, undocumented
+#105 [closed] net/rtp: JitterBuffer.MaxDelay of zero or negative is taken literally
+#104 [closed] intl/plural and intl/message: unknown locales use root plural rules, not en
+#103 [closed] media/ogg MaxPacket and net/sse SetMaxLineLength: zero is not the default
+#102 [closed] intl: locales without CLDR data format with root data, not the default locale as Intl does
+#101 [closed] sys/dbus: Client.Close always returns nil, dropping Conn.Close's error
+#100 [closed] image/vectorize: strokes 1 px wide trace to no shapes (straight lines vanish without an error)
+#99 [closed] intl/message: Catalog.Missing always returns an empty list
+#98 [closed] docs: accuracy pass on package and godoc text
+#97 [closed] docs: decide stable packages and require a Status line
+#96 [closed] docs: add runnable Examples to 14 packages of real size
+#95 [closed] cad/dwg Read: memory docs and readAll growth (follow-up to #94 review)
+#94 [closed] cad/dwg Read: object map entries not bounded by file size (41-87x allocation); document memory vs limits
+#93 [closed] cad/dwg: writer escapes non-BMP characters as \U+1F600 instead of surrogate pairs
+#92 [closed] image/vectorize: touchIndex falls back to all-pairs for long diagonal shapes (quadratic)
+#91 [closed] image/docscan: strokeWidth run buffer uses 4 bytes per pixel
+#90 [closed] cad/cleanup: MergeNearCollinear over-splits curved clusters, crowded cells never pair, rename NearOptions
+#89 [closed] image/vectorize: document round-cap end offset and fractional StrokeWidth; linear staircase pass; NaN guard in refineArc
+#88 [closed] doc/pdf: object() caches nil after a load that a budget refusal broke indirectly
+#87 [closed] CI: text/regex TestFindAllResultLimit allocation bound flaky under -race (50 MB vs 49)
+#86 [closed] outlinetext: panic (slice bounds) on NaN geometry in fillEdges
+#85 [closed] cleanup: MergeCollinear does not join collinear pieces of traced diagonals
+#84 [closed] vectorize: stroke width over-estimated and line ends trimmed
+#83 [closed] vectorize: isolated arcs come out as lines or arcs with radius about 10% low
+#82 [closed] pdf: parseAt accepts any object header for references to object 0
+#81 [closed] UnionRings drops whole finely drawn loops and returns ok (collinear-vertex removal)
+#80 [closed] doc/pdf: a filter that fails after producing output is charged 0 against MaxDecodeTotal
+#79 [closed] image/docscan: Result.StrokeWidth 1.0 at 45 degree tilt for 3-6 px ink lines
+#78 [closed] image/docscan: aspect wrong when the sheet is tilted about one axis
+#77 [closed] image/docscan: wrong sheet outline returned with no error (bright objects, hard shadows)
+#76 [closed] doc/pdf: Resolve/Object return nil with no error when MaxDecodeTotal is spent
+#75 [closed] cad/dxf: entity extrusion (210/220/230) is ignored on read, so mirrored ARC/CIRCLE/LWPOLYLINE/TEXT/HATCH read wrong
+#74 [closed] text/ocr (Windows): WinRT out-parameters can be written into a moved goroutine stack (call() lacks //go:uintptrescapes)
+#73 [closed] text/ocr: export text-block and line finding (both directions, with a work budget)
+#72 [closed] cad/dwg: exported R2000 reader (dwg.Read) for DXF/DWG equivalence checks
+#71 [closed] Add MIT LICENSE (Copyright (c) 2026 Joshua Casady)
+#70 [closed] intl/datetime: Europe/Dublin zone names swapped with main-format tzdata (CI test job red on d65899f)
+#69 [closed] archive/sevenzip: PPMd memSize from the archive is not bounded (up to ~4 GiB allocation)
+#68 [closed] font/outlinetext: MaxGapEm has no effect above ~0.7 em because lines() splits first
+#67 [closed] doc/pdf: operator and nesting-depth caps in interp still truncate text silently
+#66 [closed] sys/ffi: GoString and Deref trip checkptr (-race) on a Go pointer
+#65 [closed] archive/squashfs: TestLongSymlink fails on Go 1.25+ (test helper relies on MapFS not following symlinks)
+#64 [closed] gofmt -l . lists text/highlight/testdata/sample.go (release gate noise)
+#63 [closed] Licensing: no LICENSE file at the repo root
+#62 [closed] text/regex: ExecUTF16 allocates 2*(groups+1) ints per match; add a variant that fills a caller-supplied slice
+#61 [closed] compress/zstd: DecodeDCZ accepts a dictionary of any size
+#60 [closed] font/outlinetext: huge Options.MaxGapEm can add a very large number of spaces (recognize.go ~1118 int(math.Round(sp)))
+#59 [closed] doc/pdf: interp.stream silently skips form XObjects and Type3 procs past the page decode budget
+#58 [closed] image/apng: DecodeAll silently falls back to the default image when frames exceed the total budget
+#57 [closed] text/regex: compile quadratic in distinct first characters of wide alternations and optional runs (R8)
+#56 [closed] image/gfx: empty-mask handling inconsistent; DrawShadow c.A==0 under Src doesn't clear
+#55 [closed] docs: documentation-gate audit
+#54 [closed] tests: table tests for low-coverage packages
+#53 [closed] API: additive context/options APIs
+#52 [open] fold-ins from RadTerm, gurl, radlux, radlink
+#51 [open] cad/dwg: calibration with dwg-calibration-49b4c25.zip
+#50 [open] sys/notify, tray, portal: test on a real KDE/GNOME desktop
+#49 [open] sys/serial: real Windows and Mac checks and drain-stall false positive
+#48 [closed] process: require a branch and review for every push to main
+#47 [closed] release gate: clean full go test -race -timeout 30m ./... on main
+#46 [closed] apicompat: reset api-breaks.txt for v1.0.0
+#45 [closed] API break before 1.0: intl/collate DefaultLocale const
+#44 [closed] API break before 1.0: sys/portal typed InhibitFlags
+#43 [closed] API break before 1.0: sys/dbus Conn.Close returns error
+#42 [closed] API break before 1.0: encoding/sqlite OpenFile takes *Options
+#41 [closed] API break before 1.0: crypto/pkcs12 Decode returns (key, cert, err) plus DecodeChain
+#40 [closed] API break before 1.0: crypto/blake2b New256/New512 take key and return error
+#39 [closed] API break before 1.0: auth/jose Encrypt takes *EncryptOptions
+#38 [closed] API break before 1.0: compress/xz and zstd SeekableReader exposes internal type via embedded field
+#37 [closed] API break before 1.0: compress/ppmd *Options and Params()
+#36 [closed] API break before 1.0: compress/bzip2 NewWriter/Encode options and error
+#35 [closed] API break before 1.0: compress/brotli NewReader returns *Reader
+#34 [closed] API break before 1.0: doc/pdf UnsupportedFilterError pointer type
+#33 [closed] API: decide which Experimental packages stay inside the v1 promise
+#32 [closed] cad/dxf and cad/dwg: near-full-turn arcs computed from angle difference
+#31 [closed] compress/zstd: EncodeDCZ has no dictionary size cap
+#30 [closed] image/webp, image/apng, gifanim: default 2^28-pixel limit too high
+#29 [closed] errors: sentinels not wrapping errors.ErrUnsupported; sketches-2 stubs panic
+#28 [closed] CI: add .forgejo/workflows/ci.yml with release gates
+#27 [closed] Go toolchain: govulncheck finds 60 stdlib vulns at go1.24.7
+#26 [closed] docs: wave-2 doc nits (web/html MaxDepth cost, fetch/ico/vectorize)
+#25 [closed] tests: wall-clock test bounds flake under load
+#24 [closed] image/gfx: DrawShadow/DrawMask with unbounded blend modes don't clear the clip when out of reach
+#23 [closed] image/gfx: clipped drawing differs from unclipped (breaks radui partial repaint)
+#22 [closed] text/regex: compile quadratic in nesting depth
+#21 [closed] text/regex: default budgets allow very long matches for large patterns
+#20 [closed] text/regex: result memory grows with capture groups x matches
+#19 [closed] text/regex: named groups/backreferences quadratic time and memory
+#18 [closed] media/matroska: raw CodecPrivate not charged to the 64 MiB header budget
+#17 [closed] media/matroska: parseCues quadratic, no cue cap
+#16 [closed] doc/pdf: Page.Contents silently drops streams past MaxStreamSize (nil error)
+#15 [open] cad/dwg: R2000 lineweight codes are unverified placeholders
+#14 [closed] Licensing: no NOTICE for font/shape (HarfBuzz port) or doc/pdf (pdf.js tables, Adobe AGL/AFM)
+#13 [closed] font/outlinetext: raster panics (slice bounds) at extreme or non-finite scale
+#12 [closed] sys/serial (Windows): SetCommTimeouts failure in read path is returned raw, not via aborted()

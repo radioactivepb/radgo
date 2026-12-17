@@ -1,0 +1,59 @@
+package vt
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/base64"
+	"testing"
+	"time"
+)
+
+// A sixel image of 1 MiB that redraws one 9999-pixel-wide band over and
+// over (repeat count plus graphics carriage return): each 7 input bytes
+// paint 60,000 pixels.
+func TestV2BSixelRepeatWork(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("\x1bPq#1;2;100;0;0#1")
+	for b.Len() < 1<<20 {
+		b.WriteString("!9999~$")
+	}
+	b.WriteString("\x1b\\")
+	s := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
+	start := time.Now()
+	s.Write(b.Bytes())
+	d := time.Since(start)
+	t.Logf("1 MiB sixel: Write took %v", d)
+	if d > 2*time.Second {
+		t.Fatalf("1 MiB of sixel took %v in Write (budget 2s); the DCS limit allows 85 MiB", d)
+	}
+}
+
+// One 2048x2048 kitty image (16 MiB of pixels, from about 20 KiB of
+// zlib), then 8 KiB of 24-byte a=c commands composing frame 1 onto
+// itself, and 8 KiB of a=f edits of frame 1 with no data: each copies
+// (and a=c redraws) the whole frame.
+func TestV2BKittyComposeWork(t *testing.T) {
+	var zb bytes.Buffer
+	zw := zlib.NewWriter(&zb)
+	zw.Write(make([]byte, 2048*2048*4))
+	zw.Close()
+	var b bytes.Buffer
+	b.WriteString("\x1b_Ga=t,q=2,f=32,s=2048,v=2048,o=z,i=1;")
+	b.WriteString(base64.StdEncoding.EncodeToString(zb.Bytes()))
+	b.WriteString("\x1b\\")
+	up := b.Len()
+	for b.Len()-up < 8<<10 {
+		b.WriteString("\x1b_Ga=c,q=2,i=1,r=1,c=1\x1b\\")
+	}
+	for b.Len()-up < 16<<10 {
+		b.WriteString("\x1b_Ga=f,q=2,i=1,r=1\x1b\\")
+	}
+	s := NewScreen(80, 24, &Options{OnReply: func([]byte) {}})
+	start := time.Now()
+	s.Write(b.Bytes())
+	d := time.Since(start)
+	t.Logf("upload %d bytes + 16 KiB of a=c and a=f: Write took %v", up, d)
+	if d > 2*time.Second {
+		t.Fatalf("16 KiB of kitty a=c/a=f took %v in Write (budget 2s); the APC limit is 85 MiB a command and the stream is unbounded", d)
+	}
+}

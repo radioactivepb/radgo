@@ -853,8 +853,13 @@ func (r *Root) forget(w Widget) {
 		r.focus = nil
 	}
 	if r.capture == w {
-		r.capture = nil
-		r.buttons = 0
+		// Tell it, as hiddenChanged does, so it drops a drag or a
+		// repeat of its own (#202). Under hold: a commit its handler
+		// queues is delivered after the tree change.
+		r.capture, r.buttons = nil, 0
+		r.hold()
+		w.Event(&PointerEvent{Kind: PointerCancel})
+		r.release()
 	}
 	if r.tipFor == w {
 		r.hideTooltip()

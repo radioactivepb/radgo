@@ -180,6 +180,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		}
 		b.pollState()
 		darwin.PoolPop(pool)
+		// App.Post's wake-up event only ends the wait if the posted
+		// events are queued, as the other backends do (#195).
+		b.app.takePosted()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
 			return nil
 		}
@@ -669,18 +672,40 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 		return
 	}
 	// A release goes to the app only if it saw the press. Control-click
-	// was reported as right, so match a left release to it too.
-	for i := len(cw.held) - 1; i >= 0; i-- {
-		h := cw.held[i]
-		if h == btn || (btn == ButtonLeft && h == ButtonRight && typ == evLeftUp) {
-			cw.held = append(cw.held[:i], cw.held[i+1:]...)
-			b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
-			if len(cw.held) == 0 && !inside && cw.inContent {
-				cw.leave()
-			}
-			return
+	// was reported as right, so a left release that matches no held left
+	// press ends a held right press. The exact match is looked for first:
+	// with left and the real right button both held, the left release
+	// must not end the right press (#194).
+	i := heldRelease(cw.held, btn, typ == evLeftUp)
+	if i < 0 {
+		return
+	}
+	h := cw.held[i]
+	cw.held = append(cw.held[:i], cw.held[i+1:]...)
+	b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
+	if len(cw.held) == 0 && !inside && cw.inContent {
+		cw.leave()
+	}
+}
+
+// heldRelease returns the index in held of the press that a release of
+// btn ends, newest first, or -1. leftUp is a left mouse-up event, which
+// also ends a Control-click reported as a right press when no left press
+// is held.
+func heldRelease(held []Button, btn Button, leftUp bool) int {
+	for i := len(held) - 1; i >= 0; i-- {
+		if held[i] == btn {
+			return i
 		}
 	}
+	if btn == ButtonLeft && leftUp {
+		for i := len(held) - 1; i >= 0; i-- {
+			if held[i] == ButtonRight {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // moveTarget picks the window a pointer motion belongs to. AppKit

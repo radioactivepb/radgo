@@ -493,6 +493,10 @@ func (t *RichText) Event(e Event) bool {
 			}
 			t.Invalidate()
 			return true
+		case PointerCancel:
+			// The capture ended without a release: no click, no more
+			// selecting (#201, #202).
+			t.drag, t.press = false, -1
 		case PointerUp:
 			t.drag = false
 			k := t.spanAt(e.Pos)

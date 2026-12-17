@@ -257,8 +257,14 @@ func (w *Watcher) Remove(path string) error {
 	delete(w.recursive, path)
 	w.mu.Unlock()
 	if wasRoot {
-		filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-			if err == nil && d.IsDir() && p != path {
+		// Walk a symbolic-link root through the link, as AddRecursive did
+		// (#372 review: the bare link is not walked into).
+		root := path
+		if li, err := os.Lstat(path); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+			root = path + string(filepath.Separator)
+		}
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() && p != root && p != path {
 				w.be.remove(p)
 			}
 			return nil

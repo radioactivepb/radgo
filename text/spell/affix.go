@@ -160,6 +160,10 @@ type ctx struct {
 	localLimit int
 	localStop  bool
 	stack      []string // words being checked (BREAK recursion)
+	// Work left for phonetic codes (PHONE) in this Suggest; set from
+	// phoneBudget at first use.
+	phoneInit bool
+	phoneWork int
 }
 
 func (c *ctx) spend(n int) bool {

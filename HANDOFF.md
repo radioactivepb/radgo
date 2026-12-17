@@ -41,6 +41,8 @@ Read in this order: this file → `DECISIONS.md` (Josh's standing rules and ever
 
 **Open:** The bench job needs token write access for the bench-data branch. (Decided Dec 17: no 1.x support after 2.0.0; final fuzz sweep of 109 parser targets on 744cd8f4 was clean.)
 
+**2.0 smoke results:** Windows x86_64 PASS (Dec 17, after Windows test fixes; radlib 8bf555ec, radui d3b1d94c). Still to run: macOS arm64, Windows arm64, Fedora (+XWayland), Pi 5. Open: #454 (verify fileop link checks on real Windows).
+
 **2.1 branches** are pushed but not merged until after the 2.0 tag: `v2-341-argon2-bcrypt` (needs a password-DB example) and `v2-343-semver-lru-glob`.
 
 ## 5. Josh's standing rules (full, dated list in DECISIONS.md)

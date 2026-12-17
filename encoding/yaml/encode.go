@@ -37,7 +37,11 @@ func (e *EncodeError) Error() string { return "yaml: " + e.Msg }
 // time.Time a timestamp, time.Duration a string such as "1m30s", and types
 // implementing encoding.TextMarshaler strings. *Node values are written
 // as they are, with their anchors, aliases, tags and styles. A string,
-// key or node text that is not valid UTF-8 is an error.
+// key or node text that is not valid UTF-8 is an error, and so are, since
+// Unmarshal could not read them back, two keys of one mapping written with
+// the same text (the integer 1 and the string "1" of a map[any]any, or an
+// inline map key equal to a field name) and a time.Time outside the years
+// 0000 to 9999.
 func Marshal(v any) ([]byte, error) {
 	var e emitter
 	n, err := (&builder{}).node(reflect.ValueOf(v), 0)
@@ -130,7 +134,13 @@ func (b *builder) node(rv reflect.Value, depth int) (*Node, error) {
 	t := rv.Type()
 	switch {
 	case t == timeType:
-		return scalar(timestampTag, rv.Interface().(time.Time).Format(time.RFC3339Nano)), nil
+		tm := rv.Interface().(time.Time)
+		// A timestamp has a four-digit year, and Unmarshal reads no other
+		// (#448).
+		if y := tm.Year(); y < 0 || y > 9999 {
+			return nil, &EncodeError{Msg: fmt.Sprintf("time %v: year outside 0000-9999", tm)}
+		}
+		return scalar(timestampTag, tm.Format(time.RFC3339Nano)), nil
 	case t == durationType:
 		return scalar(strTag, time.Duration(rv.Int()).String()), nil
 	case t.Implements(textMarType) || reflect.PointerTo(t).Implements(textMarType) && rv.CanAddr():
@@ -173,6 +183,9 @@ func (b *builder) node(rv reflect.Value, depth int) (*Node, error) {
 	case reflect.Struct:
 		n := &Node{Kind: MappingNode, Tag: mapTag}
 		if err := b.structFields(n, rv, depth); err != nil {
+			return nil, err
+		}
+		if err := uniqueKeys(n); err != nil {
 			return nil, err
 		}
 		return n, nil
@@ -233,7 +246,32 @@ func (b *builder) mapping(rv reflect.Value, depth int) (*Node, error) {
 	for _, p := range kvs {
 		n.Content = append(n.Content, p.k, p.v)
 	}
+	if err := uniqueKeys(n); err != nil {
+		return nil, err
+	}
 	return n, nil
+}
+
+// uniqueKeys fails when two scalar keys of the mapping n have the same
+// text, such as the integer 1 and the string "1" of a map[any]any, or an
+// inline map key equal to a field name: Unmarshal refuses a mapping that
+// repeats a key's text, so Marshal must not write one (#448).
+func uniqueKeys(n *Node) error {
+	if len(n.Content) < 4 {
+		return nil
+	}
+	seen := make(map[string]bool, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := n.Content[i]
+		if k.Kind != ScalarNode {
+			continue
+		}
+		if seen[k.Value] {
+			return &EncodeError{Msg: fmt.Sprintf("mapping key %q would be written twice", shorten(k.Value))}
+		}
+		seen[k.Value] = true
+	}
+	return nil
 }
 
 // keyLess orders mapping keys: numbers numerically before other scalars,

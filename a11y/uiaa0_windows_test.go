@@ -174,9 +174,9 @@ func (p *a0Provider) childPresent() bool {
 	return p.present
 }
 
-// give writes o's interface i into an out-parameter with a new
+// a0Give writes o's interface i into an out-parameter with a new
 // reference, or leaves it NULL.
-func give(a *callArgs, k int, o *comObject, i ifaceIndex) {
+func a0Give(a *callArgs, k int, o *comObject, i ifaceIndex) {
 	if o != nil && o.addRef() {
 		writeWord(a.out(k), o.ptr(i))
 	}
@@ -224,7 +224,7 @@ func installA0Methods() (err error) {
 	}
 	set(uiSimple, "GetPatternProvider", func(p *a0Provider, o *comObject, a *callArgs) uintptr {
 		if o == p.child && a.i32(0) == uiaRangeValuePatternID && p.childPresent() {
-			give(a, 1, o, uiRangeValue)
+			a0Give(a, 1, o, uiRangeValue)
 		}
 		return uintptr(sOK)
 	})
@@ -268,9 +268,9 @@ func installA0Methods() (err error) {
 		dir := a.i32(0)
 		switch {
 		case o == p.root && (dir == navFirstChild || dir == navLastChild) && p.childPresent():
-			give(a, 1, p.child, uiFragment)
+			a0Give(a, 1, p.child, uiFragment)
 		case o == p.child && dir == navParent:
-			give(a, 1, p.root, uiFragment)
+			a0Give(a, 1, p.root, uiFragment)
 		}
 		return uintptr(sOK)
 	})
@@ -296,7 +296,7 @@ func installA0Methods() (err error) {
 		present := p.present
 		p.mu.Unlock()
 		if in && present {
-			give(a, 2, p.child, uiFragment)
+			a0Give(a, 2, p.child, uiFragment)
 		}
 		return uintptr(sOK)
 	})
@@ -596,9 +596,9 @@ func setRangeValue(p uintptr, v float64) (hresult, bool) {
 	return 0, false
 }
 
-// elementFromPoint calls IUIAutomation::ElementFromPoint(POINT): the
+// a0ElementFromPoint calls IUIAutomation::ElementFromPoint(POINT): the
 // 8-byte POINT is one register on 64-bit and two stack words on 386.
-func elementFromPoint(auto uintptr, x, y int32) (uintptr, hresult) {
+func a0ElementFromPoint(auto uintptr, x, y int32) (uintptr, hresult) {
 	if ptrSize == 4 {
 		return outCall(auto, slotAutomationElementFromPoint, uintptr(x), uintptr(y))
 	}
@@ -790,7 +790,7 @@ func a0Client(hwnd uintptr, px, py int32, msgs chan<- a0Msg, ack <-chan struct{}
 				releaseIf(rv)
 			}
 		}
-		pt, hr := elementFromPoint(auto, px, py)
+		pt, hr := a0ElementFromPoint(auto, px, py)
 		if hr != sOK || pt == 0 {
 			msgs <- a0Msg{step: "ElementFromPoint", err: fmt.Sprintf("= %#x, %#x", pt, hr)}
 		} else {

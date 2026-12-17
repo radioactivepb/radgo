@@ -28,6 +28,9 @@ var (
 	procUiaRaiseStructureChangedEvent = uiaCoreDLL.Proc("UiaRaiseStructureChangedEvent")
 	procUiaClientsAreListening        = uiaCoreDLL.Proc("UiaClientsAreListening")
 	procUiaDisconnectProvider         = uiaCoreDLL.Proc("UiaDisconnectProvider") // Windows 8 and later
+	procUiaRaisePropertyChangedEvent  = uiaCoreDLL.Proc("UiaRaiseAutomationPropertyChangedEvent")
+	procUiaGetReservedNotSupported    = uiaCoreDLL.Proc("UiaGetReservedNotSupportedValue")
+	procUiaRaiseNotificationEvent     = uiaCoreDLL.Proc("UiaRaiseNotificationEvent") // Windows 10 1709; optional
 	procSysAllocStringLen             = oleAutDLL.Proc("SysAllocStringLen")
 	procSysFreeString                 = oleAutDLL.Proc("SysFreeString")
 	procSafeArrayCreateVector         = oleAutDLL.Proc("SafeArrayCreateVector")
@@ -39,6 +42,7 @@ var (
 		procUiaRaiseStructureChangedEvent, procUiaClientsAreListening, procUiaDisconnectProvider,
 		procSysAllocStringLen, procSysFreeString, procSafeArrayCreateVector,
 		procSafeArrayPutElement, procSafeArrayDestroy, procVariantClear,
+		procUiaRaisePropertyChangedEvent, procUiaGetReservedNotSupported,
 	}
 
 	loadOnce sync.Once
@@ -182,6 +186,51 @@ func (winUIA) raiseStructureChangedEvent(p uintptr, kind int32, rid []int32) hre
 	}
 	r, _, _ := procUiaRaiseStructureChangedEvent.Call(p, uintptr(kind), uintptr(unsafe.Pointer(&rid[0])), uintptr(len(rid)))
 	return hresultOf(r)
+}
+
+func (winUIA) raisePropertyChangedEvent(p uintptr, id int32, old, new *variant) hresult {
+	// A VARIANT is passed by value: on 386 as its four stack words, on
+	// amd64 and arm64 (over 16 bytes) as a pointer to a copy the caller
+	// owns (section 10.2).
+	if ptrSize == 4 {
+		o := (*[4]uintptr)(unsafe.Pointer(old))
+		n := (*[4]uintptr)(unsafe.Pointer(new))
+		r, _, _ := procUiaRaisePropertyChangedEvent.Call(p, uintptr(id), o[0], o[1], o[2], o[3], n[0], n[1], n[2], n[3])
+		return hresultOf(r)
+	}
+	oc, nc := *old, *new
+	r, _, _ := procUiaRaisePropertyChangedEvent.Call(p, uintptr(id), uintptr(unsafe.Pointer(&oc)), uintptr(unsafe.Pointer(&nc)))
+	return hresultOf(r)
+}
+
+func (winUIA) raiseNotificationEvent(p uintptr, kind, processing int32, text, activity uintptr) hresult {
+	if procUiaRaiseNotificationEvent.Find() != nil {
+		return uiaENotSupported
+	}
+	r, _, _ := procUiaRaiseNotificationEvent.Call(p, uintptr(kind), uintptr(processing), text, activity)
+	return hresultOf(r)
+}
+
+func (winUIA) clientsAreListening() bool {
+	r, _, _ := procUiaClientsAreListening.Call()
+	return uint32(r) != 0
+}
+
+func (winUIA) windowOrigin(hwnd uintptr) (x, y, scale float64) {
+	pt := win32.ClientToScreen(win32.HWND(hwnd), win32.Point{})
+	dpi := win32.GetDpiForWindow(win32.HWND(hwnd))
+	if dpi == 0 {
+		dpi = 96
+	}
+	return float64(pt.X), float64(pt.Y), float64(dpi) / 96
+}
+
+func (winUIA) notSupportedValue() uintptr {
+	var p uintptr
+	if r, _, _ := procUiaGetReservedNotSupported.Call(uintptr(unsafe.Pointer(&p))); hresultOf(r) != sOK {
+		return 0
+	}
+	return p
 }
 
 // clientsAreListening is UiaClientsAreListening: whether any UIA client

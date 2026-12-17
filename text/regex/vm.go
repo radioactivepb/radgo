@@ -1185,9 +1185,22 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 		}
 		from = i - ln
 	}
+	cx := &br.cx
+	if cx.unicode && ln > 0 {
+		// In u/v mode the input is code points: the reference must not
+		// end (or, read backwards, start) between the halves of a
+		// surrogate pair, as a lone surrogate captured by (.) would
+		// otherwise match the first half of a pair (#439).
+		far := from + ln
+		if ins.back {
+			far = from
+		}
+		if splitsPair(m.in, far) {
+			return false
+		}
+	}
 	// Charge the units compared, up to and including a mismatch, as
 	// opString does.
-	cx := &br.cx
 	if cx.icase && cx.unicode {
 		// Case folding is by code point (ECMA-262 BackreferenceMatcher
 		// with Canonicalize): the two halves of a surrogate pair do not
@@ -1223,6 +1236,12 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 		*pos = i - ln
 	}
 	return true
+}
+
+// splitsPair reports whether offset k of in falls between the high and the
+// low half of a surrogate pair.
+func splitsPair(in []uint16, k int) bool {
+	return k > 0 && k < len(in) && in[k-1] >= 0xD800 && in[k-1] <= 0xDBFF && in[k] >= 0xDC00 && in[k] <= 0xDFFF
 }
 
 func appendUnits(u []uint16, c rune) []uint16 {

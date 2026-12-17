@@ -70,10 +70,31 @@ func at(s string, i int) byte {
 	return s[i]
 }
 
+// phoneBudget is the work one Suggest may spend on phonetic codes, in
+// PHONE rules tried. Hunspell does not bound this, and the format does
+// not either: the cost of one code is the word's letters times the rules
+// that share a first letter, squared for the rules that look at
+// follow-up rules, and there is one code per near dictionary entry. A
+// 44 KB .aff took 11 s on a 10-word .dic (#425). Real tables have a few
+// hundred rules and stay far below it: about 200 steps a word. It is a
+// variable so that tests can change it.
+var phoneBudget = 1 << 27
+
 // phonet is Hunspell's phonet: the phonetic code of an upper-case word.
-func phonet(inword string, t *phoneTable) string {
+// Each rule tried is charged to *work; when that goes below zero phonet
+// stops and reports false. A nil work means no limit.
+func phonet(inword string, t *phoneTable, work *int) (string, bool) {
 	if len(inword) > maxPhonetUTF8Len {
-		return ""
+		return "", true
+	}
+	// A rule costs one step, and more if it is long: matching and its
+	// letter class scan are bounded by the rule's length.
+	spend := func(rule string) bool {
+		if work == nil {
+			return true
+		}
+		*work -= 1 + len(rule)/32
+		return *work >= 0
 	}
 	if i := strings.IndexByte(inword, 0); i >= 0 {
 		inword = inword[:i]
@@ -108,6 +129,9 @@ func phonet(inword string, t *phoneTable) string {
 				k = 1
 				p := 5
 				rule := t.rules[n]
+				if !spend(rule) {
+					return "", false
+				}
 				s := 1
 				for at(rule, s) != 0 && w(i+k) == rule[s] && !isDigitC(rule[s]) && strings.IndexByte("(-<^$", rule[s]) < 0 {
 					k++
@@ -152,6 +176,9 @@ func phonet(inword string, t *phoneTable) string {
 							k0 = k
 							p0 = 5
 							r0 := t.rules[n0]
+							if !spend(r0) {
+								return "", false
+							}
 							s = 1
 							for at(r0, s) != 0 && w(i+k0) == r0[s] && !isDigitC(r0[s]) && strings.IndexByte("(-<^$", r0[s]) < 0 {
 								k0++
@@ -249,5 +276,5 @@ func phonet(inword string, t *phoneTable) string {
 			k = 0
 		}
 	}
-	return string(target)
+	return string(target), true
 }

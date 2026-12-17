@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
@@ -204,7 +205,9 @@ func (w *Window) Call(ctx context.Context, f func() error) error {
 // Close runs teardown on the window's thread, destroys the window and
 // ends its loop. Off the window's thread it waits for that; on it (from
 // a callback) it returns at once and the loop ends when the callback
-// returns. Later calls do nothing.
+// returns. Off the thread it also waits for a callback that is running
+// to return, and if the thread's message queue is full it keeps posting
+// until the loop takes the message. Later calls do nothing.
 func (w *Window) Close(teardown func()) {
 	w.mu.Lock()
 	if w.closed {
@@ -219,12 +222,30 @@ func (w *Window) Close(teardown func()) {
 	})
 	w.closed = true
 	w.mu.Unlock()
-	win32.PostMessage(w.hwnd, wmRun, 0, 0)
 	if w.OnThread() {
+		// The loop drains the queue when this callback returns.
+		win32.PostMessage(w.hwnd, wmRun, 0, 0)
 		return
 	}
-	<-w.done
+	// PostMessage fails when the thread's queue is full (10,000
+	// messages). Every message it handles makes room, and any wmRun
+	// already queued runs the teardown too, so retry until the loop
+	// ends rather than waiting for a wake-up that was never queued.
+	for {
+		if win32.PostMessage(w.hwnd, wmRun, 0, 0) == nil {
+			<-w.done
+			return
+		}
+		select {
+		case <-w.done:
+			return
+		case <-time.After(closeRetry):
+		}
+	}
 }
+
+// closeRetry is how often Close retries a failed PostMessage.
+const closeRetry = 10 * time.Millisecond
 
 // SmallIconSize is the notification area icon size in pixels at the
 // system DPI (16 at 100%).

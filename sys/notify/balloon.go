@@ -28,9 +28,12 @@ type balloonAPI interface {
 
 // balloon is the backend's state, used on the window's thread only.
 //
-// Each balloon gets an icon of its own, with a new icon ID: events name
-// the icon (HIWORD of lParam), so a late timeout or hide of a replaced
-// or withdrawn balloon cannot close the one showing now.
+// Each balloon gets an icon of its own, with the next icon ID of a ring
+// of balloonIDs: events name the icon (HIWORD of lParam), so a late
+// timeout or hide of a replaced or withdrawn balloon cannot close the
+// one showing now. The ring is small because Explorer remembers icons by
+// program and ID (the taskbar's "Other system tray icons" list); a new
+// ID per balloon would leave one stale entry per notification.
 type balloon struct {
 	api        balloonAPI
 	hwnd       win32.HWND
@@ -38,13 +41,23 @@ type balloon struct {
 	emit       func(Event)
 	appName    string
 
-	closed  bool
-	uid     uint32      // icon ID of the showing balloon, 0 when none
-	lastUID uint32      // the last icon ID given out
-	cur     string      // ID of the showing balloon
-	icon    win32.HICON // the notification area icon
-	pic     win32.HICON // the showing balloon's picture
+	closed bool
+	uid    uint32      // icon ID of the showing balloon, 0 when none
+	sent   uint32      // balloons sent, which picks the next icon ID
+	cur    string      // ID of the showing balloon
+	icon   win32.HICON // the notification area icon
+	pic    win32.HICON // the showing balloon's picture
 }
+
+// balloonIDs is the size of the icon ID ring, and firstBalloonID its
+// first ID; sys/tray's icon is ID 1, so a program using both does not
+// share one remembered entry. Only an event that was already queued
+// when its icon was deleted can be stale, and it would need three more
+// balloons sent before it is handled to hit a reused ID.
+const (
+	balloonIDs     = 4
+	firstBalloonID = 0x100
+)
 
 var balloonCaps = []string{"body", "icon-static"}
 
@@ -80,8 +93,9 @@ func (b *balloon) sendOn(id string, n *Notification) error {
 	if b.icon == 0 {
 		b.icon = b.api.appIcon()
 	}
-	b.lastUID = b.lastUID%0xFFFF + 1 // events carry 16 bits of it
-	m := b.nid(b.lastUID, win32.NIF_MESSAGE|win32.NIF_ICON|win32.NIF_TIP|win32.NIF_SHOWTIP|win32.NIF_INFO)
+	uid := firstBalloonID + b.sent%balloonIDs
+	b.sent++
+	m := b.nid(uid, win32.NIF_MESSAGE|win32.NIF_ICON|win32.NIF_TIP|win32.NIF_SHOWTIP|win32.NIF_INFO)
 	m.CallbackMessage = balloonCallback
 	m.Icon = b.icon
 	m.SetTip(b.appName)

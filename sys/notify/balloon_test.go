@@ -191,3 +191,25 @@ func TestBalloonNoShell(t *testing.T) {
 		t.Fatal(f.live)
 	}
 }
+
+// TestBalloonIDRing: Explorer remembers notification area icons by
+// program and icon ID, so balloons reuse a few IDs (review 2), never the
+// tray's ID 1, and never the ID of the balloon they replace.
+func TestBalloonIDRing(t *testing.T) {
+	b, f, _ := newTestBalloon()
+	ids := map[uint32]bool{}
+	prev := uint32(0)
+	for i := range 20 {
+		if err := b.sendOn(string(rune('a'+i)), &Notification{Title: "x"}); err != nil {
+			t.Fatal(err)
+		}
+		id := f.lastAdd().ID
+		if id == prev || id == 1 || id == 0 || id > 0xFFFF {
+			t.Fatalf("balloon %d: icon ID %d after %d", i, id, prev)
+		}
+		ids[id], prev = true, id
+	}
+	if len(ids) != balloonIDs {
+		t.Fatalf("%d icon IDs for 20 balloons, want %d", len(ids), balloonIDs)
+	}
+}

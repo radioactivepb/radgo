@@ -300,7 +300,7 @@ Capabilities lists the optional features the server supports, using the freedesk
 func (n *Notifier) Close() error
 ```
 
-Close disconnects and closes Events. Notifications already shown stay.
+Close disconnects and closes Events. Notifications already shown stay, except on Windows, where the balloon showing is removed with its notification area icon (an icon left behind would linger after the program exits).
 
 <a name="Notifier.Events"></a>
 ### func (\*Notifier) Events

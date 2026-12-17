@@ -214,3 +214,27 @@ func TestImageZoomPanClamped(t *testing.T) {
 		t.Error("SetImage kept the zoom")
 	}
 }
+
+// TestTouchCancelDoesNotClick checks that a finger the system cancels
+// (a compositor gesture, an edge swipe) does not click the button under
+// it: the window's emulated release and leave after the TouchCancel are
+// dropped and the press is cancelled. From review 2, B1.
+func TestTouchCancelDoesNotClick(t *testing.T) {
+	clicked := make([]int, 20)
+	r, _ := newTestRoot(t, 200, 300, tallButtons(clicked))
+	f := &fingers{r: r}
+	f.down_(1, 20, 20)
+	r.Handle(window.TouchEvent{Kind: window.TouchCancel, ID: 1, X: 20, Y: 20})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: 20, Y: 20})
+	r.Handle(window.PointerEvent{Kind: window.PointerLeave, X: 20, Y: 20})
+	f.down, f.emu = 0, false
+	if clicked[0] != 0 {
+		t.Errorf("a cancelled touch clicked the button %d times", clicked[0])
+	}
+	// The next tap still clicks.
+	f.down_(2, 20, 20)
+	f.up(2, 20, 20)
+	if clicked[0] != 1 {
+		t.Errorf("a tap after the cancel clicked %d times, want 1", clicked[0])
+	}
+}

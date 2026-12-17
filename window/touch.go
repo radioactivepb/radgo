@@ -33,6 +33,12 @@ const (
 // when it is lifted or cancelled. Those emulated events come right
 // after the TouchEvent they follow from. Further fingers are reported
 // only as TouchEvents.
+//
+// The release that follows a TouchCancel is not a click: the system
+// took the finger over. An app that handles pointer events from a raw
+// Window should treat a left release that comes right after a
+// TouchCancel of the emulating finger as a cancelled press (widget.Root
+// does: it cancels the press and drops that release and leave).
 type TouchEvent struct {
 	// Window is the window the event concerns, Kind what happened, ID
 	// which finger, X and Y where (logical pixels, relative to the

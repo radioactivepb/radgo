@@ -205,6 +205,11 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 		}
 		if e.ID == t.primary && t.emu {
 			r.cancelHold()
+			if e.Kind == window.TouchCancel {
+				// The system took the finger over: cancel its press
+				// rather than let the emulated release click.
+				r.claimTouch()
+			}
 			if t.claimed {
 				t.afterUp, t.upPos = 2, p // drop the window's release and leave
 			}

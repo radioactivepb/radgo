@@ -94,4 +94,3 @@ func PixelSize(cssPx int, scale float64) int {
 	}
 	return max(1, int(math.Ceil(float64(cssPx)*scale)))
 }
-

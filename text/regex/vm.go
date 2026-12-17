@@ -1175,11 +1175,30 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 	// Charge the units compared, up to and including a mismatch, as
 	// opString does.
 	cx := &br.cx
-	for x := 0; x < ln; x++ {
-		a, b := rune(m.in[s+x]), rune(m.in[from+x])
-		if a != b && (!cx.icase || cx.canon(a) != cx.canon(b)) {
-			m.scanned(x + 1) // fails either way; m.err records a limit
-			return false
+	if cx.icase && cx.unicode {
+		// Case folding is by code point (ECMA-262 BackreferenceMatcher
+		// with Canonicalize): the two halves of a surrogate pair do not
+		// fold on their own, so comparing code units never matched the
+		// other case of a supplementary letter (#436). Simple case
+		// folding keeps the UTF-16 length, so both sides advance
+		// together and ln stays the length of the match.
+		ca, cb := m.in[s:e], m.in[from:from+ln]
+		for x := 0; x < ln; {
+			a, na, _ := readDir(ca, x, false, true)
+			b, nb, _ := readDir(cb, x, false, true)
+			if na != nb || a != b && cx.canon(a) != cx.canon(b) {
+				m.scanned(x + 1)
+				return false
+			}
+			x = na
+		}
+	} else {
+		for x := 0; x < ln; x++ {
+			a, b := rune(m.in[s+x]), rune(m.in[from+x])
+			if a != b && (!cx.icase || cx.canon(a) != cx.canon(b)) {
+				m.scanned(x + 1) // fails either way; m.err records a limit
+				return false
+			}
 		}
 	}
 	if !m.scanned(ln) {

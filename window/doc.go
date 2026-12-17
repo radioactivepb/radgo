@@ -33,6 +33,19 @@
 //		w.Present()
 //	}
 //
+// # Size, icon and monitors
+//
+// SetSize asks for a new content size and SetMinSize and SetMaxSize
+// change the limits from Options; the window manager has the last word,
+// and a ResizeEvent reports the size the window got. SetIcon sets the
+// window's icon from images of several sizes (the Dock icon on macOS,
+// which has no per-window icon; ErrIconUnsupported on Wayland
+// compositors without xdg-toplevel-icon-v1). App.Monitors lists the
+// displays with their bounds, work area, scale and refresh rate,
+// Window.Monitor says which one a window is on, and a MonitorEvent
+// reports changes. Wayland apps cannot place their windows, so there is
+// no SetPosition.
+//
 // # Keyboard shortcuts
 //
 // ParseShortcut reads shortcut strings such as "Primary+S", where

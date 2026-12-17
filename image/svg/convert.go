@@ -180,6 +180,7 @@ type conv struct {
 	maskMemo    map[fxKey]maskResult
 	patternMemo map[fxKey]paintResult
 	gradMemo    map[*Element]gradBase
+	stopMemo    map[*Element][]Stop // each gradient element's own stops
 	// curColors remembers the color property of computed styles.
 	curColors map[*cascade.Style]gfx.Color
 	active    map[*Element]bool // elements being resolved, for reference cycles

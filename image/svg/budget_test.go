@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // Issue #380: a pattern tile of 2^32 x 2^32 user units wrapped the int
@@ -25,46 +27,81 @@ func TestPatternTileSizeOverflow(t *testing.T) {
 }
 
 // Issue #388: the stops of a gradient were resolved and copied for every
-// shape that uses it (n stops x n shapes). Now every paint shares one
-// slice, and the allocation is linear.
+// shape that uses it (n stops x n shapes), and, with the first fix, for
+// every gradient that hrefs the one holding them. Now every paint shares
+// one slice, and the allocation is linear.
 func TestGradientStopsShared(t *testing.T) {
 	const n = 2000
-	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><linearGradient id="g">`)
-	b.WriteString(strings.Repeat(`<stop/>`, n))
-	b.WriteString(`</linearGradient>`)
-	b.WriteString(strings.Repeat(`<rect fill="url(#g)" width="1" height="1"/>`, n))
-	b.WriteString(`</svg>`)
-	doc, err := ParseString(b.String(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var first *Stop
-	shapes := 0
-	var walk func(*Group)
-	walk = func(g *Group) {
-		for _, c := range g.Children {
-			switch c := c.(type) {
-			case *Group:
-				walk(c)
-			case *Path:
-				lg, ok := c.Fill.Paint.(*LinearGradient)
-				if !ok || len(lg.Stops) != n {
-					t.Fatalf("fill %T with %d stops, want a gradient of %d", c.Fill.Paint, len(lg.Stops), n)
-				}
-				if first == nil {
-					first = &lg.Stops[0]
-				} else if &lg.Stops[0] != first {
-					t.Fatal("a gradient's stops were copied for another shape")
-				}
-				shapes++
+	for _, alias := range []bool{false, true} {
+		var b strings.Builder
+		b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><linearGradient id="g">`)
+		b.WriteString(strings.Repeat(`<stop/>`, n))
+		b.WriteString(`</linearGradient>`)
+		for i := range n {
+			if alias {
+				fmt.Fprintf(&b, `<linearGradient id="g%d" href="#g"/><rect fill="url(#g%d)" width="1" height="1"/>`, i, i)
+			} else {
+				b.WriteString(`<rect fill="url(#g)" width="1" height="1"/>`)
 			}
 		}
+		b.WriteString(`</svg>`)
+		doc, err := ParseString(b.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first *Stop
+		shapes := 0
+		var walk func(*Group)
+		walk = func(g *Group) {
+			for _, c := range g.Children {
+				switch c := c.(type) {
+				case *Group:
+					walk(c)
+				case *Path:
+					lg, ok := c.Fill.Paint.(*LinearGradient)
+					if !ok || len(lg.Stops) != n {
+						t.Fatalf("alias %v: fill %T with %d stops, want a gradient of %d", alias, c.Fill.Paint, len(lg.Stops), n)
+					}
+					if first == nil {
+						first = &lg.Stops[0]
+					} else if &lg.Stops[0] != first {
+						t.Fatalf("alias %v: a gradient's stops were copied for another shape", alias)
+					}
+					shapes++
+				}
+			}
+		}
+		walk(doc.Root)
+		if shapes != n {
+			t.Fatalf("alias %v: %d shapes, want %d", alias, shapes, n)
+		}
 	}
-	walk(doc.Root)
-	if shapes != n {
-		t.Fatalf("%d shapes, want %d", shapes, n)
+}
+
+// Issue #388: n gradients each linking to the next, each used by a shape,
+// resolved n href chains of up to n elements. The chain is bounded at
+// maxHrefChain, so the cost is linear.
+func TestGradientHrefChainBounded(t *testing.T) {
+	src := func(n int) string {
+		var b strings.Builder
+		b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><linearGradient id="g0"><stop/><stop offset="1" stop-color="red"/></linearGradient>`)
+		for i := 1; i < n; i++ {
+			fmt.Fprintf(&b, `<linearGradient id="g%d" href="#g%d"/>`, i, i-1)
+		}
+		for i := range n {
+			fmt.Fprintf(&b, `<rect fill="url(#g%d)" width="1" height="1"/>`, i)
+		}
+		b.WriteString(`</svg>`)
+		return b.String()
 	}
+	testutil.CheckGrowth(t, 400, 3200, 1.6, func(n int) func() {
+		s := src(n)
+		return func() {
+			if _, err := ParseString(s, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }
 
 // Issue #389: every <image> could decode up to 2^26 pixels and keep them,

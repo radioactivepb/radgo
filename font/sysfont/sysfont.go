@@ -38,7 +38,9 @@ type Font struct {
 
 // Dirs returns the font directories for the running platform, most
 // specific (per-user) first. On Linux and the BSDs the directories the
-// user's fontconfig configuration names (<dir>) follow the default ones.
+// user's fontconfig configuration names (<dir>) follow the default ones;
+// the first call in a process reads that configuration (files only, no
+// D-Bus), as Scan with no dirs does.
 func Dirs() []string {
 	dirs := dirsFor(runtime.GOOS, os.Getenv)
 	if usesFontconfig(runtime.GOOS) {
@@ -323,11 +325,19 @@ func abs(v int) int {
 // Preferred("system-ui", ""): on Linux and the BSDs the UI font chosen in
 // the desktop's settings and fontconfig's choices come first, then
 // common families; on macOS and Windows, common families.
+//
+// First-call cost on Linux and the BSDs: the first call in a process
+// reads the fontconfig configuration (bounded, see font/fontconfig) and
+// connects to the D-Bus session bus to ask the settings portal, which
+// can wait up to 2 seconds when the bus or portal does not answer. Later
+// calls use what was read. Call it off the UI thread at start if that
+// matters.
 func SansSerif() []string { return Preferred("system-ui", "") }
 
 // Monospace lists monospace families for the running platform, in order
 // of preference. It is Preferred("monospace", ""): on Linux and the BSDs
-// the desktop's monospace font and fontconfig's choices come first.
+// the desktop's monospace font and fontconfig's choices come first. Its
+// first call in a process has the cost SansSerif's has.
 func Monospace() []string { return Preferred("monospace", "") }
 
 func sansFor(goos string) []string {

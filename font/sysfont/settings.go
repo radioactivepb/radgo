@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -150,9 +149,11 @@ func Preferred(family, lang string) []string {
 func preferred(goos, family, lang string) []string {
 	gen := generic(family)
 	var out []string
+	seen := map[string]bool{}
 	add := func(names ...string) {
 		for _, n := range names {
-			if n != "" && generic(n) == "" && !slices.ContainsFunc(out, func(s string) bool { return strings.EqualFold(s, n) }) {
+			if k := foldKey(n); n != "" && generic(n) == "" && !seen[k] {
+				seen[k] = true
 				out = append(out, n)
 			}
 		}
@@ -177,9 +178,12 @@ func preferred(goos, family, lang string) []string {
 				// fallback chain every unknown family gets: the generic's
 				// own list follows below.
 				pat := fontconfig.Pattern{Families: []string{chosen}, Lang: lang}
-				base := c.Substitute(fontconfig.Pattern{Families: []string{"\x00"}, Lang: lang})
+				base := map[string]bool{}
+				for _, n := range c.Substitute(fontconfig.Pattern{Families: []string{"\x00"}, Lang: lang}) {
+					base[foldKey(n)] = true
+				}
 				for _, n := range c.Substitute(pat) {
-					if strings.EqualFold(n, chosen) || !slices.ContainsFunc(base, func(b string) bool { return strings.EqualFold(b, n) }) {
+					if strings.EqualFold(n, chosen) || !base[foldKey(n)] {
 						add(n)
 					}
 				}

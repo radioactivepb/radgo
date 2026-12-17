@@ -120,7 +120,11 @@ const (
 // GestureEvent reports a touchpad gesture over the window, at the
 // pointer's position. Touchscreen fingers are reported as TouchEvents,
 // not gestures: package widget turns two-finger touches into pinches
-// itself.
+// itself. On Windows a precision touchpad's pinch arrives as Control
+// wheel messages; they become pinches only when Windows says they came
+// from a touchpad, so Control with a high-resolution mouse wheel stays a
+// ScrollEvent (on Windows before 10 version 1709, which cannot say, a
+// Control wheel step of less than a notch is taken as a pinch).
 type GestureEvent struct {
 	// Window is the window the event concerns and Kind what happened.
 	Window *Window

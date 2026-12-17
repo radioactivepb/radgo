@@ -20,8 +20,8 @@
 // there, on the main thread. Open itself may run on any goroutine.
 // VoiceOver and Switch Control make Active true, as does the
 // environment variable RADUI_A11Y set to a true value (for Accessibility
-// Inspector). RADUI_A11Y is read when Open runs, on Linux and macOS, with
-// strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f,
+// Inspector). RADUI_A11Y is read when Open runs, on Linux, macOS and Windows,
+// with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f,
 // F, false, FALSE, False, an empty value and anything else leave it off.
 // Known gaps on macOS: hit testing reaches only the top level of a
 // window (VoiceOver's cursor and keyboard navigation reach everything),
@@ -33,6 +33,23 @@
 // and an expander's header is a disclosure triangle, which VoiceOver
 // presses. Other nodes' Expand and Collapse are not offered on macOS.
 // The disclosure command is untested on a Mac with VoiceOver (issue #9).
+//
+// On Windows the adapter is a UI Automation provider, written in Go
+// without cgo, and is Experimental until its checks with Narrator and
+// Accessibility Insights on a Windows PC pass (issue #51). It serves
+// windows made by package window: Options.Native must give each
+// window's HWND (window.Window.Native), and Open fails with an error
+// wrapping ErrUnsupported without it. UI Automation calls the adapter
+// on its own threads, which answer from the latest tree; requests come
+// back through OnRequest on a goroutine of the adapter's. Active is true
+// once a UI Automation client asked for a window or listens for events,
+// or when RADUI_A11Y forces it. Served: names, control types, states,
+// bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
+// ExpandCollapse, Selection and SelectionItem; a basic Text pattern
+// (document and selection ranges, reading by character, word, line and
+// paragraph); focus, property, structure, selection, text and alert
+// events. Not served: scrolling, tables' row and column positions, and
+// text attributes. A password field's value is never read.
 //
 // # Opening and the context
 //
@@ -337,8 +354,9 @@ type Request struct {
 // Options configures Open. A nil *Options means the zero Options; Open
 // copies *Options, so the caller may change or reuse it afterwards.
 //
-// On Linux the zero Options work, with requests dropped. On macOS Open
-// fails with an error wrapping ErrUnsupported unless Native is set.
+// On Linux the zero Options work, with requests dropped. On macOS and
+// Windows Open fails with an error wrapping ErrUnsupported unless Native
+// is set.
 type Options struct {
 	// AppName is the application's name as assistive technologies show
 	// it. Empty means the base name of os.Args[0].
@@ -349,9 +367,9 @@ type Options struct {
 	Toolkit string
 	Version string
 	// OnRequest receives requests (press, set text, focus...). It runs
-	// on the adapter's goroutine on Linux and on the main thread on
-	// macOS; forward to the UI goroutine (window.App.Post). Nil drops
-	// requests.
+	// on the adapter's goroutine on Linux and Windows and on the main
+	// thread on macOS; forward to the UI goroutine (window.App.Post).
+	// Nil drops requests.
 	//
 	// On every platform, OnRequest and OnActive must not call the
 	// adapter's Close or Remove, and must not block waiting for the
@@ -366,15 +384,17 @@ type Options struct {
 	// stop listening. On Linux it runs on one of the adapter's
 	// goroutines, which may not be the one OnRequest runs on, and may
 	// run at the same time as OnRequest; on macOS it runs on the main
-	// thread, from inside Active. The rule for OnRequest applies: do
+	// thread, from inside Active; on Windows on the goroutine OnRequest
+	// runs on, once, when a client first asks for a window. The rule for OnRequest applies: do
 	// not call Close or Remove from it, and do not block waiting for
 	// the goroutine that calls them.
 	OnActive func(active bool)
 	// Native returns the platform's handle for window win, as
-	// window.Window.Native does, or 0 if there is none. macOS needs it
-	// (the adapter attaches each window's elements to its NSView); it
-	// is ignored elsewhere. On macOS it is called from Update, Remove
-	// and Close, on the goroutine that calls them (the main thread).
+	// window.Window.Native does, or 0 if there is none. macOS and
+	// Windows need it (the adapter attaches each window's elements to
+	// its NSView, or serves them from its HWND); it is ignored on
+	// Linux. It is called from Update (and on macOS from Remove and
+	// Close too), on the goroutine that calls them.
 	Native func(win uint32) uintptr
 }
 

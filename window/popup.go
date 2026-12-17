@@ -115,6 +115,7 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error) {
 	p := &Window{
 		app: a, parent: w, margin: o.Margin, scale: w.scale,
 		width: o.Width + 2*o.Margin, height: o.Height + 2*o.Margin,
+		noTouchEmu: w.noTouchEmu,
 	}
 	pb, err := a.be.newPopup(p, w, o)
 	if err != nil {

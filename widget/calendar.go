@@ -254,18 +254,33 @@ func (c *Calendar) ThemeChanged() { c.names = nil }
 func (c *Calendar) firstCell() time.Time {
 	first := time.Date(c.year, c.month, 1, 0, 0, 0, 0, c.location())
 	back := (int(first.Weekday()) - int(c.localeData().week.FirstDay) + 7) % 7
-	return first.AddDate(0, 0, -back)
+	return c.addDays(first, -back)
 }
 
 // cellDay returns the day in cell i (0 to 41, row by row).
-func (c *Calendar) cellDay(i int) time.Time { return c.firstCell().AddDate(0, 0, i) }
+func (c *Calendar) cellDay(i int) time.Time { return c.addDays(c.firstCell(), i) }
+
+// addDays returns the day n days after day, at its first instant. Days
+// are built from date parts, not with AddDate, which keeps the clock
+// time: in a zone whose clocks go forward at midnight the day of the
+// change starts at 01:00, and every day after it would too (#196).
+func (c *Calendar) addDays(day time.Time, n int) time.Time {
+	return c.dayOf(time.Date(day.Year(), day.Month(), day.Day()+n, 12, 0, 0, 0, c.location()))
+}
+
+// sameDay reports whether a and b fall on the same calendar date.
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
+}
 
 // cellOf returns the cell index of day, or -1 if it is not in the grid.
 func (c *Calendar) cellOf(day time.Time) int {
 	d := c.dayOf(day)
 	f := c.firstCell()
 	for i := 0; i < 42; i++ {
-		if f.AddDate(0, 0, i).Equal(d) {
+		if sameDay(c.addDays(f, i), d) {
 			return i
 		}
 	}
@@ -398,12 +413,12 @@ func (c *Calendar) Overflows() bool { return true }
 func (c *Calendar) state(i int, day time.Time) DayState {
 	n := c.localeData()
 	s := DayState{
-		Selected: !c.sel.IsZero() && day.Equal(c.sel),
-		Today:    day.Equal(c.dayOf(c.today())),
+		Selected: !c.sel.IsZero() && sameDay(day, c.sel),
+		Today:    sameDay(day, c.dayOf(c.today())),
 		Outside:  day.Month() != c.month,
 		Disabled: c.Disabled() || !c.Selectable(day),
 		Hovered:  i == c.hover,
-		Cursor:   c.focused && day.Equal(c.cursor) && c.Root() != nil && c.Root().WindowFocused(),
+		Cursor:   c.focused && sameDay(day, c.cursor) && c.Root() != nil && c.Root().WindowFocused(),
 	}
 	for _, w := range n.week.Weekend {
 		if day.Weekday() == w {
@@ -460,7 +475,7 @@ func (c *Calendar) Paint(p *Painter) {
 
 	first := c.firstCell()
 	for i := 0; i < 42; i++ {
-		day := first.AddDate(0, 0, i)
+		day := c.addDays(first, i)
 		r := c.cellRect(i)
 		s := c.state(i, day)
 		if c.PaintDay != nil {
@@ -674,7 +689,7 @@ func (c *Calendar) Access(ac *AccessContext) {
 	}
 	first := c.firstCell()
 	for i := 0; i < 42; i++ {
-		day := first.AddDate(0, 0, i)
+		day := c.addDays(first, i)
 		s := c.state(i, day)
 		v := ac.Virtual(i, c.cellRect(i))
 		v.Role = a11y.RoleTableCell

@@ -48,3 +48,18 @@ func ExampleFont_DrawColorGlyph() {
 	fmt.Println(font.DrawColorGlyph(cell, id, size*k, x, y, gfx.RGB(220, 220, 220)))
 	// Output: true
 }
+
+// Draw text with exactly the pixels of plain sRGB blending, without the
+// gamma-correct coverage and stem darkening the Renderer applies by
+// default (for an app comparing against stored screenshots, say).
+func ExampleRenderer_noGamma() {
+	fonts, err := text.ScanFonts().UI(400)
+	if err != nil {
+		log.Fatal(err)
+	}
+	r := text.NewRenderer()
+	r.NoGamma, r.NoStemDarkening = true, true
+	s := gfx.NewSurface(200, 30)
+	s.Clear(gfx.RGB(30, 30, 30))
+	r.DrawString(s, text.NewFace(13, fonts...), "Light on dark", 6, 20, gfx.RGB(230, 230, 230))
+}

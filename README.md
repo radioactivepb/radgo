@@ -824,8 +824,10 @@ useful under a headless compositor.
 - **gfx.** Filters are the CSS shorthand functions plus a colour
   matrix; SVG's other filter primitives (lighting, turbulence,
   displacement, convolution) are not there.
-  Text has no gamma correction or stem darkening, so light text on a dark
-  background looks slightly thin.
+  Text gamma correction and stem darkening (text package, "Text
+  rendering") cover text in one colour drawn upright under 1024 device
+  pixels; gradient-filled, rotated and very large text is blended
+  without them.
 
 ## Testing
 

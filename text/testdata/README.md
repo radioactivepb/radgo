@@ -22,3 +22,7 @@ layout feature:
   scratch for tests, mapping A, B and U+65E5), renamed "Noto Sans CJK JP"
   and "Noto Sans CJK KR" to stand in for Fedora's `NotoSansCJK-VF.ttc`
   (issue #89). Made by `cjk-vf.py`.
+- `gamma/*.png`: this package's own renderings of 12 px DejaVu Sans with
+  gamma-correct coverage and stem darkening, black on white and white on
+  black (`go test -run GammaGolden -update-gamma`), kept as a regression
+  check after review by eye.

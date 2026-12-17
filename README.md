@@ -1289,6 +1289,11 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
   `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
   `main`; `git pull --rebase` first.
 
+## Support and security
+
+- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE).

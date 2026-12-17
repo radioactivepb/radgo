@@ -2,6 +2,7 @@ package sfnt
 
 import (
 	"encoding/binary"
+	"runtime"
 	"testing"
 )
 
@@ -104,6 +105,62 @@ func TestNamedInstancesHostile(t *testing.T) {
 				t.Errorf("%s: %+v", tc.name, in)
 				break
 			}
+		}
+	}
+}
+
+// TestNamedInstancesNameAmplification is the review's 76 KB font: 1024
+// instances naming one 64 KB string through a name table that declares
+// 65,535 records. Calling Name per instance cost 448 MB and 1.15 s.
+func TestNamedInstancesNameAmplification(t *testing.T) {
+	tables := fontTables(t, "notosansmono-vf-subset.ttf")
+	for _, k := range []string{"avar", "HVAR", "MVAR", "STAT", "gvar"} {
+		delete(tables, k)
+	}
+	be := binary.BigEndian
+	for _, distinct := range []bool{false, true} {
+		// The name table: 65,535 records declared, the first 1024 present,
+		// all Mac Roman English and all pointing at one 65,535-byte string.
+		nm := be.AppendUint16(nil, 0)
+		nm = be.AppendUint16(nm, 0xFFFF)
+		nm = be.AppendUint16(nm, 6+12*1024)
+		for i := range 1024 {
+			id := uint16(2)
+			if distinct {
+				id = uint16(256 + i)
+			}
+			for _, v := range []uint16{1, 0, 0, id, 0xFFFF, 0} {
+				nm = be.AppendUint16(nm, v)
+			}
+		}
+		for range 0xFFFF {
+			nm = append(nm, 0xE9) // é in Mac Roman, two bytes in UTF-8
+		}
+		fv := fvarWith(1024, 8, 1024*8, 0)
+		if distinct {
+			for i := range 1024 {
+				be.PutUint16(fv[36+8*i:], uint16(256+i))
+			}
+		}
+		tables["name"], tables["fvar"] = nm, fv
+		f, err := Parse(assemble(tables, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		ni := f.NamedInstances()
+		runtime.ReadMemStats(&after)
+		if len(ni) != 1024 {
+			t.Fatalf("distinct %v: %d instances", distinct, len(ni))
+		}
+		if got := len([]rune(ni[1023].Name)); got != maxInstanceName {
+			t.Errorf("distinct %v: name of %d characters, want %d", distinct, got, maxInstanceName)
+		}
+		// 1024 names of 512 bytes plus the maps: about 1 MB. Before the
+		// fix this was 448 MB.
+		if b := after.TotalAlloc - before.TotalAlloc; b > 4<<20 {
+			t.Errorf("distinct %v: NamedInstances allocated %d bytes", distinct, b)
 		}
 	}
 }

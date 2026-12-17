@@ -3,11 +3,12 @@ package widget
 import (
 	"math"
 	"testing"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
-// Regression tests for the 2.0 bug hunt: #179, #180 and #181.
+// Regression tests for the 2.0 bug hunt: #179, #180, #181 and #184.
 
 var spinRoundTripLocales = []string{"en-US", "en-IN", "de-DE", "de-CH", "fr-FR", "sv-SE", "ar-EG", "fa-IR", "hi-IN", "bn-BD", "he-IL", "ja-JP", "tok"}
 
@@ -179,5 +180,35 @@ func TestSpinBoxLocaleGroupSizes(t *testing.T) {
 	tok := newSpinFmt("tok", 0)
 	if v, ok := tok.parse(tok.format(100)); !ok || v != 100 {
 		t.Errorf("tok: %q read as %v, %v", tok.format(100), v, ok)
+	}
+}
+
+// TestCodeEditorWordDragAfterTextChange (#184): as #180, for CodeEditor.
+// The word's old offsets may be inside a character of the new text, and
+// a selection put there made the next edit cut a character in half.
+func TestCodeEditorWordDragAfterTextChange(t *testing.T) {
+	c := NewCodeEditor()
+	r, _ := newTestRoot(t, 300, 100, c)
+	r.SetFocus(c)
+	c.SetText("ab cd")
+	r.Layout()
+	ox, oy := c.origin()
+	x, y := c.Bounds().X+ox+c.cellW()*3.5, c.Bounds().Y+oy+c.lineH()/2
+	move(r, x, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y}) // double-click, held
+	if a, b := c.Selection(); a != 3 || b != 5 {
+		t.Fatalf("double-click on \"cd\" selected %d,%d, want 3,5", a, b)
+	}
+	c.Replace(0, 5, "😀😀") // offsets 3 and 5 are now inside the emoji
+	move(r, x+c.cellW(), y)
+	a, b := c.Selection()
+	if txt := c.Text(); !utf8.ValidString(txt[:a]) || !utf8.ValidString(txt[:b]) {
+		t.Errorf("selection %d,%d is inside a character of %q", a, b, txt)
+	}
+	typeText(r, "x")
+	if txt := c.Text(); !utf8.ValidString(txt) {
+		t.Errorf("text %q is not valid UTF-8", txt)
 	}
 }

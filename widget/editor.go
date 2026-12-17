@@ -377,15 +377,15 @@ func (ed *editor) doUndo(redo bool) {
 }
 
 // setText replaces everything and clears the history.
-// oneLine replaces every line break in s (CR LF, CR, LF, NEL, U+2028 and
-// U+2029) with one space, for a single-line field, whose layout would
+// oneLine replaces every line break in s (CR LF, CR, LF, VT, FF, NEL,
+// U+2028 and U+2029: all that text.Layout breaks a line at) with one space, for a single-line field, whose layout would
 // otherwise break the line there.
 func oneLine(s string) string {
-	if !strings.ContainsAny(s, "\r\n\u0085\u2028\u2029") {
+	if !strings.ContainsAny(s, "\r\n\v\f\u0085\u2028\u2029") {
 		return s
 	}
 	s = strings.ReplaceAll(s, "\r\n", " ")
-	return strings.NewReplacer("\r", " ", "\n", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(s)
+	return strings.NewReplacer("\r", " ", "\n", " ", "\v", " ", "\f", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(s)
 }
 
 func (ed *editor) setText(s string) {

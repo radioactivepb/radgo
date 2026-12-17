@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testdata/php-argon2.txt holds hashes from PHP's password_hash
@@ -182,9 +183,14 @@ func TestBadEncodings(t *testing.T) {
 		{okHash + "$", ErrInvalidHash},
 		{r("c29tZXNh", "c29t\r\nZXNh").Replace(okHash), ErrInvalidHash},
 		{okHash + strings.Repeat("A", MaxEncodedLen), ErrTooLarge},
-		{r("m=64", "m=1048577").Replace(okHash), ErrTooLarge},
+		{r("m=64", "m=65537").Replace(okHash), ErrTooLarge},
 		{r("t=1", "t=17").Replace(okHash), ErrTooLarge},
-		{r("m=64,t=1,p=1", "m=1024,t=1,p=65").Replace(okHash), ErrTooLarge},
+		{r("m=64,t=1,p=1", "m=1024,t=1,p=17").Replace(okHash), ErrTooLarge},
+		// Each at its limit, but m×t over 64 MiB × 4 (review 1: 1 GiB ×
+		// 16 passes × 64 lanes used to pass).
+		{r("m=64,t=1", "m=65536,t=5").Replace(okHash), ErrTooLarge},
+		{r("m=64,t=1", "m=16385,t=16").Replace(okHash), ErrTooLarge},
+		{r("m=64,t=1,p=1", "m=1048576,t=16,p=64").Replace(okHash), ErrTooLarge},
 		{r("m=64,t=1,p=1", "m=4294967295,t=4294967295,p=255").Replace(okHash), ErrTooLarge},
 	}
 	for _, tt := range tests {
@@ -215,7 +221,8 @@ func TestVerifyOptions(t *testing.T) {
 		{&VerifyOptions{MaxMemory: 255}, ErrTooLarge},
 		{&VerifyOptions{MaxTime: 1}, ErrTooLarge},
 		{&VerifyOptions{MaxThreads: 1}, ErrTooLarge},
-		{&VerifyOptions{MaxMemory: 256, MaxTime: 2, MaxThreads: 2}, nil},
+		{&VerifyOptions{MaxWork: 511}, ErrTooLarge},
+		{&VerifyOptions{MaxMemory: 256, MaxTime: 2, MaxThreads: 2, MaxWork: 512}, nil},
 	} {
 		ok, err := VerifyWith([]byte("pw"), h, tt.opt)
 		if !errors.Is(err, tt.want) || ok != (tt.want == nil) {
@@ -281,5 +288,43 @@ func TestHugeMemory32(t *testing.T) {
 	}
 	if _, err := Hash(nil, &Params{Memory: 3 << 20}); err == nil {
 		t.Fatal("Hash accepted 3 GiB on 32-bit")
+	}
+}
+
+// The defaults admit Hash's own defaults and PHP's (64 MiB, t=4, p=1),
+// and refuse a hash one pass over the work budget without doing any
+// work.
+func TestDefaultWorkBudget(t *testing.T) {
+	salt := "$c29tZXNhbHQ$" + b64.EncodeToString(make([]byte, 32))
+	for _, tt := range []struct {
+		params string
+		ok     bool
+	}{
+		{"m=65536,t=3,p=4", true},
+		{"m=65536,t=4,p=1", true},
+		{"m=32768,t=8,p=1", true},
+		{"m=65536,t=5,p=1", false},
+		{"m=32768,t=9,p=1", false},
+		{"m=262144,t=3,p=1", false}, // libsodium moderate
+	} {
+		h := "$argon2id$v=19$" + tt.params + salt
+		if !tt.ok {
+			start := time.Now()
+			_, err := Verify([]byte("pw"), h)
+			if !errors.Is(err, ErrTooLarge) {
+				t.Errorf("%s: %v, want ErrTooLarge", tt.params, err)
+			}
+			if d := time.Since(start); d > 50*time.Millisecond {
+				t.Errorf("%s: refused after %v", tt.params, d)
+			}
+			continue
+		}
+		d, err := decode(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := uint64(d.memory) * uint64(d.time); w > DefaultMaxWork || d.memory > DefaultMaxMemory || d.threads > DefaultMaxThreads {
+			t.Errorf("%s: over the defaults", tt.params)
+		}
 	}
 }

@@ -25,11 +25,23 @@ if ok && argon2.NeedsRehash(encoded, nil) {
 }
 ```
 
-Verify reads "\$argon2id\$", "\$argon2i\$" and "\$argon2d\$" hashes with "v=19". Its cost parameters come from the stored string, which may have been written by an attacker, so Verify refuses memory over 1 GiB, more than 16 passes or more than 64 lanes before allocating anything (DefaultMaxMemory, DefaultMaxTime, DefaultMaxThreads); VerifyWith takes other limits. The hash is compared in constant time.
+Verify reads "\$argon2id\$", "\$argon2i\$" and "\$argon2d\$" hashes with "v=19". Its cost parameters come from the stored string, which may have been written by an attacker, so Verify refuses memory over 64 MiB, more than 16 passes, more than 16 lanes, or memory times passes over 64 MiB × 4 before allocating anything (DefaultMaxMemory, DefaultMaxTime, DefaultMaxThreads, DefaultMaxWork); VerifyWith takes other limits. The hash is compared in constant time.
 
 For raw keys, IDKey (Argon2id) and Key (Argon2i) have the signatures and output of golang.org/x/crypto/argon2. They take the cost parameters as given, so bound them first if they come from outside.
 
 The default parameters (DefaultTime, DefaultMemory, DefaultThreads) are RFC 9106's second recommended option: 3 passes over 64 MiB in 4 lanes (about 0.35 s on the 4\-core shared test machine; BenchmarkIDKeyT3M64MiBP4).
+
+### Limits
+
+The work Verify does is set by the stored hash. At the default limits a hostile hash can cost at most 64 MiB of memory and 64 MiB × 4 passes of work, about 1 s of CPU on the 4\-core shared test machine (it fills about 200 MB/s on one core; more lanes spread the same work over more cores), per call. Hash and IDKey take the caller's own parameters and are not limited beyond what fits in memory.
+
+- DefaultMaxMemory: m at most 65,536 KiB (64 MiB).
+- DefaultMaxWork: m×t at most 262,144 KiB × passes (64 MiB × 4). The lanes share the memory, so p does not multiply the work.
+- DefaultMaxTime: t at most 16 passes (with less memory).
+- DefaultMaxThreads: p at most 16 lanes (one goroutine each).
+- MaxEncodedLen: the encoded hash at most 1024 bytes, so salt and hash together at most 512 bytes.
+
+Over a limit is an error wrapping ErrTooLarge, returned before memory is allocated. An application that knows the parameters it writes should verify with VerifyWith and those parameters as the limits (see Example (PasswordDatabase)), so a changed database row cannot make a login cost more than a normal one. Raise the limits there before raising the parameters Hash uses. The defaults admit Hash's own defaults, PHP's password\_hash defaults (64 MiB, t=4, p=1) and libsodium's interactive limits (64 MiB, t=2); libsodium's moderate (256 MiB) and sensitive (1 GiB) hashes need VerifyWith with MaxMemory and MaxWork raised.
 
 Not supported: Argon2 version 1.0 (PHC strings without "v="), the secret key and associated data inputs (and the "keyid" and "data" PHC fields), and more than 255 lanes. Argon2d is only verified, never made, as RFC 9106 recommends Argon2id for passwords. Memory is held as one allocation, so on 32\-bit platforms at most 2 GiB is possible.
 
@@ -81,6 +93,150 @@ false <nil>
 </p>
 </details>
 
+<details><summary>Example (Password Database)</summary>
+<p>
+
+Store passwords hashed and salted in a database, using only radlib: an Argon2id PHC string per user in a storage/kv file, read back and verified at login.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radlib-go/v2/storage/kv"
+)
+
+// userStore keeps one Argon2id PHC string per user name in a storage/kv
+// bucket. The PHC string holds the algorithm, its cost parameters, the
+// random salt and the hash, so nothing else needs to be stored.
+type userStore struct {
+	db     *kv.DB
+	params *argon2.Params
+	// limits bound what a stored hash may ask for. A stored hash is
+	// untrusted (a database can be edited), so allow no more than the
+	// application itself writes, not the package defaults.
+	limits *argon2.VerifyOptions
+	// dummy is verified for unknown users, so that a login for a name that
+	// does not exist costs as long as one that does.
+	dummy string
+}
+
+var errBadLogin = errors.New("wrong user name or password")
+
+func newUserStore(db *kv.DB, p *argon2.Params) (*userStore, error) {
+	dummy, err := argon2.Hash([]byte("dummy password"), p)
+	if err != nil {
+		return nil, err
+	}
+	return &userStore{
+		db:     db,
+		params: p,
+		limits: &argon2.VerifyOptions{MaxMemory: p.Memory, MaxTime: p.Time, MaxThreads: p.Threads,
+			MaxWork: uint64(p.Memory) * uint64(p.Time)},
+		dummy: dummy,
+	}, nil
+}
+
+// SetPassword hashes password with a new random salt and stores it.
+func (s *userStore) SetPassword(user string, password []byte) error {
+	encoded, err := argon2.Hash(password, s.params)
+	if err != nil {
+		return err
+	}
+	return s.db.Update(func(tx *kv.Tx) error {
+		b, err := tx.CreateBucketIfNotExists("passwords")
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte(user), []byte(encoded))
+	})
+}
+
+// Login reads the stored hash back and verifies password against it.
+// argon2.VerifyWith compares the hashes in constant time.
+func (s *userStore) Login(user string, password []byte) error {
+	var encoded string
+	err := s.db.View(func(tx *kv.Tx) error {
+		b, err := tx.Bucket("passwords")
+		if errors.Is(err, kv.ErrBucketNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		v, ok, err := b.Get([]byte(user))
+		if ok {
+			encoded = string(v)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	known := encoded != ""
+	if !known {
+		encoded = s.dummy
+	}
+	ok, err := argon2.VerifyWith(password, encoded, s.limits)
+	if err != nil {
+		return err // corrupt or hostile stored hash: not a login failure
+	}
+	if !ok || !known {
+		return errBadLogin
+	}
+	// A real application would now call argon2.NeedsRehash(encoded,
+	// s.params) and, if it reports true, SetPassword(user, password) to
+	// move the user to the current parameters.
+	return nil
+}
+
+// Store passwords hashed and salted in a database, using only radlib: an
+// Argon2id PHC string per user in a storage/kv file, read back and
+// verified at login.
+func main() {
+	dir, err := os.MkdirTemp("", "argon2-example")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+
+	db, err := kv.Open(filepath.Join(dir, "users.db"), nil)
+	if err != nil {
+		panic(err)
+	}
+	defer db.Close()
+
+	// Use nil (the RFC 9106 defaults: 64 MiB, 3 passes, 4 lanes) or
+	// parameters tuned to your server; small ones keep this example fast.
+	store, err := newUserStore(db, &argon2.Params{Memory: 1024, Time: 1, Threads: 1})
+	if err != nil {
+		panic(err)
+	}
+	if err := store.SetPassword("ada", []byte("correct horse battery staple")); err != nil {
+		panic(err)
+	}
+
+	fmt.Println(store.Login("ada", []byte("correct horse battery staple")))
+	fmt.Println(store.Login("ada", []byte("Tr0ub4dor&3")))
+	fmt.Println(store.Login("bob", []byte("correct horse battery staple")))
+}
+```
+
+#### Output
+
+```
+<nil>
+wrong user name or password
+wrong user name or password
+```
+
+</p>
+</details>
+
 ## Index
 
 - [Constants](<#constants>)
@@ -109,13 +265,16 @@ const (
 )
 ```
 
-<a name="DefaultMaxMemory"></a>Default limits Verify applies to an encoded hash; see VerifyOptions.
+<a name="DefaultMaxMemory"></a>Default limits Verify applies to an encoded hash; see VerifyOptions. Together they keep one stored hash to about 64 MiB and 1 s of CPU: they admit the package defaults (64 MiB, 3 passes), PHP's (64 MiB, 4 passes) and libsodium's interactive limits, but not libsodium's moderate or sensitive ones, which need VerifyWith.
 
 ```go
 const (
-    DefaultMaxMemory  = 1 << 20 // KiB (1 GiB)
-    DefaultMaxTime    = 16      // passes
-    DefaultMaxThreads = 64      // lanes
+    DefaultMaxMemory  = 64 << 10 // KiB (64 MiB)
+    DefaultMaxTime    = 16       // passes
+    DefaultMaxThreads = 16       // lanes
+    // DefaultMaxWork bounds m×t, the KiB of memory processed in all
+    // (each pass fills every block once, whatever p): 64 MiB × 4 passes.
+    DefaultMaxWork = 4 * DefaultMaxMemory // KiB × passes
 )
 ```
 
@@ -273,6 +432,8 @@ Verify reports whether password matches the PHC\-format hash encoded (\$argon2id
 
 A mismatch is (false, nil). A malformed hash gives an error wrapping ErrInvalidHash, an unsupported one ErrUnsupported, and one over the limits ErrTooLarge; none of these does any hashing work.
 
+The default limits (64 MiB, m×t at most 64 MiB × 4 passes, 16 lanes) keep one stored hash, which may have been edited by an attacker, to about 64 MiB and 1 s of CPU. An application should verify with VerifyWith and the parameters it writes itself as the limits (see Example (PasswordDatabase)), so no stored hash costs more than one it made; verifying hashes made with more (libsodium's moderate or sensitive limits) needs VerifyWith too.
+
 <details><summary>Example</summary>
 <p>
 
@@ -339,7 +500,7 @@ func main() {
 
 ```
 true
-argon2: hash parameters above limit: m=4194304 KiB, limit 1048576
+argon2: hash parameters above limit: m=4194304 KiB, limit 65536
 ```
 
 </p>
@@ -376,7 +537,7 @@ VerifyOptions are the limits VerifyWith applies to an encoded hash before doing 
 ```go
 type VerifyOptions struct {
     // MaxMemory is the largest m accepted, in KiB. Zero means
-    // DefaultMaxMemory (1 GiB). Memory that does not fit in the address
+    // DefaultMaxMemory (64 MiB). Memory that does not fit in the address
     // space (over 2 GiB on 32-bit platforms) is refused whatever the
     // limit.
     MaxMemory uint32
@@ -386,6 +547,11 @@ type VerifyOptions struct {
     // MaxThreads is the largest p (lanes) accepted; each lane is a
     // goroutine. Zero means DefaultMaxThreads.
     MaxThreads uint8
+    // MaxWork is the largest m×t accepted (KiB × passes): the total
+    // work, which the lanes share, so p does not multiply it. Zero means
+    // DefaultMaxWork (64 MiB × 4 passes, about 1 s of CPU). Raising
+    // MaxMemory or MaxTime alone does not raise it.
+    MaxWork uint64
 }
 ```
 

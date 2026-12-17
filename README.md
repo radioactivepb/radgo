@@ -932,6 +932,11 @@ libxkbcommon. Neither is needed to build or test.
 - Update [PLAN.md](PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
 
+## Support and security
+
+- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

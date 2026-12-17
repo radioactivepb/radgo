@@ -585,7 +585,10 @@ func (d *decoder) scalar(path *pathNode, n *Node, rv reflect.Value) error {
 		default:
 			return d.mismatch(path, n, t)
 		}
-		if !math.IsInf(f, 0) && rv.OverflowFloat(f) {
+		// A float32 overflows only if the value rounds to infinity:
+		// 3.4028235e+38, the shortest text for MaxFloat32, is above it as
+		// a float64 but rounds to it (#447).
+		if rv.Kind() == reflect.Float32 && !math.IsInf(f, 0) && math.IsInf(float64(float32(f)), 0) {
 			return d.errf(path, n, "%v overflows %s", f, t)
 		}
 		rv.SetFloat(f)

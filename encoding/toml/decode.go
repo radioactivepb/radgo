@@ -296,7 +296,10 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 	case float64:
 		switch rv.Kind() {
 		case reflect.Float32, reflect.Float64:
-			if rv.OverflowFloat(x) {
+			// A float32 overflows only if the value rounds to infinity:
+			// 3.4028235e+38, the shortest text for MaxFloat32, is above
+			// it as a float64 but rounds to it (#447).
+			if rv.Kind() == reflect.Float32 && !math.IsInf(x, 0) && math.IsInf(float64(float32(x)), 0) {
 				return decodeErr(path, fmt.Sprintf("%g overflows %s", x, t))
 			}
 			rv.SetFloat(x)

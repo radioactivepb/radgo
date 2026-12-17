@@ -139,5 +139,7 @@ pthread_create with a callback as the thread start routine (many C
 threads at once); float/double and stack arguments through Frame; a
 panicking handler; NewCallback until ErrTooManyCallbacks, the last slot
 called live, Free and reuse. sys/ffi (no C): slot bookkeeping.
-darwin and linux/arm64: built and vetted here; the real-machine list
-is on issue #346.
+Run on linux/amd64 (fake cgo, real cgo, -race with real cgo) and on
+linux/arm64 under qemu-aarch64 user-mode emulation (fake cgo; not an
+arm64 machine). darwin (callback_darwin_test.go, ExampleNewCallback)
+is built and vetted only; the real-machine list is on issue #346.

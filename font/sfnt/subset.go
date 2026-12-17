@@ -704,6 +704,9 @@ func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 			fdSelect = re
 		}
 		_, faX, _, err := rawIndex(d, fa[0])
+		if err == nil {
+			err = checkFDArray(faX, len(d))
+		}
 		if err != nil {
 			return nil, err
 		}

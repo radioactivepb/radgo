@@ -129,6 +129,56 @@ func (f *Font) axisNameID(i int) NameID {
 	return NameID(fv.u16(int(fv.u16(4)) + i*int(fv.u16(10)) + 18))
 }
 
+// NamedInstance is a style a variable font offers by name, from its fvar
+// table: a point in its design space such as "Bold" or "Condensed
+// Light".
+type NamedInstance struct {
+	Name           string             // subfamily name from the name table, such as "Bold"; "" when absent
+	PostScriptName string             // "" when the font gives none
+	Coords         map[string]float64 // axis values by tag, in design units, ready for Instance
+}
+
+// maxNamedInstances caps NamedInstances: real fonts name fewer than 200,
+// and fvar may declare 65,535 with an axis map each.
+const maxNamedInstances = 1024
+
+// NamedInstances returns the named instances of a variable font, in fvar
+// order, or nil for a font that is not variable (see Axes). A font that
+// declares more than 1024 lists its first 1024, and records past the
+// end of the table are dropped. Pass an instance's Coords to Instance to
+// draw it.
+func (f *Font) NamedInstances() []NamedInstance {
+	if f.vf == nil {
+		return nil
+	}
+	fv := f.tables[tag("fvar")]
+	nAxes, axisSize, off := int(fv.u16(8)), int(fv.u16(10)), int(fv.u16(4))
+	count, size := int(fv.u16(12)), int(fv.u16(14))
+	coords := 4 + 4*nAxes
+	if size < coords {
+		return nil
+	}
+	var out []NamedInstance
+	base := off + nAxes*axisSize
+	for i := 0; i < min(count, maxNamedInstances); i++ {
+		r := fv.slice(base+i*size, size)
+		if r == nil {
+			break
+		}
+		ni := NamedInstance{Name: f.Name(NameID(r.u16(0))), Coords: make(map[string]float64, nAxes)}
+		for j, a := range f.vf.axes {
+			ni.Coords[a.Tag] = fixed(r.u32(4 + 4*j))
+		}
+		if size >= coords+2 {
+			if id := r.u16(coords); id != 0xFFFF {
+				ni.PostScriptName = f.Name(NameID(id))
+			}
+		}
+		out = append(out, ni)
+	}
+	return out
+}
+
 func fixed(v uint32) float64 { return float64(int32(v)) / 65536 }
 
 // Instance returns a copy of f that draws at the given axis values, keyed

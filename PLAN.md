@@ -3732,6 +3732,7 @@ browser parts live in "Browser readiness".
 **Storage and data structures**
 - storage/btree: in-memory B-tree with ordered iteration. S.
 - storage/lru: size-bounded LRU and ARC caches. S.
+  - Before lru leaves Experimental: compare hit ratios with hashicorp/golang-lru's ARC and libCacheSim's S3-FIFO on recorded traces (REVIEW-1 nit, 2026-12-17).
 - storage/bloom: Bloom and cuckoo filters. S.
 - storage/wal: append-only log with checksums and recovery. M.
 

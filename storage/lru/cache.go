@@ -2,7 +2,9 @@ package lru
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -33,6 +35,31 @@ type flight[V any] struct {
 	val     V
 	err     error
 }
+
+// PanicError is the error GetOrLoad returns when load panicked: Value is
+// what load passed to panic and Stack the load goroutine's stack at that
+// point. The caller whose GetOrLoad started the load panics with the
+// *PanicError instead of returning it.
+type PanicError struct {
+	Value any
+	Stack []byte
+}
+
+func (e *PanicError) Error() string {
+	return fmt.Sprintf("lru: load panicked: %v\n\n%s", e.Value, e.Stack)
+}
+
+// Unwrap returns Value when it is an error, so errors.Is and errors.As
+// see through to it.
+func (e *PanicError) Unwrap() error {
+	err, _ := e.Value.(error)
+	return err
+}
+
+// ErrLoadExited is the error GetOrLoad returns when load called
+// runtime.Goexit (t.FailNow in a test, for example) instead of
+// returning.
+var ErrLoadExited = errors.New("lru: load exited without returning")
 
 // New returns a Cache holding at most capacity entries. A nil opt means
 // all defaults (see Options).
@@ -218,9 +245,15 @@ func (c *Cache[K, V]) ResizeCost(maxCost int64) (evicted int) {
 // unchanged and nothing is stored; the next GetOrLoad tries again. If
 // Remove, Purge, or an Add of the same key happens while the load runs,
 // the waiting callers still receive the loaded value but it is not stored,
-// so a stale load never overwrites newer data. Load must not panic: a
-// panic in load is not recovered and ends the program, as any panic on
-// its own goroutine does.
+// so a stale load never overwrites newer data.
+//
+// A panic in load is recovered on the load's goroutine, so it neither
+// ends the program nor leaves callers waiting. Nothing is stored. The
+// caller whose GetOrLoad started the load panics with a *PanicError
+// (holding the value and the load's stack), as if load had run on its
+// own goroutine; every other waiting caller receives the *PanicError as
+// its error. If the starting caller had already stopped waiting, no one
+// panics. A load that calls runtime.Goexit gives ErrLoadExited.
 //
 // The value returned is the one load produced (and, if stored, the one
 // the cache keeps), shared by every caller of that load, not copied.
@@ -245,7 +278,8 @@ func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx contex
 		return zero, fmt.Errorf("lru: %w", err)
 	}
 	f := c.flights[key]
-	if f == nil {
+	started := f == nil
+	if started {
 		lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		f = &flight[V]{done: make(chan struct{}), cancel: cancel}
 		if c.flights == nil {
@@ -259,14 +293,14 @@ func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx contex
 
 	select {
 	case <-f.done:
-		return f.val, f.err
+		return f.result(started)
 	case <-ctx.Done():
 	}
 	c.mu.Lock()
 	select {
 	case <-f.done:
 		c.mu.Unlock()
-		return f.val, f.err
+		return f.result(started)
 	default:
 	}
 	f.waiters--
@@ -283,9 +317,33 @@ func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx contex
 	return zero, fmt.Errorf("lru: %w", ctx.Err())
 }
 
-// load runs one GetOrLoad load on its own goroutine.
+// result is a finished flight's result for one caller: the starting
+// caller re-panics a load's panic.
+func (f *flight[V]) result(started bool) (V, error) {
+	if pe, ok := f.err.(*PanicError); ok && started {
+		panic(pe)
+	}
+	return f.val, f.err
+}
+
+// load runs one GetOrLoad load on its own goroutine. The waiters are
+// released whatever load does: return, panic or runtime.Goexit.
 func (c *Cache[K, V]) load(ctx context.Context, key K, f *flight[V], load func(context.Context, K) (V, error)) {
-	v, err := load(ctx, key)
+	var v V
+	err := ErrLoadExited
+	defer func() { c.finish(key, f, v, err) }()
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err = &PanicError{Value: r, Stack: debug.Stack()}
+			}
+		}()
+		v, err = load(ctx, key)
+	}()
+}
+
+// finish stores a load's result and releases its waiters.
+func (c *Cache[K, V]) finish(key K, f *flight[V], v V, err error) {
 	c.mu.Lock()
 	if c.flights[key] == f {
 		delete(c.flights, key)

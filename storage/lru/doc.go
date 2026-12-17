@@ -72,7 +72,9 @@
 //	}
 //
 // Cache.GetOrLoad adds loading: one call of a load function per missing
-// key, however many goroutines ask for it at once.
+// key, however many goroutines ask for it at once. A panic in load is
+// recovered: the caller that started the load panics with a *PanicError
+// and the other waiting callers receive it as their error.
 //
 // # Ownership
 //

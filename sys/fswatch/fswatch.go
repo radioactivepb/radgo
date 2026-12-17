@@ -127,6 +127,8 @@ var ErrOverflow = errors.New("fswatch: events were lost")
 // ErrClosed is returned by operations on a closed Watcher.
 var ErrClosed = errors.New("fswatch: watcher is closed")
 
+var errNotDir = errors.New("not a directory")
+
 // Options configure New.
 type Options struct {
 	// PollInterval, when positive, makes the watcher compare listings on a
@@ -196,15 +198,35 @@ func (w *Watcher) Add(path string) error {
 // AddRecursive watches a directory and everything below it, including
 // directories created later. Entries that already exist inside a directory
 // created later are reported as Create events once it is being watched.
+// path may be a symbolic link to a directory: events are reported under
+// the link's name. Symbolic links below path are not followed. A path that
+// is not a directory is an error.
 func (w *Watcher) AddRecursive(path string) error {
 	path = filepath.Clean(path)
 	if err := w.alive(); err != nil {
 		return err
 	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return &fs.PathError{Op: "AddRecursive", Path: path, Err: errNotDir}
+	}
+	// filepath.WalkDir does not follow a symbolic link given as the root
+	// (#372); with a trailing separator the link is resolved and the
+	// entries keep the link's name.
+	root := path
+	if li, err := os.Lstat(path); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+		root = path + string(filepath.Separator)
+	}
 	w.mu.Lock()
 	w.recursive[path] = true
 	w.mu.Unlock()
-	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if p == root {
+			p = path
+		}
 		if err != nil {
 			if p == path {
 				return err

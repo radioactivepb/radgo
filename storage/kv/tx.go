@@ -456,15 +456,17 @@ func (tx *Tx) putInto(n *node, key []byte, v val, depth int) (*node, []byte, err
 		if err != nil {
 			return nil, nil, err
 		}
-		if right == nil {
-			return nil, nil, nil
+		// With no split below, n may still have grown: a longer key may
+		// have replaced keys[0] above (#373), so fall through to the size
+		// check.
+		if right != nil {
+			n.keys = append(n.keys, nil)
+			copy(n.keys[ci+2:], n.keys[ci+1:])
+			n.keys[ci+1] = sep
+			n.kids = append(n.kids, 0)
+			copy(n.kids[ci+2:], n.kids[ci+1:])
+			n.kids[ci+1] = right.id
 		}
-		n.keys = append(n.keys, nil)
-		copy(n.keys[ci+2:], n.keys[ci+1:])
-		n.keys[ci+1] = sep
-		n.kids = append(n.kids, 0)
-		copy(n.kids[ci+2:], n.kids[ci+1:])
-		n.kids[ci+1] = right.id
 	}
 	if n.size() <= tx.ps() {
 		return nil, nil, nil

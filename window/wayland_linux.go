@@ -640,6 +640,7 @@ func (ww *wlWindow) setCursor(c Cursor) {
 	if ww.b.ptrFocus == ww {
 		ww.b.applyCursor()
 	}
+	ww.b.applyToolCursors(ww)
 }
 
 func (ww *wlWindow) close() {

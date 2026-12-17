@@ -43,6 +43,7 @@ type wlTool struct {
 	t         *wayland.TabletTool
 	cursor    *wayland.CursorShapeDevice
 	ww        *wlWindow // the window it is in range over, nil none
+	inSerial  uint32    // proximity_in serial, for set_cursor
 	x, y      float64   // content coordinates
 	pressure  float64
 	tiltX     float64
@@ -370,13 +371,8 @@ func (b *wlBackend) addTool(t *wayland.TabletTool) {
 		b.toolOut(tl) // a lost proximity-out
 		tl.ww, tl.pendIn = ww, true
 		tl.pressure, tl.tiltX, tl.tiltY, tl.barrel, tl.down = 0, 0, 0, false, false
-		c := ww.effectiveCursor()
-		switch {
-		case c == CursorHidden:
-			t.SetCursor(serial, nil, 0, 0)
-		case tl.cursor != nil && int(c) < len(cursorShapes):
-			tl.cursor.SetShape(serial, cursorShapes[c])
-		}
+		tl.inSerial = serial
+		b.applyToolCursor(tl)
 	}
 	t.OnProximityOut = func() { tl.pendOut = true }
 	t.OnMotion = func(fx, fy wayland.Fixed) {
@@ -441,6 +437,31 @@ func (b *wlBackend) toolFrame(tl *wlTool) {
 }
 
 // toolOut reports that the tool left its window.
+// applyToolCursor shows the cursor of the window tl is in range over
+// for tl. The window's own cursor is used (not the decorations' resize
+// cursors, which follow the pointer).
+func (b *wlBackend) applyToolCursor(tl *wlTool) {
+	if tl.ww == nil {
+		return
+	}
+	c := tl.ww.cursor
+	switch {
+	case c == CursorHidden:
+		tl.t.SetCursor(tl.inSerial, nil, 0, 0)
+	case tl.cursor != nil && int(c) < len(cursorShapes):
+		tl.cursor.SetShape(tl.inSerial, cursorShapes[c])
+	}
+}
+
+// applyToolCursors re-applies ww's cursor to the tools in range over it.
+func (b *wlBackend) applyToolCursors(ww *wlWindow) {
+	for _, tl := range b.touchIn.tools {
+		if tl.ww == ww {
+			b.applyToolCursor(tl)
+		}
+	}
+}
+
 func (b *wlBackend) toolOut(tl *wlTool) {
 	if tl.ww == nil {
 		return

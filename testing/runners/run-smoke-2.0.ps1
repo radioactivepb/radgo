@@ -2,7 +2,7 @@
  run-smoke-2.0.ps1 - v2.0.0 smoke tests as a factory acceptance test (Windows 11 x86_64 or arm64, PowerShell 5.1+).
  Source of truth: ..\v2.0.0-smoke-tests.md. The instructions for you are read from that file.
 
- Run:  powershell -ExecutionPolicy Bypass -File .\run-smoke-2.0.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]
+ Run:  powershell -NoProfile -ExecutionPolicy Bypass -File .\run-smoke-2.0.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]
    -AutoOnly      run only the automatic items (no questions; you can walk away)
    -ManualOnly    run only the items that need your eyes or hands
    -Only IDS      comma list of item IDs (W1..W10, W7B, W7C, WC1..WC3, WZ)
@@ -18,6 +18,10 @@ param(
     [string]$Only = "",
     [switch]$WithOptional
 )
+
+# A profile may set this to Stop, which turns any line a program writes to
+# stderr (go test does) into an error that ends the item.
+$ErrorActionPreference = "Continue"
 
 if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot be used together."; exit 2 }
 
@@ -76,6 +80,11 @@ $script:AppKey = ""
 $script:AppLog = ""
 $script:AppMark = 0
 $script:DisplayScale = ""
+# What is running now, kept in the report until the run finishes, so that a
+# run that ends without the final report still says where it stopped.
+$script:Running = ""
+$script:Finished = $false
+$script:OsInfo = $null
 $StartTs = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 $StartTime = Get-Date
 $DateStamp = Get-Date -Format "yyyy-MM-dd"
@@ -124,25 +133,39 @@ function Record([string]$id, [string]$res, [string]$note, [string]$log) {
     Write-Host ("  -> {0}: " -f $id) -NoNewline
     if ($resColor) { Write-Host $res -ForegroundColor $resColor -NoNewline } else { Write-Host $res -NoNewline }
     Write-Host (" {0}" -f $(if ($note) { "($note)" } else { "" }))
+    $script:Running = ""
+    Save-Report
 }
 
 function Log([string]$text) { Add-Content -LiteralPath $script:CurLog -Value $text -Encoding UTF8 }
 
 # RunLog DIR EXE ARGS... : output to screen and CurLog (UTF-8); sets LastRc and LastLines.
+# An error in the runner itself (not the program's exit code) is logged and
+# gives LastRc -1, so the item records FAIL and the run goes on.
 function RunLog([string]$dir, [string]$exe, [string[]]$cmdArgs) {
     $header = '$ (cd ' + $dir + '; ' + $exe + ' ' + ($cmdArgs -join ' ') + ')'
     Write-Host $header
     Log $header
-    Push-Location $dir
+    Set-Running $header
     $log = $script:CurLog
+    $lines = @()
+    $script:LastRc = -1
+    Push-Location $dir
     try {
+        $global:LASTEXITCODE = $null
         $lines = & $exe @cmdArgs 2>&1 | ForEach-Object {
             $l = "$_"
             Add-Content -LiteralPath $log -Value $l -Encoding UTF8
             Write-Host $l
             $l
         }
-        $script:LastRc = $LASTEXITCODE
+        $script:LastRc = $(if ($LASTEXITCODE -ne $null) { $LASTEXITCODE } else { -1 })
+    } catch {
+        $msg = "[runner error: $($_.Exception.Message)]"
+        Write-Host $msg -ForegroundColor Red
+        Log $msg
+        $lines = @($lines) + $msg
+        $script:LastRc = -1
     } finally { Pop-Location }
     $script:LastLines = @($lines)
     Log ("[exit " + $script:LastRc + "]")
@@ -160,6 +183,7 @@ function RunLimit([int]$secs, [string]$dir, [string]$exe, [string[]]$cmdArgs) {
     $header = '$ (cd ' + $dir + '; ' + $exe + ' ' + ($cmdArgs -join ' ') + ')   [limit ' + $secs + 's]'
     Write-Host $header
     Log $header
+    Set-Running $header
     $out = Join-Path $TmpDir "step-out.txt"
     $err = Join-Path $TmpDir "step-err.txt"
     Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue
@@ -195,6 +219,30 @@ function BeginItem([string]$id) {
     Write-Host "----------------------------------------------------------------------"
     $script:CurLog = Join-Path $LogDir "$id.log"
     Set-Content -LiteralPath $script:CurLog -Value "" -Encoding UTF8
+    Set-Running "item $id"
+}
+
+# Set-Running TEXT: notes what is running and saves the report, so that a
+# run killed from outside (the console closed, Ctrl+C, a crash of
+# PowerShell itself) still leaves a report that says where it stopped.
+function Set-Running([string]$text) {
+    $script:Running = $text
+    Save-Report
+}
+
+# Run-Item ID: runs Item-ID; an error in the runner records FAIL for ID
+# (unless the item already recorded a result) and the run goes on.
+function Run-Item([string]$id) {
+    $before = $script:Results.Count
+    try {
+        & "Item-$id"
+    } catch {
+        $msg = "runner error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+        Write-Host "  $msg" -ForegroundColor Red
+        try { if ($script:CurLog) { Log $msg } } catch { }
+        $done = @($script:Results | Select-Object -Skip $before | Where-Object { $_.Id -eq $id }).Count -gt 0
+        if (-not $done) { Record $id "FAIL" $msg $script:CurLog }
+    }
 }
 
 # Item text from v2.0.0-smoke-tests.md: "- **ID.**" up to the next item or heading.
@@ -545,9 +593,11 @@ function Run-Auto {
     # Build every program once at the start, so that a build error shows early.
     $script:CurLog = Join-Path $LogDir "build.log"
     Set-Content -LiteralPath $script:CurLog -Value "" -Encoding UTF8
-    foreach ($b in @("qa2sys", "qa2ui", "widgets")) { [void](Need-Bin $b) }
+    foreach ($b in @("qa2sys", "qa2ui", "widgets")) {
+        try { [void](Need-Bin $b) } catch { Write-Host "ERROR: building $b failed: $($_.Exception.Message)" -ForegroundColor Red }
+    }
     foreach ($id in $AutoIds) {
-        if (Wanted $id) { & "Item-$id" }
+        if (Wanted $id) { Run-Item $id }
     }
 }
 
@@ -722,8 +772,10 @@ function Run-Manual {
     foreach ($id in $ManualIds) {
         if (-not (Wanted $id)) { continue }
         switch -Regex ($id) {
-            '^(W3|W4|W7|W7B|W7C|WC1)$' { & "Item-$id" }
-            '^(W8|WC2|WC3)$' { Manual-Simple $id "widgets" }
+            '^(W3|W4|W7|W7B|W7C|WC1)$' { Run-Item $id }
+            '^(W8|WC2|WC3)$' {
+                try { Manual-Simple $id "widgets" } catch { Record $id "FAIL" "runner error: $($_.Exception.Message)" $script:CurLog }
+            }
         }
     }
     Stop-App
@@ -731,8 +783,14 @@ function Run-Manual {
 
 # ---------- report ----------
 function Write-Report {
-    $os = $null
-    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue }
+    # Read once: the report is saved after every step.
+    if ($script:OsInfo -eq $null) {
+        $script:OsInfo = ""
+        if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+            try { $script:OsInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+    $os = $script:OsInfo
     $arch = "$WinArch (OS); PowerShell process $env:PROCESSOR_ARCHITECTURE; Go host $($script:GoHostArch)"
     $mode = $(if ($script:AutoOnlyEff) { 'auto-only' } elseif ($ManualOnly) { 'manual-only' } else { 'full' })
     if ($WithOptional) { $mode += ", with optional items" }
@@ -741,6 +799,9 @@ function Write-Report {
     [void]$out.Add("")
     [void]$out.Add("- Run started: $StartTs (finished $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))")
     [void]$out.Add("- Mode: $mode$(if ($Only) { ', only ' + $Only })")
+    if (-not $script:Finished) {
+        [void]$out.Add("- **Run not finished.** Running when this report was saved: $(if ($script:Running) { $script:Running } else { 'between items' }). If the run ended here, it stopped at that step; send this file and logs\ anyway.")
+    }
     [void]$out.Add("- Go: $($script:GoVersion) (GOTOOLCHAIN=$($env:GOTOOLCHAIN))")
     [void]$out.Add("- radlib-go commit: $($script:LibRev) (expected $RadlibCommit)")
     [void]$out.Add("- radui-go commit: $($script:UiRev) (expected $RaduiCommit)")
@@ -779,10 +840,18 @@ function Write-Report {
     Set-Content -LiteralPath $Report -Value $out -Encoding UTF8
 }
 
+# Save-Report: Write-Report that never stops the run.
+function Save-Report {
+    try { Write-Report } catch { Write-Host "WARNING: could not write the report: $($_.Exception.Message)" }
+}
+
 try {
-    if (-not $ManualOnly) { Run-Auto }
-    if (-not $script:AutoOnlyEff) { Run-Manual }
-    else {
+    if (-not $ManualOnly) {
+        try { Run-Auto } catch { Write-Host "ERROR in the automatic part: $($_.Exception.Message)" -ForegroundColor Red }
+    }
+    if (-not $script:AutoOnlyEff) {
+        try { Run-Manual } catch { Write-Host "ERROR in the hands part: $($_.Exception.Message)" -ForegroundColor Red }
+    } else {
         foreach ($id in $ManualIds) {
             if (Wanted $id) { Record $id "NOT RUN" "needs your hands; auto-only" "" }
         }
@@ -790,20 +859,24 @@ try {
     foreach ($id in ($AutoIds + $ManualIds)) {
         if ((Selected $id) -and -not (Wanted $id)) { Record $id "NOT RUN" "optional; -WithOptional runs it" "" }
     }
-    Stop-App
-    Remove-TestDirs
-    if (-not $ManualOnly -and (Selected $LastId)) { Item-WZ }
+    try { Stop-App } catch { }
+    try { Remove-TestDirs } catch { }
+    if (-not $ManualOnly -and (Selected $LastId)) { Run-Item $LastId }
+} catch {
+    Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
 } finally {
-    Stop-App
-    Remove-TestDirs
-    Remove-Item -Recurse -Force -LiteralPath $Kit -ErrorAction SilentlyContinue
-    Write-Report
+    # Each step on its own, so that one failing does not skip the report.
+    try { Stop-App } catch { }
+    try { Remove-TestDirs } catch { }
+    try { Remove-Item -Recurse -Force -LiteralPath $Kit -ErrorAction SilentlyContinue } catch { }
+    $script:Finished = $true
+    $script:Running = ""
+    Save-Report
+    $np = @($script:Results | Where-Object { $_.Result -eq "PASS" }).Count
+    $nf = @($script:Results | Where-Object { $_.Result -eq "FAIL" }).Count
+    Write-Host ""
+    Write-Host "=================================================="
+    Write-Host "Done: $np pass, $nf fail, $($script:Results.Count - $np - $nf) other."
+    Write-Host "Report: $Report"
+    Write-Host "Please send this file back."
 }
-
-$np = @($script:Results | Where-Object { $_.Result -eq "PASS" }).Count
-$nf = @($script:Results | Where-Object { $_.Result -eq "FAIL" }).Count
-Write-Host ""
-Write-Host "=================================================="
-Write-Host "Done: $np pass, $nf fail, $($script:Results.Count - $np - $nf) other."
-Write-Host "Report: $Report"
-Write-Host "Please send this file back."

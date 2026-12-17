@@ -14,14 +14,19 @@ Package map
   doc/pdf      pdf.js (src/core)         Apache-2.0
   doc/pdf      Adobe Glyph List          BSD-3-Clause
   doc/pdf      Adobe core-14 AFM widths  MustRead notice, section 4
-  font/shape, unicode/*, intl/*  Unicode UCD and CLDR  Unicode License V3
+  font/shape, unicode/*, intl/*  Unicode UCD, CLDR and ICU  Unicode License V3
   text/fuzzy   fzf v0.65.0               MIT
+  text/spell   Hunspell 1.7              MPL-2.0 (files listed in section 8)
+  text/hyphen  libhyphen 2.8             MPL-2.0 (files listed in section 9)
+  hash/xxhash  xxhash.h (xxh3.go)        BSD-2-Clause
+  text/highlight  vscode-textmate        MIT
+  intl/collate    ICU collation code     Unicode License V3
   text/vt      kitty graphics protocol spec, rowcolumn-diacritics.txt
                (list of 297 code points only, no code)
                https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
   crypto/argon2, crypto/bcrypt  test vectors only (tests, not built
                into binaries): Go x/crypto  BSD-3-Clause; Openwall
-               crypt_blowfish  public domain
+               crypt_blowfish  public domain (section 13)
 
 
 1. HarfBuzz (font/shape, font/sfnt, font/internal/varstore, font/color)
@@ -281,8 +286,113 @@ specification: only the code points and their order are used, a terminal
 must use exactly these to interoperate, and no kitty code or text is copied.
 
 
-8. Password hash test vectors (crypto/argon2, crypto/bcrypt; tests only)
-------------------------------------------------------------------------
+8. Hunspell 1.7 (text/spell)
+----------------------------
+These files of text/spell are ports of Hunspell 1.7 (HunspellImpl, AffixMgr,
+SuggestMgr, csutil, phonet and the dictionary and replacement tables):
+aff.go, affix.go, charset.go, check.go, compound.go, dic.go, ngram.go,
+phonet.go, replist.go, suggest.go and suggest_top.go. https://hunspell.github.io/
+
+Hunspell is tri-licensed under MPL 1.1, GPL 2 and LGPL 2.1. These files are
+licensed under the Mozilla Public License 2.0, not MIT, and each carries an
+SPDX header saying so. MPL 1.1 section 6.2 lets code under it be distributed
+under any later version of the MPL, so Hunspell's MPL 1.1 option allows
+MPL 2.0. The full text is in LICENSES/MPL-2.0.txt, and the source of
+these files is this repository. The rest of text/spell and of radlib stays MIT.
+
+
+9. libhyphen 2.8 (text/hyphen)
+------------------------------
+These files of text/hyphen are ports of libhyphen 2.8 (hyphen.c, hnjalloc and
+the dictionary loader): engine.go, load.go and dict.go.
+https://github.com/hunspell/hyphen
+
+libhyphen is tri-licensed under MPL 1.1, GPL 2 and LGPL 2.1. These files are
+licensed under the Mozilla Public License 2.0, not MIT, on the same ground as
+section 8 (MPL 1.1 section 6.2, "later versions"), and each carries an SPDX
+header saying so. The full text is in LICENSES/MPL-2.0.txt. The rest of
+text/hyphen (tex.go, find.go, the pattern data) stays MIT or under the
+licences listed in text/hyphen/patterns/SOURCES.md.
+
+
+10. xxhash (hash/xxhash)
+------------------------
+hash/xxhash/xxh3.go (XXH3 and XXH128) is ported from the reference xxhash.h.
+https://github.com/Cyan4973/xxHash. xxHash's library is licensed under the
+BSD 2-Clause License:
+
+    xxHash Library
+    Copyright (C) 2012-2023 Yann Collet
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+11. vscode-textmate (text/highlight)
+------------------------------------
+The tokenizer and theme matcher of text/highlight are ports of
+vscode-textmate. https://github.com/microsoft/vscode-textmate. It is
+licensed under the MIT License:
+
+    The MIT License (MIT)
+
+    Copyright (c) Microsoft Corporation
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The licences of the bundled grammars and themes are kept with them, in
+text/highlight/grammars and text/highlight/themes.
+
+
+12. ICU collation code (intl/collate)
+-------------------------------------
+intl/collate is a port of ICU's collation code (CollationBuilder,
+CollationRuleParser, CollationWeights and the comparison code), as well as
+using CLDR data. ICU is licensed under the Unicode License V3, the same
+licence as the data in section 5; the notice in section 5 applies to this
+code as well and must be kept with copies of it.
+
+
+13. Password hash test vectors (crypto/argon2, crypto/bcrypt; tests only)
+-------------------------------------------------------------------------
 crypto/argon2/vectors_test.go copies the table of reference argon2 CLI
 outputs from golang.org/x/crypto/argon2/argon2_test.go (v0.62.0), and
 crypto/bcrypt/bcrypt_test.go copies two hashes from

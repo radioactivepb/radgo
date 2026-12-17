@@ -116,13 +116,22 @@ func (k rsaPub) Verify(data, sig []byte) error {
 	hh := h.New()
 	hh.Write(data)
 	// Some servers strip leading zero bytes from the signature.
-	if n := k.k.Size(); len(s) < n {
+	n := k.k.Size()
+	if len(s) > n {
+		return errors.New("ssh: rsa signature longer than the modulus")
+	}
+	if len(s) < n {
 		s = append(make([]byte, n-len(s)), s...)
 	}
 	return rsa.VerifyPKCS1v15(k.k, h, hh.Sum(nil), s)
 }
 
-// ParsePublicKey parses a wire-format key blob.
+// maxRSABits is the largest ssh-rsa modulus ParsePublicKey accepts, as
+// OpenSSL's and crypto/cose's.
+const maxRSABits = 16384
+
+// ParsePublicKey parses a wire-format key blob. ssh-rsa keys must have
+// 1024 to 16384 bits.
 func ParsePublicKey(blob []byte) (PublicKey, error) {
 	r := &rd{b: blob}
 	typ := r.str()
@@ -137,6 +146,12 @@ func ParsePublicKey(blob []byte) (PublicKey, error) {
 		e, n := r.mpint(), r.mpint()
 		if r.err != nil || !e.IsInt64() || e.Int64() < 3 || e.Int64() >= 1<<31 || n.BitLen() < 1024 {
 			return nil, errors.New("ssh: malformed or weak rsa key")
+		}
+		// An upper bound too: the host key is verified before
+		// HostKeyCallback runs, and verifying costs time quadratic in
+		// the modulus size (#360). Same cap as crypto/cose.MaxRSABits.
+		if n.BitLen() > maxRSABits {
+			return nil, fmt.Errorf("ssh: rsa key over %d bits", maxRSABits)
 		}
 		return rsaPub{&rsa.PublicKey{N: n, E: int(e.Int64())}}, nil
 	case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521":

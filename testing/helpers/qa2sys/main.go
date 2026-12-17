@@ -1,0 +1,330 @@
+// Command qa2sys is the radlib-go helper of the v2.0.0 smoke kit
+// (testing/v2.0.0-smoke-tests.md): sys/trash, sys/notify, sys/tray and
+// sys/keyring on a real desktop, and a folder dialog on Windows.
+//
+// The runners copy this folder into the radlib-go checkout under test,
+// build it into the work folder's bin and delete the copy at once. It uses
+// only radlib's public API. Lines that start with "RESULT PASS", "RESULT
+// FAIL" or "RESULT NOTRUN" are read by the runners; the rest is for people.
+//
+//	qa2sys trash PATH...
+//	qa2sys notify [-icon FILE] [-timeout D] [-wait D] [-title T]
+//	qa2sys notify-loop [-n 12] [-every 5s]
+//	qa2sys tray [-wait D]
+//	qa2sys keyring
+//	qa2sys keyring-leftovers
+//	qa2sys folder            (Windows)
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+	"git.radon.win/radon/radlib-go/v2/sys/notify"
+	"git.radon.win/radon/radlib-go/v2/sys/trash"
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
+)
+
+// The keyring item the keyring command writes and removes again.
+const (
+	krService = "radlib-qa2sys"
+	krUser    = "josh"
+	krSecret  = "pa55 wörd ✓"
+)
+
+// extra holds commands added by files for one system (see folder_windows.go).
+var extra = map[string]func(args []string){}
+
+func usage() {
+	fmt.Println("usage: qa2sys trash PATH... | notify [-icon FILE] [-timeout D] [-wait D] | notify-loop | tray [-wait D] | keyring | keyring-leftovers | folder")
+	os.Exit(2)
+}
+
+func result(v, format string, args ...any) {
+	fmt.Printf("RESULT %s %s\n", v, fmt.Sprintf(format, args...))
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	switch cmd {
+	case "trash":
+		doTrash(args)
+	case "notify":
+		doNotify(args)
+	case "notify-loop":
+		doNotifyLoop(args)
+	case "tray":
+		doTray(args)
+	case "keyring":
+		doKeyring()
+	case "keyring-leftovers":
+		doKeyringLeftovers()
+	default:
+		if f := extra[cmd]; f != nil {
+			f(args)
+			return
+		}
+		fmt.Println("unknown command", cmd)
+		usage()
+	}
+}
+
+// doTrash prints one line per path: "trashed:", "NO TRASH (item left in
+// place):" or "ERROR:".
+func doTrash(paths []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	for _, p := range paths {
+		err := trash.Move(ctx, p)
+		switch {
+		case err == nil:
+			fmt.Println("trashed:", p)
+		case errors.Is(err, trash.ErrNoTrash):
+			fmt.Println("NO TRASH (item left in place):", p, err)
+		default:
+			fmt.Println("ERROR:", p, err)
+		}
+	}
+}
+
+func doNotify(args []string) {
+	fs := flag.NewFlagSet("notify", flag.ExitOnError)
+	icon := fs.String("icon", "", "icon file")
+	timeout := fs.Duration("timeout", 60*time.Second, "notification timeout")
+	wait := fs.Duration("wait", 90*time.Second, "how long to wait for events (0: do not wait)")
+	title := fs.String("title", "qa2sys test", "title")
+	body := fs.String("body", "Click the Open button, the body, or dismiss me.", "body text")
+	fs.Parse(args)
+	ctx := context.Background()
+	n, err := notify.New(ctx, &notify.Options{AppName: "qa2sys"})
+	if err != nil {
+		fmt.Println("notify.New:", err)
+		if errors.Is(err, notify.ErrUnavailable) {
+			result("NOTRUN", "no notification service: %v", err)
+		} else {
+			result("FAIL", "notify.New: %v", err)
+		}
+		os.Exit(1)
+	}
+	defer n.Close()
+	fmt.Println("backend:", n.Backend())
+	id, err := n.Send(ctx, notify.Notification{
+		Title:   *title,
+		Body:    *body,
+		Icon:    *icon,
+		Actions: []notify.Action{{ID: notify.DefaultAction}, {ID: "open", Label: "Open"}},
+		Timeout: *timeout,
+	})
+	if err != nil {
+		fmt.Println("Send:", err)
+		result("FAIL", "Send: %v", err)
+		os.Exit(1)
+	}
+	fmt.Println("sent, id", id)
+	if *wait <= 0 {
+		result("PASS", "sent with no error (backend %s)", n.Backend())
+		return
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	end := time.After(*wait)
+	for {
+		select {
+		case ev, ok := <-n.Events():
+			if !ok {
+				result("PASS", "sent; event channel closed")
+				return
+			}
+			fmt.Printf("event: %+v\n", ev)
+			if ev.Closed {
+				result("PASS", "sent; closed with reason %d", ev.Reason)
+				return
+			}
+			if ev.Action != "" {
+				// The server usually closes it right after an action;
+				// show that too, but do not wait for it long.
+				end = time.After(2 * time.Second)
+			}
+		case <-end:
+			result("PASS", "sent; no close event within %v", *wait)
+			return
+		case <-sig:
+			result("PASS", "sent; stopped by Ctrl+C")
+			return
+		}
+	}
+}
+
+// doNotifyLoop sends one notification every few seconds, for restarting the
+// notification daemon meanwhile. PASS when nothing hangs and the last three
+// sends worked again.
+func doNotifyLoop(args []string) {
+	fs := flag.NewFlagSet("notify-loop", flag.ExitOnError)
+	count := fs.Int("n", 12, "number of sends")
+	every := fs.Duration("every", 5*time.Second, "pause between sends")
+	fs.Parse(args)
+	ctx := context.Background()
+	n, err := notify.New(ctx, &notify.Options{AppName: "qa2sys"})
+	if err != nil {
+		fmt.Println("notify.New:", err)
+		result("FAIL", "notify.New: %v", err)
+		os.Exit(1)
+	}
+	defer n.Close()
+	var errs []error
+	for i := 1; i <= *count; i++ {
+		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		id, err := n.Send(sctx, notify.Notification{Title: fmt.Sprint("qa2sys loop ", i), Body: "restart the notification daemon now", Timeout: 4 * time.Second})
+		cancel()
+		fmt.Println(time.Now().Format("15:04:05"), "send", i, "id", id, "err", err)
+		errs = append(errs, err)
+		if i < *count {
+			time.Sleep(*every)
+		}
+	}
+	nerr := 0
+	for _, e := range errs {
+		if e != nil {
+			nerr++
+		}
+	}
+	tail := errs
+	if len(tail) > 3 {
+		tail = tail[len(tail)-3:]
+	}
+	for _, e := range tail {
+		if e != nil {
+			result("FAIL", "%d of %d sends failed, and the last sends still fail: %v", nerr, len(errs), e)
+			os.Exit(1)
+		}
+	}
+	result("PASS", "%d of %d sends failed during the restart; the last %d worked", nerr, len(errs), len(tail))
+}
+
+func doTray(args []string) {
+	fs := flag.NewFlagSet("tray", flag.ExitOnError)
+	wait := fs.Duration("wait", 5*time.Minute, "give up after this long")
+	fs.Parse(args)
+	ctx := context.Background()
+	quit := make(chan struct{})
+	t, err := tray.New(ctx, &tray.Options{
+		ID: "win.radon.qa2sys", Title: "qa2sys", Icon: "applications-internet", Tooltip: "qa2sys tray test",
+		OnActivate: func() { fmt.Println("activate (left click)") },
+		Menu: []*tray.MenuItem{
+			{Label: "_Hello", OnClick: func() { fmt.Println("Hello clicked") }},
+			{Label: "Check me", Check: tray.Checkbox, OnToggle: func(on bool) { fmt.Println("checked:", on) }},
+			{Separator: true},
+			{Label: "_Quit", OnClick: func() { fmt.Println("Quit clicked"); close(quit) }},
+		},
+	})
+	if errors.Is(err, tray.ErrUnavailable) {
+		fmt.Println("no system tray available:", err)
+		result("NOTRUN", "no system tray: %v", err)
+		return
+	}
+	if err != nil {
+		fmt.Println("tray.New:", err)
+		result("FAIL", "tray.New: %v", err)
+		os.Exit(1)
+	}
+	defer t.Close()
+	fmt.Println("tray icon is up; choose Quit in its menu or press Ctrl+C")
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	select {
+	case <-quit:
+		result("PASS", "Quit chosen in the tray menu")
+	case <-sig:
+		result("FAIL", "stopped by Ctrl+C before Quit was chosen")
+	case <-time.After(*wait):
+		result("FAIL", "Quit was not chosen within %v", *wait)
+	}
+}
+
+func doKeyring() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	kr, err := keyring.Open(ctx, nil)
+	if err != nil {
+		fmt.Println("keyring.Open:", err, "(unavailable:", errors.Is(err, keyring.ErrUnavailable), ")")
+		if errors.Is(err, keyring.ErrUnavailable) {
+			result("NOTRUN", "no keyring: %v", err)
+		} else {
+			result("FAIL", "keyring.Open: %v", err)
+		}
+		os.Exit(1)
+	}
+	defer kr.Close()
+	fmt.Println("encrypted session:", kr.Encrypted())
+	check := func(what string, err error) {
+		if err != nil {
+			fmt.Println("FAIL", what, err)
+			// Never leave the item behind, whatever failed.
+			kr.DeletePassword(context.Background(), krService, krUser)
+			result("FAIL", "%s: %v", what, err)
+			os.Exit(1)
+		}
+		fmt.Println("ok  ", what)
+	}
+	check("SetPassword", kr.SetPassword(ctx, krService, krUser, krSecret))
+	pw, err := kr.GetPassword(ctx, krService, krUser)
+	check("GetPassword", err)
+	if pw != krSecret {
+		check("read back", fmt.Errorf("read back %q, want %q", pw, krSecret))
+	}
+	check("DeletePassword", kr.DeletePassword(ctx, krService, krUser))
+	_, err = kr.GetPassword(ctx, krService, krUser)
+	if err == nil {
+		check("after delete", errors.New("item still there after delete"))
+	}
+	fmt.Println("ok   after delete GetPassword says:", err)
+	if !errors.Is(err, keyring.ErrNotFound) {
+		result("FAIL", "after delete GetPassword gave %v, want ErrNotFound", err)
+		os.Exit(1)
+	}
+	result("PASS", "SetPassword, GetPassword (non-ASCII secret), DeletePassword; nothing left")
+}
+
+// doKeyringLeftovers lists items that a smoke run could have left behind:
+// this helper's own item and the items of the keyring tests (TestLive and
+// TestKeychain name their services radlib-test-... and radlib-keyring-test-...).
+func doKeyringLeftovers() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	kr, err := keyring.Open(ctx, nil)
+	if err != nil {
+		fmt.Println("keyring.Open:", err)
+		result("NOTRUN", "keyring.Open: %v", err)
+		return
+	}
+	defer kr.Close()
+	items, err := kr.Search(ctx, nil)
+	if err != nil {
+		fmt.Println("Search:", err)
+		result("NOTRUN", "listing all items failed: %v", err)
+		return
+	}
+	n := 0
+	for _, it := range items {
+		svc := it.Attributes["service"]
+		if svc == krService || strings.HasPrefix(svc, "radlib-test-") || strings.HasPrefix(svc, "radlib-keyring-test-") {
+			fmt.Printf("leftover: service=%q label=%q\n", svc, it.Label)
+			n++
+		}
+	}
+	if n > 0 {
+		result("FAIL", "%d test item(s) left in the keyring (listed above)", n)
+		return
+	}
+	result("PASS", "no test items among %d keyring items", len(items))
+}

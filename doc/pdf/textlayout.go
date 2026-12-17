@@ -498,7 +498,7 @@ func blockText(ws []*word) string {
 		lines = append(lines, []*word{w})
 		ly0, ly1 = w.y0, w.y1
 	}
-	var b strings.Builder
+	var b []byte // a slice, so a hyphen is dropped in place (#406)
 	var lb strings.Builder
 	prev := ""
 	for i, l := range lines {
@@ -518,17 +518,15 @@ func blockText(ws []*word) string {
 		if i > 0 {
 			if hyphenated(prev, line) {
 				// Join a word broken across lines, as pdftotext does.
-				str := b.String()
-				b.Reset()
-				b.WriteString(str[:len(str)-1])
+				b = b[:len(b)-1]
 			} else {
-				b.WriteByte('\n')
+				b = append(b, '\n')
 			}
 		}
-		b.WriteString(line)
+		b = append(b, line...)
 		prev = line
 	}
-	return cleanText(b.String())
+	return cleanText(string(b))
 }
 
 // hyphenated reports whether a line ends with a hyphen after a letter and

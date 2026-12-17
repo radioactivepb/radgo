@@ -831,8 +831,21 @@ func (m *vm) run(start int) bool {
 			pc++
 		case opWordB:
 			cx := &p.ctxs[ins.arg]
-			a := pos > 0 && cx.isWordChar(rune(in[pos-1]))
-			b := pos < len(in) && cx.isWordChar(rune(in[pos]))
+			var a, b bool
+			if cx.onig {
+				// \w is Unicode here, so the character on each side is a
+				// whole code point: one code unit made a supplementary
+				// word character (a surrogate pair) a non-word one (#438).
+				if c, _, ok := readDir(in, pos, true, uni); ok {
+					a = cx.isWordChar(c)
+				}
+				if c, _, ok := readDir(in, pos, false, uni); ok {
+					b = cx.isWordChar(c)
+				}
+			} else {
+				a = pos > 0 && cx.isWordChar(rune(in[pos-1]))
+				b = pos < len(in) && cx.isWordChar(rune(in[pos]))
+			}
 			if cx.onig {
 				// Oniguruma's \w outside ASCII is a table lookup
 				// (onigWordTest), charged as a test.
@@ -1172,14 +1185,46 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 		}
 		from = i - ln
 	}
+	cx := &br.cx
+	if cx.unicode && ln > 0 {
+		// In u/v mode the input is code points: the reference must not
+		// end (or, read backwards, start) between the halves of a
+		// surrogate pair, as a lone surrogate captured by (.) would
+		// otherwise match the first half of a pair (#439).
+		far := from + ln
+		if ins.back {
+			far = from
+		}
+		if splitsPair(m.in, far) {
+			return false
+		}
+	}
 	// Charge the units compared, up to and including a mismatch, as
 	// opString does.
-	cx := &br.cx
-	for x := 0; x < ln; x++ {
-		a, b := rune(m.in[s+x]), rune(m.in[from+x])
-		if a != b && (!cx.icase || cx.canon(a) != cx.canon(b)) {
-			m.scanned(x + 1) // fails either way; m.err records a limit
-			return false
+	if cx.icase && cx.unicode {
+		// Case folding is by code point (ECMA-262 BackreferenceMatcher
+		// with Canonicalize): the two halves of a surrogate pair do not
+		// fold on their own, so comparing code units never matched the
+		// other case of a supplementary letter (#436). Simple case
+		// folding keeps the UTF-16 length, so both sides advance
+		// together and ln stays the length of the match.
+		ca, cb := m.in[s:e], m.in[from:from+ln]
+		for x := 0; x < ln; {
+			a, na, _ := readDir(ca, x, false, true)
+			b, nb, _ := readDir(cb, x, false, true)
+			if na != nb || a != b && cx.canon(a) != cx.canon(b) {
+				m.scanned(x + 1)
+				return false
+			}
+			x = na
+		}
+	} else {
+		for x := 0; x < ln; x++ {
+			a, b := rune(m.in[s+x]), rune(m.in[from+x])
+			if a != b && (!cx.icase || cx.canon(a) != cx.canon(b)) {
+				m.scanned(x + 1) // fails either way; m.err records a limit
+				return false
+			}
 		}
 	}
 	if !m.scanned(ln) {
@@ -1191,6 +1236,12 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 		*pos = i - ln
 	}
 	return true
+}
+
+// splitsPair reports whether offset k of in falls between the high and the
+// low half of a surrogate pair.
+func splitsPair(in []uint16, k int) bool {
+	return k > 0 && k < len(in) && in[k-1] >= 0xD800 && in[k-1] <= 0xDBFF && in[k] >= 0xDC00 && in[k] <= 0xDFFF
 }
 
 func appendUnits(u []uint16, c rune) []uint16 {

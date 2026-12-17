@@ -136,10 +136,12 @@ func (o Options) Encode(s string) (string, error) {
 		for _, r := range rs {
 			c := int(r)
 			if c < n {
-				delta++
-				if delta == 0 || delta > maxInt {
+				// Check before incrementing: with a 32-bit int the
+				// increment itself would wrap (#370).
+				if delta >= maxInt {
 					return "", ErrOverflow
 				}
+				delta++
 			}
 			if c == n {
 				q := delta

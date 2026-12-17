@@ -178,7 +178,7 @@ ctx bounds the cache refresh, which runs update\-desktop\-database and update\-m
 func Targets(args []string, dir string) (urls []*url.URL, files []string)
 ```
 
-Targets sorts command\-line arguments into URLs (with a scheme other than file) and file paths (made absolute against dir; file: URLs are converted to paths). Arguments starting with "\-" are skipped.
+Targets sorts command\-line arguments into URLs (with a scheme other than file) and file paths (made absolute against dir; file: URLs are converted to paths: file:///C:/a.txt to C:\\a.txt and file://server/share/a.txt to \\\\server\\share\\a.txt on Windows). A file: URL naming another host is returned with the URLs on systems without UNC paths. Arguments starting with "\-" are skipped.
 
 <a name="Unregister"></a>
 ## func Unregister

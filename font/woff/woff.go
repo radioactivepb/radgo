@@ -48,8 +48,9 @@ type Options struct {
 	// can reach about twice MaxSize. A negative value means no limit
 	// (beyond math.MaxInt/2 bytes), for trusted input only: a small file
 	// can then declare fonts of up to about 1000 (WOFF 1.0) or 100 (WOFF2)
-	// times its size and WOFF2 metadata of up to 4 GiB, which are
-	// allocated before they are decompressed.
+	// times its size, which are allocated before they are decompressed.
+	// WOFF2 metadata (up to 4 GiB) is decompressed into a buffer that
+	// grows with the data, never allocated at its declared size.
 	MaxSize int
 }
 
@@ -527,7 +528,7 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		if uint64(metaOff) != uint64(end) || !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) {
 			return nil, nil, ErrCorrupt
 		}
-		x, err := brotliExact(b[end:end+int(metaLen)], int(metaOrig))
+		x, err := brotliGrow(b[end:end+int(metaLen)], int(metaOrig))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -580,6 +581,21 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		}
 	}
 	return w.b, md, nil
+}
+
+// brotliGrow is brotliExact for the metadata block, which has no ratio
+// check: the buffer grows with the data actually decoded instead of
+// being allocated at the declared size, so a few bytes declaring 256 MiB
+// cost what they decode to (#397).
+func brotliGrow(src []byte, size int) ([]byte, error) {
+	rd := brotli.NewReader(bytes.NewReader(src))
+	defer rd.Close()
+	buf := bytes.NewBuffer(make([]byte, 0, min(size, 4096+16*len(src))))
+	n, err := buf.ReadFrom(io.LimitReader(rd, int64(size)+1))
+	if err != nil || n != int64(size) {
+		return nil, ErrCorrupt
+	}
+	return buf.Bytes(), nil
 }
 
 func brotliExact(src []byte, size int) ([]byte, error) {

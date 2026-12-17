@@ -301,9 +301,18 @@ func (fs *finderScan) handle(sc [5]int, y, end int) bool {
 			}
 		}
 	}
+	if len(fs.cands) >= maxFinderCands {
+		return true // a pattern, but past the cap: dropped
+	}
 	fs.cands = append(fs.cands, &finder{x: cx, y: cy, size: size, count: 1})
 	return true
 }
+
+// maxFinderCands caps the finder pattern candidates of one scan. Each
+// pattern found is compared with every candidate, so without a cap an
+// image tiled with patterns costs their number squared (#413); triples
+// uses at most 24 of them.
+const maxFinderCands = 256
 
 // crossCheck measures the pattern through (x, y) vertically (or
 // horizontally) and returns the centre coordinate along that axis, or

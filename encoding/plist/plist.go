@@ -38,8 +38,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -99,7 +102,10 @@ func Marshal(v any, f Format) ([]byte, error) {
 }
 
 // Unmarshal decodes a property list in either format into v, which must
-// be a non-nil pointer, and reports the format it found.
+// be a non-nil pointer, and reports the format it found. A number that
+// does not fit the Go type is an error: an integer out of range, a real
+// that would round to infinity in a float32, or an integer a float type
+// cannot hold exactly.
 func Unmarshal(data []byte, v any) (Format, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
@@ -118,7 +124,7 @@ func Unmarshal(data []byte, v any) (Format, error) {
 	if err != nil {
 		return f, err
 	}
-	return f, assign(rv.Elem(), val, "")
+	return f, assign(rv.Elem(), val, nil)
 }
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -291,42 +297,116 @@ type field struct {
 	omitEmpty bool
 }
 
+// fieldsOf lists the fields of struct type t under their plist keys,
+// flattening embedded structs. Name conflicts are resolved like
+// encoding/json (#450): the shallowest field wins, then the only tagged one
+// among the shallowest; otherwise all fields of that name are dropped.
 func fieldsOf(t reflect.Type) []field {
-	var out []field
-	for i := 0; i < t.NumField(); i++ {
-		sf := t.Field(i)
-		if !sf.IsExported() {
-			continue
-		}
-		tag := sf.Tag.Get("plist")
-		if tag == "-" {
-			continue
-		}
-		name, opts, _ := strings.Cut(tag, ",")
-		if sf.Anonymous && name == "" && sf.Type.Kind() == reflect.Struct {
-			for _, f := range fieldsOf(sf.Type) {
-				f.index = append([]int{i}, f.index...)
-				out = append(out, f)
+	type cand struct {
+		f      field
+		depth  int
+		tagged bool
+	}
+	var cands []cand
+	var walk func(t reflect.Type, index []int, depth int)
+	walk = func(t reflect.Type, index []int, depth int) {
+		for i := 0; i < t.NumField(); i++ {
+			sf := t.Field(i)
+			if !sf.IsExported() {
+				continue
 			}
+			tag := sf.Tag.Get("plist")
+			if tag == "-" {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			idx := append(index[:len(index):len(index)], i)
+			if sf.Anonymous && name == "" && sf.Type.Kind() == reflect.Struct {
+				walk(sf.Type, idx, depth+1)
+				continue
+			}
+			tagged := name != ""
+			if name == "" {
+				name = sf.Name
+			}
+			cands = append(cands, cand{field{name: name, index: idx, omitEmpty: strings.Contains(","+opts+",", ",omitempty,")}, depth, tagged})
+		}
+	}
+	walk(t, nil, 0)
+	byName := map[string][]int{}
+	for i, c := range cands {
+		byName[c.f.name] = append(byName[c.f.name], i)
+	}
+	var out []field
+	for i, c := range cands {
+		g := byName[c.f.name]
+		if len(g) == 1 {
+			out = append(out, c.f)
 			continue
 		}
-		if name == "" {
-			name = sf.Name
+		if g[0] != i {
+			continue // the group is decided at its first field
 		}
-		out = append(out, field{name: name, index: []int{i}, omitEmpty: strings.Contains(","+opts+",", ",omitempty,")})
+		best, n := -1, 0
+		minDepth := cands[g[0]].depth
+		for _, j := range g {
+			minDepth = min(minDepth, cands[j].depth)
+		}
+		for _, j := range g {
+			if cands[j].depth == minDepth {
+				best, n = j, n+1
+			}
+		}
+		if n > 1 {
+			best, n = -1, 0
+			for _, j := range g {
+				if cands[j].depth == minDepth && cands[j].tagged {
+					best, n = j, n+1
+				}
+			}
+		}
+		if n == 1 {
+			out = append(out, cands[best].f)
+		}
 	}
 	return out
 }
 
+// valuePath is the path to a value being assigned, linked to its parent so
+// that stepping down costs O(1); its text is built only for an error
+// (#441). A nil *valuePath is the root.
+type valuePath struct {
+	parent *valuePath
+	key    string
+	idx    int // array index, or -1 for a dictionary key
+}
+
+func (p *valuePath) child(k string) *valuePath { return &valuePath{parent: p, key: k, idx: -1} }
+func (p *valuePath) index(i int) *valuePath    { return &valuePath{parent: p, idx: i} }
+
+// String returns the path as "/key[0]/key".
+func (p *valuePath) String() string {
+	var parts []string
+	for q := p; q != nil; q = q.parent {
+		if q.idx >= 0 {
+			parts = append(parts, "["+strconv.Itoa(q.idx)+"]")
+		} else {
+			parts = append(parts, "/"+q.key)
+		}
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "")
+}
+
 // assign stores the generic value val in rv.
-func assign(rv reflect.Value, val any, path string) error {
+func assign(rv reflect.Value, val any, path *valuePath) error {
 	if rv.CanAddr() {
 		if u, ok := rv.Addr().Interface().(Unmarshaler); ok {
 			return u.UnmarshalPlist(val)
 		}
 	}
 	bad := func() error {
-		return fmt.Errorf("plist: cannot store %T in %s (at %q)", val, rv.Type(), path)
+		return fmt.Errorf("plist: cannot store %T in %s (at %q)", val, rv.Type(), path.String())
 	}
 	switch rv.Kind() {
 	case reflect.Interface:
@@ -386,11 +466,22 @@ func assign(rv reflect.Value, val any, path string) error {
 		}
 		rv.SetUint(n)
 	case reflect.Float32, reflect.Float64:
+		// A value the float type cannot hold is an error, as for the
+		// integer types, not a silent +Inf or rounding (#447): a finite
+		// real must not round to infinity, and an integer must be exact.
+		f32 := rv.Kind() == reflect.Float32
 		switch x := val.(type) {
 		case float64:
+			if f32 && !math.IsInf(x, 0) && math.IsInf(float64(float32(x)), 0) {
+				return bad()
+			}
 			rv.SetFloat(x)
 		case int64:
-			rv.SetFloat(float64(x))
+			f := float64(x)
+			if f == math.Exp2(63) || int64(f) != x || f32 && float64(float32(f)) != f {
+				return bad()
+			}
+			rv.SetFloat(f)
 		default:
 			return bad()
 		}
@@ -409,7 +500,7 @@ func assign(rv reflect.Value, val any, path string) error {
 		}
 		s := reflect.MakeSlice(rv.Type(), len(arr), len(arr))
 		for i, e := range arr {
-			if err := assign(s.Index(i), e, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			if err := assign(s.Index(i), e, path.index(i)); err != nil {
 				return err
 			}
 		}
@@ -424,7 +515,7 @@ func assign(rv reflect.Value, val any, path string) error {
 		}
 		for k, e := range d {
 			ev := reflect.New(rv.Type().Elem()).Elem()
-			if err := assign(ev, e, path+"/"+k); err != nil {
+			if err := assign(ev, e, path.child(k)); err != nil {
 				return err
 			}
 			rv.SetMapIndex(reflect.ValueOf(k).Convert(rv.Type().Key()), ev)
@@ -447,7 +538,7 @@ func assign(rv reflect.Value, val any, path string) error {
 			if !ok {
 				continue
 			}
-			if err := assign(rv.FieldByIndex(f.index), e, path+"/"+f.name); err != nil {
+			if err := assign(rv.FieldByIndex(f.index), e, path.child(f.name)); err != nil {
 				return err
 			}
 		}

@@ -1,3 +1,11 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// Derived from Hunspell 1.7 (MPL 1.1/GPL 2/LGPL 2.1), used under MPL-2.0.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 package spell
 
 import "strings"
@@ -160,6 +168,10 @@ type ctx struct {
 	localLimit int
 	localStop  bool
 	stack      []string // words being checked (BREAK recursion)
+	// Work left for phonetic codes (PHONE) in this Suggest; set from
+	// phoneBudget at first use.
+	phoneInit bool
+	phoneWork int
 }
 
 func (c *ctx) spend(n int) bool {

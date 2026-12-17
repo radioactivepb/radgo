@@ -1292,11 +1292,15 @@ func (s *scanner) scanPlainScalar() {
 		if !(isBlank(s.ch()) || isBreak(s.ch())) {
 			break
 		}
+		tabChecked := false // the tab lookahead was done for this line
 		for isBlank(s.ch()) || isBreak(s.ch()) {
 			if isBlank(s.ch()) {
-				if leadingBlanks && s.mark.Column < indent && s.ch() == '\t' {
+				if leadingBlanks && s.mark.Column < indent && s.ch() == '\t' && !tabChecked {
 					// A tab in indentation: allowed only if the line has
-					// no further content.
+					// no further content. The lookahead covers every
+					// blank up to the content, so one per line is enough;
+					// one per tab made a line of tabs quadratic (#426).
+					tabChecked = true
 					i := 0
 					for isBlank(s.at(i)) {
 						i++
@@ -1317,6 +1321,7 @@ func (s *scanner) scanPlainScalar() {
 				} else {
 					trailingBreaks.WriteString(s.readBreak())
 				}
+				tabChecked = false
 			}
 		}
 		if s.mark.Column < indent {

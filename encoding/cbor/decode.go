@@ -258,6 +258,15 @@ func (d *decodeState) itemEnd() int {
 	return end
 }
 
+// skipMismatch moves past the item at d.off and returns the type error
+// for it. Every UnmarshalTypeError must leave d.off at the end of its
+// item: the container decoders remember the error and carry on with the
+// next key or element (#418).
+func (d *decodeState) skipMismatch(cborType, goType string) error {
+	d.off = d.itemEnd()
+	return &UnmarshalTypeError{CBORType: cborType, GoType: goType}
+}
+
 func typeName(major byte) string {
 	return [...]string{"unsigned integer", "negative integer", "byte string", "text string", "array", "map", "tag", "simple value"}[major]
 }
@@ -309,10 +318,13 @@ func (d *decodeState) value(v reflect.Value) error {
 			}
 			return nil
 		}
-		if !v.IsNil() && v.Elem().Kind() == reflect.Pointer {
+		// Decode through a non-nil pointer the interface holds; a typed
+		// nil cannot be allocated in place, since the pointer held in an
+		// interface is not settable (#445).
+		if !v.IsNil() && v.Elem().Kind() == reflect.Pointer && !v.Elem().IsNil() {
 			return d.value(v.Elem())
 		}
-		return &UnmarshalTypeError{CBORType: typeName(b >> 5), GoType: v.Type().String()}
+		return d.skipMismatch(typeName(b>>5), v.Type().String())
 	}
 
 	switch v.Type() {
@@ -330,7 +342,7 @@ func (d *decodeState) value(v reflect.Value) error {
 	case rawTagType:
 		major, _, arg, next, _ := head(d.data, d.off)
 		if major != majorTag {
-			return &UnmarshalTypeError{CBORType: typeName(major), GoType: "cbor.RawTag"}
+			return d.skipMismatch(typeName(major), "cbor.RawTag")
 		}
 		d.off = next
 		end := d.itemEnd()
@@ -360,14 +372,14 @@ func (d *decodeState) value(v reflect.Value) error {
 	case simpleType:
 		major, ai, arg, next, _ := head(d.data, d.off)
 		if major != majorSimple || ai > 24 {
-			return &UnmarshalTypeError{CBORType: typeName(major), GoType: "cbor.Simple"}
+			return d.skipMismatch(typeName(major), "cbor.Simple")
 		}
 		d.off = next
 		v.SetUint(arg)
 		return nil
 	case undefinedType:
 		if b != 0xf7 {
-			return &UnmarshalTypeError{CBORType: typeName(b >> 5), GoType: "cbor.Undefined"}
+			return d.skipMismatch(typeName(b>>5), "cbor.Undefined")
 		}
 		d.off++
 		return nil
@@ -383,8 +395,7 @@ func (d *decodeState) value(v reflect.Value) error {
 		return d.value(v)
 	}
 	mismatch := func() error {
-		d.off = d.itemEnd()
-		return &UnmarshalTypeError{CBORType: typeName(major), GoType: v.Type().String()}
+		return d.skipMismatch(typeName(major), v.Type().String())
 	}
 	switch v.Kind() {
 	case reflect.Bool:
@@ -718,7 +729,10 @@ func (d *decodeState) structMap(v reflect.Value, si *structInfo) error {
 		}
 		seen[idx] = true
 		f := &si.fields[idx]
-		fv, _ := fieldByIndex(v, f.index, true)
+		fv, ok := fieldByIndex(v, f.index, true)
+		if !ok {
+			return embeddedNilError(v, f.index)
+		}
 		if err := d.value(fv); err != nil {
 			var ute *UnmarshalTypeError
 			if errors.As(err, &ute) {
@@ -736,13 +750,32 @@ func (d *decodeState) structMap(v reflect.Value, si *structInfo) error {
 	return firstErr
 }
 
+// embeddedNilError reports the nil embedded pointer to an unexported
+// struct type that blocks the way to the field at index in v, as
+// encoding/json does.
+func embeddedNilError(v reflect.Value, index []int) error {
+	for i, x := range index {
+		if i > 0 && v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				break
+			}
+			v = v.Elem()
+		}
+		v = v.Field(x)
+	}
+	return fmt.Errorf("cbor: cannot set embedded pointer to unexported struct: %v", v.Type().Elem())
+}
+
 func (d *decodeState) structArray(v reflect.Value, si *structInfo) error {
 	n := d.count()
 	i := 0
 	var firstErr error
 	for d.more(&n) {
 		if i < len(si.fields) {
-			fv, _ := fieldByIndex(v, si.fields[i].index, true)
+			fv, ok := fieldByIndex(v, si.fields[i].index, true)
+			if !ok {
+				return embeddedNilError(v, si.fields[i].index)
+			}
 			if err := d.value(fv); err != nil {
 				if _, ok := err.(*UnmarshalTypeError); !ok {
 					return err
@@ -763,7 +796,7 @@ func (d *decodeState) decodeTime(v reflect.Value) error {
 	major, _, arg, next, _ := head(d.data, d.off)
 	if major == majorTag {
 		if arg != 0 && arg != 1 {
-			return &UnmarshalTypeError{CBORType: fmt.Sprintf("tag %d", arg), GoType: "time.Time"}
+			return d.skipMismatch(fmt.Sprintf("tag %d", arg), "time.Time")
 		}
 		d.off = next
 	}
@@ -1034,17 +1067,20 @@ func (dec *Decoder) next() ([]byte, error) {
 }
 
 // hashKey turns a decoded key into a value usable as a Go map key: byte
-// strings become ByteString, bignums their decimal string inside a Tag,
-// and arrays or maps are refused.
+// strings become ByteString, bignums a Tag 2 or 3 holding their bignum
+// content as a ByteString, and arrays or maps are refused. The content is
+// the magnitude n (tag 2) or -1-n (tag 3) without leading zero bytes, so
+// equal integers make equal keys; it is not decimal text, whose cost grows
+// faster than the bignum's length (#444).
 func hashKey(k any) (any, bool) {
 	switch v := k.(type) {
 	case []byte:
 		return ByteString(v), true
 	case *big.Int:
 		if v.Sign() < 0 {
-			return Tag{Number: 3, Content: v.String()}, true
+			return Tag{Number: 3, Content: ByteString(new(big.Int).Not(v).Bytes())}, true
 		}
-		return Tag{Number: 2, Content: v.String()}, true
+		return Tag{Number: 2, Content: ByteString(v.Bytes())}, true
 	case Tag:
 		c, ok := hashKey(v.Content)
 		return Tag{Number: v.Number, Content: c}, ok

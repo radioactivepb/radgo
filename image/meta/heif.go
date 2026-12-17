@@ -104,42 +104,67 @@ func readHEIF(file []byte) (*Metadata, error) {
 	}
 	idat := find(mb, "idat")
 	locs := parseIloc(find(mb, "iloc"))
-	itemData := func(id uint32) []byte {
+	// itemSpans checks an item's extents and returns them as slices of
+	// the file or idat, without copying, so that an item rejected on
+	// its first bytes costs nothing more (#391).
+	itemSpans := func(id uint32) (spans [][]byte, total int) {
 		l, ok := locs[id]
 		if !ok {
-			return nil
+			return nil, 0
 		}
 		src := file
 		if l.method == 1 {
 			src = idat
 		} else if l.method != 0 {
-			return nil
+			return nil, 0
 		}
-		var out []byte
 		for _, e := range l.extents {
 			o, n := l.base+e[0], e[1]
 			if n == 0 && len(l.extents) == 1 {
 				n = uint64(len(src)) - min(o, uint64(len(src)))
 			}
-			if o > uint64(len(src)) || n > uint64(len(src))-o || len(out)+int(n) > 1<<26 {
-				return nil
+			if o > uint64(len(src)) || n > uint64(len(src))-o || total+int(n) > 1<<26 {
+				return nil, 0
 			}
-			out = append(out, src[o:o+n]...)
+			spans = append(spans, src[o:o+n])
+			total += int(n)
+		}
+		return spans, total
+	}
+	// itemData copies bytes [from, to) of an item's spans.
+	itemData := func(spans [][]byte, from, to int) []byte {
+		want := max(to-from, 0)
+		out := make([]byte, 0, want)
+		for _, sp := range spans {
+			if len(out) == want {
+				break
+			}
+			if from >= len(sp) {
+				from -= len(sp)
+				continue
+			}
+			sp = sp[from:]
+			from = 0
+			out = append(out, sp[:min(len(sp), want-len(out))]...)
 		}
 		return out
 	}
 	for id, it := range items {
 		switch {
 		case it.typ == "Exif" && m.EXIF == nil:
-			d := itemData(id)
-			if len(d) >= 4 {
-				off := uint64(binary.BigEndian.Uint32(d))
-				if 4+off <= uint64(len(d)) {
-					m.EXIF = bytes.TrimPrefix(d[4+off:], []byte(sigExif))
+			spans, total := itemSpans(id)
+			if total >= 4 {
+				var hdr [4]byte
+				copy(hdr[:], itemData(spans, 0, 4))
+				off := uint64(binary.BigEndian.Uint32(hdr[:]))
+				if 4+off <= uint64(total) {
+					m.EXIF = bytes.TrimPrefix(itemData(spans, 4+int(off), total), []byte(sigExif))
 				}
 			}
 		case it.typ == "mime" && (it.mime == "application/rdf+xml" || it.mime == "application/xmp+xml") && m.XMP == nil:
-			m.XMP = itemData(id)
+			if spans, total := itemSpans(id); total > 0 {
+				m.XMP = itemData(spans, 0, total)
+			}
 		}
 	}
 	if iprp := find(mb, "iprp"); iprp != nil {

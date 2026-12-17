@@ -1,3 +1,11 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// Derived from Hunspell 1.7 (MPL 1.1/GPL 2/LGPL 2.1), used under MPL-2.0.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 package spell
 
 import (
@@ -327,12 +335,20 @@ func (d *Dictionary) ngsuggest(c *ctx, wlst *[]string, w string, captype int) {
 	}
 	ph := d.phone
 	var wtarget []rune
+	phScore := false // score entries by their phonetic code
 	if ph != nil {
 		cand := word
 		if !nonbmp {
 			cand = d.cs.allCap(word)
 		}
-		wtarget = chars(phonet(cand, ph))
+		// The phonetic work of the whole Suggest is bounded (#425):
+		// once it is used up, the rest is scored by n-grams only.
+		if !c.phoneInit {
+			c.phoneInit, c.phoneWork = true, phoneBudget
+		}
+		t, ok := phonet(cand, ph, &c.phoneWork)
+		phScore = ok
+		wtarget = chars(t)
 	}
 
 	var roots [maxRoots]*entry
@@ -385,9 +401,12 @@ func (d *Dictionary) ngsuggest(c *ctx, wlst *[]string, w string, captype int) {
 			}
 		}
 		scphon := -20000
-		if ph != nil && sc > 2 && absInt(n-e.clen) <= 3 {
-			f := phonet(d.cs.allCap(e.word), ph)
-			scphon = 2 * ngram(3, wtarget, chars(f), ngLongerWore)
+		if phScore && sc > 2 && absInt(n-e.clen) <= 3 {
+			if f, ok := phonet(d.cs.allCap(e.word), ph, &c.phoneWork); ok {
+				scphon = 2 * ngram(3, wtarget, chars(f), ngLongerWore)
+			} else {
+				phScore = false
+			}
 		}
 		if sc > scores[lp] {
 			scores[lp] = sc

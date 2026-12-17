@@ -352,21 +352,15 @@ func (it *item) skipped() bool {
 	return it.size == 0 || it.unsupportedEssential || (it.typ != "av01" && it.typ != "grid") || it.hasRef("thmb")
 }
 
-func (it *item) isDimgInput(id uint32) (int, bool) {
-	for i, d := range it.dimg {
-		if d == id {
-			return i, true
-		}
-	}
-	return 0, false
-}
-
 type meta struct {
 	primary uint32
 	items   []*item
 	byID    map[uint32]*item
 	props   []*property
 	idat    []byte
+	// joined counts the bytes itemData has copied to join items of more
+	// than one extent; it may not pass the file's size (#412).
+	joined uint64
 }
 
 // maxItems bounds the number of items a file may declare.
@@ -748,6 +742,10 @@ func (m *meta) parseIref(b []byte) error {
 			it.hasDimgFrom = true
 		}
 		n := int(r.u16())
+		var seen map[uint32]struct{} // this box's dimg targets (#411)
+		if bx.typ == "dimg" {
+			seen = make(map[uint32]struct{}, min(n, 1024))
+		}
 		for j := 0; j < n; j++ {
 			to := id()
 			if r.bad {
@@ -763,9 +761,10 @@ func (m *meta) parseIref(b []byte) error {
 				if _, err := m.item(to); err != nil {
 					return err
 				}
-				if _, dup := it.isDimgInput(to); dup {
+				if _, dup := seen[to]; dup {
 					return errGrid
 				}
+				seen[to] = struct{}{}
 				it.dimg = append(it.dimg, to)
 			}
 		}

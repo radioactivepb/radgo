@@ -78,7 +78,7 @@ func TestConcatenated(t *testing.T) {
 
 func TestRoundTrip(t *testing.T) {
 	data := append(rawFor("small-"), rawFor("exe-")...)
-	for _, o := range []WriterOptions{
+	for i, o := range []WriterOptions{
 		{},
 		{Level: 1, Check: CheckCRC32},
 		{Check: CheckSHA256, BlockSize: 10000},
@@ -86,29 +86,38 @@ func TestRoundTrip(t *testing.T) {
 		{Delta: 2, BCJ: bcj.ARM64, Level: 3},
 		{BCJ: bcj.RISCV, Level: 1},
 	} {
-		enc, err := Encode(data, &o)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := Decode(enc)
-		if err != nil || !bytes.Equal(got, data) {
-			t.Fatalf("%+v: %v", o, err)
-		}
-		if _, err := exec.LookPath("xz"); err == nil {
-			cmd := exec.Command("xz", "-d", "-c")
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			enc, err := Encode(data, &o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Decode(enc)
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatalf("%+v: %v", o, err)
+			}
+			if findXZ() == "" {
+				return
+			}
+			// The filters came in xz 5.4 (ARM64) and 5.6 (RISC-V).
+			major, minor := 0, 0
+			switch o.BCJ {
+			case bcj.ARM64:
+				major, minor = 5, 4
+			case bcj.RISCV:
+				major, minor = 5, 6
+			}
+			cmd := exec.Command(needXZ(t, major, minor), "-d", "-c")
 			cmd.Stdin = bytes.NewReader(enc)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()
-			if err != nil && o.BCJ == bcj.RISCV && bytes.Contains(stderr.Bytes(), []byte("nsupported")) {
-				// xz before 5.6 has no RISC-V filter.
-				t.Logf("%+v: skipped, the installed xz does not know the filter: %s", o, bytes.TrimSpace(stderr.Bytes()))
-				continue
+			if err != nil && xzTooOld(stderr.Bytes()) {
+				t.Skipf("%+v: the installed xz does not know the filter: %s", o, bytes.TrimSpace(stderr.Bytes()))
 			}
 			if err != nil || !bytes.Equal(out, data) {
 				t.Fatalf("%+v: xz -d: %v %s", o, err, stderr.Bytes())
 			}
-		}
+		})
 	}
 }
 

@@ -50,7 +50,7 @@ func TestVectors(t *testing.T) {
 }
 
 // Copied from golang.org/x/crypto/argon2 v0.62.0 argon2_test.go (BSD-3-Clause,
-// NOTICE section 8). Its note: generated with the CLI of
+// NOTICE section 13). Its note: generated with the CLI of
 // https://github.com/P-H-C/phc-winner-argon2/blob/master/argon2-specs.pdf
 var testVectors = []struct {
 	mode         int

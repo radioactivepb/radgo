@@ -3,8 +3,11 @@ package pdf
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
+	"math"
+	"math/bits"
 
 	"git.radon.win/radon/radlib-go/v2/image/jpegmeta"
 )
@@ -93,10 +96,28 @@ func (w *Writer) newImage(width, height int) *Image {
 	return m
 }
 
+// maxImageSamples is the most samples (pixels times components) Image
+// takes: what one slice can hold, with room for the row filter bytes, and
+// never more than 64 GiB.
+const maxImageSamples = min(math.MaxInt/2, 1<<36)
+
+// imageSizeOK reports whether width*height*ncomp, all positive, is at
+// most maxImageSamples, without overflowing.
+func imageSizeOK(width, height, ncomp int) bool {
+	hi, px := bits.Mul64(uint64(width), uint64(height))
+	if hi != 0 {
+		return false
+	}
+	hi, n := bits.Mul64(px, uint64(ncomp))
+	return hi == 0 && n <= maxImageSamples
+}
+
 // Image stores an image's pixels, compressed losslessly with Flate.
 // Grayscale images stay grayscale; everything else is stored as 8-bit
 // RGB, with a soft mask when any pixel is not opaque. For photos, JPEG
-// is usually far smaller.
+// is usually far smaller. The pixels are held in memory as 8-bit samples
+// before they are written; an image of more samples than a slice can
+// hold (2^30 on 32-bit platforms, 2^36 elsewhere) is an error.
 func (w *Writer) Image(img image.Image) (*Image, error) {
 	if w.closed {
 		return nil, ErrClosed
@@ -114,6 +135,12 @@ func (w *Writer) Image(img image.Image) (*Image, error) {
 	ncomp := 3
 	if gray {
 		ncomp = 1
+	}
+	// width*height*ncomp in int wrapped for a large image (27000 x 27000
+	// RGB on 32-bit platforms, image.Uniform's bounds anywhere), and make
+	// panicked (#435).
+	if !imageSizeOK(width, height, ncomp) {
+		return nil, fmt.Errorf("pdf: image too large (%d x %d)", width, height)
 	}
 	pix := make([]byte, 0, width*height*ncomp)
 	var alpha []byte

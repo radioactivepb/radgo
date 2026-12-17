@@ -38,6 +38,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"sort"
@@ -101,7 +102,10 @@ func Marshal(v any, f Format) ([]byte, error) {
 }
 
 // Unmarshal decodes a property list in either format into v, which must
-// be a non-nil pointer, and reports the format it found.
+// be a non-nil pointer, and reports the format it found. A number that
+// does not fit the Go type is an error: an integer out of range, a real
+// that would round to infinity in a float32, or an integer a float type
+// cannot hold exactly.
 func Unmarshal(data []byte, v any) (Format, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
@@ -414,11 +418,22 @@ func assign(rv reflect.Value, val any, path *valuePath) error {
 		}
 		rv.SetUint(n)
 	case reflect.Float32, reflect.Float64:
+		// A value the float type cannot hold is an error, as for the
+		// integer types, not a silent +Inf or rounding (#447): a finite
+		// real must not round to infinity, and an integer must be exact.
+		f32 := rv.Kind() == reflect.Float32
 		switch x := val.(type) {
 		case float64:
+			if f32 && !math.IsInf(x, 0) && math.IsInf(float64(float32(x)), 0) {
+				return bad()
+			}
 			rv.SetFloat(x)
 		case int64:
-			rv.SetFloat(float64(x))
+			f := float64(x)
+			if f == math.Exp2(63) || int64(f) != x || f32 && float64(float32(f)) != f {
+				return bad()
+			}
+			rv.SetFloat(f)
 		default:
 			return bad()
 		}

@@ -375,7 +375,11 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 		e.WriteString(tm.Format(time.RFC3339Nano))
 		return nil
 	case localTypes[t]:
-		e.WriteString(rv.Interface().(fmt.Stringer).String())
+		b, err := localText(rv.Interface().(fmt.Stringer))
+		if err != nil {
+			return &EncodeError{Key: join(path), Msg: err.Error()}
+		}
+		e.Write(b)
 		return nil
 	case t.Implements(textMarType) || reflect.PointerTo(t).Implements(textMarType):
 		var m encoding.TextMarshaler

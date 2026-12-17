@@ -4,9 +4,22 @@ package sfnt
 // feature, in lookup order.
 type gposKern struct {
 	ok      bool
-	lookups [][]data // subtables (format 1 or 2 PairPos) per lookup
+	lookups []kernLookup
 }
 
+// kernLookup is a distinct PairPos lookup: its distinct subtables (format
+// 1 or 2 PairPos), in order, and how many lookup list entries name it.
+type kernLookup struct {
+	subs  []data
+	count int
+}
+
+// parseGPOSKern reads the 'kern' lookups of a GPOS table. Lookup,
+// subtable and pair set offsets may all name the same bytes, so each
+// distinct lookup is read, and each distinct subtable checked, once
+// (#381): an aliased lookup adds to the count of the first, and a
+// subtable repeated within a lookup can never apply after its first
+// occurrence did not. The work is linear in the table.
 func parseGPOSKern(g data) *gposKern {
 	k := &gposKern{}
 	if g.u16(0) != 1 {
@@ -29,6 +42,9 @@ func parseGPOSKern(g data) *gposKern {
 			want[int(feat.u16(4+2*j))] = true
 		}
 	}
+	// Tables are suffixes of g, so a length names a position.
+	lookupAt := map[int]int{} // lookup position -> index in k.lookups, or -1
+	checked := map[int]bool{} // subtable positions that passed pairPosValid
 	nLookups := int(lookupList.u16(0))
 	for li := 0; li < nLookups; li++ {
 		if !want[li] {
@@ -38,8 +54,17 @@ func parseGPOSKern(g data) *gposKern {
 		if !ok {
 			return &gposKern{}
 		}
+		if lk != nil {
+			if i, ok := lookupAt[len(lk)]; ok {
+				if i >= 0 {
+					k.lookups[i].count++
+				}
+				continue
+			}
+		}
 		typ := lk.u16(0)
 		var subs []data
+		inLookup := map[int]bool{}
 		for si, n := 0, int(lk.u16(4)); si < n; si++ {
 			st, ok := offset16(lk, 6+2*si)
 			if !ok {
@@ -57,18 +82,28 @@ func parseGPOSKern(g data) *gposKern {
 				}
 				st = st[o:]
 			}
-			if t != 2 || st == nil {
+			if t != 2 || st == nil || inLookup[len(st)] {
 				continue
 			}
-			if !pairPosValid(st) {
-				// HarfBuzz drops the whole GPOS table when any part
-				// fails its sanitizer, and then kerns from 'kern'.
-				return &gposKern{}
+			inLookup[len(st)] = true
+			if !checked[len(st)] {
+				if !pairPosValid(st) {
+					// HarfBuzz drops the whole GPOS table when any
+					// part fails its sanitizer, and then kerns from
+					// 'kern'.
+					return &gposKern{}
+				}
+				checked[len(st)] = true
 			}
 			subs = append(subs, st)
 		}
+		idx := -1
 		if len(subs) > 0 {
-			k.lookups = append(k.lookups, subs)
+			idx = len(k.lookups)
+			k.lookups = append(k.lookups, kernLookup{subs: subs, count: 1})
+		}
+		if lk != nil {
+			lookupAt[len(lk)] = idx
 		}
 	}
 	k.ok = len(k.lookups) > 0
@@ -77,10 +112,10 @@ func parseGPOSKern(g data) *gposKern {
 
 func (k *gposKern) kern(a, b GlyphID) int {
 	total := 0
-	for _, subs := range k.lookups {
-		for _, st := range subs {
+	for _, lk := range k.lookups {
+		for _, st := range lk.subs {
 			if v, ok := pairPos(st, a, b); ok {
-				total += v
+				total += v * lk.count
 				break
 			}
 		}

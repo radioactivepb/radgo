@@ -106,7 +106,7 @@ func (m *Metadata) Summary() Summary {
 	}
 	s.Creators = firstList(x.Strings(xmp.NsDC, "creator"), i.Texts(iptc.Byline), artists)
 	s.Copyright = first(x.Text(xmp.NsDC, "rights"), i.Text(iptc.CopyrightNotice), estr(exif.IFD0, tagCopyright))
-	if r, err := strconv.ParseFloat(x.Text(xmp.NsXMP, "Rating"), 64); err == nil {
+	if r, err := strconv.ParseFloat(x.Text(xmp.NsXMP, "Rating"), 64); err == nil && !math.IsNaN(r) {
 		s.Rating = clampRating(r)
 	} else if t := e.Find(exif.IFD0, tagRating); t != nil && len(t.Ints) > 0 {
 		s.Rating = clampRating(float64(t.Ints[0]))
@@ -209,8 +209,12 @@ func parseRational(s string) (float64, bool) {
 	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
+// clampRating maps r to -1..5; NaN is no rating (#398: converting it to
+// int is implementation-defined).
 func clampRating(r float64) int {
 	switch {
+	case math.IsNaN(r):
+		return 0
 	case r < 0:
 		return -1
 	case r > 5:

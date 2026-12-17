@@ -543,11 +543,14 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 	total := pt.Transform.Then(cv.Transform())
 	sx := math.Hypot(total.A, total.B)
 	sy := math.Hypot(total.C, total.D)
-	tw := int(math.Ceil(pt.Rect.W * sx))
-	th := int(math.Ceil(pt.Rect.H * sy))
-	if tw <= 0 || th <= 0 || tw*th > 1<<26 {
+	// Judge the size in float64 before converting: an int product of
+	// huge sides wraps (#380), and so does converting a huge float.
+	fw := math.Ceil(pt.Rect.W * sx)
+	fh := math.Ceil(pt.Rect.H * sy)
+	if !(fw > 0 && fh > 0 && fw*fh <= 1<<26) {
 		return nil, gfx.Affine{}, false
 	}
+	tw, th := int(fw), int(fh)
 	key := effectKey{pt, total, tw, th}
 	if e, ok := r.tiles[key]; ok {
 		return e.s, e.tm, e.s != nil

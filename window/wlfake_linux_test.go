@@ -30,8 +30,8 @@ type wlFake struct {
 	ifaces  map[uint32]string // object id -> interface
 	reqs    []wlReq
 	outputs []wlFakeOutput
-	icons   bool // offer xdg_toplevel_icon_manager_v1
-	xdgOut  bool // offer zxdg_output_manager_v1
+	icons   bool            // offer xdg_toplevel_icon_manager_v1
+	xdgOut  bool            // offer zxdg_output_manager_v1
 	conf    map[uint32]bool // surfaces configured
 	top     uint32          // the latest xdg_toplevel and its xdg_surface
 	xsurf   uint32

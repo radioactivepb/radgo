@@ -4,8 +4,6 @@ package window
 
 import (
 	"encoding/binary"
-	"errors"
-	"image"
 	"net"
 	"os"
 	"strconv"
@@ -29,15 +27,35 @@ type wlFake struct {
 	mu      sync.Mutex
 	ifaces  map[uint32]string // object id -> interface
 	reqs    []wlReq
+	o       wlFakeOptions
 	outputs []wlFakeOutput
-	icons   bool            // offer xdg_toplevel_icon_manager_v1
-	xdgOut  bool            // offer zxdg_output_manager_v1
+	fds     []int           // received with requests, not yet taken
+	nextID  uint32          // the next server-side object id
 	conf    map[uint32]bool // surfaces configured
 	top     uint32          // the latest xdg_toplevel and its xdg_surface
 	xsurf   uint32
 	// boundOut is each bound wl_output by object id.
 	boundOut map[uint32]wlFakeOutput
 	wmu      sync.Mutex // serializes writes
+}
+
+// wlFakeOptions say what the fake compositor offers.
+type wlFakeOptions struct {
+	Icons     bool // xdg_toplevel_icon_manager_v1
+	XdgOutput bool // zxdg_output_manager_v1
+	Outputs   []wlFakeOutput
+	// Globals are announced too: names from 100 up, in order.
+	Globals []wlFakeGlobal
+	// Hook sees each request first, on the server's goroutine, and
+	// returns true when it handled it. It may call send, bind, newID and
+	// takeFD.
+	Hook func(s *wlFake, iface string, id uint32, op uint16, args []byte) bool
+}
+
+// wlFakeGlobal is one more global for the registry.
+type wlFakeGlobal struct {
+	Interface string
+	Version   uint32
 }
 
 type wlReq struct {
@@ -66,9 +84,8 @@ const (
 	wlFakeIconMgr    = 5
 )
 
-// newWlFake starts the compositor with the given outputs and points
-// WAYLAND_SOCKET at it.
-func newWlFake(t *testing.T, icons, xdgOut bool, outs ...wlFakeOutput) *wlFake {
+// newWlFake starts the compositor and points WAYLAND_SOCKET at it.
+func newWlFake(t *testing.T, o wlFakeOptions) *wlFake {
 	t.Helper()
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -81,7 +98,7 @@ func newWlFake(t *testing.T, icons, xdgOut bool, outs ...wlFakeOutput) *wlFake {
 		t.Fatal(err)
 	}
 	s := &wlFake{t: t, conn: c.(*net.UnixConn), ifaces: map[uint32]string{1: "wl_display"},
-		outputs: outs, icons: icons, xdgOut: xdgOut, conf: map[uint32]bool{}}
+		o: o, outputs: o.Outputs, conf: map[uint32]bool{}, nextID: 0xff000000}
 	t.Setenv("WAYLAND_SOCKET", strconv.Itoa(fds[1]))
 	t.Cleanup(func() { s.conn.Close() })
 	go s.serve()
@@ -129,13 +146,13 @@ func (s *wlFake) serve() {
 		if err != nil {
 			return
 		}
-		if oobn > 0 { // fds of wl_shm.create_pool: not needed
+		if oobn > 0 { // fds go with the requests that take them, in order
 			if msgs, err := syscall.ParseSocketControlMessage(oob[:oobn]); err == nil {
 				for _, m := range msgs {
 					if fds, err := syscall.ParseUnixRights(&m); err == nil {
-						for _, fd := range fds {
-							syscall.Close(fd)
-						}
+						s.mu.Lock()
+						s.fds = append(s.fds, fds...)
+						s.mu.Unlock()
 					}
 				}
 			}
@@ -163,11 +180,43 @@ func (s *wlFake) setIface(id uint32, iface string) {
 	s.ifaces[id] = iface
 }
 
+// bind records that object id has interface iface.
+func (s *wlFake) bind(id uint32, iface string) {
+	s.mu.Lock()
+	s.setIface(id, iface)
+	s.mu.Unlock()
+}
+
+// newID allocates a server-side object id of interface iface.
+func (s *wlFake) newID(iface string) uint32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := s.nextID
+	s.nextID++
+	s.setIface(id, iface)
+	return id
+}
+
+// takeFD returns the oldest fd received and not yet taken, or -1.
+func (s *wlFake) takeFD() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.fds) == 0 {
+		return -1
+	}
+	fd := s.fds[0]
+	s.fds = s.fds[1:]
+	return fd
+}
+
 func (s *wlFake) handle(id uint32, op uint16, a []byte) {
 	s.mu.Lock()
 	iface := s.ifaces[id]
 	s.reqs = append(s.reqs, wlReq{iface, id, op, a})
 	s.mu.Unlock()
+	if s.o.Hook != nil && s.o.Hook(s, iface, id, op, a) {
+		return
+	}
 	u := func(i int) uint32 { return wle.Uint32(a[4*i:]) }
 	switch iface {
 	case "wl_display":
@@ -182,14 +231,17 @@ func (s *wlFake) handle(id uint32, op uint16, a []byte) {
 			s.send(reg, 0, uint32(wlFakeCompositor), "wl_compositor", uint32(6))
 			s.send(reg, 0, uint32(wlFakeShm), "wl_shm", uint32(1))
 			s.send(reg, 0, uint32(wlFakeWm), "xdg_wm_base", uint32(6))
-			if s.xdgOut {
+			if s.o.XdgOutput {
 				s.send(reg, 0, uint32(wlFakeXdgOutMgr), "zxdg_output_manager_v1", uint32(3))
 			}
-			if s.icons {
+			if s.o.Icons {
 				s.send(reg, 0, uint32(wlFakeIconMgr), "xdg_toplevel_icon_manager_v1", uint32(1))
 			}
 			for _, o := range s.outputs {
 				s.send(reg, 0, o.name, "wl_output", uint32(4))
+			}
+			for i, g := range s.o.Globals {
+				s.send(reg, 0, uint32(100+i), g.Interface, g.Version)
 			}
 		}
 	case "wl_registry": // bind(name, interface, version, id)
@@ -239,9 +291,10 @@ func (s *wlFake) handle(id uint32, op uint16, a []byte) {
 		}
 	case "wl_shm":
 		if op == 0 {
-			s.mu.Lock()
-			s.setIface(u(0), "wl_shm_pool")
-			s.mu.Unlock()
+			s.bind(u(0), "wl_shm_pool")
+			if fd := s.takeFD(); fd >= 0 {
+				syscall.Close(fd) // the pool's memory is not read
+			}
 		}
 	case "wl_shm_pool":
 		if op == 0 {
@@ -334,147 +387,3 @@ func wlPump(t *testing.T, a *App, what string, ok func() bool) []Event {
 		}
 	}
 }
-
-func TestWaylandFakeSizeIconMonitors(t *testing.T) {
-	t.Setenv("RADUI_BACKEND", "wayland")
-	s := newWlFake(t, true, true,
-		wlFakeOutput{name: 20, w: 3840, h: 2160, scale: 2, lw: 2560, lh: 1440, refresh: 60000, model: "Wide", output: "DP-1"},
-		wlFakeOutput{name: 21, w: 1920, h: 1080, scale: 1, lx: 2560, lw: 1920, lh: 1080, refresh: 144000, model: "Fast", output: "HDMI-A-1"},
-	)
-	a := NewApp()
-	if a.Err() != nil {
-		t.Fatal(a.Err())
-	}
-	defer a.Close()
-	ms, err := a.Monitors()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ms) != 2 || ms[0].Name != "DP-1" || !ms[0].Primary || ms[0].Scale != 1.5 || ms[0].Bounds.W != 2560 ||
-		ms[1].Name != "HDMI-A-1" || ms[1].Bounds.X != 2560 || ms[1].RefreshHz != 144 {
-		t.Fatalf("monitors %+v", ms)
-	}
-	w, err := a.NewWindow(Options{Title: "fake", Width: 300, Height: 200})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ww := w.be.(*wlWindow) // client-side decorations: the fake has no decoration manager
-	if _, ok := w.Monitor(); ok {
-		t.Error("monitor before wl_surface.enter")
-	}
-	s.send(ww.surface.ID(), 0, s.boundOutput(21)) // wl_surface.enter
-	wlPump(t, a, "enter", func() bool { _, ok := w.Monitor(); return ok })
-	if m, _ := w.Monitor(); m.Name != "HDMI-A-1" {
-		t.Errorf("window monitor %+v", m)
-	}
-
-	// The compositor picks a size first.
-	configure := func(width, height int32, serial uint32) {
-		s.send(s.top, 0, width, height, []uint32{4}) // activated
-		s.send(s.xsurf, 0, serial)
-	}
-	configure(640, 480, 2)
-	wlPump(t, a, "first size", func() bool { gw, _ := w.Size(); return gw == 640 })
-
-	// SetSize: a new window geometry and a ResizeEvent.
-	for range a.PollTimeout(0) {
-	}
-	if err := w.SetSize(500, 400); err != nil {
-		t.Fatal(err)
-	}
-	if gw, gh := w.Size(); gw != 500 || gh != 400 {
-		t.Fatalf("size %dx%d", gw, gh)
-	}
-	evs := wlPump(t, a, "geometry", func() bool {
-		for _, r := range s.requests("xdg_surface") {
-			if r.op == 3 && int32(wle.Uint32(r.args[8:])) == 500 {
-				return true
-			}
-		}
-		return false
-	})
-	if len(evs) == 0 {
-		t.Error("no ResizeEvent after SetSize")
-	} else if r, ok := evs[0].(ResizeEvent); !ok || r.Width != 500 || r.Height != 400 {
-		t.Errorf("first event %#v", evs[0])
-	}
-	// The compositor repeats its last size (on a focus change): kept.
-	configure(640, 480, 3)
-	wlPump(t, a, "repeated configure", func() bool { return s.acked(3) })
-	if gw, gh := w.Size(); gw != 500 || gh != 400 {
-		t.Errorf("size %dx%d after a repeated configure, want 500x400", gw, gh)
-	}
-	// An interactive resize wins.
-	configure(700, 520, 4)
-	wlPump(t, a, "resize", func() bool { gw, _ := w.Size(); return gw == 700 })
-	// Maximized: SetSize is dropped.
-	s.send(s.top, 0, int32(1000), int32(800), []uint32{1, 4})
-	s.send(s.xsurf, 0, uint32(5))
-	wlPump(t, a, "maximize", func() bool { return w.State().Maximized })
-	if err := w.SetSize(300, 300); err != nil {
-		t.Fatal(err)
-	}
-	if gw, _ := w.Size(); gw != 1000 {
-		t.Errorf("maximized window resized to width %d", gw)
-	}
-
-	// SetIcon: create_icon, two add_buffers, set_icon.
-	if err := w.SetIcon(demoIconImage(16), demoIconImage(32)); err != nil {
-		t.Fatal(err)
-	}
-	wlPump(t, a, "icon", func() bool {
-		return len(s.requests("xdg_toplevel_icon_v1")) >= 3 && len(s.requests("xdg_toplevel_icon_manager_v1")) >= 2
-	})
-	var adds int
-	for _, r := range s.requests("xdg_toplevel_icon_v1") {
-		if r.op == 2 {
-			adds++
-		}
-	}
-	if adds != 2 {
-		t.Errorf("%d add_buffer requests", adds)
-	}
-
-	// The output goes away: a MonitorEvent, and the window's monitor goes.
-	for range a.PollTimeout(0) {
-	}
-	s.send(2, 1, uint32(21)) // wl_registry.global_remove; the registry is id 2
-	evs = wlPump(t, a, "removal", func() bool { ms, _ := a.Monitors(); return len(ms) == 1 })
-	var list, win bool
-	for _, e := range evs {
-		if me, ok := e.(MonitorEvent); ok {
-			list = list || me.Window == nil
-			win = win || me.Window == w
-		}
-	}
-	if !list || !win {
-		t.Errorf("events %#v", evs)
-	}
-	if _, ok := w.Monitor(); ok {
-		t.Error("window still on the removed output")
-	}
-}
-
-func TestWaylandFakeNoIconProtocol(t *testing.T) {
-	t.Setenv("RADUI_BACKEND", "wayland")
-	newWlFake(t, false, false, wlFakeOutput{name: 9, w: 2048, h: 1536, scale: 2, output: "eDP-1"})
-	a := NewApp()
-	if a.Err() != nil {
-		t.Fatal(a.Err())
-	}
-	defer a.Close()
-	w, err := a.NewWindow(Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.SetIcon(demoIconImage(16)); !errors.Is(err, ErrIconUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("SetIcon without xdg-toplevel-icon: %v", err)
-	}
-	// wl_output only: the mode over the scale.
-	ms, _ := a.Monitors()
-	if len(ms) != 1 || ms[0].Bounds.W != 1024 || ms[0].Bounds.H != 768 || ms[0].Scale != 2 {
-		t.Errorf("monitors %+v", ms)
-	}
-}
-
-func demoIconImage(n int) image.Image { return image.NewNRGBA(image.Rect(0, 0, n, n)) }

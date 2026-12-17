@@ -22,13 +22,20 @@ import (
 // mouse messages. A precision touchpad's pinch comes as WM_MOUSEWHEEL
 // with Control (Windows' own emulation): a Control wheel message whose
 // delta is not whole notches is reported as a pinch GestureEvent, ended
-// after winPinchIdle with no more of them.
+// after winPinchIdle with no more of them, but only when
+// GetCurrentInputMessageSource says it came from a touchpad.
+// High-resolution and free-spinning mouse wheels also send deltas that
+// are not whole notches, and Control with them stays a ScrollEvent.
+// Where Windows does not name the device (before Windows 10 1709, or
+// IMDT_UNAVAILABLE), the delta alone decides.
 
 var (
 	user32p               = syscall.NewLazyDLL("user32.dll")
 	procGetPointerType    = user32p.NewProc("GetPointerType")
 	procGetPointerInfo    = user32p.NewProc("GetPointerInfo")
 	procGetPointerPenInfo = user32p.NewProc("GetPointerPenInfo")
+
+	procGetCurrentInputMessageSource = user32p.NewProc("GetCurrentInputMessageSource")
 )
 
 const (
@@ -51,6 +58,8 @@ const (
 	penMaskPressure = 1
 	penMaskTiltX    = 4
 	penMaskTiltY    = 8
+
+	imdtTouchpad = 8 // INPUT_MESSAGE_DEVICE_TYPE
 
 	pinchTimer   = 0x188 // a WM_TIMER id beside modalTimer
 	winPinchIdle = 150   // milliseconds
@@ -276,7 +285,7 @@ func (ww *winWindow) penMessage(msg uint32, pi penInfo) {
 func (ww *winWindow) wheelPinch(wp, lp uintptr) bool {
 	s := pointerState(ww)
 	d := int(win32.WheelDelta(wp))
-	if wp&win32.MK_CONTROL == 0 || (!s.pinching && d%win32.WHEEL_DELTA == 0) {
+	if wp&win32.MK_CONTROL == 0 || (!s.pinching && (d%win32.WHEEL_DELTA == 0 || !wheelFromTouchpad())) {
 		ww.endPinch()
 		return false
 	}
@@ -294,6 +303,20 @@ func (ww *winWindow) wheelPinch(wp, lp uintptr) bool {
 	b.app.push(GestureEvent{Window: w, Kind: GesturePinchUpdate, X: x, Y: y, Scale: s.pinch, DX: dx, DY: dy, Mods: mods})
 	_ = win32.SetTimer(ww.hwnd, pinchTimer, winPinchIdle)
 	return true
+}
+
+// wheelFromTouchpad reports whether the message being handled may come
+// from a touchpad: false when Windows says it came from a mouse or
+// anything else that is not a touchpad, true when it cannot tell.
+func wheelFromTouchpad() bool {
+	if procGetCurrentInputMessageSource.Find() != nil {
+		return true // before Windows 8
+	}
+	var src struct{ deviceType, originID uint32 } // INPUT_MESSAGE_SOURCE
+	if r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&src))); r == 0 {
+		return true
+	}
+	return src.deviceType == 0 || src.deviceType == imdtTouchpad // IMDT_UNAVAILABLE: unknown
 }
 
 // wheelScale is the zoom for a wheel delta in 120ths of a notch: five

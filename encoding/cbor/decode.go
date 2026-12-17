@@ -318,7 +318,10 @@ func (d *decodeState) value(v reflect.Value) error {
 			}
 			return nil
 		}
-		if !v.IsNil() && v.Elem().Kind() == reflect.Pointer {
+		// Decode through a non-nil pointer the interface holds; a typed
+		// nil cannot be allocated in place, since the pointer held in an
+		// interface is not settable (#445).
+		if !v.IsNil() && v.Elem().Kind() == reflect.Pointer && !v.Elem().IsNil() {
 			return d.value(v.Elem())
 		}
 		return d.skipMismatch(typeName(b>>5), v.Type().String())

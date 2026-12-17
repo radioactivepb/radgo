@@ -52,6 +52,7 @@ type Stream struct {
 	stopPending bool
 	rnotify     chan struct{}
 	removed     bool
+	accepted    bool // returned by AcceptUniStream
 }
 
 type chunk struct {

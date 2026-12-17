@@ -275,8 +275,14 @@ func (r *TWCCRecorder) Record(seq uint16, arrival time.Time) {
 	r.arrivals[e] = arrival
 }
 
+// maxTWCCGap is the longest run of missing sequence numbers Feedback
+// reports; a longer run is skipped and the next packet starts at the next
+// arrival.
+const maxTWCCGap = 256
+
 // Feedback returns feedback packets covering everything recorded since the
-// last call, or nil when there is nothing new.
+// last call, or nil when there is nothing new. A run of more than 256
+// missing sequence numbers is not reported.
 func (r *TWCCRecorder) Feedback() []*TransportCC {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -290,25 +296,30 @@ func (r *TWCCRecorder) Feedback() []*TransportCC {
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	var out []*TransportCC
 	start := r.next
-	if keys[0] > start+1000 {
-		start = keys[0]
-	}
 	last := keys[len(keys)-1]
+	ki := 0 // keys[ki] is the first recorded number not below start (or end)
 	for start <= last {
+		for keys[ki] < start {
+			ki++
+		}
+		// The sender picks the sequence numbers: a long run of missing
+		// ones is skipped rather than reported entry by entry, so feedback
+		// stays proportional to what was received (#362).
+		if keys[ki]-start > maxTWCCGap {
+			start = keys[ki]
+		}
 		// One packet covers at most a few hundred sequence numbers and a
 		// delta range that fits int16 * 250 µs.
-		first := r.arrivals[start]
-		s := start
-		for first.IsZero() && s <= last {
-			s++
-			first = r.arrivals[s]
-		}
+		first := r.arrivals[keys[ki]]
 		ref := first.UnixNano() / int64(refUnit)
 		refTime := time.Unix(0, ref*int64(refUnit))
 		fb := &TransportCC{SenderSSRC: r.sender, MediaSSRC: r.media, ReferenceTime: int32(ref & 0xffffff), FeedbackCount: r.fbCount}
 		r.fbCount++
 		end := start
 		for ; end <= last && end-start < 512; end++ {
+			for keys[ki] < end {
+				ki++
+			}
 			t, ok := r.arrivals[end]
 			if ok {
 				d := t.Sub(refTime)
@@ -317,6 +328,9 @@ func (r *TWCCRecorder) Feedback() []*TransportCC {
 				}
 				fb.Packets = append(fb.Packets, TWCCPacket{Sequence: uint16(end), Received: true, Arrival: d})
 			} else {
+				if keys[ki]-end > maxTWCCGap {
+					break
+				}
 				fb.Packets = append(fb.Packets, TWCCPacket{Sequence: uint16(end)})
 			}
 			delete(r.arrivals, end)

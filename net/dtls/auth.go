@@ -109,6 +109,11 @@ func verify(pub crypto.PublicKey, scheme uint16, msg, sig []byte) error {
 			return bad
 		}
 	case *rsa.PublicKey:
+		// Verifying costs time quadratic in the modulus size and the
+		// peer picks the key (#361); same cap as crypto/cose.MaxRSABits.
+		if k.N.BitLen() > maxRSABits {
+			return localAlert(alertBadCertificate)
+		}
 		switch scheme {
 		case sigRSAPKCS1SHA256, sigRSAPKCS1SHA384, sigRSAPKCS1SHA512:
 			if rsa.VerifyPKCS1v15(k, h, digest(h, msg), sig) != nil {
@@ -126,6 +131,9 @@ func verify(pub crypto.PublicKey, scheme uint16, msg, sig []byte) error {
 	}
 	return nil
 }
+
+// maxRSABits is the largest RSA modulus accepted in a peer certificate.
+const maxRSABits = 16384
 
 // keyIsECDSA reports whether a certificate key suits ECDSA cipher suites
 // (ECDSA or Ed25519) rather than RSA ones.

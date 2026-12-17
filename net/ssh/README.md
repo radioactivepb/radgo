@@ -524,6 +524,8 @@ func (c *Client) Close() error
 
 Close sends DISCONNECT and closes the connection. It returns nil when the connection was already closed: by an earlier Close, or by the Client itself after a failed write or a read error (see Client). This relies on conn reporting net.ErrClosed when closed twice, as the standard library's conns do; another error from conn.Close is returned.
 
+Close does not wait for a write that is stalled (a peer that stopped reading): DISCONNECT is skipped while another write is in progress and is given one second otherwise, and closing the connection then makes the stalled write fail.
+
 <a name="Client.HostKey"></a>
 ### func (\*Client) HostKey
 
@@ -762,7 +764,7 @@ ParseAuthorizedKey parses a "type base64 [comment]" line.
 func ParsePublicKey(blob []byte) (PublicKey, error)
 ```
 
-ParsePublicKey parses a wire\-format key blob.
+ParsePublicKey parses a wire\-format key blob. ssh\-rsa keys must have 1024 to 16384 bits.
 
 <a name="Signer"></a>
 ## type Signer

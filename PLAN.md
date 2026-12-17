@@ -963,7 +963,9 @@ Next, in order:
 3. IMM32 inline preedit (design below); now the IME shows its own
    composition window and commits arrive as WM_CHAR text.
 4. A Windows stand-in for sys/portal so apps/notes builds.
-5. OLE drag and drop and IFileDialog via a `sys/com`, UIA later.
+5. OLE drag and drop: built (issue #52, window/dnd_windows.go),
+   untested on real Windows; see "Drag and drop" below. IFileDialog via
+   a `sys/com`, UIA later.
 
 Design notes (from the first pass; popups and IME not built yet):
 - radlib `sys/win32`: own lazy DLL loader (LoadLibraryExW with
@@ -1012,6 +1014,24 @@ Design notes (from the first pass; popups and IME not built yet):
   GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
   DefWindowProc (no duplicate WM_CHAR); candidate window placed with
   ImmSetCandidateWindow CFS_EXCLUDE at the caret.
+- Drag and drop (OLE, built, issue #52): OleInitialize on the UI thread
+  (an STA; RPC_E_CHANGED_MODE turns DnD off for the App), IDropTarget
+  and IDropSource in pure Go (vtables from syscall.NewCallback, objects
+  in CoTaskMemAlloc memory holding only the vtable pointer, state and
+  reference counts in a Go map keyed by the object). Every window is a
+  drop target from WM_CREATE on; CF_HDROP (or a link's
+  UniformResourceLocatorW) is offered as text/uri-list and
+  CF_UNICODETEXT (or CF_TEXT) as text/plain;charset=utf-8, read in Drop
+  up to 64 MiB. DragEnter/DragOver push the DropEvent and, when the app
+  waits in Poll, yield to it so AcceptDrop answers this position; the
+  effect is copy where allowed, else link for files and links and move
+  for text (files are never moved: the app is not told the effect).
+  StartDrag fills a shell data object (SHCreateDataObject + SetData)
+  with CF_UNICODETEXT, CF_HDROP and UniformResourceLocatorW; DoDragDrop
+  runs from pump at the app's next wait, with a timer so the app draws
+  during the drag; effects offered: copy for files, copy or link for a
+  link, copy or move for text. POINTL by value: one register on amd64
+  and arm64, two stack slots on 386 (dnd_cb_*.go).
 - Popups: WS_POPUP + WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW (TRANSPARENT
   when Passive), owned by the top-level, UpdateLayeredWindow with
   per-pixel alpha, placed with PlacePopup in the monitor work area.

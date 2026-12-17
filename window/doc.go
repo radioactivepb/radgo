@@ -67,9 +67,11 @@
 // cursors, the clipboard, maximize, minimize and fullscreen, the
 // desktop's dark mode and accent colour, and file dialogs work. Not yet:
 // NewPopup returns ErrNoPopups (package widget then draws menus and
-// tooltips inside the window), drag and drop (StartDrag reports false
-// and nothing is dropped), inline input method composition (the input
-// method shows its own composition window and commits arrive as
+// tooltips inside the window), inline input method composition (the
+// input method shows its own composition window and commits arrive as
 // TextEvents), and a primary selection (it is kept inside the app).
-// PLAN.md "Windows backend" has the details.
+// Drag and drop uses OLE (dnd_windows.go; untested on real Windows):
+// files and web links arrive as text/uri-list and text as
+// text/plain;charset=utf-8, and StartDrag drags text, files and links
+// out. PLAN.md "Windows backend" has the details.
 package window

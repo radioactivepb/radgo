@@ -8,12 +8,13 @@ import (
 	"runtime"
 	"strings"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
-// dndSection shows drag and drop: a zone that takes files and text from
-// other apps, and chips that drag text or a file out of the app.
+// dndSection shows drag and drop: a zone that takes files, links and
+// text from other apps, and chips that drag text, a file or a link out
+// of the app.
 func dndSection(say func(string)) widget.Widget {
 	zone := newDropZone(say)
 	text := newDragChip("Drag text out", func() map[string][]byte {
@@ -27,10 +28,13 @@ func dndSection(say func(string)) widget.Widget {
 		}
 		return map[string][]byte{"text/uri-list": []byte(fileURI(p) + "\r\n")}
 	}, say)
+	link := newDragChip("Drag a link out", func() map[string][]byte {
+		return map[string][]byte{"text/uri-list": []byte("https://example.com/\r\n")}
+	}, say)
 	return widget.Column(
 		widget.NewHeading("Drag and drop"),
 		zone,
-		widget.Row(text, file),
+		widget.Row(text, file, link),
 	).WithAlign(widget.AlignStretch)
 }
 
@@ -52,7 +56,7 @@ type dropZone struct {
 }
 
 func newDropZone(say func(string)) *dropZone {
-	z := &dropZone{label: widget.NewLabel("Drop files or text here"), say: say}
+	z := &dropZone{label: widget.NewLabel("Drop files, links or text here"), say: say}
 	z.SetChildren(z.label)
 	return z
 }
@@ -95,7 +99,7 @@ func (z *dropZone) Drop(mime string, data []byte, _ gfx.Point) {
 	s := strings.TrimSpace(string(data))
 	if mime == "text/uri-list" {
 		n := len(strings.Fields(s))
-		s = fmt.Sprintf("%d file(s):\n%s", n, s)
+		s = fmt.Sprintf("%d file(s) or link(s):\n%s", n, s)
 	}
 	if len(s) > 400 {
 		s = s[:400] + "…"

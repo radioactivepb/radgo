@@ -15,8 +15,9 @@ wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go 
 have not been run on a Mac yet, and its accessibility adapter
 (NSAccessibility) is tested in-process only, never with VoiceOver.
 Windows support is **experimental** too: it builds and vets for amd64,
-arm64 and 386 and has had little time on real Windows; popups, drag and
-drop and accessibility are missing there (see Known gaps).
+arm64 and 386 and has had little time on real Windows; drag and drop
+there is untested on real Windows, and popups and accessibility are
+missing (see Known gaps).
 [PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](DECISIONS.md) records the decisions made and why.
 
@@ -762,7 +763,8 @@ useful under a headless compositor.
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups are not native yet (`NewPopup` returns
   `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
-  window), there is no drag and drop, the input method shows its own
+  window), drag and drop (OLE: files, text and web links, in and out)
+  is untested on real Windows (issue #52), the input method shows its own
   composition window instead of inline preedit, there is no primary
   selection outside the app and no accessibility. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on

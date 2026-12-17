@@ -65,7 +65,25 @@ var (
 	procCoTaskMemFree       = ole32DnD.Proc("CoTaskMemFree")
 	procSHCreateDataObject  = win32.NewDLL("shell32.dll").Proc("SHCreateDataObject")
 	procMultiByteToWideChar = win32.NewDLL("kernel32.dll").Proc("MultiByteToWideChar")
+
+	procRegisterClipboardFormatW = win32.NewDLL("user32.dll").Proc("RegisterClipboardFormatW")
 )
+
+// The registered clipboard formats of a link drag (shlobj.h
+// CFSTR_INETURLW and CFSTR_INETURLA), set by oleInit; 0 when they could
+// not be registered.
+var cfURLW, cfURLA uint16
+
+// registerFormat returns the clipboard format registered under name, or
+// 0.
+func registerFormat(name string) uint16 {
+	p, err := syscall.UTF16PtrFromString(name)
+	if err != nil || procRegisterClipboardFormatW.Find() != nil {
+		return 0
+	}
+	r, _, _ := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(p)))
+	return uint16(r) // formats are 0xC000 to 0xFFFF
+}
 
 // dragTimer drives the app while DoDragDrop's modal loop runs.
 const dragTimer = 2
@@ -201,6 +219,10 @@ func comCall(obj uintptr, slot int, args ...uintptr) uint32 {
 // drop can be used.
 func oleInit() bool {
 	initDnDCallbacks()
+	if cfURLW == 0 {
+		cfURLW = registerFormat("UniformResourceLocatorW")
+		cfURLA = registerFormat("UniformResourceLocator")
+	}
 	hr, _, _ := procOleInitialize.Call(0)
 	// S_OK and S_FALSE (already initialised) both need OleUninitialize;
 	// RPC_E_CHANGED_MODE (a multithreaded apartment) and failures don't.
@@ -318,7 +340,7 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	ww := t.ww
-	t.mimes = dropMimes(dataHas(data, win32.CF_HDROP),
+	t.mimes = dropMimes(dataHas(data, win32.CF_HDROP) || dataHas(data, cfURLW) || dataHas(data, cfURLA),
 		dataHas(data, win32.CF_UNICODETEXT) || dataHas(data, win32.CF_TEXT))
 	t.accepted = ""
 	t.active = len(t.mimes) > 0
@@ -421,15 +443,22 @@ func (ww *winWindow) acceptDrop(mime string) {
 // dataHas reports whether a data object has a clipboard format in global
 // memory.
 func dataHas(data uintptr, cf uint16) bool {
+	if cf == 0 {
+		return false
+	}
 	fe := hglobalFormat(cf)
 	return comCall(data, dataObjQueryGetData, uintptr(unsafe.Pointer(&fe))) == hrOK
 }
 
 // readDrop reads the accepted type from a dropped data object. Text is
 // CF_UNICODETEXT, or CF_TEXT (ANSI code page) from sources that offer
-// only that.
+// only that. A text/uri-list is the files of CF_HDROP or, from a link
+// drag, the one URL of UniformResourceLocatorW (or its ANSI form).
 func readDrop(data uintptr, mime string) ([]byte, bool) {
 	if mime == mimeURIList {
+		if b, ok := readDropURL(data); ok {
+			return b, true
+		}
 		return readHGlobal(data, win32.CF_HDROP, func(mem []byte) ([]byte, bool) {
 			names, err := parseDropFiles(mem, ansiString)
 			if err != nil || len(names) == 0 {
@@ -439,7 +468,7 @@ func readDrop(data uintptr, mime string) ([]byte, bool) {
 			for i, n := range names {
 				uris[i] = pathFileURI(n)
 			}
-			return []byte(uriList(uris)), true
+			return []byte(dropURIList(uris)), true
 		})
 	}
 	if b, ok := readHGlobal(data, win32.CF_UNICODETEXT, func(mem []byte) ([]byte, bool) {
@@ -450,6 +479,28 @@ func readDrop(data uintptr, mime string) ([]byte, bool) {
 	return readHGlobal(data, win32.CF_TEXT, func(mem []byte) ([]byte, bool) {
 		return []byte(ansiString(cString(mem))), true
 	})
+}
+
+// readDropURL reads a link drag's URL as a one-line text/uri-list, when
+// the data object has no files (Explorer offers both for a .url file).
+func readDropURL(data uintptr) ([]byte, bool) {
+	if dataHas(data, win32.CF_HDROP) {
+		return nil, false
+	}
+	asURIList := func(text string) ([]byte, bool) {
+		u, ok := dropURL(text)
+		if !ok {
+			return nil, false
+		}
+		return []byte(dropURIList([]string{u})), true
+	}
+	if dataHas(data, cfURLW) {
+		return readHGlobal(data, cfURLW, func(mem []byte) ([]byte, bool) { return asURIList(utf16Text(mem)) })
+	}
+	if dataHas(data, cfURLA) {
+		return readHGlobal(data, cfURLA, func(mem []byte) ([]byte, bool) { return asURIList(ansiString(cString(mem))) })
+	}
+	return nil, false
 }
 
 // readHGlobal gets format cf from a data object in global memory and
@@ -520,8 +571,8 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	if buttons == 0 {
 		return false // DoDragDrop would drop at once
 	}
-	text, hasText, paths, allowed := dragSourceData(data)
-	if allowed == 0 {
+	offer := dragSourceData(data)
+	if offer.allowed == 0 {
 		return false
 	}
 	var obj uintptr
@@ -533,17 +584,20 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	ok := true
-	if hasText {
-		ok = setHGlobal(obj, win32.CF_UNICODETEXT, utf16Bytes(text))
+	if offer.hasText {
+		ok = setHGlobal(obj, win32.CF_UNICODETEXT, utf16Bytes(offer.text))
 	}
-	if ok && len(paths) > 0 {
-		ok = setHGlobal(obj, win32.CF_HDROP, buildDropFiles(paths))
+	if ok && len(offer.paths) > 0 {
+		ok = setHGlobal(obj, win32.CF_HDROP, buildDropFiles(offer.paths))
+	}
+	if ok && offer.url != "" && cfURLW != 0 {
+		ok = setHGlobal(obj, cfURLW, utf16Bytes(offer.url))
 	}
 	if !ok {
 		comCall(obj, dataObjRelease)
 		return false
 	}
-	b.drag = &winDrag{ww: ww, data: obj, allowed: allowed, buttons: buttons}
+	b.drag = &winDrag{ww: ww, data: obj, allowed: offer.allowed, buttons: buttons}
 	return true
 }
 

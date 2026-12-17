@@ -266,7 +266,6 @@ func parseCreateTable(sql string) (*tableDef, error) {
 		}
 	}
 	var tablePK []int
-	var tablePKdesc []bool
 	for _, it := range items {
 		if len(it) == 0 {
 			return nil, corrupt("CREATE TABLE %q: empty column definition", name)
@@ -296,14 +295,12 @@ func parseCreateTable(sql string) (*tableDef, error) {
 								idx = ci
 							}
 						}
-						desc := false
-						for _, t := range part[1:] {
-							if t.is("DESC") {
-								desc = true
-							}
-						}
+						// ASC or DESC here does not matter: unlike the
+						// column constraint "INTEGER PRIMARY KEY DESC", a
+						// table constraint PRIMARY KEY(x DESC) still makes
+						// x the rowid alias (lang_createtable.html, "ROWIDs
+						// and the INTEGER PRIMARY KEY").
 						tablePK = append(tablePK, idx)
-						tablePKdesc = append(tablePKdesc, desc)
 					}
 				}
 			}
@@ -328,12 +325,12 @@ func parseCreateTable(sql string) (*tableDef, error) {
 	if len(tablePK) > 0 {
 		// A table-level PRIMARY KEY replaces any column-level one.
 		td.pk = nil
-		for k, idx := range tablePK {
+		for _, idx := range tablePK {
 			if idx < 0 {
 				return nil, corrupt("CREATE TABLE %q: primary key names an unknown column", name)
 			}
 			td.cols[idx].PrimaryKey = true
-			td.cols[idx].desc = tablePKdesc[k]
+			td.cols[idx].desc = false
 			td.pk = append(td.pk, idx)
 		}
 	}

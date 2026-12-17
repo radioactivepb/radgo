@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,7 @@ type Tray struct {
 	attnPix  []any
 	revision uint32
 	nodes    map[int32]*node
+	nextID   int32 // last menu item id given out; never reset, see buildMenu
 	root     *node
 }
 
@@ -306,19 +308,24 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 	t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
 }
 
-// buildMenu copies items into nodes; t.mu is held (or t is new).
+// buildMenu copies items into nodes; t.mu is held (or t is new). Ids
+// go on counting from the previous menu's: a host that still shows the
+// old layout, or whose click was already on the bus, sends an old id,
+// and that must name no item rather than another one.
 func (t *Tray) buildMenu(items []*MenuItem) {
 	t.revision++
 	t.nodes = map[int32]*node{}
-	next := int32(0)
 	var build func(parent *node, items []*MenuItem)
 	build = func(parent *node, items []*MenuItem) {
 		for _, it := range items {
 			if it == nil {
 				continue
 			}
-			next++
-			n := &node{id: next, item: *it, parent: parent}
+			if t.nextID == math.MaxInt32 {
+				t.nextID = 0 // after 2^31 items; 0 is the root
+			}
+			t.nextID++
+			n := &node{id: t.nextID, item: *it, parent: parent}
 			n.item.Submenu = nil
 			if it.Image != nil && !it.Separator {
 				var buf bytes.Buffer
@@ -430,9 +437,14 @@ func (t *Tray) menuInterface() *dbus.Interface {
 				out := []any{}
 				add := func(n *node) { out = append(out, []any{n.id, n.props(names)}) }
 				if len(ids) == 0 {
-					for id := int32(0); int(id) < len(t.nodes); id++ {
-						add(t.nodes[id])
+					var walk func(n *node)
+					walk = func(n *node) {
+						add(n)
+						for _, c := range n.children {
+							walk(c)
+						}
 					}
+					walk(t.root)
 				}
 				// Each item once: a caller repeating an ID would otherwise
 				// get its properties (icon included) once per repeat.

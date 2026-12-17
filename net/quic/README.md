@@ -254,7 +254,8 @@ type Config struct {
     // Default 30s.
     MaxIdleTimeout time.Duration
     // MaxIncomingUniStreams limits concurrent peer-initiated
-    // unidirectional streams. Default 100.
+    // unidirectional streams, counting those not yet accepted.
+    // Default 100.
     MaxIncomingUniStreams uint64
     // MaxIncomingStreams limits concurrent peer-initiated bidirectional
     // streams. Default 0. Conn has no way to accept such streams yet and

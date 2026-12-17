@@ -762,7 +762,8 @@ func (a *Agent) gatherRelay(s serverURL) {
 // are resolved in the background, with a 10 second limit; a name that does
 // not resolve is dropped (and logged at debug level). Candidates that are
 // not UDP or not component 1 are ignored without an error, and so are
-// ".local" candidates when Config.MDNS is MDNSOff.
+// ".local" candidates when Config.MDNS is MDNSOff and candidates beyond
+// the first 100.
 func (a *Agent) AddRemoteCandidate(c Candidate) error {
 	if c.Protocol != "udp" || c.Component != 1 {
 		return nil
@@ -803,6 +804,7 @@ func (a *Agent) AddRemoteCandidate(c Candidate) error {
 func (a *Agent) addRemote(c Candidate, addr netip.AddrPort) *remote {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	same := 0 // remotes of the same kind (peer-reflexive or signalled)
 	for _, r := range a.remotes {
 		if r.addr == addr {
 			if r.c.Type == PeerReflexive && c.Type != PeerReflexive {
@@ -810,6 +812,16 @@ func (a *Agent) addRemote(c Candidate, addr netip.AddrPort) *remote {
 			}
 			return r
 		}
+		if (r.c.Type == PeerReflexive) == (c.Type == PeerReflexive) {
+			same++
+		}
+	}
+	// MESSAGE-INTEGRITY does not cover the source address, so one valid
+	// Binding request replayed from many addresses must not add a remote
+	// for each (#364). Signalled candidates have their own allowance.
+	if same >= maxRemotes {
+		a.log.Debug("remote candidate dropped: too many", "candidate", c.String(), "addr", addr)
+		return nil
 	}
 	r := &remote{c: c, addr: addr}
 	a.remotes = append(a.remotes, r)
@@ -826,6 +838,10 @@ func (a *Agent) addRemote(c Candidate, addr netip.AddrPort) *remote {
 }
 
 const maxPairs = 100
+
+// maxRemotes bounds the peer-reflexive and, separately, the signalled
+// remote candidates.
+const maxRemotes = maxPairs
 
 func (a *Agent) addPairLocked(l *local, r *remote) *pair {
 	if l.addr.Addr().Is4() != r.addr.Addr().Is4() {
@@ -1273,6 +1289,9 @@ func (a *Agent) handleRequest(b *base, src netip.AddrPort, m *stun.Message) {
 		Foundation: randString(8), Component: 1, Protocol: "udp", Priority: prio,
 		Address: src.Addr().String(), Port: int(src.Port()), Type: PeerReflexive,
 	}, src)
+	if r == nil {
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.started {

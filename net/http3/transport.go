@@ -445,9 +445,14 @@ func toHTTPResponse(req *http.Request, r *Response, body io.ReadCloser, trailer 
 			resp.ContentLength = n
 		}
 	}
-	noBody := req.Method == "HEAD" || r.Status == 204 || r.Status == 304
-	if noBody {
+	// As net/http: a HEAD response keeps the Content-Length field's value
+	// (the size a GET would return, #368); 204 and 304 have no
+	// content.
+	if req.Method != "HEAD" && (r.Status == 204 || r.Status == 304) {
 		resp.ContentLength = 0
+	}
+	if b, ok := body.(*Body); ok && !b.checked && !noResponseBody(req.Method, r.Status) {
+		b.expect(hdr.Get("Content-Length"))
 	}
 	if declared := hdr.Values("Trailer"); len(declared) > 0 {
 		resp.Trailer = http.Header{}

@@ -859,7 +859,7 @@ NewTWCCRecorder returns a recorder that signs feedback with senderSSRC and addre
 func (r *TWCCRecorder) Feedback() []*TransportCC
 ```
 
-Feedback returns feedback packets covering everything recorded since the last call, or nil when there is nothing new.
+Feedback returns feedback packets covering everything recorded since the last call, or nil when there is nothing new. A run of more than 256 missing sequence numbers is not reported.
 
 <a name="TWCCRecorder.Record"></a>
 ### func (\*TWCCRecorder) Record

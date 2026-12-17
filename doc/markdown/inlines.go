@@ -146,6 +146,9 @@ type bracket struct {
 	image        bool
 	active       bool
 	bracketAfter bool
+	// swept is set once a link has closed above this opener: every "["
+	// opener at or below it is then inactive, and stays so.
+	swept bool
 }
 
 type inlineParser struct {
@@ -1060,7 +1063,13 @@ func (p *inlineParser) parseCloseBracket(block *Node) bool {
 		p.brackets = opener.prev
 		opener.node.Unlink()
 		if !image {
-			for o := p.brackets; o != nil; o = o.prev {
+			// No links in links: every "[" still open becomes inactive.
+			// The openers an earlier link went over are skipped, since
+			// walking all of them for every link made unmatched "[" or
+			// "![" followed by links quadratic (#422). cmark stops at
+			// the first inactive "[", which does not help after "![".
+			for o := p.brackets; o != nil && !o.swept; o = o.prev {
+				o.swept = true
 				if !o.image {
 					o.active = false
 				}

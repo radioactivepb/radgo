@@ -1064,17 +1064,20 @@ func (dec *Decoder) next() ([]byte, error) {
 }
 
 // hashKey turns a decoded key into a value usable as a Go map key: byte
-// strings become ByteString, bignums their decimal string inside a Tag,
-// and arrays or maps are refused.
+// strings become ByteString, bignums a Tag 2 or 3 holding their bignum
+// content as a ByteString, and arrays or maps are refused. The content is
+// the magnitude n (tag 2) or -1-n (tag 3) without leading zero bytes, so
+// equal integers make equal keys; it is not decimal text, whose cost grows
+// faster than the bignum's length (#444).
 func hashKey(k any) (any, bool) {
 	switch v := k.(type) {
 	case []byte:
 		return ByteString(v), true
 	case *big.Int:
 		if v.Sign() < 0 {
-			return Tag{Number: 3, Content: v.String()}, true
+			return Tag{Number: 3, Content: ByteString(new(big.Int).Not(v).Bytes())}, true
 		}
-		return Tag{Number: 2, Content: v.String()}, true
+		return Tag{Number: 2, Content: ByteString(v.Bytes())}, true
 	case Tag:
 		c, ok := hashKey(v.Content)
 		return Tag{Number: v.Number, Content: c}, ok

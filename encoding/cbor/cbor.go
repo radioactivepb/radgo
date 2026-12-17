@@ -38,7 +38,9 @@
 // int64 (negative integers), *big.Int (integers beyond 64 bits), float64,
 // string, []byte, []any, map[any]any, Tag, Simple, nil, Undefined and
 // time.Time (for tags 0 and 1). As map keys there, byte strings become
-// ByteString; array and map keys are refused with a *SyntaxError. When
+// ByteString, and integers beyond 64 bits a Tag 2 or 3 holding the bignum
+// content (shortest form) as a ByteString, which encodes back to the
+// bignum; array and map keys are refused with a *SyntaxError. When
 // decoding into a Go map, a key whose decoded value cannot be a Go map
 // key (such as a byte string, or a Tag holding one, for map[any]any) is
 // refused the same way.

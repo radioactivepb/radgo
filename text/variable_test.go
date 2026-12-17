@@ -196,3 +196,23 @@ func readGray(t *testing.T, name string) *gfx.Surface {
 	}
 	return s
 }
+
+// A named instance (radlib's sfnt NamedInstances) is drawn through
+// Instance and shares its Font with the same weight asked for by number.
+func TestNamedInstanceSharesFont(t *testing.T) {
+	f := openVF(t)
+	n := 0
+	for _, ni := range f.Sfnt().NamedInstances() {
+		g := f.Instance(ni.Coords)
+		if g != f.Instance(map[string]float64{"wght": ni.Coords["wght"]}) {
+			t.Errorf("%s: not the Font of wght %v", ni.Name, ni.Coords["wght"])
+		}
+		if ni.Name == "Regular" && g != f {
+			t.Error("Regular is not the default instance")
+		}
+		n++
+	}
+	if n != 9 {
+		t.Errorf("%d named instances, want 9", n)
+	}
+}

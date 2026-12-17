@@ -53,7 +53,8 @@ const maxInstances = 64
 // "wdth": 87.5}. As in sfnt.Font.Instance, values are clamped to their
 // axis's range, NaN values and tags the font has no axis for are
 // ignored, and axes not given take their defaults (not f's values, when
-// f is itself an instance). Sfnt().Axes lists the axes.
+// f is itself an instance). Sfnt().Axes lists the axes, and
+// Sfnt().NamedInstances the font's named styles with their values.
 //
 // Calls whose values give the same normalized coordinates return the
 // same *Font, so the Renderer, whose glyph cache is keyed by Font,

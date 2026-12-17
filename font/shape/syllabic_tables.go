@@ -1901,7 +1901,9 @@ var vowelConstraints = map[string]map[rune]vowelConstraint{
 		0x0B0F: {second: []rune{0x0B57}},
 		0x0B13: {second: []rune{0x0B57}},
 	},
-	"Taml": {},
+	"Taml": {
+		0x0B85: {second: []rune{0x0BC2}},
+	},
 	"Telu": {
 		0x0C12: {second: []rune{0x0C4C, 0x0C55}},
 		0x0C3F: {second: []rune{0x0C55}},

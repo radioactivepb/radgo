@@ -767,6 +767,10 @@ func (rd *Reader) loadAllFragments() error {
 // references to the new samples are appended to it.
 func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error {
 	cs, _ := children(p)
+	// prevEnd is where the data of the previous traf ended: the base of a
+	// later traf whose tfhd has neither base-data-offset nor
+	// default-base-is-moof (ISO 14496-12 8.8.7.1, #356).
+	prevEnd := int64(-1)
 	for _, c := range cs {
 		if c.typ != "traf" {
 			continue
@@ -785,6 +789,8 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 		base := moofStart
 		if fl&1 != 0 {
 			base = int64(r.u64() & (1<<62 - 1))
+		} else if fl&0x20000 == 0 && prevEnd >= 0 {
+			base = prevEnd
 		}
 		desc, dur, size, flags := ts.defDesc, ts.defDur, ts.defSize, ts.defFlags
 		_ = desc
@@ -887,6 +893,7 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 				}
 			}
 		}
+		prevEnd = dataOff
 	}
 	return nil
 }

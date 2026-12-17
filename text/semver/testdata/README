@@ -1,0 +1,26 @@
+Test data for text/semver. Nothing here is copied from another project's
+test suite; every input was written for radlib-go.
+
+versions.txt
+    Our own list of valid and invalid SemVer 2.0.0 versions, one case per
+    production and rule of the specification's grammar. TestSpecList checks
+    Parse against the specification's suggested regular expression on it.
+
+node/corpus.json
+    Our own versions, comparisons, increments and ranges.
+node/gen.mjs
+    Runs node-semver 7.7.2 (npm "semver", gitHead
+    281055e7716ef0415a8826972471331989ede58c, ISC licence, copy in
+    node/LICENSE) on corpus.json plus seeded mutations (seed 343) and
+    writes node.json. See the comment at its top for how to run it.
+node.json
+    node-semver's answers, read by node_test.go.
+
+xmod/
+    A separate Go module (go.mod, go.sum) that runs golang.org/x/mod/semver
+    v0.22.0 (BSD-3-Clause) on xmod/corpus.txt, our own list. Regenerate
+    with: cd xmod && go run . > ../xmod.json
+xmod.json
+    x/mod's answers, read by TestXMod.
+
+Default go test reads only the JSON files; no network or Node is needed.

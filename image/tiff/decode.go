@@ -97,6 +97,7 @@ func (f *File) Decode(i int) (image.Image, error) {
 		planes = spp
 	}
 	bufs := make([][]byte, planes)
+	budget := l.readBudget(f.size)
 	var vals [16]uint32
 	for cy := range l.down {
 		for cx := range l.across {
@@ -105,7 +106,7 @@ func (f *File) Decode(i int) (image.Image, error) {
 				if bufs[pl] == nil {
 					bufs[pl] = make([]byte, l.chunkBytes)
 				}
-				if err := f.chunk(p, l, n, bufs[pl]); err != nil {
+				if err := f.chunk(p, l, n, bufs[pl], &budget); err != nil {
 					return nil, err
 				}
 			}
@@ -133,6 +134,7 @@ type layout struct {
 	across, down int
 	rowBytes     int64 // bytes in a row of one chunk (one plane)
 	chunkBytes   int64
+	workBound    int64 // bytes of decompression work allowed for the page
 	offsets      []uint64
 	counts       []uint64
 }
@@ -159,7 +161,8 @@ func (f *File) layout(p *Page) (layout, error) {
 	// page) cost work beyond the page's pixels; bound the total by what
 	// a page at the pixel limit would cost.
 	pixelBytes := (int64(p.SamplesPerPixel)*int64(p.BitsPerSample) + 7) / 8
-	if n*l.chunkBytes > 4*f.d.maxPixels()*pixelBytes+1<<20 {
+	l.workBound = 4*f.d.maxPixels()*pixelBytes + 1<<20
+	if n*l.chunkBytes > l.workBound {
 		return l, fmt.Errorf("%w: %d strips or tiles of %d bytes", ErrTooLarge, n, l.chunkBytes)
 	}
 	var err error
@@ -184,21 +187,36 @@ func (f *File) layout(p *Page) (layout, error) {
 	return l, nil
 }
 
-// raw reads chunk n's stored bytes, at most limit of them.
-func (f *File) raw(l layout, n int, limit int64) ([]byte, error) {
+// readBudget is how many stored bytes a page's strips or tiles may read
+// in all: twice the decoded bytes plus the file once. Strips that share
+// their data, or byte counts far over the data they decode to, cannot
+// make a small file cost much more than its pixels.
+func (l layout) readBudget(fileSize int64) int64 {
+	return 2*int64(len(l.offsets))*l.chunkBytes + fileSize + 1<<16
+}
+
+// raw reads chunk n's stored bytes, at most limit of them, and takes
+// what it reads from *budget (ErrTooLarge when that runs out).
+func (f *File) raw(l layout, n int, limit int64, budget *int64) ([]byte, error) {
 	off, cnt := int64(l.offsets[n]), int64(l.counts[n])
 	if off > f.size || cnt > f.size-off {
 		return nil, formatErr("strip or tile %d past the end of the file", n)
 	}
-	return f.readAt(off, min(cnt, limit))
+	cnt = min(cnt, limit)
+	if cnt > *budget {
+		return nil, fmt.Errorf("%w: strips or tiles read more than %d bytes in all", ErrTooLarge, l.readBudget(f.size))
+	}
+	*budget -= cnt
+	return f.readAt(off, cnt)
 }
 
 // chunk reads and decompresses chunk n into dst, which it fills
 // completely (zero past what the data gives) and undoes the predictor.
-func (f *File) chunk(p *Page, l layout, n int, dst []byte) error {
-	// Compressed data never needs much more than the output; read no
-	// more than that, so a byte count cannot make us read the file.
-	src, err := f.raw(l, n, 2*int64(len(dst))+1<<16)
+func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64) error {
+	// Compressed data never needs much more than the output (LZW at
+	// worst 1.5 times); read no more than that, so a byte count cannot
+	// make us read the file.
+	src, err := f.raw(l, n, 2*int64(len(dst))+chunkSlack, budget)
 	if err != nil {
 		return err
 	}
@@ -368,20 +386,36 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 	} else {
 		dst = image.NewRGBA(r)
 	}
-	tables := p.jpegTables
-	if len(tables) >= 4 && bytes.HasSuffix(tables, []byte{0xff, 0xd9}) {
-		tables = tables[:len(tables)-2]
+	raw, err := f.blob(p.jpegTables, maxJPEGTables)
+	if err != nil {
+		return nil, err
 	}
-	limit := int64(p.TileWidth)*int64(p.TileHeight)*int64(p.SamplesPerPixel)*2 + 1<<20
+	tables, err := compactTables(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: JPEGTables: %v", ErrFormat, err)
+	}
+	limit := int64(p.TileWidth)*int64(p.TileHeight)*int64(p.SamplesPerPixel)*2 + chunkSlack
+	budget := l.readBudget(f.size)
+	// image/jpeg parses the tables with every strip or tile, twice
+	// (DecodeConfig and Decode). Their size is bounded by compactTables;
+	// their total is charged to the page's work bound (see layout).
+	work := l.workBound
+	var buf []byte
 	for cy := range l.down {
 		for cx := range l.across {
 			n := cy*l.across + cx
-			src, err := f.raw(l, n, limit)
+			src, err := f.raw(l, n, limit, &budget)
 			if err != nil {
 				return nil, err
 			}
-			if len(tables) > 2 && len(src) > 2 {
-				src = append(bytes.Clone(tables), src[2:]...) // drop the chunk's SOI
+			cost := 2 * int64(len(tables)+len(src))
+			if cost > work {
+				return nil, fmt.Errorf("%w: JPEG strips or tiles parse more than %d bytes in all", ErrTooLarge, l.workBound)
+			}
+			work -= cost
+			if len(tables) > 0 && len(src) > 2 {
+				buf = append(append(buf[:0], tables...), src[2:]...) // the tables in place of the chunk's SOI
+				src = buf
 			}
 			cfg, err := jpeg.DecodeConfig(bytes.NewReader(src))
 			if err != nil {
@@ -400,6 +434,102 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 		}
 	}
 	return dst, nil
+}
+
+// chunkSlack is how many stored bytes a strip or tile may have beyond
+// twice its decoded size: headers and end markers of a tiny strip.
+const chunkSlack = 4 << 10
+
+// compactTables reduces a JPEGTables value (SOI, DQT and DHT segments,
+// EOI) to SOI plus the last DQT and DHT definition of each table, so
+// what is handed to image/jpeg with each strip or tile is at most about
+// 2.7 KiB however the value is padded. It is parsed once per page.
+// Other segments (COM, APPn) are dropped.
+func compactTables(b []byte) ([]byte, error) {
+	if len(b) == 0 {
+		return nil, nil
+	}
+	if len(b) < 2 || b[0] != 0xff || b[1] != 0xd8 {
+		return nil, errors.New("no SOI")
+	}
+	var dqt [4][]byte // per table id: precision/id byte and values
+	var dht [2][4][]byte
+	for i := 2; i < len(b); {
+		if b[i] != 0xff {
+			return nil, errors.New("bad marker")
+		}
+		if i+1 >= len(b) {
+			return nil, errors.New("truncated marker")
+		}
+		m := b[i+1]
+		if m == 0xff { // fill byte
+			i++
+			continue
+		}
+		if m == 0xd9 { // EOI
+			break
+		}
+		if i+4 > len(b) {
+			return nil, errors.New("truncated segment")
+		}
+		n := int(b[i+2])<<8 | int(b[i+3])
+		if n < 2 || i+2+n > len(b) {
+			return nil, errors.New("bad segment length")
+		}
+		seg := b[i+4 : i+2+n]
+		i += 2 + n
+		switch m {
+		case 0xdb: // DQT: one or more tables
+			for len(seg) > 0 {
+				size := 65
+				if seg[0]>>4 != 0 {
+					size = 129
+				}
+				id := seg[0] & 15
+				if len(seg) < size || id > 3 {
+					return nil, errors.New("bad DQT")
+				}
+				dqt[id] = seg[:size]
+				seg = seg[size:]
+			}
+		case 0xc4: // DHT: one or more tables
+			for len(seg) > 0 {
+				if len(seg) < 17 {
+					return nil, errors.New("bad DHT")
+				}
+				class, id := seg[0]>>4, seg[0]&15
+				total := 0
+				for _, c := range seg[1:17] {
+					total += int(c)
+				}
+				size := 17 + total
+				if class > 1 || id > 3 || total > 256 || len(seg) < size {
+					return nil, errors.New("bad DHT")
+				}
+				dht[class][id] = seg[:size]
+				seg = seg[size:]
+			}
+		}
+	}
+	out := []byte{0xff, 0xd8}
+	put := func(marker byte, v []byte) {
+		if v != nil {
+			out = append(out, 0xff, marker, byte((len(v)+2)>>8), byte(len(v)+2))
+			out = append(out, v...)
+		}
+	}
+	for _, v := range dqt {
+		put(0xdb, v)
+	}
+	for _, c := range dht {
+		for _, v := range c {
+			put(0xc4, v)
+		}
+	}
+	if len(out) == 2 {
+		return nil, nil // nothing to share
+	}
+	return out, nil
 }
 
 // maxStream is how many bytes Decode reads from a plain io.Reader.

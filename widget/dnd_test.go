@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"runtime"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radui-go/v2/window"
@@ -50,13 +52,21 @@ func TestDropFiles(t *testing.T) {
 	if len(host.accepted) == 0 || host.accepted[len(host.accepted)-1] != "text/uri-list" {
 		t.Fatalf("accepted %q", host.accepted)
 	}
-	data := "# comment\r\nfile:///Users/me/My%20Notes.txt\r\nfile://localhost/tmp/a.png\r\nhttps://example.com/x\r\n"
+	data := "# comment\r\nfile:///Users/me/My%20Notes.txt\r\nfile://localhost/tmp/a.png\r\n" +
+		"file:///C:/Users/me/b.txt\r\nhttps://example.com/x\r\n"
+	// Dropped files become native paths: on Windows file:///C:/x is
+	// C:\x and a path with no drive (file:///Users/me) is \Users\me, a
+	// path on the current drive; elsewhere the URL's path is the path.
+	want := []string{"/Users/me/My Notes.txt", "/tmp/a.png", "/C:/Users/me/b.txt", "https://example.com/x"}
+	if runtime.GOOS == "windows" {
+		want = []string{`\Users\me\My Notes.txt`, `\tmp\a.png`, `C:\Users\me\b.txt`, "https://example.com/x"}
+	}
 	r.Handle(window.DropEvent{Kind: window.DropDrop, X: x, Y: y, Mime: "text/uri-list", Data: []byte(data)})
-	if want := "/Users/me/My Notes.txt /tmp/a.png https://example.com/x"; f.Text() != want {
+	if want := strings.Join(want, " "); f.Text() != want {
 		t.Errorf("after drop %q, want %q", f.Text(), want)
 	}
-	if got := dropText("text/uri-list", []byte(data), "\n"); got != "/Users/me/My Notes.txt\n/tmp/a.png\nhttps://example.com/x" {
-		t.Errorf("text area form %q", got)
+	if got, want := dropText("text/uri-list", []byte(data), "\n"), strings.Join(want, "\n"); got != want {
+		t.Errorf("text area form %q, want %q", got, want)
 	}
 }
 

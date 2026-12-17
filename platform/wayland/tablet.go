@@ -269,3 +269,13 @@ func (*TabletPad) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the pad object.
 func (p *TabletPad) Destroy() error { return p.destroy(1) }
+
+// GetTabletTool creates the cursor shape object for a tablet tool, so
+// the compositor draws a named cursor for the tool over the client's
+// surfaces (SetShape with the serial of the tool's latest
+// proximity-in).
+func (c *CursorShapeManager) GetTabletTool(t *TabletTool) (*CursorShapeDevice, error) {
+	o := &CursorShapeDevice{}
+	c.NewChild(&o.Proxy, o)
+	return o, c.Send(2, func(e *Encoder) { e.Uint(o.id); e.Uint(t.id) })
+}

@@ -63,6 +63,7 @@ type wlBackend struct {
 	ptrX, ptrY  float64
 	enterSerial uint32
 	scroll      scrollAccum
+	touchIn     wlTouchInput // touch, tablets and gestures (wltouch_linux.go)
 
 	// Fallback cursor when cursor-shape-v1 is missing.
 	cursorSurf  *wayland.Surface
@@ -198,6 +199,7 @@ func (b *wlBackend) seatCaps(caps uint32) {
 		b.keyboardLost()
 		b.keyboard = nil
 	}
+	b.touchCaps(caps)
 }
 
 func (b *wlBackend) wait(timeout time.Duration) error {
@@ -235,6 +237,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 func (b *wlBackend) wake() { b.conn.Wake() }
 
 func (b *wlBackend) close() {
+	b.closeTouch()
 	if b.cursorDev != nil {
 		b.cursorDev.Destroy()
 	}
@@ -644,6 +647,7 @@ func (ww *wlWindow) close() {
 	if b.kbFocus == ww {
 		b.kbFocus, b.repeatCode = nil, 0
 	}
+	b.touchWindowClosed(ww)
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
 	}

@@ -413,7 +413,11 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 	if err != nil {
 		return fail(err)
 	}
-	resp.Body = &Body{s: s, br: br, stop: stop}
+	body := &Body{s: s, br: br, stop: stop}
+	if !noResponseBody(firstField(req.Fields, ":method"), resp.Status) {
+		body.expect(firstField(resp.Fields, "content-length"))
+	}
+	resp.Body = body
 	return resp, nil
 }
 
@@ -487,6 +491,47 @@ type Body struct {
 	err     error
 	stop    func() bool
 	Trailer []HeaderField
+
+	// want is the declared Content-Length when checked is set; got counts
+	// the DATA bytes read so far (RFC 9114 section 4.1.2, #367).
+	want, got int64
+	checked   bool
+}
+
+// expect makes Read compare the DATA bytes with the Content-Length field
+// value v. An absent or unparsable value disables the check.
+func (b *Body) expect(v string) {
+	if v == "" {
+		return
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return
+	}
+	b.want, b.checked = n, true
+}
+
+// cancel resets the stream for a malformed response.
+func (b *Body) cancel(code uint64) {
+	if b.s != nil {
+		b.s.CancelRead(code)
+	}
+}
+
+// firstField returns the value of the first field named name.
+func firstField(fields []HeaderField, name string) string {
+	for _, f := range fields {
+		if f.Name == name {
+			return f.Value
+		}
+	}
+	return ""
+}
+
+// noResponseBody reports whether a response to method with status has no
+// content, whatever its Content-Length says.
+func noResponseBody(method string, status int) bool {
+	return method == "HEAD" || status == 204 || status == 304
 }
 
 // Read implements io.Reader. It returns io.EOF at the clean end of the
@@ -501,6 +546,13 @@ func (b *Body) Read(p []byte) (int, error) {
 		typ, err := readVarint(b.br)
 		if err != nil {
 			if err == io.EOF {
+				if b.checked && b.got < b.want {
+					// The stream ended at a frame boundary before the
+					// declared length: a truncated response.
+					b.err = io.ErrUnexpectedEOF
+					b.cancel(ErrCodeMessageError)
+					continue
+				}
 				b.err = io.EOF
 				b.stop()
 			} else {
@@ -515,6 +567,11 @@ func (b *Body) Read(p []byte) (int, error) {
 		}
 		switch typ {
 		case frameData:
+			if b.checked && l > uint64(b.want-b.got) {
+				b.err = errors.New("http3: response body longer than its Content-Length")
+				b.cancel(ErrCodeMessageError)
+				continue
+			}
 			b.left = l
 		case frameHeaders:
 			if l > maxFieldSection {
@@ -545,6 +602,7 @@ func (b *Body) Read(p []byte) (int, error) {
 	}
 	n, err := b.br.Read(p)
 	b.left -= uint64(n)
+	b.got += int64(n)
 	if err == io.EOF {
 		err = io.ErrUnexpectedEOF
 	}

@@ -188,7 +188,7 @@ NewAgent returns an agent with fresh credentials. Call Gather to start collectin
 func (a *Agent) AddRemoteCandidate(c Candidate) error
 ```
 
-AddRemoteCandidate adds a candidate received from the peer. mDNS names are resolved in the background, with a 10 second limit; a name that does not resolve is dropped (and logged at debug level). Candidates that are not UDP or not component 1 are ignored without an error, and so are ".local" candidates when Config.MDNS is MDNSOff.
+AddRemoteCandidate adds a candidate received from the peer. mDNS names are resolved in the background, with a 10 second limit; a name that does not resolve is dropped (and logged at debug level). Candidates that are not UDP or not component 1 are ignored without an error, and so are ".local" candidates when Config.MDNS is MDNSOff and candidates beyond the first 100.
 
 <a name="Agent.Close"></a>
 ### func (\*Agent) Close

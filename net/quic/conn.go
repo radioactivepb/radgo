@@ -25,7 +25,8 @@ type Config struct {
 	// Default 30s.
 	MaxIdleTimeout time.Duration
 	// MaxIncomingUniStreams limits concurrent peer-initiated
-	// unidirectional streams. Default 100.
+	// unidirectional streams, counting those not yet accepted.
+	// Default 100.
 	MaxIncomingUniStreams uint64
 	// MaxIncomingStreams limits concurrent peer-initiated bidirectional
 	// streams. Default 0. Conn has no way to accept such streams yet and
@@ -569,11 +570,21 @@ func (c *Conn) AcceptUniStream(ctx context.Context) (*Stream, error) {
 		c.mu.Lock()
 		if len(c.acceptQ) > 0 {
 			s := c.acceptQ[0]
+			c.acceptQ[0] = nil
 			c.acceptQ = c.acceptQ[1:]
 			more := len(c.acceptQ) > 0
+			s.accepted = true
+			pending := false
+			if s.removed {
+				c.incomingUniFinished()
+				pending = c.maxStreamsPending
+			}
 			c.mu.Unlock()
 			if more {
 				signal(c.acceptNotify)
+			}
+			if pending {
+				c.kick()
 			}
 			return s, nil
 		}
@@ -615,12 +626,20 @@ func (c *Conn) maybeRemove(s *Stream) {
 	}
 	s.removed = true
 	delete(c.streams, s.id)
-	if s.id&3 == 3 {
-		c.incomingUniDone++
-		if c.maxIncomingUni-c.incomingUniDone < c.cfg.MaxIncomingUniStreams/2 {
-			c.maxIncomingUni = c.incomingUniDone + c.cfg.MaxIncomingUniStreams
-			c.maxStreamsPending = true
-		}
+	if s.id&3 == 3 && s.accepted {
+		c.incomingUniFinished()
+	}
+}
+
+// incomingUniFinished gives back the credit of a peer-initiated
+// unidirectional stream. A stream counts against the limit until it is
+// both finished and accepted, so streams the peer resets before
+// AcceptUniStream cannot pile up in acceptQ (#359).
+func (c *Conn) incomingUniFinished() {
+	c.incomingUniDone++
+	if c.maxIncomingUni-c.incomingUniDone < c.cfg.MaxIncomingUniStreams/2 {
+		c.maxIncomingUni = c.incomingUniDone + c.cfg.MaxIncomingUniStreams
+		c.maxStreamsPending = true
 	}
 }
 

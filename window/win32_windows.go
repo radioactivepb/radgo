@@ -140,6 +140,8 @@ type winBackend struct {
 	ui    *uiThread
 	modal int  // windows inside a size/move modal loop
 	com   bool // the UI thread holds a COM apartment (comInit)
+
+	lastMons []Monitor // the monitor list last reported
 }
 
 type keyDown struct {
@@ -331,6 +333,9 @@ type winWindow struct {
 	// ime records whether a password field has the input method
 	// detached; winWin.textInput reads and sets it on the app goroutine.
 	ime imeGate
+
+	hmon  win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
+	icons [2]win32.HICON // small and big icons from SetIcon, or 0
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -395,6 +400,7 @@ func (ww *winWindow) sync() {
 		w.frameReady = true
 	}
 	ww.syncState()
+	ww.checkMonitor()
 }
 
 func (ww *winWindow) syncState() {
@@ -463,7 +469,12 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 		ww.sync()
 		ww.refreshRate()
+		b.checkMonitors()
 		return 0, true
+	case wmDisplayChange:
+		b.checkMonitors()
+	case win32.WM_MOVE:
+		ww.checkMonitor()
 	case win32.WM_SETFOCUS:
 		b.focus = ww
 		w.focused = true
@@ -862,6 +873,7 @@ func (ww *winWindow) close() {
 		ww.destroyed = true
 		win32.DestroyWindow(ww.hwnd)
 	}
+	ww.freeIcons() // after the window that used them is gone
 	hwndTable.Delete(ww.hwnd)
 	for i, x := range b.windows {
 		if x == ww {

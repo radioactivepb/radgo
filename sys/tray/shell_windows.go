@@ -5,10 +5,7 @@ package tray
 import (
 	"context"
 	"image"
-	"runtime"
-	"strconv"
 	"strings"
-	"unsafe"
 
 	"git.radon.win/radon/radlib-go/v2/internal/winshell"
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
@@ -126,45 +123,10 @@ func (*winAPI) imageIcon(img image.Image) (win32.HICON, error) {
 }
 
 func (a *winAPI) namedIcon(name string) win32.HICON {
-	size := int32(winshell.SmallIconSize())
-	inst := win32.GetModuleHandle()
-	load := func(id uint16, name string) win32.HICON {
-		res, p := win32.MakeIntResource(id), (*uint16)(nil)
-		if name != "" {
-			p = win32.UTF16Ptr(name)
-			res = uintptr(unsafe.Pointer(p))
-		}
-		h, err := win32.LoadImage(inst, res, win32.IMAGE_ICON, size, size, 0)
-		runtime.KeepAlive(p)
-		if err != nil {
-			return 0
-		}
-		return win32.HICON(h)
+	h, shared := winshell.ResourceIcon(name, winshell.SmallIconSize())
+	if shared {
+		a.shared[h] = true
 	}
-	if n, ok := strings.CutPrefix(name, "#"); ok {
-		if id, err := strconv.ParseUint(n, 10, 16); err == nil && id > 0 {
-			if h := load(uint16(id), ""); h != 0 {
-				return h
-			}
-		}
-	} else if name != "" && !strings.ContainsRune(name, 0) {
-		if h := load(0, name); h != 0 {
-			return h
-		}
-	}
-	// The program's own icon, under the ID or name resource tools
-	// usually give the main icon group.
-	if h := load(1, ""); h != 0 {
-		return h
-	}
-	if h := load(0, "APP"); h != 0 {
-		return h
-	}
-	h, err := win32.LoadIcon(0, win32.MakeIntResource(win32.IDI_APPLICATION))
-	if err != nil {
-		return 0
-	}
-	a.shared[h] = true
 	return h
 }
 

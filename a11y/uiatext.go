@@ -17,8 +17,10 @@ package a11y
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -152,34 +154,61 @@ func enclosing(tx *Text, unit int32, b int) (int, int) {
 	}
 	switch unitOf(unit) {
 	case textUnitCharacter, textUnitWord:
-		// Both break before and after every line break (UAX #29), so
-		// the "\n" line start is a boundary to segment from.
-		ls := strings.LastIndexByte(s[:b], '\n') + 1
-		first := segment.FirstGrapheme[string]
-		if unitOf(unit) == textUnitWord {
-			first = segment.FirstWord[string]
-		}
-		for p := ls; p < len(s); {
-			n := first(s[p:])
-			if n <= 0 {
-				n = 1
-			}
-			if b < p+n {
-				return p, p + n
-			}
-			p += n
-		}
-		return b, len(s)
+		bs := segBounds(s, unitOf(unit))
+		// The last boundary at or before b, and the one after it.
+		k, _ := slices.BinarySearch(bs, int32(b+1))
+		return int(bs[k-1]), int(bs[k])
 	case textUnitLine:
 		if len(tx.Lines) > 0 {
-			st, en := span(s, tx.Lines, runes(s, b), 3)
-			return bytesAt(s, st), bytesAt(s, en)
+			return lineSpan(s, tx.Lines, b)
 		}
 		return hardLine(s, b)
 	case textUnitParagraph:
 		return hardLine(s, b)
 	}
 	return 0, len(s)
+}
+
+// segIndex caches the Character or Word boundaries of the last text
+// asked for, so a Move of count steps costs O(count) after one O(n)
+// pass, not O(line length) per step (review 2, U1). Texts are compared
+// by value; a snapshot's unchanged text is the same string, which
+// compares in O(1).
+var segIndex struct {
+	sync.Mutex
+	s  [2]string
+	at [2][]int32
+}
+
+// segBounds is every grapheme (unit Character) or word boundary of s,
+// 0 and len(s) included, in order. Segmenting the whole text equals
+// segmenting from each "\n" line start, because both break after every
+// line break (UAX #29 GB4, WB3a).
+func segBounds(s string, unit int32) []int32 {
+	k, first := 0, segment.FirstGrapheme[string]
+	if unit == textUnitWord {
+		k, first = 1, segment.FirstWord[string]
+	}
+	segIndex.Lock()
+	if bs := segIndex.at[k]; bs != nil && segIndex.s[k] == s {
+		segIndex.Unlock()
+		return bs
+	}
+	segIndex.Unlock()
+	bs := []int32{0}
+	for p := 0; p < len(s); {
+		n := first(s[p:])
+		if n <= 0 {
+			n = 1
+		}
+		for p += n; p < len(s) && !utf8.RuneStart(s[p]); p++ {
+		}
+		bs = append(bs, int32(p))
+	}
+	segIndex.Lock()
+	segIndex.s[k], segIndex.at[k] = s, bs
+	segIndex.Unlock()
+	return bs
 }
 
 // nextBoundary is the first unit boundary after b, or -1 at the end.
@@ -551,20 +580,7 @@ func rangeFindText(o *comObject, a *callArgs) uintptr {
 	case !fold:
 		at = strings.Index(hay, needle)
 	default:
-		match := func(i int) bool { return i+len(needle) <= len(hay) && strings.EqualFold(hay[i:i+len(needle)], needle) }
-		if backward {
-			for i := len(hay) - len(needle); i >= 0 && at < 0; i-- {
-				if utf8.RuneStart(hay[i]) && match(i) {
-					at = i
-				}
-			}
-		} else {
-			for i := 0; i+len(needle) <= len(hay) && at < 0; i++ {
-				if utf8.RuneStart(hay[i]) && match(i) {
-					at = i
-				}
-			}
-		}
+		at = indexFold(hay, needle, backward)
 	}
 	if at < 0 {
 		return uintptr(sOK) // NULL: not found
@@ -576,6 +592,69 @@ func rangeFindText(o *comObject, a *callArgs) uintptr {
 	}
 	give(a, 3, q, uiTextRange)
 	return uintptr(sOK)
+}
+
+// foldRune is the smallest rune of r's simple case-folding orbit, so two
+// runes are equal under strings.EqualFold exactly when their foldRunes
+// are.
+func foldRune(r rune) rune {
+	m := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		m = min(m, f)
+	}
+	return m
+}
+
+// indexFold is the byte offset of the first (or with backward, the last)
+// substring of hay that is len(needle) bytes long and equal to needle
+// under strings.EqualFold, or -1. It is a KMP search over case-folded
+// runes, so it costs O(len(hay) + len(needle)) whatever the client's
+// needle (review 2, U3).
+func indexFold(hay, needle string, backward bool) int {
+	if len(needle) > len(hay) {
+		return -1
+	}
+	var pat []rune
+	for _, r := range needle {
+		pat = append(pat, foldRune(r))
+	}
+	fail := make([]int, len(pat)) // KMP failure function
+	for i, k := 1, 0; i < len(pat); i++ {
+		for k > 0 && pat[i] != pat[k] {
+			k = fail[k-1]
+		}
+		if pat[i] == pat[k] {
+			k++
+		}
+		fail[i] = k
+	}
+	// starts[j%len(pat)] is the byte offset where the rune j runes back
+	// began, to find a match's start in O(1).
+	starts := make([]int, len(pat))
+	at, k, j := -1, 0, 0
+	for i, r := range hay {
+		starts[j%len(pat)] = i
+		j++
+		f := foldRune(r)
+		for k > 0 && f != pat[k] {
+			k = fail[k-1]
+		}
+		if f == pat[k] {
+			k++
+		}
+		if k == len(pat) {
+			k = fail[k-1]
+			st := starts[(j-len(pat))%len(pat)]
+			_, n := utf8.DecodeRuneInString(hay[i:])
+			if i+n-st == len(needle) {
+				at = st
+				if !backward {
+					return at
+				}
+			}
+		}
+	}
+	return at
 }
 
 func rangeAttribute(o *comObject, a *callArgs) uintptr {

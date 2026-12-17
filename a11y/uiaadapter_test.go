@@ -10,9 +10,13 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/internal/winhook"
@@ -957,5 +961,129 @@ func TestUIAUnits(t *testing.T) {
 	s := "a\U0001F600b"
 	if u16Len(s) != 4 || u16ToByte(s, 2) != 1 || u16ToByte(s, 3) != 5 || byteToU16(s, 5) != 3 {
 		t.Errorf("UTF-16 conversions: %d %d %d %d", u16Len(s), u16ToByte(s, 2), u16ToByte(s, 3), byteToU16(s, 5))
+	}
+}
+
+// TestUIAMoveLongLine: unit moves on one long line cost O(steps), not
+// O(line length) per step (review 2, U1). A screen reader picks the
+// count, up to maxMoves.
+func TestUIAMoveLongLine(t *testing.T) {
+	big := strings.Repeat("word é ", 1<<20/8) // about 1 MB, one line
+	tx := &Text{Value: big}
+	start := time.Now()
+	for _, unit := range []int32{textUnitCharacter, textUnitWord, textUnitLine, textUnitParagraph} {
+		for _, count := range []int{maxMoves, -maxMoves, 2000, -2000} {
+			moveBy(tx, unit, len(big)/2, count)
+		}
+		enclosing(tx, unit, len(big)/2)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("moves on a 1 MB line took %v", d)
+	}
+	// 200 KB, 2000 Character steps from the middle (the review's shape).
+	tx = &Text{Value: strings.Repeat("x", 200<<10)}
+	start = time.Now()
+	if b, n := moveBy(tx, textUnitCharacter, 100<<10, 2000); n != 2000 || b != 100<<10+2000 {
+		t.Errorf("moveBy: %d moved %d", b, n)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("2000 steps on a 200 KB line took %v", d)
+	}
+}
+
+// TestUIASegIndex: the cached boundaries give the same Character and
+// Word units as segmenting from the "\n" line start (the 2.1 code before
+// review 2), at every offset.
+func TestUIASegIndex(t *testing.T) {
+	ref := func(s string, unit int32, b int) (int, int) {
+		b = max(0, min(b, len(s)))
+		if b == len(s) {
+			b = prevRune(s, b)
+		}
+		for b > 0 && !utf8.RuneStart(s[b]) {
+			b--
+		}
+		ls := strings.LastIndexByte(s[:b], '\n') + 1
+		first := segment.FirstGrapheme[string]
+		if unit == textUnitWord {
+			first = segment.FirstWord[string]
+		}
+		for p := ls; p < len(s); {
+			n := max(first(s[p:]), 1)
+			if b < p+n {
+				return p, p + n
+			}
+			p += n
+		}
+		return b, len(s)
+	}
+	for _, s := range []string{
+		"ab cd\ne\u0301f",
+		"a\r\nb\n\nc\r\rd",
+		"can't stop 3.14 \U0001F1E9\U0001F1EA\U0001F1EB\U0001F1F7 x",
+		"\U0001F469\u200d\U0001F469\u200d\U0001F467 family\u00a0nbsp",
+		"日本語のテキスト。한국어 text",
+		"\n",
+		"x",
+	} {
+		tx := &Text{Value: s}
+		for _, unit := range []int32{textUnitCharacter, textUnitWord} {
+			for b := 0; b <= len(s); b++ {
+				st, en := enclosing(tx, unit, b)
+				if rs, re := ref(s, unit, b); st != rs || en != re {
+					t.Errorf("%q unit %d at %d: [%d %d), want [%d %d)", s, unit, b, st, en, rs, re)
+				}
+			}
+		}
+	}
+}
+
+// TestUIAIndexFold: the case-insensitive FindText search matches the
+// plain EqualFold scan it replaced, and stays linear on a needle that
+// almost matches everywhere (review 2, U3).
+func TestUIAIndexFold(t *testing.T) {
+	naive := func(hay, needle string, backward bool) int {
+		at := -1
+		for i := 0; i+len(needle) <= len(hay); i++ {
+			if utf8.RuneStart(hay[i]) && strings.EqualFold(hay[i:i+len(needle)], needle) {
+				at = i
+				if !backward {
+					break
+				}
+			}
+		}
+		return at
+	}
+	alpha := []string{"a", "A", "b", "ß", "ẞ", "k", "K", "\u212a", "σ", "Σ", "ς", "é", "\xff"}
+	rnd := uint32(1)
+	gen := func(n int) string {
+		var sb strings.Builder
+		for range n {
+			rnd = rnd*1664525 + 1013904223
+			sb.WriteString(alpha[int(rnd>>16)%len(alpha)])
+		}
+		return sb.String()
+	}
+	for i := range 3000 {
+		hay, needle := gen(i%40), gen(1+i%4)
+		if !utf8.ValidString(needle) {
+			// EqualFold over a byte slice matches "\xff" with any cut
+			// rune; indexFold matches whole characters only.
+			continue
+		}
+		for _, back := range []bool{false, true} {
+			if got, want := indexFold(hay, needle, back), naive(hay, needle, back); got != want {
+				t.Fatalf("indexFold(%q, %q, %v) = %d, want %d", hay, needle, back, got, want)
+			}
+		}
+	}
+	hay := strings.Repeat("a", 1<<20)
+	needle := strings.Repeat("A", 1<<19) + "b"
+	start := time.Now()
+	if at := indexFold(hay, needle, true); at != -1 {
+		t.Errorf("found at %d", at)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("1 MB search took %v", d)
 	}
 }

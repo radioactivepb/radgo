@@ -71,9 +71,10 @@ var openAdapter = func(ctx context.Context, o *a11y.Options) (accessAdapter, err
 // OpenAccess opens the accessibility adapter for app and waits until it
 // is ready. ctx bounds the opening only; the Access lives until Close.
 // On failure the result is nil, with a11y.Open's error: one wrapping
-// a11y.ErrUnsupported where no service runs, or one wrapping ctx.Err() when ctx was done first. The nil
-// Access may still be used (see Access), but as RunOptions.Access it
-// means "start one"; set RunOptions.NoAccess to run without.
+// a11y.ErrUnsupported where no service runs, or one wrapping ctx.Err()
+// when ctx was done first. The nil Access may still be used (see
+// Access), but as RunOptions.Access it means "start one"; set
+// RunOptions.NoAccess to run without.
 //
 // Call it on the UI goroutine. It blocks that goroutine while the
 // desktop starts its accessibility service, which can take seconds, so

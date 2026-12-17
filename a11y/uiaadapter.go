@@ -97,8 +97,12 @@ type uiaAdapter struct {
 
 // adapterThreadInit and adapterThreadExit, if set, run on the adapter
 // thread's locked OS thread at its start and end (Windows: COM in the
-// multithreaded apartment, section 9.3).
-var adapterThreadInit, adapterThreadExit func()
+// multithreaded apartment, section 9.3). adapterThreadExit runs only
+// when adapterThreadInit reported success, so COM's counts balance.
+var (
+	adapterThreadInit func() bool
+	adapterThreadExit func()
+)
 
 // newUIAAdapter starts an adapter on the system in outside and registers
 // it with the hook. The caller has checked opt.Native.
@@ -189,10 +193,7 @@ func (ad *uiaAdapter) adapterThread() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(ad.done)
-	if adapterThreadInit != nil {
-		adapterThreadInit()
-	}
-	if adapterThreadExit != nil {
+	if adapterThreadInit != nil && adapterThreadInit() && adapterThreadExit != nil {
 		defer adapterThreadExit()
 	}
 	for range ad.jobReady {

@@ -149,6 +149,7 @@ type decoder struct {
 	aliases int
 	active  map[*Node]bool // collections being decoded, to catch recursive aliases
 	merging map[*Node]bool // mappings being merged
+	merges  map[*Node]mergeSource
 }
 
 // enter marks a collection as being decoded; it fails when the collection
@@ -575,6 +576,56 @@ func (d *decoder) sequence(path []string, n *Node, rv reflect.Value) error {
 	return nil
 }
 
+// mergeSource is the expansion of a mapping used as a merge source: its
+// pairs, and the visits charged to the alias budget while expanding it.
+type mergeSource struct {
+	pairs  [][2]*Node
+	visits int
+}
+
+// mergePairs returns the expanded pairs of the merge source s. The
+// expansion of a mapping does not depend on who merges it, so it is done
+// once per decode and kept: a chain of mappings that each merge the one
+// before costs the size of what it expands to, not the cube of its length
+// (#419). A later use is charged the visits the first one
+// was, so the budget sees the same total as expanding again would give.
+// The result is shared; callers must not change it.
+func (d *decoder) mergePairs(path []string, n, s *Node) ([][2]*Node, error) {
+	if m, ok := d.merges[s]; ok {
+		if err := d.charge(path, s, m.visits); err != nil {
+			return nil, err
+		}
+		return m.pairs, nil
+	}
+	before := d.spent
+	// The merged pairs and the values decoded from them are all work
+	// added by the merge.
+	size, err := d.treeSize(s)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.charge(path, s, size); err != nil {
+		return nil, err
+	}
+	if s == n || d.merging[s] {
+		return nil, d.errf(path, s, "map merge refers to a mapping that contains itself")
+	}
+	if d.merging == nil {
+		d.merging = map[*Node]bool{}
+	}
+	d.merging[s] = true
+	sub, err := d.pairs(path, s)
+	delete(d.merging, s)
+	if err != nil {
+		return nil, err
+	}
+	if d.merges == nil {
+		d.merges = map[*Node]mergeSource{}
+	}
+	d.merges[s] = mergeSource{sub, d.spent - before}
+	return sub, nil
+}
+
 // pairs returns a mapping's key/value nodes with merge keys expanded and
 // duplicate keys rejected.
 func (d *decoder) pairs(path []string, n *Node) ([][2]*Node, error) {
@@ -601,24 +652,7 @@ func (d *decoder) pairs(path []string, n *Node) ([][2]*Node, error) {
 				if s.Kind != MappingNode {
 					return nil, d.errf(path, s, "map merge requires a mapping or a sequence of mappings")
 				}
-				// The merged pairs and the values decoded from them are
-				// all work added by the merge.
-				size, err := d.treeSize(s)
-				if err != nil {
-					return nil, err
-				}
-				if err := d.charge(path, s, size); err != nil {
-					return nil, err
-				}
-				if s == n || d.merging[s] {
-					return nil, d.errf(path, s, "map merge refers to a mapping that contains itself")
-				}
-				if d.merging == nil {
-					d.merging = map[*Node]bool{}
-				}
-				d.merging[s] = true
-				sub, err := d.pairs(path, s)
-				delete(d.merging, s)
+				sub, err := d.mergePairs(path, n, s)
 				if err != nil {
 					return nil, err
 				}

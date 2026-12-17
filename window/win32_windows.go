@@ -46,10 +46,9 @@ import (
 // timer rate (the monitor's refresh rate, at most about 100 Hz), and the
 // app's code runs while Windows is inside the drag, so an app that takes
 // long over a frame makes the drag stutter. Other modal loops (the
-// system menu, window menus) still stop drawing until they end. Popups
-// are not native windows yet (NewPopup returns ErrNoPopups, so widget
-// draws menus inside the window), input methods use the system's
-// default composition window, and drag and drop is not supported.
+// system menu, window menus) still stop drawing until they end. Input
+// methods use the system's default composition window, and drag and
+// drop is not supported. Popups are in popup_windows.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -113,6 +112,7 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 		}
 	}
 	if mh != nil {
+		watchPopups(mh, msg, wp) // popup_windows.go
 		if r, done := mh.handle(h, msg, wp, lp); done {
 			return r
 		}
@@ -330,7 +330,8 @@ type winWindow struct {
 
 	// ime records whether a password field has the input method
 	// detached; winWin.textInput reads and sets it on the app goroutine.
-	ime imeGate
+	ime   imeGate
+	popup *popupState // nil for a top-level window (popup_windows.go)
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -814,6 +815,9 @@ func (ww *winWindow) previousFrame() *gfx.Surface {
 }
 
 func (ww *winWindow) present(damage []gfx.Rect) error {
+	if ww.popup != nil {
+		return ww.presentPopup()
+	}
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
@@ -871,8 +875,7 @@ func (ww *winWindow) close() {
 	}
 }
 
-func (ww *winWindow) reposition(PopupOptions) bool { return false }
-func (ww *winWindow) acceptDrop(string)            {}
+func (ww *winWindow) acceptDrop(string) {}
 
 // detachIME keeps the input method out of a password field, as
 // ES_PASSWORD does for an edit control (#159): with off set the window's
@@ -906,10 +909,6 @@ func (ww *winWindow) startDrag(map[string][]byte) bool {
 func (ww *winWindow) exportHandle() string { return "" }
 
 func (ww *winWindow) native() uintptr { return uintptr(ww.hwnd) }
-
-func (b *winBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return nil, ErrNoPopups
-}
 
 // --- keyboard ---
 

@@ -1,0 +1,27 @@
+Test data for text/glob. Nothing here is copied from another project's
+test suite; every input was written for radlib-go (DESIGN.md,
+"Conformance plan": no rows of git's t3070 or rsync's wildtest.txt).
+
+oracle/corpus.json
+    Our own patterns, names, ignore-file trees and brace patterns.
+oracle/main.go
+    Runs git and bash as programs on corpus.json plus seeded random
+    inputs and writes oracle.json. Run from text/glob:
+        go run ./testdata/oracle > testdata/oracle.json
+    It needs git and bash on PATH and records their versions.
+oracle.json
+    Their answers, read by oracle_test.go: git 2.43.0 (the system
+    binary; the design planned a build of v2.47.1) and bash 5.2.21.
+    - patterns: for each pattern P, git check-ignore --no-index -v on
+      every name with the single rule "/P" (and core.ignorecase on and
+      off). This replaces the planned "test-tool wildmatch", which
+      needs a git source build; TestOraclePatterns compares only names
+      no parent directory decided.
+    - ignore: check-ignore -v verdicts for small trees of .gitignore
+      files, ours and random.
+    - braces: bash --norc -c 'set -f; printf "%s\n" PATTERN' on a
+      corpus restricted to [a-z0-9{},\/*?.].
+fuzz/
+    Regression inputs found by go test -fuzz.
+
+Default go test reads only the JSON file; git and bash are not needed.

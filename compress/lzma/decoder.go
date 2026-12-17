@@ -132,8 +132,11 @@ func (w *window) put(b byte) {
 }
 
 // valid reports whether a match distance (0-based) reaches real history.
+// The compares are in int64: int(dist) is negative on 32-bit platforms
+// for a distance of 2^31 or more, which then passed as inside any
+// dictionary (#431).
 func (w *window) valid(dist uint32) bool {
-	return int64(dist) < w.total && int(dist) < w.size
+	return int64(dist) < w.total && int64(dist) < int64(w.size)
 }
 
 // copyMatch copies up to n bytes from dist back and returns how many fit.

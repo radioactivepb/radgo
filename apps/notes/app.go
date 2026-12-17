@@ -207,7 +207,7 @@ func (a *App) build() {
 	a.content = widget.Column(a.menuBar(), toolbar, widget.Grow(a.body, 1), a.status).WithGap(0)
 	a.root.SetContent(a.content)
 	a.root.OnKey = a.key
-	a.root.OnClose = func() bool { a.flush(); return true }
+	a.root.OnClose = a.mayClose
 }
 
 func (a *App) menuBar() *widget.MenuBar {
@@ -405,10 +405,30 @@ func (a *App) key(e *widget.KeyEvent) bool {
 }
 
 func (a *App) quit() {
-	a.flush()
+	if !a.mayClose() {
+		return
+	}
 	if w, ok := a.root.Host().(*window.Window); ok {
 		w.Close()
 	}
+}
+
+// mayClose saves the open note and reports whether the window may
+// close. When the save fails it asks first, since the edits that did
+// not save live only in the editor (#203).
+func (a *App) mayClose() bool {
+	a.flush()
+	if a.saveErr == nil {
+		return true
+	}
+	a.root.Confirm("Not saved", "Could not save “"+Title(a.cur)+"”: "+a.saveErr.Error()+". Quit anyway and lose the changes?", "Quit", "Cancel", func(ok bool) {
+		if ok {
+			if w, ok := a.root.Host().(*window.Window); ok {
+				w.Close() // not root.Close, which would ask again
+			}
+		}
+	})
+	return false
 }
 
 // --- notes ---
@@ -500,6 +520,16 @@ func (a *App) externalChange() {
 // current note first.
 func (a *App) open(rel string) {
 	a.flush()
+	if a.saveErr != nil {
+		// Stay: the edits that did not save are only in the editor, and
+		// loading a note (another, or this one from disk) would drop
+		// them (#203). Point the tabs and the sidebar back at it.
+		if i := a.tabIndex(a.cur); i >= 0 {
+			a.tabs.Select(i)
+		}
+		a.reveal(a.cur)
+		return
+	}
 	text, err := a.store.Read(rel)
 	if err != nil {
 		a.say("Cannot open " + rel + ": " + err.Error())
@@ -676,10 +706,12 @@ func (a *App) flush() {
 		a.saveTimer = nil
 	}
 	if a.cur == "" {
+		a.saveErr = nil // no note is open, so nothing is unsaved
 		return
 	}
 	text := a.editor.Text()
 	if text == a.saved {
+		a.saveErr = nil // nothing is left unsaved (#203)
 		return
 	}
 	if err := a.store.Write(a.cur, text); err != nil {
@@ -737,6 +769,10 @@ func firstLineTitle(text string) string {
 // typing names it.
 func (a *App) newNote() string {
 	a.flush()
+	if a.saveErr != nil {
+		// The open note could not be saved: stay on it, as open does (#203).
+		return ""
+	}
 	rel, err := a.store.Create(a.newNoteDir(), "Untitled", "# Untitled\n\n")
 	if err != nil {
 		a.say("Cannot create a note: " + err.Error())
@@ -885,6 +921,9 @@ func (a *App) chooseFolder() {
 			return
 		}
 		a.flush()
+		if a.saveErr != nil {
+			return // keep the edits that did not save (#203)
+		}
 		a.set.NotesDir = e.Paths[0]
 		a.saveSettingsSoon()
 		a.store.Root = e.Paths[0]

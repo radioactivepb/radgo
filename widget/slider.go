@@ -24,6 +24,8 @@ type Slider struct {
 	// until it is next set.
 	Min, Max float64
 	// Step rounds values to multiples of Step from Min; 0 is continuous.
+	// Right, Up and Page Up move the value toward Max, also when Max is
+	// below Min.
 	Step     float64
 	value    float64
 	OnChange func(v float64) // the user changed the value, if set
@@ -193,7 +195,9 @@ func (s *Slider) Event(e Event) bool {
 
 func (s *Slider) keyStep() float64 {
 	if s.Step > 0 {
-		return s.Step
+		// Toward Max, like the unstepped step below, also when Max is
+		// below Min (#197).
+		return math.Copysign(s.Step, s.Max-s.Min)
 	}
 	return (s.Max - s.Min) / 100
 }

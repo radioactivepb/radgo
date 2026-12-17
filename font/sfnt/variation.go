@@ -142,11 +142,16 @@ type NamedInstance struct {
 // and fvar may declare 65,535 with an axis map each.
 const maxNamedInstances = 1024
 
+// maxInstanceName caps an instance's Name and PostScriptName, in
+// characters: real ones are short ("Condensed SemiBold Italic"), and
+// PostScript names are at most 63.
+const maxInstanceName = 256
+
 // NamedInstances returns the named instances of a variable font, in fvar
 // order, or nil for a font that is not variable (see Axes). A font that
-// declares more than 1024 lists its first 1024, and records past the
-// end of the table are dropped. Pass an instance's Coords to Instance to
-// draw it.
+// declares more than 1024 lists its first 1024, records past the
+// end of the table are dropped, and names are cut to 256 characters.
+// Pass an instance's Coords to Instance to draw it.
 func (f *Font) NamedInstances() []NamedInstance {
 	if f.vf == nil {
 		return nil
@@ -158,23 +163,38 @@ func (f *Font) NamedInstances() []NamedInstance {
 	if size < coords {
 		return nil
 	}
-	var out []NamedInstance
+	// Only records that fit in the table count, whatever fvar declares.
 	base := off + nAxes*axisSize
-	for i := 0; i < min(count, maxNamedInstances); i++ {
+	n := min(count, maxNamedInstances, max(0, len(fv)-base)/size)
+	if n == 0 {
+		return nil
+	}
+	out := make([]NamedInstance, n)
+	ids := make([][2]NameID, n) // subfamily and PostScript name IDs
+	names := make(map[NameID]string)
+	for i := range out {
 		r := fv.slice(base+i*size, size)
-		if r == nil {
-			break
-		}
-		ni := NamedInstance{Name: f.Name(NameID(r.u16(0))), Coords: make(map[string]float64, nAxes)}
-		for j, a := range f.vf.axes {
-			ni.Coords[a.Tag] = fixed(r.u32(4 + 4*j))
-		}
+		ids[i] = [2]NameID{NameID(r.u16(0)), 0xFFFF}
 		if size >= coords+2 {
-			if id := r.u16(coords); id != 0xFFFF {
-				ni.PostScriptName = f.Name(NameID(id))
+			ids[i][1] = NameID(r.u16(coords))
+		}
+		for _, id := range ids[i] {
+			if id != 0xFFFF {
+				names[id] = ""
 			}
 		}
-		out = append(out, ni)
+		out[i].Coords = make(map[string]float64, nAxes)
+		for j, a := range f.vf.axes {
+			out[i].Coords[a.Tag] = fixed(r.u32(4 + 4*j))
+		}
+	}
+	// One pass over the name table for all the IDs, each name cut short:
+	// a hostile font can give each instance its own ID, all aliasing one
+	// 64 KB string, and calling Name per instance cost 448 MB from a
+	// 76 KB font.
+	f.namesCapped(names, maxInstanceName)
+	for i, id := range ids {
+		out[i].Name, out[i].PostScriptName = names[id[0]], names[id[1]]
 	}
 	return out
 }

@@ -1,5 +1,5 @@
 <#
- run-smoke-2.0.ps1 - v2.0.0 smoke tests as a factory acceptance test (Windows 11 x86_64, PowerShell 5.1+).
+ run-smoke-2.0.ps1 - v2.0.0 smoke tests as a factory acceptance test (Windows 11 x86_64 or arm64, PowerShell 5.1+).
  Source of truth: ..\v2.0.0-smoke-tests.md. The instructions for you are read from that file.
 
  Run:  powershell -ExecutionPolicy Bypass -File .\run-smoke-2.0.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]
@@ -22,8 +22,8 @@ param(
 if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot be used together."; exit 2 }
 
 # The commits under test. Change them here only.
-$RadlibCommit = "2b543638"
-$RaduiCommit  = "b093a4ae"
+$RadlibCommit = "6a2be7a2"
+$RaduiCommit  = "6c832071"
 
 $Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "Downloads\radtest-2.0" }
 $LogDir = Join-Path $Base "logs"
@@ -79,7 +79,21 @@ $script:DisplayScale = ""
 $StartTs = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 $StartTime = Get-Date
 $DateStamp = Get-Date -Format "yyyy-MM-dd"
-$Report = Join-Path $Base "smoke-report-windows-$DateStamp.md"
+# The machine's architecture (the OS, not this process): amd64 (x86_64) or arm64.
+function Get-WinArch {
+    $a = ""
+    try { $a = "$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)" } catch { $a = "" }
+    if (-not $a) { $a = $env:PROCESSOR_ARCHITEW6432 }
+    if (-not $a) { $a = $env:PROCESSOR_ARCHITECTURE }
+    switch -Regex ($a.ToUpper()) {
+        '^(X64|AMD64)$' { return "amd64" }
+        '^ARM64$' { return "arm64" }
+        '^(X86)$' { return "x86" }
+        default { return $(if ($a) { $a.ToLower() } else { "unknown" }) }
+    }
+}
+$WinArch = Get-WinArch
+$Report = Join-Path $Base "smoke-report-windows-$WinArch-$DateStamp.md"
 $script:GoVersion = ""
 $script:LibRev = "unknown"
 $script:UiRev = "unknown"
@@ -244,12 +258,20 @@ New-Item -ItemType Directory -Force -Path $Kit | Out-Null
 Copy-Item -LiteralPath (Join-Path $KitSrc "v2.0.0-smoke-tests.md") -Destination $Kit
 Copy-Item -LiteralPath (Join-Path $KitSrc "helpers") -Destination $Kit -Recurse
 
-Write-Host "== v2.0.0 smoke test (windows) =="
+Write-Host "== v2.0.0 smoke test (windows $WinArch) =="
+Write-Host "Windows architecture: $WinArch  (PowerShell process: $env:PROCESSOR_ARCHITECTURE)"
+if ($WinArch -ne "amd64" -and $WinArch -ne "arm64") { Write-Host "Note: this list is for Windows 11 x86_64 or arm64; this machine says $WinArch." }
 Write-Host "Work dir: $Base"
 Write-Host "Toolchain: GOTOOLCHAIN=$($env:GOTOOLCHAIN) (Go may download it on first use; this can take a minute)"
 $script:GoVersion = (& go version 2>&1 | ForEach-Object { "$_" }) -join " "
 if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: 'go version' failed: $($script:GoVersion)"; exit 1 }
 Write-Host $script:GoVersion
+$script:GoHostArch = ""
+try { $script:GoHostArch = ((& go env GOHOSTARCH 2>&1 | ForEach-Object { "$_" }) -join "").Trim() } catch { }
+if ($script:GoHostArch) {
+    Write-Host "Go runs as: $($script:GoHostArch)"
+    if ($WinArch -eq "arm64" -and $script:GoHostArch -ne "arm64") { Write-Host "Note: this Go is the x64 build running under emulation. For a native test install the arm64 Go (winget install GoLang.Go picks it on arm64)." }
+}
 
 function SyncRepo([string]$name, [string]$commit) {
     $dir = Join-Path $Base $name
@@ -711,11 +733,11 @@ function Run-Manual {
 function Write-Report {
     $os = $null
     if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue }
-    $arch = $env:PROCESSOR_ARCHITECTURE
+    $arch = "$WinArch (OS); PowerShell process $env:PROCESSOR_ARCHITECTURE; Go host $($script:GoHostArch)"
     $mode = $(if ($script:AutoOnlyEff) { 'auto-only' } elseif ($ManualOnly) { 'manual-only' } else { 'full' })
     if ($WithOptional) { $mode += ", with optional items" }
     $out = New-Object System.Collections.ArrayList
-    [void]$out.Add("# v2.0.0 smoke test report (windows)")
+    [void]$out.Add("# v2.0.0 smoke test report (windows $WinArch)")
     [void]$out.Add("")
     [void]$out.Add("- Run started: $StartTs (finished $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))")
     [void]$out.Add("- Mode: $mode$(if ($Only) { ', only ' + $Only })")

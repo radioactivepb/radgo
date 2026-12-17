@@ -1,17 +1,18 @@
 #!/bin/bash
-# run-smoke-2.0.sh - v2.0.0 smoke tests as a factory acceptance test (macOS and Fedora KDE Plasma Wayland).
+# run-smoke-2.0.sh - v2.0.0 smoke tests as a factory acceptance test (macOS on Apple silicon, Fedora KDE Plasma Wayland x86_64, Raspberry Pi OS Wayland on a Pi 5).
 # Source of truth: ../v2.0.0-smoke-tests.md. The instructions for you are read from that file.
 #
 # Usage:  bash run-smoke-2.0.sh [--auto-only | --manual-only] [--only M3,M9] [--with-optional] [--help]
 #   --auto-only      run only the automatic items (no questions; you can walk away)
 #   --manual-only    run only the items that need your eyes or hands
-#   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MZ | F1..F13, F8B, F10B, F10C, FX1..FX4, FC1..FC5, FZ)
+#   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MZ | F1..F13, F8B, F10B, F10C, FX1..FX4, FC1..FC5, FZ; on a Pi the F list minus F5, F6, F13, FC3, FC5 and FX1..FX4)
 #   --with-optional  also run the items marked optional (they are skipped by default)
 #
 # Dev options (testing the script itself; Josh does not need these):
 #   RADTEST_SRC=<dir>          clone from <dir>/<repo> instead of https://git.radon.win/radon/<repo>.git
 #   RADTEST_DIR=<dir>          work dir instead of ~/Downloads/radtest-2.0
 #   RADTEST_GOTOOLCHAIN=<tc>   instead of go1.26.12
+#   RADTEST_DISTRO=<d>         fedora or rpios, instead of detecting it from /etc/os-release
 #
 # Bash 3.2 compatible (macOS default /bin/bash): no associative arrays, no ${v,,}, no mapfile.
 # Everything runs inside main(), which is called on the last line: the script checks out
@@ -22,8 +23,8 @@
 # names the script made; functions are called through "item_$id".)
 
 # The commits under test. Change them here only.
-RADLIB_COMMIT=2b543638
-RADUI_COMMIT=b093a4ae
+RADLIB_COMMIT=6a2be7a2
+RADUI_COMMIT=6c832071
 
 BASE="${RADTEST_DIR:-$HOME/Downloads/radtest-2.0}"
 LOGDIR="$BASE/logs"
@@ -48,7 +49,7 @@ while [ $# -gt 0 ]; do
     --with-optional) WITH_OPT=1 ;;
     --only) shift; ONLY=$(printf '%s' "$1" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
     --only=*) ONLY=$(printf '%s' "${1#--only=}" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
   esac
   shift
@@ -74,9 +75,39 @@ say() { printf '%s\n' "$*"; }
 # ---------- OS detection ----------
 case "$(uname -s)" in
   Darwin) OSNAME=mac ;;
-  Linux)  OSNAME=fedora ;;
+  Linux)  OSNAME=fedora ;;   # every Linux machine: Fedora (DISTRO=fedora) or Raspberry Pi OS (DISTRO=rpios)
   *) echo "Unsupported OS $(uname -s). Use run-smoke-2.0.ps1 on Windows."; exit 2 ;;
 esac
+
+# DISTRO and ARCH (Linux): Raspberry Pi OS is told apart by /etc/os-release.
+ARCH=$(uname -m)
+DISTRO=other; DISTRO_PRETTY=""
+if [ "$OSNAME" = fedora ] && [ -r /etc/os-release ]; then
+  _id=$(grep -E '^ID=' /etc/os-release | head -1 | cut -d= -f2 | tr -d '"')
+  _idlike=$(grep -E '^ID_LIKE=' /etc/os-release | head -1 | cut -d= -f2 | tr -d '"')
+  DISTRO_PRETTY=$(grep -E '^PRETTY_NAME=' /etc/os-release | head -1 | cut -d= -f2 | tr -d '"')
+  case "$_id" in
+    fedora) DISTRO=fedora ;;
+    raspbian) DISTRO=rpios ;;
+    *) case " $_idlike " in *" fedora "*) DISTRO=fedora ;; esac ;;
+  esac
+  # Raspberry Pi OS on 64 bit says ID=debian; the Pi model file and the Pi repository tell it apart.
+  if [ "$DISTRO" = other ] && { grep -qi 'raspberry pi' /proc/device-tree/model 2>/dev/null || grep -qi raspberry /etc/os-release 2>/dev/null || [ -e /etc/rpi-issue ] || [ -e /etc/apt/sources.list.d/raspi.list ] || [ -e /etc/apt/sources.list.d/raspi.sources ]; }; then DISTRO=rpios; fi
+fi
+[ -n "${RADTEST_DISTRO:-}" ] && DISTRO=$RADTEST_DISTRO   # dev only: pretend to be fedora or rpios
+REPORT_TAG=$OSNAME
+[ "$DISTRO" = rpios ] && REPORT_TAG=raspberrypi
+# Session and compositor (Linux): printed in the report; labwc on current Pi OS images, Wayfire on older ones.
+SESSION_TYPE="${XDG_SESSION_TYPE:-unset}"
+COMPOSITOR=""
+detect_compositor() {
+  local c
+  for c in labwc wayfire plasmashell kwin_wayland; do
+    if pgrep -x "$c" >/dev/null 2>&1; then COMPOSITOR="$COMPOSITOR${COMPOSITOR:+ }$c"; fi
+  done
+  [ -z "$COMPOSITOR" ] && COMPOSITOR="${XDG_CURRENT_DESKTOP:-unknown}"
+}
+[ "$OSNAME" = fedora ] && detect_compositor
 
 # AUTO_IDS run by themselves. MANUAL_IDS need your eyes (EYES) or your hands (HANDS).
 if [ "$OSNAME" = mac ]; then
@@ -89,7 +120,25 @@ else
   MANUAL_IDS="F3 F5 F6 F7 F9 F10 F10B F10C F11 F12 F13 FX2 FX3 FX4 FC1 FC2 FC3 FC4"
   OPTIONAL_IDS="F3 F4 F6 F8B F12 FC1 FC2 FC3 FC4 FC5"
   LAST_ID=FZ
+  PI_SKIP=""
+  if [ "$DISTRO" = rpios ]; then
+    # Raspberry Pi 5: the Fedora list minus the KDE, x86 and Fedora-only items, which are recorded as SKIP.
+    PI_SKIP="F5 F6 F13 FC3 FC5 FX1 FX2 FX3 FX4"
+    AUTO_IDS="F1 F2 F4 F8 F8B"
+    MANUAL_IDS="F3 F7 F9 F10 F10B F10C F11 F12 FC1 FC2 FC4"
+    OPTIONAL_IDS="F3 F4 F8B F12 FC1 FC2 FC4"
+  fi
 fi
+pi_skip_reason() {
+  case "$1" in
+    F5) echo "Plasma notification actions; not run on the Pi (the freedesktop notify path is tested on Fedora)" ;;
+    F6) echo "plasmashell restart; there is no plasmashell on the Pi" ;;
+    F13) echo "the Windows-built Notes archive is linux-amd64 and cannot run on arm64" ;;
+    FC3) echo "needs kscreen-doctor (KDE); not run on the Pi" ;;
+    FC5) echo "the 32-bit x86 loader does not exist on arm64" ;;
+    FX1|FX2|FX3|FX4) echo "X11 backend items are Fedora only (Josh's list)" ;;
+  esac
+}
 
 item_title() {
   case "$1" in
@@ -120,8 +169,8 @@ item_title() {
     F5) echo "sys/notify on Plasma: actions, dismiss, icon path, tiny timeout" ;;
     F6) echo "#50 notifications across a panel restart (optional)" ;;
     F7) echo "sys/tray icon, tooltip and menu" ;;
-    F8) echo "sys/keyring with KDE Wallet" ;;
-    F8B) echo "TestLive against KDE Wallet (optional)" ;;
+    F8) echo "sys/keyring with the Secret Service (KDE Wallet; none is normal on a Pi)" ;;
+    F8B) echo "TestLive against the Secret Service (optional)" ;;
     F9) echo "Notes app with the new tray and notify calls" ;;
     F12) echo "Orca on the palette and the code editor (optional, report only)" ;;
     F13) echo "#185 Notes archive built on Windows runs here" ;;
@@ -166,7 +215,7 @@ SCALE_OUTPUT=""; SCALE_ORIG=""
 DISPLAY_SCALE=""
 START_TS=$(date '+%Y-%m-%d %H:%M:%S')
 DATE_STAMP=$(date '+%Y-%m-%d')
-REPORT="$BASE/smoke-report-$OSNAME-$DATE_STAMP.md"
+REPORT="$BASE/smoke-report-$REPORT_TAG-$DATE_STAMP.md"
 LIB_REV=""; UI_REV=""; GO_VERSION=""
 TRASH_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"
 if [ "$OSNAME" = mac ]; then
@@ -304,16 +353,31 @@ setup() {
   export GOFLAGS=-modcacherw
   unset GOARCH GOOS GODEBUG
 
+  if [ "$OSNAME" = mac ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+    echo "This Mac is not Apple silicon. Intel Macs are not supported or tested in 2.0, so this list does not run here."
+    exit 2
+  fi
   if [ "$OSNAME" = fedora ]; then
-    if [ -r /etc/os-release ]; then
-      local id_like
-      id_like=$(grep -E '^ID=' /etc/os-release | head -1 | cut -d= -f2 | tr -d '"')
-      [ "$id_like" = fedora ] || echo "Note: this is '$id_like', not Fedora; running the Fedora list anyway."
+    echo "Linux: ${DISTRO_PRETTY:-unknown} (detected as $DISTRO), arch $ARCH, session $SESSION_TYPE, compositor $COMPOSITOR"
+    [ "$DISTRO" = other ] && echo "Note: this is not Fedora or Raspberry Pi OS; running the Fedora list anyway."
+    if [ "$DISTRO" = rpios ] && [ "$ARCH" != aarch64 ] && [ "$ARCH" != arm64 ]; then
+      echo "Note: the Raspberry Pi list is for a 64-bit (arm64) Pi OS; this reports $ARCH."
     fi
     if [ "${XDG_SESSION_TYPE:-}" = x11 ]; then
-      echo "This list is for the Plasma Wayland session, and this is an X11 session."
-      echo "Log out, pick 'Plasma (Wayland)' on the login screen, log in and run this script again."
+      if [ "$DISTRO" = rpios ]; then
+        echo "This list is for the Wayland session, and this is an X11 session."
+        echo "Switch to Wayland: run  sudo raspi-config  then Advanced Options > Wayland > labwc, reboot, log in and run this script again."
+      else
+        echo "This list is for the Plasma Wayland session, and this is an X11 session."
+        echo "Log out, pick 'Plasma (Wayland)' on the login screen, log in and run this script again."
+      fi
       exit 2
+    fi
+    if [ "$DISTRO" = rpios ]; then
+      case " $COMPOSITOR " in
+        *" labwc "*|*" wayfire "*) ;;
+        *) echo "Note: neither labwc nor wayfire is running (compositor: $COMPOSITOR); the report will say so." ;;
+      esac
     fi
     # Never fall back to X11 (XWayland) by accident.
     [ -n "${WAYLAND_DISPLAY:-}" ] && export RADUI_BACKEND=wayland
@@ -328,10 +392,25 @@ setup() {
   if ! command -v go >/dev/null 2>&1; then
     echo "ERROR: 'go' is not installed (or not on PATH)."
     if [ "$OSNAME" = mac ]; then echo "Install it with:  brew install go   then open a new Terminal and re-run."
+    elif [ "$DISTRO" = rpios ]; then pi_install_help
     else echo "Install it with:  sudo dnf install -y golang git gcc wl-clipboard orca libsecret glib2 kscreen python3 kwrite"; fi
     exit 1
   fi
-  if ! command -v git >/dev/null 2>&1; then echo "ERROR: 'git' is not installed."; exit 1; fi
+  if [ "$DISTRO" = rpios ]; then
+    local gv
+    gv=$(go env GOVERSION 2>/dev/null | sed 's/^go//' | cut -d. -f1,2)
+    case "$gv" in
+      1.[0-9]|1.1[0-9]|1.2[0-3]|"")
+        echo "ERROR: this Go is $gv; the kit needs Go 1.24 or newer (Pi OS's apt golang is older on some images)."
+        pi_go_tarball_help; exit 1 ;;
+    esac
+    pi_missing_tools
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    echo "ERROR: 'git' is not installed."
+    [ "$DISTRO" = rpios ] && echo "Install it with:  sudo apt install -y git"
+    exit 1
+  fi
 
   # Copy the kit (this script's ../: the item texts and the helpers) before
   # the checkouts move: this script may live in $LIB itself.
@@ -360,6 +439,32 @@ setup() {
   LIB_REV=$(git -C "$LIB" rev-parse --short=8 HEAD)
   UI_REV=$(git -C "$UI" rev-parse --short=8 HEAD)
   GO_VERSION=$(go version 2>&1)
+}
+
+# Raspberry Pi OS: the exact install commands.
+PI_APT_LINE="sudo apt update && sudo apt install -y golang git gcc wl-clipboard orca python3-pyatspi libsecret-tools libglib2.0-bin mousepad"
+pi_go_tarball_help() {
+  echo "Install Go from the Go website instead (arm64), in this order:"
+  echo "  cd ~/Downloads/radtest-2.0 && curl -fLO https://go.dev/dl/go1.26.12.linux-arm64.tar.gz"
+  echo "  sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.26.12.linux-arm64.tar.gz && rm go1.26.12.linux-arm64.tar.gz"
+  echo "  export PATH=/usr/local/go/bin:\$PATH"
+  echo "  go version"
+  echo "Then re-run this script in the same terminal. (Add the export line to ~/.profile to keep it; the kit does not touch that file.)"
+}
+pi_install_help() {
+  echo "Install the tools with this line, then re-run:"
+  echo "  $PI_APT_LINE"
+  echo "If 'go version' then says older than 1.24, use the Go website tarball instead:"
+  pi_go_tarball_help
+}
+pi_missing_tools() { # prints the apt line when a tool the items use is missing (nothing stops)
+  local t miss=""
+  for t in git gcc wl-paste mousepad gio; do command -v "$t" >/dev/null 2>&1 || miss="$miss $t"; done
+  if [ -n "$miss" ]; then
+    echo "Missing tools:$miss. Install them with:"
+    echo "  $PI_APT_LINE"
+    echo "(items that need a missing tool say so and skip)"
+  fi
 }
 
 sync_repo() { # name commit
@@ -611,7 +716,8 @@ item_keyring() { # M6 F8
   if [ "$OSNAME" = mac ]; then
     say "If the Mac asks whether qa2sys may use the login keychain, click Always Allow (or Allow) and type your Mac password if it asks."
   else
-    say "If a window titled \"KDE Wallet Service\" asks for your wallet password while this runs, type it and click Open (KDE may ask once; that is normal)."
+    [ "$DISTRO" = rpios ] && say "Raspberry Pi OS has no Secret Service by default: \"not available\" (a SKIP) is a normal answer here; a keyring service such as gnome-keyring would make it run."
+    [ "$DISTRO" != rpios ] && say "If a window titled \"KDE Wallet Service\" asks for your wallet password while this runs, type it and click Open (KDE may ask once; that is normal)."
     if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
       rec "$id" FAIL "DBUS_SESSION_BUS_ADDRESS is not set; run the script from a terminal inside the Plasma session"; return
     fi
@@ -785,6 +891,7 @@ item_FC5() {
   local id=FC5 res=PASS notes=""
   begin_item "$id"
   if [ ! -e /lib/ld-linux.so.2 ]; then rec "$id" SKIP "no 32-bit loader: sudo dnf install -y glibc.i686, then --only FC5"; return; fi
+  if [ "$ARCH" != x86_64 ]; then rec "$id" SKIP "the 32-bit x86 loader is for x86_64 machines (this is $ARCH)"; return; fi
   runlog "$LIB" env GOARCH=386 go test -short -count=1 -v ./sys/ffi/...
   grep -q '^--- PASS: TestDynlink386' "$STEP_OUT" || bad "TestDynlink386 did not PASS"
   grep -qE '^(FAIL|panic)' "$STEP_OUT" && bad "FAIL or panic lines"
@@ -1038,6 +1145,20 @@ item_MC4() {
   fold_answer
   rec MC4 "$res" "$notes" "$APP_LOG"
 }
+# open_editor: starts the text editor the items call "KWrite": KWrite on Fedora KDE, Mousepad on Raspberry Pi OS. Sets ED_PID.
+ED_PID=""
+open_editor() {
+  local e
+  ED_PID=""
+  if [ "$DISTRO" = rpios ]; then
+    for e in mousepad gedit featherpad; do
+      if command -v "$e" >/dev/null 2>&1; then "$e" >/dev/null 2>&1 & ED_PID=$!; say "Opened $e: wherever the text says KWrite, use $e."; return; fi
+    done
+    say "No text editor found: sudo apt install -y mousepad (then --only this item again). Use any Wayland text editor if you have one."
+  else
+    if command -v kwrite >/dev/null 2>&1; then kwrite >/dev/null 2>&1 & ED_PID=$!; else say "KWrite is missing; use any text editor that runs on Wayland (for example Kate)."; fi
+  fi
+}
 # FX2..FX4: the widgets demo forced onto the X11 backend (runs through XWayland).
 item_FX2() {
   local id=FX2 res=PASS notes=""
@@ -1057,7 +1178,7 @@ item_FX3() {
   local id=FX3 res=PASS notes="" kp=""
   stop_app
   manual_head "$id"
-  if command -v kwrite >/dev/null 2>&1; then kwrite >/dev/null 2>&1 & kp=$!; else echo "KWrite is missing; use any text editor that runs on Wayland (for example Kate)."; fi
+  open_editor; kp=$ED_PID
   ensure_app widgets RADUI_BACKEND=x11
   [ -z "$APP_PID" ] && { [ -n "$kp" ] && kill "$kp" 2>/dev/null; rec "$id" FAIL "the widgets window did not start on the X11 backend" "$APP_LOG"; return; }
   ask_result
@@ -1081,7 +1202,7 @@ item_FX4() {
 item_FC1() {
   local res=PASS notes="" kp=""
   manual_head FC1
-  if command -v kwrite >/dev/null 2>&1; then kwrite >/dev/null 2>&1 & kp=$!; else echo "KWrite is missing; use any text editor (for example Kate)."; fi
+  open_editor; kp=$ED_PID
   ensure_app widgets
   ask_result
   [ -n "$kp" ] && kill "$kp" 2>/dev/null
@@ -1178,7 +1299,7 @@ item_F7() {
 item_F12() {
   local opid
   if ! command -v orca >/dev/null 2>&1; then
-    begin_item F12; rec F12 SKIP "Orca is not installed: sudo dnf install -y orca"; return
+    begin_item F12; rec F12 SKIP "Orca is not installed: $([ "$DISTRO" = rpios ] && echo "sudo apt install -y orca" || echo "sudo dnf install -y orca")"; return
   fi
   manual_head F12
   orca --replace >"$LOGDIR/F12-orca.log" 2>&1 &
@@ -1303,15 +1424,29 @@ record_not_run() {
   done
 }
 
+record_pi_skips() {
+  local id
+  for id in $PI_SKIP; do
+    selected "$id" || continue
+    record "$id" "$(item_title "$id")" "SKIP" "not on the Raspberry Pi list: $(pi_skip_reason "$id")" ""
+  done
+}
+
 # ---------- report ----------
 machine_info() {
   if [ "$OSNAME" = mac ]; then
     sw_vers 2>/dev/null | sed 's/^/  /'
+    echo "  chip: $(sysctl -n machdep.cpu.brand_string 2>/dev/null) (Apple silicon: $(sysctl -n hw.optional.arm64 2>/dev/null))"
   else
     [ -r /etc/os-release ] && grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release | sed 's/^/  /'
     echo "  kernel: $(uname -sr)"
-    echo "  XDG_SESSION_TYPE: ${XDG_SESSION_TYPE:-unset}  WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-unset}"
+    echo "  distro: ${DISTRO_PRETTY:-unknown} (detected as $DISTRO)"
+    [ -r /proc/device-tree/model ] && echo "  model: $(tr -d '\0' < /proc/device-tree/model)"
+    echo "  XDG_SESSION_TYPE: ${XDG_SESSION_TYPE:-unset}  WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-unset}  XDG_CURRENT_DESKTOP: ${XDG_CURRENT_DESKTOP:-unset}"
+    echo "  compositor: ${COMPOSITOR:-unknown}"
     command -v plasmashell >/dev/null 2>&1 && echo "  $(plasmashell --version 2>/dev/null)"
+    command -v labwc >/dev/null 2>&1 && echo "  $(labwc --version 2>/dev/null | head -n 1)"
+    command -v wayfire >/dev/null 2>&1 && echo "  $(wayfire --version 2>/dev/null | head -n 1)"
   fi
   echo "  arch: $(uname -m)"
   [ -n "$DISPLAY_SCALE" ] && echo "  display scale: $DISPLAY_SCALE"
@@ -1325,7 +1460,7 @@ write_report() {
   local i n="${#R_ID[@]}" note log
   mkdir -p "$BASE"
   {
-    echo "# v2.0.0 smoke test report ($OSNAME)"
+    echo "# v2.0.0 smoke test report ($REPORT_TAG, $ARCH)"
     echo
     echo "- Run started: $START_TS (finished $(date '+%Y-%m-%d %H:%M:%S'))"
     echo "- Mode: ${MODE_LABEL}${ONLY:+, only $ONLY}"
@@ -1380,6 +1515,7 @@ main() {
     done
   fi
   record_not_run
+  record_pi_skips
   stop_app; stop_bg; remove_test_dirs
   if [ "$MANUAL_ONLY" = 0 ] && selected "$LAST_ID"; then item_Z "$LAST_ID"; fi
   write_report

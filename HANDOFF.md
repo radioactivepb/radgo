@@ -43,6 +43,13 @@ Read in this order: this file → `DECISIONS.md` (Josh's standing rules and ever
 
 **2.0 smoke results:** Windows x86_64 PASS (Dec 17, after Windows test fixes; radlib 8bf555ec, radui d3b1d94c). Still to run: macOS arm64, Windows arm64, Fedora (+XWayland), Pi 5. Open: #454 (verify fileop link checks on real Windows).
 
+**2.1 branches (Dec 17, all reviewed and approved, NOT merged until v2.0.0 is tagged):** details and merge notes in project files reviews/v2.1/REVIEW-3-confirm.md.
+- radlib, merge in this order: v2-341-argon2-bcrypt, v2-343-semver-lru-glob, v2-342-bmp-ico-tiff, v2-346-ffi-callbacks (run TestLiveCallback* on a real Mac first), v2-340-windows-tray-notify, v2-189-radlib-support, v2-347-fontconfig-settings (lead decision: desktop font settings are read by default, with a documented opt-out).
+- radui, after re-pinning go.mod to the merged radlib: v2-192-text-gamma, v2-187-window-size-icon-monitors, v2-186-rich-clipboard, v2-49-windows-popups, v2-52-windows-dnd, v2-51-windows-uia, v2-188-touch-pen-gestures, v2-189-variable-fonts (set NoGamma/NoStemDarkening in drawVF after 192; fix TestVariableWeightGolden).
+- Known merge breaks: duplicate procGetDpiForMonitor (49 vs 187) and procRegisterClipboardFormatW (52 vs 186); DECISIONS/README conflicts keep both sides.
+- Real-machine checks are in comments on each issue; the 2.1 smoke kit covers only what changed (Josh's rule).
+
+
 **2.1 branches** are pushed but not merged until after the 2.0 tag: `v2-341-argon2-bcrypt` (needs a password-DB example) and `v2-343-semver-lru-glob`.
 
 ## 5. Josh's standing rules (full, dated list in DECISIONS.md)

@@ -35,8 +35,9 @@ func newUserStore(db *kv.DB, p *argon2.Params) (*userStore, error) {
 	return &userStore{
 		db:     db,
 		params: p,
-		limits: &argon2.VerifyOptions{MaxMemory: p.Memory, MaxTime: p.Time, MaxThreads: p.Threads},
-		dummy:  dummy,
+		limits: &argon2.VerifyOptions{MaxMemory: p.Memory, MaxTime: p.Time, MaxThreads: p.Threads,
+			MaxWork: uint64(p.Memory) * uint64(p.Time)},
+		dummy: dummy,
 	}, nil
 }
 

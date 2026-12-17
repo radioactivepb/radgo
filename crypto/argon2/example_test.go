@@ -46,7 +46,7 @@ func ExampleVerifyWith() {
 	fmt.Println(err)
 	// Output:
 	// true
-	// argon2: hash parameters above limit: m=4194304 KiB, limit 1048576
+	// argon2: hash parameters above limit: m=4194304 KiB, limit 65536
 }
 
 func ExampleNeedsRehash() {

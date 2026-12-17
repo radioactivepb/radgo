@@ -24,10 +24,17 @@ const (
 )
 
 // Default limits Verify applies to an encoded hash; see VerifyOptions.
+// Together they keep one stored hash to about 64 MiB and 1 s of CPU:
+// they admit the package defaults (64 MiB, 3 passes), PHP's (64 MiB,
+// 4 passes) and libsodium's interactive limits, but not libsodium's
+// moderate or sensitive ones, which need VerifyWith.
 const (
-	DefaultMaxMemory  = 1 << 20 // KiB (1 GiB)
-	DefaultMaxTime    = 16      // passes
-	DefaultMaxThreads = 64      // lanes
+	DefaultMaxMemory  = 64 << 10 // KiB (64 MiB)
+	DefaultMaxTime    = 16       // passes
+	DefaultMaxThreads = 16       // lanes
+	// DefaultMaxWork bounds m×t, the KiB of memory processed in all
+	// (each pass fills every block once, whatever p): 64 MiB × 4 passes.
+	DefaultMaxWork = 4 * DefaultMaxMemory // KiB × passes
 )
 
 // MaxEncodedLen is the longest encoded hash Verify reads, in bytes.
@@ -100,7 +107,7 @@ func (p *Params) resolve() Params {
 // over a limit fails with an error wrapping ErrTooLarge.
 type VerifyOptions struct {
 	// MaxMemory is the largest m accepted, in KiB. Zero means
-	// DefaultMaxMemory (1 GiB). Memory that does not fit in the address
+	// DefaultMaxMemory (64 MiB). Memory that does not fit in the address
 	// space (over 2 GiB on 32-bit platforms) is refused whatever the
 	// limit.
 	MaxMemory uint32
@@ -110,6 +117,11 @@ type VerifyOptions struct {
 	// MaxThreads is the largest p (lanes) accepted; each lane is a
 	// goroutine. Zero means DefaultMaxThreads.
 	MaxThreads uint8
+	// MaxWork is the largest m×t accepted (KiB × passes): the total
+	// work, which the lanes share, so p does not multiply it. Zero means
+	// DefaultMaxWork (64 MiB × 4 passes, about 1 s of CPU). Raising
+	// MaxMemory or MaxTime alone does not raise it.
+	MaxWork uint64
 }
 
 var b64 = base64.RawStdEncoding.Strict()
@@ -261,6 +273,14 @@ func parseUint(s string) (uint32, error) {
 // A mismatch is (false, nil). A malformed hash gives an error wrapping
 // ErrInvalidHash, an unsupported one ErrUnsupported, and one over the
 // limits ErrTooLarge; none of these does any hashing work.
+//
+// The default limits (64 MiB, m×t at most 64 MiB × 4 passes, 16 lanes)
+// keep one stored hash, which may have been edited by an attacker, to
+// about 64 MiB and 1 s of CPU. An application should verify with
+// VerifyWith and the parameters it writes itself as the limits (see
+// Example (PasswordDatabase)), so no stored hash costs more than one it
+// made; verifying hashes made with more (libsodium's moderate or
+// sensitive limits) needs VerifyWith too.
 func Verify(password []byte, encoded string) (bool, error) {
 	return VerifyWith(password, encoded, nil)
 }
@@ -274,7 +294,11 @@ func VerifyWith(password []byte, encoded string, opt *VerifyOptions) (bool, erro
 		return false, err
 	}
 	maxMem, maxTime, maxThreads := uint32(DefaultMaxMemory), uint32(DefaultMaxTime), uint32(DefaultMaxThreads)
+	maxWork := uint64(DefaultMaxWork)
 	if opt != nil {
+		if opt.MaxWork != 0 {
+			maxWork = opt.MaxWork
+		}
 		if opt.MaxMemory != 0 {
 			maxMem = opt.MaxMemory
 		}
@@ -292,6 +316,8 @@ func VerifyWith(password []byte, encoded string, opt *VerifyOptions) (bool, erro
 		return false, fmt.Errorf("%w: t=%d, limit %d", ErrTooLarge, d.time, maxTime)
 	case d.threads > maxThreads:
 		return false, fmt.Errorf("%w: p=%d, limit %d", ErrTooLarge, d.threads, maxThreads)
+	case uint64(d.memory)*uint64(d.time) > maxWork:
+		return false, fmt.Errorf("%w: m×t=%d KiB×passes, limit %d", ErrTooLarge, uint64(d.memory)*uint64(d.time), maxWork)
 	case uint64(d.memory) > uint64(math.MaxInt)/1024:
 		return false, fmt.Errorf("%w: m=%d KiB does not fit in memory on this platform", ErrTooLarge, d.memory)
 	}

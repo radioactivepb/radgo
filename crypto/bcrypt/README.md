@@ -33,6 +33,10 @@ Error messages start with "bcrypt:", and:
 - A hash must be exactly 60 bytes; trailing bytes give ErrMalformedHash. "\$2\$" (no minor version) is refused, since the original bcrypt left the key's NUL out and x/crypto's reading of it is wrong.
 - Openwall crypt\_blowfish, used by PHP and libxcrypt, computes "\$2a\$" differently for a few passwords with bytes 0x80 and above, as a guard against its old "\$2x\$" bug; such hashes do not match here. Its "\$2y\$" hashes always match.
 
+### Limits
+
+The work CompareHashAndPassword does is set by the cost in the stored hash: 2^cost key expansions. DefaultMaxCost (16) is about 5 s of CPU on the shared test machine; each step up doubles it. A cost from 4 to 31 is valid (MinCost, MaxCost); a valid cost above the limit is an error wrapping ErrTooLarge, before any work. Passwords are at most 72 bytes (MaxPasswordLen), hashes exactly 60. An application that knows the cost it writes should compare with CompareHashAndPasswordWith and CompareOptions.MaxCost set to that cost. GenerateFromPassword takes the caller's own cost and is not limited beyond MaxCost.
+
 ### Status
 
 Experimental: checked against the OpenBSD/Openwall test vectors, golang.org/x/crypto's vectors and PHP's crypt(), awaiting its review pass (radlib \#341).

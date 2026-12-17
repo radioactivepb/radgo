@@ -238,3 +238,23 @@ func offsetAt(tx *Text, x, y float64) int {
 	}
 	return -1
 }
+
+// maxEventText is the most text, in bytes, a TextChanged signal
+// carries. The signal still gives the whole change's offset and length
+// in characters; only the text it quotes is cut, at a character
+// boundary. Opening a big file in an editor inserts all of it, and a
+// D-Bus message over 128 MB is not delivered at all; screen readers
+// speak the start of a big insertion, if any of it.
+const maxEventText = 1 << 20
+
+// eventText returns s cut to maxEventText bytes at a character boundary.
+func eventText(s string) string {
+	if len(s) <= maxEventText {
+		return s
+	}
+	n := maxEventText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}

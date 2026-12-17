@@ -20,6 +20,11 @@ func checkLive(t *testing.T) {
 	t.Cleanup(func() {
 		if n := liveCount(); n != start {
 			t.Errorf("live holds %d objects after the test, want %d: a reference leaked", n, start)
+			liveMu.Lock()
+			for _, o := range live {
+				t.Logf("live: key %+v refs %d dead %v ifaces %b", o.key, o.refs.Load(), o.dead.Load(), o.ifaces)
+			}
+			liveMu.Unlock()
 		}
 	})
 }
@@ -167,7 +172,7 @@ func TestUIADeadIdentity(t *testing.T) {
 		clear(unsafe.Slice((*byte)(ptrAt(out)), unsafe.Sizeof(variant{})))
 		*(*uint64)(ptrAt(out)) = 0x5555
 		hr := hresult(comCall(o.ptr(uiSimple), 5, uiaNamePropertyID, out))
-		want := eNotImpl // slice 4 answers properties
+		want := eNotImpl // an object with no node behind it (the core's own tests)
 		if dead {
 			want = uiaEElementNotAvailable
 		}

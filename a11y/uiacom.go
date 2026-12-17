@@ -26,8 +26,11 @@ package a11y
 // while another of ours is held (creating an object under rootsMu or the
 // adapter mutex inserts it into live).
 //
-// Dead objects. A node gone from the tree, a destroyed window's root and
-// everything after Close are marked dead. An element is disconnected
+// Dead objects. A node gone from the tree, a destroyed window's root,
+// and a removed window's objects once the adapter thread reaches them
+// (after Remove or Close, uiaadapter.go) are marked dead; until then
+// they answer from the last tree, and action methods refuse at once
+// through the closed and removed flags. An element is disconnected
 // first and marked dead after (retire), so a core that looks at more
 // than the identity calls while it disconnects still finds it alive.
 // A dead object still answers IUnknown, get_ProviderOptions,
@@ -191,6 +194,7 @@ func init() {
 		m("ScrollIntoView", pWord),
 		m("GetChildren", oPtr),
 	)
+	bindMethods()
 }
 
 // wordsOf is the number of argument words, this included, that method m
@@ -633,6 +637,20 @@ type uiaOS interface {
 	disconnectProvider(p uintptr) hresult
 	raiseAutomationEvent(p uintptr, id int32) hresult
 	raiseStructureChangedEvent(p uintptr, kind int32, rid []int32) hresult
+	// raisePropertyChangedEvent borrows p and both VARIANTs, which it
+	// receives by value.
+	raisePropertyChangedEvent(p uintptr, id int32, old, new *variant) hresult
+	// raiseNotificationEvent borrows p and both BSTRs. It returns
+	// UIA_E_NOTSUPPORTED where the system lacks it (before Windows 10
+	// 1709).
+	raiseNotificationEvent(p uintptr, kind, processing int32, text, activity uintptr) hresult
+	clientsAreListening() bool
+	// windowOrigin is the client area's top-left in physical screen
+	// pixels and the window's DPI scale (DPI/96), section 5.3.
+	windowOrigin(hwnd uintptr) (x, y, scale float64)
+	// notSupportedValue is UiaGetReservedNotSupportedValue: the reserved
+	// IUnknown, whose reference moves to our caller.
+	notSupportedValue() uintptr
 }
 
 // outside is the system the provider calls. Slice 3 sets the real one on
@@ -738,6 +756,78 @@ func hostProvider(hwnd uintptr) (uintptr, hresult) {
 func raiseStructureChanged(o *comObject, kind int32, rid []int32) hresult {
 	p := o.ptr(uiSimple)
 	return callOut("UiaRaiseStructureChangedEvent", func(s uiaOS) hresult { return s.raiseStructureChangedEvent(p, kind, rid) })
+}
+
+// raiseProperty raises a property-changed event on o with val as the
+// new value and an empty old value, as Chromium does. A string is copied
+// into a BSTR for the call and freed after it.
+func raiseProperty(o *comObject, id int32, val propValue) hresult {
+	var nv variant
+	if !setVariant(&nv, val) {
+		return eOutOfMemory
+	}
+	var ov variant
+	p := o.ptr(uiSimple)
+	hr := callOut("UiaRaiseAutomationPropertyChangedEvent", func(s uiaOS) hresult {
+		return s.raisePropertyChangedEvent(p, id, &ov, &nv)
+	})
+	if nv.vt == vtBSTR {
+		freeBSTR(nv.ptr())
+	}
+	return hr
+}
+
+// raiseNotification raises an alert's notification (kind Other,
+// processing All) on o, or returns UIA_E_NOTSUPPORTED where the system
+// has none.
+func raiseNotification(o *comObject, text string) hresult {
+	t, a := newBSTR(text), newBSTR(alertActivity)
+	defer freeBSTR(t)
+	defer freeBSTR(a)
+	if t == 0 || a == 0 {
+		return eOutOfMemory
+	}
+	p := o.ptr(uiSimple)
+	return callOut("UiaRaiseNotificationEvent", func(s uiaOS) hresult {
+		return s.raiseNotificationEvent(p, notificationKindOther, notificationProcessingAll, t, a)
+	})
+}
+
+func freeBSTR(b uintptr) {
+	if b != 0 {
+		callOut("SysFreeString", func(s uiaOS) struct{} { s.freeBSTR(b); return struct{}{} })
+	}
+}
+
+// screenOf is the coordinate map of window hwnd, asked of the system on
+// every call so a moved or rescaled window needs no bookkeeping.
+func screenOf(hwnd uintptr) screenMap {
+	return callOut("ClientToScreen", func(s uiaOS) screenMap {
+		x, y, sc := s.windowOrigin(hwnd)
+		return screenMap{x, y, sc}
+	})
+}
+
+// setVariant stores val in v for a caller that will own it: a string
+// becomes a new BSTR. It reports false when out of memory.
+func setVariant(v *variant, val propValue) bool {
+	switch val.vt {
+	case vtI4:
+		v.setI4(val.i)
+	case vtBool:
+		v.setBool(val.b)
+	case vtR8:
+		v.setR8(val.f)
+	case vtBSTR:
+		b := newBSTR(val.s)
+		if b == 0 {
+			return false
+		}
+		v.setPtr(vtBSTR, b)
+	default:
+		v.setEmpty()
+	}
+	return true
 }
 
 // raiseEvent raises an automation event on o (UiaRaiseAutomationEvent),

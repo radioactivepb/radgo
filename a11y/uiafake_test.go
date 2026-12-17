@@ -193,12 +193,22 @@ type fakeUIA struct {
 	// (it refused a non-identity method during the call). retire must
 	// never cause one.
 	deadDisconns int
+	// props are "id value" of each property-changed event, notes the
+	// texts of notifications; quiet makes UiaClientsAreListening false;
+	// noNotify makes UiaRaiseNotificationEvent unsupported.
+	props    []string
+	notes    []string
+	quiet    bool
+	noNotify bool
+	// origin and scale are what windowOrigin answers for every window.
+	originX, originY, scale float64
 }
 
 type keptRef struct {
-	win uintptr // the window's root, as its IUnknown pointer
-	p   uintptr // our IRawElementProviderSimple, holding the core's reference
-	rid string
+	hwnd uintptr // the window, read from our root object (a test's shortcut: a real core asks the host provider)
+	win  uintptr // the window's root, as its IUnknown pointer
+	p    uintptr // our IRawElementProviderSimple, holding the core's reference
+	rid  string
 }
 
 func newFakeUIA(keep bool) *fakeUIA {
@@ -250,8 +260,12 @@ func (u *fakeUIA) hold(win, p uintptr, rid string) {
 	if hr != sOK {
 		panic("fakeUIA: provider refused its own Simple interface")
 	}
+	var hwnd uintptr
+	if o := lookup(win, uiSimple); o != nil {
+		hwnd = o.key.hwnd
+	}
 	u.mu.Lock()
-	u.kept = append(u.kept, keptRef{win, q, rid})
+	u.kept = append(u.kept, keptRef{hwnd, win, q, rid})
 	u.mu.Unlock()
 }
 
@@ -289,13 +303,13 @@ func (u *fakeUIA) keptCount(rid string) int {
 func (u *fakeUIA) returnRawElementProvider(hwnd, wp, lp, p uintptr) uintptr {
 	u.count("UiaReturnRawElementProvider")
 	if p == 0 {
+		// WM_DESTROY: everything kept for the window goes, whichever
+		// root (of whichever adapter generation) it came through.
 		u.mu.Lock()
 		win, ok := u.roots[hwnd]
 		delete(u.roots, hwnd)
 		u.mu.Unlock()
-		if ok {
-			u.drop(func(r keptRef) bool { return r.win == win })
-		}
+		u.drop(func(r keptRef) bool { return ok && r.win == win || r.hwnd == hwnd && hwnd != 0 })
 		return 0
 	}
 	// A real core reads the provider options before it returns.
@@ -369,6 +383,57 @@ func (u *fakeUIA) raiseStructureChangedEvent(p uintptr, kind int32, rid []int32)
 	u.hold(win, p, prid)
 	return sOK
 }
+
+func (u *fakeUIA) raisePropertyChangedEvent(p uintptr, id int32, old, nv *variant) hresult {
+	u.count("UiaRaiseAutomationPropertyChangedEvent")
+	win, rid, hr := u.identify(p)
+	if hr != sOK {
+		return hr
+	}
+	var val any
+	switch nv.vt {
+	case vtI4:
+		val = nv.i4()
+	case vtBool:
+		val = nv.boolean()
+	case vtR8:
+		val = nv.r8()
+	case vtBSTR:
+		s, _ := bstrString(nv.ptr(), maxInUnits)
+		val = fmt.Sprintf("%q", s)
+	}
+	u.mu.Lock()
+	u.props = append(u.props, fmt.Sprint(id, " ", val))
+	u.mu.Unlock()
+	u.hold(win, p, rid)
+	return sOK
+}
+
+func (u *fakeUIA) raiseNotificationEvent(p uintptr, kind, processing int32, text, activity uintptr) hresult {
+	u.count("UiaRaiseNotificationEvent")
+	if u.noNotify {
+		return uiaENotSupported
+	}
+	if _, _, hr := u.identify(p); hr != sOK {
+		return hr
+	}
+	s, _ := bstrString(text, maxInUnits)
+	u.mu.Lock()
+	u.notes = append(u.notes, s)
+	u.mu.Unlock()
+	return sOK
+}
+
+func (u *fakeUIA) clientsAreListening() bool { return !u.quiet }
+
+func (u *fakeUIA) windowOrigin(hwnd uintptr) (x, y, scale float64) {
+	if u.scale == 0 {
+		return u.originX, u.originY, 1
+	}
+	return u.originX, u.originY, u.scale
+}
+
+func (u *fakeUIA) notSupportedValue() uintptr { return 0 }
 
 // useFake installs u as the system for one test.
 func useFake(t *testing.T, u *fakeUIA) {
@@ -465,8 +530,16 @@ type lockCheck struct {
 	calls      map[string]int
 }
 
+// checkedAdapter, if set, adds that adapter's mutex to the locks the
+// check looks at (the adapter tests set it).
+var checkedAdapter *uiaAdapter
+
 func ourLocks() map[string]*sync.Mutex {
-	return map[string]*sync.Mutex{"liveMu": &liveMu}
+	m := map[string]*sync.Mutex{"liveMu": &liveMu, "rootsMu": &rootsMu}
+	if a := checkedAdapter; a != nil {
+		m["adapter mu"] = &a.mu
+	}
+	return m
 }
 
 func installLockCheck(t *testing.T, probe uintptr) *lockCheck {

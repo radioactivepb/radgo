@@ -49,7 +49,8 @@
 // cannot multiply a small file into a huge tree. A source document is also
 // limited to 2^20 elements. Clip paths, masks and patterns referenced again
 // with the same bounding box are shared rather than copied, as are the
-// Stops of a gradient used by several shapes, and a
+// Stops of a gradient used by several shapes or gradients (through href).
+// A paint server's href chain is followed for at most 64 elements. A
 // rendering caches their pixels and stops drawing offscreen content (masks, clips,
 // pattern tiles) past 32 times the canvas's pixels, so nested
 // references cannot multiply rendering work either. Offscreen layers

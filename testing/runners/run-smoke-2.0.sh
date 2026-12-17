@@ -23,8 +23,8 @@
 # names the script made; functions are called through "item_$id".)
 
 # The commits under test. Change them here only.
-RADLIB_COMMIT=53d92645
-RADUI_COMMIT=e4286475
+RADLIB_COMMIT=8bf555ec
+RADUI_COMMIT=d3b1d94c
 
 BASE="${RADTEST_DIR:-$HOME/Downloads/radtest-2.0}"
 LOGDIR="$BASE/logs"

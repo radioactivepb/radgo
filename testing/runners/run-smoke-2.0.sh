@@ -5,7 +5,7 @@
 # Usage:  bash run-smoke-2.0.sh [--auto-only | --manual-only] [--only M3,M9] [--with-optional] [--help]
 #   --auto-only      run only the automatic items (no questions; you can walk away)
 #   --manual-only    run only the items that need your eyes or hands
-#   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MZ | F1..F13, F8B, F10B, F10C, FC1..FC5, FZ)
+#   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MZ | F1..F13, F8B, F10B, F10C, FX1..FX4, FC1..FC5, FZ)
 #   --with-optional  also run the items marked optional (they are skipped by default)
 #
 # Dev options (testing the script itself; Josh does not need these):
@@ -85,8 +85,8 @@ if [ "$OSNAME" = mac ]; then
   OPTIONAL_IDS="M4 M6B M12 M13 MC1 MC2 MC3 MC4 MC5 MC6"
   LAST_ID=MZ
 else
-  AUTO_IDS="F1 F2 F4 F8 F8B FC5"
-  MANUAL_IDS="F3 F5 F6 F7 F9 F10 F10B F10C F11 F12 F13 FC1 FC2 FC3 FC4"
+  AUTO_IDS="F1 F2 F4 F8 F8B FX1 FC5"
+  MANUAL_IDS="F3 F5 F6 F7 F9 F10 F10B F10C F11 F12 F13 FX2 FX3 FX4 FC1 FC2 FC3 FC4"
   OPTIONAL_IDS="F3 F4 F6 F8B F12 FC1 FC2 FC3 FC4 FC5"
   LAST_ID=FZ
 fi
@@ -125,6 +125,10 @@ item_title() {
     F9) echo "Notes app with the new tray and notify calls" ;;
     F12) echo "Orca on the palette and the code editor (optional, report only)" ;;
     F13) echo "#185 Notes archive built on Windows runs here" ;;
+    FX1) echo "X11 backend under XWayland: window e2e tests" ;;
+    FX2) echo "X11 backend under XWayland: window, typing, resize, close" ;;
+    FX3) echo "X11 backend under XWayland: copy and paste with a Wayland app" ;;
+    FX4) echo "X11 backend under XWayland: menus and popups" ;;
     FC4) echo "#199 PeerUID as root (optional)" ;;
     FC5) echo "#161 32-bit loader (optional)" ;;
   esac
@@ -132,7 +136,7 @@ item_title() {
 item_kind() { # AUTO, EYES or HANDS
   case "$1" in
     M5|F6|F13) echo EYES ;;
-    M1|M2|M6|M6B|MC1|MC2|MZ|F1|F2|F4|F8|F8B|FC5|FZ) echo AUTO ;;
+    M1|M2|M6|M6B|MC1|MC2|MZ|F1|F2|F4|F8|F8B|FX1|FC5|FZ) echo AUTO ;;
     *) echo HANDS ;;
   esac
 }
@@ -324,7 +328,7 @@ setup() {
   if ! command -v go >/dev/null 2>&1; then
     echo "ERROR: 'go' is not installed (or not on PATH)."
     if [ "$OSNAME" = mac ]; then echo "Install it with:  brew install go   then open a new Terminal and re-run."
-    else echo "Install it with:  sudo dnf install -y golang git gcc wl-clipboard orca libsecret glib2 kscreen python3"; fi
+    else echo "Install it with:  sudo dnf install -y golang git gcc wl-clipboard orca libsecret glib2 kscreen python3 kwrite"; fi
     exit 1
   fi
   if ! command -v git >/dev/null 2>&1; then echo "ERROR: 'git' is not installed."; exit 1; fi
@@ -757,6 +761,26 @@ item_F4() {
   rec "$id" "$res" "$notes"
 }
 
+# FX1: radui's X11 backend, run against XWayland (the X server of the Wayland session).
+item_FX1() {
+  local id=FX1 res=PASS notes="" skipped=""
+  begin_item "$id"
+  if [ "$OSNAME" != fedora ]; then rec "$id" SKIP "Fedora only"; return; fi
+  if [ -z "${DISPLAY:-}" ]; then
+    rec "$id" FAIL "DISPLAY is not set: XWayland is not running here. Run this from a terminal inside the Plasma Wayland session (not over ssh or from a text console)."; return
+  fi
+  echo "DISPLAY=$DISPLAY WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset} XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-unset}" | tee -a "$CUR_LOG"
+  echo "Small windows open and close by themselves. Please do not click or type until this item prints PASS or FAIL."
+  runlog "$UI" env RADUI_E2E=1 RADUI_BACKEND=x11 go test -count=1 -timeout 15m -v -run 'TestX11(E2E|PopupE2E|PopupDismissE2E|ScrollE2E|CursorE2E|ClipboardE2E)$' ./window
+  [ "$LAST_RC" -ne 0 ] && bad "go test exit $LAST_RC"
+  grep -q '^--- PASS: TestX11E2E ' "$STEP_OUT" || bad "TestX11E2E did not PASS (a SKIP or a cannot-connect error counts as a FAIL)"
+  grep -qE '^(--- FAIL|FAIL|panic)' "$STEP_OUT" && bad "FAIL or panic lines"
+  skipped=$(grep -o '^--- SKIP: [A-Za-z0-9_]*' "$STEP_OUT" | cut -d' ' -f3 | tr '\n' ' ')
+  [ -n "$skipped" ] && note "skipped: $skipped"
+  [ "$res" = PASS ] && notes="X11 window tests PASS under XWayland${notes:+; $notes}"
+  rec "$id" "$res" "$notes"
+}
+
 item_FC5() {
   local id=FC5 res=PASS notes=""
   begin_item "$id"
@@ -1014,6 +1038,46 @@ item_MC4() {
   fold_answer
   rec MC4 "$res" "$notes" "$APP_LOG"
 }
+# FX2..FX4: the widgets demo forced onto the X11 backend (runs through XWayland).
+item_FX2() {
+  local id=FX2 res=PASS notes=""
+  stop_app
+  manual_head "$id"
+  ensure_app widgets RADUI_BACKEND=x11
+  [ -z "$APP_PID" ] && { rec "$id" FAIL "the widgets window did not start on the X11 backend" "$APP_LOG"; return; }
+  ask_result
+  if [ "$ANS_RES" != SKIP ]; then
+    if kill -0 "$APP_PID" 2>/dev/null; then bad "the program was still running after the window was closed"; else note "program ended after the close"; fi
+  fi
+  stop_app
+  fold_answer
+  rec "$id" "$res" "$notes" "$APP_LOG"
+}
+item_FX3() {
+  local id=FX3 res=PASS notes="" kp=""
+  stop_app
+  manual_head "$id"
+  if command -v kwrite >/dev/null 2>&1; then kwrite >/dev/null 2>&1 & kp=$!; else echo "KWrite is missing; use any text editor that runs on Wayland (for example Kate)."; fi
+  ensure_app widgets RADUI_BACKEND=x11
+  [ -z "$APP_PID" ] && { [ -n "$kp" ] && kill "$kp" 2>/dev/null; rec "$id" FAIL "the widgets window did not start on the X11 backend" "$APP_LOG"; return; }
+  ask_result
+  [ -n "$kp" ] && kill "$kp" 2>/dev/null
+  stop_app
+  fold_answer
+  rec "$id" "$res" "$notes" "$APP_LOG"
+}
+item_FX4() {
+  local id=FX4 res=PASS notes="" out
+  stop_app
+  manual_head "$id"
+  ensure_app widgets RADUI_BACKEND=x11
+  [ -z "$APP_PID" ] && { rec "$id" FAIL "the widgets window did not start on the X11 backend" "$APP_LOG"; return; }
+  ask_result
+  stop_app
+  fold_answer
+  rec "$id" "$res" "$notes" "$APP_LOG"
+}
+
 item_FC1() {
   local res=PASS notes="" kp=""
   manual_head FC1
@@ -1205,12 +1269,13 @@ item_FC4() {
 manual_item() { # id
   local id="$1"
   case "$id" in
-    M3|M5|M12|M13|MC4|F5|F6|F7|F12|F13|FC1|FC3|FC4) "item_$id" ;;
+    M3|M5|M12|M13|MC4|F5|F6|F7|F12|F13|FX2|FX3|FC1|FC3|FC4) "item_$id" ;;
     M4|F3) item_other_disk "$id" ;;
     M7|F9) item_notes "$id" ;;
     M8|F10) item_palette "$id" ;;
     M9|F10B) item_tabs "$id" ;;
     M10|F10C) item_spin "$id" ;;
+    FX4) item_FX4 ;;
     M11|F11|MC3|MC5|MC6|FC2) simple_manual "$id" widgets ;;
   esac
 }

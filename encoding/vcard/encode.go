@@ -123,7 +123,7 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 
 func paramValue(v string, v4 bool) (string, error) {
 	if v4 {
-		v = strings.NewReplacer("^", "^^", "\r\n", "^n", "\n", "^n", `"`, "^'").Replace(v)
+		v = strings.NewReplacer("^", "^^", "\r\n", "^n", "\n", "^n", "\r", "^n", `"`, "^'").Replace(v)
 	} else if strings.ContainsAny(v, "\"\r\n") {
 		return "", errors.New("vcard: parameter value " + quoteForErr(v) + " cannot be written in this version")
 	}

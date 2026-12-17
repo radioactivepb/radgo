@@ -289,32 +289,56 @@ func (s *skippy) test(gi *glyphInfo, k int) int {
 // function.
 func (s *skippy) next(k int) bool {
 	info := s.c.b.info
+	start := s.idx
 	for s.idx < s.end-1 {
 		s.idx++
 		switch s.test(&info[s.idx], k) {
 		case matchMatch:
+			s.chargeSkipped(s.idx - start - 1)
 			return true
 		case matchNotMatch:
+			s.chargeSkipped(s.idx - start - 1)
 			s.unsafeTo = s.idx + 1
 			return false
 		}
 	}
+	s.chargeSkipped(s.idx - start)
 	s.unsafeTo = s.end
 	return false
 }
 
 func (s *skippy) prev(k int) bool {
 	out := s.c.b.outInfo()
+	start := s.idx
 	for s.idx > 0 {
 		s.idx--
 		switch s.test(&out[s.idx], k) {
 		case matchMatch:
+			s.chargeSkipped(start - s.idx - 1)
 			return true
 		case matchNotMatch:
+			s.chargeSkipped(start - s.idx - 1)
 			return false
 		}
 	}
+	s.chargeSkipped(start - s.idx)
 	return false
+}
+
+// chargeSkipped charges a run of skipped glyphs to the work budget, as
+// HarfBuzz's charge_skipped does: a unit of the budget stands for about a
+// hundred nanoseconds of shaping and skipping a glyph costs a few, so
+// short runs are free. Without it a lookup whose matching skips a long
+// run at every position is not bounded by the budget (#424).
+func (s *skippy) chargeSkipped(count int) {
+	if count < 32 {
+		return
+	}
+	b := s.c.b
+	b.maxOps -= count / 32
+	if b.maxOps < 0 {
+		b.successful = false
+	}
 }
 
 // matchInput matches count-1 glyphs after the current one. It returns
@@ -433,7 +457,8 @@ func (c *applyCtx) ligateInput(count int, pos []int, matchEnd int, ligGlyph uint
 		b.idx++ // skip the component
 	}
 	if !isMarkLig && lastLigID != 0 {
-		for i := b.idx; i < len(b.info); i++ {
+		i := b.idx
+		for ; i < len(b.info); i++ {
 			if lastLigID != b.info[i].ligID() {
 				break
 			}
@@ -443,6 +468,13 @@ func (c *applyCtx) ligateInput(count int, pos []int, matchEnd int, ligGlyph uint
 			}
 			newComp := compsSoFar - lastNumComps + min(thisComp, lastNumComps)
 			b.info[i].setLigPropsForMark(ligID, uint8(newComp))
+		}
+		// The marks are rewritten again by the next ligation, so a run
+		// of ligatures over the same marks is quadratic: charge the
+		// walk, as HarfBuzz does.
+		b.maxOps -= i - b.idx
+		if b.maxOps < 0 {
+			b.successful = false
 		}
 	}
 }

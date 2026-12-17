@@ -202,7 +202,20 @@ func readJPEG(br *bufio.Reader) (*Metadata, error) {
 		data       []byte
 	}
 	var icc []iccChunk
-	ext := map[string][]byte{} // extended XMP by GUID
+	// Extended XMP chunks by GUID. Only the GUID the main packet names
+	// is assembled, at the end, and only when its chunks hold at least
+	// the declared length: 79 bytes of file per GUID cannot ask for
+	// 64 MiB each (#382).
+	type extChunk struct {
+		off  uint32
+		data []byte
+	}
+	type extXMP struct {
+		full   uint32
+		have   uint64
+		chunks []extChunk
+	}
+	ext := map[string]*extXMP{}
 	var psData []byte
 	for _, s := range segs {
 		d := s.data
@@ -223,14 +236,15 @@ func readJPEG(br *bufio.Reader) (*Metadata, error) {
 				if full > 1<<26 || uint64(off)+uint64(len(chunk)) > uint64(full) {
 					continue
 				}
-				buf := ext[guid]
-				if buf == nil {
-					buf = make([]byte, full)
-					ext[guid] = buf
-				} else if uint64(len(buf)) != uint64(full) {
+				x := ext[guid]
+				if x == nil {
+					x = &extXMP{full: full}
+					ext[guid] = x
+				} else if x.full != full {
 					continue // inconsistent with the first segment for this GUID
 				}
-				copy(buf[off:], chunk)
+				x.chunks = append(x.chunks, extChunk{off, chunk})
+				x.have += uint64(len(chunk))
 			}
 		case 0xE2:
 			if bytes.HasPrefix(d, []byte(sigICC)) && len(d) >= len(sigICC)+2 {
@@ -268,8 +282,12 @@ func readJPEG(br *bufio.Reader) (*Metadata, error) {
 	if m.XMP != nil && len(ext) > 0 {
 		// The main packet names its extension's GUID.
 		if p, err := xmp.Parse(m.XMP); err == nil {
-			if g := p.Text(xmp.NsXMPNote, "HasExtendedXMP"); ext[g] != nil {
-				m.XMPExtension = ext[g]
+			if x := ext[p.Text(xmp.NsXMPNote, "HasExtendedXMP")]; x != nil && x.have >= uint64(x.full) {
+				buf := make([]byte, x.full)
+				for _, c := range x.chunks {
+					copy(buf[c.off:], c.data)
+				}
+				m.XMPExtension = buf
 			}
 		}
 	}

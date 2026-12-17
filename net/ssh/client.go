@@ -198,8 +198,19 @@ func (c *Client) HostKey() []byte { return c.t.hostKey }
 // Client itself after a failed write or a read error (see Client). This
 // relies on conn reporting net.ErrClosed when closed twice, as the
 // standard library's conns do; another error from conn.Close is returned.
+//
+// Close does not wait for a write that is stalled (a peer that stopped
+// reading): DISCONNECT is skipped while another write is in progress and
+// is given one second otherwise, and closing the connection then makes the
+// stalled write fail.
 func (c *Client) Close() error {
-	c.t.write(buf{msgDisconnect}.u32(11).str("bye").str(""))
+	// Never wait behind a stuck writer: that write can only fail once the
+	// conn is closed, which is what Close is for (#363).
+	if c.t.wmu.TryLock() {
+		c.t.conn.SetWriteDeadline(time.Now().Add(time.Second))
+		c.t.writeLocked(buf{msgDisconnect}.u32(11).str("bye").str(""))
+		c.t.wmu.Unlock()
+	}
 	err := c.t.conn.Close()
 	if err != nil && errors.Is(err, net.ErrClosed) && c.t.writeErr() != nil {
 		return nil

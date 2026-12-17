@@ -3,6 +3,14 @@
 // optional BCJ and Delta filters, CRC32, CRC64 or SHA-256 integrity
 // checks, multiple blocks and concatenated streams.
 //
+// The reader keeps an LZMA2 dictionary that grows with a block's output
+// up to the size the block header declares, however fast the output is
+// read. A block that needs more than DefaultMaxDictSize (128 MiB) is
+// refused with an error wrapping ErrDictTooLarge;
+// ReaderOptions.MaxDictSize raises or lowers that limit. xz -9 uses
+// 64 MiB; only files made with a custom dictionary (xz --lzma2=dict=...)
+// need more.
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and
@@ -31,6 +39,17 @@ var (
 	ErrCorrupt  = errors.New("xz: corrupt stream")
 	ErrChecksum = errors.New("xz: checksum mismatch")
 )
+
+// DefaultMaxDictSize is the largest LZMA2 dictionary a block may need by
+// default: 128 MiB, the default window limit of compress/zstd. xz -9
+// uses 64 MiB.
+const DefaultMaxDictSize = lzma.DefaultMaxDictSize
+
+// ErrDictTooLarge reports a block that needs a larger dictionary than the
+// reader accepts: DefaultMaxDictSize, or ReaderOptions.MaxDictSize when
+// set. The block is refused from its header, before anything is
+// allocated for the dictionary.
+var ErrDictTooLarge = errors.New("xz: dictionary size too large")
 
 // Check is an integrity check type.
 type Check byte
@@ -119,13 +138,20 @@ type Reader struct {
 	// any following data unread in the underlying bufio.Reader.
 	SingleStream bool
 
-	oneBlock bool // decode a single block, then report io.EOF
+	oneBlock bool  // decode a single block, then report io.EOF
+	maxDict  int64 // ReaderOptions.MaxDictSize, resolved
 }
 
 // NewReader reads the stream header from r and returns a reader for the
-// decompressed data.
-func NewReader(r io.Reader) (*Reader, error) {
-	z := &Reader{cr: &countReader{r: r}}
+// decompressed data. A block that needs a dictionary over
+// DefaultMaxDictSize makes Read fail with an error wrapping
+// ErrDictTooLarge; NewReaderOptions sets another limit.
+func NewReader(r io.Reader) (*Reader, error) { return NewReaderOptions(r, nil) }
+
+// NewReaderOptions is NewReader with the limits in opt; a nil opt is the
+// zero ReaderOptions. Only MaxDictSize applies to a streaming reader.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
+	z := &Reader{cr: &countReader{r: r}, maxDict: opt.maxDict()}
 	z.br = bufio.NewReaderSize(z.cr, 64<<10)
 	if err := z.streamHeader(); err != nil {
 		if err == io.EOF {
@@ -159,6 +185,11 @@ func (z *Reader) streamHeader() error {
 
 // Read implements io.Reader.
 func (z *Reader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		// The block reader gives (0, nil) for an empty buffer, and the
+		// loop below would ask again for ever (#434).
+		return 0, z.err
+	}
 	for {
 		if z.err != nil {
 			return 0, z.err
@@ -305,7 +336,19 @@ func (z *Reader) blockHeader() error {
 	if err != nil {
 		return ErrCorrupt
 	}
-	z.lz = lzma.NewReader2(z.br, dict)
+	// A block cannot use more history than it has output, so a block
+	// that states a smaller size needs only that much.
+	need := int64(dict)
+	if z.wantUnc >= 0 && z.wantUnc < need {
+		need = z.wantUnc
+	}
+	if need > z.maxDict {
+		return fmt.Errorf("%w: a block needs %d bytes, more than MaxDictSize (%d)", ErrDictTooLarge, need, z.maxDict)
+	}
+	z.lz, err = lzma.NewReader2Options(z.br, uint32(need), &lzma.ReaderOptions{MaxDictSize: -1})
+	if err != nil {
+		return err
+	}
 	var r io.Reader = z.lz
 	for i := nf - 2; i >= 0; i-- {
 		f := fs[i]

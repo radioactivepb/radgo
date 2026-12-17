@@ -665,7 +665,14 @@ func readMedium(c *kittyCmd, name string) (data []byte, consume func(), err erro
 			return nil, nil, fmt.Errorf("EINVAL:bad shared memory name")
 		}
 		path = filepath.Join(shmDir, name)
+		// shm_open opens with O_NOFOLLOW: a symbolic link in the shared
+		// memory directory (anyone may make one there) is not an object
+		// (#374).
+		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return nil, nil, fmt.Errorf("EBADF:not a shared memory object")
+		}
 	}
+	shmName := path
 	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
 		return nil, nil, fmt.Errorf("EINVAL:not an absolute path")
 	}
@@ -706,7 +713,10 @@ func readMedium(c *kittyCmd, name string) (data []byte, consume func(), err erro
 	consume = func() {}
 	switch c.medium {
 	case 's':
-		consume = func() { os.Remove(path) }
+		// Remove the name in the shared memory directory, as shm_unlink
+		// does, never what it resolved to: if the name was swapped for a
+		// link since the check above, only the link goes (#374).
+		consume = func() { os.Remove(shmName) }
 	case 't':
 		// Only delete temp files that look like they were made for this
 		// protocol, as the kitty specification requires.

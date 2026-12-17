@@ -111,7 +111,14 @@ func newLZMA(r io.Reader, size int64) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	z, err := lzma.NewRawReader(r, p, size)
+	// With a known size the entry's size bounds the dictionary (lzma
+	// allocates the smaller of the two, as the output grows); a stream
+	// that ends at a marker gets lzma's default limit (#432).
+	var opt *lzma.ReaderOptions
+	if size >= 0 {
+		opt = &lzma.ReaderOptions{MaxDictSize: -1}
+	}
+	z, err := lzma.NewRawReaderOptions(r, p, size, opt)
 	if err != nil {
 		return nil, err
 	}

@@ -202,8 +202,9 @@ type Options struct {
     // can reach about twice MaxSize. A negative value means no limit
     // (beyond math.MaxInt/2 bytes), for trusted input only: a small file
     // can then declare fonts of up to about 1000 (WOFF 1.0) or 100 (WOFF2)
-    // times its size and WOFF2 metadata of up to 4 GiB, which are
-    // allocated before they are decompressed.
+    // times its size, which are allocated before they are decompressed.
+    // WOFF2 metadata (up to 4 GiB) is decompressed into a buffer that
+    // grows with the data, never allocated at its declared size.
     MaxSize int
 }
 ```

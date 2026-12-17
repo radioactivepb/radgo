@@ -17,6 +17,7 @@ import (
 	"bufio"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 )
 
@@ -60,20 +61,29 @@ func NewReader(r io.Reader) *Reader {
 	}
 	go func() {
 		d := &decoder{br: bitReader{r: br}, w: pw}
-		err := d.run()
+		var err error
+		// A panic in this goroutine would end the whole process, and no
+		// caller could recover it. Whatever goes wrong in the decoder (or
+		// in r) on some input reaches Read as an error instead (#433).
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("%w (decoder fault: %v)", ErrCorrupt, p)
+			}
+			pw.CloseWithError(err)
+		}()
+		err = d.run()
 		if err != nil {
 			// Hand over what was decoded before the stream broke off, as
 			// the reference decoder does.
 			d.flush()
 		}
-		pw.CloseWithError(err)
 	}()
 	return &Reader{pr: pr}
 }
 
 // Read reads decompressed bytes into p. It returns io.EOF at the end of
-// the stream, and ErrCorrupt for malformed data (or the source's error)
-// after the bytes decoded before it.
+// the stream, and ErrCorrupt (or an error wrapping it) for malformed data,
+// or the source's error, after the bytes decoded before it.
 func (z *Reader) Read(p []byte) (int, error) {
 	return z.pr.Read(p)
 }
@@ -544,6 +554,16 @@ func (d *decoder) readBlockCat(c *blockCat) error {
 }
 
 func (d *decoder) switchBlock(c *blockCat) {
+	if c.n < 2 {
+		// One block type: there is no type or count code to read, and
+		// the count means nothing. It can still run out, because a
+		// command may produce no output (no literals and a dictionary
+		// word that a transform cuts to nothing), so a meta-block holds
+		// any number of them. The reference decoder does not switch
+		// either (DecodeBlockTypeAndLength returns at once) (#433).
+		c.remaining = 1 << 28
+		return
+	}
 	sym := int(d.br.decode(&c.typeCode))
 	var t int
 	switch sym {

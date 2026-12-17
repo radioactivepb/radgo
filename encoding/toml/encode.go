@@ -29,9 +29,10 @@ type Marshaler interface {
 // values are left out, since TOML has no null. Map keys are sorted.
 // Simple values come first in each table, then sub-tables, then arrays of
 // tables (slices whose elements are all tables). time.Time encodes as an
-// offset date-time, time.Duration as an integer of nanoseconds, and types
-// implementing encoding.TextMarshaler as strings. The output is valid
-// TOML 1.0 and 1.1.
+// offset date-time (in UTC when its zone offset has seconds, which TOML
+// cannot write), time.Duration as an integer of nanoseconds, and types
+// implementing encoding.TextMarshaler as strings. A string or key that is
+// not valid UTF-8 is an error. The output is valid TOML 1.0 and 1.1.
 func Marshal(v any) ([]byte, error) {
 	var e encodeState
 	if err := e.top(v); err != nil {
@@ -187,6 +188,9 @@ func (e *encodeState) entries(path []string, rv reflect.Value) ([]entry, error) 
 			if err != nil {
 				return nil, &EncodeError{Key: join(path), Msg: err.Error()}
 			}
+			if !utf8.ValidString(s) {
+				return nil, invalidUTF8(path, "key")
+			}
 			ks[i] = s
 		}
 		idx := make([]int, len(keys))
@@ -215,6 +219,9 @@ func (e *encodeState) entries(path []string, rv reflect.Value) ([]entry, error) 
 			v, err := e.resolve(extend(path, f.name), fv)
 			if err != nil {
 				return nil, err
+			}
+			if !utf8.ValidString(f.name) {
+				return nil, invalidUTF8(path, "key")
 			}
 			if v.IsValid() {
 				out = append(out, entry{key: f.name, v: v, inline: f.inline})
@@ -362,14 +369,18 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 	t := rv.Type()
 	switch {
 	case t == timeType:
-		tm := rv.Interface().(time.Time)
+		tm := rfc3339Time(rv.Interface().(time.Time))
 		if y := tm.Year(); y < 0 || y > 9999 {
 			return &EncodeError{Key: join(path), Msg: "year outside 0000-9999"}
 		}
 		e.WriteString(tm.Format(time.RFC3339Nano))
 		return nil
 	case localTypes[t]:
-		e.WriteString(rv.Interface().(fmt.Stringer).String())
+		b, err := localText(rv.Interface().(fmt.Stringer))
+		if err != nil {
+			return &EncodeError{Key: join(path), Msg: err.Error()}
+		}
+		e.Write(b)
 		return nil
 	case t.Implements(textMarType) || reflect.PointerTo(t).Implements(textMarType):
 		var m encoding.TextMarshaler
@@ -384,11 +395,17 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 		if err != nil {
 			return &EncodeError{Key: join(path), Msg: err.Error()}
 		}
+		if !utf8.Valid(b) {
+			return invalidUTF8(path, "string")
+		}
 		e.WriteString(quoteString(string(b)))
 		return nil
 	}
 	switch rv.Kind() {
 	case reflect.String:
+		if !utf8.ValidString(rv.String()) {
+			return invalidUTF8(path, "string")
+		}
 		e.WriteString(quoteString(rv.String()))
 	case reflect.Bool:
 		e.WriteString(strconv.FormatBool(rv.Bool()))
@@ -438,6 +455,24 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 		return &EncodeError{Key: join(path), Msg: fmt.Sprintf("cannot encode Go value of type %s", t)}
 	}
 	return nil
+}
+
+// invalidUTF8 reports a string or key that is not valid UTF-8. TOML text
+// is UTF-8; writing U+FFFD in its place would change the value and could
+// make two keys one (#446).
+func invalidUTF8(path []string, what string) error {
+	return &EncodeError{Key: join(path), Msg: what + " is not valid UTF-8 (TOML text must be UTF-8)"}
+}
+
+// rfc3339Time returns t, or t in UTC when its zone offset has seconds: RFC
+// 3339 writes offsets in whole minutes, so +00:09:21 would be written
+// +00:09 and the time read back 21 seconds off. In UTC the instant is kept
+// (#451).
+func rfc3339Time(t time.Time) time.Time {
+	if _, off := t.Zone(); off%60 != 0 {
+		return t.UTC()
+	}
+	return t
 }
 
 func formatFloat(f float64, bits int) string {

@@ -353,6 +353,9 @@ func (c *applyCtx) applyCursive(st data) bool {
 }
 
 // resolveCrossOffset sums the cross-stream offsets along a cursive chain.
+// The walk is charged to the work budget, as in HarfBuzz: it runs once
+// per attached mark and a chain can be as long as the buffer (#424).
+// Over budget, it fails the buffer and returns 0.
 func (b *buffer) resolveCrossOffset(i int) int32 {
 	pos := b.pos
 	horizontal := b.dir.IsHorizontal()
@@ -360,7 +363,8 @@ func (b *buffer) resolveCrossOffset(i int) int32 {
 	if horizontal {
 		off = pos[i].yOff
 	}
-	for count := 0; count+1 < len(pos) && pos[i].attachType&attachTypeCursive != 0; count++ {
+	count := 0
+	for ; count+1 < len(pos) && pos[i].attachType&attachTypeCursive != 0; count++ {
 		chain := int(pos[i].chain)
 		if chain == 0 {
 			break
@@ -376,6 +380,12 @@ func (b *buffer) resolveCrossOffset(i int) int32 {
 			off = satAdd(off, pos[i].xOff)
 		}
 	}
+	if b.maxOps < count {
+		b.successful = false
+		b.maxOps = -1
+		return 0
+	}
+	b.maxOps -= count
 	return off
 }
 
@@ -573,6 +583,19 @@ func (b *buffer) propagateAttachmentOffsets(i int, level int) {
 		pos[i].xOff = satAdd(pos[i].xOff, pos[j].xOff)
 	} else {
 		pos[i].yOff = satAdd(pos[i].yOff, pos[j].yOff)
+	}
+	// i is the mark and j its base, up to 32767 glyphs away (the range
+	// of chain), and this runs once per mark, so the font does not bound
+	// the total: charge the walk to the work budget, as HarfBuzz does
+	// (#424).
+	if j < i {
+		b.maxOps -= i - j
+	} else {
+		b.maxOps -= j - i
+	}
+	if b.maxOps < 0 {
+		b.successful = false
+		return
 	}
 	forward := b.dir.IsForward()
 	if j < i {

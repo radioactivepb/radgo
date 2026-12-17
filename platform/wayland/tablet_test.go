@@ -127,7 +127,7 @@ func TestTabletSeat(t *testing.T) {
 		}
 		server.Write(msg(id, op, e.buf))
 	}
-	const tabID, toolID, padID = 0xff000001, 0xff000002, 0xff000003
+	const tabID, toolID, padID uint32 = 0xff000001, 0xff000002, 0xff000003
 	ev(ts.ID(), 0, func(e *Encoder) { e.Uint(tabID) })
 	ev(tabID, 0, func(e *Encoder) { e.String("Pen Tablet") })
 	ev(tabID, 1, func(e *Encoder) { e.Uint(0x56a); e.Uint(0x33) })

@@ -777,9 +777,9 @@ useful under a headless compositor.
   of a pixel; each line is then shaped whole.
 - **Fonts.** Variable fonts (TrueType gvar and CFF2) are drawn at the
   weight asked for; `text.Font.Instance` picks other axes (wdth, opsz,
-  slnt). Between line-breaking blocks the width estimate kerns with the
-  default instance's pairs, and a font's named instances are not
-  listed (pass the axis values). Colour glyphs ignore the text colour's
+  slnt), and a named style from `Font.Sfnt().NamedInstances()` draws
+  through it. Between line-breaking blocks the width estimate kerns with
+  the default instance's pairs. Colour glyphs ignore the text colour's
   alpha, as CSS does, except where they use the text colour.
 - **Window.** No touch or tablet input. Dialogs are drawn inside the
   window rather than as separate windows. Popups on macOS are dismissed

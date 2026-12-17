@@ -27,6 +27,12 @@ type Reader struct {
 	order  []*stream
 	queue  []media.Packet
 	eof    bool
+	// group numbers the groups of a chained file; sawData is set by a
+	// page that is not a BOS page, so the next BOS page starts a group.
+	group   int
+	sawData bool
+	// bos finds a ready stream by its BOS page, for seen.
+	bos map[bosKey]*stream
 	// MaxPacket bounds the size of one packet, in bytes; a larger one
 	// fails ReadPacket. Zero means DefaultMaxPacket. A negative value
 	// means no limit, for trusted input only: a packet may continue
@@ -66,7 +72,11 @@ type stream struct {
 	vorbis    *pktdur.Vorbis
 	flacBlock int64 // fixed block size from STREAMINFO (if min == max)
 	ended     bool
-	resume    bool // after a seek: drop complete packets on the first page
+	resume    bool  // after a seek: drop complete packets on the first page
+	group     int   // the chain group the stream belongs to
+	bosPos    int64 // position of its BOS page
+	replay    int   // header packets to drop when its BOS page is read again
+	hdrCount  int   // how many header packets it had, once ready
 }
 
 // maxPacket returns MaxPacket, DefaultMaxPacket when it is zero, or -1
@@ -193,14 +203,27 @@ func (rd *Reader) readPage() error {
 	if err != nil {
 		return err
 	}
+	if pg.Flags&FlagBOS == 0 {
+		rd.sawData = true
+	}
 	s := rd.st[pg.Serial]
 	if s == nil {
 		if pg.Flags&FlagBOS == 0 {
 			return nil // stray page of an unknown stream
 		}
-		s = &stream{serial: pg.Serial, gran: -1}
+		if s = rd.seen(pg); s == nil {
+			if rd.sawData {
+				rd.group++
+				rd.sawData = false
+			}
+			s = &stream{serial: pg.Serial, gran: -1, group: rd.group, bosPos: pg.Pos}
+			rd.order = append(rd.order, s)
+			if rd.bos == nil {
+				rd.bos = map[bosKey]*stream{}
+			}
+			rd.bos[bosKey{pg.Serial, pg.Pos}] = s
+		}
 		rd.st[pg.Serial] = s
-		rd.order = append(rd.order, s)
 	}
 	if s.codec == "skip" {
 		if pg.Flags&FlagEOS != 0 {
@@ -256,6 +279,10 @@ func (rd *Reader) readPage() error {
 		done = append(done, append([]byte(nil), pkt...))
 	}
 	for _, pkt := range done {
+		if s.replay > 0 {
+			s.replay--
+			continue
+		}
 		if !s.ready {
 			if err := rd.header(s, pkt); err != nil {
 				return err
@@ -273,6 +300,33 @@ func (rd *Reader) readPage() error {
 		delete(rd.st, pg.Serial) // a chained file may reuse the serial
 	}
 	return nil
+}
+
+// seen returns the stream whose BOS page pg is, read again after a Seek
+// back past it (a later group of a chained file), made ready to replay:
+// its header packets are dropped instead of adding a track again.
+func (rd *Reader) seen(pg *Page) *stream {
+	x := rd.bos[bosKey{pg.Serial, pg.Pos}]
+	if x == nil || !x.ready {
+		return nil
+	}
+	x.ended = false
+	x.pending = x.pending[:0]
+	x.partial = nil
+	x.skipCont = false
+	x.resume = false
+	x.gran = -1
+	if x.vorbis != nil {
+		x.vorbis.Reset()
+	}
+	x.replay = x.hdrCount
+	return x
+}
+
+// bosKey names a stream by its BOS page.
+type bosKey struct {
+	serial uint32
+	pos    int64
 }
 
 // header handles one header packet of a stream.
@@ -383,6 +437,7 @@ func (rd *Reader) finishHeaders(s *stream) {
 		}
 		t.CodecPrivate = b
 	}
+	s.hdrCount = len(s.headers)
 	s.headers = nil
 }
 

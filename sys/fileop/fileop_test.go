@@ -90,6 +90,25 @@ func mustStat(t *testing.T, p string) os.FileInfo {
 	return fi
 }
 
+// statHandle is os.Stat through an open handle. On Windows os.Stat only
+// keeps the path and os.SameFile reads the file's identity from it when
+// first asked, so after the file is renamed away the identity of an
+// os.Stat result is lost and SameFile reports false; File.Stat reads the
+// identity at once. Elsewhere the two are the same.
+func statHandle(t *testing.T, p string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi
+}
+
 func TestCopyIntoSameFolderMakesDuplicate(t *testing.T) {
 	d := t.TempDir()
 	write(t, filepath.Join(d, "report.pdf"), "x")

@@ -1,9 +1,8 @@
 # storage/lru design (API sketch, revision 1, 2026-12-09)
 
-Status: stage 1 sketch. The Go files hold the full documented API; every
-method panics with "lru: unimplemented" (GetOrLoad returns an
-unimplemented error). Nothing is vendored yet; section 9 says what will be
-recorded and under which licence.
+Status: implemented in `storage/lru` (Experimental, radlib #343). This
+file is the design record; where the code and this file differ, the
+package doc (`doc.go`) and DECISIONS.md are right.
 
 Documentation gate: `doc.go` is the planned package documentation in
 full (purpose, when to use and when not with alternatives, a

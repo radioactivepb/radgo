@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,11 +36,23 @@ func TestIsolateSession(t *testing.T) {
 	if got := os.Getenv("XDG_RUNTIME_DIR"); got != rt {
 		t.Errorf("XDG_RUNTIME_DIR = %q, want %q", got, rt)
 	}
-	if st, err := os.Stat(rt); err != nil || st.Mode().Perm() != 0o700 {
+	// Windows has no Unix permission bits: Stat reports 0777 for a
+	// directory, and the directory is private through the per-user temp
+	// folder's ACL instead, so only check the mode elsewhere.
+	if st, err := os.Stat(rt); err != nil || !st.IsDir() ||
+		(runtime.GOOS != "windows" && st.Mode().Perm() != 0o700) {
 		t.Errorf("runtime dir: %v %v", st, err)
 	}
 	for _, k := range []string{testutil.SessionBusEnv, testutil.SystemBusEnv} {
-		if v := os.Getenv(k); !strings.HasPrefix(v, "unix:path="+rt) {
+		// The path is escaped as D-Bus addresses are: on Windows the
+		// drive colon becomes %3a ("C%3a\\Users\\...").
+		v := os.Getenv(k)
+		p, ok := strings.CutPrefix(v, "unix:path=")
+		if ok {
+			p, err := url.PathUnescape(p)
+			ok = err == nil && strings.HasPrefix(p, rt)
+		}
+		if !ok {
 			t.Errorf("%s = %q, not in the test's runtime directory", k, v)
 		}
 	}

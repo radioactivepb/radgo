@@ -28,6 +28,7 @@ type kqueue struct {
 
 type watched struct {
 	f     *os.File
+	id    fileID          // the identity the scan gave the path when opened; zero if unknown
 	roots map[string]bool // the roots to rescan when it changes
 }
 
@@ -58,13 +59,25 @@ func newNative(w *Watcher) (backend, error) {
 const vnodeNotes = syscall.NOTE_DELETE | syscall.NOTE_WRITE | syscall.NOTE_EXTEND |
 	syscall.NOTE_ATTRIB | syscall.NOTE_LINK | syscall.NOTE_RENAME | syscall.NOTE_REVOKE
 
-// watchFile starts watching one path on behalf of a root.
-func (k *kqueue) watchFile(path, rootPath string) error {
+// watchFile starts watching one path on behalf of a root. id is the
+// path's identity in the root's latest scan, or zero. A descriptor follows
+// the file, not the name: when the name now stands for another file (it was
+// replaced by rename, as editors save), the old descriptor is dropped and
+// the new file opened (#371).
+func (k *kqueue) watchFile(path, rootPath string, id fileID) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	roots := map[string]bool{rootPath: true}
 	if wf, ok := k.files[path]; ok {
-		wf.roots[rootPath] = true
-		return nil
+		if !id.valid() || !wf.id.valid() || wf.id == id {
+			wf.roots[rootPath] = true
+			return nil
+		}
+		roots = wf.roots
+		roots[rootPath] = true
+		delete(k.byFD, wf.f.Fd())
+		delete(k.files, path)
+		wf.f.Close()
 	}
 	f, err := os.OpenFile(path, openFlags, 0)
 	if err != nil {
@@ -77,7 +90,7 @@ func (k *kqueue) watchFile(path, rootPath string) error {
 		f.Close()
 		return os.NewSyscallError("kevent", err)
 	}
-	wf := &watched{f: f, roots: map[string]bool{rootPath: true}}
+	wf := &watched{f: f, id: id, roots: roots}
 	k.files[path] = wf
 	k.byFD[f.Fd()] = wf
 	return nil
@@ -126,23 +139,35 @@ func (k *kqueue) sync(path string) error {
 	k.scanner.mu.Lock()
 	r := k.scanner.roots[path]
 	var names []string
+	var ids []fileID
+	var self fileID // a watched file's own identity; a directory keeps its descriptor
+	if r != nil && !r.dir {
+		self = r.snap[""].id
+	}
 	if r != nil && r.dir {
-		for n := range r.snap {
+		for n, e := range r.snap {
 			names = append(names, n)
+			ids = append(ids, e.id)
 		}
 	}
 	k.scanner.mu.Unlock()
 	if r == nil {
+		// The root is gone (deleted, or removed meanwhile): drop every
+		// descriptor it holds, so none leaks and a later Add of the same
+		// path opens the new file (#371).
+		for _, p := range k.owned(path) {
+			k.unwatchFile(p, path)
+		}
 		return nil
 	}
-	if err := k.watchFile(path, path); err != nil {
+	if err := k.watchFile(path, path, self); err != nil {
 		return err
 	}
 	want := map[string]bool{path: true}
-	for _, n := range names {
+	for i, n := range names {
 		child := path + string(os.PathSeparator) + n
 		want[child] = true
-		k.watchFile(child, path) // a file that vanished already is not an error
+		k.watchFile(child, path, ids[i]) // a file that vanished already is not an error
 	}
 	for _, p := range k.owned(path) {
 		if !want[p] {

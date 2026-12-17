@@ -1,0 +1,8 @@
+# package benchmark-regexp (see bench.sh)
+./compress/zstd .
+./compress/lz4 .
+./compress/snappy .
+./compress/lzma .
+./compress/bzip2 .
+./encoding/sqlite .
+./hash/xxhash .

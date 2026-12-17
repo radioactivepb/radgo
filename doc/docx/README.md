@@ -307,7 +307,7 @@ Add appends blocks to the document.
 func (d *Document) Markdown(imageURL func(*Image) string) string
 ```
 
-Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs.
+Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are.
 
 <a name="Document.Text"></a>
 ### func (\*Document) Text

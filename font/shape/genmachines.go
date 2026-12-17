@@ -306,8 +306,9 @@ func useTable() {
 	pf("func useCategory(r rune) uint8 {\n\tu := uint(r)\n\tif u < %s {\n\t\treturn uint8(%s)\n\t}\n\treturn uc%s\n}\n\n", fn[1], cExpr(fn[2]), fn[3])
 }
 
-// vowelConstraints turns the generated switch statements of
-// hb-ot-shaper-vowel-constraints.cc into data.
+// vowelConstraints turns the generated switch statements (and the single
+// if of a script with one rule) of hb-ot-shaper-vowel-constraints.cc into
+// data.
 func vowelConstraints() {
 	src := read("hb-ot-shaper-vowel-constraints.cc")
 	iso := map[string]string{
@@ -320,6 +321,7 @@ func vowelConstraints() {
 	names := regexp.MustCompile(`\n    case HB_SCRIPT_(\w+):`).FindAllStringSubmatch(src, -1)
 	hex := regexp.MustCompile(`0x([0-9A-F]+)u`)
 	first := regexp.MustCompile(`\n\t  ((?:case 0x[0-9A-F]+u: ?)+)`)
+	single := regexp.MustCompile(`\n\tif \(0x([0-9A-F]+)u == _vowel_constraint_glyph \(buffer, 0\) &&\s*0x([0-9A-F]+)u == _vowel_constraint_glyph \(buffer, 1\)\)`)
 	pf("// vowelConstraints lists, per script, vowel sequences that look like\n")
 	pf("// another vowel and get a dotted circle between them.\n")
 	pf("var vowelConstraints = map[string]map[rune]vowelConstraint{\n")
@@ -332,6 +334,16 @@ func vowelConstraints() {
 		block = block[:strings.Index(block, "\n      break;\n")]
 		pf("\t%q: {\n", code)
 		heads := first.FindAllStringSubmatchIndex(block, -1)
+		if len(heads) == 0 {
+			// A script with a single rule has no switch, only
+			// "if (A == glyph (buffer, 0) && B == glyph (buffer, 1))"
+			// (Tamil, #352).
+			m := single.FindStringSubmatch(block)
+			if m == nil {
+				log.Fatalf("vowel constraints: no rule found for %s", n[1])
+			}
+			pf("\t\t0x%s: {second: []rune{0x%s}},\n", m[1], m[2])
+		}
 		for j, h := range heads {
 			end := len(block)
 			if j+1 < len(heads) {

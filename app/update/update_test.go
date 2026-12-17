@@ -21,6 +21,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/v2/compress/zstd"
 	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 type server struct {
@@ -298,6 +299,7 @@ func TestRejects(t *testing.T) {
 }
 
 func TestArchiveBundle(t *testing.T) {
+	testutil.NeedSymlinks(t) // the bundle holds a symlink
 	f := setup(t, nil)
 	f.target = filepath.Join(filepath.Dir(f.target), "My.app")
 	f.u.Target = f.target

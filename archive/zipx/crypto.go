@@ -15,6 +15,7 @@ import (
 	"hash"
 	"hash/crc32"
 	"io"
+	"unicode/utf8"
 
 	bzenc "git.radon.win/radon/radlib-go/v2/compress/bzip2"
 	"git.radon.win/radon/radlib-go/v2/compress/xz"
@@ -305,6 +306,7 @@ func CreateEncrypted(w *zip.Writer, fh *zip.FileHeader, password string) (io.Wri
 	if err != nil {
 		return nil, err
 	}
+	rawHeaderFields(fh)
 	extra := []byte{0x01, 0x99, 7, 0, 2, 0, 'A', 'E', strength, byte(method), byte(method >> 8)}
 	fh.Extra = append(fh.Extra, extra...)
 	fh.Method = aesMethod
@@ -378,4 +380,47 @@ func (a *aesEntry) Close() error {
 	fh.CompressedSize = uint32(min(fh.CompressedSize64, 1<<32-1))
 	fh.UncompressedSize = uint32(min(fh.UncompressedSize64, 1<<32-1))
 	return nil
+}
+
+// rawHeaderFields does for a header given to zip.Writer.CreateRaw what
+// CreateHeader does by itself and CreateRaw does not (#358): it sets the
+// UTF-8 flag (bit 11) for a name or comment that needs it, and turns
+// Modified into the MS-DOS date and time and an extended timestamp extra
+// field (0x5455), in Modified's own time zone as CreateHeader does.
+func rawHeaderFields(fh *zip.FileHeader) {
+	nameOK, nameNeeds := zipUTF8(fh.Name)
+	commentOK, commentNeeds := zipUTF8(fh.Comment)
+	switch {
+	case fh.NonUTF8:
+		fh.Flags &^= 0x800
+	case (nameNeeds || commentNeeds) && nameOK && commentOK:
+		fh.Flags |= 0x800
+	}
+	if t := fh.Modified; !t.IsZero() {
+		fh.ModifiedDate = uint16(t.Day() + int(t.Month())<<5 + (t.Year()-1980)<<9)
+		fh.ModifiedTime = uint16(t.Second()/2 + t.Minute()<<5 + t.Hour()<<11)
+		var eb [9]byte
+		binary.LittleEndian.PutUint16(eb[0:], 0x5455)
+		binary.LittleEndian.PutUint16(eb[2:], 5)
+		eb[4] = 1 // modification time present
+		binary.LittleEndian.PutUint32(eb[5:], uint32(t.Unix()))
+		fh.Extra = append(fh.Extra, eb[:]...)
+	}
+}
+
+// zipUTF8 reports whether s is valid UTF-8 and whether it needs the UTF-8
+// flag: any byte outside printable ASCII, and the backslash and tilde,
+// which some legacy code pages replace. Same rule as archive/zip.
+func zipUTF8(s string) (valid, needs bool) {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		if r < 0x20 || r > 0x7d || r == 0x5c {
+			if r == utf8.RuneError && n == 1 {
+				return false, false
+			}
+			needs = true
+		}
+	}
+	return true, needs
 }

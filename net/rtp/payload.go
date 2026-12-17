@@ -267,8 +267,14 @@ type H264Depacketizer struct {
 
 var annexB = []byte{0, 0, 0, 1}
 
+// maxH264NAL bounds an FU-A reassembly (#366): far above any real NAL
+// unit, small enough that a sender which never sets the end bit cannot
+// grow the buffer without limit.
+const maxH264NAL = 8 << 20
+
 // Depacketize returns Annex B data for the payload (nil while an FU-A is
-// incomplete).
+// incomplete). An FU-A unit that grows past 8 MiB is dropped with
+// ErrBadPayload; a STAP-A or single NAL unit drops an unfinished one.
 func (d *H264Depacketizer) Depacketize(p []byte) ([]byte, error) {
 	if len(p) < 1 {
 		return nil, ErrBadPayload
@@ -278,6 +284,7 @@ func (d *H264Depacketizer) Depacketize(p []byte) ([]byte, error) {
 		d.fu = nil
 		return append(append([]byte(nil), annexB...), p...), nil
 	case typ == 24: // STAP-A
+		d.fu = nil // RFC 6184 5.8: fragments are not interleaved, so the unit was cut
 		var out []byte
 		for q := p[1:]; len(q) > 0; {
 			if len(q) < 2 {
@@ -302,6 +309,10 @@ func (d *H264Depacketizer) Depacketize(p []byte) ([]byte, error) {
 			d.fu = append(append([]byte(nil), annexB...), p[0]&0xe0|p[1]&0x1f)
 		} else if d.fu == nil {
 			return nil, nil // missed the start: drop
+		}
+		if len(d.fu)+len(p)-2 > maxH264NAL {
+			d.fu = nil
+			return nil, ErrBadPayload
 		}
 		d.fu = append(d.fu, p[2:]...)
 		if end {

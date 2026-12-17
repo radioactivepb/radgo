@@ -212,19 +212,25 @@ func (r *Reader) loadPages() {
 		rotate Object
 		depth  int
 	}
+	// A node is marked seen when it is pushed, not when it is popped, and
+	// an indirect /Kids array is expanded once: otherwise nodes that share
+	// one /Kids array each push all of it again, and the copies pile up on
+	// the stack (256 x len(Kids) items, #386). Every push now comes from a
+	// distinct object, so the stack is bounded by the file. /Kids is keyed
+	// by the last reference of its chain, the object that holds the array,
+	// so nodes naming distinct aliases of one array (N 0 obj 2 0 R) still
+	// expand it once: each array is scanned once, and the walk's time is
+	// linear in the file.
 	seen := map[Ref]bool{}
+	seenKids := map[Ref]bool{}
 	stack := []item{{node: root["Pages"]}}
+	if rf, ok := root["Pages"].(Ref); ok {
+		seen[rf] = true
+	}
 	for len(stack) > 0 && len(r.pages) < maxPages {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		var ref Ref
-		if rf, ok := it.node.(Ref); ok {
-			if seen[rf] {
-				continue
-			}
-			seen[rf] = true
-			ref = rf
-		}
+		ref, _ := it.node.(Ref)
 		d, ok := r.resolve(it.node).(Dict)
 		if !ok || it.depth > maxDepth {
 			continue
@@ -237,13 +243,31 @@ func (r *Reader) loadPages() {
 				*dst = v
 			}
 		}
-		kids, isTree := r.resolve(d["Kids"]).(Array)
+		kidsRef, kidsObj := r.resolveRef(d["Kids"])
+		kids, isTree := kidsObj.(Array)
 		if t := d.Type(); t == "Page" || (t != "Pages" && !isTree) {
 			r.pages = append(r.pages, r.newPage(d, ref, it.res, it.media, it.crop, it.rotate))
 			continue
 		}
-		for i := len(kids) - 1; i >= 0; i-- {
-			stack = append(stack, item{kids[i], it.res, it.media, it.crop, it.rotate, it.depth + 1})
+		if kidsRef != nil {
+			if seenKids[*kidsRef] {
+				continue
+			}
+			seenKids[*kidsRef] = true
+		}
+		// Keep the first occurrence of a repeated kid, in array order.
+		var push []Object
+		for _, k := range kids {
+			if rf, ok := k.(Ref); ok {
+				if seen[rf] {
+					continue
+				}
+				seen[rf] = true
+			}
+			push = append(push, k)
+		}
+		for i := len(push) - 1; i >= 0; i-- {
+			stack = append(stack, item{push[i], it.res, it.media, it.crop, it.rotate, it.depth + 1})
 		}
 	}
 	if len(r.pages) == 0 {
@@ -311,4 +335,20 @@ func (r *Reader) newPage(d Dict, ref Ref, res Dict, media, crop, rotate Object) 
 		p.UserUnit = u
 	}
 	return p
+}
+
+// resolveRef is resolve that also returns the last reference followed, the
+// one naming the object returned, or nil when o is not a reference. The
+// chain is bounded as in resolve.
+func (r *Reader) resolveRef(o Object) (*Ref, Object) {
+	var last *Ref
+	for i := 0; i < 32; i++ {
+		ref, ok := o.(Ref)
+		if !ok {
+			return last, o
+		}
+		last = &ref
+		o = r.object(ref)
+	}
+	return nil, nil
 }

@@ -111,17 +111,6 @@ func (r *recorder) keyValue(base *node, k []string, keyAt []int, valueAt int) *n
 	return n
 }
 
-// lookup returns the node for a path, or nil.
-func (r *recorder) lookup(path []string) *node {
-	n := r.root
-	for _, s := range path {
-		if n = n.kids[s]; n == nil {
-			return nil
-		}
-	}
-	return n
-}
-
 // lineCol turns byte offset at into a 1-based line and byte column.
 func lineCol(src []byte, at int) (int, int) {
 	at = min(at, len(src))

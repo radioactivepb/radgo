@@ -32,6 +32,15 @@ func TestArchiveModes(t *testing.T) {
 	}
 	want := map[string]os.FileMode{"hello": 0o755, "install.sh": 0o755, "README": 0o644, "tool": 0o755}
 	content := map[string]string{"hello": "\x7fELF binary", "install.sh": "#!/bin/sh\necho hi\n", "README": "read me\n", "tool": "binary"}
+	// "tool" is an extra file, not the program, so only its disk mode
+	// makes it executable. Windows cannot store that mode (os.Chmod keeps
+	// only the read-only bit), so there it is an ordinary file: 0644.
+	// The program and the script are 0755 everywhere.
+	if fi, err := os.Stat(files[3]); err != nil {
+		t.Fatal(err)
+	} else if fi.Mode().Perm()&0o111 == 0 {
+		want["tool"] = 0o644
+	}
 	mtime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	tgz := filepath.Join(dir, "out", "a.tar.gz")

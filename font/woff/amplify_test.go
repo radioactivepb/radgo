@@ -147,3 +147,48 @@ func TestWOFF1DeclaredSizeBeyondZlibRatio(t *testing.T) {
 		t.Fatalf("%d-byte file made Decode allocate %d MiB", len(b), alloc>>20)
 	}
 }
+
+// Issue #397: a 53-byte WOFF2 file made Decode allocate MaxSize (256 MiB
+// by default) for the metadata block before any byte was decompressed.
+func TestWOFF2MetadataDeclaredSize(t *testing.T) {
+	b := make([]byte, 53)
+	copy(b, "wOF2")
+	be := binary.BigEndian
+	be.PutUint32(b[4:], 0x00010000)
+	be.PutUint32(b[8:], uint32(len(b)))
+	be.PutUint16(b[12:], 1)       // numTables
+	be.PutUint32(b[16:], 100)     // totalSfntSize
+	be.PutUint32(b[20:], 1)       // totalCompressedSize
+	be.PutUint32(b[28:], 52)      // metaOffset
+	be.PutUint32(b[32:], 1)       // metaLength
+	be.PutUint32(b[36:], 256<<20) // metaOrigLength
+	b[48], b[49] = 1, 1           // table: head, origLength 1
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := Decode(b, 0)
+	runtime.ReadMemStats(&m1)
+	mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20
+	t.Logf("len=%d err=%v allocated=%d MiB", len(b), err, mb)
+	if mb > 16 {
+		t.Fatalf("Decode of a %d-byte file allocated %d MiB", len(b), mb)
+	}
+}
+
+// brotliGrow (the #397 metadata path) decodes exactly the declared size
+// and refuses a stream that decodes to more or less.
+func TestBrotliGrow(t *testing.T) {
+	xml := bytes.Repeat([]byte(`<metadata version="1.0"><uniqueid id="x"/></metadata>`), 1000)
+	src, err := brotli.Encode(xml, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := brotliGrow(src, len(xml))
+	if err != nil || !bytes.Equal(got, xml) {
+		t.Fatalf("brotliGrow: %d bytes, %v; want the %d-byte input", len(got), err, len(xml))
+	}
+	for _, n := range []int{len(xml) - 1, len(xml) + 1, 0} {
+		if _, err := brotliGrow(src, n); err != ErrCorrupt {
+			t.Errorf("brotliGrow(size %d of %d): %v, want ErrCorrupt", n, len(xml), err)
+		}
+	}
+}

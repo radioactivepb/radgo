@@ -140,11 +140,13 @@ func (m *Manager) HandleEvent(nsEvent uintptr) bool {
 		return false
 	}
 	ref := uintptr(ev.Send("data1"))
+	// The send is non-blocking, so it is done under m.mu: Close takes the
+	// same lock before it closes m.events, so the channel cannot be
+	// closed between the check and the send (#377).
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	id, ok := m.refs[ref]
-	closed := m.closed
-	m.mu.Unlock()
-	if !ok || closed {
+	if !ok || m.closed {
 		return false
 	}
 	select {

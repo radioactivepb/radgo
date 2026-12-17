@@ -200,7 +200,15 @@ XDG_DESKTOP_DIR="$HOME/Later/../Skrivbord2"
 func TestFindAndEnsure(t *testing.T) {
 	root := t.TempDir()
 	home, etc := filepath.Join(root, "home"), filepath.Join(root, "etc")
+	// This test touches the real file system, so it uses the host's own
+	// rules: a Windows temporary path is not absolute to the Linux rules
+	// and its drive colon would split XDG_CONFIG_DIRS.
+	userConfig := filepath.Join(home, ".config", "tool", "c.toml")
 	d := New("linux", env(map[string]string{"XDG_CONFIG_DIRS": etc}), home, nil, 1)
+	if runtime.GOOS == "windows" {
+		userConfig = filepath.Join(home, "AppData", "Roaming", "tool", "c.toml")
+		d = New("windows", env(map[string]string{"ProgramData": etc}), home, nil, 1)
+	}
 	app := d.App("tool")
 	if _, ok := app.FindConfig("c.toml"); ok {
 		t.Error("found a file that does not exist")
@@ -218,10 +226,10 @@ func TestFindAndEnsure(t *testing.T) {
 			t.Errorf("mode %v", st.Mode().Perm())
 		}
 	}
-	if p, ok := app.FindConfig("c.toml"); !ok || p != filepath.Join(home, ".config", "tool", "c.toml") {
+	if p, ok := app.FindConfig("c.toml"); !ok || p != userConfig {
 		t.Errorf("user file takes precedence: %q %v", p, ok)
 	}
-	if got := app.ConfigPaths("c.toml"); len(got) != 2 || !strings.HasSuffix(filepath.ToSlash(got[0]), ".config/tool/c.toml") {
+	if got := app.ConfigPaths("c.toml"); len(got) != 2 || got[0] != userConfig {
 		t.Errorf("%v", got)
 	}
 	if _, err := Ensure(""); err == nil {

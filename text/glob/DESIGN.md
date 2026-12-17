@@ -1,9 +1,27 @@
 # text/glob: design sketch
 
-Status: stage 1 sketch, revised after the first review (revise and
-re-review). API stubs only; nothing is implemented. Not yet approved by
-the Library Manager. The planned package documentation is `doc.go` in
-full; the per-identifier documentation is in `glob.go` and `ignore.go`.
+Status: implemented in `text/glob` (Experimental, radlib #343). This
+file is the design record; where the code and this file differ, the
+package doc (`doc.go`) is right. The design was approved by the lead
+(2026-12-17) with the two rules below changed to match git.
+
+## Changed at implementation: follow git
+
+The git 2.43.0 oracle (`testdata/oracle`, check-ignore) disagreed with
+this sketch in two corners. The lead decided (2026-12-17, DECISIONS.md)
+that `text/glob` follows git, since `Ignore` promises "as git does" and
+one matcher serves both `Pattern` and `Ignore`:
+
+1. **Reversed range.** `[z-a]` matches its first character (`z`) only,
+   as git's wildmatch does. The sketch said a reversed range matches
+   nothing.
+2. **`**` before an escaped slash.** `**\/x` is a `**` that crosses `/`
+   followed by a literal `/`: it matches `a/x` and `a/b/x`, not `x` (no
+   zero-directory case). The sketch read `\/` as `/` and so treated
+   `**\/x` like `**/x`, which matches `x`.
+
+Both are stated in `doc.go` ("Pattern syntax") and pinned by the oracle
+corpus and `glob_test.go`.
 
 ## Purpose
 

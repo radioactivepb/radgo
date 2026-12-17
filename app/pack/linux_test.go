@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 	"git.radon.win/radon/radlib-go/v2/sys/assoc"
 )
 
@@ -55,6 +56,7 @@ func TestAppDir(t *testing.T) {
 	app := linuxApp(t, dir, exe)
 	root, err := app.AppDir(dir, "")
 	if err != nil {
+		testutil.SkipIfSymlinkPrivilege(t, err)
 		t.Fatal(err)
 	}
 	for _, f := range []string{"AppRun", "org.example.Notes.desktop", "org.example.Notes.png", ".DirIcon",
@@ -136,6 +138,7 @@ func TestAppImageLayout(t *testing.T) {
 	out := filepath.Join(dir, "Notes.AppImage")
 	upd := "gh-releases-zsync|example|notes|latest|Notes-*x86_64.AppImage.zsync"
 	if err := app.AppImage(out, &AppImageOptions{Runtime: rt, UpdateInfo: upd}); err != nil {
+		testutil.SkipIfSymlinkPrivilege(t, err)
 		t.Fatal(err)
 	}
 	f, err := elf.Open(out)

@@ -36,32 +36,65 @@ func isAlnum(c byte) bool {
 // of alphanumerics, '-' and '_' separated by periods, with no '_' in the
 // last two segments. At least one period when needPeriod.
 func validDomain(s string, needPeriod bool) int {
-	i := 0
-	periods := 0
-	underscore := []bool{false}
+	r := scanDomain(s, 0)
+	return r.valid(0, needPeriod)
+}
+
+// domainRun is a domain-like run of s scanned once: from start up to end,
+// with the last two periods that separate segments and the last '_' in
+// each of the last two segments (-1 for none). Every start within the run
+// ends at the same place, so the run answers validDomain for each of them
+// without scanning again: "www._" repeated made that quadratic (#416).
+type domainRun struct {
+	start, end       int
+	lastDot, prevDot int
+	lastU, prevU     int // last '_' after lastDot, and between prevDot and lastDot
+}
+
+// scanDomain scans the domain-like run of s that starts at i.
+func scanDomain(s string, i int) domainRun {
+	r := domainRun{start: i, lastDot: -1, prevDot: -1, lastU: -1, prevU: -1}
 	for i < len(s) {
 		c := s[i]
 		if c == '.' {
 			if i+1 >= len(s) || !(isAlnum(s[i+1]) || s[i+1] == '-' || s[i+1] == '_' || s[i+1] >= 0x80) {
 				break
 			}
-			periods++
-			underscore = append(underscore, false)
+			r.prevDot, r.lastDot = r.lastDot, i
+			r.prevU, r.lastU = r.lastU, -1
 		} else if c == '_' {
-			underscore[len(underscore)-1] = true
+			r.lastU = i
 		} else if !(isAlnum(c) || c == '-' || c >= 0x80) {
 			break
 		}
 		i++
 	}
-	if i == 0 || (needPeriod && periods == 0) {
+	r.end = i
+	return r
+}
+
+// valid is validDomain(s[i:], needPeriod) for r.start <= i <= r.end, where
+// i is not a period of the run.
+func (r *domainRun) valid(i int, needPeriod bool) int {
+	if i >= r.end {
 		return 0
 	}
-	n := len(underscore)
-	if underscore[n-1] || (n > 1 && underscore[n-2]) {
+	// The segments from i: the one holding i (perhaps cut short), then
+	// whole segments up to r.end.
+	var periods int
+	var uLast, uPrev bool
+	switch {
+	case i > r.lastDot:
+		periods, uLast = 0, r.lastU >= i
+	case i > r.prevDot:
+		periods, uLast, uPrev = 1, r.lastU >= 0, r.prevU >= i
+	default:
+		periods, uLast, uPrev = 2, r.lastU >= 0, r.prevU >= 0
+	}
+	if needPeriod && periods == 0 || uLast || uPrev {
 		return 0
 	}
-	return i
+	return r.end - i
 }
 
 // linkEnd applies GFM's trailing-punctuation rules to a candidate link.
@@ -70,6 +103,9 @@ func linkEnd(s string) int {
 	for end < len(s) && s[end] != '<' && !isWhitespaceByte(s[end]) {
 		end++
 	}
+	// Parentheses in s[:end], counted once: counting again for every
+	// trailing ')' made a run of them quadratic.
+	open, close := -1, 0
 	for end > 0 {
 		c := s[end-1]
 		switch c {
@@ -77,9 +113,12 @@ func linkEnd(s string) int {
 			end--
 			continue
 		case ')':
-			open, close := strings.Count(s[:end], "("), strings.Count(s[:end], ")")
+			if open < 0 {
+				open, close = strings.Count(s[:end], "("), strings.Count(s[:end], ")")
+			}
 			if close > open {
 				end--
+				close--
 				continue
 			}
 		case ';':
@@ -117,6 +156,7 @@ func autolinkText(t *Node, bp *blockParser) bool {
 // Literal to the source; on return it maps the returned Text's.
 func autolinkFirst(t *Node, m *litMap, bp *blockParser) (rest *Node, ok bool) {
 	s := t.Literal
+	www := domainRun{start: -1, end: -1} // the run of the last "www." candidate
 	for i := 0; i < len(s); i++ {
 		var linkLen int
 		var dest string
@@ -127,7 +167,10 @@ func autolinkFirst(t *Node, m *litMap, bp *blockParser) (rest *Node, ok bool) {
 		case (c == 'w' || c == 'W') && boundary && len(s)-i >= 4 && strings.EqualFold(s[i:i+4], "www."):
 			// EqualFold on four bytes: lowering the rest of s at every
 			// "w" made a text of many "www." links quadratic.
-			if validDomain(s[i:], true) == 0 {
+			if i < www.start || i >= www.end {
+				www = scanDomain(s, i)
+			}
+			if www.valid(i, true) == 0 {
 				continue
 			}
 			linkLen = linkEnd(s[i:])

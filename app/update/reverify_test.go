@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
 // A file swapped or edited after Download is refused by Apply, and the
@@ -170,6 +171,7 @@ func TestLegacySignature(t *testing.T) {
 // bundleFixture installs an old My.app and publishes a new one as a
 // .tar.gz archive.
 func bundleFixture(t *testing.T) *fixture {
+	testutil.NeedSymlinks(t) // the bundle holds a symlink
 	f := setup(t, nil)
 	f.target = filepath.Join(filepath.Dir(f.target), "My.app")
 	f.u.Target = f.target

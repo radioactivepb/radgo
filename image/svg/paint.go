@@ -333,12 +333,19 @@ func (c *conv) contextPaint(stroke bool) Paint {
 	return nil
 }
 
+// maxHrefChain is the most elements of a paint server's href chain that
+// are followed (the server included). Every paint server resolves its own
+// chain, so without a bound n servers each linking to the next cost n*n
+// (#388).
+const maxHrefChain = 64
+
 // hrefChain returns a paint server and the elements its href chain
-// references, of the given names, stopping at cycles.
+// references, of the given names, stopping at cycles and after
+// maxHrefChain elements.
 func (c *conv) hrefChain(e *Element, names ...string) []*Element {
 	chain := []*Element{e}
 	seen := map[*Element]bool{e: true}
-	for {
+	for len(chain) < maxHrefChain {
 		h, ok := e.href()
 		if !ok {
 			return chain
@@ -351,6 +358,7 @@ func (c *conv) hrefChain(e *Element, names ...string) []*Element {
 		chain = append(chain, next)
 		e = next
 	}
+	return chain
 }
 
 // chainAttr finds an attribute along an href chain.
@@ -423,16 +431,52 @@ func unitsBBox(v string, ok, def bool) bool {
 	return def
 }
 
-// gradient resolves a linear or radial gradient.
-func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
-	chain := c.hrefChain(e, "linearGradient", "radialGradient")
-	var stops []Stop
-	for _, g := range chain {
-		if st := c.stops(g); len(st) > 0 {
-			stops = st
+// gradBase is the part of a gradient that does not depend on the
+// painted shape: its href chain and resolved stops.
+type gradBase struct {
+	chain []*Element
+	stops []Stop
+}
+
+// gradientBase returns e's href chain and stops, resolved once per
+// gradient element: every shape that uses the gradient shares them, so
+// n shapes on a gradient of n stops cost n + n, not n*n (#388). The stops
+// are memoized per element that holds them too, so n gradients that href
+// one gradient of n stops share its stops as well.
+func (c *conv) gradientBase(e *Element) ([]*Element, []Stop) {
+	if b, ok := c.gradMemo[e]; ok {
+		return b.chain, b.stops
+	}
+	b := gradBase{chain: c.hrefChain(e, "linearGradient", "radialGradient")}
+	for _, g := range b.chain {
+		if st := c.ownStops(g); len(st) > 0 {
+			b.stops = st
 			break
 		}
 	}
+	if c.gradMemo == nil {
+		c.gradMemo = map[*Element]gradBase{}
+	}
+	c.gradMemo[e] = b
+	return b.chain, b.stops
+}
+
+// ownStops is stops(g), read once per gradient element.
+func (c *conv) ownStops(g *Element) []Stop {
+	if st, ok := c.stopMemo[g]; ok {
+		return st
+	}
+	st := c.stops(g)
+	if c.stopMemo == nil {
+		c.stopMemo = map[*Element][]Stop{}
+	}
+	c.stopMemo[g] = st
+	return st
+}
+
+// gradient resolves a linear or radial gradient.
+func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
+	chain, stops := c.gradientBase(e)
 	if len(stops) == 0 {
 		return nil, true
 	}

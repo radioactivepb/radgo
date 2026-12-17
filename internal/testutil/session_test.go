@@ -36,7 +36,11 @@ func TestIsolateSession(t *testing.T) {
 	if got := os.Getenv("XDG_RUNTIME_DIR"); got != rt {
 		t.Errorf("XDG_RUNTIME_DIR = %q, want %q", got, rt)
 	}
-	if st, err := os.Stat(rt); err != nil || st.Mode().Perm() != 0o700 {
+	// Windows has no Unix permission bits: Stat reports 0777 for a
+	// directory, and the directory is private through the per-user temp
+	// folder's ACL instead, so only check the mode elsewhere.
+	if st, err := os.Stat(rt); err != nil || !st.IsDir() ||
+		(runtime.GOOS != "windows" && st.Mode().Perm() != 0o700) {
 		t.Errorf("runtime dir: %v %v", st, err)
 	}
 	for _, k := range []string{testutil.SessionBusEnv, testutil.SystemBusEnv} {

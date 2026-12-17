@@ -769,6 +769,10 @@ func firstLineTitle(text string) string {
 // typing names it.
 func (a *App) newNote() string {
 	a.flush()
+	if a.saveErr != nil {
+		// The open note could not be saved: stay on it, as open does (#203).
+		return ""
+	}
 	rel, err := a.store.Create(a.newNoteDir(), "Untitled", "# Untitled\n\n")
 	if err != nil {
 		a.say("Cannot create a note: " + err.Error())

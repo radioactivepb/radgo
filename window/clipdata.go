@@ -31,6 +31,10 @@ const (
 // maxClipboardMime bounds the length of a type name.
 const maxClipboardMime = 255
 
+// maxClipboardData bounds a type read from the clipboard: 64 MiB, as
+// x11.MaxSelection and Wayland's maxReceive.
+const maxClipboardData = 64 << 20
+
 // clipboardBackend is the rich clipboard of a backend. A backend without
 // it offers and reads text only.
 type clipboardBackend interface {
@@ -42,7 +46,7 @@ type clipboardBackend interface {
 	// clipboardTypes lists the types on the clipboard as MIME types,
 	// MimeText first when there is text in any form.
 	clipboardTypes() []string
-	// clipboardData reads one type, at most maxReceive bytes.
+	// clipboardData reads one type, at most maxClipboardData bytes.
 	clipboardData(mime string) ([]byte, bool)
 }
 

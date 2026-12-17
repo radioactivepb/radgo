@@ -1,9 +1,20 @@
 # image/ico: API sketch
 
-Status: sketch for independent review, 2026-12-08 9:30 PM CST. Branch
-`sketch/image-ico-bmp-incremental`. Bodies panic, except `PixelSize`,
-which is a few lines. Nothing imports the package. It depends on the
-`image/bmp` sketch in the same branch.
+Status: implemented in `image/ico` (Experimental, radlib #342,
+2026-12-17). This file is the design record; where it and the package
+doc differ, the package doc is right. Changes made at implementation:
+
+- **Encoding added** (#342 asks for it): `Encode` and `EncodeCursor`
+  write 256-pixel entries as PNG and smaller ones as 32-bit BMP with an
+  AND mask set where alpha is zero; `MaxEncodeSize` is 256.
+- Open question 1 taken as recommended: a size byte of 0 accepts the
+  entry's own size.
+- `Decode` from an `io.Reader` skips to the chosen entry and refuses one
+  starting more than 64 MiB into the stream.
+- **Not done yet:** the Chrome/Firefox oracle and the real-world icon set
+  (section 8). Tests use icons written by Pillow and ImageMagick
+  (testdata/gen.py, decoded by Pillow), hand-built directories, and the
+  scoring rules of section 3.
 
 ## 1. Goals and non-goals
 

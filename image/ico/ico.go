@@ -3,11 +3,8 @@ package ico
 import (
 	"errors"
 	"image"
-	"io"
 	"math"
 )
-
-const sketch = "ico: API sketch, not implemented"
 
 // DefaultMaxPixels bounds one decoded entry when a Decoder sets no limit.
 // Directory sizes stop at 256, but PNG entries and BMP entries whose
@@ -88,38 +85,6 @@ type Decoder struct {
 	MaxEntries int
 }
 
-// Parse reads the directory. Entries whose data lies past the end of data
-// are kept (a file still arriving, or a truncated one); DecodeEntry
-// reports them.
-func (d *Decoder) Parse(data []byte) (*Info, error) { panic(sketch) }
-
-// DecodeEntry decodes entry i of the file in data. A BMP entry is decoded
-// as bmp.DIBIcon; a PNG entry with image/png and converted to NRGBA. The
-// decoded size must equal the directory size, except that a stored 0
-// (read as 256) accepts the entry's own size, as Firefox does. Errors:
-// ErrRange, ErrFormat, ErrTooLarge, the image/bmp errors, and
-// io.ErrUnexpectedEOF when the entry's data is not all present.
-func (d *Decoder) DecodeEntry(data []byte, i int) (*image.NRGBA, error) { panic(sketch) }
-
-// Largest returns the index of the entry an image element shows: the
-// largest area, then the highest BitCount, then the first in directory
-// order. It returns -1 for no entries.
-func Largest(entries []Entry) int { panic(sketch) }
-
-// Select returns the index of the entry Chromium would use for a favicon
-// of px by px device pixels (components/favicon_base
-// select_favicon_frames.cc), and its score in [0, 1]:
-//   - an exact px by px entry scores 1;
-//   - otherwise, best first: entries at least px in both directions and
-//     under 8*px in both (downscaled; the closest wins), then entries
-//     smaller than px in a direction (upscaled; the closest wins), then
-//     entries with an edge of 8*px or more ("huge", a different style).
-//
-// Candidates are taken in Largest order, so ties go to the larger then
-// deeper entry. px of zero or less returns Largest with score 1. It
-// returns -1, 0 for no entries.
-func Select(entries []Entry, px int) (index int, score float64) { panic(sketch) }
-
 // PixelSize returns the device pixel size for an image of cssPx CSS
 // pixels at devicePixelRatio scale: ceil(cssPx*scale), at least 1.
 // A scale that is not finite and positive counts as 1.
@@ -130,16 +95,3 @@ func PixelSize(cssPx int, scale float64) int {
 	return max(1, int(math.Ceil(float64(cssPx)*scale)))
 }
 
-// Decode reads an ICO or CUR file from r and returns its Largest entry.
-// It reads the directory, then only up to the end of that entry.
-// It is not yet registered with image.Decode.
-func Decode(r io.Reader) (image.Image, error) { panic(sketch) }
-
-// DecodeConfig returns the Largest entry's directory size and
-// color.NRGBAModel, reading only the directory.
-func DecodeConfig(r io.Reader) (image.Config, error) { panic(sketch) }
-
-// DecodeMax is Decode with a limit of maxPixels in place of
-// DefaultMaxPixels, and with the Info. maxPixels of zero or less means
-// DefaultMaxPixels.
-func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) { panic(sketch) }

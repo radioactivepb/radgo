@@ -77,7 +77,9 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	if opts.nest != nil {
 		// An SVG <image>: share the referencing document's budget.
 		c.budget = opts.nest.budget
+		c.img = opts.nest.img
 	} else {
+		c.img = &imageBudget{pixels: maxImagePixels, bytes: maxImageBytes}
 		n := opts.MaxNodes
 		switch {
 		case n == 0:
@@ -169,13 +171,15 @@ type conv struct {
 	opts        *Options
 	st          *styler
 	ids         map[string]*Element
-	vp          []gfx.Rect // viewport stack, for percentages
-	budget      *int       // nodes left, shared with nested SVG images
+	vp          []gfx.Rect   // viewport stack, for percentages
+	budget      *int         // nodes left, shared with nested SVG images
+	img         *imageBudget // <image> content left, shared likewise
 	images      map[string]*loaded
 	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
 	clipMemo    map[fxKey]clipResult
 	maskMemo    map[fxKey]maskResult
 	patternMemo map[fxKey]paintResult
+	gradMemo    map[*Element]gradBase
 	// curColors remembers the color property of computed styles.
 	curColors map[*cascade.Style]gfx.Color
 	active    map[*Element]bool // elements being resolved, for reference cycles

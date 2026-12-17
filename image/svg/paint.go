@@ -423,16 +423,37 @@ func unitsBBox(v string, ok, def bool) bool {
 	return def
 }
 
-// gradient resolves a linear or radial gradient.
-func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
-	chain := c.hrefChain(e, "linearGradient", "radialGradient")
-	var stops []Stop
-	for _, g := range chain {
+// gradBase is the part of a gradient that does not depend on the
+// painted shape: its href chain and resolved stops.
+type gradBase struct {
+	chain []*Element
+	stops []Stop
+}
+
+// gradientBase returns e's href chain and stops, resolved once per
+// gradient element: every shape that uses the gradient shares them, so
+// n shapes on a gradient of n stops cost n + n, not n*n (#388).
+func (c *conv) gradientBase(e *Element) ([]*Element, []Stop) {
+	if b, ok := c.gradMemo[e]; ok {
+		return b.chain, b.stops
+	}
+	b := gradBase{chain: c.hrefChain(e, "linearGradient", "radialGradient")}
+	for _, g := range b.chain {
 		if st := c.stops(g); len(st) > 0 {
-			stops = st
+			b.stops = st
 			break
 		}
 	}
+	if c.gradMemo == nil {
+		c.gradMemo = map[*Element]gradBase{}
+	}
+	c.gradMemo[e] = b
+	return b.chain, b.stops
+}
+
+// gradient resolves a linear or radial gradient.
+func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
+	chain, stops := c.gradientBase(e)
 	if len(stops) == 0 {
 		return nil, true
 	}

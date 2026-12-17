@@ -188,6 +188,47 @@ jobs:
           done
           exit $fail
 
+  # X11 end-to-end tests (window and internal/x11) against a real X server,
+  # Xvfb, as DECISIONS.md asks: they skip without RADUI_E2E=1 and DISPLAY, so
+  # no other job runs them. -noreset keeps the server up when a test's last
+  # client leaves; the RandR tests lock each other out (x11.LockE2E), so the
+  # two packages may run together. Wayland e2e needs a compositor and is not
+  # run here. X11 support is best effort (SUPPORT.md): this is the headless
+  # Xvfb half of what is tested.
+  x11-e2e:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, module download; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: install Xvfb
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends xvfb xauth
+      - name: X11 e2e tests under Xvfb
+        env:
+          RADUI_E2E: "1"
+          DISPLAY: ":99"
+        run: |
+          Xvfb :99 -noreset -screen 0 1280x1024x24 &
+          for i in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
+          test -S /tmp/.X11-unix/X99
+          CGO_ENABLED=0 go test -count=1 -timeout 15m -run 'X11|RandR' ./window ./internal/x11/...
+
   govulncheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15

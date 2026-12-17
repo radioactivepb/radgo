@@ -1,0 +1,66 @@
+# Long-haul fuzzing: every Fuzz target in the module runs for FUZZTIME
+# (scripts/fuzz-all.sh, which also runs locally). Nightly and on demand;
+# never on pull requests, so it cannot hold up a merge or run code from a
+# fork with the repository's secrets.
+#
+# Corpus: seeds and crashers live in <pkg>/testdata/fuzz (Go's default),
+# in the repository. A crash fails the job and the new crasher files are
+# uploaded as the "fuzz-crashers" artifact (and the failing input is in the
+# log). After fixing the bug, commit the file as a regression seed.
+# Coverage-guided corpus growth stays in GOCACHE and is not kept between runs.
+#
+# Needs the same runner as ci.yml. The upload step uses upload-artifact@v3
+# (the Forgejo-compatible version), which runs on Node: the job installs
+# nodejs first because the golang image has none.
+name: fuzz
+on:
+  schedule:
+    - cron: "23 1 * * *" # nightly 01:23 UTC
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Time per target (go -fuzztime syntax)"
+        default: "3m"
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+  GOPRIVATE: git.radon.win
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    # 3 minutes per target; the job stops at 5 hours. Count the targets with
+    # `grep -r "^func Fuzz" --include=*_test.go . | wc -l` and raise both
+    # (or lower FUZZTIME) when they grow.
+    timeout-minutes: 300
+    container:
+      image: golang:1.26.12-bookworm
+    env:
+      FUZZTIME: ${{ github.event.inputs.fuzztime || '3m' }}
+    steps:
+      - name: checkout
+        env:
+          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: fuzz every target
+        run: scripts/fuzz-all.sh -t "$FUZZTIME" -o fuzz-crashers
+      - name: install nodejs (for the upload action)
+        if: failure()
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends nodejs
+      - name: upload crashers
+        if: failure()
+        uses: actions/upload-artifact@v3
+        with:
+          name: fuzz-crashers
+          path: fuzz-crashers/
+          if-no-files-found: ignore

@@ -85,25 +85,7 @@ func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
 	}
 	b := bytesAt(s, off)
 	if g == 3 && len(lines) > 0 {
-		// Lines may be only those on screen (radui-go issue #168): the
-		// last one ends at its own break, and an offset outside them
-		// gets its "\n" line, cut where the supplied lines begin or end.
-		last := lines[len(lines)-1].End
-		last += lineBreak(s, last)
-		if b < lines[0].Start || b >= last && last < len(s) {
-			st, en := hardLine(s, b)
-			if b < lines[0].Start {
-				en = min(en, lines[0].Start)
-			} else {
-				st = max(st, last)
-			}
-			return runes(s, st), runes(s, en)
-		}
-		k := lineOf(lines, b)
-		st, en := lines[k].Start, last
-		if k+1 < len(lines) {
-			en = lines[k+1].Start
-		}
+		st, en := lineSpan(s, lines, b)
 		return runes(s, st), runes(s, en)
 	}
 	var segs func(string) func(func(string) bool)
@@ -132,6 +114,31 @@ func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
 		pos = e
 	}
 	return n, n
+}
+
+// lineSpan is the visual line of s holding byte offset b, in bytes.
+// Lines may be only those on screen (radui-go issue #168): the last one
+// ends at its own break, and an offset outside them gets its "\n" line,
+// cut where the supplied lines begin or end. It costs O(log lines) plus
+// the "\n" line's length outside them, never O(len(s)).
+func lineSpan(s string, lines []TextLine, b int) (start, end int) {
+	last := lines[len(lines)-1].End
+	last += lineBreak(s, last)
+	if b < lines[0].Start || b >= last && last < len(s) {
+		st, en := hardLine(s, b)
+		if b < lines[0].Start {
+			en = min(en, lines[0].Start)
+		} else {
+			st = max(st, last)
+		}
+		return st, en
+	}
+	k := lineOf(lines, b)
+	st, en := lines[k].Start, last
+	if k+1 < len(lines) {
+		en = lines[k+1].Start
+	}
+	return st, en
 }
 
 // lineBreak is the length of the line break at byte offset i of s: 2

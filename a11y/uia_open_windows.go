@@ -25,7 +25,7 @@ type Adapter struct {
 var hookOnce sync.Once
 
 func init() {
-	adapterThreadInit = func() { win32.CoInitializeEx(win32.COINIT_MULTITHREADED) }
+	adapterThreadInit = func() bool { return win32.CoInitializeEx(win32.COINIT_MULTITHREADED) == nil }
 	adapterThreadExit = win32.CoUninitialize
 }
 

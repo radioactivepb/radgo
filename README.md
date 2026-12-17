@@ -764,7 +764,11 @@ useful under a headless compositor.
   `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
   window), there is no drag and drop, the input method shows its own
   composition window instead of inline preedit, there is no primary
-  selection outside the app and no accessibility. Content is redrawn during a live resize or move
+  selection outside the app. Accessibility (UI Automation) is
+  experimental; once native popups land (#49), pointing at an item of an
+  open menu (Narrator mouse mode, Inspect hover) does not find it and
+  each open popup shows as an extra empty window in the UIA tree, while
+  keyboard use of menus works. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on
   real Windows. PLAN.md "Windows backend" has
   the plan.

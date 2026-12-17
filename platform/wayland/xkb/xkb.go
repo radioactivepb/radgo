@@ -228,7 +228,10 @@ func Parse(text string) (*Keymap, error) {
 		case "xkb_compatibility", "xkb_compat", "xkb_compatibility_map":
 			p.skipUntil("{")
 			p.block(func() {
-				if strings.EqualFold(p.peek(), "interpret") {
+				// "interpret.field = value;" sets a default and is
+				// skipped like any other statement; only
+				// "interpret SYM { ... };" is a block.
+				if strings.EqualFold(p.peek(), "interpret") && p.peekAt(1) != "." {
 					p.next()
 					symName := p.next()
 					for p.peek() != "{" && !p.eof() {
@@ -540,6 +543,14 @@ func (p *parser) peek() string {
 		return ""
 	}
 	return p.toks[p.i]
+}
+
+// peekAt returns the token n places after the current one, or "".
+func (p *parser) peekAt(n int) string {
+	if p.i+n >= len(p.toks) {
+		return ""
+	}
+	return p.toks[p.i+n]
 }
 
 func (p *parser) next() string {

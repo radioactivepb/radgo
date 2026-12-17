@@ -107,7 +107,8 @@ func (*DataSource) eventFDs(op uint16) int {
 	return 0
 }
 
-// Offer adds a mime type the source can provide.
+// Offer adds a mime type the source can provide. A mime type over 4083
+// bytes does not fit in a request; it is refused with an error.
 func (s *DataSource) Offer(mime string) error {
 	return s.Send(0, func(e *Encoder) { e.String(mime) })
 }
@@ -373,7 +374,8 @@ func (*PrimarySource) eventFDs(op uint16) int {
 	return 0
 }
 
-// Offer adds a mime type.
+// Offer adds a mime type. A mime type over 4083 bytes is refused with an
+// error, as by DataSource.Offer.
 func (s *PrimarySource) Offer(mime string) error {
 	return s.Send(0, func(e *Encoder) { e.String(mime) })
 }

@@ -23,7 +23,8 @@ import (
 type Monitor struct {
 	// Name is the platform's name for the monitor, such as "DP-1" on
 	// Wayland and X11 or the display's model name on macOS and
-	// Windows. It may be empty.
+	// Windows, which may be generic ("Generic PnP Monitor") and falls
+	// back to the GDI device name, such as \\.\DISPLAY1. It may be empty.
 	Name string
 	// Bounds is the whole monitor.
 	Bounds gfx.Rect

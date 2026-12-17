@@ -44,7 +44,7 @@ func (ww *x11Window) setIcon(icons []*image.NRGBA) error {
 	}
 	if len(icons) == 0 {
 		b.c.DeleteProperty(ww.id, atom)
-		return b.c.Flush()
+		return b.c.Sync() // a round trip: the change is visible to other clients on return
 	}
 	// ChangeProperty's header is 24 bytes; keep well inside the limit.
 	limit := b.c.MaxRequestBytes() - 64
@@ -55,7 +55,7 @@ func (ww *x11Window) setIcon(icons []*image.NRGBA) error {
 		return errUnsupportedHere("icons this large are")
 	}
 	b.c.ChangeProperty32(ww.id, atom, x11.AtomCardinal, x11IconData(icons)...)
-	return b.c.Flush()
+	return b.c.Sync()
 }
 
 // netWMIcon interns _NET_WM_ICON on first use.

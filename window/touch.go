@@ -180,10 +180,10 @@ func (a *App) TouchInput() error {
 
 // touchState is a window's pointer emulation for touch and pen input.
 type touchState struct {
-	down    int  // touch points down
-	primary int  // the emulated touch's ID
-	emuT    bool // a touch is emulating the pointer
-	penDown bool // the pen's tip is down (emulated press)
+	down    int    // touch points down
+	primary int    // the emulated touch's ID
+	emuT    bool   // a touch is emulating the pointer
+	penDown bool   // the pen's tip is down (emulated press)
 	penBtn  Button // the emulated button the tip holds, 0 none
 }
 

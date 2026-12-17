@@ -234,4 +234,23 @@ func TestWaylandFakeTouchPenGestures(t *testing.T) {
 	if strings.Join(emu, "") != "btn2 true 5,6; btn2 false 5,6; " {
 		t.Errorf("emulated buttons %q", emu)
 	}
+
+	// The pen's cursor follows the window's cursor while it hovers, set
+	// with the proximity_in serial (review 2, S1).
+	s.send(tool, 6, uint32(50), uint32(0), surf) // proximity_in
+	s.send(tool, 10, sx(7), sy(8))
+	s.send(tool, 18, uint32(17))
+	pumpUntil("pen in", func(e Event) bool { p, ok := e.(PenEvent); return ok && p.Kind == PenEnter })
+	w.SetCursor(CursorHidden)
+	wlPump(t, a, "pen cursor", func() bool {
+		for _, r := range s.requests("zwp_tablet_tool_v2") {
+			if r.op == 0 && wle.Uint32(r.args) == 50 && wle.Uint32(r.args[4:]) == 0 { // set_cursor(50, null)
+				return true
+			}
+		}
+		return false
+	})
+	s.send(tool, 7)
+	s.send(tool, 18, uint32(18))
+	pumpUntil("pen out", func(e Event) bool { p, ok := e.(PenEvent); return ok && p.Kind == PenLeave })
 }

@@ -22,8 +22,8 @@ param(
 if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot be used together."; exit 2 }
 
 # The commits under test. Change them here only.
-$RadlibCommit = "6a2be7a2"
-$RaduiCommit  = "6c832071"
+$RadlibCommit = "744cd8f4"
+$RaduiCommit  = "e4286475"
 
 $Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "Downloads\radtest-2.0" }
 $LogDir = Join-Path $Base "logs"

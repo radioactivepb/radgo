@@ -6,6 +6,6 @@ module radtest.invalid/qa2ui
 
 go 1.24
 
-require git.radon.win/radon/radui-go/v2 v2.0.0-20261217101816-6c832071ba8a
+require git.radon.win/radon/radui-go/v2 v2.0.0-20261217143848-e4286475c849
 
-require git.radon.win/radon/radlib-go/v2 v2.0.0-20261217101406-6a2be7a24ed3 // indirect
+require git.radon.win/radon/radlib-go/v2 v2.0.0-20261217142747-744cd8f45c83 // indirect

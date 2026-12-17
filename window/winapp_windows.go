@@ -40,6 +40,9 @@ func (a winApp) newPopup(w, parent *Window, o PopupOptions) (windowBackend, erro
 	if err != nil {
 		return nil, err
 	}
+	if ww == nil { // the UI thread has stopped and ran nothing (#161)
+		return nil, errAppClosed
+	}
 	return winWin{ww}, nil
 }
 

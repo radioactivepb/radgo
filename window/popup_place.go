@@ -28,7 +28,10 @@ type devicePopup struct {
 	// pixels.
 	X, Y, W, H int
 	// LX, LY are its top left, margin included, in logical units of the
-	// top-level window's content (Window.Position).
+	// top-level window's content (Window.Position). They use the
+	// top-level's scale even when the popup sits on a monitor of another
+	// scale, on purpose: Position is in the top-level's units for widget
+	// and for anchorThroughPopup, which undo it with that same scale.
 	LX, LY int
 }
 

@@ -1,0 +1,259 @@
+//go:build windows
+
+package winshell
+
+import (
+	"context"
+	"errors"
+	"image"
+	"runtime"
+	"sync"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
+)
+
+// wmRun wakes the window's thread to run queued functions.
+const wmRun = win32.WM_APP + 0x3A1
+
+const className = "radlib.winshell"
+
+// ErrClosed is returned by Call after Close.
+var ErrClosed = errors.New("winshell: window closed")
+
+var (
+	classOnce sync.Once
+	classErr  error
+	windowsMu sync.Mutex
+	windows   = map[win32.HWND]*Window{}
+	taskbar   uint32 // the TaskbarCreated message
+)
+
+// Window is a hidden top-level window whose messages a goroutine locked
+// to its own OS thread handles. It is top-level, not message-only
+// (HWND_MESSAGE), because message-only windows do not get the
+// TaskbarCreated broadcast that Explorer sends after a restart.
+type Window struct {
+	hwnd    win32.HWND
+	tid     uint32
+	handler func(msg uint32, wp, lp uintptr) (uintptr, bool)
+
+	mu     sync.Mutex
+	queue  []func()
+	closed bool
+	done   chan struct{}
+}
+
+// TaskbarCreated returns the message number Explorer broadcasts when the
+// taskbar is (re)created; notification icons must be added again then.
+func TaskbarCreated() uint32 { return taskbar }
+
+// Start creates the window and its message loop. handler gets every
+// message first (on the window's thread); when it returns false the
+// message goes to DefWindowProc.
+func Start(handler func(msg uint32, wp, lp uintptr) (uintptr, bool)) (*Window, error) {
+	classOnce.Do(register)
+	if classErr != nil {
+		return nil, classErr
+	}
+	w := &Window{handler: handler, done: make(chan struct{})}
+	started := make(chan error, 1)
+	go w.loop(started)
+	if err := <-started; err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func register() {
+	if taskbar, classErr = win32.RegisterWindowMessage("TaskbarCreated"); classErr != nil {
+		return
+	}
+	_, classErr = win32.RegisterClassEx(&win32.WndClassEx{
+		WndProc:   win32.NewWndProc(wndProc),
+		Instance:  win32.GetModuleHandle(),
+		ClassName: win32.UTF16Ptr(className),
+	})
+}
+
+func wndProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
+	windowsMu.Lock()
+	w := windows[h]
+	windowsMu.Unlock()
+	if w == nil {
+		return win32.DefWindowProc(h, msg, wp, lp)
+	}
+	switch msg {
+	case wmRun:
+		w.drain()
+		return 0
+	case win32.WM_DESTROY:
+		windowsMu.Lock()
+		delete(windows, h)
+		windowsMu.Unlock()
+		win32.PostQuitMessage(0)
+		return 0
+	}
+	if r, ok := w.handler(msg, wp, lp); ok {
+		return r
+	}
+	return win32.DefWindowProc(h, msg, wp, lp)
+}
+
+func (w *Window) loop(started chan<- error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(w.done)
+	hwnd, err := win32.CreateWindowEx(0, className, "", win32.WS_POPUP, 0, 0, 0, 0, 0, 0, win32.GetModuleHandle(), 0)
+	if err != nil {
+		started <- err
+		return
+	}
+	w.hwnd, w.tid = hwnd, win32.GetCurrentThreadId()
+	windowsMu.Lock()
+	windows[hwnd] = w
+	windowsMu.Unlock()
+	// An elevated program still hears from a normal Explorer.
+	_ = win32.ChangeWindowMessageFilterEx(hwnd, taskbar, win32.MSGFLT_ALLOW)
+	started <- nil
+	var m win32.Msg
+	for {
+		ok, err := win32.GetMessage(&m, 0, 0, 0)
+		if !ok || err != nil {
+			break
+		}
+		win32.TranslateMessage(&m)
+		win32.DispatchMessage(&m)
+	}
+	// Functions queued after the window went away never run.
+	w.mu.Lock()
+	w.closed, w.queue = true, nil
+	w.mu.Unlock()
+}
+
+// HWND returns the window's handle.
+func (w *Window) HWND() win32.HWND { return w.hwnd }
+
+// OnThread reports whether the caller runs on the window's thread (in
+// the handler or a function it called).
+func (w *Window) OnThread() bool { return win32.GetCurrentThreadId() == w.tid }
+
+func (w *Window) drain() {
+	for {
+		w.mu.Lock()
+		q := w.queue
+		w.queue = nil
+		w.mu.Unlock()
+		if len(q) == 0 {
+			return
+		}
+		for _, f := range q {
+			f()
+		}
+	}
+}
+
+// Post queues f to run on the window's thread, in order, and returns at
+// once. It reports false, and drops f, after Close.
+func (w *Window) Post(f func()) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return false
+	}
+	w.queue = append(w.queue, f)
+	// One wake-up per function: if a post fails (the thread's queue is
+	// full), the next one runs everything queued.
+	win32.PostMessage(w.hwnd, wmRun, 0, 0)
+	return true
+}
+
+// Call runs f on the window's thread and returns its error, or ctx's
+// error if ctx ends first (f may still run later), or ErrClosed. On the
+// window's own thread f runs at once.
+func (w *Window) Call(ctx context.Context, f func() error) error {
+	if w.OnThread() {
+		return f()
+	}
+	res := make(chan error, 1)
+	if !w.Post(func() { res <- f() }) {
+		return ErrClosed
+	}
+	select {
+	case err := <-res:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-w.done:
+		select {
+		case err := <-res:
+			return err
+		default:
+			return ErrClosed
+		}
+	}
+}
+
+// Close runs teardown on the window's thread, destroys the window and
+// ends its loop. Off the window's thread it waits for that; on it (from
+// a callback) it returns at once and the loop ends when the callback
+// returns. Later calls do nothing.
+func (w *Window) Close(teardown func()) {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return
+	}
+	w.queue = append(w.queue, func() {
+		if teardown != nil {
+			teardown()
+		}
+		win32.DestroyWindow(w.hwnd)
+	})
+	w.closed = true
+	w.mu.Unlock()
+	win32.PostMessage(w.hwnd, wmRun, 0, 0)
+	if w.OnThread() {
+		return
+	}
+	<-w.done
+}
+
+// SmallIconSize is the notification area icon size in pixels at the
+// system DPI (16 at 100%).
+func SmallIconSize() int {
+	return int(win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, win32.GetDpiForSystem()))
+}
+
+// LargeIconSize is the large icon size at the system DPI (32 at 100%),
+// used for balloon pictures.
+func LargeIconSize() int {
+	return int(win32.GetSystemMetricsForDpi(win32.SM_CXICON, win32.GetDpiForSystem()))
+}
+
+// CreateIcon makes an icon of size×size pixels from img. Free it with
+// win32.DestroyIcon.
+func CreateIcon(img image.Image, size int) (win32.HICON, error) {
+	if size < 1 || size > 256 {
+		size = 16
+	}
+	px := IconPixels(img, size)
+	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
+		Size: uint32(unsafe.Sizeof(win32.BitmapInfoHeader{})), Width: int32(size), Height: -int32(size),
+		Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
+	}}
+	color, bits, err := win32.CreateDIBSection(0, &bi, win32.DIB_RGB_COLORS)
+	if err != nil {
+		return 0, err
+	}
+	defer win32.DeleteObject(win32.HGDIOBJ(color))
+	copy(bits, px)
+	win32.GdiFlush()
+	// All-zero mask: the colour bitmap's alpha decides what shows.
+	mask, err := win32.CreateBitmap(int32(size), int32(size), 1, 1, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer win32.DeleteObject(win32.HGDIOBJ(mask))
+	return win32.CreateIconIndirect(&win32.IconInfo{Icon: 1, Mask: mask, Color: color})
+}

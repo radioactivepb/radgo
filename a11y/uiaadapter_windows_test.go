@@ -53,7 +53,7 @@ func TestUIAAdapterE2E(t *testing.T) {
 	}
 	defer ad.Close()
 	ad.Update(1, &Tree{Root: 1, Focus: 2, Nodes: map[uint64]*Node{
-		1: {ID: 1, Role: RoleWindow, Name: "radui UIA adapter E2E", States: Active, Bounds: rgfx.Rect{W: 400, H: 200}, Children: []uint64{10}},
+		1:  {ID: 1, Role: RoleWindow, Name: "radui UIA adapter E2E", States: Active, Bounds: rgfx.Rect{W: 400, H: 200}, Children: []uint64{10}},
 		10: {ID: 10, Role: RoleNone, Children: []uint64{2, 3}},
 		2: {ID: 2, Role: RoleButton, Name: "E2E OK", States: Focusable | Focused, Actions: []Action{Click},
 			Bounds: rgfx.Rect{X: 20, Y: 20, W: 100, H: 30}},

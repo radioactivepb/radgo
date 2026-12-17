@@ -2,6 +2,7 @@ package ibus
 
 import (
 	"io/fs"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -19,6 +20,11 @@ func fakeEnv(vars map[string]string, files map[string]string) env {
 	}
 }
 
+// native turns an expected path into the form filepath.Join gives, so the
+// tests also pass where the separator is not "/" (ibus itself is used on
+// Linux and the BSDs only).
+func native(p string) string { return filepath.FromSlash(p) }
+
 func TestAddressFile(t *testing.T) {
 	id := map[string]string{"/etc/machine-id": "abc123\n"}
 	both := map[string]string{"/var/lib/dbus/machine-id": "first\n", "/etc/machine-id": "second\n"}
@@ -29,15 +35,15 @@ func TestAddressFile(t *testing.T) {
 		want  string
 	}{
 		{"file env wins", map[string]string{"IBUS_ADDRESS_FILE": "/x/y", "HOME": "/h", "DISPLAY": ":0"}, id, "/x/y"},
-		{"display", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, id, "/h/.config/ibus/bus/abc123-unix-0"},
-		{"screen cut off", map[string]string{"HOME": "/h", "DISPLAY": ":1.0"}, id, "/h/.config/ibus/bus/abc123-unix-1"},
-		{"host", map[string]string{"HOME": "/h", "DISPLAY": "box:2.1"}, id, "/h/.config/ibus/bus/abc123-box-2"},
-		{"no colon", map[string]string{"HOME": "/h", "DISPLAY": "box"}, id, "/h/.config/ibus/bus/abc123-box-0"},
-		{"no display", map[string]string{"HOME": "/h"}, id, "/h/.config/ibus/bus/abc123-unix-0"},
-		{"wayland wins", map[string]string{"HOME": "/h", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, id, "/h/.config/ibus/bus/abc123-unix-wayland-0"},
-		{"xdg config", map[string]string{"HOME": "/h", "XDG_CONFIG_HOME": "/c", "DISPLAY": ":0"}, id, "/c/ibus/bus/abc123-unix-0"},
-		{"dbus machine id first", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, both, "/h/.config/ibus/bus/first-unix-0"},
-		{"no machine id", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, nil, "/h/.config/ibus/bus/machine-id-unix-0"},
+		{"display", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, id, native("/h/.config/ibus/bus/abc123-unix-0")},
+		{"screen cut off", map[string]string{"HOME": "/h", "DISPLAY": ":1.0"}, id, native("/h/.config/ibus/bus/abc123-unix-1")},
+		{"host", map[string]string{"HOME": "/h", "DISPLAY": "box:2.1"}, id, native("/h/.config/ibus/bus/abc123-box-2")},
+		{"no colon", map[string]string{"HOME": "/h", "DISPLAY": "box"}, id, native("/h/.config/ibus/bus/abc123-box-0")},
+		{"no display", map[string]string{"HOME": "/h"}, id, native("/h/.config/ibus/bus/abc123-unix-0")},
+		{"wayland wins", map[string]string{"HOME": "/h", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, id, native("/h/.config/ibus/bus/abc123-unix-wayland-0")},
+		{"xdg config", map[string]string{"HOME": "/h", "XDG_CONFIG_HOME": "/c", "DISPLAY": ":0"}, id, native("/c/ibus/bus/abc123-unix-0")},
+		{"dbus machine id first", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, both, native("/h/.config/ibus/bus/first-unix-0")},
+		{"no machine id", map[string]string{"HOME": "/h", "DISPLAY": ":0"}, nil, native("/h/.config/ibus/bus/machine-id-unix-0")},
 		{"no home", map[string]string{"DISPLAY": ":0"}, id, ""},
 		{"socket path display", map[string]string{"HOME": "/h", "DISPLAY": "/tmp/x/sock"}, id, ""},
 	} {
@@ -69,7 +75,7 @@ func TestParseAddressFile(t *testing.T) {
 
 func TestTargets(t *testing.T) {
 	id := "/etc/machine-id"
-	file := "/h/.config/ibus/bus/m-unix-0"
+	file := native("/h/.config/ibus/bus/m-unix-0")
 	portal := Target{Portal: true, From: "portal"}
 	for _, tc := range []struct {
 		name  string

@@ -3,8 +3,13 @@
 // loading its glyphs, and matches requests by family, weight and slant.
 // Index finds the fonts that contain a character, for fallback.
 //
-// It does not read fontconfig configuration; it looks in the directories
-// fontconfig and macOS use by default.
+// On Linux and the BSDs it follows the user's font settings, read once
+// per process with font/fontconfig (no cgo, no programs run): Dirs adds
+// the directories fontconfig's configuration names, Scan with no
+// arguments leaves out the files it rejects, and Preferred, SansSerif
+// and Monospace put the fonts chosen in the desktop's settings and in
+// fontconfig's configuration first. On macOS and Windows it looks in the
+// platform's font directories and uses built-in preference lists.
 //
 // # Status
 //
@@ -31,9 +36,20 @@ type Font struct {
 	sfnt.Info
 }
 
-// Dirs returns the default font directories for the running platform,
-// most specific (per-user) first.
-func Dirs() []string { return dirsFor(runtime.GOOS, os.Getenv) }
+// Dirs returns the font directories for the running platform, most
+// specific (per-user) first. On Linux and the BSDs the directories the
+// user's fontconfig configuration names (<dir>) follow the default ones.
+func Dirs() []string {
+	dirs := dirsFor(runtime.GOOS, os.Getenv)
+	if usesFontconfig(runtime.GOOS) {
+		for _, d := range userConfig().Dirs() {
+			if !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	return dirs
+}
 
 func dirsFor(goos string, getenv func(string) string) []string {
 	home := getenv("HOME")
@@ -83,7 +99,9 @@ func dirsFor(goos string, getenv func(string) string) []string {
 }
 
 // Scan walks dirs (Dirs() when none are given) and returns every font it
-// can read, sorted by family and then by weight. Like fontconfig, it
+// can read, sorted by family and then by weight. With no dirs given it
+// also leaves out the files the user's fontconfig configuration rejects
+// (<selectfont><rejectfont><glob>) on Linux and the BSDs. Like fontconfig, it
 // follows symbolic links to files and directories (a directory reached
 // twice, as through a link loop, is read once, and a file reached through
 // several links is listed once). It reads files with a font extension
@@ -96,10 +114,13 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // directory given, so a font directory linked to / ends; past that limit,
 // which fonts are found depends on the order the system lists entries in.
 func Scan(dirs ...string) []Font {
+	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
 	if len(dirs) == 0 {
 		dirs = Dirs()
+		if usesFontconfig(runtime.GOOS) {
+			s.reject = userConfig().Rejected
+		}
 	}
-	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
 	for _, root := range dirs {
 		s.left = maxEntries
 		s.walk(root, 0)
@@ -128,6 +149,7 @@ var maxEntries = 100_000
 type scanner struct {
 	files, dirs map[string]bool // real paths already read
 	left        int             // entries the current root may still read
+	reject      func(path string) bool
 	out         []Font
 }
 
@@ -176,6 +198,9 @@ func (s *scanner) walk(dir string, depth int) {
 		case readable(mode) && isFontFile(path):
 			real, err := filepath.EvalSymlinks(path)
 			if err != nil || s.files[real] {
+				continue
+			}
+			if s.reject != nil && (s.reject(path) || s.reject(real)) {
 				continue
 			}
 			s.files[real] = true
@@ -293,12 +318,17 @@ func abs(v int) int {
 	return v
 }
 
-// SansSerif lists common sans-serif UI families for the running platform,
-// in order of preference. Pass it to Match to pick a default UI font.
-func SansSerif() []string { return sansFor(runtime.GOOS) }
+// SansSerif lists sans-serif UI families for the running platform, in
+// order of preference. Pass it to Match to pick a default UI font. It is
+// Preferred("system-ui", ""): on Linux and the BSDs the UI font chosen in
+// the desktop's settings and fontconfig's choices come first, then
+// common families; on macOS and Windows, common families.
+func SansSerif() []string { return Preferred("system-ui", "") }
 
-// Monospace lists common monospace families for the running platform.
-func Monospace() []string { return monoFor(runtime.GOOS) }
+// Monospace lists monospace families for the running platform, in order
+// of preference. It is Preferred("monospace", ""): on Linux and the BSDs
+// the desktop's monospace font and fontconfig's choices come first.
+func Monospace() []string { return Preferred("monospace", "") }
 
 func sansFor(goos string) []string {
 	switch goos {

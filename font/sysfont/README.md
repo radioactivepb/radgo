@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/v2/font/sysfont"
 
 Package sysfont finds the fonts installed on the system: it scans the platform's font directories, reads each font's names and style without loading its glyphs, and matches requests by family, weight and slant. Index finds the fonts that contain a character, for fallback.
 
-It does not read fontconfig configuration; it looks in the directories fontconfig and macOS use by default.
+On Linux and the BSDs it follows the user's font settings, read once per process with font/fontconfig \(no cgo, no programs run\): Dirs adds the directories fontconfig's configuration names, Scan with no arguments leaves out the files it rejects, and Preferred, SansSerif and Monospace put the fonts chosen in the desktop's settings and in fontconfig's configuration first. On macOS and Windows it looks in the platform's font directories and uses built\-in preference lists.
 
 ### Status
 

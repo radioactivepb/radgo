@@ -726,7 +726,10 @@ func (d *decodeState) structMap(v reflect.Value, si *structInfo) error {
 		}
 		seen[idx] = true
 		f := &si.fields[idx]
-		fv, _ := fieldByIndex(v, f.index, true)
+		fv, ok := fieldByIndex(v, f.index, true)
+		if !ok {
+			return embeddedNilError(v, f.index)
+		}
 		if err := d.value(fv); err != nil {
 			var ute *UnmarshalTypeError
 			if errors.As(err, &ute) {
@@ -744,13 +747,32 @@ func (d *decodeState) structMap(v reflect.Value, si *structInfo) error {
 	return firstErr
 }
 
+// embeddedNilError reports the nil embedded pointer to an unexported
+// struct type that blocks the way to the field at index in v, as
+// encoding/json does.
+func embeddedNilError(v reflect.Value, index []int) error {
+	for i, x := range index {
+		if i > 0 && v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				break
+			}
+			v = v.Elem()
+		}
+		v = v.Field(x)
+	}
+	return fmt.Errorf("cbor: cannot set embedded pointer to unexported struct: %v", v.Type().Elem())
+}
+
 func (d *decodeState) structArray(v reflect.Value, si *structInfo) error {
 	n := d.count()
 	i := 0
 	var firstErr error
 	for d.more(&n) {
 		if i < len(si.fields) {
-			fv, _ := fieldByIndex(v, si.fields[i].index, true)
+			fv, ok := fieldByIndex(v, si.fields[i].index, true)
+			if !ok {
+				return embeddedNilError(v, si.fields[i].index)
+			}
 			if err := d.value(fv); err != nil {
 				if _, ok := err.(*UnmarshalTypeError); !ok {
 					return err

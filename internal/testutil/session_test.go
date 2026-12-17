@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,15 @@ func TestIsolateSession(t *testing.T) {
 		t.Errorf("runtime dir: %v %v", st, err)
 	}
 	for _, k := range []string{testutil.SessionBusEnv, testutil.SystemBusEnv} {
-		if v := os.Getenv(k); !strings.HasPrefix(v, "unix:path="+rt) {
+		// The path is escaped as D-Bus addresses are: on Windows the
+		// drive colon becomes %3a ("C%3a\\Users\\...").
+		v := os.Getenv(k)
+		p, ok := strings.CutPrefix(v, "unix:path=")
+		if ok {
+			p, err := url.PathUnescape(p)
+			ok = err == nil && strings.HasPrefix(p, rt)
+		}
+		if !ok {
 			t.Errorf("%s = %q, not in the test's runtime directory", k, v)
 		}
 	}

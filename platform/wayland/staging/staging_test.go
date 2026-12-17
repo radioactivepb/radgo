@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -368,5 +369,40 @@ func TestStagingShortEvents(t *testing.T) {
 		if called != 0 {
 			t.Errorf("%s: handler ran on a short event", c.name)
 		}
+	}
+}
+
+// #211: a new-id request refused as too large must not use up its id:
+// libwayland-server kills a client whose next new id skips one.
+func TestSessionRefusedNewIDFreed(t *testing.T) {
+	p := newWirePair(t)
+	m := &staging.SessionManager{}
+	p.reg(&m.Proxy, m)
+
+	long := strings.Repeat("x", 4076)
+	if s, err := m.GetSession(staging.SessionReasonRestore, long); err == nil || s != nil {
+		t.Fatalf("oversized get_session = %v, %v; want nil and an error", s, err)
+	}
+	s, err := m.GetSession(staging.SessionReasonLaunch, "")
+	noErr(t, err)
+	p.expect("get_session", m.ID(), 1, s.ID(), uint32(1), uint32(0))
+	if want := m.ID() + 1; s.ID() != want {
+		t.Errorf("new id after a refused get_session = %d, want %d", s.ID(), want)
+	}
+	top := &wayland.Toplevel{}
+	p.reg(&top.Proxy, top)
+	for _, f := range []func() (*staging.ToplevelSession, error){
+		func() (*staging.ToplevelSession, error) { return s.AddToplevel(top, long) },
+		func() (*staging.ToplevelSession, error) { return s.RestoreToplevel(top, long) },
+	} {
+		if ts, err := f(); err == nil || ts != nil {
+			t.Fatalf("oversized toplevel session = %v, %v; want nil and an error", ts, err)
+		}
+	}
+	// The longest name that fits is still sent.
+	ts, err := s.AddToplevel(top, long[:4075])
+	noErr(t, err)
+	if want := top.ID() + 1; ts.ID() != want {
+		t.Errorf("new id after refused requests = %d, want %d", ts.ID(), want)
 	}
 }

@@ -24,8 +24,11 @@ type Unmarshaler interface {
 // decoded into.
 type DecodeError struct {
 	Line, Column int
-	Key          string
-	Msg          string
+	// Key is the dotted key path of the value; sequence elements add
+	// their index. A path whose text passes about 1 KB keeps only its
+	// last steps, after "...".
+	Key string
+	Msg string
 }
 
 // Error returns the error message.

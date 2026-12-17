@@ -97,6 +97,15 @@ jobs:
           # radlib-go v2 branch, for internal/apicompat
           git clone -q --branch v2 https://git.radon.win/radon/radlib-go.git radlib-go
           (cd radui-go && go mod download)
+          # apicompat type-checks the last v* tag, whose go.mod may pin a
+          # different radlib-go module (v1 before 2.0); fetch it here, the
+          # only step with the token.
+          tag=$(git -C radui-go describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$tag" ]; then
+            git -C radui-go show "$tag:go.mod" | awk '$1 == "require" {$1 = ""; $0 = $0} $1 ~ /^git.radon.win\/radon\/radlib-go/ {print $1"@"$2}' | while read -r m; do
+              (cd radui-go && go mod download "$m")
+            done
+          fi
       - name: environment
         working-directory: radui-go
         run: go version && go env GOOS GOARCH GOTOOLCHAIN GOPRIVATE

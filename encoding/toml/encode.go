@@ -30,8 +30,8 @@ type Marshaler interface {
 // Simple values come first in each table, then sub-tables, then arrays of
 // tables (slices whose elements are all tables). time.Time encodes as an
 // offset date-time, time.Duration as an integer of nanoseconds, and types
-// implementing encoding.TextMarshaler as strings. The output is valid
-// TOML 1.0 and 1.1.
+// implementing encoding.TextMarshaler as strings. A string or key that is
+// not valid UTF-8 is an error. The output is valid TOML 1.0 and 1.1.
 func Marshal(v any) ([]byte, error) {
 	var e encodeState
 	if err := e.top(v); err != nil {
@@ -187,6 +187,9 @@ func (e *encodeState) entries(path []string, rv reflect.Value) ([]entry, error) 
 			if err != nil {
 				return nil, &EncodeError{Key: join(path), Msg: err.Error()}
 			}
+			if !utf8.ValidString(s) {
+				return nil, invalidUTF8(path, "key")
+			}
 			ks[i] = s
 		}
 		idx := make([]int, len(keys))
@@ -215,6 +218,9 @@ func (e *encodeState) entries(path []string, rv reflect.Value) ([]entry, error) 
 			v, err := e.resolve(extend(path, f.name), fv)
 			if err != nil {
 				return nil, err
+			}
+			if !utf8.ValidString(f.name) {
+				return nil, invalidUTF8(path, "key")
 			}
 			if v.IsValid() {
 				out = append(out, entry{key: f.name, v: v, inline: f.inline})
@@ -384,11 +390,17 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 		if err != nil {
 			return &EncodeError{Key: join(path), Msg: err.Error()}
 		}
+		if !utf8.Valid(b) {
+			return invalidUTF8(path, "string")
+		}
 		e.WriteString(quoteString(string(b)))
 		return nil
 	}
 	switch rv.Kind() {
 	case reflect.String:
+		if !utf8.ValidString(rv.String()) {
+			return invalidUTF8(path, "string")
+		}
 		e.WriteString(quoteString(rv.String()))
 	case reflect.Bool:
 		e.WriteString(strconv.FormatBool(rv.Bool()))
@@ -438,6 +450,13 @@ func (e *encodeState) value(path []string, rv reflect.Value) error {
 		return &EncodeError{Key: join(path), Msg: fmt.Sprintf("cannot encode Go value of type %s", t)}
 	}
 	return nil
+}
+
+// invalidUTF8 reports a string or key that is not valid UTF-8. TOML text
+// is UTF-8; writing U+FFFD in its place would change the value and could
+// make two keys one (#446).
+func invalidUTF8(path []string, what string) error {
+	return &EncodeError{Key: join(path), Msg: what + " is not valid UTF-8 (TOML text must be UTF-8)"}
 }
 
 func formatFloat(f float64, bits int) string {

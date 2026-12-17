@@ -11,7 +11,16 @@ import (
 	"reflect"
 	"sort"
 	"time"
+	"unicode/utf8"
 )
+
+// shortText returns s, or its first 40 bytes and "...", for an error.
+func shortText(s string) string {
+	if len(s) > 40 {
+		return s[:40] + "..."
+	}
+	return s
+}
 
 // EncOptions configure encoding. The zero value gives RFC 8949 core
 // deterministic encoding with times as tag 1 epoch numbers.
@@ -28,7 +37,9 @@ type EncOptions struct {
 	NilContainersEmpty bool
 }
 
-// Marshal returns the CBOR encoding of v with the default options.
+// Marshal returns the CBOR encoding of v with the default options. A Go
+// string that is not valid UTF-8 is an error: CBOR text strings are UTF-8;
+// use []byte for binary data.
 func Marshal(v any) ([]byte, error) { return EncOptions{}.Marshal(v) }
 
 // Marshal returns the CBOR encoding of v.
@@ -231,6 +242,11 @@ func (e *encodeState) encode(v reflect.Value) error {
 		e.writeFloat(v.Float(), 64)
 	case reflect.String:
 		s := v.String()
+		// A text string must be UTF-8 (RFC 8949 3.1), and Unmarshal refuses
+		// one that is not (#446).
+		if !utf8.ValidString(s) {
+			return fmt.Errorf("cbor: string %q is not valid UTF-8; use []byte for binary data", shortText(s))
+		}
 		e.writeHead(majorText, uint64(len(s)))
 		e.buf = append(e.buf, s...)
 	case reflect.Slice:
@@ -397,6 +413,9 @@ func (e *encodeState) encodeStruct(v reflect.Value) error {
 	}
 	e.writeHead(majorMap, uint64(len(items)))
 	for _, it := range items {
+		if !it.f.isInt && !utf8.ValidString(it.f.name) {
+			return fmt.Errorf("cbor: field name %q is not valid UTF-8", it.f.name)
+		}
 		e.buf = append(e.buf, it.f.keyEnc...)
 		if err := e.encode(it.fv); err != nil {
 			return fmt.Errorf("%w (field %s)", err, it.f.name)

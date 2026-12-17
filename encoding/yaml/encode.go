@@ -36,7 +36,8 @@ func (e *EncodeError) Error() string { return "yaml: " + e.Msg }
 // untagged fields use their lower-cased names. []byte becomes !!binary,
 // time.Time a timestamp, time.Duration a string such as "1m30s", and types
 // implementing encoding.TextMarshaler strings. *Node values are written
-// as they are, with their anchors, aliases, tags and styles.
+// as they are, with their anchors, aliases, tags and styles. A string,
+// key or node text that is not valid UTF-8 is an error.
 func Marshal(v any) ([]byte, error) {
 	var e emitter
 	n, err := (&builder{}).node(reflect.ValueOf(v), 0)
@@ -321,6 +322,14 @@ func (e *emitter) document(n *Node) error {
 	sub.top(n)
 	if sub.depth < 0 {
 		return &EncodeError{Msg: "tree nests too deeply"}
+	}
+	// YAML text is UTF-8, and the reader refuses anything else: a string,
+	// key, comment, anchor or tag holding invalid UTF-8 is an error rather
+	// than a document Unmarshal cannot read (#446). Every piece is written
+	// as it is (doubleQuote keeps invalid bytes), so checking the output
+	// checks them all.
+	if !utf8.Valid(sub.buf.Bytes()) {
+		return &EncodeError{Msg: "a string is not valid UTF-8 (YAML text must be UTF-8; use []byte for binary data)"}
 	}
 	e.buf.Write(sub.buf.Bytes())
 	return nil
@@ -705,7 +714,7 @@ func singleQuotable(s string) bool {
 func doubleQuote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
-	for _, r := range s {
+	for i, r := range s {
 		switch r {
 		case '"':
 			b.WriteString(`\"`)
@@ -738,7 +747,13 @@ func doubleQuote(s string) string {
 		case 0x2029:
 			b.WriteString(`\P`)
 		case utf8.RuneError:
-			b.WriteString(`�`)
+			// An invalid byte is kept, so that document() refuses it
+			// instead of writing U+FFFD in its place.
+			if _, size := utf8.DecodeRuneInString(s[i:]); size == 1 {
+				b.WriteByte(s[i])
+			} else {
+				b.WriteRune(r)
+			}
 		default:
 			switch {
 			case r < 0x20 || r == 0x7f:

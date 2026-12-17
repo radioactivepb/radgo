@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,10 @@ type Unmarshaler interface {
 // To find Line and Column, a failing Unmarshal or Decode parses the input
 // a second time; a successful one parses it once.
 type DecodeError struct {
-	Key string // dotted key of the value; array elements add their index
+	// Key is the dotted key of the value; array elements add their index.
+	// A key whose text passes about 1 KB keeps only its last steps, after
+	// "...".
+	Key string
 
 	// Line and Column give the start of the value (the header, for a
 	// table), 1-based, Column in bytes, as in ParseError. They are zero
@@ -76,8 +80,9 @@ func (e *DecodeError) Error() string {
 }
 
 // decodeErr returns a *DecodeError for the value at path.
-func decodeErr(path []string, msg string) *DecodeError {
-	return &DecodeError{Key: keyPath(path), Msg: msg, path: &path}
+func decodeErr(path *pathNode, msg string) *DecodeError {
+	full := path.parts()
+	return &DecodeError{Key: path.String(), Msg: msg, path: &full}
 }
 
 // Parse parses a TOML 1.1 document into a map. Values are string, int64,
@@ -156,8 +161,6 @@ var (
 	textUnmType   = reflect.TypeFor[encoding.TextUnmarshaler]()
 )
 
-func keyPath(path []string) string { return join(path) }
-
 func typeName(v any) string {
 	switch v.(type) {
 	case string:
@@ -184,11 +187,11 @@ func typeName(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
-func (d *decodeState) mismatch(path []string, v any, t reflect.Type) error {
+func (d *decodeState) mismatch(path *pathNode, v any, t reflect.Type) error {
 	return decodeErr(path, fmt.Sprintf("cannot decode %s into Go value of type %s", typeName(v), t))
 }
 
-func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
+func (d *decodeState) value(path *pathNode, v any, rv reflect.Value) error {
 	d.mark(path, markNode)
 	// Allocate pointers and look for decoding interfaces on the way down.
 	for {
@@ -321,7 +324,7 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 	return nil
 }
 
-func wrapErr(path []string, err error) error {
+func wrapErr(path *pathNode, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -334,7 +337,8 @@ func wrapErr(path []string, err error) error {
 		// *DecodeError (a typed nil) is returned unchanged, as before.
 		if de != nil && de.Line == 0 && de.path == nil {
 			c := *de
-			c.path = &path
+			full := path.parts()
+			c.path = &full
 			c.orig = de
 			return &c
 		}
@@ -343,16 +347,99 @@ func wrapErr(path []string, err error) error {
 	return decodeErr(path, err.Error())
 }
 
+// extend returns path with k appended, without sharing path's array.
 func extend(path []string, k string) []string {
 	return append(path[:len(path):len(path)], k)
 }
 
-func (d *decodeState) array(path []string, a []any, rv reflect.Value) error {
+// pathNode is one step of the key path to the value being decoded, linked
+// to its parent. Stepping down costs O(1); the path text is built only for
+// an error (#452, as #440 for yaml). A nil *pathNode is the root.
+type pathNode struct {
+	parent *pathNode
+	name   string
+	idx    int   // array index, or -1 for a key
+	rec    *node // the recorded node at this path, when collecting Metadata
+}
+
+// key returns the path of the value under key k.
+func (d *decodeState) key(p *pathNode, k string) *pathNode {
+	c := &pathNode{parent: p, name: k, idx: -1}
+	if r := d.recNode(p); r != nil {
+		c.rec = r.kids[k]
+	}
+	return c
+}
+
+// index returns the path of array element i.
+func (d *decodeState) index(p *pathNode, i int) *pathNode {
+	c := &pathNode{parent: p, idx: i}
+	if r := d.recNode(p); r != nil {
+		c.rec = r.kids[strconv.Itoa(i)]
+	}
+	return c
+}
+
+// recNode returns the recorded node at p, or nil.
+func (d *decodeState) recNode(p *pathNode) *node {
+	if d.rec == nil {
+		return nil
+	}
+	if p == nil {
+		return d.rec.root
+	}
+	return p.rec
+}
+
+func (p *pathNode) part() string {
+	if p.idx >= 0 {
+		return strconv.Itoa(p.idx)
+	}
+	return p.name
+}
+
+// parts returns the key parts from the root to p.
+func (p *pathNode) parts() []string {
+	var out []string
+	for q := p; q != nil; q = q.parent {
+		out = append(out, q.part())
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// maxPathText bounds the key path text of an error; a longer path keeps
+// its last steps after "...".
+const maxPathText = 1024
+
+// String returns the dotted key path, quoted as in a document, at most
+// about maxPathText bytes.
+func (p *pathNode) String() string {
+	var parts []string
+	n := 0
+	cut := false
+	for q := p; q != nil; q = q.parent {
+		s := quoteKey(q.part())
+		if n+len(s) > maxPathText && len(parts) > 0 {
+			cut = true
+			break
+		}
+		parts = append(parts, s)
+		n += len(s) + 1
+	}
+	if cut {
+		parts = append(parts, "...")
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, ".")
+}
+
+func (d *decodeState) array(path *pathNode, a []any, rv reflect.Value) error {
 	switch rv.Kind() {
 	case reflect.Slice:
 		s := reflect.MakeSlice(rv.Type(), len(a), len(a))
 		for i, x := range a {
-			if err := d.value(extend(path, strconv.Itoa(i)), x, s.Index(i)); err != nil {
+			if err := d.value(d.index(path, i), x, s.Index(i)); err != nil {
 				return err
 			}
 		}
@@ -362,7 +449,7 @@ func (d *decodeState) array(path []string, a []any, rv reflect.Value) error {
 			return decodeErr(path, fmt.Sprintf("array of %d elements does not fit %s", len(a), rv.Type()))
 		}
 		for i, x := range a {
-			if err := d.value(extend(path, strconv.Itoa(i)), x, rv.Index(i)); err != nil {
+			if err := d.value(d.index(path, i), x, rv.Index(i)); err != nil {
 				return err
 			}
 		}
@@ -372,7 +459,7 @@ func (d *decodeState) array(path []string, a []any, rv reflect.Value) error {
 	return nil
 }
 
-func (d *decodeState) table(path []string, m map[string]any, rv reflect.Value) error {
+func (d *decodeState) table(path *pathNode, m map[string]any, rv reflect.Value) error {
 	switch rv.Kind() {
 	case reflect.Map:
 		t := rv.Type()
@@ -382,13 +469,13 @@ func (d *decodeState) table(path []string, m map[string]any, rv reflect.Value) e
 		for k, x := range m {
 			kv := reflect.New(t.Key()).Elem()
 			if err := setMapKey(kv, k); err != nil {
-				return decodeErr(extend(path, k), err.Error())
+				return decodeErr(d.key(path, k), err.Error())
 			}
 			ev := reflect.New(t.Elem()).Elem()
 			if old := rv.MapIndex(kv); old.IsValid() {
 				ev.Set(old)
 			}
-			if err := d.value(extend(path, k), x, ev); err != nil {
+			if err := d.value(d.key(path, k), x, ev); err != nil {
 				return err
 			}
 			rv.SetMapIndex(kv, ev)
@@ -399,15 +486,15 @@ func (d *decodeState) table(path []string, m map[string]any, rv reflect.Value) e
 			f := fs.lookup(k)
 			if f == nil {
 				if d.strict {
-					return decodeErr(extend(path, k), "unknown field")
+					return decodeErr(d.key(path, k), "unknown field")
 				}
 				continue
 			}
 			fv, err := fieldByIndex(rv, f.index)
 			if err != nil {
-				return decodeErr(extend(path, k), err.Error())
+				return decodeErr(d.key(path, k), err.Error())
 			}
-			if err := d.value(extend(path, k), x, fv); err != nil {
+			if err := d.value(d.key(path, k), x, fv); err != nil {
 				return err
 			}
 		}

@@ -40,19 +40,55 @@
 // splitting a UTF-8 sequence, quotes parameter values where RFC 5545
 // requires it, and ends every line with CRLF.
 //
-// Not supported: expanding recurrence rules (RRULE stays a text value),
-// the PERIOD value type, interpreting VTIMEZONE rules (Time takes a
-// resolver for TZID names instead), and the vCard-style encodings of
-// iCalendar 1.0 (vCalendar).
+// # Recurrence
+//
+// Occurrences expands the events, to-dos and journal entries of a
+// calendar into the instances that overlap a time window, in order:
+// RRULE, RDATE and EXDATE make the recurrence set, and components with a
+// RECURRENCE-ID replace the instance they name. TZIDs resolve through
+// the calendar's VTIMEZONE components (TimeZone turns one into a
+// time.Location) and then time.LoadLocation; ZoneResolver gives the same
+// resolver for Property.Time. Rule is a typed RRULE (ParseRule, String)
+// for apps that offer "repeat every second Tuesday", and Recurrence
+// expands a DTSTART with rules and dates without a Component.
+//
+//	for oc, err := range ics.Occurrences(cal, from, to, nil) {
+//		if err != nil {
+//			continue // one bad component; limits end the loop
+//		}
+//		fmt.Println(oc.Start, oc.Component.Get("SUMMARY").Text())
+//	}
+//
+// Rules repeat in local time across daylight saving changes, in the
+// Gregorian calendar only (no RFC 7529 RSCALE). Expansion work is
+// bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules
+// such as FREQ=SECONDLY with every BYxxx value end with ErrTooLarge
+// instead of running for hours; a window far from DTSTART is reached
+// without walking there unless the rule has a COUNT.
+//
+// Not supported: RANGE=THISANDFUTURE overrides (applied to their own
+// instance only), the end of RDATE PERIOD values (their start is used),
+// EXRULE, the PERIOD value type elsewhere, and the vCard-style encodings
+// of iCalendar 1.0 (vCalendar).
 //
 // Every limit on untrusted input has a DefaultMax constant and an
-// Options field; going over one returns an error wrapping ErrTooLarge.
+// Options or ExpandOptions field; going over one returns an error
+// wrapping ErrTooLarge.
 //
 // # Status
 //
-// Experimental: checked only against the examples of RFC 5545 and
+// Experimental: parsing is checked against the examples of RFC 5545 and
 // hand-written files in the shape of common calendar exports, not yet
-// against a reference implementation or a corpus of real files.
+// against a corpus of real files. Recurrence expansion passes every
+// example of RFC 5545 3.8.5.3 and agrees with python-dateutil 2.9.0 on
+// 400 random rules (testdata/rrule-dateutil.txt) and on all but 2 of a
+// further 2500, both dateutil errors (BYWEEKNO near the turn of a year);
+// it differs from dateutil on purpose where dateutil departs from
+// RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and
+// WEEKLY BYSETPOS counts the whole first week. VTIMEZONE interpretation
+// is checked against the IANA zones for the RFC's US Eastern and an
+// Outlook-style Berlin definition, 1997 to 2200. Not yet checked
+// against libical.
 package ics
 
 import (

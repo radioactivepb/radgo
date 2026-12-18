@@ -22,7 +22,7 @@ on:
   # DESIGN*/PROVENANCE/SOURCES/PICKUP patterns match under testdata too,
   # so do not give a golden file one of those names.
   push:
-    branches: [main, v2]
+    branches: [main, v2.1]
     paths-ignore:
       - "*.md"
       - "release/**.md"

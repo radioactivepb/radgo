@@ -1307,8 +1307,9 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
 - Anything that reads untrusted bytes gets a fuzz target and a look at how
   it behaves on a megabyte of the worst input you can think of.
 - Before pushing: `gofmt`, `go vet ./...`, `GOARCH=arm64 go vet ./...`,
-  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
-  `main`; `git pull --rebase` first.
+  `GOOS=darwin go vet ./...` and `go test ./...`. Fixes go on a branch
+  off `main` (the 2.0.x line), 2.1 work on a branch off `v2.1`; see
+  HANDOFF.md section 3.
 
 ## Support and security
 

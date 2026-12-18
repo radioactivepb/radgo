@@ -95,7 +95,15 @@ func TestSanitizeBasic(t *testing.T) {
 		{`<b>bold</b> and <i>it</i>`, `<b>bold</b> and <i>it</i>`},
 		{`<p onclick="x()">hi</p>`, `<p>hi</p>`},
 		{`<a href="https://e.com/" target=_blank>l</a>`, `<a href="https://e.com/" rel="noopener noreferrer nofollow">l</a>`},
-		{`<a href="https://e.com/" rel="author noopener">l</a>`, `<a href="https://e.com/" rel="author noopener noreferrer nofollow">l</a>`},
+		{`<a href="https://e.com/" rel="author noopener">l</a>`, `<a href="https://e.com/" rel="noopener noreferrer nofollow">l</a>`},
+		{`<a href="https://e.com/" rel="ME Opener alternate External external">l</a>`, `<a href="https://e.com/" rel="external noopener noreferrer nofollow">l</a>`},
+		// Special schemes without "//" are relative to the page.
+		{`<a href="https:/account/delete">d</a>`, `<a>d</a>`},
+		{`<a href="http:logout">o</a>`, `<a>o</a>`},
+		{`<a href=" https:\\account">d</a>`, `<a href="https://account" rel="noopener noreferrer nofollow">d</a>`},
+		{`<a href="HTTPS:\\evil.example">e</a>`, `<a href="HTTPS://evil.example" rel="noopener noreferrer nofollow">e</a>`},
+		{`<a href="wss:x">w</a>`, `<a>w</a>`},
+		{`<a href="ht&#9;tps://ok/">t</a>`, `<a href="https://ok/" rel="noopener noreferrer nofollow">t</a>`},
 		{`<a name=x>no href</a>`, `<a>no href</a>`},
 		{`<div><span>x</span></div>`, `<span>x</span>`},
 		{`a<div>b</div>c`, `a b c`},
@@ -132,11 +140,24 @@ func TestSanitizeUGC(t *testing.T) {
 		{`<span style="color: rgb(1 2 3) !important">s</span>`, `<span style="color: rgb(1 2 3) !important">s</span>`},
 		{`<table><tr><td colspan=2>c</td></tr></table>`, `<table><tbody><tr><td colspan="2">c</td></tr></tbody></table>`},
 		{`<p><div>x</div></p>`, `<p></p><div>x</div><p></p>`},
+		{`<img alt=a srcset="x.png 1x (javascript:a), b.png 2x">`, `<img alt="a" srcset="https://feed.example/ep/1/b.png 2x">`},
+		{`<a href="https:/account/delete">d</a>`, `<a href="https://feed.example/account/delete" rel="noopener noreferrer nofollow ugc">d</a>`},
+		{`<a href="https:list">l</a>`, `<a href="https://feed.example/ep/1/list" rel="noopener noreferrer nofollow ugc">l</a>`},
+		{`<a href="http:logout">o</a>`, `<a>o</a>`},
+		{`<a href="https:\\evil.example/x">e</a>`, `<a href="https://evil.example/x" rel="noopener noreferrer nofollow ugc">e</a>`},
+		{`<a href="https:javascript:alert(1)">j</a>`, `<a>j</a>`},
+		{`<a href="https:a\\b">b</a>`, `<a>b</a>`},
 	}
 	for _, c := range cases {
 		if got := sanitizeMust(t, p, c.in); got != c.want {
 			t.Errorf("UGC(%q)\n got %q\nwant %q", c.in, got, c.want)
 		}
+	}
+	// attributionsrc is a URL attribute.
+	ap := Basic()
+	ap.Elements["a"] = append(ap.Elements["a"], "attributionsrc")
+	if got := sanitizeMust(t, ap, `<a attributionsrc="javascript:alert(1)">a</a><a attributionsrc="https://e.com/r">b</a>`); got != `<a>a</a><a attributionsrc="https://e.com/r">b</a>` {
+		t.Errorf("attributionsrc: %q", got)
 	}
 	// Without a base, relative URLs stay relative.
 	q := UGC()

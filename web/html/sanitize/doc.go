@@ -49,10 +49,12 @@
 //     ping and is;
 //   - URL attributes whose scheme is not in Policy.URLSchemes, data: URLs
 //     other than raster images in img src and srcset (only with
-//     Policy.AllowDataImages), and URLs with a colon that does not end a
-//     valid scheme. Scheme checks see the URL as browsers do: after
-//     entity decoding, with leading and trailing controls and spaces and
-//     every tab and newline removed;
+//     Policy.AllowDataImages), URLs with a colon that does not end a
+//     valid scheme, and http, https, ws, wss, ftp and file URLs without
+//     "//" after the colon ("https:/x"), which browsers read as relative
+//     (unless BaseURL has that scheme and resolves them). Scheme checks
+//     see the URL as browsers do: after entity decoding, with leading and
+//     trailing controls and spaces and every tab and newline removed;
 //   - style values with url(), image-set(), expression(), escapes, strings
 //     or any function other than the color and math functions.
 //
@@ -79,7 +81,11 @@
 // Policy.MaxBytes (DefaultMaxBytes, 4 MiB) bounds the input and output,
 // MaxNodes (DefaultMaxNodes) the nodes read, MaxDepth (DefaultMaxDepth,
 // 128) the nesting kept, and MaxStyleBytes a style attribute. Over the
-// first two, calls return ErrTooLarge.
+// first two, calls return ErrTooLarge. MaxNodes is checked while
+// sanitizing, after the input has been parsed, so it does not bound the
+// parse itself: parsing costs about a second per MiB of hostile input.
+// On request paths set a smaller MaxBytes (64 KiB for a comment, say)
+// so that too large an input is refused before it is parsed.
 //
 // # Status
 //

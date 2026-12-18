@@ -47,7 +47,9 @@ type Policy struct {
 	URLSchemes []string
 	// AllowRelativeURLs keeps URLs without a scheme ("/a", "b.png",
 	// "#top", "//host/x") as they are. Without it, and without BaseURL,
-	// relative URLs are dropped.
+	// relative URLs are dropped. A special-scheme URL without "//"
+	// after the colon ("https:/x", "http:x"), which a browser resolves
+	// against the page, is dropped unless BaseURL has that scheme.
 	AllowRelativeURLs bool
 	// BaseURL, when set, makes relative URLs absolute (whatever
 	// AllowRelativeURLs says); the result is then checked against
@@ -59,7 +61,11 @@ type Policy struct {
 	AllowDataImages bool
 	// LinkRel are rel keywords added to every kept a and area element
 	// that has an href, such as "noopener", "noreferrer", "nofollow" or
-	// "ugc". They are merged with an allowed rel attribute.
+	// "ugc". They are merged with an allowed rel attribute, of which
+	// only keywords that claim nothing about the page are kept:
+	// nofollow, ugc, sponsored, noopener, noreferrer, external, tag,
+	// bookmark, help, license, prev and next (not me, author, opener or
+	// alternate).
 	LinkRel []string
 	// StyleProperties are the CSS properties allowed in style attributes
 	// (lowercase, no custom properties). Empty means style attributes

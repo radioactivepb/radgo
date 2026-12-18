@@ -25,6 +25,18 @@ func (p *Policy) cleanURL(v string, dataImage bool) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if hasScheme && specialScheme[scheme] {
+		rest := s[len(scheme)+1:]
+		if len(rest) >= 2 && (rest[0] == '/' || rest[0] == '\\') && (rest[1] == '/' || rest[1] == '\\') {
+			// Browsers read a backslash as a slash here; spell it so
+			// every URL parser finds the same host.
+			s = s[:len(scheme)+1] + "//" + rest[2:]
+		} else {
+			// "https:/x" and "http:x" are relative to a page with the
+			// same scheme, so browsers resolve them against the page.
+			return p.cleanSpecialRelative(scheme, rest)
+		}
+	}
 	if hasScheme {
 		if scheme == "data" {
 			return s, dataImage && p.AllowDataImages && isDataImage(s[len("data:"):])
@@ -44,6 +56,31 @@ func (p *Policy) cleanURL(v string, dataImage bool) (string, bool) {
 		return abs, true
 	}
 	return s, p.AllowRelativeURLs
+}
+
+// specialScheme are the URL Standard's special schemes, whose URLs a
+// browser reads as relative when "//" does not follow the colon.
+var specialScheme = map[string]bool{
+	"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "file": true,
+}
+
+// cleanSpecialRelative handles a special-scheme URL without "//", such
+// as "https:/account/delete": on a page of that scheme it is the
+// relative URL rest, and on any other page it names a host. It is kept
+// only resolved against BaseURL when the base has the same scheme.
+func (p *Policy) cleanSpecialRelative(scheme, rest string) (string, bool) {
+	if p.BaseURL == nil || !strings.EqualFold(p.BaseURL.Scheme, scheme) {
+		return "", false
+	}
+	if strings.HasPrefix(rest, "\\") {
+		rest = "/" + rest[1:]
+	}
+	// A backslash elsewhere is a slash to a browser but not to every
+	// parser, and a second scheme would be read differently here.
+	if _, has, ok := splitScheme(rest); has || !ok || strings.Contains(rest, "\\") {
+		return "", false
+	}
+	return p.cleanURL(rest, false)
 }
 
 // splitScheme finds the URL's scheme, lowercased. A colon before the

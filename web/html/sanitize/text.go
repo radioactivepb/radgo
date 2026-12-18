@@ -3,9 +3,16 @@ package sanitize
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/v2/web/html"
 )
+
+// maxTextIndent is the deepest list nesting PlainText indents.
+const maxTextIndent = 16
+
+// maxTextBytes bounds PlainText's result.
+const maxTextBytes = 64 << 20
 
 // textSkip are elements whose contents are not text a reader sees.
 var textSkip = map[string]bool{
@@ -27,10 +34,13 @@ var paragraphElements = map[string]bool{
 // whitespace collapse to one space (except inside pre), block elements
 // start new lines, paragraphs, headings, lists and tables are set off by
 // blank lines, br is a line break, list items start with "- " or their
-// number ("1. ") and are indented two spaces per level of nesting, and
-// table cells are separated by tabs. Scripts, styles, templates, form
-// fields, comments, SVG and MathML are left out. The nodes are not
-// changed; a document gives its body's text.
+// number ("1. ") and are indented two spaces per level of nesting (up
+// to 16 levels), and table cells are separated by tabs.
+// Scripts, styles, templates, form fields, comments, SVG and MathML are
+// left out. The nodes are not changed; a document gives its body's text.
+//
+// The text is at most the text nodes' bytes plus a few dozen bytes per
+// element, and never longer than 64 MiB: what would follow is dropped.
 func PlainText(nodes ...*html.Node) string {
 	t := &textWriter{}
 	type item struct {
@@ -46,7 +56,7 @@ func PlainText(nodes ...*html.Node) string {
 		next    int
 	}
 	var lists []list
-	for len(stack) > 0 {
+	for len(stack) > 0 && t.b.Len() < maxTextBytes {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		n := it.n
@@ -99,7 +109,7 @@ func PlainText(nodes ...*html.Node) string {
 				indent := 0
 				marker := "- "
 				if len(lists) > 0 {
-					indent = len(lists) - 1
+					indent = min(len(lists)-1, maxTextIndent)
 					l := &lists[len(lists)-1]
 					if l.ordered {
 						if v, ok := n.Attrib("value"); ok {
@@ -121,7 +131,15 @@ func PlainText(nodes ...*html.Node) string {
 			stack = append(stack, item{n: c})
 		}
 	}
-	return t.b.String()
+	out := t.b.String()
+	if len(out) > maxTextBytes {
+		i := maxTextBytes
+		for i > 0 && !utf8.RuneStart(out[i]) {
+			i--
+		}
+		out = out[:i]
+	}
+	return out
 }
 
 // textBreak is the number of newlines that separate an element from its

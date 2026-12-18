@@ -184,7 +184,11 @@ func CountLineEndings(b []byte, e *Encoding) LineEndingCounts {
 //  4. plain ASCII (or empty input): UTF-8, confidence 1. ASCII with
 //     ISO-2022-JP escape sequences that decode cleanly: ISO-2022-JP.
 //  5. strict UTF-8 (an incomplete sequence at the very end is allowed,
-//     so b may be the start of a longer file): UTF-8.
+//     so b may be the start of a longer file): UTF-8, with confidence
+//     0.9 for one multi-byte character, rising to 0.9999 for four or
+//     more. ASCII followed only by an incomplete sequence, such as
+//     "abc\xC3", gets 0.5: it is as likely cut UTF-8 as one legacy
+//     character.
 //  6. otherwise a statistical guess among the legacy encodings
 //     windows-1252, ISO-8859-15, windows-1250, ISO-8859-2, windows-1257,
 //     windows-1254, windows-1251, KOI8-R, KOI8-U, IBM866, windows-1253,
@@ -204,8 +208,16 @@ func CountLineEndings(b []byte, e *Encoding) LineEndingCounts {
 // 3 and 6, so its cost is linear in len(b) with a small constant. opt
 // may be nil.
 //
-// Detect is experimental (see the package Status): its guesses and
-// confidence values may change in any release as its models improve.
+// The guesses and confidence values are heuristic and may improve
+// between releases: the same input can get a better guess or a
+// different confidence from a later version. The legacy-encoding models
+// are hand-written, and were checked against the Vim tutors and Vim
+// message catalogs (1,603 samples of 59 bytes to 3.3 KB in 29
+// languages, re-encoded into 17 legacy encodings; the tutors were also
+// used to tune the weights), where 11 samples, all under 400 bytes,
+// decoded wrongly (charset_normalizer 3.5.1 got 423 wrong on the same
+// files), and against the hand-written samples in the tests, the only
+// check for Hebrew, Arabic and Thai.
 func Detect(b []byte, opt *DetectOptions) Detection {
 	max := DefaultMaxDetectBytes
 	var prefer *Encoding
@@ -242,6 +254,9 @@ func Detect(b []byte, opt *DetectOptions) Detection {
 	}
 	if n, ok := validUTF8Prefix(b); ok {
 		conf := 1 - math.Pow(0.1, float64(min(n, 4)))
+		if n == 0 {
+			conf = 0.5 // only a cut sequence at the end
+		}
 		return Detection{Encoding: UTF8, Confidence: conf, LineEndings: lines}
 	}
 	e, conf := guessLegacy(nonASCIILines(b, max), prefer)

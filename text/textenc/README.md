@@ -36,8 +36,6 @@ Encoding values are immutable and safe for concurrent use; a Decoder is for one 
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
 
-The exception is detection, new in 2.1 (Detect, DetectOptions, Detection, DefaultMaxDetectBytes, LineEnding and its constants, LineEndingCounts, CountLineEndings; radlib \#481), which is experimental and outside the promise until it has had a review and a wider comparison: its guesses, confidence values and API may change in any 2.x release. Its legacy\-encoding models are hand\-written, and were checked only against the Vim tutors and Vim message catalogs (1,603 samples of 59 bytes to 3.3 KB in 29 languages, re\-encoded into 17 legacy encodings; the tutors were also used to tune the weights), where 11 samples, all under 400 bytes, decoded wrongly (charset\_normalizer 3.5.1 got 423 wrong on the same files), and against the hand\-written samples in its tests, the only check for Hebrew, Arabic and Thai.
-
 <details><summary>Example</summary>
 <p>
 
@@ -339,12 +337,12 @@ Detect guesses the encoding of b, text of unknown origin such as a file opened i
 2. UTF\-16 without a byte order mark, when the text has NUL bytes in the high half of most ASCII\-range code units (letters, digits, spaces, line breaks) and decodes to text in one or two scripts. UTF\-16 text with no ASCII\-range characters at all is not found.
 3. binary data: a NUL byte, or more than 1% control bytes other than tab, line feed, vertical tab, form feed, carriage return and escape. Encoding is then nil.
 4. plain ASCII (or empty input): UTF\-8, confidence 1. ASCII with ISO\-2022\-JP escape sequences that decode cleanly: ISO\-2022\-JP.
-5. strict UTF\-8 (an incomplete sequence at the very end is allowed, so b may be the start of a longer file): UTF\-8.
+5. strict UTF\-8 (an incomplete sequence at the very end is allowed, so b may be the start of a longer file): UTF\-8, with confidence 0.9 for one multi\-byte character, rising to 0.9999 for four or more. ASCII followed only by an incomplete sequence, such as "abc\\xC3", gets 0.5: it is as likely cut UTF\-8 as one legacy character.
 6. otherwise a statistical guess among the legacy encodings windows\-1252, ISO\-8859\-15, windows\-1250, ISO\-8859\-2, windows\-1257, windows\-1254, windows\-1251, KOI8\-R, KOI8\-U, IBM866, windows\-1253, ISO\-8859\-7, windows\-1255, windows\-1256, windows\-874, Shift\_JIS, EUC\-JP, GBK, gb18030, Big5 and EUC\-KR. Each is scored on how plausible the decoded text is for the languages written in it (which letters appear and how often, whether scripts and letter case change inside words, control characters and rare symbols, and for the CJK encodings how much of the text falls in the frequently used part of the character set), in the manner of chardetng and ICU's detector but with hand\-written models. windows\-1252 wins ties. Confidence is the guess's share of the scores' softmax, so it grows with the length of the text.
 
 Detect never fails: text it cannot place gets a low confidence. It examines a bounded part of b (see DetectOptions.MaxBytes) for steps 2, 3 and 6, so its cost is linear in len(b) with a small constant. opt may be nil.
 
-Detect is experimental (see the package Status): its guesses and confidence values may change in any release as its models improve.
+The guesses and confidence values are heuristic and may improve between releases: the same input can get a better guess or a different confidence from a later version. The legacy\-encoding models are hand\-written, and were checked against the Vim tutors and Vim message catalogs (1,603 samples of 59 bytes to 3.3 KB in 29 languages, re\-encoded into 17 legacy encodings; the tutors were also used to tune the weights), where 11 samples, all under 400 bytes, decoded wrongly (charset\_normalizer 3.5.1 got 423 wrong on the same files), and against the hand\-written samples in the tests, the only check for Hebrew, Arabic and Thai.
 
 <details><summary>Example</summary>
 <p>

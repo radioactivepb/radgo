@@ -572,8 +572,11 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) Access(c \*AccessContext)](<#GridView.Access>)
   - [func (g \*GridView) AccessRequest(key int, r a11y.Request) bool](<#GridView.AccessRequest>)
   - [func (g \*GridView) Arrange()](<#GridView.Arrange>)
+  - [func (g \*GridView) BeginEdit(i int) bool](<#GridView.BeginEdit>)
   - [func (g \*GridView) ChildOffset() gfx.Point](<#GridView.ChildOffset>)
   - [func (g \*GridView) Count() int](<#GridView.Count>)
+  - [func (g \*GridView) EditingTile() int](<#GridView.EditingTile>)
+  - [func (g \*GridView) EndEdit(commit bool)](<#GridView.EndEdit>)
   - [func (g \*GridView) Event(e Event) bool](<#GridView.Event>)
   - [func (g \*GridView) Intercepts(p gfx.Point) bool](<#GridView.Intercepts>)
   - [func (g \*GridView) IsSelected(i int) bool](<#GridView.IsSelected>)
@@ -7875,7 +7878,9 @@ GridView is a virtualized, scrolling grid of equal\-size tiles that wrap into as
 
 Selection works as in List: a click selects a tile, Shift extends a multiple selection from the anchor and Ctrl (Command) toggles a tile; with Multi, pressing on empty space and dragging draws a rubber band that selects the tiles it touches (with Ctrl or Shift held it adds to, or with Ctrl toggles against, the selection there was). A click on empty space clears the selection. A double click or Enter activates the cursor tile (OnActivate).
 
-Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows; Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile.
+Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows; Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off).
+
+With OnRename set, F2 or a slow second click on the selected tile renames it in place; see BeginEdit.
 
 Base.ContextMenu works on tiles: a right click on an unselected tile selects it first, and a right click on empty space clears the selection, so the menu can act on Selected.
 
@@ -7883,7 +7888,7 @@ In a right\-to\-left layout (Base.Direction) the first tile is at the top right,
 
 Make one with NewGridView; the zero GridView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Inline rename and type\-ahead (\#270), dragging tiles out (\#235) and section headers (\#275) are not part of it yet.
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Dragging tiles out (\#235) and section headers (\#275) are not part of it yet.
 
 ```go
 type GridView struct {
@@ -7915,6 +7920,14 @@ type GridView struct {
     // OnActivate on a double click or Enter.
     OnSelect   func()
     OnActivate func(i int)
+    // OnRename is called when an inline rename (BeginEdit) is committed
+    // with a new label for tile i; the application renames its item and
+    // calls Refresh, or leaves it as it was to reject the name. Setting
+    // it turns on F2 and slow-click rename.
+    OnRename func(i int, text string)
+    // NoTypeAhead turns off type-ahead: letters typed in the grid then
+    // do not move the selection.
+    NoTypeAhead bool
     // contains filtered or unexported fields
 }
 ```
@@ -8034,6 +8047,53 @@ func (g *GridView) Arrange()
 
 Arrange places the GridView's children in its bounds (Widget).
 
+<a name="GridView.BeginEdit"></a>
+### func (\*GridView) BeginEdit
+
+```go
+func (g *GridView) BeginEdit(i int) bool
+```
+
+BeginEdit starts an inline rename of tile i, as List.BeginEdit does for a row: a text field holding Text(i), all of it selected, covers the foot of the tile, where the default painter draws the label (its middle, for a tile with no icon), and takes the keyboard focus. Enter, or a click elsewhere, commits it and Escape cancels it; a commit that changed the text calls OnRename. BeginEdit scrolls the tile into view and puts the keyboard cursor on it, without changing the selection. An edit already open is committed first. It reports whether the edit is open: false when i is not a tile, or when the field could not take the focus (the grid is not in a window, or hidden or disabled).
+
+F2 on the cursor tile and a slow second click on the selected tile call BeginEdit when OnRename is set; call it yourself for a Rename menu item.
+
+<details><summary>Example</summary>
+<p>
+
+A photo manager's albums, renamed in place with F2, a slow second click on the selected album, or a Rename menu item that calls BeginEdit. Typing an album's first letters selects it.
+
+```go
+package main
+
+import (
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	albums := []string{"Beach 2026", "Birthday", "Garden"}
+	grid := widget.NewGridView(len(albums), func(i int) string { return albums[i] })
+	grid.Icon = func(int) widget.Icon { return icon.Folder }
+	grid.OnRename = func(i int, name string) {
+		if strings.TrimSpace(name) == "" {
+			return // reject: the album keeps its old name
+		}
+		albums[i] = name
+		grid.Refresh()
+	}
+	grid.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Rename", Action: func() { grid.BeginEdit(grid.SelectedIndex()) }}}
+	}
+	_ = grid
+}
+```
+
+</p>
+</details>
+
 <a name="GridView.ChildOffset"></a>
 ### func (\*GridView) ChildOffset
 
@@ -8051,6 +8111,24 @@ func (g *GridView) Count() int
 ```
 
 Count returns the number of tiles set by NewGridView or SetCount.
+
+<a name="GridView.EditingTile"></a>
+### func (\*GridView) EditingTile
+
+```go
+func (g *GridView) EditingTile() int
+```
+
+EditingTile returns the tile an inline rename is open on, or \-1.
+
+<a name="GridView.EndEdit"></a>
+### func (\*GridView) EndEdit
+
+```go
+func (g *GridView) EndEdit(commit bool)
+```
+
+EndEdit ends an inline rename started by BeginEdit, if one is open. With commit set, a text that differs from the tile's label is passed to OnRename; otherwise the edit is dropped. The grid takes back the keyboard focus if the editor had it.
 
 <a name="GridView.Event"></a>
 ### func (\*GridView) Event

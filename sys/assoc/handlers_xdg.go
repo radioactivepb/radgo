@@ -41,11 +41,13 @@ const (
 // Handlers returns the programs that can open the MIME type ("image/png")
 // or URL scheme ("x-scheme-handler/https"), best first, for an "Open
 // with" menu: the default handler, then the user's added associations,
-// then the programs whose desktop files list the type, then those listing
-// a type it is a kind of (a text editor for "text/plain" also opens
-// "text/x-go"; "application/octet-stream" counts only when asked for).
-// A program the user removed from the type's list in mimeapps.list is
-// left out. On Linux it reads the desktop files and mimeapps.list files
+// then the programs whose desktop files list the type, then those added
+// or listed for a type it is a kind of (a text editor for "text/plain"
+// also opens "text/x-go"; "application/octet-stream" counts only when
+// asked for). A program the user removed from the type's list in
+// mimeapps.list is left out; as in GIO, a file's Removed Associations
+// apply to files of lower precedence and to desktop files, not to the
+// same file's Added Associations. On Linux it reads the desktop files and mimeapps.list files
 // as GIO does, skipping hidden entries and those whose TryExec program
 // is missing. The list is empty when nothing handles the type.
 //
@@ -76,12 +78,22 @@ func Handlers(mime string) ([]Handler, error) {
 	def, _ := Default(mime)
 	add(byID[def], true)
 
-	removed := map[string]bool{}
+	// Each mimeapps.list's Removed Associations hide the programs that
+	// files of lower precedence and the desktop files associate, not its
+	// own Added Associations: GIO reads them in that order too.
+	var lists []*desktopentry.File
 	for _, path := range mimeappsFiles(d) {
-		g := readMimeapps(path)
-		if g == nil {
-			continue
+		if g := readMimeapps(path); g != nil {
+			lists = append(lists, g)
 		}
+	}
+	octet := strings.EqualFold(mime, "application/octet-stream")
+	// isParent reports a type the asked one is a kind of.
+	isParent := func(t string) bool {
+		return !strings.EqualFold(t, mime) && (octet || !strings.EqualFold(t, "application/octet-stream")) && mimeIsA(mime, t)
+	}
+	removed := map[string]bool{}
+	for _, g := range lists {
 		if added := g.Group("Added Associations"); added != nil {
 			for _, id := range lookupMIME(added, mime) {
 				if !removed[id] {
@@ -95,9 +107,35 @@ func Handlers(mime string) ([]Handler, error) {
 			}
 		}
 	}
+	// The user's added associations for the types it is a kind of come
+	// after the programs that list the type itself, as in GIO.
+	var addedParent []*appInfo
+	removedParent := map[string]bool{}
+	for _, g := range lists {
+		if added := g.Group("Added Associations"); added != nil {
+			for _, k := range added.Keys() {
+				if !isParent(k) {
+					continue
+				}
+				for _, id := range added.Strings(k) {
+					if a := byID[id]; a != nil && !removed[id] && !removedParent[id] {
+						addedParent = append(addedParent, a)
+					}
+				}
+			}
+		}
+		if rm := g.Group("Removed Associations"); rm != nil {
+			for _, k := range rm.Keys() {
+				if isParent(k) {
+					for _, id := range rm.Strings(k) {
+						removedParent[id] = true
+					}
+				}
+			}
+		}
+	}
 
 	var exact, parent []*appInfo
-	octet := strings.EqualFold(mime, "application/octet-stream")
 	for i := range apps {
 		a := &apps[i]
 		if seen[a.id] || removed[a.id] {
@@ -125,7 +163,7 @@ func Handlers(mime string) ([]Handler, error) {
 	}
 	slices.SortFunc(exact, byName)
 	slices.SortFunc(parent, byName)
-	for _, a := range append(exact, parent...) {
+	for _, a := range slices.Concat(exact, addedParent, parent) {
 		add(a, false)
 	}
 	return out, nil
@@ -306,12 +344,16 @@ func findApp(d *dirs.Dirs, id string) (appInfo, bool) {
 //
 // On Linux h.ID names the desktop file (any installed one, not only one
 // from Handlers). The program is started from its Exec line, once for
-// all targets when the line takes a list (%F, %U) and once per target
-// when it takes one (%f, %u). A program that takes paths (%f, %F) gets
-// file: URLs as paths, and a URL on another host is refused. A
-// Terminal=true program is refused, as there is no standard way to
-// find the user's terminal; D-Bus activation is not used. When no
-// installed desktop file has the ID, the error wraps fs.ErrNotExist.
+// all targets when the line takes a list (%F, %U) or none, and once per
+// target when it takes one (%f, %u). An Exec line with a target field
+// code inside a longer argument (sh -c "viewer %f") is refused, so a
+// file name never reaches a shell as text. A program that takes paths
+// (%f, %F) gets file: URLs as paths, and a URL on another host is
+// refused. A Terminal=true program is refused, as there is no standard
+// way to find the user's terminal; D-Bus activation is not used. The
+// program does not inherit DESKTOP_STARTUP_ID or XDG_ACTIVATION_TOKEN.
+// When no installed desktop file has the ID, the error wraps
+// fs.ErrNotExist.
 func OpenWith(ctx context.Context, h Handler, targets ...string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
@@ -348,7 +390,10 @@ func OpenWith(ctx context.Context, h Handler, targets ...string) error {
 }
 
 // expandExec turns an Exec line and targets into the command lines to
-// run.
+// run: one for a line that takes a list (%F, %U) or no target at all,
+// one per target for a line that takes one (%f, %u). A target field
+// code must be a whole argument; a line such as sh -c "viewer %f",
+// which would hand the target to a shell as text, is refused.
 func expandExec(execLine string, targets []string, icon, name, path string) ([][]string, error) {
 	args, err := desktopentry.SplitExec(execLine)
 	if err != nil {
@@ -357,11 +402,21 @@ func expandExec(execLine string, targets []string, icon, name, path string) ([][
 	if len(args) == 0 {
 		return nil, desktopentry.ErrExec
 	}
-	var list, files bool
+	var list, single, files bool
 	for _, a := range args {
+		code := a
 		a = strings.ReplaceAll(a, "%%", "")
-		list = list || strings.Contains(a, "%F") || strings.Contains(a, "%U")
-		files = files || strings.Contains(a, "%f") || strings.Contains(a, "%F")
+		hasF, hasU := strings.Contains(a, "%f"), strings.Contains(a, "%u")
+		hasFL, hasUL := strings.Contains(a, "%F"), strings.Contains(a, "%U")
+		if (hasF || hasU || hasFL || hasUL) && code != "%f" && code != "%u" && code != "%F" && code != "%U" {
+			// A target pasted into a longer argument, such as
+			// sh -c "viewer %f", would reach a shell or option parser
+			// as text: refuse rather than guess at its quoting.
+			return nil, fmt.Errorf("%w: field code inside the argument %q", desktopentry.ErrExec, code)
+		}
+		list = list || hasFL || hasUL
+		single = single || hasF || hasU
+		files = files || hasF || hasFL
 	}
 	ts := make([]string, 0, len(targets))
 	for _, t := range targets {
@@ -371,7 +426,7 @@ func expandExec(execLine string, targets []string, icon, name, path string) ([][
 		}
 		ts = append(ts, t)
 	}
-	if list || len(ts) == 1 {
+	if list || !single || len(ts) == 1 {
 		a, err := desktopentry.Expand(execLine, ts, icon, name, path)
 		if err != nil {
 			return nil, err
@@ -421,6 +476,11 @@ func startDetached(args []string, dir string) error {
 	}
 	cmd := exec.Command(p, args[1:]...)
 	cmd.Args[0] = args[0]
+	// This program's activation token was used up when it started; a
+	// stale one would make the desktop refuse the new window the focus.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "DESKTOP_STARTUP_ID=") || strings.HasPrefix(kv, "XDG_ACTIVATION_TOKEN=")
+	})
 	if dir != "" {
 		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
 			cmd.Dir = dir

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
 	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 )
@@ -85,23 +86,33 @@ func TestHandlers(t *testing.T) {
 	// The user's copy shadows the system one and hides it.
 	handlersWrite(t, filepath.Join(sys, "shadow.desktop"), handlersDesktop("Shadow", "true %F", "text/x-go;", ""))
 	handlersWrite(t, filepath.Join(user, "shadow.desktop"), handlersDesktop("Shadow", "true %F", "text/x-go;", "Hidden=true\n"))
+	// Named first but stored last: the list is sorted by name, not
+	// by file.
+	handlersWrite(t, filepath.Join(sys, "zz.desktop"), handlersDesktop("Aardvark", "true %F", "text/x-go;", ""))
+	// Added for a parent type, and added and removed in one file.
+	handlersWrite(t, filepath.Join(sys, "plainadd.desktop"), handlersDesktop("PlainAdd", "true %F", "", ""))
+	handlersWrite(t, filepath.Join(sys, "both.desktop"), handlersDesktop("Both", "true %F", "", ""))
+	handlersWrite(t, filepath.Join(sys, "lower.desktop"), handlersDesktop("Lower", "true %F", "", ""))
 	handlersWrite(t, filepath.Join(home, ".config/mimeapps.list"),
 		"[Default Applications]\ntext/x-go=missing.desktop;def.desktop;\n"+
-			"[Added Associations]\ntext/x-go=added.desktop;missing.desktop;\n"+
-			"[Removed Associations]\ntext/x-go=removed.desktop;\n")
+			"[Added Associations]\ntext/x-go=added.desktop;missing.desktop;both.desktop;\ntext/plain=plainadd.desktop;\n"+
+			"[Removed Associations]\ntext/x-go=removed.desktop;both.desktop;lower.desktop;\n")
+	// A file of lower precedence cannot add back what the user's removed.
+	handlersWrite(t, filepath.Join(sys, "mimeapps.list"),
+		"[Added Associations]\ntext/x-go=lower.desktop;\n")
 
 	hs, err := Handlers("text/x-go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"def.desktop", "added.desktop", "gopher.desktop", "ide.desktop", "editor.desktop"}
+	want := []string{"def.desktop", "added.desktop", "both.desktop", "zz.desktop", "gopher.desktop", "ide.desktop", "plainadd.desktop", "editor.desktop"}
 	if got := handlerIDs(hs); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Handlers(text/x-go) = %v, want %v", got, want)
 	}
 	if !hs[0].Default || slices.ContainsFunc(hs[1:], func(h Handler) bool { return h.Default }) {
 		t.Errorf("Default flags: %+v", hs)
 	}
-	if e := hs[4]; e.Name != "Bearbeiter" || e.Icon != "accessories-text-editor" {
+	if e := hs[7]; e.Name != "Bearbeiter" || e.Icon != "accessories-text-editor" {
 		t.Errorf("editor = %+v", e)
 	}
 
@@ -123,7 +134,7 @@ func TestHandlers(t *testing.T) {
 	src := filepath.Join(home, "main.go")
 	handlersWrite(t, src, "package main\n")
 	hs, err = HandlersForFile(src)
-	if err != nil || len(hs) != 5 {
+	if err != nil || len(hs) != len(want) {
 		t.Errorf("HandlersForFile: %v %v", handlerIDs(hs), err)
 	}
 	if _, err := HandlersForFile(filepath.Join(home, "missing.go")); !errors.Is(err, fs.ErrNotExist) {
@@ -220,6 +231,19 @@ func TestOpenWith(t *testing.T) {
 	if got := handlersRuns(t, work, 1); got[0] != "https://example.com/a b" {
 		t.Errorf("url run: %q", got)
 	}
+
+	// The child gets neither this program's activation token nor one run
+	// per target when its Exec line takes no target.
+	handlersWrite(t, filepath.Join(apps, "env.desktop"), handlersDesktop("Env", `/bin/sh -c "env > `+work+`/out/env.tmp; mv `+work+`/out/env.tmp `+work+`/out/run.1"`, "", ""))
+	t.Setenv("DESKTOP_STARTUP_ID", "radlib-test-startup")
+	t.Setenv("XDG_ACTIVATION_TOKEN", "radlib-test-token")
+	if err := OpenWith(ctx, Handler{ID: "env.desktop"}, "/tmp/a", "/tmp/b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := handlersRuns(t, work, 1); len(got) != 1 || strings.Contains(got[0], "radlib-test-") || !strings.Contains(got[0], "HOME=") {
+		t.Errorf("env run: %d runs, tokens passed: %v", len(got), strings.Contains(got[0], "radlib-test-"))
+	}
+	time.Sleep(100 * time.Millisecond)
 
 	if err := OpenWith(ctx, Handler{ID: "term.desktop"}, "/tmp/a"); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Errorf("terminal program: %v", err)
@@ -327,7 +351,8 @@ func TestExpandExec(t *testing.T) {
 		{"app %u", []string{"/a", "https://x/"}, [][]string{{"app", "/a"}, {"app", "https://x/"}}},
 		{"app --name=%c %f", []string{"/a"}, [][]string{{"app", "--name=N", "/a"}}},
 		{"app %i %%f %F", []string{"/a", "/b"}, [][]string{{"app", "--icon", "I", "%f", "/a", "/b"}}},
-		{"app", []string{"/a", "/b"}, [][]string{{"app"}, {"app"}}},
+		{"app", []string{"/a", "/b"}, [][]string{{"app"}}},
+		{"app %%%%f %f", []string{"/a;b"}, [][]string{{"app", "%%f", "/a;b"}}},
 	} {
 		got, err := expandExec(c.exec, c.targets, "I", "N", "/k")
 		if err != nil || !reflect.DeepEqual(got, c.want) {
@@ -336,5 +361,25 @@ func TestExpandExec(t *testing.T) {
 	}
 	if _, err := expandExec(`app "unclosed`, []string{"/a"}, "", "", ""); err == nil {
 		t.Error("bad Exec accepted")
+	}
+	// A target field code inside a longer argument would reach a shell
+	// (or an option parser) as text, whatever the name holds.
+	names := []string{"/tmp/a;touch /tmp/pwn;.png", "/tmp/$(id).png", "/tmp/it's.png", "/tmp/a\nb.png", "/tmp/plain.png"}
+	for _, line := range []string{`sh -c "viewer %f"`, `sh -c "viewer %F"`, `sh -c "open %u"`, `sh -c 'viewer %U'`, `app --file=%f`, `app %%%f`, `app x%u`} {
+		for _, name := range names {
+			if got, err := expandExec(line, []string{name}, "", "", ""); !errors.Is(err, desktopentry.ErrExec) {
+				t.Errorf("expandExec(%q, %q) = %q, %v; want ErrExec", line, name, got, err)
+			}
+		}
+	}
+	// As a whole argument the name is passed as it is, as one argument.
+	if _, err := expandExec("app %f", names[3:4], "", "", ""); err == nil {
+		t.Error("name with a line break accepted")
+	}
+	for _, name := range names[:3] {
+		got, err := expandExec(`sh -c "viewer \"\$1\"" sh %f`, []string{name}, "", "", "")
+		if err != nil || !reflect.DeepEqual(got, [][]string{{"sh", "-c", `viewer "$1"`, "sh", name}}) {
+			t.Errorf("whole-argument %q = %q, %v", name, got, err)
+		}
 	}
 }

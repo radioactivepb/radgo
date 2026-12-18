@@ -224,7 +224,7 @@ func OpenWith(ctx context.Context, h Handler, targets ...string) error
 
 OpenWith opens the files or URLs with the handler, as choosing it in an "Open with" menu does. Relative paths are made absolute. It returns once the program has started, without waiting for it; ctx is checked only before then and does not stop the program.
 
-On Linux h.ID names the desktop file (any installed one, not only one from Handlers). The program is started from its Exec line, once for all targets when the line takes a list (%F, %U) and once per target when it takes one (%f, %u). A program that takes paths (%f, %F) gets file: URLs as paths, and a URL on another host is refused. A Terminal=true program is refused, as there is no standard way to find the user's terminal; D\-Bus activation is not used. When no installed desktop file has the ID, the error wraps fs.ErrNotExist.
+On Linux h.ID names the desktop file (any installed one, not only one from Handlers). The program is started from its Exec line, once for all targets when the line takes a list (%F, %U) or none, and once per target when it takes one (%f, %u). An Exec line with a target field code inside a longer argument (sh \-c "viewer %f") is refused, so a file name never reaches a shell as text. A program that takes paths (%f, %F) gets file: URLs as paths, and a URL on another host is refused. A Terminal=true program is refused, as there is no standard way to find the user's terminal; D\-Bus activation is not used. The program does not inherit DESKTOP\_STARTUP\_ID or XDG\_ACTIVATION\_TOKEN. When no installed desktop file has the ID, the error wraps fs.ErrNotExist.
 
 <a name="Register"></a>
 ## func Register
@@ -471,7 +471,7 @@ type Handler struct {
 func Handlers(mime string) ([]Handler, error)
 ```
 
-Handlers returns the programs that can open the MIME type ("image/png") or URL scheme ("x\-scheme\-handler/https"), best first, for an "Open with" menu: the default handler, then the user's added associations, then the programs whose desktop files list the type, then those listing a type it is a kind of (a text editor for "text/plain" also opens "text/x\-go"; "application/octet\-stream" counts only when asked for). A program the user removed from the type's list in mimeapps.list is left out. On Linux it reads the desktop files and mimeapps.list files as GIO does, skipping hidden entries and those whose TryExec program is missing. The list is empty when nothing handles the type.
+Handlers returns the programs that can open the MIME type ("image/png") or URL scheme ("x\-scheme\-handler/https"), best first, for an "Open with" menu: the default handler, then the user's added associations, then the programs whose desktop files list the type, then those added or listed for a type it is a kind of (a text editor for "text/plain" also opens "text/x\-go"; "application/octet\-stream" counts only when asked for). A program the user removed from the type's list in mimeapps.list is left out; as in GIO, a file's Removed Associations apply to files of lower precedence and to desktop files, not to the same file's Added Associations. On Linux it reads the desktop files and mimeapps.list files as GIO does, skipping hidden entries and those whose TryExec program is missing. The list is empty when nothing handles the type.
 
 Inside a Flatpak or Snap sandbox only the programs visible in the sandbox are listed; Open with the portal (which lets the user choose) is the way to reach the host's programs there.
 

@@ -163,3 +163,37 @@ func TestIssue264ServeNonblocking(t *testing.T) {
 	}
 	issue264Idle(t)
 }
+
+// A reader that keeps taking a little now and then, never stalling for
+// serveStall, is still dropped once the transfer has run serveTotal, so
+// maxServing such readers cannot hold every slot for good.
+func TestIssue264ServeTotalCap(t *testing.T) {
+	issue264Stall(t, 200*time.Millisecond)
+	old := serveTotal
+	serveTotal = 400 * time.Millisecond
+	t.Cleanup(func() { serveTotal = old })
+	data := strings.Repeat("z", 4<<20)
+	r, w := issue264Pipe(t)
+	start := time.Now()
+	serve(w, data)
+	var got int
+	buf := make([]byte, 4<<10)
+	for {
+		n, err := r.Read(buf)
+		got += n
+		if err != nil {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("the transfer was not cut off")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got >= len(data) {
+		t.Fatalf("the slow reader got all %d bytes", got)
+	}
+	if d := time.Since(start); d < serveTotal {
+		t.Errorf("cut off after %v, before serveTotal %v", d, serveTotal)
+	}
+	issue264Idle(t)
+}

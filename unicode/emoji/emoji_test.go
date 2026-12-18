@@ -311,7 +311,8 @@ func TestEmojiIsPossible(t *testing.T) {
 		{"\u200d😀", false},
 		{"😀\u200d\u200d😀", false},
 		{"🇩🇪", true},
-		{"🇩", false},
+		{"🇩", true}, // a lone RI is \p{Emoji}
+		{"🇩\u200d🇩🇪", true},
 		{"🇩🇪🇩", false},
 		{"🇩🇪\u200d🇩🇪", true},
 		{"🏴\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F", true},

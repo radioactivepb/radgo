@@ -46,7 +46,7 @@ var ErrNoLocale = errors.New("annotations: no emoji annotations for locale")
 func Load(tag string) (*emoji.Annotations, error)
 ```
 
-Load returns the annotations for a BCP 47 locale, with inheritance through CLDR's parent locales (de\-CH → de, en\-GB → en\-001 → en). The locale used is the first with data along CLDR's parent chain of the tag's base name (de\-AT → de, en\-NZ → en\-001, pt\-AO → pt\-PT, nb → no), where a tag without a script whose likely script is not its language's usual one starts from its likely form (zh\-TW → zh\-Hant\-TW → zh\-Hant, sr\-ME → sr\-Latn\-ME → sr\-Latn). The result is cached and shared. It returns an error wrapping [ErrNoLocale](<#ErrNoLocale>) if no locale fits.
+Load returns the annotations for a BCP 47 locale, with inheritance through CLDR's parent locales (de\-CH → de, en\-GB → en\-001 → en). The locale used is the first with data along CLDR's parent chain of the tag's base name (de\-AT → de, en\-NZ → en\-001, pt\-AO → pt\-PT, nb → no), where a tag without a script whose likely script is not its language's usual one starts from its likely form (zh\-TW → zh\-Hant\-TW → zh\-Hant, sr\-ME → sr\-Latn\-ME → sr\-Latn). Every parent chain ends at emoji.English(), so a name or keyword list that no locale on the chain has is the English one. The result is cached and shared. It returns an error wrapping [ErrNoLocale](<#ErrNoLocale>) if no locale fits.
 
 <details><summary>Example</summary>
 <p>

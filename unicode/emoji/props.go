@@ -48,7 +48,9 @@ const maxPossibleBytes = 256
 //
 // It is the cheap, permissive test UTS #51 recommends before looking a
 // sequence up: it accepts sequences no vendor supports and, because the
-// ASCII digits, '#' and '*' have the Emoji property, a bare digit. Use
+// ASCII digits, '#' and '*' have the Emoji property, a bare digit; a
+// lone regional indicator such as U+1F1E9 is accepted for the same
+// reason. Use
 // [Lookup] to test for an RGI emoji. Unqualified keycaps such as "1"
 // U+20E3 (without U+FE0F), which emoji-test.txt lists, are also accepted.
 // Strings longer than 256 bytes are rejected.
@@ -80,12 +82,12 @@ func isRI(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 // or 0.
 func zwjElement(s string) int {
 	base, n := utf8.DecodeRuneInString(s)
-	if r := base; isRI(r) {
-		r2, n2 := utf8.DecodeRuneInString(s[n:])
-		if isRI(r2) {
+	if isRI(base) {
+		if r2, n2 := utf8.DecodeRuneInString(s[n:]); isRI(r2) {
 			return n + n2
 		}
-		return 0
+		// A lone regional indicator has the Emoji property, so it is a
+		// \p{Emoji} element, as the grammar says.
 	}
 	if base == utf8.RuneError || !IsEmoji(base) {
 		return 0

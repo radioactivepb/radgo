@@ -162,7 +162,7 @@ func linkVariants(es []*entry) {
 	pos := map[*entry]int{}
 	for i, e := range es {
 		pos[e] = i
-		if e.base != nil && pos[e.base] >= i {
+		if p, ok := pos[e.base]; e.base != nil && (!ok || p >= i) {
 			log.Fatalf("gen: variant %q before its base", e.name)
 		}
 	}

@@ -3,7 +3,6 @@ package annotations
 import (
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
@@ -28,16 +27,17 @@ func TestAnnotationsLoadEveryLocale(t *testing.T) {
 		if a.Name(up) == "" {
 			t.Errorf("%s: no name for 👍", loc)
 		}
-		if a.Keywords(up) != nil {
+		if kw := a.Keywords(up); kw == nil {
+			t.Errorf("%s: no keywords for 👍", loc)
+		} else if loc == "en" || !slices.Equal(kw, emoji.English().Keywords(up)) {
 			withKw++
 		}
-		// The chain ends at English only for English locales (and
-		// hi-Latn, whose CLDR parent is en-IN).
+		// Every chain ends at the built-in English.
 		p := a
 		for p.Parent() != nil {
 			p = p.Parent()
 		}
-		if (p == emoji.English()) != (loc == "en" || strings.HasPrefix(loc, "en-") || loc == "hi-Latn") {
+		if p != emoji.English() {
 			t.Errorf("%s: chain ends at %s", loc, p.Locale())
 		}
 	}

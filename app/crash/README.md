@@ -147,6 +147,8 @@ func Go(fn func())
 
 Go runs fn in a new goroutine. If fn panics, the panic value is recorded, formatted with %\+v (an error's details, a struct's fields), for the active Recorder's report, and the panic goes on as before, so the program still crashes. With no active Recorder, Go is a plain go statement.
 
+Only the first value recorded is kept. If another goroutine panics at about the same time, the runtime may crash on that goroutine's panic while the value kept is the one from Go's: Report.Panic then belongs to a panic other than the one in Report.Stack, whose "panic:" line is the one the program died of.
+
 <details><summary>Example</summary>
 <p>
 

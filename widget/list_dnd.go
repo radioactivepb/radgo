@@ -1,0 +1,294 @@
+package widget
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Drag and drop of List rows (and so of Table and Tree rows): the list
+// as a drag source (OnDragStart) and as a DragTarget (OnDragOver,
+// OnDrop). See Drag.
+
+// dragSlop is how far, in logical pixels, the pointer moves with the
+// button held before a press becomes a drag.
+const dragSlop = 5.0
+
+// springDelay is how long a drag hovers over a closed tree node before
+// it opens, or over a tab before it is selected.
+const springDelay = 700 * time.Millisecond
+
+// listDnd is a List's drag and drop state.
+type listDnd struct {
+	pressX   float64 // where the press was, x
+	outRows  []int   // the rows of the drag this list started, while it runs
+	show     bool    // a drop indicator is shown
+	at       DropAt  // where
+	indent   float64 // the gap line's indent (a Tree's depth)
+	spring   int     // the row a closed node waits to open on, or -1
+	unSpring func()  // cancels its timer
+	stopAuto func()  // stops scrolling at an edge
+}
+
+// usesDrag reports whether a press on a row may start a drag.
+func (l *List) usesDrag() bool { return l.Reorderable || l.OnDragStart != nil }
+
+// beginDragOut starts a drag of the pressed rows once the pointer has
+// moved far enough; it reports whether the press is now a drag (the
+// List's or the Root's) or still waiting.
+func (l *List) beginDragOut(pos gfx.Point) bool {
+	if math.Hypot(pos.X-l.dnd.pressX, pos.Y+l.s.off.Y-l.pressY) < dragSlop {
+		return true
+	}
+	if !l.selected[l.pressRow] {
+		l.pick(l.pressRow, 0, false)
+	}
+	rows := l.moved(l.pressRow)
+	d := l.OnDragStart(rows)
+	r := l.Root()
+	if d == nil || r == nil {
+		return false
+	}
+	if d.Source == nil {
+		d.Source = l.self
+	}
+	if d.Items == nil {
+		d.Items = rows
+		if l.dragItemsHook != nil {
+			d.Items = l.dragItemsHook(rows)
+		}
+	}
+	if d.Count == 0 {
+		d.Count = len(rows)
+	}
+	if d.Label == "" {
+		d.Label = l.dragLabel(rows[0])
+	}
+	l.dnd.outRows = rows
+	end := d.endHook
+	d.endHook = func() {
+		l.dnd.outRows = nil
+		if end != nil {
+			end()
+		}
+	}
+	if !r.BeginDrag(d) {
+		l.dnd.outRows = nil
+		return false
+	}
+	return true
+}
+
+// dragLabel names row i on a drag image.
+func (l *List) dragLabel(i int) string {
+	if s := l.label(i); s != "" {
+		return s
+	}
+	if t := l.table; t != nil && t.Cell != nil {
+		for c := range t.Columns {
+			if t.shown(c) {
+				return t.Cell(i, c)
+			}
+		}
+	}
+	return ""
+}
+
+// dropAt returns where d dropped at pos would go and what it would do;
+// reorder says the drop moves rows of this Reorderable list within it.
+func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction, reorder bool) {
+	own := l.Reorderable && d.Source != nil && d.Source == l.self && l.dnd.outRows != nil
+	if l.OnDragOver == nil && !own {
+		return DropAt{}, window.DragNone, false
+	}
+	ask := func(a DropAt) (window.DragAction, bool) {
+		if a.On && own && l.selected[a.Index] {
+			return window.DragNone, false // onto a row it drags
+		}
+		if l.OnDragOver != nil {
+			if act := l.OnDragOver(d, a); act != window.DragNone {
+				return act, false
+			}
+		}
+		if own && !a.On {
+			return window.DragMove, true
+		}
+		return window.DragNone, false
+	}
+	y := pos.Y + l.s.off.Y
+	i := l.rowAt(pos)
+	if i < 0 {
+		gap := l.gapAt(y)
+		a := DropAt{Index: gap}
+		act, reorder := ask(a)
+		return a, act, reorder
+	}
+	top, h := l.rowSpan(i)
+	f := (y - top) / max(h, 1)
+	gap := DropAt{Index: i}
+	if f >= 0.5 {
+		gap.Index = i + 1
+	}
+	try := []DropAt{{Index: i, On: true}, gap}
+	if f < 0.25 || f > 0.75 {
+		try[0], try[1] = gap, try[0]
+	}
+	for _, a := range try {
+		if act, reorder := ask(a); act != window.DragNone {
+			return a, act, reorder
+		}
+	}
+	return DropAt{}, window.DragNone, false
+}
+
+// DragOver shows where d would drop and returns what it would do
+// (DragTarget). The list takes drags when OnDragOver is set, and its
+// own rows when Reorderable.
+func (l *List) DragOver(d *Drag, pos gfx.Point) window.DragAction {
+	l.dragSpring(pos)
+	l.dragAutoScroll(pos)
+	at, act, _ := l.dropAt(d, pos)
+	if act == window.DragNone {
+		l.hideDrop()
+		return act
+	}
+	if !l.dnd.show || l.dnd.at != at {
+		l.dnd.show, l.dnd.at = true, at
+		l.dnd.indent = 0
+		if l.dropIndentHook != nil && !at.On {
+			l.dnd.indent = l.dropIndentHook(at.Index)
+		}
+		l.Invalidate()
+	}
+	return act
+}
+
+// DragLeave hides the drop indicator (DragTarget).
+func (l *List) DragLeave(*Drag) { l.hideDrop() }
+
+// DragDrop drops d (DragTarget): a reorder of the list's own rows goes
+// to OnMove, anything else to OnDrop.
+func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction) {
+	l.hideDrop()
+	at, act, reorder := l.dropAt(d, pos)
+	if act == window.DragNone {
+		return
+	}
+	if reorder {
+		rows := l.dnd.outRows
+		l.dnd.outRows = nil
+		l.move(rows, at.Index)
+		return
+	}
+	if l.OnDrop != nil {
+		l.OnDrop(d, at, action)
+	}
+}
+
+func (l *List) hideDrop() {
+	if l.dnd.show {
+		l.dnd.show = false
+		l.Invalidate()
+	}
+}
+
+// paintDrop draws the drop indicator: a ring around the row a drop goes
+// onto, or a line in the gap it goes into.
+func (l *List) paintDrop(p *Painter) {
+	if !l.dnd.show {
+		return
+	}
+	t := p.Theme
+	if at := l.dnd.at; at.On && at.Index < l.count {
+		y, h := l.rowSpan(at.Index)
+		r := gfx.Rect{X: 2, Y: y - l.s.off.Y + 1, W: l.rect.W - 4, H: h - 2}
+		p.FillRound(r, 3, t.Accent.WithAlpha(40))
+		p.StrokeRound(r, 3, 2, t.Accent)
+		return
+	}
+	y := clamp(l.rowTop(l.dnd.at.Index)-l.s.off.Y, 1, l.rect.H-1)
+	x0, x1 := 4+l.dnd.indent, l.rect.W-4
+	dot := x0 + 1
+	if l.rtl() {
+		x0, x1 = 4, l.rect.W-4-l.dnd.indent
+		dot = x1 - 1
+	}
+	if x1 > x0 {
+		p.Fill(gfx.Rect{X: x0, Y: y - 1, W: x1 - x0, H: 2}, t.Accent)
+		p.FillCircle(dot, y, 3, t.Accent)
+	}
+}
+
+// dragAutoScroll scrolls the list while a drag hovers near its top or
+// bottom edge.
+func (l *List) dragAutoScroll(pos gfx.Point) {
+	r := l.Root()
+	if r == nil || l.dnd.stopAuto != nil || !l.dragNearEdge(pos) {
+		return
+	}
+	last := time.Time{}
+	l.dnd.stopAuto = r.Animate(func(now time.Time) bool {
+		p := l.ToLocal(r.pointer)
+		if r.Dragging() == nil || !l.dragNearEdge(p) || l.Root() != r {
+			l.dnd.stopAuto = nil
+			return false
+		}
+		dt := 0.016
+		if !last.IsZero() {
+			dt = min(now.Sub(last).Seconds(), 0.1)
+		}
+		last = now
+		edge := l.rowH()
+		v := (p.Y - (l.rect.H - edge)) * 12
+		if p.Y < edge {
+			v = -(edge - p.Y) * 12
+		}
+		l.s.setOffset(gfx.Point{X: l.s.off.X, Y: l.s.off.Y + v*dt})
+		l.syncRows()
+		r.refreshDrag()
+		return true
+	})
+}
+
+// dragNearEdge reports whether pos (the list's coordinates) is inside
+// the list, within a row of its top or bottom.
+func (l *List) dragNearEdge(pos gfx.Point) bool {
+	edge := l.rowH()
+	return pos.X >= 0 && pos.X < l.rect.W && pos.Y >= 0 && pos.Y < l.rect.H &&
+		(pos.Y < edge || pos.Y > l.rect.H-edge)
+}
+
+// dragSpring opens a closed tree node a drag hovers over for a moment
+// (springHook), so the items can be dropped inside it.
+func (l *List) dragSpring(pos gfx.Point) {
+	i := l.rowAt(pos)
+	if i == l.dnd.spring {
+		return
+	}
+	if l.dnd.unSpring != nil {
+		l.dnd.unSpring()
+		l.dnd.unSpring = nil
+	}
+	l.dnd.spring = i
+	r := l.Root()
+	if i < 0 || l.springHook == nil || r == nil {
+		return
+	}
+	open := l.springHook(i)
+	if open == nil {
+		return
+	}
+	l.dnd.unSpring = r.After(springDelay, func() {
+		l.dnd.unSpring = nil
+		p := l.ToLocal(r.pointer)
+		if r.Dragging() == nil || l.Root() != r || l.rowAt(p) != i || p.X < 0 || p.X >= l.rect.W {
+			l.dnd.spring = -1
+			return
+		}
+		open()
+		l.dnd.spring = -1
+		r.refreshDrag()
+	})
+}

@@ -186,6 +186,25 @@
 // been checked in the tree AccessTree builds, not yet with Orca,
 // VoiceOver or Narrator.
 //
+// # Drag and drop
+//
+// List, Table, Tree and GridView drag their selected rows or tiles
+// (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt:
+// onto an item, such as a folder or a playlist, or into the gap between
+// two), and a TabBar takes drops onto its tabs. A Drag carries the
+// items as Go values between the widgets of the app, with a drag image
+// that follows the pointer; it moves unless the copy key (Control,
+// Option on macOS) is held. Lists and grids scroll while a drag hovers
+// near their edges, and a closed Tree node or a TabBar tab opens when a
+// drag rests on it. When the pointer leaves the window the drag goes to
+// the desktop with Drag.Files (text/uri-list) and Drag.Text, so files
+// can be dragged out to a file manager; files dropped from other apps
+// arrive as a Drag with no Source. Root.BeginDrag and DragTarget let
+// widgets of your own take part. TextField and TextArea take a drag's
+// Text or Files, from this app or another, through DropTarget, the
+// lower-level interface. This is
+// new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
+//
 // # Zoom
 //
 // Root.SetUIScale zooms the whole interface, as a browser does: 1.25

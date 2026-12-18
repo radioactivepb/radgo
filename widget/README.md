@@ -286,6 +286,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c Constraints) Loosen() Constraints](<#Constraints.Loosen>)
 - [type Cursorer](<#Cursorer>)
 - [type DamagePresenter](<#DamagePresenter>)
+- [type DataClipboarder](<#DataClipboarder>)
 - [type DatePicker](<#DatePicker>)
   - [func NewDatePicker(sel time.Time, onChange func(day time.Time)) \*DatePicker](<#NewDatePicker>)
   - [func (d \*DatePicker) Access(c \*AccessContext)](<#DatePicker.Access>)
@@ -368,6 +369,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type FocusEvent](<#FocusEvent>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
+- [type GestureEvent](<#GestureEvent>)
 - [type Grid](<#Grid>)
   - [func Form(pairs ...any) \*Grid](<#Form>)
   - [func NewGrid(cols int, children ...Widget) \*Grid](<#NewGrid>)
@@ -389,9 +391,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Image](<#Image>)
   - [func NewImage(img image.Image) \*Image](<#NewImage>)
   - [func (i \*Image) Access(c \*AccessContext)](<#Image.Access>)
+  - [func (im \*Image) Copy() error](<#Image.Copy>)
+  - [func (im \*Image) Event(e Event) bool](<#Image.Event>)
   - [func (im \*Image) Measure(c Constraints) Size](<#Image.Measure>)
   - [func (im \*Image) Paint(p \*Painter)](<#Image.Paint>)
   - [func (im \*Image) SetImage(img image.Image)](<#Image.SetImage>)
+  - [func (im \*Image) SetZoom(z float64)](<#Image.SetZoom>)
+  - [func (im \*Image) Zoom() float64](<#Image.Zoom>)
 - [type InlineImage](<#InlineImage>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
@@ -538,6 +544,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Clipboard() string](<#Root.Clipboard>)
+  - [func (r \*Root) ClipboardData(mime string) ([]byte, bool)](<#Root.ClipboardData>)
+  - [func (r \*Root) ClipboardTypes() []string](<#Root.ClipboardTypes>)
   - [func (r \*Root) Close()](<#Root.Close>)
   - [func (r \*Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) \*Dialog](<#Root.Confirm>)
   - [func (r \*Root) Content() Widget](<#Root.Content>)
@@ -566,6 +574,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) \*Dialog](<#Root.Prompt>)
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
+  - [func (r \*Root) SetClipboardData(data map[string][]byte) error](<#Root.SetClipboardData>)
   - [func (r \*Root) SetContent(w Widget)](<#Root.SetContent>)
   - [func (r \*Root) SetDirection(d Direction)](<#Root.SetDirection>)
   - [func (r \*Root) SetFocus(w Widget)](<#Root.SetFocus>)
@@ -903,6 +912,12 @@ const DefaultPaletteWidth = 560
 
 ```go
 const MaxInlineImageSide = 8192
+```
+
+<a name="MaxZoom"></a>MaxZoom is the largest zoom a pinch gives an Image.
+
+```go
+const MaxZoom = 8
 ```
 
 <a name="ModCommand"></a>ModCommand is the platform's primary shortcut modifier: Command on macOS, Control elsewhere.
@@ -1258,7 +1273,7 @@ type Access struct {
 func OpenAccess(ctx context.Context, app *window.App, opt *AccessOptions) (*Access, error)
 ```
 
-OpenAccess opens the accessibility adapter for app and waits until it is ready. ctx bounds the opening only; the Access lives until Close. On failure the result is nil, with a11y.Open's error: one wrapping a11y.ErrUnsupported where no service runs (always on Windows for now), or one wrapping ctx.Err() when ctx was done first. The nil Access may still be used (see Access), but as RunOptions.Access it means "start one"; set RunOptions.NoAccess to run without.
+OpenAccess opens the accessibility adapter for app and waits until it is ready. ctx bounds the opening only; the Access lives until Close. On failure the result is nil, with a11y.Open's error: one wrapping a11y.ErrUnsupported where no service runs, or one wrapping ctx.Err() when ctx was done first. The nil Access may still be used (see Access), but as RunOptions.Access it means "start one"; set RunOptions.NoAccess to run without.
 
 Call it on the UI goroutine. It blocks that goroutine while the desktop starts its accessibility service, which can take seconds, so give ctx a deadline (a couple of seconds), or use StartAccess, which does not wait.
 
@@ -3572,6 +3587,22 @@ type DamagePresenter interface {
 }
 ```
 
+<a name="DataClipboarder"></a>
+## type DataClipboarder
+
+DataClipboarder is implemented by hosts whose clipboard carries more than text (images, HTML, file lists), as window.Window does. Types are MIME types (window.MimeText, MimeHTML, MimeURIList, MimePNG).
+
+```go
+type DataClipboarder interface {
+    // SetClipboardData puts one item, offered in several types, on the
+    // clipboard; ClipboardTypes lists the types there, and ClipboardData
+    // reads one.
+    SetClipboardData(data map[string][]byte) error
+    ClipboardTypes() []string
+    ClipboardData(mime string) ([]byte, bool)
+}
+```
+
 <a name="DatePicker"></a>
 ## type DatePicker
 
@@ -4689,6 +4720,29 @@ type FrameCopier interface {
 }
 ```
 
+<a name="GestureEvent"></a>
+## type GestureEvent
+
+GestureEvent is a pinch over a widget: from a touchpad (window.GestureEvent) or two fingers on a touchscreen. The GesturePinchBegin goes to the widget under the pinch's centre and its ancestors until one handles it; that widget then gets the rest of the pinch, ending with GesturePinchEnd. A pinch no widget takes reaches Root.OnEvent as the window's event (only touchpad pinches; a two\-finger touch pinch no widget takes pans instead).
+
+```go
+type GestureEvent struct {
+    // Kind is GesturePinchBegin, GesturePinchUpdate or GesturePinchEnd.
+    Kind window.GestureKind
+    // Pos is the pinch's centre in the receiving widget's coordinates.
+    Pos gfx.Point
+    // Scale is the size relative to the start (2: fingers twice as far
+    // apart), Rotation the turn since the start in degrees clockwise,
+    // and Delta how far the centre moved since the previous event.
+    Scale    float64
+    Rotation float64
+    Delta    gfx.Point
+    Mods     window.Mods
+    // Cancelled is set on a GesturePinchEnd the system cancelled.
+    Cancelled bool
+}
+```
+
 <a name="Grid"></a>
 ## type Grid
 
@@ -4946,9 +5000,49 @@ type Image struct {
     // Scale is how many image pixels make one logical pixel (2 for a
     // @2x asset); 0 means 1.
     Scale float64
+    // Zoomable lets the user zoom into the picture with a pinch (two
+    // fingers on a touchscreen or a touchpad), from 1 up to MaxZoom,
+    // and move the zoomed picture with the pinch. The widget's size
+    // does not change; the picture is clipped to it.
+    Zoomable bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Zoomable)</summary>
+<p>
+
+A photo the user can pinch to zoom, with two fingers on a touchscreen or a touchpad. SetZoom zooms from code, for zoom buttons.
+
+```go
+package main
+
+import (
+	"fmt"
+	"image"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	photo := widget.NewImage(image.NewRGBA(image.Rect(0, 0, 640, 480)))
+	photo.Zoomable = true
+	photo.SetZoom(2)
+	fmt.Println(photo.Zoom())
+	photo.SetZoom(100) // at most MaxZoom
+	fmt.Println(photo.Zoom())
+}
+```
+
+#### Output
+
+```
+2
+8
+```
+
+</p>
+</details>
 
 <a name="NewImage"></a>
 ### func NewImage
@@ -4967,6 +5061,24 @@ func (i *Image) Access(c *AccessContext)
 ```
 
 Access describes the Image to assistive technology (Accessible).
+
+<a name="Image.Copy"></a>
+### func (\*Image) Copy
+
+```go
+func (im *Image) Copy() error
+```
+
+Copy puts the picture on the clipboard as a PNG (window.MimePNG). It fails when the image is not in a Root's tree, shows no picture, or the clipboard can't hold images.
+
+<a name="Image.Event"></a>
+### func (\*Image) Event
+
+```go
+func (im *Image) Event(e Event) bool
+```
+
+Event zooms a Zoomable image with a pinch (Widget).
 
 <a name="Image.Measure"></a>
 ### func (\*Image) Measure
@@ -4994,6 +5106,24 @@ func (im *Image) SetImage(img image.Image)
 ```
 
 SetImage replaces the picture; nil shows nothing. A \*gfx.Surface is used as it is, without a copy; other images are converted.
+
+<a name="Image.SetZoom"></a>
+### func (\*Image) SetZoom
+
+```go
+func (im *Image) SetZoom(z float64)
+```
+
+SetZoom zooms the picture to z (1 to MaxZoom), centred on the widget's centre; 1 shows it whole again.
+
+<a name="Image.Zoom"></a>
+### func (\*Image) Zoom
+
+```go
+func (im *Image) Zoom() float64
+```
+
+Zoom returns the picture's zoom: 1 when it is not zoomed.
 
 <a name="InlineImage"></a>
 ## type InlineImage
@@ -6841,6 +6971,24 @@ func (r *Root) Clipboard() string
 
 Clipboard returns the clipboard's text, or "" when it holds none. Without a Clipboarder host the Root keeps a clipboard of its own.
 
+<a name="Root.ClipboardData"></a>
+### func (\*Root) ClipboardData
+
+```go
+func (r *Root) ClipboardData(mime string) ([]byte, bool)
+```
+
+ClipboardData reads one MIME type from the clipboard (window.App.ClipboardData).
+
+<a name="Root.ClipboardTypes"></a>
+### func (\*Root) ClipboardTypes
+
+```go
+func (r *Root) ClipboardTypes() []string
+```
+
+ClipboardTypes lists the MIME types on the clipboard, window.MimeText first when it holds text (window.App.ClipboardTypes).
+
 <a name="Root.Close"></a>
 ### func (\*Root) Close
 
@@ -7123,6 +7271,15 @@ func (r *Root) SetClipboard(s string)
 
 SetClipboard puts text on the clipboard (the Root's own clipboard when the host has none).
 
+<a name="Root.SetClipboardData"></a>
+### func (\*Root) SetClipboardData
+
+```go
+func (r *Root) SetClipboardData(data map[string][]byte) error
+```
+
+SetClipboardData puts data, keyed by MIME type, on the clipboard (window.App.SetClipboardData). On a host whose clipboard holds only text, window.MimeText goes there and the call returns an error matching errors.ErrUnsupported for the rest; without a clipboard host the Root keeps everything itself, as it keeps text.
+
 <a name="Root.SetContent"></a>
 ### func (\*Root) SetContent
 
@@ -7296,7 +7453,7 @@ func main() {
 func (r *Root) StartDrag(data map[string][]byte) bool
 ```
 
-StartDrag starts dragging data, MIME type to contents, out of the window; call it from a PointerMove while a button is held. It reports whether the drag began: false when the host takes no part in drag and drop (not a Dragger, or a platform without it, such as Windows).
+StartDrag starts dragging data, MIME type to contents, out of the window; call it from a PointerMove while a button is held. It reports whether the drag began: false when the host takes no part in drag and drop (not a Dragger, or a platform without it).
 
 <a name="Root.Step"></a>
 ### func (\*Root) Step
@@ -9862,6 +10019,11 @@ type Theme struct {
     // scrim colour. The blurred backdrop is cached while the dialog is
     // open and redone when something behind it changes.
     ScrimBlur float64
+    // NoTextGamma and NoStemDarkening switch off the text renderer's
+    // gamma-correct coverage and stem darkening (text.Renderer's NoGamma
+    // and NoStemDarkening), for apps that need the exact pixels of radui
+    // 2.0. Both are on by default; stem darkening is always off on macOS.
+    NoTextGamma, NoStemDarkening bool
     // contains filtered or unexported fields
 }
 ```

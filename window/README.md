@@ -30,6 +30,14 @@ for app.Running() {
 }
 ```
 
+### Size, icon and monitors
+
+SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. Wayland apps cannot place their windows, so there is no SetPosition.
+
+### Clipboard
+
+SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP and PNG or CF\_DIBV5; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only.
+
 ### Keyboard shortcuts
 
 ParseShortcut reads shortcut strings such as "Primary\+S", where Primary is ModPrimary: Command on macOS, Control on Linux and Windows. "Ctrl" always means the Control key. Shortcut.Match tests a KeyEvent and Shortcut.String formats the shortcut for menus ("⌘S" or "Ctrl\+S"). Package widget's MenuItem.Shortcut uses the same rules.
@@ -48,7 +56,7 @@ Backends exist for Wayland on Linux, macOS (AppKit) and Windows (Win32); on othe
 
 On macOS, call NewApp from main: AppKit only works on the main thread. Input methods, the Character Viewer (Edit \> Emoji & Symbols, Ctrl\-Cmd\-Space) and drag and drop work there as on Wayland. PLAN.md phase 4 lists what the macOS backend does and doesn't do yet.
 
-The Windows backend is experimental and has had little time on real Windows. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Not yet: NewPopup returns ErrNoPopups (package widget then draws menus and tooltips inside the window), drag and drop (StartDrag reports false and nothing is dropped), inline input method composition (the input method shows its own composition window and commits arrive as TextEvents), and a primary selection (it is kept inside the app). PLAN.md "Windows backend" has the details.
+The Windows backend is experimental and has had little time on real Windows. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Popups are layered windows owned by their parent that never take the keyboard; a grabbing popup is dismissed when its window loses activation, and every popup when its top\-level window moves or resizes. Not yet: inline input method composition (the input method shows its own composition window and commits arrive as TextEvents), and a primary selection (it is kept inside the app). Drag and drop uses OLE (dnd\_windows.go; untested on real Windows): files and web links arrive as text/uri\-list and text as text/plain;charset=utf\-8, and StartDrag drags text, files and links out. A drop is always offered as a copy (files as a link where the source allows no copy): Ctrl and Shift do not change the effect or the cursor. Drop data is refused when it decodes to more than 64 MiB. PLAN.md "Windows backend" has the details.
 
 <details><summary>Example</summary>
 <p>
@@ -108,8 +116,11 @@ func main() {
   - [func NewApp() \*App](<#NewApp>)
   - [func (a \*App) Appearance() AppearanceEvent](<#App.Appearance>)
   - [func (a \*App) Clipboard() (text string, ok bool)](<#App.Clipboard>)
+  - [func (a \*App) ClipboardData(mime string) (data []byte, ok bool)](<#App.ClipboardData>)
+  - [func (a \*App) ClipboardTypes() []string](<#App.ClipboardTypes>)
   - [func (a \*App) Close()](<#App.Close>)
   - [func (a \*App) Err() error](<#App.Err>)
+  - [func (a \*App) Monitors() ([]Monitor, error)](<#App.Monitors>)
   - [func (a \*App) NewWindow(o Options) (\*Window, error)](<#App.NewWindow>)
   - [func (a \*App) Poll() iter.Seq[Event]](<#App.Poll>)
   - [func (a \*App) PollTimeout(timeout time.Duration) iter.Seq[Event]](<#App.PollTimeout>)
@@ -117,7 +128,9 @@ func main() {
   - [func (a \*App) PrimarySelection() (text string, ok bool)](<#App.PrimarySelection>)
   - [func (a \*App) Running() bool](<#App.Running>)
   - [func (a \*App) SetClipboard(text string)](<#App.SetClipboard>)
+  - [func (a \*App) SetClipboardData(data map[string][]byte) error](<#App.SetClipboardData>)
   - [func (a \*App) SetPrimarySelection(text string)](<#App.SetPrimarySelection>)
+  - [func (a \*App) TouchInput() error](<#App.TouchInput>)
 - [type AppearanceEvent](<#AppearanceEvent>)
   - [func (AppearanceEvent) Target() \*Window](<#AppearanceEvent.Target>)
 - [type Button](<#Button>)
@@ -141,6 +154,9 @@ func main() {
 - [type FileFilter](<#FileFilter>)
 - [type FocusEvent](<#FocusEvent>)
   - [func (e FocusEvent) Target() \*Window](<#FocusEvent.Target>)
+- [type GestureEvent](<#GestureEvent>)
+  - [func (e GestureEvent) Target() \*Window](<#GestureEvent.Target>)
+- [type GestureKind](<#GestureKind>)
 - [type IMEEvent](<#IMEEvent>)
   - [func (e IMEEvent) Target() \*Window](<#IMEEvent.Target>)
 - [type Key](<#Key>)
@@ -154,9 +170,15 @@ func main() {
 - [type MenuRole](<#MenuRole>)
 - [type Mods](<#Mods>)
   - [func (m Mods) Has(m2 Mods) bool](<#Mods.Has>)
+- [type Monitor](<#Monitor>)
+- [type MonitorEvent](<#MonitorEvent>)
+  - [func (e MonitorEvent) Target() \*Window](<#MonitorEvent.Target>)
 - [type MoveEvent](<#MoveEvent>)
   - [func (e MoveEvent) Target() \*Window](<#MoveEvent.Target>)
 - [type Options](<#Options>)
+- [type PenEvent](<#PenEvent>)
+  - [func (e PenEvent) Target() \*Window](<#PenEvent.Target>)
+- [type PenKind](<#PenKind>)
 - [type PointerEvent](<#PointerEvent>)
   - [func (e PointerEvent) Target() \*Window](<#PointerEvent.Target>)
 - [type PointerKind](<#PointerKind>)
@@ -178,10 +200,15 @@ func main() {
 - [type TextEvent](<#TextEvent>)
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
+- [type TouchEvent](<#TouchEvent>)
+  - [func (e TouchEvent) Target() \*Window](<#TouchEvent.Target>)
+- [type TouchKind](<#TouchKind>)
 - [type Window](<#Window>)
   - [func (w \*Window) AcceptDrop(mime string)](<#Window.AcceptDrop>)
   - [func (w \*Window) App() \*App](<#Window.App>)
   - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
+  - [func (w \*Window) ClipboardData(mime string) ([]byte, bool)](<#Window.ClipboardData>)
+  - [func (w \*Window) ClipboardTypes() []string](<#Window.ClipboardTypes>)
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
@@ -193,6 +220,7 @@ func main() {
   - [func (w \*Window) FramebufferSize() (width, height int)](<#Window.FramebufferSize>)
   - [func (w \*Window) Margin() int](<#Window.Margin>)
   - [func (w \*Window) Minimize()](<#Window.Minimize>)
+  - [func (w \*Window) Monitor() (m Monitor, ok bool)](<#Window.Monitor>)
   - [func (w \*Window) Native() uintptr](<#Window.Native>)
   - [func (w \*Window) NewPopup(o PopupOptions) (\*Window, error)](<#Window.NewPopup>)
   - [func (w \*Window) Parent() \*Window](<#Window.Parent>)
@@ -204,11 +232,16 @@ func main() {
   - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
+  - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
+  - [func (w \*Window) SetIcon(images ...image.Image) error](<#Window.SetIcon>)
+  - [func (w \*Window) SetMaxSize(width, height int) error](<#Window.SetMaxSize>)
   - [func (w \*Window) SetMaximized(on bool)](<#Window.SetMaximized>)
   - [func (w \*Window) SetMenu(menus []MenuItem) bool](<#Window.SetMenu>)
+  - [func (w \*Window) SetMinSize(width, height int) error](<#Window.SetMinSize>)
   - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
+  - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
   - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
@@ -220,6 +253,27 @@ func main() {
 
 
 ## Constants
+
+<a name="MimeText"></a>MIME types for the clipboard (App.SetClipboardData) and drag and drop. They are the interchange names on every platform; each backend maps them to its own formats.
+
+```go
+const (
+    // MimeText is UTF-8 text. App.SetClipboard offers it.
+    MimeText = "text/plain;charset=utf-8"
+    // MimeHTML is an HTML fragment in UTF-8, as rich text from a
+    // browser or a word processor ("HTML Format" on Windows, whose
+    // header is added and taken off by the backend).
+    MimeHTML = "text/html"
+    // MimeURIList is a list of URIs, one per line with CRLF line ends
+    // (RFC 2483): file:// URIs for files copied in a file manager
+    // (CF_HDROP on Windows, file URLs on macOS).
+    MimeURIList = "text/uri-list"
+    // MimePNG is a PNG image. Windows also offers and reads it as a
+    // device-independent bitmap (CF_DIBV5, CF_DIB) for apps that do not
+    // know PNG.
+    MimePNG = "image/png"
+)
+```
 
 <a name="ModPrimary"></a>ModPrimary is the platform's main shortcut modifier: Command (ModSuper) on macOS, Control (ModCtrl) on Linux and Windows. "Primary" in a shortcut string (ParseShortcut) means this modifier.
 
@@ -244,6 +298,12 @@ var (
 
 ```go
 var ErrBadShortcut = errors.New("window: bad shortcut")
+```
+
+<a name="ErrIconUnsupported"></a>ErrIconUnsupported is SetIcon's error where the desktop has no way for an app to set a window's icon at run time: Wayland compositors without xdg\-toplevel\-icon\-v1 (they take the icon from the .desktop file that matches Options.AppID). It matches errors.ErrUnsupported under errors.Is.
+
+```go
+var ErrIconUnsupported error = errUnsupportedHere("window icons are")
 ```
 
 <a name="ErrNoPopups"></a>ErrNoPopups is returned by NewPopup where the platform has no popup windows.
@@ -358,6 +418,24 @@ Clipboard returns the clipboard's text, waiting briefly for the application that
 
 The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all (only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way.
 
+<a name="App.ClipboardData"></a>
+### func (\*App) ClipboardData
+
+```go
+func (a *App) ClipboardData(mime string) (data []byte, ok bool)
+```
+
+ClipboardData reads one type from the clipboard, waiting for its owner as Clipboard does. MimeText gives the text as UTF\-8 whatever form the owner offers it in. ok is false when the type is not offered, the owner did not send it in time, or it is over 64 MiB (refused rather than cut short).
+
+<a name="App.ClipboardTypes"></a>
+### func (\*App) ClipboardTypes
+
+```go
+func (a *App) ClipboardTypes() []string
+```
+
+ClipboardTypes lists the types the clipboard's owner offers, as MIME types, best first as the owner lists them; MimeText comes first when the clipboard holds text in any form (the platforms' other names for text are left out, since ClipboardData(MimeText) reads them all). It is nil when the clipboard is empty, and asks the owner on X11 and Wayland, waiting as Clipboard does.
+
 <a name="App.Close"></a>
 ### func (\*App) Close
 
@@ -375,6 +453,63 @@ func (a *App) Err() error
 ```
 
 Err returns the first fatal error, such as a lost connection.
+
+<a name="App.Monitors"></a>
+### func (\*App) Monitors
+
+```go
+func (a *App) Monitors() ([]Monitor, error)
+```
+
+Monitors returns the monitors attached to the desktop, the primary one first. It fails with the app's error (App.Err), ErrUnsupported where there is no backend, or after Close. A MonitorEvent with no window reports that the list changed.
+
+<details><summary>Example</summary>
+<p>
+
+Restore a window on the monitor and at the size it had last time, with the app's icon. A Wayland compositor without xdg\-toplevel\-icon\-v1 refuses SetIcon with ErrIconUnsupported; the icon then comes from the .desktop file that matches Options.AppID.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	app := window.NewApp()
+	defer app.Close()
+	w, err := app.NewWindow(window.Options{Title: "Notes", AppID: "org.example.Notes"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	saved := struct {
+		monitor       string
+		width, height int
+	}{"DP-1", 1100, 700} // from the app's settings
+	ms, err := app.Monitors()
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, m := range ms { // the primary monitor first
+		if m.Name == saved.monitor && float64(saved.width) <= m.WorkArea.W {
+			w.SetSize(saved.width, saved.height) // a request; a ResizeEvent reports the result
+		}
+	}
+	icon := gfx.NewSurface(64, 64) // a gfx.Surface is an image.Image
+	icon.Fill(gfx.NewPath().Circle(32, 32, 30), gfx.RGB(38, 112, 222))
+	if err := w.SetIcon(icon); errors.Is(err, errors.ErrUnsupported) {
+		fmt.Println("this desktop takes the icon from the .desktop file")
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="App.NewWindow"></a>
 ### func (\*App) NewWindow
@@ -484,6 +619,17 @@ func (a *App) SetClipboard(text string)
 
 SetClipboard puts text on the system clipboard.
 
+<a name="App.SetClipboardData"></a>
+### func (\*App) SetClipboardData
+
+```go
+func (a *App) SetClipboardData(data map[string][]byte) error
+```
+
+SetClipboardData puts one item on the clipboard, offered in several types at once, keyed by MIME type: MimeText, MimeHTML, MimeURIList, MimePNG, or any other MIME type, which other apps of the same kind understand. Apps that paste pick the type they like best, so offer plain text beside richer forms. The data is copied, so the map may change after the call. SetClipboard(text) is SetClipboardData with MimeText alone. The primary selection stays text only.
+
+It fails for an empty map, an empty type name or one over 255 bytes, and after Close or the app's error. A type the platform cannot carry (on macOS, a MIME type with no Uniform Type Identifier) is left out: the others are offered, and the error, which matches errors.ErrUnsupported, names the ones left out.
+
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
 
@@ -492,6 +638,17 @@ func (a *App) SetPrimarySelection(text string)
 ```
 
 SetPrimarySelection sets the primary selection, the text pasted with the middle button on Linux. Elsewhere it is kept inside the app.
+
+<a name="App.TouchInput"></a>
+### func (\*App) TouchInput
+
+```go
+func (a *App) TouchInput() error
+```
+
+TouchInput reports whether the backend delivers TouchEvent, PenEvent and GestureEvent: nil when it does (Wayland, Windows, macOS), or an error wrapping ErrUnsupported (X11, and no backend). On macOS only pens and touchpad gestures exist; on Wayland each kind also needs the compositor's support (wl\_touch, tablet\-v2, pointer\-gestures), and a compositor without it simply sends none.
+
+Where it fails, the window system usually still moves the mouse pointer for a touchscreen or a pen (X11 does), so plain pointer and button events arrive as from a mouse.
 
 <a name="AppearanceEvent"></a>
 ## type AppearanceEvent
@@ -847,6 +1004,78 @@ func (e FocusEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="GestureEvent"></a>
+## type GestureEvent
+
+GestureEvent reports a touchpad gesture over the window, at the pointer's position. Touchscreen fingers are reported as TouchEvents, not gestures: package widget turns two\-finger touches into pinches itself. On Windows a precision touchpad's pinch arrives as Control wheel messages; they become pinches only when Windows says they came from a touchpad, so Control with a high\-resolution mouse wheel stays a ScrollEvent (on Windows before 10 version 1709, which cannot say, a Control wheel step of less than a notch is taken as a pinch).
+
+```go
+type GestureEvent struct {
+    // Window is the window the event concerns and Kind what happened.
+    Window *Window
+    Kind   GestureKind
+    // X and Y are the pointer's position (logical pixels).
+    X, Y float64
+    // Scale is the pinch's size relative to its start: 1 at the start,
+    // 2 when the fingers are twice as far apart. It is 1 for other
+    // kinds.
+    Scale float64
+    // Rotation is how far the pinch has turned since its start, in
+    // degrees, positive clockwise.
+    Rotation float64
+    // DX and DY are how far the fingers' centre moved since the
+    // previous event of the gesture, in logical pixels (pinch and
+    // swipe updates).
+    DX, DY float64
+    // Fingers is the number of fingers, 0 where the platform does not
+    // say.
+    Fingers int
+    // Cancelled is set on an End when the gesture was cancelled (taken
+    // over by the system, or a finger was added) rather than finished.
+    Cancelled bool
+    Mods      Mods
+}
+```
+
+<a name="GestureEvent.Target"></a>
+### func (GestureEvent) Target
+
+```go
+func (e GestureEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
+<a name="GestureKind"></a>
+## type GestureKind
+
+GestureKind distinguishes touchpad gestures.
+
+```go
+type GestureKind uint8
+```
+
+<a name="GesturePinchBegin"></a>GestureKind values. A gesture is a Begin, any number of Updates and an End; gestures of different kinds do not overlap.
+
+```go
+const (
+    // GesturePinchBegin to GesturePinchEnd are two or more fingers
+    // moving apart or together (zoom), turning (rotate) or both.
+    GesturePinchBegin GestureKind = iota
+    GesturePinchUpdate
+    GesturePinchEnd
+    // GestureSwipeBegin to GestureSwipeEnd are three or more fingers
+    // moving together (two-finger motion is scrolling, a ScrollEvent).
+    GestureSwipeBegin
+    GestureSwipeUpdate
+    GestureSwipeEnd
+    // GestureHoldBegin and GestureHoldEnd are fingers resting on the
+    // touchpad without moving (used to stop kinetic scrolling).
+    GestureHoldBegin
+    GestureHoldEnd
+)
+```
 
 <a name="IMEEvent"></a>
 ## type IMEEvent
@@ -1245,6 +1474,59 @@ false
 </p>
 </details>
 
+<a name="Monitor"></a>
+## type Monitor
+
+Monitor describes one display attached to the desktop.
+
+Bounds and WorkArea are in the desktop's coordinates, in logical units: the compositor's logical space on Wayland (xdg\-output; with only wl\_output, the mode size divided by the output's scale, placed at wl\_output's position), points with the origin at the top left of the primary screen on macOS, and device pixels divided by Scale on Windows and X11. Where monitors have different scales, positions from two monitors therefore line up only on Wayland and macOS. Wayland apps cannot place windows, so positions there are for display only; a compositor that does not say where an output is reports 0, 0.
+
+```go
+type Monitor struct {
+    // Name is the platform's name for the monitor, such as "DP-1" on
+    // Wayland and X11 or the display's model name on macOS and
+    // Windows, which may be generic ("Generic PnP Monitor") and falls
+    // back to the GDI device name, such as \\.\DISPLAY1. It may be empty.
+    Name string
+    // Bounds is the whole monitor.
+    Bounds gfx.Rect
+    // WorkArea is the part of Bounds not covered by panels, docks and
+    // task bars. It equals Bounds where the platform does not say
+    // (Wayland, which has no such notion for ordinary windows).
+    WorkArea gfx.Rect
+    // Scale is the monitor's device pixels per logical unit, as
+    // Window.Scale would be on it. X11 has one scale for all monitors
+    // (Xft.dpi).
+    Scale float64
+    // RefreshHz is the refresh rate, or 0 when unknown.
+    RefreshHz float64
+    // Primary marks the main monitor: the one with the menu bar on
+    // macOS, the primary display on Windows and X11 (RandR). Wayland has
+    // no primary output; the first one listed is marked.
+    Primary bool
+}
+```
+
+<a name="MonitorEvent"></a>
+## type MonitorEvent
+
+MonitorEvent reports a change of monitors. With a nil Window the list changed (a monitor was added, removed, moved, rescaled or changed mode; call App.Monitors again). With a Window, that window is now mostly on another monitor (Window.Monitor).
+
+```go
+type MonitorEvent struct {
+    Window *Window
+}
+```
+
+<a name="MonitorEvent.Target"></a>
+### func (MonitorEvent) Target
+
+```go
+func (e MonitorEvent) Target() *Window
+```
+
+Target returns the window that changed monitor, or nil.
+
 <a name="MoveEvent"></a>
 ## type MoveEvent
 
@@ -1298,7 +1580,74 @@ type Options struct {
     // menu. It has no effect on other platforms, where no key closes a
     // window by itself.
     HandleCloseKey bool
+    // NoTouchEmulation stops touch and pen input from also being
+    // reported as pointer and button events (see TouchEvent and
+    // PenEvent), for apps that handle TouchEvent and PenEvent
+    // themselves. A popup inherits it from its top-level window.
+    NoTouchEmulation bool
 }
+```
+
+<a name="PenEvent"></a>
+## type PenEvent
+
+PenEvent reports a pen (stylus) on a drawing tablet or a pen screen. A pen reports a PenEnter before anything else and a PenLeave last, and every PenDown is followed by a PenUp before the PenLeave.
+
+Unless Options.NoTouchEmulation is set, the pen is also reported as the pointer: PointerEnter, PointerMove and PointerLeave as it hovers and moves, and a left ButtonEvent press and release for the tip (a right one when the barrel button is held as the tip goes down, as on Windows). The emulated events come right after the PenEvent they follow from.
+
+```go
+type PenEvent struct {
+    // Window is the window the event concerns, Kind what happened, X
+    // and Y where (logical pixels) and Mods the modifiers held.
+    Window *Window
+    Kind   PenKind
+    X, Y   float64
+    // Pressure is how hard the tip presses, from 0 to 1: 0 while
+    // hovering, and 1 when touching on a pen that does not report
+    // pressure.
+    Pressure float64
+    // TiltX and TiltY are the pen's tilt from upright, in degrees from
+    // -90 to 90: positive TiltX leans the pen's top toward the right
+    // (positive X), positive TiltY toward the bottom. 0 where the
+    // device does not report tilt.
+    TiltX, TiltY float64
+    // Eraser is set when the pen's eraser end is in use, or the tool is
+    // an eraser.
+    Eraser bool
+    // BarrelButton is set while the button on the pen's side is held.
+    BarrelButton bool
+    Mods         Mods
+}
+```
+
+<a name="PenEvent.Target"></a>
+### func (PenEvent) Target
+
+```go
+func (e PenEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
+<a name="PenKind"></a>
+## type PenKind
+
+PenKind distinguishes pen (stylus) events.
+
+```go
+type PenKind uint8
+```
+
+<a name="PenEnter"></a>PenKind values.
+
+```go
+const (
+    PenEnter PenKind = iota // the pen came within range over the window (hovering)
+    PenLeave                // it left the window or went out of range
+    PenMove                 // it moved, hovering or touching
+    PenDown                 // its tip touched the tablet or screen
+    PenUp                   // its tip was lifted
+)
 ```
 
 <a name="PointerEvent"></a>
@@ -1635,6 +1984,110 @@ type TextInputSpec struct {
 }
 ```
 
+<a name="TouchEvent"></a>
+## type TouchEvent
+
+TouchEvent reports one touch point on a touchscreen. Each finger has an ID that stays the same from its TouchDown to its TouchUp or TouchCancel; an ID can be used again for a later finger. Every TouchDown the app sees is followed by a TouchUp or TouchCancel with the same ID. A finger that went down on the window keeps reporting to it when it moves outside.
+
+Unless Options.NoTouchEmulation is set, the first finger down (while no other finger and no pen tip is down) is also reported as the pointer: a PointerMove and a left ButtonEvent press where it went down, PointerMove while it moves, and the release then a PointerLeave when it is lifted or cancelled. Those emulated events come right after the TouchEvent they follow from. Further fingers are reported only as TouchEvents.
+
+The release that follows a TouchCancel is not a click: the system took the finger over. An app that handles pointer events from a raw Window should treat a left release that comes right after a TouchCancel of the emulating finger as a cancelled press (widget.Root does: it cancels the press and drops that release and leave).
+
+```go
+type TouchEvent struct {
+    // Window is the window the event concerns, Kind what happened, ID
+    // which finger, X and Y where (logical pixels, relative to the
+    // content's top-left corner) and Mods the modifiers held.
+    Window *Window
+    Kind   TouchKind
+    ID     int
+    X, Y   float64
+    Mods   Mods
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A drawing canvas that takes the pen's pressure and handles touch and pinches itself, so it turns off the pointer emulation.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Canvas", NoTouchEmulation: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := app.TouchInput(); errors.Is(err, window.ErrUnsupported) {
+		fmt.Println("no touch or pen events here (X11): the mouse pointer only")
+	}
+	zoom := 1.0
+	for !w.Closed() {
+		for ev := range app.Poll() {
+			switch e := ev.(type) {
+			case window.CloseEvent:
+				e.Window.Close()
+			case window.TouchEvent:
+				fmt.Printf("finger %d: %v at %.0f,%.0f\n", e.ID, e.Kind, e.X, e.Y)
+			case window.PenEvent:
+				if e.Kind == window.PenMove && e.Pressure > 0 {
+					fmt.Printf("ink at %.0f,%.0f, width %.1f, eraser %v\n", e.X, e.Y, 1+4*e.Pressure, e.Eraser)
+				}
+			case window.GestureEvent:
+				switch e.Kind {
+				case window.GesturePinchBegin:
+					zoom = 1
+				case window.GesturePinchUpdate:
+					fmt.Printf("zoom %.2f, turned %.0f degrees\n", zoom*e.Scale, e.Rotation)
+				}
+			}
+		}
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="TouchEvent.Target"></a>
+### func (TouchEvent) Target
+
+```go
+func (e TouchEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
+<a name="TouchKind"></a>
+## type TouchKind
+
+TouchKind distinguishes touch events.
+
+```go
+type TouchKind uint8
+```
+
+<a name="TouchDown"></a>TouchKind values.
+
+```go
+const (
+    TouchDown   TouchKind = iota // a finger touched the screen
+    TouchMove                    // it moved
+    TouchUp                      // it was lifted
+    TouchCancel                  // the system took the touch over (a system gesture): no TouchUp follows
+)
+```
+
 <a name="Window"></a>
 ## type Window
 
@@ -1672,6 +2125,24 @@ func (w *Window) Clipboard() (string, bool)
 ```
 
 Clipboard returns the clipboard's text (App.Clipboard).
+
+<a name="Window.ClipboardData"></a>
+### func (\*Window) ClipboardData
+
+```go
+func (w *Window) ClipboardData(mime string) ([]byte, bool)
+```
+
+ClipboardData reads one type from the clipboard (App.ClipboardData).
+
+<a name="Window.ClipboardTypes"></a>
+### func (\*Window) ClipboardTypes
+
+```go
+func (w *Window) ClipboardTypes() []string
+```
+
+ClipboardTypes lists the clipboard's types (App.ClipboardTypes).
 
 <a name="Window.Close"></a>
 ### func (\*Window) Close
@@ -1774,6 +2245,15 @@ func (w *Window) Minimize()
 
 Minimize asks for the window to be hidden to the dock or task bar.
 
+<a name="Window.Monitor"></a>
+### func (\*Window) Monitor
+
+```go
+func (w *Window) Monitor() (m Monitor, ok bool)
+```
+
+Monitor returns the monitor the window is mostly on (a popup's is its top\-level's). ok is false when the window is closed, not yet shown on any monitor, or the platform does not say (Wayland before the compositor has sent wl\_surface.enter).
+
 <a name="Window.Native"></a>
 ### func (\*Window) Native
 
@@ -1792,7 +2272,7 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error)
 
 NewPopup opens a popup window over w: a borderless surface that may extend past w's edges, such as a menu or a tooltip. The desktop picks the final place, moving or flipping it to stay on screen; a MoveEvent reports it, and ResizeEvent the size. A CloseEvent means the desktop dismissed it. Popups close with their parent, and must be closed topmost first.
 
-Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups (Windows today), an error if w is closed, the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
+Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups, an error if w is closed, the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
 
 <a name="Window.Parent"></a>
 ### func (\*Window) Parent
@@ -1879,6 +2359,15 @@ func (w *Window) SetClipboard(text string)
 
 SetClipboard puts text on the clipboard (App.SetClipboard).
 
+<a name="Window.SetClipboardData"></a>
+### func (\*Window) SetClipboardData
+
+```go
+func (w *Window) SetClipboardData(data map[string][]byte) error
+```
+
+SetClipboardData puts data on the clipboard (App.SetClipboardData).
+
 <a name="Window.SetCursor"></a>
 ### func (\*Window) SetCursor
 
@@ -1896,6 +2385,28 @@ func (w *Window) SetFullscreen(on bool)
 ```
 
 SetFullscreen asks for the window to fill its screen without decorations, or to leave fullscreen. A StateEvent reports the result.
+
+<a name="Window.SetIcon"></a>
+### func (\*Window) SetIcon
+
+```go
+func (w *Window) SetIcon(images ...image.Image) error
+```
+
+SetIcon sets the window's icon from one or more images of different sizes (for example 16, 32, 48 and 256 pixels square); the platform picks the size it needs and scales. Non\-square images are centred on a transparent square. With no images the platform's default icon comes back.
+
+Per platform: Wayland needs the compositor's xdg\-toplevel\-icon\-v1 and otherwise returns ErrIconUnsupported (the compositor then shows the icon of the .desktop file matching Options.AppID); X11 sets \_NET\_WM\_ICON; Windows sets the window's small and big icons; macOS has no per\-window icon and sets the application's Dock icon instead, for all of the app's windows (the largest image is used).
+
+It fails with an error for more than 16 images, an image over 1024 pixels on a side or an empty one, a closed window or a popup, and where there is no backend.
+
+<a name="Window.SetMaxSize"></a>
+### func (\*Window) SetMaxSize
+
+```go
+func (w *Window) SetMaxSize(width, height int) error
+```
+
+SetMaxSize sets the largest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MaxWidth and MaxHeight. Errors are as for SetSize.
 
 <a name="Window.SetMaximized"></a>
 ### func (\*Window) SetMaximized
@@ -1919,6 +2430,15 @@ On macOS the menus go into the system menu bar while the window (or a popup of i
 
 Call SetMenu again to change the menus, also to enable, disable, check or uncheck items: when only those (and labels) change, the shown items are updated in place, so an open menu stays open. The window keeps a copy of menus.
 
+<a name="Window.SetMinSize"></a>
+### func (\*Window) SetMinSize
+
+```go
+func (w *Window) SetMinSize(width, height int) error
+```
+
+SetMinSize sets the smallest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MinWidth and MinHeight. A window smaller than the new limit is not resized by this call on every platform; call SetSize too. Errors are as for SetSize.
+
 <a name="Window.SetPrimarySelection"></a>
 ### func (\*Window) SetPrimarySelection
 
@@ -1927,6 +2447,17 @@ func (w *Window) SetPrimarySelection(text string)
 ```
 
 SetPrimarySelection sets the primary selection (App.SetPrimarySelection).
+
+<a name="Window.SetSize"></a>
+### func (\*Window) SetSize
+
+```go
+func (w *Window) SetSize(width, height int) error
+```
+
+SetSize asks for the window's content to be width by height logical units, clamped to its size limits (Options and SetMinSize/SetMaxSize) and to at least 1. It is a request: while the window is maximized, fullscreen or tiled the window manager keeps the size it chose (on Wayland the request is dropped then, as xdg\-shell requires), and it may refuse at any time. A ResizeEvent reports the size the window got.
+
+It fails for a closed window or a popup (use Reposition), and where there is no backend.
 
 <a name="Window.SetTitle"></a>
 ### func (\*Window) SetTitle

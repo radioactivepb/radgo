@@ -12,8 +12,7 @@ import (
 
 // budget535Table is a Go line of about n bytes, a table of numbers that
 // ends by opening a block comment. The Go grammar's work on such a line
-// grows faster than its length: 10 KB take more than
-// DefaultMaxLineSteps.
+// grows faster than its length up to about 8 KB, then about as fast.
 func budget535Table(n int) string {
 	var b strings.Builder
 	b.WriteString("var t = [...]int{")
@@ -59,9 +58,12 @@ func TestBudget535LineStepBudget(t *testing.T) {
 			t.Fatalf("gap between tokens %d and %d", i-1, i)
 		}
 	}
-	// A budget the line fits in changes nothing.
-	if toks, st, _ := g.tokenizeLineSteps(line, nil, used+1); len(toks) != len(full) || !st.Equal(fullSt) {
-		t.Errorf("budget used+1: %d tokens, want %d, and the same state", len(toks), len(full))
+	// A budget the line fits in changes nothing, also one it uses
+	// exactly.
+	for _, b := range []int{used, used + 1} {
+		if toks, st, _ := g.tokenizeLineSteps(line, nil, b); len(toks) != len(full) || !st.Equal(fullSt) {
+			t.Errorf("budget %d (line uses %d): %d tokens, want %d, and the same state", b, used, len(toks), len(full))
+		}
 	}
 
 	// Inside a block comment the cut keeps the comment open, as an
@@ -77,29 +79,57 @@ func TestBudget535LineStepBudget(t *testing.T) {
 	}
 }
 
+// budget535Slow is a grammar whose one rule's lookahead reads to the end
+// of the line for every token, so a line of n "a"s takes about
+// 1.25*n*n steps (500 million for 20 KB).
+const budget535Slow = `{"scopeName": "source.slow535", "patterns": [
+	{"match": "a(?=(?:a|b)*$)", "name": "keyword.slow535"}]}`
+
 // TokenizeLine applies DefaultMaxLineSteps, and a Highlighter with a
 // negative MaxLineLength does not.
 func TestBudget535Default(t *testing.T) {
-	reg := testRegistry(t)
-	g, _ := reg.Grammar("source.go")
-	line := budget535Table(10000)
-	if len(line) > DefaultMaxLineLength {
-		t.Fatalf("test line is %d bytes, over the length limit", len(line))
+	reg := NewRegistry()
+	name, err := reg.Add([]byte(budget535Slow))
+	if err != nil {
+		t.Fatal(err)
 	}
+	g, _ := reg.Grammar(name)
+	line := strings.Repeat("a", DefaultMaxLineLength)
 	toks, st := g.TokenizeLine(line, nil)
-	if st != nil || len(toks) < 10 || !slices.Equal(toks[len(toks)-1].Scopes, []string{"source.go"}) {
+	if st != nil || len(toks) < 100 || len(toks) > 5000 ||
+		!slices.Equal(toks[len(toks)-1].Scopes, []string{"source.slow535"}) {
 		t.Fatalf("TokenizeLine: %d tokens, state %v; want the line cut by the step budget", len(toks), st)
 	}
+	// The cut comes where the steps reach the budget: the tokens before
+	// it took at most DefaultMaxLineSteps, one more token would not fit.
+	cut := toks[len(toks)-1].Start
+	if _, _, used := g.tokenizeLineSteps(line[:cut], nil, 0); used > DefaultMaxLineSteps {
+		t.Errorf("the %d bytes before the cut took %d steps, over the budget", cut, used)
+	}
 
-	buf := buffer.New([]byte(line + "\nx"))
+	// 6,000 "a"s take about 45 million steps, over the budget.
+	buf := buffer.New([]byte(line[:6000] + "\nx"))
 	h := NewHighlighter(g, buf)
 	defer h.Close()
 	h.MaxLineLength = -1
 	got := h.Line(0)
-	if last := got[len(got)-1]; !slices.Contains(last.Scopes, "comment.block.go") ||
-		!slices.Contains(h.State(0).Scopes(), "comment.block.go") {
-		t.Errorf("Highlighter with MaxLineLength -1: last token %v, state %v; want the whole line tokenized",
-			last.Scopes, h.State(0).Scopes())
+	if len(got) != 6000 || !slices.Contains(got[len(got)-1].Scopes, "keyword.slow535") {
+		t.Errorf("Highlighter with MaxLineLength -1: %d tokens, want the whole line tokenized", len(got))
+	}
+}
+
+// Issue #535 review: a long line of a Go table of numbers stays within
+// the default budget up to the length limit (about 18 million steps for
+// 19 KB, as the Go grammar's assignment lookaheads each reach their
+// per-search limit).
+func TestBudget535GoTable(t *testing.T) {
+	reg := testRegistry(t)
+	g, _ := reg.Grammar("source.go")
+	line := budget535Table(DefaultMaxLineLength - 1000)
+	toks, st := g.TokenizeLine(line, nil)
+	if st == nil || !slices.Contains(st.Scopes(), "comment.block.go") ||
+		!slices.Contains(toks[len(toks)-1].Scopes, "comment.block.go") {
+		t.Errorf("%d-byte Go table line was cut by the step budget (%d tokens)", len(line), len(toks))
 	}
 }
 

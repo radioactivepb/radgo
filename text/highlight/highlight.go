@@ -122,15 +122,16 @@ const DefaultMaxLineLength = 20000
 // one line may take together in TokenizeLine, Tokenize, WriteHTML and a
 // Highlighter. Past it the rest of the line is one token with the scopes
 // open at that point, and the state carries over unchanged (see
-// Grammar.TokenizeLine). It is 0.1 to 0.7 s of tokenizing, the same
-// number of steps as regex.DefaultSearchLimit; without it a
-// 20 KB CSS line of "/*" took 2.5 s, as a rule's lookahead read to the
-// end of the line for every token. The most any line of 2 million
-// lines of Go, Markdown, YAML, JavaScript, CSS, HTML and other source
-// took was 9.2 million steps, for a 5 KB line of a Go table of numbers;
-// such a line of over about 9 KB reaches the budget. Only a Highlighter
-// with a negative MaxLineLength turns it off.
-const DefaultMaxLineSteps = 1 << 24
+// Grammar.TokenizeLine). It is about 0.5 to 1.5 s of tokenizing, twice
+// regex.DefaultSearchLimit; without it a 20 KB CSS line of "/*" took
+// 2.5 s, as a rule's lookahead read to the end of the line for every
+// token. The most any line of 2 million lines of Go, Markdown, YAML,
+// JavaScript, CSS, HTML and other source took was 9.2 million steps, for
+// a 5 KB line of a Go table of numbers; such a line takes about 18
+// million steps at any length up to DefaultMaxLineLength, as each of the
+// Go grammar's assignment lookaheads stops at its own search limit. Only
+// a Highlighter with a negative MaxLineLength turns it off.
+const DefaultMaxLineSteps = 1 << 25
 
 // A Highlighter keeps the tokens of a text/buffer Buffer up to date as it
 // is edited. It tokenizes lazily, only as far as the lines asked for, and

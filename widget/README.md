@@ -10285,7 +10285,9 @@ type Toolbar struct {
     // overflow menu. A nil result, or a nil OverflowItem, uses the
     // default: a Button becomes an entry with its text (or Label), icon
     // and OnClick, a Separator a menu separator, and any other widget
-    // is left out of the menu.
+    // is left out of the menu. The default keeps no checked state, so a
+    // CheckBox or Switch is left out too: map it here with a MenuItem
+    // whose Checked points at its state.
     OverflowItem func(w Widget) *MenuItem
     // contains filtered or unexported fields
 }
@@ -10421,9 +10423,9 @@ SetChildren replaces the items. Separators among them are turned upright to divi
 func (t *Toolbar) SetOverflow(on bool)
 ```
 
-SetOverflow turns the overflow menu on or off. While it is on, the toolbar's last child is a "More" icon button that is shown only when the items do not all fit: the items that do not fit, counted from the end, then get an empty rectangle (so they are neither painted nor clicked) and the More button opens a menu of them, described by OverflowItem. Separators and spacers next to the cut stay out of sight. Overflow takes precedence over Wrap.
+SetOverflow turns the overflow menu on or off. While it is on, the toolbar's last child is a "More" icon button that is shown only when the items do not all fit: the items that do not fit, counted from the end, then get an empty rectangle (so they are neither painted nor clicked) and the More button opens a menu of them, described by OverflowItem. Separators and spacers next to the cut stay out of sight. Overflow takes precedence over Wrap. If the focus is on an item that moves into the menu, the More button takes it.
 
-New in 2.1; the layout and the menu are covered by tests but not yet checked by hand on a real desktop.
+Children includes the More button, as the last child, while overflow is on.
 
 <details><summary>Example</summary>
 <p>

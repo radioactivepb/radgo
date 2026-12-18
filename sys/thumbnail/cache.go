@@ -1,0 +1,256 @@
+package thumbnail
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+)
+
+// readThumb reads and checks the thumbnail at p against src and the
+// size's bound. It returns ErrNotFound (wrapped) for anything but a
+// valid thumbnail, other than read errors.
+func readThumb(p string, src Source, size Size) ([]byte, error) {
+	f, err := os.Open(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, src.URI)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail: %w", err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxThumbBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail: %w", err)
+	}
+	if len(b) > maxThumbBytes {
+		return nil, fmt.Errorf("%w: %s: thumbnail file over %d bytes", ErrNotFound, p, maxThumbBytes)
+	}
+	ti, err := readInfo(b)
+	if err == nil {
+		if ti.w == 0 || ti.h == 0 || ti.w > int(size) || ti.h > int(size) {
+			err = fmt.Errorf("%d×%d image in the %s folder", ti.w, ti.h, size.folder())
+		} else {
+			err = ti.valid(src)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrNotFound, p, err)
+	}
+	return b, nil
+}
+
+// Find returns the path of a valid thumbnail of src at size, for a
+// program that hands paths to an image loader. It checks the
+// thumbnail's chunks and size but does not decode its pixels.
+//
+// Errors: ErrNotFound when there is no valid thumbnail, ErrSize, and
+// errors from reading the file.
+func (c *Cache) Find(src Source, size Size) (string, error) {
+	p, err := c.lookup(src, size)
+	if err != nil {
+		return "", err
+	}
+	if _, err := readThumb(p, src, size); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+func (c *Cache) lookup(src Source, size Size) (string, error) {
+	if size.folder() == "" {
+		return "", fmt.Errorf("%w: %d", ErrSize, size)
+	}
+	if err := src.check(); err != nil {
+		return "", err
+	}
+	return c.Path(src.URI, size), nil
+}
+
+// Load returns the valid thumbnail of src at size, decoded. Only that
+// size's folder is searched; a program that finds none may Load a larger
+// size and shrink it with Scale.
+//
+// Errors: ErrNotFound when there is no valid thumbnail (none, out of
+// date or damaged), ErrSize, and errors from reading the file.
+func (c *Cache) Load(src Source, size Size) (image.Image, error) {
+	p, err := c.lookup(src, size)
+	if err != nil {
+		return nil, err
+	}
+	b, err := readThumb(p, src, size)
+	if err != nil {
+		return nil, err
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrNotFound, p, err)
+	}
+	return img, nil
+}
+
+// Save stores img as the thumbnail of src at size, replacing any
+// thumbnail there. An image larger than size is shrunk with Scale first.
+// The folders are made (mode 0700) when missing and the file is written
+// atomically with mode 0600.
+//
+// Errors: ErrSize, an error for an invalid Source (empty or non-ASCII
+// URI, zero MTime), and errors from writing.
+func (c *Cache) Save(src Source, size Size, img image.Image) error {
+	p, err := c.lookup(src, size)
+	if err != nil {
+		return err
+	}
+	b := img.Bounds()
+	if b.Empty() {
+		return errors.New("thumbnail: empty image")
+	}
+	if b.Dx() > int(size) || b.Dy() > int(size) {
+		img = Scale(img, size)
+	}
+	return c.write(p, img, src)
+}
+
+func (c *Cache) write(p string, img image.Image, src Source) error {
+	text := []string{"Thumb::URI", src.URI, "Thumb::MTime", strconv.FormatInt(src.MTime.Unix(), 10)}
+	if src.Size > 0 {
+		text = append(text, "Thumb::Size", strconv.FormatInt(src.Size, 10))
+	}
+	if src.MIME != "" {
+		text = append(text, "Thumb::Mimetype", src.MIME)
+	}
+	if c.app != "" && printable(c.app) {
+		text = append(text, "Software", c.app)
+	}
+	data, err := encode(img, text)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return fmt.Errorf("thumbnail: %w", err)
+	}
+	if err := atomicfile.WriteFile(p, data, &atomicfile.Options{Perm: 0o600}); err != nil {
+		return fmt.Errorf("thumbnail: %w", err)
+	}
+	// atomicfile keeps an existing file's mode; the standard wants 0600.
+	if err := os.Chmod(p, 0o600); err != nil {
+		return fmt.Errorf("thumbnail: %w", err)
+	}
+	return nil
+}
+
+// Failed reports whether this program (Options.App) recorded a failure
+// for this version of src. Without an App, or for an invalid Source, it
+// reports false.
+func (c *Cache) Failed(src Source) bool {
+	p := c.failPath(src.URI)
+	if p == "" || src.check() != nil {
+		return false
+	}
+	_, err := readThumb(p, src, Normal)
+	return err == nil
+}
+
+// SaveFailure records that no thumbnail can be made of this version of
+// src, in fail/<App>/, so that Failed reports it until the file changes.
+//
+// Errors: ErrNoApp without Options.App, an error for an invalid Source,
+// and errors from writing.
+func (c *Cache) SaveFailure(src Source) error {
+	p := c.failPath(src.URI)
+	if p == "" {
+		return ErrNoApp
+	}
+	if err := src.check(); err != nil {
+		return err
+	}
+	return c.write(p, image.NewNRGBA(image.Rect(0, 0, 1, 1)), src)
+}
+
+// Delete removes every thumbnail of uri: each size, and this program's
+// failure record. Call it when the file is deleted or moved. Thumbnails
+// that do not exist are not an error.
+func (c *Cache) Delete(uri string) error {
+	paths := []string{c.failPath(uri)}
+	for _, s := range sizes {
+		paths = append(paths, c.Path(uri, s))
+	}
+	var errs []error
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("thumbnail: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Thumbnail returns a thumbnail of the image file at path, at most size
+// pixels on each side. It returns the cached one when it is valid;
+// otherwise it makes one with Make, saves it in the cache and returns
+// it. When the file cannot be made into a thumbnail (not an image, an
+// unsupported format, damaged, over a limit) the failure is recorded
+// (with Options.App) and later calls return ErrFailed at once, until
+// the file changes.
+//
+// Errors: ErrInCache for a file inside the cache folder, ErrFailed
+// (wrapping the cause when it happened just now), ErrSize, ctx.Err()
+// when ctx ends, and errors from reading the file or saving the
+// thumbnail. When only the save fails, the thumbnail is returned too.
+func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error) {
+	if size.folder() == "" {
+		return nil, fmt.Errorf("%w: %d", ErrSize, size)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail: %w", err)
+	}
+	if rel, err := filepath.Rel(c.dir, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, fmt.Errorf("%w: %s", ErrInCache, path)
+	}
+	src, err := SourceFor(abs)
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail: %w", err)
+	}
+	if img, err := c.Load(src, size); err == nil {
+		return img, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	if c.Failed(src) {
+		return nil, fmt.Errorf("%w: %s (recorded)", ErrFailed, path)
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail: %w", err)
+	}
+	img, err := Make(ctx, f, size, &c.make)
+	f.Close()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		var pe *fs.PathError
+		if !errors.As(err, &pe) && c.app != "" {
+			c.SaveFailure(src) // best effort: the cause is the error to report
+		}
+		return nil, fmt.Errorf("%w: %s: %w", ErrFailed, path, err)
+	}
+	// Save only what is still the file's current version.
+	if now, err := SourceFor(abs); err != nil || now.URI != src.URI || !now.MTime.Equal(src.MTime) || now.Size != src.Size {
+		return img, nil
+	}
+	return img, c.Save(src, size, img)
+}

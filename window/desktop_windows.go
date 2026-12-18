@@ -40,6 +40,9 @@ func newDesktop(a *App) desktop {
 const (
 	personalizeKey = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
 	dwmKey         = `Software\Microsoft\Windows\DWM`
+	// accessibilityKey holds TextScaleFactor, the "Text size" of the
+	// accessibility settings in percent (100 to 225).
+	accessibilityKey = `Software\Microsoft\Accessibility`
 
 	spiGetHighContrast = 0x0042
 	hcfHighContrastOn  = 0x1
@@ -68,6 +71,9 @@ func readAppearance() AppearanceEvent {
 		look.Accent, look.HasAccent = gfx.RGB(uint8(v), uint8(v>>8), uint8(v>>16)), true
 	} else if v, err := win32.DwmGetColorizationColor(); err == nil {
 		look.Accent, look.HasAccent = gfx.RGB(uint8(v>>16), uint8(v>>8), uint8(v)), true
+	}
+	if v, err := win32.RegDWORD(win32.HKEY_CURRENT_USER, accessibilityKey, "TextScaleFactor"); err == nil {
+		look.TextScale = textScalePercent(v)
 	}
 	return look
 }

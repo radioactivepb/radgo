@@ -90,13 +90,17 @@ type accCache struct {
 // invalidated since, and the tree lists what changed from the one the
 // previous call returned (a11y.Tree.Prev), so that an adapter's work
 // follows the change, not the size of the interface.
+//
+// Geometry in the tree is in the host's logical pixels, as the a11y
+// package wants: under a UI scale (SetUIScale) it is the widgets'
+// window coordinates times the scale.
 func (r *Root) AccessTree(title string) *a11y.Tree {
 	r.Layout()
 	prev := r.accTree
 	if prev != nil {
 		prev.Prev = nil // keep one tree back, not a chain
 	}
-	full := prev == nil || r.accWinFocus != r.winFocus
+	full := prev == nil || r.accWinFocus != r.winFocus || r.accZoom != r.zoom()
 	t := &a11y.Tree{Root: accessWindowID}
 	if full {
 		r.accEpoch++
@@ -108,11 +112,11 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	}
 	r.accBuild++
 	r.accWinFocus = r.winFocus
+	r.accZoom = r.zoom()
 	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
 
-	w, h := r.host.Size()
 	win := &a11y.Node{ID: accessWindowID, Role: a11y.RoleWindow, Name: title,
-		Bounds: gfx.Rect{W: float64(w), H: float64(h)}}
+		Bounds: r.windowRect()}
 	if r.winFocus {
 		win.States |= a11y.Active
 	}
@@ -140,6 +144,7 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	for _, w := range r.accVanished {
 		r.accessDrop(t, w)
 	}
+	r.zoomAccess(t)
 	if !full {
 		t.Changed = slices.Clone(r.accChanged)
 		// A node removed in one place and made in another is changed.

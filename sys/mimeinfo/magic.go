@@ -129,7 +129,12 @@ func (p *magicParser) section() (s section, nomagic, ok bool) {
 		if !ok {
 			return s, false, false
 		}
-		if m == nil { // a line with unknown parts: ignored
+		if m == nil {
+			// A line with unknown parts is ignored, and so are the
+			// rules nested under it.
+			if indent < len(stack) {
+				stack = stack[:indent]
+			}
 			continue
 		}
 		if indent == 0 && string(m.value) == "__NOMAGIC__" {
@@ -234,12 +239,12 @@ func swapWords(b []byte, w int) []byte {
 	return out
 }
 
-// matchMagic returns the type of the highest-priority section that
-// matches data. Among matches of that priority it prefers one that a
-// glob type is a kind of.
-func (db *DB) matchMagic(data []byte, globs []string) (string, bool) {
+// matchMagic returns the type and priority of the highest-priority
+// section that matches data. Among matches of that priority it prefers
+// one that a glob type is a kind of.
+func (db *DB) matchMagic(data []byte, globs []string) (string, int, bool) {
 	if len(data) == 0 {
-		return "", false
+		return "", 0, false
 	}
 	budget := magicBudget
 	found, pri := "", -1
@@ -259,11 +264,11 @@ func (db *DB) matchMagic(data []byte, globs []string) (string, bool) {
 		}
 		for _, g := range globs {
 			if db.IsA(g, s.mime) {
-				return s.mime, true
+				return s.mime, s.priority, true
 			}
 		}
 	}
-	return found, found != ""
+	return found, pri, found != ""
 }
 
 func (s *section) match(data []byte, budget *int) bool {

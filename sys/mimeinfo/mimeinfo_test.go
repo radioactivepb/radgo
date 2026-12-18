@@ -13,10 +13,17 @@ import (
 	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 )
 
-// TestMain cuts the tests off from the user's desktop session; the
-// tests that use the package-level functions point XDG_DATA_HOME and
-// XDG_DATA_DIRS at temporary folders.
-func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
+// TestMain cuts the tests off from the user's desktop session and from
+// the user's and the system's MIME database: XDG_DATA_HOME and
+// XDG_DATA_DIRS name a folder that does not exist, so the examples see
+// an empty database. The tests that use the package-level functions
+// point them at temporary folders of their own.
+func TestMain(m *testing.M) {
+	none := filepath.Join(os.TempDir(), "radlib-mimeinfo-test-none")
+	os.Setenv("XDG_DATA_HOME", none)
+	os.Setenv("XDG_DATA_DIRS", none)
+	testutil.IsolatedMain(m)
+}
 
 // mimeinfoRule is one magic rule for mimeinfoMagic.
 type mimeinfoRule struct {
@@ -210,8 +217,11 @@ func TestTypeOfMagic(t *testing.T) {
 		{"", []byte{0, 1, 2, 3}, "application/octet-stream"},
 		// Two globs: the one that is a kind of the magic type wins.
 		{"report.doc", []byte("\xd0\xcf\x11\xe0...."), "application/msword"},
-		// Two globs, no magic: the first.
-		{"report.doc", []byte("hello"), "application/msword"},
+		// Two globs, no magic: the first that is a kind of the
+		// text/binary sniff, as in GIO.
+		{"report.doc", []byte("hello"), "text/plain"},
+		{"report.doc", []byte{0, 1, 2}, "application/msword"},
+		{"report.doc", nil, "application/msword"},
 	} {
 		if got := db.TypeOf(c.name, c.head); got != c.want {
 			t.Errorf("TypeOf(%q, %q) = %q, want %q", c.name, c.head[:min(len(c.head), 16)], got, c.want)
@@ -424,5 +434,80 @@ func TestPackageLevel(t *testing.T) {
 	}
 	if got, err := TypeOfFile(filepath.Join(sys, "globs2")); err != nil || got != "text/plain" {
 		t.Errorf("TypeOfFile = %q, %v", got, err)
+	}
+}
+
+// TestCase checks that types come back as the database spells them and
+// are compared without regard to case.
+func TestCase(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mime")
+	mimeinfoWrite(t, dir, map[string]string{
+		"globs2": "50:application/vnd.ms-excel.sheet.macroEnabled.12:*.xlsm\n50:audio/AMR:*.amr\n",
+		"magic": string(mimeinfoMagic(
+			mimeinfoSection{50, "audio/AMR", []mimeinfoRule{{value: "#!AMR\n"}}},
+		)),
+		"aliases":       "audio/x-AMR audio/AMR\n",
+		"subclasses":    "application/vnd.ms-excel.sheet.macroEnabled.12 application/vnd.MS-Excel\n",
+		"generic-icons": "application/vnd.ms-excel.sheet.macroEnabled.12:x-office-spreadsheet\n",
+		"application/vnd.ms-excel.sheet.macroEnabled.12.xml": `<mime-type type="application/vnd.ms-excel.sheet.macroEnabled.12"><comment>Excel macro</comment></mime-type>`,
+	})
+	db := mimeinfoOpen(t, dir)
+	for _, c := range []struct{ name, head, want string }{
+		{"book.XLSM", "", "application/vnd.ms-excel.sheet.macroEnabled.12"},
+		{"a.amr", "", "audio/AMR"},
+		{"", "#!AMR\n", "audio/AMR"},
+	} {
+		if got := db.TypeOf(c.name, []byte(c.head)); got != c.want {
+			t.Errorf("TypeOf(%q, %q) = %q, want %q", c.name, c.head, got, c.want)
+		}
+	}
+	const xlsm = "application/vnd.ms-excel.sheet.macroEnabled.12"
+	if !db.IsA("APPLICATION/VND.MS-EXCEL.SHEET.MACROENABLED.12", "application/vnd.ms-excel") {
+		t.Error("IsA in other case = false")
+	}
+	if !db.IsA("audio/x-amr", "audio/amr") {
+		t.Error("IsA through alias in other case = false")
+	}
+	if got := db.Comment("application/vnd.ms-excel.sheet.macroenabled.12", ""); got != "Excel macro" {
+		t.Errorf("Comment in lower case = %q", got)
+	}
+	if got, want := db.IconNames(strings.ToLower(xlsm)), []string{"application-vnd.ms-excel.sheet.macroEnabled.12", "x-office-spreadsheet"}; !slices.Equal(got, want) {
+		t.Errorf("IconNames = %q, want %q", got, want)
+	}
+}
+
+// TestGlobDedupe checks that a repeated (pattern, type) glob keeps its
+// first copy, as xdgmime does: a later lower-weight copy does not
+// change which types tie.
+func TestGlobDedupe(t *testing.T) {
+	hi := filepath.Join(t.TempDir(), "mime")
+	lo := filepath.Join(t.TempDir(), "mime")
+	mimeinfoWrite(t, hi, map[string]string{
+		"globs2": "50:text/x-a:*.x\n",
+	})
+	mimeinfoWrite(t, lo, map[string]string{
+		// The same glob at weight 80 in a lower folder is a copy, not a
+		// stronger match; text/x-b ties with text/x-a at 50.
+		"globs2": "80:text/x-a:*.x\n50:text/x-b:*.x\n",
+	})
+	db := mimeinfoOpen(t, hi, lo)
+	if got := db.matchGlobs("f.x"); !slices.Equal(got, []string{"text/x-a", "text/x-b"}) {
+		t.Errorf("matchGlobs = %q", got)
+	}
+}
+
+// TestMagicUnknownLineChildren checks that the rules nested under a
+// line the parser does not understand are dropped with it, rather than
+// being attached to an earlier rule.
+func TestMagicUnknownLineChildren(t *testing.T) {
+	b := []byte(magicHeader + "[50:text/x-t]\n>0=\x00\x01A\n")
+	b = append(b, ">0=\x00\x01B~3\n"...) // word size 3: not understood
+	b = append(b, "1>1=\x00\x01C\n"...)  // child of the B line
+	secs, _, _, err := parseMagic(b)
+	if err != nil || len(secs) != 1 || len(secs[0].rules) != 1 {
+		t.Fatalf("parseMagic = %v, %v", secs, err)
+	}
+	if n := len(secs[0].rules[0].children); n != 0 {
+		t.Errorf("rule A has %d children; want 0", n)
 	}
 }

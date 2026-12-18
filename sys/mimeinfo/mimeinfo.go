@@ -54,9 +54,10 @@ var (
 
 // Types this package returns on its own.
 const (
-	octetStream = "application/octet-stream"
-	textPlain   = "text/plain"
-	zeroSize    = "application/x-zerosize"
+	octetStream  = "application/octet-stream"
+	textPlain    = "text/plain"
+	zeroSize     = "application/x-zerosize"
+	desktopEntry = "application/x-desktop"
 )
 
 // SearchPath returns the shared-mime-info folders in priority order:
@@ -227,13 +228,15 @@ func baseName(name string) string {
 	return name
 }
 
-// clean returns a type without parameters, trimmed and in lower case,
-// or "" if it is not of the form media/subtype.
+// clean returns a type without parameters and trimmed, in the case it
+// was written, or "" if it is not of the form media/subtype. Types are
+// compared in lower case (media types are case-insensitive, RFC 6838)
+// but returned as the database spells them.
 func clean(mime string) string {
 	if i := strings.IndexByte(mime, ';'); i >= 0 {
 		mime = mime[:i]
 	}
-	mime = strings.ToLower(strings.TrimSpace(mime))
+	mime = strings.TrimSpace(mime)
 	if !validType(mime) {
 		return ""
 	}
@@ -267,8 +270,10 @@ func validToken(s string) bool {
 	return true
 }
 
-// genericIsA applies the rules that hold without a subclass tree.
+// genericIsA applies the rules that hold without a subclass tree. m
+// and p are cleaned types in any case.
 func genericIsA(m, p string) bool {
+	m, p = strings.ToLower(m), strings.ToLower(p)
 	if m == p {
 		return true
 	}

@@ -87,6 +87,15 @@ func TestGIO(t *testing.T) {
 		"x.anim5":         "\x00",
 		"perf.data":       "PERFILE2",
 		"x.so.x":          elf,
+		// Several globs, no magic: the text/binary sniff picks.
+		"x.pot":         "msgid \"\"\n",
+		"x.dot":         "digraph { a -> b }\n",
+		"x.mo":          "model M end M;\n",
+		"bin.mo":        "\xde\x12\x04\x95\x00\x00\x00\x00",
+		"x.dts":         "/dts-v1/;\n",
+		"noext-desktop": "[Desktop Entry]\nExec=true\n",
+		"x.spx":         "<?xml version=\"1.0\"?><plist/>\n",
+		"x.xlsm":        "PK\x03\x04" + strings.Repeat("\x00", 26),
 	}
 	for name, data := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {

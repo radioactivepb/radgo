@@ -207,6 +207,12 @@ func (r *Root) Tasks() []*Task { return append([]*Task(nil), r.tasks...) }
 // called when the Root's window closes.
 func (r *Root) cancelTasks() {
 	r.tasksOff = true
+	r.cancelRunning()
+}
+
+// cancelRunning cancels every running task, but not tasks started
+// later; called when Run or RunWith returns, which may run again.
+func (r *Root) cancelRunning() {
 	for _, t := range r.tasks {
 		t.cancel()
 	}
@@ -222,13 +228,20 @@ func (r *Root) cancelTasks() {
 // is idle again.
 //
 // While idle it hides itself, unless ShowIdle is set; it then shows
-// IdleText and an empty bar, with Cancel disabled.
+// IdleText and an empty bar, with Cancel disabled. The view sets its
+// Hidden only when it turns idle or busy (and when it finds ShowIdle
+// changed while idle), never on a mere progress report, so an app may
+// hide or show it itself in between: a view the app hid stays hidden
+// until its next change between idle and busy.
 //
 // Make one with NewTaskView; the zero TaskView is not usable. Use it on
 // the UI goroutine.
 type TaskView struct {
 	Flex
-	// ShowIdle keeps the view shown while it has no task.
+	// ShowIdle keeps the view shown while it has no task. Set it before
+	// NewTaskView; a later change takes effect at the view's next
+	// update (Add, Remove, or a task's report or end), or at once with
+	// SetHidden.
 	ShowIdle bool
 	// IdleText is the label while idle (with ShowIdle).
 	IdleText string
@@ -240,6 +253,12 @@ type TaskView struct {
 	bar    *ProgressBar
 	cancel *Button
 	tasks  []*Task
+
+	// The state Hidden was last set for, so update changes it only on a
+	// transition.
+	synced   bool
+	wasIdle  bool
+	wasShown bool // ShowIdle then
 }
 
 // NewTaskView returns a view showing tasks (none is fine; add them with
@@ -383,7 +402,10 @@ func (v *TaskView) update() {
 	v.bar.SetValue(p.Fraction)
 	v.cancel.SetDisabled(idle)
 	v.bar.SetLabel(p.Status)
-	v.SetHidden(idle && !v.ShowIdle)
+	if !v.synced || idle != v.wasIdle || idle && v.ShowIdle != v.wasShown {
+		v.SetHidden(idle && !v.ShowIdle)
+		v.synced, v.wasIdle, v.wasShown = true, idle, v.ShowIdle
+	}
 	v.accessChanged()
 }
 

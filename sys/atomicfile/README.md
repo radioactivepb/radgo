@@ -26,6 +26,8 @@ return f.Commit()
 
 os.WriteFile truncates the file and then writes it, so a crash in between loses the old contents and leaves nothing (or a part) of the new. This package instead writes a temporary file in the same folder, syncs it to disk, renames it over the target and syncs the folder, so the rename (an atomic step on every supported file system) is the only moment the file changes, and it is durable when Commit returns.
 
+A file that is written over a longer time and must survive a restart first, such as a download's ".part" file, is published with Rename, which does the same steps for a file the caller wrote itself.
+
 ### What is kept
 
 When the target exists, the new file gets its permission bits (on Windows, only the read\-only flag counts and a read\-only target cannot be replaced) and, on Unix, its owner and group when the process may set them (as root, or a group the user belongs to). When the old group cannot be kept, the new file's group bits are set from its "other" bits, so a file that only its group could read does not become readable by the user's own group. The setuid, setgid and sticky bits are dropped. Other metadata is not kept: hard links to the old file keep the old contents, and extended attributes, ACLs and the creation time belong to the old file. A new target gets Options.Perm (0o666 by default), less the umask, as with os.WriteFile.
@@ -47,6 +49,7 @@ Experimental: tested on Linux. The Windows (MoveFileEx) and macOS code is compil
 ## Index
 
 - [Variables](<#variables>)
+- [func Rename(src, name string, o \*Options) error](<#Rename>)
 - [func WriteFile(name string, data []byte, o \*Options) error](<#WriteFile>)
 - [type File](<#File>)
   - [func Create(name string, o \*Options) (\*File, error)](<#Create>)
@@ -66,6 +69,17 @@ Experimental: tested on Linux. The Windows (MoveFileEx) and macOS code is compil
 ```go
 var ErrNotRegular = errors.New("atomicfile: target is not a regular file")
 ```
+
+<a name="Rename"></a>
+## func Rename
+
+```go
+func Rename(src, name string, o *Options) error
+```
+
+Rename puts the finished file src in place of the file name atomically, as Commit does for a File: it syncs src, gives it the permissions (and owner, on Unix, where allowed) of an existing name, makes the backup if o asks for one, renames src over name and syncs the folder. It is for files that must outlive the process before they are published, such as a download's ".part" file that a later run resumes; for anything else Create is simpler. src must be a regular file on the same file system as name (after following symbolic links at name), usually in the same folder; otherwise the rename fails and nothing changes; a symbolic link at src is refused. o.Perm is not used: src keeps its own permissions when name does not exist.
+
+When Rename returns nil, src is gone and name has its contents, on disk. When it returns an error, name is unchanged (unless the error is from the final folder sync) and src is left where it was. Rename returns ErrNotRegular if name exists and is not a regular file.
 
 <a name="WriteFile"></a>
 ## func WriteFile
@@ -250,7 +264,7 @@ WriteString is like Write but writes the contents of s.
 <a name="Options"></a>
 ## type Options
 
-Options configure WriteFile and Create. A nil \*Options means all defaults.
+Options configure WriteFile, Create and Rename. A nil \*Options means all defaults.
 
 ```go
 type Options struct {

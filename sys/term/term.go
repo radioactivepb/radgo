@@ -22,14 +22,14 @@ var (
 	// matches errors.ErrUnsupported.
 	ErrUnsupported = errs.Unsupported("term: not supported on this system")
 	// ErrTooLarge is returned by ReadPassword for a line over
-	// DefaultMaxPassword bytes.
+	// MaxPassword bytes.
 	ErrTooLarge = errors.New("term: password too long")
 )
 
-// DefaultMaxPassword is the longest line ReadPassword returns, in bytes.
+// MaxPassword is the longest line ReadPassword returns, in bytes.
 // It is fixed. Linux's line discipline holds at most 4095 bytes of a
 // line in canonical mode anyway.
-const DefaultMaxPassword = 4096
+const MaxPassword = 4096
 
 // Winsize is a terminal's size in cells and, where the system knows it,
 // in pixels. It is the type sys/pty uses.
@@ -145,7 +145,7 @@ func EnableVT(f *os.File) error {
 // At end of input it returns what was typed, or io.EOF if nothing was.
 // (On Linux and macOS Ctrl-D ends the input at the start of a line; after
 // some text it takes two. On Windows Ctrl-Z then Enter does.) A line over
-// DefaultMaxPassword bytes is read to its end and dropped, and
+// MaxPassword bytes is read to its end and dropped, and
 // ReadPassword returns ErrTooLarge. It blocks until the line is in and
 // cannot be cancelled. On Windows f is the console input (os.Stdin).
 func ReadPassword(f *os.File) ([]byte, error) {
@@ -156,7 +156,7 @@ func ReadPassword(f *os.File) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := readLine(f, DefaultMaxPassword)
+	b, err := readLine(f, MaxPassword)
 	if rerr := restore(f, old); err == nil && rerr != nil {
 		clear(b)
 		return nil, rerr

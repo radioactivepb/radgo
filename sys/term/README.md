@@ -63,10 +63,10 @@ Experimental: the Linux code is tested on ptys from sys/pty, never on a real ter
 
 ## Constants
 
-<a name="DefaultMaxPassword"></a>DefaultMaxPassword is the longest line ReadPassword returns, in bytes. It is fixed. Linux's line discipline holds at most 4095 bytes of a line in canonical mode anyway.
+<a name="MaxPassword"></a>MaxPassword is the longest line ReadPassword returns, in bytes. It is fixed. Linux's line discipline holds at most 4095 bytes of a line in canonical mode anyway.
 
 ```go
-const DefaultMaxPassword = 4096
+const MaxPassword = 4096
 ```
 
 ## Variables
@@ -84,7 +84,7 @@ var (
     // matches errors.ErrUnsupported.
     ErrUnsupported = errs.Unsupported("term: not supported on this system")
     // ErrTooLarge is returned by ReadPassword for a line over
-    // DefaultMaxPassword bytes.
+    // MaxPassword bytes.
     ErrTooLarge = errors.New("term: password too long")
 )
 ```
@@ -116,7 +116,7 @@ func ReadPassword(f *os.File) ([]byte, error)
 
 ReadPassword reads a line from the terminal f with echo off and returns it without its line ending. The terminal's mode is restored before it returns. Line editing (Backspace) works as usual, and Ctrl\-C still interrupts the program; a program that handles SIGINT (os/signal) itself while ReadPassword waits must restore the mode it saved with GetState, or echo stays off. ReadPassword does not write a prompt or the newline the user typed, which is not echoed: write both to the terminal (usually os.Stderr) yourself.
 
-At end of input it returns what was typed, or io.EOF if nothing was. (On Linux and macOS Ctrl\-D ends the input at the start of a line; after some text it takes two. On Windows Ctrl\-Z then Enter does.) A line over DefaultMaxPassword bytes is read to its end and dropped, and ReadPassword returns ErrTooLarge. It blocks until the line is in and cannot be cancelled. On Windows f is the console input (os.Stdin).
+At end of input it returns what was typed, or io.EOF if nothing was. (On Linux and macOS Ctrl\-D ends the input at the start of a line; after some text it takes two. On Windows Ctrl\-Z then Enter does.) A line over MaxPassword bytes is read to its end and dropped, and ReadPassword returns ErrTooLarge. It blocks until the line is in and cannot be cancelled. On Windows f is the console input (os.Stdin).
 
 <details><summary>Example</summary>
 <p>

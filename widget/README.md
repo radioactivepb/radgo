@@ -8954,8 +8954,7 @@ In a right\-to\-left layout (Base.Direction) the first tile is at the top right,
 
 Make one with NewGridView; the zero GridView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Inline rename and type\-ahead (\#270) and section headers (\#275) are not part of it yet.
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Dragging tiles out (\#235) and section headers (\#275) are not part of it yet.
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Section headers (\#275) are not part of it yet.
 
 ```go
 type GridView struct {
@@ -9221,6 +9220,7 @@ func (g *GridView) DragOver(d *Drag, pos gfx.Point) window.DragAction
 ```
 
 DragOver shows where d would drop and returns what it would do (DragTarget). The grid takes drags when OnDragOver is set.
+
 <a name="GridView.EditingTile"></a>
 ### func (\*GridView) EditingTile
 
@@ -12971,6 +12971,7 @@ func (r *Root) App() *App
 App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
 
 Experimental: new in 2.1.
+
 <a name="Root.BeginDrag"></a>
 ### func (\*Root) BeginDrag
 
@@ -14758,29 +14759,6 @@ SettingsPage is one category of a SettingsView: a title and sections. Make one w
 ```go
 type SettingsPage struct {
     Flex
-<a name="ShortcutEditor"></a>
-## type ShortcutEditor
-
-ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
-
-Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S". A plain Tab or Shift\+Tab is not recorded: it moves the focus as usual, which cancels the recording.
-
-Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too. Conflicts are only among the keymap's actions: actions not in it, and keys that widgets handle themselves (such as Ctrl\+C in a text field), are not checked.
-
-Every change goes through the Keymap, so the app can save Keymap.State from Keymap.OnChange (which also hears the app's own Set and Reset calls) or from the editor's OnChange (which hears only the user). The texts come from the Root's Strings.
-
-Make one with NewShortcutEditor.
-
-```go
-type ShortcutEditor struct {
-    Flex
-
-    // OnChange is called after the user changed shortcuts in the
-    // editor (recorded, cleared or reset them), with the action whose
-    // shortcuts changed, or nil after Reset All changed any. It is
-    // called only for the user's edits, after Keymap.OnChange, and not
-    // for the app's calls to the Keymap.
-    OnChange func(a *Action)
     // contains filtered or unexported fields
 }
 ```
@@ -15193,6 +15171,34 @@ func (v *SettingsView) SetQuery(s string)
 ```
 
 SetQuery puts s in the search field and filters the rows at once.
+
+<a name="ShortcutEditor"></a>
+## type ShortcutEditor
+
+ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
+
+Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S". A plain Tab or Shift\+Tab is not recorded: it moves the focus as usual, which cancels the recording.
+
+Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too. Conflicts are only among the keymap's actions: actions not in it, and keys that widgets handle themselves (such as Ctrl\+C in a text field), are not checked.
+
+Every change goes through the Keymap, so the app can save Keymap.State from Keymap.OnChange (which also hears the app's own Set and Reset calls) or from the editor's OnChange (which hears only the user). The texts come from the Root's Strings.
+
+Make one with NewShortcutEditor.
+
+```go
+type ShortcutEditor struct {
+    Flex
+
+    // OnChange is called after the user changed shortcuts in the
+    // editor (recorded, cleared or reset them), with the action whose
+    // shortcuts changed, or nil after Reset All changed any. It is
+    // called only for the user's edits, after Keymap.OnChange, and not
+    // for the app's calls to the Keymap.
+    OnChange func(a *Action)
+    // contains filtered or unexported fields
+}
+```
+
 <a name="NewShortcutEditor"></a>
 ### func NewShortcutEditor
 
@@ -16342,6 +16348,7 @@ type Strings struct {
     // sidebar's name.
     SearchSettings     string // "Search settings"
     SettingsCategories string // "Categories"
+
     // ShortcutEditor: the filter field's placeholder and name, the
     // shortcut column's title (the command column's is Command), the
     // table's name, the buttons, the prompt shown while a shortcut is

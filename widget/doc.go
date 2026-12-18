@@ -124,8 +124,8 @@
 // screen. Tab keeps moving focus in tree order, which is reading order.
 // The menu bar's titles start at the right, menus hang from the right
 // edge of their title and submenus open to the left (a Layer's Side is
-// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
-// Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
+// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes,
+// Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
 // SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb,
 // Chip, Badge, SegmentedControl and Avatar's status dot are mirrored
 // too. Scroll bars are at the left, and a
@@ -190,15 +190,15 @@
 // # Remembering window and layout state
 //
 // A StateKeeper restores a SavedState (window size, maximized and
-// fullscreen, SplitView ratios, Table column widths, sorting and shown
-// columns, the shown Tabs page, expanded Tree nodes) and captures it
-// again, for the app to keep between launches, typically as a field of
-// its settings struct in radlib's app/settings (see
-// ExampleStateKeeper). Widgets are
-// opted in one by one under names the app picks. The window's position
-// is not kept (radui cannot place a top-level window, and Wayland lets
-// no app do it). Status: the widget part is tested; the window part is
-// tested against a stand-in window only, not yet on a real desktop.
+// fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table
+// column widths, sorting and shown columns, the shown Tabs page,
+// expanded Tree nodes) and captures it again, for the app to keep
+// between launches, typically as a field of its settings struct in
+// radlib's app/settings (see ExampleStateKeeper). Widgets are opted in
+// one by one under names the app picks. The window's position is not
+// kept (radui cannot place a top-level window, and Wayland lets no app
+// do it). Status: the widget part is tested; the window part is tested
+// against a stand-in window only, not yet on a real desktop.
 //
 // # Table cells and columns
 //
@@ -279,7 +279,7 @@
 // NewTheme or NewThemeFonts.
 //
 // Plain data types are made as literals, and their zero fields mean the
-// default: Layer, MenuItem, Toast, Span, Block, TableColumn, TextStyle,
+// default: Layer, MenuItem, Toast, Span, Block, TableColumn, Pane, TextStyle,
 // Tokens, Insets, Size and Constraints. A zero Tokens is the built-in
 // look.
 //

@@ -107,18 +107,18 @@ func serve(fd int, data string) {
 	// An fd the poller cannot serve (a regular file) does not wait.
 	syscall.SetNonblock(fd, true)
 	f := os.NewFile(uintptr(fd), "clipboard")
+	stall, end := serveStall, time.Now().Add(serveTotal) // read here, not in the goroutine: tests set them
 	go func() {
 		defer func() {
 			f.Close()
 			<-serveSlots
 		}()
-		end := time.Now().Add(serveTotal)
 		for len(data) > 0 {
 			now := time.Now()
 			if !now.Before(end) {
 				return // too slow over all: the reader gets what it took
 			}
-			dl := now.Add(serveStall)
+			dl := now.Add(stall)
 			if dl.After(end) {
 				dl = end
 			}

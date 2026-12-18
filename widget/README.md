@@ -18588,14 +18588,16 @@ Input:
 
 - Pinch (touchscreen or touchpad), and Ctrl with the wheel or a touchpad scroll, zoom about the pointer. With WheelZooms set, the plain mouse wheel does too.
 - Otherwise the wheel and touchpad scroll pan (Shift turns the wheel sideways), as does dragging with the left or middle button or a finger, which keeps gliding when lifted. A scroll that cannot pan any further goes to the parent, so a ZoomView inside a ScrollView lets the page scroll.
-- Double click zooms to 100% about the pointer (to twice the fit when the fit is already 100% or more), or back to the fit.
-- With the keyboard focus: \+ and \- zoom about the centre, 0 fits, 1 shows 100%, the arrow keys and Page Up/Down pan, Home shows the top start corner and End the bottom end corner. Keys with Ctrl, Alt or Super are left to the app (Ctrl\+\+ may be its UI zoom).
+- Double click zooms to 100% about the pointer (to twice the fit when the fit is already 100% or more), or back to the fit (the last SetFit, FitContain by default).
+- With the keyboard focus: \+ and \- zoom about the centre, 0 fits (the same fit), 1 shows 100%, the arrow keys and Page Up/Down pan, Home shows the top start corner and End the bottom end corner. Keys with Ctrl, Alt or Super are left to the app (Ctrl\+\+ may be its UI zoom).
 
 Content is not mirrored right to left (a picture or a map has no reading direction) and the arrow keys pan the way they point; Home and End follow the layout direction, so Home shows the top right corner in a right\-to\-left layout.
 
 For assistive technology it is an image (named by Base.Label) whose value is the zoom, from the lowest to the highest, read as a percentage; increment and decrement zoom in and out a step, and setting the value zooms about the centre.
 
 Make one with NewZoomView. Use it from the UI goroutine.
+
+Status: experimental (new in 2.1). Tested with an offscreen Root only; pinch and touch are untested on a real desktop.
 
 ```go
 type ZoomView struct {

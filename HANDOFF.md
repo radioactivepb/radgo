@@ -1,6 +1,6 @@
 # Hand-off: radlib-go and radui-go
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 1 AM CT** (deep hunt 9, docs, feature run-through). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 2 AM CT** (deep hunt 9, docs, feature run-through, 11 new 2.1 branches). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
 Read in this order:
 1. This file.
@@ -115,6 +115,13 @@ There are 15 feature branches. All are pushed, reviewed twice and confirmed appr
 - Duplicate `procRegisterClipboardFormatW` (52 vs 186).
 - radui #214 tracks removing the duplication between the DnD and clipboard code.
 - For DECISIONS and README conflicts, keep both sides.
+
+**Built Dec 18 (night), reviewed + approved, NOT merged (merge after the v2.0.0 tag, after the 15 branches above):**
+- radlib: `v2-464-atomicfile-flock` (8233184f, #464 #465) -> then `v2-469-settings` (eade7c12, #469, built on top of 464); `v2-466-retry` (137bd3d6, #466); `v2-472-undo` (36b06bc9, #472).
+- radui: `v2-222-action` (641517aa, #222; UpdateUndo takes an UndoState that radlib app/undo satisfies), `v2-223-widgettest` (f846598f), `v2-224-varlist` (b6487f69; also fixes Root.Layout dropping Relayout during Arrange), `v2-230-findbar` (b389d4c6), `v2-231-tasks` (2727dc2e), `v2-76-x11-followups` (4b5d246a, #76), `v2-50-windows-ime` (66cc11ed, #50, rebuilt from desk/win-ime; delete desk/win-ime only after it merges; behaviour change: Windows start with the IME detached, goes in 2.1 notes).
+- Merge conflicts expected only in DECISIONS.md (append lines: keep both) plus those listed in each issue comment; #50 vs v2-49 has 5 trivial conflicts. Regenerate radui widget/README.md once after the batch. 2.1 notes need: Root.Layout second pass, #50 IME change, new widget API under the v2 promise.
+- Open nits (not filed): app/settings reserved-key check only sees default values; Reload with pending changes + damaged file skips system/env reload; sqlite DEFAULT -'abc' / -0.0.
+- Bugs still open need Josh: radlib #15 #51 (DWG data), radui #20 (HiDPI on real machines), #214 (after 2.1 merges).
 
 **New 2.1/2.2 issues (Dec 18 feature run-through):** Opus surveyed both repos for app-useful gaps; Fable sorted them per Josh's rule (2.1 = immediately useful, 2.2 = somewhat useful, v2.x-backlog = nice to have) and filed 62 `feature` issues: radlib #464-#494, radui #222-#252 (radui v2.x-backlog milestone created). Lead accepted Fable's sort. Josh lets the lead pick milestones for new ideas without asking. Table and build order: `/mnt/project-files/reviews/feature-runthrough-2026-12-18/SORTED.md`. v2.1.0 is now large (26 new issues on top of the 15 branches).
 

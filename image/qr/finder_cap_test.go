@@ -37,7 +37,18 @@ func TestFinderCandidatesCapped(t *testing.T) {
 	if n > maxFinderCands {
 		t.Errorf("%d candidates; want at most %d", n, maxFinderCands)
 	}
-	if el > 2*time.Second {
-		t.Errorf("findFinders on 160000x24 took %v; want linear work", el)
+	// Compare with a quarter of the width instead of a fixed time limit,
+	// so a slow or busy CI runner does not fail it: linear work takes
+	// about 4x as long, the uncapped quadratic work about 16x. The best
+	// of two runs each keeps scheduler noise out.
+	small, _ := run(40_000)
+	if s2, _ := run(40_000); s2 < small {
+		small = s2
+	}
+	if e2, _ := run(160_000); e2 < el {
+		el = e2
+	}
+	if el > 10*small && el > 200*time.Millisecond {
+		t.Errorf("findFinders: 4x the width took %v vs %v (%.1fx); want linear work", el, small, float64(el)/float64(small))
 	}
 }

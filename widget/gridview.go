@@ -51,6 +51,10 @@ const (
 // arrow moves the cursor without selecting, Ctrl (Command) + Space
 // toggles the cursor tile and Ctrl (Command) + A selects every tile.
 //
+// With OnDragStart set, tiles can be dragged to other widgets and out
+// to other applications; OnDragOver and OnDrop make the grid a drop
+// target, between tiles or onto one (see Drag).
+//
 // Base.ContextMenu works on tiles: a right click on an unselected tile
 // selects it first, and a right click on empty space clears the
 // selection, so the menu can act on Selected.
@@ -64,9 +68,8 @@ const (
 //
 // Experimental: new in 2.1 and tested only in the package's tests
 // (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop. Inline rename and type-ahead (#270),
-// dragging tiles out (#235) and section headers (#275) are not part of
-// it yet.
+// an application on a desktop. Inline rename and type-ahead (#270)
+// and section headers (#275) are not part of it yet.
 type GridView struct {
 	Base
 	s     scrollState
@@ -98,6 +101,22 @@ type GridView struct {
 	// OnActivate on a double click or Enter.
 	OnSelect   func()
 	OnActivate func(i int)
+	// OnDragStart, if set, lets the user drag tiles to other widgets and
+	// applications (see Drag): dragging a selected tile drags the
+	// selection, another tile drags that tile alone. It gets the tiles,
+	// in order, and returns the drag to start, or nil to refuse; the
+	// grid fills in Source, Items (the tiles), Count, Label and Icon
+	// where they are unset. A press on a tile of a multiple selection
+	// then picks only on release, so the whole selection can be dragged.
+	OnDragStart func(tiles []int) *Drag
+	// OnDragOver, if set, makes the grid a drop target: it returns what
+	// dropping d at at would do (window.DragMove or DragCopy), or
+	// DragNone to refuse. The grid asks for a drop onto the tile under
+	// the pointer, or into the gap before or after it, whichever the
+	// pointer is closer to first, then the other; over empty space, for
+	// the nearest gap. OnDrop does the drop.
+	OnDragOver func(d *Drag, at DropAt) window.DragAction
+	OnDrop     func(d *Drag, at DropAt, action window.DragAction)
 
 	placeholder Widget // shown while there are no tiles (SetPlaceholder)
 
@@ -122,11 +141,14 @@ type GridView struct {
 	bandIn     map[int]bool // the tiles the band touched at its last move
 	bandToggle bool         // the band toggles against bandBase (Ctrl)
 	stopAuto   func()
+
+	dnd gridDnd // drag and drop (gridview_dnd.go)
 }
 
 // NewGridView returns a grid of n tiles labeled by label.
 func NewGridView(n int, label func(i int) string) *GridView {
 	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, tiles: map[int]Widget{}}
+	g.dnd.press = -1
 	g.s.owner = &g.Base
 	g.s.area = func() gfx.Rect { return fieldScrollArea(&g.Base) }
 	g.s.v = true
@@ -579,6 +601,7 @@ func (g *GridView) PaintOver(p *Painter) {
 		p.StrokeRound(b, 0, 1, t.Accent.WithAlpha(180))
 		p.Restore()
 	}
+	g.paintDrop(p)
 	g.s.paintBars(p)
 	p.StrokeRound(g.Bounds(), t.Radius, 1, t.Border)
 }
@@ -663,6 +686,10 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 	}
 	switch e.Kind {
 	case PointerMove, PointerEnter:
+		if g.pressed && g.dnd.press >= 0 {
+			g.pressMove(e.Pos)
+			return true
+		}
 		if g.bandPress {
 			g.bandMove(e.Pos)
 			return true
@@ -691,7 +718,7 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			return false
 		}
 		if i >= 0 {
-			g.pick(i, e.Mods, cmd)
+			g.pressTile(i, e)
 			if e.Clicks == 2 {
 				g.activate(i)
 			}
@@ -716,9 +743,11 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 		g.bandIn = map[int]bool{}
 		return true
 	case PointerUp:
+		g.pressUp()
 		g.endBand(true)
 		return true
 	case PointerCancel:
+		g.dnd.press, g.dnd.deferred = -1, false
 		g.endBand(false)
 	}
 	return false

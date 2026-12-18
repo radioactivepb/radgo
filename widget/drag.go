@@ -1,0 +1,465 @@
+package widget
+
+import (
+	"os"
+	"slices"
+	"strconv"
+	"sync"
+
+	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Drag is a drag and drop of items between widgets: rows of a List,
+// Table or Tree, tiles of a GridView, or a widget of your own that calls
+// Root.BeginDrag. While the pointer stays in the window the drag runs
+// inside the app: the items travel as Go values (Items), a drag image
+// follows the pointer, and targets (DragTarget) show where the items
+// would go. When the pointer leaves the window the drag is handed to the
+// desktop, carrying Files, Text and Data for other applications, and
+// Items again if it comes back to a window of this process.
+//
+// A drop moves the items unless the user holds the copy key (Control;
+// Option on macOS), as file managers do; a target may choose otherwise
+// (DragTarget.DragOver).
+//
+// A drag that comes from another application is a Drag too, with no
+// Source and no Items: Mimes says what it offers, and at the drop Files,
+// Text and Data hold what was dropped.
+//
+// Experimental: new in 2.1 and tested only in the package's tests
+// (offscreen, with a fake host); handing the drag to the desktop has
+// not been tried on a real desktop yet.
+type Drag struct {
+	// Source is the widget the drag started from (for a Tree, the Tree);
+	// nil for a drag from another application.
+	Source Widget
+	// Items is what is dragged, for targets in this process: the views
+	// set the dragged indices ([]int: rows or tiles) when OnDragStart
+	// leaves it nil; set it to your own values (the nodes, the tracks).
+	Items any
+	// Count is how many items are dragged, shown on the drag image when
+	// over 1; the views set it.
+	Count int
+	// Label and Icon make the drag image: the views set Label to the
+	// first dragged item's label when it is empty.
+	Label string
+	Icon  Icon
+	// Files, Text and Data are offered to other applications once the
+	// drag leaves the window: Files as text/uri-list (absolute paths),
+	// Text as text/plain;charset=utf-8, and Data as further types by
+	// MIME type. For a drag from another application they hold what was
+	// dropped (Files: the local files of a text/uri-list; at most
+	// urilist.DefaultMaxURIs).
+	Files []string
+	Text  string
+	Data  map[string][]byte
+	// OnEnd, if set, is called once the drag is over with what the
+	// target did: window.DragNone (cancelled or refused), DragCopy or
+	// DragMove. A drag handed to the desktop ends when the desktop says
+	// so; another application may report a move where the user did not
+	// ask for one (see window.DragEndEvent).
+	OnEnd func(action window.DragAction)
+
+	mimes   []string // offered types of a drag from outside
+	mime    string   // the type a drop from outside is taken in
+	copyKey bool
+	root    *Root // the Root running it inside the window
+	pos     gfx.Point
+	out     bool              // handed to the desktop
+	noOut   bool              // the desktop refused it
+	id      uint64            // its session (dragSession)
+	action  window.DragAction // what the target under it would do
+	done    window.DragAction // what a drop in this process did
+	dropped bool
+	img     *text.Layout
+	imgRect gfx.Rect // where the image was painted, window coordinates
+	endHook func()   // the source view's own end, before OnEnd
+}
+
+// finish reports the end of the drag to its source.
+func (d *Drag) finish(act window.DragAction) {
+	if h := d.endHook; h != nil {
+		d.endHook = nil
+		h()
+	}
+	if d.OnEnd != nil {
+		d.OnEnd(act)
+	}
+}
+
+// CopyKey reports whether the user holds the copy key (Control; Option
+// on macOS): targets that can move or copy should copy.
+func (d *Drag) CopyKey() bool { return d.copyKey }
+
+// Mimes returns the MIME types a drag from another application offers;
+// nil for a drag from this process.
+func (d *Drag) Mimes() []string { return d.mimes }
+
+// DragTarget is implemented by widgets that take a Drag. The Root asks
+// the widgets under the pointer, innermost first, and the first that
+// answers other than DragNone is the target.
+type DragTarget interface {
+	// DragOver returns what dropping d at pos (the widget's own
+	// coordinates) would do, window.DragMove or DragCopy, and shows
+	// where it would go; DragNone refuses and shows nothing. It is
+	// called as the pointer moves, the copy key changes, or the widget
+	// scrolls under the pointer.
+	DragOver(d *Drag, pos gfx.Point) window.DragAction
+	// DragLeave tells a target that accepted d that the pointer left it
+	// or the drag ended, and comes before DragDrop: it stops showing
+	// where the items would go.
+	DragLeave(d *Drag)
+	// DragDrop drops d at pos; action is what DragOver last returned.
+	DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+}
+
+// DropAt says where a drag would drop in a List, Table, Tree or
+// GridView: onto item Index (a folder row, a playlist) when On is set,
+// else into the gap before item Index (Count for after the last).
+type DropAt struct {
+	Index int
+	On    bool
+}
+
+// dragMime is the type that carries a drag of this process through the
+// desktop and back: its data is the session number.
+const dragMime = "application/x-radui-drag"
+
+// dragSession is the drag of this process, if any: one pointer drags one
+// thing at a time, even across windows.
+var dragSession struct {
+	sync.Mutex
+	d    *Drag
+	next uint64
+}
+
+func sessionDrag(id []byte) *Drag {
+	dragSession.Lock()
+	defer dragSession.Unlock()
+	if d := dragSession.d; d != nil && (id == nil || string(id) == d.sessionID()) {
+		return d
+	}
+	return nil
+}
+
+// sessionID names d's session to the desktop: the process and the
+// drag's number, so a drag from another process using this package is
+// not taken for this one.
+func (d *Drag) sessionID() string {
+	return strconv.Itoa(os.Getpid()) + "-" + strconv.FormatUint(d.id, 10)
+}
+
+// osData returns what the desktop carries for d.
+func (d *Drag) osData() map[string][]byte {
+	m := make(map[string][]byte, len(d.Data)+3)
+	for k, v := range d.Data {
+		m[k] = v
+	}
+	var uris []string
+	for _, f := range d.Files {
+		if u, err := urilist.FileURI(f); err == nil {
+			uris = append(uris, u)
+		}
+	}
+	if len(uris) > 0 {
+		if b, err := urilist.Format(uris); err == nil {
+			m[urilist.MIMEType] = b
+		}
+	}
+	if d.Text != "" {
+		m["text/plain;charset=utf-8"] = []byte(d.Text)
+	}
+	m[dragMime] = []byte(d.sessionID())
+	return m
+}
+
+// dropMimePref is the order a drop from outside is taken in.
+var dropMimePref = []string{urilist.MIMEType, "text/plain;charset=utf-8", "text/plain"}
+
+// pickDropMime returns the type a drop from outside is taken in: the
+// first of dropMimePref offered, else the first offered, never dragMime
+// (a drag of another process using this package, or one that ended).
+func pickDropMime(offered []string) string {
+	for _, m := range dropMimePref {
+		if slices.Contains(offered, m) {
+			return m
+		}
+	}
+	for _, m := range offered {
+		if m != dragMime {
+			return m
+		}
+	}
+	return ""
+}
+
+// fill puts dropped data from another application into d.
+func (d *Drag) fill(mime string, data []byte) {
+	d.Data = map[string][]byte{mime: data}
+	switch mime {
+	case urilist.MIMEType:
+		uris, _ := urilist.Parse(data, nil)
+		for _, u := range uris {
+			if p, err := urilist.FilePath(u); err == nil {
+				d.Files = append(d.Files, p)
+			}
+		}
+	case "text/plain;charset=utf-8", "text/plain":
+		d.Text = string(data)
+	}
+}
+
+// BeginDrag starts dragging d inside the window; call it from a
+// PointerMove while a button is held, as StartDrag. Unlike StartDrag,
+// which hands raw data to the desktop at once, the drag stays in the
+// app while the pointer is in the window (see Drag). The widget that
+// had the press gets a PointerCancel. It reports whether the drag began:
+// false with no button held or a drag already running.
+func (r *Root) BeginDrag(d *Drag) bool {
+	if d == nil || r.drag != nil || r.buttons == 0 {
+		return false
+	}
+	dragSession.Lock()
+	dragSession.next++
+	d.id = dragSession.next
+	dragSession.d = d
+	dragSession.Unlock()
+	d.root, d.out, d.dropped, d.done = r, false, false, window.DragNone
+	if d.Label != "" || d.Icon != nil || d.Count > 1 {
+		face := r.theme.Body()
+		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true})
+	}
+	if c := r.capture; c != nil {
+		r.capture = nil
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+	}
+	r.drag = d
+	r.dragMove(r.pointer)
+	return true
+}
+
+// Dragging returns the drag running in or over the window, or nil.
+func (r *Root) Dragging() *Drag {
+	if r.drag != nil {
+		return r.drag
+	}
+	return r.over
+}
+
+// dragMove follows the pointer during a drag inside the window.
+func (r *Root) dragMove(p gfx.Point) {
+	d := r.drag
+	r.pointer = p
+	r.damageDragImage(d)
+	d.pos = p
+	if !r.windowRect().Contains(p) && !d.noOut {
+		r.dragOut()
+		return
+	}
+	r.dragOver(d, p)
+	r.damageDragImage(d)
+}
+
+// refreshDrag asks the target again, as a view scrolls or expands under
+// a pointer that stands still.
+func (r *Root) refreshDrag() {
+	switch {
+	case r.drag != nil && !r.drag.out:
+		r.dragMove(r.drag.pos)
+	case r.over != nil:
+		r.dragOver(r.over, r.over.pos)
+	}
+}
+
+// dragOver finds the target under p for d and returns what it would do.
+func (r *Root) dragOver(d *Drag, p gfx.Point) window.DragAction {
+	d.copyKey = r.mods.Has(dragCopyMod)
+	d.pos = p
+	var target Widget
+	act := window.DragNone
+	for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
+		if dt, ok := w.(DragTarget); ok && !w.WidgetBase().Disabled() {
+			if a := dt.DragOver(d, w.WidgetBase().ToLocal(p)); a != window.DragNone {
+				target, act = w, a
+				break
+			}
+		}
+	}
+	r.setDragTarget(d, target)
+	d.action = act
+	return act
+}
+
+// setDragTarget makes w the target of d, telling the one before.
+func (r *Root) setDragTarget(d *Drag, w Widget) {
+	if old := r.dropTarget; old != w {
+		if dt, ok := old.(DragTarget); ok && old.WidgetBase().root == r {
+			dt.DragLeave(d)
+		}
+		if old != nil {
+			old.WidgetBase().Invalidate()
+		}
+		r.dropTarget = w
+		if w != nil {
+			w.WidgetBase().Invalidate()
+		}
+	}
+}
+
+// dragOut hands the drag to the desktop as the pointer leaves the
+// window. If the host takes no part in drag and drop the drag stays in
+// the app, with no target, until the pointer comes back.
+func (r *Root) dragOut() {
+	d := r.drag
+	r.setDragTarget(d, nil)
+	d.action = window.DragNone
+	dr, ok := r.host.(Dragger)
+	if !ok || !dr.StartDrag(d.osData()) {
+		d.noOut = true
+		return
+	}
+	r.damageDragImage(d)
+	d.out = true
+	r.buttons = 0
+}
+
+// dragRelease drops the drag running inside the window.
+func (r *Root) dragRelease(p gfx.Point) {
+	d := r.drag
+	act := window.DragNone
+	if !r.windowRect().Contains(p) {
+		r.setDragTarget(d, nil)
+	} else {
+		act = r.dragOver(d, p)
+	}
+	t := r.dropTarget
+	r.setDragTarget(d, nil)
+	r.endDrag(window.DragNone) // the image goes before the drop runs
+	if dt, ok := t.(DragTarget); ok && act != window.DragNone {
+		dt.DragDrop(d, t.WidgetBase().ToLocal(p), act)
+	}
+	d.finish(act)
+}
+
+// cancelDrag ends the drag running inside the window with nothing
+// dropped.
+func (r *Root) cancelDrag() {
+	d := r.drag
+	if d == nil || d.out {
+		return
+	}
+	r.setDragTarget(d, nil)
+	r.endDrag(window.DragNone)
+	d.finish(window.DragNone)
+}
+
+// endDrag clears the Root's drag; it does not call OnEnd.
+func (r *Root) endDrag(window.DragAction) {
+	d := r.drag
+	r.damageDragImage(d)
+	r.drag = nil
+	dragSession.Lock()
+	if dragSession.d == d {
+		dragSession.d = nil
+	}
+	dragSession.Unlock()
+	r.updateHover()
+}
+
+// dragEnded handles the desktop's end of a drag this Root handed out,
+// reporting whether the event was for it.
+func (r *Root) dragEnded(e window.DragEndEvent) bool {
+	d := r.drag
+	if d == nil || !d.out {
+		return false
+	}
+	act := e.Action
+	if d.dropped {
+		act = d.done // a drop in this process knows what it did
+	}
+	r.endDrag(act)
+	d.finish(act)
+	return true
+}
+
+// dragImageRect returns where d's image goes, in window coordinates.
+func (r *Root) dragImageRect(d *Drag) gfx.Rect {
+	if d.img == nil {
+		return gfx.Rect{}
+	}
+	t := r.theme
+	h := max(d.img.Height, 16) + t.Padding
+	w := d.img.Width + t.Padding
+	if d.Icon != nil {
+		w += 16 + t.Padding/2
+	}
+	if d.Count > 1 {
+		w += h*0.8 + t.Padding/2
+	}
+	return gfx.Rect{X: d.pos.X + 12, Y: d.pos.Y + 6, W: w + t.Padding, H: h}
+}
+
+func (r *Root) damageDragImage(d *Drag) {
+	if d == nil {
+		return
+	}
+	if !d.imgRect.Empty() {
+		r.damage(d.imgRect.Inset(-8))
+	}
+	d.imgRect = gfx.Rect{}
+	if r.drag == d && !d.out {
+		d.imgRect = r.dragImageRect(d)
+		if !d.imgRect.Empty() {
+			r.damage(d.imgRect.Inset(-8))
+		}
+	}
+}
+
+// paintDragImage draws the image of the drag running in the window over
+// everything else.
+func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
+	d := r.drag
+	if d == nil || d.out || d.img == nil {
+		return
+	}
+	b := r.dragImageRect(d)
+	if b.Intersect(region.Inset(-8)).Empty() {
+		return
+	}
+	scale := r.scale()
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	c.Save()
+	c.ResetClip()
+	c.SetTransform(gfx.Scale(scale, scale))
+	c.ClipRect(region)
+	defer c.Restore()
+	t := r.theme
+	p.Shadow(b, t.Radius, 6, gfx.Color{A: 60})
+	p.FillRound(b, t.Radius, t.Field.WithAlpha(235))
+	p.StrokeRound(b, t.Radius, 1, t.Border)
+	x := b.X + t.Padding
+	if d.Icon != nil {
+		d.Icon(p, gfx.Rect{X: x, Y: b.Y + (b.H-16)/2, W: 16, H: 16}, t.Text)
+		x += 16 + t.Padding/2
+	}
+	p.DrawLayout(d.img, x, b.Y+(b.H-d.img.Height)/2, t.Text)
+	if d.action == window.DragCopy {
+		// A plus at the corner: the drop copies.
+		cx, cy := b.X, b.Y
+		p.FillCircle(cx, cy, 6, t.Accent)
+		p.Line(cx-3, cy, cx+3, cy, 1.5, t.AccentText)
+		p.Line(cx, cy-3, cx, cy+3, 1.5, t.AccentText)
+	}
+	if d.Count > 1 {
+		s := b.H * 0.8
+		cx, cy := b.X+b.W-t.Padding-s/2, b.Y+b.H/2
+		p.FillCircle(cx, cy, s/2, t.Accent)
+		n := t.Face(Bold, t.FontSize*0.8).Layout(strconv.Itoa(d.Count), text.Options{})
+		p.DrawLayout(n, cx-n.Width/2, cy-n.Height/2, t.AccentText)
+	}
+}

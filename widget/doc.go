@@ -38,6 +38,13 @@
 //		)
 //	})
 //
+// The App that RunApp runs (Root.App) opens more windows in the same
+// loop, with the same theme, locale and accessibility connection
+// (App.OpenWindow), lists them (App.Roots, App.Active) and quits
+// (App.Quit); RunApp returns when the last window has closed.
+// Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway
+// headless), untested on Windows and macOS.
+//
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands
 // from the app's menus.

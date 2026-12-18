@@ -202,8 +202,8 @@ func (c *Cache) Delete(uri string) error {
 // otherwise it makes one with Make, saves it in the cache and returns
 // it. When the file cannot be made into a thumbnail (not an image, an
 // unsupported format, damaged, over a limit) the failure is recorded
-// (with Options.App) and later calls return ErrFailed at once, until
-// the file changes.
+// (with Options.App, and unless the file is empty or changed meanwhile)
+// and later calls return ErrFailed at once, until the file changes.
 //
 // Errors: ErrInCache for a file inside the cache folder, ErrFailed
 // (wrapping the cause when it happened just now), ErrSize, ctx.Err()
@@ -242,15 +242,25 @@ func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Im
 		if ctx.Err() != nil {
 			return nil, err
 		}
+		// Record the failure only for a file that is still this version
+		// and not empty: an empty file is most likely still being
+		// written, and a record without Thumb::Size would also match
+		// the finished file if it has the same mtime second.
 		var pe *fs.PathError
-		if !errors.As(err, &pe) && c.app != "" {
+		if !errors.As(err, &pe) && c.app != "" && src.Size > 0 && current(abs, src) {
 			c.SaveFailure(src) // best effort: the cause is the error to report
 		}
 		return nil, fmt.Errorf("%w: %s: %w", ErrFailed, path, err)
 	}
 	// Save only what is still the file's current version.
-	if now, err := SourceFor(abs); err != nil || now.URI != src.URI || !now.MTime.Equal(src.MTime) || now.Size != src.Size {
+	if !current(abs, src) {
 		return img, nil
 	}
 	return img, c.Save(src, size, img)
+}
+
+// current reports whether the file at abs is still the version src.
+func current(abs string, src Source) bool {
+	now, err := SourceFor(abs)
+	return err == nil && now.URI == src.URI && now.MTime.Equal(src.MTime) && now.Size == src.Size
 }

@@ -2192,6 +2192,8 @@ An AsyncImage does not size itself from its picture, which is not known until it
 
 Use it on the UI goroutine. The zero AsyncImage is usable and shows its placeholder until SetSource.
 
+Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
+
 ```go
 type AsyncImage struct {
     Base
@@ -7492,9 +7494,11 @@ Zoom returns the picture's zoom: 1 when it is not zoomed.
 
 ImageCache loads pictures, decodes them, turns them upright by their EXIF orientation, downsamples them to the size they are shown at and keeps a bounded number in memory, for AsyncImage and DocView.LoadImageAsync. Several widgets, views and windows may share one cache; DefaultImageCache is the one AsyncImage uses unless told otherwise.
 
-It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most GOMAXPROCS pictures are decoded at once.
+It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (a slow Open, such as a download, holds one of those slots while it runs).
 
 Its methods may be called from any goroutine. Make one with NewImageCache; the zero ImageCache is not usable.
+
+Status: experimental (2.1). Tested with in\-memory and file sources only, not yet in a real app.
 
 ```go
 type ImageCache struct {

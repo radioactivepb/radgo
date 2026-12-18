@@ -83,17 +83,21 @@ type ImageCacheOptions struct {
 // image.RegisterFormat: import radlib's image/webp, image/bmp or
 // image/tiff for those. Pictures come from untrusted files, so the
 // encoded size and the pixel count are bounded (MaxBytes, MaxPixels)
-// before anything is decoded, and at most GOMAXPROCS pictures are
-// decoded at once.
+// before anything is decoded, and at most min(GOMAXPROCS, 4) pictures
+// are read and decoded at once (a slow Open, such as a download, holds
+// one of those slots while it runs).
 //
 // Its methods may be called from any goroutine. Make one with
 // NewImageCache; the zero ImageCache is not usable.
+//
+// Status: experimental (2.1). Tested with in-memory and file sources
+// only, not yet in a real app.
 type ImageCache struct {
 	open      func(ctx context.Context, src any) (io.ReadCloser, error)
 	maxBytes  int64
 	maxPixels int64
 	cache     *lru.Cache[imageKey, *gfx.Surface]
-	decoding  chan struct{} // a slot per picture being decoded
+	decoding  chan struct{} // a slot per picture being read or decoded
 }
 
 // imageKey is a cache entry: a source at a size (0, 0 for full size).
@@ -125,9 +129,14 @@ func NewImageCache(opt *ImageCacheOptions) *ImageCache {
 		MaxCost: o.MaxCacheBytes,
 		Cost:    func(_ imageKey, s *gfx.Surface) int64 { return surfaceBytes(s) },
 	})
-	c.decoding = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
+	c.decoding = make(chan struct{}, maxImageLoads())
 	return c
 }
+
+// maxImageLoads is how many pictures an ImageCache reads and decodes at
+// once: min(GOMAXPROCS, 4). Each holds up to MaxBytes of encoded data
+// and MaxPixels of decoded pixels.
+func maxImageLoads() int { return min(max(1, runtime.GOMAXPROCS(0)), 4) }
 
 var (
 	defaultImageCache     *ImageCache
@@ -239,6 +248,18 @@ func (c *ImageCache) Bytes() int64 { return c.cache.Cost() }
 
 // load reads, decodes, orients and downsamples one picture.
 func (c *ImageCache) load(ctx context.Context, k imageKey) (*gfx.Surface, error) {
+	// Take a slot before reading, not only before decoding: the encoded
+	// bytes (up to maxBytes) are held from here on, so the slots bound
+	// that memory too.
+	select {
+	case c.decoding <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-c.decoding }()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	rc, err := c.open(ctx, k.src)
 	if err != nil {
 		return nil, err
@@ -261,15 +282,6 @@ func (c *ImageCache) load(ctx context.Context, k imageKey) (*gfx.Surface, error)
 	if int64(cfg.Width) > c.maxPixels/int64(cfg.Height) {
 		return nil, fmt.Errorf("widget: image of %d×%d pixels: %w", cfg.Width, cfg.Height, ErrTooLarge)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	select {
-	case c.decoding <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	defer func() { <-c.decoding }()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

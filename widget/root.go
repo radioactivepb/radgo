@@ -1609,7 +1609,9 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 	if r.content == nil {
 		return
 	}
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: r.host.Scale(), shadows: &r.shadows}
+	// r.scale(), as the tree was laid out (and its scroll offsets
+	// aligned) at the zoomed scale.
+	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: r.scale(), shadows: &r.shadows}
 	c.Save()
 	c.ClipRect(view)
 	paintTree(p, r.content, view)

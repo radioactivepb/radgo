@@ -136,10 +136,19 @@ function Wanted([string]$id) {
     return ($OnlyList -contains $id)
 }
 
+# Write-Out: command output to the screen; a line that reports a failure
+# (FAIL, panic:, ERROR) is printed whole in red so it stands out.
+function Write-Out([string]$l) {
+    if ($l -cmatch 'FAIL|panic:|ERROR') { Write-Host $l -ForegroundColor Red } else { Write-Host $l }
+}
 function Record([string]$id, [string]$res, [string]$note, [string]$log) {
     $title = $Titles[$id]
     [void]$script:Results.Add([pscustomobject]@{ Id = $id; Title = $title; Result = $res; Note = $note; Log = $log })
     $resColor = switch ($res) { "PASS" { "Green" } "FAIL" { "Red" } default { $null } }
+    if ($res -eq "FAIL") {
+        Write-Host ("  -> {0}: FAIL {1}" -f $id, $(if ($note) { "($note)" } else { "" })) -ForegroundColor Red
+        $script:Running = ""; Save-Report; return
+    }
     Write-Host ("  -> {0}: " -f $id) -NoNewline
     if ($resColor) { Write-Host $res -ForegroundColor $resColor -NoNewline } else { Write-Host $res -NoNewline }
     Write-Host (" {0}" -f $(if ($note) { "($note)" } else { "" }))
@@ -166,7 +175,7 @@ function RunLog([string]$dir, [string]$exe, [string[]]$cmdArgs) {
         $lines = & $exe @cmdArgs 2>&1 | ForEach-Object {
             $l = "$_"
             Add-Content -LiteralPath $log -Value $l -Encoding UTF8
-            Write-Host $l
+            Write-Out $l
             $l
         }
         $script:LastRc = $(if ($LASTEXITCODE -ne $null) { $LASTEXITCODE } else { -1 })
@@ -212,7 +221,7 @@ function RunLimit([int]$secs, [string]$dir, [string]$exe, [string[]]$cmdArgs) {
         if (Test-Path -LiteralPath $f) { $lines += @(Get-Content -LiteralPath $f -Encoding UTF8) }
     }
     if ($script:TimedOut) { $lines += "[stopped after $secs s: no answer in time]" }
-    foreach ($l in $lines) { Write-Host $l; Log $l }
+    foreach ($l in $lines) { Write-Out $l; Log $l }
     $script:LastLines = @($lines)
     Log ("[exit " + $script:LastRc + "]")
     Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue

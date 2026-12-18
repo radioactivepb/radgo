@@ -50,6 +50,12 @@ const (
 // tile. Shift extends a multiple selection, Ctrl (Command) with an
 // arrow moves the cursor without selecting, Ctrl (Command) + Space
 // toggles the cursor tile and Ctrl (Command) + A selects every tile.
+// Typing letters moves the selection to the next tile whose label
+// (Text) starts with them (type-ahead, as in List; NoTypeAhead turns
+// it off).
+//
+// With OnRename set, F2 or a slow second click on the selected tile
+// renames it in place; see BeginEdit.
 //
 // With OnDragStart set, tiles can be dragged to other widgets and out
 // to other applications; OnDragOver and OnDrop make the grid a drop
@@ -68,8 +74,8 @@ const (
 //
 // Experimental: new in 2.1 and tested only in the package's tests
 // (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop. Inline rename and type-ahead (#270)
-// and section headers (#275) are not part of it yet.
+// an application on a desktop. Section headers (#275) are not part of
+// it yet.
 type GridView struct {
 	Base
 	s     scrollState
@@ -117,6 +123,14 @@ type GridView struct {
 	// the nearest gap. OnDrop does the drop.
 	OnDragOver func(d *Drag, at DropAt) window.DragAction
 	OnDrop     func(d *Drag, at DropAt, action window.DragAction)
+	// OnRename is called when an inline rename (BeginEdit) is committed
+	// with a new label for tile i; the application renames its item and
+	// calls Refresh, or leaves it as it was to reject the name. Setting
+	// it turns on F2 and slow-click rename.
+	OnRename func(i int, text string)
+	// NoTypeAhead turns off type-ahead: letters typed in the grid then
+	// do not move the selection.
+	NoTypeAhead bool
 
 	placeholder Widget // shown while there are no tiles (SetPlaceholder)
 
@@ -142,13 +156,15 @@ type GridView struct {
 	bandToggle bool         // the band toggles against bandBase (Ctrl)
 	stopAuto   func()
 
-	dnd gridDnd // drag and drop (gridview_dnd.go)
+	dnd    gridDnd  // drag and drop (gridview_dnd.go)
+	rename listEdit // inline rename and type-ahead (listedit.go)
 }
 
 // NewGridView returns a grid of n tiles labeled by label.
 func NewGridView(n int, label func(i int) string) *GridView {
 	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, tiles: map[int]Widget{}}
 	g.dnd.press = -1
+	g.rename.slowRow = -1
 	g.s.owner = &g.Base
 	g.s.area = func() gfx.Rect { return fieldScrollArea(&g.Base) }
 	g.s.v = true
@@ -178,6 +194,9 @@ func (g *GridView) SetCount(n int) {
 	g.anchor = min(g.anchor, max(0, g.count-1))
 	if g.hover >= g.count {
 		g.hover = -1
+	}
+	if g.rename.field != nil && g.rename.row >= g.count {
+		g.EndEdit(false) // its tile is gone
 	}
 	// Keep the scroll content in step so ScrollToTile before the next
 	// layout reveals against the new height.
@@ -403,6 +422,7 @@ func (g *GridView) Arrange() {
 	g.s.content = Size{g.rect.W, g.contentH()}
 	g.s.clampNow()
 	g.syncTiles()
+	g.rename.place(g)
 }
 
 // ChildOffset returns the offset, in logical pixels, that moves the
@@ -474,6 +494,9 @@ func (g *GridView) setTileKids(kids []Widget, focusTile int) {
 		kids = append(kids, ph)
 	} else {
 		g.leavePlaceholder()
+	}
+	if f := g.rename.field; f != nil {
+		kids = append(kids, f) // the rename editor stays a child
 	}
 	if me := g.self; focusTile >= 0 && me != nil && canFocus(me, r) {
 		g.cursor, g.anchor = focusTile, focusTile
@@ -669,6 +692,9 @@ func (g *GridView) activate(i int) bool {
 // Event handles an input event for the GridView and reports whether it
 // used it (Widget).
 func (g *GridView) Event(e Event) bool {
+	if g.rename.event(g, e) {
+		return true
+	}
 	switch e := e.(type) {
 	case *PointerEvent:
 		return g.pointerEvent(e)
@@ -1031,3 +1057,83 @@ func (g *GridView) AccessRequest(key int, r a11y.Request) bool {
 	}
 	return false
 }
+
+// BeginEdit starts an inline rename of tile i, as List.BeginEdit does
+// for a row: a text field holding Text(i), all of it selected, covers
+// the foot of the tile, where the default painter draws the label (its
+// middle, for a tile with no icon), and takes the keyboard focus.
+// Enter, or a click elsewhere, commits it and Escape cancels it; a
+// commit that changed the text calls OnRename. BeginEdit scrolls the
+// tile into view and puts the keyboard cursor on it, without changing
+// the selection. An edit already open is committed first. It reports
+// whether the edit is open: false when i is not a tile, or when the
+// field could not take the focus (the grid is not in a window, or
+// hidden or disabled).
+//
+// F2 on the cursor tile and a slow second click on the selected tile
+// call BeginEdit when OnRename is set; call it yourself for a Rename
+// menu item.
+func (g *GridView) BeginEdit(i int) bool { return g.rename.begin(g, i) }
+
+// EndEdit ends an inline rename started by BeginEdit, if one is open.
+// With commit set, a text that differs from the tile's label is passed
+// to OnRename; otherwise the edit is dropped. The grid takes back the
+// keyboard focus if the editor had it.
+func (g *GridView) EndEdit(commit bool) { g.rename.end(g, commit) }
+
+// EditingTile returns the tile an inline rename is open on, or -1.
+func (g *GridView) EditingTile() int { return g.rename.editing() }
+
+// GridView's editHost (listedit.go).
+
+func (g *GridView) editCount() int  { return g.count }
+func (g *GridView) editCursor() int { return g.cursor }
+
+func (g *GridView) editLabel(i int) string {
+	if g.Text == nil {
+		return ""
+	}
+	return g.Text(i)
+}
+
+func (g *GridView) editHasLabels() bool { return g.Text != nil }
+
+func (g *GridView) editReveal(i int) {
+	g.cursor = i
+	g.ScrollToTile(i)
+	g.Invalidate()
+}
+
+func (g *GridView) editSelect(i int) { g.pick(i, 0, false) }
+
+func (g *GridView) editSole(i int) bool {
+	return i == g.cursor && g.selected[i] && len(g.selected) == 1
+}
+
+// editRect returns where tile i's rename field goes: the tile's width,
+// the field's own height, at the foot of the tile (over the label under
+// an icon), or in its middle when the default painter draws a label
+// alone there.
+func (g *GridView) editRect(i int) gfx.Rect {
+	r := g.tileRect(i)
+	h := r.H
+	if f := g.rename.field; f != nil && f.Theme() != nil {
+		h = min(r.H, f.Measure(Constraints{MaxW: r.W, MaxH: r.H}).H)
+	}
+	y := r.Y + r.H - h
+	if g.PaintTile == nil && g.Tile == nil && (g.Icon == nil || g.Icon(i) == nil) {
+		y = r.Y + (r.H-h)/2
+	}
+	return gfx.Rect{X: r.X, Y: y, W: r.W, H: h}
+}
+
+func (g *GridView) editAt(p gfx.Point) int {
+	if g.s.barAt(p) != 0 {
+		return -1
+	}
+	return g.TileAt(p)
+}
+
+func (g *GridView) editDragging() bool                   { return g.bandPress }
+func (g *GridView) editRename() func(i int, text string) { return g.OnRename }
+func (g *GridView) editNoTypeAhead() bool                { return g.NoTypeAhead }

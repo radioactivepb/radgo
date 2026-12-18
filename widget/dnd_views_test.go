@@ -524,3 +524,36 @@ func TestDnd235AutoScroll(t *testing.T) {
 		t.Errorf("gap %d did not follow the scroll", b.dnd.at.Index)
 	}
 }
+
+func TestDnd235ListOfItems(t *testing.T) {
+	src := NewListOf([]string{"x", "y", "z"}, nil)
+	src.Multi = true
+	src.OnDragStart = func([]int) *Drag { return &Drag{} }
+	dst := NewList(2, func(i int) string { return "d" })
+	dst.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	var got any
+	dst.OnDrop = func(d *Drag, _ DropAt, _ window.DragAction) { got = d.Items }
+	r, _ := dnd235Root(t, 500, 300, Row(src, dst).WithPadding(Pad(10)))
+	dnd235Select(src.selected, 0, 2)
+	dnd235Drag(r, dnd235Row(src.List, 2, 0.5), dnd235Row(dst, 0, 0.5), 0, true)
+	if s, ok := got.([]string); !ok || !slices.Equal(s, []string{"x", "z"}) {
+		t.Errorf("items %#v", got)
+	}
+}
+
+func TestDnd235IntoTextField(t *testing.T) {
+	a, _ := dnd235Lists(3)
+	a.OnDragStart = func([]int) *Drag { return &Drag{Text: "hello"} }
+	f := NewTextField("")
+	r, _ := dnd235Root(t, 500, 300, Row(a, f).WithPadding(Pad(10)).WithAlign(AlignStart))
+	fr := f.WindowRect()
+	to := gfx.Point{X: fr.X + fr.W - 5, Y: fr.Y + fr.H/2}
+	dnd235Drag(r, dnd235Row(a, 0, 0.5), to, 0, false)
+	if r.DropTarget() != f {
+		t.Fatalf("target %v", r.DropTarget())
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: to.X, Y: to.Y})
+	if f.Text() != "hello" {
+		t.Errorf("field %q", f.Text())
+	}
+}

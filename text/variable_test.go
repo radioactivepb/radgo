@@ -116,11 +116,16 @@ func TestFontInstanceConcurrent(t *testing.T) {
 	}
 }
 
-// drawVF draws "Wag&" with f at 28 px, black on white.
+// drawVF draws "Wag&" with f at 28 px, black on white, without gamma
+// correction or stem darkening (#192): the goldens in testdata/variable
+// check the variable outlines and advances, and stem darkening would
+// also blur the ink difference between weights.
 func drawVF(f *Font) *gfx.Surface {
 	s := gfx.NewSurface(80, 36)
 	s.Clear(gfx.RGB(255, 255, 255))
-	NewRenderer().DrawString(s, NewFace(28, f), "Wag&", 4, 28, gfx.RGB(0, 0, 0))
+	r := NewRenderer()
+	r.NoGamma, r.NoStemDarkening = true, true
+	r.DrawString(s, NewFace(28, f), "Wag&", 4, 28, gfx.RGB(0, 0, 0))
 	return s
 }
 

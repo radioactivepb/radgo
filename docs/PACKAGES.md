@@ -72,18 +72,21 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`image/anim`](../image/anim) | holds the animation model shared by the animated image decoders (image/gifanim, image/apng, image/webp) and a compositor that turns a sequence of frames into full canvases. |
 | [`image/apng`](../image/apng) | decodes animated PNG (APNG) files on top of the standard library's image/png, which only returns the default image. |
 | [`image/avif`](../image/avif) | decodes AVIF images: still images (including grids, alpha, premultiplied alpha and the clap/irot/imir transforms) and image sequences (animated AVIF), with ICC, EXIF and XMP metadata. |
+| [`image/bmp`](../image/bmp) | decodes and encodes Windows and OS/2 bitmap files (BMP) and headerless device-independent bitmaps (DIBs, as found inside ICO and CUR files and on the Windows clipboard as CF_DIB and CF_DIBV5), the way Chromium and Firefox display them. |
 | [`image/colorspace`](../image/colorspace) | converts sRGB colours to and from the cylindrical and perceptual models colour pickers and CSS use (HSV, HSL, HWB, OKLab, OKLCH, CIE Lab and LCH), and parses and formats CSS colours (CSS Color Module Level 4: hex, named colours, rgb(), hsl(), hwb(), lab(), lch(), oklab(), oklch()). |
 | [`image/docscan`](../image/docscan) | turns a photo or scan of a paper document into a clean, flat, upright grayscale image and a black-and-white ink image, ready for vectorizing or text recognition. |
 | [`image/exif`](../image/exif) | reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image-orientation: from-image. |
 | [`image/gfx`](../image/gfx) | is a CPU rasterizer that draws into a 32-bit framebuffer. |
 | [`image/gifanim`](../image/gifanim) | decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. |
 | [`image/icc`](../image/icc) | reads ICC colour profiles (versions 2 and 4) and converts colours between them. |
+| [`image/ico`](../image/ico) | decodes and encodes Windows icon (ICO) and cursor (CUR) files: the directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot spots, and the choice of entry for a size and device pixel ratio. |
 | [`image/iptc`](../image/iptc) | reads and writes IPTC-IIM metadata, the record format news agencies defined and Photoshop embeds in JPEG and TIFF files: titles, captions, keywords, bylines, copyright notices and locations. |
 | [`image/jpegmeta`](../image/jpegmeta) | reads the metadata of a JPEG file that the standard library's image/jpeg does not expose: the frame type (baseline, progressive, arithmetic), the embedded ICC profile (reassembled from its APP2 chunks), EXIF and XMP (APP1), the EXIF orientation, JFIF density and the Adobe APP14 color transform. |
 | [`image/meta`](../image/meta) | finds the metadata in image files and reads it as one summary: title, description, keywords, creators, copyright, rating, capture time, GPS position, camera and exposure, merged from EXIF, XMP and IPTC the way the Metadata Working Group recommends. |
 | [`image/qr`](../image/qr) | encodes and decodes QR codes (ISO/IEC 18004, Model 2, versions 1 to 40). |
 | [`image/sixel`](../image/sixel) | decodes DEC sixel graphics, the bitmap format terminals such as xterm, foot, WezTerm and the VT340 accept inside a DCS string. |
 | [`image/svg`](../image/svg) | parses SVG images and renders them with image/gfx. |
+| [`image/tiff`](../image/tiff) | reads and writes TIFF images (TIFF 6.0 baseline plus the common extensions): every page of a file, strips and tiles, the usual compressions, and 1- to 16-bit samples. |
 | [`image/vectorize`](../image/vectorize) | turns black-and-white line drawings into geometry: straight lines, circular arcs, full circles and filled dots, each one a single shape rather than a staircase of short segments. |
 | [`image/webp`](../image/webp) | decodes WebP images: lossy (VP8), lossless (VP8L), alpha (ALPH), animation (ANIM/ANMF) and the ICC, EXIF and XMP metadata chunks. |
 | [`image/xcursor`](../image/xcursor) | reads XCursor files, the cursor format of X11 and Wayland cursor themes, and finds cursors in installed themes the way libXcursor does. |

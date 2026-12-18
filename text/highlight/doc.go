@@ -62,9 +62,9 @@
 // is stopped by the step budget below.
 //
 // The regular expression searches of one line also share a budget of
-// DefaultMaxLineSteps steps, 0.1 to 0.7 s of tokenizing: when a line under
-// the length limit still runs out of it, the rest of that line is one
-// token with the scopes open at that point and the state carries over
+// DefaultMaxLineSteps steps, about 0.5 to 1.5 s of tokenizing: when a
+// line under the length limit still runs out of it, the rest of that line
+// is one token with the scopes open at that point and the state carries over
 // unchanged, as for an over-long line. A Highlighter with a negative
 // MaxLineLength turns both limits off. Each regular expression search is
 // bounded too, so a pathological grammar pattern makes a token plain

@@ -28,7 +28,26 @@ type Dialog struct {
 	// shrinks to fit a smaller window.
 	MaxWidth float64
 	title    string
-	row      *Flex // the button row
+	row      *Flex           // the button row
+	defaults []dialogDefault // buttons labelled from the Root's Strings
+}
+
+// dialogDefault is a dialog button labelled from the Root's Strings, so
+// SetStrings relabels it unless the app changed the label since.
+type dialogDefault struct {
+	b    *Button
+	pick func(*Strings) string
+	text string // the label last given
+}
+
+// addDefault adds a button labelled pick(table) as AddButton does, and
+// remembers it for stringsChanged.
+func (d *Dialog) addDefault(pick func(*Strings) string, kind ButtonKind, fn func() bool) *Button {
+	str := stringsOf(d)
+	t := pick(&str)
+	b := d.AddButton(t, kind, fn)
+	d.defaults = append(d.defaults, dialogDefault{b, pick, t})
+	return b
 }
 
 // NewDialog builds a dialog with a title and a body and no buttons.
@@ -75,23 +94,27 @@ func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Butto
 	return b
 }
 
-// AddCancelButton adds a button labelled label ("" means "Cancel") after
-// the dialog's other buttons and returns it. A click closes the dialog
+// AddCancelButton adds a button labelled label after the dialog's other
+// buttons and returns it; "" labels it with the Root's Strings.Cancel
+// ("Cancel" in English) when shown. A click closes the dialog
 // and then calls fn, if set. When OnCancel is nil, it becomes the
 // button's click, so Escape cancels the same way. d must come from
 // NewDialog; on the zero Dialog the button is returned but not added,
 // and OnCancel is left alone.
 func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
-	if label == "" {
-		label = "Cancel"
-	}
-	b := d.AddButton(label, ButtonNormal, func() bool {
+	click := func() bool {
 		d.Close()
 		if fn != nil {
 			fn()
 		}
 		return false // closed already, before fn, so fn may show another dialog
-	})
+	}
+	var b *Button
+	if label == "" {
+		b = d.addDefault(func(s *Strings) string { return s.Cancel }, ButtonNormal, click)
+	} else {
+		b = d.AddButton(label, ButtonNormal, click)
+	}
 	if d.OnCancel == nil && d.row != nil {
 		d.OnCancel = b.Click
 	}
@@ -179,15 +202,35 @@ func (r *Root) ShowDialog(d *Dialog) {
 	}
 }
 
+// stringsChanged relabels the buttons labelled from the table.
+func (d *Dialog) stringsChanged() {
+	str := stringsOf(d)
+	for i := range d.defaults {
+		f := &d.defaults[i]
+		if f.b.Text() == f.text {
+			f.text = f.pick(&str)
+			f.b.SetText(f.text)
+		}
+	}
+}
+
+func pickOK(s *Strings) string { return s.OK }
+
+// addButtonOr adds a ButtonPrimary labelled label, or pick(table) when
+// label is "".
+func (d *Dialog) addButtonOr(label string, pick func(*Strings) string, fn func() bool) *Button {
+	if label == "" {
+		return d.addDefault(pick, ButtonPrimary, fn)
+	}
+	return d.AddButton(label, ButtonPrimary, fn)
+}
+
 // Prompt asks for a line of text, such as a new name: message (may be
 // empty) above a field holding initial, all selected. onResult gets
 // the text and true for the confirm button or Enter, or false when
-// cancelled. confirm labels the confirm button ("" for OK). The dialog
-// closes itself.
+// cancelled. confirm labels the confirm button ("" for the Root's
+// Strings.OK). The dialog closes itself.
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog {
-	if confirm == "" {
-		confirm = "OK"
-	}
 	field := NewTextField("")
 	field.SetText(initial)
 	field.Select(0, len(initial))
@@ -207,18 +250,18 @@ func (r *Root) Prompt(title, message, initial, confirm string, onResult func(tex
 	}
 	field.Label = title
 	d = NewDialog(title, body)
-	d.AddCancelButton("Cancel", func() { done(false) })
-	d.AddButton(confirm, ButtonPrimary, func() bool { done(true); return false })
+	d.AddCancelButton("", func() { done(false) })
+	d.addButtonOr(confirm, pickOK, func() bool { done(true); return false })
 	r.ShowDialog(d)
 	r.SetFocus(field)
 	return d
 }
 
-// Alert shows a message with an OK button. OK and Escape close it and
-// call onOK, if set.
+// Alert shows a message with an OK button (the Root's Strings.OK). OK
+// and Escape close it and call onOK, if set.
 func (r *Root) Alert(title, message string, onOK func()) *Dialog {
 	d := NewDialog(title, NewParagraph(message))
-	ok := d.AddButton("OK", ButtonPrimary, func() bool {
+	ok := d.addDefault(pickOK, ButtonPrimary, func() bool {
 		d.Close() // before onOK, so onOK may show another dialog
 		if onOK != nil {
 			onOK()
@@ -232,15 +275,9 @@ func (r *Root) Alert(title, message string, onOK func()) *Dialog {
 
 // Confirm asks a yes/no question; onResult, if set, gets true for the
 // confirm button and false for the cancel button or Escape. confirm and
-// cancel label the buttons ("" for OK and Cancel). The dialog closes
-// itself.
+// cancel label the buttons ("" for the Root's Strings.OK and
+// Strings.Cancel). The dialog closes itself.
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog {
-	if confirm == "" {
-		confirm = "OK"
-	}
-	if cancel == "" {
-		cancel = "Cancel"
-	}
 	d := NewDialog(title, NewParagraph(message))
 	done := func(v bool) {
 		d.Close()
@@ -249,7 +286,7 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 		}
 	}
 	d.AddCancelButton(cancel, func() { done(false) })
-	d.AddButton(confirm, ButtonPrimary, func() bool { done(true); return false })
+	d.addButtonOr(confirm, pickOK, func() bool { done(true); return false })
 	r.ShowDialog(d)
 	return d
 }

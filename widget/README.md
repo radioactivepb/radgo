@@ -55,6 +55,10 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
+### Built\\\-in text
+
+The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, English by default. Root.SetStrings translates any part of it; the app picks the table, say by Root.Locale. radui ships no translations yet.
+
 ### The event loop
 
 widget.Run(app, root) is the whole loop: it handles events, draws frames, sleeps until the next timer or animation, and connects to the platform's accessibility service in the background. RunWith takes a context and options (an existing Access, no accessibility, an OnTick hook); it returns ctx.Err() when the context is done, leaving the windows open. An app that must own its loop (to multiplex its own channels, or embed radui in another loop) calls Root.Step for each event and Root.Step(nil) once after each poll, sleeping until Root.Deadline, and makes its roots accessible with StartAccess (or OpenAccess, which waits) and Access.Add; whoever makes an Access closes it. Everything here runs on the UI goroutine, the one that created the window.App.
@@ -572,6 +576,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) SetFollowSystem(on bool)](<#Root.SetFollowSystem>)
   - [func (r \*Root) SetLocale(t locale.Tag)](<#Root.SetLocale>)
   - [func (r \*Root) SetPrimarySelection(s string)](<#Root.SetPrimarySelection>)
+  - [func (r \*Root) SetStrings(s Strings)](<#Root.SetStrings>)
   - [func (r \*Root) SetTheme(t \*Theme)](<#Root.SetTheme>)
   - [func (r \*Root) ShowCommandPalette(p \*CommandPalette)](<#Root.ShowCommandPalette>)
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
@@ -580,6 +585,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
   - [func (r \*Root) StartDrag(data map[string][]byte) bool](<#Root.StartDrag>)
   - [func (r \*Root) Step(ev window.Event) error](<#Root.Step>)
+  - [func (r \*Root) Strings() Strings](<#Root.Strings>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
@@ -669,6 +675,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*StatusBar) Message() \*Label](<#StatusBar.Message>)
   - [func (s \*StatusBar) SetText(text string)](<#StatusBar.SetText>)
   - [func (s \*StatusBar) Text() string](<#StatusBar.Text>)
+- [type Strings](<#Strings>)
 - [type Switch](<#Switch>)
   - [func NewSwitch(label string, onChange func(bool)) \*Switch](<#NewSwitch>)
   - [func (s \*Switch) On() bool](<#Switch.On>)
@@ -3402,7 +3409,7 @@ type CommandPalette struct {
 func NewCommandPalette(cmds []Command) *CommandPalette
 ```
 
-NewCommandPalette returns a palette of cmds. placeholder in the search field reads "Type a command".
+NewCommandPalette returns a palette of cmds. The search field's placeholder is the Root's Strings.CommandPlaceholder ("Type a command" in English).
 
 <a name="CommandPalette.Access"></a>
 ### func (\*CommandPalette) Access
@@ -3831,7 +3838,7 @@ func main() {
 func (d *Dialog) AddCancelButton(label string, fn func()) *Button
 ```
 
-AddCancelButton adds a button labelled label ("" means "Cancel") after the dialog's other buttons and returns it. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
+AddCancelButton adds a button labelled label after the dialog's other buttons and returns it; "" labels it with the Root's Strings.Cancel ("Cancel" in English) when shown. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
 
 <a name="Dialog.Close"></a>
 ### func (\*Dialog) Close
@@ -6821,7 +6828,7 @@ After runs fn on the Root's goroutine once d has passed (from Frame, or Run's lo
 func (r *Root) Alert(title, message string, onOK func()) *Dialog
 ```
 
-Alert shows a message with an OK button. OK and Escape close it and call onOK, if set.
+Alert shows a message with an OK button (the Root's Strings.OK). OK and Escape close it and call onOK, if set.
 
 <a name="Root.Animate"></a>
 ### func (\*Root) Animate
@@ -6875,7 +6882,7 @@ On a Host that is not a \*window.Window, Close calls the Host's Close method, if
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog
 ```
 
-Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for OK and Cancel). The dialog closes itself.
+Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself.
 
 <a name="Root.Content"></a>
 ### func (\*Root) Content
@@ -7101,7 +7108,7 @@ PrimarySelection returns the primary selection.
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog
 ```
 
-Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for OK). The dialog closes itself.
+Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for the Root's Strings.OK). The dialog closes itself.
 
 <a name="Root.Push"></a>
 ### func (\*Root) Push
@@ -7203,6 +7210,52 @@ func (r *Root) SetPrimarySelection(s string)
 ```
 
 SetPrimarySelection sets the primary selection (selected text, pasted with the middle button on Linux).
+
+<a name="Root.SetStrings"></a>
+### func (\*Root) SetStrings
+
+```go
+func (r *Root) SetStrings(s Strings)
+```
+
+SetStrings replaces the text radui shows in this Root's widgets, such as to translate it for the app's language. Empty fields keep their English text; SetStrings(Strings\{\}) restores English. Widgets already showing pick up the new text, and everything is laid out again.
+
+<details><summary>Example</summary>
+<p>
+
+A German app translates the strings radui shows: the editors' context menus, dialog buttons and accessibility names. Fields left empty stay English.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's root
+	german := widget.Strings{
+		Cancel: "Abbrechen", Close: "Schließen",
+		Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden",
+		Copy: "Kopieren", Paste: "Einfügen", SelectAll: "Alles auswählen",
+	}
+	if root != nil && root.Locale().Language == "de" {
+		root.SetStrings(german)
+	}
+	fmt.Println(root.Strings().Cancel) // a nil Root gives English
+}
+```
+
+#### Output
+
+```
+Cancel
+```
+
+</p>
+</details>
 
 <a name="Root.SetTheme"></a>
 ### func (\*Root) SetTheme
@@ -7375,6 +7428,15 @@ func main() {
 
 </p>
 </details>
+
+<a name="Root.Strings"></a>
+### func (\*Root) Strings
+
+```go
+func (r *Root) Strings() Strings
+```
+
+Strings returns the text radui shows in this Root's widgets: the table given to SetStrings with its empty fields filled in English. A nil Root gives the English table.
 
 <a name="Root.Theme"></a>
 ### func (\*Root) Theme
@@ -8337,6 +8399,100 @@ func (s *StatusBar) Text() string
 ```
 
 Text returns the status message.
+
+<a name="Strings"></a>
+## type Strings
+
+Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order. Set a Root's table with Root.SetStrings; a field left empty keeps its English default, so an app overrides only the entries it translates.
+
+Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder) are the app's own and are shown as given.
+
+New fields may be added in later minor releases, always with an English default, so build a Strings with named fields.
+
+```go
+type Strings struct {
+    // Dialog buttons: Alert, Confirm and Prompt, and AddCancelButton
+    // given "".
+    OK     string // "OK"
+    Cancel string // "Cancel"
+
+    // Close is the accessible name of a Toast's close button.
+    Close string // "Close"
+
+    // The text-editing context menu of TextField, TextArea and
+    // CodeEditor.
+    Undo      string // "Undo"
+    Redo      string // "Redo"
+    Cut       string // "Cut"
+    Copy      string // "Copy"
+    Paste     string // "Paste"
+    SelectAll string // "Select All"
+
+    // Calendar's month buttons, for assistive technology.
+    PreviousMonth string // "Previous month"
+    NextMonth     string // "Next month"
+
+    // Accessibility descriptions of a Table's sorted column header and
+    // a modified TabBar tab.
+    SortedAscending  string // "sorted ascending"
+    SortedDescending string // "sorted descending"
+    Modified         string // "modified"
+
+    // CommandPalette: its accessible name (when its Label is empty),
+    // the search field's placeholder and name, the result list's name,
+    // and the text shown when nothing matches.
+    CommandPalette     string // "Command palette"
+    CommandPlaceholder string // "Type a command"
+    Command            string // "Command"
+    Commands           string // "Commands"
+    NoMatchingCommands string // "No matching commands"
+
+    // ColorPicker's accessible names: the saturation and brightness
+    // plane, the hue and opacity sliders and the hex field.
+    SaturationBrightness string // "Saturation and brightness"
+    Hue                  string // "Hue"
+    Opacity              string // "Opacity"
+    Colour               string // "Colour"
+}
+```
+
+<details><summary>Example (Catalog)</summary>
+<p>
+
+An app that keeps its translations in an intl/message catalog fills the table from it, so radui's text comes from the same files.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/intl/message"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	cat, err := message.NewCatalog("en")
+	if err == nil {
+		err = cat.Add("de", map[string]string{"cancel": "Abbrechen", "undo": "Rückgängig"})
+	}
+	if err != nil {
+		panic(err)
+	}
+	p := cat.Printer("de")
+	s := widget.Strings{Cancel: p.T("cancel", nil), Undo: p.T("undo", nil)}
+	fmt.Println(s.Cancel, s.Undo)
+}
+```
+
+#### Output
+
+```
+Abbrechen Rückgängig
+```
+
+</p>
+</details>
 
 <a name="Switch"></a>
 ## type Switch

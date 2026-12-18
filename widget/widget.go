@@ -403,6 +403,9 @@ func attach(w Widget, r *Root) {
 	if h, ok := w.(attachHooker); ok {
 		h.attachHook()
 	}
+	if c, ok := w.(stringsChanger); ok {
+		c.stringsChanged()
+	}
 }
 
 // attachHooker is Attacher for exported widgets that act on joining a

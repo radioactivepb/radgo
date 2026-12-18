@@ -6,6 +6,7 @@ import (
 	"git.radon.win/radon/radlib-go/v2/intl/datetime"
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
@@ -35,6 +36,12 @@ type DatePicker struct {
 	close func()
 	fmtr  *datetime.Formatter
 	fmtK  string // locale and style fmtr was made for
+
+	// The width of the widest date, and the face, locale and style it
+	// was measured for.
+	wideW float64
+	wideF *text.Face
+	wideK string
 }
 
 // NewDatePicker returns a picker showing sel; a zero sel shows the
@@ -113,23 +120,48 @@ func (d *DatePicker) Text() string {
 // ThemeChanged drops the cached formatter, as the locale may change.
 func (d *DatePicker) ThemeChanged() {
 	d.Button.ThemeChanged()
-	d.fmtr = nil
+	d.fmtr, d.wideF = nil, nil
 	d.cal.ThemeChanged()
+}
+
+// datePickerIcon is the side of the calendar icon, and datePickerGap
+// the least space between the icon and the date.
+const (
+	datePickerIcon = 14.0
+	datePickerGap  = 4.0
+)
+
+// widestDate returns the width in face f of the widest date of a year
+// in the picker's locale and style, or 0 if it has no formatter.
+func (d *DatePicker) widestDate(f *text.Face) float64 {
+	d.Text() // makes the formatter
+	if d.fmtr == nil {
+		return 0
+	}
+	if d.wideF != f || d.wideK != d.fmtK {
+		// Every day of a leap year: the 28th of each month is not the
+		// widest date in a style that names the weekday ("full"), or
+		// where "30" is wider than "28" (#255). The year gives each
+		// month every day number and every weekday, though not every
+		// weekday on every day number, and another year's digits can
+		// be wider: the space before the icon takes up that pixel or
+		// two.
+		w := 0.0
+		for t := time.Date(2028, 1, 1, 12, 0, 0, 0, time.UTC); t.Year() == 2028; t = t.AddDate(0, 0, 1) {
+			w = max(w, f.Advance(d.fmtr.Format(t)))
+		}
+		d.wideW, d.wideF, d.wideK = w, f, d.fmtK
+	}
+	return d.wideW
 }
 
 // Measure returns the size the DatePicker wants within c (Widget).
 func (d *DatePicker) Measure(c Constraints) Size {
 	th := d.Theme()
 	f := th.Body()
-	w := f.Advance(d.Placeholder)
-	// As wide as the widest date of the year, so the field does not
+	// As wide as the widest date of a year, so the field does not
 	// change size with the date.
-	d.Text()
-	if d.fmtr != nil {
-		for m := time.January; m <= time.December; m++ {
-			w = max(w, f.Advance(d.fmtr.Format(time.Date(2026, m, 28, 12, 0, 0, 0, time.UTC))))
-		}
-	}
+	w := max(f.Advance(d.Placeholder), d.widestDate(f))
 	return c.Clamp(Size{max(w+2*th.Padding+26, 120), th.ControlHeight})
 }
 
@@ -147,16 +179,26 @@ func (d *DatePicker) Paint(p *Painter) {
 		col = th.TextMuted
 	}
 	f := th.Body()
-	s := 14.0
-	tx, icon := th.Padding, gfx.Rect{X: d.rect.W - th.Padding - s, Y: (d.rect.H - s) / 2, W: s, H: s}
+	s := datePickerIcon
+	icon := gfx.Rect{X: d.rect.W - th.Padding - s, Y: (d.rect.H - s) / 2, W: s, H: s}
+	// The date has the space from the start padding edge to the icon.
+	box := gfx.Rect{X: th.Padding, W: max(1, icon.X-datePickerGap-th.Padding)}
 	if d.rtl() {
-		// The text ends at the start (right) padding edge. Too narrow (a
-		// tight constraint): it starts at the left padding and runs
-		// under the icon, which is now at the left, and out past the
-		// right edge, not out past the left edge.
-		tx, icon = max(th.Padding, d.rect.W-th.Padding-f.Advance(d.Text())), mirrorX(icon, d.rect.W)
+		icon, box = mirrorX(icon, d.rect.W), mirrorX(box, d.rect.W)
 	}
-	p.DrawText(f, d.Text(), tx, (d.rect.H-f.Metrics().LineHeight())/2, col)
+	if txt := d.Text(); f.Advance(txt) <= box.W {
+		tx := box.X
+		if d.rtl() {
+			tx = box.X + box.W - f.Advance(txt) // it ends at the start (right) padding edge
+		}
+		p.DrawText(f, txt, tx, (d.rect.H-f.Metrics().LineHeight())/2, col)
+	} else {
+		// Too narrow (a tight constraint, or a date wider than Measure
+		// allowed for): the date is cut short with an ellipsis, not
+		// drawn over the icon (#255).
+		lay := f.Layout(txt, text.Options{MaxWidth: box.W, Truncate: true, Align: d.visualAlign(text.AlignStart)})
+		p.DrawLayout(lay, box.X, (d.rect.H-lay.Height)/2, col)
+	}
 	ic := th.TextMuted
 	if d.Disabled() {
 		ic = th.TextDisabled

@@ -30,7 +30,7 @@ What linking it means:
 - No \-race for GPU binaries in v1: the race detector needs cgo on Linux. sys/ffi itself can be race\-tested with CGO\_ENABLED=1.
 - Go versions are pinned: the shim depends on runtime internals that Go keeps reachable for github.com/ebitengine/purego but does not support. A Go release without a verified entry in versions.go fails the version test, and Go 1.28 or later fails to compile, unless built with \-tags ffi\_unverified\_go (used by rc\-check.sh).
 - On 386 the binary needs the i386 loader /lib/ld\-linux.so.2 (Debian/ Ubuntu: libc6:i386), and \-buildmode=pie does not link with CGO\_ENABLED=0 (Go needs external linking for a 386 PIE); the default exe mode works. The package's own 386 tests build only with \-tags dynlink386; internal/run386 runs them, or skips with a reason when the loader is missing.
-- Callbacks from C into Go are not supported.
+- Callbacks from C into Go: sys/ffi's NewCallback (EXPERIMENTAL) works with fake cgo and real cgo alike. It hands each call to a goroutine instead of running Go on the C thread, so it adds no dependence on runtime internals.
 - Signals that land on threads C created (driver threads) are handled through the runtime's extra M, as with cgo; nothing masks signals.
 
 Packages that do not link dynlink stay static and cgo\-free; deps\_test.go checks that nothing else in radlib\-go imports it.

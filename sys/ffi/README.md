@@ -14,11 +14,15 @@ Calls go through a small assembly trampoline that loads the full C argument regi
 
 Limitations: Int, Bool and Stack arguments occupy 8\-byte stack slots. Apple's arm64 ABI packs stack arguments smaller than 8 bytes: Float32, Int32 and Uint32 follow that rule (two in a row share a slot), but an 8\- or 16\-bit argument on the stack (char, short, bool) must be packed by hand with Frame.Stack. Variadic float arguments are promoted to double by C, so they take Frame.Float; on darwin/arm64 a variadic int also goes through Frame.Stack (a full 8\-byte slot), not Frame.Int32.
 
-C must not call back into Go. For the common case of Objective\-C asking an object questions and telling it things, Stub is a C function that answers from replies set ahead of time and records calls for Go to read afterwards (see stub\_darwin.go).
+For the common case of Objective\-C asking an object questions and telling it things, Stub is a C function that answers from replies set ahead of time and records calls for Go to read afterwards, without a thread switch (see stub\_darwin.go). C calls Go code through NewCallback (see Callbacks below).
 
 Variadic arguments: on darwin/arm64 every variadic argument goes on the stack (Frame.Stack), unlike the generic AAPCS64 that linux/arm64 uses; on amd64 and linux/arm64 they go in registers as usual (the amd64 trampoline sets AL to 8).
 
 Structs: on arm64 a homogeneous float aggregate of up to four doubles (CGRect, CGPoint, CGSize) is passed in consecutive float registers and returned in F. On amd64 a struct larger than 16 bytes is passed in memory (its words as stack slots) and returned through a hidden pointer passed as the first integer argument. On linux/arm64 a struct larger than 16 bytes (other than such an aggregate) is passed as a pointer to a copy, an ordinary integer argument, and returned through the address given to Frame.IndirectResult, which goes in x8; darwin/arm64 cannot pass x8.
+
+### Callbacks
+
+NewCallback (EXPERIMENTAL; design in CALLBACKS.md) returns a C function pointer that runs a Go function, on darwin/arm64, darwin/amd64, linux/amd64 and linux/arm64. C never runs Go code: the call is handed to a goroutine and the calling thread waits for the results (two thread switches per call). The handler therefore runs on a goroutine, not on the calling thread, and must not wait for anything that needs that thread (on macOS, the main thread when AppKit calls back there), nor call into a library that holds a lock while it calls back: the handler is on another thread, so even a recursive lock deadlocks. The handler sees the argument registers and sets the result registers (CallbackArgs), a panic in it is recovered (Callback.Err), and at most MaxCallbacks are live at once. On linux/386 NewCallback returns an error matching errors.ErrUnsupported. On Windows, which has no backend here, use syscall.NewCallback.
 
 ### Panics
 

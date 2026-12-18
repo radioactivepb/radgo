@@ -11,7 +11,7 @@ import (
 )
 
 // TestAsmKeepsCalleeSaved assembles the C-callable functions for
-// darwin/arm64, darwin/amd64 and linux/arm64, in a normal build and with -dynlink (as
+// darwin/arm64, darwin/amd64, linux/arm64 and linux/amd64, in a normal build and with -dynlink (as
 // -buildmode=plugin builds them), and checks that they touch no register
 // the C caller expects back unchanged, except those they save on entry
 // and restore before returning.
@@ -68,6 +68,27 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
 			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
 			"R21": {"MOVD\tR21, 32(RSP)", "MOVD\t32(RSP), R21"},
+		}, ""},
+		// Callback entry points (#346).
+		{"callback_linux_arm64.s", "arm64", arm64Saved, map[string][2]string{
+			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+			"R27": {"MOVD\tR27, 32(RSP)", "MOVD\t32(RSP), R27"},
+		}, "R27"},
+		{"callback_linux_amd64.s", "amd64", amd64Saved, map[string][2]string{
+			"BP":  {"PUSHQ\tBP", "POPQ\tBP"},
+			"BX":  {"MOVQ\tBX, 208(SP)", "MOVQ\t208(SP), BX"},
+			"R12": {"MOVQ\tR12, 216(SP)", "MOVQ\t216(SP), R12"},
+		}, ""},
+		{"callback_darwin_arm64.s", "arm64", arm64Saved, map[string][2]string{
+			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
+			"R27": {"MOVD\tR27, 32(RSP)", "MOVD\t32(RSP), R27"},
+		}, "R27"},
+		{"callback_darwin_amd64.s", "amd64", amd64Saved, map[string][2]string{
+			"BP":  {"PUSHQ\tBP", "POPQ\tBP"},
+			"BX":  {"MOVQ\tBX, 208(SP)", "MOVQ\t208(SP), BX"},
+			"R12": {"MOVQ\tR12, 216(SP)", "MOVQ\t216(SP), R12"},
 		}, ""},
 		{"stub_darwin_amd64.s", "amd64", amd64Saved, map[string][2]string{
 			"BP":  {"PUSHQ\tBP", "POPQ\tBP"},

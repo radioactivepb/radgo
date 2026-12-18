@@ -24,10 +24,11 @@
 // double by C, so they take Frame.Float; on darwin/arm64 a variadic int
 // also goes through Frame.Stack (a full 8-byte slot), not Frame.Int32.
 //
-// C must not call back into Go. For the common case of Objective-C asking
-// an object questions and telling it things, Stub is a C function that
-// answers from replies set ahead of time and records calls for Go to read
-// afterwards (see stub_darwin.go).
+// For the common case of Objective-C asking an object questions and
+// telling it things, Stub is a C function that answers from replies set
+// ahead of time and records calls for Go to read afterwards, without a
+// thread switch (see stub_darwin.go). C calls Go code through
+// NewCallback (see Callbacks below).
 //
 // Variadic arguments: on darwin/arm64 every variadic argument goes on the
 // stack (Frame.Stack), unlike the generic AAPCS64 that linux/arm64 uses;
@@ -44,6 +45,24 @@
 // given to Frame.IndirectResult, which goes in x8; darwin/arm64 cannot
 // pass x8.
 //
+// # Callbacks
+//
+// NewCallback (EXPERIMENTAL; design in CALLBACKS.md) returns a C
+// function pointer that runs a Go function, on darwin/arm64,
+// darwin/amd64, linux/amd64 and linux/arm64. C never runs Go code: the
+// call is handed to a goroutine and the calling thread waits for the
+// results (two thread switches per call). The handler therefore runs
+// on a goroutine, not on the calling thread, and must not wait for
+// anything that needs that thread (on macOS, the main thread when
+// AppKit calls back there), nor call into a library that holds a lock
+// while it calls back: the handler is on another thread, so even a
+// recursive lock deadlocks. The handler sees the argument registers
+// and sets the result registers (CallbackArgs), a panic in it is
+// recovered (Callback.Err), and at most MaxCallbacks are live at once.
+// On linux/386 NewCallback returns an error matching
+// errors.ErrUnsupported. On Windows, which has no backend here, use
+// syscall.NewCallback.
+//
 // # Panics
 //
 // Call panics when the call cannot be made (the error Frame.Call would
@@ -55,7 +74,8 @@
 // Stub, SetStubReply, SetStubNotify and StubCalls share one process-global table of
 // replies and recorded calls: it belongs to the process, not to one
 // caller, so code that uses Stub must not assume it is isolated from
-// other code in the same process doing the same.
+// other code in the same process doing the same. The MaxCallbacks
+// callback slots are shared by the whole process in the same way.
 //
 // # Linux
 //

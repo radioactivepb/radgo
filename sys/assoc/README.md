@@ -23,7 +23,7 @@ err := assoc.RegisterContext(ctx, app, assoc.Types{
 
 When the user follows an example:// link or opens an .ex file, the program starts with the URL or path as an argument on Linux (Targets sorts them out, and app/instance hands them to a running instance). On macOS they arrive as Apple events instead: see Receiver.
 
-On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives as an argument, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol). Windows keeps the choice of default handler for the user: when IsDefault is false after RegisterContext, ShowDefaultAppsSettings opens the page where the user makes it.
+On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives as an argument, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol); Microsoft advises ProgIDs of at most 39 characters, so keep App.ID short. A scheme that names a shell class ("file", "http", "mailto", any name ending in "file", ...) is refused on Windows. Windows keeps the choice of default handler for the user: when IsDefault is false after RegisterContext, ShowDefaultAppsSettings opens the page where the user makes it.
 
 ### Status
 

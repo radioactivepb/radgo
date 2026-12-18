@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radui-go/v2/a11y"
 ```
 
-Package a11y describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT\-SPI over D\-Bus on Linux, NSAccessibility on macOS. Elsewhere Open returns ErrUnsupported.
+Package a11y describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT\-SPI over D\-Bus on Linux, NSAccessibility on macOS, UI Automation on Windows. Elsewhere Open returns ErrUnsupported.
 
 The toolkit describes each window as a Tree of Nodes and hands a new tree to the Adapter whenever it changes. The adapter answers the assistive technology's questions from the latest tree on its own goroutine, sends events for what changed between trees, and passes the assistive technology's requests (press this button, move the caret) back through a callback, which runs on the adapter's goroutine: forward them to the UI goroutine (with window.App.Post, say).
 

@@ -153,7 +153,7 @@ func splitTop(toks []token) [][]token {
 // Column describes a table column.
 type Column struct {
 	Name       string
-	Type       string // the declared type, as written (may be empty)
+	Type       string // the declared type, quotes removed as SQLite does (may be empty)
 	Affinity   string // "INTEGER", "TEXT", "BLOB", "REAL" or "NUMERIC"
 	NotNull    bool
 	PrimaryKey bool // part of the primary key
@@ -168,6 +168,40 @@ type Column struct {
 	RowidAlias bool
 
 	desc bool
+}
+
+func isQuote(c byte) bool { return c == '"' || c == '\'' || c == '`' || c == '[' }
+
+// dequoteType removes the quotes from a declared type the way SQLite does
+// when it stores a column's type: first a quoted token with no other quote
+// characters inside loses its first and last byte ("INTEGER", [INTEGER]),
+// then a type that still starts with a quote keeps only the first quoted
+// name ("VAR" CHAR is VAR). So x "INTEGER" PRIMARY KEY is a rowid alias,
+// as in SQLite.
+func dequoteType(z string) string {
+	if len(z) >= 2 && isQuote(z[0]) && strings.IndexAny(z[1:len(z)-1], "\"'`[") < 0 {
+		z = z[1 : len(z)-1]
+	}
+	if z == "" || !isQuote(z[0]) {
+		return z
+	}
+	q := z[0]
+	if q == '[' {
+		q = ']'
+	}
+	var b strings.Builder
+	for i := 1; i < len(z); i++ {
+		if z[i] == q {
+			if i+1 < len(z) && z[i+1] == q {
+				b.WriteByte(q)
+				i++
+				continue
+			}
+			break
+		}
+		b.WriteByte(z[i])
+	}
+	return b.String()
 }
 
 func affinity(typ string) string {
@@ -411,7 +445,7 @@ func parseColumn(sql string, it []token) (Column, error) {
 		i++
 	}
 	if typeStart >= 0 {
-		c.Type = sql[typeStart:typeEnd]
+		c.Type = dequoteType(sql[typeStart:typeEnd])
 	}
 	c.Affinity = affinity(c.Type)
 	for i < len(it) {

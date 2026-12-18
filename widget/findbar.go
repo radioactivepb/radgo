@@ -2,10 +2,10 @@ package widget
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radlib-go/v2/intl/message"
 	"git.radon.win/radon/radlib-go/v2/text/buffer"
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -104,7 +104,8 @@ type FindBar struct {
 	replB      *Button
 	replAllB   *Button
 	closeB     *Button
-	countMsg   int // what count shows from the Strings: 0 other text, 1 NoResults, 2 InvalidPattern
+	countMsg   int // what count shows from the Strings: one of the count* constants
+	replaced   int // how many Replace All replaced, for countReplaced
 
 	opts     FindOptions
 	opened   bool
@@ -213,16 +214,41 @@ func (f *FindBar) labelExpand() {
 	f.expand.Label, f.expand.Tooltip = l, l
 }
 
-// setCountMsg shows NoResults (1) or InvalidPattern (2) from the
-// Strings in the count; 0 does nothing.
+// What a FindBar's count shows (countMsg), each from the Strings.
+const (
+	countNone      = iota // nothing
+	countNoResults        // NoResults
+	countInvalid          // InvalidPattern
+	countPosition         // FindPosition of current and total
+	countMatches          // FindMatches of total
+	countReplaced         // FindReplaced of replaced
+)
+
+// setCountMsg shows m in the count, so that stringsChanged can show it
+// again from a new table.
 func (f *FindBar) setCountMsg(m int) {
 	f.countMsg = m
-	switch m {
-	case 1:
-		f.count.SetText(stringsOf(f).NoResults)
-	case 2:
-		f.count.SetText(stringsOf(f).InvalidPattern)
+	more := ""
+	if f.overflow {
+		more = "+"
 	}
+	var t string
+	switch m {
+	case countNoResults:
+		t = stringsOf(f).NoResults
+	case countInvalid:
+		t = stringsOf(f).InvalidPattern
+	case countPosition:
+		t = formatString(f, func(s *Strings) string { return s.FindPosition },
+			message.Args{"current": f.current, "total": f.total, "more": more})
+	case countMatches:
+		t = formatString(f, func(s *Strings) string { return s.FindMatches },
+			message.Args{"count": f.total, "more": more})
+	case countReplaced:
+		t = formatString(f, func(s *Strings) string { return s.FindReplaced },
+			message.Args{"count": f.replaced})
+	}
+	f.count.SetText(t)
 }
 
 // Open shows the bar with the query field focused and its text
@@ -443,8 +469,8 @@ func (f *FindBar) ReplaceAll() int {
 	n := f.target.replaceAll(f.re, f.template())
 	f.refresh()
 	if n > 0 {
-		f.countMsg = 0
-		f.count.SetText(plural(n, "replaced", "replaced"))
+		f.replaced = n
+		f.setCountMsg(countReplaced)
 	}
 	return n
 }
@@ -542,12 +568,10 @@ func (f *FindBar) refresh() {
 	f.total, f.current, f.overflow = 0, 0, false
 	if !f.opened || f.re == nil {
 		f.target.mark(nil, [2]int{})
-		switch {
-		case f.reErr:
-			f.setCountMsg(2)
-		default:
-			f.countMsg = 0
-			f.count.SetText("")
+		if f.reErr {
+			f.setCountMsg(countInvalid)
+		} else {
+			f.setCountMsg(countNone)
 		}
 		f.updateButtons()
 		return
@@ -569,32 +593,15 @@ func (f *FindBar) refresh() {
 		return true
 	})
 	f.target.mark(f.re, cur)
-	f.countMsg = 0
 	switch {
 	case f.total == 0:
-		f.setCountMsg(1)
+		f.setCountMsg(countNoResults)
 	case f.current > 0:
-		f.count.SetText(strconv.Itoa(f.current) + " of " + f.totalText())
+		f.setCountMsg(countPosition)
 	default:
-		f.count.SetText(plural(f.total, "match", "matches") + plus(f.overflow))
+		f.setCountMsg(countMatches)
 	}
 	f.updateButtons()
-}
-
-func (f *FindBar) totalText() string { return strconv.Itoa(f.total) + plus(f.overflow) }
-
-func plus(b bool) string {
-	if b {
-		return "+"
-	}
-	return ""
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + many
 }
 
 func (f *FindBar) updateButtons() {

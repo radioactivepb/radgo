@@ -2,9 +2,9 @@ package widget
 
 import (
 	"context"
-	"fmt"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/v2/intl/message"
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/window"
 )
@@ -388,7 +388,7 @@ func (v *TaskView) Progress() TaskProgress {
 	case v.Text != nil:
 		p.Status = v.Text(running)
 	default:
-		p.Status = fmt.Sprintf("%d tasks", len(running))
+		p.Status = formatString(v, func(s *Strings) string { return s.TasksRunning }, message.Args{"count": len(running)})
 	}
 	return p
 }

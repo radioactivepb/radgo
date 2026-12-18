@@ -1,13 +1,30 @@
 package widget
 
-import "reflect"
+import (
+	"reflect"
+	"sync"
+
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/message"
+)
 
 // Strings holds the text radui itself shows or gives to assistive
 // technology: button labels, context-menu items and accessibility
 // names. Every field is a whole phrase, so a translation is free to
-// change word order. Set a Root's table with Root.SetStrings; a field
-// left empty keeps its English default, so an app overrides only the
-// entries it translates.
+// change word order.
+//
+// radui ships translations for a core set of languages (see
+// StringsFor), and a Root shows the one for its Locale. Root.SetStrings
+// overrides any part of it; a field left empty keeps the locale's text,
+// or English where radui has no translation, so an app overrides only
+// the entries it translates.
+//
+// The fields that show a number (FindPosition, FindMatches,
+// FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU
+// MessageFormat patterns, formatted by intl/message in the Root's
+// locale, so they can choose plural forms and show numbers in the
+// locale's digits; each names its arguments. A pattern that does not
+// parse or format falls back to English.
 //
 // Labels an app passes in (a Dialog button, a Toast action, a
 // DatePicker Placeholder it sets) are the app's own and are shown as
@@ -47,8 +64,7 @@ type Strings struct {
 	// FindBar: the search field's placeholder and name, the replace
 	// field's placeholder (Replace) and name, the buttons and toggles,
 	// the bar's name, and the count shown when nothing matches or the
-	// regular expression does not compile. Counts of matches ("3 of
-	// 12", "12 matches", "2 replaced") are English for now (#268).
+	// regular expression does not compile.
 	Find              string // "Find"
 	Replace           string // "Replace"
 	ReplaceWith       string // "Replace with"
@@ -63,6 +79,16 @@ type Strings struct {
 	FindAndReplace    string // "Find and replace"
 	NoResults         string // "No results"
 	InvalidPattern    string // "Invalid pattern"
+
+	// FindBar counts, as MessageFormat patterns. FindPosition shows
+	// which match is selected: arguments current and total (numbers)
+	// and more ("+" when there are more than FindCountLimit matches,
+	// else ""). FindMatches shows how many there are when none is
+	// selected (count and more), and FindReplaced how many Replace All
+	// replaced (count).
+	FindPosition string // "{current, number} of {total, number}{more}"
+	FindMatches  string // "{count, plural, one {#{more} match} other {#{more} matches}}"
+	FindReplaced string // "{count, plural, other {# replaced}}"
 
 	// The text-editing context menu of TextField, TextArea and
 	// CodeEditor.
@@ -110,6 +136,10 @@ type Strings struct {
 	Hue                  string // "Hue"
 	Opacity              string // "Opacity"
 	Colour               string // "Colour"
+	// SaturationBrightnessValue is the accessible description of the
+	// plane, as a MessageFormat pattern: arguments saturation and
+	// brightness, fractions from 0 to 1.
+	SaturationBrightnessValue string // "saturation {saturation, number, percent}, brightness {brightness, number, percent}"
 	// Swatches is the accessible name of ColorPicker's swatch grid.
 	Swatches string // "Swatches"
 
@@ -118,6 +148,10 @@ type Strings struct {
 
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
 	PickADate string // "Pick a date"
+
+	// LoadingImage names the task an AsyncImage runs to load its
+	// picture (TaskOptions.Name), which a TaskView may show.
+	LoadingImage string // "Loading image"
 
 	// An Avatar's accessible description, by status.
 	StatusOnline  string // "Online"
@@ -158,86 +192,96 @@ type Strings struct {
 	PressShortcut     string // "Press a shortcut, or Escape to cancel"
 	ShortcutConflict  string // "(conflict)"
 	ShortcutUsedBy    string // "Also used by"
+
+	// TasksRunning is a TaskView's status while more than one task runs
+	// and its Text is nil, as a MessageFormat pattern: argument count.
+	TasksRunning string // "{count, plural, one {# task} other {# tasks}}"
 }
 
 // englishStrings is the default table.
 var englishStrings = Strings{
-	OK:                   "OK",
-	Cancel:               "Cancel",
-	Close:                "Close",
-	More:                 "More",
-	Remove:               "Remove",
-	BannerInformation:    "Information",
-	BannerWarning:        "Warning",
-	BannerError:          "Error",
-	Rename:               "Rename",
-	Find:                 "Find",
-	Replace:              "Replace",
-	ReplaceWith:          "Replace with",
-	ReplaceAll:           "Replace All",
-	MatchCase:            "Match case",
-	WholeWord:            "Whole word",
-	RegularExpression:    "Regular expression",
-	PreviousMatch:        "Previous match",
-	NextMatch:            "Next match",
-	ShowReplace:          "Show replace",
-	HideReplace:          "Hide replace",
-	FindAndReplace:       "Find and replace",
-	NoResults:            "No results",
-	InvalidPattern:       "Invalid pattern",
-	Undo:                 "Undo",
-	Redo:                 "Redo",
-	Cut:                  "Cut",
-	Copy:                 "Copy",
-	Paste:                "Paste",
-	SelectAll:            "Select All",
-	Clear:                "Clear",
-	ShowPassword:         "Show password",
-	PreviousMonth:        "Previous month",
-	NextMonth:            "Next month",
-	SortedAscending:      "sorted ascending",
-	SortedDescending:     "sorted descending",
-	Modified:             "modified",
-	CommandPalette:       "Command palette",
-	CommandPlaceholder:   "Type a command",
-	Command:              "Command",
-	Commands:             "Commands",
-	NoMatchingCommands:   "No matching commands",
-	SaturationBrightness: "Saturation and brightness",
-	Hue:                  "Hue",
-	GoToLine:             "Go to line",
-	GoToLinePlaceholder:  "Line or line:column",
-	Suggestions:          "Suggestions",
-	Opacity:              "Opacity",
-	Colour:               "Colour",
-	Swatches:             "Swatches",
-	Done:                 "Done",
-	PickADate:            "Pick a date",
-	StatusOnline:         "Online",
-	StatusAway:           "Away",
-	StatusBusy:           "Busy",
-	StatusOffline:        "Offline",
-	PlaybackPosition:     "Playback position",
-	Play:                 "Play",
-	Pause:                "Pause",
-	PreviousTrack:        "Previous track",
-	NextTrack:            "Next track",
-	Mute:                 "Mute",
-	Unmute:               "Unmute",
-	Volume:               "Volume",
-	SearchSettings:       "Search settings",
-	SettingsCategories:   "Categories",
-	FilterShortcuts:      "Filter",
-	Shortcut:             "Shortcut",
-	KeyboardShortcuts:    "Keyboard shortcuts",
-	ChangeShortcut:       "Change",
-	AddShortcut:          "Add",
-	ClearShortcuts:       "Clear",
-	ResetShortcuts:       "Reset",
-	ResetAllShortcuts:    "Reset All",
-	PressShortcut:        "Press a shortcut, or Escape to cancel",
-	ShortcutConflict:     "(conflict)",
-	ShortcutUsedBy:       "Also used by",
+	OK:                        "OK",
+	Cancel:                    "Cancel",
+	Close:                     "Close",
+	More:                      "More",
+	Remove:                    "Remove",
+	BannerInformation:         "Information",
+	BannerWarning:             "Warning",
+	BannerError:               "Error",
+	Rename:                    "Rename",
+	Find:                      "Find",
+	Replace:                   "Replace",
+	ReplaceWith:               "Replace with",
+	ReplaceAll:                "Replace All",
+	MatchCase:                 "Match case",
+	WholeWord:                 "Whole word",
+	RegularExpression:         "Regular expression",
+	PreviousMatch:             "Previous match",
+	NextMatch:                 "Next match",
+	ShowReplace:               "Show replace",
+	HideReplace:               "Hide replace",
+	FindAndReplace:            "Find and replace",
+	NoResults:                 "No results",
+	InvalidPattern:            "Invalid pattern",
+	FindPosition:              "{current, number} of {total, number}{more}",
+	FindMatches:               "{count, plural, one {#{more} match} other {#{more} matches}}",
+	FindReplaced:              "{count, plural, other {# replaced}}",
+	Undo:                      "Undo",
+	Redo:                      "Redo",
+	Cut:                       "Cut",
+	Copy:                      "Copy",
+	Paste:                     "Paste",
+	SelectAll:                 "Select All",
+	Clear:                     "Clear",
+	ShowPassword:              "Show password",
+	PreviousMonth:             "Previous month",
+	NextMonth:                 "Next month",
+	SortedAscending:           "sorted ascending",
+	SortedDescending:          "sorted descending",
+	Modified:                  "modified",
+	CommandPalette:            "Command palette",
+	CommandPlaceholder:        "Type a command",
+	Command:                   "Command",
+	Commands:                  "Commands",
+	NoMatchingCommands:        "No matching commands",
+	SaturationBrightness:      "Saturation and brightness",
+	Hue:                       "Hue",
+	GoToLine:                  "Go to line",
+	GoToLinePlaceholder:       "Line or line:column",
+	Suggestions:               "Suggestions",
+	Opacity:                   "Opacity",
+	Colour:                    "Colour",
+	Swatches:                  "Swatches",
+	SaturationBrightnessValue: "saturation {saturation, number, percent}, brightness {brightness, number, percent}",
+	LoadingImage:              "Loading image",
+	Done:                      "Done",
+	PickADate:                 "Pick a date",
+	StatusOnline:              "Online",
+	StatusAway:                "Away",
+	StatusBusy:                "Busy",
+	StatusOffline:             "Offline",
+	PlaybackPosition:          "Playback position",
+	Play:                      "Play",
+	Pause:                     "Pause",
+	PreviousTrack:             "Previous track",
+	NextTrack:                 "Next track",
+	Mute:                      "Mute",
+	Unmute:                    "Unmute",
+	Volume:                    "Volume",
+	SearchSettings:            "Search settings",
+	SettingsCategories:        "Categories",
+	FilterShortcuts:           "Filter",
+	Shortcut:                  "Shortcut",
+	KeyboardShortcuts:         "Keyboard shortcuts",
+	ChangeShortcut:            "Change",
+	AddShortcut:               "Add",
+	ClearShortcuts:            "Clear",
+	ResetShortcuts:            "Reset",
+	ResetAllShortcuts:         "Reset All",
+	PressShortcut:             "Press a shortcut, or Escape to cancel",
+	ShortcutConflict:          "(conflict)",
+	ShortcutUsedBy:            "Also used by",
+	TasksRunning:              "{count, plural, one {# task} other {# tasks}}",
 }
 
 // fillStrings returns s with every empty field taken from def. It
@@ -253,23 +297,75 @@ func fillStrings(s, def Strings) Strings {
 	return s
 }
 
-// Strings returns the text radui shows in this Root's widgets: the
-// table given to SetStrings with its empty fields filled in English.
-// A nil Root gives the English table.
-func (r *Root) Strings() Strings {
-	if r == nil || r.strings == nil {
-		return englishStrings
+// StringsFor returns radui's built-in text for locale t: the table
+// radui ships for t's language (and script, so zh-Hant does not get
+// zh-Hans), with every field it lacks in English. A language radui has
+// no table for gives English. Regions share their language's table
+// (pt-PT gets pt, which is Brazilian Portuguese). An app that wants one
+// table whatever the locale, such as English, passes it whole to
+// Root.SetStrings: a table with no empty field hides the locale's.
+//
+// The tables cover de, es, fr, it, ja, nl, pl, pt, ru and zh-Hans.
+func StringsFor(t locale.Tag) Strings {
+	if tab := shippedStrings(t); tab != nil {
+		return fillStrings(*tab, englishStrings)
 	}
-	return *r.strings
+	return englishStrings
 }
 
-// SetStrings replaces the text radui shows in this Root's widgets, such
-// as to translate it for the app's language. Empty fields keep their
-// English text; SetStrings(Strings{}) restores English. Widgets already
-// showing pick up the new text, and everything is laid out again.
+// shippedStrings finds the shipped table for t: by language and script,
+// then by language alone when t's script is the language's usual one.
+func shippedStrings(t locale.Tag) *Strings {
+	lang, script := t.Language, t.Script
+	if lang == "" || lang == "und" {
+		return nil
+	}
+	if m, err := t.Maximize(); err == nil {
+		script = m.Script
+	}
+	if tab := translations[lang+"-"+script]; tab != nil {
+		return tab
+	}
+	if tab := translations[lang]; tab != nil {
+		if m, err := (locale.Tag{Language: lang}).Maximize(); err == nil && m.Script == script {
+			return tab
+		}
+	}
+	return nil
+}
+
+// Strings returns the text radui shows in this Root's widgets: the
+// table given to SetStrings, its empty fields filled from StringsFor
+// the Root's Locale. A nil Root gives the English table.
+func (r *Root) Strings() Strings {
+	if r == nil {
+		return englishStrings
+	}
+	if r.strTab == nil {
+		s := StringsFor(r.Locale())
+		if r.strings != nil {
+			s = fillStrings(*r.strings, s)
+		}
+		r.strTab = &s
+	}
+	return *r.strTab
+}
+
+// SetStrings overrides the text radui shows in this Root's widgets,
+// such as to translate it for a language radui has no table for, or to
+// change a few entries. Empty fields keep the text for the Root's
+// Locale (see StringsFor); SetStrings(Strings{}) drops every override.
+// Widgets already showing pick up the new text, and everything is laid
+// out again.
 func (r *Root) SetStrings(s Strings) {
-	s = fillStrings(s, englishStrings)
-	r.strings = &s
+	r.strings, r.strTab = &s, nil
+	r.notifyStrings()
+	r.relayoutAll()
+}
+
+// notifyStrings tells every widget that copies text from the table
+// that it changed.
+func (r *Root) notifyStrings() {
 	var all []Widget
 	if r.content != nil {
 		all = append(all, r.content)
@@ -285,7 +381,52 @@ func (r *Root) SetStrings(s Strings) {
 			return true
 		})
 	}
-	r.relayoutAll()
+}
+
+// formatString formats the MessageFormat pattern pick chooses from w's
+// Root's table in the Root's locale (English and en for a widget in no
+// tree). A pattern that fails, say one an app got wrong, falls back to
+// the English one.
+func formatString(w Widget, pick func(*Strings) string, args message.Args) string {
+	r := w.WidgetBase().root
+	tag := "en"
+	if r != nil {
+		tag = r.Locale().String()
+	}
+	str := r.Strings()
+	f := messageFormatter(tag)
+	if s, err := f.Format(pick(&str), args); err == nil {
+		return s
+	}
+	en := englishStrings
+	s, _ := f.Format(pick(&en), args)
+	return s
+}
+
+var (
+	msgFmtMu sync.Mutex
+	msgFmts  = map[string]*message.Formatter{}
+)
+
+// messageFormatter returns a cached Formatter for tag, or en's when tag
+// has none. The cache keeps a few locales; past that it starts again.
+func messageFormatter(tag string) *message.Formatter {
+	msgFmtMu.Lock()
+	defer msgFmtMu.Unlock()
+	if f := msgFmts[tag]; f != nil {
+		return f
+	}
+	f, err := message.New(tag, message.Options{})
+	if err != nil {
+		if f, err = message.New("en", message.Options{}); err != nil {
+			panic("widget: no en message formatter: " + err.Error())
+		}
+	}
+	if len(msgFmts) >= 16 {
+		clear(msgFmts)
+	}
+	msgFmts[tag] = f
+	return f
 }
 
 // stringsOf returns w's Root's table, or English when w is in no tree.

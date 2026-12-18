@@ -251,9 +251,12 @@
 //
 // The text radui itself shows (dialog buttons, the editors' context
 // menus, accessibility names such as a Calendar's "Next month") comes
-// from the Root's Strings table, English by default. Root.SetStrings
-// translates any part of it; the app picks the table, say by
-// Root.Locale. radui ships no translations yet.
+// from the Root's Strings table, chosen by Root.Locale: radui ships
+// tables for German, Spanish, French, Italian, Japanese, Dutch, Polish,
+// Portuguese, Russian and Simplified Chinese (StringsFor), and English
+// for the rest. Counts ("3 of 12", "5 matches") are MessageFormat
+// patterns with the locale's plural forms and digits. Root.SetStrings
+// overrides any part of the table, such as to add a language.
 //
 // # The event loop
 //

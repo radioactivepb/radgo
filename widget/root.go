@@ -216,9 +216,10 @@ type Root struct {
 	content   Widget
 	layers    []*Layer
 
-	needLayout bool
-	dirty      bool
-	damaged    region
+	needLayout  bool
+	layoutAgain bool // Layout is running the extra pass an Arrange asked for
+	dirty       bool
+	damaged     region
 	// backdrop is the window below the top modal layer, blurred, while
 	// Theme.ScrimBlur is set; backdropOK says it is current.
 	backdrop   *gfx.Surface
@@ -1375,10 +1376,14 @@ func (r *Root) Layout() {
 		lw.WidgetBase().SetRect(gfx.Rect{X: pos.X, Y: pos.Y, W: s.W, H: s.H})
 		arrangeTree(lw)
 	}
-	if r.needLayout {
-		// Arrange asked for another pass (a list added rows); do it once.
-		r.needLayout = false
+	if r.needLayout && !r.layoutAgain {
+		// Arrange asked for another pass (a list added rows, a growing
+		// TextArea got another width): do it now, once. A request from
+		// that pass waits for the next frame, so a widget that always
+		// asks cannot loop here.
+		r.layoutAgain = true
 		r.Layout()
+		r.layoutAgain = false
 	}
 	r.updateHover()
 }

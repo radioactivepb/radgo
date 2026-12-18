@@ -50,10 +50,11 @@ const (
 //     any further goes to the parent, so a ZoomView inside a ScrollView
 //     lets the page scroll.
 //   - Double click zooms to 100% about the pointer (to twice the fit
-//     when the fit is already 100% or more), or back to the fit.
-//   - With the keyboard focus: + and - zoom about the centre, 0 fits,
-//     1 shows 100%, the arrow keys and Page Up/Down pan, Home shows the
-//     top start corner and End the bottom end corner. Keys with Ctrl,
+//     when the fit is already 100% or more), or back to the fit (the
+//     last SetFit, FitContain by default).
+//   - With the keyboard focus: + and - zoom about the centre, 0 fits
+//     (the same fit), 1 shows 100%, the arrow keys and Page Up/Down pan,
+//     Home shows the top start corner and End the bottom end corner. Keys with Ctrl,
 //     Alt or Super are left to the app (Ctrl++ may be its UI zoom).
 //
 // Content is not mirrored right to left (a picture or a map has no
@@ -67,6 +68,9 @@ const (
 // setting the value zooms about the centre.
 //
 // Make one with NewZoomView. Use it from the UI goroutine.
+//
+// Status: experimental (new in 2.1). Tested with an offscreen Root only;
+// pinch and touch are untested on a real desktop.
 type ZoomView struct {
 	Base
 	// MinZoom and MaxZoom bound the zoom. A MinZoom of 0 means the zoom
@@ -247,6 +251,7 @@ func (v *ZoomView) SetRotation(deg int) {
 	}
 	v.Relayout()
 	v.Invalidate()
+	v.accessChanged()
 }
 
 // ContentToView returns where the content point p (content units) is
@@ -399,8 +404,35 @@ type zoomState struct {
 
 func (v *ZoomView) state() zoomState { return zoomState{v.zoom, v.center, v.free} }
 
+// zoomSameEps is how far, in view logical pixels, the centre may move
+// and still count as not moved: clamping leaves rounding error (~1e-14)
+// on the centre, which must not count as a pan.
+const zoomSameEps = 1e-6
+
+// sameView reports whether the view shows what it showed at was: the
+// same zoom, and the centre moved by less than zoomSameEps view pixels.
+func (v *ZoomView) sameView(was zoomState) bool {
+	if math.Abs(v.zoom-was.zoom) > 1e-12*math.Max(v.zoom, was.zoom) {
+		return false
+	}
+	d := v.center.Sub(was.center)
+	return math.Hypot(d.X, d.Y)*v.zoom < zoomSameEps
+}
+
+// settle puts back was's zoom and centre if the view did not really
+// move, so rounding error neither drifts nor counts as an edit, and
+// reports whether it did.
+func (v *ZoomView) settle(was zoomState) bool {
+	if !v.sameView(was) {
+		return false
+	}
+	v.zoom, v.center = was.zoom, was.center
+	return true
+}
+
 // edited calls OnChange if a user edit changed the view from was.
 func (v *ZoomView) edited(was zoomState) bool {
+	v.settle(was)
 	if v.state() == was {
 		return false
 	}
@@ -419,7 +451,7 @@ func (v *ZoomView) userZoom(k float64, at gfx.Point) bool {
 	}
 	was := v.state()
 	v.ZoomAt(v.zoom*k, at)
-	if v.zoom == was.zoom && v.center == was.center {
+	if v.settle(was) {
 		v.free = was.free // nothing moved: a fitted view stays fitted
 	}
 	return v.edited(was)
@@ -435,7 +467,7 @@ func (v *ZoomView) userPan(d gfx.Point) bool {
 	was := v.state()
 	v.center = v.center.Add(v.unturn(d, v.zoom))
 	v.clamp()
-	if v.center == was.center {
+	if v.settle(was) {
 		return false
 	}
 	v.free = true
@@ -469,7 +501,7 @@ func (v *ZoomView) userCorner(end bool) bool {
 	was := v.state()
 	v.center = v.center.Add(v.unturn(d, v.zoom))
 	v.clamp()
-	if v.center == was.center {
+	if v.settle(was) {
 		return false
 	}
 	v.free = true
@@ -544,7 +576,7 @@ func (v *ZoomView) pointer(e *PointerEvent) bool {
 
 func (v *ZoomView) doubleClick(at gfx.Point) {
 	if v.free {
-		v.userFit(FitContain)
+		v.userFit(v.fit)
 		return
 	}
 	z := 1.0
@@ -574,7 +606,7 @@ func (v *ZoomView) gesture(g *GestureEvent) bool {
 		// The content follows the pinch's centre, then zooms about it.
 		v.center = v.center.Sub(v.unturn(g.Delta, v.zoom))
 		v.ZoomAt(v.pinchZoom*s, g.Pos)
-		if v.state() == (zoomState{was.zoom, was.center, true}) {
+		if v.settle(was) {
 			v.free = was.free
 		}
 		v.edited(was)
@@ -598,7 +630,7 @@ func (v *ZoomView) key(e *KeyEvent) bool {
 	case window.KeyMinus, window.KeyKPSubtract:
 		v.userZoom(1/zoomStep, mid)
 	case window.Key0, window.KeyKP0:
-		v.userFit(FitContain)
+		v.userFit(v.fit)
 	case window.Key1, window.KeyKP1:
 		if v.size.W > 0 && v.size.H > 0 {
 			v.userZoom(1/v.zoom, mid)
@@ -729,18 +761,24 @@ func (v *ZoomView) paintGrid(p *Painter, dev float64) {
 		return
 	}
 	b := v.Bounds()
-	line := 1 / p.Scale
+	// Snap each hairline to a device pixel through the painter's own
+	// transform: the widget's origin need not be on a device pixel at a
+	// fractional scale, so rounding widget coordinates is not enough.
+	sx, ex, sy, ey := p.Scale, 0.0, p.Scale, 0.0
+	if m := p.Canvas.Transform(); m.B == 0 && m.C == 0 && m.A > 0 && m.D > 0 {
+		sx, ex, sy, ey = m.A, m.E, m.D, m.F
+	}
 	col := p.Theme.Border.WithAlpha(110)
 	p.Save()
 	p.Clip(b)
 	draw := func(a, c gfx.Point) {
 		pa, pc := v.ContentToView(a), v.ContentToView(c)
 		r := gfx.Rect{X: min(pa.X, pc.X), Y: min(pa.Y, pc.Y), W: math.Abs(pc.X - pa.X), H: math.Abs(pc.Y - pa.Y)}
-		if r.W < line {
-			r.X, r.W = math.Round(r.X*p.Scale)/p.Scale, line
+		if r.W < 1/sx {
+			r.X, r.W = (math.Round(r.X*sx+ex)-ex)/sx, 1/sx
 		}
-		if r.H < line {
-			r.Y, r.H = math.Round(r.Y*p.Scale)/p.Scale, line
+		if r.H < 1/sy {
+			r.Y, r.H = (math.Round(r.Y*sy+ey)-ey)/sy, 1/sy
 		}
 		p.Fill(r, col)
 	}

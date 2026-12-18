@@ -507,3 +507,50 @@ func TestZoomViewEmpty(t *testing.T) {
 	var zero ZoomView // not usable, but must not panic on reads
 	_ = zero.ViewToContent(gfx.Point{X: 1})
 }
+
+// TestZoomViewEdgeScrollBubbles: at the edge, rounding error left by
+// the clamp after a turn and a fractional zoom must not count as a pan,
+// or the scroll is swallowed and OnChange fires for a non-move.
+func TestZoomViewEdgeScrollBubbles(t *testing.T) {
+	for rot := 0; rot < 360; rot += 90 {
+		r, _, v, n := zoomViewRoot(t, 1000, 700, 333, 211)
+		v.SetRotation(rot)
+		v.SetZoom(1.37)
+		v.SetCenter(gfx.Point{X: 123.456, Y: 77.7})
+		scroll := &PointerEvent{Kind: PointerScroll, Scroll: gfx.Point{X: 0.37, Y: 0.73}, Precise: true}
+		for i := 0; i < 500; i++ {
+			v.Event(scroll)
+		}
+		*n = 0
+		c := v.Center()
+		if took := v.Event(scroll); took || *n != 0 || v.Center() != c {
+			t.Errorf("rot %d: scroll at the edge took=%v, OnChange %d, centre %v -> %v", rot, took, *n, c, v.Center())
+		}
+		// A pinch that does not move or zoom is no edit either.
+		at := gfx.Point{X: 50, Y: 40}
+		r.Handle(window.GestureEvent{Kind: window.GesturePinchBegin, X: at.X, Y: at.Y, Scale: 1})
+		r.Handle(window.GestureEvent{Kind: window.GesturePinchUpdate, X: at.X, Y: at.Y, Scale: 1})
+		r.Handle(window.GestureEvent{Kind: window.GesturePinchEnd, X: at.X, Y: at.Y, Scale: 1})
+		if *n != 0 || v.Center() != c {
+			t.Errorf("rot %d: still pinch: OnChange %d, centre %v -> %v", rot, *n, c, v.Center())
+		}
+	}
+}
+
+// TestZoomViewRefitUsesFit: double click and 0 go back to the app's fit.
+func TestZoomViewRefitUsesFit(t *testing.T) {
+	r, _, v, _ := zoomViewRoot(t, 200, 100, 100, 100)
+	v.SetFit(FitCover)
+	cover := v.Zoom()
+	v.SetZoom(3)
+	v.Event(&PointerEvent{Kind: PointerDown, Button: window.ButtonLeft, Clicks: 2, Pos: gfx.Point{X: 20, Y: 50}})
+	if f, ok := v.Fitted(); !ok || f != FitCover || v.Zoom() != cover {
+		t.Errorf("double click: fit %v %v zoom %v, want FitCover zoom %v", f, ok, v.Zoom(), cover)
+	}
+	v.SetZoom(3)
+	r.SetFocus(v)
+	v.Event(&KeyEvent{Key: window.Key0, Pressed: true})
+	if f, ok := v.Fitted(); !ok || f != FitCover || v.Zoom() != cover {
+		t.Errorf("key 0: fit %v %v zoom %v, want FitCover zoom %v", f, ok, v.Zoom(), cover)
+	}
+}

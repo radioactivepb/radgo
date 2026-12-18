@@ -17,12 +17,15 @@
 //     GNOME's settings and evaluates PAC scripts where the desktop can.
 //   - Windows: the current user's settings (WinHTTP's view of the
 //     Internet Options); a PAC script or WPAD is evaluated by Windows
-//     itself (WinHttpGetProxyForUrl).
+//     itself (WinHttpGetProxyForUrl). Windows' bypass list is matched
+//     as Windows does: "example.com" is that host only, not its
+//     subdomains as with KDE and NO_PROXY.
 //   - macOS: not read yet; the environment only.
 //
 // When the desktop names no proxy for a request, it falls back to
 // [net/http.ProxyFromEnvironment] (which reads the variables once per
-// process). Loopback hosts (localhost, 127.0.0.1, ::1) are never proxied.
+// process). The portal's "direct://" counts as naming none, so a host
+// in GNOME's ignore-hosts still gets HTTP_PROXY when that is set. Loopback hosts (localhost, 127.0.0.1, ::1) are never proxied.
 //
 // Settings are read again as they change: KDE's file when its time stamp
 // changes, Windows' settings and the portal on every request. There is no
@@ -164,6 +167,8 @@ func (r *Resolver) Status() Status {
 
 // Close releases the desktop connection (the session bus on Linux, the
 // WinHTTP session on Windows). Proxy keeps working afterwards without it.
+// On Windows, Close waits for PAC look-ups in flight, which WinHTTP's
+// own timeouts (set from Options.Timeout) bound.
 func (r *Resolver) Close() error {
 	if d := r.desk; d != nil {
 		d.close()
@@ -220,10 +225,19 @@ func proxyURL(s, def string) *url.URL {
 // bypass is a list of hosts that go direct, in the forms KDE's
 // NoProxyFor, Windows' bypass list and NO_PROXY use: "*" (everything),
 // "<local>" (names without a dot), "example.com" (it and its
-// subdomains), ".example.com" (subdomains only), "*.example.com" and
-// "10.*" (wildcards), "10.0.0.0/8" (CIDR), any of them with ":port",
-// and an optional "scheme://" prefix, which is ignored.
+// subdomains; that host only for Windows, see matchExact),
+// ".example.com" (subdomains only), "*.example.com" and "10.*"
+// (wildcards), "10.0.0.0/8" (CIDR), any of them with ":port", and an
+// optional "scheme://" prefix, which is ignored.
 type bypass []string
+
+// match reports whether u goes direct, with "example.com" also matching
+// its subdomains, as KDE and NO_PROXY mean it.
+func (b bypass) match(u *url.URL) bool { return b.matchHost(u, false) }
+
+// matchExact is match with "example.com" matching that host only, as
+// Windows' bypass list means it (a subdomain needs "*.example.com").
+func (b bypass) matchExact(u *url.URL) bool { return b.matchHost(u, true) }
 
 // parseBypass splits a list on commas, semicolons and white space.
 func parseBypass(s string) bypass {
@@ -232,7 +246,7 @@ func parseBypass(s string) bypass {
 	})
 }
 
-func (b bypass) match(u *url.URL) bool {
+func (b bypass) matchHost(u *url.URL, exact bool) bool {
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	port := u.Port()
 	if port == "" {
@@ -280,7 +294,7 @@ func (b bypass) match(u *url.URL) bool {
 			if strings.HasSuffix(host, e) {
 				return true
 			}
-		case host == e || strings.HasSuffix(host, "."+e):
+		case host == e || !exact && strings.HasSuffix(host, "."+e):
 			return true
 		}
 	}

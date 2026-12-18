@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -44,6 +45,8 @@ func TestMain(m *testing.M) {
 //	tree:N:MODE    start N helpers in MODE, print their PIDs, wait
 //	escape:MODE    start one helper in MODE in a new session (Unix),
 //	               print its PID, wait
+//	orphan:MODE    start one helper in MODE, print its PID, exit at once
+//	               (the helper is reparented but stays in the group)
 func procHelper(mode string) {
 	go func() {
 		time.Sleep(procHelperLife)
@@ -55,6 +58,21 @@ func procHelper(mode string) {
 	case mode == "ignoreterm":
 		signal.Ignore(syscall.SIGTERM)
 		fmt.Println("ready")
+	case strings.HasPrefix(mode, "orphan:"):
+		c := procHelperCmd(strings.TrimPrefix(mode, "orphan:"))
+		out, err := c.StdoutPipe()
+		if err == nil {
+			err = c.Start()
+		}
+		if err == nil {
+			_, err = bufio.NewReader(out).ReadString('\n')
+		}
+		if err != nil {
+			fmt.Println("error", err)
+			os.Exit(2)
+		}
+		fmt.Println(c.Process.Pid)
+		os.Exit(0)
 	case strings.HasPrefix(mode, "tree:"), strings.HasPrefix(mode, "escape:"):
 		n, sub := 1, strings.TrimPrefix(mode, "escape:")
 		if strings.HasPrefix(mode, "tree:") {
@@ -450,5 +468,97 @@ func TestProcWaitExit(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("WaitExit did not return after the process ended")
+	}
+}
+
+// procGateWriter blocks the first write until release is closed, which
+// holds back Group.Wait (and Done) after the head has been reaped.
+type procGateWriter struct {
+	wrote, release chan struct{}
+	once           sync.Once
+}
+
+func (w *procGateWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.wrote) })
+	<-w.release
+	return len(p), nil
+}
+
+// Stop returns only once Done is closed, even when nothing of the group
+// is left in the process list.
+func TestProcGroupStopWaitsForDone(t *testing.T) {
+	procSkipUnsupported(t)
+	w := &procGateWriter{wrote: make(chan struct{}), release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(w.release) }) }
+	c := procHelperCmd("sleep")
+	c.Stdout = w
+	g, err := Start(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		release()
+		g.Kill()
+		g.Wait(context.Background())
+		g.Close()
+	})
+	select {
+	case <-w.wrote:
+	case <-time.After(20 * time.Second):
+		t.Fatal("helper did not start")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- g.Stop(ctx, 0) }()
+	// The head dies at once; Done stays open while the writer blocks.
+	if err := WaitExit(ctx, g.PID()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-stopped:
+		t.Fatalf("Stop returned %v before Done was closed", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Stop did not return after Done was closed")
+	}
+	select {
+	case <-g.Done():
+	default:
+		t.Error("Done not closed after Stop")
+	}
+}
+
+// tree.end signals the group once when it starts, and once more when it
+// forces what is left after the grace period.
+func TestProcTreeSignalsGroup(t *testing.T) {
+	procSkipUnsupported(t)
+	done := make(chan struct{})
+	var calls []bool
+	tr := &tree{
+		known: map[ident]bool{},
+		group: func(force bool) {
+			calls = append(calls, force)
+			if force {
+				close(done) // the forced group signal ends the head
+			}
+		},
+		done: done,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := tr.end(ctx, 50*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(calls, []bool{false, true}) {
+		t.Errorf("group signals = %v, want [false true]", calls)
 	}
 }

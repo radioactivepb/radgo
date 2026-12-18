@@ -79,12 +79,16 @@ func writeText(b *strings.Builder, blocks []Block, n *notes) {
 }
 
 // PlainText returns the paragraph's text without formatting; note
-// references show as their IDs in brackets.
+// references show as their IDs in brackets, and a page break between
+// two pieces of text as a line break.
 func (p *Paragraph) PlainText() string { return p.text(nil) }
 
 func (p *Paragraph) text(n *notes) string {
 	var b strings.Builder
-	for _, r := range p.Runs {
+	for i, r := range p.Runs {
+		if pageBreakInside(p.Runs, i, b.Len() > 0) {
+			b.WriteByte('\n')
+		}
 		b.WriteString(r.Text)
 		if r.Footnote != 0 || r.Endnote != 0 {
 			id := r.Footnote + r.Endnote
@@ -95,4 +99,30 @@ func (p *Paragraph) text(n *notes) string {
 		}
 	}
 	return b.String()
+}
+
+// pageBreakInside reports whether runs[i] is a page break that separates
+// text: some text was written before it (before) and a later run holds
+// text, an image or a note reference. Such a break ends a line in Word, so
+// text output writes a line break for it; a break at the start or end of
+// a paragraph, or one next to a line break, writes nothing.
+func pageBreakInside(runs []Run, i int, before bool) bool {
+	if !runs[i].PageBreak || !before {
+		return false
+	}
+	if i > 0 && (runs[i-1].PageBreak || strings.HasSuffix(runs[i-1].Text, "\n")) {
+		return false
+	}
+	for _, r := range runs[i+1:] {
+		if r.PageBreak {
+			continue
+		}
+		if r.Text != "" {
+			return !strings.HasPrefix(r.Text, "\n")
+		}
+		if r.Image != nil || r.Footnote != 0 || r.Endnote != 0 {
+			return true
+		}
+	}
+	return false
 }

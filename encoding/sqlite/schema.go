@@ -1,6 +1,8 @@
 package sqlite
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"iter"
 	"math"
@@ -328,7 +330,10 @@ func (t *Table) row(rowid int64, payload []byte) (Row, error) {
 				vals[ci] = float64(n)
 			}
 		} else if d := t.Columns[ci].Default; d != nil {
-			vals[ci] = applyAffinity(d, t.Columns[ci].Affinity)
+			if b, ok := d.([]byte); ok {
+				d = bytes.Clone(b)
+			}
+			vals[ci] = d
 		}
 	}
 	r := Row{Values: vals}
@@ -369,42 +374,53 @@ func (ix *Index) Scan(fn func(entry []any) bool) error {
 	return err
 }
 
-// applyAffinity converts a literal default as SQLite does when storing it in
-// a column of the given affinity.
-func applyAffinity(v any, aff string) any {
-	s, ok := v.(string)
-	if !ok {
-		if n, isInt := v.(int64); isInt {
-			switch aff {
-			case "TEXT":
-				return strconv.FormatInt(n, 10)
-			case "REAL":
-				return float64(n)
-			}
-		}
-		if f, isF := v.(float64); isF && aff == "TEXT" {
-			return strconv.FormatFloat(f, 'g', 15, 64)
-		}
-		return v
-	}
+// applyAffinity converts a string default as SQLite does when storing it
+// in a column of the given affinity: INTEGER, NUMERIC and REAL columns
+// take a string that holds a number as that number.
+func applyAffinity(s string, aff string) any {
 	switch aff {
 	case "INTEGER", "NUMERIC", "REAL":
-		if n, ok := parseNumber(strings.Trim(s, " \t\n\r\f\v")); ok && strings.Trim(s, " \t\n\r\f\v") != "" {
-			switch x := n.(type) {
-			case int64:
-				if aff == "REAL" {
-					return float64(x)
-				}
-				return x
-			case float64:
-				if aff != "REAL" && x == math.Trunc(x) && math.Abs(x) < 1e15 {
-					return int64(x)
-				}
-				return x
-			}
+		if n, ok := textNumber(s); ok {
+			return numAffinity(n, aff)
 		}
 	}
 	return s
+}
+
+// textNumber parses a string as SQLite's numeric affinity does: spaces
+// around a decimal number are allowed, hexadecimal is not.
+func textNumber(s string) (any, bool) {
+	t := strings.Trim(s, " \t\n\r\f\v")
+	if len(t) > 1 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X') {
+		return nil, false
+	}
+	return parseNumber(t)
+}
+
+// numAffinity converts a numeric default (int64 or float64) for a column
+// of the given affinity: a whole real within int64 range is an integer in
+// INTEGER and NUMERIC columns, an integer is a real in REAL columns, and a
+// number is its decimal text in TEXT columns.
+func numAffinity(v any, aff string) any {
+	switch n := v.(type) {
+	case int64:
+		switch aff {
+		case "REAL":
+			return float64(n)
+		case "TEXT":
+			return strconv.FormatInt(n, 10)
+		}
+	case float64:
+		switch aff {
+		case "INTEGER", "NUMERIC":
+			if n == math.Trunc(n) && n >= -0x1p63 && n < 0x1p63 {
+				return int64(n)
+			}
+		case "TEXT":
+			return strconv.FormatFloat(n, 'g', -1, 64)
+		}
+	}
+	return v
 }
 
 // parseNumber parses a SQL numeric literal.
@@ -429,7 +445,8 @@ func parseNumber(s string) (any, bool) {
 		return n, true
 	}
 	if t != "" && (t[0] >= '0' && t[0] <= '9' || t[0] == '.') {
-		if f, err := strconv.ParseFloat(t, 64); err == nil {
+		// Out of range is ±Inf or 0, as in SQLite (1e400 is Inf).
+		if f, err := strconv.ParseFloat(t, 64); err == nil || errors.Is(err, strconv.ErrRange) {
 			if neg {
 				f = -f
 			}

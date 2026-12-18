@@ -17,7 +17,8 @@
 //
 // Values are nil (NULL), int64, float64, string or []byte. Text is converted
 // to UTF-8 when the database stores UTF-16; text holding invalid UTF-8 is
-// returned as stored.
+// returned as stored. A zero-length file opens as an empty database, as in
+// SQLite.
 //
 // # What it does not do
 //
@@ -25,8 +26,9 @@
 //     as nil; STORED ones are read.
 //   - A column added with ALTER TABLE ... ADD COLUMN reads as its DEFAULT when
 //     the row predates the column, for literal defaults (numbers, strings,
-//     NULL, TRUE, FALSE, parenthesised literals); any other default
-//     expression reads as nil.
+//     blobs, NULL, TRUE, FALSE, signed and parenthesised literals), converted
+//     by the column's affinity as SQLite does; any other default expression
+//     reads as nil.
 //   - Get by rowid works on ordinary tables only. WITHOUT ROWID tables can be
 //     scanned, but looking a key up would need SQLite's collation rules.
 //   - Virtual tables have no B-tree of their own; their shadow tables (FTS

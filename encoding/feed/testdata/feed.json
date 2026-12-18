@@ -1,0 +1,33 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "JSON Example",
+  "home_page_url": "https://json.example.com/",
+  "feed_url": "https://json.example.com/feed.json",
+  "next_url": "feed.json?page=2",
+  "description": "A JSON Feed.",
+  "icon": "/icon-512.png",
+  "favicon": "/favicon-64.png",
+  "language": "en",
+  "authors": [{"name": "Jo", "url": "mailto:jo@example.com"}],
+  "items": [
+    {
+      "id": 2,
+      "url": "/posts/2",
+      "title": "Second <post>",
+      "content_text": "Plain & simple.",
+      "summary": "Short",
+      "image": "/img/2.png",
+      "date_published": "2026-12-12T10:00:00-08:00",
+      "date_modified": "2026-12-13T10:00:00-08:00",
+      "tags": ["a", "b"],
+      "attachments": [{"url": "/ep2.m4a", "mime_type": "audio/x-m4a", "size_in_bytes": 89970236, "duration_in_seconds": 6629.5}]
+    },
+    {
+      "id": "1",
+      "external_url": "https://other.example.net/",
+      "content_html": "<p>Hi</p>",
+      "authors": [{"name": "Guest"}],
+      "title": {"bad": "type"}
+    }
+  ]
+}

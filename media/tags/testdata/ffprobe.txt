@@ -1,0 +1,28 @@
+== v23.mp3
+stream|
+stream|tag:title=desc|tag:comment=Cover (front)
+format|duration=1.044898|tag:title=Tïtle|tag:artist=Artist|tag:album=Album|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:genre=Rock|tag:encoder=Lavf60.16.100|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB|tag:track=3/12|tag:disc=1/2|tag:comment=Hello|tag:date=2019-04-05
+== v24.mp3
+stream|
+format|duration=1.045000|tag:title=Tïtle|tag:artist=Artist|tag:album=Album|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:genre=Rock|tag:date=2019-04-05|tag:track=3/12|tag:disc=1/2|tag:comment=Hello|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB|tag:encoder=Lavf60.16.100
+== t.flac
+stream|
+stream|tag:comment=Cover (front)
+format|duration=1.000000|tag:title=Tïtle|tag:artist=Artist|tag:album=Album|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:genre=Rock|tag:date=2019-04-05|tag:track=3/12|tag:disc=1/2|tag:comment=Hello|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB|tag:encoder=Lavf60.16.100
+== t.ogg
+stream|tag:encoder=Lavc60.31.102 libvorbis|tag:title=Tïtle|tag:artist=Artist|tag:album=Album|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:genre=Rock|tag:date=2019-04-05|tag:track=3/12|tag:disc=1/2|tag:comment=Hello|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB|
+format|duration=1.000000
+== t.oga
+stream|tag:encoder=Lavc60.31.102 flac|tag:title=Tïtle|tag:artist=Artist|tag:album=Album|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:genre=Rock|tag:date=2019-04-05|tag:track=3/12|tag:disc=1/2|tag:comment=Hello|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB
+format|duration=1.000000
+== t.opus
+stream|tag:encoder=Lavc60.31.102 libopus|tag:title=Tïtle|tag:artist=Artist|tag:album=Album|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:genre=Rock|tag:date=2019-04-05|tag:track=3/12|tag:disc=1/2|tag:comment=Hello|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB
+format|duration=1.006500
+== t.m4a
+stream|tag:language=und|tag:handler_name=SoundHandler|tag:vendor_id=[0][0][0][0]
+stream|
+format|duration=1.000000|tag:major_brand=M4A |tag:minor_version=512|tag:compatible_brands=M4A isomiso2|tag:title=Tïtle|tag:artist=Artist|tag:album_artist=AlbumArtist|tag:composer=Composer|tag:album=Album|tag:date=2019-04-05|tag:encoder=Lavf60.16.100|tag:comment=Hello|tag:genre=Rock|tag:track=3/12|tag:disc=1/2
+== t.mka
+stream|tag:ENCODER=Lavc60.31.102 libopus|tag:DURATION=00:00:01.008000000
+stream|tag:filename=cover.png|tag:mimetype=image/png
+format|duration=1.008000|tag:title=Tïtle|tag:REPLAYGAIN_TRACK_GAIN=-6.50 dB|tag:ARTIST=Artist|tag:ALBUM=Album|tag:ALBUM_ARTIST=AlbumArtist|tag:COMPOSER=Composer|tag:GENRE=Rock|tag:DATE=2019-04-05|tag:track=3/12|tag:DISC=1/2|tag:COMMENT=Hello|tag:ENCODER=Lavf60.16.100

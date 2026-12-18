@@ -2,8 +2,10 @@ package widget
 
 import (
 	"image"
+	"math"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Fit says how an Image fills its rectangle.
@@ -27,6 +29,114 @@ type Image struct {
 	// Scale is how many image pixels make one logical pixel (2 for a
 	// @2x asset); 0 means 1.
 	Scale float64
+	// Zoomable lets the user zoom into the picture with a pinch (two
+	// fingers on a touchscreen or a touchpad), from 1 up to MaxZoom,
+	// and move the zoomed picture with the pinch. The widget's size
+	// does not change; the picture is clipped to it.
+	Zoomable bool
+
+	zoom  float64   // 0 means 1
+	pan   gfx.Point // the zoomed picture's offset from centred
+	zoom0 float64   // the zoom when the pinch began
+}
+
+// MaxZoom is the largest zoom a pinch gives an Image.
+const MaxZoom = 8
+
+// Zoom returns the picture's zoom: 1 when it is not zoomed.
+func (im *Image) Zoom() float64 {
+	if im.zoom <= 0 {
+		return 1
+	}
+	return im.zoom
+}
+
+// SetZoom zooms the picture to z (1 to MaxZoom), centred on the
+// widget's centre; 1 shows it whole again.
+func (im *Image) SetZoom(z float64) {
+	if math.IsNaN(z) {
+		z = 1
+	}
+	z = max(1, min(MaxZoom, z))
+	b := im.Bounds()
+	im.zoomAt(z, gfx.Point{X: b.W / 2, Y: b.H / 2})
+}
+
+// zoomAt zooms to z keeping the picture's point under c (widget
+// coordinates) under c.
+func (im *Image) zoomAt(z float64, c gfx.Point) {
+	z0 := im.Zoom()
+	b := im.Bounds()
+	mid := gfx.Point{X: b.W / 2, Y: b.H / 2}
+	k := z / z0
+	im.pan = gfx.Point{
+		X: c.X - mid.X - (c.X-mid.X-im.pan.X)*k,
+		Y: c.Y - mid.Y - (c.Y-mid.Y-im.pan.Y)*k,
+	}
+	im.zoom = z
+	im.clampPan()
+	im.Invalidate()
+}
+
+// fitRect is where the picture goes at zoom 1, in widget coordinates.
+func (im *Image) fitRect() gfx.Rect {
+	n := im.natural()
+	r := im.Bounds()
+	switch im.Fit {
+	case FitFill:
+		return gfx.Rect{W: r.W, H: r.H}
+	case FitNone:
+		return gfx.Rect{X: (r.W - n.W) / 2, Y: (r.H - n.H) / 2, W: n.W, H: n.H}
+	}
+	k := min(r.W/n.W, r.H/n.H)
+	if im.Fit == FitCover {
+		k = max(r.W/n.W, r.H/n.H)
+	}
+	w, h := n.W*k, n.H*k
+	return gfx.Rect{X: (r.W - w) / 2, Y: (r.H - h) / 2, W: w, H: h}
+}
+
+// clampPan keeps a zoomed picture covering the widget where it is
+// larger than it, and centred where it is not.
+func (im *Image) clampPan() {
+	if im.src == nil {
+		im.pan = gfx.Point{}
+		return
+	}
+	f, b, z := im.fitRect(), im.Bounds(), im.Zoom()
+	lim := func(p, size, view float64) float64 {
+		m := max(0, (size*z-view)/2)
+		return max(-m, min(m, p))
+	}
+	im.pan = gfx.Point{X: lim(im.pan.X, f.W, b.W), Y: lim(im.pan.Y, f.H, b.H)}
+}
+
+// Event zooms a Zoomable image with a pinch (Widget).
+func (im *Image) Event(e Event) bool {
+	g, ok := e.(*GestureEvent)
+	if !ok || !im.Zoomable || im.src == nil {
+		return false
+	}
+	switch g.Kind {
+	case window.GesturePinchBegin:
+		im.zoom0 = im.Zoom()
+	case window.GesturePinchUpdate:
+		if im.zoom0 == 0 {
+			return false
+		}
+		im.pan.X += g.Delta.X
+		im.pan.Y += g.Delta.Y
+		s := g.Scale
+		if !(s > 0) || math.IsInf(s, 0) {
+			s = 1
+		}
+		im.zoomAt(max(1, min(MaxZoom, im.zoom0*s)), g.Pos)
+	case window.GesturePinchEnd:
+		im.zoom0 = 0
+	default:
+		return false
+	}
+	return true
 }
 
 // NewImage returns an Image showing img (converted once to a surface);
@@ -48,6 +158,7 @@ func (im *Image) SetImage(img image.Image) {
 	default:
 		im.src = gfx.FromImage(v)
 	}
+	im.zoom, im.pan = 0, gfx.Point{}
 	im.Relayout()
 	im.Invalidate()
 }
@@ -79,21 +190,12 @@ func (im *Image) Paint(p *Painter) {
 	if im.src == nil {
 		return
 	}
-	n := im.natural()
 	r := im.Bounds()
-	var dst gfx.Rect
-	switch im.Fit {
-	case FitFill:
-		dst = r
-	case FitNone:
-		dst = gfx.Rect{X: (r.W - n.W) / 2, Y: (r.H - n.H) / 2, W: n.W, H: n.H}
-	default:
-		k := min(r.W/n.W, r.H/n.H)
-		if im.Fit == FitCover {
-			k = max(r.W/n.W, r.H/n.H)
-		}
-		w, h := n.W*k, n.H*k
-		dst = gfx.Rect{X: (r.W - w) / 2, Y: (r.H - h) / 2, W: w, H: h}
+	dst := im.fitRect()
+	if z := im.Zoom(); z != 1 || im.pan != (gfx.Point{}) {
+		im.clampPan() // the widget may have been resized
+		cx, cy := r.W/2+im.pan.X, r.H/2+im.pan.Y
+		dst = gfx.Rect{X: cx + (dst.X-r.W/2)*z, Y: cy + (dst.Y-r.H/2)*z, W: dst.W * z, H: dst.H * z}
 	}
 	p.Save()
 	p.Clip(r)

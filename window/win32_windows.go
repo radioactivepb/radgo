@@ -439,6 +439,9 @@ func (ww *winWindow) pos(x, y int32) (float64, float64) {
 
 func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	b, w := ww.b, ww.w
+	if r, ok := ww.pointerInput(msg, wp, lp); ok { // touch, pen and pinch (winpointer_windows.go)
+		return r, true
+	}
 	switch msg {
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})

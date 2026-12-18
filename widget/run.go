@@ -93,6 +93,9 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 		opt = &RunOptions{}
 	}
 	if err := ctx.Err(); err != nil {
+		for _, r := range s.roots {
+			r.cancelRunning()
+		}
 		return err
 	}
 	acc := opt.Access
@@ -111,6 +114,14 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 	}
 	stop := context.AfterFunc(ctx, func() { app.Post(wakeEvent{}) })
 	defer stop()
+	// However the loop ends, no task outlives it: their callbacks could
+	// never run, and their goroutines would leak. The roots of windows
+	// that closed were shed with their tasks cancelled (Step).
+	defer func() {
+		for _, r := range s.roots {
+			r.cancelRunning()
+		}
+	}()
 	for app.Running() && !s.quit {
 		timeout := time.Duration(-1)
 		for _, r := range s.roots {

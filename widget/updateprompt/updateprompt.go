@@ -1,0 +1,516 @@
+// Package updateprompt is the ready-made user interface for updates
+// found by radlib's app/update: "Version 1.4.0 is available" with the
+// release notes and Skip, Later and Install buttons, a download with
+// progress and Cancel, and "Restart to update" once it is installed. It
+// shows the flow as dialogs, as a Banner in the window, or both.
+//
+// It is a separate package so that widget does not depend on
+// app/update.
+//
+//	rel, err := updater.Check(ctx) // off the UI goroutine
+//	// ... then on the UI goroutine (Root.Post):
+//	if err == nil && rel != nil && rel.Version != settings.SkippedVersion {
+//		f := updateprompt.New(root, rel, &updateprompt.Options{
+//			OnSkip: func(v string) { settings.SkippedVersion = v },
+//		})
+//		f.ShowDialog() // or put f.Banner() above the content
+//	}
+//
+// The Flow moves through the States Available, Downloading, Ready and
+// Failed, and to Dismissed when the user picks Skip or Later. Install
+// downloads, verifies and applies the release with Release.Install
+// (through Root.Go, so the window stays responsive and the download
+// is cancelled when the window closes); Restart then calls
+// update.Restart, which replaces the process. Close files and
+// single-instance locks first: set Options.Restart to do that and then
+// call update.Restart.
+//
+// Checking on a schedule and remembering a skipped version are the
+// app's: Flow reports the choice through OnSkip and OnLater.
+//
+// All methods and callbacks run on the UI goroutine.
+//
+// # Status
+//
+// Experimental: new in 2.1, the API may change before it is marked
+// stable. The flow is tested with a stand-in for Release.Install; the
+// real download, the swap and Restart are app/update's and are not
+// exercised here. Screen reader output for the dialogs and the banner
+// is Dialog's and Banner's.
+package updateprompt
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/app/update"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+// State is where a Flow is.
+type State uint8
+
+// State values.
+const (
+	// Available: a newer version is offered (Skip, Later, Install).
+	Available State = iota
+	// Downloading: Install is running (Cancel).
+	Downloading
+	// Ready: the update is installed and takes effect on restart
+	// (Restart, Later).
+	Ready
+	// Failed: Install or Restart failed; Err says why (Retry, Close).
+	Failed
+	// Dismissed: the user picked Skip or Later, or closed the prompt.
+	Dismissed
+)
+
+// String returns the state's name in lower case, such as "available".
+func (s State) String() string {
+	switch s {
+	case Available:
+		return "available"
+	case Downloading:
+		return "downloading"
+	case Ready:
+		return "ready"
+	case Failed:
+		return "failed"
+	case Dismissed:
+		return "dismissed"
+	}
+	return fmt.Sprintf("State(%d)", uint8(s))
+}
+
+// Strings holds the flow's texts. An empty field means its English
+// default, shown in the field's comment; %s marks where the version
+// goes, and %d the percentage.
+type Strings struct {
+	Title         string // "Update available"
+	Available     string // "Version %s is available."
+	Downloading   string // "Downloading version %s…"
+	Progress      string // "Downloading version %s… %d%%"
+	Ready         string // "Version %s is installed. Restart to use it."
+	Failed        string // "The update failed: " (the error follows)
+	Managed       string // "This copy is updated by the system's package manager."
+	Install       string // "Install"
+	Skip          string // "Skip this version"
+	Later         string // "Later"
+	Cancel        string // "Cancel"
+	Restart       string // "Restart now"
+	Retry         string // "Retry"
+	Close         string // "Close"
+	DownloadTitle string // "Updating"
+	ReadyTitle    string // "Update ready"
+	FailedTitle   string // "Update failed"
+	ReleaseNotes  string // "Release notes"
+}
+
+var english = Strings{
+	Title:         "Update available",
+	Available:     "Version %s is available.",
+	Downloading:   "Downloading version %s…",
+	Progress:      "Downloading version %s… %d%%",
+	Ready:         "Version %s is installed. Restart to use it.",
+	Failed:        "The update failed: ",
+	Managed:       "This copy is updated by the system's package manager.",
+	Install:       "Install",
+	Skip:          "Skip this version",
+	Later:         "Later",
+	Cancel:        "Cancel",
+	Restart:       "Restart now",
+	Retry:         "Retry",
+	Close:         "Close",
+	DownloadTitle: "Updating",
+	ReadyTitle:    "Update ready",
+	FailedTitle:   "Update failed",
+	ReleaseNotes:  "Release notes",
+}
+
+// Options configures New. A nil *Options means the zero Options.
+type Options struct {
+	// OnSkip is called with the release's version when the user picks
+	// "Skip this version". The app should remember it and not offer
+	// that version again.
+	OnSkip func(version string)
+	// OnLater is called when the user picks Later or closes the prompt
+	// without installing.
+	OnLater func()
+	// OnState is called after every change of state.
+	OnState func(State)
+
+	// Install downloads and installs the release, calling progress as
+	// bytes arrive (total 0 or less when unknown). It runs off the UI
+	// goroutine. Nil means the release's Install method.
+	Install func(ctx context.Context, progress func(done, total int64)) error
+	// Restart restarts the program into the installed update and
+	// returns only on failure. Nil means update.Restart. Set it to
+	// close files, sockets and single-instance locks first.
+	Restart func() error
+
+	// Strings replaces the English texts; see Strings.
+	Strings Strings
+	// NotesHeight caps the height of the release notes in the dialog,
+	// in logical pixels, beyond which they scroll. Zero means
+	// DefaultNotesHeight.
+	NotesHeight float64
+}
+
+// DefaultNotesHeight is the release notes' height cap, in logical
+// pixels, when Options.NotesHeight is zero.
+const DefaultNotesHeight = 240
+
+// Flow is one release offered to the user. Make it with New; the zero
+// Flow is not usable.
+type Flow struct {
+	root  *widget.Root
+	rel   *update.Release
+	opt   Options
+	str   Strings
+	state State
+	err   error
+	task  *widget.Task
+	pct   int // download percentage, -1 when unknown
+
+	dialogs bool           // the flow is shown as dialogs
+	dlg     *widget.Dialog // the dialog showing, if any
+	bar     *widget.ProgressBar
+	label   *widget.Label // the dialog's status line while downloading
+	banner  *widget.Banner
+}
+
+// New returns a Flow offering rel in root, in state Available. Nothing
+// is shown until ShowDialog is called or Banner is put in the layout.
+func New(root *widget.Root, rel *update.Release, opt *Options) *Flow {
+	f := &Flow{root: root, rel: rel, pct: -1}
+	if opt != nil {
+		f.opt = *opt
+	}
+	f.str = f.opt.Strings
+	fillStrings(&f.str)
+	return f
+}
+
+func fillStrings(s *Strings) {
+	pairs := []struct {
+		dst *string
+		def string
+	}{
+		{&s.Title, english.Title}, {&s.Available, english.Available},
+		{&s.Downloading, english.Downloading}, {&s.Progress, english.Progress},
+		{&s.Ready, english.Ready}, {&s.Failed, english.Failed},
+		{&s.Managed, english.Managed}, {&s.Install, english.Install},
+		{&s.Skip, english.Skip}, {&s.Later, english.Later},
+		{&s.Cancel, english.Cancel}, {&s.Restart, english.Restart},
+		{&s.Retry, english.Retry}, {&s.Close, english.Close},
+		{&s.DownloadTitle, english.DownloadTitle}, {&s.ReadyTitle, english.ReadyTitle},
+		{&s.FailedTitle, english.FailedTitle}, {&s.ReleaseNotes, english.ReleaseNotes},
+	}
+	for _, p := range pairs {
+		if *p.dst == "" {
+			*p.dst = p.def
+		}
+	}
+}
+
+// Release returns the release being offered.
+func (f *Flow) Release() *update.Release { return f.rel }
+
+// State returns the flow's state.
+func (f *Flow) State() State { return f.state }
+
+// Err returns why the flow is Failed, else nil. A release that a
+// package manager updates fails with an error wrapping
+// update.ErrManaged.
+func (f *Flow) Err() error {
+	if f.state != Failed {
+		return nil
+	}
+	return f.err
+}
+
+// Message returns the line the flow shows for its state, such as
+// "Version 1.4.0 is available.", or "" when Dismissed.
+func (f *Flow) Message() string {
+	v := f.rel.Version
+	switch f.state {
+	case Available:
+		return fmt.Sprintf(f.str.Available, v)
+	case Downloading:
+		if f.pct >= 0 {
+			return fmt.Sprintf(f.str.Progress, v, f.pct)
+		}
+		return fmt.Sprintf(f.str.Downloading, v)
+	case Ready:
+		return fmt.Sprintf(f.str.Ready, v)
+	case Failed:
+		if errors.Is(f.err, update.ErrManaged) {
+			return f.str.Managed
+		}
+		return f.str.Failed + f.err.Error()
+	}
+	return ""
+}
+
+// Install starts the download and install, in state Available or
+// Failed (where it retries); otherwise it does nothing. The flow is
+// Downloading until it ends in Ready or Failed; Cancel stops it.
+func (f *Flow) Install() {
+	if f.state != Available && f.state != Failed {
+		return
+	}
+	f.err, f.pct = nil, -1
+	install := f.opt.Install
+	if install == nil {
+		install = f.rel.Install
+	}
+	f.task = f.root.Go(nil, func(ctx context.Context, report func(widget.TaskProgress)) error {
+		return install(ctx, func(done, total int64) {
+			p := widget.TaskProgress{Fraction: -1}
+			if total > 0 {
+				p.Fraction = float64(done) / float64(total)
+			}
+			report(p)
+		})
+	}, &widget.TaskOptions{
+		Name:       fmt.Sprintf(f.str.Downloading, f.rel.Version),
+		OnProgress: f.progress,
+		OnDone:     f.installed,
+	})
+	f.setState(Downloading)
+}
+
+func (f *Flow) progress(p widget.TaskProgress) {
+	if f.state != Downloading {
+		return
+	}
+	pct := -1
+	if p.Fraction >= 0 {
+		pct = int(p.Fraction * 100)
+	}
+	if pct == f.pct {
+		return
+	}
+	f.pct = pct
+	if f.bar != nil {
+		f.bar.SetValue(p.Fraction)
+	}
+	if f.label != nil {
+		f.label.SetText(f.Message())
+	}
+	if f.banner != nil {
+		f.banner.SetText(f.Message())
+	}
+}
+
+func (f *Flow) installed(err error) {
+	f.task = nil
+	if f.state != Downloading {
+		return // dismissed with Later while it ran
+	}
+	switch {
+	case err == nil:
+		f.setState(Ready)
+	case errors.Is(err, context.Canceled):
+		// Cancel, or the window closing: back to the offer.
+		f.setState(Available)
+	default:
+		f.err = err
+		f.setState(Failed)
+	}
+}
+
+// Cancel stops a download in progress; the flow goes back to
+// Available once the install has returned. It does nothing in other
+// states.
+func (f *Flow) Cancel() {
+	if f.task != nil {
+		f.task.Cancel()
+	}
+}
+
+// Skip dismisses the flow and calls OnSkip with the release's version.
+// It does nothing while Downloading or once Dismissed.
+func (f *Flow) Skip() {
+	if f.state == Downloading || f.state == Dismissed {
+		return
+	}
+	f.setState(Dismissed)
+	if f.opt.OnSkip != nil {
+		f.opt.OnSkip(f.rel.Version)
+	}
+}
+
+// Later dismisses the flow and calls OnLater. While Downloading it
+// cancels the download first. An update already installed (Ready)
+// stays installed and takes effect at the next start.
+func (f *Flow) Later() {
+	if f.state == Dismissed {
+		return
+	}
+	f.Cancel()
+	f.setState(Dismissed)
+	if f.opt.OnLater != nil {
+		f.opt.OnLater()
+	}
+}
+
+// Restart restarts the program into the installed update, in state
+// Ready; in other states it does nothing and returns nil. It returns
+// only on failure, and then the flow is Failed with that error.
+func (f *Flow) Restart() error {
+	if f.state != Ready {
+		return nil
+	}
+	restart := f.opt.Restart
+	if restart == nil {
+		restart = update.Restart
+	}
+	err := restart()
+	if err == nil {
+		// A stand-in Restart that returned: nothing more to show.
+		f.setState(Dismissed)
+		return nil
+	}
+	f.err = err
+	f.setState(Failed)
+	return err
+}
+
+func (f *Flow) setState(s State) {
+	f.state = s
+	f.updateBanner()
+	f.updateDialog()
+	if f.opt.OnState != nil {
+		f.opt.OnState(s)
+	}
+}
+
+// Banner returns the flow as a banner, made on the first call: put it
+// above the window's content (widget.Column(f.Banner(), content)). It
+// follows the flow's state, with the actions of each state, and hides
+// once the flow is Dismissed; its close button is Later. Downloads show
+// their percentage in its text.
+func (f *Flow) Banner() *widget.Banner {
+	if f.banner == nil {
+		f.banner = widget.NewBanner(widget.BannerInfo, "")
+		f.banner.OnClose = f.Later
+		f.updateBanner()
+	}
+	return f.banner
+}
+
+func (f *Flow) updateBanner() {
+	b := f.banner
+	if b == nil {
+		return
+	}
+	b.ClearActions()
+	if f.state == Dismissed {
+		b.SetHidden(true)
+		return
+	}
+	kind := widget.BannerInfo
+	switch f.state {
+	case Available:
+		b.AddAction(f.str.Install, f.Install).Kind = widget.ButtonPrimary
+		b.AddAction(f.str.Skip, f.Skip)
+	case Downloading:
+		b.AddAction(f.str.Cancel, f.Cancel)
+	case Ready:
+		b.AddAction(f.str.Restart, func() { f.Restart() }).Kind = widget.ButtonPrimary
+	case Failed:
+		kind = widget.BannerError
+		if !errors.Is(f.err, update.ErrManaged) {
+			b.AddAction(f.str.Retry, f.Install)
+		}
+	}
+	b.SetKind(kind)
+	b.SetText(f.Message())
+	b.SetHidden(false)
+}
+
+// ShowDialog shows the flow as dialogs, one per state: the offer with
+// the release notes, the download's progress, "Restart now", or the
+// error. Closing one (Escape, Later or Close) dismisses the flow.
+// After Dismissed it does nothing.
+func (f *Flow) ShowDialog() {
+	if f.state == Dismissed {
+		return
+	}
+	f.dialogs = true
+	f.updateDialog()
+}
+
+// closeDialog closes the dialog showing, if any.
+func (f *Flow) closeDialog() {
+	if f.dlg != nil {
+		d := f.dlg
+		f.dlg, f.bar, f.label = nil, nil, nil
+		d.Close()
+	}
+}
+
+func (f *Flow) updateDialog() {
+	f.closeDialog()
+	if !f.dialogs {
+		return
+	}
+	var d *widget.Dialog
+	msg := widget.NewParagraph(f.Message())
+	switch f.state {
+	case Available:
+		body := widget.Column(msg).WithGap(12)
+		if f.rel.Notes != "" {
+			h := f.opt.NotesHeight
+			if h <= 0 {
+				h = DefaultNotesHeight
+			}
+			notes := widget.NewParagraph(f.rel.Notes)
+			sv := widget.NewScrollView(notes)
+			sv.MaxH = h
+			body.Add(widget.NewLabel(f.str.ReleaseNotes), sv)
+		}
+		d = widget.NewDialog(f.str.Title, body)
+		d.AddButton(f.str.Skip, widget.ButtonNormal, f.dialogAction(f.Skip))
+		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.Later))
+		d.AddButton(f.str.Install, widget.ButtonPrimary, f.dialogAction(f.Install))
+	case Downloading:
+		f.label = msg
+		f.bar = widget.NewProgressBar(-1)
+		d = widget.NewDialog(f.str.DownloadTitle, widget.Column(msg, f.bar).WithGap(12))
+		d.AddButton(f.str.Cancel, widget.ButtonNormal, f.dialogAction(f.Cancel))
+	case Ready:
+		d = widget.NewDialog(f.str.ReadyTitle, msg)
+		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.Later))
+		d.AddButton(f.str.Restart, widget.ButtonPrimary, f.dialogAction(func() { f.Restart() }))
+	case Failed:
+		d = widget.NewDialog(f.str.FailedTitle, msg)
+		d.AddButton(f.str.Close, widget.ButtonNormal, f.dialogAction(f.Later))
+		if !errors.Is(f.err, update.ErrManaged) {
+			d.AddButton(f.str.Retry, widget.ButtonPrimary, f.dialogAction(f.Install))
+		}
+	default: // Dismissed
+		f.dialogs = false
+		return
+	}
+	if f.state == Downloading {
+		d.OnCancel = f.Cancel
+	} else {
+		d.OnCancel = f.Later
+	}
+	f.dlg = d
+	f.root.ShowDialog(d)
+	if d.Default != nil {
+		// The first button would get the focus, and Enter would skip
+		// the release; start on Install, Restart or Retry instead.
+		f.root.SetFocus(d.Default)
+	}
+}
+
+// dialogAction wraps a flow action for Dialog.AddButton: the flow
+// replaces or closes the dialog itself, so the button never does.
+func (f *Flow) dialogAction(fn func()) func() bool {
+	return func() bool { fn(); return false }
+}

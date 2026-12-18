@@ -3,6 +3,7 @@ package widget
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radlib-go/v2/doc/markdown"
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -272,6 +273,9 @@ type MarkdownView struct {
 
 	src string
 	doc *markdown.Node
+	// changedAt is when SetMarkdown last replaced the source with a
+	// different one (zero until then); ScrollSync holds after it.
+	changedAt time.Time
 }
 
 // NewMarkdownView returns a view of src.
@@ -291,6 +295,9 @@ func (v *MarkdownView) Document() *markdown.Node { return v.doc }
 
 // SetMarkdown parses and shows src.
 func (v *MarkdownView) SetMarkdown(src string) {
+	if v.doc != nil && src != v.src {
+		v.changedAt = time.Now()
+	}
 	v.src = src
 	v.doc = markdown.Parse([]byte(src), v.Options)
 	v.SetBlocks(MarkdownBlocks(v.doc))

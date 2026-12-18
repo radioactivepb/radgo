@@ -190,14 +190,26 @@
 // # Remembering window and layout state
 //
 // A StateKeeper restores a SavedState (window size, maximized and
-// fullscreen, SplitView ratios, Table column widths and sorting, the
-// shown Tabs page, expanded Tree nodes) and captures it again, for the
-// app to keep between launches, typically as a field of its settings
-// struct in radlib's app/settings (see ExampleStateKeeper). Widgets are
+// fullscreen, SplitView ratios, Table column widths, sorting and shown
+// columns, the shown Tabs page, expanded Tree nodes) and captures it
+// again, for the app to keep between launches, typically as a field of
+// its settings struct in radlib's app/settings (see
+// ExampleStateKeeper). Widgets are
 // opted in one by one under names the app picks. The window's position
 // is not kept (radui cannot place a top-level window, and Wayland lets
 // no app do it). Status: the widget part is tested; the window part is
 // tested against a stand-in window only, not yet on a real desktop.
+//
+// # Table cells and columns
+//
+// A Table draws plain text cells unless Table.PaintCell draws them:
+// TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover
+// a file's icon and name, a check box, a progress bar and a status
+// badge. Table.OnCellClick reports clicks on Clickable columns (and
+// Space), and columns can be hidden by the app (TableColumn.Hidden,
+// Table.ShowColumn) or by the user from a header menu
+// (Table.ColumnMenu). Status: Experimental, tested in this package
+// only, not yet in a real app or on a real desktop.
 //
 // # Built-in text
 //

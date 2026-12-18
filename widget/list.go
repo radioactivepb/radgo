@@ -617,6 +617,9 @@ func (l *List) Event(e Event) bool {
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 			}
+			if t := l.table; t != nil && e.Button == window.ButtonLeft && e.Clicks != 2 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 {
+				t.cellClick(i, e.Pos.X)
+			}
 			if e.Clicks == 2 && e.Button == window.ButtonLeft {
 				l.activate(i)
 			}

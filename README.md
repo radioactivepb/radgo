@@ -175,7 +175,7 @@ change.
 | `net/srtp` | SRTP and SRTCP (RFC 3711, AEAD modes). | RFC 3711 vectors, Pion SRTP; close review |
 | `net/rtcp` | RTCP packets, NACK/RTX helpers, TWCC feedback, bandwidth estimation. | Pion RTCP |
 | `net/rtp` | RTP packets, payload formats, sample builder, jitter buffer. | Not yet checked against another implementation |
-| `net/mdns` | The address part of Multicast DNS: a responder and `Resolve`. | Not yet checked against another implementation |
+| `net/mdns` | Multicast DNS and DNS-SD: a responder, `Resolve`, and service register, browse and resolve. | Not yet checked against another implementation |
 
 ### web
 

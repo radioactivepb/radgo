@@ -131,7 +131,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/ice`](../net/ice) | implements Interactive Connectivity Establishment (RFC 8445) for UDP, with trickle ICE (RFC 8838), mDNS host candidates (draft-ietf-mmusic-mdns-ice-candidates) and consent freshness (RFC 7675). |
 | [`net/idna`](../net/idna) | implements Unicode IDNA Compatibility Processing (UTS #46): conversion of internationalized domain names to and from their ASCII (Punycode) form. |
 | [`net/jsonrpc`](../net/jsonrpc) | implements JSON-RPC 2.0 (https://www.jsonrpc.org/specification) over any byte stream: a pipe to a child process, a Unix socket, a TCP connection or a net.Conn from a plugin host. |
-| [`net/mdns`](../net/mdns) | implements the address part of Multicast DNS (RFC 6762): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link. |
+| [`net/mdns`](../net/mdns) | implements Multicast DNS (RFC 6762) and DNS-based service discovery (DNS-SD, RFC 6763) on top of it. |
 | [`net/mimesniff`](../net/mimesniff) | implements the WHATWG MIME Sniffing Standard: parsing and serializing MIME types, and determining the computed MIME type of a resource from its supplied Content-Type and its first bytes. |
 | [`net/netrc`](../net/netrc) | finds login credentials in .netrc files, the format of ftp(1), curl, wget and Git's credential helpers. |
 | [`net/ntlm`](../net/ntlm) | builds NTLM authentication messages (MS-NLMP): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security (as curl does) and NTLMv1 otherwise. |

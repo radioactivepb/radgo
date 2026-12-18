@@ -1,0 +1,760 @@
+package mdns
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// Service is one DNS-SD service instance (RFC 6763), such as a printer
+// called "Office" of type "_ipp._tcp" in domain "local".
+type Service struct {
+	// Instance is the user-visible instance name: any UTF-8 text of at
+	// most 63 bytes, dots included.
+	Instance string
+
+	// Service is the service type: an underscore name of at most 15
+	// characters after the underscore, then "_tcp" or "_udp", for
+	// example "_myapp._tcp".
+	Service string
+
+	// Domain is the domain; "" means "local".
+	Domain string
+
+	// Host is the host name the service runs on, for example
+	// "laptop.local". RegisterService uses the first label of
+	// os.Hostname plus ".local" when it is "".
+	Host string
+
+	// Port is the TCP or UDP port.
+	Port uint16
+
+	// Text holds the TXT record strings, usually "key=value" pairs
+	// (RFC 6763 6). Each is at most 255 bytes.
+	Text []string
+
+	// Addrs are the addresses of Host. When Host is already registered
+	// with Register (or by another service), RegisterService uses those
+	// addresses instead; when Addrs is empty and Host is not, it uses the
+	// addresses of the responder's interfaces.
+	Addrs []netip.Addr
+}
+
+// BrowseEvent reports a service instance that appeared on or left the
+// link.
+type BrowseEvent struct {
+	Instance string // the instance name, for ResolveService
+	Service  string // the service type, for example "_myapp._tcp"
+	Domain   string // the domain, normally "local"
+	Removed  bool   // true when the instance said goodbye or expired
+}
+
+// ErrConflict is returned by RegisterService when every instance name it
+// tried ("Name", "Name (2)", "Name (3)", ...) was taken on the link.
+var ErrConflict = errors.New("mdns: no free service instance name")
+
+// MaxBrowseInstances bounds the instances one Browse call tracks; more
+// are ignored, since the network may be hostile.
+const MaxBrowseInstances = 1024
+
+// maxProbeAttempts bounds the names RegisterService tries.
+const maxProbeAttempts = 32
+
+const metaQuery = "_services._dns-sd._udp"
+
+// parseServiceType splits "_name._tcp[.domain]" into the service type and
+// domain ("local" by default).
+func parseServiceType(s string) (svcType, domain string, err error) {
+	labels := splitName(s)
+	if len(labels) < 2 {
+		return "", "", fmt.Errorf("mdns: service type %q is not _name._tcp or _name._udp", s)
+	}
+	name, proto := labels[0], asciiLower(labels[1])
+	if len(name) < 2 || len(name) > 16 || name[0] != '_' || (proto != "_tcp" && proto != "_udp") {
+		return "", "", fmt.Errorf("mdns: service type %q is not _name._tcp or _name._udp", s)
+	}
+	domain = "local"
+	if len(labels) > 2 {
+		esc := make([]string, len(labels)-2)
+		for i, l := range labels[2:] {
+			esc[i] = escapeLabel(l)
+		}
+		domain = strings.Join(esc, ".")
+	}
+	return name + "." + proto, domain, nil
+}
+
+func checkInstance(instance string) error {
+	if instance == "" || len(instance) > 63 || !utf8.ValidString(instance) {
+		return fmt.Errorf("mdns: instance name %q must be 1 to 63 bytes of UTF-8", instance)
+	}
+	return nil
+}
+
+// regService is a registered (or probing) service.
+type regService struct {
+	svc     Service
+	full    string // escaped instance.service.domain, case kept
+	typeKey string // lower-cased service.domain
+	meta    string // lower-cased _services._dns-sd._udp.domain
+	hostKey string // lower-cased host
+	ownHost bool   // the host's addresses were added for this service
+}
+
+func (s *regService) setInstance(inst string) {
+	s.svc.Instance = inst
+	s.full = escapeLabel(inst) + "." + s.svc.Service + "." + s.svc.Domain
+}
+
+func (s *regService) metaRecord(t uint32) rr {
+	return rr{name: metaQuery + "." + s.svc.Domain, rtype: typePTR, ttl: t, rdata: appendName(nil, s.svc.Service+"."+s.svc.Domain)}
+}
+
+func (s *regService) ptrRecord(t uint32) rr {
+	return rr{name: s.svc.Service + "." + s.svc.Domain, rtype: typePTR, ttl: t, rdata: appendName(nil, s.full)}
+}
+
+func (s *regService) srvRecord(t uint32) rr {
+	return rr{name: s.full, rtype: typeSRV, flush: true, ttl: t, rdata: srvData(s.svc.Host, s.svc.Port)}
+}
+
+func (s *regService) txtRecord(t uint32) rr {
+	return rr{name: s.full, rtype: typeTXT, flush: true, ttl: t, rdata: txtData(s.svc.Text)}
+}
+
+// goodbye returns s's records with TTL 0 (RFC 6762 10.1). r.mu is held.
+func (s *regService) goodbye(r *Responder) []rr {
+	out := []rr{s.ptrRecord(0), s.srvRecord(0), s.txtRecord(0)}
+	if s.ownHost && !r.hostUsedElsewhere(s) {
+		out = append(out, addrRecords(s.svc.Host, r.names[s.hostKey], 0)...)
+	}
+	return out
+}
+
+func (r *Responder) hostUsedElsewhere(s *regService) bool {
+	for _, o := range r.services {
+		if o != s && o.hostKey == s.hostKey {
+			return true
+		}
+	}
+	return false
+}
+
+// probe is a name being probed (RFC 6762 8.1).
+type probe struct {
+	ours   []rr
+	result chan int
+}
+
+const (
+	probeOK = iota
+	probeConflict
+	probeLost
+)
+
+func (p *probe) signal(v int) {
+	select {
+	case p.result <- v:
+	default:
+	}
+}
+
+// checkProbes looks for answers that conflict with a name being probed
+// and for simultaneous probes of the same name (RFC 6762 8.2).
+func (r *Responder) checkProbes(m *message) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.probes) == 0 {
+		return
+	}
+	theirs := map[string][]record{}
+	for _, rec := range m.answers {
+		p := r.probes[rec.name]
+		if p == nil {
+			continue
+		}
+		if m.response {
+			for _, o := range p.ours {
+				if o.rtype == rec.rtype && rec.ttl > 0 && !sameRData(rec, o) {
+					p.signal(probeConflict)
+				}
+			}
+		} else if rec.sect == sectAuthority {
+			theirs[rec.name] = append(theirs[rec.name], rec)
+		}
+	}
+	for name, recs := range theirs {
+		p := r.probes[name]
+		if compareProbe(p.ours, recs) < 0 {
+			p.signal(probeLost)
+		}
+	}
+}
+
+// compareProbe compares two probes' authority records as RFC 6762 8.2
+// says: sorted by class, type and rdata, compared in turn; the side that
+// runs out first is the lesser.
+func compareProbe(ours []rr, theirs []record) int {
+	type key struct {
+		class, rtype uint16
+		data         []byte
+	}
+	cmp := func(a, b key) int {
+		if a.class != b.class {
+			return int(a.class) - int(b.class)
+		}
+		if a.rtype != b.rtype {
+			return int(a.rtype) - int(b.rtype)
+		}
+		return bytes.Compare(a.data, b.data)
+	}
+	var a, b []key
+	for _, o := range ours {
+		a = append(a, key{classIN, o.rtype, o.rdata})
+	}
+	for _, t := range theirs {
+		b = append(b, key{t.class, t.rtype, canonicalRData(t)})
+	}
+	slices.SortFunc(a, cmp)
+	slices.SortFunc(b, cmp)
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if c := cmp(a[i], b[i]); c != 0 {
+			return c
+		}
+	}
+	return len(a) - len(b)
+}
+
+// RegisterService probes the link for svc's instance name, picks
+// "Name (2)", "Name (3)" and so on while another host owns it (RFC 6762
+// 8, RFC 6763 appendix D), then answers for the service and announces it
+// twice. It returns the service as registered, with the final instance
+// name and the defaults filled in; pass that to UnregisterService.
+// Probing takes about a second. It fails with ErrConflict after 32
+// taken names and with ctx.Err() when ctx ends first.
+//
+// The host name's addresses are announced along with the service but not
+// probed separately.
+func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, error) {
+	s, err := r.prepare(svc)
+	if err != nil {
+		return Service{}, err
+	}
+	base := s.svc.Instance
+	n := 1
+	for attempt := 0; attempt < maxProbeAttempts; attempt++ {
+		s.setInstance(instanceName(base, n))
+		r.mu.Lock()
+		_, taken := r.services[asciiLower(s.full)]
+		r.mu.Unlock()
+		if taken {
+			n++
+			continue
+		}
+		res, err := r.probeService(ctx, s)
+		if err != nil {
+			return Service{}, err
+		}
+		switch res {
+		case probeConflict:
+			n++
+			continue
+		case probeLost:
+			if err := r.sleep(ctx, time.Second); err != nil {
+				return Service{}, err
+			}
+			continue
+		}
+		r.mu.Lock()
+		if _, taken := r.services[asciiLower(s.full)]; taken {
+			r.mu.Unlock()
+			n++
+			continue
+		}
+		if s.ownHost {
+			r.names[s.hostKey] = s.svc.Addrs
+		}
+		r.services[asciiLower(s.full)] = s
+		r.mu.Unlock()
+		r.announce(s)
+		out := s.svc
+		out.Text = slices.Clone(out.Text)
+		out.Addrs = slices.Clone(out.Addrs)
+		return out, nil
+	}
+	return Service{}, ErrConflict
+}
+
+// instanceName returns base for n == 1 and "base (n)" otherwise, cutting
+// base (on a rune boundary) so the result fits in 63 bytes.
+func instanceName(base string, n int) string {
+	if n == 1 {
+		return base
+	}
+	suffix := fmt.Sprintf(" (%d)", n)
+	for len(base)+len(suffix) > 63 {
+		_, size := utf8.DecodeLastRuneInString(base)
+		base = base[:len(base)-size]
+	}
+	return base + suffix
+}
+
+// prepare checks svc and fills in its defaults.
+func (r *Responder) prepare(svc Service) (*regService, error) {
+	if err := checkInstance(svc.Instance); err != nil {
+		return nil, err
+	}
+	st, dom, err := parseServiceType(svc.Service)
+	if err != nil {
+		return nil, err
+	}
+	if svc.Domain != "" {
+		dom = strings.TrimSuffix(svc.Domain, ".")
+	}
+	svc.Service, svc.Domain = st, dom
+	if len(svc.Text) > maxTXT {
+		return nil, fmt.Errorf("mdns: more than %d TXT strings", maxTXT)
+	}
+	total := 0
+	for _, t := range svc.Text {
+		if len(t) > 255 {
+			return nil, fmt.Errorf("mdns: TXT string longer than 255 bytes")
+		}
+		total += 1 + len(t)
+	}
+	if total > 1300 {
+		// RFC 6763 6.2: keep the TXT record to a size that fits in
+		// one packet with the other records.
+		return nil, fmt.Errorf("mdns: TXT record of %d bytes is over 1300", total)
+	}
+	svc.Text = slices.Clone(svc.Text)
+	if svc.Host == "" {
+		h, err := os.Hostname()
+		if err != nil {
+			return nil, fmt.Errorf("mdns: no Service.Host and no host name: %w", err)
+		}
+		h, _, _ = strings.Cut(h, ".")
+		if h == "" {
+			return nil, errors.New("mdns: no Service.Host and the host name is empty")
+		}
+		svc.Host = h + ".local"
+	}
+	svc.Host = strings.TrimSuffix(svc.Host, ".")
+	if len(svc.Addrs) > maxAddrs {
+		return nil, fmt.Errorf("mdns: more than %d addresses", maxAddrs)
+	}
+	s := &regService{
+		typeKey: asciiLower(st + "." + dom),
+		meta:    asciiLower(metaQuery + "." + dom),
+		hostKey: canonical(svc.Host),
+	}
+	r.mu.Lock()
+	existing, known := r.names[s.hostKey]
+	r.mu.Unlock()
+	switch {
+	case known:
+		svc.Addrs = slices.Clone(existing)
+	case len(svc.Addrs) > 0:
+		svc.Addrs = slices.Clone(svc.Addrs)
+		s.ownHost = true
+	default:
+		svc.Addrs = interfaceAddrs(r.ifs)
+		if len(svc.Addrs) == 0 {
+			return nil, errors.New("mdns: no Service.Addrs and no interface address")
+		}
+		s.ownHost = true
+	}
+	s.svc = svc
+	s.setInstance(svc.Instance)
+	return s, nil
+}
+
+// probeService sends three probes 250 ms apart and reports whether
+// another host claimed the name.
+func (r *Responder) probeService(ctx context.Context, s *regService) (int, error) {
+	key := asciiLower(s.full)
+	p := &probe{ours: []rr{s.srvRecord(ttl), s.txtRecord(serviceTTL)}, result: make(chan int, 1)}
+	r.mu.Lock()
+	r.probes[key] = p
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.probes, key)
+		r.mu.Unlock()
+	}()
+	q := buildMessage(0, false, []question{{name: s.full, qtype: typeANY, qu: true}}, nil, p.ours)
+	wait := time.Duration(rand.Int64N(int64(250 * time.Millisecond)))
+	for i := 0; i <= 3; i++ {
+		t := time.NewTimer(wait)
+		select {
+		case v := <-p.result:
+			t.Stop()
+			return v, nil
+		case <-ctx.Done():
+			t.Stop()
+			return 0, ctx.Err()
+		case <-r.done:
+			t.Stop()
+			return 0, net.ErrClosed
+		case <-t.C:
+		}
+		if i < 3 {
+			r.sendGroup(q)
+		}
+		wait = 250 * time.Millisecond
+	}
+	return probeOK, nil
+}
+
+func (r *Responder) sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.done:
+		return net.ErrClosed
+	case <-t.C:
+		return nil
+	}
+}
+
+// announce sends s's records now and again a second later (RFC 6762 8.3).
+func (r *Responder) announce(s *regService) {
+	r.mu.Lock()
+	recs := []rr{s.ptrRecord(serviceTTL), s.srvRecord(ttl), s.txtRecord(serviceTTL), s.metaRecord(serviceTTL)}
+	recs = append(recs, addrRecords(s.svc.Host, r.names[s.hostKey], ttl)...)
+	r.mu.Unlock()
+	b := buildMessage(0, true, nil, recs)
+	r.sendGroup(b)
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		t := time.NewTimer(time.Second)
+		defer t.Stop()
+		select {
+		case <-r.done:
+			return
+		case <-t.C:
+		}
+		r.mu.Lock()
+		still := r.services[asciiLower(s.full)] == s
+		r.mu.Unlock()
+		if still {
+			r.sendGroup(b)
+		}
+	}()
+}
+
+// UnregisterService stops answering for svc, the value RegisterService
+// returned, and sends goodbye packets so browsers remove it at once.
+func (r *Responder) UnregisterService(svc Service) error {
+	st, dom, err := parseServiceType(svc.Service)
+	if err != nil {
+		return err
+	}
+	if svc.Domain != "" {
+		dom = strings.TrimSuffix(svc.Domain, ".")
+	}
+	key := asciiLower(escapeLabel(svc.Instance) + "." + st + "." + dom)
+	r.mu.Lock()
+	s, ok := r.services[key]
+	if !ok {
+		r.mu.Unlock()
+		return fmt.Errorf("mdns: service %q is not registered", svc.Instance)
+	}
+	bye := s.goodbye(r)
+	delete(r.services, key)
+	if s.ownHost && !r.hostUsedElsewhere(s) {
+		delete(r.names, s.hostKey)
+	}
+	r.mu.Unlock()
+	r.sendGroup(buildMessage(0, true, nil, bye))
+	return nil
+}
+
+// startReaders reads every conn until done is closed, parsing each
+// datagram into its own buffer.
+func startReaders(conns []conn, done <-chan struct{}) (<-chan *message, *sync.WaitGroup) {
+	out := make(chan *message, 32)
+	wg := new(sync.WaitGroup)
+	for _, c := range conns {
+		wg.Add(1)
+		go func(c conn) {
+			defer wg.Done()
+			buf := make([]byte, 9000)
+			for {
+				n, _, err := c.read(buf)
+				if err != nil {
+					return
+				}
+				m, err := parse(bytes.Clone(buf[:n]))
+				if err != nil || !m.response {
+					continue
+				}
+				select {
+				case out <- m:
+				case <-done:
+					return
+				}
+			}
+		}(c)
+	}
+	return out, wg
+}
+
+// browseEntry is one instance Browse has seen.
+type browseEntry struct {
+	ev      BrowseEvent
+	target  string // escaped full name, case kept
+	ttl     uint32
+	expires time.Time
+	refresh time.Time // 80% of the TTL (RFC 6762 5.2)
+	asked   bool      // the refresh query was sent
+}
+
+// Browse looks for instances of service (for example "_myapp._tcp", or
+// "_myapp._tcp.local") on the link and sends an event on the returned
+// channel when one appears and when it leaves (a goodbye, or its record
+// expires). It queries at once, then at doubling intervals up to an hour
+// (RFC 6762 5.2), sending the instances it knows as known answers. The
+// channel is closed after ctx ends; read it until then. Browse tracks at
+// most MaxBrowseInstances instances.
+func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error) {
+	st, dom, err := parseServiceType(service)
+	if err != nil {
+		return nil, err
+	}
+	conns, err := openConns(opt)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan BrowseEvent, 16)
+	pkts, wg := startReaders(conns, ctx.Done())
+	go func() {
+		defer close(out)
+		defer wg.Wait()
+		defer closeConns(conns)
+		b := browser{svcType: st, domain: dom, typeName: st + "." + dom, entries: map[string]*browseEntry{}}
+		b.run(ctx, conns, pkts, out)
+	}()
+	return out, nil
+}
+
+type browser struct {
+	svcType, domain, typeName string
+	entries                   map[string]*browseEntry
+}
+
+func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, out chan<- BrowseEvent) {
+	emit := func(ev BrowseEvent) bool {
+		select {
+		case out <- ev:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	typeKey := asciiLower(b.typeName)
+	typeLabels := len(splitName(b.typeName))
+	interval := time.Second
+	next := time.Now()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		now := time.Now()
+		// Expire.
+		for k, e := range b.entries {
+			if !now.Before(e.expires) {
+				delete(b.entries, k)
+				ev := e.ev
+				ev.Removed = true
+				if !emit(ev) {
+					return
+				}
+			}
+		}
+		// Query on schedule or to refresh a record at 80% of its TTL.
+		send := !now.Before(next)
+		if send {
+			next = now.Add(interval)
+			interval = min(interval*2, time.Hour)
+		}
+		for _, e := range b.entries {
+			if !e.asked && e.ttl > 0 && !now.Before(e.refresh) {
+				e.asked, send = true, true
+			}
+		}
+		if send {
+			q := b.query(now)
+			for _, c := range conns {
+				c.sendGroup(q)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case m := <-pkts:
+			for _, rec := range m.answers {
+				if rec.rtype != typePTR || rec.name != typeKey {
+					continue
+				}
+				labels := splitName(rec.target)
+				if len(labels) != typeLabels+1 || checkInstance(labels[0]) != nil ||
+					!strings.HasSuffix(asciiLower(rec.target), "."+typeKey) {
+					continue
+				}
+				key := asciiLower(rec.target)
+				e := b.entries[key]
+				now := time.Now()
+				if rec.ttl == 0 {
+					// Goodbye: remove in one second (RFC 6762 10.1).
+					if e != nil {
+						e.ttl, e.expires = 0, now.Add(time.Second)
+					}
+					continue
+				}
+				if e == nil {
+					if len(b.entries) >= MaxBrowseInstances {
+						continue
+					}
+					e = &browseEntry{ev: BrowseEvent{Instance: labels[0], Service: b.svcType, Domain: b.domain}, target: rec.target}
+					b.entries[key] = e
+					if !emit(e.ev) {
+						return
+					}
+				}
+				t := min(rec.ttl, 24*3600)
+				e.ttl, e.asked = t, false
+				e.expires = now.Add(time.Duration(t) * time.Second)
+				e.refresh = now.Add(time.Duration(t) * time.Second * 8 / 10)
+			}
+		}
+	}
+}
+
+// query builds a PTR query with the known answers whose TTL is more than
+// half left (RFC 6762 7.1).
+func (b *browser) query(now time.Time) []byte {
+	var known []rr
+	for _, e := range b.entries {
+		left := e.expires.Sub(now)
+		if e.ttl == 0 || left <= time.Duration(e.ttl)*time.Second/2 {
+			continue
+		}
+		known = append(known, rr{name: b.typeName, rtype: typePTR, ttl: uint32(left / time.Second), rdata: appendName(nil, e.target)})
+	}
+	return buildMessage(0, false, []question{{name: b.typeName, qtype: typePTR}}, known)
+}
+
+// ResolveService looks up the host, port, TXT strings and addresses of
+// one instance of service, as a BrowseEvent names it. It queries for the
+// SRV and TXT records, then for the host's addresses, resending every
+// second, and returns once it has the SRV record, at least one address
+// and the TXT record (or a second after the first two, without TXT).
+// Give ctx a deadline: if it passes first, ResolveService returns
+// ErrNotFound; if ctx is cancelled, ctx.Err().
+func ResolveService(ctx context.Context, instance, service string, opt *Options) (Service, error) {
+	if err := checkInstance(instance); err != nil {
+		return Service{}, err
+	}
+	st, dom, err := parseServiceType(service)
+	if err != nil {
+		return Service{}, err
+	}
+	conns, err := openConns(opt)
+	if err != nil {
+		return Service{}, err
+	}
+	done := make(chan struct{})
+	pkts, wg := startReaders(conns, done)
+	defer wg.Wait()
+	defer closeConns(conns)
+	defer close(done)
+
+	full := escapeLabel(instance) + "." + st + "." + dom
+	fullKey := asciiLower(full)
+	res := Service{Instance: instance, Service: st, Domain: dom}
+	var haveSRV, haveTXT bool
+	var grace <-chan time.Time
+	send := func() {
+		qs := []question{{name: full, qtype: typeSRV}, {name: full, qtype: typeTXT}}
+		if haveSRV && len(res.Addrs) == 0 {
+			qs = append(qs, question{name: res.Host, qtype: typeA}, question{name: res.Host, qtype: typeAAAA})
+		}
+		b := buildMessage(0, false, qs)
+		for _, c := range conns {
+			c.sendGroup(b)
+		}
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	send()
+	for {
+		select {
+		case <-ctx.Done():
+			if ctx.Err() == context.DeadlineExceeded {
+				return Service{}, ErrNotFound
+			}
+			return Service{}, ctx.Err()
+		case <-tick.C:
+			send()
+		case <-grace:
+			return res, nil
+		case m := <-pkts:
+			hadSRV := haveSRV
+			for _, rec := range m.answers {
+				if rec.ttl == 0 || rec.name != fullKey {
+					continue
+				}
+				switch rec.rtype {
+				case typeSRV:
+					if rec.target != "" {
+						res.Host, res.Port, haveSRV = rec.target, rec.port, true
+					}
+				case typeTXT:
+					res.Text, haveTXT = rec.txt, true
+				}
+			}
+			if haveSRV {
+				hostKey := asciiLower(res.Host)
+				for _, rec := range m.answers {
+					if rec.ttl == 0 || rec.name != hostKey || len(res.Addrs) >= maxAddrs {
+						continue
+					}
+					var a netip.Addr
+					switch {
+					case rec.rtype == typeA && len(rec.data) == 4:
+						a = netip.AddrFrom4([4]byte(rec.data))
+					case rec.rtype == typeAAAA && len(rec.data) == 16:
+						a = netip.AddrFrom16([16]byte(rec.data))
+					default:
+						continue
+					}
+					if !slices.Contains(res.Addrs, a) {
+						res.Addrs = append(res.Addrs, a)
+					}
+				}
+			}
+			switch {
+			case haveSRV && len(res.Addrs) > 0 && haveTXT:
+				return res, nil
+			case haveSRV && len(res.Addrs) > 0 && grace == nil:
+				grace = time.After(time.Second)
+			case haveSRV && !hadSRV && len(res.Addrs) == 0:
+				send()
+			}
+		}
+	}
+}

@@ -57,3 +57,31 @@ func joinGroup(c *net.UDPConn, ifi *net.Interface, group netip.Addr, v6 bool) er
 	}
 	return serr
 }
+
+// setMulticastInterface makes c send its multicast through ifi.
+func setMulticastInterface(c *net.UDPConn, ifi *net.Interface, v6 bool) error {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var serr error
+	err = rc.Control(func(fd uintptr) {
+		if v6 {
+			serr = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IPV6, syscall.IPV6_MULTICAST_IF, ifi.Index)
+			return
+		}
+		// The BSD API names the interface by one of its IPv4 addresses.
+		addrs, _ := ifi.Addrs()
+		for _, a := range addrs {
+			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
+				serr = syscall.SetsockoptInet4Addr(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, [4]byte(ipn.IP.To4()))
+				return
+			}
+		}
+		serr = syscall.EADDRNOTAVAIL
+	})
+	if err != nil {
+		return err
+	}
+	return serr
+}

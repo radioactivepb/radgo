@@ -344,8 +344,9 @@ type Root struct {
 
 	// OnKey sees key events no widget consumed. Return true to stop
 	// the default handling (menu bar shortcuts, then the shortcuts of
-	// actions registered with AddActions, then Tab moves focus, Escape
-	// dismisses a layer).
+	// actions registered with AddActions, then Tab moves focus, the
+	// Menu key and Shift+F10 open the focused widget's context menu,
+	// Escape dismisses a layer).
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
@@ -2442,6 +2443,9 @@ func (r *Root) key(e *KeyEvent) {
 	switch {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
 		r.moveFocus(e.Mods.Has(window.ModShift))
+	case e.Key == window.KeyMenu && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0,
+		e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == window.ModShift:
+		r.keyContextMenu()
 	case e.Key == window.KeyEscape:
 		// The top layer that takes the keyboard; never one below a
 		// modal layer.
@@ -2458,6 +2462,40 @@ func (r *Root) key(e *KeyEvent) {
 				return
 			}
 		}
+	}
+}
+
+// keyContextMenu opens the context menu of the focused widget, or of
+// the nearest ancestor that has one, as a right click on it would: the
+// Menu key and Shift+F10 do this when no widget took the key. The menu
+// hangs from the caret of a text widget, else from the focused widget's
+// top left.
+func (r *Root) keyContextMenu() {
+	f := r.focus
+	if f == nil {
+		return
+	}
+	for w := f; w != nil; w = w.WidgetBase().parent {
+		cm := w.WidgetBase().ContextMenu
+		if cm == nil {
+			continue
+		}
+		if w.WidgetBase().Disabled() {
+			return
+		}
+		items := cm()
+		if len(items) == 0 {
+			return
+		}
+		wr := f.WidgetBase().WindowRect()
+		anchor := gfx.Rect{X: wr.X, Y: wr.Y, H: wr.H}
+		if c, ok := f.(interface{ CaretRect() gfx.Rect }); ok {
+			if cr := c.CaretRect(); cr.H > 0 {
+				anchor = cr
+			}
+		}
+		r.popupMenu(w, items, anchor, window.PopupBelow, nil)
+		return
 	}
 }
 

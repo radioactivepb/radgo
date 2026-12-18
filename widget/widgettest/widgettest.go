@@ -97,14 +97,19 @@ type Harness struct {
 }
 
 // Theme returns widget.NewTheme's theme for scheme s with the fonts
-// bundled with this package instead of the machine's.
+// bundled with this package instead of the machine's, and with
+// NoStemDarkening set: the text renderer darkens stems by default on
+// every system but macOS, so golden images drawn with it would differ
+// between a Mac and other machines. Gamma-correct text stays on.
 func Theme(s widget.Scheme) (*widget.Theme, error) {
 	fs, err := testfont.Fonts()
 	if err != nil {
 		return nil, err
 	}
-	return widget.NewThemeFonts(s, fs.Regular, fs.Bold, fs.Mono).
-		WithFonts(widget.Italic, fs.Italic).WithFonts(widget.BoldItalic, fs.BoldItalic), nil
+	th := widget.NewThemeFonts(s, fs.Regular, fs.Bold, fs.Mono).
+		WithFonts(widget.Italic, fs.Italic).WithFonts(widget.BoldItalic, fs.BoldItalic)
+	th.NoStemDarkening = true
+	return th, nil
 }
 
 // New returns a harness showing content, laid out and with one frame

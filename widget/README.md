@@ -9748,8 +9748,9 @@ type TextField struct {
     // runes it rejects are dropped from what is typed, pasted, dropped
     // or committed by an input method, and the rest goes in. A key whose
     // text is rejected whole leaves the text and selection alone. SetText
-    // and Replace are not filtered. Filter: unicode.IsDigit takes digits
-    // only.
+    // and Replace are not filtered, nor is text a screen reader or
+    // other assistive technology sets. Filter: unicode.IsDigit takes
+    // digits only.
     Filter func(rune) bool
     // contains filtered or unexported fields
 }
@@ -10005,7 +10006,7 @@ Selection returns the selected byte range.
 func (f *TextField) SetClearButton(on bool)
 ```
 
-SetClearButton shows a button with a cross at the end of the field while it holds text and can be edited (enabled, not read\-only). Clicking it empties the field, as SetText("") does (OnChange is called), and focuses it. A SearchField always has one.
+SetClearButton shows a button with a cross at the end of the field while it holds text and can be edited (enabled, not read\-only). Clicking it empties the field as one undo step, so Undo brings the text back (OnChange is called), and focuses it. A SearchField always has one.
 
 <details><summary>Example</summary>
 <p>

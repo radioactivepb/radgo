@@ -1,6 +1,7 @@
 package imghash
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/draw"
@@ -358,5 +359,64 @@ func TestAccent(t *testing.T) {
 	}
 	if got := Accent(nil, color.Black, 21); got != (color.NRGBA{255, 255, 255, 255}) {
 		t.Errorf("21:1 on black = %v", got)
+	}
+}
+
+// Issue #521 review: a small vivid area in a large dull image keeps a
+// swatch of its own (the volume phase of the median cut).
+func TestPaletteSmallVivid(t *testing.T) {
+	red := color.NRGBA{230, 20, 30, 255}
+	m := imghashFill(200, 200, func(x, y int) color.NRGBA {
+		if x >= 190 && y >= 190 {
+			return red // 0.25%
+		}
+		return color.NRGBA{uint8(60 + x/2), uint8(60 + y/2), uint8(60 + (x+y)/4), 255}
+	})
+	p := Palette(m, 6)
+	found := false
+	for _, s := range p {
+		if s.Color == red {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no swatch for the small red patch: %v", p)
+	}
+}
+
+// Accent weighs chroma by the square root of the share, so a small
+// vivid colour beats a large dull one; on a dark background it tries
+// lighter first.
+func TestAccentWeightAndDirection(t *testing.T) {
+	vivid := color.NRGBA{30, 90, 230, 255}
+	pal := []Swatch{{color.NRGBA{140, 130, 110, 255}, 0.9}, {vivid, 0.1}}
+	a := colorspace.FromColor(Accent(pal, color.White, 1)).OKLCH()
+	if v := colorspace.FromColor(vivid).OKLCH(); math.Abs(a.H-v.H) > 5 {
+		t.Errorf("accent hue %.0f, want the vivid colour's %.0f", a.H, v.H)
+	}
+	// A mid grey background (luminance about 0.15) that black and white
+	// both reach 3:1 on, and a start just darker than it: lighter wins.
+	bg := color.NRGBA{107, 107, 107, 255}
+	got := colorspace.FromColor(Accent([]Swatch{{color.NRGBA{90, 95, 110, 255}, 1}}, bg, 3))
+	if l := colorspace.FromColor(bg).Luminance(); got.Luminance() <= l {
+		t.Errorf("accent on a dark background went darker: luminance %.3f, background %.3f", got.Luminance(), l)
+	}
+}
+
+// punch 0, negative, NaN or +Inf decodes as punch 1.
+func TestBlurHashDefaultPunch(t *testing.T) {
+	const hash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
+	want, err := DecodeBlurHash(hash, 8, 6, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, punch := range []float64{0, -2, math.NaN(), math.Inf(1), math.Inf(-1)} {
+		got, err := DecodeBlurHash(hash, 8, 6, punch)
+		if err != nil || !bytes.Equal(got.Pix, want.Pix) {
+			t.Errorf("punch %v: differs from punch 1 (%v)", punch, err)
+		}
+	}
+	if got, _ := DecodeBlurHash(hash, 8, 6, 2); bytes.Equal(got.Pix, want.Pix) {
+		t.Error("punch 2 changed nothing")
 	}
 }

@@ -41,7 +41,10 @@ func init() {
 }
 
 func linearToSRGB(v float64) int {
-	v = math.Max(0, math.Min(1, v))
+	if !(v > 0) { // also NaN
+		return 0
+	}
+	v = math.Min(1, v)
 	if v <= 0.0031308 {
 		return int(v*12.92*255 + 0.5)
 	}
@@ -188,7 +191,7 @@ func BlurHashAverage(hash string) (color.NRGBA, error) {
 
 // DecodeBlurHash renders a BlurHash string as an opaque width×height
 // image. punch scales the AC components to raise (above 1) or lower
-// the contrast; 0 or less means 1. Placeholders are usually decoded at
+// the contrast; 0 or less, NaN or +Inf means 1. Placeholders are usually decoded at
 // 32×32 or so and scaled up by the UI. A size over
 // DefaultMaxBlurHashPixels returns ErrTooLarge.
 func DecodeBlurHash(hash string, width, height int, punch float64) (*image.NRGBA, error) {
@@ -202,7 +205,7 @@ func DecodeBlurHash(hash string, width, height int, punch float64) (*image.NRGBA
 	if width > DefaultMaxBlurHashPixels/height {
 		return nil, ErrTooLarge
 	}
-	if punch <= 0 {
+	if !(punch > 0) || math.IsInf(punch, 1) { // also NaN
 		punch = 1
 	}
 	maxVal := float64(decode83(hash[1:2])+1) / 166 * punch

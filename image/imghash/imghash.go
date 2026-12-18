@@ -28,8 +28,10 @@
 // All functions read straight (not premultiplied) 8-bit sRGB colour.
 // The hashes and BlurHash ignore alpha, as the BlurHash reference does;
 // Palette skips pixels less than half opaque. Nothing here allocates in
-// proportion to the image size, but the hashes and BlurHash read every
-// pixel, so downscale very large images first if speed matters.
+// proportion to the image's area (EncodeBlurHash keeps up to 9 numbers
+// per pixel column, DecodeBlurHash per output column besides the image
+// it returns), but the hashes and BlurHash read every pixel, so
+// downscale very large images first if speed matters.
 //
 // # Status
 //
@@ -183,7 +185,7 @@ func lumaGrid(img image.Image, tw, th int) []float64 {
 					sum += 0.299*float64(r) + 0.587*float64(gg) + 0.114*float64(bb)
 				}
 			}
-			g[cy*tw+cx] = sum / float64((y1-y0)*(x1-x0))
+			g[cy*tw+cx] = sum / (float64(y1-y0) * float64(x1-x0))
 		}
 	}
 	return g
@@ -192,8 +194,10 @@ func lumaGrid(img image.Image, tw, th int) []float64 {
 // span returns the source range [lo, hi) of cell i of n over size pixels,
 // never empty.
 func span(i, n, size int) (lo, hi int) {
-	lo = i * size / n
-	hi = ((i+1)*size + n - 1) / n
+	// In 64 bits: size times n overflows int on 32-bit systems for
+	// large bounds.
+	lo = int(int64(i) * int64(size) / int64(n))
+	hi = int(((int64(i)+1)*int64(size) + int64(n) - 1) / int64(n))
 	if hi <= lo {
 		hi = lo + 1
 	}

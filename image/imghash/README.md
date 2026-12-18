@@ -31,7 +31,7 @@ pal := imghash.Palette(cover, 6)
 accent := imghash.Accent(pal, color.White, 4.5)
 ```
 
-All functions read straight (not premultiplied) 8\-bit sRGB colour. The hashes and BlurHash ignore alpha, as the BlurHash reference does; Palette skips pixels less than half opaque. Nothing here allocates in proportion to the image size, but the hashes and BlurHash read every pixel, so downscale very large images first if speed matters.
+All functions read straight (not premultiplied) 8\-bit sRGB colour. The hashes and BlurHash ignore alpha, as the BlurHash reference does; Palette skips pixels less than half opaque. Nothing here allocates in proportion to the image's area (EncodeBlurHash keeps up to 9 numbers per pixel column, DecodeBlurHash per output column besides the image it returns), but the hashes and BlurHash read every pixel, so downscale very large images first if speed matters.
 
 ### Status
 
@@ -118,7 +118,7 @@ BlurHashAverage returns the average colour stored in a BlurHash string, without 
 func DecodeBlurHash(hash string, width, height int, punch float64) (*image.NRGBA, error)
 ```
 
-DecodeBlurHash renders a BlurHash string as an opaque width×height image. punch scales the AC components to raise (above 1) or lower the contrast; 0 or less means 1. Placeholders are usually decoded at 32×32 or so and scaled up by the UI. A size over DefaultMaxBlurHashPixels returns ErrTooLarge.
+DecodeBlurHash renders a BlurHash string as an opaque width×height image. punch scales the AC components to raise (above 1) or lower the contrast; 0 or less, NaN or \+Inf means 1. Placeholders are usually decoded at 32×32 or so and scaled up by the UI. A size over DefaultMaxBlurHashPixels returns ErrTooLarge.
 
 <a name="Dominant"></a>
 ## func Dominant

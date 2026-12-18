@@ -78,9 +78,18 @@ func loadNonce(nonce []byte) *[3]uint32 {
 
 // XORKeyStream XORs src with the ChaCha20 keystream for key, nonce and the
 // initial block counter, writing to dst (which may alias src).
+//
+// It panics if the key or the nonce has the wrong length, and if src
+// needs keystream past block 2^32-1: the block counter has 32 bits (RFC
+// 8439), and going on from block 0 would use the same keystream twice.
+// So counter plus the number of 64-byte blocks of src may be at most
+// 2^32, as in golang.org/x/crypto/chacha20. Nothing is written then.
 func XORKeyStream(dst, src, key, nonce []byte, counter uint32) {
 	if len(key) != KeySize || len(nonce) != NonceSize {
 		panic("chacha20: bad key or nonce length")
+	}
+	if blocks := (uint64(len(src)) + 63) / 64; uint64(counter)+blocks > 1<<32 {
+		panic("chacha20: counter overflow")
 	}
 	k := loadKey(key)
 	n := loadNonce(nonce)
@@ -249,7 +258,20 @@ func Poly1305(out *[16]byte, m []byte, key *[32]byte) {
 
 type aead struct{ key [32]byte }
 
+// maxPlaintext is the longest message of one nonce, in bytes: 2^32-1
+// blocks, because block 0 makes the Poly1305 key (RFC 8439 section 2.8).
+const maxPlaintext = 1<<38 - 64
+
+func plaintextTooLarge(n uint64) bool  { return n > maxPlaintext }
+func ciphertextTooLarge(n uint64) bool { return n > maxPlaintext+Overhead }
+
 // New returns a ChaCha20-Poly1305 AEAD for a 32-byte key.
+//
+// Seal panics if the plaintext is longer than 256 GiB - 64 bytes
+// (2^38-64), the most one nonce can encrypt, and Open panics if the
+// ciphertext is longer than that plus the tag, as
+// golang.org/x/crypto/chacha20poly1305 does. Both panic if the nonce is
+// not NonceSize bytes.
 func New(key []byte) (cipher.AEAD, error) {
 	if len(key) != KeySize {
 		return nil, errors.New("chacha20poly1305: bad key length")
@@ -292,6 +314,9 @@ func (a *aead) Seal(dst, nonce, plaintext, ad []byte) []byte {
 	if len(nonce) != NonceSize {
 		panic("chacha20poly1305: bad nonce length")
 	}
+	if plaintextTooLarge(uint64(len(plaintext))) {
+		panic("chacha20poly1305: plaintext too large")
+	}
 	ret, out := sliceForAppend(dst, len(plaintext)+Overhead)
 	XORKeyStream(out[:len(plaintext)], plaintext, a.key[:], nonce, 1)
 	var t [16]byte
@@ -308,6 +333,9 @@ func (a *aead) Open(dst, nonce, ciphertext, ad []byte) ([]byte, error) {
 	}
 	if len(ciphertext) < Overhead {
 		return nil, errOpen
+	}
+	if ciphertextTooLarge(uint64(len(ciphertext))) {
+		panic("chacha20poly1305: ciphertext too large")
 	}
 	ct := ciphertext[:len(ciphertext)-Overhead]
 	var t [16]byte

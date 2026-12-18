@@ -128,6 +128,7 @@ func Load(aff, dic []byte) (*Dictionary, error) {
 	d.utf8 = d.cs.utf8
 	d.langNum = d.cs.lang
 	d.parseAff(affLines)
+	d.finishAffixes()
 	if !d.utf8 {
 		// Every letter of the encoding is a word character (for
 		// CHECKCOMPOUNDCASE and the text scanner).

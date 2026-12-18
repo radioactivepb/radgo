@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radui-go/v2/a11y"
@@ -18,21 +19,34 @@ import (
 // only shortcut, or one more of them. Escape cancels a recording, as
 // does moving the focus away; pressing modifiers alone records
 // nothing. Shortcuts are recorded with ShortcutOf, so Command-S on
-// macOS and Control-S elsewhere are both kept as "Primary+S".
+// macOS and Control-S elsewhere are both kept as "Primary+S". A plain
+// Tab or Shift+Tab is not recorded: it moves the focus as usual, which
+// cancels the recording.
 //
 // Two actions with a shortcut in common (Keymap.Conflicts) are both
 // marked in the table, and the line under it names the other actions
 // when one of them is selected; a key press then runs only the first
 // registered one (see Root.AddActions). The editor does not stop the
 // user from making such a conflict, as they may be about to change the
-// other action too.
+// other action too. Conflicts are only among the keymap's actions:
+// actions not in it, and keys that widgets handle themselves (such as
+// Ctrl+C in a text field), are not checked.
 //
-// Every change goes through the Keymap, whose OnChange the app sets to
-// save Keymap.State. The texts come from the Root's Strings.
+// Every change goes through the Keymap, so the app can save
+// Keymap.State from Keymap.OnChange (which also hears the app's own
+// Set and Reset calls) or from the editor's OnChange (which hears only
+// the user). The texts come from the Root's Strings.
 //
 // Make one with NewShortcutEditor.
 type ShortcutEditor struct {
 	Flex
+
+	// OnChange is called after the user changed shortcuts in the
+	// editor (recorded, cleared or reset them), with the action whose
+	// shortcuts changed, or nil after Reset All changed any. It is
+	// called only for the user's edits, after Keymap.OnChange, and not
+	// for the app's calls to the Keymap.
+	OnChange func(a *Action)
 
 	km     *Keymap
 	filter *TextField
@@ -70,18 +84,18 @@ func NewShortcutEditor(k *Keymap) *ShortcutEditor {
 	e.add = NewButton("", func() { e.record(e.selected(), true) })
 	e.clearB = NewButton("", func() {
 		if a := e.selected(); a != nil {
-			e.km.Set(a)
+			e.userEdit(a, func() { e.km.Set(a) })
 			e.changed()
 		}
 	})
 	e.reset = NewButton("", func() {
 		if a := e.selected(); a != nil {
-			e.km.Reset(a)
+			e.userEdit(a, func() { e.km.Reset(a) })
 			e.changed()
 		}
 	})
 	e.resetAll = NewButton("", func() {
-		e.km.ResetAll()
+		e.userEdit(nil, e.km.ResetAll)
 		e.changed()
 	})
 	buttons := Row(e.change, e.add, e.clearB, e.reset, NewSpacer(), e.resetAll).WithAlign(AlignCenter)
@@ -191,6 +205,28 @@ func (e *ShortcutEditor) cell(row, col int) string {
 	return s
 }
 
+// userEdit runs the user's edit f of a's shortcuts (of every action
+// for a nil a) and calls OnChange when it changed them.
+func (e *ShortcutEditor) userEdit(a *Action, f func()) {
+	acts := []*Action{a}
+	if a == nil {
+		acts = e.km.Actions()
+	}
+	was := make([][]string, len(acts))
+	for i, x := range acts {
+		was[i] = slices.Clone(x.shortcuts)
+	}
+	f()
+	for i, x := range acts {
+		if !slices.Equal(x.shortcuts, was[i]) {
+			if e.OnChange != nil {
+				e.OnChange(a)
+			}
+			return
+		}
+	}
+}
+
 // changed redraws the table and buttons after a shortcut changed.
 func (e *ShortcutEditor) changed() {
 	e.table.Refresh()
@@ -284,7 +320,7 @@ func (e *ShortcutEditor) recorded(sc string) {
 			}
 		}
 	}
-	e.km.Set(a, list...)
+	e.userEdit(a, func() { e.km.Set(a, list...) })
 	e.stopRecording(true)
 }
 
@@ -343,9 +379,16 @@ func (r *shortcutRecorder) Event(ev Event) bool {
 		if ed.recording == nil {
 			return false
 		}
-		if e.Pressed && e.Key == window.KeyEscape && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 {
+		mods := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		if e.Pressed && e.Key == window.KeyEscape && mods == 0 {
 			ed.stopRecording(true)
 			return true
+		}
+		if e.Key == window.KeyTab && mods&^window.ModShift == 0 {
+			// Tab and Shift+Tab keep moving the focus (which ends the
+			// recording): a shortcut on them would take keyboard
+			// navigation away from the whole window.
+			return false
 		}
 		if sc, ok := ShortcutOf(e); ok {
 			ed.recorded(sc)

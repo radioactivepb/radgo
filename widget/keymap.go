@@ -51,7 +51,9 @@ const (
 type Keymap struct {
 	// OnChange is called after Set, Reset or ResetAll changed an
 	// action's shortcuts, for example to save State in the app's
-	// settings. Restore does not call it.
+	// settings. It is called for any such change, the app's own calls
+	// included, not only the user's edits in a ShortcutEditor (see
+	// ShortcutEditor.OnChange for those). Restore does not call it.
 	OnChange func()
 
 	entries []keymapEntry
@@ -166,7 +168,9 @@ func (k *Keymap) changed() {
 // Conflicts returns the other actions of the keymap that share one of
 // a's shortcuts, in keymap order. A key press runs only one of them
 // (see Root.AddActions), so a ShortcutEditor marks them for the user to
-// sort out.
+// sort out. Only the keymap's actions are checked: not actions outside
+// it, nor keys that widgets handle themselves, such as Ctrl+C in a
+// text field.
 func (k *Keymap) Conflicts(a *Action) []*Action {
 	if a == nil {
 		return nil

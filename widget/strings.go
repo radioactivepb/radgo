@@ -98,6 +98,12 @@ type Strings struct {
 	Commands           string // "Commands"
 	NoMatchingCommands string // "No matching commands"
 
+	// CodeEditor: the go-to-line field's name and placeholder
+	// (ShowGoToLine), and the completion list's name.
+	GoToLine            string // "Go to line"
+	GoToLinePlaceholder string // "Line or line:column"
+	Suggestions         string // "Suggestions"
+
 	// ColorPicker's accessible names: the saturation and brightness
 	// plane, the hue and opacity sliders and the hex field.
 	SaturationBrightness string // "Saturation and brightness"
@@ -199,6 +205,9 @@ var englishStrings = Strings{
 	NoMatchingCommands:   "No matching commands",
 	SaturationBrightness: "Saturation and brightness",
 	Hue:                  "Hue",
+	GoToLine:             "Go to line",
+	GoToLinePlaceholder:  "Line or line:column",
+	Suggestions:          "Suggestions",
 	Opacity:              "Opacity",
 	Colour:               "Colour",
 	Swatches:             "Swatches",

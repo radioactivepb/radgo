@@ -386,6 +386,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*Chip) ThemeChanged()](<#Chip.ThemeChanged>)
 - [type Choice](<#Choice>)
 - [type Clipboarder](<#Clipboarder>)
+- [type CodeDecoration](<#CodeDecoration>)
 - [type CodeEditor](<#CodeEditor>)
   - [func NewCodeEditor() \*CodeEditor](<#NewCodeEditor>)
   - [func (c \*CodeEditor) AcceptDrop(mimes []string, \_ gfx.Point) string](<#CodeEditor.AcceptDrop>)
@@ -396,17 +397,23 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) CanRedo() bool](<#CodeEditor.CanRedo>)
   - [func (c \*CodeEditor) CanUndo() bool](<#CodeEditor.CanUndo>)
   - [func (c \*CodeEditor) CaretRect() gfx.Rect](<#CodeEditor.CaretRect>)
+  - [func (c \*CodeEditor) CloseCompletions()](<#CodeEditor.CloseCompletions>)
+  - [func (c \*CodeEditor) Complete()](<#CodeEditor.Complete>)
   - [func (c \*CodeEditor) Copy()](<#CodeEditor.Copy>)
   - [func (c \*CodeEditor) Cursor() window.Cursor](<#CodeEditor.Cursor>)
   - [func (c \*CodeEditor) Cut()](<#CodeEditor.Cut>)
+  - [func (c \*CodeEditor) Decorations(set string) []CodeDecoration](<#CodeEditor.Decorations>)
   - [func (c \*CodeEditor) Drop(mime string, data []byte, pos gfx.Point)](<#CodeEditor.Drop>)
   - [func (c \*CodeEditor) EditMenu() []\*MenuItem](<#CodeEditor.EditMenu>)
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
   - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
+  - [func (c \*CodeEditor) GoToLine(line int)](<#CodeEditor.GoToLine>)
+  - [func (c \*CodeEditor) GutterMarks(set string) []GutterMark](<#CodeEditor.GutterMarks>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
+  - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
   - [func (c \*CodeEditor) Offset() gfx.Point](<#CodeEditor.Offset>)
   - [func (c \*CodeEditor) OutdentLines()](<#CodeEditor.OutdentLines>)
@@ -423,9 +430,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) SelectAll()](<#CodeEditor.SelectAll>)
   - [func (c \*CodeEditor) SelectedText() string](<#CodeEditor.SelectedText>)
   - [func (c \*CodeEditor) Selection() (start, end int)](<#CodeEditor.Selection>)
+  - [func (c \*CodeEditor) SetDecorations(set string, decos []CodeDecoration)](<#CodeEditor.SetDecorations>)
+  - [func (c \*CodeEditor) SetGutterMarks(set string, marks []GutterMark)](<#CodeEditor.SetGutterMarks>)
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
+  - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
+  - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
   - [func (c \*CodeEditor) Styler() TextStyler](<#CodeEditor.Styler>)
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
@@ -473,6 +484,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*CommandPalette) Results() []Command](<#CommandPalette.Results>)
   - [func (p \*CommandPalette) SetCommands(cmds []Command)](<#CommandPalette.SetCommands>)
   - [func (p \*CommandPalette) SetQuery(s string)](<#CommandPalette.SetQuery>)
+- [type CompletionItem](<#CompletionItem>)
 - [type Constraints](<#Constraints>)
   - [func Loose(s Size) Constraints](<#Loose>)
   - [func Tight(s Size) Constraints](<#Tight>)
@@ -642,6 +654,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) SetCount(n int)](<#GridView.SetCount>)
   - [func (g \*GridView) SetPlaceholder(w Widget)](<#GridView.SetPlaceholder>)
   - [func (g \*GridView) TileAt(p gfx.Point) int](<#GridView.TileAt>)
+- [type GutterMark](<#GutterMark>)
+- [type GutterMarkKind](<#GutterMarkKind>)
 - [type HTMLOptions](<#HTMLOptions>)
 - [type HitTester](<#HitTester>)
 - [type Host](<#Host>)
@@ -5535,6 +5549,28 @@ type Clipboarder interface {
 }
 ```
 
+<a name="CodeDecoration"></a>
+## type CodeDecoration
+
+CodeDecoration styles a range of a CodeEditor's text (SetDecorations): a diagnostic's wavy underline, a search result's background, the line a debugger stopped at.
+
+```go
+type CodeDecoration struct {
+    // Start and End are byte offsets: the range [Start, End).
+    Start, End int
+    // Style is how the range looks; its Start and End are ignored, and
+    // Bold and Italic do nothing in the monospace text.
+    Style TextStyle
+    // WholeLine fills every line the range touches with
+    // Style.Background, from the gutter to the right edge, behind the
+    // text, in place of the range's own background.
+    WholeLine bool
+    // Tip, if set, shows when the pointer rests on the range (on its
+    // lines, for WholeLine).
+    Tip string
+}
+```
+
 <a name="CodeEditor"></a>
 ## type CodeEditor
 
@@ -5544,7 +5580,9 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-Not supported: code folding, a minimap, language\-server features (completion, diagnostics, go to definition), multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. These are Experimental: not yet checked against a real language server, and the list in its own popup window is untested on real desktops.
+
+Not supported: code folding, a minimap, go to definition, hover documentation beyond tips, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
@@ -5592,6 +5630,35 @@ type CodeEditor struct {
     // OnScroll, if set, is called with the new offset whenever the text
     // scrolls.
     OnScroll func(offset gfx.Point)
+    // MarkerColumn adds a column at the left of the gutter for the
+    // breakpoints and diagnostics of SetGutterMarks, where a press calls
+    // OnGutterClick.
+    MarkerColumn bool
+    // OnGutterClick, if set, is called with the zero-based line and the
+    // button when a button is pressed in the marker column (MarkerColumn),
+    // such as to toggle a breakpoint.
+    OnGutterClick func(line int, button window.Button)
+    // NoBracketMatch turns off the box drawn around the bracket next to
+    // the caret and the one that matches it (MatchingBracket).
+    NoBracketMatch bool
+    // OnComplete, if set, returns the completions at offset, the caret.
+    // Ctrl+Space asks for them, as does typing one of the characters of
+    // CompleteOn or, with AutoComplete, the first letter of a word. See
+    // CompletionItem and ShowCompletions, which shows completions that
+    // come later, such as from a language server.
+    OnComplete func(offset int) []CompletionItem
+    // CompleteOn holds the characters that ask OnComplete for
+    // completions after they are typed, such as "." (a language
+    // server's trigger characters).
+    CompleteOn string
+    // AutoComplete asks OnComplete for completions as a word is begun:
+    // when a letter, digit or underscore is typed after a character that
+    // is none of those.
+    AutoComplete bool
+    // OnCompleted, if set, is called after a completion was chosen and
+    // inserted, such as to apply a language server's additional edits
+    // (an import) or resolve the item.
+    OnCompleted func(item CompletionItem)
     // contains filtered or unexported fields
 }
 ```
@@ -5714,6 +5781,24 @@ func (c *CodeEditor) CaretRect() gfx.Rect
 
 CaretRect returns the caret in window coordinates.
 
+<a name="CodeEditor.CloseCompletions"></a>
+### func (\*CodeEditor) CloseCompletions
+
+```go
+func (c *CodeEditor) CloseCompletions()
+```
+
+CloseCompletions closes the completion list, if it shows.
+
+<a name="CodeEditor.Complete"></a>
+### func (\*CodeEditor) Complete
+
+```go
+func (c *CodeEditor) Complete()
+```
+
+Complete asks OnComplete for the completions at the caret and shows them, as Ctrl\+Space does. It does nothing without OnComplete, in a read\-only editor or with text selected.
+
 <a name="CodeEditor.Copy"></a>
 ### func (\*CodeEditor) Copy
 
@@ -5740,6 +5825,15 @@ func (c *CodeEditor) Cut()
 ```
 
 Cut moves the selection to the clipboard, as Ctrl\+X does. It needs the editor to be in a Root.
+
+<a name="CodeEditor.Decorations"></a>
+### func (\*CodeEditor) Decorations
+
+```go
+func (c *CodeEditor) Decorations(set string) []CodeDecoration
+```
+
+Decorations returns the decorations of set with their ranges where they are now, moved by the edits since SetDecorations, in order of their start.
 
 <a name="CodeEditor.Drop"></a>
 ### func (\*CodeEditor) Drop
@@ -5830,6 +5924,24 @@ match at {0 4}
 </p>
 </details>
 
+<a name="CodeEditor.GoToLine"></a>
+### func (\*CodeEditor) GoToLine
+
+```go
+func (c *CodeEditor) GoToLine(line int)
+```
+
+GoToLine puts the caret at the start of line (zero\-based, clamped to the text) and scrolls the line to the middle of the view.
+
+<a name="CodeEditor.GutterMarks"></a>
+### func (\*CodeEditor) GutterMarks
+
+```go
+func (c *CodeEditor) GutterMarks(set string) []GutterMark
+```
+
+GutterMarks returns the marks of set where they are now, their Line moved by the edits since SetGutterMarks, in line order.
+
 <a name="CodeEditor.IME"></a>
 ### func (\*CodeEditor) IME
 
@@ -5865,6 +5977,15 @@ func (c *CodeEditor) LineHeight() float64
 ```
 
 LineHeight returns the height of a line in logical pixels, or 0 before the editor has a theme.
+
+<a name="CodeEditor.MatchingBracket"></a>
+### func (\*CodeEditor) MatchingBracket
+
+```go
+func (c *CodeEditor) MatchingBracket() (open, close int, ok bool)
+```
+
+MatchingBracket returns the offsets of the bracket next to the caret, one of ()[]\{\}, and of the bracket that matches it, the opening one first. The bracket after the caret is tried before the one before it. Brackets of the other kinds are not counted, nor are brackets in strings and comments told apart; the match is looked for within a megabyte of the caret. ok is false when there is no bracket next to the caret or no match for it. Unless NoBracketMatch is set, the editor draws a box around both.
 
 <a name="CodeEditor.Measure"></a>
 ### func (\*CodeEditor) Measure
@@ -6012,6 +6133,109 @@ func (c *CodeEditor) Selection() (start, end int)
 
 Selection returns the selected byte range; start equals end for a bare caret.
 
+<a name="CodeEditor.SetDecorations"></a>
+### func (\*CodeEditor) SetDecorations
+
+```go
+func (c *CodeEditor) SetDecorations(set string, decos []CodeDecoration)
+```
+
+SetDecorations replaces the decorations of the set called set with decos; nil or none removes the set. Sets keep apart decorations from different places, such as "diagnostics" and "debugger". Decorations are drawn in set order, later ones over earlier ones, over the styler's colours and under a FindBar's matches.
+
+A decoration's range follows edits: text inserted inside it widens it, text inserted at either end does not, and a range whose text is deleted becomes empty and shows nothing. Offsets are clamped to the text; decorations past the 100 000th in one set are dropped, and a Tip is cut to 4 KiB. SetText removes every set.
+
+<details><summary>Example</summary>
+<p>
+
+Diagnostics as a language server publishes them, with positions in UTF\-16 code units, shown as wavy underlines and gutter marks that follow the user's edits until the next publish.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	code := widget.NewCodeEditor()
+	code.MarkerColumn = true
+	code.SetText("s := \"ü\"\nx := undefinedName\n")
+	type diagnostic struct {
+		line, startChar, endChar int // a language server's range on one line
+		severity                 int // 1 error, 2 warning
+		message                  string
+	}
+	publish := func(ds []diagnostic) {
+		snap := code.Buffer().Snapshot()
+		var decos []widget.CodeDecoration
+		var marks []widget.GutterMark
+		for _, d := range ds {
+			start := snap.OffsetUnits(buffer.Pos{Line: d.line, Col: d.startChar}, buffer.UTF16)
+			end := snap.OffsetUnits(buffer.Pos{Line: d.line, Col: d.endChar}, buffer.UTF16)
+			kind, col := widget.GutterError, gfx.RGB(220, 50, 47)
+			if d.severity == 2 {
+				kind, col = widget.GutterWarning, gfx.RGB(181, 137, 0)
+			}
+			decos = append(decos, widget.CodeDecoration{Start: start, End: end, Style: widget.TextStyle{Wavy: col}, Tip: d.message})
+			marks = append(marks, widget.GutterMark{Line: d.line, Kind: kind, Tip: d.message})
+		}
+		code.SetDecorations("diagnostics", decos)
+		code.SetGutterMarks("diagnostics", marks)
+	}
+	publish([]diagnostic{{1, 5, 18, 1, "undefined: undefinedName"}})
+
+	// The user adds a line at the top: the underline moves with the text.
+	code.Replace(0, 0, "package main\n")
+	d := code.Decorations("diagnostics")[0]
+	fmt.Printf("%q at line %d\n", code.Text()[d.Start:d.End], code.GutterMarks("diagnostics")[0].Line)
+
+	// A debugger's breakpoints, toggled by clicks in the marker column.
+	code.OnGutterClick = func(line int, b window.Button) {
+		if b != window.ButtonLeft {
+			return
+		}
+		var marks []widget.GutterMark
+		removed := false
+		for _, m := range code.GutterMarks("breakpoints") { // where they are now
+			if m.Line == line {
+				removed = true
+				continue
+			}
+			marks = append(marks, m)
+		}
+		if !removed {
+			marks = append(marks, widget.GutterMark{Line: line, Kind: widget.GutterBreakpoint})
+		}
+		code.SetGutterMarks("breakpoints", marks)
+	}
+}
+```
+
+#### Output
+
+```
+"undefinedName" at line 2
+```
+
+</p>
+</details>
+
+<a name="CodeEditor.SetGutterMarks"></a>
+### func (\*CodeEditor) SetGutterMarks
+
+```go
+func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
+```
+
+SetGutterMarks replaces the gutter marks of the set called set with marks; nil or none removes the set. Sets keep apart marks that come from different places, such as "breakpoints", "diagnostics" and "changes", so each can be replaced on its own.
+
+A mark stays with its line's text as lines are inserted or removed above it; when its line is removed it moves to the line where the removal was. Marks on lines past the end are dropped, as are marks past the 100 000th in one set; a Tip is cut to 4 KiB. SetText removes every set. A breakpoint or diagnostic shows in the marker column (MarkerColumn) or, without it, colours the line number; where several are on a line the first kind of GutterBreakpoint, GutterError, GutterWarning and GutterInfo shows.
+
 <a name="CodeEditor.SetReadOnly"></a>
 ### func (\*CodeEditor) SetReadOnly
 
@@ -6038,6 +6262,72 @@ func (c *CodeEditor) SetText(s string)
 ```
 
 SetText replaces the text, puts the caret at the start, scrolls to the top and clears the undo history. OnChange is called.
+
+<a name="CodeEditor.ShowCompletions"></a>
+### func (\*CodeEditor) ShowCompletions
+
+```go
+func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
+```
+
+ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), and again to replace a list the server marked incomplete.
+
+The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, or what was typed since is not a word. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. Items past the 5000th are dropped.
+
+<details><summary>Example</summary>
+<p>
+
+Completions from a language server, which answers on another goroutine: OnComplete sends the request and returns nil, and the answer is shown from the UI goroutine with ShowCompletions.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root // the Root of the editor's window
+	code := widget.NewCodeEditor()
+	code.CompleteOn = "." // the server's trigger characters
+	code.AutoComplete = true
+	type item struct{ label, detail, insert string }
+	request := func(line, char int, answer func([]item)) {
+		// Send textDocument/completion over radlib-go's net/jsonrpc and
+		// call answer with the result; here, at once.
+		go answer([]item{{"Println", "func(a ...any)", "Println"}, {"Printf", "func(format string, a ...any)", "Printf"}})
+	}
+	code.OnComplete = func(offset int) []widget.CompletionItem {
+		p := code.Buffer().Snapshot().PosUnits(offset, buffer.UTF16)
+		request(p.Line, p.Col, func(items []item) {
+			root.Post(func() {
+				var out []widget.CompletionItem
+				for _, it := range items {
+					out = append(out, widget.CompletionItem{Label: it.label, Detail: it.detail, Text: it.insert})
+				}
+				code.ShowCompletions(offset, out) // dropped if the user moved on
+			})
+		})
+		return nil
+	}
+	code.OnCompleted = func(it widget.CompletionItem) {
+		// Apply the item's additional edits (an import), if any.
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="CodeEditor.ShowGoToLine"></a>
+### func (\*CodeEditor) ShowGoToLine
+
+```go
+func (c *CodeEditor) ShowGoToLine()
+```
+
+ShowGoToLine opens a small field at the top of the editor that asks for a line number, as the gutter shows it, or line:column; Enter goes there (GoToLine), Escape or a click elsewhere closes the field. Its name and placeholder are the Root's Strings.GoToLine and GoToLinePlaceholder. Bind it to a key or menu item of the application's (Ctrl\+G in many editors, where a FindBar does not use it for the next match). It does nothing while the editor is not in a Root or the field is already open.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -6520,6 +6810,38 @@ func (p *CommandPalette) SetQuery(s string)
 ```
 
 SetQuery sets the text in the search field and refreshes the results.
+
+<a name="CompletionItem"></a>
+## type CompletionItem
+
+CompletionItem is one completion offered by a CodeEditor's OnComplete or ShowCompletions. Its fields map onto a language server's CompletionItem: Label, Detail, insertText (Text), filterText (Filter) and textEdit's range (HasRange, Start and End, converted to byte offsets with Buffer().Snapshot().OffsetUnits and buffer.UTF16).
+
+```go
+type CompletionItem struct {
+    // Label is what the list shows, and what is inserted when Text is
+    // empty.
+    Label string
+    // Detail, if set, shows muted at the right of the row: a type or a
+    // signature.
+    Detail string
+    // Text, if set, is inserted in place of Label. It is inserted as it
+    // is: snippet placeholders are not expanded.
+    Text string
+    // Filter, if set, is matched against the typed word in place of
+    // Label.
+    Filter string
+    // HasRange says the item replaces bytes [Start, End) of the text as
+    // it was when the completions were asked for, End moving on with
+    // what is typed after. Without it, or when the range does not hold
+    // the offset asked at, the item replaces the word before the caret
+    // (letters, digits and underscores).
+    HasRange   bool
+    Start, End int
+    // Data is the application's own, such as the language server's
+    // item, for OnCompleted.
+    Data any
+}
+```
 
 <a name="Constraints"></a>
 ## type Constraints
@@ -8982,6 +9304,57 @@ func (g *GridView) TileAt(p gfx.Point) int
 ```
 
 TileAt returns the tile under p (in the grid's coordinates, as a PointerEvent's Pos), or \-1 for empty space and the gaps between tiles.
+
+<a name="GutterMark"></a>
+## type GutterMark
+
+GutterMark is a mark in a CodeEditor's gutter on one line: a breakpoint, a diagnostic or a change bar (SetGutterMarks).
+
+```go
+type GutterMark struct {
+    // Line is the zero-based line.
+    Line int
+    Kind GutterMarkKind
+    // Color, if not transparent, replaces the kind's theme colour.
+    Color gfx.Color
+    // Tip, if set, shows when the pointer rests on the line's gutter,
+    // below the tips of other marks on the line.
+    Tip string
+}
+```
+
+<a name="GutterMarkKind"></a>
+## type GutterMarkKind
+
+GutterMarkKind is what a GutterMark shows in a CodeEditor's gutter.
+
+```go
+type GutterMarkKind uint8
+```
+
+<a name="GutterBreakpoint"></a>
+
+```go
+const (
+    // GutterBreakpoint is a filled circle, in the theme's Danger colour.
+    GutterBreakpoint GutterMarkKind = iota + 1
+    // GutterError marks a line that has an error: a cross, in Danger.
+    GutterError
+    // GutterWarning marks a line that has a warning: a triangle, in
+    // Warning.
+    GutterWarning
+    // GutterInfo marks a line that has a note: a ring, in Accent.
+    GutterInfo
+    // GutterAdded is a change bar at the right of the gutter for an
+    // added line, in Success.
+    GutterAdded
+    // GutterModified is a change bar for a changed line, in Accent.
+    GutterModified
+    // GutterDeleted is a short Danger bar at the top of the line, where
+    // lines were removed just above it.
+    GutterDeleted
+)
+```
 
 <a name="HTMLOptions"></a>
 ## type HTMLOptions
@@ -15847,6 +16220,12 @@ type Strings struct {
     Command            string // "Command"
     Commands           string // "Commands"
     NoMatchingCommands string // "No matching commands"
+
+    // CodeEditor: the go-to-line field's name and placeholder
+    // (ShowGoToLine), and the completion list's name.
+    GoToLine            string // "Go to line"
+    GoToLinePlaceholder string // "Line or line:column"
+    Suggestions         string // "Suggestions"
 
     // ColorPicker's accessible names: the saturation and brightness
     // plane, the hue and opacity sliders and the hex field.

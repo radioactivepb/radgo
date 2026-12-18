@@ -337,6 +337,9 @@ type scanCache struct {
 }
 
 func (sc *scanner) find(t *tokenizer, line *lineText, pos int) (idx int, caps []int) {
+	if t.stopped {
+		return -1, nil
+	}
 	var cache *scanCache
 	if line.cache != nil {
 		cache = line.cache[sc]
@@ -359,9 +362,29 @@ func (sc *scanner) find(t *tokenizer, line *lineText, pos int) (idx int, caps []
 			(cache.match[i] == nil || cache.match[i][0] >= pos) {
 			m = cache.match[i]
 		} else {
-			mm, err := re.ExecUTF16(line.u, pos)
+			left := t.steps
+			if t.limited && left == 0 {
+				// The searches so far used exactly the budget. A search
+				// that takes no steps (a prefilter that finds no start)
+				// still runs; any other stops below. (A maxSteps of 0
+				// would mean no limit.)
+				left = 1
+			}
+			mm, steps, err := re.AppendExecUTF16Steps(nil, line.u, pos, left)
+			t.used += steps
+			if t.limited {
+				// A search the budget stopped reports more steps than
+				// were left; one that finished in exactly the rest keeps
+				// its result.
+				if t.steps -= steps; t.steps < 0 {
+					// The line's budget is spent: this search and every
+					// later one find nothing.
+					t.stopped = true
+					return -1, nil
+				}
+			}
 			if err == nil && mm != nil {
-				m = mm.Groups
+				m = mm
 			}
 			if cache != nil && !sc.hasG[i] {
 				cache.from[i], cache.match[i] = pos, m

@@ -2,6 +2,7 @@ package regex_test
 
 import (
 	"fmt"
+	"strings"
 	"unicode/utf16"
 
 	"git.radon.win/radon/radlib-go/v2/text/regex"
@@ -42,4 +43,26 @@ func ExampleRegexp_AppendExecUTF16() {
 	// a 1
 	// b 2
 	// c 3
+}
+
+func ExampleRegexp_AppendExecUTF16Steps() {
+	// Several searches share one budget of steps: each gets what is
+	// left, and once a search runs out of it the rest are skipped.
+	quick := regex.MustCompile(`a+`, "")
+	slow := regex.MustCompile(`(a|aa)+b`, "") // exponential on "aaa..."
+	in := utf16.Encode([]rune(strings.Repeat("a", 40)))
+	budget := 100_000
+	for _, re := range []*regex.Regexp{quick, slow, quick} {
+		if budget <= 0 {
+			fmt.Println(re.Source(), "skipped")
+			continue
+		}
+		m, steps, err := re.AppendExecUTF16Steps(nil, in, 0, budget)
+		budget -= steps
+		fmt.Println(re.Source(), m, err)
+	}
+	// Output:
+	// a+ [0 40] <nil>
+	// (a|aa)+b [] regex: backtracking limit exceeded
+	// a+ skipped
 }

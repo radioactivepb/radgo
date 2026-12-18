@@ -1149,6 +1149,15 @@ func (r *Root) syncTextInput() {
 // Root's other methods it may be called from any goroutine, so file
 // watchers, network replies and tray or notification callbacks report
 // back through it; when the host is a window, Post wakes the loop.
+//
+// A goroutine cannot know that the user has just closed the window, so
+// fn still runs once the Root's window has closed, at the next Step(nil)
+// (Run's loop, while the app has another window open): fn can release
+// what the goroutine held and update what other windows share. Nothing
+// is drawn for a closed window, and timers and animations fn starts on
+// its Root are dropped. Nothing runs fn once the loop has ended, so
+// after the app's last window closes, functions posted and not yet run
+// never are.
 func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
@@ -1189,7 +1198,9 @@ type anim struct {
 }
 
 // After runs fn on the Root's goroutine once d has passed (from Frame,
-// or Run's loop). It returns a function that cancels it.
+// or Run's loop). It returns a function that cancels it. A timer does
+// not outlive the Root's window: those still waiting when the window
+// has closed are dropped and never run.
 func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 	t := &timer{at: r.now().Add(d), fn: fn}
 	r.timers = append(r.timers, t)
@@ -1198,7 +1209,9 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 
 // Animate calls fn once per displayed frame, with the frame time, until
 // it returns false. fn should Invalidate what it changes. It returns a
-// function that stops the animation.
+// function that stops the animation. A closed window displays no
+// frames, so an animation ends, without another call, when the Root's
+// window closes.
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 	a := &anim{fn: fn}
 	r.anims = append(r.anims, a) // Deadline asks for a frame
@@ -1207,8 +1220,12 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 
 // Deadline returns how long the loop may sleep before the Root needs
 // Frame again: 0 when there is work now, -1 when only input can create
-// work.
+// work. It is -1 once the Root's window has closed: no Frame runs for
+// it any more, and Post wakes the loop itself.
 func (r *Root) Deadline() time.Duration {
+	if r.hostClosed() {
+		return -1
+	}
 	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0) && !r.host.FramePending() || r.popupWork() {
 		return 0
 	}
@@ -1223,6 +1240,29 @@ func (r *Root) Deadline() time.Duration {
 		}
 	}
 	return d
+}
+
+// hostClosed reports whether the Root's host is a window that has
+// closed. Any other host has no closed state the Root can see.
+func (r *Root) hostClosed() bool {
+	w, ok := r.host.(*window.Window)
+	return ok && w != nil && w.Closed()
+}
+
+// frameClosed is the frame of a Root whose window has closed, however
+// it closed (Root.Close, Window.Close, App.Close): it delivers what was
+// already handed over (queued commits and posted functions) and drops
+// the work that only a frame serves (timers, animations, layout and
+// paint), so the Root asks the loop for nothing more and lets go of the
+// closures. Issue #261: without this a closed Root kept Deadline at 0
+// for good, and Run spun.
+func (r *Root) frameClosed() {
+	r.flushCommits()
+	r.runPosted()
+	clear(r.timers)
+	clear(r.anims)
+	r.timers, r.anims = nil, nil
+	r.dirty, r.needLayout, r.damaged = false, false, nil
 }
 
 // now is the time for timers and animations: the clock tests set, or

@@ -159,6 +159,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/flock`](../sys/flock) | takes advisory locks on files, shared between processes: a shared lock for readers, an exclusive lock for one writer. |
 | [`sys/fswatch`](../sys/fswatch) | reports changes to files and directories. |
 | [`sys/hotkey`](../sys/hotkey) | registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push-to-talk key or a "show the quick-entry window" key. |
+| [`sys/icontheme`](../sys/icontheme) | finds icons by name in the desktop's icon theme, as the freedesktop.org Icon Theme Specification describes: "folder", "text-x-go" or "audio-volume-muted-symbolic" becomes a PNG, SVG or XPM file for a size and scale, from the user's theme, the themes it inherits from, and hicolor. |
 | [`sys/idle`](../sys/idle) | reports how long the user has been away from the keyboard and mouse, and whether the screen is locked: for "away" presence in chat programs, pausing work while nobody watches, or locking a password manager with the screen. |
 | [`sys/keyring`](../sys/keyring) | stores secrets in the desktop's keyring through the freedesktop.org Secret Service API (GNOME Keyring, KWallet, KeePassXC and others), over D-Bus. |
 | [`sys/memfd`](../sys/memfd) | creates anonymous, memory-backed files with memfd_create and maps them into the process. |

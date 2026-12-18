@@ -92,9 +92,9 @@ func (d *DropdownOf[T]) SelectItem(v T) bool {
 // SelectItem, OnActivate and OnMove work in items; the embedded List's
 // index forms (Selected, SelectedIndex, Select, l.List.OnActivate and
 // l.List.OnMove, which are also called, with indices) still work.
-// Change the rows only with SetItems: SetCount and Text belong to
-// ListOf. T has the same run-time limits as for Choice. Make one with
-// NewListOf.
+// Change the rows only with SetItems, InsertItems and RemoveItems:
+// SetCount, InsertRows, RemoveRows and Text belong to ListOf. T has the
+// same run-time limits as for Choice. Make one with NewListOf.
 type ListOf[T comparable] struct {
 	*List
 	// OnActivate is called with the item on a double click or Enter, if
@@ -238,6 +238,35 @@ func (l *ListOf[T]) SetItems(items []T) {
 	}
 	l.List.cursor, l.List.anchor = cursor, anchor
 	l.List.SetCount(len(l.items))
+}
+
+// InsertItems inserts items before row at (0 for the top, the item
+// count for the end; at is clamped) and adds their rows with
+// List.InsertRows: the selection, the cursor and the view stay on their
+// items, as when a chat loads older messages or a log grows.
+func (l *ListOf[T]) InsertItems(at int, items ...T) {
+	if len(items) == 0 {
+		return
+	}
+	at = min(max(at, 0), len(l.items))
+	l.items = slices.Insert(l.items, at, items...)
+	l.List.InsertRows(at, len(items))
+}
+
+// RemoveItems removes the n items from row at and their rows, with
+// List.RemoveRows: the selection, the cursor and the view stay on the
+// items left. Items outside the list are ignored.
+func (l *ListOf[T]) RemoveItems(at, n int) {
+	if at < 0 {
+		n += at
+		at = 0
+	}
+	n = min(n, len(l.items)-at)
+	if n <= 0 {
+		return
+	}
+	l.items = slices.Delete(l.items, at, at+n)
+	l.List.RemoveRows(at, n)
 }
 
 // SelectedItem returns the first selected item and true, or the zero T

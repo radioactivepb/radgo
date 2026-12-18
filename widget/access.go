@@ -705,9 +705,9 @@ func (l *List) Access(c *AccessContext) {
 
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
 	first, last := l.visible()
-	h := l.rowH()
 	for i := first; i < last; i++ {
-		n := c.Virtual(i, gfx.Rect{Y: float64(i)*h - l.s.off.Y, W: l.rect.W, H: h})
+		y, h := l.rowSpan(i)
+		n := c.Virtual(i, gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h})
 		n.Role = role
 		n.Name = name(i)
 		n.States |= a11y.Selectable

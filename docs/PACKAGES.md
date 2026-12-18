@@ -168,6 +168,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/power`](../sys/power) | reports the battery and power state, keeps the system awake while it matters, and tells a program when the system sleeps and wakes. |
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
+| [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
 | [`sys/trash`](../sys/trash) | moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove. |
 | [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |

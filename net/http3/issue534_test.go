@@ -7,6 +7,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/altsvc"
 )
 
 // A non-ASCII Host was refused (#532); net/http converts it to its ASCII
@@ -18,6 +21,8 @@ func TestIssue534UnicodeHostPunycode(t *testing.T) {
 		{"bücher.example:8443", "xn--bcher-kva.example:8443"},
 		{"bücher.example:443", "xn--bcher-kva.example"},
 		{"日本.jp", "xn--wgv71a.jp"},
+		{"bücher.example.", "xn--bcher-kva.example."}, // fully qualified
+		{"bücher.example.:8443", "xn--bcher-kva.example.:8443"},
 		{"EXAMPLE.com", "EXAMPLE.com"}, // all-ASCII hosts are untouched
 		{"[::1]:8443", "[::1]:8443"},
 	} {
@@ -105,5 +110,29 @@ func TestIssue534TransportDialsPunycode(t *testing.T) {
 	}
 	if !body.closed {
 		t.Error("request body not closed")
+	}
+}
+
+// AltSvcTransport dials the ASCII form of a Unicode URL host for a
+// same-host alternative (h3=":port").
+func TestIssue534AltSvcSameHostPunycode(t *testing.T) {
+	now := time.Unix(1e9, 0)
+	cache := &altsvc.Cache{}
+	if err := cache.Store(Origin("bücher.example"), `h3=":4433"; ma=3600`, now); err != nil {
+		t.Fatal(err)
+	}
+	h3 := &fakeH3{}
+	tr := &AltSvcTransport{H3: h3, Cache: cache, Now: func() time.Time { return now }}
+	req, err := http.NewRequest("GET", "https://bücher.example/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if h3.addr != "xn--bcher-kva.example:4433" {
+		t.Errorf("dialed %q, want xn--bcher-kva.example:4433", h3.addr)
 	}
 }

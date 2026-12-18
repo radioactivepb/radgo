@@ -111,9 +111,12 @@ func (e *DialError) Unwrap() error { return e.Err }
 // have (a control character, space, "/", "?", "#", "@", "\" or a
 // non-ASCII byte, among others), is an error and nothing is sent. As in
 // net/http, a host with non-ASCII bytes is first converted to its ASCII
-// (Punycode, "xn--...") form with net/idna's Lookup profile, keeping any
-// port, and only a host that IDNA refuses is an error. The URL's host is
-// converted the same way for the dial address and the TLS server name.
+// (Punycode, "xn--...") form, keeping any port and a trailing dot, and
+// only a host that IDNA refuses is an error. net/http uses a lenient IDNA
+// profile for this; RoundTrip uses net/idna's stricter Lookup profile
+// without its DNS length check, so some hosts net/http would send are
+// refused. The URL's host is converted the same way for the dial address
+// and the TLS server name.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL == nil || req.URL.Scheme != "https" {
 		closeBody(req)
@@ -460,8 +463,10 @@ func validMethod(s string) bool {
 }
 
 // asciiHostPort returns s, a host with an optional port, with a non-ASCII
-// host converted to its ASCII (Punycode) form by idna.Lookup, as net/http
-// does with a Host (golang.org/x/net/http/httpguts.PunycodeHostPort). An
+// host converted to its ASCII (Punycode) form by hostIDNA. net/http does
+// this with golang.org/x/net/http/httpguts.PunycodeHostPort, which uses
+// the lenient idna.Punycode profile; hostIDNA is the stricter Lookup
+// profile without its DNS length check. An
 // all-ASCII s is returned unchanged; the port and IPv6 literals, which
 // are ASCII, are left as they are. The error is IDNA's.
 func asciiHostPort(s string) (string, error) {
@@ -477,18 +482,23 @@ func asciiHostPort(s string) (string, error) {
 	}
 	host, port, err := net.SplitHostPort(s)
 	if err != nil {
-		a, err := idna.Lookup.ToASCII(s)
+		a, err := hostIDNA.ToASCII(s)
 		if err != nil {
 			return "", err
 		}
 		return a, nil
 	}
-	a, err := idna.Lookup.ToASCII(host)
+	a, err := hostIDNA.ToASCII(host)
 	if err != nil {
 		return "", err
 	}
 	return net.JoinHostPort(a, port), nil
 }
+
+// hostIDNA is idna.Lookup without the DNS length check, which refuses the
+// empty root label of a fully qualified name ("bücher.example."). The
+// byte check that follows still applies.
+var hostIDNA = func() *idna.Profile { p := *idna.Lookup; p.VerifyDNSLength = false; return &p }()
 
 // validAuthority reports whether s has only bytes that an RFC 3986 host
 // with an optional port can have: letters, digits, the other unreserved

@@ -5,7 +5,7 @@
  Run:  powershell -NoProfile -ExecutionPolicy Bypass -File .\run-smoke-2.0.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]
    -AutoOnly      run only the automatic items (no questions; you can walk away)
    -ManualOnly    run only the items that need your eyes or hands
-   -Only IDS      comma list of item IDs (W1..W10, W7B, W7C, WC1..WC3, WZ)
+   -Only IDS      comma list of item IDs (W1..W10, W7B, W7C, WC1..WC3, WP1..WP3, WZ)
    -WithOptional  also run the items marked optional (they are skipped by default)
    -StartAt ID    start at item ID and skip every item before it in the run order
                   (a hands item such as W7 also skips all of part 1, the automatic tests)
@@ -45,7 +45,7 @@ $TestDirs = @("t", "notes", "home")
 $OnlyList = @()
 if ($Only) { $OnlyList = @($Only.ToUpper().Replace(" ", "").Split(",") | Where-Object { $_ }) }
 
-$AutoIds     = @("W1","W2","W5","W6","W9","W10")
+$AutoIds     = @("W1","W2","W5","W6","W9","W10","WP1","WP2","WP3")
 $ManualIds   = @("W3","W4","W7","W7B","W7C","W8","WC1","WC2","WC3")
 $OptionalIds = @("W3","W10","WC1","WC2","WC3")
 $LastId = "WZ"
@@ -63,6 +63,9 @@ $Titles = @{
     W8 = "#121 dialog buttons and focus"
     W9 = "#85 32-bit window tests; #185 archives keep the exec bit"
     W10 = "32-bit compress tests (optional)"
+    WP1 = "32-bit (386) tests of the Windows-only packages, both repos"
+    WP2 = "window e2e test on Win32 (RADUI_E2E)"
+    WP3 = "system fonts: sysfont scan and pdfcanvas with RADUI_REQUIRE_FONTS"
     WC1 = "#28 copy and paste with Notepad (optional)"
     WC2 = "#28 Japanese input in the code editor (optional)"
     WC3 = "#29 #108 superscripts and inline pictures at 150% (optional)"
@@ -589,6 +592,90 @@ function Item-W10 {
     $bad = CountMatch 'FAIL|panic'
     if ($script:LastRc -ne 0 -or $bad -ne 0) { $res = "FAIL"; $notes = "exit $($script:LastRc), $bad FAIL/panic line(s)" } else { $notes = "no FAIL/panic lines" }
     Record $id $res $notes $script:CurLog
+}
+
+# ---------- platform items (WP): tests CI has no runner for ----------
+# CI runs linux/amd64 only. These run the Windows code as 386, a window
+# test on Win32, and the tests that need the machine's own fonts.
+
+# Plat-Pkgs DIR GOARCH: the packages in DIR whose files for windows/GOARCH
+# differ from linux/amd64's (what CI tests). The template uses backquotes:
+# PowerShell 5.1 drops double quotes inside native arguments.
+function Plat-Pkgs([string]$dir, [string]$goarch) {
+    $f = '{{.ImportPath}} {{join .GoFiles `,`}} {{join .TestGoFiles `,`}} {{join .XTestGoFiles `,`}} {{join .SFiles `,`}}'
+    $here = @(); $ci = @()
+    Push-Location $dir
+    try {
+        if ($goarch) { $env:GOARCH = $goarch }
+        $here = @(& go list -e -f $f ./... 2>$null | ForEach-Object { "$_" })
+        $env:GOOS = "linux"; $env:GOARCH = "amd64"
+        $ci = @(& go list -e -f $f ./... 2>$null | ForEach-Object { "$_" })
+    } finally {
+        Remove-Item Env:GOOS -ErrorAction SilentlyContinue
+        Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
+        Pop-Location
+    }
+    $seen = @{}
+    foreach ($l in $ci) { $seen[$l] = $true }
+    return @($here | Where-Object { -not $seen.ContainsKey($_) } | ForEach-Object { ($_ -split ' ')[0] })
+}
+
+# Expect-Pass NAMES: problems with the last go test -v run: a named test
+# that did not PASS, any SKIP, FAIL or panic lines, a non-zero exit.
+function Expect-Pass([string[]]$names) {
+    $p = @()
+    foreach ($n in $names) { if (-not (Has ('^\s*--- PASS: ' + $n + ' '))) { $p += "$n did not PASS" } }
+    $sk = @($script:LastLines | Where-Object { $_ -match '--- SKIP: (\S+)' } | ForEach-Object { $Matches[1] })
+    if ($sk.Count) { $p += "SKIP counts as FAIL here: $($sk -join ' ')" }
+    if (Has '^(--- FAIL|FAIL|panic)') { $p += "FAIL or panic lines" }
+    if ($script:LastRc -ne 0) { $p += "go test exit $($script:LastRc)" }
+    return $p
+}
+
+function Item-WP1 {
+    $id = "WP1"; $res = "PASS"; $notes = @()
+    BeginItem $id
+    foreach ($repo in @($Lib, $UI)) {
+        $name = Split-Path $repo -Leaf
+        # radui's window package is W9's (with its #85 retry), so it is left out here.
+        $pk = @(Plat-Pkgs $repo "386" | Where-Object { $_ -notmatch '/window$' })
+        $line = "${name}: $($pk.Count) package(s) with Windows files CI never tests: $($pk -join ' ')"
+        Write-Host $line; Log $line
+        if ($pk.Count -eq 0) { $res = "FAIL"; $notes += "${name}: no Windows-only packages found (go list failed?)"; continue }
+        $env:GOARCH = "386"
+        try { RunLog $repo "go" (@("test","-short","-count=1","-timeout","20m") + $pk) } finally { Remove-Item Env:GOARCH }
+        $bad = CountMatch '^(--- FAIL|FAIL|panic)'
+        if ($script:LastRc -ne 0 -or $bad -ne 0) { $res = "FAIL"; $notes += "${name}: exit $($script:LastRc), $bad FAIL/panic line(s)" }
+        else { $notes += "${name}: $($pk.Count) package(s) ok as 386" }
+    }
+    Record $id $res ($notes -join "; ") $script:CurLog
+}
+
+function Item-WP2 {
+    $id = "WP2"; $res = "PASS"; $notes = @()
+    BeginItem $id
+    Write-Host "Small windows open and close by themselves. Please do not click or type until this item prints PASS or FAIL."
+    $env:RADUI_E2E = "1"
+    try { RunLog $UI "go" @("test","-count=1","-timeout","5m","-v","-run","^TestIssue261ClosedRootE2E$","./widget") } finally { Remove-Item Env:RADUI_E2E }
+    $notes += @(Expect-Pass @("TestIssue261ClosedRootE2E"))
+    if ($notes.Count) { $res = "FAIL" } else { $notes = @("TestIssue261ClosedRootE2E PASS on Win32, no SKIP") }
+    Record $id $res ($notes -join "; ") $script:CurLog
+}
+
+function Item-WP3 {
+    $id = "WP3"; $res = "PASS"; $notes = @()
+    BeginItem $id
+    RunLog $Lib "go" @("test","-count=1","-v","-run","^TestSystem$","./font/sysfont")
+    $p = @(Expect-Pass @("TestSystem"))
+    $m = @($script:LastLines | Where-Object { $_ -match 'default sans: ' } | Select-Object -First 1)
+    $env:RADUI_REQUIRE_FONTS = "1"
+    try { RunLog $UI "go" @("test","-count=1","-v","./gfx/pdfcanvas") } finally { Remove-Item Env:RADUI_REQUIRE_FONTS }
+    if ($script:LastRc -ne 0 -or (Has '^(--- FAIL|FAIL|panic)')) { $p += "gfx/pdfcanvas: exit $($script:LastRc), FAIL or panic lines" }
+    $mf = @($script:LastLines | Where-Object { $_ -match 'missing font: ' } | Select-Object -First 1)
+    if ($mf.Count) { $p += $mf[0].Trim() }
+    if ($p.Count) { $res = "FAIL"; $notes = $p }
+    else { $notes = @("system fonts found; pdfcanvas font tests PASS with RADUI_REQUIRE_FONTS=1"); if ($m.Count) { $notes += $m[0].Trim() } }
+    Record $id $res ($notes -join "; ") $script:CurLog
 }
 
 function Item-WZ {

@@ -130,6 +130,12 @@ type Strings struct {
 	Mute             string // "Mute"
 	Unmute           string // "Unmute"
 	Volume           string // "Volume"
+
+	// DiffView: its accessible name (when its Label is empty) and the
+	// accessible descriptions of its added and removed lines.
+	Differences string // "Differences"
+	LineAdded   string // "Added"
+	LineRemoved string // "Removed"
 }
 
 // englishStrings is the default table.
@@ -194,6 +200,9 @@ var englishStrings = Strings{
 	Mute:                 "Mute",
 	Unmute:               "Unmute",
 	Volume:               "Volume",
+	Differences:          "Differences",
+	LineAdded:            "Added",
+	LineRemoved:          "Removed",
 }
 
 // fillStrings returns s with every empty field taken from def. It

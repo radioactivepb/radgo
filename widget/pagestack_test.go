@@ -15,8 +15,8 @@ func pageStackBackClick(r *Root, s *PageStack) {
 }
 
 func TestPageStackPushPop(t *testing.T) {
-	f1 := NewTextField("")
-	home := Column(NewLabel("home"), f1)
+	f0, f1 := NewTextField(""), NewTextField("")
+	home := Column(NewLabel("home"), f0, f1) // f1 is not the first field
 	s := NewPageStack("Settings", home)
 	var backs []Widget
 	s.OnBack = func(p Widget) { backs = append(backs, p) }

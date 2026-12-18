@@ -216,3 +216,75 @@ func TestNavViewEmptyAndMeasure(t *testing.T) {
 		t.Error("first item not selected")
 	}
 }
+
+func TestNavViewPageFocusAndTabOrder(t *testing.T) {
+	f0, f1 := NewTextField(""), NewTextField("")
+	n := NewNavView().
+		AddItem(nil, "One", Column(f0)).
+		AddItem(nil, "Two", Column(f1)).
+		AddItem(nil, "Three", NewLabel("no field"))
+	r, h := newTestRoot(t, 900, 400, n)
+	// Tab order: the sidebar button, the sidebar, the page.
+	r.SetFocus(nil)
+	var order []Widget
+	for i := 0; i < 3; i++ {
+		press(r, window.KeyTab, 0)
+		order = append(order, r.Focus())
+	}
+	if order[0] != Widget(n.toggle) || order[1] != Widget(n.list) || order[2] != Widget(f0) {
+		t.Errorf("Tab order %T %T %T", order[0], order[1], order[2])
+	}
+	// Ctrl+Page Down from inside the page moves the focus to the new
+	// page's field, then to the sidebar when the page has none.
+	r.SetFocus(f0)
+	press(r, window.KeyPageDown, window.ModCtrl)
+	if n.Selected() != 1 || r.Focus() != Widget(f1) {
+		t.Fatalf("from page: sel %d focus %T", n.Selected(), r.Focus())
+	}
+	press(r, window.KeyPageDown, window.ModCtrl)
+	if n.Selected() != 2 || r.Focus() != Widget(n.list) {
+		t.Fatalf("to a page with no field: sel %d focus %T", n.Selected(), r.Focus())
+	}
+	// From the sidebar, the focus stays there.
+	press(r, window.KeyPageDown, window.ModCtrl)
+	if n.Selected() != 0 || r.Focus() != Widget(n.list) {
+		t.Errorf("from sidebar: sel %d focus %T", n.Selected(), r.Focus())
+	}
+	// In a drawer the page still comes after the button in Tab order
+	// and the drawer, when open, covers the page.
+	navViewResize(r, h, 400)
+	if n.Mode() != NavDrawer || n.children[len(n.children)-1] != Widget(n.panel) {
+		t.Fatalf("drawer: mode %v, panel not last", n.Mode())
+	}
+	r.SetFocus(f0)
+	press(r, window.KeyPageDown, window.ModCtrl)
+	if r.Focus() != Widget(f1) {
+		t.Errorf("drawer, from page: focus %T", r.Focus())
+	}
+	press(r, window.KeyPageDown, window.ModCtrl)
+	if r.Focus() != Widget(n.toggle) {
+		t.Errorf("drawer, page with no field: focus %T, want the button", r.Focus())
+	}
+}
+
+func TestNavViewToggleDisabledInForcedRail(t *testing.T) {
+	n, _ := navViewSample()
+	r, h := newTestRoot(t, 900, 400, n)
+	if n.toggle.Disabled() {
+		t.Fatal("toggle disabled when expanded")
+	}
+	navViewResize(r, h, 600)
+	if n.Mode() != NavRail || !n.toggle.Disabled() {
+		t.Errorf("width-forced rail: mode %v toggle disabled %v", n.Mode(), n.toggle.Disabled())
+	}
+	navViewResize(r, h, 400)
+	if n.Mode() != NavDrawer || n.toggle.Disabled() {
+		t.Errorf("drawer: mode %v toggle disabled %v", n.Mode(), n.toggle.Disabled())
+	}
+	n.NoAdapt = true
+	n.SetCollapsed(true)
+	navViewResize(r, h, 600)
+	if n.Mode() != NavRail || n.toggle.Disabled() {
+		t.Errorf("NoAdapt collapsed: mode %v toggle disabled %v", n.Mode(), n.toggle.Disabled())
+	}
+}

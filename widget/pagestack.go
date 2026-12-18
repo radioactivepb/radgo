@@ -27,7 +27,7 @@ import (
 // Assistive technologies see a group named by the top page's title;
 // the back button is named by the Root's Strings.Back.
 //
-// Make one with NewPageStack; the zero PageStack has no header.
+// Make one with NewPageStack; the zero PageStack is not usable.
 //
 // Experimental: new in 2.1 and tested only in the package's tests
 // (offscreen, with the test fonts), not yet with a screen reader or in

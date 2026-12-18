@@ -9,7 +9,8 @@ import (
 // Tree shows a hierarchy as an expandable, virtualized list. N is the
 // node type: anything comparable (a pointer, an ID, a path). The tree
 // asks for children only of expanded nodes, so huge or lazy hierarchies
-// are fine.
+// are fine. The hierarchy may contain cycles (a node that is its own
+// ancestor): such a node is shown as a leaf where it repeats.
 //
 // Keyboard: as List, plus Right expands (or moves to the first child)
 // and Left collapses (or moves to the parent).
@@ -115,17 +116,39 @@ func (t *Tree[N]) hasKids(n N) bool {
 
 func (t *Tree[N]) flatten() {
 	t.flat = t.flat[:0]
-	var walk func(ns []N, depth, parent int)
-	walk = func(ns []N, depth, parent int) {
-		for _, n := range ns {
-			idx := len(t.flat)
-			t.flat = append(t.flat, treeRow[N]{node: n, depth: depth, parent: parent, kids: t.hasKids(n)})
-			if t.expanded[n] {
-				walk(t.Children(n), depth+1, idx)
+	// Walk with an explicit stack, not recursion, so a very deep
+	// hierarchy cannot overflow the goroutine stack. onPath holds the
+	// expanded ancestors of the current level: a node that is already
+	// one of its own ancestors (a cycle in the data, such as a symlink
+	// back to a parent folder) is shown as a leaf, not walked again
+	// (#218).
+	type level struct {
+		ns     []N
+		i      int
+		depth  int
+		parent int // row index of the node whose children ns are
+	}
+	onPath := map[N]bool{}
+	stack := []level{{ns: t.roots, parent: -1}}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
+		if top.i >= len(top.ns) {
+			if top.parent >= 0 {
+				delete(onPath, t.flat[top.parent].node)
 			}
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		n := top.ns[top.i]
+		top.i++
+		idx := len(t.flat)
+		cyclic := onPath[n]
+		t.flat = append(t.flat, treeRow[N]{node: n, depth: top.depth, parent: top.parent, kids: !cyclic && t.hasKids(n)})
+		if !cyclic && t.expanded[n] {
+			onPath[n] = true
+			stack = append(stack, level{ns: t.Children(n), depth: top.depth + 1, parent: idx})
 		}
 	}
-	walk(t.roots, 0, -1)
 	// The row count goes through List.SetCount (Refresh, Attached), not
 	// set here: SetCount ends a reorder drag when the count changes,
 	// and would see no change if flatten had set it already (#209).

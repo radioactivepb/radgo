@@ -86,8 +86,9 @@ type List struct {
 	rows      map[int]Widget // visible row widgets
 	spare     []Widget
 	textCache map[int]*text.Layout
-	cacheRTL  bool   // the direction textCache was laid out for
-	table     *Table // the table whose rows these are, if any
+	cacheRTL  bool       // the direction textCache was laid out for
+	cacheFace *text.Face // the face textCache was laid out with (#219)
+	table     *Table     // the table whose rows these are, if any
 
 	// dragging rows to reorder them
 	pressRow  int     // row pressed, or -1
@@ -381,8 +382,10 @@ func (l *List) Paint(p *Painter) {
 }
 
 func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
-	if rtl := l.rtl(); l.textCache == nil || len(l.textCache) > 512 || rtl != l.cacheRTL {
-		l.textCache, l.cacheRTL = map[int]*text.Layout{}, rtl
+	// A theme change (font, size) gives a new face: drop the layouts
+	// made with the old one (#219).
+	if rtl := l.rtl(); l.textCache == nil || len(l.textCache) > 512 || rtl != l.cacheRTL || face != l.cacheFace {
+		l.textCache, l.cacheRTL, l.cacheFace = map[int]*text.Layout{}, rtl, face
 	}
 	if lay := l.textCache[i]; lay != nil {
 		return lay

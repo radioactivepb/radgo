@@ -447,7 +447,9 @@ func solid(p gfx.Paint) (gfx.Color, bool) {
 }
 
 // raster draws with draw on a surface covering the device rectangle b
-// (clipped to the drawable area) and places it as an image.
+// (clipped to the drawable area) and places it as an image. The
+// surface draws with the current alpha (SetAlpha, SaveLayer), since the
+// placed image is not dimmed (#221).
 func (c *Canvas) raster(b gfx.Rect, draw func(s *gfx.Surface)) {
 	w, h := c.Size()
 	x0, y0 := math.Max(0, math.Floor(b.X)), math.Max(0, math.Floor(b.Y))
@@ -457,6 +459,7 @@ func (c *Canvas) raster(b gfx.Rect, draw func(s *gfx.Surface)) {
 	}
 	s := gfx.NewSurface(int(x1-x0), int(y1-y0))
 	s.SetTransform(c.st.xf.Then(gfx.Translate(-x0, -y0)))
+	s.SetAlpha(clamp01(c.st.alpha))
 	draw(s)
 	c.placeDevice(s, x0, y0)
 }
@@ -513,6 +516,8 @@ func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
 	if !ok {
 		col = gfx.RGB(0, 0, 0)
 	}
+	// The current alpha dims the mask as it does a solid fill (#221).
+	col.A = c.color(col).A
 	img := image.NewNRGBA(image.Rect(0, 0, m.W, m.H))
 	for j := 0; j < m.H; j++ {
 		for i := 0; i < m.W; i++ {

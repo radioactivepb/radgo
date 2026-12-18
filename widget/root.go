@@ -208,6 +208,8 @@ type Root struct {
 	toasts    *toastStack
 	postMu    sync.Mutex
 	posted    []func()
+	tasks     []*Task      // started by Go, not finished; UI goroutine
+	tasksOff  bool         // the window closed: Go starts tasks cancelled
 	newPopup  popupFactory // nil where the host has no popups
 	ptrWin    *window.Window
 	mainFocus bool
@@ -408,6 +410,7 @@ func (r *Root) Close() {
 // and takes the Root out of its Access.
 func (r *Root) closeHost() {
 	if c, ok := r.host.(interface{ Close() }); ok {
+		r.cancelTasks()
 		c.Close()
 	}
 	if r.acc != nil {

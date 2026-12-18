@@ -19,7 +19,9 @@ import (
 // Run must be called on the goroutine that made the app (see Threading
 // in the package doc) and returns when the app stops: nil once the last
 // window is closed, the app's error (window.App.Err) when it failed, or
-// the first error a Root's Frame returned.
+// the first error a Root's Frame returned. Before it returns, it
+// cancels every running task of the roots (Root.Go); their OnDone is
+// not called unless the roots' loop runs again.
 //
 // Run is RunWith(context.Background(), app, nil, roots...). An app that
 // needs its own loop can do the same with Root.Step, Root.Deadline and
@@ -58,7 +60,8 @@ type RunOptions struct {
 // app's queue then, and Root.Step ignores it. An Access RunWith started
 // itself is closed, and its opening stopped, before it returns. Calling
 // RunWith again on the same roots (after a cancelled run) is allowed:
-// roots are added to the Access idempotently.
+// roots are added to the Access idempotently, and tasks started after
+// the first run ended run normally.
 //
 // Call it on the goroutine that made the app. The loop is Root.Step for
 // every event, routed to the Root of the event's window (popups to
@@ -82,6 +85,9 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 		opt = &RunOptions{}
 	}
 	if err := ctx.Err(); err != nil {
+		for _, r := range roots {
+			r.cancelRunning()
+		}
 		return err
 	}
 	acc := opt.Access
@@ -102,6 +108,13 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 	}
 	stop := context.AfterFunc(ctx, func() { app.Post(wakeEvent{}) })
 	defer stop()
+	// However the loop ends, no task outlives it: their callbacks could
+	// never run, and their goroutines would leak.
+	defer func() {
+		for _, r := range roots {
+			r.cancelRunning()
+		}
+	}()
 	for app.Running() {
 		timeout := time.Duration(-1)
 		for _, r := range roots {
@@ -179,6 +192,9 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 func (r *Root) Step(ev window.Event) error {
 	if ev == nil {
 		if r.hostClosed() {
+			if !r.tasksOff {
+				r.cancelTasks() // closed some other way than closeHost
+			}
 			r.frameClosed()
 		} else if err := r.Frame(); err != nil {
 			return err

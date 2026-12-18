@@ -52,12 +52,13 @@ func NewDialog(title string, body Widget) *Dialog {
 // dialog's other buttons and returns it. A click calls fn and then
 // closes the dialog when fn returns true; a nil fn just closes it, so
 // fn can return false to keep the dialog open (say, while a field is
-// invalid: return ValidateAll(d) == nil). fn runs while the dialog is still showing; it may show
-// another dialog and return true, and this one closes beneath it. When
-// kind is ButtonPrimary and the dialog has no Default yet, the button
-// becomes the Default that Enter clicks. It may be called before or
-// after ShowDialog. d must come from NewDialog: on the zero Dialog,
-// which has no button row, the button is returned but not added.
+// invalid: return ValidateAll(d) == nil). fn runs while the dialog is
+// still showing; it may show another dialog and return true, and this
+// one closes beneath it. When kind is ButtonPrimary and the dialog has
+// no Default yet, the button becomes the Default that Enter clicks. It
+// may be called before or after ShowDialog. d must come from NewDialog:
+// on the zero Dialog, which has no button row, the button is returned
+// but not added.
 func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button {
 	b := NewButton(label, func() {
 		if fn == nil || fn() {

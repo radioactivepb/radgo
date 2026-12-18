@@ -28,6 +28,7 @@ const (
 type listEdit struct {
 	field *TextField // the rename editor, or nil
 	row   int        // the row it edits
+	col   int        // the Table column of a cell edit (Table.EditCell), or -1 for a rename
 	orig  string     // the label it started from
 
 	ahead   string    // the letters typed so far, folded to lower case
@@ -67,6 +68,12 @@ func (l *List) label(i int) string {
 // call BeginEdit when OnRename is set; call it yourself for a Rename
 // menu item.
 func (l *List) BeginEdit(i int) bool {
+	return l.beginEdit(i, -1)
+}
+
+// beginEdit opens the editor on row i: a rename for col < 0, else the
+// cell of the list's Table in column col (Table.EditCell).
+func (l *List) beginEdit(i, col int) bool {
 	if i < 0 || i >= l.count {
 		return false
 	}
@@ -74,18 +81,36 @@ func (l *List) BeginEdit(i int) bool {
 	if i >= l.count { // OnRename changed the rows
 		return false
 	}
+	t := l.table
+	if col >= 0 && (t == nil || !t.editable(col)) { // OnEdit changed the columns
+		return false
+	}
 	l.cancelSlowEdit()
 	l.cursor = i
 	l.ScrollToRow(i)
-	orig := l.label(i)
 	f := NewTextField("")
-	f.Label = stringsOf(l).Rename
+	var orig string
+	if col >= 0 {
+		orig = t.Cell(i, col)
+		f.Label = t.editName(col)
+	} else {
+		orig = l.label(i)
+		f.Label = stringsOf(l).Rename
+	}
 	f.SetText(orig)
 	f.Select(0, len(f.Text()))
-	f.OnSubmit = func(string) { l.EndEdit(true) }
+	f.OnSubmit = func(string) { l.endEdit(true, true) }
 	f.keyHook = func(e *KeyEvent) bool {
-		if e.Pressed && e.Key == window.KeyEscape && l.rename.field == f {
+		if !e.Pressed || l.rename.field != f {
+			return false
+		}
+		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		switch {
+		case e.Key == window.KeyEscape:
 			l.EndEdit(false)
+			return true
+		case e.Key == window.KeyTab && col >= 0 && m&^window.ModShift == 0:
+			l.table.editStep(m == window.ModShift)
 			return true
 		}
 		return false
@@ -95,7 +120,7 @@ func (l *List) BeginEdit(i int) bool {
 			l.EndEdit(true) // the user clicked or tabbed away
 		}
 	}
-	l.rename.field, l.rename.row, l.rename.orig = f, i, orig
+	l.rename.field, l.rename.row, l.rename.col, l.rename.orig = f, i, col, orig
 	l.children = append(slices.Clone(l.children), f)
 	l.attachChild(f)
 	l.accessChanged()
@@ -117,12 +142,27 @@ func (l *List) BeginEdit(i int) bool {
 // With commit set, a text that differs from the row's label is passed
 // to OnRename; otherwise the edit is dropped. The list takes back the
 // keyboard focus if the editor had it.
-func (l *List) EndEdit(commit bool) {
+func (l *List) EndEdit(commit bool) { l.endEdit(commit, false) }
+
+// endEdit is EndEdit. A Table cell edit whose text OnEdit rejects is
+// dropped, or with keep left open (Enter, Tab), and endEdit then
+// reports false.
+func (l *List) endEdit(commit, keep bool) bool {
 	f := l.rename.field
 	if f == nil {
-		return
+		return true
 	}
-	row, orig, text := l.rename.row, l.rename.orig, f.Text()
+	row, col, orig, text := l.rename.row, l.rename.col, l.rename.orig, f.Text()
+	if t := l.table; col >= 0 && commit && text != orig && row < l.count && t != nil && t.OnEdit != nil {
+		ok := t.OnEdit(row, col, text)
+		if l.rename.field != f {
+			return ok // OnEdit ended the edit itself
+		}
+		if !ok && keep {
+			return false
+		}
+		commit = ok
+	}
 	l.rename.field = nil // first: the focus move below runs the field's focus hook
 	r := l.root
 	if r.focusWithin(f) {
@@ -137,14 +177,22 @@ func (l *List) EndEdit(commit bool) {
 	l.detachChild(f)
 	l.accessChanged()
 	l.Invalidate()
+	if col >= 0 {
+		if t := l.table; commit && text != orig && t != nil {
+			t.cells = nil // the cell's text changed under its cached layout
+		}
+		return true
+	}
 	if commit && text != orig && row < l.count && l.OnRename != nil {
 		l.OnRename(row, text)
 	}
+	return true
 }
 
-// EditingRow returns the row an inline rename is open on, or -1.
+// EditingRow returns the row an inline rename is open on, or -1. For
+// a Table's cell editor it returns -1: see Table.EditingCell.
 func (l *List) EditingRow() int {
-	if l.rename.field == nil {
+	if l.rename.field == nil || l.rename.col >= 0 {
 		return -1
 	}
 	return l.rename.row
@@ -159,7 +207,9 @@ func (l *List) placeEditor() {
 	}
 	y, h := l.rowSpan(l.rename.row)
 	r := gfx.Rect{Y: y, W: l.rect.W, H: h}
-	if l.editBoxHook != nil {
+	if t := l.table; l.rename.col >= 0 && t != nil {
+		r = t.cellBox(l.rename.col, r)
+	} else if l.editBoxHook != nil {
 		r = l.editBoxHook(l.rename.row, r)
 	}
 	f.SetRect(r)
@@ -227,6 +277,12 @@ func (l *List) editEvent(e Event) bool {
 		}
 		if e.Key == window.KeyF2 && m == 0 && l.OnRename != nil && l.cursor < l.count {
 			return l.BeginEdit(l.cursor)
+		}
+		if t := l.table; t != nil && t.OnEdit != nil && m == 0 && l.cursor < l.count &&
+			(e.Key == window.KeyF2 || e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+			if c := t.editCol(); c >= 0 && !t.Disabled() {
+				return t.EditCell(l.cursor, c)
+			}
 		}
 	case *TextEvent:
 		if l.rename.field != nil {

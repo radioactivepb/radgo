@@ -33,6 +33,10 @@ type TableColumn struct {
 	// cursor call it for the first shown Clickable column: a check box
 	// column (TableCell.PaintCheck) toggles by mouse and keyboard.
 	Clickable bool
+	// ReadOnly keeps the column's cells from being edited when the
+	// table's OnEdit is set: Enter, F2 and a double click leave them
+	// alone and Tab skips them. New in 2.1.
+	ReadOnly bool
 }
 
 // TableCell is a cell for Table.PaintCell to draw. The painter is
@@ -69,7 +73,8 @@ type TableCell struct {
 // Cells can be drawn by the app (PaintCell: an icon with text, a check
 // box, a progress bar, a badge) and clicked (OnCellClick), and columns
 // hidden (TableColumn.Hidden); with ColumnMenu set a right click on the
-// header offers to show or hide columns.
+// header offers to show or hide columns. With OnEdit set the cells are
+// edited in place.
 //
 // Make one with NewTable; the zero Table has no rows.
 type Table struct {
@@ -112,7 +117,26 @@ type Table struct {
 	// layout from Columns (Hidden, Width) to keep it. ShowColumn and
 	// setting Columns do not call it. New in 2.1.
 	OnColumnsChange func()
+	// OnEdit, if set, makes the cells editable in place (all but those
+	// of ReadOnly columns): a double click on a cell, or Enter or F2 on
+	// the cursor row, opens a text field over the cell holding its text
+	// (Cell). Enter or Tab commits the edit and Escape cancels it;
+	// Tab and Shift+Tab then go on to the next or previous editable
+	// cell, along the row and on to the next row. OnEdit is called for
+	// a commit that changed the text, with the cell and the new text:
+	// store it and return true, or return false to reject it, which
+	// keeps the field open with the user's text (after Enter or Tab) so
+	// it can be put right. A click elsewhere commits too; a rejected
+	// text is then dropped. Only the user's edits call OnEdit.
+	//
+	// Enter and F2 edit the column last clicked on the row, or the
+	// first editable column. With OnEdit set, Enter no longer activates
+	// the row (List.OnActivate), nor does a double click on an
+	// editable cell. The field's accessible name is the column's
+	// Title, or Strings.EditCell for a column without one. New in 2.1.
+	OnEdit func(row, col int, text string) bool
 
+	curCol  int // the column last clicked or edited, which Enter edits
 	list    *List
 	widths  []float64 // computed, logical pixels
 	sortCol int
@@ -130,7 +154,7 @@ type Table struct {
 
 // NewTable returns a table of rows rows.
 func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) *Table {
-	t := &Table{Columns: cols, Cell: cell, sortCol: -1, hover: -1, drag: -1}
+	t := &Table{Columns: cols, Cell: cell, sortCol: -1, hover: -1, drag: -1, curCol: -1}
 	t.list = NewList(rows, nil)
 	t.list.PaintRow = t.paintRow
 	t.list.table = t
@@ -153,6 +177,114 @@ func (t *Table) Refresh() {
 func (t *Table) SetCount(n int) {
 	t.cells = nil
 	t.list.SetCount(n)
+}
+
+// EditCell opens the in-place editor on a cell, as a double click
+// does (see OnEdit), and reports whether it opened: not when OnEdit is
+// nil, the cell is out of range, its column is hidden or ReadOnly, or
+// the table cannot take the keyboard focus. An open edit is committed
+// first. Call it from a menu item or to start editing a row just added.
+func (t *Table) EditCell(row, col int) bool {
+	if !t.editable(col) || t.Disabled() {
+		return false
+	}
+	t.curCol = col
+	return t.list.beginEdit(row, col)
+}
+
+// EditingCell returns the cell the editor is open on, or -1, -1.
+func (t *Table) EditingCell() (row, col int) {
+	if e := &t.list.rename; e.field != nil && e.col >= 0 {
+		return e.row, e.col
+	}
+	return -1, -1
+}
+
+// EndEdit closes the cell editor, if one is open: with commit set its
+// text goes to OnEdit (if changed; a rejected text is dropped), else it
+// is dropped.
+func (t *Table) EndEdit(commit bool) {
+	if _, c := t.EditingCell(); c >= 0 {
+		t.list.EndEdit(commit)
+	}
+}
+
+// editable reports whether the cells of column col can be edited.
+func (t *Table) editable(col int) bool {
+	return t.OnEdit != nil && t.Cell != nil && col >= 0 && col < len(t.Columns) &&
+		!t.Columns[col].Hidden && !t.Columns[col].ReadOnly
+}
+
+// editCol returns the column Enter and F2 edit: the one last clicked or
+// edited, else the first editable one, or -1.
+func (t *Table) editCol() int {
+	if t.editable(t.curCol) {
+		return t.curCol
+	}
+	for c := range t.Columns {
+		if t.editable(c) {
+			return c
+		}
+	}
+	return -1
+}
+
+// editName is the accessible name of the editor of column col.
+func (t *Table) editName(col int) string {
+	if s := t.Columns[col].Title; s != "" {
+		return s
+	}
+	return stringsOf(t).EditCell
+}
+
+// editStep commits the open cell edit and opens the next editable cell
+// in reading order (the previous for back), wrapping to the next row.
+// Past the last cell, or before the first, the edit just ends. A
+// rejected text keeps the editor where it is.
+func (t *Table) editStep(back bool) {
+	l := t.list
+	row, col := t.EditingCell()
+	if col < 0 {
+		return
+	}
+	if !l.endEdit(true, true) {
+		return
+	}
+	if t.editCol() < 0 {
+		return // OnEdit took every editable column away
+	}
+	d := 1
+	if back {
+		d = -1
+	}
+	n := len(t.Columns)
+	// One editable column exists, so this ends within n+1 steps of
+	// each row it reaches.
+	for {
+		col += d
+		if col >= n {
+			col, row = 0, row+1
+		} else if col < 0 {
+			col, row = n-1, row-1
+		}
+		if row < 0 || row >= l.count {
+			return
+		}
+		if t.editable(col) {
+			t.EditCell(row, col)
+			return
+		}
+	}
+}
+
+// cellBox returns column col's part of the row rectangle r (list
+// coordinates, which are the table's across): where the cell editor goes.
+func (t *Table) cellBox(col int, r gfx.Rect) gfx.Rect {
+	if !t.shown(col) {
+		return gfx.Rect{X: r.X, Y: r.Y, H: r.H}
+	}
+	c := t.colRect(col, r.H)
+	return gfx.Rect{X: c.X, Y: r.Y, W: c.W, H: r.H}
 }
 
 // SortColumn returns the column the table shows as sorted (-1 for none)
@@ -184,6 +316,9 @@ func (t *Table) showColumn(col int, show bool) bool {
 	t.Columns[col].Hidden = !show
 	if !show && t.drag == col {
 		t.drag = -1
+	}
+	if _, c := t.EditingCell(); !show && c == col {
+		t.list.EndEdit(false)
 	}
 	t.cells = nil
 	t.Relayout()

@@ -43,6 +43,9 @@ type Strings struct {
 	// Rename is the accessible name of the inline rename field of a
 	// List or Tree (BeginEdit).
 	Rename string // "Rename"
+	// EditCell is the accessible name of a Table's cell editor in a
+	// column without a Title (Table.OnEdit).
+	EditCell string // "Edit cell"
 
 	// FindBar: the search field's placeholder and name, the replace
 	// field's placeholder (Replace) and name, the buttons and toggles,
@@ -194,6 +197,7 @@ var englishStrings = Strings{
 	Mute:                 "Mute",
 	Unmute:               "Unmute",
 	Volume:               "Volume",
+	EditCell:             "Edit cell",
 }
 
 // fillStrings returns s with every empty field taken from def. It

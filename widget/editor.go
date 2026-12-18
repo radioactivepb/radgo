@@ -37,9 +37,13 @@ type editor struct {
 	lastKind   int
 
 	password bool
+	revealed bool // a password shown as it is (TextField.SetRevealButton)
 	mono     bool
 	readOnly bool
 	maxLen   int
+	// filter points at the owner's Filter field: when it holds a func,
+	// only runes it accepts are typed, pasted, dropped or committed.
+	filter *func(rune) bool
 
 	lay     *paraLayout
 	pcache  paraCache
@@ -83,6 +87,10 @@ func (ed *editor) selectedText() string {
 	return ed.text[a:b]
 }
 
+// masked reports whether the text shows as bullets: a password not
+// revealed.
+func (ed *editor) masked() bool { return ed.password && !ed.revealed }
+
 // displayText is what is laid out: the text with the preedit at the
 // caret, masked for passwords.
 func (ed *editor) displayText() string {
@@ -90,7 +98,7 @@ func (ed *editor) displayText() string {
 	if ed.preedit != "" {
 		s = s[:ed.caret] + ed.preedit + s[ed.caret:]
 	}
-	if ed.password {
+	if ed.masked() {
 		return strings.Repeat("•", utf8.RuneCountInString(s))
 	}
 	return s
@@ -101,7 +109,7 @@ func (ed *editor) toDisplay(i int) int {
 	if ed.preedit != "" && i > ed.caret {
 		i += len(ed.preedit)
 	}
-	if ed.password {
+	if ed.masked() {
 		var s string
 		if ed.preedit != "" && i > ed.caret {
 			s = ed.text[:ed.caret] + ed.preedit + ed.text[ed.caret:i-len(ed.preedit)]
@@ -118,7 +126,7 @@ func (ed *editor) toDisplay(i int) int {
 // for each rune before it in a password field.
 func (ed *editor) preeditDisplay(n int) int {
 	n = max(0, min(n, len(ed.preedit)))
-	if ed.password {
+	if ed.masked() {
 		return utf8.RuneCountInString(ed.preedit[:n]) * len("•")
 	}
 	return n
@@ -127,7 +135,7 @@ func (ed *editor) preeditDisplay(n int) int {
 // fromDisplay maps a displayed offset back to the text, snapping to a
 // grapheme boundary.
 func (ed *editor) fromDisplay(d int) int {
-	if ed.password {
+	if ed.masked() {
 		n := d / len("•")
 		i := 0
 		for k := 0; k < n && i < len(ed.text); k++ {
@@ -350,6 +358,25 @@ func (ed *editor) replaceKeep(a, b int, s string) {
 func (ed *editor) insert(s string, kind int) {
 	a, b := ed.selection()
 	ed.replace(a, b, s, kind)
+}
+
+// userInsert inserts text the user typed, pasted, dropped or composed,
+// after dropping the runes the filter rejects. Text the filter rejects
+// whole leaves the text and selection as they were.
+func (ed *editor) userInsert(s string, kind int) {
+	if ed.filter != nil && *ed.filter != nil && s != "" {
+		f := *ed.filter
+		s = strings.Map(func(r rune) rune {
+			if f(r) {
+				return r
+			}
+			return -1
+		}, s)
+		if s == "" {
+			return
+		}
+	}
+	ed.insert(s, kind)
 }
 
 func (ed *editor) doUndo(redo bool) {
@@ -716,7 +743,7 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 	case e.Key == window.KeyY && m == ModCommand && !macKeys:
 		ed.doUndo(true)
 	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0 && ed.multiline && !shift:
-		ed.insert("\n", kindNone)
+		ed.userInsert("\n", kindNone)
 	default:
 		return false
 	}
@@ -742,7 +769,7 @@ func (ed *editor) paste(s string) {
 	} else {
 		s = oneLine(s)
 	}
-	ed.insert(s, kindNone)
+	ed.userInsert(s, kindNone)
 }
 
 func (ed *editor) typed(s string) bool {
@@ -753,7 +780,7 @@ func (ed *editor) typed(s string) bool {
 		return false
 	}
 	ed.preedit, ed.held = "", ""
-	ed.insert(s, kindType)
+	ed.userInsert(s, kindType)
 	return true
 }
 
@@ -939,7 +966,7 @@ func (ed *editor) ime(e window.IMEEvent) {
 		if !ed.multiline {
 			s = oneLine(s)
 		}
-		ed.insert(s, kindType)
+		ed.userInsert(s, kindType)
 	}
 	ed.preedit = e.Preedit
 	ed.preeditCursor = len(e.Preedit)

@@ -613,12 +613,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (sv \*ScrollView) SetAxes(horizontal, vertical bool)](<#ScrollView.SetAxes>)
 - [type SearchField](<#SearchField>)
   - [func NewSearchField(placeholder string, onSearch func(string)) \*SearchField](<#NewSearchField>)
-  - [func (s \*SearchField) Arrange()](<#SearchField.Arrange>)
   - [func (s \*SearchField) Clear()](<#SearchField.Clear>)
-  - [func (s \*SearchField) Cursor() window.Cursor](<#SearchField.Cursor>)
-  - [func (s \*SearchField) Event(e Event) bool](<#SearchField.Event>)
-  - [func (s \*SearchField) Paint(p \*Painter)](<#SearchField.Paint>)
-  - [func (s \*SearchField) ThemeChanged()](<#SearchField.ThemeChanged>)
 - [type Separator](<#Separator>)
   - [func NewSeparator() \*Separator](<#NewSeparator>)
   - [func (s \*Separator) Access(c \*AccessContext)](<#Separator.Access>)
@@ -757,11 +752,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) Event(e Event) bool](<#TextArea.Event>)
   - [func (a \*TextArea) IME(e window.IMEEvent)](<#TextArea.IME>)
   - [func (a \*TextArea) Indent() string](<#TextArea.Indent>)
+  - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
   - [func (a \*TextArea) Overflows() bool](<#TextArea.Overflows>)
   - [func (a \*TextArea) Paint(p \*Painter)](<#TextArea.Paint>)
   - [func (a \*TextArea) Paste()](<#TextArea.Paste>)
+  - [func (a \*TextArea) ReadOnly() bool](<#TextArea.ReadOnly>)
   - [func (a \*TextArea) Redo()](<#TextArea.Redo>)
   - [func (a \*TextArea) Replace(start, end int, s string)](<#TextArea.Replace>)
   - [func (a \*TextArea) Restyle()](<#TextArea.Restyle>)
@@ -770,6 +767,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) SelectAll()](<#TextArea.SelectAll>)
   - [func (a \*TextArea) Selection() (start, end int)](<#TextArea.Selection>)
   - [func (a \*TextArea) SetIndent(s string)](<#TextArea.SetIndent>)
+  - [func (a \*TextArea) SetMaxLength(n int)](<#TextArea.SetMaxLength>)
   - [func (a \*TextArea) SetMono(m bool)](<#TextArea.SetMono>)
   - [func (a \*TextArea) SetPreedit(s string, cursor int)](<#TextArea.SetPreedit>)
   - [func (a \*TextArea) SetReadOnly(ro bool)](<#TextArea.SetReadOnly>)
@@ -800,17 +798,23 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) Err() error](<#TextField.Err>)
   - [func (f \*TextField) Event(e Event) bool](<#TextField.Event>)
   - [func (f \*TextField) IME(e window.IMEEvent)](<#TextField.IME>)
+  - [func (f \*TextField) MaxLength() int](<#TextField.MaxLength>)
   - [func (f \*TextField) Measure(c Constraints) Size](<#TextField.Measure>)
   - [func (f \*TextField) Overflows() bool](<#TextField.Overflows>)
   - [func (f \*TextField) Paint(p \*Painter)](<#TextField.Paint>)
   - [func (f \*TextField) PaintsHover() bool](<#TextField.PaintsHover>)
+  - [func (f \*TextField) ReadOnly() bool](<#TextField.ReadOnly>)
   - [func (f \*TextField) Replace(start, end int, s string)](<#TextField.Replace>)
+  - [func (f \*TextField) Revealed() bool](<#TextField.Revealed>)
   - [func (f \*TextField) Select(anchor, caret int)](<#TextField.Select>)
   - [func (f \*TextField) Selection() (start, end int)](<#TextField.Selection>)
+  - [func (f \*TextField) SetClearButton(on bool)](<#TextField.SetClearButton>)
   - [func (f \*TextField) SetError(err error)](<#TextField.SetError>)
+  - [func (f \*TextField) SetLeadingIcon(ic Icon)](<#TextField.SetLeadingIcon>)
   - [func (f \*TextField) SetMaxLength(n int)](<#TextField.SetMaxLength>)
   - [func (f \*TextField) SetPreedit(s string, cursor int)](<#TextField.SetPreedit>)
   - [func (f \*TextField) SetReadOnly(ro bool)](<#TextField.SetReadOnly>)
+  - [func (f \*TextField) SetRevealButton(on bool)](<#TextField.SetRevealButton>)
   - [func (f \*TextField) SetText(s string)](<#TextField.SetText>)
   - [func (f \*TextField) Text() string](<#TextField.Text>)
   - [func (f \*TextField) TextInputSpec() window.TextInputSpec](<#TextField.TextInputSpec>)
@@ -7832,15 +7836,6 @@ func NewSearchField(placeholder string, onSearch func(string)) *SearchField
 
 NewSearchField returns an empty search field.
 
-<a name="SearchField.Arrange"></a>
-### func (\*SearchField) Arrange
-
-```go
-func (s *SearchField) Arrange()
-```
-
-Arrange recomputes the room kept for the icons.
-
 <a name="SearchField.Clear"></a>
 ### func (\*SearchField) Clear
 
@@ -7849,42 +7844,6 @@ func (s *SearchField) Clear()
 ```
 
 Clear empties the field and runs OnSearch with "" at once, unless that is what it last ran with.
-
-<a name="SearchField.Cursor"></a>
-### func (\*SearchField) Cursor
-
-```go
-func (s *SearchField) Cursor() window.Cursor
-```
-
-Cursor is the text cursor, or an arrow over the clear button.
-
-<a name="SearchField.Event"></a>
-### func (\*SearchField) Event
-
-```go
-func (s *SearchField) Event(e Event) bool
-```
-
-Event handles the clear button and passes the rest to the TextField, where OnKey sees each key before Escape and Enter are handled.
-
-<a name="SearchField.Paint"></a>
-### func (\*SearchField) Paint
-
-```go
-func (s *SearchField) Paint(p *Painter)
-```
-
-Paint draws the field, the magnifying glass and the clear button.
-
-<a name="SearchField.ThemeChanged"></a>
-### func (\*SearchField) ThemeChanged
-
-```go
-func (s *SearchField) ThemeChanged()
-```
-
-ThemeChanged drops cached layouts.
 
 <a name="Separator"></a>
 ## type Separator
@@ -9245,6 +9204,16 @@ type TextArea struct {
     OnScroll func(offset gfx.Point)
     // Lines is the preferred height in lines (default 6).
     Lines int
+    // MaxLines, if more than Lines, makes the area grow with its text:
+    // it is Lines lines tall (at least one) while the text fits, grows
+    // a line at a time as wrapped lines are added, and scrolls once the
+    // text needs more than MaxLines, as a chat composer does. Zero
+    // keeps the height fixed at Lines.
+    MaxLines int
+    // Filter, if set, decides which characters the user can enter, as
+    // TextField.Filter does; a line break is the rune '\n' and a tab
+    // '\t' (SetIndent's text is not filtered).
+    Filter func(rune) bool
     // OnSelect, if set, is called when the caret or selection moves,
     // by the user or the program, with the selection's byte range (start
     // equals end for a bare caret). Status bars use it for "Ln, Col".
@@ -9252,6 +9221,30 @@ type TextArea struct {
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Auto Grow)</summary>
+<p>
+
+A chat composer starts one line tall, grows with its text up to five lines, then scrolls.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	msg := widget.NewTextArea()
+	msg.Placeholder = "Message"
+	msg.Lines, msg.MaxLines = 1, 5
+	msg.SetIndent("") // Tab moves the focus on
+	_ = msg
+}
+```
+
+</p>
+</details>
 
 <a name="NewTextArea"></a>
 ### func NewTextArea
@@ -9397,6 +9390,15 @@ func (a *TextArea) Indent() string
 
 Indent returns the text the Tab key inserts (see SetIndent).
 
+<a name="TextArea.MaxLength"></a>
+### func (\*TextArea) MaxLength
+
+```go
+func (a *TextArea) MaxLength() int
+```
+
+MaxLength returns the limit set by SetMaxLength, 0 for none.
+
 <a name="TextArea.Measure"></a>
 ### func (\*TextArea) Measure
 
@@ -9441,6 +9443,15 @@ func (a *TextArea) Paste()
 ```
 
 Paste inserts the clipboard's text at the caret, as Ctrl\+V does.
+
+<a name="TextArea.ReadOnly"></a>
+### func (\*TextArea) ReadOnly
+
+```go
+func (a *TextArea) ReadOnly() bool
+```
+
+ReadOnly reports whether the area is read\-only (see SetReadOnly).
 
 <a name="TextArea.Redo"></a>
 ### func (\*TextArea) Redo
@@ -9514,6 +9525,15 @@ func (a *TextArea) SetIndent(s string)
 
 SetIndent sets the text the Tab key inserts, "\\t" by default, for example " " for four spaces. Tab on a selection of several lines indents each line, and Shift\+Tab removes one indent from the lines. An empty indent gives Tab back to focus traversal. Either way, Escape followed by Tab moves the focus on, so keyboard users are never trapped in the editor.
 
+<a name="TextArea.SetMaxLength"></a>
+### func (\*TextArea) SetMaxLength
+
+```go
+func (a *TextArea) SetMaxLength(n int)
+```
+
+SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited; Replace is.
+
 <a name="TextArea.SetMono"></a>
 ### func (\*TextArea) SetMono
 
@@ -9539,7 +9559,7 @@ SetPreedit shows uncommitted IME text at the caret.
 func (a *TextArea) SetReadOnly(ro bool)
 ```
 
-SetReadOnly stops edits but allows selecting and copying.
+SetReadOnly stops edits but allows selecting and copying. SetText and Replace still change the text.
 
 <a name="TextArea.SetStyler"></a>
 ### func (\*TextArea) SetStyler
@@ -9693,6 +9713,8 @@ In a right\-to\-left layout (Base.Direction) the field's start is its right edge
 
 Validation: Validate checks the text, and SetError shows an error or a FieldWarning of the app's (a name already taken, say); either way the message appears under the field's box, in one line cut short with an ellipsis, the box's border takes its colour, and the field grows by the message's height while it shows. In a Form the labels stay centred on the boxes. ValidateAll checks every field of a form.
 
+Options: SetMaxLength limits the length, Filter the characters the user may enter, and SetReadOnly makes a field whose text can be selected and copied but not edited (keys, tokens, paths to copy). SetLeadingIcon draws an icon at the start, SetClearButton adds a button that empties the field, and SetRevealButton gives a password field a button that shows the password. The icons and buttons lie within the box, beside the text.
+
 ```go
 type TextField struct {
     Base
@@ -9722,6 +9744,13 @@ type TextField struct {
     // clears it at once, before OnChange), and on Check and ValidateAll.
     // It is ignored in a SpinBox's field: set SpinBox.Validate.
     Validate func(string) error
+    // Filter, if set, decides which characters the user can enter: the
+    // runes it rejects are dropped from what is typed, pasted, dropped
+    // or committed by an input method, and the rest goes in. A key whose
+    // text is rejected whole leaves the text and selection alone. SetText
+    // and Replace are not filtered. Filter: unicode.IsDigit takes digits
+    // only.
+    Filter func(rune) bool
     // contains filtered or unexported fields
 }
 ```
@@ -9879,6 +9908,15 @@ func (f *TextField) IME(e window.IMEEvent)
 
 IME applies an input method update.
 
+<a name="TextField.MaxLength"></a>
+### func (\*TextField) MaxLength
+
+```go
+func (f *TextField) MaxLength() int
+```
+
+MaxLength returns the limit set by SetMaxLength, 0 for none.
+
 <a name="TextField.Measure"></a>
 ### func (\*TextField) Measure
 
@@ -9915,6 +9953,15 @@ func (f *TextField) PaintsHover() bool
 
 PaintsHover reports that the widget paints its hover state.
 
+<a name="TextField.ReadOnly"></a>
+### func (\*TextField) ReadOnly
+
+```go
+func (f *TextField) ReadOnly() bool
+```
+
+ReadOnly reports whether the field is read\-only (see SetReadOnly).
+
 <a name="TextField.Replace"></a>
 ### func (\*TextField) Replace
 
@@ -9923,6 +9970,15 @@ func (f *TextField) Replace(start, end int, s string)
 ```
 
 Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Line breaks in s (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called. Like SetText it works on a read\-only field.
+
+<a name="TextField.Revealed"></a>
+### func (\*TextField) Revealed
+
+```go
+func (f *TextField) Revealed() bool
+```
+
+Revealed reports whether a password field shows its text (see SetRevealButton).
 
 <a name="TextField.Select"></a>
 ### func (\*TextField) Select
@@ -9941,6 +9997,48 @@ func (f *TextField) Selection() (start, end int)
 ```
 
 Selection returns the selected byte range.
+
+<a name="TextField.SetClearButton"></a>
+### func (\*TextField) SetClearButton
+
+```go
+func (f *TextField) SetClearButton(on bool)
+```
+
+SetClearButton shows a button with a cross at the end of the field while it holds text and can be edited (enabled, not read\-only). Clicking it empties the field, as SetText("") does (OnChange is called), and focuses it. A SearchField always has one.
+
+<details><summary>Example</summary>
+<p>
+
+A sign\-in form: a server address with an icon and a clear button, a password the user can reveal, and a read\-only API key to select and copy.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	server := widget.NewTextField("https://")
+	server.SetLeadingIcon(icon.Link)
+	server.SetClearButton(true)
+	server.SetMaxLength(256)
+
+	pass := widget.NewPasswordField("Password")
+	pass.SetRevealButton(true)
+
+	key := widget.NewTextField("")
+	key.SetText("sk-0123456789")
+	key.SetReadOnly(true)
+
+	_ = widget.Form("Server", server, "Password", pass, "API key", key)
+}
+```
+
+</p>
+</details>
 
 <a name="TextField.SetError"></a>
 ### func (\*TextField) SetError
@@ -9992,6 +10090,15 @@ true <nil>
 </p>
 </details>
 
+<a name="TextField.SetLeadingIcon"></a>
+### func (\*TextField) SetLeadingIcon
+
+```go
+func (f *TextField) SetLeadingIcon(ic Icon)
+```
+
+SetLeadingIcon draws ic, muted, at the start of the field's box (the left, or the right in a right\-to\-left layout), with the text after it, as a search glass, an at sign or a lock. Nil removes it. A SearchField draws its own (SearchField.Icon) and ignores this.
+
 <a name="TextField.SetMaxLength"></a>
 ### func (\*TextField) SetMaxLength
 
@@ -9999,7 +10106,40 @@ true <nil>
 func (f *TextField) SetMaxLength(n int)
 ```
 
-SetMaxLength limits the text to n characters (code points); 0 is no limit.
+SetMaxLength limits the text to n characters (code points); 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited; Replace is.
+
+<details><summary>Example</summary>
+<p>
+
+A PIN field takes up to four digits: Filter drops anything else the user types or pastes, and the length limit also cuts what Replace puts in.
+
+```go
+package main
+
+import (
+	"fmt"
+	"unicode"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	pin := widget.NewTextField("PIN")
+	pin.Filter = unicode.IsDigit
+	pin.SetMaxLength(4)
+	pin.Replace(0, 0, "123456")
+	fmt.Println(pin.Text(), pin.MaxLength())
+}
+```
+
+#### Output
+
+```
+1234 4
+```
+
+</p>
+</details>
 
 <a name="TextField.SetPreedit"></a>
 ### func (\*TextField) SetPreedit
@@ -10017,7 +10157,16 @@ SetPreedit shows uncommitted IME text at the caret, with the IME's cursor at byt
 func (f *TextField) SetReadOnly(ro bool)
 ```
 
-SetReadOnly stops edits but allows selecting and copying.
+SetReadOnly stops edits but allows selecting and copying. SetText and Replace still change the text. A read\-only field shows no caret and no clear button, and screen readers are told it is read\-only.
+
+<a name="TextField.SetRevealButton"></a>
+### func (\*TextField) SetRevealButton
+
+```go
+func (f *TextField) SetRevealButton(on bool)
+```
+
+SetRevealButton gives a password field (NewPasswordField) an eye button at its end: clicking it shows the password as typed, and clicking again shows bullets again. The text still never copies or reaches screen readers. Turning the button off hides the password again. It does nothing on other fields.
 
 <a name="TextField.SetText"></a>
 ### func (\*TextField) SetText

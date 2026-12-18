@@ -25,10 +25,15 @@ type inotify struct {
 	// first path's descriptor: wd lists every path added for it, events
 	// are reported under each, and the kernel watch is removed only with
 	// the last path.
+	//
+	// A descriptor follows its directory through a rename, so the paths
+	// of a directory below a recursive root are renamed with it: see
+	// moved and movedSelf (#523).
 	mu   sync.Mutex
 	wd   map[int][]string // watch descriptor -> watched paths
 	path map[string]int
 	dir  map[int]bool
+	id   map[int]fileID // what each descriptor watches, to tell a name that no longer leads to it
 }
 
 // moveFrom is the source of a rename, kept to pair IN_MOVED_FROM with
@@ -45,7 +50,7 @@ func newNative(w *Watcher) (backend, error) {
 		return nil, os.NewSyscallError("inotify_init1", err)
 	}
 	in := &inotify{w: w, f: os.NewFile(uintptr(fd), "inotify"),
-		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}}
+		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}, id: map[int]fileID{}}
 	w.wg.Add(1)
 	go in.loop()
 	return in, nil
@@ -70,7 +75,7 @@ func (in *inotify) add(path string) error {
 	if !slices.Contains(in.wd[wd], path) {
 		in.wd[wd] = append(in.wd[wd], path)
 	}
-	in.path[path], in.dir[wd] = wd, info.IsDir()
+	in.path[path], in.dir[wd], in.id[wd] = wd, info.IsDir(), idOf(path, info)
 	in.mu.Unlock()
 	if stale != 0 {
 		syscall.InotifyRmWatch(int(in.f.Fd()), uint32(stale))
@@ -86,9 +91,153 @@ func (in *inotify) dropPath(wd int, path string) bool {
 		in.wd[wd] = ps
 		return false
 	}
+	in.forget(wd)
+	return true
+}
+
+// forget drops what is known about wd. in.mu is held.
+func (in *inotify) forget(wd int) {
 	delete(in.wd, wd)
 	delete(in.dir, wd)
-	return true
+	delete(in.id, wd)
+}
+
+// cutTree reports whether p is dir or lies below it, and returns p
+// without dir: "" or a separator and the rest.
+func cutTree(p, dir string) (string, bool) {
+	if p == dir || below(p, dir) {
+		return p[len(dir):], true
+	}
+	return "", false
+}
+
+// rmWatches ends the kernel watches of descriptors that have no path
+// left. in.mu is not held.
+func (in *inotify) rmWatches(wds []int) {
+	for _, wd := range wds {
+		syscall.InotifyRmWatch(int(in.f.Fd()), uint32(wd))
+	}
+}
+
+// dropTree stops watching everything below dir, and dir itself when
+// self is set.
+func (in *inotify) dropTree(dir string, self bool) {
+	var stale []int
+	in.mu.Lock()
+	for p, wd := range in.path {
+		if (self && p == dir) || below(p, dir) {
+			delete(in.path, p)
+			if in.dropPath(wd, p) {
+				stale = append(stale, wd)
+			}
+		}
+	}
+	in.mu.Unlock()
+	in.rmWatches(stale)
+}
+
+func (in *inotify) removeUnder(path string) { in.dropTree(path, false) }
+
+// moved follows a directory that was renamed from name mf.name in the
+// directory of mf.wd to name in the directory of wd, whose paths are
+// bases. The descriptors of the directory and of everything watched
+// below it stay with their inodes, so their paths are renamed instead
+// of being added a second time: otherwise every later event would be
+// reported under the old name too. Only paths below a recursive root are
+// followed; one that ends up below none is no longer watched. A
+// directory given to Add or AddRecursive keeps the name it was given.
+func (in *inotify) moved(mf moveFrom, wd int, bases []string, name string) {
+	fromBases := bases
+	if mf.wd != wd {
+		in.mu.Lock()
+		fromBases = slices.Clone(in.wd[mf.wd])
+		in.mu.Unlock()
+	}
+	var olds, news []string
+	for _, b := range fromBases {
+		if p := filepath.Join(b, mf.name); in.w.belowRecursive(p) {
+			olds = append(olds, p)
+		}
+	}
+	for _, b := range bases {
+		if p := filepath.Join(b, name); in.w.belowRecursive(p) {
+			news = append(news, p)
+		}
+	}
+	if len(olds) == 0 {
+		return
+	}
+	type sub struct {
+		wd   int
+		rest string // the path below the moved directory, "" for itself
+	}
+	var subs []sub
+	touched := map[int]bool{}
+	unlist := func(wd int, p string) {
+		in.wd[wd] = slices.DeleteFunc(in.wd[wd], func(q string) bool { return q == p })
+		touched[wd] = true
+	}
+	in.mu.Lock()
+	for p, pwd := range in.path {
+		for _, old := range olds {
+			if rest, ok := cutTree(p, old); ok {
+				subs = append(subs, sub{pwd, rest})
+				delete(in.path, p)
+				unlist(pwd, p)
+				break
+			}
+		}
+	}
+	for _, s := range subs {
+		for _, n := range news {
+			p := n + s.rest
+			if cur, ok := in.path[p]; ok && cur != s.wd {
+				unlist(cur, p) // the directory that had this name was replaced
+			}
+			if !slices.Contains(in.wd[s.wd], p) {
+				in.wd[s.wd] = append(in.wd[s.wd], p)
+			}
+			in.path[p] = s.wd
+		}
+	}
+	var stale []int
+	for wd := range touched {
+		if len(in.wd[wd]) == 0 {
+			in.forget(wd)
+			stale = append(stale, wd)
+		}
+	}
+	in.mu.Unlock()
+	in.rmWatches(stale)
+}
+
+// movedSelf handles IN_MOVE_SELF for wd, whose paths are bases, and
+// returns the paths to report as renamed. A path below a recursive root
+// is not reported when its parent is watched, because the parent's
+// event for the move was: after moved, the path is the directory's new
+// name and a Rename for it would be wrong. A path that no longer leads
+// to the directory was not followed by moved (the directory left the
+// watched tree, or the two halves of the move came in separate reads);
+// it is dropped with everything below it.
+func (in *inotify) movedSelf(wd int, bases []string) []string {
+	var report []string
+	for _, p := range bases {
+		if !in.w.belowRecursive(p) {
+			report = append(report, p)
+			continue
+		}
+		in.mu.Lock()
+		_, parent := in.path[filepath.Dir(p)]
+		id := in.id[wd]
+		in.mu.Unlock()
+		if !parent {
+			report = append(report, p)
+		}
+		if fi, err := os.Stat(p); err != nil || idOf(p, fi) != id {
+			in.dropTree(p, true)
+		}
+	}
+	return report
 }
 
 func (in *inotify) remove(path string) error {
@@ -170,13 +319,21 @@ func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[ui
 				delete(in.path, base)
 			}
 		}
-		delete(in.wd, wd)
-		delete(in.dir, wd)
+		in.forget(wd)
 		in.mu.Unlock()
 		return
 	}
-	if mask&syscall.IN_MOVED_FROM != 0 && len(moves) < 1024 {
-		moves[cookie] = moveFrom{wd: wd, name: name, full: filepath.Join(bases[0], name)}
+	switch {
+	case mask&syscall.IN_MOVED_FROM != 0:
+		if len(moves) < 1024 {
+			moves[cookie] = moveFrom{wd: wd, name: name, full: filepath.Join(bases[0], name)}
+		}
+	case mask&syscall.IN_MOVED_TO != 0 && mask&syscall.IN_ISDIR != 0:
+		if mf, ok := moves[cookie]; ok {
+			in.moved(mf, wd, bases, name)
+		}
+	case mask&syscall.IN_MOVE_SELF != 0:
+		bases = in.movedSelf(wd, bases)
 	}
 	for _, base := range bases {
 		in.emit(base, wd, mask, cookie, name, selfDir, moves)

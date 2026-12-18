@@ -187,6 +187,30 @@ func (k *kqueue) remove(path string) error {
 	return nil
 }
 
+// removeUnder forgets the roots below path and closes the descriptors
+// that only they needed, in one pass over the table.
+func (k *kqueue) removeUnder(path string) {
+	if len(k.dropUnder(path)) == 0 {
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for p, wf := range k.files {
+		dropped := false
+		for r := range wf.roots {
+			if below(r, path) {
+				delete(wf.roots, r)
+				dropped = true
+			}
+		}
+		if dropped && len(wf.roots) == 0 {
+			delete(k.byFD, wf.f.Fd())
+			delete(k.files, p)
+			wf.f.Close() // closing the descriptor drops its kevent
+		}
+	}
+}
+
 func (k *kqueue) close() error {
 	syscall.Write(k.wake[1], []byte{1})
 	return nil

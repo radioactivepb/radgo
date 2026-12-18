@@ -467,3 +467,32 @@ func TestValidateSearchField(t *testing.T) {
 		t.Fatalf("search field node %+v", n)
 	}
 }
+
+// A field showing an error carries a11y.Invalid (#236); a warning and a
+// cleared error do not. A SpinBox's state is on its field's node.
+func TestValidateAccessInvalid(t *testing.T) {
+	f := NewTextField("")
+	s := NewSpinBox(0, 10, 4, 1, nil)
+	g := Form("Name", f, "Count", s)
+	r, _ := newTestRoot(t, 400, 300, g)
+	invalid := func(role a11y.Role, name string) bool {
+		n := find(r.AccessTree("w"), role, name)
+		if n == nil {
+			t.Fatalf("no %v %q", role, name)
+		}
+		return n.States&a11y.Invalid != 0
+	}
+	if invalid(a11y.RoleTextField, "Name") || invalid(a11y.RoleSpinButton, "Count") {
+		t.Fatal("invalid before any error")
+	}
+	f.SetError(errors.New("Enter a name"))
+	s.SetError(errors.New("Too many"))
+	if !invalid(a11y.RoleTextField, "Name") || !invalid(a11y.RoleSpinButton, "Count") {
+		t.Fatal("an error should mark the field invalid")
+	}
+	f.SetError(FieldWarning("Unusual name"))
+	s.SetError(nil)
+	if invalid(a11y.RoleTextField, "Name") || invalid(a11y.RoleSpinButton, "Count") {
+		t.Fatal("a warning or a cleared error should not mark the field invalid")
+	}
+}

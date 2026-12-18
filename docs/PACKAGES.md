@@ -58,6 +58,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`encoding/terminfo`](../encoding/terminfo) | reads compiled terminfo entries, the files that ncurses' tic writes and that programs look up by $TERM (term(5), "Storage format"): both the classic format with 16-bit numbers (magic 0432) and the format with 32-bit numbers that ncurses 6.1 and later write when a number does not fit in 16 bits (magic 01036), each with the extended section of user-defined capabilities that tic -x adds. |
 | [`encoding/toml`](../encoding/toml) | reads and writes TOML 1.1 and 1.0 documents. |
 | [`encoding/urilist`](../encoding/urilist) | reads and writes text/uri-list (RFC 2483, section 5), the format of dragged and copied files on Linux desktops, together with the clipboard formats file managers use to tell "cut" from "copy". |
+| [`encoding/uuid`](../encoding/uuid) | generates, parses and formats UUIDs (RFC 9562): random version 4, time-ordered version 7 and name-based version 5 (SHA-1). |
 | [`encoding/vcard`](../encoding/vcard) | reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350). |
 | [`encoding/yaml`](../encoding/yaml) | reads and writes YAML 1.2. |
 | [`font/color`](../font/color) | reads the colour glyph tables of OpenType fonts: COLR (versions 0 and 1) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps. |

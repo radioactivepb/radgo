@@ -271,6 +271,17 @@ func TestFeedLimits(t *testing.T) {
 	if _, err := Parse([]byte(deep), &Options{MaxDepth: -1}); err != nil {
 		t.Errorf("no MaxDepth: %v", err)
 	}
+	// No limit still stops at maxDepthCap, before the recursive walks
+	// of the tree could overflow the stack.
+	n := maxDepthCap + 1
+	hostile := "<rss><channel><item><description>" + strings.Repeat("<b>", n) + strings.Repeat("</b>", n) +
+		"</description></item></channel></rss>"
+	if _, err := Parse([]byte(hostile), &Options{MaxDepth: -1}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("MaxDepth -1 over the cap: %v", err)
+	}
+	if _, err := Parse([]byte(hostile), &Options{MaxDepth: 1 << 30}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("MaxDepth over the cap: %v", err)
+	}
 	jdeep := `{"version":"https://jsonfeed.org/version/1.1","x":` + strings.Repeat("[", 100) + strings.Repeat("]", 100) + "}"
 	if _, err := Parse([]byte(jdeep), nil); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("JSON MaxDepth: %v", err)

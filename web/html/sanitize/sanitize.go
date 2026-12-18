@@ -59,7 +59,9 @@ func (p *Policy) Sanitize(s string) (string, error) {
 // html.Parse or the result of html.ParseFragment, and returns the
 // serialized result with the same guarantees as Sanitize. A document is
 // reduced to its body's contents. The nodes are not changed. MaxBytes
-// applies to the result.
+// applies to the result. Elements with an empty Namespace (built by
+// hand rather than by web/html's parser, which sets html.HTMLNS) are
+// dropped with their contents, as foreign elements are.
 func (p *Policy) SanitizeNodes(nodes ...*html.Node) (string, error) {
 	return p.settle(nodes)
 }
@@ -210,9 +212,16 @@ func wordBreak(dst *html.Node) {
 	l.Data += " "
 }
 
+// safeRel are the rel keywords an allowed rel attribute keeps.
+var safeRel = map[string]bool{
+	"nofollow": true, "ugc": true, "sponsored": true, "noopener": true,
+	"noreferrer": true, "external": true, "tag": true, "bookmark": true,
+	"help": true, "license": true, "prev": true, "next": true,
+}
+
 // urlAttrs are attributes that hold a URL.
 var urlAttrs = map[string]bool{
-	"action": true, "archive": true, "background": true, "cite": true,
+	"action": true, "archive": true, "attributionsrc": true, "background": true, "cite": true,
 	"classid": true, "codebase": true, "data": true, "dynsrc": true,
 	"formaction": true, "href": true, "icon": true, "itemid": true,
 	"itemtype": true, "longdesc": true, "lowsrc": true, "manifest": true,
@@ -257,6 +266,18 @@ func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 		if ok {
 			out = append(out, html.Attribute{Key: k, Val: v})
 		}
+	}
+	if rel != "" {
+		// Only keywords that claim nothing about the page: rel=me, for
+		// one, would let a comment verify an identity on the page's
+		// behalf, and rel=opener undoes noopener.
+		var toks []string
+		for _, t := range strings.Fields(rel) {
+			if safeRel[asciiLower(t)] && !slices.Contains(toks, asciiLower(t)) {
+				toks = append(toks, asciiLower(t))
+			}
+		}
+		rel = strings.Join(toks, " ")
 	}
 	if (n.Data == "a" || n.Data == "area") && hasHref && len(p.LinkRel) > 0 {
 		toks := strings.Fields(rel)

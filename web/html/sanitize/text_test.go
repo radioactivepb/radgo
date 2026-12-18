@@ -1,6 +1,7 @@
 package sanitize
 
 import (
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/web/html"
@@ -25,6 +26,16 @@ func TestPlainText(t *testing.T) {
 		if got := PlainText(html.ParseFragment(c.in, nil)...); got != c.want {
 			t.Errorf("PlainText(%q)\n got %q\nwant %q", c.in, got, c.want)
 		}
+	}
+	// Deep lists are indented 16 levels at most, so the text grows with
+	// the input, not with its square.
+	deep := strings.Repeat("<ul>", 300) + strings.Repeat("<li>x", 20000)
+	got := PlainText(html.ParseFragment(deep, nil)...)
+	if len(got) > 10*len(deep) {
+		t.Errorf("deep list: %d bytes of text from %d of HTML", len(got), len(deep))
+	}
+	if want := strings.Repeat("  ", 16) + "- x"; !strings.HasSuffix(got, "\n"+want) {
+		t.Errorf("deep list ends %q", got[max(0, len(got)-60):])
 	}
 	doc := html.ParseString(`<title>T</title><p>body`)
 	if got := PlainText(doc); got != "body" {

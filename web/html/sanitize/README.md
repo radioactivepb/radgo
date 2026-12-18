@@ -35,7 +35,7 @@ Whatever the Policy says, these never pass:
 - script, style, template, noscript, iframe, frame, frameset, object, embed, applet, param, portal, fencedframe, xmp, plaintext, noembed, noframes, title, textarea, select, selectedcontent, datalist, head, meta, link, base, basefont and bgsound, with their contents;
 - comments, doctypes and processing instructions;
 - event handler attributes (any attribute starting with "on"), srcdoc, ping and is;
-- URL attributes whose scheme is not in Policy.URLSchemes, data: URLs other than raster images in img src and srcset (only with Policy.AllowDataImages), and URLs with a colon that does not end a valid scheme. Scheme checks see the URL as browsers do: after entity decoding, with leading and trailing controls and spaces and every tab and newline removed;
+- URL attributes whose scheme is not in Policy.URLSchemes, data: URLs other than raster images in img src and srcset (only with Policy.AllowDataImages), URLs with a colon that does not end a valid scheme, and http, https, ws, wss, ftp and file URLs without "//" after the colon ("https:/x"), which browsers read as relative (unless BaseURL has that scheme and resolves them). Scheme checks see the URL as browsers do: after entity decoding, with leading and trailing controls and spaces and every tab and newline removed;
 - style values with url(), image\-set(), expression(), escapes, strings or any function other than the color and math functions.
 
 Allowing id or name lets content shadow globals of the page it is shown in (DOM clobbering); the presets allow neither.
@@ -50,7 +50,7 @@ PlainText turns a tree into readable text, keeping paragraph, line and list brea
 
 ### Budgets
 
-Policy.MaxBytes (DefaultMaxBytes, 4 MiB) bounds the input and output, MaxNodes (DefaultMaxNodes) the nodes read, MaxDepth (DefaultMaxDepth, 128) the nesting kept, and MaxStyleBytes a style attribute. Over the first two, calls return ErrTooLarge.
+Policy.MaxBytes (DefaultMaxBytes, 4 MiB) bounds the input and output, MaxNodes (DefaultMaxNodes) the nodes read, MaxDepth (DefaultMaxDepth, 128) the nesting kept, and MaxStyleBytes a style attribute. Over the first two, calls return ErrTooLarge. MaxNodes is checked while sanitizing, after the input has been parsed, so it does not bound the parse itself: parsing costs about a second per MiB of hostile input. On request paths set a smaller MaxBytes (64 KiB for a comment, say) so that too large an input is refused before it is parsed.
 
 ### Status
 
@@ -139,7 +139,9 @@ var ErrTooLarge = errors.New("sanitize: input too large")
 func PlainText(nodes ...*html.Node) string
 ```
 
-PlainText returns the text of nodes as a reader would see it: runs of whitespace collapse to one space (except inside pre), block elements start new lines, paragraphs, headings, lists and tables are set off by blank lines, br is a line break, list items start with "\- " or their number ("1. ") and are indented two spaces per level of nesting, and table cells are separated by tabs. Scripts, styles, templates, form fields, comments, SVG and MathML are left out. The nodes are not changed; a document gives its body's text.
+PlainText returns the text of nodes as a reader would see it: runs of whitespace collapse to one space (except inside pre), block elements start new lines, paragraphs, headings, lists and tables are set off by blank lines, br is a line break, list items start with "\- " or their number ("1. ") and are indented two spaces per level of nesting (up to 16 levels), and table cells are separated by tabs. Scripts, styles, templates, form fields, comments, SVG and MathML are left out. The nodes are not changed; a document gives its body's text.
+
+The text is at most the text nodes' bytes plus a few dozen bytes per element, and never longer than 64 MiB: what would follow is dropped.
 
 <details><summary>Example</summary>
 <p>
@@ -199,7 +201,9 @@ type Policy struct {
     URLSchemes []string
     // AllowRelativeURLs keeps URLs without a scheme ("/a", "b.png",
     // "#top", "//host/x") as they are. Without it, and without BaseURL,
-    // relative URLs are dropped.
+    // relative URLs are dropped. A special-scheme URL without "//"
+    // after the colon ("https:/x", "http:x"), which a browser resolves
+    // against the page, is dropped unless BaseURL has that scheme.
     AllowRelativeURLs bool
     // BaseURL, when set, makes relative URLs absolute (whatever
     // AllowRelativeURLs says); the result is then checked against
@@ -211,7 +215,11 @@ type Policy struct {
     AllowDataImages bool
     // LinkRel are rel keywords added to every kept a and area element
     // that has an href, such as "noopener", "noreferrer", "nofollow" or
-    // "ugc". They are merged with an allowed rel attribute.
+    // "ugc". They are merged with an allowed rel attribute, of which
+    // only keywords that claim nothing about the page are kept:
+    // nofollow, ugc, sponsored, noopener, noreferrer, external, tag,
+    // bookmark, help, license, prev and next (not me, author, opener or
+    // alternate).
     LinkRel []string
     // StyleProperties are the CSS properties allowed in style attributes
     // (lowercase, no custom properties). Empty means style attributes
@@ -319,6 +327,6 @@ Sanitize parses s as an HTML fragment (the contents of a body element, as innerH
 func (p *Policy) SanitizeNodes(nodes ...*html.Node) (string, error)
 ```
 
-SanitizeNodes sanitizes already parsed nodes, such as a document from html.Parse or the result of html.ParseFragment, and returns the serialized result with the same guarantees as Sanitize. A document is reduced to its body's contents. The nodes are not changed. MaxBytes applies to the result.
+SanitizeNodes sanitizes already parsed nodes, such as a document from html.Parse or the result of html.ParseFragment, and returns the serialized result with the same guarantees as Sanitize. A document is reduced to its body's contents. The nodes are not changed. MaxBytes applies to the result. Elements with an empty Namespace (built by hand rather than by web/html's parser, which sets html.HTMLNS) are dropped with their contents, as foreign elements are.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

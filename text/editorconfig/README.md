@@ -32,7 +32,7 @@ FindFS does the same inside an fs.FS, and Match tests one section glob against a
 
 Find reads the .editorconfig file of the file's directory, then of each parent directory, until it reads one whose preamble (the lines before the first section) has root = true, or reaches the file system root. Properties of nearer files override those of farther ones; within a file, later sections override earlier ones. A property set to "unset" is reported as "unset" (as the EditorConfig cores do) and Settings treats it as not set.
 
-The file format is the spec's: lines are trimmed; blank lines and lines starting with '\#' or ';' are skipped; "[glob]" starts a section; "key = value" sets a property (names are case\-insensitive). There are no inline comments: "a = b ; c" sets a to "b ; c". Any other line is ignored. A UTF\-8 byte order mark at the start is skipped. Keys over 1024 bytes and values over 4096 bytes are ignored, and a section name over 4096 bytes matches nothing (the spec's limits).
+The file format is the spec's: lines are trimmed; blank lines and lines starting with '\#' or ';' are skipped; "[glob]" starts a section; "key = value" sets a property (names are case\-insensitive). There are no inline comments: "a = b ; c" sets a to "b ; c". A line starting with '[' that is not a valid header (such as "[a\#b]" or "[]") starts a section that matches nothing, so the pairs under it apply nowhere; the cores would add them to the section before it. Any other line is ignored. A UTF\-8 byte order mark at the start is skipped. Keys over 1024 bytes and values over 4096 bytes are ignored, and a section name over 4096 bytes matches nothing (the spec's limits).
 
 ### Section globs
 

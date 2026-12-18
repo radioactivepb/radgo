@@ -55,3 +55,5 @@
 *.vcf -text
 *.ics -text
 font/shape/testdata/LICENSE-jetbrainsmono.txt -text
+# The EditorConfig core test of CRLF line endings must keep them.
+text/editorconfig/testdata/core-test/parser/crlf.in -text

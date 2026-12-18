@@ -38,6 +38,13 @@ func TestMatchSyntax(t *testing.T) {
 		{`\[ab].c`, "a.c", false},
 		{`\{a,b}`, "{a,b}", true},
 		{`\{a,b}`, "a", false},
+		// '[' up to an unescaped '/' before the ']' is literal, '*'
+		// included (the bracketSlash case).
+		{"a[*/]b", "a[*/]b", true},
+		{"a[*/]b", "ax/]b", false},
+		{"a[*/]b", "a/b", false},
+		// A run of '{' with no ',' or '}' is literal (and linear).
+		{strings.Repeat("{", 3000) + "a", strings.Repeat("{", 3000) + "a", true},
 		// Brackets.
 		{"[*?].c", "*.c", true},
 		{"[*?].c", "x.c", false},
@@ -113,16 +120,27 @@ func TestParseLines(t *testing.T) {
 	if !f.root {
 		t.Error("root not read")
 	}
-	if len(f.sections) != 2 {
-		t.Fatalf("%d sections, want 2: %+v", len(f.sections), f.sections)
+	// "[]" and "[a#b]" are invalid headers: each starts a section that
+	// matches nothing, so "after" does not land in [*.go].
+	if len(f.sections) != 4 {
+		t.Fatalf("%d sections, want 4: %+v", len(f.sections), f.sections)
 	}
 	want := []pair{{"key", "A ; not a comment"}, {"empty", ""}}
 	if !reflect.DeepEqual(f.sections[0].pairs, want) {
 		t.Errorf("[*] pairs %q, want %q", f.sections[0].pairs, want)
 	}
-	want = []pair{{"key", "go"}, {"after", "header-like line"}}
+	want = []pair{{"key", "go"}}
 	if f.sections[1].glob != "*.go" || !reflect.DeepEqual(f.sections[1].pairs, want) {
 		t.Errorf("second section %q %q, want *.go %q", f.sections[1].glob, f.sections[1].pairs, want)
+	}
+	want = []pair{{"after", "header-like line"}}
+	if !reflect.DeepEqual(f.sections[3].pairs, want) {
+		t.Errorf("[a#b] pairs %q, want %q", f.sections[3].pairs, want)
+	}
+	props := Properties{}
+	f.apply(props, "x.go")
+	if _, ok := props["after"]; ok || props["key"] != "go" {
+		t.Errorf("x.go properties %v: want key=go and no after", props)
 	}
 }
 

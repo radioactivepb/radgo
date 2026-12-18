@@ -142,6 +142,7 @@ func translate(pat []rune) (string, []numRange) {
 	level := 0
 	escaped := false
 	n := len(pat)
+	var stops []int // braceStops(pat), made at the first '{'
 	for i := 0; i < n; i++ {
 		c := pat[i]
 		if escaped {
@@ -178,7 +179,11 @@ func translate(pat []rune) (string, []numRange) {
 				b.WriteString(quote('['))
 			}
 		case '{':
-			pos, comma := scanBrace(pat, i+1)
+			if stops == nil {
+				stops = braceStops(pat)
+			}
+			pos := stops[i+1]
+			comma := pos < n && pat[pos] == ','
 			switch {
 			case !comma && pos < n:
 				inner := pat[i+1 : pos]
@@ -229,24 +234,27 @@ func translate(pat []rune) (string, []numRange) {
 	return b.String(), ranges
 }
 
-// scanBrace scans from i (just after a '{') for the first ',' or '}'
-// not escaped by a backslash. It returns the position where it stopped
-// (len(pat) if neither was found) and whether that was a ','.
-func scanBrace(pat []rune, i int) (int, bool) {
-	esc := false
-	for ; i < len(pat); i++ {
-		c := pat[i]
-		if !esc {
-			if c == ',' {
-				return i, true
-			}
-			if c == '}' {
-				return i, false
-			}
-		}
-		esc = c == '\\' && !esc
+// braceStops returns, for each position k of pat, the position of the
+// first ',' or '}' at or after k not escaped by a backslash, or
+// len(pat). Where a brace starts (just after a '{', never a backslash)
+// the escapes read the same as from the start of pat, so one pass
+// serves every '{' and a run of them is not quadratic.
+func braceStops(pat []rune) []int {
+	n := len(pat)
+	escaped := make([]bool, n)
+	for j := 1; j < n; j++ {
+		escaped[j] = pat[j-1] == '\\' && !escaped[j-1]
 	}
-	return i, false
+	stops := make([]int, n+1)
+	stops[n] = n
+	for k := n - 1; k >= 0; k-- {
+		if !escaped[k] && (pat[k] == ',' || pat[k] == '}') {
+			stops[k] = k
+		} else {
+			stops[k] = stops[k+1]
+		}
+	}
+	return stops
 }
 
 // negatedExcludesSlash keeps '/' out of "[!...]"; only TestVimOracle

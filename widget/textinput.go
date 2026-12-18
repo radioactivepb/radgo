@@ -75,7 +75,22 @@ type TextField struct {
 	// and Replace are not filtered, nor is text a screen reader or
 	// other assistive technology sets. Filter: unicode.IsDigit takes
 	// digits only.
-	Filter  func(rune) bool
+	Filter func(rune) bool
+	// Suggest, if set, offers completions in a list under the field as
+	// the user types: after each edit of the user's it is called with
+	// the text and the caret's byte offset, and the list shows what it
+	// returns (none closes it; at most 500 are kept). Down or Alt+Down
+	// asks for and opens the list without an edit. While it shows, Up
+	// and Down move the highlight, Enter or a click puts the
+	// highlighted suggestion in (Suggestion.Insert over its Start..End,
+	// as a user edit: one undo step, OnChange called) and Escape closes
+	// it; the keyboard stays in the field. A Suggestion's range lets it
+	// complete the word at the caret (a mention, a tag, a path) rather
+	// than the whole text. The list is drawn inside the window. To
+	// screen readers the field is then a combo box whose highlighted
+	// suggestion is its active descendant. It is ignored in a password
+	// field. New in 2.1.
+	Suggest func(text string, caret int) []Suggestion
 	scrollX float64
 	vmsg    fieldMsg // the validation message (SetError)
 	// lateCommit is set while commitHeld delivers a composition that
@@ -90,6 +105,7 @@ type TextField struct {
 	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
 	spin       *SpinBox             // the spin box the field belongs to, if any
+	combo      *ComboBox            // the combo box the field belongs to, if any
 
 	lead      Icon        // drawn at the start (SetLeadingIcon)
 	leadHook  func() Icon // the start icon instead of lead (search field's glass)
@@ -97,6 +113,8 @@ type TextField struct {
 	revealBtn bool        // SetRevealButton
 	btnHover  fieldButton // the button under the pointer
 	btnDown   fieldButton // the button pressed, until released
+
+	sug suggestState // the suggestion list (Suggest)
 }
 
 // fieldButton names a button inside a TextField's box.
@@ -120,6 +138,7 @@ func (f *TextField) init(placeholder string) {
 	f.ed.owner = &f.Base
 	f.ed.filter = &f.Filter
 	f.ContextMenu = f.EditMenu
+	f.sug.sel = -1
 	f.ed.onChange = func(s string) {
 		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
 			// A composition committed once the focus had moved on:
@@ -135,6 +154,7 @@ func (f *TextField) init(placeholder string) {
 		if f.changeHook != nil {
 			f.changeHook(s)
 		}
+		f.suggestEdited()
 	}
 	f.SetFocusable(true)
 }
@@ -152,7 +172,14 @@ func (f *TextField) Text() string { return f.ed.text }
 // SetText replaces the text, puts the caret at its end and clears the
 // undo history. Line breaks (LF, CR, U+0085, U+2028, U+2029) become
 // spaces. OnChange is called.
-func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
+func (f *TextField) SetText(s string) {
+	q := f.sug.quiet
+	f.sug.quiet = true
+	f.ed.setText(s)
+	f.sug.quiet = q
+	f.closeSuggest()
+	f.reveal()
+}
 
 // BindText keeps the field's text and v in step until unbind: the
 // field shows v's value now and whenever it changes (with SetText, so
@@ -176,7 +203,11 @@ func (f *TextField) BindText(v *Value[string]) (unbind func()) {
 // s (LF, CR, U+0085, U+2028, U+2029) become spaces. OnChange is called.
 // Like SetText it works on a read-only field.
 func (f *TextField) Replace(start, end int, s string) {
+	q := f.sug.quiet
+	f.sug.quiet = true
 	f.ed.replaceKeep(start, end, oneLine(s))
+	f.sug.quiet = q
+	f.closeSuggest()
 	f.reveal()
 }
 
@@ -591,6 +622,9 @@ func (f *TextField) Event(e Event) bool {
 		if f.OnKey != nil && f.OnKey(e) {
 			return true
 		}
+		if f.suggestKeyEvent(e) {
+			return true
+		}
 		if f.keyHook != nil && f.keyHook(e) {
 			return true
 		}
@@ -614,6 +648,9 @@ func (f *TextField) Event(e Event) bool {
 		f.ed.resetBlink()
 		if !e.Focused && f.ed.preedit != "" {
 			f.SetPreedit("", 0)
+		}
+		if !e.Focused {
+			f.closeSuggest()
 		}
 		if f.spin == nil {
 			// Validate on leaving only after an edit: tabbing through an

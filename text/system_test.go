@@ -1,11 +1,8 @@
 package text
 
 import (
-	"encoding/binary"
-	"math/bits"
 	"os"
 	"path/filepath"
-	"sort"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/font/sfnt"
@@ -115,93 +112,39 @@ func TestCJKVariableFallback(t *testing.T) {
 	}
 }
 
-// withWeightAxis returns the TrueType font b with an fvar table added
-// that gives it a wght axis from 100 to 900, default 400, as a gvar
-// variable font has. radlib draws such a font at its default instance.
-func withWeightAxis(t *testing.T, b []byte) []byte {
-	t.Helper()
-	be := binary.BigEndian
-	n := int(be.Uint16(b[4:]))
-	fvar := make([]byte, 16+20)
-	be.PutUint16(fvar[0:], 1)  // version 1.0
-	be.PutUint16(fvar[4:], 16) // axes array offset
-	be.PutUint16(fvar[6:], 2)
-	be.PutUint16(fvar[8:], 1)   // one axis
-	be.PutUint16(fvar[10:], 20) // axis record size
-	be.PutUint16(fvar[14:], 8)  // instance record size
-	copy(fvar[16:], "wght")
-	be.PutUint32(fvar[20:], 100<<16)
-	be.PutUint32(fvar[24:], 400<<16)
-	be.PutUint32(fvar[28:], 900<<16)
-	be.PutUint16(fvar[34:], 256) // axis name ID
-
-	type table struct {
-		tag  string
-		data []byte
-	}
-	var tabs []table
-	for i := 0; i < n; i++ {
-		r := b[12+16*i:]
-		off, ln := be.Uint32(r[8:]), be.Uint32(r[12:])
-		tabs = append(tabs, table{string(r[:4]), b[off : off+ln]})
-	}
-	tabs = append(tabs, table{"fvar", fvar})
-	sort.Slice(tabs, func(i, j int) bool { return tabs[i].tag < tabs[j].tag })
-	n = len(tabs)
-	out := make([]byte, 12+16*n)
-	copy(out, b[:4])
-	be.PutUint16(out[4:], uint16(n))
-	es := bits.Len(uint(n)) - 1
-	be.PutUint16(out[6:], uint16(16<<es))
-	be.PutUint16(out[8:], uint16(es))
-	be.PutUint16(out[10:], uint16(16*n-16<<es))
-	for i, tb := range tabs {
-		r := out[12+16*i:]
-		copy(r, tb.tag)
-		var sum uint32
-		p := append(append([]byte(nil), tb.data...), 0, 0, 0)
-		for k := 0; k+4 <= len(p); k += 4 {
-			sum += be.Uint32(p[k:])
-		}
-		be.PutUint32(r[4:], sum)
-		be.PutUint32(r[8:], uint32(len(out)))
-		be.PutUint32(r[12:], uint32(len(tb.data)))
-		out = append(out, tb.data...)
-		for len(out)%4 != 0 {
-			out = append(out, 0)
-		}
-	}
-	return out
-}
-
-// Issue #105: a variable font with a wght axis but TrueType outlines
-// (gvar) draws its default instance at every weight, so the Catalog
-// opens it once rather than making an identical Font per weight. A CFF2
-// font is still opened per weight, and weights past the end of its axis
-// share the instance at the end.
+// Issues #105 and #189: one Font per weight a variable font is drawn
+// at, CFF2 and TrueType alike, and weights past the end of its axis share
+// the instance at the end.
 func TestCatalogWeightOnlyWhereItVaries(t *testing.T) {
-	c := testCatalog(t, "cjk-vf.ttc")
-	b, err := os.ReadFile(filepath.Join("testdata", "dejavu.ttf"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "dejavu-vf.ttf")
-	if err := os.WriteFile(path, withWeightAxis(t, b), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	tt := func(weight int) *Font {
+	c := testCatalog(t, "cjk-vf.ttc", "notosansmono-vf-subset.ttf", "dejavu.ttf")
+	dir := filepath.Dir(c.all[0].Path)
+	open := func(name string, weight int) *Font {
 		t.Helper()
-		f, err := c.open(path, 0, weight)
+		f, err := c.open(filepath.Join(dir, name), 0, weight)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return f
 	}
-	if ax := tt(400).Sfnt().Axes(); len(ax) != 1 || ax[0].Tag != "wght" {
-		t.Fatalf("test font axes %+v", ax)
+	// A TrueType (gvar) variable font is drawn at the weight (#189),
+	// clamped to its axis (100 to 900).
+	tt := func(weight int) *Font { return open("notosansmono-vf-subset.ttf", weight) }
+	if tt(700) == tt(400) || tt(300) == tt(400) {
+		t.Error("TrueType variable font not opened per weight")
 	}
-	if tt(700) != tt(400) || tt(100) != tt(400) {
-		t.Error("TrueType variable font: one Font per weight, want one in all")
+	if tt(700) != tt(700) || tt(1000) != tt(900) || tt(50) != tt(100) {
+		t.Error("one weight opened twice, or weights past the axis not shared")
+	}
+	if tt(400).Sfnt().NormalizedCoords() != nil {
+		t.Error("default weight is not the default instance")
+	}
+	if a4, a7 := NewFace(16, tt(400)).Advance("W"), NewFace(16, tt(700)).Advance("W"); a4 != a7 {
+		// Monospace: the advance must not move with the weight.
+		t.Errorf("advance %v at 400, %v at 700", a4, a7)
+	}
+	// A font that is not variable is opened once.
+	if open("dejavu.ttf", 700) != open("dejavu.ttf", 400) {
+		t.Error("static font opened per weight")
 	}
 
 	cjk := filepath.Join(filepath.Dir(c.all[0].Path), "cjk-vf.ttc")

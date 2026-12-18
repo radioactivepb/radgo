@@ -784,8 +784,11 @@ useful under a headless compositor.
   cost. Line breaking measures text in blocks, so a
   ligature or kern across a block edge can move a break by a fraction
   of a pixel; each line is then shaped whole.
-- **Fonts.** No CFF2, and variable fonts render their default
-  instance (COLR variations too). Colour glyphs ignore the text colour's
+- **Fonts.** Variable fonts (TrueType gvar and CFF2) are drawn at the
+  weight asked for; `text.Font.Instance` picks other axes (wdth, opsz,
+  slnt), and a named style from `Font.Sfnt().NamedInstances()` draws
+  through it. Between line-breaking blocks the width estimate kerns with
+  the default instance's pairs. Colour glyphs ignore the text colour's
   alpha, as CSS does, except where they use the text colour.
 - **Window.** Touch, pen and touchpad gesture input (`TouchEvent`,
   `PenEvent`, `GestureEvent`) are not delivered on X11, where the X
@@ -831,9 +834,9 @@ useful under a headless compositor.
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
   set.
-- **Right to left.** Text is bidirectional and the `Calendar` grid
-  mirrors for right-to-left locales, but layouts (rows, forms, tabs) do
-  not mirror yet.
+- **Right to left.** Text is bidirectional, and layouts mirror in a
+  right-to-left subtree (`widget.DirRTL`; `Base.SetDirection` lists
+  what flips). `DocView` list markers still sit left of the item text.
 - **gfx.** Filters are the CSS shorthand functions plus a colour
   matrix; SVG's other filter primitives (lighting, turbulence,
   displacement, convolution) are not there.

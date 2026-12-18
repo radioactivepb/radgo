@@ -22,6 +22,13 @@ import (
 // none, such as "-5", "12 34" or a phone number, stays left to right,
 // as HTML's dir=auto does, so a SpinBox value keeps its sign at the
 // left.
+//
+// Validation: Validate checks the text, and SetError shows an error or
+// a FieldWarning of the app's (a name already taken, say); either way
+// the message appears under the field's box, in one line cut short
+// with an ellipsis, the box's border takes its colour, and the field
+// grows by the message's height while it shows. In a Form the labels
+// stay centred on the boxes. ValidateAll checks every field of a form.
 type TextField struct {
 	Base
 	ed          editor
@@ -44,8 +51,21 @@ type TextField struct {
 	// to let Up and Down move through a list while focus stays in a
 	// search box, or to bind keys of your own. It runs on the UI
 	// goroutine, like every widget callback.
-	OnKey   func(*KeyEvent) bool
-	scrollX float64
+	OnKey func(*KeyEvent) bool
+	// Validate, if set, checks the text: nil accepts it, a FieldWarning
+	// accepts it with a warning, and any other error shows its text
+	// under the field and makes it invalid (see SetError). It runs when
+	// the field loses the focus after its text changed, after every
+	// change while the field shows a message (so a value put right
+	// clears it at once, before OnChange), and on Check and ValidateAll.
+	// It is ignored in a SpinBox's field: set SpinBox.Validate.
+	Validate func(string) error
+	scrollX  float64
+	vmsg     fieldMsg // the validation message (SetError)
+	// lateCommit is set while commitHeld delivers a composition that
+	// ended with a focus move, so onChange validates it if the focus
+	// has left.
+	lateCommit bool
 
 	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
 	rightPad   float64              // room kept free at the end (spin box arrows)
@@ -67,6 +87,13 @@ func (f *TextField) init(placeholder string) {
 	f.ed.owner = &f.Base
 	f.ContextMenu = f.EditMenu
 	f.ed.onChange = func(s string) {
+		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
+			// A composition committed once the focus had moved on:
+			// validate as leaving after the edit would have.
+			f.Check()
+		} else {
+			f.revalidate()
+		}
 		if f.OnChange != nil {
 			f.OnChange(s)
 		}
@@ -143,6 +170,9 @@ func (f *TextField) ThemeChanged() { f.ed.layOK = false }
 func (f *TextField) Measure(c Constraints) Size {
 	t := f.Theme()
 	h := max(t.ControlHeight, f.ed.face().Metrics().LineHeight()+8)
+	if f.spin == nil {
+		h += f.vmsg.height(t)
+	}
 	return c.Clamp(Size{max(c.MinW, 200), h})
 }
 
@@ -161,7 +191,7 @@ func (f *TextField) inner() gfx.Rect {
 	if f.rtl() {
 		left = f.rightPad
 	}
-	return gfx.Rect{X: t.Padding*0.8 + left, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.leftPad-f.rightPad), H: f.rect.H}
+	return gfx.Rect{X: t.Padding*0.8 + left, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.leftPad-f.rightPad), H: f.boxH()}
 }
 
 // textOrigin returns where the layout's top left goes. Right to left,
@@ -174,7 +204,7 @@ func (f *TextField) textOrigin() (float64, float64) {
 	if f.rtl() {
 		x += max(0, in.W-2-f.extent(l))
 	}
-	return x, (f.rect.H - l.Height) / 2
+	return x, (f.boxH() - l.Height) / 2
 }
 
 // extent is how far right the one-line layout l reaches: its ink, or a
@@ -214,19 +244,24 @@ func (f *TextField) reveal() {
 func (f *TextField) Paint(p *Painter) {
 	t := p.Theme
 	r := f.Bounds()
-	bg, border := t.Field, t.BorderStrong
+	r.H = f.boxH()
+	focused := f.focused && f.Root().WindowFocused()
+	bg, border, ring := t.Field, t.BorderStrong, t.Accent
 	if f.Disabled() {
 		bg = Mix(t.Field, t.Window, 0.6)
 		border = t.Border
-	} else if f.focused && f.Root().WindowFocused() {
+	} else if c, ok := f.fieldMessage().color(t); ok {
+		// An error or warning keeps its colour with the focus too.
+		border, ring = c, c
+	} else if focused {
 		border = t.Accent
 	} else if f.hovered {
 		border = Mix(t.BorderStrong, t.Text, 0.25)
 	}
 	p.FillRound(r, t.Radius, bg)
 	p.StrokeRound(r, t.Radius, t.BorderWidth, border)
-	if f.focused && f.Root().WindowFocused() {
-		p.StrokeRound(r, t.Radius, t.FocusWidth, t.Accent.WithAlpha(110))
+	if focused {
+		p.StrokeRound(r, t.Radius, t.FocusWidth, ring.WithAlpha(110))
 	}
 	in := f.inner()
 	p.Save()
@@ -234,6 +269,9 @@ func (f *TextField) Paint(p *Painter) {
 	x, y := f.textOrigin()
 	f.ed.paint(p, x, y, f.Placeholder, math.Inf(-1), math.Inf(1))
 	p.Restore()
+	if f.spin == nil {
+		f.vmsg.paint(p, &f.Base, r.H, t.Padding*0.8)
+	}
 }
 
 // Event handles an input event for the TextField and reports whether it used it (Widget).
@@ -272,6 +310,17 @@ func (f *TextField) Event(e Event) bool {
 		f.ed.resetBlink()
 		if !e.Focused && f.ed.preedit != "" {
 			f.SetPreedit("", 0)
+		}
+		if f.spin == nil {
+			// Validate on leaving only after an edit: tabbing through an
+			// empty required field shows nothing until the form is
+			// checked, and an error the app set (SetError) stays until
+			// the text changes.
+			if e.Focused {
+				f.vmsg.seen = f.ed.text
+			} else if f.Validate != nil && f.ed.text != f.vmsg.seen {
+				f.Check()
+			}
 		}
 		if f.focusHook != nil {
 			f.focusHook(e.Focused)
@@ -754,6 +803,8 @@ func (f *TextField) holdPreedit() string { return f.ed.holdPreedit() }
 
 func (f *TextField) commitHeld(pre string) {
 	if f.ed.heldIs(pre) {
+		f.lateCommit = true
+		defer func() { f.lateCommit = false }()
 		f.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
 	}
 }

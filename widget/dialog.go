@@ -52,12 +52,13 @@ func NewDialog(title string, body Widget) *Dialog {
 // dialog's other buttons and returns it. A click calls fn and then
 // closes the dialog when fn returns true; a nil fn just closes it, so
 // fn can return false to keep the dialog open (say, while a field is
-// invalid). fn runs while the dialog is still showing; it may show
-// another dialog and return true, and this one closes beneath it. When
-// kind is ButtonPrimary and the dialog has no Default yet, the button
-// becomes the Default that Enter clicks. It may be called before or
-// after ShowDialog. d must come from NewDialog: on the zero Dialog,
-// which has no button row, the button is returned but not added.
+// invalid: return ValidateAll(d) == nil). fn runs while the dialog is
+// still showing; it may show another dialog and return true, and this
+// one closes beneath it. When kind is ButtonPrimary and the dialog has
+// no Default yet, the button becomes the Default that Enter clicks. It
+// may be called before or after ShowDialog. d must come from NewDialog:
+// on the zero Dialog, which has no button row, the button is returned
+// but not added.
 func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button {
 	b := NewButton(label, func() {
 		if fn == nil || fn() {
@@ -257,13 +258,23 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 // Dropdown shows the chosen option and opens a menu of all options when
 // clicked (or with Space, Enter, or Alt+Down). Make one with
 // NewDropdown. In a right-to-left layout (Base.Direction) the choice is
-// at the right and the arrow at the left.
+// at the right and the arrow at the left. Validate and SetError show an
+// error or warning under the box, as on a TextField.
 type Dropdown struct {
 	Button
 	options  []string
 	sel      int
 	OnChange func(index int) // the user picked another option, if set
-	menuOpen bool            // its menu is showing
+	// Validate, if set, checks the chosen index (-1 or another index
+	// outside the options when none is chosen), as TextField.Validate
+	// checks text: nil accepts it, a FieldWarning accepts it with a
+	// warning, and any other error shows under the box and makes it
+	// invalid. It runs when the user picks another option (before
+	// OnChange), when Select changes the choice while a message shows,
+	// and on Check and ValidateAll.
+	Validate func(index int) error
+	menuOpen bool     // its menu is showing
+	vmsg     fieldMsg // the validation message (SetError)
 	// changeHook is told of a pick before OnChange (DropdownOf).
 	changeHook func(index int)
 }
@@ -291,8 +302,18 @@ func (d *Dropdown) label() string {
 func (d *Dropdown) Selected() int { return d.sel }
 
 // Select chooses option i without calling OnChange; an i outside the
-// options shows no text.
+// options shows no text. While the dropdown shows a message, Validate
+// (if set) runs again on the new choice.
 func (d *Dropdown) Select(i int) {
+	old := d.sel
+	d.choose(i)
+	if d.Validate != nil && d.vmsg.err != nil && i != old {
+		d.SetError(d.Validate(i))
+	}
+}
+
+// choose is Select without validating.
+func (d *Dropdown) choose(i int) {
 	d.sel = i
 	d.SetText(d.label())
 }
@@ -303,7 +324,10 @@ func (d *Dropdown) open() {
 		checked := i == d.sel
 		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() {
 			if i != d.sel {
-				d.Select(i)
+				d.choose(i)
+				if d.Validate != nil {
+					d.SetError(d.Validate(i))
+				}
 				if d.changeHook != nil {
 					d.changeHook(i)
 				}
@@ -316,7 +340,8 @@ func (d *Dropdown) open() {
 	wr := d.WindowRect()
 	d.menuOpen = true
 	d.Invalidate()
-	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, func() {
+	// Below the box, over the message under it.
+	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}, window.PopupBelow, func() {
 		d.menuOpen = false
 		d.Invalidate()
 	})
@@ -330,7 +355,7 @@ func (d *Dropdown) Measure(c Constraints) Size {
 	for _, o := range d.options {
 		w = max(w, f.Advance(o))
 	}
-	return c.Clamp(Size{w + 2*th.Padding + 22, th.ControlHeight})
+	return c.Clamp(Size{w + 2*th.Padding + 22, th.ControlHeight + d.vmsg.height(th)})
 }
 
 // Paint draws the Dropdown (Widget).
@@ -340,21 +365,26 @@ func (d *Dropdown) Paint(p *Painter) {
 	d.lay = nil
 	text := d.text
 	d.text = ""
-	d.Button.Paint(p)
+	box := d.Bounds()
+	box.H = d.boxH()
+	d.Button.paintIn(p, box)
 	d.text = text
 	d.lay = saved
 	col := th.Text
 	if d.Disabled() {
 		col = th.TextDisabled
+	} else if c, ok := d.vmsg.color(th); ok {
+		p.StrokeRound(box, th.Radius, th.BorderWidth, c)
 	}
-	y := (d.rect.H - th.Body().Metrics().LineHeight()) / 2
+	d.vmsg.paint(p, &d.Base, box.H, th.Padding)
+	y := (box.H - th.Body().Metrics().LineHeight()) / 2
 	tx, cx := th.Padding, d.rect.W-th.Padding-3
 	if d.rtl() {
 		// The choice at the right (the start), the arrow at the left.
 		tx, cx = d.rect.W-th.Padding-th.Body().Advance(d.text), th.Padding+3
 	}
 	p.DrawText(th.Body(), d.text, tx, y, col)
-	p.Chevron(cx, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
+	p.Chevron(cx, box.H/2, 8, 1, 1.5, th.TextMuted)
 }
 
 // Event handles an input event for the Dropdown and reports whether it used it (Widget).

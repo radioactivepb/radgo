@@ -98,7 +98,7 @@ func (s *SearchField) fire() {
 // that is what it last ran with.
 func (s *SearchField) Clear() { s.SetText("") }
 
-func (s *SearchField) iconSize() float64 { return min(16, s.rect.H-8) }
+func (s *SearchField) iconSize() float64 { return min(16, s.boxH()-8) }
 
 func (s *SearchField) updatePads() {
 	t := s.Theme()
@@ -119,7 +119,7 @@ func (s *SearchField) clearRect() gfx.Rect {
 	if s.Text() == "" {
 		return gfx.Rect{}
 	}
-	h := s.rect.H
+	h := s.boxH()
 	r := gfx.Rect{X: s.rect.W - h, Y: 0, W: h, H: h}
 	if s.rtl() {
 		r = mirrorX(r, s.rect.W)
@@ -138,7 +138,7 @@ func (s *SearchField) Paint(p *Painter) {
 	s.TextField.Paint(p)
 	t := p.Theme
 	is := s.iconSize()
-	y := (s.rect.H - is) / 2
+	y := (s.boxH() - is) / 2
 	ic := s.Icon
 	if ic == nil {
 		ic = searchIcon

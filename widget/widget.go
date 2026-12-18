@@ -96,6 +96,9 @@ type Base struct {
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache
 	accDirty bool
+	// accBusy and accInvalid are the a11y.Busy and a11y.Invalid states
+	// set by SetAccessBusy and SetAccessInvalid.
+	accBusy, accInvalid bool
 
 	// measure cache
 	mcOK bool

@@ -261,9 +261,11 @@ func (a *Access) sync(r *Root) {
 		a.remove(r)
 		return
 	}
+	said := r.announced
+	r.announced = nil
 	ad := a.adapter()
 	if ad == nil || !ad.Active() {
-		return
+		return // nobody listens: announcements are dropped
 	}
 	if s := r.accessStamp(); s != r.accSent {
 		title := ""
@@ -273,6 +275,20 @@ func (a *Access) sync(r *Root) {
 		ad.Update(r.accessWin, r.AccessTree(title))
 		r.accSent = s
 	}
+	// After the tree, so that an announcement of what changed follows
+	// the change.
+	if an, ok := ad.(announcer); ok {
+		for _, m := range said {
+			an.Announce(r.accessWin, m.text, m.p)
+		}
+	}
+}
+
+// announcer is the part of *a11y.Adapter that Root.Announce uses. It is
+// apart from accessAdapter so that adapters without it (tests') still
+// serve.
+type announcer interface {
+	Announce(win uint32, text string, p a11y.Politeness)
 }
 
 // Events an Access posts to the app's queue from the adapter.

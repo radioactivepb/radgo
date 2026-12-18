@@ -164,6 +164,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type BannerKind](<#BannerKind>)
   - [func (k BannerKind) String() string](<#BannerKind.String>)
 - [type Base](<#Base>)
+  - [func (b \*Base) AccessBusy() bool](<#Base.AccessBusy>)
+  - [func (b \*Base) AccessInvalid() bool](<#Base.AccessInvalid>)
   - [func (b \*Base) Add(ws ...Widget)](<#Base.Add>)
   - [func (b \*Base) Arrange()](<#Base.Arrange>)
   - [func (b \*Base) Bounds() gfx.Rect](<#Base.Bounds>)
@@ -187,6 +189,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (b \*Base) Remove(w Widget)](<#Base.Remove>)
   - [func (b \*Base) Root() \*Root](<#Base.Root>)
   - [func (b \*Base) Self() Widget](<#Base.Self>)
+  - [func (b \*Base) SetAccessBusy(busy bool)](<#Base.SetAccessBusy>)
+  - [func (b \*Base) SetAccessInvalid(invalid bool)](<#Base.SetAccessInvalid>)
   - [func (b \*Base) SetChildren(ws ...Widget)](<#Base.SetChildren>)
   - [func (b \*Base) SetClip(c bool)](<#Base.SetClip>)
   - [func (b \*Base) SetDirection(d Direction)](<#Base.SetDirection>)
@@ -626,6 +630,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) After(d time.Duration, fn func()) (cancel func())](<#Root.After>)
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
+  - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
   - [func (r \*Root) Clipboard() string](<#Root.Clipboard>)
   - [func (r \*Root) ClipboardData(mime string) ([]byte, bool)](<#Root.ClipboardData>)
   - [func (r \*Root) ClipboardTypes() []string](<#Root.ClipboardTypes>)
@@ -2265,6 +2270,24 @@ type Base struct {
 }
 ```
 
+<a name="Base.AccessBusy"></a>
+### func (\*Base) AccessBusy
+
+```go
+func (b *Base) AccessBusy() bool
+```
+
+AccessBusy reports whether SetAccessBusy marked the widget busy.
+
+<a name="Base.AccessInvalid"></a>
+### func (\*Base) AccessInvalid
+
+```go
+func (b *Base) AccessInvalid() bool
+```
+
+AccessInvalid reports whether SetAccessInvalid marked the widget invalid.
+
 <a name="Base.Add"></a>
 ### func (\*Base) Add
 
@@ -2471,6 +2494,24 @@ func (b *Base) Self() Widget
 ```
 
 Self returns the widget that embeds b, once it is in a tree.
+
+<a name="Base.SetAccessBusy"></a>
+### func (\*Base) SetAccessBusy
+
+```go
+func (b *Base) SetAccessBusy(busy bool)
+```
+
+SetAccessBusy marks the widget busy (a11y.Busy) for assistive technologies, or clears the mark: set it while a background task loads or changes what the widget shows (a list being filled, a pane being refreshed) and clear it when the task ends, so that a screen reader can say the content is not ready yet. A widget with no node of its own (a layout container without a Label) gets a group node for it. It changes nothing on screen; show progress as well.
+
+<a name="Base.SetAccessInvalid"></a>
+### func (\*Base) SetAccessInvalid
+
+```go
+func (b *Base) SetAccessInvalid(invalid bool)
+```
+
+SetAccessInvalid marks the widget's value invalid (a11y.Invalid) for assistive technologies, or clears the mark: set it when form validation refuses what was entered in a field, and say why in text the user can reach (a label beside the field, or Root.Announce). A widget with no node of its own is not marked. It changes nothing on screen; show the error as well.
 
 <a name="Base.SetChildren"></a>
 ### func (\*Base) SetChildren
@@ -8294,6 +8335,53 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func())
 ```
 
 Animate calls fn once per displayed frame, with the frame time, until it returns false. fn should Invalidate what it changes. It returns a function that stops the animation. A closed window displays no frames, so an animation ends, without another call, when the Root's window closes.
+
+<a name="Root.Announce"></a>
+### func (\*Root) Announce
+
+```go
+func (r *Root) Announce(text string, p a11y.Politeness)
+```
+
+Announce asks screen readers to say text without moving the focus, as a live region does on the web: a status change that shows nowhere focusable, such as "3 files copied", "Saved" or "Connection lost". p says whether it waits until the screen reader has finished what it is saying (a11y.Polite) or interrupts it (a11y.Assertive, for errors that need attention now).
+
+The text goes out at the next Root.Step(nil), after that frame's tree, through the root's Access (Run makes one): on Linux as AT\-SPI's announcement event (Orca 46 and later read it), on macOS as an NSAccessibility announcement. It is dropped when the root has no Access, when no assistive technology listens, and on platforms without an adapter (Windows for now). Space around the text is trimmed and the text is cut to 1024 bytes; empty or all\-space text is ignored and takes no place in the queue. At most 8 announcements wait for one frame; more drop the oldest. Call it on the UI goroutine.
+
+A Toast is announced already; use Announce for what the app does not show as a toast.
+
+<details><summary>Example</summary>
+<p>
+
+Form validation and a background task, told to screen readers: a refused field is marked invalid and the reason announced; a list is marked busy while it loads, and the result announced when it is done.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	email := widget.NewTextField("Email")
+	results := widget.NewList(0, nil)
+	var root *widget.Root // the window's Root, showing email and results
+
+	// On Save:
+	if email.Text() == "" {
+		email.SetAccessInvalid(true)
+		root.Announce("Email is required", a11y.Assertive)
+	}
+	// When a search starts, and when its result is back on the UI
+	// goroutine:
+	results.SetAccessBusy(true)
+	results.SetAccessBusy(false)
+	root.Announce("3 results", a11y.Polite)
+}
+```
+
+</p>
+</details>
 
 <a name="Root.Clipboard"></a>
 ### func (\*Root) Clipboard

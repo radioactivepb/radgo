@@ -125,7 +125,8 @@ func TestUIScaleSteps(t *testing.T) {
 func TestUIScaleLayoutAndInput(t *testing.T) {
 	clicks := 0
 	b := NewButton("Press", func() { clicks++ })
-	r, h := newTestRoot(t, 400, 300, Column(NewLabel("top"), b))
+	f := NewTextField("")
+	r, h := newTestRoot(t, 400, 300, Column(NewLabel("top"), b, f).WithAlign(AlignStart))
 	r.SetUIScale(2)
 	if c := r.Content().WidgetBase().Rect(); c.W != 200 || c.H != 150 {
 		t.Fatalf("content %v, want 200x150", c)
@@ -141,6 +142,21 @@ func TestUIScaleLayoutAndInput(t *testing.T) {
 	click(r, br.X+br.W/2, br.Y+br.H/2)
 	if clicks != 1 {
 		t.Fatalf("a click at the button's unzoomed place pressed it")
+	}
+	// A drop lands where the host says, in its pixels.
+	fr := f.WindowRect()
+	fx, fy := (fr.X+fr.W/2)*2, (fr.Y+fr.H/2)*2
+	r.Handle(window.DropEvent{Kind: window.DropEnter, X: fr.X + fr.W/2, Y: fr.Y + fr.H/2, Mimes: []string{"text/plain"}})
+	if r.DropTarget() != nil {
+		t.Errorf("drop target %v at the field's unzoomed place", r.DropTarget())
+	}
+	r.Handle(window.DropEvent{Kind: window.DropMove, X: fx, Y: fy})
+	if r.DropTarget() != f {
+		t.Fatalf("drop target %v, want the field", r.DropTarget())
+	}
+	r.Handle(window.DropEvent{Kind: window.DropDrop, X: fx, Y: fy, Mime: "text/plain", Data: []byte("dropped")})
+	if f.Text() != "dropped" {
+		t.Errorf("field %q after the drop", f.Text())
 	}
 	// The host's framebuffer is still the host's size times its scale.
 	if err := r.Frame(); err != nil {
@@ -273,6 +289,36 @@ func TestUIScaleFollowOnThenOff(t *testing.T) {
 		if r.zoom() != 1.25 || r.Content().WidgetBase().Rect().W != 320 {
 			t.Errorf("%s: on again: zoom %v, content width %v; want 1.25 and 320", how, r.zoom(), r.Content().WidgetBase().Rect().W)
 		}
+	}
+}
+
+// scrollProbe records the scroll deltas it is given.
+type scrollProbe struct {
+	Base
+	got []gfx.Point
+}
+
+func (p *scrollProbe) Event(e Event) bool {
+	if pe, ok := e.(*PointerEvent); ok && pe.Kind == PointerScroll {
+		p.got = append(p.got, pe.Scroll)
+		return true
+	}
+	return false
+}
+
+// A touchpad's pixel deltas are divided by the zoom, so content moves
+// 1:1 under the fingers; wheel notches are passed on as they are.
+func TestUIScalePreciseScroll(t *testing.T) {
+	p := &scrollProbe{}
+	r, _ := newTestRoot(t, 400, 300, p)
+	r.SetUIScale(2)
+	r.Handle(window.ScrollEvent{X: 100, Y: 100, DX: 10, DY: 30, Precise: true})
+	r.Handle(window.ScrollEvent{X: 100, Y: 100, DY: 3})
+	r.ResetZoom()
+	r.Handle(window.ScrollEvent{X: 100, Y: 100, DY: 30, Precise: true})
+	want := []gfx.Point{{X: 5, Y: 15}, {Y: 3}, {Y: 30}}
+	if fmt.Sprint(p.got) != fmt.Sprint(want) {
+		t.Errorf("scrolls %v, want %v", p.got, want)
 	}
 }
 

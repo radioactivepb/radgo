@@ -1833,7 +1833,14 @@ func (r *Root) Handle(ev window.Event) {
 		r.buttonOn(from, r.fromHost(e.X, e.Y, off), e.Button, e.Pressed)
 	case window.ScrollEvent:
 		r.mods = e.Mods
-		r.scroll(r.fromHost(e.X, e.Y, off), gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
+		d := gfx.Point{X: e.DX, Y: e.DY}
+		if z := r.zoom(); e.Precise && z != 1 {
+			// A touchpad's pixels are the host's: divided by the zoom
+			// the content moves 1:1 under the fingers. Wheel notches
+			// scroll by lines, which are zoomed already.
+			d = gfx.Point{X: d.X / z, Y: d.Y / z}
+		}
+		r.scroll(r.fromHost(e.X, e.Y, off), d, e.Precise)
 	case window.KeyEvent:
 		r.mods = e.Mods
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})

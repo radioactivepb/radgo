@@ -53,7 +53,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### The event loop
 
@@ -69,7 +69,7 @@ From any other goroutine (a file watcher, a network reply, a tray callback), han
 
 ### Zero values
 
-Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar and Spinner work as zero values (or struct literals), with the zero fields meaning what their docs say.
+Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar, Spinner and Badge work as zero values (or struct literals), with the zero fields meaning what their docs say.
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
@@ -114,6 +114,18 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type AppOptions](<#AppOptions>)
 - [type Attacher](<#Attacher>)
 - [type Axis](<#Axis>)
+- [type Badge](<#Badge>)
+  - [func NewBadge(s string) \*Badge](<#NewBadge>)
+  - [func NewCountBadge(n int) \*Badge](<#NewCountBadge>)
+  - [func (b \*Badge) Access(c \*AccessContext)](<#Badge.Access>)
+  - [func (b \*Badge) Count() int](<#Badge.Count>)
+  - [func (b \*Badge) Measure(c Constraints) Size](<#Badge.Measure>)
+  - [func (b \*Badge) Paint(p \*Painter)](<#Badge.Paint>)
+  - [func (b \*Badge) SetCount(n int)](<#Badge.SetCount>)
+  - [func (b \*Badge) SetText(s string)](<#Badge.SetText>)
+  - [func (b \*Badge) Text() string](<#Badge.Text>)
+  - [func (b \*Badge) ThemeChanged()](<#Badge.ThemeChanged>)
+- [type BadgeKind](<#BadgeKind>)
 - [type Base](<#Base>)
   - [func (b \*Base) Add(ws ...Widget)](<#Base.Add>)
   - [func (b \*Base) Arrange()](<#Base.Arrange>)
@@ -159,6 +171,24 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func HTMLBlocks(n \*html.Node, o \*HTMLOptions) ([]Block, error)](<#HTMLBlocks>)
   - [func MarkdownBlocks(doc \*markdown.Node) []Block](<#MarkdownBlocks>)
 - [type BlockKind](<#BlockKind>)
+- [type Breadcrumb](<#Breadcrumb>)
+  - [func NewBreadcrumb(segments ...string) \*Breadcrumb](<#NewBreadcrumb>)
+  - [func (b \*Breadcrumb) Access(c \*AccessContext)](<#Breadcrumb.Access>)
+  - [func (b \*Breadcrumb) AccessRequest(key int, r a11y.Request) bool](<#Breadcrumb.AccessRequest>)
+  - [func (b \*Breadcrumb) Arrange()](<#Breadcrumb.Arrange>)
+  - [func (b \*Breadcrumb) CancelEdit()](<#Breadcrumb.CancelEdit>)
+  - [func (b \*Breadcrumb) Cursor() window.Cursor](<#Breadcrumb.Cursor>)
+  - [func (b \*Breadcrumb) Edit()](<#Breadcrumb.Edit>)
+  - [func (b \*Breadcrumb) Editing() bool](<#Breadcrumb.Editing>)
+  - [func (b \*Breadcrumb) Event(e Event) bool](<#Breadcrumb.Event>)
+  - [func (b \*Breadcrumb) Measure(c Constraints) Size](<#Breadcrumb.Measure>)
+  - [func (b \*Breadcrumb) Overflows() bool](<#Breadcrumb.Overflows>)
+  - [func (b \*Breadcrumb) Paint(p \*Painter)](<#Breadcrumb.Paint>)
+  - [func (b \*Breadcrumb) PaintsHover() bool](<#Breadcrumb.PaintsHover>)
+  - [func (b \*Breadcrumb) Segments() []string](<#Breadcrumb.Segments>)
+  - [func (b \*Breadcrumb) SetIcon(i int, ic Icon)](<#Breadcrumb.SetIcon>)
+  - [func (b \*Breadcrumb) SetSegments(segments ...string)](<#Breadcrumb.SetSegments>)
+  - [func (b \*Breadcrumb) ThemeChanged()](<#Breadcrumb.ThemeChanged>)
 - [type Button](<#Button>)
   - [func NewButton(label string, onClick func()) \*Button](<#NewButton>)
   - [func NewIconButton(ic Icon, label string, onClick func()) \*Button](<#NewIconButton>)
@@ -197,6 +227,21 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*Checkbox) Checked() bool](<#Checkbox.Checked>)
   - [func (c \*Checkbox) SetChecked(v bool)](<#Checkbox.SetChecked>)
 - [type ChildOffsetter](<#ChildOffsetter>)
+- [type Chip](<#Chip>)
+  - [func NewChip(s string) \*Chip](<#NewChip>)
+  - [func (c \*Chip) Access(ac \*AccessContext)](<#Chip.Access>)
+  - [func (c \*Chip) AccessRequest(key int, r a11y.Request) bool](<#Chip.AccessRequest>)
+  - [func (c \*Chip) Event(e Event) bool](<#Chip.Event>)
+  - [func (c \*Chip) HitTest(p gfx.Point) bool](<#Chip.HitTest>)
+  - [func (c \*Chip) Measure(cs Constraints) Size](<#Chip.Measure>)
+  - [func (c \*Chip) Overflows() bool](<#Chip.Overflows>)
+  - [func (c \*Chip) Paint(p \*Painter)](<#Chip.Paint>)
+  - [func (c \*Chip) PaintsHover() bool](<#Chip.PaintsHover>)
+  - [func (c \*Chip) Selected() bool](<#Chip.Selected>)
+  - [func (c \*Chip) SetSelected(on bool)](<#Chip.SetSelected>)
+  - [func (c \*Chip) SetText(s string)](<#Chip.SetText>)
+  - [func (c \*Chip) Text() string](<#Chip.Text>)
+  - [func (c \*Chip) ThemeChanged()](<#Chip.ThemeChanged>)
 - [type Choice](<#Choice>)
 - [type Clipboarder](<#Clipboarder>)
 - [type CodeEditor](<#CodeEditor>)
@@ -341,6 +386,17 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DropdownOf[T]) Options() []Choice[T]](<#DropdownOf[T].Options>)
   - [func (d \*DropdownOf[T]) SelectItem(v T) bool](<#DropdownOf[T].SelectItem>)
   - [func (d \*DropdownOf[T]) SelectedItem() (T, bool)](<#DropdownOf[T].SelectedItem>)
+- [type EmptyState](<#EmptyState>)
+  - [func NewEmptyState(icon Icon, title, body string) \*EmptyState](<#NewEmptyState>)
+  - [func (e \*EmptyState) Action() \*Button](<#EmptyState.Action>)
+  - [func (e \*EmptyState) Arrange()](<#EmptyState.Arrange>)
+  - [func (e \*EmptyState) Measure(c Constraints) Size](<#EmptyState.Measure>)
+  - [func (e \*EmptyState) Paint(p \*Painter)](<#EmptyState.Paint>)
+  - [func (e \*EmptyState) SetAction(label string, onClick func())](<#EmptyState.SetAction>)
+  - [func (e \*EmptyState) SetText(s string)](<#EmptyState.SetText>)
+  - [func (e \*EmptyState) SetTitle(s string)](<#EmptyState.SetTitle>)
+  - [func (e \*EmptyState) Text() string](<#EmptyState.Text>)
+  - [func (e \*EmptyState) Title() string](<#EmptyState.Title>)
 - [type Event](<#Event>)
 - [type Expander](<#Expander>)
   - [func NewExpander(title string, content Widget) \*Expander](<#NewExpander>)
@@ -429,12 +485,14 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Overflows() bool](<#List.Overflows>)
   - [func (l \*List) Paint(p \*Painter)](<#List.Paint>)
   - [func (l \*List) PaintOver(p \*Painter)](<#List.PaintOver>)
+  - [func (l \*List) Placeholder() Widget](<#List.Placeholder>)
   - [func (l \*List) Refresh()](<#List.Refresh>)
   - [func (l \*List) ScrollToRow(i int)](<#List.ScrollToRow>)
   - [func (l \*List) Select(i int)](<#List.Select>)
   - [func (l \*List) Selected() []int](<#List.Selected>)
   - [func (l \*List) SelectedIndex() int](<#List.SelectedIndex>)
   - [func (l \*List) SetCount(n int)](<#List.SetCount>)
+  - [func (l \*List) SetPlaceholder(w Widget)](<#List.SetPlaceholder>)
 - [type ListOf](<#ListOf>)
   - [func NewListOf[T comparable](items []T, label func(T) string) \*ListOf[T]](<#NewListOf>)
   - [func (l \*ListOf[T]) Item(i int) T](<#ListOf[T].Item>)
@@ -706,6 +764,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
+  - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
   - [func (t \*Table) SetSortColumn(col int, ascending bool)](<#Table.SetSortColumn>)
   - [func (t \*Table) SortColumn() (col int, ascending bool)](<#Table.SortColumn>)
 - [type TableColumn](<#TableColumn>)
@@ -867,6 +926,12 @@ const (
     // result when the text changes style every few bytes.
     DefaultHTMLMaxSpans = 1 << 16
 )
+```
+
+<a name="DefaultBadgeMax"></a>DefaultBadgeMax is the largest count a count Badge shows in full when its Max is 0: larger counts read "99\+".
+
+```go
+const DefaultBadgeMax = 99
 ```
 
 <a name="DefaultCodeTabWidth"></a>DefaultCodeTabWidth is the tab width of a CodeEditor whose TabWidth is zero, in columns.
@@ -1540,6 +1605,183 @@ const (
 )
 ```
 
+<a name="Badge"></a>
+## type Badge
+
+Badge is a small pill with a short text or a count: the number of unread messages beside a chat, a status word ("New", "Beta"). With Dot set it is a small dot of the same colour without text, for "something new here". A badge takes no input and no focus.
+
+A count badge (NewCountBadge, SetCount) shows nothing while its count is 0 or less: it measures 0 by 0 and paints nothing, so it can stay in its row. A Flex still keeps its gap around it; call SetHidden as well to drop that.
+
+The pill keeps its natural height when its container stretches it, centred vertically, and sits at the start of a wider rectangle (the right in a right\-to\-left layout). To put a badge on the corner of another widget (an avatar, an icon), lay them in a Stack and give the badge a Margin.
+
+Assistive technologies read it as static text with what it shows ("3", "99\+", or the text); set Base.Label for a fuller name such as "3 unread messages". A Dot badge has no text of its own, so give it a Label.
+
+The zero Badge is usable: an empty neutral text badge, which shows nothing until SetText gives it a text.
+
+```go
+type Badge struct {
+    Base
+    // Kind picks the colours; the zero value is BadgeNeutral.
+    Kind BadgeKind
+    // Max is the largest count shown in full; a larger count reads Max
+    // followed by "+". 0 or less means DefaultBadgeMax. Text badges
+    // ignore it.
+    Max int
+    // Dot draws a small dot instead of the text or count. A count badge
+    // whose count is 0 or less shows no dot either.
+    Dot bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBadge"></a>
+### func NewBadge
+
+```go
+func NewBadge(s string) *Badge
+```
+
+NewBadge returns a neutral badge showing s.
+
+<a name="NewCountBadge"></a>
+### func NewCountBadge
+
+```go
+func NewCountBadge(n int) *Badge
+```
+
+NewCountBadge returns an accent\-coloured badge showing the count n (nothing while n is 0 or less).
+
+<details><summary>Example</summary>
+<p>
+
+Unread counts beside the chats in a sidebar, and a status word.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	unread := widget.NewCountBadge(3)
+	unread.SetLabel("3 unread messages") // what a screen reader says
+	beta := widget.NewBadge("Beta")
+	_ = widget.Row(widget.NewLabel("Team chat"), widget.NewSpacer(), unread, beta)
+
+	unread.SetCount(250)
+	fmt.Printf("%q\n", unread.Text())
+	unread.SetCount(0) // shows nothing now
+	fmt.Printf("%q\n", unread.Text())
+}
+```
+
+#### Output
+
+```
+"99+"
+""
+```
+
+</p>
+</details>
+
+<a name="Badge.Access"></a>
+### func (\*Badge) Access
+
+```go
+func (b *Badge) Access(c *AccessContext)
+```
+
+Access describes the badge as static text (Accessible).
+
+<a name="Badge.Count"></a>
+### func (\*Badge) Count
+
+```go
+func (b *Badge) Count() int
+```
+
+Count returns the count of a count badge, or 0 for a text badge.
+
+<a name="Badge.Measure"></a>
+### func (\*Badge) Measure
+
+```go
+func (b *Badge) Measure(c Constraints) Size
+```
+
+Measure returns the pill's size: as tall as the theme's small text plus a little, at least as wide as tall. A badge that shows nothing measures 0 by 0.
+
+<a name="Badge.Paint"></a>
+### func (\*Badge) Paint
+
+```go
+func (b *Badge) Paint(p *Painter)
+```
+
+Paint draws the pill and its text, or the dot.
+
+<a name="Badge.SetCount"></a>
+### func (\*Badge) SetCount
+
+```go
+func (b *Badge) SetCount(n int)
+```
+
+SetCount makes b a count badge showing n (nothing while n is 0 or less). Its Kind is left as it is.
+
+<a name="Badge.SetText"></a>
+### func (\*Badge) SetText
+
+```go
+func (b *Badge) SetText(s string)
+```
+
+SetText makes b a text badge showing s.
+
+<a name="Badge.Text"></a>
+### func (\*Badge) Text
+
+```go
+func (b *Badge) Text() string
+```
+
+Text returns what the badge shows: its text, or its count as text ("7", "99\+"; "" for a count of 0 or less). A Dot badge returns the same, though it draws only the dot.
+
+<a name="Badge.ThemeChanged"></a>
+### func (\*Badge) ThemeChanged
+
+```go
+func (b *Badge) ThemeChanged()
+```
+
+ThemeChanged drops the cached text layout.
+
+<a name="BadgeKind"></a>
+## type BadgeKind
+
+BadgeKind selects a Badge's colours from the theme.
+
+```go
+type BadgeKind uint8
+```
+
+<a name="BadgeNeutral"></a>
+
+```go
+const (
+    BadgeNeutral BadgeKind = iota // a grey pill: counts and labels that need no attention
+    BadgeAccent                   // the accent colour: unread counts, "New"
+    BadgeDanger                   // the Danger colour: errors, mentions
+    BadgeWarning                  // the Warning colour
+    BadgeSuccess                  // the Success colour
+)
+```
+
 <a name="Base"></a>
 ## type Base
 
@@ -2101,6 +2343,254 @@ const (
 )
 ```
 
+<a name="Breadcrumb"></a>
+## type Breadcrumb
+
+Breadcrumb is a path bar: the segments of a location ("Home", "Documents", "Taxes") side by side with arrows between them, the last one, the current location, in bold. Clicking a segment calls OnSelect with its index; the application navigates and calls SetSegments with the new path. A file manager, a settings page or a document outline uses one above its content.
+
+When the segments do not fit, the first ones are folded into a "more" button at the start that lists them in a menu, nearest first; the last segment always shows, truncated if need be.
+
+With Editable set the bar is also a location field: a click in the empty part after the segments, Primary\+L while the bar has the focus, or Edit, replaces the segments with a text field holding EditText. Enter calls OnSubmit with the text; Escape, or moving the focus away, goes back to the segments without calling it. Bind the app's own location shortcut (Primary\+L) to Edit to reach it from anywhere.
+
+Keyboard: the bar is one Tab stop. Left and Right move between the segments (and the more button), Home and End go to the first and the last; Space or Enter picks the one under the keyboard cursor, or opens the more menu.
+
+In a right\-to\-left layout (Base.Direction) the bar is the mirror image: the first segment is at the right, the arrows point left, and Left and Right follow what is on screen.
+
+Assistive technologies see a group holding a link per visible segment and the more button; while editing, the text field.
+
+Make one with NewBreadcrumb; the zero Breadcrumb is not usable.
+
+```go
+type Breadcrumb struct {
+    Base
+    // OnSelect is called with the index of the segment the user picked,
+    // by a click, the keyboard or the more menu; the last segment
+    // included, so the app may reload the current location.
+    OnSelect func(i int)
+    // Editable lets the user switch the bar to a text field; see the
+    // type's doc.
+    Editable bool
+    // EditText returns the text the field starts with, selected; nil
+    // joins the segments with "/". A file manager returns the folder's
+    // real path.
+    EditText func() string
+    // OnSubmit is called with the field's text when the user presses
+    // Enter in it, after the bar has gone back to its segments.
+    OnSubmit func(text string)
+    // MoreLabel names the more button for assistive technologies; ""
+    // means "More".
+    MoreLabel string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBreadcrumb"></a>
+### func NewBreadcrumb
+
+```go
+func NewBreadcrumb(segments ...string) *Breadcrumb
+```
+
+NewBreadcrumb returns a bar showing segments, the last one current.
+
+<details><summary>Example</summary>
+<p>
+
+A file manager's path bar: clicking a segment opens that folder, and in edit mode the user types a path.
+
+```go
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	dir := "/home/josh/notes/2026"
+	segments := func() []string {
+		return append([]string{"/"}, strings.Split(strings.Trim(dir, "/"), "/")...)
+	}
+	bar := widget.NewBreadcrumb(segments()...)
+	bar.SetIcon(0, icon.Folder)
+	open := func(d string) {
+		dir = filepath.Clean(d)
+		bar.SetSegments(segments()...)
+		bar.SetIcon(0, icon.Folder)
+	}
+	bar.OnSelect = func(i int) {
+		open("/" + strings.Join(segments()[1:i+1], "/"))
+	}
+	bar.Editable = true
+	bar.EditText = func() string { return dir }
+	bar.OnSubmit = open
+	_ = widget.Column(bar, widget.Grow(widget.NewList(0, nil), 1))
+
+	bar.OnSelect(2) // what a click on "josh" does
+	fmt.Println(dir, bar.Segments())
+	bar.OnSubmit("/tmp/") // what typing a path and Enter do
+	fmt.Println(dir, bar.Segments())
+}
+```
+
+#### Output
+
+```
+/home/josh [/ home josh]
+/tmp [/ tmp]
+```
+
+</p>
+</details>
+
+<a name="Breadcrumb.Access"></a>
+### func (\*Breadcrumb) Access
+
+```go
+func (b *Breadcrumb) Access(c *AccessContext)
+```
+
+Access describes the bar as a group of links, one per visible segment, after the more button when segments are folded (Accessible). Keys: 0 is the more button, i\+1 segment i.
+
+<a name="Breadcrumb.AccessRequest"></a>
+### func (\*Breadcrumb) AccessRequest
+
+```go
+func (b *Breadcrumb) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest clicks the more button (key 0) or segment key\-1, or moves the keyboard cursor there on a focus request (AccessActor).
+
+<a name="Breadcrumb.Arrange"></a>
+### func (\*Breadcrumb) Arrange
+
+```go
+func (b *Breadcrumb) Arrange()
+```
+
+Arrange folds the first segments into the more button until the rest fit, and places the field when editing.
+
+<a name="Breadcrumb.CancelEdit"></a>
+### func (\*Breadcrumb) CancelEdit
+
+```go
+func (b *Breadcrumb) CancelEdit()
+```
+
+CancelEdit goes back from the text field to the segments without calling OnSubmit. The bar keeps the focus if its field had it.
+
+<a name="Breadcrumb.Cursor"></a>
+### func (\*Breadcrumb) Cursor
+
+```go
+func (b *Breadcrumb) Cursor() window.Cursor
+```
+
+Cursor is a text cursor over the empty part of an Editable bar, where a click starts editing (Cursorer).
+
+<a name="Breadcrumb.Edit"></a>
+### func (\*Breadcrumb) Edit
+
+```go
+func (b *Breadcrumb) Edit()
+```
+
+Edit switches an Editable bar to its text field, holding EditText with all of it selected, and gives the field the focus. It does nothing when the bar is not Editable, is disabled or is editing already.
+
+<a name="Breadcrumb.Editing"></a>
+### func (\*Breadcrumb) Editing
+
+```go
+func (b *Breadcrumb) Editing() bool
+```
+
+Editing reports whether the bar shows its text field.
+
+<a name="Breadcrumb.Event"></a>
+### func (\*Breadcrumb) Event
+
+```go
+func (b *Breadcrumb) Event(e Event) bool
+```
+
+Event handles hover, clicks and the keyboard.
+
+<a name="Breadcrumb.Measure"></a>
+### func (\*Breadcrumb) Measure
+
+```go
+func (b *Breadcrumb) Measure(c Constraints) Size
+```
+
+Measure is one control height tall and as wide as every segment.
+
+<a name="Breadcrumb.Overflows"></a>
+### func (\*Breadcrumb) Overflows
+
+```go
+func (b *Breadcrumb) Overflows() bool
+```
+
+Overflows is true: the focus ring is drawn just outside a segment at either end.
+
+<a name="Breadcrumb.Paint"></a>
+### func (\*Breadcrumb) Paint
+
+```go
+func (b *Breadcrumb) Paint(p *Painter)
+```
+
+Paint draws the segments, the arrows between them, the more button and the hover, press and focus marks. An editing bar draws nothing: its field covers it.
+
+<a name="Breadcrumb.PaintsHover"></a>
+### func (\*Breadcrumb) PaintsHover
+
+```go
+func (b *Breadcrumb) PaintsHover() bool
+```
+
+PaintsHover reports that the bar paints its hover state.
+
+<a name="Breadcrumb.Segments"></a>
+### func (\*Breadcrumb) Segments
+
+```go
+func (b *Breadcrumb) Segments() []string
+```
+
+Segments returns a copy of the segments.
+
+<a name="Breadcrumb.SetIcon"></a>
+### func (\*Breadcrumb) SetIcon
+
+```go
+func (b *Breadcrumb) SetIcon(i int, ic Icon)
+```
+
+SetIcon sets the icon drawn before segment i's text, such as a home or drive icon on the first one; nil removes it. An i outside the segments does nothing.
+
+<a name="Breadcrumb.SetSegments"></a>
+### func (\*Breadcrumb) SetSegments
+
+```go
+func (b *Breadcrumb) SetSegments(segments ...string)
+```
+
+SetSegments replaces the segments, the last one current, and moves the keyboard cursor to it. Icons set with SetIcon are dropped. A bar that is editing stays in its field.
+
+<a name="Breadcrumb.ThemeChanged"></a>
+### func (\*Breadcrumb) ThemeChanged
+
+```go
+func (b *Breadcrumb) ThemeChanged()
+```
+
+ThemeChanged drops the cached segment layouts.
+
 <a name="Button"></a>
 ## type Button
 
@@ -2566,6 +3056,226 @@ ChildOffsetter is implemented by containers that move their children's content, 
 ```go
 type ChildOffsetter interface{ ChildOffset() gfx.Point }
 ```
+
+<a name="Chip"></a>
+## type Chip
+
+Chip is a compact element for a tag, an attachment, a contact or a filter: a short text in a pill, with an optional icon at the start and an optional remove button (a cross) at the end. Set the fields for what the chip does, before it is shown or followed by Relayout:
+
+- OnClick makes it a button (open the attachment).
+- Selectable makes it a toggle, a filter chip; OnSelect tells of changes, and a selected chip is filled with the accent colour.
+- OnRemove shows the remove button (a tag in a tag field).
+
+A row of chips goes in a Row (or a wrapping container). The chip never removes itself: OnRemove asks, and the application removes the chip (Base.Remove on its parent) and what it stands for.
+
+Keyboard: Space or Enter (on the key's release) clicks or toggles the focused chip; Delete or Backspace runs OnRemove. NewChip makes the chip focusable; call SetFocusable(false) on a chip that only shows a text, so it is not a Tab stop. A disabled chip does nothing.
+
+In a right\-to\-left layout (Base.Direction) the chip is the mirror image: the icon at the right, the remove button at the left. Icons are drawn as given, not flipped.
+
+Assistive technologies see a button (OnClick), a toggle button (Selectable) or static text, named by the text, with the remove button as a child button named by RemoveLabel.
+
+Like a Button, the pill keeps its natural height, centred, when its container stretches it.
+
+Make one with NewChip; a Chip literal is not focusable.
+
+```go
+type Chip struct {
+    Base
+    // Icon, if set, is drawn before the text in the text colour.
+    Icon Icon
+    // OnClick, if set, runs when the chip is clicked, or Space or Enter
+    // is released while it has the focus. A Selectable chip toggles
+    // (and calls OnSelect) first.
+    OnClick func()
+    // Selectable makes a click, Space or Enter select or deselect the
+    // chip; see OnSelect.
+    Selectable bool
+    // OnSelect is called with the new state after the user selects or
+    // deselects a Selectable chip. SetSelected does not call it.
+    OnSelect func(selected bool)
+    // OnRemove, if set, shows the remove button at the end of the chip.
+    // It runs when the button is clicked, or Delete or Backspace is
+    // pressed while the chip has the focus.
+    OnRemove func()
+    // RemoveLabel names the remove button for assistive technologies;
+    // "" means "Remove".
+    RemoveLabel string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewChip"></a>
+### func NewChip
+
+```go
+func NewChip(s string) *Chip
+```
+
+NewChip returns a focusable chip showing s.
+
+<details><summary>Example</summary>
+<p>
+
+Removable tags on a note: the chip asks, the app removes the tag and the chip.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	tags := []string{"work", "urgent", "q3"}
+	row := widget.Row()
+	for _, tag := range tags {
+		c := widget.NewChip(tag)
+		c.Icon = icon.Tag
+		c.OnRemove = func() {
+			tags = slices.DeleteFunc(tags, func(t string) bool { return t == tag })
+			row.Remove(c)
+		}
+		row.Add(c)
+	}
+	// A filter chip toggles.
+	images := widget.NewChip("Images")
+	images.Selectable = true
+	images.OnSelect = func(on bool) { fmt.Println("images only:", on) }
+
+	row.Children()[1].(*widget.Chip).OnRemove() // what a click on its cross does
+	fmt.Println(tags, len(row.Children()))
+}
+```
+
+#### Output
+
+```
+[work q3] 2
+```
+
+</p>
+</details>
+
+<a name="Chip.Access"></a>
+### func (\*Chip) Access
+
+```go
+func (c *Chip) Access(ac *AccessContext)
+```
+
+Access describes the chip as a button, a toggle button or static text, with its remove button as a child (Accessible).
+
+<a name="Chip.AccessRequest"></a>
+### func (\*Chip) AccessRequest
+
+```go
+func (c *Chip) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest clicks the chip (key \-1) or its remove button (key 0) for an assistive technology (AccessActor).
+
+<a name="Chip.Event"></a>
+### func (\*Chip) Event
+
+```go
+func (c *Chip) Event(e Event) bool
+```
+
+Event handles clicks on the chip and its remove button, Space and Enter, Delete and Backspace.
+
+<a name="Chip.HitTest"></a>
+### func (\*Chip) HitTest
+
+```go
+func (c *Chip) HitTest(p gfx.Point) bool
+```
+
+HitTest takes presses on the pill only, not on the rest of a stretched chip's rectangle.
+
+<a name="Chip.Measure"></a>
+### func (\*Chip) Measure
+
+```go
+func (c *Chip) Measure(cs Constraints) Size
+```
+
+Measure returns the pill's natural size.
+
+<a name="Chip.Overflows"></a>
+### func (\*Chip) Overflows
+
+```go
+func (c *Chip) Overflows() bool
+```
+
+Overflows is true: the focus ring is drawn outside.
+
+<a name="Chip.Paint"></a>
+### func (\*Chip) Paint
+
+```go
+func (c *Chip) Paint(p *Painter)
+```
+
+Paint draws the pill, icon, text, remove button and focus ring.
+
+<a name="Chip.PaintsHover"></a>
+### func (\*Chip) PaintsHover
+
+```go
+func (c *Chip) PaintsHover() bool
+```
+
+PaintsHover reports that the chip paints its hover state.
+
+<a name="Chip.Selected"></a>
+### func (\*Chip) Selected
+
+```go
+func (c *Chip) Selected() bool
+```
+
+Selected reports whether a Selectable chip is selected.
+
+<a name="Chip.SetSelected"></a>
+### func (\*Chip) SetSelected
+
+```go
+func (c *Chip) SetSelected(on bool)
+```
+
+SetSelected selects or deselects the chip without calling OnSelect.
+
+<a name="Chip.SetText"></a>
+### func (\*Chip) SetText
+
+```go
+func (c *Chip) SetText(s string)
+```
+
+SetText changes the chip's text.
+
+<a name="Chip.Text"></a>
+### func (\*Chip) Text
+
+```go
+func (c *Chip) Text() string
+```
+
+Text returns the chip's text.
+
+<a name="Chip.ThemeChanged"></a>
+### func (\*Chip) ThemeChanged
+
+```go
+func (c *Chip) ThemeChanged()
+```
+
+ThemeChanged drops the cached text layout.
 
 <a name="Choice"></a>
 ## type Choice
@@ -4365,6 +5075,117 @@ func (d *DropdownOf[T]) SelectedItem() (T, bool)
 
 SelectedItem returns the chosen option's value and true, or the zero T and false when no option is chosen. The bool tells a chosen zero value from none.
 
+<a name="EmptyState"></a>
+## type EmptyState
+
+EmptyState fills a view that has nothing to show: a large muted icon, a title ("No results"), a line of explanation ("Try another search") and, optionally, a button for the obvious next step ("New note"). The block is centred in the widget's rectangle, its text centred and wrapped at about 26 times the body text size.
+
+Show one in place of the content, or give it to List.SetPlaceholder (or Table.SetPlaceholder) to have it fill the list while the list has no rows.
+
+Assistive technologies read the title (as a heading), the text and the button; the icon is decoration.
+
+Make one with NewEmptyState; the zero EmptyState is not usable.
+
+```go
+type EmptyState struct {
+    Base
+    // Icon, if set, is drawn above the title, 48 logical pixels square,
+    // in the muted text colour.
+    Icon Icon
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewEmptyState"></a>
+### func NewEmptyState
+
+```go
+func NewEmptyState(icon Icon, title, body string) *EmptyState
+```
+
+NewEmptyState returns an empty state with an icon (nil for none), a title and an explanation; an empty title or text is left out.
+
+<a name="EmptyState.Action"></a>
+### func (\*EmptyState) Action
+
+```go
+func (e *EmptyState) Action() *Button
+```
+
+Action returns the button SetAction made, or nil, so that its look (Kind, Icon) can be changed.
+
+<a name="EmptyState.Arrange"></a>
+### func (\*EmptyState) Arrange
+
+```go
+func (e *EmptyState) Arrange()
+```
+
+Arrange centres the block, and each part in it, in the rectangle. A block taller than the rectangle starts at its top.
+
+<a name="EmptyState.Measure"></a>
+### func (\*EmptyState) Measure
+
+```go
+func (e *EmptyState) Measure(c Constraints) Size
+```
+
+Measure returns the block's size plus a margin of the theme's spacing all round.
+
+<a name="EmptyState.Paint"></a>
+### func (\*EmptyState) Paint
+
+```go
+func (e *EmptyState) Paint(p *Painter)
+```
+
+Paint draws the icon; the title, text and button paint themselves.
+
+<a name="EmptyState.SetAction"></a>
+### func (\*EmptyState) SetAction
+
+```go
+func (e *EmptyState) SetAction(label string, onClick func())
+```
+
+SetAction shows a primary button labelled label under the text that runs onClick, or changes the one shown. An empty label removes the button.
+
+<a name="EmptyState.SetText"></a>
+### func (\*EmptyState) SetText
+
+```go
+func (e *EmptyState) SetText(s string)
+```
+
+SetText changes the explanation; "" leaves it out.
+
+<a name="EmptyState.SetTitle"></a>
+### func (\*EmptyState) SetTitle
+
+```go
+func (e *EmptyState) SetTitle(s string)
+```
+
+SetTitle changes the title; "" leaves it out.
+
+<a name="EmptyState.Text"></a>
+### func (\*EmptyState) Text
+
+```go
+func (e *EmptyState) Text() string
+```
+
+Text returns the explanation.
+
+<a name="EmptyState.Title"></a>
+### func (\*EmptyState) Title
+
+```go
+func (e *EmptyState) Title() string
+```
+
+Title returns the title.
+
 <a name="Event"></a>
 ## type Event
 
@@ -5514,6 +6335,15 @@ func (l *List) PaintOver(p *Painter)
 
 PaintOver draws over the List's children (OverPainter).
 
+<a name="List.Placeholder"></a>
+### func (\*List) Placeholder
+
+```go
+func (l *List) Placeholder() Widget
+```
+
+Placeholder returns the widget SetPlaceholder set, or nil.
+
 <a name="List.Refresh"></a>
 ### func (\*List) Refresh
 
@@ -5567,6 +6397,54 @@ func (l *List) SetCount(n int)
 ```
 
 SetCount changes the number of rows (the model changed). Selections past the end are dropped, without calling OnSelect, and visible rows rebuilt. A change of the count ends a reorder drag without moving anything, since the rows it was moving may be gone.
+
+<a name="List.SetPlaceholder"></a>
+### func (\*List) SetPlaceholder
+
+```go
+func (l *List) SetPlaceholder(w Widget)
+```
+
+SetPlaceholder makes w (an EmptyState, typically) fill the list while it has no rows: "No notes yet", or "No results" under a search that matched nothing. nil removes it. The list holds w as a child only while Count is 0, so only then is it painted, in the accessibility tree and able to take the focus (its button). A Tree and a ListOf show it when they have no rows; see also Table.SetPlaceholder.
+
+<details><summary>Example</summary>
+<p>
+
+A list that says why it is empty, with the obvious next step.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	var notes []string
+	list := widget.NewList(len(notes), func(i int) string { return notes[i] })
+	empty := widget.NewEmptyState(icon.FileText, "No notes yet", "Notes you write appear here.")
+	empty.SetAction("New note", func() {
+		notes = append(notes, "Untitled")
+		list.SetCount(len(notes)) // the placeholder goes away
+	})
+	list.SetPlaceholder(empty)
+
+	empty.Action().Click()
+	fmt.Println(notes, list.Count())
+}
+```
+
+#### Output
+
+```
+[Untitled] 1
+```
+
+</p>
+</details>
 
 <a name="ListOf"></a>
 ## type ListOf
@@ -8787,6 +9665,15 @@ func (t *Table) SetCount(n int)
 ```
 
 SetCount changes the number of rows.
+
+<a name="Table.SetPlaceholder"></a>
+### func (\*Table) SetPlaceholder
+
+```go
+func (t *Table) SetPlaceholder(w Widget)
+```
+
+SetPlaceholder makes w fill the space under the header while the table has no rows; see List.SetPlaceholder.
 
 <a name="Table.SetSortColumn"></a>
 ### func (\*Table) SetSortColumn

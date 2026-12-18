@@ -165,7 +165,7 @@ func TestRecentAdd(t *testing.T) {
 		t.Fatalf("got %d items: %+v", len(items), items)
 	}
 	it := items[0]
-	if it.Path != f || it.URI != fileURI(f) || !strings.Contains(it.URI, "my%20notes.md") {
+	if it.Path != f || it.URI != fileURI(f, winPaths) || !strings.Contains(it.URI, "my%20notes.md") {
 		t.Errorf("Path %q URI %q", it.Path, it.URI)
 	}
 	if it.MIMEType != "text/markdown" || !it.Private || len(it.Groups) != 1 {
@@ -306,7 +306,7 @@ func TestRecentLimitsAndDamage(t *testing.T) {
 	if got, _ := os.ReadFile(x.Path); string(got) != string(bad) {
 		t.Error("damaged file was overwritten")
 	}
-	for _, doc := range []string{"<html/>", "no xml", strings.Repeat("<a>", 100) + "x"} {
+	for _, doc := range []string{"<html/>", "no xml", "<xbel>" + strings.Repeat("<a>", 100) + strings.Repeat("</a>", 100) + "</xbel>"} {
 		if _, err := parseXBEL([]byte(doc)); err == nil {
 			t.Errorf("parse %.20q: no error", doc)
 		}
@@ -358,28 +358,100 @@ func TestRecentConcurrent(t *testing.T) {
 }
 
 func TestRecentURI(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX paths")
-	}
 	for p, want := range map[string]string{
 		"/a b/c(1)!.txt":  "file:///a%20b/c(1)!.txt",
 		"/x/%#?é":         "file:///x/%25%23%3F%C3%A9",
 		"/~u/a+b,c;d=e@f": "file:///~u/a+b,c%3Bd=e@f",
 	} {
-		if got := fileURI(p); got != want {
+		if got := fileURI(p, false); got != want {
 			t.Errorf("fileURI(%q) = %q, want %q", p, got, want)
 		}
-		if got := uriPath(want); got != p {
+		if got := uriPath(want, false); got != p {
 			t.Errorf("uriPath(%q) = %q", want, got)
 		}
 	}
-	for _, u := range []string{"https://x/y", "file://host/y", "file:///a%00b", "file:///a%zz", "file:/x"} {
-		if got := uriPath(u); got != "" {
+	for p, want := range map[string]string{
+		`C:\x`:               "file:///C:/x",
+		`C:\a b\é`:           "file:///C:/a%20b/%C3%A9",
+		`\\server\share\a b`: "file://server/share/a%20b",
+		`\\se rv'er\share\x`: "file://se%20rv'er/share/x",
+	} {
+		if got := fileURI(p, true); got != want {
+			t.Errorf("fileURI(%q, true) = %q, want %q", p, got, want)
+		}
+		if got := uriPath(want, true); got != p {
+			t.Errorf("uriPath(%q, true) = %q, want %q", want, got, p)
+		}
+	}
+	for _, u := range []string{"https://x/y", "file://host/y", "file:///a%00b", "file:///a%zz", "file:/x", "file://", "file:///a?b"} {
+		if got := uriPath(u, false); got != "" {
 			t.Errorf("uriPath(%q) = %q, want \"\"", u, got)
 		}
 	}
-	if got := uriPath("FILE://localhost/a%20b"); got != "/a b" {
+	for _, u := range []string{"file://h%2Fx/y", "file://h%00/y", "file://%zz/y"} {
+		if got := uriPath(u, true); got != "" {
+			t.Errorf("uriPath(%q, true) = %q, want \"\"", u, got)
+		}
+	}
+	if got := uriPath("FILE://localhost/a%20b", false); got != "/a b" {
 		t.Errorf("localhost: %q", got)
+	}
+	if got := uriPath("file://LOCALHOST/C:/a", true); got != `C:\a` {
+		t.Errorf("localhost, win: %q", got)
+	}
+}
+
+// TestRecentParseMetadata checks that only the freedesktop.org metadata
+// counts, and that the first of duplicate entries and applications wins.
+func TestRecentParseMetadata(t *testing.T) {
+	doc := `<?xml version="1.0"?>
+<xbel xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
+      xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">
+  <bookmark href="file:///a">
+    <info>
+      <metadata owner="x">
+        <mime:mime-type type="bad/x"/>
+        <bookmark:applications>
+          <bookmark:application name="evil" exec="e" count="1"/>
+        </bookmark:applications>
+      </metadata>
+    </info>
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <mime:mime-type type="text/plain"/>
+        <bookmark:applications>
+          <bookmark:application name="good" exec="g" count="2"/>
+          <bookmark:application name="good" exec="g2" count="9"/>
+        </bookmark:applications>
+      </metadata>
+      <other>
+        <mime:mime-type type="bad/y"/>
+        <bookmark:applications>
+          <bookmark:application name="evil2" exec="e" count="1"/>
+        </bookmark:applications>
+      </other>
+    </info>
+  </bookmark>
+  <bookmark href="file:///a">
+    <title>second</title>
+  </bookmark>
+</xbel>`
+	bs, err := parseXBEL([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bs) != 1 {
+		t.Fatalf("got %d entries, want 1", len(bs))
+	}
+	b := bs[0]
+	if b.title != "" {
+		t.Errorf("title %q: the second entry with the href won", b.title)
+	}
+	if b.mime != "text/plain" {
+		t.Errorf("mime %q, want text/plain", b.mime)
+	}
+	if len(b.apps) != 1 || b.apps[0].Name != "good" || b.apps[0].Exec != "g" || b.apps[0].Count != 2 {
+		t.Errorf("apps %+v, want only the first good", b.apps)
 	}
 }
 

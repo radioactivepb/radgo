@@ -33,8 +33,11 @@
 // change and write it, so two of them never lose each other's entries.
 // GTK and KDE do not take that lock, so an entry another program writes
 // at the same moment can still be lost, as between two GTK programs.
-// Where the folder cannot be locked (some network file systems) the
-// change goes ahead without the lock.
+// Where the folder cannot be locked (some network file systems, and
+// most likely on Windows, where a folder handle cannot be locked) the
+// change goes ahead without the lock: updates from one process still
+// run one at a time, but two processes can then lose each other's
+// entries.
 //
 // The file is input from other programs: reading stops with an error
 // wrapping ErrTooLarge past XBEL.MaxFileSize (DefaultMaxFileSize), and
@@ -56,8 +59,10 @@
 //
 // Add calls noteNewRecentDocumentURL: on the shared NSDocumentController
 // (AppKit, through sys/objc), which is what fills the app's "Open Recent"
-// menu and the Dock's recent items. AppKit expects that on the main
-// thread, so call Add from the goroutine that runs the app's main loop.
+// menu and the Dock's recent items. AppKit wants that call on the main
+// thread: Add makes it directly when it runs there and otherwise queues
+// it to the main thread without waiting, so the entry appears once the
+// app's main run loop runs (never, in a program that does not run one).
 // List returns ErrUnsupported.
 //
 // # Status

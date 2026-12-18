@@ -727,12 +727,13 @@ func (c *Calendar) PaintsHover() bool { return true }
 // full dates, with previous and next month buttons.
 func (c *Calendar) Access(ac *AccessContext) {
 	n := c.localeData()
+	str := stringsOf(c)
 	ac.Node.Role = a11y.RoleTable
 	ac.Node.Name = n.title.Format(time.Date(c.year, c.month, 15, 12, 0, 0, 0, time.UTC))
 	for _, next := range []bool{false, true} {
-		k, d, name := calPrev, -1, "Previous month"
+		k, d, name := calPrev, -1, str.PreviousMonth
 		if next {
-			k, d, name = calNext, 1, "Next month"
+			k, d, name = calNext, 1, str.NextMonth
 		}
 		b := ac.Virtual(k, c.arrowRect(next))
 		b.Role = a11y.RoleButton

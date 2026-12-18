@@ -894,7 +894,7 @@ func (d *DocView) list(b *Block) Widget {
 		case it.Task:
 			cb := NewCheckbox("", nil)
 			cb.SetChecked(it.Checked)
-			cb.Label = "Done"
+			cb.Label = stringsOf(d).Done
 			cb.OnChange = func(v bool) {
 				it := e.b // the widget may now show a later, equal block
 				it.Checked = v
@@ -1242,6 +1242,13 @@ type docItem struct {
 	marker, body  Widget
 	digits        int
 	ordered, task bool
+}
+
+// stringsChanged names a task's checkbox from the Root's Strings.
+func (it *docItem) stringsChanged() {
+	if cb, ok := it.marker.(*Checkbox); ok && it.task {
+		cb.Label = stringsOf(it).Done
+	}
 }
 
 func (it *docItem) markerW() float64 {

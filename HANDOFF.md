@@ -49,6 +49,8 @@ Read in this order:
 
 ## 4. Where things stand: 2.0.0
 
+**v2.0.0 is released (Dec 18, 2026, Josh's yes).** radlib-go v2.0.0 is tagged first; radui-go v2.0.0 requires radlib-go/v2 v2.0.0 and is tagged after the re-pin. Notes: `release/v2.0.0-notes.md`. The Windows 11 arm64, Fedora KDE and Raspberry Pi 5 smoke runs were not done before the tag (Josh's call); fixes from them ship as 2.0.x.
+
 **2.0 hardening is done.**
 - The Fable and Opus bug-hunt passes 3-8 fixed radlib #329-#453 and radui #179-#213. Pass 8 found no high or medium issues, which is the agreed bar.
 - A final fuzz sweep of 109 parser targets was clean.
@@ -84,12 +86,12 @@ Failure lines print whole in bright red.
 - The bench job needs token write access to push to `bench-data`. Josh has to grant it.
 - WinRT toasts, DocView pinch and X11 touch are known gaps, noted on the 2.1 issues.
 
-**Next steps for 2.0.0:**
-1. Help Josh run the three remaining machines and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
-2. Fix what he finds on small `fix/...` branches. Review, run the gates, merge to v2, delete the branch, and push HANDOFF.
-3. Tag **v2.0.0 only on Josh's explicit yes**. Tag radlib first, then re-pin radui to the tagged radlib, then tag radui. Release notes are in `release/`.
+**Next steps after 2.0.0:**
+1. Help Josh run the three remaining machines (when he chooses) and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
+2. Fix what he finds on small `fix/...` branches. Review, run the gates, merge to v2, delete the branch, and push HANDOFF. These ship as 2.0.x patch tags (radlib first, then re-pin radui).
+3. v2.0.0 was tagged on Josh's explicit yes (Dec 18): radlib first, then radui re-pinned to the tagged radlib, then radui. Release notes are in `release/`.
 
-## 5. 2.1.0 (after the 2.0.0 tag)
+## 5. 2.1.0 (2.0.0 is tagged)
 
 There are 15 feature branches. All are pushed, reviewed twice and confirmed approved, and none are merged. Do not merge any of them before v2.0.0 is tagged. The reviews are in `reviews/archive-2026-12-18/project-files-reviews/v2.1/`: BRIEF.md, REVIEW-1, REVIEW-2 and REVIEW-3-confirm.md. Each issue has a comment listing the real-machine checks it needs.
 

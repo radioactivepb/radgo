@@ -25,6 +25,13 @@ type RowState struct {
 // Rows show Text(i) by default; set PaintRow to draw them yourself, or
 // Row to use widgets (built only for visible rows and recycled).
 //
+// SetVariableHeight gives each row its own height, measured as it comes
+// on screen (chat messages, mail previews, wrapped log lines), with the
+// view held still when rows above it change and StickToBottom for lists
+// that grow at the end. InsertRows, RemoveRows and RefreshRow tell
+// either kind of list about changes to part of the model, keeping the
+// selection and the view on their rows.
+//
 // Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
 // extends a multiple selection, Ctrl (Command) + Space toggles a row and
 // Ctrl (Command) + A selects every row; Enter activates. Shift and Ctrl
@@ -71,6 +78,28 @@ type List struct {
 	// the move. Apply it with MoveRows.
 	OnMove func(rows []int, to int)
 
+	// EstimatedRowHeight, MeasureRow and StickToBottom work in a
+	// variable-height list (see SetVariableHeight); an equal-height
+	// list ignores them.
+	//
+	// EstimatedRowHeight is the height assumed for a row not measured
+	// yet; 0 uses the average of the rows measured so far (RowHeight
+	// before any).
+	EstimatedRowHeight float64
+	// MeasureRow, if set, returns row i's height in logical pixels at
+	// the given width. Without it the list measures the Row widget, or
+	// the Text wrapped to the width; a PaintRow list without it has rows
+	// of RowHeight. It is called only for rows that come on screen, and
+	// again after Refresh, RefreshRow or a width change.
+	MeasureRow func(i int, width float64) float64
+	// StickToBottom keeps the view at the end while it is there: rows
+	// added at the end, or that grow, scroll into view, as in a chat or
+	// a log. Scrolling away from the end stops it; scrolling back to the
+	// end (or ScrollToEnd) starts it again. A list starts at its end.
+	StickToBottom bool
+
+	vh *varRows // the heights of a variable-height list, or nil
+
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
 	activateHook func(i int) bool          // reports whether it handled it
@@ -106,7 +135,7 @@ func NewList(n int, label func(i int) string) *List {
 	l.s.owner = &l.Base
 	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
 	l.s.v = true
-	l.s.onScroll = l.syncRows
+	l.s.onScroll = l.scrolled
 	l.SetFocusable(true)
 	l.SetClip(true)
 	return l
@@ -133,17 +162,26 @@ func (l *List) SetCount(n int) {
 	}
 	l.cursor = min(l.cursor, max(0, l.count-1))
 	l.anchor = min(l.anchor, max(0, l.count-1))
+	if v := l.vh; v != nil {
+		v.resize(l.count)
+		if v.anchor >= l.count {
+			v.anchor, v.dy = max(0, l.count-1), 0
+		}
+	}
 	// Keep the scroll content in step so ScrollToRow before the next
 	// layout reveals against the new height (Arrange sets it again).
 	// After a shrink the offset may sit past the new maximum until then;
 	// Arrange re-clamps it, and every setOffset clamps too.
-	l.s.content.H = float64(l.count) * l.rowH()
+	l.s.content.H = l.contentH()
 	l.Refresh()
 }
 
 // Refresh redraws rows and rebuilds row widgets after the data changed.
 func (l *List) Refresh() {
 	l.textCache = nil
+	if l.vh != nil {
+		l.vh.stale() // measured again as they come on screen
+	}
 	for i, w := range l.rows {
 		delete(l.rows, i)
 		l.spare = append(l.spare, w)
@@ -201,7 +239,14 @@ func (l *List) Select(i int) {
 // scroll animation in progress. It does not select the row. A row
 // taller than the list shows its top. The offset is clamped to the
 // content.
+//
+// In a variable-height list the row is measured on the way, so it
+// lands where asked even when its height was only estimated.
 func (l *List) ScrollToRow(i int) {
+	if l.vh != nil {
+		l.scrollToVar(i)
+		return
+	}
 	h := l.rowH()
 	l.s.reveal(gfx.Rect{Y: float64(i) * h, W: 1, H: h})
 	l.syncRows()
@@ -218,6 +263,11 @@ func (l *List) Arrange() {
 		l.textCache = nil // truncation depends on the width
 	}
 	l.s.view = l.Size()
+	if l.vh != nil {
+		l.s.content.W = l.rect.W
+		l.syncVar()
+		return
+	}
 	l.s.content = Size{l.rect.W, float64(l.count) * l.rowH()}
 	l.s.clampNow()
 	l.syncRows()
@@ -229,6 +279,19 @@ func (l *List) ChildOffset() gfx.Point { return gfx.Point{X: 0, Y: -l.s.off.Y} }
 
 // visible returns the range of rows on screen.
 func (l *List) visible() (first, last int) {
+	if v := l.vh; v != nil {
+		if l.count == 0 {
+			return 0, 0
+		}
+		est := l.estH()
+		y0, y1 := l.s.off.Y, l.s.off.Y+l.rect.H
+		first = v.index(y0, est)
+		last = v.index(y1, est)
+		if v.top(last, est) < y1 {
+			last++
+		}
+		return first, min(max(last, first), l.count)
+	}
 	h := l.rowH()
 	first = max(0, int(l.s.off.Y/h))
 	last = min(l.count, int(math.Ceil((l.s.off.Y+l.rect.H)/h)))
@@ -258,6 +321,10 @@ func (l *List) takeSpare() Widget {
 
 // syncRows builds, recycles and places row widgets for the visible rows.
 func (l *List) syncRows() {
+	if l.vh != nil {
+		l.syncVar()
+		return
+	}
 	if l.Row == nil {
 		return
 	}
@@ -289,6 +356,19 @@ func (l *List) syncRows() {
 		}
 		kids = append(kids, w)
 	}
+	l.setRowKids(kids, focusRow)
+	for i := first; i < last; i++ {
+		w := l.rows[i]
+		w.WidgetBase().SetRect(gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h})
+		arrangeTree(w)
+	}
+}
+
+// setRowKids makes kids, the visible rows' widgets in order, the list's
+// children. focusRow is a row that held the focus and has left the
+// view, or -1.
+func (l *List) setRowKids(kids []Widget, focusRow int) {
+	r := l.root
 	// The row that holds the focus has scrolled out of view (takeSpare
 	// kept it unbound): the list takes the focus, so its arrow keys
 	// keep working, and its cursor goes to that row. The composition is
@@ -320,14 +400,16 @@ func (l *List) syncRows() {
 			}
 		}
 	}
-	for i := first; i < last; i++ {
-		w := l.rows[i]
-		w.WidgetBase().SetRect(gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h})
-		arrangeTree(w)
-	}
 }
 
 func (l *List) rowAt(p gfx.Point) int {
+	if l.vh != nil {
+		y := p.Y + l.s.off.Y
+		if p.Y < 0 || l.count == 0 || y >= l.contentH() {
+			return -1
+		}
+		return l.vh.index(y, l.estH())
+	}
 	i := int((p.Y + l.s.off.Y) / l.rowH())
 	if p.Y < 0 || i < 0 || i >= l.count {
 		return -1
@@ -344,10 +426,10 @@ func (l *List) Paint(p *Painter) {
 	p.Clip(l.Bounds().Inset(1))
 	defer p.Restore()
 	first, last := l.visible()
-	h := l.rowH()
 	face := t.Body()
 	for i := first; i < last; i++ {
-		r := gfx.Rect{X: 0, Y: float64(i)*h - l.s.off.Y, W: l.rect.W, H: h}
+		y, h := l.rowSpan(i)
+		r := gfx.Rect{X: 0, Y: y - l.s.off.Y, W: l.rect.W, H: h}
 		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow, Cursor: focused && i == l.cursor}
 		row := r.Inset(1)
 		switch {
@@ -366,7 +448,7 @@ func (l *List) Paint(p *Painter) {
 		if l.PaintRow != nil {
 			p.Save()
 			p.Translate(0, -l.s.off.Y)
-			l.PaintRow(p, i, gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h}, st)
+			l.PaintRow(p, i, gfx.Rect{Y: y, W: l.rect.W, H: h}, st)
 			p.Restore()
 			continue
 		}
@@ -390,7 +472,8 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 	if lay := l.textCache[i]; lay != nil {
 		return lay
 	}
-	lay := face.Layout(l.Text(i), text.Options{MaxWidth: max(1, l.rect.W-2*l.Theme().Padding), Truncate: true, Align: l.visualAlign(text.AlignStart)})
+	// A variable-height list wraps the text; the row grows to fit.
+	lay := face.Layout(l.Text(i), text.Options{MaxWidth: max(1, l.rect.W-2*l.Theme().Padding), Truncate: l.vh == nil, Align: l.visualAlign(text.AlignStart)})
 	l.textCache[i] = lay
 	return lay
 }
@@ -399,7 +482,7 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 func (l *List) PaintOver(p *Painter) {
 	if l.dragging {
 		t := p.Theme
-		y := float64(l.dragGap)*l.rowH() - l.s.off.Y
+		y := l.rowTop(l.dragGap) - l.s.off.Y
 		y = clamp(y, 1, l.rect.H-1)
 		p.Fill(gfx.Rect{X: 4, Y: y - 1, W: l.rect.W - 8, H: 2}, t.Accent)
 		dot := 5.0 // at the start of the line
@@ -524,7 +607,6 @@ func (l *List) Event(e Event) bool {
 		if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
 			return false // next or previous tab (Tabs)
 		}
-		page := max(1, int(l.rect.H/l.rowH())-1)
 		next := -1
 		switch e.Key {
 		case window.KeyDown:
@@ -532,9 +614,9 @@ func (l *List) Event(e Event) bool {
 		case window.KeyUp:
 			next = l.cursor - 1
 		case window.KeyPageDown:
-			next = l.cursor + page
+			next = l.pageFrom(l.cursor, 1)
 		case window.KeyPageUp:
-			next = l.cursor - page
+			next = l.pageFrom(l.cursor, -1)
 		case window.KeyHome:
 			next = 0
 		case window.KeyEnd:
@@ -599,11 +681,7 @@ func (l *List) dragTo(pos gfx.Point) {
 	}
 	l.dragPos = pos
 	h := l.rowH()
-	gap := int(math.Round((pos.Y + l.s.off.Y) / h))
-	gap = max(0, min(gap, l.count))
-	if gap != l.dragGap {
-		l.dragGap = gap
-	}
+	l.dragGap = l.gapAt(pos.Y + l.s.off.Y)
 	l.Invalidate()
 	// Scroll when the pointer is near or past the top or bottom edge.
 	edge := h
@@ -632,8 +710,7 @@ func (l *List) dragTo(pos gfx.Point) {
 			}
 			l.s.setOffset(gfx.Point{X: l.s.off.X, Y: l.s.off.Y + v*dt})
 			l.syncRows()
-			gap := int(math.Round((p.Y + l.s.off.Y) / h))
-			l.dragGap = max(0, min(gap, l.count))
+			l.dragGap = l.gapAt(p.Y + l.s.off.Y)
 			l.Invalidate()
 			return true
 		})

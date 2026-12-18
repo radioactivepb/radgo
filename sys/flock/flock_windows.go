@@ -16,7 +16,8 @@ const (
 	lockfileFailImmediately = 0x1
 	lockfileExclusiveLock   = 0x2
 
-	errorLockViolation syscall.Errno = 33 // ERROR_LOCK_VIOLATION
+	errorLockViolation syscall.Errno = 33  // ERROR_LOCK_VIOLATION
+	errorNotLocked     syscall.Errno = 158 // ERROR_NOT_LOCKED
 )
 
 // lockOffset is the one byte that is locked: far past any real end of
@@ -74,6 +75,11 @@ func unlock(f *os.File) error {
 	})
 	if err != nil {
 		return err
+	}
+	if uerr == errorNotLocked {
+		// Unlocking a file that holds no lock is not an error, as with
+		// flock(2) on Unix.
+		return nil
 	}
 	return uerr
 }

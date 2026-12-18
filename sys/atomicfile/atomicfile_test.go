@@ -196,8 +196,11 @@ func TestFollowsSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Name() != real {
-		t.Fatalf("Name = %q, want %q", f.Name(), real)
+	// Name has the links in its folder resolved (TempDir may be under
+	// one, as on macOS).
+	realDir, _ := filepath.EvalSymlinks(dir)
+	if want := filepath.Join(realDir, "real"); f.Name() != want {
+		t.Fatalf("Name = %q, want %q", f.Name(), want)
 	}
 	f.Write([]byte("new"))
 	if err := f.Commit(); err != nil {
@@ -210,6 +213,50 @@ func TestFollowsSymlink(t *testing.T) {
 	wantContent(t, real, "new")
 	wantOnly(t, dir, "real", "sub")
 	wantOnly(t, sub, "link")
+}
+
+// A relative link target is placed like the kernel does: ".." is applied
+// after the links in the folder are followed, not cleaned lexically.
+func TestSymlinkThroughLinkedFolder(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "x", "y"), 0o755)
+	os.Mkdir(filepath.Join(dir, "a"), 0o755)
+	if err := os.Symlink(filepath.Join("..", "x", "y"), filepath.Join(dir, "a", "ld")); err != nil {
+		t.Skip("symbolic links not available:", err)
+	}
+	// a/ld/f -> ../z: through a/ld = x/y that is x/z, not a/z.
+	if err := os.Symlink(filepath.Join("..", "z"), filepath.Join(dir, "x", "y", "f")); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(dir, "a", "ld", "f")
+	os.WriteFile(filepath.Join(dir, "x", "z"), []byte("old"), 0o644)
+	if got, err := os.ReadFile(name); err != nil || string(got) != "old" {
+		t.Fatalf("setup: ReadFile = %q, %v", got, err)
+	}
+	if err := WriteFile(name, []byte("new"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "new" {
+		t.Fatalf("ReadFile after WriteFile = %q, %v", got, err)
+	}
+	wantContent(t, filepath.Join(dir, "x", "z"), "new")
+	wantOnly(t, filepath.Join(dir, "a"), "ld")
+	wantOnly(t, filepath.Join(dir, "x"), "y", "z")
+}
+
+func TestBackupAlreadyLinked(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "notes.txt")
+	os.WriteFile(p, []byte("v1"), 0o644)
+	if err := os.Link(p, p+"~"); err != nil {
+		t.Skip("hard links not available:", err)
+	}
+	if err := WriteFile(p, []byte("v2"), &Options{Backup: true}); err != nil {
+		t.Fatal(err)
+	}
+	wantContent(t, p, "v2")
+	wantContent(t, p+"~", "v1")
+	wantOnly(t, dir, "notes.txt", "notes.txt~")
 }
 
 func TestDanglingSymlink(t *testing.T) {

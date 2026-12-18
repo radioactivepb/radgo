@@ -386,6 +386,62 @@ func Calendar(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
 	k.rrect(3.5, 5, 17, 16, 2.5).poly(3.5, 10, 20.5, 10).poly(8.5, 2.5, 8.5, 7).poly(15.5, 2.5, 15.5, 7).stroke()
 }
 
+// The media icons: filled triangles and bars, as media players draw
+// them, so they read at small sizes. None is mirrored right to left.
+
+func Play(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(7, 4.5, 19.5, 12, 7, 19.5).stroke()
+	k.shape(7, 4.5, 19.5, 12, 7, 19.5).fill()
+}
+
+func Pause(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	newPen(c, r, col).rrect(6, 4.5, 4, 15, 1).rrect(14, 4.5, 4, 15, 1).fill()
+}
+
+func Stop(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	newPen(c, r, col).rrect(5.5, 5.5, 13, 13, 1.5).fill()
+}
+
+func SkipPrevious(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(18, 5.5, 8.5, 12, 18, 18.5).stroke()
+	k.shape(18, 5.5, 8.5, 12, 18, 18.5).fill()
+	k.poly(6, 5.5, 6, 18.5).stroke()
+}
+
+func SkipNext(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(6, 5.5, 15.5, 12, 6, 18.5).stroke()
+	k.shape(6, 5.5, 15.5, 12, 6, 18.5).fill()
+	k.poly(18, 5.5, 18, 18.5).stroke()
+}
+
+// speaker draws the speaker shared by the volume icons.
+func speaker(k *pen) {
+	k.shape(3.5, 9, 7, 9, 11.5, 5, 11.5, 19, 7, 15, 3.5, 15).stroke()
+	k.shape(3.5, 9, 7, 9, 11.5, 5, 11.5, 19, 7, 15, 3.5, 15).fill()
+}
+
+func Volume(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	speaker(k)
+	k.arc(11.5, 12, 4, -50, 50).stroke()
+	k.arc(11.5, 12, 8, -50, 50).stroke()
+}
+
+func VolumeLow(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	speaker(k)
+	k.arc(11.5, 12, 4, -50, 50).stroke()
+}
+
+func VolumeMute(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	speaker(k)
+	k.poly(15, 9, 21, 15).poly(21, 9, 15, 15).stroke()
+}
+
 // All lists every icon by name, in the order the gallery shows them.
 var All = []struct {
 	Name string
@@ -405,4 +461,7 @@ var All = []struct {
 	{"info", Info}, {"warning", Warning}, {"error", Error},
 	{"eye", Eye}, {"star", Star}, {"tag", Tag}, {"clock", Clock},
 	{"calendar", Calendar}, {"sun", Sun}, {"moon", Moon}, {"sidebar", Sidebar},
+	{"play", Play}, {"pause", Pause}, {"stop", Stop},
+	{"skip-previous", SkipPrevious}, {"skip-next", SkipNext},
+	{"volume", Volume}, {"volume-low", VolumeLow}, {"volume-mute", VolumeMute},
 }

@@ -346,6 +346,13 @@ hue and opacity sliders, a field that takes any CSS colour, and optional
 swatches; `ColorButton` opens one in a popover. Colour models and CSS
 parsing come from `radlib-go/image/colorspace`.
 
+`SeekBar`, `VolumeControl` and `TransportControls` are a media player's
+control bar: a seek bar with elapsed and remaining time, a buffered band
+and the time under the pointer; a mute button with a volume slider; and
+Previous, Play or Pause, and Next buttons. They show and report state;
+the app drives its own player. Package `widget/icon` has the matching
+media icons.
+
 `RichText` is a wrapped paragraph of spans in several styles (bold,
 italic, monospace, sizes, colours, backgrounds, underline, strikethrough
 and links), selectable and copyable. It sits on `text.LayoutRich`, which

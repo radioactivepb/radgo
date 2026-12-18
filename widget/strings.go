@@ -118,6 +118,18 @@ type Strings struct {
 	StatusAway    string // "Away"
 	StatusBusy    string // "Busy"
 	StatusOffline string // "Offline"
+
+	// Media controls: a SeekBar's accessible name (when its Label is
+	// empty), TransportControls' buttons and VolumeControl's mute
+	// button and slider.
+	PlaybackPosition string // "Playback position"
+	Play             string // "Play"
+	Pause            string // "Pause"
+	PreviousTrack    string // "Previous track"
+	NextTrack        string // "Next track"
+	Mute             string // "Mute"
+	Unmute           string // "Unmute"
+	Volume           string // "Volume"
 }
 
 // englishStrings is the default table.
@@ -174,6 +186,14 @@ var englishStrings = Strings{
 	StatusAway:           "Away",
 	StatusBusy:           "Busy",
 	StatusOffline:        "Offline",
+	PlaybackPosition:     "Playback position",
+	Play:                 "Play",
+	Pause:                "Pause",
+	PreviousTrack:        "Previous track",
+	NextTrack:            "Next track",
+	Mute:                 "Mute",
+	Unmute:               "Unmute",
+	Volume:               "Volume",
 }
 
 // fillStrings returns s with every empty field taken from def. It

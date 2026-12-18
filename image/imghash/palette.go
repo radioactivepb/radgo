@@ -261,7 +261,7 @@ func histogram(img image.Image) []pbin {
 		return nil
 	}
 	step := 1
-	if w*h > paletteSamples {
+	if float64(w)*float64(h) > paletteSamples {
 		step = int(math.Ceil(math.Sqrt(float64(w) * float64(h) / paletteSamples)))
 	}
 	at := pixelReader(img)

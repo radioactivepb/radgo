@@ -47,8 +47,8 @@ import (
 // app's code runs while Windows is inside the drag, so an app that takes
 // long over a frame makes the drag stutter. Other modal loops (the
 // system menu, window menus) still stop drawing until they end. Input
-// methods use the system's default composition window, and drag and
-// drop is not supported. Popups are in popup_windows.go.
+// methods use the system's default composition window. Popups are in
+// popup_windows.go and OLE drag and drop is in dnd_windows.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -138,10 +138,16 @@ type winBackend struct {
 	closed   bool
 
 	ui    *uiThread
-	modal int  // windows inside a size/move modal loop
+	modal int  // windows inside a size/move modal loop, or a drag of ours
 	com   bool // the UI thread holds a COM apartment (comInit)
 
 	lastMons []Monitor // the monitor list last reported
+
+	// Drag and drop (dnd_windows.go).
+	ole      bool     // OLE is initialised on the UI thread
+	oleDepth int      // inside DoDragDrop or an OLE callback that yields
+	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	dragging bool     // DoDragDrop is running
 }
 
 type keyDown struct {
@@ -198,6 +204,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	}
 	b.com = comInit() // for the file dialogs (#86); failure only makes them slower
 	b.msgWin = h
+	b.ole = oleInit() // drag and drop; off if the thread has another apartment
 	return b, nil
 }
 
@@ -224,11 +231,12 @@ func (b *winBackend) close() {
 	for len(b.windows) > 0 {
 		b.windows[0].close()
 	}
+	b.cancelDrag()
 	win32.DestroyWindow(b.msgWin)
-	if b.com {
-		b.com = false
-		comUninit()
-	}
+	// Inside DoDragDrop or an OLE callback (the app closed from a yield
+	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
+	// on quit, back at the top level (oleDone).
+	b.oleDone()
 }
 
 // pump runs on the UI thread for the app's wait (b.ui.wait): it drains
@@ -239,6 +247,9 @@ func (b *winBackend) close() {
 func (b *winBackend) pump() error {
 	var m win32.Msg
 	for {
+		if b.drag != nil && !b.ui.quit {
+			b.runDrag() // dnd_windows.go: DoDragDrop's modal loop
+		}
 		for !b.ui.quit && win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
 			if m.Message == win32.WM_QUIT {
 				continue
@@ -247,6 +258,7 @@ func (b *winBackend) pump() error {
 			win32.DispatchMessage(&m)
 		}
 		if b.ui.quit {
+			b.oleDone() // OLE's calls into us have all returned
 			return nil
 		}
 		next, ok := b.ready()
@@ -334,6 +346,7 @@ type winWindow struct {
 	// detached; winWin.textInput reads and sets it on the app goroutine.
 	ime   imeGate
 	popup *popupState // nil for a top-level window (popup_windows.go)
+	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
 
 	hmon  win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
 	icons [2]win32.HICON // small and big icons from SetIcon, or 0
@@ -423,8 +436,17 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})
 		return 0, true
+	case win32.WM_CREATE:
+		// Every window of the backend, top-level or popup, is a drop
+		// target from its creation on (dnd_windows.go); registering
+		// here rather than after CreateWindowEx covers every kind of
+		// window without each creator remembering to.
+		ww.hwnd = h
+		ww.registerDrop()
+		return 0, false
 	case win32.WM_DESTROY:
 		ww.endSizeMove()
+		ww.revokeDrop() // also for windows Windows destroys with their owner
 		ww.destroyed = true
 		return 0, true
 	case win32.WM_ERASEBKGND:
@@ -452,7 +474,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.endSizeMove()
 		return 0, true
 	case win32.WM_TIMER:
-		if wp == modalTimer {
+		if wp == modalTimer || wp == dragTimer {
 			b.modalTick()
 			return 0, true
 		}
@@ -868,12 +890,16 @@ func (ww *winWindow) close() {
 		b.focus = nil
 		b.keysDown = b.keysDown[:0]
 	}
+	if d := b.drag; d != nil && d.ww == ww {
+		b.cancelDrag()
+	}
 	ww.freeDIB()
 	if ww.memDC != 0 {
 		win32.DeleteDC(ww.memDC)
 		ww.memDC = 0
 	}
 	if !ww.destroyed {
+		ww.revokeDrop()
 		ww.destroyed = true
 		win32.DestroyWindow(ww.hwnd)
 	}
@@ -886,8 +912,6 @@ func (ww *winWindow) close() {
 		}
 	}
 }
-
-func (ww *winWindow) acceptDrop(string) {}
 
 // detachIME keeps the input method out of a password field, as
 // ES_PASSWORD does for an edit control (#159): with off set the window's
@@ -913,10 +937,6 @@ func (ww *winWindow) detachIME(off bool) {
 		return
 	}
 	_ = win32.ImmAssociateContextEx(ww.hwnd, 0, win32.IACE_DEFAULT)
-}
-
-func (ww *winWindow) startDrag(map[string][]byte) bool {
-	return false
 }
 func (ww *winWindow) exportHandle() string { return "" }
 

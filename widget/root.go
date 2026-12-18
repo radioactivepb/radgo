@@ -958,7 +958,7 @@ func (r *Root) PrimarySelection() string {
 // StartDrag starts dragging data, MIME type to contents, out of the
 // window; call it from a PointerMove while a button is held. It reports
 // whether the drag began: false when the host takes no part in drag and
-// drop (not a Dragger, or a platform without it, such as Windows).
+// drop (not a Dragger, or a platform without it).
 func (r *Root) StartDrag(data map[string][]byte) bool {
 	d, ok := r.host.(Dragger)
 	if !ok || !d.StartDrag(data) {

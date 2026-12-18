@@ -1883,8 +1883,11 @@ Decided by the lead after the slice reviews (#51 comments 5919 and 5920,
    own HWNDs while their nodes stay in the parent window's tree. Keyboard
    use works (focus events name the element). Mouse and touch exploration
    over a popup will hit the popup's HWND, which has no provider, so the
-   item under the pointer is not read. Fix later by having the popup's
-   HWND answer with a root that delegates to the owning tree.
+   item under the pointer is not read, and each open popup shows in the
+   desktop tree as an extra empty window. Fix after #49 and #51 are
+   merged by having the popup's HWND answer WM_GETOBJECT with a host
+   provider that reports the popup as a fragment of the owner's root
+   (review 2, U2; known gap in README until then).
 5. **NVDA and MSAA.** NVDA uses UIA for a window when it finds a
    server-side provider; some older tools use only MSAA. With unfiltered
    forwarding (section 3.3) UIA can answer them from our provider, but

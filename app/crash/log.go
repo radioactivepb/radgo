@@ -1,7 +1,7 @@
 package crash
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -146,28 +146,42 @@ func (g *ring) close() {
 	}
 }
 
-// readLog returns the newest n records kept under base, oldest first.
+// maxLogRead bounds what readLog reads of each log file, in bytes: the
+// end of a larger file (one written with a larger LogLines, or not ours).
+const maxLogRead = 4 << 20
+
+// readLog returns the newest n records kept under base, oldest first. It
+// reads at most maxLogRead bytes from the end of each file and keeps the
+// last n records of each, so memory stays bounded whatever is on disk.
 func readLog(base string, n int) ([]string, error) {
+	if n <= 0 {
+		return nil, nil
+	}
 	type rec struct {
 		seq  uint64
 		text string
 	}
 	var all []rec
 	for _, ext := range []string{".log0", ".log1"} {
-		f, err := os.Open(base + ext)
+		b, err := readTail(base+ext, maxLogRead)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		// A file holds at most n records of at most maxLogLine bytes plus
-		// a sequence number; anything past that is not ours.
-		lim := int64(n) * (maxLogLine + 24)
-		sc := bufio.NewScanner(io.LimitReader(f, lim))
-		sc.Buffer(nil, maxLogLine+64)
-		for sc.Scan() {
-			num, text, ok := strings.Cut(sc.Text(), " ")
+		var recs []rec
+		for len(b) > 0 {
+			line := b
+			if i := bytes.IndexByte(b, '\n'); i >= 0 {
+				line, b = b[:i], b[i+1:]
+			} else {
+				b = nil
+			}
+			if len(line) > maxLogLine+24 {
+				continue // not one of ours
+			}
+			num, text, ok := strings.Cut(string(line), " ")
 			if !ok {
 				continue
 			}
@@ -175,13 +189,12 @@ func readLog(base string, n int) ([]string, error) {
 			if err != nil {
 				continue
 			}
-			all = append(all, rec{seq, text})
+			recs = append(recs, rec{seq, text})
 		}
-		err = sc.Err()
-		f.Close()
-		if err != nil && !errors.Is(err, bufio.ErrTooLong) {
-			return nil, err
+		if len(recs) > n {
+			recs = recs[len(recs)-n:]
 		}
+		all = append(all, recs...)
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].seq < all[j].seq })
 	if len(all) > n {
@@ -192,4 +205,32 @@ func readLog(base string, n int) ([]string, error) {
 		out[i] = r.text
 	}
 	return out, nil
+}
+
+// readTail returns the last limit bytes of the file at path, or all of it if
+// it is smaller. When it starts inside the file, the partial first line is
+// dropped.
+func readTail(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	off := max(0, fi.Size()-limit)
+	b, err := io.ReadAll(io.NewSectionReader(f, off, limit))
+	if err != nil {
+		return nil, err
+	}
+	if off > 0 {
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			b = b[i+1:]
+		} else {
+			b = nil
+		}
+	}
+	return b, nil
 }

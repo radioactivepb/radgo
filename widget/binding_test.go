@@ -848,3 +848,113 @@ func TestBindingFindBarOnChange(t *testing.T) {
 		t.Errorf("OnChange %v", got)
 	}
 }
+
+// A subscriber that sets a widget bound to the same Value makes the
+// change itself: it is not told of it again (here it would append
+// another "!" each round, toward the round limit), and the widget keeps
+// the text.
+func TestBindingSubscriberSetsBoundWidget(t *testing.T) {
+	v := NewValue("a")
+	f := NewTextField("")
+	bindingRoot(t, f)
+	defer f.BindText(v)()
+	var log bindingLog
+	v.Subscribe(func(s string) {
+		log.add("sub %q", s)
+		f.SetText(s + "!")
+	})
+	v.Set("b")
+	log.want(t, "Set", `sub "b"`)
+	if v.Get() != "b!" || f.Text() != "b!" {
+		t.Errorf("v %q field %q, want b!", v.Get(), f.Text())
+	}
+}
+
+// A Bind made inside a subscriber shows the value at once, and a change
+// its apply makes (through the app's code) is not the subscriber's: the
+// subscriber is told of it.
+func TestBindingBindInSubscriber(t *testing.T) {
+	v := NewValue("a")
+	var log bindingLog
+	bound := false
+	v.Subscribe(func(s string) {
+		log.add("sub %q", s)
+		if bound {
+			return
+		}
+		bound = true
+		Bind(v, func(s string) {
+			log.add("apply %q", s)
+			v.Set(strings.ToUpper(s))
+		})
+	})
+	v.Set("b")
+	log.want(t, "Set", `sub "b"`, `apply "b"`, `sub "B"`, `apply "B"`)
+	if v.Get() != "B" {
+		t.Errorf("v %q, want B", v.Get())
+	}
+}
+
+// A Set to the text a bound TextField already shows, from another
+// source, leaves its caret and undo history alone.
+func TestBindingTextFieldSetSameText(t *testing.T) {
+	v := NewValueFunc("ab", nil) // every Set notifies
+	f := NewTextField("")
+	r := bindingRoot(t, f)
+	defer f.BindText(v)()
+	f.Focus()
+	press(r, window.KeyHome, 0)
+	typeText(r, "x")
+	v.Set("xab")
+	if s, e := f.Selection(); s != 1 || e != 1 {
+		t.Errorf("caret [%d, %d), want 1", s, e)
+	}
+	press(r, window.KeyZ, window.ModPrimary)
+	if f.Text() != "ab" {
+		t.Errorf("undo: field %q, want ab", f.Text())
+	}
+}
+
+// A Set to the day a bound Calendar already has chosen, from another
+// source, leaves the month it shows alone.
+func TestBindingCalendarSetSameDay(t *testing.T) {
+	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	v := NewValueFunc(day, nil) // every Set notifies
+	c := NewCalendar(time.Time{}, nil)
+	bindingRoot(t, c)
+	defer c.BindSelected(v)()
+	c.ShowMonth(2027, time.March)
+	v.Set(day)
+	if y, m := c.Month(); y != 2027 || m != time.March {
+		t.Errorf("month %d-%d, want 2027-3", y, m)
+	}
+}
+
+// A Bind whose apply panics does not stay subscribed.
+func TestBindingApplyPanicUnsubscribes(t *testing.T) {
+	v := NewValue(1)
+	func() {
+		defer func() { recover() }()
+		Bind(v, func(int) { panic("apply") })
+	}()
+	if len(v.subs) != 0 {
+		t.Errorf("%d subscribers left", len(v.subs))
+	}
+}
+
+// A VolumeControl reports the volume only when the slider moves; the
+// mute button reports only the muted state.
+func TestBindingVolumeMuteKeepsVolume(t *testing.T) {
+	vol := NewValueFunc(0.5, nil) // every Set notifies
+	muted := NewValue(false)
+	vc := NewVolumeControl(1, nil)
+	bindingRoot(t, vc)
+	defer vc.BindVolume(vol)()
+	defer vc.BindMuted(muted)()
+	n := 0
+	vol.Subscribe(func(float64) { n++ })
+	vc.mute.Click()
+	if !muted.Get() || n != 0 {
+		t.Errorf("mute click: muted %v, %d volume reports", muted.Get(), n)
+	}
+}

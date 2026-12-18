@@ -530,17 +530,21 @@ func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func()) {
 
 func (v *VolumeControl) toggleMute() {
 	v.SetMuted(!v.muted)
-	v.notify()
+	v.notify(false)
 }
 
 func (v *VolumeControl) slid(float64) {
 	v.muted = false
 	v.stringsChanged()
-	v.notify()
+	v.notify(true)
 }
 
-func (v *VolumeControl) notify() {
-	v.boundV.edited(v.Volume())
+// notify reports a user change: the volume only when the slider moved
+// (slid), the muted state from both the slider and the mute button.
+func (v *VolumeControl) notify(slid bool) {
+	if slid {
+		v.boundV.edited(v.Volume())
+	}
 	v.boundM.edited(v.muted)
 	if v.OnChange != nil {
 		v.OnChange(v.Volume(), v.muted)

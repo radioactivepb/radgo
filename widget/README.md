@@ -17334,7 +17334,7 @@ func main() {
 func (v *Value[T]) Set(x T)
 ```
 
-Set stores x and, unless it equals the current value, calls every subscriber with it, in the order they subscribed. A subscriber is not told of a change it makes itself: when one calls Set (directly or through a widget it updates), the others are told of the new value and it is not, which keeps two\-way bindings from echoing. A Set made while subscribers are being called stores the value at once and starts the round again with it once the subscriber returns, so every subscriber's last call is with the final value.
+Set stores x and, unless it equals the current value, calls every subscriber with it, in the order they subscribed. A subscriber is not told of a change it makes itself: a Set of the Value made while a subscriber runs, whether it calls Set directly, calls a setter of a widget bound to the Value (whose binding reports the edit), or calls other code that ends up setting it, counts as that subscriber's change, so the others are told of the new value and it is not, which keeps two\-way bindings from echoing. A Set made while subscribers are being called stores the value at once and starts the round again with it once the subscriber returns, so every subscriber's last call is with the final value.
 
 Subscribers that keep changing the value back and forth would never end: after 1000 rounds for one Set, Set panics.
 

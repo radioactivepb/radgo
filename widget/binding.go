@@ -90,12 +90,15 @@ func (v *Value[T]) Get() T { return v.v }
 
 // Set stores x and, unless it equals the current value, calls every
 // subscriber with it, in the order they subscribed. A subscriber is
-// not told of a change it makes itself: when one calls Set (directly or
-// through a widget it updates), the others are told of the new value
-// and it is not, which keeps two-way bindings from echoing. A Set made
-// while subscribers are being called stores the value at once and
-// starts the round again with it once the subscriber returns, so every
-// subscriber's last call is with the final value.
+// not told of a change it makes itself: a Set of the Value made while
+// a subscriber runs, whether it calls Set directly, calls a setter of a
+// widget bound to the Value (whose binding reports the edit), or calls
+// other code that ends up setting it, counts as that subscriber's
+// change, so the others are told of the new value and it is not, which
+// keeps two-way bindings from echoing. A Set made while subscribers are
+// being called stores the value at once and starts the round again with
+// it once the subscriber returns, so every subscriber's last call is
+// with the final value.
 //
 // Subscribers that keep changing the value back and forth would never
 // end: after 1000 rounds for one Set, Set panics.
@@ -217,8 +220,9 @@ func (v *Value[T]) PostSet(p Poster, x T) {
 // not echo back into v, and apply is not called with a change that
 // edited made. If code the setter calls changes v (an On... callback
 // that normalizes the text), apply is called again with the new value,
-// so the view always ends up showing v. After unbind, apply is no longer called and edited does
-// nothing; unbind may be called more than once.
+// so the view always ends up showing v. After unbind, apply is no
+// longer called and edited does nothing; unbind may be called more
+// than once.
 //
 // Bind takes the widget's callback field; to keep it free for the
 // application, use the widget's own Bind... method where it has one
@@ -248,25 +252,24 @@ type binding[T any] struct {
 func newBinding[T any](v *Value[T], apply func(T)) *binding[T] {
 	b := &binding[T]{v: v, apply: apply}
 	b.sub = v.subscribe(b.show, true)
-	if v.busy {
-		// Bound from a subscriber: show the value now; a change made
-		// meanwhile reaches the binding in the Value's next round.
-		b.show(v.v)
-		return b
-	}
-	// The app's code that the setter calls (an On... callback) may
-	// change v, which then notifies this binding inside apply; show
-	// again until v holds still, so the view shows the final value.
-	for pass := 0; ; pass++ {
-		if pass == maxValuePasses {
-			panic("widget: Bind: the value keeps changing while it is shown")
+	ok := false
+	defer func() {
+		if !ok {
+			v.unsubscribe(b.sub)
 		}
-		g := v.gen
-		b.show(v.v)
-		if v.gen == g {
-			return b
-		}
-	}
+	}()
+	// Show the value now. A change the app's code makes meanwhile (an
+	// On... callback the setter calls) reaches the binding as its
+	// subscriber: at once when v is idle, or in v's next round when
+	// Bind is called from a subscriber. Running as the binding's own
+	// subscriber, such a change is not credited to the subscriber that
+	// called Bind, so that one is told of it too.
+	prev := v.running
+	v.running = b.sub
+	b.show(v.v)
+	v.running = prev
+	ok = true
+	return b
 }
 
 // show applies x to the view; edits it reports meanwhile are ignored.
@@ -281,7 +284,15 @@ func (b *binding[T]) edited(x T) {
 	if b.done || b.applying {
 		return
 	}
-	b.v.set(x, b.sub)
+	from := b.sub
+	if r := b.v.running; b.v.busy && r != nil && !r.view {
+		// A subscriber set the widget (f.SetText from a subscriber of
+		// the Value the field is bound to): the change is that
+		// subscriber's, so it is not told of it, and this binding is,
+		// which leaves the widget as it is.
+		from = r
+	}
+	b.v.set(x, from)
 }
 
 func (b *binding[T]) unbind() {

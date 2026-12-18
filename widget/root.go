@@ -268,7 +268,10 @@ type Root struct {
 	tipFor   Widget
 
 	clipboard string // used when the host has no clipboard
-	primary   string
+	// clipData is SetClipboardData's data when the host has no
+	// clipboard (clipboard holds its text); nil after SetClipboard.
+	clipData map[string][]byte
+	primary  string
 
 	tiSent    bool
 	tiLast    window.TextInputSpec
@@ -920,7 +923,7 @@ func (r *Root) SetClipboard(s string) {
 		c.SetClipboard(s)
 		return
 	}
-	r.clipboard = s
+	r.clipboard, r.clipData = s, nil
 }
 
 // Clipboard returns the clipboard's text, or "" when it holds none.

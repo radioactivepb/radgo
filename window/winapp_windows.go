@@ -48,6 +48,23 @@ func (a winApp) monitorList() (ms []Monitor) {
 	return ms
 }
 
+func (a winApp) setClipboardData(data map[string][]byte) (err error) {
+	a.b.ui.call(func() { err = a.b.setClipboardData(data) })
+	return err
+}
+
+func (a winApp) clipboardTypes() (ts []string) {
+	a.b.ui.call(func() { ts = a.b.clipboardTypes() })
+	return ts
+}
+
+func (a winApp) clipboardData(mime string) (d []byte, ok bool) {
+	a.b.ui.call(func() { d, ok = a.b.clipboardData(mime) })
+	return d, ok
+}
+
+var _ clipboardBackend = winApp{}
+
 func (a winApp) wait(timeout time.Duration) error { return a.b.ui.waitEvents(timeout) }
 
 // wake may be called from any goroutine; PostMessage is safe there.

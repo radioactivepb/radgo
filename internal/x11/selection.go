@@ -162,6 +162,11 @@ type ownedSel struct {
 	data, latin1 []byte
 	time         uint32 // when it was acquired
 	ok           bool
+	// noText means the selection holds only extra (SetData without
+	// text): the text targets are not offered.
+	noText bool
+	// extra holds the other targets of SetData, by target atom.
+	extra map[uint32][]byte
 }
 
 // offered is a selection this client owns holding data by target, as
@@ -322,6 +327,14 @@ func (s *Selections) atom(primary bool) (uint32, int) {
 // Set makes this client the owner of the clipboard (or the primary
 // selection) holding text.
 func (s *Selections) Set(primary bool, text string) error {
+	return s.SetData(primary, text, true, nil)
+}
+
+// SetData makes this client the owner of the clipboard (or the primary
+// selection) holding extra by target atom, and text (in its usual
+// targets) when hasText. TARGETS lists them all. The maps and slices
+// are kept, not copied: the caller must not change them.
+func (s *Selections) SetData(primary bool, text string, hasText bool, extra map[uint32][]byte) error {
 	sel, i := s.atom(primary)
 	t, err := s.serverTime()
 	if err != nil {
@@ -337,8 +350,46 @@ func (s *Selections) Set(primary bool, text string) error {
 	if owner != s.win {
 		return errors.New("x11: could not take the selection")
 	}
-	s.own[i] = ownedSel{text: text, data: []byte(text), time: t, ok: true}
+	s.own[i] = ownedSel{text: text, data: []byte(text), time: t, ok: true, noText: !hasText, extra: extra}
 	return nil
+}
+
+// Targets lists the targets of the clipboard (or the primary selection)
+// as atoms: this client's own, or what its owner answers to TARGETS.
+// It reads as Get does, and returns ErrNoSelection when nobody owns
+// the selection or the owner gives no list.
+func (s *Selections) Targets(primary bool) ([]uint32, error) {
+	sel, i := s.atom(primary)
+	if o := &s.own[i]; o.ok {
+		return s.ownTargets(o), nil
+	}
+	typ, data, err := s.ConvertAt(sel, s.atoms.targets, 0)
+	if err != nil {
+		return nil, err
+	}
+	if typ != AtomAtom && typ != s.atoms.targets {
+		return nil, ErrNoSelection
+	}
+	out := make([]uint32, 0, len(data)/4)
+	for j := 0; j+4 <= len(data); j += 4 {
+		out = append(out, le.Uint32(data[j:]))
+	}
+	return out, nil
+}
+
+// Read reads the clipboard (or the primary selection) as target: this
+// client's own data, or its owner's answer, as ConvertAt reads it (up
+// to MaxSelection bytes).
+func (s *Selections) Read(primary bool, target uint32) ([]byte, error) {
+	sel, i := s.atom(primary)
+	if o := &s.own[i]; o.ok {
+		if _, _, d, ok := s.convertOwned(o, target); ok && target != s.atoms.targets && target != s.atoms.timestamp {
+			return d, nil
+		}
+		return nil, ErrNoSelection
+	}
+	_, data, err := s.ConvertAt(sel, target, 0)
+	return data, err
 }
 
 // Owner returns the window that owns the clipboard (or the primary
@@ -351,7 +402,7 @@ func (s *Selections) Owner(primary bool) (uint32, error) {
 // Owned returns the text of a selection this client owns.
 func (s *Selections) Owned(primary bool) (string, bool) {
 	_, i := s.atom(primary)
-	return s.own[i].text, s.own[i].ok
+	return s.own[i].text, s.own[i].ok && !s.own[i].noText
 }
 
 // serverTime gets a current server time stamp from a PropertyNotify, as
@@ -441,6 +492,9 @@ func (s *Selections) ConvertAt(sel, target, t uint32) (uint32, []byte, error) {
 func (s *Selections) Get(primary bool) (string, error) {
 	sel, i := s.atom(primary)
 	if s.own[i].ok {
+		if s.own[i].noText {
+			return "", ErrNoSelection
+		}
 		return s.own[i].text, nil
 	}
 	now := time.Now()
@@ -725,10 +779,26 @@ func (s *Selections) Expire(now time.Time) int {
 	return len(s.out)
 }
 
-// targets lists what an owned selection can be converted to.
+// targets lists what an owned text selection can be converted to.
 func (s *Selections) targets() []uint32 {
 	a := &s.atoms
 	return []uint32{a.targets, a.timestamp, a.utf8, a.mimeUTF8, a.mimeText, a.text, AtomString}
+}
+
+// ownTargets lists what o can be converted to: TARGETS and TIMESTAMP,
+// the text targets when o has text, then its extra targets in atom
+// order.
+func (s *Selections) ownTargets(o *ownedSel) []uint32 {
+	ts := s.targets()
+	if o.noText {
+		ts = ts[:2]
+	}
+	for _, t := range slices.Sorted(maps.Keys(o.extra)) {
+		if !slices.Contains(ts, t) {
+			ts = append(ts, t)
+		}
+	}
+	return ts
 }
 
 // convertOwned returns the property type, format and data for the owned
@@ -739,12 +809,20 @@ func (s *Selections) convertOwned(o *ownedSel, target uint32) (typ uint32, forma
 	switch target {
 	case a.targets:
 		var b []byte
-		for _, t := range s.targets() {
+		for _, t := range s.ownTargets(o) {
 			b = le.AppendUint32(b, t)
 		}
 		return AtomAtom, 32, b, true
 	case a.timestamp:
 		return AtomInteger, 32, le.AppendUint32(nil, o.time), true
+	}
+	if d, ok := o.extra[target]; ok {
+		return target, 8, d, true
+	}
+	if o.noText {
+		return 0, 0, nil, false
+	}
+	switch target {
 	case a.utf8, a.text:
 		return a.utf8, 8, o.data, true
 	case a.mimeUTF8, a.mimeText:

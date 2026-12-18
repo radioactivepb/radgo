@@ -237,6 +237,13 @@ func (f *TextField) fieldMessage() *fieldMsg {
 
 func (d *Dropdown) fieldMessage() *fieldMsg { return &d.vmsg }
 
+// boxHitter is a field that takes the pointer only on its box, not on
+// the message line under it (hitWidget asks).
+type boxHitter interface{ hitBox(p gfx.Point) bool }
+
+func (f *TextField) hitBox(p gfx.Point) bool { return p.Y < f.boxH() }
+func (d *Dropdown) hitBox(p gfx.Point) bool  { return p.Y < d.boxH() }
+
 // measuredUnder is the room w kept for a message at its last Measure.
 func measuredUnder(w Widget) float64 {
 	var m *fieldMsg

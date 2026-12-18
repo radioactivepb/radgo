@@ -75,6 +75,10 @@ TextField, SpinBox and Dropdown check their own values: set Validate (on the tex
 
 Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale. An app that sets FollowTextScale also has it multiplied, while FollowSystem is on, by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"); by default that setting does not zoom the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
 
+### Remembering window and layout state
+
+A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Table column widths and sorting, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
+
 ### Built\\\-in text
 
 The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, English by default. Root.SetStrings translates any part of it; the app picks the table, say by Root.Locale. radui ships no translations yet.
@@ -89,11 +93,11 @@ Widgets, Roots and Themes are not safe for concurrent use. Create, read and chan
 
 Every callback the package makes runs on that goroutine, from Handle or Frame: the On... fields, hooks such as List.Text or DocView.Custom, Layer.Dismiss, and the functions given to Root.After, Root.Animate and Root.Post. A callback may change any widget directly.
 
-From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button.
+From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
 
 ### Zero values
 
-Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
+Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
@@ -113,6 +117,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func DecodeAnimation(data []byte, opt \*AnimationOptions) (\*anim.Animation, error)](<#DecodeAnimation>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
 - [func Initials(name string) string](<#Initials>)
+- [func KeepTree[N comparable](k \*StateKeeper, key string, t \*Tree[N], id func(N) string)](<#KeepTree>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
 - [func PlatformShortcut(s string) string](<#PlatformShortcut>)
@@ -162,6 +167,17 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Align](<#Align>)
 - [type AnimationOptions](<#AnimationOptions>)
 - [type AppOptions](<#AppOptions>)
+- [type AsyncImage](<#AsyncImage>)
+  - [func NewAsyncImage(src any) \*AsyncImage](<#NewAsyncImage>)
+  - [func (a \*AsyncImage) Access(c \*AccessContext)](<#AsyncImage.Access>)
+  - [func (a \*AsyncImage) Err() error](<#AsyncImage.Err>)
+  - [func (a \*AsyncImage) Loaded() bool](<#AsyncImage.Loaded>)
+  - [func (a \*AsyncImage) Loading() bool](<#AsyncImage.Loading>)
+  - [func (a \*AsyncImage) Measure(c Constraints) Size](<#AsyncImage.Measure>)
+  - [func (a \*AsyncImage) Paint(p \*Painter)](<#AsyncImage.Paint>)
+  - [func (a \*AsyncImage) Reload()](<#AsyncImage.Reload>)
+  - [func (a \*AsyncImage) SetSource(src any)](<#AsyncImage.SetSource>)
+  - [func (a \*AsyncImage) Source() any](<#AsyncImage.Source>)
 - [type Attacher](<#Attacher>)
 - [type Avatar](<#Avatar>)
   - [func NewAvatar(name string) \*Avatar](<#NewAvatar>)
@@ -574,6 +590,16 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (im \*Image) SetPaused(p bool)](<#Image.SetPaused>)
   - [func (im \*Image) SetZoom(z float64)](<#Image.SetZoom>)
   - [func (im \*Image) Zoom() float64](<#Image.Zoom>)
+- [type ImageCache](<#ImageCache>)
+  - [func DefaultImageCache() \*ImageCache](<#DefaultImageCache>)
+  - [func NewImageCache(opt \*ImageCacheOptions) \*ImageCache](<#NewImageCache>)
+  - [func (c \*ImageCache) Bytes() int64](<#ImageCache.Bytes>)
+  - [func (c \*ImageCache) Len() int](<#ImageCache.Len>)
+  - [func (c \*ImageCache) Load(ctx context.Context, src any, w, h int) (\*gfx.Surface, error)](<#ImageCache.Load>)
+  - [func (c \*ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Image))](<#ImageCache.LoadAsync>)
+  - [func (c \*ImageCache) Purge()](<#ImageCache.Purge>)
+  - [func (c \*ImageCache) Remove(src any)](<#ImageCache.Remove>)
+- [type ImageCacheOptions](<#ImageCacheOptions>)
 - [type InlineImage](<#InlineImage>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
@@ -804,6 +830,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ZoomOut()](<#Root.ZoomOut>)
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
+- [type SavedState](<#SavedState>)
+- [type SavedTable](<#SavedTable>)
+- [type SavedWindow](<#SavedWindow>)
+  - [func (s SavedWindow) Apply(o \*window.Options)](<#SavedWindow.Apply>)
 - [type Scheme](<#Scheme>)
 - [type ScrollSync](<#ScrollSync>)
   - [func NewScrollSync(editor \*TextArea, preview \*MarkdownView, scroll \*ScrollView) \*ScrollSync](<#NewScrollSync>)
@@ -924,6 +954,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Stack](<#Stack>)
   - [func NewStack(children ...Widget) \*Stack](<#NewStack>)
   - [func (s \*Stack) Arrange()](<#Stack.Arrange>)
+- [type StateKeeper](<#StateKeeper>)
+  - [func NewStateKeeper(saved SavedState) \*StateKeeper](<#NewStateKeeper>)
+  - [func (k \*StateKeeper) Split(key string, s \*SplitView)](<#StateKeeper.Split>)
+  - [func (k \*StateKeeper) State() SavedState](<#StateKeeper.State>)
+  - [func (k \*StateKeeper) Table(key string, t \*Table)](<#StateKeeper.Table>)
+  - [func (k \*StateKeeper) Tabs(key string, t \*Tabs)](<#StateKeeper.Tabs>)
+  - [func (k \*StateKeeper) Window(r \*Root)](<#StateKeeper.Window>)
 - [type StatusBar](<#StatusBar>)
   - [func NewStatusBar(items ...Widget) \*StatusBar](<#NewStatusBar>)
   - [func (s \*StatusBar) Access(c \*AccessContext)](<#StatusBar.Access>)
@@ -1198,6 +1235,33 @@ const (
 )
 ```
 
+<a name="DefaultImageMaxBytes"></a>Limits of an ImageCache, used when the ImageCacheOptions field is zero.
+
+```go
+const (
+    // DefaultImageMaxBytes is how many bytes of one encoded picture an
+    // ImageCache reads.
+    DefaultImageMaxBytes = 64 << 20
+    // DefaultImageMaxPixels is how many pixels (width times height) a
+    // picture may have before decoding: about 33.5 million, 128 MiB
+    // decoded.
+    DefaultImageMaxPixels = 1 << 25
+    // DefaultImageCacheBytes is how many bytes of decoded pictures an
+    // ImageCache keeps (4 bytes a pixel).
+    DefaultImageCacheBytes = 128 << 20
+)
+```
+
+<a name="MaxSavedWindowSide"></a>Limits on what a StateKeeper restores from a SavedState: window sides and column widths above these are ignored, and at most MaxSavedTreeNodes expanded nodes are captured per Tree.
+
+```go
+const (
+    MaxSavedWindowSide = 1 << 15 // logical pixels
+    MaxSavedColumn     = 1 << 15 // logical pixels
+    MaxSavedTreeNodes  = 4096
+)
+```
+
 <a name="MinUIScale"></a>Limits of the UI scale: SetUIScale clamps to them, and so does the product of the user's and the desktop's scale.
 
 ```go
@@ -1332,6 +1396,12 @@ var (
 
 ```go
 var ErrAnimationFormat = errors.New("widget: not a GIF, PNG or WebP image")
+```
+
+<a name="ErrImageSource"></a>ErrImageSource is returned by ImageCache.Load for a source it cannot open: nil, a value that cannot be a map key, or, without ImageCacheOptions.Open, anything but a file path.
+
+```go
+var ErrImageSource = errors.New("widget: unsupported image source")
 ```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error HTMLBlocks returns when one of its limits cut the result short.
@@ -1470,6 +1540,17 @@ J
 
 </p>
 </details>
+
+<a name="KeepTree"></a>
+## func KeepTree
+
+```go
+func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) string)
+```
+
+KeepTree restores which of t's nodes are expanded and keeps that under key. id names a node for the saved state; it must be stable between launches (such as a path) and unique within the tree. Restoring walks down from the roots through saved nodes only, so a node is expanded again only when its ancestors are too; nodes that no longer exist are dropped. OnExpand is called for each node expanded. Register t after its roots are set.
+
+It is a function, not a method, because Go methods cannot have type parameters.
 
 <a name="Mix"></a>
 ## func Mix
@@ -2434,6 +2515,163 @@ type AppOptions struct {
     OnTick func()
 }
 ```
+
+<a name="AsyncImage"></a>
+## type AsyncImage
+
+AsyncImage shows a picture loaded in the background from a source (a file path, or whatever its cache's Open understands): thumbnails in a file manager or gallery, chat avatars, cover art. It shows a placeholder until the picture comes, and the picture downsampled to the size it is shown at (in device pixels), from an ImageCache shared with other AsyncImages.
+
+The load starts when the image is first painted, so an image that is never on screen loads nothing, and runs as a Root.Go task (listed by Root.Tasks while it runs). It is cancelled when the image leaves the Root's tree (a List row scrolled out of view and recycled, a closed page), when SetSource changes the source, and when the window closes; the cache then stops the work if no other widget waits for the same picture. A picture already in the cache is shown at once, without a task. When the image is resized past the cache's size grid it loads the picture again at the new size, showing the old one meanwhile.
+
+An AsyncImage does not size itself from its picture, which is not known until it is loaded (and a size that changes as pictures arrive would move the layout): it measures as small as its constraints allow, so give it a size with MinW and MinH (and MaxW, MaxH), or put it where its container stretches it.
+
+Use it on the UI goroutine. The zero AsyncImage is usable and shows its placeholder until SetSource.
+
+Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
+
+```go
+type AsyncImage struct {
+    Base
+    // Fit says how the picture and the placeholder fill the widget;
+    // FitContain by default.
+    Fit Fit
+    // Placeholder is shown while the picture loads and when it fails to
+    // load. Nil fills the widget with the theme's Field colour.
+    Placeholder image.Image
+    // Cache is where pictures are loaded and kept; nil means
+    // DefaultImageCache(). Set it before the first paint.
+    Cache *ImageCache
+    // OnLoad, if set, is called on the UI goroutine when a load ends,
+    // with nil when the picture is shown and the error otherwise. It
+    // is not called for a cancelled load, nor for a picture the cache
+    // already held.
+    OnLoad func(err error)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A list of thumbnails: each row is an AsyncImage, recycled as the list scrolls. A row loads only once it is painted, and a row scrolled out of view cancels its load; the pictures, downsampled to 48×48, stay in the shared cache for when the rows come back.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	paths := []string{"/photos/1.jpg", "/photos/2.jpg", "/photos/3.jpg"}
+	list := widget.NewList(len(paths), nil)
+	list.RowHeight = 56
+	list.Row = func(i int, reuse widget.Widget) widget.Widget {
+		im, _ := reuse.(*widget.AsyncImage)
+		if im == nil {
+			im = widget.NewAsyncImage(nil)
+			im.Fit = widget.FitCover
+			im.MinW, im.MaxW, im.MinH, im.MaxH = 48, 48, 48, 48
+		}
+		im.SetSource(paths[i])
+		return im
+	}
+	_ = list
+}
+```
+
+</p>
+</details>
+
+<a name="NewAsyncImage"></a>
+### func NewAsyncImage
+
+```go
+func NewAsyncImage(src any) *AsyncImage
+```
+
+NewAsyncImage returns an AsyncImage showing src once loaded.
+
+<a name="AsyncImage.Access"></a>
+### func (\*AsyncImage) Access
+
+```go
+func (a *AsyncImage) Access(c *AccessContext)
+```
+
+Access describes the image as an image named by Base.Label, busy while it loads; without a label it is decoration and screen readers skip it.
+
+<a name="AsyncImage.Err"></a>
+### func (\*AsyncImage) Err
+
+```go
+func (a *AsyncImage) Err() error
+```
+
+Err returns the error of the last load that failed for the source shown, or nil.
+
+<a name="AsyncImage.Loaded"></a>
+### func (\*AsyncImage) Loaded
+
+```go
+func (a *AsyncImage) Loaded() bool
+```
+
+Loaded reports whether the picture is shown (at some size).
+
+<a name="AsyncImage.Loading"></a>
+### func (\*AsyncImage) Loading
+
+```go
+func (a *AsyncImage) Loading() bool
+```
+
+Loading reports whether a load is running.
+
+<a name="AsyncImage.Measure"></a>
+### func (\*AsyncImage) Measure
+
+```go
+func (a *AsyncImage) Measure(c Constraints) Size
+```
+
+Measure returns the smallest size c allows (Widget); see AsyncImage.
+
+<a name="AsyncImage.Paint"></a>
+### func (\*AsyncImage) Paint
+
+```go
+func (a *AsyncImage) Paint(p *Painter)
+```
+
+Paint draws the picture, or the placeholder, and starts the load (Widget).
+
+<a name="AsyncImage.Reload"></a>
+### func (\*AsyncImage) Reload
+
+```go
+func (a *AsyncImage) Reload()
+```
+
+Reload drops the source's pictures from the cache and loads it again at the next paint, for a file that changed.
+
+<a name="AsyncImage.SetSource"></a>
+### func (\*AsyncImage) SetSource
+
+```go
+func (a *AsyncImage) SetSource(src any)
+```
+
+SetSource shows src instead, cancelling a load still running. Setting the source already shown does nothing (use Reload to load it again); nil shows the placeholder.
+
+<a name="AsyncImage.Source"></a>
+### func (\*AsyncImage) Source
+
+```go
+func (a *AsyncImage) Source() any
+```
+
+Source returns the source shown.
 
 <a name="Attacher"></a>
 ## type Attacher
@@ -7821,7 +8059,7 @@ func (im *Image) SetAnimation(a *anim.Animation)
 
 SetAnimation shows an animation, such as one from DecodeAnimation, and plays it: each frame stays for its stored duration as browsers apply it (anim.EffectiveDuration), on the Root's clock, for the animation's LoopCount plays (0 forever), then the last frame stays. nil shows nothing, like SetImage(nil).
 
-Frames advance only while the Image is painted: when it, or a widget around it, is hidden, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose.
+Frames advance only while the Image is painted: when it, or a widget around it, is hidden or removed from the tree, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose.
 
 The Image reads a's frames while it plays; a must not change afterwards. SetImage or another SetAnimation ends it. A single\-frame animation is shown as a still picture.
 
@@ -7905,6 +8143,237 @@ func (im *Image) Zoom() float64
 ```
 
 Zoom returns the picture's zoom: 1 when it is not zoomed.
+
+<a name="ImageCache"></a>
+## type ImageCache
+
+ImageCache loads pictures, decodes them, turns them upright by their EXIF orientation, downsamples them to the size they are shown at and keeps a bounded number in memory, for AsyncImage and DocView.LoadImageAsync. Several widgets, views and windows may share one cache; DefaultImageCache is the one AsyncImage uses unless told otherwise.
+
+It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (a slow Open, such as a download, holds one of those slots while it runs).
+
+Its methods may be called from any goroutine. Make one with NewImageCache; the zero ImageCache is not usable.
+
+Status: experimental (2.1). Tested with in\-memory and file sources only, not yet in a real app.
+
+```go
+type ImageCache struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+An ImageCache can be used without widgets: Load returns the picture downsampled to cover the size asked for, in device pixels, keeping its aspect.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"log"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	dir, err := os.MkdirTemp("", "imagecache")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "wide.png")
+	f, err := os.Create(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	png.Encode(f, image.NewGray(image.Rect(0, 0, 800, 400)))
+	f.Close()
+
+	cache := widget.NewImageCache(nil)
+	thumb, err := cache.Load(context.Background(), path, 64, 64)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%dx%d, %d bytes cached\n", thumb.W, thumb.H, cache.Bytes())
+}
+```
+
+#### Output
+
+```
+128x64, 32768 bytes cached
+```
+
+</p>
+</details>
+
+<details><summary>Example (Http)</summary>
+<p>
+
+An ImageCache that fetches http and https URLs, for chat avatars, shared by the app's AsyncImages and a DocView's pictures.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	cache := widget.NewImageCache(&widget.ImageCacheOptions{
+		Open: func(ctx context.Context, src any) (io.ReadCloser, error) {
+			u, ok := src.(string)
+			if !ok {
+				return nil, widget.ErrImageSource
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			if resp.StatusCode != http.StatusOK {
+				resp.Body.Close()
+				return nil, fmt.Errorf("%s: %s", u, resp.Status)
+			}
+			return resp.Body, nil
+		},
+	})
+	avatar := widget.NewAsyncImage("https://example.com/avatar.png")
+	avatar.Cache = cache
+	avatar.Label = "Avatar"
+	view := widget.NewDocView()
+	view.LoadImageAsync = cache.LoadAsync
+	_, _ = avatar, view
+}
+```
+
+</p>
+</details>
+
+<a name="DefaultImageCache"></a>
+### func DefaultImageCache
+
+```go
+func DefaultImageCache() *ImageCache
+```
+
+DefaultImageCache returns the cache shared by AsyncImages whose Cache is nil, made with the default options (file paths only) on first use.
+
+<a name="NewImageCache"></a>
+### func NewImageCache
+
+```go
+func NewImageCache(opt *ImageCacheOptions) *ImageCache
+```
+
+NewImageCache returns an empty cache.
+
+<a name="ImageCache.Bytes"></a>
+### func (\*ImageCache) Bytes
+
+```go
+func (c *ImageCache) Bytes() int64
+```
+
+Bytes returns the decoded size of the pictures the cache holds.
+
+<a name="ImageCache.Len"></a>
+### func (\*ImageCache) Len
+
+```go
+func (c *ImageCache) Len() int
+```
+
+Len returns how many pictures the cache holds (one per source and size).
+
+<a name="ImageCache.Load"></a>
+### func (\*ImageCache) Load
+
+```go
+func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface, error)
+```
+
+Load returns the picture of src, upright, downsampled so that it covers w×h device pixels (keeping its aspect; it is never enlarged), from the cache or else by opening and decoding it. A w or h of 0 or less means full size. The size asked for is rounded up to a grid of a few pixels, so the picture may be a little larger than w×h.
+
+Calls for the same source and size share one load: each caller stops waiting when its own ctx is done, and the load is cancelled when no caller waits any more. Errors are not cached: the next Load tries again.
+
+src must be usable as a map key (a string, a struct of strings, a pointer). The surface returned is shared with the cache and with other callers: do not change it.
+
+<a name="ImageCache.LoadAsync"></a>
+### func (\*ImageCache) LoadAsync
+
+```go
+func (c *ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Image))
+```
+
+LoadAsync loads src at full size on a new goroutine and calls done with the picture, or with nil when it fails or ctx is done first. Its signature is DocView.LoadImageAsync's, so a DocView can share a cache with the app's AsyncImages:
+
+```
+view.LoadImageAsync = cache.LoadAsync
+```
+
+<a name="ImageCache.Purge"></a>
+### func (\*ImageCache) Purge
+
+```go
+func (c *ImageCache) Purge()
+```
+
+Purge empties the cache.
+
+<a name="ImageCache.Remove"></a>
+### func (\*ImageCache) Remove
+
+```go
+func (c *ImageCache) Remove(src any)
+```
+
+Remove drops every size of src from the cache, for a file that changed. A load running for it still finishes, but its picture is not kept.
+
+<a name="ImageCacheOptions"></a>
+## type ImageCacheOptions
+
+ImageCacheOptions configures NewImageCache. A nil \*ImageCacheOptions and the zero value mean file paths only and the Default limits.
+
+```go
+type ImageCacheOptions struct {
+    // Open, if set, opens a source for reading: a URL, an archive
+    // entry, a key into the app's store. It is called on a background
+    // goroutine and should stop when ctx is done. Nil opens a string
+    // source as a file path (os.Open) and refuses others with
+    // ErrImageSource. ImageCache has no HTTP client of its own, to keep
+    // net/http out of apps that show only local pictures; an Open that
+    // fetches with http.NewRequestWithContext is a few lines.
+    Open func(ctx context.Context, src any) (io.ReadCloser, error)
+    // MaxBytes bounds the encoded bytes read from one source; 0 means
+    // DefaultImageMaxBytes. A longer source fails with an error
+    // wrapping ErrTooLarge.
+    MaxBytes int64
+    // MaxPixels bounds a picture's width times height, checked before
+    // it is decoded; 0 means DefaultImageMaxPixels. A larger picture
+    // fails with an error wrapping ErrTooLarge.
+    MaxPixels int64
+    // MaxCacheBytes bounds the decoded pictures kept, at 4 bytes a
+    // pixel; 0 means DefaultImageCacheBytes. The least recently used
+    // go first. A picture larger than the whole bound is returned but
+    // not kept.
+    MaxCacheBytes int64
+}
+```
 
 <a name="InlineImage"></a>
 ## type InlineImage
@@ -11195,6 +11664,74 @@ type RunOptions struct {
 }
 ```
 
+<a name="SavedState"></a>
+## type SavedState
+
+SavedState is a window's placement and the layout of chosen widgets, as a StateKeeper captures and restores them, to keep between launches. It is plain data with toml tags, so it can be a field of an app's settings struct and saved with radlib's app/settings (see ExampleStateKeeper). The zero SavedState restores nothing.
+
+The maps are keyed by the names the app gives its widgets (StateKeeper.Split and the rest). A file is user input: restoring ignores what does not fit (an unknown key, a tab past the last one, a width that is not a positive number) rather than failing.
+
+```go
+type SavedState struct {
+    // Window is the top-level window's placement.
+    Window SavedWindow `toml:"window"`
+    // Splits holds SplitView ratios, from 0 to 1.
+    Splits map[string]float64 `toml:"splits"`
+    // Tabs holds the index of each Tabs' shown page.
+    Tabs map[string]int `toml:"tabs"`
+    // Tables holds Table column widths and sorting.
+    Tables map[string]SavedTable `toml:"tables"`
+    // Trees holds the ids of each Tree's expanded nodes, sorted.
+    Trees map[string][]string `toml:"trees"`
+}
+```
+
+<a name="SavedTable"></a>
+## type SavedTable
+
+SavedTable is a Table's column widths and sorting.
+
+```go
+type SavedTable struct {
+    // Widths are TableColumn.Width, in logical pixels, one per column;
+    // 0 is a column that shares the free room.
+    Widths []float64 `toml:"widths"`
+    // Sorted says the table showed a sort column; false means none.
+    Sorted bool `toml:"sorted"`
+    // SortColumn and Ascending are Table.SortColumn's, when Sorted.
+    SortColumn int  `toml:"sort-column"`
+    Ascending  bool `toml:"ascending"`
+}
+```
+
+<a name="SavedWindow"></a>
+## type SavedWindow
+
+SavedWindow is a top\-level window's placement. The window's position and monitor are not kept: radui has no way to place a top\-level window yet, and Wayland lets no app do it.
+
+```go
+type SavedWindow struct {
+    // Width and Height are the content size in logical pixels while the
+    // window was last normal (not maximized, fullscreen, tiled or
+    // minimized), so a window closed maximized still comes back to its
+    // normal size when the user restores it. Zero means unknown.
+    Width  int `toml:"width"`
+    Height int `toml:"height"`
+    // Maximized and Fullscreen are the window's state.
+    Maximized  bool `toml:"maximized"`
+    Fullscreen bool `toml:"fullscreen"`
+}
+```
+
+<a name="SavedWindow.Apply"></a>
+### func (SavedWindow) Apply
+
+```go
+func (s SavedWindow) Apply(o *window.Options)
+```
+
+Apply sets o's Width and Height to the saved size, so the window opens at it, when the size is known and within MaxSavedWindowSide. Use it on the Options passed to window.App.NewWindow or AppOptions.Window, then StateKeeper.Window once the Root exists.
+
 <a name="Scheme"></a>
 ## type Scheme
 
@@ -12581,6 +13118,194 @@ func (s *Stack) Arrange()
 ```
 
 Arrange places each child: filling unless AlignSelf says otherwise, in which case the child keeps its measured size, aligned on both axes.
+
+<a name="StateKeeper"></a>
+## type StateKeeper
+
+StateKeeper restores a SavedState to a window and to widgets the app names, and captures their current state with State, typically when the window closes, to save for the next launch.
+
+Register each widget once it is built and filled (a Tabs after its pages are added, a Tree after its roots are set): registering restores its saved state at once. Use a StateKeeper on the UI goroutine.
+
+Make one with NewStateKeeper.
+
+```go
+type StateKeeper struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+An app keeps its window and layout in its settings file (radlib's app/settings) and restores them at the next launch. A real app opens the store with dirs.Default().AppID(...) and no Path; this example uses a temporary folder.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/app/settings"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	type Prefs struct {
+		Theme  string            `toml:"theme"`
+		Layout widget.SavedState `toml:"layout"`
+	}
+	dir, _ := os.MkdirTemp("", "keepstate")
+	defer os.RemoveAll(dir)
+	opt := &settings.Options{Path: filepath.Join(dir, "settings.toml"), System: []string{}}
+
+	launch := func(userMoves func(*widget.SplitView, *widget.Tabs)) {
+		st, err := settings.Open(dirs.App{}, Prefs{Theme: "light"}, opt)
+		if st == nil {
+			fmt.Println(err)
+			return
+		}
+		defer st.Close()
+
+		layout := st.Get().Layout
+		k := widget.NewStateKeeper(layout)
+		wo := window.Options{Title: "Files"}
+		layout.Window.Apply(&wo) // app.NewWindow(wo) opens at the saved size
+
+		split := widget.NewSplitView(widget.Horizontal, widget.NewLabel("files"), widget.NewLabel("preview"))
+		tabs := widget.NewTabs().AddTab("General", widget.NewLabel("…")).AddTab("Advanced", widget.NewLabel("…"))
+		k.Split("main", split)
+		k.Tabs("settings", tabs)
+		// With a Root: k.Window(root), and save in root.OnClose.
+		fmt.Printf("ratio %.2f, tab %d\n", split.Ratio, tabs.Selected())
+
+		if userMoves != nil {
+			userMoves(split, tabs)
+		}
+		st.Update(func(p *Prefs) { p.Layout = k.State() })
+	}
+
+	launch(func(s *widget.SplitView, t *widget.Tabs) { s.SetRatio(0.3); t.Select(1) })
+	launch(nil)
+}
+```
+
+#### Output
+
+```
+ratio 0.50, tab 0
+ratio 0.30, tab 1
+```
+
+</p>
+</details>
+
+<details><summary>Example (Run App)</summary>
+<p>
+
+With RunApp: open the window at the saved size, restore the rest once the Root exists, and save when the window closes.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/app/settings"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	type Prefs struct {
+		Layout widget.SavedState `toml:"layout"`
+	}
+	st, err := settings.Open(dirs.Default().AppID("org.example.Files", "files"), Prefs{}, nil)
+	if st == nil {
+		fmt.Println(err)
+		return
+	}
+	defer st.Close() // writes what is pending
+
+	layout := st.Get().Layout
+	k := widget.NewStateKeeper(layout)
+	opt := &widget.AppOptions{Window: window.Options{Title: "Files", Width: 900, Height: 600}}
+	layout.Window.Apply(&opt.Window)
+
+	widget.RunApp(context.Background(), opt, func(r *widget.Root) widget.Widget {
+		split := widget.NewSplitView(widget.Horizontal, widget.NewLabel("folders"), widget.NewLabel("files"))
+		k.Window(r)
+		k.Split("main", split)
+		r.OnClose = func() bool {
+			st.Update(func(p *Prefs) { p.Layout = k.State() })
+			return true
+		}
+		return split
+	})
+}
+```
+
+</p>
+</details>
+
+<a name="NewStateKeeper"></a>
+### func NewStateKeeper
+
+```go
+func NewStateKeeper(saved SavedState) *StateKeeper
+```
+
+NewStateKeeper returns a keeper that restores saved. It keeps its own copy of the maps.
+
+<a name="StateKeeper.Split"></a>
+### func (\*StateKeeper) Split
+
+```go
+func (k *StateKeeper) Split(key string, s *SplitView)
+```
+
+Split restores s's saved ratio, if any, and keeps it under key. OnChange is not called.
+
+<a name="StateKeeper.State"></a>
+### func (\*StateKeeper) State
+
+```go
+func (k *StateKeeper) State() SavedState
+```
+
+State returns the current state: the window's (from the last call to Window), and that of every registered widget under its key. Keys saved but not registered in this run are kept as they were, so a panel the user did not open this time keeps its layout.
+
+<a name="StateKeeper.Table"></a>
+### func (\*StateKeeper) Table
+
+```go
+func (k *StateKeeper) Table(key string, t *Table)
+```
+
+Table restores t's column widths and sort column, if any, and keeps them under key. Widths are restored only when the saved number of columns matches t's; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match.
+
+<a name="StateKeeper.Tabs"></a>
+### func (\*StateKeeper) Tabs
+
+```go
+func (k *StateKeeper) Tabs(key string, t *Tabs)
+```
+
+Tabs restores the page t showed, if any, and keeps it under key. OnChange is not called. Register t after its pages are added.
+
+<a name="StateKeeper.Window"></a>
+### func (\*StateKeeper) Window
+
+```go
+func (k *StateKeeper) Window(r *Root)
+```
+
+Window restores the saved placement to r's window and follows its size and state from then on. The saved size is applied when it differs from the window's (use SavedWindow.Apply as well, so the window opens at it), shrunk to fit the work area of the window's monitor where that is known; then the window is maximized or made fullscreen as saved. Each is a request the window manager may refuse. It does nothing when r's host is not a \*window.Window. A second call replaces the first.
 
 <a name="StatusBar"></a>
 ## type StatusBar

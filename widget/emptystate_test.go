@@ -262,3 +262,44 @@ func TestTreePlaceholder(t *testing.T) {
 		t.Error("tree placeholder shown with a root")
 	}
 }
+
+// A variable-height list (#224) shows the placeholder too: syncVar and
+// syncRows share setRowKids, which adds it while there are no rows.
+func TestListPlaceholderVariableHeight(t *testing.T) {
+	n := 0
+	l := NewList(n, nil)
+	l.SetVariableHeight(true)
+	l.Row = func(i int, reuse Widget) Widget {
+		if lb, ok := reuse.(*Label); ok {
+			lb.SetText(fmt.Sprint("row ", i))
+			return lb
+		}
+		return NewLabel(fmt.Sprint("row ", i))
+	}
+	l.Grow = 1
+	ph := NewEmptyState(nil, "Empty", "")
+	l.SetPlaceholder(ph)
+	r, h := newTestRoot(t, 300, 300, Column(l))
+	r.Layout()
+	if len(l.Children()) != 1 || l.Children()[0] != ph || ph.rect != (gfx.Rect{W: l.rect.W, H: l.rect.H}) {
+		t.Fatalf("no rows: children %v, placeholder %+v in %+v", l.Children(), ph.rect, l.rect)
+	}
+	l.SetCount(4)
+	r.Layout()
+	if len(l.Children()) != 4 || ph.Parent() != nil {
+		t.Errorf("with rows: %d children, placeholder parent %v", len(l.Children()), ph.Parent())
+	}
+	l.SetCount(0)
+	r.Layout()
+	if len(l.Children()) != 1 || l.Children()[0] != ph {
+		t.Errorf("no rows again: children %v", l.Children())
+	}
+	// A PaintRow list (no Row) keeps its placeholder logic as well.
+	l.Row = nil
+	l.SetCount(2)
+	r.Layout()
+	if len(l.Children()) != 0 {
+		t.Errorf("PaintRow list with rows: %d children", len(l.Children()))
+	}
+	frameOf(r, h)
+}

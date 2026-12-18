@@ -284,7 +284,7 @@ type Root struct {
 
 	timers  []*timer
 	timerID int
-	anims   []*anim
+	anims   []*animator
 	// clock gives the time for timers, animations and Deadline; nil
 	// means time.Now. Tests set it to step frames at a fixed rate, so
 	// what they count does not depend on how fast the machine runs.
@@ -1245,7 +1245,7 @@ type timer struct {
 	dead bool
 }
 
-type anim struct {
+type animator struct {
 	fn   func(now time.Time) bool
 	dead bool
 }
@@ -1266,7 +1266,7 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 // frames, so an animation ends, without another call, when the Root's
 // window closes.
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
-	a := &anim{fn: fn}
+	a := &animator{fn: fn}
 	r.anims = append(r.anims, a) // Deadline asks for a frame
 	return func() { a.dead = true }
 }

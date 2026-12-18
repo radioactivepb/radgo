@@ -94,12 +94,20 @@ func (t *Tree[N]) SetRoots(roots []N) {
 // Refresh rebuilds the visible rows after the hierarchy changed,
 // keeping expansion and, where the nodes still exist, the selection.
 func (t *Tree[N]) Refresh() {
-	sel := t.SelectedNodes()
+	// The selected nodes as a set: looking every row up in a slice of
+	// them takes rows x selected steps, a second for each expand with
+	// 40,000 rows selected (#259).
+	sel := make(map[N]struct{}, len(t.selected))
+	for i := range t.selected {
+		if i >= 0 && i < len(t.flat) {
+			sel[t.flat[i].node] = struct{}{}
+		}
+	}
 	t.flatten()
 	clear(t.selected)
-	for i, r := range t.flat {
-		for _, n := range sel {
-			if r.node == n {
+	if len(sel) > 0 {
+		for i, r := range t.flat {
+			if _, ok := sel[r.node]; ok {
 				t.selected[i] = true
 			}
 		}

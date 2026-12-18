@@ -633,7 +633,10 @@ type (
 	// root does not cut them off or miss their damage.
 	Overflower interface{ Overflows() bool }
 	// OverPainter is implemented by containers that draw over their
-	// children after them (scroll bars, drop indicators).
+	// children after them (scroll bars, drop indicators). A view that
+	// scrolls inside such a container is repainted whole on every
+	// scroll instead of having its pixels copied, as only the
+	// container knows where it draws (a ScrollView's bars are known).
 	OverPainter interface{ PaintOver(*Painter) }
 	// HitTester is implemented by widgets that are not solid rectangles:
 	// HitTest reports whether p, relative to the widget's top left, is

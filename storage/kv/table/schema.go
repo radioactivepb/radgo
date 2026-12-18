@@ -266,7 +266,10 @@ func (c *Collection[T]) build(b *kv.Bucket, x *index[T]) error {
 	})
 }
 
-// migrate runs c.migrations[from:] on every record.
+// migrate runs c.migrations[from:] on every record. Records whose primary
+// key changes are written in a second phase, after every moved original is
+// deleted, so the result does not depend on the order of the keys: only a
+// collision in the final key set fails.
 func (c *Collection[T]) migrate(b *kv.Bucket, from uint64) error {
 	var keys [][]byte
 	for kv, err := range b.Scan([]byte{recPrefix}, []byte{recPrefix + 1}) {
@@ -275,11 +278,9 @@ func (c *Collection[T]) migrate(b *kv.Bucket, from uint64) error {
 		}
 		keys = append(keys, kv[0][1:])
 	}
-	moved := map[string]bool{}
+	type move struct{ pk, npk, data []byte }
+	var moves []move
 	for _, pk := range keys {
-		if moved[string(pk)] {
-			continue
-		}
 		data, ok, err := b.Get(recKey(pk))
 		if err != nil {
 			return err
@@ -310,17 +311,25 @@ func (c *Collection[T]) migrate(b *kv.Bucket, from uint64) error {
 			return fmt.Errorf("table: %s: migrating record %q: %w", c.name, pk, kv.ErrKeyTooLarge)
 		}
 		if !bytes.Equal(npk, pk) {
-			if _, taken, err := b.Get(recKey(npk)); err != nil {
-				return err
-			} else if taken {
-				return fmt.Errorf("table: %s: migration moves record %q onto record %q", c.name, pk, npk)
-			}
-			if err := b.Delete(recKey(pk)); err != nil {
-				return err
-			}
-			moved[string(npk)] = true
+			moves = append(moves, move{pk, bytes.Clone(npk), bytes.Clone(data)})
+			continue
 		}
-		if err := b.Put(recKey(npk), data); err != nil {
+		if err := b.Put(recKey(pk), data); err != nil {
+			return err
+		}
+	}
+	for _, m := range moves {
+		if err := b.Delete(recKey(m.pk)); err != nil {
+			return err
+		}
+	}
+	for _, m := range moves {
+		if _, taken, err := b.Get(recKey(m.npk)); err != nil {
+			return err
+		} else if taken {
+			return fmt.Errorf("table: %s: migration moves record %q onto the key %q of another record", c.name, m.pk, m.npk)
+		}
+		if err := b.Put(recKey(m.npk), m.data); err != nil {
 			return err
 		}
 	}

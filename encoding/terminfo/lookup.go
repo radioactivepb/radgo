@@ -28,9 +28,11 @@ var systemDirs = []string{"/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo
 // (78/xterm). ncurses' hashed databases (terminfo.db) are not read.
 //
 // Files that cannot be opened (missing, or in a directory the caller may
-// not read) are skipped, as ncurses skips them. The first file that opens
-// is the answer: if it cannot be read or parsed, Lookup returns that error (Parse's errors wrap ErrFormat or are
-// ErrTooLarge) without searching further. It reads at most
+// not read) are skipped, as ncurses skips them, and so is anything that
+// is not a regular file after symbolic links are followed (a directory,
+// FIFO or device). The first file that opens is the answer: if it cannot
+// be read or parsed, Lookup returns that error (Parse's errors wrap
+// ErrFormat or are ErrTooLarge) without searching further. It reads at most
 // DefaultMaxSize+1 bytes of it. Lookup returns an error wrapping ErrName
 // for a name that is not a plain file name (as for Install), and
 // ErrNotFound if no directory has the entry.
@@ -40,9 +42,13 @@ func Lookup(name string) (*Entry, error) {
 	}
 	for _, dir := range searchDirs() {
 		for _, sub := range []string{name[:1], fmt.Sprintf("%02x", name[0])} {
-			f, err := os.Open(filepath.Join(dir, sub, name))
+			p := filepath.Join(dir, sub, name)
+			if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
+				continue // missing, or a directory, FIFO or device
+			}
+			f, err := os.Open(p)
 			if err != nil {
-				continue // missing or unreadable: ncurses moves on too
+				continue // unreadable: ncurses moves on too
 			}
 			b, err := io.ReadAll(io.LimitReader(f, DefaultMaxSize+1))
 			f.Close()

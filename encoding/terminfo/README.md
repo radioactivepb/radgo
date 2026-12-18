@@ -196,7 +196,7 @@ func Lookup(name string) (*Entry, error)
 
 Lookup finds the compiled entry for a terminal name, such as the value of \$TERM, where ncurses looks for it, and parses it. The directories are searched in ncurses' order: \$TERMINFO, \$HOME/.terminfo, each directory in \$TERMINFO\_DIRS (an empty element stands for the system directories), then the system directories /etc/terminfo, /lib/terminfo, /usr/share/terminfo and /usr/lib/terminfo. In each it tries the letter subdirectory (x/xterm) and the hexadecimal one macOS uses (78/xterm). ncurses' hashed databases (terminfo.db) are not read.
 
-Files that cannot be opened (missing, or in a directory the caller may not read) are skipped, as ncurses skips them. The first file that opens is the answer: if it cannot be read or parsed, Lookup returns that error (Parse's errors wrap ErrFormat or are ErrTooLarge) without searching further. It reads at most DefaultMaxSize\+1 bytes of it. Lookup returns an error wrapping ErrName for a name that is not a plain file name (as for Install), and ErrNotFound if no directory has the entry.
+Files that cannot be opened (missing, or in a directory the caller may not read) are skipped, as ncurses skips them, and so is anything that is not a regular file after symbolic links are followed (a directory, FIFO or device). The first file that opens is the answer: if it cannot be read or parsed, Lookup returns that error (Parse's errors wrap ErrFormat or are ErrTooLarge) without searching further. It reads at most DefaultMaxSize\+1 bytes of it. Lookup returns an error wrapping ErrName for a name that is not a plain file name (as for Install), and ErrNotFound if no directory has the entry.
 
 <details><summary>Example</summary>
 <p>

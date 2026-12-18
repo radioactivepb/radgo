@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
@@ -106,6 +107,35 @@ func TestValidateAllStopsAtChecker(t *testing.T) {
 	s.Field().Validate = func(string) error { calls += 100; return nil }
 	if err := ValidateAll(Column(s)); err != nil || calls != 1 {
 		t.Errorf("ValidateAll = %v, Validate calls %d; want nil and 1", err, calls)
+	}
+}
+
+// The pointer hits a field's box, not its message line: a click there
+// does not focus the field or open the dropdown.
+func TestValidateMessageNotHit(t *testing.T) {
+	f := NewTextField("")
+	d := NewDropdown([]string{"a", "b"}, -1, nil)
+	r, _ := newTestRoot(t, 400, 300, Column(f, d).WithAlign(AlignStart))
+	f.SetError(errors.New("Bad"))
+	d.SetError(errors.New("Bad"))
+	r.Layout()
+	for _, w := range []Widget{f, d} {
+		wr := w.WidgetBase().WindowRect()
+		bh := w.(boxHitter)
+		box := wr.H - w.WidgetBase().Theme().Font(TypeSmall).Metrics().LineHeight() - fieldMsgGap
+		if !bh.hitBox(gfx.Point{X: 5, Y: box - 1}) || bh.hitBox(gfx.Point{X: 5, Y: box + 1}) {
+			t.Errorf("%T: hitBox wrong at the box's edge %v", w, box)
+		}
+		if got := r.hitTest(gfx.Point{X: wr.X + 5, Y: wr.Y + wr.H - 2}); got == w {
+			t.Errorf("%T hit on its message line", w)
+		}
+		if got := r.hitTest(gfx.Point{X: wr.X + 5, Y: wr.Y + 5}); got != w {
+			t.Errorf("%T not hit on its box: %T", w, got)
+		}
+	}
+	click(r, f.WindowRect().X+5, f.WindowRect().Y+f.WindowRect().H-2)
+	if r.Focus() == Widget(f) {
+		t.Error("a click on the message focused the field")
 	}
 }
 

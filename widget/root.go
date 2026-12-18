@@ -1936,6 +1936,9 @@ func hitWidget(w Widget, p gfx.Point) Widget {
 			return nil
 		}
 	}
+	if h, ok := w.(boxHitter); ok && !h.hitBox(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
+		return nil
+	}
 	if ic, ok := w.(Interceptor); ok && ic.Intercepts(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
 		return w
 	}

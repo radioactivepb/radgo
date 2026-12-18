@@ -19,6 +19,8 @@ s := cat.Printer("de").T("Open", nil)
 
 For intl/message, translations are MessageFormat text: "\{name\}" arguments work in them, and a gettext plural entry becomes a \{count, plural, ...\} message whose cases are the locale's CLDR plural categories (intl/plural), each with the msgstr form the file's Plural\-Forms expression picks for its numbers (see File.Messages). An entry with a context is keyed Key(context, msgid), as gettext's pgettext does. PluralForms evaluates Plural\-Forms directly, for code that picks forms itself.
 
+printf\-style placeholders are not converted: an entry flagged c\-format or python\-format, as nearly every gettext plural entry is, keeps %d as literal text, and a literal \# in a plural case becomes the count. Convert them to MessageFormat first (%d to \# in a plural entry). A Plural\-Forms rule that needs too many exact cases to match gettext, such as Hebrew's four\-form rule, fails with ErrPluralMismatch unless LoadOptions.ApproximatePlurals is set.
+
 Only UTF\-8 files are read (most PO files today); a file whose header names another charset is refused with ErrUnsupported. String extraction from Go source is not part of this package.
 
 ### Status
@@ -283,7 +285,7 @@ ReadMO reads a GNU MO file, little\- or big\-endian, revision 0 or 1 (the system
 func ReadPO(r io.Reader, o *Options) (*File, error)
 ```
 
-ReadPO reads a PO file. It must be UTF\-8 (a header naming another charset is an error wrapping ErrUnsupported); a byte order mark and CRLF line ends are accepted. Errors are a \*SyntaxError, or wrap ErrTooLarge or ErrUnsupported, or come from r.
+ReadPO reads a PO file. It must be UTF\-8 (a header naming another charset is an error wrapping ErrUnsupported); a byte order mark and CRLF line ends are accepted. Each string must be on its own line: two strings on one line (msgid "a" "b"), which GNU gettext accepts, are a syntax error. Errors are a \*SyntaxError, or wrap ErrTooLarge or ErrUnsupported, or come from r.
 
 <a name="File.AddTo"></a>
 ### func (\*File) AddTo
@@ -312,9 +314,11 @@ func (f *File) Messages(tag string, o *LoadOptions) (map[string]string, error)
 
 Messages returns the translated entries of f as ICU MessageFormat patterns for intl/message, keyed by Key(Context, ID). Untranslated, obsolete and (unless o.Fuzzy) fuzzy entries are left out, so a lookup falls back as it would in gettext.
 
-Translations are taken to be MessageFormat text already: \{name\} arguments and apostrophe quoting work as in intl/message, and a translation that is not a valid pattern makes Catalog.Add fail. A brace that would close the plural case it sits in is quoted.
+Translations are taken to be MessageFormat text already: \{name\} arguments and apostrophe quoting work as in intl/message, and a translation that is not a valid pattern makes Catalog.Add fail. A '\}' outside any argument and outside quotes is quoted, in singular entries and in plural cases alike ("a \} b" loads as the text a \} b).
 
-A plural entry becomes \{count, plural, ...\} with one case per CLDR category of tag (intl/plural): each category takes the msgstr form the file's Plural\-Forms picks for most of its integer samples (0 to 1099 and CLDR's own), and integers among those samples where Plural\-Forms picks another form get an exact "=N" case, so integer counts in that range choose the same form gettext would. In the plural cases, \# formats the count for the locale. A category with no integer samples (other in ru, used for decimals) takes the form of the last other category CLDR lists before it, or form N\-1 when there is none. If more than 32 exact cases would be needed (a file whose Plural\-Forms is for another language), the error wraps ErrPluralMismatch.
+printf\-style placeholders are not converted: almost every gettext plural entry is flagged c\-format or python\-format and counts with %d or %(n)d, which stays literal text here, and a literal \# in a plural case becomes the count. Convert such entries first (in a plural entry, %d becomes \#; other placeholders become \{name\} arguments), or leave them out; Entry.Flags shows the format flags.
+
+A plural entry becomes \{count, plural, ...\} with one case per CLDR category of tag (intl/plural): each category takes the msgstr form the file's Plural\-Forms picks for most of its integer samples (0 to 1099 and CLDR's own), and integers among those samples where Plural\-Forms picks another form get an exact "=N" case, so integer counts in that range choose the same form gettext would. In the plural cases, \# formats the count for the locale. A category with no integer samples (other in ru, used for decimals) takes the form of the last other category CLDR lists before it, or form N\-1 when there is none. If more than 32 exact cases would be needed (a file whose Plural\-Forms is for another language, or one with an older rule than CLDR's, such as Hebrew's four\-form rule), the error wraps ErrPluralMismatch unless o.ApproximatePlurals is set.
 
 <a name="File.PluralForms"></a>
 ### func (\*File) PluralForms
@@ -415,6 +419,17 @@ type LoadOptions struct {
     // Fuzzy includes entries flagged fuzzy. False leaves them out, as
     // msgfmt does.
     Fuzzy bool
+    // ApproximatePlurals loads plural entries whose Plural-Forms would
+    // need more than 32 exact "=N" cases (see File.Messages) instead of
+    // failing with ErrPluralMismatch: the exact cases are left out and
+    // each CLDR category takes the form Plural-Forms picks for most of
+    // its integer samples, so some counts pick another form than gettext
+    // would. Hebrew files with the four-form rule
+    // "n==1 ? 0 : n==2 ? 1 : n>10 && n%10==0 ? 2 : 3" need it (it would
+    // take 108 cases, for 20, 30, ... 1090): 20, 30 and so on then take
+    // form 3, as CLDR's he rules (one, two, other) do. Without it, such
+    // a file is reported, which is how a caller finds out.
+    ApproximatePlurals bool
 }
 ```
 

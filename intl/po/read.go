@@ -27,7 +27,9 @@ func readAll(r io.Reader, max int64) ([]byte, error) {
 
 // ReadPO reads a PO file. It must be UTF-8 (a header naming another
 // charset is an error wrapping ErrUnsupported); a byte order mark and
-// CRLF line ends are accepted. Errors are a *SyntaxError, or wrap
+// CRLF line ends are accepted. Each string must be on its own line:
+// two strings on one line (msgid "a" "b"), which GNU gettext accepts, are
+// a syntax error. Errors are a *SyntaxError, or wrap
 // ErrTooLarge or ErrUnsupported, or come from r.
 func ReadPO(r io.Reader, o *Options) (*File, error) {
 	max, items := o.limits()

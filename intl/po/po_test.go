@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
 	"strings"
@@ -530,5 +531,84 @@ func TestPOBranch(t *testing.T) {
 		if got := branch(in); got != want {
 			t.Errorf("branch(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The common four-form Hebrew rule picks a form of its own for 20, 30,
+// ... that CLDR's he rules (one, two, other) do not have: 108 exact
+// cases below 1100, over the limit. ApproximatePlurals loads it anyway.
+func TestPOMessagesHebrew(t *testing.T) {
+	const forms = "nplurals=4; plural=(n==1 ? 0 : n==2 ? 1 : n>10 && n%10==0 ? 2 : 3);"
+	f := &File{
+		Header:  Entry{Str: []string{"Plural-Forms: " + forms + "\n"}},
+		Entries: []*Entry{{ID: "x", IDPlural: "xs", Str: []string{"form0", "form1", "form2", "form3"}}},
+	}
+	if _, err := f.Messages("he", nil); !errors.Is(err, ErrPluralMismatch) {
+		t.Fatalf("without ApproximatePlurals: %v, want ErrPluralMismatch", err)
+	}
+	c, _ := message.NewCatalog("en")
+	if err := f.AddTo(c, "he", &LoadOptions{ApproximatePlurals: true}); err != nil {
+		t.Fatal(err)
+	}
+	p := c.Printer("he")
+	for n, want := range map[int]string{0: "form3", 1: "form0", 2: "form1", 3: "form3", 10: "form3", 20: "form3", 1000: "form3"} {
+		if got := p.T("x", message.Args{"count": n}); got != want {
+			t.Errorf("n=%d: %q, want %q", n, got, want)
+		}
+	}
+	// Under the limit, ApproximatePlurals changes nothing: the exact
+	// cases stay.
+	f.Header.Str[0] = "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+	f.Entries[0].Str = f.Entries[0].Str[:2]
+	m1, _ := f.Messages("fr", nil)
+	m2, _ := f.Messages("fr", &LoadOptions{ApproximatePlurals: true})
+	if m1["x"] != m2["x"] || !strings.Contains(m1["x"], "=0 {form1}") {
+		t.Errorf("fr: %q and %q, want the same with an =0 case", m1["x"], m2["x"])
+	}
+}
+
+// A category with no integer samples (cs many, used for decimals) takes
+// the form of the category CLDR lists before it.
+func TestPOMessagesDecimalCategory(t *testing.T) {
+	pf, err := ParsePluralForms("nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := newPluralMap(pf, "cs", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for i, c := range m.cats {
+		got[c.String()] = m.forms[i]
+	}
+	if want := map[string]int{"one": 0, "few": 1, "many": 1, "other": 2}; !maps.Equal(got, want) || len(m.exc) != 0 {
+		t.Errorf("cs forms %v, exceptions %v; want %v and none", got, m.exc, want)
+	}
+}
+
+// A result outside 0 to N-1 picks form 0, as gettext does.
+func TestPluralFormsOutOfRange(t *testing.T) {
+	pf, err := ParsePluralForms("nplurals=2; plural=n;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, want := range map[uint64]int{0: 0, 1: 1, 2: 0, 3: 0} {
+		if got := pf.Index(n); got != want {
+			t.Errorf("Index(%d) = %d, want %d", n, got, want)
+		}
+	}
+}
+
+// A '}' in a singular entry is quoted as in a plural case, so the entry
+// loads.
+func TestPOMessagesSingularBrace(t *testing.T) {
+	f := &File{Entries: []*Entry{{ID: "a", Str: []string{"a } b {name}"}}}}
+	c, _ := message.NewCatalog("en")
+	if err := f.AddTo(c, "de", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Printer("de").T("a", message.Args{"name": "N"}); got != "a } b N" {
+		t.Errorf("got %q", got)
 	}
 }

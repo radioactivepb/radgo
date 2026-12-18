@@ -23,6 +23,17 @@ type LoadOptions struct {
 	// Fuzzy includes entries flagged fuzzy. False leaves them out, as
 	// msgfmt does.
 	Fuzzy bool
+	// ApproximatePlurals loads plural entries whose Plural-Forms would
+	// need more than 32 exact "=N" cases (see File.Messages) instead of
+	// failing with ErrPluralMismatch: the exact cases are left out and
+	// each CLDR category takes the form Plural-Forms picks for most of
+	// its integer samples, so some counts pick another form than gettext
+	// would. Hebrew files with the four-form rule
+	// "n==1 ? 0 : n==2 ? 1 : n>10 && n%10==0 ? 2 : 3" need it (it would
+	// take 108 cases, for 20, 30, ... 1090): 20, 30 and so on then take
+	// form 3, as CLDR's he rules (one, two, other) do. Without it, such
+	// a file is reported, which is how a caller finds out.
+	ApproximatePlurals bool
 }
 
 // maxExceptions bounds the "=N" cases a plural message gets for numbers
@@ -39,8 +50,16 @@ const sampleTop = 1100
 //
 // Translations are taken to be MessageFormat text already: {name}
 // arguments and apostrophe quoting work as in intl/message, and a
-// translation that is not a valid pattern makes Catalog.Add fail. A
-// brace that would close the plural case it sits in is quoted.
+// translation that is not a valid pattern makes Catalog.Add fail. A '}'
+// outside any argument and outside quotes is quoted, in singular entries
+// and in plural cases alike ("a } b" loads as the text a } b).
+//
+// printf-style placeholders are not converted: almost every gettext
+// plural entry is flagged c-format or python-format and counts with %d
+// or %(n)d, which stays literal text here, and a literal # in a plural
+// case becomes the count. Convert such entries first (in a plural entry,
+// %d becomes #; other placeholders become {name} arguments), or leave
+// them out; Entry.Flags shows the format flags.
 //
 // A plural entry becomes {count, plural, ...} with one case per CLDR
 // category of tag (intl/plural): each category takes the msgstr form the
@@ -52,15 +71,17 @@ const sampleTop = 1100
 // (other in ru, used for decimals) takes the form of the last other
 // category CLDR lists before it, or form N-1 when there is none. If
 // more than 32 exact cases would be needed (a file whose Plural-Forms
-// is for another language), the error wraps ErrPluralMismatch.
+// is for another language, or one with an older rule than CLDR's, such
+// as Hebrew's four-form rule), the error wraps ErrPluralMismatch unless
+// o.ApproximatePlurals is set.
 func (f *File) Messages(tag string, o *LoadOptions) (map[string]string, error) {
 	arg := DefaultPluralArg
-	fuzzy := false
+	fuzzy, approx := false, false
 	if o != nil {
 		if o.PluralArg != "" {
 			arg = o.PluralArg
 		}
-		fuzzy = o.Fuzzy
+		fuzzy, approx = o.Fuzzy, o.ApproximatePlurals
 	}
 	out := map[string]string{}
 	var mapping *pluralMap
@@ -70,7 +91,7 @@ func (f *File) Messages(tag string, o *LoadOptions) (map[string]string, error) {
 		}
 		k := Key(e.Context, e.ID)
 		if e.IDPlural == "" {
-			out[k] = e.Str[0]
+			out[k] = branch(e.Str[0])
 			continue
 		}
 		if mapping == nil {
@@ -78,7 +99,7 @@ func (f *File) Messages(tag string, o *LoadOptions) (map[string]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			m, err := newPluralMap(pf, tag)
+			m, err := newPluralMap(pf, tag, approx)
 			if err != nil {
 				return nil, err
 			}
@@ -115,7 +136,10 @@ type pluralMap struct {
 	max   int // highest form used
 }
 
-func newPluralMap(pf *PluralForms, tag string) (*pluralMap, error) {
+// newPluralMap fits pf to the plural rules of tag. With approx set, a
+// fit that needs more than maxExceptions exact cases keeps none instead
+// of failing.
+func newPluralMap(pf *PluralForms, tag string, approx bool) (*pluralMap, error) {
 	rules := plural.Cardinal(tag)
 	samples := map[uint64]bool{}
 	for i := uint64(0); i < sampleTop; i++ {
@@ -171,9 +195,14 @@ func newPluralMap(pf *PluralForms, tag string) (*pluralMap, error) {
 		formOf[c] = m.forms[i]
 		m.max = max(m.max, m.forms[i])
 	}
+	maxCat := m.max
 	for _, n := range ns {
 		if f := pf.Index(n); f != formOf[catOf[n]] {
 			if len(m.exc) == maxExceptions {
+				if approx {
+					m.exc, m.max = nil, maxCat
+					break
+				}
 				return nil, fmt.Errorf("po: %q: Plural-Forms %q: %w", tag, pf.Expr, ErrPluralMismatch)
 			}
 			m.exc = append(m.exc, exception{n, f})
@@ -217,9 +246,10 @@ func (m *pluralMap) pattern(arg string, forms []string) (string, bool) {
 	return b.String(), true
 }
 
-// branch prepares a translation for a plural case: a '}' outside any
-// argument and outside quotes would end the case, so it is quoted, and a
-// quote left open at the end is closed. Quoting follows intl/message:
+// branch prepares a translation for a message or a plural case: a '}'
+// outside any argument and outside quotes would end the case (or make
+// the pattern invalid), so it is quoted, and a quote left open at the
+// end is closed. Quoting follows intl/message:
 // two apostrophes make one, and one before {, } or # starts quoted text.
 func branch(s string) string {
 	var b strings.Builder

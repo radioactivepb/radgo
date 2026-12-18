@@ -335,3 +335,35 @@ func ExampleCodeEditor_Find() {
 	// match at {0 4}
 	// 2 replaced: let z = 1 | let y = z + 1 |
 }
+
+// A banner above an editor saying the file changed on disk, with a
+// Reload action that also closes it.
+func ExampleNewBanner() {
+	editor := widget.NewTextArea()
+	b := widget.NewBanner(widget.BannerWarning, "This file changed on disk.")
+	b.AddAction("Reload", func() {
+		// read the file again, then:
+		b.Close()
+	}).Kind = widget.ButtonPrimary
+	b.AddAction("Keep mine", b.Close)
+	b.OnClose = func() { fmt.Println("closed") }
+	_ = widget.Column(b, widget.Grow(editor, 1))
+
+	b.Close() // as the close button, Escape or either action does
+	fmt.Println(b.Hidden(), b.Kind())
+	// Output:
+	// closed
+	// true warning
+}
+
+// A banner the user cannot close, shown while a state lasts and hidden
+// by the app when it ends.
+func ExampleBanner_SetClosable() {
+	b := widget.NewBanner(widget.BannerInfo, "Merge in progress")
+	b.SetClosable(false)
+	b.AddAction("Abort merge", func() {})
+	mergeDone := func() { b.SetHidden(true) }
+	mergeDone()
+	fmt.Println(b.Closable(), b.Hidden())
+	// Output: false true
+}

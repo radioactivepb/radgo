@@ -353,7 +353,7 @@ func MakeCbreak(f *os.File) (*State, error)
 
 MakeCbreak puts the terminal f into cbreak mode and returns its mode before, for Restore: keys reach the program one at a time without echo, as in raw mode, but Ctrl\-C and Ctrl\-Z still send signals, Enter still arrives as "\\n" and output is still processed, so "\\n" still starts a new line. This is curses' cbreak with noecho, the mode for an interactive prompt or a pager.
 
-On Windows f is the console input (os.Stdin); MakeCbreak turns on ENABLE\_VIRTUAL\_TERMINAL\_INPUT as MakeRaw does.
+On Windows f is the console input (os.Stdin); MakeCbreak turns on ENABLE\_VIRTUAL\_TERMINAL\_INPUT as MakeRaw does. There Enter arrives as "\\r", not "\\n": the console turns it into "\\r\\n" only for line input, which cbreak mode turns off. Accept either to end a line.
 
 <a name="MakeRaw"></a>
 ### func MakeRaw

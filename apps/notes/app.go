@@ -160,7 +160,7 @@ func (a *App) build() {
 	a.editor.OnChange = a.edited
 	a.preview = widget.NewMarkdownView("")
 	a.preview.OnLink = a.followLink
-	a.preview.OnReplace = func(start, end int, s string) { a.editor.Replace(start, end, s) }
+	a.preview.OnReplace = a.previewReplaced
 	a.preview.LoadImage = a.loadImage
 	a.previewView = widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), a.preview))
 	a.editor.OnScroll = func(gfx.Point) { a.syncPreview() }
@@ -686,6 +686,15 @@ func (a *App) edited(text string) {
 		a.saveTimer()
 	}
 	a.saveTimer = a.root.After(time.Duration(a.set.AutosaveMillis)*time.Millisecond, a.flush)
+	a.previewSoon()
+	a.updateCounts()
+	if text != a.saved {
+		a.say("Edited")
+	}
+}
+
+// previewSoon shows the editor's text in the preview after a pause.
+func (a *App) previewSoon() {
 	if a.prevTimer != nil {
 		a.prevTimer()
 	}
@@ -693,10 +702,25 @@ func (a *App) edited(text string) {
 		a.prevTimer = nil
 		a.preview.SetMarkdown(a.editor.Text())
 	})
-	a.updateCounts()
-	if text != a.saved {
-		a.say("Edited")
+}
+
+// previewReplaced puts a change the preview made to its source (a task
+// box ticked) into the editor. The offsets are into the preview's
+// source, which trails the editor by the pause of previewSoon, so the
+// range is found again in the editor's text first. A tick whose line
+// was edited meanwhile is dropped: the preview shows the editor's text
+// again after the pause (#258).
+func (a *App) previewReplaced(start, end int, s string) {
+	src := a.preview.Markdown() // with the change made
+	if start < 0 || end < start || start+len(s) > len(src) {
+		return
 	}
+	at, ok := rebase(a.editor.Text(), src[:start], src[start+len(s):], end-start)
+	if !ok {
+		a.previewSoon()
+		return
+	}
+	a.editor.Replace(at, at+end-start, s)
 }
 
 // flush saves the open note now if it changed.

@@ -237,3 +237,128 @@ func TestRenameRowWidgetsKeepEditor(t *testing.T) {
 		t.Fatalf("editing %d, editor child %v, focus %T", l.EditingRow(), containsWidget(l.Children(), f), r.Focus())
 	}
 }
+
+// Keys the rename field leaves alone do not reach the list under it.
+func TestRenameSwallowsPageKeys(t *testing.T) {
+	l := NewList(200, func(i int) string { return fmt.Sprint("row ", i) })
+	l.OnRename = func(int, string) {}
+	r, _ := newTestRoot(t, 300, 300, l)
+	l.Focus()
+	l.Select(5)
+	press(r, window.KeyF2, 0)
+	if l.EditingRow() != 5 {
+		t.Fatalf("EditingRow = %d", l.EditingRow())
+	}
+	f := l.rename.field
+	if f.Label != "Rename" {
+		t.Errorf("rename field named %q", f.Label)
+	}
+	off := l.s.off
+	for _, k := range []window.Key{window.KeyPageDown, window.KeyPageUp, window.KeyPageDown} {
+		press(r, k, 0)
+		if l.SelectedIndex() != 5 || l.cursor != 5 || l.s.off != off || l.EditingRow() != 5 || r.Focus() != Widget(f) {
+			t.Fatalf("after %v: selected %d, cursor %d, offset %v, editing %d, focus %T",
+				k, l.SelectedIndex(), l.cursor, l.s.off, l.EditingRow(), r.Focus())
+		}
+	}
+	press(r, window.KeyEscape, 0)
+	press(r, window.KeyPageDown, 0) // the list's own again
+	if l.cursor == 5 {
+		t.Error("PageDown did nothing after the edit ended")
+	}
+}
+
+// A double click on a selected Tree node with children expands or
+// collapses it: its first click's slow-click timer must not rename it.
+func TestRenameTreeDoubleClickNoRename(t *testing.T) {
+	kids := map[string][]string{"docs": {"a.txt", "b.txt"}}
+	tr := NewTree([]string{"docs", "zz"}, func(n string) []string { return kids[n] }, func(n string) string { return n })
+	tr.OnRename = func(int, string) {}
+	r, _ := newTestRoot(t, 300, 300, tr)
+	now := time.Now()
+	r.clock = func() time.Time { return now }
+	tr.SetExpanded("docs", true)
+	r.Layout()
+	tr.Focus()
+	tr.SelectNode("docs")
+	y := tr.rowH() / 2
+	click(r, 120, y) // the focus is no longer fresh
+	now = now.Add(slowClickDelay / 2)
+	r.lastClick.at = time.Time{}
+	click(r, 120, y) // on the label of the selected node: a slow-click candidate
+	if tr.rename.slowCancel == nil {
+		t.Fatal("first click of the double click started no slow-click timer")
+	}
+	click(r, 120, y) // the second click of a double click collapses it
+	if tr.Expanded("docs") {
+		t.Fatal("double click did not collapse the node")
+	}
+	now = now.Add(slowClickDelay + time.Second)
+	r.runTimers(now)
+	if tr.EditingRow() != -1 {
+		t.Fatalf("double click on a node with children renamed row %d", tr.EditingRow())
+	}
+}
+
+// The click that gives the list the focus does not count as the first
+// of a slow click, even on the selected row.
+func TestRenameFocusClickNoRename(t *testing.T) {
+	l := NewList(len(renameNames), func(i int) string { return renameNames[i] })
+	l.OnRename = func(int, string) {}
+	other := NewButton("x", nil)
+	r, _ := newTestRoot(t, 300, 300, Column(other, l))
+	now := time.Now()
+	r.clock = func() time.Time { return now }
+	other.Focus()
+	l.Select(1)
+	y := l.WindowRect().Y + renameRowY(l, 1)
+	r.lastClick.at = time.Time{}
+	click(r, 50, y)
+	if r.Focus() != Widget(l) || l.SelectedIndex() != 1 {
+		t.Fatalf("focus %T, selected %d", r.Focus(), l.SelectedIndex())
+	}
+	now = now.Add(slowClickDelay + time.Second)
+	r.runTimers(now)
+	if l.EditingRow() != -1 {
+		t.Fatal("the click that focused the list started a rename")
+	}
+	// A later click, with the focus already in, does.
+	r.lastClick.at = time.Time{}
+	click(r, 50, y)
+	now = now.Add(slowClickDelay + time.Second)
+	r.runTimers(now)
+	if l.EditingRow() != 1 {
+		t.Fatalf("second click: EditingRow = %d, want 1", l.EditingRow())
+	}
+}
+
+// Letters no row starts with go on to the list's parents.
+func TestTypeAheadNoMatchPassesOn(t *testing.T) {
+	l, r := renameList(t, new([]string))
+	now := time.Now()
+	r.clock = func() time.Time { return now }
+	if l.typeAhead("z") {
+		t.Error("typeAhead used a letter no row starts with")
+	}
+	if !l.typeAhead("c") || l.SelectedIndex() != 3 {
+		t.Errorf("c after a stray z: selected %d, want 3 (cherry)", l.SelectedIndex())
+	}
+}
+
+// BeginEdit fails, and leaves no editor, when the field cannot take
+// the focus.
+func TestRenameBeginEditNeedsFocus(t *testing.T) {
+	l := NewList(len(renameNames), func(i int) string { return renameNames[i] })
+	if l.BeginEdit(1) || l.EditingRow() != -1 || len(l.Children()) != 0 {
+		t.Fatalf("detached list: editing %d, %d children", l.EditingRow(), len(l.Children()))
+	}
+	r, _ := newTestRoot(t, 300, 300, l)
+	l.SetDisabled(true)
+	if l.BeginEdit(1) || l.EditingRow() != -1 || len(l.Children()) != 0 {
+		t.Fatalf("disabled list: editing %d, %d children", l.EditingRow(), len(l.Children()))
+	}
+	l.SetDisabled(false)
+	if !l.BeginEdit(1) || r.Focus() != Widget(l.rename.field) {
+		t.Fatal("BeginEdit failed on an enabled list")
+	}
+}

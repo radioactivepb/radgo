@@ -941,6 +941,8 @@ func (t *areaFind) mark(re *regexp.Regexp, cur [2]int) {
 	t.a.Restyle()
 }
 
+// watch installs f as the editor's find hook. The editor holds one
+// callback, so a second FindBar on the same TextArea takes over the hook.
 func (t *areaFind) watch(f func()) func() {
 	t.a.ed.findHook = f
 	return func() { t.a.ed.findHook = nil }
@@ -1113,6 +1115,8 @@ func (t *docFind) mark(re *regexp.Regexp, _ [2]int) {
 	}
 }
 
+// watch installs f as the view's find hook. The view holds one
+// callback, so a second FindBar on the same DocView takes over the hook.
 func (t *docFind) watch(f func()) func() {
 	t.d.findHook = f
 	return func() { t.d.findHook = nil }

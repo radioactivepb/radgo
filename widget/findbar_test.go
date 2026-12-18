@@ -420,3 +420,51 @@ func TestFindBarShortcuts(t *testing.T) {
 		t.Fatal("replaced in a read-only editor")
 	}
 }
+
+// TestFindBarLazyStyler checks that find marks still show on a line
+// past what a LazyStyler has styled plus lazyLookahead, which is laid
+// out plain until idle styling reaches it.
+func TestFindBarLazyStyler(t *testing.T) {
+	var sb strings.Builder
+	for i := 0; i < lazyLookahead+200; i++ {
+		sb.WriteString("plain line\n")
+	}
+	sb.WriteString("needle here\n")
+	src := sb.String()
+	line := lazyLookahead + 200 // the needle's line
+	c := NewCodeEditor()
+	st := &lazyStyler{}
+	c.SetStyler(st)
+	c.SetText(src)
+	f := NewFindBar(c, nil)
+	r, _ := newTestRoot(t, 700, 400, f)
+	c.Focus()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	f.Open()
+	f.SetQuery("needle")
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := f.Matches(); n != 1 {
+		t.Fatalf("%d matches, want 1", n)
+	}
+	if st.StyledLines()+lazyLookahead > line {
+		t.Fatalf("styler reached line %d: the test line is not lazy", st.StyledLines())
+	}
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	row := c.row(line)
+	if !row.lazy {
+		t.Fatal("the match line is not shown plain (lazy)")
+	}
+	if row.rich == nil {
+		t.Fatal("the lazy row has no styled layout, so no match background")
+	}
+	styles, lazy := c.lineStyles(line, "needle here")
+	if !lazy || len(styles) != 1 || styles[0].Start != 0 || styles[0].End != 6 || styles[0].Background.A == 0 {
+		t.Fatalf("lazy line styles = %+v (lazy %v), want a background on [0, 6)", styles, lazy)
+	}
+}

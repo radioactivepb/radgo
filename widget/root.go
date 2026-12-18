@@ -293,12 +293,13 @@ type Root struct {
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget
-	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
-	acc         *Access  // the Access the root was added to, or nil
-	accessWin   uint32   // this root's window number in acc
-	accSent     uint64   // accessStamp of the tree last sent to acc, 0 for none
-	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
-	lastRects   region   // what the last frame repainted
+	paints      uint64         // frames painted, so Run knows when to refresh the accessibility tree
+	acc         *Access        // the Access the root was added to, or nil
+	accessWin   uint32         // this root's window number in acc
+	accSent     uint64         // accessStamp of the tree last sent to acc, 0 for none
+	announced   []announcement // Announce calls the next Step(nil) passes to acc
+	lastRegion  gfx.Rect       // box around what the last frame repainted, for tests
+	lastRects   region         // what the last frame repainted
 
 	dropMimes  []string
 	dropTarget Widget

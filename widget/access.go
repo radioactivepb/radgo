@@ -229,6 +229,12 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	if off {
 		states |= a11y.Offscreen
 	}
+	if !c.labelsChild {
+		if b.accBusy && n.Role == a11y.RoleNone {
+			n.Role = a11y.RoleGroup // a busy container needs a node to say so
+		}
+		n.States |= b.accStates()
+	}
 	focused := r.focus == w && r.winFocus
 	into := parent
 	if n.Role != a11y.RoleNone {
@@ -634,6 +640,7 @@ func (f *TextField) Access(c *AccessContext) {
 		if c.Node.Description == "" && sb.Tooltip != "" && sb.Tooltip != c.Node.Name {
 			c.Node.Description = sb.Tooltip
 		}
+		c.Node.States |= sb.accStates()
 	}
 }
 

@@ -432,6 +432,40 @@ func (a *Adapter) Remove(win uint32) {
 	}
 }
 
+// AT-SPI live region politeness (AtspiLive).
+const (
+	atspiLivePolite    = 1
+	atspiLiveAssertive = 2
+)
+
+// Announce asks screen readers to say text, without moving the focus:
+// a status change such as "3 files copied". p says whether it waits for
+// what is being read (Polite) or interrupts it (Assertive). Text is
+// trimmed of space and cut to 1024 bytes; empty text is ignored, as is
+// everything while no assistive technology listens (Active).
+//
+// It sends AT-SPI's object:announcement event from window win's root
+// node (from the application when win is not known), which Orca 46 and
+// later read; older screen readers ignore it. Any goroutine may call
+// it.
+func (a *Adapter) Announce(win uint32, text string, p Politeness) {
+	text = announceText(text)
+	if text == "" || !a.Active() {
+		return
+	}
+	path := rootPath
+	a.mu.Lock()
+	if w := a.windows[win]; w != nil {
+		path = nodePath(win, w.tree.Root)
+	}
+	a.mu.Unlock()
+	live := int32(atspiLivePolite)
+	if p == Assertive {
+		live = atspiLiveAssertive
+	}
+	a.emit(path, evObject, "Announcement", "", live, 0, dbus.Variant{Sig: "s", Value: text})
+}
+
 func (a *Adapter) emit(path, iface, member, detail string, d1, d2 int32, data any) {
 	a.bus.c.EmitValues(path, iface, member, "siiva{sv}", validUTF8(detail), d1, d2, clean(data), map[string]any{})
 }
@@ -550,7 +584,7 @@ var stateEvents = []struct {
 }{
 	{Focused, "focused"}, {Checked, "checked"}, {Mixed, "indeterminate"}, {Selected, "selected"},
 	{Expanded, "expanded"}, {Pressed, "pressed"}, {Busy, "busy"}, {Active, "active"},
-	{Editable, "editable"}, {ReadOnly, "read-only"},
+	{Editable, "editable"}, {ReadOnly, "read-only"}, {Invalid, "invalid-entry"},
 }
 
 // diff reports the changes between old and w to listeners, looking at
@@ -1145,6 +1179,7 @@ const (
 	sVertical        = 29
 	sVisible         = 30
 	sIndeterminate   = 32
+	sInvalidEntry    = 36
 	sSelectableText  = 38
 	sIsDefault       = 39
 	sCheckable       = 41
@@ -1181,13 +1216,16 @@ func atspiStates(t target) (lo, hi uint32) {
 		{Pressed, sPressed}, {Editable, sEditable}, {ReadOnly, sReadOnly}, {Multiline, sMultiLine},
 		{Modal, sModal}, {Default, sIsDefault}, {HasPopup, sHasPopup}, {Busy, sBusy}, {Active, sActive},
 		{Horizontal, sHorizontal}, {Vertical, sVertical}, {MultiSelect, sMultiselectable},
+		{Invalid, sInvalidEntry},
 	}
 	for _, f := range flags {
 		if s&f.f != 0 {
 			set(f.b)
 		}
 	}
-	if s&Busy != 0 {
+	if s&Busy != 0 && t.n.Role == RoleProgressBar {
+		// Only a progress bar's busy is indeterminate: on a checkbox
+		// indeterminate means mixed.
 		set(sIndeterminate)
 	}
 	// Expanded holds without Expandable too (a popup that is open), as

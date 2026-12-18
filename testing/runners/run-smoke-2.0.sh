@@ -575,7 +575,7 @@ app_new() { tail -n +"$((APP_MARK+1))" "$APP_LOG" 2>/dev/null; }
 ask_result() { # sets ANS_RES ANS_NOTE
   local a
   while :; do
-    printf 'Did everything match "You should see"? [y]es / [n]o / [s]kip: '
+    printf 'Did every step match its "You should see"? [y]es / [n]o / [s]kip: '
     read -r a </dev/tty
     case "$a" in
       y|Y|yes|YES|Yes|p|P) ANS_RES=PASS; break ;;

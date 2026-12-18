@@ -25,6 +25,9 @@ import (
 // tabs itself, keeps the selection on the same tab and then calls
 // OnReorder so the application can reorder what the tabs stand for.
 //
+// A Drag (see List.OnDragStart) that rests on a tab selects it, and
+// OnDragOver and OnDrop let items be dropped onto a tab.
+//
 // In a right-to-left layout (Base.Direction) the bar is the mirror
 // image: the first tab is at the right, each tab's icon and title at
 // its right and close button at its left, and Left and Right follow
@@ -57,6 +60,14 @@ type TabBar struct {
 	//		docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
 	//	}
 	OnReorder func(from, to int)
+	// OnDragOver, if set, lets a Drag drop onto a tab (a file onto a
+	// folder's tab, a note onto a notebook): it returns what dropping d
+	// onto tab i would do (window.DragMove or DragCopy), or DragNone to
+	// refuse; OnDrop does the drop. A drag that hovers over a tab for a
+	// moment selects it in any case, so the items can be dropped into
+	// what the tab shows.
+	OnDragOver func(d *Drag, i int) window.DragAction
+	OnDrop     func(d *Drag, i int, action window.DragAction)
 
 	tabs       []tabItem
 	sel        int
@@ -73,6 +84,8 @@ type TabBar struct {
 	dragGap  int // the gap the tab would go to, from 0 to Len
 	dragPos  gfx.Point
 	stopAuto func()
+
+	dnd tabDnd // drag and drop onto tabs (tabbar_dnd.go)
 }
 
 type tabItem struct {
@@ -85,6 +98,7 @@ type tabItem struct {
 // NewTabBar returns an empty tab bar.
 func NewTabBar() *TabBar {
 	t := &TabBar{sel: -1, hover: -1, pressClose: -1, pressTab: -1}
+	t.dnd.over, t.dnd.spring = -1, -1
 	t.SetFocusable(true)
 	return t
 }
@@ -385,6 +399,7 @@ func (t *TabBar) Paint(p *Painter) {
 		x = clamp(x, 1, r.W-1)
 		p.Fill(gfx.Rect{X: x - 1, Y: 3, W: 2, H: r.H - 6}, th.Accent)
 	}
+	t.paintDrop(p)
 	p.Restore()
 }
 

@@ -239,11 +239,18 @@ func listMarker(line string) (lead, next string, ok bool) {
 	rest := strings.TrimLeft(line, " \t")
 	ind := line[:len(line)-len(rest)]
 	if strings.HasPrefix(rest, ">") {
-		m := ">"
-		if strings.HasPrefix(rest, "> ") {
-			m = "> "
+		// Nested quotes (">> ", "> > ") keep every level.
+		j := 0
+		for j < len(rest) && rest[j] == '>' {
+			j++
+			if j < len(rest) && rest[j] == ' ' {
+				j++
+			}
 		}
-		return ind + m, ind + m, true
+		return ind + rest[:j], ind + rest[:j], true
+	}
+	if thematicBreak(rest) {
+		return "", "", false
 	}
 	var m, nm string
 	switch {
@@ -266,6 +273,27 @@ func listMarker(line string) (lead, next string, ok bool) {
 		nm += "[ ]" + r[3:4]
 	}
 	return ind + m, ind + nm, true
+}
+
+// thematicBreak reports whether s is a Markdown thematic break ("* * *",
+// "---", "_ _ _"): three or more of one of -*_ and nothing else but
+// spaces and tabs.
+func thematicBreak(s string) bool {
+	s = strings.TrimRight(s, " \t\r")
+	if s == "" || !strings.ContainsRune("-*_", rune(s[0])) {
+		return false
+	}
+	n := 0
+	for _, c := range []byte(s) {
+		switch c {
+		case s[0]:
+			n++
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return n >= 3
 }
 
 // continueList handles Enter on a Markdown list item or quote line:

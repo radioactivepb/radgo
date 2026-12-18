@@ -389,6 +389,23 @@ func TestAppEmptyFolderAndFormatting(t *testing.T) {
 	snap(t, a, "notes-editor-only")
 }
 
+func TestAppContinueLists(t *testing.T) {
+	a, _ := newTestApp(t, map[string]string{"L.md": "- item"})
+	a.editor.Focus()
+	n := len(a.editor.Text())
+	a.editor.Select(n, n)
+	press(a.root, window.KeyEnter)
+	typeText(a.root, "two")
+	if got := a.editor.Text(); got != "- item\n- two" {
+		t.Fatalf("Enter on a list item: %q", got)
+	}
+	press(a.root, window.KeyEnter)
+	press(a.root, window.KeyEnter) // an empty item ends the list
+	if got := a.editor.Text(); got != "- item\n- two\n" {
+		t.Fatalf("Enter on an empty item: %q", got)
+	}
+}
+
 func click(r *widget.Root, x, y float64) {
 	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: x, Y: y})
 	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
@@ -510,7 +527,11 @@ func TestAppScrollSync(t *testing.T) {
 	}
 	a, _ := newTestApp(t, map[string]string{"Long.md": sb.String()})
 	a.root.Frame()
-	a.scrollSync.Hold = time.Nanosecond // opening the note changed the preview just now
+	// Opening the note changed the preview, which starts the hold; let
+	// a short one run out before any scrolling (the hold starts at the
+	// change, not at the next scroll).
+	a.scrollSync.Hold = 20 * time.Millisecond
+	time.Sleep(30 * time.Millisecond)
 	// Scroll the editor to section 20: the preview shows section 20.
 	src := a.editor.Text()
 	at := strings.Index(src, "## Section 20\n")

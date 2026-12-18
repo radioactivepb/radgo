@@ -131,7 +131,8 @@ type CodeEditor struct {
 	// ContinueLists makes Enter on a Markdown list item or block quote
 	// line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
 	// one more and with its task box unticked; Enter on an empty item
-	// ends the list, taking its marker off.
+	// ends the list, taking its marker off. It looks at the caret's line
+	// only, so a list-like line inside a fenced code block continues too.
 	ContinueLists bool
 	// Lines is the preferred height in lines; zero means 20.
 	Lines int

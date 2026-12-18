@@ -4229,7 +4229,8 @@ type CodeEditor struct {
     // ContinueLists makes Enter on a Markdown list item or block quote
     // line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
     // one more and with its task box unticked; Enter on an empty item
-    // ends the list, taking its marker off.
+    // ends the list, taking its marker off. It looks at the caret's line
+    // only, so a list-like line inside a fenced code block continues too.
     ContinueLists bool
     // Lines is the preferred height in lines; zero means 20.
     Lines int
@@ -10607,7 +10608,7 @@ const (
 
 ScrollSync keeps a Markdown editor and its preview scrolled to the same place, in both directions: scrolling the editor brings the preview's block for the source line at the editor's top into view, as far into the block as the editor is into its source, and scrolling the preview moves the editor to that block's source. Make one with NewScrollSync. It runs on the UI goroutine, from the two views' OnScroll callbacks.
 
-The preview may lag behind the editor (an app usually sets its Markdown after a pause in typing); its blocks are matched by source offset all the same, so the two line up again once it catches up. When the preview's Markdown changes, its own scrolling (its content grew or shrank) does not move the editor for Hold.
+The preview may lag behind the editor (an app usually sets its Markdown after a pause in typing); its blocks are matched by source offset all the same, so the two line up again once it catches up. For Hold after SetMarkdown changes the preview's Markdown, the preview's own scrolling (its content grew or shrank) does not move the editor.
 
 ```go
 type ScrollSync struct {
@@ -12639,7 +12640,8 @@ type TextArea struct {
     // line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
     // one more and with its task box unticked; Enter on an empty item
     // ends the list, taking its marker off. It is off with a Filter that
-    // refuses '\n' or a MaxLength.
+    // refuses '\n' or a MaxLength. It looks at the caret's line only, so
+    // a list-like line inside a fenced code block continues too.
     ContinueLists bool
     // contains filtered or unexported fields
 }

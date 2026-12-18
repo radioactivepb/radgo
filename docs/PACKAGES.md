@@ -161,7 +161,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/trash`](../sys/trash) | moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove. |
-| [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS). |
+| [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
 | [`text/fts`](../text/fts) | is a full-text search index: add documents with named fields, search them with the query syntax people type into search boxes, get results ranked by relevance, and highlight what matched. |

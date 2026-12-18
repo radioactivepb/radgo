@@ -27,7 +27,10 @@
 //
 // Decrypt reads headers up to MaxHeaderSize and refuses scrypt work
 // factors over DefaultMaxWorkFactor (ScryptIdentity.SetMaxWorkFactor),
-// with errors wrapping ErrTooLarge. Errors wrap ErrInvalidHeader,
+// with errors wrapping ErrTooLarge. Decrypting with work factor N needs
+// 2^(N+10) bytes of memory: 256 MiB at the default 18, 1 GiB at 20 (the
+// default limit on 64-bit systems; 18 on 32-bit ones), so a hostile
+// file can make Decrypt allocate that much. Errors wrap ErrInvalidHeader,
 // ErrHeaderMAC, ErrNoIdentityMatch, ErrCorruptPayload or ErrInvalidArmor,
 // matching the failure kinds of the age test vectors.
 //

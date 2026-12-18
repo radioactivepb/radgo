@@ -28,7 +28,7 @@ For a passphrase use NewScryptRecipient and NewScryptIdentity; for the text form
 
 ### Limits
 
-Decrypt reads headers up to MaxHeaderSize and refuses scrypt work factors over DefaultMaxWorkFactor (ScryptIdentity.SetMaxWorkFactor), with errors wrapping ErrTooLarge. Errors wrap ErrInvalidHeader, ErrHeaderMAC, ErrNoIdentityMatch, ErrCorruptPayload or ErrInvalidArmor, matching the failure kinds of the age test vectors.
+Decrypt reads headers up to MaxHeaderSize and refuses scrypt work factors over DefaultMaxWorkFactor (ScryptIdentity.SetMaxWorkFactor), with errors wrapping ErrTooLarge. Decrypting with work factor N needs 2^(N\+10) bytes of memory: 256 MiB at the default 18, 1 GiB at 20 (the default limit on 64\-bit systems; 18 on 32\-bit ones), so a hostile file can make Decrypt allocate that much. Errors wrap ErrInvalidHeader, ErrHeaderMAC, ErrNoIdentityMatch, ErrCorruptPayload or ErrInvalidArmor, matching the failure kinds of the age test vectors.
 
 Not supported: post\-quantum (mlkem768x25519) and SSH recipients, and age plugins (custom Recipient and Identity types can add stanza types). scrypt work factors 21 and 22, which the age tool accepts, are refused because they need 2 GiB or more of memory.
 
@@ -149,9 +149,11 @@ const (
     DefaultWorkFactor = 18
 
     // DefaultMaxWorkFactor is the highest work factor ScryptIdentity
-    // accepts unless SetMaxWorkFactor says otherwise. The age tool
-    // accepts up to 22; this package's scrypt is limited to 20 (1 GiB).
-    DefaultMaxWorkFactor = 20
+    // accepts unless SetMaxWorkFactor says otherwise: 20 (1 GiB of
+    // memory to decrypt) on 64-bit systems, 18 (256 MiB) on 32-bit
+    // ones, where 1 GiB may not fit. The age tool accepts up to 22;
+    // this package's scrypt is limited to 20.
+    DefaultMaxWorkFactor = 18 + (strconv.IntSize-32)/16
 )
 ```
 

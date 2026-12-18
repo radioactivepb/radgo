@@ -506,7 +506,7 @@ func (l *List) measureVar(i int) (float64, bool) {
 // placeVarRows makes the Row widgets of the rows on screen the list's
 // children, at their tops and heights.
 func (l *List) placeVarRows() {
-	if l.Row == nil {
+	if l.Row == nil && l.placeholder == nil && len(l.children) == 0 {
 		return
 	}
 	r := l.root
@@ -521,8 +521,8 @@ func (l *List) placeVarRows() {
 			l.spare = append(l.spare, w)
 		}
 	}
-	kids := make([]Widget, 0, last-first)
-	for i := first; i < last; i++ {
+	kids := make([]Widget, 0, last-first+1)
+	for i := first; i < last && l.Row != nil; i++ {
 		w, ok := l.rows[i]
 		if !ok {
 			w = l.Row(i, l.takeSpare())
@@ -533,7 +533,7 @@ func (l *List) placeVarRows() {
 	l.setRowKids(kids, focusRow)
 	est := l.estH()
 	v := l.vh
-	for i := first; i < last; i++ {
+	for i := first; i < last && l.Row != nil; i++ {
 		w := l.rows[i]
 		w.WidgetBase().SetRect(gfx.Rect{Y: v.top(i, est), W: l.rect.W, H: v.height(i, est)})
 		arrangeTree(w)

@@ -1,0 +1,1119 @@
+package widget
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/widget/internal/icons"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// FindOptions are how a FindBar matches its query.
+type FindOptions struct {
+	// MatchCase matches upper and lower case exactly.
+	MatchCase bool
+	// WholeWord matches only whole words. Word characters are ASCII
+	// letters, digits and the underscore, as for regexp's \b, so a
+	// query does not match inside "foo_bar" but does next to "é".
+	WholeWord bool
+	// Regexp reads the query as a regular expression (Go's regexp
+	// syntax), and the replacement's $1 or ${name} as its groups ($$
+	// for a dollar sign). Without it both are plain text.
+	Regexp bool
+}
+
+// FindCountLimit is how many matches a FindBar counts at most; past it
+// the count reads "10000+".
+const FindCountLimit = 10000
+
+// findRefreshDelay is how long after an edit to the target the bar
+// counts and marks the matches again, so typing in a large text does
+// not rescan it on every key.
+const findRefreshDelay = 150 * time.Millisecond
+
+// FindBar is a find and replace bar over a CodeEditor, TextArea,
+// DocView or MarkdownView: a query field with match case, whole word
+// and regular expression toggles, a "3 of 12" count, previous and next
+// buttons and, for an editable target, a replacement field with Replace
+// and Replace All. While it is open every match in the target is
+// highlighted (the theme's Highlight colour) and the current one is
+// selected. Matches are found a line at a time, so a match does not
+// span lines, and a pattern that matches the empty string finds only
+// its non-empty matches.
+//
+// A FindBar is a container: it shows the bar, while open, above
+// content, the widget that holds the target (the target itself, or a
+// ScrollView around a DocView). Put the FindBar where content would
+// have gone. Keys pressed anywhere inside it work as in most editors:
+//
+//   - Primary+F opens the bar (seeded with the selection when that is
+//     one line), Primary+H or Primary+Alt+F opens it with the
+//     replacement field (macOS: Primary+Alt+F only, as Cmd+H hides the
+//     app).
+//   - Enter and Shift+Enter in the query, F3 and Shift+F3, or Primary+G
+//     and Primary+Shift+G go to the next and previous match, wrapping
+//     around the ends.
+//   - Enter in the replacement field replaces the current match and
+//     goes to the next; Primary+Alt+Enter replaces all.
+//   - Alt+C, Alt+W and Alt+R (macOS: Primary+Alt+C, W, R) toggle match
+//     case, whole word and regular expression.
+//   - Escape closes the bar and gives the keyboard back to the widget
+//     that had it when the bar opened (else the target).
+//
+// Replace and Replace All are each one undo step in the target, as a
+// program's edit. A read-only target (TextArea.SetReadOnly,
+// CodeEditor.SetReadOnly, any DocView) gets no replacement field.
+//
+// The count is taken again shortly after the target's text changes, and
+// at each step; it stops at FindCountLimit. Counting and Find read a
+// CodeEditor's text a line at a time without copying it, so a bar over
+// a 10 MB file stays usable while typing (see CodeEditor.Find); the
+// other targets are searched as one string.
+//
+// Status: experimental (2.1). Tested with an offscreen Root only, not
+// yet on a real desktop or with a screen reader; the count is a plain
+// label, not announced when it changes.
+//
+// Make one with NewFindBar; the zero FindBar is not usable.
+type FindBar struct {
+	Flex
+	target findTarget
+
+	bar        *Toolbar
+	replRow    *Flex
+	query      *TextField
+	repl       *TextField
+	toggles    [3]*findToggle
+	count      *Label
+	expand     *Button
+	prev, next *Button
+	replB      *Button
+	replAllB   *Button
+
+	opts     FindOptions
+	opened   bool
+	re       *regexp.Regexp
+	reErr    bool
+	origin   int    // where typing in the query searches from
+	back     Widget // had the keyboard when the bar opened
+	unwatch  func()
+	pending  func() // cancels a scheduled refresh
+	total    int    // matches counted, up to FindCountLimit
+	current  int    // 1-based index of the selected match, 0 for none
+	overflow bool   // more than FindCountLimit
+}
+
+// NewFindBar returns a closed find bar over target, shown above
+// content; nil content means target itself. content's Grow is raised to
+// at least 1, so it fills the FindBar. target must be a
+// *CodeEditor, *TextArea, *DocView or *MarkdownView, else NewFindBar
+// panics.
+func NewFindBar(target, content Widget) *FindBar {
+	f := &FindBar{target: newFindTarget(target)}
+	if f.target == nil {
+		panic("widget: NewFindBar: target must be a *CodeEditor, *TextArea, *DocView or *MarkdownView")
+	}
+	if content == nil {
+		content = target
+	}
+	f.Axis = Vertical
+	f.Align = AlignStretch
+	f.build()
+	content.WidgetBase().Grow = max(content.WidgetBase().Grow, 1)
+	f.SetChildren(f.bar, content)
+	return f
+}
+
+func (f *FindBar) build() {
+	f.query = NewTextField("Find")
+	f.query.Label = "Find"
+	f.query.Grow = 1
+	f.query.MinW = 120
+	f.query.OnChange = func(string) { f.queryChanged() }
+	f.query.OnKey = f.fieldKey
+	f.repl = NewTextField("Replace")
+	f.repl.Label = "Replace with"
+	f.repl.Grow = 1
+	f.repl.MinW = 120
+	f.repl.OnKey = f.fieldKey
+
+	names := [3]struct{ text, label string }{
+		{"Aa", "Match case"}, {"ab", "Whole word"}, {".*", "Regular expression"},
+	}
+	for i, n := range names {
+		i := i
+		t := newFindToggle(n.text, n.label, func(on bool) { f.setOption(i, on) })
+		f.toggles[i] = t
+	}
+	f.count = NewLabel("")
+	f.count.Muted = true
+	f.count.MinW = 72
+	f.count.Align = text.AlignCenter
+	f.prev = NewIconButton(fromIcons(icons.ChevronUp), "Previous match", f.Previous)
+	f.next = NewIconButton(fromIcons(icons.ChevronDown), "Next match", f.Next)
+	closeB := NewIconButton(closeIcon, "Close", f.Close)
+	f.expand = NewIconButton(fromIcons(icons.ChevronRight), "Show replace", func() { f.showReplace(f.replRow.Hidden()) })
+	f.replB = NewButton("Replace", f.Replace)
+	f.replB.Kind = ButtonFlat
+	f.replAllB = NewButton("Replace All", func() { f.ReplaceAll() })
+	f.replAllB.Kind = ButtonFlat
+
+	gap := &findGap{like: f.expand}
+	row := Row(f.expand, f.query, f.toggles[0], f.toggles[1], f.toggles[2], f.count, f.prev, f.next, closeB).WithGap(2).WithAlign(AlignCenter)
+	f.replRow = Row(gap, f.repl, f.replB, f.replAllB).WithGap(2).WithAlign(AlignCenter)
+	f.replRow.SetHidden(true)
+	f.bar = NewToolbar(row, f.replRow)
+	f.bar.Axis = Vertical
+	f.bar.Align = AlignStretch
+	f.bar.Label = "Find and replace"
+	f.bar.SetHidden(true)
+}
+
+// Open shows the bar with the query field focused and its text
+// selected. If the target's selection is non-empty and on one line, it
+// becomes the query (as plain text when Regexp is off, quoted when on).
+func (f *FindBar) Open() { f.open(false) }
+
+// OpenReplace is Open with the replacement field shown, when the target
+// is editable.
+func (f *FindBar) OpenReplace() { f.open(true) }
+
+func (f *FindBar) open(replace bool) {
+	if r := f.Root(); r != nil && !f.opened {
+		f.back = r.Focus()
+	}
+	a, b := f.target.selection()
+	f.origin = a
+	if a < b && b-a <= 1000 {
+		if s := f.target.text(a, b); !strings.ContainsAny(s, "\r\n") {
+			if f.opts.Regexp {
+				s = regexp.QuoteMeta(s)
+			}
+			f.query.SetText(s) // OnChange searches
+		}
+	}
+	if !f.opened {
+		f.opened = true
+		f.bar.SetHidden(false)
+		f.unwatch = f.target.watch(f.schedule)
+		f.refresh()
+	}
+	f.showReplace(replace || !f.replRow.Hidden())
+	f.query.Select(0, len(f.query.Text()))
+	f.query.Focus()
+}
+
+// Close hides the bar, clears the highlights and gives the keyboard
+// back to the widget that had it when the bar opened, or else to the
+// target. The query and options are kept for the next Open, and for
+// Next and Previous meanwhile.
+func (f *FindBar) Close() {
+	if !f.opened {
+		return
+	}
+	f.opened = false
+	if f.unwatch != nil {
+		f.unwatch()
+		f.unwatch = nil
+	}
+	if f.pending != nil {
+		f.pending()
+		f.pending = nil
+	}
+	f.target.mark(nil, [2]int{})
+	focusIn := false
+	if r := f.Root(); r != nil {
+		if fw := r.Focus(); fw != nil && isAncestor(f.bar, fw) {
+			focusIn = true
+		}
+	}
+	f.bar.SetHidden(true)
+	if r := f.Root(); r != nil && (focusIn || r.Focus() == nil) {
+		back := f.back
+		if back == nil || !canFocus(back, r) || isAncestor(f.bar, back) {
+			back = f.target.widget()
+		}
+		r.SetFocus(back)
+	}
+	f.back = nil
+}
+
+// isAncestor reports whether a is w or holds it.
+func isAncestor(a, w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if w == a {
+			return true
+		}
+	}
+	return false
+}
+
+// IsOpen reports whether the bar is shown.
+func (f *FindBar) IsOpen() bool { return f.opened }
+
+// Query returns the text searched for.
+func (f *FindBar) Query() string { return f.query.Text() }
+
+// SetQuery sets the text searched for and, when the bar is open,
+// selects the first match from the target's selection on.
+func (f *FindBar) SetQuery(s string) { f.query.SetText(s) }
+
+// Replacement returns the text Replace and ReplaceAll put in place of a
+// match.
+func (f *FindBar) Replacement() string { return f.repl.Text() }
+
+// SetReplacement sets the text Replace and ReplaceAll put in place of a
+// match: plain text, or with Regexp set a regexp.Expand template ($1,
+// ${name}, $$ for a dollar sign).
+func (f *FindBar) SetReplacement(s string) { f.repl.SetText(s) }
+
+// Options returns how the query matches.
+func (f *FindBar) Options() FindOptions { return f.opts }
+
+// SetOptions sets how the query matches, and searches again when the
+// bar is open.
+func (f *FindBar) SetOptions(o FindOptions) {
+	f.opts = o
+	for i, on := range []bool{o.MatchCase, o.WholeWord, o.Regexp} {
+		f.toggles[i].setOn(on)
+	}
+	f.queryChanged()
+}
+
+func (f *FindBar) setOption(i int, on bool) {
+	o := f.opts
+	switch i {
+	case 0:
+		o.MatchCase = on
+	case 1:
+		o.WholeWord = on
+	case 2:
+		o.Regexp = on
+	}
+	f.SetOptions(o)
+}
+
+// Matches returns the 1-based index of the selected match (0 when the
+// selection is not a match) and how many there are, as the count shows
+// them; total stops at FindCountLimit.
+func (f *FindBar) Matches() (current, total int) { return f.current, f.total }
+
+// Pattern returns the compiled query, or nil when it is empty or not a
+// valid regular expression.
+func (f *FindBar) Pattern() *regexp.Regexp { return f.re }
+
+// Next selects the next match after the target's selection, wrapping
+// around at the end.
+func (f *FindBar) Next() { f.step(false) }
+
+// Previous selects the match before the target's selection, wrapping
+// around at the start.
+func (f *FindBar) Previous() { f.step(true) }
+
+func (f *FindBar) step(back bool) {
+	if f.re == nil {
+		f.compile()
+	}
+	if f.re == nil {
+		return
+	}
+	a, b := f.target.selection()
+	from := b
+	if back {
+		from = a
+	}
+	if s, e, ok := f.findWrap(from, back); ok {
+		f.target.show(s, e)
+		f.origin = s
+	}
+	f.refresh()
+}
+
+// findWrap finds the next match from from, wrapping around the end.
+func (f *FindBar) findWrap(from int, back bool) (int, int, bool) {
+	if s, e, ok := f.target.find(f.re, from, back); ok {
+		return s, e, ok
+	}
+	if back {
+		return f.target.find(f.re, f.target.length(), true)
+	}
+	return f.target.find(f.re, 0, false)
+}
+
+// Replace replaces the selected match with the replacement and selects
+// the next match; when the selection is not a match it only selects the
+// next one. It does nothing on a read-only target.
+func (f *FindBar) Replace() {
+	if f.re == nil || !f.target.editable() {
+		return
+	}
+	a, b := f.target.selection()
+	if s, e, ok := f.target.find(f.re, a, false); ok && s == a && e == b {
+		with := f.expandMatch(s, e)
+		f.target.replace(s, e, with)
+		if s2, e2, ok := f.findWrap(s+len(with), false); ok {
+			f.target.show(s2, e2)
+			f.origin = s2
+		}
+		f.refresh()
+		return
+	}
+	f.Next()
+}
+
+// ReplaceAll replaces every match with the replacement, as one undo
+// step, and returns how many it replaced. It does nothing on a
+// read-only target.
+func (f *FindBar) ReplaceAll() int {
+	if f.re == nil || !f.target.editable() {
+		return 0
+	}
+	n := f.target.replaceAll(f.re, f.template())
+	f.refresh()
+	if n > 0 {
+		f.count.SetText(plural(n, "replaced", "replaced"))
+	}
+	return n
+}
+
+// template is the replacement as a regexp.Expand template.
+func (f *FindBar) template() string {
+	s := f.repl.Text()
+	if !f.opts.Regexp {
+		s = strings.ReplaceAll(s, "$", "$$")
+	}
+	return s
+}
+
+// expandMatch returns the replacement for the match [s, e).
+func (f *FindBar) expandMatch(s, e int) string {
+	tmpl := f.template()
+	var out []byte
+	f.target.lines(s, func(ls int, line []byte) bool {
+		for _, m := range f.re.FindAllSubmatchIndex(line, -1) {
+			if ls+m[0] == s && ls+m[1] == e {
+				out = f.re.Expand(nil, []byte(tmpl), line, m)
+				break
+			}
+		}
+		return false
+	})
+	return string(out)
+}
+
+// compile builds f.re from the query and options.
+func (f *FindBar) compile() {
+	f.re, f.reErr = nil, false
+	q := f.query.Text()
+	if q == "" {
+		return
+	}
+	re, err := findPattern(q, f.opts)
+	if err != nil {
+		f.reErr = true
+		return
+	}
+	f.re = re
+}
+
+// findPattern compiles query as opts say.
+func findPattern(query string, opts FindOptions) (*regexp.Regexp, error) {
+	p := query
+	if !opts.Regexp {
+		p = regexp.QuoteMeta(p)
+	}
+	if opts.WholeWord {
+		p = `\b(?:` + p + `)\b`
+	}
+	if !opts.MatchCase {
+		p = `(?i)` + p
+	}
+	return regexp.Compile(p)
+}
+
+// queryChanged compiles the query and, while open, selects the first
+// match from where the search started.
+func (f *FindBar) queryChanged() {
+	f.compile()
+	if !f.opened {
+		return
+	}
+	if f.re != nil {
+		if s, e, ok := f.findWrap(f.origin, false); ok {
+			f.target.show(s, e)
+		}
+	}
+	f.refresh()
+}
+
+// schedule refreshes the count and highlights a moment after an edit.
+func (f *FindBar) schedule() {
+	if f.pending != nil || !f.opened {
+		return
+	}
+	r := f.Root()
+	if r == nil {
+		return
+	}
+	f.pending = r.After(findRefreshDelay, func() {
+		f.pending = nil
+		if f.opened {
+			f.refresh()
+		}
+	})
+}
+
+// refresh counts the matches, finds the selected one's index and
+// highlights them all.
+func (f *FindBar) refresh() {
+	f.total, f.current, f.overflow = 0, 0, false
+	if !f.opened || f.re == nil {
+		f.target.mark(nil, [2]int{})
+		switch {
+		case f.reErr:
+			f.count.SetText("Invalid pattern")
+		default:
+			f.count.SetText("")
+		}
+		f.updateButtons()
+		return
+	}
+	a, b := f.target.selection()
+	cur := [2]int{-1, -1}
+	f.target.lines(0, func(ls int, line []byte) bool {
+		for _, m := range lineMatches(f.re, line) {
+			if f.total == FindCountLimit {
+				f.overflow = true
+				return false
+			}
+			f.total++
+			if ls+m[0] == a && ls+m[1] == b {
+				f.current = f.total
+				cur = [2]int{a, b}
+			}
+		}
+		return true
+	})
+	f.target.mark(f.re, cur)
+	switch {
+	case f.total == 0:
+		f.count.SetText("No results")
+	case f.current > 0:
+		f.count.SetText(strconv.Itoa(f.current) + " of " + f.totalText())
+	default:
+		f.count.SetText(plural(f.total, "match", "matches") + plus(f.overflow))
+	}
+	f.updateButtons()
+}
+
+func (f *FindBar) totalText() string { return strconv.Itoa(f.total) + plus(f.overflow) }
+
+func plus(b bool) string {
+	if b {
+		return "+"
+	}
+	return ""
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+func (f *FindBar) updateButtons() {
+	none := f.total == 0
+	f.prev.SetDisabled(none)
+	f.next.SetDisabled(none)
+	ro := !f.target.editable()
+	f.replB.SetDisabled(none || ro)
+	f.replAllB.SetDisabled(none || ro)
+	f.expand.SetHidden(ro)
+	if ro {
+		f.replRow.SetHidden(true)
+	}
+}
+
+// showReplace shows or hides the replacement row.
+func (f *FindBar) showReplace(on bool) {
+	on = on && f.target.editable()
+	f.replRow.SetHidden(!on)
+	if on {
+		f.expand.Icon = fromIcons(icons.ChevronDown)
+		f.expand.Label, f.expand.Tooltip = "Hide replace", "Hide replace"
+	} else {
+		f.expand.Icon = fromIcons(icons.ChevronRight)
+		f.expand.Label, f.expand.Tooltip = "Show replace", "Show replace"
+	}
+	f.expand.Invalidate()
+	if !on && f.repl.Focused() {
+		f.query.Focus()
+	}
+}
+
+// fieldKey handles Enter, Shift+Enter and Escape in the two fields.
+func (f *FindBar) fieldKey(e *KeyEvent) bool {
+	if !e.Pressed {
+		return false
+	}
+	mods := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	switch e.Key {
+	case window.KeyEnter, window.KeyKPEnter:
+		switch {
+		case f.repl.Focused() && mods == window.ModPrimary|window.ModAlt:
+			f.ReplaceAll()
+		case f.repl.Focused() && mods == 0:
+			f.Replace()
+		case mods == window.ModShift:
+			f.Previous()
+		case mods == 0:
+			f.Next()
+		default:
+			return false
+		}
+		return true
+	case window.KeyEscape:
+		if mods == 0 {
+			f.Close()
+			return true
+		}
+	}
+	return false
+}
+
+// Event handles the bar's shortcuts for keys pressed anywhere inside
+// the FindBar (Widget); see FindBar.
+func (f *FindBar) Event(e Event) bool {
+	k, ok := e.(*KeyEvent)
+	if !ok || !k.Pressed {
+		return false
+	}
+	alt := window.ModAlt
+	if macKeys {
+		alt = window.ModPrimary | window.ModAlt
+	}
+	switch {
+	case k.Shortcut(window.ModPrimary, window.KeyF):
+		f.Open()
+	case k.Shortcut(window.ModPrimary|window.ModAlt, window.KeyF),
+		!macKeys && k.Shortcut(window.ModPrimary, window.KeyH):
+		f.OpenReplace()
+	case k.Shortcut(0, window.KeyF3), k.Shortcut(window.ModPrimary, window.KeyG):
+		f.Next()
+	case k.Shortcut(window.ModShift, window.KeyF3), k.Shortcut(window.ModPrimary|window.ModShift, window.KeyG):
+		f.Previous()
+	case f.opened && k.Shortcut(0, window.KeyEscape):
+		f.Close()
+	case f.opened && k.Shortcut(alt, window.KeyC):
+		f.toggles[0].click()
+	case f.opened && k.Shortcut(alt, window.KeyW):
+		f.toggles[1].click()
+	case f.opened && k.Shortcut(alt, window.KeyR):
+		f.toggles[2].click()
+	default:
+		return false
+	}
+	return true
+}
+
+// findGap is an empty space as wide as like, lining the replacement
+// field up under the query.
+type findGap struct {
+	Base
+	like Widget
+}
+
+// Measure returns like's width (Widget).
+func (g *findGap) Measure(c Constraints) Size {
+	return c.Clamp(Size{W: g.like.Measure(Constraints{MaxW: Inf, MaxH: Inf}).W})
+}
+
+// findToggle is a small button that stays pressed: the bar's match
+// case, whole word and regular expression switches.
+type findToggle struct {
+	Button
+	on       bool
+	onChange func(bool)
+}
+
+func newFindToggle(text, label string, onChange func(bool)) *findToggle {
+	t := &findToggle{onChange: onChange}
+	t.text = text
+	t.Kind = ButtonFlat
+	t.Label, t.Tooltip = label, label
+	t.OnClick = t.click
+	t.SetFocusable(true)
+	return t
+}
+
+func (t *findToggle) click() {
+	t.setOn(!t.on)
+	if t.onChange != nil {
+		t.onChange(t.on)
+	}
+}
+
+func (t *findToggle) setOn(on bool) {
+	if on != t.on {
+		t.on = on
+		t.Invalidate()
+	}
+}
+
+// Paint draws the button with an accent tint while pressed.
+func (t *findToggle) Paint(p *Painter) {
+	if t.on {
+		th := p.Theme
+		r := t.Bounds()
+		p.FillRound(r, th.Radius, Mix(th.Window, th.Accent, 0.25))
+		p.StrokeRound(r, th.Radius, th.BorderWidth, th.Accent)
+	}
+	t.Button.Paint(p)
+}
+
+// Access describes the toggle as a toggle button, pressed while on.
+func (t *findToggle) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleToggleButton
+	c.Node.Name = t.Label
+	c.Node.States |= a11y.Checkable
+	if t.on {
+		c.Node.States |= a11y.Pressed | a11y.Checked
+	}
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// findStyler marks the matches of re in a CodeEditor or TextArea, in
+// the theme of owner as it is when the line is styled.
+type findStyler struct {
+	re    *regexp.Regexp
+	owner Widget
+	// The current match is bytes [curA, curB) of line curLine.
+	curLine, curA, curB int
+}
+
+// TextChanged does nothing: matches are found per line when styled.
+func (s *findStyler) TextChanged(start, end int, text string) {}
+
+// StyleLine returns a background for each match in line.
+func (s *findStyler) StyleLine(i int, line string) []TextStyle {
+	if s.re == nil || line == "" {
+		return nil
+	}
+	bg, cbg := DarkPalette.Highlight, DarkPalette.Warning
+	if th := s.owner.WidgetBase().Theme(); th != nil {
+		bg, cbg = matchBackground(th), currentMatchBackground(th)
+	}
+	var out []TextStyle
+	for _, m := range lineMatches(s.re, []byte(line)) {
+		c := bg
+		if i == s.curLine && m[0] == s.curA && m[1] == s.curB {
+			c = cbg
+		}
+		out = append(out, TextStyle{Start: m[0], End: m[1], Background: c})
+	}
+	return out
+}
+
+// withFindMarks layers the find marks of line i, if any, over styles.
+func withFindMarks(marks TextStyler, i int, line string, styles []TextStyle) []TextStyle {
+	if marks == nil {
+		return styles
+	}
+	mk := marks.StyleLine(i, line)
+	switch {
+	case len(mk) == 0:
+		return styles
+	case len(styles) == 0:
+		return mk
+	}
+	return layerStyles(line, [][]TextStyle{styles, mk})
+}
+
+// findTarget is what a FindBar searches.
+type findTarget interface {
+	// lines calls f with each line from the one holding from to the
+	// end, without its line break, and the offset where it starts,
+	// until f returns false. f must not keep line.
+	lines(from int, f func(ls int, line []byte) bool)
+	// find is CodeEditor.Find.
+	find(re *regexp.Regexp, from int, backward bool) (start, end int, ok bool)
+	length() int
+	text(a, b int) string
+	selection() (start, end int)
+	// show selects [start, end) and scrolls it into view.
+	show(start, end int)
+	editable() bool
+	replace(start, end int, s string)
+	replaceAll(re *regexp.Regexp, repl string) int
+	// mark highlights every match of re, and the match cur (bytes
+	// [cur[0], cur[1]) of the text) more strongly; nil clears.
+	mark(re *regexp.Regexp, cur [2]int)
+	// watch calls f after each change to the text until cancelled.
+	watch(f func()) (cancel func())
+	widget() Widget
+}
+
+func newFindTarget(w Widget) findTarget {
+	switch t := w.(type) {
+	case *CodeEditor:
+		return codeFind{t}
+	case *TextArea:
+		return &areaFind{a: t}
+	case *DocView:
+		return &docFind{d: t}
+	case *MarkdownView:
+		return &docFind{d: &t.DocView, w: t}
+	}
+	return nil
+}
+
+// findInLines is find for targets without a faster way: it reads every
+// line before from (backward) or after it (forward).
+func findInLines(t findTarget, re *regexp.Regexp, from int, backward bool) (start, end int, ok bool) {
+	if re == nil {
+		return 0, 0, false
+	}
+	from = max(0, min(from, t.length()))
+	if !backward {
+		t.lines(from, func(ls int, line []byte) bool {
+			for _, m := range lineMatches(re, line) {
+				if ls+m[0] >= from {
+					start, end, ok = ls+m[0], ls+m[1], true
+					return false
+				}
+			}
+			return true
+		})
+		return
+	}
+	t.lines(0, func(ls int, line []byte) bool {
+		if ls >= from && ls > 0 {
+			return false
+		}
+		for _, m := range lineMatches(re, line) {
+			if ls+m[0] < from {
+				start, end, ok = ls+m[0], ls+m[1], true
+			}
+		}
+		return true
+	})
+	return
+}
+
+// stringLines is lines over s, a whole text in memory.
+func stringLines(s string, from int, f func(ls int, line []byte) bool) {
+	from = max(0, min(from, len(s)))
+	ls := strings.LastIndexByte(s[:from], '\n') + 1
+	b := []byte(s[ls:])
+	for {
+		i := indexNL(b)
+		if i < 0 {
+			f(ls, b)
+			return
+		}
+		if !f(ls, trimCR(b[:i])) {
+			return
+		}
+		ls += i + 1
+		b = b[i+1:]
+	}
+}
+
+// codeFind is a CodeEditor's findTarget.
+type codeFind struct{ c *CodeEditor }
+
+func (t codeFind) lines(from int, f func(int, []byte) bool) {
+	t.c.flush()
+	snap := t.c.buf.Snapshot()
+	from = t.c.clampOff(from)
+	codeLines(snap, snap.LineStart(snap.LineOf(from)), snap.Len(), f)
+}
+
+func (t codeFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+	return t.c.Find(re, from, back)
+}
+func (t codeFind) length() int                { return t.c.buf.Len() }
+func (t codeFind) text(a, b int) string       { return t.c.slice(a, b) }
+func (t codeFind) selection() (int, int)      { return t.c.Selection() }
+func (t codeFind) show(s, e int)              { t.c.Select(s, e) }
+func (t codeFind) editable() bool             { return !t.c.readOnly }
+func (t codeFind) replace(s, e int, r string) { t.c.Replace(s, e, r) }
+func (t codeFind) replaceAll(re *regexp.Regexp, repl string) int {
+	return t.c.ReplaceAll(re, repl)
+}
+func (t codeFind) widget() Widget { return t.c }
+
+func (t codeFind) mark(re *regexp.Regexp, cur [2]int) {
+	if re == nil {
+		if t.c.findMarks == nil {
+			return
+		}
+		t.c.findMarks = nil
+	} else {
+		st := &findStyler{re: re, owner: t.c, curLine: -1}
+		if cur[0] >= 0 && cur[1] <= t.c.buf.Len() {
+			st.curLine = t.c.buf.LineOf(cur[0])
+			ls := t.c.buf.LineStart(st.curLine)
+			st.curA, st.curB = cur[0]-ls, cur[1]-ls
+		}
+		t.c.findMarks = st
+	}
+	t.c.Restyle()
+}
+
+func (t codeFind) watch(f func()) func() {
+	return t.c.buf.Watch(func(buffer.Change) { f() })
+}
+
+// areaFind is a TextArea's findTarget.
+type areaFind struct{ a *TextArea }
+
+func (t *areaFind) lines(from int, f func(int, []byte) bool) { stringLines(t.a.ed.text, from, f) }
+func (t *areaFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+	return findInLines(t, re, from, back)
+}
+func (t *areaFind) length() int { return len(t.a.ed.text) }
+func (t *areaFind) text(a, b int) string {
+	n := len(t.a.ed.text)
+	return t.a.ed.text[max(0, min(a, n)):max(0, min(b, n))]
+}
+func (t *areaFind) selection() (int, int) {
+	return t.a.Selection()
+}
+func (t *areaFind) show(s, e int)              { t.a.Select(s, e) }
+func (t *areaFind) editable() bool             { return !t.a.ed.readOnly }
+func (t *areaFind) replace(s, e int, r string) { t.a.Replace(s, e, r) }
+func (t *areaFind) widget() Widget             { return t.a }
+
+// replaceAll replaces the span from the first match to the end of the
+// last at once, so it is one undo step.
+func (t *areaFind) replaceAll(re *regexp.Regexp, repl string) int {
+	if re == nil {
+		return 0
+	}
+	var out []byte
+	first, last, n := -1, 0, 0
+	tmpl := []byte(repl)
+	src := t.a.ed.text
+	t.lines(0, func(ls int, line []byte) bool {
+		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+			if m[0] == m[1] {
+				continue
+			}
+			if first < 0 {
+				first, last = ls+m[0], ls+m[0]
+			}
+			out = append(out, src[last:ls+m[0]]...)
+			out = re.Expand(out, tmpl, line, m)
+			last = ls + m[1]
+			n++
+		}
+		return true
+	})
+	if n > 0 {
+		t.a.Replace(first, last, string(out))
+	}
+	return n
+}
+
+func (t *areaFind) mark(re *regexp.Regexp, cur [2]int) {
+	if re == nil {
+		if t.a.ed.findMarks == nil {
+			return
+		}
+		t.a.ed.findMarks = nil
+	} else {
+		st := &findStyler{re: re, owner: t.a, curLine: -1}
+		if s := t.a.ed.text; cur[0] >= 0 && cur[1] <= len(s) {
+			st.curLine = strings.Count(s[:cur[0]], "\n")
+			ls := strings.LastIndexByte(s[:cur[0]], '\n') + 1
+			st.curA, st.curB = cur[0]-ls, cur[1]-ls
+		}
+		t.a.ed.findMarks = st
+	}
+	t.a.Restyle()
+}
+
+func (t *areaFind) watch(f func()) func() {
+	t.a.ed.findHook = f
+	return func() { t.a.ed.findHook = nil }
+}
+
+// docFind is a DocView's findTarget. Its text is the text of every
+// paragraph (RichText) in the view, in order, each followed by a line
+// break.
+type docFind struct {
+	d   *DocView
+	w   Widget    // the widget given, for focus (a MarkdownView)
+	cur *RichText // the paragraph show last selected in
+}
+
+// paras returns the view's paragraphs in order, with the offset where
+// each starts.
+func (t *docFind) paras() ([]*RichText, []int) {
+	var ps []*RichText
+	var offs []int
+	n := 0
+	Walk(t.d, func(w Widget) bool {
+		if rt, ok := w.(*RichText); ok {
+			ps = append(ps, rt)
+			offs = append(offs, n)
+			n += len(rt.Text()) + 1
+			return false
+		}
+		return true
+	})
+	return ps, offs
+}
+
+func (t *docFind) lines(from int, f func(int, []byte) bool) {
+	ps, offs := t.paras()
+	for i, p := range ps {
+		end := offs[i] + len(p.Text())
+		if end < from {
+			continue
+		}
+		stop := false
+		stringLines(p.Text(), from-offs[i], func(ls int, line []byte) bool {
+			if !f(offs[i]+ls, line) {
+				stop = true
+				return false
+			}
+			return true
+		})
+		if stop {
+			return
+		}
+	}
+}
+
+func (t *docFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+	return findInLines(t, re, from, back)
+}
+
+func (t *docFind) length() int {
+	ps, offs := t.paras()
+	if len(ps) == 0 {
+		return 0
+	}
+	return offs[len(ps)-1] + len(ps[len(ps)-1].Text())
+}
+
+func (t *docFind) text(a, b int) string {
+	var sb strings.Builder
+	t.lines(a, func(ls int, line []byte) bool {
+		if ls >= b {
+			return false
+		}
+		lo, hi := max(a-ls, 0), min(b-ls, len(line))
+		if lo < hi {
+			if sb.Len() > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.Write(line[lo:hi])
+		}
+		return true
+	})
+	return sb.String()
+}
+
+// selection is the selection in the paragraph show last selected in,
+// else in the first paragraph that has one, else empty at the start.
+func (t *docFind) selection() (int, int) {
+	ps, offs := t.paras()
+	for i, p := range ps {
+		if p == t.cur {
+			a, b := p.Selection()
+			return offs[i] + a, offs[i] + b
+		}
+	}
+	for i, p := range ps {
+		if a, b := p.Selection(); a < b {
+			return offs[i] + a, offs[i] + b
+		}
+	}
+	return 0, 0
+}
+
+func (t *docFind) show(s, e int) {
+	ps, offs := t.paras()
+	for i, p := range ps {
+		end := offs[i] + len(p.Text())
+		if s < offs[i] || s > end {
+			if a, b := p.Selection(); a < b {
+				p.Select(0, 0)
+			}
+			continue
+		}
+		p.Select(s-offs[i], e-offs[i])
+		t.cur = p
+		revealText(p, s-offs[i])
+	}
+}
+
+// revealText scrolls every ScrollView around rt so that the line
+// holding byte a of its text shows.
+func revealText(rt *RichText, a int) {
+	if rt.root == nil {
+		return
+	}
+	l := rt.layoutFor(rt.rect.W)
+	r := gfx.Rect{W: rt.rect.W, H: rt.rect.H}
+	for k := range l.Lines {
+		ln := &l.Lines[k]
+		if a >= ln.Start && a <= ln.End {
+			r = gfx.Rect{Y: ln.Y - ln.Ascent, W: rt.rect.W, H: ln.Ascent + ln.Descent}
+			break
+		}
+	}
+	for p := rt.parent; p != nil; p = p.WidgetBase().parent {
+		sv, ok := p.(*ScrollView)
+		if !ok || len(sv.children) == 0 {
+			continue
+		}
+		wr := rt.WindowRect()
+		cr := sv.children[0].WidgetBase().WindowRect()
+		sv.s.reveal(gfx.Rect{X: wr.X - cr.X + r.X, Y: wr.Y - cr.Y + r.Y - 8, W: r.W, H: r.H + 16})
+	}
+}
+
+func (t *docFind) editable() bool                        { return false }
+func (t *docFind) replace(int, int, string)              {}
+func (t *docFind) replaceAll(*regexp.Regexp, string) int { return 0 }
+func (t *docFind) widget() Widget {
+	if t.w != nil {
+		return t.w
+	}
+	return t.d
+}
+
+func (t *docFind) mark(re *regexp.Regexp, _ [2]int) {
+	ps, _ := t.paras()
+	for _, p := range ps {
+		var marks [][2]int
+		if re != nil {
+			stringLines(p.Text(), 0, func(ls int, line []byte) bool {
+				for _, m := range lineMatches(re, line) {
+					marks = append(marks, [2]int{ls + m[0], ls + m[1]})
+				}
+				return true
+			})
+		}
+		if len(marks) > 0 || len(p.marks) > 0 {
+			p.marks = marks
+			p.Invalidate()
+		}
+	}
+}
+
+func (t *docFind) watch(f func()) func() {
+	t.d.findHook = f
+	return func() { t.d.findHook = nil }
+}

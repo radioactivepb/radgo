@@ -55,6 +55,10 @@ type editor struct {
 
 	onChange func(string)
 	styler   TextStyler
+	// findMarks are a FindBar's matches, layered over styler; findHook,
+	// if set, is told of every change to the text.
+	findMarks TextStyler
+	findHook  func()
 
 	indent string // inserted by Tab in a multiline editor; "" leaves Tab to focus traversal
 	tabEsc bool   // Escape was just pressed: the next Tab moves focus
@@ -207,7 +211,7 @@ func (ed *editor) layout(w float64) *paraLayout {
 // styler. The paragraph being composed in (preedit) is left plain, as
 // its offsets do not match the text the styler knows.
 func (ed *editor) paraStyle() *paraStyle {
-	if ed.styler == nil || ed.password {
+	if (ed.styler == nil && ed.findMarks == nil) || ed.password {
 		return nil
 	}
 	t := ed.owner.Theme()
@@ -220,7 +224,11 @@ func (ed *editor) paraStyle() *paraStyle {
 			if i == composing {
 				return nil
 			}
-			return ed.styler.StyleLine(i, para)
+			var st []TextStyle
+			if ed.styler != nil {
+				st = ed.styler.StyleLine(i, para)
+			}
+			return withFindMarks(ed.findMarks, i, para, st)
 		},
 		faceFor: func(bold, italic bool) *text.Face {
 			switch {
@@ -253,6 +261,9 @@ func (ed *editor) changed() {
 	ed.hasPrefer = false
 	ed.owner.Invalidate()
 	ed.resetBlink()
+	if ed.findHook != nil {
+		ed.findHook()
+	}
 	if ed.onChange != nil {
 		ed.onChange(ed.text)
 	}

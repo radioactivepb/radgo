@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -426,6 +427,42 @@ func TestInitActive(t *testing.T) {
 	}
 	if _, err := Init("", nil); err == nil {
 		t.Error("Init with no name and no Dir succeeded")
+	}
+}
+
+// Init and Close from many goroutines: each Init either wins or gets
+// ErrActive and leaves no files, and at the end nothing is active or left.
+func TestInitCloseConcurrent(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				rec, err := Init("", &Options{Dir: dir, LogLines: -1})
+				if errors.Is(err, ErrActive) {
+					continue
+				}
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if active.Load() != rec {
+					t.Error("Init returned a Recorder that is not active")
+				}
+				if err := rec.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if active.Load() != nil {
+		t.Error("a Recorder still active")
+	}
+	if names := files(t, dir); len(names) != 0 {
+		t.Errorf("left: %v", names)
 	}
 }
 

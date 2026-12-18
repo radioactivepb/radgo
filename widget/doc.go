@@ -174,11 +174,15 @@
 // callback), hand work back with Root.Post, which runs a function on the
 // UI goroutine at the Root's next Frame and wakes the loop, or post an
 // event of your own with window.App.Post, which reaches Root.OnEvent.
-// These two, and Access.Err, are the only calls that are safe from other
-// goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
+// These two, Task.Cancel, Task.Done and Access.Err are the only calls
+// that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
 // Slow work (loading a file, highlighting a large document) belongs on
 // another goroutine, with the result posted back: while a callback runs,
-// the window does not repaint.
+// the window does not repaint. Root.Go does that for you: it runs a
+// function on its own goroutine with a context that closing the window
+// cancels, delivers its progress reports and its end on the UI
+// goroutine, and a TaskView shows one or more such tasks with a progress
+// bar and a Cancel button.
 //
 // # Zero values
 //

@@ -640,7 +640,7 @@ function App-Mark { $script:AppMark = @(Get-Content -LiteralPath $script:AppLog 
 function Ask-Result {
     $res = ""
     while ($true) {
-        $a = (Read-Host 'Did everything match "You should see"? [y]es / [n]o / [s]kip').Trim().ToLower()
+        $a = (Read-Host 'Did every step match its "You should see"? [y]es / [n]o / [s]kip').Trim().ToLower()
         if ($a -in @("y","yes","p")) { $res = "PASS"; break }
         if ($a -in @("n","no","f")) { $res = "FAIL"; break }
         if ($a -in @("s","skip")) { $res = "SKIP"; break }

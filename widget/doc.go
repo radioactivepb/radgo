@@ -7,6 +7,8 @@
 // HTML. An app that draws everything itself (a game, a canvas) needs only
 // package window and gfx; to render without a window, give a Root an
 // offscreen Host (see Host) or print with package widget/pdfexport.
+// To test an app's widgets without a display, use package
+// widget/widgettest.
 //
 // # Quick start
 //

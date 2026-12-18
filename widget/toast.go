@@ -171,7 +171,7 @@ func (c *toastCard) resume() {
 	if c.left < 0 || r == nil || c.closed || c.cancel != nil {
 		return
 	}
-	c.since = time.Now()
+	c.since = r.now()
 	c.cancel = r.After(c.left, c.close)
 }
 
@@ -181,7 +181,11 @@ func (c *toastCard) pause() {
 	}
 	c.cancel()
 	c.cancel = nil
-	c.left = max(time.Second, c.left-time.Since(c.since))
+	now := time.Now()
+	if r := c.Root(); r != nil {
+		now = r.now()
+	}
+	c.left = max(time.Second, c.left-now.Sub(c.since))
 }
 
 func (c *toastCard) close() {

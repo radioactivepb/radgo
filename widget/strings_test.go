@@ -167,3 +167,41 @@ func TestStringsToastClose(t *testing.T) {
 		t.Errorf("toast close not named\n%s", dump(tr))
 	}
 }
+
+func TestStringsSwatchesTaskDatePicker(t *testing.T) {
+	cp := NewColorPicker(gfx.RGB(10, 20, 30), nil)
+	cp.SetSwatches([]gfx.Color{gfx.RGB(255, 0, 0)})
+	dv := NewDocView(Block{Kind: BlockList, Children: []Block{
+		{Kind: BlockItem, Task: true, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Buy milk")}}}},
+	}})
+	dp := NewDatePicker(time.Time{}, nil)
+	own := NewDatePicker(time.Time{}, nil)
+	own.Placeholder = "When?"
+	r, _ := newTestRoot(t, 600, 900, Column(cp, dv, dp, own))
+	if tr := r.AccessTree("w"); find(tr, a11y.RoleList, "Swatches") == nil || find(tr, a11y.RoleCheckBox, "Done") == nil {
+		t.Fatalf("English names missing\n%s", dump(tr))
+	}
+	if dp.Text() != "Pick a date" {
+		t.Errorf("placeholder %q", dp.Text())
+	}
+	r.SetStrings(Strings{Swatches: "Farbfelder", Done: "Erledigt", PickADate: "Datum wählen"})
+	tr := r.AccessTree("w")
+	if find(tr, a11y.RoleList, "Farbfelder") == nil || find(tr, a11y.RoleCheckBox, "Erledigt") == nil {
+		t.Errorf("translated names missing\n%s", dump(tr))
+	}
+	if dp.Text() != "Datum wählen" || own.Text() != "When?" {
+		t.Errorf("placeholders %q, %q", dp.Text(), own.Text())
+	}
+	// A placeholder the app changes stays; back to English otherwise.
+	dp.Placeholder = "Termin"
+	r.SetStrings(Strings{})
+	if dp.Text() != "Termin" {
+		t.Errorf("app placeholder relabelled: %q", dp.Text())
+	}
+	dp2 := NewDatePicker(time.Time{}, nil)
+	r.SetContent(dp2)
+	r.SetStrings(Strings{PickADate: "Datum wählen"})
+	if dp2.Text() != "Datum wählen" {
+		t.Errorf("attached picker %q", dp2.Text())
+	}
+}

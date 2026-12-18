@@ -10,7 +10,11 @@ import "reflect"
 // entries it translates.
 //
 // Labels an app passes in (a Dialog button, a Toast action, a
-// DatePicker Placeholder) are the app's own and are shown as given.
+// DatePicker Placeholder it sets) are the app's own and are shown as
+// given. A default label (a Dialog button given "", a DatePicker's
+// first Placeholder) follows the table until the app changes it; one
+// the app set to the very text of the default counts as unchanged and
+// is still relabelled.
 //
 // New fields may be added in later minor releases, always with an
 // English default, so build a Strings with named fields.
@@ -57,6 +61,14 @@ type Strings struct {
 	Hue                  string // "Hue"
 	Opacity              string // "Opacity"
 	Colour               string // "Colour"
+	// Swatches is the accessible name of ColorPicker's swatch grid.
+	Swatches string // "Swatches"
+
+	// Done is the accessible name of a DocView task list checkbox.
+	Done string // "Done"
+
+	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
+	PickADate string // "Pick a date"
 }
 
 // englishStrings is the default table.
@@ -84,6 +96,9 @@ var englishStrings = Strings{
 	Hue:                  "Hue",
 	Opacity:              "Opacity",
 	Colour:               "Colour",
+	Swatches:             "Swatches",
+	Done:                 "Done",
+	PickADate:            "Pick a date",
 }
 
 // fillStrings returns s with every empty field taken from def. It

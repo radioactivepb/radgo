@@ -656,7 +656,7 @@ func (g *swatchGrid) Event(e Event) bool {
 // Access lists the swatches as a list of colours named by hex value.
 func (g *swatchGrid) Access(ac *AccessContext) {
 	ac.Node.Role = a11y.RoleList
-	ac.Node.Name = "Swatches"
+	ac.Node.Name = stringsOf(g).Swatches
 	cur := g.p.Color()
 	for i, c := range g.colors {
 		v := ac.Virtual(i, g.cell(i))

@@ -64,8 +64,10 @@ func TestIssue264ServeStalledReaders(t *testing.T) {
 		t.Errorf("%d goroutines serve %d stalled readers, want at most %d", g, n, maxServing)
 	}
 	issue264Idle(t) // every stalled transfer ends by itself
-	for g := runtime.NumGoroutine(); g > g0; g = runtime.NumGoroutine() {
-		time.Sleep(5 * time.Millisecond) // a leak hangs until go test's -timeout
+	for end := time.Now().Add(10 * time.Second); runtime.NumGoroutine() > g0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d goroutines left after every transfer ended", runtime.NumGoroutine()-g0)
+		}
 	}
 	// Every write end is closed: the readers that were served hold the
 	// start of the data, the ones over the cap nothing, and all see the

@@ -111,6 +111,99 @@ func TestConfigInclude(t *testing.T) {
 	}
 }
 
+// TestConfigIncludeScope checks that Include follows OpenSSH scoping:
+// included lines apply only where the enclosing block does, and the
+// enclosing block goes on after the Include.
+func TestConfigIncludeScope(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(name string) *Config {
+		t.Helper()
+		c, err := LoadConfig(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// (a) A top-level line after a top-level Include applies to every
+	// host, not just to the included file's last Host.
+	write("inc", "Host special\n  HostName special.example\n")
+	write("top", "Include inc\nUser globaluser\n")
+	c := load("top")
+	for _, host := range []string{"special", "plain"} {
+		if h := c.Lookup(host); h.User != "globaluser" {
+			t.Errorf("top-level after Include, %s: %+v", host, h)
+		}
+	}
+	if h := c.Lookup("special"); h.HostName != "special.example" {
+		t.Errorf("included Host: %+v", h)
+	}
+
+	// (b) An Include inside "Host other" applies only to other, even
+	// for the included file's "Host *" and its lines before any Host.
+	write("leak", "Port 2200\nHost *\n  HostName leaked\n")
+	write("scoped", "Host other\n  Include leak\n  User otheruser\nHost *\n  User everyone\n")
+	c = load("scoped")
+	if h := c.Lookup("plain"); h.HostName != "plain" || h.Port != 22 || h.User != "everyone" {
+		t.Errorf("Include in Host other leaked to plain: %+v", h)
+	}
+	if h := c.Lookup("other"); h.HostName != "leaked" || h.Port != 2200 || h.User != "otheruser" {
+		t.Errorf("Include in Host other, other: %+v", h)
+	}
+
+	// Nested: each level ANDs its block, and each returns to its own
+	// enclosing block afterwards.
+	write("n2", "Host *.corp\n  HostName deep\n")
+	write("n1", "Host a*\n  Include n2\n  User a-user\nHost b*\n  User b-user\n")
+	write("n0", "Host *corp\n  Include n1\n  Port 2022\nHost *\n  User nobody\n")
+	c = load("n0")
+	for _, tc := range []struct {
+		host, hostName, user string
+		port                 int
+	}{
+		{"a.corp", "deep", "a-user", 2022},
+		{"b.corp", "b.corp", "b-user", 2022},
+		{"a.home", "a.home", "nobody", 22},
+		{"xcorp", "xcorp", "nobody", 2022},
+	} {
+		if h := c.Lookup(tc.host); h.HostName != tc.hostName || h.User != tc.user || h.Port != tc.port {
+			t.Errorf("nested %s: got %s %s %d, want %s %s %d", tc.host, h.HostName, h.User, h.Port, tc.hostName, tc.user, tc.port)
+		}
+	}
+
+	// An Include inside a Match block never applies.
+	write("m", "Match host x\n  Include leak\nUser after\n")
+	if h := load("m").Lookup("x"); h.HostName != "x" || h.Port != 22 || h.User != "" {
+		t.Errorf("Include in Match applied: %+v", h)
+	}
+}
+
+func TestLookupJumpIPv6(t *testing.T) {
+	for spec, want := range map[string]string{
+		"[::1]":           "[::1]:22",
+		"u@[::1]":         "[::1]:22",
+		"[::1]:2222":      "[::1]:2222",
+		"ssh://[fe80::1]": "[fe80::1]:22",
+	} {
+		h, err := lookupJump(nil, spec)
+		if err != nil || h.Addr() != want {
+			t.Errorf("%s: %v %v, want %s", spec, h.Addr(), err, want)
+		}
+	}
+	for _, spec := range []string{"[]", "[::1", "u@"} {
+		if _, err := lookupJump(nil, spec); err == nil {
+			t.Errorf("%s accepted", spec)
+		}
+	}
+}
+
 func TestConfigDialHost(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -180,7 +273,10 @@ Host loop2
 
 	// Two jumps on one line, the second given with user and port.
 	hops = nil
-	conf2, _ := ParseConfig(strings.NewReader("Host app2\n  HostName nothere\n  Port 1\n  ProxyJump 127.0.0.1:" + port + ",ssh://me@hop2.internal:22\n"))
+	// hop2's own ProxyJump is ignored: only the first jump host's is
+	// followed, as in OpenSSH.
+	conf2, _ := ParseConfig(strings.NewReader("Host app2\n  HostName nothere\n  Port 1\n  ProxyJump 127.0.0.1:" + port + ",ssh://me@hop2.internal:22\n" +
+		"Host hop2.internal\n  ProxyJump elsewhere.invalid:1\n"))
 	c2, err := DialHost(ctx, conf2, "app2", cfgFor)
 	if err == nil {
 		c2.Close()

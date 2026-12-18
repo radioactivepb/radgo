@@ -210,15 +210,22 @@ func (c deadlineCtx) Err() error {
 // globalRequest sends a global request and, with wantReply, waits for
 // the answer. If ctx ends first it returns ctx.Err(); the answer is then
 // passed to late when it comes (late may be nil).
+//
+// A request without a reply does not take globalMu: no answer can be
+// confused with it, and so cancel-tcpip-forward (Listener.Close) never
+// waits behind a request whose caller gave up on the answer.
 func (c *Client) globalRequest(ctx context.Context, name string, wantReply bool, payload []byte, late func(ok bool, resp []byte)) (bool, []byte, error) {
+	msg := append(buf{msgGlobalRequest}.str(name).bool(wantReply), payload...)
+	if !wantReply {
+		if err := c.t.write(msg); err != nil {
+			return false, nil, err
+		}
+		return true, nil, nil
+	}
 	c.globalMu.Lock()
-	if err := c.t.write(append(buf{msgGlobalRequest}.str(name).bool(wantReply), payload...)); err != nil {
+	if err := c.t.write(msg); err != nil {
 		c.globalMu.Unlock()
 		return false, nil, err
-	}
-	if !wantReply {
-		c.globalMu.Unlock()
-		return true, nil, nil
 	}
 	select {
 	case p := <-c.globalCh:
@@ -257,6 +264,22 @@ func (c *Client) connErr() error {
 // Accept takes them; more are refused.
 const maxPendingAccepts = 64
 
+// pendingWindow is the window of a forwarded connection until Accept
+// takes it: 64 of them hold at most 4 MiB.
+const pendingWindow = 64 << 10
+
+// openWindow grows the window of a forwarded connection that Accept
+// hands out from pendingWindow to chanWindow.
+func (ch *Channel) openWindow() {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	if ch.closed {
+		return
+	}
+	ch.lwin += chanWindow - pendingWindow
+	ch.c.t.write(buf{msgChannelWindowAdjust}.u32(ch.remote).u32(chanWindow - pendingWindow))
+}
+
 // Listen asks the server to listen on addr ("host:port") and forward the
 // connections it accepts, as "ssh -R" does (RFC 4254 7.1
 // "tcpip-forward"). network must be "tcp", "tcp4" or "tcp6"; the server
@@ -266,8 +289,9 @@ const maxPendingAccepts = 64
 //
 // Accept returns the forwarded connections; its RemoteAddr is the
 // originator the server reports. Close cancels the forward and closes the
-// connections not yet accepted. Up to 64 connections wait for Accept;
-// the server is told to refuse more.
+// connections not yet accepted. Up to 64 connections wait for Accept,
+// each taking at most 64 KiB of data from the server until then; the
+// server is told to refuse more.
 func (c *Client) Listen(ctx context.Context, network, addr string) (net.Listener, error) {
 	switch network {
 	case "tcp", "tcp4", "tcp6":
@@ -278,6 +302,18 @@ func (c *Client) Listen(ctx context.Context, network, addr string) (net.Listener
 	if err != nil {
 		return nil, err
 	}
+	key := func(port uint32) string { return net.JoinHostPort(host, strconv.Itoa(int(port))) }
+	if port != 0 {
+		// Check before asking, so the server forward of the Listener
+		// that has this address is left alone.
+		c.mu.Lock()
+		_, dup := c.listeners[key(port)]
+		c.mu.Unlock()
+		if dup {
+			return nil, fmt.Errorf("ssh: already listening on %s", key(port))
+		}
+	}
+	askedPort := port
 	payload := buf(nil).str(host).u32(port)
 	cancel := func(port uint32) {
 		c.globalRequest(context.Background(), "cancel-tcpip-forward", false, buf(nil).str(host).u32(port), nil)
@@ -307,17 +343,22 @@ func (c *Client) Listen(ctx context.Context, network, addr string) (net.Listener
 		}
 	}
 	l := &forwardListener{c: c, host: host, port: port, network: network,
-		conns: make(chan net.Conn, maxPendingAccepts), done: make(chan struct{})}
+		conns: make(chan *chanConn, maxPendingAccepts), done: make(chan struct{})}
 	c.mu.Lock()
 	if c.listeners == nil {
 		c.listeners = map[string]*forwardListener{}
 	}
-	key := net.JoinHostPort(host, strconv.Itoa(int(port)))
-	if _, dup := c.listeners[key]; dup {
+	if _, dup := c.listeners[key(port)]; dup {
 		c.mu.Unlock()
-		return nil, fmt.Errorf("ssh: already listening on %s", key)
+		// A server-picked port is a forward of its own: cancel it. A
+		// fixed port lost a race with another Listen for the same
+		// address, whose forward a cancel would remove.
+		if askedPort == 0 {
+			cancel(port)
+		}
+		return nil, fmt.Errorf("ssh: already listening on %s", key(port))
 	}
-	c.listeners[key] = l
+	c.listeners[key(port)] = l
 	c.mu.Unlock()
 	return l, nil
 }
@@ -328,7 +369,7 @@ type forwardListener struct {
 	host    string
 	port    uint32
 	network string
-	conns   chan net.Conn
+	conns   chan *chanConn
 	done    chan struct{}
 	once    sync.Once
 }
@@ -336,6 +377,7 @@ type forwardListener struct {
 func (l *forwardListener) Accept() (net.Conn, error) {
 	select {
 	case cn := <-l.conns:
+		cn.ch.openWindow()
 		return cn, nil
 	case <-l.done:
 		return nil, &net.OpError{Op: "accept", Net: l.network, Addr: l.Addr(), Err: net.ErrClosed}
@@ -413,13 +455,16 @@ func (c *Client) acceptOpen(r *rd) {
 		refuse(4, "no such forward, or too many pending connections") // SSH_OPEN_RESOURCE_SHORTAGE
 		return
 	}
-	ch := &Channel{c: c, local: c.nextID, remote: remote, rwin: rwin, rmax: rmax, lwin: chanWindow, opened: true, replies: make(chan bool, 1)}
+	// A connection waiting for Accept gets a small window, so the
+	// pending ones hold at most maxPendingAccepts*pendingWindow bytes;
+	// Accept opens it to the full chanWindow.
+	ch := &Channel{c: c, local: c.nextID, remote: remote, rwin: rwin, rmax: rmax, lwin: pendingWindow, opened: true, replies: make(chan bool, 1)}
 	ch.cond = sync.NewCond(&ch.mu)
 	c.nextID++
 	c.chans[ch.local] = ch
 	c.mu.Unlock()
 	// Confirm before Accept can hand the conn out and data is written.
-	c.t.write(buf{msgChannelOpenConfirm}.u32(remote).u32(ch.local).u32(chanWindow).u32(chanMaxPacket))
+	c.t.write(buf{msgChannelOpenConfirm}.u32(remote).u32(ch.local).u32(pendingWindow).u32(chanMaxPacket))
 	cn := newChanConn(ch, l.Addr(), forwardAddr{l.network, net.JoinHostPort(origHost, strconv.Itoa(int(origPort)))})
 	c.mu.Lock()
 	select {

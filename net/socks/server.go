@@ -37,20 +37,34 @@ type Server struct {
 // Serve accepts connections on ln and serves each in its own goroutine.
 // It returns the error from ln.Accept that stops it (net.ErrClosed after
 // ln is closed); connections already set up go on until either end
-// closes.
+// closes. After a temporary Accept error (such as running out of file
+// descriptors) it waits, from 5 ms doubling up to 1 s, and tries again.
 func (s *Server) Serve(ln net.Listener) error {
 	if s.Dial == nil {
 		return errors.New("socks: Server.Dial is nil")
 	}
+	var delay time.Duration
 	for {
 		c, err := ln.Accept()
 		if err != nil {
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
+			// As net/http does: Temporary is deprecated, but it is
+			// what marks EMFILE and the like.
+			var ne interface {
+				Timeout() bool
+				Temporary() bool
+			}
+			if errors.As(err, &ne) && (ne.Timeout() || ne.Temporary()) {
+				if delay == 0 {
+					delay = 5 * time.Millisecond
+				} else {
+					delay = min(2*delay, time.Second)
+				}
+				time.Sleep(delay)
 				continue
 			}
 			return err
 		}
+		delay = 0
 		go s.ServeConn(c)
 	}
 }
@@ -104,10 +118,15 @@ func (s *Server) ServeConn(c net.Conn) error {
 	return nil
 }
 
-// relay copies src to dst, then half-closes dst (or closes it when it
-// cannot half-close) so the far end sees EOF.
+// relay copies src to dst. On a clean EOF from src it half-closes dst
+// (or closes it when it cannot half-close) so the far end sees EOF; on
+// an error either way it closes both, so the other direction ends too.
 func relay(dst, src net.Conn) {
-	io.Copy(dst, src)
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		src.Close()
+		return
+	}
 	if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 		if cw.CloseWrite() == nil {
 			return

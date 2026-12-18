@@ -369,7 +369,7 @@ type Server struct {
 func (s *Server) Serve(ln net.Listener) error
 ```
 
-Serve accepts connections on ln and serves each in its own goroutine. It returns the error from ln.Accept that stops it (net.ErrClosed after ln is closed); connections already set up go on until either end closes.
+Serve accepts connections on ln and serves each in its own goroutine. It returns the error from ln.Accept that stops it (net.ErrClosed after ln is closed); connections already set up go on until either end closes. After a temporary Accept error (such as running out of file descriptors) it waits, from 5 ms doubling up to 1 s, and tries again.
 
 <a name="Server.ServeConn"></a>
 ### func (\*Server) ServeConn

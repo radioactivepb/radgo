@@ -717,7 +717,7 @@ func (c *Client) Listen(ctx context.Context, network, addr string) (net.Listener
 
 Listen asks the server to listen on addr ("host:port") and forward the connections it accepts, as "ssh \-R" does (RFC 4254 7.1 "tcpip\-forward"). network must be "tcp", "tcp4" or "tcp6"; the server decides which addresses it binds, and its GatewayPorts setting may limit a non\-loopback host. Port 0 lets the server pick a port, which Addr then reports. ctx bounds the wait for the server's answer.
 
-Accept returns the forwarded connections; its RemoteAddr is the originator the server reports. Close cancels the forward and closes the connections not yet accepted. Up to 64 connections wait for Accept; the server is told to refuse more.
+Accept returns the forwarded connections; its RemoteAddr is the originator the server reports. Close cancels the forward and closes the connections not yet accepted. Up to 64 connections wait for Accept, each taking at most 64 KiB of data from the server until then; the server is told to refuse more.
 
 <details><summary>Example</summary>
 <p>
@@ -825,7 +825,7 @@ type ClientConfig struct {
 
 Config is a parsed OpenSSH client configuration file (ssh\_config(5), usually \~/.ssh/config). Look a host up with Lookup, or connect to it with DialHost.
 
-Only Host blocks and the keywords HostName, User, Port, IdentityFile, ProxyJump and Include are used; other keywords are skipped, and so are Match blocks (as if they never match). As in OpenSSH, the first value found for a keyword wins, except IdentityFile, which adds up.
+Only Host blocks and the keywords HostName, User, Port, IdentityFile, ProxyJump and Include are used; other keywords are skipped, and so are Match blocks (as if they never match). As in OpenSSH, the first value found for a keyword wins, except IdentityFile, which adds up. An Include inside a Host block applies only to that block's hosts, and the lines after it go on in that block.
 
 ```go
 type Config struct {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -146,6 +147,80 @@ func TestServerServe(t *testing.T) {
 	ln.Close()
 	if err := <-done; !errors.Is(err, net.ErrClosed) {
 		t.Errorf("Serve: %v", err)
+	}
+}
+
+// errTarget is a target whose reads fail; Close is reported on closed.
+type errTarget struct {
+	net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (e *errTarget) Read([]byte) (int, error)    { return 0, errors.New("target broke") }
+func (e *errTarget) Write(p []byte) (int, error) { return len(p), nil }
+func (e *errTarget) Close() error                { e.once.Do(func() { close(e.closed) }); return nil }
+func (e *errTarget) LocalAddr() net.Addr         { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// TestServerRelayError checks that a failed copy closes both ends
+// rather than half-closing, so the other direction does not hang.
+func TestServerRelayError(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("no TCP loopback: %v", err)
+	}
+	defer ln.Close()
+	target := &errTarget{closed: make(chan struct{})}
+	srv := &Server{Dial: func(context.Context, string, string) (net.Conn, error) { return target, nil }}
+	go srv.Serve(ln)
+	d := newDialer(t, "socks5h://"+ln.Addr().String(), nil)
+	c, err := d.DialContext(context.Background(), "tcp", "x.test:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// The client keeps its side open; the target must still be closed.
+	select {
+	case <-target.closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("target not closed after its read failed")
+	}
+}
+
+// tempListener fails Accept with a temporary error n times, then
+// returns net.ErrClosed.
+type tempListener struct {
+	net.Listener
+	n     int
+	times []time.Time
+}
+
+type tempErr struct{}
+
+func (tempErr) Error() string   { return "temporary" }
+func (tempErr) Timeout() bool   { return false }
+func (tempErr) Temporary() bool { return true }
+
+func (l *tempListener) Accept() (net.Conn, error) {
+	l.times = append(l.times, time.Now())
+	if len(l.times) <= l.n {
+		return nil, tempErr{}
+	}
+	return nil, net.ErrClosed
+}
+
+func TestServerServeBackoff(t *testing.T) {
+	l := &tempListener{n: 3}
+	srv := &Server{Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no") }}
+	if err := srv.Serve(l); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("Serve: %v", err)
+	}
+	if len(l.times) != 4 {
+		t.Fatalf("%d accepts", len(l.times))
+	}
+	// 5 + 10 + 20 ms of waiting at least.
+	if d := l.times[3].Sub(l.times[0]); d < 35*time.Millisecond {
+		t.Errorf("no backoff: %v", d)
 	}
 }
 

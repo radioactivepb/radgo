@@ -10,8 +10,8 @@ import (
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
-// pixelAt returns the colour at pixel (x, y) of a surface (stored BGRA).
-func pixelAt(fb *gfx.Surface, x, y int) gfx.Color {
+// bannerPixel returns the colour at pixel (x, y) of a surface (stored BGRA).
+func bannerPixel(fb *gfx.Surface, x, y int) gfx.Color {
 	i := y*fb.Stride + x*4
 	return gfx.Color{B: fb.Pix[i], G: fb.Pix[i+1], R: fb.Pix[i+2], A: fb.Pix[i+3]}
 }
@@ -231,11 +231,11 @@ func TestBannerPixels(t *testing.T) {
 			br := b.WindowRect()
 			mid := int(br.H / 2)
 			name := [...]string{"light", "dark"}[s] + "/" + k.String()
-			if got := pixelAt(fb, 1, mid); !colorNear(got, c, 2) {
+			if got := bannerPixel(fb, 1, mid); !colorNear(got, c, 2) {
 				t.Errorf("%s: edge %v, want %v", name, got, c)
 			}
 			// Between the edge and the icon there is only background.
-			if got := pixelAt(fb, bannerEdge+3, mid); !colorNear(got, wantBg, 2) {
+			if got := bannerPixel(fb, bannerEdge+3, mid); !colorNear(got, wantBg, 2) {
 				t.Errorf("%s: background %v, want %v", name, got, wantBg)
 			}
 			if colorNear(wantBg, th.Window, 6) {
@@ -246,7 +246,7 @@ func TestBannerPixels(t *testing.T) {
 				t.Errorf("%s: icon has no pixel near %v", name, c)
 			}
 			// Under the banner is the window again.
-			if got := pixelAt(fb, 200, int(br.H)+5); !colorNear(got, th.Window, 2) {
+			if got := bannerPixel(fb, 200, int(br.H)+5); !colorNear(got, th.Window, 2) {
 				t.Errorf("%s: below the banner %v, want the window %v", name, got, th.Window)
 			}
 			snapshot(t, r, "banner-"+strings.ReplaceAll(name, "/", "-"))
@@ -264,10 +264,10 @@ func TestBannerPixels(t *testing.T) {
 					t.Errorf("%s rtl %s at %+v, want %+v", name, part, rtl[part], want)
 				}
 			}
-			if got := pixelAt(fb, 358, mid); !colorNear(got, c, 2) {
+			if got := bannerPixel(fb, 358, mid); !colorNear(got, c, 2) {
 				t.Errorf("%s rtl: edge %v, want %v", name, got, c)
 			}
-			if got := pixelAt(fb, 1, mid); !colorNear(got, wantBg, 2) {
+			if got := bannerPixel(fb, 1, mid); !colorNear(got, wantBg, 2) {
 				t.Errorf("%s rtl: left end %v, want the background %v", name, got, wantBg)
 			}
 			ir := b.icon.WindowRect()
@@ -283,7 +283,7 @@ func TestBannerPixels(t *testing.T) {
 func hasColor(fb *gfx.Surface, r gfx.Rect, c gfx.Color, tol int) bool {
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			if colorNear(pixelAt(fb, x, y), c, tol) {
+			if colorNear(bannerPixel(fb, x, y), c, tol) {
 				return true
 			}
 		}
@@ -319,7 +319,7 @@ func crop(fb *gfx.Surface, r gfx.Rect) *gfx.Surface {
 func pixelDiff(a, b *gfx.Surface, tol int) (n int, first string) {
 	for y := 0; y < a.H; y++ {
 		for x := 0; x < a.W; x++ {
-			if !colorNear(pixelAt(a, x, y), pixelAt(b, x, y), tol) {
+			if !colorNear(bannerPixel(a, x, y), bannerPixel(b, x, y), tol) {
 				if n == 0 {
 					first = fmt.Sprintf("(%d,%d)", x, y)
 				}

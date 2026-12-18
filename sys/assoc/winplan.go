@@ -103,10 +103,13 @@ func winCheckScheme(s string) error {
 
 // winOwnProgID reports whether pid is a ProgID RegisterContext makes for
 // app (<App.ID>.<ext>, one key): what a manifest names is deleted only
-// then, so an edited manifest cannot reach other keys.
+// then, so an edited manifest cannot reach other keys. The part after
+// App.ID holds no ".", as no extension winExt accepts does, so the
+// ProgIDs of an app whose ID extends this one ("<App.ID>.Sub.<ext>")
+// are not this app's.
 func winOwnProgID(app App, pid string) bool {
 	rest, ok := strings.CutPrefix(pid, app.ID+".")
-	return ok && rest != "" && !strings.ContainsAny(pid, `\/`)
+	return ok && rest != "" && !strings.Contains(rest, ".") && !strings.ContainsAny(pid, `\/`)
 }
 
 // winExt returns the extension a glob pattern names (".ex" for "*.ex"),

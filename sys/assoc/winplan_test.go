@@ -325,7 +325,7 @@ func TestWinRegisterPlanProgIDChange(t *testing.T) {
 // extensions it could have written, whatever the manifest says.
 func TestWinUnregisterPlanGuard(t *testing.T) {
 	app := App{ID: "org.example.App"}
-	m := parseWinManifest(`a\b;ok`, `.ex=txtfile=;.ex=org.example.App;.ex=org.example.App.ex\..\..\x=;.ex=org.example.AppX.ex=;\x=org.example.App.ex=;.ok=org.example.App.ok=`)
+	m := parseWinManifest(`a\b;ok`, `.ex=txtfile=;.ex=org.example.App;.ex=org.example.App.ex\..\..\x=;.ex=org.example.AppX.ex=;.ex=org.example.App.Sub.ex=;\x=org.example.App.ex=;.ok=org.example.App.ok=`)
 	got := winPlanLines(winUnregisterPlan(app, m))
 	want := []string{
 		`deltree Software\Classes\ok if RadlibAssocApp=org.example.App`,
@@ -352,6 +352,28 @@ func TestWinRegisterPlanShellClassScheme(t *testing.T) {
 	for _, s := range []string{"example", "files", "web+app", "filer"} {
 		if _, _, err := winRegisterPlan(app, []string{`C:\a.exe`}, Types{Schemes: []string{s}}, winPlanByType, winManifest{}); err != nil {
 			t.Errorf("scheme %q: %v", s, err)
+		}
+	}
+}
+
+// winOwnProgID accepts only <App.ID>.<ext> with one plain extension: not a
+// ProgID of an app whose ID extends this one, nor a path.
+func TestWinOwnProgID(t *testing.T) {
+	app := App{ID: "org.example.App"}
+	for pid, want := range map[string]bool{
+		"org.example.App.ex":     true,
+		"org.example.App.tar-gz": true,
+		"org.example.App.":       false,
+		"org.example.App":        false,
+		"org.example.AppX.ex":    false,
+		"org.example.App.Sub.ex": false,
+		"org.example.App.ex.":    false,
+		"org.example.App.ex\\..": false,
+		"org.example.App.ex/x":   false,
+		"txtfile":                false,
+	} {
+		if got := winOwnProgID(app, pid); got != want {
+			t.Errorf("winOwnProgID(%q) = %v, want %v", pid, got, want)
 		}
 	}
 }

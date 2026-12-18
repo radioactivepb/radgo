@@ -83,7 +83,7 @@ func (l *List) beginDragOut(pos gfx.Point) bool {
 
 // dragLabel names row i on a drag image.
 func (l *List) dragLabel(i int) string {
-	if s := l.label(i); s != "" {
+	if s := l.editLabel(i); s != "" {
 		return s
 	}
 	if t := l.table; t != nil && t.Cell != nil {

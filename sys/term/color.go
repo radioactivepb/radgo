@@ -52,8 +52,9 @@ func (l ColorLevel) String() string {
 //  3. Otherwise, if f is not a terminal, ColorNone.
 //  4. A Windows console gives ColorTrue when VT processing is on (call
 //     EnableVT first) and ColorNone when it is off.
-//  5. COLORTERM "truecolor" or "24bit" gives ColorTrue.
-//  6. TERM unset or "dumb" gives ColorNone.
+//  5. TERM "dumb" gives ColorNone, whatever COLORTERM says.
+//  6. COLORTERM "truecolor" or "24bit" gives ColorTrue.
+//     Otherwise TERM unset gives ColorNone.
 //  7. The terminfo entry for TERM (terminfo.Lookup) decides: the RGB or
 //     Tc extended capability or colors of 2^24 or more give ColorTrue,
 //     colors of 256 or more Color256, of 8 or more Color16, fewer or
@@ -102,12 +103,15 @@ func detectColor(isTerm bool, console func() (ColorLevel, bool), getenv func(str
 
 // termColor is steps 5 to 8 of DetectColor.
 func termColor(getenv func(string) string, lookup func(string) (*terminfo.Entry, error)) ColorLevel {
+	name := getenv("TERM")
+	if name == "dumb" {
+		return ColorNone
+	}
 	switch strings.ToLower(getenv("COLORTERM")) {
 	case "truecolor", "24bit":
 		return ColorTrue
 	}
-	name := getenv("TERM")
-	if name == "" || name == "dumb" {
+	if name == "" {
 		return ColorNone
 	}
 	if e, err := lookup(name); err == nil {

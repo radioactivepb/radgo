@@ -7,6 +7,8 @@
    -ManualOnly    run only the items that need your eyes or hands
    -Only IDS      comma list of item IDs (W1..W10, W7B, W7C, WC1..WC3, WZ)
    -WithOptional  also run the items marked optional (they are skipped by default)
+   -StartAt ID    start at item ID and skip every item before it in the run order
+                  (a hands item such as W7 also skips all of part 1, the automatic tests)
 
  Dev options (testing the script itself): $env:RADTEST_SRC (clone from <dir>\<repo>),
  $env:RADTEST_DIR (work dir instead of $HOME\Downloads\radtest-2.0), $env:RADTEST_GOTOOLCHAIN.
@@ -16,7 +18,8 @@ param(
     [switch]$AutoOnly,
     [switch]$ManualOnly,
     [string]$Only = "",
-    [switch]$WithOptional
+    [switch]$WithOptional,
+    [string]$StartAt = ""
 )
 
 # A profile may set this to Stop, which turns any line a program writes to
@@ -114,7 +117,14 @@ try { $Sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Valu
 $NotesReal = if ($env:APPDATA) { Join-Path $env:APPDATA "radui-notes" } else { "" }
 $NotesRealBefore = if ($NotesReal) { Test-Path -LiteralPath $NotesReal } else { $false }
 
+$StartAt = $StartAt.ToUpper().Trim()
+$OrderIds = @($AutoIds) + @($ManualIds) + @($LastId)
+if ($StartAt) {
+    if ($OrderIds -notcontains $StartAt) { Write-Host ("-StartAt " + $StartAt + ": not an item here. Items: " + ($OrderIds -join " ")); exit 2 }
+    if ($ManualIds -contains $StartAt) { $ManualOnly = [switch]$true }
+}
 function Selected([string]$id) {
+    if ($StartAt -and ([array]::IndexOf($OrderIds, $id) -lt [array]::IndexOf($OrderIds, $StartAt))) { return $false }
     if ($OnlyList.Count -eq 0) { return $true }
     return ($OnlyList -contains $id)
 }

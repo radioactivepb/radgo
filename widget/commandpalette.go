@@ -81,16 +81,15 @@ type CommandPalette struct {
 	m     *fuzzy.Matcher
 }
 
-// NewCommandPalette returns a palette of cmds. placeholder in the search
-// field reads "Type a command".
+// NewCommandPalette returns a palette of cmds. The search field's
+// placeholder is the Root's Strings.CommandPlaceholder ("Type a
+// command" in English).
 func NewCommandPalette(cmds []Command) *CommandPalette {
 	p := &CommandPalette{Commands: cmds}
-	p.field = NewTextField("Type a command")
-	p.field.Label = "Command"
+	p.field = NewTextField("")
 	p.field.OnChange = func(string) { p.refilter() }
 	p.field.OnKey = p.key
 	p.list = NewList(0, p.rowText)
-	p.list.Label = "Commands"
 	p.list.SetFocusable(false) // the keyboard stays in the field
 	p.list.PaintRow = p.paintRow
 	p.list.accessHook = p.accessRow
@@ -100,11 +99,22 @@ func NewCommandPalette(cmds []Command) *CommandPalette {
 			p.run(i)
 		}
 	}
-	p.empty = NewLabel("No matching commands")
+	p.empty = NewLabel("")
 	p.empty.SetHidden(true)
 	p.SetChildren(Column(p.field, p.list, p.empty).WithPadding(Pad(8)).WithGap(6))
+	p.stringsChanged()
 	p.refilter()
 	return p
+}
+
+// stringsChanged takes the field's placeholder and the children's
+// names from the Root's Strings.
+func (p *CommandPalette) stringsChanged() {
+	str := stringsOf(p)
+	p.field.Placeholder = str.CommandPlaceholder
+	p.field.Label = str.Command
+	p.list.Label = str.Commands
+	p.empty.SetText(str.NoMatchingCommands)
 }
 
 // SetCommands replaces the commands and refreshes the results for the

@@ -119,6 +119,14 @@
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
 //
+// # Built-in text
+//
+// The text radui itself shows (dialog buttons, the editors' context
+// menus, accessibility names such as a Calendar's "Next month") comes
+// from the Root's Strings table, English by default. Root.SetStrings
+// translates any part of it; the app picks the table, say by
+// Root.Locale. radui ships no translations yet.
+//
 // # The event loop
 //
 // widget.Run(app, root) is the whole loop: it handles events, draws

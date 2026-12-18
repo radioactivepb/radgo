@@ -94,6 +94,14 @@ type toastCard struct {
 	left   time.Duration
 	since  time.Time
 	closed bool
+	closeB *Button // the close button, or nil
+}
+
+// stringsChanged names the close button from the Root's Strings.
+func (c *toastCard) stringsChanged() {
+	if c.closeB != nil {
+		c.closeB.Label = stringsOf(c).Close
+	}
 }
 
 func newToastCard(t Toast, st *toastStack) *toastCard {
@@ -132,7 +140,8 @@ func newToastCard(t Toast, st *toastStack) *toastCard {
 	}
 	if !t.NoClose {
 		b := NewButton("", c.close)
-		b.Kind, b.Icon, b.Label = ButtonFlat, closeIcon, "Close"
+		b.Kind, b.Icon, b.Label = ButtonFlat, closeIcon, englishStrings.Close
+		c.closeB = b
 		b.SetFocusable(false)
 		kids = append(kids, b)
 	}

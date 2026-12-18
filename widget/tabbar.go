@@ -637,7 +637,7 @@ func (t *TabBar) Access(c *AccessContext) {
 		n.Role = a11y.RoleTab
 		n.Name = t.tabs[i].title
 		if t.tabs[i].modified {
-			n.Description = "modified"
+			n.Description = stringsOf(t).Modified
 		}
 		n.States |= a11y.Selectable
 		if i == t.sel {

@@ -978,6 +978,7 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 // editMenu returns the standard editing commands for a context menu.
 func (ed *editor) editMenu(after func()) []*MenuItem {
 	r := ed.owner.root
+	str := r.Strings()
 	sel := ed.hasSelection() && !ed.password
 	ro := ed.readOnly
 	run := func(f func()) func() {
@@ -989,17 +990,17 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 		}
 	}
 	return []*MenuItem{
-		{Label: "Undo", Shortcut: "Primary+Z", Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
-		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
+		{Label: str.Undo, Shortcut: "Primary+Z", Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
+		{Label: str.Redo, Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
 		Sep(),
-		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
+		{Label: str.Cut, Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
 			r.SetClipboard(ed.selectedText())
 			ed.insert("", kindNone)
 		})},
-		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
-		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
+		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
 		Sep(),
-		{Label: "Select All", Shortcut: "Primary+A", Action: func() {
+		{Label: str.SelectAll, Shortcut: "Primary+A", Action: func() {
 			ed.anchor, ed.caret = 0, len(ed.text)
 			ed.owner.Invalidate()
 			ed.publishPrimary()

@@ -55,7 +55,13 @@
 // one returns an error wrapping ErrTooLarge. DTDs are skipped: no
 // external entity, external DTD or internal entity definition is ever
 // read or expanded (encoding/xml does not resolve them), so a document
-// cannot make the parser fetch anything or grow exponentially. Parsing
+// cannot make the parser fetch anything or grow exponentially. Nesting
+// is capped at 10000 levels even when Options.MaxDepth asks for no
+// limit. Plan for parsing to allocate, in total, about 20 times the
+// size of the input, and up to about 50 times for descriptions full of
+// HTML tags; lower MaxSize where that matters. A UTF-16 document
+// without a byte order mark or Options.Charset is read as UTF-8 and
+// comes out garbled. Parsing
 // only: fetching, conditional requests (ETag, Last-Modified) and caching
 // are left to net/http and net/httpcache.
 //
@@ -93,6 +99,11 @@ const (
 	DefaultMaxDepth = 64
 )
 
+// maxDepthCap bounds MaxDepth even when the caller asks for no limit:
+// the tree is walked recursively, and a deeper one could overflow the
+// goroutine stack, which is fatal.
+const maxDepthCap = 10000
+
 // Options holds the limits and context for Parse and ParseOPML. The zero
 // value, and a nil *Options, mean the defaults; a negative limit means
 // no limit.
@@ -111,7 +122,9 @@ type Options struct {
 	// DefaultMaxItems.
 	MaxItems int
 	// MaxDepth is the deepest nesting of elements, objects or arrays.
-	// Zero means DefaultMaxDepth.
+	// Zero means DefaultMaxDepth. It is never more than 10000: a
+	// negative value (no limit) or a larger one means 10000, because
+	// the parsed tree is walked recursively.
 	MaxDepth int
 }
 
@@ -131,6 +144,9 @@ func (o *Options) limits() Options {
 	set(&l.MaxSize, DefaultMaxSize)
 	set(&l.MaxItems, DefaultMaxItems)
 	set(&l.MaxDepth, DefaultMaxDepth)
+	if l.MaxDepth < 0 || l.MaxDepth > maxDepthCap {
+		l.MaxDepth = maxDepthCap
+	}
 	return l
 }
 

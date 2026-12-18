@@ -85,7 +85,8 @@ const maxDateLength = 64
 // numeric offsets or zone names such as GMT, EST or CEST), RFC 3339 and
 // ISO 8601 forms (with "T" or a space, with or without seconds, fraction
 // or offset), and a few other common forms ("January 2, 2006"). A date
-// without a zone is taken as UTC. ok is false when s matches none of
+// without a zone, or with a zone name it does not know, is taken as
+// UTC. ok is false when s matches none of
 // them.
 func ParseDate(s string) (t time.Time, ok bool) {
 	s = strings.TrimSpace(s)

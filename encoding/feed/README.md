@@ -35,7 +35,7 @@ An XML feed's encoding comes from, in order: a byte order mark (UTF\-8 or UTF\-1
 
 ### Untrusted input
 
-Every limit has a DefaultMax constant and an Options field; going over one returns an error wrapping ErrTooLarge. DTDs are skipped: no external entity, external DTD or internal entity definition is ever read or expanded (encoding/xml does not resolve them), so a document cannot make the parser fetch anything or grow exponentially. Parsing only: fetching, conditional requests (ETag, Last\-Modified) and caching are left to net/http and net/httpcache.
+Every limit has a DefaultMax constant and an Options field; going over one returns an error wrapping ErrTooLarge. DTDs are skipped: no external entity, external DTD or internal entity definition is ever read or expanded (encoding/xml does not resolve them), so a document cannot make the parser fetch anything or grow exponentially. Nesting is capped at 10000 levels even when Options.MaxDepth asks for no limit. Plan for parsing to allocate, in total, about 20 times the size of the input, and up to about 50 times for descriptions full of HTML tags; lower MaxSize where that matters. A UTF\-16 document without a byte order mark or Options.Charset is read as UTF\-8 and comes out garbled. Parsing only: fetching, conditional requests (ETag, Last\-Modified) and caching are left to net/http and net/httpcache.
 
 ### Status
 
@@ -109,7 +109,7 @@ var (
 func ParseDate(s string) (t time.Time, ok bool)
 ```
 
-ParseDate reads a date as feeds write it: RFC 822 and RFC 1123 (two\- or four\-digit years, with or without the weekday or seconds, numeric offsets or zone names such as GMT, EST or CEST), RFC 3339 and ISO 8601 forms (with "T" or a space, with or without seconds, fraction or offset), and a few other common forms ("January 2, 2006"). A date without a zone is taken as UTC. ok is false when s matches none of them.
+ParseDate reads a date as feeds write it: RFC 822 and RFC 1123 (two\- or four\-digit years, with or without the weekday or seconds, numeric offsets or zone names such as GMT, EST or CEST), RFC 3339 and ISO 8601 forms (with "T" or a space, with or without seconds, fraction or offset), and a few other common forms ("January 2, 2006"). A date without a zone, or with a zone name it does not know, is taken as UTC. ok is false when s matches none of them.
 
 <details><summary>Example</summary>
 <p>
@@ -563,7 +563,9 @@ type Options struct {
     // DefaultMaxItems.
     MaxItems int
     // MaxDepth is the deepest nesting of elements, objects or arrays.
-    // Zero means DefaultMaxDepth.
+    // Zero means DefaultMaxDepth. It is never more than 10000: a
+    // negative value (no limit) or a larger one means 10000, because
+    // the parsed tree is walked recursively.
     MaxDepth int
 }
 ```

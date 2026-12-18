@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -124,7 +123,7 @@ func (x *XBEL) add(ctx context.Context, abs string, fi fs.FileInfo, o *Options) 
 	if mt == "" {
 		mt = guessMIME(abs, fi)
 	}
-	uri := fileURI(abs)
+	uri := fileURI(abs, winPaths)
 	return x.update(ctx, func(bs []*bookmark) ([]*bookmark, bool) {
 		now := nowUTC()
 		var b *bookmark
@@ -177,7 +176,7 @@ func (x *XBEL) Remove(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("recent: %s: %w", path, err)
 	}
-	uri := fileURI(abs)
+	uri := fileURI(abs, winPaths)
 	return x.update(ctx, func(bs []*bookmark) ([]*bookmark, bool) {
 		n := len(bs)
 		bs = slices.DeleteFunc(bs, func(b *bookmark) bool { return b.href == uri || b.path() == abs })
@@ -282,7 +281,7 @@ type bookmark struct {
 	iconHref, iconType       string
 }
 
-func (b *bookmark) path() string { return uriPath(b.href) }
+func (b *bookmark) path() string { return uriPath(b.href, winPaths) }
 
 func (b *bookmark) item() Item {
 	return Item{
@@ -294,7 +293,8 @@ func (b *bookmark) item() Item {
 
 // parseXBEL parses a recently-used.xbel document. Elements it does not
 // know are skipped. An entry without href is dropped, and of entries with
-// the same href the first is kept.
+// the same href the first is kept, as of applications with the same name
+// in one entry.
 func parseXBEL(data []byte) ([]*bookmark, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, nil
@@ -309,6 +309,7 @@ func parseXBEL(data []byte) ([]*bookmark, error) {
 		text  *strings.Builder // collecting the text of title, desc or group
 		root  bool
 		grps  map[string]bool // cur's groups, so a long list stays linear
+		apps  map[string]bool // cur's application names, likewise
 	)
 	for {
 		tok, err := d.Token()
@@ -332,7 +333,7 @@ func parseXBEL(data []byte) ([]*bookmark, error) {
 				}
 				root = true
 			case len(stack) == 2 && n.Space == "" && n.Local == "bookmark":
-				cur, grps = &bookmark{}, map[string]bool{}
+				cur, grps, apps = &bookmark{}, map[string]bool{}, map[string]bool{}
 				for _, a := range t.Attr {
 					switch a.Name.Local {
 					case "href":
@@ -363,7 +364,8 @@ func parseXBEL(data []byte) ([]*bookmark, error) {
 				} else if s, err := strconv.ParseInt(attr(t, "timestamp"), 10, 64); err == nil {
 					a.Modified = time.Unix(s, 0).UTC()
 				}
-				if a.Name != "" {
+				if a.Name != "" && !apps[a.Name] {
+					apps[a.Name] = true
 					cur.apps = append(cur.apps, a)
 				}
 			case n.Space == nsBookmark && n.Local == "private":
@@ -518,20 +520,36 @@ func encodeXBEL(bs []*bookmark) []byte {
 	return w.Bytes()
 }
 
+// winPaths reports whether paths are Windows paths; tests call fileURI
+// and uriPath with both forms.
+const winPaths = filepath.Separator == '\\'
+
 // fileURI returns the file: URI of an absolute path, escaped as GLib's
-// g_filename_to_uri does.
-func fileURI(abs string) string {
-	p := filepath.ToSlash(abs)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p // C:/x
+// g_filename_to_uri does. With win, abs is a Windows path: C:\x becomes
+// file:///C:/x and the UNC path \\server\share\x file://server/share/x.
+func fileURI(abs string, win bool) string {
+	host := ""
+	if win {
+		abs = strings.ReplaceAll(abs, `\`, "/")
+		if strings.HasPrefix(abs, "//") {
+			h, rest, _ := strings.Cut(abs[2:], "/")
+			host, abs = h, "/"+rest
+		} else {
+			abs = "/" + abs
+		}
 	}
+	return "file://" + escapeURI(host, "-_.!~*'()/:@") + escapeURI(abs, "!$&'()*+,-./:=@_~")
+}
+
+// escapeURI percent-encodes the bytes of s other than ASCII letters,
+// digits and those in keep.
+func escapeURI(s, keep string) string {
 	const hex = "0123456789ABCDEF"
 	var b strings.Builder
-	b.WriteString("file://")
-	for i := 0; i < len(p); i++ {
-		c := p[i]
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
-			strings.IndexByte("!$&'()*+,-./:=@_~", c) >= 0 {
+			strings.IndexByte(keep, c) >= 0 {
 			b.WriteByte(c)
 			continue
 		}
@@ -542,29 +560,46 @@ func fileURI(abs string) string {
 	return b.String()
 }
 
-// uriPath returns the local path a file: URI names, or "".
-func uriPath(uri string) string {
+// uriPath returns the local path a file: URI names, or "". With win it
+// returns a Windows path, the reverse of fileURI; a host other than
+// localhost then names a UNC path. Without win such a URI gives "".
+func uriPath(uri string, win bool) string {
 	if len(uri) < 7 || !strings.EqualFold(uri[:7], "file://") {
 		return ""
 	}
 	rest := uri[7:]
-	if len(rest) >= 10 && strings.EqualFold(rest[:10], "localhost/") {
-		rest = rest[9:]
+	if strings.ContainsAny(rest, "?#") {
+		return ""
 	}
-	if !strings.HasPrefix(rest, "/") || strings.ContainsAny(rest, "?#") {
+	host, rest, ok := strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	rest = "/" + rest
+	if strings.EqualFold(host, "localhost") {
+		host = ""
+	}
+	if host != "" && !win {
 		return ""
 	}
 	p, err := url.PathUnescape(rest)
 	if err != nil || strings.IndexByte(p, 0) >= 0 {
 		return ""
 	}
-	if runtime.GOOS == "windows" {
-		if len(p) >= 3 && p[2] == ':' {
-			p = p[1:]
-		}
-		p = filepath.FromSlash(p)
+	if !win {
+		return p
 	}
-	return p
+	if host != "" {
+		h, err := url.PathUnescape(host)
+		if err != nil || h == "" || strings.ContainsAny(h, "\x00/\\") {
+			return ""
+		}
+		return `\\` + h + strings.ReplaceAll(p, "/", `\`)
+	}
+	if len(p) >= 3 && p[2] == ':' {
+		p = p[1:]
+	}
+	return strings.ReplaceAll(p, "/", `\`)
 }
 
 func defaultAppName() string {

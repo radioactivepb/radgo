@@ -21,7 +21,7 @@ Add needs the file to exist; a relative path is taken relative to the working di
 
 The list is the freedesktop.org recently\-used.xbel file in \$XDG\_DATA\_HOME (default \~/.local/share), which GTK's GtkRecentManager, KDE's KRecentDocument, the file chooser portal and most file managers read and write. Type XBEL reads and changes it, or another file in the same format; Add and List use the default file. An entry records the file's URI, its MIME type, when it was added, changed and last used, the applications that used it (name, command line, how often, when last) and optional groups and a private flag (a hint that only the applications listed in the entry should show it). Writing keeps what GLib's GBookmarkFile keeps of other programs' entries (title, description, icon, MIME type, groups, applications, private flag) and, as GLib does, drops anything else in the file.
 
-The file is replaced atomically (sys/atomicfile) with mode 0600, so a crash never leaves it half written. Programs using this package also take an exclusive lock (sys/flock) on the file's folder while they read, change and write it, so two of them never lose each other's entries. GTK and KDE do not take that lock, so an entry another program writes at the same moment can still be lost, as between two GTK programs. Where the folder cannot be locked (some network file systems) the change goes ahead without the lock.
+The file is replaced atomically (sys/atomicfile) with mode 0600, so a crash never leaves it half written. Programs using this package also take an exclusive lock (sys/flock) on the file's folder while they read, change and write it, so two of them never lose each other's entries. GTK and KDE do not take that lock, so an entry another program writes at the same moment can still be lost, as between two GTK programs. Where the folder cannot be locked (some network file systems, and most likely on Windows, where a folder handle cannot be locked) the change goes ahead without the lock: updates from one process still run one at a time, but two processes can then lose each other's entries.
 
 The file is input from other programs: reading stops with an error wrapping ErrTooLarge past XBEL.MaxFileSize (DefaultMaxFileSize), and writing keeps the XBEL.MaxItems (DefaultMaxItems) most recently changed entries. A file that does not parse is never overwritten: Add and Remove return the parse error.
 
@@ -33,7 +33,7 @@ Add calls SHAddToRecentDocs with SHARD\_PATHW, which puts a shortcut in the user
 
 ### macOS
 
-Add calls noteNewRecentDocumentURL: on the shared NSDocumentController (AppKit, through sys/objc), which is what fills the app's "Open Recent" menu and the Dock's recent items. AppKit expects that on the main thread, so call Add from the goroutine that runs the app's main loop. List returns ErrUnsupported.
+Add calls noteNewRecentDocumentURL: on the shared NSDocumentController (AppKit, through sys/objc), which is what fills the app's "Open Recent" menu and the Dock's recent items. AppKit wants that call on the main thread: Add makes it directly when it runs there and otherwise queues it to the main thread without waiting, so the entry appears once the app's main run loop runs (never, in a program that does not run one). List returns ErrUnsupported.
 
 ### Status
 

@@ -30,7 +30,16 @@ func addDesktop(ctx context.Context, abs string, fi fs.FileInfo, _ *Options) err
 		return fmt.Errorf("recent: %w: no NSDocumentController", ErrUnsupported)
 	}
 	url := objc.Class("NSURL").Send("fileURLWithPath:isDirectory:", objc.String(abs), fi.IsDir())
-	dc.Send("noteNewRecentDocumentURL:", url)
+	// AppKit wants noteNewRecentDocumentURL: on the main thread. From
+	// any other thread, queue it there without waiting: the call retains
+	// dc and url until it runs, which is when the main run loop next
+	// turns (never, in a program that does not run one).
+	if objc.Class("NSThread").SendBool("isMainThread") {
+		dc.Send("noteNewRecentDocumentURL:", url)
+	} else {
+		dc.Send("performSelectorOnMainThread:withObject:waitUntilDone:",
+			objc.Sel("noteNewRecentDocumentURL:"), url, false)
+	}
 	return nil
 }
 

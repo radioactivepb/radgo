@@ -61,13 +61,60 @@ func (b *wlBackend) setupPrimary() {
 	}
 }
 
-// serve writes data to fd from a goroutine, so a slow reader never
-// stalls the event loop.
+// Limits on serving data to another client's pipe (#264). The fd comes
+// from the other client, which may never read it.
+const (
+	// maxServing is the most transfers running at once, in the whole
+	// process: each holds an fd and a goroutine until its reader is
+	// done or dropped.
+	maxServing = 32
+	// serveChunk is how much is written under one deadline: what a
+	// pipe holds by default.
+	serveChunk = 64 << 10
+)
+
+// serveStall is how long a reader may take nothing before its transfer
+// is dropped. Tests shorten it.
+var serveStall = 5 * time.Second
+
+// serveSlots holds one token per transfer running; see maxServing.
+var serveSlots = make(chan struct{}, maxServing)
+
+// serve writes data to fd and closes it, from a goroutine, so a slow
+// reader never stalls the event loop. A reader that takes nothing for
+// serveStall gets what it was sent so far and then the end of the
+// data; one that keeps reading, however slowly, gets it all. With
+// maxServing transfers already running the fd is closed at once (an
+// empty paste), so readers that do not read cannot use up the process's
+// file descriptors.
 func serve(fd int, data string) {
+	select {
+	case serveSlots <- struct{}{}:
+	default:
+		syscall.Close(fd)
+		return
+	}
+	// Non-blocking, so the file is served by the runtime's poller: a
+	// write that waits parks its goroutine instead of sitting in a
+	// system call on an OS thread of its own, and can have a deadline.
+	// An fd the poller cannot serve (a regular file) does not wait.
+	syscall.SetNonblock(fd, true)
+	f := os.NewFile(uintptr(fd), "clipboard")
 	go func() {
-		f := os.NewFile(uintptr(fd), "clipboard")
-		io.WriteString(f, data)
-		f.Close()
+		defer func() {
+			f.Close()
+			<-serveSlots
+		}()
+		for len(data) > 0 {
+			f.SetWriteDeadline(time.Now().Add(serveStall))
+			n, err := f.WriteString(data[:min(len(data), serveChunk)])
+			data = data[n:]
+			// A deadline that passed with some of the chunk taken is
+			// a slow reader, not a stalled one: go on.
+			if err != nil && (n == 0 || !errors.Is(err, os.ErrDeadlineExceeded)) {
+				return
+			}
+		}
 	}()
 }
 

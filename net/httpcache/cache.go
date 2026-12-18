@@ -260,7 +260,8 @@ func partitionOf(req *http.Request) string {
 }
 
 // PartitionKey returns the cache key of a request in partition p. It is
-// Key(u) when p is "".
+// Key(u) when p is "". A request with a Host override has a longer key;
+// see [Transport.RoundTrip].
 func PartitionKey(p string, u *url.URL) string {
 	if p == "" {
 		return Key(u)
@@ -268,6 +269,33 @@ func PartitionKey(p string, u *url.URL) string {
 	// Length-prefixed, so no partition and URL pair can produce another
 	// pair's key, and a leading space no URL serialization starts with.
 	return " " + strconv.Itoa(len(p)) + ":" + p + " " + Key(u)
+}
+
+// hostOverride returns req.Host, in lower case, when it names another host
+// than req.URL does, and "" otherwise. net/http sends req.Host as the Host
+// field (:authority in HTTP/2) whatever the URL says, so such a request
+// asks one server address for another site (a virtual host behind a load
+// balancer, or a reverse proxy that passes the client's Host on).
+func hostOverride(req *http.Request) string {
+	if req.Host == "" || strings.EqualFold(req.Host, req.URL.Host) {
+		return ""
+	}
+	return strings.ToLower(req.Host)
+}
+
+// requestKey returns the store key for u as requested by req in partition
+// p: PartitionKey(p, u), and for a request with a Host override that key
+// behind " h", the length of the host, ":", the host and a space. The
+// entry is then apart both from other hosts asked at the same URL and from
+// the entries of the URL that really has that host (#528). The prefix
+// cannot be the start of another key: a partition key has a digit after
+// its leading space.
+func requestKey(p string, req *http.Request, u *url.URL) string {
+	k := PartitionKey(p, u)
+	if h := hostOverride(req); h != "" {
+		k = " h" + strconv.Itoa(len(h)) + ":" + h + " " + k
+	}
+	return k
 }
 
 // ErrOnlyIfCached is returned by RoundTrip for an only-if-cached request
@@ -362,6 +390,14 @@ func (t *Transport) CloseIdleConnections() {
 // bypasses the cache: it is sent as is, nothing is read or stored, and
 // Cache-Status says fwd=bypass.
 //
+// Entries are stored under PartitionKey of the request's partition and
+// URL. A request whose Host field names another host than its URL (it
+// asks one server address for another site, as a client does behind a
+// load balancer) has entries of its own, apart from those of other hosts
+// asked at the same URL and of the URL without the override: its key is
+// " h", the length of the lower-cased Host, ":", that Host, a space, and
+// then the PartitionKey.
+//
 // The mode comes from WithMode (ModeDefault without it). In ModeDefault
 // the request's own fields can change it: Cache-Control: no-cache (or
 // Pragma: no-cache with no Cache-Control) acts as ModeNoCache, and
@@ -398,11 +434,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	mode := modeOf(req)
 	partition := partitionOf(req)
-	key := PartitionKey(partition, req.URL)
+	key := requestKey(partition, req, req.URL)
 	if req.Method != "GET" && req.Method != "HEAD" {
 		resp, err := t.Base.RoundTrip(req)
 		if err == nil && !safeMethod(req.Method) && resp.StatusCode < 400 {
-			t.invalidate(partition, req.URL, resp)
+			t.invalidate(partition, req, resp)
 		}
 		if err == nil {
 			setStatus(resp, "fwd=method")
@@ -496,14 +532,24 @@ func safeMethod(m string) bool {
 }
 
 // invalidate removes entries for the target URI and for same-origin
-// Location and Content-Location (RFC 9111 4.4).
-func (t *Transport) invalidate(partition string, u *url.URL, resp *http.Response) {
-	k := PartitionKey(partition, u)
+// Location and Content-Location (RFC 9111 4.4). With a Host override the
+// server's origin has req.Host as its host, so the two fields are resolved
+// and compared against that, and the entries removed are those of the
+// same override.
+func (t *Transport) invalidate(partition string, req *http.Request, resp *http.Response) {
+	k := requestKey(partition, req, req.URL)
 	t.write(k, func() { t.Store.Delete(k) })
+	target := req.URL
+	if h := hostOverride(req); h != "" {
+		c := *req.URL
+		c.Host = req.Host
+		target = &c
+	}
 	for _, h := range []string{"Location", "Content-Location"} {
 		if v := resp.Header.Get(h); v != "" {
-			if lu, err := u.Parse(v); err == nil && lu.Scheme == u.Scheme && lu.Host == u.Host {
-				lk := PartitionKey(partition, lu)
+			if lu, err := target.Parse(v); err == nil && lu.Scheme == target.Scheme && lu.Host == target.Host {
+				lu.Host = req.URL.Host
+				lk := requestKey(partition, req, lu)
 				t.write(lk, func() { t.Store.Delete(lk) })
 			}
 		}

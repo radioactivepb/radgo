@@ -99,11 +99,11 @@ type imageAnim struct {
 // nil shows nothing, like SetImage(nil).
 //
 // Frames advance only while the Image is painted: when it, or a widget
-// around it, is hidden, when it is scrolled out of view, or when its
-// window shows no frames (minimized, or occluded where the desktop
-// stops frames), the animation stops on its current frame without
-// keeping the loop awake, and goes on from there the next time the
-// Image is painted. SetPaused stops it on purpose.
+// around it, is hidden or removed from the tree, when it is scrolled
+// out of view, or when its window shows no frames (minimized, or
+// occluded where the desktop stops frames), the animation stops on its
+// current frame without keeping the loop awake, and goes on from there
+// the next time the Image is painted. SetPaused stops it on purpose.
 //
 // The Image reads a's frames while it plays; a must not change
 // afterwards. SetImage or another SetAnimation ends it. A single-frame
@@ -162,6 +162,26 @@ func (im *Image) stopAnim() {
 		a.cancel()
 	}
 	im.play = nil
+}
+
+// detachHook drops the pending frame timer when the Image leaves the
+// tree, so a detached animation does not keep its old Root's loop
+// awake. The timer's cancel func is kept on the Image's play state, as
+// Base.root is already nil here. Back in a tree, the next Paint starts
+// it again from the shown frame (paintedAnim), so no attach hook is
+// needed: playing on attach, before the Image is painted, would advance
+// frames nobody sees.
+func (im *Image) detachHook() {
+	a := im.play
+	if a == nil {
+		return
+	}
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
+	a.root = nil
+	a.painted = false
 }
 
 // paintedAnim notes that the Image was painted and starts the frame

@@ -485,3 +485,82 @@ func TestSchedulerAddWhileRunning(t *testing.T) {
 	}
 	stop()
 }
+
+// Missed runs found while a run is going follow Overlap as a batch, and
+// the queue never holds more than MaxCatchUp.
+func TestSchedulerCatchUpAllOverlap(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		overlap Overlap
+		want    []time.Time // runs after the first one returns
+		skips   int
+	}{
+		// 10:02 is due while 10:01 runs, then 10:09-10:11 are missed.
+		{"skip", OverlapSkip, nil, 4},
+		// 10:02 waits; of 10:09-10:11 only two fit under MaxCatchUp 3.
+		{"queue", OverlapQueue, []time.Time{cronAt(10, 2), cronAt(10, 9), cronAt(10, 10)}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			clk := newCronFakeClock(cronT0)
+			var mu sync.Mutex
+			skips := 0
+			s := New(&Options{Clock: clk, OnSkip: func(string, time.Time) {
+				mu.Lock()
+				skips++
+				mu.Unlock()
+			}})
+			started := make(chan time.Time, 10)
+			release := make(chan struct{})
+			s.Add("m", cronParse(t, "* * * * *", time.UTC), func(ctx context.Context, at time.Time) error {
+				started <- at
+				if at.Equal(cronAt(10, 1)) {
+					<-release
+				}
+				return nil
+			}, &JobOptions{CatchUp: CatchUpAll, MaxCatchUp: 3, Overlap: c.overlap})
+			stop := cronStart(t, s, clk)
+			clk.step(t, 30*time.Second) // 10:01
+			cronRecv(t, started)
+			clk.step(t, time.Minute)   // 10:02, 10:01 still going
+			clk.step(t, 9*time.Minute) // 10:11, 10:03-10:11 missed
+			cronNone(t, started)
+			close(release)
+			for _, w := range c.want {
+				if got := cronRecv(t, started); !got.Equal(w) {
+					t.Errorf("run for %s, want %s", got, w)
+				}
+			}
+			stop()
+			cronNone(t, started)
+			mu.Lock()
+			defer mu.Unlock()
+			if skips != c.skips {
+				t.Errorf("%d skips, want %d", skips, c.skips)
+			}
+		})
+	}
+}
+
+// A queued run does not start once the scheduler is shutting down or the
+// job has been removed.
+func TestSchedulerQueueDroppedOnStop(t *testing.T) {
+	for _, remove := range []bool{false, true} {
+		clk := newCronFakeClock(cronT0)
+		s := New(&Options{Clock: clk})
+		started := make(chan time.Time, 10)
+		s.Add("m", cronParse(t, "* * * * *", time.UTC), func(ctx context.Context, at time.Time) error {
+			started <- at
+			<-ctx.Done()
+			return nil
+		}, &JobOptions{Overlap: OverlapQueue})
+		stop := cronStart(t, s, clk)
+		clk.step(t, 30*time.Second) // 10:01
+		cronRecv(t, started)
+		clk.step(t, time.Minute) // 10:02 queued
+		if remove {
+			s.Remove("m")
+		}
+		stop()
+		cronNone(t, started)
+	}
+}

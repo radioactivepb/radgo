@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"slices"
+
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"
 	"git.radon.win/radon/radui-go/v2/window"
@@ -13,7 +15,9 @@ import (
 // ancestor): such a node is shown as a leaf where it repeats.
 //
 // Keyboard: as List, plus Right expands (or moves to the first child)
-// and Left collapses (or moves to the parent).
+// and Left collapses (or moves to the parent). Type-ahead and inline
+// rename (BeginEdit, OnRename) work as in List, on RowLabel; OnRename
+// gets the row, and Node(i) names the node.
 //
 // In a right-to-left layout (Base.Direction) rows are indented from the
 // right, the expander arrow of a closed node points left, and Left
@@ -58,6 +62,8 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
 	t.List.s.onScroll = t.List.syncRows
 	t.PaintRow = t.paintRow
+	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
+	t.editBoxHook = t.editBox
 	t.flatten()
 	t.count = len(t.flat)
 	return t
@@ -103,7 +109,22 @@ func (t *Tree[N]) Refresh() {
 			sel[t.flat[i].node] = struct{}{}
 		}
 	}
+	var editNode N
+	editing := t.rename.field != nil && t.rename.row < len(t.flat)
+	if editing {
+		editNode = t.flat[t.rename.row].node
+	}
 	t.flatten()
+	if editing {
+		// The rename follows its node to its new row, or ends with it.
+		row := slices.IndexFunc(t.flat, func(r treeRow[N]) bool { return r.node == editNode })
+		if row < 0 {
+			t.EndEdit(false)
+		} else {
+			t.rename.row = row
+			t.placeEditor()
+		}
+	}
 	clear(t.selected)
 	if len(sel) > 0 {
 		for i, r := range t.flat {
@@ -256,8 +277,31 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	p.DrawLayout(lay, box.X, r.Y+(r.H-lay.Height)/2, col)
 }
 
+// editBox returns where row i's rename field goes within the row r:
+// over the label, after the indent, arrow and icon.
+func (t *Tree[N]) editBox(i int, r gfx.Rect) gfx.Rect {
+	th := t.Theme()
+	if th == nil || i >= len(t.flat) {
+		return r
+	}
+	x := th.Padding*0.5 + float64(t.flat[i].depth)*t.indent + 18
+	if t.Icon != nil && t.Icon(t.flat[i].node) != nil {
+		x += min(16, r.H-6) + 6
+	}
+	// The field's text starts its padding in: line it up with the label.
+	x = max(0, x-th.Padding)
+	b := gfx.Rect{X: r.X + x, Y: r.Y, W: max(1, r.W-x), H: r.H}
+	if t.rtl() {
+		b.X = 2*r.X + r.W - b.X - b.W
+	}
+	return b
+}
+
 // Event handles an input event for the Tree and reports whether it used it (Widget).
 func (t *Tree[N]) Event(e Event) bool {
+	if t.rename.field != nil {
+		return t.List.Event(e) // keys left by the rename field do not expand or collapse
+	}
 	switch e := e.(type) {
 	case *PointerEvent:
 		if e.Kind == PointerDown && e.Button == window.ButtonLeft && t.s.barAt(e.Pos) == 0 {
@@ -270,7 +314,8 @@ func (t *Tree[N]) Event(e Event) bool {
 				}
 				if row.kids && (e.Clicks == 2 || (px >= x0 && px < x0+18)) {
 					if e.Clicks != 2 {
-						t.List.Event(e) // select it too
+						t.List.Event(e)       // select it too
+						t.rename.slowRow = -1 // a click on the arrow renames nothing
 					}
 					t.SetExpanded(row.node, !t.expanded[row.node])
 					return true

@@ -4,13 +4,14 @@ package window
 
 import (
 	"errors"
-
+	"image"
 	"math"
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/sys/memfd"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
 	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
 	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
 )
@@ -43,6 +44,7 @@ type wlBackend struct {
 	outGlobals map[uint32]uint32 // object id by registry name
 	ready      bool
 	iconMgr    *wayland.ToplevelIconManager // xdg-toplevel-icon-v1, or nil
+	activation *staging.Activation          // xdg-activation-v1, or nil
 	dataMgr    *wayland.DataDeviceManager
 	primaryMgr *wayland.PrimarySelectionManager
 	clip       wlClipboard
@@ -145,6 +147,9 @@ func newWayland(a *App) (*wlBackend, error) {
 	}
 	if im := (&wayland.ToplevelIconManager{}); bind("xdg_toplevel_icon_manager_v1", 1, &im.Proxy, im) {
 		b.iconMgr = im
+	}
+	if xa := (&staging.Activation{}); bind("xdg_activation_v1", 1, &xa.Proxy, xa) {
+		b.activation = xa
 	}
 	for _, g := range sortedGlobals(b.reg.Globals) {
 		if g.Interface == "wl_output" {
@@ -329,6 +334,24 @@ type wlWindow struct {
 	minW, minH, maxW, maxH                  int
 	tiSpec                                  *TextInputSpec
 
+	// Hide and Show (wlshowhide_linux.go). appID is Options.AppID;
+	// iconSrc the images of the last SetIcon, to set again on Show.
+	// While hidden, the toplevel role is gone (top, xsurf and deco are
+	// nil); keepMax and keepFull are its state when it was hidden, or
+	// as asked for since.
+	// frameGen tells a frame callback from before Hide from a new one.
+	// remapped means Show has made a new toplevel that has had no buffer
+	// yet: the next present damages it all and then sends holdToken, an
+	// activation token kept for it.
+	appID             string
+	iconSrc           []*image.NRGBA
+	hidden            bool
+	keepMax, keepFull bool
+	frameGen          uint64
+	remapped          bool
+	holdToken         string
+	tokenReq          *staging.ActivationToken
+
 	// Popups.
 	popup          *wayland.Popup
 	parent         *wlWindow
@@ -350,43 +373,9 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	ww.surface.OnEnter = func(id uint32) { ww.entered[id] = true; ww.updateScale(); ww.updateMonitor() }
 	ww.surface.OnLeave = func(id uint32) { delete(ww.entered, id); ww.updateScale(); ww.updateMonitor() }
 	ww.surface.OnPreferredBufferScale = func(s int32) { ww.preferredScale = s; ww.updateScale() }
-	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
+	ww.appID = o.AppID
+	if err := ww.makeToplevel(o.Title); err != nil {
 		return nil, err
-	}
-	if ww.top, err = ww.xsurf.GetToplevel(); err != nil {
-		return nil, err
-	}
-	ww.top.OnConfigure = func(width, height int32, states []uint32) {
-		ww.pendW, ww.pendH = int(width), int(height)
-		ww.maximized, ww.fullscreen, ww.tiled, ww.activated = false, false, false, false
-		for _, st := range states {
-			switch st {
-			case wayland.StateMaximized:
-				ww.maximized = true
-			case wayland.StateFullscreen:
-				ww.fullscreen = true
-			case wayland.StateActivated:
-				ww.activated = true
-			case wayland.StateTiledLeft, wayland.StateTiledRight, wayland.StateTiledTop, wayland.StateTiledBot:
-				ww.tiled = true
-			}
-		}
-	}
-	ww.top.OnClose = func() { b.app.push(CloseEvent{w}) }
-	ww.xsurf.OnConfigure = func(uint32) { ww.applyConfigure() }
-	if o.Title != "" {
-		ww.top.SetTitle(o.Title)
-	}
-	if o.AppID != "" {
-		ww.top.SetAppID(o.AppID)
-	}
-	ww.sendMinSize()
-	ww.sendMaxSize()
-	if b.decoMgr != nil {
-		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
-			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
-			ww.deco.SetMode(wayland.DecorationServerSide)
-		}
 	}
 	if b.fracMgr != nil {
 		if ww.frac, err = b.fracMgr.GetFractionalScale(ww.surface); err == nil {
@@ -406,7 +395,58 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	return ww, nil
 }
 
+// makeToplevel gives ww's surface the xdg_toplevel role, with title,
+// the app ID, size limits and server-side decorations where offered.
+// The caller commits and waits for the first configure.
+func (ww *wlWindow) makeToplevel(title string) error {
+	b, w := ww.b, ww.w
+	var err error
+	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
+		return err
+	}
+	if ww.top, err = ww.xsurf.GetToplevel(); err != nil {
+		return err
+	}
+	ww.top.OnConfigure = func(width, height int32, states []uint32) {
+		ww.pendW, ww.pendH = int(width), int(height)
+		ww.maximized, ww.fullscreen, ww.tiled, ww.activated = false, false, false, false
+		for _, st := range states {
+			switch st {
+			case wayland.StateMaximized:
+				ww.maximized = true
+			case wayland.StateFullscreen:
+				ww.fullscreen = true
+			case wayland.StateActivated:
+				ww.activated = true
+			case wayland.StateTiledLeft, wayland.StateTiledRight, wayland.StateTiledTop, wayland.StateTiledBot:
+				ww.tiled = true
+			}
+		}
+	}
+	ww.top.OnClose = func() { b.app.push(CloseEvent{w}) }
+	ww.xsurf.OnConfigure = func(uint32) { ww.applyConfigure() }
+	if title != "" {
+		ww.top.SetTitle(title)
+	}
+	if ww.appID != "" {
+		ww.top.SetAppID(ww.appID)
+	}
+	ww.sendMinSize()
+	ww.sendMaxSize()
+	if b.decoMgr != nil {
+		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
+			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
+			ww.deco.SetMode(wayland.DecorationServerSide)
+		}
+	}
+	return nil
+}
+
 func (ww *wlWindow) setMaximized(on bool) {
+	if ww.hidden {
+		ww.keepMax = on // for Show
+		return
+	}
 	if ww.top == nil {
 		return
 	}
@@ -418,6 +458,10 @@ func (ww *wlWindow) setMaximized(on bool) {
 }
 
 func (ww *wlWindow) setFullscreen(on bool) {
+	if ww.hidden {
+		ww.keepFull = on // for Show
+		return
+	}
 	if ww.top == nil {
 		return
 	}
@@ -594,6 +638,15 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	sb := ww.cur
 	ww.cur = nil
+	if ww.hidden {
+		// No role, so nothing may be attached. The buffer's contents
+		// are no frame the age count knows.
+		sb.frame = 0
+		return nil
+	}
+	if ww.remapped {
+		damage = nil
+	}
 	if ww.csd {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
@@ -648,13 +701,27 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 			return err
 		}
 		ww.frameWait = true
+		gen := ww.frameGen
 		cb.OnDone = func(uint32) {
+			if gen != ww.frameGen {
+				return // asked for before Hide
+			}
 			ww.frameWait = false
 			ww.w.frameReady = true
 		}
 	}
 	sb.busy = true
-	return s.Commit()
+	if err := s.Commit(); err != nil {
+		return err
+	}
+	if ww.remapped {
+		ww.remapped = false
+		if t := ww.holdToken; t != "" {
+			ww.holdToken = ""
+			ww.b.activation.Activate(t, ww.surface)
+		}
+	}
+	return nil
 }
 
 func (ww *wlWindow) setTitle(t string) {
@@ -699,7 +766,13 @@ func (ww *wlWindow) close() {
 	if ww.popup != nil {
 		ww.popup.Destroy()
 	}
-	ww.xsurf.Destroy()
+	if ww.tokenReq != nil {
+		ww.tokenReq.Destroy()
+		ww.tokenReq = nil
+	}
+	if ww.xsurf != nil { // nil while hidden
+		ww.xsurf.Destroy()
+	}
 	ww.surface.Destroy()
 	for _, sb := range ww.buffers {
 		sb.destroy()
@@ -1197,6 +1270,9 @@ func (ww *wlWindow) exportHandle() string {
 	b := ww.b
 	if b.exporter == nil {
 		return ""
+	}
+	if ww.hidden {
+		return "" // only a toplevel can be exported
 	}
 	if ww.exported == nil {
 		x, err := b.exporter.ExportToplevel(ww.surface)

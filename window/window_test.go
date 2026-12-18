@@ -47,6 +47,11 @@ type fakeWindow struct {
 	limits   [4]int
 	icons    []*image.NRGBA
 	mon      *Monitor
+	// shown records hide (false) and show (true) calls, activated the
+	// tokens of activate calls, above the last setKeepAbove.
+	shown     []bool
+	activated []string
+	above     bool
 }
 
 func (f *fakeWindow) setSize(w, h int) error {
@@ -76,6 +81,13 @@ func (f *fakeWindow) setCursor(Cursor)            {}
 func (f *fakeWindow) setMaximized(on bool)        { f.w.setState(WindowState{Maximized: on}) }
 func (f *fakeWindow) setFullscreen(on bool)       { f.w.setState(WindowState{Fullscreen: on}) }
 func (f *fakeWindow) minimize()                   {}
+func (f *fakeWindow) hide()                       { f.shown = append(f.shown, false) }
+func (f *fakeWindow) show()                       { f.shown = append(f.shown, true) }
+func (f *fakeWindow) activate(token string) bool {
+	f.activated = append(f.activated, token)
+	return true
+}
+func (f *fakeWindow) setKeepAbove(on bool) bool { f.above = on; return true }
 func (f *fakeWindow) reposition(o PopupOptions) bool {
 	// Below the anchor, never constrained.
 	f.w.setPosition(int(o.Anchor.X)-o.Margin, int(o.Anchor.Y+o.Anchor.H)-o.Margin)

@@ -198,6 +198,18 @@ func (ww *wlWindow) keepSetSize() bool {
 }
 
 func (ww *wlWindow) setSize(width, height int) error {
+	if ww.hidden {
+		// Kept for Show, whose first configure usually leaves the
+		// size to the client.
+		ww.sizeSet = true
+		w := ww.w
+		if width != w.width || height != w.height {
+			w.width, w.height = width, height
+			fw, fh := w.FramebufferSize()
+			ww.b.app.push(ResizeEvent{w, width, height, fw, fh})
+		}
+		return nil
+	}
 	if ww.top == nil || ww.maximized || ww.fullscreen || ww.tiled {
 		return nil // xdg-shell: the compositor's size holds in these states
 	}
@@ -216,10 +228,10 @@ func (ww *wlWindow) setSize(width, height int) error {
 }
 
 func (ww *wlWindow) setSizeLimits(minW, minH, maxW, maxH int) error {
-	if ww.top == nil {
-		return nil
-	}
 	ww.minW, ww.minH, ww.maxW, ww.maxH = minW, minH, maxW, maxH
+	if ww.top == nil {
+		return nil // hidden: Show sends them
+	}
 	if minW == 0 && minH == 0 && !ww.csd {
 		ww.top.SetMinSize(0, 0)
 	}
@@ -248,6 +260,7 @@ func (ww *wlWindow) setIcon(icons []*image.NRGBA) error {
 	if b.iconMgr == nil {
 		return ErrIconUnsupported
 	}
+	ww.iconSrc = icons // for Show
 	if ww.top == nil {
 		return nil
 	}

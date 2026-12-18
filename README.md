@@ -158,6 +158,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/ftp` | **Experimental.** FTP and FTPS client (RFC 959, 4217 explicit and implicit TLS, 2428 EPSV/EPRT, 3659 SIZE/MDTM/REST): `Dial` logs in, `Conn` retrieves (with resume), stores, appends, lists, renames, deletes and makes directories, passive or active, through any dialer (such as `net/socks`). Contributed from gurl. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
 | `net/netrc` | **Experimental.** Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) with curl's rules: first matching machine, else default; quoted tokens; macro definitions skipped. Contributed from gurl. |
+| `net/retry` | **Experimental.** Exponential backoff with full jitter (`Do`, `Backoff`), Retry-After and transient HTTP status handling (`ResponseError`), and a token-bucket `Limiter` with `io.Reader`/`io.Writer` wrappers for bandwidth caps. |
 
 ### net: WebRTC building blocks (experimental)
 

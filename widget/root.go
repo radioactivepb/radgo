@@ -2066,7 +2066,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	if pressed {
 		r.buttons++
 		lc := &r.lastClick
-		now := time.Now()
+		now := r.now()
 		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
 			absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
 			lc.count++

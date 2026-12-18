@@ -6,7 +6,8 @@
 //
 // The fonts are subsets of Inter 4.0 and DejaVu Sans 2.37, made with
 // fontTools (see testdata/README.md). Tests only: nothing outside
-// _test.go files may import this package.
+// _test.go files may import this package, except package
+// widget/widgettest, which is itself for tests (#223).
 package testfont
 
 import (

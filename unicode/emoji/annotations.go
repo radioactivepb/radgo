@@ -113,17 +113,17 @@ func ReadAnnotations(r io.Reader, opts *ReadOptions) (*Annotations, error) {
 	if o.MaxBytes > 0 {
 		r = io.LimitReader(r, o.MaxBytes+1)
 	}
+	cr := &countReader{r: r}
+	over := func() bool { return o.MaxBytes > 0 && cr.n > o.MaxBytes }
 	load()
 	a := &Annotations{parent: o.Parent, names: map[*Emoji]string{}, kws: map[*Emoji][]string{}}
-	sc := bufio.NewScanner(r)
+	sc := bufio.NewScanner(cr)
 	sc.Buffer(make([]byte, 0, 4096), maxLine)
-	var read int64
 	lines := 0
 	for sc.Scan() {
 		line := sc.Bytes()
-		read += int64(len(line)) + 1
 		lines++
-		if o.MaxBytes > 0 && read > o.MaxBytes {
+		if over() {
 			return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, o.MaxBytes)
 		}
 		if o.MaxEntries > 0 && lines > o.MaxEntries {
@@ -166,6 +166,9 @@ func ReadAnnotations(r io.Reader, opts *ReadOptions) (*Annotations, error) {
 				a.kws[e] = kw
 			}
 		}
+	}
+	if over() {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, o.MaxBytes)
 	}
 	if err := sc.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
@@ -218,7 +221,26 @@ type searchEntry struct {
 	kws   []string // folded keywords, for substring matches
 }
 
-func fold(s string) string { return strings.ToLower(s) }
+// fold returns s with each rune case-folded (Unicode simple case
+// folding, as unicode.SimpleFold defines it): every member of a folding
+// orbit gives the same rune, so "Σ", "σ" and final "ς" match, and so do
+// "K" and the Kelvin sign, which strings.ToLower keeps apart. Full
+// folding ("ß" as "ss") is not done.
+func fold(s string) string { return strings.Map(foldRune, s) }
+
+func foldRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}
+	lo := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		lo = min(lo, f)
+	}
+	return unicode.ToLower(lo)
+}
 
 func splitWords(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool {
@@ -352,4 +374,18 @@ func (a *Annotations) Search(query string, max int) []*Emoji {
 		out[i] = h.e
 	}
 	return out
+}
+
+// countReader counts the bytes read through it, so the byte limit is
+// checked on what was read rather than on the lines with their newline
+// terminators guessed back.
+type countReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }

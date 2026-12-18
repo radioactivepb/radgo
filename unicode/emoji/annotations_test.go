@@ -146,6 +146,15 @@ func TestEmojiReadAnnotations(t *testing.T) {
 			t.Errorf("ReadAnnotations(%.30q): %v, want %v", c.in, err, c.want)
 		}
 	}
+	// The byte limit counts the bytes read: a file of exactly MaxBytes
+	// with no final newline fits.
+	const exact = "@locale xx\n😀\tx" // 17 bytes
+	if _, err := ReadAnnotations(strings.NewReader(exact), &ReadOptions{MaxBytes: int64(len(exact))}); err != nil {
+		t.Errorf("exactly MaxBytes: %v", err)
+	}
+	if _, err := ReadAnnotations(strings.NewReader(exact), &ReadOptions{MaxBytes: int64(len(exact)) - 1}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("MaxBytes-1: %v", err)
+	}
 	if _, err := ReadAnnotations(strings.NewReader("@locale xx\n"+strings.Repeat("😀\tx\n", 10)), &ReadOptions{MaxEntries: -1, MaxBytes: -1}); err != nil {
 		t.Errorf("unlimited: %v", err)
 	}
@@ -166,4 +175,19 @@ func FuzzEmojiReadAnnotations(f *testing.F) {
 			_ = a.Name(e) + strings.Join(a.Keywords(e), "")
 		}
 	})
+}
+
+func TestEmojiFold(t *testing.T) {
+	for _, c := range [][2]string{
+		{"ΣΊΣΥΦΟΣ", "σίσυφοσ"},
+		{"σίσυφος", "σίσυφοσ"},
+		{"\u212Aelvin", "kelvin"}, // Kelvin sign
+		{"ſun", "sun"},            // long s
+		{"ÉCOLE", "école"},
+		{"ß", "ß"}, // simple folding only
+	} {
+		if got := fold(c[0]); got != c[1] {
+			t.Errorf("fold(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
 }

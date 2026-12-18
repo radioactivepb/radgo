@@ -78,7 +78,9 @@ func has(loc string) bool {
 // tag's base name (de-AT → de, en-NZ → en-001, pt-AO → pt-PT, nb → no),
 // where a tag without a script whose likely script is not its language's
 // usual one starts from its likely form (zh-TW → zh-Hant-TW → zh-Hant,
-// sr-ME → sr-Latn-ME → sr-Latn). The result is cached and shared. It
+// sr-ME → sr-Latn-ME → sr-Latn). Every parent chain ends at
+// emoji.English(), so a name or keyword list that no locale on the chain
+// has is the English one. The result is cached and shared. It
 // returns an error wrapping [ErrNoLocale] if no locale fits.
 func Load(tag string) (*emoji.Annotations, error) {
 	loc, err := resolve(tag)
@@ -133,6 +135,11 @@ func get(loc string) (*emoji.Annotations, error) {
 			}
 			break
 		}
+	}
+	if parent == nil {
+		// Every chain ends at the built-in English, so what no locale
+		// on it has comes from English, as Name already does.
+		parent = emoji.English()
 	}
 	f, err := files.Open("data/" + loc + ".txt.gz")
 	if err != nil {

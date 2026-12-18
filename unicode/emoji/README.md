@@ -213,7 +213,7 @@ emoji_modification := \p{Emoji_Modifier} | U+FE0F U+20E3? | tag_modifier
 tag_modifier       := [U+E0020-U+E007E]+ U+E007F
 ```
 
-It is the cheap, permissive test UTS \#51 recommends before looking a sequence up: it accepts sequences no vendor supports and, because the ASCII digits, '\#' and '\*' have the Emoji property, a bare digit. Use [Lookup](<#Lookup>) to test for an RGI emoji. Unqualified keycaps such as "1" U\+20E3 (without U\+FE0F), which emoji\-test.txt lists, are also accepted. Strings longer than 256 bytes are rejected.
+It is the cheap, permissive test UTS \#51 recommends before looking a sequence up: it accepts sequences no vendor supports and, because the ASCII digits, '\#' and '\*' have the Emoji property, a bare digit; a lone regional indicator such as U\+1F1E9 is accepted for the same reason. Use [Lookup](<#Lookup>) to test for an RGI emoji. Unqualified keycaps such as "1" U\+20E3 (without U\+FE0F), which emoji\-test.txt lists, are also accepted. Strings longer than 256 bytes are rejected.
 
 <a name="ReplaceShortcodes"></a>
 ## func ReplaceShortcodes

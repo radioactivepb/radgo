@@ -55,7 +55,7 @@ type SeekBar struct {
 	Base
 	// OnSeek, if set, is called with the position the user picked: on
 	// a click, a key, an assistive technology request, and at each
-	// step of a drag.
+	// step of a drag. SetPosition does not call it.
 	OnSeek func(pos time.Duration)
 	// Step is how far the arrow keys move; 0 means 5 seconds.
 	Step time.Duration
@@ -63,8 +63,9 @@ type SeekBar struct {
 	pos, dur         time.Duration
 	bufStart, bufEnd time.Duration
 	dragOff          float64
-	face             *text.Face // the face the time width was measured in
-	timeW            float64    // the width kept for each time label
+	face             *text.Face              // the face the time width was measured in
+	timeW            float64                 // the width kept for each time label
+	bound            bindSlot[time.Duration] // BindPosition
 }
 
 // NewSeekBar returns a bar over a piece of media duration long, at the
@@ -104,6 +105,18 @@ func (s *SeekBar) clampPos(pos time.Duration) time.Duration {
 	return min(max(pos, 0), max(s.dur, 0))
 }
 
+// BindPosition keeps the position and v in step until unbind: the bar
+// shows v's position now and whenever it changes (as SetPosition:
+// clamped, and not while the user drags the knob), and the user's
+// seeks set v before OnSeek is called. A player that reports its
+// position from another goroutine sets v with Value.PostSet. Binding
+// again (or BindPosition(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (s *SeekBar) BindPosition(v *Value[time.Duration]) (unbind func()) {
+	return s.bound.bind(v, s.SetPosition)
+}
+
 // Duration returns the length of the media; 0 when it is not known.
 func (s *SeekBar) Duration() time.Duration { return s.dur }
 
@@ -141,7 +154,11 @@ func (s *SeekBar) seek(pos time.Duration) {
 	if s.dur <= 0 {
 		return
 	}
-	if s.setPos(pos) && s.OnSeek != nil {
+	if !s.setPos(pos) {
+		return
+	}
+	s.bound.edited(s.pos)
+	if s.OnSeek != nil {
 		s.OnSeek(s.pos)
 	}
 }
@@ -443,13 +460,15 @@ func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool {
 type VolumeControl struct {
 	Base
 	// OnChange, if set, is called when the user changes the volume or
-	// mutes or unmutes.
+	// mutes or unmutes. SetVolume and SetMuted do not call it.
 	OnChange func(volume float64, muted bool)
 
 	row    *Flex
 	mute   *Button
 	slider *Slider
 	muted  bool
+	boundV bindSlot[float64] // BindVolume
+	boundM bindSlot[bool]    // BindMuted
 }
 
 // NewVolumeControl returns a control at volume (0 to 1), not muted.
@@ -487,6 +506,28 @@ func (v *VolumeControl) SetMuted(m bool) {
 	}
 }
 
+// BindVolume keeps the volume (0 to 1) and v in step until unbind: the
+// control shows v's volume now and whenever it changes (as SetVolume),
+// and the user's changes set v before OnChange is called. Moving the
+// slider also unmutes, which a BindMuted binding reports. Binding again
+// (or BindVolume(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func()) {
+	return v.boundV.bind(val, v.SetVolume)
+}
+
+// BindMuted keeps the muted state and v in step until unbind: the
+// control shows v's state now and whenever it changes (as SetMuted),
+// and the user's mutes and unmutes set v before OnChange is called.
+// Binding again (or BindMuted(nil)) ends the previous binding. See
+// Bind.
+//
+// Experimental: see Value.
+func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func()) {
+	return v.boundM.bind(val, v.SetMuted)
+}
+
 func (v *VolumeControl) toggleMute() {
 	v.SetMuted(!v.muted)
 	v.notify()
@@ -499,6 +540,8 @@ func (v *VolumeControl) slid(float64) {
 }
 
 func (v *VolumeControl) notify() {
+	v.boundV.edited(v.Volume())
+	v.boundM.edited(v.muted)
 	if v.OnChange != nil {
 		v.OnChange(v.Volume(), v.muted)
 	}
@@ -550,7 +593,8 @@ func (v *VolumeControl) Arrange() { v.row.SetRect(v.Bounds()) }
 type TransportControls struct {
 	Base
 	// OnPlayPause, if set, is called when the user presses the middle
-	// button: play is true for Play, false for Pause.
+	// button: play is true for Play, false for Pause. SetPlaying does not
+	// call it.
 	OnPlayPause func(play bool)
 	// OnPrevious and OnNext, if set, are called when the user presses
 	// Previous track or Next track.
@@ -559,6 +603,7 @@ type TransportControls struct {
 	row              *Flex
 	prev, play, next *Button
 	playing          bool
+	bound            bindSlot[bool] // BindPlaying
 }
 
 // NewTransportControls returns the row, showing Play. onPlayPause may
@@ -572,6 +617,7 @@ func NewTransportControls(onPlayPause func(play bool)) *TransportControls {
 	})
 	t.play = NewIconButton(playIcon, "", func() {
 		t.SetPlaying(!t.playing)
+		t.bound.edited(t.playing)
 		if t.OnPlayPause != nil {
 			t.OnPlayPause(t.playing)
 		}
@@ -600,6 +646,17 @@ func (t *TransportControls) SetPlaying(on bool) {
 		t.playing = on
 		t.stringsChanged()
 	}
+}
+
+// BindPlaying keeps the playing state and v in step until unbind: the
+// controls show v's state now and whenever it changes (as SetPlaying),
+// and the user's presses of Play or Pause set v before OnPlayPause is
+// called. Binding again (or BindPlaying(nil)) ends the previous
+// binding. See Bind.
+//
+// Experimental: see Value.
+func (t *TransportControls) BindPlaying(v *Value[bool]) (unbind func()) {
+	return t.bound.bind(v, t.SetPlaying)
 }
 
 // PreviousButton returns the Previous track button.

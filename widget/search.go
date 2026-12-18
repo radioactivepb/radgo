@@ -17,7 +17,8 @@ type SearchField struct {
 	TextField
 	// OnSearch is called with the text after typing pauses for Delay,
 	// at once when Enter is pressed or the field is cleared, and never
-	// twice in a row with the same text.
+	// twice in a row with the same text. Changes made by SetText,
+	// Replace and Clear call it too, as they call OnChange.
 	OnSearch func(string)
 	// Delay is how long typing must pause before OnSearch runs. Zero
 	// means 250 ms; a negative delay runs it on every change.

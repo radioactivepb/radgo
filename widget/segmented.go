@@ -48,6 +48,7 @@ type SegmentedControl struct {
 	segs  []segItem
 	sel   int
 	hover int
+	bound bindSlot[int] // BindSelected
 }
 
 type segItem struct {
@@ -111,6 +112,17 @@ func (s *SegmentedControl) Select(i int) {
 	s.accessChanged()
 }
 
+// BindSelected keeps the selected segment and v in step until unbind:
+// the control selects v's value now and whenever it changes (as Select:
+// -1 clears, other values outside the segments are ignored), and the
+// user's choices set v before OnChange is called. Binding again (or
+// BindSelected(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (s *SegmentedControl) BindSelected(v *Value[int]) (unbind func()) {
+	return s.bound.bind(v, s.Select)
+}
+
 func (s *SegmentedControl) changed() {
 	s.Relayout()
 	s.Invalidate()
@@ -123,6 +135,7 @@ func (s *SegmentedControl) pick(i int) {
 		return
 	}
 	s.Select(i)
+	s.bound.edited(i)
 	if s.OnChange != nil {
 		s.OnChange(i)
 	}

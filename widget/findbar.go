@@ -83,7 +83,15 @@ const findRefreshDelay = 150 * time.Millisecond
 // Make one with NewFindBar; the zero FindBar is not usable.
 type FindBar struct {
 	Flex
+	// OnChange, if set, is called with the query and options when the
+	// user edits the query or turns an option on or off (its button,
+	// or Alt+C, Alt+W, Alt+R), so an app can remember them. SetQuery,
+	// SetOptions and the query that opening the bar takes from the
+	// selection do not call it.
+	OnChange func(query string, o FindOptions)
+
 	target findTarget
+	quiet  bool // the program is setting the query
 
 	bar        *Toolbar
 	replRow    *Flex
@@ -136,7 +144,12 @@ func (f *FindBar) build() {
 	f.query = NewTextField("")
 	f.query.Grow = 1
 	f.query.MinW = 120
-	f.query.OnChange = func(string) { f.queryChanged() }
+	f.query.OnChange = func(string) {
+		f.queryChanged()
+		if !f.quiet {
+			f.userChanged()
+		}
+	}
 	f.query.OnKey = f.fieldKey
 	f.repl = NewTextField("")
 	f.repl.Grow = 1
@@ -232,7 +245,7 @@ func (f *FindBar) open(replace bool) {
 			if f.opts.Regexp {
 				s = regexp.QuoteMeta(s)
 			}
-			f.query.SetText(s) // OnChange searches
+			f.setQuery(s)
 		}
 	}
 	if !f.opened {
@@ -299,7 +312,22 @@ func (f *FindBar) Query() string { return f.query.Text() }
 
 // SetQuery sets the text searched for and, when the bar is open,
 // selects the first match from the target's selection on.
-func (f *FindBar) SetQuery(s string) { f.query.SetText(s) }
+func (f *FindBar) SetQuery(s string) { f.setQuery(s) }
+
+// setQuery sets the query for the program: the field's OnChange
+// searches, but OnChange is not called.
+func (f *FindBar) setQuery(s string) {
+	f.quiet = true
+	defer func() { f.quiet = false }()
+	f.query.SetText(s)
+}
+
+// userChanged tells OnChange of the user's edit.
+func (f *FindBar) userChanged() {
+	if f.OnChange != nil {
+		f.OnChange(f.query.Text(), f.opts)
+	}
+}
 
 // Replacement returns the text Replace and ReplaceAll put in place of a
 // match.
@@ -334,6 +362,7 @@ func (f *FindBar) setOption(i int, on bool) {
 		o.Regexp = on
 	}
 	f.SetOptions(o)
+	f.userChanged()
 }
 
 // Matches returns the 1-based index of the selected match (0 when the

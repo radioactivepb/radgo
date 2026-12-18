@@ -60,7 +60,13 @@
 //	}
 //
 // Rules repeat in local time across daylight saving changes, in the
-// Gregorian calendar only (no RFC 7529 RSCALE). Expansion work is
+// Gregorian calendar only (no RFC 7529 RSCALE). A local time a rule
+// makes in a daylight saving gap does not exist and is left out, not
+// counted toward COUNT (RFC 5545 3.3.10): FREQ=HOURLY from midnight on
+// the day New York goes from 02:00 to 03:00 gives 00:00, 01:00, 03:00.
+// A time that occurs twice is the first. A DTSTART, RDATE, EXDATE or
+// RECURRENCE-ID written in a gap moves forward by the gap (3.3.5), and
+// a series starting in a gap keeps its written time on later days. Expansion work is
 // bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules
 // such as FREQ=SECONDLY with every BYxxx value end with ErrTooLarge
 // instead of running for hours; a window far from DTSTART is reached

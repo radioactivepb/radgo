@@ -121,7 +121,7 @@ func timeZone(vtz *Component, b *budget) (*time.Location, error) {
 	lo := daysFromCivil(tzFirstYear, 1, 1) * secsPerDay
 	hi := daysFromCivil(tzHorizon+1, 1, 1) * secsPerDay
 	for _, o := range obs {
-		s, err := newRecurSet(o.start, o.rules, o.dates, nil, time.UTC, b)
+		s, err := newRecurSet(o.start, wallOf(o.start), o.rules, o.dates, nil, time.UTC, b)
 		if err != nil {
 			return nil, bad(err.Error())
 		}

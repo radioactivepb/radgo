@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -69,12 +70,20 @@ func (o *ExpandOptions) get() (ExpandOptions, *budget) {
 // the rule makes.
 //
 // Rules repeat in Start's local time: an event at 09:00 Europe/Berlin
-// stays at 09:00 across daylight saving changes. A local time that falls
-// in a daylight saving gap moves forward by the gap, and one that occurs
-// twice means the first (RFC 5545 3.3.5).
+// stays at 09:00 across daylight saving changes. A local time a rule
+// makes that does not exist (it falls in a daylight saving gap) is left
+// out and not counted toward COUNT (RFC 5545 3.3.10), so FREQ=HOURLY
+// from midnight on the day clocks go forward from 02:00 to 03:00 gives
+// 00:00, 01:00, 03:00. A local time that occurs twice means the first.
+// Start, Dates and Exceptions in a gap move forward by the gap
+// (RFC 5545 3.3.5).
 type Recurrence struct {
 	// Start is DTSTART: a date, a floating time or a time in a zone
-	// (the zone of Start.Time).
+	// (the zone of Start.Time). A time.Time cannot hold a local time
+	// in a gap, so a series that starts at 02:30 on the day clocks go
+	// from 02:00 to 03:00 cannot be given here: Start 03:30 repeats at
+	// 03:30. Occurrences reads DTSTART's text and keeps 02:30 for the
+	// following days.
 	Start Time
 	// Rules are the RRULE values, normally one.
 	Rules []Rule
@@ -96,7 +105,7 @@ type Recurrence struct {
 func (r *Recurrence) Between(from, to time.Time, opt *ExpandOptions) iter.Seq2[Time, error] {
 	return func(yield func(Time, error) bool) {
 		o, b := opt.get()
-		s, err := newRecurSet(r.Start, r.Rules, r.Dates, r.Exceptions, o.Floating, b)
+		s, err := newRecurSet(r.Start, wallOf(r.Start), r.Rules, r.Dates, r.Exceptions, o.Floating, b)
 		if err != nil {
 			yield(Time{}, err)
 			return
@@ -145,12 +154,13 @@ type frame struct {
 	tod            int64          // Start's time of day, for DATE values in a DATE-TIME set
 }
 
-func newFrame(start Time, float *time.Location) frame {
+// newFrame makes the frame of a set that starts at start, whose wall
+// clock is w (wallOf(start) unless DTSTART's text named a gap time).
+func newFrame(start Time, w int64, float *time.Location) frame {
 	f := frame{date: start.Date, floating: start.Floating && !start.Date, float: float}
 	if !f.date && !f.floating {
 		f.loc = start.Location()
 	}
-	w := wallOf(start)
 	f.tod = w - floorDiv(w, secsPerDay)*secsPerDay
 	return f
 }
@@ -210,6 +220,11 @@ func (f frame) keyOf(t Time) int64 {
 		return w
 	}
 	return wallToInstant(w, f.loc)
+}
+
+// exists reports whether wall time w exists in the frame's zone.
+func (f frame) exists(w int64) bool {
+	return wallIn(wallToInstant(w, f.loc), f.loc) == w
 }
 
 // fromWall converts a wall time of a rule to a key.
@@ -298,15 +313,16 @@ type recurSet struct {
 	started      bool
 }
 
-func newRecurSet(start Time, rules []Rule, dates, ex []Time, float *time.Location, b *budget) (*recurSet, error) {
+// newRecurSet makes the set; sw is the start's wall clock, which the
+// rules repeat (see newFrame).
+func newRecurSet(start Time, sw int64, rules []Rule, dates, ex []Time, float *time.Location, b *budget) (*recurSet, error) {
 	if start.IsZero() {
 		return nil, errors.New("ics: recurrence without a start")
 	}
 	if float == nil {
 		float = time.UTC
 	}
-	f := newFrame(start, float)
-	sw := wallOf(start)
+	f := newFrame(start, sw, float)
 	if f.date {
 		sw = floorDiv(sw, secsPerDay) * secsPerDay
 	}
@@ -323,6 +339,9 @@ func newRecurSet(start Time, rules []Rule, dates, ex []Time, float *time.Locatio
 		it, err := newRuleIter(r, sw, f.date, b)
 		if err != nil {
 			return nil, err
+		}
+		if f.loc != nil && f.loc != time.UTC {
+			it.exists = f.exists
 		}
 		rs := &ruleStream{it: it, until: maxWall, want: true}
 		if r.Count == 0 && !r.Until.IsZero() {
@@ -454,12 +473,21 @@ var expandable = []string{"VEVENT", "VTODO", "VJOURNAL"}
 // Recurring components are expanded with Recurrence; components with
 // the same UID and a RECURRENCE-ID replace the instance they name. A
 // RANGE=THISANDFUTURE parameter is not applied: such an override
-// replaces only its own instance. Components without a DTSTART are
-// skipped. A zero to means no end.
+// replaces only its own instance. When several overrides name the same
+// instance, the one with the highest SEQUENCE wins (the later one on a
+// tie). Components without a DTSTART are skipped. A zero to means no
+// end.
+//
+// DTSTART, RDATE, EXDATE and RECURRENCE-ID are read as written: a
+// series whose DTSTART is in a daylight saving gap starts at the time
+// moved forward by the gap and repeats the written time on later days
+// (see Recurrence).
 //
 // A component that cannot be expanded (a bad RRULE, an unknown TZID)
 // yields its error with Occurrence.Component set, and iteration goes on
-// with the others. Going over a limit yields an error wrapping
+// with the others. An override that cannot be read yields its error the
+// same way, and the master's other instances are kept (the instance it
+// names is left out when its RECURRENCE-ID can be read). Going over a limit yields an error wrapping
 // ErrTooLarge and ends the iteration.
 func Occurrences(cal *Component, from, to time.Time, opt *ExpandOptions) iter.Seq2[Occurrence, error] {
 	return func(yield func(Occurrence, error) bool) {
@@ -515,6 +543,11 @@ func Occurrences(cal *Component, from, to time.Time, opt *ExpandOptions) iter.Se
 				continue
 			}
 			if src != nil {
+				for _, e := range src.errs {
+					if !yield(Occurrence{Component: e.c}, e.err) {
+						return
+					}
+				}
 				h.add(src)
 			}
 		}
@@ -595,6 +628,22 @@ type compSource struct {
 	pendInst int64
 	pendOK   bool
 	seq      int
+	errs     []compErr // overrides that could not be read
+}
+
+type compErr struct {
+	c   *Component
+	err error
+}
+
+// sequenceOf returns a component's SEQUENCE, 0 when absent or bad.
+func sequenceOf(c *Component) int {
+	if p := c.Get("SEQUENCE"); p != nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(p.Value)); err == nil {
+			return n
+		}
+	}
+	return 0
 }
 
 func newCompSource(c *Component, overrides []*Component, o ExpandOptions, b *budget, w window) (*compSource, error) {
@@ -602,11 +651,11 @@ func newCompSource(c *Component, overrides []*Component, o ExpandOptions, b *bud
 	if dp == nil {
 		return nil, nil
 	}
-	start, err := dp.Time(o.Resolve)
+	start, sw, err := propTime(dp, o.Resolve)
 	if err != nil {
 		return nil, err
 	}
-	src := &compSource{comp: c, f: newFrame(start, o.Floating), w: w}
+	src := &compSource{comp: c, f: newFrame(start, sw, o.Floating), w: w}
 	if src.len, err = componentLength(c, start, src.f, o.Resolve); err != nil {
 		return nil, err
 	}
@@ -627,7 +676,7 @@ func newCompSource(c *Component, overrides []*Component, o ExpandOptions, b *bud
 		dates = append(dates, ts...)
 	}
 	for _, p := range c.All("EXDATE") {
-		ts, err := p.Times(o.Resolve)
+		ts, err := propTimes(p, o.Resolve)
 		if err != nil {
 			return nil, err
 		}
@@ -636,18 +685,50 @@ func newCompSource(c *Component, overrides []*Component, o ExpandOptions, b *bud
 	if err := b.charge(int64(len(overrides))); err != nil {
 		return nil, err
 	}
+	// Of the overrides that name one instance, the highest SEQUENCE
+	// wins (the later on a tie). A bad override yields its error but
+	// leaves the master's other instances.
+	type ridKey struct {
+		day bool
+		k   int64
+	}
+	type pick struct {
+		c   *Component
+		rid Time
+		seq int
+	}
+	var picks []pick
+	idx := map[ridKey]int{}
 	for _, ov := range overrides {
-		rid, err := ov.Get("RECURRENCE-ID").Time(o.Resolve)
+		rid, _, err := propTime(ov.Get("RECURRENCE-ID"), o.Resolve)
 		if err != nil {
+			src.errs = append(src.errs, compErr{ov, err})
+			continue
+		}
+		k := ridKey{k: src.f.keyOf(rid)}
+		if rid.Date && !src.f.date {
+			k = ridKey{day: true, k: floorDiv(wallOf(rid), secsPerDay)}
+		}
+		p := pick{ov, rid, sequenceOf(ov)}
+		if i, ok := idx[k]; !ok {
+			idx[k] = len(picks)
+			picks = append(picks, p)
+		} else if p.seq >= picks[i].seq {
+			picks[i] = p
+		}
+	}
+	for _, p := range picks {
+		src.overKeys.add(src.f, p.rid)
+		one, err := newCompSource(p.c, nil, o, b, w)
+		if errors.Is(err, ErrTooLarge) {
 			return nil, err
 		}
-		src.overKeys.add(src.f, rid)
-		one, err := newCompSource(ov, nil, o, b, w)
 		if err != nil {
-			return nil, err
+			src.errs = append(src.errs, compErr{p.c, err})
+			continue
 		}
 		if one != nil && one.ok {
-			one.head.RecurrenceID = rid
+			one.head.RecurrenceID = p.rid
 			src.overs = append(src.overs, overOcc{one.head, one.headInst})
 		}
 	}
@@ -658,7 +739,7 @@ func newCompSource(c *Component, overrides []*Component, o ExpandOptions, b *bud
 		oc := Occurrence{Start: src.f.timeOf(k), End: src.f.timeOf(src.endKey(k)), Component: c}
 		oc.RecurrenceID = oc.Start
 		if rid := c.Get("RECURRENCE-ID"); rid != nil {
-			if t, err := rid.Time(o.Resolve); err == nil {
+			if t, _, err := propTime(rid, o.Resolve); err == nil {
 				oc.RecurrenceID = t
 			}
 		}
@@ -666,7 +747,7 @@ func newCompSource(c *Component, overrides []*Component, o ExpandOptions, b *bud
 			src.pending, src.pendInst, src.pendOK = &oc, src.f.instant(k), true
 		}
 	} else {
-		src.set, err = newRecurSet(start, rules, dates, ex, o.Floating, b)
+		src.set, err = newRecurSet(start, sw, rules, dates, ex, o.Floating, b)
 		if err != nil {
 			return nil, err
 		}
@@ -753,7 +834,7 @@ func componentLength(c *Component, start Time, f frame, resolve func(string) (*t
 		endP = c.Get("DUE")
 	}
 	if endP != nil {
-		end, err := endP.Time(resolve)
+		end, _, err := propTime(endP, resolve)
 		if err != nil {
 			return length{}, err
 		}
@@ -782,16 +863,59 @@ func componentLength(c *Component, start Time, f frame, resolve func(string) (*t
 	return length{}, nil
 }
 
+// propTime is Property.Time that keeps the wall clock written: it also
+// returns the value's wall seconds, and a zoned time in a daylight
+// saving gap, which time.Date moves backward, moves forward by the gap
+// (RFC 5545 3.3.5).
+func propTime(p *Property, resolve func(string) (*time.Location, error)) (Time, int64, error) {
+	t, err := p.Time(resolve)
+	if err != nil {
+		return t, 0, err
+	}
+	t, w := keepWall(t, p.Value)
+	return t, w, nil
+}
+
+// propTimes is Property.Times with propTime's gap handling.
+func propTimes(p *Property, resolve func(string) (*time.Location, error)) ([]Time, error) {
+	ts, err := p.Times(resolve)
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range strings.Split(p.Value, ",") {
+		if i < len(ts) {
+			ts[i], _ = keepWall(ts[i], v)
+		}
+	}
+	return ts, nil
+}
+
+func keepWall(t Time, text string) (Time, int64) {
+	text = strings.ToUpper(strings.TrimSpace(text))
+	if t.Date || t.Floating || strings.HasSuffix(text, "Z") {
+		return t, wallOf(t)
+	}
+	u, err := ParseDateTime(text, time.UTC)
+	if err != nil {
+		return t, wallOf(t)
+	}
+	w := u.Unix()
+	if loc := t.Location(); wallOf(t) != w {
+		t.Time = time.Unix(wallToInstant(w, loc), 0).In(loc)
+	}
+	return t, w
+}
+
 // rdateTimes reads an RDATE, taking the start of each PERIOD value.
 func rdateTimes(p *Property, resolve func(string) (*time.Location, error)) ([]Time, error) {
 	if !strings.EqualFold(p.Params.Get("VALUE"), "PERIOD") {
-		return p.Times(resolve)
+		return propTimes(p, resolve)
 	}
 	var out []Time
 	for _, v := range strings.Split(p.Value, ",") {
 		startS, _, _ := strings.Cut(strings.TrimSpace(v), "/")
 		q := &Property{Name: p.Name, Params: Params{"TZID": p.Params["TZID"]}, Value: startS}
-		t, err := q.Time(resolve)
+		t, _, err := propTime(q, resolve)
 		if err != nil {
 			return nil, err
 		}

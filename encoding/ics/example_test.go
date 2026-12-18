@@ -73,6 +73,25 @@ func ExampleRule() {
 	// Tue Mar 9 18:30
 }
 
+// Expand a DTSTART that the rule does not make: the start is in the set
+// but COUNT counts only the rule's own instances, so COUNT=2 gives three.
+func ExampleRecurrence() {
+	start := time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC) // a Monday
+	r := ics.Rule{Freq: ics.Weekly, ByDay: []ics.WeekdayNum{{Day: time.Tuesday}}, Count: 2, WeekStart: time.Monday}
+	rec := ics.Recurrence{Start: ics.Time{Time: start}, Rules: []ics.Rule{r}}
+	for t, err := range rec.Between(time.Time{}, time.Time{}, nil) {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(t.Format("Mon Jan 2 15:04"))
+	}
+	// Output:
+	// Mon Jan 4 09:00
+	// Tue Jan 5 09:00
+	// Tue Jan 12 09:00
+}
+
 // List the occurrences of a calendar's events in a window: a weekly
 // event in a zone given by VTIMEZONE, one instance moved and one
 // cancelled.

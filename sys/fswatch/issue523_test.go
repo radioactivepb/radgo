@@ -190,6 +190,38 @@ func TestIssue523RemoveCoversAdd(t *testing.T) {
 	})
 }
 
+// Remove of a recursive root also ends a recursive root below it: a
+// directory made later below the inner root, after only that directory
+// was added again with Add, is not watched.
+func TestIssue523RemoveNestedRoot(t *testing.T) {
+	eachBackend(t, func(t *testing.T, o *Options) {
+		root := t.TempDir()
+		sub := filepath.Join(root, "sub")
+		if err := os.Mkdir(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w := newW(t, o)
+		for _, p := range []string{root, sub} {
+			if err := w.AddRecursive(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Remove(root); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Add(sub); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(sub, "new"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		drain(t, w, settle(w))
+		if got := watchedPaths(t, w); !slices.Equal(got, []string{sub}) {
+			t.Errorf("watched: %v, want only %s", got, sub)
+		}
+	})
+}
+
 // A directory moved out of a recursive root is no longer watched; one
 // moved in is.
 func TestIssue523MoveOutAndIn(t *testing.T) {

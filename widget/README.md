@@ -1039,12 +1039,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) AccessRequest(key int, r a11y.Request) bool](<#Table.AccessRequest>)
   - [func (t \*Table) Arrange()](<#Table.Arrange>)
   - [func (t \*Table) ColumnMenuItems() []\*MenuItem](<#Table.ColumnMenuItems>)
+  - [func (t \*Table) ColumnOrder() []int](<#Table.ColumnOrder>)
   - [func (t \*Table) Cursor() window.Cursor](<#Table.Cursor>)
   - [func (t \*Table) Event(e Event) bool](<#Table.Event>)
   - [func (t \*Table) List() \*List](<#Table.List>)
   - [func (t \*Table) Measure(c Constraints) Size](<#Table.Measure>)
+  - [func (t \*Table) MoveColumn(col, pos int)](<#Table.MoveColumn>)
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
+  - [func (t \*Table) SetColumnOrder(order []int)](<#Table.SetColumnOrder>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
   - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
   - [func (t \*Table) SetSortColumn(col int, ascending bool)](<#Table.SetSortColumn>)
@@ -1246,6 +1249,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Tree[N]) SetChecked(n N, on bool) bool](<#Tree[N].SetChecked>)
   - [func (t \*Tree[N]) SetExpanded(n N, open bool)](<#Tree[N].SetExpanded>)
   - [func (t \*Tree[N]) SetRoots(roots []N)](<#Tree[N].SetRoots>)
+- [type TreeTable](<#TreeTable>)
+  - [func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) \*TreeTable[N]](<#NewTreeTable>)
+  - [func (tt \*TreeTable[N]) Refresh()](<#TreeTable[N].Refresh>)
+  - [func (tt \*TreeTable[N]) Tree() \*Tree[N]](<#TreeTable[N].Tree>)
 - [type TypeRole](<#TypeRole>)
 - [type TypeScale](<#TypeScale>)
 - [type TypeSpec](<#TypeSpec>)
@@ -12389,7 +12396,7 @@ type SavedState struct {
 <a name="SavedTable"></a>
 ## type SavedTable
 
-SavedTable is a Table's column widths, sorting and shown columns.
+SavedTable is a Table's column widths, sorting, shown columns and column order.
 
 ```go
 type SavedTable struct {
@@ -12406,6 +12413,10 @@ type SavedTable struct {
     // SortColumn and Ascending are Table.SortColumn's, when Sorted.
     SortColumn int  `toml:"sort-column"`
     Ascending  bool `toml:"ascending"`
+    // Order is Table.ColumnOrder, when the user has moved a column;
+    // empty when the columns are in their own order, and in state
+    // saved before radui 2.1.
+    Order []int `toml:"order,omitempty"`
 }
 ```
 
@@ -14042,7 +14053,7 @@ State returns the current state: the window's (from the last call to Window), an
 func (k *StateKeeper) Table(key string, t *Table)
 ```
 
-Table restores t's column widths, shown and hidden columns and sort column, if any, and keeps them under key. Widths and shown columns are each restored only when their saved number of columns matches t's; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A hidden column's width is saved and restored like any other, so it comes back at its width when shown. Saved state never hides a NoHide column or every column. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match, also when that column is hidden.
+Table restores t's column widths, shown and hidden columns, column order and sort column, if any, and keeps them under key. Widths, shown columns and the order are each restored only when their saved number of columns matches t's, and the order only when it lists each column once; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A hidden column's width is saved and restored like any other, so it comes back at its width when shown. Saved state never hides a NoHide column or every column. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match, also when that column is hidden.
 
 <a name="StateKeeper.Tabs"></a>
 ### func (\*StateKeeper) Tabs
@@ -14593,14 +14604,17 @@ In a right\-to\-left layout (Base.Direction) the columns run from the right, cel
 
 Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns.
 
-Make one with NewTable; the zero Table has no rows.
+With ReorderColumns set the user moves a column by dragging its header sideways. Moving a column changes where it is shown, not its index: Columns, Cell, OnSort and the rest keep counting columns as the app made them, and ColumnOrder gives the order they are shown in.
+
+Make one with NewTable; the zero Table has no rows. TreeTable is a Table whose rows are a Tree's.
 
 ```go
 type Table struct {
     Base
-    // Columns are the columns in reading order: left to right, or right
-    // to left in a right-to-left layout. The table writes a column's
-    // Width when the user resizes it.
+    // Columns are the columns, shown in reading order (left to right,
+    // or right to left in a right-to-left layout) unless they were
+    // moved (ReorderColumns, SetColumnOrder). The table writes a
+    // column's Width when the user resizes it.
     Columns []TableColumn
     // Cell returns the text of a cell. It must be set.
     Cell func(row, col int) string
@@ -14630,6 +14644,14 @@ type Table struct {
     // be reached from the keyboard on its own: put ColumnMenuItems in a
     // menu that can, such as a View menu or the rows' context menu.
     ColumnMenu bool
+    // ReorderColumns lets the user move a column by dragging its header
+    // sideways and dropping it between two others; a plain click on a
+    // header still sorts, on release. Dragging cannot reach the keyboard:
+    // offer MoveColumn in a menu too, such as "Move Column Left".
+    ReorderColumns bool
+    // OnColumnOrder, if set, is called after the user moved a column,
+    // with the new ColumnOrder.
+    OnColumnOrder func(order []int)
     // contains filtered or unexported fields
 }
 ```
@@ -14804,6 +14826,52 @@ func (t *Table) ColumnMenuItems() []*MenuItem
 
 ColumnMenuItems returns a check item per column, by title, that shows or hides it: the menu ColumnMenu opens. Columns without a title are left out. The item of the only shown column, and of NoHide columns, is disabled.
 
+<a name="Table.ColumnOrder"></a>
+### func (\*Table) ColumnOrder
+
+```go
+func (t *Table) ColumnOrder() []int
+```
+
+ColumnOrder returns the column indexes in the order the columns are shown, in reading order, hidden columns included: [0 1 2] until a column is moved.
+
+<details><summary>Example</summary>
+<p>
+
+Column order is saved with the rest of a table's layout.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	t := widget.NewTable([]widget.TableColumn{{Title: "Name"}, {Title: "Size"}, {Title: "Kind"}}, 0,
+		func(row, col int) string { return "" })
+	t.ReorderColumns = true
+	t.MoveColumn(0, 2) // as a drag of Name past Kind would
+	fmt.Println(t.ColumnOrder())
+
+	k := widget.NewStateKeeper(widget.SavedState{})
+	k.Table("files", t)
+	fmt.Println(k.State().Tables["files"].Order)
+}
+```
+
+#### Output
+
+```
+[1 2 0]
+[1 2 0]
+```
+
+</p>
+</details>
+
 <a name="Table.Cursor"></a>
 ### func (\*Table) Cursor
 
@@ -14840,6 +14908,15 @@ func (t *Table) Measure(c Constraints) Size
 
 Measure returns the size the Table wants within c (Widget).
 
+<a name="Table.MoveColumn"></a>
+### func (\*Table) MoveColumn
+
+```go
+func (t *Table) MoveColumn(col, pos int)
+```
+
+MoveColumn moves column col to position pos of ColumnOrder, counting hidden columns; pos is clamped to the first or last position. It does nothing for a column out of range, and does not call OnColumnOrder.
+
 <a name="Table.Paint"></a>
 ### func (\*Table) Paint
 
@@ -14857,6 +14934,15 @@ func (t *Table) Refresh()
 ```
 
 Refresh redraws the cells after the data changed.
+
+<a name="Table.SetColumnOrder"></a>
+### func (\*Table) SetColumnOrder
+
+```go
+func (t *Table) SetColumnOrder(order []int)
+```
+
+SetColumnOrder shows the columns in order, which lists every column index once, in reading order, as ColumnOrder returns it. It ignores an order that does not, and does not call OnColumnOrder.
 
 <a name="Table.SetCount"></a>
 ### func (\*Table) SetCount
@@ -17683,6 +17769,136 @@ func (t *Tree[N]) SetRoots(roots []N)
 ```
 
 SetRoots replaces the top\-level nodes.
+
+<a name="TreeTable"></a>
+## type TreeTable
+
+TreeTable is a Table whose rows are the nodes of a Tree: a file manager's details view with folders that open in place, a debugger's variables, an outline with columns. One column, TreeColumn, shows the hierarchy (the expander arrow, indent, check box and icon of Tree, then the cell's text); the others are cells as in Table.
+
+Columns, sorting, resizing, hiding, ReorderColumns and the column menu are the Table's, and so is the header. The rows, their expansion, checks, icons, keyboard handling (Right and Left open and close nodes) and the selection are the Tree's (TreeTable.Tree): use it for SetRoots, SetExpanded, Node, SelectedNodes, OnExpand, Icon, Checkable and HasChildren. Row indexes, in Table.OnCellClick and List, are the Tree's rows: Tree().Node(row) names the node.
+
+The rows come from the hierarchy: after it changes, call Refresh, not SetCount. Table.PaintCell is not called for TreeColumn. Sorting is the app's: OnSort sorts each node's children, then calls Refresh. Keep the layout with StateKeeper.Table(key, &tt.Table) and KeepTree(k, key, tt.Tree(), id).
+
+Make one with NewTreeTable; the zero TreeTable is not usable.
+
+```go
+type TreeTable[N comparable] struct {
+    Table
+    // TreeColumn is the index of the column that shows the hierarchy;
+    // 0 by default. Its text is the node's label for type-ahead and
+    // rename. Give it NoHide: while it is hidden no arrows are drawn,
+    // though the keyboard still opens and closes nodes.
+    TreeColumn int
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A file manager's details view: folders open in place in the Name column, sorting sorts each folder's entries, and the user can drag headers to put the columns in another order.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	type entry struct {
+		name string
+		size int
+		kids []*entry
+	}
+	root := &entry{name: "src", kids: []*entry{
+		{name: "main.go", size: 900},
+		{name: "util", kids: []*entry{{name: "io.go", size: 300}}},
+	}}
+	tt := widget.NewTreeTable(
+		[]widget.TableColumn{{Title: "Name", NoHide: true}, {Title: "Size", Width: 90}},
+		[]*entry{root},
+		func(e *entry) []*entry { return e.kids },
+		func(e *entry, col int) string {
+			if col == 1 && e.kids == nil {
+				return fmt.Sprint(e.size, " B")
+			}
+			if col == 1 {
+				return "--" // a folder
+			}
+			return e.name
+		})
+	tt.ReorderColumns = true
+	tt.ColumnMenu = true
+	tt.Tree().HasChildren = func(e *entry) bool { return e.kids != nil }
+	tt.OnSort = func(col int, asc bool) {
+		var sortAll func(es []*entry)
+		sortAll = func(es []*entry) {
+			slices.SortFunc(es, func(a, b *entry) int {
+				d := a.size - b.size
+				if col == 0 {
+					d = strings.Compare(a.name, b.name)
+				}
+				if !asc {
+					d = -d
+				}
+				return d
+			})
+			for _, e := range es {
+				sortAll(e.kids)
+			}
+		}
+		sortAll(root.kids)
+		tt.Refresh()
+	}
+	tt.Tree().SetExpanded(root, true)
+	for i := range tt.List().Count() {
+		fmt.Println(tt.Tree().Node(i).name, tt.Cell(i, 1))
+	}
+}
+```
+
+#### Output
+
+```
+src --
+main.go 900 B
+util --
+```
+
+</p>
+</details>
+
+<a name="NewTreeTable"></a>
+### func NewTreeTable
+
+```go
+func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) *TreeTable[N]
+```
+
+NewTreeTable returns a tree table with the given columns and top\-level nodes. children returns a node's children (Tree.Children) and cell the text of a node's cell in column col; both must be set.
+
+<a name="TreeTable[N].Refresh"></a>
+### func (\*TreeTable[N]) Refresh
+
+```go
+func (tt *TreeTable[N]) Refresh()
+```
+
+Refresh rebuilds the rows after the hierarchy or its data changed, keeping expansion and, where the nodes still exist, the selection.
+
+<a name="TreeTable[N].Tree"></a>
+### func (\*TreeTable[N]) Tree
+
+```go
+func (tt *TreeTable[N]) Tree() *Tree[N]
+```
+
+Tree returns the rows: use it for the hierarchy, expansion, checks, icons and selection. Its RowLabel and PaintRow belong to the tree table; leave them as they are.
 
 <a name="TypeRole"></a>
 ## type TypeRole

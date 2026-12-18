@@ -259,7 +259,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 
 | Package | What it does |
 |---|---|
-| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders; detection of an unknown text's encoding, line endings and binary data (experimental, 2.1). |
 | `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 18 properties and set operations. `CompileOniguruma` takes Oniguruma syntax (TextMate grammars, Ruby): atomic groups, possessive quantifiers, `\G`, `\g<name>` subexpression calls, POSIX brackets, nested classes. |
 | `text/intern` | String interning: names become small integers that compare with `==`. |
 | `text/buffer` | Editor text buffer: a persistent piece tree with O(log n) edits, undo/redo with groups and typing merge, multi-cursor `Apply`, marks that follow edits, change watchers with line deltas, O(1) snapshots for background readers, line/column and UTF-16 positions, grapheme and word cursor movement. |

@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -237,6 +238,21 @@ func TestDocumentConfirmClose(t *testing.T) {
 	if !h.closed || !reflect.DeepEqual(app.saves, []string{p}) {
 		t.Errorf("Save then close: closed %v saves %v", h.closed, app.saves)
 	}
+	// A second request while the question shows replaces the first:
+	// Open, then closing the window, then Don't Save closes without
+	// asking for a file to open.
+	h.closed = false
+	doc.SetModified(true)
+	n := len(h.dialogs)
+	doc.Open()
+	r.Close()
+	if len(r.Layers()) != 1 {
+		t.Fatalf("layers %d", len(r.Layers()))
+	}
+	documentDialogButton(t, r, "Don't Save")
+	if !h.closed || len(h.dialogs) != n {
+		t.Errorf("latest request: closed %v dialogs %d (was %d)", h.closed, len(h.dialogs), n)
+	}
 	// Escape cancels the question.
 	h.closed = false
 	doc.SetModified(true)
@@ -274,6 +290,12 @@ func TestDocumentOpenNewUndo(t *testing.T) {
 		t.Fatal("undo back to the clean mark still modified")
 	}
 	st.Do(undo.Func("type", func() error { return nil }, func() error { return nil }))
+	type state struct {
+		path     string
+		modified bool
+	}
+	var states []state
+	doc.OnChange = func() { states = append(states, state{doc.Path(), doc.Modified()}) }
 	doc.Open()
 	documentDialogButton(t, r, "Don't Save")
 	if len(h.dialogs) != 1 || h.dialogs[0].Mode != window.OpenFile {
@@ -286,6 +308,10 @@ func TestDocumentOpenNewUndo(t *testing.T) {
 	if h.title != "c.txt — Notes" {
 		t.Errorf("title %q", h.title)
 	}
+	if want := []state{{p, false}}; !reflect.DeepEqual(states, want) {
+		t.Errorf("OnChange during open saw %v, want %v", states, want)
+	}
+	doc.OnChange = nil
 	// A file that is gone: reported, taken off the MRU, state kept.
 	gone := filepath.Join(dir, "gone.txt")
 	mru.Add(gone)
@@ -346,6 +372,9 @@ func TestDocumentActionsStringsTitle(t *testing.T) {
 	}
 	documentAnswer(r, h)
 	r.SetStrings(Strings{Untitled: "Sans titre"})
+	if h.title != "Sans titre" { // refreshed by SetStrings alone
+		t.Errorf("title after SetStrings %q", h.title)
+	}
 	doc.SetModified(true)
 	if h.title != "Sans titre (edited)" {
 		t.Errorf("title %q", h.title)
@@ -366,4 +395,76 @@ func TestDocumentActionsStringsTitle(t *testing.T) {
 		}
 	}()
 	NewDocumentController(r, &DocumentOptions{Save: func(string) error { return nil }})
+}
+
+// documentLayerHas reports whether the top layer shows a label reading
+// text.
+func documentLayerHas(r *Root, text string) bool {
+	ls := r.Layers()
+	if len(ls) == 0 {
+		return false
+	}
+	found := false
+	Walk(ls[len(ls)-1].Widget, func(w Widget) bool {
+		if l, ok := w.(*Label); ok && l.Text() == text {
+			found = true
+		}
+		return true
+	})
+	return found
+}
+
+func TestDocumentDialogErrorTitles(t *testing.T) {
+	r, h, doc, _ := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	saved := 0
+	doc.SaveAs(func(ok bool) {
+		if !ok {
+			saved--
+		}
+	})
+	r.Handle(window.FileDialogEvent{ID: len(h.dialogs), Err: errors.New("no portal")})
+	r.Layout()
+	if saved != -1 || !documentLayerHas(r, "Could not save the file") {
+		t.Errorf("Save As dialog failure: done %d, alert titled for saving %v", saved, documentLayerHas(r, "Could not save the file"))
+	}
+	documentDialogButton(t, r, "OK")
+	doc.Open()
+	r.Handle(window.FileDialogEvent{ID: len(h.dialogs), Err: errors.New("no portal")})
+	r.Layout()
+	if !documentLayerHas(r, "Could not open the file") {
+		t.Error("Open dialog failure: alert not titled for opening")
+	}
+}
+
+func TestDocumentSystemRecentQueue(t *testing.T) {
+	dir := t.TempDir()
+	_, _, doc, _ := documentSetup(t, nil)
+	documentSystemRecent.Lock()
+	documentSystemRecent.paths = nil
+	documentSystemRecent.Unlock()
+	var want []string
+	for i := 0; i < 20; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("f%d.txt", i))
+		want = append(want, p)
+		doc.save(p, nil)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		documentSystemRecent.Lock()
+		got := append([]string(nil), documentSystemRecent.paths...)
+		documentSystemRecent.Unlock()
+		documentRecent.mu.Lock()
+		running := documentRecent.running
+		documentRecent.mu.Unlock()
+		if len(got) == len(want) && !running {
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("recent order %v", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("recent got %d of %d, running %v", len(got), len(want), running)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }

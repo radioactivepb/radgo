@@ -340,3 +340,70 @@ func TestDetectConcurrent(t *testing.T) {
 		<-done
 	}
 }
+
+// TestDetectRuleEdges pins rules of the detector that the other tests
+// do not reach: each case fails when its rule is loosened.
+func TestDetectRuleEdges(t *testing.T) {
+	// E0 must be followed by A0..BF: "abc\xE0\x80" is an overlong
+	// start, not a UTF-8 sequence cut by the end.
+	if _, ok := validUTF8Prefix([]byte("abc\xE0\x80")); ok {
+		t.Error(`validUTF8Prefix("abc\xE0\x80") = ok`)
+	}
+	if _, ok := validUTF8Prefix([]byte("abc\xE0\xA0")); !ok {
+		t.Error(`validUTF8Prefix("abc\xE0\xA0") = not ok`)
+	}
+	// utf8.FullRune already sends the bad second bytes above away
+	// before validUTF8Start sees them; check its own ranges directly.
+	for p, want := range map[string]bool{
+		"\xE0\x80": false, "\xE0\x9F": false, "\xE0\xA0": true,
+		"\xED\x9F": true, "\xED\xA0": false,
+		"\xF0\x8F": false, "\xF0\x90": true, "\xF4\x8F": true, "\xF4\x90": false,
+		"\xC3": true, "\xC1": false, "\xF5": false,
+	} {
+		if got := validUTF8Start([]byte(p)); got != want {
+			t.Errorf("validUTF8Start(%q) = %v", p, got)
+		}
+	}
+
+	// UTF-16BE text with one zero byte at an odd offset (U+0100 is
+	// 01 00): the zeros at even offsets still outnumber it more than
+	// three to one, so it is big-endian.
+	be := detectEncode(t, "UTF-16BE", "Hello \u0100 world, plain text here.\n")
+	if d := Detect(be, nil); d.Encoding != UTF16BE {
+		t.Errorf("UTF-16BE with one odd zero: %+v", d)
+	}
+
+	// Letters spread evenly over three script groups do not read as
+	// UTF-16 text: the two largest groups must hold 80% of them.
+	var mixed []byte
+	for range 10 {
+		for _, r := range "a\u00e9\u0430\u03b1 " { // Latin, Cyrillic, Greek
+			mixed = append(mixed, byte(r), byte(r>>8))
+		}
+	}
+	if e, _ := detectUTF16(mixed); e != nil {
+		t.Errorf("three even script groups read as %v", e)
+	}
+	// Two groups are fine.
+	var two []byte
+	for range 10 {
+		for _, r := range "a\u00e9\u0430 " {
+			two = append(two, byte(r), byte(r>>8))
+		}
+	}
+	if e, _ := detectUTF16(two); e != UTF16LE {
+		t.Errorf("two script groups read as %v", e)
+	}
+
+	// ASCII and a cut sequence: neither sure UTF-8 nor zero.
+	if d := Detect([]byte("abc\xC3"), nil); d.Encoding != UTF8 || d.Confidence != 0.5 {
+		t.Errorf(`Detect("abc\xC3") = %+v`, d)
+	}
+
+	// A line cut by the budget is cut after an ASCII byte below '0', so
+	// no legacy character is split.
+	got := nonASCIILines([]byte("\xe9\xe9\xe9 \xe9\xe9\xe9\xe9\xe9\xe9\xe9\nx"), 10)
+	if want := "\xe9\xe9\xe9 \n"; string(got) != want {
+		t.Errorf("nonASCIILines = %q, want %q", got, want)
+	}
+}

@@ -238,7 +238,8 @@ func (v *SettingsView) apply() {
 			// An empty section shows its title off the search.
 			show := !s.userHidden && (secAny || !searching && len(s.rows) == 0)
 			s.Base.SetHidden(!show)
-			pageAny = pageAny || secAny
+			// A match in a section the app hid does not show its page.
+			pageAny = pageAny || show
 		}
 		if searching {
 			p.SetHidden(!pageAny)
@@ -474,6 +475,11 @@ func (s *SettingsSection) Rows() []*SettingsRow { return s.rows }
 // where the search lets it. (The view hides sections with no matching
 // rows on its own; this is for the app's choice, such as a section that
 // does not apply on this platform.)
+//
+// This method shadows Base.SetHidden. Base.SetHidden, called through
+// WidgetBase or any Widget, changes only what is shown now, and the
+// view undoes it at its next filter. Hidden reports whether the section
+// is hidden now, by the app or by the search, not the app's choice.
 func (s *SettingsSection) SetHidden(h bool) {
 	s.userHidden = h
 	if s.page == nil {
@@ -582,13 +588,18 @@ func (r *SettingsRow) Title() string { return r.title.Text() }
 // Description returns the row's description.
 func (r *SettingsRow) Description() string { return r.desc.Text() }
 
-// SetDescription changes the description; "" hides it.
+// SetDescription changes the description; "" hides it. The control's
+// accessible description follows it unless the control already had
+// another one when the row was made, as in NewSettingsRow.
 func (r *SettingsRow) SetDescription(s string) {
+	old := r.desc.Text()
 	r.desc.SetText(s)
 	r.desc.SetHidden(s == "")
 	if r.control != nil {
-		r.control.WidgetBase().formDesc = s
-		r.control.WidgetBase().accessChanged()
+		if cb := r.control.WidgetBase(); cb.formDesc == old {
+			cb.formDesc = s
+			cb.accessChanged()
+		}
 	}
 	r.refilter()
 }
@@ -599,6 +610,11 @@ func (r *SettingsRow) Control() Widget { return r.control }
 // SetHidden hides the row whatever the search, or shows it again where
 // the search lets it, such as for a setting that applies only while
 // another is on.
+//
+// This method shadows Base.SetHidden. Base.SetHidden, called through
+// WidgetBase or any Widget, changes only what is shown now, and the
+// view undoes it at its next filter. Hidden reports whether the row is
+// hidden now, by the app or by the search, not the app's choice.
 func (r *SettingsRow) SetHidden(h bool) {
 	r.userHidden = h
 	if r.section == nil {

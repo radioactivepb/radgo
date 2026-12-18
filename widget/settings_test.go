@@ -247,3 +247,33 @@ func TestSettingsViewAccess(t *testing.T) {
 	}
 	_ = sw
 }
+
+// TestSettingsViewHiddenSectionSearch: a match only inside a section the
+// app hid neither shows its page nor hides the "No results" state.
+func TestSettingsViewHiddenSectionSearch(t *testing.T) {
+	v, _ := settingsTestView()
+	newTestRoot(t, 900, 600, v)
+	v.Pages()[1].Sections()[0].SetHidden(true) // Colours: Dark mode
+	v.SetQuery("dark")
+	if !v.Pages()[1].Hidden() || v.empty.Hidden() {
+		t.Errorf("page hidden=%v, empty state hidden=%v; want true, false", v.Pages()[1].Hidden(), v.empty.Hidden())
+	}
+}
+
+// TestSettingsRowDescriptionKeepsOwn: SetDescription, like
+// NewSettingsRow, leaves a control's own accessible description alone.
+func TestSettingsRowDescriptionKeepsOwn(t *testing.T) {
+	own := NewSwitch("", nil)
+	own.formDesc = "own"
+	r := NewSettingsRow("Row", "first", own)
+	r.SetDescription("second")
+	if own.formDesc != "own" {
+		t.Errorf("own description became %q", own.formDesc)
+	}
+	sw := NewSwitch("", nil)
+	r = NewSettingsRow("Row", "first", sw)
+	r.SetDescription("second")
+	if sw.formDesc != "second" {
+		t.Errorf("row's description not followed: %q", sw.formDesc)
+	}
+}

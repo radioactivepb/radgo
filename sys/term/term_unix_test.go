@@ -232,7 +232,7 @@ func TestMakeCbreak(t *testing.T) {
 }
 
 // readPassword runs ReadPassword on tty and types input on ptm once echo
-// is off, as a person would after the prompt.
+// is off and line input on, as a person would after the prompt.
 func readPassword(t *testing.T, ptm, tty *os.File, input string) ([]byte, error) {
 	t.Helper()
 	type result struct {
@@ -245,9 +245,9 @@ func readPassword(t *testing.T, ptm, tty *os.File, input string) ([]byte, error)
 		done <- result{b, err}
 	}()
 	end := time.Now().Add(wait)
-	for attrs(t, tty).s.t.Lflag&tECHO != 0 {
+	for l := attrs(t, tty).s.t.Lflag; l&tECHO != 0 || l&tICANON == 0; l = attrs(t, tty).s.t.Lflag {
 		if time.Now().After(end) {
-			t.Fatal("echo never went off")
+			t.Fatal("password mode never set")
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -290,6 +290,32 @@ func TestReadPassword(t *testing.T) {
 	}
 	if attrs(t, tty) != before {
 		t.Error("mode not restored")
+	}
+}
+
+// ReadPassword works from raw mode too, as in a full-screen program that
+// asks for a password: it turns line input and CR-to-NL on for the line,
+// then puts raw mode back.
+func TestReadPasswordFromRaw(t *testing.T) {
+	ptm, tty := openPty(t)
+	orig, err := MakeRaw(tty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer Restore(tty, orig)
+	raw := attrs(t, tty)
+	for _, c := range []struct{ in, want string }{
+		{"s3cret\r", "s3cret"},
+		{"typo\x7f\x7f\x7f\x7fright\r", "right"},
+	} {
+		b, err := readPassword(t, ptm, tty, c.in)
+		if err != nil || string(b) != c.want {
+			t.Errorf("typing %q: got %q, %v; want %q", c.in, b, err, c.want)
+		}
+		quiet(t, ptm, "echo of a password")
+		if attrs(t, tty) != raw {
+			t.Errorf("typing %q: raw mode not restored", c.in)
+		}
 	}
 }
 

@@ -56,7 +56,7 @@ type Tree[N comparable] struct {
 	Checkable bool
 	// OnCheck, if set, is called after the user checks or unchecks n,
 	// with on its new state; what is inside n and the rows above it have
-	// changed with it.
+	// changed with it. SetChecked and ClearChecks do not call it.
 	OnCheck func(n N, on bool)
 
 	checks   treeChecks[N]

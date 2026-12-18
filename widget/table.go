@@ -119,9 +119,14 @@ type Table struct {
 	// header still sorts, on release. Dragging cannot reach the keyboard:
 	// offer MoveColumn in a menu too, such as "Move Column Left".
 	ReorderColumns bool
-	// OnColumnOrder, if set, is called after the user moved a column,
-	// with the new ColumnOrder.
-	OnColumnOrder func(order []int)
+	// OnColumnsChange, if set, is called when the user shows or hides a
+	// column (ColumnMenu, ColumnMenuItems), resizes one by dragging
+	// a header edge, or moves one by dragging its header
+	// (ReorderColumns), after the table holds the change; read the new
+	// layout from Columns (Hidden, Width) and ColumnOrder to keep it.
+	// ShowColumn, setting Columns, SetColumnOrder and MoveColumn do not
+	// call it. New in 2.1.
+	OnColumnsChange func()
 
 	list    *List
 	widths  []float64 // computed, logical pixels
@@ -197,9 +202,12 @@ func (t *Table) headerH() float64 {
 
 // ShowColumn shows or hides column col (TableColumn.Hidden). It does
 // nothing for a column out of range.
-func (t *Table) ShowColumn(col int, show bool) {
+func (t *Table) ShowColumn(col int, show bool) { t.showColumn(col, show) }
+
+// showColumn is ShowColumn; it reports whether the column changed.
+func (t *Table) showColumn(col int, show bool) bool {
 	if col < 0 || col >= len(t.Columns) || t.Columns[col].Hidden == !show {
-		return
+		return false
 	}
 	t.Columns[col].Hidden = !show
 	if !show && t.drag == col {
@@ -208,6 +216,14 @@ func (t *Table) ShowColumn(col int, show bool) {
 	t.cells = nil
 	t.Relayout()
 	t.Invalidate()
+	return true
+}
+
+// columnsChanged calls OnColumnsChange, if set.
+func (t *Table) columnsChanged() {
+	if t.OnColumnsChange != nil {
+		t.OnColumnsChange()
+	}
 }
 
 // shownCount returns how many columns are not hidden.
@@ -224,7 +240,7 @@ func (t *Table) shownCount() int {
 // ColumnMenuItems returns a check item per column, by title, that shows
 // or hides it: the menu ColumnMenu opens. Columns without a title are
 // left out. The item of the only shown column, and of NoHide columns,
-// is disabled.
+// is disabled. Choosing an item calls OnColumnsChange.
 func (t *Table) ColumnMenuItems() []*MenuItem {
 	shown := t.shownCount()
 	var items []*MenuItem
@@ -238,7 +254,11 @@ func (t *Table) ColumnMenuItems() []*MenuItem {
 			Label:    c.Title,
 			Checked:  &on,
 			Disabled: c.NoHide && on || on && shown <= 1,
-			Action:   func() { t.ShowColumn(i, !on) },
+			Action: func() {
+				if t.showColumn(i, !on) {
+					t.columnsChanged()
+				}
+			},
 		})
 	}
 	return items
@@ -251,7 +271,7 @@ func (t *Table) ColumnOrder() []int { return slices.Clone(t.ord()) }
 
 // SetColumnOrder shows the columns in order, which lists every column
 // index once, in reading order, as ColumnOrder returns it. It ignores
-// an order that does not, and does not call OnColumnOrder.
+// an order that does not, and does not call OnColumnsChange.
 func (t *Table) SetColumnOrder(order []int) {
 	if !isColumnOrder(order, len(t.Columns)) {
 		return
@@ -261,7 +281,7 @@ func (t *Table) SetColumnOrder(order []int) {
 
 // MoveColumn moves column col to position pos of ColumnOrder, counting
 // hidden columns; pos is clamped to the first or last position. It does
-// nothing for a column out of range, and does not call OnColumnOrder.
+// nothing for a column out of range, and does not call OnColumnsChange.
 func (t *Table) MoveColumn(col, pos int) {
 	if col < 0 || col >= len(t.Columns) {
 		return
@@ -626,6 +646,7 @@ func (t *Table) Event(e Event) bool {
 			if w != t.Columns[t.drag].Width {
 				t.Columns[t.drag].Width = w
 				t.Relayout()
+				t.columnsChanged()
 			}
 			return true
 		}
@@ -753,7 +774,7 @@ func (t *Table) dropBefore() int {
 }
 
 // moveBefore moves column col before column before (-1: to the end) and
-// calls OnColumnOrder if that changed the order.
+// calls OnColumnsChange if that changed the order.
 func (t *Table) moveBefore(col, before int) {
 	if col == before {
 		return
@@ -771,9 +792,7 @@ func (t *Table) moveBefore(col, before int) {
 		return
 	}
 	t.setOrder(o)
-	if t.OnColumnOrder != nil {
-		t.OnColumnOrder(t.ColumnOrder())
-	}
+	t.columnsChanged()
 }
 
 // rowText joins a row's cells for assistive technologies, in the order

@@ -2279,7 +2279,7 @@ In a right\-to\-left layout (Base.Direction) the grid is mirrored, the first day
 
 Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start and end of the week, Page Up and Page Down move a month (with Shift, a year), and Enter or Space picks the day. The scroll wheel changes the month.
 
-Days are time.Time values at midnight in the location of the day given to NewCalendar or SetSelected (time.Local if none); only their year, month and day matter.
+Days are time.Time values at midnight in the location of the day given to NewCalendar or SetSelected (time.Local if none); only their year, month and day matter. A day whose clocks go forward over midnight has no midnight and starts when they have (01:00).
 
 Make one with NewCalendar; the zero Calendar is not usable.
 
@@ -3712,7 +3712,7 @@ Text returns the text the picker shows: the formatted date, or the placeholder.
 func (d *DatePicker) ThemeChanged()
 ```
 
-ThemeChanged drops the cached formatter, as the locale may change.
+ThemeChanged drops the cached formatter, as the locale may change. The widest date stays cached: widestDate makes it again when the face or the formatter's locale and style differ.
 
 <a name="DayState"></a>
 ## type DayState
@@ -5671,9 +5671,12 @@ type MarkdownView struct {
     // task box was ticked). The view already shows the new source.
     OnEdit func(src string)
     // OnReplace, if set, is called before OnEdit with the change alone:
-    // bytes [start, end) of the old source became text. An editor
-    // showing the same source applies it with TextArea.Replace, keeping
-    // its caret and undo history.
+    // bytes [start, end) of the old source became text. The offsets are
+    // into the view's own source (Markdown, before the change). An
+    // editor showing the same source applies it with TextArea.Replace,
+    // keeping its caret and undo history; an editor that may be ahead
+    // of the view (it sets the view's source after a pause) must first
+    // find the range in its own text, or drop the change.
     OnReplace func(start, end int, text string)
     // contains filtered or unexported fields
 }
@@ -6037,7 +6040,7 @@ Sep returns a separator item.
 <a name="OverPainter"></a>
 ## type OverPainter
 
-OverPainter is implemented by containers that draw over their children after them (scroll bars, drop indicators).
+OverPainter is implemented by containers that draw over their children after them (scroll bars, drop indicators). A view that scrolls inside such a container is repainted whole on every scroll instead of having its pixels copied, as only the container knows where it draws (a ScrollView's bars are known).
 
 ```go
 type OverPainter interface{ PaintOver(*Painter) }
@@ -6809,7 +6812,7 @@ Builds after the first reuse the nodes of widgets that have not been invalidated
 func (r *Root) After(d time.Duration, fn func()) (cancel func())
 ```
 
-After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it.
+After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it. A timer does not outlive the Root's window: those still waiting when the window has closed are dropped and never run.
 
 <a name="Root.Alert"></a>
 ### func (\*Root) Alert
@@ -6827,7 +6830,7 @@ Alert shows a message with an OK button. OK and Escape close it and call onOK, i
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func())
 ```
 
-Animate calls fn once per displayed frame, with the frame time, until it returns false. fn should Invalidate what it changes. It returns a function that stops the animation.
+Animate calls fn once per displayed frame, with the frame time, until it returns false. fn should Invalidate what it changes. It returns a function that stops the animation. A closed window displays no frames, so an animation ends, without another call, when the Root's window closes.
 
 <a name="Root.Clipboard"></a>
 ### func (\*Root) Clipboard
@@ -6899,7 +6902,7 @@ CursorChanged re\-reads the cursor of the widgets under the pointer; call it whe
 func (r *Root) Deadline() time.Duration
 ```
 
-Deadline returns how long the loop may sleep before the Root needs Frame again: 0 when there is work now, \-1 when only input can create work.
+Deadline returns how long the loop may sleep before the Root needs Frame again: 0 when there is work now, \-1 when only input can create work. It is \-1 once the Root's window has closed: no Frame runs for it any more, and Post wakes the loop itself.
 
 <a name="Root.Direction"></a>
 ### func (\*Root) Direction
@@ -7079,6 +7082,8 @@ func (r *Root) Post(fn func())
 ```
 
 Post runs fn on the root's goroutine at its next Frame. Unlike the Root's other methods it may be called from any goroutine, so file watchers, network replies and tray or notification callbacks report back through it; when the host is a window, Post wakes the loop.
+
+A goroutine cannot know that the user has just closed the window, so fn still runs once the Root's window has closed, at the next Step(nil) (Run's loop, while the app has another window open): fn can release what the goroutine held and update what other windows share. Nothing is drawn for a closed window, and timers and animations fn starts on its Root are dropped. Nothing runs fn once the loop has ended, so after the app's last window closes, functions posted and not yet run never are.
 
 <a name="Root.PrimarySelection"></a>
 ### func (\*Root) PrimarySelection
@@ -7302,7 +7307,7 @@ func (r *Root) Step(ev window.Event) error
 
 Step advances r. With an event, it only handles ev, if ev belongs to r's window or one of its popups, or to no window (desktop settings and posted events): a close request for r's window closes it when r.OnClose allows (which also takes r out of its Access), an accessibility request for r is carried out, radui's own wake\-ups are dropped, and everything else goes to Handle. When r's host is a \*window.Window, events for other windows are ignored; any other host cannot tell windows apart, so Step hands every event with a window to Handle (a close request then asks no OnClose and closes nothing). It draws nothing and returns nil.
 
-With a nil event, Step runs the frame: Frame (due timers and animations, layout, paint) unless r's window has closed, and then, when r was added to an Access and an assistive technology listens, sends r's tree if it changed. It returns Frame's error. Call it once after each poll, so a burst of events costs one frame.
+With a nil event, Step runs the frame: Frame (due timers and animations, layout, paint), and then, when r was added to an Access and an assistive technology listens, sends r's tree if it changed. It returns Frame's error. Call it once after each poll, so a burst of events costs one frame. Once r's window has closed there is no Frame: Step(nil) only runs the functions given to Post, and drops r's timers and animations, so r.Deadline() is \-1 from then on and a loop that serves several windows sleeps.
 
 Step is for loops that serve one root per window; call it on the UI goroutine. Sleep until r.Deadline() between polls, or timers and animations stall. This is the loop Run runs, for one root:
 
@@ -7981,7 +7986,9 @@ type SpinBox struct {
     Step     float64 // 0 means 1
     // Decimals is how many digits after the point it shows; values are
     // rounded to it. NewSpinBox rounds its value with Decimals at 0, so
-    // set Decimals and then call SetValue to keep a fraction.
+    // set Decimals and then call SetValue to keep a fraction. Values
+    // round to at most 15 decimal places; a Decimals above 15 still shows
+    // that many digits but rounds as if it were 15.
     Decimals int
     // LocaleFormat shows the value the way the locale writes numbers
     // (digits, decimal and grouping separators, minus sign and its
@@ -10316,7 +10323,7 @@ SetChildren replaces the items. Separators among them are turned upright to divi
 <a name="Tree"></a>
 ## type Tree
 
-Tree shows a hierarchy as an expandable, virtualized list. N is the node type: anything comparable (a pointer, an ID, a path). The tree asks for children only of expanded nodes, so huge or lazy hierarchies are fine.
+Tree shows a hierarchy as an expandable, virtualized list. N is the node type: anything comparable (a pointer, an ID, a path). The tree asks for children only of expanded nodes, so huge or lazy hierarchies are fine. The hierarchy may contain cycles (a node that is its own ancestor): such a node is shown as a leaf where it repeats.
 
 Keyboard: as List, plus Right expands (or moves to the first child) and Left collapses (or moves to the parent).
 

@@ -10,8 +10,8 @@ import (
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
-// Inline rename and type-ahead for List and the widgets built on it
-// (Tree, ListOf) (#270).
+// Inline rename and type-ahead for List, the widgets built on it
+// (Tree, ListOf, Table) and GridView (#270).
 
 const (
 	// typeAheadPause is how long after the last letter typed the next
@@ -24,7 +24,8 @@ const (
 	slowClickDelay = 500 * time.Millisecond
 )
 
-// listEdit is a List's state for inline rename and type-ahead.
+// listEdit is a List's or GridView's state for inline rename and
+// type-ahead.
 type listEdit struct {
 	field *TextField // the rename editor, or nil
 	row   int        // the row it edits
@@ -39,9 +40,318 @@ type listEdit struct {
 	freshFocus bool   // the list took the focus and no press or key came since
 }
 
-// label returns row i's label for type-ahead and rename: the wrapper's
-// (a Tree's RowLabel), else Text, else "".
-func (l *List) label(i int) string {
+// editHost is the widget inline rename and type-ahead serve: a List
+// (and Tree, ListOf and Table, built on it) or a GridView. Its items
+// are rows or tiles.
+type editHost interface {
+	WidgetBase() *Base
+	editCount() int
+	editCursor() int
+	editLabel(i int) string
+	editHasLabels() bool                  // whether items have labels to search
+	editReveal(i int)                     // the cursor to item i, scrolled into view, the selection kept
+	editSelect(i int)                     // select only item i, as a click does (OnSelect)
+	editSole(i int) bool                  // item i is the cursor and the only item selected
+	editRect(i int) gfx.Rect              // where item i's rename field goes, in content coordinates
+	editAt(p gfx.Point) int               // the item a press at p is on (not on a scroll bar), or -1
+	editDragging() bool                   // items are being dragged
+	editRename() func(i int, text string) // OnRename
+	editNoTypeAhead() bool
+}
+
+// begin starts an inline rename of item i of h (List.BeginEdit).
+func (le *listEdit) begin(h editHost, i int) bool { return le.beginCell(h, i, -1) }
+
+// editTable returns the Table h holds the rows of, or nil.
+func editTable(h editHost) *Table {
+	if l, ok := h.(*List); ok {
+		return l.table
+	}
+	return nil
+}
+
+// beginCell opens the editor on item i of h: a rename for col < 0,
+// else the cell in column col of the Table h is the rows of
+// (Table.EditCell).
+func (le *listEdit) beginCell(h editHost, i, col int) bool {
+	if i < 0 || i >= h.editCount() {
+		return false
+	}
+	le.end(h, true)
+	if i >= h.editCount() { // OnRename changed the items
+		return false
+	}
+	t := editTable(h)
+	if col >= 0 && (t == nil || !t.editable(col)) { // OnEdit changed the columns
+		return false
+	}
+	le.cancelSlow()
+	h.editReveal(i)
+	b := h.WidgetBase()
+	f := NewTextField("")
+	var orig string
+	if col >= 0 {
+		orig = t.Cell(i, col)
+		f.Label = t.editName(col)
+	} else {
+		orig = h.editLabel(i)
+		f.Label = stringsOf(b).Rename
+	}
+	f.SetText(orig)
+	f.Select(0, len(f.Text()))
+	f.OnSubmit = func(string) { le.endKeep(h, true, true) }
+	f.keyHook = func(e *KeyEvent) bool {
+		if !e.Pressed || le.field != f {
+			return false
+		}
+		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		switch {
+		case e.Key == window.KeyEscape:
+			le.end(h, false)
+			return true
+		case e.Key == window.KeyTab && col >= 0 && m&^window.ModShift == 0:
+			t.editStep(m == window.ModShift)
+			return true
+		}
+		return false
+	}
+	f.focusHook = func(in bool) {
+		if !in && le.field == f {
+			le.end(h, true) // the user clicked or tabbed away
+		}
+	}
+	le.field, le.row, le.col, le.orig = f, i, col, orig
+	b.children = append(slices.Clone(b.children), f)
+	b.attachChild(f)
+	b.accessChanged()
+	le.place(h)
+	if r := b.root; r != nil && canFocus(f, r) {
+		r.SetFocus(f)
+	}
+	if r := b.root; r == nil || r.Focus() != Widget(f) {
+		// An editor without the focus could not be typed in or left
+		// by a click elsewhere: drop it.
+		le.end(h, false)
+		return false
+	}
+	b.Invalidate()
+	return true
+}
+
+// end ends an inline rename of h, if one is open (List.EndEdit).
+func (le *listEdit) end(h editHost, commit bool) { le.endKeep(h, commit, false) }
+
+// endKeep is end. A Table cell edit whose text OnEdit rejects is
+// dropped, or with keep left open (Enter, Tab), and endKeep then
+// reports false.
+func (le *listEdit) endKeep(h editHost, commit, keep bool) bool {
+	f := le.field
+	if f == nil {
+		return true
+	}
+	row, col, orig, text := le.row, le.col, le.orig, f.Text()
+	t := editTable(h)
+	if col >= 0 && commit && text != orig && row < h.editCount() && t != nil && t.OnEdit != nil {
+		ok := t.OnEdit(row, col, text)
+		if le.field != f {
+			return ok // OnEdit ended the edit itself
+		}
+		if !ok && keep {
+			return false
+		}
+		commit = ok
+	}
+	le.field = nil // first: the focus move below runs the field's focus hook
+	b := h.WidgetBase()
+	r := b.root
+	if r.focusWithin(f) {
+		if me := b.self; me != nil && canFocus(me, r) {
+			r.setFocusReveal(me, false)
+			le.freshFocus = false
+		} else {
+			r.setFocus(nil)
+		}
+	}
+	b.children = slices.DeleteFunc(slices.Clone(b.children), func(w Widget) bool { return w == f })
+	b.detachChild(f)
+	b.accessChanged()
+	b.Invalidate()
+	if col >= 0 {
+		if commit && text != orig && t != nil {
+			t.cells = nil // the cell's text changed under its cached layout
+		}
+		return true
+	}
+	if on := h.editRename(); commit && text != orig && row < h.editCount() && on != nil {
+		on(row, text)
+	}
+	return true
+}
+
+// editing returns the item a rename is open on, or -1. A Table cell
+// edit is no rename: see Table.EditingCell.
+func (le *listEdit) editing() int {
+	if le.field == nil || le.col >= 0 {
+		return -1
+	}
+	return le.row
+}
+
+// place puts the rename field over its item, in content coordinates
+// (the host's ChildOffset scrolls it with the items).
+func (le *listEdit) place(h editHost) {
+	f := le.field
+	if f == nil {
+		return
+	}
+	r := h.editRect(le.row)
+	if t := editTable(h); le.col >= 0 && t != nil {
+		r = t.cellBox(le.col, r)
+	}
+	f.SetRect(r)
+	arrangeTree(f)
+}
+
+// cancelSlow drops a pending slow-click rename.
+func (le *listEdit) cancelSlow() {
+	if le.slowCancel != nil {
+		le.slowCancel()
+		le.slowCancel = nil
+	}
+	le.slowRow = -1
+}
+
+// event handles the events of inline rename and type-ahead before the
+// host's own handling, and reports whether it used e.
+func (le *listEdit) event(h editHost, e Event) bool {
+	b := h.WidgetBase()
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerDown:
+			le.cancelSlow()
+			fresh := le.freshFocus
+			le.freshFocus = false
+			// A plain click on the item that is already the only one
+			// selected, in a widget that had the focus, may rename it.
+			if e.Button == window.ButtonLeft && e.Clicks == 1 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 &&
+				h.editRename() != nil && le.field == nil && !fresh {
+				if i := h.editAt(e.Pos); i >= 0 && h.editSole(i) {
+					le.slowRow = i
+				}
+			}
+		case PointerUp:
+			i := le.slowRow
+			le.slowRow = -1
+			if r := b.root; i >= 0 && r != nil && !h.editDragging() && e.Clicks == 1 && h.editAt(e.Pos) == i {
+				presses := r.lastClick.presses
+				le.slowCancel = r.After(slowClickDelay, func() {
+					le.slowCancel = nil
+					// Any press since (a double click's second one) or a
+					// change of selection or focus calls it off. Presses
+					// are counted, not timed: two presses can share a
+					// clock reading (a test clock, a coarse timer).
+					if r.lastClick.presses == presses && le.field == nil && i < h.editCount() &&
+						h.editSole(i) && r.focusWithin(b.self) {
+						le.begin(h, i)
+					}
+				})
+			}
+		case PointerCancel:
+			le.cancelSlow()
+		}
+	case *KeyEvent:
+		le.cancelSlow()
+		le.freshFocus = false
+		if !e.Pressed {
+			return false
+		}
+		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		if le.field != nil {
+			// Keys the editor left alone (Up, Down, Page Up) must not
+			// move the items under it. Tab and shortcuts go on.
+			return e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
+		}
+		if c := h.editCursor(); e.Key == window.KeyF2 && m == 0 && h.editRename() != nil && c < h.editCount() {
+			return le.begin(h, c)
+		}
+	case *TextEvent:
+		if le.field != nil {
+			return true
+		}
+		return le.typeAhead(h, e.Text)
+	case *FocusEvent:
+		le.freshFocus = e.Focused
+		if !e.Focused {
+			le.cancelSlow()
+		}
+	}
+	return false
+}
+
+// typingAhead reports whether a type-ahead search is under way, in
+// which a space is part of the search, not a toggle.
+func (le *listEdit) typingAhead(r *Root) bool {
+	if le.ahead == "" {
+		return false
+	}
+	now := le.aheadAt
+	if r != nil {
+		now = r.now()
+	}
+	return now.Sub(le.aheadAt) <= typeAheadPause
+}
+
+// typeAhead moves the selection to the next item whose label starts
+// with the letters typed so far, and reports whether it used s. Typing
+// the same letter again steps through the items that start with it.
+// When no item matches, s is not used (it goes on to the host's
+// parents, as before type-ahead) and the search is left as it was.
+func (le *listEdit) typeAhead(h editHost, s string) bool {
+	n := h.editCount()
+	if h.editNoTypeAhead() || n == 0 || !h.editHasLabels() || s == "" {
+		return false
+	}
+	now := time.Now()
+	if r := h.WidgetBase().root; r != nil {
+		now = r.now()
+	}
+	if now.Sub(le.aheadAt) > typeAheadPause {
+		le.ahead = ""
+	}
+	if le.ahead == "" && s == " " {
+		return false // a space starts no search
+	}
+	prevAhead, prevAt := le.ahead, le.aheadAt
+	le.aheadAt = now
+	le.ahead += s
+	cur := h.editCursor()
+	prefix, from := le.ahead, cur
+	if first, w := utf8.DecodeRuneInString(prefix); len(prefix) == w || sameRunes(prefix, first) {
+		// A new search, or one letter typed again: the next match
+		// after the cursor.
+		prefix, from = prefix[:w], cur+1
+		le.ahead = prefix // "bbe" after stepping through the b's is "be"
+	}
+	for k := range n {
+		i := (from + k) % n
+		if hasFoldPrefix(h.editLabel(i), prefix) {
+			h.editSelect(i)
+			return true
+		}
+	}
+	le.ahead, le.aheadAt = prevAhead, prevAt
+	return false
+}
+
+// List's editHost.
+
+func (l *List) editCount() int  { return l.count }
+func (l *List) editCursor() int { return l.cursor }
+
+// editLabel returns row i's label for type-ahead and rename: the
+// wrapper's (a Tree's RowLabel), else Text, else "".
+func (l *List) editLabel(i int) string {
 	if l.labelHook != nil {
 		return l.labelHook(i)
 	}
@@ -50,6 +360,38 @@ func (l *List) label(i int) string {
 	}
 	return ""
 }
+
+func (l *List) editHasLabels() bool { return l.Text != nil || l.labelHook != nil }
+
+func (l *List) editReveal(i int) {
+	l.cursor = i
+	l.ScrollToRow(i)
+}
+
+func (l *List) editSelect(i int) { l.pick(i, 0, false) }
+
+func (l *List) editSole(i int) bool { return i == l.cursor && l.selected[i] && len(l.selected) == 1 }
+
+// editRect returns the row, or the part of it editBoxHook gives.
+func (l *List) editRect(i int) gfx.Rect {
+	y, h := l.rowSpan(i)
+	r := gfx.Rect{Y: y, W: l.rect.W, H: h}
+	if l.editBoxHook != nil {
+		r = l.editBoxHook(i, r)
+	}
+	return r
+}
+
+func (l *List) editAt(p gfx.Point) int {
+	if l.s.barAt(p) != 0 {
+		return -1
+	}
+	return l.rowAt(p)
+}
+
+func (l *List) editDragging() bool                   { return l.dragging }
+func (l *List) editRename() func(i int, text string) { return l.OnRename }
+func (l *List) editNoTypeAhead() bool                { return l.NoTypeAhead }
 
 // BeginEdit starts an inline rename of row i: a text field holding the
 // row's label, all of it selected, covers the row and takes the
@@ -67,289 +409,43 @@ func (l *List) label(i int) string {
 // F2 on the cursor row and a slow second click on the selected row
 // call BeginEdit when OnRename is set; call it yourself for a Rename
 // menu item.
-func (l *List) BeginEdit(i int) bool {
-	return l.beginEdit(i, -1)
-}
-
-// beginEdit opens the editor on row i: a rename for col < 0, else the
-// cell of the list's Table in column col (Table.EditCell).
-func (l *List) beginEdit(i, col int) bool {
-	if i < 0 || i >= l.count {
-		return false
-	}
-	l.EndEdit(true)
-	if i >= l.count { // OnRename changed the rows
-		return false
-	}
-	t := l.table
-	if col >= 0 && (t == nil || !t.editable(col)) { // OnEdit changed the columns
-		return false
-	}
-	l.cancelSlowEdit()
-	l.cursor = i
-	l.ScrollToRow(i)
-	f := NewTextField("")
-	var orig string
-	if col >= 0 {
-		orig = t.Cell(i, col)
-		f.Label = t.editName(col)
-	} else {
-		orig = l.label(i)
-		f.Label = stringsOf(l).Rename
-	}
-	f.SetText(orig)
-	f.Select(0, len(f.Text()))
-	f.OnSubmit = func(string) { l.endEdit(true, true) }
-	f.keyHook = func(e *KeyEvent) bool {
-		if !e.Pressed || l.rename.field != f {
-			return false
-		}
-		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
-		switch {
-		case e.Key == window.KeyEscape:
-			l.EndEdit(false)
-			return true
-		case e.Key == window.KeyTab && col >= 0 && m&^window.ModShift == 0:
-			l.table.editStep(m == window.ModShift)
-			return true
-		}
-		return false
-	}
-	f.focusHook = func(in bool) {
-		if !in && l.rename.field == f {
-			l.EndEdit(true) // the user clicked or tabbed away
-		}
-	}
-	l.rename.field, l.rename.row, l.rename.col, l.rename.orig = f, i, col, orig
-	l.children = append(slices.Clone(l.children), f)
-	l.attachChild(f)
-	l.accessChanged()
-	l.placeEditor()
-	if r := l.root; r != nil && canFocus(f, r) {
-		r.SetFocus(f)
-	}
-	if r := l.root; r == nil || r.Focus() != Widget(f) {
-		// An editor without the focus could not be typed in or left
-		// by a click elsewhere: drop it.
-		l.EndEdit(false)
-		return false
-	}
-	l.Invalidate()
-	return true
-}
+func (l *List) BeginEdit(i int) bool { return l.rename.begin(l, i) }
 
 // EndEdit ends an inline rename started by BeginEdit, if one is open.
 // With commit set, a text that differs from the row's label is passed
 // to OnRename; otherwise the edit is dropped. The list takes back the
 // keyboard focus if the editor had it.
-func (l *List) EndEdit(commit bool) { l.endEdit(commit, false) }
-
-// endEdit is EndEdit. A Table cell edit whose text OnEdit rejects is
-// dropped, or with keep left open (Enter, Tab), and endEdit then
-// reports false.
-func (l *List) endEdit(commit, keep bool) bool {
-	f := l.rename.field
-	if f == nil {
-		return true
-	}
-	row, col, orig, text := l.rename.row, l.rename.col, l.rename.orig, f.Text()
-	if t := l.table; col >= 0 && commit && text != orig && row < l.count && t != nil && t.OnEdit != nil {
-		ok := t.OnEdit(row, col, text)
-		if l.rename.field != f {
-			return ok // OnEdit ended the edit itself
-		}
-		if !ok && keep {
-			return false
-		}
-		commit = ok
-	}
-	l.rename.field = nil // first: the focus move below runs the field's focus hook
-	r := l.root
-	if r.focusWithin(f) {
-		if me := l.self; me != nil && canFocus(me, r) {
-			r.setFocusReveal(me, false)
-			l.rename.freshFocus = false
-		} else {
-			r.setFocus(nil)
-		}
-	}
-	l.children = slices.DeleteFunc(slices.Clone(l.children), func(w Widget) bool { return w == f })
-	l.detachChild(f)
-	l.accessChanged()
-	l.Invalidate()
-	if col >= 0 {
-		if t := l.table; commit && text != orig && t != nil {
-			t.cells = nil // the cell's text changed under its cached layout
-		}
-		return true
-	}
-	if commit && text != orig && row < l.count && l.OnRename != nil {
-		l.OnRename(row, text)
-	}
-	return true
-}
+func (l *List) EndEdit(commit bool) { l.rename.end(l, commit) }
 
 // EditingRow returns the row an inline rename is open on, or -1. For
 // a Table's cell editor it returns -1: see Table.EditingCell.
-func (l *List) EditingRow() int {
-	if l.rename.field == nil || l.rename.col >= 0 {
-		return -1
-	}
-	return l.rename.row
-}
+func (l *List) EditingRow() int { return l.rename.editing() }
 
-// placeEditor puts the rename field over its row, in content
-// coordinates (ChildOffset scrolls it with the rows).
-func (l *List) placeEditor() {
-	f := l.rename.field
-	if f == nil {
-		return
-	}
-	y, h := l.rowSpan(l.rename.row)
-	r := gfx.Rect{Y: y, W: l.rect.W, H: h}
-	if t := l.table; l.rename.col >= 0 && t != nil {
-		r = t.cellBox(l.rename.col, r)
-	} else if l.editBoxHook != nil {
-		r = l.editBoxHook(l.rename.row, r)
-	}
-	f.SetRect(r)
-	arrangeTree(f)
-}
+func (l *List) placeEditor()      { l.rename.place(l) }
+func (l *List) cancelSlowEdit()   { l.rename.cancelSlow() }
+func (l *List) typingAhead() bool { return l.rename.typingAhead(l.root) }
 
-// cancelSlowEdit drops a pending slow-click rename.
-func (l *List) cancelSlowEdit() {
-	if l.rename.slowCancel != nil {
-		l.rename.slowCancel()
-		l.rename.slowCancel = nil
-	}
-	l.rename.slowRow = -1
-}
-
-// editEvent handles the events of inline rename and type-ahead before
-// the List's own handling, and reports whether it used e.
+// editEvent handles inline rename and type-ahead, and Enter and F2
+// opening a Table's cell editor.
 func (l *List) editEvent(e Event) bool {
-	switch e := e.(type) {
-	case *PointerEvent:
-		switch e.Kind {
-		case PointerDown:
-			l.cancelSlowEdit()
-			fresh := l.rename.freshFocus
-			l.rename.freshFocus = false
-			// A plain click on the row that is already the only one
-			// selected, in a list that had the focus, may rename it.
-			if e.Button == window.ButtonLeft && e.Clicks == 1 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 &&
-				l.OnRename != nil && l.rename.field == nil && !fresh && l.s.barAt(e.Pos) == 0 {
-				if i := l.rowAt(e.Pos); i >= 0 && i == l.cursor && l.selected[i] && len(l.selected) == 1 {
-					l.rename.slowRow = i
-				}
-			}
-		case PointerUp:
-			i := l.rename.slowRow
-			l.rename.slowRow = -1
-			if r := l.root; i >= 0 && r != nil && !l.dragging && e.Clicks == 1 && l.rowAt(e.Pos) == i {
-				presses := r.lastClick.presses
-				l.rename.slowCancel = r.After(slowClickDelay, func() {
-					l.rename.slowCancel = nil
-					// Any press since (a double click's second one) or a
-					// change of selection or focus calls it off. Presses
-					// are counted, not timed: two presses can share a
-					// clock reading (a test clock, a coarse timer).
-					if r.lastClick.presses == presses && l.rename.field == nil && i < l.count && i == l.cursor &&
-						l.selected[i] && len(l.selected) == 1 && r.focusWithin(l.self) {
-						l.BeginEdit(i)
-					}
-				})
-			}
-		case PointerCancel:
-			l.cancelSlowEdit()
-		}
-	case *KeyEvent:
-		l.cancelSlowEdit()
-		l.rename.freshFocus = false
-		if !e.Pressed {
-			return false
-		}
-		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
-		if l.rename.field != nil {
-			// Keys the editor left alone (Up, Down, Page Up) must not
-			// move the list under it. Tab and shortcuts go on.
-			return e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
-		}
-		if e.Key == window.KeyF2 && m == 0 && l.OnRename != nil && l.cursor < l.count {
-			return l.BeginEdit(l.cursor)
-		}
-		if t := l.table; t != nil && t.OnEdit != nil && m == 0 && l.cursor < l.count &&
-			(e.Key == window.KeyF2 || e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
-			if c := t.editCol(); c >= 0 && !t.Disabled() {
-				return t.EditCell(l.cursor, c)
-			}
-		}
-	case *TextEvent:
-		if l.rename.field != nil {
-			return true
-		}
-		return l.typeAhead(e.Text)
-	case *FocusEvent:
-		l.rename.freshFocus = e.Focused
-		if !e.Focused {
-			l.cancelSlowEdit()
+	if l.rename.event(l, e) {
+		return true
+	}
+	k, ok := e.(*KeyEvent)
+	t := l.table
+	if !ok || t == nil || t.OnEdit == nil || !k.Pressed || l.rename.field != nil || l.cursor >= l.count || t.Disabled() {
+		return false
+	}
+	m := k.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	if m == 0 && (k.Key == window.KeyF2 || k.Key == window.KeyEnter || k.Key == window.KeyKPEnter) {
+		if c := t.editCol(); c >= 0 {
+			return t.EditCell(l.cursor, c)
 		}
 	}
 	return false
 }
 
-// typingAhead reports whether a type-ahead search is under way, in
-// which a space is part of the search, not a toggle.
-func (l *List) typingAhead() bool {
-	if l.rename.ahead == "" {
-		return false
-	}
-	now := l.rename.aheadAt
-	if r := l.root; r != nil {
-		now = r.now()
-	}
-	return now.Sub(l.rename.aheadAt) <= typeAheadPause
-}
-
-// typeAhead moves the selection to the next row whose label starts with
-// the letters typed so far, and reports whether it used s. Typing the
-// same letter again steps through the rows that start with it. When no
-// row matches, s is not used (it goes on to the list's parents, as
-// before type-ahead) and the search is left as it was.
-func (l *List) typeAhead(s string) bool {
-	if l.NoTypeAhead || l.count == 0 || (l.Text == nil && l.labelHook == nil) || s == "" {
-		return false
-	}
-	now := time.Now()
-	if r := l.root; r != nil {
-		now = r.now()
-	}
-	if now.Sub(l.rename.aheadAt) > typeAheadPause {
-		l.rename.ahead = ""
-	}
-	if l.rename.ahead == "" && s == " " {
-		return false // a space starts no search
-	}
-	prevAhead, prevAt := l.rename.ahead, l.rename.aheadAt
-	l.rename.aheadAt = now
-	l.rename.ahead += s
-	prefix, from := l.rename.ahead, l.cursor
-	if first, n := utf8.DecodeRuneInString(prefix); len(prefix) == n || sameRunes(prefix, first) {
-		// A new search, or one letter typed again: the next match
-		// after the cursor.
-		prefix, from = prefix[:n], l.cursor+1
-		l.rename.ahead = prefix // "bbe" after stepping through the b's is "be"
-	}
-	for k := range l.count {
-		i := (from + k) % l.count
-		if hasFoldPrefix(l.label(i), prefix) {
-			l.pick(i, 0, false)
-			return true
-		}
-	}
-	l.rename.ahead, l.rename.aheadAt = prevAhead, prevAt
-	return false
-}
+func (l *List) typeAhead(s string) bool { return l.rename.typeAhead(l, s) }
 
 // sameRunes reports whether s is r repeated.
 func sameRunes(s string, r rune) bool {

@@ -48,6 +48,11 @@ type RowState struct {
 // application moves its rows (MoveRows does it for a slice), and the
 // list selects the rows at their new place.
 //
+// With OnDragStart set, rows can be dragged to other widgets and out to
+// other applications; OnDragOver and OnDrop make the list a drop
+// target, between rows or onto one (see Drag). A Reorderable list does
+// both, reordering its own rows and taking other drops.
+//
 // In a right-to-left layout (Base.Direction) the scroll bar is at the
 // left and the default rows align their text to the right; Row widgets
 // mirror themselves (a Row of them starts at the right), and a PaintRow
@@ -85,6 +90,24 @@ type List struct {
 	// first row) to Count() (after the last), in indices from before
 	// the move. Apply it with MoveRows.
 	OnMove func(rows []int, to int)
+	// OnDragStart, if set, lets the user drag rows to other widgets and
+	// applications (see Drag): dragging a selected row drags the
+	// selection, another row drags that row alone. It gets the rows, in
+	// order, and returns the drag to start, or nil to refuse; the list
+	// fills in Source, Items (the rows; a ListOf's items), Count and
+	// Label where they are unset. A press on a row of a multiple selection then picks only on
+	// release, so the whole selection can be dragged.
+	OnDragStart func(rows []int) *Drag
+	// OnDragOver, if set, makes the list a drop target: it returns what
+	// dropping d at at would do (window.DragMove or DragCopy, usually
+	// DragCopy when d.CopyKey()), or DragNone to refuse. The list asks
+	// for a drop onto the row under the pointer, or into the gap nearest
+	// it, whichever the pointer is closer to first, then the other.
+	// OnDrop does the drop. A Reorderable list takes drags of its own
+	// rows into gaps that OnDragOver refuses (or without it) as moves,
+	// through OnMove.
+	OnDragOver func(d *Drag, at DropAt) window.DragAction
+	OnDrop     func(d *Drag, at DropAt, action window.DragAction)
 	// OnRename is called when an inline rename (BeginEdit) is committed
 	// with a new label for row i; the application renames its item and
 	// calls Refresh, or leaves it as it was to reject the name. Setting
@@ -120,14 +143,18 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook func(i int) bool                 // reports whether it handled it
-	moveHook     func(rows []int, to int)         // the wrapper reorders its data
-	movedHook    func(rows []int, to int)         // runs after the selection follows the move
-	accessHook   func(i int, n *a11y.Node)        // adds to row i's accessible node
-	leftPickOnly bool                             // only a left press picks (the wrapper runs a row on select)
-	labelHook    func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
-	editBoxHook  func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
-	rename       listEdit                         // inline rename and type-ahead (listedit.go)
+	activateHook   func(i int) bool                 // reports whether it handled it
+	moveHook       func(rows []int, to int)         // the wrapper reorders its data
+	movedHook      func(rows []int, to int)         // runs after the selection follows the move
+	accessHook     func(i int, n *a11y.Node)        // adds to row i's accessible node
+	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select)
+	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
+	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
+	dropIndentHook func(gap int) float64            // the drop line's indent before row gap (Tree)
+	dragItemsHook  func(rows []int) any             // a drag's default Items (ListOf: the items)
+	springHook     func(i int) func()               // opens row i under a hovering drag, or nil (Tree)
+	dnd            listDnd                          // drag and drop (list_dnd.go)
+	rename         listEdit                         // inline rename and type-ahead (listedit.go)
 
 	selected  map[int]bool
 	cursor    int
@@ -154,6 +181,7 @@ type List struct {
 func NewList(n int, label func(i int) string) *List {
 	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1}
 	l.rename.slowRow = -1
+	l.dnd.spring = -1
 	l.s.owner = &l.Base
 	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
 	l.s.v = true
@@ -175,6 +203,7 @@ func (l *List) SetCount(n int) {
 		// The pressed row named a row of the old model (#200).
 		l.finishDrag(false)
 		l.pressRow = -1
+		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
 	}
 	l.count = n
 	for i := range l.selected {
@@ -522,6 +551,7 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 
 // PaintOver draws over the List's children (OverPainter).
 func (l *List) PaintOver(p *Painter) {
+	l.paintDrop(p)
 	if l.dragging {
 		t := p.Theme
 		y := l.rowTop(l.dragGap) - l.s.off.Y
@@ -593,6 +623,15 @@ func (l *List) Event(e Event) bool {
 		switch e.Kind {
 		case PointerMove, PointerEnter:
 			if l.pressed && l.pressRow >= 0 {
+				if l.OnDragStart != nil && !l.dragging {
+					if l.beginDragOut(e.Pos) {
+						return true
+					}
+					if !l.Reorderable {
+						l.pressRow = -1
+						return true
+					}
+				}
 				l.dragTo(e.Pos)
 				return true
 			}
@@ -609,12 +648,12 @@ func (l *List) Event(e Event) bool {
 				return true
 			}
 			l.pressRow, l.pressY, l.pressMods = -1, e.Pos.Y+l.s.off.Y, e.Mods
-			if e.Button == window.ButtonLeft && l.Reorderable {
-				l.pressRow = i
+			if e.Button == window.ButtonLeft && l.usesDrag() {
+				l.pressRow, l.dnd.pressX = i, e.Pos.X
 			}
 			// A press on a row of a multiple selection may start a drag
 			// of all of them, so it picks only on release.
-			deferPick := l.Reorderable && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {

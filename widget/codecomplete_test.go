@@ -1,0 +1,235 @@
+package widget
+
+import (
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// codeCompItems returns items labelled by labels.
+func codeCompItems(labels ...string) []CompletionItem {
+	out := make([]CompletionItem, len(labels))
+	for i, l := range labels {
+		out[i] = CompletionItem{Label: l, Detail: "func()"}
+	}
+	return out
+}
+
+// codeCompShown returns the labels the list shows, or nil when closed.
+func codeCompShown(c *CodeEditor) []string {
+	if c.comp == nil {
+		return nil
+	}
+	var out []string
+	for _, i := range c.comp.hits {
+		out = append(out, c.comp.items[i].Label)
+	}
+	return out
+}
+
+func TestCodeEditorCompletionTrigger(t *testing.T) {
+	c, r, h := newTestCode(t, "")
+	var asked []int
+	c.OnComplete = func(off int) []CompletionItem {
+		asked = append(asked, off)
+		return codeCompItems("Println", "Printf", "Sprint", "Errorf")
+	}
+	c.CompleteOn = "."
+	var done []CompletionItem
+	c.OnCompleted = func(it CompletionItem) { done = append(done, it) }
+	typeText(r, "fmt")
+	if c.comp != nil || len(asked) != 0 {
+		t.Fatal("asked without AutoComplete")
+	}
+	typeText(r, ".")
+	if len(asked) != 1 || asked[0] != 4 || len(codeCompShown(c)) != 4 {
+		t.Fatalf("asked %v, shown %v", asked, codeCompShown(c))
+	}
+	r.Frame()
+	r.Paint(h.Framebuffer())
+	if c.comp.layer == nil || !r.hasLayer(c.comp.layer) {
+		t.Fatal("list not pushed")
+	}
+	if r.Focus() != Widget(c) {
+		t.Fatalf("focus moved to %T", r.Focus())
+	}
+	typeText(r, "Prf")
+	if got := codeCompShown(c); len(got) != 1 || got[0] != "Printf" {
+		t.Fatalf("narrowed to %v", got)
+	}
+	press(r, window.KeyBackspace, 0)
+	if got := codeCompShown(c); len(got) < 2 {
+		t.Fatalf("widened to %v", got)
+	}
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "fmt."+codeCompShownWant(t, done) || c.comp != nil {
+		t.Fatalf("text %q, list %v", c.Text(), codeCompShown(c))
+	}
+	if s, _ := c.Selection(); s != len(c.Text()) {
+		t.Errorf("caret at %d", s)
+	}
+	// One undo step takes the completion back.
+	c.Undo()
+	if c.Text() != "fmt.Pr" {
+		t.Errorf("undo left %q", c.Text())
+	}
+	// Ctrl+Space asks; Escape closes and the key goes no further.
+	press(r, window.KeySpace, window.ModCtrl)
+	if c.comp == nil || len(asked) != 2 {
+		t.Fatal("Ctrl+Space did not open the list")
+	}
+	press(r, window.KeyEscape, 0)
+	if c.comp != nil {
+		t.Fatal("Escape left it open")
+	}
+	// Leaving the word closes it.
+	press(r, window.KeySpace, window.ModCtrl)
+	press(r, window.KeyLeft, 0)
+	press(r, window.KeyLeft, 0)
+	press(r, window.KeyLeft, 0)
+	if c.comp != nil {
+		t.Fatal("caret left the word, list open")
+	}
+	// A character that is not part of a word closes it too.
+	c.Select(c.Buffer().Len(), c.Buffer().Len())
+	press(r, window.KeySpace, window.ModCtrl)
+	typeText(r, "(")
+	if c.comp != nil {
+		t.Fatal("( left it open")
+	}
+	// No match closes it.
+	typeText(r, ".")
+	typeText(r, "zzz")
+	if c.comp != nil {
+		t.Fatal("open with nothing matching")
+	}
+}
+
+// codeCompShownWant returns the label of the one completed item.
+func codeCompShownWant(t *testing.T, done []CompletionItem) string {
+	t.Helper()
+	if len(done) != 1 {
+		t.Fatalf("OnCompleted called %d times", len(done))
+	}
+	return done[0].Label
+}
+
+func TestCodeEditorCompletionAsync(t *testing.T) {
+	c, r, _ := newTestCode(t, "x := foo")
+	c.OnComplete = func(int) []CompletionItem { return nil } // answered later
+	c.AutoComplete = true
+	c.Select(8, 8)
+	typeText(r, " b")
+	at := c.caret.Offset() - 1
+	if c.comp != nil {
+		t.Fatal("nil answer opened a list")
+	}
+	typeText(r, "a")
+	c.ShowCompletions(at, codeCompItems("bar", "baz", "other"))
+	if got := codeCompShown(c); len(got) != 2 {
+		t.Fatalf("shown %v, want bar and baz", got)
+	}
+	// A stale answer (the caret went before its offset) is dropped and
+	// leaves the list showing alone.
+	c.ShowCompletions(c.caret.Offset()+1, codeCompItems("nope"))
+	if got := codeCompShown(c); len(got) != 2 {
+		t.Fatalf("stale answer shown: %v", got)
+	}
+	// A replacement list (an incomplete answer refined) replaces it.
+	c.ShowCompletions(at, codeCompItems("bat"))
+	if got := codeCompShown(c); len(got) != 1 || got[0] != "bat" {
+		t.Fatalf("replacement: %v", got)
+	}
+	c.ShowCompletions(at, nil)
+	if c.comp != nil {
+		t.Fatal("empty answer left the list")
+	}
+	// Losing the keyboard closes it.
+	c.ShowCompletions(at, codeCompItems("bat"))
+	r.SetFocus(nil)
+	if c.comp != nil {
+		t.Fatal("focus loss left the list")
+	}
+}
+
+func TestCodeEditorCompletionRange(t *testing.T) {
+	c, r, _ := newTestCode(t, "obj.met")
+	c.OnComplete = func(off int) []CompletionItem {
+		return []CompletionItem{
+			// A textEdit-like range taking the dot too, and Text.
+			{Label: "method", Text: "?.method()", HasRange: true, Start: 3, End: off, Data: 7},
+			// A range that does not hold the offset: the word is used.
+			{Label: "metal", HasRange: true, Start: 0, End: 1},
+		}
+	}
+	var got CompletionItem
+	c.OnCompleted = func(it CompletionItem) { got = it }
+	c.Select(7, 7)
+	press(r, window.KeySpace, window.ModCtrl)
+	typeText(r, "h")
+	if len(codeCompShown(c)) != 1 {
+		t.Fatalf("shown %v", codeCompShown(c))
+	}
+	press(r, window.KeyTab, 0)
+	if c.Text() != "obj?.method()" || got.Data != 7 {
+		t.Fatalf("text %q, item %+v", c.Text(), got)
+	}
+	c.SetText("obj.met")
+	c.Select(7, 7)
+	c.Complete()
+	for _, l := range codeCompShown(c) {
+		if l == "metal" {
+			break
+		}
+		press(r, window.KeyDown, 0)
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "obj.metal" {
+		t.Fatalf("word replaced into %q", c.Text())
+	}
+	// A click on a row inserts it.
+	c.SetText("me")
+	c.Select(2, 2)
+	c.Complete()
+	r.Frame()
+	lr := c.comp.list.WindowRect()
+	row := 0
+	for i, l := range codeCompShown(c) {
+		if l == "metal" {
+			row = i
+		}
+	}
+	click(r, lr.X+10, lr.Y+c.comp.list.RowHeight*(float64(row)+0.5))
+	if c.Text() != "metal" {
+		t.Fatalf("click inserted into %q", c.Text())
+	}
+	if r.Focus() != Widget(c) {
+		t.Errorf("focus %T after the click", r.Focus())
+	}
+}
+
+func TestCodeEditorCompletionLimits(t *testing.T) {
+	c, r, h := newTestCode(t, "")
+	big := make([]CompletionItem, codeCompLimit+100)
+	for i := range big {
+		big[i] = CompletionItem{Label: "item" + strings.Repeat("x", i%400), Detail: strings.Repeat("d", 10000)}
+	}
+	c.OnComplete = func(int) []CompletionItem { return big }
+	c.Complete()
+	if len(c.comp.items) != codeCompLimit {
+		t.Fatalf("kept %d items", len(c.comp.items))
+	}
+	r.Frame()
+	r.Paint(h.Framebuffer())
+	if w := c.comp.list.MinW; w > 560 {
+		t.Errorf("list %v wide", w)
+	}
+	c.CloseCompletions()
+	c.SetReadOnly(true)
+	c.Complete()
+	if c.comp != nil {
+		t.Error("read-only editor completed")
+	}
+}

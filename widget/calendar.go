@@ -42,7 +42,8 @@ type DayState struct {
 //
 // Days are time.Time values at midnight in the location of the day
 // given to NewCalendar or SetSelected (time.Local if none); only their
-// year, month and day matter.
+// year, month and day matter. A day whose clocks go forward over
+// midnight has no midnight and starts when they have (01:00).
 //
 // Make one with NewCalendar; the zero Calendar is not usable.
 type Calendar struct {
@@ -125,7 +126,7 @@ func (c *Calendar) Month() (year int, month time.Month) { return c.year, c.month
 
 // ShowMonth shows a month without changing the choice.
 func (c *Calendar) ShowMonth(year int, month time.Month) {
-	first := time.Date(year, month, 1, 0, 0, 0, 0, c.location())
+	first := c.date(year, month, 1)
 	c.year, c.month = first.Year(), first.Month()
 	if c.cursor.Year() != c.year || c.cursor.Month() != c.month {
 		c.cursor = first
@@ -140,8 +141,55 @@ func (c *Calendar) location() *time.Location {
 	return c.loc
 }
 
+// dayOf returns the first instant, in the Calendar's zone, of the
+// calendar date t falls on in its own zone.
 func (c *Calendar) dayOf(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, c.location())
+	y, m, d := t.Date()
+	return startOfDay(y, m, d, c.location())
+}
+
+// date returns the first instant of a date in the Calendar's zone. The
+// parts may be out of range, as for time.Date: day 0 is the last day
+// of the month before.
+func (c *Calendar) date(y int, m time.Month, d int) time.Time {
+	y, m, d = time.Date(y, m, d, 12, 0, 0, 0, time.UTC).Date()
+	return startOfDay(y, m, d, c.location())
+}
+
+// startOfDay returns the first instant of a date (parts in range) in
+// loc. That is midnight, except on a day whose clocks go forward over
+// midnight (Cuba, Chile, Lebanon, Brazil until 2018), which has none.
+// For such a day time.Date gives either the instant the gap ends
+// (01:00, Asia/Beirut) or an hour before it, which is 23:00 on the day
+// before (America/Havana, America/Santiago, America/Sao_Paulo): a day
+// built at midnight would then be the wrong date (#253).
+func startOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
+	t := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	on := func(u time.Time) bool {
+		uy, um, ud := u.Date()
+		return uy == y && um == m && ud == d
+	}
+	if on(t) && t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
+		return t
+	}
+	// There is no midnight. The day starts where the gap ends, which is
+	// the change of zone offset next to t.
+	start, end := t.ZoneBounds()
+	if on(t) {
+		if !start.IsZero() && on(start) {
+			return start
+		}
+		return t
+	}
+	if !end.IsZero() && on(end) {
+		return end
+	}
+	// A date the zone left out altogether (30 December 2011 in
+	// Pacific/Apia) has no instant: the day after it stands in.
+	if ty, tm, td := t.Date(); !end.IsZero() && (ty < y || ty == y && (tm < m || tm == m && td < d)) {
+		return end
+	}
+	return t
 }
 
 func (c *Calendar) today() time.Time {
@@ -252,7 +300,7 @@ func (c *Calendar) ThemeChanged() { c.names = nil }
 
 // firstCell returns the day in the grid's top left cell.
 func (c *Calendar) firstCell() time.Time {
-	first := time.Date(c.year, c.month, 1, 0, 0, 0, 0, c.location())
+	first := c.date(c.year, c.month, 1)
 	back := (int(first.Weekday()) - int(c.localeData().week.FirstDay) + 7) % 7
 	return c.addDays(first, -back)
 }
@@ -263,9 +311,16 @@ func (c *Calendar) cellDay(i int) time.Time { return c.addDays(c.firstCell(), i)
 // addDays returns the day n days after day, at its first instant. Days
 // are built from date parts, not with AddDate, which keeps the clock
 // time: in a zone whose clocks go forward at midnight the day of the
-// change starts at 01:00, and every day after it would too (#196).
+// change starts at 01:00, and every day after it would too (#196), and
+// AddDate onto that day can give the day before it (#253).
 func (c *Calendar) addDays(day time.Time, n int) time.Time {
-	return c.dayOf(time.Date(day.Year(), day.Month(), day.Day()+n, 12, 0, 0, 0, c.location()))
+	to := c.date(day.Year(), day.Month(), day.Day()+n)
+	if n < 0 && !to.Before(day) {
+		// The date is one its zone left out, and the day after stands
+		// in for it: going back, the day before does.
+		to = c.date(day.Year(), day.Month(), day.Day()+n-1)
+	}
+	return to
 }
 
 // sameDay reports whether a and b fall on the same calendar date.
@@ -292,11 +347,11 @@ func (c *Calendar) cellOf(day time.Time) int {
 func (c *Calendar) weekOfYear(start time.Time) int {
 	w := c.localeData().week
 	week1 := func(y int) time.Time {
-		jan1 := time.Date(y, 1, 1, 0, 0, 0, 0, c.location())
+		jan1 := c.date(y, 1, 1)
 		back := (int(jan1.Weekday()) - int(w.FirstDay) + 7) % 7
-		s := jan1.AddDate(0, 0, -back)
+		s := c.addDays(jan1, -back)
 		if 7-back < w.MinimalDays {
-			s = s.AddDate(0, 0, 7)
+			s = c.addDays(s, 7)
 		}
 		return s
 	}
@@ -394,8 +449,8 @@ func (c *Calendar) hitTest(p gfx.Point) int {
 // canShow reports whether the month offset by d from the shown one has
 // any day inside Min and Max.
 func (c *Calendar) canShow(d int) bool {
-	first := time.Date(c.year, c.month+time.Month(d), 1, 0, 0, 0, 0, c.location())
-	last := first.AddDate(0, 1, -1)
+	first := c.date(c.year, c.month+time.Month(d), 1)
+	last := c.date(first.Year(), first.Month()+1, 0)
 	if !c.Min.IsZero() && last.Before(c.dayOf(c.Min)) {
 		return false
 	}
@@ -580,9 +635,9 @@ func (c *Calendar) step(months int) {
 	}
 	d := c.cursor
 	// Keep the day of the month, clamped to the target month's length.
-	t := time.Date(d.Year(), d.Month()+time.Month(months), 1, 0, 0, 0, 0, c.location())
-	last := t.AddDate(0, 1, -1).Day()
-	c.moveCursor(time.Date(t.Year(), t.Month(), min(d.Day(), last), 0, 0, 0, 0, c.location()))
+	t := c.date(d.Year(), d.Month()+time.Month(months), 1)
+	last := c.date(t.Year(), t.Month()+1, 0).Day()
+	c.moveCursor(c.date(t.Year(), t.Month(), min(d.Day(), last)))
 }
 
 // Event handles an input event for the Calendar and reports whether it used it (Widget).
@@ -632,15 +687,15 @@ func (c *Calendar) Event(e Event) bool {
 			if (e.Key == window.KeyLeft) != c.rtl() {
 				step = -1
 			}
-			c.moveCursor(d.AddDate(0, 0, step))
+			c.moveCursor(c.addDays(d, step))
 		case window.KeyUp:
-			c.moveCursor(d.AddDate(0, 0, -7))
+			c.moveCursor(c.addDays(d, -7))
 		case window.KeyDown:
-			c.moveCursor(d.AddDate(0, 0, 7))
+			c.moveCursor(c.addDays(d, 7))
 		case window.KeyHome:
-			c.moveCursor(d.AddDate(0, 0, -((int(d.Weekday()) - int(w.FirstDay) + 7) % 7)))
+			c.moveCursor(c.addDays(d, -((int(d.Weekday()) - int(w.FirstDay) + 7) % 7)))
 		case window.KeyEnd:
-			c.moveCursor(d.AddDate(0, 0, 6-((int(d.Weekday())-int(w.FirstDay)+7)%7)))
+			c.moveCursor(c.addDays(d, 6-((int(d.Weekday())-int(w.FirstDay)+7)%7)))
 		case window.KeyPageUp:
 			if shift {
 				c.step(-12)

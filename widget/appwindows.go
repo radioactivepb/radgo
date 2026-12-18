@@ -193,7 +193,8 @@ func (a *App) SetLocale(t locale.Tag) {
 // error; RunApp then closes every window without asking their OnClose.
 // To ask each window first, as the close button does, call Close on
 // every Root in Roots instead: RunApp returns when the last one has
-// closed.
+// closed. Functions posted to the Roots and not yet run when RunApp
+// returns never run, and tasks still running are cancelled.
 //
 // Experimental: new in 2.1.
 func (a *App) Quit() { a.set.quit = true }

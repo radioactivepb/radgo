@@ -131,7 +131,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 		}
 		for ev := range app.PollTimeout(timeout) {
 			if e, ok := ev.(retiredWake); ok {
-				e.r.frameClosed() // a closed window's root s let go of
+				e.r.frameClosed() // a closed window's root that s let go of
 				continue
 			}
 			w := ev.Target()

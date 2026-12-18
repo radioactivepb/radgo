@@ -134,11 +134,16 @@ func TestIssue523TwoNamesOneTree(t *testing.T) {
 	}
 }
 
-// When the two halves of a move arrive in separate reads they are not
-// paired, and the new name is added next to the old one. The
-// IN_MOVE_SELF that follows drops the old name. The test feeds the
-// events to handle one at a time, each with an empty table of moves.
-func TestIssue523UnpairedMove(t *testing.T) {
+// handTest is an inotify backend whose events the test reads and hands
+// to handle itself, so it can change the disk between an event and its
+// handling.
+type handTest struct {
+	w  *Watcher
+	in *inotify
+}
+
+func newHandTest(t *testing.T) *handTest {
+	t.Helper()
 	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
 	if err != nil {
 		t.Fatal(err)
@@ -149,44 +154,66 @@ func TestIssue523UnpairedMove(t *testing.T) {
 	in := &inotify{w: w, f: os.NewFile(uintptr(fd), "inotify"),
 		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}, id: map[int]fileID{}}
 	w.be = in
-	defer in.f.Close()
-	pump := func() {
-		t.Helper()
-		buf := make([]byte, 64<<10)
-		for {
-			in.f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-			n, err := in.f.Read(buf)
-			if errors.Is(err, os.ErrDeadlineExceeded) {
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			for off := 0; off+syscall.SizeofInotifyEvent <= n; {
-				wd := int(int32(binary.NativeEndian.Uint32(buf[off:])))
-				mask := binary.NativeEndian.Uint32(buf[off+4:])
-				cookie := binary.NativeEndian.Uint32(buf[off+8:])
-				nlen := int(binary.NativeEndian.Uint32(buf[off+12:]))
-				off += syscall.SizeofInotifyEvent
-				name := buf[off : off+nlen]
-				off += nlen
-				for i, c := range name {
-					if c == 0 {
-						name = name[:i]
-						break
-					}
+	t.Cleanup(func() { in.f.Close() })
+	return &handTest{w, in}
+}
+
+// pump handles the queued events. With paired, the events of one read
+// share a table of moves, as in loop; otherwise each event gets an empty
+// one, as if every event came in a read of its own.
+func (h *handTest) pump(t *testing.T, paired bool) {
+	t.Helper()
+	buf := make([]byte, 64<<10)
+	for {
+		h.in.f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		n, err := h.in.f.Read(buf)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		moves := map[uint32]moveFrom{}
+		for off := 0; off+syscall.SizeofInotifyEvent <= n; {
+			wd := int(int32(binary.NativeEndian.Uint32(buf[off:])))
+			mask := binary.NativeEndian.Uint32(buf[off+4:])
+			cookie := binary.NativeEndian.Uint32(buf[off+8:])
+			nlen := int(binary.NativeEndian.Uint32(buf[off+12:]))
+			off += syscall.SizeofInotifyEvent
+			name := buf[off : off+nlen]
+			off += nlen
+			for i, c := range name {
+				if c == 0 {
+					name = name[:i]
+					break
 				}
-				in.handle(wd, mask, cookie, string(name), map[uint32]moveFrom{})
 			}
+			if !paired {
+				clear(moves)
+			}
+			h.in.handle(wd, mask, cookie, string(name), moves)
 		}
 	}
-	events := func() []Event {
-		var evs []Event
-		for len(w.events) > 0 {
-			evs = append(evs, <-w.events)
-		}
-		return evs
+}
+
+// events returns the events delivered so far.
+func (h *handTest) events() []Event {
+	var evs []Event
+	for len(h.w.events) > 0 {
+		evs = append(evs, <-h.w.events)
 	}
+	return evs
+}
+
+// When the two halves of a move arrive in separate reads they are not
+// paired, and the new name is added next to the old one. The
+// IN_MOVE_SELF that follows drops the old name. The test feeds the
+// events to handle one at a time, each with an empty table of moves.
+func TestIssue523UnpairedMove(t *testing.T) {
+	h := newHandTest(t)
+	w := h.w
+	pump := func() { h.pump(t, false) }
+	events := h.events
 
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
@@ -217,6 +244,48 @@ func TestIssue523UnpairedMove(t *testing.T) {
 	}
 	for _, ev := range evs {
 		if ev.Name != filepath.Join(b, "x", "f") {
+			t.Errorf("unexpected event: %v", ev)
+		}
+	}
+}
+
+// moved renames the paths of a directory followed through a rename at
+// once. Without it the new name is added next to the old one and only
+// the IN_MOVE_SELF that follows drops the old name, and only if the old
+// name no longer leads to the directory: here a symbolic link made at the
+// old name before the events are handled still does, and every later
+// event would be reported under both names.
+func TestIssue523MovedRenamesPaths(t *testing.T) {
+	h := newHandTest(t)
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	if err := os.MkdirAll(filepath.Join(a, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.w.AddRecursive(root); err != nil {
+		t.Fatal(err)
+	}
+	mustRename(t, a, b)
+	if err := os.Symlink("b", a); err != nil {
+		t.Fatal(err)
+	}
+	h.pump(t, true)
+	h.events()
+	want := []string{root, b, filepath.Join(b, "x")}
+	if got := watchedPaths(t, h.w); !slices.Equal(got, want) {
+		t.Errorf("watched:\n got %v\nwant %v", got, want)
+	}
+	f := filepath.Join(b, "x", "f")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.pump(t, true)
+	evs := h.events()
+	if len(evs) == 0 {
+		t.Error("no events for the new file")
+	}
+	for _, ev := range evs {
+		if ev.Name != f {
 			t.Errorf("unexpected event: %v", ev)
 		}
 	}

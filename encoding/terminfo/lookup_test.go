@@ -108,16 +108,21 @@ func TestLookupErrors(t *testing.T) {
 	if _, err := Lookup("huge"); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("huge: %v, want ErrTooLarge", err)
 	}
-	// A directory where the file should be cannot be opened as an entry
-	// on every system alike, so only check that it is not a hang or panic.
-	put(t, ti, "d", "x", nil)
-	if err := os.Remove(filepath.Join(ti, "d", "x")); err != nil {
+}
+
+// A directory, or anything else that is not a regular file, in the place
+// of an entry is skipped, and the search goes on.
+func TestLookupSkipsNonRegular(t *testing.T) {
+	ti, _, _, _, sys := lookupEnv(t)
+	if err := os.MkdirAll(filepath.Join(ti, "x", "xterm-radterm"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(ti, "d", "dir"), 0o755); err != nil {
-		t.Fatal(err)
+	if _, err := Lookup("xterm-radterm"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("only a directory: %v, want ErrNotFound", err)
 	}
-	if _, err := Lookup("dir"); err == nil {
-		t.Error("a directory read as an entry")
+	put(t, sys, "x", "xterm-radterm", radterm(t))
+	e, err := Lookup("xterm-radterm")
+	if err != nil || e.Names[0] != "xterm-radterm" {
+		t.Errorf("directory before the entry: %v, %v", e, err)
 	}
 }

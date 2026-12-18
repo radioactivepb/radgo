@@ -1,0 +1,65 @@
+//go:build unix
+
+package portal_test
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+// Ask where to save a file, with a file type filter.
+func ExamplePortal_SaveFile() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	res, err := p.SaveFile(context.Background(), portal.FileOptions{
+		Title:   "Save the picture",
+		Filters: []portal.Filter{{Name: "PNG images", Patterns: []string{"*.png"}}},
+	}, "picture.png", "")
+	if err != nil {
+		log.Print(err) // portal.ErrCancelled when the user closes the dialog
+		return
+	}
+	fmt.Println(res.Paths)
+}
+
+// Keep the system from sleeping while something long runs.
+func ExamplePortal_Inhibit() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	release, err := p.Inhibit(context.Background(), "", portal.InhibitLogout, "Exporting video")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer release()
+	// ... do the work ...
+}
+
+// Open a link in the user's browser, and check the network first.
+func ExamplePortal_OpenURI() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	ctx := context.Background()
+	if ns, err := p.NetworkStatus(ctx); err == nil && !ns.Available {
+		fmt.Println("offline")
+		return
+	}
+	if err := p.OpenURI(ctx, "", "https://example.com/", false); err != nil {
+		log.Print(err)
+	}
+}

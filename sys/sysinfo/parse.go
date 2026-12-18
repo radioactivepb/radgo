@@ -25,7 +25,11 @@ const (
 	maxEntries  = 8192 // processors, disks, interfaces, sensors
 	maxHwmon    = 256
 	clockTick   = 10 * time.Millisecond // USER_HZ, 100 on every Linux ABI
-	sectorSize  = 512                   // /proc/diskstats sectors
+	// maxCPUState caps each CPU time a counter turns into, so that
+	// CPUTimes.Total (at most eight such terms) cannot overflow: about
+	// 36 years.
+	maxCPUState = time.Duration(1<<63-1) / 8
+	sectorSize  = 512 // /proc/diskstats sectors
 )
 
 var errTooLarge = errors.New("sysinfo: file too large")
@@ -203,10 +207,12 @@ func parseCPUInfo(b []byte) CPU {
 		switch k {
 		case "processor":
 			c.Threads++
-		case "model name", "cpu model", "Model", "Hardware", "uarch":
-			// x86 says "model name"; MIPS "cpu model"; ARM boards "Model"
-			// or "Hardware" at the end; RISC-V "uarch". The first
-			// "model name" wins over the others.
+		case "model name", "cpu model", "uarch":
+			// x86 (and some ARM kernels) say "model name"; MIPS "cpu
+			// model"; RISC-V "uarch". The first "model name" wins over
+			// the others. ARM's "Model" and "Hardware" lines name the
+			// board or SoC, not the processor (Host.Model has the
+			// board), so they are not used.
 			if model == "" || (k == "model name" && c.Model == "") {
 				model = v
 				if k == "model name" {
@@ -248,7 +254,7 @@ func parseStat(b []byte) (total CPUTimes, perCore []CPUTimes, err error) {
 		for i := 0; i < len(v) && i+1 < len(f); i++ {
 			v[i], _ = strconv.ParseUint(f[i+1], 10, 64)
 		}
-		d := func(n uint64) time.Duration { return time.Duration(min(n, 1<<40)) * clockTick }
+		d := func(n uint64) time.Duration { return time.Duration(min(n, uint64(maxCPUState/clockTick))) * clockTick }
 		t := CPUTimes{User: d(v[0]), Nice: d(v[1]), System: d(v[2]), Idle: d(v[3]),
 			IOWait: d(v[4]), IRQ: d(v[5]) + d(v[6]), Steal: d(v[7])}
 		if f[0] == "cpu" {
@@ -320,7 +326,9 @@ func parseDiskstats(b []byte, keep func(string) bool) []DiskIO {
 }
 
 // linuxDisks lists whole disks from /sys/block, without loop, RAM and
-// zram devices.
+// zram devices, and without device-mapper (dm-*: LVM, LUKS) and software
+// RAID (md*) devices, whose I/O is counted again on the disks under
+// them.
 func linuxDisks(fsys fs.FS) (map[string]bool, error) {
 	ents, err := fs.ReadDir(fsys, "sys/block")
 	if err != nil {
@@ -329,7 +337,8 @@ func linuxDisks(fsys fs.FS) (map[string]bool, error) {
 	m := map[string]bool{}
 	for _, e := range ents {
 		n := e.Name()
-		if strings.HasPrefix(n, "loop") || strings.HasPrefix(n, "ram") || strings.HasPrefix(n, "zram") {
+		if strings.HasPrefix(n, "loop") || strings.HasPrefix(n, "ram") || strings.HasPrefix(n, "zram") ||
+			strings.HasPrefix(n, "dm-") || strings.HasPrefix(n, "md") {
 			continue
 		}
 		m[n] = true

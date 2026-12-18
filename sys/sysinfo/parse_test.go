@@ -92,8 +92,12 @@ func TestSysinfoCPUInfo(t *testing.T) {
 		t.Fatalf("x86: %+v", c)
 	}
 	arm := "processor\t: 0\nBogoMIPS\t: 108\n\nprocessor\t: 1\nBogoMIPS\t: 108\n\nHardware\t: BCM2835\nModel\t\t: Raspberry Pi 4\n"
-	if c := parseCPUInfo([]byte(arm)); c != (CPU{Model: "BCM2835", Cores: 2, Threads: 2}) {
-		t.Fatalf("arm: %+v", c)
+	if c := parseCPUInfo([]byte(arm)); c != (CPU{Cores: 2, Threads: 2}) {
+		t.Fatalf("arm: board names are not the processor: %+v", c)
+	}
+	riscv := "processor\t: 0\nhart\t\t: 0\nisa\t\t: rv64imafdc\nuarch\t\t: sifive,u74-mc\n"
+	if c := parseCPUInfo([]byte(riscv)); c != (CPU{Model: "sifive,u74-mc", Cores: 1, Threads: 1}) {
+		t.Fatalf("riscv: %+v", c)
 	}
 }
 
@@ -117,6 +121,12 @@ ctxt 999
 	}
 	if _, _, err := parseStat([]byte("intr 1\n")); err == nil {
 		t.Fatal("no cpu line: want error")
+	}
+	// Huge counters are capped so Total (eight terms) cannot overflow.
+	huge := "cpu  " + strings.Repeat("18446744073709551615 ", 10) + "\n"
+	total, _, err = parseStat([]byte(huge))
+	if err != nil || total.User != maxCPUState-maxCPUState%clockTick || total.Total() <= 0 || total.Busy() <= 0 {
+		t.Fatalf("huge: %+v total %v %v", total, total.Total(), err)
 	}
 }
 
@@ -167,6 +177,8 @@ func TestSysinfoDiskstats(t *testing.T) {
 		"sys/block/nvme0n1/dev": sysinfoFile("259:0\n"),
 		"sys/block/loop0/dev":   sysinfoFile("7:0\n"),
 		"sys/block/zram0/dev":   sysinfoFile("252:0\n"),
+		"sys/block/dm-0/dev":    sysinfoFile("253:0\n"),
+		"sys/block/md127/dev":   sysinfoFile("9:127\n"),
 	}
 	disks, err := linuxDisks(fsys)
 	if err != nil {
@@ -177,6 +189,8 @@ func TestSysinfoDiskstats(t *testing.T) {
    8       1 sda1 90 5 1900 290 50 2 800 400 0 590 690 0 0 0 0 0 0
  259       0 nvme0n1 1 0 8 1 2 0 16 2 0 3 3
  252       0 zram0 1 0 8 1 2 0 16 2 0 3 3 0 0 0
+ 253       0 dm-0 100 5 2000 300 50 2 800 400 0 600 700 0 0 0 0 0 0
+   9     127 md127 100 5 2000 300 50 2 800 400 0 600 700 0 0 0 0 0 0
 `), func(n string) bool { return disks[n] })
 	if len(out) != 2 {
 		t.Fatalf("%+v", out)

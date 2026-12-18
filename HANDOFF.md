@@ -91,6 +91,8 @@ Failure lines print whole in bright red.
 
 ## 5. 2.1.0 (after the 2.0.0 tag)
 
+**v2.1 branch (Dec 18, Josh):** 2.0 scope is final. All 2.1 work merges into branch `v2.1` now (not v2); v2 stays untouched for the 2.0.0 tag, and later v2 fixes merge forward into v2.1. v2.1 becomes the 2.1.0 line and pins radlib v2.1. The branch lists below record merge order and known conflicts.
+
 There are 15 feature branches. All are pushed, reviewed twice and confirmed approved, and none are merged. Do not merge any of them before v2.0.0 is tagged. The reviews are in `reviews/archive-2026-12-18/project-files-reviews/v2.1/`: BRIEF.md, REVIEW-1, REVIEW-2 and REVIEW-3-confirm.md. Each issue has a comment listing the real-machine checks it needs.
 
 **radlib, merge in this order:**

@@ -6,15 +6,219 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"strings"
+	"syscall"
 
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
 )
 
+const (
+	winUserChoiceURL = `Software\Microsoft\Windows\Shell\Associations\UrlAssociations\%s\UserChoice`
+	winUserChoiceExt = `Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\%s\UserChoice`
+)
+
+// RegisterContext registers the program for the types, for the current
+// user only (HKEY_CURRENT_USER\Software\Classes; no administrator rights
+// needed). A URL scheme gets a key of its own with "URL Protocol" and an
+// open command; a file type gets a ProgID named <App.ID><extension>
+// ("org.example.App.ex") that each of its extensions lists under
+// OpenWithProgids and names as its default. Windows takes the extensions
+// from the "*.ext" Patterns, or, when there are none, from the MIME
+// type's known extensions; a type with neither is refused. Microsoft
+// advises ProgIDs of at most 39 characters; this is not enforced, so keep
+// App.ID short enough for its longest first extension. Registering again
+// with a different first extension moves the extensions to the new
+// ProgID and removes the old one.
+//
+// A scheme that names a Windows shell class is refused with an error
+// saying so: file, folder, directory, drive, http, https, mailto,
+// ms-settings, shell, unknown, applications, clsid, interface, typelib,
+// appid, mime, network, printers, allfilesystemobjects,
+// systemfileassociations, and any name ending in "file" (exefile,
+// lnkfile, txtfile and the other shell ProgIDs). A browser registers
+// http and https through Default Programs, not as a URL scheme key.
+//
+// The command is App.Exec (default: this executable) followed by the URL
+// or path as one argument. An argument holding "%" is refused, as the
+// shell would read it as a placeholder.
+//
+// Windows does not let a program make itself the default: the user's
+// choice (UserChoice) wins over what RegisterContext writes. Check with
+// IsDefault and send the user to ShowDefaultAppsSettings when it is
+// false. ctx is checked before each registry change.
+func RegisterContext(ctx context.Context, app App, t Types) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
+	if err := checkID(app.ID); err != nil {
+		return err
+	}
+	ops, _, err := winRegisterPlan(app, app.exec(), t, mime.ExtensionsByType, winReadManifest(app.ID))
+	if err != nil {
+		return err
+	}
+	return winRun(ctx, ops)
+}
+
+// UnregisterContext removes what RegisterContext wrote for the app: its
+// ProgIDs, the OpenWithProgids entries, extension defaults that still
+// name its ProgIDs, and URL scheme keys it still owns. Empty extension
+// keys stay. Only keys of the forms RegisterContext writes are removed,
+// whatever its record in the registry says. ctx is checked before each registry change.
+func UnregisterContext(ctx context.Context, app App) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
+	if err := checkID(app.ID); err != nil {
+		return err
+	}
+	return winRun(ctx, winUnregisterPlan(app, winReadManifest(app.ID)))
+}
+
+func winReadManifest(id string) winManifest {
+	s, _ := win32.RegString(win32.HKEY_CURRENT_USER, winManifestKey+id, "Schemes")
+	f, _ := win32.RegString(win32.HKEY_CURRENT_USER, winManifestKey+id, "Files")
+	return parseWinManifest(s, f)
+}
+
+func winNotFound(err error) bool {
+	var e syscall.Errno
+	return errors.As(err, &e) && e == win32.ERROR_FILE_NOT_FOUND
+}
+
+// winRun applies the changes, then tells the shell the associations
+// changed.
+func winRun(ctx context.Context, ops []winOp) error {
+	const hkcu = win32.HKEY_CURRENT_USER
+	changed := false
+	defer func() {
+		if changed {
+			win32.SHChangeNotify(win32.SHCNE_ASSOCCHANGED, win32.SHCNF_IDLIST, 0, 0)
+		}
+	}()
+	for _, op := range ops {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("assoc: %w", err)
+		}
+		if op.guarded {
+			if v, err := win32.RegString(hkcu, op.key, op.name); err != nil || v != op.data {
+				continue
+			}
+		}
+		var err error
+		switch op.kind {
+		case winSet:
+			err = win32.RegSetString(hkcu, op.key, op.name, op.data)
+		case winDelValue:
+			err = win32.RegDeleteValue(hkcu, op.key, op.name)
+		case winDelTree:
+			err = win32.RegDeleteTree(hkcu, op.key)
+		}
+		if op.kind != winSet && winNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf(`assoc: registry HKCU\%s: %w`, op.key, err)
+		}
+		changed = true
+	}
+	return nil
+}
+
+// winSchemeDefault returns the ProgID that handles a URL scheme: the
+// user's choice, else the scheme's own key when it is a URL protocol.
+func winSchemeDefault(s string) string {
+	if p, err := win32.RegString(win32.HKEY_CURRENT_USER, fmt.Sprintf(winUserChoiceURL, s), "ProgId"); err == nil && p != "" {
+		return p
+	}
+	if _, err := win32.RegString(win32.HKEY_CLASSES_ROOT, s, "URL Protocol"); err == nil {
+		return s
+	}
+	return ""
+}
+
+// winExtDefault returns the ProgID that opens an extension: the user's
+// choice, else the extension's default value.
+func winExtDefault(ext string) string {
+	if p, err := win32.RegString(win32.HKEY_CURRENT_USER, fmt.Sprintf(winUserChoiceExt, ext), "ProgId"); err == nil && p != "" {
+		return p
+	}
+	p, _ := win32.RegString(win32.HKEY_CLASSES_ROOT, ext, "")
+	return p
+}
+
+// Default returns the ProgID of the default handler for a MIME type or
+// "x-scheme-handler/<scheme>", or "" with a nil error if there is none.
+// The user's choice (UserChoice) comes first, then the class registered
+// for the first of the type's extensions that has one. For a scheme
+// registered as a URL protocol of its own, the ProgID is the scheme.
+func Default(m string) (string, error) {
+	if s, ok := strings.CutPrefix(m, "x-scheme-handler/"); ok {
+		if checkScheme(s) != nil {
+			return "", nil
+		}
+		return winSchemeDefault(strings.ToLower(s)), nil
+	}
+	exts, err := mime.ExtensionsByType(m)
+	if err != nil {
+		return "", nil
+	}
+	for _, e := range exts {
+		if winExt("*"+e) == "" {
+			continue
+		}
+		if p := winExtDefault(strings.ToLower(e)); p != "" {
+			return p, nil
+		}
+	}
+	return "", nil
+}
+
+// IsDefault reports whether app handles every type: each scheme's key
+// is the one RegisterContext wrote for app and no choice of the user
+// overrides it, and each file extension opens with app's ProgID.
+func IsDefault(app App, t Types) (bool, error) {
+	if err := checkID(app.ID); err != nil {
+		return false, err
+	}
+	for _, s := range t.Schemes {
+		if err := checkScheme(s); err != nil {
+			return false, err
+		}
+		s = strings.ToLower(s)
+		if !strings.EqualFold(winSchemeDefault(s), s) {
+			return false, nil
+		}
+		if owner, err := win32.RegString(win32.HKEY_CURRENT_USER, winClasses+s, winOwner); err != nil || owner != app.ID {
+			return false, nil
+		}
+	}
+	for _, f := range t.Files {
+		exts, _, err := winExts(f, mime.ExtensionsByType)
+		if err != nil {
+			return false, err
+		}
+		pid := winProgID(app, exts)
+		for _, e := range exts {
+			if !strings.EqualFold(winExtDefault(e), pid) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+// ShowDefaultAppsSettings opens the "Default apps" page of Windows
+// Settings, where the user can make the program the default handler
+// (Windows lets only the user do that).
+func ShowDefaultAppsSettings(ctx context.Context) error {
+	return Open(ctx, "ms-settings:defaultapps")
+}
+
 // Open opens a URL or file with its default handler, through the shell's
 // "open" verb (ShellExecute), as Explorer does on a double click. It
-// returns once the shell has started the handler. Registering file types
-// is not supported on Windows yet (Register returns ErrUnsupported).
+// returns once the shell has started the handler.
 func Open(ctx context.Context, target string) error {
 	if err := ctx.Err(); err != nil {
 		return err

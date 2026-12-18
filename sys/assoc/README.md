@@ -120,6 +120,34 @@ func Default(mime string) (string, error)
 
 Default returns the desktop file name (or bundle identifier on macOS) of the default handler for a MIME type or "x\-scheme\-handler/\<scheme\>", or "" if there is none. On Linux it follows the mimeapps.list lookup order and skips handlers that aren't installed.
 
+<details><summary>Example</summary>
+<p>
+
+Find out which program opens a MIME type, without changing anything.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+)
+
+func main() {
+	app, err := assoc.Default("text/plain")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println("text files open with", app)
+}
+```
+
+</p>
+</details>
+
 <a name="IsDefault"></a>
 ## func IsDefault
 
@@ -146,6 +174,34 @@ func Open(ctx context.Context, target string) error
 ```
 
 Open opens a URL or file with its default handler: through the XDG desktop portal when it runs, else xdg\-open.
+
+<details><summary>Example</summary>
+<p>
+
+Open a file or link with the user's default program.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := assoc.Open(ctx, "https://example.com/"); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Register"></a>
 ## func Register
@@ -190,6 +246,31 @@ func Unregister(app App) error
 Unregister is UnregisterContext with context.Background().
 
 Deprecated: use UnregisterContext.
+
+<details><summary>Example</summary>
+<p>
+
+Undo Register when the program is uninstalled.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+)
+
+func main() {
+	app := assoc.App{ID: "org.example.App", Name: "Example"}
+	if err := assoc.Unregister(app); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="UnregisterContext"></a>
 ## func UnregisterContext
@@ -252,6 +333,36 @@ Receiver collects URLs and files macOS sends as Apple events. On other systems t
 ```go
 type Receiver struct{}
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Receive links and files that other launches of the program hand over, so one running instance can open them.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+)
+
+func main() {
+	r, err := assoc.NewReceiver()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer r.Close()
+	urls, files := r.Poll() // call from the main loop
+	fmt.Println(len(urls), "links,", len(files), "files")
+}
+```
+
+</p>
+</details>
 
 <a name="NewReceiver"></a>
 ### func NewReceiver

@@ -134,7 +134,7 @@ const (
 func Unmarshal(data []byte, v any) (Format, error)
 ```
 
-Unmarshal decodes a property list in either format into v, which must be a non\-nil pointer, and reports the format it found.
+Unmarshal decodes a property list in either format into v, which must be a non\-nil pointer, and reports the format it found. A number that does not fit the Go type is an error: an integer out of range, a real that would round to infinity in a float32, or an integer a float type cannot hold exactly.
 
 <details><summary>Example</summary>
 <p>

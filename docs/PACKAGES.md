@@ -16,6 +16,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`auth/jwt`](../auth/jwt) | implements JSON Web Tokens (RFC 7519) on top of auth/jose, following the JWT best current practices of RFC 8725: the verifier names the accepted algorithms, "alg": "none" is never accepted, the "typ" header can be required (explicit typing), and claims are validated with a small, explicit clock skew. |
 | [`auth/oauth2`](../auth/oauth2) | is an OAuth 2.0 client (RFC 6749) for apps and services: the authorization code grant with PKCE (RFC 7636), refresh tokens, client credentials, the device authorization grant (RFC 8628) for TVs and CLIs, a loopback redirect listener for desktop apps (RFC 8252), token revocation (RFC 7009), introspection (RFC 7662) and authorization server metadata (RFC 8414). |
 | [`auth/oidc`](../auth/oidc) | is an OpenID Connect relying party: discovery (OpenID Connect Discovery 1.0), a JWKS cache that follows key rotation, ID token validation (OpenID Connect Core 1.0 section 3.1.3.7, with nonce, at_hash, c_hash, azp and max_age checks), the UserInfo endpoint, and RP-initiated logout URLs. |
+| [`auth/sasl`](../auth/sasl) | implements the client side of the SASL mechanisms (RFC 4422) that mail and chat servers offer: PLAIN, LOGIN, CRAM-MD5, XOAUTH2 and OAUTHBEARER. |
 | [`auth/webauthn`](../auth/webauthn) | is the relying party (server) side of Web Authentication Level 3: passkeys and security keys. |
 | [`cad/cleanup`](../cad/cleanup) | turns raw vector geometry, such as the paths of a PDF drawing, into clean CAD geometry, so that one line drawn in the source becomes one entity: it recognises arcs and circles in flattened polylines and Bézier curves, merges collinear, overlapping and duplicate segments and touching arcs, joins connected pieces into chains for polylines, and merges polygons that tile a region into its outline. |
 | [`cad/drawing`](../cad/drawing) | is a neutral 2D CAD drawing model: entities (lines, polylines with bulges, arcs, circles, ellipses, splines, single-line text and solid hatches) with their layer, colour and line style, plus the layer, linetype and text style tables they refer to. |
@@ -50,9 +51,11 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`doc/xlsx`](../doc/xlsx) | reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML). |
 | [`encoding/cbor`](../encoding/cbor) | implements CBOR, the Concise Binary Object Representation (RFC 8949), with the same Marshal/Unmarshal shape as encoding/json. |
 | [`encoding/desktopentry`](../encoding/desktopentry) | reads and writes freedesktop.org desktop entry files: the .desktop files that put programs in application menus, register URL schemes and file types, and start programs at login, and files in the same format such as mimeapps.list. |
+| [`encoding/ics`](../encoding/ics) | reads and writes iCalendar files (RFC 5545), the .ics format of calendar invitations, exports and subscriptions. |
 | [`encoding/ini`](../encoding/ini) | reads and writes INI files. |
 | [`encoding/plist`](../encoding/plist) | reads and writes Apple property lists in the XML and binary (bplist00) formats: Info.plist files in app bundles, launchd job definitions, and preference files. |
 | [`encoding/sqlite`](../encoding/sqlite) | reads SQLite database files without SQLite. |
+| [`encoding/terminfo`](../encoding/terminfo) | reads compiled terminfo entries, the files that ncurses' tic writes and that programs look up by $TERM (term(5), "Storage format"): both the classic format with 16-bit numbers (magic 0432) and the format with 32-bit numbers that ncurses 6.1 and later write when a number does not fit in 16 bits (magic 01036), each with the extended section of user-defined capabilities that tic -x adds. |
 | [`encoding/toml`](../encoding/toml) | reads and writes TOML 1.1 and 1.0 documents. |
 | [`encoding/urilist`](../encoding/urilist) | reads and writes text/uri-list (RFC 2483, section 5), the format of dragged and copied files on Linux desktops, together with the clipboard formats file managers use to tell "cut" from "copy". |
 | [`encoding/vcard`](../encoding/vcard) | reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350). |
@@ -104,6 +107,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/dnsmsg`](../net/dnsmsg) | builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484). |
 | [`net/doh`](../net/doh) | is a DNS-over-HTTPS stub resolver (RFC 8484). |
 | [`net/dtls`](../net/dtls) | implements DTLS 1.2 (RFC 6347) clients and servers on the standard library's cryptography, with the extensions WebRTC needs: use_srtp (RFC 5764) with keying material export (RFC 5705), extended master secret (RFC 7627, required by default), ALPN and mutual certificate authentication. |
+| [`net/ftp`](../net/ftp) | is an FTP and FTPS client (RFC 959, RFC 2228 and RFC 4217 for TLS, RFC 2428 for EPSV and EPRT, RFC 3659 for SIZE, MDTM and REST). |
 | [`net/hpack`](../net/hpack) | implements HPACK header compression for HTTP/2 (RFC 7541), plus the prefixed-integer and Huffman primitives that QPACK (RFC 9204) shares with it. |
 | [`net/http3`](../net/http3) | is an HTTP/3 client (RFC 9114) over radlib-go/net/quic. |
 | [`net/httpcache`](../net/httpcache) | is a private HTTP cache (RFC 9111) as an http.RoundTripper. |
@@ -111,6 +115,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/idna`](../net/idna) | implements Unicode IDNA Compatibility Processing (UTS #46): conversion of internationalized domain names to and from their ASCII (Punycode) form. |
 | [`net/mdns`](../net/mdns) | implements the address part of Multicast DNS (RFC 6762): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link. |
 | [`net/mimesniff`](../net/mimesniff) | implements the WHATWG MIME Sniffing Standard: parsing and serializing MIME types, and determining the computed MIME type of a resource from its supplied Content-Type and its first bytes. |
+| [`net/netrc`](../net/netrc) | finds login credentials in .netrc files, the format of ftp(1), curl, wget and Git's credential helpers. |
 | [`net/ntlm`](../net/ntlm) | builds NTLM authentication messages (MS-NLMP): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security (as curl does) and NTLMv1 otherwise. |
 | [`net/psl`](../net/psl) | answers Public Suffix List questions: the public suffix ("effective TLD") of a domain and its registrable domain (eTLD+1), as used for cookie scoping and same-site checks. |
 | [`net/punycode`](../net/punycode) | implements Punycode (RFC 3492), the encoding used for internationalized domain name labels. |
@@ -119,6 +124,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/rtcp`](../net/rtcp) | implements the RTP Control Protocol (RFC 3550) and the feedback messages real-time media uses: sender and receiver reports, SDES, BYE, generic NACK (RFC 4585), PLI and FIR (RFC 5104), REMB and transport-wide congestion control feedback (draft-holmer-rmcat-transport-wide-cc-extensions). |
 | [`net/rtp`](../net/rtp) | implements RTP packets (RFC 3550) with header extensions (RFC 8285), payload formats for Opus (RFC 7587), VP8 (RFC 7741) and H.264 (RFC 6184), retransmission packets (RFC 4588), and the receive side helpers real-time media needs: sequence number unwrapping, a jitter buffer and a sample builder that turns packets back into frames. |
 | [`net/sftp`](../net/sftp) | is an SFTP version 3 client (draft-ietf-secsh-filexfer-02), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel. |
+| [`net/socks`](../net/socks) | is a SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer. |
 | [`net/srtp`](../net/srtp) | implements the Secure Real-time Transport Protocol (RFC 3711) and its AES-GCM mode (RFC 7714) for RTP and RTCP: the AES_CM_128_HMAC_SHA1_80, AES_CM_128_HMAC_SHA1_32, AEAD_AES_128_GCM and AEAD_AES_256_GCM protection profiles used by WebRTC. |
 | [`net/sse`](../net/sse) | implements Server-Sent Events: the text/event-stream format and the EventSource processing model from the WHATWG HTML Standard (section 9.2). |
 | [`net/ssh`](../net/ssh) | is an SSH-2 client (RFC 4251-4254) with the algorithms current OpenSSH servers use, built only on the standard library. |
@@ -146,10 +152,11 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/objc`](../sys/objc) | calls Objective-C and the macOS frameworks from pure Go, without cgo, on top of sys/ffi. |
 | [`sys/portal`](../sys/portal) | is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. |
 | [`sys/power`](../sys/power) | reports the battery and power state, keeps the system awake while it matters, and tells a program when the system sleeps and wakes. |
+| [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
+| [`sys/trash`](../sys/trash) | moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove. |
 | [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS). |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
-| [`text/atom`](../text/atom) | interns strings as small integers. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
 | [`text/fts`](../text/fts) | is a full-text search index: add documents with named fields, search them with the query syntax people type into search boxes, get results ranked by relevance, and highlight what matched. |
 | [`text/fuzzy`](../text/fuzzy) | finds and ranks the strings that match what a person is typing, the way pickers, command palettes, file finders and address-bar completion do: typing "fbr" finds "FooBar.go" and "src/foo_bar.go", the best matches come first, and the matched characters can be highlighted. |
@@ -158,10 +165,13 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`text/highlight/themes`](../text/highlight/themes) | bundles color themes for text/highlight: VS Code's Dark+ and Light+ (its default themes), GitHub Dark and Light, and Solarized Dark and Light. |
 | [`text/hyphen`](../text/hyphen) | finds the places where words may be hyphenated, using Liang's pattern algorithm: the same patterns and results as TeX, and as libhyphen, the hyphenation library of LibreOffice, Firefox and many other programs. |
 | [`text/hyphen/patterns`](../text/hyphen/patterns) | bundles the TeX hyphenation patterns of 77 languages (the hyph-utf8 collection that TeX Live ships), so an application can hyphenate without depending on what dictionaries are installed: |
+| [`text/intern`](../text/intern) | interns strings as small integers. |
 | [`text/ocr`](../text/ocr) | reads printed text from images. |
 | [`text/regex`](../text/regex) | implements ECMAScript (JavaScript) regular expressions: the RegExp pattern syntax and matching semantics of ECMA-262, including Annex B web-compatibility syntax, named groups (with duplicates in different alternatives), lookbehind, modifiers such as (?i:...), the u and v flags with Unicode 18 property escapes, set operations, \q{} string literals and the emoji properties of strings (\p{RGI_Emoji}). |
 | [`text/spell`](../text/spell) | is a spell checker that reads Hunspell dictionaries, the .aff/.dic pairs used by LibreOffice, Firefox, Chromium and most Linux desktops (package hunspell-en and friends install them under /usr/share/hunspell). |
 | [`text/textenc`](../text/textenc) | implements the WHATWG Encoding Standard: every encoding a web browser supports, looked up by label, with streaming decoders and encoders that behave exactly as the standard specifies (including its error handling and index data). |
+| [`text/vt`](../text/vt) | implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, kitty graphics and sixel images, and the kitty keyboard protocol's modes. |
+| [`text/vt/keys`](../text/vt/keys) | turns Linux evdev keycodes into the bytes a terminal sends to the program running in it. |
 | [`unicode/bidi`](../unicode/bidi) | implements the Unicode Bidirectional Algorithm (UAX #9): it resolves embedding levels for mixed left-to-right and right-to-left text and reorders lines for display. |
 | [`unicode/linebreak`](../unicode/linebreak) | finds line break opportunities in UTF-8 text, following UAX #14 (Unicode Line Breaking Algorithm) with its default rules. |
 | [`unicode/norm`](../unicode/norm) | implements the Unicode normalization forms NFC, NFD, NFKC and NFKD (UAX #15). |

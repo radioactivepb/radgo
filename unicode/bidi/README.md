@@ -32,7 +32,7 @@ for _, p := range res.Paragraphs() {
 
 [Resolve](<#Resolve>) accepts a string or []byte of UTF\-8. Two kinds of index are used, and each method says which it takes:
 
-- byte offsets into the text: [Paragraph.Start], [Paragraph.End], [Run.Start], [Run.End], [Result.Offset](<#Result.Offset>) results and the arguments of [Result.VisualRuns](<#Result.VisualRuns>);
+- byte offsets into the text: [Paragraph.Start](<#Paragraph>), [Paragraph.End](<#Paragraph>), [Run.Start](<#Run>), [Run.End](<#Run>), [Result.Offset](<#Result.Offset>) results and the arguments of [Result.VisualRuns](<#Result.VisualRuns>);
 - code point indices (0 to [Result.Len](<#Result.Len>)): the arguments of [Result.Level](<#Result.Level>), [Result.Offset](<#Result.Offset>) and [Result.LineLevels](<#Result.LineLevels>).
 
 Invalid UTF\-8 is not an error: each invalid byte counts as one code point of class [ON](<#L>) (other neutral), as U\+FFFD would.

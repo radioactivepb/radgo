@@ -8,7 +8,11 @@ import "git.radon.win/radon/radlib-go/v2/compress/lzma"
 
 Package lzma implements LZMA and LZMA2, the compression methods of the xz and 7z formats: raw streams, the legacy .lzma ("LZMA\_Alone") file format, and LZMA2 chunk streams. compress/xz wraps LZMA2 in the .xz container.
 
-The decoder's dictionary grows with the output, up to the dictionary size the stream declares, so a header that claims a huge dictionary costs nothing until that much data has been produced.
+The decoder's dictionary grows with the output, up to the dictionary size the stream declares, so a header that claims a huge dictionary costs nothing until that much data has been produced. It is kept however fast the output is read, so the readers refuse a stream that needs more than DefaultMaxDictSize (128 MiB) with an error wrapping ErrDictTooLarge; ReaderOptions.MaxDictSize raises or lowers that limit:
+
+```
+r, err := lzma.NewReaderOptions(f, &lzma.ReaderOptions{MaxDictSize: 1 << 30})
+```
 
 ### Quick start
 
@@ -70,17 +74,22 @@ func main() {
 
 ## Index
 
+- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func DictSize2(b byte) (uint32, error)](<#DictSize2>)
 - [func DictSize2Byte(d uint32) byte](<#DictSize2Byte>)
 - [type Props](<#Props>)
 - [type Reader](<#Reader>)
   - [func NewRawReader(r io.Reader, p Props, size int64) (\*Reader, error)](<#NewRawReader>)
+  - [func NewRawReaderOptions(r io.Reader, p Props, size int64, opt \*ReaderOptions) (\*Reader, error)](<#NewRawReaderOptions>)
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
   - [func NewReader2(r io.Reader, dictSize uint32) \*Reader](<#NewReader2>)
+  - [func NewReader2Options(r io.Reader, dictSize uint32, opt \*ReaderOptions) (\*Reader, error)](<#NewReader2Options>)
+  - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
   - [func (z \*Reader) Close() error](<#Reader.Close>)
   - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
   - [func (z \*Reader) WriteTo(dst io.Writer) (int64, error)](<#Reader.WriteTo>)
+- [type ReaderOptions](<#ReaderOptions>)
 - [type Writer](<#Writer>)
   - [func NewRawWriter(w io.Writer, opt \*WriterOptions, eos bool) (\*Writer, error)](<#NewRawWriter>)
   - [func NewWriter(w io.Writer, opt \*WriterOptions) (\*Writer, error)](<#NewWriter>)
@@ -91,6 +100,14 @@ func main() {
 - [type WriterOptions](<#WriterOptions>)
 
 
+## Constants
+
+<a name="DefaultMaxDictSize"></a>DefaultMaxDictSize is the largest dictionary a reader accepts by default: 128 MiB, the default window limit of compress/zstd. xz \-9 and the presets of the encoders here use at most 64 MiB.
+
+```go
+const DefaultMaxDictSize = 128 << 20
+```
+
 ## Variables
 
 <a name="ErrCorrupt"></a>Errors returned by the decoders.
@@ -100,6 +117,12 @@ var (
     ErrCorrupt = errors.New("lzma: corrupt data")
     ErrProps   = lzmaopt.ErrProps // "lzma: invalid properties"
 )
+```
+
+<a name="ErrDictTooLarge"></a>ErrDictTooLarge reports a stream that needs a larger dictionary than the reader accepts: [DefaultMaxDictSize](<#DefaultMaxDictSize>), or [ReaderOptions.MaxDictSize](<#ReaderOptions>) when set. The stream is refused from its header, before anything is allocated for the dictionary.
+
+```go
+var ErrDictTooLarge = errors.New("lzma: dictionary size too large")
 ```
 
 <a name="DictSize2"></a>
@@ -150,7 +173,16 @@ type Reader struct {
 func NewRawReader(r io.Reader, p Props, size int64) (*Reader, error)
 ```
 
-NewRawReader returns a reader for a raw LZMA stream, as stored in 7z archives and ZIP method 14. size is the uncompressed size, or \-1 if the stream ends with an end marker instead.
+NewRawReader returns a reader for a raw LZMA stream, as stored in 7z archives and ZIP method 14. size is the uncompressed size, or \-1 if the stream ends with an end marker instead. A stream that needs a dictionary over DefaultMaxDictSize fails with an error wrapping ErrDictTooLarge; NewRawReaderOptions sets another limit.
+
+<a name="NewRawReaderOptions"></a>
+### func NewRawReaderOptions
+
+```go
+func NewRawReaderOptions(r io.Reader, p Props, size int64, opt *ReaderOptions) (*Reader, error)
+```
+
+NewRawReaderOptions is NewRawReader with the limits in opt; a nil opt is the zero ReaderOptions.
 
 <a name="NewReader"></a>
 ### func NewReader
@@ -159,7 +191,7 @@ NewRawReader returns a reader for a raw LZMA stream, as stored in 7z archives an
 func NewReader(r io.Reader) (*Reader, error)
 ```
 
-NewReader returns a reader for the legacy .lzma file format: a 13\-byte header (properties, dictionary size, uncompressed size or \-1) followed by an LZMA stream. Streams of unknown size must end with an end marker.
+NewReader returns a reader for the legacy .lzma file format: a 13\-byte header (properties, dictionary size, uncompressed size or \-1) followed by an LZMA stream. Streams of unknown size must end with an end marker. A stream that needs a dictionary over DefaultMaxDictSize fails with an error wrapping ErrDictTooLarge; NewReaderOptions sets another limit.
 
 <details><summary>Example (Truncated)</summary>
 <p>
@@ -212,7 +244,25 @@ true
 func NewReader2(r io.Reader, dictSize uint32) *Reader
 ```
 
-NewReader2 returns a reader for an LZMA2 stream with the given dictionary size (from the xz or 7z container).
+NewReader2 returns a reader for an LZMA2 stream with the given dictionary size (from the xz or 7z container). It has no error result, so a dictionary size over DefaultMaxDictSize makes every Read fail with an error wrapping ErrDictTooLarge; NewReader2Options reports it at once and sets another limit.
+
+<a name="NewReader2Options"></a>
+### func NewReader2Options
+
+```go
+func NewReader2Options(r io.Reader, dictSize uint32, opt *ReaderOptions) (*Reader, error)
+```
+
+NewReader2Options is NewReader2 with the limits in opt; a nil opt is the zero ReaderOptions. It fails, without reading r, if dictSize is over the limit.
+
+<a name="NewReaderOptions"></a>
+### func NewReaderOptions
+
+```go
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+```
+
+NewReaderOptions is NewReader with the limits in opt; a nil opt is the zero ReaderOptions.
 
 <a name="Reader.Close"></a>
 ### func (\*Reader) Close
@@ -240,6 +290,35 @@ func (z *Reader) WriteTo(dst io.Writer) (int64, error)
 ```
 
 WriteTo implements io.WriterTo.
+
+<a name="ReaderOptions"></a>
+## type ReaderOptions
+
+ReaderOptions holds the limits of a reader made by NewReaderOptions, NewRawReaderOptions or NewReader2Options. The zero value (and a nil \*ReaderOptions) gives the defaults, as NewReader, NewRawReader and NewReader2 do. The reader reads the options once, when it is made.
+
+```go
+type ReaderOptions struct {
+    // MaxDictSize is the largest dictionary, in bytes, a stream may
+    // need. The limit is inclusive. The reader keeps its output in a
+    // buffer that grows to the dictionary size as data is produced,
+    // however fast the caller reads, so without a limit a stream of a
+    // few hundred kilobytes that declares a 4 GiB dictionary makes the
+    // reader hold 2 GiB. A stream that needs more fails with an error
+    // wrapping ErrDictTooLarge before any of it is decoded.
+    //
+    // What a stream needs is the dictionary size it declares, or its
+    // uncompressed size where that is known and smaller (a .lzma header
+    // with a size, NewRawReader with size >= 0): matches cannot reach
+    // further back than the output is long.
+    //
+    // Zero means DefaultMaxDictSize (128 MiB); a negative value means no
+    // limit other than the format's (4 GiB; the reader holds at most
+    // 2 GiB). The limit bounds the reader's memory, not the size of the
+    // output: limit what you read (for example with io.LimitReader) as
+    // well.
+    MaxDictSize int64
+}
+```
 
 <a name="Writer"></a>
 ## type Writer

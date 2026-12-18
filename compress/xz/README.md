@@ -8,6 +8,8 @@ import "git.radon.win/radon/radlib-go/v2/compress/xz"
 
 Package xz reads and writes the .xz file format (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA\-256 integrity checks, multiple blocks and concatenated streams.
 
+The reader keeps an LZMA2 dictionary that grows with a block's output up to the size the block header declares, however fast the output is read. A block that needs more than DefaultMaxDictSize (128 MiB) is refused with an error wrapping ErrDictTooLarge; ReaderOptions.MaxDictSize raises or lowers that limit. xz \-9 uses 64 MiB; only files made with a custom dictionary (xz \-\-lzma2=dict=...) need more.
+
 ### Status
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
@@ -69,6 +71,7 @@ func main() {
 - [type Check](<#Check>)
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
+  - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
   - [func (z \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
 - [type ReaderOptions](<#ReaderOptions>)
 - [type SeekableReader](<#SeekableReader>)
@@ -95,6 +98,12 @@ func main() {
 const DefaultMaxBlocks = 1 << 20
 ```
 
+<a name="DefaultMaxDictSize"></a>DefaultMaxDictSize is the largest LZMA2 dictionary a block may need by default: 128 MiB, the default window limit of compress/zstd. xz \-9 uses 64 MiB.
+
+```go
+const DefaultMaxDictSize = lzma.DefaultMaxDictSize
+```
+
 ## Variables
 
 <a name="ErrFormat"></a>Errors returned by the reader.
@@ -105,6 +114,12 @@ var (
     ErrCorrupt  = errors.New("xz: corrupt stream")
     ErrChecksum = errors.New("xz: checksum mismatch")
 )
+```
+
+<a name="ErrDictTooLarge"></a>ErrDictTooLarge reports a block that needs a larger dictionary than the reader accepts: DefaultMaxDictSize, or ReaderOptions.MaxDictSize when set. The block is refused from its header, before anything is allocated for the dictionary.
+
+```go
+var ErrDictTooLarge = errors.New("xz: dictionary size too large")
 ```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, by NewSeekableReader and NewSeekableReaderOptions for a file whose indexes list more blocks, or that holds more streams, than the limit allows (DefaultMaxBlocks, ReaderOptions.MaxBlocks).
@@ -173,7 +188,16 @@ type Reader struct {
 func NewReader(r io.Reader) (*Reader, error)
 ```
 
-NewReader reads the stream header from r and returns a reader for the decompressed data.
+NewReader reads the stream header from r and returns a reader for the decompressed data. A block that needs a dictionary over DefaultMaxDictSize makes Read fail with an error wrapping ErrDictTooLarge; NewReaderOptions sets another limit.
+
+<a name="NewReaderOptions"></a>
+### func NewReaderOptions
+
+```go
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+```
+
+NewReaderOptions is NewReader with the limits in opt; a nil opt is the zero ReaderOptions. Only MaxDictSize applies to a streaming reader.
 
 <a name="Reader.Read"></a>
 ### func (\*Reader) Read
@@ -187,10 +211,26 @@ Read implements io.Reader.
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions holds limits for reading xz files. Today only NewSeekableReaderOptions takes it; the name matches zstd.ReaderOptions so that later reader limits can join it. The zero value gives the defaults.
+ReaderOptions holds limits for reading xz files, for NewReaderOptions and NewSeekableReaderOptions; the name matches zstd.ReaderOptions. The zero value gives the defaults.
 
 ```go
 type ReaderOptions struct {
+    // MaxDictSize is the largest LZMA2 dictionary, in bytes, a block may
+    // need. The limit is inclusive. The reader keeps its output in a
+    // buffer that grows to the dictionary size as a block is decoded,
+    // however fast the caller reads, so without a limit a file of a few
+    // hundred kilobytes that declares a 4 GiB dictionary makes the
+    // reader hold 2 GiB. A block that needs more makes Read (ReadAt for a
+    // seekable reader) fail with an error wrapping ErrDictTooLarge
+    // before any of the block is decoded. What a block needs is the
+    // dictionary size its header declares, or the uncompressed size the
+    // header states if that is smaller.
+    //
+    // Zero means DefaultMaxDictSize (128 MiB); a negative value means no
+    // limit other than the format's (4 GiB; the reader holds at most
+    // 2 GiB). The limit bounds the reader's memory, not the size of the
+    // output.
+    MaxDictSize int64
     // MaxBlocks is the most blocks, counted over every stream of the
     // file, that NewSeekableReaderOptions accepts. Their indexes are
     // read into memory whole; a larger count fails with an error wrapping ErrTooLarge

@@ -163,6 +163,39 @@ func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error)
 
 Register asks for the hotkeys. On Linux the desktop may show a dialog first, so this can take until the user answers; Bindings then lists what was bound.
 
+<details><summary>Example (Errors)</summary>
+<p>
+
+Bad key names are reported as ErrBadKeys, an unsupported desktop as ErrUnavailable.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+)
+
+func main() {
+	_, err := hotkey.Register(context.Background(), hotkey.Options{AppID: "org.example.App"},
+		hotkey.Hotkey{ID: "x", Keys: "Ctrl+NoSuchKey"})
+	switch {
+	case errors.Is(err, hotkey.ErrBadKeys):
+		log.Print("fix the key string")
+	case errors.Is(err, hotkey.ErrUnavailable):
+		log.Print("offer a menu item instead")
+	case err != nil:
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Manager.Bindings"></a>
 ### func (\*Manager) Bindings
 
@@ -189,6 +222,38 @@ func (m *Manager) Configure(ctx context.Context, parent string) error
 ```
 
 Configure opens the desktop's settings for these hotkeys, where the user can change the keys (KDE; other desktops may not offer it).
+
+<details><summary>Example</summary>
+<p>
+
+Let the user change the keys in the desktop's own settings.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+)
+
+func main() {
+	m, err := hotkey.Register(context.Background(), hotkey.Options{AppID: "org.example.App"},
+		hotkey.Hotkey{ID: "show", Description: "Show the window", Keys: "Ctrl+Alt+S"})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer m.Close()
+	if err := m.Configure(context.Background(), ""); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Manager.Events"></a>
 ### func (\*Manager) Events

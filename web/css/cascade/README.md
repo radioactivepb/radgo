@@ -36,7 +36,7 @@ child.Value("color")
 
 For HTML documents, [UserAgentSheets](<#UserAgentSheets>) supplies the HTML Standard's default styles (with the presentational hints CSS can express, and the quirks mode sheet), [DocumentSheets](<#DocumentSheets>) collects a document's \<style\> and \<link\> sheets, and [Cascade.StyleDocument](<#Cascade.StyleDocument>) styles every element.
 
-When sheets come from the network, use the cancellable forms: [DocumentSheetsContext](<#DocumentSheetsContext>), and [Cascade.ImportLoader] with [Cascade.Load](<#Cascade.Load>) after Add, so that @import fetches honour a deadline and Style never waits on them:
+When sheets come from the network, use the cancellable forms: [DocumentSheetsContext](<#DocumentSheetsContext>), and [Cascade.ImportLoader](<#Cascade>) with [Cascade.Load](<#Cascade.Load>) after Add, so that @import fetches honour a deadline and Style never waits on them:
 
 ```
 c.ImportLoader = fetchSheet // func(ctx, url) (*cascade.Sheet, error)
@@ -721,14 +721,14 @@ NewSheet parses src as a style sheet of the given origin.
 func UserAgentSheets(quirks bool) []*Sheet
 ```
 
-UserAgentSheets returns the default styles that the HTML Standard expects of browsers (its Rendering section): the user agent style sheet, a [Sheet.Hints] sheet with the presentational hints that CSS selectors can express (align, type, clear, table rules and the like), and, when quirks is true, the quirks mode sheet. Add them before the document's own sheets:
+UserAgentSheets returns the default styles that the HTML Standard expects of browsers (its Rendering section): the user agent style sheet, a [Sheet.Hints](<#Sheet>) sheet with the presentational hints that CSS selectors can express (align, type, clear, table rules and the like), and, when quirks is true, the quirks mode sheet. Add them before the document's own sheets:
 
 ```
 c.Add(cascade.UserAgentSheets(doc.Mode == html.Quirks)...)
 c.Add(cascade.DocumentSheets(doc, base, load)...)
 ```
 
-Hints that need attribute values to be parsed (width, bgcolor, \<font size\>) are left to the caller, through [Options.Hints]. The rules for customizable \<select\> (appearance: base\-select) and for ISO\-8859\-8 documents are not included.
+Hints that need attribute values to be parsed (width, bgcolor, \<font size\>) are left to the caller, through [Options.Hints](<#Options>). The rules for customizable \<select\> (appearance: base\-select) and for ISO\-8859\-8 documents are not included.
 
 Each call returns new Sheet values over shared, read\-only rules.
 

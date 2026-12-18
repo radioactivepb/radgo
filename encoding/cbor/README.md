@@ -33,14 +33,14 @@ string                     text string
 slices, arrays             array
 maps, structs              map
 nil pointer, nil interface null
-time.Time                  tag 1 (epoch seconds)
+time.Time                  tag 1 (epoch seconds; a float64 keeps about a microsecond, see EncOptions)
 *big.Int, big.Int          integer, or tag 2/3 bignum when it is larger than 64 bits
 Tag, RawTag                any tag
 RawMessage                 copied as is
 Simple, Undefined          simple values
 ```
 
-Decoding into an interface\{\} gives bool, uint64 (non\-negative integers), int64 (negative integers), \*big.Int (integers beyond 64 bits), float64, string, []byte, []any, map[any]any, Tag, Simple, nil, Undefined and time.Time (for tags 0 and 1). As map keys there, byte strings become ByteString; array and map keys are refused with a \*SyntaxError. When decoding into a Go map, a key whose decoded value cannot be a Go map key (such as a byte string, or a Tag holding one, for map[any]any) is refused the same way.
+Decoding into an interface\{\} gives bool, uint64 (non\-negative integers), int64 (negative integers), \*big.Int (integers beyond 64 bits), float64, string, []byte, []any, map[any]any, Tag, Simple, nil, Undefined and time.Time (for tags 0 and 1). As map keys there, byte strings become ByteString, and integers beyond 64 bits a Tag 2 or 3 holding the bignum content (shortest form) as a ByteString, which encodes back to the bignum; array and map keys are refused with a \*SyntaxError. When decoding into a Go map, a key whose decoded value cannot be a Go map key (such as a byte string, or a Tag holding one, for map[any]any) is refused the same way.
 
 ### Status
 
@@ -190,7 +190,7 @@ Diagnose returns the diagnostic notation (RFC 8949 section 8) of one CBOR data i
 func Marshal(v any) ([]byte, error)
 ```
 
-Marshal returns the CBOR encoding of v with the default options.
+Marshal returns the CBOR encoding of v with the default options. A Go string that is not valid UTF\-8 is an error: CBOR text strings are UTF\-8; use []byte for binary data.
 
 <a name="Unmarshal"></a>
 ## func Unmarshal
@@ -310,11 +310,13 @@ SetOptions changes the decoding options.
 <a name="EncOptions"></a>
 ## type EncOptions
 
-EncOptions configure encoding. The zero value gives RFC 8949 core deterministic encoding with times as tag 1 epoch numbers.
+EncOptions configure encoding. The zero value gives RFC 8949 core deterministic encoding with times as tag 1 epoch numbers: an integer for whole seconds, otherwise a float64, which holds a present\-day time to within about a quarter of a microsecond, so the sub\-microsecond digits of the nanoseconds may change (RFC 8949 3.4.2). TimeRFC3339 keeps every digit.
 
 ```go
 type EncOptions struct {
-    // TimeRFC3339 encodes time.Time as tag 0 RFC 3339 strings.
+    // TimeRFC3339 encodes time.Time as tag 0 RFC 3339 strings, with
+    // nanoseconds. A zone offset with seconds, which RFC 3339 cannot
+    // write, is written as the same instant in UTC.
     TimeRFC3339 bool
     // TimeUntagged leaves the tag off encoded times.
     TimeUntagged bool

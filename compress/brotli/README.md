@@ -145,7 +145,7 @@ Close stops the decoder. The goroutine exits once it next hands over output; if 
 func (z *Reader) Read(p []byte) (int, error)
 ```
 
-Read reads decompressed bytes into p. It returns io.EOF at the end of the stream, and ErrCorrupt for malformed data (or the source's error) after the bytes decoded before it.
+Read reads decompressed bytes into p. It returns io.EOF at the end of the stream, and ErrCorrupt (or an error wrapping it) for malformed data, or the source's error, after the bytes decoded before it.
 
 <a name="Writer"></a>
 ## type Writer

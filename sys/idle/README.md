@@ -49,6 +49,35 @@ func Locked(ctx context.Context) (bool, error)
 
 Locked reports whether the screen is locked.
 
+<details><summary>Example</summary>
+<p>
+
+Is the screen locked?
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/idle"
+)
+
+func main() {
+	locked, err := idle.Locked(context.Background())
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println("locked:", locked)
+}
+```
+
+</p>
+</details>
+
 <a name="Time"></a>
 ## func Time
 
@@ -57,6 +86,35 @@ func Time(ctx context.Context) (time.Duration, error)
 ```
 
 Time returns how long the user has been idle.
+
+<details><summary>Example</summary>
+<p>
+
+How long since the last keyboard or mouse input.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/idle"
+)
+
+func main() {
+	d, err := idle.Time(context.Background())
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println("idle for", d)
+}
+```
+
+</p>
+</details>
 
 <a name="Watch"></a>
 ## func Watch

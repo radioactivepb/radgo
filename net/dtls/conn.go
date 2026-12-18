@@ -17,12 +17,13 @@
 // retransmitted final flight when this side's Finished was lost, and what
 // notices alerts.
 //
-//	conn, err := dtls.Client(udpConn, &dtls.Config{
+//	conn := dtls.Client(udpConn, &dtls.Config{
 //		Certificates:       []tls.Certificate{cert},
 //		InsecureSkipVerify: true, // WebRTC: verify the SDP fingerprint instead
 //		VerifyPeerCertificate: checkFingerprint,
 //		SRTPProtectionProfiles: []dtls.SRTPProtectionProfile{dtls.SRTP_AEAD_AES_128_GCM},
 //	})
+//	if err := conn.Handshake(); err != nil { /* ... */ }
 //
 // Supported: ECDHE key exchange over X25519, P-256 and P-384; AES-GCM and
 // ChaCha20-Poly1305 cipher suites; ECDSA, Ed25519 and RSA (PKCS #1 v1.5

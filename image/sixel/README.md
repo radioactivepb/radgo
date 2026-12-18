@@ -123,7 +123,7 @@ func DecodeOptions(data []byte, o *Options) *image.RGBA
 
 DecodeOptions is Decode with limits on the image size: neither side grows past o.MaxSide, and the image does not grow past o.MaxPixels pixels; drawing that would need more is dropped, as is a raster attribute asking for more. o may be nil for the defaults.
 
-Drawing is also bounded in work: pixels painted over and over \(a repeat count followed by a graphics carriage return, again and again\) stop being drawn once the decode has painted a few times the image's area.
+Drawing is also bounded in work: pixels painted over and over (a repeat count followed by a graphics carriage return, again and again) stop being drawn once the decode has painted a few times the image's area.
 
 <details><summary>Example</summary>
 <p>

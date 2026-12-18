@@ -110,7 +110,7 @@ func Marshal(v any) ([]byte, error)
 
 Marshal returns the YAML encoding of v: block style with two\-space indentation, mapping keys sorted, strings quoted only when needed.
 
-Struct fields use the "yaml" tag like encoding/json plus the options omitempty, omitzero, flow (write the collection in flow style) and inline (flatten a struct, or spread a map's keys into the parent); untagged fields use their lower\-cased names. []byte becomes \!\!binary, time.Time a timestamp, time.Duration a string such as "1m30s", and types implementing encoding.TextMarshaler strings. \*Node values are written as they are, with their anchors, aliases, tags and styles.
+Struct fields use the "yaml" tag like encoding/json plus the options omitempty, omitzero, flow (write the collection in flow style) and inline (flatten a struct, or spread a map's keys into the parent); untagged fields use their lower\-cased names. []byte becomes \!\!binary, time.Time a timestamp (in UTC when its zone offset has seconds, which RFC 3339 cannot write), time.Duration a string such as "1m30s", and types implementing encoding.TextMarshaler strings. \*Node values are written as they are, with their anchors, aliases, tags and styles. A string, key or node text that is not valid UTF\-8 is an error, and so are, since Unmarshal could not read them back, two keys of one mapping written with the same text (the integer 1 and the string "1" of a map[any]any, or an inline map key equal to a field name) and a time.Time outside the years 0000 to 9999.
 
 <a name="Unmarshal"></a>
 ## func Unmarshal
@@ -131,8 +131,11 @@ DecodeError reports a YAML value that does not fit the Go value it is decoded in
 ```go
 type DecodeError struct {
     Line, Column int
-    Key          string
-    Msg          string
+    // Key is the dotted key path of the value; sequence elements add
+    // their index. A path whose text passes about 1 KB keeps only its
+    // last steps, after "...".
+    Key string
+    Msg string
 }
 ```
 

@@ -13,12 +13,13 @@ The API follows crypto/tls: wrap a datagram net.Conn (one Read returns one datag
 Keep a Read running (or call Read regularly) after the handshake even if the application only sends: Read is what answers the peer's retransmitted final flight when this side's Finished was lost, and what notices alerts.
 
 ```
-conn, err := dtls.Client(udpConn, &dtls.Config{
+conn := dtls.Client(udpConn, &dtls.Config{
 	Certificates:       []tls.Certificate{cert},
 	InsecureSkipVerify: true, // WebRTC: verify the SDP fingerprint instead
 	VerifyPeerCertificate: checkFingerprint,
 	SRTPProtectionProfiles: []dtls.SRTPProtectionProfile{dtls.SRTP_AEAD_AES_128_GCM},
 })
+if err := conn.Handshake(); err != nil { /* ... */ }
 ```
 
 Supported: ECDHE key exchange over X25519, P\-256 and P\-384; AES\-GCM and ChaCha20\-Poly1305 cipher suites; ECDSA, Ed25519 and RSA (PKCS \#1 v1.5 and PSS) certificates. Not supported: session resumption, renegotiation (refused), PSK suites, CBC suites, DTLS 1.0 and DTLS 1.3.
@@ -92,6 +93,34 @@ func CipherSuiteName(id uint16) string
 ```
 
 CipherSuiteName returns the standard name of a supported suite.
+
+<details><summary>Example</summary>
+<p>
+
+Name a negotiated cipher suite for logs.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/net/dtls"
+)
+
+func main() {
+	fmt.Println(dtls.CipherSuiteName(dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256))
+}
+```
+
+#### Output
+
+```
+TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+```
+
+</p>
+</details>
 
 <a name="Alert"></a>
 ## type Alert
@@ -285,6 +314,41 @@ func Server(conn net.Conn, cfg *Config) *Conn
 
 Server returns a server\-side DTLS connection over conn.
 
+<details><summary>Example</summary>
+<p>
+
+Echo datagrams as a DTLS server. The UDP socket is "connected" to one peer here (for example by an ICE agent); read with a buffer of at least 16384 bytes.
+
+```go
+cert := selfSigned()
+pc, err := net.Dial("udp", "198.51.100.10:5000") // stands in for the peer's datagram conn
+if err != nil {
+	fmt.Println(err)
+	return
+}
+conn := dtls.Server(pc, &dtls.Config{
+	Certificates:       []tls.Certificate{cert},
+	InsecureSkipVerify: true, // verify the SDP fingerprint instead, as in ExampleClient
+	RetransmitInterval: 500 * time.Millisecond,
+})
+defer conn.Close()
+if err := conn.Handshake(); err != nil {
+	fmt.Println(err)
+	return
+}
+buf := make([]byte, 16384)
+for {
+	n, err := conn.Read(buf)
+	if err != nil {
+		return
+	}
+	conn.Write(buf[:n])
+}
+```
+
+</p>
+</details>
+
 <a name="Conn.Close"></a>
 ### func (\*Conn) Close
 
@@ -320,6 +384,51 @@ func (c *Conn) HandshakeContext(ctx context.Context) error
 ```
 
 HandshakeContext runs the handshake, giving up when ctx is done.
+
+<details><summary>Example</summary>
+<p>
+
+Bound the handshake with a context and recognise the failures.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/dtls"
+)
+
+func main() {
+	pc, err := net.Dial("udp", "198.51.100.10:5000")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	conn := dtls.Client(pc, &dtls.Config{ServerName: "peer.example"})
+	defer conn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = conn.HandshakeContext(ctx)
+	var alert *dtls.Alert
+	switch {
+	case errors.Is(err, dtls.ErrHandshakeTimeout):
+		fmt.Println("peer did not answer")
+	case errors.As(err, &alert):
+		fmt.Println("peer sent alert", alert.Description, "fatal:", alert.Fatal)
+	case err != nil:
+		fmt.Println(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Conn.LocalAddr"></a>
 ### func (\*Conn) LocalAddr

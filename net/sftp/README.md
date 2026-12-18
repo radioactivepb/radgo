@@ -184,6 +184,36 @@ type Attrs struct {
 }
 ```
 
+<details><summary>Example</summary>
+<p>
+
+Attrs report the file type in the mode bits.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/net/sftp"
+)
+
+func main() {
+	dir := sftp.Attrs{Flags: sftp.AttrPermissions, Perm: 0o040755}
+	file := sftp.Attrs{Flags: sftp.AttrPermissions | sftp.AttrSize, Perm: 0o100644, Size: 12}
+	fmt.Println(dir.IsDir(), dir.IsRegular(), file.IsDir(), file.IsRegular())
+}
+```
+
+#### Output
+
+```
+true false false true
+```
+
+</p>
+</details>
+
 <a name="Attrs.IsDir"></a>
 ### func (\*Attrs) IsDir
 
@@ -575,6 +605,63 @@ func (c *Client) Upload(h string, off uint64, r io.Reader) (int64, error)
 
 Upload writes r to the file behind h starting at off, pipelining writes.
 
+<details><summary>Example</summary>
+<p>
+
+Upload, list and delete over an established client (see Example for how to get one from an SSH session).
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/v2/net/sftp"
+)
+
+func main() {
+	var s *sftp.Client // from sftp.NewClient
+	if s == nil {
+		return
+	}
+	h, err := s.Open("hello.txt", sftp.FlagWrite|sftp.FlagCreate|sftp.FlagTrunc, &sftp.Attrs{Flags: sftp.AttrPermissions, Perm: 0o644})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := s.Upload(h, 0, strings.NewReader("hello\n")); err != nil {
+		log.Fatal(err)
+	}
+	if err := s.CloseHandle(h); err != nil {
+		log.Fatal(err)
+	}
+
+	d, err := s.OpenDir(".")
+	if err != nil {
+		log.Fatal(err)
+	}
+	for {
+		entries, err := s.ReadDir(d)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, e := range entries {
+			fmt.Println(e.Name, e.Attrs.Size)
+		}
+	}
+	s.CloseHandle(d)
+	s.Remove("hello.txt")
+}
+```
+
+</p>
+</details>
+
 <a name="Client.UploadContext"></a>
 ### func (\*Client) UploadContext
 
@@ -608,6 +695,40 @@ type StatusError struct {
     Msg  string
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Server refusals are \*StatusError values.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+
+	"git.radon.win/radon/radlib-go/v2/net/sftp"
+)
+
+func main() {
+	err := error(&sftp.StatusError{Code: sftp.StatusNoSuchFile, Msg: "no such file"})
+	var se *sftp.StatusError
+	fmt.Println(errors.As(err, &se), se.Code == sftp.StatusNoSuchFile)
+	fmt.Println(errors.Is(err, fs.ErrNotExist))
+}
+```
+
+#### Output
+
+```
+true true
+true
+```
+
+</p>
+</details>
 
 <a name="StatusError.Error"></a>
 ### func (\*StatusError) Error

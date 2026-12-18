@@ -229,7 +229,7 @@ var ErrSeekTable = errors.New("zstd: no valid seek table")
 var ErrTooFewSamples = errors.New("zstd: not enough sample data to train a dictionary")
 ```
 
-<a name="ErrWindowTooLarge"></a>ErrWindowTooLarge reports a frame whose window is larger than the decoder accepts: [DefaultMaxWindow](<#DefaultMaxWindow>), or [ReaderOptions.MaxWindow] when set. For a Single\_Segment frame the window is its Frame\_Content\_Size. The frame is refused from its header, before anything is allocated for its window.
+<a name="ErrWindowTooLarge"></a>ErrWindowTooLarge reports a frame whose window is larger than the decoder accepts: [DefaultMaxWindow](<#DefaultMaxWindow>), or [ReaderOptions.MaxWindow](<#ReaderOptions>) when set. For a Single\_Segment frame the window is its Frame\_Content\_Size. The frame is refused from its header, before anything is allocated for its window.
 
 ```go
 var ErrWindowTooLarge = errors.New("zstd: window size too large")
@@ -367,7 +367,7 @@ func EncodeDCZ(src, dict []byte, level int) ([]byte, error)
 
 EncodeDCZ compresses src as a dcz response body for the raw dictionary dict (typically the previous version of the resource).
 
-The window is 1\<\<DCZWindowLog(len(dict)), the largest power of two a dcz client must accept: 8 MiB, or more for a dictionary over 6.4 MiB. Matches can reach all of a dictionary up to the window, but for a dictionary between 8 MiB and the next power of two below 1.25 times its size, only its last window's worth. Within that, every level reaches all of a dictionary up to about 3 MiB. Past that, levels 1 to 4 still index all of it (more sparsely) while higher levels may reach only its last few MiB, depending on their own table sizes (see [WriterOptions.Dict]).
+The window is 1\<\<DCZWindowLog(len(dict)), the largest power of two a dcz client must accept: 8 MiB, or more for a dictionary over 6.4 MiB. Matches can reach all of a dictionary up to the window, but for a dictionary between 8 MiB and the next power of two below 1.25 times its size, only its last window's worth. Within that, every level reaches all of a dictionary up to about 3 MiB. Past that, levels 1 to 4 still index all of it (more sparsely) while higher levels may reach only its last few MiB, depending on their own table sizes (see [WriterOptions.Dict](<#WriterOptions>)).
 
 A dictionary over [DCZMaxDict](<#DCZMaxDict>) (128 MiB) fails with [ErrDictTooLarge](<#ErrDictTooLarge>) before any work is done.
 

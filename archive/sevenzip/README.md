@@ -454,7 +454,7 @@ AddFS adds the files of fsys, walking it in lexical order. It keeps modification
 func (z *Writer) Close() error
 ```
 
-Close finishes the archive: it writes the header and fills in the start header. It does not close the underlying writer.
+Close finishes the archive: it writes the header and fills in the start header. It does not close the underlying writer. Calling Close again returns the first call's result.
 
 <a name="Writer.Create"></a>
 ### func (\*Writer) Create

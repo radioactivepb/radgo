@@ -402,3 +402,16 @@ func TestUpdateUndo(t *testing.T) {
 		t.Errorf("redo %q %v", re.Label(), re.Enabled())
 	}
 }
+
+func TestTrayGlueSyncMenuItems(t *testing.T) {
+	a := NewAction("a", "One", nil)
+	it := a.MenuItem()
+	parent := &MenuItem{Label: "P", Submenu: []*MenuItem{it, nil}}
+	plain := &MenuItem{Label: "Plain"}
+	a.SetLabel("Two")
+	a.SetEnabled(false)
+	SyncMenuItems([]*MenuItem{nil, parent, plain})
+	if it.Label != "Two" || !it.Disabled || plain.Label != "Plain" || parent.Label != "P" {
+		t.Errorf("item %q %v, plain %q, parent %q", it.Label, it.Disabled, plain.Label, parent.Label)
+	}
+}

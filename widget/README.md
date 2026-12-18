@@ -154,6 +154,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
 - [func ShortcutOf(e \*KeyEvent) (string, bool)](<#ShortcutOf>)
+- [func SyncMenuItems(items []\*MenuItem)](<#SyncMenuItems>)
 - [func UpdateUndo(undo, redo \*Action, s UndoState)](<#UpdateUndo>)
 - [func ValidateAll(w Widget) error](<#ValidateAll>)
 - [func Walk(w Widget, fn func(Widget) bool)](<#Walk>)
@@ -2088,6 +2089,17 @@ func ShortcutOf(e *KeyEvent) (string, bool)
 ```
 
 ShortcutOf returns the shortcut a key press makes, written as Action.SetShortcuts takes it, with Primary for the platform's main modifier: Command\-S on macOS and Control\-S elsewhere both give "Primary\+S". Control on macOS is "Ctrl", and the Super (Windows) key elsewhere is "Super". Caps Lock and Num Lock are ignored. It reports false for a release, a modifier key alone (Shift, Control, Alt, Super, Caps Lock, Num Lock) and an unknown key, which make no shortcut. A ShortcutEditor records shortcuts with it.
+
+<a name="SyncMenuItems"></a>
+## func SyncMenuItems
+
+```go
+func SyncMenuItems(items []*MenuItem)
+```
+
+SyncMenuItems sets the fields of the items that show an action (made by Action.MenuItem), in items and their submenus, from their actions again, as radui's own menus do each time they show them. Code that shows items outside those menus calls it before it reads them: the tray glue in widget/tray does, before each look at its menu. Other items are left as they are; nil items are skipped. Call it on the UI goroutine.
+
+Experimental: new in 2.1.
 
 <a name="UpdateUndo"></a>
 ## func UpdateUndo

@@ -85,6 +85,9 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 		opt = &RunOptions{}
 	}
 	if err := ctx.Err(); err != nil {
+		for _, r := range roots {
+			r.cancelRunning()
+		}
 		return err
 	}
 	acc := opt.Access

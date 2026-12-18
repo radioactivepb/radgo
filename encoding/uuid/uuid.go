@@ -31,14 +31,14 @@
 //
 // NewV7 follows RFC 9562 section 6.2, method 3: the 12 bits after the
 // version hold the sub-millisecond fraction of the clock, and the 62 bits
-// after the variant are random. UUIDs made by NewV7 in one process are
-// strictly increasing in the order the calls return, whatever the
-// goroutine: when the clock has not moved past the last UUID's time (fast
-// calls, a coarse clock, or the clock set back), the time field is the
-// last one plus one step of 1/4096 ms. After the clock is set back the
-// UUIDs therefore run ahead of it until it catches up. UUIDs made in
-// different processes or on different machines are ordered only by their
-// clocks.
+// after the variant are random. In one process, whatever the goroutine,
+// if one NewV7 call returns before another starts, its UUID is smaller;
+// calls that overlap get distinct UUIDs in some order. When the clock has
+// not moved past the last UUID's time (fast calls, a coarse clock, or the
+// clock set back), the time field is the last one plus one step of
+// 1/4096 ms. After the clock is set back the UUIDs therefore run ahead of
+// it until it catches up. UUIDs made in different processes or on
+// different machines are ordered only by their clocks.
 //
 // # Parsing
 //
@@ -124,8 +124,8 @@ var v7 struct {
 
 // NewV7 returns a time-ordered (version 7) UUID: 48 bits of Unix time in
 // milliseconds, 12 bits of sub-millisecond time and 62 random bits from
-// crypto/rand. UUIDs from one process are strictly increasing in the
-// order NewV7 returns them (see the package doc). A clock before 1970
+// crypto/rand. In one process, if one NewV7 call returns before another
+// starts, its UUID is smaller (see the package doc). A clock before 1970
 // counts as 1970. It is safe for concurrent use.
 func NewV7() UUID {
 	var u UUID

@@ -50,12 +50,31 @@ type Checker struct {
 
 	dict      *spell.Dictionary
 	cur, prev map[string][]spell.Misspelling
+	curBytes  int        // bytes of the lines that key cur
+	long      []longLine // the last lines too long for cur, newest first
 	off       bool
 }
 
-// cacheLines is how many distinct lines the cache holds before it
-// starts forgetting the least recently checked.
-const cacheLines = 20000
+// The cache holds two generations, cur and prev; when cur reaches
+// cacheLines lines or cacheBytes bytes of line text, it becomes prev and
+// the old prev is dropped. The byte bound matters for long lines: an
+// editor passes the whole line after each keystroke in it, so a count
+// of lines alone let every edited version of a long line stay
+// (radui-go issue #217). A line longer than cacheLongLine is not put in
+// cur at all but kept in long, which holds the last cacheLongLines of
+// them, so that painting one again does not check it again.
+const (
+	cacheLines     = 20000
+	cacheBytes     = 4 << 20
+	cacheLongLine  = 64 << 10
+	cacheLongLines = 4
+)
+
+// longLine is a line too long for the cache's maps and its result.
+type longLine struct {
+	line string
+	m    []spell.Misspelling
+}
 
 // New returns a checker using dictionary d. With a nil d it marks
 // nothing until SetDictionary gives it one.
@@ -83,7 +102,8 @@ func (c *Checker) Enabled() bool { return !c.off }
 // Forget drops the cached results, after the word list changed (Add,
 // Remove); call TextArea.Restyle afterwards. AddWord does both.
 func (c *Checker) Forget() {
-	c.cur, c.prev = map[string][]spell.Misspelling{}, nil
+	c.cur, c.prev, c.curBytes = map[string][]spell.Misspelling{}, nil, 0
+	c.long = nil
 }
 
 // TextChanged is part of widget.TextStyler; lines are checked when
@@ -92,22 +112,45 @@ func (c *Checker) TextChanged(start, end int, text string) {}
 
 // misspellings returns the misspelled words of a line, cached.
 func (c *Checker) misspellings(line string) []spell.Misspelling {
+	if len(line) > cacheLongLine {
+		for k, l := range c.long {
+			if l.line == line {
+				copy(c.long[1:k+1], c.long[:k])
+				c.long[0] = l
+				return l.m
+			}
+		}
+		l := longLine{line, c.check(line)}
+		if len(c.long) < cacheLongLines {
+			c.long = append(c.long, longLine{})
+		}
+		copy(c.long[1:], c.long)
+		c.long[0] = l
+		return l.m
+	}
 	if m, ok := c.cur[line]; ok {
 		return m
 	}
 	m, ok := c.prev[line]
 	if !ok {
-		m = c.dict.Misspellings(line)
-		if !c.CheckURLs {
-			m = slices.DeleteFunc(m, func(w spell.Misspelling) bool {
-				return inURL(line, w.Start, w.End)
-			})
-		}
+		m = c.check(line)
 	}
-	if len(c.cur) >= cacheLines {
-		c.prev, c.cur = c.cur, map[string][]spell.Misspelling{}
+	if len(c.cur) >= cacheLines || c.curBytes+len(line) > cacheBytes {
+		c.prev, c.cur, c.curBytes = c.cur, map[string][]spell.Misspelling{}, 0
 	}
 	c.cur[line] = m
+	c.curBytes += len(line)
+	return m
+}
+
+// check returns the misspelled words of a line, uncached.
+func (c *Checker) check(line string) []spell.Misspelling {
+	m := c.dict.Misspellings(line)
+	if !c.CheckURLs {
+		m = slices.DeleteFunc(m, func(w spell.Misspelling) bool {
+			return inURL(line, w.Start, w.End)
+		})
+	}
 	return m
 }
 

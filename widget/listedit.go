@@ -57,8 +57,11 @@ func (l *List) label(i int) string {
 // comes from Text (a Tree's RowLabel), which a list that draws its rows
 // with PaintRow or Row can set for this. BeginEdit scrolls the row
 // into view and puts the keyboard cursor on it, without changing the
-// selection. An edit already open is committed first. It reports
-// whether i is a row.
+// selection. An edit already open is committed first. The field's
+// accessible name is "Rename". It reports whether the edit is open:
+// false when i is not a row, or when the field could not take the
+// focus (the list is not in a window, or hidden or disabled), in which
+// case no edit is left open.
 //
 // F2 on the cursor row and a slow second click on the selected row
 // call BeginEdit when OnRename is set; call it yourself for a Rename
@@ -76,6 +79,7 @@ func (l *List) BeginEdit(i int) bool {
 	l.ScrollToRow(i)
 	orig := l.label(i)
 	f := NewTextField("")
+	f.Label = "Rename"
 	f.SetText(orig)
 	f.Select(0, len(f.Text()))
 	f.OnSubmit = func(string) { l.EndEdit(true) }
@@ -96,8 +100,14 @@ func (l *List) BeginEdit(i int) bool {
 	l.attachChild(f)
 	l.accessChanged()
 	l.placeEditor()
-	if r := l.root; r != nil {
+	if r := l.root; r != nil && canFocus(f, r) {
 		r.SetFocus(f)
+	}
+	if r := l.root; r == nil || r.Focus() != Widget(f) {
+		// An editor without the focus could not be typed in or left
+		// by a click elsewhere: drop it.
+		l.EndEdit(false)
+		return false
 	}
 	l.Invalidate()
 	return true
@@ -232,7 +242,9 @@ func (l *List) editEvent(e Event) bool {
 
 // typeAhead moves the selection to the next row whose label starts with
 // the letters typed so far, and reports whether it used s. Typing the
-// same letter again steps through the rows that start with it.
+// same letter again steps through the rows that start with it. When no
+// row matches, s is not used (it goes on to the list's parents, as
+// before type-ahead) and the search is left as it was.
 func (l *List) typeAhead(s string) bool {
 	if l.NoTypeAhead || l.count == 0 || (l.Text == nil && l.labelHook == nil) || s == "" {
 		return false
@@ -247,6 +259,7 @@ func (l *List) typeAhead(s string) bool {
 	if l.rename.ahead == "" && s == " " {
 		return false // a space starts no search
 	}
+	prevAhead, prevAt := l.rename.ahead, l.rename.aheadAt
 	l.rename.aheadAt = now
 	l.rename.ahead += s
 	prefix, from := l.rename.ahead, l.cursor
@@ -263,7 +276,8 @@ func (l *List) typeAhead(s string) bool {
 			return true
 		}
 	}
-	return true
+	l.rename.ahead, l.rename.aheadAt = prevAhead, prevAt
+	return false
 }
 
 // sameRunes reports whether s is r repeated.

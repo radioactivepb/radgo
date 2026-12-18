@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -62,6 +63,41 @@ func TestAppInstanceSecondLaunch(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the running instance got no message")
+	}
+}
+
+// When sending to the running copy fails, RunApp returns an error that
+// does not match instance.ErrRunning, so main does not exit as if the
+// running copy had its arguments.
+func TestAppInstanceSendFails(t *testing.T) {
+	o := appInstanceDir(t)
+	opt := &AppOptions{SingleInstance: true}
+	opt.Window.AppID = "win.radon.radui.TestAppInstanceSendFails"
+	first, err := instance.Lock(opt.Window.AppID, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	// Take the socket away, keeping the lock: nobody can be reached.
+	ents, err := os.ReadDir(o.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := 0
+	for _, e := range ents {
+		if e.Type()&os.ModeSocket != 0 {
+			if err := os.Remove(filepath.Join(o.Dir, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+			removed++
+		}
+	}
+	if removed == 0 {
+		t.Skip("no socket file to remove")
+	}
+	err = RunApp(context.Background(), opt, func(*Root) Widget { t.Error("build called"); return nil })
+	if err == nil || errors.Is(err, instance.ErrRunning) {
+		t.Fatalf("send failed: %v, want an error not matching instance.ErrRunning", err)
 	}
 }
 

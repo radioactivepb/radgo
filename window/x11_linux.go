@@ -1216,7 +1216,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ww.geomDirty = true
 			ww.topMoved()
 		case x11.EvPropertyNotify:
-			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState {
+			// A withdrawn window's _NET_WM_STATE is deleted by the
+			// window manager and set again by Show: no state change.
+			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState && !ww.withdrawn {
 				ww.readState()
 			}
 		case x11.EvClientMessage:

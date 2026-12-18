@@ -5,6 +5,7 @@ package window
 import (
 	"encoding/binary"
 	"slices"
+	"sync"
 	"testing"
 
 	"git.radon.win/radon/radui-go/v2/internal/x11"
@@ -40,12 +41,20 @@ func showHideX11Reqs(s *x11test.Server, major uint8) []x11test.Request {
 // time stamp.
 func TestShowHideX11Fake(t *testing.T) {
 	var (
+		mu        sync.Mutex // the fake server answers on its own goroutine
 		stateAtom uint32
 		stateVals []uint32
 		srv       *x11test.Server
 	)
+	setState := func(atom uint32, vals []uint32) {
+		mu.Lock()
+		stateAtom, stateVals = atom, vals
+		mu.Unlock()
+	}
 	s, a, b := x11Fake(t, x11test.Options{Handle: func(r *x11test.Request) bool {
 		const opGetProperty = 20
+		mu.Lock()
+		defer mu.Unlock()
 		if r.Major != opGetProperty || stateAtom == 0 || binary.LittleEndian.Uint32(r.Data[8:]) != stateAtom {
 			return false
 		}
@@ -61,8 +70,8 @@ func TestShowHideX11Fake(t *testing.T) {
 	srv = s
 	w, ww := x11FakeWindow(t, a)
 	at := b.atoms
-	stateAtom = at.netWMState
-	stateVals = []uint32{at.netWMStateMaxH, at.netWMStateMaxV, at.netWMStateHidden}
+	vals := []uint32{at.netWMStateMaxH, at.netWMStateMaxV, at.netWMStateHidden}
+	setState(at.netWMState, vals)
 
 	const (
 		opMapWindow      = 8
@@ -70,8 +79,35 @@ func TestShowHideX11Fake(t *testing.T) {
 		opChangeProperty = 18
 		opSendEvent      = 25
 	)
+	// propNotify delivers a _NET_WM_STATE PropertyNotify and returns the
+	// StateEvents it queued.
+	propNotify := func() []StateEvent {
+		ev := make([]byte, 32)
+		ev[0] = x11.EvPropertyNotify
+		binary.LittleEndian.PutUint32(ev[4:], ww.id)
+		binary.LittleEndian.PutUint32(ev[8:], at.netWMState)
+		n := len(a.queue)
+		x11Watchdog(t, srv, func() { b.dispatch([][]byte{ev}) })
+		var out []StateEvent
+		for _, e := range a.queue[n:] {
+			if se, ok := e.(StateEvent); ok {
+				out = append(out, se)
+			}
+		}
+		return out
+	}
+	if evs := propNotify(); len(evs) != 1 || !evs[0].State.Maximized {
+		t.Fatalf("StateEvents for a maximized window %+v", evs)
+	}
 	before := len(showHideX11Reqs(srv, opSendEvent))
 	x11Watchdog(t, srv, func() { w.Hide(); b.c.Sync() })
+	// The window manager deletes a withdrawn window's _NET_WM_STATE;
+	// that is no change of state for the app.
+	setState(at.netWMState, nil)
+	if evs := propNotify(); len(evs) != 0 {
+		t.Errorf("StateEvents while withdrawn %+v", evs)
+	}
+	setState(at.netWMState, vals)
 	un := showHideX11Reqs(srv, opUnmapWindow)
 	if len(un) != 1 || showHideX11Words(un[0])[0] != ww.id {
 		t.Fatalf("UnmapWindow requests %d", len(un))

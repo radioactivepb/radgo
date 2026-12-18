@@ -44,8 +44,10 @@ const (
 	filterMin = 0x1p-300
 
 	// Precisions (bits) that make the big.Float paths exact: a
-	// difference of two float64 values needs at most 2098+53 bits, a
-	// product of k of them k times that, plus a few bits for sums.
+	// difference of two float64 values is a multiple of 2^-1074 below
+	// 2^1025, so it needs at most 2099 bits; a product of k of them k
+	// times that, plus a few bits for sums. 2151 (2098+53) per factor
+	// leaves a margin over that.
 	orientPrec   = 2*2151 + 8
 	inCirclePrec = 4*2151 + 16
 )

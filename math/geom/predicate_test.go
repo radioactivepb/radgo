@@ -153,6 +153,26 @@ func TestInCircleExact(t *testing.T) {
 	}
 }
 
+// TestInCircleExtremes mixes coordinates near 1e300 with ones near
+// 1e-300 and subnormals, so the determinant's sign rests on bits about
+// 2000 places below its largest terms: a big.Float precision much under
+// the exact bound (2200 bits, say) gets these wrong.
+func TestInCircleExtremes(t *testing.T) {
+	up := math.Nextafter(1e300, 2e300)
+	for _, p := range [][4]Point{
+		{{-1e-300, -5e-324}, {1e-300, 1}, {-1e-300, 5e-324}, {up, -1}},
+		{{-5e-324, 1}, {-1e300, 5e-324}, {-1e300, 3e-310}, {-1e-300, 1e-300}},
+		{{-1e-300, -1e300}, {1, 1e-300}, {1e-300, -1e300}, {5e-324, -5e-324}},
+		{{3e-310, 3e-310}, {up, 1}, {3e-310, 1e-300}, {up, 3e-310}},
+		{{1, 1e-300}, {0, -5e-324}, {3e-310, -5e-324}, {-1e300, up}},
+	} {
+		got, want := geomSign(InCircle(p[0], p[1], p[2], p[3])), geomInCircleRat(p[0], p[1], p[2], p[3])
+		if got != want || want == 0 {
+			t.Errorf("InCircle%v sign %d, exact %d", p, got, want)
+		}
+	}
+}
+
 func TestOrientationString(t *testing.T) {
 	if Clockwise.String() != "clockwise" || Collinear.String() != "collinear" || CounterClockwise.String() != "counter-clockwise" {
 		t.Error("Orientation.String")

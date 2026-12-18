@@ -311,6 +311,9 @@ func (r *Root) SetStrings(s Strings) {
 			return true
 		})
 	}
+	for _, f := range r.stringsHooks {
+		f()
+	}
 	r.relayoutAll()
 }
 

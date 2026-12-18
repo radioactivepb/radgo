@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/app/undo"
@@ -96,6 +97,8 @@ type DocumentController struct {
 	undo     *undo.Stack
 	unsub    func()
 	confirm  *Dialog // the "Save changes?" dialog while it shows
+	then     func()  // what runs once confirm is answered
+	quiet    bool    // ignore the undo stack's changes (Clear on load)
 	actions  []*Action
 }
 
@@ -109,6 +112,7 @@ func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController {
 	c := &DocumentController{root: r, opt: *opt}
 	c.opt.Filters = append([]window.FileFilter(nil), opt.Filters...)
 	c.syncTitle()
+	r.stringsHooks = append(r.stringsHooks, c.syncTitle) // Strings.Untitled
 	return c
 }
 
@@ -144,7 +148,11 @@ func (c *DocumentController) SetUndoStack(s *undo.Stack) {
 	}
 	c.undo = s
 	if s != nil {
-		c.unsub = s.OnChange(func() { c.setState(c.path, !s.IsClean()) })
+		c.unsub = s.OnChange(func() {
+			if !c.quiet {
+				c.setState(c.path, !s.IsClean())
+			}
+		})
 		c.setState(c.path, !s.IsClean())
 	}
 }
@@ -162,16 +170,26 @@ func (c *DocumentController) setState(path string, modified bool) {
 
 // saved records a load or a save of path: not modified, the undo
 // stack's clean mark (cleared first after a load), and the recent
-// lists.
+// lists. The new path and state are set once, so OnChange does not
+// see the old path flash modified while the stack is cleared.
 func (c *DocumentController) saved(path string, loaded bool) {
-	if c.undo != nil {
-		if loaded {
-			c.undo.Clear()
-		}
-		c.undo.SetClean()
-	}
+	c.resetUndo(loaded)
 	c.setState(path, false)
 	c.addRecent(path)
+}
+
+// resetUndo clears the undo stack, if clear is set, and sets its clean
+// mark, without the stack's changes reaching setState.
+func (c *DocumentController) resetUndo(clear bool) {
+	if c.undo == nil {
+		return
+	}
+	c.quiet = true
+	defer func() { c.quiet = false }()
+	if clear {
+		c.undo.Clear()
+	}
+	c.undo.SetClean()
 }
 
 // documentRecentAdd is recent.Add; tests replace it so they never
@@ -212,12 +230,50 @@ func (c *DocumentController) addRecent(path string) {
 		_ = c.opt.Recent.Add(path) // a stale menu entry is not worth an alert
 	}
 	if !c.opt.NoSystemRecent {
-		o := c.opt.SystemRecent
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = documentRecentAdd(ctx, path, o) // as recent's docs advise: not worth bothering the user
-		}()
+		documentRecent.add(path, c.opt.SystemRecent)
+	}
+}
+
+// documentRecent adds files to the desktop's recent list from one
+// goroutine at a time, in order, however fast files are saved; the
+// goroutine ends when the queue is empty.
+var documentRecent recentQueue
+
+type recentQueue struct {
+	mu      sync.Mutex
+	queue   []recentJob
+	running bool
+}
+
+type recentJob struct {
+	path string
+	opt  *recent.Options
+}
+
+func (q *recentQueue) add(path string, opt *recent.Options) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.queue = append(q.queue, recentJob{path, opt})
+	if !q.running {
+		q.running = true
+		go q.run()
+	}
+}
+
+func (q *recentQueue) run() {
+	for {
+		q.mu.Lock()
+		if len(q.queue) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		j := q.queue[0]
+		q.queue = q.queue[1:]
+		q.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = documentRecentAdd(ctx, j.path, j.opt) // as recent's docs advise: not worth bothering the user
+		cancel()
 	}
 }
 
@@ -226,7 +282,8 @@ func (c *DocumentController) addRecent(path string) {
 // changes?", when the user saves (and the save succeeds) or chooses
 // Don't Save. When the user cancels, or the save fails or is
 // cancelled, then is not called. While the question shows, another
-// ConfirmClose does nothing.
+// ConfirmClose does not ask again but replaces then: the latest
+// request (closing the window after an Open, say) is the one that runs.
 func (c *DocumentController) ConfirmClose(then func()) {
 	if !c.modified {
 		if then != nil {
@@ -234,25 +291,33 @@ func (c *DocumentController) ConfirmClose(then func()) {
 		}
 		return
 	}
+	c.then = then
 	if c.confirm != nil {
 		return
 	}
 	str := c.root.Strings()
 	d := NewDialog(str.SaveChanges, NewParagraph(str.UnsavedChangesLost))
 	c.confirm = d
-	run := func() {
+	// answered ends the question and returns what is to run after it.
+	answered := func() func() {
+		c.confirm = nil
+		then := c.then
+		c.then = nil
+		return then
+	}
+	run := func(then func()) {
 		if then != nil {
 			then()
 		}
 	}
-	d.AddButton(str.DontSave, ButtonDanger, func() bool { c.confirm = nil; d.Close(); run(); return false })
-	d.AddCancelButton("", func() { c.confirm = nil })
+	d.AddButton(str.DontSave, ButtonDanger, func() bool { then := answered(); d.Close(); run(then); return false })
+	d.AddCancelButton("", func() { answered() })
 	d.AddButton(str.Save, ButtonPrimary, func() bool {
-		c.confirm = nil
+		then := answered()
 		d.Close()
 		c.Save(func(ok bool) {
 			if ok {
-				run()
+				run(then)
 			}
 		})
 		return false
@@ -281,10 +346,7 @@ func (c *DocumentController) New() {
 		if c.opt.New != nil {
 			c.opt.New()
 		}
-		if c.undo != nil {
-			c.undo.Clear()
-			c.undo.SetClean()
-		}
+		c.resetUndo(true)
 		c.setState("", false)
 	})
 }
@@ -299,7 +361,7 @@ func (c *DocumentController) Open() {
 		}
 		c.root.ShowFileDialog(fd, func(e window.FileDialogEvent) {
 			if e.Err != nil {
-				c.dialogError(e.Err)
+				c.dialogError(c.root.Strings().CouldNotOpen, e.Err)
 				return
 			}
 			if len(e.Paths) > 0 {
@@ -369,7 +431,7 @@ func (c *DocumentController) SaveAs(done func(ok bool)) {
 	}
 	c.root.ShowFileDialog(fd, func(e window.FileDialogEvent) {
 		if e.Err != nil || len(e.Paths) == 0 {
-			c.dialogError(e.Err)
+			c.dialogError(c.root.Strings().CouldNotSave, e.Err)
 			if done != nil {
 				done(false)
 			}
@@ -393,12 +455,12 @@ func (c *DocumentController) save(path string, done func(bool)) {
 }
 
 // dialogError reports a file dialog's failure other than the user
-// cancelling it.
-func (c *DocumentController) dialogError(err error) {
+// cancelling it, under title.
+func (c *DocumentController) dialogError(title string, err error) {
 	if err == nil || errors.Is(err, window.ErrDialogCancelled) {
 		return
 	}
-	c.root.Alert(c.root.Strings().CouldNotOpen, err.Error(), nil)
+	c.root.Alert(title, err.Error(), nil)
 }
 
 // Actions returns the File commands, made once and then the same:

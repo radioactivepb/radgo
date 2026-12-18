@@ -36,6 +36,9 @@ type fwdServer struct {
 	cancels  chan string
 	opened   chan uint32 // ids confirmed by the client
 	refused  chan uint32
+
+	slowReq     chan struct{} // a tcpip-forward for slow.test came
+	slowRelease chan struct{} // closed: answer it
 }
 
 type fwdChan struct {
@@ -59,7 +62,8 @@ func fwdStartServer(t *testing.T, conn net.Conn, targets map[string]func(net.Con
 	}
 	f := &fwdServer{s: &rekeyServer{conn: conn, br: bufio.NewReader(conn), key: key}, targets: targets,
 		chans: map[uint32]*fwdChan{}, forwards: map[string]bool{}, cancels: make(chan string, 8),
-		opened: make(chan uint32, 8), refused: make(chan uint32, 8)}
+		opened: make(chan uint32, 8), refused: make(chan uint32, 8),
+		slowReq: make(chan struct{}, 1), slowRelease: make(chan struct{})}
 	go func() {
 		defer conn.Close()
 		if err := f.s.start("chacha20-poly1305@openssh.com"); err != nil {
@@ -174,6 +178,19 @@ func (f *fwdServer) serve() {
 			host, port := r.str(), r.u32()
 			switch name {
 			case "tcpip-forward":
+				if host == "slow.test" {
+					// Answer only when the test says so, from another
+					// goroutine so the read loop goes on.
+					f.slowReq <- struct{}{}
+					go func() {
+						<-f.slowRelease
+						f.mu.Lock()
+						f.forwards["slow.test:40000"] = true
+						f.mu.Unlock()
+						f.write(buf{msgRequestSuccess}.u32(40000))
+					}()
+					continue
+				}
 				reply := buf{msgRequestSuccess}
 				if port == 0 {
 					port = 40000
@@ -464,6 +481,89 @@ func TestForwardListen(t *testing.T) {
 		t.Fatalf("%v %v", ln2, err)
 	}
 	ln2.Close()
+}
+
+// TestForwardListenLate checks a tcpip-forward whose caller gave up:
+// Close of another Listener does not wait behind it, and the forward the
+// server grants late is cancelled.
+func TestForwardListenLate(t *testing.T) {
+	c, f := fwdClient(t, nil)
+	ln, err := c.Listen(context.Background(), "tcp", "localhost:7000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() {
+		_, err := c.Listen(ctx, "tcp", "slow.test:0")
+		errc <- err
+	}()
+	recv(t, f.slowReq, "slow tcpip-forward")
+	cancel()
+	if err := recv(t, errc, "Listen result"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Listen after cancel: %v", err)
+	}
+	// globalMu is still held for the late answer; Close must not wait.
+	closed := make(chan struct{})
+	go func() { ln.Close(); close(closed) }()
+	recv(t, closed, "Close behind a pending tcpip-forward")
+	if got := recv(t, f.cancels, "cancel of localhost:7000"); got != "localhost:7000" {
+		t.Fatalf("cancelled %q", got)
+	}
+	close(f.slowRelease)
+	if got := recv(t, f.cancels, "cancel of the late forward"); got != "slow.test:40000" {
+		t.Fatalf("cancelled %q", got)
+	}
+	// Requests still pair with their answers.
+	ln2, err := c.Listen(context.Background(), "tcp", "localhost:7001")
+	if err != nil || ln2.Addr().String() != "localhost:7001" {
+		t.Fatalf("%v %v", ln2, err)
+	}
+	// A second Listen on the same address fails without asking the
+	// server, so the first forward stays.
+	if _, err := c.Listen(context.Background(), "tcp", "localhost:7001"); err == nil {
+		t.Fatal("duplicate Listen worked")
+	}
+	f.mu.Lock()
+	still := f.forwards["localhost:7001"]
+	f.mu.Unlock()
+	if !still {
+		t.Fatal("duplicate Listen removed the first forward")
+	}
+	ln2.Close()
+}
+
+// TestForwardPendingWindow checks that a connection waiting for Accept
+// has a small window, opened in full by Accept.
+func TestForwardPendingWindow(t *testing.T) {
+	c, f := fwdClient(t, nil)
+	ln, err := c.Listen(context.Background(), "tcp", "localhost:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if _, err := f.openForwarded(t, "localhost", 40000); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	for _, ch := range c.chans {
+		ch.mu.Lock()
+		if ch.lwin != pendingWindow {
+			t.Errorf("pending window %d, want %d", ch.lwin, pendingWindow)
+		}
+		ch.mu.Unlock()
+	}
+	c.mu.Unlock()
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := conn.(*chanConn).ch
+	ch.mu.Lock()
+	if ch.lwin != chanWindow {
+		t.Errorf("accepted window %d, want %d", ch.lwin, chanWindow)
+	}
+	ch.mu.Unlock()
 }
 
 func TestForwardClientFailure(t *testing.T) {

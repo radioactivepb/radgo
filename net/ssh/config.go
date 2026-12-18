@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,15 +22,38 @@ import (
 // Only Host blocks and the keywords HostName, User, Port, IdentityFile,
 // ProxyJump and Include are used; other keywords are skipped, and so are
 // Match blocks (as if they never match). As in OpenSSH, the first value
-// found for a keyword wins, except IdentityFile, which adds up.
+// found for a keyword wins, except IdentityFile, which adds up. An
+// Include inside a Host block applies only to that block's hosts, and the
+// lines after it go on in that block.
 type Config struct {
 	blocks []configBlock
 }
 
 type configBlock struct {
+	hostCond
+	// outer are the conditions of the blocks that Include this block's
+	// file, outermost first; the block applies only when they all do.
+	outer []hostCond
+	opts  []configOpt
+}
+
+// hostCond is the condition a Host or Match line sets.
+type hostCond struct {
 	patterns []string // lower-cased; "!" negates; nil for the lines before any Host
-	match    bool     // a Match block: skipped
-	opts     []configOpt
+	match    bool     // a Match block: never applies
+}
+
+func (hc hostCond) applies(host string) bool {
+	return !hc.match && (hc.patterns == nil || hostMatches(hc.patterns, host))
+}
+
+func (b *configBlock) applies(host string) bool {
+	for _, o := range b.outer {
+		if !o.applies(host) {
+			return false
+		}
+	}
+	return b.hostCond.applies(host)
 }
 
 type configOpt struct {
@@ -49,7 +73,7 @@ const (
 // them.
 func ParseConfig(r io.Reader) (*Config, error) {
 	c := &Config{blocks: []configBlock{{}}}
-	if err := c.parse(r, "", nil); err != nil {
+	if err := c.parse(r, "", nil, nil); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -62,7 +86,7 @@ func ParseConfig(r io.Reader) (*Config, error) {
 func LoadConfig(path string) (*Config, error) {
 	c := &Config{blocks: []configBlock{{}}}
 	st := &includeState{dir: filepath.Dir(path)}
-	if err := c.load(path, st, 0); err != nil {
+	if err := c.load(path, st, 0, nil); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -73,7 +97,9 @@ type includeState struct {
 	files int
 }
 
-func (c *Config) load(path string, st *includeState, depth int) error {
+// load reads path; outer are the conditions under which its lines apply
+// (those of the blocks holding the Include lines that led here).
+func (c *Config) load(path string, st *includeState, depth int, outer []hostCond) error {
 	st.files++
 	if st.files > maxConfigFiles {
 		return fmt.Errorf("ssh: config: more than %d included files", maxConfigFiles)
@@ -83,7 +109,7 @@ func (c *Config) load(path string, st *includeState, depth int) error {
 		return err
 	}
 	defer f.Close()
-	return c.parse(f, path, func(pattern string) error {
+	return c.parse(f, path, outer, func(pattern string, outer []hostCond) error {
 		if depth+1 > maxConfigDepth {
 			return fmt.Errorf("ssh: config: Include nested deeper than %d", maxConfigDepth)
 		}
@@ -96,7 +122,7 @@ func (c *Config) load(path string, st *includeState, depth int) error {
 			return fmt.Errorf("ssh: config: Include %q: %w", pattern, err)
 		}
 		for _, m := range matches {
-			if err := c.load(m, st, depth+1); err != nil {
+			if err := c.load(m, st, depth+1, outer); err != nil {
 				return err
 			}
 		}
@@ -104,9 +130,19 @@ func (c *Config) load(path string, st *includeState, depth int) error {
 	})
 }
 
-func (c *Config) parse(r io.Reader, name string, include func(string) error) error {
+// parse reads one file. As in OpenSSH, an Include is conditional on the
+// block it sits in: every block of the included file also needs that
+// block's condition (and the conditions outer to it), and after the
+// Include the enclosing block continues, so lines after it apply under
+// the enclosing condition, not under the included file's last Host.
+func (c *Config) parse(r io.Reader, name string, outer []hostCond, include func(string, []hostCond) error) error {
 	if name == "" {
 		name = "config"
+	}
+	if len(outer) > 0 {
+		// Lines before the included file's first Host apply under the
+		// enclosing condition alone.
+		c.blocks = append(c.blocks, configBlock{outer: outer})
 	}
 	sc := bufio.NewScanner(io.LimitReader(r, maxConfigSize+1))
 	sc.Buffer(make([]byte, 0, 4096), maxConfigSize+1)
@@ -131,18 +167,25 @@ func (c *Config) parse(r io.Reader, name string, include func(string) error) err
 			for i := range args {
 				args[i] = strings.ToLower(args[i])
 			}
-			c.blocks = append(c.blocks, configBlock{patterns: args})
+			c.blocks = append(c.blocks, configBlock{hostCond: hostCond{patterns: args}, outer: outer})
 		case "match":
-			c.blocks = append(c.blocks, configBlock{match: true})
+			c.blocks = append(c.blocks, configBlock{hostCond: hostCond{match: true}, outer: outer})
 		case "include":
 			if include == nil {
 				continue
 			}
+			cur := c.blocks[len(c.blocks)-1]
+			inner := outer
+			if cur.match || cur.patterns != nil {
+				inner = append(slices.Clip(outer), cur.hostCond)
+			}
 			for _, a := range args {
-				if err := include(a); err != nil {
+				if err := include(a, inner); err != nil {
 					return err
 				}
 			}
+			// The enclosing block goes on after the Include.
+			c.blocks = append(c.blocks, configBlock{hostCond: cur.hostCond, outer: cur.outer})
 		case "hostname", "user", "port", "identityfile", "proxyjump":
 			if len(args) != 1 {
 				return fmt.Errorf("ssh: %s:%d: %s takes one argument", name, n, key)
@@ -232,7 +275,7 @@ func (c *Config) Lookup(host string) HostConfig {
 	lhost := strings.ToLower(host)
 	if c != nil {
 		for _, b := range c.blocks {
-			if b.match || (b.patterns != nil && !hostMatches(b.patterns, lhost)) {
+			if !b.applies(lhost) {
 				continue
 			}
 			for _, o := range b.opts {
@@ -442,8 +485,10 @@ func lookupJump(conf *Config, spec string) (HostConfig, error) {
 			return HostConfig{}, fmt.Errorf("ssh: bad ProxyJump entry %q", spec)
 		}
 		host, port = h, n
+	} else if len(s) > 2 && s[0] == '[' && s[len(s)-1] == ']' {
+		host = s[1 : len(s)-1] // "[::1]" with no port
 	}
-	if host == "" {
+	if host == "" || strings.ContainsAny(host, "[]") {
 		return HostConfig{}, fmt.Errorf("ssh: bad ProxyJump entry %q", spec)
 	}
 	h := conf.Lookup(host)

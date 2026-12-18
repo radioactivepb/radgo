@@ -151,7 +151,9 @@ func (b *Breadcrumb) Editing() bool { return b.field != nil }
 // Edit switches an Editable bar to its text field, holding EditText
 // with all of it selected, and gives the field the focus. It does
 // nothing when the bar is not Editable, is disabled or is editing
-// already.
+// already. Called before the bar is in a window, it starts the bar in
+// its field; the field takes the focus when the user tabs to it or the
+// bar is given the focus.
 func (b *Breadcrumb) Edit() {
 	if !b.Editable || b.field != nil || b.Disabled() {
 		return
@@ -194,6 +196,11 @@ func (b *Breadcrumb) Edit() {
 	}
 	b.field = f
 	b.Add(f)
+	// While editing the field is the Tab stop, not the bar, and focus
+	// given to the bar goes on to the field (Event). So the field can
+	// take the keyboard even when Edit ran before the bar was in a
+	// window, or the bar was moved to another tree while editing.
+	b.SetFocusable(false)
 	b.accessChanged()
 	b.Invalidate()
 	f.Focus()
@@ -232,6 +239,7 @@ func (b *Breadcrumb) stopEdit(refocus bool) {
 		return
 	}
 	b.field = nil
+	b.SetFocusable(true)
 	if refocus {
 		b.Focus()
 	}
@@ -514,6 +522,10 @@ func (b *Breadcrumb) Paint(p *Painter) {
 
 // Event handles hover, clicks and the keyboard.
 func (b *Breadcrumb) Event(e Event) bool {
+	if fe, ok := e.(*FocusEvent); ok && fe.Focused && b.field != nil {
+		b.field.Focus() // editing: the field takes the keyboard
+		return true
+	}
 	if b.field != nil {
 		return false // the field's events, and whatever it leaves
 	}

@@ -159,3 +159,28 @@ func TestSegmentedAccess(t *testing.T) {
 		t.Errorf("selected segment not focused:\n%s", dump(tree))
 	}
 }
+
+// A click at the track's very ends, in its inset, picks the end segment
+// there: the first at the start edge, the last at the end edge.
+func TestSegmentedClickEnds(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		s := NewSegmentedControl(nil, "A", "B", "C")
+		r, _ := segmentedRoot(t, s, rtl)
+		o := s.WidgetBase().WindowRect()
+		y := o.Y + o.H/2
+		left, right := 0, 2
+		if rtl {
+			left, right = 2, 0
+		}
+		s.Select(1)
+		click(r, o.X+1, y)
+		if s.Selected() != left {
+			t.Errorf("rtl %v: click at x=1 selected %d, want %d", rtl, s.Selected(), left)
+		}
+		s.Select(1)
+		click(r, o.X+o.W-1, y)
+		if s.Selected() != right {
+			t.Errorf("rtl %v: click at x=W-1 selected %d, want %d", rtl, s.Selected(), right)
+		}
+	}
+}

@@ -62,7 +62,7 @@
 //
 // # Status
 //
-// Experimental. Tested on Linux. The Windows (MoveFileEx) and macOS code
+// Experimental: tested on Linux. The Windows (MoveFileEx) and macOS code
 // is compile-checked for windows and darwin but has not yet been run on a
 // real Windows or macOS machine.
 package atomicfile

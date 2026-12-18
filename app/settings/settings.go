@@ -104,7 +104,7 @@
 //
 // # Status
 //
-// Experimental (API.md, "Stability and experimental packages"). Tested on
+// Experimental: see API.md, "Stability and experimental packages". Tested on
 // Linux, including two stores on one file and reloads through fswatch.
 // The Windows and macOS paths (LockFileEx, ReadDirectoryChangesW and
 // FSEvents/kqueue through sys/flock and sys/fswatch) compile but are

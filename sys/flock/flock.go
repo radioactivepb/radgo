@@ -49,7 +49,7 @@
 //
 // # Status
 //
-// Experimental. Tested on Linux, including between processes. The macOS
+// Experimental: tested on Linux, including between processes. The macOS
 // and Windows code is compile-checked but has not yet been run on a real
 // macOS or Windows machine.
 package flock

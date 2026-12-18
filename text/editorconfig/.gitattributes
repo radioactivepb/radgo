@@ -1,0 +1,2 @@
+# The core test of CRLF line endings must keep them.
+testdata/core-test/parser/crlf.in -text

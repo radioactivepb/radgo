@@ -674,12 +674,48 @@ func (f *TextField) Access(c *AccessContext) {
 		}
 		c.Node.States |= sb.accStates()
 	}
+	// The buttons shown inside the box are child buttons, so a screen
+	// reader can find and press them; the reveal button is a toggle
+	// that reports whether the password shows. The text itself stays
+	// bullets either way.
+	b, n := f.buttons()
+	str := stringsOf(f)
+	for k := range n {
+		var r gfx.Rect
+		if ok {
+			r = f.buttonRect(k)
+		}
+		v := c.Virtual(int(b[k]), r)
+		v.Actions = []a11y.Action{a11y.Click}
+		switch b[k] {
+		case clearButton:
+			v.Role = a11y.RoleButton
+			v.Name = str.Clear
+		case revealButton:
+			v.Role = a11y.RoleToggleButton
+			v.Name = str.ShowPassword
+			v.States |= a11y.Checkable
+			if f.ed.revealed {
+				v.States |= a11y.Checked | a11y.Pressed
+			}
+		}
+	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor).
+// AccessRequest carries out an assistive technology request on part key
+// of the TextField (AccessActor): the field itself (key -1), or the
+// clear or reveal button inside it.
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
-	if key != -1 || f.Disabled() {
+	if f.Disabled() {
 		return false
+	}
+	if key != -1 {
+		b := fieldButton(key)
+		if r.Kind != a11y.DoAction || r.Action != a11y.Click || (b != clearButton && b != revealButton) || !f.shown(b) {
+			return false
+		}
+		f.pressButton(b)
+		return true
 	}
 	if f.spin != nil && (r.Kind == a11y.SetValue || r.Kind == a11y.DoAction && (r.Action == a11y.Increment || r.Action == a11y.Decrement)) {
 		return f.spin.AccessRequest(-1, r)

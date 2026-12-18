@@ -83,7 +83,9 @@
 // SetFocus(nil)) and that widget can still take it; layers closed out
 // of order pass their saved focus up to the layer above. Escape calls Dismiss
 // on the top layer that takes the keyboard, and goes no further down
-// than a modal layer. Hiding or disabling the focused widget, or a
+// than a modal layer. The Menu key and Shift+F10 open the context menu
+// (Base.ContextMenu) of the focused widget or its nearest ancestor that
+// has one, at the caret in a text widget. Hiding or disabling the focused widget, or a
 // container around it, moves the focus to the nearest ancestor that
 // can take it (a Tabs whose page was hidden), or clears it.
 //

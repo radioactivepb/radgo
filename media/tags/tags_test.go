@@ -243,7 +243,7 @@ func TestTagsID3v24Frames(t *testing.T) {
 		tagsID3Frame(4, "TXXX", 0, []byte("\x00REPLAYGAIN_TRACK_PEAK\x000.98")),
 		tagsID3Frame(4, "COMM", 0, []byte("\x00engiTunNORM\x00 000")),
 		tagsID3Frame(4, "COMM", 0, []byte("\x00eng\x00real comment")),
-		tagsID3Frame(4, "TRCK", 0x0040, []byte("\x07\x005")),  // grouping byte first
+		tagsID3Frame(4, "TRCK", 0x0040, []byte("\x01\x0012")), // grouping byte 1 first; read as the encoding it would make the text UTF-16
 		tagsID3Frame(4, "XYZW", 0x0004, []byte("\x01secret")), // encrypted: skipped
 		tagsID3Frame(4, "APIC", 0x0002, pic),
 	)
@@ -252,7 +252,7 @@ func TestTagsID3v24Frames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tg.Title != "Ünïcode" || tg.Artist != "A; B" || tg.Album != "Compressed Album" || tg.Genre != "Rock; Remix" ||
-		tg.Comment != "real comment" || tg.Track != 5 || tg.ReplayGain.TrackPeak != 0.98 {
+		tg.Comment != "real comment" || tg.Track != 12 || tg.ReplayGain.TrackPeak != 0.98 {
 		t.Errorf("%+v", tg)
 	}
 	if v, ok := tg.Get("comm:itunnorm"); !ok || v != " 000" {
@@ -602,6 +602,46 @@ func TestTagsID3BeforeOther(t *testing.T) {
 	tag := tagsID3Tag(3, 0, tagsID3Frame(3, "TIT2", 0, []byte("\x00aac")))
 	tg, err := tagsRead(t, append(tag, bytes.Repeat([]byte{0xFF, 0xF1, 0x50, 0x80, 0, 0x1F, 0xFC}, 50)...), nil)
 	if err != nil || tg.Format != "" || tg.Title != "aac" || tg.Duration != 0 {
+		t.Errorf("%v %+v", err, tg)
+	}
+}
+
+// tagsEBML encodes one EBML element with an 8-byte size.
+func tagsEBML(id uint32, data ...[]byte) []byte {
+	var b []byte
+	for s := 24; s >= 0; s -= 8 {
+		if c := byte(id >> s); c != 0 || len(b) > 0 {
+			b = append(b, c)
+		}
+	}
+	body := bytes.Join(data, nil)
+	b = append(b, 0x01) // size marker for 7 more bytes
+	b = append(b, binary.BigEndian.AppendUint64(nil, uint64(len(body)))[1:]...)
+	return append(b, body...)
+}
+
+// tagsSeekHead is a SeekHead with one entry; the position is 8 bytes so
+// that its length does not depend on the value.
+func tagsSeekHead(id uint32, pos int) []byte {
+	return tagsEBML(mkvSeekHead, tagsEBML(mkvSeek,
+		tagsEBML(mkvSeekID, binary.BigEndian.AppendUint32(nil, id)),
+		tagsEBML(mkvSeekPosition, binary.BigEndian.AppendUint64(nil, uint64(pos)))))
+}
+
+// TestTagsMatroskaNestedSeekHead reads Tags placed after the Clusters and
+// reachable only through a second SeekHead, which the first points to,
+// as mkvmerge and others write when the front SeekHead has no room.
+func TestTagsMatroskaNestedSeekHead(t *testing.T) {
+	tagsEl := tagsEBML(mkvTags, tagsEBML(mkvTag, tagsEBML(mkvSimpleTag,
+		tagsEBML(mkvTagName, []byte("TITLE")), tagsEBML(mkvTagString, []byte("Behind the clusters")))))
+	cluster := tagsEBML(mkvCluster, make([]byte, 32))
+	head1Len := len(tagsSeekHead(mkvSeekHead, 0))
+	head2At := head1Len + len(cluster)
+	head2 := tagsSeekHead(mkvTags, head2At+len(tagsSeekHead(mkvTags, 0)))
+	seg := bytes.Join([][]byte{tagsSeekHead(mkvSeekHead, head2At), cluster, head2, tagsEl}, nil)
+	file := append(tagsEBML(mkvEBML, tagsEBML(0x4282, []byte("matroska"))), tagsEBML(mkvSegment, seg)...)
+	tg, err := tagsRead(t, file, nil)
+	if err != nil || tg.Title != "Behind the clusters" {
 		t.Errorf("%v %+v", err, tg)
 	}
 }

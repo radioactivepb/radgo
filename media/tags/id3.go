@@ -83,10 +83,14 @@ func syncsafe(b []byte) int64 {
 	return int64(b[0]&0x7f)<<21 | int64(b[1]&0x7f)<<14 | int64(b[2]&0x7f)<<7 | int64(b[3]&0x7f)
 }
 
-// unsync undoes ID3v2 unsynchronisation: 0xFF 0x00 becomes 0xFF.
-func unsync(b []byte) []byte {
+// unsync undoes ID3v2 unsynchronisation: 0xFF 0x00 becomes 0xFF. The
+// copy it makes is counted against the budget.
+func (s *state) unsync(b []byte) ([]byte, error) {
 	if !bytes.Contains(b, []byte{0xFF, 0x00}) {
-		return b
+		return b, nil
+	}
+	if err := s.spend(int64(len(b))); err != nil {
+		return nil, err
 	}
 	out := make([]byte, 0, len(b))
 	for i := 0; i < len(b); i++ {
@@ -95,7 +99,7 @@ func unsync(b []byte) []byte {
 			i++
 		}
 	}
-	return out
+	return out, nil
 }
 
 // id3v22Frames maps ID3v2.2 frame IDs to their ID3v2.3 names.
@@ -127,7 +131,10 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 	}
 	s.parts = append(s.parts, p)
 	if flags&0x80 != 0 && ver < 4 {
-		body = unsync(body)
+		var err error
+		if body, err = s.unsync(body); err != nil {
+			return err
+		}
 	}
 	if flags&0x40 != 0 && ver >= 3 { // extended header
 		if len(body) < 4 {
@@ -270,7 +277,10 @@ func (s *state) frameData(ver byte, fflags uint16, tagFlags byte, data []byte) (
 			data = data[4:]
 		}
 		if fflags&0x0002 != 0 || tagFlags&0x80 != 0 {
-			data = unsync(data)
+			var err error
+			if data, err = s.unsync(data); err != nil {
+				return nil, false, err
+			}
 		}
 		compressed = fflags&0x0008 != 0
 	}

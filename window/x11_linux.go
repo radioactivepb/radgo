@@ -88,6 +88,7 @@ type x11Backend struct {
 	cursorFontName string // "cursor"; tests set a missing one
 	noCursorFont   bool   // OpenFont of the cursor font failed
 	cursors        map[Cursor]uint32
+	plock          x11LockState // pointer lock and custom cursors (x11pointerlock_linux.go)
 
 	// Popups, in the order they were opened.
 	popups   []*x11Window
@@ -416,6 +417,7 @@ func (b *x11Backend) wake() { b.c.Wake() }
 
 func (b *x11Backend) close() {
 	b.imeClose()
+	b.closePointerLock()
 	for _, cur := range b.cursors {
 		b.c.FreeCursor(cur)
 	}
@@ -985,10 +987,22 @@ var x11CursorGlyphs = [...]uint16{
 }
 
 func (b *x11Backend) applyCursor(ww *x11Window) {
-	cur, ok := b.cursors[ww.cursor]
-	if !ok {
-		cur = b.makeCursor(ww.cursor)
-		b.cursors[ww.cursor] = cur
+	c := ww.cursor
+	if b.plock.ww == ww {
+		c = CursorHidden
+	}
+	var cur uint32
+	if c.isCustom() {
+		if cur = b.customCursor(c); cur == 0 {
+			c = CursorDefault // released, or no RENDER
+		}
+	}
+	if cur == 0 {
+		var ok bool
+		if cur, ok = b.cursors[c]; !ok {
+			cur = b.makeCursor(c)
+			b.cursors[c] = cur
+		}
 	}
 	b.c.ChangeWindowAttributes(ww.id, x11.Values{{Bit: x11.CWCursor, Val: cur}})
 }
@@ -1057,6 +1071,7 @@ func (ww *x11Window) close() {
 	if ww.pop != nil {
 		ww.closePopup()
 	}
+	b.dropLock(ww)
 	if ww.frameWait && !ww.fenceDone {
 		b.c.Forget(ww.fence)
 	}
@@ -1077,6 +1092,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
+		b.plock.seq = b.c.EventSeq(ev)
 		if b.sel != nil && b.sel.Handle(ev) {
 			continue
 		}
@@ -1146,6 +1162,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			b.state = ie.State
 			ww.motion(ie)
 		case x11.EvEnterNotify:
+			if b.plock.ww == ww {
+				continue // the hidden pointer crossing the edge before a warp
+			}
 			ie := x11.DecodeInput(ev)
 			b.state = ie.State
 			ww.inside = true
@@ -1159,6 +1178,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			x, y := ww.pos(ie)
 			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
 		case x11.EvLeaveNotify:
+			if b.plock.ww == ww {
+				continue
+			}
 			ie := x11.DecodeInput(ev)
 			ww.inside = false
 			x, y := ww.pos(ie)
@@ -1194,6 +1216,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 			if b.kbFocus == ww {
+				ww.unlockPointer() // the lock ends with the focus
 				b.imeFocusOut(ww)
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.keyLocal(ww, kc, b.state, false, false)
@@ -1369,6 +1392,9 @@ func x11ParentsFirst(wins []*x11Window) {
 func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
 	s := ww.w.scale
 	x, y := int(ie.X), int(ie.Y)
+	if lx, ly, ok := ww.b.lockPos(ww); ok {
+		x, y = lx, ly
+	}
 	if p := ww.pop; p != nil {
 		x, y = x+p.offX, y+p.offY
 	}
@@ -1376,6 +1402,9 @@ func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
 }
 
 func (ww *x11Window) motion(ie x11.InputEvent) {
+	if ww.b.lockMotion(ww, ie) {
+		return
+	}
 	x, y := ww.pos(ie)
 	ww.b.app.push(PointerEvent{ww.w, PointerMove, x, y, ww.b.keys.mods(ie.State)})
 }

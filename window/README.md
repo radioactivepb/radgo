@@ -38,6 +38,10 @@ SetSize asks for a new content size and SetMinSize and SetMaxSize change the lim
 
 Hide takes a window off the screen without closing it (an app that closes to the tray calls it from its close handler) and Show brings it back; Visible reports which. Activate shows, restores and raises a window and asks for the keyboard focus, with the activation token a later launch of the app forwarded (package widget's RunApp does this for AppOptions.SingleInstance) or "" for the app's own input. SetKeepAbove keeps a window above others where the platform can (not on Wayland, which has no protocol for it). These are experimental: they are checked on Wayland (headless sway and Weston, and a fake compositor) and X11 (Xvfb without a window manager, and a fake server), so the window managers' side of X11 activation and keep\-above, and the Windows and macOS code, are untested.
 
+### Pointer lock and custom cursors
+
+LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
+
 ### Clipboard
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP and PNG or CF\_DIBV5; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only.
@@ -125,11 +129,13 @@ func main() {
   - [func (a \*App) Close()](<#App.Close>)
   - [func (a \*App) Err() error](<#App.Err>)
   - [func (a \*App) Monitors() ([]Monitor, error)](<#App.Monitors>)
+  - [func (a \*App) NewCursor(img image.Image, hot image.Point) (Cursor, error)](<#App.NewCursor>)
   - [func (a \*App) NewWindow(o Options) (\*Window, error)](<#App.NewWindow>)
   - [func (a \*App) Poll() iter.Seq[Event]](<#App.Poll>)
   - [func (a \*App) PollTimeout(timeout time.Duration) iter.Seq[Event]](<#App.PollTimeout>)
   - [func (a \*App) Post(e Event)](<#App.Post>)
   - [func (a \*App) PrimarySelection() (text string, ok bool)](<#App.PrimarySelection>)
+  - [func (a \*App) ReleaseCursor(c Cursor)](<#App.ReleaseCursor>)
   - [func (a \*App) Running() bool](<#App.Running>)
   - [func (a \*App) SetClipboard(text string)](<#App.SetClipboard>)
   - [func (a \*App) SetClipboardData(data map[string][]byte) error](<#App.SetClipboardData>)
@@ -186,9 +192,13 @@ func main() {
 - [type PointerEvent](<#PointerEvent>)
   - [func (e PointerEvent) Target() \*Window](<#PointerEvent.Target>)
 - [type PointerKind](<#PointerKind>)
+- [type PointerLockEvent](<#PointerLockEvent>)
+  - [func (e PointerLockEvent) Target() \*Window](<#PointerLockEvent.Target>)
 - [type PopupOptions](<#PopupOptions>)
 - [type PopupSide](<#PopupSide>)
   - [func (s PopupSide) Mirror() PopupSide](<#PopupSide.Mirror>)
+- [type RelativeMotionEvent](<#RelativeMotionEvent>)
+  - [func (e RelativeMotionEvent) Target() \*Window](<#RelativeMotionEvent.Target>)
 - [type ResizeEvent](<#ResizeEvent>)
   - [func (e ResizeEvent) Target() \*Window](<#ResizeEvent.Target>)
 - [type ScaleEvent](<#ScaleEvent>)
@@ -224,12 +234,14 @@ func main() {
   - [func (w \*Window) FramebufferAge() int](<#Window.FramebufferAge>)
   - [func (w \*Window) FramebufferSize() (width, height int)](<#Window.FramebufferSize>)
   - [func (w \*Window) Hide()](<#Window.Hide>)
+  - [func (w \*Window) LockPointer() bool](<#Window.LockPointer>)
   - [func (w \*Window) Margin() int](<#Window.Margin>)
   - [func (w \*Window) Minimize()](<#Window.Minimize>)
   - [func (w \*Window) Monitor() (m Monitor, ok bool)](<#Window.Monitor>)
   - [func (w \*Window) Native() uintptr](<#Window.Native>)
   - [func (w \*Window) NewPopup(o PopupOptions) (\*Window, error)](<#Window.NewPopup>)
   - [func (w \*Window) Parent() \*Window](<#Window.Parent>)
+  - [func (w \*Window) PointerLocked() bool](<#Window.PointerLocked>)
   - [func (w \*Window) Position() (x, y int)](<#Window.Position>)
   - [func (w \*Window) Present() error](<#Window.Present>)
   - [func (w \*Window) PresentDamage(rs ...gfx.Rect) error](<#Window.PresentDamage>)
@@ -257,6 +269,7 @@ func main() {
   - [func (w \*Window) State() WindowState](<#Window.State>)
   - [func (w \*Window) Title() string](<#Window.Title>)
   - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
+  - [func (w \*Window) UnlockPointer()](<#Window.UnlockPointer>)
   - [func (w \*Window) Visible() bool](<#Window.Visible>)
 - [type WindowState](<#WindowState>)
 
@@ -520,6 +533,71 @@ func main() {
 </p>
 </details>
 
+<a name="App.NewCursor"></a>
+### func (\*App) NewCursor
+
+```go
+func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error)
+```
+
+NewCursor makes a cursor from a picture, for Window.SetCursor and package widget's Cursorer: a brush outline sized to the brush, a colour picker's eyedropper, a tool's icon. One pixel of img is one logical pixel, so on a scaled screen the platform shows it larger, scaled up from img with nearest\-neighbour sampling (pixel art stays sharp at whole scales; soft edges look blocky). hot is the hot spot, the pixel of img that points, relative to img.Bounds().Min.
+
+img must be 1 to 256 pixels on a side and hot inside it. An app can hold up to 127 custom cursors at a time; release the ones it no longer needs with ReleaseCursor (an app that makes one per brush size releases the previous one). NewCursor also fails with the app's error (App.Err), ErrUnsupported where there is no backend, or after Close.
+
+Per platform: Wayland shows it on a cursor surface (wl\_pointer set\_cursor, at the next whole scale); X11 makes an ARGB cursor with RENDER (without RENDER it shows CursorDefault); Windows makes a cursor with CreateIconIndirect at the window's scale; macOS makes an NSCursor whose NSImage is img's size in points.
+
+Experimental: new in 2.1; checked on Wayland against a fake compositor and headless sway (no protocol error; nothing looked at the pixels) and on X11 against Xvfb; Windows and macOS are untested.
+
+<details><summary>Example</summary>
+<p>
+
+A brush cursor for an image editor: a circle the size of the brush, with its hot spot in the middle, made again when the size changes.
+
+```go
+package main
+
+import (
+	"image"
+	"image/color"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Paint"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var brush window.Cursor
+	setBrush := func(diameter int) {
+		img := image.NewNRGBA(image.Rect(0, 0, diameter+2, diameter+2))
+		c := float64(diameter+2) / 2
+		r := float64(diameter) / 2
+		for y := range diameter + 2 {
+			for x := range diameter + 2 {
+				dx, dy := float64(x)+0.5-c, float64(y)+0.5-c
+				if d := dx*dx + dy*dy; d <= (r+0.5)*(r+0.5) && d >= (r-0.5)*(r-0.5) {
+					img.SetNRGBA(x, y, color.NRGBA{0, 0, 0, 255})
+				}
+			}
+		}
+		cur, err := app.NewCursor(img, image.Pt(diameter/2+1, diameter/2+1))
+		if err != nil {
+			return // keep the old cursor
+		}
+		w.SetCursor(cur)
+		app.ReleaseCursor(brush) // the previous size; ignored the first time
+		brush = cur
+	}
+	setBrush(24)
+}
+```
+
+</p>
+</details>
+
 <a name="App.NewWindow"></a>
 ### func (\*App) NewWindow
 
@@ -609,6 +687,17 @@ func (a *App) PrimarySelection() (text string, ok bool)
 ```
 
 PrimarySelection returns the primary selection's text.
+
+<a name="App.ReleaseCursor"></a>
+### func (\*App) ReleaseCursor
+
+```go
+func (a *App) ReleaseCursor(c Cursor)
+```
+
+ReleaseCursor frees a cursor made by NewCursor. Windows showing it go back to CursorDefault, and its value may be handed out again by a later NewCursor, so drop every copy of it. Standard cursors and values NewCursor did not return are ignored.
+
+Experimental: as for NewCursor.
 
 <a name="App.Running"></a>
 ### func (\*App) Running
@@ -783,7 +872,7 @@ const (
 <a name="Cursor"></a>
 ## type Cursor
 
-Cursor is a standard pointer shape.
+Cursor is a pointer shape: one of the standard shapes below, or a picture made with App.NewCursor.
 
 ```go
 type Cursor uint8
@@ -1713,6 +1802,29 @@ const (
 )
 ```
 
+<a name="PointerLockEvent"></a>
+## type PointerLockEvent
+
+PointerLockEvent reports that a pointer lock took effect (Locked true) or ended (Locked false), whether the app ended it with UnlockPointer or the platform did, as when the window loses the keyboard focus.
+
+```go
+type PointerLockEvent struct {
+    // Window is the window the event concerns; Locked whether its
+    // pointer is now locked.
+    Window *Window
+    Locked bool
+}
+```
+
+<a name="PointerLockEvent.Target"></a>
+### func (PointerLockEvent) Target
+
+```go
+func (e PointerLockEvent) Target() *Window
+```
+
+Target returns the window the event concerns.
+
 <a name="PopupOptions"></a>
 ## type PopupOptions
 
@@ -1784,6 +1896,30 @@ func (s PopupSide) Mirror() PopupSide
 ```
 
 Mirror returns the side a popup takes in a right\-to\-left layout: Right and Left swap, and Below and Above line up right edges instead of left ones (and back).
+
+<a name="RelativeMotionEvent"></a>
+## type RelativeMotionEvent
+
+RelativeMotionEvent reports pointer motion while the window holds a pointer lock (Window.LockPointer). DX and DY are how far the pointer moved, in logical pixels; they keep coming when the hidden pointer would have hit the edge of the window or the screen.
+
+```go
+type RelativeMotionEvent struct {
+    // Window is the locked window, DX and DY the motion (logical
+    // pixels, right and down positive) and Mods the modifiers held.
+    Window *Window
+    DX, DY float64
+    Mods   Mods
+}
+```
+
+<a name="RelativeMotionEvent.Target"></a>
+### func (RelativeMotionEvent) Target
+
+```go
+func (e RelativeMotionEvent) Target() *Window
+```
+
+Target returns the window the event concerns.
 
 <a name="ResizeEvent"></a>
 ## type ResizeEvent
@@ -2332,6 +2468,68 @@ func main() {
 </p>
 </details>
 
+<a name="Window.LockPointer"></a>
+### func (\*Window) LockPointer
+
+```go
+func (w *Window) LockPointer() bool
+```
+
+LockPointer asks to lock the pointer to the window: the cursor is hidden and stays where it is, and motion comes as RelativeMotionEvents instead of PointerEvents, without the edges of the window or screen stopping it. This is for endless drags: orbiting and panning a 3D or CAD view, dragging a value up or down without limit, mouse look. Buttons and the wheel are reported as usual, at the position where the lock began.
+
+A PointerLockEvent with Locked true says when the lock holds, which may be later: Wayland compositors lock only while the pointer is over the window and the window is focused. The lock ends with UnlockPointer, when the window loses the keyboard focus, is hidden or closes, or when the platform ends it; a PointerLockEvent with Locked false says so, and the app must call LockPointer again to lock anew. The cursor then shows again where it was hidden. Apps should end a drag lock on the button release and leave the user a way out, such as Escape.
+
+It returns false when the request could not be made: a closed, hidden or popup window, a window without the keyboard focus (X11, Windows and macOS), a Wayland compositor without pointer\-constraints\-unstable\-v1 and relative\-pointer\-unstable\-v1, or a popup grab (an open menu) on X11. Calling it while the lock holds or is pending returns true and changes nothing.
+
+Per platform: Wayland locks with zwp\_locked\_pointer\_v1 (lifetime oneshot) and reports zwp\_relative\_pointer\_v1's motion (accelerated, as the cursor would have moved); X11 grabs the pointer (XI2 when the server has it), hides the cursor and warps the pointer back to the middle of the window when it strays, reporting the motion of the pointer between warps; Windows registers for raw mouse input (WM\_INPUT, unaccelerated counts, divided by the window's scale), clips the cursor to where it is and hides it, and skips devices that report absolute positions (pen tablets, remote desktop); macOS detaches the cursor from the mouse (CGAssociateMouseAndMouseCursorPosition) and reports NSEvent's deltaX and deltaY. On X11, motion that carries the pointer past the screen's edge before the app has warped it back is lost (a flick from a small window near the edge). Devices that report absolute positions, such as the virtual tablet of many virtual machines, give unusable motion on X11 and are not locked by most Wayland compositors.
+
+Experimental: new in 2.1; checked on Wayland against a fake compositor and headless sway 1.9 with a virtual pointer, and on X11 against Xvfb with XTEST (no window manager); Windows, macOS, other compositors, window managers and real mice are untested.
+
+<details><summary>Example</summary>
+<p>
+
+An endless orbit drag in a 3D viewer: the right button locks the pointer, relative motion turns the view, and the release (or the lock ending on its own) stops it.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Viewer"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var yaw, pitch float64
+	for app.Running() {
+		for ev := range app.Poll() {
+			switch e := ev.(type) {
+			case window.ButtonEvent:
+				if e.Button == window.ButtonRight && e.Pressed {
+					w.LockPointer()
+				} else if e.Button == window.ButtonRight {
+					w.UnlockPointer()
+				}
+			case window.RelativeMotionEvent:
+				yaw += e.DX * 0.3
+				pitch += e.DY * 0.3
+			case window.CloseEvent:
+				w.Close()
+			}
+		}
+		_, _ = yaw, pitch // redraw the view here
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Window.Margin"></a>
 ### func (\*Window) Margin
 
@@ -2387,6 +2585,17 @@ func (w *Window) Parent() *Window
 ```
 
 Parent returns the window a popup belongs to, or nil for a top\-level window.
+
+<a name="Window.PointerLocked"></a>
+### func (\*Window) PointerLocked
+
+```go
+func (w *Window) PointerLocked() bool
+```
+
+PointerLocked reports whether the window's pointer lock holds now (between the PointerLockEvents that say it began and ended).
+
+Experimental: as for LockPointer.
 
 <a name="Window.Position"></a>
 ### func (\*Window) Position
@@ -2480,7 +2689,7 @@ SetClipboardData puts data on the clipboard (App.SetClipboardData).
 func (w *Window) SetCursor(c Cursor)
 ```
 
-SetCursor changes the pointer image while it is over the window.
+SetCursor changes the pointer image while it is over the window: a standard Cursor, or one made with App.NewCursor (a cursor released with App.ReleaseCursor shows as CursorDefault).
 
 <a name="Window.SetFullscreen"></a>
 ### func (\*Window) SetFullscreen
@@ -2677,6 +2886,17 @@ func (w *Window) Toplevel() *Window
 ```
 
 Toplevel returns the top\-level window above a popup, or w itself.
+
+<a name="Window.UnlockPointer"></a>
+### func (\*Window) UnlockPointer
+
+```go
+func (w *Window) UnlockPointer()
+```
+
+UnlockPointer ends the window's pointer lock, or a request for one that has not taken effect yet. A PointerLockEvent follows if the lock held. It does nothing when there is no lock.
+
+Experimental: as for LockPointer.
 
 <a name="Window.Visible"></a>
 ### func (\*Window) Visible

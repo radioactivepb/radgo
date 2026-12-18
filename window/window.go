@@ -77,7 +77,8 @@ type App struct {
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
-	pmu      sync.Mutex // guards posted
+	cursors  map[Cursor]*cursorImage // from NewCursor
+	pmu      sync.Mutex              // guards posted
 	posted   []Event
 }
 
@@ -282,6 +283,7 @@ type Window struct {
 
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
+	cursor     Cursor     // set with SetCursor
 }
 
 // Size returns the window's content size in logical units.
@@ -328,9 +330,12 @@ func (w *Window) SetTitle(t string) {
 	w.be.setTitle(t)
 }
 
-// SetCursor changes the pointer image while it is over the window.
+// SetCursor changes the pointer image while it is over the window: a
+// standard Cursor, or one made with App.NewCursor (a cursor released
+// with App.ReleaseCursor shows as CursorDefault).
 func (w *Window) SetCursor(c Cursor) {
 	if !w.closed {
+		w.cursor = c
 		w.be.setCursor(c)
 	}
 }

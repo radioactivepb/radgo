@@ -61,6 +61,7 @@ type cocoaBackend struct {
 	keysDown     []uint16
 	kbFocus      *cocoaWindow
 	cursorHidden bool
+	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
@@ -121,6 +122,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 
 func (b *cocoaBackend) close() {
 	b.secure.set(false)
+	b.closePointerLock()
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -231,6 +233,7 @@ func (b *cocoaBackend) pollState() {
 			}
 			b.mods, b.flags = 0, 0
 			b.keys.Reset()
+			old.unlockPointer() // the lock ends with the key window
 			old.w.focused = false
 			b.app.push(FocusEvent{old.w, false})
 		}
@@ -402,7 +405,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evLeftDragged {
 			b.setLastMouse(ev)
 		}
-		if t := b.moveTarget(cw, ev); t != nil && t != cw {
+		if b.lockMotion(ev, typ) {
+			// locked: relative motion only
+		} else if t := b.moveTarget(cw, ev); t != nil && t != cw {
 			t.mouseMovedTo(t.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")))
 		} else if cw != nil {
 			cw.mouseMoved(ev)
@@ -868,11 +873,17 @@ func (cw *cocoaWindow) scroll(ev darwin.ID) {
 
 func (cw *cocoaWindow) applyCursor() {
 	b := cw.b
-	if cw.cursor == CursorHidden {
+	if cw.cursor == CursorHidden || b.plock.win == cw {
 		b.showCursor(false)
 		return
 	}
 	b.showCursor(true)
+	if cw.cursor.isCustom() {
+		if c := b.customCursor(cw); c != 0 {
+			c.Send("set")
+			return
+		}
+	}
 	name := "arrowCursor"
 	switch cw.cursor {
 	case CursorText:
@@ -1055,6 +1066,7 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 
 func (cw *cocoaWindow) close() {
 	b := cw.b
+	cw.dropLock()
 	b.menus.windowClosed(cw.w)
 	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {

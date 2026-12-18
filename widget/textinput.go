@@ -72,8 +72,9 @@ type TextField struct {
 	// runes it rejects are dropped from what is typed, pasted, dropped
 	// or committed by an input method, and the rest goes in. A key whose
 	// text is rejected whole leaves the text and selection alone. SetText
-	// and Replace are not filtered. Filter: unicode.IsDigit takes digits
-	// only.
+	// and Replace are not filtered, nor is text a screen reader or
+	// other assistive technology sets. Filter: unicode.IsDigit takes
+	// digits only.
 	Filter  func(rune) bool
 	scrollX float64
 	vmsg    fieldMsg // the validation message (SetError)
@@ -184,8 +185,8 @@ func (f *TextField) SetLeadingIcon(ic Icon) { f.lead = ic; f.reveal(); f.Invalid
 
 // SetClearButton shows a button with a cross at the end of the field
 // while it holds text and can be edited (enabled, not read-only).
-// Clicking it empties the field, as SetText("") does (OnChange is
-// called), and focuses it. A SearchField always has one.
+// Clicking it empties the field as one undo step, so Undo brings the
+// text back (OnChange is called), and focuses it. A SearchField always has one.
 func (f *TextField) SetClearButton(on bool) { f.clearBtn = on; f.reveal(); f.Invalidate() }
 
 // SetRevealButton gives a password field (NewPasswordField) an eye
@@ -262,7 +263,7 @@ func (f *TextField) Arrange() { f.Base.Arrange(); f.reveal() }
 
 // Cursor returns the pointer shape over the TextField (Cursorer).
 func (f *TextField) Cursor() window.Cursor {
-	if f.btnHover != noButton {
+	if f.btnHover != noButton && f.shown(f.btnHover) {
 		return window.CursorDefault
 	}
 	return window.CursorText
@@ -360,6 +361,31 @@ func (f *TextField) clearRect() gfx.Rect {
 	return gfx.Rect{}
 }
 
+// shown reports whether button b is shown.
+func (f *TextField) shown(b fieldButton) bool {
+	bs, n := f.buttons()
+	for k := range n {
+		if bs[k] == b {
+			return true
+		}
+	}
+	return false
+}
+
+// settleHover forgets the button under the pointer once it is no
+// longer shown (the text emptied, the field made read-only), so it does
+// not light up or keep the arrow cursor when it comes back.
+func (f *TextField) settleHover() {
+	if f.btnHover == noButton || f.shown(f.btnHover) {
+		return
+	}
+	f.btnHover = noButton
+	f.Invalidate()
+	if r := f.Root(); r != nil {
+		r.CursorChanged()
+	}
+}
+
 // paintIcons draws the leading icon and the buttons.
 func (f *TextField) paintIcons(p *Painter) {
 	t := p.Theme
@@ -422,7 +448,9 @@ func (f *TextField) buttonEvent(e *PointerEvent) bool {
 		if at == down {
 			switch down {
 			case clearButton:
-				f.SetText("")
+				f.ed.preedit, f.ed.held = "", ""
+				f.ed.replace(0, len(f.ed.text), "", kindNone)
+				f.reveal()
 			case revealButton:
 				f.setRevealed(!f.ed.revealed)
 			}
@@ -461,6 +489,7 @@ func (f *TextField) extent(l *paraLayout) float64 {
 
 // reveal scrolls the text so the caret is visible.
 func (f *TextField) reveal() {
+	f.settleHover()
 	if f.Theme() == nil || f.rect.W <= 0 {
 		return // not laid out yet: Arrange reveals
 	}
@@ -620,9 +649,12 @@ type TextArea struct {
 
 	noWrap  bool
 	lastSel [2]int
-	// growText is the displayed text the last Measure sized a growing
-	// area (MaxLines) for; sync asks for a new layout when it differs.
+	// growText and growW are the displayed text and wrap width the
+	// last Measure sized a growing area (MaxLines) for, growN the lines
+	// it gave; sync asks for a new layout when either differs and the
+	// line count changes with it.
 	growText string
+	growW    float64
 	growN    int
 }
 
@@ -871,13 +903,16 @@ func (a *TextArea) Measure(c Constraints) Size {
 		n = 6
 	}
 	if a.growing() {
-		w := c.Clamp(Size{max(c.MinW, 300), 0}).W
-		tw := Inf
-		if !a.noWrap {
-			tw = max(10, w-2*a.pad()-barWide)
+		// Wrap at the width the area was last given, which a stretching
+		// parent may have made wider than it asks for; before the first
+		// Arrange, at the width it asks for.
+		w := a.rect.W
+		if w <= 0 {
+			w = max(c.MinW, 300)
 		}
+		tw := a.wrapWidth(c.Clamp(Size{w, 0}).W)
 		n = a.growLines(tw)
-		a.growText, a.growN = a.ed.displayText(), n
+		a.growText, a.growW, a.growN = a.ed.displayText(), tw, n
 	}
 	return c.Clamp(Size{max(c.MinW, 300), float64(n)*lh + 2*a.pad()})
 }
@@ -913,11 +948,14 @@ func (a *TextArea) Overflows() bool { return true }
 
 // textWidth is the wrapping width: the inside less room for the bar,
 // or Inf when wrapping is off.
-func (a *TextArea) textWidth() float64 {
+func (a *TextArea) textWidth() float64 { return a.wrapWidth(a.rect.W) }
+
+// wrapWidth is the width the text wraps at in an area w wide.
+func (a *TextArea) wrapWidth(w float64) float64 {
 	if a.noWrap {
 		return Inf
 	}
-	return max(10, a.rect.W-2*a.pad()-barWide)
+	return max(10, w-2*a.pad()-barWide)
 }
 
 func (a *TextArea) textOrigin() (float64, float64) {
@@ -934,7 +972,8 @@ func (a *TextArea) sync(reveal bool) {
 	if a.Theme() == nil || a.rect.Empty() {
 		return
 	}
-	if a.growing() && a.ed.displayText() != a.growText && a.growLines(a.textWidth()) != a.growN {
+	if a.growing() && (a.ed.displayText() != a.growText || a.textWidth() != a.growW) &&
+		a.growLines(a.textWidth()) != a.growN {
 		a.Relayout() // the text needs another height: measure again
 	}
 	l := a.ed.layout(a.textWidth())

@@ -272,3 +272,103 @@ func TestDepthAutoGrow(t *testing.T) {
 		t.Fatalf("fixed area %v tall", got)
 	}
 }
+
+// TestDepthAutoGrowWidth checks that a growing TextArea wraps at the
+// width it was arranged at, not the width it asks for, and that its
+// layout settles in one Layout (Root.Layout runs the extra pass an
+// Arrange asks for).
+func TestDepthAutoGrowWidth(t *testing.T) {
+	a := NewTextArea()
+	a.Lines, a.MaxLines = 1, 8
+	// About 450 px of text: two or more lines at the 300 px the area
+	// asks for, one line in the 700 px a stretching column gives it.
+	r, host := newTestRoot(t, 700, 600, Column(a))
+	f := a.ed.face()
+	s := ""
+	for f.Advance(s) < 450 {
+		s += "word "
+	}
+	a.SetText(s)
+	lh := f.Metrics().LineHeight()
+	lines := func() int { return int(math.Round((a.Size().H - 2*a.pad()) / lh)) }
+	settle := func(what string) {
+		t.Helper()
+		r.Layout() // one pass settles it: a resize lays out already
+		if r.needLayout {
+			t.Fatalf("%s: layout not settled after one Layout", what)
+		}
+		if want := a.growLines(a.textWidth()); lines() != want {
+			t.Errorf("%s: %d lines tall in %v px, text needs %d", what, lines(), a.Rect().W, want)
+		}
+	}
+	settle("stretched")
+	if lines() != 1 {
+		t.Errorf("stretched to %v px: %d lines tall, want 1", a.Rect().W, lines())
+	}
+
+	// A narrower window wraps the text onto more lines.
+	host.w = 260
+	r.Handle(window.ResizeEvent{Width: host.w, Height: host.h})
+	settle("narrow")
+	if lines() < 2 {
+		t.Errorf("narrow: %d lines tall", lines())
+	}
+	// And back.
+	host.w = 700
+	r.Handle(window.ResizeEvent{Width: host.w, Height: host.h})
+	settle("wide again")
+	if lines() != 1 {
+		t.Errorf("wide again: %d lines", lines())
+	}
+
+	// A typed line break asks for one layout, and that one settles.
+	r.SetFocus(a)
+	press(r, window.KeyEnd, ModCommand)
+	press(r, window.KeyEnter, 0)
+	if !r.needLayout {
+		t.Fatal("a new line asked for no layout")
+	}
+	r.Layout()
+	if r.needLayout {
+		t.Error("a second layout was needed after a new line")
+	}
+	if lines() != 2 {
+		t.Errorf("after Enter: %d lines", lines())
+	}
+}
+
+// The clear button is one undo step, and the hover it had goes when it
+// is no longer shown.
+func TestDepthClearUndoAndHover(t *testing.T) {
+	f := NewTextField("")
+	f.SetClearButton(true)
+	var changes []string
+	f.OnChange = func(s string) { changes = append(changes, s) }
+	r, _ := newTestRoot(t, 400, 300, Column(f).WithAlign(AlignStart))
+	f.SetText("hello")
+	cr := f.clearRect()
+	move(r, f.WindowRect().X+depthCentre(cr).X, f.WindowRect().Y+depthCentre(cr).Y)
+	if f.btnHover != clearButton {
+		t.Fatalf("hover %v over the clear button", f.btnHover)
+	}
+	// The program empties the field under the pointer: the button goes,
+	// and so does its hover.
+	f.SetText("")
+	if f.btnHover != noButton || f.Cursor() != window.CursorText {
+		t.Errorf("hover %v, cursor %v after the button went", f.btnHover, f.Cursor())
+	}
+	f.SetText("hello")
+	move(r, f.WindowRect().X+depthCentre(cr).X+1, f.WindowRect().Y+depthCentre(cr).Y)
+	changes = nil
+	depthClickLocal(r, f, depthCentre(cr))
+	if f.Text() != "" || len(changes) != 1 || changes[0] != "" {
+		t.Fatalf("after clear: %q, changes %q", f.Text(), changes)
+	}
+	if f.btnHover != noButton {
+		t.Errorf("hover %v kept after clear", f.btnHover)
+	}
+	press(r, window.KeyZ, ModCommand)
+	if f.Text() != "hello" {
+		t.Errorf("undo after clear: %q", f.Text())
+	}
+}

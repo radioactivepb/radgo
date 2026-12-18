@@ -100,8 +100,8 @@
 // The menu bar's titles start at the right, menus hang from the right
 // edge of their title and submenus open to the left (a Layer's Side is
 // mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
-// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox
-// and ProgressBar are mirrored too. Scroll bars are at the left, and a
+// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox,
+// ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
 // right; text with no letters (numbers, an empty field) is laid out
@@ -165,8 +165,8 @@
 // most keep internal state that the constructor sets up, such as
 // focusability, scroll state and selection, and their zero value is not
 // usable. The exceptions are said in their docs: Base, Flex, Stack,
-// Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar
-// and Spinner work as zero values (or struct literals), with the zero
+// Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar,
+// Spinner and Badge work as zero values (or struct literals), with the zero
 // fields meaning what their docs say.
 //
 // The zero Root and the zero Theme are not usable: use NewRoot, and

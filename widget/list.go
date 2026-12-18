@@ -71,6 +71,8 @@ type List struct {
 	// the move. Apply it with MoveRows.
 	OnMove func(rows []int, to int)
 
+	placeholder Widget // shown while there are no rows (SetPlaceholder)
+
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
 	activateHook func(i int) bool          // reports whether it handled it
@@ -258,7 +260,7 @@ func (l *List) takeSpare() Widget {
 
 // syncRows builds, recycles and places row widgets for the visible rows.
 func (l *List) syncRows() {
-	if l.Row == nil {
+	if l.Row == nil && l.placeholder == nil && len(l.children) == 0 {
 		return
 	}
 	// A row dropped while its field is composing queues a commit (see
@@ -280,14 +282,20 @@ func (l *List) syncRows() {
 		}
 	}
 	h := l.rowH()
-	kids := make([]Widget, 0, last-first)
-	for i := first; i < last; i++ {
+	kids := make([]Widget, 0, last-first+1)
+	for i := first; i < last && l.Row != nil; i++ {
 		w, ok := l.rows[i]
 		if !ok {
 			w = l.Row(i, l.takeSpare())
 			l.rows[i] = w
 		}
 		kids = append(kids, w)
+	}
+	ph := l.shownPlaceholder()
+	if ph != nil {
+		kids = append(kids, ph)
+	} else {
+		l.leavePlaceholder()
 	}
 	// The row that holds the focus has scrolled out of view (takeSpare
 	// kept it unbound): the list takes the focus, so its arrow keys
@@ -320,10 +328,15 @@ func (l *List) syncRows() {
 			}
 		}
 	}
-	for i := first; i < last; i++ {
+	for i := first; i < last && l.Row != nil; i++ {
 		w := l.rows[i]
 		w.WidgetBase().SetRect(gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h})
 		arrangeTree(w)
+	}
+	if ph != nil {
+		// Over the whole list, whatever the scroll offset.
+		ph.WidgetBase().SetRect(gfx.Rect{Y: l.s.off.Y, W: l.rect.W, H: l.rect.H})
+		arrangeTree(ph)
 	}
 }
 

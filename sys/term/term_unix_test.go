@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/v2/internal/testutil"
 	"git.radon.win/radon/radlib-go/v2/sys/pty"
 )
 
@@ -371,5 +373,84 @@ func TestWatchSizeCancel(t *testing.T) {
 		}
 	case <-time.After(wait):
 		t.Fatal("channel not closed after cancel")
+	}
+}
+
+// resize sets tty's size from ptm and sends this process SIGWINCH, as the
+// kernel would if tty were its controlling terminal, then gives
+// WatchSize's goroutine time to take it.
+func resize(t *testing.T, ptm *os.File, ws Winsize) {
+	t.Helper()
+	if err := pty.SetSize(ptm, ws); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(testutil.Scale(200 * time.Millisecond))
+}
+
+// A receiver that does not keep up sees only the latest size: the sizes
+// it has not taken, the first one included, are replaced, not queued.
+func TestWatchSizeLatestWins(t *testing.T) {
+	ptm, tty := openPty(t)
+	first := Winsize{Col: 80, Row: 24}
+	if err := pty.SetSize(ptm, first); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := WatchSize(ctx, tty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := Winsize{Col: 60, Row: 20}
+	resize(t, ptm, Winsize{Col: 120, Row: 40})
+	resize(t, ptm, last)
+	select {
+	case ws := <-ch:
+		if ws != last {
+			t.Errorf("got %+v, want the latest %+v", ws, last)
+		}
+	case <-time.After(wait):
+		t.Fatal("no size")
+	}
+	select {
+	case ws := <-ch:
+		t.Errorf("backlog: %+v after the latest size", ws)
+	default:
+	}
+}
+
+// Cancel closes the channel even when nobody has read from it, including
+// after a resize the receiver never took.
+func TestWatchSizeCancelNoReader(t *testing.T) {
+	ptm, tty := openPty(t)
+	if err := pty.SetSize(ptm, Winsize{Col: 80, Row: 24}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := WatchSize(ctx, tty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := Winsize{Col: 100, Row: 30}
+	resize(t, ptm, last)
+	cancel()
+	end := time.After(wait)
+	var got []Winsize
+	for {
+		select {
+		case ws, ok := <-ch:
+			if !ok {
+				if len(got) > 1 || len(got) == 1 && got[0] != last {
+					t.Errorf("after cancel got %+v, want at most %+v", got, last)
+				}
+				return
+			}
+			got = append(got, ws)
+		case <-end:
+			t.Fatal("channel not closed after cancel")
+		}
 	}
 }

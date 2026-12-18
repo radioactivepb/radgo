@@ -362,3 +362,26 @@ func TestRenameBeginEditNeedsFocus(t *testing.T) {
 		t.Fatal("BeginEdit failed on an enabled list")
 	}
 }
+
+// In a variable-height list (#224) the rename field covers its row at
+// the row's own top and height.
+func TestRenameVariableHeight(t *testing.T) {
+	hs := []float64{20, 50, 30, 40}
+	l := NewList(len(hs), func(i int) string { return fmt.Sprint("row ", i) })
+	l.SetVariableHeight(true)
+	l.MeasureRow = func(i int, _ float64) float64 { return hs[i] }
+	l.OnRename = func(int, string) {}
+	r, _ := newTestRoot(t, 300, 300, l)
+	r.Layout()
+	l.Focus()
+	if !l.BeginEdit(2) {
+		t.Fatal("BeginEdit")
+	}
+	r.Layout()
+	if got := l.rename.field.rect; got.Y != 70 || got.H != 30 {
+		t.Errorf("rename field at y %v h %v, want 70 and 30", got.Y, got.H)
+	}
+	if !containsWidget(l.Children(), l.rename.field) {
+		t.Error("rename field is not a child after layout")
+	}
+}

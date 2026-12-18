@@ -38,6 +38,13 @@
 //		)
 //	})
 //
+// The App that RunApp runs (Root.App) opens more windows in the same
+// loop, with the same theme, locale and accessibility connection
+// (App.OpenWindow), lists them (App.Roots, App.Active) and quits
+// (App.Quit); RunApp returns when the last window has closed.
+// Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway
+// headless), untested on Windows and macOS.
+//
 // For an app's navigation shell, NavView is a sidebar of destinations
 // (icons, labels, badges, sections) that shows each one's page and
 // collapses to icons or a drawer when narrow; PageStack pushes and pops
@@ -69,6 +76,15 @@
 //
 // Actions are new in 2.1 and tested headless; in the macOS menu bar and
 // with real screen readers they are not yet tried on a machine.
+//
+// A Keymap makes actions' shortcuts user-editable: a ShortcutEditor
+// records new shortcuts, marks shortcuts two actions share and resets
+// them to the defaults, and Keymap.State and Restore keep the user's
+// changes as a SavedKeymap, plain data for the app's settings (see
+// ExampleKeymap). Recorded shortcuts use Primary for Command on macOS
+// and Control elsewhere. Status: experimental, new in 2.1, tested
+// headless; recording has not been tried on a real desktop (an input
+// method or the macOS menu bar may take some key presses first).
 //
 // # Writing widgets
 //
@@ -144,7 +160,8 @@
 // GridView rows start at the right (Left expands a Tree node), a
 // Slider's Min is at the right (pin a media position to DirLTR; SeekBar
 // and TransportControls pin themselves), and Calendar and DatePicker
-// follow the layout direction, not the locale. A SpinBox with
+// follow the layout direction, not the locale. A ZoomView's picture is
+// not mirrored; its Home and End go to the start and end corners. A SpinBox with
 // LocaleFormat set shows and reads numbers in the locale's digits,
 // separators and sign placement (SpinBox.Locale or the Root's locale),
 // still accepting plain ASCII input. Pictures and icons move
@@ -176,6 +193,25 @@
 // message as the start of the field's accessible description; that has
 // been checked in the tree AccessTree builds, not yet with Orca,
 // VoiceOver or Narrator.
+//
+// # Drag and drop
+//
+// List, Table, Tree and GridView drag their selected rows or tiles
+// (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt:
+// onto an item, such as a folder or a playlist, or into the gap between
+// two), and a TabBar takes drops onto its tabs. A Drag carries the
+// items as Go values between the widgets of the app, with a drag image
+// that follows the pointer; it moves unless the copy key (Control,
+// Option on macOS) is held. Lists and grids scroll while a drag hovers
+// near their edges, and a closed Tree node or a TabBar tab opens when a
+// drag rests on it. When the pointer leaves the window the drag goes to
+// the desktop with Drag.Files (text/uri-list) and Drag.Text, so files
+// can be dragged out to a file manager; files dropped from other apps
+// arrive as a Drag with no Source. Root.BeginDrag and DragTarget let
+// widgets of your own take part. TextField and TextArea take a drag's
+// Text or Files, from this app or another, through DropTarget, the
+// lower-level interface. This is
+// new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
 //
 // # Zoom
 //

@@ -5,6 +5,7 @@ All notable changes to radlib-go. Full notes for each release are in `release/vX
 ## Unreleased (v2.1)
 
 - storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv 2.0 does not read: 2.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
+- doc/markdown: with TaskLists, a list item starting with an escaped or entity-written bracket (`\[x] a`, `&#91;x] a`) is no longer read as a task item; it is text, as in cmark-gfm (#514).
 
 ## v2.0.0 (2026-12-18)
 

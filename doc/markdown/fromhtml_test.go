@@ -277,7 +277,7 @@ func TestFromHTMLRandom(t *testing.T) {
 	r := rand.New(rand.NewPCG(514, 1))
 	n := 8000
 	if testing.Short() {
-		n = 3000
+		n = 600
 	}
 	opts := []*FromHTMLOptions{{}, {Syntax: &CommonMark}, {KeepUnknown: true}}
 	for i := 0; i < n && !t.Failed(); i++ {

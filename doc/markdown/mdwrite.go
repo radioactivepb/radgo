@@ -274,6 +274,7 @@ type inlineWriter struct {
 	lineStart bool // the next character starts a line
 	paragraph bool // writing a paragraph
 	table     bool // in a table cell: escape every "|"
+	linkOpen  bool // the next character follows a link's "[": escape "^"
 }
 
 // inlines renders the inline children of n. Lines are separated by
@@ -297,6 +298,9 @@ func (iw *inlineWriter) children(n *Node, open int) {
 	prevClose := 0 // delimiter character the previous sibling ended with
 	for c := n.FirstChild; c != nil; c = c.Next {
 		used := 0
+		if c.Kind != Text {
+			iw.linkOpen = false
+		}
 		switch c.Kind {
 		case Text:
 			iw.text(c.Literal, c.Next != nil)
@@ -477,7 +481,10 @@ func (iw *inlineWriter) link(n *Node) {
 	}
 	iw.sb.WriteByte('[')
 	iw.lineStart = false
+	// "[^x](...)" would read as a footnote reference with GFM.
+	iw.linkOpen = true
 	iw.children(n, 0)
+	iw.linkOpen = false
 	iw.sb.WriteString("](")
 	iw.dest(n.Destination)
 	if n.Title != "" {
@@ -570,6 +577,12 @@ func entityAt(s string) bool {
 func (iw *inlineWriter) text(s string, more bool) {
 	b := &iw.sb
 	syn := &iw.w.syn
+	if iw.linkOpen && s != "" {
+		iw.linkOpen = false
+		if s[0] == '^' {
+			b.WriteByte('\\')
+		}
+	}
 	if iw.lineStart && s != "" {
 		iw.lineStart = false
 		c := s[0]
@@ -605,8 +618,9 @@ func (iw *inlineWriter) text(s string, more bool) {
 			nr, _ := utf8.DecodeRuneInString(s[i+1:])
 			esc = i == 0 || i+1 == len(s) || runeClass(pr) != classOther || runeClass(nr) != classOther
 		case '<':
-			esc = i+1 == len(s) || s[i+1] == '/' || s[i+1] == '!' || s[i+1] == '?' ||
-				s[i+1] >= 'a' && s[i+1] <= 'z' || s[i+1] >= 'A' && s[i+1] <= 'Z'
+			// Always: "<" can start raw HTML or any autolink,
+			// "<a@b>" included.
+			esc = true
 		case '&':
 			esc = entityAt(s[i:])
 		case '!':

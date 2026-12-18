@@ -41,6 +41,33 @@ type App struct {
 	// newHost opens a window; it is window.App.NewWindow, and tests
 	// replace it with hosts of their own.
 	newHost func(o window.Options) (Host, error)
+	// reopenWindow opens a window as RunApp opened the first; onReopen
+	// is AppOptions.OnReopen.
+	reopenWindow func() (*Root, error)
+	onReopen     func(a *App, visible bool)
+}
+
+// reopen answers a window.ReopenEvent: OnReopen, or by default, when
+// no window is visible, raise the active window or open a new one. A
+// window that cannot be opened is not reported: the Dock click does
+// nothing, and a lost connection ends the loop through window.App.Err.
+func (a *App) reopen(e window.ReopenEvent) {
+	if a.onReopen != nil {
+		a.onReopen(a, e.Visible)
+		return
+	}
+	if e.Visible {
+		return
+	}
+	if r := a.Active(); r != nil {
+		if w := r.Window(); w != nil {
+			w.Activate("")
+		}
+		return
+	}
+	if a.reopenWindow != nil {
+		a.reopenWindow()
+	}
 }
 
 // newApp is the App for RunApp's loop: windows from wa, theme th,
@@ -209,6 +236,26 @@ type rootSet struct {
 	shed   bool  // drop closed roots after each turn (an App's set)
 	quit   bool  // App.Quit was called
 	active *Root // the root whose window last took the keyboard
+	// quitAsked: a window.QuitEvent came this turn; the loop ends after
+	// the turn if no window is open then (endIfQuitAsked).
+	quitAsked bool
+	onReopen  func(window.ReopenEvent) // the App's reopen; nil in RunWith's set
+}
+
+// endIfQuitAsked ends the loop after a turn with a window.QuitEvent,
+// once every window has closed (each got its CloseEvent before it); a
+// window whose OnClose refused keeps the app running.
+func (s *rootSet) endIfQuitAsked() {
+	if !s.quitAsked {
+		return
+	}
+	s.quitAsked = false
+	for _, r := range s.roots {
+		if !r.hostClosed() {
+			return
+		}
+	}
+	s.quit = true
 }
 
 func newRootSet(roots []*Root) *rootSet {

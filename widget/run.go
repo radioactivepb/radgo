@@ -134,6 +134,14 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 				e.r.frameClosed() // a closed window's root that s let go of
 				continue
 			}
+			switch e := ev.(type) {
+			case window.QuitEvent:
+				s.quitAsked = true
+			case window.ReopenEvent:
+				if s.onReopen != nil {
+					s.onReopen(e)
+				}
+			}
 			w := ev.Target()
 			if w == nil {
 				// Settings and the app's own posted events concern
@@ -152,6 +160,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 				w.Close() // a window no root owns
 			}
 		}
+		s.endIfQuitAsked()
 		if err := ctx.Err(); err != nil {
 			return err
 		}

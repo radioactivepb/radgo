@@ -79,6 +79,7 @@ type App struct {
 	dialogID int
 	pmu      sync.Mutex // guards posted
 	posted   []Event
+	keep     bool // SetKeepRunning
 }
 
 // NewApp connects to the window system. A connection error is reported by
@@ -96,10 +97,14 @@ func NewApp() *App {
 func (a *App) Err() error { return a.err }
 
 // Running reports whether the app should keep looping: it has a working
-// connection and at least one open window.
+// connection and at least one open window, or none while SetKeepRunning
+// is on.
 func (a *App) Running() bool {
 	if a.err != nil || a.closed {
 		return false
+	}
+	if a.keep {
+		return true
 	}
 	for _, w := range a.windows {
 		if w.parent == nil {

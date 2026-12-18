@@ -69,6 +69,7 @@ type cocoaBackend struct {
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
 	screenNote   darwin.ID   // the screen-change notification's name (cocoamonitor_darwin.go)
 	pen          macPen      // pen and trackpad pinch (cocoatouch_darwin.go)
+	delegate     appDelegate // NSApp's delegate, for ReopenEvent (cocoaapp_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -97,6 +98,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	// pollState turns the recorded calls into events straight away.
 	b.wakeEv = b.wakeEvent().Retain()
 	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
+	b.setAppDelegate()
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	return b, nil
@@ -121,6 +123,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 
 func (b *cocoaBackend) close() {
 	b.secure.set(false)
+	b.closeAppDelegate()
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()

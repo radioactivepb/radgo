@@ -101,6 +101,10 @@ func (r *Recorder) scan(read bool) ([]*Report, error) {
 	limit := maxHeader + maxPanic + 1024 + r.opt.MaxSize
 	var crashed []found
 	for _, e := range ents {
+		if lockAfterOpen && e.Type().IsRegular() && strings.HasSuffix(e.Name(), newExt) {
+			removeStaleNew(filepath.Join(r.dir, e.Name()))
+			continue
+		}
 		id, ok := strings.CutSuffix(e.Name(), crashExt)
 		if !ok || id == r.id || !e.Type().IsRegular() {
 			continue
@@ -153,6 +157,26 @@ func (r *Recorder) scan(read bool) ([]*Report, error) {
 		reports = append(reports, rep)
 	}
 	return reports, nil
+}
+
+// staleNew is how old an unlocked ".crash-new" file must be for sweep to
+// remove it: Init holds it for a moment only, from making it until it is
+// locked and renamed, and must not lose it in that moment.
+const staleNew = time.Minute
+
+// removeStaleNew removes a ".crash-new" file left by an Init that died
+// before renaming it, if no process holds it and it is old enough.
+func removeStaleNew(path string) {
+	fi, err := os.Stat(path)
+	if err != nil || time.Since(fi.ModTime()) < staleNew {
+		return
+	}
+	f, err := claim(path)
+	if err != nil {
+		return // locked by a running Init, or gone
+	}
+	os.Remove(path)
+	f.Close()
 }
 
 // hasCrash reports whether a .crash file holds more than its header.

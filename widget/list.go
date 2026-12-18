@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -667,7 +668,7 @@ func (l *List) Event(e Event) bool {
 				return true
 			}
 			l.pressRow, l.pressY, l.pressMods = -1, e.Pos.Y+l.s.off.Y, e.Mods
-			if e.Button == window.ButtonLeft && l.usesDrag() {
+			if e.Button == window.ButtonLeft && l.usesDrag() && !l.IsSectionHeader(i) {
 				l.pressRow, l.dnd.pressX = i, e.Pos.X
 			}
 			// A press on a row of a multiple selection may start a drag
@@ -861,8 +862,8 @@ func (l *List) finishDrag(apply bool) {
 // by one.
 func (l *List) moveSelection(down bool) {
 	rows := l.moved(l.cursor)
-	if len(rows) == 0 {
-		return
+	if len(rows) == 0 || slices.ContainsFunc(rows, l.IsSectionHeader) {
+		return // section headers stay where the app put them
 	}
 	to := rows[0] - 1
 	if down {
@@ -875,8 +876,11 @@ func (l *List) moveSelection(down bool) {
 }
 
 // activate calls the activate hook and OnActivate for row i and
-// reports whether either handled it.
+// reports whether either handled it. A section header is not activated.
 func (l *List) activate(i int) bool {
+	if l.IsSectionHeader(i) {
+		return false
+	}
 	handled := false
 	if l.activateHook != nil {
 		handled = l.activateHook(i)

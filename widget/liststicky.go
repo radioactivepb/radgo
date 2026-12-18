@@ -14,7 +14,11 @@ import (
 // the group at the top of the view stays pinned there while its rows
 // scroll under it, until the next header pushes it up. Header rows
 // cannot be selected: clicks on them select nothing, and the keyboard,
-// type-ahead, Shift ranges and Ctrl (Command) + A pass over them.
+// type-ahead, Shift ranges and Ctrl (Command) + A pass over them. They
+// are not activated (no OnActivate on a double click or Enter) and, in
+// a Reorderable list, cannot be dragged or moved with Alt+Up/Down.
+// A cursor on a row that becomes a header moves to the next row that
+// is not one.
 //
 // rows is copied, sorted and stripped of repeats and of rows outside
 // [0, Count); nil removes the headers. InsertRows and RemoveRows move
@@ -23,6 +27,12 @@ import (
 //
 // A Row widget for a header should fill its own background, since the
 // rows under the pinned header are drawn before it.
+//
+// Section headers (this method, SectionHeaders, IsSectionHeader and
+// ScrollToSection) are for a plain List. A Tree embeds a List, so they
+// are promoted to it, but a Tree does not support them: its rows move
+// as nodes expand and collapse, and the headers would not move with
+// them.
 func (l *List) SetSectionHeaders(rows []int) {
 	s := slices.Clone(rows)
 	slices.Sort(s)
@@ -35,6 +45,11 @@ func (l *List) SetSectionHeaders(rows []int) {
 		delete(l.selected, h)
 	}
 	l.secRows = s
+	if l.IsSectionHeader(l.cursor) {
+		if c := l.selectableFrom(l.cursor, 1); c >= 0 {
+			l.cursor = c
+		}
+	}
 	l.syncRows()
 	l.Relayout()
 	l.Invalidate()

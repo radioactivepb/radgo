@@ -428,3 +428,80 @@ func TestSectionsGridTileWidgets(t *testing.T) {
 	}
 	r.Paint(r.host.(*testHost).Framebuffer())
 }
+
+// While its row is out of view, the pinned header keeps its Row widget
+// from layout to layout: syncRows does not recycle it.
+func TestSectionsListPinnedWidgetKept(t *testing.T) {
+	l, r := sectionsList(t, true)
+	built := 0
+	row := l.Row
+	l.Row = func(i int, reuse Widget) Widget {
+		if i == 10 {
+			built++
+		}
+		return row(i, reuse)
+	}
+	l.s.setOffset(gfx.Point{Y: 250})
+	r.Layout()
+	w := l.rows[10]
+	if w == nil || built != 1 {
+		t.Fatalf("pinned header built %d times", built)
+	}
+	for _, off := range []float64{260, 290, 330} {
+		l.s.setOffset(gfx.Point{Y: off})
+		r.Layout()
+		if h, _ := l.stickyRow(); h != 10 {
+			t.Fatalf("offset %v: pinned %d", off, h)
+		}
+		if l.rows[10] != w || built != 1 {
+			t.Fatalf("offset %v: the pinned header's widget was rebuilt (%d builds)", off, built)
+		}
+		if l.children[len(l.children)-1] != w {
+			t.Fatalf("offset %v: the pinned header's widget is not the last child", off)
+		}
+	}
+}
+
+// Headers are not activated, dragged or moved, and SetSectionHeaders
+// moves a cursor off a new header.
+func TestSectionsListHeadersInert(t *testing.T) {
+	l, r := sectionsList(t, false)
+	l.Reorderable = true
+	acts := []int{}
+	l.OnActivate = func(i int) { acts = append(acts, i) }
+	moves := 0
+	l.OnMove = func([]int, int) { moves++ }
+	r.SetFocus(l)
+	// A double click on a header.
+	y := l.rowTop(10) + 10
+	x := 50.0
+	l.Event(&PointerEvent{Kind: PointerDown, Button: window.ButtonLeft, Clicks: 2, Pos: gfx.Point{X: x, Y: y}})
+	l.Event(&PointerEvent{Kind: PointerUp, Button: window.ButtonLeft, Clicks: 2, Pos: gfx.Point{X: x, Y: y}})
+	// A drag from a header.
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+	for _, dy := range []float64{10, 30, 60} {
+		move(r, x, y+dy)
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: y + 60})
+	if len(acts) != 0 || moves != 0 || l.dragging {
+		t.Fatalf("header: activated %v, moved %d, dragging %v", acts, moves, l.dragging)
+	}
+	// The cursor on a header (only the app can put it there): Enter
+	// and Alt+Down do nothing.
+	l.cursor = 10
+	press(r, window.KeyEnter, 0)
+	press(r, window.KeyDown, window.ModAlt)
+	if len(acts) != 0 || moves != 0 {
+		t.Fatalf("keys on a header: activated %v, moved %d", acts, moves)
+	}
+	// A cursor on a row that becomes a header moves to the next row.
+	l.Select(12)
+	l.SetSectionHeaders([]int{0, 10, 12, 25})
+	if l.cursor != 13 {
+		t.Fatalf("cursor after SetSectionHeaders = %d, want 13", l.cursor)
+	}
+	press(r, window.KeyEnter, 0)
+	if !reflect.DeepEqual(acts, []int{13}) {
+		t.Fatalf("Enter on 13 activated %v", acts)
+	}
+}

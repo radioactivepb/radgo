@@ -187,6 +187,48 @@ func TestAnimatedImageOffscreenStops(t *testing.T) {
 	}
 }
 
+// An Image leaving the tree drops its pending frame timer, so the loop
+// can sleep, and plays on once it is back in a tree and painted.
+func TestAnimatedImageDetachReattach(t *testing.T) {
+	g := newAnimImgRig(t, 0, func(im *Image) Widget { return Column(im) })
+	g.step(100 * time.Millisecond)
+	if f := g.frame(t); f != 1 {
+		t.Fatalf("frame %d, want 1", f)
+	}
+	col := g.im.Parent().(*Flex)
+	col.Remove(g.im)
+	g.step(0)
+	if d := g.r.Deadline(); d != -1 {
+		t.Fatalf("detached animation keeps the loop awake: Deadline %v", d)
+	}
+	if a := g.im.play; a == nil || a.cancel != nil {
+		t.Fatal("detached Image kept its frame timer")
+	}
+	for i := 0; i < 5; i++ {
+		g.step(100 * time.Millisecond)
+	}
+	if f := g.frame(t); f != 1 {
+		t.Fatalf("advanced while detached: frame %d", f)
+	}
+	col.Add(g.im)
+	g.step(0) // painted: the shown frame now stays its full time
+	if d := g.r.Deadline(); d <= 0 {
+		t.Fatalf("reattached: Deadline %v, want the frame timer", d)
+	}
+	g.step(50 * time.Millisecond)
+	if f := g.frame(t); f != 1 {
+		t.Fatalf("reattached: advanced early to frame %d", f)
+	}
+	g.step(50 * time.Millisecond)
+	if f := g.frame(t); f != 2 {
+		t.Fatalf("reattached: frame %d, want 2", f)
+	}
+	g.step(100 * time.Millisecond)
+	if f := g.frame(t); f != 0 {
+		t.Fatalf("reattached: frame %d, want 0", f)
+	}
+}
+
 func TestAnimatedImagePaused(t *testing.T) {
 	g := newAnimImgRig(t, 0, nil)
 	g.im.SetPaused(true)

@@ -38,6 +38,8 @@ type Button struct {
 
 	keyDown bool
 	lay     *text.Layout
+	act     *Action // the action the button shows (Action.Button), or nil
+	actTool bool    // made by Action.ToolButton
 }
 
 // NewButton returns a normal button.
@@ -99,7 +101,7 @@ func (b *Button) Overflows() bool { return true }
 func (b *Button) Paint(p *Painter) {
 	t := p.Theme
 	r := b.Bounds()
-	down := (b.pressed && b.hovered) || b.keyDown
+	down := (b.pressed && b.hovered) || b.keyDown || b.actionOn()
 	face, fg, border := t.Control, t.Text, t.BorderStrong
 	switch b.Kind {
 	case ButtonPrimary, ButtonDanger, ButtonWarning:

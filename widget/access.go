@@ -378,6 +378,19 @@ func (b *Button) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleButton
 	c.Node.Name = b.text
 	c.Node.Actions = []a11y.Action{a11y.Click}
+	if a := b.act; a != nil {
+		// A button showing an action: a toggle button for a checkable
+		// one, and the shortcut as the description, as menu items have.
+		if a.checkable {
+			c.Node.Role = a11y.RoleToggleButton
+			if a.checked {
+				c.Node.States |= a11y.Pressed
+			}
+		}
+		if sc := a.shortcut(); sc != "" {
+			c.Node.Description = shortcutText(sc)
+		}
+	}
 	if b.Kind == ButtonPrimary {
 		c.Node.States |= a11y.Default
 	}

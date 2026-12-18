@@ -68,8 +68,8 @@
 // panics in goroutines, a fatal error, crash.Go). The Windows file claim
 // (CreateFile without sharing) and macOS are compile-checked for windows
 // and darwin but have not been run on a real Windows or macOS machine. On
-// systems that are neither Unix nor Windows, Pending cannot tell a running
-// copy's file from a finished one.
+// AIX, Solaris (illumos has flock) and systems that are neither Unix nor
+// Windows, Pending cannot tell a running copy's file from a finished one.
 package crash
 
 import (

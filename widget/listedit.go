@@ -197,12 +197,14 @@ func (l *List) editEvent(e Event) bool {
 			i := l.rename.slowRow
 			l.rename.slowRow = -1
 			if r := l.root; i >= 0 && r != nil && !l.dragging && e.Clicks == 1 && l.rowAt(e.Pos) == i {
-				at := r.lastClick.at
+				presses := r.lastClick.presses
 				l.rename.slowCancel = r.After(slowClickDelay, func() {
 					l.rename.slowCancel = nil
 					// Any press since (a double click's second one) or a
-					// change of selection or focus calls it off.
-					if r.lastClick.at.Equal(at) && l.rename.field == nil && i < l.count && i == l.cursor &&
+					// change of selection or focus calls it off. Presses
+					// are counted, not timed: two presses can share a
+					// clock reading (a test clock, a coarse timer).
+					if r.lastClick.presses == presses && l.rename.field == nil && i < l.count && i == l.cursor &&
 						l.selected[i] && len(l.selected) == 1 && r.focusWithin(l.self) {
 						l.BeginEdit(i)
 					}

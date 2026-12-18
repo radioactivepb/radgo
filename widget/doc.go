@@ -183,8 +183,9 @@
 // the desktop with Drag.Files (text/uri-list) and Drag.Text, so files
 // can be dragged out to a file manager; files dropped from other apps
 // arrive as a Drag with no Source. Root.BeginDrag and DragTarget let
-// widgets of your own take part. TextField and TextArea take dropped
-// text and files through DropTarget, the lower-level interface. This is
+// widgets of your own take part. TextField and TextArea take a drag's
+// Text or Files, from this app or another, through DropTarget, the
+// lower-level interface. This is
 // new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
 //
 // # Zoom

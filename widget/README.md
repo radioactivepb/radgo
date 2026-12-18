@@ -71,6 +71,10 @@ Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\
 
 TextField, SpinBox and Dropdown check their own values: set Validate (on the text, the number or the chosen index) and the field shows an error under its box, with the box's border in the theme's Danger colour, when the user leaves the field after an edit (a text field) or changes the value (a spin box or dropdown). While a message shows, every change validates again, so a value put right clears it at once. A FieldWarning shows in the Warning colour and keeps the value valid. SetError shows an error only the app knows (a name the server says is taken). ValidateAll checks every field of a form or dialog, shows each one's message, focuses the first invalid one and returns its error: a dialog's confirm button returns ValidateAll(d) == nil to stay open until all is well. Valid reports a field's state, for an app that enables its own buttons. The message is one line, cut short with an ellipsis when the field is narrower; the field grows by its height while it shows (in a Form the labels stay centred on the boxes, in a Row they centre on box and message). Screen readers get the message as the start of the field's accessible description; that has been checked in the tree AccessTree builds, not yet with Orca, VoiceOver or Narrator.
 
+### Drag and drop
+
+List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
+
 ### Zoom
 
 Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale. An app that sets FollowTextScale also has it multiplied, while FollowSystem is on, by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"); by default that setting does not zoom the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
@@ -504,7 +508,12 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DocView) SourceRect(offset int) (gfx.Rect, bool)](<#DocView.SourceRect>)
   - [func (d \*DocView) ThemeChanged()](<#DocView.ThemeChanged>)
   - [func (d \*DocView) WidgetFor(b \*Block) Widget](<#DocView.WidgetFor>)
+- [type Drag](<#Drag>)
+  - [func (d \*Drag) CopyKey() bool](<#Drag.CopyKey>)
+  - [func (d \*Drag) Mimes() []string](<#Drag.Mimes>)
+- [type DragTarget](<#DragTarget>)
 - [type Dragger](<#Dragger>)
+- [type DropAt](<#DropAt>)
 - [type DropTarget](<#DropTarget>)
 - [type Dropdown](<#Dropdown>)
   - [func NewDropdown(options []string, sel int, onChange func(int)) \*Dropdown](<#NewDropdown>)
@@ -600,6 +609,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) Arrange()](<#GridView.Arrange>)
   - [func (g \*GridView) ChildOffset() gfx.Point](<#GridView.ChildOffset>)
   - [func (g \*GridView) Count() int](<#GridView.Count>)
+  - [func (g \*GridView) DragDrop(d \*Drag, pos gfx.Point, action window.DragAction)](<#GridView.DragDrop>)
+  - [func (g \*GridView) DragLeave(\*Drag)](<#GridView.DragLeave>)
+  - [func (g \*GridView) DragOver(d \*Drag, pos gfx.Point) window.DragAction](<#GridView.DragOver>)
   - [func (g \*GridView) Event(e Event) bool](<#GridView.Event>)
   - [func (g \*GridView) Intercepts(p gfx.Point) bool](<#GridView.Intercepts>)
   - [func (g \*GridView) IsSelected(i int) bool](<#GridView.IsSelected>)
@@ -686,6 +698,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) BeginEdit(i int) bool](<#List.BeginEdit>)
   - [func (l \*List) ChildOffset() gfx.Point](<#List.ChildOffset>)
   - [func (l \*List) Count() int](<#List.Count>)
+  - [func (l \*List) DragDrop(d \*Drag, pos gfx.Point, action window.DragAction)](<#List.DragDrop>)
+  - [func (l \*List) DragLeave(\*Drag)](<#List.DragLeave>)
+  - [func (l \*List) DragOver(d \*Drag, pos gfx.Point) window.DragAction](<#List.DragOver>)
   - [func (l \*List) EditingRow() int](<#List.EditingRow>)
   - [func (l \*List) EndEdit(commit bool)](<#List.EndEdit>)
   - [func (l \*List) Event(e Event) bool](<#List.Event>)
@@ -837,6 +852,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
+  - [func (r \*Root) BeginDrag(d \*Drag) bool](<#Root.BeginDrag>)
   - [func (r \*Root) Clipboard() string](<#Root.Clipboard>)
   - [func (r \*Root) ClipboardData(mime string) ([]byte, bool)](<#Root.ClipboardData>)
   - [func (r \*Root) ClipboardTypes() []string](<#Root.ClipboardTypes>)
@@ -846,6 +862,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) CursorChanged()](<#Root.CursorChanged>)
   - [func (r \*Root) Deadline() time.Duration](<#Root.Deadline>)
   - [func (r \*Root) Direction() Direction](<#Root.Direction>)
+  - [func (r \*Root) Dragging() \*Drag](<#Root.Dragging>)
   - [func (r \*Root) DropTarget() Widget](<#Root.DropTarget>)
   - [func (r \*Root) Focus() Widget](<#Root.Focus>)
   - [func (r \*Root) Frame() error](<#Root.Frame>)
@@ -1053,6 +1070,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*TabBar) AccessRequest(key int, r a11y.Request) bool](<#TabBar.AccessRequest>)
   - [func (t \*TabBar) Add(title string) int](<#TabBar.Add>)
   - [func (t \*TabBar) Arrange()](<#TabBar.Arrange>)
+  - [func (t \*TabBar) DragDrop(d \*Drag, pos gfx.Point, action window.DragAction)](<#TabBar.DragDrop>)
+  - [func (t \*TabBar) DragLeave(\*Drag)](<#TabBar.DragLeave>)
+  - [func (t \*TabBar) DragOver(d \*Drag, pos gfx.Point) window.DragAction](<#TabBar.DragOver>)
   - [func (t \*TabBar) Event(e Event) bool](<#TabBar.Event>)
   - [func (t \*TabBar) Insert(i int, title string)](<#TabBar.Insert>)
   - [func (t \*TabBar) Len() int](<#TabBar.Len>)
@@ -1276,6 +1296,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Tree[N]) CheckState(n N) (CheckState, bool)](<#Tree[N].CheckState>)
   - [func (t \*Tree[N]) CheckedNodes() []N](<#Tree[N].CheckedNodes>)
   - [func (t \*Tree[N]) ClearChecks()](<#Tree[N].ClearChecks>)
+  - [func (t \*Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int)](<#Tree[N].DropPlace>)
   - [func (t \*Tree[N]) Event(e Event) bool](<#Tree[N].Event>)
   - [func (t \*Tree[N]) Expanded(n N) bool](<#Tree[N].Expanded>)
   - [func (t \*Tree[N]) Node(i int) N](<#Tree[N].Node>)
@@ -6858,6 +6879,153 @@ func (d *DocView) WidgetFor(b *Block) Widget
 
 WidgetFor returns the widget built for b (a pointer into Blocks), or nil.
 
+<a name="Drag"></a>
+## type Drag
+
+Drag is a drag and drop of items between widgets: rows of a List, Table or Tree, tiles of a GridView, or a widget of your own that calls Root.BeginDrag. While the pointer stays in the window the drag runs inside the app: the items travel as Go values (Items), a drag image follows the pointer, and targets (DragTarget) show where the items would go. When the pointer leaves the window the drag is handed to the desktop, carrying Files, Text and Data for other applications, and Items again if it comes back to a window of this process.
+
+A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
+
+A drag that comes from another application is a Drag too, with no Source and no Items: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with a fake host); handing the drag to the desktop has not been tried on a real desktop yet.
+
+```go
+type Drag struct {
+    // Source is the widget the drag started from (for a Tree, the Tree);
+    // nil for a drag from another application.
+    Source Widget
+    // Items is what is dragged, for targets in this process: the views
+    // set the dragged indices ([]int: rows or tiles) when OnDragStart
+    // leaves it nil; set it to your own values (the nodes, the tracks).
+    Items any
+    // Count is how many items are dragged, shown on the drag image when
+    // over 1; the views set it.
+    Count int
+    // Label and Icon make the drag image: the views set Label to the
+    // first dragged item's label when it is empty.
+    Label string
+    Icon  Icon
+    // Files, Text and Data are offered to other applications once the
+    // drag leaves the window: Files as text/uri-list (absolute paths),
+    // Text as text/plain;charset=utf-8, and Data as further types by
+    // MIME type. For a drag from another application they hold what was
+    // dropped (Files: the local files of a text/uri-list; at most
+    // urilist.DefaultMaxURIs).
+    Files []string
+    Text  string
+    Data  map[string][]byte
+    // OnEnd, if set, is called once the drag is over with what the
+    // target did: window.DragNone (cancelled or refused), DragCopy or
+    // DragMove. A drag handed to the desktop ends when the desktop says
+    // so; another application may report a move where the user did not
+    // ask for one (see window.DragEndEvent).
+    OnEnd func(action window.DragAction)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A music player: tracks from the library are dragged into a playlist, where they are copied in at the gap they are dropped in; the playlist reorders its own tracks by dragging. Dragged out of the window, the tracks go to other applications as files.
+
+```go
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	library := []string{"/music/a.flac", "/music/b.flac", "/music/c.flac"}
+	var playlist []string
+
+	lib := widget.NewList(len(library), func(i int) string { return filepath.Base(library[i]) })
+	lib.Multi = true
+	lib.OnDragStart = func(rows []int) *widget.Drag {
+		var paths []string
+		for _, i := range rows {
+			paths = append(paths, library[i])
+		}
+		// Items for the playlist, Files for a file manager.
+		return &widget.Drag{Items: paths, Files: paths}
+	}
+
+	pl := widget.NewList(0, func(i int) string { return filepath.Base(playlist[i]) })
+	pl.Reorderable = true // its own rows move (OnMove)
+	pl.OnMove = func(rows []int, to int) { widget.MoveRows(playlist, rows, to) }
+	pl.OnDragOver = func(d *widget.Drag, at widget.DropAt) window.DragAction {
+		if _, ok := d.Items.([]string); ok && !at.On {
+			return window.DragCopy // between tracks; the library keeps its tracks
+		}
+		return window.DragNone
+	}
+	pl.OnDrop = func(d *widget.Drag, at widget.DropAt, _ window.DragAction) {
+		playlist = slices.Insert(playlist, at.Index, d.Items.([]string)...)
+		pl.SetCount(len(playlist))
+	}
+
+	// What a drop of two library tracks into the empty playlist does:
+	pl.OnDrop(&widget.Drag{Items: []string{library[0], library[2]}}, widget.DropAt{Index: 0}, window.DragCopy)
+	fmt.Println(playlist)
+}
+```
+
+#### Output
+
+```
+[/music/a.flac /music/c.flac]
+```
+
+</p>
+</details>
+
+<a name="Drag.CopyKey"></a>
+### func (\*Drag) CopyKey
+
+```go
+func (d *Drag) CopyKey() bool
+```
+
+CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy.
+
+<a name="Drag.Mimes"></a>
+### func (\*Drag) Mimes
+
+```go
+func (d *Drag) Mimes() []string
+```
+
+Mimes returns the MIME types a drag from another application offers; nil for a drag from this process.
+
+<a name="DragTarget"></a>
+## type DragTarget
+
+DragTarget is implemented by widgets that take a Drag. The Root asks the widgets under the pointer, innermost first, and the first that answers other than DragNone is the target.
+
+```go
+type DragTarget interface {
+    // DragOver returns what dropping d at pos (the widget's own
+    // coordinates) would do, window.DragMove or DragCopy, and shows
+    // where it would go; DragNone refuses and shows nothing. It is
+    // called as the pointer moves, the copy key changes, or the widget
+    // scrolls under the pointer.
+    DragOver(d *Drag, pos gfx.Point) window.DragAction
+    // DragLeave tells a target that accepted d that the pointer left it
+    // or the drag ended, and comes before DragDrop: it stops showing
+    // where the items would go.
+    DragLeave(d *Drag)
+    // DragDrop drops d at pos; action is what DragOver last returned.
+    DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+}
+```
+
 <a name="Dragger"></a>
 ## type Dragger
 
@@ -6871,6 +7039,21 @@ type Dragger interface {
     // began.
     AcceptDrop(mime string)
     StartDrag(data map[string][]byte) bool
+}
+```
+
+<a name="DropAt"></a>
+## type DropAt
+
+DropAt says where a drag would drop in a List, Table, Tree or GridView: onto item Index (a folder row, a playlist) when On is set, else into the gap before item Index (Count for after the last).
+
+```go
+type DropAt struct {
+    // Index is the item a drop goes onto, or the one whose gap before
+    // it a drop goes into.
+    Index int
+    // On says the drop goes onto item Index rather than into the gap.
+    On  bool
 }
 ```
 
@@ -8112,13 +8295,15 @@ Selection works as in List: a click selects a tile, Shift extends a multiple sel
 
 Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows; Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile.
 
+With OnDragStart set, tiles can be dragged to other widgets and out to other applications; OnDragOver and OnDrop make the grid a drop target, between tiles or onto one (see Drag).
+
 Base.ContextMenu works on tiles: a right click on an unselected tile selects it first, and a right click on empty space clears the selection, so the menu can act on Selected.
 
 In a right\-to\-left layout (Base.Direction) the first tile is at the top right, the rows fill towards the left, Left and Right follow what is on screen, and the scroll bar is at the left. Icons are not flipped. A PaintTile callback can ask Painter.Direction.
 
 Make one with NewGridView; the zero GridView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Inline rename and type\-ahead (\#270), dragging tiles out (\#235) and section headers (\#275) are not part of it yet.
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Inline rename and type\-ahead (\#270) and section headers (\#275) are not part of it yet.
 
 ```go
 type GridView struct {
@@ -8150,6 +8335,22 @@ type GridView struct {
     // OnActivate on a double click or Enter.
     OnSelect   func()
     OnActivate func(i int)
+    // OnDragStart, if set, lets the user drag tiles to other widgets and
+    // applications (see Drag): dragging a selected tile drags the
+    // selection, another tile drags that tile alone. It gets the tiles,
+    // in order, and returns the drag to start, or nil to refuse; the
+    // grid fills in Source, Items (the tiles), Count, Label and Icon
+    // where they are unset. A press on a tile of a multiple selection
+    // then picks only on release, so the whole selection can be dragged.
+    OnDragStart func(tiles []int) *Drag
+    // OnDragOver, if set, makes the grid a drop target: it returns what
+    // dropping d at at would do (window.DragMove or DragCopy), or
+    // DragNone to refuse. The grid asks for a drop onto the tile under
+    // the pointer, or into the gap before or after it, whichever the
+    // pointer is closer to first, then the other; over empty space, for
+    // the nearest gap. OnDrop does the drop.
+    OnDragOver func(d *Drag, at DropAt) window.DragAction
+    OnDrop     func(d *Drag, at DropAt, action window.DragAction)
     // contains filtered or unexported fields
 }
 ```
@@ -8286,6 +8487,33 @@ func (g *GridView) Count() int
 ```
 
 Count returns the number of tiles set by NewGridView or SetCount.
+
+<a name="GridView.DragDrop"></a>
+### func (\*GridView) DragDrop
+
+```go
+func (g *GridView) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+```
+
+DragDrop drops d through OnDrop (DragTarget).
+
+<a name="GridView.DragLeave"></a>
+### func (\*GridView) DragLeave
+
+```go
+func (g *GridView) DragLeave(*Drag)
+```
+
+DragLeave hides the drop indicator (DragTarget).
+
+<a name="GridView.DragOver"></a>
+### func (\*GridView) DragOver
+
+```go
+func (g *GridView) DragOver(d *Drag, pos gfx.Point) window.DragAction
+```
+
+DragOver shows where d would drop and returns what it would do (DragTarget). The grid takes drags when OnDragOver is set.
 
 <a name="GridView.Event"></a>
 ### func (\*GridView) Event
@@ -9420,6 +9648,8 @@ With OnRename set, F2 or a slow second click on the selected row renames it in p
 
 With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place.
 
+With OnDragStart set, rows can be dragged to other widgets and out to other applications; OnDragOver and OnDrop make the list a drop target, between rows or onto one (see Drag). A Reorderable list does both, reordering its own rows and taking other drops.
+
 In a right\-to\-left layout (Base.Direction) the scroll bar is at the left and the default rows align their text to the right; Row widgets mirror themselves (a Row of them starts at the right), and a PaintRow callback can ask Painter.Direction.
 
 Make one with NewList; the zero List is not usable.
@@ -9455,6 +9685,24 @@ type List struct {
     // first row) to Count() (after the last), in indices from before
     // the move. Apply it with MoveRows.
     OnMove func(rows []int, to int)
+    // OnDragStart, if set, lets the user drag rows to other widgets and
+    // applications (see Drag): dragging a selected row drags the
+    // selection, another row drags that row alone. It gets the rows, in
+    // order, and returns the drag to start, or nil to refuse; the list
+    // fills in Source, Items (the rows; a ListOf's items), Count and
+    // Label where they are unset. A press on a row of a multiple selection then picks only on
+    // release, so the whole selection can be dragged.
+    OnDragStart func(rows []int) *Drag
+    // OnDragOver, if set, makes the list a drop target: it returns what
+    // dropping d at at would do (window.DragMove or DragCopy, usually
+    // DragCopy when d.CopyKey()), or DragNone to refuse. The list asks
+    // for a drop onto the row under the pointer, or into the gap nearest
+    // it, whichever the pointer is closer to first, then the other.
+    // OnDrop does the drop. A Reorderable list takes drags of its own
+    // rows into gaps that OnDragOver refuses (or without it) as moves,
+    // through OnMove.
+    OnDragOver func(d *Drag, at DropAt) window.DragAction
+    OnDrop     func(d *Drag, at DropAt, action window.DragAction)
     // OnRename is called when an inline rename (BeginEdit) is committed
     // with a new label for row i; the application renames its item and
     // calls Refresh, or leaves it as it was to reject the name. Setting
@@ -9667,6 +9915,33 @@ func (l *List) Count() int
 ```
 
 Count returns the number of rows set by NewList or SetCount.
+
+<a name="List.DragDrop"></a>
+### func (\*List) DragDrop
+
+```go
+func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+```
+
+DragDrop drops d (DragTarget): a reorder of the list's own rows goes to OnMove, anything else to OnDrop.
+
+<a name="List.DragLeave"></a>
+### func (\*List) DragLeave
+
+```go
+func (l *List) DragLeave(*Drag)
+```
+
+DragLeave hides the drop indicator (DragTarget).
+
+<a name="List.DragOver"></a>
+### func (\*List) DragOver
+
+```go
+func (l *List) DragOver(d *Drag, pos gfx.Point) window.DragAction
+```
+
+DragOver shows where d would drop and returns what it would do (DragTarget). The list takes drags when OnDragOver is set, and its own rows when Reorderable.
 
 <a name="List.EditingRow"></a>
 ### func (\*List) EditingRow
@@ -9974,7 +10249,7 @@ VariableHeight reports whether the rows have their own heights (see SetVariableH
 <a name="ListOf"></a>
 ## type ListOf
 
-ListOf is a List of items of type T: rows show label(item), and the selection is read and set as items, not indices. It owns its items, so a reorderable ListOf moves them itself. It is a List in every other way (virtualized rows, keyboard, Multi, PaintRow and Row, which still get row indices: use Item). SelectedItem, SelectedItems, SelectItem, OnActivate and OnMove work in items; the embedded List's index forms (Selected, SelectedIndex, Select, l.List.OnActivate and l.List.OnMove, which are also called, with indices) still work. Change the rows only with SetItems, InsertItems and RemoveItems: SetCount, InsertRows, RemoveRows and Text belong to ListOf. T has the same run\-time limits as for Choice. Make one with NewListOf.
+ListOf is a List of items of type T: rows show label(item), and the selection is read and set as items, not indices. It owns its items, so a reorderable ListOf moves them itself. It is a List in every other way (virtualized rows, keyboard, Multi, PaintRow and Row, which still get row indices: use Item). SelectedItem, SelectedItems, SelectItem, OnActivate and OnMove work in items; the embedded List's index forms (Selected, SelectedIndex, Select, l.List.OnActivate and l.List.OnMove, which are also called, with indices) still work. Change the rows only with SetItems, InsertItems and RemoveItems: SetCount, InsertRows, RemoveRows and Text belong to ListOf. T has the same run\-time limits as for Choice. A drag of its rows (OnDragStart) carries the dragged items, a []T, as Drag.Items. Make one with NewListOf.
 
 ```go
 type ListOf[T comparable] struct {
@@ -11725,6 +12000,15 @@ func main() {
 </p>
 </details>
 
+<a name="Root.BeginDrag"></a>
+### func (\*Root) BeginDrag
+
+```go
+func (r *Root) BeginDrag(d *Drag) bool
+```
+
+BeginDrag starts dragging d inside the window; call it from a PointerMove while a button is held, as StartDrag. Unlike StartDrag, which hands raw data to the desktop at once, the drag stays in the app while the pointer is in the window (see Drag). The widget that had the press gets a PointerCancel. It reports whether the drag began: false with no button held or a drag already running.
+
 <a name="Root.Clipboard"></a>
 ### func (\*Root) Clipboard
 
@@ -11823,6 +12107,15 @@ func (r *Root) Direction() Direction
 ```
 
 Direction returns the Root's layout direction: DirLTR unless SetDirection chose DirRTL.
+
+<a name="Root.Dragging"></a>
+### func (\*Root) Dragging
+
+```go
+func (r *Root) Dragging() *Drag
+```
+
+Dragging returns the drag running in or over the window, or nil.
 
 <a name="Root.DropTarget"></a>
 ### func (\*Root) DropTarget
@@ -14681,6 +14974,8 @@ TabBar is a row of document tabs, as editors and browsers have: each tab has a t
 
 With Reorderable set, tabs can be dragged to another place (a press that moves less than 5 pixels is still a click), scrolling the bar near its edges, with Escape cancelling the drag, or moved with Ctrl\+Shift\+Page Up and Ctrl\+Shift\+Page Down. The bar reorders its tabs itself, keeps the selection on the same tab and then calls OnReorder so the application can reorder what the tabs stand for.
 
+A Drag (see List.OnDragStart) that rests on a tab selects it, and OnDragOver and OnDrop let items be dropped onto a tab.
+
 In a right\-to\-left layout (Base.Direction) the bar is the mirror image: the first tab is at the right, each tab's icon and title at its right and close button at its left, and Left and Right follow that order. Icons are drawn as given, not flipped.
 
 Make one with NewTabBar; the zero TabBar is not usable.
@@ -14712,6 +15007,14 @@ type TabBar struct {
     //		docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
     //	}
     OnReorder func(from, to int)
+    // OnDragOver, if set, lets a Drag drop onto a tab (a file onto a
+    // folder's tab, a note onto a notebook): it returns what dropping d
+    // onto tab i would do (window.DragMove or DragCopy), or DragNone to
+    // refuse; OnDrop does the drop. A drag that hovers over a tab for a
+    // moment selects it in any case, so the items can be dropped into
+    // what the tab shows.
+    OnDragOver func(d *Drag, i int) window.DragAction
+    OnDrop     func(d *Drag, i int, action window.DragAction)
     // contains filtered or unexported fields
 }
 ```
@@ -14800,6 +15103,33 @@ func (t *TabBar) Arrange()
 ```
 
 Arrange shrinks the tabs to fit, down to a minimum, then scrolls.
+
+<a name="TabBar.DragDrop"></a>
+### func (\*TabBar) DragDrop
+
+```go
+func (t *TabBar) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+```
+
+DragDrop drops d onto the tab under pos through OnDrop (DragTarget).
+
+<a name="TabBar.DragLeave"></a>
+### func (\*TabBar) DragLeave
+
+```go
+func (t *TabBar) DragLeave(*Drag)
+```
+
+DragLeave hides the drop indicator (DragTarget).
+
+<a name="TabBar.DragOver"></a>
+### func (\*TabBar) DragOver
+
+```go
+func (t *TabBar) DragOver(d *Drag, pos gfx.Point) window.DragAction
+```
+
+DragOver shows which tab d would drop onto and returns what it would do (DragTarget). A drag that hovers over a tab for a moment selects it, so the items can be dropped into what it shows, whether or not the bar takes drops (OnDragOver).
 
 <a name="TabBar.Event"></a>
 ### func (\*TabBar) Event
@@ -17872,6 +18202,8 @@ Keyboard: as List, plus Right expands (or moves to the first child) and Left col
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 
+Rows drag and take drops as a List's do (OnDragStart, OnDragOver, OnDrop, with row indices; Node names a row's node). A closed node opens when a drag rests on it, the drop line between rows is indented to the depth the drop goes in, and DropPlace says which node's children a drop between rows goes among.
+
 With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy. A check remembers the node's ancestors as they were when it was made: after nodes with checks below them move or go away, call ClearChecks (and check again) so that no row shows mixed for a node that is no longer there.
 
 Make one with NewTree; the zero Tree is not usable. Children must be set.
@@ -18009,6 +18341,60 @@ func (t *Tree[N]) ClearChecks()
 ```
 
 ClearChecks unchecks every node.
+
+<a name="Tree[N].DropPlace"></a>
+### func (\*Tree[N]) DropPlace
+
+```go
+func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int)
+```
+
+DropPlace says where a drop into a gap (DropAt.On not set) goes in the hierarchy: into parent's children (top set: among the top\-level nodes, parent unset) at index, counted in the children before the drop. A gap takes the parent of the row below it; the gap after the last row is the end of the top level. For a drop onto a row (On) it returns that row's node and index \-1.
+
+<details><summary>Example</summary>
+<p>
+
+A notes app: notes are dragged onto a notebook in a Tree, or between rows to file them at that place. DropPlace turns the drop position into the notebook and the index among its children.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	children := map[string][]string{"Work": {"Plan", "Ideas"}, "Home": {"Shopping"}}
+	tree := widget.NewTree([]string{"Work", "Home"},
+		func(n string) []string { return children[n] },
+		func(n string) string { return n })
+	tree.SetExpanded("Work", true) // rows: Work, Plan, Ideas, Home
+	tree.OnDragOver = func(d *widget.Drag, at widget.DropAt) window.DragAction {
+		if at.On && len(children[tree.Node(at.Index)]) == 0 {
+			return window.DragNone // onto a note: no
+		}
+		return window.DragMove
+	}
+	for _, at := range []widget.DropAt{{Index: 2}, {Index: 3, On: true}, {Index: 4}} {
+		parent, top, i := tree.DropPlace(at)
+		fmt.Printf("%+v: parent %q top %v index %d\n", at, parent, top, i)
+	}
+}
+```
+
+#### Output
+
+```
+{Index:2 On:false}: parent "Work" top false index 1
+{Index:3 On:true}: parent "Home" top false index -1
+{Index:4 On:false}: parent "" top true index 2
+```
+
+</p>
+</details>
 
 <a name="Tree[N].Event"></a>
 ### func (\*Tree[N]) Event

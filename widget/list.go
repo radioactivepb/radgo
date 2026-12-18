@@ -94,8 +94,8 @@ type List struct {
 	// applications (see Drag): dragging a selected row drags the
 	// selection, another row drags that row alone. It gets the rows, in
 	// order, and returns the drag to start, or nil to refuse; the list
-	// fills in Source, Items (the rows), Count and Label where they are
-	// unset. A press on a row of a multiple selection then picks only on
+	// fills in Source, Items (the rows; a ListOf's items), Count and
+	// Label where they are unset. A press on a row of a multiple selection then picks only on
 	// release, so the whole selection can be dragged.
 	OnDragStart func(rows []int) *Drag
 	// OnDragOver, if set, makes the list a drop target: it returns what
@@ -151,6 +151,7 @@ type List struct {
 	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
 	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
 	dropIndentHook func(gap int) float64            // the drop line's indent before row gap (Tree)
+	dragItemsHook  func(rows []int) any             // a drag's default Items (ListOf: the items)
 	springHook     func(i int) func()               // opens row i under a hovering drag, or nil (Tree)
 	dnd            listDnd                          // drag and drop (list_dnd.go)
 	rename         listEdit                         // inline rename and type-ahead (listedit.go)

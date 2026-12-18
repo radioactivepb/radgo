@@ -1048,35 +1048,9 @@ func (r *Root) drop(e window.DropEvent) {
 		if r.over == nil {
 			r.over = &Drag{mimes: e.Mimes, mime: pickDropMime(e.Mimes)}
 		}
-		fallthrough
+		r.dropMove(p)
 	case window.DropMove:
-		var target Widget
-		mime := ""
-		if r.over != nil {
-			r.over.copyKey = r.mods.Has(dragCopyMod)
-			r.over.pos = p
-		}
-		for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
-			if w.WidgetBase().Disabled() {
-				continue
-			}
-			if dt, ok := w.(DropTarget); ok {
-				if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
-					target, mime = w, m
-					break
-				}
-			}
-			if dt, ok := w.(DragTarget); ok && r.over != nil && (r.over.Source != nil || r.over.mime != "") {
-				if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
-					target, mime, r.over.action = w, r.over.mime, a
-					if r.over.Source != nil {
-						mime = dragMime
-					}
-					break
-				}
-			}
-		}
-		r.setDropTarget(target, mime)
+		r.dropMove(p)
 	case window.DropLeave:
 		r.setDropTarget(nil, "")
 		r.dropMimes, r.over = nil, nil
@@ -1108,6 +1082,38 @@ func (r *Root) drop(e window.DropEvent) {
 			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
 		}
 	}
+}
+
+// dropMove finds the target under p, in window coordinates, of a drag
+// through the desktop.
+func (r *Root) dropMove(p gfx.Point) {
+	var target Widget
+	mime := ""
+	if r.over != nil {
+		r.over.copyKey = r.mods.Has(dragCopyMod)
+		r.over.pos = p
+	}
+	for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().Disabled() {
+			continue
+		}
+		if dt, ok := w.(DropTarget); ok {
+			if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
+				target, mime = w, m
+				break
+			}
+		}
+		if dt, ok := w.(DragTarget); ok && r.over != nil && (r.over.Source != nil || r.over.mime != "") {
+			if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
+				target, mime, r.over.action = w, r.over.mime, a
+				if r.over.Source != nil {
+					mime = dragMime
+				}
+				break
+			}
+		}
+	}
+	r.setDropTarget(target, mime)
 }
 
 func (r *Root) setDropTarget(w Widget, mime string) {

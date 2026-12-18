@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
@@ -120,8 +121,11 @@ type DragTarget interface {
 // GridView: onto item Index (a folder row, a playlist) when On is set,
 // else into the gap before item Index (Count for after the last).
 type DropAt struct {
+	// Index is the item a drop goes onto, or the one whose gap before
+	// it a drop goes into.
 	Index int
-	On    bool
+	// On says the drop goes onto item Index rather than into the gap.
+	On bool
 }
 
 // dragMime is the type that carries a drag of this process through the
@@ -174,6 +178,31 @@ func (d *Drag) osData() map[string][]byte {
 	}
 	m[dragMime] = []byte(d.sessionID())
 	return m
+}
+
+// offers returns the types d offers a DropTarget in this process: what
+// it would carry to the desktop, best first.
+func (d *Drag) offers() []string {
+	var out []string
+	for m := range d.osData() {
+		if m != dragMime {
+			out = append(out, m)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		ia, ib := slices.Index(dropMimePref, a), slices.Index(dropMimePref, b)
+		if ia < 0 {
+			ia = len(dropMimePref)
+		}
+		if ib < 0 {
+			ib = len(dropMimePref)
+		}
+		if ia != ib {
+			return ia - ib
+		}
+		return strings.Compare(a, b)
+	})
+	return out
 }
 
 // dropMimePref is the order a drop from outside is taken in.
@@ -245,7 +274,7 @@ func (r *Root) BeginDrag(d *Drag) bool {
 
 // Dragging returns the drag running in or over the window, or nil.
 func (r *Root) Dragging() *Drag {
-	if r.drag != nil {
+	if r.drag != nil && !r.drag.out {
 		return r.drag
 	}
 	return r.over
@@ -272,7 +301,7 @@ func (r *Root) refreshDrag() {
 	case r.drag != nil && !r.drag.out:
 		r.dragMove(r.drag.pos)
 	case r.over != nil:
-		r.dragOver(r.over, r.over.pos)
+		r.dropMove(r.over.pos)
 	}
 }
 
@@ -282,10 +311,22 @@ func (r *Root) dragOver(d *Drag, p gfx.Point) window.DragAction {
 	d.pos = p
 	var target Widget
 	act := window.DragNone
+	d.mime = ""
 	for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
-		if dt, ok := w.(DragTarget); ok && !w.WidgetBase().Disabled() {
+		if w.WidgetBase().Disabled() {
+			continue
+		}
+		if dt, ok := w.(DragTarget); ok {
 			if a := dt.DragOver(d, w.WidgetBase().ToLocal(p)); a != window.DragNone {
 				target, act = w, a
+				break
+			}
+		}
+		// A text field takes the drag's text or files, as it would from
+		// another application.
+		if dt, ok := w.(DropTarget); ok {
+			if m := dt.AcceptDrop(d.offers(), w.WidgetBase().ToLocal(p)); m != "" {
+				target, act, d.mime = w, window.DragCopy, m
 				break
 			}
 		}
@@ -339,9 +380,13 @@ func (r *Root) dragRelease(p gfx.Point) {
 	}
 	t := r.dropTarget
 	r.setDragTarget(d, nil)
-	r.endDrag(window.DragNone) // the image goes before the drop runs
-	if dt, ok := t.(DragTarget); ok && act != window.DragNone {
-		dt.DragDrop(d, t.WidgetBase().ToLocal(p), act)
+	r.endDrag() // the image goes before the drop runs
+	if act != window.DragNone {
+		if dt, ok := t.(DragTarget); ok {
+			dt.DragDrop(d, t.WidgetBase().ToLocal(p), act)
+		} else if dt, ok := t.(DropTarget); ok {
+			dt.Drop(d.mime, d.osData()[d.mime], t.WidgetBase().ToLocal(p))
+		}
 	}
 	d.finish(act)
 }
@@ -354,12 +399,12 @@ func (r *Root) cancelDrag() {
 		return
 	}
 	r.setDragTarget(d, nil)
-	r.endDrag(window.DragNone)
+	r.endDrag()
 	d.finish(window.DragNone)
 }
 
 // endDrag clears the Root's drag; it does not call OnEnd.
-func (r *Root) endDrag(window.DragAction) {
+func (r *Root) endDrag() {
 	d := r.drag
 	r.damageDragImage(d)
 	r.drag = nil
@@ -382,7 +427,7 @@ func (r *Root) dragEnded(e window.DragEndEvent) bool {
 	if d.dropped {
 		act = d.done // a drop in this process knows what it did
 	}
-	r.endDrag(act)
+	r.endDrag()
 	d.finish(act)
 	return true
 }

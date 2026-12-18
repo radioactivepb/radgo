@@ -56,6 +56,9 @@ func (l *List) beginDragOut(pos gfx.Point) bool {
 	}
 	if d.Items == nil {
 		d.Items = rows
+		if l.dragItemsHook != nil {
+			d.Items = l.dragItemsHook(rows)
+		}
 	}
 	if d.Count == 0 {
 		d.Count = len(rows)

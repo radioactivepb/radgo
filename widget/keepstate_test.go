@@ -135,7 +135,7 @@ func TestKeepStateWidgets(t *testing.T) {
 	want := SavedState{
 		Splits: map[string]float64{"main": 0.4, "gone": 0.9},
 		Tabs:   map[string]int{"pages": 0},
-		Tables: map[string]SavedTable{"files": {Widths: []float64{120, 80}, Sorted: true, SortColumn: 0, Ascending: true}},
+		Tables: map[string]SavedTable{"files": {Widths: []float64{120, 80}, Shown: []bool{true, true}, Sorted: true, SortColumn: 0, Ascending: true}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("State:\n got %+v\nwant %+v", got, want)
@@ -249,8 +249,11 @@ func TestKeepStateSettings(t *testing.T) {
 		Window: SavedWindow{Width: 1024, Height: 700, Maximized: true},
 		Splits: map[string]float64{"main": 0.3},
 		Tabs:   map[string]int{"pages": 1},
-		Tables: map[string]SavedTable{"files": {Widths: []float64{200, 0, 90.5}, Sorted: true, SortColumn: 2}},
-		Trees:  map[string][]string{"nav": {"/home", "/home/a"}},
+		Tables: map[string]SavedTable{
+			"files": {Widths: []float64{200, 0, 90.5}, Shown: []bool{true, false, true}, Sorted: true, SortColumn: 2},
+			"old":   {Widths: []float64{50}}, // saved before 2.1: no shown key
+		},
+		Trees: map[string][]string{"nav": {"/home", "/home/a"}},
 	}
 	st, err := settings.Open(dirs.App{}, prefs{Theme: "light"}, opt)
 	if err != nil {
@@ -282,7 +285,7 @@ func TestKeepStateTOML(t *testing.T) {
 	if err := toml.Unmarshal([]byte(in), &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.Window.Width != 800 || s.Splits["main"] != 0.5 || s.Tables["files"].SortColumn != 1 {
+	if s.Window.Width != 800 || s.Splits["main"] != 0.5 || s.Tables["files"].SortColumn != 1 || s.Tables["files"].Shown != nil {
 		t.Errorf("decoded %+v", s)
 	}
 	if err := toml.Unmarshal([]byte("[tabs]\npages = \"two\"\n"), &s); err == nil {
@@ -362,5 +365,41 @@ func TestKeepStateWindowResizeBeforeState(t *testing.T) {
 	r.Handle(window.StateEvent{State: fw.state})
 	if got := k.State().Window; got != (SavedWindow{Width: 800, Height: 600, Maximized: true}) {
 		t.Errorf("%+v, want 800x600 maximized", got)
+	}
+}
+
+// TestKeepStateTableHidden keeps which columns are hidden, and the
+// width a hidden column comes back at.
+func TestKeepStateTableHidden(t *testing.T) {
+	cols := func() []TableColumn {
+		return []TableColumn{{Title: "Name", NoHide: true}, {Title: "Size", Width: 80}, {Title: "Kind", Width: 100, Hidden: true}}
+	}
+	table := NewTable(cols(), 3, func(r, c int) string { return "" })
+	k := NewStateKeeper(SavedState{})
+	k.Table("files", table)
+	table.ShowColumn(1, false)
+	table.ShowColumn(2, true)
+	table.Columns[2].Width = 120
+	got := k.State().Tables["files"]
+	want := SavedTable{Widths: []float64{0, 80, 120}, Shown: []bool{true, false, true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("saved %+v, want %+v", got, want)
+	}
+
+	// The next launch: Size hidden at 80, Kind shown at 120.
+	table = NewTable(cols(), 3, func(r, c int) string { return "" })
+	NewStateKeeper(SavedState{Tables: map[string]SavedTable{"files": got}}).Table("files", table)
+	if c := table.Columns; c[0].Hidden || !c[1].Hidden || c[1].Width != 80 || c[2].Hidden || c[2].Width != 120 {
+		t.Errorf("restored %+v", c)
+	}
+
+	// State saved before 2.1 (no Shown), of the wrong length, hiding
+	// every column, or hiding a NoHide column leaves the app's choice.
+	for _, shown := range [][]bool{nil, {true}, {false, false, false}, {false, true, false}} {
+		table = NewTable(cols(), 3, func(r, c int) string { return "" })
+		NewStateKeeper(SavedState{Tables: map[string]SavedTable{"files": {Shown: shown}}}).Table("files", table)
+		if c := table.Columns; c[0].Hidden || c[1].Hidden != false || c[2].Hidden != (shown == nil || len(shown) != 3 || !shown[2]) {
+			t.Errorf("Shown %v: hidden %v %v %v", shown, c[0].Hidden, c[1].Hidden, c[2].Hidden)
+		}
 	}
 }

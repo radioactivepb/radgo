@@ -49,7 +49,7 @@ type DayState struct {
 type Calendar struct {
 	Base
 	// OnChange is called with the day the user picks, also when it is
-	// the day already chosen.
+	// the day already chosen. SetSelected does not call it.
 	OnChange func(day time.Time)
 	// Min and Max, when not zero, bound the days that can be picked.
 	Min, Max time.Time
@@ -75,7 +75,8 @@ type Calendar struct {
 	year   int
 	month  time.Month
 	loc    *time.Location
-	hover  int // cell index, calPrev, calNext, or -1
+	hover  int                 // cell index, calPrev, calNext, or -1
+	bound  bindSlot[time.Time] // BindSelected
 
 	names *calNames
 	// layout, from Arrange
@@ -119,6 +120,23 @@ func (c *Calendar) SetSelected(day time.Time) {
 	}
 	c.year, c.month = c.cursor.Year(), c.cursor.Month()
 	c.Invalidate()
+}
+
+// BindSelected keeps the chosen day and v in step until unbind: the
+// calendar chooses v's day now and whenever it changes (as SetSelected,
+// so it shows that month; the zero time clears), and the user's picks
+// set v, to midnight of the day, before OnChange is called. Make v with
+// NewValueFunc(day, time.Time.Equal), since == on time.Time also
+// compares the location. Binding again (or BindSelected(nil)) ends the
+// previous binding. See Bind.
+//
+// Experimental: see Value.
+func (c *Calendar) BindSelected(v *Value[time.Time]) (unbind func()) {
+	return c.bound.bind(v, func(day time.Time) {
+		if !day.Equal(c.sel) {
+			c.SetSelected(day)
+		}
+	})
 }
 
 // Month returns the month shown.
@@ -622,6 +640,7 @@ func (c *Calendar) pick(day time.Time) {
 	}
 	c.sel = day
 	c.Invalidate()
+	c.bound.edited(day)
 	// Picking the chosen day again calls OnChange too, so that a date
 	// picker closes its popover.
 	if c.OnChange != nil {

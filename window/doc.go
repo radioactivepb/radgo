@@ -46,6 +46,21 @@
 // reports changes. Wayland apps cannot place their windows, so there is
 // no SetPosition.
 //
+// # Show, hide, activate and keep-above
+//
+// Hide takes a window off the screen without closing it (an app that
+// closes to the tray calls it from its close handler) and Show brings
+// it back; Visible reports which. Activate shows, restores and raises a
+// window and asks for the keyboard focus, with the activation token a
+// later launch of the app forwarded (package widget's RunApp does this
+// for AppOptions.SingleInstance) or "" for the app's own input.
+// SetKeepAbove keeps a window above others where the platform can (not
+// on Wayland, which has no protocol for it). These are experimental:
+// they are checked on Wayland (headless sway and Weston, and a fake
+// compositor) and X11 (Xvfb without a window manager, and a fake
+// server), so the window managers' side of X11 activation and
+// keep-above, and the Windows and macOS code, are untested.
+//
 // # Clipboard
 //
 // SetClipboard and Clipboard copy and paste text. SetClipboardData puts

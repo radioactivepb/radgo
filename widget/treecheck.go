@@ -233,16 +233,3 @@ func paintCheck(p *Painter, box gfx.Rect, st CheckState, disabled bool) {
 		p.StrokeRound(box, 3, 1, th.BorderStrong)
 	}
 }
-
-// typingAhead reports whether a type-ahead search is under way, in
-// which a space is part of the search, not a toggle.
-func (t *Tree[N]) typingAhead() bool {
-	if t.rename.ahead == "" {
-		return false
-	}
-	now := t.rename.aheadAt
-	if r := t.root; r != nil {
-		now = r.now()
-	}
-	return now.Sub(t.rename.aheadAt) <= typeAheadPause
-}

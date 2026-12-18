@@ -26,10 +26,13 @@ type Slider struct {
 	// Step rounds values to multiples of Step from Min; 0 is continuous.
 	// Right, Up and Page Up move the value toward Max, also when Max is
 	// below Min.
-	Step     float64
-	value    float64
-	OnChange func(v float64) // the user changed the value, if set
+	Step  float64
+	value float64
+	// OnChange, if set, is called when the user changes the value (drag,
+	// click, keys, assistive technology). SetValue does not call it.
+	OnChange func(v float64)
 	dragOff  float64
+	bound    bindSlot[float64] // BindValue
 }
 
 // NewSlider returns a horizontal slider.
@@ -52,6 +55,17 @@ func (s *Slider) SetValue(v float64) {
 	}
 }
 
+// BindValue keeps the slider's value and v in step until unbind: the
+// slider shows v's value now and whenever it changes (clamped and
+// rounded as SetValue does; v keeps what was set), and the user's
+// changes set v before OnChange is called. Binding again (or
+// BindValue(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (s *Slider) BindValue(v *Value[float64]) (unbind func()) {
+	return s.bound.bind(v, s.SetValue)
+}
+
 func (s *Slider) clampValue(v float64) float64 {
 	if math.IsNaN(v) {
 		v = s.Min
@@ -67,6 +81,7 @@ func (s *Slider) change(v float64) {
 	if v != s.value {
 		s.value = v
 		s.Invalidate()
+		s.bound.edited(v)
 		if s.OnChange != nil {
 			s.OnChange(v)
 		}

@@ -340,3 +340,106 @@ func TestTaskViewCancelButtonAndRemove(t *testing.T) {
 	b.Cancel()
 	frameUntil(t, r, b)
 }
+
+// TestRunCancelsTasks checks that a run ends no matter how with every
+// task of its roots cancelled and returned, and that a later run still
+// starts tasks normally.
+func TestRunCancelsTasks(t *testing.T) {
+	for _, viaCtx := range []bool{true, false} {
+		check := noLeak(t)
+		app := newFakeApp()
+		r, _ := newTestRoot(t, 50, 50, NewLabel("x"))
+		ctx, cancel := context.WithCancel(context.Background())
+		started := make(chan struct{})
+		var task *Task
+		opt := &RunOptions{NoAccess: true, OnTick: func() {
+			if task != nil {
+				return
+			}
+			task = r.Go(context.Background(), func(ctx context.Context, _ func(TaskProgress)) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			}, nil)
+			<-started
+			if viaCtx {
+				cancel()
+			} else {
+				app.stop()
+			}
+			app.Post(wakeEvent{})
+		}}
+		app.Post(wakeEvent{})
+		err := runLoop(ctx, app, opt, []*Root{r})
+		if viaCtx && !errors.Is(err, context.Canceled) || !viaCtx && err != nil {
+			t.Fatalf("viaCtx %v: runLoop = %v", viaCtx, err)
+		}
+		select {
+		case <-task.Done():
+		case <-time.After(10 * time.Second):
+			t.Fatalf("viaCtx %v: task not cancelled when the run ended", viaCtx)
+		}
+		cancel()
+		check()
+		// A task started after the run is not cancelled at once.
+		later := r.Go(context.Background(), func(ctx context.Context, _ func(TaskProgress)) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(20 * time.Millisecond):
+				return nil
+			}
+		}, nil)
+		frameUntil(t, r, later)
+		if later.Err() != nil {
+			t.Fatalf("viaCtx %v: task after the run: %v", viaCtx, later.Err())
+		}
+	}
+}
+
+// TestTaskViewKeepsAppHidden checks that progress does not undo an
+// app's own SetHidden; only idle/busy changes set Hidden.
+func TestTaskViewKeepsAppHidden(t *testing.T) {
+	defer noLeak(t)()
+	view := NewTaskView()
+	r, _ := newTestRoot(t, 400, 100, Column(view))
+	rep := make(chan TaskProgress)
+	task := r.Go(context.Background(), func(ctx context.Context, report func(TaskProgress)) error {
+		for {
+			select {
+			case p := <-rep:
+				report(p)
+				rep <- p
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}, nil)
+	view.Add(task)
+	if view.Hidden() {
+		t.Fatal("busy view hidden")
+	}
+	view.SetHidden(true) // the app hides it
+	rep <- TaskProgress{Fraction: 0.5}
+	<-rep
+	r.Frame()
+	if !view.Hidden() || view.Bar().Value() != 0.5 {
+		t.Fatalf("progress: hidden %v, value %v", view.Hidden(), view.Bar().Value())
+	}
+	task.Cancel()
+	frameUntil(t, r, task)
+	if !view.Hidden() {
+		t.Fatal("idle view shown")
+	}
+	view.SetHidden(false) // the app shows it while idle
+	view.update()
+	if view.Hidden() {
+		t.Fatal("idle update hid the app's shown view")
+	}
+	view.ShowIdle = true
+	view.SetHidden(true)
+	view.update() // ShowIdle changed while idle: applied
+	if view.Hidden() {
+		t.Fatal("ShowIdle not applied")
+	}
+}

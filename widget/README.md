@@ -893,6 +893,38 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*Separator) Access(c \*AccessContext)](<#Separator.Access>)
   - [func (s \*Separator) Measure(c Constraints) Size](<#Separator.Measure>)
   - [func (s \*Separator) Paint(p \*Painter)](<#Separator.Paint>)
+- [type SettingsPage](<#SettingsPage>)
+  - [func (p \*SettingsPage) Access(c \*AccessContext)](<#SettingsPage.Access>)
+  - [func (p \*SettingsPage) Add(sections ...\*SettingsSection)](<#SettingsPage.Add>)
+  - [func (p \*SettingsPage) Sections() []\*SettingsSection](<#SettingsPage.Sections>)
+  - [func (p \*SettingsPage) SetTitle(s string)](<#SettingsPage.SetTitle>)
+  - [func (p \*SettingsPage) Title() string](<#SettingsPage.Title>)
+- [type SettingsRow](<#SettingsRow>)
+  - [func NewSettingsRow(label, description string, control Widget) \*SettingsRow](<#NewSettingsRow>)
+  - [func (r \*SettingsRow) Control() Widget](<#SettingsRow.Control>)
+  - [func (r \*SettingsRow) Description() string](<#SettingsRow.Description>)
+  - [func (r \*SettingsRow) Matches(query string) bool](<#SettingsRow.Matches>)
+  - [func (r \*SettingsRow) SetDescription(s string)](<#SettingsRow.SetDescription>)
+  - [func (r \*SettingsRow) SetHidden(h bool)](<#SettingsRow.SetHidden>)
+  - [func (r \*SettingsRow) Title() string](<#SettingsRow.Title>)
+- [type SettingsSection](<#SettingsSection>)
+  - [func NewSettingsSection(title string, rows ...\*SettingsRow) \*SettingsSection](<#NewSettingsSection>)
+  - [func (s \*SettingsSection) Access(c \*AccessContext)](<#SettingsSection.Access>)
+  - [func (s \*SettingsSection) Add(rows ...\*SettingsRow)](<#SettingsSection.Add>)
+  - [func (s \*SettingsSection) Rows() []\*SettingsRow](<#SettingsSection.Rows>)
+  - [func (s \*SettingsSection) SetHidden(h bool)](<#SettingsSection.SetHidden>)
+  - [func (s \*SettingsSection) SetTitle(t string)](<#SettingsSection.SetTitle>)
+  - [func (s \*SettingsSection) Title() string](<#SettingsSection.Title>)
+- [type SettingsView](<#SettingsView>)
+  - [func NewSettingsView() \*SettingsView](<#NewSettingsView>)
+  - [func (v \*SettingsView) AddPage(title string, icon Icon, sections ...\*SettingsSection) \*SettingsPage](<#SettingsView.AddPage>)
+  - [func (v \*SettingsView) Event(e Event) bool](<#SettingsView.Event>)
+  - [func (v \*SettingsView) Page() int](<#SettingsView.Page>)
+  - [func (v \*SettingsView) Pages() []\*SettingsPage](<#SettingsView.Pages>)
+  - [func (v \*SettingsView) Query() string](<#SettingsView.Query>)
+  - [func (v \*SettingsView) SearchField() \*SearchField](<#SettingsView.SearchField>)
+  - [func (v \*SettingsView) SetPage(i int)](<#SettingsView.SetPage>)
+  - [func (v \*SettingsView) SetQuery(s string)](<#SettingsView.SetQuery>)
 - [type Size](<#Size>)
   - [func MeasureChild(w Widget, c Constraints) Size](<#MeasureChild>)
 - [type Slider](<#Slider>)
@@ -12454,6 +12486,423 @@ func (s *Separator) Paint(p *Painter)
 
 Paint draws the Separator (Widget).
 
+<a name="SettingsPage"></a>
+## type SettingsPage
+
+SettingsPage is one category of a SettingsView: a title and sections. Make one with SettingsView.AddPage.
+
+```go
+type SettingsPage struct {
+    Flex
+    // contains filtered or unexported fields
+}
+```
+
+<a name="SettingsPage.Access"></a>
+### func (\*SettingsPage) Access
+
+```go
+func (p *SettingsPage) Access(c *AccessContext)
+```
+
+Access exposes the page as a group named by its title.
+
+<a name="SettingsPage.Add"></a>
+### func (\*SettingsPage) Add
+
+```go
+func (p *SettingsPage) Add(sections ...*SettingsSection)
+```
+
+Add appends sections to the page.
+
+<a name="SettingsPage.Sections"></a>
+### func (\*SettingsPage) Sections
+
+```go
+func (p *SettingsPage) Sections() []*SettingsSection
+```
+
+Sections returns the page's sections. The slice is the page's own; do not modify it.
+
+<a name="SettingsPage.SetTitle"></a>
+### func (\*SettingsPage) SetTitle
+
+```go
+func (p *SettingsPage) SetTitle(s string)
+```
+
+SetTitle changes the page's title, in the sidebar and above the page.
+
+<a name="SettingsPage.Title"></a>
+### func (\*SettingsPage) Title
+
+```go
+func (p *SettingsPage) Title() string
+```
+
+Title returns the page's title.
+
+<a name="SettingsRow"></a>
+## type SettingsRow
+
+SettingsRow is one setting: a label, an optional description under it in smaller, muted text, and a control at the end of the line. The control is any widget, so it works the same whether the app wires its OnChange by hand or binds it to a value. The label names the control for screen readers unless the control's own Label does, and the description becomes its description.
+
+Make one with NewSettingsRow.
+
+```go
+type SettingsRow struct {
+    Flex
+    // Keywords are more words the search finds the row by, such as
+    // "dark" and "theme" for a row labelled "Appearance". They are not
+    // shown. Set them before adding the row; a change takes effect at
+    // the next search.
+    Keywords []string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSettingsRow"></a>
+### func NewSettingsRow
+
+```go
+func NewSettingsRow(label, description string, control Widget) *SettingsRow
+```
+
+NewSettingsRow returns a row labelled label, with description under it ("" for none) and control (nil for none) at the end of the line.
+
+<a name="SettingsRow.Control"></a>
+### func (\*SettingsRow) Control
+
+```go
+func (r *SettingsRow) Control() Widget
+```
+
+Control returns the row's control, or nil.
+
+<a name="SettingsRow.Description"></a>
+### func (\*SettingsRow) Description
+
+```go
+func (r *SettingsRow) Description() string
+```
+
+Description returns the row's description.
+
+<a name="SettingsRow.Matches"></a>
+### func (\*SettingsRow) Matches
+
+```go
+func (r *SettingsRow) Matches(query string) bool
+```
+
+Matches reports whether row r would be shown for the search query, which is how the view filters: every word of the query, ignoring case, is in the row's label, description or Keywords, or in the title of its section or page. An empty query matches every row.
+
+<details><summary>Example</summary>
+<p>
+
+The search shows a row when every word of the query is in its label, description, keywords, or section or page title.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	r := widget.NewSettingsRow("Theme", "Light or dark colours.", nil)
+	r.Keywords = []string{"night"}
+	fmt.Println(r.Matches("DARK"), r.Matches("night theme"), r.Matches("font"))
+}
+```
+
+#### Output
+
+```
+true true false
+```
+
+</p>
+</details>
+
+<a name="SettingsRow.SetDescription"></a>
+### func (\*SettingsRow) SetDescription
+
+```go
+func (r *SettingsRow) SetDescription(s string)
+```
+
+SetDescription changes the description; "" hides it.
+
+<a name="SettingsRow.SetHidden"></a>
+### func (\*SettingsRow) SetHidden
+
+```go
+func (r *SettingsRow) SetHidden(h bool)
+```
+
+SetHidden hides the row whatever the search, or shows it again where the search lets it, such as for a setting that applies only while another is on.
+
+<a name="SettingsRow.Title"></a>
+### func (\*SettingsRow) Title
+
+```go
+func (r *SettingsRow) Title() string
+```
+
+Title returns the row's label.
+
+<a name="SettingsSection"></a>
+## type SettingsSection
+
+SettingsSection is a titled group of rows on a SettingsPage, drawn as a box with a line between rows. Make one with NewSettingsSection.
+
+```go
+type SettingsSection struct {
+    Flex
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSettingsSection"></a>
+### func NewSettingsSection
+
+```go
+func NewSettingsSection(title string, rows ...*SettingsRow) *SettingsSection
+```
+
+NewSettingsSection returns a section titled title ("" for none) holding rows.
+
+<a name="SettingsSection.Access"></a>
+### func (\*SettingsSection) Access
+
+```go
+func (s *SettingsSection) Access(c *AccessContext)
+```
+
+Access exposes the section as a group named by its title.
+
+<a name="SettingsSection.Add"></a>
+### func (\*SettingsSection) Add
+
+```go
+func (s *SettingsSection) Add(rows ...*SettingsRow)
+```
+
+Add appends rows to the section.
+
+<a name="SettingsSection.Rows"></a>
+### func (\*SettingsSection) Rows
+
+```go
+func (s *SettingsSection) Rows() []*SettingsRow
+```
+
+Rows returns the section's rows. The slice is the section's own; do not modify it.
+
+<a name="SettingsSection.SetHidden"></a>
+### func (\*SettingsSection) SetHidden
+
+```go
+func (s *SettingsSection) SetHidden(h bool)
+```
+
+SetHidden hides the section whatever the search, or shows it again where the search lets it. (The view hides sections with no matching rows on its own; this is for the app's choice, such as a section that does not apply on this platform.)
+
+<a name="SettingsSection.SetTitle"></a>
+### func (\*SettingsSection) SetTitle
+
+```go
+func (s *SettingsSection) SetTitle(t string)
+```
+
+SetTitle changes the section's title; "" hides it.
+
+<a name="SettingsSection.Title"></a>
+### func (\*SettingsSection) Title
+
+```go
+func (s *SettingsSection) Title() string
+```
+
+Title returns the section's title.
+
+<a name="SettingsView"></a>
+## type SettingsView
+
+SettingsView is a ready\-made preferences page: a sidebar of categories (pages) on the start side, and on the other side a search field above the current page, which shows titled sections of rows. Each row is a label, an optional description under it, and a control at the end of the line (a Switch, Dropdown, SpinBox, Button or any other widget):
+
+```
+v := widget.NewSettingsView()
+v.AddPage("General", nil,
+	widget.NewSettingsSection("Startup",
+		widget.NewSettingsRow("Open last project", "Reopen the project you had open when you quit.", reopen),
+	),
+)
+v.AddPage("Appearance", nil, ...)
+```
+
+The rows hold plain widgets, so the view knows nothing about where the values live: wire each control's OnChange (or a binding) to the app's settings store as usual.
+
+Typing in the search field shows, in place of the current page, every row of every page whose label, description, Keywords, section title or page title contains each word of the query (ignoring case), under its page and section titles; with no match it shows an empty state (Strings.NoResults). Picking a page in the sidebar clears the search. Primary\+F anywhere in the view puts the keyboard in the search field, and Escape there clears it.
+
+With one page or none the sidebar is hidden. In a right\-to\-left layout (Base.SetDirection) the whole view is mirrored.
+
+Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
+
+Make one with NewSettingsView; the zero SettingsView is not usable.
+
+```go
+type SettingsView struct {
+    Flex
+    // OnPageChange is called when the user picks a page in the sidebar,
+    // with its index. SetPage does not call it.
+    OnPageChange func(page int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSettingsView"></a>
+### func NewSettingsView
+
+```go
+func NewSettingsView() *SettingsView
+```
+
+NewSettingsView returns a settings view with no pages.
+
+<details><summary>Example</summary>
+<p>
+
+A preferences window: each row holds a plain control wired to the app's settings as usual (here a struct; a settings store or a binding works the same way).
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var prefs struct {
+		ReopenLast bool
+		FontSize   float64
+		Theme      int
+	}
+	prefs.FontSize = 12
+
+	reopen := widget.NewSwitch("", func(on bool) { prefs.ReopenLast = on })
+	size := widget.NewSpinBox(6, 72, prefs.FontSize, 1, func(v float64) { prefs.FontSize = v })
+	theme := widget.NewDropdown([]string{"System", "Light", "Dark"}, prefs.Theme, func(i int) { prefs.Theme = i })
+
+	dark := widget.NewSettingsRow("Theme", "Light or dark colours, or follow the system.", theme)
+	dark.Keywords = []string{"dark mode", "night"}
+
+	v := widget.NewSettingsView()
+	v.AddPage("General", nil,
+		widget.NewSettingsSection("Startup",
+			widget.NewSettingsRow("Open last project", "Reopen the project you had open when you quit.", reopen),
+		),
+	)
+	v.AddPage("Appearance", nil,
+		widget.NewSettingsSection("Colours", dark),
+		widget.NewSettingsSection("Text", widget.NewSettingsRow("Font size", "", size)),
+	)
+	// win.SetContent(v), or put it in a Dialog.
+
+	for _, p := range v.Pages() {
+		fmt.Println(p.Title(), len(p.Sections()))
+	}
+}
+```
+
+#### Output
+
+```
+General 1
+Appearance 2
+```
+
+</p>
+</details>
+
+<a name="SettingsView.AddPage"></a>
+### func (\*SettingsView) AddPage
+
+```go
+func (v *SettingsView) AddPage(title string, icon Icon, sections ...*SettingsSection) *SettingsPage
+```
+
+AddPage adds a page titled title to the sidebar, with an optional icon (nil for none) drawn before the title, and the given sections, and returns it. The first page added is the current one.
+
+<a name="SettingsView.Event"></a>
+### func (\*SettingsView) Event
+
+```go
+func (v *SettingsView) Event(e Event) bool
+```
+
+Event puts the keyboard in the search field on Primary\+F, from anywhere in the view.
+
+<a name="SettingsView.Page"></a>
+### func (\*SettingsView) Page
+
+```go
+func (v *SettingsView) Page() int
+```
+
+Page returns the index of the current page, the one shown when the search field is empty, or \-1 with no pages.
+
+<a name="SettingsView.Pages"></a>
+### func (\*SettingsView) Pages
+
+```go
+func (v *SettingsView) Pages() []*SettingsPage
+```
+
+Pages returns the pages in sidebar order. The slice is the view's own; do not modify it.
+
+<a name="SettingsView.Query"></a>
+### func (\*SettingsView) Query
+
+```go
+func (v *SettingsView) Query() string
+```
+
+Query returns the search text.
+
+<a name="SettingsView.SearchField"></a>
+### func (\*SettingsView) SearchField
+
+```go
+func (v *SettingsView) SearchField() *SearchField
+```
+
+SearchField returns the search field, to change its placeholder or delay. Its OnSearch belongs to the view.
+
+<a name="SettingsView.SetPage"></a>
+### func (\*SettingsView) SetPage
+
+```go
+func (v *SettingsView) SetPage(i int)
+```
+
+SetPage makes page i current and clears the search, without calling OnPageChange. An i out of range is ignored.
+
+<a name="SettingsView.SetQuery"></a>
+### func (\*SettingsView) SetQuery
+
+```go
+func (v *SettingsView) SetQuery(s string)
+```
+
+SetQuery puts s in the search field and filters the rows at once.
+
 <a name="Size"></a>
 ## type Size
 
@@ -13488,6 +13937,11 @@ type Strings struct {
     Mute             string // "Mute"
     Unmute           string // "Unmute"
     Volume           string // "Volume"
+
+    // SettingsView: the search field's placeholder and name, and the
+    // sidebar's name.
+    SearchSettings     string // "Search settings"
+    SettingsCategories string // "Categories"
 }
 ```
 

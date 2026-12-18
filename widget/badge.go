@@ -270,7 +270,10 @@ type Chip struct {
 	OnSelect func(selected bool)
 	// OnRemove, if set, shows the remove button at the end of the chip.
 	// It runs when the button is clicked, or Delete or Backspace is
-	// pressed while the chip has the focus.
+	// pressed while the chip has the focus. When it removes a focused
+	// chip, move the focus to a neighbour chip first (the next, or the
+	// previous for the last), so a keyboard user can go on removing;
+	// otherwise nothing has the focus once the chip is gone.
 	OnRemove func()
 	// RemoveLabel names the remove button for assistive technologies;
 	// "" means "Remove".

@@ -5,6 +5,8 @@ package portal
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -146,6 +148,15 @@ func (f *fakePortal) serve(owned chan bool) {
 				}
 				f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(0), res)
 			}
+		case "org.freedesktop.portal.OpenURI.OpenDirectory":
+			opts := vs[2].(map[string]any)
+			f.mu.Lock()
+			f.calls = append(f.calls, fakeCall{member: m.Member, parent: vs[0].(string), title: fmt.Sprintf("%T", vs[1]), opts: opts})
+			f.mu.Unlock()
+			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
+			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
+			f.bus.ReplyValues(m, "o", handle)
+			f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(0), map[string]any{})
 		case "org.freedesktop.portal.Inhibit.Inhibit":
 			opts := vs[2].(map[string]any)
 			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
@@ -277,6 +288,16 @@ func TestFileChooser(t *testing.T) {
 	}
 	if err := p.OpenURI(ctx, "", "FILE:///etc/passwd", false); err == nil {
 		t.Error("file URI opened")
+	}
+	dirFile, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dirFile.Close()
+	if err := p.OpenDirectory(ctx, "x11:1", dirFile); err != nil || f.lastCall().member != "OpenDirectory" || f.lastCall().parent != "x11:1" {
+		t.Errorf("open directory: %v %+v", err, f.lastCall())
+	} else {
+		t.Logf("fd arrived as %s", f.lastCall().title)
 	}
 
 	// Many goroutines at once.

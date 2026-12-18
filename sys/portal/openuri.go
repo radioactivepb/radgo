@@ -34,3 +34,13 @@ func (p *Portal) OpenLocalFile(ctx context.Context, parent string, f *os.File, a
 	_, err := p.request(ctx, "org.freedesktop.portal.OpenURI", "OpenFile", "sha{sv}", opts, parent, f)
 	return err
 }
+
+// OpenDirectory shows the folder holding the open file f in the file
+// manager, with f selected where the file manager supports it (as a
+// "Show in folder" command does); f may also be a folder, which is then
+// shown in its parent. Like OpenLocalFile it passes the open file, so it
+// works from inside a sandbox. It needs version 3 of the OpenURI portal.
+func (p *Portal) OpenDirectory(ctx context.Context, parent string, f *os.File) error {
+	_, err := p.request(ctx, "org.freedesktop.portal.OpenURI", "OpenDirectory", "sha{sv}", map[string]any{}, parent, f)
+	return err
+}

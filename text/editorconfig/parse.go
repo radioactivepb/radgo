@@ -61,11 +61,16 @@ func parse(data []byte) *file {
 			continue
 		}
 		if line[0] == '[' {
+			// An invalid header still ends the section before it: its
+			// pairs go to a section that matches nothing, not to the
+			// previous one (the cores would add them there).
+			sec := section{m: &matcher{}}
 			if name, ok := sectionName(line); ok {
-				f.sections = append(f.sections, section{glob: name})
-				inSection = true
-				continue
+				sec = section{glob: name}
 			}
+			f.sections = append(f.sections, sec)
+			inSection = true
+			continue
 		}
 		eq := strings.IndexByte(line, '=')
 		if eq <= 0 {

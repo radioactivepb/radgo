@@ -40,7 +40,10 @@
 // The file format is the spec's: lines are trimmed; blank lines and
 // lines starting with '#' or ';' are skipped; "[glob]" starts a
 // section; "key = value" sets a property (names are case-insensitive).
-// There are no inline comments: "a = b ; c" sets a to "b ; c". Any
+// There are no inline comments: "a = b ; c" sets a to "b ; c". A line
+// starting with '[' that is not a valid header (such as "[a#b]" or
+// "[]") starts a section that matches nothing, so the pairs under it
+// apply nowhere; the cores would add them to the section before it. Any
 // other line is ignored. A UTF-8 byte order mark at the start is
 // skipped. Keys over 1024 bytes and values over 4096 bytes are ignored,
 // and a section name over 4096 bytes matches nothing (the spec's

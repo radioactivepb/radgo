@@ -39,7 +39,7 @@ This is a small project run by one owner, so these are goals, not guarantees.
 | Version | Security fixes |
 | --- | --- |
 | 2.x (latest minor) | yes |
-| 1.x | critical and security fixes only, for 3 months after 2.0.0 (proposed; Josh to confirm) |
+| 1.x | no: 1.x is not supported after 2.0.0 (v1.3.0 was the last 1.x release; Josh, 2026-12-17). Move to v2. |
 | older | no |
 
 See [SUPPORT.md](SUPPORT.md) for Go versions and platforms.

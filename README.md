@@ -922,7 +922,8 @@ libxkbcommon. Neither is needed to build or test.
 
 - Run `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./...` and
   `go test ./...` before pushing. `-race` needs cgo and is not used.
-- Work goes straight to `main`. Pull with `--rebase` first.
+- Fixes go on a branch off `main` (the 2.0.x line), 2.1 work on a branch
+  off `v2.1`; see HANDOFF.md section 3.
 - New general-purpose code goes in radlib-go, then bump the radlib-go
   version in `go.mod`.
 - An exported API change that breaks code built against the last tag is

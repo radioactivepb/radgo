@@ -1,5 +1,5 @@
 # Benchmarks: a fixed set (scripts/bench-set.txt, run by scripts/bench.sh,
-# which also runs locally) on every push to v2 and main, and weekly.
+# which also runs locally) on every push to main and v2.1, and weekly.
 #
 # Baseline: the results of the last weekly run, kept as bench-linux-amd64.txt
 # on the `bench-data` branch of this repository (a branch holding only
@@ -20,7 +20,7 @@
 name: bench
 on:
   push:
-    branches: [v2, main]
+    branches: [main, v2.1]
     paths-ignore:
       - "*.md"
       - "release/**.md"

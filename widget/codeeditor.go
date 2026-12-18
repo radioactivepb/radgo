@@ -489,6 +489,24 @@ func (c *CodeEditor) runeOff(i int) int {
 	return i
 }
 
+// unsplitCRLF moves the caret and the anchor out of the middle of a
+// "\r\n" pair, to the line end. An edit can leave them there: deleting
+// the text between a lone "\r" and a "\n" joins the two into one line
+// break with the caret between them, and an undo can restore such an
+// offset (radui-go issue #216). Every other part of the editor takes
+// an offset at most the line end. It is called after every change to
+// the buffer (flush) and every edit (edited).
+func (c *CodeEditor) unsplitCRLF() {
+	n := c.buf.Len()
+	for _, m := range [...]*buffer.Mark{c.caret, c.anchor} {
+		if o := m.Offset(); o > 0 && o < n {
+			if le := c.buf.LineEnd(c.buf.LineOf(o)); o > le {
+				m.Set(le)
+			}
+		}
+	}
+}
+
 // snapOff clamps i and moves it back to the start of the grapheme
 // cluster holding it.
 func (c *CodeEditor) snapOff(i int) int {
@@ -636,6 +654,7 @@ func (c *CodeEditor) flush() bool {
 		breaks = breaks || ch.InsertedLines != 0 || ch.RemovedLines != 0
 	}
 	c.pending = c.pending[:0]
+	c.unsplitCRLF()
 	lo, hi = c.clampOff(lo), c.clampOff(hi)
 	if c.styler != nil {
 		c.styler.TextChanged(lo, hi-delta, c.slice(lo, hi))
@@ -702,6 +721,7 @@ func (c *CodeEditor) longCols(r *codeRow) {
 // edited finishes an edit made through the editor.
 func (c *CodeEditor) edited() {
 	c.flush()
+	c.unsplitCRLF()
 	c.hasPrefer = false
 	c.Invalidate()
 	c.resetBlink()
@@ -1174,7 +1194,9 @@ func (c *CodeEditor) row(i int) *codeRow {
 	src := c.lineText(i)
 	at, shift := 0, 0
 	if composing {
-		at = c.caret.Offset() - c.buf.LineStart(i)
+		// Clamped as a backstop: a caret inside "\r\n" is past the
+		// line's text (see unsplitCRLF).
+		at = max(0, min(c.caret.Offset()-c.buf.LineStart(i), len(src)))
 		shift = len(c.preedit)
 		src = src[:at] + c.preedit + src[at:]
 	}
@@ -2061,6 +2083,7 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
 	case a11y.SetSelection:
 		c.anchor.Set(clampB(r.Start))
 		c.caret.Set(clampB(r.End))
+		c.unsplitCRLF()
 		c.sync(true)
 		return true
 	}

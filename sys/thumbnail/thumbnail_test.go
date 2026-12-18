@@ -75,6 +75,8 @@ func TestThumbnailFileURI(t *testing.T) {
 		{"/x/[a]{b}|\\^`\"<>", false, "file:///x/%5Ba%5D%7Bb%7D%7C%5C%5E%60%22%3C%3E"},
 		{`C:\Users\me\x y.png`, true, "file:///C:/Users/me/x%20y.png"},
 		{`\\server\share\f.png`, true, "file://server/share/f.png"},
+		// The host keeps ' but, unlike the path, escapes & = + $ ,.
+		{`\\se rv'er&=+$,\a&b\f.png`, true, "file://se%20rv'er%26%3D%2B%24%2C/a&b/f.png"},
 	} {
 		if got := fileURI(tc.path, tc.win); got != tc.want {
 			t.Errorf("fileURI(%q, %v) = %q, want %q", tc.path, tc.win, got, tc.want)
@@ -157,6 +159,14 @@ func TestThumbnailSaveLoad(t *testing.T) {
 		}
 		if fi, _ := os.Stat(filepath.Dir(p)); fi.Mode().Perm() != 0o700 {
 			t.Errorf("folder mode %v", fi.Mode())
+		}
+		// A thumbnail replaced over a looser file still ends up 0600.
+		os.Chmod(p, 0o644)
+		if err := c.Save(src, Normal, thumbImage(100, 50, color.RGBA{255, 0, 0, 255})); err != nil {
+			t.Fatal(err)
+		}
+		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+			t.Errorf("file mode after replace %v", fi.Mode())
 		}
 	}
 	// Other sizes are separate.
@@ -319,7 +329,9 @@ func TestThumbnailThumbnail(t *testing.T) {
 	if !c.Failed(src) {
 		t.Error("failure not recorded")
 	}
-	if _, err := c.Thumbnail(ctx, p, Large); !errors.Is(err, ErrFailed) {
+	// The recorded failure answers at once: the file is not decoded
+	// again, so the cause is not wrapped.
+	if _, err := c.Thumbnail(ctx, p, Large); !errors.Is(err, ErrFailed) || errors.Is(err, image.ErrFormat) {
 		t.Errorf("recorded: %v", err)
 	}
 	// Files in the cache itself are refused.
@@ -416,12 +428,107 @@ func TestThumbnailScale(t *testing.T) {
 	if c := s.RGBAAt(64, 64); c != (color.RGBA{200, 100, 50, 255}) {
 		t.Errorf("colour %v", c)
 	}
+	// The last pixel, so that a resize short by a row or column shows.
+	if c := s.RGBAAt(127, 127); c != (color.RGBA{200, 100, 50, 255}) {
+		t.Errorf("last pixel %v", c)
+	}
+	w := Scale(thumbImage(300, 100, color.RGBA{10, 20, 30, 255}), Normal)
+	if c := w.RGBAAt(127, 42); c != (color.RGBA{10, 20, 30, 255}) {
+		t.Errorf("last pixel, wide: %v (bounds %v)", c, w.Bounds())
+	}
+}
+
+// TestThumbnailEmptyFile checks that an empty file (most likely still
+// being written) is not recorded as a failure, so that the finished
+// file, with the same mtime second, gets its thumbnail.
+func TestThumbnailEmptyFile(t *testing.T) {
+	c := thumbCache(t, "app")
+	files := t.TempDir()
+	ctx := context.Background()
+	p := filepath.Join(files, "new.png")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Unix(1700000000, 0)
+	os.Chtimes(p, t0, t0)
+	if _, err := c.Thumbnail(ctx, p, Normal); !errors.Is(err, ErrFailed) {
+		t.Fatalf("empty file: %v", err)
+	}
+	thumbWrite(t, files, "new.png", thumbImage(10, 10, color.White))
+	t1 := t0.Add(300 * time.Millisecond)
+	os.Chtimes(p, t1, t1)
+	if _, err := c.Thumbnail(ctx, p, Normal); err != nil {
+		t.Errorf("finished file: %v", err)
+	}
+}
+
+// thumbChunks returns a PNG signature and IHDR followed by the chunks
+// given as type, data pairs, then IEND.
+func thumbChunks(chunks ...string) []byte {
+	good, _ := encode(thumbImage(3, 2, color.White), nil)
+	b := append([]byte{}, good[:33]...)
+	for i := 0; i+1 < len(chunks); i += 2 {
+		b = appendChunk(b, chunks[i], chunks[i+1])
+	}
+	return appendChunk(b, "IEND", "")
+}
+
+func TestThumbnailReadInfo(t *testing.T) {
+	b := thumbChunks("tEXt", "a\x00one", "tEXt", "b\x00two", "zzZz", "skip", "tEXt", "a\x00dup", "tEXt", "nokey")
+	ti, err := readInfo(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ti.w != 3 || ti.h != 2 {
+		t.Errorf("size %dx%d", ti.w, ti.h)
+	}
+	if want := map[string]string{"a": "one", "b": "two"}; fmt.Sprint(ti.text) != fmt.Sprint(want) {
+		t.Errorf("text %v, want %v (first of a duplicate key wins)", ti.text, want)
+	}
+
+	// Truncated: the last chunk's length runs one byte past the end, or
+	// the file stops inside a chunk header.
+	for cut := 1; cut <= 12; cut++ {
+		if _, err := readInfo(b[:len(b)-cut]); err == nil {
+			t.Errorf("cut %d: no error", cut)
+		}
+	}
+	long := bytes.Clone(b)
+	binary.BigEndian.PutUint32(long[len(long)-12:], 1)
+	if _, err := readInfo(long); !errors.Is(err, errPNG) {
+		t.Errorf("IEND length 1 at the end: %v", err)
+	}
+
+	// A damaged chunk fails its checksum.
+	bad := bytes.Clone(b)
+	bad[33+8] ^= 1
+	if _, err := readInfo(bad); err == nil || errors.Is(err, errPNG) {
+		t.Errorf("checksum: %v", err)
+	}
+
+	// maxChunks counts IHDR and IEND too.
+	many := func(n int) []byte {
+		cs := make([]string, 0, 2*n)
+		for range n {
+			cs = append(cs, "tEXt", "k\x00v")
+		}
+		return thumbChunks(cs...)
+	}
+	if _, err := readInfo(many(maxChunks - 2)); err != nil {
+		t.Errorf("%d chunks: %v", maxChunks, err)
+	}
+	if _, err := readInfo(many(maxChunks - 1)); err == nil {
+		t.Errorf("%d chunks: no error", maxChunks+1)
+	}
 }
 
 func FuzzThumbnailReadInfo(f *testing.F) {
 	good, _ := encode(thumbImage(3, 3, color.White), []string{"Thumb::URI", "file:///a", "Thumb::MTime", "1"})
 	f.Add(good)
 	f.Add([]byte(pngSig))
+	several := thumbChunks("tEXt", "a\x00one", "tEXt", "b\x00two", "tEXt", "a\x00dup")
+	f.Add(several)
+	f.Add(several[:len(several)-5])
 	f.Fuzz(func(t *testing.T, b []byte) {
 		ti, err := readInfo(b)
 		if err == nil {

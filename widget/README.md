@@ -114,6 +114,22 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type AppOptions](<#AppOptions>)
 - [type Attacher](<#Attacher>)
 - [type Axis](<#Axis>)
+- [type Banner](<#Banner>)
+  - [func NewBanner(k BannerKind, text string) \*Banner](<#NewBanner>)
+  - [func (b \*Banner) Access(ac \*AccessContext)](<#Banner.Access>)
+  - [func (b \*Banner) AddAction(label string, onClick func()) \*Button](<#Banner.AddAction>)
+  - [func (b \*Banner) ClearActions()](<#Banner.ClearActions>)
+  - [func (b \*Banner) Closable() bool](<#Banner.Closable>)
+  - [func (b \*Banner) Close()](<#Banner.Close>)
+  - [func (b \*Banner) Event(e Event) bool](<#Banner.Event>)
+  - [func (b \*Banner) Kind() BannerKind](<#Banner.Kind>)
+  - [func (b \*Banner) Paint(p \*Painter)](<#Banner.Paint>)
+  - [func (b \*Banner) SetClosable(on bool)](<#Banner.SetClosable>)
+  - [func (b \*Banner) SetKind(k BannerKind)](<#Banner.SetKind>)
+  - [func (b \*Banner) SetText(s string)](<#Banner.SetText>)
+  - [func (b \*Banner) Text() string](<#Banner.Text>)
+- [type BannerKind](<#BannerKind>)
+  - [func (k BannerKind) String() string](<#BannerKind.String>)
 - [type Base](<#Base>)
   - [func (b \*Base) Add(ws ...Widget)](<#Base.Add>)
   - [func (b \*Base) Arrange()](<#Base.Arrange>)
@@ -1539,6 +1555,259 @@ const (
     Vertical
 )
 ```
+
+<a name="Banner"></a>
+## type Banner
+
+Banner is a message bar inside a pane, such as "This file changed on disk" with a Reload button: an icon, the text, up to a few action buttons and a close button, tinted by its kind (info, warning or error). Unlike a Toast it is part of the layout and stays until it is closed; unlike a Dialog it blocks nothing. Put it above the pane's content, in a Column:
+
+```
+b := widget.NewBanner(widget.BannerWarning, "This file changed on disk.")
+b.AddAction("Reload", reload)
+pane := widget.Column(b, widget.Grow(editor, 1))
+```
+
+The close button and Close hide the banner (Base.SetHidden), so the content below moves up, and then call OnClose. SetHidden(false) shows it again. Action buttons do not close it: call Close in their callback when they should.
+
+Keyboard: the action and close buttons are Tab stops; Escape while one of them has the focus closes a closable banner. In a right\-to\-left layout the row is mirrored (icon and coloured edge on the right, close button on the left); the icons are not flipped.
+
+Screen readers see the banner as an alert named by its text and described by its kind, with its buttons inside. They announce it when it appears (when it is added to a window or shown again), and on macOS also when its text changes; on Linux a new text while it stays shown is not announced again. These announcements have not been checked with Orca or VoiceOver on a real desktop.
+
+Banner embeds Flex for its layout. Its children are its own: use AddAction rather than Add or SetChildren. Flex.Padding, Gap and Radius may be changed; Flex.Background, if set, replaces the tint. Make one with NewBanner; the zero Banner is not usable.
+
+```go
+type Banner struct {
+    Flex
+    // OnClose is called after the banner is closed by its close button,
+    // Escape or Close.
+    OnClose func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBanner"></a>
+### func NewBanner
+
+```go
+func NewBanner(k BannerKind, text string) *Banner
+```
+
+NewBanner returns a closable banner of kind k showing text.
+
+<details><summary>Example</summary>
+<p>
+
+A banner above an editor saying the file changed on disk, with a Reload action that also closes it.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	editor := widget.NewTextArea()
+	b := widget.NewBanner(widget.BannerWarning, "This file changed on disk.")
+	b.AddAction("Reload", func() {
+		// read the file again, then:
+		b.Close()
+	}).Kind = widget.ButtonPrimary
+	b.AddAction("Keep mine", b.Close)
+	b.OnClose = func() { fmt.Println("closed") }
+	_ = widget.Column(b, widget.Grow(editor, 1))
+
+	b.Close() // as the close button, Escape or either action does
+	fmt.Println(b.Hidden(), b.Kind())
+}
+```
+
+#### Output
+
+```
+closed
+true warning
+```
+
+</p>
+</details>
+
+<a name="Banner.Access"></a>
+### func (\*Banner) Access
+
+```go
+func (b *Banner) Access(ac *AccessContext)
+```
+
+Access describes the banner as an alert named by its text and described by its kind.
+
+<a name="Banner.AddAction"></a>
+### func (\*Banner) AddAction
+
+```go
+func (b *Banner) AddAction(label string, onClick func()) *Button
+```
+
+AddAction adds a button labelled label that calls onClick, after the text and any earlier actions, and returns it (to change its Kind, say, or disable it). Clicking it does not close the banner.
+
+<a name="Banner.ClearActions"></a>
+### func (\*Banner) ClearActions
+
+```go
+func (b *Banner) ClearActions()
+```
+
+ClearActions removes the action buttons.
+
+<a name="Banner.Closable"></a>
+### func (\*Banner) Closable
+
+```go
+func (b *Banner) Closable() bool
+```
+
+Closable reports whether the banner has a close button.
+
+<a name="Banner.Close"></a>
+### func (\*Banner) Close
+
+```go
+func (b *Banner) Close()
+```
+
+Close hides the banner and calls OnClose. It does nothing while the banner is hidden.
+
+<a name="Banner.Event"></a>
+### func (\*Banner) Event
+
+```go
+func (b *Banner) Event(e Event) bool
+```
+
+Event closes a closable banner on Escape while one of its buttons has the focus.
+
+<a name="Banner.Kind"></a>
+### func (\*Banner) Kind
+
+```go
+func (b *Banner) Kind() BannerKind
+```
+
+Kind returns the banner's kind.
+
+<a name="Banner.Paint"></a>
+### func (\*Banner) Paint
+
+```go
+func (b *Banner) Paint(p *Painter)
+```
+
+Paint draws the tinted background and the coloured edge on the start side (the left, or the right in a right\-to\-left layout).
+
+<a name="Banner.SetClosable"></a>
+### func (\*Banner) SetClosable
+
+```go
+func (b *Banner) SetClosable(on bool)
+```
+
+SetClosable shows or hides the close button (shown by default). A banner without one goes away only when the app closes or hides it, such as "Merge in progress" until the merge ends.
+
+<details><summary>Example</summary>
+<p>
+
+A banner the user cannot close, shown while a state lasts and hidden by the app when it ends.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	b := widget.NewBanner(widget.BannerInfo, "Merge in progress")
+	b.SetClosable(false)
+	b.AddAction("Abort merge", func() {})
+	mergeDone := func() { b.SetHidden(true) }
+	mergeDone()
+	fmt.Println(b.Closable(), b.Hidden())
+}
+```
+
+#### Output
+
+```
+false true
+```
+
+</p>
+</details>
+
+<a name="Banner.SetKind"></a>
+### func (\*Banner) SetKind
+
+```go
+func (b *Banner) SetKind(k BannerKind)
+```
+
+SetKind changes the banner's kind, so its colour and icon.
+
+<a name="Banner.SetText"></a>
+### func (\*Banner) SetText
+
+```go
+func (b *Banner) SetText(s string)
+```
+
+SetText changes the message.
+
+<a name="Banner.Text"></a>
+### func (\*Banner) Text
+
+```go
+func (b *Banner) Text() string
+```
+
+Text returns the message.
+
+<a name="BannerKind"></a>
+## type BannerKind
+
+BannerKind selects a banner's colour and icon.
+
+```go
+type BannerKind uint8
+```
+
+<a name="BannerInfo"></a>BannerKind values.
+
+```go
+const (
+    // BannerInfo is a neutral message ("You are offline"), in the
+    // theme's Accent colour.
+    BannerInfo BannerKind = iota
+    // BannerWarning needs attention ("This file changed on disk"), in
+    // the theme's Warning colour.
+    BannerWarning
+    // BannerError says something failed ("Sync failed"), in the theme's
+    // Danger colour.
+    BannerError
+)
+```
+
+<a name="BannerKind.String"></a>
+### func (BannerKind) String
+
+```go
+func (k BannerKind) String() string
+```
+
+String returns "info", "warning" or "error".
 
 <a name="Base"></a>
 ## type Base

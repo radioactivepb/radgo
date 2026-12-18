@@ -77,13 +77,23 @@ before_start() {
 
 # ---------- colours ----------
 # Only the instructions for you are cyan (bold bright cyan); PASS is green and FAIL red.
-C_INSTR=""; C_PASS=""; C_FAIL=""; C_OFF=""
+C_INSTR=""; C_PASS=""; C_FAIL=""; C_FAILLINE=""; C_OFF=""
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-  C_INSTR=$'\033[1;96m'; C_PASS=$'\033[32m'; C_FAIL=$'\033[31m'; C_OFF=$'\033[0m'
+  C_INSTR=$'\033[1;96m'; C_PASS=$'\033[32m'; C_FAIL=$'\033[1;91m'; C_FAILLINE=$'\033[1;91m'; C_OFF=$'\033[0m'
 fi
 # show_instr: prints its stdin in the instruction colour, line by line.
 show_instr() {
   while IFS= read -r _l; do printf '%s%s%s\n' "$C_INSTR" "$_l" "$C_OFF"; done
+}
+# show_out: command output to the screen; a line that reports a failure
+# (FAIL, panic:, ERROR) is printed whole in bold red so it stands out.
+show_out() {
+  while IFS= read -r _l; do
+    case "$_l" in
+      *FAIL*|*panic:*|*ERROR*) printf '%s%s%s\n' "$C_FAILLINE" "$_l" "$C_OFF" ;;
+      *) printf '%s\n' "$_l" ;;
+    esac
+  done
 }
 # say: extra hints from the script itself. Plain text, never cyan (cyan is only for the .md text).
 say() { printf '%s\n' "$*"; }
@@ -253,7 +263,11 @@ record() { # id title result notes logfile
   R_ID+=("$1"); R_TITLE+=("$2"); R_RES+=("$3"); R_NOTE+=("$4"); R_LOG+=("$5")
   local c=""
   case "$3" in PASS) c="$C_PASS" ;; FAIL) c="$C_FAIL" ;; esac
-  echo "  -> $1: ${c}$3${c:+$C_OFF} ${4:+($4)}"
+  if [ "$3" = FAIL ]; then
+    echo "${C_FAILLINE}  -> $1: $3 ${4:+($4)}${C_OFF}"
+  else
+    echo "  -> $1: ${c}$3${c:+$C_OFF} ${4:+($4)}"
+  fi
 }
 rec() { record "$1" "$(item_title "$1")" "$2" "$3" "${4:-$CUR_LOG}"; }
 
@@ -308,7 +322,7 @@ on_int() {
 runlog() {
   local d="$1"; shift
   printf '$ (cd %s && %s)\n' "$d" "$*" | tee -a "$CUR_LOG"
-  ( cd "$d" && "$@" ) 2>&1 | tee -a "$CUR_LOG" | tee "$STEP_OUT"
+  ( cd "$d" && "$@" ) 2>&1 | tee -a "$CUR_LOG" | tee "$STEP_OUT" | show_out
   LAST_RC=${PIPESTATUS[0]}
   printf '[exit %s]\n' "$LAST_RC" | tee -a "$CUR_LOG"
 }
@@ -326,7 +340,7 @@ runlimit() {
     if [ "$i" -ge "$secs" ]; then kill_tree "$p"; sleep 1; kill -9 "$p" 2>/dev/null; TIMED_OUT=1; break; fi
   done
   wait "$p" 2>/dev/null; LAST_RC=$?
-  tee -a "$CUR_LOG" < "$STEP_OUT"
+  tee -a "$CUR_LOG" < "$STEP_OUT" | show_out
   [ "$TIMED_OUT" = 1 ] && echo "[stopped after $secs s: no answer in time]" | tee -a "$CUR_LOG" | tee -a "$STEP_OUT"
   printf '[exit %s]\n' "$LAST_RC" | tee -a "$CUR_LOG"
 }

@@ -8,9 +8,10 @@ import (
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
 )
 
-// A password field detaches the window's input context, so no IME or
-// text service sees the keys; leaving it attaches the context again
-// (#159). It needs a desktop session.
+// A window's input context is attached only while a text field that is
+// not a password field has text input on, so no IME or text service sees
+// the keys of a password field or of a window without a field (#50,
+// #159). It needs a desktop session.
 func TestWindowsPasswordDetachesIME(t *testing.T) {
 	a := NewApp()
 	if err := a.Err(); err != nil {
@@ -31,12 +32,12 @@ func TestWindowsPasswordDetachesIME(t *testing.T) {
 		})
 		return ok
 	}
-	if !attached() {
-		t.Skip("the window has no input context to begin with")
+	if attached() {
+		t.Error("a new window has the input method attached before EnableTextInput")
 	}
 	w.EnableTextInput(TextInputSpec{})
 	if !attached() {
-		t.Fatal("a plain field detached the input method")
+		t.Skip("a plain field got no input context (no input method installed?)")
 	}
 	w.EnableTextInput(TextInputSpec{Password: true})
 	if attached() {
@@ -46,8 +47,12 @@ func TestWindowsPasswordDetachesIME(t *testing.T) {
 	if attached() {
 		t.Error("a caret update in the password field attached the input method")
 	}
-	w.DisableTextInput()
+	w.EnableTextInput(TextInputSpec{})
 	if !attached() {
-		t.Error("leaving the password field did not attach the input method again")
+		t.Error("leaving the password field for a plain one did not attach the input method again")
+	}
+	w.DisableTextInput()
+	if attached() {
+		t.Error("DisableTextInput left the input method attached")
 	}
 }

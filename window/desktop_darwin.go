@@ -120,6 +120,9 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	d.b.menus.setModal(true)
 	res := panel.SendUint("runModal")
 	d.b.menus.setModal(false)
+	// The panel's loop took the releases of the keys and buttons that
+	// were down when it opened (the shortcut's own).
+	d.b.modalEnded()
 	if res == modalOK {
 		ev.Err = nil
 		if fd.Mode == SaveFile {

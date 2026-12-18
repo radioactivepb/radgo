@@ -18,7 +18,18 @@ import (
 // NewApp must therefore be called from the main goroutine.
 func init() { runtime.LockOSThread() }
 
-func newBackend(a *App) (backend, error) { return newCocoa(a) }
+func newBackend(a *App) (backend, error) { return cocoaOrNil(newCocoa(a)) }
+
+// cocoaOrNil keeps a nil concrete pointer out of the backend interface:
+// App.Close and App.Post ask "a.be != nil" before they call it, and a
+// nil *cocoaBackend in the interface is not nil (#265). It is what
+// x11OrNil and waylandOrNil are on Linux.
+func cocoaOrNil(b *cocoaBackend, err error) (backend, error) {
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
 
 // The macOS backend never lets C call back into Go. Instead it:
 //   - pulls events with -[NSApplication nextEventMatchingMask:...] and
@@ -249,6 +260,46 @@ func (b *cocoaBackend) pollState() {
 	}
 	// After the senders: a menu built again forgets the old items.
 	b.menus.update()
+}
+
+// modalEnded brings the input state back in step after AppKit ran a
+// loop of its own that handle saw nothing of (a file panel's runModal).
+// That loop took the key-ups, the flags-changed and the mouse-ups of
+// whatever was held when it began: the Command and O of the shortcut
+// that opened the panel stayed in keysDown, and b.mods kept ModSuper, so
+// the next click was a Command-click and the next press of Command a
+// release (#262). pollState does not catch it: the key window is the
+// same before and after.
+//
+// Every key and button the app saw pressed is released, as when the key
+// window changes, and the modifiers are read from the system, since a
+// modifier may still be held. One that is has been reported released;
+// its real release then finds it not in keysDown and is not reported
+// again.
+func (b *cocoaBackend) modalEnded() {
+	if cw := b.kbFocus; cw != nil {
+		for len(b.keysDown) > 0 {
+			b.keyEvent(cw, b.keysDown[len(b.keysDown)-1], false, false, 0)
+		}
+	}
+	b.keysDown = b.keysDown[:0]
+	b.keys.Reset()
+	b.flags = darwin.Class("NSEvent").SendUint("modifierFlags") // the keys down now
+	b.mods = modsFromFlags(b.flags)
+	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	for _, cw := range b.windows {
+		if len(cw.held) == 0 {
+			continue
+		}
+		x, y, inside := cw.screenPos(sp)
+		for i := len(cw.held) - 1; i >= 0; i-- {
+			b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
+		}
+		cw.held = cw.held[:0]
+		if !inside && cw.inContent {
+			cw.leave()
+		}
+	}
 }
 
 func (b *cocoaBackend) windowFor(ns darwin.ID) *cocoaWindow {

@@ -152,10 +152,13 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 // draws nothing and returns nil.
 //
 // With a nil event, Step runs the frame: Frame (due timers and
-// animations, layout, paint) unless r's window has closed, and then,
-// when r was added to an Access and an assistive technology listens,
-// sends r's tree if it changed. It returns Frame's error. Call it once
-// after each poll, so a burst of events costs one frame.
+// animations, layout, paint), and then, when r was added to an Access
+// and an assistive technology listens, sends r's tree if it changed. It
+// returns Frame's error. Call it once after each poll, so a burst of
+// events costs one frame. Once r's window has closed there is no Frame:
+// Step(nil) only runs the functions given to Post, and drops r's timers
+// and animations, so r.Deadline() is -1 from then on and a loop that
+// serves several windows sleeps.
 //
 // Step is for loops that serve one root per window; call it on the UI
 // goroutine. Sleep until r.Deadline() between polls, or timers and
@@ -175,11 +178,10 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 //	return app.Err()
 func (r *Root) Step(ev window.Event) error {
 	if ev == nil {
-		w, _ := r.host.(*window.Window)
-		if w == nil || !w.Closed() {
-			if err := r.Frame(); err != nil {
-				return err
-			}
+		if r.hostClosed() {
+			r.frameClosed()
+		} else if err := r.Frame(); err != nil {
+			return err
 		}
 		if r.acc != nil {
 			r.acc.sync(r)

@@ -209,30 +209,42 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	item := darwin.Class("NSPasteboardItem").Send("alloc").Send("init").Send("autorelease")
-	n := 0
-	for mime, bs := range data {
-		t := mimePasteboardType(mime)
-		if t == "" {
-			continue
-		}
-		var nsdata darwin.ID
-		if len(bs) == 0 {
-			nsdata = darwin.Class("NSData").Send("data")
-		} else {
-			nsdata = darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&bs[0]), len(bs))
-		}
-		if item.SendBool("setData:forType:", nsdata, darwin.String(t)) {
+	// One pasteboard item, and one dragging item, for each URI of a
+	// text/uri-list (dragItems); the other types ride on the first.
+	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
+	frame := darwin.Rect{Origin: darwin.Point{X: loc.X - 16, Y: loc.Y - 16}, Size: darwin.Size{W: 32, H: 32}}
+	items := darwin.Class("NSMutableArray").Send("array")
+	for _, it := range dragItems(data) {
+		item := darwin.Class("NSPasteboardItem").Send("alloc").Send("init").Send("autorelease")
+		n := 0
+		if it.url != "" && item.SendBool("setString:forType:", darwin.String(it.url), darwin.String(urlPasteboardType(it.url))) {
 			n++
 		}
+		for mime, bs := range it.data {
+			t := mimePasteboardType(mime)
+			if t == "" {
+				continue
+			}
+			var nsdata darwin.ID
+			if len(bs) == 0 {
+				nsdata = darwin.Class("NSData").Send("data")
+			} else {
+				nsdata = darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&bs[0]), len(bs))
+			}
+			if item.SendBool("setData:forType:", nsdata, darwin.String(t)) {
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		di := darwin.Class("NSDraggingItem").Send("alloc").Send("initWithPasteboardWriter:", item).Send("autorelease")
+		di.Send("setDraggingFrame:contents:", frame, darwin.ID(0))
+		items.Send("addObject:", di)
 	}
-	if n == 0 {
+	if items.SendUint("count") == 0 {
 		return false
 	}
-	di := darwin.Class("NSDraggingItem").Send("alloc").Send("initWithPasteboardWriter:", item).Send("autorelease")
-	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
-	di.Send("setDraggingFrame:contents:", darwin.Rect{Origin: darwin.Point{X: loc.X - 16, Y: loc.Y - 16}, Size: darwin.Size{W: 32, H: 32}}, darwin.ID(0))
-	items := darwin.Class("NSArray").Send("arrayWithObject:", di)
 	session := cw.view.Send("beginDraggingSessionWithItems:event:source:", items, ev, cw.view)
 	if session == 0 {
 		return false
@@ -264,7 +276,7 @@ func mimePasteboardType(m string) string {
 	case "text/plain", "UTF8_STRING", "STRING", "TEXT":
 		return "public.utf8-plain-text"
 	case "text/uri-list":
-		return "public.file-url"
+		return utiFileURL
 	}
 	if ut := utType("typeWithMIMEType:", base); ut != 0 {
 		return ut.Send("identifier").GoString()

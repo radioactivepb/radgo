@@ -436,6 +436,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*Flex) WithGap(g float64) \*Flex](<#Flex.WithGap>)
   - [func (f \*Flex) WithJustify(j Justify) \*Flex](<#Flex.WithJustify>)
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
+  - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
@@ -940,9 +941,14 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewToolbar(items ...Widget) \*Toolbar](<#NewToolbar>)
   - [func (t \*Toolbar) Access(c \*AccessContext)](<#Toolbar.Access>)
   - [func (t \*Toolbar) Add(items ...Widget)](<#Toolbar.Add>)
+  - [func (t \*Toolbar) Arrange()](<#Toolbar.Arrange>)
   - [func (t \*Toolbar) Event(e Event) bool](<#Toolbar.Event>)
+  - [func (t \*Toolbar) Insert(i int, w Widget)](<#Toolbar.Insert>)
+  - [func (t \*Toolbar) Measure(c Constraints) Size](<#Toolbar.Measure>)
+  - [func (t \*Toolbar) Overflowed() []Widget](<#Toolbar.Overflowed>)
   - [func (t \*Toolbar) Paint(p \*Painter)](<#Toolbar.Paint>)
   - [func (t \*Toolbar) SetChildren(items ...Widget)](<#Toolbar.SetChildren>)
+  - [func (t \*Toolbar) SetOverflow(on bool)](<#Toolbar.SetOverflow>)
 - [type Tree](<#Tree>)
   - [func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string) \*Tree[N]](<#NewTree>)
   - [func (t \*Tree[N]) Access(c \*AccessContext)](<#Tree[N].Access>)
@@ -5579,6 +5585,8 @@ Row and Column make one with the theme's spacing between children. The zero Flex
 
 In a right\-to\-left subtree (see Base.SetDirection) the layout is the mirror image of the left\-to\-right one: a row runs from the right edge, JustifyStart and AlignStart mean the right, and Padding.Left and Margin.Left are kept on the right.
 
+With Wrap set, children that do not fit on one line move to the next one, as for chips, tags and filter buttons (see Wrap).
+
 ```go
 type Flex struct {
     Base
@@ -5596,6 +5604,15 @@ type Flex struct {
     // corners of radius Radius.
     Background gfx.Color
     Radius     float64
+    // Wrap, when set and the main axis is bounded, starts a new line (a
+    // new column, for a vertical Flex) whenever the next child would
+    // not fit, CSS flex-wrap style. Lines are Gap apart and stacked
+    // from the start of the cross axis, each as tall as its tallest
+    // child; Grow, Shrink, Justify and Align work within each line. A
+    // child wider than the whole line gets a line of its own. While
+    // everything fits on one line the layout is the same as without
+    // Wrap.
+    Wrap bool
     // contains filtered or unexported fields
 }
 ```
@@ -5680,6 +5697,39 @@ func (f *Flex) WithPadding(p Insets) *Flex
 ```
 
 WithPadding sets the inner padding and returns f.
+
+<a name="Flex.WithWrap"></a>
+### func (\*Flex) WithWrap
+
+```go
+func (f *Flex) WithWrap(on bool) *Flex
+```
+
+WithWrap sets Wrap and returns f.
+
+<details><summary>Example</summary>
+<p>
+
+Tags that flow onto as many lines as the width needs.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var tags []widget.Widget
+	for _, t := range []string{"work", "ideas", "reading list", "travel", "recipes"} {
+		tags = append(tags, widget.NewButton(t, nil))
+	}
+	_ = widget.Row(tags...).WithWrap(true).WithAlign(widget.AlignStart)
+}
+```
+
+</p>
+</details>
 
 <a name="FocusEvent"></a>
 ## type FocusEvent
@@ -12034,12 +12084,22 @@ Toolbar is a row of controls, mostly icon buttons, along the top of a window or 
 
 NewToolbar sets the row up (divider, padding, centred items); a zero Toolbar is a plain row.
 
+SetOverflow(true) keeps the toolbar usable in a narrow window: the items that do not fit move, from the end, into a menu opened by a "More" button (see SetOverflow).
+
 ```go
 type Toolbar struct {
     Flex
     // Divider draws a line along the bottom edge (the top edge for a
     // StatusBar). NewToolbar turns it on.
     Divider bool
+    // OverflowItem, if set, describes an item that moved into the
+    // overflow menu. A nil result, or a nil OverflowItem, uses the
+    // default: a Button becomes an entry with its text (or Label), icon
+    // and OnClick, a Separator a menu separator, and any other widget
+    // is left out of the menu. The default keeps no checked state, so a
+    // CheckBox or Switch is left out too: map it here with a MenuItem
+    // whose Checked points at its state.
+    OverflowItem func(w Widget) *MenuItem
     // contains filtered or unexported fields
 }
 ```
@@ -12104,6 +12164,15 @@ func (t *Toolbar) Add(items ...Widget)
 
 Add appends items, turning separators upright like SetChildren.
 
+<a name="Toolbar.Arrange"></a>
+### func (\*Toolbar) Arrange
+
+```go
+func (t *Toolbar) Arrange()
+```
+
+Arrange places the items (Widget), moving those that do not fit into the overflow menu while overflow is on.
+
 <a name="Toolbar.Event"></a>
 ### func (\*Toolbar) Event
 
@@ -12112,6 +12181,33 @@ func (t *Toolbar) Event(e Event) bool
 ```
 
 Event moves focus between the toolbar's focusable items with Left and Right, wrapping at the ends. In a right\-to\-left toolbar Left moves to the next item, which is the one on the left.
+
+<a name="Toolbar.Insert"></a>
+### func (\*Toolbar) Insert
+
+```go
+func (t *Toolbar) Insert(i int, w Widget)
+```
+
+Insert puts w among the children at index i (see Base.Insert). While overflow is on, an i past the last item puts w before the More button.
+
+<a name="Toolbar.Measure"></a>
+### func (\*Toolbar) Measure
+
+```go
+func (t *Toolbar) Measure(c Constraints) Size
+```
+
+Measure returns the size the toolbar wants within c (Widget): with overflow on, its items' natural size, without the More button.
+
+<a name="Toolbar.Overflowed"></a>
+### func (\*Toolbar) Overflowed
+
+```go
+func (t *Toolbar) Overflowed() []Widget
+```
+
+Overflowed returns the items that did not fit at the last layout and are in the overflow menu, in order; none while overflow is off.
 
 <a name="Toolbar.Paint"></a>
 ### func (\*Toolbar) Paint
@@ -12130,6 +12226,46 @@ func (t *Toolbar) SetChildren(items ...Widget)
 ```
 
 SetChildren replaces the items. Separators among them are turned upright to divide groups of buttons.
+
+<a name="Toolbar.SetOverflow"></a>
+### func (\*Toolbar) SetOverflow
+
+```go
+func (t *Toolbar) SetOverflow(on bool)
+```
+
+SetOverflow turns the overflow menu on or off. While it is on, the toolbar's last child is a "More" icon button that is shown only when the items do not all fit: the items that do not fit, counted from the end, then get an empty rectangle (so they are neither painted nor clicked) and the More button opens a menu of them, described by OverflowItem. Separators and spacers next to the cut stay out of sight. Overflow takes precedence over Wrap. If the focus is on an item that moves into the menu, the More button takes it.
+
+Children includes the More button, as the last child, while overflow is on.
+
+<details><summary>Example</summary>
+<p>
+
+A toolbar that moves the buttons that do not fit a narrow window into a "More" menu.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	toolbar := widget.NewToolbar(
+		widget.NewIconButton(icon.Bold, "Bold", func() {}),
+		widget.NewIconButton(icon.Italic, "Italic", func() {}),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Undo, "Undo", func() {}),
+		widget.NewIconButton(icon.Redo, "Redo", func() {}),
+	)
+	toolbar.SetOverflow(true)
+	_ = widget.Column(toolbar, widget.Grow(widget.NewTextArea(), 1)).WithGap(0)
+}
+```
+
+</p>
+</details>
 
 <a name="Tree"></a>
 ## type Tree

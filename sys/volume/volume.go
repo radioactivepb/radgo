@@ -314,17 +314,22 @@ const DefaultWatchInterval = 2 * time.Second
 // skipped, and the next reading compares against the last good one. The
 // channel is buffered; while the receiver is slow, Watch waits for it
 // and reports the changes it then finds, so no change is lost but
-// several may be merged.
+// several may be merged. On Linux each Watch keeps one OS thread blocked
+// waiting for the kernel's notice until ctx ends, so programs should
+// share one Watch rather than start many.
 func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 	if interval <= 0 {
 		interval = DefaultWatchInterval
 	}
 	interval = max(interval, 100*time.Millisecond)
+	// Watch for changes before the first reading, so a change between
+	// the two is not missed.
+	trig, stop := changes(ctx, interval)
 	last, err := List()
 	if err != nil {
+		stop()
 		return nil, err
 	}
-	trig, stop := changes(ctx, interval)
 	ch := make(chan Event, 16)
 	go func() {
 		defer close(ch)

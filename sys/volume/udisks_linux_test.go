@@ -273,3 +273,29 @@ func TestVolumeUDisksMissing(t *testing.T) {
 		t.Errorf("Unmount without a bus: %v", err)
 	}
 }
+
+func TestVolumeUDisksErrors(t *testing.T) {
+	for name, want := range map[string]error{
+		udName + ".Error.NotAuthorized":           ErrNotAuthorized,
+		udName + ".Error.NotAuthorizedCanObtain":  ErrNotAuthorized,
+		udName + ".Error.NotAuthorizedDismissed":  ErrNotAuthorized,
+		udName + ".Error.Cancelled":               ErrNotAuthorized, // the user closed the password dialog
+		"org.freedesktop.DBus.Error.AccessDenied": ErrNotAuthorized,
+		udName + ".Error.DeviceBusy":              ErrBusy,
+		udName + ".Error.NotMounted":              ErrNotFound,
+		dbus.ErrNameServiceUnknown:                ErrUnsupported,
+		udName + ".Error.Failed":                  nil,
+		"org.freedesktop.DBus.Error.InvalidArgs":  nil,
+	} {
+		ce := &dbus.CallError{Name: name, Message: "m"}
+		err := udError(ce)
+		if !errors.Is(err, ce) {
+			t.Errorf("%s: %v does not wrap the call error", name, err)
+		}
+		for _, s := range []error{ErrNotAuthorized, ErrBusy, ErrNotFound, ErrUnsupported} {
+			if errors.Is(err, s) != (s == want) {
+				t.Errorf("%s: errors.Is(%v, %v) = %v", name, err, s, !(s == want))
+			}
+		}
+	}
+}

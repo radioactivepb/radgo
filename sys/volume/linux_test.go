@@ -203,3 +203,38 @@ func volumeNamespaceChild(t *testing.T) {
 	for range events {
 	}
 }
+
+// TestVolumeWatchNoFDLeak starts and cancels Watch many times and checks
+// that the mountinfo file, epoll and pipe descriptors are all closed.
+func TestVolumeWatchNoFDLeak(t *testing.T) {
+	count := func() int {
+		es, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Skip(err)
+		}
+		return len(es)
+	}
+	before := count()
+	for range 50 {
+		ctx, cancel := context.WithCancel(context.Background())
+		ch, err := Watch(ctx, 0)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		cancel()
+		for range ch { // until Watch closes it
+		}
+	}
+	// The poller's goroutines close their descriptors just after the
+	// channel closes; give them a moment.
+	deadline := time.Now().Add(5 * time.Second)
+	n := count()
+	for n > before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		n = count()
+	}
+	if n > before {
+		t.Errorf("%d descriptors open before, %d after 50 Watch cycles", before, n)
+	}
+}

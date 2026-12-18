@@ -55,6 +55,8 @@ type Table struct {
 	cursor  window.Cursor
 	cells   map[[2]int]*text.Layout
 	cellRTL bool // the direction cells was laid out for
+	// cellFace is the face cells was laid out with (#219).
+	cellFace *text.Face
 }
 
 // NewTable returns a table of rows rows.
@@ -283,8 +285,10 @@ func (t *Table) cellLayout(face *text.Face, row, col int, w float64) *text.Layou
 	if t.Cell == nil {
 		return nil
 	}
-	if rtl := t.rtl(); t.cells == nil || len(t.cells) > 2048 || rtl != t.cellRTL {
-		t.cells, t.cellRTL = map[[2]int]*text.Layout{}, rtl
+	// A theme change (font, size) gives a new face: drop the layouts
+	// made with the old one (#219).
+	if rtl := t.rtl(); t.cells == nil || len(t.cells) > 2048 || rtl != t.cellRTL || face != t.cellFace {
+		t.cells, t.cellRTL, t.cellFace = map[[2]int]*text.Layout{}, rtl, face
 	}
 	k := [2]int{row, col}
 	if l := t.cells[k]; l != nil {

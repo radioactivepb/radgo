@@ -146,6 +146,15 @@ func TestPagemetaFallbackIcon(t *testing.T) {
 	if len(p.Icons) != 1 || p.Icons[0].URL != "i.png" {
 		t.Errorf("got %+v", p.Icons)
 	}
+	// The fallback is at the page's origin, not at the <base href> one.
+	p = pagemetaParse(t, `<base href="https://cdn.other/x/"><link rel=apple-touch-icon href=a.png>`, "https://h.test/deep/page")
+	want = []Icon{
+		{URL: "https://cdn.other/x/a.png", Rel: "apple-touch-icon"},
+		{URL: "https://h.test/favicon.ico", Rel: "fallback", Type: "image/x-icon"},
+	}
+	if !reflect.DeepEqual(p.Icons, want) {
+		t.Errorf("with <base>: got %+v", p.Icons)
+	}
 	// rel=icon with an unusable URL still means "this page has icons".
 	p = pagemetaParse(t, `<link rel=icon href="javascript:x">`, "https://h.test/")
 	if len(p.Icons) != 0 {
@@ -173,13 +182,20 @@ func TestPagemetaOGStructured(t *testing.T) {
 	// og:image, do not create or change images.
 	p := pagemetaParse(t, `<meta property=og:image:width content=5>
 <meta property=og:image content=https://h/a.png><meta property=og:image:url content=https://h/a.png>
+<meta property=og:image:width content=4>
 <meta property=og:image:width content=-3><meta property=og:image:height content=abc>
 <meta property=og:image:secure_url content=http://h/insecure.png>
 <meta property=og:image:url content=https://h/b.png><meta property=og:image:width content=7>
-<meta property=og:image content=https://h/a.png><meta property=og:image:width content=9>`, "")
-	want := []Media{{URL: "https://h/a.png"}, {URL: "https://h/b.png", Width: 7}}
+<meta property=og:image content=https://h/a.png><meta property=og:image:width content=9>
+<meta property=og:video content=https://h/v.mp4><meta property=og:image:width content=11>
+<meta property=og:video:width content=12>`, "")
+	want := []Media{{URL: "https://h/a.png", Width: 4}, {URL: "https://h/b.png", Width: 7}}
 	if !reflect.DeepEqual(p.Images, want) {
 		t.Errorf("got %+v", p.Images)
+	}
+	// og:image:width after an og:video applies to neither.
+	if want := []Media{{URL: "https://h/v.mp4", Width: 12}}; !reflect.DeepEqual(p.Videos, want) {
+		t.Errorf("videos %+v, want %+v", p.Videos, want)
 	}
 }
 

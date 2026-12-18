@@ -41,7 +41,7 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
-An Action is one command (Save, Undo, Word Wrap) with a label, icon, shortcuts and enabled and checked state, kept in one place and shown in several: Action.MenuItem in a MenuBar or context menu, Action.ToolButton in a Toolbar, ActionCommands in a CommandPalette. Each follows the action, so SetEnabled(false) greys the command out everywhere at the next frame. Root.AddActions makes actions' shortcuts work in the whole window, also for commands that are in no menu, and UpdateUndo keeps Undo and Redo actions in step with an undo stack:
+An Action is one command (Save, Undo, Word Wrap) with a label, icon, shortcuts and enabled and checked state, kept in one place and shown in several: Action.MenuItem in a MenuBar or context menu, Action.ToolButton in a Toolbar, Action.SplitButton for a default command with alternatives in a menu (as MenuButton opens a menu of items), ActionCommands in a CommandPalette. Each follows the action, so SetEnabled(false) greys the command out everywhere at the next frame. Root.AddActions makes actions' shortcuts work in the whole window, also for commands that are in no menu, and UpdateUndo keeps Undo and Redo actions in step with an undo stack:
 
 ```
 save := widget.NewAction("file.save", "Save", doSave)
@@ -65,7 +65,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -154,6 +154,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*Action) SetLabel(s string)](<#Action.SetLabel>)
   - [func (a \*Action) SetShortcuts(s ...string)](<#Action.SetShortcuts>)
   - [func (a \*Action) Shortcuts() []string](<#Action.Shortcuts>)
+  - [func (a \*Action) SplitButton(items ...\*MenuItem) \*SplitButton](<#Action.SplitButton>)
   - [func (a \*Action) ToolButton() \*Button](<#Action.ToolButton>)
 - [type AgedHost](<#AgedHost>)
 - [type Align](<#Align>)
@@ -288,6 +289,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*Calendar) SetSelected(day time.Time)](<#Calendar.SetSelected>)
   - [func (c \*Calendar) ShowMonth(year int, month time.Month)](<#Calendar.ShowMonth>)
   - [func (c \*Calendar) ThemeChanged()](<#Calendar.ThemeChanged>)
+- [type CheckState](<#CheckState>)
 - [type Checkbox](<#Checkbox>)
   - [func NewCheckbox(label string, onChange func(bool)) \*Checkbox](<#NewCheckbox>)
   - [func (c \*Checkbox) Checked() bool](<#Checkbox.Checked>)
@@ -635,6 +637,12 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (b \*MenuBar) Paint(p \*Painter)](<#MenuBar.Paint>)
   - [func (b \*MenuBar) Shortcut(e \*KeyEvent) bool](<#MenuBar.Shortcut>)
   - [func (b \*MenuBar) ThemeChanged()](<#MenuBar.ThemeChanged>)
+- [type MenuButton](<#MenuButton>)
+  - [func NewMenuButton(label string, items ...\*MenuItem) \*MenuButton](<#NewMenuButton>)
+  - [func (m \*MenuButton) Access(c \*AccessContext)](<#MenuButton.Access>)
+  - [func (m \*MenuButton) AccessRequest(key int, r a11y.Request) bool](<#MenuButton.AccessRequest>)
+  - [func (m \*MenuButton) Event(e Event) bool](<#MenuButton.Event>)
+  - [func (m \*MenuButton) OpenMenu()](<#MenuButton.OpenMenu>)
 - [type MenuItem](<#MenuItem>)
   - [func Sep() \*MenuItem](<#Sep>)
 - [type OverPainter](<#OverPainter>)
@@ -842,6 +850,12 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*Spinner) Paint(p \*Painter)](<#Spinner.Paint>)
   - [func (s \*Spinner) Running() bool](<#Spinner.Running>)
   - [func (s \*Spinner) SetRunning(on bool)](<#Spinner.SetRunning>)
+- [type SplitButton](<#SplitButton>)
+  - [func NewSplitButton(label string, onClick func(), items ...\*MenuItem) \*SplitButton](<#NewSplitButton>)
+  - [func (s \*SplitButton) Access(c \*AccessContext)](<#SplitButton.Access>)
+  - [func (s \*SplitButton) AccessRequest(key int, r a11y.Request) bool](<#SplitButton.AccessRequest>)
+  - [func (s \*SplitButton) Event(e Event) bool](<#SplitButton.Event>)
+  - [func (s \*SplitButton) OpenMenu()](<#SplitButton.OpenMenu>)
 - [type SplitView](<#SplitView>)
   - [func NewSplitView(axis Axis, a, b Widget) \*SplitView](<#NewSplitView>)
   - [func (s \*SplitView) Arrange()](<#SplitView.Arrange>)
@@ -1061,12 +1075,16 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Tree[N]) Access(c \*AccessContext)](<#Tree[N].Access>)
   - [func (t \*Tree[N]) AccessRequest(key int, r a11y.Request) bool](<#Tree[N].AccessRequest>)
   - [func (t \*Tree[N]) Attached()](<#Tree[N].Attached>)
+  - [func (t \*Tree[N]) CheckState(n N) (CheckState, bool)](<#Tree[N].CheckState>)
+  - [func (t \*Tree[N]) CheckedNodes() []N](<#Tree[N].CheckedNodes>)
+  - [func (t \*Tree[N]) ClearChecks()](<#Tree[N].ClearChecks>)
   - [func (t \*Tree[N]) Event(e Event) bool](<#Tree[N].Event>)
   - [func (t \*Tree[N]) Expanded(n N) bool](<#Tree[N].Expanded>)
   - [func (t \*Tree[N]) Node(i int) N](<#Tree[N].Node>)
   - [func (t \*Tree[N]) Refresh()](<#Tree[N].Refresh>)
   - [func (t \*Tree[N]) SelectNode(n N) bool](<#Tree[N].SelectNode>)
   - [func (t \*Tree[N]) SelectedNodes() []N](<#Tree[N].SelectedNodes>)
+  - [func (t \*Tree[N]) SetChecked(n N, on bool) bool](<#Tree[N].SetChecked>)
   - [func (t \*Tree[N]) SetExpanded(n N, open bool)](<#Tree[N].SetExpanded>)
   - [func (t \*Tree[N]) SetRoots(roots []N)](<#Tree[N].SetRoots>)
 - [type TypeRole](<#TypeRole>)
@@ -2063,6 +2081,57 @@ func (a *Action) Shortcuts() []string
 ```
 
 Shortcuts returns the action's shortcuts, as given to SetShortcuts.
+
+<a name="Action.SplitButton"></a>
+### func (\*Action) SplitButton
+
+```go
+func (a *Action) SplitButton(items ...*MenuItem) *SplitButton
+```
+
+SplitButton returns a new split button whose main part shows the action, as Action.Button does (label, icon, disabled and checked state, and a click runs it), and whose arrow opens a menu of items. Items made by Action.MenuItem follow their own actions. While the action is disabled the whole button is, the arrow included.
+
+<details><summary>Example</summary>
+<p>
+
+A Git client's commit button: the main part commits, its menu offers the alternatives. Both come from actions, so disabling Commit (with nothing staged) greys out the button and its arrow, and a "New" button opens a menu of documents to make.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Commit"},
+	}, func(root *widget.Root) widget.Widget {
+		commit := widget.NewAction("git.commit", "Commit", func() { /* commit */ })
+		commit.SetShortcuts("Primary+Enter")
+		push := widget.NewAction("git.commitPush", "Commit and Push", func() { /* commit, push */ })
+		amend := widget.NewAction("git.amend", "Amend Last Commit", func() { /* amend */ })
+		root.AddActions(commit, push, amend)
+
+		split := commit.SplitButton(push.MenuItem(), amend.MenuItem())
+		split.Kind = widget.ButtonPrimary
+		newDoc := widget.NewMenuButton("New",
+			&widget.MenuItem{Label: "Document", Action: func() { /* new document */ }},
+			&widget.MenuItem{Label: "Folder", Action: func() { /* new folder */ }})
+		return widget.Row(newDoc, split)
+	})
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Action.ToolButton"></a>
 ### func (\*Action) ToolButton
@@ -3827,6 +3896,25 @@ func (c *Calendar) ThemeChanged()
 ```
 
 ThemeChanged drops the cached locale data, since the locale may have changed too.
+
+<a name="CheckState"></a>
+## type CheckState
+
+CheckState is the state of a check box that can be partly on: that of a parent row in a checkable Tree (Tree.Checkable).
+
+```go
+type CheckState uint8
+```
+
+<a name="CheckOff"></a>CheckState values.
+
+```go
+const (
+    CheckOff   CheckState = iota // unchecked
+    CheckOn                      // checked
+    CheckMixed                   // some of what is inside is checked, some not
+)
+```
 
 <a name="Checkbox"></a>
 ## type Checkbox
@@ -8615,6 +8703,68 @@ func (b *MenuBar) ThemeChanged()
 
 ThemeChanged drops the cached title layouts.
 
+<a name="MenuButton"></a>
+## type MenuButton
+
+MenuButton is a button that opens a menu, such as a "New" button with a choice of documents or a toolbar's Sort or View menu. Its face ends in a down arrow. A click, or Space, Enter or Down while it is focused, opens Items below it, as Root.PopupMenuAt does; the menu closes when an item is chosen, on Escape or on a click outside it. Make items as for any menu, or from actions with Action.MenuItem: they follow their actions while the menu shows.
+
+The embedded Button gives the label, Kind and Icon; its OnClick opens the menu, so leave it as it is. Make one with NewMenuButton; the zero MenuButton is not focusable and has no arrow.
+
+```go
+type MenuButton struct {
+    Button
+    // Items is the menu. It is read each time the menu opens; with no
+    // items nothing opens.
+    Items []*MenuItem
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewMenuButton"></a>
+### func NewMenuButton
+
+```go
+func NewMenuButton(label string, items ...*MenuItem) *MenuButton
+```
+
+NewMenuButton returns a normal button labelled label that opens a menu of items.
+
+<a name="MenuButton.Access"></a>
+### func (\*MenuButton) Access
+
+```go
+func (m *MenuButton) Access(c *AccessContext)
+```
+
+Access describes the MenuButton to assistive technology (Accessible): a button with a popup, expanded while its menu shows, that Click, ShowMenu or Expand opens and Collapse closes.
+
+<a name="MenuButton.AccessRequest"></a>
+### func (\*MenuButton) AccessRequest
+
+```go
+func (m *MenuButton) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request on part key of the MenuButton (AccessActor).
+
+<a name="MenuButton.Event"></a>
+### func (\*MenuButton) Event
+
+```go
+func (m *MenuButton) Event(e Event) bool
+```
+
+Event handles an input event for the MenuButton and reports whether it used it (Widget).
+
+<a name="MenuButton.OpenMenu"></a>
+### func (\*MenuButton) OpenMenu
+
+```go
+func (m *MenuButton) OpenMenu()
+```
+
+OpenMenu opens the menu, as a click does. It does nothing while the button is disabled, not in a window, has no items, or its menu is already open.
+
 <a name="MenuItem"></a>
 ## type MenuItem
 
@@ -11267,6 +11417,68 @@ func (s *Spinner) SetRunning(on bool)
 ```
 
 SetRunning starts or stops it.
+
+<a name="SplitButton"></a>
+## type SplitButton
+
+SplitButton is a button of two parts: the main part runs a default action, and an arrow part at its end opens a menu of alternatives, such as "Commit" with "Commit and Push" in its menu. A click on the main part, or Space or Enter while it is focused, runs OnClick; a click on the arrow, or Down while it is focused, opens Items below the button, as MenuButton does. In a right\-to\-left layout (Base.Direction) the arrow part is at the left.
+
+The embedded Button gives the main part's label, Kind, Icon and OnClick. Make one with NewSplitButton, or with Action.SplitButton for a main part that shows an action; the zero SplitButton is not focusable and has no arrow.
+
+```go
+type SplitButton struct {
+    Button
+    // Items is the menu of alternatives. It is read each time the menu
+    // opens; with no items the arrow opens nothing.
+    Items []*MenuItem
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSplitButton"></a>
+### func NewSplitButton
+
+```go
+func NewSplitButton(label string, onClick func(), items ...*MenuItem) *SplitButton
+```
+
+NewSplitButton returns a normal split button labelled label whose main part calls onClick and whose arrow opens a menu of items.
+
+<a name="SplitButton.Access"></a>
+### func (\*SplitButton) Access
+
+```go
+func (s *SplitButton) Access(c *AccessContext)
+```
+
+Access describes the SplitButton to assistive technology (Accessible): a button whose Click runs the main part, with a popup that ShowMenu or Expand opens.
+
+<a name="SplitButton.AccessRequest"></a>
+### func (\*SplitButton) AccessRequest
+
+```go
+func (s *SplitButton) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request on part key of the SplitButton (AccessActor).
+
+<a name="SplitButton.Event"></a>
+### func (\*SplitButton) Event
+
+```go
+func (s *SplitButton) Event(e Event) bool
+```
+
+Event handles an input event for the SplitButton and reports whether it used it (Widget).
+
+<a name="SplitButton.OpenMenu"></a>
+### func (\*SplitButton) OpenMenu
+
+```go
+func (s *SplitButton) OpenMenu()
+```
+
+OpenMenu opens the menu of alternatives, as a click on the arrow does. It does nothing while the button is disabled, not in a window, has no items, or its menu is already open.
 
 <a name="SplitView"></a>
 ## type SplitView
@@ -14197,6 +14409,8 @@ Keyboard: as List, plus Right expands (or moves to the first child) and Left col
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 
+With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy. A check remembers the node's ancestors as they were when it was made: after nodes with checks below them move or go away, call ClearChecks (and check again) so that no row shows mixed for a node that is no longer there.
+
 Make one with NewTree; the zero Tree is not usable. Children must be set.
 
 ```go
@@ -14215,6 +14429,12 @@ type Tree[N comparable] struct {
     // Icon, if set, returns the icon drawn before a node's label (nil
     // for none), such as a folder or a file.
     Icon func(N) Icon
+    // Checkable shows a check box on each row (see the type's doc).
+    Checkable bool
+    // OnCheck, if set, is called after the user checks or unchecks n,
+    // with on its new state; what is inside n and the rows above it have
+    // changed with it.
+    OnCheck func(n N, on bool)
     // contains filtered or unexported fields
 }
 ```
@@ -14254,6 +14474,78 @@ func (t *Tree[N]) Attached()
 ```
 
 Attached builds the rows once a theme is known.
+
+<a name="Tree[N].CheckState"></a>
+### func (\*Tree[N]) CheckState
+
+```go
+func (t *Tree[N]) CheckState(n N) (CheckState, bool)
+```
+
+CheckState returns the state of n's check box, and whether n is on a shown row (see Node); for a node that is not, it returns CheckOff and false.
+
+<a name="Tree[N].CheckedNodes"></a>
+### func (\*Tree[N]) CheckedNodes
+
+```go
+func (t *Tree[N]) CheckedNodes() []N
+```
+
+CheckedNodes returns the checked nodes that are not inside another checked node, in tree order: a checked folder stands for everything in it, which is not listed, loaded or walked. Only mixed nodes have their Children asked for. To list every checked leaf, walk the returned nodes' children.
+
+<details><summary>Example</summary>
+<p>
+
+A checkable tree of components: checking a component group checks everything in it, and its parent shows mixed while only some of it is checked.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	kids := map[string][]string{
+		"App":  {"Core", "Docs"},
+		"Docs": {"Manual", "Examples"},
+	}
+	tr := widget.NewTree([]string{"App"}, func(n string) []string { return kids[n] },
+		func(n string) string { return n })
+	tr.Checkable = true
+	tr.SetExpanded("App", true)
+	tr.SetExpanded("Docs", true)
+
+	tr.SetChecked("Docs", true)
+	app, _ := tr.CheckState("App")
+	fmt.Println(tr.CheckedNodes(), app == widget.CheckMixed)
+
+	tr.SetChecked("Core", true) // now all of App is checked
+	tr.SetChecked("Examples", false)
+	fmt.Println(tr.CheckedNodes())
+}
+```
+
+#### Output
+
+```
+[Docs] true
+[Core Manual]
+```
+
+</p>
+</details>
+
+<a name="Tree[N].ClearChecks"></a>
+### func (\*Tree[N]) ClearChecks
+
+```go
+func (t *Tree[N]) ClearChecks()
+```
+
+ClearChecks unchecks every node.
 
 <a name="Tree[N].Event"></a>
 ### func (\*Tree[N]) Event
@@ -14308,6 +14600,15 @@ func (t *Tree[N]) SelectedNodes() []N
 ```
 
 SelectedNodes returns the selected nodes.
+
+<a name="Tree[N].SetChecked"></a>
+### func (\*Tree[N]) SetChecked
+
+```go
+func (t *Tree[N]) SetChecked(n N, on bool) bool
+```
+
+SetChecked checks or unchecks n and everything inside it, as a click on its check box does but without calling OnCheck, and reports whether n was found among the shown rows (expand its ancestors first with SetExpanded). The rows above n become checked or unchecked when all their children now agree, and mixed otherwise.
 
 <a name="Tree[N].SetExpanded"></a>
 ### func (\*Tree[N]) SetExpanded

@@ -34,6 +34,10 @@ for app.Running() {
 
 SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. Wayland apps cannot place their windows, so there is no SetPosition.
 
+### Show, hide, activate and keep\\\-above
+
+Hide takes a window off the screen without closing it (an app that closes to the tray calls it from its close handler) and Show brings it back; Visible reports which. Activate shows, restores and raises a window and asks for the keyboard focus, with the activation token a later launch of the app forwarded (package widget's RunApp does this for AppOptions.SingleInstance) or "" for the app's own input. SetKeepAbove keeps a window above others where the platform can (not on Wayland, which has no protocol for it). These are experimental: they are checked on Wayland (headless sway and Weston, and a fake compositor) and X11 (Xvfb without a window manager, and a fake server), so the window managers' side of X11 activation and keep\-above, and the Windows and macOS code, are untested.
+
 ### Clipboard
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP and PNG or CF\_DIBV5; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only.
@@ -205,6 +209,7 @@ func main() {
 - [type TouchKind](<#TouchKind>)
 - [type Window](<#Window>)
   - [func (w \*Window) AcceptDrop(mime string)](<#Window.AcceptDrop>)
+  - [func (w \*Window) Activate(token string) bool](<#Window.Activate>)
   - [func (w \*Window) App() \*App](<#Window.App>)
   - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
   - [func (w \*Window) ClipboardData(mime string) ([]byte, bool)](<#Window.ClipboardData>)
@@ -218,6 +223,7 @@ func main() {
   - [func (w \*Window) Framebuffer() \*gfx.Surface](<#Window.Framebuffer>)
   - [func (w \*Window) FramebufferAge() int](<#Window.FramebufferAge>)
   - [func (w \*Window) FramebufferSize() (width, height int)](<#Window.FramebufferSize>)
+  - [func (w \*Window) Hide()](<#Window.Hide>)
   - [func (w \*Window) Margin() int](<#Window.Margin>)
   - [func (w \*Window) Minimize()](<#Window.Minimize>)
   - [func (w \*Window) Monitor() (m Monitor, ok bool)](<#Window.Monitor>)
@@ -236,6 +242,7 @@ func main() {
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
   - [func (w \*Window) SetIcon(images ...image.Image) error](<#Window.SetIcon>)
+  - [func (w \*Window) SetKeepAbove(on bool) bool](<#Window.SetKeepAbove>)
   - [func (w \*Window) SetMaxSize(width, height int) error](<#Window.SetMaxSize>)
   - [func (w \*Window) SetMaximized(on bool)](<#Window.SetMaximized>)
   - [func (w \*Window) SetMenu(menus []MenuItem) bool](<#Window.SetMenu>)
@@ -243,12 +250,14 @@ func main() {
   - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
+  - [func (w \*Window) Show()](<#Window.Show>)
   - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
   - [func (w \*Window) StartDrag(data map[string][]byte) bool](<#Window.StartDrag>)
   - [func (w \*Window) State() WindowState](<#Window.State>)
   - [func (w \*Window) Title() string](<#Window.Title>)
   - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
+  - [func (w \*Window) Visible() bool](<#Window.Visible>)
 - [type WindowState](<#WindowState>)
 
 
@@ -2118,6 +2127,21 @@ func (w *Window) AcceptDrop(mime string)
 
 AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
 
+<a name="Window.Activate"></a>
+### func (\*Window) Activate
+
+```go
+func (w *Window) Activate(token string) bool
+```
+
+Activate shows the window if it is hidden, restores it if it is minimized, raises it and asks for the keyboard focus. Window managers guard against windows that take the focus while the user works in another app, so token says which user action this answers: the activation token a later launch of the app sent (instance.Message's ActivationToken, from XDG\_ACTIVATION\_TOKEN or DESKTOP\_STARTUP\_ID), or "" when the request comes from the app's own input, such as a click on its tray icon. The window manager may still refuse, or only mark the window as wanting attention; a FocusEvent reports the focus if it comes.
+
+It returns false when the request could not be made: a closed window, a popup, no backend, or a Wayland compositor without xdg\-activation\-v1.
+
+Per platform: Wayland uses xdg\-activation\-v1, with token, or else a token it asks the compositor for with the latest input event's serial, and holds it until a window just shown has its first frame; X11 sends \_NET\_ACTIVE\_WINDOW with the time stamp in a DESKTOP\_STARTUP\_ID token (its "\_TIME" part) or else of the latest key or button press; Windows restores a minimized window and calls SetForegroundWindow, whose result it returns (Windows refuses unless the app is in the foreground or was allowed to take it; token is not used); macOS calls activateIgnoringOtherApps: and makeKeyAndOrderFront: (token is not used).
+
+Experimental: as for Hide.
+
 <a name="Window.App"></a>
 ### func (\*Window) App
 
@@ -2210,6 +2234,8 @@ func (w *Window) FramePending() bool
 
 FramePending reports whether a presented frame is still waiting for the window system to ask for the next one. Drawing again before then only replaces a frame nobody has seen yet; apps that redraw on demand can skip work while it is true, and Poll wakes when it becomes false.
 
+It is true while the window is hidden (Hide), so such apps draw nothing until it is shown again.
+
 <a name="Window.Framebuffer"></a>
 ### func (\*Window) Framebuffer
 
@@ -2236,6 +2262,75 @@ func (w *Window) FramebufferSize() (width, height int)
 ```
 
 FramebufferSize returns the content size in device pixels.
+
+<a name="Window.Hide"></a>
+### func (\*Window) Hide
+
+```go
+func (w *Window) Hide()
+```
+
+Hide takes a top\-level window off the screen without closing it: it leaves the screen, the task bar and the window switcher, and keeps its size, its framebuffer and everything the app set on it, so Show brings it back as it was. Popups open on it are closed first. A hidden window still counts for App.Running, which is what an app that closes to the tray needs:
+
+```
+root.OnClose = func() bool {
+	root.Window().Hide() // the tray icon's menu calls Activate
+	return false
+}
+```
+
+While the window is hidden, FramePending is true, so loops that follow it (package widget's do) draw nothing until it is shown again; timers keep running. Hide does nothing for a hidden or closed window or a popup.
+
+Per platform: Wayland destroys the window's xdg\_toplevel (Show makes a new one, with the same title, app ID, size limits, icon and maximized or fullscreen state); X11 withdraws the window (ICCCM 4.1.4) and remembers its \_NET\_WM\_STATE; Windows uses SW\_HIDE; macOS uses orderOut:.
+
+Experimental: new in 2.1; checked on Wayland and X11 against test servers only, and untested on real Windows and macOS.
+
+<details><summary>Example</summary>
+<p>
+
+An app that closes to the tray: the close button hides the window, and the tray icon (radlib sys/tray, not shown) brings it back with Activate, whose empty token says the request answers the app's own input. The loop keeps running while the window is hidden, and draws nothing then: FramePending is true.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// trayOpen is the event a tray icon's callback posts (with App.Post,
+// from its own goroutine) when the user picks "Open".
+type trayOpen struct{}
+
+func (trayOpen) Target() *window.Window { return nil }
+
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Chat", AppID: "org.example.Chat"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for app.Running() {
+		for ev := range app.Poll() {
+			switch ev.(type) {
+			case window.CloseEvent:
+				w.Hide()
+			case trayOpen:
+				w.Activate("")
+			}
+		}
+		if !w.FramePending() {
+			w.Framebuffer().Clear(gfx.RGB(255, 255, 255))
+			w.Present()
+		}
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Window.Margin"></a>
 ### func (\*Window) Margin
@@ -2409,6 +2504,46 @@ Per platform: Wayland needs the compositor's xdg\-toplevel\-icon\-v1 and otherwi
 
 It fails with an error for more than 16 images, an image over 1024 pixels on a side or an empty one, a closed window or a popup, and where there is no backend.
 
+<a name="Window.SetKeepAbove"></a>
+### func (\*Window) SetKeepAbove
+
+```go
+func (w *Window) SetKeepAbove(on bool) bool
+```
+
+SetKeepAbove asks the window manager to keep the window above other windows (on true) or to stack it normally again (on false), for mini players, timers and monitor widgets. It reports whether the platform can do it: X11 (\_NET\_WM\_STATE\_ABOVE, kept while the window is hidden), Windows (HWND\_TOPMOST) and macOS (NSFloatingWindowLevel) can; Wayland has no protocol for it and returns false. It also returns false for a closed window or a popup.
+
+Experimental: as for Hide.
+
+<details><summary>Example</summary>
+<p>
+
+A mini player that stays above other windows where the platform allows it.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Mini player", Width: 320, Height: 80})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !w.SetKeepAbove(true) {
+		log.Print("this desktop cannot keep windows above others (Wayland)")
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Window.SetMaxSize"></a>
 ### func (\*Window) SetMaxSize
 
@@ -2478,6 +2613,17 @@ func (w *Window) SetTitle(t string)
 
 SetTitle changes the window title.
 
+<a name="Window.Show"></a>
+### func (\*Window) Show
+
+```go
+func (w *Window) Show()
+```
+
+Show puts a window hidden with Hide back on the screen. It does not ask for the keyboard focus or raise the window over others; Activate does that (and shows a hidden window too). On Wayland it waits for the compositor to configure the window again, as NewWindow does, and a ResizeEvent follows, so the next frame is drawn in full. Show does nothing for a visible or closed window or a popup.
+
+Experimental: as for Hide.
+
 <a name="Window.ShowFileDialog"></a>
 ### func (\*Window) ShowFileDialog
 
@@ -2531,6 +2677,15 @@ func (w *Window) Toplevel() *Window
 ```
 
 Toplevel returns the top\-level window above a popup, or w itself.
+
+<a name="Window.Visible"></a>
+### func (\*Window) Visible
+
+```go
+func (w *Window) Visible() bool
+```
+
+Visible reports whether the window is open and not hidden with Hide. A minimized window is visible in this sense: the user can bring it back from the task bar.
 
 <a name="WindowState"></a>
 ## type WindowState

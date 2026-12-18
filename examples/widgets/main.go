@@ -16,6 +16,7 @@ import (
 	"image"
 	"image/color"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -293,6 +294,16 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		})
 		table.Refresh()
 	}
+	// Kind is drawn as a badge; right-click the header to hide columns.
+	table.PaintCell = func(p *widget.Painter, c widget.TableCell) bool {
+		if c.Col != 2 {
+			return false
+		}
+		c.PaintBadge(p, []widget.BadgeKind{widget.BadgeNeutral, widget.BadgeAccent, widget.BadgeSuccess, widget.BadgeWarning}[slices.Index(kinds, files[c.Row].kind)])
+		return true
+	}
+	table.Columns[0].NoHide = true
+	table.ColumnMenu = true
 	table.List().OnSelect = func() {
 		if i := table.List().SelectedIndex(); i >= 0 {
 			say("Selected " + files[i].name)

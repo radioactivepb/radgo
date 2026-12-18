@@ -285,6 +285,7 @@ type Chip struct {
 	keyDown     bool
 	hoverRemove bool
 	pressRemove bool
+	bound       bindSlot[bool] // BindSelected
 }
 
 // NewChip returns a focusable chip showing s.
@@ -309,6 +310,17 @@ func (c *Chip) SetText(s string) {
 
 // Selected reports whether a Selectable chip is selected.
 func (c *Chip) Selected() bool { return c.selected }
+
+// BindSelected keeps a Selectable chip's state and v in step until
+// unbind: the chip shows v's state now and whenever it changes (as
+// SetSelected), and the user's toggles set v before OnSelect is called.
+// Binding again (or BindSelected(nil)) ends the previous binding. See
+// Bind.
+//
+// Experimental: see Value.
+func (c *Chip) BindSelected(v *Value[bool]) (unbind func()) {
+	return c.bound.bind(v, c.SetSelected)
+}
 
 // SetSelected selects or deselects the chip without calling OnSelect.
 func (c *Chip) SetSelected(on bool) {
@@ -545,6 +557,7 @@ func (c *Chip) activate() {
 	}
 	if c.Selectable {
 		c.SetSelected(!c.selected)
+		c.bound.edited(c.selected)
 		if c.OnSelect != nil {
 			c.OnSelect(c.selected)
 		}

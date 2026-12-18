@@ -47,7 +47,9 @@ type SpinBox struct {
 	// Locale is the BCP 47 tag LocaleFormat uses (for example "de-DE" or
 	// "ar-EG"). Empty means the Root's locale; an invalid tag is ignored.
 	Locale string
-	// OnChange, if set, is called when the user changes the value.
+	// OnChange, if set, is called when the user changes the value
+	// (arrows, keys, typed text on Enter or leaving the box, assistive
+	// technology). SetValue does not call it.
 	OnChange func(v float64)
 	// Validate, if set, checks the value, as TextField.Validate checks
 	// text: nil accepts it, a FieldWarning accepts it with a warning,
@@ -65,7 +67,8 @@ type SpinBox struct {
 	repeat  func()
 	invalid bool
 	nf      *spinFmt
-	vmsg    fieldMsg // the validation message (SetError)
+	vmsg    fieldMsg          // the validation message (SetError)
+	bound   bindSlot[float64] // BindValue
 }
 
 const spinButtons = 22 // width of the arrow column
@@ -101,6 +104,17 @@ func (s *SpinBox) SetValue(v float64) {
 	if s.Validate != nil && s.vmsg.err != nil && s.value != old {
 		s.SetError(s.Validate(s.value))
 	}
+}
+
+// BindValue keeps the spin box's value and v in step until unbind: the
+// box shows v's value now and whenever it changes (clamped and rounded
+// as SetValue does; v keeps what was set), and the user's changes set v
+// before OnChange is called. Binding again (or BindValue(nil)) ends the
+// previous binding. See Bind.
+//
+// Experimental: see Value.
+func (s *SpinBox) BindValue(v *Value[float64]) (unbind func()) {
+	return s.bound.bind(v, s.SetValue)
 }
 
 // Field returns the text field inside, for its label or tooltip.
@@ -154,6 +168,9 @@ func (s *SpinBox) change(v float64) {
 	s.show()
 	if changed && s.Validate != nil {
 		s.SetError(s.Validate(v))
+	}
+	if changed {
+		s.bound.edited(v)
 	}
 	if changed && s.OnChange != nil {
 		s.OnChange(v)

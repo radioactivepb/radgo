@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("--- 0\n+++ 0\n@@ -1,2 +1 @@\n\n-\n@@ -7 +2 @@\n\n0")
+[]byte("\n\n\n")
+byte('\x1a')

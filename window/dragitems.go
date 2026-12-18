@@ -1,9 +1,6 @@
 package window
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
 // This file plans the pasteboard items of a drag out of a macOS window.
 // It has no build tag so its tests run everywhere; dnd_darwin.go builds
@@ -33,11 +30,13 @@ type dragItem struct {
 func dragItems(data map[string][]byte) []dragItem {
 	rest := map[string][]byte{}
 	var uris []string
+	seen := map[string]bool{}
 	for mime, bs := range data {
 		if isURIList(mime) {
 			// The list may be given under two spellings of the type.
 			for _, u := range uriListURIs(bs) {
-				if !slices.Contains(uris, u) {
+				if !seen[u] {
+					seen[u] = true
 					uris = append(uris, u)
 				}
 			}

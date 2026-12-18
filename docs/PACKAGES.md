@@ -185,6 +185,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`text/hyphen`](../text/hyphen) | finds the places where words may be hyphenated, using Liang's pattern algorithm: the same patterns and results as TeX, and as libhyphen, the hyphenation library of LibreOffice, Firefox and many other programs. |
 | [`text/hyphen/patterns`](../text/hyphen/patterns) | bundles the TeX hyphenation patterns of 77 languages (the hyph-utf8 collection that TeX Live ships), so an application can hyphenate without depending on what dictionaries are installed: |
 | [`text/intern`](../text/intern) | interns strings as small integers. |
+| [`text/linkify`](../text/linkify) | finds the URLs, e-mail addresses and domain names in plain text, so that a chat view, terminal, log viewer or notes app can make them clickable. |
 | [`text/ocr`](../text/ocr) | reads printed text from images. |
 | [`text/regex`](../text/regex) | implements ECMAScript (JavaScript) regular expressions: the RegExp pattern syntax and matching semantics of ECMA-262, including Annex B web-compatibility syntax, named groups (with duplicates in different alternatives), lookbehind, modifiers such as (?i:...), the u and v flags with Unicode 18 property escapes, set operations, \q{} string literals and the emoji properties of strings (\p{RGI_Emoji}). |
 | [`text/semver`](../text/semver) | parses, compares, formats and increments Semantic Versioning 2.0.0 version numbers (https://semver.org/spec/v2.0.0.html) and matches them against npm-style version ranges such as "^1.2.3". |

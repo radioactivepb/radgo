@@ -15,9 +15,9 @@ wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go 
 have not been run on a Mac yet, and its accessibility adapter
 (NSAccessibility) is tested in-process only, never with VoiceOver.
 Windows support is **experimental** too: it builds and vets for amd64,
-arm64 and 386 and has had little time on real Windows; native popups
-and drag and drop there are untested on real Windows, and accessibility
-is missing (see Known gaps).
+arm64 and 386 and has had little time on real Windows; native popups,
+drag and drop and accessibility (UI Automation) there are untested on
+real Windows (see Known gaps).
 [PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](DECISIONS.md) records the decisions made and why.
 

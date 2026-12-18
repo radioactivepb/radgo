@@ -14,39 +14,36 @@ import (
 func (b *Builder) expand(patterns []string) ([]string, error) {
 	var files []string
 	for _, p := range patterns {
-		abs := b.abs(p, ".")
-		if !hasMeta(filepath.ToSlash(abs)) {
-			fi, err := os.Stat(abs)
-			switch {
-			case os.IsNotExist(err):
-				continue
-			case err != nil:
-				return nil, err
-			case !fi.IsDir():
-				files = append(files, abs)
-				continue
-			}
-			err = b.walk(abs, func(f string) { files = append(files, f) })
-			if err != nil {
+		// Only what the caller wrote is a pattern: the project root
+		// may hold "[", "*" or "?" itself (#522).
+		base, pat := b.splitPattern(p)
+		full := filepath.Join(base, filepath.FromSlash(pat))
+		if !hasMeta(pat) {
+			var err error
+			if files, err = b.appendPath(files, full); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		// Split off the longest leading run of elements without
-		// pattern characters and walk from there.
-		elems := strings.Split(filepath.ToSlash(abs), "/")
+		// Walk from the longest leading run of elements without
+		// pattern characters.
+		elems := strings.Split(pat, "/")
 		i := 0
 		for i < len(elems) && !hasMeta(elems[i]) {
 			i++
 		}
-		root := filepath.FromSlash(strings.Join(elems[:i], "/"))
-		if root == "" {
-			root = "/"
-		}
-		pat := elems[i:]
-		for _, e := range pat {
+		root := globRoot(base, elems[:i])
+		elems = elems[i:]
+		for _, e := range elems {
 			if _, err := path.Match(e, ""); err != nil {
 				return nil, &os.PathError{Op: "match", Path: p, Err: err}
+			}
+		}
+		// "icon [large].png" may be the name of a file: what exists
+		// under the pattern's own name is an input as well.
+		if _, err := os.Lstat(full); err == nil {
+			if files, err = b.appendPath(files, full); err != nil {
+				return nil, err
 			}
 		}
 		if _, err := os.Stat(root); err != nil {
@@ -57,7 +54,7 @@ func (b *Builder) expand(patterns []string) ([]string, error) {
 		}
 		err := b.walk(root, func(f string) {
 			rel, err := filepath.Rel(root, f)
-			if err == nil && matchElems(pat, strings.Split(filepath.ToSlash(rel), "/")) {
+			if err == nil && matchElems(elems, strings.Split(filepath.ToSlash(rel), "/")) {
 				files = append(files, f)
 			}
 		})
@@ -66,6 +63,65 @@ func (b *Builder) expand(patterns []string) ([]string, error) {
 		}
 	}
 	return dedupSorted(files), nil
+}
+
+// expandPaths is expand for paths that are never patterns, such as a
+// step's outputs: each is a file or a directory (every file under it),
+// whatever characters its name holds.
+func (b *Builder) expandPaths(paths []string) ([]string, error) {
+	var files []string
+	for _, p := range paths {
+		var err error
+		if files, err = b.appendPath(files, b.abs(p, ".")); err != nil {
+			return nil, err
+		}
+	}
+	return dedupSorted(files), nil
+}
+
+// appendPath appends the file abs, or every file under the directory
+// abs, to files. A path that does not exist adds nothing.
+func (b *Builder) appendPath(files []string, abs string) ([]string, error) {
+	fi, err := os.Stat(abs)
+	switch {
+	case os.IsNotExist(err):
+		return files, nil
+	case err != nil:
+		return nil, err
+	case !fi.IsDir():
+		return append(files, abs), nil
+	}
+	err = b.walk(abs, func(f string) { files = append(files, f) })
+	return files, err
+}
+
+// splitPattern splits an input pattern into the directory it is
+// relative to, which is taken as it is, and the cleaned, slash-separated
+// pattern below it. That directory is the project root for a relative
+// pattern and for an absolute one that lies in the project; for any
+// other absolute pattern it is the root of its volume ("/", `C:\`).
+func (b *Builder) splitPattern(p string) (base, pat string) {
+	if !filepath.IsAbs(p) {
+		return b.dir, filepath.ToSlash(filepath.Clean(p))
+	}
+	p = filepath.Clean(p)
+	if rel, err := filepath.Rel(b.dir, p); err == nil && filepath.IsLocal(rel) {
+		return b.dir, filepath.ToSlash(rel)
+	}
+	base = filepath.VolumeName(p) + string(filepath.Separator)
+	pat = strings.TrimLeft(filepath.ToSlash(p[len(filepath.VolumeName(p)):]), "/")
+	if pat == "" {
+		pat = "."
+	}
+	return base, pat
+}
+
+// globRoot joins base with the leading pattern elements that hold no
+// pattern characters. filepath.Join keeps the separator of a volume
+// root, so a pattern at a drive root is searched from `C:\` and not
+// from "C:", which is the current directory on that drive.
+func globRoot(base string, lead []string) string {
+	return filepath.Join(append([]string{base}, lead...)...)
 }
 
 // walk calls fn for every regular file (or symlink to one) under root,

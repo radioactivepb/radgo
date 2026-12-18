@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -150,7 +151,10 @@ type Result struct {
 
 // File downloads rawURL to the file name, replacing it if it exists. The
 // data goes to name+PartSuffix first, which a later call resumes if this
-// one fails or is cancelled; see the package documentation.
+// one fails or is cancelled; see the package documentation. A ".part"
+// file that is a symbolic link or not a regular file is refused with
+// atomicfile.ErrNotRegular, and a symbolic link at the ".part.meta" name
+// is removed.
 //
 // File returns a *StatusError for a status that is not worth retrying,
 // an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error
@@ -176,7 +180,10 @@ func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, erro
 // last segment of the final URL's path, else "download", made safe with
 // SafeName. When dir already has a file of that name, " (1)", " (2)" and
 // so on are added before the extension; a ".part" file left by an earlier
-// call for the same name and the same remote file is resumed. Result.Name
+// call for the same name and the same remote file is resumed, and a name
+// whose ".part" file belongs to another download (one running now, or
+// one holding data of another file or with no validator) is skipped like
+// a taken name. Result.Name
 // is the path chosen. Errors are those of File.
 func ToDir(ctx context.Context, rawURL, dir string, opt *Options) (*Result, error) {
 	fi, err := os.Stat(dir)
@@ -317,20 +324,60 @@ func (j *job) feed(p []byte) {
 // openPart opens and locks the ".part" file of j.name and takes over the
 // bytes in it when the stored validator allows a resume.
 func (j *job) openPart() error {
-	name := j.name + PartSuffix
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o666)
+	f, err := lockPart(j.name + PartSuffix)
 	if err != nil {
-		return retry.Permanent(fmt.Errorf("download: %w", err))
+		return err
+	}
+	j.part = f
+	return j.takeOver()
+}
+
+// lockPart opens name, creating it if needed, and locks it. It refuses
+// anything but a regular file, so that a symbolic link planted at name
+// cannot make a later truncate or write reach another file, and checks
+// after locking that name is still the file locked: another download
+// may have renamed it into place in between.
+func lockPart(name string) (*os.File, error) {
+	if fi, err := os.Lstat(name); err == nil && !fi.Mode().IsRegular() {
+		return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
+	}
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|oNoFollow, 0o666)
+	if err != nil {
+		if fi, lerr := os.Lstat(name); lerr == nil && !fi.Mode().IsRegular() {
+			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
+		}
+		return nil, retry.Permanent(fmt.Errorf("download: %w", err))
 	}
 	if err := flock.TryLock(f, flock.Exclusive); err != nil && !errors.Is(err, errors.ErrUnsupported) {
 		f.Close()
 		if errors.Is(err, flock.ErrLocked) {
-			return retry.Permanent(fmt.Errorf("%w: %s", ErrBusy, name))
+			return nil, retry.Permanent(fmt.Errorf("%w: %s", ErrBusy, name))
 		}
-		return retry.Permanent(fmt.Errorf("download: %w", err))
+		return nil, retry.Permanent(fmt.Errorf("download: %w", err))
 	}
-	j.part = f
 	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, retry.Permanent(fmt.Errorf("download: %w", err))
+	}
+	lfi, err := os.Lstat(name)
+	if err != nil || !lfi.Mode().IsRegular() || !os.SameFile(fi, lfi) {
+		f.Close()
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, retry.Permanent(fmt.Errorf("download: %w", err))
+		}
+		if err == nil && !lfi.Mode().IsRegular() {
+			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
+		}
+		return nil, retry.Permanent(fmt.Errorf("%w: %s", ErrBusy, name))
+	}
+	return f, nil
+}
+
+// takeOver takes over the bytes in the open ".part" file when the stored
+// validator allows a resume, and empties it otherwise.
+func (j *job) takeOver() error {
+	fi, err := j.part.Stat()
 	if err != nil {
 		return retry.Permanent(fmt.Errorf("download: %w", err))
 	}
@@ -340,7 +387,7 @@ func (j *job) openPart() error {
 	}
 	// Feed the hashes from what is already there.
 	if j.hash != nil || j.verifier != nil {
-		sr := io.NewSectionReader(f, 0, fi.Size())
+		sr := io.NewSectionReader(j.part, 0, fi.Size())
 		if _, err := io.Copy(writerFunc(func(p []byte) (int, error) { j.feed(p); return len(p), nil }), sr); err != nil {
 			return retry.Permanent(fmt.Errorf("download: %w", err))
 		}
@@ -426,8 +473,7 @@ func (j *job) attempt(ctx context.Context) error {
 			if err := j.pickName(resp); err != nil {
 				return err
 			}
-		}
-		if err := j.openPart(); err != nil {
+		} else if err := j.openPart(); err != nil {
 			return err
 		}
 		if j.off > 0 {
@@ -506,7 +552,34 @@ func (j *job) saveValidator(resp *http.Response) error {
 		}
 		return nil
 	}
-	if err := atomicfile.WriteFile(j.name+MetaSuffix, j.val.marshal(), nil); err != nil {
+	return writeMeta(j.name+MetaSuffix, j.val.marshal())
+}
+
+// writeMeta puts data in the validator file name atomically. The data is
+// written to a temporary file with a short name, so that a target name
+// near the file system's limit still works, and renamed over name. The
+// validator file is the package's own: a symbolic link or anything else
+// that is not a regular file at name is removed first, so nothing is
+// written through it.
+func writeMeta(name string, data []byte) error {
+	if fi, err := os.Lstat(name); err == nil && !fi.Mode().IsRegular() {
+		if err := os.Remove(name); err != nil {
+			return retry.Permanent(fmt.Errorf("download: %w", err))
+		}
+	}
+	f, err := os.CreateTemp(filepath.Dir(name), ".download-*.tmp")
+	if err != nil {
+		return retry.Permanent(fmt.Errorf("download: %w", err))
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = atomicfile.Rename(f.Name(), name, nil)
+	}
+	if err != nil {
+		os.Remove(f.Name())
 		return retry.Permanent(fmt.Errorf("download: %w", err))
 	}
 	return nil
@@ -573,8 +646,15 @@ func (j *job) finish() error {
 		j.discard()
 		return err
 	}
+	// Rename while still holding the lock, so that no other download can
+	// take the ".part" file in between; Windows cannot rename an open
+	// file, and its lock is released by closing.
+	if runtime.GOOS == "windows" {
+		j.closePart()
+	}
+	err = atomicfile.Rename(j.name+PartSuffix, j.name, nil)
 	j.closePart()
-	if err := atomicfile.Rename(j.name+PartSuffix, j.name, nil); err != nil {
+	if err != nil {
 		return err
 	}
 	os.Remove(j.name + MetaSuffix)
@@ -629,11 +709,34 @@ func (j *job) pickName(resp *http.Response) error {
 		base = "download"
 	}
 	for i := range maxNumbered {
-		p := filepath.Join(j.dir, numbered(base, i))
-		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-			j.name = p
-			return nil
+		p := filepath.Join(j.dir, numberedMax(base, i, maxToDirBytes))
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
+		// Skip a name whose ".part" file belongs to another download: one
+		// running now (locked), one that is not a regular file, or one
+		// holding data that is not this file's, which that download may
+		// still resume.
+		f, err := lockPart(p + PartSuffix)
+		if err != nil {
+			if errors.Is(err, ErrBusy) || errors.Is(err, atomicfile.ErrNotRegular) {
+				continue
+			}
+			return err
+		}
+		fi, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return retry.Permanent(fmt.Errorf("download: %w", err))
+		}
+		if fi.Size() > 0 {
+			if v, ok := readMeta(p + MetaSuffix); !ok || !v.matches(resp) {
+				f.Close()
+				continue
+			}
+		}
+		j.name, j.part = p, f
+		return j.takeOver()
 	}
 	return retry.Permanent(fmt.Errorf("download: no free name for %q in %s", base, j.dir))
 }

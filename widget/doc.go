@@ -162,6 +162,24 @@
 // been checked in the tree AccessTree builds, not yet with Orca,
 // VoiceOver or Narrator.
 //
+// # Zoom
+//
+// Root.SetUIScale zooms the whole interface, as a browser does: 1.25
+// makes text, controls, icons, borders and gaps a quarter larger, and a
+// quarter less fits in the window. It is a factor on top of the
+// window's HiDPI scale. An app that sets FollowTextScale also has it
+// multiplied, while FollowSystem is on, by the desktop's text size
+// setting (window.AppearanceEvent.TextScale: GNOME's text scaling
+// factor, Windows' "Text size"); by default that setting does not zoom
+// the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual
+// 50 to 300 percent; ZoomKeys binds them to Primary+Plus, Minus and 0,
+// or a View menu can (see the Root.ZoomIn example). Widgets need do
+// nothing: the Root lays the tree out in the window's size divided by
+// the scale and paints at the window's scale times it, so their
+// logical pixels simply get larger. The Root does not remember the
+// scale; save it from OnUIScaleChange. Following the desktop's text
+// size has not been run on a real GNOME or Windows desktop.
+//
 // # The event loop
 //
 // widget.Run(app, root) is the whole loop: it handles events, draws

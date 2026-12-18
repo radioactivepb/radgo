@@ -144,15 +144,17 @@ func (m *menu) view() (top, h float64) {
 }
 
 // scale is the device pixels per logical pixel the menu is drawn at:
-// its native popup's, else the root's, else 1.
+// its native popup's, else the root's, else 1. Both include the UI
+// scale.
 func (m *menu) scale() float64 {
-	if m.layer != nil && m.layer.win != nil {
-		if v := m.layer.win.Scale(); v > 0 {
+	r := m.Root()
+	if m.layer != nil && m.layer.win != nil && r != nil {
+		if v := m.layer.win.Scale() * r.zoom(); v > 0 {
 			return v
 		}
 	}
-	if r := m.Root(); r != nil {
-		if v := r.host.Scale(); v > 0 {
+	if r != nil {
+		if v := r.scale(); v > 0 {
 			return v
 		}
 	}

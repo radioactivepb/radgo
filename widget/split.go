@@ -25,7 +25,8 @@ type SplitView struct {
 	// MinFirst and MinSecond are the smallest sizes the panes may be
 	// given, in logical pixels.
 	MinFirst, MinSecond float64
-	// OnChange, if set, is called when the user moves the divider.
+	// OnChange, if set, is called when the user moves the divider (drag,
+	// keys, assistive technology). SetRatio does not call it.
 	OnChange func(ratio float64)
 
 	first, second Widget

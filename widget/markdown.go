@@ -259,8 +259,9 @@ type MarkdownView struct {
 	// Options selects the Markdown dialect; nil means GFM. A change
 	// takes effect at the next SetMarkdown.
 	Options *markdown.Options
-	// OnEdit is called with new source after the view changed it (a
-	// task box was ticked). The view already shows the new source.
+	// OnEdit is called with new source after the view changed it (the
+	// user ticked a task box). The view already shows the new source.
+	// SetMarkdown does not call it.
 	OnEdit func(src string)
 	// OnReplace, if set, is called before OnEdit with the change alone:
 	// bytes [start, end) of the old source became text. The offsets are

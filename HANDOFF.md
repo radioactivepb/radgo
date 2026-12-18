@@ -1,6 +1,6 @@
 # Hand-off: radlib-go and radui-go
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 2 AM CT** (deep hunt 9, docs, feature run-through, 11 new 2.1 branches). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 8 AM CT** (bug dive: 27 bugs fixed for 2.0; feature dive: 45 issues; 16 more 2.1 branches). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
 Read in this order:
 1. This file.
@@ -38,7 +38,7 @@ Read in this order:
 - **`v2` (2.0):** module paths are `.../radlib-go/v2` and `.../radui-go/v2`. radui v2 pins radlib/v2 by pseudo-version.
   - After a radlib v2 change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha> && go mod tidy`.
   - Then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
-- **v2 heads (Dec 18, ~1 AM CT):** radlib `v2` is the HANDOFF commit after f971b26a (code 7cc5b81a). radui `v2` is the HANDOFF commit after d84c8ac (code 27368c19); its go.mod pins radlib 7cc5b81a. The tag steps below re-pin radui to the tagged radlib anyway.
+- **v2 heads (Dec 18, ~8 AM CT):** radlib `v2` is the HANDOFF commit after 443148b2 (code 443148b2). radui `v2` code is 97f41e0; its go.mod pins radlib 443148b2. The tag steps below re-pin radui to the tagged radlib anyway.
 - **Other server branches:**
   - The 15 `v2-<issue>-<slug>` branches are 2.1 work; see section 5.
   - radui `bench-data` is data for the bench job. Keep it.
@@ -57,7 +57,7 @@ Read in this order:
 - The reports are in `reviews/archive-2026-12-18/project-files-reviews/fable-2.0/`.
 - **Deep hunt 9 (Dec 18, Josh asked; Fable + Opus per repo)** found 16 bugs: radlib #455-#463, radui #215-#221 (2 high: radui #215 GNOME Wayland popup/drag serial, #216 CodeEditor CRLF panic). All fixed, reviewed by Opus, merged to v2 and closed. Reports: `/mnt/project-files/reviews/deep-hunt-2026-12-18/` (project folder; archive it at the next handoff). Not covered (listed in the reports): net/quic, http3, ssh in depth, 99 of 161 fuzz targets, most of the macOS and Windows backends. Low follow-ups not filed: sqlite `DEFAULT -'abc'` and `-0.0` edge cases.
 
-**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib c204c6d1 and radui 27368c19 (re-pinned Dec 18 after the hunt-9 fixes and a flaky qr timing test; Mac and Win x64 passed on the earlier pins). The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
+**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib 443148b2 and radui 97f41e0 (re-pinned Dec 18 after the bug-dive fixes; Mac and Win x64 passed on earlier pins; new hand checks MD1 (Mac) and WD1 (Windows) cover the dive fixes). The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
 
 | Machine | Status |
 |---|---|
@@ -76,7 +76,9 @@ Runner flags (bash / PowerShell):
 
 Failure lines print whole in bright red.
 
-**Open in milestone v2.0.0:** nothing (Dec 18). #454, #224, #122 and #52 were done and closed Dec 18 on Josh's ask.
+**Bug dive (Dec 18, Josh asked):** sweeps by Sonnet high, Opus medium and Fable medium per repo; Fable medium confirmed every report; Fable high fixed; Opus reviewed; findings fixed; merged to v2 and closed: radlib #522-#533 and #536, radui #253-#266. Behaviour changes are in both `release/v2.0.0-notes.md`. radui #262 #265 #266 (macOS) are compile/vet only: kit item MD1 checks them. Reports: `/mnt/project-files/reviews/bug-dive-2026-12-18/` (archive at the next handoff).
+
+**Open in milestone v2.0.0:** nothing (Dec 18, ~8 AM CT).
 
 **Other open items:**
 - The bench job needs token write access to push to `bench-data`. Josh has to grant it.
@@ -122,6 +124,16 @@ There are 15 feature branches. All are pushed, reviewed twice and confirmed appr
 - Merge conflicts expected only in DECISIONS.md (append lines: keep both) plus those listed in each issue comment; #50 vs v2-49 has 5 trivial conflicts. Regenerate radui widget/README.md once after the batch. 2.1 notes need: Root.Layout second pass, #50 IME change, new widget API under the v2 promise.
 - Open nits (not filed): app/settings reserved-key check only sees default values; Reload with pending changes + damaged file skips system/env reload; sqlite DEFAULT -'abc' / -0.0.
 - Bugs still open need Josh: radlib #15 #51 (DWG data), radui #20 (HiDPI on real machines), #214 (after 2.1 merges).
+
+**Built Dec 18 (morning), reviewed by Opus, findings fixed, NOT merged (merge after the v2.0.0 tag):**
+- radlib: `v2-468-uuid` (f04ee1ec), `v2-467-term` (1764772e, adds encoding/terminfo.Lookup), `v2-498-crash` (ec50099c), `v2-500-fswatch-debounce` (feb6799b; Ignore is a method, not an Options field, to keep Options comparable), `v2-534-http3-idna` (101894de), `v2-496-sysproxy` (50d17408; macOS + GNOME-without-portal not done, keep #496 open), `v2-497-assoc-windows` (8a48f9fd; registry code never run on Windows).
+- radui: `v2-271-banner` (378c104), `v2-234-small-widgets` (99c6d86), `v2-232-validation` (23e5352), `v2-269-textfield-depth` (96432f8, **built on v2-232: merge after it**), `v2-272-ui-scale` (9516ca5; desktop text scale is opt-in via FollowTextScale), `v2-233-wrap-overflow` (af481fb), `v2-268-translations` (ac3440a; slice 1 only, keep #268 open), `v2-236-a11y` (c01aeb8), `v2-270-rename-typeahead` (30517cd; GridView part waits for #225).
+- The re-reviews of the last fix-ups on 534/496/497/233/268/269/270/236 were not run; give them a quick Opus pass before merging.
+- Merge notes: v2-269 commit 840056a and v2-224-varlist both fix Root.Layout dropping a Relayout made during Arrange: keep one. v2-224 vs v2-234 (List.syncRows placeholder) and v2-224 vs v2-270 (rename editor in syncVar, placeEditor must use rowSpan) need hand merges, described in each branch's DECISIONS line. Whichever of v2-233 / v2-268 merges second adds `Strings.More`; every branch with a new built-in string adds a Strings field after v2-268. v2-236's a11y.Invalid wires into v2-232's accessWalk hook. Regenerate READMEs after each batch.
+- Rule (lead, Dec 18): new API in a Stable package carries no per-symbol status marker; behaviour not yet checked on a real desktop goes in the 2.1 smoke list and gates the v2.1.0 tag, not the merge.
+- Follow-up issues filed: radlib #534 (done on branch), #535 highlight step budget; radui #285 clear/reveal buttons keyboard + a11y.
+
+**Feature dive (Dec 18, Josh asked):** Opus and Fable surveyed again; Fable sorted 45 new issues (radlib #495-#521, radui #267-#284) onto 2.1/2.2/backlog; table: `/mnt/project-files/reviews/feature-dive-2026-12-18/SORTED.md`.
 
 **New 2.1/2.2 issues (Dec 18 feature run-through):** Opus surveyed both repos for app-useful gaps; Fable sorted them per Josh's rule (2.1 = immediately useful, 2.2 = somewhat useful, v2.x-backlog = nice to have) and filed 62 `feature` issues: radlib #464-#494, radui #222-#252 (radui v2.x-backlog milestone created). Lead accepted Fable's sort. Josh lets the lead pick milestones for new ideas without asking. Table and build order: `/mnt/project-files/reviews/feature-runthrough-2026-12-18/SORTED.md`. v2.1.0 is now large (26 new issues on top of the 15 branches).
 

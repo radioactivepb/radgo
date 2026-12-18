@@ -3598,7 +3598,9 @@ type DatePicker struct {
     // DateStyle is how the date is written: "short", "medium" (the
     // default), "long" or "full", as in Intl.DateTimeFormat.
     DateStyle string
-    // Placeholder is shown while no date is chosen.
+    // Placeholder is shown while no date is chosen. NewDatePicker sets
+    // it to the Root's Strings.PickADate ("Pick a date" in English),
+    // and SetStrings changes it while the app has not.
     Placeholder string
     // contains filtered or unexported fields
 }
@@ -8405,7 +8407,7 @@ Text returns the status message.
 
 Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order. Set a Root's table with Root.SetStrings; a field left empty keeps its English default, so an app overrides only the entries it translates.
 
-Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder) are the app's own and are shown as given.
+Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
 
 New fields may be added in later minor releases, always with an English default, so build a Strings with named fields.
 
@@ -8453,6 +8455,14 @@ type Strings struct {
     Hue                  string // "Hue"
     Opacity              string // "Opacity"
     Colour               string // "Colour"
+    // Swatches is the accessible name of ColorPicker's swatch grid.
+    Swatches string // "Swatches"
+
+    // Done is the accessible name of a DocView task list checkbox.
+    Done string // "Done"
+
+    // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
+    PickADate string // "Pick a date"
 }
 ```
 

@@ -1,7 +1,7 @@
 package markdown
 
 import (
-	"git.radon.win/radon/radlib-go/v2/text/linkify"
+	"git.radon.win/radon/radlib-go/v2/internal/autolink"
 )
 
 // autolinkTree finds GFM extended autolinks (www., http://, https://,
@@ -32,16 +32,17 @@ func isAlnum(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
-// gfmLinks are text/linkify's options for GFM's extended autolinks.
-var gfmLinks = &linkify.Options{GFM: true}
+// gfmLinks are the finder's options for GFM's extended autolinks. The
+// finder is text/linkify's, without its Public Suffix List (#537).
+var gfmLinks = autolink.Options{GFM: true, Schemes: []string{"http", "https", "ftp"}}
 
 // autolinkText links the autolinks in t, splitting it around each. It
-// reports false if the node budget ran out. text/linkify finds them all
+// reports false if the node budget ran out. internal/autolink finds them all
 // in one linear pass; t then moves to the Text after each link.
 func autolinkText(t *Node, bp *blockParser) bool {
 	m := bp.litMapOf(t)
 	base := 0 // offset of t.Literal in the original Literal
-	for _, l := range linkify.Find(t.Literal, gfmLinks) {
+	for _, l := range autolink.Find(t.Literal, gfmLinks) {
 		s := t.Literal
 		start, end := l.Start-base, l.End-base
 		before, link, after := s[:start], s[start:end], s[end:]

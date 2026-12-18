@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
+	"time"
 
 	"git.radon.win/radon/radlib-go/v2/sys/portal"
 )
@@ -60,6 +62,28 @@ func ExamplePortal_OpenURI() {
 		return
 	}
 	if err := p.OpenURI(ctx, "", "https://example.com/", false); err != nil {
+		log.Print(err)
+	}
+}
+
+// Show a file in its folder from inside a sandbox, with it selected
+// where the file manager supports that.
+func ExamplePortal_OpenDirectory() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	f, err := os.Open("/home/me/Downloads/report.pdf")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := p.OpenDirectory(ctx, "", f); err != nil {
 		log.Print(err)
 	}
 }

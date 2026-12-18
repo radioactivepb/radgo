@@ -52,7 +52,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`crypto/scrypt`](../crypto/scrypt) | implements the scrypt key derivation function (RFC 7914). |
 | [`doc/docx`](../doc/docx) | reads and writes Word documents (.docx, Office Open XML WordprocessingML) and converts them to and from Markdown. |
 | [`doc/epub`](../doc/epub) | reads and writes EPUB e-books (EPUB 2 and 3). |
-| [`doc/markdown`](../doc/markdown) | parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML. |
+| [`doc/markdown`](../doc/markdown) | parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML; converts HTML to Markdown (FromHTML). |
 | [`doc/odf`](../doc/odf) | reads OpenDocument text documents and spreadsheets (.odt, .ods, their templates, and the flat XML .fodt and .fods), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office. |
 | [`doc/pdf`](../doc/pdf) | reads and writes PDF files. |
 | [`doc/rtf`](../doc/rtf) | reads Rich Text Format documents (.rtf), as written by Word, WordPad, LibreOffice, TextEdit and many other programs, into the doc/docx document model. |
@@ -227,6 +227,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`web/css/selector`](../web/css/selector) | parses and matches CSS selectors (Selectors Level 4, with CSS Nesting and CSS Namespaces), as browsers do for style rules and querySelectorAll. |
 | [`web/fetch`](../web/fetch) | is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. |
 | [`web/html`](../web/html) | parses HTML the way browsers do. |
+| [`web/html/sanitize`](../web/html/sanitize) | reduces untrusted HTML to an allow-list of elements, attributes and URL schemes, for apps that store, export, forward or show HTML they did not write: feed content and podcast show notes, chat messages with HTML bodies, mail previews, pasted rich text and Markdown with raw HTML. |
 | [`web/origin`](../web/origin) | is the web origin model of the HTML Standard (7.1 "Origin") and the URL Standard (4.7 "origin"): tuple and opaque origins, their serialization, same-origin and same-site comparison, schemeful sites, the Sec-Fetch-Site relation, and the origin rules for blob:, data:, about:blank, file: and sandboxed frames. |
 | [`web/pagemeta`](../web/pagemeta) | reads the metadata in a web page's head that link previews, bookmarks and feed readers need: the title, description, canonical URL and site name, Open Graph and Twitter Card images and videos, oEmbed discovery links, the page's icons (with the best size picked for a given pixel size) and its feeds (RSS, Atom and JSON Feed autodiscovery). |
 | [`web/sri`](../web/sri) | implements Subresource Integrity (W3C SRI): parsing integrity metadata such as "sha384-oqVu...", checking fetched bytes against it, and computing it for a file. |

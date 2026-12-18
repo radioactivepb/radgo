@@ -271,7 +271,7 @@ type Body struct {
 func (b *Body) Close() error
 ```
 
-Close releases the body. If it was not read to io.EOF, the rest is abandoned: the stream is reset in both directions, which also stops sending the request body. Close always returns nil and may be called more than once.
+Close releases the body. If it was not read to io.EOF, the rest is abandoned: the stream is reset in both directions, which also stops sending the request body. If it was read to io.EOF while the request body is still being sent (the server answered before it had read the whole request), Close stops that upload by resetting the send side with H3\_REQUEST\_CANCELLED; a request already sent in full is left alone. Close always returns nil and may be called more than once.
 
 <a name="Body.Read"></a>
 ### func (\*Body) Read

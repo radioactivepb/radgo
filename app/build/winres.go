@@ -35,7 +35,8 @@ type WinResources struct {
 	// Every entry of an ICO file is used. When two images have the same
 	// size and depth, the first is kept. Windows picks the closest size
 	// for each use: give 16, 20, 24, 32, 40, 48, 64 and 256 for a sharp
-	// icon at every scale.
+	// icon at every scale. Syso fails when Icons is not empty but none
+	// of the files gives an image (only PNGs over 256 pixels).
 	Icons []string
 	// Version is the program's version, such as "1.2.0" or
 	// "1.2.0-3-g1a2b3c4". It is shown as is; its leading numbers (up to
@@ -188,8 +189,14 @@ func winIconImages(files []string) ([]winIcon, error) {
 			}
 		}
 	}
+	if len(files) > 0 && len(out) == 0 {
+		return nil, errNoIconImage
+	}
 	return out, nil
 }
+
+// errNoIconImage: WinResources.Icons gave no image of 256 pixels or less.
+var errNoIconImage = errors.New("build: icon: no image of 256 pixels or less in the icon files")
 
 // winPNGIcon returns the PNG in data as one icon image, or none when it
 // is over 256 pixels.
@@ -453,23 +460,29 @@ func winDefaultManifest(name, version string) []byte {
 
 // winAssemblyName returns name as an assembly identity name: letters,
 // digits, dots, hyphens and underscores only ("Program" when nothing is
-// left).
+// left). A run of spaces and dots becomes one dot, or nothing next to a
+// hyphen or underscore: "My  App" is My.App, "A - B" is A-B.
 func winAssemblyName(name string) string {
-	b := []byte(name)
-	out := b[:0]
-	for _, c := range b {
+	var out []byte
+	sep := false
+	for _, c := range []byte(name) {
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
+		case c == ' ' || c == '.':
+			sep = true
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
+			if sep && len(out) > 0 {
+				if last := out[len(out)-1]; last != '-' && last != '_' && c != '-' && c != '_' {
+					out = append(out, '.')
+				}
+			}
+			sep = false
 			out = append(out, c)
-		case c == ' ':
-			out = append(out, '.')
 		}
 	}
-	s := strings.Trim(string(out), ".")
-	if s == "" {
+	if len(out) == 0 {
 		return "Program"
 	}
-	return s
+	return string(out)
 }
 
 // winResource is one resource: type, ID and data.

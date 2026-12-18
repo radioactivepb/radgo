@@ -4,6 +4,7 @@ All notable changes to radlib-go. Full notes for each release are in `release/vX
 
 ## Unreleased (v2.1)
 
+- app/build: Builder.App now embeds Windows resources (icon, version information, manifest) in Windows programs by writing zz_appbuild_windows_ARCH.syso into the main package's directory; add it to .gitignore (an untracked file marks the build as modified in its VCS information), or set the new AppSpec.NoWindowsResources to keep the 2.0 behaviour. An AppSpec.Icon func is now also called at 20, 24 and 40 pixels (#495).
 - storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv 2.0 does not read: 2.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
 
 ## v2.0.0 (2026-12-18)

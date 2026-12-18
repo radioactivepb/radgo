@@ -374,6 +374,9 @@ func TestWinResErrors(t *testing.T) {
 	if _, err := (&WinResources{Icons: []string{big}}).Syso("amd64"); err == nil || !strings.Contains(err.Error(), "over 16 MiB") {
 		t.Errorf("big file: %v", err)
 	}
+	if _, err := (&WinResources{Icons: []string{winresPNG(t, dir, 512, 512)}}).Syso("amd64"); !errors.Is(err, errNoIconImage) {
+		t.Errorf("only a 512-pixel icon: %v", err)
+	}
 }
 
 func TestWinResVersionNumbers(t *testing.T) {
@@ -399,7 +402,7 @@ func TestWinResVersionNumbers(t *testing.T) {
 	if _, err := winVersionNumbers("1.65536"); err == nil {
 		t.Error("no error over 65535")
 	}
-	for in, want := range map[string]string{"Hello World": "Hello.World", "org.example.Pad": "org.example.Pad", "Ünï": "n", "": "Program", "  ": "Program"} {
+	for in, want := range map[string]string{"Hello World": "Hello.World", "org.example.Pad": "org.example.Pad", "Ünï": "n", "": "Program", "  ": "Program", "My  App": "My.App", "A - B": "A-B", "a..b. c": "a.b.c", " x_ y ": "x_y", ".v.": "v"} {
 		if got := winAssemblyName(in); got != want {
 			t.Errorf("assembly name %q = %q", in, got)
 		}
@@ -458,7 +461,10 @@ func TestWinResLink(t *testing.T) {
 	// out.
 	other, _ := (&WinResources{ProductName: "rsrc"}).Syso("amd64")
 	writeFile(t, filepath.Join(dir, "cmd/hello/rsrc_windows_amd64.syso"), string(other))
-	os.Remove(filepath.Join(dir, "cmd/hello", winSysoName("amd64")))
+	// The zz_ file of the first build stays: App must remove it.
+	if _, err := os.Stat(filepath.Join(dir, "cmd/hello", winSysoName("amd64"))); err != nil {
+		t.Fatal(err)
+	}
 	b, _ = newTest(t, dir, "exe")
 	b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("windows/amd64"), Windows: r})
 	var se *StepError
@@ -476,6 +482,39 @@ func TestWinResLink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "cmd/hello", winSysoName("amd64"))); !os.IsNotExist(err) {
 		t.Errorf("App wrote resources next to another file: %v", err)
+	}
+
+	// NoWindowsResources: App writes nothing into the package.
+	os.Remove(filepath.Join(dir, "cmd/hello/rsrc_windows_amd64.syso"))
+	b, _ = newTest(t, dir, "-Dversion=1.0", "binaries")
+	b.App(&AppSpec{App: pack.App{ID: "com.example.Hello", Name: "Hello"}, Main: "./cmd/hello", Targets: MustTargets("windows/amd64"), NoWindowsResources: true})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cmd/hello", winSysoName("amd64"))); !os.IsNotExist(err) {
+		t.Errorf("NoWindowsResources wrote resources: %v", err)
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, "dist/bin/windows-amd64/hello.exe"))
+	if f, err := pe.NewFile(bytes.NewReader(data)); err != nil {
+		t.Error(err)
+	} else if f.Section(".rsrc") != nil {
+		t.Error("NoWindowsResources: program has resources")
+	}
+
+	// App with only icons over 256 pixels leaves the icon out.
+	big := winresPNG(t, dir, 512, 512)
+	b, _ = newTest(t, dir, "-Dversion=1.0", "binaries")
+	b.App(&AppSpec{App: pack.App{ID: "com.example.Hello", Name: "Hello", Icons: []string{big}}, Main: "./cmd/hello", Targets: MustTargets("windows/amd64")})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, "dist/bin/windows-amd64/hello.exe"))
+	res := winresParse(t, data, true)
+	if _, ok := res[winresKey{winRTGroupIcon, 1}]; ok {
+		t.Error("icon from a 512-pixel PNG")
+	}
+	if _, ok := res[winresKey{winRTVersion, 1}]; !ok {
+		t.Error("no version information")
 	}
 }
 

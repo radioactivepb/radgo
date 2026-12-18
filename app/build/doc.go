@@ -99,8 +99,9 @@
 // from its pack.App and icon. The default manifest declares
 // per-monitor (v2) DPI awareness, the UTF-8 code page, long path
 // awareness and common controls version 6, and asks for no elevation.
-// Add zz_appbuild_windows_*.syso to .gitignore. [WinResources.Syso]
-// writes the same object without a build step.
+// Add zz_appbuild_windows_*.syso to .gitignore, or set
+// [AppSpec].NoWindowsResources to keep App from writing it.
+// [WinResources.Syso] writes the same object without a build step.
 //
 // # Caching
 //

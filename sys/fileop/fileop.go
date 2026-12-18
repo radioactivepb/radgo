@@ -854,13 +854,40 @@ func linkLeadsTo(src string, d fs.FileInfo) bool {
 	return false
 }
 
+// windowsPaths makes rootTarget use Windows rules; a variable so tests
+// can check them on any system.
+var windowsPaths = runtime.GOOS == "windows"
+
+// rootTarget reports whether the link target t is absolute, and returns it
+// ready to use as a path when it is. With Windows rules a target with a
+// volume name (C:\x, C:x, \\server\share\x) is used as it is, and one
+// that starts with a separator but has no volume (\foo) is rooted on the
+// drive of the link, vol (filepath.VolumeName of its path), as Windows
+// resolves it (#455): neither may be joined onto the link's folder.
+func rootTarget(t, vol string, windows bool) (string, bool) {
+	if !windows {
+		return t, filepath.IsAbs(t)
+	}
+	sep := func(c byte) bool { return c == '\\' || c == '/' }
+	switch {
+	case filepath.VolumeName(t) != "",
+		len(t) >= 2 && t[1] == ':' && ('a' <= t[0]|0x20 && t[0]|0x20 <= 'z'),
+		len(t) >= 2 && sep(t[0]) && sep(t[1]):
+		return t, true
+	case t != "" && sep(t[0]):
+		return vol + t, true
+	}
+	return t, false
+}
+
 // hopTargets returns where the link p with target t leads, with the
 // folder part's links resolved: the file system's placement and, with
 // lexicalDotDot, the lexical one when it differs.
 func hopTargets(p, t string) []string {
 	var out []string
+	t, abs := rootTarget(t, filepath.VolumeName(p), windowsPaths)
 	walked := t
-	if !filepath.IsAbs(t) {
+	if !abs {
 		dir, _ := filepath.Split(p)
 		walked = dir + t // not Join: it would clean ".." lexically
 	}
@@ -869,7 +896,7 @@ func hopTargets(p, t string) []string {
 	}
 	if lexicalDotDot {
 		lex := filepath.Clean(t)
-		if !filepath.IsAbs(t) {
+		if !abs {
 			lex = filepath.Join(filepath.Dir(p), t)
 		}
 		if loc, err := locate(lex); err == nil && !slices.Contains(out, loc) {

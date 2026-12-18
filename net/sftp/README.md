@@ -315,7 +315,7 @@ DownloadContext is Download with a context. If ctx ends first it returns the byt
 func (c *Client) Extended(name string, body []byte) ([]byte, error)
 ```
 
-Extended sends an extended request and returns the reply body.
+Extended sends an extended request and returns the reply body. A reply over 1 MiB ends the session, as any packet that large does.
 
 <a name="Client.ExtendedContext"></a>
 ### func (\*Client) ExtendedContext
@@ -423,7 +423,7 @@ OpenDirContext is OpenDir with a context; as with OpenContext, a handle opened a
 func (c *Client) ReadAt(h string, off uint64, n uint32) ([]byte, error)
 ```
 
-ReadAt reads up to n bytes at off; io.EOF at end of file.
+ReadAt reads up to n bytes at off; io.EOF at end of file. An n over 1 MiB \- 9 bytes, the most a reply the Client accepts can carry, is lowered to that, so a read returns at most that much.
 
 <a name="Client.ReadAtContext"></a>
 ### func (\*Client) ReadAtContext

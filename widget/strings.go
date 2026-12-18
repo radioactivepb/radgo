@@ -130,6 +130,11 @@ type Strings struct {
 	Mute             string // "Mute"
 	Unmute           string // "Unmute"
 	Volume           string // "Volume"
+
+	// SettingsView: the search field's placeholder and name, and the
+	// sidebar's name.
+	SearchSettings     string // "Search settings"
+	SettingsCategories string // "Categories"
 }
 
 // englishStrings is the default table.
@@ -194,6 +199,8 @@ var englishStrings = Strings{
 	Mute:                 "Mute",
 	Unmute:               "Unmute",
 	Volume:               "Volume",
+	SearchSettings:       "Search settings",
+	SettingsCategories:   "Categories",
 }
 
 // fillStrings returns s with every empty field taken from def. It

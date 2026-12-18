@@ -389,3 +389,57 @@ func TestShortcutEditorFilterAndStrings(t *testing.T) {
 		t.Errorf("recording started without a Root")
 	}
 }
+
+// TestShortcutEditorOnChangeUserOnly: the editor's OnChange hears the
+// user's record, clear, reset and reset-all, and not the app's own
+// Keymap calls or edits that change nothing.
+func TestShortcutEditorOnChangeUserOnly(t *testing.T) {
+	r, ed, k, acts := shortcutEditorTestRoot(t)
+	save, find := acts[0], acts[1]
+	var got []*Action
+	ed.OnChange = func(a *Action) { got = append(got, a) }
+	k.Set(save, "F9")
+	k.Reset(save)
+	k.ResetAll()
+	if len(got) != 0 {
+		t.Fatalf("app's Keymap calls fired OnChange %d times", len(got))
+	}
+	ed.record(save, false)
+	press(r, window.KeyS, window.ModPrimary) // the same as before
+	if len(got) != 0 {
+		t.Fatalf("unchanged recording fired OnChange")
+	}
+	ed.record(save, false)
+	press(r, window.KeyF9, 0)
+	ed.table.List().Select(0)
+	ed.update()
+	ed.reset.OnClick()
+	ed.table.List().Select(1)
+	ed.update()
+	ed.clearB.OnClick()
+	ed.resetAll.OnClick()
+	ed.resetAll.OnClick() // nothing left to reset
+	if want := []*Action{save, save, find, nil}; !slices.Equal(got, want) {
+		t.Fatalf("OnChange calls %v, want %v", got, want)
+	}
+}
+
+// TestShortcutEditorRefusesTab: a plain Tab or Shift+Tab is not
+// recorded; it moves the focus, which ends the recording.
+func TestShortcutEditorRefusesTab(t *testing.T) {
+	r, ed, k, acts := shortcutEditorTestRoot(t)
+	save := acts[0]
+	for _, m := range []window.Mods{0, window.ModShift} {
+		ed.record(save, false)
+		press(r, window.KeyTab, m)
+		if !k.IsDefault(save) || ed.recording != nil || r.Focus() == Widget(ed.rec) {
+			t.Fatalf("mods %v: save %q, recording %v, focus %T", m, save.Shortcuts(), ed.recording, r.Focus())
+		}
+	}
+	// Ctrl+Tab is still a shortcut.
+	ed.record(save, false)
+	press(r, window.KeyTab, window.ModCtrl)
+	if !slices.Equal(save.Shortcuts(), []string{"Primary+Tab"}) {
+		t.Fatalf("Ctrl+Tab: %q", save.Shortcuts())
+	}
+}

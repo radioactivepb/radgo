@@ -73,7 +73,10 @@ type AppOptions struct {
 	SingleInstance bool
 	// OnOpen receives what a later launch sent (SingleInstance), on the
 	// UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
-	// command. It returns whether to show and raise the window; a nil
+	// command. r is the Root of the app's active window (App.Active),
+	// so OnOpen can also open a window of its own with
+	// r.App().OpenWindow. It returns whether to show and raise r's
+	// window; a nil
 	// OnOpen raises it for every message. After it returns the sender
 	// gets an empty reply, unless OnOpen answered with m.Reply.
 	//
@@ -84,8 +87,8 @@ type AppOptions struct {
 // RunApp is the short path from main to a running window: it connects
 // to the window system (window.NewApp), loads the theme, opens one
 // window, makes its Root, sets the Root's content to what build
-// returns, and runs the loop (RunWith) until the window is closed or
-// ctx is done. It closes the app before it returns.
+// returns, and runs the loop (RunWith) until the last window is closed
+// or ctx is done. It closes the app before it returns.
 //
 // build is called once, on the UI goroutine, before the first frame,
 // with the new Root; it may set Root fields such as OnClose and
@@ -94,11 +97,17 @@ type AppOptions struct {
 // empty). A nil build makes RunApp return an error before it connects
 // to the window system.
 //
-// RunApp returns nil once the window has closed, ctx.Err() when ctx is
-// done first, and otherwise the first error of: connecting to the
-// window system (window.App.Err), loading the theme (NewTheme's error,
-// when opt.Theme is nil), opening the window (window.App.NewWindow) and
-// running (RunWith). build is not called when an error comes before it.
+// Root.App returns the running App, which opens more windows
+// (App.OpenWindow) that share the theme, locale and accessibility
+// connection and run in the same loop, lists them (App.Roots) and ends
+// the app (App.Quit).
+//
+// RunApp returns nil once the last window has closed or App.Quit was
+// called, ctx.Err() when ctx is done first, and otherwise the first
+// error of: connecting to the window system (window.App.Err), loading
+// the theme (NewTheme's error, when opt.Theme is nil), opening the
+// window (window.App.NewWindow) and running (RunWith). build is not
+// called when an error comes before it.
 //
 // With opt.SingleInstance, RunApp first takes the app's instance lock,
 // or hands its arguments to the copy that holds it and returns
@@ -107,9 +116,9 @@ type AppOptions struct {
 // reason but the platform's lack of support.
 //
 // Call RunApp from main, as window.NewApp requires on macOS. Apps that
-// need more than one window, an Access of their own or their own loop
-// use those steps directly: window.NewApp, NewTheme, App.NewWindow,
-// NewRoot and Run or RunWith.
+// need an Access of their own or their own loop use those steps
+// directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or
+// RunWith.
 func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) error {
 	if build == nil {
 		return errNilBuild
@@ -146,28 +155,17 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 			return err
 		}
 	}
-	w, err := app.NewWindow(opt.Window)
+	a := newApp(app, th, opt.NoFollowSystem)
+	root, err := a.OpenWindow(opt.Window, build)
 	if err != nil {
 		return err
 	}
-	root := newAppRoot(w, th, opt, build)
 	if inst != nil {
 		go serveInstance(inst, root, opt.OnOpen)
 	}
 	acc := StartAccess(ctx, app, opt.AccessOptions)
 	defer acc.Close()
-	return RunWith(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, root)
-}
-
-// newAppRoot is RunApp's Root for host h: theme th, FollowSystem as opt
-// says, and the content build returns.
-func newAppRoot(h Host, th *Theme, opt *AppOptions, build func(*Root) Widget) *Root {
-	r := NewRoot(h, th)
-	if opt.NoFollowSystem {
-		r.SetFollowSystem(false)
-	}
-	r.SetContent(build(r))
-	return r
+	return runSet(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, a.set)
 }
 
 // appInstanceOptions are the app/instance options RunApp uses; tests
@@ -192,18 +190,25 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 }
 
 // serveInstance hands each message from a later launch to onOpen on
-// r's UI goroutine, raises r's window when onOpen asks (or is nil), and
-// replies. It returns when inst closes; a message whose function never
-// runs, because the loop ended first, gets inst.Close's empty reply.
+// the UI goroutine, with the App's active Root (App.Active; r, the
+// first window's, when r has no App), raises that Root's window when
+// onOpen asks (or is nil), and replies. It returns when inst closes; a
+// message whose function never runs, because the loop ended first, gets
+// inst.Close's empty reply. Functions posted to r still run after r's
+// window has closed (Root.Post), while the loop runs.
 func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instance.Message) bool) {
 	for m := range inst.Messages() {
 		r.Post(func() {
 			defer m.Reply(nil)
+			to := r
+			if a := r.App(); a != nil && a.Active() != nil {
+				to = a.Active()
+			}
 			raise := true
 			if onOpen != nil {
-				raise = onOpen(r, m)
+				raise = onOpen(to, m)
 			}
-			if w := r.Window(); raise && w != nil {
+			if w := to.Window(); raise && w != nil {
 				w.Activate(m.ActivationToken)
 			}
 		})

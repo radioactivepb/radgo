@@ -40,15 +40,12 @@ func (c *Collection[T]) Find(tx *kv.Tx, q Query) iter.Seq2[T, error] {
 		n := 0
 		stopped := false
 		err := c.query(tx, q, func(_ []byte, v T) bool {
-			if q.Limit > 0 && n >= q.Limit {
-				return false
-			}
 			n++
 			if !yield(v, nil) {
 				stopped = true
 				return false
 			}
-			return true
+			return q.Limit <= 0 || n < q.Limit
 		})
 		if err != nil && !stopped {
 			yield(zero, err)

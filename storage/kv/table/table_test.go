@@ -209,7 +209,11 @@ func TestTableBasic(t *testing.T) {
 
 func TestTableUniqueLeavesTxUnchanged(t *testing.T) {
 	db := tableOpenDB(t, "", nil)
-	c := tableNew(t, db, tableUserSchema())
+	// The unique index goes last, so the non-unique "group" and "tag"
+	// changes come first and must be held back when it fails.
+	s := tableUserSchema()
+	s.Indexes = append(s.Indexes[1:], s.Indexes[0])
+	c := tableNew(t, db, s)
 	err := db.Update(func(tx *kv.Tx) error {
 		if err := c.Put(tx, tableUser{ID: "a", Email: "same", Group: "g", Tags: []string{"t"}}); err != nil {
 			return err
@@ -840,6 +844,135 @@ func TestTableCheckFindsDamage(t *testing.T) {
 			})
 			if !errors.Is(err, table.ErrInconsistent) {
 				t.Errorf("Find over a dangling entry: %v", err)
+			}
+		}
+	}
+}
+
+// TestTableMigrationMovesKeys checks that key-changing migrations do not
+// depend on key order: a record may take a key another record had before
+// the migration, and only a collision in the final key set fails.
+func TestTableMigrationMovesKeys(t *testing.T) {
+	codec := table.JSON[tableV0]{}
+	v0 := table.Schema[tableV0]{Name: "k", Key: func(p tableV0) []byte { return []byte(p.Name) }, Codec: codec}
+	addB := func(data []byte) ([]byte, error) {
+		var p tableV0
+		if err := codec.Unmarshal(data, &p); err != nil {
+			return nil, err
+		}
+		p.Name += "b"
+		return codec.Marshal(p)
+	}
+	for _, tc := range []struct {
+		names []string
+		mig   table.Migration
+		want  string // "" means the migration must fail
+	}{
+		{[]string{"a", "ab"}, addB, "ab abb"},
+		{[]string{"x", "a", "ab", "abb"}, addB, "ab abb abbb xb"},
+		{[]string{"a", "ab"}, func(data []byte) ([]byte, error) { // both become "ab"
+			var p tableV0
+			if err := codec.Unmarshal(data, &p); err != nil {
+				return nil, err
+			}
+			p.Name = "ab"
+			return codec.Marshal(p)
+		}, ""},
+		{[]string{"a", "ab"}, func(data []byte) ([]byte, error) { // "a" moves onto the staying "ab"
+			var p tableV0
+			if err := codec.Unmarshal(data, &p); err != nil {
+				return nil, err
+			}
+			if p.Name == "a" {
+				p.Name = "ab"
+			}
+			return codec.Marshal(p)
+		}, ""},
+	} {
+		db := tableOpenDB(t, "", nil)
+		c0 := tableNew(t, db, v0)
+		if err := db.Update(func(tx *kv.Tx) error {
+			for _, n := range tc.names {
+				if err := c0.Put(tx, tableV0{Name: n}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := tableDump(t, db, "k")
+		s := v0
+		s.Migrations = []table.Migration{tc.mig}
+		c, err := table.New(db, s)
+		if tc.want == "" {
+			if err == nil {
+				t.Errorf("%v: colliding migration succeeded", tc.names)
+			} else if tableDump(t, db, "k") != before {
+				t.Errorf("%v: failed migration changed the collection", tc.names)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%v: %v", tc.names, err)
+			continue
+		}
+		tableMustCheck(t, db, c)
+		var got []string
+		db.View(func(tx *kv.Tx) error {
+			for p, err := range c.Find(tx, table.Query{}) {
+				if err != nil {
+					return err
+				}
+				got = append(got, p.Name)
+			}
+			return nil
+		})
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%v: got %v, want %s", tc.names, got, tc.want)
+		}
+	}
+}
+
+// TestTableQueryBoundsStayInPrefix checks that Start, End and Value never
+// widen the range Prefix selects, on the primary key and on an index.
+func TestTableQueryBoundsStayInPrefix(t *testing.T) {
+	db := tableOpenDB(t, "", nil)
+	c := tableNew(t, db, table.Schema[tableUser]{
+		Name: "users",
+		Key:  func(u tableUser) []byte { return []byte(u.ID) },
+		Indexes: []table.Index[tableUser]{
+			{Name: "email", Key: func(u tableUser) []byte { return []byte(u.Email) }},
+		},
+	})
+	ids := []string{"a", "t", "u1", "u2", "u3", "u2x", "v", "x1", "zz"}
+	if err := db.Update(func(tx *kv.Tx) error {
+		for _, id := range ids {
+			if err := c.Put(tx, tableUser{ID: id, Email: id}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, idx := range []string{"", "email"} {
+		for _, tc := range []struct {
+			q    table.Query
+			want string
+		}{
+			{table.Query{Prefix: []byte("u"), Start: []byte("a")}, "u1 u2 u2x u3"},
+			{table.Query{Prefix: []byte("u"), Start: []byte("u2")}, "u2 u2x u3"},
+			{table.Query{Prefix: []byte("u2"), End: []byte("z")}, "u2 u2x"},
+			{table.Query{Prefix: []byte("u"), End: []byte("u2x")}, "u1 u2"},
+			{table.Query{Prefix: []byte("u"), Value: []byte("x1")}, ""},
+			{table.Query{Prefix: []byte("u"), Value: []byte("u3")}, "u3"},
+			{table.Query{Prefix: []byte("u"), Start: []byte("a"), End: []byte("z"), Reverse: true}, "u3 u2x u2 u1"},
+		} {
+			q := tc.q
+			q.Index = idx
+			if got := strings.Join(tableIDs(t, db, c, q), " "); got != tc.want {
+				t.Errorf("index %q %+v: got %q, want %q", idx, tc.q, got, tc.want)
 			}
 		}
 	}

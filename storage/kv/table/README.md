@@ -629,7 +629,8 @@ type Schema[T any] struct {
     // len(Migrations), and a collection stored at version n is brought up
     // to date by running Migrations[n:] on each record, in order, when it
     // opens. Only append to this list. A migration may change a record's
-    // primary key, but must not give it the key of another record.
+    // primary key; opening fails if two records end up with the same key
+    // (a record may take a key another record had before the migration).
     Migrations []Migration
 }
 ```

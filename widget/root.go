@@ -356,6 +356,10 @@ type Root struct {
 	// Access posts) never reach it.
 	OnEvent func(window.Event)
 
+	// keepWindow, if set, is told of each resize and state change of the
+	// host window (StateKeeper.Window).
+	keepWindow func()
+
 	locale  *locale.Tag // nil until asked: the environment's
 	strings *Strings    // SetStrings, filled; nil means English
 	dir     Direction   // SetDirection; DirInherit means DirLTR
@@ -1820,6 +1824,9 @@ func (r *Root) Handle(ev window.Event) {
 			r.needLayout = true
 			return
 		}
+		if _, ok := ev.(window.ResizeEvent); ok && r.keepWindow != nil {
+			r.keepWindow()
+		}
 		r.Layout()
 	case window.CloseEvent:
 		if from != nil { // the desktop dismissed the popup
@@ -1906,6 +1913,13 @@ func (r *Root) Handle(ev window.Event) {
 			done(e)
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)
+		}
+	case window.StateEvent:
+		if from == nil && r.keepWindow != nil {
+			r.keepWindow()
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
 		}
 	case wakeEvent, accessReady, accessRefresh, accessRequest:
 		// radui's own events: Step acts on them, the app never sees them.

@@ -1,0 +1,350 @@
+package widget
+
+import (
+	"math"
+	"slices"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// SavedState is a window's placement and the layout of chosen widgets,
+// as a StateKeeper captures and restores them, to keep between launches.
+// It is plain data with toml tags, so it can be a field of an app's
+// settings struct and saved with radlib's app/settings (see
+// ExampleStateKeeper). The zero SavedState restores nothing.
+//
+// The maps are keyed by the names the app gives its widgets
+// (StateKeeper.Split and the rest). A file is user input: restoring
+// ignores what does not fit (an unknown key, a tab past the last one,
+// a width that is not a positive number) rather than failing.
+type SavedState struct {
+	// Window is the top-level window's placement.
+	Window SavedWindow `toml:"window"`
+	// Splits holds SplitView ratios, from 0 to 1.
+	Splits map[string]float64 `toml:"splits"`
+	// Tabs holds the index of each Tabs' shown page.
+	Tabs map[string]int `toml:"tabs"`
+	// Tables holds Table column widths and sorting.
+	Tables map[string]SavedTable `toml:"tables"`
+	// Trees holds the ids of each Tree's expanded nodes, sorted.
+	Trees map[string][]string `toml:"trees"`
+}
+
+// SavedWindow is a top-level window's placement. The window's position and monitor are not kept: radui has no way to
+// place a top-level window yet, and Wayland lets no app do it.
+type SavedWindow struct {
+	// Width and Height are the content size in logical pixels while the
+	// window was last normal (not maximized, fullscreen, tiled or
+	// minimized), so a window closed maximized still comes back to its
+	// normal size when the user restores it. Zero means unknown.
+	Width  int `toml:"width"`
+	Height int `toml:"height"`
+	// Maximized and Fullscreen are the window's state.
+	Maximized  bool `toml:"maximized"`
+	Fullscreen bool `toml:"fullscreen"`
+}
+
+// SavedTable is a Table's column widths and sorting.
+type SavedTable struct {
+	// Widths are TableColumn.Width, in logical pixels, one per column;
+	// 0 is a column that shares the free room.
+	Widths []float64 `toml:"widths"`
+	// Sorted says the table showed a sort column; false means none.
+	Sorted bool `toml:"sorted"`
+	// SortColumn and Ascending are Table.SortColumn's, when Sorted.
+	SortColumn int  `toml:"sort-column"`
+	Ascending  bool `toml:"ascending"`
+}
+
+// Limits on what a StateKeeper restores from a SavedState: window sides
+// and column widths above these are ignored, and at most
+// MaxSavedTreeNodes expanded nodes are captured per Tree.
+const (
+	MaxSavedWindowSide = 1 << 15 // logical pixels
+	MaxSavedColumn     = 1 << 15 // logical pixels
+	MaxSavedTreeNodes  = 4096
+)
+
+// Apply sets o's Width and Height to the saved size, so the window opens
+// at it, when the size is known and within MaxSavedWindowSide. Use it on
+// the Options passed to window.App.NewWindow or AppOptions.Window, then
+// StateKeeper.Window once the Root exists.
+func (s SavedWindow) Apply(o *window.Options) {
+	if s.sizeOK() {
+		o.Width, o.Height = s.Width, s.Height
+	}
+}
+
+func (s SavedWindow) sizeOK() bool {
+	return s.Width > 0 && s.Height > 0 && s.Width <= MaxSavedWindowSide && s.Height <= MaxSavedWindowSide
+}
+
+// keptWindow is the part of *window.Window a StateKeeper uses, so tests
+// can stand in for a window.
+type keptWindow interface {
+	Size() (w, h int)
+	State() window.WindowState
+	SetSize(w, h int) error
+	SetMaximized(bool)
+	SetFullscreen(bool)
+	Monitor() (window.Monitor, bool)
+}
+
+// StateKeeper restores a SavedState to a window and to widgets the app
+// names, and captures their current state with State, typically when the
+// window closes, to save for the next launch.
+//
+// Register each widget once it is built and filled (a Tabs after its
+// pages are added, a Tree after its roots are set): registering
+// restores its saved state at once. Use a StateKeeper on the UI
+// goroutine.
+//
+// Make one with NewStateKeeper.
+type StateKeeper struct {
+	saved SavedState
+
+	win     keptWindow
+	normalW int // last size seen while the window was normal
+	normalH int
+
+	splits map[string]*SplitView
+	tabs   map[string]*Tabs
+	tables map[string]*Table
+	trees  map[string]func() []string
+}
+
+// NewStateKeeper returns a keeper that restores saved. It keeps its own
+// copy of the maps.
+func NewStateKeeper(saved SavedState) *StateKeeper {
+	return &StateKeeper{
+		saved: SavedState{
+			Window: saved.Window,
+			Splits: cloneMap(saved.Splits),
+			Tabs:   cloneMap(saved.Tabs),
+			Tables: cloneMap(saved.Tables),
+			Trees:  cloneMap(saved.Trees),
+		},
+		splits: map[string]*SplitView{},
+		tabs:   map[string]*Tabs{},
+		tables: map[string]*Table{},
+		trees:  map[string]func() []string{},
+	}
+}
+
+// cloneMap copies m, keeping nil as nil; slice values are shared, as
+// nothing changes them in place.
+func cloneMap[V any](m map[string]V) map[string]V {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]V, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// Window restores the saved placement to r's window and follows its
+// size and state from then on. The saved size is applied when it
+// differs from the window's (use SavedWindow.Apply as well, so the
+// window opens at it), shrunk to fit the work area of the window's
+// monitor where that is known; then the window is maximized or made
+// fullscreen as saved. Each is a request the window manager may refuse.
+// It does nothing when r's host is not a *window.Window. A second call
+// replaces the first.
+func (k *StateKeeper) Window(r *Root) {
+	w, ok := r.host.(*window.Window)
+	if !ok {
+		return
+	}
+	k.attachWindow(r, w)
+}
+
+func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
+	k.win = w
+	r.keepWindow = k.windowChanged
+	s := k.saved.Window
+	if s.sizeOK() {
+		width, height := s.Width, s.Height
+		if m, ok := w.Monitor(); ok && m.WorkArea.W > 0 && m.WorkArea.H > 0 {
+			width = min(width, int(m.WorkArea.W))
+			height = min(height, int(m.WorkArea.H))
+		}
+		if cw, ch := w.Size(); cw != width || ch != height {
+			_ = w.SetSize(width, height) // a request; failure leaves the size it has
+		}
+		k.normalW, k.normalH = width, height
+	}
+	k.windowChanged()
+	if s.Maximized {
+		w.SetMaximized(true)
+	}
+	if s.Fullscreen {
+		w.SetFullscreen(true)
+	}
+}
+
+// windowChanged records the window's size while it is normal. The Root
+// calls it on each ResizeEvent and StateEvent of its window.
+func (k *StateKeeper) windowChanged() {
+	if k.win == nil {
+		return
+	}
+	st := k.win.State()
+	if st.Maximized || st.Fullscreen || st.Tiled || st.Minimized {
+		return
+	}
+	if w, h := k.win.Size(); w > 0 && h > 0 {
+		k.normalW, k.normalH = w, h
+	}
+}
+
+// Split restores s's saved ratio, if any, and keeps it under key.
+// OnChange is not called.
+func (k *StateKeeper) Split(key string, s *SplitView) {
+	k.splits[key] = s
+	if r, ok := k.saved.Splits[key]; ok && !math.IsNaN(r) {
+		s.SetRatio(r)
+	}
+}
+
+// Tabs restores the page t showed, if any, and keeps it under key.
+// OnChange is not called. Register t after its pages are added.
+func (k *StateKeeper) Tabs(key string, t *Tabs) {
+	k.tabs[key] = t
+	if i, ok := k.saved.Tabs[key]; ok {
+		t.Select(i) // ignores an index out of range
+	}
+}
+
+// Table restores t's column widths and sort column, if any, and keeps
+// them under key. Widths are restored only when the saved number of
+// columns matches t's; a width that is not a number from 0 to
+// MaxSavedColumn leaves its column as it is. A restored sort column
+// calls t.OnSort, when set, so the app sorts its rows to match.
+func (k *StateKeeper) Table(key string, t *Table) {
+	k.tables[key] = t
+	s, ok := k.saved.Tables[key]
+	if !ok {
+		return
+	}
+	if len(s.Widths) == len(t.Columns) {
+		for i, w := range s.Widths {
+			if w >= 0 && w <= MaxSavedColumn { // false for NaN
+				t.Columns[i].Width = w
+			}
+		}
+		t.Relayout()
+	}
+	if s.Sorted && s.SortColumn >= 0 && s.SortColumn < len(t.Columns) {
+		t.SetSortColumn(s.SortColumn, s.Ascending)
+		if t.OnSort != nil {
+			t.OnSort(s.SortColumn, s.Ascending)
+		}
+	}
+}
+
+// KeepTree restores which of t's nodes are expanded and keeps that under
+// key. id names a node for the saved state; it must be stable between
+// launches (such as a path) and unique within the tree. Restoring walks
+// down from the roots through saved nodes only, so a node is expanded
+// again only when its ancestors are too; nodes that no longer exist are
+// dropped. OnExpand is called for each node expanded. Register t after
+// its roots are set.
+//
+// It is a function, not a method, because Go methods cannot have type
+// parameters.
+func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) string) {
+	k.trees[key] = func() []string {
+		ids := make([]string, 0, min(len(t.expanded), MaxSavedTreeNodes))
+		for n, open := range t.expanded {
+			if open {
+				ids = append(ids, id(n))
+			}
+		}
+		slices.Sort(ids)
+		return ids[:min(len(ids), MaxSavedTreeNodes)]
+	}
+	saved := k.saved.Trees[key]
+	if len(saved) == 0 {
+		return
+	}
+	want := make(map[string]bool, min(len(saved), MaxSavedTreeNodes))
+	for _, s := range saved[:min(len(saved), MaxSavedTreeNodes)] {
+		want[s] = true
+	}
+	// Walk with a stack; done makes each id expand once, so a cycle in
+	// the data ends.
+	var opened []N
+	stack := slices.Clone(t.roots)
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		s := id(n)
+		if !want[s] {
+			continue
+		}
+		delete(want, s)
+		if !t.expanded[n] {
+			t.expanded[n] = true
+			opened = append(opened, n)
+		}
+		stack = append(stack, t.Children(n)...)
+	}
+	if len(opened) == 0 {
+		return
+	}
+	t.Refresh()
+	if t.OnExpand != nil {
+		for _, n := range opened {
+			t.OnExpand(n, true)
+		}
+	}
+}
+
+// State returns the current state: the window's (from the last call to
+// Window), and that of every registered widget under its key. Keys
+// saved but not registered in this run are kept as they were, so a
+// panel the user did not open this time keeps its layout.
+func (k *StateKeeper) State() SavedState {
+	out := SavedState{
+		Window: k.saved.Window,
+		Splits: cloneMap(k.saved.Splits),
+		Tabs:   cloneMap(k.saved.Tabs),
+		Tables: cloneMap(k.saved.Tables),
+		Trees:  cloneMap(k.saved.Trees),
+	}
+	if k.win != nil {
+		st := k.win.State()
+		out.Window = SavedWindow{Width: k.normalW, Height: k.normalH,
+			Maximized: st.Maximized, Fullscreen: st.Fullscreen}
+	}
+	for key, s := range k.splits {
+		out.Splits = setKey(out.Splits, key, s.Ratio)
+	}
+	for key, t := range k.tabs {
+		out.Tabs = setKey(out.Tabs, key, t.Selected())
+	}
+	for key, t := range k.tables {
+		st := SavedTable{Widths: make([]float64, len(t.Columns))}
+		for i, c := range t.Columns {
+			st.Widths[i] = c.Width
+		}
+		if col, asc := t.SortColumn(); col >= 0 {
+			st.Sorted, st.SortColumn, st.Ascending = true, col, asc
+		}
+		out.Tables = setKey(out.Tables, key, st)
+	}
+	for key, ids := range k.trees {
+		out.Trees = setKey(out.Trees, key, ids())
+	}
+	return out
+}
+
+func setKey[V any](m map[string]V, k string, v V) map[string]V {
+	if m == nil {
+		m = map[string]V{}
+	}
+	m[k] = v
+	return m
+}

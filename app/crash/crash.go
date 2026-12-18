@@ -158,6 +158,10 @@ type Recorder struct {
 // active is the Recorder that owns the runtime's crash output, for Go.
 var active atomic.Pointer[Recorder]
 
+// initMu serializes Init and Close, so that the runtime's crash output
+// and active always change together.
+var initMu sync.Mutex
+
 // header is the first line of a .crash file.
 type header struct {
 	Version   string    `json:"version,omitempty"`
@@ -184,19 +188,20 @@ const (
 // Only one Recorder can be active in a process; Init returns ErrActive
 // while one is. Init does not start goroutines.
 func Init(name string, opt *Options) (*Recorder, error) {
+	initMu.Lock()
+	defer initMu.Unlock()
+	if active.Load() != nil {
+		return nil, ErrActive
+	}
 	r, err := newRecorder(name, opt, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	if !active.CompareAndSwap(nil, r) {
-		r.remove()
-		return nil, ErrActive
-	}
 	if err := debug.SetCrashOutput(r.f, debug.CrashOptions{}); err != nil {
-		active.Store(nil)
 		r.remove()
 		return nil, fmt.Errorf("crash: %w", err)
 	}
+	active.Store(r)
 	r.sweep()
 	return r, nil
 }
@@ -285,13 +290,20 @@ func newRecorder(name string, opt *Options, start time.Time) (*Recorder, error) 
 
 // Close stops crash capture and removes this run's files: call it when
 // the program exits normally. Close is safe to call more than once.
+//
+// The run's files are removed even if the runtime's crash output cannot
+// be reset; Close then returns that error too.
 func (r *Recorder) Close() error {
-	if active.CompareAndSwap(r, nil) {
-		if err := debug.SetCrashOutput(nil, debug.CrashOptions{}); err != nil {
-			return fmt.Errorf("crash: %w", err)
+	initMu.Lock()
+	var err error
+	if active.Load() == r {
+		active.Store(nil)
+		if e := debug.SetCrashOutput(nil, debug.CrashOptions{}); e != nil {
+			err = fmt.Errorf("crash: %w", e)
 		}
 	}
-	return r.remove()
+	initMu.Unlock()
+	return errors.Join(err, r.remove())
 }
 
 // remove closes and deletes the run's files.

@@ -167,6 +167,11 @@ func TestTextCmdListMarker(t *testing.T) {
 		{"- [x] done", "- [x] ", "- [ ] ", true},
 		{"1. [ ] todo", "1. [ ] ", "2. [ ] ", true},
 		{"> quote", "> ", "> ", true},
+		{">> nested", ">> ", ">> ", true},
+		{"> > nested", "> > ", "> > ", true},
+		{"* * *", "", "", false},
+		{"- - -", "", "", false},
+		{"* *", "* ", "* ", true},
 		{"-item", "", "", false},
 		{"1.5 apples", "", "", false},
 		{"1234567890. x", "", "", false},
@@ -274,9 +279,12 @@ func TestScrollSync(t *testing.T) {
 	}
 
 	// The preview's Markdown changed just now: its scrolling holds.
-	t0 := sync.now()
-	sync.now = func() time.Time { return t0 }
 	md.SetMarkdown(src + "\nmore\n")
+	t0 := md.changedAt
+	if t0.IsZero() {
+		t.Fatal("SetMarkdown did not note the change")
+	}
+	sync.now = func() time.Time { return t0 }
 	at30 := strings.Index(src, "## Section 30\n")
 	_ = r.Frame()
 	_, rect, ok := md.SourceBlock(at30)
@@ -293,6 +301,24 @@ func TestScrollSync(t *testing.T) {
 	_ = r.Frame()
 	if top := ed.TextAt(gfx.Point{X: 8, Y: 2}); top < at30-2 || top > at30+20 {
 		t.Fatalf("editor top at %d (%q), want near %d", top, src[top:min(len(src), top+20)], at30)
+	}
+
+	// The hold starts when the Markdown changes, not at the next scroll
+	// callback: a change long ago, with no scrolling since, holds nothing.
+	ed.ScrollTo(gfx.Point{})
+	_ = r.Frame()
+	md.SetMarkdown(src)
+	sync.now = func() time.Time { return md.changedAt.Add(10 * time.Second) }
+	sv.ScrollTo(gfx.Point{Y: sync.previewTop() + rect.Y})
+	_ = r.Frame()
+	if top := ed.TextAt(gfx.Point{X: 8, Y: 2}); top < at30-2 || top > at30+20 {
+		t.Fatalf("after an old change: editor top at %d, want near %d", top, at30)
+	}
+	// Setting the same Markdown again is no change.
+	was := md.changedAt
+	md.SetMarkdown(src)
+	if md.changedAt != was {
+		t.Error("SetMarkdown with the same source started a hold")
 	}
 
 	on = false

@@ -650,7 +650,8 @@ type TextArea struct {
 	// line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
 	// one more and with its task box unticked; Enter on an empty item
 	// ends the list, taking its marker off. It is off with a Filter that
-	// refuses '\n' or a MaxLength.
+	// refuses '\n' or a MaxLength. It looks at the caret's line only, so
+	// a list-like line inside a fenced code block continues too.
 	ContinueLists bool
 
 	noWrap  bool

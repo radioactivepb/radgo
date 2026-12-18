@@ -21,8 +21,9 @@ const DefaultScrollSyncHold = time.Second
 // The preview may lag behind the editor (an app usually sets its
 // Markdown after a pause in typing); its blocks are matched by source
 // offset all the same, so the two line up again once it catches up.
-// When the preview's Markdown changes, its own scrolling (its content
-// grew or shrank) does not move the editor for Hold.
+// For Hold after SetMarkdown changes the preview's Markdown, the
+// preview's own scrolling (its content grew or shrank) does not move
+// the editor.
 type ScrollSync struct {
 	// Enabled, if set, is asked before each sync; false leaves both
 	// views alone (the preview is hidden, the user turned sync off).
@@ -36,8 +37,6 @@ type ScrollSync struct {
 	preview *MarkdownView
 	scroll  *ScrollView
 	syncing bool
-	src     string    // the preview's Markdown as last seen
-	changed time.Time // when src was last seen to change
 	now     func() time.Time
 }
 
@@ -47,7 +46,7 @@ type ScrollSync struct {
 // app that sets them afterwards calls EditorScrolled and
 // PreviewScrolled from its own.
 func NewScrollSync(editor *TextArea, preview *MarkdownView, scroll *ScrollView) *ScrollSync {
-	s := &ScrollSync{editor: editor, preview: preview, scroll: scroll, now: time.Now, src: preview.Markdown()}
+	s := &ScrollSync{editor: editor, preview: preview, scroll: scroll, now: time.Now}
 	prevEd, prevSc := editor.OnScroll, scroll.OnScroll
 	editor.OnScroll = func(p gfx.Point) {
 		if prevEd != nil {
@@ -74,18 +73,15 @@ func (s *ScrollSync) previewTop() float64 {
 	return s.preview.WindowRect().Y - s.scroll.WindowRect().Y + s.scroll.Offset().Y
 }
 
-// held notes whether the preview's Markdown changed since the
-// last look, and reports whether the hold after a change is running.
+// held reports whether the hold after the preview's last Markdown
+// change (MarkdownView.SetMarkdown) is running.
 func (s *ScrollSync) held() bool {
-	if src := s.preview.Markdown(); src != s.src {
-		s.src = src
-		s.changed = s.now()
-	}
+	changed := s.preview.changedAt
 	hold := s.Hold
 	if hold == 0 {
 		hold = DefaultScrollSyncHold
 	}
-	return !s.changed.IsZero() && s.now().Sub(s.changed) < hold
+	return !changed.IsZero() && s.now().Sub(changed) < hold
 }
 
 // EditorScrolled scrolls the preview to match the editor.
@@ -95,7 +91,6 @@ func (s *ScrollSync) EditorScrolled() {
 	}
 	s.syncing = true
 	defer func() { s.syncing = false }()
-	s.held() // only to note a change, which does not hold this direction
 	ed := s.editor
 	if ed.Offset().Y == 0 {
 		s.scroll.ScrollTo(gfx.Point{})

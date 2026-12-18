@@ -460,6 +460,12 @@ const (
 	RRF_RT_REG_DWORD = 0x00000010
 )
 
+// SHChangeNotify events and flags.
+const (
+	SHCNE_ASSOCCHANGED = 0x08000000
+	SHCNF_IDLIST       = 0x0000
+)
+
 // Error codes that callers compare against.
 const (
 	ERROR_SUCCESS              = 0

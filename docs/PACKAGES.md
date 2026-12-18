@@ -57,6 +57,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`doc/xlsx`](../doc/xlsx) | reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML). |
 | [`encoding/cbor`](../encoding/cbor) | implements CBOR, the Concise Binary Object Representation (RFC 8949), with the same Marshal/Unmarshal shape as encoding/json. |
 | [`encoding/desktopentry`](../encoding/desktopentry) | reads and writes freedesktop.org desktop entry files: the .desktop files that put programs in application menus, register URL schemes and file types, and start programs at login, and files in the same format such as mimeapps.list. |
+| [`encoding/feed`](../encoding/feed) | reads web feeds — RSS 0.9x and 2.0, RSS 1.0 (RDF), Atom 1.0 and JSON Feed 1.0 and 1.1 — into one Feed and Item model, with the podcast extensions apps need, and reads and writes OPML 2.0 subscription lists. |
 | [`encoding/ics`](../encoding/ics) | reads and writes iCalendar files (RFC 5545), the .ics format of calendar invitations, exports and subscriptions. |
 | [`encoding/ini`](../encoding/ini) | reads and writes INI files. |
 | [`encoding/plist`](../encoding/plist) | reads and writes Apple property lists in the XML and binary (bplist00) formats: Info.plist files in app bundles, launchd job definitions, and preference files. |

@@ -1,0 +1,138 @@
+// Package feed reads web feeds — RSS 0.9x and 2.0, RSS 1.0 (RDF), Atom 1.0
+// and JSON Feed 1.0 and 1.1 — into one Feed and Item model, with the
+// podcast extensions apps need, and reads and writes OPML 2.0
+// subscription lists.
+//
+//	f, err := feed.Parse(data, &feed.Options{BaseURL: feedURL})
+//	if err != nil {
+//		return err
+//	}
+//	for _, it := range f.Items {
+//		fmt.Println(it.Published.Format(time.DateOnly), it.Title, it.Link)
+//		for _, enc := range it.Enclosures {
+//			fmt.Println("  ", enc.Type, enc.URL, enc.Length)
+//		}
+//	}
+//
+// Parse detects the format from the document itself. It also reads the
+// iTunes podcast tags and the Podcasting 2.0 namespace (Feed.Podcast and
+// Item.Podcast: owner, categories, explicit, season and episode numbers,
+// podcast:guid, podcast:locked, podcast:funding, chapters and
+// transcripts), itunes:duration (Item.Duration), Media RSS thumbnails,
+// content and descriptions (YouTube's Atom feeds), content:encoded and
+// Dublin Core creator and date. Elements it does not know are skipped.
+//
+// The parser is lenient, because real feeds are often not well formed:
+// HTML entities such as &nbsp; are accepted, unknown entities and bare
+// ampersands stay as text, control characters that XML forbids are
+// dropped, unclosed HTML void elements are closed, and namespaces are
+// recognised by their usual prefix when a feed forgets to declare them.
+// Dates are read with ParseDate, which knows RFC 822, RFC 1123, RFC 3339
+// and their common misspellings.
+//
+// # Text and HTML
+//
+// Title, Description and the other names are plain text. Item.Summary
+// and Item.Content are HTML, exactly as the feed gives them (an Atom
+// type="text" body and a JSON Feed content_text are escaped to HTML):
+// they come from the network and must be sanitized before they are
+// shown in anything that runs scripts or loads resources. Relative
+// references in them are not rewritten; resolve them against Item.Base.
+// Links, enclosure and image URLs are resolved: against xml:base in
+// Atom, then Options.BaseURL, then the feed's own self link.
+//
+// # Encodings
+//
+// An XML feed's encoding comes from, in order: a byte order mark (UTF-8
+// or UTF-16), Options.Charset (the charset of an HTTP Content-Type), the
+// XML declaration, else UTF-8. Every encoding of text/textenc is read;
+// bytes that are not valid in the encoding become U+FFFD. JSON Feeds
+// are UTF-8, with an optional byte order mark.
+//
+// # Untrusted input
+//
+// Every limit has a DefaultMax constant and an Options field; going over
+// one returns an error wrapping ErrTooLarge. DTDs are skipped: no
+// external entity, external DTD or internal entity definition is ever
+// read or expanded (encoding/xml does not resolve them), so a document
+// cannot make the parser fetch anything or grow exponentially. Parsing
+// only: fetching, conditional requests (ETag, Last-Modified) and caching
+// are left to net/http and net/httpcache.
+//
+// # Status
+//
+// Experimental: checked against hand-written feeds in the shape of
+// common RSS, Atom, YouTube, podcast and JSON Feed documents and the
+// examples of the specifications, not yet against a corpus of real
+// feeds or a reference implementation. Pure Go; nothing here is
+// platform specific.
+package feed
+
+import "errors"
+
+// Errors returned by the package. Errors about limits wrap ErrTooLarge.
+var (
+	// ErrTooLarge means the input went over one of the Options limits.
+	ErrTooLarge = errors.New("feed: input too large")
+	// ErrFormat means the document is not a feed (or, for ParseOPML, not
+	// an OPML document): its root element or JSON version is not one
+	// the package knows.
+	ErrFormat = errors.New("feed: unknown document format")
+)
+
+// Default limits used when an Options field is zero.
+const (
+	// DefaultMaxSize is the most bytes of input Parse and ParseOPML
+	// accept, before decoding to UTF-8.
+	DefaultMaxSize = 32 << 20
+	// DefaultMaxItems is the most items in a feed, or outlines in an
+	// OPML document.
+	DefaultMaxItems = 50000
+	// DefaultMaxDepth is how deeply XML elements, or JSON objects and
+	// arrays, may nest.
+	DefaultMaxDepth = 64
+)
+
+// Options holds the limits and context for Parse and ParseOPML. The zero
+// value, and a nil *Options, mean the defaults; a negative limit means
+// no limit.
+type Options struct {
+	// BaseURL is the absolute URL the document was fetched from. Relative
+	// links in the feed are resolved against it.
+	BaseURL string
+	// Charset is the charset parameter of the HTTP Content-Type the
+	// document was served with, if any. For an XML document it overrides
+	// the XML declaration but not a byte order mark (RFC 7303). Unknown
+	// labels are ignored.
+	Charset string
+	// MaxSize is the most bytes of input. Zero means DefaultMaxSize.
+	MaxSize int
+	// MaxItems is the most items, or OPML outlines. Zero means
+	// DefaultMaxItems.
+	MaxItems int
+	// MaxDepth is the deepest nesting of elements, objects or arrays.
+	// Zero means DefaultMaxDepth.
+	MaxDepth int
+}
+
+func (o *Options) limits() Options {
+	var l Options
+	if o != nil {
+		l = *o
+	}
+	set := func(v *int, def int) {
+		switch {
+		case *v == 0:
+			*v = def
+		case *v < 0:
+			*v = -1
+		}
+	}
+	set(&l.MaxSize, DefaultMaxSize)
+	set(&l.MaxItems, DefaultMaxItems)
+	set(&l.MaxDepth, DefaultMaxDepth)
+	return l
+}
+
+// over reports whether n is over limit (-1 = none).
+func over(n, limit int) bool { return limit >= 0 && n > limit }

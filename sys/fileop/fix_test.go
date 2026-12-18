@@ -394,3 +394,59 @@ func TestMoveReplaceFolderByLinkIntoIt(t *testing.T) {
 	}
 	noLeftovers(t, d)
 }
+
+// Issue 454: Windows may apply ".." in a relative link target lexically
+// (against the link's path as named) where POSIX resolves the linked
+// folder first. data/a/y -> ../q/../y with data/q -> data/b/sub names
+// data/b/y when walked and data/y when cleaned lexically. With
+// lexicalDotDot (on by default on Windows) replacing either is refused.
+func TestMoveReplaceLinkDotDotLexicalOrWalked(t *testing.T) {
+	for _, tc := range []struct {
+		name, dstDir, dst string
+		walked            bool // the POSIX model alone leads to dst
+	}{
+		{"walked leads", "data/b", "data/b/y", true},
+		{"lexical leads", "data", "data/y", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			for _, dir := range []string{"data/a", "data/b/sub"} {
+				os.MkdirAll(filepath.Join(d, dir), 0o755)
+			}
+			write(t, filepath.Join(d, "data/b/y"), "walked")
+			write(t, filepath.Join(d, "data/y"), "lexical")
+			symlinkOrSkip(t, filepath.Join(d, "data/b/sub"), filepath.Join(d, "data/q"))
+			src := filepath.Join(d, "data/a/y")
+			symlinkOrSkip(t, filepath.FromSlash("../q/../y"), src)
+			if got, err := os.Readlink(src); err != nil {
+				t.Fatal(err)
+			} else if !slices.Contains(strings.Split(got, string(filepath.Separator)), "..") {
+				t.Skipf("the system cleaned the link's target to %q", got)
+			}
+			di, err := os.Lstat(filepath.Join(d, tc.dst))
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := lexicalDotDot
+			t.Cleanup(func() { lexicalDotDot = old })
+			lexicalDotDot = false
+			if got := linkLeadsTo(src, di); got != tc.walked && runtime.GOOS != "windows" {
+				// On Windows the kernel check (os.Stat) follows Windows'
+				// own rule, so only the union below is asserted there.
+				t.Fatalf("walked model alone: linkLeadsTo=%v, want %v", got, tc.walked)
+			}
+			lexicalDotDot = true
+			err = Move(bg, []string{src}, filepath.Join(d, tc.dstDir), answer(Replace, false))
+			if !errors.Is(err, ErrLinkToReplaced) {
+				t.Fatalf("err=%v", err)
+			}
+			if read(t, filepath.Join(d, "data/b/y")) != "walked" || read(t, filepath.Join(d, "data/y")) != "lexical" {
+				t.Fatal("a target was lost")
+			}
+			if _, err := os.Lstat(src); err != nil {
+				t.Fatalf("source gone: %v", err)
+			}
+			noLeftovers(t, d)
+		})
+	}
+}

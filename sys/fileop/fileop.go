@@ -108,6 +108,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -792,6 +794,13 @@ func kind(m fs.FileMode) int {
 // maxLinkHops bounds linkLeadsTo; it matches Linux's MAXSYMLINKS.
 const maxLinkHops = 40
 
+// lexicalDotDot makes linkLeadsTo also apply ".." in a link's target
+// lexically, against the link's path as named. Windows is believed to
+// resolve relative targets that way (and cleans absolute ones when the
+// link is made); not confirmed on a real machine, so both models are
+// checked there. A variable so tests can check the union on any system.
+var lexicalDotDot = runtime.GOOS == "windows"
+
 // linkLeadsTo reports whether following the symbolic link src, one hop at
 // a time, reaches the item d or something inside it (compared by
 // identity, links included).
@@ -803,41 +812,71 @@ const maxLinkHops = 40
 // link in the folder part is resolved before ".." is applied, because
 // lexical cleaning goes wrong when a folder on the way is a link
 // (data/a/y -> ../q/../y with data/q -> data/b/sub names data/b/y).
+// With lexicalDotDot each hop also follows the lexically cleaned target
+// (data/y in that example), and reaching d by either counts.
 func linkLeadsTo(src string, d fs.FileInfo) bool {
 	if st, err := os.Stat(src); err == nil && os.SameFile(st, d) {
 		return true
 	}
-	p := src
-	for range maxLinkHops {
-		t, err := os.Readlink(p)
-		if err != nil {
-			return false
-		}
-		if !filepath.IsAbs(t) {
-			dir, _ := filepath.Split(p)
-			t = dir + t // not Join: it would clean ".." lexically
-		}
-		loc, err := locate(t)
-		if err != nil {
-			return false
-		}
-		// loc's folder part has no links left, so filepath.Dir walks
-		// its real parents.
-		for a := loc; ; a = filepath.Dir(a) {
-			if ai, err := os.Lstat(a); err == nil && os.SameFile(ai, d) {
-				return true
+	// With two models a chain can fork at each hop; seen keeps the walk
+	// to the distinct links reached, at most maxLinkHops per model.
+	seen := map[string]bool{}
+	links := []string{src}
+	for hop := 0; hop < maxLinkHops && len(links) > 0 && len(seen) < 2*maxLinkHops; hop++ {
+		var next []string
+		for _, p := range links {
+			t, err := os.Readlink(p)
+			if err != nil {
+				continue
 			}
-			if a == filepath.Dir(a) {
-				break
+			for _, loc := range hopTargets(p, t) {
+				if seen[loc] {
+					continue
+				}
+				seen[loc] = true
+				// loc's folder part has no links left, so filepath.Dir
+				// walks its real parents.
+				for a := loc; ; a = filepath.Dir(a) {
+					if ai, err := os.Lstat(a); err == nil && os.SameFile(ai, d) {
+						return true
+					}
+					if a == filepath.Dir(a) {
+						break
+					}
+				}
+				if li, err := os.Lstat(loc); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+					next = append(next, loc)
+				}
 			}
 		}
-		li, err := os.Lstat(loc)
-		if err != nil || li.Mode()&fs.ModeSymlink == 0 {
-			return false
-		}
-		p = loc
+		links = next
 	}
 	return false
+}
+
+// hopTargets returns where the link p with target t leads, with the
+// folder part's links resolved: the file system's placement and, with
+// lexicalDotDot, the lexical one when it differs.
+func hopTargets(p, t string) []string {
+	var out []string
+	walked := t
+	if !filepath.IsAbs(t) {
+		dir, _ := filepath.Split(p)
+		walked = dir + t // not Join: it would clean ".." lexically
+	}
+	if loc, err := locate(walked); err == nil {
+		out = append(out, loc)
+	}
+	if lexicalDotDot {
+		lex := filepath.Clean(t)
+		if !filepath.IsAbs(t) {
+			lex = filepath.Join(filepath.Dir(p), t)
+		}
+		if loc, err := locate(lex); err == nil && !slices.Contains(out, loc) {
+			out = append(out, loc)
+		}
+	}
+	return out
 }
 
 // locate returns p with every link in its folder part resolved by the

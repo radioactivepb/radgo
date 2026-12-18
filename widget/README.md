@@ -490,6 +490,37 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*Dialog) Measure(c Constraints) Size](<#Dialog.Measure>)
   - [func (d \*Dialog) Overflows() bool](<#Dialog.Overflows>)
   - [func (d \*Dialog) Paint(p \*Painter)](<#Dialog.Paint>)
+- [type DiffAction](<#DiffAction>)
+- [type DiffLine](<#DiffLine>)
+- [type DiffView](<#DiffView>)
+  - [func NewDiffView() \*DiffView](<#NewDiffView>)
+  - [func (d \*DiffView) Access(c \*AccessContext)](<#DiffView.Access>)
+  - [func (d \*DiffView) AccessRequest(key int, r a11y.Request) bool](<#DiffView.AccessRequest>)
+  - [func (d \*DiffView) Arrange()](<#DiffView.Arrange>)
+  - [func (d \*DiffView) ChangeCount() int](<#DiffView.ChangeCount>)
+  - [func (d \*DiffView) ClearSelection()](<#DiffView.ClearSelection>)
+  - [func (d \*DiffView) Copy()](<#DiffView.Copy>)
+  - [func (d \*DiffView) CurrentChange() int](<#DiffView.CurrentChange>)
+  - [func (d \*DiffView) Cursor() window.Cursor](<#DiffView.Cursor>)
+  - [func (d \*DiffView) Event(e Event) bool](<#DiffView.Event>)
+  - [func (d \*DiffView) FilePatch() \*diff.FilePatch](<#DiffView.FilePatch>)
+  - [func (d \*DiffView) Intercepts(p gfx.Point) bool](<#DiffView.Intercepts>)
+  - [func (d \*DiffView) Measure(c Constraints) Size](<#DiffView.Measure>)
+  - [func (d \*DiffView) Menu() []\*MenuItem](<#DiffView.Menu>)
+  - [func (d \*DiffView) NextChange() bool](<#DiffView.NextChange>)
+  - [func (d \*DiffView) Overflows() bool](<#DiffView.Overflows>)
+  - [func (d \*DiffView) Paint(p \*Painter)](<#DiffView.Paint>)
+  - [func (d \*DiffView) PrevChange() bool](<#DiffView.PrevChange>)
+  - [func (d \*DiffView) Restyle()](<#DiffView.Restyle>)
+  - [func (d \*DiffView) SelectLines(lines []DiffLine)](<#DiffView.SelectLines>)
+  - [func (d \*DiffView) SelectedLines() []DiffLine](<#DiffView.SelectedLines>)
+  - [func (d \*DiffView) SetCurrentChange(i int)](<#DiffView.SetCurrentChange>)
+  - [func (d \*DiffView) SetPatch(fp \*diff.FilePatch)](<#DiffView.SetPatch>)
+  - [func (d \*DiffView) SetSideBySide(on bool)](<#DiffView.SetSideBySide>)
+  - [func (d \*DiffView) SetStylers(oldStyler, newStyler TextStyler)](<#DiffView.SetStylers>)
+  - [func (d \*DiffView) SetTexts(oldText, newText string, opt \*diff.UnifiedOptions) error](<#DiffView.SetTexts>)
+  - [func (d \*DiffView) SideBySide() bool](<#DiffView.SideBySide>)
+  - [func (d \*DiffView) ThemeChanged()](<#DiffView.ThemeChanged>)
 - [type Direction](<#Direction>)
   - [func LocaleDirection(t locale.Tag) Direction](<#LocaleDirection>)
   - [func (d Direction) String() string](<#Direction.String>)
@@ -1420,6 +1451,12 @@ const DefaultPaletteWidth = 560
 
 ```go
 const DefaultScrollSyncHold = time.Second
+```
+
+<a name="DiffMaxLineBytes"></a>DiffMaxLineBytes is the most bytes of one line a DiffView shows; the rest of a longer line (minified code, a data URL) is cut and an ellipsis shown in its place. Selected lines still carry their whole text.
+
+```go
+const DiffMaxLineBytes = 4096
 ```
 
 <a name="FindCountLimit"></a>FindCountLimit is how many matches a FindBar counts at most; past it the count reads "10000\+".
@@ -6589,6 +6626,426 @@ func (d *Dialog) Paint(p *Painter)
 ```
 
 Paint draws the Dialog (Widget).
+
+<a name="DiffAction"></a>
+## type DiffAction
+
+DiffAction is a command a DiffView offers on lines, such as Stage, Revert or Take Left; see DiffView.HunkActions and LineActions.
+
+```go
+type DiffAction struct {
+    // Label is the button's or menu item's text.
+    Label string
+    // Run is called with the lines the command is for, in order:
+    // a hunk's changed lines for a hunk action, the selected lines for
+    // a line action. Each DiffLine says which hunk it is in.
+    Run func(lines []DiffLine)
+}
+```
+
+<a name="DiffLine"></a>
+## type DiffLine
+
+DiffLine is one line of a DiffView: a line of a hunk with its line numbers.
+
+```go
+type DiffLine struct {
+    // Hunk is the index of the hunk the line belongs to, in
+    // FilePatch().Hunks, and Index its index in that hunk's Lines.
+    Hunk, Index int
+    // Op is diff.Equal for an unchanged (context) line, diff.Delete for
+    // a removed one and diff.Insert for an added one.
+    Op  diff.Op
+    // OldLine and NewLine are the 1-based line numbers in the old and
+    // the new text; zero on the side the line is not on.
+    OldLine, NewLine int
+    // Text is the line with its line end, as in diff.Line.
+    Text string
+}
+```
+
+<a name="DiffView"></a>
+## type DiffView
+
+DiffView shows the differences between two versions of a text: a unified view (removed lines over the lines that replaced them, as diff \-u prints them) or, with SetSideBySide, the old text on the left and the new on the right, scrolling together. It is read\-only. Lines carry their numbers in both versions, removed and added lines are tinted, the changed words inside a replaced line are tinted more strongly, and the vertical scroll bar's track marks where the changes are in the whole diff.
+
+Give it two texts with SetTexts (radlib\-go's text/diff compares them) or a patch with SetPatch (one diff.FilePatch, as diff.Parse reads it from git diff). Each hunk starts with a header row ("@@ \-12,7 \+12,8 @@"); the unchanged lines between hunks are not shown. Ask for more context, or for the whole file as one hunk, with diff.UnifiedOptions.Context.
+
+SetStylers colours the two versions, usually with two widget/syntax Highlighters, as a CodeEditor's styler does: the old version's styler styles removed lines, the new one's the rest.
+
+NextChange and PrevChange (Alt\+Down and Alt\+Up, or F7 and Shift\+F7) step through the changes, a change being a run of removed and added lines, and scroll each into view.
+
+Apps act on the diff through HunkActions, shown as buttons on each hunk's header row and in the context menu, and LineActions, in the context menu, for the lines the user selected: a click selects a changed line (in side\-by\-side view the side clicked), Shift\+click extends the selection and Ctrl\+click (Command on macOS) adds or removes a line. A git client stages a hunk or the selected lines; a merge view takes the left or the right side. With no line selected, line actions get the lines of the current change (NextChange), so they can be run from the keyboard with the Menu key.
+
+Code is laid out left to right in the theme's monospace font, whatever the layout direction. A line longer than DiffMaxLineBytes is cut. Lines do not wrap; long lines scroll sideways, both sides of a side\-by\-side view together.
+
+Not supported yet: a three\-way merge view, expanding the unchanged lines between hunks, and word wrap.
+
+Use a DiffView from the UI goroutine. Make one with NewDiffView; the zero DiffView is not usable.
+
+```go
+type DiffView struct {
+    Base
+    // TabWidth is the distance between tab stops, in columns. Zero
+    // means DefaultCodeTabWidth.
+    TabWidth int
+    // HunkActions are shown as buttons on each hunk's header row and
+    // in the context menu; Run gets the hunk's changed lines.
+    HunkActions []DiffAction
+    // LineActions are shown in the context menu; Run gets the selected
+    // lines, or the current change's lines when none is selected.
+    LineActions []DiffAction
+    // OnSelect is called when the user changes the line selection
+    // (click, Shift+click, Ctrl+click, the context menu's right click).
+    // SetTexts, SetPatch and ClearSelection do not call it.
+    OnSelect func()
+    // OnScroll, if set, is called after the view scrolls.
+    OnScroll func(gfx.Point)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A "file changed on disk" compare view: the saved text against the editor's, coloured as Go, side by side.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/syntax"
+)
+
+func main() {
+	saved := "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n"
+	edited := "package main\n\nfunc main() {\n\tprintln(\"hello\")\n\tprintln(\"bye\")\n}\n"
+
+	dv := widget.NewDiffView()
+	g, theme := grammars.ForFile("main.go", ""), themes.ForMode(false)
+	dv.SetStylers(syntax.New(g, theme), syntax.New(g, theme))
+	if err := dv.SetTexts(saved, edited, nil); err != nil {
+		fmt.Println(err)
+		return
+	}
+	dv.SetSideBySide(true)
+	fmt.Println(dv.ChangeCount(), "change in", len(dv.FilePatch().Hunks), "hunk")
+}
+```
+
+#### Output
+
+```
+1 change in 1 hunk
+```
+
+</p>
+</details>
+
+<details><summary>Example (Actions)</summary>
+<p>
+
+A git client's diff pane: a patch from git diff, with a button on each hunk and a context\-menu command for the selected lines.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	p, err := diff.Parse([]byte("diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n"), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	dv := widget.NewDiffView()
+	dv.HunkActions = []widget.DiffAction{{Label: "Stage Hunk", Run: func(lines []widget.DiffLine) {
+		fmt.Println("stage hunk", lines[0].Hunk, "with", len(lines), "changed lines")
+	}}}
+	dv.LineActions = []widget.DiffAction{{Label: "Stage Lines", Run: func(lines []widget.DiffLine) {
+		for _, l := range lines {
+			fmt.Printf("stage %v %q\n", l.Op, l.Text)
+		}
+	}}}
+	dv.SetPatch(p.Files[0])
+
+	// What the user would do with the mouse: select the added line and
+	// choose Stage Lines from the context menu.
+	dv.SelectLines([]widget.DiffLine{{Hunk: 0, Index: 1}})
+	dv.Menu()[0].Action()
+}
+```
+
+#### Output
+
+```
+stage insert "new\n"
+```
+
+</p>
+</details>
+
+<a name="NewDiffView"></a>
+### func NewDiffView
+
+```go
+func NewDiffView() *DiffView
+```
+
+NewDiffView returns an empty DiffView in unified view.
+
+<a name="DiffView.Access"></a>
+### func (\*DiffView) Access
+
+```go
+func (d *DiffView) Access(c *AccessContext)
+```
+
+Access describes the DiffView to assistive technology as a list of the rows in view (Accessible): each line is an item named by its text and described as added or removed, each hunk header an item named by the header.
+
+<a name="DiffView.AccessRequest"></a>
+### func (\*DiffView) AccessRequest
+
+```go
+func (d *DiffView) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest selects a line for assistive technology's click (AccessActor).
+
+<a name="DiffView.Arrange"></a>
+### func (\*DiffView) Arrange
+
+```go
+func (d *DiffView) Arrange()
+```
+
+Arrange updates the scroll range (Widget).
+
+<a name="DiffView.ChangeCount"></a>
+### func (\*DiffView) ChangeCount
+
+```go
+func (d *DiffView) ChangeCount() int
+```
+
+ChangeCount returns the number of changes: runs of removed and added lines.
+
+<a name="DiffView.ClearSelection"></a>
+### func (\*DiffView) ClearSelection
+
+```go
+func (d *DiffView) ClearSelection()
+```
+
+ClearSelection unselects every line, without calling OnSelect.
+
+<a name="DiffView.Copy"></a>
+### func (\*DiffView) Copy
+
+```go
+func (d *DiffView) Copy()
+```
+
+Copy puts the selected lines' text on the clipboard.
+
+<a name="DiffView.CurrentChange"></a>
+### func (\*DiffView) CurrentChange
+
+```go
+func (d *DiffView) CurrentChange() int
+```
+
+CurrentChange returns the change NextChange, PrevChange or SetCurrentChange last went to, counted from 0, or \-1.
+
+<a name="DiffView.Cursor"></a>
+### func (\*DiffView) Cursor
+
+```go
+func (d *DiffView) Cursor() window.Cursor
+```
+
+Cursor returns the pointer shape (Cursorer).
+
+<a name="DiffView.Event"></a>
+### func (\*DiffView) Event
+
+```go
+func (d *DiffView) Event(e Event) bool
+```
+
+Event handles scrolling, clicks and keys (Widget).
+
+<a name="DiffView.FilePatch"></a>
+### func (\*DiffView) FilePatch
+
+```go
+func (d *DiffView) FilePatch() *diff.FilePatch
+```
+
+FilePatch returns the diff shown: the one given to SetPatch, or the one SetTexts computed (named "a" and "b"). It is nil before either is called. Do not modify it.
+
+<a name="DiffView.Intercepts"></a>
+### func (\*DiffView) Intercepts
+
+```go
+func (d *DiffView) Intercepts(p gfx.Point) bool
+```
+
+Intercepts lets the scroll bars take the pointer (Interceptor).
+
+<a name="DiffView.Measure"></a>
+### func (\*DiffView) Measure
+
+```go
+func (d *DiffView) Measure(c Constraints) Size
+```
+
+Measure returns the size the DiffView wants within c (Widget).
+
+<a name="DiffView.Menu"></a>
+### func (\*DiffView) Menu
+
+```go
+func (d *DiffView) Menu() []*MenuItem
+```
+
+Menu returns the context menu: the LineActions, then the HunkActions for the hunk last right\-clicked (or the current change's), then Copy for the selected lines. NewDiffView makes it the ContextMenu.
+
+<a name="DiffView.NextChange"></a>
+### func (\*DiffView) NextChange
+
+```go
+func (d *DiffView) NextChange() bool
+```
+
+NextChange goes to the change after the current one, or after the top of the view when none is current or the current one is out of view, and scrolls it into view. It reports false, and does nothing, when there is no such change.
+
+<a name="DiffView.Overflows"></a>
+### func (\*DiffView) Overflows
+
+```go
+func (d *DiffView) Overflows() bool
+```
+
+Overflows reports that the DiffView draws outside its rectangle (its focus ring) (Overflower).
+
+<a name="DiffView.Paint"></a>
+### func (\*DiffView) Paint
+
+```go
+func (d *DiffView) Paint(p *Painter)
+```
+
+Paint draws the DiffView (Widget).
+
+<a name="DiffView.PrevChange"></a>
+### func (\*DiffView) PrevChange
+
+```go
+func (d *DiffView) PrevChange() bool
+```
+
+PrevChange goes to the change before the current one, as NextChange goes forward.
+
+<a name="DiffView.Restyle"></a>
+### func (\*DiffView) Restyle
+
+```go
+func (d *DiffView) Restyle()
+```
+
+Restyle lays the lines out again with fresh styles, for when the stylers' styles changed without a new text (their theme changed).
+
+<a name="DiffView.SelectLines"></a>
+### func (\*DiffView) SelectLines
+
+```go
+func (d *DiffView) SelectLines(lines []DiffLine)
+```
+
+SelectLines selects the changed lines among lines (matched by Hunk and Index), and only those, without calling OnSelect. Unchanged lines and lines not in the diff are ignored.
+
+<a name="DiffView.SelectedLines"></a>
+### func (\*DiffView) SelectedLines
+
+```go
+func (d *DiffView) SelectedLines() []DiffLine
+```
+
+SelectedLines returns the selected lines in order.
+
+<a name="DiffView.SetCurrentChange"></a>
+### func (\*DiffView) SetCurrentChange
+
+```go
+func (d *DiffView) SetCurrentChange(i int)
+```
+
+SetCurrentChange makes change i current and scrolls it into view; an i outside the changes makes none current.
+
+<a name="DiffView.SetPatch"></a>
+### func (\*DiffView) SetPatch
+
+```go
+func (d *DiffView) SetPatch(fp *diff.FilePatch)
+```
+
+SetPatch shows the hunks of fp, a patch of one file such as an entry of diff.Parse's Patch.Files; nil shows nothing. The view keeps fp and does not modify it; do not change it while it is shown. The stylers are given each version rebuilt from the hunks, with blank lines for the lines the patch leaves out. The selection is cleared and the view scrolls to the top.
+
+<a name="DiffView.SetSideBySide"></a>
+### func (\*DiffView) SetSideBySide
+
+```go
+func (d *DiffView) SetSideBySide(on bool)
+```
+
+SetSideBySide switches between the unified view (false, the default) and the side\-by\-side view, keeping the selection and the current change.
+
+<a name="DiffView.SetStylers"></a>
+### func (\*DiffView) SetStylers
+
+```go
+func (d *DiffView) SetStylers(oldStyler, newStyler TextStyler)
+```
+
+SetStylers sets the stylers that colour the old and the new version, usually widget/syntax Highlighters for the file's language; nil leaves that version plain. Each is told its version's text at once (with ResetText if it is a TextResetter) and again on SetTexts and SetPatch. One styler must not be given to both sides or to another widget at the same time, as it keeps one text.
+
+<a name="DiffView.SetTexts"></a>
+### func (\*DiffView) SetTexts
+
+```go
+func (d *DiffView) SetTexts(oldText, newText string, opt *diff.UnifiedOptions) error
+```
+
+SetTexts compares oldText with newText (diff.Unified with opt; nil means three lines of context) and shows the result. Names, stamps and git options in opt only change FilePatch's header. It returns the error of diff.Unified, a \*diff.LimitError for inputs over opt.MaxElements lines, and then leaves the view as it was. The selection is cleared and the view scrolls to the top.
+
+<a name="DiffView.SideBySide"></a>
+### func (\*DiffView) SideBySide
+
+```go
+func (d *DiffView) SideBySide() bool
+```
+
+SideBySide reports whether the view shows the two versions side by side.
+
+<a name="DiffView.ThemeChanged"></a>
+### func (\*DiffView) ThemeChanged
+
+```go
+func (d *DiffView) ThemeChanged()
+```
+
+ThemeChanged drops layouts made with the old theme (ThemeChanger).
 
 <a name="Direction"></a>
 ## type Direction
@@ -14580,6 +15037,12 @@ type Strings struct {
     Mute             string // "Mute"
     Unmute           string // "Unmute"
     Volume           string // "Volume"
+
+    // DiffView: its accessible name (when its Label is empty) and the
+    // accessible descriptions of its added and removed lines.
+    Differences string // "Differences"
+    LineAdded   string // "Added"
+    LineRemoved string // "Removed"
 }
 ```
 

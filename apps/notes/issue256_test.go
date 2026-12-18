@@ -207,7 +207,6 @@ func TestIssue257SaveBeforeTheWatcher(t *testing.T) {
 func TestIssue257LeavingKeepsBoth(t *testing.T) {
 	for name, leave := range map[string]func(a *App){
 		"another note":  func(a *App) { a.open("B.md") },
-		"the same note": func(a *App) { a.open("A.md") },
 		"close its tab": func(a *App) { a.closeTab(a.tabIndex("A.md")) },
 		"new note":      func(a *App) { a.newNote() },
 		"quit": func(a *App) {
@@ -345,4 +344,22 @@ func TestIssue257ConflictEndsByItself(t *testing.T) {
 		a.open("B.md") // leaving saves the only text left
 		fileIs(t, dir, "A.md", "ours # A\n")
 	})
+}
+
+// Opening the note that is already open (search Enter, a link to
+// itself, its tab) leaves the conflict to the user.
+func TestIssue256OpenSameNoteKeepsConflict(t *testing.T) {
+	a, dir := conflictApp(t, nil)
+	c := a.conflict
+	a.open("A.md")
+	if a.conflict != c || len(toastButtons(a, "Load theirs")) != 1 {
+		t.Fatalf("conflict %+v after opening the open note", a.conflict)
+	}
+	if got := a.editor.Text(); got != "ours # A\n" {
+		t.Fatalf("editor %q", got)
+	}
+	fileIs(t, dir, "A.md", "theirs\n")
+	if _, err := os.Stat(filepath.Join(dir, "A (my edits).md")); err == nil {
+		t.Fatal("a copy was made without the user")
+	}
 }

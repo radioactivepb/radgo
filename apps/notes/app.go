@@ -656,8 +656,18 @@ func (a *App) reload(text string) {
 }
 
 // open shows a note in its tab, adding one if needed, saving the
-// current note first.
+// current note first. Opening the note that is already open only
+// shows it: leaving it would settle a pending conflict without the
+// user (search, a link to itself, its tab).
 func (a *App) open(rel string) {
+	if rel != "" && rel == a.cur {
+		a.flush() // held while a conflict is up
+		if i := a.tabIndex(rel); i >= 0 {
+			a.tabs.Select(i)
+		}
+		a.reveal(rel)
+		return
+	}
 	a.leave()
 	if a.saveErr != nil {
 		// Stay: the edits that did not save are only in the editor, and

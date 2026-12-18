@@ -138,6 +138,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/srtp`](../net/srtp) | implements the Secure Real-time Transport Protocol (RFC 3711) and its AES-GCM mode (RFC 7714) for RTP and RTCP: the AES_CM_128_HMAC_SHA1_80, AES_CM_128_HMAC_SHA1_32, AEAD_AES_128_GCM and AEAD_AES_256_GCM protection profiles used by WebRTC. |
 | [`net/sse`](../net/sse) | implements Server-Sent Events: the text/event-stream format and the EventSource processing model from the WHATWG HTML Standard (section 9.2). |
 | [`net/ssh`](../net/ssh) | is an SSH-2 client (RFC 4251-4254) with the algorithms current OpenSSH servers use, built only on the standard library. |
+| [`net/sysproxy`](../net/sysproxy) | picks the proxy for an HTTP request from the desktop's own proxy settings, for net/http.Transport.Proxy. |
 | [`net/stun`](../net/stun) | encodes and decodes STUN messages (RFC 8489) and provides a small Binding client. |
 | [`net/turn`](../net/turn) | is a TURN client (RFC 8656). |
 | [`net/url`](../net/url) | implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x-www-form-urlencoded parsing (see Params). |

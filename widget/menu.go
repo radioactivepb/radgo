@@ -43,6 +43,8 @@ type MenuItem struct {
 	// to the application menu: About, Settings and Quit items (see
 	// window.MenuRole). In menus drawn in the window it changes nothing.
 	Role window.MenuRole
+
+	act *Action // the action the item shows (Action.MenuItem), or nil
 }
 
 // Sep returns a separator item.
@@ -90,6 +92,9 @@ func (m *menu) Measure(c Constraints) Size {
 	m.lays, m.keys = m.lays[:0], m.keys[:0]
 	w, h := 160.0, 2.0*menuPad
 	for _, it := range m.items {
+		if it != nil {
+			it.syncAction()
+		}
 		var l, k *text.Layout
 		if !it.Separator {
 			l = f.Layout(it.Label, text.Options{})

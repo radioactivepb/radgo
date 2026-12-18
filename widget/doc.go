@@ -40,6 +40,25 @@
 // commands for "run any command"; MenuBar.Commands builds its commands
 // from the app's menus.
 //
+// An Action is one command (Save, Undo, Word Wrap) with a label, icon,
+// shortcuts and enabled and checked state, kept in one place and shown
+// in several: Action.MenuItem in a MenuBar or context menu,
+// Action.ToolButton in a Toolbar, ActionCommands in a CommandPalette.
+// Each follows the action, so SetEnabled(false) greys the command out
+// everywhere at the next frame. Root.AddActions makes actions'
+// shortcuts work in the whole window, also for commands that are in
+// no menu, and UpdateUndo keeps Undo and Redo actions in step with an
+// undo stack:
+//
+//	save := widget.NewAction("file.save", "Save", doSave)
+//	save.SetShortcuts("Primary+S") // Command-S on macOS, Ctrl+S elsewhere
+//	root.AddActions(save)
+//	bar := widget.NewMenuBar().AddMenu("File", save.MenuItem())
+//	tools := widget.NewToolbar(save.ToolButton())
+//
+// Actions are new in 2.1 and tested headless; in the macOS menu bar and
+// with real screen readers they are not yet tried on a machine.
+//
 // # Writing widgets
 //
 // Widgets embed Base, which holds the tree links, the widget's rectangle

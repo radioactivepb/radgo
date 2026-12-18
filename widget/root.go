@@ -309,10 +309,12 @@ type Root struct {
 	dropMime   string
 
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
+	acts  actionState     // registered actions and the buttons showing actions (action.go)
 
 	// OnKey sees key events no widget consumed. Return true to stop
-	// the default handling (menu bar shortcuts, then Tab moves focus,
-	// Escape dismisses a layer).
+	// the default handling (menu bar shortcuts, then the shortcuts of
+	// actions registered with AddActions, then Tab moves focus, Escape
+	// dismisses a layer).
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
@@ -1412,6 +1414,7 @@ func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.syncActions()
 	r.syncMenu()
 	pending := r.host.FramePending()
 	if !pending {
@@ -2335,6 +2338,9 @@ func (r *Root) key(e *KeyEvent) {
 		return
 	}
 	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return
+	}
+	if r.actionShortcut(e) {
 		return
 	}
 	switch {

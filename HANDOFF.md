@@ -35,7 +35,7 @@ Read in this order:
 ## 3. Branches and versions
 
 - **`main` (1.x):** the last release is **v1.3.0**, tagged Dec 16 (radlib 28f41888, radui 5484b64e). There is **no 1.x support after 2.0.0** (Josh, Dec 17: everything that uses these libraries migrates to v2). Do not merge anything more to main.
-- **`v2` (2.0):** module paths are `.../radlib-go/v2` and `.../radui-go/v2`. radui v2 pins radlib/v2 by pseudo-version.
+- **`v2` (2.0):** module paths are `.../radlib-go/v2` and `.../radui-go/v2`. radlib **v2.0.0 released 2026-12-18** on Josh's yes (release commit "release: v2.0.0" on `v2`; notes `release/v2.0.0-notes.md`). Fixes go out as 2.0.x. radui v2 pins radlib/v2 by pseudo-version.
   - After a radlib v2 change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha> && go mod tidy`.
   - Then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
 - **v2 heads (Dec 18, ~8 AM CT):** radlib `v2` is the HANDOFF commit after 443148b2 (code 443148b2). radui `v2` code is 97f41e0; its go.mod pins radlib 443148b2. The tag steps below re-pin radui to the tagged radlib anyway.
@@ -63,9 +63,9 @@ Read in this order:
 |---|---|
 | Windows 11 x86_64 | **PASS** Dec 17, run as administrator, after test-only fixes |
 | macOS arm64 (MacBook) | **PASS** Dec 17, after test-only fixes. MZ failed only on a kit .DS_Store bug, now fixed (b5ff55e) |
-| Windows 11 arm64 (Snapdragon) | not run |
-| Fedora KDE Plasma Wayland x86_64, plus the XWayland items FX1-FX4 | not run |
-| Raspberry Pi 5, Raspberry Pi OS Wayland | not run |
+| Windows 11 arm64 (Snapdragon) | not run before the v2.0.0 tag (Josh, Dec 18); untested, fixes go out as 2.0.x |
+| Fedora KDE Plasma Wayland x86_64, plus the XWayland items FX1-FX4 | not run before the v2.0.0 tag (Josh, Dec 18); untested, fixes go out as 2.0.x |
+| Raspberry Pi 5, Raspberry Pi OS Wayland | not run before the v2.0.0 tag (Josh, Dec 18); untested, fixes go out as 2.0.x |
 
 Runner flags (bash / PowerShell):
 - `--auto-only` / `-AutoOnly`: run only the automatic part.
@@ -87,7 +87,7 @@ Failure lines print whole in bright red.
 **Next steps for 2.0.0:**
 1. Help Josh run the three remaining machines and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
 2. Fix what he finds on small `fix/...` branches. Review, run the gates, merge to v2, delete the branch, and push HANDOFF.
-3. Tag **v2.0.0 only on Josh's explicit yes**. Tag radlib first, then re-pin radui to the tagged radlib, then tag radui. Release notes are in `release/`.
+3. **radlib v2.0.0 released 2026-12-18** on Josh's yes. Then re-pin radui to the tagged radlib and tag radui. Release notes are in `release/`.
 
 ## 5. 2.1.0 (after the 2.0.0 tag)
 

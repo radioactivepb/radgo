@@ -52,7 +52,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`crypto/scrypt`](../crypto/scrypt) | implements the scrypt key derivation function (RFC 7914). |
 | [`doc/docx`](../doc/docx) | reads and writes Word documents (.docx, Office Open XML WordprocessingML) and converts them to and from Markdown. |
 | [`doc/epub`](../doc/epub) | reads and writes EPUB e-books (EPUB 2 and 3). |
-| [`doc/markdown`](../doc/markdown) | parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML. |
+| [`doc/markdown`](../doc/markdown) | parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML; converts HTML to Markdown (FromHTML). |
 | [`doc/odf`](../doc/odf) | reads OpenDocument text documents and spreadsheets (.odt, .ods, their templates, and the flat XML .fodt and .fods), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office. |
 | [`doc/pdf`](../doc/pdf) | reads and writes PDF files. |
 | [`doc/rtf`](../doc/rtf) | reads Rich Text Format documents (.rtf), as written by Word, WordPad, LibreOffice, TextEdit and many other programs, into the doc/docx document model. |

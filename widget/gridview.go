@@ -3,6 +3,7 @@ package widget
 import (
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -55,6 +56,12 @@ const (
 // selects it first, and a right click on empty space clears the
 // selection, so the menu can act on Selected.
 //
+// SetSections groups the tiles under headers, as a photo manager groups
+// photos by month: each section starts a new row, its header stays at
+// the top while its tiles scroll under it, and ScrollToSection jumps
+// to one. With Collapsible set a click on a header collapses or expands
+// its section (OnSectionToggle).
+//
 // In a right-to-left layout (Base.Direction) the first tile is at the
 // top right, the rows fill towards the left, Left and Right follow what
 // is on screen, and the scroll bar is at the left. Icons are not
@@ -64,9 +71,8 @@ const (
 //
 // Experimental: new in 2.1 and tested only in the package's tests
 // (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop. Inline rename and type-ahead (#270),
-// dragging tiles out (#235) and section headers (#275) are not part of
-// it yet.
+// an application on a desktop. Inline rename and type-ahead (#270)
+// and dragging tiles out (#235) are not part of it yet.
 type GridView struct {
 	Base
 	s     scrollState
@@ -99,6 +105,32 @@ type GridView struct {
 	OnSelect   func()
 	OnActivate func(i int)
 
+	// SectionTitle returns section s's header text for the default
+	// header and for assistive technology (see SetSections).
+	SectionTitle func(s int) string
+	// PaintSection, if set, draws section s's header inside r (view
+	// coordinates) in place of the default title and chevron, over an
+	// opaque background the grid fills first.
+	PaintSection func(p *Painter, s int, r gfx.Rect, collapsed bool)
+	// SectionHeight is a header's height in logical pixels; 0 means
+	// the theme's control height.
+	SectionHeight float64
+	// Collapsible lets the user collapse and expand a section by
+	// clicking its header (or by an assistive technology's click).
+	Collapsible bool
+	// OnSectionToggle is called after the user collapses (collapsed
+	// true) or expands section s. SetSectionCollapsed does not call it.
+	OnSectionToggle func(s int, collapsed bool)
+
+	// sections (gridsections.go)
+	secStarts          []int
+	secCollapsed       map[int]bool
+	secHover, secPress int
+	secGen             int
+	geo                []gridGroup
+	geoKey             gridGeoKey
+	geoEnd             float64
+
 	placeholder Widget // shown while there are no tiles (SetPlaceholder)
 
 	selected  map[int]bool
@@ -126,7 +158,7 @@ type GridView struct {
 
 // NewGridView returns a grid of n tiles labeled by label.
 func NewGridView(n int, label func(i int) string) *GridView {
-	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, tiles: map[int]Widget{}}
+	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, tiles: map[int]Widget{}, secHover: -1, secPress: -1}
 	g.s.owner = &g.Base
 	g.s.area = func() gfx.Rect { return fieldScrollArea(&g.Base) }
 	g.s.v = true
@@ -157,6 +189,19 @@ func (g *GridView) SetCount(n int) {
 	if g.hover >= g.count {
 		g.hover = -1
 	}
+	if k := len(g.secStarts); k > 0 && g.secStarts[k-1] >= g.count {
+		// Sections whose first tile is gone go, with their state.
+		g.secStarts = g.secStarts[:sort.SearchInts(g.secStarts, g.count)]
+		for s := range g.secCollapsed {
+			if s >= len(g.secStarts) {
+				delete(g.secCollapsed, s)
+			}
+		}
+		if len(g.secStarts) == 0 {
+			g.secStarts = nil
+		}
+	}
+	g.secGen++
 	// Keep the scroll content in step so ScrollToTile before the next
 	// layout reveals against the new height.
 	g.s.content.H = g.contentH()
@@ -220,7 +265,11 @@ func (g *GridView) ScrollToTile(i int) {
 		return
 	}
 	y := g.tileRect(i).Y
-	g.s.reveal(gfx.Rect{Y: max(0, y-gridPad), W: 1, H: g.tileH() + 2*gridPad})
+	above := gridPad
+	if len(g.secStarts) > 0 {
+		above += g.sectionH() + g.gap() // clear of a pinned header
+	}
+	g.s.reveal(gfx.Rect{Y: max(0, y-above), W: 1, H: g.tileH() + gridPad + above})
 	g.syncTiles()
 }
 
@@ -228,7 +277,7 @@ func (g *GridView) ScrollToTile(i int) {
 // PointerEvent's Pos), or -1 for empty space and the gaps between
 // tiles.
 func (g *GridView) TileAt(p gfx.Point) int {
-	if p.X < 0 || p.Y < 0 || p.X >= g.rect.W || p.Y >= g.rect.H {
+	if p.X < 0 || p.Y < 0 || p.X >= g.rect.W || p.Y >= g.rect.H || g.headerAt(p) >= 0 {
 		return -1
 	}
 	return g.tileAtContent(gfx.Point{X: p.X, Y: p.Y + g.s.off.Y})
@@ -294,42 +343,45 @@ func (g *GridView) cols() int {
 	return max(1, int(math.Floor(w/(g.tileW()+g.gap()))))
 }
 
-func (g *GridView) rows() int {
-	c := g.cols()
-	return (g.count + c - 1) / c
-}
-
 func (g *GridView) contentH() float64 {
-	n := g.rows()
-	if n == 0 {
+	gs := g.groups()
+	if len(gs) == 0 {
 		return 0
 	}
-	return 2*gridPad + float64(n)*g.tileH() + float64(n-1)*g.gap()
+	return g.geoEnd - g.gap() + gridPad
 }
 
 // tileRect returns tile i's rectangle in content coordinates.
 func (g *GridView) tileRect(i int) gfx.Rect {
 	c := g.cols()
-	row, col := i/c, i%c
 	tw, th, gp := g.tileW(), g.tileH(), g.gap()
+	y := gridPad
+	if gs := g.groups(); len(gs) > 0 {
+		gr := gs[g.groupOf(gs, min(max(i, 0), g.count-1))]
+		i -= gr.start
+		y = gr.tilesTop
+	}
+	row, col := i/c, i%c
 	x := gridPad + float64(col)*(tw+gp)
 	if g.rtl() {
 		x = g.rect.W - x - tw
 	}
-	return gfx.Rect{X: x, Y: gridPad + float64(row)*(th+gp), W: tw, H: th}
-}
-
-// rowAtY returns the row whose band (its tiles and the gap below them)
-// holds content y, which may be past the rows.
-func (g *GridView) rowAtY(y float64) int {
-	return int(math.Floor((y - gridPad) / (g.tileH() + g.gap())))
+	return gfx.Rect{X: x, Y: y + float64(row)*(th+gp), W: tw, H: th}
 }
 
 // tileAtContent returns the tile at content point p, or -1.
 func (g *GridView) tileAtContent(p gfx.Point) int {
+	gs := g.groups()
+	if len(gs) == 0 {
+		return -1
+	}
 	tw, th, gp := g.tileW(), g.tileH(), g.gap()
-	row := g.rowAtY(p.Y)
-	if row < 0 || p.Y-gridPad-float64(row)*(th+gp) >= th {
+	gr := gs[g.groupAtY(gs, p.Y)]
+	if p.Y < gr.tilesTop {
+		return -1
+	}
+	row := int(math.Floor((p.Y - gr.tilesTop) / (th + gp)))
+	if row >= gr.rows || p.Y-gr.tilesTop-float64(row)*(th+gp) >= th {
 		return -1
 	}
 	x := p.X
@@ -344,22 +396,47 @@ func (g *GridView) tileAtContent(p gfx.Point) int {
 	if col >= g.cols() || x-float64(col)*(tw+gp) >= tw {
 		return -1
 	}
-	i := row*g.cols() + col
-	if i >= g.count {
+	i := gr.start + row*g.cols() + col
+	if i >= gr.end {
 		return -1
 	}
 	return i
 }
 
-// visible returns the range of tiles on screen.
+// shownTiles returns the tiles on screen, in order: those of the rows
+// the view touches, in sections that are not collapsed.
+func (g *GridView) shownTiles() []int {
+	return g.tilesIn(g.s.off.Y, g.s.off.Y+g.rect.H)
+}
+
+// visible returns the span of the tiles on screen, first to last
+// (exclusive).
 func (g *GridView) visible() (first, last int) {
-	if g.count == 0 {
+	s := g.shownTiles()
+	if len(s) == 0 {
 		return 0, 0
 	}
+	return s[0], s[len(s)-1] + 1
+}
+
+// tilesIn returns the shown tiles of the rows that content heights y0
+// to y1 touch, in order.
+func (g *GridView) tilesIn(y0, y1 float64) []int {
+	gs := g.groups()
+	if len(gs) == 0 {
+		return nil
+	}
 	c := g.cols()
-	r0 := max(0, g.rowAtY(g.s.off.Y))
-	r1 := g.rowAtY(g.s.off.Y+g.rect.H) + 1
-	return min(g.count, r0*c), min(g.count, max(r1, r0)*c)
+	step := g.tileH() + g.gap()
+	var out []int
+	for k := g.groupAtY(gs, y0); k < len(gs) && gs[k].top <= y1; k++ {
+		gr := gs[k]
+		r0, r1 := gridRowsIn(gr, y0, y1, step)
+		for i := gr.start + r0*c; i < min(gr.end, gr.start+(r1+1)*c); i++ {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // pageRows is how many rows Page Up and Page Down move.
@@ -410,10 +487,10 @@ func (g *GridView) syncTiles() {
 	r := g.root
 	r.hold()
 	defer r.release()
-	first, last := g.visible()
+	shown := g.shownTiles()
 	focusTile := -1
 	for i, w := range g.tiles {
-		if i < first || i >= last {
+		if _, in := slices.BinarySearch(shown, i); !in {
 			if r != nil && r.focusWithin(w) {
 				focusTile = i
 			}
@@ -421,8 +498,11 @@ func (g *GridView) syncTiles() {
 			g.spare = append(g.spare, w)
 		}
 	}
-	kids := make([]Widget, 0, last-first+1)
-	for i := first; i < last && g.Tile != nil; i++ {
+	kids := make([]Widget, 0, len(shown)+1)
+	for _, i := range shown {
+		if g.Tile == nil {
+			break
+		}
 		w, ok := g.tiles[i]
 		if !ok {
 			w = g.Tile(i, g.takeSpare())
@@ -431,7 +511,10 @@ func (g *GridView) syncTiles() {
 		kids = append(kids, w)
 	}
 	g.setTileKids(kids, focusTile)
-	for i := first; i < last && g.Tile != nil; i++ {
+	for _, i := range shown {
+		if g.Tile == nil {
+			break
+		}
 		w := g.tiles[i]
 		w.WidgetBase().SetRect(g.tileRect(i))
 		arrangeTree(w)
@@ -491,8 +574,7 @@ func (g *GridView) Paint(p *Painter) {
 	p.Clip(g.Bounds().Inset(1))
 	p.Translate(0, -g.s.off.Y)
 	defer p.Restore()
-	first, last := g.visible()
-	for i := first; i < last; i++ {
+	for _, i := range g.shownTiles() {
 		r := g.tileRect(i)
 		st := TileState{Selected: g.selected[i], Hovered: i == g.hover, Cursor: focused && i == g.cursor}
 		switch {
@@ -570,6 +652,7 @@ func (g *GridView) layoutTile(face *text.Face, i int, w float64) *text.Layout {
 // the GridView's children (OverPainter).
 func (g *GridView) PaintOver(p *Painter) {
 	t := p.Theme
+	g.paintHeaders(p)
 	if g.band {
 		b := g.bandRect()
 		b.Y -= g.s.off.Y
@@ -588,8 +671,11 @@ func (g *GridView) PaintOver(p *Painter) {
 func (g *GridView) Overflows() bool { return false }
 
 // Intercepts reports whether the GridView takes a press at p from its
-// children (Interceptor): presses on the scroll bar.
-func (g *GridView) Intercepts(p gfx.Point) bool { return g.s.barAt(p) != 0 || g.s.dragBar != 0 }
+// children (Interceptor): presses on the scroll bar and on section
+// headers, which cover the tile widgets under them.
+func (g *GridView) Intercepts(p gfx.Point) bool {
+	return g.s.barAt(p) != 0 || g.s.dragBar != 0 || g.headerAt(p) >= 0
+}
 
 func (g *GridView) notify() {
 	g.Invalidate()
@@ -608,7 +694,9 @@ func (g *GridView) pick(i int, mods window.Mods, toggle bool) {
 		clear(g.selected)
 		a, b := min(g.anchor, i), min(max(g.anchor, i), g.count-1)
 		for k := a; k <= b; k++ {
-			g.selected[k] = true
+			if !g.hidden(k) {
+				g.selected[k] = true
+			}
 		}
 	case g.Multi && toggle:
 		if g.selected[i] {
@@ -658,7 +746,7 @@ func (g *GridView) Event(e Event) bool {
 }
 
 func (g *GridView) pointerEvent(e *PointerEvent) bool {
-	if g.s.event(e) {
+	if g.s.event(e) || g.sectionPointer(e) {
 		return true
 	}
 	switch e.Kind {
@@ -783,18 +871,10 @@ func (g *GridView) bandTiles() []int {
 	if b.W <= 0 && b.H <= 0 {
 		return nil
 	}
-	c := g.cols()
-	r0, r1 := max(0, g.rowAtY(b.Y)), min(g.rows()-1, g.rowAtY(b.Y+b.H))
 	var out []int
-	for row := r0; row <= r1; row++ {
-		for col := 0; col < c; col++ {
-			i := row*c + col
-			if i >= g.count {
-				break
-			}
-			if gridOverlaps(g.tileRect(i), b) {
-				out = append(out, i)
-			}
+	for _, i := range g.tilesIn(b.Y, b.Y+b.H) {
+		if gridOverlaps(g.tileRect(i), b) {
+			out = append(out, i)
 		}
 	}
 	return out
@@ -890,7 +970,7 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 	if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
 		return false // next or previous tab (Tabs)
 	}
-	c, cur := g.cols(), g.cursor
+	cur := g.cursor
 	forward := 1 // Right goes forward, Left back; mirrored right to left
 	if g.rtl() {
 		forward = -1
@@ -898,36 +978,21 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 	next := -1
 	switch e.Key {
 	case window.KeyRight:
-		next = cur + forward
+		next = g.stepTile(cur, forward)
 	case window.KeyLeft:
-		next = cur - forward
+		next = g.stepTile(cur, -forward)
 	case window.KeyDown:
-		next = cur + c
-		if next >= g.count {
-			next = cur // the last row stays
-			if cur/c < (g.count-1)/c {
-				next = g.count - 1 // into a short last row
-			}
-		}
+		next = g.verticalFrom(cur, 1)
 	case window.KeyUp:
-		next = cur - c
-		if next < 0 {
-			next = cur
-		}
+		next = g.verticalFrom(cur, -1)
 	case window.KeyPageDown:
-		next = cur + c*g.pageRows()
-		if next >= g.count {
-			next = g.count - 1
-		}
+		next = g.verticalFrom(cur, g.pageRows())
 	case window.KeyPageUp:
-		next = cur - c*g.pageRows()
-		if next < 0 {
-			next = cur % c
-		}
+		next = g.verticalFrom(cur, -g.pageRows())
 	case window.KeyHome:
-		next = 0
+		next = g.shownFrom(0, 1)
 	case window.KeyEnd:
-		next = g.count - 1
+		next = g.shownFrom(g.count-1, -1)
 	case window.KeySpace:
 		if g.Multi && m.Has(ModCommand) {
 			g.pick(cur, 0, true)
@@ -967,11 +1032,12 @@ func (g *GridView) Access(c *AccessContext) {
 	if g.Multi {
 		c.Node.States |= a11y.MultiSelect
 	}
+	g.accessSections(c)
 	if g.Tile != nil {
 		return
 	}
-	first, last := g.visible()
-	for i := first; i < last; i++ {
+	shown := g.shownTiles()
+	for _, i := range shown {
 		r := g.tileRect(i)
 		r.Y -= g.s.off.Y
 		n := c.Virtual(i, r)
@@ -985,7 +1051,7 @@ func (g *GridView) Access(c *AccessContext) {
 		}
 		n.Actions = []a11y.Action{a11y.Click}
 	}
-	if g.cursor >= first && g.cursor < last {
+	if _, in := slices.BinarySearch(shown, g.cursor); in {
 		c.FocusVirtual(g.cursor)
 	}
 }
@@ -993,6 +1059,9 @@ func (g *GridView) Access(c *AccessContext) {
 // AccessRequest carries out an assistive technology request on tile key
 // of the GridView (AccessActor): Click and Focus select it.
 func (g *GridView) AccessRequest(key int, r a11y.Request) bool {
+	if key >= g.count && !g.Disabled() {
+		return g.sectionRequest(key, r)
+	}
 	if key < 0 || key >= g.count || g.Disabled() {
 		return false
 	}

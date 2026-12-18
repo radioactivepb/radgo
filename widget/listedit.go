@@ -286,7 +286,7 @@ func (l *List) typeAhead(s string) bool {
 	}
 	for k := range l.count {
 		i := (from + k) % l.count
-		if hasFoldPrefix(l.label(i), prefix) {
+		if !l.IsSectionHeader(i) && hasFoldPrefix(l.label(i), prefix) {
 			l.pick(i, 0, false)
 			return true
 		}

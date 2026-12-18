@@ -53,6 +53,8 @@ tools := widget.NewToolbar(save.ToolButton())
 
 Actions are new in 2.1 and tested headless; in the macOS menu bar and with real screen readers they are not yet tried on a machine.
 
+A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new shortcuts, marks shortcuts two actions share and resets them to the defaults, and Keymap.State and Restore keep the user's changes as a SavedKeymap, plain data for the app's settings (see ExampleKeymap). Recorded shortcuts use Primary for Command on macOS and Control elsewhere. Status: experimental, new in 2.1, tested headless; recording has not been tried on a real desktop (an input method or the macOS menu bar may take some key presses first).
+
 ### Writing widgets
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
@@ -124,6 +126,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func Run(app \*window.App, roots ...\*Root) error](<#Run>)
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
+- [func ShortcutOf(e \*KeyEvent) (string, bool)](<#ShortcutOf>)
 - [func UpdateUndo(undo, redo \*Action, s UndoState)](<#UpdateUndo>)
 - [func ValidateAll(w Widget) error](<#ValidateAll>)
 - [func Walk(w Widget, fn func(Widget) bool)](<#Walk>)
@@ -611,6 +614,18 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Justify](<#Justify>)
 - [type KeyEvent](<#KeyEvent>)
   - [func (e \*KeyEvent) Shortcut(mods window.Mods, key window.Key) bool](<#KeyEvent.Shortcut>)
+- [type Keymap](<#Keymap>)
+  - [func NewKeymap(actions ...\*Action) \*Keymap](<#NewKeymap>)
+  - [func (k \*Keymap) Actions() []\*Action](<#Keymap.Actions>)
+  - [func (k \*Keymap) Conflicts(a \*Action) []\*Action](<#Keymap.Conflicts>)
+  - [func (k \*Keymap) Defaults(a \*Action) []string](<#Keymap.Defaults>)
+  - [func (k \*Keymap) IsDefault(a \*Action) bool](<#Keymap.IsDefault>)
+  - [func (k \*Keymap) Reset(a \*Action)](<#Keymap.Reset>)
+  - [func (k \*Keymap) ResetAll()](<#Keymap.ResetAll>)
+  - [func (k \*Keymap) Restore(saved SavedKeymap)](<#Keymap.Restore>)
+  - [func (k \*Keymap) Set(a \*Action, shortcuts ...string)](<#Keymap.Set>)
+  - [func (k \*Keymap) State() SavedKeymap](<#Keymap.State>)
+  - [func (k \*Keymap) Using(shortcut string) []\*Action](<#Keymap.Using>)
 - [type Label](<#Label>)
   - [func NewHeading(s string) \*Label](<#NewHeading>)
   - [func NewLabel(s string) \*Label](<#NewLabel>)
@@ -830,6 +845,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ZoomOut()](<#Root.ZoomOut>)
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
+- [type SavedKeymap](<#SavedKeymap>)
 - [type SavedState](<#SavedState>)
 - [type SavedTable](<#SavedTable>)
 - [type SavedWindow](<#SavedWindow>)
@@ -893,6 +909,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*Separator) Access(c \*AccessContext)](<#Separator.Access>)
   - [func (s \*Separator) Measure(c Constraints) Size](<#Separator.Measure>)
   - [func (s \*Separator) Paint(p \*Painter)](<#Separator.Paint>)
+- [type ShortcutEditor](<#ShortcutEditor>)
+  - [func NewShortcutEditor(k \*Keymap) \*ShortcutEditor](<#NewShortcutEditor>)
+  - [func (e \*ShortcutEditor) Keymap() \*Keymap](<#ShortcutEditor.Keymap>)
+  - [func (e \*ShortcutEditor) Refresh()](<#ShortcutEditor.Refresh>)
 - [type Size](<#Size>)
   - [func MeasureChild(w Widget, c Constraints) Size](<#MeasureChild>)
 - [type Slider](<#Slider>)
@@ -1259,6 +1279,15 @@ const (
     MaxSavedWindowSide = 1 << 15 // logical pixels
     MaxSavedColumn     = 1 << 15 // logical pixels
     MaxSavedTreeNodes  = 4096
+)
+```
+
+<a name="MaxSavedShortcuts"></a>Limits on what Keymap.Restore takes from a SavedKeymap: an action with more than MaxSavedShortcuts shortcuts keeps its defaults, and a shortcut longer than MaxShortcutLen bytes is dropped.
+
+```go
+const (
+    MaxSavedShortcuts = 16
+    MaxShortcutLen    = 64
 )
 ```
 
@@ -1767,6 +1796,15 @@ func main() {
 
 </p>
 </details>
+
+<a name="ShortcutOf"></a>
+## func ShortcutOf
+
+```go
+func ShortcutOf(e *KeyEvent) (string, bool)
+```
+
+ShortcutOf returns the shortcut a key press makes, written as Action.SetShortcuts takes it, with Primary for the platform's main modifier: Command\-S on macOS and Control\-S elsewhere both give "Primary\+S". Control on macOS is "Ctrl", and the Super (Windows) key elsewhere is "Super". Caps Lock and Num Lock are ignored. It reports false for a release, a modifier key alone (Shift, Control, Alt, Super, Caps Lock, Num Lock) and an unknown key, which make no shortcut. A ShortcutEditor records shortcuts with it.
 
 <a name="UpdateUndo"></a>
 ## func UpdateUndo
@@ -8521,6 +8559,190 @@ func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool
 
 Shortcut reports whether e is a press (or repeat) of key with exactly the modifiers mods, ignoring Caps Lock and Num Lock. Use window.ModPrimary for the platform's primary shortcut modifier (ModCommand is deprecated).
 
+<a name="Keymap"></a>
+## type Keymap
+
+Keymap is the set of an app's actions whose shortcuts the user may change, with the shortcuts each had when the Keymap was made as its defaults. Change shortcuts with Set, Reset and ResetAll (or let a ShortcutEditor do it), save the changes with State and bring them back at the next launch with Restore. The actions' shortcuts change at once wherever the actions are shown or registered (Root.AddActions, menus, buttons, the command palette).
+
+Shortcuts are compared by the key and modifiers they stand for, not by how they are written: "Ctrl\+S" and "Primary\+S" are the same on Linux and Windows. Shortcuts the user records are written with Primary for the platform's main modifier (Command on macOS, Control elsewhere; see ShortcutOf), so a keymap saved on one platform means the same keys on another.
+
+Use a Keymap on the UI goroutine, like its actions.
+
+```go
+type Keymap struct {
+    // OnChange is called after Set, Reset or ResetAll changed an
+    // action's shortcuts, for example to save State in the app's
+    // settings. Restore does not call it.
+    OnChange func()
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+An app lets the user change its shortcuts and keeps the changes in its settings file (radlib's app/settings). Only the shortcuts the user changed are saved, so a new default in a later version still reaches everyone who left that action alone. A real app opens the store with dirs.Default().AppID(...) and no Path; this example uses a temporary folder.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/app/settings"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	type Prefs struct {
+		Keys widget.SavedKeymap `toml:"keys"`
+	}
+	dir, _ := os.MkdirTemp("", "keymap")
+	defer os.RemoveAll(dir)
+	opt := &settings.Options{Path: filepath.Join(dir, "settings.toml"), System: []string{}}
+
+	launch := func(userEdits func(k *widget.Keymap, save *widget.Action)) {
+		st, err := settings.Open(dirs.App{}, Prefs{}, opt)
+		if st == nil {
+			fmt.Println(err)
+			return
+		}
+		defer st.Close()
+
+		save := widget.NewAction("file.save", "Save", nil)
+		save.SetShortcuts("Primary+S")
+		find := widget.NewAction("edit.find", "Find", nil)
+		find.SetShortcuts("Primary+F", "F3")
+
+		k := widget.NewKeymap(save, find) // after the defaults are set
+		k.Restore(st.Get().Keys)
+		k.OnChange = func() { st.Update(func(p *Prefs) { p.Keys = k.State() }) }
+		// root.AddActions(k.Actions()...), and a preferences page
+		// showing widget.NewShortcutEditor(k).
+		fmt.Println(save.Shortcuts(), find.Shortcuts())
+
+		if userEdits != nil {
+			userEdits(k, save)
+		}
+	}
+
+	launch(func(k *widget.Keymap, save *widget.Action) { k.Set(save, "Primary+Shift+S") })
+	launch(nil)
+}
+```
+
+#### Output
+
+```
+[Primary+S] [Primary+F F3]
+[Primary+Shift+S] [Primary+F F3]
+```
+
+</p>
+</details>
+
+<a name="NewKeymap"></a>
+### func NewKeymap
+
+```go
+func NewKeymap(actions ...*Action) *Keymap
+```
+
+NewKeymap returns a keymap of actions, in order, taking each action's current shortcuts as its defaults: set the defaults before calling it. An action with no id is left out, since its changes could not be saved, and so are nil actions and every action after the first with a given id.
+
+<a name="Keymap.Actions"></a>
+### func (\*Keymap) Actions
+
+```go
+func (k *Keymap) Actions() []*Action
+```
+
+Actions returns the keymap's actions in order. The slice is a copy.
+
+<a name="Keymap.Conflicts"></a>
+### func (\*Keymap) Conflicts
+
+```go
+func (k *Keymap) Conflicts(a *Action) []*Action
+```
+
+Conflicts returns the other actions of the keymap that share one of a's shortcuts, in keymap order. A key press runs only one of them (see Root.AddActions), so a ShortcutEditor marks them for the user to sort out.
+
+<a name="Keymap.Defaults"></a>
+### func (\*Keymap) Defaults
+
+```go
+func (k *Keymap) Defaults(a *Action) []string
+```
+
+Defaults returns a's default shortcuts, or nil when a is not in the keymap.
+
+<a name="Keymap.IsDefault"></a>
+### func (\*Keymap) IsDefault
+
+```go
+func (k *Keymap) IsDefault(a *Action) bool
+```
+
+IsDefault reports whether a's shortcuts are its defaults, in the same order. It is true for an action not in the keymap.
+
+<a name="Keymap.Reset"></a>
+### func (\*Keymap) Reset
+
+```go
+func (k *Keymap) Reset(a *Action)
+```
+
+Reset gives a its default shortcuts back, calling OnChange when that changed them.
+
+<a name="Keymap.ResetAll"></a>
+### func (\*Keymap) ResetAll
+
+```go
+func (k *Keymap) ResetAll()
+```
+
+ResetAll gives every action its default shortcuts back, calling OnChange once when that changed any.
+
+<a name="Keymap.Restore"></a>
+### func (\*Keymap) Restore
+
+```go
+func (k *Keymap) Restore(saved SavedKeymap)
+```
+
+Restore sets the actions' shortcuts from saved, as State captured them; actions saved has nothing for keep their defaults. It does not call OnChange. Since a file is user input, it ignores ids that name no action of the keymap, drops shortcuts that window.ParseShortcut cannot read or that are longer than MaxShortcutLen, and keeps an action's defaults when its list is longer than MaxSavedShortcuts or none of a non\-empty list could be read.
+
+<a name="Keymap.Set"></a>
+### func (\*Keymap) Set
+
+```go
+func (k *Keymap) Set(a *Action, shortcuts ...string)
+```
+
+Set gives a, which must be in the keymap, the shortcuts given, in the form Action.SetShortcuts takes, and calls OnChange. It does nothing for an action not in the keymap, or when a already has them.
+
+<a name="Keymap.State"></a>
+### func (\*Keymap) State
+
+```go
+func (k *Keymap) State() SavedKeymap
+```
+
+State returns the shortcuts of the actions whose shortcuts are not their defaults, to save and pass to Restore at the next launch.
+
+<a name="Keymap.Using"></a>
+### func (\*Keymap) Using
+
+```go
+func (k *Keymap) Using(shortcut string) []*Action
+```
+
+Using returns the actions of the keymap that have shortcut, compared by key and modifiers ("Ctrl\+S" finds an action with "Primary\+S" on Linux), in keymap order. It returns nil for a shortcut window.ParseShortcut cannot read.
+
 <a name="Label"></a>
 ## type Label
 
@@ -11664,6 +11886,23 @@ type RunOptions struct {
 }
 ```
 
+<a name="SavedKeymap"></a>
+## type SavedKeymap
+
+SavedKeymap is the shortcuts the user changed in a Keymap, as Keymap.State captures them, to keep between launches. It is plain data with toml tags, so it can be a field of an app's settings struct and saved with radlib's app/settings, as SavedState is (see ExampleKeymap). The zero SavedKeymap changes nothing.
+
+A file is user input: Keymap.Restore ignores what does not fit (an unknown action id, a shortcut it cannot read, lists and texts past MaxSavedShortcuts and MaxShortcutLen) rather than failing.
+
+```go
+type SavedKeymap struct {
+    // Shortcuts maps an action's id to its shortcuts, written as
+    // Action.SetShortcuts takes them ("Primary+Shift+S"). Only actions
+    // whose shortcuts differ from their defaults are kept; an empty
+    // list is an action the user took every shortcut from.
+    Shortcuts map[string][]string `toml:"shortcuts"`
+}
+```
+
 <a name="SavedState"></a>
 ## type SavedState
 
@@ -12453,6 +12692,53 @@ func (s *Separator) Paint(p *Painter)
 ```
 
 Paint draws the Separator (Widget).
+
+<a name="ShortcutEditor"></a>
+## type ShortcutEditor
+
+ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
+
+Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S".
+
+Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too.
+
+Every change goes through the Keymap, whose OnChange the app sets to save Keymap.State. The texts come from the Root's Strings.
+
+Make one with NewShortcutEditor.
+
+```go
+type ShortcutEditor struct {
+    Flex
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewShortcutEditor"></a>
+### func NewShortcutEditor
+
+```go
+func NewShortcutEditor(k *Keymap) *ShortcutEditor
+```
+
+NewShortcutEditor returns an editor of k's actions.
+
+<a name="ShortcutEditor.Keymap"></a>
+### func (\*ShortcutEditor) Keymap
+
+```go
+func (e *ShortcutEditor) Keymap() *Keymap
+```
+
+Keymap returns the keymap the editor changes.
+
+<a name="ShortcutEditor.Refresh"></a>
+### func (\*ShortcutEditor) Refresh
+
+```go
+func (e *ShortcutEditor) Refresh()
+```
+
+Refresh shows the actions' labels and shortcuts again, after the app changed them other than through the editor.
 
 <a name="Size"></a>
 ## type Size
@@ -13488,6 +13774,23 @@ type Strings struct {
     Mute             string // "Mute"
     Unmute           string // "Unmute"
     Volume           string // "Volume"
+
+    // ShortcutEditor: the filter field's placeholder and name, the
+    // shortcut column's title (the command column's is Command), the
+    // table's name, the buttons, the prompt shown while a shortcut is
+    // recorded, the mark after shortcuts another action shares, and the
+    // start of the line naming those actions ("Also used by: Save").
+    FilterShortcuts   string // "Filter"
+    Shortcut          string // "Shortcut"
+    KeyboardShortcuts string // "Keyboard shortcuts"
+    ChangeShortcut    string // "Change"
+    AddShortcut       string // "Add"
+    ClearShortcuts    string // "Clear"
+    ResetShortcuts    string // "Reset"
+    ResetAllShortcuts string // "Reset All"
+    PressShortcut     string // "Press a shortcut, or Escape to cancel"
+    ShortcutConflict  string // "(conflict)"
+    ShortcutUsedBy    string // "Also used by"
 }
 ```
 

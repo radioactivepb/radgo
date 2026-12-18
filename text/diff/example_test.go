@@ -4,13 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/text/diff"
+	"git.radon.win/radon/radlib-go/v2/text/diff"
 )
-
-// The examples have no Output comments while the package is a sketch;
-// they compile and show the intended use, with the expected output in an
-// "Intended output" comment.
 
 func ExampleSlices() {
 	a := []string{"apple", "banana", "cherry"}
@@ -29,7 +27,7 @@ func ExampleSlices() {
 		}
 	}
 	fmt.Println("distance", s.Dist(), "minimal", s.Minimal)
-	// Intended output:
+	// Output:
 	// - [banana]
 	// + [blueberry]
 	// + [date]
@@ -50,7 +48,7 @@ func ExampleScript_Group() {
 		fmt.Printf("old lines %d-%d, new lines %d-%d\n",
 			first.AStart+1, last.AEnd, first.BStart+1, last.BEnd)
 	}
-	// Intended output:
+	// Output:
 	// old lines 1-3, new lines 1-3
 	// old lines 8-9, new lines 8-9
 }
@@ -74,7 +72,7 @@ func ExampleText() {
 		}
 	}
 	fmt.Println()
-	// Intended output:
+	// Output:
 	// The quick [-brown-]{+red+} fox
 }
 
@@ -87,7 +85,7 @@ func ExampleUnified() {
 		return
 	}
 	fp.WriteTo(os.Stdout)
-	// Intended output:
+	// Output:
 	// diff --git a/x.txt b/x.txt
 	// index de98044..36ef1ba 100644
 	// --- a/x.txt
@@ -117,7 +115,7 @@ func ExampleParse() {
 	for _, f := range p.Files {
 		fmt.Println(f.Path(0), len(f.Hunks), "hunk(s)")
 	}
-	// Intended output:
+	// Output:
 	// new.txt 1 hunk(s)
 }
 
@@ -141,7 +139,8 @@ func ExampleApply() {
 	}
 	fmt.Printf("%s", res.Text)
 	fmt.Println("offset", res.Hunks[0].Offset, "fuzz", res.Hunks[0].Fuzz)
-	// Intended output (the hunk was made for line 1 but fits at line 2):
+	// The hunk was made for line 1 but fits at line 2.
+	// Output:
 	// header
 	// a
 	// B
@@ -149,29 +148,48 @@ func ExampleApply() {
 	// offset 1 fuzz 0
 }
 
-func ExampleMerge() {
-	base := []byte("a\nb\nc\n")
-	ours := []byte("a\nours\nc\n")
-	theirs := []byte("a\ntheirs\nc\n")
-	res, err := diff.Merge(base, ours, theirs, &diff.MergeOptions{
-		Style:     diff.StyleDiff3,
-		OursLabel: "HEAD", BaseLabel: "base", TheirsLabel: "topic",
-	})
+func ExampleHunk_SideBySide() {
+	before := []byte("one\ntwo\nthree\nfour\n")
+	after := []byte("one\n2\nthree\nthree and a half\nfour\n")
+	fp, err := diff.Unified("old", "new", before, after, nil)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	fmt.Printf("%s", res.Text)
-	fmt.Println(res.Conflicts, "conflict(s)")
-	// Intended output (stage 3; Merge returns ErrUnsupported until then):
-	// a
-	// <<<<<<< HEAD
-	// ours
-	// ||||||| base
-	// b
-	// =======
-	// theirs
-	// >>>>>>> topic
-	// c
-	// 1 conflict(s)
+	for _, h := range fp.Hunks {
+		for _, r := range h.SideBySide() {
+			mark := " "
+			if r.Changed {
+				mark = "|"
+			}
+			fmt.Printf("%-2s %-6s %s %-2s %s\n", num(r.OldLine), strings.TrimSuffix(r.Old, "\n"),
+				mark, num(r.NewLine), strings.TrimSuffix(r.New, "\n"))
+		}
+	}
+	// Output:
+	// 1  one      1  one
+	// 2  two    | 2  2
+	// 3  three    3  three
+	//           | 4  three and a half
+	// 4  four     5  four
+}
+
+// num formats a line number for a gutter, blank for none.
+func num(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
+}
+
+func Example_quickStart() {
+	s, _ := diff.Slices([]int{1, 2, 3}, []int{1, 3, 4}, nil)
+	for _, e := range s.Edits {
+		fmt.Println(e.Op, e.AStart, e.AEnd, e.BStart, e.BEnd)
+	}
+	// Output:
+	// equal 0 1 0 1
+	// delete 1 2 1 1
+	// equal 2 3 1 2
+	// insert 3 3 2 3
 }

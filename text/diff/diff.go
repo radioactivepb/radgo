@@ -23,15 +23,14 @@ var (
 
 	// ErrUnsupported means the input uses a feature this package
 	// recognises but does not handle: Parse finding a context, normal or
-	// ed diff; Apply given a FilePatch with Binary set; an Algorithm that
-	// is planned but not implemented yet (Patience, Histogram). It wraps
+	// ed diff, or Apply given a FilePatch with Binary set. It wraps
 	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
 	// also holds for it.
 	ErrUnsupported = errs.Unsupported("diff: unsupported operation")
 
 	// ErrInvalid means an argument is malformed: an option set to a
-	// value outside its named constants (an Algorithm, Space, Unit,
-	// ConflictStyle or Favor that is not one of the constants below),
+	// value outside its named constants (an Algorithm, Space or Unit
+	// that is not one of the constants below),
 	// or a FilePatch that cannot be written or applied as it stands
 	// (hunk counts that do not match their lines, hunks out of order or
 	// overlapping, a Line with an unknown Op or a misplaced newline).
@@ -41,13 +40,6 @@ var (
 	// not need the details can test errors.Is(err, ErrRejected).
 	ErrRejected = errors.New("diff: hunks rejected")
 )
-
-// errUnimplemented is returned by the stubs of this sketch that have an
-// error result. It wraps errors.ErrUnsupported.
-var errUnimplemented = fmt.Errorf("diff: not implemented: %w", errors.ErrUnsupported)
-
-// unimplemented is the panic value of the stubs that have no error result.
-const unimplemented = "diff: unimplemented"
 
 // A LimitError reports that an input went over a limit. It matches
 // ErrTooLarge with errors.Is.
@@ -102,10 +94,6 @@ const (
 	// DefaultMaxApplyWork is the total work Apply may spend finding
 	// where hunks fit, in line comparisons. ApplyOptions.MaxWork.
 	DefaultMaxApplyWork = 1 << 28
-
-	// DefaultMarkerSize is the length of conflict markers ("<<<<<<<").
-	// MergeOptions.MarkerSize.
-	DefaultMarkerSize = 7
 )
 
 // An Op says what an Edit or a Line does.
@@ -169,9 +157,8 @@ type Script struct {
 	// Minimal reports whether the script is a shortest edit script: one
 	// whose Dist is as small as possible (len(a)+len(b) minus twice the
 	// length of a longest common subsequence). It is false when
-	// Options.MaxCost or Options.MaxWork cut the search short, and for
-	// the Patience and Histogram algorithms, which do not aim for the
-	// shortest script; the script is correct either way.
+	// Options.MaxCost or Options.MaxWork cut the search short; the
+	// script is correct either way.
 	Minimal bool
 }
 
@@ -214,10 +201,58 @@ func (s Script) Unchanged() bool {
 // split it with SplitLines and call Slices.
 //
 // The groups are new slices of new Edits; s is not modified.
-//
-// Not implemented yet: it panics with "diff: unimplemented".
 func (s Script) Group(context int) [][]Edit {
-	panic(unimplemented)
+	if context < 0 {
+		context = 0
+	}
+	var groups [][]Edit
+	var cur []Edit
+	for i, e := range s.Edits {
+		if e.Op != Equal {
+			cur = append(cur, e)
+			continue
+		}
+		n := e.AEnd - e.AStart
+		first, last := i == 0, i == len(s.Edits)-1
+		switch {
+		case first && last:
+			// No changes at all.
+		case first:
+			k := min(n, context)
+			cur = append(cur, Edit{Equal, e.AEnd - k, e.AEnd, e.BEnd - k, e.BEnd})
+		case last:
+			k := min(n, context)
+			cur = append(cur, Edit{Equal, e.AStart, e.AStart + k, e.BStart, e.BStart + k})
+		case n-context <= context: // n <= 2*context without overflow
+			cur = append(cur, e)
+		default:
+			cur = append(cur, Edit{Equal, e.AStart, e.AStart + context, e.BStart, e.BStart + context})
+			groups = append(groups, trimEmpty(cur))
+			cur = []Edit{{Equal, e.AEnd - context, e.AEnd, e.BEnd - context, e.BEnd}}
+		}
+	}
+	if len(cur) > 0 {
+		cur = trimEmpty(cur)
+		for _, e := range cur {
+			if e.Op != Equal {
+				groups = append(groups, cur)
+				break
+			}
+		}
+	}
+	return groups
+}
+
+// trimEmpty drops the empty Equal edits that a zero context leaves at the
+// ends of a group.
+func trimEmpty(g []Edit) []Edit {
+	for len(g) > 0 && g[0].Op == Equal && g[0].AStart == g[0].AEnd {
+		g = g[1:]
+	}
+	for len(g) > 0 && g[len(g)-1].Op == Equal && g[len(g)-1].AStart == g[len(g)-1].AEnd {
+		g = g[:len(g)-1]
+	}
+	return g
 }
 
 // An Algorithm chooses how an edit script is found.
@@ -231,30 +266,13 @@ const (
 	// proportional to the input size. Options.MaxCost and
 	// Options.MaxWork bound the time.
 	Myers Algorithm = iota
-
-	// Patience (stage 2, not implemented yet: returns ErrUnsupported)
-	// first matches elements that occur exactly once in each input,
-	// keeps the largest set of those matches that are in the same order
-	// in both, and repeats between them; regions without such elements
-	// use Myers. Not minimal, but often easier to read on source code
-	// where blocks moved.
-	Patience
-
-	// Histogram (stage 2, not implemented yet: returns ErrUnsupported) is
-	// like Patience but matches on the least frequent elements rather
-	// than only unique ones, as git diff --histogram does. Not minimal.
-	Histogram
 )
 
-// String returns "myers", "patience" or "histogram", or "Algorithm(n)".
+// String returns "myers", or "Algorithm(n)" for other values.
 func (a Algorithm) String() string {
 	switch a {
 	case Myers:
 		return "myers"
-	case Patience:
-		return "patience"
-	case Histogram:
-		return "histogram"
 	}
 	return "Algorithm(" + strconv.Itoa(int(a)) + ")"
 }
@@ -283,7 +301,7 @@ const (
 	SpaceAll
 )
 
-// Options control Slices, Text, Unified and Merge. A nil *Options or the
+// Options control Slices, Text and Unified. A nil *Options or the
 // zero Options means all defaults: Myers, the default limits, exact
 // comparison. The functions copy what they need; changing the Options
 // afterwards has no effect, and one Options may be shared by goroutines
@@ -294,7 +312,7 @@ type Options struct {
 	Algorithm Algorithm
 
 	// MaxElements is the most elements each input may have after
-	// splitting: lines for Unified and Merge, tokens for Text, elements
+	// splitting: lines for Unified, tokens for Text, elements
 	// for Slices. More gives a *LimitError (ErrTooLarge). Zero means
 	// DefaultMaxElements.
 	MaxElements int
@@ -310,8 +328,7 @@ type Options struct {
 
 	// MaxWork bounds the total work of one call, in work units: one unit
 	// per element comparison, hash table operation or search step,
-	// charged by every algorithm and every step of a call (Merge's two
-	// diffs share one budget). When the budget is spent, each region not
+	// charged by every step of a call. When the budget is spent, each region not
 	// yet compared is finished at once: its common prefix and suffix are
 	// kept equal and the rest becomes one Delete and one Insert. That
 	// finishing pass takes time linear in the remaining input and is not
@@ -321,7 +338,7 @@ type Options struct {
 	// machine load. Zero means DefaultMaxWork.
 	MaxWork int64
 
-	// The fields below apply to Text, Unified and Merge, which compare
+	// The fields below apply to Text and Unified, which compare
 	// text. Slices ignores them; to compare elements loosely, map them
 	// to keys first.
 
@@ -344,9 +361,8 @@ type Options struct {
 // indices into a and b.
 //
 // Slices returns a *LimitError (ErrTooLarge) if either slice has more
-// than MaxElements elements, ErrInvalid for an invalid Algorithm, and
-// ErrUnsupported for an algorithm that is not implemented yet; it does not
-// fail otherwise. The text fields of Options (IgnoreCase, Space, StripCR)
+// than MaxElements elements and ErrInvalid for an invalid Algorithm; it
+// does not fail otherwise. The text fields of Options (IgnoreCase, Space, StripCR)
 // are ignored.
 //
 // Elements are compared with ==. When T is an interface type and an
@@ -355,8 +371,65 @@ type Options struct {
 //
 // Slices does not keep or modify a and b. It is safe to call from
 // several goroutines at once, including on the same slices.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Slices[T comparable](a, b []T, opt *Options) (Script, error) {
-	return Script{}, errUnimplemented
+	o, err := opt.resolve()
+	if err != nil {
+		return Script{}, err
+	}
+	if len(a) > o.MaxElements || len(b) > o.MaxElements {
+		return Script{}, &LimitError{Limit: "Options.MaxElements", Max: int64(o.MaxElements)}
+	}
+	ia, ib, work := intern(a, b, o.MaxWork)
+	return compare(ia, ib, o, work), nil
+}
+
+// resolve returns a copy of o with the defaults filled in, or an error
+// wrapping ErrInvalid for an option out of range.
+func (o *Options) resolve() (Options, error) {
+	var r Options
+	if o != nil {
+		r = *o
+	}
+	if r.Algorithm != Myers {
+		return r, fmt.Errorf("%w: unknown Options.Algorithm %d", ErrInvalid, r.Algorithm)
+	}
+	if r.Space > SpaceAll {
+		return r, fmt.Errorf("%w: unknown Options.Space %d", ErrInvalid, r.Space)
+	}
+	if r.MaxElements <= 0 {
+		r.MaxElements = DefaultMaxElements
+	}
+	if r.MaxCost <= 0 {
+		r.MaxCost = DefaultMaxCost
+	}
+	if r.MaxWork <= 0 {
+		r.MaxWork = DefaultMaxWork
+	}
+	return r, nil
+}
+
+// intern maps the elements of a and b to small integers, equal elements
+// to equal integers, charging one work unit per element. It returns the
+// budget left.
+func intern[T comparable](a, b []T, work int64) (ia, ib []int, left int64) {
+	ids := make(map[T]int, len(a))
+	ia = make([]int, len(a))
+	ib = make([]int, len(b))
+	for i, x := range a {
+		id, ok := ids[x]
+		if !ok {
+			id = len(ids)
+			ids[x] = id
+		}
+		ia[i] = id
+	}
+	for i, x := range b {
+		id, ok := ids[x]
+		if !ok {
+			id = len(ids)
+			ids[x] = id
+		}
+		ib[i] = id
+	}
+	return ia, ib, work - int64(len(a)) - int64(len(b))
 }

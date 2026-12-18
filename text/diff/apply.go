@@ -1,6 +1,9 @@
 package diff
 
-import "strconv"
+import (
+	"fmt"
+	"strconv"
+)
 
 // ApplyOptions control Apply. A nil *ApplyOptions or the zero
 // ApplyOptions means patch's defaults: a hunk may apply some lines away
@@ -46,21 +49,23 @@ type ApplyOptions struct {
 // same lines:
 //
 //   - Each hunk is tried where its header says, moved by the offset of
-//     the hunk before it; then at increasing distance from there; then
-//     the whole search repeats ignoring one more context line at each end,
-//     up to Fuzz.
+//     the hunk before it; then at increasing distance from there, later
+//     lines first at each distance; then the whole search repeats
+//     ignoring one more context line at each end, up to Fuzz. The hunk,
+//     ignored lines included, must not start before the text does.
 //   - A hunk with fewer context lines before its change than after it
 //     must start at the first line of the text, and one with fewer after
 //     than before must end at its last line, since diff only cuts context
 //     short at the ends of a file. Elsewhere it needs fuzz equal to the
 //     difference.
-//   - Hunks apply in order and never overlap text an earlier hunk
-//     changed. A hunk that fits nowhere is rejected; the others still
-//     apply.
-//   - If the first hunk fits nowhere but would fit reversed, the patch
-//     looks already applied: every hunk is rejected, nothing changes,
-//     and HunkResult.Reversed and RejectError.Reason say so (patch
-//     --forward behaves the same way).
+//   - Hunks apply in order and never start before the last line an
+//     earlier hunk changed; the trailing context of one hunk may be the
+//     leading context of the next. A hunk that fits nowhere is rejected;
+//     the others still apply.
+//   - If the first hunk does not fit at some fuzz level but fits there
+//     reversed, the patch looks already applied: every hunk is rejected,
+//     nothing changes, and HunkResult.Reversed and RejectError.Reason say
+//     so (patch --forward behaves the same way).
 //   - A file creation (f.Created) applies only to empty text. On other
 //     text every hunk is rejected, with Reversed set when the text
 //     already equals the file to be created.
@@ -79,12 +84,42 @@ type ApplyOptions struct {
 // "\r\n" text (patch behaves the same way); Parse removes the carriage
 // returns a mailer added to a patch.
 //
+// Context lines and lines ignored by fuzz or IgnoreBlanks are kept as
+// the text has them; only deleted and inserted lines come from the patch.
+//
 // Apply does not keep or modify text or f; res.Text is a new slice. It is
 // safe to call from several goroutines at once.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Apply(text []byte, f *FilePatch, opt *ApplyOptions) (res *ApplyResult, err error) {
-	return nil, errUnimplemented
+	var o ApplyOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.Fuzz <= 0 {
+		o.Fuzz = DefaultFuzz
+	}
+	if o.NoFuzz {
+		o.Fuzz = 0
+	}
+	if o.MaxElements <= 0 {
+		o.MaxElements = DefaultMaxElements
+	}
+	if o.MaxWork <= 0 {
+		o.MaxWork = DefaultMaxApplyWork
+	}
+	if err := f.validate(); err != nil {
+		return nil, err
+	}
+	if f.Binary {
+		return nil, fmt.Errorf("%w: binary patch for %s", ErrUnsupported, f.Path(0))
+	}
+	if count(text, Lines) > o.MaxElements {
+		return nil, &LimitError{Limit: "ApplyOptions.MaxElements", Max: int64(o.MaxElements)}
+	}
+	if o.Reverse {
+		f = f.Reverse()
+	}
+	a := &applier{o: o, work: o.MaxWork, ids: map[string]int{}}
+	return a.apply(text, f)
 }
 
 // An ApplyResult is the outcome of Apply. It is plain data owned by the
@@ -98,18 +133,40 @@ type ApplyResult struct {
 }
 
 // Rejects returns a new FilePatch with f's header and the hunks of f
-// that were rejected, renumbered as patch writes a .rej file: each hunk's
-// new line numbers are moved by the offsets of the applied hunks before
-// it. It returns nil if no hunk was rejected. Rejects does not modify r or
+// that were rejected, renumbered as patch writes a .rej file: both line
+// numbers of each hunk are moved by the number of lines the applied hunks
+// before it added (or, if negative, removed), so the old numbers refer to
+// the patched text. Offsets and fuzz are not counted. It returns nil if no hunk was rejected. Rejects does not modify r or
 // f, so it may be called any number of times, also from several goroutines
 // at once.
 //
 // f must be the FilePatch passed to Apply; Rejects panics if f has a
 // different number of hunks than r.Hunks.
-//
-// Not implemented yet: it panics with "diff: unimplemented".
 func (r *ApplyResult) Rejects(f *FilePatch) *FilePatch {
-	panic(unimplemented)
+	if len(f.Hunks) != len(r.Hunks) {
+		panic("diff: ApplyResult.Rejects with a FilePatch that has a different number of hunks")
+	}
+	var rej *FilePatch
+	delta := 0
+	for i, h := range f.Hunks {
+		if r.Hunks[i].Applied {
+			delta += h.NewLines - h.OldLines
+			continue
+		}
+		if rej == nil {
+			c := *f
+			c.Before = ""
+			c.Extra = append([]string(nil), f.Extra...)
+			c.Hunks = nil
+			rej = &c
+		}
+		c := *h
+		c.Lines = append([]Line(nil), h.Lines...)
+		c.OldStart = max(0, c.OldStart+delta)
+		c.NewStart = max(0, c.NewStart+delta)
+		rej.Hunks = append(rej.Hunks, &c)
+	}
+	return rej
 }
 
 // A HunkResult says how one hunk applied. The zero HunkResult is a
@@ -119,14 +176,14 @@ type HunkResult struct {
 	Applied bool
 
 	// Line is the 1-based line of the patched text where the hunk's
-	// first line ended up, the number patch prints in "Hunk #2 succeeded
-	// at 31"; zero when rejected.
+	// first line ended up (counting the lines that context ignored by
+	// fuzz would have taken), the number patch prints in "Hunk #2
+	// succeeded at 31"; zero when rejected.
 	Line int
 
-	// Offset is how many lines away from its header's position the hunk
-	// applied, after counting the lines earlier hunks added or removed;
-	// negative means earlier in the file. Patch prints it as "(offset N
-	// lines)".
+	// Offset is how many lines away from the old line number in its
+	// header the hunk applied; negative means earlier in the file. Patch
+	// prints it as "(offset N lines)".
 	Offset int
 
 	// Fuzz is the number of context lines ignored at each end, as patch

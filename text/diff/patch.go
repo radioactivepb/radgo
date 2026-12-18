@@ -1,8 +1,10 @@
 package diff
 
 import (
+	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -33,17 +35,31 @@ type Patch struct {
 // It returns the number of bytes written and the first error: a write
 // error, or an error wrapping ErrInvalid (before anything is written) if
 // a FilePatch is invalid as described at FilePatch.WriteTo.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p *Patch) WriteTo(w io.Writer) (int64, error) {
-	return 0, errUnimplemented
+	for i, f := range p.Files {
+		if err := f.validate(); err != nil {
+			return 0, fmt.Errorf("%w: file %d: %s", ErrInvalid, i+1, strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+		}
+	}
+	var b strings.Builder
+	b.WriteString(p.Preamble)
+	for _, f := range p.Files {
+		f.write(&b)
+	}
+	b.WriteString(p.Trailer)
+	n, err := io.WriteString(w, b.String())
+	return int64(n), err
 }
 
 // String returns p as WriteTo writes it, or a message starting with
 // "diff: " if p is invalid. It is meant for tests and debugging.
-//
-// Not implemented yet: it panics with "diff: unimplemented".
-func (p *Patch) String() string { panic(unimplemented) }
+func (p *Patch) String() string {
+	var b strings.Builder
+	if _, err := p.WriteTo(&b); err != nil {
+		return err.Error()
+	}
+	return b.String()
+}
 
 // A FilePatch is the change to one file: a header that names the file
 // and the hunks that change its lines.
@@ -121,10 +137,22 @@ type FilePatch struct {
 // count as one. It returns "" if strip removes the whole name.
 //
 // Path panics if strip is negative.
-//
-// Not implemented yet: it panics with "diff: unimplemented".
 func (f *FilePatch) Path(strip int) string {
-	panic(unimplemented)
+	if strip < 0 {
+		panic("diff: FilePatch.Path with negative strip")
+	}
+	name := f.NewName
+	if name == devNull {
+		name = f.OldName
+	}
+	for range strip {
+		i := strings.IndexByte(name, '/')
+		if i < 0 {
+			return ""
+		}
+		name = strings.TrimLeft(name[i:], "/")
+	}
+	return name
 }
 
 // Reverse returns a new FilePatch that undoes f: old and new swapped in
@@ -132,10 +160,49 @@ func (f *FilePatch) Path(strip int) string {
 // Created and Deleted exchanged. f is not modified and the result shares
 // no memory with it. Applying f and then f.Reverse() gives back the text
 // f was applied to.
-//
-// Not implemented yet: it panics with "diff: unimplemented".
 func (f *FilePatch) Reverse() *FilePatch {
-	panic(unimplemented)
+	r := *f
+	r.OldName, r.NewName = f.NewName, f.OldName
+	r.OldStamp, r.NewStamp = f.NewStamp, f.OldStamp
+	r.OldMode, r.NewMode = f.NewMode, f.OldMode
+	r.OldHash, r.NewHash = f.NewHash, f.OldHash
+	r.Created, r.Deleted = f.Deleted, f.Created
+	r.Extra = append([]string(nil), f.Extra...)
+	r.Hunks = make([]*Hunk, len(f.Hunks))
+	for i, h := range f.Hunks {
+		rh := &Hunk{
+			OldStart: h.NewStart, OldLines: h.NewLines,
+			NewStart: h.OldStart, NewLines: h.OldLines,
+			Section: h.Section,
+			Lines:   make([]Line, 0, len(h.Lines)),
+		}
+		// Swap the ops, keeping deletions before insertions within each
+		// run of changed lines, as diff writes them.
+		for j := 0; j < len(h.Lines); {
+			if h.Lines[j].Op == Equal {
+				rh.Lines = append(rh.Lines, h.Lines[j])
+				j++
+				continue
+			}
+			k := j
+			for k < len(h.Lines) && h.Lines[k].Op != Equal {
+				k++
+			}
+			for _, l := range h.Lines[j:k] {
+				if l.Op == Insert {
+					rh.Lines = append(rh.Lines, Line{Delete, l.Text})
+				}
+			}
+			for _, l := range h.Lines[j:k] {
+				if l.Op != Insert {
+					rh.Lines = append(rh.Lines, Line{Insert, l.Text})
+				}
+			}
+			j = k
+		}
+		r.Hunks[i] = rh
+	}
+	return &r
 }
 
 // WriteTo writes f in unified format.
@@ -150,32 +217,48 @@ func (f *FilePatch) Reverse() *FilePatch {
 // there, so WriteTo uses that name with its first path component
 // replaced by the "a" or "b" of the side, as in "a/x" and "b/x"), "old mode"/"new mode" or "new file mode"/"deleted file mode",
 // "similarity index" or "dissimilarity index", "rename from/to" or "copy
-// from/to", then "index" (with the mode at its end only when the mode is
+// from/to" (names without their first path component, such as "a/"),
+// then "index" (with the mode at its end only when the mode is
 // unchanged and the file neither created nor deleted), then Extra. The
 // "---" and "+++" lines follow only when there are hunks; a name that
-// contains a space is followed by a tab on them, as git writes it.
+// contains a space is followed by a tab on them, as git writes it. A git
+// FilePatch that changes nothing (no hunks, not Binary, Created, Deleted,
+// Renamed or Copied, equal modes, no Extra) writes nothing, as git diff
+// writes nothing for equal files. A Binary FilePatch writes a "Binary
+// files ... differ" line in place of hunks.
 //
-// Names that contain a double quote, a backslash or a control character
-// are written in double quotes with C-style escapes, as diff and git do;
-// without Git, names containing a space are quoted too.
+// Names that contain a double quote, a backslash, a control character
+// or a byte outside ASCII are written in double quotes with C-style
+// escapes (octal for other bytes), as diff and git do; without Git, names
+// containing a space are quoted too.
 //
 // A hunk's line counts must match its lines, hunks must be in order and
 // not overlap, every Line must have an Op of Equal, Delete or Insert, and
 // a Line's Text must end in its only "\n", except the last line of the
-// old or new side, which may lack it. Otherwise WriteTo writes nothing and
+// old or new side in the last hunk, which may lack it. Names must not be
+// empty when there is something to write, stamps, hashes and Extra lines
+// must not contain line breaks, and both hashes or neither must be set. Otherwise WriteTo writes nothing and
 // returns an error wrapping ErrInvalid. It returns the number of bytes
 // written and the first write error.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (f *FilePatch) WriteTo(w io.Writer) (int64, error) {
-	return 0, errUnimplemented
+	if err := f.validate(); err != nil {
+		return 0, err
+	}
+	var b strings.Builder
+	f.write(&b)
+	n, err := io.WriteString(w, b.String())
+	return int64(n), err
 }
 
 // String returns f as WriteTo writes it, or a message starting with
 // "diff: " if f is invalid. It is meant for tests and debugging.
-//
-// Not implemented yet: it panics with "diff: unimplemented".
-func (f *FilePatch) String() string { panic(unimplemented) }
+func (f *FilePatch) String() string {
+	var b strings.Builder
+	if _, err := f.WriteTo(&b); err != nil {
+		return err.Error()
+	}
+	return b.String()
+}
 
 // A Hunk is one block of changes, written
 // "@@ -OldStart,OldLines +NewStart,NewLines @@ Section".
@@ -185,7 +268,7 @@ func (f *FilePatch) String() string { panic(unimplemented) }
 // file; the same holds for NewStart when NewLines is zero.
 //
 // The zero Hunk is an empty hunk at the top of the file; WriteTo rejects
-// it with ErrInvalid because a hunk must change something.
+// it with ErrInvalid because a hunk must have at least one line.
 type Hunk struct {
 	OldStart, OldLines int
 	NewStart, NewLines int
@@ -248,7 +331,8 @@ type ParseOptions struct {
 // sections give a Binary FilePatch without error.
 //
 // Parse is strict where leniency would misread: a hunk's lines must
-// match its counts, and line numbers must fit in an int. Malformed input
+// match its counts, line numbers must fit in an int, and the result must
+// be a FilePatch that WriteTo accepts. Malformed input
 // gives a *SyntaxError naming the line. Input larger than MaxSize gives a
 // *LimitError (ErrTooLarge). A context diff ("***" file headers), a normal
 // diff or an ed script gives an error wrapping ErrUnsupported.
@@ -256,10 +340,19 @@ type ParseOptions struct {
 // Parse copies what it keeps, so the result does not refer to data, and
 // takes time linear in len(data). It is safe to call from several
 // goroutines at once.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Parse(data []byte, opt *ParseOptions) (*Patch, error) {
-	return nil, errUnimplemented
+	var o ParseOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxSize <= 0 {
+		o.MaxSize = DefaultMaxPatchSize
+	}
+	if int64(len(data)) > o.MaxSize {
+		return nil, &LimitError{Limit: "ParseOptions.MaxSize", Max: o.MaxSize}
+	}
+	p := &parser{lines: SplitLines(string(data)), keepCR: o.KeepCR}
+	return p.parse()
 }
 
 // A SyntaxError reports a malformed patch.
@@ -286,8 +379,14 @@ func FormatTimestamp(t time.Time) string {
 // traditional "Mon Jan  2 15:04:05 2006" format of older tools (read as
 // UTC since it has no zone). It returns an error wrapping ErrInvalid for
 // anything else.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func ParseTimestamp(s string) (time.Time, error) {
-	return time.Time{}, errUnimplemented
+	// Go accepts fractional seconds after the seconds field even when the
+	// layout has none.
+	if t, err := time.Parse("2006-01-02 15:04:05 -0700", s); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse("Mon Jan _2 15:04:05 2006", s); err == nil {
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("%w: unknown timestamp format %q", ErrInvalid, s)
 }

@@ -26,7 +26,7 @@ for _, l := range linkify.Find(text, nil) {
 - With Options.BareDomains, other domain names such as "example.com" and "münchen.de/karte", when their top\-level domain is in the Public Suffix List (net/psl) and the name is more than a public suffix. This is off by default because file names such as "README.md" (.md is Moldova) look the same.
 - E\-mail addresses, linked with "mailto:", and "mailto:" and "xmpp:" URIs written in front of an address ("xmpp:" may carry a "/resource").
 
-A link ends at white space, '\<' or '\>' (GFM mode: at ASCII white space or '\<'). Then trailing punctuation is removed: ? \! . , : ; \* \_ \~ ' " and, outside GFM mode, any non\-ASCII punctuation such as "。" or "」". A trailing ')' is removed while the link has more ')' than '('; outside GFM mode the same holds for ']' and '\}'. So "(see https://x.org/a_(b))" links "https://x.org/a_(b)". A domain or URL starts only after white space, the start of the text or punctuation that is not part of URLs, so "xhttp://a.b" and "foo.www.a.b" link nothing.
+A link ends at white space, '\<' or '\>' (GFM mode: at ASCII white space or '\<'). Then trailing punctuation is removed: ? \! . , : ; \* \_ \~ ' " and, outside GFM mode, any non\-ASCII punctuation such as "。" or "」". A trailing ')' is removed while the link has more ')' than '('; outside GFM mode the same holds for ']' and '\}'. So "(see https://x.org/a_(b))" links "https://x.org/a_(b)". A domain or URL starts only after white space, the start of the text or punctuation that is not part of URLs, so "xhttp://a.b" and "foo.www.a.b" link nothing. As in GFM, the host of a "scheme://" or "www." link needs no further period: "http://a" and "www.a" are linked.
 
 ### GFM mode
 

@@ -35,7 +35,9 @@
 // GFM mode the same holds for ']' and '}'. So "(see https://x.org/a_(b))"
 // links "https://x.org/a_(b)". A domain or URL starts only after white
 // space, the start of the text or punctuation that is not part of URLs,
-// so "xhttp://a.b" and "foo.www.a.b" link nothing.
+// so "xhttp://a.b" and "foo.www.a.b" link nothing. As in GFM, the host
+// of a "scheme://" or "www." link needs no further period: "http://a"
+// and "www.a" are linked.
 //
 // # GFM mode
 //

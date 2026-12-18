@@ -511,3 +511,40 @@ func TestBackupConcurrentWriters(t *testing.T) {
 	}
 	must(t, db.Check())
 }
+
+// A transaction whose only change is NextSequence on an existing bucket
+// still writes the sequence.
+func TestNextSequenceOnly(t *testing.T) {
+	db, path := tmpDB(t, nil)
+	must(t, db.Update(func(tx *Tx) error {
+		_, err := tx.CreateBucket("ids")
+		return err
+	}))
+	var got uint64
+	must(t, db.Update(func(tx *Tx) error {
+		b, err := tx.Bucket("ids")
+		if err != nil {
+			return err
+		}
+		got, err = b.NextSequence()
+		return err
+	}))
+	if got != 1 {
+		t.Fatalf("NextSequence = %d, want 1", got)
+	}
+	must(t, db.Close())
+	db, err := Open(path, &Options{NoSync: true})
+	must(t, err)
+	defer db.Close()
+	must(t, db.View(func(tx *Tx) error {
+		b, err := tx.Bucket("ids")
+		if err != nil {
+			return err
+		}
+		got = b.Sequence()
+		return nil
+	}))
+	if got != 1 {
+		t.Errorf("Sequence after reopen = %d, want 1", got)
+	}
+}

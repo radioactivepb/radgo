@@ -106,7 +106,9 @@ func (tx *Tx) snapshotFree() (map[pgid]bool, error) {
 // read transaction (see Tx.WriteTo), writes to a temporary file in the same
 // directory, syncs it and renames it over path, so a crash leaves either
 // the old file at path or the complete copy, never part of one. The copy
-// is synced even when the DB was opened with NoSync.
+// is synced even when the DB was opened with NoSync. The file is created
+// with mode 0600, as Open creates a database; an existing file at path is
+// replaced, not rewritten, so its mode is not kept.
 func (db *DB) Backup(path string) error {
 	if err := db.notSelf(path); err != nil {
 		return err

@@ -57,8 +57,10 @@
 // partial copy under the target name.
 //
 // A bucket that has used NextSequence is stored in a form kv before 2.1.0
-// does not read: such a file opens there, but that bucket reports a
-// CorruptError. Files whose buckets never used it are unchanged.
+// does not read: such a file opens there and its other buckets work, but
+// opening that bucket reports a CorruptError, DeleteBucket on it fails,
+// and DB.Check fails for the whole file. Files whose buckets never used
+// it are unchanged.
 //
 // The file is locked (flock on Unix, LockFileEx on Windows): one process may
 // open it for writing, or several for reading (ReadOnly); Open fails at once

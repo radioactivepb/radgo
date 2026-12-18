@@ -188,11 +188,13 @@ type Root struct {
 	// system: only light and dark follow the desktop. Set it when the
 	// accent is part of the app's brand or the user chose it.
 	KeepAccent bool
-	// KeepTextScale keeps the desktop's text size setting
-	// (window.AppearanceEvent.TextScale) out of the UI scale while
-	// following the system: only the user's SetUIScale counts. See
-	// SetUIScale.
-	KeepTextScale bool
+	// FollowTextScale makes the desktop's text size setting
+	// (window.AppearanceEvent.TextScale) part of the UI scale while
+	// FollowSystem is on: the whole interface zooms with it. It is off
+	// by default, as GTK and Windows apps scale their text, not their
+	// whole UI, with that setting; only the user's SetUIScale counts
+	// then. See SetUIScale.
+	FollowTextScale bool
 	// ZoomKeys makes Primary+Plus (also Primary+= and the keypad plus),
 	// Primary+Minus and Primary+0 call ZoomIn, ZoomOut and ResetZoom,
 	// when no widget, OnKey or menu shortcut took the key first. It is
@@ -355,6 +357,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 	}
+	r.seedDeskScale()
 	return r
 }
 
@@ -1368,6 +1371,9 @@ func (r *Root) Layout() {
 		r.damageAll()
 		r.dirty = true
 	}
+	if r.lastZoom == 0 {
+		r.seedDeskScale()
+	}
 	if z := r.zoom(); z != r.lastZoom {
 		// The UI scale changed: the window holds a different logical
 		// size, popups a different size in their window's units, and
@@ -1848,9 +1854,11 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.AppearanceEvent:
 		r.look, r.hasLook = e, true
-		r.following = r.FollowSystem
 		if r.FollowSystem {
+			r.following = true
 			r.followAppearance(e)
+		} else {
+			r.syncFollow() // drops a followed text scale
 		}
 	case window.MenuEvent:
 		if !r.menuChosen(e) && r.OnEvent != nil {
@@ -1882,17 +1890,20 @@ func (r *Root) syncFollow() {
 		return
 	}
 	r.following = r.FollowSystem
-	if !r.FollowSystem {
-		return
-	}
-	look, ok := r.look, r.hasLook
-	if !ok {
-		if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
-			look, ok = w.App().Appearance(), true
+	if r.FollowSystem {
+		look, ok := r.look, r.hasLook
+		if !ok {
+			if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
+				look, ok = w.App().Appearance(), true
+			}
+		}
+		if ok {
+			r.followAppearance(look)
 		}
 	}
-	if ok {
-		r.followAppearance(look)
+	// A followed text scale counts again, or no longer does.
+	if r.lastZoom > 0 && r.zoom() != r.lastZoom {
+		r.zoomChanged()
 	}
 }
 

@@ -124,10 +124,11 @@
 // Root.SetUIScale zooms the whole interface, as a browser does: 1.25
 // makes text, controls, icons, borders and gaps a quarter larger, and a
 // quarter less fits in the window. It is a factor on top of the
-// window's HiDPI scale, and while FollowSystem is on it is multiplied
-// by the desktop's text size setting (window.AppearanceEvent.TextScale:
-// GNOME's text scaling factor, Windows' "Text size"; KeepTextScale
-// leaves it out). ZoomIn, ZoomOut and ResetZoom step through the usual
+// window's HiDPI scale. An app that sets FollowTextScale also has it
+// multiplied, while FollowSystem is on, by the desktop's text size
+// setting (window.AppearanceEvent.TextScale: GNOME's text scaling
+// factor, Windows' "Text size"); by default that setting does not zoom
+// the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual
 // 50 to 300 percent; ZoomKeys binds them to Primary+Plus, Minus and 0,
 // or a View menu can (see the Root.ZoomIn example). Widgets need do
 // nothing: the Root lays the tree out in the window's size divided by

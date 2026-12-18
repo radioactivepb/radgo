@@ -57,7 +57,7 @@ Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\
 
 ### Zoom
 
-Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale, and while FollowSystem is on it is multiplied by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"; KeepTextScale leaves it out). ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
+Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale. An app that sets FollowTextScale also has it multiplied, while FollowSystem is on, by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"); by default that setting does not zoom the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
 
 ### The event loop
 
@@ -6776,11 +6776,13 @@ type Root struct {
     // system: only light and dark follow the desktop. Set it when the
     // accent is part of the app's brand or the user chose it.
     KeepAccent bool
-    // KeepTextScale keeps the desktop's text size setting
-    // (window.AppearanceEvent.TextScale) out of the UI scale while
-    // following the system: only the user's SetUIScale counts. See
-    // SetUIScale.
-    KeepTextScale bool
+    // FollowTextScale makes the desktop's text size setting
+    // (window.AppearanceEvent.TextScale) part of the UI scale while
+    // FollowSystem is on: the whole interface zooms with it. It is off
+    // by default, as GTK and Windows apps scale their text, not their
+    // whole UI, with that setting; only the user's SetUIScale counts
+    // then. See SetUIScale.
+    FollowTextScale bool
     // ZoomKeys makes Primary+Plus (also Primary+= and the keypad plus),
     // Primary+Minus and Primary+0 call ZoomIn, ZoomOut and ResetZoom,
     // when no widget, OnKey or menu shortcut took the key first. It is
@@ -7267,7 +7269,7 @@ SetTheme switches themes and repaints everything.
 func (r *Root) SetUIScale(f float64)
 ```
 
-SetUIScale sets the user's UI scale (zoom): 1 is the normal size, 1.25 is a quarter larger. It composes with the window's HiDPI scale and, while FollowSystem is on and KeepTextScale off, with the desktop's text size setting (window.AppearanceEvent.TextScale), so the UI shown is the product of the two, limited to MinUIScale..MaxUIScale. f is clamped to MinUIScale..MaxUIScale; NaN, infinite, zero and negative f mean 1. The Root lays out again at once and repaints at the next Frame; OnUIScaleChange is called when the value changed.
+SetUIScale sets the user's UI scale (zoom): 1 is the normal size, 1.25 is a quarter larger. It composes with the window's HiDPI scale and, while FollowSystem and FollowTextScale are on, with the desktop's text size setting (window.AppearanceEvent.TextScale), so the UI shown is the product of the two, limited to MinUIScale..MaxUIScale. f is clamped to MinUIScale..MaxUIScale; NaN, infinite, zero and negative f mean 1. The Root lays out again at once and repaints at the next Frame; OnUIScaleChange is called when the value changed.
 
 The scale applies to the Root's window and its popups (menus, dropdown lists, tooltips) alike. The Root does not remember it: save it from OnUIScaleChange and set it again on the next start.
 

@@ -201,13 +201,18 @@ func TestUIScaleKeys(t *testing.T) {
 	}
 }
 
-// The desktop's text size multiplies the user's scale while the Root
-// follows the system, unless KeepTextScale.
+// The desktop's text size multiplies the user's scale only while the
+// Root follows the system and the app opted in with FollowTextScale.
 func TestUIScaleDesktopTextScale(t *testing.T) {
 	r, _ := newTestRoot(t, 400, 300, NewLabel("x"))
 	var seen []float64
 	r.OnUIScaleChange = func(f float64) { seen = append(seen, f) }
 	r.Handle(window.AppearanceEvent{TextScale: 1.25})
+	if r.zoom() != 1 || r.windowRect().W != 400 {
+		t.Fatalf("default: zoom %v, width %v; the text scale must not zoom the UI", r.zoom(), r.windowRect().W)
+	}
+	r.FollowTextScale = true
+	r.Layout()
 	if r.zoom() != 1.25 || r.UIScale() != 1 {
 		t.Fatalf("zoom %v, user scale %v; want 1.25 and 1", r.zoom(), r.UIScale())
 	}
@@ -223,12 +228,6 @@ func TestUIScaleDesktopTextScale(t *testing.T) {
 		t.Errorf("zoom %v, want it held at %v", r.zoom(), MaxUIScale)
 	}
 	r.SetUIScale(1)
-	r.KeepTextScale = true
-	r.Layout()
-	if r.zoom() != 1 || r.windowRect().W != 400 {
-		t.Errorf("KeepTextScale: zoom %v, width %v", r.zoom(), r.windowRect().W)
-	}
-	r.KeepTextScale = false
 	r.Handle(window.AppearanceEvent{}) // the desktop no longer says
 	if r.zoom() != 1 {
 		t.Errorf("zoom %v after the desktop dropped its text scale", r.zoom())
@@ -241,6 +240,39 @@ func TestUIScaleDesktopTextScale(t *testing.T) {
 	r.Handle(window.AppearanceEvent{TextScale: 1.5})
 	if r.zoom() != 1 {
 		t.Errorf("zoom %v with FollowSystem off", r.zoom())
+	}
+}
+
+// Following the system, then not, drops the desktop's text scale at
+// once, whichever way FollowSystem is turned off.
+func TestUIScaleFollowOnThenOff(t *testing.T) {
+	for _, how := range []string{"SetFollowSystem", "field+Frame", "field+event"} {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("x"))
+		r.FollowTextScale = true
+		r.Handle(window.AppearanceEvent{TextScale: 1.25})
+		if r.zoom() != 1.25 || r.windowRect().W != 320 {
+			t.Fatalf("%s: following: zoom %v, width %v", how, r.zoom(), r.windowRect().W)
+		}
+		switch how {
+		case "SetFollowSystem":
+			r.SetFollowSystem(false)
+		case "field+Frame":
+			r.FollowSystem = false
+			if err := r.Frame(); err != nil {
+				t.Fatal(err)
+			}
+		case "field+event":
+			r.FollowSystem = false
+			r.Handle(window.AppearanceEvent{TextScale: 1.25})
+		}
+		if r.zoom() != 1 || r.Content().WidgetBase().Rect().W != 400 {
+			t.Errorf("%s: off: zoom %v, content width %v; want 1 and 400", how, r.zoom(), r.Content().WidgetBase().Rect().W)
+		}
+		// On again: the desktop's latest text scale applies again.
+		r.SetFollowSystem(true)
+		if r.zoom() != 1.25 || r.Content().WidgetBase().Rect().W != 320 {
+			t.Errorf("%s: on again: zoom %v, content width %v; want 1.25 and 320", how, r.zoom(), r.Content().WidgetBase().Rect().W)
+		}
 	}
 }
 

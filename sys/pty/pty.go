@@ -69,6 +69,12 @@ type Options struct {
 	// process it starts elsewhere, such as flatpak-spawn --host. The
 	// program is still a session leader. False (the default) makes the
 	// pty its controlling terminal.
+	//
+	// NoCtty only keeps Start from making the pty the controlling
+	// terminal. The program leads a session with none, so if it opens
+	// the pty (or any terminal) without O_NOCTTY, that terminal becomes
+	// its controlling terminal, on Linux and macOS alike; bash does
+	// this at startup when standard input is a terminal.
 	NoCtty bool
 }
 
@@ -99,6 +105,12 @@ func Open() (ptm, tty *os.File, err error) { return open() }
 // has started. If Start returns an error, c is unusable (its standard
 // streams may point at a closed terminal). The caller waits for c with c.Wait and closes the
 // controller.
+//
+// Keep reading the controller while c runs, and do not leave the reads
+// until c.Wait returns: on macOS a session leader's exit waits until
+// the output it left in the terminal (an echo of input, say) has been
+// read, so c.Wait does not return while that output sits unread and the
+// controller is open. Closing the controller releases it.
 //
 // Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and
 // ErrUnsupported on systems other than Linux and macOS.

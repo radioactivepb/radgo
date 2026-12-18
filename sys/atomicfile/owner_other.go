@@ -7,4 +7,4 @@ import (
 	"os"
 )
 
-func keepOwner(*os.File, fs.FileInfo) {}
+func keepOwner(_ *os.File, old fs.FileInfo) fs.FileMode { return old.Mode().Perm() }

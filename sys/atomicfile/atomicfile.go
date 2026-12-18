@@ -28,8 +28,11 @@
 // When the target exists, the new file gets its permission bits (on
 // Windows, only the read-only flag counts and a read-only target cannot be
 // replaced) and, on Unix, its owner and group when the process may set
-// them (as root, or a group the user belongs to). Other metadata is not
-// kept: hard links to the old file keep the old contents, and extended
+// them (as root, or a group the user belongs to). When the old group
+// cannot be kept, the new file's group bits are set from its "other" bits,
+// so a file that only its group could read does not become readable by
+// the user's own group. The setuid, setgid and sticky bits are dropped.
+// Other metadata is not kept: hard links to the old file keep the old contents, and extended
 // attributes, ACLs and the creation time belong to the old file. A new
 // target gets Options.Perm (0o666 by default), less the umask, as with
 // os.WriteFile.
@@ -158,9 +161,10 @@ func Create(name string, o *Options) (*File, error) {
 		perm = 0o666
 	}
 	if old != nil {
-		// Never more open than the old file while the data is written;
-		// the exact bits are set again in Commit, past the umask.
-		perm = old.Mode().Perm()
+		// Only the owner's bits while the data is written: the group
+		// may not carry over (see keepOwner). Commit sets the exact
+		// bits, past the umask.
+		perm = old.Mode().Perm() & 0o700
 	}
 	dir, base := filepath.Split(target)
 	var f *os.File
@@ -200,11 +204,41 @@ func resolve(name string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(dest) {
-			dest = filepath.Join(filepath.Dir(p), dest)
+			// Not filepath.Join: it would clean ".." lexically, which
+			// goes wrong when a folder on the way is itself a link
+			// (a/ld/f -> ../z with a/ld -> x/y names x/z, not a/z).
+			dir, _ := filepath.Split(p)
+			dest = dir + dest
 		}
-		p = dest
+		// Resolve the links in the folder part, as the kernel does, so
+		// that the next hop and the folder of the result are real.
+		if p, err = locate(dest); err != nil {
+			return "", err
+		}
 	}
 	return "", &fs.PathError{Op: "open", Path: name, Err: errTooManyLinks}
+}
+
+// locate returns p with every link in its folder part resolved; the last
+// element is kept as it is (it may be a link). When the last element is
+// "." or ".." the whole path is resolved.
+func locate(p string) (string, error) {
+	vol := len(filepath.VolumeName(p))
+	for len(p) > vol+1 && os.IsPathSeparator(p[len(p)-1]) {
+		p = p[:len(p)-1]
+	}
+	dir, base := filepath.Split(p)
+	if base == "" || base == "." || base == ".." {
+		return filepath.EvalSymlinks(p)
+	}
+	if dir == "" {
+		dir = "."
+	}
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, base), nil
 }
 
 var errTooManyLinks = errors.New("too many levels of symbolic links")
@@ -283,10 +317,10 @@ func (f *File) commit() error {
 		return f.err
 	}
 	if f.old != nil {
-		keepOwner(f.f, f.old)
+		perm := keepOwner(f.f, f.old)
 		// Some file systems (FAT, SMB mounts) refuse; the contents
 		// matter more, as for cp.
-		_ = f.f.Chmod(f.old.Mode().Perm())
+		_ = f.f.Chmod(perm)
 	}
 	if err := f.f.Sync(); err != nil {
 		return fmt.Errorf("atomicfile: %w", err)
@@ -344,11 +378,12 @@ func makeBackup(target string, old fs.FileInfo) error {
 			return err
 		}
 	}
-	if err := replace(tmp, target+"~"); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	err := replace(tmp, target+"~")
+	// When target+"~" is already a hard link to target, rename(2) does
+	// nothing and leaves tmp in place; remove it in every case (after a
+	// real rename it is gone and this fails harmlessly).
+	os.Remove(tmp)
+	return err
 }
 
 func copyFile(src, dst string, perm fs.FileMode) error {

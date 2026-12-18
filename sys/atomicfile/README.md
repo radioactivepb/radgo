@@ -28,7 +28,7 @@ os.WriteFile truncates the file and then writes it, so a crash in between loses 
 
 ### What is kept
 
-When the target exists, the new file gets its permission bits (on Windows, only the read\-only flag counts and a read\-only target cannot be replaced) and, on Unix, its owner and group when the process may set them (as root, or a group the user belongs to). Other metadata is not kept: hard links to the old file keep the old contents, and extended attributes, ACLs and the creation time belong to the old file. A new target gets Options.Perm (0o666 by default), less the umask, as with os.WriteFile.
+When the target exists, the new file gets its permission bits (on Windows, only the read\-only flag counts and a read\-only target cannot be replaced) and, on Unix, its owner and group when the process may set them (as root, or a group the user belongs to). When the old group cannot be kept, the new file's group bits are set from its "other" bits, so a file that only its group could read does not become readable by the user's own group. The setuid, setgid and sticky bits are dropped. Other metadata is not kept: hard links to the old file keep the old contents, and extended attributes, ACLs and the creation time belong to the old file. A new target gets Options.Perm (0o666 by default), less the umask, as with os.WriteFile.
 
 A symbolic link at the target is followed, as os.WriteFile does, so a settings file that is a link into a dotfiles folder stays a link and the file it points at is replaced. Only a link to a regular file (or to nothing) is followed; the temporary file is made in the folder of the final file, so the rename stays on one file system.
 

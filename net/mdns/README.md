@@ -28,7 +28,7 @@ for ev := range events {
 
 Options picks the interfaces and address families, or a custom net.PacketConn (for tests). The Responder, Browse and ResolveService share UDP port 5353 with other mDNS software on the host (SO\_REUSEADDR/SO\_REUSEPORT). Network input is treated as hostile: messages, records, TXT strings, addresses and browsed instances are counted and bounded.
 
-Not supported yet: service subtypes, probing the host name itself, conflict detection after a service is announced, and sending multicast on each of several selected interfaces (with more than one, it leaves through the interface the operating system picks).
+Not supported yet: service subtypes, conflict detection after a service or host name is announced, and sending multicast on each of several selected interfaces (with more than one, it leaves through the interface the operating system picks).
 
 ### Status
 
@@ -134,7 +134,7 @@ var ErrNotFound = errors.New("mdns: name not found")
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error)
 ```
 
-Browse looks for instances of service (for example "\_myapp.\_tcp", or "\_myapp.\_tcp.local") on the link and sends an event on the returned channel when one appears and when it leaves (a goodbye, or its record expires). It queries at once, then at doubling intervals up to an hour (RFC 6762 5.2), sending the instances it knows as known answers. The channel is closed after ctx ends; read it until then. Browse tracks at most MaxBrowseInstances instances.
+Browse looks for instances of service (for example "\_myapp.\_tcp", or "\_myapp.\_tcp.local") on the link and sends an event on the returned channel when one appears and when it leaves (a goodbye, or its record expires). It queries at once, then at doubling intervals up to an hour (RFC 6762 5.2), sending the instances it knows as known answers, and again at 80, 85, 90 and 95% of an instance's TTL. The channel is closed after ctx ends; read it until then. Browse tracks at most MaxBrowseInstances instances.
 
 <details><summary>Example</summary>
 <p>
@@ -356,7 +356,7 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 
 RegisterService probes the link for svc's instance name, picks "Name (2)", "Name (3)" and so on while another host owns it (RFC 6762 8, RFC 6763 appendix D), then answers for the service and announces it twice. It returns the service as registered, with the final instance name and the defaults filled in; pass that to UnregisterService. Probing takes about a second. It fails with ErrConflict after 32 taken names and with ctx.Err() when ctx ends first.
 
-The host name's addresses are announced along with the service but not probed separately.
+Unless the responder already answers for the host name (Register, or an earlier service), RegisterService also probes the host name, at the same time as the instance name. When another responder answers for it, as Avahi or Bonjour do for the machine's own "\<hostname\>.local", the service's SRV record points at that name and no address records are published: the other responder answers for the addresses, and the returned Service's Addrs are the ones it gave. Otherwise the host's addresses are published with the service.
 
 <details><summary>Example</summary>
 <p>
@@ -452,7 +452,9 @@ type Service struct {
     // Addrs are the addresses of Host. When Host is already registered
     // with Register (or by another service), RegisterService uses those
     // addresses instead; when Addrs is empty and Host is not, it uses the
-    // addresses of the responder's interfaces.
+    // addresses of the responder's interfaces. When another responder on
+    // the link answers for Host, RegisterService publishes no addresses
+    // and returns the ones that responder gave.
     Addrs []netip.Addr
 }
 ```

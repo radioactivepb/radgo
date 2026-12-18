@@ -362,6 +362,8 @@ type Root struct {
 	keepWindow func(resize bool)
 
 	locale  *locale.Tag // nil until asked: the environment's
+	app     *App        // the App that serves the root, nil for NewRoot's
+	retired bool        // its App's loop has let go of it; guarded by postMu
 	strings *Strings    // SetStrings, filled; nil means English
 	dir     Direction   // SetDirection; DirInherit means DirLTR
 }
@@ -1219,9 +1221,14 @@ func (r *Root) syncTextInput() {
 func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
+	retired := r.retired
 	r.postMu.Unlock()
 	if w, ok := r.host.(*window.Window); ok {
-		w.App().Post(wakeEvent{})
+		if retired {
+			w.App().Post(retiredWake{r}) // the loop runs fn without Step
+		} else {
+			w.App().Post(wakeEvent{})
+		}
 	}
 }
 
@@ -1922,7 +1929,7 @@ func (r *Root) Handle(ev window.Event) {
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
-	case wakeEvent, accessReady, accessRefresh, accessRequest:
+	case wakeEvent, accessReady, accessRefresh, accessRequest, retiredWake:
 		// radui's own events: Step acts on them, the app never sees them.
 	default:
 		if r.OnEvent != nil {

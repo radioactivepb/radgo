@@ -424,3 +424,21 @@ func ExampleStrings_catalog() {
 	fmt.Println(s.Cancel, s.Undo)
 	// Output: Abbrechen Rückgängig
 }
+
+// A list of notes the user renames in place, with F2, a slow second
+// click, or a Rename menu item that calls BeginEdit. Typing a note's
+// first letters selects it (type-ahead needs no setup).
+func ExampleList_BeginEdit() {
+	notes := []string{"Groceries", "Ideas", "Recipes"}
+	list := widget.NewList(len(notes), func(i int) string { return notes[i] })
+	list.OnRename = func(i int, name string) {
+		if strings.TrimSpace(name) == "" {
+			return // reject: the row keeps its old name
+		}
+		notes[i] = name
+		list.Refresh()
+	}
+	list.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Rename", Action: func() { list.BeginEdit(list.SelectedIndex()) }}}
+	}
+}

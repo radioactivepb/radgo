@@ -124,18 +124,18 @@
 // screen. Tab keeps moving focus in tree order, which is reading order.
 // The menu bar's titles start at the right, menus hang from the right
 // edge of their title and submenus open to the left (a Layer's Side is
-// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
-// Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
+// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes,
+// Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
 // SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb,
 // Chip, Badge, SegmentedControl and Avatar's status dot are mirrored
 // too. Scroll bars are at the left, and a
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
 // right; text with no letters (numbers, an empty field) is laid out
-// right to left there. List rows, Table columns and Tree indents start
-// at the right (Left expands a Tree node), a Slider's Min is at the
-// right (pin a media position to DirLTR; SeekBar and TransportControls
-// pin themselves), and Calendar and DatePicker
+// right to left there. List rows, Table columns, Tree indents and
+// GridView rows start at the right (Left expands a Tree node), a
+// Slider's Min is at the right (pin a media position to DirLTR; SeekBar
+// and TransportControls pin themselves), and Calendar and DatePicker
 // follow the layout direction, not the locale. A ZoomView's picture is
 // not mirrored; its Home and End go to the start and end corners. A SpinBox with
 // LocaleFormat set shows and reads numbers in the locale's digits,
@@ -191,14 +191,26 @@
 // # Remembering window and layout state
 //
 // A StateKeeper restores a SavedState (window size, maximized and
-// fullscreen, SplitView ratios, Table column widths and sorting, the
-// shown Tabs page, expanded Tree nodes) and captures it again, for the
-// app to keep between launches, typically as a field of its settings
-// struct in radlib's app/settings (see ExampleStateKeeper). Widgets are
-// opted in one by one under names the app picks. The window's position
-// is not kept (radui cannot place a top-level window, and Wayland lets
-// no app do it). Status: the widget part is tested; the window part is
-// tested against a stand-in window only, not yet on a real desktop.
+// fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table
+// column widths, sorting and shown columns, the shown Tabs page,
+// expanded Tree nodes) and captures it again, for the app to keep
+// between launches, typically as a field of its settings struct in
+// radlib's app/settings (see ExampleStateKeeper). Widgets are opted in
+// one by one under names the app picks. The window's position is not
+// kept (radui cannot place a top-level window, and Wayland lets no app
+// do it). Status: the widget part is tested; the window part is tested
+// against a stand-in window only, not yet on a real desktop.
+//
+// # Table cells and columns
+//
+// A Table draws plain text cells unless Table.PaintCell draws them:
+// TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover
+// a file's icon and name, a check box, a progress bar and a status
+// badge. Table.OnCellClick reports clicks on Clickable columns (and
+// Space), and columns can be hidden by the app (TableColumn.Hidden,
+// Table.ShowColumn) or by the user from a header menu
+// (Table.ColumnMenu). Status: Experimental, tested in this package
+// only, not yet in a real app or on a real desktop.
 //
 // # Built-in text
 //
@@ -242,8 +254,8 @@
 // callback), hand work back with Root.Post, which runs a function on the
 // UI goroutine at the Root's next Frame and wakes the loop, or post an
 // event of your own with window.App.Post, which reaches Root.OnEvent.
-// These two, Task.Cancel, Task.Done and Access.Err are the only calls
-// that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
+// These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are
+// the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
 // Slow work (loading a file, highlighting a large document) belongs on
 // another goroutine, with the result posted back: while a callback runs,
 // the window does not repaint. Root.Go does that for you: it runs a
@@ -253,6 +265,46 @@
 // bar and a Cancel button. For pictures, AsyncImage loads in the
 // background with Root.Go, from an ImageCache (whose methods are also
 // safe from any goroutine) that downsamples and keeps them.
+//
+// # Data binding
+//
+// Experimental, new in 2.1: a Value is an observable value (Get, Set,
+// Subscribe), and binding keeps widgets and Values in step both ways,
+// so one settings struct of Values can drive a form and the rest of
+// the app:
+//
+//	dark := widget.NewValue(false)
+//	sw := widget.NewSwitch("Dark mode", nil)
+//	unbind := sw.BindOn(dark) // the switch shows dark; toggling it sets dark
+//	dark.Subscribe(func(on bool) { applyTheme(on) })
+//	defer unbind()
+//
+// The input widgets bind their main value with a Bind... method
+// (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected,
+// Slider.BindValue, SpinBox.BindValue, TextField.BindText,
+// TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem,
+// SegmentedControl.BindSelected, Tabs.BindSelected,
+// Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor,
+// ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition,
+// VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying,
+// Action.BindChecked, ListOf.BindItems, and Label.BindText one way),
+// which leaves the widget's On... callback to the app. Anything else
+// with an On... callback and a setter binds through the function Bind.
+// Every input widget's On... callback is called for the user's edits;
+// its doc says whether the program's setters call it too (most do not;
+// TextField.SetText does).
+//
+// The rules that keep this predictable, also for a view-model package
+// built on top: a binding shows the Value at once and after each
+// change; a user edit sets the Value before the widget's On...
+// callback runs; a subscriber or binding is never told of a change it
+// made itself, and edits a setter reports while a binding applies a
+// value are ignored, so bindings do not echo or loop; every binding and
+// subscription ends with the function it returns (nothing ends it when
+// a widget leaves the tree); and there is no global state. Values, like
+// widgets, belong to the UI goroutine: other goroutines change one with
+// Value.PostSet, which goes through Root.Post and keeps only the latest
+// of the updates waiting.
 //
 // # Zero values
 //
@@ -268,7 +320,7 @@
 // NewTheme or NewThemeFonts.
 //
 // Plain data types are made as literals, and their zero fields mean the
-// default: Layer, MenuItem, Toast, Span, Block, TableColumn, TextStyle,
+// default: Layer, MenuItem, Toast, Span, Block, TableColumn, Pane, TextStyle,
 // Tokens, Insets, Size and Constraints. A zero Tokens is the built-in
 // look.
 //

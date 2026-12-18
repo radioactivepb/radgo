@@ -1,0 +1,1004 @@
+package widget
+
+import (
+	"maps"
+	"math"
+	"sort"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// TileState describes a GridView tile for painting.
+type TileState struct {
+	// Selected and Hovered say whether the tile is selected and under
+	// the pointer.
+	Selected bool
+	Hovered  bool
+	Cursor   bool // the keyboard cursor is on it and the grid has focus
+}
+
+// Default GridView geometry, in logical pixels.
+const (
+	gridTileSide = 96.0 // TileWidth and TileHeight when 0
+	gridPad      = 4.0  // space around the tiles, inside the frame
+	gridBandSlop = 4.0  // pointer travel before a press on empty space draws a band
+)
+
+// GridView is a virtualized, scrolling grid of equal-size tiles that
+// wrap into as many columns as fit its width, as in a file manager's
+// icon view, a photo gallery, an album grid or an emoji picker: only
+// the tiles on screen are painted or built, so it handles millions of
+// tiles. Tiles show Icon(i) over Text(i) by default; set PaintTile to
+// draw them yourself, or Tile to use widgets (built only for visible
+// tiles and recycled), such as an AsyncImage for a thumbnail.
+//
+// Selection works as in List: a click selects a tile, Shift extends a
+// multiple selection from the anchor and Ctrl (Command) toggles a tile;
+// with Multi, pressing on empty space and dragging draws a rubber band
+// that selects the tiles it touches (with Ctrl or Shift held it adds
+// to, or with Ctrl toggles against, the selection there was). A click
+// on empty space clears the selection. A double click or Enter
+// activates the cursor tile (OnActivate).
+//
+// Keyboard: Left and Right move the cursor to the previous and next
+// tile, wrapping from row to row; Up and Down move it by a row; Page
+// Up/Down by a screen of rows; Home and End to the first and last
+// tile. Shift extends a multiple selection, Ctrl (Command) with an
+// arrow moves the cursor without selecting, Ctrl (Command) + Space
+// toggles the cursor tile and Ctrl (Command) + A selects every tile.
+//
+// Base.ContextMenu works on tiles: a right click on an unselected tile
+// selects it first, and a right click on empty space clears the
+// selection, so the menu can act on Selected.
+//
+// In a right-to-left layout (Base.Direction) the first tile is at the
+// top right, the rows fill towards the left, Left and Right follow what
+// is on screen, and the scroll bar is at the left. Icons are not
+// flipped. A PaintTile callback can ask Painter.Direction.
+//
+// Make one with NewGridView; the zero GridView is not usable.
+//
+// Experimental: new in 2.1 and tested only in the package's tests
+// (offscreen, with the test fonts), not yet with a screen reader or in
+// an application on a desktop. Inline rename and type-ahead (#270),
+// dragging tiles out (#235) and section headers (#275) are not part of
+// it yet.
+type GridView struct {
+	Base
+	s     scrollState
+	count int
+
+	// TileWidth and TileHeight are each tile's size in logical pixels;
+	// 0 means 96.
+	TileWidth, TileHeight float64
+	// Spacing is the gap between tiles, in logical pixels. NewGridView
+	// sets 4.
+	Spacing float64
+	// Text returns tile i's label for the default painter and for
+	// assistive technology; nil leaves the tiles unlabeled.
+	Text func(i int) string
+	// Icon, if set, returns the icon the default painter draws above
+	// tile i's label (nil for none).
+	Icon func(i int) Icon
+	// PaintTile, if set, draws tile i inside r (grid content
+	// coordinates), over the selection and hover background.
+	PaintTile func(p *Painter, i int, r gfx.Rect, st TileState)
+	// Tile, if set, returns the widget for tile i. reuse is a widget
+	// made earlier for another tile (or nil): update and return it to
+	// recycle. The tile that holds the keyboard focus is never passed
+	// as reuse.
+	Tile func(i int, reuse Widget) Widget
+	// Multi allows selecting several tiles.
+	Multi bool
+	// OnSelect is called when the user changes the selection;
+	// OnActivate on a double click or Enter.
+	OnSelect   func()
+	OnActivate func(i int)
+
+	placeholder Widget // shown while there are no tiles (SetPlaceholder)
+
+	selected  map[int]bool
+	cursor    int
+	anchor    int
+	hover     int
+	tiles     map[int]Widget // visible tile widgets
+	spare     []Widget
+	textCache map[int]*text.Layout
+	cacheRTL  bool
+	cacheFace *text.Face
+	cacheW    float64
+
+	// rubber band
+	bandPress  bool         // a left press on empty space is held
+	band       bool         // the band is shown (the pointer moved far enough)
+	bandFrom   gfx.Point    // where the press was, in content coordinates
+	bandTo     gfx.Point    // where the pointer is, in view coordinates
+	bandBase   map[int]bool // the selection the band adds to
+	bandUndo   map[int]bool // the selection before the press, for a cancel
+	bandIn     map[int]bool // the tiles the band touched at its last move
+	bandToggle bool         // the band toggles against bandBase (Ctrl)
+	stopAuto   func()
+}
+
+// NewGridView returns a grid of n tiles labeled by label.
+func NewGridView(n int, label func(i int) string) *GridView {
+	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, tiles: map[int]Widget{}}
+	g.s.owner = &g.Base
+	g.s.area = func() gfx.Rect { return fieldScrollArea(&g.Base) }
+	g.s.v = true
+	g.s.onScroll = g.syncTiles
+	g.SetFocusable(true)
+	g.SetClip(true)
+	return g
+}
+
+func (*GridView) pansByTouch() {}
+
+// Count returns the number of tiles set by NewGridView or SetCount.
+func (g *GridView) Count() int { return g.count }
+
+// SetCount changes the number of tiles (the model changed). Selections
+// past the end are dropped, without calling OnSelect, a rubber band
+// being drawn ends, and visible tiles are rebuilt.
+func (g *GridView) SetCount(n int) {
+	g.endBand(false)
+	g.count = max(0, n)
+	for i := range g.selected {
+		if i >= g.count {
+			delete(g.selected, i)
+		}
+	}
+	g.cursor = min(g.cursor, max(0, g.count-1))
+	g.anchor = min(g.anchor, max(0, g.count-1))
+	if g.hover >= g.count {
+		g.hover = -1
+	}
+	// Keep the scroll content in step so ScrollToTile before the next
+	// layout reveals against the new height.
+	g.s.content.H = g.contentH()
+	g.Refresh()
+}
+
+// Refresh redraws tiles and rebuilds tile widgets after the data
+// changed.
+func (g *GridView) Refresh() {
+	g.textCache = nil
+	for i, w := range g.tiles {
+		delete(g.tiles, i)
+		g.spare = append(g.spare, w)
+	}
+	g.Relayout()
+	g.Invalidate()
+}
+
+// Selected returns the selected tiles in order.
+func (g *GridView) Selected() []int {
+	out := make([]int, 0, len(g.selected))
+	for i := range g.selected {
+		out = append(out, i)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// SelectedIndex returns the first selected tile, or -1.
+func (g *GridView) SelectedIndex() int {
+	first := -1
+	for i := range g.selected {
+		if first < 0 || i < first {
+			first = i
+		}
+	}
+	return first
+}
+
+// IsSelected reports whether tile i is selected.
+func (g *GridView) IsSelected(i int) bool { return g.selected[i] }
+
+// Select selects only tile i and moves the cursor there, scrolling it
+// into view, without calling OnSelect. An i outside the tiles (-1,
+// say) clears the selection.
+func (g *GridView) Select(i int) {
+	clear(g.selected)
+	if i >= 0 && i < g.count {
+		g.selected[i] = true
+		g.cursor, g.anchor = i, i
+		g.ScrollToTile(i)
+	}
+	g.Invalidate()
+}
+
+// ScrollToTile scrolls the least distance that shows tile i's row
+// completely, and stops any scroll animation in progress. It does not
+// select the tile.
+func (g *GridView) ScrollToTile(i int) {
+	if i < 0 || i >= g.count {
+		return
+	}
+	y := g.tileRect(i).Y
+	g.s.reveal(gfx.Rect{Y: max(0, y-gridPad), W: 1, H: g.tileH() + 2*gridPad})
+	g.syncTiles()
+}
+
+// TileAt returns the tile under p (in the grid's coordinates, as a
+// PointerEvent's Pos), or -1 for empty space and the gaps between
+// tiles.
+func (g *GridView) TileAt(p gfx.Point) int {
+	if p.X < 0 || p.Y < 0 || p.X >= g.rect.W || p.Y >= g.rect.H {
+		return -1
+	}
+	return g.tileAtContent(gfx.Point{X: p.X, Y: p.Y + g.s.off.Y})
+}
+
+// SetPlaceholder sets a widget shown over the whole grid while it has
+// no tiles (Count is 0), such as an EmptyState; nil shows nothing. It
+// is a child of the grid only while shown.
+func (g *GridView) SetPlaceholder(w Widget) {
+	if w == g.placeholder {
+		return
+	}
+	if old := g.placeholder; old != nil && containsWidget(g.children, old) {
+		g.leavePlaceholder()
+		g.Remove(old)
+	}
+	g.placeholder = w
+	g.Relayout()
+	g.Invalidate()
+}
+
+// Placeholder returns the widget SetPlaceholder set, or nil.
+func (g *GridView) Placeholder() Widget { return g.placeholder }
+
+// leavePlaceholder moves the focus from the placeholder to the grid
+// when tiles replace it.
+func (g *GridView) leavePlaceholder() {
+	ph, r, me := g.placeholder, g.root, g.self
+	if ph != nil && r != nil && me != nil && containsWidget(g.children, ph) && r.focusWithin(ph) && canFocus(me, r) {
+		r.setFocusReveal(me, false)
+	}
+}
+
+// Geometry. Tiles are laid out in logical columns from the start edge
+// (the left, or the right in a right-to-left layout); the end edge
+// keeps room for the scroll bar so the column count does not change
+// when it shows. Positions are in content coordinates: y grows down
+// the whole grid, x is physical.
+
+func (g *GridView) tileW() float64 {
+	if g.TileWidth > 0 {
+		return g.TileWidth
+	}
+	return gridTileSide
+}
+
+func (g *GridView) tileH() float64 {
+	if g.TileHeight > 0 {
+		return g.TileHeight
+	}
+	return gridTileSide
+}
+
+func (g *GridView) gap() float64 { return max(0, g.Spacing) }
+
+// endPad is the space kept at the end edge: the padding and the scroll
+// bar's strip.
+func (*GridView) endPad() float64 { return gridPad + barWide + barGap }
+
+// cols returns the number of columns at the current width, at least 1.
+func (g *GridView) cols() int {
+	w := g.rect.W - gridPad - g.endPad() + g.gap()
+	return max(1, int(math.Floor(w/(g.tileW()+g.gap()))))
+}
+
+func (g *GridView) rows() int {
+	c := g.cols()
+	return (g.count + c - 1) / c
+}
+
+func (g *GridView) contentH() float64 {
+	n := g.rows()
+	if n == 0 {
+		return 0
+	}
+	return 2*gridPad + float64(n)*g.tileH() + float64(n-1)*g.gap()
+}
+
+// tileRect returns tile i's rectangle in content coordinates.
+func (g *GridView) tileRect(i int) gfx.Rect {
+	c := g.cols()
+	row, col := i/c, i%c
+	tw, th, gp := g.tileW(), g.tileH(), g.gap()
+	x := gridPad + float64(col)*(tw+gp)
+	if g.rtl() {
+		x = g.rect.W - x - tw
+	}
+	return gfx.Rect{X: x, Y: gridPad + float64(row)*(th+gp), W: tw, H: th}
+}
+
+// rowAtY returns the row whose band (its tiles and the gap below them)
+// holds content y, which may be past the rows.
+func (g *GridView) rowAtY(y float64) int {
+	return int(math.Floor((y - gridPad) / (g.tileH() + g.gap())))
+}
+
+// tileAtContent returns the tile at content point p, or -1.
+func (g *GridView) tileAtContent(p gfx.Point) int {
+	tw, th, gp := g.tileW(), g.tileH(), g.gap()
+	row := g.rowAtY(p.Y)
+	if row < 0 || p.Y-gridPad-float64(row)*(th+gp) >= th {
+		return -1
+	}
+	x := p.X
+	if g.rtl() {
+		x = g.rect.W - x
+	}
+	x -= gridPad
+	if x < 0 {
+		return -1
+	}
+	col := int(math.Floor(x / (tw + gp)))
+	if col >= g.cols() || x-float64(col)*(tw+gp) >= tw {
+		return -1
+	}
+	i := row*g.cols() + col
+	if i >= g.count {
+		return -1
+	}
+	return i
+}
+
+// visible returns the range of tiles on screen.
+func (g *GridView) visible() (first, last int) {
+	if g.count == 0 {
+		return 0, 0
+	}
+	c := g.cols()
+	r0 := max(0, g.rowAtY(g.s.off.Y))
+	r1 := g.rowAtY(g.s.off.Y+g.rect.H) + 1
+	return min(g.count, r0*c), min(g.count, max(r1, r0)*c)
+}
+
+// pageRows is how many rows Page Up and Page Down move.
+func (g *GridView) pageRows() int {
+	return max(1, int(g.rect.H/(g.tileH()+g.gap()))-1)
+}
+
+// Measure returns the size the GridView wants within c (Widget): three
+// columns and three rows of tiles.
+func (g *GridView) Measure(c Constraints) Size {
+	w := gridPad + g.endPad() + 3*g.tileW() + 2*g.gap()
+	h := 2*gridPad + 3*g.tileH() + 2*g.gap()
+	return c.Clamp(Size{max(c.MinW, w), min(max(c.MinH, h), c.MaxH)})
+}
+
+// Arrange places the GridView's children in its bounds (Widget).
+func (g *GridView) Arrange() {
+	g.s.view = g.Size()
+	g.s.content = Size{g.rect.W, g.contentH()}
+	g.s.clampNow()
+	g.syncTiles()
+}
+
+// ChildOffset returns the offset, in logical pixels, that moves the
+// tile widgets with the scroll position (Widget).
+func (g *GridView) ChildOffset() gfx.Point { return gfx.Point{X: 0, Y: -g.s.off.Y} }
+
+// takeSpare returns a spare tile widget for Tile to rebind, or nil; never
+// the one that holds the keyboard focus (see List.takeSpare).
+func (g *GridView) takeSpare() Widget {
+	for k := len(g.spare) - 1; k >= 0; k-- {
+		w := g.spare[k]
+		if g.root.focusWithin(w) {
+			continue
+		}
+		g.spare = append(g.spare[:k], g.spare[k+1:]...)
+		return w
+	}
+	return nil
+}
+
+// syncTiles builds, recycles and places tile widgets for the visible
+// tiles, with the focus rules of List.syncRows.
+func (g *GridView) syncTiles() {
+	if g.Tile == nil && g.placeholder == nil && len(g.children) == 0 {
+		return
+	}
+	r := g.root
+	r.hold()
+	defer r.release()
+	first, last := g.visible()
+	focusTile := -1
+	for i, w := range g.tiles {
+		if i < first || i >= last {
+			if r != nil && r.focusWithin(w) {
+				focusTile = i
+			}
+			delete(g.tiles, i)
+			g.spare = append(g.spare, w)
+		}
+	}
+	kids := make([]Widget, 0, last-first+1)
+	for i := first; i < last && g.Tile != nil; i++ {
+		w, ok := g.tiles[i]
+		if !ok {
+			w = g.Tile(i, g.takeSpare())
+			g.tiles[i] = w
+		}
+		kids = append(kids, w)
+	}
+	g.setTileKids(kids, focusTile)
+	for i := first; i < last && g.Tile != nil; i++ {
+		w := g.tiles[i]
+		w.WidgetBase().SetRect(g.tileRect(i))
+		arrangeTree(w)
+	}
+}
+
+// setTileKids makes kids the grid's children, adding the placeholder
+// while there are no tiles. focusTile is a tile that held the focus and
+// has left the view, or -1: the grid takes the focus and its cursor
+// goes there, as in List.
+func (g *GridView) setTileKids(kids []Widget, focusTile int) {
+	r := g.root
+	ph := g.placeholder
+	if g.count > 0 {
+		ph = nil
+	}
+	if ph != nil {
+		kids = append(kids, ph)
+	} else {
+		g.leavePlaceholder()
+	}
+	if me := g.self; focusTile >= 0 && me != nil && canFocus(me, r) {
+		g.cursor, g.anchor = focusTile, focusTile
+		r.setFocusReveal(me, false)
+	}
+	changed := len(kids) != len(g.children)
+	for k := 0; !changed && k < len(kids); k++ {
+		changed = kids[k] != g.children[k]
+	}
+	if changed {
+		for _, c := range g.children {
+			if !containsWidget(kids, c) {
+				g.detachChild(c)
+			}
+		}
+		old := g.children
+		g.children = kids
+		g.accessChanged()
+		for _, c := range kids {
+			if !containsWidget(old, c) {
+				g.attachChild(c)
+			}
+		}
+	}
+	if ph != nil {
+		ph.WidgetBase().SetRect(gfx.Rect{Y: g.s.off.Y, W: g.rect.W, H: g.rect.H})
+		arrangeTree(ph)
+	}
+}
+
+// Paint draws the GridView (Widget).
+func (g *GridView) Paint(p *Painter) {
+	t := p.Theme
+	focused := g.focused && g.Root().WindowFocused()
+	p.FillRound(g.Bounds(), t.Radius, t.Field)
+	p.Save()
+	p.Clip(g.Bounds().Inset(1))
+	p.Translate(0, -g.s.off.Y)
+	defer p.Restore()
+	first, last := g.visible()
+	for i := first; i < last; i++ {
+		r := g.tileRect(i)
+		st := TileState{Selected: g.selected[i], Hovered: i == g.hover, Cursor: focused && i == g.cursor}
+		switch {
+		case st.Selected && focused:
+			p.FillRound(r, t.Radius, t.Selection)
+		case st.Selected:
+			p.FillRound(r, t.Radius, Mix(t.Selection, t.Field, 0.45))
+		case st.Hovered:
+			p.FillRound(r, t.Radius, t.Hover)
+		}
+		if st.Cursor && g.Multi {
+			p.StrokeRound(r.Inset(0.5), t.Radius, 1, t.Accent.WithAlpha(150))
+		}
+		switch {
+		case g.PaintTile != nil:
+			p.Save()
+			g.PaintTile(p, i, r, st)
+			p.Restore()
+		case g.Tile == nil:
+			g.paintDefault(p, i, r, st)
+		}
+	}
+}
+
+// paintDefault draws Icon(i) centred above a one-line Text(i), or the
+// text alone centred.
+func (g *GridView) paintDefault(p *Painter, i int, r gfx.Rect, st TileState) {
+	t := p.Theme
+	pad := max(2, t.Padding/2)
+	col := t.Text
+	if st.Selected {
+		col = t.SelectionText
+	}
+	var lay *text.Layout
+	if g.Text != nil {
+		lay = g.layoutTile(t.Body(), i, r.W-2*pad)
+	}
+	var ic Icon
+	if g.Icon != nil {
+		ic = g.Icon(i)
+	}
+	labelH := 0.0
+	if lay != nil {
+		labelH = lay.Height
+	}
+	if ic != nil {
+		s := min(r.W-2*pad, r.H-labelH-3*pad)
+		if s > 0 {
+			top := r.Y + pad + (r.H-labelH-3*pad-s)/2
+			ic(p, gfx.Rect{X: r.X + (r.W-s)/2, Y: top, W: s, H: s}, col)
+		}
+		if lay != nil {
+			p.DrawLayout(lay, r.X+pad, r.Y+r.H-pad-labelH, col)
+		}
+		return
+	}
+	if lay != nil {
+		p.DrawLayout(lay, r.X+pad, r.Y+(r.H-labelH)/2, col)
+	}
+}
+
+func (g *GridView) layoutTile(face *text.Face, i int, w float64) *text.Layout {
+	if rtl := g.rtl(); g.textCache == nil || len(g.textCache) > 512 || rtl != g.cacheRTL || face != g.cacheFace || w != g.cacheW {
+		g.textCache, g.cacheRTL, g.cacheFace, g.cacheW = map[int]*text.Layout{}, rtl, face, w
+	}
+	if lay := g.textCache[i]; lay != nil {
+		return lay
+	}
+	lay := face.Layout(g.Text(i), text.Options{MaxWidth: max(1, w), Truncate: true, Align: text.AlignCenter})
+	g.textCache[i] = lay
+	return lay
+}
+
+// PaintOver draws the rubber band, the scroll bar and the frame over
+// the GridView's children (OverPainter).
+func (g *GridView) PaintOver(p *Painter) {
+	t := p.Theme
+	if g.band {
+		b := g.bandRect()
+		b.Y -= g.s.off.Y
+		p.Save()
+		p.Clip(g.Bounds().Inset(1))
+		p.Fill(b, t.Accent.WithAlpha(40))
+		p.StrokeRound(b, 0, 1, t.Accent.WithAlpha(180))
+		p.Restore()
+	}
+	g.s.paintBars(p)
+	p.StrokeRound(g.Bounds(), t.Radius, 1, t.Border)
+}
+
+// Overflows reports that the GridView draws outside its rectangle
+// (Overflower).
+func (g *GridView) Overflows() bool { return false }
+
+// Intercepts reports whether the GridView takes a press at p from its
+// children (Interceptor): presses on the scroll bar.
+func (g *GridView) Intercepts(p gfx.Point) bool { return g.s.barAt(p) != 0 || g.s.dragBar != 0 }
+
+func (g *GridView) notify() {
+	g.Invalidate()
+	if g.OnSelect != nil {
+		g.OnSelect()
+	}
+}
+
+// pick applies a click or key move to tile i.
+func (g *GridView) pick(i int, mods window.Mods, toggle bool) {
+	if i < 0 || i >= g.count {
+		return
+	}
+	switch {
+	case g.Multi && mods.Has(window.ModShift):
+		clear(g.selected)
+		a, b := min(g.anchor, i), min(max(g.anchor, i), g.count-1)
+		for k := a; k <= b; k++ {
+			g.selected[k] = true
+		}
+	case g.Multi && toggle:
+		if g.selected[i] {
+			delete(g.selected, i)
+		} else {
+			g.selected[i] = true
+		}
+		g.anchor = i
+	default:
+		clear(g.selected)
+		g.selected[i] = true
+		g.anchor = i
+	}
+	g.cursor = i
+	g.ScrollToTile(i)
+	g.notify()
+}
+
+// clearSelection empties the selection, calling OnSelect if it had any.
+func (g *GridView) clearSelection() {
+	if len(g.selected) > 0 {
+		clear(g.selected)
+		g.notify()
+	}
+}
+
+func (g *GridView) activate(i int) bool {
+	if g.OnActivate == nil || i < 0 || i >= g.count {
+		return false
+	}
+	g.OnActivate(i)
+	return true
+}
+
+// Event handles an input event for the GridView and reports whether it
+// used it (Widget).
+func (g *GridView) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		return g.pointerEvent(e)
+	case *KeyEvent:
+		return g.keyEvent(e)
+	case *FocusEvent:
+		g.Invalidate()
+	}
+	return false
+}
+
+func (g *GridView) pointerEvent(e *PointerEvent) bool {
+	if g.s.event(e) {
+		return true
+	}
+	switch e.Kind {
+	case PointerMove, PointerEnter:
+		if g.bandPress {
+			g.bandMove(e.Pos)
+			return true
+		}
+		if i := g.TileAt(e.Pos); i != g.hover {
+			g.hover = i
+			g.Invalidate()
+		}
+	case PointerLeave:
+		g.hover = -1
+		g.Invalidate()
+	case PointerDown:
+		i := g.TileAt(e.Pos)
+		cmd, shift := e.Mods.Has(ModCommand), e.Mods.Has(window.ModShift)
+		if e.Button == window.ButtonRight {
+			// Pick for the context menu, then let it through so the
+			// Root opens Base.ContextMenu.
+			if i < 0 {
+				g.clearSelection()
+			} else if !g.selected[i] {
+				g.pick(i, 0, false)
+			}
+			return false
+		}
+		if e.Button != window.ButtonLeft {
+			return false
+		}
+		if i >= 0 {
+			g.pick(i, e.Mods, cmd)
+			if e.Clicks == 2 {
+				g.activate(i)
+			}
+			return true
+		}
+		if !g.Multi {
+			g.clearSelection()
+			return true
+		}
+		// Keep the selection before the press, so a cancel can put it
+		// back, then clear it unless the band adds to it.
+		g.bandUndo = maps.Clone(g.selected)
+		g.bandBase = g.bandUndo
+		if !cmd && !shift {
+			g.bandBase = nil
+			g.clearSelection()
+		}
+		g.bandPress, g.band = true, false
+		g.bandFrom = gfx.Point{X: e.Pos.X, Y: e.Pos.Y + g.s.off.Y}
+		g.bandTo = e.Pos
+		g.bandToggle = cmd
+		g.bandIn = map[int]bool{}
+		return true
+	case PointerUp:
+		g.endBand(true)
+		return true
+	case PointerCancel:
+		g.endBand(false)
+	}
+	return false
+}
+
+// bandRect returns the rubber band in content coordinates.
+func (g *GridView) bandRect() gfx.Rect {
+	to := gfx.Point{X: clamp(g.bandTo.X, 0, g.rect.W), Y: g.bandTo.Y + g.s.off.Y}
+	to.Y = clamp(to.Y, 0, max(g.contentH(), g.rect.H))
+	x0, x1 := min(g.bandFrom.X, to.X), max(g.bandFrom.X, to.X)
+	y0, y1 := min(g.bandFrom.Y, to.Y), max(g.bandFrom.Y, to.Y)
+	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
+// bandMove follows the pointer while a band is drawn, scrolling when
+// it is near or past the top or bottom edge.
+func (g *GridView) bandMove(pos gfx.Point) {
+	g.bandTo = pos
+	if !g.band {
+		d := gfx.Point{X: pos.X - g.bandFrom.X, Y: pos.Y + g.s.off.Y - g.bandFrom.Y}
+		if math.Hypot(d.X, d.Y) < gridBandSlop {
+			return
+		}
+		g.band = true
+	}
+	g.bandSelect()
+	edge := min(g.tileH()/2, g.rect.H/4)
+	if (pos.Y < edge || pos.Y > g.rect.H-edge) && g.stopAuto == nil && g.Root() != nil {
+		last := time.Time{}
+		g.stopAuto = g.Root().Animate(func(now time.Time) bool {
+			if !g.band {
+				g.stopAuto = nil
+				return false
+			}
+			dt := 0.016
+			if !last.IsZero() {
+				dt = min(now.Sub(last).Seconds(), 0.1)
+			}
+			last = now
+			p := g.bandTo
+			var v float64
+			switch {
+			case p.Y < edge:
+				v = -(edge - p.Y) * 12
+			case p.Y > g.rect.H-edge:
+				v = (p.Y - (g.rect.H - edge)) * 12
+			default:
+				g.stopAuto = nil
+				return false
+			}
+			g.s.setOffset(gfx.Point{X: g.s.off.X, Y: g.s.off.Y + v*dt})
+			g.syncTiles()
+			g.bandSelect()
+			return true
+		})
+	}
+}
+
+// bandTiles returns the tiles the band touches, in order.
+func (g *GridView) bandTiles() []int {
+	b := g.bandRect()
+	if b.W <= 0 && b.H <= 0 {
+		return nil
+	}
+	c := g.cols()
+	r0, r1 := max(0, g.rowAtY(b.Y)), min(g.rows()-1, g.rowAtY(b.Y+b.H))
+	var out []int
+	for row := r0; row <= r1; row++ {
+		for col := 0; col < c; col++ {
+			i := row*c + col
+			if i >= g.count {
+				break
+			}
+			if gridOverlaps(g.tileRect(i), b) {
+				out = append(out, i)
+			}
+		}
+	}
+	return out
+}
+
+func gridOverlaps(a, b gfx.Rect) bool {
+	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
+}
+
+// bandSelect sets the selection from the band: bandBase plus the tiles
+// it touches (with Ctrl, bandBase with those tiles toggled), calling
+// OnSelect when it changed. It changes only the tiles the band touches
+// now or touched at its last move, so a move costs the band's size,
+// not the selection's.
+func (g *GridView) bandSelect() {
+	in := g.bandTiles()
+	now := make(map[int]bool, len(in))
+	for _, i := range in {
+		now[i] = true
+	}
+	changed := false
+	set := func(i int, on bool) {
+		if i >= g.count || g.selected[i] == on {
+			return
+		}
+		if on {
+			g.selected[i] = true
+		} else {
+			delete(g.selected, i)
+		}
+		changed = true
+	}
+	for i := range g.bandIn {
+		if !now[i] {
+			set(i, g.bandBase[i]) // left the band: back to the base
+		}
+	}
+	for _, i := range in {
+		if !g.bandIn[i] {
+			set(i, !g.bandToggle || !g.bandBase[i])
+		}
+	}
+	g.bandIn = now
+	if len(in) > 0 {
+		g.cursor, g.anchor = in[0], in[0]
+	}
+	g.Invalidate()
+	if changed {
+		g.notify()
+	}
+}
+
+func gridSameSet(a, b map[int]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// endBand ends a press on empty space. A press cancelled (keep false)
+// puts back the selection from before it.
+func (g *GridView) endBand(keep bool) {
+	if !g.bandPress {
+		return
+	}
+	g.bandPress, g.band = false, false
+	if g.stopAuto != nil {
+		g.stopAuto()
+		g.stopAuto = nil
+	}
+	if !keep && !gridSameSet(g.bandUndo, g.selected) {
+		g.selected = g.bandUndo
+		g.notify()
+	}
+	g.bandBase, g.bandUndo, g.bandIn = nil, nil, nil
+	g.Invalidate()
+}
+
+func (g *GridView) keyEvent(e *KeyEvent) bool {
+	if !e.Pressed || g.count == 0 {
+		return false
+	}
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	if g.band && e.Key == window.KeyEscape {
+		g.endBand(false)
+		return true
+	}
+	if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
+		return false // next or previous tab (Tabs)
+	}
+	c, cur := g.cols(), g.cursor
+	forward := 1 // Right goes forward, Left back; mirrored right to left
+	if g.rtl() {
+		forward = -1
+	}
+	next := -1
+	switch e.Key {
+	case window.KeyRight:
+		next = cur + forward
+	case window.KeyLeft:
+		next = cur - forward
+	case window.KeyDown:
+		next = cur + c
+		if next >= g.count {
+			next = cur // the last row stays
+			if cur/c < (g.count-1)/c {
+				next = g.count - 1 // into a short last row
+			}
+		}
+	case window.KeyUp:
+		next = cur - c
+		if next < 0 {
+			next = cur
+		}
+	case window.KeyPageDown:
+		next = cur + c*g.pageRows()
+		if next >= g.count {
+			next = g.count - 1
+		}
+	case window.KeyPageUp:
+		next = cur - c*g.pageRows()
+		if next < 0 {
+			next = cur % c
+		}
+	case window.KeyHome:
+		next = 0
+	case window.KeyEnd:
+		next = g.count - 1
+	case window.KeySpace:
+		if g.Multi && m.Has(ModCommand) {
+			g.pick(cur, 0, true)
+			return true
+		}
+		return false
+	case window.KeyA:
+		if g.Multi && m == ModCommand {
+			for k := 0; k < g.count; k++ {
+				g.selected[k] = true
+			}
+			g.notify()
+			return true
+		}
+		return false
+	case window.KeyEnter, window.KeyKPEnter:
+		return g.activate(cur)
+	default:
+		return false
+	}
+	next = max(0, min(next, g.count-1))
+	if m.Has(ModCommand) && g.Multi {
+		g.cursor = next // move the cursor without selecting
+		g.ScrollToTile(next)
+		g.Invalidate()
+		return true
+	}
+	g.pick(next, m, false)
+	return true
+}
+
+// Access describes the GridView to assistive technology (Accessible):
+// a list whose visible tiles are list items, or, when tiles are
+// widgets (Tile), those widgets.
+func (g *GridView) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleList
+	if g.Multi {
+		c.Node.States |= a11y.MultiSelect
+	}
+	if g.Tile != nil {
+		return
+	}
+	first, last := g.visible()
+	for i := first; i < last; i++ {
+		r := g.tileRect(i)
+		r.Y -= g.s.off.Y
+		n := c.Virtual(i, r)
+		n.Role = a11y.RoleListItem
+		if g.Text != nil {
+			n.Name = g.Text(i)
+		}
+		n.States |= a11y.Selectable
+		if g.selected[i] {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+	if g.cursor >= first && g.cursor < last {
+		c.FocusVirtual(g.cursor)
+	}
+}
+
+// AccessRequest carries out an assistive technology request on tile key
+// of the GridView (AccessActor): Click and Focus select it.
+func (g *GridView) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= g.count || g.Disabled() {
+		return false
+	}
+	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
+		g.pick(key, 0, false)
+		return true
+	}
+	return false
+}

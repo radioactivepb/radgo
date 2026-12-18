@@ -299,9 +299,11 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 // error or warning under the box, as on a TextField.
 type Dropdown struct {
 	Button
-	options  []string
-	sel      int
-	OnChange func(index int) // the user picked another option, if set
+	options []string
+	sel     int
+	// OnChange, if set, is called when the user picks another option
+	// from the menu. Select does not call it.
+	OnChange func(index int)
 	// Validate, if set, checks the chosen index (-1 or another index
 	// outside the options when none is chosen), as TextField.Validate
 	// checks text: nil accepts it, a FieldWarning accepts it with a
@@ -314,6 +316,7 @@ type Dropdown struct {
 	vmsg     fieldMsg // the validation message (SetError)
 	// changeHook is told of a pick before OnChange (DropdownOf).
 	changeHook func(index int)
+	bound      bindSlot[int] // BindSelected
 }
 
 // NewDropdown returns a dropdown with option sel chosen; a sel outside
@@ -349,6 +352,20 @@ func (d *Dropdown) Select(i int) {
 	}
 }
 
+// BindSelected keeps the chosen index and v in step until unbind: the
+// dropdown chooses v's value now and whenever it changes (as Select),
+// and the user's picks set v before OnChange is called. Binding again
+// (or BindSelected(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (d *Dropdown) BindSelected(v *Value[int]) (unbind func()) {
+	return d.bound.bind(v, func(i int) {
+		if i != d.sel {
+			d.Select(i)
+		}
+	})
+}
+
 // choose is Select without validating.
 func (d *Dropdown) choose(i int) {
 	d.sel = i
@@ -365,6 +382,7 @@ func (d *Dropdown) open() {
 				if d.Validate != nil {
 					d.SetError(d.Validate(i))
 				}
+				d.bound.edited(i)
 				if d.changeHook != nil {
 					d.changeHook(i)
 				}

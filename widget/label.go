@@ -33,6 +33,7 @@ type Label struct {
 	layout   *text.Layout
 	layoutW  float64
 	layoutOK bool
+	bound    bindSlot[string] // BindText
 }
 
 // NewLabel returns a one-line label.
@@ -58,6 +59,17 @@ func (l *Label) SetText(s string) {
 		l.Invalidate()
 		l.Relayout()
 	}
+}
+
+// BindText shows v's value as the label's text, now and whenever it
+// changes, until unbind. A label is not edited, so the binding goes one
+// way; for a value of another type, use Bind with a function that
+// formats it. Binding again (or BindText(nil)) ends the previous
+// binding.
+//
+// Experimental: see Value.
+func (l *Label) BindText(v *Value[string]) (unbind func()) {
+	return l.bound.bind(v, l.SetText)
 }
 
 func (l *Label) face() *text.Face {

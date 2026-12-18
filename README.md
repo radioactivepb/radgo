@@ -229,6 +229,18 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
 
+`Window.Hide` takes a window off the screen without closing it and
+`Show` brings it back, so an app can close to the tray:
+`root.OnClose = func() bool { root.Window().Hide(); return false }`.
+`Window.Activate(token)` shows, restores and raises a window and asks
+for the focus (xdg-activation on Wayland, `_NET_ACTIVE_WINDOW` on X11,
+`SetForegroundWindow` on Windows, `activateIgnoringOtherApps:` on
+macOS), and `SetKeepAbove` keeps it above other windows (not on
+Wayland). `widget.AppOptions.SingleInstance` keeps an app to one copy:
+a second launch hands its arguments to `OnOpen` in the first and the
+window is raised with the launch's activation token. All of this is
+experimental: Windows and macOS are untested.
+
 ### Popups
 
 `Window.NewPopup` opens a borderless popup over a window (or over

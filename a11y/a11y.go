@@ -1,7 +1,7 @@
 // Package a11y describes a user interface to assistive technologies such
 // as screen readers, and serves that description to the platform's
 // accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on
-// macOS. Elsewhere Open returns ErrUnsupported.
+// macOS, UI Automation on Windows. Elsewhere Open returns ErrUnsupported.
 //
 // The toolkit describes each window as a Tree of Nodes and hands a new
 // tree to the Adapter whenever it changes. The adapter answers the

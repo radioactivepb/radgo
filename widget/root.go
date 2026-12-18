@@ -267,10 +267,11 @@ type Root struct {
 	mods      window.Mods
 	cursor    window.Cursor
 	lastClick struct {
-		at     time.Time
-		pos    gfx.Point
-		button window.Button
-		count  int
+		at      time.Time
+		pos     gfx.Point
+		button  window.Button
+		count   int
+		presses uint64 // every press so far, to tell whether one came since
 	}
 
 	pressLayers int // layers open when the buttons went down
@@ -2225,6 +2226,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 			lc.count = 1
 		}
 		lc.at, lc.pos, lc.button = now, p, btn
+		lc.presses++
 		if r.buttons == 1 {
 			r.pressLayers = len(r.layers)
 		}

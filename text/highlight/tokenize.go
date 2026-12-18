@@ -442,7 +442,33 @@ func (t *tokenizer) produce(sc *scopeList, end int) {
 // TokenizeLine tokenizes one line (without its line terminator) that
 // follows state prev (nil for the first line), and returns its tokens and
 // the state after it.
+//
+// A line longer than DefaultMaxLineLength bytes is not tokenized: it
+// comes back as one token with the scopes open at its start (the
+// grammar's scope name after a nil state), and the state returned is
+// prev. Tokenizing is quadratic in the line length for many grammars, so
+// one long line (minified code) would otherwise stall the caller. A
+// Highlighter with a negative MaxLineLength tokenizes lines of any
+// length, for trusted text.
 func (g *Grammar) TokenizeLine(line string, prev *State) ([]Token, *State) {
+	if len(line) > DefaultMaxLineLength {
+		return g.plainLine(line, prev), prev
+	}
+	return g.tokenizeLine(line, prev)
+}
+
+// plainLine is the token list of a line that is too long to tokenize:
+// one token with the scopes open after prev.
+func (g *Grammar) plainLine(line string, prev *State) []Token {
+	scopes := []string{g.ScopeName()}
+	if prev != nil {
+		scopes = prev.Scopes()
+	}
+	return []Token{{0, len(line), scopes}}
+}
+
+// tokenizeLine is TokenizeLine for a line of any length.
+func (g *Grammar) tokenizeLine(line string, prev *State) ([]Token, *State) {
 	g.init()
 	t := &tokenizer{g: g, capBudget: 4096 + 16*len(line)}
 	isFirst := prev == nil

@@ -65,6 +65,9 @@ type Regexp struct {
 	pf     *prefilter // nil when every position must be tried
 	ncap   int        // capturing groups, excluding group 0
 	names  []string   // names[k] is the name of group k+1, or ""
+	// gOnly: every match begins with \G, so only the position the search
+	// starts at can match and a failed attempt there ends the search.
+	gOnly bool
 
 	// BacktrackLimit bounds the work of one match attempt (one start
 	// position), counted in steps: a step is a backtrack, a loop
@@ -413,6 +416,12 @@ func (re *Regexp) exec(input []uint16, lastIndex, attempt, search int, keep func
 			if lastIndex = re.pf.next(input, lastIndex); lastIndex > len(input) {
 				break
 			}
+		}
+		if re.gOnly && lastIndex > st.gpos {
+			// \G holds only where the search started: trying every later
+			// position made each failed search of a TextMate "\G..." rule
+			// cost the rest of the line (#524).
+			break
 		}
 		// Resetting the captures is work too: the first attempt of every
 		// exec resets them all, and a later one the span the attempt

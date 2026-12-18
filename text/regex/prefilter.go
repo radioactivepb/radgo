@@ -261,3 +261,36 @@ func (pf *prefilter) next(in []uint16, i int) int {
 	}
 	return len(in) + 1
 }
+
+// startsAtSearchStart reports whether every match of n asserts \G at the
+// position the match starts at, before it consumes anything. It is
+// conservative: false when unsure (a repeat, a back reference, nesting
+// more than 100 deep).
+func startsAtSearchStart(n *node, depth int) bool {
+	if depth > 100 {
+		return false
+	}
+	switch n.kind {
+	case nSearchStart:
+		return true
+	case nGroup, nAtomic, nModifiers:
+		return len(n.subs) == 1 && startsAtSearchStart(n.subs[0], depth+1)
+	case nAlt:
+		for _, sub := range n.subs {
+			if !startsAtSearchStart(sub, depth+1) {
+				return false
+			}
+		}
+		return len(n.subs) > 0
+	case nSeq:
+		for _, sub := range n.subs {
+			switch sub.kind {
+			case nLook, nStart, nEnd, nWordB, nNotWordB, nBOS, nEOS, nEmpty:
+				// Zero-width: the next node is still at the match start.
+				continue
+			}
+			return startsAtSearchStart(sub, depth+1)
+		}
+	}
+	return false
+}

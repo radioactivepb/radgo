@@ -12,6 +12,8 @@ import (
 
 // Tokenize tokenizes a whole text and returns the tokens of each line.
 // Lines are split at "\n", and a "\r" before it is not part of the line.
+// A line longer than DefaultMaxLineLength bytes is one plain token, as
+// TokenizeLine describes.
 func (g *Grammar) Tokenize(text string) [][]Token {
 	var out [][]Token
 	var st *State
@@ -44,7 +46,9 @@ func (th *Theme) Spans(toks []Token) []Span {
 }
 
 // WriteHTML writes text highlighted with g and th as an HTML <pre> element
-// with inline styles, ready to embed in a page or an e-mail.
+// with inline styles, ready to embed in a page or an e-mail. A line
+// longer than DefaultMaxLineLength bytes is written in one style, as
+// TokenizeLine describes.
 func WriteHTML(w io.Writer, g *Grammar, th *Theme, text string) error {
 	var b strings.Builder
 	def := th.Default()
@@ -105,9 +109,12 @@ func styleCSS(s, def Style) string {
 	return strings.Join(parts, ";")
 }
 
-// DefaultMaxLineLength is the line length past which a Highlighter does
-// not tokenize a line, as VS Code does: very long lines (minified code)
-// get one token with the scopes open at their start.
+// DefaultMaxLineLength is the line length, in bytes, past which
+// TokenizeLine, Tokenize, WriteHTML and a Highlighter do not tokenize a
+// line, as VS Code does: very long lines (minified code) get one token
+// with the scopes open at their start. Tokenizing costs time quadratic
+// in the length of a line for many grammars (see the package doc,
+// "Limits"); only Highlighter.MaxLineLength changes the limit.
 const DefaultMaxLineLength = 20000
 
 // A Highlighter keeps the tokens of a text/buffer Buffer up to date as it
@@ -231,14 +238,9 @@ func (h *Highlighter) advanceTo(n int) {
 		var toks []Token
 		var end *State
 		if len(line) > maxLen {
-			end = prev
-			scopes := []string{h.g.ScopeName()}
-			if prev != nil {
-				scopes = prev.Scopes()
-			}
-			toks = []Token{{0, len(line), scopes}}
+			toks, end = h.g.plainLine(line, prev), prev
 		} else {
-			toks, end = h.g.TokenizeLine(line, prev)
+			toks, end = h.g.tokenizeLine(line, prev)
 		}
 		old := h.lines[i]
 		h.lines[i] = hlLine{toks: toks, end: end, ok: true}

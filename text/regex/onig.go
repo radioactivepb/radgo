@@ -91,7 +91,7 @@ func CompileOniguruma(pattern string, opts OnigOptions) (*Regexp, error) {
 		return nil, err
 	}
 	return &Regexp{source: utf16.Encode([]rune(pattern)), flags: f, prog: p, pf: newPrefilter(n, cx),
-		ncap: op.ncap, names: op.names}, nil
+		gOnly: startsAtSearchStart(n, 0), ncap: op.ncap, names: op.names}, nil
 }
 
 // MustCompileOniguruma is CompileOniguruma with default options that

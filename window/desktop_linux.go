@@ -78,14 +78,22 @@ func (d *portalDesktop) start() {
 	if r, g, b, ok, err := d.p.AccentColor(ctx); err == nil && ok {
 		look.Accent, look.HasAccent = unitColor(r, g, b), true
 	}
+	if v, err := d.p.Setting(ctx, gnomeInterface, textScalingKey); err == nil {
+		look.TextScale = textScale(v)
+	}
 	d.publish(look)
 	d.p.Watch(func(ns, key string, v any) {
-		if ns != "org.freedesktop.appearance" {
-			return
-		}
 		d.mu.Lock()
 		look := d.look
 		d.mu.Unlock()
+		if ns == gnomeInterface && key == textScalingKey {
+			look.TextScale = textScale(v)
+			d.publish(look)
+			return
+		}
+		if ns != "org.freedesktop.appearance" {
+			return
+		}
 		switch key {
 		case "color-scheme":
 			u, _ := v.(uint32)
@@ -117,6 +125,13 @@ func (d *portalDesktop) publish(look AppearanceEvent) {
 	d.mu.Unlock()
 	d.app.Post(look)
 }
+
+// GNOME's text size setting, which the GNOME and GTK portal backends
+// pass on from GSettings.
+const (
+	gnomeInterface = "org.gnome.desktop.interface"
+	textScalingKey = "text-scaling-factor"
+)
 
 func scheme(c portal.ColorScheme) ColorScheme {
 	switch c {

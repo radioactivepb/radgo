@@ -168,8 +168,9 @@ type Layer struct {
 // paragraph is the whole set of rules.
 type Root struct {
 	// FollowSystem makes the root switch between the built-in light and
-	// dark palettes, and take the desktop's accent colour, as the
-	// desktop's appearance settings say (window.AppearanceEvent). It is
+	// dark palettes, and take the desktop's accent colour and text size
+	// (as part of the UI scale, see SetUIScale), as the desktop's
+	// appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself. Turning
 	// it back on applies the desktop's current settings at the next
 	// Frame, not only at the desktop's next change; SetFollowSystem
@@ -187,12 +188,31 @@ type Root struct {
 	// system: only light and dark follow the desktop. Set it when the
 	// accent is part of the app's brand or the user chose it.
 	KeepAccent bool
-	sysAccent  bool                   // the theme's accent is the desktop's
-	following  bool                   // FollowSystem as the root last acted on it
-	look       window.AppearanceEvent // the latest the root was handed
-	hasLook    bool
-	sysColor   gfx.Color // the desktop accent the root applied
-	ownAccent  gfx.Color // the app's accent token from before
+	// KeepTextScale keeps the desktop's text size setting
+	// (window.AppearanceEvent.TextScale) out of the UI scale while
+	// following the system: only the user's SetUIScale counts. See
+	// SetUIScale.
+	KeepTextScale bool
+	// ZoomKeys makes Primary+Plus (also Primary+= and the keypad plus),
+	// Primary+Minus and Primary+0 call ZoomIn, ZoomOut and ResetZoom,
+	// when no widget, OnKey or menu shortcut took the key first. It is
+	// off by default, so the keys stay free for apps that use them;
+	// apps with a View menu can instead give its Zoom items these
+	// shortcuts.
+	ZoomKeys bool
+	// OnUIScaleChange, if set, is called after the user's UI scale
+	// changed, by SetUIScale, ZoomIn, ZoomOut, ResetZoom or ZoomKeys,
+	// with the new value: the place to remember it for the next run.
+	// A change of the desktop's text size does not call it.
+	OnUIScaleChange func(f float64)
+	uiScale         float64                // SetUIScale's; 0 means 1
+	deskScale       float64                // the desktop's text scale followed; 0 means 1
+	sysAccent       bool                   // the theme's accent is the desktop's
+	following       bool                   // FollowSystem as the root last acted on it
+	look            window.AppearanceEvent // the latest the root was handed
+	hasLook         bool
+	sysColor        gfx.Color // the desktop accent the root applied
+	ownAccent       gfx.Color // the app's accent token from before
 	// OnThemeChange, if set, is called after the theme changed, by
 	// SetTheme or by following the desktop: the place to switch colours
 	// the widgets do not take from the theme (a syntax theme, a chart's
@@ -231,6 +251,7 @@ type Root struct {
 	lastW     int
 	lastH     int
 	lastScale float64
+	lastZoom  float64
 
 	focus     Widget
 	hover     []Widget // pointer chain, outermost first
@@ -290,6 +311,7 @@ type Root struct {
 	accEpoch    uint64   // bumped to rebuild everything
 	accBuild    uint64
 	accWinFocus bool
+	accZoom     float64 // the UI scale the last tree was built at
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget
@@ -480,10 +502,19 @@ func (r *Root) SetContent(w Widget) {
 	r.damageAll()
 }
 
+// windowRect is the window's content area in the Root's logical pixels:
+// the host's size divided by the UI scale.
 func (r *Root) windowRect() gfx.Rect {
 	w, h := r.host.Size()
-	return gfx.Rect{W: float64(w), H: float64(h)}
+	z := r.zoom()
+	return gfx.Rect{W: float64(w) / z, H: float64(h) / z}
 }
+
+// fullRect is windowRect grown to whole device pixels: what a frame
+// paints. Under a UI scale the window's logical size times the scale
+// can fall a rounding error short of the framebuffer's last row or
+// column, which must still be painted.
+func (r *Root) fullRect() gfx.Rect { return alignOut(r.windowRect(), r.scale()) }
 
 func (r *Root) damage(rect gfx.Rect) {
 	if r.blurModal() >= 0 {
@@ -497,7 +528,7 @@ func (r *Root) damage(rect gfx.Rect) {
 
 // damageAll repaints the whole window.
 func (r *Root) damageAll() {
-	r.damaged = region{r.windowRect()}
+	r.damaged = region{r.fullRect()}
 	r.dirty = true
 	r.backdropOK = false
 }
@@ -519,7 +550,7 @@ func (r *Root) damageFrom(top Widget, rect gfx.Rect) {
 }
 
 // Invalidate repaints the whole window.
-func (r *Root) Invalidate() { r.damage(r.windowRect()) }
+func (r *Root) Invalidate() { r.damage(r.fullRect()) }
 
 // --- layers ---
 
@@ -976,7 +1007,7 @@ func (r *Root) StartDrag(data map[string][]byte) bool {
 func (r *Root) DropTarget() Widget { return r.dropTarget }
 
 func (r *Root) drop(e window.DropEvent) {
-	p := gfx.Point{X: e.X, Y: e.Y}
+	p := r.fromHost(e.X, e.Y, gfx.Point{})
 	switch e.Kind {
 	case window.DropEnter:
 		r.dropMimes = e.Mimes
@@ -1136,6 +1167,9 @@ func (r *Root) syncTextInput() {
 		return
 	}
 	spec := c.TextInputSpec()
+	if z := r.zoom(); z != 1 {
+		spec.CaretX, spec.CaretY, spec.CaretW, spec.CaretH = spec.CaretX*z, spec.CaretY*z, spec.CaretW*z, spec.CaretH*z
+	}
 	if r.tiSent && spec == r.tiLast {
 		return
 	}
@@ -1334,7 +1368,25 @@ func (r *Root) Layout() {
 		r.damageAll()
 		r.dirty = true
 	}
-	if s := r.host.Scale(); s != r.lastScale {
+	if z := r.zoom(); z != r.lastZoom {
+		// The UI scale changed: the window holds a different logical
+		// size, popups a different size in their window's units, and
+		// every accessibility node has other bounds.
+		if r.lastZoom > 0 {
+			// The pointer stays where it is on screen.
+			k := r.lastZoom / z
+			r.pointer = gfx.Point{X: r.pointer.X * k, Y: r.pointer.Y * k}
+		}
+		r.lastZoom = z
+		r.needLayout = true
+		r.accEpoch++
+		for _, l := range r.layers {
+			if l.win != nil {
+				l.pw, l.pdirty = -1, true
+			}
+		}
+	}
+	if s := r.scale(); s != r.lastScale {
 		r.lastScale = s
 		r.damageAll()
 		r.dirty = true
@@ -1346,7 +1398,8 @@ func (r *Root) Layout() {
 	// Widgets that move or resize damage their old and new areas in
 	// SetRect, and Relayout damages the widget that asked, so a
 	// relayout needs no full repaint.
-	full := Size{float64(w), float64(h)}
+	wr := r.windowRect()
+	full := Size{wr.W, wr.H}
 	if c := r.content; c != nil {
 		MeasureChild(c, Tight(full))
 		c.WidgetBase().SetRect(gfx.Rect{W: full.W, H: full.H})
@@ -1430,8 +1483,8 @@ func (r *Root) Frame() error {
 		return nil
 	}
 	fb := r.host.Framebuffer()
-	full := r.windowRect()
-	scale := r.host.Scale()
+	full := r.fullRect()
+	scale := r.scale()
 	var dmg region
 	for _, d := range r.damaged.clip(full) {
 		dmg = dmg.add(alignOut(d, scale))
@@ -1496,6 +1549,9 @@ func (r *Root) Frame() error {
 	r.dirty = false
 	r.damaged = nil
 	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
+		for i, c := range changed {
+			changed[i] = r.toHost(c)
+		}
 		return d.PresentDamage(changed...)
 	}
 	return r.host.Present()
@@ -1533,7 +1589,7 @@ func (r *Root) Paint(c gfx.Canvas) {
 	r.paint(c)
 }
 
-func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
+func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.fullRect()) }
 
 // PaintContent paints the part of the content widget inside view
 // (logical units) onto c under c's current transform: no window
@@ -1567,12 +1623,12 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 		if r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
 			r.backdrop = gfx.NewSurface(w, h)
 		}
-		r.paintLayers(r.backdrop, r.windowRect(), 0, m, true)
-		sigma := r.theme.ScrimBlur * r.host.Scale()
+		r.paintLayers(r.backdrop, r.fullRect(), 0, m, true)
+		sigma := r.theme.ScrimBlur * r.scale()
 		r.backdrop.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(sigma)})
 		r.backdropOK = true
 	}
-	scale := r.host.Scale()
+	scale := r.scale()
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -1587,7 +1643,7 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 // units, aligned to device pixels): the content when withContent is
 // set, then layers[from:to] (those drawn in the window).
 func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
-	scale := r.host.Scale()
+	scale := r.scale()
 	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
@@ -1605,7 +1661,7 @@ func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withCont
 			continue // painted in its popup
 		}
 		if l.Modal {
-			p.Fill(r.windowRect(), r.theme.Scrim)
+			p.Fill(r.fullRect(), r.theme.Scrim)
 		}
 		paintTree(p, l.Widget, view)
 	}
@@ -1707,7 +1763,8 @@ func (r *Root) Handle(ev window.Event) {
 	r.hold()
 	defer r.release()
 	// Events from the root's popups are handled like the window's own,
-	// with positions moved into window coordinates.
+	// with positions moved into window coordinates. Positions are in
+	// the host's logical pixels, turned into the Root's (fromHost).
 	var from *Layer
 	var off gfx.Point
 	if h, ok := r.host.(*window.Window); ok && ev.Target() != nil && ev.Target() != h {
@@ -1762,13 +1819,13 @@ func (r *Root) Handle(ev window.Event) {
 			r.ptrWin = e.Window
 			r.cursor = 255 // set it on the new surface
 		}
-		r.pointerMoved(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Kind)
+		r.pointerMoved(r.fromHost(e.X, e.Y, off), e.Kind)
 	case window.ButtonEvent:
 		r.mods = e.Mods
-		r.buttonOn(from, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
+		r.buttonOn(from, r.fromHost(e.X, e.Y, off), e.Button, e.Pressed)
 	case window.ScrollEvent:
 		r.mods = e.Mods
-		r.scroll(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
+		r.scroll(r.fromHost(e.X, e.Y, off), gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
 	case window.KeyEvent:
 		r.mods = e.Mods
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
@@ -1837,8 +1894,10 @@ func (r *Root) syncFollow() {
 	}
 }
 
-// followAppearance applies the desktop's scheme and accent colour.
+// followAppearance applies the desktop's scheme, accent colour and text
+// scale.
 func (r *Root) followAppearance(e window.AppearanceEvent) {
+	r.setDeskScale(e.TextScale)
 	s := r.theme.Scheme
 	switch e.Scheme {
 	case window.PreferDark:
@@ -2319,6 +2378,9 @@ func (r *Root) key(e *KeyEvent) {
 		return
 	}
 	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return
+	}
+	if r.zoomKey(e) {
 		return
 	}
 	switch {

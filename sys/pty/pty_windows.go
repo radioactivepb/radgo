@@ -1,0 +1,510 @@
+//go:build windows && go1.25
+
+// The Windows backend needs Go 1.25, whose os.NewFile puts a handle
+// opened for overlapped I/O on the runtime's poller: the controller is
+// one *os.File that is read and written at the same time, which a
+// handle opened for synchronous I/O serialises (a pending ReadFile
+// would hold every WriteFile back). Built with Go 1.24, Windows uses
+// pty_other.go.
+
+package pty
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"unicode/utf16"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
+)
+
+var (
+	kernel32                            = win32.NewDLL("kernel32.dll")
+	procCreatePseudoConsole             = kernel32.Proc("CreatePseudoConsole")
+	procResizePseudoConsole             = kernel32.Proc("ResizePseudoConsole")
+	procClosePseudoConsole              = kernel32.Proc("ClosePseudoConsole")
+	procCreateNamedPipeW                = kernel32.Proc("CreateNamedPipeW")
+	procInitializeProcThreadAttributeLs = kernel32.Proc("InitializeProcThreadAttributeList")
+	procUpdateProcThreadAttribute       = kernel32.Proc("UpdateProcThreadAttribute")
+	procDeleteProcThreadAttributeList   = kernel32.Proc("DeleteProcThreadAttributeList")
+	procCreateProcessW                  = kernel32.Proc("CreateProcessW")
+)
+
+const (
+	procThreadAttributePseudoconsole = 0x00020016
+	extendedStartupinfoPresent       = 0x00080000
+	createUnicodeEnvironment         = 0x00000400
+	startfUseStdHandles              = 0x00000100
+
+	pipeAccessDuplex           = 0x00000003
+	fileFlagOverlapped         = 0x40000000
+	fileFlagFirstPipeInstance  = 0x00080000
+	pipeRejectRemoteClients    = 0x00000008
+	pipeBufferSize             = 64 << 10
+	maxCoord                   = 0x7fff // COORD fields are SHORT
+	defaultCols, defaultRows   = 80, 24
+	errorInsufficientBuffer    = syscall.Errno(122)
+	invalidHandle              = ^uintptr(0)
+	sOK                        = 0
+	hresultFacilityWin32Prefix = 0x80070000
+)
+
+// unsupported returns an error with text that matches ErrUnsupported
+// (and so errors.ErrUnsupported).
+func unsupported(text string) error { return errs.Kind(text, ErrUnsupported) }
+
+// errNotConPTY is returned by SetSize and Size for a file that is not
+// a controller Start returned, or whose pseudo console has ended.
+var errNotConPTY = errs.Kind("pty: not a pseudo console from Start, or it has ended", os.ErrInvalid)
+
+// startupInfoEx is STARTUPINFOEXW.
+type startupInfoEx struct {
+	syscall.StartupInfo
+	attrList uintptr
+}
+
+// conpty is the state behind one controller: the pseudo console and
+// the size it was last given (ConPTY cannot be asked for its size).
+type conpty struct {
+	mu   sync.Mutex
+	hpc  uintptr // 0 once closed
+	size Winsize
+}
+
+// close closes the pseudo console once. ClosePseudoConsole can block
+// until conhost has written its last output, so it is only called on
+// the relay goroutines, which keep draining that output.
+func (p *conpty) close() {
+	p.mu.Lock()
+	h := p.hpc
+	p.hpc = 0
+	p.mu.Unlock()
+	if h != 0 {
+		procClosePseudoConsole.Call(h)
+	}
+}
+
+// consoles maps each controller Start returned to its pseudo console,
+// until the relays behind it end.
+var consoles sync.Map // *os.File -> *conpty
+
+func open() (ptm, tty *os.File, err error) {
+	return nil, nil, unsupported("pty: Open is not supported on Windows: a pseudo console has no terminal side; use Start")
+}
+
+func foregroundPgrp(*os.File) (int, error) {
+	return 0, unsupported("pty: ForegroundPgrp is not supported on Windows")
+}
+
+func setSize(f *os.File, ws Winsize) error {
+	v, ok := consoles.Load(f)
+	if !ok {
+		return errNotConPTY
+	}
+	p := v.(*conpty)
+	ws = fillSize(ws)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.hpc == 0 {
+		return errNotConPTY
+	}
+	r, _, err := procResizePseudoConsole.Call(p.hpc, coord(ws))
+	if err := hresult("ResizePseudoConsole", r, err); err != nil {
+		return err
+	}
+	p.size = ws
+	return nil
+}
+
+func size(f *os.File) (Winsize, error) {
+	v, ok := consoles.Load(f)
+	if !ok {
+		return Winsize{}, errNotConPTY
+	}
+	p := v.(*conpty)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.size, nil
+}
+
+// fillSize gives zero fields the 80 by 24 default (a pseudo console
+// cannot be 0 by 0) and clamps the rest to what a COORD holds.
+func fillSize(ws Winsize) Winsize {
+	if ws.Col == 0 {
+		ws.Col = defaultCols
+	}
+	if ws.Row == 0 {
+		ws.Row = defaultRows
+	}
+	ws.Col = min(ws.Col, maxCoord)
+	ws.Row = min(ws.Row, maxCoord)
+	return ws
+}
+
+// coord packs a size into a COORD passed by value: X (columns) in the
+// low 16 bits, Y (rows) in the high 16 bits.
+func coord(ws Winsize) uintptr { return uintptr(uint32(ws.Col) | uint32(ws.Row)<<16) }
+
+// hresult turns a failed HRESULT into an error. A missing function (no
+// ConPTY before Windows 10 1809) comes back as ErrUnsupported.
+func hresult(op string, r uintptr, callErr error) error {
+	if _, ok := callErr.(syscall.Errno); !ok && callErr != nil {
+		return findErr(op, callErr)
+	}
+	if int32(r) >= sOK {
+		return nil
+	}
+	if uint32(r)&0xffff0000 == hresultFacilityWin32Prefix {
+		return os.NewSyscallError(op, syscall.Errno(r&0xffff))
+	}
+	return os.NewSyscallError(op, syscall.Errno(r))
+}
+
+// findErr reports a function that could not be found or loaded; a
+// missing one means a Windows older than 10 1809.
+func findErr(op string, err error) error {
+	if errors.Is(err, win32.ErrProcNotFound) {
+		return unsupported("pty: " + op + " is missing: pseudo consoles need Windows 10 1809 or later")
+	}
+	return err
+}
+
+// checkCmd rejects what Start cannot do on Windows: os/exec has no way
+// to attach a pseudo console, so Start creates the process itself and
+// supports only the parts of exec.Cmd it can honour.
+func checkCmd(c *exec.Cmd) error {
+	switch {
+	case c.Err != nil:
+		return c.Err
+	case c.Process != nil:
+		return errors.New("exec: already started")
+	case c.Path == "":
+		return errors.New("exec: no command")
+	case c.Stdin != nil || c.Stdout != nil || c.Stderr != nil:
+		return unsupported("pty: on Windows, c.Stdin, c.Stdout and c.Stderr must be nil: the program's standard streams are the pseudo console")
+	case len(c.ExtraFiles) > 0:
+		return unsupported("pty: c.ExtraFiles is not supported on Windows")
+	case c.Cancel != nil:
+		return unsupported("pty: exec.CommandContext and c.Cancel are not supported on Windows; kill c.Process instead")
+	}
+	if a := c.SysProcAttr; a != nil {
+		if a.Token != 0 || a.ParentProcess != 0 || len(a.AdditionalInheritedHandles) > 0 {
+			return unsupported("pty: SysProcAttr.Token, ParentProcess and AdditionalInheritedHandles are not supported on Windows")
+		}
+	}
+	return nil
+}
+
+func start(c *exec.Cmd, o Options) (ptm *os.File, err error) {
+	if err := checkCmd(c); err != nil {
+		return nil, err
+	}
+	for _, p := range []*win32.Proc{procCreatePseudoConsole, procResizePseudoConsole, procClosePseudoConsole} {
+		if err := p.Find(); err != nil {
+			return nil, findErr(p.Name, err)
+		}
+	}
+	argv0, cmdLine, env, dir, err := processArgs(c)
+	if err != nil {
+		return nil, err
+	}
+	ws := fillSize(o.Size)
+
+	// Registered first so that it runs last on failure: the pipes are
+	// closed by then, so conhost cannot block writing output nobody
+	// reads, and ClosePseudoConsole returns.
+	var p *conpty
+	defer func() {
+		if err != nil && p != nil {
+			p.close()
+		}
+	}()
+
+	// The pseudo console reads its input from inR and writes its output
+	// to outW; these must be synchronous handles.
+	var inR, inW, outR, outW syscall.Handle
+	if err := syscall.CreatePipe(&inR, &inW, nil, 0); err != nil {
+		return nil, os.NewSyscallError("CreatePipe", err)
+	}
+	defer closeIfSet(&inR)
+	defer closeIfSet(&inW)
+	if err := syscall.CreatePipe(&outR, &outW, nil, 0); err != nil {
+		return nil, os.NewSyscallError("CreatePipe", err)
+	}
+	defer closeIfSet(&outR)
+	defer closeIfSet(&outW)
+
+	var hpc uintptr
+	r, _, callErr := procCreatePseudoConsole.Call(coord(ws), uintptr(inR), uintptr(outW), 0, uintptr(unsafe.Pointer(&hpc)))
+	if err := hresult("CreatePseudoConsole", r, callErr); err != nil {
+		return nil, err
+	}
+	p = &conpty{hpc: hpc, size: ws}
+
+	srvH, cliH, name, err := pipePair()
+	if err != nil {
+		return nil, err
+	}
+	srv := os.NewFile(uintptr(srvH), name)
+	cli := os.NewFile(uintptr(cliH), name)
+	defer func() {
+		if err != nil {
+			srv.Close()
+			cli.Close()
+		}
+	}()
+
+	pi, err := createProcess(argv0, cmdLine, env, dir, c.SysProcAttr, hpc)
+	if err != nil {
+		return nil, err
+	}
+	syscall.CloseHandle(pi.Thread)
+	// Our handle keeps the process id from being reused, so FindProcess
+	// opens this process and no other.
+	proc, err := os.FindProcess(int(pi.ProcessId))
+	if err != nil {
+		syscall.TerminateProcess(pi.Process, 1)
+		syscall.CloseHandle(pi.Process)
+		return nil, err
+	}
+	c.Process = proc
+
+	// conhost holds its own copies of inR and outW; ours must be closed
+	// so that outR ends when conhost does.
+	closeIfSet(&inR)
+	closeIfSet(&outW)
+	in := os.NewFile(uintptr(inW), "conpty-input")
+	out := os.NewFile(uintptr(outR), "conpty-output")
+	inW, outR = 0, 0
+
+	consoles.Store(cli, p)
+	relay(cli, srv, in, out, p, pi.Process)
+	return cli, nil
+}
+
+// relay starts the goroutines that join the caller's controller to the
+// pseudo console:
+//
+//   - input: what the caller writes to cli arrives on srv and is copied
+//     to the console's input. It ends when the caller closes cli (or srv
+//     is closed), and then closes the pseudo console, which ends the
+//     programs attached to it, as a hangup does on Unix.
+//   - output: the console's output is copied to srv, for the caller to
+//     read from cli. It ends when conhost exits and then closes srv, so
+//     the caller reads what is left and then io.EOF. If the caller has
+//     gone it keeps draining, so conhost can always exit.
+//   - wait: when the started program exits, the pseudo console is
+//     closed, since conhost would otherwise keep it open and reads
+//     would never end.
+func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		io.Copy(in, srv)
+		in.Close()
+		p.close()
+	}()
+	go func() {
+		defer wg.Done()
+		if _, err := io.Copy(srv, out); err != nil {
+			io.Copy(io.Discard, out)
+		}
+		out.Close()
+		srv.Close()
+	}()
+	go func() {
+		defer wg.Done()
+		syscall.WaitForSingleObject(proc, syscall.INFINITE)
+		syscall.CloseHandle(proc)
+		p.close()
+	}()
+	go func() {
+		wg.Wait()
+		consoles.Delete(cli)
+	}()
+}
+
+// pipePair creates a duplex named pipe opened for overlapped I/O at
+// both ends: srv for the relay, cli for the caller. Only one instance
+// may exist and it refuses remote clients, so if another process
+// connects first, our CreateFile fails (ERROR_PIPE_BUSY) instead of a
+// stranger joining the conversation.
+func pipePair() (srv, cli syscall.Handle, name string, err error) {
+	var rnd [16]byte
+	rand.Read(rnd[:])
+	name = `\\.\pipe\radlib-pty-` + hex.EncodeToString(rnd[:])
+	n16, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	h, _, e := procCreateNamedPipeW.Call(uintptr(unsafe.Pointer(n16)),
+		pipeAccessDuplex|fileFlagOverlapped|fileFlagFirstPipeInstance,
+		pipeRejectRemoteClients, // byte stream, byte reads, blocking
+		1, pipeBufferSize, pipeBufferSize, 0, 0)
+	if h == invalidHandle || h == 0 {
+		return 0, 0, "", os.NewSyscallError("CreateNamedPipe", lastErr(e))
+	}
+	srv = syscall.Handle(h)
+	cli, err = syscall.CreateFile(n16, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil,
+		syscall.OPEN_EXISTING, fileFlagOverlapped, 0)
+	if err != nil {
+		syscall.CloseHandle(srv)
+		return 0, 0, "", &os.PathError{Op: "open", Path: name, Err: err}
+	}
+	// The client has connected, so the server end needs no
+	// ConnectNamedPipe: it would only report ERROR_PIPE_CONNECTED.
+	return srv, cli, name, nil
+}
+
+// processArgs works out CreateProcess's arguments from c as os/exec
+// does: the program path (relative to c.Dir), the quoted command line
+// (or SysProcAttr.CmdLine), and the environment block.
+func processArgs(c *exec.Cmd) (argv0, cmdLine *uint16, env []uint16, dir *uint16, err error) {
+	path := c.Path
+	if c.Dir != "" && !filepath.IsAbs(path) && filepath.VolumeName(path) == "" {
+		path = filepath.Join(c.Dir, path)
+	}
+	if argv0, err = syscall.UTF16PtrFromString(path); err != nil {
+		return
+	}
+	line := ""
+	if c.SysProcAttr != nil && c.SysProcAttr.CmdLine != "" {
+		line = c.SysProcAttr.CmdLine
+	} else {
+		args := c.Args
+		if len(args) == 0 {
+			args = []string{c.Path}
+		}
+		q := make([]string, len(args))
+		for i, a := range args {
+			q[i] = syscall.EscapeArg(a)
+		}
+		line = strings.Join(q, " ")
+	}
+	if cmdLine, err = syscall.UTF16PtrFromString(line); err != nil {
+		return
+	}
+	if env, err = envBlock(c.Environ()); err != nil {
+		return
+	}
+	if c.Dir != "" {
+		if dir, err = syscall.UTF16PtrFromString(c.Dir); err != nil {
+			return
+		}
+	}
+	return
+}
+
+// envBlock builds a Unicode environment block: NUL-terminated
+// "key=value" strings sorted by key without regard to case, then a
+// final NUL.
+func envBlock(env []string) ([]uint16, error) {
+	env = slices.Clone(env)
+	slices.SortStableFunc(env, func(a, b string) int {
+		ka, _, _ := strings.Cut(a, "=")
+		kb, _, _ := strings.Cut(b, "=")
+		return strings.Compare(strings.ToUpper(ka), strings.ToUpper(kb))
+	})
+	var b []uint16
+	for _, kv := range env {
+		if strings.IndexByte(kv, 0) >= 0 {
+			return nil, syscall.EINVAL
+		}
+		b = append(b, utf16.Encode([]rune(kv))...)
+		b = append(b, 0)
+	}
+	if len(b) == 0 {
+		b = append(b, 0)
+	}
+	return append(b, 0), nil
+}
+
+// createProcess starts the program attached to the pseudo console hpc.
+func createProcess(argv0, cmdLine *uint16, env []uint16, dir *uint16, a *syscall.SysProcAttr, hpc uintptr) (*syscall.ProcessInformation, error) {
+	var size uintptr
+	procInitializeProcThreadAttributeLs.Call(0, 1, 0, uintptr(unsafe.Pointer(&size)))
+	if size == 0 {
+		return nil, os.NewSyscallError("InitializeProcThreadAttributeList", errorInsufficientBuffer)
+	}
+	// []uintptr keeps the list pointer-aligned.
+	list := make([]uintptr, (size+unsafe.Sizeof(uintptr(0))-1)/unsafe.Sizeof(uintptr(0)))
+	lp := uintptr(unsafe.Pointer(&list[0]))
+	if r, _, e := procInitializeProcThreadAttributeLs.Call(lp, 1, 0, uintptr(unsafe.Pointer(&size))); r == 0 {
+		return nil, os.NewSyscallError("InitializeProcThreadAttributeList", lastErr(e))
+	}
+	defer func() {
+		procDeleteProcThreadAttributeList.Call(lp)
+		runtime.KeepAlive(list)
+	}()
+	// The attribute's value is the HPCON itself, not a pointer to it.
+	if r, _, e := procUpdateProcThreadAttribute.Call(lp, 0, procThreadAttributePseudoconsole,
+		hpc, unsafe.Sizeof(hpc), 0, 0); r == 0 {
+		return nil, os.NewSyscallError("UpdateProcThreadAttribute", lastErr(e))
+	}
+
+	var si startupInfoEx
+	si.Cb = uint32(unsafe.Sizeof(si))
+	// Invalid standard handles make the program use the pseudo console
+	// for all three; with none given it could instead inherit this
+	// process's standard handles when they are redirected.
+	si.Flags = startfUseStdHandles
+	si.StdInput = syscall.InvalidHandle
+	si.StdOutput = syscall.InvalidHandle
+	si.StdErr = syscall.InvalidHandle
+	si.attrList = lp
+
+	flags := uint32(extendedStartupinfoPresent | createUnicodeEnvironment)
+	var pa, ta *syscall.SecurityAttributes
+	if a != nil {
+		flags |= a.CreationFlags
+		pa, ta = a.ProcessAttributes, a.ThreadAttributes
+		if a.HideWindow {
+			si.Flags |= syscall.STARTF_USESHOWWINDOW
+			si.ShowWindow = syscall.SW_HIDE
+		}
+	}
+	pi := new(syscall.ProcessInformation)
+	r, _, e := procCreateProcessW.Call(
+		uintptr(unsafe.Pointer(argv0)),
+		uintptr(unsafe.Pointer(cmdLine)),
+		uintptr(unsafe.Pointer(pa)),
+		uintptr(unsafe.Pointer(ta)),
+		0, // inherit no handles
+		uintptr(flags),
+		uintptr(unsafe.Pointer(&env[0])),
+		uintptr(unsafe.Pointer(dir)),
+		uintptr(unsafe.Pointer(&si)),
+		uintptr(unsafe.Pointer(pi)),
+	)
+	if r == 0 {
+		return nil, os.NewSyscallError("CreateProcess", lastErr(e))
+	}
+	return pi, nil
+}
+
+func closeIfSet(h *syscall.Handle) {
+	if *h != 0 {
+		syscall.CloseHandle(*h)
+		*h = 0
+	}
+}
+
+// lastErr turns the error a failed call left into a non-nil error.
+func lastErr(err error) error {
+	if e, ok := err.(syscall.Errno); ok && e == 0 {
+		return syscall.EINVAL
+	}
+	return err
+}

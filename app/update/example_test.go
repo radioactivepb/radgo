@@ -2,6 +2,7 @@ package update_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -68,4 +69,39 @@ func ExampleSignManifest() {
 	}
 	os.WriteFile("dist/latest.json", manifest, 0o644)
 	os.WriteFile("dist/latest.json.minisig", sig, 0o644)
+}
+
+// A Checker on a schedule, with its state kept in the program's
+// settings (app/settings) and the rollback after failed starts.
+func ExampleChecker() {
+	type Settings struct {
+		Update update.State `toml:"update"`
+	}
+	var settings Settings // from app/settings in a real program
+	u := &update.Updater{
+		ManifestURL: "https://example.com/myapp/latest.json",
+		PublicKey:   "RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaE",
+		Version:     "1.4.0",
+	}
+	c := update.NewChecker(u, settings.Update, func(st update.State) error {
+		settings.Update = st
+		return nil // write the settings here, before returning
+	})
+	c.MaxStarts = 3
+	if err := c.Start(); errors.Is(err, update.ErrRolledBack) {
+		update.Restart() // into the previous version
+	}
+	if n := c.State().Trial.Notes; n != "" {
+		fmt.Println("What's new:", n)
+	}
+	// ... once the main window is up:
+	c.Healthy()
+
+	c.OnRelease = func(rel *update.Release) {
+		// Offer it, for example with radui's updateprompt, passing
+		// c.Skip and c.Later as OnSkip and OnLater and
+		// func(ctx, p) error { return c.Install(ctx, rel, p) } as Install.
+	}
+	c.OnError = func(err error) { log.Print(err) }
+	go c.Run(context.Background())
 }

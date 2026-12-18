@@ -7,6 +7,8 @@
 #   --manual-only    run only the items that need your eyes or hands
 #   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MZ | F1..F13, F8B, F10B, F10C, FX1..FX4, FC1..FC5, FZ; on a Pi the F list minus F5, F6, F13, FC3, FC5 and FX1..FX4)
 #   --with-optional  also run the items marked optional (they are skipped by default)
+#   --start-at ID    start at item ID and skip every item before it in the run order
+#                    (a hands item such as M8 also skips all of part 1, the automatic tests)
 #
 # Dev options (testing the script itself; Josh does not need these):
 #   RADTEST_SRC=<dir>          clone from <dir>/<repo> instead of https://git.radon.win/radon/<repo>.git
@@ -42,6 +44,7 @@ AUTO_ONLY=0
 MANUAL_ONLY=0
 WITH_OPT=0
 ONLY=""
+START_AT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --auto-only) AUTO_ONLY=1 ;;
@@ -49,6 +52,8 @@ while [ $# -gt 0 ]; do
     --with-optional) WITH_OPT=1 ;;
     --only) shift; ONLY=$(printf '%s' "$1" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
     --only=*) ONLY=$(printf '%s' "${1#--only=}" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
+    --start-at) shift; START_AT=$(printf '%s' "$1" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
+    --start-at=*) START_AT=$(printf '%s' "${1#--start-at=}" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
     -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
   esac
@@ -58,6 +63,17 @@ done
 if [ "$AUTO_ONLY" = 1 ] && [ "$MANUAL_ONLY" = 1 ]; then
   echo "--auto-only and --manual-only cannot be used together."; exit 2
 fi
+
+in_list_sa() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
+# before_start ID: true when --start-at is set and ID comes before it in the run order.
+before_start() {
+  [ -z "$START_AT" ] && return 1
+  for _x in $AUTO_IDS $MANUAL_IDS $LAST_ID; do
+    [ "$_x" = "$START_AT" ] && return 1
+    [ "$_x" = "$1" ] && return 0
+  done
+  return 1
+}
 
 # ---------- colours ----------
 # Only the instructions for you are cyan (bold bright cyan); PASS is green and FAIL red.
@@ -129,6 +145,13 @@ else
     OPTIONAL_IDS="F3 F4 F8B F12 FC1 FC2 FC4"
   fi
 fi
+# --start-at: check the ID; a hands item as the start skips part 1 altogether.
+if [ -n "$START_AT" ]; then
+  if ! in_list_sa "$START_AT" "$AUTO_IDS $MANUAL_IDS $LAST_ID"; then
+    echo "--start-at $START_AT: not an item on this machine. Items: $AUTO_IDS $MANUAL_IDS $LAST_ID"; exit 2
+  fi
+  if in_list_sa "$START_AT" "$MANUAL_IDS"; then MANUAL_ONLY=1; fi
+fi
 pi_skip_reason() {
   case "$1" in
     F5) echo "Plasma notification actions; not run on the Pi (the freedesktop notify path is tested on Fedora)" ;;
@@ -195,7 +218,8 @@ in_list() { # ID LIST
   return 1
 }
 named_in_only() { [ -n "$ONLY" ] && case ",$ONLY," in *",$1,"*) return 0 ;; esac; return 1; }
-selected() { # ID -> 0 if selected by --only (or no --only)
+selected() { # ID -> 0 if selected by --only (or no --only) and not before --start-at
+  before_start "$1" && return 1
   [ -z "$ONLY" ] && return 0
   named_in_only "$1"
 }

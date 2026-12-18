@@ -427,6 +427,14 @@ type tokenizer struct {
 	// capBudget is how many more re-tokenizations the line may do, so
 	// several such captures cannot branch exponentially.
 	capBudget int
+	// steps is what is left of the line's regex step budget when limited
+	// is set. Once the searches need more than is left, stopped is set
+	// and the last search and every later one on the line find nothing.
+	steps   int
+	limited bool
+	stopped bool
+	// used counts the steps of the line's searches, for tests.
+	used int
 }
 
 const maxCaptureDepth = 64
@@ -450,11 +458,18 @@ func (t *tokenizer) produce(sc *scopeList, end int) {
 // one long line (minified code) would otherwise stall the caller. A
 // Highlighter with a negative MaxLineLength tokenizes lines of any
 // length, for trusted text.
+//
+// The regular expression searches of a line share a budget of
+// DefaultMaxLineSteps steps, which ordinary source lines stay far below
+// but a grammar rule whose lookahead reads to the end of the line for
+// every token can reach well under the length limit. When the budget
+// runs out, the rest of the line is one token with the scopes open at
+// that point, and the state returned is prev, as for an over-long line.
 func (g *Grammar) TokenizeLine(line string, prev *State) ([]Token, *State) {
 	if len(line) > DefaultMaxLineLength {
 		return g.plainLine(line, prev), prev
 	}
-	return g.tokenizeLine(line, prev)
+	return g.tokenizeLine(line, prev, DefaultMaxLineSteps)
 }
 
 // plainLine is the token list of a line that is too long to tokenize:
@@ -467,10 +482,19 @@ func (g *Grammar) plainLine(line string, prev *State) []Token {
 	return []Token{{0, len(line), scopes}}
 }
 
-// tokenizeLine is TokenizeLine for a line of any length.
-func (g *Grammar) tokenizeLine(line string, prev *State) ([]Token, *State) {
+// tokenizeLine is TokenizeLine for a line of any length, with a budget
+// of maxSteps regex steps (zero for none).
+func (g *Grammar) tokenizeLine(line string, prev *State, maxSteps int) ([]Token, *State) {
+	toks, st, _ := g.tokenizeLineSteps(line, prev, maxSteps)
+	return toks, st
+}
+
+// tokenizeLineSteps is tokenizeLine that also returns the steps the
+// line's searches took.
+func (g *Grammar) tokenizeLineSteps(line string, prev *State, maxSteps int) ([]Token, *State, int) {
 	g.init()
-	t := &tokenizer{g: g, capBudget: 4096 + 16*len(line)}
+	t := &tokenizer{g: g, capBudget: 4096 + 16*len(line), steps: maxSteps, limited: maxSteps > 0}
+	start := prev
 	isFirst := prev == nil
 	if prev == nil {
 		rootName := g.rules[g.rootID].getName(nil, nil)
@@ -503,7 +527,12 @@ func (g *Grammar) tokenizeLine(line string, prev *State) ([]Token, *State) {
 		}
 		out = append(out, Token{Start: s, End: e, Scopes: tk.sc.scopes()})
 	}
-	return out, st
+	if t.stopped {
+		// The step budget ran out: the state is unknown past that point,
+		// so the line leaves it as it was, as an over-long line does.
+		st = start
+	}
+	return out, st, t.used
 }
 
 // encode converts UTF-8 to UTF-16 and returns, for each UTF-16 index (and
@@ -622,6 +651,11 @@ func (t *tokenizer) checkWhileConditions(line *lineText, isFirstLine bool, lineP
 		r := g.rules[ws.ruleID]
 		sc := g.whileScanner(r, ws.endRule, ws.hasEndRule, isFirstLine, linePos == anchorPosition)
 		id, caps := sc.find(t, line, linePos)
+		if t.stopped {
+			// Out of steps: keep the scopes open at this point for the
+			// rest of the line.
+			break
+		}
 		if caps == nil {
 			stack = ws.parent
 			break

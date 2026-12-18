@@ -106,7 +106,12 @@ const (
 	CatchUpSkip
 	// CatchUpAll runs the job once for each missed time, oldest first
 	// and one after another, keeping only the latest
-	// JobOptions.MaxCatchUp of them.
+	// JobOptions.MaxCatchUp of them. If a run of the job is still going
+	// when they are found, Overlap applies to them as a whole:
+	// OverlapSkip drops them all, OverlapQueue queues them all behind
+	// it (more than one may then wait, but never more than MaxCatchUp
+	// in all; later ones are dropped), and OverlapAllow starts the
+	// oldest at once and queues the rest.
 	CatchUpAll
 )
 
@@ -383,8 +388,24 @@ func (s *Scheduler) dueLocked(j *job, now time.Time) {
 			times = append(times, p)
 		}
 		slices.Reverse(times)
-		s.fireLocked(j, times[0])
-		for _, t := range times[1:] {
+		if len(times) == 1 {
+			s.fireLocked(j, times[0])
+			return
+		}
+		// Missed runs found while a run is going: Overlap decides for
+		// the whole batch (see CatchUpAll).
+		busy := j.active > 0 || len(j.queue) > 0
+		if busy && j.opt.Overlap == OverlapSkip {
+			for _, t := range times {
+				s.skipLocked(j, t)
+			}
+			return
+		}
+		if !busy || j.opt.Overlap == OverlapAllow {
+			s.startLocked(j, times[0])
+			times = times[1:]
+		}
+		for _, t := range times {
 			if len(j.queue) >= j.opt.MaxCatchUp {
 				s.skipLocked(j, t)
 				continue

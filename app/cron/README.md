@@ -135,7 +135,12 @@ const (
     CatchUpSkip
     // CatchUpAll runs the job once for each missed time, oldest first
     // and one after another, keeping only the latest
-    // JobOptions.MaxCatchUp of them.
+    // JobOptions.MaxCatchUp of them. If a run of the job is still going
+    // when they are found, Overlap applies to them as a whole:
+    // OverlapSkip drops them all, OverlapQueue queues them all behind
+    // it (more than one may then wait, but never more than MaxCatchUp
+    // in all; later ones are dropped), and OverlapAllow starts the
+    // oldest at once and queues the rest.
     CatchUpAll
 )
 ```

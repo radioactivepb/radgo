@@ -127,11 +127,17 @@ func TestPromptDialogInstallRestart(t *testing.T) {
 	if restarts != 1 || f.State() != Failed || !strings.Contains(f.Message(), "exec failed") {
 		t.Fatalf("restart: %d calls, %v, %q", restarts, f.State(), f.Message())
 	}
+	// Retry after a failed Restart restarts again; the update is
+	// installed already, so it does not download again.
+	h.Find(a11y.RoleButton, "Retry").Click()
+	if restarts != 2 || inst.calls.Load() != 1 || f.State() != Failed {
+		t.Fatalf("retry: %d restarts, %d installs, %v", restarts, inst.calls.Load(), f.State())
+	}
 	h.Find(a11y.RoleButton, "Close").Click()
 	if f.State() != Dismissed || promptDialogShowing(h) || !f.Banner().Hidden() {
 		t.Fatalf("after Close: %v, dialog %v, banner hidden %v", f.State(), promptDialogShowing(h), f.Banner().Hidden())
 	}
-	want := []State{Downloading, Ready, Failed, Dismissed}
+	want := []State{Downloading, Ready, Failed, Failed, Dismissed}
 	if fmt.Sprint(*states) != fmt.Sprint(want) {
 		t.Errorf("states %v, want %v", *states, want)
 	}
@@ -250,5 +256,23 @@ func TestPromptStrings(t *testing.T) {
 	}
 	if Dismissed.String() != "dismissed" || State(9).String() != "State(9)" {
 		t.Error("State.String")
+	}
+}
+
+// Escape in the download's dialog is Cancel: the flow goes back to the
+// offer once the install returns, and is not dismissed.
+func TestPromptEscapeWhileDownloading(t *testing.T) {
+	later := 0
+	h, f, _, _ := promptSetup(t, false, &Options{OnLater: func() { later++ }})
+	f.ShowDialog()
+	f.Install()
+	h.Frame()
+	if !h.Find(a11y.RoleButton, "Cancel").Exists() {
+		t.Fatal("no download dialog")
+	}
+	h.Press(window.KeyEscape, 0)
+	promptWait(t, h, f, Available)
+	if later != 0 || !promptDialogShowing(h) || !h.Find(a11y.RoleButton, "Install").Exists() {
+		t.Fatalf("after Escape: OnLater %d, dialog %v", later, promptDialogShowing(h))
 	}
 }

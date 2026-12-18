@@ -203,7 +203,7 @@ Err returns why the flow is Failed, else nil. A release that a package manager u
 func (f *Flow) Install()
 ```
 
-Install starts the download and install, in state Available or Failed (where it retries); otherwise it does nothing. The flow is Downloading until it ends in Ready or Failed; Cancel stops it.
+Install starts the download and install, in state Available or Failed (where it retries); otherwise it does nothing. The flow is Downloading until it ends in Ready or Failed; Cancel stops it. When it was Restart that failed, the update is already installed, and Install retries Restart instead of downloading again.
 
 <a name="Flow.Later"></a>
 ### func (\*Flow) Later
@@ -248,7 +248,7 @@ Restart restarts the program into the installed update, in state Ready; in other
 func (f *Flow) ShowDialog()
 ```
 
-ShowDialog shows the flow as dialogs, one per state: the offer with the release notes, the download's progress, "Restart now", or the error. Closing one (Escape, Later or Close) dismisses the flow. After Dismissed it does nothing.
+ShowDialog shows the flow as dialogs, one per state: the offer with the release notes, the download's progress, "Restart now", or the error. Closing one with Later or Close dismisses the flow, and so does Escape, except in the download's dialog, where Escape is Cancel (back to the offer). After Dismissed it does nothing.
 
 <a name="Flow.Skip"></a>
 ### func (\*Flow) Skip

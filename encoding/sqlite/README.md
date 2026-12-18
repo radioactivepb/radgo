@@ -21,12 +21,12 @@ for row, err := range t.Rows() {
 }
 ```
 
-Values are nil (NULL), int64, float64, string or []byte. Text is converted to UTF\-8 when the database stores UTF\-16; text holding invalid UTF\-8 is returned as stored.
+Values are nil (NULL), int64, float64, string or []byte. Text is converted to UTF\-8 when the database stores UTF\-16; text holding invalid UTF\-8 is returned as stored. A zero\-length file opens as an empty database, as in SQLite.
 
 ### What it does not do
 
 - Generated columns declared VIRTUAL are not stored in the file and read as nil; STORED ones are read.
-- A column added with ALTER TABLE ... ADD COLUMN reads as its DEFAULT when the row predates the column, for literal defaults (numbers, strings, NULL, TRUE, FALSE, parenthesised literals); any other default expression reads as nil.
+- A column added with ALTER TABLE ... ADD COLUMN reads as its DEFAULT when the row predates the column, for literal defaults (numbers, strings, blobs, NULL, TRUE, FALSE, signed and parenthesised literals), converted by the column's affinity as SQLite does; any other default expression reads as nil.
 - Get by rowid works on ordinary tables only. WITHOUT ROWID tables can be scanned, but looking a key up would need SQLite's collation rules.
 - Virtual tables have no B\-tree of their own; their shadow tables (FTS content, R\-tree nodes and the like) are ordinary tables and can be read.
 - Encrypted databases (SQLCipher, SEE) are not supported.
@@ -168,7 +168,7 @@ Column describes a table column.
 ```go
 type Column struct {
     Name       string
-    Type       string // the declared type, as written (may be empty)
+    Type       string // the declared type, quotes removed as SQLite does (may be empty)
     Affinity   string // "INTEGER", "TEXT", "BLOB", "REAL" or "NUMERIC"
     NotNull    bool
     PrimaryKey bool // part of the primary key

@@ -262,9 +262,12 @@ type MarkdownView struct {
 	// task box was ticked). The view already shows the new source.
 	OnEdit func(src string)
 	// OnReplace, if set, is called before OnEdit with the change alone:
-	// bytes [start, end) of the old source became text. An editor
-	// showing the same source applies it with TextArea.Replace, keeping
-	// its caret and undo history.
+	// bytes [start, end) of the old source became text. The offsets are
+	// into the view's own source (Markdown, before the change). An
+	// editor showing the same source applies it with TextArea.Replace,
+	// keeping its caret and undo history; an editor that may be ahead
+	// of the view (it sets the view's source after a pause) must first
+	// find the range in its own text, or drop the change.
 	OnReplace func(start, end int, text string)
 
 	src string

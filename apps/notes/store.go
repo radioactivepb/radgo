@@ -44,9 +44,18 @@ func Title(rel string) string {
 	return strings.TrimSuffix(b, path.Ext(b))
 }
 
+// abs returns the file of rel, a clean path under Root with forward
+// slashes ("" is Root itself). It refuses every path that could name a
+// file outside Root on any system: a backslash is a separator on
+// Windows, so it is not allowed anywhere (a notes folder is often
+// shared between systems), and the path must also be local by the
+// rules of the system it runs on (on Windows that rules out drive
+// letters, colons and device names such as NUL). A note's image source
+// comes here unchecked (#260).
 func (s *Store) abs(rel string) (string, error) {
 	clean := path.Clean("/" + rel)[1:]
-	if clean != rel || strings.HasPrefix(rel, "../") {
+	if clean != rel || strings.HasPrefix(rel, "../") || strings.ContainsRune(rel, '\\') ||
+		rel != "" && !localName(filepath.FromSlash(rel)) {
 		return "", fmt.Errorf("notes: bad path %q", rel)
 	}
 	return filepath.Join(s.Root, filepath.FromSlash(rel)), nil
@@ -189,12 +198,16 @@ func (s *Store) Write(rel, text string) error {
 }
 
 // unique returns dir/base+ext, or with " 2", " 3"... added until no
-// such file exists.
+// such file exists and the name may be used (CON on Windows may not, so
+// a note titled CON is "CON 2.md" there).
 func (s *Store) unique(dir, base, ext string) (string, error) {
 	for i := 1; i < 10000; i++ {
 		name := base + ext
 		if i > 1 {
 			name = fmt.Sprintf("%s %d%s", base, i, ext)
+		}
+		if !localName(name) {
+			continue // a device name on Windows, such as CON or NUL
 		}
 		rel := path.Join(dir, name)
 		p, err := s.abs(rel)
@@ -207,6 +220,12 @@ func (s *Store) unique(dir, base, ext string) (string, error) {
 	}
 	return "", errors.New("notes: no free name")
 }
+
+// localName tells whether name, a relative path, may name a file under
+// the notes folder (filepath.IsLocal): on Windows device names such as
+// CON, NUL or COM1 may not. It is a variable so tests on every system
+// can stand in for Windows.
+var localName = func(name string) bool { return filepath.IsLocal(name) }
 
 // Create makes a new note in folder dir, named after title (made
 // unique), holding text, and returns its path.
@@ -291,7 +310,10 @@ func (s *Store) Rename(rel, name string) (string, error) {
 	if to == rel {
 		return rel, nil
 	}
-	dst, _ := s.abs(to)
+	dst, err := s.abs(to)
+	if err != nil {
+		return "", fmt.Errorf("notes: %q cannot be a file name here", name)
+	}
 	if di, err := os.Lstat(dst); err == nil {
 		// A change of case only is allowed when dst is the note itself
 		// (case-insensitive file system); elsewhere it is another file.

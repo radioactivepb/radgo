@@ -13,7 +13,10 @@ go run build.go package  # from the repo root: Notes.app, AppImages, Flatpak man
 
 - Notes are plain `.md` files in a folder; subfolders group them. Other
   editors and sync tools can work on the same files: changes made outside
-  show up (reloaded, or a prompt when you have unsaved edits).
+  show up. A note you have not edited is reloaded. A note with unsaved
+  edits asks "Keep mine" or "Load theirs", and nothing is saved over the
+  outside text until you answer; leaving the note without an answer
+  keeps both, yours as a new note named "… (my edits)".
 - Sidebar with the notes tree and full-text search (radlib-go
   `text/fts`): every word must match, the word being typed matches as a
   prefix, `"quoted phrases"`, `OR`, `-word`, `typo~`, `title:word`; case

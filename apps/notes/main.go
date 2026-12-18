@@ -195,7 +195,7 @@ func main() {
 	if err := widget.Run(app, root); err != nil {
 		log.Print(err)
 	}
-	a.flush()
+	a.leave()
 	if ww, hh := w.Size(); ww > 0 && hh > 0 {
 		a.set.Width, a.set.Height = ww, hh
 	}

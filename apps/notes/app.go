@@ -51,8 +51,9 @@ type App struct {
 	counts      *widget.Label
 	noteTitle   *widget.Label
 
-	cur       string // the open note, "" for none
-	saved     string // its text as last read or written
+	cur       string    // the open note, "" for none
+	saved     string    // its text as last read or written
+	conflict  *conflict // the open note's, while it waits for an answer
 	mods      map[string]time.Time
 	saveTimer func()
 	prevTimer func()
@@ -160,7 +161,7 @@ func (a *App) build() {
 	a.editor.OnChange = a.edited
 	a.preview = widget.NewMarkdownView("")
 	a.preview.OnLink = a.followLink
-	a.preview.OnReplace = func(start, end int, s string) { a.editor.Replace(start, end, s) }
+	a.preview.OnReplace = a.previewReplaced
 	a.preview.LoadImage = a.loadImage
 	a.previewView = widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), a.preview))
 	a.editor.OnScroll = func(gfx.Point) { a.syncPreview() }
@@ -417,7 +418,7 @@ func (a *App) quit() {
 // close. When the save fails it asks first, since the edits that did
 // not save live only in the editor (#203).
 func (a *App) mayClose() bool {
-	a.flush()
+	a.leave()
 	if a.saveErr == nil {
 		return true
 	}
@@ -485,41 +486,194 @@ func (a *App) externalChange() {
 		if os.IsNotExist(err) {
 			a.say("“" + Title(a.cur) + "” was deleted outside Notes; editing it saves it again")
 			a.saved = ""
+			a.endConflict() // no outside text is left to choose
 		}
 		return
 	}
-	if text == a.saved {
-		return
-	}
-	if a.editor.Text() == a.saved {
-		// Not edited here: take the new text, keeping the caret near.
-		s, e := a.editor.Selection()
-		a.saved = text
-		a.editor.SetText(text)
-		a.editor.Select(min(s, len(text)), min(e, len(text)))
-		a.preview.SetMarkdown(text)
+	switch ours := a.editor.Text(); {
+	case text == a.saved:
+		if a.conflict != nil {
+			// The outside change was undone: save as usual again.
+			a.endConflict()
+			a.flush()
+		}
+	case ours == a.saved:
+		// Not edited here: take the new text.
+		a.endConflict()
+		a.reload(text)
 		a.say("Reloaded: changed outside Notes")
+	case text == ours:
+		// The file already holds the text here: nothing to choose.
+		a.endConflict()
+		a.wrote(text)
+	default:
+		a.raiseConflict()
+	}
+}
+
+// conflict is the open note changed on disk while it has edits here
+// that are not saved: two texts, and only the user can say which one
+// the note keeps. While App.conflict is set nothing is written to the
+// note (#257). It belongs to the open note alone and ends when the user
+// answers its toast or leaves the note (#256).
+type conflict struct {
+	path  string
+	close func() // takes its toast down
+}
+
+// raiseConflict holds the open note's saves and asks which text it
+// keeps, unless that question is already up.
+func (a *App) raiseConflict() {
+	if a.conflict != nil {
 		return
 	}
-	disk := text
 	if a.notify != nil && !a.root.WindowFocused() {
 		a.notify("Note changed on disk", "“"+Title(a.cur)+"” changed outside Notes while you were editing it.")
 	}
-	a.root.ShowToast(widget.Toast{
-		Text: "“" + Title(a.cur) + "” changed outside Notes while you were editing it", Icon: icon.Warning,
-		Action: "Load theirs", Duration: -1,
-		OnAction: func() {
-			a.saved = disk
-			a.editor.SetText(disk)
-			a.preview.SetMarkdown(disk)
-		},
+	a.conflict = &conflict{path: a.cur}
+	a.showConflict(a.conflict)
+	a.sayConflict()
+}
+
+func (a *App) sayConflict() {
+	a.say("Not saved: “" + Title(a.cur) + "” changed outside Notes")
+}
+
+// showConflict puts up c's toast. It has no close button and does not
+// time out: "Keep mine" and "Load theirs" are the two ways out, and
+// each says what happens to the other text.
+func (a *App) showConflict(c *conflict) {
+	msg := "“" + Title(c.path) + "” changed outside Notes while you were editing it"
+	label := widget.NewLabel(msg)
+	label.Wrap = true
+	label.Grow, label.Shrink = 1, 1
+	keep := widget.NewButton("Keep mine", func() { a.keepMine(c) })
+	keep.Kind = widget.ButtonFlat
+	keep.SetFocusable(false)
+	keep.SetThemeFunc(func(th *widget.Theme) *widget.Theme {
+		n := *th
+		n.Text = th.Accent // as the toast's own Action button
+		return &n
+	})
+	row := widget.Row(widget.NewIconView(icon.Warning, 18), label, keep).WithGap(10)
+	row.Align = widget.AlignCenter
+	row.Grow, row.Shrink = 1, 1
+	c.close = a.root.ShowToast(widget.Toast{
+		Text: msg, Content: row, Action: "Load theirs", Duration: -1, NoClose: true,
+		OnAction: func() { a.loadTheirs(c) },
 	})
 }
 
+// endConflict forgets the open note's conflict, if it has one, and
+// takes its toast down. The caller settles the two texts.
+func (a *App) endConflict() {
+	if c := a.conflict; c != nil {
+		a.conflict = nil
+		c.close()
+	}
+}
+
+// loadTheirs answers c with the outside text: the file as it is now,
+// read again since it may have changed since the toast went up.
+func (a *App) loadTheirs(c *conflict) {
+	if a.conflict != c || a.cur != c.path {
+		return // not the open note's conflict any more (#256)
+	}
+	a.endConflict()
+	text, err := a.store.Read(c.path)
+	if err != nil {
+		// No outside text to load: the text here stays, and is saved by
+		// the next edit or on leaving the note.
+		a.say("Cannot read “" + Title(c.path) + "”: " + err.Error())
+		if os.IsNotExist(err) {
+			a.saved = ""
+		}
+		return
+	}
+	a.saveErr = nil
+	a.reload(text)
+	a.say("Loaded the outside version")
+}
+
+// keepMine answers c with the text here: it is saved over the outside
+// text.
+func (a *App) keepMine(c *conflict) {
+	if a.conflict != c || a.cur != c.path {
+		return
+	}
+	a.endConflict()
+	a.write(a.editor.Text())
+}
+
+// keepBoth settles the open note's conflict when the note is left
+// without an answer: the outside text stays in the note and the text
+// here is saved as a new note beside it, so neither is lost. If that
+// note cannot be made the conflict stays, with saveErr set.
+func (a *App) keepBoth() {
+	c := a.conflict
+	if c == nil {
+		return
+	}
+	ours := a.editor.Text()
+	theirs, err := a.store.Read(c.path)
+	if err != nil || theirs == ours {
+		// No other text is left outside: save as usual.
+		a.endConflict()
+		a.write(ours)
+		return
+	}
+	if ours != a.saved {
+		dir := path.Dir(c.path)
+		if dir == "." {
+			dir = ""
+		}
+		rel, err := a.store.Create(dir, Title(c.path)+" (my edits)", ours)
+		if err != nil {
+			a.saveErr = err
+			a.say("Not saved: " + err.Error())
+			a.root.ShowToast(widget.Toast{Text: "Could not save your text of “" + Title(c.path) + "”: " + err.Error(), Icon: icon.Error, Duration: -1})
+			return
+		}
+		a.rescan() // the new note shows in the tree
+		a.root.ShowToast(widget.Toast{
+			Text: "“" + Title(c.path) + "” changed outside Notes; your text was saved as “" + Title(rel) + "”",
+			Icon: icon.Warning, Action: "Open", Duration: -1,
+			OnAction: func() {
+				if a.index.Has(rel) {
+					a.open(rel)
+				}
+			},
+		})
+	}
+	a.endConflict()
+	a.saveErr = nil
+	a.reload(theirs)
+}
+
+// reload shows text, the open note's text on disk, in place of the
+// editor's, keeping the caret near.
+func (a *App) reload(text string) {
+	s, e := a.editor.Selection()
+	a.saved = text
+	a.editor.SetText(text)
+	a.editor.Select(min(s, len(text)), min(e, len(text)))
+	a.preview.SetMarkdown(text)
+}
+
 // open shows a note in its tab, adding one if needed, saving the
-// current note first.
+// current note first. Opening the note that is already open only
+// shows it: leaving it would settle a pending conflict without the
+// user (search, a link to itself, its tab).
 func (a *App) open(rel string) {
-	a.flush()
+	if rel != "" && rel == a.cur {
+		a.flush() // held while a conflict is up
+		if i := a.tabIndex(rel); i >= 0 {
+			a.tabs.Select(i)
+		}
+		a.reveal(rel)
+		return
+	}
+	a.leave()
 	if a.saveErr != nil {
 		// Stay: the edits that did not save are only in the editor, and
 		// loading a note (another, or this one from disk) would drop
@@ -614,7 +768,7 @@ func (a *App) closeTab(i int) {
 	rel := a.tabPaths[i]
 	wasOpen := rel == a.cur
 	if wasOpen {
-		a.flush()
+		a.leave()
 		if a.saveErr != nil {
 			return // keep the tab of a note that did not save
 		}
@@ -686,6 +840,15 @@ func (a *App) edited(text string) {
 		a.saveTimer()
 	}
 	a.saveTimer = a.root.After(time.Duration(a.set.AutosaveMillis)*time.Millisecond, a.flush)
+	a.previewSoon()
+	a.updateCounts()
+	if text != a.saved {
+		a.say("Edited")
+	}
+}
+
+// previewSoon shows the editor's text in the preview after a pause.
+func (a *App) previewSoon() {
 	if a.prevTimer != nil {
 		a.prevTimer()
 	}
@@ -693,13 +856,32 @@ func (a *App) edited(text string) {
 		a.prevTimer = nil
 		a.preview.SetMarkdown(a.editor.Text())
 	})
-	a.updateCounts()
-	if text != a.saved {
-		a.say("Edited")
-	}
 }
 
-// flush saves the open note now if it changed.
+// previewReplaced puts a change the preview made to its source (a task
+// box ticked) into the editor. The offsets are into the preview's
+// source, which trails the editor by the pause of previewSoon, so the
+// range is found again in the editor's text first. A tick whose line
+// was edited meanwhile is dropped: the preview shows the editor's text
+// again after the pause (#258).
+func (a *App) previewReplaced(start, end int, s string) {
+	src := a.preview.Markdown() // with the change made
+	if start < 0 || end < start || start+len(s) > len(src) {
+		return
+	}
+	at, ok := rebase(a.editor.Text(), src[:start], src[start+len(s):], end-start)
+	if !ok {
+		a.previewSoon()
+		return
+	}
+	a.editor.Replace(at, at+end-start, s)
+}
+
+// flush saves the open note now if it changed. It does not write over
+// a text it has not seen: while the note has a conflict nothing is
+// saved, and a file that changed outside since it was last read or
+// written raises one instead of being overwritten (#257). Code that
+// replaces the editor's text calls leave, which settles that too.
 func (a *App) flush() {
 	if a.saveTimer != nil {
 		a.saveTimer()
@@ -709,17 +891,47 @@ func (a *App) flush() {
 		a.saveErr = nil // no note is open, so nothing is unsaved
 		return
 	}
+	if a.conflict != nil {
+		a.sayConflict()
+		return
+	}
 	text := a.editor.Text()
 	if text == a.saved {
 		a.saveErr = nil // nothing is left unsaved (#203)
 		return
 	}
+	// The folder watcher reports an outside change only after a quiet
+	// moment, so look now. A file that is gone is saved again.
+	if disk, err := a.store.Read(a.cur); err == nil && disk != a.saved && disk != text {
+		a.raiseConflict()
+		return
+	}
+	a.write(text)
+}
+
+// leave saves the open note before the editor shows something else or
+// the window closes. A conflict nobody answered is settled by keeping
+// both texts (see keepBoth). As after flush, saveErr tells whether the
+// editor still holds text that is not on disk.
+func (a *App) leave() {
+	a.flush()
+	a.keepBoth()
+}
+
+// write saves text, the editor's, as the open note.
+func (a *App) write(text string) {
 	if err := a.store.Write(a.cur, text); err != nil {
 		a.saveErr = err
 		a.say("Not saved: " + err.Error())
 		a.root.ShowToast(widget.Toast{Text: "Could not save “" + Title(a.cur) + "”: " + err.Error(), Icon: icon.Error, Duration: -1})
 		return
 	}
+	a.wrote(text)
+	a.say("Saved")
+}
+
+// wrote records that the open note's file holds text, the editor's.
+func (a *App) wrote(text string) {
 	a.saveErr = nil
 	a.saved = text
 	if i := a.tabIndex(a.cur); i >= 0 {
@@ -731,7 +943,6 @@ func (a *App) flush() {
 			a.mods[a.cur] = fi.ModTime()
 		}
 	}
-	a.say("Saved")
 }
 
 func (a *App) updateCounts() {
@@ -768,7 +979,7 @@ func firstLineTitle(text string) string {
 // newNote creates a note and opens it with its title selected, so
 // typing names it.
 func (a *App) newNote() string {
-	a.flush()
+	a.leave()
 	if a.saveErr != nil {
 		// The open note could not be saved: stay on it, as open does (#203).
 		return ""
@@ -848,6 +1059,12 @@ func (a *App) moved(from, to string) {
 		a.cur = to + strings.TrimPrefix(a.cur, from)
 		a.set.LastNote = a.cur
 		a.noteTitle.SetText(Title(a.cur))
+		if a.conflict != nil {
+			// The same question, for the note under its new name.
+			a.endConflict()
+			a.conflict = &conflict{path: a.cur}
+			a.showConflict(a.conflict)
+		}
 	}
 	a.rescan()
 	a.reveal(a.cur)
@@ -863,13 +1080,22 @@ func (a *App) deleteCurrent() {
 	if target == "" {
 		return
 	}
+	wasOpen := a.cur == target || strings.HasPrefix(a.cur, target+"/")
 	a.flush()
+	if wasOpen && a.conflict != nil {
+		// Keep both texts: the one here is saved as a note of its own
+		// and the note goes to the bin as it is on disk, so the
+		// outside text can be restored too.
+		a.keepBoth()
+		if a.conflict != nil {
+			return // the text here could not be saved; keepBoth said so
+		}
+	}
 	trashed, err := a.store.Trash(target)
 	if err != nil {
 		a.say("Cannot delete: " + err.Error())
 		return
 	}
-	wasOpen := a.cur == target || strings.HasPrefix(a.cur, target+"/")
 	if wasOpen {
 		a.cur, a.saved = "", ""
 	}
@@ -920,7 +1146,7 @@ func (a *App) chooseFolder() {
 		if e.Err != nil || len(e.Paths) == 0 {
 			return
 		}
-		a.flush()
+		a.leave()
 		if a.saveErr != nil {
 			return // keep the edits that did not save (#203)
 		}

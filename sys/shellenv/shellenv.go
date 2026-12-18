@@ -34,7 +34,10 @@
 // Experimental: tested on Linux with stand-in shells only. Real bash, zsh
 // and fish start-up files, and macOS (where this matters most), are
 // untested. Shells that do not take -l -i -c (csh, tcsh, nushell) fail
-// with an error and the caller keeps its own environment.
+// with an error and the caller keeps its own environment. The command
+// run needs env -0, which older macOS releases may lack (unverified).
+// On macOS /etc/passwd does not list ordinary users, so with $SHELL
+// unset /bin/sh is used.
 package shellenv
 
 import (

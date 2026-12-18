@@ -3,13 +3,16 @@
 package shellenv
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -19,7 +22,7 @@ func shellenvNoPasswd(dir string) { passwdFile = filepath.Join(dir, "no-passwd")
 // shellenvFake writes a stand-in login shell to a temporary directory and
 // returns its path. It logs its arguments to <dir>/args (one per line,
 // appending, so the number of runs can be counted), runs body as its
-// start-up file would, then runs its -c command with /bin/sh.
+// start-up file would (with $d set to the directory), then runs its -c command with /bin/sh.
 func shellenvFake(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -27,6 +30,7 @@ func shellenvFake(t *testing.T, body string) string {
 	script := "#!/bin/sh\n" +
 		"for a in \"$@\"; do printf '%s\\n' \"$a\" >> '" + dir + "/args'; done\n" +
 		"for a in \"$@\"; do c=$a; done\n" +
+		"d='" + dir + "'\n" +
 		body + "\n" +
 		"exec /bin/sh -c \"$c\"\n"
 	if err := os.WriteFile(sh, []byte(script), 0o755); err != nil {
@@ -146,6 +150,77 @@ func TestShellenvTimeout(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("Load took %v after a 200ms limit", d)
 	}
+}
+
+// shellenvBackground returns the pid a stand-in shell's start-up file
+// wrote to <dir>/bgpid, and kills that process when the test ends in
+// case Load left it running.
+func shellenvBackground(t *testing.T, sh string) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(sh), "bgpid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 {
+		t.Fatalf("bgpid %q", b)
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	return pid
+}
+
+// shellenvGone reports whether process pid has exited (no such process,
+// or on Linux a zombie not yet reaped by its new parent), waiting up to
+// a few seconds for the kill to land.
+func shellenvGone(pid int) bool {
+	for range 50 {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return true
+		}
+		if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+			// pid (comm) state ...
+			if i := bytes.LastIndexByte(b, ')'); i >= 0 && i+2 < len(b) && b[i+2] == 'Z' {
+				return true
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
+
+// On a timeout the whole process group dies, not just the shell: a
+// background job of a start-up file is killed too (Setsid and the group
+// kill in Cancel).
+func TestShellenvTimeoutKillsGroup(t *testing.T) {
+	sh := shellenvFake(t, `sleep 60 & echo $! > "$d/bgpid"; sleep 60`)
+	_, err := Load(context.Background(), &Options{Shell: sh, Timeout: 300 * time.Millisecond})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want DeadlineExceeded", err)
+	}
+	if pid := shellenvBackground(t, sh); !shellenvGone(pid) {
+		t.Errorf("background child %d of the start-up file still runs after the timeout", pid)
+	}
+}
+
+// A background job that a start-up file leaves running holds the output
+// pipe open after the shell exits; Load still returns the environment
+// about a second later (WaitDelay), not when the job ends or the time
+// limit passes.
+func TestShellenvBackgroundJob(t *testing.T) {
+	shellenvNeedEnv0(t)
+	sh := shellenvFake(t, `sleep 60 & echo $! > "$d/bgpid"; SHELLENV_BG=1; export SHELLENV_BG`)
+	start := time.Now()
+	env, err := Load(context.Background(), &Options{Shell: sh, Timeout: 30 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("Load took %v with a background job holding the output open", d)
+	}
+	if lookup(env, "SHELLENV_BG") != "1" {
+		t.Error("environment not read")
+	}
+	shellenvBackground(t, sh)
 }
 
 func TestShellenvCancel(t *testing.T) {

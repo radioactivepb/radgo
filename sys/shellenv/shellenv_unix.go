@@ -68,8 +68,9 @@ func load(ctx context.Context, o Options) ([]string, error) {
 	var b [16]byte
 	rand.Read(b[:])
 	marker := "_SHELLENV_" + hex.EncodeToString(b[:]) + "_"
-	// Plain enough for sh, bash, zsh, ksh and fish alike.
-	script := "printf '%s' " + marker + "; env -0; printf '%s' " + marker
+	// Plain enough for sh, bash, zsh, ksh and fish alike. "command"
+	// skips an alias or function named env from the start-up files.
+	script := "printf '%s' " + marker + "; command env -0; printf '%s' " + marker
 
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()

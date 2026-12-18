@@ -38,7 +38,7 @@
 //
 // # Status
 //
-// Experimental. Tested: the KDE file reader, the Windows proxy and bypass
+// Experimental: tested are the KDE file reader, the Windows proxy and bypass
 // list parsers, and the portal path against a fake portal on a private
 // bus. Untested on a real desktop: the portal's answers from
 // xdg-desktop-portal, KDE Plasma's real files, and the whole Windows

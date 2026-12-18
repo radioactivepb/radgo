@@ -55,7 +55,7 @@
 //
 // # Status
 //
-// Experimental. NewV5 is checked against the RFC 9562 Appendix A.4
+// Experimental: NewV5 is checked against the RFC 9562 Appendix A.4
 // example and against Python 3.13's uuid module for every predefined
 // namespace; NewV7's layout is checked against the Appendix A.6 example.
 // In a one-off check (not a test), Python's uuid module read back the

@@ -39,12 +39,13 @@
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and
-// experimental packages"), except the Windows registration.
+// experimental packages").
 //
-// Experimental: RegisterContext, UnregisterContext, Default, IsDefault and
-// ShowDefaultAppsSettings on Windows (added in 2.1). The list of registry
-// changes is tested on every system; the registry calls themselves are
-// untested: they compile and pass vet but have not run on Windows.
+// The Windows registration (RegisterContext, UnregisterContext, Default,
+// IsDefault and ShowDefaultAppsSettings on Windows, added in 2.1) is not
+// yet checked on a real machine: the list of registry changes is tested on
+// every system, but the registry calls themselves have only been compiled
+// and vetted, not run on Windows. It is on the 2.1 smoke list.
 package assoc
 
 import (

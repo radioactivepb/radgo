@@ -146,6 +146,36 @@ func (r *Resolver) LookupHTTPS(ctx context.Context, host string) ([]dnsmsg.SVCB,
 
 LookupHTTPS returns the HTTPS records of host (RFC 9460), following CNAMEs within the answer, sorted by priority. Alias\-mode records (priority 0) are followed up to 8 times. An empty result is not an error.
 
+<details><summary>Example</summary>
+<p>
+
+HTTPS records carry HTTP/3 and Encrypted Client Hello hints.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/net/doh"
+)
+
+func main() {
+	r := &doh.Resolver{URL: doh.Quad9}
+	recs, err := r.LookupHTTPS(context.Background(), "example.com")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println(len(recs), "HTTPS records")
+}
+```
+
+</p>
+</details>
+
 <a name="Resolver.LookupIP"></a>
 ### func (\*Resolver) LookupIP
 
@@ -155,6 +185,42 @@ func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error)
 
 LookupIP returns the IPv4 and IPv6 addresses of host, querying A and AAAA in parallel. IPv6 addresses come first, as RFC 6724 usually prefers them.
 
+<details><summary>Example</summary>
+<p>
+
+Look up addresses and tell a missing name from a network failure.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/doh"
+)
+
+func main() {
+	r := &doh.Resolver{URL: doh.Google, Timeout: 5 * time.Second}
+	ips, err := r.LookupIP(context.Background(), "example.com")
+	var de *doh.Error
+	switch {
+	case errors.As(err, &de) && de.NotFound:
+		fmt.Println("no such name")
+	case err != nil:
+		log.Print(err)
+	default:
+		fmt.Println(ips)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Resolver.NetResolver"></a>
 ### func (\*Resolver) NetResolver
 
@@ -163,6 +229,41 @@ func (r *Resolver) NetResolver() *net.Resolver
 ```
 
 NetResolver returns a \*net.Resolver that sends every query of Go's built\-in resolver over this DoH resolver. Use it in net.Dialer.Resolver to make an http.Transport resolve over HTTPS. Keep the DoH client's own connections off it (see Bootstrap).
+
+<details><summary>Example</summary>
+<p>
+
+Bootstrap addresses avoid resolving the DoH server's own name; UsePOST sends the query in the body instead of the URL.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/net/doh"
+)
+
+func main() {
+	r := &doh.Resolver{
+		URL:       doh.Cloudflare,
+		UsePOST:   true,
+		Bootstrap: []string{"1.1.1.1", "1.0.0.1"},
+		CacheSize: 512,
+	}
+	addrs, err := r.NetResolver().LookupHost(context.Background(), "example.com")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println(addrs)
+}
+```
+
+</p>
+</details>
 
 <a name="Resolver.Query"></a>
 ### func (\*Resolver) Query

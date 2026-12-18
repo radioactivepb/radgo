@@ -1993,7 +1993,7 @@ Close finishes the document: the last page, fonts, images, outline and the file 
 func (w *Writer) Image(img image.Image) (*Image, error)
 ```
 
-Image stores an image's pixels, compressed losslessly with Flate. Grayscale images stay grayscale; everything else is stored as 8\-bit RGB, with a soft mask when any pixel is not opaque. For photos, JPEG is usually far smaller.
+Image stores an image's pixels, compressed losslessly with Flate. Grayscale images stay grayscale; everything else is stored as 8\-bit RGB, with a soft mask when any pixel is not opaque. For photos, JPEG is usually far smaller. The pixels are held in memory as 8\-bit samples before they are written; an image of more samples than a slice can hold (2^30 on 32\-bit platforms, 2^36 elsewhere) is an error.
 
 <details><summary>Example</summary>
 <p>

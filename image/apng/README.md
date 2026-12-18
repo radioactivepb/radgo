@@ -8,7 +8,7 @@ import "git.radon.win/radon/radlib-go/v2/image/apng"
 
 Package apng decodes animated PNG (APNG) files on top of the standard library's image/png, which only returns the default image.
 
-Each frame is rebuilt as a standalone PNG stream (the file's IHDR with the frame's size, the shared ancillary chunks, and the frame's image data) and decoded by image/png, so pixel decoding is the standard library's. Frames come back in the shared image/anim model; use anim.Compositor to render them.
+Each frame is rebuilt as a standalone PNG stream (the file's IHDR with the frame's size, the shared PLTE and tRNS chunks, and the frame's image data) and decoded by image/png, so pixel decoding is the standard library's. Frames come back in the shared image/anim model; use anim.Compositor to render them.
 
 As browsers do, and as the APNG specification asks, a file whose animation chunks are malformed decodes as its still default image rather than failing. A well\-formed animation that is too large is different: it is a limit hit, not a broken file, so DecodeAll returns ErrTooLarge (as image/webp and image/gifanim do) and a caller can tell it from a still PNG.
 

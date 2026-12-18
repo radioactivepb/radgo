@@ -98,6 +98,41 @@ func Resolve(ctx context.Context, name string) (netip.Addr, error)
 
 Resolve looks up a ".local" name with a multicast ANY query sent on IPv4 and IPv6, and returns the first A or AAAA address that answers. It resends the query every second until an answer arrives or ctx is done, so give ctx a deadline: without one Resolve waits forever. If the deadline passes, it returns ErrNotFound; if ctx is cancelled, it returns ctx.Err(). The name is compared case\-insensitively and a trailing dot is ignored. The package does not check that the name ends in ".local".
 
+<details><summary>Example</summary>
+<p>
+
+Resolve needs a deadline; without an answer it returns ErrNotFound.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/mdns"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	addr, err := mdns.Resolve(ctx, "printer.local")
+	switch {
+	case errors.Is(err, mdns.ErrNotFound):
+		fmt.Println("nobody answered")
+	case err != nil:
+		fmt.Println(err)
+	default:
+		fmt.Println(addr)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Responder"></a>
 ## type Responder
 
@@ -135,6 +170,38 @@ func (r *Responder) Register(name string, addrs ...netip.Addr)
 ```
 
 Register makes the responder answer for name (for example "1f2e3d4c\-....local") with addrs, and announces it once.
+
+<details><summary>Example</summary>
+<p>
+
+Publish several addresses for one name, and withdraw it later.
+
+```go
+package main
+
+import (
+	"fmt"
+	"net/netip"
+
+	"git.radon.win/radon/radlib-go/v2/net/mdns"
+)
+
+func main() {
+	r, err := mdns.NewResponder()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer r.Close()
+	name := "7f0c2e3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.local"
+	r.Register(name, netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("fe80::1"))
+	// ... signal name to the peer instead of the address ...
+	r.Unregister(name)
+}
+```
+
+</p>
+</details>
 
 <a name="Responder.Unregister"></a>
 ### func (\*Responder) Unregister

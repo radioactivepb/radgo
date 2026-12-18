@@ -91,6 +91,31 @@ func Disable(ctx context.Context, id string) error
 
 Disable stops starting the program at login. An entry installed for all users (in /etc/xdg/autostart) is hidden for this user.
 
+<details><summary>Example</summary>
+<p>
+
+Stop starting at login.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+)
+
+func main() {
+	if err := autostart.Disable(context.Background(), "org.example.App"); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Enable"></a>
 ## func Enable
 
@@ -100,6 +125,36 @@ func Enable(ctx context.Context, a App) error
 
 Enable starts the program at login from now on.
 
+<details><summary>Example</summary>
+<p>
+
+Start the program at login.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+)
+
+func main() {
+	app := autostart.App{
+		ID:   "org.example.App",
+		Name: "Example",
+		Args: []string{"--minimized"},
+	}
+	if err := autostart.Enable(context.Background(), app); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Enabled"></a>
 ## func Enabled
 
@@ -108,6 +163,34 @@ func Enabled(id string) (bool, error)
 ```
 
 Enabled reports whether the program starts at login.
+
+<details><summary>Example</summary>
+<p>
+
+Show the state for a settings checkbox.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+)
+
+func main() {
+	on, err := autostart.Enabled("org.example.App")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println("start at login:", on)
+}
+```
+
+</p>
+</details>
 
 <a name="App"></a>
 ## type App

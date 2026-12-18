@@ -578,6 +578,45 @@ func (rp *RelyingParty) BeginLogin(opts *LoginOptions) (*RequestOptions, *Sessio
 
 BeginLogin makes the options for navigator.credentials.get() and the session to keep until FinishLogin.
 
+<details><summary>Example</summary>
+<p>
+
+A passkey sign\-in starts without a user name: no allow list.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+)
+
+var rp = &webauthn.RelyingParty{
+	ID:      "example.com",
+	Name:    "Example",
+	Origins: []string{"https://example.com"},
+}
+
+func main() {
+	opts, sess, err := rp.BeginLogin(nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(sess.Ceremony, len(opts.Challenge) > 0, len(sess.AllowCredentials))
+}
+```
+
+#### Output
+
+```
+get true 0
+```
+
+</p>
+</details>
+
 <a name="RelyingParty.BeginRegistration"></a>
 ### func (\*RelyingParty) BeginRegistration
 
@@ -586,6 +625,53 @@ func (rp *RelyingParty) BeginRegistration(user User, opts *RegistrationOptions) 
 ```
 
 BeginRegistration makes the options for navigator.credentials.create() and the session to keep until FinishRegistration.
+
+<details><summary>Example</summary>
+<p>
+
+Start a registration: send opts to the browser, keep sess on the server.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+)
+
+var rp = &webauthn.RelyingParty{
+	ID:      "example.com",
+	Name:    "Example",
+	Origins: []string{"https://example.com"},
+}
+
+func main() {
+	user := webauthn.User{ID: []byte("opaque-user-id"), Name: "alice", DisplayName: "Alice"}
+	opts, sess, err := rp.BeginRegistration(user, &webauthn.RegistrationOptions{ResidentKey: "required"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(opts.RP.ID, opts.User.Name, len(opts.Challenge) > 0, sess.Ceremony)
+
+	// The session is JSON-serializable, for a server-side session store.
+	b, _ := json.Marshal(sess)
+	var back webauthn.Session
+	fmt.Println(json.Unmarshal(b, &back) == nil, back.Ceremony)
+}
+```
+
+#### Output
+
+```
+example.com alice true create
+true create
+```
+
+</p>
+</details>
 
 <a name="RelyingParty.FinishLogin"></a>
 ### func (\*RelyingParty) FinishLogin
@@ -617,6 +703,46 @@ func (rp *RelyingParty) FinishRegistration(s *Session, body []byte) (*Credential
 ```
 
 FinishRegistration verifies a registration response (the JSON body the page posted) and returns the credential to store.
+
+<details><summary>Example</summary>
+<p>
+
+A response that is not valid JSON is rejected, never trusted.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+)
+
+var rp = &webauthn.RelyingParty{
+	ID:      "example.com",
+	Name:    "Example",
+	Origins: []string{"https://example.com"},
+}
+
+func main() {
+	_, sess, err := rp.BeginRegistration(webauthn.User{ID: []byte("u1"), Name: "bob", DisplayName: "Bob"}, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = rp.FinishRegistration(sess, []byte("not json"))
+	fmt.Println(err != nil)
+}
+```
+
+#### Output
+
+```
+true
+```
+
+</p>
+</details>
 
 <a name="RelyingParty.VerifyAssertion"></a>
 ### func (\*RelyingParty) VerifyAssertion

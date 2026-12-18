@@ -453,6 +453,41 @@ func (p *Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags,
 
 Inhibit keeps the session from logging out, switching user, suspending or going idle (a combination of the Inhibit flags) until release is called. reason is shown to the user.
 
+<details><summary>Example</summary>
+<p>
+
+Keep the system from sleeping while something long runs.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	release, err := p.Inhibit(context.Background(), "", portal.InhibitLogout, "Exporting video")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer release()
+	// ... do the work ...
+}
+```
+
+</p>
+</details>
+
 <a name="Portal.NetworkStatus"></a>
 ### func (\*Portal) NetworkStatus
 
@@ -498,6 +533,43 @@ func (p *Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) erro
 
 OpenURI opens uri (http, https, mailto and other schemes; not file) in the user's preferred application. parent identifies the window, as FileOptions.Parent does. With ask, the user picks the application.
 
+<details><summary>Example</summary>
+<p>
+
+Open a link in the user's browser, and check the network first.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	ctx := context.Background()
+	if ns, err := p.NetworkStatus(ctx); err == nil && !ns.Available {
+		fmt.Println("offline")
+		return
+	}
+	if err := p.OpenURI(ctx, "", "https://example.com/", false); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Portal.PowerSaver"></a>
 ### func (\*Portal) PowerSaver
 
@@ -524,6 +596,44 @@ func (p *Portal) SaveFile(ctx context.Context, o FileOptions, name, file string)
 ```
 
 SaveFile asks the user where to save a file. name is the suggested file name; file, if set, is an existing file being saved again ("Save As"), which also sets the starting folder.
+
+<details><summary>Example</summary>
+<p>
+
+Ask where to save a file, with a file type filter.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	res, err := p.SaveFile(context.Background(), portal.FileOptions{
+		Title:   "Save the picture",
+		Filters: []portal.Filter{{Name: "PNG images", Patterns: []string{"*.png"}}},
+	}, "picture.png", "")
+	if err != nil {
+		log.Print(err) // portal.ErrCancelled when the user closes the dialog
+		return
+	}
+	fmt.Println(res.Paths)
+}
+```
+
+</p>
+</details>
 
 <a name="Portal.SetBackgroundStatus"></a>
 ### func (\*Portal) SetBackgroundStatus

@@ -77,6 +77,52 @@ type Config struct {
 }
 ```
 
+<details><summary>Example</summary>
+<p>
+
+Use TURN over TLS (port 5349 by default) and tell bad credentials apart.
+
+```go
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/turn"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	relay, err := turn.Allocate(ctx, turn.Config{
+		Server:    "turn.example.com",
+		Network:   "tls",
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		Username:  "user",
+		Password:  "secret",
+		Software:  "my-app/1.0",
+		Lifetime:  5 * time.Minute,
+	})
+	if errors.Is(err, turn.ErrAuth) {
+		fmt.Println("wrong username or password")
+		return
+	}
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer relay.Close()
+	fmt.Println("server sees us as", relay.MappedAddr())
+}
+```
+
+</p>
+</details>
+
 <a name="Relay"></a>
 ## type Relay
 
@@ -153,6 +199,40 @@ func (r *Relay) Close() error
 
 Close deletes the allocation (Refresh with lifetime 0, waiting at most 2 seconds for the answer) and closes the connection to the server.
 
+<details><summary>Example</summary>
+<p>
+
+Closing a relay makes further use fail with ErrClosed.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/turn"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	relay, err := turn.Allocate(ctx, turn.Config{Server: "turn.example.com:3478", Username: "user", Password: "secret"})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	relay.Close()
+	_, err = relay.WriteTo([]byte("x"), nil)
+	fmt.Println(errors.Is(err, turn.ErrClosed))
+}
+```
+
+</p>
+</details>
+
 <a name="Relay.CreatePermission"></a>
 ### func (\*Relay) CreatePermission
 
@@ -161,6 +241,43 @@ func (r *Relay) CreatePermission(ctx context.Context, peer netip.Addr) error
 ```
 
 CreatePermission installs a permission for peer's IP address so the server relays its packets to us. WriteTo does this automatically; call it to receive from a peer before writing to it (as ICE does for remote candidates).
+
+<details><summary>Example</summary>
+<p>
+
+A peer's packets are dropped until a permission exists for its address.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/turn"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	relay, err := turn.Allocate(ctx, turn.Config{Server: "turn.example.com:3478", Username: "user", Password: "secret"})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer relay.Close()
+	if err := relay.CreatePermission(ctx, netip.MustParseAddr("198.51.100.7")); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("relay", relay.RelayedAddr(), "via", relay.ServerAddr())
+}
+```
+
+</p>
+</details>
 
 <a name="Relay.LocalAddr"></a>
 ### func (\*Relay) LocalAddr

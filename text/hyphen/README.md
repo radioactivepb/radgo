@@ -28,6 +28,8 @@ Words are UTF\-8 in any case. A Dict is not changed after loading and is safe fo
 
 The libhyphen engine is a port of libhyphen 2.8 and gives the same results on its test suite and on the 51 LibreOffice dictionaries that Pyphen bundles; TeX patterns give the same breaks as TeX's own algorithm. Two places differ from libhyphen on purpose, in Hyphenate only: a break that libhyphen allows closer to the end of a two\-letter word than the right minimum is dropped, and work on deeply compounded words is bounded.
 
+The files of this package ported from libhyphen (engine.go, load.go and dict.go) are licensed under the Mozilla Public License 2.0 (see the SPDX header of each file and NOTICE); the rest of radlib is MIT.
+
 ### Status
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").

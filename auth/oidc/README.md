@@ -127,6 +127,39 @@ func HalfHash(alg, value string) (string, error)
 
 HalfHash computes an OIDC left\-half hash (at\_hash, c\_hash) of value for the signing algorithm alg.
 
+<details><summary>Example</summary>
+<p>
+
+HalfHash computes at\_hash and c\_hash (OpenID Connect Core 3.1.3.6).
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/auth/oidc"
+)
+
+func main() {
+	h, err := oidc.HalfHash("RS256", "jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(h)
+}
+```
+
+#### Output
+
+```
+77QmUPtjPfzWtF2AnpK9RQ
+```
+
+</p>
+</details>
+
 <a name="MaxAgeOption"></a>
 ## func MaxAgeOption
 
@@ -144,6 +177,49 @@ func NonceOption(nonce string) oauth2.AuthCodeOption
 ```
 
 NonceOption returns an oauth2 option that adds a nonce to the authorization request. Generate the nonce with oauth2.GenerateState and keep it in the session for CheckNonce.
+
+<details><summary>Example</summary>
+<p>
+
+Add nonce and max\_age to the authorization request.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/url"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
+	"git.radon.win/radon/radlib-go/v2/auth/oidc"
+)
+
+func main() {
+	p := &oidc.Provider{}
+	p.Issuer = "https://accounts.example.com"
+	p.AuthorizationEndpoint = "https://accounts.example.com/authorize"
+	cfg := p.OAuth2Config("client-id", "", "https://app.example.com/callback", "openid")
+
+	nonce := oauth2.GenerateState() // keep it in the session for IDToken.CheckNonce
+	u, err := url.Parse(cfg.AuthCodeURL("state-1", oidc.NonceOption(nonce), oidc.MaxAgeOption(5*time.Minute)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	q := u.Query()
+	fmt.Println(q.Get("nonce") == nonce, q.Get("max_age"), q.Get("client_id"))
+}
+```
+
+#### Output
+
+```
+true 300 client-id
+```
+
+</p>
+</details>
 
 <a name="IDToken"></a>
 ## type IDToken
@@ -242,6 +318,40 @@ func (p *Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, stat
 ```
 
 EndSessionURL builds an RP\-initiated logout URL (OpenID Connect RP\-Initiated Logout 1.0). Empty arguments are left out.
+
+<details><summary>Example</summary>
+<p>
+
+Build a logout URL for RP\-initiated logout.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/auth/oidc"
+)
+
+func main() {
+	p := &oidc.Provider{EndSessionEndpoint: "https://accounts.example.com/logout"}
+	u, err := p.EndSessionURL("id-token", "client-id", "https://app.example.com/bye", "s1")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(u)
+}
+```
+
+#### Output
+
+```
+https://accounts.example.com/logout?client_id=client-id&id_token_hint=id-token&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fbye&state=s1
+```
+
+</p>
+</details>
 
 <a name="Provider.OAuth2Config"></a>
 ### func (\*Provider) OAuth2Config

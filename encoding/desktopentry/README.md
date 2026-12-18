@@ -22,6 +22,8 @@ err := os.WriteFile(path, e.File().Bytes(), 0o644)
 
 Values are escaped as the specification asks (\\s, \\n, \\t, \\r, \\\\, and \\; in lists). SplitExec and Expand handle the Exec key's quoting and field codes.
 
+Group names, keys and locales cannot be escaped. WriteTo leaves out a group or key whose name would not read back as itself (a line break in it, or "=" in a key); see File.WriteTo. Check names taken from outside the program before using them if dropping them is not what you want.
+
 ### Status
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
@@ -318,7 +320,7 @@ MimeType=x-scheme-handler/example;application/x-example;
 func (e *Entry) File() *File
 ```
 
-File converts e to a File with a [Desktop Entry] group (Version 1.5) and its actions.
+File converts e to a File with a [Desktop Entry] group (Version 1.5) and its actions. An action whose ID has a line break is left out, and File.WriteTo leaves out an Extra key that is not a writable key name.
 
 <a name="File"></a>
 ## type File
@@ -403,7 +405,7 @@ RemoveGroup removes the named group.
 func (f *File) WriteTo(w io.Writer) (int64, error)
 ```
 
-WriteTo writes the file.
+WriteTo writes the file. Values are escaped. Names are written as they are, so a name that would not read back as itself is left out rather than written as something else (\#430): a group whose name has a line break is skipped with its keys, and so is a key that has a line break or "=", starts with "[" or "\#", or has white space at either end, or whose locale has a line break, "=" or "]". A Header line that has a line break or is neither blank nor a comment is skipped too. Nothing Parse returns is affected, except a name with a carriage return inside it.
 
 <a name="Group"></a>
 ## type Group

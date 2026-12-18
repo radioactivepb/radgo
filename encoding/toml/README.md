@@ -157,7 +157,7 @@ func Marshal(v any) ([]byte, error)
 
 Marshal returns the TOML encoding of v, which must be a struct, a map with string\-like keys, or a pointer to one.
 
-Struct fields use the "toml" tag like encoding/json: a name, "\-" to skip, and the options omitempty, omitzero and inline (write a table field as an inline table). Nil pointers, nil interfaces and nil map values are left out, since TOML has no null. Map keys are sorted. Simple values come first in each table, then sub\-tables, then arrays of tables (slices whose elements are all tables). time.Time encodes as an offset date\-time, time.Duration as an integer of nanoseconds, and types implementing encoding.TextMarshaler as strings. The output is valid TOML 1.0 and 1.1.
+Struct fields use the "toml" tag like encoding/json: a name, "\-" to skip, and the options omitempty, omitzero and inline (write a table field as an inline table). Nil pointers, nil interfaces and nil map values are left out, since TOML has no null. Map keys are sorted. Simple values come first in each table, then sub\-tables, then arrays of tables (slices whose elements are all tables). time.Time encodes as an offset date\-time (in UTC when its zone offset has seconds, which TOML cannot write), time.Duration as an integer of nanoseconds, and types implementing encoding.TextMarshaler as strings. A string or key that is not valid UTF\-8 is an error. The output is valid TOML 1.0 and 1.1.
 
 <details><summary>Example</summary>
 <p>
@@ -232,7 +232,10 @@ To find Line and Column, a failing Unmarshal or Decode parses the input a second
 
 ```go
 type DecodeError struct {
-    Key string // dotted key of the value; array elements add their index
+    // Key is the dotted key of the value; array elements add their index.
+    // A key whose text passes about 1 KB keeps only its last steps, after
+    // "...".
+    Key string
 
     // Line and Column give the start of the value (the header, for a
     // table), 1-based, Column in bytes, as in ParseError. They are zero
@@ -549,7 +552,7 @@ In returns the time.Time for d at midnight in loc.
 func (d LocalDate) MarshalText() ([]byte, error)
 ```
 
-MarshalText implements encoding.TextMarshaler.
+MarshalText implements encoding.TextMarshaler. It returns the String text, as encoding/json and other encoders expect, even for a date TOML cannot hold, such as the zero LocalDate; Marshal refuses those (\#449).
 
 <a name="LocalDate.String"></a>
 ### func (LocalDate) String
@@ -597,7 +600,7 @@ In returns the time.Time for dt in loc.
 func (dt LocalDateTime) MarshalText() ([]byte, error)
 ```
 
-MarshalText implements encoding.TextMarshaler.
+MarshalText implements encoding.TextMarshaler. It returns the String text even for a date\-time TOML cannot hold; Marshal refuses those (\#449).
 
 <a name="LocalDateTime.String"></a>
 ### func (LocalDateTime) String
@@ -638,7 +641,7 @@ type LocalTime struct {
 func (t LocalTime) MarshalText() ([]byte, error)
 ```
 
-MarshalText implements encoding.TextMarshaler.
+MarshalText implements encoding.TextMarshaler. It returns the String text even for a time TOML cannot hold; Marshal refuses those (\#449).
 
 <a name="LocalTime.String"></a>
 ### func (LocalTime) String
@@ -647,7 +650,7 @@ MarshalText implements encoding.TextMarshaler.
 func (t LocalTime) String() string
 ```
 
-String formats t as HH:MM:SS with as many fractional digits as needed.
+String formats t as HH:MM:SS with as many fractional digits as needed. A Nanosecond outside 0\-999999999 is written in full after the point.
 
 <a name="LocalTime.UnmarshalText"></a>
 ### func (\*LocalTime) UnmarshalText

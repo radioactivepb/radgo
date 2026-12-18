@@ -167,6 +167,44 @@ type MenuItem struct {
 }
 ```
 
+<details><summary>Example</summary>
+<p>
+
+A menu with a checkbox, a separator and a submenu.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
+)
+
+func main() {
+	menu := []*tray.MenuItem{
+		{Label: "_Open", OnClick: func() { fmt.Println("open") }},
+		{Label: "Mute", Check: tray.Checkbox, OnToggle: func(on bool) { fmt.Println("mute:", on) }},
+		{Separator: true},
+		{Label: "Size", Submenu: []*tray.MenuItem{
+			{Label: "Small", Check: tray.Radio, Checked: true},
+			{Label: "Large", Check: tray.Radio},
+		}},
+	}
+	t, err := tray.New(context.Background(), &tray.Options{ID: "org.example.App", Title: "Example", Icon: "dialog-information", Menu: menu})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer t.Close()
+}
+```
+
+</p>
+</details>
+
 <a name="Options"></a>
 ## type Options
 
@@ -202,6 +240,41 @@ type Options struct {
     OnScroll            func(delta int, horizontal bool)
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Run the tray with a click handler; Poll must be called from the main loop on systems where it is needed.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
+)
+
+func main() {
+	t, err := tray.New(context.Background(), &tray.Options{
+		ID:         "org.example.App",
+		Title:      "Example",
+		Icon:       "dialog-information",
+		OnActivate: func() { fmt.Println("clicked") },
+	})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer t.Close()
+	t.Poll()
+}
+```
+
+</p>
+</details>
 
 <a name="Status"></a>
 ## type Status
@@ -307,6 +380,37 @@ func (t *Tray) SetStatus(s Status)
 ```
 
 SetStatus changes how prominently the item shows.
+
+<details><summary>Example</summary>
+<p>
+
+Change the icon and tooltip while the program runs.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/tray"
+)
+
+func main() {
+	t, err := tray.New(context.Background(), &tray.Options{ID: "org.example.App", Title: "Example", Icon: "mail-read"})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer t.Close()
+	t.SetIcon("mail-unread")
+	t.SetTooltip("3 new messages")
+	t.SetStatus(tray.NeedsAttention)
+}
+```
+
+</p>
+</details>
 
 <a name="Tray.SetTitle"></a>
 ### func (\*Tray) SetTitle

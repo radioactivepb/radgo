@@ -24,6 +24,8 @@ Find and Languages locate installed dictionaries (see SearchPath); Open and Load
 
 Hunspell bounds the time a check or suggestion may take; this package bounds the work instead, so results do not depend on the machine. Morphological analysis and generation (Hunspell's analyze, stem and generate) are not implemented.
 
+The files of this package ported from Hunspell are licensed under the Mozilla Public License 2.0 (see the SPDX header of each file and NOTICE); the rest of radlib is MIT.
+
 ### Status
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").

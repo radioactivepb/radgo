@@ -236,6 +236,47 @@ func (k *Keyring) Get(ctx context.Context, attrs map[string]string) ([]byte, err
 
 Get returns the secret of the first item with attrs, unlocking it if needed. When several items match, the most recently modified wins.
 
+<details><summary>Example</summary>
+<p>
+
+A missing secret is ErrNotFound, not a failure.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+)
+
+func main() {
+	ctx := context.Background()
+	k, err := keyring.Open(ctx, nil)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer k.Close()
+	secret, err := k.Get(ctx, map[string]string{"app": "example", "account": "bob"})
+	if errors.Is(err, keyring.ErrNotFound) {
+		fmt.Println("no token saved yet")
+		return
+	}
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Println(len(secret), "bytes")
+}
+```
+
+</p>
+</details>
+
 <a name="Keyring.GetPassword"></a>
 ### func (\*Keyring) GetPassword
 
@@ -253,6 +294,45 @@ func (k *Keyring) Search(ctx context.Context, attrs map[string]string) ([]Item, 
 ```
 
 Search lists the items with attrs (all items for an empty map).
+
+<details><summary>Example</summary>
+<p>
+
+Store a secret under your own attributes, then list the matches.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+)
+
+func main() {
+	ctx := context.Background()
+	k, err := keyring.Open(ctx, &keyring.Options{RequireEncryption: true})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer k.Close()
+	attrs := map[string]string{"app": "example", "account": "carol"}
+	if err := k.Set(ctx, "Example token", attrs, []byte("token")); err != nil {
+		log.Print(err)
+		return
+	}
+	items, _ := k.Search(ctx, map[string]string{"app": "example"})
+	for _, it := range items {
+		fmt.Println(it.Label, it.Attributes["account"])
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Keyring.Secret"></a>
 ### func (\*Keyring) Secret
@@ -280,6 +360,43 @@ func (k *Keyring) SetPassword(ctx context.Context, service, user, password strin
 ```
 
 SetPassword stores a password for a service and user name.
+
+<details><summary>Example</summary>
+<p>
+
+Save, read and delete a password by service and user name.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+)
+
+func main() {
+	ctx := context.Background()
+	k, err := keyring.Open(ctx, nil)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer k.Close()
+	if err := k.SetPassword(ctx, "example-app", "alice", "s3cret"); err != nil {
+		log.Print(err)
+		return
+	}
+	pw, err := k.GetPassword(ctx, "example-app", "alice")
+	fmt.Println(pw, err)
+	_ = k.DeletePassword(ctx, "example-app", "alice")
+}
+```
+
+</p>
+</details>
 
 <a name="Options"></a>
 ## type Options

@@ -110,6 +110,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func CalendarIcon(p \*Painter, r gfx.Rect, c gfx.Color)](<#CalendarIcon>)
+- [func DecodeAnimation(data []byte, opt \*AnimationOptions) (\*anim.Animation, error)](<#DecodeAnimation>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
@@ -157,6 +158,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*Action) ToolButton() \*Button](<#Action.ToolButton>)
 - [type AgedHost](<#AgedHost>)
 - [type Align](<#Align>)
+- [type AnimationOptions](<#AnimationOptions>)
 - [type AppOptions](<#AppOptions>)
 - [type Attacher](<#Attacher>)
 - [type Axis](<#Axis>)
@@ -542,11 +544,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Image](<#Image>)
   - [func NewImage(img image.Image) \*Image](<#NewImage>)
   - [func (i \*Image) Access(c \*AccessContext)](<#Image.Access>)
+  - [func (im \*Image) Animated() bool](<#Image.Animated>)
   - [func (im \*Image) Copy() error](<#Image.Copy>)
   - [func (im \*Image) Event(e Event) bool](<#Image.Event>)
   - [func (im \*Image) Measure(c Constraints) Size](<#Image.Measure>)
   - [func (im \*Image) Paint(p \*Painter)](<#Image.Paint>)
+  - [func (im \*Image) Paused() bool](<#Image.Paused>)
+  - [func (im \*Image) SetAnimation(a \*anim.Animation)](<#Image.SetAnimation>)
   - [func (im \*Image) SetImage(img image.Image)](<#Image.SetImage>)
+  - [func (im \*Image) SetPaused(p bool)](<#Image.SetPaused>)
   - [func (im \*Image) SetZoom(z float64)](<#Image.SetZoom>)
   - [func (im \*Image) Zoom() float64](<#Image.Zoom>)
 - [type InlineImage](<#InlineImage>)
@@ -1131,6 +1137,12 @@ const DefaultCodeUndoLimit = 10000
 const DefaultDialogWidth = 560
 ```
 
+<a name="DefaultMaxAnimationBytes"></a>DefaultMaxAnimationBytes is the decoded size DecodeAnimation allows when AnimationOptions.MaxBytes is zero: 128 MiB, at 4 bytes per pixel.
+
+```go
+const DefaultMaxAnimationBytes = 128 << 20
+```
+
 <a name="DefaultPaletteRows"></a>DefaultPaletteRows is how many results a CommandPalette shows at once when its MaxRows is zero; more scroll.
 
 ```go
@@ -1210,6 +1222,12 @@ var (
 )
 ```
 
+<a name="ErrAnimationFormat"></a>ErrAnimationFormat is returned by DecodeAnimation for data that is not a GIF, PNG (APNG) or WebP file.
+
+```go
+var ErrAnimationFormat = errors.New("widget: not a GIF, PNG or WebP image")
+```
+
 <a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error HTMLBlocks returns when one of its limits cut the result short.
 
 ```go
@@ -1230,6 +1248,69 @@ func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color)
 ```
 
 CalendarIcon draws a small calendar sheet filling r in colour c.
+
+<a name="DecodeAnimation"></a>
+## func DecodeAnimation
+
+```go
+func DecodeAnimation(data []byte, opt *AnimationOptions) (*anim.Animation, error)
+```
+
+DecodeAnimation decodes an animated GIF, APNG or WebP for Image.SetAnimation, using the decoders of radlib's image/gifanim, image/apng and image/webp. The format is told from the data. A still GIF, PNG or WebP decodes to an animation of one frame. Data past the limits fails with the decoder's ErrTooLarge; data of another format fails with ErrAnimationFormat.
+
+It does not touch the widget tree, so it may run on any goroutine (decode in the background, then call SetAnimation through Root.Post).
+
+<details><summary>Example</summary>
+<p>
+
+DecodeAnimation reads an animated GIF, APNG or WebP; SetAnimation plays it in an Image.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	// A two-frame GIF, each frame shown for 200ms.
+	pal := color.Palette{color.Black, color.White}
+	g := &gif.GIF{Delay: []int{20, 20}}
+	for i := range 2 {
+		p := image.NewPaletted(image.Rect(0, 0, 8, 8), pal)
+		p.Pix[0] = uint8(i)
+		g.Image = append(g.Image, p)
+	}
+	var data bytes.Buffer
+	if err := gif.EncodeAll(&data, g); err != nil {
+		log.Fatal(err)
+	}
+
+	a, err := widget.DecodeAnimation(data.Bytes(), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	im := &widget.Image{}
+	im.SetAnimation(a)
+	fmt.Println(a.Width, a.Height, len(a.Frames), a.Frames[0].Duration, im.Animated())
+}
+```
+
+#### Output
+
+```
+8 8 2 200ms true
+```
+
+</p>
+</details>
 
 <a name="Grow"></a>
 ## func Grow
@@ -2103,6 +2184,22 @@ const (
     AlignEnd                  // bottom, or right (left in a right-to-left subtree)
     AlignStretch              // fill the available space
 )
+```
+
+<a name="AnimationOptions"></a>
+## type AnimationOptions
+
+AnimationOptions holds the limits of DecodeAnimation. The zero value (or a nil pointer) uses the defaults.
+
+```go
+type AnimationOptions struct {
+    // MaxBytes bounds the decoded bytes of all frames together, at 4
+    // bytes per pixel, and the canvas size: the canvas may hold at most
+    // MaxBytes/4 pixels. Zero means DefaultMaxAnimationBytes. An Image
+    // showing the animation holds two more canvas-sized buffers (the
+    // composited canvas and the surface it paints).
+    MaxBytes int64
+}
 ```
 
 <a name="AppOptions"></a>
@@ -7153,7 +7250,7 @@ Paint draws the icon centred.
 <a name="Image"></a>
 ## type Image
 
-Image shows a picture. Its natural size is the picture's size in logical pixels (device pixels divided by Scale), shrunk to fit the space it is given. The zero Image is usable and shows nothing until SetImage.
+Image shows a picture, or an animated GIF, APNG or WebP (SetAnimation, DecodeAnimation). Its natural size is the picture's size in logical pixels (device pixels divided by Scale), shrunk to fit the space it is given. The zero Image is usable and shows nothing until SetImage.
 
 ```go
 type Image struct {
@@ -7225,6 +7322,15 @@ func (i *Image) Access(c *AccessContext)
 
 Access describes the Image to assistive technology (Accessible).
 
+<a name="Image.Animated"></a>
+### func (\*Image) Animated
+
+```go
+func (im *Image) Animated() bool
+```
+
+Animated reports whether the Image shows an animation of more than one frame (playing, paused, waiting to be painted or finished).
+
 <a name="Image.Copy"></a>
 ### func (\*Image) Copy
 
@@ -7261,6 +7367,71 @@ func (im *Image) Paint(p *Painter)
 
 Paint draws the Image (Widget).
 
+<a name="Image.Paused"></a>
+### func (\*Image) Paused
+
+```go
+func (im *Image) Paused() bool
+```
+
+Paused reports whether SetPaused paused the animation.
+
+<a name="Image.SetAnimation"></a>
+### func (\*Image) SetAnimation
+
+```go
+func (im *Image) SetAnimation(a *anim.Animation)
+```
+
+SetAnimation shows an animation, such as one from DecodeAnimation, and plays it: each frame stays for its stored duration as browsers apply it (anim.EffectiveDuration), on the Root's clock, for the animation's LoopCount plays (0 forever), then the last frame stays. nil shows nothing, like SetImage(nil).
+
+Frames advance only while the Image is painted: when it, or a widget around it, is hidden, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose.
+
+The Image reads a's frames while it plays; a must not change afterwards. SetImage or another SetAnimation ends it. A single\-frame animation is shown as a still picture.
+
+<details><summary>Example</summary>
+<p>
+
+A file decodes off the UI goroutine; Root.Post hands the animation to the Image. The Image plays it while it is on screen, and an app setting such as "reduce motion" pauses it.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	reduceMotion := false // the app's own setting
+	err := widget.RunApp(context.Background(), nil, func(root *widget.Root) widget.Widget {
+		im := &widget.Image{}
+		im.SetPaused(reduceMotion)
+		go func() {
+			data, err := os.ReadFile("sticker.webp")
+			if err != nil {
+				return
+			}
+			a, err := widget.DecodeAnimation(data, &widget.AnimationOptions{MaxBytes: 32 << 20})
+			if err != nil {
+				return
+			}
+			root.Post(func() { im.SetAnimation(a) })
+		}()
+		return im
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Image.SetImage"></a>
 ### func (\*Image) SetImage
 
@@ -7268,7 +7439,16 @@ Paint draws the Image (Widget).
 func (im *Image) SetImage(img image.Image)
 ```
 
-SetImage replaces the picture; nil shows nothing. A \*gfx.Surface is used as it is, without a copy; other images are converted.
+SetImage replaces the picture; nil shows nothing. A \*gfx.Surface is used as it is, without a copy; other images are converted. It ends an animation SetAnimation started.
+
+<a name="Image.SetPaused"></a>
+### func (\*Image) SetPaused
+
+```go
+func (im *Image) SetPaused(p bool)
+```
+
+SetPaused pauses or resumes the animation on its current frame. It makes no difference to a still picture. An app with a reduced\-motion setting of its own pauses its animated images with it.
 
 <a name="Image.SetZoom"></a>
 ### func (\*Image) SetZoom

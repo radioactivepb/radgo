@@ -68,6 +68,7 @@ type cocoaBackend struct {
 	wakeEv       darwin.ID   // retained: the wake event the stub posts
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
 	screenNote   darwin.ID   // the screen-change notification's name (cocoamonitor_darwin.go)
+	pen          macPen      // pen and trackpad pinch (cocoatouch_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -329,6 +330,10 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		return // only there to end the wait
 	}
 	cw := b.windowFor(ev.Send("window"))
+	if b.tabletAndGestures(cw, ev, typ) {
+		b.nsapp.Send("sendEvent:", ev)
+		return
+	}
 	switch typ {
 	case evKeyDown, evKeyUp:
 		b.flags = ev.SendUint("modifierFlags")
@@ -1051,6 +1056,7 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 func (cw *cocoaWindow) close() {
 	b := cw.b
 	b.menus.windowClosed(cw.w)
+	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]

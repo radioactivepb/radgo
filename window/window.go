@@ -51,6 +51,11 @@ type Options struct {
 	// menu. It has no effect on other platforms, where no key closes a
 	// window by itself.
 	HandleCloseKey bool
+	// NoTouchEmulation stops touch and pen input from also being
+	// reported as pointer and button events (see TouchEvent and
+	// PenEvent), for apps that handle TouchEvent and PenEvent
+	// themselves. A popup inherits it from its top-level window.
+	NoTouchEmulation bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -135,6 +140,7 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 		return nil, err
 	}
 	w.be = wb
+	w.noTouchEmu = o.NoTouchEmulation
 	a.windows = append(a.windows, w)
 	return w, nil
 }
@@ -272,6 +278,9 @@ type Window struct {
 	children []*Window // open popups, oldest first
 	x, y     int       // popup position in the top-level's content
 	margin   int       // popup shadow margin
+
+	noTouchEmu bool       // Options.NoTouchEmulation
+	touch      touchState // pointer emulation for touch and pen
 }
 
 // Size returns the window's content size in logical units.

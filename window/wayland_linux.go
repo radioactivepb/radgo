@@ -84,6 +84,8 @@ type wlBackend struct {
 	cursorSurf  *wayland.Surface
 	cursorBuf   *shmBuffer
 	cursorScale int
+
+	plock wlLockState // pointer lock and custom cursors (wlpointerlock_linux.go)
 }
 
 type scrollAccum struct {
@@ -139,6 +141,7 @@ func newWayland(a *App) (*wlBackend, error) {
 	if cm := (&wayland.CursorShapeManager{}); bind("wp_cursor_shape_manager_v1", 1, &cm.Proxy, cm) {
 		b.cursorMgr = cm
 	}
+	b.bindPointerLock(bind)
 	if x := (&wayland.Exporter{}); bind("zxdg_exporter_v2", 1, &x.Proxy, x) {
 		b.exporter = x
 	}
@@ -190,11 +193,13 @@ func (b *wlBackend) seatCaps(caps uint32) {
 		if p, err := b.seat.GetPointer(); err == nil {
 			b.pointer = p
 			b.setupPointer(p)
+			b.pointerAdded(p)
 			if b.cursorMgr != nil {
 				b.cursorDev, _ = b.cursorMgr.GetPointer(p)
 			}
 		}
 	} else if caps&wayland.SeatPointer == 0 && b.pointer != nil {
+		b.pointerRemoved()
 		if b.cursorDev != nil {
 			b.cursorDev.Destroy()
 			b.cursorDev = nil
@@ -254,6 +259,7 @@ func (b *wlBackend) wake() { b.conn.Wake() }
 
 func (b *wlBackend) close() {
 	b.closeTouch()
+	b.closePointerLock()
 	if b.cursorDev != nil {
 		b.cursorDev.Destroy()
 	}
@@ -312,6 +318,7 @@ type wlWindow struct {
 	cur       *shmBuffer
 	frameWait bool
 	cursor    Cursor
+	plock     wlWinLock         // the window's pointer lock (wlpointerlock_linux.go)
 	exported  *wayland.Exported // xdg-foreign export, made on first use
 	// cfgW and cfgH are the size of the last configure applied; sizeSet
 	// means SetSize changed the size since (wlmonitor_linux.go).
@@ -747,6 +754,7 @@ func (ww *wlWindow) close() {
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
 	}
+	ww.dropLock() // before the surface it names
 	b.dndClosed(ww)
 	if ww.exported != nil {
 		ww.exported.Destroy()
@@ -892,6 +900,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	k.OnLeave = func(_, surf uint32) {
 		if ww := b.windows[surf]; ww != nil {
 			b.keyboardLeft(ww)
+			ww.unlockPointer() // the lock ends with the focus, as elsewhere
 		}
 		b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
 		b.compose.Reset()
@@ -1207,9 +1216,18 @@ func (b *wlBackend) applyCursor() {
 		return
 	}
 	c := ww.effectiveCursor()
+	if ww.plock.locked {
+		c = CursorHidden
+	}
 	if c == CursorHidden {
 		b.pointer.SetCursor(b.enterSerial, nil, 0, 0)
 		return
+	}
+	if c.isCustom() {
+		if b.customCursor(ww, c) {
+			return
+		}
+		c = CursorDefault // released, or the image could not be made
 	}
 	if b.cursorDev != nil && int(c) < len(cursorShapes) {
 		b.cursorDev.SetShape(b.enterSerial, cursorShapes[c])

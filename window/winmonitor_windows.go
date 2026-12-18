@@ -281,7 +281,11 @@ func nearestIcon(icons []*image.NRGBA, size int) *image.NRGBA {
 
 // makeIcon makes an HICON from a 32-bit top-down DIB with straight alpha
 // and an all-zero mask.
-func makeIcon(im *image.NRGBA) (win32.HICON, error) {
+func makeIcon(im *image.NRGBA) (win32.HICON, error) { return makeIconInfo(im, true, image.Point{}) }
+
+// makeIconInfo is makeIcon for an icon (icon true) or a cursor with its
+// hot spot at hot.
+func makeIconInfo(im *image.NRGBA, icon bool, hot image.Point) (win32.HICON, error) {
 	w, h := im.Rect.Dx(), im.Rect.Dy()
 	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
 		Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
@@ -305,6 +309,9 @@ func makeIcon(im *image.NRGBA) (win32.HICON, error) {
 	}
 	defer win32.DeleteObject(win32.HGDIOBJ(mask))
 	ii := iconInfo{Icon: 1, Mask: win32.HBITMAP(mask), Color: color}
+	if !icon {
+		ii.Icon, ii.XHotspot, ii.YHotspot = 0, uint32(hot.X), uint32(hot.Y)
+	}
 	r, _, err := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
 	if r == 0 {
 		return 0, err

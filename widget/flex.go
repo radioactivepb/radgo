@@ -39,6 +39,9 @@ const (
 // mirror image of the left-to-right one: a row runs from the right
 // edge, JustifyStart and AlignStart mean the right, and Padding.Left
 // and Margin.Left are kept on the right.
+//
+// With Wrap set, children that do not fit on one line move to the next
+// one, as for chips, tags and filter buttons (see Wrap).
 type Flex struct {
 	Base
 	// Axis is the main axis. Gap is the space between children, in
@@ -55,6 +58,15 @@ type Flex struct {
 	// corners of radius Radius.
 	Background gfx.Color
 	Radius     float64
+	// Wrap, when set and the main axis is bounded, starts a new line (a
+	// new column, for a vertical Flex) whenever the next child would
+	// not fit, CSS flex-wrap style. Lines are Gap apart and stacked
+	// from the start of the cross axis, each as tall as its tallest
+	// child; Grow, Shrink, Justify and Align work within each line. A
+	// child wider than the whole line gets a line of its own. While
+	// everything fits on one line the layout is the same as without
+	// Wrap.
+	Wrap bool
 
 	sizes []Size
 }
@@ -84,6 +96,9 @@ func (f *Flex) WithAlign(a Align) *Flex { f.Align = a; f.Relayout(); return f }
 
 // WithJustify sets the main-axis distribution and returns f.
 func (f *Flex) WithJustify(j Justify) *Flex { f.Justify = j; f.Relayout(); return f }
+
+// WithWrap sets Wrap and returns f.
+func (f *Flex) WithWrap(on bool) *Flex { f.Wrap = on; f.Relayout(); return f }
 
 func (f *Flex) gap() float64 {
 	if f.Gap >= 0 {
@@ -242,11 +257,19 @@ func (f *Flex) layout(vis []Widget, innerMain, innerCross float64) ([]Size, floa
 
 // Measure returns the natural size, or fills the main axis when a child
 // grows and the space is bounded.
-func (f *Flex) Measure(c Constraints) Size {
+func (f *Flex) Measure(c Constraints) Size { return f.measure(c, f.visible(), f.Wrap) }
+
+// measure is Measure for the children vis, wrapping them if wrap is
+// set.
+func (f *Flex) measure(c Constraints, vis []Widget, wrap bool) Size {
 	inner := c.Deflate(f.Padding)
-	vis := f.visible()
 	innerMain := f.main(Size{inner.MaxW, inner.MaxH})
 	innerCross := f.cross(Size{inner.MaxW, inner.MaxH})
+	if wrap {
+		if lines := f.wrapLines(vis, innerMain, innerCross); len(lines) > 1 {
+			return f.measureLines(c, lines, innerMain, innerCross)
+		}
+	}
 	sizes, total := f.layout(vis, Inf, innerCross)
 	// The natural main size never reaches for the space available, so a
 	// column with a growing child does not crowd out its siblings in the
@@ -268,9 +291,31 @@ func (f *Flex) Measure(c Constraints) Size {
 func (f *Flex) Arrange() {
 	inner := f.Padding.Shrink(f.Bounds())
 	vis := f.visible()
+	if f.Wrap {
+		innerMain := f.main(Size{inner.W, inner.H})
+		innerCross := f.cross(Size{inner.W, inner.H})
+		if lines := f.wrapLines(vis, innerMain, innerCross); len(lines) > 1 {
+			f.arrangeLines(lines, inner)
+			return
+		}
+	}
+	f.arrangeLine(vis, inner)
+}
+
+// arrangeLine lays vis out as one line filling the rectangle line, in
+// f's coordinates.
+func (f *Flex) arrangeLine(vis []Widget, line gfx.Rect) {
+	innerMain := f.main(Size{line.W, line.H})
+	innerCross := f.cross(Size{line.W, line.H})
+	sizes, total := f.layout(vis, innerMain, innerCross)
+	f.place(vis, sizes, total, line)
+}
+
+// place sets the rectangles of vis, measured as sizes with total main
+// length, along the line rectangle.
+func (f *Flex) place(vis []Widget, sizes []Size, total float64, inner gfx.Rect) {
 	innerMain := f.main(Size{inner.W, inner.H})
 	innerCross := f.cross(Size{inner.W, inner.H})
-	sizes, total := f.layout(vis, innerMain, innerCross)
 	free := max(0, innerMain-total)
 	gap := f.gap()
 	pos := 0.0
@@ -324,6 +369,84 @@ func (f *Flex) Arrange() {
 			r = mirrorX(r, f.rect.W)
 		}
 		b.SetRect(r)
+	}
+}
+
+// wrapLines splits vis into lines for Wrap: each line takes children,
+// at their natural main size, while they fit in innerMain. It returns
+// a single line when innerMain is unbounded or everything fits.
+func (f *Flex) wrapLines(vis []Widget, innerMain, innerCross float64) [][]Widget {
+	if innerMain >= Inf || len(vis) < 2 {
+		return [][]Widget{vis}
+	}
+	sizes, total := f.layout(vis, Inf, innerCross)
+	if total <= innerMain {
+		return [][]Widget{vis}
+	}
+	gap := f.gap()
+	var lines [][]Widget
+	start, used := 0, 0.0
+	for i, c := range vis {
+		m := f.main(sizes[i]) + marginMain(f, c.WidgetBase())
+		if i > start && used+gap+m > innerMain+wrapSlack {
+			lines = append(lines, vis[start:i:i])
+			start, used = i, 0
+		}
+		if i > start {
+			used += gap
+		}
+		used += m
+	}
+	return append(lines, vis[start:])
+}
+
+// wrapSlack absorbs rounding when a line's children add up to exactly
+// the room available.
+const wrapSlack = 1e-6
+
+// lineSizes lays out one wrapped line at innerMain and returns a copy of
+// the sizes (layout reuses its buffer), the main total and the line's
+// cross size.
+func (f *Flex) lineSizes(line []Widget, innerMain, innerCross float64) ([]Size, float64, float64) {
+	sizes, total := f.layout(line, innerMain, innerCross)
+	sizes = append([]Size(nil), sizes...)
+	cross := 0.0
+	for i, c := range line {
+		cross = max(cross, f.cross(sizes[i])+marginCross(f, c.WidgetBase()))
+	}
+	return sizes, total, cross
+}
+
+// measureLines is Measure for more than one wrapped line: as wide as
+// the longest line at its natural size, as tall as the lines together.
+func (f *Flex) measureLines(c Constraints, lines [][]Widget, innerMain, innerCross float64) Size {
+	mainUsed, cross := 0.0, f.gap()*float64(len(lines)-1)
+	for _, line := range lines {
+		_, natural := f.layout(line, Inf, innerCross)
+		mainUsed = max(mainUsed, min(natural, innerMain))
+		_, _, lc := f.lineSizes(line, innerMain, innerCross)
+		cross += lc
+	}
+	s := f.size(mainUsed, cross)
+	return c.Clamp(Size{s.W + f.Padding.H(), s.H + f.Padding.V()})
+}
+
+// arrangeLines places more than one wrapped line, stacked from the
+// start of the cross axis.
+func (f *Flex) arrangeLines(lines [][]Widget, inner gfx.Rect) {
+	innerMain := f.main(Size{inner.W, inner.H})
+	innerCross := f.cross(Size{inner.W, inner.H})
+	pos := 0.0
+	for _, line := range lines {
+		sizes, total, lc := f.lineSizes(line, innerMain, innerCross)
+		r := inner
+		if f.Axis == Horizontal {
+			r.Y, r.H = inner.Y+pos, lc
+		} else {
+			r.X, r.W = inner.X+pos, lc
+		}
+		f.place(line, sizes, total, r)
+		pos += lc + f.gap()
 	}
 }
 

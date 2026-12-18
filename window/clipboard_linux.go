@@ -77,13 +77,20 @@ const (
 // is dropped. Tests shorten it.
 var serveStall = 5 * time.Second
 
+// serveTotal is the longest one transfer may take, however steadily its
+// reader reads: a reader that drips a few bytes now and then would
+// otherwise keep its slot for good, and maxServing of them would leave
+// every other paste empty. Tests shorten it.
+var serveTotal = 60 * time.Second
+
 // serveSlots holds one token per transfer running; see maxServing.
 var serveSlots = make(chan struct{}, maxServing)
 
 // serve writes data to fd and closes it, from a goroutine, so a slow
 // reader never stalls the event loop. A reader that takes nothing for
 // serveStall gets what it was sent so far and then the end of the
-// data; one that keeps reading, however slowly, gets it all. With
+// data; one that keeps reading gets it all, unless the whole transfer
+// takes longer than serveTotal. With
 // maxServing transfers already running the fd is closed at once (an
 // empty paste), so readers that do not read cannot use up the process's
 // file descriptors.
@@ -105,8 +112,17 @@ func serve(fd int, data string) {
 			f.Close()
 			<-serveSlots
 		}()
+		end := time.Now().Add(serveTotal)
 		for len(data) > 0 {
-			f.SetWriteDeadline(time.Now().Add(serveStall))
+			now := time.Now()
+			if !now.Before(end) {
+				return // too slow over all: the reader gets what it took
+			}
+			dl := now.Add(serveStall)
+			if dl.After(end) {
+				dl = end
+			}
+			f.SetWriteDeadline(dl)
 			n, err := f.WriteString(data[:min(len(data), serveChunk)])
 			data = data[n:]
 			// A deadline that passed with some of the chunk taken is

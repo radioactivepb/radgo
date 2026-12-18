@@ -104,6 +104,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`intl/message`](../intl/message) | formats ICU MessageFormat (version 1) patterns and keeps catalogs of translated messages. |
 | [`intl/number`](../intl/number) | formats numbers for a locale as ECMA-402 Intl.NumberFormat does, from CLDR 48.2 data: decimal, percent, currency and unit styles; standard, scientific, engineering and compact notation; every rounding and sign option; and formatToParts. |
 | [`intl/plural`](../intl/plural) | selects CLDR plural categories (UTS #35 Part 3 "Language Plural Rules"), cardinal and ordinal, from a number's decimal form, and resolves plural ranges. |
+| [`intl/po`](../intl/po) | reads and writes GNU gettext catalogs: PO files, the text format translators and platforms such as Weblate work in, and the compiled MO files, and loads them into intl/message catalogs. |
 | [`intl/reltime`](../intl/reltime) | formats relative times for a locale as ECMA-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields. |
 | [`media`](../media) | holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |

@@ -118,9 +118,11 @@ func (d *DatePicker) Text() string {
 }
 
 // ThemeChanged drops the cached formatter, as the locale may change.
+// The widest date stays cached: widestDate makes it again when the face
+// or the formatter's locale and style differ.
 func (d *DatePicker) ThemeChanged() {
 	d.Button.ThemeChanged()
-	d.fmtr, d.wideF = nil, nil
+	d.fmtr = nil
 	d.cal.ThemeChanged()
 }
 

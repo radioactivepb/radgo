@@ -13872,10 +13872,11 @@ type Table struct {
     // PaintCell, if set, is called to draw each cell of a shown column
     // and reports whether it did; for false the table draws the cell's
     // text as usual. Use TableCell's Paint methods or draw anything.
-    // Cell still gives each cell's text: screen readers read it and
-    // PaintCell gets it as TableCell.Text, so give a drawn cell a
-    // fitting word ("Done", "42%") too. With PaintCell set, Cell is
-    // called for every cell painted.
+    // Cell must still be set, as without PaintCell: it gives each
+    // cell's text, which screen readers read and PaintCell gets as
+    // TableCell.Text, so give a drawn cell a fitting word ("Done",
+    // "42%") too. With PaintCell set, Cell is called for every cell
+    // painted.
     PaintCell func(p *Painter, c TableCell) bool
     // OnCellClick is called for a plain left click (no modifier key)
     // on a cell of a Clickable column (TableColumn.Clickable), after

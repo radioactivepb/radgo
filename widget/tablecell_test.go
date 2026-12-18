@@ -72,6 +72,19 @@ func TestTableHiddenColumns(t *testing.T) {
 	}
 	tb.ShowColumn(9, false) // out of range: nothing
 	tb.ShowColumn(-1, true)
+	// A hidden first column's edge sits at the table's start, where a
+	// press must reach the next column's header, not resize it.
+	tb.ShowColumn(0, false)
+	r.Frame()
+	sorts = nil
+	w0 := tb.Columns[0].Width
+	if e := tb.edgeAt(tb.endX(0)); e == 0 {
+		t.Error("a hidden first column has an edge to drag")
+	}
+	click(r, tb.endX(0)+1, h/2)
+	if len(sorts) != 1 || sorts[0] != 1 || tb.Columns[0].Width != w0 {
+		t.Errorf("press near x=1 with the first column hidden: sorted %v, first Width %v", sorts, tb.Columns[0].Width)
+	}
 }
 
 func TestTableColumnMenu(t *testing.T) {

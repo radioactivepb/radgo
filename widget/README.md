@@ -13650,7 +13650,7 @@ true true false
 func (r *SettingsRow) SetDescription(s string)
 ```
 
-SetDescription changes the description; "" hides it.
+SetDescription changes the description; "" hides it. The control's accessible description follows it unless the control already had another one when the row was made, as in NewSettingsRow.
 
 <a name="SettingsRow.SetHidden"></a>
 ### func (\*SettingsRow) SetHidden
@@ -13660,6 +13660,8 @@ func (r *SettingsRow) SetHidden(h bool)
 ```
 
 SetHidden hides the row whatever the search, or shows it again where the search lets it, such as for a setting that applies only while another is on.
+
+This method shadows Base.SetHidden. Base.SetHidden, called through WidgetBase or any Widget, changes only what is shown now, and the view undoes it at its next filter. Hidden reports whether the row is hidden now, by the app or by the search, not the app's choice.
 
 <a name="SettingsRow.Title"></a>
 ### func (\*SettingsRow) Title
@@ -13726,6 +13728,8 @@ func (s *SettingsSection) SetHidden(h bool)
 ```
 
 SetHidden hides the section whatever the search, or shows it again where the search lets it. (The view hides sections with no matching rows on its own; this is for the app's choice, such as a section that does not apply on this platform.)
+
+This method shadows Base.SetHidden. Base.SetHidden, called through WidgetBase or any Widget, changes only what is shown now, and the view undoes it at its next filter. Hidden reports whether the section is hidden now, by the app or by the search, not the app's choice.
 
 <a name="SettingsSection.SetTitle"></a>
 ### func (\*SettingsSection) SetTitle

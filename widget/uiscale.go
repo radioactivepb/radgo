@@ -42,7 +42,7 @@ var (
 
 // SetUIScale sets the user's UI scale (zoom): 1 is the normal size, 1.25
 // is a quarter larger. It composes with the window's HiDPI scale and,
-// while FollowSystem is on and KeepTextScale off, with the desktop's
+// while FollowSystem and FollowTextScale are on, with the desktop's
 // text size setting (window.AppearanceEvent.TextScale), so the UI
 // shown is the product of the two, limited to MinUIScale..MaxUIScale.
 // f is clamped to MinUIScale..MaxUIScale; NaN, infinite, zero and
@@ -136,6 +136,20 @@ func (r *Root) setDeskScale(f float64) {
 	r.zoomChanged()
 }
 
+// seedDeskScale takes the desktop's text scale from the window's App
+// before the first layout, so an app following it does not start at 1
+// and jump when the first AppearanceEvent arrives.
+func (r *Root) seedDeskScale() {
+	if r.hasLook || r.deskScale > 0 {
+		return
+	}
+	if w, ok := r.host.(*window.Window); ok && w.App() != nil {
+		if f := w.App().Appearance().TextScale; f > 0 && !math.IsInf(f, 0) {
+			r.deskScale = f
+		}
+	}
+}
+
 // zoomChanged lays out again at the new scale.
 func (r *Root) zoomChanged() {
 	r.needLayout, r.dirty = true, true
@@ -143,10 +157,11 @@ func (r *Root) zoomChanged() {
 }
 
 // zoom is the UI scale in effect: the user's times the desktop's text
-// scale where followed, within MinUIScale..MaxUIScale.
+// scale where followed (FollowSystem, as last acted on, and
+// FollowTextScale), within MinUIScale..MaxUIScale.
 func (r *Root) zoom() float64 {
 	z := r.UIScale()
-	if r.deskScale > 0 && !r.KeepTextScale {
+	if r.deskScale > 0 && r.FollowTextScale && r.following {
 		z *= r.deskScale
 	}
 	return clampRange(z, MinUIScale, MaxUIScale)

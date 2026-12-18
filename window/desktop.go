@@ -31,10 +31,10 @@ type AppearanceEvent struct {
 	// through the settings portal, and the "Text size" of Windows'
 	// accessibility settings. It is 0 where the desktop states none
 	// (macOS, KDE, a portal that does not pass GNOME's settings on).
-	// widget.Root applies it as part of its UI scale. Untested on a real
-	// desktop: reading it, and its change events (the portal's
-	// SettingChanged; WM_SETTINGCHANGE on Windows), have not been run
-	// on GNOME or Windows yet.
+	// widget.Root zooms its UI by it only when Root.FollowTextScale is
+	// set (off by default). Untested on a real desktop: reading it, and
+	// its change events (the portal's SettingChanged; WM_SETTINGCHANGE
+	// on Windows), have not been run on GNOME or Windows yet.
 	TextScale float64
 }
 

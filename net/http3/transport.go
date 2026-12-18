@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/net/altsvc"
+	"git.radon.win/radon/radlib-go/v2/net/idna"
 	"git.radon.win/radon/radlib-go/v2/net/quic"
 )
 
@@ -108,15 +109,24 @@ func (e *DialError) Unwrap() error { return e.Err }
 // (or the URL's host), checked as net/http checks them: a method that is
 // not an RFC 9110 token, or a host with a byte that no host and port can
 // have (a control character, space, "/", "?", "#", "@", "\" or a
-// non-ASCII byte, among others), is an error and nothing is sent. An
-// internationalized host name must be given in its ASCII form
-// ("xn--..."); it is not converted.
+// non-ASCII byte, among others), is an error and nothing is sent. As in
+// net/http, a host with non-ASCII bytes is first converted to its ASCII
+// (Punycode, "xn--...") form, keeping any port and a trailing dot, and
+// only a host that IDNA refuses is an error. net/http uses a lenient IDNA
+// profile for this; RoundTrip uses net/idna's stricter Lookup profile
+// without its DNS length check, so some hosts net/http would send are
+// refused. The URL's host is converted the same way for the dial address
+// and the TLS server name.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL == nil || req.URL.Scheme != "https" {
 		closeBody(req)
 		return nil, errors.New("http3: only https URLs are supported")
 	}
-	return t.RoundTripAlt(req, hostPort(req.URL.Host))
+	host := req.URL.Host
+	if a, err := asciiHostPort(host); err == nil {
+		host = a
+	}
+	return t.RoundTripAlt(req, hostPort(host))
 }
 
 // RoundTripAlt sends req to the HTTP/3 endpoint addr ("host:port"), which
@@ -132,8 +142,13 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 		closeBody(req)
 		return nil, err
 	}
+	serverName, err := asciiHostPort(req.URL.Hostname())
+	if err != nil {
+		closeBody(req)
+		return nil, fmt.Errorf("http3: invalid URL host %q: %v", req.URL.Hostname(), err)
+	}
 	for attempt := 0; ; attempt++ {
-		cc, err := t.conn(ctx, req.URL.Hostname(), addr)
+		cc, err := t.conn(ctx, serverName, addr)
 		if err != nil {
 			closeBody(req)
 			return nil, err
@@ -144,7 +159,7 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 		}
 		resp, err := cc.RoundTrip(ctx, &Request{Fields: fields, Body: body})
 		if err == ErrGoAway && attempt == 0 && (body == nil || req.GetBody != nil) {
-			t.drop(req.URL.Hostname(), addr, cc)
+			t.drop(serverName, addr, cc)
 			if body != nil {
 				// ErrGoAway comes before the stream opens, so body is
 				// unread; send a fresh copy and close this one.
@@ -161,7 +176,7 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 		if err != nil {
 			closeBody(req)
 			if !cc.Usable() {
-				t.drop(req.URL.Hostname(), addr, cc)
+				t.drop(serverName, addr, cc)
 			}
 			return nil, err
 		}
@@ -316,7 +331,8 @@ var hopByHop = map[string]bool{
 // not a token and a Host (or URL host) with bytes no host has, as
 // net/http's transports do: a gateway that copies ":method" or
 // ":authority" into an HTTP/1.1 request must not get CR, LF or a space
-// from them (#532).
+// from them (#532). A non-ASCII Host is converted to its ASCII form
+// first, as net/http does (#534).
 func requestFields(req *http.Request) ([]HeaderField, error) {
 	method := req.Method
 	if method == "" {
@@ -329,8 +345,12 @@ func requestFields(req *http.Request) ([]HeaderField, error) {
 	if authority == "" {
 		authority = req.URL.Host
 	}
-	if !validAuthority(authority) {
+	if a, err := asciiHostPort(authority); err != nil {
+		return nil, fmt.Errorf("http3: invalid Host %q: %v", authority, err)
+	} else if !validAuthority(a) {
 		return nil, fmt.Errorf("http3: invalid Host %q", authority)
+	} else {
+		authority = a
 	}
 	authority = strings.TrimSuffix(authority, ":443")
 	if _, ok := req.Header[":protocol"]; ok {
@@ -441,6 +461,44 @@ func validMethod(s string) bool {
 	}
 	return true
 }
+
+// asciiHostPort returns s, a host with an optional port, with a non-ASCII
+// host converted to its ASCII (Punycode) form by hostIDNA. net/http does
+// this with golang.org/x/net/http/httpguts.PunycodeHostPort, which uses
+// the lenient idna.Punycode profile; hostIDNA is the stricter Lookup
+// profile without its DNS length check. An
+// all-ASCII s is returned unchanged; the port and IPv6 literals, which
+// are ASCII, are left as they are. The error is IDNA's.
+func asciiHostPort(s string) (string, error) {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s, nil
+	}
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		a, err := hostIDNA.ToASCII(s)
+		if err != nil {
+			return "", err
+		}
+		return a, nil
+	}
+	a, err := hostIDNA.ToASCII(host)
+	if err != nil {
+		return "", err
+	}
+	return net.JoinHostPort(a, port), nil
+}
+
+// hostIDNA is idna.Lookup without the DNS length check, which refuses the
+// empty root label of a fully qualified name ("bücher.example."). The
+// byte check that follows still applies.
+var hostIDNA = func() *idna.Profile { p := *idna.Lookup; p.VerifyDNSLength = false; return &p }()
 
 // validAuthority reports whether s has only bytes that an RFC 3986 host
 // with an optional port can have: letters, digits, the other unreserved
@@ -633,6 +691,9 @@ func (t *AltSvcTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			host := e.Host
 			if host == "" {
 				host = req.URL.Hostname()
+				if a, err := asciiHostPort(host); err == nil {
+					host = a
+				}
 			}
 			addr := net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(e.Port))
 			resp, err := t.H3.RoundTripAlt(req, addr)

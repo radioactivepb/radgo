@@ -103,6 +103,14 @@ func (e *DialError) Unwrap() error { return e.Err }
 // a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends
 // as is; browsers send it as %20. Extended CONNECT (a ":protocol" entry in
 // req.Header, RFC 9220) is not supported and is an error.
+//
+// The :method and :authority pseudo-headers are req.Method and req.Host
+// (or the URL's host), checked as net/http checks them: a method that is
+// not an RFC 9110 token, or a host with a byte that no host and port can
+// have (a control character, space, "/", "?", "#", "@", "\" or a
+// non-ASCII byte, among others), is an error and nothing is sent. An
+// internationalized host name must be given in its ASCII form
+// ("xn--..."); it is not converted.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL == nil || req.URL.Scheme != "https" {
 		closeBody(req)
@@ -304,15 +312,25 @@ var hopByHop = map[string]bool{
 
 // requestFields converts an http.Request into HTTP/3 field order:
 // pseudo-headers, then header fields sorted by name (http.Header is a map,
-// so a stable order is the best available).
+// so a stable order is the best available). It refuses a method that is
+// not a token and a Host (or URL host) with bytes no host has, as
+// net/http's transports do: a gateway that copies ":method" or
+// ":authority" into an HTTP/1.1 request must not get CR, LF or a space
+// from them (#532).
 func requestFields(req *http.Request) ([]HeaderField, error) {
 	method := req.Method
 	if method == "" {
 		method = "GET"
 	}
+	if !validMethod(method) {
+		return nil, fmt.Errorf("http3: invalid method %q", method)
+	}
 	authority := req.Host
 	if authority == "" {
 		authority = req.URL.Host
+	}
+	if !validAuthority(authority) {
+		return nil, fmt.Errorf("http3: invalid Host %q", authority)
 	}
 	authority = strings.TrimSuffix(authority, ":443")
 	if _, ok := req.Header[":protocol"]; ok {
@@ -400,6 +418,44 @@ func validPseudoPath(v, method string) bool {
 	}
 	for i := 0; i < len(v); i++ {
 		if c := v[i]; c <= ' ' || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// validMethod reports whether s is an RFC 9110 token (section 5.6.2), which
+// a method must be (section 9.1).
+func validMethod(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validAuthority reports whether s has only bytes that an RFC 3986 host
+// with an optional port can have: letters, digits, the other unreserved
+// characters and the sub-delims, "%" (percent-encoding and IPv6 zones),
+// ":", "[" and "]". This is the check net/http makes on a Host; like it,
+// it does not parse the host. It leaves out control characters, space,
+// non-ASCII bytes, "/", "?", "#", "\", quotes, and "@": ":authority" must
+// not carry userinfo (RFC 9114 4.3.1).
+func validAuthority(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case strings.IndexByte("-._~!$&'()*+,;=%:[]", c) >= 0:
+		default:
 			return false
 		}
 	}

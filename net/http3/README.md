@@ -470,6 +470,8 @@ Errors: a non\-https URL is an error. A failure to reach the server or complete 
 
 The :path pseudo\-header is req.URL.RequestURI() with any "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so URL.Opaque may be "//host/path". A :path that is still not an origin\-form target (or "\*" for OPTIONS), or that holds a control character, space or DEL, is an error and nothing is sent. That includes a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends as is; browsers send it as %20. Extended CONNECT (a ":protocol" entry in req.Header, RFC 9220) is not supported and is an error.
 
+The :method and :authority pseudo\-headers are req.Method and req.Host (or the URL's host), checked as net/http checks them: a method that is not an RFC 9110 token, or a host with a byte that no host and port can have (a control character, space, "/", "?", "\#", "@", "\\" or a non\-ASCII byte, among others), is an error and nothing is sent. An internationalized host name must be given in its ASCII form ("xn\-\-..."); it is not converted.
+
 <details><summary>Example</summary>
 <p>
 

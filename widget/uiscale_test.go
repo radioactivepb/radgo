@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -447,14 +448,18 @@ func TestUIScaleScrollCopy(t *testing.T) {
 // every zoom it uses.
 const uiScaleW, uiScaleH = 660, 495
 
-// uiScaleScrollRun is issue254Run with a UI scale, and a zoom change
-// half way.
+// uiScaleScrollRun is issue254Run with a UI scale, a zoom change half
+// way, and a clock that steps 0.6 s a frame, so a focused field's caret
+// blinks between scrolls (its damage alone then repaints a frame whose
+// buffer missed the last scroll).
 func uiScaleScrollRun(t *testing.T, hostScale, zoom float64, content func() (Widget, *scrollState, func())) (painted float64) {
 	t.Helper()
 	for _, buffers := range []int{1, 2} {
 		ah := newAgedHost(uiScaleW, uiScaleH, buffers)
 		ah.scale = hostScale
 		r := NewRoot(copyHost{ah}, testTheme(t, Light))
+		now := time.Unix(1000, 0)
+		r.clock = func() time.Time { return now }
 		r.SetUIScale(zoom)
 		c, s, prep := content()
 		r.SetContent(c)
@@ -463,6 +468,7 @@ func uiScaleScrollRun(t *testing.T, hostScale, zoom float64, content func() (Wid
 		}
 		frame := func(what string) {
 			t.Helper()
+			now = now.Add(600 * time.Millisecond)
 			if err := r.Frame(); err != nil {
 				t.Fatal(err)
 			}
@@ -475,13 +481,20 @@ func uiScaleScrollRun(t *testing.T, hostScale, zoom float64, content func() (Wid
 		for i := 0; i < 4; i++ {
 			frame("start")
 		}
+		// A frame with only the caret's blink, after a scroll.
+		blink := func(what string) {
+			t.Helper()
+			frame(what + ", then a blink")
+		}
 		scroll := func(i int, d gfx.Point) {
 			before := s.off
 			s.scrollBy(d, false)
 			if s.off == before {
 				t.Fatalf("scroll %d by %v did not move the view", i, d)
 			}
-			frame(fmt.Sprint("scroll ", i, " by ", d, " at zoom ", r.zoom()))
+			what := fmt.Sprint("scroll ", i, " by ", d, " at zoom ", r.zoom())
+			frame(what)
+			blink(what)
 		}
 		for i, d := range issue254Scrolls {
 			scroll(i, d)

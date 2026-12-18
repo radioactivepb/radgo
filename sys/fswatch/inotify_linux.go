@@ -42,7 +42,14 @@ type moveFrom struct {
 	wd   int
 	name string
 	full string // under the first path of wd
+	read int    // the read of loop it came in, counted from 1; 0 until loop sets it
 }
+
+// moveReads is how many later reads of the inotify descriptor an unpaired
+// IN_MOVED_FROM is kept for. The two halves of a rename are queued one
+// after the other, but a read can end between them; a source that is
+// still unpaired after this many reads was moved out of the watched tree.
+const moveReads = 3
 
 func newNative(w *Watcher) (backend, error) {
 	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
@@ -269,7 +276,7 @@ func (in *inotify) loop() {
 	defer in.w.wg.Done()
 	buf := make([]byte, 64<<10)
 	moves := map[uint32]moveFrom{}
-	for {
+	for read := 1; ; read++ {
 		n, err := in.f.Read(buf)
 		if err != nil {
 			if !errors.Is(err, os.ErrClosed) {
@@ -277,7 +284,11 @@ func (in *inotify) loop() {
 			}
 			return
 		}
-		clear(moves)
+		for c, mf := range moves {
+			if read-mf.read > moveReads {
+				delete(moves, c)
+			}
+		}
 		for off := 0; off+syscall.SizeofInotifyEvent <= n; {
 			wd := int(int32(binary.NativeEndian.Uint32(buf[off:])))
 			mask := binary.NativeEndian.Uint32(buf[off+4:])
@@ -296,6 +307,12 @@ func (in *inotify) loop() {
 				}
 			}
 			in.handle(wd, mask, cookie, string(name), moves)
+		}
+		for c, mf := range moves {
+			if mf.read == 0 {
+				mf.read = read
+				moves[c] = mf
+			}
 		}
 	}
 }
@@ -337,6 +354,9 @@ func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[ui
 	}
 	for _, base := range bases {
 		in.emit(base, wd, mask, cookie, name, selfDir, moves)
+	}
+	if mask&syscall.IN_MOVED_TO != 0 {
+		delete(moves, cookie) // paired; the cookie is not used again
 	}
 }
 

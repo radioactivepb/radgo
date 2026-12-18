@@ -358,7 +358,7 @@ type Root struct {
 
 	// keepWindow, if set, is told of each resize and state change of the
 	// host window (StateKeeper.Window).
-	keepWindow func()
+	keepWindow func(resize bool)
 
 	locale  *locale.Tag // nil until asked: the environment's
 	strings *Strings    // SetStrings, filled; nil means English
@@ -1825,7 +1825,7 @@ func (r *Root) Handle(ev window.Event) {
 			return
 		}
 		if _, ok := ev.(window.ResizeEvent); ok && r.keepWindow != nil {
-			r.keepWindow()
+			r.keepWindow(true)
 		}
 		r.Layout()
 	case window.CloseEvent:
@@ -1916,7 +1916,7 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.StateEvent:
 		if from == nil && r.keepWindow != nil {
-			r.keepWindow()
+			r.keepWindow(false)
 		}
 		if r.OnEvent != nil {
 			r.OnEvent(ev)

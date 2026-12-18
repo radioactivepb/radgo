@@ -68,10 +68,17 @@ func TestIssue528HostOverrideHasOwnEntry(t *testing.T) {
 // (its URL and a same-origin Location, which the server writes with the
 // Host it was asked for) and no other host's.
 func TestIssue528HostOverrideInvalidation(t *testing.T) {
+	var backend string // srv's address, set before the first request
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
-			w.Header().Set("Location", "http://"+r.Host+"/item")
-			w.Header().Set("Content-Location", "/list")
+			if r.URL.Path == "/post-backend" {
+				// A server that names itself by the address it was
+				// reached at, not by the Host it was asked for.
+				w.Header().Set("Location", "http://"+backend+"/backend-item")
+			} else {
+				w.Header().Set("Location", "http://"+r.Host+"/item")
+				w.Header().Set("Content-Location", "/list")
+			}
 			w.WriteHeader(201)
 			return
 		}
@@ -79,6 +86,7 @@ func TestIssue528HostOverrideInvalidation(t *testing.T) {
 		io.WriteString(w, r.Host+r.URL.Path)
 	}))
 	defer srv.Close()
+	backend = srv.Listener.Addr().String()
 	tr := &Transport{}
 	defer tr.Close()
 	cl := &http.Client{Transport: tr}
@@ -109,6 +117,21 @@ func TestIssue528HostOverrideInvalidation(t *testing.T) {
 			if s := do("GET", host, p); s != "radlib; hit" {
 				t.Errorf("Host %q %s after POST to a.example: Cache-Status %q, want a hit", host, p, s)
 			}
+		}
+	}
+
+	// A Location with the backend's address (req.URL.Host) is the same
+	// server too: it invalidates the entry of the same Host override.
+	for _, host := range []string{"a.example", "b.example", ""} {
+		do("GET", host, "/backend-item")
+	}
+	do("POST", "a.example", "/post-backend")
+	if s := do("GET", "a.example", "/backend-item"); s != "radlib; fwd=miss; stored" {
+		t.Errorf("a.example/backend-item after POST: Cache-Status %q, want a miss", s)
+	}
+	for _, host := range []string{"b.example", ""} {
+		if s := do("GET", host, "/backend-item"); s != "radlib; hit" {
+			t.Errorf("Host %q /backend-item after POST to a.example: Cache-Status %q, want a hit", host, s)
 		}
 	}
 }

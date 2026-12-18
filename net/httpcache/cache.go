@@ -545,7 +545,9 @@ func safeMethod(m string) bool {
 // Location and Content-Location (RFC 9111 4.4). With a Host override the
 // server's origin has req.Host as its host, so the two fields are resolved
 // and compared against that, and the entries removed are those of the
-// same override.
+// same override. A server may also name itself by the address it was
+// reached at, so with an override a field whose host is req.URL.Host is
+// of the same origin too.
 func (t *Transport) invalidate(partition string, req *http.Request, resp *http.Response) {
 	k := requestKey(partition, req, req.URL)
 	t.write(k, func() { t.Store.Delete(k) })
@@ -557,7 +559,8 @@ func (t *Transport) invalidate(partition string, req *http.Request, resp *http.R
 	}
 	for _, h := range []string{"Location", "Content-Location"} {
 		if v := resp.Header.Get(h); v != "" {
-			if lu, err := target.Parse(v); err == nil && lu.Scheme == target.Scheme && lu.Host == target.Host {
+			if lu, err := target.Parse(v); err == nil && lu.Scheme == target.Scheme &&
+				(lu.Host == target.Host || lu.Host == req.URL.Host) {
 				lu.Host = req.URL.Host
 				lk := requestKey(partition, req, lu)
 				t.write(lk, func() { t.Store.Delete(lk) })

@@ -497,6 +497,12 @@ func TestAppTabs(t *testing.T) {
 	}
 }
 
+// notesPreviewTop is where the preview starts inside its scroll view's
+// content (its padding).
+func notesPreviewTop(a *App) float64 {
+	return a.preview.WindowRect().Y - a.previewView.WindowRect().Y + a.previewView.Offset().Y
+}
+
 func TestAppScrollSync(t *testing.T) {
 	var sb strings.Builder
 	for i := 1; i <= 40; i++ {
@@ -504,14 +510,14 @@ func TestAppScrollSync(t *testing.T) {
 	}
 	a, _ := newTestApp(t, map[string]string{"Long.md": sb.String()})
 	a.root.Frame()
-	a.lastEdit = time.Time{}
+	a.scrollSync.Hold = time.Nanosecond // opening the note changed the preview just now
 	// Scroll the editor to section 20: the preview shows section 20.
 	src := a.editor.Text()
 	at := strings.Index(src, "## Section 20\n")
 	off := a.editor.Offset().Y
 	a.editor.ScrollTo(gfx.Point{Y: a.editor.TextRect(at).Y + off})
 	a.root.Frame()
-	b, _, ok := a.preview.BlockAt(gfx.Point{X: 50, Y: a.previewView.Offset().Y - a.previewTop() + 4})
+	b, _, ok := a.preview.BlockAt(gfx.Point{X: 50, Y: a.previewView.Offset().Y - notesPreviewTop(a) + 4})
 	if !ok || !strings.HasPrefix(src[b.Source:], "## Section 20") {
 		got := ""
 		if ok {
@@ -525,7 +531,7 @@ func TestAppScrollSync(t *testing.T) {
 	if !ok || bl.Source != at30 {
 		t.Fatal("no block for section 30")
 	}
-	a.previewView.ScrollTo(gfx.Point{Y: a.previewTop() + r.Y})
+	a.previewView.ScrollTo(gfx.Point{Y: notesPreviewTop(a) + r.Y})
 	a.root.Frame()
 	if top := a.editor.TextAt(gfx.Point{X: 8, Y: 2}); top < at30-2 || top > at30+20 {
 		t.Fatalf("editor top at %d (%q), want near %d", top, src[top:min(len(src), top+20)], at30)

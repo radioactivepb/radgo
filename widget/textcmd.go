@@ -1,0 +1,300 @@
+package widget
+
+import (
+	"strconv"
+	"strings"
+)
+
+// Text editing commands shared by TextArea and CodeEditor: the
+// formatting a Markdown or chat toolbar offers (bold, code, heading,
+// list, quote, link), indenting lines, and continuing a list on Enter.
+// Each command is one undo step and does nothing on a read-only editor.
+
+// textCmdTarget is what the commands need from an editor.
+type textCmdTarget interface {
+	Selection() (start, end int)
+	Select(anchor, caret int)
+	Replace(start, end int, s string)
+	ReadOnly() bool
+	cmdLen() int
+	cmdSlice(a, b int) string
+	cmdLine(off int) (start, end int) // the line holding off, without its break
+	cmdIndent() string                // one indent level
+	cmdNewline() string               // the line break Enter inserts
+}
+
+func (a *TextArea) cmdLen() int              { return len(a.ed.text) }
+func (a *TextArea) cmdSlice(i, j int) string { return a.ed.text[i:j] }
+func (a *TextArea) cmdNewline() string       { return "\n" }
+func (a *TextArea) cmdLine(off int) (int, int) {
+	t := a.ed.text
+	start := strings.LastIndexByte(t[:off], '\n') + 1
+	end := len(t)
+	if i := strings.IndexByte(t[off:], '\n'); i >= 0 {
+		end = off + i
+	}
+	return start, end
+}
+func (a *TextArea) cmdIndent() string {
+	if a.ed.indent == "" {
+		return "\t"
+	}
+	return a.ed.indent
+}
+
+func (c *CodeEditor) cmdLen() int              { return c.buf.Len() }
+func (c *CodeEditor) cmdSlice(i, j int) string { return c.slice(i, j) }
+func (c *CodeEditor) cmdNewline() string       { return c.newline() }
+func (c *CodeEditor) cmdIndent() string        { return c.indentUnit() }
+func (c *CodeEditor) cmdLine(off int) (int, int) {
+	ln := c.buf.LineOf(off)
+	return c.buf.LineStart(ln), c.buf.LineEnd(ln)
+}
+
+// WrapSelection puts before and after around the selection, as a Bold
+// or Code button does ("**", "**"). When the markers are already there,
+// just outside the selection or at its two ends, it takes them off
+// instead, so the same button toggles. With nothing selected it inserts
+// before+placeholder+after and selects placeholder, ready to type over
+// (an empty placeholder leaves the caret between the markers). It is
+// one undo step and does nothing on a read-only area.
+func (a *TextArea) WrapSelection(before, after, placeholder string) {
+	wrapSelection(a, before, after, placeholder)
+}
+
+// ToggleLinePrefix adds prefix ("# ", "- ", "> ", "1. ") to the start of
+// every line the selection touches, or takes it off when every line
+// already has it. Blank lines in a selection of several lines are left
+// alone. A selection that ends at the start of a line leaves that line
+// out. The caret goes to the end of the last line. It is one undo step
+// and does nothing on a read-only area.
+func (a *TextArea) ToggleLinePrefix(prefix string) { toggleLinePrefix(a, prefix) }
+
+// IndentLines adds one indent level (see SetIndent; a tab when it is
+// empty) to the start of every non-blank line the selection touches,
+// and selects those lines. Unlike the Tab key it never replaces the
+// selection or inserts at the caret. It is one undo step and does
+// nothing on a read-only area.
+func (a *TextArea) IndentLines() { indentLines(a, false) }
+
+// OutdentLines takes one indent level off every line the selection
+// touches: the indent text, a tab, or up to as many spaces as the
+// indent is long. It is one undo step and does nothing on a read-only
+// area.
+func (a *TextArea) OutdentLines() { indentLines(a, true) }
+
+// InsertLink replaces the selection with a Markdown link,
+// "[selection](url)", and selects url, ready to type over. With nothing
+// selected, label is the link text. It is one undo step and does
+// nothing on a read-only area.
+func (a *TextArea) InsertLink(label, url string) { insertLink(a, label, url) }
+
+// WrapSelection is TextArea.WrapSelection for a code editor.
+func (c *CodeEditor) WrapSelection(before, after, placeholder string) {
+	wrapSelection(c, before, after, placeholder)
+}
+
+// ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
+func (c *CodeEditor) ToggleLinePrefix(prefix string) { toggleLinePrefix(c, prefix) }
+
+// IndentLines adds one indent level (a tab with UseTabs, else TabWidth
+// spaces) to every non-blank line the selection touches, as
+// TextArea.IndentLines does.
+func (c *CodeEditor) IndentLines() { indentLines(c, false) }
+
+// OutdentLines takes one indent level off every line the selection
+// touches, as TextArea.OutdentLines does.
+func (c *CodeEditor) OutdentLines() { indentLines(c, true) }
+
+// InsertLink is TextArea.InsertLink for a code editor.
+func (c *CodeEditor) InsertLink(label, url string) { insertLink(c, label, url) }
+
+func wrapSelection(t textCmdTarget, before, after, placeholder string) {
+	if t.ReadOnly() || before == "" && after == "" {
+		return
+	}
+	s, e := t.Selection()
+	n := t.cmdLen()
+	lb, la := len(before), len(after)
+	sel := t.cmdSlice(s, e)
+	switch {
+	case s >= lb && e+la <= n && t.cmdSlice(s-lb, s) == before && t.cmdSlice(e, e+la) == after &&
+		(sel != "" || before != after):
+		// The markers sit just outside the selection: take them off. A
+		// bare caret between two equal markers ("**|**" is not "|") is
+		// left out: it is more likely the middle of "****" being typed.
+		t.Replace(s-lb, e+la, sel)
+		t.Select(s-lb, e-lb)
+	case sel != "" && len(sel) >= lb+la && strings.HasPrefix(sel, before) && strings.HasSuffix(sel, after):
+		inner := sel[lb : len(sel)-la]
+		t.Replace(s, e, inner)
+		t.Select(s, s+len(inner))
+	case sel == "":
+		t.Replace(s, e, before+placeholder+after)
+		t.Select(s+lb, s+lb+len(placeholder))
+	default:
+		t.Replace(s, e, before+sel+after)
+		t.Select(s+lb, s+lb+len(sel))
+	}
+}
+
+// selectedLines returns the byte range of the whole lines the selection
+// touches, from the start of the first to the end of the last (before
+// its line break). A selection ending at a line start leaves that line
+// out.
+func selectedLines(t textCmdTarget) (start, end int) {
+	s, e := t.Selection()
+	if e > s && t.cmdSlice(e-1, e) == "\n" {
+		e--
+	}
+	start, _ = t.cmdLine(s)
+	_, end = t.cmdLine(e)
+	return start, end
+}
+
+// blank reports whether a line holds only white space.
+func blank(l string) bool { return strings.TrimSpace(l) == "" }
+
+func toggleLinePrefix(t textCmdTarget, prefix string) {
+	if t.ReadOnly() || prefix == "" {
+		return
+	}
+	ls, le := selectedLines(t)
+	old := t.cmdSlice(ls, le)
+	lines := strings.Split(old, "\n")
+	skipBlank := len(lines) > 1
+	all := true
+	for _, l := range lines {
+		if !(skipBlank && blank(l)) && !strings.HasPrefix(l, prefix) {
+			all = false
+			break
+		}
+	}
+	for i, l := range lines {
+		switch {
+		case skipBlank && blank(l):
+		case all:
+			lines[i] = l[len(prefix):]
+		default:
+			lines[i] = prefix + l
+		}
+	}
+	out := strings.Join(lines, "\n")
+	if out == old {
+		return
+	}
+	t.Replace(ls, le, out)
+	t.Select(ls+len(out), ls+len(out))
+}
+
+func indentLines(t textCmdTarget, out bool) {
+	if t.ReadOnly() {
+		return
+	}
+	unit := t.cmdIndent()
+	ls, le := selectedLines(t)
+	old := t.cmdSlice(ls, le)
+	lines := strings.Split(old, "\n")
+	for i, l := range lines {
+		switch {
+		case !out:
+			if !blank(l) {
+				lines[i] = unit + l
+			}
+		case strings.HasPrefix(l, unit):
+			lines[i] = l[len(unit):]
+		case strings.HasPrefix(l, "\t"):
+			lines[i] = l[1:]
+		default:
+			n := min(len(unit), len(l)-len(strings.TrimLeft(l, " ")))
+			lines[i] = l[n:]
+		}
+	}
+	s := strings.Join(lines, "\n")
+	if s == old {
+		return
+	}
+	t.Replace(ls, le, s)
+	t.Select(ls, ls+len(s))
+}
+
+func insertLink(t textCmdTarget, label, url string) {
+	if t.ReadOnly() {
+		return
+	}
+	s, e := t.Selection()
+	if s < e {
+		label = t.cmdSlice(s, e)
+	}
+	t.Replace(s, e, "["+label+"]("+url+")")
+	u := s + len(label) + 3
+	t.Select(u, u+len(url))
+}
+
+// listMarker returns the indentation and marker a Markdown list item or
+// block quote line starts with ("  - ", "1. ", "- [x] ", "> "), and the
+// marker for the next item: the number one more, a task box unticked.
+// ok is false for any other line.
+func listMarker(line string) (lead, next string, ok bool) {
+	rest := strings.TrimLeft(line, " \t")
+	ind := line[:len(line)-len(rest)]
+	if strings.HasPrefix(rest, ">") {
+		m := ">"
+		if strings.HasPrefix(rest, "> ") {
+			m = "> "
+		}
+		return ind + m, ind + m, true
+	}
+	var m, nm string
+	switch {
+	case len(rest) >= 2 && strings.ContainsRune("-*+", rune(rest[0])) && (rest[1] == ' ' || rest[1] == '\t'):
+		m, nm = rest[:2], rest[:2]
+	default:
+		d := 0
+		for d < len(rest) && d < 9 && rest[d] >= '0' && rest[d] <= '9' {
+			d++
+		}
+		if d == 0 || d+1 >= len(rest) || (rest[d] != '.' && rest[d] != ')') || (rest[d+1] != ' ' && rest[d+1] != '\t') {
+			return "", "", false
+		}
+		v, _ := strconv.Atoi(rest[:d])
+		m = rest[:d+2]
+		nm = strconv.Itoa(v+1) + rest[d:d+2]
+	}
+	if r := rest[len(m):]; len(r) >= 4 && r[0] == '[' && strings.ContainsRune(" xX", rune(r[1])) && r[2] == ']' && (r[3] == ' ' || r[3] == '\t') {
+		m += r[:4]
+		nm += "[ ]" + r[3:4]
+	}
+	return ind + m, ind + nm, true
+}
+
+// continueList handles Enter on a Markdown list item or quote line:
+// with text after the marker it starts the next item on a new line;
+// on an empty item it ends the list, taking the marker off. It reports
+// false, leaving Enter to the editor, anywhere else: a line that is no
+// item, a caret inside the marker, or a selection across lines.
+func continueList(t textCmdTarget) bool {
+	if t.ReadOnly() {
+		return false
+	}
+	s, e := t.Selection()
+	ls, le := t.cmdLine(s)
+	if e > le {
+		return false
+	}
+	line := t.cmdSlice(ls, le)
+	lead, next, ok := listMarker(line)
+	if !ok || s-ls < len(lead) {
+		return false
+	}
+	if blank(line[len(lead):]) {
+		// An empty item: Enter ends the list.
+		t.Replace(ls, le, "")
+		t.Select(ls, ls)
+		return true
+	}
+	ins := t.cmdNewline() + next
+	t.Replace(s, e, ins)
+	t.Select(s+len(ins), s+len(ins))
+	return true
+}

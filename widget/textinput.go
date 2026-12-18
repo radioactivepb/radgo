@@ -646,6 +646,12 @@ type TextArea struct {
 	// by the user or the program, with the selection's byte range (start
 	// equals end for a bare caret). Status bars use it for "Ln, Col".
 	OnSelect func(start, end int)
+	// ContinueLists makes Enter on a Markdown list item or block quote
+	// line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
+	// one more and with its task box unticked; Enter on an empty item
+	// ends the list, taking its marker off. It is off with a Filter that
+	// refuses '\n' or a MaxLength.
+	ContinueLists bool
 
 	noWrap  bool
 	lastSel [2]int
@@ -1044,6 +1050,9 @@ func (a *TextArea) event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if a.listEnter(e) {
+			return true
+		}
 		if a.ed.key(e, a.rect.H) {
 			a.sync(true)
 			return true
@@ -1088,6 +1097,16 @@ func dropText(mime string, data []byte, sep string) string {
 		out = append(out, fileURLPath(line, runtime.GOOS == "windows"))
 	}
 	return strings.Join(out, sep)
+}
+
+// listEnter handles Enter for ContinueLists.
+func (a *TextArea) listEnter(e *KeyEvent) bool {
+	if !a.ContinueLists || !e.Pressed || (e.Key != window.KeyEnter && e.Key != window.KeyKPEnter) ||
+		e.Mods&^(window.ModCapsLock|window.ModNumLock) != 0 || a.ed.preedit != "" || a.ed.maxLen > 0 ||
+		(a.Filter != nil && !a.Filter('\n')) {
+		return false
+	}
+	return continueList(a)
 }
 
 // AcceptDrop takes dropped text, or files as their paths.

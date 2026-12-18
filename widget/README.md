@@ -65,9 +65,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -827,6 +825,22 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type SearchField](<#SearchField>)
   - [func NewSearchField(placeholder string, onSearch func(string)) \*SearchField](<#NewSearchField>)
   - [func (s \*SearchField) Clear()](<#SearchField.Clear>)
+- [type SeekBar](<#SeekBar>)
+  - [func NewSeekBar(duration time.Duration, onSeek func(pos time.Duration)) \*SeekBar](<#NewSeekBar>)
+  - [func (s \*SeekBar) Access(c \*AccessContext)](<#SeekBar.Access>)
+  - [func (s \*SeekBar) AccessRequest(key int, r a11y.Request) bool](<#SeekBar.AccessRequest>)
+  - [func (s \*SeekBar) Buffered() (start, end time.Duration)](<#SeekBar.Buffered>)
+  - [func (s \*SeekBar) Duration() time.Duration](<#SeekBar.Duration>)
+  - [func (s \*SeekBar) Event(e Event) bool](<#SeekBar.Event>)
+  - [func (s \*SeekBar) Measure(c Constraints) Size](<#SeekBar.Measure>)
+  - [func (s \*SeekBar) Overflows() bool](<#SeekBar.Overflows>)
+  - [func (s \*SeekBar) Paint(p \*Painter)](<#SeekBar.Paint>)
+  - [func (s \*SeekBar) PaintsHover() bool](<#SeekBar.PaintsHover>)
+  - [func (s \*SeekBar) Position() time.Duration](<#SeekBar.Position>)
+  - [func (s \*SeekBar) SetBuffered(start, end time.Duration)](<#SeekBar.SetBuffered>)
+  - [func (s \*SeekBar) SetDuration(d time.Duration)](<#SeekBar.SetDuration>)
+  - [func (s \*SeekBar) SetPosition(pos time.Duration)](<#SeekBar.SetPosition>)
+  - [func (s \*SeekBar) ThemeChanged()](<#SeekBar.ThemeChanged>)
 - [type SegmentedControl](<#SegmentedControl>)
   - [func NewSegmentedControl(onChange func(index int), labels ...string) \*SegmentedControl](<#NewSegmentedControl>)
   - [func (s \*SegmentedControl) Access(c \*AccessContext)](<#SegmentedControl.Access>)
@@ -844,22 +858,6 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*SegmentedControl) SetSegmentIcon(i int, ic Icon)](<#SegmentedControl.SetSegmentIcon>)
   - [func (s \*SegmentedControl) SetSegmentLabel(i int, label string)](<#SegmentedControl.SetSegmentLabel>)
   - [func (s \*SegmentedControl) ThemeChanged()](<#SegmentedControl.ThemeChanged>)
-- [type SeekBar](<#SeekBar>)
-  - [func NewSeekBar(duration time.Duration, onSeek func(pos time.Duration)) \*SeekBar](<#NewSeekBar>)
-  - [func (s \*SeekBar) Access(c \*AccessContext)](<#SeekBar.Access>)
-  - [func (s \*SeekBar) AccessRequest(key int, r a11y.Request) bool](<#SeekBar.AccessRequest>)
-  - [func (s \*SeekBar) Buffered() (start, end time.Duration)](<#SeekBar.Buffered>)
-  - [func (s \*SeekBar) Duration() time.Duration](<#SeekBar.Duration>)
-  - [func (s \*SeekBar) Event(e Event) bool](<#SeekBar.Event>)
-  - [func (s \*SeekBar) Measure(c Constraints) Size](<#SeekBar.Measure>)
-  - [func (s \*SeekBar) Overflows() bool](<#SeekBar.Overflows>)
-  - [func (s \*SeekBar) Paint(p \*Painter)](<#SeekBar.Paint>)
-  - [func (s \*SeekBar) PaintsHover() bool](<#SeekBar.PaintsHover>)
-  - [func (s \*SeekBar) Position() time.Duration](<#SeekBar.Position>)
-  - [func (s \*SeekBar) SetBuffered(start, end time.Duration)](<#SeekBar.SetBuffered>)
-  - [func (s \*SeekBar) SetDuration(d time.Duration)](<#SeekBar.SetDuration>)
-  - [func (s \*SeekBar) SetPosition(pos time.Duration)](<#SeekBar.SetPosition>)
-  - [func (s \*SeekBar) ThemeChanged()](<#SeekBar.ThemeChanged>)
 - [type Separator](<#Separator>)
   - [func NewSeparator() \*Separator](<#NewSeparator>)
   - [func (s \*Separator) Access(c \*AccessContext)](<#Separator.Access>)
@@ -1367,6 +1365,8 @@ func DecodeAnimation(data []byte, opt *AnimationOptions) (*anim.Animation, error
 DecodeAnimation decodes an animated GIF, APNG or WebP for Image.SetAnimation, using the decoders of radlib's image/gifanim, image/apng and image/webp. The format is told from the data. A still GIF, PNG or WebP decodes to an animation of one frame. Data past the limits fails with the decoder's ErrTooLarge; data of another format fails with ErrAnimationFormat.
 
 It does not touch the widget tree, so it may run on any goroutine (decode in the background, then call SetAnimation through Root.Post).
+
+Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop.
 
 <details><summary>Example</summary>
 <p>
@@ -7825,6 +7825,8 @@ Frames advance only while the Image is painted: when it, or a widget around it, 
 
 The Image reads a's frames while it plays; a must not change afterwards. SetImage or another SetAnimation ends it. A single\-frame animation is shown as a still picture.
 
+Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop.
+
 <details><summary>Example</summary>
 <p>
 
@@ -11454,28 +11456,6 @@ func (s *SearchField) Clear()
 
 Clear empties the field and runs OnSearch with "" at once, unless that is what it last ran with.
 
-<a name="SegmentedControl"></a>
-## type SegmentedControl
-
-SegmentedControl is a row of joined buttons of which exactly one is selected: a compact choice between two to five options, such as a settings page's "Light | Dark | System" or a view switch "List | Grid". It is the same choice as a RadioGroup with a different look; use radios for longer labels or more options, which a segmented control does not wrap or scroll.
-
-All segments are as wide as the widest, so the control's natural width is that times the number of segments. Given more room it stretches the segments evenly; given less it truncates their labels. Like a Button it keeps its natural height, centred, when its container stretches it.
-
-Mouse and touch: a press on a segment selects it. Keyboard: the control is one Tab stop; Left and Right (mirrored in a right\-to\-left layout) select the previous and next segment, without wrapping, and Home and End the first and last. Each change made by the user calls OnChange; Select does not. A disabled control does nothing.
-
-Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label.
-
-Make one with NewSegmentedControl; a SegmentedControl literal is not focusable and has no segments.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
-
-```go
-type SegmentedControl struct {
-    Base
-    // OnChange, if set, is called with the index of the segment the user
-    // selects. It is not called for a press on the segment already
-    // selected, nor by Select.
-    OnChange func(index int)
 <a name="SeekBar"></a>
 ## type SeekBar
 
@@ -11504,14 +11484,6 @@ type SeekBar struct {
 }
 ```
 
-<a name="NewSegmentedControl"></a>
-### func NewSegmentedControl
-
-```go
-func NewSegmentedControl(onChange func(index int), labels ...string) *SegmentedControl
-```
-
-NewSegmentedControl returns a focusable control with one segment per label and the first segment selected (none if there are no labels).
 <a name="NewSeekBar"></a>
 ### func NewSeekBar
 
@@ -11524,7 +11496,6 @@ NewSeekBar returns a bar over a piece of media duration long, at the start. onSe
 <details><summary>Example</summary>
 <p>
 
-A settings page's theme choice: three segments, the current one selected, and OnChange applying the user's pick.
 A podcast player's bar: the app's player reports its position and what it has loaded; the bar reports where the user wants to go.
 
 ```go
@@ -11538,19 +11509,6 @@ import (
 )
 
 func main() {
-	themes := []string{"light", "dark", "system"}
-	current := "system"
-	seg := widget.NewSegmentedControl(func(i int) {
-		current = themes[i]
-	}, "Light", "Dark", "System")
-	seg.Select(2) // show the saved setting; OnChange is not called
-	// The form's label also names the group for screen readers.
-	_ = widget.Form("Theme", seg)
-
-	// What a click on "Dark" does:
-	seg.Select(1)
-	seg.OnChange(1)
-	fmt.Println(current, seg.SegmentLabel(seg.Selected()))
 	var playerPos time.Duration // stands in for the app's player
 	bar := widget.NewSeekBar(42*time.Minute+10*time.Second, func(pos time.Duration) {
 		playerPos = pos // the user clicked, dragged or pressed a key
@@ -11569,8 +11527,208 @@ func main() {
 #### Output
 
 ```
-dark Dark
 1m23s 42m10s 30m0s
+```
+
+</p>
+</details>
+
+<a name="SeekBar.Access"></a>
+### func (\*SeekBar) Access
+
+```go
+func (s *SeekBar) Access(c *AccessContext)
+```
+
+Access describes the SeekBar to assistive technology (Accessible).
+
+<a name="SeekBar.AccessRequest"></a>
+### func (\*SeekBar) AccessRequest
+
+```go
+func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request on the SeekBar: setting the value (in seconds; NaN is refused), increment and decrement (AccessActor).
+
+<a name="SeekBar.Buffered"></a>
+### func (\*SeekBar) Buffered
+
+```go
+func (s *SeekBar) Buffered() (start, end time.Duration)
+```
+
+Buffered returns the loaded part as SetBuffered set it.
+
+<a name="SeekBar.Duration"></a>
+### func (\*SeekBar) Duration
+
+```go
+func (s *SeekBar) Duration() time.Duration
+```
+
+Duration returns the length of the media; 0 when it is not known.
+
+<a name="SeekBar.Event"></a>
+### func (\*SeekBar) Event
+
+```go
+func (s *SeekBar) Event(e Event) bool
+```
+
+Event handles an input event for the SeekBar and reports whether it used it (Widget).
+
+<a name="SeekBar.Measure"></a>
+### func (\*SeekBar) Measure
+
+```go
+func (s *SeekBar) Measure(c Constraints) Size
+```
+
+Measure returns the size the SeekBar wants within c (Widget).
+
+<a name="SeekBar.Overflows"></a>
+### func (\*SeekBar) Overflows
+
+```go
+func (s *SeekBar) Overflows() bool
+```
+
+Overflows reports that the SeekBar draws its knob and focus ring outside its rectangle (Overflower).
+
+<a name="SeekBar.Paint"></a>
+### func (\*SeekBar) Paint
+
+```go
+func (s *SeekBar) Paint(p *Painter)
+```
+
+Paint draws the SeekBar (Widget).
+
+<a name="SeekBar.PaintsHover"></a>
+### func (\*SeekBar) PaintsHover
+
+```go
+func (s *SeekBar) PaintsHover() bool
+```
+
+PaintsHover reports that the SeekBar paints its hover state.
+
+<a name="SeekBar.Position"></a>
+### func (\*SeekBar) Position
+
+```go
+func (s *SeekBar) Position() time.Duration
+```
+
+Position returns the position shown.
+
+<a name="SeekBar.SetBuffered"></a>
+### func (\*SeekBar) SetBuffered
+
+```go
+func (s *SeekBar) SetBuffered(start, end time.Duration)
+```
+
+SetBuffered shows the part from start to end as loaded. Both are clamped to the duration; SetBuffered(0, 0) shows none.
+
+<a name="SeekBar.SetDuration"></a>
+### func (\*SeekBar) SetDuration
+
+```go
+func (s *SeekBar) SetDuration(d time.Duration)
+```
+
+SetDuration sets the length of the media (a negative one is taken as 0, not known) and clamps the position and the buffered part to it.
+
+<a name="SeekBar.SetPosition"></a>
+### func (\*SeekBar) SetPosition
+
+```go
+func (s *SeekBar) SetPosition(pos time.Duration)
+```
+
+SetPosition shows pos, clamped to the duration, without calling OnSeek. While the user drags the knob it does nothing, so a player that reports its position many times a second does not pull the knob from under the pointer.
+
+<a name="SeekBar.ThemeChanged"></a>
+### func (\*SeekBar) ThemeChanged
+
+```go
+func (s *SeekBar) ThemeChanged()
+```
+
+ThemeChanged drops the measured label width (ThemeChanger).
+
+<a name="SegmentedControl"></a>
+## type SegmentedControl
+
+SegmentedControl is a row of joined buttons of which exactly one is selected: a compact choice between two to five options, such as a settings page's "Light | Dark | System" or a view switch "List | Grid". It is the same choice as a RadioGroup with a different look; use radios for longer labels or more options, which a segmented control does not wrap or scroll.
+
+All segments are as wide as the widest, so the control's natural width is that times the number of segments. Given more room it stretches the segments evenly; given less it truncates their labels. Like a Button it keeps its natural height, centred, when its container stretches it.
+
+Mouse and touch: a press on a segment selects it. Keyboard: the control is one Tab stop; Left and Right (mirrored in a right\-to\-left layout) select the previous and next segment, without wrapping, and Home and End the first and last. Each change made by the user calls OnChange; Select does not. A disabled control does nothing.
+
+Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label.
+
+Make one with NewSegmentedControl; a SegmentedControl literal is not focusable and has no segments.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type SegmentedControl struct {
+    Base
+    // OnChange, if set, is called with the index of the segment the user
+    // selects. It is not called for a press on the segment already
+    // selected, nor by Select.
+    OnChange func(index int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSegmentedControl"></a>
+### func NewSegmentedControl
+
+```go
+func NewSegmentedControl(onChange func(index int), labels ...string) *SegmentedControl
+```
+
+NewSegmentedControl returns a focusable control with one segment per label and the first segment selected (none if there are no labels).
+
+<details><summary>Example</summary>
+<p>
+
+A settings page's theme choice: three segments, the current one selected, and OnChange applying the user's pick.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	themes := []string{"light", "dark", "system"}
+	current := "system"
+	seg := widget.NewSegmentedControl(func(i int) {
+		current = themes[i]
+	}, "Light", "Dark", "System")
+	seg.Select(2) // show the saved setting; OnChange is not called
+	// The form's label also names the group for screen readers.
+	_ = widget.Form("Theme", seg)
+
+	// What a click on "Dark" does:
+	seg.Select(1)
+	seg.OnChange(1)
+	fmt.Println(current, seg.SegmentLabel(seg.Selected()))
+}
+```
+
+#### Output
+
+```
+dark Dark
 ```
 
 </p>
@@ -11710,131 +11868,6 @@ func (s *SegmentedControl) ThemeChanged()
 ```
 
 ThemeChanged drops the cached text layouts.
-<a name="SeekBar.Access"></a>
-### func (\*SeekBar) Access
-
-```go
-func (s *SeekBar) Access(c *AccessContext)
-```
-
-Access describes the SeekBar to assistive technology (Accessible).
-
-<a name="SeekBar.AccessRequest"></a>
-### func (\*SeekBar) AccessRequest
-
-```go
-func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool
-```
-
-AccessRequest carries out an assistive technology request on the SeekBar: setting the value (in seconds; NaN is refused), increment and decrement (AccessActor).
-
-<a name="SeekBar.Buffered"></a>
-### func (\*SeekBar) Buffered
-
-```go
-func (s *SeekBar) Buffered() (start, end time.Duration)
-```
-
-Buffered returns the loaded part as SetBuffered set it.
-
-<a name="SeekBar.Duration"></a>
-### func (\*SeekBar) Duration
-
-```go
-func (s *SeekBar) Duration() time.Duration
-```
-
-Duration returns the length of the media; 0 when it is not known.
-
-<a name="SeekBar.Event"></a>
-### func (\*SeekBar) Event
-
-```go
-func (s *SeekBar) Event(e Event) bool
-```
-
-Event handles an input event for the SeekBar and reports whether it used it (Widget).
-
-<a name="SeekBar.Measure"></a>
-### func (\*SeekBar) Measure
-
-```go
-func (s *SeekBar) Measure(c Constraints) Size
-```
-
-Measure returns the size the SeekBar wants within c (Widget).
-
-<a name="SeekBar.Overflows"></a>
-### func (\*SeekBar) Overflows
-
-```go
-func (s *SeekBar) Overflows() bool
-```
-
-Overflows reports that the SeekBar draws its knob and focus ring outside its rectangle (Overflower).
-
-<a name="SeekBar.Paint"></a>
-### func (\*SeekBar) Paint
-
-```go
-func (s *SeekBar) Paint(p *Painter)
-```
-
-Paint draws the SeekBar (Widget).
-
-<a name="SeekBar.PaintsHover"></a>
-### func (\*SeekBar) PaintsHover
-
-```go
-func (s *SeekBar) PaintsHover() bool
-```
-
-PaintsHover reports that the SeekBar paints its hover state.
-
-<a name="SeekBar.Position"></a>
-### func (\*SeekBar) Position
-
-```go
-func (s *SeekBar) Position() time.Duration
-```
-
-Position returns the position shown.
-
-<a name="SeekBar.SetBuffered"></a>
-### func (\*SeekBar) SetBuffered
-
-```go
-func (s *SeekBar) SetBuffered(start, end time.Duration)
-```
-
-SetBuffered shows the part from start to end as loaded. Both are clamped to the duration; SetBuffered(0, 0) shows none.
-
-<a name="SeekBar.SetDuration"></a>
-### func (\*SeekBar) SetDuration
-
-```go
-func (s *SeekBar) SetDuration(d time.Duration)
-```
-
-SetDuration sets the length of the media (a negative one is taken as 0, not known) and clamps the position to it.
-
-<a name="SeekBar.SetPosition"></a>
-### func (\*SeekBar) SetPosition
-
-```go
-func (s *SeekBar) SetPosition(pos time.Duration)
-```
-
-SetPosition shows pos, clamped to the duration, without calling OnSeek. While the user drags the knob it does nothing, so a player that reports its position many times a second does not pull the knob from under the pointer.
-
-<a name="SeekBar.ThemeChanged"></a>
-### func (\*SeekBar) ThemeChanged
-
-```go
-func (s *SeekBar) ThemeChanged()
-```
-
-ThemeChanged drops the measured label width (ThemeChanger).
 
 <a name="Separator"></a>
 ## type Separator
@@ -12718,6 +12751,7 @@ type Strings struct {
     StatusAway    string // "Away"
     StatusBusy    string // "Busy"
     StatusOffline string // "Offline"
+
     // Media controls: a SeekBar's accessible name (when its Label is
     // empty), TransportControls' buttons and VolumeControl's mute
     // button and slider.

@@ -2,6 +2,7 @@ package widget_test
 
 import (
 	"fmt"
+	"strings"
 
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/icon"
@@ -49,5 +50,25 @@ func ExampleGridView_Tile() {
 		return widget.NewAsyncImage(photos[i])
 	}
 	grid.SetPlaceholder(widget.NewLabel("No photos yet"))
+	_ = grid
+}
+
+// A photo manager's albums, renamed in place with F2, a slow second
+// click on the selected album, or a Rename menu item that calls
+// BeginEdit. Typing an album's first letters selects it.
+func ExampleGridView_BeginEdit() {
+	albums := []string{"Beach 2026", "Birthday", "Garden"}
+	grid := widget.NewGridView(len(albums), func(i int) string { return albums[i] })
+	grid.Icon = func(int) widget.Icon { return icon.Folder }
+	grid.OnRename = func(i int, name string) {
+		if strings.TrimSpace(name) == "" {
+			return // reject: the album keeps its old name
+		}
+		albums[i] = name
+		grid.Refresh()
+	}
+	grid.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Rename", Action: func() { grid.BeginEdit(grid.SelectedIndex()) }}}
+	}
 	_ = grid
 }

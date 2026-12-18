@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"container/list"
 	"encoding/binary"
 	"errors"
@@ -142,6 +143,10 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 		}
 	} else if w != nil && len(w.commit) > 0 {
 		pageSize = w.pageSize
+	} else if size == 0 {
+		// SQLite reads a zero-length file as an empty database: what
+		// "sqlite3 new.db" leaves before the first table is written.
+		return openEmpty(o)
 	} else {
 		return nil, corrupt("file too short to be a SQLite database")
 	}
@@ -220,6 +225,28 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 	if err := db.loadSchema(); err != nil {
 		return nil, err
 	}
+	return db, nil
+}
+
+// openEmpty returns an empty database with SQLite's defaults (4096-byte
+// pages, UTF-8, no pages), as SQLite reads a zero-length file. Its schema
+// table is served from a one-page image built here.
+func openEmpty(o *Options) (*DB, error) {
+	const ps = 4096
+	img := make([]byte, ps)
+	copy(img, "SQLite format 3\x00")
+	binary.BigEndian.PutUint16(img[16:], ps)
+	img[18], img[19] = 1, 1
+	img[21], img[22], img[23] = 64, 32, 32
+	binary.BigEndian.PutUint32(img[28:], 1)
+	img[100] = typeTableLeaf
+	binary.BigEndian.PutUint16(img[105:], ps) // cell content area starts at the end
+	db, err := Open(bytes.NewReader(img), ps, &Options{CachePages: o.CachePages})
+	if err != nil {
+		return nil, err
+	}
+	db.info.PageCount = 0
+	db.info.SQLiteVersion = 0
 	return db, nil
 }
 

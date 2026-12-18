@@ -20,12 +20,14 @@ func DefaultAppTargets() []Target {
 	return MustTargets("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64")
 }
 
-// iconSizes are the sizes an AppSpec.Icon is drawn at; macIconSizes and
-// linuxIconSizes are the subsets .icns files and icon themes use.
+// iconSizes are the sizes an AppSpec.Icon is drawn at; macIconSizes,
+// linuxIconSizes and winIconSizes are the subsets .icns files, icon
+// themes and Windows icons use.
 var (
-	iconSizes      = []int{16, 32, 48, 64, 128, 256, 512, 1024}
+	iconSizes      = []int{16, 20, 24, 32, 40, 48, 64, 128, 256, 512, 1024}
 	macIconSizes   = []int{16, 32, 64, 128, 256, 512, 1024}
 	linuxIconSizes = []int{16, 32, 48, 64, 128, 256, 512}
+	winIconSizes   = []int{16, 20, 24, 32, 40, 48, 64, 256}
 )
 
 // AppSpec describes a desktop program for [Builder.App]. Only App.ID
@@ -50,7 +52,13 @@ type AppSpec struct {
 	// DefaultAppTargets.
 	Targets []Target
 	// Build sets go build options (LDFlags, Tags, Strip and so on) for
-	// every binary; its Targets field is ignored.
+	// every binary; its Targets field is ignored. A nil Build.Windows
+	// means resources filled in from App: the icon (from Icon, else
+	// the PNG files of App.Icons), Version, Name (as product and
+	// description), Developer (as company) and Copyright, with the
+	// default manifest. They are left out, with a line in the step's
+	// log, when the main package already has its own resource .syso
+	// file.
 	Build ExeOptions
 	// Flatpak sets the Flatpak runtime and permissions; its Icons,
 	// Target and Dir fields are ignored.
@@ -116,7 +124,10 @@ type AppSteps struct {
 // signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS-ARCH/EXE,
 // OutDir/Name.app, OutDir/Name-VERSION-ARCH.AppImage,
 // OutDir/flatpak/ID.json, OutDir/EXE-VERSION-OS-ARCH.tar.gz (.zip for
-// Windows) and OutDir/SHA256SUMS. App panics if App.ID or App.Name is
+// Windows) and OutDir/SHA256SUMS. Windows programs get an icon,
+// version information and a manifest (see AppSpec.Build and
+// ExeOptions.Windows), which leaves zz_appbuild_windows_ARCH.syso in
+// the main package's directory. App panics if App.ID or App.Name is
 // empty, and if a step name is already used.
 func (b *Builder) App(spec *AppSpec) *AppSteps {
 	if spec == nil || spec.App.ID == "" || spec.App.Name == "" {
@@ -142,6 +153,36 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	st.Test = b.Test("test", nil).Describe("run the tests")
 	st.Check = b.Group("check", st.Fmt, st.Vet, st.Test).Describe("gofmt, vet and test")
 
+	// Windows resources: from App unless Build.Windows sets them.
+	iconDir := filepath.Join(b.cacheDir, "icons")
+	iconFile := func(size int) string { return filepath.Join(iconDir, fmt.Sprintf("icon-%d.png", size)) }
+	iconFiles := func(sizes []int) []string {
+		var out []string
+		for _, s := range sizes {
+			out = append(out, iconFile(s))
+		}
+		return out
+	}
+	winAuto := sp.Build.Windows == nil
+	if winAuto {
+		wr := &WinResources{
+			Version:     version,
+			ProductName: app.Name,
+			Company:     app.Developer,
+			Copyright:   app.Copyright,
+		}
+		if sp.Icon != nil {
+			wr.Icons = iconFiles(winIconSizes)
+		} else {
+			for _, f := range app.Icons {
+				if !strings.EqualFold(filepath.Ext(f), ".icns") {
+					wr.Icons = append(wr.Icons, f)
+				}
+			}
+		}
+		sp.Build.Windows = wr
+	}
+
 	hostOpt := sp.Build
 	hostOpt.Targets = nil
 	st.Build = b.exeStep("build", sp.Exe, sp.Main, &hostOpt, true).
@@ -152,16 +193,9 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 
 	// Icons: drawn ones, or the files given.
 	macIcons, linuxIcons := app.Icons, app.Icons
+	st.Build.exe.winAuto, st.Binaries.exe.winAuto = winAuto, winAuto
 	if sp.Icon != nil {
-		dir := filepath.Join(b.cacheDir, "icons")
-		file := func(size int) string { return filepath.Join(dir, fmt.Sprintf("icon-%d.png", size)) }
-		files := func(sizes []int) []string {
-			var out []string
-			for _, s := range sizes {
-				out = append(out, file(s))
-			}
-			return out
-		}
+		file, files := iconFile, iconFiles
 		macIcons, linuxIcons = files(macIconSizes), files(linuxIconSizes)
 		draw := sp.Icon
 		st.Icons = b.Step("icons", func(ctx context.Context, r *Run) error {
@@ -187,6 +221,16 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			s.DependOn(st.Icons)
 		}
 		return s
+	}
+	// The Windows builds embed the icon.
+	if Host().OS == "windows" {
+		withIcons(st.Build)
+	}
+	for _, t := range sp.Targets {
+		if t.OS == "windows" {
+			withIcons(st.Binaries)
+			break
+		}
 	}
 
 	var pkgs []*Step

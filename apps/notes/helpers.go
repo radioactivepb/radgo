@@ -217,3 +217,27 @@ func (a *App) showShortcuts() {
 	d.AddButton("Close", widget.ButtonPrimary, nil)
 	a.root.ShowDialog(d)
 }
+
+// rebase finds a range of n bytes in cur that an older copy of the
+// text had between before and after. cur may differ from the older
+// copy by edits on one side of the range: the text on the other side,
+// and the rest of the range's own line, must be as they were. It
+// returns the range's offset in cur, or false when the range cannot be
+// placed (its line was edited, or both sides changed).
+func rebase(cur, before, after string, n int) (int, bool) {
+	lineHead := before[strings.LastIndexByte(before, '\n')+1:]
+	lineTail, _, _ := strings.Cut(after, "\n")
+	// Nothing changed before the range: it is where it was.
+	if at := len(before); strings.HasPrefix(cur, before) && len(cur) >= at+n {
+		if rest, ok := strings.CutPrefix(cur[at+n:], lineTail); ok && (rest == "" || rest[0] == '\n') {
+			return at, true
+		}
+	}
+	// Nothing changed after it: it is as far from the end as it was.
+	if at := len(cur) - len(after) - n; at >= 0 && strings.HasSuffix(cur, after) {
+		if rest, ok := strings.CutSuffix(cur[:at], lineHead); ok && (rest == "" || rest[len(rest)-1] == '\n') {
+			return at, true
+		}
+	}
+	return 0, false
+}

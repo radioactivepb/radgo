@@ -466,6 +466,43 @@ func TestInitCloseConcurrent(t *testing.T) {
 	}
 }
 
+// A ".crash-new" file left by an Init that died before renaming it is
+// removed once it is old and unlocked; a new or locked one is left alone.
+func TestStaleNewRemoved(t *testing.T) {
+	if !lockAfterOpen {
+		t.Skip("no .crash-new files on this system")
+	}
+	dir := t.TempDir()
+	old := time.Now().Add(-2 * staleNew)
+	mk := func(id string, age time.Time) string {
+		p := filepath.Join(dir, id+newExt)
+		if err := os.WriteFile(p, []byte(headerPrefix+"{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, age, age); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	stale, fresh, locked := mk("stale", old), mk("fresh", time.Now()), mk("locked", old)
+	f, err := os.Open(locked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := lockOwn(f); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader(t, Options{Dir: dir}).Pending(); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{stale: false, fresh: true, locked: true} {
+		if _, err := os.Stat(p); (err == nil) != want {
+			t.Errorf("%s exists: %v, want %v", filepath.Base(p), err == nil, want)
+		}
+	}
+}
+
 func TestRedact(t *testing.T) {
 	extra := func(s string) string { return strings.ReplaceAll(s, "alice", "USER") }
 	for _, c := range []struct{ home, goos, in, want string }{

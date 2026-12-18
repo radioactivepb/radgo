@@ -48,8 +48,10 @@
 // LogLines records, so the log tail survives a crash without being kept in
 // memory. Close removes the run's files. A run that ended without Close
 // and without a crash (os.Exit, a kill, a power cut) is removed by the
-// next Init or Pending; a run that crashed stays until its Report is
-// deleted. At most Options.MaxReports reports are kept, the newest.
+// next Init or Pending, and so is a ".crash-new" file, the name Init
+// makes the file under on Unix before it is locked, that an Init which
+// died in between left behind (once it is a minute old); a run that
+// crashed stays until its Report is deleted. At most Options.MaxReports reports are kept, the newest.
 //
 // The runtime writes only the crashing goroutine's stack unless
 // GOTRACEBACK (or runtime/debug.SetTraceback) asks for more. Build release

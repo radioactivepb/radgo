@@ -32,7 +32,7 @@ The runtime prints a panic value of a type with no Error or String method as its
 
 ### How it works
 
-Each run has its own file, "\<id\>.crash", in Options.Dir: one header line written by Init (version, start time, build information), then whatever the runtime writes there when the process dies. The file is locked for the run's lifetime (flock on Unix; on Windows the open file itself, which another process cannot open without sharing), so Pending in a second running copy of the program leaves it alone. Log lines go to "\<id\>.log0" and "\<id\>.log1", which take turns holding the newest LogLines records, so the log tail survives a crash without being kept in memory. Close removes the run's files. A run that ended without Close and without a crash (os.Exit, a kill, a power cut) is removed by the next Init or Pending; a run that crashed stays until its Report is deleted. At most Options.MaxReports reports are kept, the newest.
+Each run has its own file, "\<id\>.crash", in Options.Dir: one header line written by Init (version, start time, build information), then whatever the runtime writes there when the process dies. The file is locked for the run's lifetime (flock on Unix; on Windows the open file itself, which another process cannot open without sharing), so Pending in a second running copy of the program leaves it alone. Log lines go to "\<id\>.log0" and "\<id\>.log1", which take turns holding the newest LogLines records, so the log tail survives a crash without being kept in memory. Close removes the run's files. A run that ended without Close and without a crash (os.Exit, a kill, a power cut) is removed by the next Init or Pending, and so is a ".crash\-new" file, the name Init makes the file under on Unix before it is locked, that an Init which died in between left behind (once it is a minute old); a run that crashed stays until its Report is deleted. At most Options.MaxReports reports are kept, the newest.
 
 The runtime writes only the crashing goroutine's stack unless GOTRACEBACK (or runtime/debug.SetTraceback) asks for more. Build release binaries with \-trimpath so that stack traces do not carry the build machine's folders. For fatal errors (a concurrent map write, a stack overflow, running out of memory) the runtime prints the "fatal error: ..." line to standard error only, before it starts copying its output to the crash file, so such a report starts at the stack trace (seen with Go 1.26).
 
@@ -239,6 +239,8 @@ func (r *Recorder) Close() error
 ```
 
 Close stops crash capture and removes this run's files: call it when the program exits normally. Close is safe to call more than once.
+
+The run's files are removed even if the runtime's crash output cannot be reset; Close then returns that error too.
 
 <a name="Recorder.Dir"></a>
 ### func (\*Recorder) Dir

@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radui-go/v2/a11y"
@@ -53,6 +54,18 @@ func TestMenuButtonOpensAndChooses(t *testing.T) {
 	if menuBtnOpen(r) != nil || mb.close != nil {
 		t.Fatal("Escape did not close the menu")
 	}
+	// Assistive technology: Expand opens, Collapse closes.
+	if n := find(r.AccessTree("t"), a11y.RoleButton, "New"); n == nil || !slices.Contains(n.Actions, a11y.Expand) {
+		t.Fatalf("closed menu button node: %+v", n)
+	}
+	mb.AccessRequest(-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Expand})
+	if mb.close == nil {
+		t.Fatal("Expand did not open the menu")
+	}
+	mb.AccessRequest(-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Collapse})
+	if mb.close != nil {
+		t.Fatal("Collapse did not close the menu")
+	}
 	// Disabled or empty: nothing opens.
 	mb.SetDisabled(true)
 	mb.OpenMenu()
@@ -101,6 +114,32 @@ func TestSplitButtonParts(t *testing.T) {
 	sb.AccessRequest(-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Collapse})
 	if sb.close != nil {
 		t.Fatal("Collapse did not close the menu")
+	}
+}
+
+// A press on the arrow that is released elsewhere does nothing: no
+// menu, and the main part does not run.
+func TestSplitButtonArrowReleaseElsewhere(t *testing.T) {
+	runs := 0
+	sb := NewSplitButton("Commit", func() { runs++ }, &MenuItem{Label: "Amend"})
+	r, _ := newTestRoot(t, 300, 200, Column(sb))
+	r.Frame()
+	wr := sb.WindowRect()
+	ay := wr.Y + wr.H/2
+	for _, to := range []struct {
+		name string
+		x, y float64
+	}{
+		{"main part", wr.X + 8, ay},
+		{"outside", wr.X + wr.W/2, wr.Y + wr.H + 40},
+	} {
+		move(r, wr.X+wr.W-4, ay)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: wr.X + wr.W - 4, Y: ay})
+		move(r, to.x, to.y)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: to.x, Y: to.y})
+		if runs != 0 || menuBtnOpen(r) != nil {
+			t.Fatalf("arrow pressed, released on the %s: runs %d, menu %v", to.name, runs, menuBtnOpen(r) != nil)
+		}
 	}
 }
 

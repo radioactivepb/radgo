@@ -416,6 +416,12 @@ func (t *Transport) CloseIdleConnections() {
 // during revalidation within stale-if-error, replaced by the stored
 // response). Store errors are not returned; see the package documentation.
 //
+// A stored response with must-revalidate is never served stale: max-stale,
+// stale-while-revalidate and stale-if-error do not apply to it, and it is
+// validated first (RFC 9111 5.2.2.2). Only ModeForceCache and
+// ModeOnlyIfCached, which ask for the stored response whatever its age,
+// still return it.
+//
 // As with any RoundTripper, the caller owns the returned response and must
 // read and close its Body. A response marked "stored" is stored only when
 // its Body is read to the end.
@@ -495,8 +501,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	mustValidate := respCC.has("no-cache")
+	// Once stale, a must-revalidate response is not reused in any way
+	// until the origin has validated it (RFC 9111 5.2.2.2): not for
+	// max-stale, stale-while-revalidate or stale-if-error.
+	strict := respCC.has("must-revalidate")
 	staleOK := false
-	if !fresh && !respCC.has("must-revalidate") {
+	if !fresh && !strict {
 		if ms, ok := reqCC["max-stale"]; ok {
 			if ms == "" {
 				staleOK = true
@@ -516,7 +526,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	// Stale: within stale-while-revalidate, serve now and refresh in the
 	// background.
-	if swr, ok := respCC.seconds("stale-while-revalidate"); ok && age-lifetime <= swr {
+	if swr, ok := respCC.seconds("stale-while-revalidate"); ok && !strict && age-lifetime <= swr {
 		t.backgroundRevalidate(req, key, meta)
 		return t.serve(req, meta, body, age, "hit; detail=stale-while-revalidate"), nil
 	}
@@ -794,8 +804,9 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	resp, err := t.Base.RoundTrip(creq)
 	respCC := parseCacheControl(m.Header)
 	if err != nil || resp.StatusCode >= 500 {
-		// stale-if-error (RFC 5861 4).
-		if sie, ok := respCC.seconds("stale-if-error"); ok {
+		// stale-if-error (RFC 5861 4), which must-revalidate overrides
+		// (RFC 9111 5.2.2.2): the caller then gets the error or the 5xx.
+		if sie, ok := respCC.seconds("stale-if-error"); ok && !respCC.has("must-revalidate") {
 			age := t.currentAge(m, t.Now())
 			if age-t.freshness(m) <= sie {
 				if resp != nil {

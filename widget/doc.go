@@ -305,6 +305,21 @@
 // Value.PostSet, which goes through Root.Post and keeps only the latest
 // of the updates waiting.
 //
+// # Animation
+//
+// Root.Animate calls a function every displayed frame; Root.Tween is
+// the timed form on top of it: it calls a function with the eased
+// progress, from 0 to exactly 1, over a duration. Easing curves are
+// Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's
+// cubic-bezier); Lerp, LerpRect and Mix move a number, a rectangle
+// and a colour part of the way. Setting Root.Transitions (off by
+// default) plays the built-in transitions: Tabs fade the new page in,
+// an Expander slides open and closed, and toasts slide in. They change
+// only what is drawn: Tabs.Selected, Expander.Expanded and what is
+// hidden for focus and accessibility change at once (except that a
+// closing Expander's content stays until the slide ends). Experimental
+// (2.1): tested offscreen only, not yet on a real desktop.
+//
 // # Zero values
 //
 // Make widgets with their New function (NewButton, NewList, Row, ...):

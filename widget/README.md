@@ -115,6 +115,10 @@ The input widgets bind their main value with a Bind... method (Checkbox.BindChec
 
 The rules that keep this predictable, also for a view\-model package built on top: a binding shows the Value at once and after each change; a user edit sets the Value before the widget's On... callback runs; a subscriber or binding is never told of a change it made itself, and edits a setter reports while a binding applies a value are ignored, so bindings do not echo or loop; every binding and subscription ends with the function it returns (nothing ends it when a widget leaves the tree); and there is no global state. Values, like widgets, belong to the UI goroutine: other goroutines change one with Value.PostSet, which goes through Root.Post and keeps only the latest of the updates waiting.
 
+### Animation
+
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). Experimental (2.1): tested offscreen only, not yet on a real desktop.
+
 ### Zero values
 
 Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
@@ -136,9 +140,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func Bind[T any](v \*Value[T], apply func(T)) (edited func(T), unbind func())](<#Bind>)
 - [func CalendarIcon(p \*Painter, r gfx.Rect, c gfx.Color)](<#CalendarIcon>)
 - [func DecodeAnimation(data []byte, opt \*AnimationOptions) (\*anim.Animation, error)](<#DecodeAnimation>)
+- [func EaseIn(t float64) float64](<#EaseIn>)
+- [func EaseInOut(t float64) float64](<#EaseInOut>)
+- [func EaseOut(t float64) float64](<#EaseOut>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
 - [func Initials(name string) string](<#Initials>)
 - [func KeepTree[N comparable](k \*StateKeeper, key string, t \*Tree[N], id func(N) string)](<#KeepTree>)
+- [func Lerp(a, b, t float64) float64](<#Lerp>)
+- [func LerpRect(a, b gfx.Rect, t float64) gfx.Rect](<#LerpRect>)
+- [func Linear(t float64) float64](<#Linear>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
 - [func PlatformShortcut(s string) string](<#PlatformShortcut>)
@@ -526,6 +536,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DropdownOf[T]) Options() []Choice[T]](<#DropdownOf[T].Options>)
   - [func (d \*DropdownOf[T]) SelectItem(v T) bool](<#DropdownOf[T].SelectItem>)
   - [func (d \*DropdownOf[T]) SelectedItem() (T, bool)](<#DropdownOf[T].SelectedItem>)
+- [type Easing](<#Easing>)
+  - [func CubicBezier(x1, y1, x2, y2 float64) Easing](<#CubicBezier>)
 - [type EmptyState](<#EmptyState>)
   - [func NewEmptyState(icon Icon, title, body string) \*EmptyState](<#NewEmptyState>)
   - [func (e \*EmptyState) Action() \*Button](<#EmptyState.Action>)
@@ -542,6 +554,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewExpander(title string, content Widget) \*Expander](<#NewExpander>)
   - [func (x \*Expander) Content() Widget](<#Expander.Content>)
   - [func (x \*Expander) Expanded() bool](<#Expander.Expanded>)
+  - [func (x \*Expander) Measure(c Constraints) Size](<#Expander.Measure>)
   - [func (x \*Expander) SetContent(w Widget)](<#Expander.SetContent>)
   - [func (x \*Expander) SetExpanded(open bool)](<#Expander.SetExpanded>)
   - [func (x \*Expander) SetTitle(s string)](<#Expander.SetTitle>)
@@ -891,6 +904,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Strings() Strings](<#Root.Strings>)
   - [func (r \*Root) Tasks() []\*Task](<#Root.Tasks>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
+  - [func (r \*Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())](<#Root.Tween>)
   - [func (r \*Root) UIScale() float64](<#Root.UIScale>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
@@ -1658,6 +1672,33 @@ func main() {
 </p>
 </details>
 
+<a name="EaseIn"></a>
+## func EaseIn
+
+```go
+func EaseIn(t float64) float64
+```
+
+EaseIn is the Easing that starts slowly and speeds up (a cubic), for things that leave.
+
+<a name="EaseInOut"></a>
+## func EaseInOut
+
+```go
+func EaseInOut(t float64) float64
+```
+
+EaseInOut is the Easing that speeds up, then slows down (a cubic), for things that move from one place to another. Root.Tween uses it when given nil.
+
+<a name="EaseOut"></a>
+## func EaseOut
+
+```go
+func EaseOut(t float64) float64
+```
+
+EaseOut is the Easing that starts fast and slows down to rest (a cubic), for things that arrive: the usual choice in a UI.
+
 <a name="Grow"></a>
 ## func Grow
 
@@ -1719,6 +1760,68 @@ func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) s
 KeepTree restores which of t's nodes are expanded and keeps that under key. id names a node for the saved state; it must be stable between launches (such as a path) and unique within the tree. Restoring walks down from the roots through saved nodes only, so a node is expanded again only when its ancestors are too; nodes that no longer exist are dropped. OnExpand is called for each node expanded. Register t after its roots are set.
 
 It is a function, not a method, because Go methods cannot have type parameters.
+
+<a name="Lerp"></a>
+## func Lerp
+
+```go
+func Lerp(a, b, t float64) float64
+```
+
+Lerp returns the value t of the way from a to b: a at 0, b at 1. t is not clamped, so an overshooting Easing carries past b.
+
+Experimental (2.1): may change in a minor release.
+
+<a name="LerpRect"></a>
+## func LerpRect
+
+```go
+func LerpRect(a, b gfx.Rect, t float64) gfx.Rect
+```
+
+LerpRect returns the rectangle t of the way from a to b, each edge moved with Lerp. A size that would go below zero is zero. Mix does the same for colours.
+
+Experimental (2.1): may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+LerpRect moves a rectangle part of the way to another: the basis of a selection box gliding to a new item.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	from := gfx.Rect{X: 0, Y: 0, W: 100, H: 20}
+	to := gfx.Rect{X: 0, Y: 40, W: 60, H: 20}
+	fmt.Printf("%+v\n", widget.LerpRect(from, to, 0.5))
+}
+```
+
+#### Output
+
+```
+{X:0 Y:20 W:80 H:20}
+```
+
+</p>
+</details>
+
+<a name="Linear"></a>
+## func Linear
+
+```go
+func Linear(t float64) float64
+```
+
+Linear is the Easing that moves at an even pace.
 
 <a name="Mix"></a>
 ## func Mix
@@ -7193,6 +7296,60 @@ func (d *DropdownOf[T]) SelectedItem() (T, bool)
 
 SelectedItem returns the chosen option's value and true, or the zero T and false when no option is chosen. The bool tells a chosen zero value from none.
 
+<a name="Easing"></a>
+## type Easing
+
+Easing shapes an animation's progress: it maps the share of the duration gone, t in [0, 1], to how far the animated value has got, with Easing(0) = 0 and Easing(1) = 1. Values in between may leave [0, 1] (an overshoot). Linear, EaseIn, EaseOut and EaseInOut are Easings; CubicBezier makes others.
+
+Experimental (2.1): may change in a minor release.
+
+```go
+type Easing func(t float64) float64
+```
+
+<details><summary>Example</summary>
+<p>
+
+Easing curves map the share of the duration gone to the share of the way the value has moved.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	ease := widget.CubicBezier(0.25, 0.1, 0.25, 1) // CSS "ease"
+	for _, t := range []float64{0, 0.25, 0.5, 1} {
+		fmt.Printf("%.2f: linear %.2f, ease-out %.2f, ease %.2f\n", t, widget.Linear(t), widget.EaseOut(t), ease(t))
+	}
+}
+```
+
+#### Output
+
+```
+0.00: linear 0.00, ease-out 0.00, ease 0.00
+0.25: linear 0.25, ease-out 0.58, ease 0.41
+0.50: linear 0.50, ease-out 0.88, ease 0.80
+1.00: linear 1.00, ease-out 1.00, ease 1.00
+```
+
+</p>
+</details>
+
+<a name="CubicBezier"></a>
+### func CubicBezier
+
+```go
+func CubicBezier(x1, y1, x2, y2 float64) Easing
+```
+
+CubicBezier returns the Easing of the CSS cubic\-bezier(x1, y1, x2, y2) timing function: the curve from (0, 0) to (1, 1) with control points (x1, y1) and (x2, y2). x1 and x2 are clamped to [0, 1], as CSS requires, so the curve is a function of t; y1 and y2 may leave [0, 1] for an overshoot. CubicBezier(0.25, 0.1, 0.25, 1) is CSS's "ease".
+
 <a name="EmptyState"></a>
 ## type EmptyState
 
@@ -7382,6 +7539,15 @@ func (x *Expander) Expanded() bool
 ```
 
 Expanded reports whether the content is shown.
+
+<a name="Expander.Measure"></a>
+### func (\*Expander) Measure
+
+```go
+func (x *Expander) Measure(c Constraints) Size
+```
+
+Measure returns the size the Expander wants within c (Widget): the header and the open content, or the part of it shown while it slides open or closed.
 
 <a name="Expander.SetContent"></a>
 ### func (\*Expander) SetContent
@@ -11535,6 +11701,15 @@ type Root struct {
     // them. It is on by default; turn it off to draw them inside the
     // window.
     NativePopups bool
+    // Transitions plays the built-in transitions: Tabs fade between
+    // pages, an Expander slides open and closed, and toasts slide in.
+    // It is off by default, so a change shows in the next frame as
+    // before; the state they report (Tabs.Selected, Expander.Expanded)
+    // changes at once either way. Root.Tween is the helper for an app's
+    // own animations.
+    //
+    // Experimental (2.1): may change in a minor release.
+    Transitions bool
 
     // OnKey sees key events no widget consumed. Return true to stop
     // the default handling (menu bar shortcuts, then the shortcuts of
@@ -12504,6 +12679,50 @@ func (r *Root) Theme() *Theme
 ```
 
 Theme returns the Root's current theme. It changes with SetTheme, and with the desktop when FollowSystem is on.
+
+<a name="Root.Tween"></a>
+### func (\*Root) Tween
+
+```go
+func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())
+```
+
+Tween runs a timed animation on the Root's frames: it calls fn once per displayed frame with the eased progress, ease(elapsed/d), until d has passed, and then a last time with exactly 1, so fn always ends at the final value. nil ease means EaseInOut. fn should apply the value (with Lerp, LerpRect or Mix) and Invalidate or Relayout what it changes.
+
+When d is 0 or less, fn(1) is called before Tween returns. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
+
+Experimental (2.1): may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A label that flashes the accent colour and fades back to the text colour over a third of a second, as after a search jumps to it.
+
+```go
+package main
+
+import (
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root   // the window's root
+	var found *widget.Label // the label to flash
+	flash := func() {
+		from, to := root.Theme().Accent, root.Theme().Text
+		root.Tween(time.Second/3, widget.EaseOut, func(t float64) {
+			found.Color = widget.Mix(from, to, t)
+			found.Invalidate()
+		})
+	}
+	_ = flash
+}
+```
+
+</p>
+</details>
 
 <a name="Root.UIScale"></a>
 ### func (\*Root) UIScale

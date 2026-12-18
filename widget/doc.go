@@ -45,7 +45,9 @@
 // An Action is one command (Save, Undo, Word Wrap) with a label, icon,
 // shortcuts and enabled and checked state, kept in one place and shown
 // in several: Action.MenuItem in a MenuBar or context menu,
-// Action.ToolButton in a Toolbar, ActionCommands in a CommandPalette.
+// Action.ToolButton in a Toolbar, Action.SplitButton for a default
+// command with alternatives in a menu (as MenuButton opens a menu of
+// items), ActionCommands in a CommandPalette.
 // Each follows the action, so SetEnabled(false) greys the command out
 // everywhere at the next frame. Root.AddActions makes actions'
 // shortcuts work in the whole window, also for commands that are in
@@ -121,7 +123,8 @@
 // The menu bar's titles start at the right, menus hang from the right
 // edge of their title and submenus open to the left (a Layer's Side is
 // mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
-// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox,
+// Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
+// SplitButton arrows, SearchField, SpinBox,
 // ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the

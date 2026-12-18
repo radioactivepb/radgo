@@ -789,6 +789,15 @@ func (t *Tree[N]) Access(c *AccessContext) {
 		}
 		row := t.flat[i]
 		n.Level = row.depth + 1
+		if t.Checkable {
+			n.States |= a11y.Checkable
+			switch t.rowCheck(i) {
+			case CheckOn:
+				n.States |= a11y.Checked
+			case CheckMixed:
+				n.States |= a11y.Mixed
+			}
+		}
 		if row.kids {
 			n.States |= a11y.Expandable
 			if t.expanded[row.node] {

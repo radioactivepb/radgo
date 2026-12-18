@@ -40,6 +40,12 @@ type Button struct {
 	lay     *text.Layout
 	act     *Action // the action the button shows (Action.Button), or nil
 	actTool bool    // made by Action.ToolButton
+
+	// A menu arrow at the end of the face (MenuButton, SplitButton).
+	arrow   bool // the face ends in a menu arrow
+	split   bool // the end is a part of its own, after a divider (SplitButton)
+	endDown bool // a pointer press began on the end part (SplitButton)
+	endOpen bool // its menu shows: the end, or the whole face, is drawn pressed
 }
 
 // NewButton returns a normal button.
@@ -91,7 +97,11 @@ func (b *Button) Measure(c Constraints) Size {
 			w = t.ControlHeight
 		}
 	}
-	return c.Clamp(Size{max(w, t.ControlHeight), max(t.ControlHeight, l.Height+8)})
+	w = max(w, t.ControlHeight)
+	if b.arrow {
+		w += b.arrowW(t)
+	}
+	return c.Clamp(Size{w, max(t.ControlHeight, l.Height+8)})
 }
 
 // Overflows is true: the focus ring is drawn outside.
@@ -104,7 +114,7 @@ func (b *Button) Paint(p *Painter) { b.paintIn(p, b.Bounds()) }
 // room under it for a message).
 func (b *Button) paintIn(p *Painter, r gfx.Rect) {
 	t := p.Theme
-	down := (b.pressed && b.hovered) || b.keyDown || b.actionOn()
+	down := (b.pressed && b.hovered && !b.endDown) || b.keyDown || b.actionOn() || (b.endOpen && !b.split)
 	face, fg, border := t.Control, t.Text, t.BorderStrong
 	switch b.Kind {
 	case ButtonPrimary, ButtonDanger, ButtonWarning:
@@ -151,18 +161,42 @@ func (b *Button) paintIn(p *Painter, r gfx.Rect) {
 		p.FillRound(gfx.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: r.H}, t.Radius, t.Shadow.WithAlpha(t.Shadow.A/4))
 	}
 	p.FillRound(r, t.Radius, face)
+	// The label is centred in the face less the arrow's room at the end.
+	cw, cx := r.W, 0.0
+	if b.arrow {
+		aw := min(b.arrowW(t), r.W)
+		end := gfx.Rect{X: r.X + r.W - aw, Y: r.Y, W: aw, H: r.H}
+		cw -= aw
+		if b.rtl() {
+			end.X, cx = r.X, aw
+		}
+		if b.split {
+			if (b.endDown && b.pressed && b.hovered) || b.endOpen {
+				p.Save()
+				p.Clip(end)
+				p.FillRound(r, t.Radius, b.pressFace(t))
+				p.Restore()
+			}
+			dx := end.X
+			if b.rtl() {
+				dx = end.X + end.W
+			}
+			p.Line(dx, r.Y+4, dx, r.Y+r.H-4, 1, Mix(fg, face, 0.6))
+		}
+		p.Chevron(end.X+end.W/2, r.Y+r.H/2, 8, 1, 1.5, fg)
+	}
 	if border.A > 0 {
 		p.StrokeRound(r, t.Radius, t.BorderWidth, border)
 	}
 	l := b.layout()
-	x := (r.W - l.Width) / 2
+	x := cx + (cw-l.Width)/2
 	if b.Icon != nil {
 		is := l.Height
 		total := is
 		if b.text != "" {
 			total += 6 + l.Width
 		}
-		ix := (r.W - total) / 2
+		ix := cx + (cw-total)/2
 		x = ix + is + 6
 		if b.rtl() {
 			// The icon goes at the start, the right; it is not flipped.
@@ -176,6 +210,29 @@ func (b *Button) paintIn(p *Painter, r gfx.Rect) {
 	if b.focused && b.Root().WindowFocused() {
 		p.FocusRing(r, t.Radius)
 	}
+}
+
+// arrowW is the width of the menu arrow's part at the end of a
+// MenuButton or SplitButton.
+func (b *Button) arrowW(t *Theme) float64 {
+	if b.split {
+		return t.ControlHeight - 4
+	}
+	return 18
+}
+
+// pressFace is the face colour of the pressed button, for the pressed
+// arrow part of a SplitButton.
+func (b *Button) pressFace(t *Theme) gfx.Color {
+	switch b.Kind {
+	case ButtonPrimary:
+		return Mix(t.Accent, gfx.RGB(0, 0, 0), 0.18)
+	case ButtonDanger:
+		return Mix(t.Danger, gfx.RGB(0, 0, 0), 0.18)
+	case ButtonWarning:
+		return Mix(t.Warning, gfx.RGB(0, 0, 0), 0.18)
+	}
+	return t.ControlPress
 }
 
 // Event handles clicks and Space/Enter.

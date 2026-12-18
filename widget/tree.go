@@ -23,6 +23,15 @@ import (
 // right, the expander arrow of a closed node points left, and Left
 // expands while Right collapses.
 //
+// With Checkable set each row has a check box after its arrow, for
+// choosing parts of the hierarchy (components to install, folders to
+// back up). Checking a node checks everything inside it, loaded or not;
+// a node shows mixed (CheckMixed) while only some of what is inside it
+// is checked, and checked or unchecked once all its children agree. A
+// click on the box or Space toggles it (a mixed node becomes checked);
+// CheckedNodes reads the result. Checks are kept by node, so each node
+// should appear once in the hierarchy.
+//
 // Make one with NewTree; the zero Tree is not usable. Children must be
 // set.
 type Tree[N comparable] struct {
@@ -40,7 +49,14 @@ type Tree[N comparable] struct {
 	// Icon, if set, returns the icon drawn before a node's label (nil
 	// for none), such as a folder or a file.
 	Icon func(N) Icon
+	// Checkable shows a check box on each row (see the type's doc).
+	Checkable bool
+	// OnCheck, if set, is called after the user checks or unchecks n,
+	// with on its new state; what is inside n and the rows above it have
+	// changed with it.
+	OnCheck func(n N, on bool)
 
+	checks   treeChecks[N]
 	expanded map[N]bool
 	flat     []treeRow[N]
 	indent   float64
@@ -265,6 +281,11 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 		p.Chevron(cx, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
 	}
 	x += 18
+	if t.Checkable {
+		var box gfx.Rect
+		box, x = t.checkBox(i, r, x)
+		paintCheck(p, m(box), t.rowCheck(i), t.Disabled())
+	}
 	if t.Icon != nil {
 		if ic := t.Icon(row.node); ic != nil {
 			is := min(16, r.H-6)
@@ -285,6 +306,9 @@ func (t *Tree[N]) editBox(i int, r gfx.Rect) gfx.Rect {
 		return r
 	}
 	x := th.Padding*0.5 + float64(t.flat[i].depth)*t.indent + 18
+	if t.Checkable {
+		_, x = t.checkBox(i, r, x)
+	}
 	if t.Icon != nil && t.Icon(t.flat[i].node) != nil {
 		x += min(16, r.H-6) + 6
 	}
@@ -320,6 +344,16 @@ func (t *Tree[N]) Event(e Event) bool {
 					t.SetExpanded(row.node, !t.expanded[row.node])
 					return true
 				}
+				if t.Checkable && e.Clicks != 2 {
+					_, h := t.rowSpan(i)
+					box, _ := t.checkBox(i, gfx.Rect{H: h}, x0+18)
+					if px >= box.X-2 && px < box.X+box.W+2 {
+						t.List.Event(e)       // select it too
+						t.rename.slowRow = -1 // a click on the box renames nothing
+						t.toggleRow(i)
+						return true
+					}
+				}
 			}
 		}
 	case *KeyEvent:
@@ -333,6 +367,11 @@ func (t *Tree[N]) Event(e Event) bool {
 					t.pick(t.cursor+1, 0, false)
 				}
 				return true
+			case window.KeySpace:
+				if t.Checkable && e.Mods == 0 && !t.typingAhead() {
+					t.toggleRow(t.cursor)
+					return true
+				}
 			case window.KeyLeft:
 				if row.kids && t.expanded[row.node] {
 					t.SetExpanded(row.node, false)

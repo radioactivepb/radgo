@@ -106,6 +106,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"math"
 	"net/http"
@@ -195,6 +196,11 @@ type Transport struct {
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
 	ownStore *MemoryStore // the default Store, if init made it
+
+	// keyMu serializes this Transport's Store writes per key (by a hash
+	// of it), so a 304 can check that the stored entry is still the one
+	// it validated before it updates it (#456).
+	keyMu [16]sync.Mutex
 }
 
 func (t *Transport) init() {
@@ -316,11 +322,17 @@ func (t *Transport) isClosed() bool {
 	return t.closed
 }
 
-// write runs f, a Store write, unless the Transport is closed.
-func (t *Transport) write(f func()) {
+// write runs f, a Store write for key, unless the Transport is closed.
+// Writes for the same key do not overlap.
+func (t *Transport) write(key string, f func()) {
 	t.closeMu.RLock()
 	defer t.closeMu.RUnlock()
 	if !t.closed {
+		h := fnv.New32a()
+		io.WriteString(h, key)
+		mu := &t.keyMu[h.Sum32()%uint32(len(t.keyMu))]
+		mu.Lock()
+		defer mu.Unlock()
 		f()
 	}
 }
@@ -341,7 +353,8 @@ func (t *Transport) CloseIdleConnections() {
 //
 // Only GET responses are stored. A HEAD request is answered from a stored
 // GET response; a HEAD miss goes to the network and is not stored, and a
-// HEAD whose revalidation gets a full response removes the stored entry.
+// HEAD whose revalidation gets a full response returns that response and
+// leaves the stored GET response in place.
 // Other methods are sent as they are; an unsafe one (not GET, HEAD,
 // OPTIONS or TRACE) answered below 400 invalidates the stored entries for
 // its URL and for a same-origin Location or Content-Location. A request
@@ -485,11 +498,13 @@ func safeMethod(m string) bool {
 // invalidate removes entries for the target URI and for same-origin
 // Location and Content-Location (RFC 9111 4.4).
 func (t *Transport) invalidate(partition string, u *url.URL, resp *http.Response) {
-	t.write(func() { t.Store.Delete(PartitionKey(partition, u)) })
+	k := PartitionKey(partition, u)
+	t.write(k, func() { t.Store.Delete(k) })
 	for _, h := range []string{"Location", "Content-Location"} {
 		if v := resp.Header.Get(h); v != "" {
 			if lu, err := u.Parse(v); err == nil && lu.Scheme == u.Scheme && lu.Host == u.Host {
-				t.write(func() { t.Store.Delete(PartitionKey(partition, lu)) })
+				lk := PartitionKey(partition, lu)
+				t.write(lk, func() { t.Store.Delete(lk) })
 			}
 		}
 	}
@@ -701,7 +716,7 @@ func (b *teeBody) Read(p []byte) (int, error) {
 	if err == io.EOF && !b.done && !b.over {
 		b.done = true
 		b.meta.BodySize = int64(b.buf.Len())
-		b.t.write(func() { b.t.Store.Put(b.key, b.meta, b.buf.Bytes()) })
+		b.t.write(b.key, func() { b.t.Store.Put(b.key, b.meta, b.buf.Bytes()) })
 	}
 	return n, err
 }
@@ -757,7 +772,7 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 			// A HEAD's 200 is never stored; it must not throw away the
 			// stored GET response either.
 			if req.Method == http.MethodGet {
-				t.write(func() { t.Store.Delete(key) })
+				t.write(key, func() { t.Store.Delete(key) })
 			}
 			setStatus(resp, "fwd=stale")
 			return resp, nil
@@ -781,8 +796,39 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	}
 	nm := updateHeaders(m, resp.Header)
 	nm.RequestTime, nm.ResponseTime = reqTime, respTime
-	t.write(func() { t.Store.UpdateMeta(key, nm) })
+	t.write(key, func() {
+		// Another request may have stored a different response under key
+		// (another Vary variant, or a reload) since m was read: the 304
+		// validated m, so it must not land on that one's body (#456).
+		cur, cb, err := t.Store.Get(key)
+		if err != nil {
+			return
+		}
+		cb.Close()
+		if sameEntry(cur, m) {
+			t.Store.UpdateMeta(key, nm)
+		}
+	})
 	return t.serve(req, nm, body, t.currentAge(nm, t.Now()), "fwd=stale; fwd-status=304"), nil
+}
+
+// sameEntry reports whether stored entries a and b are the same stored
+// response: same status, times, body size, selecting request fields and
+// validators.
+func sameEntry(a, b *Meta) bool {
+	if a.Status != b.Status || a.BodySize != b.BodySize ||
+		!a.RequestTime.Equal(b.RequestTime) || !a.ResponseTime.Equal(b.ResponseTime) ||
+		len(a.VaryHeader) != len(b.VaryHeader) ||
+		a.Header.Get("ETag") != b.Header.Get("ETag") ||
+		a.Header.Get("Last-Modified") != b.Header.Get("Last-Modified") {
+		return false
+	}
+	for k, v := range a.VaryHeader {
+		if w, ok := b.VaryHeader[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
 }
 
 // validates reports whether a 304 with header h may update the stored

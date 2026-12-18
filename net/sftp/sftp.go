@@ -222,13 +222,22 @@ func (c *Client) send(typ byte, body []byte) error {
 	return err
 }
 
+// maxPacket is the largest packet the Client reads (its length field,
+// which counts the type byte and the body); a larger one ends the session.
+// maxRead is the most data a DATA reply of that size carries: type, id and
+// data length take 9 bytes.
+const (
+	maxPacket = 1 << 20
+	maxRead   = maxPacket - 9
+)
+
 func (c *Client) readPacket() ([]byte, error) {
 	var lb [4]byte
 	if _, err := io.ReadFull(c.rw, lb[:]); err != nil {
 		return nil, err
 	}
 	n := binary.BigEndian.Uint32(lb[:])
-	if n == 0 || n > 1<<20 {
+	if n == 0 || n > maxPacket {
 		return nil, errors.New("sftp: invalid packet length")
 	}
 	p := make([]byte, n)
@@ -610,7 +619,8 @@ func (c *Client) SymlinkContext(ctx context.Context, target, link string) error 
 	return c.statusCall(ctx, fxpSymlink, str(str(nil, target), link))
 }
 
-// Extended sends an extended request and returns the reply body.
+// Extended sends an extended request and returns the reply body. A reply
+// over 1 MiB ends the session, as any packet that large does.
 func (c *Client) Extended(name string, body []byte) ([]byte, error) {
 	return c.ExtendedContext(context.Background(), name, body)
 }
@@ -627,7 +637,9 @@ func (c *Client) ExtendedContext(ctx context.Context, name string, body []byte) 
 	return p[5:], nil
 }
 
-// ReadAt reads up to n bytes at off; io.EOF at end of file.
+// ReadAt reads up to n bytes at off; io.EOF at end of file. An n over
+// 1 MiB - 9 bytes, the most a reply the Client accepts can carry, is
+// lowered to that, so a read returns at most that much.
 func (c *Client) ReadAt(h string, off uint64, n uint32) ([]byte, error) {
 	return c.ReadAtContext(context.Background(), h, off, n)
 }
@@ -645,6 +657,9 @@ func (c *Client) ReadAtContext(ctx context.Context, h string, off uint64, n uint
 }
 
 func (c *Client) startRead(h string, off uint64, n uint32) (chan []byte, error) {
+	// A server may answer with all n bytes, and a reply over maxPacket
+	// would end the session (#457).
+	n = min(n, maxRead)
 	body := binary.BigEndian.AppendUint64(str(nil, h), off)
 	return c.start(fxpRead, binary.BigEndian.AppendUint32(body, n))
 }

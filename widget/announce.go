@@ -1,6 +1,10 @@
 package widget
 
-import "git.radon.win/radon/radui-go/v2/a11y"
+import (
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/a11y"
+)
 
 // announcement is one Root.Announce call waiting for the next sync.
 type announcement struct {
@@ -25,15 +29,15 @@ const maxAnnounced = 8
 // NSAccessibility announcement. It is dropped when the root has no
 // Access, when no assistive technology listens, and on platforms
 // without an adapter (Windows for now). Space around the text is
-// trimmed and the text is cut to 1024 bytes; empty text is ignored. At
-// most 8 announcements wait for one frame; more drop the oldest. Call
+// trimmed and the text is cut to 1024 bytes; empty or all-space text
+// is ignored and takes no place in the queue. At most 8 announcements wait for one frame; more drop the oldest. Call
 // it on the UI goroutine.
 //
 // A Toast is announced already; use Announce for what the app does not
 // show as a toast.
 func (r *Root) Announce(text string, p a11y.Politeness) {
-	if r.acc == nil || text == "" {
-		return
+	if r.acc == nil || strings.TrimSpace(text) == "" {
+		return // before the queue, so blank text cannot push real text out
 	}
 	if len(r.announced) == maxAnnounced {
 		r.announced = append(r.announced[:0], r.announced[1:]...)

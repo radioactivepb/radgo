@@ -171,7 +171,7 @@ func (p *Page) Image() *Media {
 // is added. Use it when the document is already parsed; it does not
 // stop at <body>.
 func FromDocument(doc *html.Node, pageURL *url.URL) *Page {
-	c := collector{page: &Page{}, base: pageURL}
+	c := collector{page: &Page{}, base: pageURL, pageURL: pageURL}
 	if pageURL != nil {
 		c.page.URL = pageURL.String()
 	}
@@ -181,7 +181,10 @@ func FromDocument(doc *html.Node, pageURL *url.URL) *Page {
 
 type collector struct {
 	page *Page
-	base *url.URL
+	// base resolves relative URLs (<base href> overrides it); pageURL is
+	// the document's own URL, whose origin the /favicon.ico fallback
+	// uses, as browsers do.
+	base, pageURL *url.URL
 	// From <title>, <meta name=...> and Twitter tags: fallbacks.
 	docTitle, twTitle, metaDesc, twDesc, appName, ogURL string
 	twImage, twPlayer                                   Media
@@ -238,8 +241,8 @@ func (c *collector) run(doc *html.Node) {
 			break
 		}
 	}
-	if !c.hasIconLink && c.base != nil && (c.base.Scheme == "http" || c.base.Scheme == "https") && len(p.Icons) < MaxItems {
-		u := url.URL{Scheme: c.base.Scheme, Host: c.base.Host, Path: "/favicon.ico"}
+	if pu := c.pageURL; !c.hasIconLink && pu != nil && (pu.Scheme == "http" || pu.Scheme == "https") && len(p.Icons) < MaxItems {
+		u := url.URL{Scheme: pu.Scheme, Host: pu.Host, Path: "/favicon.ico"}
 		p.Icons = append(p.Icons, Icon{URL: u.String(), Rel: "fallback", Type: "image/x-icon"})
 	}
 }

@@ -29,7 +29,8 @@ const DefaultMaxManifestBytes = 256 << 10
 type Options struct {
 	// MaxBytes caps how much of the page is read, in bytes; reading
 	// also stops at the first <body start tag. Zero means
-	// DefaultMaxBytes. A page cut off by the limit is not an error.
+	// DefaultMaxBytes; a negative value means no limit. A page cut off
+	// by the limit is not an error.
 	MaxBytes int64
 	// Encoding is the page's character encoding from the transport
 	// layer (the Content-Type charset). Parse uses it; Fetch sets it
@@ -45,7 +46,11 @@ type Options struct {
 	// FollowManifest makes Fetch also read the web app manifest, when
 	// the page links one, and append its icons to Page.Icons. Errors
 	// reading the manifest are ignored (it is optional metadata), except
-	// that a cancelled ctx is returned.
+	// that a cancelled ctx is returned. The page chooses the manifest
+	// URL, so this is a second request to a host the page names: a
+	// server that previews untrusted URLs should give Client a dialer
+	// that refuses private and loopback addresses (Client is used for
+	// redirects too).
 	FollowManifest bool
 }
 

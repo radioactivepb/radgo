@@ -5566,7 +5566,7 @@ SelectedIndex returns the first selected row, or \-1.
 func (l *List) SetCount(n int)
 ```
 
-SetCount changes the number of rows (the model changed). Selections past the end are dropped, without calling OnSelect, and visible rows rebuilt.
+SetCount changes the number of rows (the model changed). Selections past the end are dropped, without calling OnSelect, and visible rows rebuilt. A change of the count ends a reorder drag without moving anything, since the rows it was moving may be gone.
 
 <a name="ListOf"></a>
 ## type ListOf
@@ -7224,7 +7224,7 @@ ShowCommandPalette shows p near the top of the window, centred, with the search 
 func (r *Root) ShowDialog(d *Dialog)
 ```
 
-ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first).
+ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first). Showing a dialog that is already showing in r does nothing; one showing in another window is closed there first.
 
 <a name="Root.ShowFileDialog"></a>
 ### func (\*Root) ShowFileDialog
@@ -7750,6 +7750,8 @@ type Slider struct {
     // until it is next set.
     Min, Max float64
     // Step rounds values to multiples of Step from Min; 0 is continuous.
+    // Right, Up and Page Up move the value toward Max, also when Max is
+    // below Min.
     Step float64
 
     OnChange func(v float64) // the user changed the value, if set
@@ -7978,7 +7980,8 @@ type SpinBox struct {
     Min, Max float64
     Step     float64 // 0 means 1
     // Decimals is how many digits after the point it shows; values are
-    // rounded to it.
+    // rounded to it. NewSpinBox rounds its value with Decimals at 0, so
+    // set Decimals and then call SetValue to keep a fraction.
     Decimals int
     // LocaleFormat shows the value the way the locale writes numbers
     // (digits, decimal and grouping separators, minus sign and its

@@ -482,7 +482,7 @@ type Session struct {
 func (s *Session) AddToplevel(t *wayland.Toplevel, name string) (*ToplevelSession, error)
 ```
 
-AddToplevel adds t to the session as name, starting from empty state. name must be new in the session.
+AddToplevel adds t to the session as name, starting from empty state. name must be new in the session. A name too long for one request gives an error and a nil ToplevelSession, and uses up no object id.
 
 <a name="Session.Destroy"></a>
 ### func (\*Session) Destroy
@@ -527,7 +527,7 @@ RemoveToplevel drops the toplevel called name from the session.
 func (s *Session) RestoreToplevel(t *wayland.Toplevel, name string) (*ToplevelSession, error)
 ```
 
-RestoreToplevel adds t to the session as name and asks for its stored state. It must come before the first commit of t's surface; when state is restored, ToplevelSession.OnRestored runs before the first configure.
+RestoreToplevel adds t to the session as name and asks for its stored state. It must come before the first commit of t's surface; when state is restored, ToplevelSession.OnRestored runs before the first configure. A name too long for one request fails as in AddToplevel.
 
 <a name="SessionManager"></a>
 ## type SessionManager
@@ -563,7 +563,7 @@ Dispatch decodes event op for the SessionManager (Object).
 func (m *SessionManager) GetSession(reason uint32, id string) (*Session, error)
 ```
 
-GetSession opens the session named id, or a new one when id is "" (sent as a null string). An unknown id also gives a new session. reason is a SessionReason constant. The outcome arrives in Session.OnCreated or Session.OnRestored.
+GetSession opens the session named id, or a new one when id is "" (sent as a null string). An unknown id also gives a new session. reason is a SessionReason constant. The outcome arrives in Session.OnCreated or Session.OnRestored. An id too long for one request gives an error and a nil Session, and uses up no object id.
 
 <a name="ToplevelIcon"></a>
 ## type ToplevelIcon

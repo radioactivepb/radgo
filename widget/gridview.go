@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"maps"
 	"math"
 	"sort"
 	"time"
@@ -117,6 +118,8 @@ type GridView struct {
 	bandFrom   gfx.Point    // where the press was, in content coordinates
 	bandTo     gfx.Point    // where the pointer is, in view coordinates
 	bandBase   map[int]bool // the selection the band adds to
+	bandUndo   map[int]bool // the selection before the press, for a cancel
+	bandIn     map[int]bool // the tiles the band touched at its last move
 	bandToggle bool         // the band toggles against bandBase (Ctrl)
 	stopAuto   func()
 }
@@ -694,19 +697,23 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			}
 			return true
 		}
-		if !g.Multi || !cmd && !shift {
+		if !g.Multi {
+			g.clearSelection()
+			return true
+		}
+		// Keep the selection before the press, so a cancel can put it
+		// back, then clear it unless the band adds to it.
+		g.bandUndo = maps.Clone(g.selected)
+		g.bandBase = g.bandUndo
+		if !cmd && !shift {
+			g.bandBase = nil
 			g.clearSelection()
 		}
-		if g.Multi {
-			g.bandPress, g.band = true, false
-			g.bandFrom = gfx.Point{X: e.Pos.X, Y: e.Pos.Y + g.s.off.Y}
-			g.bandTo = e.Pos
-			g.bandToggle = cmd
-			g.bandBase = make(map[int]bool, len(g.selected))
-			for k := range g.selected {
-				g.bandBase[k] = true
-			}
-		}
+		g.bandPress, g.band = true, false
+		g.bandFrom = gfx.Point{X: e.Pos.X, Y: e.Pos.Y + g.s.off.Y}
+		g.bandTo = e.Pos
+		g.bandToggle = cmd
+		g.bandIn = map[int]bool{}
 		return true
 	case PointerUp:
 		g.endBand(true)
@@ -799,29 +806,45 @@ func gridOverlaps(a, b gfx.Rect) bool {
 
 // bandSelect sets the selection from the band: bandBase plus the tiles
 // it touches (with Ctrl, bandBase with those tiles toggled), calling
-// OnSelect when it changed.
+// OnSelect when it changed. It changes only the tiles the band touches
+// now or touched at its last move, so a move costs the band's size,
+// not the selection's.
 func (g *GridView) bandSelect() {
 	in := g.bandTiles()
-	sel := make(map[int]bool, len(g.bandBase)+len(in))
-	for k := range g.bandBase {
-		sel[k] = true
-	}
+	now := make(map[int]bool, len(in))
 	for _, i := range in {
-		if g.bandToggle && g.bandBase[i] {
-			delete(sel, i)
+		now[i] = true
+	}
+	changed := false
+	set := func(i int, on bool) {
+		if i >= g.count || g.selected[i] == on {
+			return
+		}
+		if on {
+			g.selected[i] = true
 		} else {
-			sel[i] = true
+			delete(g.selected, i)
+		}
+		changed = true
+	}
+	for i := range g.bandIn {
+		if !now[i] {
+			set(i, g.bandBase[i]) // left the band: back to the base
 		}
 	}
+	for _, i := range in {
+		if !g.bandIn[i] {
+			set(i, !g.bandToggle || !g.bandBase[i])
+		}
+	}
+	g.bandIn = now
 	if len(in) > 0 {
 		g.cursor, g.anchor = in[0], in[0]
 	}
 	g.Invalidate()
-	if gridSameSet(sel, g.selected) {
-		return
+	if changed {
+		g.notify()
 	}
-	g.selected = sel
-	g.notify()
 }
 
 func gridSameSet(a, b map[int]bool) bool {
@@ -836,23 +859,22 @@ func gridSameSet(a, b map[int]bool) bool {
 	return true
 }
 
-// endBand ends a press on empty space. A band cancelled (keep false)
-// puts back the selection it started from.
+// endBand ends a press on empty space. A press cancelled (keep false)
+// puts back the selection from before it.
 func (g *GridView) endBand(keep bool) {
 	if !g.bandPress {
 		return
 	}
-	shown := g.band
 	g.bandPress, g.band = false, false
 	if g.stopAuto != nil {
 		g.stopAuto()
 		g.stopAuto = nil
 	}
-	if shown && !keep && !gridSameSet(g.bandBase, g.selected) {
-		g.selected = g.bandBase
+	if !keep && !gridSameSet(g.bandUndo, g.selected) {
+		g.selected = g.bandUndo
 		g.notify()
 	}
-	g.bandBase = nil
+	g.bandBase, g.bandUndo, g.bandIn = nil, nil, nil
 	g.Invalidate()
 }
 
@@ -881,8 +903,11 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 		next = cur - forward
 	case window.KeyDown:
 		next = cur + c
-		if next >= g.count && cur/c < (g.count-1)/c {
-			next = g.count - 1 // into a short last row
+		if next >= g.count {
+			next = cur // the last row stays
+			if cur/c < (g.count-1)/c {
+				next = g.count - 1 // into a short last row
+			}
 		}
 	case window.KeyUp:
 		next = cur - c

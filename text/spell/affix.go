@@ -8,7 +8,10 @@
 
 package spell
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // An affix is one PFX or SFX rule line.
 type affix struct {
@@ -131,25 +134,46 @@ func (d *Dictionary) charBefore(s string, i int) (rune, int) {
 }
 
 // addAffix files a parsed affix in the lookup tables (build_pfxtree,
-// build_sfxtree).
+// build_sfxtree). The lists are in file order while the .aff file is
+// read; finishAffixes turns them round when it is done. Putting each
+// rule at the front as it came, with a copy of the list, made Open
+// quadratic in the rules of one flag (#526).
 func (d *Dictionary) addAffix(a *affix) {
 	if a.prefix {
-		d.pfxByFlag[a.flag] = append([]*affix{a}, d.pfxByFlag[a.flag]...)
+		d.pfxByFlag[a.flag] = append(d.pfxByFlag[a.flag], a)
 		if a.appnd == "" {
-			d.pfxEmpty = append([]*affix{a}, d.pfxEmpty...)
+			d.pfxEmpty = append(d.pfxEmpty, a)
 			return
 		}
-		d.pfxByKey[a.appnd] = append([]*affix{a}, d.pfxByKey[a.appnd]...)
+		d.pfxByKey[a.appnd] = append(d.pfxByKey[a.appnd], a)
 		d.pfxMaxKey = max(d.pfxMaxKey, len(a.appnd))
 		return
 	}
-	d.sfxByFlag[a.flag] = append([]*affix{a}, d.sfxByFlag[a.flag]...)
+	d.sfxByFlag[a.flag] = append(d.sfxByFlag[a.flag], a)
 	if a.appnd == "" {
-		d.sfxEmpty = append([]*affix{a}, d.sfxEmpty...)
+		d.sfxEmpty = append(d.sfxEmpty, a)
 		return
 	}
-	d.sfxByKey[a.appnd] = append([]*affix{a}, d.sfxByKey[a.appnd]...)
+	d.sfxByKey[a.appnd] = append(d.sfxByKey[a.appnd], a)
 	d.sfxMaxKey = max(d.sfxMaxKey, len(a.appnd))
+}
+
+// finishAffixes puts every affix list latest first, the order Hunspell's
+// lists have and the lookups expect. Call it once, after the last
+// addAffix.
+func (d *Dictionary) finishAffixes() {
+	slices.Reverse(d.pfxEmpty)
+	slices.Reverse(d.sfxEmpty)
+	for _, m := range []map[string][]*affix{d.pfxByKey, d.sfxByKey} {
+		for _, l := range m {
+			slices.Reverse(l)
+		}
+	}
+	for _, m := range []map[flag][]*affix{d.pfxByFlag, d.sfxByFlag} {
+		for _, l := range m {
+			slices.Reverse(l)
+		}
+	}
 }
 
 // ctx holds the state Hunspell keeps in AffixMgr members during a check

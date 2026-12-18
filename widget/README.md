@@ -14982,6 +14982,12 @@ type Table struct {
     // be reached from the keyboard on its own: put ColumnMenuItems in a
     // menu that can, such as a View menu or the rows' context menu.
     ColumnMenu bool
+    // OnColumnsChange, if set, is called when the user shows or hides a
+    // column (ColumnMenu, ColumnMenuItems) or resizes one by dragging
+    // a header edge, after Columns holds the change; read the new
+    // layout from Columns (Hidden, Width) to keep it. ShowColumn and
+    // setting Columns do not call it. New in 2.1.
+    OnColumnsChange func()
     // contains filtered or unexported fields
 }
 ```
@@ -15154,7 +15160,7 @@ Arrange places the Table's children in its bounds (Widget).
 func (t *Table) ColumnMenuItems() []*MenuItem
 ```
 
-ColumnMenuItems returns a check item per column, by title, that shows or hides it: the menu ColumnMenu opens. Columns without a title are left out. The item of the only shown column, and of NoHide columns, is disabled.
+ColumnMenuItems returns a check item per column, by title, that shows or hides it: the menu ColumnMenu opens. Columns without a title are left out. The item of the only shown column, and of NoHide columns, is disabled. Choosing an item calls OnColumnsChange.
 
 <a name="Table.Cursor"></a>
 ### func (\*Table) Cursor

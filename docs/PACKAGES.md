@@ -6,6 +6,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 |---|---|
 | [`app/build`](../app/build) | replaces a Makefile with an ordinary Go program. |
 | [`app/crash`](../app/crash) | keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears. |
+| [`app/cron`](../app/cron) | parses cron schedules and runs jobs on them: the background work of services and desktop apps, such as nightly backups, hourly syncs, cleanups, reminders and scheduled downloads. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
 | [`app/logging`](../app/logging) | gives log/slog two things it lacks: a log file that rotates itself, and a readable, coloured handler for terminals. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
@@ -37,6 +38,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`compress/snappy`](../compress/snappy) | implements Google's Snappy compression: the block format and the framing format (https://github.com/google/snappy), compatible with the reference library and with python-snappy. |
 | [`compress/xz`](../compress/xz) | reads and writes the .xz file format (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA-256 integrity checks, multiple blocks and concatenated streams. |
 | [`compress/zstd`](../compress/zstd) | implements a Zstandard encoder and decoder (RFC 8878), including dictionaries, the seekable format and the dictionary-compressed HTTP coding (dcz), using only the Go standard library. |
+| [`crypto/age`](../crypto/age) | encrypts and decrypts files in the age v1 format (C2SP age, https://age-encryption.org/v1), readable and writable by the age and rage tools: to X25519 public keys ("age1...") or with a passphrase (scrypt), in binary or ASCII-armored form. |
 | [`crypto/argon2`](../crypto/argon2) | implements the Argon2 memory-hard password hash and key derivation function, version 1.3 (RFC 9106), and its PHC string format for storing password hashes. |
 | [`crypto/bcrypt`](../crypto/bcrypt) | implements the bcrypt password hash of Provos and Mazieres ("A Future-Adaptable Password Scheme", USENIX 1999), as in OpenBSD. |
 | [`crypto/blake2b`](../crypto/blake2b) | implements the BLAKE2b hash (RFC 7693), with optional keying (as a MAC) and any digest size from 1 to 64 bytes. |
@@ -57,6 +59,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`doc/xlsx`](../doc/xlsx) | reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML). |
 | [`encoding/cbor`](../encoding/cbor) | implements CBOR, the Concise Binary Object Representation (RFC 8949), with the same Marshal/Unmarshal shape as encoding/json. |
 | [`encoding/desktopentry`](../encoding/desktopentry) | reads and writes freedesktop.org desktop entry files: the .desktop files that put programs in application menus, register URL schemes and file types, and start programs at login, and files in the same format such as mimeapps.list. |
+| [`encoding/feed`](../encoding/feed) | reads web feeds — RSS 0.9x and 2.0, RSS 1.0 (RDF), Atom 1.0 and JSON Feed 1.0 and 1.1 — into one Feed and Item model, with the podcast extensions apps need, and reads and writes OPML 2.0 subscription lists. |
 | [`encoding/ics`](../encoding/ics) | reads and writes iCalendar files (RFC 5545), the .ics format of calendar invitations, exports and subscriptions. |
 | [`encoding/ini`](../encoding/ini) | reads and writes INI files. |
 | [`encoding/jsonc`](../encoding/jsonc) | reads JSON with comments and trailing commas (JSONC), the dialect of VS Code settings, tsconfig.json, devcontainer.json and many other configuration files that people edit by hand. |
@@ -154,6 +157,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
+| [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
 | [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |
 | [`sys/assoc`](../sys/assoc) | makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers. |
 | [`sys/atomicfile`](../sys/atomicfile) | replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one. |
@@ -181,6 +185,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
+| [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
 | [`sys/thumbnail`](../sys/thumbnail) | reads and writes the shared desktop thumbnail cache of the freedesktop.org Thumbnail Managing Standard, so a file manager, a photo viewer and a notes app reuse each other's thumbnails instead of making their own, and makes thumbnails of images. |
 | [`sys/trash`](../sys/trash) | moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove. |

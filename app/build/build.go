@@ -106,6 +106,11 @@ type Builder struct {
 	version               string
 	date                  time.Time
 	dateFromEnv           bool // SOURCE_DATE_EPOCH was set (date holds it if valid)
+
+	// Windows resource files written in this run, by path, with the
+	// SHA-256 of their contents (see winres_step.go).
+	winresMu    sync.Mutex
+	winresFiles map[string][32]byte
 }
 
 type option struct {

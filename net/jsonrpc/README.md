@@ -306,6 +306,8 @@ Call sends a request and waits for its response. params is encoded with encoding
 
 Call returns the peer's \*Error when it answered with one, an error wrapping ctx.Err() when ctx is done first (sending Options.CancelMethod if set), or an error wrapping ErrClosed when the connection ends.
 
+ctx is also watched while the request waits behind another message being written. Once its own write has started, though, a stream that does not take the bytes (a peer that stopped reading) blocks Call, and every later write, until the write fails or Close is called: Close is the way out, as with any blocking io.Writer.
+
 <a name="Conn.Close"></a>
 ### func (\*Conn) Close
 
@@ -322,7 +324,7 @@ Close ends the connection: it closes the stream, fails calls that are waiting wi
 func (c *Conn) Done() <-chan struct{}
 ```
 
-Done returns a channel that is closed when the connection has ended and its reading goroutine and all handlers have returned.
+Done returns a channel that is closed when the connection has ended and its reading goroutine, all handlers and any cancel notifications being sent have returned.
 
 <a name="Conn.Err"></a>
 ### func (\*Conn) Err
@@ -340,7 +342,7 @@ Err returns nil while the connection is open, and afterwards why it ended: ErrCl
 func (c *Conn) Notify(ctx context.Context, method string, params any) error
 ```
 
-Notify sends a notification. params is as for Call. It returns once the message is written, an error wrapping ctx.Err() if ctx is done before writing starts, or an error wrapping ErrClosed.
+Notify sends a notification. params is as for Call. It returns nil once the message is written, an error wrapping ctx.Err() if ctx is done before its write starts (also while it waits behind another write), or an error wrapping ErrClosed. Once the write has started, ctx is no longer watched; see Call for a stream that does not take the bytes.
 
 <a name="Error"></a>
 ## type Error
@@ -461,14 +463,20 @@ type Options struct {
     // requests waiting for a handler. When it is reached the connection
     // stops reading (and so also stops receiving responses) until a
     // handler finishes; one request is always admitted. Zero means
-    // DefaultMaxQueuedBytes.
+    // DefaultMaxQueuedBytes. While reading is stopped, a handler that
+    // calls the peer waits for a response that cannot be read: if every
+    // running handler does so, the connection stays stuck until Close
+    // (or those calls' contexts end), so handlers that call the peer
+    // should use a context with a deadline.
     MaxQueuedBytes int
 
     // CancelMethod, when not empty, names a notification with params
     // {"id": <request id>} that cancels a request, as LSP's
     // "$/cancelRequest". Call and Batch send it when their ctx is done
     // before the response arrives, and an incoming one cancels the ctx
-    // of the matching handler instead of reaching the Handler. Empty
+    // of the matching handler instead of reaching the Handler. If the
+    // peer reuses the ID of a request still running, the cancel reaches
+    // the first of them. IDs are compared as their JSON text. Empty
     // means requests are not cancelled across the connection.
     CancelMethod string
 }

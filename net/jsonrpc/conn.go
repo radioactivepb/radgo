@@ -21,7 +21,7 @@ type Conn struct {
 
 	nextID atomic.Int64
 
-	wmu  sync.Mutex // serializes writes
+	wsem chan struct{} // a one-slot semaphore that serializes writes
 	wbuf []byte
 
 	mu          sync.Mutex
@@ -76,6 +76,7 @@ type work struct {
 	batch  bool
 	size   int
 	cancel []context.CancelFunc
+	owns   []bool // whether reqs[i] holds its ID's inflight entry
 }
 
 var jsonNull = json.RawMessage("null")
@@ -90,6 +91,7 @@ func New(rwc io.ReadWriteCloser, opt *Options) *Conn {
 		inflight: make(map[string]context.CancelFunc),
 		closing:  make(chan struct{}),
 		done:     make(chan struct{}),
+		wsem:     make(chan struct{}, 1),
 	}
 	if opt != nil {
 		c.opt = *opt
@@ -123,7 +125,8 @@ func (c *Conn) Close() error {
 }
 
 // Done returns a channel that is closed when the connection has ended and
-// its reading goroutine and all handlers have returned.
+// its reading goroutine, all handlers and any cancel notifications being
+// sent have returned.
 func (c *Conn) Done() <-chan struct{} { return c.done }
 
 // Err returns nil while the connection is open, and afterwards why it
@@ -170,6 +173,12 @@ func (c *Conn) shutdown(cause error) error {
 // Call returns the peer's *Error when it answered with one, an error
 // wrapping ctx.Err() when ctx is done first (sending Options.CancelMethod
 // if set), or an error wrapping ErrClosed when the connection ends.
+//
+// ctx is also watched while the request waits behind another message
+// being written. Once its own write has started, though, a stream that
+// does not take the bytes (a peer that stopped reading) blocks Call, and
+// every later write, until the write fails or Close is called: Close is
+// the way out, as with any blocking io.Writer.
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error {
 	calls := []BatchCall{{Method: method, Params: params, Result: result}}
 	if err := c.send(ctx, calls, false); err != nil {
@@ -178,9 +187,11 @@ func (c *Conn) Call(ctx context.Context, method string, params, result any) erro
 	return calls[0].Err
 }
 
-// Notify sends a notification. params is as for Call. It returns once the
-// message is written, an error wrapping ctx.Err() if ctx is done before
-// writing starts, or an error wrapping ErrClosed.
+// Notify sends a notification. params is as for Call. It returns nil once
+// the message is written, an error wrapping ctx.Err() if ctx is done
+// before its write starts (also while it waits behind another write), or
+// an error wrapping ErrClosed. Once the write has started, ctx is no
+// longer watched; see Call for a stream that does not take the bytes.
 func (c *Conn) Notify(ctx context.Context, method string, params any) error {
 	return c.send(ctx, []BatchCall{{Method: method, Params: params, Notify: true}}, false)
 }
@@ -267,7 +278,7 @@ func (c *Conn) send(ctx context.Context, calls []BatchCall, batch bool) error {
 		c.mu.Unlock()
 	}()
 
-	if err := c.write(body); err != nil {
+	if err := c.write(ctx, body); err != nil {
 		return err
 	}
 	for i := range calls {
@@ -310,8 +321,17 @@ func (c *Conn) abandon(calls []BatchCall, keys []string, chans []chan *wireMsg, 
 		return
 	}
 	// Best effort, off the caller's goroutine so Call returns promptly; the
-	// write fails at once if the connection ends.
+	// write fails at once if the connection ends. Counted in wg (only
+	// while open, so never after Done's Wait has begun).
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.wg.Add(1)
+	c.mu.Unlock()
 	go func() {
+		defer c.wg.Done()
 		for _, id := range cancelIDs {
 			params := map[string]json.RawMessage{"id": json.RawMessage(id)}
 			if c.Notify(context.Background(), c.opt.CancelMethod, params) != nil {
@@ -334,10 +354,18 @@ func decodeResult(m *wireMsg, result any) error {
 	return nil
 }
 
-// write frames and writes one message. A write error ends the connection.
-func (c *Conn) write(msg []byte) error {
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
+// write frames and writes one message, first waiting for the writes
+// ahead of it unless ctx ends or the connection closes. A write error
+// ends the connection.
+func (c *Conn) write(ctx context.Context, msg []byte) error {
+	select {
+	case c.wsem <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("jsonrpc: %w", ctx.Err())
+	case <-c.closing:
+		return c.closedErr()
+	}
+	defer func() { <-c.wsem }()
 	select {
 	case <-c.closing:
 		return c.closedErr()
@@ -363,7 +391,7 @@ func (c *Conn) writeJSON(v any) {
 		b, _ = json.Marshal(outResponse{JSONRPC: "2.0", ID: jsonNull,
 			Error: &Error{Code: CodeInternalError, Message: "jsonrpc: encoding response failed"}})
 	}
-	c.write(b) // a failure has ended the connection
+	c.write(context.Background(), b) // a failure has ended the connection
 }
 
 func (c *Conn) readLoop() {
@@ -520,14 +548,10 @@ func (c *Conn) classify(m *wireMsg) (*Request, *outResponse) {
 	return req, nil
 }
 
-// idKey is the key for an ID in the pending and inflight maps.
-func idKey(raw json.RawMessage) string {
-	var b bytes.Buffer
-	if json.Compact(&b, raw) != nil {
-		return string(raw)
-	}
-	return b.String()
-}
+// idKey is the key for an ID in the pending and inflight maps: its JSON
+// text as received (a decoded string or number holds no white space), so
+// 1 and 1.0 are different IDs.
+func idKey(raw json.RawMessage) string { return string(raw) }
 
 func (c *Conn) deliver(m *wireMsg) {
 	if m.ID == nil {
@@ -574,9 +598,16 @@ func (c *Conn) enqueue(w *work) bool {
 		ctx, cancel := context.WithCancel(c.baseCtx)
 		w.ctxs = append(w.ctxs, ctx)
 		w.cancel = append(w.cancel, cancel)
+		// With a duplicate ID (a peer error) the first request keeps
+		// the entry, so a cancel reaches the earliest one.
+		own := false
 		if r.ID != nil {
-			c.inflight[idKey(r.ID)] = cancel
+			if _, dup := c.inflight[idKey(r.ID)]; !dup {
+				c.inflight[idKey(r.ID)] = cancel
+				own = true
+			}
 		}
+		w.owns = append(w.owns, own)
 	}
 	c.queue = append(c.queue, w)
 	c.queuedBytes += w.size
@@ -612,7 +643,7 @@ func (c *Conn) run(w *work) {
 	for i, r := range w.reqs {
 		resp, ok := c.call(w.ctxs[i], r)
 		w.cancel[i]()
-		if r.ID != nil {
+		if w.owns[i] {
 			c.mu.Lock()
 			delete(c.inflight, idKey(r.ID))
 			c.mu.Unlock()

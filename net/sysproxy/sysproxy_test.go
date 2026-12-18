@@ -84,6 +84,31 @@ func TestSysproxyBypass(t *testing.T) {
 	}
 }
 
+// KConfig flags on the group header are ignored; a subgroup is not the
+// group.
+func TestSysproxyKDEGroupFlags(t *testing.T) {
+	k := parseKDE([]byte("[Proxy Settings][$i]\nProxyType=1\nhttpProxy=p:1\n"), nil)
+	if got := sysproxyStr(k.proxy(sysproxyURL(t, "http://a.b/"))); got != "http://p:1" {
+		t.Errorf("[$i] group: %s", got)
+	}
+	k = parseKDE([]byte("[Proxy Settings]\nProxyType=1\nhttpProxy=p:1\n[Proxy Settings][Sub]\nhttpProxy=q:2\n"), nil)
+	if got := sysproxyStr(k.proxy(sysproxyURL(t, "http://a.b/"))); got != "http://p:1" {
+		t.Errorf("subgroup read: %s", got)
+	}
+	for in, want := range map[string]string{
+		"[Proxy Settings]":          "[Proxy Settings]",
+		"[Proxy Settings][$i]":      "[Proxy Settings]",
+		"[Proxy Settings][$i][$e]":  "[Proxy Settings]",
+		"[Proxy Settings][Sub]":     "[Proxy Settings][Sub]",
+		"[Proxy Settings][Sub][$i]": "[Proxy Settings][Sub]",
+		"[$i]":                      "[$i]",
+	} {
+		if got := kdeGroup(in); got != want {
+			t.Errorf("kdeGroup(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSysproxyWildcard(t *testing.T) {
 	for _, c := range []struct {
 		p, s string

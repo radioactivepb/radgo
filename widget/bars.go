@@ -38,7 +38,9 @@ type Toolbar struct {
 	// overflow menu. A nil result, or a nil OverflowItem, uses the
 	// default: a Button becomes an entry with its text (or Label), icon
 	// and OnClick, a Separator a menu separator, and any other widget
-	// is left out of the menu.
+	// is left out of the menu. The default keeps no checked state, so a
+	// CheckBox or Switch is left out too: map it here with a MenuItem
+	// whose Checked points at its state.
 	OverflowItem func(w Widget) *MenuItem
 	top          bool    // divider on top (status bars)
 	more         *Button // the overflow button, while overflow is on
@@ -91,10 +93,11 @@ func (t *Toolbar) Insert(i int, w Widget) {
 // the end, then get an empty rectangle (so they are neither painted nor
 // clicked) and the More button opens a menu of them, described by
 // OverflowItem. Separators and spacers next to the cut stay out of
-// sight. Overflow takes precedence over Wrap.
+// sight. Overflow takes precedence over Wrap. If the focus is on an
+// item that moves into the menu, the More button takes it.
 //
-// New in 2.1; the layout and the menu are covered by tests but not yet
-// checked by hand on a real desktop.
+// Children includes the More button, as the last child, while overflow
+// is on.
 func (t *Toolbar) SetOverflow(on bool) {
 	switch {
 	case on && t.more == nil:
@@ -175,6 +178,17 @@ func (t *Toolbar) Arrange() {
 		w.WidgetBase().SetRect(gfx.Rect{})
 	}
 	t.arrangeLine(append(items[:k:k], t.more), inner)
+	// The focus was on an item that just moved into the menu: the More
+	// button takes it, so the keyboard user stays in the toolbar. No
+	// ancestor scrolls; the window, not the user, changed.
+	if r := t.Root(); r != nil && canFocus(t.more, r) {
+		for _, w := range t.over {
+			if r.focusWithin(w) {
+				r.setFocusReveal(t.more, false)
+				break
+			}
+		}
+	}
 }
 
 // overflowFiller reports whether w only separates or spaces items, so

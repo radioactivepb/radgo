@@ -63,6 +63,40 @@ func TestValidateTextFieldTiming(t *testing.T) {
 	}
 }
 
+// A composition committed after the focus left (#62's held commit) is
+// validated as an edit before leaving would have been.
+func TestValidateLateIMECommit(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 200)}
+	r := NewRoot(host, testTheme(t, Light))
+	asciiOnly := errors.New("Use letters A to Z")
+	a, b := NewTextField(""), NewTextField("")
+	a.Validate = func(s string) error {
+		for _, c := range s {
+			if c > 0x7f {
+				return asciiOnly
+			}
+		}
+		return nil
+	}
+	r.SetContent(Column(a, b).WithPadding(Pad(10)))
+	r.Frame()
+	composeIn(t, r, host, a)
+	b.Focus()
+	if a.Text() != "にほん" {
+		t.Fatalf("old field %q, want the preedit committed", a.Text())
+	}
+	if a.Err() != asciiOnly {
+		t.Errorf("after a commit once the focus left: err %v, want %v", a.Err(), asciiOnly)
+	}
+	// SetText on a field without the focus does not validate.
+	c := NewTextField("")
+	c.Validate = a.Validate
+	c.SetText("ü")
+	if c.Err() != nil {
+		t.Errorf("SetText validated: %v", c.Err())
+	}
+}
+
 // An error the app set stays when the field is left without an edit,
 // and Check without Validate reports it.
 func TestValidateSetErrorKept(t *testing.T) {

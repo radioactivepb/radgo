@@ -62,6 +62,10 @@ type TextField struct {
 	Validate func(string) error
 	scrollX  float64
 	vmsg     fieldMsg // the validation message (SetError)
+	// lateCommit is set while commitHeld delivers a composition that
+	// ended with a focus move, so onChange validates it if the focus
+	// has left.
+	lateCommit bool
 
 	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
 	rightPad   float64              // room kept free at the end (spin box arrows)
@@ -83,7 +87,13 @@ func (f *TextField) init(placeholder string) {
 	f.ed.owner = &f.Base
 	f.ContextMenu = f.EditMenu
 	f.ed.onChange = func(s string) {
-		f.revalidate()
+		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
+			// A composition committed once the focus had moved on:
+			// validate as leaving after the edit would have.
+			f.Check()
+		} else {
+			f.revalidate()
+		}
 		if f.OnChange != nil {
 			f.OnChange(s)
 		}
@@ -793,6 +803,8 @@ func (f *TextField) holdPreedit() string { return f.ed.holdPreedit() }
 
 func (f *TextField) commitHeld(pre string) {
 	if f.ed.heldIs(pre) {
+		f.lateCommit = true
+		defer func() { f.lateCommit = false }()
 		f.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
 	}
 }

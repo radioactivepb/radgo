@@ -4,6 +4,7 @@ package sysinfo
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -39,9 +40,6 @@ func TestSysinfoLiveLinux(t *testing.T) {
 	if up, err := ReadUptime(ctx); err != nil || up <= 0 {
 		t.Fatalf("uptime %v %v", up, err)
 	}
-	if _, err := ReadDiskIO(ctx); err != nil {
-		t.Fatal(err)
-	}
 	n, err := ReadNetIO(ctx)
 	if err != nil || len(n) == 0 {
 		t.Fatalf("net %v %v", n, err)
@@ -52,6 +50,15 @@ func TestSysinfoLiveLinux(t *testing.T) {
 	u, err := MeasureCPU(ctx, 50*time.Millisecond)
 	if err != nil || u.Total < 0 || u.Total > 100 {
 		t.Fatalf("usage %+v %v", u, err)
+	}
+}
+
+func TestSysinfoLiveLinuxDiskIO(t *testing.T) {
+	if _, err := os.Stat("/sys/block"); err != nil {
+		t.Skip("no /sys/block (a container without sysfs):", err)
+	}
+	if _, err := ReadDiskIO(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 

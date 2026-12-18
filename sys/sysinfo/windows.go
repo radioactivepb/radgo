@@ -152,7 +152,7 @@ func readCPU(ctx context.Context) (CPU, error) {
 }
 
 func filetime(b []byte) time.Duration {
-	return time.Duration(min(binary.LittleEndian.Uint64(b), 1<<62/100)) * hundredNs
+	return time.Duration(min(binary.LittleEndian.Uint64(b), uint64(maxCPUState/hundredNs))) * hundredNs
 }
 
 func readCPUTimes(ctx context.Context) (CPUTimes, []CPUTimes, error) {

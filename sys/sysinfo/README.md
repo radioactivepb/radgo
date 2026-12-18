@@ -100,7 +100,8 @@ CPU describes the processors.
 type CPU struct {
     // Model is the processor's marketing name, such as "AMD Ryzen 7
     // 5800X 8-Core Processor" or "Apple M2". It is empty when the system
-    // does not say (some ARM boards).
+    // does not say, as on many ARM Linux boards, whose /proc/cpuinfo
+    // names the board (see Host.Model) but not the processor.
     Model string
     // Cores is the number of physical cores and Threads the number of
     // logical processors (hardware threads). Cores equals Threads when
@@ -122,7 +123,7 @@ ReadCPU returns the processor model and counts.
 <a name="CPUTimes"></a>
 ## type CPUTimes
 
-CPUTimes is how long processors spent in each state since boot. For the whole system it is the sum over all processors, so it grows by the number of processors each second. Fields a system does not report are zero.
+CPUTimes is how long processors spent in each state since boot. For the whole system it is the sum over all processors, so it grows by the number of processors each second. Fields a system does not report are zero. Each field stops growing at about 36 years (2^63/8 ns), so Total cannot overflow; a whole\-system figure of a machine with many processors can reach that after a long uptime (Idle of 256 threads in about 50 days), after which the whole\-system usage is no longer accurate; the per\-processor figures still are.
 
 ```go
 type CPUTimes struct {
@@ -286,7 +287,7 @@ type DiskIO struct {
 func ReadDiskIO(ctx context.Context) ([]DiskIO, error)
 ```
 
-ReadDiskIO returns the I/O counters of each disk (whole disks, not partitions; Linux leaves out loop and RAM devices). macOS returns ErrUnsupported. On Windows, reading the counters may need the disk performance counters enabled (they are by default).
+ReadDiskIO returns the I/O counters of each disk (whole disks, not partitions). Linux leaves out loop, RAM and zram devices, and device\-mapper (dm\-\*, such as LVM and LUKS volumes) and software RAID (md\*) devices, whose I/O is counted again on their member disks, so the counters can be summed. macOS returns ErrUnsupported. On Windows, reading the counters may need the disk performance counters enabled (they are by default).
 
 <a name="Host"></a>
 ## type Host
@@ -447,7 +448,7 @@ type NetIO struct {
 func ReadNetIO(ctx context.Context) ([]NetIO, error)
 ```
 
-ReadNetIO returns the traffic counters of each network interface, loopback included. On Windows, filter drivers' pseudo\-interfaces are left out.
+ReadNetIO returns the traffic counters of each network interface, loopback included. On Windows, filter drivers' pseudo\-interfaces are left out, and so is any interface other than loopback that has neither sent nor received a byte (Windows lists dozens of idle pseudo\-interfaces: ISATAP, Teredo, kernel debugging), so an adapter appears there once it first carries traffic.
 
 <details><summary>Example</summary>
 <p>

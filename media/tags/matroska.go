@@ -149,7 +149,41 @@ func (s *state) readMatroska() error {
 	info := &part{source: sourceContainer}
 	s.parts = append(s.parts, p, info)
 	done := map[int64]bool{}
-	var seeks []int64
+	var seeks, heads []int64
+	// seekHead collects the Info, Tags and Attachments a SeekHead points
+	// to, and, when nested is true, the further SeekHeads it points to
+	// (a SeekHead placed after the Clusters is reachable only that way).
+	seekHead := func(el ebml, nested bool) error {
+		b, err := s.read(el.start, el.end-el.start)
+		if err != nil {
+			return err
+		}
+		for _, sk := range children(b) {
+			if sk.id != mkvSeek {
+				continue
+			}
+			var id, off uint64
+			for _, c := range children(b[sk.start:sk.end]) {
+				v := ebmlUint(b[sk.start:sk.end][c.start:c.end])
+				switch c.id {
+				case mkvSeekID:
+					id = v
+				case mkvSeekPosition:
+					off = v
+				}
+			}
+			if off >= uint64(seg.end-seg.start) {
+				continue
+			}
+			switch {
+			case (id == mkvInfo || id == mkvTags || id == mkvAttachments) && len(seeks) < 64:
+				seeks = append(seeks, seg.start+int64(off))
+			case id == mkvSeekHead && nested && len(heads) < 4:
+				heads = append(heads, seg.start+int64(off))
+			}
+		}
+		return nil
+	}
 	walked := 0
 	for pos := seg.start; pos < seg.end; {
 		if walked++; walked > 1<<16 {
@@ -164,27 +198,9 @@ func (s *state) readMatroska() error {
 		}
 		switch el.id {
 		case mkvSeekHead:
-			b, err := s.read(el.start, el.end-el.start)
-			if err != nil {
+			done[el.start] = true
+			if err := seekHead(el, true); err != nil {
 				return err
-			}
-			for _, sk := range children(b) {
-				if sk.id != mkvSeek {
-					continue
-				}
-				var id, off uint64
-				for _, c := range children(b[sk.start:sk.end]) {
-					v := ebmlUint(b[sk.start:sk.end][c.start:c.end])
-					switch c.id {
-					case mkvSeekID:
-						id = v
-					case mkvSeekPosition:
-						off = v
-					}
-				}
-				if (id == mkvInfo || id == mkvTags || id == mkvAttachments) && off < uint64(seg.end-seg.start) && len(seeks) < 64 {
-					seeks = append(seeks, seg.start+int64(off))
-				}
 			}
 		case mkvInfo, mkvTags, mkvAttachments:
 			if !done[el.start] {
@@ -195,6 +211,16 @@ func (s *state) readMatroska() error {
 			}
 		}
 		pos = el.end
+	}
+	for _, off := range heads {
+		el, err := s.header(off, seg.end)
+		if err != nil || el.end < 0 || el.id != mkvSeekHead || done[el.start] {
+			continue // a stale SeekHead entry is not fatal
+		}
+		done[el.start] = true
+		if err := seekHead(el, false); err != nil {
+			return err
+		}
 	}
 	for _, off := range seeks {
 		el, err := s.header(off, seg.end)

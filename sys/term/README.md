@@ -276,8 +276,8 @@ DetectColor returns how many colours a program may write to f, from f and the en
 2. FORCE\_COLOR set to "0" or "false" gives ColorNone. FORCE\_COLOR set to "1", "true" or anything else not empty, or CLICOLOR\_FORCE set to anything but "" or "0", gives at least Color16 even when f is not a terminal or TERM is "dumb"; FORCE\_COLOR "2" and "3" give at least Color256 and ColorTrue.
 3. Otherwise, if f is not a terminal, ColorNone.
 4. A Windows console gives ColorTrue when VT processing is on (call EnableVT first) and ColorNone when it is off.
-5. COLORTERM "truecolor" or "24bit" gives ColorTrue.
-6. TERM unset or "dumb" gives ColorNone.
+5. TERM "dumb" gives ColorNone, whatever COLORTERM says.
+6. COLORTERM "truecolor" or "24bit" gives ColorTrue. Otherwise TERM unset gives ColorNone.
 7. The terminfo entry for TERM (terminfo.Lookup) decides: the RGB or Tc extended capability or colors of 2^24 or more give ColorTrue, colors of 256 or more Color256, of 8 or more Color16, fewer or none ColorNone.
 8. With no entry, a TERM holding "256color" gives Color256, one ending in "\-direct" ColorTrue, and any other Color16.
 

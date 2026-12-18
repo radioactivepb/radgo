@@ -74,6 +74,8 @@ func TestDetectColor(t *testing.T) {
 		{"TERM=xterm COLORTERM=truecolor", false, -1, ColorTrue},
 		{"TERM=vt100 COLORTERM=24BIT", false, -1, ColorTrue},
 		{"TERM=xterm COLORTERM=yes", false, -1, Color16},
+		{"TERM=dumb COLORTERM=truecolor", false, -1, ColorNone},
+		{"COLORTERM=truecolor", false, -1, ColorTrue},
 		// Not a terminal.
 		{"TERM=xterm-radterm COLORTERM=truecolor", true, -1, ColorNone},
 		// NO_COLOR wins over everything.

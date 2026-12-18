@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/app/instance"
@@ -82,6 +83,55 @@ type AppOptions struct {
 	//
 	// Experimental: new in 2.1.
 	OnOpen func(r *Root, m *instance.Message) (raise bool)
+
+	// LastWindow says whether RunApp returns when the app's last
+	// window closes (QuitAfterLastWindow, the zero value) or keeps
+	// running with no window: on macOS only, as Mac apps do
+	// (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
+	// with a tray icon does. An app that keeps running ends with
+	// App.Quit, ctx, or Quit in the macOS app menu once every window
+	// has closed (see window.QuitEvent).
+	//
+	// Experimental: new in 2.1. The macOS behaviour has not yet run on
+	// a Mac.
+	LastWindow LastWindowPolicy
+	// OnReopen is called on the UI goroutine when the user asks the
+	// running app to come forward: on macOS, a click on its Dock icon
+	// or opening it again from the Finder (window.ReopenEvent).
+	// visible reports whether macOS counts any of its windows as
+	// visible. Nil means the default: when no window is visible, show
+	// and raise the active one (App.Active), or, when no window is
+	// open, open a new one as RunApp opened the first, with Window and
+	// build. Other platforms do not report reopens.
+	//
+	// Experimental: new in 2.1. Not yet run on a Mac.
+	OnReopen func(a *App, visible bool)
+}
+
+// LastWindowPolicy is what RunApp does when the last window closes; see
+// AppOptions.LastWindow.
+//
+// Experimental: new in 2.1.
+type LastWindowPolicy uint8
+
+// LastWindowPolicy values.
+const (
+	// QuitAfterLastWindow ends RunApp when the last window closes.
+	QuitAfterLastWindow LastWindowPolicy = iota
+	// KeepRunningOnMacOS keeps the app running with no window on
+	// macOS, where the app menu and the Dock icon stay to quit it or
+	// bring a window back, and quits after the last window elsewhere.
+	KeepRunningOnMacOS
+	// KeepRunning keeps the app running with no window on every
+	// platform. Outside macOS nothing on screen is left to quit it,
+	// so the app needs a way of its own: a tray icon (widget/tray)
+	// whose menu calls App.Quit, for instance.
+	KeepRunning
+)
+
+// keeps reports whether p keeps the app running on goos.
+func (p LastWindowPolicy) keeps(goos string) bool {
+	return p == KeepRunning || p == KeepRunningOnMacOS && goos == "darwin"
 }
 
 // RunApp is the short path from main to a running window: it connects
@@ -102,8 +152,8 @@ type AppOptions struct {
 // connection and run in the same loop, lists them (App.Roots) and ends
 // the app (App.Quit).
 //
-// RunApp returns nil once the last window has closed or App.Quit was
-// called, ctx.Err() when ctx is done first, and otherwise the first
+// RunApp returns nil once the last window has closed (unless
+// opt.LastWindow keeps the app running) or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first
 // error of: connecting to the window system (window.App.Err), loading
 // the theme (NewTheme's error, when opt.Theme is nil), opening the
 // window (window.App.NewWindow) and running (RunWith). build is not
@@ -156,6 +206,12 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 		}
 	}
 	a := newApp(app, th, opt.NoFollowSystem)
+	if opt.LastWindow.keeps(runtime.GOOS) {
+		app.SetKeepRunning(true)
+	}
+	a.reopenWindow = func() (*Root, error) { return a.OpenWindow(opt.Window, build) }
+	a.onReopen = opt.OnReopen
+	a.set.onReopen = a.reopen
 	root, err := a.OpenWindow(opt.Window, build)
 	if err != nil {
 		return err
@@ -201,8 +257,15 @@ func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instanc
 		r.Post(func() {
 			defer m.Reply(nil)
 			to := r
-			if a := r.App(); a != nil && a.Active() != nil {
-				to = a.Active()
+			if a := r.App(); a != nil {
+				if a.Active() == nil && a.reopenWindow != nil {
+					// The app kept running with no window: open
+					// one for the message, as a Dock click does.
+					a.reopenWindow()
+				}
+				if a.Active() != nil {
+					to = a.Active()
+				}
 			}
 			raise := true
 			if onOpen != nil {

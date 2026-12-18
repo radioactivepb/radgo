@@ -730,6 +730,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*Label) SetText(s string)](<#Label.SetText>)
   - [func (l \*Label) Text() string](<#Label.Text>)
   - [func (l \*Label) ThemeChanged()](<#Label.ThemeChanged>)
+- [type LastWindowPolicy](<#LastWindowPolicy>)
 - [type Layer](<#Layer>)
 - [type LazyStyler](<#LazyStyler>)
 - [type List](<#List>)
@@ -1978,7 +1979,7 @@ build is called once, on the UI goroutine, before the first frame, with the new 
 
 Root.App returns the running App, which opens more windows (App.OpenWindow) that share the theme, locale and accessibility connection and run in the same loop, lists them (App.Roots) and ends the app (App.Quit).
 
-RunApp returns nil once the last window has closed or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
+RunApp returns nil once the last window has closed (unless opt.LastWindow keeps the app running) or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
 
 With opt.SingleInstance, RunApp first takes the app's instance lock, or hands its arguments to the copy that holds it and returns instance.ErrRunning; see AppOptions.SingleInstance. An empty Window.AppID is an error then, and so is a lock that fails for any reason but the platform's lack of support.
 
@@ -3098,6 +3099,29 @@ type AppOptions struct {
     //
     // Experimental: new in 2.1.
     OnOpen func(r *Root, m *instance.Message) (raise bool)
+
+    // LastWindow says whether RunApp returns when the app's last
+    // window closes (QuitAfterLastWindow, the zero value) or keeps
+    // running with no window: on macOS only, as Mac apps do
+    // (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
+    // with a tray icon does. An app that keeps running ends with
+    // App.Quit, ctx, or Quit in the macOS app menu once every window
+    // has closed (see window.QuitEvent).
+    //
+    // Experimental: new in 2.1. The macOS behaviour has not yet run on
+    // a Mac.
+    LastWindow LastWindowPolicy
+    // OnReopen is called on the UI goroutine when the user asks the
+    // running app to come forward: on macOS, a click on its Dock icon
+    // or opening it again from the Finder (window.ReopenEvent).
+    // visible reports whether macOS counts any of its windows as
+    // visible. Nil means the default: when no window is visible, show
+    // and raise the active one (App.Active), or, when no window is
+    // open, open a new one as RunApp opened the first, with Window and
+    // build. Other platforms do not report reopens.
+    //
+    // Experimental: new in 2.1. Not yet run on a Mac.
+    OnReopen func(a *App, visible bool)
 }
 ```
 
@@ -10534,6 +10558,35 @@ func (l *Label) ThemeChanged()
 ```
 
 ThemeChanged drops the cached text layout.
+
+<a name="LastWindowPolicy"></a>
+## type LastWindowPolicy
+
+LastWindowPolicy is what RunApp does when the last window closes; see AppOptions.LastWindow.
+
+Experimental: new in 2.1.
+
+```go
+type LastWindowPolicy uint8
+```
+
+<a name="QuitAfterLastWindow"></a>LastWindowPolicy values.
+
+```go
+const (
+    // QuitAfterLastWindow ends RunApp when the last window closes.
+    QuitAfterLastWindow LastWindowPolicy = iota
+    // KeepRunningOnMacOS keeps the app running with no window on
+    // macOS, where the app menu and the Dock icon stay to quit it or
+    // bring a window back, and quits after the last window elsewhere.
+    KeepRunningOnMacOS
+    // KeepRunning keeps the app running with no window on every
+    // platform. Outside macOS nothing on screen is left to quit it,
+    // so the app needs a way of its own: a tray icon (widget/tray)
+    // whose menu calls App.Quit, for instance.
+    KeepRunning
+)
+```
 
 <a name="Layer"></a>
 ## type Layer

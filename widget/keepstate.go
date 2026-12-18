@@ -14,9 +14,10 @@ import (
 // ExampleStateKeeper). The zero SavedState restores nothing.
 //
 // The maps are keyed by the names the app gives its widgets
-// (StateKeeper.Split and the rest). A file is user input: restoring
-// ignores what does not fit (an unknown key, a tab past the last one,
-// a width that is not a positive number) rather than failing.
+// (StateKeeper.Split, StateKeeper.Panes and the rest). A file is user
+// input: restoring ignores what does not fit (an unknown key, a tab
+// past the last one, a width that is not a positive number) rather
+// than failing.
 type SavedState struct {
 	// Window is the top-level window's placement.
 	Window SavedWindow `toml:"window"`
@@ -28,6 +29,8 @@ type SavedState struct {
 	Tables map[string]SavedTable `toml:"tables"`
 	// Trees holds the ids of each Tree's expanded nodes, sorted.
 	Trees map[string][]string `toml:"trees"`
+	// Panes holds Panes sizes and collapsed panes.
+	Panes map[string]SavedPanes `toml:"panes"`
 }
 
 // SavedWindow is a top-level window's placement. The window's position
@@ -45,11 +48,16 @@ type SavedWindow struct {
 	Fullscreen bool `toml:"fullscreen"`
 }
 
-// SavedTable is a Table's column widths and sorting.
+// SavedTable is a Table's column widths, sorting and shown columns.
 type SavedTable struct {
 	// Widths are TableColumn.Width, in logical pixels, one per column;
-	// 0 is a column that shares the free room.
+	// 0 is a column that shares the free room. Hidden columns are
+	// included with the width they come back at when shown again.
 	Widths []float64 `toml:"widths"`
+	// Shown says which columns were shown (not TableColumn.Hidden), one
+	// per column. It is empty in state saved before radui 2.1, which
+	// leaves the columns as the app set them.
+	Shown []bool `toml:"shown,omitempty"`
 	// Sorted says the table showed a sort column; false means none.
 	Sorted bool `toml:"sorted"`
 	// SortColumn and Ascending are Table.SortColumn's, when Sorted.
@@ -57,12 +65,21 @@ type SavedTable struct {
 	Ascending  bool `toml:"ascending"`
 }
 
+// SavedPanes is a Panes' layout.
+type SavedPanes struct {
+	// Sizes are Panes.Sizes, one per pane.
+	Sizes []float64 `toml:"sizes"`
+	// Collapsed says which panes were collapsed, one per pane.
+	Collapsed []bool `toml:"collapsed"`
+}
+
 // Limits on what a StateKeeper restores from a SavedState: window sides
-// and column widths above these are ignored, and at most
+// column widths and pane sizes above these are ignored, and at most
 // MaxSavedTreeNodes expanded nodes are captured per Tree.
 const (
 	MaxSavedWindowSide = 1 << 15 // logical pixels
 	MaxSavedColumn     = 1 << 15 // logical pixels
+	MaxSavedPane       = 1 << 15 // logical pixels, or a Fill pane's share
 	MaxSavedTreeNodes  = 4096
 )
 
@@ -119,6 +136,7 @@ type StateKeeper struct {
 	tabs   map[string]*Tabs
 	tables map[string]*Table
 	trees  map[string]func() []string
+	panes  map[string]*Panes
 }
 
 // NewStateKeeper returns a keeper that restores saved. It keeps its own
@@ -131,11 +149,13 @@ func NewStateKeeper(saved SavedState) *StateKeeper {
 			Tabs:   cloneMap(saved.Tabs),
 			Tables: cloneMap(saved.Tables),
 			Trees:  cloneMap(saved.Trees),
+			Panes:  cloneMap(saved.Panes),
 		},
 		splits: map[string]*SplitView{},
 		tabs:   map[string]*Tabs{},
 		tables: map[string]*Table{},
 		trees:  map[string]func() []string{},
+		panes:  map[string]*Panes{},
 	}
 }
 
@@ -242,6 +262,32 @@ func (k *StateKeeper) Split(key string, s *SplitView) {
 	}
 }
 
+// Panes restores p's pane sizes and collapsed panes, if any, and keeps
+// them under key. Each is restored only when the saved number of panes
+// matches p's; a size that is not a number from 0 to MaxSavedPane
+// leaves its pane as it is. OnChange is not called.
+func (k *StateKeeper) Panes(key string, p *Panes) {
+	k.panes[key] = p
+	s, ok := k.saved.Panes[key]
+	if !ok {
+		return
+	}
+	if len(s.Sizes) == p.Len() {
+		sizes := p.Sizes()
+		for i, v := range s.Sizes {
+			if v >= 0 && v <= MaxSavedPane { // false for NaN
+				sizes[i] = v
+			}
+		}
+		p.SetSizes(sizes)
+	}
+	if len(s.Collapsed) == p.Len() {
+		for i, c := range s.Collapsed {
+			p.SetCollapsed(i, c)
+		}
+	}
+}
+
 // Tabs restores the page t showed, if any, and keeps it under key.
 // OnChange is not called. Register t after its pages are added.
 func (k *StateKeeper) Tabs(key string, t *Tabs) {
@@ -251,11 +297,15 @@ func (k *StateKeeper) Tabs(key string, t *Tabs) {
 	}
 }
 
-// Table restores t's column widths and sort column, if any, and keeps
-// them under key. Widths are restored only when the saved number of
-// columns matches t's; a width that is not a number from 0 to
-// MaxSavedColumn leaves its column as it is. A restored sort column
-// calls t.OnSort, when set, so the app sorts its rows to match.
+// Table restores t's column widths, shown and hidden columns and sort
+// column, if any, and keeps them under key. Widths and shown columns
+// are each restored only when their saved number of columns matches
+// t's; a width that is not a number from 0 to MaxSavedColumn leaves its
+// column as it is. A hidden column's width is saved and restored like
+// any other, so it comes back at its width when shown. Saved state
+// never hides a NoHide column or every column. A restored sort column
+// calls t.OnSort, when set, so the app sorts its rows to match, also
+// when that column is hidden.
 func (k *StateKeeper) Table(key string, t *Table) {
 	k.tables[key] = t
 	s, ok := k.saved.Tables[key]
@@ -269,6 +319,13 @@ func (k *StateKeeper) Table(key string, t *Table) {
 			}
 		}
 		t.Relayout()
+	}
+	if len(s.Shown) == len(t.Columns) && slices.Contains(s.Shown, true) {
+		for i, on := range s.Shown {
+			if !t.Columns[i].NoHide || on {
+				t.ShowColumn(i, on)
+			}
+		}
 	}
 	if s.Sorted && s.SortColumn >= 0 && s.SortColumn < len(t.Columns) {
 		t.SetSortColumn(s.SortColumn, s.Ascending)
@@ -347,6 +404,7 @@ func (k *StateKeeper) State() SavedState {
 		Tabs:   cloneMap(k.saved.Tabs),
 		Tables: cloneMap(k.saved.Tables),
 		Trees:  cloneMap(k.saved.Trees),
+		Panes:  cloneMap(k.saved.Panes),
 	}
 	if k.win != nil {
 		st := k.win.State()
@@ -360,14 +418,21 @@ func (k *StateKeeper) State() SavedState {
 		out.Tabs = setKey(out.Tabs, key, t.Selected())
 	}
 	for key, t := range k.tables {
-		st := SavedTable{Widths: make([]float64, len(t.Columns))}
+		st := SavedTable{Widths: make([]float64, len(t.Columns)), Shown: make([]bool, len(t.Columns))}
 		for i, c := range t.Columns {
-			st.Widths[i] = c.Width
+			st.Widths[i], st.Shown[i] = c.Width, !c.Hidden
 		}
 		if col, asc := t.SortColumn(); col >= 0 {
 			st.Sorted, st.SortColumn, st.Ascending = true, col, asc
 		}
 		out.Tables = setKey(out.Tables, key, st)
+	}
+	for key, p := range k.panes {
+		sp := SavedPanes{Sizes: p.Sizes(), Collapsed: make([]bool, p.Len())}
+		for i := range sp.Collapsed {
+			sp.Collapsed[i] = p.Collapsed(i)
+		}
+		out.Panes = setKey(out.Panes, key, sp)
 	}
 	for key, ids := range k.trees {
 		out.Trees = setKey(out.Trees, key, ids())

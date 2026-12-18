@@ -1004,6 +1004,9 @@ func (t *Table) Access(c *AccessContext) {
 		if i >= len(t.widths) {
 			break
 		}
+		if col.Hidden {
+			continue
+		}
 		n := c.Virtual(i, t.colRect(i, h))
 		n.Role = a11y.RoleColumnHeader
 		n.Name = col.Title
@@ -1022,7 +1025,7 @@ func (t *Table) Access(c *AccessContext) {
 
 // AccessRequest carries out an assistive technology request on part key of the Table (AccessActor).
 func (t *Table) AccessRequest(key int, r a11y.Request) bool {
-	if key < 0 || key >= len(t.Columns) || t.OnSort == nil || t.Disabled() {
+	if key < 0 || key >= len(t.Columns) || t.Columns[key].Hidden || t.OnSort == nil || t.Disabled() {
 		return false
 	}
 	if r.Kind == a11y.DoAction && r.Action == a11y.Click {

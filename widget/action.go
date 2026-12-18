@@ -28,8 +28,10 @@ import (
 // like other widgets; one Action may be shown by several Roots that run
 // on the same goroutine.
 type Action struct {
-	// OnRun is called by Run while the action is enabled; a checkable
-	// action's Checked has already flipped by then. A nil OnRun only
+	// OnRun is called by Run while the action is enabled: when the
+	// user chooses one of its items or presses its shortcut, and when
+	// the program calls Run. A checkable action's Checked has already
+	// flipped by then; SetChecked does not call it. A nil OnRun only
 	// flips Checked.
 	OnRun func()
 
@@ -41,7 +43,8 @@ type Action struct {
 	disabled  bool
 	checkable bool
 	checked   bool
-	run       func() // the method value a.Run, made once (MenuItem.Action, Button.OnClick)
+	run       func()         // the method value a.Run, made once (MenuItem.Action, Button.OnClick)
+	bound     bindSlot[bool] // BindChecked
 }
 
 // actionGen counts changes to every Action. A Root compares it with
@@ -151,6 +154,19 @@ func (a *Action) SetChecked(on bool) {
 	}
 }
 
+// BindChecked keeps a checkable action's Checked and v in step until
+// unbind: the action (and every item and button that shows it) takes
+// v's state now and whenever it changes (as SetChecked), and Run, which
+// a click on one of its items or its shortcut calls, sets v before
+// OnRun is called. Binding again (or BindChecked(nil)) ends the
+// previous binding. See Bind. Use it from the goroutine of the Roots
+// that show the action.
+//
+// Experimental: see Value.
+func (a *Action) BindChecked(v *Value[bool]) (unbind func()) {
+	return a.bound.bind(v, a.SetChecked)
+}
+
 // Run runs the action as a click on one of its items would: when it is
 // enabled, it flips Checked if the action is checkable, then calls
 // OnRun. It does nothing while the action is disabled.
@@ -161,6 +177,7 @@ func (a *Action) Run() {
 	if a.checkable {
 		a.checked = !a.checked
 		a.changed()
+		a.bound.edited(a.checked)
 	}
 	if a.OnRun != nil {
 		a.OnRun()

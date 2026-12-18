@@ -426,6 +426,16 @@ func detach(w Widget, r *Root) {
 	r.forget(w)
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
+	if h, ok := w.(detachHooker); ok {
+		h.detachHook()
+	}
+}
+
+// detachHooker is implemented by widgets that act when they leave a
+// Root's tree (AsyncImage cancels its load). detachHook runs after the
+// widget's descendants are detached.
+type detachHooker interface {
+	detachHook()
 }
 
 // Hidden reports whether the widget is hidden.

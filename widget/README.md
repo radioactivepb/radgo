@@ -65,7 +65,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -563,6 +563,29 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewGrid(cols int, children ...Widget) \*Grid](<#NewGrid>)
   - [func (g \*Grid) Arrange()](<#Grid.Arrange>)
   - [func (g \*Grid) Measure(c Constraints) Size](<#Grid.Measure>)
+- [type GridView](<#GridView>)
+  - [func NewGridView(n int, label func(i int) string) \*GridView](<#NewGridView>)
+  - [func (g \*GridView) Access(c \*AccessContext)](<#GridView.Access>)
+  - [func (g \*GridView) AccessRequest(key int, r a11y.Request) bool](<#GridView.AccessRequest>)
+  - [func (g \*GridView) Arrange()](<#GridView.Arrange>)
+  - [func (g \*GridView) ChildOffset() gfx.Point](<#GridView.ChildOffset>)
+  - [func (g \*GridView) Count() int](<#GridView.Count>)
+  - [func (g \*GridView) Event(e Event) bool](<#GridView.Event>)
+  - [func (g \*GridView) Intercepts(p gfx.Point) bool](<#GridView.Intercepts>)
+  - [func (g \*GridView) IsSelected(i int) bool](<#GridView.IsSelected>)
+  - [func (g \*GridView) Measure(c Constraints) Size](<#GridView.Measure>)
+  - [func (g \*GridView) Overflows() bool](<#GridView.Overflows>)
+  - [func (g \*GridView) Paint(p \*Painter)](<#GridView.Paint>)
+  - [func (g \*GridView) PaintOver(p \*Painter)](<#GridView.PaintOver>)
+  - [func (g \*GridView) Placeholder() Widget](<#GridView.Placeholder>)
+  - [func (g \*GridView) Refresh()](<#GridView.Refresh>)
+  - [func (g \*GridView) ScrollToTile(i int)](<#GridView.ScrollToTile>)
+  - [func (g \*GridView) Select(i int)](<#GridView.Select>)
+  - [func (g \*GridView) Selected() []int](<#GridView.Selected>)
+  - [func (g \*GridView) SelectedIndex() int](<#GridView.SelectedIndex>)
+  - [func (g \*GridView) SetCount(n int)](<#GridView.SetCount>)
+  - [func (g \*GridView) SetPlaceholder(w Widget)](<#GridView.SetPlaceholder>)
+  - [func (g \*GridView) TileAt(p gfx.Point) int](<#GridView.TileAt>)
 - [type HTMLOptions](<#HTMLOptions>)
 - [type HitTester](<#HitTester>)
 - [type Host](<#Host>)
@@ -1156,6 +1179,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Theme) WithScheme(s Scheme) \*Theme](<#Theme.WithScheme>)
   - [func (t \*Theme) WithTokens(tk Tokens) \*Theme](<#Theme.WithTokens>)
 - [type ThemeChanger](<#ThemeChanger>)
+- [type TileState](<#TileState>)
 - [type Toast](<#Toast>)
 - [type Tokens](<#Tokens>)
   - [func (tk Tokens) Clamped() Tokens](<#Tokens.Clamped>)
@@ -7736,6 +7760,334 @@ func (g *Grid) Measure(c Constraints) Size
 ```
 
 Measure returns the size the Grid wants within c (Widget).
+
+<a name="GridView"></a>
+## type GridView
+
+GridView is a virtualized, scrolling grid of equal\-size tiles that wrap into as many columns as fit its width, as in a file manager's icon view, a photo gallery, an album grid or an emoji picker: only the tiles on screen are painted or built, so it handles millions of tiles. Tiles show Icon(i) over Text(i) by default; set PaintTile to draw them yourself, or Tile to use widgets (built only for visible tiles and recycled), such as an AsyncImage for a thumbnail.
+
+Selection works as in List: a click selects a tile, Shift extends a multiple selection from the anchor and Ctrl (Command) toggles a tile; with Multi, pressing on empty space and dragging draws a rubber band that selects the tiles it touches (with Ctrl or Shift held it adds to, or with Ctrl toggles against, the selection there was). A click on empty space clears the selection. A double click or Enter activates the cursor tile (OnActivate).
+
+Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows; Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile.
+
+Base.ContextMenu works on tiles: a right click on an unselected tile selects it first, and a right click on empty space clears the selection, so the menu can act on Selected.
+
+In a right\-to\-left layout (Base.Direction) the first tile is at the top right, the rows fill towards the left, Left and Right follow what is on screen, and the scroll bar is at the left. Icons are not flipped. A PaintTile callback can ask Painter.Direction.
+
+Make one with NewGridView; the zero GridView is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Inline rename and type\-ahead (\#270), dragging tiles out (\#235) and section headers (\#275) are not part of it yet.
+
+```go
+type GridView struct {
+    Base
+
+    // TileWidth and TileHeight are each tile's size in logical pixels;
+    // 0 means 96.
+    TileWidth, TileHeight float64
+    // Spacing is the gap between tiles, in logical pixels. NewGridView
+    // sets 4.
+    Spacing float64
+    // Text returns tile i's label for the default painter and for
+    // assistive technology; nil leaves the tiles unlabeled.
+    Text func(i int) string
+    // Icon, if set, returns the icon the default painter draws above
+    // tile i's label (nil for none).
+    Icon func(i int) Icon
+    // PaintTile, if set, draws tile i inside r (grid content
+    // coordinates), over the selection and hover background.
+    PaintTile func(p *Painter, i int, r gfx.Rect, st TileState)
+    // Tile, if set, returns the widget for tile i. reuse is a widget
+    // made earlier for another tile (or nil): update and return it to
+    // recycle. The tile that holds the keyboard focus is never passed
+    // as reuse.
+    Tile func(i int, reuse Widget) Widget
+    // Multi allows selecting several tiles.
+    Multi bool
+    // OnSelect is called when the user changes the selection;
+    // OnActivate on a double click or Enter.
+    OnSelect   func()
+    OnActivate func(i int)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example (4ile)</summary>
+<p>
+
+A photo gallery: each tile is an AsyncImage that loads its thumbnail off the UI goroutine. Only the tiles on screen are built, and a tile that scrolls away is handed back as reuse for another photo.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	photos := []string{"/photos/1.jpg", "/photos/2.jpg", "/photos/3.jpg"}
+	grid := widget.NewGridView(len(photos), nil)
+	grid.TileWidth, grid.TileHeight = 160, 120
+	grid.Tile = func(i int, reuse widget.Widget) widget.Widget {
+		if img, ok := reuse.(*widget.AsyncImage); ok {
+			img.SetSource(photos[i])
+			return img
+		}
+		return widget.NewAsyncImage(photos[i])
+	}
+	grid.SetPlaceholder(widget.NewLabel("No photos yet"))
+	_ = grid
+}
+```
+
+</p>
+</details>
+
+<a name="NewGridView"></a>
+### func NewGridView
+
+```go
+func NewGridView(n int, label func(i int) string) *GridView
+```
+
+NewGridView returns a grid of n tiles labeled by label.
+
+<details><summary>Example</summary>
+<p>
+
+A file manager's icon view: folders and files as icons over their names, several selectable, opened on a double click or Enter, with a context menu for the selection.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	type entry struct {
+		name string
+		dir  bool
+	}
+	files := []entry{{"Documents", true}, {"Music", true}, {"notes.txt", false}, {"todo.md", false}}
+	grid := widget.NewGridView(len(files), func(i int) string { return files[i].name })
+	grid.Icon = func(i int) widget.Icon {
+		if files[i].dir {
+			return icon.Folder
+		}
+		return icon.File
+	}
+	grid.Multi = true
+	grid.OnActivate = func(i int) { fmt.Println("open", files[i].name) }
+	grid.ContextMenu = func() []*widget.MenuItem {
+		sel := grid.Selected()
+		return []*widget.MenuItem{{Label: fmt.Sprintf("Delete %d items", len(sel)), Disabled: len(sel) == 0}}
+	}
+	grid.Select(2)
+	fmt.Println(grid.Selected(), grid.SelectedIndex())
+}
+```
+
+#### Output
+
+```
+[2] 2
+```
+
+</p>
+</details>
+
+<a name="GridView.Access"></a>
+### func (\*GridView) Access
+
+```go
+func (g *GridView) Access(c *AccessContext)
+```
+
+Access describes the GridView to assistive technology (Accessible): a list whose visible tiles are list items, or, when tiles are widgets (Tile), those widgets.
+
+<a name="GridView.AccessRequest"></a>
+### func (\*GridView) AccessRequest
+
+```go
+func (g *GridView) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request on tile key of the GridView (AccessActor): Click and Focus select it.
+
+<a name="GridView.Arrange"></a>
+### func (\*GridView) Arrange
+
+```go
+func (g *GridView) Arrange()
+```
+
+Arrange places the GridView's children in its bounds (Widget).
+
+<a name="GridView.ChildOffset"></a>
+### func (\*GridView) ChildOffset
+
+```go
+func (g *GridView) ChildOffset() gfx.Point
+```
+
+ChildOffset returns the offset, in logical pixels, that moves the tile widgets with the scroll position (Widget).
+
+<a name="GridView.Count"></a>
+### func (\*GridView) Count
+
+```go
+func (g *GridView) Count() int
+```
+
+Count returns the number of tiles set by NewGridView or SetCount.
+
+<a name="GridView.Event"></a>
+### func (\*GridView) Event
+
+```go
+func (g *GridView) Event(e Event) bool
+```
+
+Event handles an input event for the GridView and reports whether it used it (Widget).
+
+<a name="GridView.Intercepts"></a>
+### func (\*GridView) Intercepts
+
+```go
+func (g *GridView) Intercepts(p gfx.Point) bool
+```
+
+Intercepts reports whether the GridView takes a press at p from its children (Interceptor): presses on the scroll bar.
+
+<a name="GridView.IsSelected"></a>
+### func (\*GridView) IsSelected
+
+```go
+func (g *GridView) IsSelected(i int) bool
+```
+
+IsSelected reports whether tile i is selected.
+
+<a name="GridView.Measure"></a>
+### func (\*GridView) Measure
+
+```go
+func (g *GridView) Measure(c Constraints) Size
+```
+
+Measure returns the size the GridView wants within c (Widget): three columns and three rows of tiles.
+
+<a name="GridView.Overflows"></a>
+### func (\*GridView) Overflows
+
+```go
+func (g *GridView) Overflows() bool
+```
+
+Overflows reports that the GridView draws outside its rectangle (Overflower).
+
+<a name="GridView.Paint"></a>
+### func (\*GridView) Paint
+
+```go
+func (g *GridView) Paint(p *Painter)
+```
+
+Paint draws the GridView (Widget).
+
+<a name="GridView.PaintOver"></a>
+### func (\*GridView) PaintOver
+
+```go
+func (g *GridView) PaintOver(p *Painter)
+```
+
+PaintOver draws the rubber band, the scroll bar and the frame over the GridView's children (OverPainter).
+
+<a name="GridView.Placeholder"></a>
+### func (\*GridView) Placeholder
+
+```go
+func (g *GridView) Placeholder() Widget
+```
+
+Placeholder returns the widget SetPlaceholder set, or nil.
+
+<a name="GridView.Refresh"></a>
+### func (\*GridView) Refresh
+
+```go
+func (g *GridView) Refresh()
+```
+
+Refresh redraws tiles and rebuilds tile widgets after the data changed.
+
+<a name="GridView.ScrollToTile"></a>
+### func (\*GridView) ScrollToTile
+
+```go
+func (g *GridView) ScrollToTile(i int)
+```
+
+ScrollToTile scrolls the least distance that shows tile i's row completely, and stops any scroll animation in progress. It does not select the tile.
+
+<a name="GridView.Select"></a>
+### func (\*GridView) Select
+
+```go
+func (g *GridView) Select(i int)
+```
+
+Select selects only tile i and moves the cursor there, scrolling it into view, without calling OnSelect. An i outside the tiles (\-1, say) clears the selection.
+
+<a name="GridView.Selected"></a>
+### func (\*GridView) Selected
+
+```go
+func (g *GridView) Selected() []int
+```
+
+Selected returns the selected tiles in order.
+
+<a name="GridView.SelectedIndex"></a>
+### func (\*GridView) SelectedIndex
+
+```go
+func (g *GridView) SelectedIndex() int
+```
+
+SelectedIndex returns the first selected tile, or \-1.
+
+<a name="GridView.SetCount"></a>
+### func (\*GridView) SetCount
+
+```go
+func (g *GridView) SetCount(n int)
+```
+
+SetCount changes the number of tiles (the model changed). Selections past the end are dropped, without calling OnSelect, a rubber band being drawn ends, and visible tiles are rebuilt.
+
+<a name="GridView.SetPlaceholder"></a>
+### func (\*GridView) SetPlaceholder
+
+```go
+func (g *GridView) SetPlaceholder(w Widget)
+```
+
+SetPlaceholder sets a widget shown over the whole grid while it has no tiles (Count is 0), such as an EmptyState; nil shows nothing. It is a child of the grid only while shown.
+
+<a name="GridView.TileAt"></a>
+### func (\*GridView) TileAt
+
+```go
+func (g *GridView) TileAt(p gfx.Point) int
+```
+
+TileAt returns the tile under p (in the grid's coordinates, as a PointerEvent's Pos), or \-1 for empty space and the gaps between tiles.
 
 <a name="HTMLOptions"></a>
 ## type HTMLOptions
@@ -15900,6 +16252,21 @@ ThemeChanger is implemented by widgets that cache things derived from their them
 ```go
 type ThemeChanger interface {
     ThemeChanged()
+}
+```
+
+<a name="TileState"></a>
+## type TileState
+
+TileState describes a GridView tile for painting.
+
+```go
+type TileState struct {
+    // Selected and Hovered say whether the tile is selected and under
+    // the pointer.
+    Selected bool
+    Hovered  bool
+    Cursor   bool // the keyboard cursor is on it and the grid has focus
 }
 ```
 

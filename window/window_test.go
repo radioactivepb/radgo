@@ -1,6 +1,8 @@
 package window
 
 import (
+	"image"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +16,7 @@ type fakeBackend struct {
 	waits []time.Duration
 	feed  func(a *App)
 	wakes atomic.Int32
+	mons  []Monitor
 }
 
 func (f *fakeBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -35,11 +38,30 @@ func (f *fakeBackend) close()                        {}
 func (f *fakeBackend) wake()                         { f.wakes.Add(1) }
 func (f *fakeBackend) setClipboard(bool, string)     {}
 func (f *fakeBackend) clipboard(bool) (string, bool) { return "", false }
+func (f *fakeBackend) monitorList() []Monitor        { return slices.Clone(f.mons) }
 
 type fakeWindow struct {
 	w        *Window
 	presents int
 	closed   bool
+	limits   [4]int
+	icons    []*image.NRGBA
+	mon      *Monitor
+}
+
+func (f *fakeWindow) setSize(w, h int) error {
+	f.w.width, f.w.height = w, h
+	fw, fh := f.w.FramebufferSize()
+	f.w.app.push(ResizeEvent{f.w, w, h, fw, fh})
+	return nil
+}
+func (f *fakeWindow) setSizeLimits(a, b, c, d int) error { f.limits = [4]int{a, b, c, d}; return nil }
+func (f *fakeWindow) setIcon(icons []*image.NRGBA) error { f.icons = icons; return nil }
+func (f *fakeWindow) monitor() (Monitor, bool) {
+	if f.mon == nil {
+		return Monitor{}, false
+	}
+	return *f.mon, true
 }
 
 func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {

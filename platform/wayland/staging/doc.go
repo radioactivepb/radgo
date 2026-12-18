@@ -4,6 +4,10 @@
 // wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from
 // plasma-wayland-protocols. Each binding is at version 1.
 //
+// xdg-toplevel-icon-v1 has graduated: package wayland has the same
+// ToplevelIconManager and ToplevelIcon, which package window uses. The
+// copies here stay for code written against them.
+//
 // The bindings are written by hand on the exported raw layer of package
 // wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so
 // they show how to bind a protocol that package has no bindings for.

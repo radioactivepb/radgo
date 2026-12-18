@@ -67,6 +67,7 @@ type cocoaBackend struct {
 	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
 	wakeEv       darwin.ID   // retained: the wake event the stub posts
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
+	screenNote   darwin.ID   // the screen-change notification's name (cocoamonitor_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -88,6 +89,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	b.actions = darwin.Alloc("NSMutableArray")
 	b.secure = newSecureEventInput()
 	b.menus.init(b)
+	b.observeScreens()
 	// AppKit calls the content view's stub methods (drag and drop, text
 	// from the Character Viewer) from inside nextEventMatchingMask, which
 	// keeps waiting afterwards; posting the wake event ends the wait so
@@ -128,6 +130,9 @@ func (b *cocoaBackend) close() {
 		b.lastMouse = 0
 	}
 	b.menus.close()
+	if b.screenNote != 0 {
+		darwin.Class("NSNotificationCenter").Send("defaultCenter").Send("removeObserver:", b.actions)
+	}
 	b.actions.Release()
 }
 
@@ -247,6 +252,10 @@ func (b *cocoaBackend) pollState() {
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
 		if b.menus.chosen(sender) {
+			continue
+		}
+		if b.isScreenNote(sender) {
+			b.app.push(MonitorEvent{})
 			continue
 		}
 		for _, cw := range b.windows {
@@ -575,6 +584,11 @@ type cocoaWindow struct {
 	// sourceMemo is the input source to select again when a password
 	// field's Roman-only limit is lifted (passwordChanged).
 	sourceMemo inputSourceMemo
+
+	// screenFrame is the frame of the screen the window was on at the
+	// last sync; screenSeen is set once it was read.
+	screenFrame darwin.Rect
+	screenSeen  bool
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -661,6 +675,7 @@ func (cw *cocoaWindow) sync() {
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
+	cw.checkScreen()
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {

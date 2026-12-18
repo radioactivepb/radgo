@@ -14,9 +14,10 @@ import (
 // ExampleStateKeeper). The zero SavedState restores nothing.
 //
 // The maps are keyed by the names the app gives its widgets
-// (StateKeeper.Split and the rest). A file is user input: restoring
-// ignores what does not fit (an unknown key, a tab past the last one,
-// a width that is not a positive number) rather than failing.
+// (StateKeeper.Split, StateKeeper.Panes and the rest). A file is user
+// input: restoring ignores what does not fit (an unknown key, a tab
+// past the last one, a width that is not a positive number) rather
+// than failing.
 type SavedState struct {
 	// Window is the top-level window's placement.
 	Window SavedWindow `toml:"window"`
@@ -28,6 +29,8 @@ type SavedState struct {
 	Tables map[string]SavedTable `toml:"tables"`
 	// Trees holds the ids of each Tree's expanded nodes, sorted.
 	Trees map[string][]string `toml:"trees"`
+	// Panes holds Panes sizes and collapsed panes.
+	Panes map[string]SavedPanes `toml:"panes"`
 }
 
 // SavedWindow is a top-level window's placement. The window's position
@@ -62,12 +65,21 @@ type SavedTable struct {
 	Ascending  bool `toml:"ascending"`
 }
 
+// SavedPanes is a Panes' layout.
+type SavedPanes struct {
+	// Sizes are Panes.Sizes, one per pane.
+	Sizes []float64 `toml:"sizes"`
+	// Collapsed says which panes were collapsed, one per pane.
+	Collapsed []bool `toml:"collapsed"`
+}
+
 // Limits on what a StateKeeper restores from a SavedState: window sides
-// and column widths above these are ignored, and at most
+// column widths and pane sizes above these are ignored, and at most
 // MaxSavedTreeNodes expanded nodes are captured per Tree.
 const (
 	MaxSavedWindowSide = 1 << 15 // logical pixels
 	MaxSavedColumn     = 1 << 15 // logical pixels
+	MaxSavedPane       = 1 << 15 // logical pixels, or a Fill pane's share
 	MaxSavedTreeNodes  = 4096
 )
 
@@ -124,6 +136,7 @@ type StateKeeper struct {
 	tabs   map[string]*Tabs
 	tables map[string]*Table
 	trees  map[string]func() []string
+	panes  map[string]*Panes
 }
 
 // NewStateKeeper returns a keeper that restores saved. It keeps its own
@@ -136,11 +149,13 @@ func NewStateKeeper(saved SavedState) *StateKeeper {
 			Tabs:   cloneMap(saved.Tabs),
 			Tables: cloneMap(saved.Tables),
 			Trees:  cloneMap(saved.Trees),
+			Panes:  cloneMap(saved.Panes),
 		},
 		splits: map[string]*SplitView{},
 		tabs:   map[string]*Tabs{},
 		tables: map[string]*Table{},
 		trees:  map[string]func() []string{},
+		panes:  map[string]*Panes{},
 	}
 }
 
@@ -244,6 +259,32 @@ func (k *StateKeeper) Split(key string, s *SplitView) {
 	k.splits[key] = s
 	if r, ok := k.saved.Splits[key]; ok && !math.IsNaN(r) {
 		s.SetRatio(r)
+	}
+}
+
+// Panes restores p's pane sizes and collapsed panes, if any, and keeps
+// them under key. Each is restored only when the saved number of panes
+// matches p's; a size that is not a number from 0 to MaxSavedPane
+// leaves its pane as it is. OnChange is not called.
+func (k *StateKeeper) Panes(key string, p *Panes) {
+	k.panes[key] = p
+	s, ok := k.saved.Panes[key]
+	if !ok {
+		return
+	}
+	if len(s.Sizes) == p.Len() {
+		sizes := p.Sizes()
+		for i, v := range s.Sizes {
+			if v >= 0 && v <= MaxSavedPane { // false for NaN
+				sizes[i] = v
+			}
+		}
+		p.SetSizes(sizes)
+	}
+	if len(s.Collapsed) == p.Len() {
+		for i, c := range s.Collapsed {
+			p.SetCollapsed(i, c)
+		}
 	}
 }
 
@@ -363,6 +404,7 @@ func (k *StateKeeper) State() SavedState {
 		Tabs:   cloneMap(k.saved.Tabs),
 		Tables: cloneMap(k.saved.Tables),
 		Trees:  cloneMap(k.saved.Trees),
+		Panes:  cloneMap(k.saved.Panes),
 	}
 	if k.win != nil {
 		st := k.win.State()
@@ -384,6 +426,13 @@ func (k *StateKeeper) State() SavedState {
 			st.Sorted, st.SortColumn, st.Ascending = true, col, asc
 		}
 		out.Tables = setKey(out.Tables, key, st)
+	}
+	for key, p := range k.panes {
+		sp := SavedPanes{Sizes: p.Sizes(), Collapsed: make([]bool, p.Len())}
+		for i := range sp.Collapsed {
+			sp.Collapsed[i] = p.Collapsed(i)
+		}
+		out.Panes = setKey(out.Panes, key, sp)
 	}
 	for key, ids := range k.trees {
 		out.Trees = setKey(out.Trees, key, ids())

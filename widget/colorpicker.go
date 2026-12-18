@@ -40,22 +40,26 @@ func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker {
 	p := &ColorPicker{OnChange: onChange}
 	p.plane = &colorPlane{p: p}
 	p.plane.SetFocusable(true)
-	p.plane.Label = "Saturation and brightness"
 	p.hue = &colorSlider{p: p, hue: true}
 	p.hue.SetFocusable(true)
-	p.hue.Label = "Hue"
 	p.alpha = &colorSlider{p: p}
 	p.alpha.SetFocusable(true)
-	p.alpha.Label = "Opacity"
 	p.field = NewTextField("#rrggbb")
-	p.field.Label = "Colour"
 	p.field.OnChange = p.typed
 	p.field.OnSubmit = func(string) { p.showHex() }
 	p.swatches = &swatchGrid{p: p, hover: -1}
 	p.swatches.SetHidden(true)
 	p.SetChildren(p.plane, p.hue, p.alpha, p.field, p.swatches)
+	p.stringsChanged()
 	p.setColor(c, false)
 	return p
+}
+
+// stringsChanged names the parts from the Root's Strings.
+func (p *ColorPicker) stringsChanged() {
+	str := stringsOf(p)
+	p.plane.Label, p.hue.Label = str.SaturationBrightness, str.Hue
+	p.alpha.Label, p.field.Label = str.Opacity, str.Colour
 }
 
 // Color returns the colour.
@@ -652,7 +656,7 @@ func (g *swatchGrid) Event(e Event) bool {
 // Access lists the swatches as a list of colours named by hex value.
 func (g *swatchGrid) Access(ac *AccessContext) {
 	ac.Node.Role = a11y.RoleList
-	ac.Node.Name = "Swatches"
+	ac.Node.Name = stringsOf(g).Swatches
 	cur := g.p.Color()
 	for i, c := range g.colors {
 		v := ac.Virtual(i, g.cell(i))

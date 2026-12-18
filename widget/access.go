@@ -949,9 +949,9 @@ func (t *Table) Access(c *AccessContext) {
 		}
 		if i == t.sortCol {
 			if t.sortAsc {
-				n.Description = "sorted ascending"
+				n.Description = stringsOf(t).SortedAscending
 			} else {
-				n.Description = "sorted descending"
+				n.Description = stringsOf(t).SortedDescending
 			}
 		}
 	}
@@ -1061,7 +1061,7 @@ func (s *Spinner) Access(c *AccessContext) {
 // Access describes the CommandPalette to assistive technology (Accessible).
 func (p *CommandPalette) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleDialog
-	c.Node.Name = "Command palette"
+	c.Node.Name = stringsOf(p).CommandPalette
 	if p.Label != "" {
 		c.Node.Name = p.Label
 	}

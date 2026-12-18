@@ -29,8 +29,11 @@ type DatePicker struct {
 	// DateStyle is how the date is written: "short", "medium" (the
 	// default), "long" or "full", as in Intl.DateTimeFormat.
 	DateStyle string
-	// Placeholder is shown while no date is chosen.
+	// Placeholder is shown while no date is chosen. NewDatePicker sets
+	// it to the Root's Strings.PickADate ("Pick a date" in English),
+	// and SetStrings changes it while the app has not.
 	Placeholder string
+	defPH       string // the placeholder last taken from Strings
 
 	cal   *Calendar
 	close func()
@@ -47,7 +50,8 @@ type DatePicker struct {
 // NewDatePicker returns a picker showing sel; a zero sel shows the
 // placeholder until a date is picked.
 func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker {
-	d := &DatePicker{OnChange: onChange, Placeholder: "Pick a date"}
+	d := &DatePicker{OnChange: onChange, Placeholder: englishStrings.PickADate}
+	d.defPH = d.Placeholder
 	d.cal = NewCalendar(sel, nil)
 	d.cal.OnChange = d.picked
 	d.SetFocusable(true)
@@ -115,6 +119,16 @@ func (d *DatePicker) Text() string {
 		return d.Placeholder
 	}
 	return d.fmtr.Format(time.Date(sel.Year(), sel.Month(), sel.Day(), 12, 0, 0, 0, time.UTC))
+}
+
+// stringsChanged takes the placeholder from the Root's Strings unless
+// the app set its own.
+func (d *DatePicker) stringsChanged() {
+	if d.defPH != "" && d.Placeholder == d.defPH {
+		d.Placeholder = stringsOf(d).PickADate
+		d.defPH = d.Placeholder
+		d.Invalidate()
+	}
 }
 
 // ThemeChanged drops the cached formatter, as the locale may change.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radlib-go/v2/intl/message"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/icon"
@@ -389,4 +390,37 @@ func ExampleBanner_SetClosable() {
 	mergeDone()
 	fmt.Println(b.Closable(), b.Hidden())
 	// Output: false true
+}
+
+// A German app translates the strings radui shows: the editors' context
+// menus, dialog buttons and accessibility names. Fields left empty stay
+// English.
+func ExampleRoot_SetStrings() {
+	var root *widget.Root // the window's root
+	german := widget.Strings{
+		Cancel: "Abbrechen", Close: "Schließen",
+		Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden",
+		Copy: "Kopieren", Paste: "Einfügen", SelectAll: "Alles auswählen",
+	}
+	if root != nil && root.Locale().Language == "de" {
+		root.SetStrings(german)
+	}
+	fmt.Println(root.Strings().Cancel) // a nil Root gives English
+	// Output: Cancel
+}
+
+// An app that keeps its translations in an intl/message catalog fills
+// the table from it, so radui's text comes from the same files.
+func ExampleStrings_catalog() {
+	cat, err := message.NewCatalog("en")
+	if err == nil {
+		err = cat.Add("de", map[string]string{"cancel": "Abbrechen", "undo": "Rückgängig"})
+	}
+	if err != nil {
+		panic(err)
+	}
+	p := cat.Printer("de")
+	s := widget.Strings{Cancel: p.T("cancel", nil), Undo: p.T("undo", nil)}
+	fmt.Println(s.Cancel, s.Undo)
+	// Output: Abbrechen Rückgängig
 }

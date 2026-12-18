@@ -1880,16 +1880,17 @@ func (c *CodeEditor) EditMenu() []*MenuItem {
 	sel := c.hasSelection()
 	ro := c.readOnly
 	r := c.root
+	str := r.Strings()
 	after := func(f func()) func() { return func() { f(); c.sync(true) } }
 	return []*MenuItem{
-		{Label: "Undo", Shortcut: "Primary+Z", Disabled: !c.CanUndo(), Action: after(c.Undo)},
-		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: !c.CanRedo(), Action: after(c.Redo)},
+		{Label: str.Undo, Shortcut: "Primary+Z", Disabled: !c.CanUndo(), Action: after(c.Undo)},
+		{Label: str.Redo, Shortcut: "Primary+Shift+Z", Disabled: !c.CanRedo(), Action: after(c.Redo)},
 		Sep(),
-		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: after(c.Cut)},
-		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: c.Copy},
-		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: after(c.Paste)},
+		{Label: str.Cut, Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: after(c.Cut)},
+		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: c.Copy},
+		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: after(c.Paste)},
 		Sep(),
-		{Label: "Select All", Shortcut: "Primary+A", Action: c.SelectAll},
+		{Label: str.SelectAll, Shortcut: "Primary+A", Action: c.SelectAll},
 	}
 }
 

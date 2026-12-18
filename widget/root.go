@@ -351,8 +351,9 @@ type Root struct {
 	// Access posts) never reach it.
 	OnEvent func(window.Event)
 
-	locale *locale.Tag // nil until asked: the environment's
-	dir    Direction   // SetDirection; DirInherit means DirLTR
+	locale  *locale.Tag // nil until asked: the environment's
+	strings *Strings    // SetStrings, filled; nil means English
+	dir     Direction   // SetDirection; DirInherit means DirLTR
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be

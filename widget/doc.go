@@ -180,6 +180,14 @@
 // scale; save it from OnUIScaleChange. Following the desktop's text
 // size has not been run on a real GNOME or Windows desktop.
 //
+// # Built-in text
+//
+// The text radui itself shows (dialog buttons, the editors' context
+// menus, accessibility names such as a Calendar's "Next month") comes
+// from the Root's Strings table, English by default. Root.SetStrings
+// translates any part of it; the app picks the table, say by
+// Root.Locale. radui ships no translations yet.
+//
 // # The event loop
 //
 // widget.Run(app, root) is the whole loop: it handles events, draws

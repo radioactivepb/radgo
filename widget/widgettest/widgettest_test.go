@@ -59,6 +59,18 @@ func TestFormApp(t *testing.T) {
 	h.Golden(filepath.Join("testdata", "form.png"), widgettest.Tolerance{Channel: 8, Pixels: 40})
 }
 
+// The harness theme draws the same pixels on every system: stem
+// darkening, which the text renderer turns off on macOS only, is off.
+func TestThemeSamePixelsEverywhere(t *testing.T) {
+	th, err := widgettest.Theme(widget.Light)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !th.NoStemDarkening || th.NoTextGamma {
+		t.Errorf("NoStemDarkening = %v, NoTextGamma = %v; want true, false", th.NoStemDarkening, th.NoTextGamma)
+	}
+}
+
 func TestIMEAndDoubleClick(t *testing.T) {
 	field := widget.NewTextField("")
 	h := widgettest.New(t, widget.Column(field), &widgettest.Options{Width: 300, Height: 80})

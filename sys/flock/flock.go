@@ -99,7 +99,10 @@ const (
 )
 
 // Lock takes a lock on f, waiting as long as it takes for a conflicting
-// lock to be released. Use LockContext to stop waiting.
+// lock to be released. The wait happens in the operating system and
+// nothing interrupts it: closing f from another goroutine does not end
+// it (the Close itself waits until Lock returns). Use LockContext to be
+// able to stop waiting.
 func Lock(f *os.File, mode Mode) error {
 	if err := checkMode(mode); err != nil {
 		return err
@@ -164,7 +167,8 @@ func LockContext(ctx context.Context, f *os.File, mode Mode) error {
 }
 
 // Unlock releases the lock f holds. Closing f releases it too, so Unlock
-// is needed only to keep f open without the lock.
+// is needed only to keep f open without the lock. Unlocking a file that
+// holds no lock returns nil on every platform.
 func Unlock(f *os.File) error {
 	if err := unlock(f); err != nil {
 		return fmt.Errorf("flock: %w", err)

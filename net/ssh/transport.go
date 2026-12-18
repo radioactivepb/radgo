@@ -48,11 +48,16 @@ type transport struct {
 	host            string
 	remote          net.Addr
 	strict          bool
-	hostKey         []byte
-	info            HandshakeInfo
+	hostKey         []byte   // set by the first key exchange, never changed
 	sigAlgs         []string // server-sig-algs from EXT_INFO
 	kexDone         int
 	strictViolation bool
+
+	// info is written by every key exchange, and a re-key runs on the
+	// Client's reader goroutine while the application may call
+	// Client.Info, so infoMu guards it. Read it with handshakeInfo.
+	infoMu sync.Mutex
+	info   HandshakeInfo
 
 	// werr is the first write error. A failed write may have sent part
 	// of a packet and has used up a sequence number, so the stream is out
@@ -61,6 +66,14 @@ type transport struct {
 	// holds wmu.
 	werrMu sync.Mutex
 	werr   error
+}
+
+// handshakeInfo returns a copy of the algorithms of the latest key
+// exchange.
+func (t *transport) handshakeInfo() HandshakeInfo {
+	t.infoMu.Lock()
+	defer t.infoMu.Unlock()
+	return t.info
 }
 
 func (t *transport) readRaw() ([]byte, error) {
@@ -172,7 +185,9 @@ func (t *transport) versionExchange() error {
 				return fmt.Errorf("ssh: unsupported protocol version %q", line)
 			}
 			t.vs = append([]byte(nil), line...)
+			t.infoMu.Lock()
 			t.info.ServerVersion = string(line)
+			t.infoMu.Unlock()
 			return nil
 		}
 	}
@@ -385,8 +400,10 @@ func (t *transport) kex(serverInit []byte) error {
 	if ciphers[encSC].aead {
 		macSC = "<implicit>"
 	}
+	t.infoMu.Lock()
 	t.info.Kex, t.info.HostKey = kexAlg, hkAlg
 	t.info.CipherCS, t.info.CipherSC, t.info.MACCS, t.info.MACSC = encCS, encSC, macCS, macSC
+	t.infoMu.Unlock()
 	if t.kexDone > 0 && t.cfg.Logf != nil {
 		t.cfg.Logf("SSH re-keyed (%s, %s)", kexAlg, encSC)
 	}

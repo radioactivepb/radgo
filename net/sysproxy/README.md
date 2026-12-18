@@ -28,7 +28,7 @@ This package has no JavaScript engine. When the settings name a PAC script or WP
 
 ### Status
 
-Experimental. Tested: the KDE file reader, the Windows proxy and bypass list parsers, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, and the whole Windows reader (the WinHTTP calls compile for windows/amd64, arm64 and 386 but have not run). macOS settings and GNOME's settings without the portal are not read.
+Experimental: tested are the KDE file reader, the Windows proxy and bypass list parsers, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, and the whole Windows reader (the WinHTTP calls compile for windows/amd64, arm64 and 386 but have not run). macOS settings and GNOME's settings without the portal are not read.
 
 <details><summary>Example</summary>
 <p>

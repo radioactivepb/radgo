@@ -325,30 +325,42 @@ func keyOf(data []byte, p, end int) string {
 	return "r" + string(data[p:end])
 }
 
+// dupKeyCost is the estimated Go memory, in bytes, of one entry of
+// checkDups' per-map set, besides the key's bytes.
+const dupKeyCost = 64
+
 // checkDups reports the first map with two equal keys in the well-formed
-// item at data[p], whose nesting is within MaxDepth.
-func checkDups(data []byte, p int) (int, error) {
+// item at data[p], whose nesting is within MaxDepth. The sets of keys it
+// keeps are charged to d's MaxAlloc while they are live and refunded when
+// their map is done.
+func (d *decoder) checkDups(data []byte, p int) (int, error) {
 	k, hl, n, _ := head(data, p)
 	switch k {
 	case kArray:
 		p += hl
 		for range n {
 			var err error
-			if p, err = checkDups(data, p); err != nil {
+			if p, err = d.checkDups(data, p); err != nil {
 				return 0, err
 			}
 		}
 		return p, nil
 	case kMap:
+		at := p
 		p += hl
 		var seen map[string]bool
+		before := d.alloc
+		defer func() { d.alloc = before }()
 		if n > 1 {
+			if err := d.chargeN(uint64(n), dupKeyCost, at); err != nil {
+				return 0, err
+			}
 			seen = make(map[string]bool, n)
 		}
 		for range n {
 			ks := p
 			var err error
-			if p, err = checkDups(data, p); err != nil {
+			if p, err = d.checkDups(data, p); err != nil {
 				return 0, err
 			}
 			if seen != nil {
@@ -356,9 +368,12 @@ func checkDups(data []byte, p int) (int, error) {
 				if seen[key] {
 					return 0, &SyntaxError{Offset: ks, Msg: "duplicate map key", Err: ErrDuplicateKey}
 				}
+				if err := d.charge(int64(len(key)), ks); err != nil {
+					return 0, err
+				}
 				seen[key] = true
 			}
-			if p, err = checkDups(data, p); err != nil {
+			if p, err = d.checkDups(data, p); err != nil {
 				return 0, err
 			}
 		}

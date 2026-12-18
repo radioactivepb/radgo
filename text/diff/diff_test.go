@@ -739,6 +739,13 @@ func TestApplyRules(t *testing.T) {
 	if err != nil || string(res.Text) != "h\na\nB\nc\n" || res.Hunks[0] != (HunkResult{Applied: true, Line: 2, Offset: 1}) {
 		t.Errorf("offset: %v %q %+v", err, res.Text, res.Hunks)
 	}
+	// A hunk that fits as well 2 lines later as 2 lines earlier goes
+	// later: GNU patch tries +d before -d.
+	tie := parse("--- f\n+++ f\n@@ -4,3 +4,3 @@\n a\n-b\n+B\n c\n")
+	res, err = Apply([]byte("q\na\nb\nc\nr\na\nb\nc\n"), tie, nil)
+	if err != nil || string(res.Text) != "q\na\nb\nc\nr\na\nB\nc\n" || res.Hunks[0] != (HunkResult{Applied: true, Line: 6, Offset: 2}) {
+		t.Errorf("offset tie: %v %q %+v", err, res.Text, res.Hunks)
+	}
 	if _, err := Apply([]byte("h\na\nb\nc\n"), f, &ApplyOptions{NoOffset: true}); !errors.Is(err, ErrRejected) {
 		t.Errorf("NoOffset: %v", err)
 	}

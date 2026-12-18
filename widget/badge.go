@@ -584,7 +584,7 @@ func (c *Chip) Access(ac *AccessContext) {
 		v.Role = a11y.RoleButton
 		v.Name = c.RemoveLabel
 		if v.Name == "" {
-			v.Name = "Remove"
+			v.Name = stringsOf(c).Remove
 		}
 		v.Actions = []a11y.Action{a11y.Click}
 	}

@@ -249,10 +249,11 @@ type TaskView struct {
 	// running ones; nil means "3 tasks". It is not called for one task.
 	Text func(running []*Task) string
 
-	label  *Label
-	bar    *ProgressBar
-	cancel *Button
-	tasks  []*Task
+	label      *Label
+	bar        *ProgressBar
+	cancel     *Button
+	cancelText string // the label stringsChanged last gave cancel
+	tasks      []*Task
 
 	// The state Hidden was last set for, so update changes it only on a
 	// transition.
@@ -268,7 +269,8 @@ func NewTaskView(tasks ...*Task) *TaskView {
 	v.label = NewLabel("")
 	v.label.Grow = 1
 	v.bar = NewProgressBar(0)
-	v.cancel = NewButton("Cancel", v.Cancel)
+	v.cancel = NewButton(englishStrings.Cancel, v.Cancel)
+	v.cancelText = englishStrings.Cancel
 	v.cancel.Kind = ButtonFlat
 	v.Axis, v.Gap, v.Align = Horizontal, -1, AlignCenter
 	v.SetChildren(v.label, v.bar, v.cancel)
@@ -323,6 +325,15 @@ func (v *TaskView) has(t *Task) bool {
 // Tasks returns the tasks shown, finished ones included until all have
 // finished. The slice is a copy.
 func (v *TaskView) Tasks() []*Task { return append([]*Task(nil), v.tasks...) }
+
+// stringsChanged labels the Cancel button from the Root's Strings,
+// unless the app has changed its text (CancelButton).
+func (v *TaskView) stringsChanged() {
+	if s := stringsOf(v).Cancel; v.cancel.Text() == v.cancelText && s != v.cancelText {
+		v.cancel.SetText(s)
+		v.cancelText = s
+	}
+}
 
 // Cancel cancels every running task shown; the Cancel button calls it.
 func (v *TaskView) Cancel() {

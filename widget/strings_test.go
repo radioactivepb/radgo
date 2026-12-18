@@ -205,3 +205,71 @@ func TestStringsSwatchesTaskDatePicker(t *testing.T) {
 		t.Errorf("attached picker %q", dp2.Text())
 	}
 }
+
+// Built-in text of the widgets merged into 2.1 alongside #268: Banner,
+// Chip, Breadcrumb, Toolbar overflow, TaskView and FindBar.
+func TestStrings21Widgets(t *testing.T) {
+	banner := NewBanner(BannerWarning, "Changed on disk")
+	chip := NewChip("tag")
+	chip.OnRemove = func() {}
+	crumbs := NewBreadcrumb("home", "user", "projects", "radui", "widget", "docs", "notes", "drafts")
+	tb := NewToolbar(NewButton("One", nil), NewButton("Two", nil))
+	tb.SetOverflow(true)
+	tv := NewTaskView()
+	tv.ShowIdle = true
+	ed := NewCodeEditor()
+	ed.SetText("abc")
+	fb := NewFindBar(ed, nil)
+	r, _ := newTestRoot(t, 300, 600, Column(banner, chip, crumbs, tb, tv, Grow(fb, 1)))
+	r.Layout()
+	tr := r.AccessTree("w")
+	if n := find(tr, a11y.RoleAlert, "Changed on disk"); n == nil || n.Description != "Warning" ||
+		find(tr, a11y.RoleButton, "Remove") == nil || find(tr, a11y.RoleButton, "Close") == nil {
+		t.Fatalf("English names missing\n%s", dump(tr))
+	}
+	if tb.more.Label != "More" || tv.cancel.Text() != "Cancel" || fb.query.Placeholder != "Find" || fb.replAllB.Text() != "Replace All" {
+		t.Fatalf("English labels: %q %q %q %q", tb.more.Label, tv.cancel.Text(), fb.query.Placeholder, fb.replAllB.Text())
+	}
+	r.SetStrings(Strings{
+		Close: "Schließen", BannerWarning: "Warnung", Remove: "Entfernen", More: "Mehr",
+		Cancel: "Abbrechen", Find: "Suchen", ReplaceAll: "Alle ersetzen", ShowReplace: "Ersetzen zeigen",
+		MatchCase: "Groß/klein", NoResults: "Keine Treffer",
+	})
+	r.Layout()
+	tr = r.AccessTree("w")
+	if n := find(tr, a11y.RoleAlert, "Changed on disk"); n == nil || n.Description != "Warnung" ||
+		find(tr, a11y.RoleButton, "Entfernen") == nil || find(tr, a11y.RoleButton, "Schließen") == nil {
+		t.Errorf("translated names missing\n%s", dump(tr))
+	}
+	if crumbs.first > 0 {
+		if find(tr, a11y.RoleButton, "Mehr") == nil {
+			t.Errorf("breadcrumb more not translated\n%s", dump(tr))
+		}
+	}
+	if tb.more.Label != "Mehr" || tv.cancel.Text() != "Abbrechen" {
+		t.Errorf("toolbar %q, task view %q", tb.more.Label, tv.cancel.Text())
+	}
+	if fb.query.Placeholder != "Suchen" || fb.query.Label != "Suchen" || fb.replAllB.Text() != "Alle ersetzen" ||
+		fb.expand.Label != "Ersetzen zeigen" || fb.toggles[0].Label != "Groß/klein" || fb.prev.Label != "Previous match" ||
+		fb.closeB.Label != "Schließen" {
+		t.Errorf("find bar %q %q %q %q %q %q", fb.query.Placeholder, fb.replAllB.Text(), fb.expand.Label,
+			fb.toggles[0].Label, fb.prev.Label, fb.closeB.Label)
+	}
+	// The count's messages follow the table too.
+	fb.Open()
+	fb.query.SetText("zzz")
+	fb.refresh()
+	if fb.count.Text() != "Keine Treffer" {
+		t.Errorf("count %q", fb.count.Text())
+	}
+	r.SetStrings(Strings{})
+	if fb.count.Text() != "No results" || tv.cancel.Text() != "Cancel" {
+		t.Errorf("back to English: count %q, cancel %q", fb.count.Text(), tv.cancel.Text())
+	}
+	// A Cancel label the app set stays.
+	tv.CancelButton().SetText("Stop")
+	r.SetStrings(Strings{Cancel: "Abbrechen"})
+	if tv.cancel.Text() != "Stop" {
+		t.Errorf("app label relabelled: %q", tv.cancel.Text())
+	}
+}

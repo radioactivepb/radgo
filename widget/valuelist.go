@@ -24,6 +24,17 @@ type Choice[T comparable] struct {
 // Dropdown's index forms (Selected, Select and d.Dropdown.OnChange,
 // which is also called, with the index) still work. T has the same
 // run-time limits as for Choice. Make one with NewDropdownOf.
+//
+// Validate (the embedded Dropdown's) receives the index, -1 when no
+// option is chosen; use Options()[i].Value for the item:
+//
+//	opts := d.Options()
+//	d.Validate = func(i int) error {
+//		if i < 0 || i >= len(opts) || opts[i].Value == "" {
+//			return errors.New("Choose a size")
+//		}
+//		return nil
+//	}
 type DropdownOf[T comparable] struct {
 	*Dropdown
 	// OnChange is called with the new value when the user picks another

@@ -140,6 +140,28 @@
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
 //
+// # Forms and validation
+//
+// TextField, SpinBox and Dropdown check their own values: set Validate
+// (on the text, the number or the chosen index) and the field shows an
+// error under its box, with the box's border in the theme's Danger
+// colour, when the user leaves the field after an edit (a text field)
+// or changes the value (a spin box or dropdown). While a message shows,
+// every change validates again, so a value put right clears it at once.
+// A FieldWarning shows in the Warning colour and keeps the value valid.
+// SetError shows an error only the app knows (a name the server says is
+// taken). ValidateAll checks every field of a form or dialog, shows each
+// one's message, focuses the first invalid one and returns its error:
+// a dialog's confirm button returns ValidateAll(d) == nil to stay open
+// until all is well. Valid reports a field's state, for an app that
+// enables its own buttons. The message is one line, cut short with an
+// ellipsis when the field is narrower; the field grows by its height
+// while it shows (in a Form the labels stay centred on the boxes, in
+// a Row they centre on box and message). Screen readers get the
+// message as the start of the field's accessible description; that has
+// been checked in the tree AccessTree builds, not yet with Orca,
+// VoiceOver or Narrator.
+//
 // # The event loop
 //
 // widget.Run(app, root) is the whole loop: it handles events, draws

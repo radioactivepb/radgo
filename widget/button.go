@@ -98,9 +98,12 @@ func (b *Button) Measure(c Constraints) Size {
 func (b *Button) Overflows() bool { return true }
 
 // Paint draws the face, border, label and focus ring.
-func (b *Button) Paint(p *Painter) {
+func (b *Button) Paint(p *Painter) { b.paintIn(p, b.Bounds()) }
+
+// paintIn is Paint in r, part of the button's bounds (a Dropdown keeps
+// room under it for a message).
+func (b *Button) paintIn(p *Painter, r gfx.Rect) {
 	t := p.Theme
-	r := b.Bounds()
 	down := (b.pressed && b.hovered) || b.keyDown || b.actionOn()
 	face, fg, border := t.Control, t.Text, t.BorderStrong
 	switch b.Kind {

@@ -180,6 +180,8 @@ func (r *Root) Step(ev window.Event) error {
 			if err := r.Frame(); err != nil {
 				return err
 			}
+		} else if !r.tasksOff {
+			r.cancelTasks() // closed some other way than closeHost
 		}
 		if r.acc != nil {
 			r.acc.sync(r)

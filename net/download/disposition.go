@@ -16,6 +16,11 @@ const DefaultMaxDispositionLength = 16 << 10
 // limit of most file systems.
 const maxNameBytes = 255
 
+// maxToDirBytes is the longest name ToDir gives a file, so that the name
+// with MetaSuffix, the longest file kept next to it, is still at most
+// maxNameBytes.
+const maxToDirBytes = maxNameBytes - len(MetaSuffix)
+
 // ParseDisposition parses a Content-Disposition header value (RFC 6266)
 // and returns its type in lower case ("attachment", "inline") and its file
 // name. The RFC 8187 form filename*=UTF-8”... (or ISO-8859-1) is
@@ -202,7 +207,9 @@ func decodePlain(s string) string {
 // trailing dots and spaces, which Windows drops. A Windows device name
 // (CON, NUL, COM1, LPT1 and so on, with any extension) gets a leading '_'.
 // A name longer than 255 bytes is shortened, keeping its extension when
-// that is short.
+// that is short. The 255 bytes are for the final name: ToDir keeps its
+// names 10 bytes shorter still, so that the ".part.meta" file kept next
+// to it while it downloads fits as well.
 func SafeName(name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToValidUTF8(name, "\uFFFD") {
@@ -275,15 +282,20 @@ func splitExt(name string) (stem, ext string) {
 // numbered returns name for n == 0, and "stem (n).ext" otherwise, kept to
 // maxNameBytes.
 func numbered(name string, n int) string {
+	return numberedMax(name, n, maxNameBytes)
+}
+
+// numberedMax is numbered kept to max bytes.
+func numberedMax(name string, n, max int) string {
 	if n == 0 {
-		return name
+		return shorten(name, max)
 	}
 	stem, ext := splitExt(name)
 	suffix := " (" + strconv.Itoa(n) + ")"
 	if len(ext) > 16 {
 		stem, ext = name, ""
 	}
-	return cut(stem, maxNameBytes-len(suffix)-len(ext)) + suffix + ext
+	return cut(stem, max-len(suffix)-len(ext)) + suffix + ext
 }
 
 // cut returns s cut to at most n bytes on a rune boundary.

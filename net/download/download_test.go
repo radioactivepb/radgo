@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
 	"git.radon.win/radon/radlib-go/v2/sys/flock"
 	"git.radon.win/radon/radlib-go/v2/web/sri"
 )
@@ -718,7 +720,12 @@ func TestDownloadToDirChangedAndStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The ".part" file holds another file's data, which its own download
+	// may still resume: ToDir leaves it alone and takes the next name.
 	downloadWant(t, res.Name, data)
+	if filepath.Base(res.Name) != "f (1).bin" {
+		t.Errorf("Name %q, want f (1).bin", res.Name)
+	}
 	if res.Resumed != 0 || len(srv.requestHeaders()) != 1 {
 		t.Errorf("Resumed %d after %d requests; want a fresh download in one", res.Resumed, len(srv.requestHeaders()))
 	}
@@ -730,5 +737,106 @@ func TestDownloadToDirChangedAndStatus(t *testing.T) {
 	if _, err := ToDir(context.Background(), u, dir, nil); !errors.As(err, &se) || se.StatusCode != 410 {
 		t.Errorf("err %v, want 410", err)
 	}
-	downloadOnly(t, dir, "f.bin")
+	downloadOnly(t, dir, "f (1).bin", "f.bin"+PartSuffix, "f.bin"+MetaSuffix)
+}
+
+// downloadSymlink makes a symbolic link or skips the test where the
+// system does not allow one.
+func downloadSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
+}
+
+func TestDownloadPartSymlinkRefused(t *testing.T) {
+	srv := &downloadServer{statuses: []int{404}}
+	u := downloadStart(t, srv)
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "victim")
+	os.WriteFile(victim, []byte("keep me"), 0o644)
+	name := filepath.Join(dir, "out.bin")
+	downloadSymlink(t, victim, name+PartSuffix)
+	_, err := File(context.Background(), u, name, &Options{Retry: downloadFastRetry})
+	if !errors.Is(err, atomicfile.ErrNotRegular) {
+		t.Errorf("err %v, want ErrNotRegular", err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep me" {
+		t.Errorf("victim holds %q", b)
+	}
+	if len(srv.requestHeaders()) != 0 {
+		t.Errorf("%d requests, want none", len(srv.requestHeaders()))
+	}
+}
+
+func TestDownloadMetaSymlink(t *testing.T) {
+	data := downloadData(1_000)
+	srv := &downloadServer{data: data, etag: `"x"`}
+	u := downloadStart(t, srv)
+	dir := t.TempDir()
+	name := filepath.Join(dir, "out.bin")
+	// A valid validator behind a link is not trusted for a resume, and
+	// the new validator is not written through the link.
+	victim := filepath.Join(dir, "victim")
+	meta := validator{etag: `"x"`, length: int64(len(data))}.marshal()
+	os.WriteFile(victim, meta, 0o644)
+	os.WriteFile(name+PartSuffix, []byte("junk"), 0o644)
+	downloadSymlink(t, victim, name+MetaSuffix)
+	res, err := File(context.Background(), u, name, &Options{Retry: downloadFastRetry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloadWant(t, name, data)
+	if res.Resumed != 0 {
+		t.Errorf("Resumed %d, want 0", res.Resumed)
+	}
+	if b, _ := os.ReadFile(victim); !bytes.Equal(b, meta) {
+		t.Errorf("victim holds %q", b)
+	}
+	downloadOnly(t, dir, "out.bin", "victim")
+}
+
+func TestDownloadToDirLongName(t *testing.T) {
+	data := downloadData(1_000)
+	long := strings.Repeat("a", 250) + ".bin" // 254 bytes
+	srv := &downloadServer{data: data, etag: `"x"`, disposition: "attachment; filename=" + long}
+	u := downloadStart(t, srv)
+	dir := t.TempDir()
+	res, err := ToDir(context.Background(), u, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloadWant(t, res.Name, data)
+	base := filepath.Base(res.Name)
+	if len(base)+len(MetaSuffix) > 255 || !strings.HasSuffix(base, ".bin") {
+		t.Errorf("name %q (%d bytes) leaves no room for %s", base, len(base), MetaSuffix)
+	}
+	for i := range 3 {
+		if n := numberedMax(long, i, maxToDirBytes); len(n) > maxToDirBytes {
+			t.Errorf("numbered %d: %d bytes", i, len(n))
+		}
+	}
+}
+
+func TestDownloadToDirSkipsLockedPart(t *testing.T) {
+	data := downloadData(1_000)
+	srv := &downloadServer{data: data, etag: `"x"`, disposition: "attachment; filename=f.bin"}
+	u := downloadStart(t, srv)
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "f.bin"+PartSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := flock.TryLock(f, flock.Exclusive); err != nil {
+		t.Skipf("no locks: %v", err)
+	}
+	res, err := ToDir(context.Background(), u, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(res.Name) != "f (1).bin" {
+		t.Errorf("Name %q, want f (1).bin", res.Name)
+	}
+	downloadWant(t, res.Name, data)
 }

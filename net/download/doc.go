@@ -55,7 +55,8 @@
 // from its Content-Length when the server sends one and otherwise when
 // the data passes the limit. The ".part.meta" file is read only up to
 // 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength
-// bytes, and SafeName keeps names to 255 bytes.
+// bytes. SafeName keeps names to 255 bytes; ToDir keeps them to 245, so
+// that the ".part.meta" file next to the target fits in 255 as well.
 //
 // # Status
 //

@@ -141,12 +141,21 @@ func parseMeta(data []byte) (v validator, ok bool) {
 	return v, true
 }
 
+// readMeta reads the validator file name. Anything but a regular file
+// there is no validator.
 func readMeta(name string) (validator, bool) {
+	lfi, err := os.Lstat(name)
+	if err != nil || !lfi.Mode().IsRegular() {
+		return validator{}, false
+	}
 	f, err := os.Open(name)
 	if err != nil {
 		return validator{}, false
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !os.SameFile(fi, lfi) {
+		return validator{}, false
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxMeta+1))
 	if err != nil {
 		return validator{}, false

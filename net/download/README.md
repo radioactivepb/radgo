@@ -31,7 +31,7 @@ Only one download may write a target at a time: the ".part" file is locked with 
 
 ### Limits
 
-A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its Content\-Length when the server sends one and otherwise when the data passes the limit. The ".part.meta" file is read only up to 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength bytes, and SafeName keeps names to 255 bytes.
+A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its Content\-Length when the server sends one and otherwise when the data passes the limit. The ".part.meta" file is read only up to 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength bytes. SafeName keeps names to 255 bytes; ToDir keeps them to 245, so that the ".part.meta" file next to the target fits in 255 as well.
 
 ### Status
 
@@ -123,7 +123,7 @@ func SafeName(name string) string
 
 SafeName turns a name from a server (a Content\-Disposition filename or a URL path segment) into a file name that is safe to create in a chosen folder on Linux, macOS and Windows alike. It returns "" when nothing usable is left.
 
-Path separators ('/' and '\\'), characters Windows forbids (\<\>:"|?\*), control characters, invalid UTF\-8 and Unicode bidirectional controls (which can disguise "txt.exe" as "exe.txt") each become '\_'. Leading dots and spaces are removed (no hidden files, no "." or ".."), as are trailing dots and spaces, which Windows drops. A Windows device name (CON, NUL, COM1, LPT1 and so on, with any extension) gets a leading '\_'. A name longer than 255 bytes is shortened, keeping its extension when that is short.
+Path separators ('/' and '\\'), characters Windows forbids (\<\>:"|?\*), control characters, invalid UTF\-8 and Unicode bidirectional controls (which can disguise "txt.exe" as "exe.txt") each become '\_'. Leading dots and spaces are removed (no hidden files, no "." or ".."), as are trailing dots and spaces, which Windows drops. A Windows device name (CON, NUL, COM1, LPT1 and so on, with any extension) gets a leading '\_'. A name longer than 255 bytes is shortened, keeping its extension when that is short. The 255 bytes are for the final name: ToDir keeps its names 10 bytes shorter still, so that the ".part.meta" file kept next to it while it downloads fits as well.
 
 <details><summary>Example</summary>
 <p>
@@ -264,7 +264,7 @@ type Result struct {
 func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, error)
 ```
 
-File downloads rawURL to the file name, replacing it if it exists. The data goes to name\+PartSuffix first, which a later call resumes if this one fails or is cancelled; see the package documentation.
+File downloads rawURL to the file name, replacing it if it exists. The data goes to name\+PartSuffix first, which a later call resumes if this one fails or is cancelled; see the package documentation. A ".part" file that is a symbolic link or not a regular file is refused with atomicfile.ErrNotRegular, and a symbolic link at the ".part.meta" name is removed.
 
 File returns a \*StatusError for a status that is not worth retrying, an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error wrapping retry.ErrExhausted and the last failure when the retries ran out, or one wrapping ctx.Err() when ctx ended. On error the target is unchanged; a ".part" file holding data is kept for the next call to resume, except after ErrTooLarge and ErrMismatch, and an empty one is removed.
 
@@ -341,7 +341,7 @@ notes.txt 7000
 func ToDir(ctx context.Context, rawURL, dir string, opt *Options) (*Result, error)
 ```
 
-ToDir downloads rawURL into the folder dir, naming the file from the response: the Content\-Disposition filename (ParseDisposition), else the last segment of the final URL's path, else "download", made safe with SafeName. When dir already has a file of that name, " (1)", " (2)" and so on are added before the extension; a ".part" file left by an earlier call for the same name and the same remote file is resumed. Result.Name is the path chosen. Errors are those of File.
+ToDir downloads rawURL into the folder dir, naming the file from the response: the Content\-Disposition filename (ParseDisposition), else the last segment of the final URL's path, else "download", made safe with SafeName. When dir already has a file of that name, " (1)", " (2)" and so on are added before the extension; a ".part" file left by an earlier call for the same name and the same remote file is resumed, and a name whose ".part" file belongs to another download (one running now, or one holding data of another file or with no validator) is skipped like a taken name. Result.Name is the path chosen. Errors are those of File.
 
 <details><summary>Example</summary>
 <p>

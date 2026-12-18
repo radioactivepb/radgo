@@ -517,15 +517,15 @@ const (
 )
 ```
 
-<a name="ContentPurposeNormal"></a>Text input content purposes and hints (a subset).
+<a name="ContentPurposeNormal"></a>Text input content purposes and hints (a subset), with the values of the protocol's content\_hint and content\_purpose enums.
 
 ```go
 const (
     ContentPurposeNormal   = 0
     ContentPurposePassword = 8
     ContentHintNone        = 0
-    ContentHintSensitive   = 0x40
-    ContentHintHidden      = 0x80
+    ContentHintHidden      = 0x40 // hidden_text
+    ContentHintSensitive   = 0x80 // sensitive_data
     ContentHintMultiline   = 0x200
 )
 ```
@@ -644,7 +644,7 @@ type Callback struct {
 func (c *Callback) Dispatch(op uint16, m *Decoder) error
 ```
 
-Dispatch decodes event op for the Callback (Object).
+Dispatch decodes event op for the Callback (Object). done is a destructor event: the callback is destroyed once it arrives.
 
 <a name="Compositor"></a>
 ## type Compositor
@@ -1053,7 +1053,7 @@ Dispatch decodes event op for the DataSource (Object).
 func (s *DataSource) Offer(mime string) error
 ```
 
-Offer adds a mime type the source can provide.
+Offer adds a mime type the source can provide. A mime type over 4083 bytes does not fit in a request; it is refused with an error.
 
 <a name="DataSource.SetActions"></a>
 ### func (\*DataSource) SetActions
@@ -2024,7 +2024,7 @@ Dispatch decodes event op for the PrimarySource (Object).
 func (s *PrimarySource) Offer(mime string) error
 ```
 
-Offer adds a mime type.
+Offer adds a mime type. A mime type over 4083 bytes is refused with an error, as by DataSource.Offer.
 
 <a name="ProtocolError"></a>
 ## type ProtocolError
@@ -2803,7 +2803,7 @@ Resize starts an interactive resize from the given edges.
 func (t *Toplevel) SetAppID(s string) error
 ```
 
-SetAppID sets the application id, which compositors match to a .desktop file.
+SetAppID sets the application id, which compositors match to a .desktop file. An id over 4083 bytes is cut there, on a UTF\-8 boundary, like the title.
 
 <a name="Toplevel.SetFullscreen"></a>
 ### func (\*Toplevel) SetFullscreen
@@ -2866,7 +2866,7 @@ SetParent makes t a child of parent, or a top\-level window when nil.
 func (t *Toplevel) SetTitle(s string) error
 ```
 
-SetTitle sets the window title.
+SetTitle sets the window title. A title over 4083 bytes is cut there, on a UTF\-8 boundary, as GTK does: a longer request would make the compositor close the connection.
 
 <a name="Toplevel.ShowWindowMenu"></a>
 ### func (\*Toplevel) ShowWindowMenu

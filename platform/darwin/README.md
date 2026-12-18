@@ -67,6 +67,636 @@ func main() {
 
 ## Index
 
+- [Constants](<#constants>)
+- [func AddMethods(cls ID, methods []Method) error](<#AddMethods>)
+- [func CFRelease(p uintptr)](<#CFRelease>)
+- [func ClassName(cls ID) string](<#ClassName>)
+- [func Func(name string) uintptr](<#Func>)
+- [func HandleRecorded(f func(Call) bool) (remove func())](<#HandleRecorded>)
+- [func Load() error](<#Load>)
+- [func NotifyRecorded(target ID, sel string, arg ID)](<#NotifyRecorded>)
+- [func PoolPop(p uintptr)](<#PoolPop>)
+- [func PoolPush() uintptr](<#PoolPush>)
+- [func SelName(s SEL) string](<#SelName>)
+- [func SetReply(sel string, r Reply) error](<#SetReply>)
+- [func Symbol(name string) uintptr](<#Symbol>)
+- [type Call](<#Call>)
+  - [func Dispatch(calls []Call) []Call](<#Dispatch>)
+  - [func Recorded() ([]Call, int)](<#Recorded>)
+  - [func (c Call) Arg(n int) ID](<#Call.Arg>)
+- [type ID](<#ID>)
+  - [func Alloc(cls string) ID](<#Alloc>)
+  - [func Class(name string) ID](<#Class>)
+  - [func ClassOf(id ID) ID](<#ClassOf>)
+  - [func DefineClass(name, super string, protocols []string, methods []Method) (ID, error)](<#DefineClass>)
+  - [func Global(name string) ID](<#Global>)
+  - [func String(s string) ID](<#String>)
+  - [func (id ID) GoString() string](<#ID.GoString>)
+  - [func (id ID) Release()](<#ID.Release>)
+  - [func (id ID) Retain() ID](<#ID.Retain>)
+  - [func (id ID) Send(sel string, args ...any) ID](<#ID.Send>)
+  - [func (id ID) SendBool(sel string, args ...any) bool](<#ID.SendBool>)
+  - [func (id ID) SendFloat(sel string, args ...any) float64](<#ID.SendFloat>)
+  - [func (id ID) SendPoint(sel string, args ...any) Point](<#ID.SendPoint>)
+  - [func (id ID) SendRect(sel string, args ...any) Rect](<#ID.SendRect>)
+  - [func (id ID) SendSize(sel string, args ...any) Size](<#ID.SendSize>)
+  - [func (id ID) SendUint(sel string, args ...any) uint64](<#ID.SendUint>)
+  - [func (id ID) Text() string](<#ID.Text>)
+- [type KeyTranslator](<#KeyTranslator>)
+  - [func (t \*KeyTranslator) Composing() bool](<#KeyTranslator.Composing>)
+  - [func (t \*KeyTranslator) Reset()](<#KeyTranslator.Reset>)
+  - [func (t \*KeyTranslator) Translate(keyCode uint16, flags uint64) (text string, ok bool)](<#KeyTranslator.Translate>)
+  - [func (t \*KeyTranslator) TranslatePlain(keyCode uint16) string](<#KeyTranslator.TranslatePlain>)
+- [type Method](<#Method>)
+- [type Point](<#Point>)
+- [type Range](<#Range>)
+- [type Rect](<#Rect>)
+- [type Reply](<#Reply>)
+- [type SEL](<#SEL>)
+  - [func Sel(name string) SEL](<#Sel>)
+- [type Size](<#Size>)
+- [type Surface](<#Surface>)
+  - [func NewSurface(w, h int) (\*Surface, error)](<#NewSurface>)
+  - [func (s \*Surface) InUse() bool](<#Surface.InUse>)
+  - [func (s \*Surface) Lock() ([]byte, error)](<#Surface.Lock>)
+  - [func (s \*Surface) Release()](<#Surface.Release>)
+  - [func (s \*Surface) Unlock()](<#Surface.Unlock>)
 
+
+## Constants
+
+<a name="FlagCapsLock"></a>NSEvent modifier flags.
+
+```go
+const (
+    FlagCapsLock = 1 << 16
+    FlagShift    = 1 << 17
+    FlagControl  = 1 << 18
+    FlagOption   = 1 << 19
+    FlagCommand  = 1 << 20
+    FlagNumPad   = 1 << 21
+    FlagFunction = 1 << 23
+)
+```
+
+<a name="AddMethods"></a>
+## func AddMethods
+
+```go
+func AddMethods(cls ID, methods []Method) error
+```
+
+AddMethods adds stub\-implemented methods to an existing class, such as one made with DefineClass. Methods the class already has are left as they are. It returns an error if cls is nil or the method stub cannot be loaded or installed. Safe to call from any goroutine.
+
+<a name="CFRelease"></a>
+## func CFRelease
+
+```go
+func CFRelease(p uintptr)
+```
+
+CFRelease releases a Core Foundation object.
+
+<a name="ClassName"></a>
+## func ClassName
+
+```go
+func ClassName(cls ID) string
+```
+
+ClassName returns a class's name.
+
+<a name="Func"></a>
+## func Func
+
+```go
+func Func(name string) uintptr
+```
+
+Func returns the address of a C function in one of the loaded frameworks, or 0.
+
+<a name="HandleRecorded"></a>
+## func HandleRecorded
+
+```go
+func HandleRecorded(f func(Call) bool) (remove func())
+```
+
+HandleRecorded registers f to take recorded calls that its owner knows: Dispatch offers each call to the handlers in the order they were registered, and f returns true for a call it took. Calls are offered on the thread that runs Dispatch (for package window, the main thread, while it polls). The returned function unregisters f.
+
+f must recognise calls by their receiver (Call.Self) without messaging it: an object may have been released since it was called.
+
+<a name="Load"></a>
+## func Load
+
+```go
+func Load() error
+```
+
+Load opens the system libraries and frameworks. Every other function needs it to have succeeded; it is cheap to call again, from any goroutine, and returns the same result each time. The error is the loader's: a library that cannot be opened.
+
+<a name="NotifyRecorded"></a>
+## func NotifyRecorded
+
+```go
+func NotifyRecorded(target ID, sel string, arg ID)
+```
+
+NotifyRecorded makes a stub\-implemented method that records a call also send [target sel:arg], once until Recorded is next called, so that the thread which reads the calls notices them. For example, target NSApp, sel "postEvent:atStart:" and an application\-defined event end a wait in nextEventMatchingMask. The message is sent on whatever thread AppKit called the method on. A zero target stops it.
+
+<a name="PoolPop"></a>
+## func PoolPop
+
+```go
+func PoolPop(p uintptr)
+```
+
+PoolPop drains the pool started by PoolPush and undoes its thread lock.
+
+<a name="PoolPush"></a>
+## func PoolPush
+
+```go
+func PoolPush() uintptr
+```
+
+PoolPush starts an autorelease pool; pass its result to PoolPop on the same goroutine. An autorelease pool belongs to the thread that pushed it, so PoolPush locks the goroutine to its OS thread (see runtime.LockOSThread; locks nest, so the main thread's own lock is unaffected) until the matching PoolPop. Without that, a goroutine moved to another thread in between would pop a pool that is not that thread's, which the Objective\-C runtime treats as corruption, and its autoreleased objects could be released by another goroutine's pool on the first thread while still in use.
+
+<a name="SelName"></a>
+## func SelName
+
+```go
+func SelName(s SEL) string
+```
+
+SelName returns a selector's name.
+
+<a name="SetReply"></a>
+## func SetReply
+
+```go
+func SetReply(sel string, r Reply) error
+```
+
+SetReply sets the reply of every stub\-implemented method with this selector, in every class, replacing an earlier reply for it. Set replies from the thread that runs the AppKit code that calls back. It returns an error for a nil selector or when the stub's fixed table of replies is full (see ffi.SetStubReply).
+
+<a name="Symbol"></a>
+## func Symbol
+
+```go
+func Symbol(name string) uintptr
+```
+
+Symbol returns the address of an exported C symbol (a function or a global's storage) in one of the loaded frameworks, or 0.
+
+<a name="Call"></a>
+## type Call
+
+Call is a recorded call to a stub\-implemented method.
+
+```go
+type Call struct {
+    Self ID
+    Sel  SEL
+    ffi.StubCall
+}
+```
+
+<a name="Dispatch"></a>
+### func Dispatch
+
+```go
+func Dispatch(calls []Call) []Call
+```
+
+Dispatch offers calls to the handlers registered with HandleRecorded and returns, in order, those none took.
+
+<a name="Recorded"></a>
+### func Recorded
+
+```go
+func Recorded() ([]Call, int)
+```
+
+Recorded returns the calls recorded since it was last called, oldest first, and how many were lost to overflow.
+
+<a name="Call.Arg"></a>
+### func (Call) Arg
+
+```go
+func (c Call) Arg(n int) ID
+```
+
+Arg returns the n\-th integer argument, counting self as 0, as an object.
+
+<a name="ID"></a>
+## type ID
+
+ID is an Objective\-C object pointer. The zero ID is nil.
+
+```go
+type ID uintptr
+```
+
+<a name="Alloc"></a>
+### func Alloc
+
+```go
+func Alloc(cls string) ID
+```
+
+Alloc returns [[cls alloc] init].
+
+<a name="Class"></a>
+### func Class
+
+```go
+func Class(name string) ID
+```
+
+Class returns the class with the given name, or 0.
+
+<a name="ClassOf"></a>
+### func ClassOf
+
+```go
+func ClassOf(id ID) ID
+```
+
+ClassOf returns the class of an object.
+
+<a name="DefineClass"></a>
+### func DefineClass
+
+```go
+func DefineClass(name, super string, protocols []string, methods []Method) (ID, error)
+```
+
+DefineClass creates and registers a subclass of super whose methods are all answered by the stub, and which adopts the named protocols. If the class already exists it is returned as is, without checking its superclass or methods. It is safe to call from any goroutine (calls are serialized). It returns an error if super is not a class, the runtime cannot allocate the class, or the stub cannot be installed for a method (see AddMethods); on that error the class is not registered and the name may be defined again. A registered class cannot be removed; define each name once.
+
+<a name="Global"></a>
+### func Global
+
+```go
+func Global(name string) ID
+```
+
+Global returns the value of an exported pointer\-sized C global, such as an NSString constant, from one of the loaded frameworks.
+
+<a name="String"></a>
+### func String
+
+```go
+func String(s string) ID
+```
+
+String returns an autoreleased NSString with the text of s. Bytes of s that are not valid UTF\-8 become U\+FFFD: NSString would otherwise refuse the whole string and return nil, which many AppKit methods (setTitle:, setStringValue:, pasteboard writes) reject with an exception that ends the process.
+
+<details><summary>Example</summary>
+<p>
+
+Make an NSString from a Go string and ask it for its length.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
+)
+
+func main() {
+	if err := darwin.Load(); err != nil {
+		panic(err)
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+
+	s := darwin.String("hello")
+	fmt.Println(s.SendUint("length"), s.Text())
+}
+```
+
+</p>
+</details>
+
+<a name="ID.GoString"></a>
+### func (ID) GoString
+
+```go
+func (id ID) GoString() string
+```
+
+GoString converts an NSString to a Go string. NUL characters inside it are kept, as String keeps them: the bytes come from an NSData of known length, not the C string of UTF8String, which ends at the first NUL (\#164). It needs an autorelease pool, as UTF8String did.
+
+<a name="ID.Release"></a>
+### func (ID) Release
+
+```go
+func (id ID) Release()
+```
+
+Release sends release.
+
+<a name="ID.Retain"></a>
+### func (ID) Retain
+
+```go
+func (id ID) Retain() ID
+```
+
+Retain sends retain.
+
+<a name="ID.Send"></a>
+### func (ID) Send
+
+```go
+func (id ID) Send(sel string, args ...any) ID
+```
+
+Send sends a message and returns an object (or any integer\-sized) result. Sending to nil returns 0, as in Objective\-C.
+
+<a name="ID.SendBool"></a>
+### func (ID) SendBool
+
+```go
+func (id ID) SendBool(sel string, args ...any) bool
+```
+
+SendBool is Send for a BOOL result.
+
+<a name="ID.SendFloat"></a>
+### func (ID) SendFloat
+
+```go
+func (id ID) SendFloat(sel string, args ...any) float64
+```
+
+SendFloat is Send for a double (CGFloat) result.
+
+<a name="ID.SendPoint"></a>
+### func (ID) SendPoint
+
+```go
+func (id ID) SendPoint(sel string, args ...any) Point
+```
+
+SendPoint is Send for an NSPoint result; SendSize for NSSize. Both come back in two floating\-point registers on arm64 and amd64.
+
+<a name="ID.SendRect"></a>
+### func (ID) SendRect
+
+```go
+func (id ID) SendRect(sel string, args ...any) Rect
+```
+
+SendRect is Send for an NSRect result: four floating\-point registers on arm64, and objc\_msgSend\_stret with a hidden result pointer on amd64.
+
+<a name="ID.SendSize"></a>
+### func (ID) SendSize
+
+```go
+func (id ID) SendSize(sel string, args ...any) Size
+```
+
+SendSize is Send for an NSSize result.
+
+<a name="ID.SendUint"></a>
+### func (ID) SendUint
+
+```go
+func (id ID) SendUint(sel string, args ...any) uint64
+```
+
+SendUint is Send for an integer result.
+
+<a name="ID.Text"></a>
+### func (ID) Text
+
+```go
+func (id ID) Text() string
+```
+
+Text returns the characters of an NSString or NSAttributedString.
+
+<a name="KeyTranslator"></a>
+## type KeyTranslator
+
+KeyTranslator turns virtual key codes into text with the current keyboard layout through UCKeyTranslate, keeping dead\-key state between presses (Option\-E then E types "é").
+
+```go
+type KeyTranslator struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="KeyTranslator.Composing"></a>
+### func (\*KeyTranslator) Composing
+
+```go
+func (t *KeyTranslator) Composing() bool
+```
+
+Composing reports whether a dead key is waiting for the next key.
+
+<a name="KeyTranslator.Reset"></a>
+### func (\*KeyTranslator) Reset
+
+```go
+func (t *KeyTranslator) Reset()
+```
+
+Reset drops a pending dead key.
+
+<a name="KeyTranslator.Translate"></a>
+### func (\*KeyTranslator) Translate
+
+```go
+func (t *KeyTranslator) Translate(keyCode uint16, flags uint64) (text string, ok bool)
+```
+
+Translate returns the text typed by a key press with the given NSEvent modifier flags. ok is false when the layout could not be read; the caller should fall back to \-[NSEvent characters]. An empty string with ok set means a dead key started composing.
+
+<a name="KeyTranslator.TranslatePlain"></a>
+### func (\*KeyTranslator) TranslatePlain
+
+```go
+func (t *KeyTranslator) TranslatePlain(keyCode uint16) string
+```
+
+TranslatePlain returns what the key types with no modifiers and without touching dead\-key state, for naming the key in the current layout. It returns "" when unknown.
+
+<a name="Method"></a>
+## type Method
+
+Method describes one method of a class made with DefineClass.
+
+```go
+type Method struct {
+    Sel   string // selector name, such as "insertText:replacementRange:"
+    Types string // Objective-C type encoding, such as "v@:@{_NSRange=QQ}"
+}
+```
+
+<a name="Point"></a>
+## type Point
+
+Point, Size and Rect are NSPoint, NSSize and NSRect (CGFloat is a double on every 64\-bit Mac).
+
+```go
+type Point struct{ X, Y float64 }
+```
+
+<a name="Range"></a>
+## type Range
+
+Range is an NSRange: a start and a length, in UTF\-16 code units for strings.
+
+```go
+type Range struct{ Loc, Len uint64 }
+```
+
+<a name="Rect"></a>
+## type Rect
+
+Point, Size and Rect are NSPoint, NSSize and NSRect (CGFloat is a double on every 64\-bit Mac).
+
+```go
+type Rect struct {
+    Origin Point
+    Size   Size
+}
+```
+
+<a name="Reply"></a>
+## type Reply
+
+Reply is what a stub\-implemented method returns; see ffi.StubReply.
+
+```go
+type Reply = ffi.StubReply
+```
+
+<a name="SEL"></a>
+## type SEL
+
+SEL is a registered selector.
+
+```go
+type SEL uintptr
+```
+
+<a name="Sel"></a>
+### func Sel
+
+```go
+func Sel(name string) SEL
+```
+
+Sel returns the selector with the given name.
+
+<a name="Size"></a>
+## type Size
+
+Point, Size and Rect are NSPoint, NSSize and NSRect (CGFloat is a double on every 64\-bit Mac).
+
+```go
+type Size struct{ W, H float64 }
+```
+
+<a name="Surface"></a>
+## type Surface
+
+Surface is an IOSurface: memory shared with the window server, which a CALayer can show directly as its contents. The pixel format is BGRA, premultiplied, matching gfx.Surface.
+
+```go
+type Surface struct {
+    Ref    uintptr // IOSurfaceRef
+    W, H   int
+    Stride int // bytes per row, possibly padded
+}
+```
+
+<a name="NewSurface"></a>
+### func NewSurface
+
+```go
+func NewSurface(w, h int) (*Surface, error)
+```
+
+NewSurface creates a w×h BGRA surface (w and h in pixels). The caller owns it and frees it with Release. It returns an error for a size that is not positive or when the system cannot create the surface.
+
+<details><summary>Example</summary>
+<p>
+
+Allocate a pixel buffer, write to it with the surface locked, and release it.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
+)
+
+func main() {
+	if err := darwin.Load(); err != nil {
+		panic(err)
+	}
+	s, err := darwin.NewSurface(64, 64)
+	if err != nil {
+		panic(err)
+	}
+	defer s.Release()
+
+	pix, err := s.Lock()
+	if err != nil {
+		panic(err)
+	}
+	for i := range pix {
+		pix[i] = 0xff
+	}
+	s.Unlock()
+}
+```
+
+</p>
+</details>
+
+<a name="Surface.InUse"></a>
+### func (\*Surface) InUse
+
+```go
+func (s *Surface) InUse() bool
+```
+
+InUse reports whether the window server still uses the surface (it is shown, or about to be).
+
+<a name="Surface.Lock"></a>
+### func (\*Surface) Lock
+
+```go
+func (s *Surface) Lock() ([]byte, error)
+```
+
+Lock maps the surface for CPU access and returns its pixels, valid until Unlock. The slice is Stride\*H bytes and must not be used after Unlock or Release. It returns an error if the system cannot map the surface.
+
+<a name="Surface.Release"></a>
+### func (\*Surface) Release
+
+```go
+func (s *Surface) Release()
+```
+
+Release drops the caller's reference to the surface and zeroes Ref. Do not use the surface afterwards.
+
+<a name="Surface.Unlock"></a>
+### func (\*Surface) Unlock
+
+```go
+func (s *Surface) Unlock()
+```
+
+Unlock ends CPU access.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

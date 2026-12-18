@@ -10,7 +10,6 @@ import (
 	"image/png"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -93,6 +92,24 @@ func (m *asyncImageMem) count(s string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.opens[s]
+}
+
+// joinCtx is a context whose joined channel closes on the first call to
+// Done: lru's GetOrLoad calls it only once the caller waits on the
+// load, so a test can tell that a caller has joined.
+type joinCtx struct {
+	context.Context
+	once   sync.Once
+	joined chan struct{}
+}
+
+func newJoinCtx(ctx context.Context) *joinCtx {
+	return &joinCtx{Context: ctx, joined: make(chan struct{})}
+}
+
+func (c *joinCtx) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.joined) })
+	return c.Context.Done()
 }
 
 func asyncImageWait(t *testing.T, ch chan string) string {
@@ -193,13 +210,26 @@ func TestAsyncImageCacheSharedLoad(t *testing.T) {
 	c := NewImageCache(&ImageCacheOptions{Open: m.open})
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel1()
+	defer cancel2()
 	var wg sync.WaitGroup
+	var joined []chan struct{}
 	for _, ctx := range []context.Context{ctx1, ctx2} {
+		jc := newJoinCtx(ctx)
+		joined = append(joined, jc.joined)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c.Load(ctx, "a", 0, 0)
+			c.Load(jc, "a", 0, 0)
 		}()
+	}
+	// Both callers wait on the one flight before the first gives up.
+	for _, j := range joined {
+		select {
+		case <-j:
+		case <-time.After(10 * time.Second):
+			t.Fatal("caller did not join")
+		}
 	}
 	asyncImageWait(t, m.started)
 	cancel1()
@@ -252,29 +282,41 @@ func TestAsyncImageCacheOrientation(t *testing.T) {
 	}
 }
 
+// asyncImageTransport is an http.RoundTripper that answers every
+// request with body, without a network.
+type asyncImageTransport struct{ body []byte }
+
+func (rt asyncImageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK",
+		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{},
+		Body: io.NopCloser(bytes.NewReader(rt.body)), ContentLength: int64(len(rt.body)),
+		Request: req}, nil
+}
+
 func TestAsyncImageCacheHTTP(t *testing.T) {
 	data := asyncImagePNG(t, 16, 16)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(data)
-	}))
-	defer srv.Close()
+	client := &http.Client{Transport: asyncImageTransport{body: data}}
+	const url = "https://images.invalid/avatar.png"
 	c := NewImageCache(&ImageCacheOptions{Open: func(ctx context.Context, src any) (io.ReadCloser, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.(string), nil)
 		if err != nil {
 			return nil, err
 		}
-		resp, err := srv.Client().Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
 		return resp.Body, nil
 	}})
-	s, err := c.Load(context.Background(), srv.URL+"/avatar.png", 0, 0)
+	s, err := c.Load(context.Background(), url, 0, 0)
 	if err != nil || s.W != 16 {
 		t.Fatalf("%v %v", s, err)
 	}
 	done := make(chan image.Image, 1)
-	c.LoadAsync(context.Background(), srv.URL+"/avatar.png", func(img image.Image) { done <- img })
+	c.LoadAsync(context.Background(), url, func(img image.Image) { done <- img })
 	select {
 	case img := <-done:
 		if img != image.Image(s) {
@@ -442,4 +484,78 @@ func FuzzAsyncImageDecode(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A load that ends after SetSource changed the source is not shown.
+func TestAsyncImageWidgetStaleLoad(t *testing.T) {
+	defer noLeak(t)()
+	m := newAsyncImageMem(map[string][]byte{"a": asyncImagePNG(t, 8, 8)})
+	blockB := newAsyncImageMem(nil)
+	blockB.block = true
+	open := func(ctx context.Context, src any) (io.ReadCloser, error) {
+		if src == "b" {
+			return blockB.open(ctx, src)
+		}
+		return m.open(ctx, src)
+	}
+	a := NewAsyncImage("a")
+	a.Cache = NewImageCache(&ImageCacheOptions{Open: open})
+	a.OnLoad = func(err error) { t.Errorf("OnLoad(%v) for a replaced load", err) }
+	r, _ := newTestRoot(t, 50, 50, a)
+	r.Frame()
+	ta := a.task
+	if ta == nil {
+		t.Fatal("no load")
+	}
+	select {
+	case <-ta.Done(): // a's load has returned; its OnDone is not yet run
+	case <-time.After(10 * time.Second):
+		t.Fatal("load of a did not end")
+	}
+	a.SetSource("b")
+	r.Frame() // runs a's OnDone, and starts b's load
+	asyncImageWait(t, blockB.started)
+	if a.Loaded() || a.pic != nil {
+		t.Fatal("showed a after SetSource(b)")
+	}
+	if !a.Loading() || a.task == ta {
+		t.Fatal("b's load was lost")
+	}
+	a.SetSource(nil)
+	asyncImageWait(t, blockB.cancelled)
+	for len(r.Tasks()) > 0 {
+		time.Sleep(time.Millisecond)
+		r.Frame()
+	}
+}
+
+// At most maxImageLoads sources are open at once, so the encoded bytes
+// held are bounded.
+func TestAsyncImageCacheLoadSlots(t *testing.T) {
+	m := newAsyncImageMem(map[string][]byte{})
+	m.block = true
+	c := NewImageCache(&ImageCacheOptions{Open: m.open})
+	ctx, cancel := context.WithCancel(context.Background())
+	n := maxImageLoads()
+	var wg sync.WaitGroup
+	for i := range n + 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Load(ctx, string(rune('a'+i)), 0, 0)
+		}()
+	}
+	for range n {
+		asyncImageWait(t, m.started)
+	}
+	select {
+	case s := <-m.started:
+		t.Fatalf("open of %q past %d slots", s, n)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	wg.Wait()
+	if n < 1 || n > 4 {
+		t.Fatalf("maxImageLoads %d", n)
+	}
 }

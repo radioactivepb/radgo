@@ -10,9 +10,10 @@ import (
 
 // Method stubs: answering calls from C without running Go.
 //
-// The package cannot run Go code when C calls a function pointer: that
-// needs the runtime's cgo machinery. Many callbacks don't need Go code,
-// though. Objective-C asks an object questions whose answers can be set
+// C cannot run Go code directly: that needs the runtime's cgo
+// machinery. NewCallback hands each call to a goroutine and makes the
+// calling thread wait, at the cost of two thread switches. Many
+// callbacks don't need Go code at all, though. Objective-C asks an object questions whose answers can be set
 // ahead of time (hasMarkedText, selectedRange, acceptsFirstResponder) and
 // tells it things that can be handled later (insertText:,
 // performDragOperation:). Stub is a C function, written in assembly, for

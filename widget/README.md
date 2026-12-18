@@ -329,9 +329,12 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
   - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
+  - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
+  - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
   - [func (c \*CodeEditor) Offset() gfx.Point](<#CodeEditor.Offset>)
+  - [func (c \*CodeEditor) OutdentLines()](<#CodeEditor.OutdentLines>)
   - [func (c \*CodeEditor) Overflows() bool](<#CodeEditor.Overflows>)
   - [func (c \*CodeEditor) Paint(p \*Painter)](<#CodeEditor.Paint>)
   - [func (c \*CodeEditor) Paste()](<#CodeEditor.Paste>)
@@ -352,7 +355,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
   - [func (c \*CodeEditor) ThemeChanged()](<#CodeEditor.ThemeChanged>)
+  - [func (c \*CodeEditor) ToggleLinePrefix(prefix string)](<#CodeEditor.ToggleLinePrefix>)
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
+  - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
   - [func (b \*ColorButton) Access(c \*AccessContext)](<#ColorButton.Access>)
@@ -774,6 +779,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
 - [type Scheme](<#Scheme>)
+- [type ScrollSync](<#ScrollSync>)
+  - [func NewScrollSync(editor \*TextArea, preview \*MarkdownView, scroll \*ScrollView) \*ScrollSync](<#NewScrollSync>)
+  - [func (s \*ScrollSync) EditorScrolled()](<#ScrollSync.EditorScrolled>)
+  - [func (s \*ScrollSync) PreviewScrolled()](<#ScrollSync.PreviewScrolled>)
 - [type ScrollView](<#ScrollView>)
   - [func NewScrollView(w Widget) \*ScrollView](<#NewScrollView>)
   - [func (s \*ScrollView) Access(c \*AccessContext)](<#ScrollView.Access>)
@@ -951,9 +960,12 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) Event(e Event) bool](<#TextArea.Event>)
   - [func (a \*TextArea) IME(e window.IMEEvent)](<#TextArea.IME>)
   - [func (a \*TextArea) Indent() string](<#TextArea.Indent>)
+  - [func (a \*TextArea) IndentLines()](<#TextArea.IndentLines>)
+  - [func (a \*TextArea) InsertLink(label, url string)](<#TextArea.InsertLink>)
   - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
+  - [func (a \*TextArea) OutdentLines()](<#TextArea.OutdentLines>)
   - [func (a \*TextArea) Overflows() bool](<#TextArea.Overflows>)
   - [func (a \*TextArea) Paint(p \*Painter)](<#TextArea.Paint>)
   - [func (a \*TextArea) Paste()](<#TextArea.Paste>)
@@ -979,8 +991,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) TextInputSpec() window.TextInputSpec](<#TextArea.TextInputSpec>)
   - [func (a \*TextArea) TextRect(i int) gfx.Rect](<#TextArea.TextRect>)
   - [func (a \*TextArea) ThemeChanged()](<#TextArea.ThemeChanged>)
+  - [func (a \*TextArea) ToggleLinePrefix(prefix string)](<#TextArea.ToggleLinePrefix>)
   - [func (a \*TextArea) Undo()](<#TextArea.Undo>)
   - [func (a \*TextArea) Wrap() bool](<#TextArea.Wrap>)
+  - [func (a \*TextArea) WrapSelection(before, after, placeholder string)](<#TextArea.WrapSelection>)
 - [type TextEvent](<#TextEvent>)
 - [type TextField](<#TextField>)
   - [func NewPasswordField(placeholder string) \*TextField](<#NewPasswordField>)
@@ -1141,6 +1155,12 @@ const DefaultPaletteRows = 8
 
 ```go
 const DefaultPaletteWidth = 560
+```
+
+<a name="DefaultScrollSyncHold"></a>DefaultScrollSyncHold is how long ScrollSync leaves the editor alone after the preview's Markdown changes (ScrollSync.Hold).
+
+```go
+const DefaultScrollSyncHold = time.Second
 ```
 
 <a name="FindCountLimit"></a>FindCountLimit is how many matches a FindBar counts at most; past it the count reads "10000\+".
@@ -4206,6 +4226,11 @@ type CodeEditor struct {
     // NoAutoIndent makes Enter insert a bare line break, without the
     // current line's indentation.
     NoAutoIndent bool
+    // ContinueLists makes Enter on a Markdown list item or block quote
+    // line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
+    // one more and with its task box unticked; Enter on an empty item
+    // ends the list, taking its marker off.
+    ContinueLists bool
     // Lines is the preferred height in lines; zero means 20.
     Lines int
     // OnChange, if set, is called after every change to the text made
@@ -4469,6 +4494,24 @@ func (c *CodeEditor) IME(e window.IMEEvent)
 
 IME applies an input method update.
 
+<a name="CodeEditor.IndentLines"></a>
+### func (\*CodeEditor) IndentLines
+
+```go
+func (c *CodeEditor) IndentLines()
+```
+
+IndentLines adds one indent level (a tab with UseTabs, else TabWidth spaces) to every non\-blank line the selection touches, as TextArea.IndentLines does.
+
+<a name="CodeEditor.InsertLink"></a>
+### func (\*CodeEditor) InsertLink
+
+```go
+func (c *CodeEditor) InsertLink(label, url string)
+```
+
+InsertLink is TextArea.InsertLink for a code editor.
+
 <a name="CodeEditor.LineHeight"></a>
 ### func (\*CodeEditor) LineHeight
 
@@ -4495,6 +4538,15 @@ func (c *CodeEditor) Offset() gfx.Point
 ```
 
 Offset returns how far the text is scrolled, in logical pixels.
+
+<a name="CodeEditor.OutdentLines"></a>
+### func (\*CodeEditor) OutdentLines
+
+```go
+func (c *CodeEditor) OutdentLines()
+```
+
+OutdentLines takes one indent level off every line the selection touches, as TextArea.OutdentLines does.
 
 <a name="CodeEditor.Overflows"></a>
 ### func (\*CodeEditor) Overflows
@@ -4678,6 +4730,15 @@ func (c *CodeEditor) ThemeChanged()
 
 ThemeChanged drops the cached line layouts (ThemeChanger).
 
+<a name="CodeEditor.ToggleLinePrefix"></a>
+### func (\*CodeEditor) ToggleLinePrefix
+
+```go
+func (c *CodeEditor) ToggleLinePrefix(prefix string)
+```
+
+ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
+
 <a name="CodeEditor.Undo"></a>
 ### func (\*CodeEditor) Undo
 
@@ -4686,6 +4747,15 @@ func (c *CodeEditor) Undo()
 ```
 
 Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made. OnChange is called.
+
+<a name="CodeEditor.WrapSelection"></a>
+### func (\*CodeEditor) WrapSelection
+
+```go
+func (c *CodeEditor) WrapSelection(before, after, placeholder string)
+```
+
+WrapSelection is TextArea.WrapSelection for a code editor.
 
 <a name="ColorButton"></a>
 ## type ColorButton
@@ -10532,6 +10602,80 @@ const (
 )
 ```
 
+<a name="ScrollSync"></a>
+## type ScrollSync
+
+ScrollSync keeps a Markdown editor and its preview scrolled to the same place, in both directions: scrolling the editor brings the preview's block for the source line at the editor's top into view, as far into the block as the editor is into its source, and scrolling the preview moves the editor to that block's source. Make one with NewScrollSync. It runs on the UI goroutine, from the two views' OnScroll callbacks.
+
+The preview may lag behind the editor (an app usually sets its Markdown after a pause in typing); its blocks are matched by source offset all the same, so the two line up again once it catches up. When the preview's Markdown changes, its own scrolling (its content grew or shrank) does not move the editor for Hold.
+
+```go
+type ScrollSync struct {
+    // Enabled, if set, is asked before each sync; false leaves both
+    // views alone (the preview is hidden, the user turned sync off).
+    Enabled func() bool
+    // Hold is how long after the preview's Markdown changes its
+    // scrolling does not move the editor. Zero means
+    // DefaultScrollSyncHold.
+    Hold time.Duration
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewScrollSync"></a>
+### func NewScrollSync
+
+```go
+func NewScrollSync(editor *TextArea, preview *MarkdownView, scroll *ScrollView) *ScrollSync
+```
+
+NewScrollSync syncs editor with preview, shown in scroll (directly or inside padding or other wrappers). It sets editor.OnScroll and scroll.OnScroll, calling any callback already set there first; an app that sets them afterwards calls EditorScrolled and PreviewScrolled from its own.
+
+<details><summary>Example</summary>
+<p>
+
+An editor beside its preview, kept scrolled to the same place.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	editor := widget.NewTextArea()
+	preview := widget.NewMarkdownView("")
+	scroll := widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), preview))
+	editor.OnChange = preview.SetMarkdown // an app may wait for a pause
+	sync := widget.NewScrollSync(editor, preview, scroll)
+	showPreview := true
+	sync.Enabled = func() bool { return showPreview }
+	_ = widget.NewSplitView(widget.Horizontal, editor, scroll)
+}
+```
+
+</p>
+</details>
+
+<a name="ScrollSync.EditorScrolled"></a>
+### func (\*ScrollSync) EditorScrolled
+
+```go
+func (s *ScrollSync) EditorScrolled()
+```
+
+EditorScrolled scrolls the preview to match the editor.
+
+<a name="ScrollSync.PreviewScrolled"></a>
+### func (\*ScrollSync) PreviewScrolled
+
+```go
+func (s *ScrollSync) PreviewScrolled()
+```
+
+PreviewScrolled scrolls the editor to match the preview.
+
 <a name="ScrollView"></a>
 ## type ScrollView
 
@@ -12491,6 +12635,12 @@ type TextArea struct {
     // by the user or the program, with the selection's byte range (start
     // equals end for a bare caret). Status bars use it for "Ln, Col".
     OnSelect func(start, end int)
+    // ContinueLists makes Enter on a Markdown list item or block quote
+    // line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
+    // one more and with its task box unticked; Enter on an empty item
+    // ends the list, taking its marker off. It is off with a Filter that
+    // refuses '\n' or a MaxLength.
+    ContinueLists bool
     // contains filtered or unexported fields
 }
 ```
@@ -12663,6 +12813,24 @@ func (a *TextArea) Indent() string
 
 Indent returns the text the Tab key inserts (see SetIndent).
 
+<a name="TextArea.IndentLines"></a>
+### func (\*TextArea) IndentLines
+
+```go
+func (a *TextArea) IndentLines()
+```
+
+IndentLines adds one indent level (see SetIndent; a tab when it is empty) to the start of every non\-blank line the selection touches, and selects those lines. Unlike the Tab key it never replaces the selection or inserts at the caret. It is one undo step and does nothing on a read\-only area.
+
+<a name="TextArea.InsertLink"></a>
+### func (\*TextArea) InsertLink
+
+```go
+func (a *TextArea) InsertLink(label, url string)
+```
+
+InsertLink replaces the selection with a Markdown link, "[selection](url)", and selects url, ready to type over. With nothing selected, label is the link text. It is one undo step and does nothing on a read\-only area.
+
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -12689,6 +12857,15 @@ func (a *TextArea) Offset() gfx.Point
 ```
 
 Offset returns how far the text is scrolled, in logical pixels. Like ScrollView.Offset it is always a whole number of device pixels; the largest offset is the text's size less the view's, rounded down to a whole device pixel.
+
+<a name="TextArea.OutdentLines"></a>
+### func (\*TextArea) OutdentLines
+
+```go
+func (a *TextArea) OutdentLines()
+```
+
+OutdentLines takes one indent level off every line the selection touches: the indent text, a tab, or up to as many spaces as the indent is long. It is one undo step and does nothing on a read\-only area.
 
 <a name="TextArea.Overflows"></a>
 ### func (\*TextArea) Overflows
@@ -12950,6 +13127,51 @@ func (a *TextArea) ThemeChanged()
 
 ThemeChanged drops the cached text layout.
 
+<a name="TextArea.ToggleLinePrefix"></a>
+### func (\*TextArea) ToggleLinePrefix
+
+```go
+func (a *TextArea) ToggleLinePrefix(prefix string)
+```
+
+ToggleLinePrefix adds prefix ("\# ", "\- ", "\> ", "1. ") to the start of every line the selection touches, or takes it off when every line already has it. Blank lines in a selection of several lines are left alone. A selection that ends at the start of a line leaves that line out. The caret goes to the end of the last line. It is one undo step and does nothing on a read\-only area.
+
+<details><summary>Example</summary>
+<p>
+
+A List button over two selected lines, pressed twice.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	a := widget.NewTextArea()
+	a.SetText("milk\neggs")
+	a.SelectAll()
+	a.ToggleLinePrefix("- ")
+	fmt.Printf("%q\n", a.Text())
+	a.SelectAll()
+	a.ToggleLinePrefix("- ")
+	fmt.Printf("%q\n", a.Text())
+}
+```
+
+#### Output
+
+```
+"- milk\n- eggs"
+"milk\neggs"
+```
+
+</p>
+</details>
+
 <a name="TextArea.Undo"></a>
 ### func (\*TextArea) Undo
 
@@ -12967,6 +13189,50 @@ func (a *TextArea) Wrap() bool
 ```
 
 Wrap reports whether long lines wrap (see SetWrap).
+
+<a name="TextArea.WrapSelection"></a>
+### func (\*TextArea) WrapSelection
+
+```go
+func (a *TextArea) WrapSelection(before, after, placeholder string)
+```
+
+WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). It is one undo step and does nothing on a read\-only area.
+
+<details><summary>Example</summary>
+<p>
+
+A Markdown toolbar's Bold button: the same command bolds the selection and, pressed again, takes the markers off.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	a := widget.NewTextArea()
+	a.SetText("Hello world")
+	a.Select(6, 11)
+	a.WrapSelection("**", "**", "bold")
+	fmt.Println(a.Text())
+	a.WrapSelection("**", "**", "bold")
+	fmt.Println(a.Text())
+}
+```
+
+#### Output
+
+```
+Hello **world**
+Hello world
+```
+
+</p>
+</details>
 
 <a name="TextEvent"></a>
 ## type TextEvent

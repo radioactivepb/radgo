@@ -128,6 +128,11 @@ type CodeEditor struct {
 	// NoAutoIndent makes Enter insert a bare line break, without the
 	// current line's indentation.
 	NoAutoIndent bool
+	// ContinueLists makes Enter on a Markdown list item or block quote
+	// line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
+	// one more and with its task box unticked; Enter on an empty item
+	// ends the list, taking its marker off.
+	ContinueLists bool
 	// Lines is the preferred height in lines; zero means 20.
 	Lines int
 	// OnChange, if set, is called after every change to the text made
@@ -840,6 +845,9 @@ func leading(s string) string { return s[:len(s)-len(strings.TrimLeft(s, " \t"))
 
 // enter breaks the line at the caret, keeping the indentation.
 func (c *CodeEditor) enter() {
+	if c.ContinueLists && continueList(c) {
+		return
+	}
 	nl := c.newline()
 	if c.NoAutoIndent {
 		c.buf.Seal()

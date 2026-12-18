@@ -417,6 +417,9 @@ func (re *Regexp) exec(input []uint16, lastIndex, attempt, search int, keep func
 				break
 			}
 		}
+		if attemptHook != nil {
+			attemptHook(lastIndex)
+		}
 		if re.gOnly && lastIndex > st.gpos {
 			// \G holds only where the search started: trying every later
 			// position made each failed search of a TextMate "\G..." rule
@@ -459,6 +462,12 @@ func (re *Regexp) exec(input []uint16, lastIndex, attempt, search int, keep func
 	}
 	return false, total, nil
 }
+
+// attemptHook, when set by a test, is called with each position exec
+// is about to try a match at, before the \G shortcut. Failed attempts of
+// a \G expression cost no steps, so the step count cannot show how many
+// positions a search tried.
+var attemptHook func(pos int)
 
 // advance implements AdvanceStringIndex.
 func advance(in []uint16, i int, unicode bool) int {

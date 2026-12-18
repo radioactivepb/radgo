@@ -54,17 +54,23 @@ func TestIssue524SearchStartOnly(t *testing.T) {
 		}
 	}
 
-	// A failed search costs the same whatever the length of the input.
+	// A failed search tries one position whatever the length of the
+	// input. Failed \G attempts cost no steps, so count the positions
+	// tried (the hook sees them before the shortcut stops the loop, so
+	// it counts the attempt the shortcut ends too).
 	re := MustCompileOniguruma(`\G(?<=')`)
-	steps := func(n int) int {
+	tried := func(n int) int {
+		count := 0
+		attemptHook = func(int) { count++ }
+		defer func() { attemptHook = nil }()
 		in := utf16.Encode([]rune(strings.Repeat("x", n)))
-		ok, total, err := re.exec(in, 0, 0, 0, func([]int) {})
+		ok, _, err := re.exec(in, 0, 0, 0, func([]int) {})
 		if ok || err != nil {
 			t.Fatalf("exec on %d units: matched = %v, err = %v", n, ok, err)
 		}
-		return total
+		return count
 	}
-	if a, b := steps(100), steps(100000); a != b {
-		t.Errorf(`\G(?<=') with no match: %d steps on 100 units, %d on 100000; want the same`, a, b)
+	if a, b := tried(100), tried(100000); a != b || b > 2 {
+		t.Errorf(`\G(?<=') with no match: %d positions tried on 100 units, %d on 100000; want the same, at most 2`, a, b)
 	}
 }

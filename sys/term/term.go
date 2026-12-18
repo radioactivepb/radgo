@@ -98,7 +98,9 @@ func MakeRaw(f *os.File) (*State, error) {
 // interactive prompt or a pager.
 //
 // On Windows f is the console input (os.Stdin); MakeCbreak turns on
-// ENABLE_VIRTUAL_TERMINAL_INPUT as MakeRaw does.
+// ENABLE_VIRTUAL_TERMINAL_INPUT as MakeRaw does. There Enter arrives as
+// "\r", not "\n": the console turns it into "\r\n" only for line input,
+// which cbreak mode turns off. Accept either to end a line.
 func MakeCbreak(f *os.File) (*State, error) {
 	if f == nil {
 		return nil, ErrNotTerminal

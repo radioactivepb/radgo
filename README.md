@@ -147,13 +147,13 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. `Transport` is an `http.RoundTripper`, and `AltSvcTransport` upgrades origins to HTTP/3 when they advertise it and falls back when UDP is blocked. |
 | `net/altsvc` | Alt-Svc (RFC 7838) parsing and a per-origin cache with browser-style backoff for broken alternatives. |
 | `net/websocket` | WebSocket client and server (RFC 6455) with permessage-deflate (RFC 7692). `Dialer` handshakes over any `net/http` transport; `Upgrader` upgrades requests in any `net/http` handler (origin check, subprotocol choice, compression with or without context takeover). |
-| `net/socks` | **Experimental.** SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer (RFC 1928, username/password RFC 1929) from a `socks5h://user:pass@host:port` style proxy URL; `Dialer.DialContext` plugs into `net/http.Transport` and other dialers. CONNECT only. Contributed from gurl. |
+| `net/socks` | **Experimental.** SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer (RFC 1928, username/password RFC 1929) from a `socks5h://user:pass@host:port` style proxy URL; `Dialer.DialContext` plugs into `net/http.Transport` and other dialers. A SOCKS5 `Server` (no authentication) for dynamic forwards. CONNECT only. Contributed from gurl. |
 | `net/sse` | Server-Sent Events: the `text/event-stream` parser exactly as the HTML Standard specifies, an EventSource-style `Client` that reconnects with `Last-Event-ID` and the server's retry delay, and a `Writer` for handlers. |
 | `net/cookiejar` | RFC 6265bis cookie jar: SameSite, `__Secure-`/`__Host-` prefixes, partitioned cookies (CHIPS), eviction limits, save and load. Implements `http.CookieJar`. |
 | `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. Its package doc has the HTTP client recipe for applications (with `net/cookiejar`). |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
-| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format; local and remote port forwarding, jump hosts and `~/.ssh/config`. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ftp` | **Experimental.** FTP and FTPS client (RFC 959, 4217 explicit and implicit TLS, 2428 EPSV/EPRT, 3659 SIZE/MDTM/REST): `Dial` logs in, `Conn` retrieves (with resume), stores, appends, lists, renames, deletes and makes directories, passive or active, through any dialer (such as `net/socks`). Contributed from gurl. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
@@ -1106,7 +1106,7 @@ package stops and returns an error instead.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
   punctuation; there is no dictionary breaker.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
-  dynamic table. `net/ssh` is a client only and has no port forwarding.
+  dynamic table. `net/ssh` is a client only (it forwards ports but cannot serve SSH).
 - `compress/deflate64` is a decoder only.
 - Brotli quality 11 output is within about 2% of the reference encoder's
   (smaller on some inputs) at about the same speed; quality 10 is smaller

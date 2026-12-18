@@ -262,3 +262,50 @@ func TestTableCellPainters(t *testing.T) {
 		snapshot(t, r, "tablecells")
 	}
 }
+
+// TestTableOnColumnsChange checks that the user's column changes (the
+// column menu, dragging a header edge) call OnColumnsChange after
+// Columns holds them, and the program's ShowColumn does not.
+func TestTableOnColumnsChange(t *testing.T) {
+	tb := tableCellsTable(3)
+	var calls int
+	var hidden []bool
+	tb.OnColumnsChange = func() {
+		calls++
+		hidden = append(hidden, tb.Columns[1].Hidden)
+	}
+	r, _ := newTestRoot(t, 400, 300, tb)
+	r.Frame()
+	tb.ShowColumn(1, false)
+	tb.ShowColumn(1, true)
+	if calls != 0 {
+		t.Fatalf("ShowColumn called OnColumnsChange %d times", calls)
+	}
+	items := tb.ColumnMenuItems()
+	items[1].Action() // hide Size
+	if calls != 1 || !hidden[0] {
+		t.Fatalf("menu hide: %d calls, Hidden seen %v", calls, hidden)
+	}
+	items[1].Action() // stale item: Size is already hidden, nothing changes
+	if calls != 1 {
+		t.Errorf("an item that changes nothing called OnColumnsChange (%d calls)", calls)
+	}
+	tb.ColumnMenuItems()[1].Action() // show Size
+	if calls != 2 || hidden[1] {
+		t.Fatalf("menu show: %d calls, Hidden seen %v", calls, hidden)
+	}
+	r.Frame()
+	h := tb.headerH()
+	edge := tb.endX(2)
+	var widths []float64
+	tb.OnColumnsChange = func() { widths = append(widths, tb.Columns[2].Width) }
+	down(r, edge, h/2)
+	if len(widths) != 0 {
+		t.Errorf("pressing a header edge called OnColumnsChange")
+	}
+	move(r, edge-20, h/2)
+	up(r, edge-20, h/2)
+	if len(widths) != 1 || widths[0] != 80 {
+		t.Errorf("drag: widths seen %v, want [80]", widths)
+	}
+}

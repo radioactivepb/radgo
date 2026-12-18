@@ -30,7 +30,7 @@ Call panics when the call cannot be made (the error Frame.Call would have return
 
 ### State
 
-Stub, SetStubReply, SetStubNotify and StubCalls share one process\-global table of replies and recorded calls: it belongs to the process, not to one caller, so code that uses Stub must not assume it is isolated from other code in the same process doing the same.
+Stub, SetStubReply, SetStubNotify and StubCalls share one process\-global table of replies and recorded calls: it belongs to the process, not to one caller, so code that uses Stub must not assume it is isolated from other code in the same process doing the same. The MaxCallbacks callback slots are shared by the whole process in the same way.
 
 ### Linux
 
@@ -90,6 +90,19 @@ func main() {
 - [func Call(fn uintptr, args ...uintptr) uintptr](<#Call>)
 - [func Deref(p uintptr) uintptr](<#Deref>)
 - [func GoString(p uintptr) string](<#GoString>)
+- [type Callback](<#Callback>)
+  - [func NewCallback(fn func(\*CallbackArgs)) (\*Callback, error)](<#NewCallback>)
+  - [func (c \*Callback) Addr() uintptr](<#Callback.Addr>)
+  - [func (c \*Callback) Err() error](<#Callback.Err>)
+  - [func (c \*Callback) Free()](<#Callback.Free>)
+- [type CallbackArgs](<#CallbackArgs>)
+  - [func (a \*CallbackArgs) Float32(i int) float32](<#CallbackArgs.Float32>)
+  - [func (a \*CallbackArgs) Int(i int) uintptr](<#CallbackArgs.Int>)
+  - [func (a \*CallbackArgs) Ptr(i int) unsafe.Pointer](<#CallbackArgs.Ptr>)
+  - [func (a \*CallbackArgs) SetFloat32Result(v float32)](<#CallbackArgs.SetFloat32Result>)
+  - [func (a \*CallbackArgs) Stack(i int) uintptr](<#CallbackArgs.Stack>)
+- [type CallbackPanic](<#CallbackPanic>)
+  - [func (p \*CallbackPanic) Error() string](<#CallbackPanic.Error>)
 - [type Frame](<#Frame>)
   - [func (f \*Frame) Bool(v bool) \*Frame](<#Frame.Bool>)
   - [func (f \*Frame) Call(fn uintptr) error](<#Frame.Call>)
@@ -126,6 +139,12 @@ const (
 )
 ```
 
+<a name="MaxCallbacks"></a>MaxCallbacks is the number of callbacks that can be live at once.
+
+```go
+const MaxCallbacks = 1024
+```
+
 <a name="RTLD_DEFAULT"></a>RTLD\_DEFAULT searches the global scope in Sym.
 
 ```go
@@ -138,6 +157,12 @@ const RTLD_DEFAULT = Library(0)
 
 ```go
 var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink\"")
+```
+
+<a name="ErrTooManyCallbacks"></a>ErrTooManyCallbacks is returned by NewCallback when MaxCallbacks callbacks are live.
+
+```go
+var ErrTooManyCallbacks = errors.New("ffi: too many callbacks")
 ```
 
 <a name="CString"></a>
@@ -208,6 +233,191 @@ func main() {
 
 </p>
 </details>
+
+<a name="Callback"></a>
+## type Callback
+
+Callback is a Go function that C can call through Addr.
+
+```go
+type Callback struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewCallback"></a>
+### func NewCallback
+
+```go
+func NewCallback(fn func(*CallbackArgs)) (*Callback, error)
+```
+
+NewCallback returns a C function pointer that calls fn. fn runs on a new goroutine for every call, so calls from several C threads run concurrently, and the calling thread waits until fn returns, then returns R0, R1 and F to C.
+
+A panic in fn is recovered: C gets zero results, and the first such panic is kept for Err. Call Free when C can no longer call the function; at most MaxCallbacks can be live at once.
+
+On Linux C exists in the process only when sys/ffi/dynlink is linked (fake cgo or real cgo). On linux/386 NewCallback returns an error that matches errors.ErrUnsupported.
+
+<details><summary>Example</summary>
+<p>
+
+Sort with libSystem's qsort and a comparator written in Go. The comparator runs on a goroutine while qsort's thread waits for it.
+
+```go
+package main
+
+import (
+	"fmt"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+)
+
+func main() {
+	libc, err := ffi.Open("/usr/lib/libSystem.B.dylib", ffi.RTLD_LAZY)
+	if err != nil {
+		panic(err)
+	}
+	// int cmp(const void *a, const void *b)
+	cmp, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
+		x, y := *(*int32)(a.Ptr(0)), *(*int32)(a.Ptr(1))
+		a.R0 = uintptr(int64(x - y)) // int result: low 32 bits
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer cmp.Free()
+
+	v := []int32{5, 3, 9, 1, 7}
+	var f ffi.Frame
+	f.Ptr(unsafe.Pointer(&v[0])).Int(uintptr(len(v))).Int(4).Int(cmp.Addr())
+	if err := f.Call(libc.MustSym("qsort")); err != nil {
+		panic(err)
+	}
+	fmt.Println(v, cmp.Err())
+}
+```
+
+#### Output
+
+```
+[1 3 5 7 9] <nil>
+```
+
+</p>
+</details>
+
+<a name="Callback.Addr"></a>
+### func (\*Callback) Addr
+
+```go
+func (c *Callback) Addr() uintptr
+```
+
+Addr returns the C function pointer, or 0 after Free.
+
+<a name="Callback.Err"></a>
+### func (\*Callback) Err
+
+```go
+func (c *Callback) Err() error
+```
+
+Err returns the first panic recovered from the handler, as a \*CallbackPanic, or nil.
+
+<a name="Callback.Free"></a>
+### func (\*Callback) Free
+
+```go
+func (c *Callback) Free()
+```
+
+Free releases the callback's slot for reuse. It does not wait for calls in progress. A call through the old pointer returns zero results until the slot is reused, and reaches the new callback after that: free a callback only once C can no longer call it. Freed slots are reused oldest first. Free is idempotent.
+
+<a name="CallbackArgs"></a>
+## type CallbackArgs
+
+CallbackArgs is one call from C: the argument registers as the callback received them, and the results the handler sets.
+
+Ints holds the integer argument registers: rdi, rsi, rdx, rcx, r8 and r9 on amd64 (Ints[6] and Ints[7] are zero), x0\-x7 on arm64. Floats holds the floating\-point argument registers xmm0\-xmm7 or d0\-d7, whole: a C double is Floats[i], a C float the low 32 bits (Float32). Further arguments are on the caller's stack (Int, Stack).
+
+The handler sets R0 and R1 (rax and rdx, x0 and x1) for integer and pointer results and F (xmm0\-xmm1, d0\-d3) for floating\-point ones; they start at zero. A C float result goes in F[0] with SetFloat32Result.
+
+```go
+type CallbackArgs struct {
+    Ints   [8]uintptr
+    Floats [8]float64
+    R0, R1 uintptr
+    F      [4]float64
+    // contains filtered or unexported fields
+}
+```
+
+<a name="CallbackArgs.Float32"></a>
+### func (\*CallbackArgs) Float32
+
+```go
+func (a *CallbackArgs) Float32(i int) float32
+```
+
+Float32 returns the C float argument in floating\-point register i.
+
+<a name="CallbackArgs.Int"></a>
+### func (\*CallbackArgs) Int
+
+```go
+func (a *CallbackArgs) Int(i int) uintptr
+```
+
+Int returns the i\-th integer argument, counting only integer and pointer arguments: a register for the first six (amd64) or eight (arm64), then the stack slots in order. Like Frame.Int it assumes that every stack argument before it is an 8\-byte integer slot.
+
+<a name="CallbackArgs.Ptr"></a>
+### func (\*CallbackArgs) Ptr
+
+```go
+func (a *CallbackArgs) Ptr(i int) unsafe.Pointer
+```
+
+Ptr returns the i\-th integer argument (as Int counts them) as a pointer, for reading what C passed: memory C owns, or Go memory that the caller of the C function keeps alive (such as a slice given to qsort with Frame.Ptr). It is valid only while the handler runs unless C says otherwise.
+
+<a name="CallbackArgs.SetFloat32Result"></a>
+### func (\*CallbackArgs) SetFloat32Result
+
+```go
+func (a *CallbackArgs) SetFloat32Result(v float32)
+```
+
+SetFloat32Result sets a C float result: the low 32 bits of F[0].
+
+<a name="CallbackArgs.Stack"></a>
+### func (\*CallbackArgs) Stack
+
+```go
+func (a *CallbackArgs) Stack(i int) uintptr
+```
+
+Stack returns the i\-th 8\-byte slot of the caller's stack arguments. It reads the calling thread's stack, which stays put while the handler runs; reading a slot the C function's signature does not have reads whatever is there. On darwin/arm64 two consecutive 4\-byte stack arguments share a slot (low half first).
+
+<a name="CallbackPanic"></a>
+## type CallbackPanic
+
+CallbackPanic is a panic recovered from a callback's handler.
+
+```go
+type CallbackPanic struct {
+    Value any    // the value passed to panic
+    Stack []byte // the handler goroutine's stack when it panicked
+}
+```
+
+<a name="CallbackPanic.Error"></a>
+### func (\*CallbackPanic) Error
+
+```go
+func (p *CallbackPanic) Error() string
+```
+
+
 
 <a name="Frame"></a>
 ## type Frame

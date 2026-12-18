@@ -12,7 +12,7 @@ Coordinates are in font units (see UnitsPerEm) with y pointing up, as in the fon
 
 ### Variable fonts
 
-Axes reads a variable font's fvar axes, and Instance returns the font at chosen axis values, normalized through avar (versions 1 and 2). At an instance, TrueType outlines have the gvar deltas applied (with interpolation of untouched points, and the phantom points that place the glyph) and CFF2 outlines are blended; advances have the HVAR deltas (or, for TrueType without HVAR, come from the phantom points); Metrics has the MVAR deltas and Style the wght, ital and slnt values. The coordinates, TrueType outlines, advances and x\-height are checked against HarfBuzz 15 on two OFL test fonts. Not yet checked against a reference (no test font has them): HVAR left side bearing maps, the MVAR ascender, descender, line gap and cap height records, and the slnt and ital axes in Style. Not covered: variations of Kern and of the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read those), vertical metrics (VVAR), and Subset, which always writes the default instance. A font with more than 64 axes is treated as not variable.
+Axes reads a variable font's fvar axes, NamedInstances its named styles (such as "Bold", with the axis values to draw them at), and Instance returns the font at chosen axis values, normalized through avar (versions 1 and 2). At an instance, TrueType outlines have the gvar deltas applied (with interpolation of untouched points, and the phantom points that place the glyph) and CFF2 outlines are blended; advances have the HVAR deltas (or, for TrueType without HVAR, come from the phantom points); Metrics has the MVAR deltas and Style the wght, ital and slnt values. The coordinates, TrueType outlines, advances and x\-height are checked against HarfBuzz 15 on two OFL test fonts. Not yet checked against a reference (no test font has them): HVAR left side bearing maps, the MVAR ascender, descender, line gap and cap height records, and the slnt and ital axes in Style. Not covered: variations of Kern and of the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read those), vertical metrics (VVAR), and Subset, which always writes the default instance. A font with more than 64 axes is treated as not variable.
 
 ### Status
 
@@ -89,6 +89,7 @@ true 1401 true
   - [func (f \*Font) LoadGlyph(g GlyphID, o \*Outline) error](<#Font.LoadGlyph>)
   - [func (f \*Font) Metrics() Metrics](<#Font.Metrics>)
   - [func (f \*Font) Name(id NameID) string](<#Font.Name>)
+  - [func (f \*Font) NamedInstances() []NamedInstance](<#Font.NamedInstances>)
   - [func (f \*Font) NormalizedCoords() []float64](<#Font.NormalizedCoords>)
   - [func (f \*Font) NumGlyphs() int](<#Font.NumGlyphs>)
   - [func (f \*Font) Style() Style](<#Font.Style>)
@@ -101,6 +102,7 @@ true 1401 true
   - [func ReadInfo(r io.ReaderAt, i int) (Info, int, error)](<#ReadInfo>)
 - [type Metrics](<#Metrics>)
 - [type NameID](<#NameID>)
+- [type NamedInstance](<#NamedInstance>)
 - [type Op](<#Op>)
 - [type Outline](<#Outline>)
   - [func (o \*Outline) Area() float64](<#Outline.Area>)
@@ -447,6 +449,56 @@ func (f *Font) Name(id NameID) string
 
 Name returns a string from the name table, or "" when absent. Records are preferred in this order: Unicode\-platform records and English (US) Windows records (Unicode or symbol encodings), then English Mac Roman ones, then Windows records in other languages, then Mac Roman ones in other languages.
 
+<a name="Font.NamedInstances"></a>
+### func (\*Font) NamedInstances
+
+```go
+func (f *Font) NamedInstances() []NamedInstance
+```
+
+NamedInstances returns the named instances of a variable font, in fvar order, or nil for a font that is not variable (see Axes). A font that declares more than 1024 lists its first 1024, records past the end of the table are dropped, and names are cut to 256 characters. Pass an instance's Coords to Instance to draw it.
+
+<details><summary>Example</summary>
+<p>
+
+List a variable font's named styles and draw one of them.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+)
+
+func main() {
+	b, err := os.ReadFile("testdata/jetbrainsmono-vf-subset.ttf")
+	if err != nil {
+		panic(err)
+	}
+	f, err := sfnt.Parse(b)
+	if err != nil {
+		panic(err)
+	}
+	for _, ni := range f.NamedInstances() {
+		if ni.Name == "SemiBold" {
+			fmt.Println(ni.Name, ni.Coords, f.Instance(ni.Coords).Style().Weight)
+		}
+	}
+}
+```
+
+#### Output
+
+```
+SemiBold map[wght:600] 600
+```
+
+</p>
+</details>
+
 <a name="Font.NormalizedCoords"></a>
 ### func (\*Font) NormalizedCoords
 
@@ -586,6 +638,19 @@ const (
     NameTypographicFamily NameID = 16
     NameTypographicSubfam NameID = 17
 )
+```
+
+<a name="NamedInstance"></a>
+## type NamedInstance
+
+NamedInstance is a style a variable font offers by name, from its fvar table: a point in its design space such as "Bold" or "Condensed Light".
+
+```go
+type NamedInstance struct {
+    Name           string             // subfamily name from the name table, such as "Bold"; "" when absent
+    PostScriptName string             // "" when the font gives none
+    Coords         map[string]float64 // axis values by tag, in design units, ready for Instance
+}
 ```
 
 <a name="Op"></a>

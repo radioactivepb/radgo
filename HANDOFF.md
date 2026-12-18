@@ -41,7 +41,7 @@ Read in this order: this file → `DECISIONS.md` (Josh's standing rules and ever
 
 **Open:** The bench job needs token write access for the bench-data branch. (Decided Dec 17: no 1.x support after 2.0.0; final fuzz sweep of 109 parser targets on 744cd8f4 was clean.)
 
-**2.0 smoke results:** Windows x86_64 PASS (Dec 17, after Windows test fixes; radlib 8bf555ec, radui d3b1d94c). Still to run: macOS arm64, Windows arm64, Fedora (+XWayland), Pi 5. Open: #454 (verify fileop link checks on real Windows).
+**2.0 smoke results:** Windows x86_64 PASS (Dec 17, after Windows test fixes; radlib 8bf555ec, radui d3b1d94c). macOS arm64 PASS (Dec 17, after Mac test fixes; radlib 77a383d6, radui aad9a8a6; MZ failed only on a kit .DS_Store bug, fixed). Still to run: Windows arm64, Fedora (+XWayland), Pi 5. Open: #454 (verify fileop link checks on real Windows).
 
 **2.1 branches (Dec 17, all reviewed and approved, NOT merged until v2.0.0 is tagged):** details and merge notes in project files reviews/v2.1/REVIEW-3-confirm.md.
 - radlib, merge in this order: v2-341-argon2-bcrypt, v2-343-semver-lru-glob, v2-342-bmp-ico-tiff, v2-346-ffi-callbacks (run TestLiveCallback* on a real Mac first), v2-340-windows-tray-notify, v2-189-radlib-support, v2-347-fontconfig-settings (lead decision: desktop font settings are read by default, with a documented opt-out).

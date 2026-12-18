@@ -1259,6 +1259,7 @@ func (r *Root) hostClosed() bool {
 func (r *Root) frameClosed() {
 	r.flushCommits()
 	r.runPosted()
+	r.flushCommits() // what a posted function queued
 	clear(r.timers)
 	clear(r.anims)
 	r.timers, r.anims = nil, nil

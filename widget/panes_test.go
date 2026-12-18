@@ -409,3 +409,55 @@ func TestPanesRandom(t *testing.T) {
 		}
 	}
 }
+
+// A drag while a Fill pane is collapsed scales that pane's share into
+// pixels like the others', so it expands to its share, not about 1 px.
+func TestPanesDragKeepsCollapsedFillShare(t *testing.T) {
+	ws := [3]*Spacer{box(1, 1), box(1, 1), box(1, 1)}
+	p := NewPanes(Horizontal, Pane{Widget: ws[0], Collapsible: true}, Pane{Widget: ws[1]}, Pane{Widget: ws[2]})
+	r, _ := newTestRoot(t, 600+2*splitBar, 100, p)
+	r.Layout()
+	p.SetCollapsed(0, true)
+	r.Layout()
+	if got := panesWidths(ws); got != [3]float64{0, 300, 300} {
+		t.Fatalf("collapsed: %v", got)
+	}
+	panesDrag(r, p, 1, 20)
+	if got := panesWidths(ws); got != [3]float64{0, 320, 280} {
+		t.Fatalf("drag: %v", got)
+	}
+	// Sizes, which StateKeeper saves, are all in the same units.
+	if got := p.Sizes(); !reflect.DeepEqual(got, []float64{300, 320, 280}) {
+		t.Errorf("Sizes %v", got)
+	}
+	p.SetCollapsed(0, false)
+	r.Layout()
+	got := panesWidths(ws)
+	for i, w := range [3]float64{200, 600.0 * 320 / 900, 600.0 * 280 / 900} {
+		if math.Abs(got[i]-w) > 1e-6 {
+			t.Fatalf("expanded: %v", got)
+		}
+	}
+}
+
+// Two key presses or access requests before the next layout both count.
+func TestPanesMovesBeforeLayout(t *testing.T) {
+	p, ws := panesEditor()
+	r, _ := newTestRoot(t, 600, 200, p)
+	r.Layout()
+	p.handles[0].Focus()
+	press(r, window.KeyRight, 0)
+	press(r, window.KeyRight, 0)
+	r.Layout()
+	if got := panesWidths(ws)[0]; got != 220 {
+		t.Errorf("two Right presses: %v", got)
+	}
+	h := p.handles[0]
+	span := h.span()
+	h.AccessRequest(-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Increment})
+	h.AccessRequest(-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Increment})
+	r.Layout()
+	if got, want := panesWidths(ws)[0], 220+2*span*0.05; math.Abs(got-want) > 1e-9 {
+		t.Errorf("two increments: %v, want %v", got, want)
+	}
+}

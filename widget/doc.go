@@ -191,13 +191,14 @@
 //
 // A StateKeeper restores a SavedState (window size, maximized and
 // fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table
-// column widths and sorting, the shown Tabs page, expanded Tree nodes) and captures it again, for the
-// app to keep between launches, typically as a field of its settings
-// struct in radlib's app/settings (see ExampleStateKeeper). Widgets are
-// opted in one by one under names the app picks. The window's position
-// is not kept (radui cannot place a top-level window, and Wayland lets
-// no app do it). Status: the widget part is tested; the window part is
-// tested against a stand-in window only, not yet on a real desktop.
+// column widths and sorting, the shown Tabs page, expanded Tree nodes)
+// and captures it again, for the app to keep between launches,
+// typically as a field of its settings struct in radlib's app/settings
+// (see ExampleStateKeeper). Widgets are opted in one by one under
+// names the app picks. The window's position is not kept (radui cannot
+// place a top-level window, and Wayland lets no app do it). Status: the
+// widget part is tested; the window part is tested against a stand-in
+// window only, not yet on a real desktop.
 //
 // # Built-in text
 //

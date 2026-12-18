@@ -21,12 +21,16 @@ type Prefs struct {
 func Example() {
 	app := dirs.Default().AppID("org.example.Notes", "notes")
 	st, err := settings.Open(app, Prefs{Theme: "light", FontSize: 12}, &settings.Options{Watch: true})
-	if errors.Is(err, settings.ErrCorrupt) {
-		log.Print(err) // st holds the defaults; tell the user
-	} else if err != nil {
+	if st == nil {
 		log.Fatal(err)
 	}
-	defer st.Close()
+	defer st.Close() // also when err != nil
+	switch {
+	case errors.Is(err, settings.ErrNewerVersion):
+		log.Print("settings are from a newer version and will not be saved")
+	case err != nil:
+		log.Print(err) // a damaged file: st holds what could be read; tell the user
+	}
 	st.OnChange(func(old, new Prefs) {
 		if new.Theme != old.Theme {
 			fmt.Println("switch theme to", new.Theme)

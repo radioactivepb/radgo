@@ -254,7 +254,7 @@ func (w *Watcher) AddRecursive(path string) error {
 }
 
 // Remove stops watching path and, for a recursive root, everything watched
-// below it, including paths given to Add.
+// below it, including paths given to Add and recursive roots below it.
 func (w *Watcher) Remove(path string) error {
 	path = filepath.Clean(path)
 	if err := w.alive(); err != nil {
@@ -263,6 +263,16 @@ func (w *Watcher) Remove(path string) error {
 	w.mu.Lock()
 	wasRoot := w.recursive[path]
 	delete(w.recursive, path)
+	if wasRoot {
+		// removeUnder ends the watches of recursive roots below path
+		// too; their entries would go on adopting new directories
+		// under them.
+		for r := range w.recursive {
+			if below(r, path) {
+				delete(w.recursive, r)
+			}
+		}
+	}
 	w.mu.Unlock()
 	if wasRoot {
 		// What is watched below the root is in the backend's table. The

@@ -103,7 +103,7 @@ func TestWordDragAfterTextChange(t *testing.T) {
 		t.Skipf("double-click selected nothing (%d,%d)", a, b)
 	}
 	press(r, window.KeyA, window.ModPrimary) // select all (Cmd on macOS)
-	press(r, window.KeyBackspace, 0)      // and delete: the text is now empty
+	press(r, window.KeyBackspace, 0)         // and delete: the text is now empty
 	if f.Text() != "" {
 		t.Fatalf("text %q, want empty", f.Text())
 	}

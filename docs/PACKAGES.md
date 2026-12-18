@@ -33,6 +33,8 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`compress/snappy`](../compress/snappy) | implements Google's Snappy compression: the block format and the framing format (https://github.com/google/snappy), compatible with the reference library and with python-snappy. |
 | [`compress/xz`](../compress/xz) | reads and writes the .xz file format (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA-256 integrity checks, multiple blocks and concatenated streams. |
 | [`compress/zstd`](../compress/zstd) | implements a Zstandard encoder and decoder (RFC 8878), including dictionaries, the seekable format and the dictionary-compressed HTTP coding (dcz), using only the Go standard library. |
+| [`crypto/argon2`](../crypto/argon2) | implements the Argon2 memory-hard password hash and key derivation function, version 1.3 (RFC 9106), and its PHC string format for storing password hashes. |
+| [`crypto/bcrypt`](../crypto/bcrypt) | implements the bcrypt password hash of Provos and Mazieres ("A Future-Adaptable Password Scheme", USENIX 1999), as in OpenBSD. |
 | [`crypto/blake2b`](../crypto/blake2b) | implements the BLAKE2b hash (RFC 7693), with optional keying (as a MAC) and any digest size from 1 to 64 bytes. |
 | [`crypto/chacha20poly1305`](../crypto/chacha20poly1305) | implements the ChaCha20 stream cipher and the ChaCha20-Poly1305 AEAD (RFC 8439) using only the Go standard library. |
 | [`crypto/cose`](../crypto/cose) | implements the parts of CBOR Object Signing and Encryption (RFC 9052, RFC 9053) that apps meet most: COSE_Key public keys (as WebAuthn, passkeys and CWTs carry them) and COSE_Sign1 signed messages. |

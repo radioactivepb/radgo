@@ -24,6 +24,9 @@ Package map
   text/vt      kitty graphics protocol spec, rowcolumn-diacritics.txt
                (list of 297 code points only, no code)
                https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
+  crypto/argon2, crypto/bcrypt  test vectors only (tests, not built
+               into binaries): Go x/crypto  BSD-3-Clause; Openwall
+               crypt_blowfish  public domain (section 13)
 
 
 1. HarfBuzz (font/shape, font/sfnt, font/internal/varstore, font/color)
@@ -386,3 +389,46 @@ CollationRuleParser, CollationWeights and the comparison code), as well as
 using CLDR data. ICU is licensed under the Unicode License V3, the same
 licence as the data in section 5; the notice in section 5 applies to this
 code as well and must be kept with copies of it.
+
+
+13. Password hash test vectors (crypto/argon2, crypto/bcrypt; tests only)
+-------------------------------------------------------------------------
+crypto/argon2/vectors_test.go copies the table of reference argon2 CLI
+outputs from golang.org/x/crypto/argon2/argon2_test.go (v0.62.0), and
+crypto/bcrypt/bcrypt_test.go copies two hashes from
+golang.org/x/crypto/bcrypt/bcrypt_test.go. No x/crypto code is used; the
+implementations follow RFC 9106 and the bcrypt paper. The copied data is
+under the x/crypto licence:
+
+    Copyright 2009 The Go Authors.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+       * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+       * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+       * Neither the name of Google LLC nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+crypto/bcrypt/bcrypt_test.go also uses test vectors from Openwall's
+crypt_blowfish (wrapper.c), https://www.openwall.com/crypt/, written by
+Solar Designer and placed in the public domain. The RFC 9106 vectors are
+from the RFC itself.

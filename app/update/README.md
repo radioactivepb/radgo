@@ -38,6 +38,8 @@ Policy. A Checker wraps an Updater with what every self\-updating program needs 
 
 Limits: a version is offered only when it is newer than the running one (Compare), which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
+Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on real Windows or macOS machines.
+
 ### Status
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
@@ -442,6 +444,8 @@ func (c *Checker) Apply(rel *Release) error
 
 Apply swaps a downloaded release into place like Release.Apply, but keeps the version it replaces at PreviousPath and records the trial in the State, for Start, Healthy and Rollback. If an earlier trial is still waiting for Healthy, its previous version, the last one known to work, is kept instead of the trial.
 
+The new trial is saved before the swap, so that a swap is never left without its trial. If the save fails, Apply changes nothing. If the swap fails, the earlier trial is put back (and saved). If the program stops between the save and the swap, or putting the earlier trial back cannot be saved, the saved trial names a version that is not running: the next Start forgets it and removes the previous copy, as when the program is replaced by other means, so the running version is then not watched for failed starts.
+
 <a name="Checker.Check"></a>
 ### func (\*Checker) Check
 
@@ -503,7 +507,7 @@ Rollback puts the previous version kept by Apply back in place of the trial, mar
 func (c *Checker) Run(ctx context.Context) error
 ```
 
-Run checks on the schedule until ctx is done, calling OnRelease with each release ShouldOffer allows and OnError with failures; it returns ctx's error. The schedule follows the wall clock, so a check missed while the computer slept runs soon after it wakes. Start it on its own goroutine.
+Run checks on the schedule until ctx is done, calling OnRelease with each release ShouldOffer allows and OnError with failures; it returns ctx's error. The schedule follows the wall clock, so a check missed while the computer slept runs soon after it wakes; a next check further away than Interval plus Jitter (the clock was set back) runs at once. Start it on its own goroutine.
 
 <a name="Checker.ShouldOffer"></a>
 ### func (\*Checker) ShouldOffer
@@ -533,6 +537,8 @@ func (c *Checker) Start() error
 Start records a start of the running version (Updater.Version). Call it once, early in each start, before Healthy.
 
 When the running version is the trial and has already been started MaxStarts times without Healthy, Start rolls back to the previous version and returns ErrRolledBack (or the rollback's error): the program should then Restart. With MaxStarts 0 the trial is marked healthy instead. When the running version is not the trial (it was replaced by other means), the trial is forgotten and the previous copy removed. Start does nothing for a program a package manager updates.
+
+Only ErrRolledBack asks the program to restart; log any other error and go on. When the rollback finds no previous copy (ErrNoPrevious), Start forgets the trial and returns ErrNoPrevious that one time. When the previous copy no longer matches its hash (ErrChecksum), Start leaves the trial and the copy as they are and returns that error at each start, without rolling back, until Healthy clears the trial.
 
 <a name="Checker.State"></a>
 ### func (\*Checker) State

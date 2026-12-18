@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -412,5 +413,184 @@ func TestCheckerStateEncoding(t *testing.T) {
 	var back State
 	if err := toml.Unmarshal(b, &back); err != nil || !back.RemindAt.Equal(st.RemindAt) || back.Trial != st.Trial || back.Skipped != st.Skipped {
 		t.Errorf("toml round trip: %+v, %v\n%s", back, err, b)
+	}
+}
+
+// TestCheckerApplySavesTrialFirst: the trial is saved before the swap,
+// a failed save changes nothing, and a failed swap puts the earlier
+// trial back.
+func TestCheckerApplySavesTrialFirst(t *testing.T) {
+	f := newCheckerFixture(t)
+	var saveErr error
+	var atSave [][]byte
+	u := *f.u
+	u.Version = "1.0.0"
+	c := NewChecker(&u, State{}, func(s State) error {
+		b, _ := os.ReadFile(f.target)
+		atSave = append(atSave, b)
+		f.saved = append(f.saved, s)
+		return saveErr
+	})
+	c.now = f.clock.now
+	rel, err := c.Check(context.Background())
+	if err != nil || rel == nil {
+		t.Fatal(rel, err)
+	}
+	if err := rel.Download(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// The save fails: nothing is swapped and the trial is unchanged.
+	saveErr = errors.New("disk full")
+	f.saved, atSave = nil, nil
+	if err := c.Apply(rel); !errors.Is(err, saveErr) {
+		t.Fatalf("Apply with failing save: %v", err)
+	}
+	if got, _ := os.ReadFile(f.target); !bytes.Equal(got, f.v1) {
+		t.Error("swapped although the trial was not saved")
+	}
+	if c.State().Trial != (Trial{}) {
+		t.Errorf("trial kept in memory: %+v", c.State().Trial)
+	}
+
+	// The save works: it happens while v1 is still in place.
+	saveErr = nil
+	f.saved, atSave = nil, nil
+	if err := c.Apply(rel); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.saved) != 1 || f.saved[0].Trial.Version != "1.1.0" || !bytes.Equal(atSave[0], f.v1) {
+		t.Errorf("saved %+v", f.saved)
+	}
+	if got, _ := os.ReadFile(f.target); !bytes.Equal(got, f.v2) {
+		t.Error("target not updated")
+	}
+}
+
+func TestCheckerApplySwapFails(t *testing.T) {
+	f := newCheckerFixture(t)
+	earlier := Trial{Version: "1.0.0", From: "0.9.0"} // installed, not yet restarted
+	c := f.checker("0.9.0", State{Trial: earlier})
+	rel, err := c.Check(context.Background())
+	if err != nil || rel == nil {
+		t.Fatal(rel, err)
+	}
+	if err := rel.Download(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(rel.staged, []byte("changed"), 0o755) // reverify refuses it
+	f.saved = nil
+	if err := c.Apply(rel); !errors.Is(err, ErrChecksum) {
+		t.Fatalf("Apply: %v", err)
+	}
+	if c.State().Trial != earlier || len(f.saved) != 2 || f.saved[1].Trial != earlier {
+		t.Errorf("trial %+v, saved %+v", c.State().Trial, f.saved)
+	}
+	if got, _ := os.ReadFile(f.target); !bytes.Equal(got, f.v1) {
+		t.Error("target changed")
+	}
+}
+
+// TestCheckerApplyFromEarlierTrial: an earlier trial without a previous
+// copy is what the new one replaces, not the running version.
+func TestCheckerApplyFromEarlierTrial(t *testing.T) {
+	f := newCheckerFixture(t)
+	c := f.checker("0.9.0", State{Trial: Trial{Version: "1.0.0", From: "0.9.0"}})
+	checkerInstall(t, f, c)
+	tr := c.State().Trial
+	if tr.Version != "1.1.0" || tr.From != "1.0.0" || tr.PreviousSHA256 != sum(f.v1) {
+		t.Errorf("trial %+v", tr)
+	}
+}
+
+// TestCheckerStartPreviousGone: with the copy gone, Start forgets the
+// trial once rather than failing at every start.
+func TestCheckerStartPreviousGone(t *testing.T) {
+	f := newCheckerFixture(t)
+	c := f.checker("1.0.0", State{})
+	checkerInstall(t, f, c)
+	os.Remove(PreviousPath(f.target))
+	st := c.State()
+	for i, want := range []error{nil, ErrNoPrevious, nil} {
+		c2 := f.checker("1.1.0", st)
+		c2.MaxStarts = 1
+		err := c2.Start()
+		st = c2.State()
+		if want == nil && err != nil || want != nil && !errors.Is(err, want) {
+			t.Fatalf("start %d: %v", i+1, err)
+		}
+	}
+	if st.Trial != (Trial{}) {
+		t.Errorf("trial kept: %+v", st.Trial)
+	}
+}
+
+// TestCheckerStartPreviousChanged: a changed copy is not rolled back to;
+// Start reports it at each start and Healthy clears the trial.
+func TestCheckerStartPreviousChanged(t *testing.T) {
+	f := newCheckerFixture(t)
+	c := f.checker("1.0.0", State{})
+	checkerInstall(t, f, c)
+	prev := PreviousPath(f.target)
+	os.Remove(prev)
+	os.WriteFile(prev, []byte("not v1"), 0o755)
+	st := c.State()
+	for i := 0; i < 3; i++ {
+		c2 := f.checker("1.1.0", st)
+		c2.MaxStarts = 1
+		err := c2.Start()
+		st = c2.State()
+		if i > 0 && !errors.Is(err, ErrChecksum) {
+			t.Fatalf("start %d: %v", i+1, err)
+		}
+		if i == 2 {
+			if err := c2.Healthy(); err != nil || c2.State().Trial != (Trial{}) {
+				t.Errorf("Healthy: %v, %+v", err, c2.State().Trial)
+			}
+		}
+	}
+	if got, _ := os.ReadFile(f.target); !bytes.Equal(got, f.v2) {
+		t.Error("rolled back to a changed copy")
+	}
+}
+
+// TestCheckerRunClockAhead: a next check further away than any schedule
+// (the clock was ahead) runs at once.
+func TestCheckerRunClockAhead(t *testing.T) {
+	f := newCheckerFixture(t)
+	c := f.checker("1.0.0", State{NextCheck: f.clock.now().Add(30 * 24 * time.Hour)})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c.OnRelease = func(*Release) { cancel() }
+	c.OnError = func(err error) { t.Error(err) }
+	c.Run(ctx)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || c.State().LastCheck.IsZero() {
+		t.Fatal("no check")
+	}
+	if next := c.Next(); next.After(f.clock.now().Add(c.interval() + c.maxJitter())) {
+		t.Errorf("next check %v", next)
+	}
+}
+
+// TestCheckerInstallCopiesPrevious takes linkOrCopy's copy path, for
+// file systems without hard links.
+func TestCheckerInstallCopiesPrevious(t *testing.T) {
+	defer func(f func(string, string) error) { linkFile = f }(linkFile)
+	linkFile = func(string, string) error { return errors.ErrUnsupported }
+	f := newCheckerFixture(t)
+	c := f.checker("1.0.0", State{})
+	checkerInstall(t, f, c) // checks the copy's content
+	st, err := os.Stat(PreviousPath(f.target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o100 == 0 {
+		t.Errorf("copy lost its permissions: %v", st.Mode())
+	}
+	if err := c.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(f.target); !bytes.Equal(got, f.v1) {
+		t.Error("not rolled back")
 	}
 }

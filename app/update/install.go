@@ -521,7 +521,7 @@ func (r *Release) apply(keep string) error {
 // linkOrCopy makes dst a hard link to the regular file src, or a copy of
 // it with the same permissions.
 func linkOrCopy(src, dst string) error {
-	if err := os.Link(src, dst); err == nil {
+	if err := linkFile(src, dst); err == nil {
 		return nil
 	}
 	in, err := os.Open(src)
@@ -549,6 +549,10 @@ func linkOrCopy(src, dst string) error {
 	}
 	return err
 }
+
+// linkFile is os.Link, a variable so that tests can take linkOrCopy's
+// copy path.
+var linkFile = os.Link
 
 // replaceAside makes Apply move a file target aside before moving the
 // update in, as Windows needs for a running executable. A variable so

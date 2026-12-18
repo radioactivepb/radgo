@@ -156,11 +156,17 @@ func (c *Checker) interval() time.Duration {
 	return DefaultInterval
 }
 
-func (c *Checker) jitter() time.Duration {
+// maxJitter is the bound of jitter's random delay.
+func (c *Checker) maxJitter() time.Duration {
 	j := c.Jitter
 	if j == 0 {
 		j = c.interval() / 10
 	}
+	return max(j, 0)
+}
+
+func (c *Checker) jitter() time.Duration {
+	j := c.maxJitter()
 	if j <= 0 {
 		return 0
 	}
@@ -253,7 +259,9 @@ func (c *Checker) reportSave(err error) {
 // Run checks on the schedule until ctx is done, calling OnRelease with
 // each release ShouldOffer allows and OnError with failures; it returns
 // ctx's error. The schedule follows the wall clock, so a check missed
-// while the computer slept runs soon after it wakes. Start it on its own
+// while the computer slept runs soon after it wakes; a next check further
+// away than Interval plus Jitter (the clock was set back) runs at once.
+// Start it on its own
 // goroutine.
 func (c *Checker) Run(ctx context.Context) error {
 	for {
@@ -280,7 +288,9 @@ var pollLimit = 10 * time.Minute
 func (c *Checker) sleepUntilDue(ctx context.Context) error {
 	for {
 		d := c.Next().Sub(c.now())
-		if d <= 0 {
+		// Further away than any schedule sets: the clock was ahead
+		// when the check was scheduled. Check now and reschedule.
+		if d <= 0 || d > c.interval()+c.maxJitter() {
 			return ctx.Err()
 		}
 		t := time.NewTimer(min(d, pollLimit))
@@ -321,40 +331,57 @@ func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done,
 // in the State, for Start, Healthy and Rollback. If an earlier trial is
 // still waiting for Healthy, its previous version, the last one known
 // to work, is kept instead of the trial.
+//
+// The new trial is saved before the swap, so that a swap is never left
+// without its trial. If the save fails, Apply changes nothing. If the
+// swap fails, the earlier trial is put back (and saved). If the program
+// stops between the save and the swap, or putting the earlier trial back
+// cannot be saved, the saved trial names a version that is not running:
+// the next Start forgets it and removes the previous copy, as when the
+// program is replaced by other means, so the running version is then
+// not watched for failed starts.
 func (c *Checker) Apply(rel *Release) error {
 	if rel.staged == "" {
 		return errors.New("update: nothing downloaded")
 	}
 	prev := PreviousPath(rel.target)
 	c.mu.Lock()
-	t := c.st.Trial
+	old := c.st.Trial
 	c.mu.Unlock()
+	// What the swap replaces: the earlier trial's version if there is
+	// one (installed, maybe not yet running), else the running one.
+	t := Trial{From: c.u.Version}
+	if old.Version != "" {
+		t.From = old.Version
+	}
+	swap := rel.Apply
 	keepOld := false
-	if t.Version != "" && t.PreviousSHA256 != "" {
+	if old.Version != "" && old.PreviousSHA256 != "" {
 		if _, err := os.Lstat(prev); err == nil {
 			keepOld = true
 		}
 	}
 	if keepOld {
-		if err := rel.Apply(); err != nil {
-			return err
-		}
+		t = old
 	} else if sum, err := pathSum(rel.target); errors.Is(err, fs.ErrNotExist) {
 		// Nothing installed to keep: no rollback for this one.
-		if err := rel.Apply(); err != nil {
-			return err
-		}
-		t = Trial{From: c.u.Version}
 	} else if err != nil {
 		return err
 	} else {
-		if err := rel.apply(prev); err != nil {
-			return err
-		}
-		t = Trial{From: c.u.Version, PreviousSHA256: hex.EncodeToString(sum)}
+		t.PreviousSHA256 = hex.EncodeToString(sum)
+		swap = func() error { return rel.apply(prev) }
 	}
 	t.Version, t.Notes, t.Starts = rel.Version, rel.Notes, 0
-	return c.change(func(st *State) { st.Trial = t })
+	if err := c.change(func(st *State) { st.Trial = t }); err != nil {
+		c.mu.Lock()
+		c.st.Trial = old
+		c.mu.Unlock()
+		return err
+	}
+	if err := swap(); err != nil {
+		return errors.Join(err, c.change(func(st *State) { st.Trial = old }))
+	}
+	return nil
 }
 
 // pathSum hashes a file, or a directory with treeSum.
@@ -380,6 +407,13 @@ func pathSum(name string) ([]byte, error) {
 // replaced by other means), the trial is forgotten and the previous
 // copy removed. Start does nothing for a program a package manager
 // updates.
+//
+// Only ErrRolledBack asks the program to restart; log any other error
+// and go on. When the rollback finds no previous copy (ErrNoPrevious),
+// Start forgets the trial and returns ErrNoPrevious that one time. When
+// the previous copy no longer matches its hash (ErrChecksum), Start
+// leaves the trial and the copy as they are and returns that error at
+// each start, without rolling back, until Healthy clears the trial.
 func (c *Checker) Start() error {
 	if Managed() != "" {
 		return nil
@@ -397,7 +431,13 @@ func (c *Checker) Start() error {
 		return c.Healthy()
 	}
 	if t.Starts >= c.MaxStarts {
-		if err := c.Rollback(); err != nil {
+		err := c.Rollback()
+		if errors.Is(err, ErrNoPrevious) {
+			// Nothing to go back to: stop counting, or every
+			// later start would fail the same way.
+			return errors.Join(err, c.forget())
+		}
+		if err != nil {
 			return err
 		}
 		return ErrRolledBack

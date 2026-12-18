@@ -66,6 +66,11 @@
 // Manifest.Date if that matters. The directory swap for .app bundles is
 // two renames, not one atomic exchange.
 //
+// Testing: the tests run on Linux. The Windows swap and rollback (the
+// running executable moved aside first) and the macOS .app bundle swap
+// are exercised there through the move-aside path and a bundle
+// fixture, not on real Windows or macOS machines.
+//
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and

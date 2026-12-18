@@ -28,8 +28,11 @@
 // scheme and a ProgID for each file type, listed under its extensions'
 // OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path
 // arrives as an argument, as on Linux, and Default returns a ProgID
-// ("org.example.App.ex", or the scheme for a URL protocol). Windows keeps the choice of
-// default handler for the user: when IsDefault is false after
+// ("org.example.App.ex", or the scheme for a URL protocol); Microsoft
+// advises ProgIDs of at most 39 characters, so keep App.ID short. A
+// scheme that names a shell class ("file", "http", "mailto", any name
+// ending in "file", ...) is refused on Windows. Windows keeps the choice
+// of default handler for the user: when IsDefault is false after
 // RegisterContext, ShowDefaultAppsSettings opens the page where the user
 // makes it.
 //

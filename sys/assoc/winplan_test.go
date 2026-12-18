@@ -230,3 +230,128 @@ func TestWinUnregisterPlan(t *testing.T) {
 		t.Errorf("empty manifest: %d ops, want the manifest key only", len(ops))
 	}
 }
+
+// winPlanLines renders ops for comparison, as TestWinUnregisterPlan does.
+func winPlanLines(ops []winOp) []string {
+	var got []string
+	for _, op := range ops {
+		s := []string{"set", "delvalue", "deltree"}[op.kind] + " " + op.key
+		if op.kind != winDelTree {
+			s += "|" + op.name
+		}
+		if op.kind == winSet {
+			s += "=" + op.data
+		}
+		if op.guarded {
+			s += " if " + op.name + "=" + op.data
+		}
+		got = append(got, s)
+	}
+	return got
+}
+
+// The manifest is written before any key, so a registration that stops
+// part way can still be undone.
+func TestWinRegisterPlanManifestFirst(t *testing.T) {
+	ops, _, err := winRegisterPlan(App{ID: "org.example.App"}, []string{`C:\a.exe`},
+		Types{Schemes: []string{"example"}, Files: []FileType{{MIME: "application/x-example", Patterns: []string{"*.ex"}}}},
+		winPlanByType, winManifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := winPlanLines(ops)
+	if len(got) < 2 || !strings.HasPrefix(got[0], `set Software\radlib\assoc\org.example.App|Schemes=`) ||
+		!strings.HasPrefix(got[1], `set Software\radlib\assoc\org.example.App|Files=`) {
+		t.Errorf("plan does not start with the manifest:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// When an extension's ProgID changes (its type's first extension
+// changed), the old OpenWithProgids entry goes, and the old ProgID too
+// once no extension names it; both before the manifest is rewritten.
+func TestWinRegisterPlanProgIDChange(t *testing.T) {
+	app := App{ID: "org.example.App"}
+	prev := parseWinManifest("", ".ex=org.example.App.ex=application/x-example;.exb=org.example.App.ex=application/x-example;.png=org.example.App.png=")
+	ops, m, err := winRegisterPlan(app, []string{`C:\a.exe`},
+		Types{Files: []FileType{{MIME: "application/x-example", Patterns: []string{"*.new", "*.ex", "*.exb"}}}},
+		winPlanByType, prev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := winPlanLines(ops)
+	want := []string{
+		`delvalue Software\Classes\.ex\OpenWithProgids|org.example.App.ex`,
+		`delvalue Software\Classes\.exb\OpenWithProgids|org.example.App.ex`,
+		`deltree Software\Classes\org.example.App.ex`,
+		`set Software\radlib\assoc\org.example.App|Schemes=`,
+		`set Software\radlib\assoc\org.example.App|Files=.ex=org.example.App.new=application/x-example;.exb=org.example.App.new=application/x-example;.new=org.example.App.new=application/x-example;.png=org.example.App.png=`,
+	}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("plan:\n%s\nwant it to start:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got := m.filesValue(); !strings.Contains(got, ".ex=org.example.App.new=") {
+		t.Errorf("manifest %q", got)
+	}
+
+	// Only one of two extensions moves: the old ProgID stays for the other.
+	ops, _, err = winRegisterPlan(app, []string{`C:\a.exe`},
+		Types{Files: []FileType{{MIME: "application/x-other", Patterns: []string{"*.exb"}}}},
+		winPlanByType, prev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = winPlanLines(ops)
+	if !slices.Contains(got, `delvalue Software\Classes\.exb\OpenWithProgids|org.example.App.ex`) {
+		t.Errorf("old OpenWithProgids entry kept:\n%s", strings.Join(got, "\n"))
+	}
+	for _, l := range got {
+		if l == `deltree Software\Classes\org.example.App.ex` {
+			t.Errorf("ProgID still named by .ex deleted:\n%s", strings.Join(got, "\n"))
+		}
+	}
+
+	// A foreign ProgID in an edited manifest is left alone.
+	ops, _, _ = winRegisterPlan(app, []string{`C:\a.exe`},
+		Types{Files: []FileType{{MIME: "application/x-example", Patterns: []string{"*.ex"}}}},
+		winPlanByType, parseWinManifest("", ".ex=txtfile="))
+	for _, l := range winPlanLines(ops) {
+		if strings.Contains(l, "txtfile") {
+			t.Errorf("touched a foreign ProgID: %s", l)
+		}
+	}
+}
+
+// Unregister deletes only ProgIDs of the form RegisterContext makes and
+// extensions it could have written, whatever the manifest says.
+func TestWinUnregisterPlanGuard(t *testing.T) {
+	app := App{ID: "org.example.App"}
+	m := parseWinManifest(`a\b;ok`, `.ex=txtfile=;.ex=org.example.App;.ex=org.example.App.ex\..\..\x=;.ex=org.example.AppX.ex=;\x=org.example.App.ex=;.ok=org.example.App.ok=`)
+	got := winPlanLines(winUnregisterPlan(app, m))
+	want := []string{
+		`deltree Software\Classes\ok if RadlibAssocApp=org.example.App`,
+		`delvalue Software\Classes\.ok\OpenWithProgids|org.example.App.ok`,
+		`delvalue Software\Classes\.ok| if =org.example.App.ok`,
+		`deltree Software\Classes\org.example.App.ok`,
+		`deltree Software\radlib\assoc\org.example.App`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("plan:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Scheme names that are shell classes are refused.
+func TestWinRegisterPlanShellClassScheme(t *testing.T) {
+	app := App{ID: "org.example.App"}
+	for _, s := range []string{"file", "Folder", "directory", "drive", "exefile", "lnkfile", "batfile", "cmdfile", "comfile",
+		"http", "HTTPS", "mailto", "ms-settings", "shell", "txtfile", "x-myfile"} {
+		_, _, err := winRegisterPlan(app, []string{`C:\a.exe`}, Types{Schemes: []string{s}}, winPlanByType, winManifest{})
+		if err == nil || !strings.Contains(err.Error(), "Windows shell class") {
+			t.Errorf("scheme %q: %v, want a shell class error", s, err)
+		}
+	}
+	for _, s := range []string{"example", "files", "web+app", "filer"} {
+		if _, _, err := winRegisterPlan(app, []string{`C:\a.exe`}, Types{Schemes: []string{s}}, winPlanByType, winManifest{}); err != nil {
+			t.Errorf("scheme %q: %v", s, err)
+		}
+	}
+}

@@ -83,6 +83,32 @@ func parseWinManifest(schemes, files string) winManifest {
 	return m
 }
 
+// winShellClasses are keys of HKEY_CLASSES_ROOT that the shell itself
+// uses; a URL scheme of the same name would replace or break them.
+var winShellClasses = []string{
+	"file", "folder", "directory", "drive", "exefile", "lnkfile", "batfile", "cmdfile", "comfile",
+	"http", "https", "mailto", "ms-settings", "shell", "unknown", "applications", "clsid", "interface",
+	"typelib", "appid", "mime", "network", "printers", "allfilesystemobjects", "systemfileassociations",
+}
+
+// winCheckScheme refuses a scheme that names a shell class: one of
+// winShellClasses or any name ending in "file" (the shell's own ProgIDs,
+// such as "txtfile"). s is lower case.
+func winCheckScheme(s string) error {
+	if slices.Contains(winShellClasses, s) || strings.HasSuffix(s, "file") {
+		return fmt.Errorf("assoc: URL scheme %q is a Windows shell class and cannot be registered", s)
+	}
+	return nil
+}
+
+// winOwnProgID reports whether pid is a ProgID RegisterContext makes for
+// app (<App.ID>.<ext>, one key): what a manifest names is deleted only
+// then, so an edited manifest cannot reach other keys.
+func winOwnProgID(app App, pid string) bool {
+	rest, ok := strings.CutPrefix(pid, app.ID+".")
+	return ok && rest != "" && !strings.ContainsAny(pid, `\/`)
+}
+
 // winExt returns the extension a glob pattern names (".ex" for "*.ex"),
 // lower case, or "" when Windows cannot associate the pattern: anything
 // but "*." and one plain extension.
@@ -189,6 +215,12 @@ func winIcon(exe string, icons ...string) string {
 // with cmd as the command, and the manifest to record, merged with prev
 // (what an earlier RegisterContext wrote).
 //
+// The plan first removes what the new manifest no longer covers (an
+// extension whose ProgID changed: the old OpenWithProgids entry, and the
+// old ProgID when no extension names it any more), then writes the
+// manifest, then the keys. A registration that stops part way leaves
+// nothing that no manifest records, so UnregisterContext can remove it.
+//
 // A URL scheme gets HKCU\Software\Classes\<scheme> with "URL Protocol",
 // DefaultIcon and shell\open\command. A file type gets a ProgID
 // (<App.ID><first extension>) with the same subkeys, and each extension
@@ -207,7 +239,8 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 		name = app.ID
 	}
 	m := winManifest{schemes: slices.Clone(prev.schemes), files: slices.Clone(prev.files)}
-	var ops []winOp
+	var ops, stale []winOp
+	var oldPIDs []string
 	set := func(key, value, data string) {
 		ops = append(ops, winOp{kind: winSet, key: winClasses + key, name: value, data: data})
 	}
@@ -220,6 +253,9 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 			return nil, prev, err
 		}
 		s = strings.ToLower(s)
+		if err := winCheckScheme(s); err != nil {
+			return nil, prev, err
+		}
 		set(s, "", "URL:"+name)
 		set(s, "URL Protocol", "")
 		set(s, winOwner, app.ID)
@@ -255,6 +291,10 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 				wf.mime = f.MIME
 			}
 			if i := slices.IndexFunc(m.files, func(x winFile) bool { return x.ext == e }); i >= 0 {
+				if old := m.files[i].progID; old != pid && winOwnProgID(app, old) {
+					stale = append(stale, winOp{kind: winDelValue, key: winClasses + e + `\OpenWithProgids`, name: old})
+					oldPIDs = append(oldPIDs, old)
+				}
 				m.files[i] = wf
 			} else {
 				m.files = append(m.files, wf)
@@ -263,24 +303,38 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 	}
 	sort.Strings(m.schemes)
 	sort.Slice(m.files, func(i, j int) bool { return m.files[i].ext < m.files[j].ext })
+	sort.Strings(oldPIDs)
+	for i, p := range oldPIDs {
+		if (i == 0 || oldPIDs[i-1] != p) && !slices.ContainsFunc(m.files, func(f winFile) bool { return f.progID == p }) {
+			stale = append(stale, winOp{kind: winDelTree, key: winClasses + p})
+		}
+	}
 	key := winManifestKey + app.ID
-	ops = append(ops,
+	stale = append(stale,
 		winOp{kind: winSet, key: key, name: "Schemes", data: m.schemesValue()},
 		winOp{kind: winSet, key: key, name: "Files", data: m.filesValue()})
-	return ops, m, nil
+	return append(stale, ops...), m, nil
 }
 
 // winUnregisterPlan returns the registry changes that undo what the
 // manifest m records for app. A scheme key is deleted only while it
 // still names app as its owner, and an extension's default and Content
-// Type only while they still hold what RegisterContext set.
+// Type only while they still hold what RegisterContext set. Entries no
+// RegisterContext could have written (an extension or a ProgID of
+// another form, a key path) are skipped.
 func winUnregisterPlan(app App, m winManifest) []winOp {
 	var ops []winOp
 	for _, s := range m.schemes {
+		if checkScheme(s) != nil {
+			continue
+		}
 		ops = append(ops, winOp{kind: winDelTree, key: winClasses + s, name: winOwner, data: app.ID, guarded: true})
 	}
 	progIDs := map[string]bool{}
 	for _, f := range m.files {
+		if winExt("*"+f.ext) != f.ext || !winOwnProgID(app, f.progID) {
+			continue
+		}
 		ops = append(ops,
 			winOp{kind: winDelValue, key: winClasses + f.ext + `\OpenWithProgids`, name: f.progID},
 			winOp{kind: winDelValue, key: winClasses + f.ext, name: "", data: f.progID, guarded: true})

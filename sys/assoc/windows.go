@@ -25,7 +25,19 @@ const (
 // ("org.example.App.ex") that each of its extensions lists under
 // OpenWithProgids and names as its default. Windows takes the extensions
 // from the "*.ext" Patterns, or, when there are none, from the MIME
-// type's known extensions; a type with neither is refused.
+// type's known extensions; a type with neither is refused. Microsoft
+// advises ProgIDs of at most 39 characters; this is not enforced, so keep
+// App.ID short enough for its longest first extension. Registering again
+// with a different first extension moves the extensions to the new
+// ProgID and removes the old one.
+//
+// A scheme that names a Windows shell class is refused with an error
+// saying so: file, folder, directory, drive, http, https, mailto,
+// ms-settings, shell, unknown, applications, clsid, interface, typelib,
+// appid, mime, network, printers, allfilesystemobjects,
+// systemfileassociations, and any name ending in "file" (exefile,
+// lnkfile, txtfile and the other shell ProgIDs). A browser registers
+// http and https through Default Programs, not as a URL scheme key.
 //
 // The command is App.Exec (default: this executable) followed by the URL
 // or path as one argument. An argument holding "%" is refused, as the
@@ -52,7 +64,8 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 // UnregisterContext removes what RegisterContext wrote for the app: its
 // ProgIDs, the OpenWithProgids entries, extension defaults that still
 // name its ProgIDs, and URL scheme keys it still owns. Empty extension
-// keys stay. ctx is checked before each registry change.
+// keys stay. Only keys of the forms RegisterContext writes are removed,
+// whatever its record in the registry says. ctx is checked before each registry change.
 func UnregisterContext(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)

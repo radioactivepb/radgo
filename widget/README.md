@@ -65,7 +65,19 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+
+### Forms and validation
+
+TextField, SpinBox and Dropdown check their own values: set Validate (on the text, the number or the chosen index) and the field shows an error under its box, with the box's border in the theme's Danger colour, when the user leaves the field after an edit (a text field) or changes the value (a spin box or dropdown). While a message shows, every change validates again, so a value put right clears it at once. A FieldWarning shows in the Warning colour and keeps the value valid. SetError shows an error only the app knows (a name the server says is taken). ValidateAll checks every field of a form or dialog, shows each one's message, focuses the first invalid one and returns its error: a dialog's confirm button returns ValidateAll(d) == nil to stay open until all is well. Valid reports a field's state, for an app that enables its own buttons. The message is one line, cut short with an ellipsis when the field is narrower; the field grows by its height while it shows (in a Form the labels stay centred on the boxes, in a Row they centre on box and message). Screen readers get the message as the start of the field's accessible description; that has been checked in the tree AccessTree builds, not yet with Orca, VoiceOver or Narrator.
+
+### Zoom
+
+Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale. An app that sets FollowTextScale also has it multiplied, while FollowSystem is on, by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"); by default that setting does not zoom the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
+
+### Built\\\-in text
+
+The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, English by default. Root.SetStrings translates any part of it; the app picks the table, say by Root.Locale. radui ships no translations yet.
 
 ### The event loop
 
@@ -81,7 +93,7 @@ From any other goroutine (a file watcher, a network reply, a tray callback), han
 
 ### Zero values
 
-Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar and Spinner work as zero values (or struct literals), with the zero fields meaning what their docs say.
+Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar, Spinner and Badge work as zero values (or struct literals), with the zero fields meaning what their docs say.
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
@@ -106,6 +118,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
 - [func UpdateUndo(undo, redo \*Action, s UndoState)](<#UpdateUndo>)
+- [func ValidateAll(w Widget) error](<#ValidateAll>)
 - [func Walk(w Widget, fn func(Widget) bool)](<#Walk>)
 - [func WithMargin[W Widget](w W, m Insets) W](<#WithMargin>)
 - [func WithSize[W Widget](w W, width, height float64) W](<#WithSize>)
@@ -147,6 +160,18 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type AppOptions](<#AppOptions>)
 - [type Attacher](<#Attacher>)
 - [type Axis](<#Axis>)
+- [type Badge](<#Badge>)
+  - [func NewBadge(s string) \*Badge](<#NewBadge>)
+  - [func NewCountBadge(n int) \*Badge](<#NewCountBadge>)
+  - [func (b \*Badge) Access(c \*AccessContext)](<#Badge.Access>)
+  - [func (b \*Badge) Count() int](<#Badge.Count>)
+  - [func (b \*Badge) Measure(c Constraints) Size](<#Badge.Measure>)
+  - [func (b \*Badge) Paint(p \*Painter)](<#Badge.Paint>)
+  - [func (b \*Badge) SetCount(n int)](<#Badge.SetCount>)
+  - [func (b \*Badge) SetText(s string)](<#Badge.SetText>)
+  - [func (b \*Badge) Text() string](<#Badge.Text>)
+  - [func (b \*Badge) ThemeChanged()](<#Badge.ThemeChanged>)
+- [type BadgeKind](<#BadgeKind>)
 - [type Banner](<#Banner>)
   - [func NewBanner(k BannerKind, text string) \*Banner](<#NewBanner>)
   - [func (b \*Banner) Access(ac \*AccessContext)](<#Banner.Access>)
@@ -212,6 +237,24 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func HTMLBlocks(n \*html.Node, o \*HTMLOptions) ([]Block, error)](<#HTMLBlocks>)
   - [func MarkdownBlocks(doc \*markdown.Node) []Block](<#MarkdownBlocks>)
 - [type BlockKind](<#BlockKind>)
+- [type Breadcrumb](<#Breadcrumb>)
+  - [func NewBreadcrumb(segments ...string) \*Breadcrumb](<#NewBreadcrumb>)
+  - [func (b \*Breadcrumb) Access(c \*AccessContext)](<#Breadcrumb.Access>)
+  - [func (b \*Breadcrumb) AccessRequest(key int, r a11y.Request) bool](<#Breadcrumb.AccessRequest>)
+  - [func (b \*Breadcrumb) Arrange()](<#Breadcrumb.Arrange>)
+  - [func (b \*Breadcrumb) CancelEdit()](<#Breadcrumb.CancelEdit>)
+  - [func (b \*Breadcrumb) Cursor() window.Cursor](<#Breadcrumb.Cursor>)
+  - [func (b \*Breadcrumb) Edit()](<#Breadcrumb.Edit>)
+  - [func (b \*Breadcrumb) Editing() bool](<#Breadcrumb.Editing>)
+  - [func (b \*Breadcrumb) Event(e Event) bool](<#Breadcrumb.Event>)
+  - [func (b \*Breadcrumb) Measure(c Constraints) Size](<#Breadcrumb.Measure>)
+  - [func (b \*Breadcrumb) Overflows() bool](<#Breadcrumb.Overflows>)
+  - [func (b \*Breadcrumb) Paint(p \*Painter)](<#Breadcrumb.Paint>)
+  - [func (b \*Breadcrumb) PaintsHover() bool](<#Breadcrumb.PaintsHover>)
+  - [func (b \*Breadcrumb) Segments() []string](<#Breadcrumb.Segments>)
+  - [func (b \*Breadcrumb) SetIcon(i int, ic Icon)](<#Breadcrumb.SetIcon>)
+  - [func (b \*Breadcrumb) SetSegments(segments ...string)](<#Breadcrumb.SetSegments>)
+  - [func (b \*Breadcrumb) ThemeChanged()](<#Breadcrumb.ThemeChanged>)
 - [type Button](<#Button>)
   - [func NewButton(label string, onClick func()) \*Button](<#NewButton>)
   - [func NewIconButton(ic Icon, label string, onClick func()) \*Button](<#NewIconButton>)
@@ -249,7 +292,23 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewCheckbox(label string, onChange func(bool)) \*Checkbox](<#NewCheckbox>)
   - [func (c \*Checkbox) Checked() bool](<#Checkbox.Checked>)
   - [func (c \*Checkbox) SetChecked(v bool)](<#Checkbox.SetChecked>)
+- [type Checker](<#Checker>)
 - [type ChildOffsetter](<#ChildOffsetter>)
+- [type Chip](<#Chip>)
+  - [func NewChip(s string) \*Chip](<#NewChip>)
+  - [func (c \*Chip) Access(ac \*AccessContext)](<#Chip.Access>)
+  - [func (c \*Chip) AccessRequest(key int, r a11y.Request) bool](<#Chip.AccessRequest>)
+  - [func (c \*Chip) Event(e Event) bool](<#Chip.Event>)
+  - [func (c \*Chip) HitTest(p gfx.Point) bool](<#Chip.HitTest>)
+  - [func (c \*Chip) Measure(cs Constraints) Size](<#Chip.Measure>)
+  - [func (c \*Chip) Overflows() bool](<#Chip.Overflows>)
+  - [func (c \*Chip) Paint(p \*Painter)](<#Chip.Paint>)
+  - [func (c \*Chip) PaintsHover() bool](<#Chip.PaintsHover>)
+  - [func (c \*Chip) Selected() bool](<#Chip.Selected>)
+  - [func (c \*Chip) SetSelected(on bool)](<#Chip.SetSelected>)
+  - [func (c \*Chip) SetText(s string)](<#Chip.SetText>)
+  - [func (c \*Chip) Text() string](<#Chip.Text>)
+  - [func (c \*Chip) ThemeChanged()](<#Chip.ThemeChanged>)
 - [type Choice](<#Choice>)
 - [type Clipboarder](<#Clipboarder>)
 - [type CodeEditor](<#CodeEditor>)
@@ -386,16 +445,31 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewDropdown(options []string, sel int, onChange func(int)) \*Dropdown](<#NewDropdown>)
   - [func (d \*Dropdown) Access(c \*AccessContext)](<#Dropdown.Access>)
   - [func (d \*Dropdown) AccessRequest(key int, r a11y.Request) bool](<#Dropdown.AccessRequest>)
+  - [func (d \*Dropdown) Check() error](<#Dropdown.Check>)
+  - [func (d \*Dropdown) Err() error](<#Dropdown.Err>)
   - [func (d \*Dropdown) Event(e Event) bool](<#Dropdown.Event>)
   - [func (d \*Dropdown) Measure(c Constraints) Size](<#Dropdown.Measure>)
   - [func (d \*Dropdown) Paint(p \*Painter)](<#Dropdown.Paint>)
   - [func (d \*Dropdown) Select(i int)](<#Dropdown.Select>)
   - [func (d \*Dropdown) Selected() int](<#Dropdown.Selected>)
+  - [func (d \*Dropdown) SetError(err error)](<#Dropdown.SetError>)
+  - [func (d \*Dropdown) Valid() bool](<#Dropdown.Valid>)
 - [type DropdownOf](<#DropdownOf>)
   - [func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) \*DropdownOf[T]](<#NewDropdownOf>)
   - [func (d \*DropdownOf[T]) Options() []Choice[T]](<#DropdownOf[T].Options>)
   - [func (d \*DropdownOf[T]) SelectItem(v T) bool](<#DropdownOf[T].SelectItem>)
   - [func (d \*DropdownOf[T]) SelectedItem() (T, bool)](<#DropdownOf[T].SelectedItem>)
+- [type EmptyState](<#EmptyState>)
+  - [func NewEmptyState(icon Icon, title, body string) \*EmptyState](<#NewEmptyState>)
+  - [func (e \*EmptyState) Action() \*Button](<#EmptyState.Action>)
+  - [func (e \*EmptyState) Arrange()](<#EmptyState.Arrange>)
+  - [func (e \*EmptyState) Measure(c Constraints) Size](<#EmptyState.Measure>)
+  - [func (e \*EmptyState) Paint(p \*Painter)](<#EmptyState.Paint>)
+  - [func (e \*EmptyState) SetAction(label string, onClick func())](<#EmptyState.SetAction>)
+  - [func (e \*EmptyState) SetText(s string)](<#EmptyState.SetText>)
+  - [func (e \*EmptyState) SetTitle(s string)](<#EmptyState.SetTitle>)
+  - [func (e \*EmptyState) Text() string](<#EmptyState.Text>)
+  - [func (e \*EmptyState) Title() string](<#EmptyState.Title>)
 - [type Event](<#Event>)
 - [type Expander](<#Expander>)
   - [func NewExpander(title string, content Widget) \*Expander](<#NewExpander>)
@@ -408,6 +482,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (x \*Expander) Title() string](<#Expander.Title>)
   - [func (x \*Expander) TitleLabel() \*Label](<#Expander.TitleLabel>)
   - [func (x \*Expander) Toggle()](<#Expander.Toggle>)
+- [type FieldWarning](<#FieldWarning>)
+  - [func (w FieldWarning) Error() string](<#FieldWarning.Error>)
 - [type FileDialoger](<#FileDialoger>)
 - [type FindBar](<#FindBar>)
   - [func NewFindBar(target, content Widget) \*FindBar](<#NewFindBar>)
@@ -502,8 +578,11 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) AccessRequest(key int, r a11y.Request) bool](<#List.AccessRequest>)
   - [func (l \*List) Arrange()](<#List.Arrange>)
   - [func (l \*List) AtEnd() bool](<#List.AtEnd>)
+  - [func (l \*List) BeginEdit(i int) bool](<#List.BeginEdit>)
   - [func (l \*List) ChildOffset() gfx.Point](<#List.ChildOffset>)
   - [func (l \*List) Count() int](<#List.Count>)
+  - [func (l \*List) EditingRow() int](<#List.EditingRow>)
+  - [func (l \*List) EndEdit(commit bool)](<#List.EndEdit>)
   - [func (l \*List) Event(e Event) bool](<#List.Event>)
   - [func (l \*List) InsertRows(at, n int)](<#List.InsertRows>)
   - [func (l \*List) Intercepts(p gfx.Point) bool](<#List.Intercepts>)
@@ -512,6 +591,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Overflows() bool](<#List.Overflows>)
   - [func (l \*List) Paint(p \*Painter)](<#List.Paint>)
   - [func (l \*List) PaintOver(p \*Painter)](<#List.PaintOver>)
+  - [func (l \*List) Placeholder() Widget](<#List.Placeholder>)
   - [func (l \*List) Refresh()](<#List.Refresh>)
   - [func (l \*List) RefreshRow(i int)](<#List.RefreshRow>)
   - [func (l \*List) RemoveRows(at, n int)](<#List.RemoveRows>)
@@ -521,6 +601,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Selected() []int](<#List.Selected>)
   - [func (l \*List) SelectedIndex() int](<#List.SelectedIndex>)
   - [func (l \*List) SetCount(n int)](<#List.SetCount>)
+  - [func (l \*List) SetPlaceholder(w Widget)](<#List.SetPlaceholder>)
   - [func (l \*List) SetVariableHeight(on bool)](<#List.SetVariableHeight>)
   - [func (l \*List) VariableHeight() bool](<#List.VariableHeight>)
 - [type ListOf](<#ListOf>)
@@ -663,6 +744,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) \*Dialog](<#Root.Prompt>)
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
   - [func (r \*Root) RemoveActions(actions ...\*Action)](<#Root.RemoveActions>)
+  - [func (r \*Root) ResetZoom()](<#Root.ResetZoom>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
   - [func (r \*Root) SetClipboardData(data map[string][]byte) error](<#Root.SetClipboardData>)
   - [func (r \*Root) SetContent(w Widget)](<#Root.SetContent>)
@@ -671,7 +753,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) SetFollowSystem(on bool)](<#Root.SetFollowSystem>)
   - [func (r \*Root) SetLocale(t locale.Tag)](<#Root.SetLocale>)
   - [func (r \*Root) SetPrimarySelection(s string)](<#Root.SetPrimarySelection>)
+  - [func (r \*Root) SetStrings(s Strings)](<#Root.SetStrings>)
   - [func (r \*Root) SetTheme(t \*Theme)](<#Root.SetTheme>)
+  - [func (r \*Root) SetUIScale(f float64)](<#Root.SetUIScale>)
   - [func (r \*Root) ShowCommandPalette(p \*CommandPalette)](<#Root.ShowCommandPalette>)
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
@@ -679,10 +763,14 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
   - [func (r \*Root) StartDrag(data map[string][]byte) bool](<#Root.StartDrag>)
   - [func (r \*Root) Step(ev window.Event) error](<#Root.Step>)
+  - [func (r \*Root) Strings() Strings](<#Root.Strings>)
   - [func (r \*Root) Tasks() []\*Task](<#Root.Tasks>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
+  - [func (r \*Root) UIScale() float64](<#Root.UIScale>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
+  - [func (r \*Root) ZoomIn()](<#Root.ZoomIn>)
+  - [func (r \*Root) ZoomOut()](<#Root.ZoomOut>)
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
 - [type Scheme](<#Scheme>)
@@ -701,12 +789,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (sv \*ScrollView) SetAxes(horizontal, vertical bool)](<#ScrollView.SetAxes>)
 - [type SearchField](<#SearchField>)
   - [func NewSearchField(placeholder string, onSearch func(string)) \*SearchField](<#NewSearchField>)
-  - [func (s \*SearchField) Arrange()](<#SearchField.Arrange>)
   - [func (s \*SearchField) Clear()](<#SearchField.Clear>)
-  - [func (s \*SearchField) Cursor() window.Cursor](<#SearchField.Cursor>)
-  - [func (s \*SearchField) Event(e Event) bool](<#SearchField.Event>)
-  - [func (s \*SearchField) Paint(p \*Painter)](<#SearchField.Paint>)
-  - [func (s \*SearchField) ThemeChanged()](<#SearchField.ThemeChanged>)
 - [type Separator](<#Separator>)
   - [func NewSeparator() \*Separator](<#NewSeparator>)
   - [func (s \*Separator) Access(c \*AccessContext)](<#Separator.Access>)
@@ -739,13 +822,17 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*SpinBox) Access(c \*AccessContext)](<#SpinBox.Access>)
   - [func (s \*SpinBox) AccessRequest(key int, r a11y.Request) bool](<#SpinBox.AccessRequest>)
   - [func (s \*SpinBox) Arrange()](<#SpinBox.Arrange>)
+  - [func (s \*SpinBox) Check() error](<#SpinBox.Check>)
+  - [func (s \*SpinBox) Err() error](<#SpinBox.Err>)
   - [func (s \*SpinBox) Event(e Event) bool](<#SpinBox.Event>)
   - [func (s \*SpinBox) Field() \*TextField](<#SpinBox.Field>)
   - [func (s \*SpinBox) Intercepts(p gfx.Point) bool](<#SpinBox.Intercepts>)
   - [func (s \*SpinBox) Measure(c Constraints) Size](<#SpinBox.Measure>)
   - [func (s \*SpinBox) PaintOver(p \*Painter)](<#SpinBox.PaintOver>)
+  - [func (s \*SpinBox) SetError(err error)](<#SpinBox.SetError>)
   - [func (s \*SpinBox) SetValue(v float64)](<#SpinBox.SetValue>)
   - [func (s \*SpinBox) ThemeChanged()](<#SpinBox.ThemeChanged>)
+  - [func (s \*SpinBox) Valid() bool](<#SpinBox.Valid>)
   - [func (s \*SpinBox) Value() float64](<#SpinBox.Value>)
 - [type Spinner](<#Spinner>)
   - [func NewSpinner() \*Spinner](<#NewSpinner>)
@@ -769,6 +856,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*StatusBar) Message() \*Label](<#StatusBar.Message>)
   - [func (s \*StatusBar) SetText(text string)](<#StatusBar.SetText>)
   - [func (s \*StatusBar) Text() string](<#StatusBar.Text>)
+- [type Strings](<#Strings>)
 - [type Switch](<#Switch>)
   - [func NewSwitch(label string, onChange func(bool)) \*Switch](<#NewSwitch>)
   - [func (s \*Switch) On() bool](<#Switch.On>)
@@ -806,6 +894,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
+  - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
   - [func (t \*Table) SetSortColumn(col int, ascending bool)](<#Table.SetSortColumn>)
   - [func (t \*Table) SortColumn() (col int, ascending bool)](<#Table.SortColumn>)
 - [type TableColumn](<#TableColumn>)
@@ -862,11 +951,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) Event(e Event) bool](<#TextArea.Event>)
   - [func (a \*TextArea) IME(e window.IMEEvent)](<#TextArea.IME>)
   - [func (a \*TextArea) Indent() string](<#TextArea.Indent>)
+  - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
   - [func (a \*TextArea) Overflows() bool](<#TextArea.Overflows>)
   - [func (a \*TextArea) Paint(p \*Painter)](<#TextArea.Paint>)
   - [func (a \*TextArea) Paste()](<#TextArea.Paste>)
+  - [func (a \*TextArea) ReadOnly() bool](<#TextArea.ReadOnly>)
   - [func (a \*TextArea) Redo()](<#TextArea.Redo>)
   - [func (a \*TextArea) Replace(start, end int, s string)](<#TextArea.Replace>)
   - [func (a \*TextArea) Restyle()](<#TextArea.Restyle>)
@@ -875,6 +966,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) SelectAll()](<#TextArea.SelectAll>)
   - [func (a \*TextArea) Selection() (start, end int)](<#TextArea.Selection>)
   - [func (a \*TextArea) SetIndent(s string)](<#TextArea.SetIndent>)
+  - [func (a \*TextArea) SetMaxLength(n int)](<#TextArea.SetMaxLength>)
   - [func (a \*TextArea) SetMono(m bool)](<#TextArea.SetMono>)
   - [func (a \*TextArea) SetPreedit(s string, cursor int)](<#TextArea.SetPreedit>)
   - [func (a \*TextArea) SetReadOnly(ro bool)](<#TextArea.SetReadOnly>)
@@ -898,25 +990,35 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) AccessRequest(key int, r a11y.Request) bool](<#TextField.AccessRequest>)
   - [func (f \*TextField) Arrange()](<#TextField.Arrange>)
   - [func (f \*TextField) CaretRect() gfx.Rect](<#TextField.CaretRect>)
+  - [func (f \*TextField) Check() error](<#TextField.Check>)
   - [func (f \*TextField) Cursor() window.Cursor](<#TextField.Cursor>)
   - [func (f \*TextField) Drop(mime string, data []byte, pos gfx.Point)](<#TextField.Drop>)
   - [func (f \*TextField) EditMenu() []\*MenuItem](<#TextField.EditMenu>)
+  - [func (f \*TextField) Err() error](<#TextField.Err>)
   - [func (f \*TextField) Event(e Event) bool](<#TextField.Event>)
   - [func (f \*TextField) IME(e window.IMEEvent)](<#TextField.IME>)
+  - [func (f \*TextField) MaxLength() int](<#TextField.MaxLength>)
   - [func (f \*TextField) Measure(c Constraints) Size](<#TextField.Measure>)
   - [func (f \*TextField) Overflows() bool](<#TextField.Overflows>)
   - [func (f \*TextField) Paint(p \*Painter)](<#TextField.Paint>)
   - [func (f \*TextField) PaintsHover() bool](<#TextField.PaintsHover>)
+  - [func (f \*TextField) ReadOnly() bool](<#TextField.ReadOnly>)
   - [func (f \*TextField) Replace(start, end int, s string)](<#TextField.Replace>)
+  - [func (f \*TextField) Revealed() bool](<#TextField.Revealed>)
   - [func (f \*TextField) Select(anchor, caret int)](<#TextField.Select>)
   - [func (f \*TextField) Selection() (start, end int)](<#TextField.Selection>)
+  - [func (f \*TextField) SetClearButton(on bool)](<#TextField.SetClearButton>)
+  - [func (f \*TextField) SetError(err error)](<#TextField.SetError>)
+  - [func (f \*TextField) SetLeadingIcon(ic Icon)](<#TextField.SetLeadingIcon>)
   - [func (f \*TextField) SetMaxLength(n int)](<#TextField.SetMaxLength>)
   - [func (f \*TextField) SetPreedit(s string, cursor int)](<#TextField.SetPreedit>)
   - [func (f \*TextField) SetReadOnly(ro bool)](<#TextField.SetReadOnly>)
+  - [func (f \*TextField) SetRevealButton(on bool)](<#TextField.SetRevealButton>)
   - [func (f \*TextField) SetText(s string)](<#TextField.SetText>)
   - [func (f \*TextField) Text() string](<#TextField.Text>)
   - [func (f \*TextField) TextInputSpec() window.TextInputSpec](<#TextField.TextInputSpec>)
   - [func (f \*TextField) ThemeChanged()](<#TextField.ThemeChanged>)
+  - [func (f \*TextField) Valid() bool](<#TextField.Valid>)
 - [type TextInputClient](<#TextInputClient>)
 - [type TextInputHost](<#TextInputHost>)
 - [type TextLink](<#TextLink>)
@@ -994,6 +1096,21 @@ const (
     // result when the text changes style every few bytes.
     DefaultHTMLMaxSpans = 1 << 16
 )
+```
+
+<a name="MinUIScale"></a>Limits of the UI scale: SetUIScale clamps to them, and so does the product of the user's and the desktop's scale.
+
+```go
+const (
+    MinUIScale = 0.5
+    MaxUIScale = 3.0
+)
+```
+
+<a name="DefaultBadgeMax"></a>DefaultBadgeMax is the largest count a count Badge shows in full when its Max is 0: larger counts read "99\+".
+
+```go
+const DefaultBadgeMax = 99
 ```
 
 <a name="DefaultCodeTabWidth"></a>DefaultCodeTabWidth is the tab width of a CodeEditor whose TabWidth is zero, in columns.
@@ -1405,6 +1522,73 @@ func main() {
 ```
 Undo Rename true / Redo false
 Undo false / Redo Rename true
+```
+
+</p>
+</details>
+
+<a name="ValidateAll"></a>
+## func ValidateAll
+
+```go
+func ValidateAll(w Widget) error
+```
+
+ValidateAll checks every Checker in the tree under w, w included, in tree order (the order Tab moves the focus in), so each shows its message. It gives the keyboard focus to the first one whose value is invalid (its first focusable widget, scrolled into view) and returns that one's error, or nil when every value is valid. Hidden and disabled widgets, and everything inside them, are skipped, as a form would not submit them; so are the children of a Checker (the field of a SpinBox). A nil w is valid.
+
+Call it on the UI goroutine, typically from a dialog's confirm button, which keeps the dialog open while a value is invalid:
+
+```
+d.AddButton("Create", widget.ButtonPrimary, func() bool {
+	return widget.ValidateAll(d) == nil && create()
+})
+```
+
+<details><summary>Example</summary>
+<p>
+
+A form checked as a whole: ValidateAll shows every field's message and returns the first error, so a confirm button can refuse to go on. A FieldWarning shows but lets the form pass.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	name := widget.NewTextField("Report")
+	name.Validate = func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return errors.New("Enter a name")
+		}
+		return nil
+	}
+	copies := widget.NewSpinBox(1, 99, 1, 1, nil)
+	copies.Validate = func(v float64) error {
+		if v > 10 {
+			return widget.FieldWarning("That is a lot of paper")
+		}
+		return nil
+	}
+	form := widget.Form("Name", name, "Copies", copies)
+
+	fmt.Println(widget.ValidateAll(form))
+	name.SetText("Q3 summary")
+	copies.SetValue(20)
+	fmt.Println(widget.ValidateAll(form), "/", copies.Err())
+}
+```
+
+#### Output
+
+```
+Enter a name
+<nil> / That is a lot of paper
 ```
 
 </p>
@@ -1979,6 +2163,183 @@ type Axis uint8
 const (
     Horizontal Axis = iota
     Vertical
+)
+```
+
+<a name="Badge"></a>
+## type Badge
+
+Badge is a small pill with a short text or a count: the number of unread messages beside a chat, a status word ("New", "Beta"). With Dot set it is a small dot of the same colour without text, for "something new here". A badge takes no input and no focus.
+
+A count badge (NewCountBadge, SetCount) shows nothing while its count is 0 or less: it measures 0 by 0 and paints nothing, so it can stay in its row. A Flex still keeps its gap around it; call SetHidden as well to drop that.
+
+The pill keeps its natural height when its container stretches it, centred vertically, and sits at the start of a wider rectangle (the right in a right\-to\-left layout). To put a badge on the corner of another widget (an avatar, an icon), lay them in a Stack and give the badge a Margin.
+
+Assistive technologies read it as static text with what it shows ("3", "99\+", or the text); set Base.Label for a fuller name such as "3 unread messages". A Dot badge has no text of its own, so give it a Label.
+
+The zero Badge is usable: an empty neutral text badge, which shows nothing until SetText gives it a text.
+
+```go
+type Badge struct {
+    Base
+    // Kind picks the colours; the zero value is BadgeNeutral.
+    Kind BadgeKind
+    // Max is the largest count shown in full; a larger count reads Max
+    // followed by "+". 0 or less means DefaultBadgeMax. Text badges
+    // ignore it.
+    Max int
+    // Dot draws a small dot instead of the text or count. A count badge
+    // whose count is 0 or less shows no dot either.
+    Dot bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBadge"></a>
+### func NewBadge
+
+```go
+func NewBadge(s string) *Badge
+```
+
+NewBadge returns a neutral badge showing s.
+
+<a name="NewCountBadge"></a>
+### func NewCountBadge
+
+```go
+func NewCountBadge(n int) *Badge
+```
+
+NewCountBadge returns an accent\-coloured badge showing the count n (nothing while n is 0 or less).
+
+<details><summary>Example</summary>
+<p>
+
+Unread counts beside the chats in a sidebar, and a status word.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	unread := widget.NewCountBadge(3)
+	unread.SetLabel("3 unread messages") // what a screen reader says
+	beta := widget.NewBadge("Beta")
+	_ = widget.Row(widget.NewLabel("Team chat"), widget.NewSpacer(), unread, beta)
+
+	unread.SetCount(250)
+	fmt.Printf("%q\n", unread.Text())
+	unread.SetCount(0) // shows nothing now
+	fmt.Printf("%q\n", unread.Text())
+}
+```
+
+#### Output
+
+```
+"99+"
+""
+```
+
+</p>
+</details>
+
+<a name="Badge.Access"></a>
+### func (\*Badge) Access
+
+```go
+func (b *Badge) Access(c *AccessContext)
+```
+
+Access describes the badge as static text (Accessible).
+
+<a name="Badge.Count"></a>
+### func (\*Badge) Count
+
+```go
+func (b *Badge) Count() int
+```
+
+Count returns the count of a count badge, or 0 for a text badge.
+
+<a name="Badge.Measure"></a>
+### func (\*Badge) Measure
+
+```go
+func (b *Badge) Measure(c Constraints) Size
+```
+
+Measure returns the pill's size: as tall as the theme's small text plus a little, at least as wide as tall. A badge that shows nothing measures 0 by 0.
+
+<a name="Badge.Paint"></a>
+### func (\*Badge) Paint
+
+```go
+func (b *Badge) Paint(p *Painter)
+```
+
+Paint draws the pill and its text, or the dot.
+
+<a name="Badge.SetCount"></a>
+### func (\*Badge) SetCount
+
+```go
+func (b *Badge) SetCount(n int)
+```
+
+SetCount makes b a count badge showing n (nothing while n is 0 or less). Its Kind is left as it is.
+
+<a name="Badge.SetText"></a>
+### func (\*Badge) SetText
+
+```go
+func (b *Badge) SetText(s string)
+```
+
+SetText makes b a text badge showing s.
+
+<a name="Badge.Text"></a>
+### func (\*Badge) Text
+
+```go
+func (b *Badge) Text() string
+```
+
+Text returns what the badge shows: its text, or its count as text ("7", "99\+"; "" for a count of 0 or less). A Dot badge returns the same, though it draws only the dot.
+
+<a name="Badge.ThemeChanged"></a>
+### func (\*Badge) ThemeChanged
+
+```go
+func (b *Badge) ThemeChanged()
+```
+
+ThemeChanged drops the cached text layout.
+
+<a name="BadgeKind"></a>
+## type BadgeKind
+
+BadgeKind selects a Badge's colours from the theme.
+
+```go
+type BadgeKind uint8
+```
+
+<a name="BadgeNeutral"></a>
+
+```go
+const (
+    BadgeNeutral BadgeKind = iota // a grey pill: counts and labels that need no attention
+    BadgeAccent                   // the accent colour: unread counts, "New"
+    BadgeDanger                   // the Danger colour: errors, mentions
+    BadgeWarning                  // the Warning colour
+    BadgeSuccess                  // the Success colour
 )
 ```
 
@@ -2832,6 +3193,254 @@ const (
 )
 ```
 
+<a name="Breadcrumb"></a>
+## type Breadcrumb
+
+Breadcrumb is a path bar: the segments of a location ("Home", "Documents", "Taxes") side by side with arrows between them, the last one, the current location, in bold. Clicking a segment calls OnSelect with its index; the application navigates and calls SetSegments with the new path. A file manager, a settings page or a document outline uses one above its content.
+
+When the segments do not fit, the first ones are folded into a "more" button at the start that lists them in a menu, nearest first; the last segment always shows, truncated if need be.
+
+With Editable set the bar is also a location field: a click in the empty part after the segments, Primary\+L while the bar has the focus, or Edit, replaces the segments with a text field holding EditText. Enter calls OnSubmit with the text; Escape, or moving the focus away, goes back to the segments without calling it. Bind the app's own location shortcut (Primary\+L) to Edit to reach it from anywhere.
+
+Keyboard: the bar is one Tab stop. Left and Right move between the segments (and the more button), Home and End go to the first and the last; Space or Enter picks the one under the keyboard cursor, or opens the more menu.
+
+In a right\-to\-left layout (Base.Direction) the bar is the mirror image: the first segment is at the right, the arrows point left, and Left and Right follow what is on screen.
+
+Assistive technologies see a group holding a link per visible segment and the more button; while editing, the text field.
+
+Make one with NewBreadcrumb; the zero Breadcrumb is not usable.
+
+```go
+type Breadcrumb struct {
+    Base
+    // OnSelect is called with the index of the segment the user picked,
+    // by a click, the keyboard or the more menu; the last segment
+    // included, so the app may reload the current location.
+    OnSelect func(i int)
+    // Editable lets the user switch the bar to a text field; see the
+    // type's doc.
+    Editable bool
+    // EditText returns the text the field starts with, selected; nil
+    // joins the segments with "/". A file manager returns the folder's
+    // real path.
+    EditText func() string
+    // OnSubmit is called with the field's text when the user presses
+    // Enter in it, after the bar has gone back to its segments.
+    OnSubmit func(text string)
+    // MoreLabel names the more button for assistive technologies; ""
+    // means "More".
+    MoreLabel string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBreadcrumb"></a>
+### func NewBreadcrumb
+
+```go
+func NewBreadcrumb(segments ...string) *Breadcrumb
+```
+
+NewBreadcrumb returns a bar showing segments, the last one current.
+
+<details><summary>Example</summary>
+<p>
+
+A file manager's path bar: clicking a segment opens that folder, and in edit mode the user types a path.
+
+```go
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	dir := "/home/josh/notes/2026"
+	segments := func() []string {
+		return append([]string{"/"}, strings.Split(strings.Trim(dir, "/"), "/")...)
+	}
+	bar := widget.NewBreadcrumb(segments()...)
+	bar.SetIcon(0, icon.Folder)
+	open := func(d string) {
+		dir = filepath.Clean(d)
+		bar.SetSegments(segments()...)
+		bar.SetIcon(0, icon.Folder)
+	}
+	bar.OnSelect = func(i int) {
+		open("/" + strings.Join(segments()[1:i+1], "/"))
+	}
+	bar.Editable = true
+	bar.EditText = func() string { return dir }
+	bar.OnSubmit = open
+	_ = widget.Column(bar, widget.Grow(widget.NewList(0, nil), 1))
+
+	bar.OnSelect(2) // what a click on "josh" does
+	fmt.Println(dir, bar.Segments())
+	bar.OnSubmit("/tmp/") // what typing a path and Enter do
+	fmt.Println(dir, bar.Segments())
+}
+```
+
+#### Output
+
+```
+/home/josh [/ home josh]
+/tmp [/ tmp]
+```
+
+</p>
+</details>
+
+<a name="Breadcrumb.Access"></a>
+### func (\*Breadcrumb) Access
+
+```go
+func (b *Breadcrumb) Access(c *AccessContext)
+```
+
+Access describes the bar as a group of links, one per visible segment, after the more button when segments are folded (Accessible). Keys: 0 is the more button, i\+1 segment i.
+
+<a name="Breadcrumb.AccessRequest"></a>
+### func (\*Breadcrumb) AccessRequest
+
+```go
+func (b *Breadcrumb) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest clicks the more button (key 0) or segment key\-1, or moves the keyboard cursor there on a focus request (AccessActor).
+
+<a name="Breadcrumb.Arrange"></a>
+### func (\*Breadcrumb) Arrange
+
+```go
+func (b *Breadcrumb) Arrange()
+```
+
+Arrange folds the first segments into the more button until the rest fit, and places the field when editing.
+
+<a name="Breadcrumb.CancelEdit"></a>
+### func (\*Breadcrumb) CancelEdit
+
+```go
+func (b *Breadcrumb) CancelEdit()
+```
+
+CancelEdit goes back from the text field to the segments without calling OnSubmit. The bar keeps the focus if its field had it.
+
+<a name="Breadcrumb.Cursor"></a>
+### func (\*Breadcrumb) Cursor
+
+```go
+func (b *Breadcrumb) Cursor() window.Cursor
+```
+
+Cursor is a text cursor over the empty part of an Editable bar, where a click starts editing (Cursorer).
+
+<a name="Breadcrumb.Edit"></a>
+### func (\*Breadcrumb) Edit
+
+```go
+func (b *Breadcrumb) Edit()
+```
+
+Edit switches an Editable bar to its text field, holding EditText with all of it selected, and gives the field the focus. It does nothing when the bar is not Editable, is disabled or is editing already. Called before the bar is in a window, it starts the bar in its field; the field takes the focus when the user tabs to it or the bar is given the focus.
+
+<a name="Breadcrumb.Editing"></a>
+### func (\*Breadcrumb) Editing
+
+```go
+func (b *Breadcrumb) Editing() bool
+```
+
+Editing reports whether the bar shows its text field.
+
+<a name="Breadcrumb.Event"></a>
+### func (\*Breadcrumb) Event
+
+```go
+func (b *Breadcrumb) Event(e Event) bool
+```
+
+Event handles hover, clicks and the keyboard.
+
+<a name="Breadcrumb.Measure"></a>
+### func (\*Breadcrumb) Measure
+
+```go
+func (b *Breadcrumb) Measure(c Constraints) Size
+```
+
+Measure is one control height tall and as wide as every segment.
+
+<a name="Breadcrumb.Overflows"></a>
+### func (\*Breadcrumb) Overflows
+
+```go
+func (b *Breadcrumb) Overflows() bool
+```
+
+Overflows is true: the focus ring is drawn just outside a segment at either end.
+
+<a name="Breadcrumb.Paint"></a>
+### func (\*Breadcrumb) Paint
+
+```go
+func (b *Breadcrumb) Paint(p *Painter)
+```
+
+Paint draws the segments, the arrows between them, the more button and the hover, press and focus marks. An editing bar draws nothing: its field covers it.
+
+<a name="Breadcrumb.PaintsHover"></a>
+### func (\*Breadcrumb) PaintsHover
+
+```go
+func (b *Breadcrumb) PaintsHover() bool
+```
+
+PaintsHover reports that the bar paints its hover state.
+
+<a name="Breadcrumb.Segments"></a>
+### func (\*Breadcrumb) Segments
+
+```go
+func (b *Breadcrumb) Segments() []string
+```
+
+Segments returns a copy of the segments.
+
+<a name="Breadcrumb.SetIcon"></a>
+### func (\*Breadcrumb) SetIcon
+
+```go
+func (b *Breadcrumb) SetIcon(i int, ic Icon)
+```
+
+SetIcon sets the icon drawn before segment i's text, such as a home or drive icon on the first one; nil removes it. An i outside the segments does nothing.
+
+<a name="Breadcrumb.SetSegments"></a>
+### func (\*Breadcrumb) SetSegments
+
+```go
+func (b *Breadcrumb) SetSegments(segments ...string)
+```
+
+SetSegments replaces the segments, the last one current, and moves the keyboard cursor to it. Icons set with SetIcon are dropped. A bar that is editing stays in its field.
+
+<a name="Breadcrumb.ThemeChanged"></a>
+### func (\*Breadcrumb) ThemeChanged
+
+```go
+func (b *Breadcrumb) ThemeChanged()
+```
+
+ThemeChanged drops the cached segment layouts.
+
 <a name="Button"></a>
 ## type Button
 
@@ -3289,6 +3898,21 @@ func (c *Checkbox) SetChecked(v bool)
 
 SetChecked sets the state without calling OnChange.
 
+<a name="Checker"></a>
+## type Checker
+
+Checker is a widget that checks its own value. TextField, SpinBox and Dropdown (and so DropdownOf) are Checkers; a widget of the app's can be one too. ValidateAll calls Check on each Checker in a tree.
+
+```go
+type Checker interface {
+    Widget
+    // Check validates the widget's value, shows the result and returns
+    // the error that makes the value invalid, or nil when it is valid
+    // (a FieldWarning is valid).
+    Check() error
+}
+```
+
 <a name="ChildOffsetter"></a>
 ## type ChildOffsetter
 
@@ -3297,6 +3921,229 @@ ChildOffsetter is implemented by containers that move their children's content, 
 ```go
 type ChildOffsetter interface{ ChildOffset() gfx.Point }
 ```
+
+<a name="Chip"></a>
+## type Chip
+
+Chip is a compact element for a tag, an attachment, a contact or a filter: a short text in a pill, with an optional icon at the start and an optional remove button (a cross) at the end. Set the fields for what the chip does, before it is shown or followed by Relayout:
+
+- OnClick makes it a button (open the attachment).
+- Selectable makes it a toggle, a filter chip; OnSelect tells of changes, and a selected chip is filled with the accent colour.
+- OnRemove shows the remove button (a tag in a tag field).
+
+A row of chips goes in a Row (or a wrapping container). The chip never removes itself: OnRemove asks, and the application removes the chip (Base.Remove on its parent) and what it stands for.
+
+Keyboard: Space or Enter (on the key's release) clicks or toggles the focused chip; Delete or Backspace runs OnRemove. NewChip makes the chip focusable; call SetFocusable(false) on a chip that only shows a text, so it is not a Tab stop. A disabled chip does nothing.
+
+In a right\-to\-left layout (Base.Direction) the chip is the mirror image: the icon at the right, the remove button at the left. Icons are drawn as given, not flipped.
+
+Assistive technologies see a button (OnClick), a toggle button (Selectable) or static text, named by the text, with the remove button as a child button named by RemoveLabel.
+
+Like a Button, the pill keeps its natural height, centred, when its container stretches it.
+
+Make one with NewChip; a Chip literal is not focusable.
+
+```go
+type Chip struct {
+    Base
+    // Icon, if set, is drawn before the text in the text colour.
+    Icon Icon
+    // OnClick, if set, runs when the chip is clicked, or Space or Enter
+    // is released while it has the focus. A Selectable chip toggles
+    // (and calls OnSelect) first.
+    OnClick func()
+    // Selectable makes a click, Space or Enter select or deselect the
+    // chip; see OnSelect.
+    Selectable bool
+    // OnSelect is called with the new state after the user selects or
+    // deselects a Selectable chip. SetSelected does not call it.
+    OnSelect func(selected bool)
+    // OnRemove, if set, shows the remove button at the end of the chip.
+    // It runs when the button is clicked, or Delete or Backspace is
+    // pressed while the chip has the focus. When it removes a focused
+    // chip, move the focus to a neighbour chip first (the next, or the
+    // previous for the last), so a keyboard user can go on removing;
+    // otherwise nothing has the focus once the chip is gone.
+    OnRemove func()
+    // RemoveLabel names the remove button for assistive technologies;
+    // "" means "Remove".
+    RemoveLabel string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewChip"></a>
+### func NewChip
+
+```go
+func NewChip(s string) *Chip
+```
+
+NewChip returns a focusable chip showing s.
+
+<details><summary>Example</summary>
+<p>
+
+Removable tags on a note: the chip asks, the app removes the tag and the chip.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	tags := []string{"work", "urgent", "q3"}
+	row := widget.Row()
+	for _, tag := range tags {
+		c := widget.NewChip(tag)
+		c.Icon = icon.Tag
+		c.OnRemove = func() {
+			tags = slices.DeleteFunc(tags, func(t string) bool { return t == tag })
+			row.Remove(c)
+		}
+		row.Add(c)
+	}
+	// A filter chip toggles.
+	images := widget.NewChip("Images")
+	images.Selectable = true
+	images.OnSelect = func(on bool) { fmt.Println("images only:", on) }
+
+	row.Children()[1].(*widget.Chip).OnRemove() // what a click on its cross does
+	fmt.Println(tags, len(row.Children()))
+}
+```
+
+#### Output
+
+```
+[work q3] 2
+```
+
+</p>
+</details>
+
+<a name="Chip.Access"></a>
+### func (\*Chip) Access
+
+```go
+func (c *Chip) Access(ac *AccessContext)
+```
+
+Access describes the chip as a button, a toggle button or static text, with its remove button as a child (Accessible).
+
+<a name="Chip.AccessRequest"></a>
+### func (\*Chip) AccessRequest
+
+```go
+func (c *Chip) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest clicks the chip (key \-1) or its remove button (key 0) for an assistive technology (AccessActor).
+
+<a name="Chip.Event"></a>
+### func (\*Chip) Event
+
+```go
+func (c *Chip) Event(e Event) bool
+```
+
+Event handles clicks on the chip and its remove button, Space and Enter, Delete and Backspace.
+
+<a name="Chip.HitTest"></a>
+### func (\*Chip) HitTest
+
+```go
+func (c *Chip) HitTest(p gfx.Point) bool
+```
+
+HitTest takes presses on the pill only, not on the rest of a stretched chip's rectangle.
+
+<a name="Chip.Measure"></a>
+### func (\*Chip) Measure
+
+```go
+func (c *Chip) Measure(cs Constraints) Size
+```
+
+Measure returns the pill's natural size.
+
+<a name="Chip.Overflows"></a>
+### func (\*Chip) Overflows
+
+```go
+func (c *Chip) Overflows() bool
+```
+
+Overflows is true: the focus ring is drawn outside.
+
+<a name="Chip.Paint"></a>
+### func (\*Chip) Paint
+
+```go
+func (c *Chip) Paint(p *Painter)
+```
+
+Paint draws the pill, icon, text, remove button and focus ring.
+
+<a name="Chip.PaintsHover"></a>
+### func (\*Chip) PaintsHover
+
+```go
+func (c *Chip) PaintsHover() bool
+```
+
+PaintsHover reports that the chip paints its hover state.
+
+<a name="Chip.Selected"></a>
+### func (\*Chip) Selected
+
+```go
+func (c *Chip) Selected() bool
+```
+
+Selected reports whether a Selectable chip is selected.
+
+<a name="Chip.SetSelected"></a>
+### func (\*Chip) SetSelected
+
+```go
+func (c *Chip) SetSelected(on bool)
+```
+
+SetSelected selects or deselects the chip without calling OnSelect.
+
+<a name="Chip.SetText"></a>
+### func (\*Chip) SetText
+
+```go
+func (c *Chip) SetText(s string)
+```
+
+SetText changes the chip's text.
+
+<a name="Chip.Text"></a>
+### func (\*Chip) Text
+
+```go
+func (c *Chip) Text() string
+```
+
+Text returns the chip's text.
+
+<a name="Chip.ThemeChanged"></a>
+### func (\*Chip) ThemeChanged
+
+```go
+func (c *Chip) ThemeChanged()
+```
+
+ThemeChanged drops the cached text layout.
 
 <a name="Choice"></a>
 ## type Choice
@@ -4143,7 +4990,7 @@ type CommandPalette struct {
 func NewCommandPalette(cmds []Command) *CommandPalette
 ```
 
-NewCommandPalette returns a palette of cmds. placeholder in the search field reads "Type a command".
+NewCommandPalette returns a palette of cmds. The search field's placeholder is the Root's Strings.CommandPlaceholder ("Type a command" in English).
 
 <a name="CommandPalette.Access"></a>
 ### func (\*CommandPalette) Access
@@ -4348,7 +5195,9 @@ type DatePicker struct {
     // DateStyle is how the date is written: "short", "medium" (the
     // default), "long" or "full", as in Intl.DateTimeFormat.
     DateStyle string
-    // Placeholder is shown while no date is chosen.
+    // Placeholder is shown while no date is chosen. NewDatePicker sets
+    // it to the Root's Strings.PickADate ("Pick a date" in English),
+    // and SetStrings changes it while the app has not.
     Placeholder string
     // contains filtered or unexported fields
 }
@@ -4543,7 +5392,7 @@ Access describes the Dialog to assistive technology (Accessible).
 func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button
 ```
 
-AddButton adds a button of the given kind and label after the dialog's other buttons and returns it. A click calls fn and then closes the dialog when fn returns true; a nil fn just closes it, so fn can return false to keep the dialog open (say, while a field is invalid). fn runs while the dialog is still showing; it may show another dialog and return true, and this one closes beneath it. When kind is ButtonPrimary and the dialog has no Default yet, the button becomes the Default that Enter clicks. It may be called before or after ShowDialog. d must come from NewDialog: on the zero Dialog, which has no button row, the button is returned but not added.
+AddButton adds a button of the given kind and label after the dialog's other buttons and returns it. A click calls fn and then closes the dialog when fn returns true; a nil fn just closes it, so fn can return false to keep the dialog open (say, while a field is invalid: return ValidateAll(d) == nil). fn runs while the dialog is still showing; it may show another dialog and return true, and this one closes beneath it. When kind is ButtonPrimary and the dialog has no Default yet, the button becomes the Default that Enter clicks. It may be called before or after ShowDialog. d must come from NewDialog: on the zero Dialog, which has no button row, the button is returned but not added.
 
 <details><summary>Example</summary>
 <p>
@@ -4588,7 +5437,7 @@ func main() {
 func (d *Dialog) AddCancelButton(label string, fn func()) *Button
 ```
 
-AddCancelButton adds a button labelled label ("" means "Cancel") after the dialog's other buttons and returns it. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
+AddCancelButton adds a button labelled label after the dialog's other buttons and returns it; "" labels it with the Root's Strings.Cancel ("Cancel" in English) when shown. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
 
 <a name="Dialog.Close"></a>
 ### func (\*Dialog) Close
@@ -4937,13 +5786,21 @@ type DropTarget interface {
 <a name="Dropdown"></a>
 ## type Dropdown
 
-Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left.
+Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. Validate and SetError show an error or warning under the box, as on a TextField.
 
 ```go
 type Dropdown struct {
     Button
 
     OnChange func(index int) // the user picked another option, if set
+    // Validate, if set, checks the chosen index (-1 or another index
+    // outside the options when none is chosen), as TextField.Validate
+    // checks text: nil accepts it, a FieldWarning accepts it with a
+    // warning, and any other error shows under the box and makes it
+    // invalid. It runs when the user picks another option (before
+    // OnChange), when Select changes the choice while a message shows,
+    // and on Check and ValidateAll.
+    Validate func(index int) error
     // contains filtered or unexported fields
 }
 ```
@@ -4974,6 +5831,60 @@ func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool
 ```
 
 AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessActor).
+
+<a name="Dropdown.Check"></a>
+### func (\*Dropdown) Check
+
+```go
+func (d *Dropdown) Check() error
+```
+
+Check runs Validate on the chosen index, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the dropdown invalid.
+
+<details><summary>Example</summary>
+<p>
+
+A dialog whose confirm button stays open, with the focus on the first bad field, until every value is valid.
+
+```go
+package main
+
+import (
+	"errors"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's root
+	size := widget.NewDropdown([]string{"Choose…", "A4", "Letter"}, 0, nil)
+	size.Validate = func(i int) error {
+		if i <= 0 {
+			return errors.New("Choose a paper size")
+		}
+		return nil
+	}
+	title := widget.NewTextField("")
+	d := widget.NewDialog("Print", widget.Form("Title", title, "Paper", size))
+	d.AddCancelButton("", nil)
+	d.AddButton("Print", widget.ButtonPrimary, func() bool {
+		return widget.ValidateAll(d) == nil // Check on every field, size included
+	})
+	_ = func() { root.ShowDialog(d) }
+}
+```
+
+</p>
+</details>
+
+<a name="Dropdown.Err"></a>
+### func (\*Dropdown) Err
+
+```go
+func (d *Dropdown) Err() error
+```
+
+Err returns the error or warning the dropdown shows, or nil.
 
 <a name="Dropdown.Event"></a>
 ### func (\*Dropdown) Event
@@ -5009,7 +5920,7 @@ Paint draws the Dropdown (Widget).
 func (d *Dropdown) Select(i int)
 ```
 
-Select chooses option i without calling OnChange; an i outside the options shows no text.
+Select chooses option i without calling OnChange; an i outside the options shows no text. While the dropdown shows a message, Validate (if set) runs again on the new choice.
 
 <a name="Dropdown.Selected"></a>
 ### func (\*Dropdown) Selected
@@ -5020,10 +5931,40 @@ func (d *Dropdown) Selected() int
 
 Selected returns the chosen index: the sel given to NewDropdown or Select, or the user's pick. It is not checked against the options, so it may be outside them (shown as no text).
 
+<a name="Dropdown.SetError"></a>
+### func (\*Dropdown) SetError
+
+```go
+func (d *Dropdown) SetError(err error)
+```
+
+SetError shows err's text under the dropdown and marks its border, as TextField.SetError does; nil clears it.
+
+<a name="Dropdown.Valid"></a>
+### func (\*Dropdown) Valid
+
+```go
+func (d *Dropdown) Valid() bool
+```
+
+Valid reports whether the dropdown shows no error (a FieldWarning counts as valid), without running Validate.
+
 <a name="DropdownOf"></a>
 ## type DropdownOf
 
 DropdownOf is a Dropdown whose options carry values, so the application reads and sets the choice by value instead of keeping its own slices of labels and values side by side. It is a Dropdown in every other way (keyboard, menu, accessibility: a combo box named by the chosen option's label). SelectedItem, SelectItem and OnChange work in values, with the same names as ListOf's; the embedded Dropdown's index forms (Selected, Select and d.Dropdown.OnChange, which is also called, with the index) still work. T has the same run\-time limits as for Choice. Make one with NewDropdownOf.
+
+Validate (the embedded Dropdown's) receives the index, \-1 when no option is chosen; use Options()[i].Value for the item:
+
+```
+opts := d.Options()
+d.Validate = func(i int) error {
+	if i < 0 || i >= len(opts) || opts[i].Value == "" {
+		return errors.New("Choose a size")
+	}
+	return nil
+}
+```
 
 ```go
 type DropdownOf[T comparable] struct {
@@ -5121,6 +6062,117 @@ func (d *DropdownOf[T]) SelectedItem() (T, bool)
 ```
 
 SelectedItem returns the chosen option's value and true, or the zero T and false when no option is chosen. The bool tells a chosen zero value from none.
+
+<a name="EmptyState"></a>
+## type EmptyState
+
+EmptyState fills a view that has nothing to show: a large muted icon, a title ("No results"), a line of explanation ("Try another search") and, optionally, a button for the obvious next step ("New note"). The block is centred in the widget's rectangle, its text centred and wrapped at about 26 times the body text size.
+
+Show one in place of the content, or give it to List.SetPlaceholder (or Table.SetPlaceholder) to have it fill the list while the list has no rows.
+
+Assistive technologies read the title (as a heading), the text and the button; the icon is decoration.
+
+Make one with NewEmptyState; the zero EmptyState is not usable.
+
+```go
+type EmptyState struct {
+    Base
+    // Icon, if set, is drawn above the title, 48 logical pixels square,
+    // in the muted text colour.
+    Icon Icon
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewEmptyState"></a>
+### func NewEmptyState
+
+```go
+func NewEmptyState(icon Icon, title, body string) *EmptyState
+```
+
+NewEmptyState returns an empty state with an icon (nil for none), a title and an explanation; an empty title or text is left out.
+
+<a name="EmptyState.Action"></a>
+### func (\*EmptyState) Action
+
+```go
+func (e *EmptyState) Action() *Button
+```
+
+Action returns the button SetAction made, or nil, so that its look (Kind, Icon) can be changed.
+
+<a name="EmptyState.Arrange"></a>
+### func (\*EmptyState) Arrange
+
+```go
+func (e *EmptyState) Arrange()
+```
+
+Arrange centres the block, and each part in it, in the rectangle. A block taller than the rectangle starts at its top.
+
+<a name="EmptyState.Measure"></a>
+### func (\*EmptyState) Measure
+
+```go
+func (e *EmptyState) Measure(c Constraints) Size
+```
+
+Measure returns the block's size plus a margin of the theme's spacing all round.
+
+<a name="EmptyState.Paint"></a>
+### func (\*EmptyState) Paint
+
+```go
+func (e *EmptyState) Paint(p *Painter)
+```
+
+Paint draws the icon; the title, text and button paint themselves.
+
+<a name="EmptyState.SetAction"></a>
+### func (\*EmptyState) SetAction
+
+```go
+func (e *EmptyState) SetAction(label string, onClick func())
+```
+
+SetAction shows a primary button labelled label under the text that runs onClick, or changes the one shown. An empty label removes the button.
+
+<a name="EmptyState.SetText"></a>
+### func (\*EmptyState) SetText
+
+```go
+func (e *EmptyState) SetText(s string)
+```
+
+SetText changes the explanation; "" leaves it out.
+
+<a name="EmptyState.SetTitle"></a>
+### func (\*EmptyState) SetTitle
+
+```go
+func (e *EmptyState) SetTitle(s string)
+```
+
+SetTitle changes the title; "" leaves it out.
+
+<a name="EmptyState.Text"></a>
+### func (\*EmptyState) Text
+
+```go
+func (e *EmptyState) Text() string
+```
+
+Text returns the explanation.
+
+<a name="EmptyState.Title"></a>
+### func (\*EmptyState) Title
+
+```go
+func (e *EmptyState) Title() string
+```
+
+Title returns the title.
 
 <a name="Event"></a>
 ## type Event
@@ -5262,6 +6314,24 @@ func (x *Expander) Toggle()
 ```
 
 Toggle flips the section as a click would, calling OnToggle.
+
+<a name="FieldWarning"></a>
+## type FieldWarning
+
+FieldWarning is an error that shows as a warning: returned by a Validate func, or passed to SetError, its text appears under the field in the theme's Warning colour and the field stays valid (Valid reports true, Check returns nil and ValidateAll lets it pass). Use it for a value that is allowed but probably a mistake, such as a short password or a dimension far outside the usual range. An error that wraps a FieldWarning (fmt.Errorf with %w) counts as one.
+
+```go
+type FieldWarning string
+```
+
+<a name="FieldWarning.Error"></a>
+### func (FieldWarning) Error
+
+```go
+func (w FieldWarning) Error() string
+```
+
+Error returns the warning's text.
 
 <a name="FileDialoger"></a>
 ## type FileDialoger
@@ -6552,7 +7622,9 @@ List is a virtualized, scrolling list of equal\-height rows: only the rows on sc
 
 SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
 
-Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi.
+Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi. Typing letters moves the selection to the next row whose label (Text) starts with them (type\-ahead; NoTypeAhead turns it off).
+
+With OnRename set, F2 or a slow second click on the selected row renames it in place; see BeginEdit.
 
 With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place.
 
@@ -6588,6 +7660,14 @@ type List struct {
     // first row) to Count() (after the last), in indices from before
     // the move. Apply it with MoveRows.
     OnMove func(rows []int, to int)
+    // OnRename is called when an inline rename (BeginEdit) is committed
+    // with a new label for row i; the application renames its item and
+    // calls Refresh, or leaves it as it was to reject the name. Setting
+    // it turns on F2 and slow-click rename.
+    OnRename func(i int, text string)
+    // NoTypeAhead turns off type-ahead: letters typed in the list then
+    // do not move the selection.
+    NoTypeAhead bool
 
     // EstimatedRowHeight, MeasureRow and StickToBottom work in a
     // variable-height list (see SetVariableHeight); an equal-height
@@ -6731,6 +7811,50 @@ func (l *List) AtEnd() bool
 
 AtEnd reports whether the view is at the end of the list (or the rows all fit), for example to offer a "jump to the latest" button when it is not.
 
+<a name="List.BeginEdit"></a>
+### func (\*List) BeginEdit
+
+```go
+func (l *List) BeginEdit(i int) bool
+```
+
+BeginEdit starts an inline rename of row i: a text field holding the row's label, all of it selected, covers the row and takes the keyboard focus. Enter, or a click elsewhere, commits it and Escape cancels it; a commit that changed the text calls OnRename. The label comes from Text (a Tree's RowLabel), which a list that draws its rows with PaintRow or Row can set for this. BeginEdit scrolls the row into view and puts the keyboard cursor on it, without changing the selection. An edit already open is committed first. The field's accessible name is Strings.Rename ("Rename"). It reports whether the edit is open: false when i is not a row, or when the field could not take the focus (the list is not in a window, or hidden or disabled), in which case no edit is left open.
+
+F2 on the cursor row and a slow second click on the selected row call BeginEdit when OnRename is set; call it yourself for a Rename menu item.
+
+<details><summary>Example</summary>
+<p>
+
+A list of notes the user renames in place, with F2, a slow second click, or a Rename menu item that calls BeginEdit. Typing a note's first letters selects it (type\-ahead needs no setup).
+
+```go
+package main
+
+import (
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	notes := []string{"Groceries", "Ideas", "Recipes"}
+	list := widget.NewList(len(notes), func(i int) string { return notes[i] })
+	list.OnRename = func(i int, name string) {
+		if strings.TrimSpace(name) == "" {
+			return // reject: the row keeps its old name
+		}
+		notes[i] = name
+		list.Refresh()
+	}
+	list.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Rename", Action: func() { list.BeginEdit(list.SelectedIndex()) }}}
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="List.ChildOffset"></a>
 ### func (\*List) ChildOffset
 
@@ -6748,6 +7872,24 @@ func (l *List) Count() int
 ```
 
 Count returns the number of rows set by NewList or SetCount.
+
+<a name="List.EditingRow"></a>
+### func (\*List) EditingRow
+
+```go
+func (l *List) EditingRow() int
+```
+
+EditingRow returns the row an inline rename is open on, or \-1.
+
+<a name="List.EndEdit"></a>
+### func (\*List) EndEdit
+
+```go
+func (l *List) EndEdit(commit bool)
+```
+
+EndEdit ends an inline rename started by BeginEdit, if one is open. With commit set, a text that differs from the row's label is passed to OnRename; otherwise the edit is dropped. The list takes back the keyboard focus if the editor had it.
 
 <a name="List.Event"></a>
 ### func (\*List) Event
@@ -6820,6 +7962,15 @@ func (l *List) PaintOver(p *Painter)
 ```
 
 PaintOver draws over the List's children (OverPainter).
+
+<a name="List.Placeholder"></a>
+### func (\*List) Placeholder
+
+```go
+func (l *List) Placeholder() Widget
+```
+
+Placeholder returns the widget SetPlaceholder set, or nil.
 
 <a name="List.Refresh"></a>
 ### func (\*List) Refresh
@@ -6903,6 +8054,54 @@ func (l *List) SetCount(n int)
 ```
 
 SetCount changes the number of rows (the model changed). Selections past the end are dropped, without calling OnSelect, and visible rows rebuilt. A change of the count ends a reorder drag without moving anything, since the rows it was moving may be gone.
+
+<a name="List.SetPlaceholder"></a>
+### func (\*List) SetPlaceholder
+
+```go
+func (l *List) SetPlaceholder(w Widget)
+```
+
+SetPlaceholder makes w (an EmptyState, typically) fill the list while it has no rows: "No notes yet", or "No results" under a search that matched nothing. nil removes it. The list holds w as a child only while Count is 0, so only then is it painted, in the accessibility tree and able to take the focus (its button). A Tree and a ListOf show it when they have no rows; see also Table.SetPlaceholder.
+
+<details><summary>Example</summary>
+<p>
+
+A list that says why it is empty, with the obvious next step.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	var notes []string
+	list := widget.NewList(len(notes), func(i int) string { return notes[i] })
+	empty := widget.NewEmptyState(icon.FileText, "No notes yet", "Notes you write appear here.")
+	empty.SetAction("New note", func() {
+		notes = append(notes, "Untitled")
+		list.SetCount(len(notes)) // the placeholder goes away
+	})
+	list.SetPlaceholder(empty)
+
+	empty.Action().Click()
+	fmt.Println(notes, list.Count())
+}
+```
+
+#### Output
+
+```
+[Untitled] 1
+```
+
+</p>
+</details>
 
 <a name="List.SetVariableHeight"></a>
 ### func (\*List) SetVariableHeight
@@ -8166,8 +9365,9 @@ The root owns keyboard focus: Tab order, layers taking and giving back the focus
 ```go
 type Root struct {
     // FollowSystem makes the root switch between the built-in light and
-    // dark palettes, and take the desktop's accent colour, as the
-    // desktop's appearance settings say (window.AppearanceEvent). It is
+    // dark palettes, and take the desktop's accent colour and text size
+    // (as part of the UI scale, see SetUIScale), as the desktop's
+    // appearance settings say (window.AppearanceEvent). It is
     // on by default; turn it off to choose the theme yourself. Turning
     // it back on applies the desktop's current settings at the next
     // Frame, not only at the desktop's next change; SetFollowSystem
@@ -8185,6 +9385,25 @@ type Root struct {
     // system: only light and dark follow the desktop. Set it when the
     // accent is part of the app's brand or the user chose it.
     KeepAccent bool
+    // FollowTextScale makes the desktop's text size setting
+    // (window.AppearanceEvent.TextScale) part of the UI scale while
+    // FollowSystem is on: the whole interface zooms with it. It is off
+    // by default, as GTK and Windows apps scale their text, not their
+    // whole UI, with that setting; only the user's SetUIScale counts
+    // then. See SetUIScale.
+    FollowTextScale bool
+    // ZoomKeys makes Primary+Plus (also Primary+= and the keypad plus),
+    // Primary+Minus and Primary+0 call ZoomIn, ZoomOut and ResetZoom,
+    // when no widget, OnKey or menu shortcut took the key first. It is
+    // off by default, so the keys stay free for apps that use them;
+    // apps with a View menu can instead give its Zoom items these
+    // shortcuts.
+    ZoomKeys bool
+    // OnUIScaleChange, if set, is called after the user's UI scale
+    // changed, by SetUIScale, ZoomIn, ZoomOut, ResetZoom or ZoomKeys,
+    // with the new value: the place to remember it for the next run.
+    // A change of the desktop's text size does not call it.
+    OnUIScaleChange func(f float64)
 
     // OnThemeChange, if set, is called after the theme changed, by
     // SetTheme or by following the desktop: the place to switch colours
@@ -8233,6 +9452,8 @@ func (r *Root) AccessTree(title string) *a11y.Tree
 AccessTree describes the window's interface for assistive technologies. title names the window.
 
 Builds after the first reuse the nodes of widgets that have not been invalidated since, and the tree lists what changed from the one the previous call returned (a11y.Tree.Prev), so that an adapter's work follows the change, not the size of the interface.
+
+Geometry in the tree is in the host's logical pixels, as the a11y package wants: under a UI scale (SetUIScale) it is the widgets' window coordinates times the scale.
 
 <a name="Root.ActionByID"></a>
 ### func (\*Root) ActionByID
@@ -8325,7 +9546,7 @@ After runs fn on the Root's goroutine once d has passed (from Frame, or Run's lo
 func (r *Root) Alert(title, message string, onOK func()) *Dialog
 ```
 
-Alert shows a message with an OK button. OK and Escape close it and call onOK, if set.
+Alert shows a message with an OK button (the Root's Strings.OK). OK and Escape close it and call onOK, if set.
 
 <a name="Root.Animate"></a>
 ### func (\*Root) Animate
@@ -8444,7 +9665,7 @@ On a Host that is not a \*window.Window, Close calls the Host's Close method, if
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog
 ```
 
-Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for OK and Cancel). The dialog closes itself.
+Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself.
 
 <a name="Root.Content"></a>
 ### func (\*Root) Content
@@ -8749,7 +9970,7 @@ PrimarySelection returns the primary selection.
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog
 ```
 
-Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for OK). The dialog closes itself.
+Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for the Root's Strings.OK). The dialog closes itself.
 
 <a name="Root.Push"></a>
 ### func (\*Root) Push
@@ -8770,6 +9991,15 @@ func (r *Root) RemoveActions(actions ...*Action)
 ```
 
 RemoveActions takes actions out of the Root's registered actions.
+
+<a name="Root.ResetZoom"></a>
+### func (\*Root) ResetZoom
+
+```go
+func (r *Root) ResetZoom()
+```
+
+ResetZoom sets the UI scale back to 1. The desktop's text size, if followed, still applies.
 
 <a name="Root.SetClipboard"></a>
 ### func (\*Root) SetClipboard
@@ -8870,6 +10100,52 @@ func (r *Root) SetPrimarySelection(s string)
 
 SetPrimarySelection sets the primary selection (selected text, pasted with the middle button on Linux).
 
+<a name="Root.SetStrings"></a>
+### func (\*Root) SetStrings
+
+```go
+func (r *Root) SetStrings(s Strings)
+```
+
+SetStrings replaces the text radui shows in this Root's widgets, such as to translate it for the app's language. Empty fields keep their English text; SetStrings(Strings\{\}) restores English. Widgets already showing pick up the new text, and everything is laid out again.
+
+<details><summary>Example</summary>
+<p>
+
+A German app translates the strings radui shows: the editors' context menus, dialog buttons and accessibility names. Fields left empty stay English.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's root
+	german := widget.Strings{
+		Cancel: "Abbrechen", Close: "Schließen",
+		Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden",
+		Copy: "Kopieren", Paste: "Einfügen", SelectAll: "Alles auswählen",
+	}
+	if root != nil && root.Locale().Language == "de" {
+		root.SetStrings(german)
+	}
+	fmt.Println(root.Strings().Cancel) // a nil Root gives English
+}
+```
+
+#### Output
+
+```
+Cancel
+```
+
+</p>
+</details>
+
 <a name="Root.SetTheme"></a>
 ### func (\*Root) SetTheme
 
@@ -8878,6 +10154,45 @@ func (r *Root) SetTheme(t *Theme)
 ```
 
 SetTheme switches themes and repaints everything.
+
+<a name="Root.SetUIScale"></a>
+### func (\*Root) SetUIScale
+
+```go
+func (r *Root) SetUIScale(f float64)
+```
+
+SetUIScale sets the user's UI scale (zoom): 1 is the normal size, 1.25 is a quarter larger. It composes with the window's HiDPI scale and, while FollowSystem and FollowTextScale are on, with the desktop's text size setting (window.AppearanceEvent.TextScale), so the UI shown is the product of the two, limited to MinUIScale..MaxUIScale. f is clamped to MinUIScale..MaxUIScale; NaN, infinite, zero and negative f mean 1. The Root lays out again at once and repaints at the next Frame; OnUIScaleChange is called when the value changed.
+
+The scale applies to the Root's window and its popups (menus, dropdown lists, tooltips) alike. The Root does not remember it: save it from OnUIScaleChange and set it again on the next start.
+
+<details><summary>Example</summary>
+<p>
+
+Remembering the user's zoom between runs: set it before the first frame, save it when it changes. Without a View menu, ZoomKeys gives the usual shortcuts.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root                  // the window's root
+	load := func() float64 { return 1.25 } // from the app's settings
+	save := func(f float64) {}             // to the app's settings
+	start := func() {
+		root.SetUIScale(load())
+		root.OnUIScaleChange = save
+		root.ZoomKeys = true
+	}
+	_ = start
+}
+```
+
+</p>
+</details>
 
 <a name="Root.ShowCommandPalette"></a>
 ### func (\*Root) ShowCommandPalette
@@ -9042,6 +10357,15 @@ func main() {
 </p>
 </details>
 
+<a name="Root.Strings"></a>
+### func (\*Root) Strings
+
+```go
+func (r *Root) Strings() Strings
+```
+
+Strings returns the text radui shows in this Root's widgets: the table given to SetStrings with its empty fields filled in English. A nil Root gives the English table.
+
 <a name="Root.Tasks"></a>
 ### func (\*Root) Tasks
 
@@ -9060,6 +10384,15 @@ func (r *Root) Theme() *Theme
 
 Theme returns the Root's current theme. It changes with SetTheme, and with the desktop when FollowSystem is on.
 
+<a name="Root.UIScale"></a>
+### func (\*Root) UIScale
+
+```go
+func (r *Root) UIScale() float64
+```
+
+UIScale returns the user's UI scale set with SetUIScale (1 when none was), without the desktop's text size.
+
 <a name="Root.Window"></a>
 ### func (\*Root) Window
 
@@ -9077,6 +10410,70 @@ func (r *Root) WindowFocused() bool
 ```
 
 WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then.
+
+<a name="Root.ZoomIn"></a>
+### func (\*Root) ZoomIn
+
+```go
+func (r *Root) ZoomIn()
+```
+
+ZoomIn sets the UI scale to the next step up of 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 percent, as browsers do. At MaxUIScale it does nothing.
+
+<details><summary>Example</summary>
+<p>
+
+A View menu with Zoom In, Zoom Out and Actual Size. "Primary\+\+" also matches Primary\+= and the keypad plus (window.Shortcut.Match), so the "\+" key works with or without Shift on any layout that has it.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	var root *widget.Root // the window's root
+	zoom := func(what string, f func()) func() {
+		return func() {
+			fmt.Println(what)
+			if root != nil {
+				f()
+			}
+		}
+	}
+	bar := widget.NewMenuBar().AddMenu("View",
+		&widget.MenuItem{Label: "Zoom In", Shortcut: "Primary++", Action: zoom("zoom in", func() { root.ZoomIn() })},
+		&widget.MenuItem{Label: "Zoom Out", Shortcut: "Primary+-", Action: zoom("zoom out", func() { root.ZoomOut() })},
+		&widget.MenuItem{Label: "Actual Size", Shortcut: "Primary+0", Action: zoom("actual size", func() { root.ResetZoom() })},
+	)
+	// Ctrl+Shift+= (Cmd+Shift+= on a Mac) is "+" on a US keyboard.
+	bar.Shortcut(&widget.KeyEvent{Key: window.KeyEqual, Mods: window.ModPrimary | window.ModShift, Pressed: true})
+	bar.Shortcut(&widget.KeyEvent{Key: window.Key0, Mods: window.ModPrimary, Pressed: true})
+}
+```
+
+#### Output
+
+```
+zoom in
+actual size
+```
+
+</p>
+</details>
+
+<a name="Root.ZoomOut"></a>
+### func (\*Root) ZoomOut
+
+```go
+func (r *Root) ZoomOut()
+```
+
+ZoomOut sets the UI scale to the next step down (see ZoomIn). At MinUIScale it does nothing.
 
 <a name="RowState"></a>
 ## type RowState
@@ -9295,15 +10692,6 @@ func NewSearchField(placeholder string, onSearch func(string)) *SearchField
 
 NewSearchField returns an empty search field.
 
-<a name="SearchField.Arrange"></a>
-### func (\*SearchField) Arrange
-
-```go
-func (s *SearchField) Arrange()
-```
-
-Arrange recomputes the room kept for the icons.
-
 <a name="SearchField.Clear"></a>
 ### func (\*SearchField) Clear
 
@@ -9312,42 +10700,6 @@ func (s *SearchField) Clear()
 ```
 
 Clear empties the field and runs OnSearch with "" at once, unless that is what it last ran with.
-
-<a name="SearchField.Cursor"></a>
-### func (\*SearchField) Cursor
-
-```go
-func (s *SearchField) Cursor() window.Cursor
-```
-
-Cursor is the text cursor, or an arrow over the clear button.
-
-<a name="SearchField.Event"></a>
-### func (\*SearchField) Event
-
-```go
-func (s *SearchField) Event(e Event) bool
-```
-
-Event handles the clear button and passes the rest to the TextField, where OnKey sees each key before Escape and Enter are handled.
-
-<a name="SearchField.Paint"></a>
-### func (\*SearchField) Paint
-
-```go
-func (s *SearchField) Paint(p *Painter)
-```
-
-Paint draws the field, the magnifying glass and the clear button.
-
-<a name="SearchField.ThemeChanged"></a>
-### func (\*SearchField) ThemeChanged
-
-```go
-func (s *SearchField) ThemeChanged()
-```
-
-ThemeChanged drops cached layouts.
 
 <a name="Separator"></a>
 ## type Separator
@@ -9653,6 +11005,8 @@ SpinBox is a number field with step buttons. Type a number and press Enter (or l
 
 By default the number is shown with ASCII digits and a point ("1234.5"), and typed text may use a point or a comma as the decimal separator. Set LocaleFormat to show and read it in the locale's digits, separators and sign placement instead.
 
+Validate and SetError show an error or warning under the box, as on a TextField; text that is not a number still just goes back to the value.
+
 ```go
 type SpinBox struct {
     Base
@@ -9679,6 +11033,14 @@ type SpinBox struct {
     Locale string
     // OnChange, if set, is called when the user changes the value.
     OnChange func(v float64)
+    // Validate, if set, checks the value, as TextField.Validate checks
+    // text: nil accepts it, a FieldWarning accepts it with a warning,
+    // and any other error shows under the box and makes it invalid. It
+    // runs when the user changes the value (before OnChange), when
+    // SetValue changes it while a message shows, and on Check and
+    // ValidateAll. Min and Max are enforced already; Validate is for
+    // other rules (an even number, no more than what is in stock).
+    Validate func(v float64) error
     // contains filtered or unexported fields
 }
 ```
@@ -9717,7 +11079,25 @@ AccessRequest carries out an assistive technology request on part key of the Spi
 func (s *SpinBox) Arrange()
 ```
 
-Arrange places the SpinBox's children in its bounds (Widget).
+Arrange places the SpinBox's children in its bounds (Widget): the field takes all of them but the room for a message under it.
+
+<a name="SpinBox.Check"></a>
+### func (\*SpinBox) Check
+
+```go
+func (s *SpinBox) Check() error
+```
+
+Check runs Validate on the value, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the spin box invalid.
+
+<a name="SpinBox.Err"></a>
+### func (\*SpinBox) Err
+
+```go
+func (s *SpinBox) Err() error
+```
+
+Err returns the error or warning the spin box shows, or nil.
 
 <a name="SpinBox.Event"></a>
 ### func (\*SpinBox) Event
@@ -9764,6 +11144,15 @@ func (s *SpinBox) PaintOver(p *Painter)
 
 PaintOver draws over the SpinBox's children (OverPainter).
 
+<a name="SpinBox.SetError"></a>
+### func (\*SpinBox) SetError
+
+```go
+func (s *SpinBox) SetError(err error)
+```
+
+SetError shows err's text under the spin box and marks its box, as TextField.SetError does; nil clears it.
+
 <a name="SpinBox.SetValue"></a>
 ### func (\*SpinBox) SetValue
 
@@ -9771,7 +11160,7 @@ PaintOver draws over the SpinBox's children (OverPainter).
 func (s *SpinBox) SetValue(v float64)
 ```
 
-SetValue sets the value without calling OnChange.
+SetValue sets the value without calling OnChange. While the spin box shows a message, Validate (if set) runs again on the new value.
 
 <a name="SpinBox.ThemeChanged"></a>
 ### func (\*SpinBox) ThemeChanged
@@ -9781,6 +11170,15 @@ func (s *SpinBox) ThemeChanged()
 ```
 
 ThemeChanged follows a change of the Root's locale (Widget).
+
+<a name="SpinBox.Valid"></a>
+### func (\*SpinBox) Valid
+
+```go
+func (s *SpinBox) Valid() bool
+```
+
+Valid reports whether the spin box shows no error (a FieldWarning counts as valid), without running Validate.
 
 <a name="SpinBox.Value"></a>
 ### func (\*SpinBox) Value
@@ -10012,6 +11410,145 @@ func (s *StatusBar) Text() string
 ```
 
 Text returns the status message.
+
+<a name="Strings"></a>
+## type Strings
+
+Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order. Set a Root's table with Root.SetStrings; a field left empty keeps its English default, so an app overrides only the entries it translates.
+
+Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
+
+New fields may be added in later minor releases, always with an English default, so build a Strings with named fields.
+
+```go
+type Strings struct {
+    // Dialog buttons: Alert, Confirm and Prompt, and AddCancelButton
+    // given "".
+    OK     string // "OK"
+    Cancel string // "Cancel"
+
+    // Close is the accessible name of the close button of a Toast, a
+    // Banner and a FindBar. Cancel is also a TaskView's Cancel button.
+    Close string // "Close"
+
+    // More is the accessible name of a Toolbar's overflow button and of
+    // a Breadcrumb's more button (when its MoreLabel is empty).
+    More string // "More"
+    // Remove is the accessible name of a Chip's remove button (when its
+    // RemoveLabel is empty).
+    Remove string // "Remove"
+
+    // A Banner's accessible description, by kind.
+    BannerInformation string // "Information"
+    BannerWarning     string // "Warning"
+    BannerError       string // "Error"
+
+    // Rename is the accessible name of the inline rename field of a
+    // List or Tree (BeginEdit).
+    Rename string // "Rename"
+
+    // FindBar: the search field's placeholder and name, the replace
+    // field's placeholder (Replace) and name, the buttons and toggles,
+    // the bar's name, and the count shown when nothing matches or the
+    // regular expression does not compile. Counts of matches ("3 of
+    // 12", "12 matches", "2 replaced") are English for now (#268).
+    Find              string // "Find"
+    Replace           string // "Replace"
+    ReplaceWith       string // "Replace with"
+    ReplaceAll        string // "Replace All"
+    MatchCase         string // "Match case"
+    WholeWord         string // "Whole word"
+    RegularExpression string // "Regular expression"
+    PreviousMatch     string // "Previous match"
+    NextMatch         string // "Next match"
+    ShowReplace       string // "Show replace"
+    HideReplace       string // "Hide replace"
+    FindAndReplace    string // "Find and replace"
+    NoResults         string // "No results"
+    InvalidPattern    string // "Invalid pattern"
+
+    // The text-editing context menu of TextField, TextArea and
+    // CodeEditor.
+    Undo      string // "Undo"
+    Redo      string // "Redo"
+    Cut       string // "Cut"
+    Copy      string // "Copy"
+    Paste     string // "Paste"
+    SelectAll string // "Select All"
+
+    // Calendar's month buttons, for assistive technology.
+    PreviousMonth string // "Previous month"
+    NextMonth     string // "Next month"
+
+    // Accessibility descriptions of a Table's sorted column header and
+    // a modified TabBar tab.
+    SortedAscending  string // "sorted ascending"
+    SortedDescending string // "sorted descending"
+    Modified         string // "modified"
+
+    // CommandPalette: its accessible name (when its Label is empty),
+    // the search field's placeholder and name, the result list's name,
+    // and the text shown when nothing matches.
+    CommandPalette     string // "Command palette"
+    CommandPlaceholder string // "Type a command"
+    Command            string // "Command"
+    Commands           string // "Commands"
+    NoMatchingCommands string // "No matching commands"
+
+    // ColorPicker's accessible names: the saturation and brightness
+    // plane, the hue and opacity sliders and the hex field.
+    SaturationBrightness string // "Saturation and brightness"
+    Hue                  string // "Hue"
+    Opacity              string // "Opacity"
+    Colour               string // "Colour"
+    // Swatches is the accessible name of ColorPicker's swatch grid.
+    Swatches string // "Swatches"
+
+    // Done is the accessible name of a DocView task list checkbox.
+    Done string // "Done"
+
+    // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
+    PickADate string // "Pick a date"
+}
+```
+
+<details><summary>Example (Catalog)</summary>
+<p>
+
+An app that keeps its translations in an intl/message catalog fills the table from it, so radui's text comes from the same files.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/intl/message"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	cat, err := message.NewCatalog("en")
+	if err == nil {
+		err = cat.Add("de", map[string]string{"cancel": "Abbrechen", "undo": "Rückgängig"})
+	}
+	if err != nil {
+		panic(err)
+	}
+	p := cat.Printer("de")
+	s := widget.Strings{Cancel: p.T("cancel", nil), Undo: p.T("undo", nil)}
+	fmt.Println(s.Cancel, s.Undo)
+}
+```
+
+#### Output
+
+```
+Abbrechen Rückgängig
+```
+
+</p>
+</details>
 
 <a name="Switch"></a>
 ## type Switch
@@ -10462,6 +11999,15 @@ func (t *Table) SetCount(n int)
 ```
 
 SetCount changes the number of rows.
+
+<a name="Table.SetPlaceholder"></a>
+### func (\*Table) SetPlaceholder
+
+```go
+func (t *Table) SetPlaceholder(w Widget)
+```
+
+SetPlaceholder makes w fill the space under the header while the table has no rows; see List.SetPlaceholder.
 
 <a name="Table.SetSortColumn"></a>
 ### func (\*Table) SetSortColumn
@@ -10931,6 +12477,16 @@ type TextArea struct {
     OnScroll func(offset gfx.Point)
     // Lines is the preferred height in lines (default 6).
     Lines int
+    // MaxLines, if more than Lines, makes the area grow with its text:
+    // it is Lines lines tall (at least one) while the text fits, grows
+    // a line at a time as wrapped lines are added, and scrolls once the
+    // text needs more than MaxLines, as a chat composer does. Zero
+    // keeps the height fixed at Lines.
+    MaxLines int
+    // Filter, if set, decides which characters the user can enter, as
+    // TextField.Filter does; a line break is the rune '\n' and a tab
+    // '\t' (SetIndent's text is not filtered).
+    Filter func(rune) bool
     // OnSelect, if set, is called when the caret or selection moves,
     // by the user or the program, with the selection's byte range (start
     // equals end for a bare caret). Status bars use it for "Ln, Col".
@@ -10938,6 +12494,30 @@ type TextArea struct {
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Auto Grow)</summary>
+<p>
+
+A chat composer starts one line tall, grows with its text up to five lines, then scrolls.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	msg := widget.NewTextArea()
+	msg.Placeholder = "Message"
+	msg.Lines, msg.MaxLines = 1, 5
+	msg.SetIndent("") // Tab moves the focus on
+	_ = msg
+}
+```
+
+</p>
+</details>
 
 <a name="NewTextArea"></a>
 ### func NewTextArea
@@ -11083,6 +12663,15 @@ func (a *TextArea) Indent() string
 
 Indent returns the text the Tab key inserts (see SetIndent).
 
+<a name="TextArea.MaxLength"></a>
+### func (\*TextArea) MaxLength
+
+```go
+func (a *TextArea) MaxLength() int
+```
+
+MaxLength returns the limit set by SetMaxLength, 0 for none.
+
 <a name="TextArea.Measure"></a>
 ### func (\*TextArea) Measure
 
@@ -11127,6 +12716,15 @@ func (a *TextArea) Paste()
 ```
 
 Paste inserts the clipboard's text at the caret, as Ctrl\+V does.
+
+<a name="TextArea.ReadOnly"></a>
+### func (\*TextArea) ReadOnly
+
+```go
+func (a *TextArea) ReadOnly() bool
+```
+
+ReadOnly reports whether the area is read\-only (see SetReadOnly).
 
 <a name="TextArea.Redo"></a>
 ### func (\*TextArea) Redo
@@ -11200,6 +12798,15 @@ func (a *TextArea) SetIndent(s string)
 
 SetIndent sets the text the Tab key inserts, "\\t" by default, for example " " for four spaces. Tab on a selection of several lines indents each line, and Shift\+Tab removes one indent from the lines. An empty indent gives Tab back to focus traversal. Either way, Escape followed by Tab moves the focus on, so keyboard users are never trapped in the editor.
 
+<a name="TextArea.SetMaxLength"></a>
+### func (\*TextArea) SetMaxLength
+
+```go
+func (a *TextArea) SetMaxLength(n int)
+```
+
+SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited; Replace is.
+
 <a name="TextArea.SetMono"></a>
 ### func (\*TextArea) SetMono
 
@@ -11225,7 +12832,7 @@ SetPreedit shows uncommitted IME text at the caret.
 func (a *TextArea) SetReadOnly(ro bool)
 ```
 
-SetReadOnly stops edits but allows selecting and copying.
+SetReadOnly stops edits but allows selecting and copying. SetText and Replace still change the text.
 
 <a name="TextArea.SetStyler"></a>
 ### func (\*TextArea) SetStyler
@@ -11377,6 +12984,10 @@ TextField is a one\-line text input with selection, clipboard, undo and redo, wo
 
 In a right\-to\-left layout (Base.Direction) the field's start is its right edge: text and placeholder align right and an empty field has its caret at the right. Text takes its direction from its first letter (a strong character, Unicode bidi rules P2 and P3); text with none, such as "\-5", "12 34" or a phone number, stays left to right, as HTML's dir=auto does, so a SpinBox value keeps its sign at the left.
 
+Validation: Validate checks the text, and SetError shows an error or a FieldWarning of the app's (a name already taken, say); either way the message appears under the field's box, in one line cut short with an ellipsis, the box's border takes its colour, and the field grows by the message's height while it shows. In a Form the labels stay centred on the boxes. ValidateAll checks every field of a form.
+
+Options: SetMaxLength limits the length, Filter the characters the user may enter, and SetReadOnly makes a field whose text can be selected and copied but not edited (keys, tokens, paths to copy). SetLeadingIcon draws an icon at the start, SetClearButton adds a button that empties the field, and SetRevealButton gives a password field a button that shows the password. The icons and buttons lie within the box, beside the text.
+
 ```go
 type TextField struct {
     Base
@@ -11398,6 +13009,22 @@ type TextField struct {
     // search box, or to bind keys of your own. It runs on the UI
     // goroutine, like every widget callback.
     OnKey func(*KeyEvent) bool
+    // Validate, if set, checks the text: nil accepts it, a FieldWarning
+    // accepts it with a warning, and any other error shows its text
+    // under the field and makes it invalid (see SetError). It runs when
+    // the field loses the focus after its text changed, after every
+    // change while the field shows a message (so a value put right
+    // clears it at once, before OnChange), and on Check and ValidateAll.
+    // It is ignored in a SpinBox's field: set SpinBox.Validate.
+    Validate func(string) error
+    // Filter, if set, decides which characters the user can enter: the
+    // runes it rejects are dropped from what is typed, pasted, dropped
+    // or committed by an input method, and the rest goes in. A key whose
+    // text is rejected whole leaves the text and selection alone. SetText
+    // and Replace are not filtered, nor is text a screen reader or
+    // other assistive technology sets. Filter: unicode.IsDigit takes
+    // digits only.
+    Filter func(rune) bool
     // contains filtered or unexported fields
 }
 ```
@@ -11492,6 +13119,15 @@ func (f *TextField) CaretRect() gfx.Rect
 
 CaretRect returns the caret in window coordinates, for placing an IME candidate window.
 
+<a name="TextField.Check"></a>
+### func (\*TextField) Check
+
+```go
+func (f *TextField) Check() error
+```
+
+Check runs Validate on the text, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the field invalid. In a SpinBox's field it is the SpinBox's Check.
+
 <a name="TextField.Cursor"></a>
 ### func (\*TextField) Cursor
 
@@ -11519,6 +13155,15 @@ func (f *TextField) EditMenu() []*MenuItem
 
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the field, as its context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
 
+<a name="TextField.Err"></a>
+### func (\*TextField) Err
+
+```go
+func (f *TextField) Err() error
+```
+
+Err returns the error or warning the field shows, or nil.
+
 <a name="TextField.Event"></a>
 ### func (\*TextField) Event
 
@@ -11536,6 +13181,15 @@ func (f *TextField) IME(e window.IMEEvent)
 ```
 
 IME applies an input method update.
+
+<a name="TextField.MaxLength"></a>
+### func (\*TextField) MaxLength
+
+```go
+func (f *TextField) MaxLength() int
+```
+
+MaxLength returns the limit set by SetMaxLength, 0 for none.
 
 <a name="TextField.Measure"></a>
 ### func (\*TextField) Measure
@@ -11573,6 +13227,15 @@ func (f *TextField) PaintsHover() bool
 
 PaintsHover reports that the widget paints its hover state.
 
+<a name="TextField.ReadOnly"></a>
+### func (\*TextField) ReadOnly
+
+```go
+func (f *TextField) ReadOnly() bool
+```
+
+ReadOnly reports whether the field is read\-only (see SetReadOnly).
+
 <a name="TextField.Replace"></a>
 ### func (\*TextField) Replace
 
@@ -11581,6 +13244,15 @@ func (f *TextField) Replace(start, end int, s string)
 ```
 
 Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Line breaks in s (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called. Like SetText it works on a read\-only field.
+
+<a name="TextField.Revealed"></a>
+### func (\*TextField) Revealed
+
+```go
+func (f *TextField) Revealed() bool
+```
+
+Revealed reports whether a password field shows its text (see SetRevealButton).
 
 <a name="TextField.Select"></a>
 ### func (\*TextField) Select
@@ -11600,6 +13272,107 @@ func (f *TextField) Selection() (start, end int)
 
 Selection returns the selected byte range.
 
+<a name="TextField.SetClearButton"></a>
+### func (\*TextField) SetClearButton
+
+```go
+func (f *TextField) SetClearButton(on bool)
+```
+
+SetClearButton shows a button with a cross at the end of the field while it holds text and can be edited (enabled, not read\-only). Clicking it empties the field as one undo step, so Undo brings the text back (OnChange is called), and focuses it. A SearchField always has one.
+
+<details><summary>Example</summary>
+<p>
+
+A sign\-in form: a server address with an icon and a clear button, a password the user can reveal, and a read\-only API key to select and copy.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	server := widget.NewTextField("https://")
+	server.SetLeadingIcon(icon.Link)
+	server.SetClearButton(true)
+	server.SetMaxLength(256)
+
+	pass := widget.NewPasswordField("Password")
+	pass.SetRevealButton(true)
+
+	key := widget.NewTextField("")
+	key.SetText("sk-0123456789")
+	key.SetReadOnly(true)
+
+	_ = widget.Form("Server", server, "Password", pass, "API key", key)
+}
+```
+
+</p>
+</details>
+
+<a name="TextField.SetError"></a>
+### func (\*TextField) SetError
+
+```go
+func (f *TextField) SetError(err error)
+```
+
+SetError shows err's text under the field and marks the field: red (the theme's Danger) for an error, the Warning colour for a FieldWarning. nil clears it. The text is read by screen readers as part of the field's description. An error with empty text marks the field without a line of text under it. Showing or clearing a message changes the field's height (see Validate). For a SpinBox's field it sets the SpinBox's message.
+
+<details><summary>Example</summary>
+<p>
+
+An error only the app can know, such as a name the server says is taken, shown with SetError. It stays until the text changes, when Validate runs again and replaces it.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	user := widget.NewTextField("User name")
+	user.Validate = func(s string) error {
+		if s == "" {
+			return errors.New("Enter a user name")
+		}
+		return nil
+	}
+	user.SetText("josh")
+	user.SetError(errors.New("That name is taken")) // from the server
+	fmt.Println(user.Valid(), user.Err())
+	user.SetText("josh2") // the user edits the name
+	fmt.Println(user.Valid(), user.Err())
+}
+```
+
+#### Output
+
+```
+false That name is taken
+true <nil>
+```
+
+</p>
+</details>
+
+<a name="TextField.SetLeadingIcon"></a>
+### func (\*TextField) SetLeadingIcon
+
+```go
+func (f *TextField) SetLeadingIcon(ic Icon)
+```
+
+SetLeadingIcon draws ic, muted, at the start of the field's box (the left, or the right in a right\-to\-left layout), with the text after it, as a search glass, an at sign or a lock. Nil removes it. A SearchField draws its own (SearchField.Icon) and ignores this.
+
 <a name="TextField.SetMaxLength"></a>
 ### func (\*TextField) SetMaxLength
 
@@ -11607,7 +13380,40 @@ Selection returns the selected byte range.
 func (f *TextField) SetMaxLength(n int)
 ```
 
-SetMaxLength limits the text to n characters (code points); 0 is no limit.
+SetMaxLength limits the text to n characters (code points); 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited; Replace is.
+
+<details><summary>Example</summary>
+<p>
+
+A PIN field takes up to four digits: Filter drops anything else the user types or pastes, and the length limit also cuts what Replace puts in.
+
+```go
+package main
+
+import (
+	"fmt"
+	"unicode"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	pin := widget.NewTextField("PIN")
+	pin.Filter = unicode.IsDigit
+	pin.SetMaxLength(4)
+	pin.Replace(0, 0, "123456")
+	fmt.Println(pin.Text(), pin.MaxLength())
+}
+```
+
+#### Output
+
+```
+1234 4
+```
+
+</p>
+</details>
 
 <a name="TextField.SetPreedit"></a>
 ### func (\*TextField) SetPreedit
@@ -11625,7 +13431,16 @@ SetPreedit shows uncommitted IME text at the caret, with the IME's cursor at byt
 func (f *TextField) SetReadOnly(ro bool)
 ```
 
-SetReadOnly stops edits but allows selecting and copying.
+SetReadOnly stops edits but allows selecting and copying. SetText and Replace still change the text. A read\-only field shows no caret and no clear button, and screen readers are told it is read\-only.
+
+<a name="TextField.SetRevealButton"></a>
+### func (\*TextField) SetRevealButton
+
+```go
+func (f *TextField) SetRevealButton(on bool)
+```
+
+SetRevealButton gives a password field (NewPasswordField) an eye button at its end: clicking it shows the password as typed, and clicking again shows bullets again. The text still never copies or reaches screen readers. Turning the button off hides the password again. It does nothing on other fields.
 
 <a name="TextField.SetText"></a>
 ### func (\*TextField) SetText
@@ -11662,6 +13477,15 @@ func (f *TextField) ThemeChanged()
 ```
 
 ThemeChanged drops the cached text layout.
+
+<a name="TextField.Valid"></a>
+### func (\*TextField) Valid
+
+```go
+func (f *TextField) Valid() bool
+```
+
+Valid reports whether the field shows no error (a FieldWarning counts as valid). It reports what is shown and does not run Validate: Check does.
 
 <a name="TextInputClient"></a>
 ## type TextInputClient
@@ -12360,7 +14184,7 @@ func main() {
 
 Tree shows a hierarchy as an expandable, virtualized list. N is the node type: anything comparable (a pointer, an ID, a path). The tree asks for children only of expanded nodes, so huge or lazy hierarchies are fine. The hierarchy may contain cycles (a node that is its own ancestor): such a node is shown as a leaf where it repeats.
 
-Keyboard: as List, plus Right expands (or moves to the first child) and Left collapses (or moves to the parent).
+Keyboard: as List, plus Right expands (or moves to the first child) and Left collapses (or moves to the parent). Type\-ahead and inline rename (BeginEdit, OnRename) work as in List, on RowLabel; OnRename gets the row, and Node(i) names the node.
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 

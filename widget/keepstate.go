@@ -30,8 +30,9 @@ type SavedState struct {
 	Trees map[string][]string `toml:"trees"`
 }
 
-// SavedWindow is a top-level window's placement. The window's position and monitor are not kept: radui has no way to
-// place a top-level window yet, and Wayland lets no app do it.
+// SavedWindow is a top-level window's placement. The window's position
+// and monitor are not kept: radui has no way to place a top-level
+// window yet, and Wayland lets no app do it.
 type SavedWindow struct {
 	// Width and Height are the content size in logical pixels while the
 	// window was last normal (not maximized, fullscreen, tiled or
@@ -106,6 +107,13 @@ type StateKeeper struct {
 	win     keptWindow
 	normalW int // last size seen while the window was normal
 	normalH int
+	prevW   int // normalW and normalH before the last change to them
+	prevH   int
+	normal  bool // the window's state was normal at the last event
+	// pending is set while a SetSize request from Window has not been
+	// answered by a ResizeEvent at a normal state: until then the
+	// requested size stands, as the window still reports its old one.
+	pending bool
 
 	splits map[string]*SplitView
 	tabs   map[string]*Tabs
@@ -163,6 +171,8 @@ func (k *StateKeeper) Window(r *Root) {
 func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 	k.win = w
 	r.keepWindow = k.windowChanged
+	k.normalW, k.normalH, k.prevW, k.prevH = 0, 0, 0, 0
+	k.normal, k.pending = false, false
 	s := k.saved.Window
 	if s.sizeOK() {
 		width, height := s.Width, s.Height
@@ -171,11 +181,13 @@ func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 			height = min(height, int(m.WorkArea.H))
 		}
 		if cw, ch := w.Size(); cw != width || ch != height {
-			_ = w.SetSize(width, height) // a request; failure leaves the size it has
+			// A request: the new size comes later in a ResizeEvent, if
+			// at all, so keep the requested one until then.
+			k.pending = w.SetSize(width, height) == nil
 		}
 		k.normalW, k.normalH = width, height
 	}
-	k.windowChanged()
+	k.windowChanged(false)
 	if s.Maximized {
 		w.SetMaximized(true)
 	}
@@ -185,17 +197,39 @@ func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 }
 
 // windowChanged records the window's size while it is normal. The Root
-// calls it on each ResizeEvent and StateEvent of its window.
-func (k *StateKeeper) windowChanged() {
+// calls it on each ResizeEvent (resize true) and StateEvent of its
+// window.
+//
+// Some window managers (seen with X11 and Wayland compositors) send the
+// resize to the maximized or fullscreen size before the state that
+// explains it, so that size is first taken for a normal one. When a
+// state change from normal finds the window at the size just recorded,
+// the size from before that resize is put back.
+func (k *StateKeeper) windowChanged(resize bool) {
 	if k.win == nil {
 		return
 	}
 	st := k.win.State()
-	if st.Maximized || st.Fullscreen || st.Tiled || st.Minimized {
+	wasNormal := k.normal
+	k.normal = !(st.Maximized || st.Fullscreen || st.Tiled || st.Minimized)
+	if !k.normal {
+		if !resize && wasNormal && k.prevW > 0 {
+			if w, h := k.win.Size(); w == k.normalW && h == k.normalH {
+				k.normalW, k.normalH = k.prevW, k.prevH
+				k.prevW, k.prevH = 0, 0
+			}
+		}
+		return
+	}
+	if k.pending && !resize {
 		return
 	}
 	if w, h := k.win.Size(); w > 0 && h > 0 {
-		k.normalW, k.normalH = w, h
+		k.pending = false
+		if w != k.normalW || h != k.normalH {
+			k.prevW, k.prevH = k.normalW, k.normalH
+			k.normalW, k.normalH = w, h
+		}
 	}
 }
 

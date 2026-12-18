@@ -289,3 +289,78 @@ func TestKeepStateTOML(t *testing.T) {
 		t.Error("a string tab index decoded")
 	}
 }
+
+// keepDeferredWindow is a keepFakeWindow whose SetSize is only recorded,
+// as a real window manager answers it later with a ResizeEvent.
+type keepDeferredWindow struct {
+	keepFakeWindow
+	askW, askH int
+}
+
+func (f *keepDeferredWindow) SetSize(w, h int) error { f.askW, f.askH = w, h; f.sizeSet++; return nil }
+
+func TestKeepStateWindowDeferredSize(t *testing.T) {
+	r, _ := newTestRoot(t, 200, 100, nil)
+	fw := &keepDeferredWindow{keepFakeWindow: keepFakeWindow{w: 640, h: 480}}
+	want := SavedWindow{Width: 900, Height: 700, Maximized: true}
+	k := NewStateKeeper(SavedState{Window: want})
+	k.attachWindow(r, fw)
+	if fw.askW != 900 || fw.askH != 700 {
+		t.Fatalf("asked %dx%d, want 900x700", fw.askW, fw.askH)
+	}
+	// Maximize is granted before the size request: the window still
+	// reports its old size.
+	r.Handle(window.StateEvent{State: fw.state})
+	if got := k.State().Window; got != want {
+		t.Fatalf("before any resize: %+v, want %+v", got, want)
+	}
+	fw.w, fw.h = 1920, 1080
+	r.Handle(window.ResizeEvent{Width: 1920, Height: 1080})
+	if got := k.State().Window; got != want {
+		t.Fatalf("maximized: %+v, want %+v", got, want)
+	}
+	// Unmaximized: the state arrives before the resize to the size asked.
+	fw.state = window.WindowState{}
+	r.Handle(window.StateEvent{State: fw.state})
+	if got := k.State().Window; got != (SavedWindow{Width: 900, Height: 700}) {
+		t.Fatalf("restored, before resize: %+v", got)
+	}
+	fw.w, fw.h = 900, 700
+	r.Handle(window.ResizeEvent{Width: 900, Height: 700})
+	if got := k.State().Window; got != (SavedWindow{Width: 900, Height: 700}) {
+		t.Fatalf("restored: %+v", got)
+	}
+}
+
+// A state change with no resize still updates the kept size: here a
+// window opened tiled becomes normal at the same size.
+func TestKeepStateWindowStateOnly(t *testing.T) {
+	r, _ := newTestRoot(t, 200, 100, nil)
+	fw := &keepFakeWindow{w: 640, h: 480, state: window.WindowState{Tiled: true}}
+	k := NewStateKeeper(SavedState{})
+	k.attachWindow(r, fw)
+	if got := k.State().Window; got != (SavedWindow{}) {
+		t.Fatalf("tiled: %+v", got)
+	}
+	fw.state = window.WindowState{}
+	r.Handle(window.StateEvent{State: fw.state})
+	if got := k.State().Window; got != (SavedWindow{Width: 640, Height: 480}) {
+		t.Errorf("after StateEvent: %+v, want 640x480", got)
+	}
+}
+
+// Some window managers send the resize to the maximized size before the
+// state that explains it; the normal size from before is kept.
+func TestKeepStateWindowResizeBeforeState(t *testing.T) {
+	r, _ := newTestRoot(t, 200, 100, nil)
+	fw := &keepFakeWindow{w: 800, h: 600}
+	k := NewStateKeeper(SavedState{})
+	k.attachWindow(r, fw)
+	fw.w, fw.h = 1920, 1080
+	r.Handle(window.ResizeEvent{Width: 1920, Height: 1080})
+	fw.state.Maximized = true
+	r.Handle(window.StateEvent{State: fw.state})
+	if got := k.State().Window; got != (SavedWindow{Width: 800, Height: 600, Maximized: true}) {
+		t.Errorf("%+v, want 800x600 maximized", got)
+	}
+}

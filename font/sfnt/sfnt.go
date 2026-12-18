@@ -8,8 +8,9 @@
 //
 // # Variable fonts
 //
-// Axes reads a variable font's fvar axes, and Instance returns the font
-// at chosen axis values, normalized through avar (versions 1 and 2). At
+// Axes reads a variable font's fvar axes, NamedInstances its named
+// styles (such as "Bold", with the axis values to draw them at), and
+// Instance returns the font at chosen axis values, normalized through avar (versions 1 and 2). At
 // an instance, TrueType outlines have the gvar deltas applied (with
 // interpolation of untouched points, and the phantom points that place
 // the glyph) and CFF2 outlines are blended; advances have the HVAR

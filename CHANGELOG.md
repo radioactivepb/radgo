@@ -4,6 +4,7 @@ All notable changes to radui-go. Full notes for each release are in `release/vX.
 
 ## Unreleased (2.1)
 
+- widget: `DocumentController` (#242, Experimental) for document-based apps: path and modified state in the window title (or `SetUndoStack` to follow an `app/undo` clean mark), "Save changes?" on close (`Root.OnClose = doc.MayClose`) and before New/Open (`ConfirmClose`), `Open`/`Save`/`SaveAs` through `Root.ShowFileDialog`, the app's `recent.MRU` and the desktop's recent list, `HandleArgs` for files from a second launch (`assoc.Targets`), and `Actions` (New, Open, Save, Save As with their shortcuts). New `Strings` fields `Untitled`, `SaveChanges`, `UnsavedChangesLost`, `DontSave`, `Save`, `SaveAs`, `NewDocument`, `OpenDocument`, `CouldNotOpen`, `CouldNotSave`.
 - a11y: Windows screen-reader support (#51, Experimental): `Open` on Windows serves the tree to UI Automation (Narrator, NVDA) through a provider written in Go without cgo. Needs `Options.Native` (the HWND). Not yet checked on a Windows PC; the checks are on #51.
 
 ## v2.0.0 (2026-12-18)

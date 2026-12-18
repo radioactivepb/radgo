@@ -1,6 +1,6 @@
 # Hand-off: radlib-go and radui-go
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**. To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 1 AM CT** (deep hunt 9, docs, feature run-through). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
 Read in this order:
 1. This file.
@@ -38,7 +38,7 @@ Read in this order:
 - **`v2` (2.0):** module paths are `.../radlib-go/v2` and `.../radui-go/v2`. radui v2 pins radlib/v2 by pseudo-version.
   - After a radlib v2 change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha> && go mod tidy`.
   - Then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
-- **v2 heads at handoff:** radlib `v2` is this commit, the HANDOFF commit after 340a4b0. radui `v2` is the HANDOFF commit after 93bf59a. radui's go.mod pins radlib 744cd8f4. Since 744cd8f4, radlib has changed only tests, the kit, docs, a doc comment in sys/pty and a clearer Windows error from app/pack AppDir. The tag steps below re-pin radui to the tagged radlib anyway.
+- **v2 heads (Dec 18, ~1 AM CT):** radlib `v2` is the HANDOFF commit after f971b26a (code 7cc5b81a). radui `v2` is the HANDOFF commit after d84c8ac (code 27368c19); its go.mod pins radlib 7cc5b81a. The tag steps below re-pin radui to the tagged radlib anyway.
 - **Other server branches:**
   - The 15 `v2-<issue>-<slug>` branches are 2.1 work; see section 5.
   - radui `bench-data` is data for the bench job. Keep it.
@@ -55,8 +55,9 @@ Read in this order:
 - #375 was decided by Josh: the Hunspell and libhyphen ports stay, licensed MPL-2.0 per file (NOTICE and LICENSES/MPL-2.0.txt).
 - #403 is kept by decision.
 - The reports are in `reviews/archive-2026-12-18/project-files-reviews/fable-2.0/`.
+- **Deep hunt 9 (Dec 18, Josh asked; Fable + Opus per repo)** found 16 bugs: radlib #455-#463, radui #215-#221 (2 high: radui #215 GNOME Wayland popup/drag serial, #216 CodeEditor CRLF panic). All fixed, reviewed by Opus, merged to v2 and closed. Reports: `/mnt/project-files/reviews/deep-hunt-2026-12-18/` (project folder; archive it at the next handoff). Not covered (listed in the reports): net/quic, http3, ssh in depth, 99 of 161 fuzz targets, most of the macOS and Windows backends. Low follow-ups not filed: sqlite `DEFAULT -'abc'` and `-0.0` edge cases.
 
-**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib 77a383d6 and radui aad9a8a6. The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
+**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib 7cc5b81a and radui 27368c19 (re-pinned Dec 18 after the hunt-9 fixes; Mac and Win x64 passed on the earlier pins). The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
 
 | Machine | Status |
 |---|---|
@@ -75,12 +76,7 @@ Runner flags (bash / PowerShell):
 
 Failure lines print whole in bright red.
 
-**Open in milestone v2.0.0:**
-- radlib #454: verify the sys/fileop link checks against Windows relative `..` resolution. It is unconfirmed, and a Windows arm64 run is a good time to check.
-- radlib #224 and radui #122: docs for every package.
-- radlib #52: app fold-ins, needs-josh.
-
-Ask Josh whether the last three block 2.0.0 or move to v2.1.0. They have not blocked so far.
+**Open in milestone v2.0.0:** nothing (Dec 18). #454, #224, #122 and #52 were done and closed Dec 18 on Josh's ask.
 
 **Other open items:**
 - The bench job needs token write access to push to `bench-data`. Josh has to grant it.
@@ -120,6 +116,8 @@ There are 15 feature branches. All are pushed, reviewed twice and confirmed appr
 - radui #214 tracks removing the duplication between the DnD and clipboard code.
 - For DECISIONS and README conflicts, keep both sides.
 
+**New 2.1/2.2 issues (Dec 18 feature run-through):** Opus surveyed both repos for app-useful gaps; Fable sorted them per Josh's rule (2.1 = immediately useful, 2.2 = somewhat useful, v2.x-backlog = nice to have) and filed 62 `feature` issues: radlib #464-#494, radui #222-#252 (radui v2.x-backlog milestone created). Lead accepted Fable's sort. Josh lets the lead pick milestones for new ideas without asking. Table and build order: `/mnt/project-files/reviews/feature-runthrough-2026-12-18/SORTED.md`. v2.1.0 is now large (26 new issues on top of the 15 branches).
+
 **Then:** build a 2.1 smoke kit whose hands-on checks cover **only what changed** in 2.1. Follow the same runner rules as in section 6. Josh wants many parallel workers for 2.1. The v2.2.0 and v2.x-backlog milestones hold the later items.
 
 ## 6. Josh's standing rules (full, dated list in DECISIONS.md)
@@ -135,8 +133,9 @@ There are 15 feature branches. All are pushed, reviewed twice and confirmed appr
 
 **Models and tokens**
 - Opus at medium effort is the default. Use Sonnet for clear tasks, Haiku for simple docs and Opus at high effort for release reviews.
-- **Never Fable.** The one exception was the 2.0 hardening, and that is finished.
+- **Fable sparingly** (Josh, Dec 17): only for release reviews and deep bug hunts, and Josh says when he wants a deep hunt. Opus medium is the rule of thumb; Opus high for new features when needed.
 - Bug hunts use one Fable-medium and one Opus-medium reviewer per repo, never 4 Fable.
+- **Work in parallel wherever possible, always** (Josh, Dec 17).
 - Be efficient with tokens: small outputs, no polling loops, and run independent work in parallel.
 
 **Scope.** Prefer depth over breadth. Never duplicate the Go standard library. App projects (RadTerm, gurl, radlux, radlink) contribute only through PRs, which we rework on side branches.

@@ -18,9 +18,11 @@ const (
 	DefaultWorkFactor = 18
 
 	// DefaultMaxWorkFactor is the highest work factor ScryptIdentity
-	// accepts unless SetMaxWorkFactor says otherwise. The age tool
-	// accepts up to 22; this package's scrypt is limited to 20 (1 GiB).
-	DefaultMaxWorkFactor = 20
+	// accepts unless SetMaxWorkFactor says otherwise: 20 (1 GiB of
+	// memory to decrypt) on 64-bit systems, 18 (256 MiB) on 32-bit
+	// ones, where 1 GiB may not fit. The age tool accepts up to 22;
+	// this package's scrypt is limited to 20.
+	DefaultMaxWorkFactor = 18 + (strconv.IntSize-32)/16
 )
 
 // A ScryptRecipient encrypts with a passphrase. It must be the only
@@ -113,12 +115,15 @@ func (i *ScryptIdentity) Unwrap(stanzas []*Stanza) ([]byte, error) {
 			return nil, headerErr("malformed scrypt salt")
 		}
 		w := s.Args[1]
-		if len(w) == 0 || len(w) > 2 || w[0] < '1' || w[0] > '9' || (len(w) == 2 && (w[1] < '0' || w[1] > '9')) {
+		if !isWorkFactor(w) {
 			return nil, headerErr("malformed scrypt work factor %q", truncate(w))
 		}
-		logN, _ := strconv.Atoi(w)
+		logN := 100 // any longer number is over every limit
+		if len(w) <= 2 {
+			logN, _ = strconv.Atoi(w)
+		}
 		if logN > i.maxWorkFactor {
-			return nil, headerErr("%w: scrypt work factor %d is over the limit of %d", ErrTooLarge, logN, i.maxWorkFactor)
+			return nil, headerErr("%w: scrypt work factor %s is over the limit of %d", ErrTooLarge, truncate(w), i.maxWorkFactor)
 		}
 		if len(s.Body) != fileKeyLen+16 {
 			return nil, headerErr("scrypt stanza body is %d bytes", len(s.Body))
@@ -133,4 +138,18 @@ func (i *ScryptIdentity) Unwrap(stanzas []*Stanza) ([]byte, error) {
 		return nil, ErrIncorrectIdentity
 	}
 	return nil, ErrIncorrectIdentity
+}
+
+// isWorkFactor reports whether w is a decimal number without a leading
+// zero, as the format requires.
+func isWorkFactor(w string) bool {
+	if w == "" || w[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(w); i++ {
+		if w[i] < '0' || w[i] > '9' {
+			return false
+		}
+	}
+	return true
 }

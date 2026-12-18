@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -310,3 +312,47 @@ func FuzzAgeArmor(f *testing.F) {
 }
 
 func newAgeBufReader(r io.Reader) *bufio.Reader { return bufio.NewReader(r) }
+
+func TestAgeScryptWorkFactorArg(t *testing.T) {
+	id, _ := NewScryptIdentity("hunter2")
+	salt := b64.EncodeToString(make([]byte, 16))
+	body := make([]byte, fileKeyLen+16)
+	for w, tooLarge := range map[string]bool{
+		"21": true, "100": true, "99999999999999999999": true,
+		"": false, "0": false, "07": false, "1x": false, "-1": false, "+5": false,
+	} {
+		_, err := id.Unwrap([]*Stanza{{Type: "scrypt", Args: []string{salt, w}, Body: body}})
+		if !errors.Is(err, ErrInvalidHeader) || errors.Is(err, ErrTooLarge) != tooLarge {
+			t.Errorf("work factor %q: %v (want ErrTooLarge %v)", w, err, tooLarge)
+		}
+	}
+	want := 20
+	if strconv.IntSize == 32 {
+		want = 18
+	}
+	if DefaultMaxWorkFactor != want {
+		t.Errorf("DefaultMaxWorkFactor = %d on %d-bit, want %d", DefaultMaxWorkFactor, strconv.IntSize, want)
+	}
+}
+
+// Go's base64 decoder skips '\r', which the format forbids inside a
+// stanza body or the MAC.
+func TestAgeHeaderCRInBase64(t *testing.T) {
+	x, _ := GenerateX25519Identity()
+	file := ageEncrypt(t, []byte("secret"), false, x.Recipient())
+	if _, err := ageDecrypt(file, x); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(string(file), "\n")
+	for i, prefix := range map[int]string{2: "", 3: "--- "} {
+		if !strings.HasPrefix(lines[i], prefix) || len(lines[i]) < len(prefix)+10 {
+			t.Fatalf("line %d is %q", i, lines[i])
+		}
+		bad := slices.Clone(lines)
+		at := len(prefix) + 5
+		bad[i] = bad[i][:at] + "\r" + bad[i][at:]
+		if _, err := ageDecrypt([]byte(strings.Join(bad, "")), x); !errors.Is(err, ErrInvalidHeader) {
+			t.Errorf("CR in line %d: %v, want ErrInvalidHeader", i, err)
+		}
+	}
+}

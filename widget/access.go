@@ -220,6 +220,12 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 			n.Description = b.Tooltip
 		}
 	}
+	// A field's validation message goes ahead of its description, after
+	// the label and tooltip have had their say. (The a11y invalid state
+	// of #236 belongs here too, from the field's Valid.)
+	if fm, ok := w.(fieldMessager); ok && n.Role != a11y.RoleNone {
+		fm.fieldMessage().access(n)
+	}
 	vis := wr.Intersect(clip)
 	off := vis.Empty()
 	states := a11y.State(0)

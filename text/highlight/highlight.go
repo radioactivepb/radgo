@@ -117,6 +117,21 @@ func styleCSS(s, def Style) string {
 // "Limits"); only Highlighter.MaxLineLength changes the limit.
 const DefaultMaxLineLength = 20000
 
+// DefaultMaxLineSteps is the work, in text/regex steps (see
+// regex.Regexp.BacktrackLimit), that the regular expression searches of
+// one line may take together in TokenizeLine, Tokenize, WriteHTML and a
+// Highlighter. Past it the rest of the line is one token with the scopes
+// open at that point, and the state carries over unchanged (see
+// Grammar.TokenizeLine). It is 0.1 to 0.7 s of tokenizing, the same
+// number of steps as regex.DefaultSearchLimit; without it a
+// 20 KB CSS line of "/*" took 2.5 s, as a rule's lookahead read to the
+// end of the line for every token. The most any line of 2 million
+// lines of Go, Markdown, YAML, JavaScript, CSS, HTML and other source
+// took was 9.2 million steps, for a 5 KB line of a Go table of numbers;
+// such a line of over about 9 KB reaches the budget. Only a Highlighter
+// with a negative MaxLineLength turns it off.
+const DefaultMaxLineSteps = 1 << 24
+
 // A Highlighter keeps the tokens of a text/buffer Buffer up to date as it
 // is edited. It tokenizes lazily, only as far as the lines asked for, and
 // after an edit it re-tokenizes from the edited line only until the
@@ -130,7 +145,8 @@ type Highlighter struct {
 	// not tokenized. Zero means DefaultMaxLineLength. A negative value
 	// means no limit, for trusted text only: one long line, such as
 	// minified code, can then take seconds or more to tokenize on the
-	// buffer's goroutine.
+	// buffer's goroutine. A negative value also turns off the
+	// DefaultMaxLineSteps budget of each line.
 	MaxLineLength int
 
 	g       *Grammar
@@ -221,12 +237,12 @@ func (h *Highlighter) Advance(n int) bool {
 func (h *Highlighter) ValidLines() int { return h.validTo }
 
 func (h *Highlighter) advanceTo(n int) {
-	maxLen := h.MaxLineLength
+	maxLen, maxSteps := h.MaxLineLength, DefaultMaxLineSteps
 	switch {
 	case maxLen == 0:
 		maxLen = DefaultMaxLineLength
 	case maxLen < 0:
-		maxLen = math.MaxInt // no limit
+		maxLen, maxSteps = math.MaxInt, 0 // no limits
 	}
 	for h.validTo < n {
 		i := h.validTo
@@ -240,7 +256,7 @@ func (h *Highlighter) advanceTo(n int) {
 		if len(line) > maxLen {
 			toks, end = h.g.plainLine(line, prev), prev
 		} else {
-			toks, end = h.g.tokenizeLine(line, prev)
+			toks, end = h.g.tokenizeLine(line, prev, maxSteps)
 		}
 		old := h.lines[i]
 		h.lines[i] = hlLine{toks: toks, end: end, ok: true}

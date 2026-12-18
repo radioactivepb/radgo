@@ -337,6 +337,9 @@ type scanCache struct {
 }
 
 func (sc *scanner) find(t *tokenizer, line *lineText, pos int) (idx int, caps []int) {
+	if t.stopped {
+		return -1, nil
+	}
 	var cache *scanCache
 	if line.cache != nil {
 		cache = line.cache[sc]
@@ -359,9 +362,18 @@ func (sc *scanner) find(t *tokenizer, line *lineText, pos int) (idx int, caps []
 			(cache.match[i] == nil || cache.match[i][0] >= pos) {
 			m = cache.match[i]
 		} else {
-			mm, err := re.ExecUTF16(line.u, pos)
+			mm, steps, err := re.AppendExecUTF16Steps(nil, line.u, pos, t.steps)
+			t.used += steps
+			if t.steps > 0 {
+				if t.steps -= steps; t.steps <= 0 {
+					// The line's budget is spent: this search and every
+					// later one find nothing.
+					t.stopped = true
+					return -1, nil
+				}
+			}
 			if err == nil && mm != nil {
-				m = mm.Groups
+				m = mm
 			}
 			if cache != nil && !sc.hasG[i] {
 				cache.from[i], cache.match[i] = pos, m

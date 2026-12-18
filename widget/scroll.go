@@ -61,6 +61,18 @@ func (s *scrollState) vbarStrip(b gfx.Rect) gfx.Rect {
 	return r
 }
 
+// barStrips returns the strips of the owner's rectangle b the scroll
+// bars that show are drawn in.
+func (s *scrollState) barStrips(b gfx.Rect) (strips []gfx.Rect) {
+	if _, _, ok := s.thumb(1); ok {
+		strips = append(strips, s.vbarStrip(b))
+	}
+	if _, _, ok := s.thumb(2); ok {
+		strips = append(strips, gfx.Rect{X: b.X, Y: b.Y + b.H - barWide - barGap, W: b.W, H: barWide + barGap})
+	}
+	return strips
+}
+
 const barThin, barWide, barGap = 4.0, 8.0, 2.0
 
 // scale is the device pixels per logical pixel offsets are aligned to:

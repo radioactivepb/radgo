@@ -1,6 +1,8 @@
 package sqlite
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -468,23 +470,24 @@ func parseColumn(sql string, it []token) (Column, error) {
 			if i >= len(it) {
 				break
 			}
-			var lit []token
+			start := i
 			if it[i].isPunct('(') {
 				e := matching(it, i)
 				if e < 0 {
 					return c, corrupt("column %q: unbalanced default", name)
 				}
-				lit = it[i+1 : e]
 				i = e + 1
 			} else {
-				j := i + 1
-				if (it[i].isPunct('-') || it[i].isPunct('+')) && j < len(it) {
-					j++
+				for i < len(it) && (it[i].isPunct('-') || it[i].isPunct('+')) {
+					i++
 				}
-				lit = it[i:j]
-				i = j
+				if blobLiteral(it, i) {
+					i += 2
+				} else if i < len(it) {
+					i++
+				}
 			}
-			c.Default = literal(lit)
+			c.Default = defaultValue(it[start:i], c.Affinity)
 		case t.is("AS") || t.is("GENERATED"):
 			if t.is("GENERATED") {
 				for i < len(it) && !it[i].is("AS") {
@@ -535,44 +538,125 @@ func parseColumn(sql string, it []token) (Column, error) {
 	return c, nil
 }
 
-// literal evaluates a literal DEFAULT. Anything else is nil.
-func literal(t []token) any {
-	if len(t) == 0 {
-		return nil
-	}
-	sign := int64(1)
-	if len(t) == 2 && (t[0].isPunct('-') || t[0].isPunct('+')) {
-		if t[0].isPunct('-') {
-			sign = -1
+// blobLiteral reports whether it[i] and it[i+1] are a blob literal x'..':
+// the tokenizer reads it as the word x followed by a string.
+func blobLiteral(it []token, i int) bool {
+	return i+1 < len(it) && it[i].kind == tkWord && (it[i].text == "x" || it[i].text == "X") &&
+		it[i+1].kind == tkString && it[i+1].start == it[i].end
+}
+
+// defaultValue evaluates a literal DEFAULT the way SQLite does when it
+// reads a row that predates an added column: parentheses at any depth and
+// signs around one literal, then the column's affinity. Anything else,
+// such as CURRENT_TIMESTAMP or an expression, is nil.
+func defaultValue(t []token, aff string) any {
+	neg, bare := false, true
+	for len(t) > 0 {
+		switch {
+		case t[0].isPunct('(') && t[len(t)-1].isPunct(')') && len(t) > 1:
+			t = t[1 : len(t)-1]
+			bare = false
+		case t[0].isPunct('-'):
+			neg = !neg
+			t = t[1:]
+		case t[0].isPunct('+'):
+			t = t[1:]
+		default:
+			goto term
 		}
-		t = t[1:]
-	} else if len(t) != 1 {
-		return nil
 	}
-	switch x := t[0]; x.kind {
-	case tkString:
-		if sign == -1 {
+term:
+	if blobLiteral(t, 0) && len(t) == 2 {
+		h := t[1].text
+		if neg || len(h)%2 != 0 {
 			return nil
 		}
-		return x.text
-	case tkNumber:
-		if v, ok := parseNumber(x.text); ok {
-			switch n := v.(type) {
-			case int64:
-				return n * sign
-			case float64:
-				return n * float64(sign)
+		b := make([]byte, len(h)/2)
+		for i := range b {
+			hi, lo := unhex(h[2*i]), unhex(h[2*i+1])
+			if hi < 0 || lo < 0 {
+				return nil
 			}
+			b[i] = byte(hi<<4 | lo)
 		}
+		return b
+	}
+	if len(t) != 1 {
+		return nil
+	}
+	var v any
+	switch x := t[0]; x.kind {
+	case tkNumber:
+		txt := strings.ReplaceAll(x.text, "_", "")
+		n, ok := parseNumber(txt)
+		if !ok {
+			return nil
+		}
+		if aff == "TEXT" {
+			// SQLite keeps a real's source text (1.50 stays "1.50");
+			// an integer that fits in 64 bits is written in decimal.
+			if i, isInt := n.(int64); isInt {
+				if neg {
+					i = -i
+				}
+				return strconv.FormatInt(i, 10)
+			}
+			if neg {
+				return "-" + txt
+			}
+			return txt
+		}
+		if neg && txt == "9223372036854775808" {
+			return numAffinity(int64(math.MinInt64), aff)
+		}
+		v = n
+	case tkString, tkQuoted:
+		// A double-quoted (or bracketed) name in a DEFAULT is a string,
+		// as in SQLite.
+		if !neg {
+			return applyAffinity(x.text, aff)
+		}
+		n, ok := textNumber(x.text)
+		if !ok {
+			return nil
+		}
+		v = n
 	case tkWord:
 		switch strings.ToUpper(x.text) {
-		case "NULL":
+		case "NULL", "CURRENT_TIME", "CURRENT_DATE", "CURRENT_TIMESTAMP":
 			return nil
 		case "TRUE":
-			return int64(1)
+			v = int64(1)
 		case "FALSE":
-			return int64(0)
+			v = int64(0)
+		default:
+			if !bare || neg {
+				return nil
+			}
+			return applyAffinity(x.text, aff) // DEFAULT abc is the string 'abc'
+		}
+	default:
+		return nil
+	}
+	if neg {
+		switch n := v.(type) {
+		case int64:
+			v = -n
+		case float64:
+			v = -n
 		}
 	}
-	return nil
+	return numAffinity(v, aff)
+}
+
+func unhex(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
 }

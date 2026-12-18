@@ -135,7 +135,8 @@ func TestParseCreateTable(t *testing.T) {
 }
 
 func TestNotSQLite(t *testing.T) {
-	for _, in := range []string{"", "hello", strings.Repeat("x", 4096), "SQLite format 3\x00" + strings.Repeat("\x00", 4096)} {
+	// A zero-length file is an empty database, as in SQLite (#460).
+	for _, in := range []string{"hello", strings.Repeat("x", 4096), "SQLite format 3\x00" + strings.Repeat("\x00", 4096)} {
 		if _, err := Open(strings.NewReader(in), int64(len(in)), nil); err == nil {
 			t.Errorf("%.20q opened", in)
 		}

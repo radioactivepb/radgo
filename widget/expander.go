@@ -16,7 +16,8 @@ import (
 // Make one with NewExpander; the zero Expander is not usable.
 type Expander struct {
 	Flex
-	// OnToggle is called after the user opens or closes the section.
+	// OnToggle is called after the user opens or closes the section,
+	// and by Toggle. SetExpanded does not call it.
 	OnToggle func(expanded bool)
 
 	header  *expanderHeader

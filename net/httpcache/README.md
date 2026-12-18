@@ -335,7 +335,7 @@ Key returns the cache key of a request outside any partition: the URL without it
 func PartitionKey(p string, u *url.URL) string
 ```
 
-PartitionKey returns the cache key of a request in partition p. It is Key(u) when p is "".
+PartitionKey returns the cache key of a request in partition p. It is Key(u) when p is "". A request with a Host override has a longer key; see [Transport.RoundTrip](<#Transport.RoundTrip>).
 
 <a name="WithMode"></a>
 ## func WithMode
@@ -534,7 +534,7 @@ const (
 <a name="Store"></a>
 ## type Store
 
-Store keeps cache entries for a Transport, by the keys PartitionKey returns. Implementations must be safe for concurrent use.
+Store keeps cache entries for a Transport, by the keys PartitionKey returns (with a prefix for a request with a Host override; see [Transport.RoundTrip](<#Transport.RoundTrip>)). Implementations must be safe for concurrent use.
 
 The Transport treats any error from Get as a miss and ignores errors from Put, UpdateMeta and Delete, so a Store may refuse or lose entries at any time (to bound its size, say) without breaking requests.
 
@@ -621,6 +621,8 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
 RoundTrip implements http.RoundTripper. It answers req from the Store when it may, and otherwise sends it, or a conditional request built from it, with Base.
 
 Only GET responses are stored. A HEAD request is answered from a stored GET response; a HEAD miss goes to the network and is not stored, and a HEAD whose revalidation gets a full response returns that response and leaves the stored GET response in place. Other methods are sent as they are; an unsafe one (not GET, HEAD, OPTIONS or TRACE) answered below 400 invalidates the stored entries for its URL and for a same\-origin Location or Content\-Location. A request with a Range field, in ModeNoStore, or with Cache\-Control: no\-store bypasses the cache: it is sent as is, nothing is read or stored, and Cache\-Status says fwd=bypass.
+
+Entries are stored under PartitionKey of the request's partition and URL. A request whose Host field names another host than its URL (it asks one server address for another site, as a client does behind a load balancer) has entries of its own, apart from those of other hosts asked at the same URL and of the URL without the override: its key is " h", the length of the lower\-cased Host, ":", that Host, a space, and then the PartitionKey.
 
 The mode comes from WithMode (ModeDefault without it). In ModeDefault the request's own fields can change it: Cache\-Control: no\-cache (or Pragma: no\-cache with no Cache\-Control) acts as ModeNoCache, and Cache\-Control: only\-if\-cached as ModeOnlyIfCached. The request's max\-age, min\-fresh and max\-stale directives are honoured.
 

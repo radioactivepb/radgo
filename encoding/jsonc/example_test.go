@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonc"
+	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
 )
 
 // Settings mirrors a few VS Code settings.
@@ -37,7 +37,7 @@ func Example() {
 		return
 	}
 	fmt.Println(s.TabSize, s.FormatOnSave, s.Exclude)
-	// Intended output once implemented:
+	// Output:
 	// 2 true map[**/.git:true **/node_modules:true]
 }
 
@@ -52,7 +52,7 @@ func ExampleStandardize() {
 	}
 	fmt.Printf("%q\n", out)
 	fmt.Println(len(out) == len(src), json.Valid(out))
-	// Intended output once implemented:
+	// Output:
 	// "{\"a\": 1,            \"b\": [true ] }"
 	// true true
 }
@@ -61,7 +61,7 @@ func ExampleStandardize() {
 func ExampleOptions_strict() {
 	opt := &jsonc.Options{Strict: true}
 	fmt.Println(opt.Valid([]byte(`[1, 2]`)), opt.Valid([]byte(`[1, 2,]`)))
-	// Intended output once implemented:
+	// Output:
 	// true false
 }
 
@@ -74,7 +74,7 @@ func ExampleSyntaxError() {
 		fmt.Println(se.Line, se.Column, errors.Is(err, jsonc.ErrDuplicateKey))
 		fmt.Println(err)
 	}
-	// Intended output once implemented:
+	// Output:
 	// 3 3 true
 	// jsonc: line 3, column 3: duplicate key "a" (first at line 2, column 3)
 }
@@ -94,7 +94,7 @@ func ExampleDecoder() {
 		}
 		fmt.Println(v.N)
 	}
-	// Intended output once implemented:
+	// Output:
 	// 1
 	// 2
 }
@@ -108,7 +108,7 @@ func ExampleLimitError() {
 		fmt.Println(le.Limit, le.Max, errors.Is(err, jsonc.ErrTooLarge))
 		fmt.Println(err)
 	}
-	// Intended output once implemented:
+	// Output:
 	// MaxDepth 2 true
 	// jsonc: line 1, column 3: nesting deeper than MaxDepth (2 levels)
 }

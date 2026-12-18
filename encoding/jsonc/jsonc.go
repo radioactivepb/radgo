@@ -1,9 +1,13 @@
 package jsonc
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
+
+	"git.radon.win/radon/radlib-go/v2/encoding/internal/jsonscan"
 )
 
 // Default limits, used when the corresponding [Options] field is zero or
@@ -34,16 +38,8 @@ var (
 	// encoding/jsonpatch, so errors.Is matches across the packages; its
 	// message is therefore "json: duplicate object member", without this
 	// package's name.
-	ErrDuplicateKey = errors.New("json: duplicate object member")
+	ErrDuplicateKey = jsonscan.ErrDuplicateName
 )
-
-// errUnimplemented is returned by every unimplemented function that has an
-// error result. It wraps errors.ErrUnsupported.
-var errUnimplemented = fmt.Errorf("jsonc: not implemented: %w", errors.ErrUnsupported)
-
-// unimplemented is the panic value of every unimplemented function that
-// has no error result, so that none of them can give a silent wrong answer.
-const unimplemented = "jsonc: unimplemented"
 
 // LimitError reports input over one of the limits in Options. It wraps
 // ErrTooLarge, and is returned as the Err of a *SyntaxError that gives the
@@ -236,8 +232,6 @@ func (e *DecodeError) Unwrap() error { return e.Err }
 // Standardize returns plain JSON for the JSONC document src using the
 // default options. It is (*Options)(nil).Standardize(src): see that method
 // for the output, errors and ownership. Safe for concurrent use.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Standardize(src []byte) ([]byte, error) {
 	return (*Options)(nil).Standardize(src)
 }
@@ -245,8 +239,6 @@ func Standardize(src []byte) ([]byte, error) {
 // StandardizeInPlace is Standardize writing into b itself, using the
 // default options. It is (*Options)(nil).StandardizeInPlace(b): see that
 // method.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func StandardizeInPlace(b []byte) error {
 	return (*Options)(nil).StandardizeInPlace(b)
 }
@@ -255,16 +247,12 @@ func StandardizeInPlace(b []byte) error {
 // options, with nothing but whitespace and comments after it. It is
 // (*Options)(nil).Valid(src). src is not modified or retained. Safe for
 // concurrent use.
-//
-// Not implemented yet: it panics with "jsonc: unimplemented".
 func Valid(src []byte) bool { return (*Options)(nil).Valid(src) }
 
 // Unmarshal decodes the JSONC document data into v using the default
 // options, like json.Unmarshal. It is (*Options)(nil).Unmarshal(data, v):
 // see that method for the rules, errors and ownership. Safe for concurrent
 // use as long as concurrent calls do not share v.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Unmarshal(data []byte, v any) error {
 	return (*Options)(nil).Unmarshal(data, v)
 }
@@ -291,10 +279,17 @@ func Unmarshal(data []byte, v any) error {
 // MaxSize, the first byte over the limit) or MaxDepth (Offset is the
 // bracket that crossed it), ErrDuplicateKey for a repeated key, and nil for
 // other invalid input.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o *Options) Standardize(src []byte) ([]byte, error) {
-	return nil, errUnimplemented
+	cfg := o.config()
+	if err := scan(src, &cfg, nil, 0, lineState{}); err != nil {
+		return nil, err
+	}
+	out := bytes.Clone(src)
+	if out == nil {
+		out = []byte{}
+	}
+	_ = jsonscan.Scan(out, &cfg, blanker(out))
+	return out, nil
 }
 
 // StandardizeInPlace validates b as Standardize does and, on success,
@@ -305,19 +300,23 @@ func (o *Options) Standardize(src []byte) ([]byte, error) {
 // o is retained after the call returns. The caller must not read or write
 // b from another goroutine during the call; calls on different buffers may
 // run concurrently.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o *Options) StandardizeInPlace(b []byte) error {
-	return errUnimplemented
+	cfg := o.config()
+	if err := scan(b, &cfg, nil, 0, lineState{}); err != nil {
+		return err
+	}
+	_ = jsonscan.Scan(b, &cfg, blanker(b))
+	return nil
 }
 
 // Valid reports whether Standardize would succeed on src with these
 // options (a nil o means the defaults), without allocating the output. It
 // returns false for input longer than MaxSize. src and *o are not modified
 // or retained. Safe for concurrent use.
-//
-// Not implemented yet: it panics with "jsonc: unimplemented".
-func (o *Options) Valid(src []byte) bool { panic(unimplemented) }
+func (o *Options) Valid(src []byte) bool {
+	cfg := o.config()
+	return jsonscan.Scan(src, &cfg, nil) == nil
+}
 
 // Unmarshal validates and standardizes data as Standardize does, then
 // decodes it into v, which must be a non-nil pointer, with encoding/json:
@@ -336,8 +335,229 @@ func (o *Options) Valid(src []byte) bool { panic(unimplemented) }
 // data and *o are not modified or retained, and nothing stored in v
 // aliases data (strings and RawMessage values are copies). Safe for
 // concurrent use as long as concurrent calls do not share v.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o *Options) Unmarshal(data []byte, v any) error {
-	return errUnimplemented
+	cfg := o.config()
+	if err := scan(data, &cfg, nil, 0, lineState{}); err != nil {
+		return err
+	}
+	std := bytes.Clone(data)
+	blank := true
+	_ = jsonscan.Scan(std, &cfg, func(t jsonscan.Token) {
+		switch t.Kind {
+		case jsonscan.Comment, jsonscan.TrailingComma, jsonscan.ByteOrderMark:
+			blankRange(std, t)
+		default:
+			blank = false
+		}
+	})
+	if blank {
+		return nil // an empty document under AllowEmpty
+	}
+	var opt Options
+	if o != nil {
+		opt = *o
+	}
+	return decodeJSON(std, v, &opt, &cfg, 0, lineState{})
+}
+
+// config turns Options into the scanner's configuration, with defaults.
+func (o *Options) config() jsonscan.Config {
+	var opt Options
+	if o != nil {
+		opt = *o
+	}
+	cfg := jsonscan.Config{
+		Dialect:             jsonscan.Comments | jsonscan.TrailingCommas | jsonscan.BOM,
+		MaxSize:             opt.MaxSize,
+		MaxDepth:            opt.MaxDepth,
+		AllowDuplicateNames: opt.AllowDuplicateKeys,
+		AllowEmpty:          opt.AllowEmpty,
+	}
+	if opt.Strict {
+		cfg.Dialect = 0
+	}
+	if opt.DisallowTrailingCommas {
+		cfg.Dialect &^= jsonscan.TrailingCommas
+	}
+	if cfg.MaxSize <= 0 {
+		cfg.MaxSize = DefaultMaxSize
+	}
+	if cfg.MaxDepth <= 0 {
+		cfg.MaxDepth = DefaultMaxDepth
+	}
+	if cfg.MaxDepth > jsonMaxDepth {
+		cfg.MaxDepth = jsonMaxDepth
+	}
+	return cfg
+}
+
+// jsonMaxDepth is encoding/json's own nesting limit.
+const jsonMaxDepth = 10000
+
+// blanker returns a token visitor that blanks comments, trailing commas
+// and a byte order mark in b.
+func blanker(b []byte) func(jsonscan.Token) {
+	return func(t jsonscan.Token) {
+		switch t.Kind {
+		case jsonscan.Comment, jsonscan.TrailingComma, jsonscan.ByteOrderMark:
+			blankRange(b, t)
+		}
+	}
+}
+
+// blankRange overwrites the token's bytes with spaces, keeping LF and CR.
+func blankRange(b []byte, t jsonscan.Token) {
+	for i := t.Start; i < t.End; i++ {
+		if b[i] != '\n' && b[i] != '\r' {
+			b[i] = ' '
+		}
+	}
+}
+
+// lineState is the line and column where a buffer starts in a stream,
+// and whether the byte before it was a CR (so a LF first in the buffer
+// ends no new line).
+type lineState struct {
+	line, col int
+	cr        bool
+}
+
+// at returns the line and column of offset off in b, which starts at
+// state ls (the zero lineState is the start of the input).
+func (ls lineState) at(b []byte, off int64) (line, col int) {
+	if ls.line == 0 {
+		return jsonscan.LineCol(b, off)
+	}
+	if ls.cr && len(b) > 0 && b[0] == '\n' {
+		if off == 0 {
+			return ls.line, ls.col
+		}
+		b, off = b[1:], off-1
+	}
+	l, c := jsonscan.LineCol(b, off)
+	if l == 1 {
+		return ls.line, ls.col + c - 1
+	}
+	return ls.line + l - 1, c
+}
+
+// after returns the state at the end of b.
+func (ls lineState) after(b []byte) lineState {
+	l, c := ls.at(b, int64(len(b)))
+	return lineState{l, c, len(b) > 0 && b[len(b)-1] == '\r'}
+}
+
+// scan validates src and turns a scanner error into a *SyntaxError, with
+// offsets moved by base and lines counted from ls.
+func scan(src []byte, cfg *jsonscan.Config, visit func(jsonscan.Token), base int64, ls lineState) error {
+	err := jsonscan.Scan(src, cfg, visit)
+	if err == nil {
+		return nil
+	}
+	return syntaxError(err.(*jsonscan.Error), src, base, ls)
+}
+
+func syntaxError(e *jsonscan.Error, src []byte, base int64, ls lineState) *SyntaxError {
+	se := &SyntaxError{Offset: base + e.Offset, Msg: e.Msg}
+	se.Line, se.Column = ls.at(src, e.Offset)
+	var le *jsonscan.LimitError
+	switch {
+	case errors.As(e.Err, &le):
+		se.Err = &LimitError{Limit: le.Limit, Max: le.Max}
+	case e.Err != nil:
+		se.Err = ErrDuplicateKey
+		if first, ok := jsonscan.FirstOffset(e.Err); ok {
+			l, c := ls.at(src, first)
+			se.Msg += fmt.Sprintf(" (first at line %d, column %d)", l, c)
+		}
+	}
+	return se
+}
+
+// decodeJSON decodes the standardized value std into v and turns the
+// errors of encoding/json into *DecodeError, with offsets moved by base.
+func decodeJSON(std []byte, v any, o *Options, cfg *jsonscan.Config, base int64, ls lineState) error {
+	var err error
+	if o.UseNumber || o.DisallowUnknownFields {
+		d := json.NewDecoder(bytes.NewReader(std))
+		if o.UseNumber {
+			d.UseNumber()
+		}
+		if o.DisallowUnknownFields {
+			d.DisallowUnknownFields()
+		}
+		err = d.Decode(v)
+	} else {
+		err = json.Unmarshal(std, v)
+	}
+	if err == nil {
+		return nil
+	}
+	var iue *json.InvalidUnmarshalError
+	if errors.As(err, &iue) {
+		return err
+	}
+	de := &DecodeError{Offset: -1, Err: err}
+	var ute *json.UnmarshalTypeError
+	var jse *json.SyntaxError
+	switch {
+	case errors.As(err, &ute):
+		start := valueStart(std, ute.Offset, cfg)
+		c := *ute
+		c.Offset = base + start
+		de.Err = &c
+		de.Offset = base + start
+		de.Line, de.Column = ls.at(std, start)
+	case errors.As(err, &jse):
+		// Not expected after validation; keep its position.
+		de.Offset = base + jse.Offset
+		de.Line, de.Column = ls.at(std, jse.Offset)
+	}
+	return de
+}
+
+// valueStart maps the offset encoding/json gives in an UnmarshalTypeError
+// (how many bytes it had read) to the start of the offending value in the
+// standardized buffer b: just after the "{" or "[" of a container, or
+// after a scalar and possibly the delimiter that followed it.
+func valueStart(b []byte, k int64, cfg *jsonscan.Config) int64 {
+	if k > int64(len(b)) {
+		k = int64(len(b))
+	}
+	i := k - 1
+	if i < 0 {
+		return k
+	}
+	if b[i] == '{' || b[i] == '[' {
+		return i
+	}
+	space := func() {
+		for i >= 0 && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+			i--
+		}
+	}
+	space()
+	if i >= 0 && (b[i] == ',' || b[i] == ']' || b[i] == '}') {
+		i--
+		space()
+	}
+	if i < 0 {
+		return k
+	}
+	end := i + 1
+	start := int64(-1)
+	c := *cfg
+	c.AllowDuplicateNames = true
+	_ = jsonscan.Scan(b, &c, func(t jsonscan.Token) {
+		switch t.Kind {
+		case jsonscan.String, jsonscan.Number, jsonscan.True, jsonscan.False, jsonscan.Null:
+			if t.End == end {
+				start = t.Start
+			}
+		}
+	})
+	if start < 0 {
+		return k
+	}
+	return start
 }

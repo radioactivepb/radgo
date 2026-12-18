@@ -42,6 +42,7 @@ type moveFrom struct {
 	wd   int
 	name string
 	full string // under the first path of wd
+	read int    // the read of loop it came in, counted from 1; 0 until loop sets it
 }
 
 func newNative(w *Watcher) (backend, error) {
@@ -269,7 +270,7 @@ func (in *inotify) loop() {
 	defer in.w.wg.Done()
 	buf := make([]byte, 64<<10)
 	moves := map[uint32]moveFrom{}
-	for {
+	for read := 1; ; read++ {
 		n, err := in.f.Read(buf)
 		if err != nil {
 			if !errors.Is(err, os.ErrClosed) {
@@ -277,7 +278,14 @@ func (in *inotify) loop() {
 			}
 			return
 		}
-		clear(moves)
+		// The two halves of a rename are queued one after the other, but
+		// a read can come between them (#500): a source is kept for the
+		// next read too, then dropped (moved out of the watched tree).
+		for c, mf := range moves {
+			if mf.read < read-1 {
+				delete(moves, c)
+			}
+		}
 		for off := 0; off+syscall.SizeofInotifyEvent <= n; {
 			wd := int(int32(binary.NativeEndian.Uint32(buf[off:])))
 			mask := binary.NativeEndian.Uint32(buf[off+4:])
@@ -296,6 +304,12 @@ func (in *inotify) loop() {
 				}
 			}
 			in.handle(wd, mask, cookie, string(name), moves)
+		}
+		for c, mf := range moves {
+			if mf.read == 0 {
+				mf.read = read
+				moves[c] = mf
+			}
 		}
 	}
 }

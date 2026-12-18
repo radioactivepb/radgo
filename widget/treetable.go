@@ -62,6 +62,14 @@ func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) 
 		}
 		return t.colX(tt.TreeColumn)
 	}
+	base := tt.tree.dropIndentHook
+	tt.tree.dropIndentHook = func(gap int) float64 {
+		x := base(gap)
+		if t.shown(tt.TreeColumn) {
+			x += t.colX(tt.TreeColumn) // the gap line starts at the tree column
+		}
+		return x
+	}
 	tt.tree.rowsChanged = func() { t.cells = nil }
 	tt.tree.editBoxHook = tt.editBox
 	t.tree = tt

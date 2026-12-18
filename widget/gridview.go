@@ -47,8 +47,10 @@ const (
 //
 // Keyboard: Left and Right move the cursor to the previous and next
 // tile, wrapping from row to row; Up and Down move it by a row; Page
-// Up/Down by a screen of rows; Home and End to the first and last
-// tile. Shift extends a multiple selection, Ctrl (Command) with an
+// Up/Down by a screen of rows, in the same column, stopping at the
+// first or last row (so Page Down near the end goes to the last row,
+// not to the last tile as End does); Home and End to the first and
+// last tile. Shift extends a multiple selection, Ctrl (Command) with an
 // arrow moves the cursor without selecting, Ctrl (Command) + Space
 // toggles the cursor tile and Ctrl (Command) + A selects every tile.
 // Typing letters moves the selection to the next tile whose label

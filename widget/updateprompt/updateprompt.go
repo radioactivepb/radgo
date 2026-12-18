@@ -171,7 +171,8 @@ type Flow struct {
 	state State
 	err   error
 	task  *widget.Task
-	pct   int // download percentage, -1 when unknown
+	pct   int  // download percentage, -1 when unknown
+	done  bool // the update is installed; a failure since is Restart's
 
 	dialogs bool           // the flow is shown as dialogs
 	dlg     *widget.Dialog // the dialog showing, if any
@@ -255,9 +256,16 @@ func (f *Flow) Message() string {
 
 // Install starts the download and install, in state Available or
 // Failed (where it retries); otherwise it does nothing. The flow is
-// Downloading until it ends in Ready or Failed; Cancel stops it.
+// Downloading until it ends in Ready or Failed; Cancel stops it. When
+// it was Restart that failed, the update is already installed, and
+// Install retries Restart instead of downloading again.
 func (f *Flow) Install() {
 	if f.state != Available && f.state != Failed {
+		return
+	}
+	if f.state == Failed && f.done {
+		f.state = Ready // no dialog or banner for it: Restart moves on
+		f.Restart()
 		return
 	}
 	f.err, f.pct = nil, -1
@@ -311,6 +319,7 @@ func (f *Flow) installed(err error) {
 	}
 	switch {
 	case err == nil:
+		f.done = true
 		f.setState(Ready)
 	case errors.Is(err, context.Canceled):
 		// Cancel, or the window closing: back to the offer.
@@ -433,8 +442,9 @@ func (f *Flow) updateBanner() {
 
 // ShowDialog shows the flow as dialogs, one per state: the offer with
 // the release notes, the download's progress, "Restart now", or the
-// error. Closing one (Escape, Later or Close) dismisses the flow.
-// After Dismissed it does nothing.
+// error. Closing one with Later or Close dismisses the flow, and so
+// does Escape, except in the download's dialog, where Escape is Cancel
+// (back to the offer). After Dismissed it does nothing.
 func (f *Flow) ShowDialog() {
 	if f.state == Dismissed {
 		return

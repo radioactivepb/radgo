@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+     xmlns:podcast="https://podcastindex.org/namespace/1.0"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Example &amp; Friends</title>
+    <link>https://podcast.example.com/</link>
+    <atom:link href="https://podcast.example.com/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>A show about &lt;b&gt;examples&lt;/b&gt;.</description>
+    <language>en-us</language>
+    <copyright>© 2026 Example</copyright>
+    <lastBuildDate>Fri, 18 Dec 2026 09:30:00 GMT</lastBuildDate>
+    <image><url>/small.png</url><title>Example</title><link>https://podcast.example.com/</link><width>144</width><height>144</height></image>
+    <itunes:image href="https://cdn.example.com/cover.jpg"/>
+    <itunes:author>Jane Host</itunes:author>
+    <itunes:owner><itunes:name>Jane Host</itunes:name><itunes:email>jane@example.com</itunes:email></itunes:owner>
+    <itunes:category text="Technology"/>
+    <itunes:category text="Society &amp; Culture"><itunes:category text="Documentary"/></itunes:category>
+    <itunes:explicit>false</itunes:explicit>
+    <itunes:type>Serial</itunes:type>
+    <podcast:guid>917393e3-1b1e-5cef-ace4-edaa54e1f810</podcast:guid>
+    <podcast:locked owner="jane@example.com">yes</podcast:locked>
+    <podcast:funding url="https://example.com/donate">Support the show!</podcast:funding>
+    <item>
+      <title>Episode 2: Deep Dive</title>
+      <guid isPermaLink="false">ep-2</guid>
+      <link>episodes/2</link>
+      <pubDate>Tue, 15 Dec 2026 12:00:00 -0500</pubDate>
+      <description><![CDATA[<p>We dive <a href="/notes/2">deep</a>.</p>]]></description>
+      <content:encoded><![CDATA[<p>Full show notes.</p>]]></content:encoded>
+      <enclosure url="https://cdn.example.com/ep2.mp3" length="34216300" type="audio/mpeg"/>
+      <itunes:duration>1:02:03</itunes:duration>
+      <itunes:episode>2</itunes:episode>
+      <itunes:season>1</itunes:season>
+      <itunes:episodeType>full</itunes:episodeType>
+      <itunes:explicit>yes</itunes:explicit>
+      <itunes:image href="https://cdn.example.com/ep2.jpg"/>
+      <podcast:chapters url="https://cdn.example.com/ep2.json" type="application/json+chapters"/>
+      <podcast:transcript url="https://cdn.example.com/ep2.vtt" type="text/vtt" language="en" rel="captions"/>
+      <podcast:transcript url="https://cdn.example.com/ep2.html" type="text/html"/>
+    </item>
+    <item>
+      <title>Trailer</title>
+      <guid>https://podcast.example.com/trailer</guid>
+      <pubDate>Sun, 1 Nov 26 08:00 EST</pubDate>
+      <author>jane@example.com (Jane Host)</author>
+      <enclosure url="trailer.mp3" length="" type="audio/mpeg"/>
+      <itunes:duration>95</itunes:duration>
+      <itunes:episodeType>trailer</itunes:episodeType>
+    </item>
+  </channel>
+</rss>

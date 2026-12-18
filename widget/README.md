@@ -1663,6 +1663,8 @@ build is called once, on the UI goroutine, before the first frame, with the new 
 
 RunApp returns nil once the window has closed, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
 
+With opt.SingleInstance, RunApp first takes the app's instance lock, or hands its arguments to the copy that holds it and returns instance.ErrRunning; see AppOptions.SingleInstance. An empty Window.AppID is an error then, and so is a lock that fails for any reason but the platform's lack of support.
+
 Call RunApp from main, as window.NewApp requires on macOS. Apps that need more than one window, an Access of their own or their own loop use those steps directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or RunWith.
 
 <details><summary>Example</summary>
@@ -2513,8 +2515,83 @@ type AppOptions struct {
     // OnTick is RunOptions.OnTick: called on the UI goroutine once per
     // loop turn. Nil means none.
     OnTick func()
+    // SingleInstance keeps the app to one running copy per user, with
+    // radlib's app/instance keyed by Window.AppID, which must be set.
+    // A later launch sends its arguments (os.Args[1:]), working
+    // directory and activation token to the running copy and then
+    // RunApp returns an error matching instance.ErrRunning in it,
+    // before it connects to the window system, so main can exit:
+    //
+    //	err := widget.RunApp(ctx, opt, build)
+    //	if errors.Is(err, instance.ErrRunning) {
+    //		return // the running copy has our arguments
+    //	}
+    //
+    // In the running copy each message goes to OnOpen on the UI
+    // goroutine, and then, unless OnOpen returns false, the window is
+    // shown and raised with the message's activation token
+    // (Window.Activate). Where app/instance
+    // cannot lock (Windows, for now), the app runs without it.
+    //
+    // Experimental: new in 2.1.
+    SingleInstance bool
+    // OnOpen receives what a later launch sent (SingleInstance), on the
+    // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
+    // command. It returns whether to show and raise the window; a nil
+    // OnOpen raises it for every message. After it returns the sender
+    // gets an empty reply, unless OnOpen answered with m.Reply.
+    //
+    // Experimental: new in 2.1.
+    OnOpen func(r *Root, m *instance.Message) (raise bool)
 }
 ```
+
+<details><summary>Example (Single Instance)</summary>
+<p>
+
+A document app that runs once per user: opening a file while it runs hands the file to the running copy, which opens it and comes to the front, and the second process exits.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/app/instance"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	list := widget.NewLabel("")
+	open := func(paths ...string) { list.SetText(list.Text() + "\n" + filepath.Join(paths...)) }
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window:         window.Options{Title: "Notes", AppID: "org.example.Notes"},
+		SingleInstance: true,
+		OnOpen: func(r *widget.Root, m *instance.Message) bool {
+			for _, a := range m.Args {
+				if !filepath.IsAbs(a) {
+					a = filepath.Join(m.Dir, a)
+				}
+				open(a)
+			}
+			return true // raise the window
+		},
+	}, func(r *widget.Root) widget.Widget { return list })
+	if errors.Is(err, instance.ErrRunning) {
+		return // the running copy has the files
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="AsyncImage"></a>
 ## type AsyncImage

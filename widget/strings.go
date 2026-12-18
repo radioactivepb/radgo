@@ -40,6 +40,10 @@ type Strings struct {
 	BannerWarning     string // "Warning"
 	BannerError       string // "Error"
 
+	// Rename is the accessible name of the inline rename field of a
+	// List or Tree (BeginEdit).
+	Rename string // "Rename"
+
 	// FindBar: the search field's placeholder and name, the replace
 	// field's placeholder (Replace) and name, the buttons and toggles,
 	// the bar's name, and the count shown when nothing matches or the
@@ -114,6 +118,7 @@ var englishStrings = Strings{
 	BannerInformation:    "Information",
 	BannerWarning:        "Warning",
 	BannerError:          "Error",
+	Rename:               "Rename",
 	Find:                 "Find",
 	Replace:              "Replace",
 	ReplaceWith:          "Replace with",

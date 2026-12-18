@@ -3,8 +3,9 @@
 // services for sandboxed and ordinary programs alike: native file open
 // and save dialogs, the appearance settings (dark mode, accent colour,
 // contrast), opening URIs in the user's preferred application, showing
-// a file in its folder (OpenDirectory), and global shortcuts. Portal.Bus gives the connection for interfaces this
-// package doesn't wrap.
+// a file in its folder (OpenDirectory), and global shortcuts.
+// Portal.Bus gives the connection for interfaces this package doesn't
+// wrap.
 //
 // Connect once and share the Portal:
 //

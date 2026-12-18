@@ -31,6 +31,8 @@ Package map
                core, editorconfig-core-py); core tests in testdata
                (tests only)  BSD-2-Clause; Python fnmatch.py
                PSF License (section 14)
+  unicode/emoji  gemoji 4.1.0 shortcodes (data/emoji.txt.gz)  MIT
+               (section 15)
 
 
 1. HarfBuzz (font/shape, font/sfnt, font/internal/varstore, font/color)
@@ -193,7 +195,9 @@ Copyright notices from the AFM Notice fields:
 
 5. Unicode Character Database and CLDR (font/shape, unicode/*, intl/*)
 ----------------------------------------------------------------------
-font/shape/tables.go, unicode/{bidi,linebreak,norm,segment,width}/tables.go
+font/shape/tables.go, unicode/{bidi,linebreak,norm,segment,width}/tables.go,
+unicode/emoji's tables.go and data (emoji-test.txt, emoji-data.txt and
+CLDR 48.2's emoji annotations, also in unicode/emoji/annotations/data)
 and intl/* are generated from the Unicode Character Database (UCD 18.0.0,
 via internal/ucd/fetch.sh) and from CLDR; the lists of locales ICU ships
 and which of them hold list and number data (intl/displaynames,
@@ -537,3 +541,35 @@ Go for this package; text/editorconfig/glob.go lists what it does.
     8. By copying, installing or otherwise using Python 2.6.9, Licensee
     agrees to be bound by the terms and conditions of this License
     Agreement.
+
+
+15. gemoji (unicode/emoji)
+--------------------------
+The shortcodes in unicode/emoji/data/emoji.txt.gz (the aliases such as
+"smile" and "+1") come from GitHub's gemoji 4.1.0, db/emoji.json
+(https://github.com/github/gemoji, tag v4.1.0, commit
+5476a66d2794e0d1551b1f96e449afc72e9f7bec). Only the emoji-to-alias mapping
+is used. gemoji is licensed under the MIT License:
+
+    Copyright (c) 2019 GitHub, Inc.
+
+    Permission is hereby granted, free of charge, to any person
+    obtaining a copy of this software and associated documentation
+    files (the "Software"), to deal in the Software without
+    restriction, including without limitation the rights to use,
+    copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+    OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+    HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+    WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+    OTHER DEALINGS IN THE SOFTWARE.

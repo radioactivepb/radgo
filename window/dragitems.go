@@ -1,0 +1,92 @@
+package window
+
+import (
+	"slices"
+	"strings"
+)
+
+// This file plans the pasteboard items of a drag out of a macOS window.
+// It has no build tag so its tests run everywhere; dnd_darwin.go builds
+// the NSPasteboardItems from the plan.
+
+// Pasteboard types (UTIs) of a URL.
+const (
+	utiFileURL = "public.file-url"
+	utiURL     = "public.url"
+)
+
+// dragItem is one pasteboard item of a drag.
+type dragItem struct {
+	// url is one URI of the drag's text/uri-list, "" for none.
+	url string
+	// data is what StartDrag was given in its other types, by MIME
+	// type. Only the first item has it.
+	data map[string][]byte
+}
+
+// dragItems splits the data given to StartDrag into pasteboard items. A
+// pasteboard holds one URL per item, so every URI of a text/uri-list
+// gets an item of its own: written as one value, the whole list with its
+// line ends is no URL any app can open, and several files could never
+// arrive (#266). The other types go on the first item. The result is
+// empty when there is nothing to drag.
+func dragItems(data map[string][]byte) []dragItem {
+	rest := map[string][]byte{}
+	var uris []string
+	for mime, bs := range data {
+		if isURIList(mime) {
+			// The list may be given under two spellings of the type.
+			for _, u := range uriListURIs(bs) {
+				if !slices.Contains(uris, u) {
+					uris = append(uris, u)
+				}
+			}
+		} else {
+			rest[mime] = bs
+		}
+	}
+	if len(uris) == 0 {
+		if len(rest) == 0 {
+			return nil
+		}
+		return []dragItem{{data: rest}}
+	}
+	items := make([]dragItem, len(uris))
+	for i, u := range uris {
+		items[i].url = u
+	}
+	items[0].data = rest
+	return items
+}
+
+// isURIList reports whether mime is text/uri-list, with or without
+// parameters.
+func isURIList(mime string) bool {
+	base, _, _ := strings.Cut(mime, ";")
+	return strings.EqualFold(strings.TrimSpace(base), "text/uri-list")
+}
+
+// uriListURIs returns the URIs of a text/uri-list (RFC 2483): one per
+// line, lines ending in CRLF (a bare LF is taken too), lines that start
+// with "#" being comments.
+func uriListURIs(list []byte) []string {
+	var out []string
+	for line := range strings.SplitSeq(string(list), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// urlPasteboardType is the pasteboard type a URI is written as: a file
+// URL for "file:", which Finder and other apps take as a file, and a
+// plain URL for every other scheme.
+func urlPasteboardType(uri string) string {
+	if len(uri) >= 5 && strings.EqualFold(uri[:5], "file:") {
+		return utiFileURL
+	}
+	return utiURL
+}

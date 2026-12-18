@@ -72,9 +72,8 @@ func (s *stream527) Close() error {
 func (s *stream527) CancelWrite(code uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.fin {
-		return // as *quic.Stream once the FIN is out and acknowledged
-	}
+	// Recorded even after a FIN, so a test sees a reset of a request that
+	// was sent in full.
 	if len(s.writeReset) == 0 {
 		close(s.reset)
 	}

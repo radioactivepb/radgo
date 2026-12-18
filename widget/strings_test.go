@@ -273,3 +273,18 @@ func TestStrings21Widgets(t *testing.T) {
 		t.Errorf("app label relabelled: %q", tv.cancel.Text())
 	}
 }
+
+// The inline rename field of a List (#270) is named from the table.
+func TestStringsRename(t *testing.T) {
+	l := NewList(2, func(i int) string { return []string{"a", "b"}[i] })
+	l.OnRename = func(int, string) {}
+	r, _ := newTestRoot(t, 300, 200, l)
+	r.SetStrings(Strings{Rename: "Umbenennen"})
+	l.Focus()
+	if !l.BeginEdit(0) {
+		t.Fatal("BeginEdit")
+	}
+	if l.rename.field.Label != "Umbenennen" {
+		t.Errorf("rename field %q", l.rename.field.Label)
+	}
+}

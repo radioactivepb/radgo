@@ -58,7 +58,7 @@ func (l *List) label(i int) string {
 // with PaintRow or Row can set for this. BeginEdit scrolls the row
 // into view and puts the keyboard cursor on it, without changing the
 // selection. An edit already open is committed first. The field's
-// accessible name is "Rename". It reports whether the edit is open:
+// accessible name is Strings.Rename ("Rename"). It reports whether the edit is open:
 // false when i is not a row, or when the field could not take the
 // focus (the list is not in a window, or hidden or disabled), in which
 // case no edit is left open.
@@ -79,7 +79,7 @@ func (l *List) BeginEdit(i int) bool {
 	l.ScrollToRow(i)
 	orig := l.label(i)
 	f := NewTextField("")
-	f.Label = "Rename"
+	f.Label = stringsOf(l).Rename
 	f.SetText(orig)
 	f.Select(0, len(f.Text()))
 	f.OnSubmit = func(string) { l.EndEdit(true) }

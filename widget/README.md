@@ -420,8 +420,11 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Access(c \*AccessContext)](<#List.Access>)
   - [func (l \*List) AccessRequest(key int, r a11y.Request) bool](<#List.AccessRequest>)
   - [func (l \*List) Arrange()](<#List.Arrange>)
+  - [func (l \*List) BeginEdit(i int) bool](<#List.BeginEdit>)
   - [func (l \*List) ChildOffset() gfx.Point](<#List.ChildOffset>)
   - [func (l \*List) Count() int](<#List.Count>)
+  - [func (l \*List) EditingRow() int](<#List.EditingRow>)
+  - [func (l \*List) EndEdit(commit bool)](<#List.EndEdit>)
   - [func (l \*List) Event(e Event) bool](<#List.Event>)
   - [func (l \*List) Intercepts(p gfx.Point) bool](<#List.Intercepts>)
   - [func (l \*List) IsSelected(i int) bool](<#List.IsSelected>)
@@ -5327,7 +5330,9 @@ type LazyStyler interface {
 
 List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled).
 
-Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi.
+Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi. Typing letters moves the selection to the next row whose label (Text) starts with them (type\-ahead; NoTypeAhead turns it off).
+
+With OnRename set, F2 or a slow second click on the selected row renames it in place; see BeginEdit.
 
 With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place.
 
@@ -5363,6 +5368,14 @@ type List struct {
     // first row) to Count() (after the last), in indices from before
     // the move. Apply it with MoveRows.
     OnMove func(rows []int, to int)
+    // OnRename is called when an inline rename (BeginEdit) is committed
+    // with a new label for row i; the application renames its item and
+    // calls Refresh, or leaves it as it was to reject the name. Setting
+    // it turns on F2 and slow-click rename.
+    OnRename func(i int, text string)
+    // NoTypeAhead turns off type-ahead: letters typed in the list then
+    // do not move the selection.
+    NoTypeAhead bool
     // contains filtered or unexported fields
 }
 ```
@@ -5433,6 +5446,50 @@ func (l *List) Arrange()
 
 Arrange places the List's children in its bounds (Widget).
 
+<a name="List.BeginEdit"></a>
+### func (\*List) BeginEdit
+
+```go
+func (l *List) BeginEdit(i int) bool
+```
+
+BeginEdit starts an inline rename of row i: a text field holding the row's label, all of it selected, covers the row and takes the keyboard focus. Enter, or a click elsewhere, commits it and Escape cancels it; a commit that changed the text calls OnRename. The label comes from Text (a Tree's RowLabel), which a list that draws its rows with PaintRow or Row can set for this. BeginEdit scrolls the row into view and puts the keyboard cursor on it, without changing the selection. An edit already open is committed first. It reports whether i is a row.
+
+F2 on the cursor row and a slow second click on the selected row call BeginEdit when OnRename is set; call it yourself for a Rename menu item.
+
+<details><summary>Example</summary>
+<p>
+
+A list of notes the user renames in place, with F2, a slow second click, or a Rename menu item that calls BeginEdit. Typing a note's first letters selects it (type\-ahead needs no setup).
+
+```go
+package main
+
+import (
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	notes := []string{"Groceries", "Ideas", "Recipes"}
+	list := widget.NewList(len(notes), func(i int) string { return notes[i] })
+	list.OnRename = func(i int, name string) {
+		if strings.TrimSpace(name) == "" {
+			return // reject: the row keeps its old name
+		}
+		notes[i] = name
+		list.Refresh()
+	}
+	list.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Rename", Action: func() { list.BeginEdit(list.SelectedIndex()) }}}
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="List.ChildOffset"></a>
 ### func (\*List) ChildOffset
 
@@ -5450,6 +5507,24 @@ func (l *List) Count() int
 ```
 
 Count returns the number of rows set by NewList or SetCount.
+
+<a name="List.EditingRow"></a>
+### func (\*List) EditingRow
+
+```go
+func (l *List) EditingRow() int
+```
+
+EditingRow returns the row an inline rename is open on, or \-1.
+
+<a name="List.EndEdit"></a>
+### func (\*List) EndEdit
+
+```go
+func (l *List) EndEdit(commit bool)
+```
+
+EndEdit ends an inline rename started by BeginEdit, if one is open. With commit set, a text that differs from the row's label is passed to OnRename; otherwise the edit is dropped. The list takes back the keyboard focus if the editor had it.
 
 <a name="List.Event"></a>
 ### func (\*List) Event
@@ -10325,7 +10400,7 @@ SetChildren replaces the items. Separators among them are turned upright to divi
 
 Tree shows a hierarchy as an expandable, virtualized list. N is the node type: anything comparable (a pointer, an ID, a path). The tree asks for children only of expanded nodes, so huge or lazy hierarchies are fine. The hierarchy may contain cycles (a node that is its own ancestor): such a node is shown as a leaf where it repeats.
 
-Keyboard: as List, plus Right expands (or moves to the first child) and Left collapses (or moves to the parent).
+Keyboard: as List, plus Right expands (or moves to the first child) and Left collapses (or moves to the parent). Type\-ahead and inline rename (BeginEdit, OnRename) work as in List, on RowLabel; OnRename gets the row, and Node(i) names the node.
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 

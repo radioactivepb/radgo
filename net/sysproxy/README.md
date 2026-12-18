@@ -134,6 +134,8 @@ func (r *Resolver) Proxy(req *http.Request) (*url.URL, error)
 
 Proxy returns the proxy URL for req, or nil for a direct connection, with the signature of [net/http.Transport.Proxy](<https://pkg.go.dev/net/http/#Transport.Proxy>). It returns an error only from the environment fallback (a malformed HTTP\_PROXY).
 
+The URL may carry a user name and password (GNOME's authentication\-user and authentication\-password, or credentials in a proxy variable): log it with [net/url.URL.Redacted](<https://pkg.go.dev/net/url/#URL.Redacted>), not String.
+
 <a name="Resolver.Status"></a>
 ### func (\*Resolver) Status
 

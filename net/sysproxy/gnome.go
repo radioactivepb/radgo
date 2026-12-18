@@ -43,7 +43,7 @@ func (g *gnomeSettings) auto() bool   { return g.mode == "auto" }
 // proxy picks the proxy for u from manual settings, as the schema says:
 // the http proxy for http, the https proxy for https (else the http
 // proxy), and the SOCKS proxy for anything those leave out, other
-// schemes included.
+// schemes included. The result is the caller's own copy.
 func (g *gnomeSettings) proxy(u *url.URL) *url.URL {
 	if g.ignore.match(u) {
 		return nil
@@ -61,7 +61,13 @@ func (g *gnomeSettings) proxy(u *url.URL) *url.URL {
 	if p == nil {
 		p = g.socks
 	}
-	return p
+	if p == nil {
+		return nil
+	}
+	// A copy, so a caller changing the URL does not change the cached
+	// settings. url.Userinfo is immutable, so sharing it is safe.
+	c := *p
+	return &c
 }
 
 // dconfDB is one database of the dconf profile.

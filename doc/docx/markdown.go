@@ -211,6 +211,9 @@ func (m *mdWriter) inlines(runs []Run) string {
 			b.WriteString("[^" + strconv.Itoa(n) + "]")
 			continue
 		case r.PageBreak:
+			if pageBreakInside(runs, i, b.Len() > 0) {
+				b.WriteString("\\\n")
+			}
 			continue
 		case r.Image != nil:
 			url := ""

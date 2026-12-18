@@ -68,8 +68,9 @@
 // desktop's dark mode and accent colour, and file dialogs work. Not yet:
 // NewPopup returns ErrNoPopups (package widget then draws menus and
 // tooltips inside the window), drag and drop (StartDrag reports false
-// and nothing is dropped), inline input method composition (the input
-// method shows its own composition window and commits arrive as
-// TextEvents), and a primary selection (it is kept inside the app).
+// and nothing is dropped) and a primary selection (it is kept inside
+// the app). Input methods (IMM32) compose inline at the caret, as on
+// Wayland and macOS, only in windows that called EnableTextInput and
+// never in password fields; this is untested on real Windows.
 // PLAN.md "Windows backend" has the details.
 package window

@@ -183,27 +183,30 @@ func TestPasswordInputSourceRestore(t *testing.T) {
 	}
 }
 
-// Only a password field keeps the input method out; leaving it for a
-// plain field or for none lets it back in, and repeated calls for the
-// same field (caret moves) change nothing (#159).
+// The input method is attached only while a field that is not a
+// password field has text input on; repeated calls for the same field
+// (caret moves) change nothing (#50, #159).
 func TestIMEGate(t *testing.T) {
 	var g imeGate
 	steps := []struct {
-		spec         *TextInputSpec
-		off, changed bool
+		spec        *TextInputSpec
+		on, changed bool
 	}{
-		{&TextInputSpec{}, false, false},
-		{&TextInputSpec{Password: true}, true, true},
-		{&TextInputSpec{Password: true, Cursor: 3}, true, false},
-		{nil, false, true},
-		{&TextInputSpec{Password: true}, true, true},
-		{&TextInputSpec{}, false, true},
+		{nil, false, false}, // a new window starts detached
+		{&TextInputSpec{}, true, true},
+		{&TextInputSpec{Cursor: 2}, true, false},
+		{&TextInputSpec{Password: true}, false, true},
+		{&TextInputSpec{Password: true, Cursor: 3}, false, false},
 		{nil, false, false},
+		{&TextInputSpec{}, true, true},
+		{nil, false, true},
+		{&TextInputSpec{Password: true}, false, false},
+		{&TextInputSpec{}, true, true},
 	}
 	for i, s := range steps {
-		off, changed := g.set(s.spec)
-		if off != s.off || changed != s.changed {
-			t.Errorf("step %d: set(%+v) = %v, %v; want %v, %v", i, s.spec, off, changed, s.off, s.changed)
+		on, changed := g.set(s.spec)
+		if on != s.on || changed != s.changed {
+			t.Errorf("step %d: set(%+v) = %v, %v; want %v, %v", i, s.spec, on, changed, s.on, s.changed)
 		}
 	}
 }

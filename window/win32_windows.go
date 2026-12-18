@@ -48,8 +48,8 @@ import (
 // long over a frame makes the drag stutter. Other modal loops (the
 // system menu, window menus) still stop drawing until they end. Popups
 // are not native windows yet (NewPopup returns ErrNoPopups, so widget
-// draws menus inside the window), input methods use the system's
-// default composition window, and drag and drop is not supported.
+// draws menus inside the window), and drag and drop is not supported.
+// Input methods compose inline (ime_windows.go).
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -136,6 +136,9 @@ type winBackend struct {
 	keysDown []keyDown
 	surr     uint16 // pending high surrogate of WM_CHAR
 	closed   bool
+
+	caretOwner     *winWindow // has the hidden system caret (ime_windows.go)
+	caretW, caretH int32
 
 	ui    *uiThread
 	modal int  // windows inside a size/move modal loop
@@ -328,9 +331,10 @@ type winWindow struct {
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
 
-	// ime records whether a password field has the input method
-	// detached; winWin.textInput reads and sets it on the app goroutine.
-	ime imeGate
+	// Input methods (ime_windows.go), UI thread only.
+	ime   imeGate        // whether the input method is attached
+	text  *TextInputSpec // the field with text input on; nil when off or a password field
+	track imeTrack       // the preedit last sent
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -346,6 +350,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 		return nil, fmt.Errorf("window: CreateWindowEx: %w", err)
 	}
 	ww.hwnd = h
+	ww.detachIME() // until EnableTextInput
 	b.windows = append(b.windows, ww)
 	w.scale = float64(win32.GetDpiForWindow(h)) / 96
 	if w.scale != scale { // created on a monitor with another DPI
@@ -412,6 +417,9 @@ func (ww *winWindow) pos(x, y int32) (float64, float64) {
 
 func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	b, w := ww.b, ww.w
+	if r, done := ww.imeMessage(h, msg, wp, lp); done {
+		return r, true
+	}
 	switch msg {
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})
@@ -463,14 +471,17 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 		ww.sync()
 		ww.refreshRate()
+		ww.placeIME()
 		return 0, true
 	case win32.WM_SETFOCUS:
 		b.focus = ww
+		ww.placeIME() // takes the system caret
 		w.focused = true
 		b.app.push(FocusEvent{w, true})
 		return 0, true
 	case win32.WM_KILLFOCUS:
 		b.releaseKeys(ww)
+		b.dropCaret(ww)
 		if b.focus == ww {
 			b.focus = nil
 		}
@@ -613,6 +624,7 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 	x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
 	ww.lastX, ww.lastY = x, y
 	if pressed {
+		ww.completeIME() // the commit goes to the field before the click moves the focus
 		if len(ww.held) == 0 {
 			win32.SetCapture(ww.hwnd)
 		}
@@ -849,6 +861,7 @@ func (ww *winWindow) pending() bool { return ww.frameWait }
 
 func (ww *winWindow) close() {
 	b := ww.b
+	b.dropCaret(ww)
 	if b.focus == ww {
 		b.focus = nil
 		b.keysDown = b.keysDown[:0]
@@ -873,32 +886,6 @@ func (ww *winWindow) close() {
 
 func (ww *winWindow) reposition(PopupOptions) bool { return false }
 func (ww *winWindow) acceptDrop(string)            {}
-
-// detachIME keeps the input method out of a password field, as
-// ES_PASSWORD does for an edit control (#159): with off set the window's
-// input context is detached, so an IME or TSF text service neither shows
-// the password in its composition window nor learns it, and keys are
-// typed with the keyboard layout as WM_CHAR. Otherwise the default
-// context is attached again. Other fields need nothing more: the IME
-// composes in its own window and commits as WM_CHAR. winWin.textInput
-// decides when (imeGate); this runs on the window's thread, which Imm
-// calls need.
-func (ww *winWindow) detachIME(off bool) {
-	if ww.destroyed {
-		return
-	}
-	if off {
-		// Drop a composition begun in the field before, so that it is
-		// not committed into the password field.
-		if c := win32.ImmGetContext(ww.hwnd); c != 0 {
-			_ = win32.ImmNotifyIME(c, win32.NI_COMPOSITIONSTR, win32.CPS_CANCEL, 0)
-			win32.ImmReleaseContext(ww.hwnd, c)
-		}
-		_ = win32.ImmAssociateContextEx(ww.hwnd, 0, 0)
-		return
-	}
-	_ = win32.ImmAssociateContextEx(ww.hwnd, 0, win32.IACE_DEFAULT)
-}
 
 func (ww *winWindow) startDrag(map[string][]byte) bool {
 	return false
@@ -946,7 +933,7 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 		code |= 0x100
 	}
 	if vk == win32.VK_PROCESSKEY || vk == win32.VK_PACKET {
-		return // the input method has the key; text follows as WM_CHAR
+		return // the input method has the key; its text follows as IMEEvents
 	}
 	key := winKey(vk, scan, ext)
 	repeat := pressed && lp&(1<<30) != 0

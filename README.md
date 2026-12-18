@@ -762,9 +762,10 @@ useful under a headless compositor.
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups are not native yet (`NewPopup` returns
   `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
-  window), there is no drag and drop, the input method shows its own
-  composition window instead of inline preedit, there is no primary
-  selection outside the app and no accessibility. Content is redrawn during a live resize or move
+  window), there is no drag and drop, no primary
+  selection outside the app and no accessibility. Input methods compose
+  inline at the caret in windows that called `EnableTextInput` (IMM32,
+  issue #50), untested on real Windows. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on
   real Windows. PLAN.md "Windows backend" has
   the plan.

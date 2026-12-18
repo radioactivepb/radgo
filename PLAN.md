@@ -960,8 +960,8 @@ Next, in order:
    ./examples/widgets) and reports what breaks.
 2. Native popups (layered WS_POPUP windows, design below); NewPopup
    returns ErrNoPopups now, so menus draw inside the window.
-3. IMM32 inline preedit (design below); now the IME shows its own
-   composition window and commits arrive as WM_CHAR text.
+3. IMM32 inline preedit: built on v2-50-windows-ime (issue #50,
+   window/ime_windows.go), untested on real Windows; see "IME" below.
 4. A Windows stand-in for sys/portal so apps/notes builds.
 5. OLE drag and drop and IFileDialog via a `sys/com`, UIA later.
 
@@ -1006,12 +1006,19 @@ Design notes (from the first pass; popups and IME not built yet):
   swallowed (except Alt+Space). Mouse: TrackMouseEvent for leave,
   SetCapture while buttons are held, X buttons, wheel delta/120 lines
   (Precise when not a multiple of 120), wheel coords via ScreenToClient.
-- IME (IMM32): ImmAssociateContextEx off unless EnableTextInput;
-  WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW;
-  WM_IME_COMPOSITION GCS_RESULTSTR -> Commit, GCS_COMPSTR +
-  GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
-  DefWindowProc (no duplicate WM_CHAR); candidate window placed with
-  ImmSetCandidateWindow CFS_EXCLUDE at the caret.
+- IME (IMM32, built, issue #50): ImmAssociateContextEx off from window
+  creation and after DisableTextInput, on (IACE_DEFAULT) for a field
+  that is not a password field (imeGate); WM_IME_SETCONTEXT clears
+  ISC_SHOWUICOMPOSITIONWINDOW; WM_IME_COMPOSITION GCS_RESULTSTR ->
+  Commit, GCS_COMPSTR + GCS_CURSORPOS -> Preedit (UTF-16 to byte
+  offsets), lParam 0 -> cancel, not passed to DefWindowProc (no
+  duplicate WM_CHAR); composition window CFS_POINT and candidate window
+  CFS_EXCLUDE at the caret in client device pixels, re-placed on each
+  EnableTextInput, composition start, focus and DPI change; a hidden
+  system caret follows it; IMR_QUERYCHARPOSITION answered with the
+  caret in screen pixels; a mouse press commits the shown preedit
+  before the press. Decoding in window/ime_win.go, tested everywhere.
+  Design in the ime_windows.go comment.
 - Popups: WS_POPUP + WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW (TRANSPARENT
   when Passive), owned by the top-level, UpdateLayeredWindow with
   per-pixel alpha, placed with PlacePopup in the monitor work area.

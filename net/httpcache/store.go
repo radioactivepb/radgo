@@ -51,7 +51,8 @@ type Meta struct {
 }
 
 // Store keeps cache entries for a Transport, by the keys PartitionKey
-// returns. Implementations must be safe for concurrent use.
+// returns (with a prefix for a request with a Host override; see
+// [Transport.RoundTrip]). Implementations must be safe for concurrent use.
 //
 // The Transport treats any error from Get as a miss and ignores errors
 // from Put, UpdateMeta and Delete, so a Store may refuse or lose entries

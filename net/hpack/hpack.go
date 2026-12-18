@@ -268,8 +268,12 @@ func (e *Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte 
 // A Decoder is for one goroutine at a time; set its fields before the
 // first Decode.
 type Decoder struct {
-	dyn     []HeaderField // newest first
-	size    int
+	// The dynamic table is a ring, so that an insert moves nothing (#525):
+	// its n entries start at ring[head], the oldest, and wrap around.
+	// len(ring) is zero or a power of two.
+	ring    []HeaderField
+	head, n int
+	size    int // sum of the entries' Size
 	maxSize int // current table size limit
 	allowed int // limit we advertised (SETTINGS_HEADER_TABLE_SIZE)
 	// MaxString bounds each string literal's encoded length, in bytes (a
@@ -322,17 +326,32 @@ func NewDecoder(maxSize int) *Decoder {
 }
 
 func (d *Decoder) evict() {
-	for d.size > d.maxSize && len(d.dyn) > 0 {
-		last := d.dyn[len(d.dyn)-1]
-		d.size -= last.Size()
-		d.dyn = d.dyn[:len(d.dyn)-1]
+	for d.size > d.maxSize && d.n > 0 {
+		d.size -= d.ring[d.head].Size()
+		d.ring[d.head] = HeaderField{} // let go of the strings
+		d.head = (d.head + 1) & (len(d.ring) - 1)
+		d.n--
 	}
 }
 
 func (d *Decoder) insert(f HeaderField) {
-	d.dyn = append([]HeaderField{f}, d.dyn...)
+	if d.n == len(d.ring) {
+		d.grow()
+	}
+	d.ring[(d.head+d.n)&(len(d.ring)-1)] = f
+	d.n++
 	d.size += f.Size()
+	// An entry larger than the whole table goes too, which leaves the
+	// table empty (RFC 7541 4.4).
 	d.evict()
+}
+
+// grow doubles the ring and moves the entries to its start, oldest first.
+func (d *Decoder) grow() {
+	ring := make([]HeaderField, max(8, 2*len(d.ring)))
+	k := copy(ring, d.ring[d.head:])
+	copy(ring[k:], d.ring[:d.head])
+	d.ring, d.head = ring, 0
 }
 
 func (d *Decoder) at(i uint64) (HeaderField, error) {
@@ -342,11 +361,11 @@ func (d *Decoder) at(i uint64) (HeaderField, error) {
 	if i <= uint64(len(StaticTable)) {
 		return StaticTable[i-1], nil
 	}
-	j := i - uint64(len(StaticTable)) - 1
-	if j >= uint64(len(d.dyn)) {
+	j := i - uint64(len(StaticTable)) - 1 // 0 is the newest entry
+	if j >= uint64(d.n) {
 		return HeaderField{}, fmt.Errorf("hpack: index %d out of range", i)
 	}
-	return d.dyn[j], nil
+	return d.ring[(d.head+d.n-1-int(j))&(len(d.ring)-1)], nil
 }
 
 // Decode decodes a complete header block.

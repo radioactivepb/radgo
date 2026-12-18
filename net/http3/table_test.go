@@ -222,6 +222,16 @@ func TestRequestFieldsTable(t *testing.T) {
 		{"colon in header name", mk("GET", "https://e.test/", nil, "a:b", "v"), nil, "invalid header name"},
 		{"newline in value", mk("GET", "https://e.test/", nil, "X", "a\nb"), nil, "invalid value"},
 		{"nul in value", mk("GET", "https://e.test/", nil, "X", "a\x00b"), nil, "invalid value"},
+		{"CR LF in Host (#532)", func() *http.Request {
+			r := mk("GET", "https://e.test/", nil)
+			r.Host = "e.test\r\nx-injected: 1"
+			return r
+		}(), nil, "invalid Host"},
+		{"method is not a token (#532)", func() *http.Request {
+			r := mk("GET", "https://e.test/", nil)
+			r.Method = "GET /admin HTTP/1.1\r\nx: y"
+			return r
+		}(), nil, "invalid method"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

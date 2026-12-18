@@ -366,6 +366,32 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 	if err != nil {
 		return nil, err
 	}
+	return roundTrip(ctx, s, req)
+}
+
+// reqStream is the part of *quic.Stream that a request uses. Tests put a
+// fake in its place.
+type reqStream interface {
+	io.Reader
+	io.Writer
+	Close() error // ends the send side with a FIN
+	CancelWrite(code uint64)
+	CancelRead(code uint64)
+}
+
+// sendState is shared by a response Body and the goroutine that sends the
+// request body. That goroutine can outlive the response: a server may
+// answer in full before it has read the request (RFC 9114 4.1). ctx must
+// keep its hold on the stream until both are finished, and Body.Close
+// must be able to tell whether there is still an upload to stop (#527).
+type sendState struct {
+	mu       sync.Mutex
+	sending  bool // the goroutine has not ended the send side yet
+	respDone bool // the response was read to io.EOF
+}
+
+// roundTrip is RoundTrip on the request stream s, which it owns.
+func roundTrip(ctx context.Context, s reqStream, req *Request) (*Response, error) {
 	stop := context.AfterFunc(ctx, func() {
 		s.CancelWrite(ErrCodeRequestCancelled)
 		s.CancelRead(ErrCodeRequestCancelled)
@@ -383,9 +409,26 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 	if _, err := s.Write(head); err != nil {
 		return fail(err)
 	}
+	var snd *sendState // nil: no request body goroutine
 	if req.Body == nil {
 		s.Close()
 	} else {
+		snd = &sendState{sending: true}
+		// finish ends the send side, with a FIN if the whole body was
+		// sent, and lets go of ctx if the response is finished too. The
+		// FIN is sent under the lock so that Body.Close never resets a
+		// request that was just sent in full.
+		finish := func(fin bool) {
+			snd.mu.Lock()
+			if fin {
+				s.Close()
+			}
+			snd.sending = false
+			if snd.respDone {
+				stop()
+			}
+			snd.mu.Unlock()
+		}
 		go func() {
 			buf := make([]byte, 32<<10)
 			for {
@@ -394,15 +437,17 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 					f := quic.AppendVarint(nil, frameData)
 					f = quic.AppendVarint(f, uint64(n))
 					if _, werr := s.Write(append(f, buf[:n]...)); werr != nil {
+						finish(false)
 						return
 					}
 				}
 				if err == io.EOF {
-					s.Close()
+					finish(true)
 					return
 				}
 				if err != nil {
 					s.CancelWrite(ErrCodeRequestCancelled)
+					finish(false)
 					return
 				}
 			}
@@ -413,7 +458,7 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 	if err != nil {
 		return fail(err)
 	}
-	body := &Body{s: s, br: br, stop: stop}
+	body := &Body{s: s, br: br, stop: stop, snd: snd}
 	if !noResponseBody(firstField(req.Fields, ":method"), resp.Status) {
 		body.expect(firstField(resp.Fields, "content-length"))
 	}
@@ -485,11 +530,12 @@ func readResponseHead(br *bufio.Reader) (*Response, error) {
 // Body is a response body, from [Response]. It is not safe for concurrent
 // use. Trailer is set once Read has returned io.EOF.
 type Body struct {
-	s       *quic.Stream
+	s       reqStream
 	br      *bufio.Reader
 	left    uint64
 	err     error
-	stop    func() bool
+	stop    func() bool // removes the context's hold on the stream
+	snd     *sendState  // nil when there is no request body goroutine
 	Trailer []HeaderField
 
 	// want is the declared Content-Length when checked is set; got counts
@@ -554,7 +600,7 @@ func (b *Body) Read(p []byte) (int, error) {
 					continue
 				}
 				b.err = io.EOF
-				b.stop()
+				b.release()
 			} else {
 				b.err = err
 			}
@@ -612,15 +658,42 @@ func (b *Body) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// release is called when the response has been read to io.EOF: the
+// context lets go of the stream, unless the request body is still being
+// sent. Then the context keeps covering the upload, and the sending
+// goroutine removes the hold when it ends.
+func (b *Body) release() {
+	if b.snd == nil {
+		b.stop()
+		return
+	}
+	b.snd.mu.Lock()
+	b.snd.respDone = true
+	if !b.snd.sending {
+		b.stop()
+	}
+	b.snd.mu.Unlock()
+}
+
 // Close releases the body. If it was not read to io.EOF, the rest is
 // abandoned: the stream is reset in both directions, which also stops
-// sending the request body. Close always returns nil and may be called
-// more than once.
+// sending the request body. If it was read to io.EOF while the request
+// body is still being sent (the server answered before it had read the
+// whole request), Close stops that upload by resetting the send side with
+// H3_REQUEST_CANCELLED; a request already sent in full is left alone.
+// Close always returns nil and may be called more than once.
 func (b *Body) Close() error {
+	// After Close there is nothing left for the context to cancel.
 	b.stop()
 	if b.err != io.EOF {
 		b.s.CancelRead(ErrCodeRequestCancelled)
 		b.s.CancelWrite(ErrCodeRequestCancelled)
+	} else if b.snd != nil {
+		b.snd.mu.Lock()
+		if b.snd.sending {
+			b.s.CancelWrite(ErrCodeRequestCancelled)
+		}
+		b.snd.mu.Unlock()
 	}
 	return nil
 }

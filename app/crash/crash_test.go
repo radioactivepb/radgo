@@ -310,6 +310,28 @@ func TestNoHeader(t *testing.T) {
 	}
 }
 
+// readLog reads only the end of a large file, skips lines that are too
+// long to be ours without giving up on the rest, and keeps the newest n.
+func TestReadLogBounded(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "run")
+	log0 := "1 old\n" + strings.Repeat("x", maxLogRead+100) + "\n2 b\n3 c\n"
+	log1 := "4 d\n" + strings.Repeat("y", maxLogLine+100) + "\n5 e\n"
+	if err := os.WriteFile(base+".log0", []byte(log0), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(base+".log1", []byte(log1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readLog(base, 3)
+	if want := []string{"c", "d", "e"}; err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("readLog = %q, %v; want %q", got, err, want)
+	}
+	got, err = readLog(base, 10)
+	if want := []string{"b", "c", "d", "e"}; err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("readLog(10) = %q, %v; want %q (the start of a large file is not read)", got, err, want)
+	}
+}
+
 func TestRing(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "run")
 	g := &ring{base: base, lines: 3}

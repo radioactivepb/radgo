@@ -5,7 +5,8 @@
 # Usage:  bash run-smoke-2.0.sh [--auto-only | --manual-only] [--only M3,M9] [--with-optional] [--help]
 #   --auto-only      run only the automatic items (no questions; you can walk away)
 #   --manual-only    run only the items that need your eyes or hands
-#   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MZ | F1..F13, F8B, F10B, F10C, FX1..FX4, FC1..FC5, FZ; on a Pi the F list minus F5, F6, F13, FC3, FC5 and FX1..FX4)
+#   --only IDS       comma list of item IDs (M1..M13, M6B, MC1..MC6, MP1..MP3, MZ | F1..F13, F8B, F10B, F10C, FX1..FX4, FC1..FC5, FP1..FP6, FZ;
+#                    on a Pi the F list minus F5, F6, F13, FC3, FC5 and FX1..FX4; FP5 and FP6 run on the Pi only)
 #   --with-optional  also run the items marked optional (they are skipped by default)
 #   --start-at ID    start at item ID and skip every item before it in the run order
 #                    (a hands item such as M8 also skips all of part 1, the automatic tests)
@@ -54,7 +55,7 @@ while [ $# -gt 0 ]; do
     --only=*) ONLY=$(printf '%s' "${1#--only=}" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
     --start-at) shift; START_AT=$(printf '%s' "$1" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
     --start-at=*) START_AT=$(printf '%s' "${1#--start-at=}" | tr "[:lower:]" "[:upper:]" | tr -d ' ') ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
   esac
   shift
@@ -137,20 +138,23 @@ detect_compositor() {
 
 # AUTO_IDS run by themselves. MANUAL_IDS need your eyes (EYES) or your hands (HANDS).
 if [ "$OSNAME" = mac ]; then
-  AUTO_IDS="M1 M2 M6 M6B MC1 MC2"
+  AUTO_IDS="M1 M2 M6 M6B MC1 MC2 MP1 MP2 MP3"
   MANUAL_IDS="M3 M4 M5 M7 M8 M9 M10 M11 M12 M13 MC3 MC4 MC5 MC6"
   OPTIONAL_IDS="M4 M6B M12 M13 MC1 MC2 MC3 MC4 MC5 MC6"
   LAST_ID=MZ
 else
-  AUTO_IDS="F1 F2 F4 F8 F8B FX1 FC5"
+  AUTO_IDS="F1 F2 F4 F8 F8B FX1 FC5 FP1 FP2 FP3 FP4"
   MANUAL_IDS="F3 F5 F6 F7 F9 F10 F10B F10C F11 F12 F13 FX2 FX3 FX4 FC1 FC2 FC3 FC4"
   OPTIONAL_IDS="F3 F4 F6 F8B F12 FC1 FC2 FC3 FC4 FC5"
   LAST_ID=FZ
   PI_SKIP=""
+  # FP5 and FP6 are arm only (the Pi); on Fedora they are recorded as SKIP.
+  NOTPI_SKIP="FP5 FP6"
   if [ "$DISTRO" = rpios ]; then
+    NOTPI_SKIP=""
     # Raspberry Pi 5: the Fedora list minus the KDE, x86 and Fedora-only items, which are recorded as SKIP.
     PI_SKIP="F5 F6 F13 FC3 FC5 FX1 FX2 FX3 FX4"
-    AUTO_IDS="F1 F2 F4 F8 F8B"
+    AUTO_IDS="F1 F2 F4 F8 F8B FP1 FP2 FP3 FP4 FP5 FP6"
     MANUAL_IDS="F3 F7 F9 F10 F10B F10C F11 F12 FC1 FC2 FC4"
     OPTIONAL_IDS="F3 F4 F8B F12 FC1 FC2 FC4"
   fi
@@ -170,6 +174,7 @@ pi_skip_reason() {
     FC3) echo "needs kscreen-doctor (KDE); not run on the Pi" ;;
     FC5) echo "the 32-bit x86 loader does not exist on arm64" ;;
     FX1|FX2|FX3|FX4) echo "X11 backend items are Fedora only (Josh's list)" ;;
+    FP5|FP6) echo "arm only: they run on the Raspberry Pi (linux/amd64 is what CI runs)" ;;
   esac
 }
 
@@ -213,12 +218,20 @@ item_title() {
     FX4) echo "X11 backend under XWayland: menus and popups" ;;
     FC4) echo "#199 PeerUID as root (optional)" ;;
     FC5) echo "#161 32-bit loader (optional)" ;;
+    MP1) echo "Cocoa and NSAccessibility window tests (the rest of RADUI_E2E)" ;;
+    MP2) echo "race detector on the macOS-only packages (cgo on)" ;;
+    MP3|FP3) echo "system fonts: sysfont scan and pdfcanvas with RADUI_REQUIRE_FONTS" ;;
+    FP1) echo "Wayland e2e tests in a private headless sway and Weston" ;;
+    FP2) echo "Wayland e2e tests on this desktop's compositor" ;;
+    FP4) echo "AT-SPI: TestPyatspi with the real registry" ;;
+    FP5) echo "sys/ffi on arm64: fake cgo, real cgo and -race" ;;
+    FP6) echo "32-bit ARM (GOARCH=arm) short tests, both repos" ;;
   esac
 }
 item_kind() { # AUTO, EYES or HANDS
   case "$1" in
     M5|F6|F13) echo EYES ;;
-    M1|M2|M6|M6B|MC1|MC2|MZ|F1|F2|F4|F8|F8B|FX1|FC5|FZ) echo AUTO ;;
+    M1|M2|M6|M6B|MC1|MC2|MP1|MP2|MP3|MZ|F1|F2|F4|F8|F8B|FX1|FC5|FP[1-6]|FZ) echo AUTO ;;
     *) echo HANDS ;;
   esac
 }
@@ -299,7 +312,7 @@ restore_scale() {
 }
 remove_test_dirs() {
   local d
-  for d in t t-fp "a b" notes notes2 home arch voiceover; do rm -rf "${BASE:?}/$d"; done
+  for d in t t-fp "a b" notes notes2 home arch voiceover wl; do rm -rf "${BASE:?}/$d"; done
   rm -f "$BIN/dbus.test"
 }
 cleanup() {
@@ -431,7 +444,7 @@ setup() {
     echo "ERROR: 'go' is not installed (or not on PATH)."
     if [ "$OSNAME" = mac ]; then echo "Install it with:  brew install go   then open a new Terminal and re-run."
     elif [ "$DISTRO" = rpios ]; then pi_install_help
-    else echo "Install it with:  sudo dnf install -y golang git gcc wl-clipboard orca libsecret glib2 kscreen python3 kwrite"; fi
+    else echo "Install it with:  sudo dnf install -y golang git gcc wl-clipboard orca libsecret glib2 kscreen python3 kwrite sway weston python3-pyatspi"; fi
     exit 1
   fi
   if [ "$DISTRO" = rpios ]; then
@@ -480,7 +493,7 @@ setup() {
 }
 
 # Raspberry Pi OS: the exact install commands.
-PI_APT_LINE="sudo apt update && sudo apt install -y golang git gcc wl-clipboard orca python3-pyatspi libsecret-tools libglib2.0-bin mousepad"
+PI_APT_LINE="sudo apt update && sudo apt install -y golang git gcc wl-clipboard orca python3-pyatspi libsecret-tools libglib2.0-bin mousepad sway weston"
 pi_go_tarball_help() {
   echo "Install Go from the Go website instead (arm64), in this order:"
   echo "  cd ~/Downloads/radtest-2.0 && curl -fLO https://go.dev/dl/go1.26.12.linux-arm64.tar.gz"
@@ -940,6 +953,227 @@ item_FC5() {
   rec "$id" "$res" "$notes"
 }
 
+# ---------- platform items (MP, FP): tests CI has no runner for ----------
+# CI runs linux/amd64 only (go test -race, 386 short tests, Xvfb X11 e2e,
+# Mesa ffi). These items run what only a real Mac, a Wayland desktop or an
+# arm machine can: the RADUI_E2E window tests, the race detector on code
+# CI never compiles, the real system fonts and the real AT-SPI registry.
+
+# expect_pass NAMES...: each named test PASSes in the last go test run; a
+# SKIP of any test, a FAIL, a panic or a non-zero exit is a FAIL.
+expect_pass() {
+  local t s
+  for t in "$@"; do grep -qE "^ *--- PASS: $t " "$STEP_OUT" || bad "$t did not PASS"; done
+  s=$(grep -oE -- '--- SKIP: [A-Za-z0-9_/.=-]+' "$STEP_OUT" | cut -d' ' -f3 | tr '\n' ' ')
+  [ -n "$s" ] && bad "SKIP counts as FAIL here: $s"
+  grep -qE '^(--- FAIL|FAIL|panic)' "$STEP_OUT" && bad "FAIL or panic lines"
+  [ "$LAST_RC" -ne 0 ] && bad "go test exit $LAST_RC"
+}
+
+# plat_pkgs DIR: the packages in DIR whose files on this machine differ
+# from linux/amd64's (what CI tests), one import path per line.
+plat_pkgs() {
+  local f='{{.ImportPath}} {{join .GoFiles ","}} {{join .TestGoFiles ","}} {{join .XTestGoFiles ","}} {{join .SFiles ","}}'
+  ( cd "$1" && go list -e -f "$f" ./... | sort > "$BASE/tmp/pl-here" &&
+    GOOS=linux GOARCH=amd64 go list -e -f "$f" ./... | sort > "$BASE/tmp/pl-ci" ) 2>>"$CUR_LOG"
+  comm -23 "$BASE/tmp/pl-here" "$BASE/tmp/pl-ci" | cut -d' ' -f1
+  rm -f "$BASE/tmp/pl-here" "$BASE/tmp/pl-ci"
+}
+
+# race_plat: go test -race -short (cgo on) on plat_pkgs of both repos; adds to res/notes.
+race_plat() {
+  local repo pk n
+  for repo in "$LIB" "$UI"; do
+    pk=$(plat_pkgs "$repo")
+    n=$(printf '%s' "$pk" | grep -c .)
+    echo "$(basename "$repo"): $n package(s) with files CI never tests: $(echo $pk | tr '\n' ' ')" | tee -a "$CUR_LOG"
+    [ "$n" = 0 ] && continue
+    # shellcheck disable=SC2086
+    runlog "$repo" env CGO_ENABLED=1 go test -race -short -count=1 -timeout 20m $pk
+    [ "$LAST_RC" -ne 0 ] && bad "$(basename "$repo") -race: exit $LAST_RC"
+    grep -qE '^(--- FAIL|FAIL|panic)|WARNING: DATA RACE' "$STEP_OUT" && bad "$(basename "$repo") -race: FAIL, panic or DATA RACE lines"
+    note "$(basename "$repo"): $n package(s) under -race"
+  done
+}
+
+item_MP1() {
+  local id=MP1 res=PASS notes=""
+  begin_item "$id"
+  echo "Small windows open and close by themselves, and an Open panel shows for a second. Please do not click or type until this item prints PASS or FAIL."
+  runlog "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^(TestCocoa(Window|Clipboard|Appearance|Popup|FileDialog|CloseComposing|Drop)E2E|TestIssue262ModalKeyStateE2E)$' ./window
+  expect_pass TestCocoaWindowE2E TestCocoaClipboardE2E TestCocoaAppearanceE2E TestCocoaPopupE2E TestCocoaFileDialogE2E TestCocoaCloseComposingE2E TestCocoaDropE2E TestIssue262ModalKeyStateE2E
+  runlog "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^(TestNSAccessibility|TestTwoAdaptersFocus|TestCloseReleasesViews|TestTreeRowDisclose)$' ./a11y
+  expect_pass TestNSAccessibility TestTwoAdaptersFocus TestCloseReleasesViews TestTreeRowDisclose
+  [ "$res" = PASS ] && notes="8 Cocoa window tests and 4 NSAccessibility tests PASS, no SKIP"
+  rec "$id" "$res" "$notes"
+}
+
+item_MP2() {
+  local id=MP2 res=PASS notes=""
+  begin_item "$id"
+  if ! xcode-select -p >/dev/null 2>&1; then
+    rec "$id" SKIP "the race detector needs a C compiler: run  xcode-select --install  then --only MP2"; return
+  fi
+  race_plat
+  rec "$id" "$res" "$notes"
+}
+
+# MP3 / FP3: the real system fonts (CI's image has none, so these skip there).
+item_fonts() { # id
+  local id="$1" res=PASS notes="" m
+  begin_item "$id"
+  runlog "$LIB" go test -count=1 -v -run '^TestSystem$' ./font/sysfont
+  expect_pass TestSystem
+  m=$(grep -o 'default sans: .*' "$STEP_OUT" | head -n 1)
+  [ -n "$m" ] && note "$m"
+  runlog "$UI" env RADUI_REQUIRE_FONTS=1 go test -count=1 -v ./gfx/pdfcanvas
+  [ "$LAST_RC" -ne 0 ] && bad "gfx/pdfcanvas exit $LAST_RC"
+  grep -qE '^(--- FAIL|FAIL|panic)' "$STEP_OUT" && bad "gfx/pdfcanvas: FAIL or panic lines"
+  if has 'missing font'; then
+    bad "$(grep -o 'missing font: [^(]*' "$STEP_OUT" | head -n 1)(a CJK or Hebrew font: Fedora google-noto-sans-cjk-fonts, Pi OS fonts-noto-cjk)"
+  fi
+  [ "$res" = PASS ] && notes="system fonts found; pdfcanvas font tests PASS with RADUI_REQUIRE_FONTS=1${notes:+; $notes}"
+  rec "$id" "$res" "$notes"
+}
+
+# wl_start KIND DIR: starts a private headless sway or weston with its own
+# XDG_RUNTIME_DIR (DIR), never the desktop's. Sets WL_PID and WL_SOCK (an
+# absolute path: the tests replace XDG_RUNTIME_DIR with their own).
+wl_start() {
+  local kind="$1" rt="$2" i s
+  mkdir -p "$rt" && chmod 700 "$rt"
+  WL_PID=""; WL_SOCK=""
+  case "$kind" in
+    sway)
+      printf 'xwayland disable\n' > "$rt/sway.cfg"
+      env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK XDG_RUNTIME_DIR="$rt" \
+        WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+        sway -c "$rt/sway.cfg" >"$rt/sway.log" 2>&1 </dev/null & ;;
+    weston)
+      env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY XDG_RUNTIME_DIR="$rt" \
+        weston --backend=headless --socket=wayland-radtest --idle-time=0 >"$rt/weston.log" 2>&1 </dev/null & ;;
+  esac
+  WL_PID=$!; BG_PIDS="$BG_PIDS $WL_PID"
+  i=0
+  while [ "$i" -lt 50 ]; do
+    for s in "$rt"/wayland-*; do case "$s" in *.lock) ;; *) [ -S "$s" ] && WL_SOCK=$s ;; esac; done
+    [ -n "$WL_SOCK" ] && return 0
+    kill -0 "$WL_PID" 2>/dev/null || break
+    sleep 0.2; i=$((i+1))
+  done
+  echo "$kind did not start; its log:" | tee -a "$CUR_LOG"; tail -n 20 "$rt/$kind.log" | tee -a "$CUR_LOG"
+  return 1
+}
+wl_stop() {
+  [ -n "$WL_PID" ] || return 0
+  kill_tree "$WL_PID"; sleep 1; kill -9 "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null
+  WL_PID=""
+}
+
+# FP1: radui's Wayland e2e tests, which CI does not run (it has no compositor).
+item_FP1() {
+  local id=FP1 res=PASS notes="" W="$BASE/wl" miss=""
+  begin_item "$id"
+  command -v sway >/dev/null 2>&1 || miss="$miss sway"
+  command -v weston >/dev/null 2>&1 || miss="$miss weston"
+  if [ -n "$miss" ]; then
+    rec "$id" SKIP "missing$miss: $([ "$DISTRO" = rpios ] && echo 'sudo apt install -y sway weston' || echo 'sudo dnf install -y sway weston'), then --only FP1"; return
+  fi
+  rm -rf "$W"; mkdir -p "$W"
+  say "Nothing shows on your screen: the compositors are headless and private to this item."
+  if wl_start sway "$W/rt-sway"; then
+    echo "headless sway at $WL_SOCK" | tee -a "$CUR_LOG"
+    runlog "$UI" env -u DISPLAY RADUI_E2E=1 RADUI_BACKEND=wayland WAYLAND_DISPLAY="$WL_SOCK" go test -count=1 -timeout 10m -v -run '^Test(Clipboard|Desktop|IME|Popup|PopupPointAnchor)E2E$' ./window
+    expect_pass TestClipboardE2E TestDesktopE2E TestIMEE2E TestPopupE2E TestPopupPointAnchorE2E
+    runlog "$UI" env -u DISPLAY RADUI_E2E=1 RADUI_BACKEND=wayland WAYLAND_DISPLAY="$WL_SOCK" SWAYSOCK="$(ls "$W/rt-sway"/sway-ipc.*.sock 2>/dev/null | head -n 1)" go test -count=1 -timeout 10m -v -run '^Test(Damage|TallMenu|PopupMenus|Issue261ClosedRoot)E2E$' ./widget
+    expect_pass TestDamageE2E TestTallMenuE2E TestPopupMenusE2E TestIssue261ClosedRootE2E
+  else
+    bad "headless sway did not start"
+  fi
+  wl_stop
+  # TestStateE2E needs a compositor that honours maximize: sway tiles.
+  if wl_start weston "$W/rt-weston"; then
+    echo "headless Weston at $WL_SOCK" | tee -a "$CUR_LOG"
+    runlog "$UI" env -u DISPLAY RADUI_E2E=1 RADUI_BACKEND=wayland WAYLAND_DISPLAY="$WL_SOCK" go test -count=1 -timeout 10m -v -run '^Test(State|Popup|PopupPointAnchor)E2E$' ./window
+    expect_pass TestStateE2E TestPopupE2E TestPopupPointAnchorE2E
+  else
+    bad "headless Weston did not start"
+  fi
+  wl_stop
+  rm -rf "$W"
+  [ "$res" = PASS ] && notes="12 Wayland e2e tests PASS under headless sway and Weston, no SKIP"
+  rec "$id" "$res" "$notes"
+}
+
+# FP2: the same kind of tests against this desktop's own compositor (KWin, labwc).
+item_FP2() {
+  local id=FP2 res=PASS notes="" wd="${WAYLAND_DISPLAY:-}"
+  begin_item "$id"
+  if [ -z "$wd" ] || [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    rec "$id" FAIL "WAYLAND_DISPLAY or XDG_RUNTIME_DIR is not set: run this from a terminal inside the Wayland session"; return
+  fi
+  case "$wd" in /*) ;; *) wd="$XDG_RUNTIME_DIR/$wd" ;; esac
+  echo "compositor: $COMPOSITOR, socket $wd" | tee -a "$CUR_LOG"
+  echo "Small windows open, go full screen and maximized for a moment, and close by themselves. Please do not click or type until this item prints PASS or FAIL."
+  runlog "$UI" env RADUI_E2E=1 RADUI_BACKEND=wayland WAYLAND_DISPLAY="$wd" go test -count=1 -timeout 10m -v -run '^Test(State|Popup|PopupPointAnchor|Desktop)E2E$' ./window
+  expect_pass TestStateE2E TestPopupE2E TestPopupPointAnchorE2E TestDesktopE2E
+  runlog "$UI" env RADUI_E2E=1 RADUI_BACKEND=wayland WAYLAND_DISPLAY="$wd" go test -count=1 -timeout 5m -v -run '^TestIssue261ClosedRootE2E$' ./widget
+  expect_pass TestIssue261ClosedRootE2E
+  [ "$res" = PASS ] && notes="5 Wayland e2e tests PASS on $COMPOSITOR"
+  rec "$id" "$res" "$notes"
+}
+
+item_FP4() {
+  local id=FP4 res=PASS notes=""
+  begin_item "$id"
+  runlog "$UI" go test -count=1 -timeout 5m -v -run '^TestPyatspi$' ./a11y
+  if has 'no at-spi2-registryd' || has 'no pyatspi'; then
+    rec "$id" SKIP "$(grep -oE 'no (at-spi2-registryd|pyatspi)' "$STEP_OUT" | head -n 1): $([ "$DISTRO" = rpios ] && echo 'sudo apt install -y at-spi2-core python3-pyatspi' || echo 'sudo dnf install -y at-spi2-core python3-pyatspi'), then --only FP4"; return
+  fi
+  expect_pass TestPyatspi
+  [ "$res" = PASS ] && notes="TestPyatspi PASS against a private at-spi2 registry"
+  rec "$id" "$res" "$notes"
+}
+
+# FP5: sys/ffi's arm64 code on real hardware (its README: qemu only so far),
+# as CI's ffi-live job does on amd64, then the race detector.
+item_FP5() {
+  local id=FP5 res=PASS notes="" t
+  begin_item "$id"
+  runlog "$LIB" go test -count=1 -timeout 10m -v ./sys/ffi/...
+  for t in TestFrameLayoutARM64 TestAAPCS64Registers TestLibcCalls TestFloatArgs TestFloat32ArgsAndResult TestThreadsAndGC TestSignalOnCThread; do
+    grep -qE "^--- PASS: $t " "$STEP_OUT" || bad "$t did not PASS (fake cgo)"
+  done
+  grep -qE '^(--- FAIL|FAIL|panic)' "$STEP_OUT" && bad "fake cgo: FAIL or panic lines"
+  [ "$LAST_RC" -ne 0 ] && bad "fake cgo: exit $LAST_RC"
+  if ! command -v gcc >/dev/null 2>&1; then
+    note "no gcc, so real cgo and -race were not run (sudo apt install -y gcc)"; [ "$res" = PASS ] && res=SKIP
+    rec "$id" "$res" "$notes"; return
+  fi
+  runlog "$LIB" env CGO_ENABLED=1 go test -count=1 -timeout 10m ./sys/ffi/...
+  [ "$LAST_RC" -ne 0 ] && bad "real cgo: exit $LAST_RC"
+  grep -qE '^(--- FAIL|FAIL|panic)' "$STEP_OUT" && bad "real cgo: FAIL or panic lines"
+  race_plat
+  [ "$res" = PASS ] && notes="arm64 ffi tests PASS with fake and real cgo; $notes"
+  rec "$id" "$res" "$notes"
+}
+
+# FP6: 32-bit ARM. Pi OS's 64-bit kernel runs 32-bit ARM programs; the
+# test binaries are static (CGO_ENABLED=0), so no 32-bit libraries are needed.
+item_FP6() {
+  local id=FP6 res=PASS notes="" repo bad_n
+  begin_item "$id"
+  runlog "$LIB" env GOARCH=arm GOARM=7 go test -count=1 ./sys/dirs
+  if has 'exec format error'; then rec "$id" SKIP "this kernel cannot run 32-bit ARM programs"; return; fi
+  for repo in "$LIB" "$UI"; do
+    runlog "$repo" env GOARCH=arm GOARM=7 go test -short -count=1 -timeout 30m ./...
+    bad_n=$(grep -cE '^(--- FAIL|FAIL|panic)' "$STEP_OUT")
+    if [ "$LAST_RC" -ne 0 ] || [ "$bad_n" -ne 0 ]; then bad "$(basename "$repo"): exit $LAST_RC, $bad_n FAIL/panic line(s)"; fi
+  done
+  [ "$res" = PASS ] && notes="no FAIL/panic lines in either repo as GOARCH=arm"
+  rec "$id" "$res" "$notes"
+}
+
 # MZ / FZ: nothing left behind.
 item_Z() {
   local id="$1" res=PASS notes="" repo s d c
@@ -949,7 +1183,7 @@ item_Z() {
     echo "git status in $repo: ${s:-clean}" >> "$CUR_LOG"
     [ -n "$s" ] && bad "$(basename "$repo") is not clean: $(echo "$s" | head -n 5 | tr '\n' ' ')"
   done
-  for d in t t-fp "a b" notes notes2 home arch voiceover; do
+  for d in t t-fp "a b" notes notes2 home arch voiceover wl; do
     [ -e "$BASE/$d" ] && bad "$BASE/$d is still there"
   done
   if [ -x "$BIN/qa2sys" ]; then keyring_leftovers; fi
@@ -988,6 +1222,7 @@ run_auto() {
       M1|F1) short_tests "$id" ;;
       M6|F8) item_keyring "$id" ;;
       MC1|MC2) item_cocoa_e2e "$id" ;;
+      MP3|FP3) item_fonts "$id" ;;
       *) "item_$id" ;;
     esac
   done
@@ -1467,6 +1702,10 @@ record_pi_skips() {
   for id in $PI_SKIP; do
     selected "$id" || continue
     record "$id" "$(item_title "$id")" "SKIP" "not on the Raspberry Pi list: $(pi_skip_reason "$id")" ""
+  done
+  for id in ${NOTPI_SKIP:-}; do
+    selected "$id" || continue
+    record "$id" "$(item_title "$id")" "SKIP" "$(pi_skip_reason "$id")" ""
   done
 }
 

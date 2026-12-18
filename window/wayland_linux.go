@@ -42,6 +42,11 @@ type wlBackend struct {
 	tiSurface  uint32 // surface the text input entered, 0 if none
 	tiEnabled  bool
 	serial     uint32 // of the latest input event, for set_selection
+	// Grabs (xdg_popup.grab, start_drag) need the serial of a press:
+	// Mutter and Weston refuse a release's or an enter's serial and
+	// dismiss the popup or ignore the drag (#215).
+	pressSerial uint32 // of the latest pointer button press
+	grabSerial  uint32 // of the latest button or key press, for popup grabs
 
 	windows map[uint32]*wlWindow // by wl_surface id
 
@@ -804,6 +809,9 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	k.OnRepeatInfo = func(rate, delay int32) { b.repeatRate, b.repeatDelay = rate, delay }
 	k.OnKey = func(serial, _, key, state uint32) {
 		b.serial = serial
+		if state == wayland.KeyPressed {
+			b.grabSerial = serial
+		}
 		ww := b.kbFocus
 		if ww == nil {
 			return
@@ -1009,6 +1017,9 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 	}
 	p.OnButton = func(serial, _, button, state uint32) {
 		b.serial = serial
+		if state == wayland.ButtonPressed {
+			b.pressSerial, b.grabSerial = serial, serial
+		}
 		ww := b.ptrFocus
 		if ww == nil {
 			return

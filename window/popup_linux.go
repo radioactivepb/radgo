@@ -59,8 +59,8 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 			r.Destroy()
 		}
 	}
-	if o.Grab && b.seat != nil && b.serial != 0 {
-		ww.popup.Grab(b.seat, b.serial)
+	if o.Grab && b.seat != nil && b.grabSerial != 0 {
+		ww.popup.Grab(b.seat, b.grabSerial)
 	}
 	if b.fracMgr != nil {
 		if ww.frac, err = b.fracMgr.GetFractionalScale(ww.surface); err == nil {

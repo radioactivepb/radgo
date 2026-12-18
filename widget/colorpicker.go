@@ -2,9 +2,9 @@ package widget
 
 import (
 	"math"
-	"strconv"
 
 	"git.radon.win/radon/radlib-go/v2/image/colorspace"
+	"git.radon.win/radon/radlib-go/v2/intl/message"
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/window"
@@ -351,7 +351,8 @@ func (c *colorPlane) Access(ac *AccessContext) {
 	h := c.p.hsv
 	ac.Node.Role = a11y.RoleSlider
 	ac.Node.Value = &a11y.Value{Min: 0, Max: 100, Step: 1, Now: math.Round(h.S * 100)}
-	ac.Node.Description = "saturation " + strconv.Itoa(int(math.Round(h.S*100))) + "%, brightness " + strconv.Itoa(int(math.Round(h.V*100))) + "%"
+	ac.Node.Description = formatString(c, func(s *Strings) string { return s.SaturationBrightnessValue },
+		message.Args{"saturation": math.Round(h.S*100) / 100, "brightness": math.Round(h.V*100) / 100})
 	ac.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 

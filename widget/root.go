@@ -366,7 +366,8 @@ type Root struct {
 	locale  *locale.Tag // nil until asked: the environment's
 	app     *App        // the App that serves the root, nil for NewRoot's
 	retired bool        // its App's loop has let go of it; guarded by postMu
-	strings *Strings    // SetStrings, filled; nil means English
+	strings *Strings    // SetStrings as given; nil means none
+	strTab  *Strings    // Strings' result: strings over the locale's table; nil until asked
 	dir     Direction   // SetDirection; DirInherit means DirLTR
 }
 
@@ -502,9 +503,12 @@ func (r *Root) Locale() locale.Tag {
 	return *r.locale
 }
 
-// SetLocale changes the locale and lays everything out again.
+// SetLocale changes the locale and lays everything out again. Built-in
+// text follows it (see Strings).
 func (r *Root) SetLocale(t locale.Tag) {
 	r.locale = &t
+	r.strTab = nil
+	r.notifyStrings()
 	r.relayoutAll()
 }
 
